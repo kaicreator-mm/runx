@@ -1,0 +1,166 @@
+/**
+ * SQLite DDL for the control-plane store.
+ *
+ * Conventions: nested records live in JSON columns (SQLite JSON1 functions are
+ * used for atomic pool-capacity math); all timestamps are ISO-8601 UTC strings
+ * (lexicographically comparable); booleans are 0/1 integers.
+ */
+export const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS jobs (
+  id              TEXT PRIMARY KEY,
+  tenant          TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  state           TEXT NOT NULL DEFAULT 'Queued',
+  attempt         INTEGER NOT NULL DEFAULT 1,
+  lease_id        TEXT,
+  placement_id    TEXT,
+  cancel_requested INTEGER NOT NULL DEFAULT 0,
+  spec_json       TEXT NOT NULL,
+  result_json     TEXT,
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL,
+  queued_at       TEXT,
+  started_at      TEXT,
+  finished_at     TEXT,
+  last_error      TEXT,
+  not_before      TEXT,
+  UNIQUE (tenant, idempotency_key)
+);
+
+CREATE TABLE IF NOT EXISTS leases (
+  lease_id        TEXT PRIMARY KEY,
+  tenant          TEXT NOT NULL DEFAULT 'default',
+  epoch           INTEGER NOT NULL DEFAULT 1,
+  provider        TEXT NOT NULL,
+  account         TEXT NOT NULL DEFAULT '',
+  resource_class  TEXT NOT NULL DEFAULT 'elastic',
+  resource_id     TEXT,
+  region          TEXT,
+  zone            TEXT,
+  isolation       TEXT NOT NULL DEFAULT 'vm',
+  enforcement     TEXT NOT NULL DEFAULT 'both',
+  billing         TEXT NOT NULL DEFAULT 'spot',
+  state           TEXT NOT NULL DEFAULT 'Requested',
+  expires_at      TEXT NOT NULL,
+  idle_until      TEXT,
+  interruptible   INTEGER NOT NULL DEFAULT 1,
+  idempotency_key TEXT NOT NULL,
+  ttl_seconds     INTEGER NOT NULL DEFAULT 3600,
+  node_image_json TEXT,
+  offer_json      TEXT,
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL,
+  last_error      TEXT,
+  deployment      TEXT NOT NULL DEFAULT '',
+  purpose         TEXT NOT NULL DEFAULT 'job'
+);
+
+CREATE TABLE IF NOT EXISTS jobs_logs (
+  job_id TEXT NOT NULL,
+  seq    INTEGER NOT NULL,
+  stream TEXT NOT NULL,
+  text   TEXT NOT NULL,
+  at     TEXT NOT NULL,
+  PRIMARY KEY (job_id, seq)
+);
+
+CREATE TABLE IF NOT EXISTS artifacts (
+  id           TEXT PRIMARY KEY,
+  job_id       TEXT NOT NULL,
+  kind         TEXT NOT NULL,
+  uri          TEXT NOT NULL,
+  size_bytes   INTEGER,
+  sha256       TEXT,
+  content_type TEXT,
+  created_at   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS evidence (
+  decision_id         TEXT PRIMARY KEY,
+  job_id              TEXT NOT NULL,
+  payload_json        TEXT NOT NULL,
+  acquire_result_json TEXT,
+  lease_id            TEXT,
+  runtime_cache_hit   INTEGER,
+  usage_json          TEXT,
+  cost_json           TEXT,
+  outcome_state       TEXT,
+  updated_at          TEXT
+);
+
+CREATE TABLE IF NOT EXISTS pool_nodes (
+  node_id      TEXT PRIMARY KEY,
+  payload_json TEXT NOT NULL,
+  updated_at   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS agents (
+  agent_id   TEXT PRIMARY KEY,
+  lease_id   TEXT,
+  epoch      INTEGER NOT NULL DEFAULT 1,
+  token_hash TEXT,
+  last_seen  TEXT NOT NULL,
+  state      TEXT NOT NULL DEFAULT 'booting',
+  idle_since TEXT
+);
+
+CREATE TABLE IF NOT EXISTS network_usage (
+  job_id         TEXT,
+  lease_id       TEXT PRIMARY KEY,
+  external_bytes INTEGER NOT NULL DEFAULT 0,
+  internal_bytes INTEGER NOT NULL DEFAULT 0,
+  estimated_cost REAL NOT NULL DEFAULT 0,
+  updated_at     TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS catalog (
+  id           TEXT PRIMARY KEY,
+  fetched_at   TEXT NOT NULL,
+  payload_json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS assignments (
+  lease_id  TEXT NOT NULL,
+  job_id    TEXT NOT NULL,
+  issued_at TEXT NOT NULL,
+  delivered INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (lease_id, job_id)
+);
+
+-- Woodpecker agent-lease extras (§14, §21 M7): lease = woodpecker AGENT, not
+-- a workflow. Links the lease to its pool launcher job / node and keeps the
+-- bootstrap spec (per-lease agent token — task-scoped credential, §16.3/P9).
+CREATE TABLE IF NOT EXISTS woodpecker_leases (
+  lease_id       TEXT PRIMARY KEY,
+  agent_name     TEXT NOT NULL,
+  job_id         TEXT,
+  node_id        TEXT,
+  cpu            REAL NOT NULL,
+  memory_gib     REAL NOT NULL,
+  bootstrap_json TEXT NOT NULL,
+  created_at     TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_jobs_state ON jobs(state);
+CREATE INDEX IF NOT EXISTS idx_jobs_lease ON jobs(lease_id);
+CREATE INDEX IF NOT EXISTS idx_leases_state ON leases(state);
+CREATE INDEX IF NOT EXISTS idx_leases_purpose_key ON leases(purpose, idempotency_key);
+CREATE INDEX IF NOT EXISTS idx_agents_lease ON agents(lease_id);
+CREATE INDEX IF NOT EXISTS idx_evidence_job ON evidence(job_id);
+CREATE INDEX IF NOT EXISTS idx_logs_job_seq ON jobs_logs(job_id, seq);
+CREATE INDEX IF NOT EXISTS idx_artifacts_job ON artifacts(job_id);
+`;
+
+export const TABLES = [
+  "jobs",
+  "leases",
+  "jobs_logs",
+  "artifacts",
+  "evidence",
+  "pool_nodes",
+  "agents",
+  "network_usage",
+  "catalog",
+  "assignments",
+  "woodpecker_leases",
+] as const;

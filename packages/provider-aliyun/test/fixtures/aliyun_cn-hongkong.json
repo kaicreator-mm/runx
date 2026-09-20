@@ -1,0 +1,178 @@
+{
+  "captured_at": "2026-09-19T08:45:56Z",
+  "region": "cn-hongkong",
+  "note": "Sanitized DescribeSpotAdvice + DescribeSpotPriceHistory sample; no account data, no request ids.",
+  "spot_advice": [
+    {
+      "zone_id": "cn-hongkong-d",
+      "resources": [
+        {
+          "instance_type": "ecs.e-c1m2.xlarge",
+          "interruption_rate": 1.44,
+          "interrupt_rate_desc": "0-3%",
+          "average_spot_discount": 14
+        },
+        {
+          "instance_type": "ecs.c5.xlarge",
+          "interruption_rate": 15.17,
+          "interrupt_rate_desc": ">=10%",
+          "average_spot_discount": 19
+        }
+      ]
+    },
+    {
+      "zone_id": "cn-hongkong-c",
+      "resources": [
+        {
+          "instance_type": "ecs.e-c1m2.xlarge",
+          "interruption_rate": 1.4,
+          "interrupt_rate_desc": "0-3%",
+          "average_spot_discount": 10
+        },
+        {
+          "instance_type": "ecs.c5.xlarge",
+          "interruption_rate": 1,
+          "interrupt_rate_desc": "0-3%",
+          "average_spot_discount": 17
+        }
+      ]
+    },
+    {
+      "zone_id": "cn-hongkong-b",
+      "resources": [
+        {
+          "instance_type": "ecs.e-c1m2.xlarge",
+          "interruption_rate": 1.12,
+          "interrupt_rate_desc": "0-3%",
+          "average_spot_discount": 14
+        },
+        {
+          "instance_type": "ecs.c5.xlarge",
+          "interruption_rate": 1,
+          "interrupt_rate_desc": "0-3%",
+          "average_spot_discount": 16
+        }
+      ]
+    }
+  ],
+  "spot_price_history": {
+    "ecs.e-c1m2.xlarge": {
+      "currency": "CNY",
+      "points": [
+        {
+          "zone_id": "cn-hongkong-b",
+          "spot_price": 0.116,
+          "origin_price": 0.823,
+          "timestamp": "2026-09-19T06:45:55Z"
+        },
+        {
+          "zone_id": "cn-hongkong-b",
+          "spot_price": 0.116,
+          "origin_price": 0.823,
+          "timestamp": "2026-09-19T07:00:00Z"
+        },
+        {
+          "zone_id": "cn-hongkong-b",
+          "spot_price": 0.116,
+          "origin_price": 0.823,
+          "timestamp": "2026-09-19T08:00:00Z"
+        },
+        {
+          "zone_id": "cn-hongkong-c",
+          "spot_price": 0.083,
+          "origin_price": 0.823,
+          "timestamp": "2026-09-19T06:45:55Z"
+        },
+        {
+          "zone_id": "cn-hongkong-c",
+          "spot_price": 0.083,
+          "origin_price": 0.823,
+          "timestamp": "2026-09-19T07:00:00Z"
+        },
+        {
+          "zone_id": "cn-hongkong-c",
+          "spot_price": 0.083,
+          "origin_price": 0.823,
+          "timestamp": "2026-09-19T08:00:00Z"
+        },
+        {
+          "zone_id": "cn-hongkong-d",
+          "spot_price": 0.116,
+          "origin_price": 0.823,
+          "timestamp": "2026-09-19T06:45:55Z"
+        },
+        {
+          "zone_id": "cn-hongkong-d",
+          "spot_price": 0.116,
+          "origin_price": 0.823,
+          "timestamp": "2026-09-19T07:00:00Z"
+        },
+        {
+          "zone_id": "cn-hongkong-d",
+          "spot_price": 0.116,
+          "origin_price": 0.823,
+          "timestamp": "2026-09-19T08:00:00Z"
+        }
+      ]
+    },
+    "ecs.c5.xlarge": {
+      "currency": "CNY",
+      "points": [
+        {
+          "zone_id": "cn-hongkong-b",
+          "spot_price": 0.203,
+          "origin_price": 1.19,
+          "timestamp": "2026-09-19T06:45:55Z"
+        },
+        {
+          "zone_id": "cn-hongkong-b",
+          "spot_price": 0.203,
+          "origin_price": 1.19,
+          "timestamp": "2026-09-19T07:00:00Z"
+        },
+        {
+          "zone_id": "cn-hongkong-b",
+          "spot_price": 0.203,
+          "origin_price": 1.19,
+          "timestamp": "2026-09-19T08:00:00Z"
+        },
+        {
+          "zone_id": "cn-hongkong-c",
+          "spot_price": 0.203,
+          "origin_price": 1.19,
+          "timestamp": "2026-09-19T06:45:55Z"
+        },
+        {
+          "zone_id": "cn-hongkong-c",
+          "spot_price": 0.203,
+          "origin_price": 1.19,
+          "timestamp": "2026-09-19T07:00:00Z"
+        },
+        {
+          "zone_id": "cn-hongkong-c",
+          "spot_price": 0.203,
+          "origin_price": 1.19,
+          "timestamp": "2026-09-19T08:00:00Z"
+        },
+        {
+          "zone_id": "cn-hongkong-d",
+          "spot_price": 0.203,
+          "origin_price": 1.19,
+          "timestamp": "2026-09-19T06:45:55Z"
+        },
+        {
+          "zone_id": "cn-hongkong-d",
+          "spot_price": 0.203,
+          "origin_price": 1.19,
+          "timestamp": "2026-09-19T07:00:00Z"
+        },
+        {
+          "zone_id": "cn-hongkong-d",
+          "spot_price": 0.203,
+          "origin_price": 1.19,
+          "timestamp": "2026-09-19T08:00:00Z"
+        }
+      ]
+    }
+  }
+}

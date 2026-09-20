@@ -1,0 +1,238 @@
+/**
+ * createControlPlane — composition root for the ECF control plane (§6, §21 M2).
+ * Wires store + services + HTTP API and owns the background loops (scheduler
+ * tick, lease renew/observe, sweeper, pool staleness, catalog refresh).
+ *
+ * Tests drive the exposed tick methods directly for determinism; start() is
+ * for production/CLI use.
+ */
+import type { FastifyInstance } from "fastify";
+import { signAgentToken } from "@ecf/contracts";
+import type {
+  LeaseEngine,
+  OfferEngine,
+  Provider,
+  RuntimeRef,
+  RuntimeRevision,
+  StorageBackend,
+  StorageCredentials,
+} from "@ecf/contracts";
+import { createApi } from "./api.ts";
+import { AgentGateway } from "./agent-gateway.ts";
+import type { StorageCredentialsFactory } from "./agent-gateway.ts";
+import { CatalogService } from "./catalog.ts";
+import type { CatalogRefresher } from "./catalog.ts";
+import { ControlPlaneConfigSchema, NodeImageRegistry, addSeconds, defaultClock } from "./config.ts";
+import type { Clock, ControlPlaneConfig } from "./config.ts";
+import { EvidenceService } from "./evidence.ts";
+import { JobService } from "./jobs.ts";
+import { LeaseManager } from "./leases.ts";
+import { PoolManager } from "./pool.ts";
+import { Scheduler } from "./scheduler.ts";
+import { SqliteStore } from "./store/sqlite.ts";
+import type { Store } from "./store/sqlite.ts";
+import { Sweeper } from "./sweeper.ts";
+import { WoodpeckerService } from "./woodpecker.ts";
+
+export interface ControlPlaneDeps {
+  /** Offer collection/ranking/stock (implemented by @ecf/spotpick). */
+  offerEngine: OfferEngine;
+  /** Lease lifecycle against real providers. */
+  leaseEngine: LeaseEngine;
+  /** Registered providers; GC-capable ones feed the sweeper (§17.5). */
+  providers?: Provider[];
+  /** Persistent layer for artifacts/inputs (§9); optional in dev. */
+  storage?: StorageBackend;
+  clock?: Clock;
+  /** Overrides the default task-scoped credential minting (§16.3). */
+  storageCredentialsFactory?: StorageCredentialsFactory;
+  /** Resolves runtime refs to full revisions for assignments (§7.4). */
+  runtimeRegistry?: (ref: RuntimeRef) => RuntimeRevision | undefined;
+  /** Market-data snapshot source for the catalog loop (§18). */
+  catalogRefresher?: CatalogRefresher;
+}
+
+export interface ControlPlane {
+  api: FastifyInstance;
+  store: Store;
+  jobs: JobService;
+  leases: LeaseManager;
+  pool: PoolManager;
+  scheduler: Scheduler;
+  gateway: AgentGateway;
+  sweeper: Sweeper;
+  evidence: EvidenceService;
+  woodpecker: WoodpeckerService;
+  catalog: CatalogService | undefined;
+  nodeImages: NodeImageRegistry;
+  config: ControlPlaneConfig;
+  /** Ring buffer of recent background-loop failures (supervisor observability). */
+  loopErrors: { loop: string; error: unknown; at: string }[];
+  start(): void;
+  stop(): void;
+  close(): Promise<void>;
+}
+
+/** Default §16.3 factory: task-scoped prefix + short expiry, no long-lived keys. */
+function defaultStorageCredentialsFactory(
+  config: ControlPlaneConfig,
+  clock: Clock,
+): StorageCredentialsFactory {
+  return (job, artifactPrefix) => {
+    const creds: StorageCredentials = {
+      backend: config.storage.scheme,
+      access_key_id: null,
+      access_key_secret: null,
+      security_token: null,
+      bucket: config.storage.bucket ?? null,
+      region: config.storage.region ?? config.homeRegion,
+      endpoint: config.storage.endpoint ?? null,
+      // Worker may only touch its own job prefix (§16.3 least privilege).
+      key_prefix: `tenants/${job.spec.job.tenant}/${artifactPrefix}`,
+      expires_at: addSeconds(clock(), config.storage.credentialTtlSeconds),
+    };
+    return creds;
+  };
+}
+
+export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): ControlPlane {
+  const config = ControlPlaneConfigSchema.parse(rawConfig);
+  const clock = deps.clock ?? defaultClock;
+
+  const store = new SqliteStore(config.dbPath);
+  const nodeImages = new NodeImageRegistry(config.nodeImages, config.activeNodeImageRevision);
+
+  const jobs = new JobService({ store, clock, requeueBackoffSeconds: config.requeueBackoffSeconds });
+  const pool = new PoolManager({
+    store,
+    clock,
+    homeRegion: config.homeRegion,
+    fixedPoolCostPolicy: config.fixedPoolCostPolicy,
+    heartbeatIntervalSeconds: config.heartbeatIntervalSeconds,
+    stalenessMultiplier: config.poolStalenessMultiplier,
+  });
+  const evidence = new EvidenceService({ store });
+  const leases = new LeaseManager({
+    store,
+    engine: deps.leaseEngine,
+    jobs,
+    clock,
+    config: {
+      deployment: config.deployment,
+      leaseTtlSeconds: config.leaseTtlSeconds,
+      renewLeadSeconds: config.renewLeadSeconds,
+      retryOnInterrupt: config.retryOnInterrupt,
+    },
+  });
+  const gateway = new AgentGateway({
+    store,
+    jobs,
+    leases,
+    pool,
+    evidence,
+    clock,
+    config: {
+      agentSecret: config.agentSecret,
+      retryOnInterrupt: config.retryOnInterrupt,
+      requeueBackoffSeconds: config.requeueBackoffSeconds,
+      networkCostModel: config.networkCostModel,
+    },
+    storageCredentialsFactory: deps.storageCredentialsFactory ?? defaultStorageCredentialsFactory(config, clock),
+    runtimeRegistry: deps.runtimeRegistry,
+  });
+  // Elastic workers bootstrap with a lease-bound agent token (§16); the
+  // agent_id slot carries the lease id — real agent ids appear at heartbeat.
+  const agentTokenSigner = (leaseId: string, epoch: number): string =>
+    signAgentToken({ agent_id: leaseId, lease_id: leaseId, epoch }, config.agentSecret);
+
+  const scheduler = new Scheduler({
+    store,
+    jobs,
+    leases,
+    pool,
+    evidence,
+    offerEngine: deps.offerEngine,
+    config,
+    nodeImages,
+    clock,
+    agentTokenSigner,
+  });
+  const woodpecker = new WoodpeckerService({
+    store,
+    jobs,
+    leases,
+    pool,
+    offerEngine: deps.offerEngine,
+    config,
+    nodeImages,
+    clock,
+    agentTokenSigner,
+  });
+  const sweeper = new Sweeper({
+    store,
+    leases,
+    providers: deps.providers ?? [],
+    config: { deployment: config.deployment, graceSeconds: config.graceSeconds },
+    clock,
+  });
+  const catalog = deps.catalogRefresher
+    ? new CatalogService({ store, refresher: deps.catalogRefresher, deployment: config.deployment, clock })
+    : undefined;
+
+  const api = createApi({ store, jobs, leases, pool, gateway, evidence, woodpecker, config, catalog });
+
+  const timers: ReturnType<typeof setInterval>[] = [];
+  const errors: { loop: string; error: unknown; at: string }[] = [];
+  const loop = (name: string, ms: number, fn: () => Promise<unknown> | unknown): void => {
+    timers.push(
+      setInterval(() => {
+        void Promise.resolve()
+          .then(fn)
+          .catch((error: unknown) => {
+            errors.push({ loop: name, error, at: clock() });
+            if (errors.length > 100) errors.shift();
+          });
+      }, ms),
+    );
+  };
+
+  const stop = (): void => {
+    for (const t of timers) clearInterval(t);
+    timers.length = 0;
+  };
+
+  return {
+    api,
+    store,
+    jobs,
+    leases,
+    pool,
+    scheduler,
+    gateway,
+    sweeper,
+    evidence,
+    woodpecker,
+    catalog,
+    nodeImages,
+    config,
+    loopErrors: errors,
+    start(): void {
+      if (timers.length > 0) return;
+      loop("scheduler", config.intervals.schedulerMs, () => scheduler.tick());
+      loop("renew", config.intervals.renewMs, () => leases.renewDue());
+      loop("observe", config.intervals.observeMs, () => leases.observeAll());
+      loop("sweeper", config.intervals.sweeperMs, () => sweeper.tick());
+      // §15: cancel flags whose owning agent isn't consuming them (pending
+      // assignment behind a busy/absent agent, dead owner) — see gateway.
+      loop("cancel-reaper", config.intervals.schedulerMs, () => gateway.reapCancellations(clock()));
+      loop("pool", config.intervals.poolMs, () => pool.checkStaleness());
+      if (catalog) loop("catalog", config.intervals.catalogMs, () => catalog.refreshIfDue());
+    },
+    stop,
+    async close(): Promise<void> {
+      stop();
+      await api.close();
+      store.close();
+    },
+  };
+}

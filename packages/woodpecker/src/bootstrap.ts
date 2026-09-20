@@ -1,0 +1,156 @@
+/**
+ * BootstrapSpec (§14, §21 M7): everything a leased worker needs to start
+ * woodpecker-agent, consumed by the control plane / node image.
+ *
+ * - G3 (repeatable runtime): the agent image is pinned BY DIGEST; an unpinned
+ *   reference is refused with EcfError("validation").
+ * - P9 / §16.2 (credentials): the spec carries ONLY the per-lease Woodpecker
+ *   agent token — never long-lived cloud credentials (no OSS AK, no provider
+ *   keys, no platform control credentials).
+ */
+import { z } from "zod";
+import { DEFAULT_EGRESS_CLASS, EcfError, EgressClassSchema, OciDigestSchema } from "@ecf/contracts";
+import type { EgressClass } from "@ecf/contracts";
+import { errorMessage } from "./http.ts";
+
+export const BootstrapSpecSchema = z.object({
+  /** Woodpecker server URL the agent connects to (WOODPECKER_SERVER). */
+  woodpecker_server: z.string().min(1),
+  /** Per-lease agent token from POST /api/agents or the pre-provisioned pool. */
+  agent_token: z.string().min(1),
+  /** Agent hostname as registered in Woodpecker (WOODPECKER_HOSTNAME). */
+  agent_name: z.string().min(1),
+  /** Image reference WITHOUT the digest, e.g. woodpeckerci/woodpecker-agent:v2.11.0 */
+  agent_image: z.string().min(1),
+  /** OCI sha256 digest pinning agent_image (G3). */
+  agent_image_digest: OciDigestSchema,
+  /** Worker egress class (§10.4); default "registries". */
+  egress_class: EgressClassSchema.default(DEFAULT_EGRESS_CLASS),
+  /** Extra env for the agent container (egress allowlist, proxies, backend...). */
+  env: z.record(z.string(), z.string()).default({}),
+});
+export type BootstrapSpec = z.infer<typeof BootstrapSpecSchema>;
+
+/** Full pinned reference `<image>@<digest>` — the only form ever executed. */
+export function pinnedAgentImage(spec: BootstrapSpec): string {
+  return `${spec.agent_image}@${spec.agent_image_digest}`;
+}
+
+const PINNED_REF_RE = /^(.+)@(sha256:[0-9a-f]{64})$/;
+
+export interface BuildBootstrapInput {
+  woodpeckerServer: string;
+  /** Config-provided reference; MUST be digest-pinned: `<image>[@tag]@sha256:<64 hex>` (G3). */
+  agentImage: string;
+  agentName: string;
+  token: string;
+  egressClass?: EgressClass;
+  env?: Record<string, string>;
+}
+
+export function buildBootstrap(input: BuildBootstrapInput): BootstrapSpec {
+  const match = PINNED_REF_RE.exec(input.agentImage);
+  if (!match) {
+    throw new EcfError(
+      "validation",
+      `agentImage must be pinned by digest (G3), got: ${JSON.stringify(input.agentImage)} — ` +
+        "expected e.g. woodpeckerci/woodpecker-agent:v2.11.0@sha256:<64 hex>",
+    );
+  }
+  try {
+    return BootstrapSpecSchema.parse({
+      woodpecker_server: input.woodpeckerServer,
+      agent_token: input.token,
+      agent_name: input.agentName,
+      agent_image: match[1],
+      agent_image_digest: match[2],
+      egress_class: input.egressClass ?? DEFAULT_EGRESS_CLASS,
+      env: input.env ?? {},
+    });
+  } catch (err) {
+    throw new EcfError("validation", `invalid bootstrap spec: ${errorMessage(err)}`, err);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Rendering
+// ---------------------------------------------------------------------------
+
+/** POSIX single-quote escaping for shell -e values. */
+function shQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * Env var names for the agent container.
+ *
+ * Egress conventions are INLINED from @ecf/network (cross-package imports are
+ * forbidden outside @ecf/contracts — CONVENTIONS rule 4):
+ * - `ECF_EGRESS_CLASS`: worker egress class (§10.4), default "registries";
+ * - `ECF_ALLOWLIST` (via spec.env): comma-separated domains when class=allowlist.
+ *
+ * Woodpecker agent vars (real woodpecker-agent v2 config):
+ * - WOODPECKER_SERVER, WOODPECKER_AGENT_SECRET (+2.x AGENT_TOKEN), WOODPECKER_HOSTNAME;
+ * - WOODPECKER_MAX_WORKFLOWS=1 encodes single-workflow concurrency per agent
+ *   (§21 M7): one lease = one agent = one workflow at a time.
+ */
+function envAssignments(spec: BootstrapSpec): string[] {
+  const env: Record<string, string> = {
+    WOODPECKER_SERVER: spec.woodpecker_server,
+    // Woodpecker 3.x agents auth via WOODPECKER_AGENT_SECRET (gRPC token);
+    // 2.x used WOODPECKER_AGENT_TOKEN — set both (live-verified on v3.8.0).
+    WOODPECKER_AGENT_SECRET: spec.agent_token,
+    WOODPECKER_AGENT_TOKEN: spec.agent_token,
+    WOODPECKER_HOSTNAME: spec.agent_name,
+    WOODPECKER_MAX_WORKFLOWS: "1",
+    ECF_EGRESS_CLASS: spec.egress_class,
+    ...spec.env,
+  };
+  return Object.entries(env).map(([key, value]) => `-e ${key}=${shQuote(value)}`);
+}
+
+/**
+ * cloud-init user-data shell script for ELASTIC VMs (§8.2 burst): runs the
+ * digest-pinned agent image under docker/nerdctl, restart=on-failure, logs to
+ * console (stdout/stderr, captured by the runtime log driver).
+ */
+export function renderUserData(spec: BootstrapSpec): string {
+  const envFlags = envAssignments(spec)
+    .map((flag) => `  ${flag}`)
+    .join(" \\\n");
+  const lines: string[] = [
+    "#!/bin/bash",
+    "# ECF woodpecker-agent bootstrap — cloud-init user-data for elastic VMs (§14, §21 M7).",
+    "# Image pinned by OCI digest (G3). P9/§16.2: never contains long-lived cloud",
+    "# credentials — only the per-lease Woodpecker agent token below.",
+    "set -euo pipefail",
+    "",
+    `IMAGE=${shQuote(pinnedAgentImage(spec))}`,
+    "if command -v docker >/dev/null 2>&1; then RUNTIME=docker",
+    "elif command -v nerdctl >/dev/null 2>&1; then RUNTIME=nerdctl",
+    'else echo "ecf-bootstrap: no container runtime (docker/nerdctl) found" >&2; exit 1',
+    "fi",
+    "",
+    "# Agent logs to stdout/stderr (console); the runtime log driver persists them.",
+    `"$RUNTIME" run -d --name ${shQuote(spec.agent_name)} \\`,
+    "  --restart on-failure \\",
+    `${envFlags} \\`,
+    '  "$IMAGE"',
+    "",
+  ];
+  return lines.join("\n");
+}
+
+/**
+ * Equivalent ONE-LINE command for FIXED-POOL nodes (§8.1): submitted as an ECF
+ * job through the normal job pipeline (foreground; the pipeline owns retries
+ * and cleanup, hence --rm and no --restart).
+ */
+export function renderPoolCommand(spec: BootstrapSpec): string {
+  return [
+    "docker run --rm",
+    `--name ${shQuote(spec.agent_name)}`,
+    ...envAssignments(spec),
+    shQuote(pinnedAgentImage(spec)),
+  ].join(" ");
+}

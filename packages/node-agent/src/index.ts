@@ -1,0 +1,91 @@
+/**
+ * @ecf/node-agent — the only常驻 component inside a worker (§11).
+ * Outbound-only, epoch-fenced (§17.3), local reaper deadman (§17.4).
+ * Explicit public API — composition happens in @ecf/cli.
+ */
+export {
+  AGENT_ENV_MAP,
+  AgentConfigSchema,
+  RuntimeBackendSchema,
+  loadAgentConfig,
+  parseAgentTokenLoose,
+  type AgentConfig,
+  type AgentConfigInput,
+  type AgentTokenParts,
+  type RuntimeBackend,
+} from "./config.ts";
+
+export {
+  HttpControlPlaneClient,
+  type ControlPlaneClient,
+  type FetchInitLike,
+  type FetchLike,
+  type FetchResponseLike,
+  type HttpControlPlaneClientOptions,
+} from "./client.ts";
+
+export {
+  CliContainerRuntime,
+  ContainerdRuntime,
+  DockerRuntime,
+  ProcessRuntime,
+  buildChildEnv,
+  type CliRuntimeOptions,
+  type ContainerRuntime,
+  type ProcessRuntimeOptions,
+  type RunOptions,
+  type RunResult,
+  type RuntimeRefInput,
+  type SpawnFn,
+} from "./runtime.ts";
+
+export {
+  LogStreamer,
+  splitToBytes,
+  type LogStreamMeta,
+  type LogStreamerOptions,
+  type TimerHandle,
+} from "./logs.ts";
+
+export {
+  NetworkAccountant,
+  ipv4InCidr,
+  ipv4ToNumber,
+  makeDefaultClassifier,
+  parseProcNetDev,
+  procNetDevCounterSource,
+  type CounterSource,
+  type DefaultClassifierOptions,
+  type NetCounters,
+  type NetworkAccountantOptions,
+  type PeriodicReportContext,
+  type TrafficClass,
+  type TrafficClassifier,
+} from "./accounting.ts";
+
+export {
+  JobRunner,
+  sanitizeJobEnv,
+  type JobExecutor,
+  type JobRunnerOptions,
+} from "./runner.ts";
+
+export {
+  LocalReaper,
+  type ExitFn,
+  type HeartbeatFenceInfo,
+  type LocalReaperOptions,
+  type ReaperClock,
+  type ReaperTrip,
+  type ReaperTripReason,
+} from "./reaper.ts";
+
+export {
+  AgentLoop,
+  defaultAgentResources,
+  type AgentLoopClock,
+  type AgentLoopOptions,
+  type AgentResources,
+} from "./agent.ts";
+
+export { createFsStorage, createRuntimeFor, main } from "./main.ts";

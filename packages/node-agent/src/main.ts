@@ -1,0 +1,183 @@
+/**
+ * Agent entrypoint — runnable directly: `node packages/node-agent/src/main.ts`
+ * (Node ≥24 strips types natively; no build step).
+ *
+ * Environment (see config.ts AGENT_ENV_MAP for the full list):
+ *   ECF_CONTROL_PLANE_URL   (required)  control-plane base URL
+ *   ECF_AGENT_TOKEN         (required)  signed agent token (signAgentToken format)
+ *   ECF_RUNTIME_BACKEND     process | docker | containerd (default process)
+ *   ECF_WORK_DIR            scratch/jobs root (default <tmpdir>/ecf-agent)
+ *   ECF_STORAGE_DIR         root for the built-in local "fs" storage adapter
+ *                           (default <work_dir>/storage) — dev/MVP only;
+ *                           production wires an OSS backend via @ecf/cli.
+ *   ECF_STORAGE_ENDPOINT    optional storage endpoint host for internal
+ *                           traffic classification (§10.3)
+ *   ECF_NODE_IMAGE_REVISION optional node image revision id (§7.5)
+ *   plus ECF_AGENT_ID / ECF_ROLE / ECF_EPOCH / ECF_LEASE_ID overrides and
+ *   heartbeat/log/network tunables — all listed in AGENT_ENV_MAP.
+ *
+ * SIGTERM/SIGINT trigger a graceful stop (final "stopping" heartbeat).
+ */
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { createHash } from "node:crypto";
+import { EcfError, type StorageBackend, type StorageObjectMeta } from "@ecf/contracts";
+import { loadAgentConfig, type AgentConfig } from "./config.ts";
+import { HttpControlPlaneClient } from "./client.ts";
+import {
+  ContainerdRuntime,
+  DockerRuntime,
+  ProcessRuntime,
+  type ContainerRuntime,
+} from "./runtime.ts";
+import { NetworkAccountant } from "./accounting.ts";
+import { JobRunner } from "./runner.ts";
+import { LocalReaper } from "./reaper.ts";
+import { AgentLoop } from "./agent.ts";
+
+// ---------------------------------------------------------------------------
+// Dependency-free local storage adapter (dev/MVP). Implements StorageBackend
+// over a directory tree so the agent package needs no storage dependency;
+// @ecf/cli composes the real OSS backend in production.
+// ---------------------------------------------------------------------------
+
+export function createFsStorage(rootDir: string): StorageBackend {
+  const root = path.resolve(rootDir);
+  const resolveKey = (key: string): string => {
+    const full = path.resolve(root, key);
+    const rel = path.relative(root, full);
+    if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) {
+      throw new EcfError("validation", `storage key escapes root dir: ${key}`);
+    }
+    return full;
+  };
+  return {
+    scheme: "fs",
+    async put(key, data, contentType) {
+      const full = resolveKey(key);
+      await mkdir(path.dirname(full), { recursive: true });
+      let bytes: Uint8Array;
+      if (data instanceof Uint8Array) {
+        bytes = data;
+      } else {
+        const chunks: Uint8Array[] = [];
+        for await (const chunk of data) chunks.push(chunk);
+        bytes = Buffer.concat(chunks);
+      }
+      await writeFile(full, bytes);
+      return {
+        size_bytes: bytes.byteLength,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+        content_type: contentType,
+        last_modified: new Date().toISOString(),
+      } satisfies StorageObjectMeta;
+    },
+    async getBytes(key) {
+      try {
+        return await readFile(resolveKey(key));
+      } catch (err) {
+        if (isNotFound(err)) return undefined;
+        throw err;
+      }
+    },
+    async head(key) {
+      try {
+        const s = await stat(resolveKey(key));
+        if (!s.isFile()) return undefined;
+        return { size_bytes: s.size, last_modified: s.mtime.toISOString() };
+      } catch (err) {
+        if (isNotFound(err)) return undefined;
+        throw err;
+      }
+    },
+    async delete(key) {
+      await rm(resolveKey(key), { force: true });
+    },
+    async list(prefix) {
+      const keys: string[] = [];
+      const walk = async (dir: string): Promise<void> => {
+        let entries;
+        try {
+          entries = await readdir(dir, { withFileTypes: true });
+        } catch {
+          return;
+        }
+        for (const e of entries) {
+          const p = path.join(dir, e.name);
+          if (e.isDirectory()) await walk(p);
+          else if (e.isFile()) keys.push(path.relative(root, p).split(path.sep).join("/"));
+        }
+      };
+      await walk(root);
+      return keys.filter((k) => k.startsWith(prefix)).sort();
+    },
+    /** Local fs cannot sign (§16.3) — dev only. */
+    async getSignedUrl() {
+      return undefined;
+    },
+  };
+}
+
+function isNotFound(err: unknown): boolean {
+  return typeof err === "object" && err !== null && (err as { code?: string }).code === "ENOENT";
+}
+
+export function createRuntimeFor(config: AgentConfig): ContainerRuntime {
+  switch (config.runtime_backend) {
+    case "docker":
+      return new DockerRuntime();
+    case "containerd":
+      return new ContainerdRuntime();
+    case "process":
+      return new ProcessRuntime();
+    default:
+      throw new EcfError("validation", `unknown runtime backend: ${String(config.runtime_backend)}`);
+  }
+}
+
+export async function main(
+  env: Record<string, string | undefined> = process.env,
+  argv: readonly string[] = process.argv.slice(2),
+): Promise<AgentLoop> {
+  const config = loadAgentConfig(env, argv);
+  const storageDir = env.ECF_STORAGE_DIR ?? path.join(config.work_dir, "storage");
+  const storage = createFsStorage(storageDir);
+  const runtime = createRuntimeFor(config);
+  const client = new HttpControlPlaneClient(config.control_plane_url, config.agent_token);
+  const accountant = new NetworkAccountant({
+    controlPlaneUrl: config.control_plane_url,
+    storageEndpoint: env.ECF_STORAGE_ENDPOINT,
+    internalCidrs: config.internal_cidrs,
+  });
+  await accountant.start();
+  const runner = new JobRunner(client, runtime, storage, accountant, config);
+  const reaper = new LocalReaper({
+    missedHeartbeatLimit: config.missed_heartbeat_limit,
+    killJob: (reason) => runner.abortCurrent(`local reaper: ${reason}`),
+    cleanup: async () => {
+      await runtime.cleanup();
+    },
+  });
+  const loop = new AgentLoop(client, runner, reaper, config);
+
+  const onSignal = (signal: string): void => {
+    console.warn(`[ecf-agent] ${signal} received — stopping gracefully`);
+    void loop.stop().then(() => process.exit(0));
+  };
+  process.on("SIGTERM", () => onSignal("SIGTERM"));
+  process.on("SIGINT", () => onSignal("SIGINT"));
+
+  await loop.start();
+  return loop;
+}
+
+// Direct execution guard (`node src/main.ts`); imports stay side-effect free.
+const invokedDirectly =
+  typeof process.argv[1] === "string" && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (invokedDirectly) {
+  main().catch((err: unknown) => {
+    console.error("[ecf-agent] fatal:", err);
+    process.exit(1);
+  });
+}

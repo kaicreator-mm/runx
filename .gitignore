@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+*.db
+*.sqlite
+.ecf/
+tmp/
+*.log
+verify/woodpecker-local/state.json
+verify/woodpecker-local/.env
+verify/woodpecker-local/.gitea-pass
+.ecf-wp/
+.ecf/
+.ecf-flow/
+.ecf-probe/

@@ -1,0 +1,21 @@
+{
+  "name": "ecf",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Ephemeral Compute Fabric — Runtime-aware ephemeral job compute fabric (PRD v0.2)",
+  "scripts": {
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.2",
+    "typescript": "^5.9.0",
+    "vitest": "^5.0.1"
+  },
+  "packageManager": "pnpm@10.15.1",
+  "engines": {
+    "node": ">=24"
+  }
+}

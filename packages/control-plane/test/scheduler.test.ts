@@ -1,0 +1,321 @@
+/**
+ * Scheduler tests — §8.3 rule order, §19 evidence completeness, AC2 overflow
+ * semantics, AC5 pinned node image, §8.4 spot restrictions.
+ */
+import { beforeEach, describe, expect, it } from "vitest";
+import { hashJobSpec, parseBytes, verifyAgentToken } from "@ecf/contracts";
+import type { LaunchSpec } from "@ecf/contracts";
+import type { PlacementOutcome } from "../src/scheduler.ts";
+import { HOME_REGION, TEST_DEPLOYMENT, TEST_DIGEST, TEST_SECRET, makeHarness, makeNode, makeNodeImage, makeOffer, makeSpec } from "./fakes.ts";
+import type { Harness } from "./fakes.ts";
+
+const NODE_IMAGE = makeNodeImage({ revision_id: "ni-2026.09", hot_layers: [TEST_DIGEST] });
+
+/** Narrowing helper: which stage placed the job (null when not placed). */
+function via(o: PlacementOutcome | undefined): string | null {
+  return o && o.status === "placed" ? o.via : null;
+}
+
+describe("Scheduler", () => {
+  let h: Harness;
+
+  beforeEach(() => {
+    h = makeHarness({ nodeImages: [NODE_IMAGE] });
+  });
+
+  it("places on the fixed pool when capacity exists; evidence selected=fixed_pool with empty rejections", async () => {
+    h.pool.registerNode(makeNode({ node_id: "node-1", node_image_revision: "ni-2026.09" }));
+    const job = h.jobs.submit(makeSpec({ network: { max_external_bytes: "200MiB" } })).job;
+
+    const outcomes = await h.scheduler.tick();
+    expect(outcomes).toHaveLength(1);
+    expect(via(outcomes[0])).toBe("fixed_pool_capacity");
+
+    const placed = h.jobs.get(job.job_id);
+    expect(placed.state).toBe("Acquiring");
+    expect(placed.placement_id).not.toBeNull();
+    expect(placed.lease_id).toBeNull(); // pool jobs carry no elastic lease
+
+    // capacity ledger charged
+    expect(h.pool.require("node-1").cpu_allocated).toBe(2);
+    expect(h.pool.require("node-1").memory_gib_allocated).toBe(4);
+
+    // assignment queued for gateway pickup, keyed by node id
+    const assignments = h.store.listAssignments("node-1");
+    expect(assignments).toHaveLength(1);
+    expect(assignments[0]?.job_id).toBe(job.job_id);
+    expect(assignments[0]?.delivered).toBe(false);
+
+    // §19 evidence: every field
+    const ev = h.evidence.requireLatestForJob(job.job_id);
+    const d = ev.decision;
+    expect(d.job_id).toBe(job.job_id);
+    expect(d.job_attempt).toBe(1);
+    expect(d.spec_hash).toBe(hashJobSpec(placed.spec));
+    expect(d.candidates_considered).toBeGreaterThanOrEqual(1);
+    expect(d.rejections).toEqual([]);
+    expect(d.selected?.kind).toBe("fixed_pool");
+    expect(d.selected?.kind === "fixed_pool" && d.selected.node_id).toBe("node-1");
+    expect(d.fallback_chain).toEqual(["fixed_pool_capacity"]);
+    expect(d.fixed_pool_state).toEqual({
+      online_nodes: 1, total_cpu: 8, free_cpu: 8, total_memory_gib: 16, free_memory_gib: 16, at: h.clock.now,
+    });
+    expect(d.catalog_fetched_at).toBe(h.clock.now);
+    expect(d.storage_locality).toEqual({
+      storage_region: HOME_REGION, compute_region: HOME_REGION, same_region: true, internal_endpoints_available: true,
+    });
+    expect(d.network).toEqual({
+      egress_class: "registries",
+      max_external_bytes: parseBytes("200MiB"),
+      max_external_cost: null,
+      estimated_external_bytes: parseBytes("200MiB"),
+    });
+    expect(d.estimated_cost).not.toBeNull();
+    expect(d.estimated_cost!.compute).toBeGreaterThan(0); // §20: congestion-priced, not zero
+    expect(d.estimated_cost!.network).toBeCloseTo((parseBytes("200MiB") / 1024 ** 3) * 0.8, 10); // 200MiB × 0.8/GiB
+    expect(d.estimated_cost!.total).toBeGreaterThan(0);
+    expect(d.node_image_revision).toBe("ni-2026.09");
+    expect(d.runtime).toEqual({ digest: TEST_DIGEST, image: "registry.internal/example/node", cache_hit_expected: true });
+    expect(ev.outcome_state).toBe("Acquiring");
+  });
+
+  it("pool full → elastic spot with fallback chain and a pool-stage rejection (AC2 'why not fixed pool')", async () => {
+    // Pool exists but is fully allocated
+    h.pool.registerNode(makeNode({ node_id: "node-1", cpu_total: 2, memory_gib_total: 4 }));
+    h.pool.allocate("node-1", 2, 4);
+    h.offerEngine.offers.push(makeOffer({ offer_id: "off-spot-1", billing: "spot", price_per_hour: 0.5 }));
+    h.cp.config.network.vpcId = "vpc-1";
+    h.cp.config.network.subnetByZone = { "cn-home-a": "vsw-1" };
+    h.cp.config.network.securityGroupByRegion = { "cn-home": "sg-1" };
+    h.cp.config.network.egressGateway = "https://egress.internal";
+
+    const job = h.jobs.submit(makeSpec()).job;
+    const outcomes = await h.scheduler.tick();
+    expect(via(outcomes[0])).toBe("elastic_spot");
+
+    const placed = h.jobs.get(job.job_id);
+    expect(placed.state).toBe("Acquiring");
+    expect(placed.lease_id).not.toBeNull();
+    const lease = h.leases.get(placed.lease_id!);
+    expect(lease.state).toBe("Bound");
+    expect(lease.provider).toBe("aliyun");
+    expect(lease.billing).toBe("spot");
+    expect(lease.deployment).toBe(TEST_DEPLOYMENT);
+
+    const ev = h.evidence.requireLatestForJob(job.job_id);
+    expect(ev.decision.selected?.kind).toBe("elastic");
+    expect(ev.decision.fallback_chain).toEqual(["fixed_pool_capacity", "elastic_spot"]);
+    // AC2 semantics: evidence answers "why not the fixed pool"
+    const whyNot = h.evidence.whyNotFixedPool(job.job_id);
+    expect(whyNot.length).toBeGreaterThan(0);
+    expect(whyNot[0]?.reason).toMatch(/fully allocated/);
+    expect(ev.decision.rejections.some((r) => r.stage === "fixed_pool_capacity")).toBe(true);
+    expect(ev.acquire_result?.status).toBe("acquired");
+    expect(ev.lease_id).toBe(lease.lease_id);
+    expect(ev.decision.estimated_cost!.compute).toBeGreaterThan(0);
+    expect(ev.decision.storage_locality?.same_region).toBe(true);
+
+    // LaunchSpec: private worker (§10.1), pinned node image (AC5), TTL ≥ 30min (§17.4),
+    // managed labels (§17.2), bootstrap token (§16)
+    const spec = h.engine.callsOf("acquire")[0]?.spec as LaunchSpec;
+    expect(spec).toBeDefined();
+    expect(spec.network.public_ip).toBe(false);
+    expect(spec.network.vpc_id).toBe("vpc-1");
+    expect(spec.network.subnet_id).toBe("vsw-1");
+    expect(spec.network.security_group_id).toBe("sg-1");
+    expect(spec.network.egress_class).toBe("registries");
+    expect(spec.network.egress_gateway).toBe("https://egress.internal");
+    expect(spec.node_image).toEqual({ revision_id: "ni-2026.09", provider_image_id: "m-test-image" });
+    expect(spec.ttl_minutes).toBe(45); // 1800s/60 + 15min pad, ≥ 30min Aliyun lead
+    expect(spec.system_disk_gib).toBeGreaterThanOrEqual(5);
+    expect(spec.labels["ecf:managed"]).toBe("true");
+    expect(spec.labels["ecf:deployment"]).toBe(TEST_DEPLOYMENT);
+    expect(spec.labels["ecf:lease"]).toBe(lease.lease_id);
+    expect(spec.labels["ecf:tenant"]).toBe("default");
+    expect(spec.labels["ecf:purpose"]).toBe("job");
+    expect(spec.labels["ecf:expires_at"]).toBeTruthy();
+    const userData = JSON.parse(spec.user_data ?? "{}") as { lease_id: string; epoch: number; agent_token: string };
+    expect(userData.lease_id).toBe(lease.lease_id);
+    const tokenPayload = verifyAgentToken(userData.agent_token, TEST_SECRET);
+    expect(tokenPayload?.lease_id).toBe(lease.lease_id);
+    expect(tokenPayload?.epoch).toBe(1);
+  });
+
+  it("spot acquire failure → on-demand fallback ONLY when policy allows; otherwise requeued with rejections", async () => {
+    h.offerEngine.offers.push(
+      makeOffer({ offer_id: "off-spot-1", billing: "spot", price_per_hour: 0.3 }),
+      makeOffer({ offer_id: "off-od-1", billing: "on_demand", price_per_hour: 1.2 }),
+    );
+    h.engine.onAcquire.push((_lease, spec) =>
+      spec.billing === "spot" ? { status: "failed" as const, message: "spot stock vanished" } : undefined,
+    );
+
+    // allowOnDemandFallback defaults to false → requeue, never on-demand
+    const job = h.jobs.submit(makeSpec()).job;
+    await h.scheduler.tick();
+    const requeued = h.jobs.get(job.job_id);
+    expect(requeued.state).toBe("Queued");
+    expect(requeued.attempt).toBe(1);
+    expect(requeued.not_before).not.toBeNull();
+    expect(h.engine.callsOf("acquire")).toHaveLength(1); // only the spot attempt happened
+
+    const ev = h.evidence.requireLatestForJob(job.job_id);
+    expect(ev.decision.selected).toBeNull();
+    expect(ev.outcome_state).toBe("Queued");
+    expect(ev.decision.rejections.some((r) => r.stage === "elastic_spot" && r.reason.includes("spot stock vanished"))).toBe(true);
+    expect(ev.decision.rejections.some((r) => r.stage === "elastic_on_demand" && r.reason.includes("disabled by policy"))).toBe(true);
+    expect(ev.decision.fallback_chain).toEqual(["fixed_pool_capacity", "elastic_spot"]);
+
+    // backoff respected: an immediate tick does not retry
+    await h.scheduler.tick();
+    expect(h.engine.callsOf("acquire")).toHaveLength(1);
+    h.clock.advance(16); // > requeueBackoffSeconds(15) × attempt(1)
+    await h.scheduler.tick();
+    expect(h.engine.callsOf("acquire")).toHaveLength(2);
+    expect(h.evidence.placementHistory(job.job_id)).toHaveLength(2);
+
+    // with the policy on, the same spec falls back to on-demand
+    const h2 = makeHarness({ allowOnDemandFallback: true, nodeImages: [NODE_IMAGE] });
+    h2.offerEngine.offers.push(
+      makeOffer({ offer_id: "off-spot-1", billing: "spot", price_per_hour: 0.3 }),
+      makeOffer({ offer_id: "off-od-1", billing: "on_demand", price_per_hour: 1.2 }),
+    );
+    h2.engine.onAcquire.push((_lease, spec) =>
+      spec.billing === "spot" ? { status: "failed" as const, message: "spot stock vanished" } : undefined,
+    );
+    const job2 = h2.jobs.submit(makeSpec({ job: { idempotency_key: "k-od" } })).job;
+    const outcomes = await h2.scheduler.tick();
+    expect(via(outcomes[0])).toBe("elastic_on_demand");
+    const ev2 = h2.evidence.requireLatestForJob(job2.job_id);
+    expect(ev2.decision.selected?.kind).toBe("elastic");
+    expect(ev2.decision.selected?.kind === "elastic" && ev2.decision.selected.offer_id).toBe("off-od-1");
+    expect(ev2.decision.fallback_chain).toEqual(["fixed_pool_capacity", "elastic_spot", "elastic_on_demand"]);
+    expect(h2.jobs.get(job2.job_id).state).toBe("Acquiring");
+  });
+
+  it("non-interruptible specs never get spot (§8.4); on-demand still allowed by policy", async () => {
+    h.offerEngine.offers.push(makeOffer({ offer_id: "off-spot-1", billing: "spot" }));
+    const job = h.jobs.submit(makeSpec({ compute: { cpu: 2, memory_gib: 4, max_seconds: 1800, interruptible: false } })).job;
+    await h.scheduler.tick();
+    expect(h.jobs.get(job.job_id).state).toBe("Queued"); // requeued, spot never touched
+    expect(h.engine.callsOf("acquire")).toHaveLength(0);
+    const ev = h.evidence.requireLatestForJob(job.job_id);
+    expect(ev.decision.rejections.some((r) => r.stage === "elastic_spot" && r.reason.includes("interruptible=false"))).toBe(true);
+
+    const h2 = makeHarness({ allowOnDemandFallback: true });
+    h2.offerEngine.offers.push(
+      makeOffer({ offer_id: "off-spot-1", billing: "spot" }),
+      makeOffer({ offer_id: "off-od-1", billing: "on_demand" }),
+    );
+    const job2 = h2.jobs.submit(makeSpec({ job: { idempotency_key: "ni-2" }, compute: { cpu: 2, memory_gib: 4, max_seconds: 1800, interruptible: false } })).job;
+    const outcomes = await h2.scheduler.tick();
+    expect(via(outcomes[0])).toBe("elastic_on_demand");
+    // spot offer was rejected for non-interruptibility, not silently ignored
+    const ev2 = h2.evidence.requireLatestForJob(job2.job_id);
+    expect(ev2.decision.rejections.some((r) => r.candidate === "off-spot-1")).toBe(true);
+  });
+
+  it("external side_effects jobs are spot-ineligible even when interruptible (§8.4)", async () => {
+    h.offerEngine.offers.push(makeOffer({ billing: "spot" }));
+    const job = h.jobs.submit(makeSpec({ execution: { command: ["publish"], timeout_seconds: 60, side_effects: "external" } })).job;
+    await h.scheduler.tick();
+    expect(h.jobs.get(job.job_id).state).toBe("Queued");
+    expect(h.engine.callsOf("acquire")).toHaveLength(0);
+    const ev = h.evidence.requireLatestForJob(job.job_id);
+    expect(ev.decision.rejections.some((r) => r.stage === "elastic_spot" && r.reason.includes("side_effects=external"))).toBe(true);
+  });
+
+  it("out-of-stock candidates are rejected (P6) and the next ranked candidate wins", async () => {
+    h.offerEngine.offers.push(
+      makeOffer({ offer_id: "off-cheap", billing: "spot", price_per_hour: 0.3 }),
+      makeOffer({ offer_id: "off-pricey", billing: "spot", price_per_hour: 0.9 }),
+    );
+    h.offerEngine.stock.set("off-cheap", false);
+    const job = h.jobs.submit(makeSpec()).job;
+    const outcomes = await h.scheduler.tick();
+    expect(via(outcomes[0])).toBe("elastic_spot");
+    const ev = h.evidence.requireLatestForJob(job.job_id);
+    expect(ev.decision.selected?.kind === "elastic" && ev.decision.selected.offer_id).toBe("off-pricey");
+    expect(ev.decision.rejections.some((r) => r.candidate === "off-cheap" && r.reason.includes("out of stock"))).toBe(true);
+    expect(h.jobs.get(job.job_id).state).toBe("Acquiring");
+  });
+
+  it("region filter: home region only when spec.regions is empty; spec regions honored otherwise (§8.3 stage 3)", async () => {
+    h.offerEngine.offers.push(makeOffer({ offer_id: "off-far", region: "cn-far", zone: "cn-far-a" }));
+    const job = h.jobs.submit(makeSpec()).job;
+    await h.scheduler.tick();
+    expect(h.jobs.get(job.job_id).state).toBe("Queued");
+    const ev = h.evidence.requireLatestForJob(job.job_id);
+    expect(ev.decision.rejections.some((r) => r.stage === "home_region_filter" && r.candidate === "off-far")).toBe(true);
+
+    const job2 = h.jobs.submit(makeSpec({ job: { idempotency_key: "k-far" }, compute: { cpu: 2, memory_gib: 4, max_seconds: 600, regions: ["cn-far"] } })).job;
+    h.clock.advance(1);
+    const outcomes = await h.scheduler.tick();
+    expect(outcomes.some((o) => o.status === "placed")).toBe(true);
+    expect(h.jobs.get(job2.job_id).state).toBe("Acquiring");
+    const ev2 = h.evidence.requireLatestForJob(job2.job_id);
+    expect(ev2.decision.storage_locality?.same_region).toBe(false); // compute cn-far vs storage cn-home
+  });
+
+  it("FIFO by created_at; second job requeues when the pool cannot host both", async () => {
+    h.pool.registerNode(makeNode({ node_id: "node-1", cpu_total: 2, memory_gib_total: 4 }));
+    const a = h.jobs.submit(makeSpec({ job: { idempotency_key: "a" } })).job;
+    h.clock.advance(1);
+    const b = h.jobs.submit(makeSpec({ job: { idempotency_key: "b" } })).job;
+    await h.scheduler.tick();
+    expect(h.jobs.get(a.job_id).state).toBe("Acquiring");
+    expect(h.jobs.get(b.job_id).state).toBe("Queued");
+    const evB = h.evidence.requireLatestForJob(b.job_id);
+    expect(evB.decision.rejections.some((r) => r.stage === "fixed_pool_capacity")).toBe(true);
+  });
+
+  it("least-utilized pool node wins (§8.3 stage 4)", async () => {
+    h.pool.registerNode(makeNode({ node_id: "busy", cpu_total: 8, memory_gib_total: 16 }));
+    h.pool.registerNode(makeNode({ node_id: "idle", cpu_total: 8, memory_gib_total: 16 }));
+    h.pool.allocate("busy", 6, 12);
+    const job = h.jobs.submit(makeSpec()).job;
+    await h.scheduler.tick();
+    const ev = h.evidence.requireLatestForJob(job.job_id);
+    expect(ev.decision.selected?.kind === "fixed_pool" && ev.decision.selected.node_id).toBe("idle");
+    expect(h.jobs.get(job.job_id).state).toBe("Acquiring");
+  });
+
+  it("requeues and re-places an interrupted retry as attempt 2 with a fresh lease", async () => {
+    // elastic placement, then a spot interruption observed while the job runs
+    h.offerEngine.offers.push(makeOffer({ offer_id: "off-spot-1", billing: "spot" }));
+    const job = h.jobs.submit(makeSpec()).job;
+    await h.scheduler.tick();
+    const firstLease = h.jobs.get(job.job_id).lease_id!;
+    h.leases.markActive(firstLease, "agent-1");
+    h.jobs.transition(job.job_id, "Preparing");
+    h.jobs.transition(job.job_id, "Running");
+    h.engine.observeResults.push({ status: "interrupted", observed_at: h.clock.now, message: "spot reclaim" });
+    await h.leases.observeAll();
+    expect(h.jobs.get(job.job_id).state).toBe("Queued");
+    expect(h.jobs.get(job.job_id).attempt).toBe(2);
+    expect(h.leases.get(firstLease).state).toBe("Interrupted");
+
+    // next tick places attempt 2 on a fresh lease (write-ahead key differs per attempt)
+    h.clock.advance(60);
+    await h.scheduler.tick();
+    const after = h.jobs.get(job.job_id);
+    expect(after.state).toBe("Acquiring");
+    expect(after.attempt).toBe(2);
+    expect(after.lease_id).not.toBe(firstLease);
+    const history = h.evidence.placementHistory(job.job_id);
+    expect(history).toHaveLength(2);
+    expect(history[1]?.job_attempt).toBe(2);
+  });
+
+  it("engine offer collection failure degrades to a recorded rejection, not a crash", async () => {
+    h.offerEngine.collectOffers = async () => {
+      throw new Error("catalog unavailable");
+    };
+    const job = h.jobs.submit(makeSpec()).job;
+    const outcomes = await h.scheduler.tick();
+    expect(outcomes[0]?.status).toBe("requeued");
+    const ev = h.evidence.requireLatestForJob(job.job_id);
+    expect(ev.decision.rejections.some((r) => r.reason.includes("catalog unavailable"))).toBe(true);
+    expect(h.jobs.get(job.job_id).state).toBe("Queued");
+  });
+});

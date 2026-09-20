@@ -1,0 +1,329 @@
+# ECF 部署与运维手册
+
+> 面向平台运维：安装、配置、组件启停、云服务商接入、可靠性机制、监控证据、故障排查。
+> 使用方（提交 Job 的人）请看 [USAGE.md](USAGE.md)；5 分钟跑通看 [GUIDE-quickstart.md](GUIDE-quickstart.md)。
+
+---
+
+## 1. 系统组成
+
+```text
+┌──────────────┐   HTTP/JSON    ┌─────────────────────────────┐
+│  应用/用户    │ ─────────────▶ │  Control Plane (:8787)      │
+│  (CLI/admin) │                │  Job API/调度/Lease管理/证据  │
+└──────────────┘                │  Fastify + node:sqlite      │
+┌──────────────┐                └──────┬──────────────┬───────┘
+│ Admin 后台   │ ─────────────────▶     │              │
+│  (:8788)     │                ┌───────▼─────┐   ┌────▼────────┐
+└──────────────┘                │ Node Agent  │   │ Providers   │
+                                │ (池节点/弹性)│   │ aliyun/     │
+                                │ outbound 心跳│   │ tencent/fake│
+                                └─────────────┘   └─────────────┘
+```
+
+| 组件 | 包 | 角色 |
+|---|---|---|
+| 控制面 | `@ecf/control-plane` | Job API、规则调度（§8.3）、Lease 状态机、固定池容量、证据、Agent 协议网关、Sweeper/GC、cancel-reaper |
+| Node Agent | `@ecf/node-agent` | Worker 内唯一常驻：outbound 心跳、epoch fencing、Job 执行、日志流、artifact 上传、本地 reaper |
+| 弹性引擎 | `@ecf/spotpick` + `@ecf/provider-*` | 报价聚合/排序、Lease 生命周期驱动、GC |
+| 管理后台 | `@ecf/admin` | Web UI + JSON API（用户/RBAC/租户） |
+| CLI | `@ecf/cli` | 组合根与全部操作入口 |
+
+运行要求：**Node ≥ 24**（原生 TS，无构建步骤；推荐 26）。无原生依赖（SQLite 用 `node:sqlite` 内置）。
+
+---
+
+## 2. 安装与目录布局
+
+```bash
+git clone <repo> runx && cd runx
+pnpm install
+```
+
+运行期产生的状态（均可删除重来）：
+
+| 路径 | 内容 |
+|---|---|
+| `.ecf/ecf.sqlite` | 控制面数据库（jobs/leases/证据/日志/池节点） |
+| `.ecf/storage/` | fs 存储后端（artifacts/logs/source） |
+| `.ecf/admin.sqlite` | 管理后台用户/会话/API Token |
+| `verify-reports/` | 云上验证证据 JSON |
+| `ecf.config.json` | 主配置文件（见 §3） |
+
+---
+
+## 3. 配置参考（`ecf.config.json`）
+
+搜索顺序：`--config` 参数 → `./ecf.config.json` → `$ECF_CONFIG`。环境变量可覆盖（见下表）。完整示例见仓库根目录 `ecf.config.example.json`（如不存在可复制本表）。
+
+```jsonc
+{
+  "deployment": "prod",              // 部署名：资源标签/GC 隔离键（§17.2/§17.5）★必填
+  "homeRegion": "cn-wulanchabu",     // 主地域（P10：MVP 单地域）★必填
+  "agentSecret": "<随机32+字符>",      // Agent token HMAC 密钥 ★必填（不设则每次启动随机生成并告警）
+  "adminToken": "<管理API token>",    // 设置后 admin 端点（注册池节点、woodpecker leases）需 Bearer
+  "dbPath": ".ecf/ecf.sqlite",
+  "listen": { "host": "127.0.0.1", "port": 8787 },
+  "allowOnDemandFallback": false,    // §8.3 第 6 级：spot 无货时是否回落按需
+  "retryOnInterrupt": true,          // 中断自动重试（side_effects=external 永不重试 §8.4）
+  "providers": {
+    "aliyun":  { "defaultRegion": "cn-wulanchabu", "provisionNetwork": false, "dryRun": true },
+    "tencent": { "defaultRegion": "ap-chengdu", "spotDiscountFallback": 0.2 },
+    "fake": false                    // true = 注入 FakeProvider（dev 用）
+  },
+  "storage": { "scheme": "fs", "root": ".ecf/storage" },
+  // OSS 生产：{ "scheme":"oss", "bucket":"…", "region":"…", "internal":true }
+  "network": {                        // 弹性 worker 网络（§10.1 私网默认）
+    "vpcId": "vpc-…",
+    "subnetByZone": { "cn-wulanchabu-d": "vsw-…" },
+    "securityGroupByRegion": { "cn-wulanchabu": "sg-…" },
+    "egressGateway": null
+  },
+  "nodeImages": [],                   // NodeImageRevision[]（AC5：生产固定 revision）
+  "activeNodeImageRevision": null,
+  "woodpecker": {                     // §14 autoscaler（见 §7）
+    "serverUrl": null, "agentServerUrl": null, "token": null,
+    "agentImage": "woodpeckerci/woodpecker-agent:vX@sha256:…",  // digest 必填（G3）
+    "idleTimeoutSeconds": 300, "leaseTtlSeconds": 3600,
+    "scaleIntervalMs": 5000, "minAgents": 0, "maxAgents": 8,
+    "agentResources": { "cpu": 2, "memoryGib": 4 }
+  },
+  "tuning": {
+    "intervals": { "schedulerMs": 5000, "renewMs": 5000, "observeMs": 10000,
+                   "sweeperMs": 30000, "poolMs": 10000, "catalogMs": 300000 },
+    "heartbeatIntervalSeconds": 30,
+    "leaseTtlSeconds": 3600, "graceSeconds": 120
+  }
+}
+```
+
+### 环境变量覆盖
+
+| 变量 | 对应配置/用途 |
+|---|---|
+| `ECF_DEPLOYMENT` / `ECF_HOME_REGION` | deployment / homeRegion |
+| `ECF_AGENT_SECRET` | agentSecret（**生产必设**） |
+| `ECF_ADMIN_TOKEN` | adminToken（CP 管理端点 + admin 后台访问 CP） |
+| `ECF_DB_PATH` / `ECF_STORAGE_ROOT` / `ECF_STORAGE_SCHEME` | 持久化 |
+| `ECF_LISTEN_HOST` / `ECF_LISTEN_PORT` | CP 监听 |
+| `ECF_ALLOW_ON_DEMAND` | allowOnDemandFallback |
+| `ECF_PROVIDER_ALIYUN` / `ECF_PROVIDER_TENCENT` / `ECF_PROVIDER_FAKE` | 启用/禁用 provider（`1/0`） |
+| `ALIBABA_CLOUD_ACCESS_KEY_ID/SECRET` | 阿里云凭证（子账号，策略见 §5.1） |
+| `TENCENT_CLOUD_ACCESS_KEY_ID/SECRET` | 腾讯云凭证（兼容 `*_SECRET_ID/KEY`） |
+| `ECF_WOODPECKER_URL` / `ECF_WOODPECKER_TOKEN` / `ECF_WOODPECKER_AGENT_IMAGE` / `ECF_WOODPECKER_AGENT_SERVER_URL` | woodpecker autoscaler |
+| `ECF_CP_URL` | 客户端类命令默认 CP 地址 |
+| `ECF_ADMIN_HOST/PORT/DB/BOOTSTRAP_PASSWORD` | 管理后台（见 §6） |
+
+---
+
+## 4. 组件启停
+
+### 4.1 控制面
+
+```bash
+# 生产形态（读 ecf.config.json + env）
+node packages/cli/src/main.ts serve
+
+# 开发形态（FakeProvider + 本地存储，忽略 providers 配置）
+node packages/cli/src/main.ts serve --dev
+```
+
+启动即开启后台循环：scheduler tick / renewDue（TTL 续期）/ observeAll（资源观测→Lost/Interrupted）/ sweeper（过期释放 + 孤儿 GC）/ pool staleness / **cancel-reaper**（§9.4）。
+
+健康检查：`GET /v1/health`。优雅停止：SIGINT/SIGTERM（循环停止 + 关闭 DB；已签发资源由 TTL/Sweeper 兜底，见 §9）。
+
+### 4.2 固定池节点（Node Agent）
+
+每个池节点一台 agent。两种启动方式：
+
+```bash
+# A. 运维手动签发 token 并直接运行（推荐调试）
+ECF_CONTROL_PLANE_URL=http://<cp-host>:8787 \
+ECF_AGENT_SECRET=<同 CP 的 secret> \
+  node packages/cli/src/main.ts agent-boot --node-id <nodeId> --agent-id <agentId> --epoch 1 --run
+
+# B. 先注册节点（admin token 若开启则需要）
+node packages/cli/src/main.ts pool register --node-id <nodeId> --cpu 8 --mem 16 --region cn-wulanchabu
+```
+
+Agent 环境变量（`@ecf/node-agent`）：`ECF_CONTROL_PLANE_URL`*、`ECF_AGENT_TOKEN`*（agent-boot 会签）、`ECF_AGENT_ID`、`ECF_ROLE`（pool/elastic）、`ECF_EPOCH`、`ECF_RUNTIME_BACKEND`（`process|docker|containerd`，默认 process）、`ECF_WORK_DIR`、`ECF_STORAGE_DIR`、`ECF_INTERNAL_CIDRS`、`ECF_HEARTBEAT_INTERVAL_SECONDS`（默认 5）、`ECF_MISSED_HEARTBEAT_LIMIT`（默认 6）。
+
+> 生产 Worker 用 **Docker/Containerd Runtime**（`ECF_RUNTIME_BACKEND=docker|containerd`），Runtime 以 `image@digest` 物化（G3/AC6）；`process` 仅用于 dev/可信池。
+> Agent 永不持有云凭证（§16.2）；过期/失联由本地 reaper 自杀（§17.4，exit 3=旧 epoch，exit 4=deadman）。
+
+### 4.3 管理后台
+
+```bash
+node packages/cli/src/main.ts admin                 # :8788
+# 或独立：ECF_ADMIN_PORT=8788 node packages/admin/src/main.ts
+```
+
+首个 admin 账号：密码打印在登录页一次，或用 `ECF_ADMIN_BOOTSTRAP_PASSWORD` 预设。详见 §6。
+
+### 4.4 Woodpecker autoscaler
+
+```bash
+ECF_WOODPECKER_URL=http://<wp>:8000 ECF_WOODPECKER_TOKEN=<jwt> \
+  node packages/cli/src/main.ts woodpecker scale
+```
+
+详见 §7（含 woodpecker 3.x 的全部实测差异）。
+
+---
+
+## 5. 云服务商接入
+
+### 5.1 阿里云
+
+**凭证**：RAM 子账号 + env `ALIBABA_CLOUD_ACCESS_KEY_ID/SECRET`。最小权限策略（`deploy/aliyun-ram-policy.json` 同款，spotpick 时期验证过）：
+
+- `ecs:Describe*`、`vpc:Describe*`
+- `ecs:RunInstances / DeleteInstance / DeleteInstances / ModifyInstanceAutoReleaseTime / TagResources`
+- SG/KeyPair 管理、`vpc:CreateVpc / CreateVSwitch / DeleteVpc / DeleteVSwitch`
+- 镜像（可选，Node Image 烘焙用）：`ecs:ImportImage / CreateImage / CreateSnapshot / DeleteImage`
+- OSS（M4，当前策略限定 `spotpick-*` 桶）：`oss:PutBucket/GetBucketInfo/ListObjects/PutObject/GetObject/DeleteObject`
+
+> 实测注意（2026-09 已固化进代码）：
+> - 新 region（如 cn-wulanchabu）SDK 端点表缺失 → 工厂自动补 `ecs.<region>.aliyuncs.com`；
+> - 目录端点偶发 ECONNRESET/ReadTimeout → 自动跨 region 回退 + 瞬态重试；
+> - `AutoReleaseTime` 必须 ≥ now+30min（短 TTL 由 Sweeper 兜底）；
+> - 幂等：`ClientToken = sha256(lease_id, epoch)`，重试参数必须字节一致（AutoReleaseTime 由 **lease.expires_at** 派生）；`IdempotentParameterMismatch` 自动解析为 already_exists。
+
+**网络（M5）**：每主地域一个专用 VPC + 零入站 SG + 每 zone 一个 vSwitch。用配置 `network.vpcId/subnetByZone/securityGroupByRegion` 注入；或让 provider 自 provisioning（`provisionNetwork: true`，会在默认 VPC 建 `ecf-<zone>` vSwitch + 零入站 SG）。已建好的验证基础设施见 `docs/INFRA.md`。
+
+**验证命令**（只读报价 → 真实实例生命周期）：
+
+```bash
+node packages/cli/src/main.ts verify offers --provider aliyun --region cn-wulanchabu
+node packages/cli/src/main.ts verify lifecycle --provider aliyun --region cn-wulanchabu \
+  --zone cn-wulanchabu-d --instance-type ecs.e-c1m2.large \
+  --subnet-id vsw-… --sg-id sg-… --image-id ubuntu_24_04_x64_20G_alibase_20260916.vhd --yes
+node packages/cli/src/main.ts verify cleanup --provider aliyun --deployment ecf-verify
+```
+
+### 5.2 腾讯云
+
+**凭证**：子账号 + env `TENCENT_CLOUD_ACCESS_KEY_ID/SECRET`（或 `*_SECRET_ID/KEY`）。所需权限：`QcloudCVMFullAccess`、`QcloudVPCFullAccess`、**支付权限**（主账号在 CAM/费用中心授予，否则 `UnauthorizedOperation: no payment rights`）。
+
+> 实测注意（2026-09 已固化）：
+> - 报价：`DescribeZoneInstanceConfigInfos`（zone+instance-family 过滤）；`DescribeZones` 返回字段是 `ZoneSet`；`DescribeInstanceTypeConfigs` 无 Limit、Price 为空；
+> - 库存枚举为 `NormalStock/UnderStock/EnoughStock/SoldOut`（实现按**非售罄即有货**）；
+> - `InstanceMarketOptions.MarketType` **只接受 `"spot"`**；`VirtualPrivateCloud` 必须 VpcId+SubnetId 成对；
+> - deadman：`DeleteInstancesActionTimer`（定时销毁，≥now+5min）；**SA4 等特殊实例不支持定时器** → renew 返回 `unsupported`，由 Sweeper+本地 reaper 兜底（§17.4 设计路径）；
+> - **已知数据不一致**：`checkStock` 显示 BF1.SPOTPAID 有货，但 `RunInstances` 拒绝（`NoInstanceTypeSupportSpot`）。调度层按失败自然回落下一候选；记录于 INFRA.md。
+
+**网络**：VPC/子网/SG 需显式创建（`docs/INFRA.md` 有现成 ID 与原始 API 调用序列 `scripts/tc-api.cjs`）。
+
+```bash
+node packages/cli/src/main.ts verify offers --provider tencent --region ap-chengdu
+node packages/cli/src/main.ts verify lifecycle --provider tencent --region ap-chengdu \
+  --zone ap-chengdu-1 --instance-type SA4.MEDIUM4 --yes
+```
+
+---
+
+## 6. 管理后台（`@ecf/admin`）
+
+- 启动：`ecf admin`（:8788）；库 `.ecf/admin.sqlite`；`ECF_ADMIN_BOOTSTRAP_PASSWORD` 预设首个 admin 密码。
+- 角色：`viewer`（只读）/ `operator`（+提交/取消/释放/注册节点/签发非 admin Token）/ `admin`（+用户管理）。
+- 租户：非 admin 只见本租户 Job/Lease；CSRF 表单防护；会话 8h，禁用/改密即失效。
+- API Token：`Authorization: Bearer ecf-…`（仅创建时显示一次，库内只存 SHA-256）。
+- JSON：`GET /api/v1/me`、`GET /api/v1/summary`（状态计数，租户隔离）。
+
+---
+
+## 7. Woodpecker 集成（§14）
+
+语义：**Lease = Woodpecker Agent**（不是 workflow）。autoscaler：`desired = pending + running`（单并发）→ acquire（幂等键防重）→ 池优先/弹性溢出 → bootstrap digest 锁定 agent → idle timeout → release（`last_work` + 全局运行数判断）。
+
+**Woodpecker 3.x 实测差异（已全部固化进代码/脚本）**：
+
+| 事项 | 2.x 假设 | 3.x 实测（2026-09, v3.8.0） |
+|---|---|---|
+| Agent 控制通道 | REST :8000 | **gRPC :9000**（`WOODPECKER_GRPC_ADDR`） |
+| Agent 认证 env | `WOODPECKER_AGENT_TOKEN` | **`WOODPECKER_AGENT_SECRET`**（实现双写兼容） |
+| `WOODPECKER_SERVER` | `http://host:8000` | **`host:9000`（无协议前缀）** |
+| `/api/queue/info` | `{pending: n}` | pending/running 为 **任务数组或 null** + `stats.*_count` |
+| `/api/agents` 空列表 | `[]` | **`null`** |
+| Token API | `POST /api/token` | 不存在（session+CSRF 的 `/api/user/token`）；本项目用本地 HS256+user.hash 自签（`verify/woodpecker-local/sign-wp-token.mjs`） |
+| 启用仓库 | `POST /api/repos/{owner}/{name}` | `POST /api/repos?forge_remote_id=<gitea id>`；子路由用数值 `repo_id` |
+| Agent 访问 server | `localhost` 可用 | 容器内 localhost=自身 → 用 `agentServerUrl`（docker 网桥/宿主地址） |
+| 步骤容器克隆 | forge 域名可解析 | 需容器可达地址（gitea `ROOT_URL` 设为宿主映射地址） |
+
+本地全栈验证（WSL/Linux + docker）：`verify/woodpecker-local/setup.sh` → `run-ac9.sh`（7/7 断言，证据 `verify-reports/v3-woodpecker-ac9.json`）。
+
+---
+
+## 8. 存储（M4）
+
+| 后端 | 用途 | 配置 |
+|---|---|---|
+| `fs`（默认） | dev/单节点 | `storage.root` |
+| `oss` | 生产（内网 endpoint 优先 §10.3） | `storage.bucket/region/internal/endpoint` |
+| `mem` | 测试 | — |
+
+- Artifact 布局：`jobs/{job_id}/artifacts|logs|source/…`、`evidence/{job_id}/…`（P7 独立于机器）。
+- Cache：`caches/tenants/{tenant}/…`（私有）vs `caches/shared/…`（**仅不可变公共数据**，API 强制 `immutable:true` + sha256 键，P8）。
+- 任务级凭证：`issueTaskCredentials`（前缀最小授权 + TTL；**STS AssumeRole 需 RAM 扩权**，当前以注入 assumer 方式单测，见 VERIFICATION.md RAM 边界）。
+
+---
+
+## 9. 可靠性与回收（§17，运维必须理解）
+
+1. **Write-ahead Lease**：先落库（Acquiring + 幂等键 + 确定性 ClientToken）再调云 API → 重试/超时不产生重复实例（AC8，实测通过）。
+2. **TTL deadman 双层**：弹性 = Provider TTL（阿里 `AutoReleaseTime`；腾讯 `DeleteInstancesActionTimer`，SA4 不支持→降级）+ 控制面 renew；池 = agent 本地 reaper（心跳失联 ∧ 过期宽限 → 自杀清理）。
+3. **Fencing**：epoch 单调；旧 epoch 心跳/消息被拒（agent exit 3）。
+4. **Sweeper/GC**：只删 `managed ∧ deployment 匹配 ∧ 过期 ∧ 宽限已过`；Lease DB 不可达 → **report-only 不删**；删除前核验归属标签（§17.6）。资源标签：`ecf:managed/deployment/lease/expires_at/tenant/purpose`。
+5. **cancel-reaper**：取消标志在三种情况下必然闭环——Queued/Placing 即时取消；Running 由 owner 心跳 drain；**Acquiring/Preparing 或 owner 失联时由 cancel-reaper 循环强决**（默认与 scheduler 同周期）。
+6. **释放幂等**：`not_found` 视为成功（§17.6）。
+
+---
+
+## 10. 监控与证据（§19/AC10）
+
+每个 Job 可追溯完整链路（admin 详情页 / `GET /v1/jobs/:id/evidence`）：
+
+- JobSpec 快照（spec_hash）、Catalog 时间戳、候选与**逐条过滤原因**、选中者、fallback 链、固定池水位、存储/网络局部性、估算成本（§20 六项分解）、NodeImage/Runtime revision、acquire 结果、runtime cache 命中、实际网络用量。
+
+系统必须能回答：为什么没用固定池？为什么这个 region/规格？为什么回落按需？runtime 是否命中缓存？公网字节多少？估算成本多少？
+（`EvidenceService.whyNotFixedPool / placementHistory` 或 admin 证据区直接看。）
+
+后台循环错误：控制面 `loopErrors`（`GET /v1/health` 不含；查 serve 日志）。
+
+---
+
+## 11. 故障排查（全部来自实测）
+
+| 症状 | 根因 | 处理 |
+|---|---|---|
+| `NotSupportedEndpoint`（新 region） | SDK 端点表旧 | 已自动补 `ecs.<region>.aliyuncs.com`；或 `endpointFor` 覆盖 |
+| 目录 ReadTimeout(3000)/ECONNRESET | SDK 默认 3s 太短/链路抖 | 已加 20s 超时 + 瞬态重试 + 跨 region 目录回退 |
+| `IdempotentParameterMismatch` | 重试参数漂移 | 已由 lease.expires_at 派生 AutoReleaseTime；错误自动解析 already_exists |
+| 腾讯 `no payment rights` | 子账号无支付权 | CAM/费用中心授权 |
+| 腾讯 `MarketType invalid` | 传了 SPOTPAID | 正确值 `"spot"`（已修） |
+| 腾讯 `VpcIdMalformed` / VirtualPrivateCloud invalid | VpcId 空/缺 SubnetId | 必须成对提供 |
+| 腾讯 spot 有货但 `NoInstanceTypeSupportSpot` | 配额数据 ≠ 开通 | 换规格/区；调度自动回落（INFRA.md 记录） |
+| `ActionTimerForSpecialInstance` | SA4 特殊实例无定时器 | renew=unsupported，Sweeper 兜底（设计行为） |
+| Job 卡 Acquiring（取消后不变） | 取消标志无人消费（旧版本） | cancel-reaper 已修；升级即可 |
+| Agent 401 | token 与 CP 的 `agentSecret` 不一致 | 统一 secret（dev 每次启动随机→告警） |
+| Agent exit 3 / exit 4 | 旧 epoch / deadman | 正常 fencing；查 CP 端 lease/epoch |
+| woodpecker agent 反复重启 | server 地址带 `http://` 或打到 8000 | `agentServerUrl=host:9000` 无协议前缀 |
+| 步骤容器克隆 DNS 失败 | forge 域名容器不可解析 | gitea ROOT_URL 用宿主可达地址 |
+| Docker Desktop 启动失败（sailor-ingest.sock） | Win11 26200 AF_UNIX 损坏 | 用 WSL 内 docker.io（docs/INFRA.md 记录） |
+
+---
+
+## 12. 常用运维命令速查
+
+```bash
+ecf serve [--dev]                 # 控制面
+ecf agent-boot --node-id N --run  # 池节点 agent
+ecf admin                         # 管理后台 :8788
+ecf pool list | pool register     # 池管理
+ecf leases [--state X]            # Lease 列表
+ecf lease-release <id> --reason r # 手动释放（幂等）
+ecf offers --cpu 2 --mem 4 [--region r] [--provider p] [--check-stock]
+ecf verify offers|lifecycle|cleanup --provider aliyun|tencent …
+ecf woodpecker scale              # autoscaler
+ecf e2e                           # 本地全链路自测（26 项）
+```

@@ -1,0 +1,279 @@
+/**
+ * AutoScaler.tick integration with FakeWoodpeckerClient + FakeEcfLeaseClient
+ * (no network): agent creation → token in bootstrap, deterministic
+ * idempotency keys, release reasons, complete audit entries (AC9/E6), and
+ * snake_case queue normalization.
+ */
+import { describe, expect, it } from "vitest";
+import { EcfError } from "@ecf/contracts";
+import { FakeWoodpeckerClient } from "../src/client.ts";
+import { FakeEcfLeaseClient } from "../src/ecf-fake.ts";
+import { acquireIdempotencyKey, agentShortId, AutoScaler } from "../src/scaler.ts";
+import type { ScaleAuditEntry } from "../src/scaler.ts";
+import type { AgentLeaseInfo } from "../src/types.ts";
+
+const NOW = Date.parse("2026-09-20T12:00:00Z");
+const DIGEST = "a".repeat(64);
+const IMAGE = `woodpeckerci/woodpecker-agent:v2.11.0@sha256:${DIGEST}`;
+const SERVER = "https://wp.example.com";
+const iso = (msAgo: number): string => new Date(NOW - msAgo).toISOString();
+
+function setup(
+  configOver: Record<string, unknown> = {},
+  parts: { wp?: FakeWoodpeckerClient; ecf?: FakeEcfLeaseClient } = {},
+) {
+  const wp = parts.wp ?? new FakeWoodpeckerClient();
+  const ecf = parts.ecf ?? new FakeEcfLeaseClient();
+  const sink: ScaleAuditEntry[] = [];
+  const scaler = new AutoScaler({
+    woodpecker: wp,
+    leases: ecf,
+    config: { serverUrl: SERVER, agentImage: IMAGE, scaleIntervalMs: 10_000, ...configOver },
+    nowMs: () => NOW,
+    auditSink: (e) => sink.push(e),
+  });
+  return { wp, ecf, sink, scaler };
+}
+
+const seeded = (id: string, over: Partial<AgentLeaseInfo> = {}): AgentLeaseInfo => ({
+  lease_id: id,
+  state: "Active",
+  created_at: iso(3_600_000),
+  resource_class: "elastic",
+  ...over,
+});
+
+describe("AutoScaler.tick — acquire path", () => {
+  it("creates agents, embeds tokens in bootstrap, and sends deterministic woodpecker-purpose acquire requests", async () => {
+    const { wp, ecf, scaler } = setup();
+    wp.setQueue({ pending: 2, running: 1, waiting_on_deps: 4 });
+
+    const entry = await scaler.tick();
+
+    expect(ecf.listCalls).toEqual(["woodpecker"]);
+    expect(wp.calls.filter((c) => c.method === "createAgent")).toHaveLength(3);
+    expect(ecf.acquireCalls).toHaveLength(3);
+    for (let i = 0; i < 3; i++) {
+      const req = ecf.acquireCalls[i];
+      expect(req).toBeDefined();
+      if (!req) continue;
+      const key = acquireIdempotencyKey(NOW, i, 10_000);
+      expect(req.idempotency_key).toBe(key);
+      expect(req.agent_name).toBe(`ecf-wp-${agentShortId(key)}`);
+      expect(req.purpose).toBe("woodpecker");
+      expect(req.cpu).toBe(2);
+      expect(req.memory_gib).toBe(4);
+      expect(req.max_seconds).toBe(3600);
+      expect(req.interruptible).toBe(true);
+      // token from WoodpeckerClient.createAgent embedded in the bootstrap spec
+      expect(req.bootstrap.agent_token).toBe(`fake-token-${req.agent_name}`);
+      expect(req.bootstrap.woodpecker_server).toBe(SERVER);
+      expect(req.bootstrap.agent_name).toBe(req.agent_name);
+      expect(req.bootstrap.agent_image).toBe("woodpeckerci/woodpecker-agent:v2.11.0");
+      expect(req.bootstrap.agent_image_digest).toBe(`sha256:${DIGEST}`);
+      expect(req.bootstrap.egress_class).toBe("registries");
+    }
+    // created agents are registered in the woodpecker fake
+    const names = ecf.acquireCalls.map((r) => r.agent_name);
+    expect((await wp.listAgents()).map((a) => a.name)).toEqual(names);
+  });
+
+  it("writes a complete audit entry with snake_case queue normalized (AC9/E6 evidence)", async () => {
+    const { wp, ecf, sink, scaler } = setup();
+    wp.setQueue({ pending: 2, running: 1, waiting_on_deps: 4 });
+
+    const entry = await scaler.tick();
+
+    expect(sink).toHaveLength(1);
+    expect(entry.at).toBe("2026-09-20T12:00:00Z");
+    expect(entry.queue).toEqual({ pending: 2, running: 1, waitingOnDeps: 4 });
+    expect(entry.desired).toBe(3); // pending + running; waiting_on_deps NOT counted
+    expect(entry.current).toBe(0);
+    expect(entry.deficit).toBe(3);
+    expect(entry.acquired).toHaveLength(3);
+    entry.acquired.forEach((a, i) => {
+      expect(a.idempotency_key).toBe(ecf.acquireCalls[i]?.idempotency_key);
+      expect(a.agent_name).toBe(ecf.acquireCalls[i]?.agent_name);
+      expect(a.lease_id).toMatch(/^lease-\d+$/);
+    });
+    expect(entry.released).toEqual([]);
+    expect(entry.skipped).toEqual([]);
+    expect(entry.error).toBeNull();
+    expect(entry.reasons.length).toBeGreaterThan(0);
+    expect(scaler.getAuditLog()).toEqual([entry]);
+  });
+
+  it("does not double-acquire while leases are in flight or listed", async () => {
+    const { wp, ecf, scaler } = setup();
+    wp.setQueue({ pending: 2, running: 0 });
+
+    await scaler.tick();
+    await scaler.tick(); // leases now listed as Acquiring -> counted, deficit 0
+    expect(ecf.acquireCalls).toHaveLength(2);
+
+    // control-plane lag: leases NOT listed; in-flight accounting must hold
+    const ecfLag = new FakeEcfLeaseClient();
+    ecfLag.immediate = false;
+    const s2 = setup({}, { wp, ecf: ecfLag }).scaler;
+    await s2.tick();
+    await s2.tick();
+    expect(ecfLag.acquireCalls).toHaveLength(2);
+  });
+
+  it("same window + same deficit across scaler restarts yields identical idempotency keys → control plane dedupes", async () => {
+    const wp = new FakeWoodpeckerClient();
+    const ecf = new FakeEcfLeaseClient();
+    ecf.immediate = false;
+    wp.setQueue({ pending: 1, running: 0 });
+
+    const s1 = setup({}, { wp, ecf }).scaler;
+    await s1.tick();
+    // simulate a scaler restart: fresh instance, same clock/window, same deficit
+    const s2 = setup({}, { wp, ecf }).scaler;
+    const entry2 = await s2.tick();
+
+    expect(ecf.acquireCalls).toHaveLength(2);
+    expect(ecf.acquireCalls[0]?.idempotency_key).toBe(ecf.acquireCalls[1]?.idempotency_key);
+    expect(ecf.dedupCount).toBe(1);
+    // the deduped acquire returned the SAME lease
+    expect(entry2.acquired[0]?.lease_id).toBe("lease-1");
+  });
+
+  it("falls back to preProvisionedTokens when agent creation is unsupported (§14 fallback)", async () => {
+    const wp = new FakeWoodpeckerClient();
+    wp.createAgentUnsupported = true;
+    const { ecf, scaler } = setup({ preProvisionedTokens: ["tok-1", "tok-2"] }, { wp });
+    wp.setQueue({ pending: 3, running: 0 });
+
+    const entry = await scaler.tick();
+
+    expect(ecf.acquireCalls).toHaveLength(2);
+    expect(ecf.acquireCalls[0]?.bootstrap.agent_token).toBe("tok-1");
+    expect(ecf.acquireCalls[1]?.bootstrap.agent_token).toBe("tok-2");
+    expect(entry.skipped).toHaveLength(1);
+    expect(entry.skipped[0]?.reason).toMatch(/preProvisionedTokens pool exhausted/);
+    expect(entry.reasons.join("\n")).toMatch(/pre-provisioned token #0/);
+  });
+
+  it("skips (with reason) when serverUrl is missing", async () => {
+    const { wp, ecf, scaler } = setup({ serverUrl: undefined });
+    wp.setQueue({ pending: 1, running: 0 });
+
+    const entry = await scaler.tick();
+
+    expect(ecf.acquireCalls).toHaveLength(0);
+    expect(entry.skipped[0]?.reason).toMatch(/serverUrl/);
+  });
+
+  it("skips (with reason) when the configured agent image is not digest-pinned (G3)", async () => {
+    const { wp, ecf, scaler } = setup({ agentImage: "woodpeckerci/woodpecker-agent:v2.11.0" });
+    wp.setQueue({ pending: 1, running: 0 });
+
+    const entry = await scaler.tick();
+
+    expect(ecf.acquireCalls).toHaveLength(0);
+    expect(entry.skipped[0]?.reason).toMatch(/pinned by digest/);
+  });
+
+  it("rejects an invalid config with EcfError(validation)", () => {
+    const wp = new FakeWoodpeckerClient();
+    const ecf = new FakeEcfLeaseClient();
+    try {
+      new AutoScaler({ woodpecker: wp, leases: ecf, config: { maxAgents: 1, minAgents: 4, agentImage: IMAGE } });
+      expect.unreachable("constructor should have thrown");
+    } catch (err) {
+      expect(err).toBeInstanceOf(EcfError);
+      expect((err as EcfError).code).toBe("validation");
+    }
+  });
+});
+
+describe("AutoScaler.tick — release path", () => {
+  it("releases idle-expired leases with recorded reasons and keeps fresh ones", async () => {
+    const { wp, ecf, scaler } = setup();
+    ecf.seedLease(seeded("l-old", { idle_since: iso(600_000), agent_name: "a-old" }));
+    ecf.seedLease(seeded("l-new", { idle_since: iso(60_000), agent_name: "a-new" }));
+    wp.setQueue({ pending: 0, running: 0 });
+
+    const entry = await scaler.tick();
+
+    expect(ecf.releaseCalls).toHaveLength(1);
+    expect(ecf.releaseCalls[0]?.leaseId).toBe("l-old");
+    expect(ecf.releaseCalls[0]?.reason).toMatch(/idle_timeout: idle 600s >= 300s/);
+    expect(entry.released).toEqual([{ lease_id: "l-old", reason: ecf.releaseCalls[0]?.reason ?? "" }]);
+    expect(ecf.allLeases().find((l) => l.lease_id === "l-old")?.state).toBe("Released");
+    expect(ecf.allLeases().find((l) => l.lease_id === "l-new")?.state).toBe("Active");
+  });
+
+  it("never releases busy leases (workflow just ran / server still working), even with surplus", async () => {
+    const { wp, ecf, scaler } = setup();
+    // connected + worked 5s ago → idle window not elapsed → protected
+    wp.addAgent({ name: "busy-1", lastContactUnix: NOW / 1000 - 2, lastWorkUnix: NOW / 1000 - 5 });
+    ecf.seedLease(seeded("l-busy", { agent_name: "busy-1" })); // no idle_since -> fallback
+    wp.setQueue({ pending: 0, running: 0 });
+
+    const entry = await scaler.tick();
+
+    expect(ecf.releaseCalls).toEqual([]);
+    expect(entry.surplus).toBe(1);
+    expect(entry.released).toEqual([]);
+
+    // server still running workflows → protected regardless of per-agent signals
+    wp.setQueue({ pending: 0, running: 2 });
+    wp.setLastWork("busy-1", NOW / 1000 - 9999);
+    const entry2 = await scaler.tick();
+    expect(ecf.releaseCalls).toEqual([]);
+    expect(entry2.released).toEqual([]);
+  });
+
+  it("respects the minAgents floor on release", async () => {
+    const { wp, ecf, scaler } = setup({ minAgents: 2 });
+    ecf.seedLease(seeded("l1", { idle_since: iso(900_000) }));
+    ecf.seedLease(seeded("l2", { idle_since: iso(800_000) }));
+    ecf.seedLease(seeded("l3", { idle_since: iso(700_000) }));
+    ecf.seedLease(seeded("l4", { idle_since: iso(600_000) }));
+    wp.setQueue({ pending: 0, running: 0 });
+
+    const entry = await scaler.tick();
+
+    expect(entry.released.map((r) => r.lease_id)).toEqual(["l1", "l2"]);
+    expect(ecf.liveLeases().map((l) => l.lease_id).sort()).toEqual(["l3", "l4"]);
+  });
+
+  it("propagates tick failures to the caller (the loop audits them) without corrupting state", async () => {
+    const wp = new FakeWoodpeckerClient();
+    const ecf = new FakeEcfLeaseClient();
+    wp.getQueueInfo = async () => {
+      throw new Error("wp down");
+    };
+    const scaler = new AutoScaler({
+      woodpecker: wp,
+      leases: ecf,
+      config: { serverUrl: SERVER, agentImage: IMAGE },
+      nowMs: () => NOW,
+    });
+
+    await expect(scaler.tick()).rejects.toThrow("wp down");
+    expect(scaler.getAuditLog()).toHaveLength(0);
+
+    const errEntry = scaler.auditError(new Error("wp down"));
+    expect(errEntry.error).toBe("wp down");
+    expect(errEntry.queue).toBeNull();
+    expect(errEntry.reasons[0]).toMatch(/tick_error/);
+    expect(scaler.getAuditLog()).toHaveLength(1);
+  });
+});
+
+describe("AutoScaler.tick — agentServerUrl (container-reachable bootstrap URL)", () => {
+  it("uses agentServerUrl for the bootstrap when set, else falls back to serverUrl", async () => {
+    const custom = setup({ agentServerUrl: "http://172.17.0.1:8000" });
+    custom.wp.setQueue({ pending: 1, running: 0, waiting_on_deps: 0 });
+    await custom.scaler.tick();
+    expect(custom.ecf.acquireCalls[0]?.bootstrap.woodpecker_server).toBe("http://172.17.0.1:8000");
+
+    const dflt = setup();
+    dflt.wp.setQueue({ pending: 1, running: 0, waiting_on_deps: 0 });
+    await dflt.scaler.tick();
+    expect(dflt.ecf.acquireCalls[0]?.bootstrap.woodpecker_server).toBe(SERVER);
+  });
+});

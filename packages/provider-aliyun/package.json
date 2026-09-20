@@ -1,0 +1,17 @@
+{
+  "name": "@ecf/provider-aliyun",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --project @ecf/provider-aliyun"
+  },
+  "dependencies": {
+    "@ecf/contracts": "workspace:*",
+    "@alicloud/ecs20140526": "^7.11.5",
+    "@alicloud/openapi-client": "^0.4.15",
+    "@alicloud/vpc20160428": "^7.3.2"
+  }
+}

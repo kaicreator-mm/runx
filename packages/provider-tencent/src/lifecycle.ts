@@ -1,0 +1,484 @@
+/**
+ * Lease lifecycle against Tencent CVM (§8.2, §17).
+ *
+ * - acquire: RunInstances with a deterministic ClientToken = leaseAcquireToken
+ *   (§17.1, AC8) so retries can never create duplicates. Spot → SPOTPAID with
+ *   InstanceMarketOptions (MaxPrice required by the API — taken from the
+ *   lease's offer, bid capped at on-demand). On-demand → POSTPAID_BY_HOUR.
+ *   Private worker default (§10.1): InternetMaxBandwidthOut 0, no public IP.
+ * - observe: DescribeInstances state mapping; TERMINATED / empty → not_found
+ *   (a spot instance reclaimed by Tencent simply disappears — the control
+ *   plane escalates not_found-while-Bound to Lost; the CVM SDK exposes no
+ *   spot-interruption action to observe).
+ * - renew: CVM has a provider-side deadman switch via the action-timer API
+ *   family (ImportInstancesActionTimer / DescribeInstancesActionTimer /
+ *   DeleteInstancesActionTimer, "定时销毁" — TimerAction only supports
+ *   "TerminateInstances", ActionTime ISO8601 UTC and must be > now + 5 min).
+ *   With `actionTimerDeadman` enabled (default) renew RESETS the timer and
+ *   returns "renewed" (§17.4 provider TTL, G4/AC7); with the flag disabled it
+ *   returns "unsupported" and enforcement falls back to the control-plane
+ *   sweeper + node-agent reaper. Timer failures never fail an acquire — the
+ *   sweeper remains the backstop (warning via onWarn).
+ * - release: verify ecf:managed + ecf:deployment tags before terminating
+ *   (§17.6 — never delete across deployments); NotFound counts as success;
+ *   ResourceInUse retried with an injectable sleeper; pending action timers
+ *   are deleted best-effort after termination (don't leak timers).
+ */
+import {
+  EcfError,
+  EcfLabel,
+  isManagedBy,
+  leaseAcquireToken,
+  managedLabels,
+  nowIso,
+} from "@ecf/contracts";
+import type {
+  AcquireResult,
+  ComputeLease,
+  LaunchSpec,
+  ObserveResult,
+  ProviderLifecycle,
+  ReleaseResult,
+  RenewResult,
+  Timestamp,
+} from "@ecf/contracts";
+import {
+  errorCodeMatches,
+  realSleeper,
+  sdkErrorCode,
+  sdkErrorMessage,
+} from "./client.ts";
+import type {
+  CvmClientFactory,
+  CvmClientLike,
+  CvmFilter,
+  CvmInstance,
+  CvmRunInstancesParams,
+  CvmTag,
+  Sleeper,
+} from "./client.ts";
+
+/**
+ * CVM minimum system disk for CLOUD_PREMIUM/CLOUD_SSD cloud disks is 50 GiB;
+ * the contracts default (5 GiB image target) is clamped up. (Documented.)
+ */
+export const MIN_SYSTEM_DISK_GIB = 50;
+export const DEFAULT_SYSTEM_DISK_TYPE = "CLOUD_PREMIUM";
+
+/** Public bandwidth (Mbps) when a public IP is explicitly requested; 0 otherwise (§10.1). */
+export const PUBLIC_IP_BANDWIDTH_MBPS = 1;
+
+/**
+ * Action-timer API constraint (documented in cvm_models.d.ts): ActionTime must
+ * be more than 5 minutes in the future → provider TTL min lead (§7.2 ttl).
+ */
+export const ACTION_TIMER_MIN_LEAD_SECONDS = 300;
+
+/** The only TimerAction value CVM supports. */
+export const TIMER_ACTION_TERMINATE = "TerminateInstances";
+
+export interface LifecycleOptions {
+  deployment: string;
+  defaultRegion: string;
+  sleeper?: Sleeper;
+  now?: () => Timestamp;
+  /** TerminateInstances retries while the instance is ResourceInUse. */
+  maxReleaseRetries?: number;
+  releaseRetryDelayMs?: number;
+  /** Provider-side deadman via CVM action timers (default true, §17.4). */
+  actionTimerDeadman?: boolean;
+  /** Non-fatal degradations (e.g. timer scheduling failed) surface here. */
+  onWarn?: (warning: string) => void;
+}
+
+function instanceLabels(instance: CvmInstance): Record<string, string> {
+  const labels: Record<string, string> = {};
+  for (const tag of instance.Tags ?? []) labels[tag.Key] = tag.Value;
+  return labels;
+}
+
+function instanceName(lease: ComputeLease, spec: LaunchSpec): string {
+  const raw = `ecf-${spec.purpose}-${lease.lease_id}`.replace(/[^A-Za-z0-9_-]/g, "-");
+  return raw.slice(0, 60);
+}
+
+function mapState(state: string | undefined): ObserveResult["status"] {
+  switch (state) {
+    case "PENDING":
+    case "LAUNCHING":
+      return "starting";
+    case "RUNNING":
+      return "running";
+    case "STOPPED":
+    case "STOPPING":
+    case "SHUTDOWN":
+      return "stopped";
+    case "TERMINATED":
+      return "not_found";
+    default:
+      return "unknown";
+  }
+}
+
+export class TencentLifecycle implements ProviderLifecycle {
+  private readonly factory: CvmClientFactory;
+  private readonly deployment: string;
+  private readonly defaultRegion: string;
+  private readonly sleeper: Sleeper;
+  private readonly now: () => Timestamp;
+  private readonly maxReleaseRetries: number;
+  private readonly releaseRetryDelayMs: number;
+  private readonly actionTimerDeadman: boolean;
+  private readonly onWarn?: (warning: string) => void;
+
+  constructor(factory: CvmClientFactory, opts: LifecycleOptions) {
+    this.factory = factory;
+    this.deployment = opts.deployment;
+    this.defaultRegion = opts.defaultRegion;
+    this.sleeper = opts.sleeper ?? realSleeper;
+    this.now = opts.now ?? nowIso;
+    this.maxReleaseRetries = opts.maxReleaseRetries ?? 3;
+    this.releaseRetryDelayMs = opts.releaseRetryDelayMs ?? 2_000;
+    this.actionTimerDeadman = opts.actionTimerDeadman ?? true;
+    this.onWarn = opts.onWarn;
+  }
+
+  private async clientFor(lease: ComputeLease) {
+    return this.factory(lease.region ?? this.defaultRegion);
+  }
+
+  private warn(message: string): void {
+    this.onWarn?.(message);
+  }
+
+  /** ActionTime must be > now + 5 min (documented API constraint). */
+  private hasMinLead(expiresAt: string): boolean {
+    return Date.parse(expiresAt) - Date.parse(this.now()) > ACTION_TIMER_MIN_LEAD_SECONDS * 1000;
+  }
+
+  /**
+   * Schedule the provider-side deadman (§17.4): ImportInstancesActionTimer at
+   * `expiresAt`. Best-effort — any failure degrades to a warning; the
+   * control-plane sweeper + node-agent reaper remain the backstop. Whether the
+   * API accepts not-yet-RUNNING (PENDING) instances is unverified — which is
+   * exactly why failures here are non-fatal.
+   */
+  private async scheduleDeadman(
+    client: CvmClientLike,
+    instanceId: string,
+    expiresAt: string,
+  ): Promise<void> {
+    if (!this.actionTimerDeadman) return;
+    if (!this.hasMinLead(expiresAt)) {
+      this.warn(
+        `deadman timer for ${instanceId} skipped: expires_at ${expiresAt} is within the ${ACTION_TIMER_MIN_LEAD_SECONDS}s API minimum lead (sweeper backstops)`,
+      );
+      return;
+    }
+    try {
+      await client.ImportInstancesActionTimer({
+        InstanceIds: [instanceId],
+        ActionTimer: { TimerAction: TIMER_ACTION_TERMINATE, ActionTime: expiresAt },
+      });
+    } catch (err) {
+      this.warn(
+        `deadman timer for ${instanceId} failed (${sdkErrorCode(err) || sdkErrorMessage(err)}); sweeper backstops (§17.4)`,
+      );
+    }
+  }
+
+  /** Delete pending (UNDO) timers for an instance; best-effort, never throws. */
+  private async clearDeadman(client: CvmClientLike, instanceId: string): Promise<void> {
+    if (!this.actionTimerDeadman) return;
+    try {
+      const resp = await client.DescribeInstancesActionTimer({
+        InstanceIds: [instanceId],
+        StatusList: ["UNDO"],
+      });
+      const ids = (resp.ActionTimers ?? [])
+        .map((t) => t.ActionTimerId)
+        .filter((id): id is string => typeof id === "string" && id.length > 0);
+      if (ids.length > 0) {
+        await client.DeleteInstancesActionTimer({ ActionTimerIds: ids });
+      }
+    } catch (err) {
+      this.warn(
+        `action-timer cleanup for ${instanceId} failed (${sdkErrorCode(err) || sdkErrorMessage(err)}); timers for destroyed instances are harmless`,
+      );
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // acquire (§17.1: write-ahead lease already exists; we only talk to CVM)
+  // -------------------------------------------------------------------------
+
+  async acquire(lease: ComputeLease, spec: LaunchSpec): Promise<AcquireResult> {
+    const imageId = spec.node_image?.provider_image_id;
+    if (!imageId) {
+      throw new EcfError(
+        "validation",
+        "tencent acquire requires spec.node_image.provider_image_id (a published node image for provider 'tencent', §12.2)",
+      );
+    }
+    if (spec.billing === "fixed") {
+      throw new EcfError("validation", "tencent is an elastic provider; billing 'fixed' belongs to the pool (§8.1)");
+    }
+    const spot = spec.billing === "spot";
+
+    const params: CvmRunInstancesParams = {
+      // §17.1 / AC8: deterministic token — same lease+epoch ⇒ same token.
+      ClientToken: leaseAcquireToken(lease),
+      InstanceChargeType: spot ? "SPOTPAID" : "POSTPAID_BY_HOUR",
+      InstanceType: spec.instance_type,
+      ImageId: imageId,
+      InstanceCount: 1,
+      InstanceName: instanceName(lease, spec),
+      // §10.1 default private worker: zero public bandwidth, no public IP.
+      InternetAccessible: {
+        InternetChargeType: "TRAFFIC_POSTPAID_BY_HOUR",
+        InternetMaxBandwidthOut: spec.network.public_ip ? PUBLIC_IP_BANDWIDTH_MBPS : 0,
+        PublicIpAssigned: spec.network.public_ip,
+      },
+      SystemDisk: {
+        DiskType: DEFAULT_SYSTEM_DISK_TYPE,
+        DiskSize: Math.max(MIN_SYSTEM_DISK_GIB, spec.system_disk_gib),
+      },
+      // §17.2: every resource self-describes via tags.
+      TagSpecification: [
+        {
+          ResourceType: "instance",
+          Tags: buildTags(this.deployment, lease, spec),
+        },
+      ],
+    };
+    if (spec.zone) params.Placement = { Zone: spec.zone };
+    if (spec.network.subnet_id) {
+      // Live API (2026-09): VirtualPrivateCloud requires BOTH VpcId and
+      // SubnetId (an empty or missing VpcId → VpcIdMalformed / invalid struct).
+      if (!spec.network.vpc_id) {
+        throw new EcfError("validation", "spec.network.vpc_id is required together with subnet_id (Tencent RunInstances requires the full VirtualPrivateCloud struct)");
+      }
+      params.VirtualPrivateCloud = { VpcId: spec.network.vpc_id, SubnetId: spec.network.subnet_id };
+    }
+    if (spec.network.security_group_id) params.SecurityGroupIds = [spec.network.security_group_id];
+    if (spec.key_pair_name) params.LoginSettings = { KeyIds: [spec.key_pair_name] };
+    if (spec.user_data) params.UserData = spec.user_data;
+    if (spot) {
+      // SPOTPAID requires a max bid; bid at on-demand (Tencent's recommended
+      // low-interruption strategy). Needs the offer's price on the lease.
+      const maxPrice = lease.offer?.on_demand_price_per_hour ?? lease.offer?.price_per_hour;
+      if (maxPrice == null) {
+        throw new EcfError(
+          "validation",
+          "tencent spot acquire needs a bid price: attach the chosen offer (with on-demand price) to the lease",
+        );
+      }
+      params.InstanceMarketOptions = {
+        MarketType: "spot", // SDK d.ts: 市场选项类型，当前只支持取值：spot (live-verified 2026-09)
+        SpotOptions: { MaxPrice: maxPrice.toFixed(2), SpotInstanceType: "one-time" },
+      };
+    }
+
+    const client = await this.clientFor(lease);
+    try {
+      const resp = await client.RunInstances(params);
+      const id = resp.InstanceIdSet?.[0];
+      if (!id) {
+        return { status: "failed", message: "RunInstances returned no instance id" };
+      }
+      // §17.4 provider-side deadman at lease expiry (best-effort, G4/AC7).
+      await this.scheduleDeadman(client, id, lease.expires_at);
+      return { status: "acquired", resource_id: id };
+    } catch (err) {
+      const code = sdkErrorCode(err);
+      const message = sdkErrorMessage(err);
+      if (code.includes("ResourceInsufficient") || code.startsWith("OperationDenied")) {
+        // Capacity/operation pressure → engine retries later (§17.1).
+        return { status: "retry_later", message: `${code}: ${message}` };
+      }
+      if (code.toLowerCase().includes("clienttoken")) {
+        // Duplicate idempotency token: the instance (probably) already exists.
+        // Recover its id via DescribeInstances (AC8: no duplicates, no losses).
+        return this.recoverDuplicate(client, lease, params, `${code}: ${message}`);
+      }
+      return { status: "failed", message: `${code || "unknown error"}: ${message}` };
+    }
+  }
+
+  private async recoverDuplicate(
+    client: Awaited<ReturnType<CvmClientFactory>>,
+    lease: ComputeLease,
+    params: CvmRunInstancesParams,
+    message: string,
+  ): Promise<AcquireResult> {
+    const token = params.ClientToken ?? leaseAcquireToken(lease);
+    // Best-effort recovery: the CVM DescribeInstances filter set is not fully
+    // documented for client tokens — try token first, then instance name.
+    const filterAttempts: CvmFilter[][] = [
+      [{ Name: "client-token", Values: [token] }],
+      ...(params.InstanceName ? [[{ Name: "instance-name", Values: [params.InstanceName] }]] : []),
+    ];
+    for (const filters of filterAttempts) {
+      try {
+        const resp = await client.DescribeInstances({ Filters: filters, Limit: 10 });
+        const found = (resp.InstanceSet ?? []).find(
+          (i) => i.InstanceState !== "TERMINATED" && i.InstanceId,
+        );
+        if (found?.InstanceId) {
+          return {
+            status: "already_exists",
+            resource_id: found.InstanceId,
+            private_ip: found.PrivateIpAddresses?.[0],
+            message: `duplicate ClientToken; recovered instance via DescribeInstances (${message})`,
+          };
+        }
+      } catch {
+        // filter unsupported or API error — fall through to next strategy
+      }
+    }
+    return {
+      status: "already_exists",
+      message: `duplicate ClientToken but instance not recoverable yet (${message}); engine should observe/retry`,
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // observe
+  // -------------------------------------------------------------------------
+
+  async observe(lease: ComputeLease): Promise<ObserveResult> {
+    if (!lease.resource_id) {
+      throw new EcfError("validation", `observe requires resource_id on lease ${lease.lease_id}`);
+    }
+    const client = await this.clientFor(lease);
+    const resp = await client.DescribeInstances({ InstanceIds: [lease.resource_id] });
+    const instance = (resp.InstanceSet ?? [])[0];
+    const observed_at = this.now();
+    if (!instance || instance.InstanceState === "TERMINATED") {
+      // Spot reclamation shows up as the instance disappearing; the control
+      // plane escalates not_found-while-active to Lost (§17.3/§7.3).
+      return {
+        status: "not_found",
+        observed_at,
+        message: "instance not found (possibly reclaimed by Tencent; no spot-interruption API exists in CVM SDK)",
+      };
+    }
+    return {
+      status: mapState(instance.InstanceState),
+      observed_at,
+      private_ip: instance.PrivateIpAddresses?.[0],
+      public_ip: instance.PublicIpAddresses?.[0],
+      message: instance.InstanceState,
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // renew (§17.4 provider-side deadman via CVM action timers)
+  // -------------------------------------------------------------------------
+
+  async renew(lease: ComputeLease, expiresAt: string): Promise<RenewResult> {
+    if (!this.actionTimerDeadman) {
+      // Switchable fallback: no provider TTL — control-plane sweeper +
+      // node-agent local reaper enforce the deadline instead (§17.4).
+      return {
+        status: "unsupported",
+        message:
+          "action-timer deadman disabled; TTL enforced by control-plane sweeper + local reaper (§17.4)",
+      };
+    }
+    if (!lease.resource_id) {
+      throw new EcfError("validation", `renew requires resource_id on lease ${lease.lease_id}`);
+    }
+    if (!this.hasMinLead(expiresAt)) {
+      // Documented API constraint: ActionTime must be > now + 5 minutes.
+      return {
+        status: "failed",
+        message: `expires_at ${expiresAt} is within the ${ACTION_TIMER_MIN_LEAD_SECONDS}s action-timer minimum lead`,
+      };
+    }
+    const client = await this.clientFor(lease);
+    // Replace the pending timer: only UNDO timers can be deleted; delete/import
+    // failures on the old timer are warnings — the import below is what counts.
+    await this.clearDeadman(client, lease.resource_id);
+    try {
+      await client.ImportInstancesActionTimer({
+        InstanceIds: [lease.resource_id],
+        ActionTimer: { TimerAction: TIMER_ACTION_TERMINATE, ActionTime: expiresAt },
+      });
+      return { status: "renewed", expires_at: expiresAt };
+    } catch (err) {
+      const code = sdkErrorCode(err);
+      // Instance types that don't support action timers (live: SA4 "special
+      // instances", UnsupportedOperation.ActionTimerForSpecialInstance) — the
+      // deadline falls back to the sweeper + local reaper (§17.4), which is a
+      // supported configuration, not a failure.
+      if (code.includes("ActionTimerForSpecialInstance") || code.includes("UnsupportedOperation.ActionTimer")) {
+        return {
+          status: "unsupported",
+          message: `${code}: instance does not support action timers; TTL enforced by control-plane sweeper + local reaper (§17.4)`,
+        };
+      }
+      return {
+        status: "failed",
+        message: `${code || "unknown error"}: ${sdkErrorMessage(err)}`,
+      };
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // release (§17.6: verify ownership tags, NotFound = success, idempotent)
+  // -------------------------------------------------------------------------
+
+  async release(lease: ComputeLease): Promise<ReleaseResult> {
+    if (!lease.resource_id) {
+      throw new EcfError("validation", `release requires resource_id on lease ${lease.lease_id}`);
+    }
+    const client = await this.clientFor(lease);
+    const resp = await client.DescribeInstances({ InstanceIds: [lease.resource_id] });
+    const instance = (resp.InstanceSet ?? [])[0];
+    if (!instance || instance.InstanceState === "TERMINATED") {
+      return { status: "not_found", message: "instance already gone" };
+    }
+    // §17.6 / §17.5: refuse to delete anything not labeled as ours.
+    if (!isManagedBy(instanceLabels(instance), this.deployment)) {
+      return {
+        status: "failed",
+        message: `refusing to release ${lease.resource_id}: missing ${EcfLabel.managed}=true / ${EcfLabel.deployment}=${this.deployment} tags (§17.6)`,
+      };
+    }
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await client.TerminateInstances({ InstanceIds: [lease.resource_id] });
+        // Don't leak deadman timers for destroyed instances (best-effort).
+        await this.clearDeadman(client, lease.resource_id);
+        return { status: "released" };
+      } catch (err) {
+        if (
+          errorCodeMatches(err, "InvalidInstanceId.NotFound", "ResourceNotFound", "InvalidInstanceId.Malformed")
+        ) {
+          return { status: "not_found", message: sdkErrorMessage(err) };
+        }
+        if (errorCodeMatches(err, "ResourceInUse", "IncorrectInstanceStatus") && attempt < this.maxReleaseRetries) {
+          await this.sleeper(this.releaseRetryDelayMs);
+          continue;
+        }
+        return { status: "failed", message: `${sdkErrorCode(err) || "unknown error"}: ${sdkErrorMessage(err)}` };
+      }
+    }
+  }
+}
+
+/** §17.2 managed labels merged with launch-spec labels (managed labels win). */
+export function buildTags(deployment: string, lease: ComputeLease, spec: LaunchSpec): CvmTag[] {
+  const labels: Record<string, string> = {
+    ...spec.labels,
+    ...managedLabels({
+      deployment,
+      leaseId: lease.lease_id,
+      tenant: lease.tenant,
+      purpose: spec.purpose,
+      expiresAt: lease.expires_at,
+    }),
+  };
+  return Object.entries(labels).map(([Key, Value]) => ({ Key, Value }));
+}

@@ -1,0 +1,50 @@
+name: ecf-wp
+
+services:
+  gitea:
+    image: ${GITEA_IMAGE:-gitea/gitea:1.24}
+    environment:
+      GITEA__security__INSTALL_LOCK: "true"
+      # ROOT_URL/DOMAIN use the docker-bridge host address so pipeline step
+      # containers (default bridge, no compose DNS) can clone via the host's
+      # published port. Server↔gitea API traffic still uses compose DNS.
+      GITEA__server__ROOT_URL: "http://172.17.0.1:3000/"
+      GITEA__server__DOMAIN: "172.17.0.1"
+      GITEA__database__DB_TYPE: "sqlite3"
+      GITEA__service__DISABLE_REGISTRATION: "true"
+      GITEA__webhook__ALLOWED_HOST_LIST: "*"
+      GITEA__actions__ENABLED: "false"
+    ports:
+      - "3000:3000"
+    volumes:
+      - gitea-data:/data
+
+  woodpecker-server:
+    image: ${WP_SERVER_IMAGE:-woodpeckerci/woodpecker-server:v3.8.0}
+    environment:
+      WOODPECKER_GITEA: "true"
+      WOODPECKER_GITEA_URL: "http://gitea:3000"
+      WOODPECKER_GITEA_CLIENT: "${WP_GITEA_CLIENT}"
+      WOODPECKER_GITEA_SECRET: "${WP_GITEA_SECRET}"
+      WOODPECKER_AGENT_SECRET: "${WP_AGENT_SECRET}"
+      WOODPECKER_SERVER_HOST: ":8000"
+      # Base URL used to build webhooks + OAuth redirects. The WSL host maps
+      # both service names to 127.0.0.1 in /etc/hosts (setup.sh), so the same
+      # URL works from inside the compose network and from host-side curl.
+      WOODPECKER_HOST: "http://woodpecker-server:8000"
+      WOODPECKER_OPEN: "false"
+      WOODPECKER_ADMIN: "ecf"
+      WOODPECKER_LOG_LEVEL: "${WP_LOG_LEVEL:-info}"
+    ports:
+      - "8000:8000"
+      # gRPC port for agents (WOODPECKER_GRPC_ADDR default :9000) — agents
+      # connect here, NOT the HTTP/REST 8000 port.
+      - "9000:9000"
+    volumes:
+      - woodpecker-data:/var/lib/woodpecker
+    depends_on:
+      - gitea
+
+volumes:
+  gitea-data:
+  woodpecker-data:

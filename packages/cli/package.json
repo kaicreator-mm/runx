@@ -1,0 +1,26 @@
+{
+  "name": "@ecf/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --project @ecf/cli"
+  },
+  "dependencies": {
+    "@ecf/contracts": "workspace:*",
+    "@ecf/spotpick": "workspace:*",
+    "@ecf/provider-aliyun": "workspace:*",
+    "@ecf/provider-tencent": "workspace:*",
+    "@ecf/control-plane": "workspace:*",
+    "@ecf/node-agent": "workspace:*",
+    "@ecf/storage": "workspace:*",
+    "@ecf/network": "workspace:*",
+    "@ecf/woodpecker": "workspace:*",
+    "zod": "^4.6.5",
+    "@ecf/admin": "workspace:*"
+  }
+}

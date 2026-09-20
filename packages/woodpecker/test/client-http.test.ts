@@ -1,0 +1,234 @@
+/**
+ * HttpWoodpeckerClient against a stubbed fetch: Bearer auth, snake_case
+ * normalization, 5xx retry with exponential backoff (fake sleeper), timeout →
+ * EcfError, 401 → EcfError("unauthorized") without retry, and the §14
+ * agent-creation-unsupported fallback signal (404/405 → not_found).
+ */
+import { describe, expect, it } from "vitest";
+import { EcfError } from "@ecf/contracts";
+import { HttpWoodpeckerClient } from "../src/client.ts";
+import type { FetchInitLike, FetchLike, FetchResponseLike } from "../src/http.ts";
+
+function res(status: number, body?: unknown): FetchResponseLike {
+  const text = body === undefined ? "" : typeof body === "string" ? body : JSON.stringify(body);
+  return { status, ok: status >= 200 && status < 300, text: async () => text };
+}
+
+interface RecordedCall {
+  url: string;
+  init?: FetchInitLike;
+}
+
+function stubFetch(
+  handler: (call: RecordedCall, attempt: number) => Promise<FetchResponseLike> | FetchResponseLike,
+): { fetchImpl: FetchLike; calls: RecordedCall[] } {
+  const calls: RecordedCall[] = [];
+  const fetchImpl: FetchLike = async (url, init) => {
+    const call: RecordedCall = { url, init };
+    calls.push(call);
+    return handler(call, calls.length - 1);
+  };
+  return { fetchImpl, calls };
+}
+
+async function expectEcfError(promise: Promise<unknown>, code: string, messageRe?: RegExp): Promise<EcfError> {
+  try {
+    await promise;
+  } catch (err) {
+    expect(err).toBeInstanceOf(EcfError);
+    const ecfErr = err as EcfError;
+    expect(ecfErr.code).toBe(code);
+    if (messageRe) expect(ecfErr.message).toMatch(messageRe);
+    return ecfErr;
+  }
+  throw new Error("expected promise to reject with EcfError");
+}
+
+describe("HttpWoodpeckerClient", () => {
+  it("sends Bearer auth and normalizes snake_case queue info", async () => {
+    const { fetchImpl, calls } = stubFetch(() => res(200, { pending: 2, running: 1, waiting_on_deps: 3 }));
+    const client = new HttpWoodpeckerClient("https://wp.example.com/", "admin-tok", fetchImpl);
+
+    const info = await client.getQueueInfo();
+
+    expect(info).toEqual({ pending: 2, running: 1, waitingOnDeps: 3 });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe("https://wp.example.com/api/queue/info");
+    expect(calls[0]?.init?.headers?.Authorization).toBe("Bearer admin-tok");
+    expect(calls[0]?.init?.method).toBe("GET");
+  });
+
+  it("normalizes the Woodpecker 3.x queue shape (nullable top-level + stats counters)", async () => {
+    // Live v3.8.0 (2026-09): {"pending":null,"waiting_on_deps":null,"running":null,
+    //  "stats":{"worker_count":0,"pending_count":4,"waiting_on_deps_count":1,"running_count":2},"paused":false}
+    const { fetchImpl } = stubFetch(() =>
+      res(200, {
+        pending: null,
+        waiting_on_deps: null,
+        running: null,
+        stats: { worker_count: 0, pending_count: 4, waiting_on_deps_count: 1, running_count: 2 },
+        paused: false,
+      }),
+    );
+    const client = new HttpWoodpeckerClient("https://wp.example.com", "tok", fetchImpl);
+    const info = await client.getQueueInfo();
+    expect(info).toEqual({ pending: 4, running: 2, waitingOnDeps: 1 });
+  });
+
+  it("counts task arrays when Woodpecker 3.8 returns full queue objects (live shape)", async () => {
+    // Live v3.8.0 with a pending pipeline: pending/running are ARRAYS of task
+    // objects, stats carries the same counts.
+    const { fetchImpl } = stubFetch(() =>
+      res(200, {
+        pending: [{ id: "1", labels: {} }, { id: "2", labels: {} }],
+        running: null,
+        waiting_on_deps: null,
+        stats: { worker_count: 0, pending_count: 2, waiting_on_deps_count: 0, running_count: 0 },
+        paused: false,
+      }),
+    );
+    const client = new HttpWoodpeckerClient("https://wp.example.com", "tok", fetchImpl);
+    const info = await client.getQueueInfo();
+    expect(info).toEqual({ pending: 2, running: 0, waitingOnDeps: 0 });
+  });
+
+  it("treats a null agents list as empty (live Woodpecker 3.8 shape)", async () => {
+    const { fetchImpl } = stubFetch(() => res(200, null));
+    const client = new HttpWoodpeckerClient("https://wp.example.com", "tok", fetchImpl);
+    expect(await client.listAgents()).toEqual([]);
+  });
+
+  it("accepts a lazy admin token source", async () => {
+    const { fetchImpl, calls } = stubFetch(() => res(200, { pending: 0, running: 0 }));
+    const client = new HttpWoodpeckerClient("https://wp.example.com", () => "lazy-tok", fetchImpl);
+
+    await client.getQueueInfo();
+
+    expect(calls[0]?.init?.headers?.Authorization).toBe("Bearer lazy-tok");
+  });
+
+  it("retries 5xx with exponential backoff via the injectable sleeper, then succeeds", async () => {
+    const { fetchImpl, calls } = stubFetch((_call, attempt) =>
+      attempt < 2 ? res(attempt === 0 ? 500 : 503, "boom") : res(200, { pending: 1, running: 0 }),
+    );
+    const sleeps: number[] = [];
+    const client = new HttpWoodpeckerClient("https://wp.example.com", "t", fetchImpl, {
+      maxRetries: 3,
+      retryBaseMs: 100,
+      sleeper: async (ms) => {
+        sleeps.push(ms);
+      },
+    });
+
+    const info = await client.getQueueInfo();
+
+    expect(info.pending).toBe(1);
+    expect(calls).toHaveLength(3);
+    expect(sleeps).toEqual([100, 200]); // exponential backoff
+  });
+
+  it("gives up after maxRetries with EcfError(provider_error)", async () => {
+    const { fetchImpl, calls } = stubFetch(() => res(503, "unavailable"));
+    const client = new HttpWoodpeckerClient("https://wp.example.com", "t", fetchImpl, {
+      maxRetries: 2,
+      retryBaseMs: 1,
+      sleeper: async () => {},
+    });
+
+    await expectEcfError(client.getQueueInfo(), "provider_error", /server error 503/);
+    expect(calls).toHaveLength(3); // 1 initial + 2 retries
+  });
+
+  it("aborts on timeout and maps it to EcfError without retrying", async () => {
+    let attempts = 0;
+    const fetchImpl: FetchLike = () => {
+      attempts++;
+      return new Promise<FetchResponseLike>(() => {}); // never settles
+    };
+    const client = new HttpWoodpeckerClient("https://wp.example.com", "t", fetchImpl, {
+      timeoutMs: 20,
+      maxRetries: 3,
+      sleeper: async () => {},
+    });
+
+    await expectEcfError(client.getQueueInfo(), "provider_error", /timed out after 20ms/);
+    expect(attempts).toBe(1); // timeouts are not retried
+  });
+
+  it("maps 401 to EcfError(unauthorized) with no retry", async () => {
+    const { fetchImpl, calls } = stubFetch(() => res(401, "denied"));
+    const client = new HttpWoodpeckerClient("https://wp.example.com", "bad-tok", fetchImpl, {
+      maxRetries: 3,
+      sleeper: async () => {},
+    });
+
+    await expectEcfError(client.getQueueInfo(), "unauthorized");
+    expect(calls).toHaveLength(1);
+  });
+
+  it("maps 400 to EcfError(validation) with no retry", async () => {
+    const { fetchImpl, calls } = stubFetch(() => res(400, "bad"));
+    const client = new HttpWoodpeckerClient("https://wp.example.com", "t", fetchImpl);
+
+    await expectEcfError(client.getQueueInfo(), "validation");
+    expect(calls).toHaveLength(1);
+  });
+
+  it("normalizes the agents list (hostname/last_contact → name/lastContactUnix)", async () => {
+    const { fetchImpl } = stubFetch(() =>
+      res(200, [
+        { id: 1, hostname: "h1", last_contact: 1_700_000_000, platform: "linux/amd64", backend: "docker", capacity: 2 },
+        { id: 2, name: "n2" },
+      ]),
+    );
+    const client = new HttpWoodpeckerClient("https://wp.example.com", "t", fetchImpl);
+
+    const agents = await client.listAgents();
+
+    expect(agents).toEqual([
+      { id: 1, name: "h1", lastContactUnix: 1_700_000_000, platform: "linux/amd64", backend: "docker", capacity: 2 },
+      { id: 2, name: "n2", lastContactUnix: undefined, platform: undefined, backend: undefined, capacity: undefined },
+    ]);
+  });
+
+  it("POSTs {name} to /api/agents and returns the created agent's token", async () => {
+    const { fetchImpl, calls } = stubFetch(() => res(200, { id: 9, token: "tok-new", hostname: "x" }));
+    const client = new HttpWoodpeckerClient("https://wp.example.com", "t", fetchImpl);
+
+    const created = await client.createAgent("ecf-wp-abc123");
+
+    expect(created).toEqual({ id: 9, token: "tok-new" });
+    expect(calls[0]?.init?.method).toBe("POST");
+    expect(calls[0]?.init?.headers?.["Content-Type"]).toBe("application/json");
+    expect(JSON.parse(calls[0]?.init?.body ?? "{}")).toEqual({ name: "ecf-wp-abc123" });
+  });
+
+  it("signals unsupported agent creation as not_found (404/405) for the §14 fallback", async () => {
+    const notFound = stubFetch(() => res(404, "no route"));
+    await expectEcfError(
+      new HttpWoodpeckerClient("https://wp.example.com", "t", notFound.fetchImpl).createAgent("a"),
+      "not_found",
+    );
+
+    const notAllowed = stubFetch(() => res(405, "method not allowed"));
+    await expectEcfError(
+      new HttpWoodpeckerClient("https://wp.example.com", "t", notAllowed.fetchImpl).createAgent("a"),
+      "not_found",
+      /not supported/,
+    );
+  });
+
+  it("maps invalid JSON bodies to EcfError(provider_error)", async () => {
+    const { fetchImpl } = stubFetch(() => res(200, "not-json{{"));
+    const client = new HttpWoodpeckerClient("https://wp.example.com", "t", fetchImpl);
+
+    await expectEcfError(client.getQueueInfo(), "provider_error", /invalid JSON/);
+  });
+
+  it("maps schema-invalid payloads to EcfError(provider_error)", async () => {
+    const { fetchImpl } = stubFetch(() => res(200, { pending: "many" }));
+    const client = new HttpWoodpeckerClient("https://wp.example.com", "t", fetchImpl);
+
+    await expectEcfError(client.getQueueInfo(), "provider_error", /queue info/);
+  });
+});

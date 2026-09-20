@@ -1,0 +1,327 @@
+/**
+ * Woodpecker autoscaler endpoints (§14, §21 M7, AC9):
+ *   GET  /v1/woodpecker/leases?purpose=woodpecker → bare AgentLeaseInfo[]
+ *   POST /v1/woodpecker/leases → {lease_id}, idempotent by idempotency_key
+ *   POST /v1/leases/:lease_id/release → idempotent (§17.6), unknown → 404
+ */
+import { beforeEach, describe, expect, it } from "vitest";
+import { signAgentToken, verifyAgentToken } from "@ecf/contracts";
+import { AgentLeaseInfoSchema, AcquireAgentLeaseRequestSchema } from "../src/woodpecker.ts";
+import type { AcquireAgentLeaseRequest, BootstrapSpec } from "../src/woodpecker.ts";
+import { TEST_SECRET, makeHarness, makeNode, makeOffer, makeSpec } from "./fakes.ts";
+import type { Harness } from "./fakes.ts";
+
+const DIGEST = `sha256:${"b".repeat(64)}`;
+
+function acquireReq(
+  overrides: Partial<AcquireAgentLeaseRequest> = {},
+  bootstrapOverrides: Partial<BootstrapSpec> = {},
+): AcquireAgentLeaseRequest {
+  return AcquireAgentLeaseRequestSchema.parse({
+    idempotency_key: "wp-window-1",
+    agent_name: "wp-agent-1",
+    cpu: 2,
+    memory_gib: 4,
+    max_seconds: 1800,
+    interruptible: true,
+    purpose: "woodpecker",
+    bootstrap: {
+      woodpecker_server: "https://wp.internal",
+      agent_token: "wp-token-abc",
+      agent_name: "wp-agent-1",
+      agent_image: "woodpeckerci/woodpecker-agent:v2.11.0",
+      agent_image_digest: DIGEST,
+      egress_class: "registries",
+      env: { WOODPECKER_BACKEND: "sqlite" },
+      ...bootstrapOverrides,
+    },
+    ...overrides,
+  });
+}
+
+describe("Woodpecker endpoints", () => {
+  let h: Harness;
+  beforeEach(() => {
+    h = makeHarness();
+  });
+
+  it("pool acquire (P4): Bound fixed_pool lease + launcher job + assignment + capacity charged", async () => {
+    h.pool.registerNode(makeNode({ node_id: "node-1" }));
+    const res = await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: acquireReq() });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().via).toBe("fixed_pool");
+    const leaseId = res.json().lease_id as string;
+
+    const lease = h.leases.get(leaseId);
+    expect(lease.state).toBe("Bound");
+    expect(lease.resource_class).toBe("fixed_pool");
+    expect(lease.provider).toBe("fixed_pool");
+    expect(lease.enforcement).toBe("local_reaper"); // §17.4 pool: local reaper owns expiry
+    expect(lease.purpose).toBe("woodpecker");
+    expect(lease.tenant).toBe("woodpecker");
+    expect(lease.resource_id).toBe("node-1");
+    expect(lease.expires_at).toBe("2026-09-20T00:30:00Z"); // TTL from max_seconds
+    expect(lease.idempotency_key).toBe("wp-window-1");
+
+    // capacity charged atomically
+    expect(h.pool.require("node-1").cpu_allocated).toBe(2);
+    expect(h.pool.require("node-1").memory_gib_allocated).toBe(4);
+
+    // internal launcher job (§14): woodpecker source/tenant, digest-pinned runtime, one-liner command
+    const wpRow = h.store.getWoodpeckerLease(leaseId);
+    expect(wpRow?.agent_name).toBe("wp-agent-1");
+    expect(wpRow?.node_id).toBe("node-1");
+    const job = h.jobs.get(wpRow?.job_id as string);
+    expect(job.spec.job.tenant).toBe("woodpecker");
+    expect(job.spec.job.source).toBe("woodpecker");
+    expect(job.spec.execution.side_effects).toBe("none");
+    expect(job.spec.execution.timeout_seconds).toBe(1800);
+    expect(job.spec.compute.cpu).toBe(2);
+    expect(job.spec.runtime.digest).toBe(DIGEST);
+    expect(job.spec.runtime.image).toBe("woodpeckerci/woodpecker-agent:v2.11.0");
+    expect(job.spec.network.egress_class).toBe("registries");
+    const command = job.spec.execution.command;
+    expect(command.slice(0, 2)).toEqual(["/bin/sh", "-c"]);
+    const oneLiner = command[2] as string;
+    expect(oneLiner).toContain("docker run -d --rm");
+    expect(oneLiner).toContain("--name 'wp-agent-1'");
+    expect(oneLiner).toContain("-v /var/run/docker.sock:/var/run/docker.sock"); // agent runs steps as sibling containers
+    expect(oneLiner).toContain("-e WOODPECKER_SERVER='https://wp.internal'");
+    expect(oneLiner).toContain("-e WOODPECKER_AGENT_SECRET='wp-token-abc'");
+    expect(oneLiner).toContain("-e WOODPECKER_AGENT_TOKEN='wp-token-abc'");
+    expect(oneLiner).toContain("-e WOODPECKER_HOSTNAME='wp-agent-1'");
+    expect(oneLiner).toContain("-e WOODPECKER_BACKEND='sqlite'"); // bootstrap.env passthrough
+    expect(oneLiner).toContain(`'woodpeckerci/woodpecker-agent:v2.11.0@${DIGEST}'`);
+    expect(oneLiner.endsWith(" agent")).toBe(true);
+    expect(job.state).toBe("Acquiring");
+
+    // the job flows through the NORMAL assignment path: pool agent heartbeat delivers it
+    const agentHeaders = { authorization: `Bearer ${signAgentToken({ agent_id: "agent-1", lease_id: "node-1", epoch: 1 }, TEST_SECRET)}` };
+    const hb = await h.api.inject({
+      method: "POST", url: "/v1/agent/heartbeat", headers: agentHeaders,
+      payload: { agent_id: "agent-1", lease_id: "node-1", epoch: 1, role: "pool", state: "idle", observed_at: h.clock.now },
+    });
+    expect(hb.json().assignment?.job_id).toBe(job.job_id);
+    expect(hb.json().assignment?.spec.execution.command[2]).toContain("docker run -d --rm");
+  });
+
+  it("dedupes by idempotency_key: two POSTs → one lease + one job (AC8)", async () => {
+    h.pool.registerNode(makeNode({ node_id: "node-1" }));
+    const body = acquireReq();
+    const res1 = await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: body });
+    const res2 = await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: body });
+    expect(res1.statusCode).toBe(201);
+    expect(res2.statusCode).toBe(200);
+    expect(res2.json().lease_id).toBe(res1.json().lease_id);
+    expect(res2.json().deduped).toBe(true);
+    expect(h.store.listLeases({ purpose: "woodpecker" })).toHaveLength(1);
+    expect(h.jobs.list({ tenant: "woodpecker" })).toHaveLength(1);
+    expect(h.pool.require("node-1").cpu_allocated).toBe(2); // charged once
+  });
+
+  it("release: frees capacity, cancels the linked job, idempotent repeats; unknown → 404 (§17.6)", async () => {
+    h.pool.registerNode(makeNode({ node_id: "node-1" }));
+    const leaseId = (await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: acquireReq() })).json().lease_id as string;
+    const jobId = h.store.getWoodpeckerLease(leaseId)?.job_id as string;
+
+    const rel = await h.api.inject({ method: "POST", url: `/v1/leases/${leaseId}/release`, payload: { reason: "idle timeout" } });
+    expect(rel.statusCode).toBe(200);
+    expect(rel.json()).toEqual({ released: true, already_released: false });
+    expect(h.leases.get(leaseId).state).toBe("Released");
+    expect(h.pool.require("node-1").cpu_allocated).toBe(0);
+    expect(h.pool.require("node-1").memory_gib_allocated).toBe(0);
+    expect(h.jobs.get(jobId).state).toBe("Cancelled");
+    expect(h.jobs.get(jobId).result?.message).toContain("idle timeout");
+    expect(h.store.listAssignments("node-1")).toHaveLength(0);
+
+    // repeat release stays successful and changes nothing
+    const rel2 = await h.api.inject({ method: "POST", url: `/v1/leases/${leaseId}/release`, payload: { reason: "again" } });
+    expect(rel2.statusCode).toBe(200);
+    expect(rel2.json().already_released).toBe(true);
+    expect(h.pool.require("node-1").cpu_allocated).toBe(0);
+
+    // scaler restart retries the same key → FRESH lease (the dead one is not replayed)
+    const res3 = await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: acquireReq() });
+    expect(res3.statusCode).toBe(201);
+    expect(res3.json().lease_id).not.toBe(leaseId);
+    expect(h.pool.require("node-1").cpu_allocated).toBe(2);
+
+    const unknown = await h.api.inject({ method: "POST", url: "/v1/leases/lease-nope/release", payload: { reason: "x" } });
+    expect(unknown.statusCode).toBe(404); // client treats 404 as success (§17.6)
+    expect(unknown.json().error.code).toBe("not_found");
+  });
+
+  it("GET list: bare array parses against the AgentLeaseInfo mirror", async () => {
+    h.pool.registerNode(makeNode({ node_id: "node-1" }));
+    await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: acquireReq() });
+    const res = await h.api.inject({ method: "GET", url: "/v1/woodpecker/leases?purpose=woodpecker" });
+    expect(res.statusCode).toBe(200);
+    const raw: unknown = res.json();
+    expect(Array.isArray(raw)).toBe(true); // bare JSON array envelope
+    expect(raw as unknown[]).toHaveLength(1);
+    const info = AgentLeaseInfoSchema.parse((raw as unknown[])[0]);
+    expect(info.state).toBe("Bound");
+    expect(info.idle_since ?? null).toBeNull(); // pool node agent is shared → no dedicated idle signal
+    expect(info.agent_name).toBe("wp-agent-1");
+    expect(info.resource_class).toBe("fixed_pool");
+    expect(info.created_at).toBe("2026-09-20T00:00:00Z");
+  });
+
+  it("elastic burst (AC9): write-ahead lease, woodpecker bootstrap in user_data, idle_since projection", async () => {
+    h.offerEngine.offers.push(makeOffer({ offer_id: "off-spot-1", billing: "spot" }));
+    const res = await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: acquireReq({ idempotency_key: "wp-e-1" }) });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().via).toBe("elastic");
+    const leaseId = res.json().lease_id as string;
+    const lease = h.leases.get(leaseId);
+    expect(lease.state).toBe("Bound");
+    expect(lease.resource_class).toBe("elastic");
+    expect(lease.purpose).toBe("woodpecker");
+    expect(lease.billing).toBe("spot");
+    expect(h.store.getWoodpeckerLease(leaseId)?.job_id).toBeNull(); // §14: lease = agent, no launcher job on a VM
+
+    // user_data = bootstrap-v1 envelope + "woodpecker" section (node image cloud-init consumes it)
+    const spec = h.engine.callsOf("acquire")[0]?.spec;
+    expect(spec).toBeDefined();
+    const ud = JSON.parse(spec?.user_data ?? "") as Record<string, unknown>;
+    expect(ud.ecf).toBe("bootstrap-v1");
+    expect(ud.lease_id).toBe(leaseId);
+    expect(verifyAgentToken(ud.agent_token as string, TEST_SECRET)?.lease_id).toBe(leaseId);
+    expect(ud.woodpecker).toEqual({
+      woodpecker_server: "https://wp.internal",
+      agent_token: "wp-token-abc",
+      agent_name: "wp-agent-1",
+      agent_image: "woodpeckerci/woodpecker-agent:v2.11.0",
+      agent_image_digest: DIGEST,
+      egress_class: "registries",
+      env: { WOODPECKER_BACKEND: "sqlite" },
+    });
+    expect(spec?.labels["ecf:purpose"]).toBe("woodpecker");
+    expect(spec?.labels["ecf:tenant"]).toBe("woodpecker");
+    expect(spec?.network.public_ip).toBe(false); // §10.1 private worker
+    expect(spec?.ttl_minutes).toBe(45); // §17.4 deadman ≥ 30min
+
+    // dedicated VM agent heartbeats → lease Active + idle_since projected into the list
+    const agentHeaders = { authorization: `Bearer ${ud.agent_token}` };
+    const hb = await h.api.inject({
+      method: "POST", url: "/v1/agent/heartbeat", headers: agentHeaders,
+      payload: {
+        agent_id: "agent-vm-1", lease_id: leaseId, epoch: 1, role: "elastic", state: "idle",
+        idle_since: "2026-09-20T00:05:00Z", observed_at: h.clock.now,
+      },
+    });
+    expect(hb.json().epoch_ok).toBe(true);
+    expect(h.leases.get(leaseId).state).toBe("Active");
+    const list = (await h.api.inject({ method: "GET", url: "/v1/woodpecker/leases?purpose=woodpecker" })).json() as unknown[];
+    const info = AgentLeaseInfoSchema.parse(list[0]);
+    expect(info.state).toBe("Active");
+    expect(info.idle_since).toBe("2026-09-20T00:05:00Z");
+
+    // release goes through the provider engine
+    const rel = await h.api.inject({ method: "POST", url: `/v1/leases/${leaseId}/release`, payload: { reason: "scale down" } });
+    expect(rel.statusCode).toBe(200);
+    expect(h.leases.get(leaseId).state).toBe("Released");
+    expect(h.engine.callsOf("release")).toHaveLength(1);
+  });
+
+  it("pool full → elastic burst (AC9 fixed pool → Aliyun burst)", async () => {
+    h.pool.registerNode(makeNode({ node_id: "node-1", cpu_total: 2, memory_gib_total: 4 }));
+    h.pool.allocate("node-1", 2, 4);
+    h.offerEngine.offers.push(makeOffer({ billing: "spot" }));
+    const res = await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: acquireReq({ idempotency_key: "wp-burst" }) });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().via).toBe("elastic");
+  });
+
+  it("isolation=vm bypasses the trusted pool (§16.5 boundary)", async () => {
+    h.pool.registerNode(makeNode({ node_id: "node-1" }));
+    h.offerEngine.offers.push(makeOffer({ billing: "spot" }));
+    const res = await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: acquireReq({ isolation: "vm", idempotency_key: "wp-vm" }) });
+    expect(res.json().via).toBe("elastic");
+    expect(h.pool.require("node-1").cpu_allocated).toBe(0);
+  });
+
+  it("elastic placement failure → 409 no_capacity with no dangling live lease; retry after recovery works", async () => {
+    h.offerEngine.offers.push(makeOffer({ billing: "spot" }));
+    h.engine.onAcquire.push(() => ({ status: "failed", message: "no stock anywhere" }));
+    const res = await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: acquireReq({ idempotency_key: "wp-fail" }) });
+    expect(res.statusCode).toBe(409); // client maps 409 → conflict (no 5xx retry storm), scaler records a skip
+    expect(res.json().error.code).toBe("no_capacity");
+    const live = h.store
+      .listLeases({ purpose: "woodpecker" })
+      .filter((l) => ["Requested", "Acquiring", "Bound", "Active"].includes(l.state));
+    expect(live).toEqual([]); // failed candidate was released — cleanup path intact
+
+    h.engine.onAcquire = [];
+    const retry = await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: acquireReq({ idempotency_key: "wp-fail" }) });
+    expect(retry.statusCode).toBe(201);
+  });
+
+  it("non-interruptible: no spot stage; on-demand only when policy allows (§8.3/§8.4)", async () => {
+    h.offerEngine.offers.push(makeOffer({ billing: "spot" }), makeOffer({ offer_id: "off-od", billing: "on_demand", price_per_hour: 1 }));
+    const blocked = await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: acquireReq({ interruptible: false, idempotency_key: "wp-ni" }) });
+    expect(blocked.statusCode).toBe(409);
+    expect(h.engine.callsOf("acquire")).toHaveLength(0);
+
+    const h2 = makeHarness({ allowOnDemandFallback: true });
+    h2.offerEngine.offers.push(makeOffer({ offer_id: "off-od", billing: "on_demand" }));
+    const placed = await h2.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: acquireReq({ interruptible: false, idempotency_key: "wp-ni-2" }) });
+    expect(placed.statusCode).toBe(201);
+    expect(h2.leases.get(placed.json().lease_id as string).billing).toBe("on_demand");
+  });
+
+  it("elastic burst can be disabled by config (woodpeckerElasticBurst=false)", async () => {
+    const h2 = makeHarness({ woodpeckerElasticBurst: false });
+    h2.offerEngine.offers.push(makeOffer({ billing: "spot" }));
+    const res = await h2.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: acquireReq({ idempotency_key: "wp-nb" }) });
+    expect(res.statusCode).toBe(409);
+    expect(h2.engine.callsOf("acquire")).toHaveLength(0);
+  });
+
+  it("validation: unpinned digest and bad purpose are 400 (G3)", async () => {
+    const good = acquireReq();
+    const badPayload = { ...good, bootstrap: { ...good.bootstrap, agent_image_digest: "not-a-digest" } };
+    const bad = await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: badPayload });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().error.code).toBe("validation");
+    const badPurpose = await h.api.inject({ method: "GET", url: "/v1/woodpecker/leases?purpose=other" });
+    expect(badPurpose.statusCode).toBe(400);
+  });
+
+  it("all three endpoints are admin-token authed", async () => {
+    const h2 = makeHarness({ adminToken: "adm1n" });
+    expect((await h2.api.inject({ method: "GET", url: "/v1/woodpecker/leases?purpose=woodpecker" })).statusCode).toBe(401);
+    expect((await h2.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: acquireReq() })).statusCode).toBe(401);
+    expect((await h2.api.inject({ method: "POST", url: "/v1/leases/lease-x/release", payload: { reason: "r" } })).statusCode).toBe(401);
+
+    const admin = { authorization: "Bearer adm1n" };
+    expect((await h2.api.inject({ method: "GET", url: "/v1/woodpecker/leases?purpose=woodpecker", headers: admin })).statusCode).toBe(200);
+    expect((await h2.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: acquireReq(), headers: admin })).statusCode).toBe(409); // no capacity → scaler skip
+    expect((await h2.api.inject({ method: "POST", url: "/v1/leases/lease-x/release", payload: { reason: "r" }, headers: admin })).statusCode).toBe(404);
+  });
+
+  it("GET /v1/leases exposes purpose", async () => {
+    h.pool.registerNode(makeNode({ node_id: "node-1" }));
+    await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: acquireReq() });
+    const res = await h.api.inject({ method: "GET", url: "/v1/leases" });
+    const rows = res.json().leases as { purpose: string }[];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.purpose).toBe("woodpecker");
+  });
+
+  it("service-level release of a generic (job) elastic lease cancels its running job", async () => {
+    // regular scheduler-placed job lease, released through the generic endpoint
+    h.offerEngine.offers.push(makeOffer({ billing: "spot" }));
+    const job = h.jobs.submit(makeSpec()).job;
+    await h.scheduler.tick();
+    const placed = h.jobs.get(job.job_id);
+    const leaseId = placed.lease_id as string;
+    h.jobs.transition(job.job_id, "Preparing");
+    h.jobs.transition(job.job_id, "Running");
+
+    const rel = await h.api.inject({ method: "POST", url: `/v1/leases/${leaseId}/release`, payload: { reason: "ops" } });
+    expect(rel.statusCode).toBe(200);
+    expect(h.jobs.get(job.job_id).state).toBe("Cancelled");
+    expect(h.leases.get(leaseId).state).toBe("Released");
+  });
+});

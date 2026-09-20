@@ -1,0 +1,209 @@
+/**
+ * User store for the ECF admin backend: users, sessions, API tokens (SQLite).
+ *
+ * Passwords are scrypt-hashed (node:crypto). Sessions are random 256-bit
+ * tokens stored server-side with expiry + per-session CSRF. API tokens are
+ * stored as SHA-256 hashes only (the plaintext is shown once at creation).
+ */
+import { DatabaseSync } from "node:sqlite";
+import { randomBytes, scryptSync, timingSafeEqual, createHash } from "node:crypto";
+
+export const ADMIN_ROLES = ["admin", "operator", "viewer"] as const;
+export type AdminRole = (typeof ADMIN_ROLES)[number];
+
+export interface AdminUser {
+  id: number;
+  username: string;
+  role: AdminRole;
+  tenant: string;
+  created_at: string;
+  disabled: boolean;
+}
+
+interface SessionRow {
+  token: string;
+  user_id: number;
+  csrf: string;
+  expires_at: string;
+}
+
+export interface ApiTokenInfo {
+  id: number;
+  name: string;
+  role: AdminRole;
+  tenant: string;
+  created_at: string;
+  revoked_at: string | null;
+}
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT NOT NULL UNIQUE,
+  pass_hash TEXT NOT NULL,
+  role TEXT NOT NULL,
+  tenant TEXT NOT NULL DEFAULT 'default',
+  created_at TEXT NOT NULL,
+  disabled INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  csrf TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS api_tokens (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  token_hash TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  role TEXT NOT NULL,
+  tenant TEXT NOT NULL DEFAULT 'default',
+  created_at TEXT NOT NULL,
+  revoked_at TEXT
+);
+`;
+
+const SESSION_TTL_SECONDS = 8 * 3600;
+const TOKEN_PREFIX = "ecf-";
+
+export function hashPassword(password: string): string {
+  const salt = randomBytes(16).toString("hex");
+  const hash = scryptSync(password, salt, 32).toString("hex");
+  return `scrypt:${salt}:${hash}`;
+}
+
+export function verifyPassword(password: string, stored: string): boolean {
+  const [algo, salt, hash] = stored.split(":");
+  if (algo !== "scrypt" || !salt || !hash) return false;
+  const candidate = scryptSync(password, salt, 32);
+  const expected = Buffer.from(hash, "hex");
+  return candidate.length === expected.length && timingSafeEqual(candidate, expected);
+}
+
+export function hashToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+export class AdminStore {
+  readonly db: DatabaseSync;
+
+  constructor(path: string) {
+    this.db = new DatabaseSync(path);
+    this.db.exec(SCHEMA);
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  // ---- users ----
+
+  createUser(username: string, password: string, role: AdminRole, tenant = "default"): AdminUser {
+    if (!/^[a-zA-Z0-9_.-]{2,48}$/.test(username)) throw new Error("invalid username");
+    if (!ADMIN_ROLES.includes(role)) throw new Error(`invalid role ${role}`);
+    const now = new Date().toISOString();
+    this.db
+      .prepare("INSERT INTO users (username, pass_hash, role, tenant, created_at) VALUES (?, ?, ?, ?, ?)")
+      .run(username, hashPassword(password), role, tenant, now);
+    return this.findUser(username) as AdminUser;
+  }
+
+  findUser(username: string): AdminUser | undefined {
+    return this.db
+      .prepare("SELECT id, username, role, tenant, created_at, disabled FROM users WHERE username = ?")
+      .get(username) as AdminUser | undefined;
+  }
+
+  listUsers(): AdminUser[] {
+    return this.db
+      .prepare("SELECT id, username, role, tenant, created_at, disabled FROM users ORDER BY username")
+      .all() as unknown as AdminUser[];
+  }
+
+  setUserDisabled(username: string, disabled: boolean): void {
+    this.db.prepare("UPDATE users SET disabled = ? WHERE username = ?").run(disabled ? 1 : 0, username);
+    if (disabled) {
+      const u = this.findUser(username);
+      if (u) this.db.prepare("DELETE FROM sessions WHERE user_id = ?").run(u.id);
+    }
+  }
+
+  setPassword(username: string, password: string): void {
+    this.db.prepare("UPDATE users SET pass_hash = ? WHERE username = ?").run(hashPassword(password), username);
+    const u = this.findUser(username);
+    if (u) this.db.prepare("DELETE FROM sessions WHERE user_id = ?").run(u.id);
+  }
+
+  authenticate(username: string, password: string): AdminUser | undefined {
+    const row = this.db.prepare("SELECT id, username, pass_hash, role, tenant, created_at, disabled FROM users WHERE username = ?").get(username) as
+      | (AdminUser & { pass_hash: string })
+      | undefined;
+    if (!row || row.disabled) return undefined;
+    if (!verifyPassword(password, row.pass_hash)) return undefined;
+    return { id: row.id, username: row.username, role: row.role, tenant: row.tenant, created_at: row.created_at, disabled: row.disabled };
+  }
+
+  /** Bootstrap: create the default admin iff no users exist. Returns the password used. */
+  ensureBootstrapAdmin(password?: string): { username: string; password: string; created: boolean } {
+    const count = (this.db.prepare("SELECT COUNT(*) AS n FROM users").get() as { n: number }).n;
+    if (count > 0) return { username: "", password: "", created: false };
+    const pw = password ?? randomBytes(9).toString("base64url");
+    this.createUser("admin", pw, "admin", "default");
+    return { username: "admin", password: pw, created: true };
+  }
+
+  // ---- sessions ----
+
+  createSession(userId: number): { token: string; csrf: string; expires_at: string } {
+    const token = randomBytes(32).toString("base64url");
+    const csrf = randomBytes(16).toString("base64url");
+    const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toISOString();
+    this.db.prepare("INSERT INTO sessions (token, user_id, csrf, expires_at) VALUES (?, ?, ?, ?)").run(token, userId, csrf, expiresAt);
+    return { token, csrf, expires_at: expiresAt };
+  }
+
+  getSession(token: string): { user: AdminUser; csrf: string } | undefined {
+    const row = this.db.prepare("SELECT token, user_id, csrf, expires_at FROM sessions WHERE token = ?").get(token) as SessionRow | undefined;
+    if (!row || Date.parse(row.expires_at) < Date.now()) {
+      if (row) this.db.prepare("DELETE FROM sessions WHERE token = ?").run(token);
+      return undefined;
+    }
+    const user = this.db.prepare("SELECT id, username, role, tenant, created_at, disabled FROM users WHERE id = ?").get(row.user_id) as
+      | AdminUser
+      | undefined;
+    if (!user || user.disabled) return undefined;
+    return { user, csrf: row.csrf };
+  }
+
+  deleteSession(token: string): void {
+    this.db.prepare("DELETE FROM sessions WHERE token = ?").run(token);
+  }
+
+  // ---- API tokens ----
+
+  /** Creates a token; returns the plaintext ONCE (only the hash is persisted). */
+  createApiToken(name: string, role: AdminRole, tenant = "default"): { token: string; info: ApiTokenInfo } {
+    const token = TOKEN_PREFIX + randomBytes(24).toString("base64url");
+    const now = new Date().toISOString();
+    this.db.prepare("INSERT INTO api_tokens (token_hash, name, role, tenant, created_at) VALUES (?, ?, ?, ?, ?)").run(hashToken(token), name, role, tenant, now);
+    const info = this.db.prepare("SELECT id, name, role, tenant, created_at, revoked_at FROM api_tokens WHERE token_hash = ?").get(hashToken(token)) as unknown as ApiTokenInfo;
+    return { token, info };
+  }
+
+  listApiTokens(): ApiTokenInfo[] {
+    return this.db.prepare("SELECT id, name, role, tenant, created_at, revoked_at FROM api_tokens ORDER BY id").all() as unknown as ApiTokenInfo[];
+  }
+
+  revokeApiToken(id: number): void {
+    this.db.prepare("UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").run(new Date().toISOString(), id);
+  }
+
+  /** Resolve a bearer API token to its owner (role+tenant), or undefined. */
+  resolveApiToken(token: string): { role: AdminRole; tenant: string; name: string } | undefined {
+    const row = this.db
+      .prepare("SELECT name, role, tenant, revoked_at FROM api_tokens WHERE token_hash = ?")
+      .get(hashToken(token)) as (ApiTokenInfo & { name: string }) | undefined;
+    if (!row || row.revoked_at) return undefined;
+    return { role: row.role, tenant: row.tenant, name: row.name };
+  }
+}

@@ -1,0 +1,934 @@
+/**
+ * SqliteStore — persistence for the control plane (node:sqlite DatabaseSync,
+ * no native modules). Typed DAO over the DDL in schema.ts; state-transition
+ * guards live in the service layer, not here.
+ */
+import { DatabaseSync } from "node:sqlite";
+import { EcfError } from "@ecf/contracts";
+import type {
+  AcquireResult,
+  AgentState,
+  ComputeLease,
+  CostBreakdown,
+  FixedPoolNode,
+  Job,
+  JobState,
+  LeaseState,
+  LogEntry,
+  NetworkUsage,
+  PlacementDecision,
+  PlacementEvidence,
+  Timestamp,
+} from "@ecf/contracts";
+import { SCHEMA_SQL } from "./schema.ts";
+
+// ---------------------------------------------------------------------------
+// Record shapes (contracts types + store-only bookkeeping columns)
+// ---------------------------------------------------------------------------
+
+/** Job row: contracts Job plus the scheduler's requeue-backoff marker. */
+export type JobRecord = Job & { not_before: Timestamp | null };
+
+/** Lease row: contracts ComputeLease plus TTL/deployment/purpose bookkeeping. */
+export type LeaseRecord = ComputeLease & { ttl_seconds: number; deployment: string; purpose: string };
+
+export interface AgentRecord {
+  agent_id: string;
+  lease_id: string | null;
+  epoch: number;
+  token_hash: string | null;
+  last_seen: Timestamp;
+  state: AgentState;
+  /** Last heartbeat-reported idle signal (contracts HeartbeatRequest.idle_since). */
+  idle_since?: string | null;
+}
+
+export interface ArtifactRecord {
+  id: string;
+  job_id: string;
+  kind: string;
+  uri: string;
+  size_bytes: number | null;
+  sha256: string | null;
+  content_type: string | null;
+  created_at: Timestamp;
+}
+
+export interface NetworkUsageRecord {
+  job_id: string | null;
+  lease_id: string;
+  external_bytes: number;
+  internal_bytes: number;
+  estimated_cost: number;
+  updated_at: Timestamp;
+}
+
+export interface CatalogRecord {
+  id: string;
+  fetched_at: Timestamp;
+  payload: unknown;
+}
+
+export interface AssignmentRecord {
+  lease_id: string;
+  job_id: string;
+  issued_at: Timestamp;
+  delivered: boolean;
+}
+
+/** Woodpecker agent-lease extras (§14): launcher job/node link + bootstrap. */
+export interface WoodpeckerLeaseRow {
+  lease_id: string;
+  agent_name: string;
+  job_id: string | null;
+  node_id: string | null;
+  cpu: number;
+  memory_gib: number;
+  /** Persisted bootstrap JSON (parsed; shaped by the woodpecker module). */
+  bootstrap: unknown;
+  created_at: Timestamp;
+}
+
+export interface EvidencePatch {
+  acquire_result?: AcquireResult | null;
+  lease_id?: string | null;
+  runtime_cache_hit?: boolean | null;
+  usage?: NetworkUsage | null;
+  cost?: CostBreakdown | null;
+  outcome_state?: string | null;
+  updated_at?: Timestamp;
+}
+
+export interface JobFilter {
+  state?: JobState | readonly JobState[];
+  tenant?: string;
+}
+
+export interface LeaseFilter {
+  state?: LeaseState;
+  states?: readonly LeaseState[];
+  tenant?: string;
+  purpose?: string;
+}
+
+/** The persistence port; SqliteStore is the only MVP implementation. */
+export interface Store {
+  close(): void;
+
+  insertJob(job: JobRecord): void;
+  getJob(jobId: string): JobRecord | undefined;
+  getJobByIdempotencyKey(tenant: string, idempotencyKey: string): JobRecord | undefined;
+  listJobs(filter?: JobFilter): JobRecord[];
+  listJobsByLease(leaseId: string): JobRecord[];
+  updateJob(jobId: string, patch: Partial<JobRecord>, updatedAt?: Timestamp): JobRecord | undefined;
+
+  insertLease(lease: LeaseRecord): void;
+  getLease(leaseId: string): LeaseRecord | undefined;
+  listLeases(filter?: LeaseFilter): LeaseRecord[];
+  updateLease(leaseId: string, patch: Partial<LeaseRecord>, updatedAt?: Timestamp): LeaseRecord | undefined;
+  /**
+   * Live lease for an idempotent acquire replay (§17.1/AC8): states that the
+   * Woodpecker scaler counts as capacity (Requested→Active). Dead states
+   * (Released/Failed/Lost/…) are ignored so a retry acquires a fresh lease.
+   */
+  findLiveLeaseByIdempotencyKey(idempotencyKey: string, purpose: string): LeaseRecord | undefined;
+
+  /** INSERT OR IGNORE by (job_id, seq) — duplicates/out-of-order safe. */
+  insertLog(entry: LogEntry): boolean;
+  listLogs(jobId: string, afterSeq?: number): LogEntry[];
+
+  insertArtifact(artifact: ArtifactRecord): boolean;
+  listArtifacts(jobId: string): ArtifactRecord[];
+
+  insertEvidence(decision: PlacementDecision): void;
+  updateEvidence(decisionId: string, patch: EvidencePatch): void;
+  getEvidence(decisionId: string): PlacementEvidence | undefined;
+  listEvidenceForJob(jobId: string): PlacementEvidence[];
+
+  upsertPoolNode(node: FixedPoolNode, at: Timestamp): void;
+  getPoolNode(nodeId: string): FixedPoolNode | undefined;
+  listPoolNodes(): FixedPoolNode[];
+  /** Atomic allocate: succeeds only when the online node has enough free capacity. */
+  allocatePoolCapacity(nodeId: string, cpu: number, memoryGib: number, at: Timestamp): boolean;
+  /** Atomic release with clamping at zero. */
+  releasePoolCapacity(nodeId: string, cpu: number, memoryGib: number, at: Timestamp): boolean;
+
+  upsertAgent(agent: AgentRecord): void;
+  getAgent(agentId: string): AgentRecord | undefined;
+  listAgents(): AgentRecord[];
+  /** The dedicated agent bound to a lease, if one ever heartbeated (§14 idle signal). */
+  findAgentByLease(leaseId: string): AgentRecord | undefined;
+
+  upsertNetworkUsage(usage: NetworkUsageRecord): void;
+  getNetworkUsageByLease(leaseId: string): NetworkUsageRecord | undefined;
+  getNetworkUsageByJob(jobId: string): NetworkUsageRecord | undefined;
+
+  insertCatalog(entry: CatalogRecord): void;
+  getLatestCatalog(): CatalogRecord | undefined;
+
+  insertAssignment(assignment: AssignmentRecord): void;
+  /** Next deliverable assignment: undelivered, or delivered-but-still-Acquiring (agent restart). */
+  nextAssignment(leaseKey: string): AssignmentRecord | undefined;
+  /** Assignment rows for one job (pool jobs key the row by node id). */
+  findAssignmentsForJob(jobId: string): AssignmentRecord[];
+  markAssignmentDelivered(leaseKey: string, jobId: string): void;
+  deleteAssignmentsForJob(jobId: string): void;
+  listAssignments(leaseKey?: string): AssignmentRecord[];
+
+  insertWoodpeckerLease(row: WoodpeckerLeaseRow): void;
+  getWoodpeckerLease(leaseId: string): WoodpeckerLeaseRow | undefined;
+  listWoodpeckerLeases(): WoodpeckerLeaseRow[];
+}
+
+// ---------------------------------------------------------------------------
+// Row decoding helpers
+// ---------------------------------------------------------------------------
+
+type Row = Record<string, unknown>;
+type Bind = string | number | null;
+
+function str(row: Row, col: string): string {
+  const v = row[col];
+  if (typeof v !== "string") throw new EcfError("internal", `column ${col} is not a string`);
+  return v;
+}
+
+function strOrNull(row: Row, col: string): string | null {
+  const v = row[col];
+  if (v === null || v === undefined) return null;
+  if (typeof v !== "string") throw new EcfError("internal", `column ${col} is not a string`);
+  return v;
+}
+
+function num(row: Row, col: string): number {
+  const v = row[col];
+  if (typeof v === "number") return v;
+  if (typeof v === "bigint") return Number(v);
+  throw new EcfError("internal", `column ${col} is not a number`);
+}
+
+function numOrNull(row: Row, col: string): number | null {
+  const v = row[col];
+  if (v === null || v === undefined) return null;
+  if (typeof v === "number") return v;
+  if (typeof v === "bigint") return Number(v);
+  throw new EcfError("internal", `column ${col} is not a number`);
+}
+
+function bool(row: Row, col: string): boolean {
+  return num(row, col) !== 0;
+}
+
+function jsonOrNull<T>(row: Row, col: string): T | null {
+  const v = row[col];
+  if (v === null || v === undefined) return null;
+  return JSON.parse(String(v)) as T;
+}
+
+function json<T>(row: Row, col: string): T {
+  const v = jsonOrNull<T>(row, col);
+  if (v === null) throw new EcfError("internal", `column ${col} is null`);
+  return v;
+}
+
+function b(v: boolean | undefined | null): Bind {
+  return v == null ? 0 : v ? 1 : 0;
+}
+
+// ---------------------------------------------------------------------------
+// Row → domain mapping
+// ---------------------------------------------------------------------------
+
+function rowToJob(row: Row): JobRecord {
+  return {
+    job_id: str(row, "id"),
+    spec: json<JobRecord["spec"]>(row, "spec_json"),
+    state: str(row, "state") as JobState,
+    attempt: num(row, "attempt"),
+    lease_id: strOrNull(row, "lease_id"),
+    placement_id: strOrNull(row, "placement_id"),
+    cancel_requested: bool(row, "cancel_requested"),
+    created_at: str(row, "created_at"),
+    updated_at: str(row, "updated_at"),
+    queued_at: strOrNull(row, "queued_at"),
+    started_at: strOrNull(row, "started_at"),
+    finished_at: strOrNull(row, "finished_at"),
+    result: jsonOrNull<JobRecord["result"]>(row, "result_json"),
+    last_error: strOrNull(row, "last_error"),
+    not_before: strOrNull(row, "not_before"),
+  };
+}
+
+function rowToLease(row: Row): LeaseRecord {
+  return {
+    lease_id: str(row, "lease_id"),
+    tenant: str(row, "tenant"),
+    epoch: num(row, "epoch"),
+    provider: str(row, "provider"),
+    account: str(row, "account"),
+    resource_class: str(row, "resource_class") as LeaseRecord["resource_class"],
+    resource_id: strOrNull(row, "resource_id"),
+    region: strOrNull(row, "region"),
+    zone: strOrNull(row, "zone"),
+    failure_domain: null,
+    isolation: str(row, "isolation") as LeaseRecord["isolation"],
+    enforcement: str(row, "enforcement") as LeaseRecord["enforcement"],
+    billing: str(row, "billing") as LeaseRecord["billing"],
+    expires_at: str(row, "expires_at"),
+    idle_until: strOrNull(row, "idle_until"),
+    interruptible: bool(row, "interruptible"),
+    idempotency_key: str(row, "idempotency_key"),
+    node_image: jsonOrNull<LeaseRecord["node_image"]>(row, "node_image_json"),
+    offer: jsonOrNull<LeaseRecord["offer"]>(row, "offer_json"),
+    state: str(row, "state") as LeaseState,
+    created_at: str(row, "created_at"),
+    updated_at: str(row, "updated_at"),
+    last_error: strOrNull(row, "last_error"),
+    ttl_seconds: num(row, "ttl_seconds"),
+    deployment: str(row, "deployment"),
+    purpose: str(row, "purpose"),
+  };
+}
+
+function rowToLog(row: Row): LogEntry {
+  return {
+    job_id: str(row, "job_id"),
+    seq: num(row, "seq"),
+    stream: str(row, "stream") as LogEntry["stream"],
+    text: str(row, "text"),
+    at: str(row, "at"),
+  };
+}
+
+function rowToArtifact(row: Row): ArtifactRecord {
+  return {
+    id: str(row, "id"),
+    job_id: str(row, "job_id"),
+    kind: str(row, "kind"),
+    uri: str(row, "uri"),
+    size_bytes: numOrNull(row, "size_bytes"),
+    sha256: strOrNull(row, "sha256"),
+    content_type: strOrNull(row, "content_type"),
+    created_at: str(row, "created_at"),
+  };
+}
+
+function rowToEvidence(row: Row): PlacementEvidence {
+  return {
+    decision: json<PlacementDecision>(row, "payload_json"),
+    acquire_result: jsonOrNull<AcquireResult>(row, "acquire_result_json"),
+    lease_id: strOrNull(row, "lease_id"),
+    runtime_cache_hit: row["runtime_cache_hit"] === null || row["runtime_cache_hit"] === undefined
+      ? null
+      : num(row, "runtime_cache_hit") !== 0,
+    actual_network_usage: jsonOrNull<NetworkUsage>(row, "usage_json"),
+    actual_cost: jsonOrNull<CostBreakdown>(row, "cost_json"),
+    outcome_state: strOrNull(row, "outcome_state"),
+    updated_at: strOrNull(row, "updated_at"),
+  };
+}
+
+function rowToAgent(row: Row): AgentRecord {
+  return {
+    agent_id: str(row, "agent_id"),
+    lease_id: strOrNull(row, "lease_id"),
+    epoch: num(row, "epoch"),
+    token_hash: strOrNull(row, "token_hash"),
+    last_seen: str(row, "last_seen"),
+    state: str(row, "state") as AgentState,
+    idle_since: strOrNull(row, "idle_since"),
+  };
+}
+
+function rowToWoodpeckerLease(row: Row): WoodpeckerLeaseRow {
+  return {
+    lease_id: str(row, "lease_id"),
+    agent_name: str(row, "agent_name"),
+    job_id: strOrNull(row, "job_id"),
+    node_id: strOrNull(row, "node_id"),
+    cpu: num(row, "cpu"),
+    memory_gib: num(row, "memory_gib"),
+    bootstrap: json<unknown>(row, "bootstrap_json"),
+    created_at: str(row, "created_at"),
+  };
+}
+
+function rowToNetworkUsage(row: Row): NetworkUsageRecord {
+  return {
+    job_id: strOrNull(row, "job_id"),
+    lease_id: str(row, "lease_id"),
+    external_bytes: num(row, "external_bytes"),
+    internal_bytes: num(row, "internal_bytes"),
+    estimated_cost: num(row, "estimated_cost"),
+    updated_at: str(row, "updated_at"),
+  };
+}
+
+function rowToAssignment(row: Row): AssignmentRecord {
+  return {
+    lease_id: str(row, "lease_id"),
+    job_id: str(row, "job_id"),
+    issued_at: str(row, "issued_at"),
+    delivered: bool(row, "delivered"),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Implementation
+// ---------------------------------------------------------------------------
+
+export class SqliteStore implements Store {
+  private readonly db: DatabaseSync;
+
+  constructor(path: string = ":memory:") {
+    this.db = new DatabaseSync(path);
+    this.db.exec("PRAGMA foreign_keys = ON;");
+    this.db.exec(SCHEMA_SQL);
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  private run(sql: string, ...params: Bind[]): number {
+    return Number(this.db.prepare(sql).run(...params).changes);
+  }
+
+  private get(sql: string, ...params: Bind[]): Row | undefined {
+    return this.db.prepare(sql).get(...params) as Row | undefined;
+  }
+
+  private all(sql: string, ...params: Bind[]): Row[] {
+    return this.db.prepare(sql).all(...params) as Row[];
+  }
+
+  // -- jobs -----------------------------------------------------------------
+
+  insertJob(job: JobRecord): void {
+    this.run(
+      `INSERT INTO jobs (id, tenant, idempotency_key, state, attempt, lease_id, placement_id,
+         cancel_requested, spec_json, result_json, created_at, updated_at, queued_at, started_at,
+         finished_at, last_error, not_before)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      job.job_id,
+      job.spec.job.tenant,
+      job.spec.job.idempotency_key,
+      job.state,
+      job.attempt,
+      job.lease_id ?? null,
+      job.placement_id ?? null,
+      b(job.cancel_requested),
+      JSON.stringify(job.spec),
+      job.result == null ? null : JSON.stringify(job.result),
+      job.created_at,
+      job.updated_at,
+      job.queued_at ?? null,
+      job.started_at ?? null,
+      job.finished_at ?? null,
+      job.last_error ?? null,
+      job.not_before ?? null,
+    );
+  }
+
+  getJob(jobId: string): JobRecord | undefined {
+    const row = this.get(`SELECT * FROM jobs WHERE id = ?`, jobId);
+    return row ? rowToJob(row) : undefined;
+  }
+
+  getJobByIdempotencyKey(tenant: string, idempotencyKey: string): JobRecord | undefined {
+    const row = this.get(`SELECT * FROM jobs WHERE tenant = ? AND idempotency_key = ?`, tenant, idempotencyKey);
+    return row ? rowToJob(row) : undefined;
+  }
+
+  listJobs(filter: JobFilter = {}): JobRecord[] {
+    const where: string[] = [];
+    const params: Bind[] = [];
+    if (filter.state !== undefined) {
+      const states = Array.isArray(filter.state) ? filter.state : [filter.state];
+      where.push(`state IN (${states.map(() => "?").join(",")})`);
+      params.push(...states);
+    }
+    if (filter.tenant !== undefined) {
+      where.push(`tenant = ?`);
+      params.push(filter.tenant);
+    }
+    const sql = `SELECT * FROM jobs ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at ASC, id ASC`;
+    return this.all(sql, ...params).map(rowToJob);
+  }
+
+  listJobsByLease(leaseId: string): JobRecord[] {
+    return this.all(`SELECT * FROM jobs WHERE lease_id = ? ORDER BY created_at ASC, id ASC`, leaseId).map(rowToJob);
+  }
+
+  updateJob(jobId: string, patch: Partial<JobRecord>, updatedAt?: Timestamp): JobRecord | undefined {
+    const sets: string[] = [];
+    const params: Bind[] = [];
+    const setStr = (col: string, v: string | null | undefined): void => {
+      if (v === undefined) return;
+      sets.push(`${col} = ?`);
+      params.push(v);
+    };
+    const setNum = (col: string, v: number | null | undefined): void => {
+      if (v === undefined) return;
+      sets.push(`${col} = ?`);
+      params.push(v);
+    };
+    if (patch.state !== undefined) setStr("state", patch.state);
+    if (patch.attempt !== undefined) setNum("attempt", patch.attempt);
+    if (patch.lease_id !== undefined) setStr("lease_id", patch.lease_id);
+    if (patch.placement_id !== undefined) setStr("placement_id", patch.placement_id);
+    if (patch.cancel_requested !== undefined) setNum("cancel_requested", patch.cancel_requested ? 1 : 0);
+    if (patch.spec !== undefined) setStr("spec_json", JSON.stringify(patch.spec));
+    if (patch.result !== undefined) setStr("result_json", patch.result == null ? null : JSON.stringify(patch.result));
+    if (patch.queued_at !== undefined) setStr("queued_at", patch.queued_at);
+    if (patch.started_at !== undefined) setStr("started_at", patch.started_at);
+    if (patch.finished_at !== undefined) setStr("finished_at", patch.finished_at);
+    if (patch.last_error !== undefined) setStr("last_error", patch.last_error);
+    if (patch.not_before !== undefined) setStr("not_before", patch.not_before);
+    setStr("updated_at", updatedAt ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z"));
+    params.push(jobId);
+    const changes = this.run(`UPDATE jobs SET ${sets.join(", ")} WHERE id = ?`, ...params);
+    return changes > 0 ? this.getJob(jobId) : undefined;
+  }
+
+  // -- leases ---------------------------------------------------------------
+
+  insertLease(lease: LeaseRecord): void {
+    this.run(
+      `INSERT INTO leases (lease_id, tenant, epoch, provider, account, resource_class, resource_id,
+         region, zone, isolation, enforcement, billing, state, expires_at, idle_until, interruptible,
+         idempotency_key, ttl_seconds, node_image_json, offer_json, created_at, updated_at, last_error, deployment, purpose)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      lease.lease_id,
+      lease.tenant,
+      lease.epoch,
+      lease.provider,
+      lease.account,
+      lease.resource_class,
+      lease.resource_id ?? null,
+      lease.region ?? null,
+      lease.zone ?? null,
+      lease.isolation,
+      lease.enforcement,
+      lease.billing,
+      lease.state,
+      lease.expires_at,
+      lease.idle_until ?? null,
+      b(lease.interruptible),
+      lease.idempotency_key,
+      lease.ttl_seconds,
+      lease.node_image == null ? null : JSON.stringify(lease.node_image),
+      lease.offer == null ? null : JSON.stringify(lease.offer),
+      lease.created_at,
+      lease.updated_at,
+      lease.last_error ?? null,
+      lease.deployment,
+      lease.purpose,
+    );
+  }
+
+  getLease(leaseId: string): LeaseRecord | undefined {
+    const row = this.get(`SELECT * FROM leases WHERE lease_id = ?`, leaseId);
+    return row ? rowToLease(row) : undefined;
+  }
+
+  listLeases(filter: LeaseFilter = {}): LeaseRecord[] {
+    const where: string[] = [];
+    const params: Bind[] = [];
+    const states = filter.states ?? (filter.state ? [filter.state] : undefined);
+    if (states !== undefined) {
+      where.push(`state IN (${states.map(() => "?").join(",")})`);
+      params.push(...states);
+    }
+    if (filter.tenant !== undefined) {
+      where.push(`tenant = ?`);
+      params.push(filter.tenant);
+    }
+    if (filter.purpose !== undefined) {
+      where.push(`purpose = ?`);
+      params.push(filter.purpose);
+    }
+    const sql = `SELECT * FROM leases ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at ASC, lease_id ASC`;
+    return this.all(sql, ...params).map(rowToLease);
+  }
+
+  findLiveLeaseByIdempotencyKey(idempotencyKey: string, purpose: string): LeaseRecord | undefined {
+    const row = this.get(
+      `SELECT * FROM leases
+       WHERE idempotency_key = ? AND purpose = ?
+         AND state IN ('Requested','Acquiring','Bound','Active')
+       ORDER BY created_at ASC, lease_id ASC
+       LIMIT 1`,
+      idempotencyKey,
+      purpose,
+    );
+    return row ? rowToLease(row) : undefined;
+  }
+
+  updateLease(leaseId: string, patch: Partial<LeaseRecord>, updatedAt?: Timestamp): LeaseRecord | undefined {
+    const sets: string[] = [];
+    const params: Bind[] = [];
+    const setStr = (col: string, v: string | null | undefined): void => {
+      if (v === undefined) return;
+      sets.push(`${col} = ?`);
+      params.push(v);
+    };
+    const setNum = (col: string, v: number | null | undefined): void => {
+      if (v === undefined) return;
+      sets.push(`${col} = ?`);
+      params.push(v);
+    };
+    if (patch.epoch !== undefined) setNum("epoch", patch.epoch);
+    if (patch.provider !== undefined) setStr("provider", patch.provider);
+    if (patch.account !== undefined) setStr("account", patch.account);
+    if (patch.resource_class !== undefined) setStr("resource_class", patch.resource_class);
+    if (patch.resource_id !== undefined) setStr("resource_id", patch.resource_id);
+    if (patch.region !== undefined) setStr("region", patch.region);
+    if (patch.zone !== undefined) setStr("zone", patch.zone);
+    if (patch.isolation !== undefined) setStr("isolation", patch.isolation);
+    if (patch.enforcement !== undefined) setStr("enforcement", patch.enforcement);
+    if (patch.billing !== undefined) setStr("billing", patch.billing);
+    if (patch.state !== undefined) setStr("state", patch.state);
+    if (patch.expires_at !== undefined) setStr("expires_at", patch.expires_at);
+    if (patch.idle_until !== undefined) setStr("idle_until", patch.idle_until);
+    if (patch.interruptible !== undefined) setNum("interruptible", patch.interruptible ? 1 : 0);
+    if (patch.idempotency_key !== undefined) setStr("idempotency_key", patch.idempotency_key);
+    if (patch.ttl_seconds !== undefined) setNum("ttl_seconds", patch.ttl_seconds);
+    if (patch.node_image !== undefined) setStr("node_image_json", patch.node_image == null ? null : JSON.stringify(patch.node_image));
+    if (patch.offer !== undefined) setStr("offer_json", patch.offer == null ? null : JSON.stringify(patch.offer));
+    if (patch.last_error !== undefined) setStr("last_error", patch.last_error);
+    if (patch.deployment !== undefined) setStr("deployment", patch.deployment);
+    if (patch.purpose !== undefined) setStr("purpose", patch.purpose);
+    setStr("updated_at", updatedAt ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z"));
+    params.push(leaseId);
+    const changes = this.run(`UPDATE leases SET ${sets.join(", ")} WHERE lease_id = ?`, ...params);
+    return changes > 0 ? this.getLease(leaseId) : undefined;
+  }
+
+  // -- logs -----------------------------------------------------------------
+
+  insertLog(entry: LogEntry): boolean {
+    const changes = this.run(
+      `INSERT OR IGNORE INTO jobs_logs (job_id, seq, stream, text, at) VALUES (?,?,?,?,?)`,
+      entry.job_id,
+      entry.seq,
+      entry.stream,
+      entry.text,
+      entry.at,
+    );
+    return changes > 0;
+  }
+
+  listLogs(jobId: string, afterSeq?: number): LogEntry[] {
+    if (afterSeq === undefined) {
+      return this.all(`SELECT * FROM jobs_logs WHERE job_id = ? ORDER BY seq ASC`, jobId).map(rowToLog);
+    }
+    return this.all(`SELECT * FROM jobs_logs WHERE job_id = ? AND seq > ? ORDER BY seq ASC`, jobId, afterSeq).map(rowToLog);
+  }
+
+  // -- artifacts --------------------------------------------------------------
+
+  insertArtifact(artifact: ArtifactRecord): boolean {
+    const changes = this.run(
+      `INSERT OR IGNORE INTO artifacts (id, job_id, kind, uri, size_bytes, sha256, content_type, created_at)
+       VALUES (?,?,?,?,?,?,?,?)`,
+      artifact.id,
+      artifact.job_id,
+      artifact.kind,
+      artifact.uri,
+      artifact.size_bytes,
+      artifact.sha256,
+      artifact.content_type,
+      artifact.created_at,
+    );
+    return changes > 0;
+  }
+
+  listArtifacts(jobId: string): ArtifactRecord[] {
+    return this.all(`SELECT * FROM artifacts WHERE job_id = ? ORDER BY created_at ASC, id ASC`, jobId).map(rowToArtifact);
+  }
+
+  // -- evidence ---------------------------------------------------------------
+
+  insertEvidence(decision: PlacementDecision): void {
+    this.run(
+      `INSERT OR REPLACE INTO evidence (decision_id, job_id, payload_json, acquire_result_json, lease_id,
+         runtime_cache_hit, usage_json, cost_json, outcome_state, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?)`,
+      decision.decision_id,
+      decision.job_id,
+      JSON.stringify(decision),
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      decision.at,
+    );
+  }
+
+  updateEvidence(decisionId: string, patch: EvidencePatch): void {
+    const sets: string[] = [];
+    const params: Bind[] = [];
+    if (patch.acquire_result !== undefined) {
+      sets.push("acquire_result_json = ?");
+      params.push(patch.acquire_result == null ? null : JSON.stringify(patch.acquire_result));
+    }
+    if (patch.lease_id !== undefined) {
+      sets.push("lease_id = ?");
+      params.push(patch.lease_id);
+    }
+    if (patch.runtime_cache_hit !== undefined) {
+      sets.push("runtime_cache_hit = ?");
+      params.push(patch.runtime_cache_hit == null ? null : patch.runtime_cache_hit ? 1 : 0);
+    }
+    if (patch.usage !== undefined) {
+      sets.push("usage_json = ?");
+      params.push(patch.usage == null ? null : JSON.stringify(patch.usage));
+    }
+    if (patch.cost !== undefined) {
+      sets.push("cost_json = ?");
+      params.push(patch.cost == null ? null : JSON.stringify(patch.cost));
+    }
+    if (patch.outcome_state !== undefined) {
+      sets.push("outcome_state = ?");
+      params.push(patch.outcome_state);
+    }
+    sets.push("updated_at = ?");
+    params.push(patch.updated_at ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z"));
+    params.push(decisionId);
+    this.run(`UPDATE evidence SET ${sets.join(", ")} WHERE decision_id = ?`, ...params);
+  }
+
+  getEvidence(decisionId: string): PlacementEvidence | undefined {
+    const row = this.get(`SELECT * FROM evidence WHERE decision_id = ?`, decisionId);
+    return row ? rowToEvidence(row) : undefined;
+  }
+
+  listEvidenceForJob(jobId: string): PlacementEvidence[] {
+    return this.all(
+      `SELECT * FROM evidence WHERE job_id = ? ORDER BY json_extract(payload_json, '$.at') ASC, decision_id ASC`,
+      jobId,
+    ).map(rowToEvidence);
+  }
+
+  // -- pool nodes ---------------------------------------------------------------
+
+  upsertPoolNode(node: FixedPoolNode, at: Timestamp): void {
+    this.run(
+      `INSERT INTO pool_nodes (node_id, payload_json, updated_at) VALUES (?,?,?)
+       ON CONFLICT(node_id) DO UPDATE SET payload_json = excluded.payload_json, updated_at = excluded.updated_at`,
+      node.node_id,
+      JSON.stringify(node),
+      at,
+    );
+  }
+
+  getPoolNode(nodeId: string): FixedPoolNode | undefined {
+    const row = this.get(`SELECT payload_json FROM pool_nodes WHERE node_id = ?`, nodeId);
+    return row ? json<FixedPoolNode>(row, "payload_json") : undefined;
+  }
+
+  listPoolNodes(): FixedPoolNode[] {
+    return this.all(`SELECT payload_json FROM pool_nodes ORDER BY node_id ASC`)
+      .map((row) => json<FixedPoolNode>(row, "payload_json"));
+  }
+
+  allocatePoolCapacity(nodeId: string, cpu: number, memoryGib: number, at: Timestamp): boolean {
+    // Atomic capacity check + increment (§8.1): the WHERE clause re-reads the
+    // JSON ledger, so concurrent allocators can never oversubscribe the node.
+    const changes = this.run(
+      `UPDATE pool_nodes
+       SET payload_json = json_set(payload_json,
+             '$.cpu_allocated', CAST(json_extract(payload_json,'$.cpu_allocated') + ? AS INTEGER),
+             '$.memory_gib_allocated', json_extract(payload_json,'$.memory_gib_allocated') + ?),
+           updated_at = ?
+       WHERE node_id = ?
+         AND json_extract(payload_json,'$.status') = 'online'
+         AND (json_extract(payload_json,'$.cpu_total') - json_extract(payload_json,'$.cpu_allocated')) >= ?
+         AND (json_extract(payload_json,'$.memory_gib_total') - json_extract(payload_json,'$.memory_gib_allocated')) >= ?`,
+      cpu,
+      memoryGib,
+      at,
+      nodeId,
+      cpu,
+      memoryGib,
+    );
+    return changes > 0;
+  }
+
+  releasePoolCapacity(nodeId: string, cpu: number, memoryGib: number, at: Timestamp): boolean {
+    const changes = this.run(
+      `UPDATE pool_nodes
+       SET payload_json = json_set(payload_json,
+             '$.cpu_allocated', MAX(CAST(json_extract(payload_json,'$.cpu_allocated') - ? AS INTEGER), 0),
+             '$.memory_gib_allocated', MAX(json_extract(payload_json,'$.memory_gib_allocated') - ?, 0)),
+           updated_at = ?
+       WHERE node_id = ?`,
+      cpu,
+      memoryGib,
+      at,
+      nodeId,
+    );
+    return changes > 0;
+  }
+
+  // -- agents -------------------------------------------------------------------
+
+  upsertAgent(agent: AgentRecord): void {
+    this.run(
+      `INSERT INTO agents (agent_id, lease_id, epoch, token_hash, last_seen, state, idle_since) VALUES (?,?,?,?,?,?,?)
+       ON CONFLICT(agent_id) DO UPDATE SET
+         lease_id = excluded.lease_id, epoch = excluded.epoch,
+         token_hash = COALESCE(excluded.token_hash, agents.token_hash),
+         last_seen = excluded.last_seen, state = excluded.state, idle_since = excluded.idle_since`,
+      agent.agent_id,
+      agent.lease_id,
+      agent.epoch,
+      agent.token_hash,
+      agent.last_seen,
+      agent.state,
+      agent.idle_since ?? null,
+    );
+  }
+
+  getAgent(agentId: string): AgentRecord | undefined {
+    const row = this.get(`SELECT * FROM agents WHERE agent_id = ?`, agentId);
+    return row ? rowToAgent(row) : undefined;
+  }
+
+  listAgents(): AgentRecord[] {
+    return this.all(`SELECT * FROM agents ORDER BY agent_id ASC`).map(rowToAgent);
+  }
+
+  findAgentByLease(leaseId: string): AgentRecord | undefined {
+    const row = this.get(`SELECT * FROM agents WHERE lease_id = ? ORDER BY last_seen DESC LIMIT 1`, leaseId);
+    return row ? rowToAgent(row) : undefined;
+  }
+
+  // -- network usage -----------------------------------------------------------
+
+  upsertNetworkUsage(usage: NetworkUsageRecord): void {
+    this.run(
+      `INSERT INTO network_usage (job_id, lease_id, external_bytes, internal_bytes, estimated_cost, updated_at)
+       VALUES (?,?,?,?,?,?)
+       ON CONFLICT(lease_id) DO UPDATE SET
+         job_id = COALESCE(excluded.job_id, network_usage.job_id),
+         external_bytes = excluded.external_bytes,
+         internal_bytes = excluded.internal_bytes,
+         estimated_cost = excluded.estimated_cost,
+         updated_at = excluded.updated_at`,
+      usage.job_id,
+      usage.lease_id,
+      usage.external_bytes,
+      usage.internal_bytes,
+      usage.estimated_cost,
+      usage.updated_at,
+    );
+  }
+
+  getNetworkUsageByLease(leaseId: string): NetworkUsageRecord | undefined {
+    const row = this.get(`SELECT * FROM network_usage WHERE lease_id = ?`, leaseId);
+    return row ? rowToNetworkUsage(row) : undefined;
+  }
+
+  getNetworkUsageByJob(jobId: string): NetworkUsageRecord | undefined {
+    const row = this.get(`SELECT * FROM network_usage WHERE job_id = ? ORDER BY updated_at DESC LIMIT 1`, jobId);
+    return row ? rowToNetworkUsage(row) : undefined;
+  }
+
+  // -- catalog -------------------------------------------------------------------
+
+  insertCatalog(entry: CatalogRecord): void {
+    this.run(
+      `INSERT INTO catalog (id, fetched_at, payload_json) VALUES (?,?,?)`,
+      entry.id,
+      entry.fetched_at,
+      JSON.stringify(entry.payload),
+    );
+  }
+
+  getLatestCatalog(): CatalogRecord | undefined {
+    const row = this.get(`SELECT * FROM catalog ORDER BY fetched_at DESC, rowid DESC LIMIT 1`);
+    if (!row) return undefined;
+    return { id: str(row, "id"), fetched_at: str(row, "fetched_at"), payload: json<unknown>(row, "payload_json") };
+  }
+
+  // -- assignments -----------------------------------------------------------------
+
+  insertAssignment(assignment: AssignmentRecord): void {
+    this.run(
+      `INSERT OR IGNORE INTO assignments (lease_id, job_id, issued_at, delivered) VALUES (?,?,?,?)`,
+      assignment.lease_id,
+      assignment.job_id,
+      assignment.issued_at,
+      b(assignment.delivered),
+    );
+  }
+
+  nextAssignment(leaseKey: string): AssignmentRecord | undefined {
+    // Deliver undelivered assignments first; redeliver a delivered one only
+    // while its job is still Acquiring (agent restarted before acking).
+    const row = this.get(
+      `SELECT a.lease_id, a.job_id, a.issued_at, a.delivered
+       FROM assignments a JOIN jobs j ON j.id = a.job_id
+       WHERE a.lease_id = ?
+         AND (a.delivered = 0 OR j.state = 'Acquiring')
+         AND j.state NOT IN ('Completed','Failed','Interrupted','Cancelled')
+         AND j.cancel_requested = 0
+       ORDER BY a.delivered ASC, a.issued_at ASC
+       LIMIT 1`,
+      leaseKey,
+    );
+    return row ? rowToAssignment(row) : undefined;
+  }
+
+  markAssignmentDelivered(leaseKey: string, jobId: string): void {
+    this.run(`UPDATE assignments SET delivered = 1 WHERE lease_id = ? AND job_id = ?`, leaseKey, jobId);
+  }
+
+  deleteAssignmentsForJob(jobId: string): void {
+    this.run(`DELETE FROM assignments WHERE job_id = ?`, jobId);
+  }
+
+  findAssignmentsForJob(jobId: string): AssignmentRecord[] {
+    return this.all(`SELECT * FROM assignments WHERE job_id = ? ORDER BY issued_at ASC`, jobId).map(rowToAssignment);
+  }
+
+  listAssignments(leaseKey?: string): AssignmentRecord[] {
+    if (leaseKey === undefined) {
+      return this.all(`SELECT * FROM assignments ORDER BY issued_at ASC`).map(rowToAssignment);
+    }
+    return this.all(`SELECT * FROM assignments WHERE lease_id = ? ORDER BY issued_at ASC`, leaseKey).map(rowToAssignment);
+  }
+
+  // -- woodpecker agent leases (§14) -------------------------------------------
+
+  insertWoodpeckerLease(row: WoodpeckerLeaseRow): void {
+    this.run(
+      `INSERT INTO woodpecker_leases (lease_id, agent_name, job_id, node_id, cpu, memory_gib, bootstrap_json, created_at)
+       VALUES (?,?,?,?,?,?,?,?)
+       ON CONFLICT(lease_id) DO UPDATE SET
+         agent_name = excluded.agent_name, job_id = excluded.job_id, node_id = excluded.node_id,
+         cpu = excluded.cpu, memory_gib = excluded.memory_gib, bootstrap_json = excluded.bootstrap_json`,
+      row.lease_id,
+      row.agent_name,
+      row.job_id,
+      row.node_id,
+      row.cpu,
+      row.memory_gib,
+      JSON.stringify(row.bootstrap),
+      row.created_at,
+    );
+  }
+
+  getWoodpeckerLease(leaseId: string): WoodpeckerLeaseRow | undefined {
+    const row = this.get(`SELECT * FROM woodpecker_leases WHERE lease_id = ?`, leaseId);
+    return row ? rowToWoodpeckerLease(row) : undefined;
+  }
+
+  listWoodpeckerLeases(): WoodpeckerLeaseRow[] {
+    return this.all(`SELECT * FROM woodpecker_leases ORDER BY created_at ASC, lease_id ASC`).map(rowToWoodpeckerLease);
+  }
+}

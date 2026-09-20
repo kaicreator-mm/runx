@@ -1,0 +1,50 @@
+{
+  "deployment": "dev",
+  "homeRegion": "fake-east",
+  "agentSecret": "change-me-32+chars-random",
+  "adminToken": null,
+  "dbPath": ".ecf/ecf.sqlite",
+  "listen": { "host": "127.0.0.1", "port": 8787 },
+  "allowOnDemandFallback": false,
+  "retryOnInterrupt": true,
+  "providers": {
+    "aliyun": { "defaultRegion": "cn-wulanchabu", "provisionNetwork": false, "dryRun": true },
+    "tencent": { "defaultRegion": "ap-chengdu", "spotDiscountFallback": 0.2 },
+    "fake": false
+  },
+  "storage": { "scheme": "fs", "root": ".ecf/storage" },
+  "network": {
+    "vpcId": null,
+    "subnetByZone": {},
+    "securityGroupByRegion": {},
+    "egressGateway": null
+  },
+  "nodeImages": [],
+  "activeNodeImageRevision": null,
+  "woodpecker": {
+    "serverUrl": null,
+    "agentServerUrl": null,
+    "token": null,
+    "agentImage": null,
+    "idleTimeoutSeconds": 300,
+    "leaseTtlSeconds": 3600,
+    "scaleIntervalMs": 5000,
+    "minAgents": 0,
+    "maxAgents": 8,
+    "agentNamePrefix": "ecf-wp",
+    "agentResources": { "cpu": 2, "memoryGib": 4 }
+  },
+  "tuning": {
+    "intervals": {
+      "schedulerMs": 5000,
+      "renewMs": 5000,
+      "observeMs": 10000,
+      "sweeperMs": 30000,
+      "poolMs": 10000,
+      "catalogMs": 300000
+    },
+    "heartbeatIntervalSeconds": 30,
+    "leaseTtlSeconds": 3600,
+    "graceSeconds": 120
+  }
+}

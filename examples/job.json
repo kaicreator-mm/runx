@@ -1,0 +1,37 @@
+{
+  "job": {
+    "idempotency_key": "demo-build-0001",
+    "tenant": "default",
+    "source": "generic"
+  },
+  "compute": {
+    "cpu": 4,
+    "memory_gib": 8,
+    "disk_gib": 5,
+    "scratch_gib": 10,
+    "arch": "x86_64",
+    "interruptible": true,
+    "max_seconds": 1800,
+    "isolation": "vm_or_trusted_pool"
+  },
+  "runtime": {
+    "image": "registry.internal/example/node",
+    "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "storage": {},
+  "network": {
+    "egress_class": "registries",
+    "max_mbps": 10,
+    "max_external_bytes": "200MiB",
+    "budget_action": "deny"
+  },
+  "execution": {
+    "command": [
+      "node",
+      "-e",
+      "console.log('hello from ECF'); require('node:fs').mkdirSync('ecf-artifacts',{recursive:true}); require('node:fs').writeFileSync('ecf-artifacts/result.txt','ok')"
+    ],
+    "timeout_seconds": 900,
+    "side_effects": "none"
+  }
+}

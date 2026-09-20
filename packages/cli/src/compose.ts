@@ -1,0 +1,277 @@
+/**
+ * System composition (§6/§21: the CLI is the ONLY package allowed to import
+ * every workspace package). buildSystem wires: provider registry → spotpick
+ * engines → storage backend → control plane, with credential probing so a
+ * missing cloud SDK credential degrades to a warning, never a crash.
+ *
+ * §16.3 note: the MVP storage-credentials factory mints task-scoped prefix
+ * credentials WITHOUT a real STS assume-role call (the deployment account has
+ * no sts:AssumeRole yet — see docs/VERIFICATION.md). The wire shape is the
+ * real one; swapping in `issueTaskCredentials` with a live StsAssumer is a
+ * one-line change here once STS permissions exist.
+ */
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import { EcfError } from "@ecf/contracts";
+import type { Provider, StorageBackend } from "@ecf/contracts";
+import { FakeProvider, InMemoryProviderRegistry, SpotpickLeaseEngine, SpotpickOfferEngine } from "@ecf/spotpick";
+import { createAliyunProvider } from "@ecf/provider-aliyun";
+import { createTencentProvider } from "@ecf/provider-tencent";
+import { FsBackend, MemBackend, OssBackend, buildOssEndpoint, buildStorageCredentials } from "@ecf/storage";
+import { createControlPlane } from "@ecf/control-plane";
+import type { ControlPlane, StorageCredentialsFactory } from "@ecf/control-plane";
+import type { CliConfig } from "./config.ts";
+import { deepMerge } from "./config.ts";
+
+export type WarnFn = (msg: string) => void;
+
+export function hasAliyunCredentials(env: Record<string, string | undefined>): boolean {
+  return Boolean(env.ALIBABA_CLOUD_ACCESS_KEY_ID && env.ALIBABA_CLOUD_ACCESS_KEY_SECRET);
+}
+
+export function hasTencentCredentials(env: Record<string, string | undefined>): boolean {
+  return Boolean(
+    (env.TENCENT_CLOUD_ACCESS_KEY_ID ?? env.TENCENT_CLOUD_SECRET_ID) &&
+      (env.TENCENT_CLOUD_ACCESS_KEY_SECRET ?? env.TENCENT_CLOUD_SECRET_KEY),
+  );
+}
+
+export interface BuildRegistryOptions {
+  /** Register the FakeProvider (dev/e2e). */
+  dev?: boolean;
+  /** Credential source; defaults to process.env. */
+  env?: Record<string, string | undefined>;
+  /** When set, only these provider names are registered (plus fake if requested). */
+  only?: readonly string[];
+  warn?: WarnFn;
+}
+
+export interface BuiltRegistry {
+  registry: InMemoryProviderRegistry;
+  providers: Provider[];
+  warnings: string[];
+}
+
+/**
+ * Provider registry per config: fake when dev or providers.fake; aliyun /
+ * tencent when enabled AND credentials present in env (skipped with a warning
+ * otherwise — P6 degradation, not a startup failure).
+ */
+export function buildRegistry(config: CliConfig, opts: BuildRegistryOptions = {}): BuiltRegistry {
+  const env = opts.env ?? process.env;
+  const warn = opts.warn ?? (() => undefined);
+  const warnings: string[] = [];
+  const note = (msg: string): void => {
+    warnings.push(msg);
+    warn(msg);
+  };
+  const registry = new InMemoryProviderRegistry();
+  const only = opts.only ? new Set(opts.only) : null;
+  const wanted = (name: string): boolean => only === null || only.has(name);
+
+  if ((opts.dev || config.providers.fake) && wanted("fake")) {
+    registry.register(new FakeProvider());
+  }
+
+  if (config.providers.aliyun && wanted("aliyun")) {
+    if (!hasAliyunCredentials(env)) {
+      note("provider aliyun enabled but ALIBABA_CLOUD_ACCESS_KEY_ID/SECRET missing in env — skipped");
+    } else {
+      const a = config.providers.aliyun;
+      registry.register(
+        createAliyunProvider({
+          deployment: config.deployment,
+          account: a.account ?? undefined,
+          defaultRegion: a.defaultRegion ?? undefined,
+          regions: a.regions.length > 0 ? a.regions : undefined,
+          dryRun: a.dryRun,
+          provisionNetwork: a.provisionNetwork,
+        }),
+      );
+    }
+  }
+
+  if (config.providers.tencent && wanted("tencent")) {
+    if (!hasTencentCredentials(env)) {
+      note("provider tencent enabled but TENCENT_CLOUD_ACCESS_KEY_ID/SECRET missing in env — skipped");
+    } else {
+      const t = config.providers.tencent;
+      registry.register(
+        createTencentProvider({
+          deployment: config.deployment,
+          account: t.account ?? undefined,
+          defaultRegion: t.defaultRegion ?? undefined,
+          spotDiscountFallback: t.spotDiscountFallback ?? undefined,
+        }),
+      );
+    }
+  }
+
+  return { registry, providers: registry.list(), warnings };
+}
+
+/** Storage backend per config (fs root / mem / oss with env credentials). */
+export function buildStorage(
+  config: CliConfig,
+  opts: { env?: Record<string, string | undefined>; warn?: WarnFn } = {},
+): StorageBackend {
+  const env = opts.env ?? process.env;
+  const s = config.storage;
+  switch (s.scheme) {
+    case "fs": {
+      const root = path.resolve(s.root);
+      mkdirSync(root, { recursive: true });
+      return new FsBackend(root);
+    }
+    case "mem":
+      return new MemBackend();
+    case "oss": {
+      if (!s.bucket) throw new EcfError("validation", "storage.bucket is required for scheme 'oss'");
+      if (!hasAliyunCredentials(env)) {
+        throw new EcfError(
+          "validation",
+          "storage scheme 'oss' requires ALIBABA_CLOUD_ACCESS_KEY_ID/SECRET in the environment",
+        );
+      }
+      return new OssBackend({
+        bucket: s.bucket,
+        region: s.region ?? undefined,
+        endpoint: s.endpoint ?? undefined,
+        internal: s.internal,
+        credentials: {
+          accessKeyId: env.ALIBABA_CLOUD_ACCESS_KEY_ID as string,
+          accessKeySecret: env.ALIBABA_CLOUD_ACCESS_KEY_SECRET as string,
+        },
+      });
+    }
+    default:
+      throw new EcfError("validation", `unknown storage scheme: ${String(s.scheme)}`);
+  }
+}
+
+/** OSS endpoint handed to workers: internal-first (§10.3) unless overridden. */
+export function resolveStorageEndpoint(config: CliConfig): string | undefined {
+  const s = config.storage;
+  if (s.scheme !== "oss") return undefined;
+  if (s.endpoint) return s.endpoint;
+  if (s.region) return buildOssEndpoint(s.region, { internal: s.internal });
+  return undefined;
+}
+
+export interface BuildSystemOptions {
+  dev?: boolean;
+  env?: Record<string, string | undefined>;
+  warn?: WarnFn;
+  /** Extra control-plane config, deep-merged last (tests: short intervals). */
+  controlPlane?: Record<string, unknown>;
+}
+
+export interface System {
+  config: CliConfig;
+  registry: InMemoryProviderRegistry;
+  providers: Provider[];
+  offerEngine: SpotpickOfferEngine;
+  leaseEngine: SpotpickLeaseEngine;
+  storage: StorageBackend;
+  cp: ControlPlane;
+  /** Effective agent secret (config value, or generated) for token signing. */
+  agentSecret: string;
+  warnings: string[];
+  dispose(): Promise<void>;
+}
+
+/** Map the CLI config (+ tuning) onto the control-plane config object. */
+export function controlPlaneConfig(config: CliConfig): Record<string, unknown> {
+  const raw: Record<string, unknown> = {
+    deployment: config.deployment,
+    homeRegion: config.homeRegion,
+    agentSecret: config.agentSecret,
+    dbPath: config.dbPath,
+    adminToken: config.adminToken ?? null,
+    allowOnDemandFallback: config.allowOnDemandFallback,
+    storage: {
+      scheme: config.storage.scheme,
+      bucket: config.storage.bucket ?? null,
+      region: config.storage.region ?? null,
+      endpoint: resolveStorageEndpoint(config) ?? null,
+      credentialTtlSeconds: config.storage.credentialTtlSeconds,
+    },
+    nodeImages: config.nodeImages,
+    activeNodeImageRevision: config.activeNodeImageRevision ?? null,
+  };
+  const t = config.tuning;
+  if (t.intervals) raw.intervals = t.intervals;
+  if (t.heartbeatIntervalSeconds != null) raw.heartbeatIntervalSeconds = t.heartbeatIntervalSeconds;
+  if (t.leaseTtlSeconds != null) raw.leaseTtlSeconds = t.leaseTtlSeconds;
+  if (t.graceSeconds != null) raw.graceSeconds = t.graceSeconds;
+  return raw;
+}
+
+/**
+ * Full system: registry + engines + storage + control plane (not started,
+ * not listening — the serve command owns the lifecycle).
+ */
+export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): System {
+  const warnings: string[] = [];
+  const warn = opts.warn ?? (() => undefined);
+  const note = (msg: string): void => {
+    warnings.push(msg);
+    warn(msg);
+  };
+
+  const { registry, providers, warnings: regWarnings } = buildRegistry(config, {
+    dev: opts.dev,
+    env: opts.env,
+    warn: opts.warn,
+  });
+  warnings.push(...regWarnings);
+
+  const offerEngine = new SpotpickOfferEngine(registry);
+  const leaseEngine = new SpotpickLeaseEngine(registry);
+  const storage = buildStorage(config, { env: opts.env, warn: opts.warn });
+
+  // Ensure the sqlite directory exists (node:sqlite creates the file only).
+  if (config.dbPath !== ":memory:") {
+    mkdirSync(path.dirname(path.resolve(config.dbPath)), { recursive: true });
+  }
+
+  // §16.3 task-scoped credentials: prefix jobs/{job_id}/, short TTL, no STS
+  // in the MVP (documented above) — workers never hold long-lived keys (P9).
+  const storageCredentialsFactory: StorageCredentialsFactory = (_job, artifactPrefix) =>
+    buildStorageCredentials({
+      backend: config.storage.scheme,
+      bucket: config.storage.scheme === "oss" ? (config.storage.bucket ?? undefined) : undefined,
+      region: config.storage.region ?? (config.storage.scheme === "oss" ? config.homeRegion : undefined),
+      endpoint: resolveStorageEndpoint(config),
+      keyPrefix: artifactPrefix,
+      ttlSeconds: config.storage.credentialTtlSeconds,
+    });
+
+  const cpRaw = deepMerge(controlPlaneConfig(config), opts.controlPlane ?? {}) as Record<string, unknown>;
+  const cp = createControlPlane(cpRaw, {
+    offerEngine,
+    leaseEngine,
+    providers,
+    storage,
+    storageCredentialsFactory,
+  });
+
+  if (providers.length === 0) {
+    note("no providers registered — elastic placement will requeue jobs (fixed pool only)");
+  }
+
+  return {
+    config,
+    registry,
+    providers,
+    offerEngine,
+    leaseEngine,
+    storage,
+    cp,
+    agentSecret: cp.config.agentSecret,
+    warnings,
+    async dispose(): Promise<void> {
+      await cp.close();
+    },
+  };
+}

@@ -1,0 +1,165 @@
+/**
+ * Shared primitives: ids, timestamps, byte sizes, resource labels (§17.2), errors.
+ */
+import { z } from "zod";
+import { createHash, randomUUID } from "node:crypto";
+
+export const IdSchema = z.string().min(1).max(128);
+export type Id = z.infer<typeof IdSchema>;
+
+export const TimestampSchema = z.iso.datetime();
+export type Timestamp = z.infer<typeof TimestampSchema>;
+
+export function nowIso(): Timestamp {
+  return new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+export function newId(prefix: string): Id {
+  return `${prefix}-${randomUUID()}`;
+}
+
+// ---------------------------------------------------------------------------
+// Byte sizes: either a non-negative integer (bytes) or a string like "200MiB".
+// ---------------------------------------------------------------------------
+
+export const ByteSizeSchema = z.union([
+  z.number().int().nonnegative(),
+  z.string().regex(/^\d+(?:\.\d+)?\s*(?:B|KiB|MiB|GiB|TiB|KB|MB|GB|TB)$/i),
+]);
+export type ByteSize = z.infer<typeof ByteSizeSchema>;
+
+const BYTE_UNITS: Record<string, number> = {
+  B: 1,
+  KIB: 1024,
+  MIB: 1024 ** 2,
+  GIB: 1024 ** 3,
+  TIB: 1024 ** 4,
+  KB: 1000,
+  MB: 1000 ** 2,
+  GB: 1000 ** 3,
+  TB: 1000 ** 4,
+};
+
+export function parseBytes(value: ByteSize): number {
+  if (typeof value === "number") return value;
+  const m = /^(\d+(?:\.\d+)?)\s*([A-Za-z]+)$/.exec(value.trim());
+  if (!m) throw new EcfError("validation", `invalid byte size: ${value}`);
+  const unit = BYTE_UNITS[(m[2] as string).toUpperCase()];
+  if (unit === undefined) throw new EcfError("validation", `unknown byte unit in: ${value}`);
+  return Math.round(Number(m[1]) * unit);
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)}GiB`;
+  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(2)}MiB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(2)}KiB`;
+  return `${bytes}B`;
+}
+
+// ---------------------------------------------------------------------------
+// Resource labels (§17.2): every managed resource must be self-describing.
+// ---------------------------------------------------------------------------
+
+export const EcfLabel = {
+  managed: "ecf:managed",
+  deployment: "ecf:deployment",
+  lease: "ecf:lease",
+  expiresAt: "ecf:expires_at",
+  tenant: "ecf:tenant",
+  purpose: "ecf:purpose",
+} as const;
+
+export interface ManagedLabelInput {
+  deployment: string;
+  leaseId?: string;
+  tenant?: string;
+  purpose?: string;
+  expiresAt?: Timestamp;
+}
+
+export function managedLabels(input: ManagedLabelInput): Record<string, string> {
+  const labels: Record<string, string> = {
+    [EcfLabel.managed]: "true",
+    [EcfLabel.deployment]: input.deployment,
+  };
+  if (input.leaseId) labels[EcfLabel.lease] = input.leaseId;
+  if (input.tenant) labels[EcfLabel.tenant] = input.tenant;
+  if (input.purpose) labels[EcfLabel.purpose] = input.purpose;
+  if (input.expiresAt) labels[EcfLabel.expiresAt] = input.expiresAt;
+  return labels;
+}
+
+/**
+ * A resource is a GC candidate only when it is managed AND belongs to this
+ * deployment (§17.5). Expiry and grace are checked by the sweeper itself.
+ */
+export function isManagedBy(labels: Record<string, string> | undefined, deployment: string): boolean {
+  if (!labels) return false;
+  return labels[EcfLabel.managed] === "true" && labels[EcfLabel.deployment] === deployment;
+}
+
+// ---------------------------------------------------------------------------
+// Hashing helpers (canonical JSON, stable ids/tokens).
+// ---------------------------------------------------------------------------
+
+/** Deterministic JSON stringify (sorted object keys) for hashing.
+ *  Matches JSON semantics: undefined object keys are omitted, undefined array
+ *  items become null — never emits the bare token `undefined` (invalid JSON). */
+export function stableStringify(value: unknown): string {
+  if (value === undefined) return "null";
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj)
+    .sort()
+    .filter((k) => obj[k] !== undefined);
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(obj[k])}`).join(",")}}`;
+}
+
+export function sha256Hex(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+export function specHash(spec: unknown): string {
+  return sha256Hex(stableStringify(spec));
+}
+
+/**
+ * Deterministic provider client token (§17.1): the same lease + epoch always
+ * produces the same token, so acquire retries cannot create duplicates (AC8).
+ * Formatted as a UUID for providers that require one (Aliyun ClientToken).
+ */
+export function deterministicAcquireToken(leaseId: string, epoch: number): string {
+  const hex = sha256Hex(`ecf-acquire-v1:${leaseId}:${epoch}`).slice(0, 32);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Errors
+// ---------------------------------------------------------------------------
+
+export const ErrorCodeSchema = z.enum([
+  "validation",
+  "not_found",
+  "conflict",
+  "stale_epoch",
+  "budget_exceeded",
+  "no_capacity",
+  "provider_error",
+  "idempotency_conflict",
+  "unauthorized",
+  "internal",
+]);
+export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
+
+export class EcfError extends Error {
+  readonly code: ErrorCode;
+  readonly details?: unknown;
+
+  constructor(code: ErrorCode, message: string, details?: unknown) {
+    super(message);
+    this.name = "EcfError";
+    this.code = code;
+    this.details = details;
+  }
+}

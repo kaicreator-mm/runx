@@ -1,0 +1,429 @@
+/**
+ * CLI unit tests: config loading (defaults / env overrides / file merge),
+ * the Job API commands against an in-process control plane on an ephemeral
+ * port, http-client error surfacing via a stub fetch, the offers command
+ * against FakeProvider, and `verify offers` with a stubbed provider writing
+ * evidence to a tmp reports dir. No cloud, no external network (rule 7).
+ */
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import type { AddressInfo } from "node:net";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { EcfError, verifyAgentToken } from "@ecf/contracts";
+import { CliConfigSchema, loadConfig } from "../src/config.ts";
+import { buildSystem } from "../src/compose.ts";
+import type { System } from "../src/compose.ts";
+import { CpClient } from "../src/http-client.ts";
+import type { CliFetch } from "../src/http-client.ts";
+import { runCli } from "../src/main.ts";
+import type { CommandContext } from "../src/context.ts";
+
+const DIGEST = `sha256:${"a".repeat(64)}`;
+
+function makeCtx(env: Record<string, string | undefined> = {}, fetchImpl?: CliFetch): { ctx: CommandContext; out: string[]; err: string[] } {
+  const out: string[] = [];
+  const err: string[] = [];
+  return {
+    ctx: { env, stdout: (s) => out.push(s), stderr: (s) => err.push(s), fetchImpl },
+    out,
+    err,
+  };
+}
+
+function spec(key: string, cpu = 1): Record<string, unknown> {
+  return {
+    job: { idempotency_key: key, tenant: "default", source: "generic" },
+    compute: { cpu, memory_gib: 1, max_seconds: 600 },
+    runtime: { image: "registry.local/test/node", digest: DIGEST },
+    execution: { command: ["node", "-e", "console.log('hi')"], timeout_seconds: 30, side_effects: "none" },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// config
+// ---------------------------------------------------------------------------
+
+describe("config", () => {
+  it("applies dev-friendly defaults with zero input", () => {
+    const { config, warnings } = loadConfig("", {}, {});
+    expect(config.deployment).toBe("dev");
+    expect(config.homeRegion).toBe("fake-east");
+    expect(config.storage.scheme).toBe("fs");
+    expect(config.storage.root).toBe(".ecf/storage");
+    expect(config.dbPath).toBe(".ecf/ecf.sqlite");
+    expect(config.listen).toEqual({ host: "127.0.0.1", port: 8787 });
+    expect(config.verify.reportsDir).toBe("verify-reports");
+    expect(config.verify.ttlMinutes).toBe(35);
+    expect(config.allowOnDemandFallback).toBe(false);
+    // agent secret generated + warned (ephemeral dev secret)
+    expect(config.agentSecret.length).toBeGreaterThanOrEqual(32);
+    expect(warnings.some((w) => w.includes("EPHEMERAL"))).toBe(true);
+  });
+
+  it("maps ECF_* env overrides", () => {
+    const { config } = loadConfig(
+      "",
+      {
+        ECF_DEPLOYMENT: "prod",
+        ECF_HOME_REGION: "cn-hangzhou",
+        ECF_AGENT_SECRET: "s3cr3t-agent",
+        ECF_ADMIN_TOKEN: "adm1n",
+        ECF_DB_PATH: "/var/ecf/db.sqlite",
+        ECF_STORAGE_ROOT: "/var/ecf/storage",
+        ECF_LISTEN_HOST: "0.0.0.0",
+        ECF_LISTEN_PORT: "9999",
+        ECF_ALLOW_ON_DEMAND: "true",
+        ECF_PROVIDER_ALIYUN: "1",
+        ECF_PROVIDER_TENCENT: "0",
+        ECF_PROVIDER_FAKE: "yes",
+        ECF_WOODPECKER_URL: "https://wp.example",
+        ECF_WOODPECKER_TOKEN: "wp-token",
+      },
+      {},
+    );
+    expect(config.deployment).toBe("prod");
+    expect(config.homeRegion).toBe("cn-hangzhou");
+    expect(config.agentSecret).toBe("s3cr3t-agent");
+    expect(config.adminToken).toBe("adm1n");
+    expect(config.dbPath).toBe("/var/ecf/db.sqlite");
+    expect(config.storage.root).toBe("/var/ecf/storage");
+    expect(config.listen).toEqual({ host: "0.0.0.0", port: 9999 });
+    expect(config.allowOnDemandFallback).toBe(true);
+    expect(config.providers.aliyun).not.toBeNull();
+    expect(config.providers.aliyun?.provisionNetwork).toBe(false);
+    expect(config.providers.tencent).toBeNull();
+    expect(config.providers.fake).toBe(true);
+    expect(config.woodpecker?.serverUrl).toBe("https://wp.example");
+    expect(config.woodpecker?.token).toBe("wp-token");
+  });
+
+  it("merges file < env < overrides", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "ecf-cli-cfg-"));
+    try {
+      const file = path.join(dir, "ecf.config.json");
+      writeFileSync(
+        file,
+        JSON.stringify({
+          deployment: "from-file",
+          homeRegion: "file-region",
+          providers: { fake: true, aliyun: { defaultRegion: "cn-beijing" } },
+          listen: { port: 1234 },
+          verify: { reportsDir: "file-reports" },
+        }),
+        "utf8",
+      );
+      const a = loadConfig(file, {}, {});
+      expect(a.source).toBe(file);
+      expect(a.config.deployment).toBe("from-file");
+      expect(a.config.listen).toEqual({ host: "127.0.0.1", port: 1234 });
+      expect(a.config.providers.aliyun?.defaultRegion).toBe("cn-beijing");
+      expect(a.config.verify.reportsDir).toBe("file-reports");
+
+      const b = loadConfig(file, { ECF_DEPLOYMENT: "from-env" }, {});
+      expect(b.config.deployment).toBe("from-env");
+      expect(b.config.homeRegion).toBe("file-region"); // untouched file value survives
+
+      const c = loadConfig(file, { ECF_DEPLOYMENT: "from-env" }, { deployment: "from-overrides" });
+      expect(c.config.deployment).toBe("from-overrides");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects invalid values with EcfError(validation)", () => {
+    expect(() => loadConfig("", { ECF_LISTEN_PORT: "abc" }, {})).toThrowError(EcfError);
+    expect(() => loadConfig("", {}, { deployment: "" })).toThrowError(/invalid ecf config/);
+    expect(() => loadConfig(path.join(tmpdir(), "definitely-missing-ecf.json"), {}, {})).toThrowError(/not found/);
+  });
+
+  it("parses the documented example config shape", () => {
+    // Repo-root example file, resolved relative to this test file (cwd-independent).
+    const examplePath = fileURLToPath(new URL("../../../ecf.config.example.json", import.meta.url));
+    const example = JSON.parse(readFileSync(examplePath, "utf8"));
+    const config = CliConfigSchema.parse(example);
+    expect(config.deployment.length).toBeGreaterThan(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// http-client error surfacing (stub fetch — no network)
+// ---------------------------------------------------------------------------
+
+describe("http-client", () => {
+  it("surfaces {error:{code,message}} as EcfError and maps usage/not_found to exit 2", async () => {
+    const body = JSON.stringify({ error: { code: "not_found", message: "job not found: nope", details: null } });
+    const fetchImpl: CliFetch = async () => ({ status: 404, json: async () => JSON.parse(body), text: async () => body });
+    const { ctx, err } = makeCtx({}, fetchImpl);
+    const code = await runCli(["status", "nope", "--cp", "http://cp.invalid"], ctx);
+    expect(code).toBe(2);
+    expect(err.join("\n")).toContain("not_found");
+    expect(err.join("\n")).toContain("job not found: nope");
+  });
+
+  it("reports unreachable control planes clearly", async () => {
+    const fetchImpl: CliFetch = async () => {
+      throw new Error("connect ECONNREFUSED");
+    };
+    const { ctx, err } = makeCtx({}, fetchImpl);
+    const code = await runCli(["jobs", "--cp", "http://127.0.0.1:1"], ctx);
+    expect(code).toBe(1);
+    expect(err.join("\n")).toContain("cannot reach control plane");
+  });
+
+  it("CpClient sends the bearer admin token", async () => {
+    let seenAuth = "";
+    const fetchImpl: CliFetch = async (_url, init) => {
+      seenAuth = init.headers["authorization"] ?? "";
+      return { status: 200, json: async () => ({ ok: true, deployment: "d" }), text: async () => '{"ok":true,"deployment":"d"}' };
+    };
+    const client = new CpClient({ baseUrl: "http://x", token: "tok", fetchImpl });
+    await client.health();
+    expect(seenAuth).toBe("Bearer tok");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Job API commands against an in-process control plane
+// ---------------------------------------------------------------------------
+
+describe("job API commands (live in-process control plane)", () => {
+  let system: System;
+  let cpUrl: string;
+  const baseArgs = ["--cp", "", "--token", "test-admin"] as string[];
+
+  beforeAll(async () => {
+    const { config } = loadConfig("", {}, {
+      deployment: "cli-test",
+      homeRegion: "fake-east",
+      agentSecret: "cli-test-secret",
+      adminToken: "test-admin",
+      dbPath: ":memory:",
+      storage: { scheme: "mem" },
+      providers: { fake: true },
+      listen: { host: "127.0.0.1", port: 0 },
+    });
+    system = buildSystem(config, { dev: true, env: {} });
+    await system.cp.api.listen({ host: "127.0.0.1", port: 0 });
+    system.cp.start();
+    const addr = system.cp.api.server.address() as AddressInfo;
+    cpUrl = `http://127.0.0.1:${addr.port}`;
+    baseArgs[1] = cpUrl;
+  });
+
+  afterAll(async () => {
+    system.cp.stop();
+    await system.cp.close();
+  });
+
+  it("submits, replays idempotently, shows status/jobs, cancels, lists artifacts/evidence/logs", async () => {
+    // submit
+    const { ctx: subCtx, out: subOut } = makeCtx();
+    const subCode = await runCli(["submit", "--spec", JSON.stringify(spec("cli-job-1")), ...baseArgs], subCtx);
+    expect(subCode).toBe(0);
+    const jobId = /job_id:\s+(\S+)/.exec(subOut.join("\n"))?.[1] as string;
+    expect(jobId).toMatch(/^job-/);
+    expect(subOut.join("\n")).toContain("(created)");
+
+    // idempotent replay (AC8 at the API level)
+    const { ctx: repCtx, out: repOut } = makeCtx();
+    const repCode = await runCli(["submit", "--spec", JSON.stringify(spec("cli-job-1")), ...baseArgs], repCtx);
+    expect(repCode).toBe(0);
+    expect(repOut.join("\n")).toContain("replay");
+    expect(repOut.join("\n")).toContain(jobId);
+
+    // status (human + json)
+    const { ctx: stCtx, out: stOut } = makeCtx();
+    expect(await runCli(["status", jobId, ...baseArgs], stCtx)).toBe(0);
+    expect(stOut.join("\n")).toContain(jobId);
+    const { ctx: stjCtx, out: stjOut } = makeCtx();
+    expect(await runCli(["status", jobId, "--json", ...baseArgs], stjCtx)).toBe(0);
+    const statusJson = JSON.parse(stjOut.join("\n")) as { job: { job_id: string; state: string } };
+    expect(statusJson.job.job_id).toBe(jobId);
+
+    // jobs list
+    const { ctx: jlCtx, out: jlOut } = makeCtx();
+    expect(await runCli(["jobs", ...baseArgs], jlCtx)).toBe(0);
+    expect(jlOut.join("\n")).toContain(jobId);
+
+    // logs / artifacts / evidence render without error
+    const { ctx: lgCtx } = makeCtx();
+    expect(await runCli(["logs", jobId, ...baseArgs], lgCtx)).toBe(0);
+    const { ctx: arCtx, out: arOut } = makeCtx();
+    expect(await runCli(["artifacts", jobId, ...baseArgs], arCtx)).toBe(0);
+    expect(arOut.join("\n")).toContain("(no rows)");
+    const { ctx: evCtx } = makeCtx();
+    expect(await runCli(["evidence", jobId, ...baseArgs], evCtx)).toBe(0);
+
+    // cancel
+    const { ctx: ccCtx, out: ccOut } = makeCtx();
+    expect(await runCli(["cancel", jobId, ...baseArgs], ccCtx)).toBe(0);
+    expect(ccOut.join("\n")).toContain("cancel requested");
+
+    // leases list (empty or not — must render)
+    const { ctx: lsCtx } = makeCtx();
+    expect(await runCli(["leases", ...baseArgs], lsCtx)).toBe(0);
+  });
+
+  it("registers and lists fixed pool nodes (admin-gated)", async () => {
+    const { ctx, out } = makeCtx();
+    const code = await runCli(
+      ["pool", "register", "--node-id", "cli-node", "--cpu", "2", "--mem", "4", "--region", "fake-east", ...baseArgs],
+      ctx,
+    );
+    expect(code).toBe(0);
+    expect(out.join("\n")).toContain("registered pool node cli-node");
+
+    const { ctx: lCtx, out: lOut } = makeCtx();
+    expect(await runCli(["pool", "list", ...baseArgs], lCtx)).toBe(0);
+    expect(lOut.join("\n")).toContain("cli-node");
+
+    // without the admin token → 401 surfaces as exit 1
+    const { ctx: noAuth, err: noAuthErr } = makeCtx();
+    const noAuthCode = await runCli(
+      ["pool", "register", "--node-id", "x", "--cpu", "1", "--mem", "1", "--cp", cpUrl],
+      noAuth,
+    );
+    expect(noAuthCode).toBe(1);
+    expect(noAuthErr.join("\n")).toContain("unauthorized");
+  });
+
+  it("rejects bad usage with exit code 2", async () => {
+    const { ctx, err } = makeCtx();
+    expect(await runCli(["status"], ctx)).toBe(2);
+    expect(err.join("\n")).toContain("requires a job id");
+    const { ctx: c2 } = makeCtx();
+    expect(await runCli(["submit", ...baseArgs], c2)).toBe(2);
+    const { ctx: c3, err: e3 } = makeCtx();
+    expect(await runCli(["submit", "--spec", "{not json", ...baseArgs], c3)).toBe(2);
+    expect(e3.join("\n")).toContain("not valid JSON");
+    const { ctx: c4, err: e4 } = makeCtx();
+    expect(await runCli(["pool", "bogus"], c4)).toBe(2);
+    expect(e4.join("\n")).toContain("unknown pool subcommand");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// offers command (FakeProvider, no control plane)
+// ---------------------------------------------------------------------------
+
+describe("offers command", () => {
+  it("prints a ranked table and --json against FakeProvider", async () => {
+    const { ctx, out } = makeCtx({ ECF_PROVIDER_FAKE: "1" });
+    const code = await runCli(["offers", "--cpu", "2", "--mem", "4", "--provider", "fake", "--top", "5", "--config", ""], ctx);
+    expect(code).toBe(0);
+    const text = out.join("\n");
+    expect(text).toContain("TYPE");
+    expect(text).toContain("fake.c1.large");
+
+    const { ctx: jCtx, out: jOut } = makeCtx({ ECF_PROVIDER_FAKE: "1" });
+    const jCode = await runCli(["offers", "--cpu", "2", "--mem", "4", "--provider", "fake", "--top", "5", "--check-stock", "--json", "--config", ""], jCtx);
+    expect(jCode).toBe(0);
+    const data = JSON.parse(jOut.join("\n")) as {
+      offers: { rank: number; offer: { provider: string; instance_type: string }; total: number; in_stock?: boolean }[];
+    };
+    expect(data.offers.length).toBeGreaterThan(0);
+    expect(data.offers.length).toBeLessThanOrEqual(5);
+    expect(data.offers[0]?.offer.provider).toBe("fake");
+    expect(data.offers[0]?.in_stock).toBe(true);
+    // ranked cheapest-total first
+    const totals = data.offers.map((o) => o.total);
+    expect(totals).toEqual([...totals].sort((a, b) => a - b));
+  });
+
+  it("fails with guidance when no provider is available", async () => {
+    const { ctx, err } = makeCtx({});
+    const code = await runCli(["offers", "--cpu", "2", "--mem", "4", "--provider", "aliyun", "--config", ""], ctx);
+    expect(code).toBe(2);
+    expect(err.join("\n")).toContain("no providers available");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// verify offers with a stubbed provider (FakeProvider — no live calls)
+// ---------------------------------------------------------------------------
+
+describe("verify offers (stubbed provider)", () => {
+  it("writes timestamped evidence JSON to the reports dir", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "ecf-cli-verify-"));
+    try {
+      const { ctx, out } = makeCtx({ ECF_ADMIN_TOKEN: "super-secret-token-value" });
+      const code = await runCli(
+        ["verify", "offers", "--provider", "fake", "--cpu", "2", "--mem", "4", "--out", dir, "--config", ""],
+        ctx,
+      );
+      expect(code).toBe(0);
+      expect(out.join("\n")).toContain("evidence written");
+
+      const file = path.join(dir, "v1-offers-fake.json");
+      const evidence = JSON.parse(readFileSync(file, "utf8")) as {
+        tool: string;
+        generated_at: string;
+        provider: string;
+        requirement: { cpu: number; memory_gib: number };
+        ranked_offers: { rank: number; offer: { provider: string }; total: number }[];
+        stock_checks: { in_stock: boolean | string }[];
+        notes: string[];
+      };
+      expect(evidence.provider).toBe("fake");
+      expect(evidence.generated_at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+      expect(evidence.requirement.cpu).toBe(2);
+      expect(evidence.ranked_offers.length).toBeGreaterThan(0);
+      expect(evidence.ranked_offers[0]?.offer.provider).toBe("fake");
+      expect(evidence.stock_checks.length).toBeGreaterThan(0);
+      expect(evidence.stock_checks[0]?.in_stock).toBe(true);
+      // security red line: no sensitive env value ever reaches the evidence
+      expect(readFileSync(file, "utf8")).not.toContain("super-secret-token-value");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// agent-boot (token issuance)
+// ---------------------------------------------------------------------------
+
+describe("agent-boot", () => {
+  it("signs a verifiable pool agent token and prints exportable env lines", async () => {
+    const { ctx, out } = makeCtx({ ECF_AGENT_SECRET: "boot-secret", ECF_LISTEN_PORT: "8787" });
+    const code = await runCli(["agent-boot", "--agent-id", "a1", "--node-id", "n1", "--config", ""], ctx);
+    expect(code).toBe(0);
+    const text = out.join("\n");
+    expect(text).toContain("ECF_CONTROL_PLANE_URL=http://127.0.0.1:8787");
+    expect(text).toContain("ECF_ROLE=pool");
+    expect(text).toContain("ECF_LEASE_ID=n1");
+    const token = /ECF_AGENT_TOKEN=(\S+)/.exec(text)?.[1] as string;
+    expect(verifyAgentToken(token, "boot-secret")).toEqual({ agent_id: "a1", lease_id: "n1", epoch: 1 });
+    // a wrong secret must not verify
+    expect(verifyAgentToken(token, "other-secret")).toBeUndefined();
+  });
+
+  it("requires an identity and rejects bad epochs", async () => {
+    const { ctx } = makeCtx({ ECF_AGENT_SECRET: "boot-secret" });
+    expect(await runCli(["agent-boot", "--config", ""], ctx)).toBe(2);
+    const { ctx: c2 } = makeCtx({ ECF_AGENT_SECRET: "boot-secret" });
+    expect(await runCli(["agent-boot", "--node-id", "n1", "--epoch", "0", "--config", ""], c2)).toBe(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// usage / help
+// ---------------------------------------------------------------------------
+
+describe("usage", () => {
+  it("prints help and maps unknown commands to exit 2", async () => {
+    const { ctx, out } = makeCtx();
+    expect(await runCli(["--help"], ctx)).toBe(0);
+    expect(out.join("\n")).toContain("Usage: ecf");
+    expect(out.join("\n")).toContain("verify lifecycle");
+
+    const { ctx: uCtx, err: uErr } = makeCtx();
+    expect(await runCli(["bogus-command"], uCtx)).toBe(2);
+    expect(uErr.join("\n")).toContain("unknown command");
+
+    const { ctx: eCtx } = makeCtx();
+    expect(await runCli([], eCtx)).toBe(2); // bare invocation prints usage, exit 2
+  });
+});

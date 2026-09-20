@@ -1,0 +1,81 @@
+/**
+ * buildLaunchSpec — the single place where a ranked ComputeOffer becomes a
+ * provider LaunchSpec. Shared by the job scheduler (§8.3 stages 5/6) and the
+ * Woodpecker agent-lease burst path (§14, §21 M7) so both produce identical
+ * private-worker wiring: no public IP (§10.1/AC3), pinned NodeImageRevision
+ * (AC5), managed labels (§17.2), deadman TTL (§17.4) and the bootstrap-v1
+ * user_data envelope carrying the lease-bound agent token (§16).
+ */
+import { LaunchSpecSchema, NODE_IMAGE_SYSTEM_DISK_TARGET_GIB, managedLabels } from "@ecf/contracts";
+import type { ComputeOffer, ComputeRequirement, EgressClass, LaunchSpec } from "@ecf/contracts";
+import { addSeconds } from "./config.ts";
+import type { Clock, ControlPlaneConfig, NodeImageRegistry } from "./config.ts";
+
+export interface LaunchBuildDeps {
+  config: ControlPlaneConfig;
+  nodeImages: NodeImageRegistry;
+  clock: Clock;
+  /** Signs the bootstrap agent token embedded in user_data (§16). */
+  agentTokenSigner?: (leaseId: string, epoch: number) => string;
+}
+
+export interface LaunchBuildInput {
+  leaseId: string;
+  epoch: number;
+  offer: ComputeOffer;
+  req: ComputeRequirement;
+  egressClass: EgressClass;
+  tenant: string;
+  /** Label/launch purpose: "job" (scheduler) or "woodpecker" (agent leases, §14). */
+  purpose: string;
+  /** Extra sections merged into the bootstrap-v1 user_data JSON envelope. */
+  userDataExtra?: Record<string, unknown>;
+}
+
+/** §17.4 deadman TTL: job/lease runtime + padding, ≥30min (Aliyun auto-release lead). */
+export function launchTtlMinutes(req: Pick<ComputeRequirement, "max_seconds">, config: ControlPlaneConfig): number {
+  return Math.max(30, Math.ceil(req.max_seconds / 60 + config.ttlPadMinutes));
+}
+
+export function buildLaunchSpec(deps: LaunchBuildDeps, input: LaunchBuildInput): LaunchSpec {
+  const { config, nodeImages } = deps;
+  const ttlMinutes = launchTtlMinutes(input.req, config);
+  const nodeImage = nodeImages.refFor(input.offer.provider, input.offer.region) ?? null;
+  const revision = nodeImages.revision(nodeImage?.revision_id);
+  const expiresAt = addSeconds(deps.clock(), ttlMinutes * 60);
+  return LaunchSpecSchema.parse({
+    region: input.offer.region,
+    zone: input.offer.zone === "" ? null : input.offer.zone,
+    instance_type: input.offer.instance_type,
+    billing: input.offer.billing,
+    arch: input.req.arch,
+    isolation: "vm",
+    node_image: nodeImage,
+    system_disk_gib: Math.max(revision?.system_disk_gib ?? NODE_IMAGE_SYSTEM_DISK_TARGET_GIB, Math.ceil(input.req.disk_gib)),
+    network: {
+      public_ip: false, // §10.1/AC3: workers are private, egress via gateway only
+      vpc_id: config.network.vpcId ?? null,
+      subnet_id: (input.offer.zone !== "" ? config.network.subnetByZone[input.offer.zone] : undefined) ?? null,
+      security_group_id: config.network.securityGroupByRegion[input.offer.region] ?? null,
+      egress_class: input.egressClass,
+      egress_gateway: config.network.egressGateway ?? null,
+    },
+    ttl_minutes: ttlMinutes,
+    // §17.2: every managed resource self-describes (deployment/lease/expiry).
+    labels: managedLabels({
+      deployment: config.deployment,
+      leaseId: input.leaseId,
+      tenant: input.tenant,
+      purpose: input.purpose,
+      expiresAt,
+    }),
+    user_data: JSON.stringify({
+      ecf: "bootstrap-v1",
+      lease_id: input.leaseId,
+      epoch: input.epoch,
+      agent_token: deps.agentTokenSigner ? deps.agentTokenSigner(input.leaseId, input.epoch) : null,
+      ...input.userDataExtra,
+    }),
+    purpose: input.purpose,
+  });
+}

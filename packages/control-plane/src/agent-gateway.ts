@@ -1,0 +1,603 @@
+/**
+ * AgentGateway — server side of the node agent protocol (§11, §16, §17.3).
+ *
+ * Workers are untrusted (§16.1): every message is Bearer-token authenticated
+ * (HMAC agent tokens from contracts) and epoch-fenced. Stale epochs get
+ * epoch_ok:false on heartbeats — the agent MUST then stop and exit (§17.3).
+ * Storage access handed to workers is task-scoped and short-lived (§16.3).
+ */
+import {
+  EcfError,
+  canAutoRetry,
+  canTransitionJob,
+  estimateNetworkCost,
+  evaluateNetworkBudget,
+  isStaleEpoch,
+  isTerminalJobState,
+  signAgentToken,
+  sumBreakdown,
+  verifyAgentToken,
+} from "@ecf/contracts";
+import type {
+  AgentDirective,
+  AgentStatusEvent,
+  AgentTokenPayload,
+  ArtifactReadyEvent,
+  BudgetAction,
+  CostBreakdown,
+  HeartbeatRequest,
+  HeartbeatResponse,
+  JobAssignment,
+  JobResult,
+  JobState,
+  LogChunk,
+  NetworkCostModel,
+  NetworkReport,
+  NetworkUsage,
+  RuntimeRef,
+  RuntimeRevision,
+  StorageCredentials,
+  Timestamp,
+} from "@ecf/contracts";
+import { addSeconds, defaultClock } from "./config.ts";
+import type { Clock } from "./config.ts";
+import type { EvidenceService } from "./evidence.ts";
+import type { JobService } from "./jobs.ts";
+import type { LeaseManager } from "./leases.ts";
+import type { PoolManager } from "./pool.ts";
+import type { AssignmentRecord, JobRecord, LeaseRecord, Store } from "./store/sqlite.ts";
+
+/** Task-scoped, short-lived storage credentials factory (§16.3). */
+export type StorageCredentialsFactory = (
+  job: JobRecord,
+  artifactPrefix: string,
+) => StorageCredentials | null | undefined | Promise<StorageCredentials | null | undefined>;
+
+export interface GatewayConfig {
+  agentSecret: string;
+  retryOnInterrupt: boolean;
+  requeueBackoffSeconds: number;
+  networkCostModel: NetworkCostModel;
+}
+
+export interface AgentGatewayDeps {
+  store: Store;
+  jobs: JobService;
+  leases: LeaseManager;
+  pool: PoolManager;
+  evidence: EvidenceService;
+  config: GatewayConfig;
+  clock?: Clock;
+  storageCredentialsFactory?: StorageCredentialsFactory;
+  /** Resolves a JobSpec runtime ref to its full immutable revision (§7.4). */
+  runtimeRegistry?: (ref: RuntimeRef) => RuntimeRevision | undefined;
+}
+
+export interface StatusAck {
+  ack: boolean;
+  ignored?: string;
+}
+
+export interface LogIngestResult {
+  accepted: number;
+  duplicates: number;
+}
+
+export interface NetworkReportResponse {
+  allowed: boolean;
+  action: BudgetAction | null;
+  reason: string | null;
+}
+
+const RELEASED_LEASE_STATES = ["Releasing", "Released", "Lost", "Interrupted", "Failed"];
+const WORKER_PATH = ["Acquiring", "Preparing", "Running", "Collecting"] as const;
+
+export class AgentGateway {
+  private readonly store: Store;
+  private readonly jobs: JobService;
+  private readonly leases: LeaseManager;
+  private readonly pool: PoolManager;
+  private readonly evidence: EvidenceService;
+  private readonly config: GatewayConfig;
+  private readonly clock: Clock;
+  private readonly storageCredentialsFactory: StorageCredentialsFactory | undefined;
+  private readonly runtimeRegistry: ((ref: RuntimeRef) => RuntimeRevision | undefined) | undefined;
+
+  constructor(deps: AgentGatewayDeps) {
+    this.store = deps.store;
+    this.jobs = deps.jobs;
+    this.leases = deps.leases;
+    this.pool = deps.pool;
+    this.evidence = deps.evidence;
+    this.config = deps.config;
+    this.clock = deps.clock ?? defaultClock;
+    this.storageCredentialsFactory = deps.storageCredentialsFactory;
+    this.runtimeRegistry = deps.runtimeRegistry;
+  }
+
+  /** Issue a bootstrap token (pool nodes at registration; elastic via user_data). */
+  issueToken(agentId: string, leaseId: string, epoch: number): string {
+    return signAgentToken({ agent_id: agentId, lease_id: leaseId, epoch }, this.config.agentSecret);
+  }
+
+  /** Verify `Authorization: Bearer <agent-token>`; throws unauthorized (§16). */
+  authenticate(header: string | undefined): AgentTokenPayload {
+    if (!header || !header.startsWith("Bearer ")) {
+      throw new EcfError("unauthorized", "missing Bearer agent token");
+    }
+    const payload = verifyAgentToken(header.slice("Bearer ".length).trim(), this.config.agentSecret);
+    if (!payload) throw new EcfError("unauthorized", "invalid agent token");
+    return payload;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Heartbeat (§11): liveness, fencing, directives, assignment delivery
+  // ---------------------------------------------------------------------------
+
+  async heartbeat(req: HeartbeatRequest, token: AgentTokenPayload): Promise<HeartbeatResponse> {
+    const now = this.clock();
+    const leaseKey = req.lease_id ?? (token.lease_id === "" ? null : token.lease_id);
+    const lease = this.leases.maybeGet(leaseKey);
+    // Elastic: lease.epoch is the fence. Pool without lease: agents-row epoch (§17.3).
+    const currentEpoch = lease ? lease.epoch : (this.store.getAgent(token.agent_id)?.epoch ?? token.epoch);
+    if (token.epoch !== currentEpoch || isStaleEpoch(req.epoch, currentEpoch) || req.epoch !== token.epoch) {
+      // Stale agent: it must stop and exit; never hand it work (§17.3).
+      return {
+        ack: true,
+        epoch_ok: false,
+        server_time: now,
+        lease_expires_at: lease?.expires_at ?? null,
+        assignment: null,
+        directives: ["shutdown"],
+      };
+    }
+    if (req.role === "elastic" && token.lease_id !== (req.lease_id ?? "")) {
+      throw new EcfError("unauthorized", "agent token not valid for this lease");
+    }
+
+    if (req.role === "pool") {
+      // Pool agents bring node capacity online by heartbeating (§8.1).
+      const nodeId = leaseKey ?? req.agent_id;
+      this.pool.heartbeat(nodeId, { agent_id: req.agent_id, at: now, resources: req.resources ?? undefined });
+      this.store.upsertAgent({ agent_id: req.agent_id, lease_id: nodeId, epoch: req.epoch, token_hash: null, last_seen: now, state: req.state, idle_since: req.idle_since ?? null });
+    } else {
+      if (!lease) throw new EcfError("not_found", `no lease for elastic agent: ${leaseKey}`);
+      if (lease.state === "Bound") {
+        this.leases.markActive(lease.lease_id, req.agent_id, now); // Bound→Active on first valid heartbeat
+      }
+      // Always refresh the agent row: §14 idle signal (idle_since) is projected
+      // from heartbeats of the dedicated agent bound to this lease.
+      this.store.upsertAgent({ agent_id: req.agent_id, lease_id: lease.lease_id, epoch: lease.epoch, token_hash: null, last_seen: now, state: req.state, idle_since: req.idle_since ?? null });
+      // §14: leases serve agents, not single workflows — once the lease is
+      // live, hand any Acquiring job bound to it to this agent via the
+      // assignment queue (gateway pickup below).
+      this.enqueueAssignmentsForAcquiringJobs(lease.lease_id, now);
+    }
+
+    const liveLease = lease ? this.leases.get(lease.lease_id) : undefined;
+    const directives: AgentDirective[] = [];
+    if (liveLease) {
+      if (RELEASED_LEASE_STATES.includes(liveLease.state)) {
+        directives.push("release", "shutdown");
+      } else if (liveLease.expires_at <= now) {
+        directives.push("release"); // §17.4: expiry → worker winds down
+      } else if (liveLease.idle_until != null && liveLease.idle_until <= now) {
+        directives.push("release"); // §14: idle timeout → release lease
+      }
+    }
+
+    // Cancel path (§15): flag picked up here → Cancelled + drain, then release.
+    const assignmentKey = leaseKey ?? req.agent_id;
+    let cancelled = false;
+    for (const job of this.attachedJobs(assignmentKey, req.running_job_id ?? null)) {
+      if (job.cancel_requested && !isTerminalJobState(job.state)) {
+        await this.finalizeCancelled(job, now);
+        cancelled = true;
+      }
+    }
+    if (cancelled) {
+      if (!directives.includes("drain")) directives.push("drain");
+      if (!directives.includes("release")) directives.push("release");
+    }
+
+    let assignment: JobAssignment | null = null;
+    if (!directives.includes("release") && !directives.includes("shutdown")) {
+      const row = this.store.nextAssignment(assignmentKey);
+      if (row) {
+        const job = this.jobs.maybeGet(row.job_id);
+        if (!job || isTerminalJobState(job.state)) {
+          this.store.deleteAssignmentsForJob(row.job_id);
+        } else {
+          assignment = await this.buildAssignment(job, row, assignmentKey, currentEpoch);
+          this.store.markAssignmentDelivered(assignmentKey, row.job_id);
+        }
+      }
+    }
+
+    return {
+      ack: true,
+      epoch_ok: true,
+      server_time: now,
+      lease_expires_at: liveLease?.expires_at ?? null,
+      assignment,
+      directives,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Status events (§15 worker-side half)
+  // ---------------------------------------------------------------------------
+
+  async statusEvent(ev: AgentStatusEvent, token: AgentTokenPayload): Promise<StatusAck> {
+    this.assertEpoch(ev.lease_id, ev.epoch, token);
+    const job = this.jobs.get(ev.job_id);
+    if (job.attempt !== ev.job_attempt) {
+      return { ack: true, ignored: `stale attempt ${ev.job_attempt}, job is on attempt ${job.attempt}` };
+    }
+    if (isTerminalJobState(job.state)) {
+      return { ack: true, ignored: `job already ${job.state}` };
+    }
+    if (ev.runtime_cache_hit != null && job.placement_id) {
+      this.evidence.update(job.placement_id, { runtime_cache_hit: ev.runtime_cache_hit, updated_at: ev.at });
+    }
+
+    switch (ev.phase) {
+      case "Preparing":
+        this.driveTo(job.job_id, "Preparing");
+        break;
+      case "Running":
+        this.driveTo(job.job_id, "Running");
+        break;
+      case "Collecting":
+        this.driveTo(job.job_id, "Collecting");
+        break;
+      case "Completed": {
+        this.driveTo(job.job_id, "Collecting");
+        const fresh = this.jobs.get(job.job_id);
+        const result: JobResult = {
+          state: "Completed",
+          exit_code: ev.exit_code ?? 0,
+          message: ev.message ?? null,
+          artifacts: [],
+          network_usage: null,
+          cost: null,
+          attempts: fresh.attempt,
+          started_at: fresh.started_at,
+          finished_at: ev.at,
+        };
+        this.jobs.transition(job.job_id, "Completed", { result });
+        await this.handleTerminal(job.job_id, ev.at);
+        break;
+      }
+      case "Failed": {
+        const result: JobResult = {
+          state: "Failed",
+          exit_code: ev.exit_code ?? null,
+          message: ev.message ?? null,
+          artifacts: [],
+          network_usage: null,
+          cost: null,
+          attempts: job.attempt,
+          started_at: job.started_at,
+          finished_at: ev.at,
+        };
+        this.jobs.transition(job.job_id, "Failed", { result });
+        await this.handleTerminal(job.job_id, ev.at);
+        break;
+      }
+      case "Interrupted": {
+        // §8.4: external side effects must NEVER auto-repeat; none/idempotent
+        // may requeue (attempt+1) when policy allows — a fresh lease is placed.
+        if (canAutoRetry(job.spec) && this.config.retryOnInterrupt) {
+          this.jobs.requeueForRetry(job.job_id, {
+            notBefore: addSeconds(ev.at, this.config.requeueBackoffSeconds * (job.attempt + 1)),
+            reason: ev.message ?? "interrupted; requeued per §8.4",
+          });
+        } else {
+          const result: JobResult = {
+            state: "Interrupted",
+            exit_code: ev.exit_code ?? null,
+            message: ev.message ?? "interrupted; external side effects forbid auto retry (§8.4)",
+            artifacts: [],
+            network_usage: null,
+            cost: null,
+            attempts: job.attempt,
+            started_at: job.started_at,
+            finished_at: ev.at,
+          };
+          this.jobs.transition(job.job_id, "Interrupted", { result });
+        }
+        await this.handleTerminal(job.job_id, ev.at);
+        break;
+      }
+    }
+    return { ack: true };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Logs / artifacts / network accounting
+  // ---------------------------------------------------------------------------
+
+  /** Deduped by (job_id, seq); out-of-order chunks are tolerated (§11). */
+  logChunks(chunks: LogChunk[], token: AgentTokenPayload): LogIngestResult {
+    const epochCache = new Map<string, number>();
+    let accepted = 0;
+    let duplicates = 0;
+    for (const c of chunks) {
+      let current = epochCache.get(c.lease_id);
+      if (current === undefined) {
+        current = this.currentEpoch(c.lease_id, token);
+        epochCache.set(c.lease_id, current);
+      }
+      if (token.epoch !== current || isStaleEpoch(c.epoch, current) || c.epoch !== token.epoch) {
+        throw new EcfError("stale_epoch", `log epoch ${c.epoch} stale for ${c.lease_id} (current ${current})`);
+      }
+      if (this.store.insertLog({ job_id: c.job_id, seq: c.seq, stream: c.stream, text: c.text, at: c.at })) {
+        accepted += 1;
+      } else {
+        duplicates += 1;
+      }
+    }
+    return { accepted, duplicates };
+  }
+
+  artifactReady(ev: ArtifactReadyEvent, token: AgentTokenPayload): { ack: boolean; stored: boolean } {
+    this.assertEpoch(ev.lease_id, ev.epoch, token);
+    const stored = this.store.insertArtifact({
+      id: ev.artifact_id,
+      job_id: ev.job_id,
+      kind: "artifact",
+      uri: ev.uri,
+      size_bytes: ev.size_bytes ?? null,
+      sha256: ev.sha256 ?? null,
+      content_type: null,
+      created_at: ev.at,
+    });
+    return { ack: true, stored };
+  }
+
+  /**
+   * Network byte accounting + hard budget (§10.5, AC4). The budget is a gate,
+   * never a score: over-budget reports trigger the job's budget_action.
+   */
+  async networkReport(rep: NetworkReport, token: AgentTokenPayload): Promise<NetworkReportResponse> {
+    this.assertEpoch(rep.lease_id, rep.epoch, token);
+    const jobId =
+      rep.job_id ??
+      this.store.listJobsByLease(rep.lease_id).find((j) => !isTerminalJobState(j.state))?.job_id ??
+      null;
+    const estimatedCost = estimateNetworkCost(rep.external_bytes, rep.internal_bytes, this.config.networkCostModel);
+    this.store.upsertNetworkUsage({
+      job_id: jobId,
+      lease_id: rep.lease_id,
+      external_bytes: rep.external_bytes,
+      internal_bytes: rep.internal_bytes,
+      estimated_cost: estimatedCost,
+      updated_at: rep.at,
+    });
+    if (!jobId) return { allowed: true, action: null, reason: null };
+    const job = this.jobs.maybeGet(jobId);
+    if (!job) return { allowed: true, action: null, reason: null };
+    const usage: NetworkUsage = {
+      external_bytes: rep.external_bytes,
+      internal_bytes: rep.internal_bytes,
+      by_category: {},
+      estimated_cost: estimatedCost,
+      updated_at: rep.at,
+    };
+    const verdict = evaluateNetworkBudget(job.spec.network, usage);
+    if (verdict.allowed) return { allowed: true, action: null, reason: null };
+
+    const action = verdict.action ?? "deny";
+    if (action === "terminate" && canTransitionJob(job.state, "Cancelled")) {
+      // AC4: hard budget with terminate → job cancelled and lease released.
+      this.jobs.transition(job.job_id, "Cancelled", {
+        result: {
+          state: "Cancelled",
+          exit_code: null,
+          message: `network budget exceeded: ${verdict.reason ?? ""}`,
+          artifacts: [],
+          network_usage: usage,
+          cost: null,
+          attempts: job.attempt,
+          started_at: job.started_at,
+          finished_at: rep.at,
+        },
+      });
+      await this.handleTerminal(job.job_id, rep.at);
+    }
+    // deny: the report is refused — gateway/agent must block further egress.
+    // throttle: gateway/agent must rate-limit to the job's max_mbps.
+    return { allowed: false, action, reason: verdict.reason ?? "network budget exceeded" };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Internals
+  // ---------------------------------------------------------------------------
+
+  private currentEpoch(leaseKey: string | null, token: AgentTokenPayload): number {
+    const lease = this.leases.maybeGet(leaseKey);
+    if (lease) return lease.epoch;
+    return this.store.getAgent(token.agent_id)?.epoch ?? token.epoch;
+  }
+
+  private assertEpoch(leaseKey: string | null, messageEpoch: number, token: AgentTokenPayload): void {
+    if (token.lease_id !== "" && leaseKey !== null && token.lease_id !== leaseKey) {
+      throw new EcfError("unauthorized", "agent token not valid for this lease");
+    }
+    const current = this.currentEpoch(leaseKey, token);
+    if (token.epoch !== current || isStaleEpoch(messageEpoch, current) || messageEpoch !== token.epoch) {
+      throw new EcfError("stale_epoch", `epoch ${messageEpoch} rejected (current ${current}) — agent must exit (§17.3)`);
+    }
+  }
+
+  /** Queue delivery of Acquiring jobs bound to a live lease (§5/§14). */
+  private enqueueAssignmentsForAcquiringJobs(leaseId: string, now: Timestamp): void {
+    const existing = new Set(this.store.listAssignments(leaseId).map((a) => a.job_id));
+    for (const job of this.store.listJobsByLease(leaseId)) {
+      if (job.state === "Acquiring" && !existing.has(job.job_id)) {
+        this.store.insertAssignment({ lease_id: leaseId, job_id: job.job_id, issued_at: now, delivered: false });
+      }
+    }
+  }
+
+  private attachedJobs(assignmentKey: string, runningJobId: string | null): JobRecord[] {    const out: JobRecord[] = [];
+    const seen = new Set<string>();
+    const push = (j: JobRecord | undefined): void => {
+      if (j && !seen.has(j.job_id)) {
+        seen.add(j.job_id);
+        out.push(j);
+      }
+    };
+    if (runningJobId) push(this.jobs.maybeGet(runningJobId));
+    for (const a of this.store.listAssignments(assignmentKey)) push(this.jobs.maybeGet(a.job_id));
+    for (const j of this.store.listJobsByLease(assignmentKey)) push(j);
+    return out;
+  }
+
+  private async buildAssignment(
+    job: JobRecord,
+    row: AssignmentRecord,
+    leaseKey: string,
+    epoch: number,
+  ): Promise<JobAssignment> {
+    // §16.3: task-scoped, short-lived storage credentials per job.
+    const artifactPrefix = `jobs/${job.job_id}/`;
+    const creds = (await this.storageCredentialsFactory?.(job, artifactPrefix)) ?? null;
+    const runtime = this.runtimeRegistry ? (this.runtimeRegistry(job.spec.runtime) ?? null) : null;
+    return {
+      assignment_id: `${job.job_id}:a${job.attempt}`,
+      job_id: job.job_id,
+      job_attempt: job.attempt,
+      lease_id: leaseKey,
+      epoch,
+      issued_at: row.issued_at,
+      spec: job.spec,
+      runtime,
+      storage_credentials: creds,
+      artifact_prefix: artifactPrefix,
+      network: job.spec.network,
+    };
+  }
+
+  /** Walk a job forward along Acquiring→Preparing→Running→Collecting. */
+  private driveTo(jobId: string, target: "Preparing" | "Running" | "Collecting"): void {
+    const job = this.jobs.get(jobId);
+    const from = WORKER_PATH.indexOf(job.state as (typeof WORKER_PATH)[number]);
+    const to = WORKER_PATH.indexOf(target);
+    if (from < 0 || from >= to) return;
+    for (let i = from + 1; i <= to; i += 1) {
+      this.jobs.transition(jobId, WORKER_PATH[i] as JobState);
+    }
+  }
+
+  private async finalizeCancelled(job: JobRecord, now: Timestamp): Promise<void> {
+    if (!canTransitionJob(job.state, "Cancelled")) return; // e.g. Collecting finishes first
+    this.jobs.transition(job.job_id, "Cancelled", {
+      result: {
+        state: "Cancelled",
+        exit_code: null,
+        message: "cancelled by request",
+        artifacts: [],
+        network_usage: null,
+        cost: null,
+        attempts: job.attempt,
+        started_at: job.started_at,
+        finished_at: now,
+      },
+    });
+    await this.handleTerminal(job.job_id, now);
+  }
+
+  /**
+   * Cancel-flag reaper (§15). Heartbeats consume `cancel_requested` only for
+   * jobs whose owner is actively reporting; a job cancelled while its
+   * assignment is pending behind a busy or not-yet-booted agent (e.g. an
+   * elastic lease with no worker heartbeating yet) would otherwise stick in
+   * Acquiring forever — reproduced live in the admin-flow verification.
+   * Periodic sweep semantics:
+   * - Acquiring/Preparing + flag → Cancelled now (assignment dropped, capacity
+   *   or lease released via handleTerminal);
+   * - Running + flag → left for the heartbeat drain UNLESS the owning agent is
+   *   stale (no heartbeat within `staleAfterMs`) → Cancelled (dead owner).
+   * Returns how many jobs were finalized this sweep.
+   */
+  async reapCancellations(now: Timestamp, staleAfterMs = 60_000): Promise<number> {
+    const candidates = this.store
+      .listJobs({ state: ["Acquiring", "Preparing", "Running"] })
+      .filter((j) => j.cancel_requested);
+    let count = 0;
+    for (const job of candidates) {
+      if (job.state === "Running") {
+        // Owner freshness resolution: fixed-pool lease resource_id (node id) →
+        // assignment row (pool jobs carry no lease; rows are keyed by node id)
+        // → lease id (elastic agent heartbeats under its lease id).
+        const lease = this.leases.maybeGet(job.lease_id);
+        let ownerKey: string | null | undefined =
+          lease?.resource_class === "fixed_pool" && lease.resource_id ? lease.resource_id : job.lease_id;
+        if (!ownerKey) {
+          ownerKey = this.store.findAssignmentsForJob(job.job_id)[0]?.lease_id ?? null;
+        }
+        const agent = ownerKey ? this.store.findAgentByLease(ownerKey) : undefined;
+        const lastSeenMs = agent ? Date.parse(agent.last_seen) : Number.NaN;
+        if (Number.isFinite(lastSeenMs) && Date.parse(now) - lastSeenMs < staleAfterMs) {
+          continue; // a live owner will drain it via the heartbeat path
+        }
+      }
+      await this.finalizeCancelled(job, now);
+      count++;
+    }
+    return count;
+  }
+
+  /**
+   * Terminal cleanup: drop pending assignments, refresh evidence (outcome,
+   * actual usage/cost — §19/AC10) and give compute back (pool capacity or
+   * elastic lease release; §17.6 release is idempotent).
+   */
+  private async handleTerminal(jobId: string, at: Timestamp): Promise<void> {
+    const job = this.jobs.get(jobId);
+    this.store.deleteAssignmentsForJob(jobId);
+
+    const ev = job.placement_id ? this.evidence.get(job.placement_id) : undefined;
+    const usageRow = job.lease_id
+      ? this.store.getNetworkUsageByLease(job.lease_id)
+      : this.store.getNetworkUsageByJob(jobId);
+    const usage: NetworkUsage | null = usageRow
+      ? {
+          external_bytes: usageRow.external_bytes,
+          internal_bytes: usageRow.internal_bytes,
+          by_category: {},
+          estimated_cost: usageRow.estimated_cost,
+          updated_at: usageRow.updated_at,
+        }
+      : null;
+
+    if (job.placement_id) {
+      let cost: CostBreakdown | null = job.result?.cost ?? null;
+      const est = ev?.decision.estimated_cost;
+      if (!cost && est) {
+        // Actual compute is unknown post-hoc; keep the estimate and meter network for real (§20).
+        cost = sumBreakdown({
+          compute: est.compute,
+          disk: est.disk,
+          storage: est.storage,
+          network: usage ? estimateNetworkCost(usage.external_bytes, usage.internal_bytes, this.config.networkCostModel) : est.network,
+          runtime_materialization: est.runtime_materialization,
+          retry: est.retry,
+        });
+      }
+      this.evidence.update(job.placement_id, { outcome_state: job.state, usage, cost, updated_at: at });
+    }
+
+    const selected = ev?.decision.selected;
+    if (selected && selected.kind === "fixed_pool") {
+      this.pool.release(selected.node_id, selected.vcpu, selected.memory_gib);
+      return;
+    }
+    const lease: LeaseRecord | undefined = this.leases.maybeGet(job.lease_id);
+    if (lease && lease.state !== "Released" && lease.state !== "Releasing") {
+      await this.leases.release(lease.lease_id);
+    }
+  }
+}

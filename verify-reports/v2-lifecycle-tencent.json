@@ -1,0 +1,110 @@
+{
+ "verification": "V2-lifecycle-tencent",
+ "deployment": "ecf-verify",
+ "ttl_minutes": 35,
+ "steps": [
+  {
+   "step": "collect-offers",
+   "at": "2026-09-20T08:51:24Z",
+   "pass": null,
+   "detail": "region=ap-chengdu cpu=2 mem=4"
+  },
+  {
+   "step": "offers-collected",
+   "at": "2026-09-20T08:51:32Z",
+   "pass": null,
+   "detail": "100 offers, 2 ranked, forced type=SA4.MEDIUM4 zone=ap-chengdu-1"
+  },
+  {
+   "step": "stock-check",
+   "at": "2026-09-20T08:51:33Z",
+   "pass": null,
+   "detail": "SA4.MEDIUM4@ap-chengdu-1 spot ¥0.068/h → true"
+  },
+  {
+   "step": "selected",
+   "at": "2026-09-20T08:51:33Z",
+   "pass": null,
+   "detail": "SA4.MEDIUM4@ap-chengdu-1 spot est ≤ ¥0.040 for 35min"
+  },
+  {
+   "step": "write-ahead-lease",
+   "at": "2026-09-20T08:51:33Z",
+   "pass": true,
+   "detail": "lease=verify-tencent-1789894293312 state=Acquiring token=d3b60933-ca63-fd51-98db-d785d737f691 (deterministic)"
+  },
+  {
+   "step": "provider-warning",
+   "at": "2026-09-20T08:51:37Z",
+   "pass": null,
+   "detail": "deadman timer for ins-ndt0r3dt failed (UnsupportedOperation.ActionTimerForSpecialInstance); sweeper backstops (§17.4)"
+  },
+  {
+   "step": "acquire",
+   "at": "2026-09-20T08:51:37Z",
+   "pass": true,
+   "detail": "status=acquired resource=ins-ndt0r3dt msg=- in 4.6s"
+  },
+  {
+   "step": "provider-warning",
+   "at": "2026-09-20T08:51:38Z",
+   "pass": null,
+   "detail": "deadman timer for ins-ndt0r3dt failed (UnsupportedOperation.ActionTimerForSpecialInstance); sweeper backstops (§17.4)"
+  },
+  {
+   "step": "acquire-idempotent",
+   "at": "2026-09-20T08:51:38Z",
+   "pass": true,
+   "detail": "second acquire status=acquired resource=ins-ndt0r3dt msg=-"
+  },
+  {
+   "step": "no-duplicate-instance",
+   "at": "2026-09-20T08:51:39Z",
+   "pass": true,
+   "detail": "listManaged total=1 for-lease=1"
+  },
+  {
+   "step": "observe-running",
+   "at": "2026-09-20T08:51:51Z",
+   "pass": true,
+   "detail": "status=running private_ip=172.30.1.17 public_ip=none in 12s"
+  },
+  {
+   "step": "private-worker",
+   "at": "2026-09-20T08:51:51Z",
+   "pass": true,
+   "detail": "private_ip=172.30.1.17 public_ip=(none) — §10.1/AC3 requires NO public IPv4"
+  },
+  {
+   "step": "renew",
+   "at": "2026-09-20T08:51:52Z",
+   "pass": true,
+   "detail": "status=unsupported expires=2026-09-20T09:56:51Z msg=UnsupportedOperation.ActionTimerForSpecialInstance: instance does not support action timers; TTL enforced by control-plane sweeper + local reaper (§17.4) (documented tencent deviation — sweeper backstop)"
+  },
+  {
+   "step": "release",
+   "at": "2026-09-20T08:51:54Z",
+   "pass": true,
+   "detail": "status=released msg=-"
+  },
+  {
+   "step": "release-idempotent",
+   "at": "2026-09-20T08:51:59Z",
+   "pass": true,
+   "detail": "second release status=not_found (not_found = success)"
+  },
+  {
+   "step": "gc-clean",
+   "at": "2026-09-20T08:52:00Z",
+   "pass": true,
+   "detail": "resource ins-ndt0r3dt gone from listManaged"
+  },
+  {
+   "step": "finally-release",
+   "at": "2026-09-20T08:52:00Z",
+   "pass": true,
+   "detail": "safety-net release status=not_found"
+  }
+ ],
+ "finished_at": "2026-09-20T08:52:00Z"
+}

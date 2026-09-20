@@ -1,0 +1,13 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "ecf-admin",
+      "url": "http://localhost:8788"
+    },
+    {
+      "name": "ecf-control-plane",
+      "url": "http://localhost:8787"
+    }
+  ]
+}

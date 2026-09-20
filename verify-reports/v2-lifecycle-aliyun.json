@@ -1,0 +1,98 @@
+{
+ "verification": "V2-lifecycle-aliyun",
+ "deployment": "ecf-verify",
+ "ttl_minutes": 35,
+ "steps": [
+  {
+   "step": "collect-offers",
+   "at": "2026-09-20T08:35:29Z",
+   "pass": null,
+   "detail": "region=cn-wulanchabu cpu=2 mem=4"
+  },
+  {
+   "step": "offers-collected",
+   "at": "2026-09-20T08:36:52Z",
+   "pass": null,
+   "detail": "96 offers, 2 ranked, forced type=ecs.e-c1m2.large zone=cn-wulanchabu-d"
+  },
+  {
+   "step": "stock-check",
+   "at": "2026-09-20T08:36:52Z",
+   "pass": null,
+   "detail": "ecs.e-c1m2.large@cn-wulanchabu-d spot ¥0.019/h → true"
+  },
+  {
+   "step": "selected",
+   "at": "2026-09-20T08:36:52Z",
+   "pass": null,
+   "detail": "ecs.e-c1m2.large@cn-wulanchabu-d spot est ≤ ¥0.011 for 35min"
+  },
+  {
+   "step": "write-ahead-lease",
+   "at": "2026-09-20T08:36:52Z",
+   "pass": true,
+   "detail": "lease=verify-aliyun-1789893412666 state=Acquiring token=e1bd917b-7e86-d54d-3861-513cc081e74f (deterministic)"
+  },
+  {
+   "step": "acquire",
+   "at": "2026-09-20T08:36:54Z",
+   "pass": true,
+   "detail": "status=acquired resource=i-0jl07kl1offvczv7va0j msg=- in 1.7s"
+  },
+  {
+   "step": "acquire-idempotent",
+   "at": "2026-09-20T08:36:55Z",
+   "pass": true,
+   "detail": "second acquire status=acquired resource=i-0jl07kl1offvczv7va0j msg=-"
+  },
+  {
+   "step": "no-duplicate-instance",
+   "at": "2026-09-20T08:36:55Z",
+   "pass": true,
+   "detail": "listManaged total=1 for-lease=1"
+  },
+  {
+   "step": "observe-running",
+   "at": "2026-09-20T08:37:02Z",
+   "pass": true,
+   "detail": "status=running private_ip=172.30.1.127 public_ip= in 7s"
+  },
+  {
+   "step": "private-worker",
+   "at": "2026-09-20T08:37:02Z",
+   "pass": true,
+   "detail": "private_ip=172.30.1.127 public_ip= — §10.1/AC3 requires NO public IPv4"
+  },
+  {
+   "step": "renew",
+   "at": "2026-09-20T08:37:02Z",
+   "pass": true,
+   "detail": "status=renewed expires=2026-09-20T09:42:02Z msg=-"
+  },
+  {
+   "step": "release",
+   "at": "2026-09-20T08:37:59Z",
+   "pass": true,
+   "detail": "status=released msg=-"
+  },
+  {
+   "step": "release-idempotent",
+   "at": "2026-09-20T08:38:04Z",
+   "pass": true,
+   "detail": "second release status=not_found (not_found = success)"
+  },
+  {
+   "step": "gc-clean",
+   "at": "2026-09-20T08:38:05Z",
+   "pass": true,
+   "detail": "resource i-0jl07kl1offvczv7va0j gone from listManaged"
+  },
+  {
+   "step": "finally-release",
+   "at": "2026-09-20T08:38:05Z",
+   "pass": true,
+   "detail": "safety-net release status=not_found"
+  }
+ ],
+ "finished_at": "2026-09-20T08:38:05Z"
+}

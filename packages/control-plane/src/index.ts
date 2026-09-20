@@ -1,0 +1,91 @@
+/**
+ * @ecf/control-plane — ECF control plane (§6, §21 M2).
+ *
+ * Owns: Job API, rule-based Scheduler, Lease Manager (write-ahead, fencing,
+ * deadman renew), Fixed Pool, Catalog, Placement Evidence, the agent protocol
+ * server side, and the GC/Sweeper loops.
+ *
+ * Composition (CLI): createControlPlane(config, { offerEngine, leaseEngine,
+ * providers, ... }) → { api, start(), stop(), tick-able services }.
+ */
+export { ControlPlaneConfigSchema, NodeImageRegistry, addSeconds, defaultClock, secondsBetween, defineConfig } from "./config.ts";
+export type { Clock, ControlPlaneConfig, Intervals, NetworkTopology, StorageTopology } from "./config.ts";
+
+export { SCHEMA_SQL, TABLES } from "./store/schema.ts";
+export { SqliteStore } from "./store/sqlite.ts";
+export type {
+  AgentRecord,
+  ArtifactRecord,
+  AssignmentRecord,
+  CatalogRecord,
+  EvidencePatch,
+  JobFilter,
+  JobRecord,
+  LeaseFilter,
+  LeaseRecord,
+  NetworkUsageRecord,
+  Store,
+  WoodpeckerLeaseRow,
+} from "./store/sqlite.ts";
+
+export { JobService } from "./jobs.ts";
+export type { JobServiceDeps, SubmitResult } from "./jobs.ts";
+
+export { PoolManager, nodeIdFromPoolOffer } from "./pool.ts";
+export type { PoolHeartbeatPatch, PoolManagerDeps } from "./pool.ts";
+
+export { LeaseManager } from "./leases.ts";
+export type { CreateLeaseInput, LeaseManagerConfig, LeaseManagerDeps, ObserveSummary, RenewSummary } from "./leases.ts";
+
+export { EvidenceService } from "./evidence.ts";
+
+export { buildLaunchSpec, launchTtlMinutes } from "./launch.ts";
+export type { LaunchBuildDeps, LaunchBuildInput } from "./launch.ts";
+
+export { Scheduler } from "./scheduler.ts";
+export type { PlacementOutcome, SchedulerDeps } from "./scheduler.ts";
+
+export { AgentGateway } from "./agent-gateway.ts";
+export type {
+  AgentGatewayDeps,
+  GatewayConfig,
+  LogIngestResult,
+  NetworkReportResponse,
+  StatusAck,
+  StorageCredentialsFactory,
+} from "./agent-gateway.ts";
+
+export { createApi } from "./api.ts";
+export type { ApiDeps } from "./api.ts";
+
+export { Sweeper } from "./sweeper.ts";
+export type { SweepReport, SweeperConfig, SweeperDeps } from "./sweeper.ts";
+
+export { CatalogService } from "./catalog.ts";
+export type { CatalogRefresher, CatalogServiceDeps, CatalogSnapshotInput } from "./catalog.ts";
+
+export {
+  AcquireAgentLeaseRequestSchema,
+  AgentLeaseInfoSchema,
+  AgentLeaseStateSchema,
+  BootstrapSpecSchema,
+  LeasePurposeSchema,
+  ReleaseLeaseBodySchema,
+  WoodpeckerService,
+  WOODPECKER_TENANT,
+  renderWoodpeckerPoolCommand,
+} from "./woodpecker.ts";
+export type {
+  AcquireAgentLeaseRequest,
+  AcquireAgentLeaseResult,
+  AgentLeaseInfo,
+  AgentLeaseState,
+  BootstrapSpec,
+  LeasePurpose,
+  ReleaseLeaseBody,
+  ReleaseLeaseResult,
+  WoodpeckerServiceDeps,
+} from "./woodpecker.ts";
+
+export { createControlPlane } from "./server.ts";
+export type { ControlPlane, ControlPlaneDeps } from "./server.ts";

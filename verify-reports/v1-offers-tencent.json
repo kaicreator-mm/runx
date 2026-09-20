@@ -1,0 +1,411 @@
+{
+ "verification": "V1-offers-tencent",
+ "at": "2026-09-20T08:39:54Z",
+ "requirement": {
+  "cpu": 2,
+  "memory_gib": 4,
+  "disk_gib": 5,
+  "scratch_gib": 0,
+  "gpu": 0,
+  "arch": "x86_64",
+  "interruptible": true,
+  "max_seconds": 1800,
+  "isolation": "vm_or_trusted_pool",
+  "regions": [
+   "ap-chongqing"
+  ],
+  "capabilities": [],
+  "billing": [
+   "spot",
+   "on_demand"
+  ]
+ },
+ "duration_ms": 7320,
+ "offer_count": 96,
+ "ranked_top": [
+  {
+   "estimate": {
+    "hourly": 0.04000000000000001,
+    "rerun_factor": 0,
+    "total": 0.020000000000000004
+   },
+   "offer": {
+    "provider": "tencent",
+    "account": "",
+    "region": "ap-chongqing",
+    "zone": "ap-chongqing-1",
+    "resource_class": "elastic",
+    "instance_type": "BF1.MEDIUM4",
+    "vcpu": 2,
+    "memory_gib": 4,
+    "disk_gib": 0,
+    "gpu": 0,
+    "gpu_model": "",
+    "arch": "x86_64",
+    "currency": "CNY",
+    "isolation": "vm",
+    "min_billable_seconds": 3600,
+    "min_lifetime_seconds": 0,
+    "provider_ttl_min_lead": 0,
+    "capabilities": [],
+    "interruption_rate": null,
+    "interruption_band": "",
+    "startup_observation": null,
+    "node_image_revision": null,
+    "fetched_at": "2026-09-20T08:39:52Z",
+    "offer_id": "tc-5645af14eaa081f12a7a84c7",
+    "billing": "spot",
+    "price_per_hour": 0.04000000000000001,
+    "on_demand_price_per_hour": 0.2,
+    "protection_seconds": 0,
+    "notice_seconds": 300,
+    "availability_observation": {
+     "in_stock": false,
+     "checked_at": "2026-09-20T08:39:52Z"
+    },
+    "source": "estimated-discount"
+   },
+   "in_stock": false
+  },
+  {
+   "estimate": {
+    "hourly": 0.04000000000000001,
+    "rerun_factor": 0,
+    "total": 0.020000000000000004
+   },
+   "offer": {
+    "provider": "tencent",
+    "account": "",
+    "region": "ap-chongqing",
+    "zone": "ap-chongqing-1",
+    "resource_class": "elastic",
+    "instance_type": "S5.MEDIUM4",
+    "vcpu": 2,
+    "memory_gib": 4,
+    "disk_gib": 0,
+    "gpu": 0,
+    "gpu_model": "",
+    "arch": "x86_64",
+    "currency": "CNY",
+    "isolation": "vm",
+    "min_billable_seconds": 3600,
+    "min_lifetime_seconds": 0,
+    "provider_ttl_min_lead": 0,
+    "capabilities": [],
+    "interruption_rate": null,
+    "interruption_band": "",
+    "startup_observation": null,
+    "node_image_revision": null,
+    "fetched_at": "2026-09-20T08:39:52Z",
+    "offer_id": "tc-b9de4c1e9a5dc89752637da4",
+    "billing": "spot",
+    "price_per_hour": 0.04000000000000001,
+    "on_demand_price_per_hour": 0.2,
+    "protection_seconds": 0,
+    "notice_seconds": 300,
+    "availability_observation": {
+     "in_stock": true,
+     "checked_at": "2026-09-20T08:39:52Z"
+    },
+    "source": "estimated-discount"
+   },
+   "in_stock": false
+  },
+  {
+   "estimate": {
+    "hourly": 0.048,
+    "rerun_factor": 0,
+    "total": 0.024
+   },
+   "offer": {
+    "provider": "tencent",
+    "account": "",
+    "region": "ap-chongqing",
+    "zone": "ap-chongqing-1",
+    "resource_class": "elastic",
+    "instance_type": "SA2.MEDIUM4",
+    "vcpu": 2,
+    "memory_gib": 4,
+    "disk_gib": 0,
+    "gpu": 0,
+    "gpu_model": "",
+    "arch": "x86_64",
+    "currency": "CNY",
+    "isolation": "vm",
+    "min_billable_seconds": 3600,
+    "min_lifetime_seconds": 0,
+    "provider_ttl_min_lead": 0,
+    "capabilities": [],
+    "interruption_rate": null,
+    "interruption_band": "",
+    "startup_observation": null,
+    "node_image_revision": null,
+    "fetched_at": "2026-09-20T08:39:52Z",
+    "offer_id": "tc-f59161df75e4da903482d7dc",
+    "billing": "spot",
+    "price_per_hour": 0.048,
+    "on_demand_price_per_hour": 0.24,
+    "protection_seconds": 0,
+    "notice_seconds": 300,
+    "availability_observation": {
+     "in_stock": false,
+     "checked_at": "2026-09-20T08:39:52Z"
+    },
+    "source": "estimated-discount"
+   },
+   "in_stock": false
+  },
+  {
+   "estimate": {
+    "hourly": 0.06,
+    "rerun_factor": 0,
+    "total": 0.03
+   },
+   "offer": {
+    "provider": "tencent",
+    "account": "",
+    "region": "ap-chongqing",
+    "zone": "ap-chongqing-1",
+    "resource_class": "elastic",
+    "instance_type": "BF1.MEDIUM8",
+    "vcpu": 2,
+    "memory_gib": 8,
+    "disk_gib": 0,
+    "gpu": 0,
+    "gpu_model": "",
+    "arch": "x86_64",
+    "currency": "CNY",
+    "isolation": "vm",
+    "min_billable_seconds": 3600,
+    "min_lifetime_seconds": 0,
+    "provider_ttl_min_lead": 0,
+    "capabilities": [],
+    "interruption_rate": null,
+    "interruption_band": "",
+    "startup_observation": null,
+    "node_image_revision": null,
+    "fetched_at": "2026-09-20T08:39:52Z",
+    "offer_id": "tc-613c695b6f54b7416ddab91d",
+    "billing": "spot",
+    "price_per_hour": 0.06,
+    "on_demand_price_per_hour": 0.3,
+    "protection_seconds": 0,
+    "notice_seconds": 300,
+    "availability_observation": {
+     "in_stock": true,
+     "checked_at": "2026-09-20T08:39:52Z"
+    },
+    "source": "estimated-discount"
+   },
+   "in_stock": null
+  },
+  {
+   "estimate": {
+    "hourly": 0.066,
+    "rerun_factor": 0,
+    "total": 0.033
+   },
+   "offer": {
+    "provider": "tencent",
+    "account": "",
+    "region": "ap-chongqing",
+    "zone": "ap-chongqing-1",
+    "resource_class": "elastic",
+    "instance_type": "S6.MEDIUM4",
+    "vcpu": 2,
+    "memory_gib": 4,
+    "disk_gib": 0,
+    "gpu": 0,
+    "gpu_model": "",
+    "arch": "x86_64",
+    "currency": "CNY",
+    "isolation": "vm",
+    "min_billable_seconds": 3600,
+    "min_lifetime_seconds": 0,
+    "provider_ttl_min_lead": 0,
+    "capabilities": [],
+    "interruption_rate": null,
+    "interruption_band": "",
+    "startup_observation": null,
+    "node_image_revision": null,
+    "fetched_at": "2026-09-20T08:39:52Z",
+    "offer_id": "tc-f042b11e50794b17e08a7e11",
+    "billing": "spot",
+    "price_per_hour": 0.066,
+    "on_demand_price_per_hour": 0.33,
+    "protection_seconds": 0,
+    "notice_seconds": 300,
+    "availability_observation": {
+     "in_stock": false,
+     "checked_at": "2026-09-20T08:39:52Z"
+    },
+    "source": "estimated-discount"
+   },
+   "in_stock": null
+  },
+  {
+   "estimate": {
+    "hourly": 0.068,
+    "rerun_factor": 0,
+    "total": 0.034
+   },
+   "offer": {
+    "provider": "tencent",
+    "account": "",
+    "region": "ap-chongqing",
+    "zone": "ap-chongqing-1",
+    "resource_class": "elastic",
+    "instance_type": "SA4.MEDIUM4",
+    "vcpu": 2,
+    "memory_gib": 4,
+    "disk_gib": 0,
+    "gpu": 0,
+    "gpu_model": "",
+    "arch": "x86_64",
+    "currency": "CNY",
+    "isolation": "vm",
+    "min_billable_seconds": 3600,
+    "min_lifetime_seconds": 0,
+    "provider_ttl_min_lead": 0,
+    "capabilities": [],
+    "interruption_rate": null,
+    "interruption_band": "",
+    "startup_observation": null,
+    "node_image_revision": null,
+    "fetched_at": "2026-09-20T08:39:52Z",
+    "offer_id": "tc-e6222788b07424eef1a6c94b",
+    "billing": "spot",
+    "price_per_hour": 0.068,
+    "on_demand_price_per_hour": 0.34,
+    "protection_seconds": 0,
+    "notice_seconds": 300,
+    "availability_observation": {
+     "in_stock": false,
+     "checked_at": "2026-09-20T08:39:52Z"
+    },
+    "source": "estimated-discount"
+   },
+   "in_stock": null
+  },
+  {
+   "estimate": {
+    "hourly": 0.068,
+    "rerun_factor": 0,
+    "total": 0.034
+   },
+   "offer": {
+    "provider": "tencent",
+    "account": "",
+    "region": "ap-chongqing",
+    "zone": "ap-chongqing-1",
+    "resource_class": "elastic",
+    "instance_type": "SA2.MEDIUM8",
+    "vcpu": 2,
+    "memory_gib": 8,
+    "disk_gib": 0,
+    "gpu": 0,
+    "gpu_model": "",
+    "arch": "x86_64",
+    "currency": "CNY",
+    "isolation": "vm",
+    "min_billable_seconds": 3600,
+    "min_lifetime_seconds": 0,
+    "provider_ttl_min_lead": 0,
+    "capabilities": [],
+    "interruption_rate": null,
+    "interruption_band": "",
+    "startup_observation": null,
+    "node_image_revision": null,
+    "fetched_at": "2026-09-20T08:39:52Z",
+    "offer_id": "tc-1713a37582f01bfcb9629dee",
+    "billing": "spot",
+    "price_per_hour": 0.068,
+    "on_demand_price_per_hour": 0.34,
+    "protection_seconds": 0,
+    "notice_seconds": 300,
+    "availability_observation": {
+     "in_stock": false,
+     "checked_at": "2026-09-20T08:39:52Z"
+    },
+    "source": "estimated-discount"
+   },
+   "in_stock": null
+  },
+  {
+   "estimate": {
+    "hourly": 0.068,
+    "rerun_factor": 0,
+    "total": 0.034
+   },
+   "offer": {
+    "provider": "tencent",
+    "account": "",
+    "region": "ap-chongqing",
+    "zone": "ap-chongqing-1",
+    "resource_class": "elastic",
+    "instance_type": "SA2.LARGE4",
+    "vcpu": 4,
+    "memory_gib": 4,
+    "disk_gib": 0,
+    "gpu": 0,
+    "gpu_model": "",
+    "arch": "x86_64",
+    "currency": "CNY",
+    "isolation": "vm",
+    "min_billable_seconds": 3600,
+    "min_lifetime_seconds": 0,
+    "provider_ttl_min_lead": 0,
+    "capabilities": [],
+    "interruption_rate": null,
+    "interruption_band": "",
+    "startup_observation": null,
+    "node_image_revision": null,
+    "fetched_at": "2026-09-20T08:39:52Z",
+    "offer_id": "tc-ca675456420e1e9079c4b857",
+    "billing": "spot",
+    "price_per_hour": 0.068,
+    "on_demand_price_per_hour": 0.34,
+    "protection_seconds": 0,
+    "notice_seconds": 300,
+    "availability_observation": {
+     "in_stock": true,
+     "checked_at": "2026-09-20T08:39:52Z"
+    },
+    "source": "estimated-discount"
+   },
+   "in_stock": null
+  }
+ ],
+ "warnings": [],
+ "facts": {
+  "provider": "tencent",
+  "regions": [
+   "ap-guangzhou",
+   "ap-shanghai",
+   "ap-beijing",
+   "ap-chengdu",
+   "ap-chongqing",
+   "ap-hongkong"
+  ],
+  "supports": {
+   "spot": true,
+   "on_demand": true,
+   "dry_run": false,
+   "auto_release_time": true,
+   "private_ip_only": true,
+   "spot_interruption_notice": true
+  },
+  "billing_rules": {
+   "min_billable_seconds": 3600,
+   "billing_increment_seconds": 3600,
+   "currency": "CNY"
+  },
+  "interruption": {
+   "protection_seconds_default": 0,
+   "notice_seconds": 300
+  },
+  "ttl": {
+   "min_lead_seconds": 300
+  }
+ }
+}

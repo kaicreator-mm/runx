@@ -1,0 +1,153 @@
+/**
+ * Control-plane configuration (PRD §21 M2), injectable clock and the pinned
+ * NodeImageRevision registry (AC5: fixed revision, never "latest" at runtime).
+ */
+import { z } from "zod";
+import {
+  CostSettingsSchema,
+  FixedPoolCostPolicySchema,
+  NetworkCostModelSchema,
+  NodeImageRevisionSchema,
+  RuntimeRefSchema,
+  nodeImageFor,
+  nowIso,
+} from "@ecf/contracts";
+import type { NodeImageRevision, NodeImageRevisionRef, Timestamp } from "@ecf/contracts";
+
+// ---------------------------------------------------------------------------
+// Clock + time helpers (conventions #11: ISO-8601 UTC strings everywhere)
+// ---------------------------------------------------------------------------
+
+export type Clock = () => Timestamp;
+
+export const defaultClock: Clock = () => nowIso();
+
+export function addSeconds(ts: Timestamp, seconds: number): Timestamp {
+  return new Date(Date.parse(ts) + seconds * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+export function secondsBetween(from: Timestamp, to: Timestamp): number {
+  return (Date.parse(to) - Date.parse(from)) / 1000;
+}
+
+// ---------------------------------------------------------------------------
+// Config schema
+// ---------------------------------------------------------------------------
+
+export const IntervalsSchema = z.object({
+  schedulerMs: z.number().int().positive().default(5_000),
+  renewMs: z.number().int().positive().default(5_000),
+  observeMs: z.number().int().positive().default(10_000),
+  sweeperMs: z.number().int().positive().default(30_000),
+  poolMs: z.number().int().positive().default(10_000),
+  catalogMs: z.number().int().positive().default(300_000),
+});
+export type Intervals = z.infer<typeof IntervalsSchema>;
+
+/** VPC/subnet/SG wiring for launched workers (§10.1: private workers). */
+export const NetworkTopologySchema = z.object({
+  vpcId: z.string().nullish(),
+  subnetByZone: z.record(z.string(), z.string()).default({}),
+  securityGroupByRegion: z.record(z.string(), z.string()).default({}),
+  egressGateway: z.string().nullish(),
+});
+export type NetworkTopology = z.infer<typeof NetworkTopologySchema>;
+
+/** Persistent-layer topology (§9); passthrough settings for the storage package. */
+export const StorageTopologySchema = z.object({
+  scheme: z.enum(["oss", "fs", "mem"]).default("mem"),
+  bucket: z.string().nullish(),
+  region: z.string().nullish(),
+  endpoint: z.string().nullish(),
+  /** Task-scoped credential lifetime handed to workers (§16.3). */
+  credentialTtlSeconds: z.number().int().positive().default(900),
+});
+export type StorageTopology = z.infer<typeof StorageTopologySchema>;
+
+export const ControlPlaneConfigSchema = z.object({
+  deployment: z.string().min(1),
+  homeRegion: z.string().min(1),
+  /** SQLite path or ":memory:". */
+  dbPath: z.string().default(":memory:"),
+  /** When set, admin-only endpoints require `Bearer <adminToken>`. */
+  adminToken: z.string().nullish(),
+  /** HMAC secret for agent tokens (§16, contracts signAgentToken). */
+  agentSecret: z.string().min(1),
+  /** §8.3 stage 6: on-demand fallback only when policy allows. */
+  allowOnDemandFallback: z.boolean().default(false),
+  /** §8.4: requeue none/idempotent jobs after interruption. */
+  retryOnInterrupt: z.boolean().default(true),
+  /** Renew leases this long before expiry (§17.4 deadman). */
+  renewLeadSeconds: z.number().int().nonnegative().default(600),
+  /** Default provider TTL for write-ahead leases. */
+  leaseTtlSeconds: z.number().int().positive().default(3_600),
+  /** Launch TTL padding on top of job max_seconds. */
+  ttlPadMinutes: z.number().int().nonnegative().default(15),
+  /** Grace after expiry before the sweeper releases (§17.5). */
+  graceSeconds: z.number().int().nonnegative().default(120),
+  /** Pool node heartbeat cadence; 3× missed → offline (§8.1). */
+  heartbeatIntervalSeconds: z.number().int().positive().default(30),
+  poolStalenessMultiplier: z.number().int().positive().default(3),
+  /** Backoff base for requeued jobs (multiplied by attempt). */
+  requeueBackoffSeconds: z.number().int().nonnegative().default(15),
+  fixedPoolCostPolicy: FixedPoolCostPolicySchema.prefault({}),
+  costSettings: CostSettingsSchema.prefault({}),
+  networkCostModel: NetworkCostModelSchema.prefault({}),
+  network: NetworkTopologySchema.prefault({}),
+  storage: StorageTopologySchema.prefault({}),
+  /** Published node image revisions (§12.2). */
+  nodeImages: z.array(NodeImageRevisionSchema).default([]),
+  /** Pin production to one revision (AC5); default: newest with a matching image. */
+  activeNodeImageRevision: z.string().nullish(),
+  /** §14/AC9: burst woodpecker agent leases to elastic providers when the pool is full. */
+  woodpeckerElasticBurst: z.boolean().default(true),
+  /** Runtime for internal woodpecker launcher jobs; default: the pinned agent image from the bootstrap. */
+  woodpeckerRuntime: RuntimeRefSchema.nullish(),
+  intervals: IntervalsSchema.prefault({}),
+});
+export type ControlPlaneConfig = z.infer<typeof ControlPlaneConfigSchema>;
+
+export function defineConfig(input: unknown): ControlPlaneConfig {
+  return ControlPlaneConfigSchema.parse(input);
+}
+
+// ---------------------------------------------------------------------------
+// Node image registry (AC5)
+// ---------------------------------------------------------------------------
+
+export class NodeImageRegistry {
+  private readonly revisions: NodeImageRevision[];
+  private readonly activeId: string | null;
+
+  constructor(revisions: NodeImageRevision[], activeId?: string | null) {
+    // Newest first; lookups are deterministic (AC5: fixed revision).
+    this.revisions = [...revisions].sort((a, b) => b.created_at.localeCompare(a.created_at));
+    this.activeId = activeId ?? null;
+  }
+
+  /** Resolve the pinned node image for a provider/region, if published. */
+  refFor(provider: string, region: string): NodeImageRevisionRef | undefined {
+    for (const rev of this.revisions) {
+      if (this.activeId !== null && rev.revision_id !== this.activeId) continue;
+      const imageId = nodeImageFor(rev, provider, region);
+      if (imageId !== undefined) return { revision_id: rev.revision_id, provider_image_id: imageId };
+    }
+    return undefined;
+  }
+
+  revision(revisionId: string | null | undefined): NodeImageRevision | undefined {
+    if (!revisionId) return undefined;
+    return this.revisions.find((r) => r.revision_id === revisionId);
+  }
+
+  /** §19 evidence: is the runtime digest expected to be cache-hot? (§12.3) */
+  expectsCacheHit(revisionId: string | null | undefined, digest: string): boolean | null {
+    const rev = this.revision(revisionId);
+    if (!rev) return null;
+    return rev.hot_layers.includes(digest);
+  }
+
+  systemDiskGib(revisionId: string | null | undefined): number | undefined {
+    return this.revision(revisionId)?.system_disk_gib;
+  }
+}

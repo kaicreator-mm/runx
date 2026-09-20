@@ -1,0 +1,972 @@
+/**
+ * SDK isolation boundary (§8.2 provider adapter).
+ *
+ * The real Alibaba Cloud SDKs (@alicloud/ecs20140526 v7.11.5 and
+ * @alicloud/vpc20160428 v7.3.2 — CJS packages on top of @darabonba/typescript)
+ * are isolated behind the minimal structural interfaces below so unit tests
+ * never touch SDK classes and never need credentials or network (CONVENTIONS
+ * rule 7). Only the actions ECF actually calls are modeled, with plain-object
+ * params/results mirroring the SDK model field names (verified against the
+ * SDKs' .d.ts).
+ *
+ * API knowledge is ported from the validated Python predecessor:
+ * spotpick-ref/src/spotpick/providers/aliyun.py, aliyun_ops.py and
+ * docs/05-aliyun.md (field-level gotchas from live runs).
+ */
+import { createRequire } from "node:module";
+import { EcfError } from "@ecf/contracts";
+import { firstLine } from "./util.ts";
+
+// ---------------------------------------------------------------------------
+// Normalized API errors
+// ---------------------------------------------------------------------------
+
+/**
+ * Every error crossing the client boundary is normalized to this shape so
+ * provider logic can branch on the Aliyun error code without knowing anything
+ * about tea/darabonba error internals.
+ */
+export class AliyunApiError extends Error {
+  readonly code: string;
+  readonly statusCode?: number;
+
+  constructor(code: string, message: string, statusCode?: number) {
+    super(message);
+    this.name = "AliyunApiError";
+    this.code = code;
+    this.statusCode = statusCode;
+  }
+}
+
+/** Best-effort extraction of the Aliyun error code from any thrown value. */
+export function sdkErrorCode(err: unknown): string {
+  if (err instanceof AliyunApiError) return err.code;
+  const e = err as { code?: unknown; Code?: unknown; data?: { Code?: unknown; code?: unknown } } | null;
+  for (const candidate of [e?.code, e?.Code, e?.data?.Code, e?.data?.code]) {
+    if (typeof candidate === "string" && candidate !== "") return candidate;
+  }
+  return "";
+}
+
+/** Normalize any thrown value (SDK/tea error, plain Error, string) to AliyunApiError. */
+export function normalizeSdkError(err: unknown): AliyunApiError {
+  if (err instanceof AliyunApiError) return err;
+  const e = err as
+    | { message?: unknown; statusCode?: unknown; data?: { Message?: unknown; statusCode?: unknown } }
+    | null;
+  const rawMessage =
+    typeof e?.message === "string" && e.message !== ""
+      ? e.message
+      : typeof e?.data?.Message === "string" && e.data.Message !== ""
+        ? e.data.Message
+        : String(err);
+  const statusCode =
+    typeof e?.statusCode === "number"
+      ? e.statusCode
+      : typeof e?.data?.statusCode === "number"
+        ? e.data.statusCode
+        : undefined;
+  return new AliyunApiError(sdkErrorCode(err) || "UnknownError", firstLine(rawMessage), statusCode);
+}
+
+/** Human-readable one-liner for result messages: "Code: message". */
+export function apiErrorMessage(err: unknown): string {
+  const code = sdkErrorCode(err);
+  const message = err instanceof Error ? firstLine(err.message) : firstLine(String(err));
+  return code !== "" ? `${code}: ${message}` : message;
+}
+
+// ---------------------------------------------------------------------------
+// Plain-object mirrors of the SDK models ECF uses
+// ---------------------------------------------------------------------------
+
+export interface TagItem {
+  key: string;
+  value: string;
+}
+
+/** Convert a label record (§17.2) to Aliyun Tag entries. */
+export function toTagItems(labels: Record<string, string>): TagItem[] {
+  return Object.entries(labels).map(([key, value]) => ({ key, value }));
+}
+
+// -- market data -------------------------------------------------------------
+
+export interface EcsInstanceTypeItem {
+  instanceTypeId: string;
+  cpuCoreCount?: number | null;
+  /** GiB */
+  memorySize?: number | null;
+  gpuAmount?: number | null;
+  gpuSpec?: string | null;
+  /** "X86" | "ARM" */
+  cpuArchitecture?: string | null;
+}
+
+export interface DescribeInstanceTypesParams {
+  minimumCpuCoreCount?: number;
+  maximumCpuCoreCount?: number;
+  minimumMemorySize?: number;
+  maximumMemorySize?: number;
+  cpuArchitecture?: string;
+  minimumGpuAmount?: number;
+  maxResults?: number;
+  nextToken?: string;
+}
+
+export interface DescribeInstanceTypesResult {
+  instanceTypes: EcsInstanceTypeItem[];
+  nextToken?: string | null;
+}
+
+export interface SpotAdviceResourceItem {
+  instanceType?: string | null;
+  /** Percentage number as seen live (e.g. 14.29 = 14.29%), NOT a fraction. */
+  interruptionRate?: number | null;
+  /** Band text: "0-3%", "3-5%", "5-10%", ">=10%". */
+  interruptRateDesc?: string | null;
+  /** Spot price as a percentage of the on-demand price (e.g. 17 ≈ 17%). */
+  averageSpotDiscount?: number | null;
+}
+
+export interface SpotAdviceZoneItem {
+  zoneId?: string | null;
+  resources: SpotAdviceResourceItem[];
+}
+
+export interface DescribeSpotAdviceParams {
+  regionId: string;
+  minCores?: number;
+  minMemory?: number;
+  zoneId?: string;
+}
+
+export interface DescribeSpotAdviceResult {
+  zones: SpotAdviceZoneItem[];
+}
+
+export interface SpotPricePointItem {
+  zoneId?: string | null;
+  instanceType?: string | null;
+  spotPrice?: number | null;
+  /** On-demand (pay-as-you-go) price — the API returns both in one record. */
+  originPrice?: number | null;
+  timestamp?: string | null;
+}
+
+export interface DescribeSpotPriceHistoryParams {
+  regionId: string;
+  instanceType: string;
+  networkType?: string;
+  osType?: string;
+  startTime?: string;
+  zoneId?: string;
+}
+
+export interface DescribeSpotPriceHistoryResult {
+  currency?: string | null;
+  prices: SpotPricePointItem[];
+}
+
+export interface SupportedResourceItem {
+  value?: string | null;
+  status?: string | null;
+  statusCategory?: string | null;
+}
+
+export interface AvailableZoneItem {
+  zoneId?: string | null;
+  status?: string | null;
+  supportedResources: SupportedResourceItem[];
+}
+
+export interface DescribeAvailableResourceParams {
+  regionId: string;
+  zoneId?: string;
+  instanceType: string;
+  instanceChargeType: string;
+  spotStrategy: string;
+  destinationResource?: string;
+}
+
+export interface DescribeAvailableResourceResult {
+  zones: AvailableZoneItem[];
+}
+
+// -- instance lifecycle -------------------------------------------------------
+
+export interface RunInstancesSystemDisk {
+  category: string;
+  size: number;
+  /** ESSD performance level ("PL0" for small disks — docs/design.md D8). */
+  performanceLevel?: string;
+}
+
+export interface RunInstancesParams {
+  regionId: string;
+  zoneId?: string;
+  instanceType: string;
+  imageId: string;
+  instanceChargeType: string;
+  /** "SpotAsPriceGo" for spot; omit for on-demand. */
+  spotStrategy?: string;
+  /** Protection period in hours (1 → PROTECTION_SECONDS). */
+  spotDuration?: number;
+  systemDisk: RunInstancesSystemDisk;
+  /** Omit / 0 for private workers (§10.1 default); "PayByTraffic" only with a public IP. */
+  internetChargeType?: string;
+  internetMaxBandwidthOut?: number;
+  securityGroupId: string;
+  vSwitchId: string;
+  keyPairName?: string;
+  instanceName: string;
+  autoReleaseTime: string;
+  amount: number;
+  clientToken: string;
+  dryRun: boolean;
+  tags: TagItem[];
+  /** Must be Base64-encoded by the caller (Aliyun API requirement). */
+  userData?: string;
+}
+
+export interface RunInstancesResult {
+  instanceIds: string[];
+  requestId?: string | null;
+}
+
+export interface InstanceItem {
+  instanceId: string;
+  status?: string | null;
+  regionId?: string | null;
+  zoneId?: string | null;
+  instanceType?: string | null;
+  privateIpAddress?: string | null;
+  publicIpAddress?: string | null;
+  vpcId?: string | null;
+  /** OperationLocks LockReason values, e.g. "Recycling" for spot reclamation. */
+  lockReasons: string[];
+  tags: Record<string, string>;
+  autoReleaseTime?: string | null;
+  creationTime?: string | null;
+  instanceChargeType?: string | null;
+  spotStrategy?: string | null;
+}
+
+export interface DescribeInstancesParams {
+  regionId: string;
+  instanceIds?: string[];
+  tagFilters?: TagItem[];
+  maxResults?: number;
+  nextToken?: string;
+}
+
+export interface DescribeInstancesResult {
+  instances: InstanceItem[];
+  nextToken?: string | null;
+}
+
+export interface ModifyInstanceAutoReleaseTimeParams {
+  regionId?: string;
+  instanceId: string;
+  autoReleaseTime: string;
+}
+
+export interface DeleteInstanceParams {
+  instanceId: string;
+  force?: boolean;
+}
+
+/**
+ * Spot/system events for an instance. NOTE: the task spec named
+ * "DescribeInstancesOperationRecords"; that action does not exist in
+ * ecs20140526@7.11.5 — spot reclamation surfaces as a system event
+ * (InstanceFailure.Reclaim) through DescribeInstanceHistoryEvents, which is
+ * what this mirrors. Used best-effort only (observe() ignores failures).
+ */
+export interface InstanceSystemEventItem {
+  instanceId?: string | null;
+  eventId?: string | null;
+  eventType?: string | null;
+  eventCycleStatus?: string | null;
+  eventPublishTime?: string | null;
+  /** Scheduled time of the reclamation/maintenance, if announced. */
+  notBefore?: string | null;
+  reason?: string | null;
+}
+
+export interface DescribeInstanceHistoryEventsParams {
+  regionId: string;
+  instanceId?: string;
+  instanceEventCycleStatus?: string[];
+  maxResults?: number;
+  nextToken?: string;
+}
+
+export interface DescribeInstanceHistoryEventsResult {
+  events: InstanceSystemEventItem[];
+  nextToken?: string | null;
+}
+
+// -- network / provisioning ----------------------------------------------------
+
+export interface VpcItem {
+  vpcId: string;
+  cidrBlock?: string | null;
+  isDefault?: boolean | null;
+  status?: string | null;
+}
+
+export interface DescribeVpcsParams {
+  regionId: string;
+  isDefault?: boolean;
+}
+
+export interface VSwitchItem {
+  vSwitchId: string;
+  vSwitchName?: string | null;
+  zoneId?: string | null;
+  cidrBlock?: string | null;
+  status?: string | null;
+}
+
+export interface DescribeVSwitchesParams {
+  regionId: string;
+  vpcId?: string;
+  vSwitchId?: string;
+}
+
+export interface SecurityGroupItem {
+  securityGroupId: string;
+  securityGroupName?: string | null;
+}
+
+export interface DescribeSecurityGroupsParams {
+  regionId: string;
+  vpcId?: string;
+  securityGroupName?: string;
+  tagFilters?: TagItem[];
+}
+
+export interface CreateSecurityGroupParams {
+  regionId: string;
+  vpcId: string;
+  securityGroupName: string;
+  description?: string;
+  tags: TagItem[];
+  clientToken?: string;
+}
+
+export interface SecurityGroupPermissionItem {
+  ipProtocol?: string | null;
+  portRange?: string | null;
+  sourceCidrIp?: string | null;
+  description?: string | null;
+  direction?: string | null;
+}
+
+export interface DescribeSecurityGroupAttributeParams {
+  regionId: string;
+  securityGroupId: string;
+  direction?: string;
+}
+
+export interface SecurityGroupRuleParams {
+  regionId: string;
+  securityGroupId: string;
+  ipProtocol: string;
+  portRange: string;
+  sourceCidrIp: string;
+  description?: string;
+}
+
+export interface KeyPairItem {
+  keyPairName: string;
+}
+
+export interface DescribeKeyPairsParams {
+  regionId: string;
+  keyPairName?: string;
+}
+
+export interface ImportKeyPairParams {
+  regionId: string;
+  keyPairName: string;
+  publicKeyBody: string;
+  tags: TagItem[];
+}
+
+export interface CreateVSwitchParams {
+  regionId: string;
+  zoneId: string;
+  vpcId: string;
+  cidrBlock: string;
+  vSwitchName: string;
+  description?: string;
+  tags: TagItem[];
+  clientToken?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Structural client interfaces (the ONLY surface the rest of the package sees)
+// ---------------------------------------------------------------------------
+
+export interface EcsClientLike {
+  describeInstanceTypes(params: DescribeInstanceTypesParams): Promise<DescribeInstanceTypesResult>;
+  describeSpotAdvice(params: DescribeSpotAdviceParams): Promise<DescribeSpotAdviceResult>;
+  describeSpotPriceHistory(params: DescribeSpotPriceHistoryParams): Promise<DescribeSpotPriceHistoryResult>;
+  describeAvailableResource(params: DescribeAvailableResourceParams): Promise<DescribeAvailableResourceResult>;
+  runInstances(params: RunInstancesParams): Promise<RunInstancesResult>;
+  describeInstances(params: DescribeInstancesParams): Promise<DescribeInstancesResult>;
+  modifyInstanceAutoReleaseTime(params: ModifyInstanceAutoReleaseTimeParams): Promise<void>;
+  deleteInstance(params: DeleteInstanceParams): Promise<void>;
+  /** Best-effort interruption/system events; optional — observe() degrades gracefully. */
+  describeInstanceHistoryEvents?(params: DescribeInstanceHistoryEventsParams): Promise<DescribeInstanceHistoryEventsResult>;
+  describeVpcs(params: DescribeVpcsParams): Promise<{ vpcs: VpcItem[] }>;
+  describeVSwitches(params: DescribeVSwitchesParams): Promise<{ vSwitches: VSwitchItem[] }>;
+  describeSecurityGroups(params: DescribeSecurityGroupsParams): Promise<{ securityGroups: SecurityGroupItem[] }>;
+  createSecurityGroup(params: CreateSecurityGroupParams): Promise<{ securityGroupId: string }>;
+  describeSecurityGroupAttribute(params: DescribeSecurityGroupAttributeParams): Promise<{ permissions: SecurityGroupPermissionItem[] }>;
+  authorizeSecurityGroup(params: SecurityGroupRuleParams): Promise<void>;
+  revokeSecurityGroup(params: SecurityGroupRuleParams): Promise<void>;
+  describeKeyPairs(params: DescribeKeyPairsParams): Promise<{ keyPairs: KeyPairItem[] }>;
+  importKeyPair(params: ImportKeyPairParams): Promise<void>;
+}
+
+export interface VpcClientLike {
+  createVSwitch(params: CreateVSwitchParams): Promise<{ vSwitchId: string }>;
+}
+
+export interface AliyunClients {
+  ecs: EcsClientLike;
+  vpc: VpcClientLike;
+}
+
+/** Region → clients. Tests inject fakes; production uses createSdkClientFactory(). */
+export type AliyunClientFactory = (region: string) => AliyunClients | Promise<AliyunClients>;
+
+// ---------------------------------------------------------------------------
+// Credentials + default SDK-backed factory
+// ---------------------------------------------------------------------------
+
+export interface AliyunCredentials {
+  accessKeyId: string;
+  accessKeySecret: string;
+}
+
+/**
+ * Credentials come from ALIBABA_CLOUD_ACCESS_KEY_ID / ALIBABA_CLOUD_ACCESS_KEY_SECRET
+ * (same as the Python predecessor; use a RAM user scoped to the needed actions, §16.2).
+ */
+export function aliyunCredentialsFromEnv(env: Record<string, string | undefined> = process.env): AliyunCredentials {
+  const accessKeyId = env.ALIBABA_CLOUD_ACCESS_KEY_ID;
+  const accessKeySecret = env.ALIBABA_CLOUD_ACCESS_KEY_SECRET;
+  if (!accessKeyId || !accessKeySecret) {
+    throw new EcfError(
+      "provider_error",
+      "missing Aliyun credentials: set ALIBABA_CLOUD_ACCESS_KEY_ID and ALIBABA_CLOUD_ACCESS_KEY_SECRET",
+    );
+  }
+  return { accessKeyId, accessKeySecret };
+}
+
+// The SDK packages are loaded lazily via createRequire and handled as untyped:
+// they are CJS (module.exports.default = client class, model classes are named
+// exports), and everything crosses this boundary as plain objects anyway.
+type SdkClientCtor = new (config: Record<string, unknown>) => SdkClient;
+type SdkClient = Record<string, (...args: any[]) => Promise<{ body?: any }>>;
+type SdkModels = Record<string, new (map?: Record<string, any>) => Record<string, any>>;
+
+/** Connection-level transients observed against the live API (flaky resets mid-TLS,
+ * slow catalog pages). Safe to retry: all mutating calls carry ClientToken or are
+ * idempotent by nature (Delete/AutoReleaseTime). */
+const TRANSIENT_NET = /ECONNRESET|EPIPE|ETIMEDOUT|EAI_AGAIN|ReadTimeout|ConnectTimeout|aborted|socket hang up/i;
+
+async function callSdk<T>(fn: () => Promise<{ body?: T }>): Promise<T | undefined> {
+  let lastErr: unknown;
+  for (const delayMs of [0, 250, 750]) {
+    if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+    try {
+      const resp = await fn();
+      return resp?.body;
+    } catch (err) {
+      lastErr = err;
+      const msg = String((err as { message?: string })?.message ?? err);
+      const code = String((err as { code?: string })?.code ?? "");
+      if (!TRANSIENT_NET.test(msg) && !TRANSIENT_NET.test(code)) break;
+    }
+  }
+  throw normalizeSdkError(lastErr);
+}
+
+/** Checked access into the untyped SDK client (noUncheckedIndexedAccess + version-drift guard). */
+function sdkMethod(sdk: SdkClient, name: string): (...args: any[]) => Promise<{ body?: any }> {
+  const fn = sdk[name];
+  if (typeof fn !== "function") {
+    throw new EcfError("provider_error", `aliyun SDK client has no method ${name} (SDK version drift?)`);
+  }
+  // SDK methods are class prototypes that call this.<method>WithOptions
+  // internally — an unbound reference loses `this` and explodes at call time.
+  return fn.bind(sdk);
+}
+
+/** Checked access into the untyped SDK model constructors. */
+function sdkModelCtor(models: SdkModels, name: string): new (map?: Record<string, any>) => Record<string, any> {
+  const ctor = models[name];
+  if (typeof ctor !== "function") {
+    throw new EcfError("provider_error", `aliyun SDK has no request model ${name} (SDK version drift?)`);
+  }
+  return ctor;
+}
+
+export interface SdkClientFactoryOptions {
+  /** Defaults to aliyunCredentialsFromEnv() on every call. */
+  credentials?: AliyunCredentials;
+  /** Optional endpoint override per region (defaults to SDK endpoint resolution). */
+  endpointFor?: (region: string) => string | undefined;
+}
+
+/**
+ * Default factory: builds real SDK-backed clients for a region. The SDKs are
+ * required lazily so importing this package never loads them (tests, CLI
+ * startup without Aliyun enabled).
+ */
+export function createSdkClientFactory(options: SdkClientFactoryOptions = {}): AliyunClientFactory {
+  let loaded: { ecsCtor: SdkClientCtor; vpcCtor: SdkClientCtor; ecsModels: SdkModels; vpcModels: SdkModels } | null =
+    null;
+  const loadSdk = () => {
+    const req = createRequire(import.meta.url);
+    const ecsPkg = req("@alicloud/ecs20140526") as Record<string, any>;
+    const vpcPkg = req("@alicloud/vpc20160428") as Record<string, any>;
+    return {
+      ecsCtor: (ecsPkg.default ?? ecsPkg) as SdkClientCtor,
+      vpcCtor: (vpcPkg.default ?? vpcPkg) as SdkClientCtor,
+      ecsModels: ecsPkg as SdkModels,
+      vpcModels: vpcPkg as SdkModels,
+    };
+  };
+  return (region: string): AliyunClients => {
+    loaded ??= loadSdk();
+    const credentials = options.credentials ?? aliyunCredentialsFromEnv();
+    // The openapi-core Client constructor only reads config properties
+    // (verified against @alicloud/openapi-core@1.0.8), so a plain object is
+    // enough — no need to import the SDK Config class itself.
+    const config: Record<string, unknown> = {
+      accessKeyId: credentials.accessKeyId,
+      accessKeySecret: credentials.accessKeySecret,
+      regionId: region,
+      // Live catalog pages (MaxResults=1600) routinely exceed the SDK's 3s
+      // default read timeout — observed ReadTimeout(3000) against cn-hangzhou.
+      readTimeout: 20_000,
+      connectTimeout: 10_000,
+    };
+    const endpoint = options.endpointFor?.(region) ?? `ecs.${region}.aliyuncs.com`;
+    if (endpoint) config.endpoint = endpoint;
+    return {
+      ecs: wrapEcsClient(new loaded.ecsCtor(config), loaded.ecsModels),
+      vpc: wrapVpcClient(new loaded.vpcCtor(config), loaded.vpcModels),
+    };
+  };
+}
+
+// ---------------------------------------------------------------------------
+// SDK → structural adapters (plain objects in, plain objects out)
+// ---------------------------------------------------------------------------
+
+export function wrapEcsClient(sdk: SdkClient, models: SdkModels): EcsClientLike {
+  return {
+    async describeInstanceTypes(p) {
+      const body = await callSdk(() =>
+        sdkMethod(sdk, "describeInstanceTypes")(
+          new (sdkModelCtor(models, "DescribeInstanceTypesRequest"))({
+            minimumCpuCoreCount: p.minimumCpuCoreCount,
+            maximumCpuCoreCount: p.maximumCpuCoreCount,
+            minimumMemorySize: p.minimumMemorySize,
+            maximumMemorySize: p.maximumMemorySize,
+            cpuArchitecture: p.cpuArchitecture,
+            minimumGPUAmount: p.minimumGpuAmount,
+            maxResults: p.maxResults ?? 1600,
+            nextToken: p.nextToken,
+          }),
+        ),
+      );
+      const items: any[] = body?.instanceTypes?.instanceType ?? [];
+      return {
+        instanceTypes: items.map((t) => ({
+          instanceTypeId: String(t?.instanceTypeId ?? ""),
+          cpuCoreCount: t?.cpuCoreCount ?? null,
+          memorySize: t?.memorySize ?? null,
+          gpuAmount: t?.GPUAmount ?? t?.gpuAmount ?? null,
+          gpuSpec: t?.GPUSpec ?? t?.gpuSpec ?? null,
+          cpuArchitecture: t?.cpuArchitecture ?? null,
+        })),
+        nextToken: body?.nextToken ?? null,
+      };
+    },
+
+    async describeSpotAdvice(p) {
+      const body = await callSdk(() =>
+        sdkMethod(sdk, "describeSpotAdvice")(
+          new (sdkModelCtor(models, "DescribeSpotAdviceRequest"))({
+            regionId: p.regionId,
+            minCores: p.minCores,
+            minMemory: p.minMemory,
+            zoneId: p.zoneId,
+          }),
+        ),
+      );
+      const zones: any[] = body?.availableSpotZones?.availableSpotZone ?? [];
+      return {
+        zones: zones.map((z) => ({
+          zoneId: z?.zoneId ?? null,
+          resources: (z?.availableSpotResources?.availableSpotResource ?? []).map((r: any) => ({
+            instanceType: r?.instanceType ?? null,
+            interruptionRate: r?.interruptionRate ?? null,
+            interruptRateDesc: r?.interruptRateDesc ?? null,
+            averageSpotDiscount: r?.averageSpotDiscount ?? null,
+          })),
+        })),
+      };
+    },
+
+    async describeSpotPriceHistory(p) {
+      const body = await callSdk(() =>
+        sdkMethod(sdk, "describeSpotPriceHistory")(
+          new (sdkModelCtor(models, "DescribeSpotPriceHistoryRequest"))({
+            regionId: p.regionId,
+            instanceType: p.instanceType,
+            networkType: p.networkType,
+            OSType: p.osType,
+            startTime: p.startTime,
+            zoneId: p.zoneId,
+          }),
+        ),
+      );
+      const points: any[] = body?.spotPrices?.spotPriceType ?? [];
+      return {
+        currency: body?.currency ?? null,
+        prices: points.map((pt) => ({
+          zoneId: pt?.zoneId ?? null,
+          instanceType: pt?.instanceType ?? null,
+          spotPrice: pt?.spotPrice ?? null,
+          originPrice: pt?.originPrice ?? null,
+          timestamp: pt?.timestamp ?? null,
+        })),
+      };
+    },
+
+    async describeAvailableResource(p) {
+      const body = await callSdk(() =>
+        sdkMethod(sdk, "describeAvailableResource")(
+          new (sdkModelCtor(models, "DescribeAvailableResourceRequest"))({
+            regionId: p.regionId,
+            zoneId: p.zoneId,
+            destinationResource: p.destinationResource ?? "InstanceType",
+            instanceChargeType: p.instanceChargeType,
+            instanceType: p.instanceType,
+            spotStrategy: p.spotStrategy,
+          }),
+        ),
+      );
+      const zones: any[] = body?.availableZones?.availableZone ?? [];
+      return {
+        zones: zones.map((z) => ({
+          zoneId: z?.zoneId ?? null,
+          status: z?.status ?? null,
+          supportedResources: (z?.availableResources?.availableResource ?? []).flatMap(
+            (r: any) =>
+              (r?.supportedResources?.supportedResource ?? []).map((sr: any) => ({
+                value: sr?.value ?? null,
+                status: sr?.status ?? null,
+                statusCategory: sr?.statusCategory ?? null,
+              })),
+          ),
+        })),
+      };
+    },
+
+    async runInstances(p) {
+      const body = await callSdk(() =>
+        sdkMethod(sdk, "runInstances")(
+          new (sdkModelCtor(models, "RunInstancesRequest"))({
+            regionId: p.regionId,
+            zoneId: p.zoneId,
+            instanceType: p.instanceType,
+            imageId: p.imageId,
+            instanceChargeType: p.instanceChargeType,
+            spotStrategy: p.spotStrategy,
+            spotDuration: p.spotDuration,
+            // RunInstancesRequestSystemDisk.size is typed string by the SDK.
+            systemDisk: {
+              category: p.systemDisk.category,
+              size: String(p.systemDisk.size),
+              performanceLevel: p.systemDisk.performanceLevel,
+            },
+            internetChargeType: p.internetChargeType,
+            internetMaxBandwidthOut: p.internetMaxBandwidthOut,
+            securityGroupId: p.securityGroupId,
+            vSwitchId: p.vSwitchId,
+            keyPairName: p.keyPairName,
+            instanceName: p.instanceName,
+            autoReleaseTime: p.autoReleaseTime,
+            amount: p.amount,
+            clientToken: p.clientToken,
+            dryRun: p.dryRun,
+            userData: p.userData,
+            tag: p.tags.map((t) => ({ key: t.key, value: t.value })),
+          }),
+        ),
+      );
+      return {
+        instanceIds: (body?.instanceIdSets?.instanceIdSet ?? []) as string[],
+        requestId: body?.requestId ?? null,
+      };
+    },
+
+    async describeInstances(p) {
+      const body = await callSdk(() =>
+        sdkMethod(sdk, "describeInstances")(
+          new (sdkModelCtor(models, "DescribeInstancesRequest"))({
+            regionId: p.regionId,
+            // DescribeInstances InstanceIds is a JSON array string (docs/05-aliyun.md).
+            instanceIds: p.instanceIds ? JSON.stringify(p.instanceIds) : undefined,
+            tag: p.tagFilters?.map((t) => ({ key: t.key, value: t.value })),
+            maxResults: p.maxResults,
+            nextToken: p.nextToken,
+          }),
+        ),
+      );
+      const items: any[] = body?.instances?.instance ?? [];
+      return {
+        instances: items.map((i) => ({
+          instanceId: String(i?.instanceId ?? ""),
+          status: i?.status ?? null,
+          regionId: i?.regionId ?? null,
+          zoneId: i?.zoneId ?? null,
+          instanceType: i?.instanceType ?? null,
+          privateIpAddress: i?.vpcAttributes?.privateIpAddress?.ipAddress?.[0] ?? null,
+          publicIpAddress: i?.publicIpAddress?.ipAddress?.[0] ?? i?.eipAddress?.ipAddress ?? null,
+          vpcId: i?.vpcAttributes?.vpcId ?? null,
+          lockReasons: (i?.operationLocks?.lockReason ?? [])
+            .map((l: any) => String(l?.lockReason ?? ""))
+            .filter((r: string) => r !== ""),
+          tags: Object.fromEntries(
+            (i?.tags?.tag ?? []).map((t: any) => [String(t?.tagKey ?? ""), String(t?.tagValue ?? "")]),
+          ),
+          autoReleaseTime: i?.autoReleaseTime ?? null,
+          creationTime: i?.creationTime ?? null,
+          instanceChargeType: i?.instanceChargeType ?? null,
+          spotStrategy: i?.spotStrategy ?? null,
+        })),
+        nextToken: body?.nextToken ?? null,
+      };
+    },
+
+    async modifyInstanceAutoReleaseTime(p) {
+      await callSdk(() =>
+        sdkMethod(sdk, "modifyInstanceAutoReleaseTime")(
+          new (sdkModelCtor(models, "ModifyInstanceAutoReleaseTimeRequest"))({
+            regionId: p.regionId,
+            instanceId: p.instanceId,
+            autoReleaseTime: p.autoReleaseTime,
+          }),
+        ),
+      );
+    },
+
+    async deleteInstance(p) {
+      await callSdk(() =>
+        sdkMethod(sdk, "deleteInstance")(new (sdkModelCtor(models, "DeleteInstanceRequest"))({ instanceId: p.instanceId, force: p.force ?? true })),
+      );
+    },
+
+    async describeInstanceHistoryEvents(p) {
+      const body = await callSdk(() =>
+        sdkMethod(sdk, "describeInstanceHistoryEvents")(
+          new (sdkModelCtor(models, "DescribeInstanceHistoryEventsRequest"))({
+            regionId: p.regionId,
+            instanceId: p.instanceId,
+            instanceEventCycleStatus: p.instanceEventCycleStatus,
+            maxResults: p.maxResults,
+            nextToken: p.nextToken,
+          }),
+        ),
+      );
+      const items: any[] = body?.instanceSystemEventSet?.instanceSystemEventType ?? [];
+      return {
+        events: items.map((e) => ({
+          instanceId: e?.instanceId ?? null,
+          eventId: e?.eventId ?? null,
+          eventType: e?.eventType?.code ?? e?.eventType?.name ?? null,
+          eventCycleStatus: e?.eventCycleStatus?.code ?? e?.eventCycleStatus?.name ?? null,
+          eventPublishTime: e?.eventPublishTime ?? null,
+          notBefore: e?.notBefore ?? null,
+          reason: e?.reason ?? null,
+        })),
+        nextToken: body?.nextToken ?? null,
+      };
+    },
+
+    async describeVpcs(p) {
+      const body = await callSdk(() =>
+        sdkMethod(sdk, "describeVpcs")(new (sdkModelCtor(models, "DescribeVpcsRequest"))({ regionId: p.regionId, isDefault: p.isDefault })),
+      );
+      const items: any[] = body?.vpcs?.vpc ?? [];
+      return {
+        vpcs: items.map((v) => ({
+          vpcId: String(v?.vpcId ?? ""),
+          cidrBlock: v?.cidrBlock ?? null,
+          isDefault: v?.isDefault ?? null,
+          status: v?.status ?? null,
+        })),
+      };
+    },
+
+    async describeVSwitches(p) {
+      const body = await callSdk(() =>
+        sdkMethod(sdk, "describeVSwitches")(
+          new (sdkModelCtor(models, "DescribeVSwitchesRequest"))({ regionId: p.regionId, vpcId: p.vpcId, vSwitchId: p.vSwitchId }),
+        ),
+      );
+      const items: any[] = body?.vSwitches?.vSwitch ?? [];
+      return {
+        vSwitches: items.map((s) => ({
+          vSwitchId: String(s?.vSwitchId ?? ""),
+          vSwitchName: s?.vSwitchName ?? null,
+          zoneId: s?.zoneId ?? null,
+          cidrBlock: s?.cidrBlock ?? null,
+          status: s?.status ?? null,
+        })),
+      };
+    },
+
+    async describeSecurityGroups(p) {
+      const body = await callSdk(() =>
+        sdkMethod(sdk, "describeSecurityGroups")(
+          new (sdkModelCtor(models, "DescribeSecurityGroupsRequest"))({
+            regionId: p.regionId,
+            vpcId: p.vpcId,
+            securityGroupName: p.securityGroupName,
+            tag: p.tagFilters?.map((t) => ({ key: t.key, value: t.value })),
+          }),
+        ),
+      );
+      const items: any[] = body?.securityGroups?.securityGroup ?? [];
+      return {
+        securityGroups: items.map((g) => ({
+          securityGroupId: String(g?.securityGroupId ?? ""),
+          securityGroupName: g?.securityGroupName ?? null,
+        })),
+      };
+    },
+
+    async createSecurityGroup(p) {
+      const body = await callSdk(() =>
+        sdkMethod(sdk, "createSecurityGroup")(
+          new (sdkModelCtor(models, "CreateSecurityGroupRequest"))({
+            regionId: p.regionId,
+            vpcId: p.vpcId,
+            securityGroupName: p.securityGroupName,
+            description: p.description,
+            clientToken: p.clientToken,
+            tag: p.tags.map((t) => ({ key: t.key, value: t.value })),
+          }),
+        ),
+      );
+      return { securityGroupId: String(body?.securityGroupId ?? "") };
+    },
+
+    async describeSecurityGroupAttribute(p) {
+      const body = await callSdk(() =>
+        sdkMethod(sdk, "describeSecurityGroupAttribute")(
+          new (sdkModelCtor(models, "DescribeSecurityGroupAttributeRequest"))({
+            regionId: p.regionId,
+            securityGroupId: p.securityGroupId,
+            direction: p.direction,
+          }),
+        ),
+      );
+      const items: any[] = body?.permissions?.permission ?? [];
+      return {
+        permissions: items.map((r) => ({
+          ipProtocol: r?.ipProtocol ?? null,
+          portRange: r?.portRange ?? null,
+          sourceCidrIp: r?.sourceCidrIp ?? null,
+          description: r?.description ?? null,
+          direction: r?.direction ?? null,
+        })),
+      };
+    },
+
+    async authorizeSecurityGroup(p) {
+      await callSdk(() =>
+        sdkMethod(sdk, "authorizeSecurityGroup")(
+          new (sdkModelCtor(models, "AuthorizeSecurityGroupRequest"))({
+            regionId: p.regionId,
+            securityGroupId: p.securityGroupId,
+            ipProtocol: p.ipProtocol,
+            portRange: p.portRange,
+            sourceCidrIp: p.sourceCidrIp,
+            description: p.description,
+          }),
+        ),
+      );
+    },
+
+    async revokeSecurityGroup(p) {
+      await callSdk(() =>
+        sdkMethod(sdk, "revokeSecurityGroup")(
+          new (sdkModelCtor(models, "RevokeSecurityGroupRequest"))({
+            regionId: p.regionId,
+            securityGroupId: p.securityGroupId,
+            ipProtocol: p.ipProtocol,
+            portRange: p.portRange,
+            sourceCidrIp: p.sourceCidrIp,
+          }),
+        ),
+      );
+    },
+
+    async describeKeyPairs(p) {
+      const body = await callSdk(() =>
+        sdkMethod(sdk, "describeKeyPairs")(new (sdkModelCtor(models, "DescribeKeyPairsRequest"))({ regionId: p.regionId, keyPairName: p.keyPairName })),
+      );
+      const items: any[] = body?.keyPairs?.keyPair ?? [];
+      return { keyPairs: items.map((k) => ({ keyPairName: String(k?.keyPairName ?? "") })) };
+    },
+
+    async importKeyPair(p) {
+      await callSdk(() =>
+        sdkMethod(sdk, "importKeyPair")(
+          new (sdkModelCtor(models, "ImportKeyPairRequest"))({
+            regionId: p.regionId,
+            keyPairName: p.keyPairName,
+            publicKeyBody: p.publicKeyBody,
+            tag: p.tags.map((t) => ({ key: t.key, value: t.value })),
+          }),
+        ),
+      );
+    },
+  };
+}
+
+export function wrapVpcClient(sdk: SdkClient, models: SdkModels): VpcClientLike {
+  return {
+    async createVSwitch(p) {
+      const body = await callSdk(() =>
+        sdkMethod(sdk, "createVSwitch")(
+          new (sdkModelCtor(models, "CreateVSwitchRequest"))({
+            regionId: p.regionId,
+            zoneId: p.zoneId,
+            vpcId: p.vpcId,
+            cidrBlock: p.cidrBlock,
+            vSwitchName: p.vSwitchName,
+            description: p.description,
+            clientToken: p.clientToken,
+            tag: p.tags.map((t) => ({ key: t.key, value: t.value })),
+          }),
+        ),
+      );
+      return { vSwitchId: String(body?.vSwitchId ?? "") };
+    },
+  };
+}

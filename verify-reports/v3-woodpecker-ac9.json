@@ -1,0 +1,134 @@
+{
+  "verification": "V3-woodpecker-AC9",
+  "at": "2026-09-20T07:24:47Z",
+  "agent_image": "woodpeckerci/woodpecker-agent@sha256:614d4d0fbd119c21e0d42a0dd3bd992e952c78c87251936b78ea1f7eda3e046b",
+  "pass": 7,
+  "fail": 0,
+  "assertions": [
+    {
+      "at": "2026-09-20T07:24:07Z",
+      "event": "stack up: cp + pool agent + scaler"
+    },
+    {
+      "at": "2026-09-20T07:24:07Z",
+      "event": "pipeline triggered via git push"
+    },
+    {
+      "at": "2026-09-20T07:24:07Z",
+      "event": "pipeline #9 finished: success (woodpecker agents seen: ecf-wp-8079c704,ecf-wp-22bef130,ecf-wp-5599e891)"
+    },
+    {
+      "at": "2026-09-20T07:24:11Z",
+      "event": "lease acquired: lease-babad487-ceb1-4d47-9a26-d3bb25ff8622 agent=ecf-wp-fd22ec68 state=Bound"
+    },
+    {
+      "at": "2026-09-20T07:24:45Z",
+      "event": "lease released after idle timeout"
+    },
+    {
+      "assert": "queue showed pending work",
+      "pass": true,
+      "detail": "peak pending=1"
+    },
+    {
+      "assert": "scaler acquired an agent lease",
+      "pass": true,
+      "detail": "lease=lease-babad487-ceb1-4d47-9a26-d3bb25ff8622"
+    },
+    {
+      "assert": "workflow ran and succeeded (agent pulled it)",
+      "pass": true,
+      "detail": "pipeline status=success"
+    },
+    {
+      "assert": "woodpecker saw the ECF-bootstrapped agent",
+      "pass": true,
+      "detail": "agents=[{\"name\":\"ecf-wp-8079c704\",\"last_contact\":1789887901},{\"name\":\"ecf-wp-22bef130\",\"last_contact\":1789888417},{\"name\":\"ecf-wp-5599e891\",\"last_contact\":1789888931},{\"name\":\"ecf-wp-fd22ec68\",\"last_contact\":1789889083}]"
+    },
+    {
+      "assert": "lease released after idle timeout",
+      "pass": true,
+      "detail": "live woodpecker leases after: []"
+    },
+    {
+      "assert": "pool capacity fully returned",
+      "pass": true,
+      "detail": "pool={\"cpu_allocated\":0,\"memory_gib_allocated\":0,\"status\":\"online\"}"
+    },
+    {
+      "assert": "platform cleanup removed agent containers",
+      "pass": true,
+      "detail": "before=1 after=0"
+    }
+  ],
+  "last_pipeline": {
+    "id": 9,
+    "number": 9,
+    "author": "ecf",
+    "parent": 0,
+    "event": "push",
+    "status": "success",
+    "errors": [
+      {
+        "type": "bad_habit",
+        "message": "Set an event filter for all steps or the entire workflow on all items of the `when` block",
+        "is_warning": true,
+        "data": {
+          "docs": "https://woodpecker-ci.org/docs/usage/linter#event-filter-for-all-steps",
+          "field": "steps.hello",
+          "file": "woodpecker"
+        }
+      }
+    ],
+    "created": 1789888497,
+    "updated": 1789888503,
+    "started": 1789888500,
+    "finished": 1789888503,
+    "deploy_to": "",
+    "deploy_task": "",
+    "commit": "fd9073f3896e38ed568e5ab70905814d46f7fc95",
+    "branch": "main",
+    "ref": "refs/heads/main",
+    "refspec": "",
+    "title": "",
+    "message": "trigger AC9 1789888493\n",
+    "timestamp": 1789888497,
+    "sender": "ecf",
+    "author_avatar": "http://172.17.0.1:3000/avatars/9a090622a4886209463483b8eb3a79f9",
+    "author_email": "ecf@noreply.172.17.0.1",
+    "forge_url": "http://172.17.0.1:3000/ecf/demo/commit/fd9073f3896e38ed568e5ab70905814d46f7fc95",
+    "reviewed_by": "",
+    "reviewed": 0
+  },
+  "woodpecker_leases_final": [
+    {
+      "lease_id": "lease-babad487-ceb1-4d47-9a26-d3bb25ff8622",
+      "state": "Released",
+      "purpose": "woodpecker"
+    }
+  ],
+  "pool_after": {
+    "cpu_allocated": 0,
+    "memory_gib_allocated": 0,
+    "status": "online"
+  },
+  "woodpecker_agents": [
+    {
+      "name": "ecf-wp-8079c704",
+      "last_contact": 1789887901
+    },
+    {
+      "name": "ecf-wp-22bef130",
+      "last_contact": 1789888417
+    },
+    {
+      "name": "ecf-wp-5599e891",
+      "last_contact": 1789888931
+    },
+    {
+      "name": "ecf-wp-fd22ec68",
+      "last_contact": 1789889083
+    }
+  ],
+  "scaler_audit_tail": "[ecf] woodpecker autoscaler starting\n  woodpecker:    http://localhost:8000\n  control plane: http://127.0.0.1:8787\n  agent image:   woodpeckerci/woodpecker-agent@sha256:614d4d0fbd119c21e0d42a0dd3bd992e952c78c87251936b78ea1f7eda3e046b\n  agents:        min=0 max=2 idle_timeout=30s tick=2000ms\nPress Ctrl+C to stop.\n[audit 2026-09-20T07:24:05Z] desired=0 current=0 reasons=[\"queue pending=0 running=0 waitingOnDeps=0 -> desired 0 (raw 0, clamp [0, 2])\",\"current 0 = counted leases 0 + in-flight 0; deficit 0; surplus 0\"] queue(pending=0,running=0)\n[audit 2026-09-20T07:24:07Z] desired=0 current=0 reasons=[\"queue pending=0 running=0 waitingOnDeps=0 -> desired 0 (raw 0, clamp [0, 2])\",\"current 0 = counted leases 0 + in-flight 0; deficit 0; surplus 0\"] queue(pending=0,running=0)\n[audit 2026-09-20T07:24:09Z] desired=0 current=0 reasons=[\"queue pending=0 running=0 waitingOnDeps=0 -> desired 0 (raw 0, clamp [0, 2])\",\"current 0 = counted leases 0 + in-flight 0; deficit 0; surplus 0\"] queue(pending=0,running=0)\n[audit 2026-09-20T07:24:11Z] desired=1 current=0 deficit=1 in_flight=1 acquired=[\"ecf-wp-fd22ec68:lease-babad487-ceb1-4d47-9a26-d3bb25ff8622\"] reasons=[\"queue pending=1 running=0 waitingOnDeps=0 -> desired 1 (raw 1, clamp [0, 2])\",\"current 0 = counted leases 0 + in-flight 0; deficit 1; surplus 0\",\"acquire 1 lease(s)\",\"acquired lease lease-babad487-ceb1-4d47-9a26-d3bb25ff8622 for agent ecf-wp-fd22ec68 (key wp:2026092007:d8715dff995d3e04)\"] queue(pending=1,running=0)\n[audit 2026-09-20T07:24:13Z] desired=1 current=1 reasons=[\"queue pending=0 running=1 waitingOnDeps=0 -> desired 1 (raw 1, clamp [0, 2])\",\"current 1 = counted leases 1 + in-flight 0; deficit 0; surplus 0\"] queue(pending=0,running=1)\n[audit 2026-09-20T07:24:15Z] desired=1 current=1 reasons=[\"queue pending=0 running=1 waitingOnDeps=0 -> desired 1 (raw 1, clamp [0, 2])\",\"current 1 = counted leases 1 + in-flight 0; deficit 0; surplus 0\"] queue(pending=0,running=1)\n[audit 2026-09-20T07:24:17Z] desired=0 current=1 surplus=1 reasons=[\"queue pending=0 running=0 waitingOnDeps=0 -> desired 0 (raw 0, clamp [0, 2])\",\"current 1 = counted leases 1 + in-flight 0; deficit 0; surplus 1\",\"surplus 1 not force-released: only idle-expired leases are eligible (M7 idle-timeout release)\"] queue(pending=0,running=0)\n[audit 2026-09-20T07:24:19Z] desired=0 current=1 surplus=1 reasons=[\"queue pending=0 running=0 waitingOnDeps=0 -> desired 0 (raw 0, clamp [0, 2])\",\"current 1 = counted leases 1 + in-flight 0; deficit 0; surplus 1\",\"surplus 1 not force-released: only idle-expired leases are eligible (M7 idle-timeout release)\"] queue(pending=0,running=0)\n[audit 2026-09-20T07:24:21Z] desired=0 current=1 surplus=1 reasons=[\"queue pending=0 running=0 waitingOnDeps=0 -> desired 0 (raw 0, clamp [0, 2])\",\"current 1 = counted leases 1 + in-flight 0; deficit 0; surplus 1\",\"surplus 1 not force-released: only idle-expired leases are eligible (M7 idle-timeout release)\"] queue(pending=0,running=0)\n[audit 2026-09-20T07:24:24Z] desired=0 current=1 surplus=1 reasons=[\"queue pending=0 running=0 waitingOnDeps=0 -> desired 0 (raw 0, clamp [0, 2])\",\"current 1 = counted leases 1 + in-flight 0; deficit 0; surplus 1\",\"surplus 1 not force-released: only idle-expired leases are eligible (M7 idle-timeout release)\"] queue(pending=0,running=0)\n[audit 2026-09-20T07:24:26Z] desired=0 current=1 surplus=1 reasons=[\"queue pending=0 running=0 waitingOnDeps=0 -> desired 0 (raw 0, clamp [0, 2])\",\"current 1 = counted leases 1 + in-flight 0; deficit 0; surplus 1\",\"surplus 1 not force-released: only idle-expired leases are eligible (M7 idle-timeout release)\"] queue(pending=0,running=0)\n[audit 2026-09-20T07:24:28Z] desired=0 current=1 surplus=1 reasons=[\"queue pending=0 running=0 waitingOnDeps=0 -> desired 0 (raw 0, clamp [0, 2])\",\"current 1 = counted leases 1 + in-flight 0; deficit 0; surplus 1\",\"surplus 1 not force-released: only idle-expired leases are eligible (M7 idle-timeout release)\"] queue(pending=0,running=0)\n[audit 2026-09-20T07:24:30Z] desired=0 current=1 surplus=1 reasons=[\"queue pending=0 running=0 waitingOnDeps=0 -> desired 0 (raw 0, clamp [0, 2])\",\"current 1 = counted leases 1 + in-flight 0; deficit 0; surplus 1\",\"surplus 1 not force-released: only idle-expired leases are eligible (M7 idle-timeout release)\"] queue(pending=0,running=0)\n[audit 2026-09-20T07:24:32Z] desired=0 current=1 surplus=1 reasons=[\"queue pending=0 running=0 waitingOnDeps=0 -> desired 0 (raw 0, clamp [0, 2])\",\"current 1 = counted leases 1 + in-flight 0; deficit 0; surplus 1\",\"surplus 1 not force-released: only idle-expired leases are eligible (M7 idle-timeout release)\"] queue(pending=0,running=0)\n[audit 2026-09-20T07:24:34Z] desired=0 current=1 surplus=1 reasons=[\"queue pending=0 running=0 waitingOnDeps=0 -> desired 0 (raw 0, clamp [0, 2])\",\"current 1 = counted leases 1 + in-flight 0; deficit 0; surplus 1\",\"surplus 1 not force-released: only idle-expired leases are eligible (M7 idle-timeout release)\"] queue(pending=0,running=0)\n[audit 2026-09-20T07:24:36Z] desired=0 current=1 surplus=1 reasons=[\"queue pending=0 running=0 waitingOnDeps=0 -> desired 0 (raw 0, clamp [0, 2])\",\"current 1 = counted leases 1 + in-flight 0; deficit 0; surplus 1\",\"surplus 1 not force-released: only idle-expired leases are eligible (M7 idle-timeout release)\"] queue(pending=0,running=0)\n[audit 2026-09-20T07:24:38Z] desired=0 current=1 surplus=1 reasons=[\"queue pending=0 running=0 waitingOnDeps=0 -> desired 0 (raw 0, clamp [0, 2])\",\"current 1 = counted leases 1 + in-flight 0; deficit 0; surplus 1\",\"surplus 1 not force-released: only idle-expired leases are eligible (M7 idle-timeout release)\"] queue(pending=0,running=0)\n[audit 2026-09-20T07:24:40Z] desired=0 current=1 surplus=1 reasons=[\"queue pending=0 running=0 waitingOnDeps=0 -> desired 0 (raw 0, clamp [0, 2])\",\"current 1 = counted leases 1 + in-flight 0; deficit 0; surplus 1\",\"surplus 1 not force-released: only idle-expired leases are eligible (M7 idle-timeout release)\"] queue(pending=0,running=0)\n[audit 2026-09-20T07:24:42Z] desired=0 current=1 surplus=1 reasons=[\"queue pending=0 running=0 waitingOnDeps=0 -> desired 0 (raw 0, clamp [0, 2])\",\"current 1 = counted leases 1 + in-flight 0; deficit 0; surplus 1\",\"surplus 1 not force-released: only idle-expired leases are eligible (M7 idle-timeout release)\"] queue(pending=0,running=0)\n[audit 2026-09-20T07:24:44Z] desired=0 current=1 surplus=1 released=[\"lease-babad487-ceb1-4d47-9a26-d3bb25ff8622\"] reasons=[\"queue pending=0 running=0 waitingOnDeps=0 -> desired 0 (raw 0, clamp [0, 2])\",\"current 1 = counted leases 1 + in-flight 0; deficit 0; surplus 1\",\"release 1 idle-expired lease(s): lease-babad487-ceb1-4d47-9a26-d3bb25ff8622\"] queue(pending=0,running=0)\n[audit 2026-09-20T07:24:46Z] desired=0 current=0 reasons=[\"queue pending=0 running=0 waitingOnDeps=0 -> desired 0 (raw 0, clamp [0, 2])\",\"current 0 = counted leases 0 + in-flight 0; deficit 0; surplus 0\"] queue(pending=0,running=0)"
+}

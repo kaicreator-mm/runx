@@ -1,0 +1,21 @@
+/**
+ * @ecf/contracts — M0 Contract v0 (PRD §21 M0).
+ *
+ * Implemented but not yet permanently frozen; will be marked v1 after the
+ * vertical slice lands. Everything shared between packages lives here:
+ * schemas (zod), types, pure domain helpers and cross-package interfaces.
+ */
+export * from "./common.ts";
+export * from "./compute.ts";
+export * from "./lease.ts";
+export * from "./provider.ts";
+export * from "./runtime.ts";
+export * from "./network.ts";
+export * from "./io.ts";
+export * from "./cost.ts";
+export * from "./job.ts";
+export * from "./placement.ts";
+export * from "./catalog.ts";
+export * from "./pool.ts";
+export * from "./agent.ts";
+export * from "./engine.ts";

@@ -1,0 +1,513 @@
+/**
+ * Woodpecker integration (§14, §21 M7, AC9) — control-plane side of the
+ * autoscaler contract.
+ *
+ * A lease corresponds to a woodpecker AGENT, never to a single workflow:
+ * desired agents = N → ECF leases = N → agent pulls matching workflows →
+ * idle timeout → release.
+ *
+ * The wire schemas below LOCALLY MIRROR packages/woodpecker/src/types.ts +
+ * bootstrap.ts (CONVENTIONS rule 4: cross-package imports only from
+ * @ecf/contracts — the woodpecker package must not be imported). Keep them in
+ * sync with the autoscaler's ECF_LEASE_ENDPOINTS contract:
+ *   GET  /v1/woodpecker/leases?purpose=woodpecker → AgentLeaseInfo[] (bare array)
+ *   POST /v1/woodpecker/leases (AcquireAgentLeaseRequest) → {lease_id}
+ *   POST /v1/leases/:lease_id/release {reason} → 2xx (404 counts as success)
+ */
+import { z } from "zod";
+import {
+  ComputeRequirementSchema,
+  DEFAULT_EGRESS_CLASS,
+  EcfError,
+  EgressClassSchema,
+  IsolationSchema,
+  JobSpecSchema,
+  OciDigestSchema,
+  ResourceClassSchema,
+  canTransitionJob,
+  isTerminalJobState,
+  isolationSatisfies,
+  nodeHasCapacity,
+  offerSatisfies,
+  rankOffers,
+} from "@ecf/contracts";
+import type { Billing, ComputeRequirement, EgressClass, Isolation, OfferEngine, Timestamp } from "@ecf/contracts";
+import { NodeImageRegistry, defaultClock } from "./config.ts";
+import type { Clock, ControlPlaneConfig } from "./config.ts";
+import type { JobService } from "./jobs.ts";
+import { buildLaunchSpec, launchTtlMinutes } from "./launch.ts";
+import type { LeaseManager } from "./leases.ts";
+import { PoolManager } from "./pool.ts";
+import type { Store } from "./store/sqlite.ts";
+
+// ---------------------------------------------------------------------------
+// Wire-shape mirrors (see packages/woodpecker/src/types.ts, bootstrap.ts)
+// ---------------------------------------------------------------------------
+
+export const BootstrapSpecSchema = z.object({
+  /** Woodpecker server URL the agent connects to (WOODPECKER_SERVER). */
+  woodpecker_server: z.string().min(1),
+  /** Per-lease agent token (P9/§16.2: never long-lived cloud credentials). */
+  agent_token: z.string().min(1),
+  agent_name: z.string().min(1),
+  /** Image reference WITHOUT digest. */
+  agent_image: z.string().min(1),
+  /** OCI sha256 digest pinning agent_image (G3 — unpinned refs are refused). */
+  agent_image_digest: OciDigestSchema,
+  egress_class: EgressClassSchema.default(DEFAULT_EGRESS_CLASS),
+  env: z.record(z.string(), z.string()).default({}),
+});
+export type BootstrapSpec = z.infer<typeof BootstrapSpecSchema>;
+
+export const LeasePurposeSchema = z.literal("woodpecker");
+export type LeasePurpose = z.infer<typeof LeasePurposeSchema>;
+
+export const AcquireAgentLeaseRequestSchema = z.object({
+  idempotency_key: z.string().min(1),
+  agent_name: z.string().min(1),
+  cpu: z.number().int().min(1),
+  memory_gib: z.number().positive(),
+  /** Lease TTL in seconds (§17 deadman). */
+  max_seconds: z.number().int().positive(),
+  interruptible: z.boolean().default(true),
+  isolation: IsolationSchema.nullish(),
+  purpose: LeasePurposeSchema,
+  bootstrap: BootstrapSpecSchema,
+});
+export type AcquireAgentLeaseRequest = z.infer<typeof AcquireAgentLeaseRequestSchema>;
+
+/** Lease states visible to the autoscaler (contracts LeaseState minus internal "Requested"). */
+export const AgentLeaseStateSchema = z.enum([
+  "Acquiring",
+  "Bound",
+  "Active",
+  "Releasing",
+  "Released",
+  "Failed",
+  "Lost",
+  "Interrupted",
+]);
+export type AgentLeaseState = z.infer<typeof AgentLeaseStateSchema>;
+
+export const AgentLeaseInfoSchema = z.object({
+  lease_id: z.string().min(1),
+  state: AgentLeaseStateSchema,
+  idle_since: z.iso.datetime().nullish(),
+  created_at: z.iso.datetime(),
+  agent_name: z.string().nullish(),
+  resource_class: ResourceClassSchema,
+});
+export type AgentLeaseInfo = z.infer<typeof AgentLeaseInfoSchema>;
+
+export const ReleaseLeaseBodySchema = z.object({
+  reason: z.string().max(512).optional(),
+}).prefault({});
+export type ReleaseLeaseBody = z.infer<typeof ReleaseLeaseBodySchema>;
+
+// ---------------------------------------------------------------------------
+// Pool launcher command (fixed-pool path, §8.1)
+// ---------------------------------------------------------------------------
+
+/** POSIX single-quote escaping for shell -e values. */
+function shQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * The container-run one-liner for the internal launcher job: starts the
+ * digest-pinned woodpecker-agent detached on the pool node. G3: refuses
+ * unpinned images (the schema already requires a digest — belt and braces).
+ *
+ * The agent gets the docker socket mounted: woodpecker-agent runs pipeline
+ * steps as sibling containers and cannot function without it. §16.4 note —
+ * the socket ban applies to USER job containers; this launcher job is
+ * platform infrastructure running in the pool's single trust domain (§16.5).
+ */
+export function renderWoodpeckerPoolCommand(bp: BootstrapSpec): string {
+  if (!bp.agent_image_digest) {
+    throw new EcfError("validation", "woodpecker bootstrap image must be pinned by digest (G3)");
+  }
+  const parts = [
+    "docker run -d --rm",
+    `--name ${shQuote(bp.agent_name)}`,
+    "-v /var/run/docker.sock:/var/run/docker.sock",
+    `-e WOODPECKER_SERVER=${shQuote(bp.woodpecker_server)}`,
+    // Woodpecker 3.x agents authenticate via WOODPECKER_AGENT_SECRET (gRPC
+    // token flag); 2.x used WOODPECKER_AGENT_TOKEN — set both (live-verified).
+    `-e WOODPECKER_AGENT_SECRET=${shQuote(bp.agent_token)}`,
+    `-e WOODPECKER_AGENT_TOKEN=${shQuote(bp.agent_token)}`,
+    `-e WOODPECKER_HOSTNAME=${shQuote(bp.agent_name)}`,
+  ];
+  for (const [key, value] of Object.entries(bp.env)) {
+    parts.push(`-e ${key}=${shQuote(value)}`);
+  }
+  parts.push(shQuote(`${bp.agent_image}@${bp.agent_image_digest}`));
+  parts.push("agent");
+  return parts.join(" ");
+}
+
+// ---------------------------------------------------------------------------
+// Service
+// ---------------------------------------------------------------------------
+
+export interface WoodpeckerServiceDeps {
+  store: Store;
+  jobs: JobService;
+  leases: LeaseManager;
+  pool: PoolManager;
+  offerEngine: OfferEngine;
+  config: ControlPlaneConfig;
+  nodeImages?: NodeImageRegistry;
+  clock?: Clock;
+  /** Signs the bootstrap agent token in elastic user_data (§16). */
+  agentTokenSigner?: (leaseId: string, epoch: number) => string;
+}
+
+export interface AcquireAgentLeaseResult {
+  lease_id: string;
+  /** True when an existing live lease was replayed for the idempotency_key (AC8). */
+  deduped: boolean;
+  via: "fixed_pool" | "elastic";
+}
+
+export interface ReleaseLeaseResult {
+  released: boolean;
+  already_released: boolean;
+}
+
+export const WOODPECKER_TENANT = "woodpecker";
+
+export class WoodpeckerService {
+  private readonly store: Store;
+  private readonly jobs: JobService;
+  private readonly leases: LeaseManager;
+  private readonly pool: PoolManager;
+  private readonly offerEngine: OfferEngine;
+  private readonly config: ControlPlaneConfig;
+  private readonly nodeImages: NodeImageRegistry;
+  private readonly clock: Clock;
+  private readonly agentTokenSigner: ((leaseId: string, epoch: number) => string) | undefined;
+
+  constructor(deps: WoodpeckerServiceDeps) {
+    this.store = deps.store;
+    this.jobs = deps.jobs;
+    this.leases = deps.leases;
+    this.pool = deps.pool;
+    this.offerEngine = deps.offerEngine;
+    this.config = deps.config;
+    this.nodeImages = deps.nodeImages ?? new NodeImageRegistry(deps.config.nodeImages, deps.config.activeNodeImageRevision);
+    this.clock = deps.clock ?? defaultClock;
+    this.agentTokenSigner = deps.agentTokenSigner;
+  }
+
+  /**
+   * Acquire an AGENT lease (§14). Idempotent by idempotency_key (§17.1/AC8):
+   * the scaler retries with identical keys across restarts and must never get
+   * a second resource. Pool-first (P4); elastic burst when the pool is full.
+   * Placement failure throws EcfError("no_capacity") — no dangling lease is
+   * left behind (failed candidates are released before the error surfaces).
+   */
+  async acquire(req: AcquireAgentLeaseRequest): Promise<AcquireAgentLeaseResult> {
+    const existing = this.store.findLiveLeaseByIdempotencyKey(req.idempotency_key, "woodpecker");
+    if (existing) {
+      return {
+        lease_id: existing.lease_id,
+        deduped: true,
+        via: existing.resource_class === "fixed_pool" ? "fixed_pool" : "elastic",
+      };
+    }
+
+    const isolation: Isolation = req.isolation ?? "vm_or_trusted_pool";
+    const pooled = this.acquireFromPool(req, isolation);
+    if (pooled) return { lease_id: pooled, deduped: false, via: "fixed_pool" };
+
+    if (!this.config.woodpeckerElasticBurst) {
+      throw new EcfError("no_capacity", "no fixed pool capacity for woodpecker agent and elastic burst disabled");
+    }
+    const leaseId = await this.acquireElastic(req, isolation);
+    return { lease_id: leaseId, deduped: false, via: "elastic" };
+  }
+
+  /**
+   * Release any lease idempotently (§17.6): cancels the linked internal job,
+   * gives pool capacity back, and finalizes the lease (elastic leases go
+   * through LeaseManager.release → provider). Unknown leases throw
+   * not_found → 404, which the scaler client treats as success.
+   */
+  async release(leaseId: string, reason: string): Promise<ReleaseLeaseResult> {
+    const lease = this.store.getLease(leaseId);
+    if (!lease) throw new EcfError("not_found", `lease not found: ${leaseId}`);
+    if (lease.state === "Released") return { released: true, already_released: true };
+
+    // Linked jobs: woodpecker launcher job (side table) + any job bound to the lease.
+    const wp = this.store.getWoodpeckerLease(leaseId);
+    const linked = new Set<string>();
+    if (wp?.job_id) linked.add(wp.job_id);
+    for (const job of this.store.listJobsByLease(leaseId)) linked.add(job.job_id);
+    for (const jobId of linked) this.cancelLinkedJob(jobId, reason);
+
+    // Pool capacity: the side table carries the allocation ledger amounts.
+    if (wp?.node_id && lease.resource_class === "fixed_pool") {
+      this.pool.release(wp.node_id, wp.cpu, wp.memory_gib);
+    }
+
+    await this.leases.release(leaseId); // idempotent; fixed_pool finalizes locally
+    return { released: true, already_released: false };
+  }
+
+  /** Lease list for the autoscaler — bare AgentLeaseInfo[] (§14 desired-count math). */
+  list(purpose: LeasePurpose = "woodpecker"): AgentLeaseInfo[] {
+    const extras = new Map(this.store.listWoodpeckerLeases().map((row) => [row.lease_id, row]));
+    const out: AgentLeaseInfo[] = [];
+    for (const lease of this.store.listLeases({ purpose })) {
+      // "Requested" is control-plane-internal (pre write-ahead walk) and not
+      // part of the autoscaler's state enum — such rows are transient.
+      if (lease.state === "Requested") continue;
+      const agent = this.store.findAgentByLease(lease.lease_id);
+      out.push(
+        AgentLeaseInfoSchema.parse({
+          lease_id: lease.lease_id,
+          state: lease.state as AgentLeaseState,
+          // Projected from heartbeats of a DEDICATED agent bound to this lease
+          // (elastic VMs); pool nodes share their agent → null, and the
+          // scaler falls back to Woodpecker last_contact.
+          idle_since: agent?.idle_since ?? null,
+          created_at: lease.created_at,
+          agent_name: extras.get(lease.lease_id)?.agent_name ?? null,
+          resource_class: lease.resource_class,
+        }),
+      );
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Pool path (§8.1, P4 fixed-first)
+  // ---------------------------------------------------------------------------
+
+  private acquireFromPool(req: AcquireAgentLeaseRequest, isolation: Isolation): string | null {
+    const candidates = this.pool
+      .list()
+      .filter((n) => n.status === "online")
+      .filter((n) => nodeHasCapacity(n, req.cpu, req.memory_gib, "x86_64"))
+      .filter((n) => isolationSatisfies(isolation, n.isolation))
+      .filter((n) => n.region == null || n.region === this.config.homeRegion)
+      .sort(PoolManager.byLeastUtilized);
+
+    for (const node of candidates) {
+      if (!this.pool.allocate(node.node_id, req.cpu, req.memory_gib)) continue; // lost the race
+      const region = node.region ?? this.config.homeRegion;
+      let leaseId: string;
+      try {
+        // §14 agent lease on pool capacity: no provider API is involved, so
+        // enforcement is local_reaper and TTL comes from max_seconds.
+        const lease = this.leases.createWriteAhead({
+          provider: "fixed_pool",
+          resource_class: "fixed_pool",
+          enforcement: "local_reaper",
+          billing: "fixed",
+          isolation: "trusted_pool",
+          interruptible: req.interruptible,
+          ttl_seconds: req.max_seconds,
+          tenant: WOODPECKER_TENANT,
+          idempotency_key: req.idempotency_key,
+          purpose: "woodpecker",
+          region,
+          zone: node.zone ?? null,
+          resource_id: node.node_id,
+        });
+        const bound = this.leases.bindFixedPool(lease.lease_id, { resource_id: node.node_id, region, zone: node.zone ?? null });
+        leaseId = bound.lease_id;
+
+        // Internal launcher job: flows through the normal assignment path so
+        // the pool node's agent starts the woodpecker container (§14).
+        const { job } = this.jobs.submit(this.buildLauncherJobSpec(req, leaseId));
+        this.jobs.transition(job.job_id, "Placing");
+        this.jobs.transition(job.job_id, "Acquiring");
+        this.store.insertAssignment({ lease_id: node.node_id, job_id: job.job_id, issued_at: this.clock(), delivered: false });
+
+        this.store.insertWoodpeckerLease({
+          lease_id: leaseId,
+          agent_name: req.agent_name,
+          job_id: job.job_id,
+          node_id: node.node_id,
+          cpu: req.cpu,
+          memory_gib: req.memory_gib,
+          bootstrap: req.bootstrap,
+          created_at: this.clock(),
+        });
+        return leaseId;
+      } catch (err) {
+        this.pool.release(node.node_id, req.cpu, req.memory_gib); // never leak the allocation
+        throw err;
+      }
+    }
+    return null;
+  }
+
+  private buildLauncherJobSpec(req: AcquireAgentLeaseRequest, leaseId: string) {
+    // G3: refuse unpinned bootstrap images even if a caller bypassed the schema.
+    if (!req.bootstrap.agent_image_digest) {
+      throw new EcfError("validation", "woodpecker bootstrap image must be pinned by digest (G3)");
+    }
+    return JobSpecSchema.parse({
+      job: {
+        // Keyed per lease so a re-acquire after lease death creates a fresh job.
+        idempotency_key: `wp:${req.idempotency_key}:${leaseId}`,
+        tenant: WOODPECKER_TENANT,
+        source: "woodpecker",
+      },
+      compute: {
+        cpu: req.cpu,
+        memory_gib: req.memory_gib,
+        max_seconds: req.max_seconds,
+        interruptible: req.interruptible,
+        isolation: "trusted_pool",
+        arch: "x86_64",
+        regions: [this.config.homeRegion],
+        billing: ["fixed"],
+      },
+      // Runtime = the pinned agent image unless config provides a dedicated
+      // woodpecker runtime revision.
+      runtime: this.config.woodpeckerRuntime ?? {
+        image: req.bootstrap.agent_image,
+        digest: req.bootstrap.agent_image_digest,
+      },
+      storage: {},
+      network: { egress_class: req.bootstrap.egress_class },
+      execution: {
+        command: ["/bin/sh", "-c", renderWoodpeckerPoolCommand(req.bootstrap)],
+        timeout_seconds: req.max_seconds,
+        side_effects: "none", // launcher is idempotent: docker run -d --rm
+        env: {},
+      },
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Elastic burst path (§14 "Fixed Pool -> Aliyun Burst", AC9)
+  // ---------------------------------------------------------------------------
+
+  private async acquireElastic(req: AcquireAgentLeaseRequest, isolation: Isolation): Promise<string> {
+    const stages: Billing[][] = [];
+    if (req.interruptible) stages.push(["spot"]);
+    if (this.config.allowOnDemandFallback) stages.push(["on_demand"]);
+    if (stages.length === 0) {
+      throw new EcfError(
+        "no_capacity",
+        `no fixed pool capacity and no elastic stage available (interruptible=${String(req.interruptible)}, allowOnDemandFallback=${String(this.config.allowOnDemandFallback)})`,
+      );
+    }
+
+    const baseReq: ComputeRequirement = ComputeRequirementSchema.parse({
+      cpu: req.cpu,
+      memory_gib: req.memory_gib,
+      max_seconds: req.max_seconds,
+      interruptible: req.interruptible,
+      isolation,
+      arch: "x86_64",
+      regions: [this.config.homeRegion],
+      capabilities: [],
+    });
+
+    const failures: string[] = [];
+    for (const billing of stages) {
+      const stageReq: ComputeRequirement = { ...baseReq, billing };
+      let offers;
+      try {
+        offers = await this.offerEngine.collectOffers(stageReq);
+      } catch (err) {
+        failures.push(`collectOffers: ${err instanceof Error ? err.message : String(err)}`);
+        continue;
+      }
+      for (const est of rankOffers(offers, stageReq, this.config.costSettings, offerSatisfies)) {
+        const offer = est.offer;
+        try {
+          if (!(await this.offerEngine.checkStock(offer))) {
+            failures.push(`${offer.offer_id}: out of stock`);
+            continue;
+          }
+        } catch (err) {
+          failures.push(`${offer.offer_id}: stock check failed: ${err instanceof Error ? err.message : String(err)}`);
+          continue;
+        }
+
+        const ttlMinutes = launchTtlMinutes(baseReq, this.config);
+        const lease = this.leases.createWriteAhead({
+          provider: offer.provider,
+          account: offer.account,
+          resource_class: "elastic",
+          isolation: "vm",
+          enforcement: "both",
+          billing: offer.billing,
+          interruptible: req.interruptible,
+          ttl_seconds: ttlMinutes * 60,
+          tenant: WOODPECKER_TENANT,
+          offer,
+          node_image: this.nodeImages.refFor(offer.provider, offer.region) ?? null,
+          idempotency_key: req.idempotency_key,
+          purpose: "woodpecker",
+          region: offer.region,
+          zone: offer.zone === "" ? null : offer.zone,
+        });
+        // Elastic woodpecker requires a node image whose cloud-init handles the
+        // "woodpecker" user_data section below (documented integration note).
+        const spec = buildLaunchSpec(
+          { config: this.config, nodeImages: this.nodeImages, clock: this.clock, agentTokenSigner: this.agentTokenSigner },
+          {
+            leaseId: lease.lease_id,
+            epoch: lease.epoch,
+            offer,
+            req: baseReq,
+            egressClass: req.bootstrap.egress_class as EgressClass,
+            tenant: WOODPECKER_TENANT,
+            purpose: "woodpecker",
+            userDataExtra: { woodpecker: { ...req.bootstrap } },
+          },
+        );
+        const result = await this.leases.acquire(lease.lease_id, spec);
+        if (result.status === "acquired" || result.status === "already_exists") {
+          this.store.insertWoodpeckerLease({
+            lease_id: lease.lease_id,
+            agent_name: req.agent_name,
+            job_id: null,
+            node_id: null,
+            cpu: req.cpu,
+            memory_gib: req.memory_gib,
+            bootstrap: req.bootstrap,
+            created_at: this.clock(),
+          });
+          return lease.lease_id;
+        }
+        failures.push(`${offer.offer_id}: acquire ${result.status}${result.message ? `: ${result.message}` : ""}`);
+        // No dangling half-created lease: failed candidates are released (§17.6).
+        await this.leases.release(lease.lease_id).catch(() => undefined);
+      }
+    }
+    throw new EcfError("no_capacity", `no elastic capacity for woodpecker agent lease (${failures.join("; ") || "no offers"})`, {
+      failures,
+    });
+  }
+
+  private cancelLinkedJob(jobId: string, reason: string): void {
+    const job = this.jobs.maybeGet(jobId);
+    if (!job || isTerminalJobState(job.state)) return;
+    const now: Timestamp = this.clock();
+    if (canTransitionJob(job.state, "Cancelled")) {
+      this.store.deleteAssignmentsForJob(jobId);
+      this.jobs.transition(jobId, "Cancelled", {
+        result: {
+          state: "Cancelled",
+          exit_code: null,
+          message: `lease released: ${reason}`.trim(),
+          artifacts: [],
+          attempts: job.attempt,
+          started_at: job.started_at,
+          finished_at: now,
+        },
+      });
+    } else {
+      this.jobs.cancel(jobId); // e.g. Collecting: flag; the gateway path drains it
+    }
+  }
+}

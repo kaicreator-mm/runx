@@ -1,0 +1,176 @@
+/**
+ * Agent configuration (§11 Node Agent).
+ *
+ * The agent is configured entirely from its environment (plus optional CLI
+ * overrides) — no config files on the worker. Identity comes from the signed
+ * agent token issued by the control plane (`signAgentToken` format:
+ * `${agent_id}:${lease_id}:${epoch}:${mac}`). The agent parses the token
+ * WITHOUT verifying the HMAC (it does not hold the secret; the control plane
+ * verifies on every request) to derive agent_id / epoch / lease binding.
+ * Role is derived from the lease binding: empty lease → "pool" (§8.1),
+ * non-empty lease → "elastic" (§8.2).
+ */
+import os from "node:os";
+import path from "node:path";
+import { z } from "zod";
+import { AgentRoleSchema, EcfError, type AgentRole } from "@ecf/contracts";
+
+export const RuntimeBackendSchema = z.enum(["process", "docker", "containerd"]);
+export type RuntimeBackend = z.infer<typeof RuntimeBackendSchema>;
+
+export const AgentConfigSchema = z.object({
+  control_plane_url: z.url(),
+  /** Signed agent token from the control plane (contracts `signAgentToken`). */
+  agent_token: z.string().min(1),
+  agent_id: z.string().min(1).optional(),
+  role: AgentRoleSchema.optional(),
+  epoch: z.number().int().min(1).optional(),
+  lease_id: z.string().optional(),
+  heartbeat_interval_seconds: z.number().positive().default(5),
+  heartbeat_jitter_seconds: z.number().nonnegative().default(1),
+  missed_heartbeat_limit: z.number().int().positive().default(6),
+  work_dir: z.string().min(1).default(path.join(os.tmpdir(), "ecf-agent")),
+  runtime_backend: RuntimeBackendSchema.default("process"),
+  /** CIDRs classified as internal for network accounting (§10.3). */
+  internal_cidrs: z.array(z.string()).default([]),
+  log_flush_ms: z.number().int().positive().default(250),
+  log_chunk_max_bytes: z.number().int().positive().default(4096),
+  /** Optional node image revision id reported on heartbeats (§7.5, §12). */
+  node_image_revision: z.string().optional(),
+});
+export type AgentConfigInput = z.input<typeof AgentConfigSchema>;
+type AgentConfigBase = z.infer<typeof AgentConfigSchema>;
+
+/** Config with identity fields resolved (from explicit values or the token). */
+export type AgentConfig = Omit<AgentConfigBase, "agent_id" | "role" | "epoch" | "lease_id"> & {
+  agent_id: string;
+  role: AgentRole;
+  epoch: number;
+  /** null for pool agents not bound to a lease yet. */
+  lease_id: string | null;
+};
+
+/** Environment variable → config field mapping used by `main.ts`. */
+export const AGENT_ENV_MAP: Readonly<Record<string, string>> = {
+  ECF_CONTROL_PLANE_URL: "control_plane_url",
+  ECF_AGENT_TOKEN: "agent_token",
+  ECF_AGENT_ID: "agent_id",
+  ECF_ROLE: "role",
+  ECF_EPOCH: "epoch",
+  ECF_LEASE_ID: "lease_id",
+  ECF_HEARTBEAT_INTERVAL_SECONDS: "heartbeat_interval_seconds",
+  ECF_HEARTBEAT_JITTER_SECONDS: "heartbeat_jitter_seconds",
+  ECF_MISSED_HEARTBEAT_LIMIT: "missed_heartbeat_limit",
+  ECF_WORK_DIR: "work_dir",
+  ECF_RUNTIME_BACKEND: "runtime_backend",
+  ECF_INTERNAL_CIDRS: "internal_cidrs",
+  ECF_LOG_FLUSH_MS: "log_flush_ms",
+  ECF_LOG_CHUNK_MAX_BYTES: "log_chunk_max_bytes",
+  ECF_NODE_IMAGE_REVISION: "node_image_revision",
+};
+
+const NUMERIC_FIELDS: ReadonlySet<string> = new Set([
+  "epoch",
+  "heartbeat_interval_seconds",
+  "heartbeat_jitter_seconds",
+  "missed_heartbeat_limit",
+  "log_flush_ms",
+  "log_chunk_max_bytes",
+]);
+
+const CONFIG_FIELDS: ReadonlySet<string> = new Set(Object.values(AGENT_ENV_MAP));
+
+/** Loose token payload without HMAC verification (agent side; see header). */
+export interface AgentTokenParts {
+  agent_id: string;
+  lease_id: string;
+  epoch: number;
+}
+
+export function parseAgentTokenLoose(token: string): AgentTokenParts | undefined {
+  const parts = token.split(":");
+  if (parts.length !== 4) return undefined;
+  const [agentId, leaseId, epochStr] = parts as [string, string, string];
+  const epoch = Number(epochStr);
+  if (!Number.isInteger(epoch) || epoch < 1) return undefined;
+  if (agentId === "") return undefined;
+  return { agent_id: agentId, lease_id: leaseId, epoch };
+}
+
+/**
+ * Load the agent config from `env` (see AGENT_ENV_MAP) with optional argv
+ * overrides (`--field-name=value` or `--field-name value`; dashes map to
+ * underscores). Throws EcfError("validation") on bad/missing values.
+ */
+export function loadAgentConfig(
+  env: Record<string, string | undefined>,
+  argv: readonly string[] = [],
+): AgentConfig {
+  const raw: Record<string, unknown> = {};
+  for (const [envKey, field] of Object.entries(AGENT_ENV_MAP)) {
+    const v = env[envKey];
+    if (v !== undefined && v !== "") raw[field] = v;
+  }
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === undefined || !arg.startsWith("--")) continue;
+    const body = arg.slice(2);
+    const eq = body.indexOf("=");
+    let key: string;
+    let value: string;
+    if (eq >= 0) {
+      key = body.slice(0, eq);
+      value = body.slice(eq + 1);
+    } else {
+      key = body;
+      const nxt = argv[i + 1];
+      if (nxt !== undefined && !nxt.startsWith("--")) {
+        value = nxt;
+        i++;
+      } else {
+        value = "true";
+      }
+    }
+    const field = key.replace(/-/g, "_");
+    if (!CONFIG_FIELDS.has(field)) {
+      throw new EcfError("validation", `unknown agent flag: --${key}`);
+    }
+    raw[field] = value;
+  }
+  // Coerce string-typed numerics and comma lists (env/argv are always strings).
+  for (const field of Object.keys(raw)) {
+    const v = raw[field];
+    if (typeof v !== "string") continue;
+    if (NUMERIC_FIELDS.has(field)) {
+      const n = Number(v);
+      if (!Number.isFinite(n)) {
+        throw new EcfError("validation", `${field} must be a number, got: ${v}`);
+      }
+      raw[field] = n;
+    } else if (field === "internal_cidrs") {
+      raw[field] = v.split(",").map((s) => s.trim()).filter((s) => s !== "");
+    }
+  }
+
+  const parsed = AgentConfigSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new EcfError("validation", `invalid agent config: ${parsed.error.message}`, parsed.error.issues);
+  }
+  const base = parsed.data;
+
+  const tok = parseAgentTokenLoose(base.agent_token);
+  const agentId = base.agent_id ?? tok?.agent_id;
+  if (agentId === undefined || agentId === "") {
+    throw new EcfError(
+      "validation",
+      "agent_id missing: set ECF_AGENT_ID or supply a signed ECF_AGENT_TOKEN",
+    );
+  }
+  const leaseId = base.lease_id ?? (tok ? tok.lease_id : null);
+  const resolvedLease: string | null = leaseId === "" || leaseId === undefined ? null : leaseId;
+  const epoch = base.epoch ?? tok?.epoch ?? 1;
+  // Role derives from the lease binding: empty lease → pool worker (§8.1).
+  const role: AgentRole = base.role ?? (resolvedLease !== null ? "elastic" : "pool");
+
+  return { ...base, agent_id: agentId, role, epoch, lease_id: resolvedLease };
+}
