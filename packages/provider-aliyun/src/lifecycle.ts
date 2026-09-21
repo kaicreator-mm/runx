@@ -33,11 +33,12 @@ import type {
   ObserveResult,
   ReleaseResult,
   RenewResult,
+  SshKeyState,
 } from "@ecf/contracts";
 import { apiErrorMessage, sdkErrorCode, toTagItems } from "./client.ts";
 import type { AliyunClientFactory, AliyunClients, EcsClientLike, InstanceItem, RunInstancesParams } from "./client.ts";
 import { DEFAULT_PUBLIC_BANDWIDTH_MBPS, TTL_MIN_LEAD_SECONDS } from "./facts.ts";
-import { ensureSecurityGroup, ensureVSwitch } from "./ops.ts";
+import { ensureKeyPair, ensureSecurityGroup, ensureVSwitch, BREAK_GLASS_RULE_DESCRIPTION, ECF_KEY_PAIR_NAME } from "./ops.ts";
 import { defaultSleeper, systemClock, toAliyunUtc } from "./util.ts";
 import type { Clock, Sleeper } from "./util.ts";
 
@@ -47,6 +48,10 @@ export interface LifecycleConfig {
   deployment: string;
   /** Fallback when a lease carries no region. */
   defaultRegion?: string;
+  /** OpenSSH public key; when set, acquire binds the `ecf-worker` keypair (break-glass SSH, §10.1). */
+  sshPublicKey?: string;
+  /** Admin-managed keys (lazy): overrides sshPublicKey at acquire time. */
+  sshKeyState?: SshKeyState;
   now?: Clock;
   sleeper?: Sleeper;
   /** DryRun RunInstances before spending money (D5). Default true. */
@@ -83,6 +88,8 @@ export class AliyunLifecycle {
   private readonly clientFactory: AliyunClientFactory;
   private readonly deployment: string;
   private readonly defaultRegion: string | undefined;
+  private readonly sshPublicKey: string | undefined;
+  private readonly sshKeyState: SshKeyState | undefined;
   private readonly now: Clock;
   private readonly sleeper: Sleeper;
   private readonly dryRun: boolean;
@@ -95,6 +102,8 @@ export class AliyunLifecycle {
     this.clientFactory = config.clientFactory;
     this.deployment = config.deployment;
     this.defaultRegion = config.defaultRegion;
+    this.sshPublicKey = config.sshPublicKey || undefined;
+    this.sshKeyState = config.sshKeyState;
     this.now = config.now ?? systemClock;
     this.sleeper = config.sleeper ?? defaultSleeper;
     this.dryRun = config.dryRun ?? true;
@@ -218,7 +227,13 @@ export class AliyunLifecycle {
       ...networkParams,
       securityGroupId: securityGroupId as string,
       vSwitchId: vSwitchId as string,
-      keyPairName: spec.key_pair_name ?? undefined,
+      // Break-glass SSH (§10.1): job-pinned key (spec.ssh_key) wins, then the
+      // admin-managed default (lazy — may change between launches), then the
+      // static config key. Keypairs are isolated per key name.
+      keyPairName:
+        spec.key_pair_name ??
+        (await this.resolveKeyPair(clients, region, spec.ssh_key ?? null)) ??
+        undefined,
       instanceName: instanceNameFor(spec),
       autoReleaseTime,
       amount: 1,
@@ -433,6 +448,141 @@ export class AliyunLifecycle {
   // -------------------------------------------------------------------------
   // release (§17.6: verify ownership tags BEFORE deleting; NotFound = success)
   // -------------------------------------------------------------------------
+
+  // -------------------------------------------------------------------------
+  // Image baking (ImageBakingProvider, optional capability): CreateImage from
+  // a running instance's system disk + status polling via DescribeImages.
+  // -------------------------------------------------------------------------
+
+  async createImageFromInstance(input: { region: string; instanceId: string; name: string }): Promise<{ imageId: string }> {
+    const clients = await this.clientsFor(input.region);
+    if (!clients.ecs.createImage) {
+      throw new EcfError("provider_error", "aliyun SDK client does not expose createImage (version drift)");
+    }
+    try {
+      return await clients.ecs.createImage({
+        regionId: input.region,
+        instanceId: input.instanceId,
+        imageName: input.name,
+        description: `ECF node image baked from instance ${input.instanceId}`,
+        tags: Object.entries(managedLabels({ deployment: this.deployment })).map(([key, value]) => ({ key, value })),
+      });
+    } catch (err) {
+      throw new EcfError("provider_error", `createImage ${input.instanceId}: ${apiErrorMessage(err)}`);
+    }
+  }
+
+  async imageStatus(input: { region: string; imageId: string }): Promise<"creating" | "available" | "failed" | "unknown"> {
+    const clients = await this.clientsFor(input.region);
+    if (!clients.ecs.describeImages) return "unknown";
+    try {
+      const { images } = await clients.ecs.describeImages({ regionId: input.region, imageId: input.imageId });
+      const status = images[0]?.status ?? "";
+      if (status === "Available") return "available";
+      if (["Creating", "Waiting", "Converting", "Copying", "Importing"].includes(status)) return "creating";
+      if (["Error", "Failed", "Invalid", "Unavailable", "Deprecated"].includes(status)) return "failed";
+      return "unknown";
+    } catch {
+      return "unknown";
+    }
+  }
+
+  /** Import the key under its isolated cloud keypair name; returns the name. */
+  private async resolveKeyPair(clients: AliyunClients, region: string, keyName: string | null): Promise<string | null> {
+    let pub: string | undefined;
+    let logicalName = keyName;
+    if (keyName) {
+      pub = this.sshKeyState?.resolve(keyName);
+      if (!pub && keyName === "default") pub = this.sshPublicKey;
+      if (!pub) throw new EcfError("validation", `未知 SSH 密钥 ${keyName}（在管理端 设置 → SSH 公钥 里添加）`);
+    } else {
+      const cur = this.sshKeyState?.source() ?? (this.sshPublicKey ? { name: "default", publicKey: this.sshPublicKey } : undefined);
+      if (!cur) return null;
+      pub = cur.publicKey;
+      logicalName = cur.name;
+    }
+    const safe = (logicalName ?? "default").replace(/[^a-zA-Z0-9_.-]/g, "_");
+    const cloudName = safe === "default" ? ECF_KEY_PAIR_NAME : `${ECF_KEY_PAIR_NAME}-${safe}`;
+    return ensureKeyPair(clients, region, pub, { name: cloudName, deployment: this.deployment });
+  }
+
+  // -------------------------------------------------------------------------
+  // Break-glass SSH (§10.1): authorize one derived high port from one source
+  // CIDR on the instance's security group; attach a temporary EIP when the
+  // instance has no public address. closeSsh revokes + releases.
+  // -------------------------------------------------------------------------
+
+  /** EIPs attached by openSsh, for release on closeSsh (best effort). */
+  private readonly sshEips = new Map<string, string>();
+
+  async openSsh(input: { region: string; instanceId: string; port: number; sourceCidr: string }): Promise<{ publicIp: string | null; eipAttached: boolean }> {
+    const clients = await this.clientsFor(input.region);
+    const { instances } = await clients.ecs.describeInstances({ regionId: input.region, instanceIds: [input.instanceId] });
+    const instance = instances[0];
+    if (!instance) throw new EcfError("not_found", `实例 ${input.instanceId} 不存在`);
+    const sgId = instance.securityGroupIds?.[0];
+    if (!sgId) throw new EcfError("provider_error", `实例 ${input.instanceId} 没有安全组，无法放行`);
+    const portRange = `${input.port}/${input.port}`;
+    const { permissions } = await clients.ecs.describeSecurityGroupAttribute({ regionId: input.region, securityGroupId: sgId, direction: "ingress" });
+    const exists = permissions.some((p) => p.portRange === portRange && p.sourceCidrIp === input.sourceCidr && p.ipProtocol === "tcp");
+    if (!exists) {
+      await clients.ecs.authorizeSecurityGroup({
+        regionId: input.region,
+        securityGroupId: sgId,
+        ipProtocol: "tcp",
+        portRange,
+        sourceCidrIp: input.sourceCidr,
+        description: BREAK_GLASS_RULE_DESCRIPTION,
+      });
+    }
+    let publicIp = instance.publicIpAddress ?? null;
+    let eipAttached = false;
+    if (!publicIp) {
+      if (!clients.vpc.allocateEipAddress || !clients.vpc.associateEipAddress) {
+        throw new EcfError("provider_error", "实例无公网 IP 且 SDK 客户端不支持 EIP 分配——请在云控制台绑定 EIP 后重试");
+      }
+      const alloc = await clients.vpc.allocateEipAddress({ regionId: input.region, bandwidthMbps: 5, name: `ecf-ssh-${input.instanceId}` });
+      await clients.vpc.associateEipAddress({ regionId: input.region, allocationId: alloc.allocationId, instanceId: input.instanceId });
+      this.sshEips.set(input.instanceId, alloc.allocationId);
+      publicIp = alloc.eipAddress;
+      eipAttached = true;
+    }
+    return { publicIp, eipAttached };
+  }
+
+  async closeSsh(input: { region: string; instanceId: string; port: number }): Promise<void> {
+    const clients = await this.clientsFor(input.region);
+    const { instances } = await clients.ecs.describeInstances({ regionId: input.region, instanceIds: [input.instanceId] });
+    const sgId = instances[0]?.securityGroupIds?.[0];
+    if (sgId) {
+      const portRange = `${input.port}/${input.port}`;
+      const { permissions } = await clients.ecs.describeSecurityGroupAttribute({ regionId: input.region, securityGroupId: sgId, direction: "ingress" });
+      for (const rule of permissions) {
+        if (rule.portRange !== portRange || rule.ipProtocol !== "tcp") continue;
+        if (rule.description !== BREAK_GLASS_RULE_DESCRIPTION) continue; // never touch foreign rules
+        await clients.ecs.revokeSecurityGroup({
+          regionId: input.region,
+          securityGroupId: sgId,
+          ipProtocol: "tcp",
+          portRange,
+          sourceCidrIp: rule.sourceCidrIp ?? "",
+        });
+      }
+    }
+    // Release the EIP we attached (if the admin process restarted the map is
+    // empty — the SG revocation above already closed access; the EIP then
+    // needs a manual release, surfaced in the docs).
+    const allocationId = this.sshEips.get(input.instanceId);
+    if (allocationId) {
+      this.sshEips.delete(input.instanceId);
+      try {
+        await clients.vpc.unassociateEipAddress?.({ regionId: input.region, allocationId, instanceId: input.instanceId });
+        await clients.vpc.releaseEipAddress?.({ regionId: input.region, allocationId });
+      } catch (err) {
+        throw new EcfError("provider_error", `SSH 规则已撤销，但 EIP ${allocationId} 释放失败，请在控制台手动释放：${apiErrorMessage(err)}`);
+      }
+    }
+  }
 
   async release(lease: ComputeLease): Promise<ReleaseResult> {
     if (!lease.resource_id) {

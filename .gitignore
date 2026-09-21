@@ -13,3 +13,4 @@ verify/woodpecker-local/.gitea-pass
 .ecf/
 .ecf-flow/
 .ecf-probe/
+.tmp-ssh/

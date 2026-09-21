@@ -20,6 +20,7 @@ import type {
   ProviderFacts,
   ReleaseResult,
   RenewResult,
+  SshKeyState,
   Timestamp,
 } from "@ecf/contracts";
 import { createSdkClientFactory, realSleeper } from "./client.ts";
@@ -40,6 +41,10 @@ export interface TencentProviderConfig {
   clientFactory?: CvmClientFactory;
   /** Spot estimate multiplier when the pricing API has no SPOTPAID price (default 0.2). */
   spotDiscountFallback?: number;
+  /** OpenSSH public key; when set, instances bind the `ecf_worker` keypair (break-glass SSH, §10.1). */
+  sshPublicKey?: string;
+  /** Admin-managed keys (lazy, overrides sshPublicKey). */
+  sshKeyState?: SshKeyState;
   /** Injectable sleep for release retries (tests use fakes). */
   sleeper?: Sleeper;
   /** Injectable clock (tests use fixed timestamps). */
@@ -82,6 +87,8 @@ export class TencentProvider implements Provider, GcSupport {
     this.lifecycle = new TencentLifecycle(this.factory, {
       deployment: this.deployment,
       defaultRegion: this.defaultRegion,
+      sshPublicKey: config.sshPublicKey,
+      sshKeyState: config.sshKeyState,
       sleeper: config.sleeper ?? realSleeper,
       now: this.now,
       maxReleaseRetries: config.maxReleaseRetries,
@@ -117,6 +124,22 @@ export class TencentProvider implements Provider, GcSupport {
 
   acquire(lease: ComputeLease, spec: LaunchSpec): Promise<AcquireResult> {
     return this.lifecycle.acquire(lease, spec);
+  }
+
+  async createImageFromInstance(input: { region: string; instanceId: string; name: string }): Promise<{ imageId: string }> {
+    return this.lifecycle.createImageFromInstance(input);
+  }
+
+  async imageStatus(input: { region: string; imageId: string }): Promise<"creating" | "available" | "failed" | "unknown"> {
+    return this.lifecycle.imageStatus(input);
+  }
+
+  async openSsh(input: { region: string; instanceId: string; port: number; sourceCidr: string }): Promise<{ publicIp: string | null; eipAttached: boolean }> {
+    return this.lifecycle.openSsh(input);
+  }
+
+  async closeSsh(input: { region: string; instanceId: string; port: number }): Promise<void> {
+    return this.lifecycle.closeSsh(input);
   }
 
   observe(lease: ComputeLease): Promise<ObserveResult> {

@@ -80,6 +80,7 @@ export interface CvmInstance {
   InstanceChargeType?: string;
   PrivateIpAddresses?: string[];
   PublicIpAddresses?: string[];
+  SecurityGroupIds?: string[];
   Tags?: CvmTag[];
   CreatedTime?: string;
   ExpiredTime?: string;
@@ -170,6 +171,31 @@ export interface CvmClientLike {
     StatusList?: string[];
   }): Promise<{ ActionTimers?: CvmActionTimer[]; RequestId?: string }>;
   DeleteInstancesActionTimer(params: { ActionTimerIds: string[] }): Promise<{ RequestId?: string }>;
+  /** Optional: admin-initiated node-image baking (CreateImage from an instance). */
+  CreateImage?(params: { InstanceId: string; ImageName: string; ImageDescription?: string }): Promise<{ ImageId?: string; RequestId?: string }>;
+  /** Optional: poll a custom image's state (ImageState: CREATING/NORMAL/CREATEFAILED). */
+  DescribeImages?(params: { Filters?: CvmFilter[] }): Promise<{ TotalCount?: number; ImageSet?: { ImageId?: string; ImageState?: string }[]; RequestId?: string }>;
+  /** Optional: break-glass SSH keypair import (§10.1). */
+  ImportKeyPair?(params: { KeyName: string; ProjectId: number; PublicKey: string }): Promise<{ KeyId?: string; RequestId?: string }>;
+  DescribeKeyPairs?(params: { Filters?: CvmFilter[] }): Promise<{ TotalCount?: number; KeyPairSet?: { KeyId?: string; KeyName?: string }[]; RequestId?: string }>;
+  /** Optional: SG policy management for break-glass SSH. */
+  CreateSecurityGroupPolicies?(params: {
+    SecurityGroupId: string;
+    Policies: { Ingress?: { Protocol?: string; Port?: string; CidrBlock?: string; Action?: string; PolicyDescription?: string }[] };
+  }): Promise<{ RequestId?: string }>;
+  DeleteSecurityGroupPolicies?(params: {
+    SecurityGroupId: string;
+    Policies: { Ingress?: { Protocol?: string; Port?: string; CidrBlock?: string; Action?: string }[] };
+  }): Promise<{ RequestId?: string }>;
+  DescribeSecurityGroupPolicies?(params: { SecurityGroupId: string }): Promise<{
+    RequestId?: string;
+    SecurityGroupPolicySet?: { Ingress?: { Protocol?: string; Port?: string; CidrBlock?: string; Action?: string; PolicyDescription?: string }[] };
+  }>;
+  /** Optional: temporary EIP for break-glass SSH (§10.1). */
+  AllocateAddresses?(params: { AddressCount: number; AddressChargeType?: string; InternetAccessible?: { InternetChargeType?: string; InternetMaxBandwidthOut?: number } }): Promise<{ AddressSet?: { AddressId?: string; AddressIp?: string }[]; RequestId?: string }>;
+  AssociateAddresses?(params: { InstanceId?: string; AddressId?: string }): Promise<{ RequestId?: string }>;
+  DisassociateAddresses?(params: { AddressId?: string }): Promise<{ RequestId?: string }>;
+  ReleaseAddresses?(params: { AddressIds: string[] }): Promise<{ RequestId?: string }>;
 }
 
 /** Injected per-region client factory (tests pass mocks; prod passes the SDK factory). */

@@ -6,7 +6,7 @@
  * (AC5), managed labels (§17.2), deadman TTL (§17.4) and the bootstrap-v1
  * user_data envelope carrying the lease-bound agent token (§16).
  */
-import { LaunchSpecSchema, NODE_IMAGE_SYSTEM_DISK_TARGET_GIB, managedLabels } from "@ecf/contracts";
+import { LaunchSpecSchema, NODE_IMAGE_SYSTEM_DISK_TARGET_GIB, managedLabels, sshPortFor } from "@ecf/contracts";
 import type { ComputeOffer, ComputeRequirement, EgressClass, LaunchSpec } from "@ecf/contracts";
 import { addSeconds } from "./config.ts";
 import type { Clock, ControlPlaneConfig, NodeImageRegistry } from "./config.ts";
@@ -28,6 +28,8 @@ export interface LaunchBuildInput {
   tenant: string;
   /** Label/launch purpose: "job" (scheduler) or "woodpecker" (agent leases, §14). */
   purpose: string;
+  /** Break-glass SSH key name from the job spec (§10.1); empty = platform default. */
+  sshKey?: string;
   /** Extra sections merged into the bootstrap-v1 user_data JSON envelope. */
   userDataExtra?: Record<string, unknown>;
 }
@@ -69,11 +71,16 @@ export function buildLaunchSpec(deps: LaunchBuildDeps, input: LaunchBuildInput):
       purpose: input.purpose,
       expiresAt,
     }),
+    key_pair_name: null,
+    ssh_key: input.sshKey || null,
     user_data: JSON.stringify({
       ecf: "bootstrap-v1",
       lease_id: input.leaseId,
       epoch: input.epoch,
       agent_token: deps.agentTokenSigner ? deps.agentTokenSigner(input.leaseId, input.epoch) : null,
+      // Break-glass SSH (§10.1): deterministic high port; the node image's
+      // bootstrap applies it to sshd (see scripts/node-image-prepare.sh).
+      ssh: { port: sshPortFor(input.leaseId) },
       ...input.userDataExtra,
     }),
     purpose: input.purpose,

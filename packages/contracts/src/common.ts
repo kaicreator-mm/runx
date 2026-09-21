@@ -120,6 +120,16 @@ export function sha256Hex(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
+/**
+ * Deterministic per-lease SSH port (§10.1 break-glass): high, unprivileged,
+ * stable for the lease's lifetime so SG rules and sshd config agree without
+ * any state. Range [20000, 40000).
+ */
+export function sshPortFor(leaseId: string): number {
+  const h = createHash("sha256").update(`ecf-ssh:${leaseId}`, "utf8").digest();
+  return 20000 + (h.readUInt32BE(0) % 20000);
+}
+
 export function specHash(spec: unknown): string {
   return sha256Hex(stableStringify(spec));
 }

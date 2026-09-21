@@ -30,6 +30,7 @@ import {
   nodeHasCapacity,
   offerSatisfies,
   rankOffers,
+  sshPortFor,
 } from "@ecf/contracts";
 import type { Billing, ComputeRequirement, EgressClass, Isolation, OfferEngine, Timestamp } from "@ecf/contracts";
 import { NodeImageRegistry, defaultClock } from "./config.ts";
@@ -144,6 +145,69 @@ export function renderWoodpeckerPoolCommand(bp: BootstrapSpec): string {
   parts.push(shQuote(`${bp.agent_image}@${bp.agent_image_digest}`));
   parts.push("agent");
   return parts.join(" ");
+}
+
+/**
+ * cloud-init user-data for ELASTIC agent VMs (§8.2/§14): a self-contained bash
+ * script that works on ANY Ubuntu/Debian base — on a baked node image (docker
+ * pre-installed) it starts in seconds; on a public base image it installs
+ * docker first. Applies the lease's break-glass SSH port (§10.1), then runs
+ * the digest-pinned agent image (G3) with the per-lease token (P9).
+ * Mirrors packages/woodpecker/src/bootstrap.ts renderUserData (rule 4: no
+ * cross-package imports) + mounts the host docker socket (sibling containers).
+ */
+export function renderElasticAgentUserData(bp: BootstrapSpec, leaseId: string): string {
+  const pinned = `${bp.agent_image}@${bp.agent_image_digest}`;
+  const port = sshPortFor(leaseId);
+  const env: Record<string, string> = {
+    WOODPECKER_SERVER: bp.woodpecker_server,
+    // Woodpecker 3.x agents auth via WOODPECKER_AGENT_SECRET (gRPC token);
+    // 2.x used WOODPECKER_AGENT_TOKEN — set both (live-verified on 3.18.1).
+    WOODPECKER_AGENT_SECRET: bp.agent_token,
+    WOODPECKER_AGENT_TOKEN: bp.agent_token,
+    WOODPECKER_HOSTNAME: bp.agent_name,
+    WOODPECKER_MAX_WORKFLOWS: "1",
+    ECF_EGRESS_CLASS: bp.egress_class,
+    ...bp.env,
+  };
+  const envFlags = Object.entries(env).map(([k, v]) => `  -e ${k}=${shQuote(v)}`).join(" \\\n");
+  return [
+    "#!/bin/bash",
+    "# ECF woodpecker-agent bootstrap — cloud-init user-data for elastic VMs (§14, §21 M7).",
+    "# Self-contained: baked node image → seconds to ready; public base image → installs docker first.",
+    "# G3 digest-pinned image; P9/§16.2: only the per-lease agent token, never cloud credentials.",
+    "set -euo pipefail",
+    "",
+    "export DEBIAN_FRONTEND=noninteractive",
+    "if ! command -v docker >/dev/null 2>&1 && ! command -v nerdctl >/dev/null 2>&1; then",
+    "  echo 'ecf-bootstrap: installing docker (public base image)' >&2",
+    "  apt-get update -qq",
+    "  apt-get install -y -qq ca-certificates curl gnupg >/dev/null",
+    "  install -m 0755 -d /etc/apt/keyrings",
+    "  curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc",
+    "  chmod a+r /etc/apt/keyrings/docker.asc",
+    '  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" > /etc/apt/sources.list.d/docker.list',
+    "  apt-get update -qq && apt-get install -y -qq docker-ce docker-ce-cli containerd.io >/dev/null",
+    "fi",
+    "if command -v docker >/dev/null 2>&1; then RUNTIME=docker",
+    "elif command -v nerdctl >/dev/null 2>&1; then RUNTIME=nerdctl",
+    'else echo "ecf-bootstrap: no container runtime available after install" >&2; exit 1',
+    "fi",
+    "",
+    "# Break-glass SSH (§10.1): deterministic per-lease high port.",
+    `SSH_PORT=${port}`,
+    "install -d /etc/ssh/sshd_config.d",
+    'printf "Port %s\\n" "$SSH_PORT" > /etc/ssh/sshd_config.d/99-ecf-ssh.conf',
+    "systemctl restart ssh 2>/dev/null || systemctl restart sshd 2>/dev/null || service ssh restart || true",
+    "",
+    "# Pipeline steps run as sibling containers — the agent needs the host socket (§16.4/§16.5).",
+    `"$RUNTIME" run -d --name ${shQuote(bp.agent_name)} \\`,
+    "  --restart on-failure \\",
+    "  -v /var/run/docker.sock:/var/run/docker.sock \\",
+    `${envFlags} \\`,
+    `  ${shQuote(pinned)}`,
+    "",
+  ].join("\n");
 }
 
 // ---------------------------------------------------------------------------
@@ -465,6 +529,10 @@ export class WoodpeckerService {
             userDataExtra: { woodpecker: { ...req.bootstrap } },
           },
         );
+        // The VM boots straight into the agent bootstrap script — no ECF-aware
+        // node image required (a baked image with docker pre-installed makes
+        // it near-instant; a public base image self-installs docker).
+        spec.user_data = renderElasticAgentUserData(req.bootstrap, lease.lease_id);
         const result = await this.leases.acquire(lease.lease_id, spec);
         if (result.status === "acquired" || result.status === "already_exists") {
           this.store.insertWoodpeckerLease({

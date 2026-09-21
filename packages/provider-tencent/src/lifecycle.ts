@@ -40,6 +40,7 @@ import type {
   ProviderLifecycle,
   ReleaseResult,
   RenewResult,
+  SshKeyState,
   Timestamp,
 } from "@ecf/contracts";
 import {
@@ -80,6 +81,10 @@ export const TIMER_ACTION_TERMINATE = "TerminateInstances";
 export interface LifecycleOptions {
   deployment: string;
   defaultRegion: string;
+  /** OpenSSH public key; when set, acquire binds the `ecf_worker` keypair (break-glass SSH, §10.1). */
+  sshPublicKey?: string;
+  /** Admin-managed keys (lazy, overrides sshPublicKey). */
+  sshKeyState?: SshKeyState;
   sleeper?: Sleeper;
   now?: () => Timestamp;
   /** TerminateInstances retries while the instance is ResourceInUse. */
@@ -124,6 +129,8 @@ export class TencentLifecycle implements ProviderLifecycle {
   private readonly factory: CvmClientFactory;
   private readonly deployment: string;
   private readonly defaultRegion: string;
+  private readonly sshPublicKey: string | undefined;
+  private readonly sshKeyState: SshKeyState | undefined;
   private readonly sleeper: Sleeper;
   private readonly now: () => Timestamp;
   private readonly maxReleaseRetries: number;
@@ -135,6 +142,8 @@ export class TencentLifecycle implements ProviderLifecycle {
     this.factory = factory;
     this.deployment = opts.deployment;
     this.defaultRegion = opts.defaultRegion;
+    this.sshPublicKey = opts.sshPublicKey || undefined;
+    this.sshKeyState = opts.sshKeyState;
     this.sleeper = opts.sleeper ?? realSleeper;
     this.now = opts.now ?? nowIso;
     this.maxReleaseRetries = opts.maxReleaseRetries ?? 3;
@@ -261,6 +270,12 @@ export class TencentLifecycle implements ProviderLifecycle {
       params.VirtualPrivateCloud = { VpcId: spec.network.vpc_id, SubnetId: spec.network.subnet_id };
     }
     if (spec.network.security_group_id) params.SecurityGroupIds = [spec.network.security_group_id];
+    // Break-glass SSH (§10.1): job-pinned key (spec.ssh_key) wins, then the
+    // admin default (lazy), then the static config key. Keypairs isolated per name.
+    if (!spec.key_pair_name) {
+      const keyId = await this.resolveKeyPairId(lease.region ?? this.defaultRegion, spec.ssh_key ?? null);
+      if (keyId) params.LoginSettings = { KeyIds: [keyId] };
+    }
     if (spec.key_pair_name) params.LoginSettings = { KeyIds: [spec.key_pair_name] };
     if (spec.user_data) params.UserData = spec.user_data;
     if (spot) {
@@ -422,6 +437,165 @@ export class TencentLifecycle implements ProviderLifecycle {
         status: "failed",
         message: `${code || "unknown error"}: ${sdkErrorMessage(err)}`,
       };
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Image baking (ImageBakingProvider capability): CreateImage from a running
+  // instance's system disk; status via DescribeImages ImageState.
+  // -------------------------------------------------------------------------
+
+  async createImageFromInstance(input: { region: string; instanceId: string; name: string }): Promise<{ imageId: string }> {
+    const client = await this.factory(input.region);
+    if (!client.CreateImage) {
+      throw new EcfError("provider_error", "tencent client does not expose CreateImage (SDK version drift)");
+    }
+    try {
+      const resp = await client.CreateImage({
+        InstanceId: input.instanceId,
+        ImageName: input.name,
+        ImageDescription: `ECF node image baked from instance ${input.instanceId}`,
+      });
+      if (!resp.ImageId) throw new Error("no ImageId in CreateImage response");
+      return { imageId: resp.ImageId };
+    } catch (err) {
+      throw new EcfError("provider_error", `CreateImage ${input.instanceId}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  async imageStatus(input: { region: string; imageId: string }): Promise<"creating" | "available" | "failed" | "unknown"> {
+    const client = await this.factory(input.region);
+    if (!client.DescribeImages) return "unknown";
+    try {
+      const resp = await client.DescribeImages({ Filters: [{ Name: "image-id", Values: [input.imageId] }] });
+      const state = resp.ImageSet?.[0]?.ImageState ?? "";
+      if (state === "NORMAL") return "available";
+      if (state === "CREATING") return "creating";
+      if (state === "CREATEFAILED") return "failed";
+      return "unknown";
+    } catch {
+      return "unknown";
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Break-glass SSH (§10.1): imported keypair + one derived high port on the
+  // instance's security group; temporary EIP when the instance has none.
+  // -------------------------------------------------------------------------
+
+  private static readonly SSH_KEY_NAME = "ecf_worker"; // letters/digits/underscore only (API limit 25)
+  private readonly sshEips = new Map<string, string>();
+
+  /** Resolve logical key → cloud skey id (imports under an isolated name). */
+  private async resolveKeyPairId(region: string, keyName: string | null): Promise<string | null> {
+    let pub: string | undefined;
+    let logicalName = keyName;
+    if (keyName) {
+      pub = this.sshKeyState?.resolve(keyName);
+      if (!pub && keyName === "default") pub = this.sshPublicKey;
+      if (!pub) throw new EcfError("validation", `未知 SSH 密钥 ${keyName}（在管理端 设置 → SSH 公钥 里添加）`);
+    } else {
+      const cur = this.sshKeyState?.source() ?? (this.sshPublicKey ? { name: "default", publicKey: this.sshPublicKey } : undefined);
+      if (!cur) return null;
+      pub = cur.publicKey;
+      logicalName = cur.name;
+    }
+    const safe = (logicalName ?? "default").replace(/[^a-zA-Z0-9_]/g, "_").slice(0, 14);
+    const cloudName = safe === "default" ? TencentLifecycle.SSH_KEY_NAME : `${TencentLifecycle.SSH_KEY_NAME}_${safe}`;
+    return this.ensureSshKey(region, cloudName, pub);
+  }
+
+  /** Import `publicKey` under `cloudName` once; returns the skey- id. */
+  private async ensureSshKey(region: string, cloudName: string, publicKey: string): Promise<string | null> {
+    const client = await this.factory(region);
+    if (!client.ImportKeyPair || !client.DescribeKeyPairs) return null;
+    const existing = await client.DescribeKeyPairs({
+      Filters: [{ Name: "key-name", Values: [cloudName] }],
+    });
+    const found = existing.KeyPairSet?.find((k) => k.KeyName === cloudName)?.KeyId;
+    if (found) return found;
+    const created = await client.ImportKeyPair({
+      KeyName: cloudName,
+      ProjectId: 0,
+      PublicKey: publicKey,
+    });
+    if (!created.KeyId) throw new EcfError("provider_error", "tencent ImportKeyPair returned no KeyId");
+    return created.KeyId;
+  }
+
+  async openSsh(input: { region: string; instanceId: string; port: number; sourceCidr: string }): Promise<{ publicIp: string | null; eipAttached: boolean }> {
+    const client = await this.factory(input.region);
+    const resp = await client.DescribeInstances({ InstanceIds: [input.instanceId] });
+    const instance = (resp.InstanceSet ?? [])[0];
+    if (!instance) throw new EcfError("not_found", `实例 ${input.instanceId} 不存在`);
+    const sgId = instance.SecurityGroupIds?.[0];
+    if (!sgId) throw new EcfError("provider_error", `实例 ${input.instanceId} 没有安全组，无法放行`);
+    if (!client.CreateSecurityGroupPolicies) throw new EcfError("provider_error", "SDK 客户端不支持安全组策略(版本过旧)");
+    const port = String(input.port);
+    // Idempotent: skip when an identical rule already exists.
+    if (client.DescribeSecurityGroupPolicies) {
+      const policies = await client.DescribeSecurityGroupPolicies({ SecurityGroupId: sgId });
+      const dup = (policies.SecurityGroupPolicySet?.Ingress ?? []).some(
+        (p) => p.Port === port && p.CidrBlock === input.sourceCidr && p.Protocol === "TCP",
+      );
+      if (!dup) {
+        await client.CreateSecurityGroupPolicies({
+          SecurityGroupId: sgId,
+          Policies: { Ingress: [{ Protocol: "TCP", Port: port, CidrBlock: input.sourceCidr, Action: "ACCEPT", PolicyDescription: "ecf break-glass" }] },
+        });
+      }
+    } else {
+      await client.CreateSecurityGroupPolicies({
+        SecurityGroupId: sgId,
+        Policies: { Ingress: [{ Protocol: "TCP", Port: port, CidrBlock: input.sourceCidr, Action: "ACCEPT", PolicyDescription: "ecf break-glass" }] },
+      });
+    }
+    let publicIp = instance.PublicIpAddresses?.[0] ?? null;
+    let eipAttached = false;
+    if (!publicIp) {
+      if (!client.AllocateAddresses || !client.AssociateAddresses) {
+        throw new EcfError("provider_error", "实例无公网 IP 且 SDK 客户端不支持 EIP 分配——请在云控制台绑定 EIP 后重试");
+      }
+      const alloc = await client.AllocateAddresses({
+        AddressCount: 1,
+        AddressChargeType: "TRAFFIC_POSTPAID_BY_HOUR",
+        InternetAccessible: { InternetChargeType: "TRAFFIC_POSTPAID_BY_HOUR", InternetMaxBandwidthOut: 5 },
+      });
+      const addr = alloc.AddressSet?.[0];
+      if (!addr?.AddressId || !addr.AddressIp) throw new EcfError("provider_error", "AllocateAddresses returned no address");
+      await client.AssociateAddresses({ InstanceId: input.instanceId, AddressId: addr.AddressId });
+      this.sshEips.set(input.instanceId, addr.AddressId);
+      publicIp = addr.AddressIp;
+      eipAttached = true;
+    }
+    return { publicIp, eipAttached };
+  }
+
+  async closeSsh(input: { region: string; instanceId: string; port: number }): Promise<void> {
+    const client = await this.factory(input.region);
+    const resp = await client.DescribeInstances({ InstanceIds: [input.instanceId] });
+    const sgId = (resp.InstanceSet ?? [])[0]?.SecurityGroupIds?.[0];
+    const port = String(input.port);
+    if (sgId && client.DescribeSecurityGroupPolicies && client.DeleteSecurityGroupPolicies) {
+      const policies = await client.DescribeSecurityGroupPolicies({ SecurityGroupId: sgId });
+      for (const p of policies.SecurityGroupPolicySet?.Ingress ?? []) {
+        if (p.Port !== port || p.Protocol !== "TCP") continue;
+        if (p.PolicyDescription !== "ecf break-glass") continue; // never touch foreign rules
+        await client.DeleteSecurityGroupPolicies({
+          SecurityGroupId: sgId,
+          Policies: { Ingress: [{ Protocol: "TCP", Port: port, CidrBlock: p.CidrBlock, Action: "ACCEPT" }] },
+        });
+      }
+    }
+    const addressId = this.sshEips.get(input.instanceId);
+    if (addressId) {
+      this.sshEips.delete(input.instanceId);
+      try {
+        await client.DisassociateAddresses?.({ AddressId: addressId });
+        await client.ReleaseAddresses?.({ AddressIds: [addressId] });
+      } catch (err) {
+        throw new EcfError("provider_error", `SSH 规则已撤销，但 EIP ${addressId} 释放失败，请在控制台手动释放：${err instanceof Error ? err.message : String(err)}`);
+      }
     }
   }
 

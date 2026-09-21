@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { hashJobSpec, parseBytes, verifyAgentToken } from "@ecf/contracts";
 import type { LaunchSpec } from "@ecf/contracts";
 import type { PlacementOutcome } from "../src/scheduler.ts";
+import { NodeImageRegistry } from "../src/config.ts";
 import { HOME_REGION, TEST_DEPLOYMENT, TEST_DIGEST, TEST_SECRET, makeHarness, makeNode, makeNodeImage, makeOffer, makeSpec } from "./fakes.ts";
 import type { Harness } from "./fakes.ts";
 
@@ -15,6 +16,26 @@ const NODE_IMAGE = makeNodeImage({ revision_id: "ni-2026.09", hot_layers: [TEST_
 function via(o: PlacementOutcome | undefined): string | null {
   return o && o.status === "placed" ? o.via : null;
 }
+
+describe("NodeImageRegistry.register (admin image baking)", () => {
+  it("a runtime-registered revision takes effect immediately when activated", () => {
+    const reg = new NodeImageRegistry([makeNodeImage({ revision_id: "ni-old" })], "ni-old");
+    expect(reg.refFor("aliyun", "cn-home")?.provider_image_id).toBe("m-test-image");
+
+    reg.register(
+      makeNodeImage({
+        revision_id: "ni-baked",
+        created_at: "2026-09-21T00:00:00Z",
+        build_source: "instance:i-123",
+        images: [{ provider: "aliyun", region: "cn-home", image_id: "m-baked" }],
+      }),
+      true,
+    );
+    expect(reg.activeRevisionId()).toBe("ni-baked");
+    expect(reg.refFor("aliyun", "cn-home")?.provider_image_id).toBe("m-baked");
+    expect(reg.list()[0]?.revision_id).toBe("ni-baked"); // newest first
+  });
+});
 
 describe("Scheduler", () => {
   let h: Harness;
@@ -255,6 +276,28 @@ describe("Scheduler", () => {
     expect(h.jobs.get(job2.job_id).state).toBe("Acquiring");
     const ev2 = h.evidence.requireLatestForJob(job2.job_id);
     expect(ev2.decision.storage_locality?.same_region).toBe(false); // compute cn-far vs storage cn-home
+  });
+
+  it("provider pin (compute.provider): elastic offers from other clouds rejected with a pin reason; unpinned accepts any", async () => {
+    h.offerEngine.offers.push(makeOffer({ offer_id: "off-aliyun", provider: "aliyun", instance_type: "ecs.g7.large" }));
+    h.offerEngine.offers.push(makeOffer({ offer_id: "off-tx", provider: "tencent", instance_type: "SA4.MEDIUM4" }));
+    const job = h.jobs.submit(
+      makeSpec({ job: { idempotency_key: "pin-tx" }, compute: { cpu: 2, memory_gib: 4, max_seconds: 600, provider: "tencent" } }),
+    ).job;
+    h.clock.advance(1);
+    const outcomes = await h.scheduler.tick();
+    expect(outcomes.some((o) => o.status === "placed")).toBe(true);
+    expect(h.jobs.get(job.job_id).state).toBe("Acquiring");
+    const ev = h.evidence.requireLatestForJob(job.job_id);
+    expect((ev.decision.selected as { offer?: { provider?: string } }).offer?.provider).toBe("tencent");
+    expect(ev.decision.rejections.some((r) => r.candidate === "off-aliyun" && /pinned tencent/.test(r.reason ?? ""))).toBe(true);
+
+    // No pin (default ""): either cloud is eligible.
+    const job2 = h.jobs.submit(makeSpec({ job: { idempotency_key: "pin-any" } })).job;
+    h.clock.advance(1);
+    const out2 = await h.scheduler.tick();
+    expect(out2.some((o) => o.status === "placed")).toBe(true);
+    expect(h.jobs.get(job2.job_id).state).toBe("Acquiring");
   });
 
   it("FIFO by created_at; second job requeues when the pool cannot host both", async () => {

@@ -26,6 +26,8 @@ export const BootstrapSpecSchema = z.object({
   agent_image_digest: OciDigestSchema,
   /** Worker egress class (§10.4); default "registries". */
   egress_class: EgressClassSchema.default(DEFAULT_EGRESS_CLASS),
+  /** Break-glass SSH port (§10.1): sshd is pointed here by the bootstrap itself. */
+  ssh_port: z.number().int().min(1).max(65535).nullish(),
   /** Extra env for the agent container (egress allowlist, proxies, backend...). */
   env: z.record(z.string(), z.string()).default({}),
 });
@@ -45,6 +47,8 @@ export interface BuildBootstrapInput {
   agentName: string;
   token: string;
   egressClass?: EgressClass;
+  /** Break-glass SSH port (§10.1), derived from the lease id. */
+  sshPort?: number;
   env?: Record<string, string>;
 }
 
@@ -65,6 +69,7 @@ export function buildBootstrap(input: BuildBootstrapInput): BootstrapSpec {
       agent_image: match[1],
       agent_image_digest: match[2],
       egress_class: input.egressClass ?? DEFAULT_EGRESS_CLASS,
+      ssh_port: input.sshPort ?? null,
       env: input.env ?? {},
     });
   } catch (err) {
@@ -110,9 +115,10 @@ function envAssignments(spec: BootstrapSpec): string[] {
 }
 
 /**
- * cloud-init user-data shell script for ELASTIC VMs (§8.2 burst): runs the
- * digest-pinned agent image under docker/nerdctl, restart=on-failure, logs to
- * console (stdout/stderr, captured by the runtime log driver).
+ * cloud-init user-data shell script for ELASTIC VMs (§8.2 burst): works on ANY
+ * public base image (Ubuntu/Debian) — installs docker when absent, applies the
+ * break-glass SSH port, then runs the digest-pinned agent image with
+ * restart=on-failure. No custom node image required.
  */
 export function renderUserData(spec: BootstrapSpec): string {
   const envFlags = envAssignments(spec)
@@ -121,15 +127,40 @@ export function renderUserData(spec: BootstrapSpec): string {
   const lines: string[] = [
     "#!/bin/bash",
     "# ECF woodpecker-agent bootstrap — cloud-init user-data for elastic VMs (§14, §21 M7).",
+    "# Self-contained: public base image + this script = a working agent node.",
     "# Image pinned by OCI digest (G3). P9/§16.2: never contains long-lived cloud",
     "# credentials — only the per-lease Woodpecker agent token below.",
     "set -euo pipefail",
     "",
-    `IMAGE=${shQuote(pinnedAgentImage(spec))}`,
+    "export DEBIAN_FRONTEND=noninteractive",
+    "if ! command -v docker >/dev/null 2>&1 && ! command -v nerdctl >/dev/null 2>&1; then",
+    "  echo 'ecf-bootstrap: installing docker (public base image)' >&2",
+    "  apt-get update -qq",
+    "  apt-get install -y -qq ca-certificates curl gnupg >/dev/null",
+    "  install -m 0755 -d /etc/apt/keyrings",
+    "  curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc",
+    "  chmod a+r /etc/apt/keyrings/docker.asc",
+    '  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" > /etc/apt/sources.list.d/docker.list',
+    "  apt-get update -qq && apt-get install -y -qq docker-ce docker-ce-cli containerd.io >/dev/null",
+    "fi",
     "if command -v docker >/dev/null 2>&1; then RUNTIME=docker",
     "elif command -v nerdctl >/dev/null 2>&1; then RUNTIME=nerdctl",
-    'else echo "ecf-bootstrap: no container runtime (docker/nerdctl) found" >&2; exit 1',
+    'else echo "ecf-bootstrap: no container runtime available after install" >&2; exit 1',
     "fi",
+    "",
+    `IMAGE=${shQuote(pinnedAgentImage(spec))}`,
+  ];
+  if (spec.ssh_port != null) {
+    lines.push(
+      "",
+      "# Break-glass SSH (§10.1): deterministic per-lease high port (sshPortFor).",
+      `SSH_PORT=${spec.ssh_port}`,
+      "install -d /etc/ssh/sshd_config.d",
+      'printf "Port %s\\n" "$SSH_PORT" > /etc/ssh/sshd_config.d/99-ecf-ssh.conf',
+      "systemctl restart ssh 2>/dev/null || systemctl restart sshd 2>/dev/null || service ssh restart || true",
+    );
+  }
+  lines.push(
     "",
     "# Agent logs to stdout/stderr (console); the runtime log driver persists them.",
     `"$RUNTIME" run -d --name ${shQuote(spec.agent_name)} \\`,
@@ -137,7 +168,7 @@ export function renderUserData(spec: BootstrapSpec): string {
     `${envFlags} \\`,
     '  "$IMAGE"',
     "",
-  ];
+  );
   return lines.join("\n");
 }
 

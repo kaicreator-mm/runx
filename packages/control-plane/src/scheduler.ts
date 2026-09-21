@@ -371,6 +371,7 @@ export class Scheduler {
         egressClass: job.spec.network.egress_class,
         tenant: job.spec.job.tenant,
         purpose: "job",
+        sshKey: job.spec.job.ssh_key || undefined,
       },
     );
 
@@ -514,6 +515,12 @@ function classifyElasticRejection(
   if (offer.gpu < req.gpu) return { stage: "capability_filter", reason: `gpu ${offer.gpu} < required ${req.gpu}` };
   if (!isolationSatisfies(req.isolation, offer.isolation)) {
     return { stage: "isolation_filter", reason: `isolation ${offer.isolation} does not satisfy ${req.isolation}` };
+  }
+  // Provider pin (compute.provider): elastic offers from other clouds are
+  // rejected under capability_filter — the stage enum is frozen (§8.3), the
+  // reason string carries the explanation. The fixed pool is unaffected.
+  if (req.provider && offer.provider !== req.provider) {
+    return { stage: "capability_filter", reason: `provider ${offer.provider} != pinned ${req.provider}` };
   }
   if (req.regions.length > 0 && !req.regions.includes(offer.region)) {
     return { stage: "home_region_filter", reason: `region ${offer.region} not in [${req.regions.join(", ")}]` };

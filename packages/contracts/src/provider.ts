@@ -40,6 +40,8 @@ export const LaunchSpecSchema = z.object({
   system_disk_gib: z.number().int().positive().default(5),
   network: LaunchNetworkSchema.prefault({}),
   key_pair_name: z.string().nullish(),
+  /** Break-glass SSH key NAME chosen by the job (resolved by the provider). */
+  ssh_key: z.string().nullish(),
   user_data: z.string().nullish(),
   /** Provider-side deadman switch (§17.4): auto-release at this time. */
   ttl_minutes: z.number().int().positive().default(60),
@@ -122,6 +124,40 @@ export interface MarketDataProvider {
 }
 
 export interface Provider extends MarketDataProvider, ProviderLifecycle {}
+
+/**
+ * Optional provider capability (implemented by aliyun/tencent, discovered via
+ * `"createImageFromInstance" in provider`): bake a custom machine image from a
+ * RUNNING instance's system disk — admin-initiated node-image builds (AC5).
+ * Both clouds make this async: create returns an image id, then poll
+ * imageStatus until "available" / "failed" / undefined (unknown/gone).
+ */
+export interface ImageBakingProvider {
+  createImageFromInstance(input: { region: string; instanceId: string; name: string }): Promise<{ imageId: string }>;
+  imageStatus(input: { region: string; imageId: string }): Promise<"creating" | "available" | "failed" | "unknown">;
+}
+
+/**
+ * Optional provider capability: temporary break-glass SSH access to a running
+ * instance (§10.1) — authorize exactly one high port (see sshPortFor) from one
+ * source CIDR, attaching a temporary public IP when the instance has none.
+ * closeSsh revokes the rule and releases an EIP the open call attached.
+ */
+export interface SshAccessProvider {
+  openSsh(input: { region: string; instanceId: string; port: number; sourceCidr: string }): Promise<{ publicIp: string | null; eipAttached: boolean }>;
+  closeSsh(input: { region: string; instanceId: string; port: number }): Promise<void>;
+}
+
+/**
+ * Lazy admin-managed SSH key state (§10.1): providers call these AT ACQUIRE
+ * time so keys added/switched in the admin UI apply to instances created
+ * afterwards without a restart. source() = current default key; resolve(name)
+ * = that key's public key (undefined when unknown).
+ */
+export interface SshKeyState {
+  source(): { name: string; publicKey: string } | undefined;
+  resolve(name: string): string | undefined;
+}
 
 // Re-export for convenience so provider packages only import from one place.
 export { ComputeOfferSchema, ComputeRequirementSchema };

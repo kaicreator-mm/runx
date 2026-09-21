@@ -117,12 +117,33 @@ export function defineConfig(input: unknown): ControlPlaneConfig {
 
 export class NodeImageRegistry {
   private readonly revisions: NodeImageRevision[];
-  private readonly activeId: string | null;
+  private activeId: string | null;
 
   constructor(revisions: NodeImageRevision[], activeId?: string | null) {
     // Newest first; lookups are deterministic (AC5: fixed revision).
     this.revisions = [...revisions].sort((a, b) => b.created_at.localeCompare(a.created_at));
     this.activeId = activeId ?? null;
+  }
+
+  /**
+   * Runtime registration for admin-initiated image builds. The registry
+   * instance is shared by the scheduler, so a registered+activated revision
+   * takes effect on the next placement without a restart. In-memory only —
+   * persist to ecf.config.json's nodeImages for it to survive restarts.
+   */
+  register(revision: NodeImageRevision, activate = false): void {
+    this.revisions.push(revision);
+    this.revisions.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    if (activate) this.activeId = revision.revision_id;
+  }
+
+  /** All revisions, newest first (admin UI). */
+  list(): readonly NodeImageRevision[] {
+    return this.revisions;
+  }
+
+  activeRevisionId(): string | null {
+    return this.activeId;
   }
 
   /** Resolve the pinned node image for a provider/region, if published. */

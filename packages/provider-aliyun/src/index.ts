@@ -25,6 +25,7 @@ import type {
   ProviderFacts,
   ReleaseResult,
   RenewResult,
+  SshKeyState,
 } from "@ecf/contracts";
 import { createSdkClientFactory } from "./client.ts";
 import type { AliyunClientFactory } from "./client.ts";
@@ -61,6 +62,10 @@ export interface AliyunProviderConfig {
   dryRun?: boolean;
   /** Auto-provision vSwitch/security group in acquire when missing (requires spec.zone). Default false. */
   provisionNetwork?: boolean;
+  /** OpenSSH public key; when set, instances bind the `ecf-worker` keypair (break-glass SSH, §10.1). */
+  sshPublicKey?: string;
+  /** Admin-managed keys (lazy, overrides sshPublicKey). */
+  sshKeyState?: SshKeyState;
   /** Public bandwidth (Mbps) when spec.network.public_ip === true (§10.1). Default 10. */
   publicBandwidthMbps?: number;
   /** Injectable clock (tests). */
@@ -107,6 +112,8 @@ export class AliyunProvider implements Provider, GcSupport {
       clientFactory: this.clientFactory,
       deployment: config.deployment,
       defaultRegion: config.defaultRegion,
+      sshPublicKey: config.sshPublicKey,
+      sshKeyState: config.sshKeyState,
       now: this.now,
       sleeper: config.sleeper,
       dryRun: config.dryRun,
@@ -148,6 +155,22 @@ export class AliyunProvider implements Provider, GcSupport {
   }
 
   // -- ProviderLifecycle (§17) --------------------------------------------------
+
+  async createImageFromInstance(input: { region: string; instanceId: string; name: string }): Promise<{ imageId: string }> {
+    return this.lifecycle.createImageFromInstance(input);
+  }
+
+  async imageStatus(input: { region: string; imageId: string }): Promise<"creating" | "available" | "failed" | "unknown"> {
+    return this.lifecycle.imageStatus(input);
+  }
+
+  async openSsh(input: { region: string; instanceId: string; port: number; sourceCidr: string }): Promise<{ publicIp: string | null; eipAttached: boolean }> {
+    return this.lifecycle.openSsh(input);
+  }
+
+  async closeSsh(input: { region: string; instanceId: string; port: number }): Promise<void> {
+    return this.lifecycle.closeSsh(input);
+  }
 
   acquire(lease: ComputeLease, spec: LaunchSpec): Promise<AcquireResult> {
     return this.lifecycle.acquire(lease, spec);

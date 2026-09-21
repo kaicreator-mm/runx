@@ -180,29 +180,29 @@ describe("Woodpecker endpoints", () => {
     expect(lease.billing).toBe("spot");
     expect(h.store.getWoodpeckerLease(leaseId)?.job_id).toBeNull(); // §14: lease = agent, no launcher job on a VM
 
-    // user_data = bootstrap-v1 envelope + "woodpecker" section (node image cloud-init consumes it)
+    // user_data = SELF-CONTAINED bash bootstrap: no ECF-aware node image needed
+    // (baked image → instant; public base image → installs docker first).
     const spec = h.engine.callsOf("acquire")[0]?.spec;
     expect(spec).toBeDefined();
-    const ud = JSON.parse(spec?.user_data ?? "") as Record<string, unknown>;
-    expect(ud.ecf).toBe("bootstrap-v1");
-    expect(ud.lease_id).toBe(leaseId);
-    expect(verifyAgentToken(ud.agent_token as string, TEST_SECRET)?.lease_id).toBe(leaseId);
-    expect(ud.woodpecker).toEqual({
-      woodpecker_server: "https://wp.internal",
-      agent_token: "wp-token-abc",
-      agent_name: "wp-agent-1",
-      agent_image: "woodpeckerci/woodpecker-agent:v2.11.0",
-      agent_image_digest: DIGEST,
-      egress_class: "registries",
-      env: { WOODPECKER_BACKEND: "sqlite" },
-    });
+    const ud = spec?.user_data ?? "";
+    expect(ud.startsWith("#!/bin/bash")).toBe(true);
+    expect(ud).toContain("download.docker.com"); // docker-install fallback for public images
+    expect(ud).toContain(`woodpeckerci/woodpecker-agent:v2.11.0@${DIGEST}`); // digest-pinned run
+    expect(ud).toContain("-e WOODPECKER_SERVER='https://wp.internal'");
+    expect(ud).toContain("-e WOODPECKER_AGENT_SECRET='wp-token-abc'");
+    expect(ud).toContain("-e WOODPECKER_HOSTNAME='wp-agent-1'");
+    expect(ud).toContain("-v /var/run/docker.sock:/var/run/docker.sock"); // sibling pipeline containers
+    expect(ud).toContain("-e WOODPECKER_BACKEND='sqlite'"); // spec.env extras flow through
+    expect(ud).toMatch(/SSH_PORT=\d{4,5}/); // break-glass port (sshPortFor)
     expect(spec?.labels["ecf:purpose"]).toBe("woodpecker");
     expect(spec?.labels["ecf:tenant"]).toBe("woodpecker");
     expect(spec?.network.public_ip).toBe(false); // §10.1 private worker
     expect(spec?.ttl_minutes).toBe(45); // §17.4 deadman ≥ 30min
 
-    // dedicated VM agent heartbeats → lease Active + idle_since projected into the list
-    const agentHeaders = { authorization: `Bearer ${ud.agent_token}` };
+    // dedicated VM agent heartbeats → lease Active + idle_since projected into the list.
+    // The VM agent authenticates to the CP with the ECF-signed bootstrap token
+    // (§16: agent_id = lease_id for elastic workers), NOT the woodpecker token.
+    const agentHeaders = { authorization: `Bearer ${signAgentToken({ agent_id: leaseId, lease_id: leaseId, epoch: 1 }, TEST_SECRET)}` };
     const hb = await h.api.inject({
       method: "POST", url: "/v1/agent/heartbeat", headers: agentHeaders,
       payload: {

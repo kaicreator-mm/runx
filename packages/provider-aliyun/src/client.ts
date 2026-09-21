@@ -243,6 +243,8 @@ export interface InstanceItem {
   privateIpAddress?: string | null;
   publicIpAddress?: string | null;
   vpcId?: string | null;
+  /** Security groups the instance belongs to (break-glass SSH targets the first). */
+  securityGroupIds?: string[];
   /** OperationLocks LockReason values, e.g. "Recycling" for spot reclamation. */
   lockReasons: string[];
   tags: Record<string, string>;
@@ -430,10 +432,25 @@ export interface EcsClientLike {
   revokeSecurityGroup(params: SecurityGroupRuleParams): Promise<void>;
   describeKeyPairs(params: DescribeKeyPairsParams): Promise<{ keyPairs: KeyPairItem[] }>;
   importKeyPair(params: ImportKeyPairParams): Promise<void>;
+  /** Optional: admin-initiated node-image baking (CreateImage from an instance). */
+  createImage?(params: {
+    regionId: string;
+    instanceId: string;
+    imageName: string;
+    description?: string;
+    tags?: { key: string; value: string }[];
+  }): Promise<{ imageId: string }>;
+  /** Optional: poll a custom image's status (Creating → Available / Error…). */
+  describeImages?(params: { regionId: string; imageId: string }): Promise<{ images: { imageId: string; status: string }[] }>;
 }
 
 export interface VpcClientLike {
   createVSwitch(params: CreateVSwitchParams): Promise<{ vSwitchId: string }>;
+  /** Optional EIP lifecycle for break-glass SSH (§10.1). */
+  allocateEipAddress?(params: { regionId: string; bandwidthMbps: number; name?: string }): Promise<{ allocationId: string; eipAddress: string }>;
+  associateEipAddress?(params: { regionId: string; allocationId: string; instanceId: string }): Promise<void>;
+  unassociateEipAddress?(params: { regionId: string; allocationId: string; instanceId: string }): Promise<void>;
+  releaseEipAddress?(params: { regionId: string; allocationId: string }): Promise<void>;
 }
 
 export interface AliyunClients {
@@ -746,6 +763,7 @@ export function wrapEcsClient(sdk: SdkClient, models: SdkModels): EcsClientLike 
           privateIpAddress: i?.vpcAttributes?.privateIpAddress?.ipAddress?.[0] ?? null,
           publicIpAddress: i?.publicIpAddress?.ipAddress?.[0] ?? i?.eipAddress?.ipAddress ?? null,
           vpcId: i?.vpcAttributes?.vpcId ?? null,
+          securityGroupIds: (i?.securityGroupIds?.securityGroupId ?? []).map((s: any) => String(s ?? "")).filter((s: string) => s !== ""),
           lockReasons: (i?.operationLocks?.lockReason ?? [])
             .map((l: any) => String(l?.lockReason ?? ""))
             .filter((r: string) => r !== ""),
@@ -946,6 +964,37 @@ export function wrapEcsClient(sdk: SdkClient, models: SdkModels): EcsClientLike 
         ),
       );
     },
+
+    async createImage(p) {
+      const body = await callSdk(() =>
+        sdkMethod(sdk, "createImage")(
+          new (sdkModelCtor(models, "CreateImageRequest"))({
+            regionId: p.regionId,
+            instanceId: p.instanceId,
+            imageName: p.imageName,
+            description: p.description,
+            tag: p.tags?.map((t) => ({ key: t.key, value: t.value })),
+          }),
+        ),
+      );
+      if (!body?.imageId) throw new EcfError("provider_error", `aliyun CreateImage returned no ImageId for instance ${p.instanceId}`);
+      return { imageId: String(body.imageId) };
+    },
+
+    async describeImages(p) {
+      const body = await callSdk(() =>
+        sdkMethod(sdk, "describeImages")(
+          new (sdkModelCtor(models, "DescribeImagesRequest"))({
+            regionId: p.regionId,
+            imageId: [p.imageId],
+          }),
+        ),
+      );
+      const items: any[] = body?.images?.image ?? [];
+      return {
+        images: items.map((i) => ({ imageId: String(i?.imageId ?? ""), status: String(i?.status ?? "") })),
+      };
+    },
   };
 }
 
@@ -967,6 +1016,58 @@ export function wrapVpcClient(sdk: SdkClient, models: SdkModels): VpcClientLike 
         ),
       );
       return { vSwitchId: String(body?.vSwitchId ?? "") };
+    },
+
+    async allocateEipAddress(p) {
+      const body = await callSdk(() =>
+        sdkMethod(sdk, "allocateEipAddress")(
+          new (sdkModelCtor(models, "AllocateEipAddressRequest"))({
+            regionId: p.regionId,
+            bandwidth: p.bandwidthMbps,
+            internetChargeType: "PayByTraffic",
+            eipName: p.name,
+          }),
+        ),
+      );
+      if (!body?.allocationId || !body?.eipAddress) {
+        throw new EcfError("provider_error", "aliyun AllocateEipAddress returned no AllocationId/EipAddress");
+      }
+      return { allocationId: String(body.allocationId), eipAddress: String(body.eipAddress) };
+    },
+
+    async associateEipAddress(p) {
+      await callSdk(() =>
+        sdkMethod(sdk, "associateEipAddress")(
+          new (sdkModelCtor(models, "AssociateEipAddressRequest"))({
+            regionId: p.regionId,
+            allocationId: p.allocationId,
+            instanceId: p.instanceId,
+          }),
+        ),
+      );
+    },
+
+    async unassociateEipAddress(p) {
+      await callSdk(() =>
+        sdkMethod(sdk, "unassociateEipAddress")(
+          new (sdkModelCtor(models, "UnassociateEipAddressRequest"))({
+            regionId: p.regionId,
+            allocationId: p.allocationId,
+            instanceId: p.instanceId,
+          }),
+        ),
+      );
+    },
+
+    async releaseEipAddress(p) {
+      await callSdk(() =>
+        sdkMethod(sdk, "releaseEipAddress")(
+          new (sdkModelCtor(models, "ReleaseEipAddressRequest"))({
+            regionId: p.regionId,
+            allocationId: p.allocationId,
+          }),
+        ),
+      );
     },
   };
 }

@@ -21,6 +21,7 @@ import {
   rerunFactor,
   releaseSucceeded,
   signAgentToken,
+  sshPortFor,
   specHash,
   verifyAgentToken,
   FixedPoolNodeSchema,
@@ -234,5 +235,19 @@ describe("agent protocol (§11, §17.3)", () => {
     expect(verifyAgentToken(token, "wrong")).toBeUndefined();
     expect(verifyAgentToken(`${token}x`, "secret")).toBeUndefined();
     expect(verifyAgentToken("garbage", "secret")).toBeUndefined();
+  });
+});
+
+describe("sshPortFor (break-glass SSH, §10.1)", () => {
+  it("is deterministic and inside [20000, 40000)", () => {
+    const p1 = sshPortFor("lease-1");
+    expect(sshPortFor("lease-1")).toBe(p1);
+    expect(p1).toBeGreaterThanOrEqual(20000);
+    expect(p1).toBeLessThan(40000);
+  });
+
+  it("differs across leases (hash-spread)", () => {
+    const ports = new Set(Array.from({ length: 50 }, (_, i) => sshPortFor(`lease-${i}`)));
+    expect(ports.size).toBeGreaterThan(40);
   });
 });

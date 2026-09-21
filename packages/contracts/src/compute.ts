@@ -66,6 +66,8 @@ export const ComputeRequirementSchema = z.object({
   isolation: IsolationSchema.default("vm_or_trusted_pool"),
   /** Empty = provider defaults. */
   regions: z.array(z.string()).default([]),
+  /** Pin ELASTIC placement to one provider (e.g. "aliyun"); empty = any. The fixed pool is a local trusted resource and is never affected by this pin. */
+  provider: z.string().default(""),
   /** Required node capabilities, e.g. ["kvm", "nvme"]. */
   capabilities: z.array(z.string()).default([]),
   billing: z.array(BillingSchema).min(1).default(["spot", "on_demand"]),
@@ -131,6 +133,9 @@ export function offerSatisfies(offer: ComputeOffer, req: ComputeRequirement): bo
   // "fixed" is pool capacity (P4: fixed first, elastic overflow); the
   // requirement's billing preference only constrains elastic offers.
   if (offer.billing !== "fixed" && !req.billing.includes(offer.billing)) return false;
+  // Provider pin (compute.provider): elastic offers from other clouds don't
+  // fit; pool capacity ("fixed") is a local trusted resource, never affected.
+  if (req.provider && offer.billing !== "fixed" && offer.provider !== req.provider) return false;
   if (req.regions.length > 0 && !req.regions.includes(offer.region)) return false;
   if (!isolationSatisfies(req.isolation, offer.isolation)) return false;
   for (const cap of req.capabilities) {

@@ -30,6 +30,11 @@ export const JobSpecSchema = z.object({
     tenant: z.string().default("default"),
     /** Free-form application label (e.g. "woodpecker", "generic"). */
     source: z.string().default("generic"),
+    /**
+     * Break-glass SSH key NAME (§10.1): bind this key's keypair on the elastic
+     * instance. Empty = the platform default key; resolved at launch time.
+     */
+    ssh_key: z.string().default(""),
   }),
   compute: ComputeRequirementSchema,
   runtime: RuntimeRefSchema,

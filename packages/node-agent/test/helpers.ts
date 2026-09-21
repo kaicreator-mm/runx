@@ -164,7 +164,7 @@ export function makeSpec(
   } = {},
 ): JobSpec {
   return {
-    job: { idempotency_key: "idem-1", tenant: "default", source: "generic" },
+    job: { idempotency_key: "idem-1", tenant: "default", source: "generic", ssh_key: "" },
     compute: {
       cpu: 1,
       memory_gib: 1,
@@ -176,6 +176,7 @@ export function makeSpec(
       max_seconds: 3600,
       isolation: "vm_or_trusted_pool",
       regions: [],
+      provider: "",
       capabilities: [],
       billing: ["spot", "on_demand"],
     },
