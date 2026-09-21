@@ -50,76 +50,142 @@ const COMMANDS: Record<string, CommandFn> = {
   admin: adminCmd,
 };
 
-export const USAGE = `ecf — Ephemeral Compute Fabric CLI (composition root)
+export const USAGE = `ecf — Ephemeral Compute Fabric
+
+A control plane schedules short-lived jobs onto fixed-pool or spot compute;
+node agents run them; jobs, logs, artifacts and evidence survive machine death.
 
 Usage: ecf <command> [options]
 
-Control plane / worker:
-  serve [--dev] [--config f] [--host h] [--port p]   start the control plane (dev = FakeProvider + local storage)
-  agent [-- <agent flags>]                           run a node agent (delegates to @ecf/node-agent; env-driven)
-  agent-boot [--node-id n | --lease-id l] [--agent-id a] [--epoch e] [--run]
-                                                     sign an agent token from the config secret; print env or --run in-process
+Quickstart — one command, then do everything in the browser:
+  ecf admin --dev        embedded control plane + web console → http://127.0.0.1:8788
+                         admin/admin → Nodes: start agent → Jobs: submit & watch
+  CLI path: ecf serve --dev · ecf submit · ecf logs · ecf status · self-test: ecf e2e
 
-Generic Job API (§15):
-  submit <file.json> | --spec '<json>' [--cp url] [--token t]   submit a job (idempotent, AC8)
-  status <jobId> [--cp url]                                    job status + result
-  jobs [--state X]                                             list jobs
-  logs <jobId> [--follow] [--after N]                          stream job logs (follow polls 1s)
-  cancel <jobId>                                               request cancellation
-  artifacts <jobId>                                            list artifacts (sha256, AC10)
-  evidence <jobId>                                             placement evidence, §19 (why not the fixed pool, …)
+Commands — \`ecf <command> --help\` for options:
+  serve                       control plane (--dev = fake provider + local storage)
+  agent / agent-boot          run a worker node · mint its token
+  submit status jobs logs     generic job API (idempotent submit, logs, artifacts,
+  cancel artifacts evidence   placement evidence)
+  offers                      spot market data — no control plane needed
+  leases lease-release pool   compute inventory (leases & fixed-pool nodes)
+  woodpecker scale            queue-driven CI autoscaler loop
+  admin                       management web console (http://127.0.0.1:8788, admin/admin)
+  verify offers / verify lifecycle / verify cleanup   live cloud checks (REAL cost!)
+  e2e                         local end-to-end self-test (fixed pool + spot overflow)
 
-Market data / leases / pool:
-  offers --cpu N --mem G [--provider p]... [--region r]... [--billing spot,on_demand]
-         [--hours h] [--top 10] [--check-stock] [--json]       ranked offers (spotpick, no control plane)
-  leases [--state X] [--cp url]                                list compute leases
-  lease-release <leaseId> --reason r                           release a lease (idempotent, §17.6)
-  pool list | pool register --node-id X --cpu N --mem G [--arch a] [--region r]
-
-Woodpecker (§14, AC9):
-  woodpecker scale [--config f] [--cp url] [--interval ms]     run the queue-driven autoscaler loop
-
-Cloud verification (docs/VERIFICATION.md, live provider calls):
-  verify offers --provider aliyun|tencent [--region r] [--cpu 2 --mem 4] [--out dir]
-  verify lifecycle --provider aliyun|tencent [--region r] [--instance-type t] [--image-id img]
-                   [--ttl-minutes 35] [--billing spot|on_demand] [--yes] [--out dir]
-  verify cleanup --provider aliyun|tencent [--deployment d]
-
-Admin backend (management Web UI):
-  admin [--config f] [--host h] [--port p] [--db path]                     start the admin backend (login/RBAC/jobs/leases/pool/users/tokens)
-
-Local self-test (AC1 + AC2, no cloud):
-  e2e [--keep] [--json]
-
-Global:
-  --config <file>    config file (default search: ./ecf.config.json, $ECF_CONFIG)
-  --cp <url>         control-plane base URL (default: $ECF_CP_URL or http://<listen.host>:<listen.port>)
-  --token <t>        admin token (default: $ECF_ADMIN_TOKEN or config adminToken)
-  --json             machine-readable output where supported
-  --help             this message
-
-Env: ECF_DEPLOYMENT ECF_HOME_REGION ECF_AGENT_SECRET ECF_ADMIN_TOKEN ECF_DB_PATH
-     ECF_STORAGE_ROOT ECF_STORAGE_SCHEME ECF_STORAGE_BUCKET ECF_STORAGE_REGION
-     ECF_LISTEN_HOST ECF_LISTEN_PORT ECF_ALLOW_ON_DEMAND
-     ECF_PROVIDER_ALIYUN ECF_PROVIDER_TENCENT ECF_PROVIDER_FAKE
-     ECF_WOODPECKER_URL ECF_WOODPECKER_TOKEN ECF_WOODPECKER_AGENT_IMAGE
-     ALIBABA_CLOUD_ACCESS_KEY_ID/SECRET  TENCENT_CLOUD_ACCESS_KEY_ID/SECRET
+Global: --config <file> · --cp <url> · --token <t> · --json
+More:   docs/USAGE.md (jobs & JobSpec) · docs/OPERATIONS.md (deploy, config, env vars)
 `;
+
+/** Per-command help: the flags and examples trimmed out of the global usage. */
+export const COMMAND_HELP: Record<string, string> = {
+  serve: `ecf serve — start the control plane
+
+  ecf serve [--dev] [--host h] [--port p] [--config f]
+
+  --dev    all-local mode: FakeProvider + local file storage, no cloud account
+  --host   listen host (default 127.0.0.1; env ECF_LISTEN_HOST)
+  --port   listen port (default 8787; env ECF_LISTEN_PORT)
+
+Real providers (aliyun/tencent) are enabled via config/env — docs/OPERATIONS.md.`,
+  agent: `ecf agent — run a node agent (worker)
+
+  ecf agent [-- <agent flags>]
+
+Delegates to @ecf/node-agent and is env-driven (ECF_AGENT_SECRET, ECF_CP_URL, …).
+Use \`ecf agent-boot\` to mint the token from the config secret. docs/OPERATIONS.md.`,
+  "agent-boot": `ecf agent-boot — sign an agent token from the config secret
+
+  ecf agent-boot --node-id n | --lease-id l [--agent-id a] [--epoch e] [--run]
+
+Prints the env vars an agent needs; --run launches it in-process.`,
+  submit: `ecf submit — submit a job (idempotent via job.idempotency_key)
+
+  ecf submit <file.json> | --spec '<json>' [--cp url] [--token t]
+
+Same idempotency key twice = same job (no duplicate execution). JobSpec
+reference: docs/USAGE.md.`,
+  status: `ecf status <jobId> [--cp url] — job state, result and timing`,
+  jobs: `ecf jobs [--state X] [--cp url] — list jobs`,
+  logs: `ecf logs <jobId> [--follow] [--after N] — stream job logs (--follow polls 1s)`,
+  cancel: `ecf cancel <jobId> — request cancellation (cooperative)`,
+  artifacts: `ecf artifacts <jobId> [--cp url] — list artifacts with sha256`,
+  evidence: `ecf evidence <jobId> [--cp url] — placement evidence: why this machine, spec and cost`,
+  offers: `ecf offers — rank spot/on-demand offers (standalone, no control plane)
+
+  ecf offers --cpu N --mem G [--provider p]... [--region r]...
+             [--billing spot,on_demand] [--hours h] [--top 10]
+             [--check-stock] [--json]`,
+  leases: `ecf leases [--state X] [--cp url] — list compute leases`,
+  "lease-release": `ecf lease-release <leaseId> --reason r — release a lease (idempotent)`,
+  pool: `ecf pool — fixed-pool node inventory
+
+  ecf pool list
+  ecf pool register --node-id X --cpu N --mem G [--arch a] [--region r]`,
+  woodpecker: `ecf woodpecker scale — run the queue-driven autoscaler loop (§14)
+
+  ecf woodpecker scale [--config f] [--cp url] [--interval ms]`,
+  verify: `ecf verify — live cloud verification (REAL provider calls, may incur cost)
+
+  ecf verify offers    --provider aliyun|tencent [--region r] [--cpu 2 --mem 4] [--out dir]
+  ecf verify lifecycle --provider aliyun|tencent [--region r] [--instance-type t]
+                       [--image-id img] [--ttl-minutes 35] [--billing spot|on_demand]
+                       [--yes] [--out dir]
+  ecf verify cleanup   --provider aliyun|tencent [--deployment d]
+
+Checklist and report format: docs/VERIFICATION.md.`,
+  e2e: `ecf e2e — local end-to-end self-test (fixed pool + elastic overflow, AC1+AC2)
+
+  ecf e2e [--keep] [--json]      # --keep preserves workdirs for debugging`,
+  admin: `ecf admin — management web console
+
+  ecf admin [--dev] [--config f] [--host h] [--port p] [--db path]
+
+--dev embeds the control plane in one process and adds the Nodes page
+(start/stop in-process worker agents) and the Selftest page — the whole
+platform operable from the browser. Elastic providers are REAL clouds when
+ALIBABA_CLOUD_*/TENCENT_CLOUD_* credentials are in env (aliyun/tencent);
+FakeProvider (simulated elastic) is only the fallback without credentials.
+Fixed-pool nodes always execute jobs for real.
+Default http://127.0.0.1:8788 — first boot creates admin/admin (override with
+ECF_ADMIN_BOOTSTRAP_PASSWORD).`,
+};
 
 function printUsage(ctx: CommandContext): void {
   ctx.stdout(USAGE);
 }
 
+function printCommandHelp(command: string, ctx: CommandContext): boolean {
+  const help = COMMAND_HELP[command];
+  if (help) ctx.stdout(help);
+  return help !== undefined;
+}
+
 export async function runCli(argv: readonly string[], ctx: CommandContext = defaultContext()): Promise<number> {
   const args = [...argv];
-  if (args.length === 0 || args[0] === "--help" || args[0] === "-h" || args[0] === "help") {
+  if (args.length === 0 || args[0] === "--help" || args[0] === "-h") {
     printUsage(ctx);
     return args.length === 0 ? 2 : 0;
+  }
+  if (args[0] === "help") {
+    const cmd = args[1] as string | undefined;
+    if (!cmd) {
+      printUsage(ctx);
+      return 0;
+    }
+    if (COMMANDS[cmd]) {
+      if (!printCommandHelp(cmd, ctx)) printUsage(ctx);
+      return 0;
+    }
+    ctx.stderr(`unknown command: ${cmd}`);
+    ctx.stderr("run `ecf --help` for usage");
+    return 2;
   }
   const command = args[0] as string;
   const rest = args.slice(1);
   if (rest.includes("--help") || rest.includes("-h")) {
-    printUsage(ctx);
+    if (!printCommandHelp(command, ctx)) printUsage(ctx);
     return 0;
   }
   const fn = COMMANDS[command];

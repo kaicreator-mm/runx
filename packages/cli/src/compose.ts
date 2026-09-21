@@ -44,6 +44,8 @@ export interface BuildRegistryOptions {
   /** When set, only these provider names are registered (plus fake if requested). */
   only?: readonly string[];
   warn?: WarnFn;
+  /** Lazy break-glass SSH key closures (admin-managed keys). */
+  sshKeyState?: SshKeyStateSource;
 }
 
 export interface BuiltRegistry {
@@ -86,6 +88,8 @@ export function buildRegistry(config: CliConfig, opts: BuildRegistryOptions = {}
           regions: a.regions.length > 0 ? a.regions : undefined,
           dryRun: a.dryRun,
           provisionNetwork: a.provisionNetwork,
+          sshPublicKey: config.ssh.publicKey || undefined,
+          sshKeyState: opts.sshKeyState,
         }),
       );
     }
@@ -102,6 +106,8 @@ export function buildRegistry(config: CliConfig, opts: BuildRegistryOptions = {}
           account: t.account ?? undefined,
           defaultRegion: t.defaultRegion ?? undefined,
           spotDiscountFallback: t.spotDiscountFallback ?? undefined,
+          sshPublicKey: config.ssh.publicKey || undefined,
+          sshKeyState: opts.sshKeyState,
         }),
       );
     }
@@ -164,6 +170,14 @@ export interface BuildSystemOptions {
   warn?: WarnFn;
   /** Extra control-plane config, deep-merged last (tests: short intervals). */
   controlPlane?: Record<string, unknown>;
+  /** Lazy break-glass SSH key state (admin-managed; see ssh-keys.ts). */
+  sshKeyState?: SshKeyStateSource;
+}
+
+/** Lazy closures the providers call at acquire time (keys may change in the UI). */
+export interface SshKeyStateSource {
+  source(): { name: string; publicKey: string } | undefined;
+  resolve(name: string): string | undefined;
 }
 
 export interface System {
@@ -223,6 +237,7 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
     dev: opts.dev,
     env: opts.env,
     warn: opts.warn,
+    sshKeyState: opts.sshKeyState,
   });
   warnings.push(...regWarnings);
 

@@ -118,6 +118,12 @@ export const CliTuningSchema = z.object({
 });
 export type CliTuning = z.infer<typeof CliTuningSchema>;
 
+export const CliSshSchema = z.object({
+  /** OpenSSH public key ("ssh-ed25519 AAAA… comment"); empty = no keypair. */
+  publicKey: z.string().default(""),
+});
+export type CliSsh = z.infer<typeof CliSshSchema>;
+
 export const CliConfigSchema = z.object({
   deployment: z.string().min(1).default("dev"),
   homeRegion: z.string().min(1).default("fake-east"),
@@ -134,6 +140,8 @@ export const CliConfigSchema = z.object({
   woodpecker: CliWoodpeckerSchema.nullish(),
   verify: CliVerifySchema.prefault({}),
   tuning: CliTuningSchema.prefault({}),
+  /** Break-glass SSH: instances bind this keypair at creation (§10.1). */
+  ssh: CliSshSchema.prefault({}),
 });
 export type CliConfig = z.infer<typeof CliConfigSchema>;
 
@@ -175,6 +183,7 @@ export function envOverrides(env: Record<string, string | undefined>): Record<st
   if (env.ECF_DEPLOYMENT) out.deployment = env.ECF_DEPLOYMENT;
   if (env.ECF_HOME_REGION) out.homeRegion = env.ECF_HOME_REGION;
   if (env.ECF_AGENT_SECRET) out.agentSecret = env.ECF_AGENT_SECRET;
+  if (env.ECF_SSH_PUBLIC_KEY) out.ssh = { publicKey: env.ECF_SSH_PUBLIC_KEY };
   if (env.ECF_ADMIN_TOKEN) out.adminToken = env.ECF_ADMIN_TOKEN;
   if (env.ECF_DB_PATH) out.dbPath = env.ECF_DB_PATH;
   if (env.ECF_ALLOW_ON_DEMAND !== undefined) {

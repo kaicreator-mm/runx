@@ -426,4 +426,23 @@ describe("usage", () => {
     const { ctx: eCtx } = makeCtx();
     expect(await runCli([], eCtx)).toBe(2); // bare invocation prints usage, exit 2
   });
+
+  it("prints per-command help via `ecf <cmd> --help` and `ecf help <cmd>`", async () => {
+    const { ctx, out } = makeCtx();
+    expect(await runCli(["serve", "--help"], ctx)).toBe(0);
+    expect(out.join("\n")).toContain("ecf serve");
+    expect(out.join("\n")).toContain("--dev");
+
+    const { ctx: hCtx, out: hOut } = makeCtx();
+    expect(await runCli(["help", "verify"], hCtx)).toBe(0);
+    expect(hOut.join("\n")).toContain("verify lifecycle");
+
+    const { ctx: fCtx, out: fOut } = makeCtx();
+    expect(await runCli(["logs", "-h"], fCtx)).toBe(0);
+    expect(fOut.join("\n")).toContain("ecf logs");
+
+    const { ctx: ukCtx, err: ukErr } = makeCtx();
+    expect(await runCli(["help", "nope"], ukCtx)).toBe(2);
+    expect(ukErr.join("\n")).toContain("unknown command: nope");
+  });
 });

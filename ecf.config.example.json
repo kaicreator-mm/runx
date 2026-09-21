@@ -4,15 +4,31 @@
   "agentSecret": "change-me-32+chars-random",
   "adminToken": null,
   "dbPath": ".ecf/ecf.sqlite",
-  "listen": { "host": "127.0.0.1", "port": 8787 },
+  "listen": {
+    "host": "127.0.0.1",
+    "port": 8787
+  },
   "allowOnDemandFallback": false,
   "retryOnInterrupt": true,
   "providers": {
-    "aliyun": { "defaultRegion": "cn-wulanchabu", "provisionNetwork": false, "dryRun": true },
-    "tencent": { "defaultRegion": "ap-chengdu", "spotDiscountFallback": 0.2 },
+    "aliyun": {
+      "defaultRegion": "cn-wulanchabu",
+      "provisionNetwork": false,
+      "dryRun": true
+    },
+    "tencent": {
+      "defaultRegion": "ap-chengdu",
+      "spotDiscountFallback": 0.2
+    },
     "fake": false
   },
-  "storage": { "scheme": "fs", "root": ".ecf/storage" },
+  "storage": {
+    "scheme": "fs",
+    "root": ".ecf/storage"
+  },
+  "ssh": {
+    "publicKey": ""
+  },
   "network": {
     "vpcId": null,
     "subnetByZone": {},
@@ -32,7 +48,10 @@
     "minAgents": 0,
     "maxAgents": 8,
     "agentNamePrefix": "ecf-wp",
-    "agentResources": { "cpu": 2, "memoryGib": 4 }
+    "agentResources": {
+      "cpu": 2,
+      "memoryGib": 4
+    }
   },
   "tuning": {
     "intervals": {

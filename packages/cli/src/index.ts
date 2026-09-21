@@ -51,7 +51,7 @@ export type {
   PoolStateWire,
 } from "./http-client.ts";
 
-export { runCli, USAGE } from "./main.ts";
+export { runCli, USAGE, COMMAND_HELP } from "./main.ts";
 export { defaultContext, formatTable, resolveCpTarget } from "./context.ts";
 export type { CommandContext } from "./context.ts";
 
