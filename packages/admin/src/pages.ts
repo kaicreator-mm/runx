@@ -22,30 +22,231 @@ export interface PageOptions {
   user?: { username: string; role: string };
   active?: string;
   autoRefreshSeconds?: number;
+  /** Runtime-dependent nav entries (local nodes / selftest, dev mode only). */
+  extraNav?: { href: string; label: string; key: string }[];
 }
 
 const NAV: { href: string; label: string; key: string }[] = [
-  { href: "/", label: "Dashboard", key: "dashboard" },
-  { href: "/jobs", label: "Jobs", key: "jobs" },
-  { href: "/leases", label: "Leases", key: "leases" },
-  { href: "/pool", label: "Fixed Pool", key: "pool" },
-  { href: "/woodpecker", label: "Woodpecker", key: "woodpecker" },
-  { href: "/reports", label: "Verification", key: "reports" },
-  { href: "/users", label: "Users", key: "users" },
-  { href: "/tokens", label: "API Tokens", key: "tokens" },
+  { href: "/", label: "概览", key: "dashboard" },
+  { href: "/topo", label: "拓扑", key: "topo" },
+  { href: "/jobs", label: "任务", key: "jobs" },
+  { href: "/nodes", label: "节点", key: "nodes" },
+  { href: "/images", label: "镜像", key: "images" },
+  { href: "/leases", label: "云资源", key: "leases" },
+  { href: "/market", label: "报价", key: "market" },
+  { href: "/woodpecker", label: "CI 集成", key: "woodpecker" },
+  { href: "/reports", label: "验证报告", key: "reports" },
+  { href: "/users", label: "用户", key: "users" },
+  { href: "/tokens", label: "API 令牌", key: "tokens" },
+  { href: "/settings", label: "设置", key: "settings" },
 ];
 
+/** Platform enums → human labels (the raw value still drives the CSS class). */
+const STATE_LABEL: Record<string, string> = {
+  Queued: "排队中", Placing: "调度中", Acquiring: "开通资源中", Preparing: "准备中",
+  Running: "运行中", Collecting: "收集中", Completed: "已完成", Failed: "失败",
+  Interrupted: "已中断", Cancelled: "已取消",
+  Bound: "已绑定", Active: "使用中", Released: "已释放", Lost: "已丢失",
+  online: "在线", offline: "离线", active: "启用中", disabled: "已禁用", revoked: "已吊销",
+  pending: "等待中", success: "成功", failure: "失败", killed: "已终止",
+  admin: "管理员", operator: "操作员", viewer: "观察者",
+};
+
+/** ISO timestamp → "MM-DD HH:mm:ss" (local-ish cut; empty → —). */
+export function fmtTime(iso: unknown): string {
+  const s = String(iso ?? "");
+  return s ? s.replace("T", " ").slice(5, 19) : "—";
+}
+
+/**
+ * Client-side interaction layer, injected into every layout() page. Plain
+ * ES2020 vanilla JS (no build step, no framework). Conventions other server
+ * code can rely on:
+ *  - Auto-refresh: when layout() gets autoRefreshSeconds, <html data-autorefresh="N">
+ *    marks it; the script polls location.href and swaps only <main> innerHTML
+ *    (skipped while hidden / any element focused / fetch failed).
+ *  - Danger confirm: any submit whose form contains button.danger, or whose form
+ *    carries data-confirm ("text" = custom message), asks window.confirm first.
+ *  - One-click copy: elements with data-copy copy their textContent on click
+ *    (clipboard API, execCommand fallback) and flash a "已复制" title for 1.5s.
+ *  - Input memory: inputs with data-remember persist their value to
+ *    localStorage "remember:<name>" on submit and are refilled on load if empty.
+ */
+const CLIENT_JS = `<script>
+(function () {
+  "use strict";
+  /* ---- 局部自动刷新:只替换 <main>,不整页 reload ---- */
+  var interval = parseInt(document.documentElement.getAttribute("data-autorefresh") || "", 10) * 1000 || 0;
+  var fetching = false;
+  function openDetailsState(root) {
+    var state = {};
+    root.querySelectorAll("details[open]").forEach(function (d, i) {
+      state[d.dataset.key || String(i)] = true;
+    });
+    return state;
+  }
+  function restoreOpenDetails(root, state) {
+    var all = root.querySelectorAll("details");
+    Object.keys(state).forEach(function (key) {
+      var el = /^[0-9]+$/.test(key)
+        ? all[Number(key)]
+        : root.querySelector("details[data-key=\\"" + key.replace(/"/g, '') + "\\"]");
+      if (el && !el.open) el.setAttribute("open", "");
+    });
+  }
+  async function refreshPartial() {
+    if (document.hidden || fetching) return; // 后台标签页暂停;上一轮未结束则跳过
+    var ae = document.activeElement;
+    if (ae && ae !== document.body && ae !== document.documentElement) return; // 任何元素持有焦点(含输入框)都跳过本轮
+    fetching = true;
+    try {
+      var resp = await fetch(location.href);
+      if (!resp.ok) return;
+      var doc = new DOMParser().parseFromString(await resp.text(), "text/html");
+      var fresh = doc.querySelector("main");
+      var main = document.querySelector("main");
+      if (!fresh || !main) return;
+      var opened = openDetailsState(main);
+      main.innerHTML = fresh.innerHTML; // 只换内容,滚动位置天然保留
+      restoreOpenDetails(main, opened);
+    } catch (_) {
+      /* 网络或解析失败静默跳过,下一轮再试 */
+    } finally {
+      fetching = false;
+    }
+  }
+  if (interval) setInterval(refreshPartial, interval);
+
+  /* ---- 日志跟随:页面存在 #logs[data-follow] 时每 3 秒拉取最新内容,仅贴底时替换 ----
+     每轮重新查询容器(而不是一次性 bind),整页局部刷新替换 main 后自动重新生效;
+     用户向上滚动(离底 > 30px)时暂停替换,重新滚到底即恢复跟随。 */
+  var followBusy = false;
+  setInterval(async function () {
+    if (document.hidden || followBusy) return;
+    var logs = document.querySelector('#logs[data-follow]');
+    if (!logs) return;
+    var atBottom = logs.scrollTop + logs.clientHeight >= logs.scrollHeight - 30;
+    followBusy = true;
+    try {
+      var resp = await fetch(location.href);
+      if (!resp.ok) return;
+      var doc = new DOMParser().parseFromString(await resp.text(), "text/html");
+      var fresh = doc.querySelector('#logs[data-follow]');
+      logs = document.querySelector('#logs[data-follow]'); // 拉取期间 main 可能已被局部刷新替换,重新取
+      if (!fresh || !logs) return;
+      if (fresh.innerHTML === logs.innerHTML) {
+        if (atBottom) logs.scrollTop = logs.scrollHeight;
+        return;
+      }
+      if (!atBottom) return; // 用户上滚中,暂停
+      logs.innerHTML = fresh.innerHTML;
+      logs.scrollTop = logs.scrollHeight; // 保持贴底
+    } catch (_) {
+      /* 网络/解析失败静默跳过,下一轮再试 */
+    } finally {
+      followBusy = false;
+    }
+  }, 3000);
+
+  /* ---- 任务失败红点:每 60 秒查一次 /api/v1/summary,Failed>0 给「任务」导航加红点 ----
+     红点挂在 header 导航上,局部自动刷新只替换 <main>,不受影响;401/网络失败静默跳过。 */
+  async function refreshFailDot() {
+    if (document.hidden) return;
+    try {
+      var resp = await fetch("/api/v1/summary");
+      if (!resp.ok) return; // 未登录(401)等静默跳过
+      var data = await resp.json();
+      var failed = data && data.by_state ? data.by_state.Failed || 0 : 0;
+      var link = document.querySelector('nav a.nav-item[href="/jobs"]');
+      if (!link) return;
+      var dot = link.querySelector("span.dot");
+      if (failed > 0 && !dot) {
+        var s = document.createElement("span");
+        s.className = "dot";
+        s.title = failed + " 个失败任务";
+        link.appendChild(s);
+      } else if (failed <= 0 && dot) {
+        dot.remove();
+      }
+    } catch (_) {
+      /* 网络/解析失败静默跳过,下一轮再试 */
+    }
+  }
+  refreshFailDot();
+  setInterval(refreshFailDot, 60000);
+
+  /* ---- 危险操作确认 + 输入记忆(同一 submit 拦截) ---- */
+  document.addEventListener("submit", function (e) {
+    var form = e.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    form.querySelectorAll("[data-remember]").forEach(function (el) {
+      var key = el.name || el.id;
+      if (!key) return;
+      try { localStorage.setItem("remember:" + key, el.value); } catch (_) {}
+    });
+    if (form.querySelector("button.danger") || form.hasAttribute("data-confirm")) {
+      var msg = form.getAttribute("data-confirm") || "该操作不可逆,确定执行?";
+      if (!window.confirm(msg)) e.preventDefault();
+    }
+  });
+
+  /* ---- 一键复制:data-copy 元素点击复制 textContent ---- */
+  function copyFallback(text) {
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
+    document.body.removeChild(ta);
+    return ok;
+  }
+  function copyHint(el) {
+    var old = el.getAttribute("title");
+    el.setAttribute("title", "已复制");
+    setTimeout(function () {
+      if (old === null) el.removeAttribute("title");
+      else el.setAttribute("title", old);
+    }, 1500);
+  }
+  document.addEventListener("click", function (e) {
+    var t = e.target;
+    var el = t instanceof Element ? t.closest("[data-copy]") : null;
+    if (!el) return;
+    var text = el.textContent || "";
+    var p = navigator.clipboard && navigator.clipboard.writeText
+      ? navigator.clipboard.writeText(text)
+      : Promise.reject(new Error("clipboard unavailable"));
+    p.then(
+      function () { copyHint(el); },
+      function () { if (copyFallback(text)) copyHint(el); }
+    );
+  });
+
+  /* ---- 页面加载:回填记忆的输入值(仅当输入框为空) ---- */
+  document.querySelectorAll("input[data-remember]").forEach(function (el) {
+    var key = el.name || el.id;
+    if (!key || el.value) return;
+    try {
+      var saved = localStorage.getItem("remember:" + key);
+      if (saved) el.value = saved;
+    } catch (_) {}
+  });
+})();
+</script>`;
+
 export function layout(opts: PageOptions, body: string): string {
-  const nav = NAV.map(
+  const nav = [...NAV, ...(opts.extraNav ?? [])].map(
     (n) =>
       `<a href="${n.href}" class="nav-item${opts.active === n.key ? " active" : ""}">${n.label}</a>`,
   ).join("");
-  const refresh =
-    opts.autoRefreshSeconds != null
-      ? `<script>setTimeout(() => location.reload(), ${opts.autoRefreshSeconds * 1000});</script>`
-      : "";
+  const autoRefresh =
+    opts.autoRefreshSeconds != null ? ` data-autorefresh="${opts.autoRefreshSeconds}"` : "";
   return `<!doctype html>
-<html lang="zh">
+<html lang="zh"${autoRefresh}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -58,9 +259,13 @@ export function layout(opts: PageOptions, body: string): string {
   header .brand { font-weight:700; letter-spacing:.5px; }
   header .brand span { color:var(--accent); }
   header nav { display:flex; gap:4px; flex-wrap:wrap; }
-  .nav-item { color:var(--muted); text-decoration:none; padding:5px 10px; border-radius:6px; }
+  .nav-item { color:var(--muted); text-decoration:none; padding:5px 10px; border-radius:6px; position:relative; }
   .nav-item:hover { color:var(--text); background:#232c42; }
   .nav-item.active { color:#fff; background:var(--accent); }
+  /* 任务失败红点:CLIENT_JS 轮询 /api/v1/summary 后插到「任务」链接右上角 */
+  .nav-item .dot { position:absolute; top:2px; right:2px; width:6px; height:6px; border-radius:50%; background:var(--bad); }
+  header form.search input { width:180px; border-radius:99px; padding:5px 12px; font-size:13px; transition:width .15s, border-color .15s; }
+  header form.search input:focus { width:240px; border-color:var(--accent); outline:none; }
   header .who { margin-left:auto; color:var(--muted); font-size:13px; }
   header .who a { color:var(--muted); margin-left:10px; }
   main { padding:20px; max-width:1280px; margin:0 auto; }
@@ -70,6 +275,7 @@ export function layout(opts: PageOptions, body: string): string {
   .card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:14px 16px; }
   .card .num { font-size:26px; font-weight:700; }
   .card .lbl { color:var(--muted); font-size:12px; margin-top:2px; }
+  .table-wrap { overflow-x:auto; }
   table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--border); border-radius:10px; overflow:hidden; }
   th, td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--border); font-size:13px; vertical-align:top; }
   th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.4px; }
@@ -101,25 +307,42 @@ export function layout(opts: PageOptions, body: string): string {
   .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
   @media (max-width:900px){ .grid2 { grid-template-columns:1fr; } }
   code.k { background:#0b0f1a; padding:1px 6px; border-radius:4px; border:1px solid var(--border); }
+  details { border:1px solid var(--border); border-radius:10px; padding:10px 14px; background:var(--panel); margin:12px 0; }
+  details summary { cursor:pointer; color:var(--muted); user-select:none; }
+  [data-copy] { cursor:pointer; }
+  [data-copy]:hover { text-decoration:underline dashed; }
+  .actions { display:flex; gap:10px; margin:0 0 16px; flex-wrap:wrap; }
+  /* 任务详情状态时间线：圆点 + 连线；done/current 绿，fail 红，其余灰 */
+  .steps { display:flex; align-items:center; flex-wrap:wrap; margin:0 0 14px; }
+  .step { display:flex; align-items:center; color:var(--muted); font-size:12.5px; white-space:nowrap; }
+  .step::before { content:""; width:9px; height:9px; border-radius:50%; background:var(--border); margin-right:6px; flex:none; }
+  .step:not(:last-child)::after { content:""; width:24px; height:1px; background:var(--border); margin:0 10px; }
+  .step.done, .step.current { color:var(--text); }
+  .step.done::before, .step.current::before { background:var(--ok); }
+  .step.current { font-weight:600; }
+  .step.fail { color:var(--bad); font-weight:600; }
+  .step.fail::before { background:var(--bad); }
 </style>
 </head>
 <body>
 <header>
-  <div class="brand">ECF <span>Admin</span></div>
+  <div class="brand">ECF <span>控制台</span></div>
   <nav>${nav}</nav>
+  <form class="search" action="/search" method="get"><input name="q" placeholder="搜索:任务/实例/租约/镜像…" aria-label="全局搜索"></form>
   <div class="who">${opts.user ? `<a href="/account">${esc(opts.user.username)}</a> <span class="muted">(${esc(opts.user.role)})</span> <a href="/logout" onclick="event.preventDefault();document.getElementById('lo').submit()">退出</a><form id="lo" method="post" action="/logout" style="display:none"></form>` : ""}</div>
 </header>
 <main>
 ${body}
 </main>
-${refresh}
+${CLIENT_JS}
 </body>
 </html>`;
 }
 
 export function pill(value: unknown): string {
   const v = String(value ?? "");
-  return `<span class="pill ${escAttr(v)}">${esc(v)}</span>`;
+  const label = STATE_LABEL[v] ?? v;
+  return `<span class="pill ${escAttr(v)}">${esc(label)}</span>`;
 }
 
 export function flash(kind: "ok" | "err", message: string | undefined | null): string {
@@ -127,10 +350,12 @@ export function flash(kind: "ok" | "err", message: string | undefined | null): s
   return `<div class="flash ${kind}">${esc(message)}</div>`;
 }
 
-export function table(headers: string[], rows: string[][]): string {
+export function table(headers: string[], rows: string[][], emptyLabel = "暂无数据"): string {
   const head = headers.map((h) => `<th>${esc(h)}</th>`).join("");
   const body = rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("");
-  return `<table><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${headers.length}" class="muted">(空)</td></tr>`}</tbody></table>`;
+  const tbl = `<table><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${headers.length}" class="muted">（${esc(emptyLabel)}）</td></tr>`}</tbody></table>`;
+  // 横向滚动包裹层:窄屏下表格出横向滚动条而不是撑破布局
+  return `<div class="table-wrap">${tbl}</div>`;
 }
 
 export function card(label: string, value: unknown, sub = ""): string {

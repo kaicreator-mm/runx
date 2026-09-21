@@ -12,7 +12,96 @@ import { EcfError } from "@ecf/contracts";
 import { AdminStore } from "./users.ts";
 import type { AdminRole, AdminUser } from "./users.ts";
 import { CpClient, CpError } from "./cp-client.ts";
-import { layout, table, pill, card, flash, esc, escAttr } from "./pages.ts";
+import { layout, table, pill, card, flash, esc, escAttr, fmtTime } from "./pages.ts";
+
+/**
+ * 把底层原始报错翻译成人话：按已知模式（前缀/包含匹配，大小写不敏感）给出
+ * 中文说明与可选跳转链接，未命中原样返回。
+ */
+export function friendlyError(raw: string): { msg: string; hint?: string; href?: string } {
+  const s = String(raw ?? "");
+  const low = s.toLowerCase();
+  if (low.includes("econnrefused") || low.includes("etimedout") || low.includes("fetch failed") || low.includes("getaddrinfo")) {
+    return { msg: "连接不上目标服务（拒绝/超时）" };
+  }
+  if (low.includes("provider_image") || low.includes("provider_image_id") || low.includes("node_image")) {
+    return { msg: "没有可用的云开机镜像——先在镜像页登记一个", hint: "前往镜像页", href: "/images" };
+  }
+  if (low.includes("ssh key") || low.includes("ssh 密钥")) {
+    return { msg: "SSH 密钥不存在——在设置页添加", hint: "前往设置页", href: "/settings" };
+  }
+  if (low.includes("idempotentparametermismatch") || low.includes("conflict")) {
+    return { msg: "资源已存在（幂等冲突），通常可直接重试" };
+  }
+  if (low.includes("throttling") || low.includes("rate limit") || low.includes("限流")) {
+    return { msg: "请求被云厂商限流，稍后重试或调大轮询间隔", hint: "查看报价轮询", href: "/market" };
+  }
+  return { msg: s };
+}
+
+/** err flash 渲染：走 friendlyError，命中规则且带链接时在消息后附跳转。 */
+function errFlash(raw: string | undefined): string {
+  if (!raw) return "";
+  const f = friendlyError(raw);
+  const link = f.hint && f.href ? `　<a href="${escAttr(f.href)}">${esc(f.hint)} →</a>` : "";
+  return `<div class="flash err">${esc(f.msg)}${link}</div>`;
+}
+
+/**
+ * 任务详情页的状态时间线：固定阶段顺序，当前及之前阶段高亮；
+ * Failed 在末尾追加红色"失败"点；Cancelled/Interrupted/未知状态全部置灰不崩溃。
+ */
+const JOB_STAGES: [string, string][] = [
+  ["Queued", "排队"], ["Placing", "调度"], ["Acquiring", "开通"], ["Preparing", "准备"],
+  ["Running", "运行"], ["Collecting", "收集"], ["Completed", "完成"],
+];
+
+function jobSteps(state: string | undefined): string {
+  const failed = state === "Failed";
+  const dead = state === "Cancelled" || state === "Interrupted";
+  const idx = JOB_STAGES.findIndex(([key]) => key === state);
+  const items = JOB_STAGES.map(([key, label], i) => {
+    let cls = "step";
+    if (!failed && !dead && idx >= 0) {
+      if (i < idx) cls += " done";
+      else if (i === idx) cls += " current";
+    }
+    return `<div class="${cls}">${esc(label)}</div>`;
+  });
+  if (failed) items.push(`<div class="step fail">失败</div>`);
+  return `<div class="steps">${items.join("")}</div>`;
+}
+
+/** 宽松解析 evidence.decision.estimated_cost，坏数据返回 null 不崩页面。 */
+function estimatedCost(evidenceRaw: unknown): { total: number; currency: string; elastic: boolean } | null {
+  const decision = (evidenceRaw as { decision?: { estimated_cost?: { total?: unknown; currency?: unknown }; selected?: { kind?: unknown } } } | undefined)?.decision;
+  const total = Number(decision?.estimated_cost?.total);
+  if (!Number.isFinite(total) || total <= 0) return null;
+  return {
+    total,
+    currency: typeof decision?.estimated_cost?.currency === "string" ? decision.estimated_cost.currency : "",
+    elastic: decision?.selected?.kind === "elastic",
+  };
+}
+
+/** 手写迷你走势 SVG（报价页）：极值归一化折线；有效点 <2 显示 "—"。 */
+function sparkline(values: (number | null)[], width = 120, height = 28): string {
+  const pts = values.filter((v): v is number => v != null && Number.isFinite(v));
+  if (pts.length < 2) return "—";
+  const min = Math.min(...pts);
+  const max = Math.max(...pts);
+  const span = max - min || 1;
+  const pad = 2;
+  const step = (width - pad * 2) / (pts.length - 1);
+  const poly = pts
+    .map((v, i) => {
+      const x = pad + i * step;
+      const y = height - pad - ((v - min) / span) * (height - pad * 2);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+  return `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg" style="vertical-align:middle" role="img" aria-label="最低 Spot 走势"><polyline points="${poly}" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+}
 
 export const AdminServerConfigSchema = z.object({
   host: z.string().default("127.0.0.1"),
@@ -25,6 +114,169 @@ export const AdminServerConfigSchema = z.object({
   autoRefreshSeconds: z.number().int().positive().default(15),
 });
 export type AdminServerConfig = z.infer<typeof AdminServerConfigSchema>;
+
+/**
+ * Runtime capabilities injected by the composition root (`ecf admin --dev`).
+ * Keeping them as interfaces keeps @ecf/admin free of heavy workspace deps —
+ * the CLI owns process/embedded-control-plane management and hands it in.
+ */
+export interface LocalNodeStatus {
+  node_id: string;
+  cpu: number;
+  memory_gib: number;
+  arch: string;
+  running: boolean;
+  started_at: string | null;
+}
+
+/** Starts/stops in-process worker agents on this machine (dev mode). */
+export interface LocalNodeManager {
+  list(): LocalNodeStatus[];
+  start(input: { node_id: string; cpu: number; memory_gib: number; arch?: string }): Promise<LocalNodeStatus>;
+  stop(node_id: string): Promise<void>;
+}
+
+export interface SelfTestCheck {
+  name: string;
+  pass: boolean;
+  detail: string;
+}
+
+/** Runs the local end-to-end self-test and resolves with its checks. */
+export type SelfTestFn = () => Promise<{ pass: boolean; checks: SelfTestCheck[] }>;
+
+/** Woodpecker connection config, persisted in the admin store (settings table). */
+export const WoodpeckerSettingsSchema = z.object({
+  /** Woodpecker server URL the scaler calls (queue/agents API), e.g. http://host:8000. */
+  serverUrl: z.string().min(1),
+  /** URL agents use for WOODPECKER_SERVER — host:9000, no protocol prefix; empty = serverUrl. */
+  agentServerUrl: z.string().default(""),
+  /** Admin API token (Bearer) for the Woodpecker API. */
+  apiToken: z.string().default(""),
+  /** Digest-pinned agent image `woodpeckerci/woodpecker-agent:vX@sha256:<64 hex>`. */
+  agentImage: z.string().default(""),
+  /** Fallback per-agent tokens (WOODPECKER_AGENT_SECRET) for servers without POST /api/agents; one per agent. */
+  preProvisionedTokens: z.array(z.string()).default([]),
+});
+export type WoodpeckerSettings = z.infer<typeof WoodpeckerSettingsSchema>;
+
+export interface CiScalerStatus {
+  running: boolean;
+  started_at: string | null;
+  last_error: string | null;
+  audit: string[];
+}
+
+/** Embedded CI autoscaler control (implemented by the CLI composition root). */
+export interface CiScalerHandle {
+  status(): CiScalerStatus;
+  start(cfg: WoodpeckerSettings): Promise<void>;
+  stop(): Promise<void>;
+}
+
+export interface NodeImageRevisionInfo {
+  revision_id: string;
+  created_at: string;
+  build_source: string;
+  notes: string;
+  images: { provider: string; region: string; image_id: string }[];
+}
+
+export interface NodeImageBuild {
+  id: string;
+  provider: string;
+  region: string;
+  instance_id: string;
+  name: string;
+  image_id: string | null;
+  state: "creating" | "available" | "failed";
+  error: string | null;
+  started_at: string;
+  revision_id: string | null;
+}
+
+/** Node-image baking from running instances (implemented by the CLI root). */
+export interface NodeImageAdminHandle {
+  revisions(): NodeImageRevisionInfo[];
+  activeRevisionId(): string | null;
+  builds(): NodeImageBuild[];
+  buildFromInstance(input: { provider: string; region: string; instance_id: string; name: string; notes?: string }): Promise<NodeImageBuild>;
+  /** Register an existing cloud image id (public or baked) for elastic launches. */
+  register(input: { provider: string; region: string; image_id: string; notes?: string; activate?: boolean }): Promise<NodeImageRevisionInfo>;
+}
+
+export interface MarketOfferInfo {
+  instance_type: string;
+  vcpu: number;
+  memory_gib: number;
+  billing: string;
+  price_per_hour: number;
+  currency: string;
+  interruption_rate: number | null;
+}
+
+export interface MarketRegionSnapshot {
+  provider: string;
+  region: string;
+  offers: number;
+  top: MarketOfferInfo[];
+  error: string | null;
+}
+
+/** One history point per completed poll round: cheapest spot price per provider×region. */
+export interface MarketHistoryPoint {
+  at: string;
+  regions: { provider: string; region: string; min_spot: number | null }[];
+}
+
+export interface MarketPollerStatus {
+  running: boolean;
+  intervalMs: number;
+  runs: number;
+  lastRunAt: string | null;
+  lastError: string | null;
+  durationMs: number | null;
+  regions: MarketRegionSnapshot[];
+  /** 每轮一条,环形缓冲,最多 200 条。 */
+  history?: MarketHistoryPoint[];
+}
+
+/** Periodic provider×region offer polling (报价 page, implemented by the CLI root). */
+export interface MarketPollerHandle {
+  status(): MarketPollerStatus;
+  start(intervalMs: number): void;
+  stop(): void;
+  pollNow(): Promise<void>;
+}
+
+/** Temporary break-glass SSH to a running elastic instance (§10.1). */
+export interface SshAccessControl {
+  open(input: { provider: string; region: string; lease_id: string; instance_id: string; source_ip: string }): Promise<{ publicIp: string | null; port: number; eipAttached: boolean }>;
+  close(input: { provider: string; region: string; lease_id: string; instance_id: string }): Promise<void>;
+}
+
+/** Multiple break-glass SSH keys, one default (implemented by the CLI root). */
+export interface SshKeyHandle {
+  list(): { name: string; publicKey: string; source: "manual" | "env"; isDefault: boolean }[];
+  add(name: string, publicKey: string): Promise<void>;
+  remove(name: string): Promise<void>;
+  setDefault(name: string | null): Promise<void>;
+  resolvePublicKey(name?: string): string | undefined;
+}
+
+export interface AdminRuntime {
+  /** Control plane runs embedded in the same process (dev). */
+  embedded?: boolean;
+  /** Active elastic providers, marked real cloud vs simulated. */
+  providers?: { name: string; real: boolean }[];
+  localNodes?: LocalNodeManager;
+  selfTest?: SelfTestFn;
+  ciScaler?: CiScalerHandle;
+  nodeImages?: NodeImageAdminHandle;
+  sshAccess?: SshAccessControl;
+  sshKeys?: SshKeyHandle;
+  marketPoller?: MarketPollerHandle;
+}
 
 interface AuthCtx {
   user: AdminUser;
@@ -79,7 +331,10 @@ interface LeaseLike {
   tenant?: string;
 }
 
-export function createAdminServer(configInput: Partial<AdminServerConfig> = {}): {
+export function createAdminServer(
+  configInput: Partial<AdminServerConfig> = {},
+  runtime: AdminRuntime = {},
+): {
   app: FastifyInstance;
   store: AdminStore;
   config: AdminServerConfig;
@@ -90,6 +345,9 @@ export function createAdminServer(configInput: Partial<AdminServerConfig> = {}):
   let showBootstrapHint = bootstrap.created;
   const cp = new CpClient(config.controlPlaneUrl, { adminToken: config.controlPlaneAdminToken });
   const app = Fastify({ logger: false });
+  // 审计页固定在导航里（pages.ts 的 NAV 为只读共享层，经 extraNav 追加到末尾）。
+  const extraNav: { href: string; label: string; key: string }[] = [{ href: "/audit", label: "审计", key: "audit" }];
+  if (runtime.selfTest) extraNav.push({ href: "/selftest", label: "自检", key: "selftest" });
 
   // HTML forms post application/x-www-form-urlencoded; Fastify doesn't parse it
   // out of the box (would 415 without this).
@@ -139,7 +397,7 @@ export function createAdminServer(configInput: Partial<AdminServerConfig> = {}):
         return undefined;
       }
       if (ROLE_RANK[auth.user.role] < ROLE_RANK[min]) {
-        void reply.status(403).send(page403(auth));
+        void reply.status(403).type("text/html").send(page403(auth));
         return undefined;
       }
       // CSRF: session-authenticated state changes must carry the per-session token
@@ -164,7 +422,7 @@ export function createAdminServer(configInput: Partial<AdminServerConfig> = {}):
 
   function page(auth: AuthCtx, title: string, active: string, body: string, refresh = false): string {
     return layout(
-      { title, user: auth.user, active, autoRefreshSeconds: refresh ? config.autoRefreshSeconds : undefined },
+      { title, user: auth.user, active, autoRefreshSeconds: refresh ? config.autoRefreshSeconds : undefined, extraNav },
       body,
     );
   }
@@ -176,20 +434,27 @@ export function createAdminServer(configInput: Partial<AdminServerConfig> = {}):
 
   const csrfField = (auth: AuthCtx) => `<input type="hidden" name="_csrf" value="${escAttr(auth.csrf)}">`;
 
+  /** 审计埋点：记录操作者为当前登录用户，只在路由成功路径调用。 */
+  const audit = (auth: AuthCtx, action: string, target: string, detail = ""): void => {
+    store.addAudit(auth.user.username, action, target, detail);
+  };
+
   // ---- auth routes ----------------------------------------------------------
 
-  app.get("/login", async (req) => {
+  app.get("/login", async (req, reply) => {
     const next = (req.query as Record<string, string>).next ?? "/";
-    return layout(
-      { title: "登录" },
-      `<h1>ECF Admin 登录</h1>
-      ${showBootstrapHint ? `<div class="flash ok">首次启动：已创建管理员 <code class="k">admin</code>，初始密码 <code class="k">${esc(bootstrap.password)}</code>（仅本次显示，登录后即隐藏）。</div>` : ""}
+    return reply.type("text/html").send(
+      layout(
+        { title: "登录" },
+        `<h1>ECF Admin 登录</h1>
+      ${showBootstrapHint ? `<div class="flash ok">首次启动：默认账号 <code class="k">admin</code> / <code class="k">${esc(bootstrap.password)}</code>（建议登录后修改密码）。</div>` : ""}
       <form method="post" action="/login" style="max-width:340px">
         <input type="hidden" name="next" value="${escAttr(next)}">
         <div class="form-row"><input name="username" placeholder="用户名" autofocus required style="width:100%"></div>
         <div class="form-row"><input name="password" type="password" placeholder="密码" required style="width:100%"></div>
         <div class="form-row"><button type="submit" style="width:100%">登录</button></div>
       </form>`,
+      ),
     );
   });
 
@@ -197,7 +462,7 @@ export function createAdminServer(configInput: Partial<AdminServerConfig> = {}):
     const body = (req.body ?? {}) as Record<string, string>;
     const user = store.authenticate(body.username ?? "", body.password ?? "");
     if (!user) {
-      return reply.status(401).send(
+      return reply.status(401).type("text/html").send(
         layout(
           { title: "登录失败" },
           `<div class="flash err">用户名或密码错误（或账号已禁用）。</div><p><a href="/login">返回登录</a></p>`,
@@ -241,35 +506,158 @@ export function createAdminServer(configInput: Partial<AdminServerConfig> = {}):
     for (const j of jobs) byState.set(j.state ?? "?", (byState.get(j.state ?? "?") ?? 0) + 1);
     const active = leases.filter((l) => !["Released", "Failed", "Lost"].includes(l.state));
     const online = (nodes.nodes ?? []).filter((n) => n.status === "online").length;
+    // 新手引导:五项全完成则整卡不渲染。数据全部来自本路由已拉取的 jobs/nodes 与
+    // 本地 runtime/store,不新增 CP 往返。
+    const checklist: { done: boolean; label: string; href: string }[] = [
+      { done: (runtime.localNodes?.list() ?? []).some((n) => n.running) || online > 0, label: "启动一个节点", href: "/nodes" },
+      { done: jobs.length > 0, label: "提交第一个任务", href: "/jobs/new" },
+      { done: jobs.some((j) => j.state === "Completed"), label: "查看调度依据(跑完一个任务)", href: "/jobs" },
+      { done: Boolean(store.getSetting("woodpecker")), label: "配置 CI 集成(Woodpecker)", href: "/woodpecker" },
+      { done: (runtime.sshKeys?.list() ?? []).length > 0, label: "登记 SSH 公钥", href: "/settings" },
+    ];
+    const onboarding = checklist.every((c) => c.done)
+      ? ""
+      : `<div class="card" style="margin:0 0 18px"><b>新手引导</b> <span class="muted">${checklist.filter((c) => c.done).length}/${checklist.length} 已完成:</span>${checklist
+          .map(
+            (c) =>
+              `<div style="display:flex;gap:8px;align-items:center;padding:2px 0${c.done ? ";color:var(--muted)" : ""}"><span style="width:14px;text-align:center">${c.done ? "✓" : "○"}</span><span>${esc(c.label)}</span><a href="${c.href}">${c.done ? "查看" : "前往"} →</a></div>`,
+          )
+          .join("")}</div>`;
+    const providers = runtime.providers ?? [];
+    const allSimulated = providers.length > 0 && providers.every((p) => !p.real);
+    const providerNote = providers.length > 0 ? ` · Provider：${providers.map((p) => `${esc(p.name)}（${p.real ? "真实云" : "模拟"}）`).join("、")}` : "";
+    const embeddedBanner = runtime.embedded
+      ? flash(
+          "ok",
+          `内嵌控制面运行中（单进程模式，无需单独 ecf serve）${providerNote}` +
+            (allSimulated ? "——本机节点上的任务是真实执行，仅弹性云溢出为模拟（配置云凭证后启用真实云）" : ""),
+        )
+      : "";
+    const jobName = (j: JobLike): string => j.spec?.job?.idempotency_key ?? (j.job_id ?? j.id ?? "").slice(0, 12);
+    const resultCell = (j: JobLike): string => {
+      if (j.result?.exit_code != null) return `${(j.result.exit_code as number) === 0 ? "✓" : "✗"} 退出码 ${esc(j.result.exit_code)}`;
+      if (j.state === "Failed") return esc(String(j.result?.message ?? "失败").slice(0, 60));
+      return "—";
+    };
     const recent = [...jobs]
       .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")))
       .slice(0, 12)
       .map((j) => [
-        `<a href="/jobs/${escAttr(j.job_id ?? j.id)}" class="mono">${esc((j.job_id ?? j.id ?? "").slice(0, 18))}…</a>`,
+        `<a href="/jobs/${escAttr(j.job_id ?? j.id)}" class="mono">${esc(jobName(j))}</a>`,
         pill(j.state),
-        esc(j.spec?.job?.tenant ?? j.tenant ?? ""),
-        esc(j.spec?.job?.source ?? ""),
-        esc(String(j.created_at ?? "").replace("T", " ").slice(0, 19)),
+        fmtTime(j.created_at),
+        resultCell(j),
       ]);
+    const quickActions = `<div class="actions">
+      ${ROLE_RANK[auth.user.role] >= ROLE_RANK.operator ? `<a class="btn" href="/jobs/new">＋ 提交任务</a>` : ""}
+      ${runtime.localNodes ? `<a class="btn ghost" href="/nodes">▶ 启动本机节点</a>` : ""}
+      <a class="btn ghost" href="/jobs">查看全部任务</a>
+    </div>`;
     return reply.type("text/html").send(
       page(
         auth,
-        "Dashboard",
+        "概览",
         "dashboard",
-        `${cpStatus !== "ok" ? flash("err", `控制面连接异常：${cpStatus}`) : ""}
+        `${embeddedBanner}
+        ${cpStatus !== "ok" ? flash("err", `控制面连接异常：${cpStatus}`) : ""}
+        ${onboarding}
+        ${quickActions}
         <div class="cards">
-          ${card("Jobs 总数", jobs.length)}
           ${card("运行中", byState.get("Running") ?? 0)}
-          ${card("排队/调度中", (byState.get("Queued") ?? 0) + (byState.get("Placing") ?? 0) + (byState.get("Acquiring") ?? 0))}
-          ${card("活跃 Lease", active.length)}
-          ${card("在线池节点", `${online}/${(nodes.nodes ?? []).length}`)}
+          ${card("排队 / 调度中", (byState.get("Queued") ?? 0) + (byState.get("Placing") ?? 0) + (byState.get("Acquiring") ?? 0))}
+          ${card("已完成", byState.get("Completed") ?? 0)}
           ${card("失败", byState.get("Failed") ?? 0)}
+          ${card("在线节点", `${online}/${(nodes.nodes ?? []).length}`)}
+          ${card("使用中的云资源", active.length)}
         </div>
-        <h2>最近 Jobs</h2>
-        ${table(["Job", "状态", "租户", "来源", "创建时间"], recent)}`,
+        <h2>最近任务</h2>
+        ${table(["任务", "状态", "提交时间", "结果"], recent, "还没有任务，点上方「提交任务」开始")}`,
         true,
       ),
     );
+  });
+
+  // ---- 全局搜索 -----------------------------------------------------------------
+
+  app.get("/search", async (req, reply) => {
+    const auth = requireRole("viewer")(req, reply);
+    if (!auth) return reply;
+    const q = String((req.query as Record<string, string>).q ?? "").trim();
+    if (q === "") return reply.redirect("/");
+    // 前缀快捷跳转:输入已知 ID 形态直接落到对应页面,不做文本匹配
+    const prefixHops: [RegExp, string][] = [
+      [/^job-/i, "/jobs"],
+      [/^(ni-|m-|img-)/i, "/images"],
+      [/^(l-|i-|ins-|skey-)/i, "/leases"],
+      [/^(local-|node)/i, "/nodes"],
+    ];
+    for (const [re, target] of prefixHops) {
+      if (re.test(q)) return reply.redirect(target);
+    }
+    const low = q.toLowerCase();
+    const hit = (v: unknown): boolean => String(v ?? "").toLowerCase().includes(low);
+    const cpDown = `<p class="muted">控制面不可达</p>`;
+
+    // 任务:全量拉取后按 幂等键 / job_id / 租户 过滤(不区分大小写,最多 10 条)
+    let jobErr = false;
+    let jobRows: string[][] = [];
+    try {
+      const jobs = asArray<JobLike>(await cp.listJobs(), "jobs");
+      jobRows = jobs
+        .filter((j) => hit(j.spec?.job?.idempotency_key) || hit(j.job_id ?? j.id) || hit(j.tenant) || hit(j.spec?.job?.tenant))
+        .slice(0, 10)
+        .map((j) => [
+          `<a href="/jobs/${escAttr(j.job_id ?? j.id)}" class="mono">${esc(j.spec?.job?.idempotency_key ?? (j.job_id ?? j.id ?? "").slice(0, 12))}</a>`,
+          pill(j.state),
+          esc(j.spec?.job?.tenant ?? j.tenant ?? ""),
+          fmtTime(j.created_at),
+        ]);
+    } catch {
+      jobErr = true;
+    }
+
+    // 租约:lease_id / resource_id 包含
+    let leaseErr = false;
+    let leaseRows: string[][] = [];
+    try {
+      const leases = asArray<LeaseLike>(await cp.listLeases(), "leases");
+      leaseRows = leases
+        .filter((l) => hit(l.lease_id) || hit(l.resource_id))
+        .slice(0, 10)
+        .map((l) => [
+          `<a href="/leases" class="mono">${esc(l.lease_id)}</a>`,
+          pill(l.state),
+          esc(l.provider),
+          l.resource_id ? `<span class="mono">${esc(l.resource_id)}</span>` : `<span class="muted">—</span>`,
+          esc(l.region ?? ""),
+        ]);
+    } catch {
+      leaseErr = true;
+    }
+
+    // 本机节点 / 镜像 / SSH 公钥:来自本地 dev runtime,按名称包含过滤
+    const nodeRows = (runtime.localNodes?.list() ?? [])
+      .filter((n) => hit(n.node_id))
+      .slice(0, 10)
+      .map((n) => [`<a href="/nodes" class="mono">${esc(n.node_id)}</a>`, pill(n.running ? "online" : "offline"), `${esc(n.cpu)}核 / ${esc(n.memory_gib)}GB`]);
+    const imageRows = (runtime.nodeImages?.revisions() ?? [])
+      .filter((r) => hit(r.revision_id) || hit(r.notes))
+      .slice(0, 10)
+      .map((r) => [`<a href="/images" class="mono">${esc(r.revision_id)}</a>`, fmtTime(r.created_at), esc(r.notes || "")]);
+    const keyRows = (runtime.sshKeys?.list() ?? [])
+      .filter((k) => hit(k.name))
+      .slice(0, 10)
+      .map((k) => [`<a href="/settings" class="mono">${esc(k.name)}</a>`, k.source === "env" ? "环境变量" : "手工添加"]);
+
+    const nothing = !jobErr && !leaseErr && jobRows.length + leaseRows.length + nodeRows.length + imageRows.length + keyRows.length === 0;
+    const body = `<h1>搜索 “${esc(q)}”</h1>
+      ${nothing ? `<div class="flash">没有匹配——试试 <code class="k">job-</code> / <code class="k">i-</code> / <code class="k">ni-</code> 等前缀,直接跳转任务/租约/镜像页。</div>` : ""}
+      <h2>任务</h2>${jobErr ? cpDown : table(["任务", "状态", "租户", "提交时间"], jobRows, "没有匹配的任务")}
+      <h2>租约</h2>${leaseErr ? cpDown : table(["租约", "状态", "云商", "实例", "区域"], leaseRows, "没有匹配的租约")}
+      ${runtime.localNodes ? `<h2>本机节点</h2>${table(["节点", "状态", "容量"], nodeRows, "没有匹配的节点")}` : ""}
+      ${runtime.nodeImages ? `<h2>镜像</h2>${table(["Revision", "创建于", "备注"], imageRows, "没有匹配的镜像")}` : ""}
+      ${runtime.sshKeys ? `<h2>SSH 公钥</h2>${table(["名称", "来源"], keyRows, "没有匹配的公钥")}` : ""}`;
+    return reply.type("text/html").send(page(auth, `搜索 ${q}`, "", body));
   });
 
   // ---- jobs ------------------------------------------------------------------
@@ -283,53 +671,149 @@ export function createAdminServer(configInput: Partial<AdminServerConfig> = {}):
       throw new EcfError("provider_error", cpError(err));
     });
     const jobs = asArray<JobLike>(jobsRaw, "jobs");
+    const resultCell = (j: JobLike): string => {
+      if (j.result?.exit_code != null) return `${(j.result.exit_code as number) === 0 ? "✓" : "✗"} 退出码 ${esc(j.result.exit_code)}`;
+      if (j.state === "Failed") return esc(String(j.result?.message ?? "失败").slice(0, 60));
+      return "—";
+    };
     const rows = jobs.map((j) => [
-      `<a href="/jobs/${escAttr(j.job_id ?? j.id)}" class="mono">${esc((j.job_id ?? j.id ?? "").slice(0, 20))}…</a>`,
+      `<a href="/jobs/${escAttr(j.job_id ?? j.id)}" class="mono">${esc(j.spec?.job?.idempotency_key ?? (j.job_id ?? j.id ?? "").slice(0, 12))}</a>`,
       pill(j.state),
-      `<span class="mono">${esc(j.spec?.job?.idempotency_key ?? "")}</span>`,
-      esc(j.spec?.job?.tenant ?? j.tenant ?? ""),
-      esc(j.spec?.job?.source ?? ""),
-      `${esc(j.spec?.compute?.cpu ?? "")}C/${esc(j.spec?.compute?.memory_gib ?? "")}G`,
-      `<span class="mono">${esc((j.spec?.runtime?.digest ?? "").slice(0, 19))}…</span>`,
-      esc(String(j.created_at ?? "").replace("T", " ").slice(0, 19)),
+      fmtTime(j.created_at),
+      resultCell(j),
+      ROLE_RANK[auth.user.role] >= ROLE_RANK.operator && !["Completed", "Failed", "Interrupted", "Cancelled"].includes(j.state ?? "")
+        ? `<form method="post" action="/jobs/${escAttr(j.job_id ?? j.id ?? "")}/cancel" class="inline">${csrfField(auth)}<button class="danger" type="submit">取消</button></form>`
+        : "",
     ]);
     const states = ["", "Queued", "Placing", "Acquiring", "Preparing", "Running", "Collecting", "Completed", "Failed", "Interrupted", "Cancelled"];
+    const stateLabel = (s: string): string => (s === "" ? "全部状态" : s);
     const filter = `<form method="get" class="form-row">
-      <select name="state">${states.map((s) => `<option value="${s}"${q.state === s ? " selected" : ""}>${s || "全部状态"}</option>`).join("")}</select>
-      ${auth.user.role === "admin" ? `<input name="tenant" placeholder="租户" value="${escAttr(q.tenant ?? "")}">` : ""}
+      <select name="state">${states.map((s) => `<option value="${s}"${q.state === s ? " selected" : ""}>${stateLabel(s)}</option>`).join("")}</select>
+      ${auth.user.role === "admin" ? `<input name="tenant" placeholder="按租户筛选" value="${escAttr(q.tenant ?? "")}">` : ""}
       <button type="submit" class="ghost">筛选</button>
-      ${ROLE_RANK[auth.user.role] >= ROLE_RANK.operator ? `<a href="/jobs/new" class="btn">+ 提交 Job</a>` : ""}
+      ${ROLE_RANK[auth.user.role] >= ROLE_RANK.operator ? `<a href="/jobs/new" class="btn">＋ 提交任务</a>` : ""}
     </form>`;
     return reply.type("text/html").send(
-      page(auth, "Jobs", "jobs", `<h1>Jobs</h1>${filter}${table(["Job", "状态", "幂等键", "租户", "来源", "规格", "Runtime digest", "创建时间"], rows)}`, true),
+      page(
+        auth,
+        "任务",
+        "jobs",
+        `<h1>任务</h1>${filter}${flash("err", q.err)}${flash("ok", q.ok)}${table(["任务", "状态", "提交时间", "结果", "操作"], rows, "还没有任务，点「＋ 提交任务」开始")}`,
+        true,
+      ),
     );
   });
+
+  /** Minimal shell-like splitter: whitespace-separated, "…" / '…' group args. */
+  function splitCommand(input: string): string[] {
+    const out: string[] = [];
+    let cur = "";
+    let quote: '"' | "'" | null = null;
+    for (const ch of input) {
+      if (quote) {
+        if (ch === quote) quote = null;
+        else cur += ch;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (/\s/.test(ch)) {
+        if (cur) {
+          out.push(cur);
+          cur = "";
+        }
+      } else cur += ch;
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
 
   app.get("/jobs/new", async (req, reply) => {
     const auth = requireRole("operator")(req, reply);
     if (!auth) return reply;
-    const sample = JSON.stringify(
-      {
-        job: { idempotency_key: `admin-${Date.now()}`, tenant: tenantFilter(auth) ?? "default" },
-        compute: { cpu: 2, memory_gib: 4, max_seconds: 600, interruptible: true },
-        runtime: { image: "registry.internal/example/node", digest: `sha256:${"0".repeat(64)}` },
-        network: { egress_class: "registries" },
-        execution: { command: ["node", "-e", "console.log('hello')"], timeout_seconds: 300, side_effects: "none" },
-      },
-      null,
-      1,
-    );
     const q = req.query as Record<string, string>;
+    if (q.mode === "json") {
+      const sample = JSON.stringify(
+        {
+          job: { idempotency_key: `admin-${Date.now()}`, tenant: tenantFilter(auth) ?? "default" },
+          compute: { cpu: 2, memory_gib: 4, max_seconds: 600, interruptible: true },
+          runtime: { image: "registry.internal/example/node", digest: `sha256:${"0".repeat(64)}` },
+          network: { egress_class: "registries" },
+          execution: { command: ["node", "-e", "console.log('hello')"], timeout_seconds: 300, side_effects: "none" },
+        },
+        null,
+        1,
+      );
+      return reply.type("text/html").send(
+        page(
+          auth,
+          "提交 Job",
+          "jobs",
+          `<h1>提交 Job（JSON）</h1>${errFlash(q.err)}${flash("ok", q.ok)}
+          <p class="muted"><a href="/jobs/new">← 返回简易表单</a> · JobSpec 全字段见 docs/USAGE.md</p>
+          <form method="post" action="/jobs">
+            ${csrfField(auth)}
+            <input type="hidden" name="mode" value="json">
+            <textarea name="spec" rows="18" required>${esc(sample)}</textarea>
+            <div class="form-row"><button type="submit">提交（幂等键去重, AC8）</button></div>
+          </form>`,
+        ),
+      );
+    }
+    const key = `admin-${Date.now()}`;
+    const d = submitDefaults();
+    // 报价页「用此规格」带 cpu/mem/regions 查询参数进来，回填资源输入框（非法值回落默认）
+    const qCpu = Number(q.cpu);
+    const qMem = Number(q.mem);
+    const cpuVal = Number.isFinite(qCpu) && qCpu > 0 ? String(qCpu) : "2";
+    const memVal = Number.isFinite(qMem) && qMem > 0 ? String(qMem) : "4";
+    const sshKeys = runtime.sshKeys?.list() ?? [];
+    const sshSelect =
+      sshKeys.length > 0
+        ? `<div class="form-row">
+            SSH 公钥
+            <select name="ssh_key">
+              <option value="">默认（平台默认公钥）</option>
+              ${sshKeys.map((k) => `<option value="${escAttr(k.name)}"${q.ssh_key === k.name ? " selected" : ""}>${esc(k.name)}${k.isDefault ? "（默认）" : ""}</option>`).join("")}
+            </select>
+            <span class="muted">创建弹性实例时绑定该密钥（云资源页可临时放行 SSH 登录）</span>
+          </div>`
+        : "";
     return reply.type("text/html").send(
       page(
         auth,
-        "提交 Job",
+        "提交任务",
         "jobs",
-        `<h1>提交 Job</h1>${flash("err", q.err)}${flash("ok", q.ok)}
+        `<h1>提交任务</h1>${errFlash(q.err)}${flash("ok", q.ok)}
+        <p class="muted">填「要执行的命令」和所需资源即可，其余保持默认。任务会优先调度到固定池节点，不够时溢出到云。</p>
         <form method="post" action="/jobs">
           ${csrfField(auth)}
-          <textarea name="spec" rows="18" required>${esc(sample)}</textarea>
-          <div class="form-row"><button type="submit">提交（幂等键去重, AC8）</button></div>
+          <input type="hidden" name="mode" value="form">
+          <div class="form-row">
+            <input name="idempotency_key" placeholder="任务名（留空自动生成）" value="${escAttr(key)}" style="flex:1;min-width:240px">
+            ${auth.user.role === "admin" ? `<input name="tenant" placeholder="租户" value="default" style="width:120px">` : ""}
+          </div>
+          <div class="form-row"><input name="command" required placeholder='要执行的命令，如 node -e "console.log(1)"（引号可分组参数）' style="flex:1;min-width:70%"></div>
+          <div class="form-row">
+            <input name="cpu" type="number" min="1" value="${escAttr(cpuVal)}" required style="width:80px"> 核 CPU
+            <input name="memory_gib" type="number" min="0.5" step="0.5" value="${escAttr(memVal)}" required style="width:80px"> GB 内存
+            <input name="timeout_seconds" type="number" min="1" value="600" required style="width:90px"> 秒最长运行
+          </div>
+          <details><summary>高级选项</summary>
+            <div class="form-row" style="margin-top:10px">
+              <label style="color:var(--muted)"><input type="checkbox" name="interruptible" checked> 允许被中断（可用更便宜的云 Spot 机器）</label>
+            </div>
+            <div class="form-row">
+              云厂商
+              <select name="provider">
+                <option value="">不限（固定池优先，溢出选最优）</option>
+                ${(runtime.providers?.length ? runtime.providers : [{ name: "aliyun" }, { name: "tencent" }]).map((p) => `<option value="${escAttr(p.name)}"${(q.provider || d.provider) === p.name ? " selected" : ""}>${esc(p.name)}</option>`).join("")}
+              </select>
+              区域 <input name="regions" placeholder="留空=主地域；多个用逗号分隔" value="${escAttr(q.regions || d.regions.join(", "))}" style="flex:1;min-width:200px">
+            </div>
+            ${sshSelect}
+            <p class="muted">指定云厂商后，固定池（本机/常驻节点）不受影响，仅云上弹性机器限定为该厂商。</p>
+            <div class="form-row"><input name="image" value="registry.internal/example/node" placeholder="容器镜像（本地进程运行时仅记录身份）" style="flex:1"></div>
+          </details>
+          <div class="form-row"><button type="submit">提交任务</button>　<a href="/jobs/new?mode=json">JSON 高级模式 →</a>（全部字段）</div>
         </form>`,
       ),
     );
@@ -339,11 +823,49 @@ export function createAdminServer(configInput: Partial<AdminServerConfig> = {}):
     const auth = requireRole("operator")(req, reply);
     if (!auth) return reply;
     const body = (req.body ?? {}) as Record<string, string>;
+    const back = (msg: string): void => {
+      void reply.redirect(`/jobs/new?err=${encodeURIComponent(msg)}`);
+    };
     let spec: unknown;
-    try {
-      spec = JSON.parse(body.spec ?? "");
-    } catch {
-      return reply.redirect(`/jobs/new?err=${encodeURIComponent("JobSpec 不是合法 JSON")}`);
+    if (body.mode === "json") {
+      try {
+        spec = JSON.parse(body.spec ?? "");
+      } catch {
+        return back("JobSpec 不是合法 JSON");
+      }
+    } else {
+      const command = splitCommand(body.command ?? "");
+      const cpu = Number(body.cpu);
+      const memoryGib = Number(body.memory_gib);
+      const timeout = Number(body.timeout_seconds);
+      if (!Number.isInteger(cpu) || cpu < 1) return back("CPU 必须是 ≥1 的整数");
+      if (!(memoryGib > 0)) return back("内存必须是正数");
+      if (!(timeout > 0)) return back("超时必须是正数");
+      if (command.length === 0) return back("命令不能为空");
+      const regions = (body.regions ?? "")
+        .split(/[,，\s]+/)
+        .map((r) => r.trim())
+        .filter(Boolean);
+      spec = {
+        job: {
+          idempotency_key: (body.idempotency_key ?? "").trim() || `admin-${Date.now()}`,
+          tenant: tenantFilter(auth) ?? (body.tenant || "default"),
+          source: "admin",
+          ssh_key: (body.ssh_key ?? "").trim(),
+        },
+        compute: {
+          cpu,
+          memory_gib: memoryGib,
+          max_seconds: timeout,
+          interruptible: body.interruptible === "on",
+          billing: body.interruptible === "on" ? ["spot", "on_demand"] : ["on_demand"],
+          ...(body.provider ? { provider: body.provider } : {}),
+          ...(regions.length > 0 ? { regions } : {}),
+        },
+        runtime: { image: body.image || "registry.internal/example/node", digest: `sha256:${"a".repeat(64)}` },
+        network: { egress_class: "registries" },
+        execution: { command, timeout_seconds: timeout, side_effects: "none" },
+      };
     }
     try {
       const resp = (await cp.submitJob(spec)) as { job?: JobLike; created?: boolean } | JobLike;
@@ -351,7 +873,7 @@ export function createAdminServer(configInput: Partial<AdminServerConfig> = {}):
       const createdJob = (resp as { job?: JobLike }).job ?? (resp as JobLike);
       return reply.redirect(`/jobs/${encodeURIComponent(createdJob.job_id ?? createdJob.id ?? "")}`);
     } catch (err) {
-      return reply.redirect(`/jobs/new?err=${encodeURIComponent(cpError(err))}`);
+      return back(cpError(err));
     }
   });
 
@@ -386,31 +908,36 @@ export function createAdminServer(configInput: Partial<AdminServerConfig> = {}):
       `<span class="mono">${esc((a.sha256 ?? "").slice(0, 16))}…</span>`,
     ]);
     const spec = j.spec;
+    const cost = estimatedCost(evidenceRaw);
+    const costCards = cost
+      ? `<div class="cards">${card("估算成本", `${cost.total} ${cost.currency}`.trim())}${card("计费", cost.elastic ? "弹性云（Spot 优先）" : "固定池")}</div>`
+      : "";
     const cancelBtn =
       ROLE_RANK[auth.user.role] >= ROLE_RANK.operator && !["Completed", "Failed", "Interrupted", "Cancelled"].includes(j.state ?? "")
-        ? `<form method="post" action="/jobs/${escAttr(id)}/cancel" class="inline">${csrfField(auth)}<button class="danger" type="submit">取消 Job</button></form>`
+        ? `<form method="post" action="/jobs/${escAttr(id)}/cancel" class="inline">${csrfField(auth)}<button class="danger" type="submit">取消任务</button></form>`
         : "";
     const bodyHtml = `
-      <h1>Job <span class="mono">${esc(id)}</span> ${pill(j.state)}</h1>
-      <p class="muted">幂等键 <code class="k">${esc(j.spec?.job?.idempotency_key ?? "")}</code> · 租户 <code class="k">${esc(j.spec?.job?.tenant ?? j.tenant ?? "")}</code> · 来源 <code class="k">${esc(j.spec?.job?.source ?? "")}</code> · attempt <code class="k">${esc(j.attempt ?? 1)}</code>${j.lease_id ? ` · lease <code class="k mono">${esc(j.lease_id)}</code>` : ""}</p>
+      <h1>任务 <span class="mono" data-copy title="点击复制">${esc(j.spec?.job?.idempotency_key ?? id.slice(0, 12))}</span> ${pill(j.state)}</h1>
+      ${jobSteps(j.state)}
+      <p class="muted">提交于 ${fmtTime(j.created_at)}${j.updated_at ? ` · 更新于 ${fmtTime(j.updated_at)}` : ""} · 第 ${esc(j.attempt ?? 1)} 次尝试 · 租户 <code class="k">${esc(j.spec?.job?.tenant ?? j.tenant ?? "")}</code>${j.lease_id ? ` · 运行在租约 <a href="/leases" title="前往云资源页"><span class="mono" data-copy title="点击复制">${esc(j.lease_id.slice(0, 14))}…</span></a>` : ""}</p>
       <div class="form-row">${cancelBtn}</div>
-      <div class="grid2">
-        <div>
-          <h2>规格</h2>
-          <pre class="evi">${esc(JSON.stringify(spec, null, 1))}</pre>
-        </div>
-        <div>
-          <h2>结果</h2>
-          <pre class="evi">${esc(JSON.stringify(j.result ?? { state: j.state, attempt: j.attempt, lease_id: j.lease_id }, null, 1))}</pre>
-        </div>
-      </div>
-      <h2>Placement Evidence（§19/AC10）</h2>
-      <pre class="evi">${esc(evidenceRaw ? JSON.stringify(evidenceRaw, null, 1) : "（暂无）")}</pre>
-      <h2>Artifacts</h2>
-      ${table(["类型", "URI", "大小", "sha256"], artifacts)}
-      <h2>日志</h2>
-      <div class="logs" id="logs">${logs || '<span class="muted">（暂无日志）</span>'}</div>`;
-    return reply.type("text/html").send(page(auth, `Job ${id.slice(0, 12)}`, "jobs", bodyHtml, !["Completed", "Failed", "Interrupted", "Cancelled"].includes(j.state ?? "")));
+      <h2>运行输出</h2>
+      <p class="muted">日志 3 秒自动跟随（上滚暂停）</p>
+      <div class="logs" id="logs" data-follow="1">${logs || '<span class="muted">（暂无输出）</span>'}</div>
+      ${costCards}
+      <h2>结果</h2>
+      <pre class="evi">${esc(JSON.stringify(j.result ?? { state: j.state, attempt: j.attempt, lease_id: j.lease_id }, null, 1))}</pre>
+      <h2>产物</h2>
+      ${table(["类型", "位置", "大小", "校验 (sha256)"], artifacts, "该任务没有产物")}
+      <details>
+        <summary>调度依据（Placement Evidence）——为什么用这台机器</summary>
+        <pre class="evi">${esc(evidenceRaw ? JSON.stringify(evidenceRaw, null, 1) : "（暂无）")}</pre>
+      </details>
+      <details>
+        <summary>任务规格（JobSpec 原始 JSON）</summary>
+        <pre class="evi">${esc(JSON.stringify(spec, null, 1))}</pre>
+      </details>`;
+    return reply.type("text/html").send(page(auth, `任务 ${id.slice(0, 12)}`, "jobs", bodyHtml, !["Completed", "Failed", "Interrupted", "Cancelled"].includes(j.state ?? "")));
   });
 
   app.post("/jobs/:id/cancel", async (req, reply) => {
@@ -419,6 +946,7 @@ export function createAdminServer(configInput: Partial<AdminServerConfig> = {}):
     const id = (req.params as { id: string }).id;
     try {
       await cp.cancelJob(id);
+      audit(auth, "job.cancel", id, "取消任务");
     } catch {
       /* surface via job page state */
     }
@@ -430,6 +958,7 @@ export function createAdminServer(configInput: Partial<AdminServerConfig> = {}):
   app.get("/leases", async (req, reply) => {
     const auth = requireRole("viewer")(req, reply);
     if (!auth) return reply;
+    const q = req.query as Record<string, string>;
     const leasesRaw = (await cp.listLeases().catch((err) => {
       throw new EcfError("provider_error", cpError(err));
     })) as { leases?: LeaseLike[] } | LeaseLike[];
@@ -437,22 +966,93 @@ export function createAdminServer(configInput: Partial<AdminServerConfig> = {}):
     // Tenant isolation for non-admin roles.
     const scoped = auth.user.role === "admin" ? leases : leases.filter((l) => (l.tenant ?? "default") === auth.user.tenant);
     const rows = scoped.map((l) => [
-      `<span class="mono">${esc(l.lease_id.slice(0, 20))}…</span>`,
+      `<span class="mono" data-copy title="点击复制">${esc(l.lease_id.slice(0, 14))}…</span>`,
       pill(l.state),
-      esc(l.purpose ?? "job"),
+      esc(l.purpose === "woodpecker" ? "CI 执行器" : (l.purpose ?? "任务")),
       esc(l.provider),
       esc(l.resource_class),
-      `<span class="mono">${esc(l.resource_id ?? "")}</span>`,
       esc(l.region ?? ""),
-      esc(l.billing ?? ""),
-      esc(String(l.expires_at ?? "").replace("T", " ").slice(0, 19)),
-      ROLE_RANK[auth.user.role] >= ROLE_RANK.operator && !["Released", "Failed", "Lost"].includes(l.state)
-        ? `<form method="post" action="/leases/${escAttr(l.lease_id)}/release" class="inline">${csrfField(auth)}<input type="hidden" name="reason" value="admin manual release"><button class="danger" type="submit">释放</button></form>`
-        : "",
+      l.resource_id ? `<span class="mono" data-copy title="点击复制">${esc(l.resource_id)}</span>` : `<span class="muted">—</span>`,
+      fmtTime(l.expires_at),
+      [
+        ROLE_RANK[auth.user.role] >= ROLE_RANK.operator && !["Released", "Failed", "Lost"].includes(l.state)
+          ? `<form method="post" action="/leases/${escAttr(l.lease_id)}/release" class="inline">${csrfField(auth)}<input type="hidden" name="reason" value="admin manual release"><button class="danger" type="submit">释放</button></form>`
+          : "",
+        runtime.sshAccess && auth.user.role === "admin" && l.resource_id && !["Released", "Failed", "Lost"].includes(l.state)
+          ? `<form method="post" action="/leases/${escAttr(l.lease_id)}/ssh-open" class="inline">${csrfField(auth)}<input name="source_ip" placeholder="你的出口 IP" required size="12" style="width:130px;padding:4px 6px" data-remember><button type="submit" title="临时放行 SSH（随机高端口 + 临时公网 IP）">SSH ▸</button></form>` +
+            `<form method="post" action="/leases/${escAttr(l.lease_id)}/ssh-close" class="inline">${csrfField(auth)}<button class="ghost" type="submit" title="撤销放行并释放临时 EIP">关闭</button></form>`
+          : "",
+      ].filter(Boolean).join(" "),
     ]);
     return reply
       .type("text/html")
-      .send(page(auth, "Leases", "leases", `<h1>Compute Leases</h1>${table(["Lease", "状态", "用途", "Provider", "类别", "资源", "Region", "计费", "过期", "操作"], rows)}`, true));
+      .send(
+        page(
+          auth,
+          "云资源",
+          "leases",
+          `<h1>云资源（弹性租约）</h1>
+          ${errFlash(q.err)}
+          <p class="muted">固定池不够用时，系统会在云端临时开通机器（优先 Spot），任务结束后自动释放。这里查看/管理这些租约。</p>
+          ${runtime.sshAccess ? `<p class="muted">SSH ▸：临时放行 SSH——随机高端口只对你的出口 IP 开放，实例无公网 IP 时自动临时绑定 EIP（关闭时释放）。需要在配置里设置 SSH 公钥（<code class="k">ssh.publicKey</code>）并在镜像内应用端口（scripts/node-image-prepare.sh）。</p>` : ""}
+          ${table(["租约", "状态", "用途", "云商", "规格", "区域", "实例", "到期时间", "操作"], rows)}`,
+          true,
+        ),
+      );
+  });
+
+  app.post("/leases/:id/ssh-open", async (req, reply) => {
+    const auth = requireRole("admin")(req, reply);
+    if (!auth) return reply;
+    if (!runtime.sshAccess) return reply.status(404).send({ error: { code: "not_found", message: "ssh access not injected" } });
+    const id = (req.params as { id: string }).id;
+    const sourceIp = (((req.body ?? {}) as Record<string, string>).source_ip ?? "").trim();
+    if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(sourceIp)) {
+      return reply.redirect("/leases?err=" + encodeURIComponent("请填写有效的来源 IPv4（你的出口 IP）"));
+    }
+    // Resolve the lease via the CP to get provider/region/instance.
+    const leasesRaw = (await cp.listLeases().catch(() => ({ leases: [] }))) as { leases?: LeaseLike[] } | LeaseLike[];
+    const lease = asArray<LeaseLike>(leasesRaw, "leases").find((l) => l.lease_id === id);
+    if (!lease || !lease.resource_id) {
+      return reply.redirect("/leases?err=" + encodeURIComponent("租约不存在或没有关联实例"));
+    }
+    try {
+      const r = await runtime.sshAccess.open({
+        provider: lease.provider,
+        region: lease.region ?? "",
+        lease_id: lease.lease_id,
+        instance_id: lease.resource_id,
+        source_ip: sourceIp,
+      });
+      const how = r.publicIp
+        ? `ssh root@${r.publicIp} -p ${r.port}`
+        : "实例无公网 IP（EIP 绑定失败）——规则已放行，请确认公网地址";
+      audit(auth, "ssh.open", id, `来源 IP ${sourceIp}${r.publicIp ? ` → ssh -p ${r.port} ${r.publicIp}` : "（无公网 IP）"}`);
+      return reply.redirect(
+        "/leases?ok=" + encodeURIComponent(`${how}${r.eipAttached ? "（已临时绑定 EIP，关闭时自动释放）" : ""}`),
+      );
+    } catch (err) {
+      return reply.redirect("/leases?err=" + encodeURIComponent(err instanceof Error ? err.message : String(err)));
+    }
+  });
+
+  app.post("/leases/:id/ssh-close", async (req, reply) => {
+    const auth = requireRole("admin")(req, reply);
+    if (!auth) return reply;
+    if (!runtime.sshAccess) return reply.status(404).send({ error: { code: "not_found", message: "ssh access not injected" } });
+    const id = (req.params as { id: string }).id;
+    const leasesRaw = (await cp.listLeases().catch(() => ({ leases: [] }))) as { leases?: LeaseLike[] } | LeaseLike[];
+    const lease = asArray<LeaseLike>(leasesRaw, "leases").find((l) => l.lease_id === id);
+    if (!lease || !lease.resource_id) {
+      return reply.redirect("/leases?err=" + encodeURIComponent("租约不存在或没有关联实例"));
+    }
+    try {
+      await runtime.sshAccess.close({ provider: lease.provider, region: lease.region ?? "", lease_id: lease.lease_id, instance_id: lease.resource_id });
+      audit(auth, "ssh.close", id, "撤销 SSH 放行并释放临时 EIP");
+      return reply.redirect("/leases?ok=" + encodeURIComponent("SSH 放行已关闭（规则撤销，临时 EIP 已释放）"));
+    } catch (err) {
+      return reply.redirect("/leases?err=" + encodeURIComponent(err instanceof Error ? err.message : String(err)));
+    }
   });
 
   app.post("/leases/:id/release", async (req, reply) => {
@@ -462,54 +1062,211 @@ export function createAdminServer(configInput: Partial<AdminServerConfig> = {}):
     const reason = ((req.body ?? {}) as Record<string, string>).reason ?? "admin manual release";
     try {
       await cp.releaseLease(id, reason);
+      audit(auth, "lease.release", id, `释放原因：${reason}`);
     } catch {
       /* idempotent by design */
     }
     return reply.redirect("/leases");
   });
 
-  // ---- pool ------------------------------------------------------------------
+  // ---- 镜像（Node Image：从运行实例烘焙云机器开机镜像，AC5）------------------------
 
-  app.get("/pool", async (req, reply) => {
+  app.get("/images", async (req, reply) => {
     const auth = requireRole("viewer")(req, reply);
     if (!auth) return reply;
+    const q = req.query as Record<string, string>;
+    if (!runtime.nodeImages) {
+      return reply.type("text/html").send(
+        page(
+          auth,
+          "镜像",
+          "images",
+          `<h1>镜像</h1><div class="flash err">镜像管理仅在 <code class="k">ecf admin --dev</code>（内嵌控制面）下可用。</div>`,
+        ),
+      );
+    }
+    const activeId = runtime.nodeImages.activeRevisionId();
+    const revRows = runtime.nodeImages.revisions().map((r) => [
+      `<span class="mono" data-copy title="点击复制">${esc(r.revision_id)}</span>${r.revision_id === activeId ? ` ${pill("active")}` : ""}`,
+      fmtTime(r.created_at),
+      esc(r.build_source || "—"),
+      r.images.map((i) => `${esc(i.provider)}/${esc(i.region)} <span class="mono" data-copy title="点击复制">${esc(i.image_id)}</span>`).join("<br>") || "—",
+      esc(r.notes || ""),
+    ]);
+    const buildRows = runtime.nodeImages.builds().map((b) => [
+      `<span class="mono">${esc(b.name)}</span>`,
+      pill(b.state === "creating" ? "Creating" : b.state === "available" ? "Completed" : "Failed"),
+      `${esc(b.provider)}/${esc(b.region)}`,
+      `<span class="mono" data-copy title="点击复制">${esc(b.image_id ?? b.instance_id)}</span>`,
+      fmtTime(b.started_at),
+      esc(b.error ?? (b.revision_id ? `已登记为 ${b.revision_id}` : "云侧构建中…")),
+    ]);
+    // Build candidates: running elastic instances behind active leases.
+    const leasesRaw = (await cp.listLeases().catch(() => ({ leases: [] }))) as { leases?: LeaseLike[] } | LeaseLike[];
+    const leases = asArray<LeaseLike>(leasesRaw, "leases");
+    const candidates = leases.filter((l) => l.resource_id && ["Bound", "Active"].includes(l.state));
+    const options = candidates
+      .map(
+        (l) =>
+          `<option value="${escAttr(`${l.provider}|${l.region ?? ""}|${l.resource_id ?? ""}`)}">${esc(l.provider)} · ${esc(l.region ?? "?")} · ${esc(l.resource_id ?? "")}</option>`,
+      )
+      .join("");
+    const buildForm =
+      auth.user.role === "admin"
+        ? `<h2>从运行实例构建镜像</h2>
+        <p class="muted">把某台正在运行的弹性机器的系统盘制成自定义镜像（云侧异步，约几分钟）。完成后自动登记为新的 Node Image 并激活——之后开通的弹性机器都用它启动。</p>
+        <form method="post" action="/images/build" class="form-row">
+          ${csrfField(auth)}
+          <select name="instance" required ${candidates.length === 0 ? "disabled" : ""}>
+            <option value="">${candidates.length === 0 ? "（当前没有运行中的弹性实例——先跑一个会溢出到云的任务）" : "选择运行中的实例"}</option>
+            ${options}
+          </select>
+          <input name="name" placeholder="镜像名（如 ni-20260921）" value="ni-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}" required style="width:180px">
+          <button type="submit" ${candidates.length === 0 ? "disabled" : ""}>开始构建</button>
+        </form>
+        <p class="muted">提示：实例上的环境要先准备好（装好 agent 依赖等）；阿里云建议构建前确认数据已落盘。</p>
+        <h2>手工登记已有镜像</h2>
+        <p class="muted">把云账号里现成的镜像 ID（如公共 Ubuntu 24.04）登记进来即可开弹性实例——开机脚本自会装好环境。先用公共镜像开一台 → 在上面跑 <code class="k">scripts/prepare-woodpecker-image.sh</code> → 再用上面的"从运行实例构建"固化成秒启动镜像。</p>
+        <form method="post" action="/images/register" class="form-row">
+          ${csrfField(auth)}
+          <select name="provider">
+            ${(runtime.providers?.length ? runtime.providers : [{ name: "aliyun" }, { name: "tencent" }]).map((p) => `<option value="${escAttr(p.name)}">${esc(p.name)}</option>`).join("")}
+          </select>
+          <input name="region" placeholder="区域（如 cn-hongkong）" required style="width:150px">
+          <input name="image_id" placeholder="镜像 ID（如 img-mmytdhbn）" required style="width:200px">
+          <button type="submit">登记并激活</button>
+        </form>`
+        : `<h2>从运行实例构建镜像</h2><p class="muted">仅 admin 角色可发起构建。</p>`;
+    return reply.type("text/html").send(
+      page(
+        auth,
+        "镜像",
+        "images",
+        `<h1>镜像（云机器开机镜像）</h1>${errFlash(q.err)}${flash("ok", q.ok)}
+        <h2>当前 Node Image</h2>
+        ${table(["Revision", "创建于", "来源", "镜像（厂商/区域 → ID）", "备注"], revRows, "尚未登记任何镜像")}
+        ${buildForm}
+        <h2>构建记录</h2>
+        ${table(["名称", "状态", "厂商/区域", "镜像/实例", "发起于", "说明"], buildRows, "暂无构建记录")}`,
+        true,
+      ),
+    );
+  });
+
+  app.post("/images/register", async (req, reply) => {
+    const auth = requireRole("admin")(req, reply);
+    if (!auth) return reply;
+    if (!runtime.nodeImages) return reply.status(404).send({ error: { code: "not_found", message: "node images runtime not injected" } });
+    const body = (req.body ?? {}) as Record<string, string>;
+    if (!body.provider || !body.region || !body.image_id) {
+      return reply.redirect("/images?err=" + encodeURIComponent("厂商、区域、镜像 ID 都必填"));
+    }
+    try {
+      const rev = await runtime.nodeImages.register({ provider: body.provider, region: body.region, image_id: body.image_id.trim() });
+      audit(auth, "image.register", body.image_id.trim(), `登记并激活镜像（${body.provider}/${body.region}，revision ${rev.revision_id}）`);
+      return reply.redirect("/images?ok=" + encodeURIComponent(`镜像已登记并激活（revision ${rev.revision_id}）——弹性实例现在可以用 ${body.provider}/${body.region} 开机`));
+    } catch (err) {
+      return reply.redirect("/images?err=" + encodeURIComponent(err instanceof Error ? err.message : String(err)));
+    }
+  });
+
+  app.post("/images/build", async (req, reply) => {
+    const auth = requireRole("admin")(req, reply);
+    if (!auth) return reply;
+    if (!runtime.nodeImages) return reply.status(404).send({ error: { code: "not_found", message: "node images runtime not injected" } });
+    const body = (req.body ?? {}) as Record<string, string>;
+    const [provider, region = "", instanceId] = (body.instance ?? "").split("|");
+    const name = (body.name ?? "").trim();
+    if (!provider || !instanceId || !name) {
+      return reply.redirect("/images?err=" + encodeURIComponent("请选择实例并填写镜像名"));
+    }
+    try {
+      const build = await runtime.nodeImages.buildFromInstance({ provider, region, instance_id: instanceId, name });
+      audit(auth, "image.build", name, `从 ${build.provider}/${build.region} 实例 ${instanceId} 构建开机镜像`);
+      return reply.redirect(
+        "/images?ok=" + encodeURIComponent(`构建已发起（${build.provider}/${build.region}，镜像 ${build.image_id ?? "创建中"}）——云侧约需几分钟，下方自动刷新进度`),
+      );
+    } catch (err) {
+      return reply.redirect("/images?err=" + encodeURIComponent(err instanceof Error ? err.message : String(err)));
+    }
+  });
+
+  // ---- 节点：固定池节点 + 本机 Agent（dev）----------------------------------------
+
+  app.get("/pool", async (_req, reply) => {
+    return reply.redirect("/nodes");
+  });
+
+  app.get("/nodes", async (req, reply) => {
+    const auth = requireRole("viewer")(req, reply);
+    if (!auth) return reply;
+    const q = req.query as Record<string, string>;
     const raw = (await cp.listPoolNodes().catch(() => ({ nodes: [], state: undefined }))) as {
       nodes?: { node_id: string; status: string; cpu_total: number; cpu_allocated: number; memory_gib_total: number; memory_gib_allocated: number; arch?: string; region?: string | null; last_heartbeat?: string | null; agent_id?: string | null; capabilities?: string[] }[];
       state?: { online_nodes?: number; free_cpu?: number; total_cpu?: number; free_memory_gib?: number; total_memory_gib?: number };
     };
-    const nodes = raw.nodes ?? [];
-    const rows = nodes.map((n) => [
+    const poolRows = (raw.nodes ?? []).map((n) => [
       `<span class="mono">${esc(n.node_id)}</span>`,
       pill(n.status),
       `${esc(n.cpu_allocated)}/${esc(n.cpu_total)}`,
       `${esc(n.memory_gib_allocated)}/${esc(n.memory_gib_total)}`,
       esc(n.arch ?? ""),
       esc(n.region ?? ""),
-      esc((n.capabilities ?? []).join(", ")),
-      esc(String(n.last_heartbeat ?? "").replace("T", " ").slice(0, 19)),
+      fmtTime(n.last_heartbeat),
     ]);
-    const register =
-      ROLE_RANK[auth.user.role] >= ROLE_RANK.operator
-        ? `<h2>注册节点</h2>
-        <form method="post" action="/pool/register" class="form-row">
-          ${csrfField(auth)}
-          <input name="node_id" placeholder="node-id" required>
-          <input name="cpu" placeholder="vCPU" type="number" min="1" required style="width:90px">
-          <input name="memory_gib" placeholder="GiB" type="number" min="1" step="0.5" required style="width:90px">
-          <input name="arch" placeholder="x86_64" value="x86_64" style="width:110px">
-          <input name="region" placeholder="region（可选）">
-          <button type="submit">注册</button>
-        </form>`
-        : "";
     const st = raw.state;
+
+    const localSection = runtime.localNodes
+      ? `<h2>本机 Agent（在本进程内跑任务）</h2>
+        ${(() => {
+          const nodes = runtime.localNodes!.list();
+          const rows = nodes.map((n) => [
+            `<span class="mono">${esc(n.node_id)}</span>`,
+            pill(n.running ? "online" : "offline"),
+            `${esc(n.cpu)}核 / ${esc(n.memory_gib)}GB`,
+            esc(n.arch),
+            fmtTime(n.started_at),
+            n.running
+              ? `<form method="post" action="/nodes/${escAttr(n.node_id)}/stop" class="inline">${csrfField(auth)}<button class="danger" type="submit">停止</button></form>`
+              : `<span class="muted">（未运行）</span>`,
+          ]);
+          return `${table(["节点", "状态", "容量", "架构", "启动于", "操作"], rows, "尚未启动")}
+          <form method="post" action="/nodes/start" class="form-row">
+            ${csrfField(auth)}
+            <input name="node_id" placeholder="节点名" value="local-1" required>
+            <input name="cpu" type="number" min="1" value="4" required style="width:70px"> 核 CPU
+            <input name="memory_gib" type="number" min="0.5" step="0.5" value="8" required style="width:70px"> GB 内存
+            <input name="arch" placeholder="x86_64" value="x86_64" style="width:100px">
+            <button type="submit">启动本机节点</button>
+          </form>
+          <p class="muted">启动后，提交的任务会被调度到本机真实执行（产物/日志落在内嵌存储）。</p>`;
+        })()}`
+      : "";
+
+    const register = `<details><summary>手动注册一台已有机器到固定池（高级）</summary>
+      <form method="post" action="/pool/register" class="form-row" style="margin-top:10px">
+        ${csrfField(auth)}
+        <input name="node_id" placeholder="node-id" required>
+        <input name="cpu" placeholder="核 CPU" type="number" min="1" required style="width:80px">
+        <input name="memory_gib" placeholder="GB 内存" type="number" min="1" step="0.5" required style="width:90px">
+        <input name="arch" placeholder="x86_64" value="x86_64" style="width:100px">
+        <input name="region" placeholder="区域（可选）">
+        <button type="submit">注册</button>
+      </form>
+      <p class="muted">注册后还需在该机器上运行 <code class="k">ecf agent</code> 它才会真正执行任务。</p>
+    </details>`;
+
     return reply.type("text/html").send(
       page(
         auth,
-        "Fixed Pool",
-        "pool",
-        `<h1>固定池（§8.1, P4 优先）</h1>
-        ${st ? `<div class="cards">${card("在线节点", st.online_nodes ?? 0)}${card("空闲 vCPU", `${st.free_cpu ?? "?"}/${st.total_cpu ?? "?"}`)}${card("空闲内存 GiB", `${st.free_memory_gib ?? "?"}/${st.total_memory_gib ?? "?"}`)}</div>` : ""}
-        ${table(["节点", "状态", "vCPU(用/总)", "内存(用/总)", "Arch", "Region", "能力", "心跳"], rows)}
+        "节点",
+        "nodes",
+        `<h1>节点</h1>${errFlash(q.err)}${flash("ok", q.ok)}
+        <p class="muted">任务优先调度到固定池节点；池容量不足时自动溢出到云（见「云资源」）。</p>
+        ${st ? `<div class="cards">${card("在线节点", st.online_nodes ?? 0)}${card("空闲 CPU", `${st.free_cpu ?? "?"}/${st.total_cpu ?? "?"}`)}${card("空闲内存 (GB)", `${st.free_memory_gib ?? "?"}/${st.total_memory_gib ?? "?"}`)}</div>` : ""}
+        <h2>固定池节点</h2>
+        ${table(["节点", "状态", "CPU（已用/总）", "内存 GB（已用/总）", "架构", "区域", "最近心跳"], poolRows)}
+        ${localSection}
         ${register}`,
         true,
       ),
@@ -535,36 +1292,569 @@ export function createAdminServer(configInput: Partial<AdminServerConfig> = {}):
     }
   });
 
+  // ---- local node agent start/stop (dev runtime, injected by `ecf admin --dev`) ----
+
+  app.post("/nodes/start", async (req, reply) => {
+    const auth = requireRole("operator")(req, reply);
+    if (!auth) return reply;
+    if (!runtime.localNodes) return reply.status(404).send({ error: { code: "not_found", message: "dev runtime not injected" } });
+    const body = (req.body ?? {}) as Record<string, string>;
+    const cpu = Number(body.cpu);
+    const memoryGib = Number(body.memory_gib);
+    if (!body.node_id || !Number.isInteger(cpu) || cpu < 1 || !(memoryGib > 0)) {
+      return reply.redirect("/nodes?err=" + encodeURIComponent("参数无效：node_id 必填，CPU ≥1 整数，内存 >0"));
+    }
+    try {
+      const n = await runtime.localNodes.start({ node_id: body.node_id, cpu, memory_gib: memoryGib, arch: body.arch || undefined });
+      audit(auth, "node.start", n.node_id, `本机节点已启动（${n.cpu}C/${n.memory_gib}G）`);
+      return reply.redirect("/nodes?ok=" + encodeURIComponent(`节点 ${n.node_id} 已启动（${n.cpu}C/${n.memory_gib}G）`));
+    } catch (err) {
+      return reply.redirect("/nodes?err=" + encodeURIComponent(err instanceof Error ? err.message : String(err)));
+    }
+  });
+
+  app.post("/nodes/:id/stop", async (req, reply) => {
+    const auth = requireRole("operator")(req, reply);
+    if (!auth) return reply;
+    if (!runtime.localNodes) return reply.status(404).send({ error: { code: "not_found", message: "dev runtime not injected" } });
+    const id = (req.params as { id: string }).id;
+    try {
+      await runtime.localNodes.stop(id);
+      audit(auth, "node.stop", id, "本机节点已停止");
+      return reply.redirect("/nodes?ok=" + encodeURIComponent(`节点 ${id} 的 Agent 已停止`));
+    } catch (err) {
+      return reply.redirect("/nodes?err=" + encodeURIComponent(err instanceof Error ? err.message : String(err)));
+    }
+  });
+
+  // ---- selftest (dev runtime) ----------------------------------------------------
+
+  app.get("/selftest", async (req, reply) => {
+    const auth = requireRole("admin")(req, reply);
+    if (!auth) return reply;
+    const q = req.query as Record<string, string>;
+    if (!runtime.selfTest) {
+      return reply.type("text/html").send(
+        page(
+          auth,
+          "Selftest",
+          "selftest",
+          `<h1>自检</h1><div class="flash err">自检仅在 <code class="k">ecf admin --dev</code> 模式下可用。</div>`,
+        ),
+      );
+    }
+    return reply.type("text/html").send(
+      page(
+        auth,
+        "Selftest",
+        "selftest",
+        `<h1>本地自检（AC1 固定池 + AC2 弹性溢出）</h1>${flash("err", q.err)}${flash("ok", q.ok)}
+        <p class="muted">在独立临时环境里完整跑一遍 提交→调度→执行→日志→产物→释放，不碰当前数据，约 30–60 秒。</p>
+        <form method="post" action="/selftest">${csrfField(auth)}<button type="submit">运行自检</button></form>`,
+      ),
+    );
+  });
+
+  app.post("/selftest", async (req, reply) => {
+    const auth = requireRole("admin")(req, reply);
+    if (!auth) return reply;
+    if (!runtime.selfTest) return reply.status(404).send({ error: { code: "not_found", message: "dev runtime not injected" } });
+    let result: { pass: boolean; checks: SelfTestCheck[] };
+    try {
+      result = await runtime.selfTest();
+    } catch (err) {
+      return reply.type("text/html").send(
+        page(auth, "Selftest", "selftest", `<h1>自检失败</h1><div class="flash err">${esc(err instanceof Error ? err.message : String(err))}</div><a href="/selftest">返回</a>`),
+      );
+    }
+    const rows = result.checks.map((c) => [
+      pill(c.pass ? "Completed" : "Failed"),
+      `<span class="mono">${esc(c.name)}</span>`,
+      esc(c.detail),
+    ]);
+    return reply.type("text/html").send(
+      page(
+        auth,
+        "Selftest",
+        "selftest",
+        `<h1>自检结果 ${result.pass ? pill("Completed") : pill("Failed")}</h1>
+        ${table(["结果", "检查项", "详情"], rows)}
+        <p><a href="/selftest">← 重新运行</a></p>`,
+      ),
+    );
+  });
+
+  // ---- 系统拓扑 ------------------------------------------------------------------
+
+  app.get("/topo", async (req, reply) => {
+    const auth = requireRole("viewer")(req, reply);
+    if (!auth) return reply;
+    const [poolRaw, leasesRaw, jobsRaw] = await Promise.all([
+      cp.listPoolNodes().catch(() => ({ nodes: [] })),
+      cp.listLeases().catch(() => ({ leases: [] })),
+      cp.listJobs().catch(() => ({ jobs: [] })),
+    ]);
+    const poolNodes = (asArray<{ node_id: string; status: string; cpu_total?: number; cpu_allocated?: number; memory_gib_total?: number; memory_gib_allocated?: number }>(poolRaw, "nodes")) ?? [];
+    const leases = asArray<LeaseLike>(leasesRaw, "leases");
+    const jobs = asArray<JobLike>(jobsRaw, "jobs");
+    const active = leases.filter((l) => !["Released", "Failed", "Lost"].includes(l.state));
+    const byProvider = new Map<string, number>();
+    for (const l of active) byProvider.set(l.provider, (byProvider.get(l.provider) ?? 0) + 1);
+    const localAgents = runtime.localNodes?.list() ?? [];
+    const byState = new Map<string, number>();
+    for (const j of jobs) byState.set(j.state ?? "?", (byState.get(j.state ?? "?") ?? 0) + 1);
+    const queued = (byState.get("Queued") ?? 0) + (byState.get("Placing") ?? 0) + (byState.get("Acquiring") ?? 0);
+    const running = byState.get("Running") ?? 0;
+    const done = byState.get("Completed") ?? 0;
+
+    const esc$ = esc;
+    const box = (x: number, y: number, w: number, h: number, title: string, sub: string, color: string): string =>
+      `<g><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="var(--panel)" stroke="${color}" stroke-width="1.5"/>` +
+      `<text x="${x + w / 2}" y="${y + 20}" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="600">${esc$(title)}</text>` +
+      (sub ? `<text x="${x + w / 2}" y="${y + 38}" text-anchor="middle" fill="var(--muted)" font-size="11">${esc$(sub)}</text>` : "") +
+      `</g>`;
+    const link = (x1: number, y1: number, x2: number, y2: number): string =>
+      `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--border)" stroke-width="1.5" marker-end="url(#arrow)"/>`;
+
+    const parts: string[] = [];
+    // 控制面（中心）
+    parts.push(box(300, 20, 200, 52, "ECF 控制面", runtime.embedded ? "本进程内嵌（--dev）" : config.controlPlaneUrl.replace(/^https?:\/\//, ""), "var(--accent)"));
+    // 固定池（左）
+    const shownPool = poolNodes.slice(0, 4);
+    parts.push(box(40, 120, 170, 52, "固定池节点", `${shownPool.filter((n) => n.status === "online").length}/${poolNodes.length} 在线`, "var(--ok)"));
+    shownPool.slice(0, 3).forEach((n, i) => {
+      parts.push(box(20 + i * 60, 195, 56, 40, (n.node_id ?? "").slice(0, 6), `${n.cpu_allocated ?? 0}/${n.cpu_total ?? 0}C`, n.status === "online" ? "var(--ok)" : "var(--bad)"));
+    });
+    if (poolNodes.length > 3) parts.push(`<text x="205" y="220" fill="var(--muted)" font-size="11">+${poolNodes.length - 3}</text>`);
+    parts.push(link(210, 120, 350, 72));
+    // 本机 Agent（左下）
+    if (localAgents.length > 0) {
+      parts.push(box(40, 265, 170, 52, "本机 Agent（dev）", `${localAgents.filter((a) => a.running).length} 运行中`, "var(--warn)"));
+      parts.push(link(125, 265, 125, 172));
+    }
+    // 云（右）
+    const providers = runtime.providers ?? [];
+    const shownProviders = providers.length > 0 ? providers : [{ name: "未接入", real: false }];
+    shownProviders.slice(0, 3).forEach((p, i) => {
+      const y = 120 + i * 75;
+      const label = p.name === "fake" ? "fake（模拟云）" : p.name;
+      parts.push(box(590, y, 180, 52, label, p.real ? `真实云 · ${byProvider.get(p.name) ?? 0} 台在使用` : `${byProvider.get(p.name) ?? 0} 台在使用`, p.real ? "var(--ok)" : "var(--warn)"));
+      parts.push(link(590, y + 26, 500, 72));
+    });
+    // 任务管道（底部）
+    parts.push(box(150, 420, 140, 52, `排队 ${queued}`, "等待调度", "var(--warn)"));
+    parts.push(box(330, 420, 140, 52, `运行中 ${running}`, `累计完成 ${done}`, "var(--accent)"));
+    parts.push(link(290, 445, 330, 445));
+    parts.push(link(400, 420, 400, 72 - 0 + 0)); // 运行 → 控制面
+    parts.push(link(220, 420, 125, 317 - 100)); // 排队 → 固定池
+    parts.push(link(470, 445, 590, 195)); // 运行 → 云
+    // 存储
+    parts.push(box(300, 265, 200, 52, "存储（产物/日志）", "jobs/{id}/artifacts", "var(--muted)"));
+    parts.push(link(400, 265, 400, 317));
+
+    const svg = `<svg viewBox="0 0 800 500" style="width:100%;max-width:860px;background:var(--bg);border:1px solid var(--border);border-radius:12px" xmlns="http://www.w3.org/2000/svg">
+      <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--border)"/></marker></defs>
+      ${parts.join("")}
+    </svg>`;
+    return reply.type("text/html").send(
+      page(
+        auth,
+        "拓扑",
+        "topo",
+        `<h1>系统拓扑</h1>
+        <p class="muted">任务（底部）由控制面（顶部）调度：固定池节点优先，容量不足溢出到云厂商；产物/日志独立落在存储层，机器死亡数据不丢。15 秒自动刷新。</p>
+        ${svg}`,
+        true,
+      ),
+    );
+  });
+
+  // ---- 设置：SSH 公钥 + 提交默认值 ----------------------------------------------
+
+  interface SubmitDefaults {
+    provider: string;
+    regions: string[];
+  }
+
+  function submitDefaults(): SubmitDefaults {
+    try {
+      const raw = store.getSetting("submitDefaults");
+      const parsed = raw ? (JSON.parse(raw) as Partial<SubmitDefaults>) : {};
+      return { provider: typeof parsed.provider === "string" ? parsed.provider : "", regions: Array.isArray(parsed.regions) ? parsed.regions.map(String) : [] };
+    } catch {
+      return { provider: "", regions: [] };
+    }
+  }
+
+  app.get("/settings", async (req, reply) => {
+    const auth = requireRole("viewer")(req, reply);
+    if (!auth) return reply;
+    const q = req.query as Record<string, string>;
+    const isAdmin = auth.user.role === "admin";
+    const keys = runtime.sshKeys?.list() ?? [];
+    const keyRows = keys.map((k) => [
+      `<span class="mono">${esc(k.name)}</span>${k.isDefault ? ` ${pill("active")}` : ""}`,
+      `<span class="mono" style="word-break:break-all">${esc(k.publicKey.slice(0, 40))}…</span>`,
+      k.source === "env" ? "环境变量（只读）" : "手工添加",
+      isAdmin
+        ? (k.isDefault ? "" : `<form method="post" action="/settings/keys/default" class="inline">${csrfField(auth)}<input type="hidden" name="name" value="${escAttr(k.name)}"><button class="ghost" type="submit">设为默认</button></form> `) +
+          (k.source === "manual"
+            ? `<form method="post" action="/settings/keys/delete" class="inline">${csrfField(auth)}<input type="hidden" name="name" value="${escAttr(k.name)}"><button class="danger" type="submit">删除</button></form>`
+            : "")
+        : "",
+    ]);
+    const keysSection = runtime.sshKeys
+      ? `<h2>SSH 公钥（临时登录弹性实例用，§10.1）</h2>
+        ${table(["名称", "公钥", "来源", "操作"], keyRows, keys.length === 0 ? "还没有公钥——添加一个，或在环境变量 ECF_SSH_PUBLIC_KEY(S) 里配置" : "")}
+        ${
+          isAdmin
+            ? `<form method="post" action="/settings/keys/add" class="form-row">
+              ${csrfField(auth)}
+              <input name="name" placeholder="名称（如 ops-2026）" required style="width:160px">
+              <input name="publicKey" placeholder="ssh-ed25519 AAAA… you@host" required style="flex:1;min-width:300px">
+              <label style="color:var(--muted)"><input type="checkbox" name="makeDefault" checked> 设为默认</label>
+              <button type="submit">添加</button>
+            </form>
+            <p class="muted">默认公钥会绑定到新创建的弹性实例；提交任务时也可按任务另选。环境变量密钥删除请清理对应变量。</p>`
+            : `<p class="muted">仅 admin 角色可管理公钥。</p>`
+        }`
+      : `<h2>SSH 公钥</h2><p class="muted">公钥管理仅在 <code class="k">ecf admin --dev</code> 模式下可用。</p>`;
+    const d = submitDefaults();
+    const defaultsSection = isAdmin
+      ? `<h2>提交任务的默认值</h2>
+        <form method="post" action="/settings/defaults" class="form-row">
+          ${csrfField(auth)}
+          默认云厂商
+          <select name="provider">
+            <option value="">不限</option>
+            ${(runtime.providers?.length ? runtime.providers : [{ name: "aliyun" }, { name: "tencent" }]).map((p) => `<option value="${escAttr(p.name)}"${d.provider === p.name ? " selected" : ""}>${esc(p.name)}</option>`).join("")}
+          </select>
+          默认区域 <input name="regions" placeholder="留空=主地域；多个逗号分隔" value="${escAttr(d.regions.join(", "))}" style="flex:1;min-width:200px">
+          <button type="submit">保存</button>
+        </form>`
+      : "";
+    return reply.type("text/html").send(
+      page(
+        auth,
+        "设置",
+        "settings",
+        `<h1>设置</h1>${flash("err", q.err)}${flash("ok", q.ok)}
+        ${keysSection}
+        ${defaultsSection}`,
+      ),
+    );
+  });
+
+  app.post("/settings/keys/add", async (req, reply) => {
+    const auth = requireRole("admin")(req, reply);
+    if (!auth) return reply;
+    if (!runtime.sshKeys) return reply.status(404).send({ error: { code: "not_found", message: "ssh keys runtime not injected" } });
+    const body = (req.body ?? {}) as Record<string, string>;
+    try {
+      await runtime.sshKeys.add(body.name ?? "", body.publicKey ?? "");
+      if (body.makeDefault === "on") await runtime.sshKeys.setDefault(body.name ?? "");
+      audit(auth, "sshkey.add", body.name ?? "", body.makeDefault === "on" ? "添加公钥并设为默认" : "添加公钥");
+      return reply.redirect("/settings?ok=" + encodeURIComponent(`公钥 ${body.name} 已添加`));
+    } catch (err) {
+      return reply.redirect("/settings?err=" + encodeURIComponent(err instanceof Error ? err.message : String(err)));
+    }
+  });
+
+  app.post("/settings/keys/delete", async (req, reply) => {
+    const auth = requireRole("admin")(req, reply);
+    if (!auth) return reply;
+    if (!runtime.sshKeys) return reply.status(404).send({ error: { code: "not_found", message: "ssh keys runtime not injected" } });
+    const name = ((req.body ?? {}) as Record<string, string>).name ?? "";
+    try {
+      await runtime.sshKeys.remove(name);
+      audit(auth, "sshkey.delete", name, "删除公钥");
+      return reply.redirect("/settings?ok=" + encodeURIComponent(`公钥 ${name} 已删除`));
+    } catch (err) {
+      return reply.redirect("/settings?err=" + encodeURIComponent(err instanceof Error ? err.message : String(err)));
+    }
+  });
+
+  app.post("/settings/keys/default", async (req, reply) => {
+    const auth = requireRole("admin")(req, reply);
+    if (!auth) return reply;
+    if (!runtime.sshKeys) return reply.status(404).send({ error: { code: "not_found", message: "ssh keys runtime not injected" } });
+    const name = ((req.body ?? {}) as Record<string, string>).name ?? "";
+    try {
+      await runtime.sshKeys.setDefault(name);
+      audit(auth, "sshkey.default", name, "切换默认公钥");
+      return reply.redirect("/settings?ok=" + encodeURIComponent(`默认公钥已切换为 ${name}`));
+    } catch (err) {
+      return reply.redirect("/settings?err=" + encodeURIComponent(err instanceof Error ? err.message : String(err)));
+    }
+  });
+
+  app.post("/settings/defaults", async (req, reply) => {
+    const auth = requireRole("admin")(req, reply);
+    if (!auth) return reply;
+    const body = (req.body ?? {}) as Record<string, string>;
+    const regions = (body.regions ?? "")
+      .split(/[,，\s]+/)
+      .map((r) => r.trim())
+      .filter(Boolean);
+    store.setSetting("submitDefaults", JSON.stringify({ provider: body.provider ?? "", regions }));
+    audit(auth, "settings.defaults", body.provider || "不限", `保存提交默认值（默认区域 ${regions.join("、") || "—"}）`);
+    return reply.redirect("/settings?ok=" + encodeURIComponent("提交默认值已保存"));
+  });
+
+  // ---- 报价（市场行情轮询）--------------------------------------------------------
+
+  app.get("/market", async (req, reply) => {
+    const auth = requireRole("viewer")(req, reply);
+    if (!auth) return reply;
+    const q = req.query as Record<string, string>;
+    if (!runtime.marketPoller) {
+      return reply.type("text/html").send(
+        page(auth, "报价", "market", `<h1>报价</h1><div class="flash err">行情轮询仅在 <code class="k">ecf admin --dev</code> 模式下可用。</div>`),
+      );
+    }
+    const st = runtime.marketPoller.status();
+    const saved = (() => {
+      try {
+        const raw = store.getSetting("marketPoller");
+        return raw ? (JSON.parse(raw) as { intervalSeconds?: number }) : {};
+      } catch {
+        return {};
+      }
+    })();
+    // 报价走势：从轮询历史里取该 provider/region 的 min_spot 序列（≤ 最近 50 点）画 sparkline
+    const history = st.history ?? [];
+    const spotSeries = new Map<string, (number | null)[]>();
+    for (const h of history) {
+      for (const r of h.regions) {
+        const key = `${r.provider}|${r.region}`;
+        const arr = spotSeries.get(key) ?? [];
+        arr.push(r.min_spot);
+        spotSeries.set(key, arr);
+      }
+    }
+    const rows = st.regions.map((r) => [
+      esc(r.provider),
+      esc(r.region),
+      String(r.offers),
+      r.error
+        ? `<span style="color:var(--bad)">${esc(r.error)}</span>`
+        : r.top
+            .map(
+              (o) =>
+                `<div>${esc(o.instance_type)} ${o.vcpu}C/${o.memory_gib}G · <b>${esc(o.price_per_hour)} ${esc(o.currency)}/h</b>${o.billing === "spot" ? ` · 中断率 ${o.interruption_rate != null ? esc(o.interruption_rate) : "?"}` : " · 按量"} <a href="/jobs/new?cpu=${escAttr(o.vcpu)}&mem=${escAttr(o.memory_gib)}&regions=${escAttr(r.region)}" title="以此规格预填提交表单">用此规格</a></div>`,
+            )
+            .join("") || '<span class="muted">（无报价）</span>',
+      sparkline((spotSeries.get(`${r.provider}|${r.region}`) ?? []).slice(-50)),
+    ]);
+    const isAdmin = auth.user.role === "admin";
+    const controls = isAdmin
+      ? `<div class="form-row">
+          <form method="post" action="/market/poller/start" class="inline">
+            ${csrfField(auth)}
+            轮询间隔 <input name="interval_seconds" type="number" min="30" max="86400" value="${Math.round((saved.intervalSeconds ?? st.intervalMs / 1000))}" required style="width:90px"> 秒
+            <button type="submit">${st.running ? "应用并重启轮询" : "启动轮询"}</button>
+          </form>
+          ${
+            st.running
+              ? `<form method="post" action="/market/poller/stop" class="inline">${csrfField(auth)}<button class="danger" type="submit">停止</button></form>`
+              : ""
+          }
+          <form method="post" action="/market/poller/now" class="inline">${csrfField(auth)}<button class="ghost" type="submit">立即刷新</button></form>
+        </div>`
+      : "";
+    return reply.type("text/html").send(
+      page(
+        auth,
+        "报价",
+        "market",
+        `<h1>报价（云市场行情）</h1>${errFlash(q.err)}${flash("ok", q.ok)}
+        <p class="muted">定时轮询各厂商各区域的实例报价（与调度器同源的市场数据）。间隔可调（30 秒 - 24 小时），最小 30 秒以免触发云厂商限流。</p>
+        <div class="cards">
+          ${card("状态", st.running ? "轮询中" : "已停止")}
+          ${card("间隔", `${Math.round(st.intervalMs / 1000)} 秒`)}
+          ${card("已轮询", `${st.runs} 次`)}
+          ${card("上次耗时", st.durationMs != null ? `${st.durationMs} ms` : "—")}
+          ${card("上次时间", st.lastRunAt ? fmtTime(st.lastRunAt) : "—")}
+        </div>
+        ${st.lastError ? flash("err", `上次轮询有错误：${esc(st.lastError)}`) : ""}
+        ${controls}
+        <h2>最新快照${st.lastRunAt ? `（${fmtTime(st.lastRunAt)}）` : ""}</h2>
+        ${table(["云商", "区域", "报价数", "最便宜的三档", "最低 Spot 走势"], rows, st.runs === 0 ? "尚未轮询——点「启动轮询」或「立即刷新」" : "")}`,
+        st.running,
+      ),
+    );
+  });
+
+  app.post("/market/poller/start", async (req, reply) => {
+    const auth = requireRole("admin")(req, reply);
+    if (!auth) return reply;
+    if (!runtime.marketPoller) return reply.status(404).send({ error: { code: "not_found", message: "market poller not injected" } });
+    const body = (req.body ?? {}) as Record<string, string>;
+    const seconds = Number(body.interval_seconds);
+    if (!Number.isFinite(seconds) || seconds < 30 || seconds > 86400) {
+      return reply.redirect("/market?err=" + encodeURIComponent("轮询间隔需在 30 秒 - 86400 秒之间"));
+    }
+    runtime.marketPoller.start(seconds * 1000);
+    store.setSetting("marketPoller", JSON.stringify({ intervalSeconds: seconds }));
+    audit(auth, "market.start", `${seconds}s`, `启动报价轮询（每 ${seconds} 秒一次）`);
+    return reply.redirect("/market?ok=" + encodeURIComponent(`轮询已启动（每 ${seconds} 秒一次），立即执行了首次轮询`));
+  });
+
+  app.post("/market/poller/stop", async (req, reply) => {
+    const auth = requireRole("admin")(req, reply);
+    if (!auth) return reply;
+    if (!runtime.marketPoller) return reply.status(404).send({ error: { code: "not_found", message: "market poller not injected" } });
+    runtime.marketPoller.stop();
+    audit(auth, "market.stop", "", "停止报价轮询");
+    return reply.redirect("/market?ok=" + encodeURIComponent("轮询已停止"));
+  });
+
+  app.post("/market/poller/now", async (req, reply) => {
+    const auth = requireRole("admin")(req, reply);
+    if (!auth) return reply;
+    if (!runtime.marketPoller) return reply.status(404).send({ error: { code: "not_found", message: "market poller not injected" } });
+    try {
+      await runtime.marketPoller.pollNow();
+      return reply.redirect("/market?ok=" + encodeURIComponent("已刷新"));
+    } catch (err) {
+      return reply.redirect("/market?err=" + encodeURIComponent(err instanceof Error ? err.message : String(err)));
+    }
+  });
+
   // ---- woodpecker ------------------------------------------------------------
 
   app.get("/woodpecker", async (req, reply) => {
     const auth = requireRole("viewer")(req, reply);
     if (!auth) return reply;
+    const q = req.query as Record<string, string>;
     const leases = asArray<{ lease_id: string; state: string; agent_name?: string | null; resource_class: string; idle_since?: string | null; created_at?: string }>(
       await cp.listWoodpeckerLeases().catch(() => []),
     );
     const rows = leases.map((l) => [
-      `<span class="mono">${esc(l.lease_id.slice(0, 20))}…</span>`,
+      `<span class="mono">${esc(l.lease_id.slice(0, 14))}…</span>`,
       pill(l.state),
       `<span class="mono">${esc(l.agent_name ?? "")}</span>`,
       esc(l.resource_class),
-      esc(l.idle_since ? String(l.idle_since).replace("T", " ").slice(0, 19) : "—"),
-      esc(String(l.created_at ?? "").replace("T", " ").slice(0, 19)),
+      esc(l.idle_since ? fmtTime(l.idle_since) : "—"),
+      fmtTime(l.created_at),
       ROLE_RANK[auth.user.role] >= ROLE_RANK.operator && !["Released", "Failed", "Lost"].includes(l.state)
         ? `<form method="post" action="/leases/${escAttr(l.lease_id)}/release" class="inline">${csrfField(auth)}<input type="hidden" name="reason" value="admin woodpecker release"><button class="danger" type="submit">释放</button></form>`
         : "",
     ]);
+
+    const settingsRaw = store.getSetting("woodpecker");
+    let settings: WoodpeckerSettings | null = null;
+    try {
+      settings = settingsRaw ? WoodpeckerSettingsSchema.parse(JSON.parse(settingsRaw)) : null;
+    } catch {
+      settings = null;
+    }
+    const scaler = runtime.ciScaler?.status() ?? null;
+    const isAdmin = auth.user.role === "admin";
+    const wpSettingsForm = `<form method="post" action="/woodpecker/settings">
+          ${csrfField(auth)}
+          <div class="form-row"><input name="serverUrl" placeholder="服务器地址，如 http://wp-host:8000" value="${escAttr(settings?.serverUrl ?? "")}" required style="flex:1;min-width:260px"></div>
+          <div class="form-row"><input name="agentServerUrl" placeholder="Agent 回连地址（host:9000，不带 http://，容器内 localhost 不通时必填）" value="${escAttr(settings?.agentServerUrl ?? "")}" style="flex:1"></div>
+          <div class="form-row"><input name="apiToken" placeholder="管理 API Token（Bearer）" value="${escAttr(settings?.apiToken ?? "")}" style="flex:1"></div>
+          <div class="form-row"><input name="agentImage" placeholder='Agent 镜像（必须 digest 锁定）：woodpeckerci/woodpecker-agent:vX@sha256:…' value="${escAttr(settings?.agentImage ?? "")}" style="flex:1"></div>
+          <div class="form-row"><textarea name="preProvisionedTokens" rows="4" placeholder="预置 Agent 密钥池（可选，一行一个）——当 Woodpecker 不支持创建 Agent 的 API 时必填；即在 Woodpecker 侧预先创建的 agent token（WOODPECKER_AGENT_SECRET），一个 Agent 消耗一个">${esc((settings?.preProvisionedTokens ?? []).join("\n"))}</textarea></div>
+          <div class="form-row"><button type="submit">保存配置</button></div>
+        </form>`;
+    // 已配置则收起（data-key 供局部刷新后恢复开合状态）；未配置展开引导
+    const settingsForm = !isAdmin
+      ? `<h2>连接配置</h2><p class="muted">仅 admin 角色可修改。</p>`
+      : settings
+        ? `<details data-key="ci-settings"><summary>连接配置（已配置，点击修改）</summary>${wpSettingsForm}</details>`
+        : `<details open><summary>连接配置</summary>${wpSettingsForm}</details>`;
+    const scalerSection = runtime.ciScaler
+      ? `<h2>扩缩容</h2>
+        ${scaler?.running ? pill("Running") : pill("idle")}
+        ${scaler?.last_error ? `<div class="flash err">${esc(scaler.last_error)}</div>` : ""}
+        <div class="form-row">
+        ${
+          scaler?.running
+            ? `<form method="post" action="/woodpecker/scaler/stop" class="inline">${csrfField(auth)}<button class="danger" type="submit">停止扩缩容</button></form>`
+            : `<form method="post" action="/woodpecker/scaler/start" class="inline">${csrfField(auth)}<button type="submit">启动扩缩容</button></form>`
+        }
+        </div>
+        ${scaler && scaler.audit.length > 0 ? `<h2>最近决策日志</h2><div class="logs">${scaler.audit.map((l) => `<div>${esc(l)}</div>`).join("")}</div>` : ""}`
+      : `<h2>扩缩容</h2><p class="muted">内嵌扩缩容仅在 <code class="k">ecf admin</code> 启动的管理端可用。</p>`;
+
     return reply.type("text/html").send(
       page(
         auth,
-        "Woodpecker",
+        "CI 集成",
         "woodpecker",
-        `<h1>Woodpecker Agents（§14: lease = agent）</h1>
-        <p class="muted">队列驱动的 desired agent 数由 autoscaler 维护（<code class="k">ecf woodpecker scale</code>）。</p>
-        ${table(["Lease", "状态", "Agent", "资源类别", "空闲自", "创建", "操作"], rows)}`,
+        `<h1>CI 集成（Woodpecker 执行器）</h1>${errFlash(q.err)}${flash("ok", q.ok)}
+        <p class="muted">Woodpecker CI 的流水线执行器以租约形式托管在 ECF 上：按队列积压自动扩容（每个执行器同时跑一条流水线），空闲自动缩容释放。</p>
+        ${settings ? "" : `<div class="flash err">尚未配置 Woodpecker 连接——填下方「连接配置」后即可在管理端启停扩缩容。</div>`}
+        ${table(["租约", "状态", "执行器", "规格", "空闲自", "创建", "操作"], rows)}
+        ${settingsForm}
+        ${scalerSection}`,
         true,
       ),
     );
+  });
+
+  app.post("/woodpecker/settings", async (req, reply) => {
+    const auth = requireRole("admin")(req, reply);
+    if (!auth) return reply;
+    const body = (req.body ?? {}) as Record<string, string>;
+    const parsed = WoodpeckerSettingsSchema.safeParse({
+      serverUrl: (body.serverUrl ?? "").trim(),
+      agentServerUrl: (body.agentServerUrl ?? "").trim(),
+      apiToken: (body.apiToken ?? "").trim(),
+      agentImage: (body.agentImage ?? "").trim(),
+      preProvisionedTokens: (body.preProvisionedTokens ?? "")
+        .split(/\r?\n/)
+        .map((t) => t.trim())
+        .filter(Boolean),
+    });
+    if (!parsed.success) {
+      return reply.redirect("/woodpecker?err=" + encodeURIComponent("服务器地址必填"));
+    }
+    store.setSetting("woodpecker", JSON.stringify(parsed.data));
+    audit(auth, "woodpecker.settings", parsed.data.serverUrl, "保存 CI 连接配置");
+    return reply.redirect("/woodpecker?ok=" + encodeURIComponent("连接配置已保存"));
+  });
+
+  app.post("/woodpecker/scaler/start", async (req, reply) => {
+    const auth = requireRole("admin")(req, reply);
+    if (!auth) return reply;
+    if (!runtime.ciScaler) return reply.status(404).send({ error: { code: "not_found", message: "ci scaler not injected" } });
+    const raw = store.getSetting("woodpecker");
+    let settings: WoodpeckerSettings;
+    try {
+      settings = WoodpeckerSettingsSchema.parse(raw ? JSON.parse(raw) : undefined);
+    } catch {
+      return reply.redirect("/woodpecker?err=" + encodeURIComponent("请先正确填写连接配置（服务器地址必填）"));
+    }
+    const missing: string[] = [];
+    if (!settings.apiToken) missing.push("管理 API Token");
+    if (!settings.agentImage) missing.push("Agent 镜像（digest 锁定）");
+    if (missing.length > 0) {
+      return reply.redirect("/woodpecker?err=" + encodeURIComponent("缺少：" + missing.join("、")));
+    }
+    try {
+      await runtime.ciScaler.start(settings);
+      audit(auth, "woodpecker.scaler.start", settings.serverUrl, "启动 CI 扩缩容");
+      return reply.redirect("/woodpecker?ok=" + encodeURIComponent("扩缩容已启动（每 15 秒对账一次队列）"));
+    } catch (err) {
+      return reply.redirect("/woodpecker?err=" + encodeURIComponent(err instanceof Error ? err.message : String(err)));
+    }
+  });
+
+  app.post("/woodpecker/scaler/stop", async (req, reply) => {
+    const auth = requireRole("admin")(req, reply);
+    if (!auth) return reply;
+    if (!runtime.ciScaler) return reply.status(404).send({ error: { code: "not_found", message: "ci scaler not injected" } });
+    try {
+      await runtime.ciScaler.stop();
+      audit(auth, "woodpecker.scaler.stop", "", "停止 CI 扩缩容");
+      return reply.redirect("/woodpecker?ok=" + encodeURIComponent("扩缩容已停止"));
+    } catch (err) {
+      return reply.redirect("/woodpecker?err=" + encodeURIComponent(err instanceof Error ? err.message : String(err)));
+    }
   });
 
   // ---- users (admin only) -----------------------------------------------------
@@ -587,7 +1877,7 @@ export function createAdminServer(configInput: Partial<AdminServerConfig> = {}):
     return reply.type("text/html").send(
       page(
         auth,
-        "Users",
+        "用户",
         "users",
         `<h1>用户管理</h1>${flash("err", q.err)}${flash("ok", q.ok)}
         ${table(["用户名", "角色", "租户", "创建", "状态", "操作"], rows)}
@@ -611,6 +1901,7 @@ export function createAdminServer(configInput: Partial<AdminServerConfig> = {}):
     try {
       if ((body.password ?? "").length < 8) throw new Error("密码至少 8 位");
       store.createUser(body.username ?? "", body.password ?? "", body.role as AdminRole, body.tenant || "default");
+      audit(auth, "user.create", body.username ?? "", `创建用户（角色 ${body.role}，租户 ${body.tenant || "default"}）`);
       return reply.redirect("/users?ok=" + encodeURIComponent(`已创建 ${body.username}`));
     } catch (err) {
       return reply.redirect("/users?err=" + encodeURIComponent(err instanceof Error ? err.message : String(err)));
@@ -623,6 +1914,7 @@ export function createAdminServer(configInput: Partial<AdminServerConfig> = {}):
     const { name, action } = req.params as { name: string; action: string };
     if (name === auth.user.username) return reply.redirect("/users?err=" + encodeURIComponent("不能禁用自己"));
     store.setUserDisabled(name, action === "disable");
+    audit(auth, action === "disable" ? "user.disable" : "user.enable", name, action === "disable" ? "禁用账号" : "启用账号");
     return reply.redirect("/users");
   });
 
@@ -635,6 +1927,7 @@ export function createAdminServer(configInput: Partial<AdminServerConfig> = {}):
       return reply.redirect("/users?err=" + encodeURIComponent("密码至少 8 位"));
     }
     store.setPassword(name, body.password ?? "");
+    audit(auth, "user.password", name, "重置登录密码");
     return reply.redirect("/users?ok=" + encodeURIComponent(`已重置 ${name} 的密码`));
   });
 
@@ -707,9 +2000,9 @@ export function createAdminServer(configInput: Partial<AdminServerConfig> = {}):
     return reply.type("text/html").send(
       page(
         auth,
-        "API Tokens",
+        "API 令牌",
         "tokens",
-        `<h1>API Tokens</h1>${q.new ? `<div class="flash ok">新 Token（仅显示一次）：<code class="k mono">${esc(q.new)}</code></div>` : ""}
+        `<h1>API 令牌</h1>${q.new ? `<div class="flash ok">新令牌（仅显示一次）：<code class="k mono">${esc(q.new)}</code></div>` : ""}
         ${table(["名称", "角色", "租户", "创建", "状态", "操作"], rows)}
         ${createForm}`,
       ),
@@ -726,13 +2019,16 @@ export function createAdminServer(configInput: Partial<AdminServerConfig> = {}):
     }
     const tenant = tenantFilter(auth) ?? (body.tenant || "default");
     const { token } = store.createApiToken(body.name ?? "token", role, tenant);
+    audit(auth, "token.create", body.name ?? "token", `签发 API 令牌（角色 ${role}，租户 ${tenant}）`);
     return reply.redirect("/tokens?new=" + encodeURIComponent(token));
   });
 
   app.post("/tokens/:id/revoke", async (req, reply) => {
     const auth = requireRole("operator")(req, reply);
     if (!auth) return reply;
-    store.revokeApiToken(Number((req.params as { id: string }).id));
+    const id = (req.params as { id: string }).id;
+    store.revokeApiToken(Number(id));
+    audit(auth, "token.revoke", id, "吊销 API 令牌");
     return reply.redirect("/tokens");
   });
 
@@ -775,6 +2071,33 @@ export function createAdminServer(configInput: Partial<AdminServerConfig> = {}):
     return reply
       .type("text/html")
       .send(page(auth, file, "reports", `<h1>${esc(file)}</h1><pre class="evi">${esc(content)}</pre>`));
+  });
+
+  // ---- 审计日志 -----------------------------------------------------------------
+
+  app.get("/audit", async (req, reply) => {
+    const auth = requireRole("admin")(req, reply);
+    if (!auth) return reply;
+    const rows = store.listAudit().map((e) => [
+      fmtTime(e.at),
+      esc(e.actor),
+      pill(e.action),
+      `<span class="mono" data-copy>${esc(e.target)}</span>`,
+      esc(e.detail),
+    ]);
+    return reply
+      .type("text/html")
+      .send(
+        page(
+          auth,
+          "审计日志",
+          "audit",
+          `<h1>审计日志</h1>
+        <p class="muted">管理端所有改变状态的操作都会记录在案（最近 200 条，新的在前）。点击「对象」可复制，15 秒自动刷新。</p>
+        ${table(["时间", "操作者", "动作", "对象", "说明"], rows, "暂无记录")}`,
+          true,
+        ),
+      );
   });
 
   // ---- JSON API (token/session authed, for integrations + auto-refresh) ----------

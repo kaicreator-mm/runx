@@ -36,6 +36,15 @@ export interface ApiTokenInfo {
   revoked_at: string | null;
 }
 
+export interface AuditEntry {
+  id: number;
+  at: string;
+  actor: string;
+  action: string;
+  target: string;
+  detail: string;
+}
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -57,9 +66,21 @@ CREATE TABLE IF NOT EXISTS api_tokens (
   token_hash TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,
   role TEXT NOT NULL,
-  tenant TEXT NOT NULL DEFAULT 'default',
+  tenant TEXT NOT NULL,
   created_at TEXT NOT NULL,
   revoked_at TEXT
+);
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  action TEXT NOT NULL,
+  target TEXT NOT NULL DEFAULT '',
+  detail TEXT NOT NULL DEFAULT ''
 );
 `;
 
@@ -147,9 +168,38 @@ export class AdminStore {
   ensureBootstrapAdmin(password?: string): { username: string; password: string; created: boolean } {
     const count = (this.db.prepare("SELECT COUNT(*) AS n FROM users").get() as { n: number }).n;
     if (count > 0) return { username: "", password: "", created: false };
-    const pw = password ?? randomBytes(9).toString("base64url");
+    // Default dev credentials admin/admin (the server binds 127.0.0.1); override
+    // with ECF_ADMIN_BOOTSTRAP_PASSWORD or change it in /account.
+    const pw = password ?? "admin";
     this.createUser("admin", pw, "admin", "default");
     return { username: "admin", password: pw, created: true };
+  }
+
+  // ---- settings (key/value, e.g. woodpecker connection config) ----
+
+  getSetting(key: string): string | null {
+    const row = this.db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined;
+    return row?.value ?? null;
+  }
+
+  setSetting(key: string, value: string): void {
+    this.db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
+  }
+
+  // ---- audit log ----
+
+  /** 记一条审计日志（仅成功路径调用）。 */
+  addAudit(actor: string, action: string, target: string, detail = ""): void {
+    this.db
+      .prepare("INSERT INTO audit_log (at, actor, action, target, detail) VALUES (?, ?, ?, ?, ?)")
+      .run(new Date().toISOString(), actor, action, target, detail);
+  }
+
+  /** 最近 limit 条审计日志，新的在前。 */
+  listAudit(limit = 200): AuditEntry[] {
+    return this.db
+      .prepare("SELECT id, at, actor, action, target, detail FROM audit_log ORDER BY id DESC LIMIT ?")
+      .all(limit) as unknown as AuditEntry[];
   }
 
   // ---- sessions ----
