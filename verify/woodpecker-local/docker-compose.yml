@@ -18,6 +18,9 @@ services:
       - "3000:3000"
     volumes:
       - gitea-data:/data
+    # The verification host may recycle between runs (e.g. WSL distro idle
+    # shutdown); keep the stack up across engine restarts.
+    restart: unless-stopped
 
   woodpecker-server:
     # W001 compatibility baseline. Override explicitly when comparing another
@@ -46,6 +49,7 @@ services:
       - woodpecker-data:/var/lib/woodpecker
     depends_on:
       - gitea
+    restart: unless-stopped
 
 volumes:
   gitea-data:
