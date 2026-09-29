@@ -16,7 +16,7 @@ GITEA_PASS=$(cat .gitea-pass)
 JAR=$(mktemp)
 trap 'rm -f "$JAR" /tmp/wp-extract.sqlite /tmp/extract-hash.mjs' EXIT
 
-WP=http://woodpecker-server:8000
+WP=http://woodpecker-server:${WP_HTTP_PORT:-8000}
 GT=http://gitea:3000
 
 # 1. gitea login
@@ -47,8 +47,12 @@ else
 fi
 [ -n "$LOC2" ] || { echo "grant produced no redirect"; exit 1; }
 
-# 3. callback → woodpecker session
-CB=$(curl -sf -b "$JAR" -c "$JAR" -o /dev/null -w '%{http_code}' -L "$LOC2")
+# 3. callback → woodpecker session. The OAuth app's registered redirect_uri
+# uses the container-internal URL (http://woodpecker-server:8000/authorize);
+# when the host port is overridden (WP_HTTP_PORT) re-point the callback so
+# curl can actually reach the published port on the Docker host.
+CB_URL=$(echo "$LOC2" | sed "s|http://woodpecker-server:8000|$WP|")
+CB=$(curl -sf -b "$JAR" -c "$JAR" -o /dev/null -w '%{http_code}' -L "$CB_URL")
 echo "callback: $CB"
 SESS_OK=$(curl -sf -b "$JAR" -o /dev/null -w '%{http_code}' "$WP/api/user" || true)
 [ "$SESS_OK" = "200" ] || { echo "session not established ($SESS_OK)"; exit 1; }

@@ -38,7 +38,9 @@ services:
       WOODPECKER_ADMIN: "ecf"
       WOODPECKER_LOG_LEVEL: "${WP_LOG_LEVEL:-info}"
     ports:
-      - "8000:8000"
+      # Host-port override (WP_HTTP_PORT) for hosts where 8000 is already in
+      # use; container-internal wiring (OAuth redirect, gRPC 9000) is unchanged.
+      - "${WP_HTTP_PORT:-8000}:8000"
       - "9000:9000"
     volumes:
       - woodpecker-data:/var/lib/woodpecker
