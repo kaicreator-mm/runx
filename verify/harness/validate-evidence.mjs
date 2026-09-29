@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const SCHEMA_PATH = join(HERE, "evidence.schema.json");
 const CATALOG_PATH = join(HERE, "scenarios", "catalog.json");
 const scopeOrder = ["local", "integration", "e2", "e3", "release"];
 const sha40 = /^[0-9a-f]{40}$/;
@@ -19,6 +20,88 @@ function stable(value) {
 
 function semanticDigest(value) {
   return createHash("sha256").update(JSON.stringify(stable(value))).digest("hex");
+}
+
+function jsonEqual(a, b) {
+  return JSON.stringify(stable(a)) === JSON.stringify(stable(b));
+}
+
+function matchesType(value, type) {
+  if (type === "null") return value === null;
+  if (type === "array") return Array.isArray(value);
+  if (type === "object") return value !== null && typeof value === "object" && !Array.isArray(value);
+  if (type === "integer") return Number.isInteger(value);
+  if (type === "number") return typeof value === "number" && Number.isFinite(value);
+  return typeof value === type;
+}
+
+/**
+ * Dependency-free interpreter for the JSON-Schema keywords used by the checked-in
+ * evidence schema. The schema file is the canonical structural authority; this
+ * function intentionally contains no duplicated field list or evidence shape.
+ */
+function validateSchema(value, schema, path = "$", errors = []) {
+  if (!schema || typeof schema !== "object" || Object.keys(schema).length === 0) return errors;
+
+  if (schema.type !== undefined) {
+    const allowed = Array.isArray(schema.type) ? schema.type : [schema.type];
+    if (!allowed.some((type) => matchesType(value, type))) {
+      errors.push(`${path}: expected type ${allowed.join("|")}`);
+      return errors;
+    }
+  }
+
+  if (schema.const !== undefined && !jsonEqual(value, schema.const)) {
+    errors.push(`${path}: value must equal schema const`);
+  }
+  if (schema.enum && !schema.enum.some((candidate) => jsonEqual(value, candidate))) {
+    errors.push(`${path}: value is not in schema enum`);
+  }
+
+  if (typeof value === "string") {
+    if (schema.minLength !== undefined && value.length < schema.minLength) {
+      errors.push(`${path}: string shorter than minLength ${schema.minLength}`);
+    }
+    if (schema.pattern !== undefined && !new RegExp(schema.pattern).test(value)) {
+      errors.push(`${path}: string does not match pattern ${schema.pattern}`);
+    }
+  }
+
+  if (typeof value === "number" && schema.minimum !== undefined && value < schema.minimum) {
+    errors.push(`${path}: number below minimum ${schema.minimum}`);
+  }
+
+  if (Array.isArray(value)) {
+    if (schema.uniqueItems) {
+      const seen = new Set();
+      for (const [i, item] of value.entries()) {
+        const key = JSON.stringify(stable(item));
+        if (seen.has(key)) errors.push(`${path}[${i}]: duplicate item violates uniqueItems`);
+        seen.add(key);
+      }
+    }
+    if (schema.items && typeof schema.items === "object") {
+      value.forEach((item, i) => validateSchema(item, schema.items, `${path}[${i}]`, errors));
+    }
+  }
+
+  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+    const properties = schema.properties ?? {};
+    for (const key of schema.required ?? []) {
+      if (!Object.prototype.hasOwnProperty.call(value, key)) errors.push(`${path}: missing required property ${key}`);
+    }
+    for (const [key, child] of Object.entries(value)) {
+      if (Object.prototype.hasOwnProperty.call(properties, key)) {
+        validateSchema(child, properties[key], `${path}.${key}`, errors);
+      } else if (schema.additionalProperties === false) {
+        errors.push(`${path}.${key}: additional property is not allowed`);
+      } else if (schema.additionalProperties && typeof schema.additionalProperties === "object") {
+        validateSchema(child, schema.additionalProperties, `${path}.${key}`, errors);
+      }
+    }
+  }
+
+  return errors;
 }
 
 function collectStrings(value, path = "$", out = []) {
@@ -61,33 +144,6 @@ function secretFindings(evidence) {
   return findings;
 }
 
-function validateShape(e) {
-  const errors = [];
-  const required = ["schema_version", "scenario_id", "scope", "verdict", "source", "profile", "identities", "observations", "actions", "sanitization"];
-  for (const key of required) if (!(key in e)) errors.push(`missing required field: ${key}`);
-  if (e.schema_version !== "1") errors.push("schema_version must be 1");
-  if (!/^[A-Z0-9][A-Z0-9_.-]{2,127}$/.test(String(e.scenario_id ?? ""))) errors.push("invalid scenario_id");
-  if (!scopeOrder.includes(e.scope)) errors.push(`invalid scope: ${String(e.scope)}`);
-  if (!["PASS", "FAIL", "BLOCKED"].includes(e.verdict)) errors.push(`invalid verdict: ${String(e.verdict)}`);
-  if (!e.source || typeof e.source !== "object") errors.push("source must be object");
-  else {
-    if (e.source.repository !== "kaicreator-mm/runx") errors.push("source.repository must be kaicreator-mm/runx");
-    if (!sha40.test(String(e.source.sha ?? ""))) errors.push("source.sha must be exact 40-hex SHA");
-    if (e.source.tree != null && !sha40.test(String(e.source.tree))) errors.push("source.tree must be null or exact 40-hex SHA");
-    if (e.source.candidate_sha != null && !sha40.test(String(e.source.candidate_sha))) errors.push("source.candidate_sha must be null or exact 40-hex SHA");
-  }
-  if (!e.profile || typeof e.profile !== "object") errors.push("profile must be object");
-  else {
-    if (!String(e.profile.id ?? "").trim()) errors.push("profile.id is required");
-    if (typeof e.profile.real_under_test !== "boolean") errors.push("profile.real_under_test must be boolean");
-  }
-  if (!e.identities || Array.isArray(e.identities) || typeof e.identities !== "object") errors.push("identities must be object");
-  if (!Array.isArray(e.observations)) errors.push("observations must be array");
-  if (!Array.isArray(e.actions)) errors.push("actions must be array");
-  if (e.sanitization?.status !== "PASS") errors.push("sanitization.status must be PASS");
-  return errors;
-}
-
 function validateStrength(e, scenario) {
   const errors = [];
   const actual = scopeOrder.indexOf(e.scope);
@@ -110,19 +166,10 @@ function validateStrength(e, scenario) {
   return errors;
 }
 
-function validateActions(e) {
-  const errors = [];
-  for (const [i, action] of (e.actions ?? []).entries()) {
-    if (!action || typeof action !== "object") errors.push(`actions[${i}] must be object`);
-    else if (!Number.isInteger(action.count) || action.count < 0) errors.push(`actions[${i}].count must be non-negative integer`);
-  }
-  return errors;
-}
-
-function validateOne(path, catalog) {
+function validateOne(path, catalog, schema) {
   const evidence = JSON.parse(readFileSync(path, "utf8"));
   const scenario = catalog.scenarios.find((s) => s.id === evidence.scenario_id);
-  const errors = [...validateShape(evidence), ...secretFindings(evidence), ...validateActions(evidence)];
+  const errors = [...validateSchema(evidence, schema), ...secretFindings(evidence)];
   if (!scenario) errors.push(`unknown scenario_id: ${String(evidence.scenario_id)}`);
   else errors.push(...validateStrength(evidence, scenario));
   return {
@@ -136,6 +183,7 @@ function validateOne(path, catalog) {
   };
 }
 
+const schema = JSON.parse(readFileSync(SCHEMA_PATH, "utf8"));
 const catalog = JSON.parse(readFileSync(CATALOG_PATH, "utf8"));
 const args = process.argv.slice(2);
 if (args.length === 0) {
@@ -146,7 +194,7 @@ if (args.length === 0) {
 let failed = false;
 for (const arg of args) {
   try {
-    const result = validateOne(resolve(arg), catalog);
+    const result = validateOne(resolve(arg), catalog, schema);
     console.log(JSON.stringify(result));
     if (!result.valid) failed = true;
   } catch (error) {
