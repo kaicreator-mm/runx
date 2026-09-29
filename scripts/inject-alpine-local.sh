@@ -290,7 +290,12 @@ grep -q '^PermitRootLogin prohibit-password$' "$MNT/etc/ssh/sshd_config.d/98-ecf
 cmp -s "$AUTHORIZED_KEYS_TMP" "$MNT/root/.ssh/authorized_keys" || { echo "I001: authorized_keys changed during install" >&2; exit 1; }
 grep -q '^iface eth0 inet dhcp$' "$MNT/etc/network/interfaces" || { echo "I001: DHCP config missing" >&2; exit 1; }
 for svc in sshd ecf-userdata ecf-woodpecker-agent; do
-  [ -e "$MNT/etc/runlevels/default/$svc" ] || { echo "I001: OpenRC service not enabled: $svc" >&2; exit 1; }
+  # Runlevel entries are absolute-path symlinks (/etc/init.d/$svc); through a
+  # host-side mount `[ -e ]` resolves the target against the HOST root, so a
+  # clean build host without its own /etc/init.d/$svc would false-fail. Test
+  # the link itself plus the in-guest target explicitly.
+  { [ -L "$MNT/etc/runlevels/default/$svc" ] && [ -e "$MNT/etc/init.d/$svc" ]; } || \
+    { echo "I001: OpenRC service not enabled: $svc" >&2; exit 1; }
 done
 chroot "$MNT" node --version | grep -qx "v${NODE_VERSION}" || { echo "I001: Node version mismatch" >&2; exit 1; }
 chroot "$MNT" /usr/local/go/bin/go version | grep -q "go${GO_VERSION}" || { echo "I001: Go version mismatch" >&2; exit 1; }
