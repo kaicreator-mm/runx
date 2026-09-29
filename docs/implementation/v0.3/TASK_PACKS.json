@@ -6,6 +6,7 @@
   "planning_checkpoint": "40b03588806c19ae5dca40d03f699617d254a83f",
   "product_scope": "docs/PRD-v0.3-SCOPE-AUTHORITY.md",
   "planning_dag": "docs/TASK-DAG-v0.3.md",
+  "stage2_closeout_controller": "docs/implementation/v0.3/STAGE2-CLOSEOUT-CONTROLLER.md",
   "architecture": [
     "docs/L2-ARCHITECTURE-EVIDENCE-v0.3.md",
     "docs/L2-ARCHITECTURE-EVIDENCE-v0.3-RESEARCH-ADDENDUM-2026-09-29.md"
