@@ -3,6 +3,18 @@
 > 验证/运行期间创建的真实云资源登记处。**基础设施资源不打 `ecf:managed` 标签**（Sweeper 永不触碰）；
 > 租赁资源（实例）由标签 + TTL + Sweeper 三重回收。
 
+## 目录
+
+1. 阿里云 / 腾讯云资源清单（历史验证地域）
+2. [Woodpecker 服务器](#woodpecker-服务器)
+3. [ECF 生产部署（systemd 三单元 + 域名）](#ecf-公网域名2026-09-28kaicreatorcom-通配解析已就位)
+4. [Worker 网络架构（全内网化）](#worker-网络架构2026-09-28全内网化)
+5. [管理控制台升级记录](#管理控制台-2026-09-29-升级导航重组--网页终端--新页面)
+6. [自定义镜像体系（3GB 无 docker Alpine）](#自定义镜像kaicreator-builder-体系2026-09-2728)
+7. 成本护栏
+
+> 疑难杂症根因记录见 GitHub Issues（label: bug, 已解决）。
+
 ## 阿里云（账号：RAM 子账号 LTAI5t****，凭证在环境变量）
 
 ### cn-hangzhou（主地域 homeRegion）
