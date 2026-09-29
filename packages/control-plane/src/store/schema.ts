@@ -141,6 +141,22 @@ CREATE TABLE IF NOT EXISTS woodpecker_leases (
   created_at     TEXT NOT NULL
 );
 
+-- D002 (#35): durable NodeImage registry. node_image_registry_state is the
+-- one-time initialization marker — an intentionally empty registry is still
+-- initialized durable authority, so config can never re-seed it later.
+CREATE TABLE IF NOT EXISTS node_image_revisions (
+  revision_id  TEXT PRIMARY KEY,
+  payload_json TEXT NOT NULL,
+  created_at   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS node_image_registry_state (
+  singleton          INTEGER PRIMARY KEY CHECK(singleton = 1),
+  active_revision_id TEXT,
+  initialized_at     TEXT NOT NULL,
+  updated_at         TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_jobs_state ON jobs(state);
 CREATE INDEX IF NOT EXISTS idx_jobs_lease ON jobs(lease_id);
 CREATE INDEX IF NOT EXISTS idx_leases_state ON leases(state);
@@ -163,4 +179,6 @@ export const TABLES = [
   "catalog",
   "assignments",
   "woodpecker_leases",
+  "node_image_revisions",
+  "node_image_registry_state",
 ] as const;

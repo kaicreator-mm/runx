@@ -284,7 +284,7 @@ describe("Woodpecker endpoints", () => {
     const res = await h2.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: acquireReq({ idempotency_key: "wp-pip" }) });
     expect(res.statusCode).toBe(201);
     expect(res.json().via).toBe("elastic");
-    expect(h2.engine.callsOf("acquire")[0]?.spec.network.public_ip).toBe(true);
+    expect(h2.engine.callsOf("acquire")[0]?.spec?.network?.public_ip).toBe(true);
   });
 
   it("validation: unpinned digest and bad purpose are 400 (G3)", async () => {

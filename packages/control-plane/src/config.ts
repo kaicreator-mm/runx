@@ -5,6 +5,7 @@
 import { z } from "zod";
 import {
   CostSettingsSchema,
+  EcfError,
   FixedPoolCostPolicySchema,
   NetworkCostModelSchema,
   NodeImageRevisionSchema,
@@ -119,28 +120,72 @@ export function defineConfig(input: unknown): ControlPlaneConfig {
 }
 
 // ---------------------------------------------------------------------------
-// Node image registry (AC5)
+// Node image registry (AC5, D002 durable authority)
 // ---------------------------------------------------------------------------
+
+/**
+ * Canonical semantic JSON for a NodeImageRevision (D002 identity comparison):
+ * schema-parsed (defaults applied) with recursively sorted object keys, so
+ * payload equivalence never depends on caller key insertion order.
+ */
+function sortKeysDeep(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortKeysDeep);
+  if (value !== null && typeof value === "object") {
+    const src = value as Record<string, unknown>;
+    return Object.fromEntries(Object.keys(src).sort().map((k) => [k, sortKeysDeep(src[k])]));
+  }
+  return value;
+}
+
+export function canonicalNodeImageJson(revision: NodeImageRevision): string {
+  return JSON.stringify(sortKeysDeep(NodeImageRevisionSchema.parse(revision)));
+}
+
+/**
+ * Durable register hook (D002): commits the revision/activation to SQLite
+ * BEFORE the shared in-memory registry mutates. A throw means the durable
+ * write failed and the in-memory registry must stay unchanged.
+ */
+export interface NodeImagePersistence {
+  register(revision: NodeImageRevision, activate: boolean): void;
+}
 
 export class NodeImageRegistry {
   private readonly revisions: NodeImageRevision[];
   private activeId: string | null;
+  private readonly persistence?: NodeImagePersistence;
 
-  constructor(revisions: NodeImageRevision[], activeId?: string | null) {
+  constructor(revisions: NodeImageRevision[], activeId?: string | null, persistence?: NodeImagePersistence) {
     // Newest first; lookups are deterministic (AC5: fixed revision).
     this.revisions = [...revisions].sort((a, b) => b.created_at.localeCompare(a.created_at));
+    // D002 fail-closed: an explicit active id must reference a known revision;
+    // silently ignoring it would fall back to "newest matching", which D002
+    // forbids for corrupt/unknown explicit activation.
+    if (activeId != null && !this.revisions.some((r) => r.revision_id === activeId)) {
+      throw new EcfError("internal", `active node image revision ${activeId} is not a registered revision`);
+    }
     this.activeId = activeId ?? null;
+    this.persistence = persistence;
   }
 
   /**
    * Runtime registration for admin-initiated image builds. The registry
    * instance is shared by the scheduler, so a registered+activated revision
-   * takes effect on the next placement without a restart. In-memory only —
-   * persist to ecf.config.json's nodeImages for it to survive restarts.
+   * takes effect on the next placement without a restart (D002: with a
+   * persistence hook wired, the durable commit happens first and survives
+   * restart; same id + same payload is idempotent, same id + different
+   * payload is a conflict).
    */
   register(revision: NodeImageRevision, activate = false): void {
-    this.revisions.push(revision);
-    this.revisions.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const existing = this.revisions.find((r) => r.revision_id === revision.revision_id);
+    if (existing && canonicalNodeImageJson(existing) !== canonicalNodeImageJson(revision)) {
+      throw new EcfError("conflict", `node image revision ${revision.revision_id} is already registered with different content`);
+    }
+    this.persistence?.register(revision, activate);
+    if (!existing) {
+      this.revisions.push(revision);
+      this.revisions.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    }
     if (activate) this.activeId = revision.revision_id;
   }
 

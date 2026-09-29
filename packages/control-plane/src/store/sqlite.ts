@@ -4,7 +4,7 @@
  * guards live in the service layer, not here.
  */
 import { DatabaseSync } from "node:sqlite";
-import { EcfError } from "@ecf/contracts";
+import { EcfError, NodeImageRevisionSchema } from "@ecf/contracts";
 import type {
   AcquireResult,
   AgentState,
@@ -16,10 +16,12 @@ import type {
   LeaseState,
   LogEntry,
   NetworkUsage,
+  NodeImageRevision,
   PlacementDecision,
   PlacementEvidence,
   Timestamp,
 } from "@ecf/contracts";
+import { canonicalNodeImageJson } from "../config.ts";
 import { SCHEMA_SQL } from "./schema.ts";
 
 // ---------------------------------------------------------------------------
@@ -87,6 +89,17 @@ export interface WoodpeckerLeaseRow {
   /** Persisted bootstrap JSON (parsed; shaped by the woodpecker module). */
   bootstrap: unknown;
   created_at: Timestamp;
+}
+
+/**
+ * D002 (#35): durable NodeImage registry state. `initialized` is driven by the
+ * singleton state row — an intentionally empty registry is still initialized,
+ * so changed config can never re-seed it.
+ */
+export interface NodeImageRegistrySnapshot {
+  initialized: boolean;
+  revisions: NodeImageRevision[];
+  activeRevisionId: string | null;
 }
 
 export interface EvidencePatch {
@@ -178,6 +191,32 @@ export interface Store {
   insertWoodpeckerLease(row: WoodpeckerLeaseRow): void;
   getWoodpeckerLease(leaseId: string): WoodpeckerLeaseRow | undefined;
   listWoodpeckerLeases(): WoodpeckerLeaseRow[];
+
+  // -- node image registry (D002) ---------------------------------------------
+  // SQLite is the mutable runtime authority; config only seeds once.
+  /** Durable snapshot; throws (fail closed) on corrupt durable state. */
+  getNodeImageRegistrySnapshot(): NodeImageRegistrySnapshot;
+  /**
+   * One-time bootstrap seed for an uninitialized durable registry. If the
+   * singleton state row already exists, durable state is returned unchanged
+   * (stale config must never roll back runtime authority).
+   */
+  seedNodeImageRegistry(
+    revisions: readonly NodeImageRevision[],
+    activeRevisionId: string | null,
+    at: Timestamp,
+  ): NodeImageRegistrySnapshot;
+  /**
+   * Durable register: same id + semantically identical payload is idempotent;
+   * same id + different payload is a conflict; with activate=true the target
+   * row exists by construction and active state updates in the same
+   * transaction.
+   */
+  registerNodeImageRevision(
+    revision: NodeImageRevision,
+    activate: boolean,
+    at: Timestamp,
+  ): NodeImageRegistrySnapshot;
 }
 
 // ---------------------------------------------------------------------------
@@ -373,6 +412,11 @@ function rowToAssignment(row: Row): AssignmentRecord {
   };
 }
 
+/** Payload is stored schema-parsed, so reading re-applies defaults deterministically. */
+function rowToNodeImageRevision(row: Row): NodeImageRevision {
+  return NodeImageRevisionSchema.parse(json<Record<string, unknown>>(row, "payload_json"));
+}
+
 // ---------------------------------------------------------------------------
 // Implementation
 // ---------------------------------------------------------------------------
@@ -382,8 +426,15 @@ export class SqliteStore implements Store {
 
   constructor(path: string = ":memory:") {
     this.db = new DatabaseSync(path);
-    this.db.exec("PRAGMA foreign_keys = ON;");
-    this.db.exec(SCHEMA_SQL);
+    try {
+      this.db.exec("PRAGMA foreign_keys = ON;");
+      this.db.exec(SCHEMA_SQL);
+    } catch (err) {
+      // Fail closed without leaking the DB handle (D002 makes construction-time
+      // schema/state reads part of startup).
+      this.db.close();
+      throw err;
+    }
   }
 
   close(): void {
@@ -930,5 +981,189 @@ export class SqliteStore implements Store {
 
   listWoodpeckerLeases(): WoodpeckerLeaseRow[] {
     return this.all(`SELECT * FROM woodpecker_leases ORDER BY created_at ASC, lease_id ASC`).map(rowToWoodpeckerLease);
+  }
+
+  // -- node image registry (D002) ---------------------------------------------
+
+  private nodeImageStateRow(): Row | undefined {
+    return this.get(`SELECT * FROM node_image_registry_state WHERE singleton = 1`);
+  }
+
+  private insertNodeImageRevisionRow(revision: NodeImageRevision): void {
+    this.run(
+      `INSERT INTO node_image_revisions (revision_id, payload_json, created_at) VALUES (?,?,?)`,
+      revision.revision_id,
+      JSON.stringify(revision),
+      revision.created_at,
+    );
+  }
+
+  /**
+   * Durable snapshot + corruption guard (D002):
+   *   state absent + revisions > 0  => corrupt (fail closed)
+   *   state present + active unknown => corrupt (fail closed; never "newest")
+   */
+  private durableNodeImageSnapshot(): NodeImageRegistrySnapshot {
+    const state = this.nodeImageStateRow();
+    const revisions = this.all(
+      `SELECT * FROM node_image_revisions ORDER BY created_at DESC, revision_id ASC`,
+    ).map(rowToNodeImageRevision);
+    if (!state) {
+      if (revisions.length > 0) {
+        throw new EcfError(
+          "internal",
+          "node image registry durable state is corrupt: revision rows exist without the singleton initialization marker",
+        );
+      }
+      return { initialized: false, revisions: [], activeRevisionId: null };
+    }
+    const active = strOrNull(state, "active_revision_id");
+    if (active !== null && !revisions.some((r) => r.revision_id === active)) {
+      throw new EcfError(
+        "internal",
+        `node image registry durable state is corrupt: active revision ${active} has no durable revision row`,
+      );
+    }
+    return { initialized: true, revisions, activeRevisionId: active };
+  }
+
+  getNodeImageRegistrySnapshot(): NodeImageRegistrySnapshot {
+    return this.durableNodeImageSnapshot();
+  }
+
+  seedNodeImageRegistry(
+    revisions: readonly NodeImageRevision[],
+    activeRevisionId: string | null,
+    at: Timestamp,
+  ): NodeImageRegistrySnapshot {
+    this.db.exec("BEGIN");
+    try {
+      const state = this.nodeImageStateRow();
+      if (state) {
+        // Already-initialized durable authority: config must not rewrite it.
+        this.db.exec("COMMIT");
+        return this.durableNodeImageSnapshot();
+      }
+      const existingRows = this.all(`SELECT revision_id FROM node_image_revisions`);
+      if (existingRows.length > 0) {
+        throw new EcfError(
+          "internal",
+          "node image registry durable state is corrupt: revision rows exist without the singleton initialization marker",
+        );
+      }
+      // Validate config identities first; identical duplicate ids collapse.
+      const byId = new Map<string, NodeImageRevision>();
+      for (const revision of revisions) {
+        const parsed = NodeImageRevisionSchema.parse(revision);
+        const seen = byId.get(parsed.revision_id);
+        if (seen && canonicalNodeImageJson(seen) !== canonicalNodeImageJson(parsed)) {
+          throw new EcfError(
+            "conflict",
+            `node image seed contains conflicting payloads for revision ${parsed.revision_id}`,
+          );
+        }
+        if (!seen) byId.set(parsed.revision_id, parsed);
+      }
+      if (activeRevisionId !== null && !byId.has(activeRevisionId)) {
+        throw new EcfError(
+          "validation",
+          `active node image revision ${activeRevisionId} is not among the seeded revisions`,
+        );
+      }
+      for (const parsed of byId.values()) this.insertNodeImageRevisionRow(parsed);
+      this.run(
+        `INSERT INTO node_image_registry_state (singleton, active_revision_id, initialized_at, updated_at) VALUES (1,?,?,?)`,
+        activeRevisionId,
+        at,
+        at,
+      );
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.rollbackQuietly();
+      throw err;
+    }
+    return this.durableNodeImageSnapshot();
+  }
+
+  registerNodeImageRevision(
+    revision: NodeImageRevision,
+    activate: boolean,
+    at: Timestamp,
+  ): NodeImageRegistrySnapshot {
+    const parsed = NodeImageRevisionSchema.parse(revision);
+    this.db.exec("BEGIN");
+    try {
+      if (!this.nodeImageStateRow()) {
+        throw new EcfError(
+          "internal",
+          "node image registry is not initialized; seed from config before runtime registration",
+        );
+      }
+      const existingRow = this.get(
+        `SELECT payload_json FROM node_image_revisions WHERE revision_id = ?`,
+        parsed.revision_id,
+      );
+      if (existingRow) {
+        const existing = rowToNodeImageRevision(existingRow);
+        if (canonicalNodeImageJson(existing) !== canonicalNodeImageJson(parsed)) {
+          throw new EcfError(
+            "conflict",
+            `node image revision ${parsed.revision_id} is already registered with different content`,
+          );
+        }
+        // Same identity + same payload: idempotent, never a duplicate row.
+      } else {
+        this.insertNodeImageRevisionRow(parsed);
+      }
+      if (activate) {
+        // Target exists by construction (just inserted or already present).
+        this.run(
+          `UPDATE node_image_registry_state SET active_revision_id = ?, updated_at = ? WHERE singleton = 1`,
+          parsed.revision_id,
+          at,
+        );
+      }
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.rollbackQuietly();
+      throw err;
+    }
+    return this.durableNodeImageSnapshot();
+  }
+
+  /**
+   * Standalone durable activation (D002). Not part of the Store port — current
+   * product code only activates via seed or register+activate — but the
+   * invariant applies: the target revision must already have a durable row.
+   */
+  activateNodeImageRevision(revisionId: string, at: Timestamp): NodeImageRegistrySnapshot {
+    this.db.exec("BEGIN");
+    try {
+      if (!this.nodeImageStateRow()) {
+        throw new EcfError("internal", "node image registry is not initialized");
+      }
+      const target = this.get(`SELECT revision_id FROM node_image_revisions WHERE revision_id = ?`, revisionId);
+      if (!target) {
+        throw new EcfError("not_found", `cannot activate unknown node image revision ${revisionId}`);
+      }
+      this.run(
+        `UPDATE node_image_registry_state SET active_revision_id = ?, updated_at = ? WHERE singleton = 1`,
+        revisionId,
+        at,
+      );
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.rollbackQuietly();
+      throw err;
+    }
+    return this.durableNodeImageSnapshot();
+  }
+
+  private rollbackQuietly(): void {
+    try {
+      this.db.exec("ROLLBACK");
+    } catch {
+      // Transaction already ended (e.g. the error aborted it); nothing to undo.
+    }
   }
 }
