@@ -3,7 +3,7 @@
   "version": "v0.3",
   "repository": "kaicreator-mm/runx",
   "integration_target": "version/v0.3.0",
-  "planning_checkpoint": "de7970a7ac965423f5dcf4498a1fc5118cdf76a3",
+  "planning_checkpoint": "465bb6c7ff97439e18bd32be1feb6b95797ad5bf",
   "product_scope": "docs/PRD-v0.3-SCOPE-AUTHORITY.md",
   "planning_dag": "docs/TASK-DAG-v0.3.md",
   "stage2_closeout_controller": "docs/implementation/v0.3/STAGE2-CLOSEOUT-CONTROLLER.md",
@@ -12,10 +12,9 @@
     "docs/L2-ARCHITECTURE-EVIDENCE-v0.3-RESEARCH-ADDENDUM-2026-09-29.md"
   ],
   "pinned_standard": "kaicreator-mm/ai-development-standard@88aa35a6ac6ceec859c7c1d9114828873842c0c5",
-  "state": "PRE_FREEZE_AWAITING_STAGE2_INDEPENDENT_REVIEW",
+  "state": "PRE_FREEZE_R002_ADOPTED_AWAITING_R001_R1",
   "remaining_stage2_blockers": [
-    "#27",
-    "#28"
+    "#29"
   ],
   "reported_stage2_results": {
     "R001": {
@@ -24,8 +23,10 @@
       "classification": "CURRENT_DEPLOYMENT_GAP+MECHANISM_GAP+POLICY_BINDING_GAP+BUDGET_ENFORCEMENT_GAP",
       "final_head": "50e303f6fc1266d3c6b6543108029bf89b73bc2d",
       "final_tree": "b0c6de296ac97dc4f8569532efc81b4953190ded",
-      "review_issue": 28,
-      "adoption": "PENDING_FRESH_INDEPENDENT_REVIEW"
+      "prior_review_issue": 28,
+      "prior_review_result": "BLOCKED_INDEPENDENCE_NO_TECHNICAL_REVIEW",
+      "review_issue": 29,
+      "adoption": "PENDING_FRESH_INDEPENDENT_R1"
     },
     "R002": {
       "parent_issue": 25,
@@ -35,7 +36,9 @@
       "final_head": "64940447e3a2f69b14be63c72aa9d1bd64004522",
       "final_tree": "3492136de817f48a56a7240fd1a21162160efef6",
       "review_issue": 27,
-      "adoption": "PENDING_FRESH_INDEPENDENT_REVIEW"
+      "review_comment": 5893973353,
+      "review_result": "PASS",
+      "adoption": "ADOPTED_FAIL_NARROW_DELIVERY_DEDUPE"
     }
   },
   "task_packs": [
@@ -115,56 +118,56 @@
       "task_id": "V001",
       "title": "Failure-focused validation harness",
       "ref": "docs/implementation/v0.3/task-packs/V001_validation-harness.md",
-      "status": "PLANNED",
+      "status": "PLANNED_R002_ORACLE_ADOPTED",
       "risk": "medium",
       "review_policy": "recommended",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
       "l3": "docs/implementation/v0.3/l3/V001_validation-harness.md",
       "model_suitability": "LOWER_COST_PREFERRED",
       "dependencies": [
-        "#12/#25 scenario adoption before completion"
+        "#12/#29 network scenario adoption before completion"
       ]
     },
     {
       "task_id": "E001",
       "title": "Execution-delivery / fencing contract",
       "ref": "docs/implementation/v0.3/task-packs/E001_execution-delivery-contract.md",
-      "status": "PENDING_R002_INDEPENDENT_ADOPTION_REVIEW",
+      "status": "ACTIVE_CONTRACT",
       "risk": "critical",
       "review_policy": "required",
       "agent_freedom": "F3_ARCHITECTURE_REQUIRED",
-      "l3": "REQUIRED_IF_ACTIVATED",
+      "l3": "docs/implementation/v0.3/l3/E001_execution-delivery-contract.md",
       "model_suitability": "STRONG_ONLY_FOR_CONTRACT",
       "dependencies": [
-        "#27 FINAL=PASS and #25 result adopted into L2"
+        "R002/#25 adopted through #27 PASS"
       ]
     },
     {
       "task_id": "E002",
       "title": "Execution-delivery / fencing repair",
       "ref": "docs/implementation/v0.3/task-packs/E002_execution-delivery-repair.md",
-      "status": "CONDITIONAL_ON_E001",
+      "status": "BLOCKED_ON_E001",
       "risk": "critical",
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
-      "l3": "REQUIRED_IF_ACTIVATED",
+      "l3": "REQUIRED_AFTER_E001_FREEZE",
       "model_suitability": "STRONG_SEED_THEN_BOUNDED_BUILDER",
       "dependencies": [
-        "E001 activated and frozen"
+        "E001 contract frozen + independent review PASS"
       ]
     },
     {
       "task_id": "N001",
       "title": "Network enforcement contract and evidence model",
       "ref": "docs/implementation/v0.3/task-packs/N001_network-contract.md",
-      "status": "PENDING_R001_INDEPENDENT_ADOPTION_REVIEW",
+      "status": "PENDING_R001_R1_ADOPTION_REVIEW",
       "risk": "critical",
       "review_policy": "required",
       "agent_freedom": "F3_ARCHITECTURE_REQUIRED",
       "l3": "REQUIRED_AFTER_R001_ADOPTION",
       "model_suitability": "STRONG_ONLY_FOR_CONTRACT",
       "dependencies": [
-        "#28 FINAL=PASS and #12 result adopted into L2"
+        "#29 FINAL=PASS and #12 result adopted into L2"
       ]
     },
     {
@@ -200,7 +203,7 @@
         "I001",
         "V001",
         "N002",
-        "R002 execution gate closed"
+        "E002 if activated"
       ]
     }
   ],
@@ -216,11 +219,13 @@
       "id": "R001",
       "issue": 12,
       "type": "research-demo",
-      "status": "EXECUTED_AWAITING_INDEPENDENT_REVIEW",
+      "status": "EXECUTED_AWAITING_FRESH_R1",
       "reported_verdict": "FAIL",
       "final_head": "50e303f6fc1266d3c6b6543108029bf89b73bc2d",
       "final_tree": "b0c6de296ac97dc4f8569532efc81b4953190ded",
-      "review_issue": 28,
+      "prior_review_issue": 28,
+      "prior_review_result": "BLOCKED_INDEPENDENCE_NO_TECHNICAL_REVIEW",
+      "review_issue": 29,
       "contract": "GitHub Issue #12",
       "report": "research/v0.3-network-hard-gate:docs/research/v0.3/R001-network-hard-gate-report.md"
     },
@@ -228,12 +233,15 @@
       "id": "R002",
       "issue": 25,
       "type": "research-demo",
-      "status": "EXECUTED_AWAITING_INDEPENDENT_REVIEW",
+      "status": "DONE_ADOPTED_FAIL",
       "reported_verdict": "FAIL",
+      "classification": "NARROW_DELIVERY_DEDUPE",
       "evidence_head": "7890632fa5c2d8567d0b9579dfc9acdb41c116b3",
       "final_head": "64940447e3a2f69b14be63c72aa9d1bd64004522",
       "final_tree": "3492136de817f48a56a7240fd1a21162160efef6",
       "review_issue": 27,
+      "review_comment": 5893973353,
+      "l2_adoption": "docs/L2-ARCHITECTURE-EVIDENCE-v0.3-RESEARCH-ADDENDUM-2026-09-29.md",
       "contract": "GitHub Issue #25",
       "report": "research/v0.3-assignment-delivery:docs/research/v0.3/R002-assignment-redelivery-report.md"
     },
@@ -250,6 +258,6 @@
       "contract": "materialize with closure template after validation authority exists"
     }
   ],
-  "materialization_rule": "Implementation Task Issues are created only after #27/#28 independently approve the reported #25/#12 results, L2 is updated, the Task DAG is frozen, and conditional E001/E002 are resolved.",
-  "execution_pack_rule": "No exact-base Execution Pack or long-lived task branch until a materialized Task becomes READY; generate/bind JIT from the then-current integration SHA."
+  "materialization_rule": "Final implementation Task Issue materialization waits for #29 independent R001 adoption, final L2 update and Task DAG freeze. E001 architecture-contract work is active pre-freeze; E002 remains blocked until E001 contract freeze.",
+  "execution_pack_rule": "No exact-base production Execution Pack or long-lived implementation branch until a materialized implementation Task becomes READY; generate/bind JIT from the then-current integration SHA."
 }
