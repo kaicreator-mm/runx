@@ -7,6 +7,7 @@ Product/Scope: `docs/PRD-v0.3-SCOPE-AUTHORITY.md`
 Primary L2: `docs/L2-ARCHITECTURE-EVIDENCE-v0.3.md`  
 L2 research addendum: `docs/L2-ARCHITECTURE-EVIDENCE-v0.3-RESEARCH-ADDENDUM-2026-09-29.md`  
 Task Pack registry: `docs/implementation/v0.3/TASK_PACKS.json`  
+Stage-2 closeout controller: `docs/implementation/v0.3/STAGE2-CLOSEOUT-CONTROLLER.md`  
 Standard: `v4.0.0@88aa35a6ac6ceec859c7c1d9114828873842c0c5`
 
 ## 0. Freeze / materialization rule
@@ -167,32 +168,40 @@ Dispatch only when ownership/write-sets remain disjoint. Shared edits to contrac
 
 Task Pack registry and per-task packs are authoritative planning inputs under `docs/implementation/v0.3/`.
 
-Focused L3 Implementation Evidence is required before dispatch for:
+Prepared focused/compact L3 Implementation Evidence is already durable for:
 
-- `S001` — bootstrap/exposure security semantics;
-- `D001` — provider-resource ownership/reconciliation failure handling;
-- `D003` — SQLite single-active locking/recovery;
+- `S001` — `docs/implementation/v0.3/l3/S001_admin-bootstrap.md`;
+- `D001` — `docs/implementation/v0.3/l3/D001_eip-reconciliation.md`;
+- `D002` — `docs/implementation/v0.3/l3/D002_node-image-durability.md`;
+- `D003` — `docs/implementation/v0.3/l3/D003_sqlite-single-active.md`;
+- `W001` — `docs/implementation/v0.3/l3/W001_woodpecker-adapter.md`;
+- `I001` — `docs/implementation/v0.3/l3/I001_worker-image.md`;
+- `V001` — `docs/implementation/v0.3/l3/V001_validation-harness.md`.
+
+Post-research L3 remains required before dispatch for:
+
 - `E001/E002` if activated — assignment/execution identity, dedupe/no-replay and failure handling;
-- `N001/N002` — network security/public contract and real enforcement;
-- `INT001` — cross-package convergence.
-
-D002 may use a compact L3/reference pack; W001/V001 normally do not require a separate L3 when frozen tests/contracts are sufficient. I001 is conditional on whether image behavior changes.
+- `N001/N002` — network security/public contract and real enforcement derived from #12 evidence;
+- `INT001` — cross-package convergence after upstream contracts freeze.
 
 Lower-cost models are preferred only after Task Pack/contract/tests bound their freedom. Exact-base implementation maps, test/failure matrices and semantic/interface seeds belong to the JIT Execution Pack generated when the Task becomes READY.
 
 ## 7. Final Task Issue materialization rule
 
-When #12/#25 resolve their architecture-evidence roles:
+Use `docs/implementation/v0.3/STAGE2-CLOSEOUT-CONTROLLER.md` as the deterministic closeout route when #12/#25 return evidence.
+
+When both #12/#25 resolve their architecture-evidence roles with decision-grade evidence adopted into L2:
 
 1. update L2/addendum with exact dispositions;
-2. remove/resolve conditional E001/E002 if not required;
-3. freeze this Task DAG checkpoint;
-4. revision/freeze the applicable Task Packs;
-5. materialize each required implementation row as one stable Task Issue referencing its Task Pack;
-6. encode blocked-by relations using GitHub Issue Dependencies when a capable executor is available;
-7. create JIT task branches only when each Task becomes READY;
-8. generate/bind exact-base Execution Pack at that point;
-9. dispatch Builder/Validator/Reviewer only from current GitHub facts;
-10. preserve #24 and other future research outside the v0.3 release DAG.
+2. remove/resolve conditional E001/E002 if not required, or activate/freeze E001 before E002 if required;
+3. update N001/N002 assumptions from the proven #12 result;
+4. freeze this Task DAG checkpoint;
+5. revision/freeze the applicable Task Packs and registry;
+6. materialize each required implementation row as one stable Task Issue referencing its Task Pack;
+7. encode blocked-by relations using GitHub Issue Dependencies when a capable executor is available;
+8. create JIT task branches only when each Task becomes READY;
+9. generate/bind exact-base Execution Pack at that point;
+10. dispatch Builder/Validator/Reviewer only from current GitHub facts;
+11. preserve #24 and other future research outside the v0.3 release DAG.
 
 The current connector used for this planning session does not expose native Issue Dependency mutation, so this document does **not** claim textual dependency edges are already the canonical live GitHub DAG.
