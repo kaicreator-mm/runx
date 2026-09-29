@@ -1,0 +1,35 @@
+{
+  "schema_version": "1",
+  "scenario_id": "NETWORK.METADATA_DENY",
+  "scope": "local",
+  "verdict": "PASS",
+  "source": {
+    "repository": "kaicreator-mm/runx",
+    "sha": "111ba81e9a62cdf1347888fe8ce8ccab901350d7",
+    "tree": null,
+    "candidate_sha": null
+  },
+  "profile": {
+    "id": "local-network-fixture",
+    "real_under_test": false,
+    "environment_id": null,
+    "component_identity": null,
+    "blocked_reason": null
+  },
+  "authority": ["runx#12", "runx#29"],
+  "identities": {
+    "fixture_revision": "1"
+  },
+  "observations": [
+    {
+      "name": "local_classifier_denied_metadata",
+      "value": true,
+      "at": null
+    }
+  ],
+  "actions": [],
+  "sanitization": {
+    "status": "PASS",
+    "notes": "This file is intentionally invalid because local evidence cannot satisfy an E3 scenario."
+  }
+}
