@@ -1,6 +1,8 @@
 {
   "schema_version": "1",
   "scenario_id": "NETWORK.METADATA_DENY",
+  "scenario_version": "1",
+  "component": "network-enforcement",
   "scope": "local",
   "verdict": "PASS",
   "source": {
@@ -16,9 +18,20 @@
     "component_identity": null,
     "blocked_reason": null
   },
+  "real_under_test": [],
+  "fakes": [
+    { "kind": "fixture", "id": "local-network-classifier" }
+  ],
   "authority": ["runx#12", "runx#29"],
   "identities": {
     "fixture_revision": "1"
+  },
+  "injected_failure": null,
+  "expected": {
+    "metadata_reachable": false
+  },
+  "actual": {
+    "local_classifier_denied_metadata": true
   },
   "observations": [
     {
@@ -28,6 +41,12 @@
     }
   ],
   "actions": [],
+  "timestamps": {
+    "started_at": null,
+    "finished_at": null
+  },
+  "artifact_refs": [],
+  "limitations": ["local classifier only; no real packet boundary was exercised"],
   "sanitization": {
     "status": "PASS",
     "notes": "This file is intentionally invalid because local evidence cannot satisfy an E3 scenario."
