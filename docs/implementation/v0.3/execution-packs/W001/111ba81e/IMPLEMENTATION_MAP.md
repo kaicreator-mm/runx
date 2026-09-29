@@ -15,9 +15,20 @@ Issue: #37
 | `packages/woodpecker/src/types.ts` | adapter-local normalized types | adjust only for evidence-backed 3.18.1 wire facts |
 | `packages/woodpecker/src/ecf-http.ts` | ECF HTTP adapter | touch only if rollback/current behavior requires it |
 
+## Existing local verification map
+
+Exact-base facts:
+
+- `verify/woodpecker-local/docker-compose.yml` defaults server image to `woodpeckerci/woodpecker-server:v3.8.0`.
+- `verify/woodpecker-local/setup.sh` defaults `WP_AGENT_TAG=v3.8.0` and writes secret-bearing `.env/state.json` locally.
+- `verify/woodpecker-local/run-ac9.sh` owns the historical AC9 integration journey/evidence.
+- `verify/woodpecker-local/README.md` documents WSL-root invocation; this is a test-host assumption, not a product requirement.
+
+W001 may update `verify/woodpecker-local/**` to make the 3.18.1 server+agent tuple explicit/reproducible and usable on an authorized native Ubuntu Docker host. Preserve generated-secret gitignore behavior and never commit `.env`, `state.json`, admin tokens or OAuth secrets.
+
 ## Tests
 
-Primary tests listed by L3:
+Primary focused tests:
 
 ```text
 packages/woodpecker/test/bootstrap.test.ts
@@ -28,21 +39,20 @@ packages/woodpecker/test/loop.test.ts
 packages/woodpecker/test/ecf-http.test.ts
 ```
 
-Prefer adding/updating focused tests beside the owning implementation. Add sanitized 3.18.1 fixture files only under Woodpecker-owned test/fixture paths.
+Add sanitized 3.18.1 fixture files only under Woodpecker-owned test/fixture paths.
 
 ## Upstream pin
 
 `woodpecker-ci/woodpecker v3.18.1@128113e5efa7272a057b41288baf1d02f11de57b`
 
-Any statement about version-specific API/env behavior must be checked against that revision or a live authorized 3.18.1 tuple.
-
 ## Minimal implementation sequence
 
-1. Run focused tests/typecheck on base and record baseline.
-2. Inspect current bootstrap/client assertions against exact 3.18.1 authority.
-3. Add sanitized fixtures/tests that expose any stale assumptions before changing production code.
-4. Make the smallest adapter/bootstrap changes required by failing evidence-backed tests.
-5. Add rollback/duplicate-tick negatives.
-6. Run focused and repository regression commands.
-7. If real 3.18.1 environment is available, record that tuple separately from fixture evidence.
-8. Open one focused PR; do not absorb unrelated CI/deployment cleanup.
+1. Run focused base tests/typecheck and record the exact baseline.
+2. Run/inspect the existing local profile as-is only to establish current behavior if useful; do not treat v3.8.0 behavior as 3.18.1 authority.
+3. Retarget server+agent profile to v3.18.1 while preserving environment overrides.
+4. Capture sanitized 3.18.1 queue/agent API facts and make stale adapter assumptions fail as tests before production changes.
+5. Make the smallest adapter/bootstrap changes required by those tests.
+6. Add rollback/duplicate-tick/API-drift negatives.
+7. Run focused + repository regressions.
+8. Execute `verify/woodpecker-local` against the 3.18.1 tuple on an authorized Docker host and record evidence separately from fixtures.
+9. Open one focused PR; do not absorb unrelated CI/deployment cleanup.
