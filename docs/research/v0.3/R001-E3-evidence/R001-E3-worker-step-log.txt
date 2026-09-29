@@ -1,0 +1,69 @@
+# R001 E3 — full sanitized step log from the ECF elastic worker.
+# Source: woodpecker sqlite log_entries, step_id=1402 (pipeline 4216 / #5,
+# branch r001-e3-probe, matrix variant that landed on the elastic worker).
+# Executor identity: Alpine worker "localhost" = agent ecf-wp-4427b696,
+# lease-6c8310b0-fc93-402d-8b5e-d8c48ef10ca7, VM i-t4n0faw77uvkkvlpjh92,
+# image ecf-alpine-local-3g-v3 (m-t4n8h0sutbxkv2upz05f), ap-southeast-1d.
+# Step started 2026-09-29T15:17:57Z (server clock).
+# NOTE: the step `finished` timestamp recorded by this worker was +8h off
+# (1790723931 => 23:18:51Z) — observed worker clock skew on the alpine
+# image; treat worker-reported times as skewed evidence.
+
+== R001-E3 PREFLIGHT ==
+-- worker identity --
+localhost
+Linux localhost 6.12.3-0-virt #1-Alpine SMP PREEMPT_DYNAMIC 2024-12-06 22:35:17 x86_64 GNU/Linux
+NAME="Alpine Linux"
+ID=alpine
+-- default route / addrs --
+default via 172.30.0.253 dev eth0 proto dhcp src 172.30.0.200 metric 1002 mtu 1500
+172.30.0.0/24 dev eth0 proto dhcp scope link src 172.30.0.200 metric 1002 mtu 1500
+    inet 127.0.0.1/8 brd 127.255.255.255 scope host lo
+    inet 172.30.0.200/24 brd 172.30.0.255 scope global dynamic noprefixroute eth0
+-- dns --
+nameserver 100.100.2.136
+nameserver 100.100.2.138
+-- /etc/ecf-agent/env (safe keys only) --
+WOODPECKER_SERVER=172.17.0.62:9000
+WOODPECKER_HOSTNAME=ecf-wp-4427b696
+WOODPECKER_BACKEND=local
+ECF_EGRESS_CLASS=registries
+WOODPECKER_AGENT_LABELS="backend=local"
+http_proxy=http://172.17.0.62:3128
+https_proxy=http://172.17.0.62:3128
+HTTP_PROXY=http://172.17.0.62:3128
+HTTPS_PROXY=http://172.17.0.62:3128
+no_proxy="172.16.0.0/12,localhost,127.0.0.1,100.100.100.200"
+NO_PROXY="172.16.0.0/12,localhost,127.0.0.1,100.100.100.200"
+-- step-inherited proxy env --
+HTTPS_PROXY=http://172.17.0.62:3128
+HTTP_PROXY=http://172.17.0.62:3128
+NO_PROXY=172.16.0.0/12,localhost,127.0.0.1,100.100.100.200
+http_proxy=http://172.17.0.62:3128
+https_proxy=http://172.17.0.62:3128
+no_proxy=172.16.0.0/12,localhost,127.0.0.1,100.100.100.200
+-- nftables (full-path probe) --
+NFT_TOOL=absent
+-- iptables (full-path probe) --
+IPT_TOOL=absent
+-- qdisc / shapers --
+TC_TOOL=absent
+-- enforcement processes --
+NO_ENFORCER_PROCESS
+-- egress service binaries --
+NO_EGRESS_SERVICE_BINARY
+== SCENARIO A: metadata deny (no proxy, body discarded) ==
+METADATA_HTTP_CODE=200
+== SCENARIO B: direct external bypass (proxy env unset) ==
+curl: (28) Connection timed out after 10002 milliseconds
+DIRECT_HTTP_CODE=000 ERR=Connection timed out after 10002 milliseconds
+== SCENARIO C1: inherited proxy -> declared dependency source (npm registry) ==
+curl: (28) Connection timed out after 15002 milliseconds
+NPM_REGISTRY_HTTP_CODE=000 ERR=Connection timed out after 15002 milliseconds
+== SCENARIO C2: inherited proxy -> unrelated destination (example.com) ==
+curl: (28) Connection timed out after 15002 milliseconds
+UNRELATED_HTTP_CODE=000 ERR=Connection timed out after 15002 milliseconds
+== SCENARIO C3: inherited proxy -> second unrelated destination (example.org) ==
+curl: (28) Connection timed out after 15001 milliseconds
+UNRELATED2_HTTP_CODE=000 ERR=Connection timed out after 15001 milliseconds
+== R001-E3 DONE ==

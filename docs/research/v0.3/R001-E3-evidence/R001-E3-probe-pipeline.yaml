@@ -1,0 +1,68 @@
+# Exact pipeline pushed to kaicreator-mm/ecf-smoke branch r001-e3-probe
+# (commit ff1fd9d) to execute the R001 E3 probe on the real ECF elastic path.
+#
+# Why the matrix of 5: at execution time the woodpecker server's resident
+# host agent ("ext2") had custom_labels=NULL, so it accepts every task and
+# wins the polling race against a cold-booting elastic agent. Five parallel
+# tasks saturate its capacity (4 workflows), forcing the remaining task onto
+# the elastic worker. Task 1402 (slot unset in env; identified by hostname
+# "localhost" / Alpine / /etc/ecf-agent/env presence) ran on the worker.
+#
+# Safety: only status/connectivity probes; response bodies discarded;
+# /etc/ecf-agent/env is filtered to non-secret keys (the file also carries
+# the per-lease agent token, which is never printed).
+skip_clone: true
+when:
+  - event: [push, manual]
+labels:
+  backend: local
+matrix:
+  slot:
+    - s1
+    - s2
+    - s3
+    - s4
+    - s5
+steps:
+  r001-e3-probe:
+    image: bash
+    commands:
+      - |
+        set +e
+        echo "PROBE_SLOT=${WOODPECKER_MATRIX_SLOT:-unknown}"
+        redact() { sed -E 's#(https?://)[^/@:]+@#\1<redacted>@#g'; }
+        echo "== R001-E3 PREFLIGHT =="
+        echo "-- worker identity --"
+        hostname; uname -a; head -2 /etc/os-release
+        echo "-- default route / addrs --"
+        (command -v ip >/dev/null && ip route && ip -4 addr | grep inet) || route -n
+        echo "-- dns --"
+        grep -v '^#' /etc/resolv.conf 2>/dev/null
+        echo "-- /etc/ecf-agent/env (safe keys only) --"
+        grep -E '^(http_proxy|https_proxy|no_proxy|HTTP_PROXY|HTTPS_PROXY|NO_PROXY|ECF_EGRESS_CLASS|WOODPECKER_SERVER|WOODPECKER_BACKEND|WOODPECKER_HOSTNAME|WOODPECKER_AGENT_LABELS)=' /etc/ecf-agent/env 2>/dev/null | redact || echo "NO_ECF_AGENT_ENV_FILE"
+        echo "-- step-inherited proxy env --"
+        printenv | grep -iE '^(http|https|no)_proxy=' | sort | redact
+        echo "-- nftables (full-path probe) --"
+        NFT_BIN=""; for b in nft /usr/sbin/nft /sbin/nft; do command -v "$b" >/dev/null 2>&1 && NFT_BIN="$b" && break; done
+        if [ -n "$NFT_BIN" ]; then "$NFT_BIN" list ruleset 2>&1; echo "NFT_TOOL=present($NFT_BIN)"; else echo "NFT_TOOL=absent"; fi
+        echo "-- iptables (full-path probe) --"
+        IPT_BIN=""; for b in iptables-save /usr/sbin/iptables-save /sbin/iptables-save; do command -v "$b" >/dev/null 2>&1 && IPT_BIN="$b" && break; done
+        if [ -n "$IPT_BIN" ]; then "$IPT_BIN" 2>&1 | head -40; echo "IPT_TOOL=present($IPT_BIN)"; else echo "IPT_TOOL=absent"; fi
+        echo "-- qdisc / shapers --"
+        (command -v tc >/dev/null && tc qdisc show) || echo "TC_TOOL=absent"
+        echo "-- enforcement processes --"
+        ps aux 2>/dev/null | grep -iE 'squid|gost|nft|shaper|bandwidth|account' | grep -v grep || echo "NO_ENFORCER_PROCESS"
+        echo "-- egress service binaries --"
+        command -v squid gost 2>/dev/null || echo "NO_EGRESS_SERVICE_BINARY"
+        echo "== SCENARIO A: metadata deny (no proxy, body discarded) =="
+        curl --noproxy '*' -sS -o /dev/null -w 'METADATA_HTTP_CODE=%{http_code}\n' --max-time 5 http://100.100.100.200/latest/meta-data/instance-id 2>&1 | redact
+        echo "== SCENARIO B: direct external bypass (proxy env unset) =="
+        env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy curl -sS -o /dev/null -w 'DIRECT_HTTP_CODE=%{http_code} ERR=%{errormsg}\n' --max-time 10 https://example.com/ 2>&1 | redact
+        echo "== SCENARIO C1: inherited proxy -> declared dependency source (npm registry) =="
+        curl -sS -o /dev/null -w 'NPM_REGISTRY_HTTP_CODE=%{http_code} ERR=%{errormsg}\n' --max-time 15 https://registry.npmjs.org/ 2>&1 | head -3 | redact
+        echo "== SCENARIO C2: inherited proxy -> unrelated destination (example.com) =="
+        curl -sS -o /dev/null -w 'UNRELATED_HTTP_CODE=%{http_code} ERR=%{errormsg}\n' --max-time 15 https://example.com/ 2>&1 | head -3 | redact
+        echo "== SCENARIO C3: inherited proxy -> second unrelated destination (example.org) =="
+        curl -sS -o /dev/null -w 'UNRELATED2_HTTP_CODE=%{http_code} ERR=%{errormsg}\n' --max-time 15 http://example.org/ 2>&1 | head -3 | redact
+        echo "== R001-E3 DONE =="
+        exit 0
