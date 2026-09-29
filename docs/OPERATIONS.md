@@ -81,6 +81,7 @@ pnpm install
   },
   "nodeImages": [],                   // NodeImageRevision[]（AC5：生产固定 revision）
   "activeNodeImageRevision": null,
+  "network": { "publicIp": false },   // 弹性 worker 出网：false=私网走 NAT 网关（§10.1）；true=outbound-only 公网 IP
   "woodpecker": {                     // §14 autoscaler（见 §7）
     "serverUrl": null, "agentServerUrl": null, "token": null,
     "agentImage": "woodpeckerci/woodpecker-agent:vX@sha256:…",  // digest 必填（G3）
@@ -111,6 +112,7 @@ pnpm install
 | `ALIBABA_CLOUD_ACCESS_KEY_ID/SECRET` | 阿里云凭证（子账号，策略见 §5.1） |
 | `TENCENT_CLOUD_ACCESS_KEY_ID/SECRET` | 腾讯云凭证（兼容 `*_SECRET_ID/KEY`） |
 | `ECF_WOODPECKER_URL` / `ECF_WOODPECKER_TOKEN` / `ECF_WOODPECKER_AGENT_IMAGE` / `ECF_WOODPECKER_AGENT_SERVER_URL` | woodpecker autoscaler |
+| `ECF_PUBLIC_WORKERS` | `network.publicIp`（弹性 worker outbound-only 公网 IP） |
 | `ECF_CP_URL` | 客户端类命令默认 CP 地址 |
 | `ECF_ADMIN_HOST/PORT/DB/BOOTSTRAP_PASSWORD` | 管理后台（见 §6） |
 
@@ -230,13 +232,15 @@ node packages/cli/src/main.ts verify lifecycle --provider tencent --region ap-ch
 - API Token：`Authorization: Bearer ecf-…`（仅创建时显示一次，库内只存 SHA-256）。
 - JSON：`GET /api/v1/me`、`GET /api/v1/summary`（状态计数，租户隔离）。
 
+**控制台功能（2026-09-28 升级）**：云资源页倒序+分页+每实例费用列（offer 单价×时长，运行中实时累计）；概览/拓扑/节点页展示运行中云实例（实例/区域/规格/费用）并带「⟳ 刷新」手工刷新按钮；CI 集成页连接配置置顶、执行器租约倒序分页；镜像/报价页在独立进程模式（`ecf admin`，非 --dev）同样可用（云能力注入：providers 进程内构建，镜像注册走 CP `/v1/node-images`）；镜像页新增「一键构建」（开临时 Spot 实例→执行定制脚本→固化新镜像→注册激活→实例 TTL 自毁）。注意：**LoongCollector 等 glibc-only 软件无法装进 Alpine（musl）镜像**（官方脚本检测即退出，gcompat 亦不行）——如需实例内日志采集 Agent，先手工登记 glibc 基底镜像（Debian 云镜像）再一键构建。
+
 ---
 
 ## 7. Woodpecker 集成（§14）
 
 语义：**Lease = Woodpecker Agent**（不是 workflow）。autoscaler：`desired = pending + running`（单并发）→ acquire（幂等键防重）→ 池优先/弹性溢出 → bootstrap digest 锁定 agent → idle timeout → release（`last_work` + 全局运行数判断）。
 
-**Woodpecker 3.x 实测差异（已全部固化进代码/脚本）**：
+**Woodpecker 3.x 实测差异（已全部固化进代码/脚本；2026-09 复验至 v3.18.1，wire 形状不变）**：
 
 | 事项 | 2.x 假设 | 3.x 实测（2026-09, v3.8.0） |
 |---|---|---|
@@ -251,6 +255,24 @@ node packages/cli/src/main.ts verify lifecycle --provider tencent --region ap-ch
 | 步骤容器克隆 | forge 域名可解析 | 需容器可达地址（gitea `ROOT_URL` 设为宿主映射地址） |
 
 本地全栈验证（WSL/Linux + docker）：`verify/woodpecker-local/setup.sh` → `run-ac9.sh`（7/7 断言，证据 `verify-reports/v3-woodpecker-ac9.json`）。
+
+生产服务器（`47.79.240.83` / v3.18.1 / GitHub forge）已于 2026-09-27 用同一套代码实测兼容，接入参数见 `docs/INFRA.md`「Woodpecker 服务器」节：REST 走 `https://ci.kaicreator.com` 反代（:8000 被安全组挡），agent gRPC 直连 `47.79.240.83:9000`。
+
+### 生产部署形态（与 Woodpecker 同机，2026-09-27 上线）
+
+服务器上 systemd 三单元常驻：`ecf-serve`（:8787 本机）、`ecf-scale`（autoscaler，woodpecker 走 `http://127.0.0.1:8000`）、`ecf-admin`（:8788 本机，SSH 隧道访问）。代码 `/opt/ecf`、配置 `/etc/ecf/ecf.config.json`、密钥 `/etc/ecf/ecf.env`（600）、状态 `/var/lib/ecf/`。弹性扩容区域 `ap-southeast-1`（与服务器同区域），配置要点：
+
+```jsonc
+{
+  "deployment": "runx-prod", "homeRegion": "ap-southeast-1",
+  "providers": { "aliyun": { "defaultRegion": "ap-southeast-1", "provisionNetwork": true, "dryRun": false } },
+  "network": { "publicIp": true },   // 无 NAT 网关部署：outbound-only 公网 IP（SG 仍零入站）
+  "nodeImages": [{ /* pin 公共镜像 ID，system_disk_gib ≥ 镜像大小（20G 镜像 → 24G 盘） */ }],
+  "woodpecker": { "serverUrl": "http://127.0.0.1:8000", "agentServerUrl": "47.79.240.83:9000", "agentImage": "woodpeckerci/woodpecker-agent:v3.18.1@sha256:…" }
+}
+```
+
+> 已知边界（联调实测）：acquire 冷启动（报价+库存+建网+RunInstances）可能超过 scaler 客户端 10s 超时，幂等窗口后下个 tick 自愈；服务器级 `WOODPECKER_DEFAULT_CLONE_PLUGIN` 指向本机二进制时，弹性 docker agent 的仓库需 `skip_clone: true` 或覆盖 `clone.image`；woodpecker 3.18 的 `PATCH /api/agents/:id` 是替换语义——更新时必须带全量字段（漏 name 会清空）。
 
 ---
 
