@@ -3,7 +3,8 @@
   "version": "v0.3",
   "repository": "kaicreator-mm/runx",
   "integration_target": "version/v0.3.0",
-  "planning_checkpoint": "adfe6901d16586ff7c61fc717699c503f9e2aef2",
+  "planning_checkpoint": "40b03588806c19ae5dca40d03f699617d254a83f",
+  "product_scope": "docs/PRD-v0.3-SCOPE-AUTHORITY.md",
   "planning_dag": "docs/TASK-DAG-v0.3.md",
   "architecture": [
     "docs/L2-ARCHITECTURE-EVIDENCE-v0.3.md",
@@ -11,6 +12,7 @@
   ],
   "pinned_standard": "kaicreator-mm/ai-development-standard@88aa35a6ac6ceec859c7c1d9114828873842c0c5",
   "state": "PRE_FREEZE",
+  "remaining_stage2_blockers": ["#12", "#25"],
   "task_packs": [
     {
       "task_id": "S001",
@@ -22,7 +24,7 @@
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
       "l3": "REQUIRED",
       "model_suitability": "STRONG_CONTRACT_THEN_BOUNDED_BUILDER",
-      "dependencies": ["#11"]
+      "dependencies": []
     },
     {
       "task_id": "D001",
@@ -34,7 +36,7 @@
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
       "l3": "REQUIRED",
       "model_suitability": "STRONG_CONTRACT_THEN_BOUNDED_BUILDER",
-      "dependencies": ["#11 scope consistency"]
+      "dependencies": []
     },
     {
       "task_id": "D002",
@@ -46,19 +48,19 @@
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
       "l3": "RECOMMENDED_COMPACT",
       "model_suitability": "LOWER_COST_AFTER_CONTRACT_TESTS_FIXED",
-      "dependencies": ["#11 scope consistency"]
+      "dependencies": []
     },
     {
       "task_id": "D003",
       "title": "Single-active SQLite boundary and recovery",
       "ref": "docs/implementation/v0.3/task-packs/D003_sqlite-single-active.md",
-      "status": "BLOCKED_ON_G001",
+      "status": "PLANNED",
       "risk": "high",
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
       "l3": "REQUIRED",
       "model_suitability": "STRONG_CONTRACT_THEN_BOUNDED_BUILDER",
-      "dependencies": ["#11 confirms no HA requirement"]
+      "dependencies": []
     },
     {
       "task_id": "W001",
@@ -70,7 +72,7 @@
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
       "l3": "NOT_APPLICABLE",
       "model_suitability": "LOWER_COST_PREFERRED",
-      "dependencies": ["#11 scope consistency"]
+      "dependencies": []
     },
     {
       "task_id": "I001",
@@ -82,7 +84,7 @@
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
       "l3": "CONDITIONAL",
       "model_suitability": "LOCAL_OR_LOWER_COST_FOR_MECHANICS",
-      "dependencies": ["#11 scope consistency"]
+      "dependencies": []
     },
     {
       "task_id": "V001",
@@ -124,13 +126,13 @@
       "task_id": "N001",
       "title": "Network enforcement contract and evidence model",
       "ref": "docs/implementation/v0.3/task-packs/N001_network-contract.md",
-      "status": "BLOCKED_ON_G001_R001",
+      "status": "BLOCKED_ON_R001",
       "risk": "critical",
       "review_policy": "required",
       "agent_freedom": "F3_ARCHITECTURE_REQUIRED",
       "l3": "REQUIRED",
       "model_suitability": "STRONG_ONLY_FOR_CONTRACT",
-      "dependencies": ["#11", "#12 result adopted into L2"]
+      "dependencies": ["#12 result adopted into L2"]
     },
     {
       "task_id": "N002",
@@ -158,11 +160,12 @@
     }
   ],
   "specialized_work_items": [
-    {"id": "G001", "issue": 11, "type": "planning/governance", "contract": "GitHub Issue #11"},
-    {"id": "R001", "issue": 12, "type": "research-demo", "contract": "GitHub Issue #12"},
-    {"id": "R002", "issue": 25, "type": "research-demo", "contract": "GitHub Issue #25"},
-    {"id": "VAL001", "type": "validation", "status": "PLANNED", "contract": "to materialize with validation template"},
-    {"id": "C001", "type": "release/closure", "status": "PLANNED", "contract": "to materialize with closure template"}
+    {"id": "G001", "issue": 11, "type": "planning/governance", "status": "DONE", "contract": "docs/PRD-v0.3-SCOPE-AUTHORITY.md"},
+    {"id": "R001", "issue": 12, "type": "research-demo", "status": "OPEN", "contract": "GitHub Issue #12"},
+    {"id": "R002", "issue": 25, "type": "research-demo", "status": "OPEN", "contract": "GitHub Issue #25"},
+    {"id": "VAL001", "type": "validation", "status": "PLANNED", "contract": "materialize after implementation convergence with validation template"},
+    {"id": "C001", "type": "release/closure", "status": "PLANNED", "contract": "materialize with closure template after validation authority exists"}
   ],
-  "execution_pack_rule": "No exact-base Execution Pack or long-lived task branch until the task becomes READY; generate/bind JIT from the then-current integration SHA."
+  "materialization_rule": "Implementation Task Issues are created only after #12/#25 are dispositioned, L2 is updated, the Task DAG is frozen, and conditional E001/E002 are resolved.",
+  "execution_pack_rule": "No exact-base Execution Pack or long-lived task branch until a materialized Task becomes READY; generate/bind JIT from the then-current integration SHA."
 }
