@@ -157,6 +157,7 @@ function validateEnvelopeSemantics(e, scenario) {
   const actual = scopeOrder.indexOf(e.scope);
   const minimum = scopeOrder.indexOf(scenario.minimum_scope);
   const catalogVersion = String(scenario.version ?? "1");
+  const isMeasuredVerdict = e.verdict === "PASS" || e.verdict === "FAIL";
 
   if (String(e.scenario_version ?? "") !== catalogVersion) {
     errors.push(`scenario_version ${String(e.scenario_version)} does not match catalog version ${catalogVersion}`);
@@ -169,14 +170,18 @@ function validateEnvelopeSemantics(e, scenario) {
     }
   }
 
-  if (actual < minimum && e.verdict !== "BLOCKED") {
+  if (e.verdict === "NOT_APPLICABLE" && (!Array.isArray(e.limitations) || e.limitations.length === 0)) {
+    errors.push("NOT_APPLICABLE evidence requires at least one explicit limitation/applicability reason");
+  }
+
+  if (actual < minimum && e.verdict !== "BLOCKED" && e.verdict !== "NOT_APPLICABLE") {
     errors.push(`scenario ${scenario.id} requires ${scenario.minimum_scope}; ${e.scope} evidence cannot claim ${e.verdict}`);
   }
   if (actual < minimum && e.verdict === "BLOCKED" && !String(e.profile?.blocked_reason ?? "").trim()) {
     errors.push("below-minimum-scope BLOCKED evidence must include profile.blocked_reason");
   }
 
-  if (e.scope === "e3" && e.verdict !== "BLOCKED") {
+  if (e.scope === "e3" && isMeasuredVerdict) {
     if (e.profile?.real_under_test !== true || !Array.isArray(e.real_under_test) || e.real_under_test.length === 0) {
       errors.push("E3 PASS/FAIL requires non-empty real_under_test[] and profile.real_under_test=true");
     }
@@ -186,8 +191,8 @@ function validateEnvelopeSemantics(e, scenario) {
 
   if (e.scope === "release") {
     if (!sha40.test(String(e.source?.candidate_sha ?? ""))) errors.push("release evidence requires exact source.candidate_sha");
-    if (e.profile?.real_under_test !== true || !Array.isArray(e.real_under_test) || e.real_under_test.length === 0) {
-      errors.push("release evidence requires non-empty real_under_test[] and profile.real_under_test=true");
+    if (isMeasuredVerdict && (e.profile?.real_under_test !== true || !Array.isArray(e.real_under_test) || e.real_under_test.length === 0)) {
+      errors.push("release PASS/FAIL requires non-empty real_under_test[] and profile.real_under_test=true");
     }
   }
 
