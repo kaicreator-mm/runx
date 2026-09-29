@@ -1,0 +1,168 @@
+{
+  "schema_version": "1",
+  "version": "v0.3",
+  "repository": "kaicreator-mm/runx",
+  "integration_target": "version/v0.3.0",
+  "planning_checkpoint": "adfe6901d16586ff7c61fc717699c503f9e2aef2",
+  "planning_dag": "docs/TASK-DAG-v0.3.md",
+  "architecture": [
+    "docs/L2-ARCHITECTURE-EVIDENCE-v0.3.md",
+    "docs/L2-ARCHITECTURE-EVIDENCE-v0.3-RESEARCH-ADDENDUM-2026-09-29.md"
+  ],
+  "pinned_standard": "kaicreator-mm/ai-development-standard@88aa35a6ac6ceec859c7c1d9114828873842c0c5",
+  "state": "PRE_FREEZE",
+  "task_packs": [
+    {
+      "task_id": "S001",
+      "title": "Admin bootstrap fail-closed hardening",
+      "ref": "docs/implementation/v0.3/task-packs/S001_admin-bootstrap.md",
+      "status": "PLANNED",
+      "risk": "high",
+      "review_policy": "required",
+      "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
+      "l3": "REQUIRED",
+      "model_suitability": "STRONG_CONTRACT_THEN_BOUNDED_BUILDER",
+      "dependencies": ["#11"]
+    },
+    {
+      "task_id": "D001",
+      "title": "Break-glass EIP reconciliation",
+      "ref": "docs/implementation/v0.3/task-packs/D001_eip-reconciliation.md",
+      "status": "PLANNED",
+      "risk": "high",
+      "review_policy": "required",
+      "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
+      "l3": "REQUIRED",
+      "model_suitability": "STRONG_CONTRACT_THEN_BOUNDED_BUILDER",
+      "dependencies": ["#11 scope consistency"]
+    },
+    {
+      "task_id": "D002",
+      "title": "NodeImage registry durability",
+      "ref": "docs/implementation/v0.3/task-packs/D002_node-image-durability.md",
+      "status": "PLANNED",
+      "risk": "high",
+      "review_policy": "required",
+      "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
+      "l3": "RECOMMENDED_COMPACT",
+      "model_suitability": "LOWER_COST_AFTER_CONTRACT_TESTS_FIXED",
+      "dependencies": ["#11 scope consistency"]
+    },
+    {
+      "task_id": "D003",
+      "title": "Single-active SQLite boundary and recovery",
+      "ref": "docs/implementation/v0.3/task-packs/D003_sqlite-single-active.md",
+      "status": "BLOCKED_ON_G001",
+      "risk": "high",
+      "review_policy": "required",
+      "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
+      "l3": "REQUIRED",
+      "model_suitability": "STRONG_CONTRACT_THEN_BOUNDED_BUILDER",
+      "dependencies": ["#11 confirms no HA requirement"]
+    },
+    {
+      "task_id": "W001",
+      "title": "Woodpecker 3.18 adapter hardening",
+      "ref": "docs/implementation/v0.3/task-packs/W001_woodpecker-adapter.md",
+      "status": "PLANNED",
+      "risk": "medium",
+      "review_policy": "recommended",
+      "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
+      "l3": "NOT_APPLICABLE",
+      "model_suitability": "LOWER_COST_PREFERRED",
+      "dependencies": ["#11 scope consistency"]
+    },
+    {
+      "task_id": "I001",
+      "title": "Reproducible Alpine worker image",
+      "ref": "docs/implementation/v0.3/task-packs/I001_worker-image.md",
+      "status": "PLANNED",
+      "risk": "high",
+      "review_policy": "recommended",
+      "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
+      "l3": "CONDITIONAL",
+      "model_suitability": "LOCAL_OR_LOWER_COST_FOR_MECHANICS",
+      "dependencies": ["#11 scope consistency"]
+    },
+    {
+      "task_id": "V001",
+      "title": "Failure-focused validation harness",
+      "ref": "docs/implementation/v0.3/task-packs/V001_validation-harness.md",
+      "status": "PLANNED",
+      "risk": "medium",
+      "review_policy": "recommended",
+      "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
+      "l3": "NOT_APPLICABLE",
+      "model_suitability": "LOWER_COST_PREFERRED",
+      "dependencies": ["#12/#25 scenario adoption before completion"]
+    },
+    {
+      "task_id": "E001",
+      "title": "Execution-delivery / fencing contract",
+      "ref": "docs/implementation/v0.3/task-packs/E001_execution-delivery-contract.md",
+      "status": "CONDITIONAL_ON_R002",
+      "risk": "critical",
+      "review_policy": "required",
+      "agent_freedom": "F3_ARCHITECTURE_REQUIRED",
+      "l3": "REQUIRED",
+      "model_suitability": "STRONG_ONLY_FOR_CONTRACT",
+      "dependencies": ["#25 result adopted into L2"]
+    },
+    {
+      "task_id": "E002",
+      "title": "Execution-delivery / fencing repair",
+      "ref": "docs/implementation/v0.3/task-packs/E002_execution-delivery-repair.md",
+      "status": "CONDITIONAL_ON_E001",
+      "risk": "critical",
+      "review_policy": "required",
+      "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
+      "l3": "REQUIRED",
+      "model_suitability": "STRONG_SEED_THEN_BOUNDED_BUILDER",
+      "dependencies": ["E001 activated and frozen"]
+    },
+    {
+      "task_id": "N001",
+      "title": "Network enforcement contract and evidence model",
+      "ref": "docs/implementation/v0.3/task-packs/N001_network-contract.md",
+      "status": "BLOCKED_ON_G001_R001",
+      "risk": "critical",
+      "review_policy": "required",
+      "agent_freedom": "F3_ARCHITECTURE_REQUIRED",
+      "l3": "REQUIRED",
+      "model_suitability": "STRONG_ONLY_FOR_CONTRACT",
+      "dependencies": ["#11", "#12 result adopted into L2"]
+    },
+    {
+      "task_id": "N002",
+      "title": "Real network enforcement implementation",
+      "ref": "docs/implementation/v0.3/task-packs/N002_network-enforcement.md",
+      "status": "BLOCKED_ON_N001",
+      "risk": "critical",
+      "review_policy": "required",
+      "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
+      "l3": "REQUIRED",
+      "model_suitability": "STRONG_SEED_THEN_LOCAL_OR_BOUNDED_BUILDER",
+      "dependencies": ["N001 frozen"]
+    },
+    {
+      "task_id": "INT001",
+      "title": "Production convergence",
+      "ref": "docs/implementation/v0.3/task-packs/INT001_integration.md",
+      "status": "BLOCKED",
+      "risk": "critical",
+      "review_policy": "required",
+      "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
+      "l3": "REQUIRED",
+      "model_suitability": "STRONG_INTEGRATION_PLAN_THEN_BOUNDED_BUILDER",
+      "dependencies": ["S001", "D001", "D002", "D003", "W001", "I001", "V001", "N002", "R002 execution gate closed"]
+    }
+  ],
+  "specialized_work_items": [
+    {"id": "G001", "issue": 11, "type": "planning/governance", "contract": "GitHub Issue #11"},
+    {"id": "R001", "issue": 12, "type": "research-demo", "contract": "GitHub Issue #12"},
+    {"id": "R002", "issue": 25, "type": "research-demo", "contract": "GitHub Issue #25"},
+    {"id": "VAL001", "type": "validation", "status": "PLANNED", "contract": "to materialize with validation template"},
+    {"id": "C001", "type": "release/closure", "status": "PLANNED", "contract": "to materialize with closure template"}
+  ],
+  "execution_pack_rule": "No exact-base Execution Pack or long-lived task branch until the task becomes READY; generate/bind JIT from the then-current integration SHA."
+}
