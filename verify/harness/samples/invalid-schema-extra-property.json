@@ -1,0 +1,43 @@
+{
+  "schema_version": "1",
+  "scenario_id": "SECURITY.ADMIN_BOOTSTRAP_FAIL_CLOSED",
+  "scope": "local",
+  "verdict": "PASS",
+  "source": {
+    "repository": "kaicreator-mm/runx",
+    "sha": "111ba81e9a62cdf1347888fe8ce8ccab901350d7",
+    "tree": null,
+    "candidate_sha": null
+  },
+  "profile": {
+    "id": "schema-parity-negative",
+    "real_under_test": false,
+    "environment_id": null,
+    "component_identity": null,
+    "blocked_reason": null
+  },
+  "authority": ["S001"],
+  "identities": {
+    "task": "S001",
+    "fixture_revision": "1"
+  },
+  "observations": [
+    {
+      "name": "privileged_default_created",
+      "value": false,
+      "at": null
+    }
+  ],
+  "actions": [
+    {
+      "name": "bootstrap_user_create",
+      "count": 0,
+      "result": "fail_closed"
+    }
+  ],
+  "sanitization": {
+    "status": "PASS",
+    "notes": "No credential material is recorded."
+  },
+  "unexpected_debug_field": "schema must reject this additional top-level property"
+}
