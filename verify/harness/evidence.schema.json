@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://runx.local/verify/harness/evidence.schema.json",
+  "title": "runx v0.3 validation evidence envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "scenario_id", "scope", "verdict", "source", "profile", "identities", "observations", "actions", "sanitization"],
+  "properties": {
+    "schema_version": { "const": "1" },
+    "scenario_id": { "type": "string", "pattern": "^[A-Z0-9][A-Z0-9_.-]{2,127}$" },
+    "scope": { "enum": ["local", "integration", "e2", "e3", "release"] },
+    "verdict": { "enum": ["PASS", "FAIL", "BLOCKED"] },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "sha"],
+      "properties": {
+        "repository": { "const": "kaicreator-mm/runx" },
+        "sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "tree": { "type": ["string", "null"], "pattern": "^[0-9a-f]{40}$" },
+        "candidate_sha": { "type": ["string", "null"], "pattern": "^[0-9a-f]{40}$" }
+      }
+    },
+    "profile": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id", "real_under_test"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "real_under_test": { "type": "boolean" },
+        "environment_id": { "type": ["string", "null"] },
+        "component_identity": { "type": ["string", "null"] },
+        "blocked_reason": { "type": ["string", "null"] }
+      }
+    },
+    "authority": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true, "default": [] },
+    "identities": { "type": "object", "additionalProperties": { "type": ["string", "number", "boolean", "null"] } },
+    "observations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "value"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "value": {},
+          "at": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "count"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "count": { "type": "integer", "minimum": 0 },
+          "result": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "sanitization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "status": { "const": "PASS" },
+        "notes": { "type": ["string", "null"] }
+      }
+    }
+  }
+}
