@@ -67,15 +67,32 @@ class DelayedPreparingClient extends FakeControlPlaneClient {
   }
 }
 
-async function flushDetached(): Promise<void> {
+/**
+ * Real JobRunner performs real fs I/O (mkdir scratch/workdir). Under fake
+ * timers, microtask-only pumping cannot complete those threadpool operations,
+ * so the fixture fakes only the scheduling timers (setTimeout/setInterval),
+ * keeps setImmediate real, and drives bounded real macrotask turns so fs
+ * completions can run. driveUntil polls a condition across those turns instead
+ * of relying on a fixed flush count (which is timing-fragile).
+ */
+async function settle(): Promise<void> {
   await vi.advanceTimersByTimeAsync(0);
-  await Promise.resolve();
-  await vi.advanceTimersByTimeAsync(0);
-  await Promise.resolve();
+  for (let i = 0; i < 8; i++) {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    await vi.advanceTimersByTimeAsync(0);
+  }
+}
+
+async function driveUntil(cond: () => boolean, what: string): Promise<void> {
+  for (let i = 0; i < 1000 && !cond(); i++) {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    await vi.advanceTimersByTimeAsync(0);
+  }
+  expect(cond(), `condition not reached within macrotask budget: ${what}`).toBe(true);
 }
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
 });
 
 afterEach(() => {
@@ -127,7 +144,7 @@ describe("Issue #25 E2 assignment-redelivery counterexample", () => {
     );
 
     await loop.start();
-    await flushDetached();
+    await settle();
 
     // The first assignment reached JobRunner, but Preparing is deliberately
     // ambiguous/delayed, so the runtime has not started yet.
@@ -139,7 +156,7 @@ describe("Issue #25 E2 assignment-redelivery counterexample", () => {
     // response redelivers the exact same assignment identity. AgentLoop has no
     // assignment-id dedupe and JobRunner queues every received assignment.
     await vi.advanceTimersByTimeAsync(5000);
-    await flushDetached();
+    await settle();
     expect(client.heartbeats.length).toBeGreaterThanOrEqual(2);
     expect(runner.queuedCount).toBe(1);
 
@@ -148,9 +165,10 @@ describe("Issue #25 E2 assignment-redelivery counterexample", () => {
     // would remain one. Current behavior is intentionally asserted as observed
     // counterexample evidence: the queued duplicate runs after the first one.
     client.releasePreparing();
-    await flushDetached();
-    await flushDetached();
-    await flushDetached();
+    await driveUntil(
+      () => runtime.runCount === 2 && client.statuses.filter((s) => s.phase === "Completed").length === 2,
+      "queued duplicate executes and both assignments complete",
+    );
 
     expect(runtime.runCount).toBe(2);
     expect(runtime.jobIds).toEqual(["job-r002", "job-r002"]);
@@ -188,12 +206,14 @@ describe("Issue #25 E2 assignment-redelivery counterexample", () => {
     client.script.push(makeResponse({ assignment: makeAssignment({ assignment_id: "asg-after-retry", job_id: "job-after-retry" }) }));
 
     await loop.start();
-    await flushDetached();
+    await settle();
     expect(runtime.runCount).toBe(0);
 
     await vi.advanceTimersByTimeAsync(5000);
-    await flushDetached();
-    await flushDetached();
+    await driveUntil(
+      () => runtime.runCount === 1 && client.statuses.some((s) => s.phase === "Completed"),
+      "single assignment after transport retry executes exactly once and completes",
+    );
     expect(runtime.runCount).toBe(1);
 
     await loop.stop();
