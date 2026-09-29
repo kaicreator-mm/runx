@@ -1,7 +1,8 @@
 # L2 Architecture Evidence — v0.3 Research Addendum (2026-09-29)
 
-Status: **ADDITIVE / PARTIAL-L2 / PRE-FREEZE**  
+Status: **ADDITIVE / PARTIAL-L2 / PRE-FREEZE — SCOPE AUTHORITY ADOPTED**  
 Parent L2: `docs/L2-ARCHITECTURE-EVIDENCE-v0.3.md`  
+Product/Scope authority: `docs/PRD-v0.3-SCOPE-AUTHORITY.md`  
 Planning branch: `version/v0.3.0`  
 Parent planning baseline: `main@a6e38788bc3dbbdce2534bb4bed0ca02bc9867b5`  
 Addendum source checkpoint before this file: `version/v0.3.0@3b7b64ff634364065d1f16c3b42517476dba82be`  
@@ -9,16 +10,27 @@ Standard: `kaicreator-mm/ai-development-standard v4.0.0@88aa35a6ac6ceec859c7c1d9
 
 ## 0. Authority and scope
 
-This document is an additive L2 checkpoint produced after the initial v0.3 L2 was written. It does not reopen already-frozen ADRs by analogy to external systems and does not expand product scope while Issue #11 remains unresolved.
+This document is an additive L2 checkpoint produced after the initial v0.3 L2 was written. It does not reopen already-frozen ADRs by analogy to external systems.
 
-Its purposes are:
+Issue #11 is now resolved by the newly established canonical v0.3 Product/Scope authority:
+
+- `docs/PRD-v0.3-SCOPE-AUTHORITY.md`
+- v0.3 is a production-hardening / release-qualification successor to the current v0.2-derived implementation;
+- multi-active / HA is **not required** for v0.3;
+- hostile/untrusted multi-tenant execution is **not required** for v0.3;
+- persistent Environment/Workspace/Snapshot semantics are **not required** for v0.3;
+- Generic Job semantics remain at-least-once; no exactly-once product claim is introduced.
+
+Therefore the initial L2 UNKNOWN U-02 is resolved: current single-active SQLite architecture is valid for v0.3 scope. The `Store` port remains an extension seam for a future Product authority that may require HA.
+
+Its remaining purposes are:
 
 1. record new source-backed architecture evidence discovered while refining the Task DAG;
 2. add a newly discovered execution-protocol UNKNOWN that can affect failure semantics;
 3. route external research into `CURRENT`, `CONDITIONAL`, `FUTURE`, or `REJECT/DEFER` buckets;
 4. prevent future sandbox/workspace research from silently entering the v0.3 release scope.
 
-If this addendum conflicts with later accepted #11 product authority or with an exact-evidence amendment after #12/#25, the later explicit amendment must state the superseded decision. No implicit precedence is allowed.
+If this addendum conflicts with a later explicit Product/Architecture amendment or with an exact-evidence amendment after #12/#25, the later explicit amendment must state the superseded decision. No implicit precedence is allowed.
 
 ## 1. New evidence sources
 
@@ -152,7 +164,7 @@ ExecutionBackend
   + explicit capability profile
 ```
 
-This is useful architectural direction but current v0.3 still freezes trusted Docker/VM worker semantics under ADR-009.
+This is useful architectural direction but current v0.3 still freezes trusted Docker/VM worker semantics under ADR-009 and the v0.3 Product authority explicitly excludes hostile multi-tenant execution.
 
 Disposition: **DEFER / extension seam only**.
 
@@ -167,13 +179,11 @@ Issue #24 is the canonical future research bucket for:
 - snapshot compatibility identity;
 - microVM/untrusted execution.
 
-For v0.3:
+The accepted v0.3 Product authority explicitly states:
 
 ```text
-Environment/Workspace/Snapshot = NON-BLOCKING / OUTSIDE RELEASE DAG
+Environment/Workspace/Snapshot = NON-BLOCKING / OUTSIDE v0.3 RELEASE DAG
 ```
-
-unless #11 explicitly restores a product requirement that moves one of these semantics into current scope.
 
 No current decision selects SQLite/FUSE, 3FS, EROFS, OverlayBD, ublk, Firecracker, provider-volume snapshots, S3/CAS, or any other specific mechanism.
 
@@ -189,15 +199,16 @@ Do not add to v0.3 solely because DSec/AgentENV use them:
 - extreme per-node sandbox packing assumptions;
 - generalized persistent workspaces/snapshots.
 
-These mechanisms require runx-specific product need and scale evidence.
+These mechanisms require a future runx-specific Product need and scale evidence.
 
-## 6. Stage-2 Gate state after research refinement
+## 6. Stage-2 Gate state after scope adoption
 
-Full L2/Task DAG freeze remains blocked by:
+G001 / Issue #11 is resolved by `docs/PRD-v0.3-SCOPE-AUTHORITY.md`.
 
-1. **G001 / #11** — canonical v0.3 product/scope authority;
-2. **R001 / #12** — real network hard-gate E3 result and L2 adoption;
-3. **R002 / #25** — assignment redelivery/execution ambiguity E2 result and L2 adoption.
+Full L2/Task DAG freeze now remains blocked by only the two executable architecture evidence gates:
+
+1. **R001 / #12** — real network hard-gate E3 result and L2 adoption;
+2. **R002 / #25** — assignment redelivery/execution ambiguity E2 result and L2 adoption.
 
 #15–#24 are valuable static research inputs, but they are not all release blockers. They only become blocking when a finding is explicitly elevated into a current material UNKNOWN or required production concern.
 
@@ -225,4 +236,6 @@ After #25:
 
 ## 8. Planning consequence
 
-`docs/TASK-DAG-v0.3.md` must remain PRE-FREEZE and must include #25 as a Stage-2 prerequisite. Integration/release work cannot claim the execution-delivery failure semantics are closed until #25 is dispositioned and any activated repair task is complete.
+`docs/TASK-DAG-v0.3.md` remains PRE-FREEZE because #12 and #25 are unresolved. The Task DAG and Task Pack registry may now treat G001/#11 as completed and may remove `scope consistency` as a blocking dependency for tasks whose semantics are already covered by the frozen v0.3 Product authority.
+
+Integration/release work cannot claim the network or execution-delivery failure semantics are closed until #12/#25 are dispositioned and any activated repair tasks are complete.
