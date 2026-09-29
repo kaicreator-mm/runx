@@ -22,7 +22,7 @@
       "risk": "high",
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
-      "l3": "REQUIRED",
+      "l3": "docs/implementation/v0.3/l3/S001_admin-bootstrap.md",
       "model_suitability": "STRONG_CONTRACT_THEN_BOUNDED_BUILDER",
       "dependencies": []
     },
@@ -34,7 +34,7 @@
       "risk": "high",
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
-      "l3": "REQUIRED",
+      "l3": "docs/implementation/v0.3/l3/D001_eip-reconciliation.md",
       "model_suitability": "STRONG_CONTRACT_THEN_BOUNDED_BUILDER",
       "dependencies": []
     },
@@ -46,7 +46,7 @@
       "risk": "high",
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
-      "l3": "RECOMMENDED_COMPACT",
+      "l3": "docs/implementation/v0.3/l3/D002_node-image-durability.md",
       "model_suitability": "LOWER_COST_AFTER_CONTRACT_TESTS_FIXED",
       "dependencies": []
     },
@@ -58,7 +58,7 @@
       "risk": "high",
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
-      "l3": "REQUIRED",
+      "l3": "docs/implementation/v0.3/l3/D003_sqlite-single-active.md",
       "model_suitability": "STRONG_CONTRACT_THEN_BOUNDED_BUILDER",
       "dependencies": []
     },
@@ -70,7 +70,7 @@
       "risk": "medium",
       "review_policy": "recommended",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
-      "l3": "NOT_APPLICABLE",
+      "l3": "docs/implementation/v0.3/l3/W001_woodpecker-adapter.md",
       "model_suitability": "LOWER_COST_PREFERRED",
       "dependencies": []
     },
@@ -94,7 +94,7 @@
       "risk": "medium",
       "review_policy": "recommended",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
-      "l3": "NOT_APPLICABLE",
+      "l3": "docs/implementation/v0.3/l3/V001_validation-harness.md",
       "model_suitability": "LOWER_COST_PREFERRED",
       "dependencies": ["#12/#25 scenario adoption before completion"]
     },
@@ -106,7 +106,7 @@
       "risk": "critical",
       "review_policy": "required",
       "agent_freedom": "F3_ARCHITECTURE_REQUIRED",
-      "l3": "REQUIRED",
+      "l3": "REQUIRED_IF_ACTIVATED",
       "model_suitability": "STRONG_ONLY_FOR_CONTRACT",
       "dependencies": ["#25 result adopted into L2"]
     },
@@ -118,7 +118,7 @@
       "risk": "critical",
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
-      "l3": "REQUIRED",
+      "l3": "REQUIRED_IF_ACTIVATED",
       "model_suitability": "STRONG_SEED_THEN_BOUNDED_BUILDER",
       "dependencies": ["E001 activated and frozen"]
     },
@@ -130,7 +130,7 @@
       "risk": "critical",
       "review_policy": "required",
       "agent_freedom": "F3_ARCHITECTURE_REQUIRED",
-      "l3": "REQUIRED",
+      "l3": "REQUIRED_AFTER_R001_ADOPTION",
       "model_suitability": "STRONG_ONLY_FOR_CONTRACT",
       "dependencies": ["#12 result adopted into L2"]
     },
@@ -142,7 +142,7 @@
       "risk": "critical",
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
-      "l3": "REQUIRED",
+      "l3": "REQUIRED_AFTER_N001_FREEZE",
       "model_suitability": "STRONG_SEED_THEN_LOCAL_OR_BOUNDED_BUILDER",
       "dependencies": ["N001 frozen"]
     },
@@ -154,15 +154,15 @@
       "risk": "critical",
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
-      "l3": "REQUIRED",
+      "l3": "REQUIRED_AFTER_UPSTREAM_CONTRACTS_FREEZE",
       "model_suitability": "STRONG_INTEGRATION_PLAN_THEN_BOUNDED_BUILDER",
       "dependencies": ["S001", "D001", "D002", "D003", "W001", "I001", "V001", "N002", "R002 execution gate closed"]
     }
   ],
   "specialized_work_items": [
     {"id": "G001", "issue": 11, "type": "planning/governance", "status": "DONE", "contract": "docs/PRD-v0.3-SCOPE-AUTHORITY.md"},
-    {"id": "R001", "issue": 12, "type": "research-demo", "status": "OPEN", "contract": "GitHub Issue #12"},
-    {"id": "R002", "issue": 25, "type": "research-demo", "status": "OPEN", "contract": "GitHub Issue #25"},
+    {"id": "R001", "issue": 12, "type": "research-demo", "status": "OPEN_NOT_RUN", "contract": "GitHub Issue #12", "handoff": "research/v0.3-network-hard-gate:docs/research/v0.3/R001-LOCAL-AGENT-PROMPT.md"},
+    {"id": "R002", "issue": 25, "type": "research-demo", "status": "OPEN_NOT_RUN", "contract": "GitHub Issue #25", "handoff": "research/v0.3-assignment-delivery:docs/research/v0.3/R002-LOCAL-AGENT-PROMPT.md"},
     {"id": "VAL001", "type": "validation", "status": "PLANNED", "contract": "materialize after implementation convergence with validation template"},
     {"id": "C001", "type": "release/closure", "status": "PLANNED", "contract": "materialize with closure template after validation authority exists"}
   ],
