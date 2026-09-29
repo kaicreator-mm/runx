@@ -3,267 +3,225 @@
   "version": "v0.3",
   "repository": "kaicreator-mm/runx",
   "integration_target": "version/v0.3.0",
-  "planning_checkpoint": "15ac77e4daf37850a3234aeaf6a63cd0988a8534",
+  "state": "FROZEN_MATERIALIZED",
+  "freeze_commit": "e9af5cef2677c3e9fff93610e790c2c91e9911c1",
+  "frozen_dag": "docs/TASK-DAG-v0.3.md",
   "product_scope": "docs/PRD-v0.3-SCOPE-AUTHORITY.md",
-  "planning_dag": "docs/TASK-DAG-v0.3.md",
-  "stage2_closeout_controller": "docs/implementation/v0.3/STAGE2-CLOSEOUT-CONTROLLER.md",
   "architecture": [
     "docs/L2-ARCHITECTURE-EVIDENCE-v0.3.md",
     "docs/L2-ARCHITECTURE-EVIDENCE-v0.3-RESEARCH-ADDENDUM-2026-09-29.md"
   ],
-  "pinned_standard": "kaicreator-mm/ai-development-standard@88aa35a6ac6ceec859c7c1d9114828873842c0c5",
-  "state": "PRE_FREEZE_R002_ADOPTED_AWAITING_R001_R1_WITH_E001_REVIEW_IN_PARALLEL",
-  "remaining_stage2_blockers": [
-    "#29"
-  ],
-  "parallel_contract_reviews": [
-    "#30"
-  ],
-  "reported_stage2_results": {
+  "stage2": {
+    "status": "CLOSED",
+    "l2_adoption_commit": "5175293a235d65233ac9b6ec32682a5e1e980f01",
     "R001": {
-      "parent_issue": 12,
-      "reported_verdict": "FAIL",
-      "classification": "CURRENT_DEPLOYMENT_GAP+MECHANISM_GAP+POLICY_BINDING_GAP+BUDGET_ENFORCEMENT_GAP",
-      "final_head": "50e303f6fc1266d3c6b6543108029bf89b73bc2d",
-      "final_tree": "b0c6de296ac97dc4f8569532efc81b4953190ded",
-      "prior_review_issue": 28,
-      "prior_review_result": "BLOCKED_INDEPENDENCE_NO_TECHNICAL_REVIEW",
+      "issue": 12,
+      "verdict": "FAIL",
+      "classification": "CURRENT_DEPLOYMENT_AND_MECHANISM_GAP",
+      "research_head": "50e303f6fc1266d3c6b6543108029bf89b73bc2d",
+      "tree": "b0c6de296ac97dc4f8569532efc81b4953190ded",
       "review_issue": 29,
-      "adoption": "PENDING_FRESH_INDEPENDENT_R1"
+      "review_comment": 5894419772,
+      "adoption": "ADOPTED_FAIL"
     },
     "R002": {
-      "parent_issue": 25,
-      "reported_verdict": "FAIL",
+      "issue": 25,
+      "verdict": "FAIL",
       "classification": "NARROW_DELIVERY_DEDUPE",
       "evidence_head": "7890632fa5c2d8567d0b9579dfc9acdb41c116b3",
-      "final_head": "64940447e3a2f69b14be63c72aa9d1bd64004522",
-      "final_tree": "3492136de817f48a56a7240fd1a21162160efef6",
+      "research_head": "64940447e3a2f69b14be63c72aa9d1bd64004522",
+      "tree": "3492136de817f48a56a7240fd1a21162160efef6",
       "review_issue": 27,
       "review_comment": 5893973353,
-      "review_result": "PASS",
-      "adoption": "ADOPTED_FAIL_NARROW_DELIVERY_DEDUPE"
+      "adoption": "ADOPTED_FAIL"
     }
   },
-  "task_packs": [
+  "pinned_standard": "kaicreator-mm/ai-development-standard@88aa35a6ac6ceec859c7c1d9114828873842c0c5",
+  "tasks": [
     {
       "task_id": "S001",
+      "issue": 33,
       "title": "Admin bootstrap fail-closed hardening",
-      "ref": "docs/implementation/v0.3/task-packs/S001_admin-bootstrap.md",
-      "status": "PLANNED",
+      "task_pack": "docs/implementation/v0.3/task-packs/S001_admin-bootstrap.md",
+      "l3": "docs/implementation/v0.3/l3/S001_admin-bootstrap.md",
+      "status": "READY_FOR_JIT_PACK",
       "risk": "high",
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
-      "l3": "docs/implementation/v0.3/l3/S001_admin-bootstrap.md",
       "model_suitability": "STRONG_CONTRACT_THEN_BOUNDED_BUILDER",
       "dependencies": []
     },
     {
       "task_id": "D001",
-      "title": "Break-glass EIP reconciliation",
-      "ref": "docs/implementation/v0.3/task-packs/D001_eip-reconciliation.md",
-      "status": "PLANNED",
+      "issue": 34,
+      "title": "Break-glass EIP restart reconciliation",
+      "task_pack": "docs/implementation/v0.3/task-packs/D001_eip-reconciliation.md",
+      "l3": "docs/implementation/v0.3/l3/D001_eip-reconciliation.md",
+      "status": "READY_FOR_JIT_PACK",
       "risk": "high",
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
-      "l3": "docs/implementation/v0.3/l3/D001_eip-reconciliation.md",
       "model_suitability": "STRONG_CONTRACT_THEN_BOUNDED_BUILDER",
       "dependencies": []
     },
     {
       "task_id": "D002",
+      "issue": 35,
       "title": "NodeImage registry durability",
-      "ref": "docs/implementation/v0.3/task-packs/D002_node-image-durability.md",
-      "status": "PLANNED",
+      "task_pack": "docs/implementation/v0.3/task-packs/D002_node-image-durability.md",
+      "l3": "docs/implementation/v0.3/l3/D002_node-image-durability.md",
+      "status": "READY_FOR_JIT_PACK",
       "risk": "high",
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
-      "l3": "docs/implementation/v0.3/l3/D002_node-image-durability.md",
       "model_suitability": "LOWER_COST_AFTER_CONTRACT_TESTS_FIXED",
       "dependencies": []
     },
     {
       "task_id": "D003",
+      "issue": 36,
       "title": "Single-active SQLite boundary and recovery",
-      "ref": "docs/implementation/v0.3/task-packs/D003_sqlite-single-active.md",
-      "status": "PLANNED",
+      "task_pack": "docs/implementation/v0.3/task-packs/D003_sqlite-single-active.md",
+      "l3": "docs/implementation/v0.3/l3/D003_sqlite-single-active.md",
+      "status": "READY_FOR_JIT_PACK",
       "risk": "high",
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
-      "l3": "docs/implementation/v0.3/l3/D003_sqlite-single-active.md",
       "model_suitability": "STRONG_CONTRACT_THEN_BOUNDED_BUILDER",
       "dependencies": []
     },
     {
       "task_id": "W001",
+      "issue": 37,
       "title": "Woodpecker 3.18 adapter hardening",
-      "ref": "docs/implementation/v0.3/task-packs/W001_woodpecker-adapter.md",
-      "status": "PLANNED",
+      "task_pack": "docs/implementation/v0.3/task-packs/W001_woodpecker-adapter.md",
+      "l3": "docs/implementation/v0.3/l3/W001_woodpecker-adapter.md",
+      "status": "READY_FOR_JIT_PACK",
       "risk": "medium",
       "review_policy": "recommended",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
-      "l3": "docs/implementation/v0.3/l3/W001_woodpecker-adapter.md",
       "model_suitability": "LOWER_COST_PREFERRED",
       "dependencies": []
     },
     {
       "task_id": "I001",
+      "issue": 38,
       "title": "Reproducible Alpine worker image",
-      "ref": "docs/implementation/v0.3/task-packs/I001_worker-image.md",
-      "status": "PLANNED",
-      "risk": "high",
-      "review_policy": "recommended",
-      "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
+      "task_pack": "docs/implementation/v0.3/task-packs/I001_worker-image.md",
       "l3": "docs/implementation/v0.3/l3/I001_worker-image.md",
+      "status": "READY_FOR_JIT_PACK",
+      "risk": "high",
+      "review_policy": "recommended_or_required_if_release_behavior_changes",
+      "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
       "model_suitability": "LOCAL_OR_LOWER_COST_FOR_MECHANICS",
       "dependencies": []
     },
     {
       "task_id": "V001",
-      "title": "Failure-focused validation harness",
-      "ref": "docs/implementation/v0.3/task-packs/V001_validation-harness.md",
-      "status": "PLANNED_R002_ORACLE_ADOPTED",
+      "issue": 39,
+      "title": "Failure-focused validation harness and evidence schemas",
+      "task_pack": "docs/implementation/v0.3/task-packs/V001_validation-harness.md",
+      "l3": "docs/implementation/v0.3/l3/V001_validation-harness.md",
+      "status": "READY_FOR_JIT_PACK",
       "risk": "medium",
       "review_policy": "recommended",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
-      "l3": "docs/implementation/v0.3/l3/V001_validation-harness.md",
       "model_suitability": "LOWER_COST_PREFERRED",
-      "dependencies": [
-        "#12/#29 network scenario adoption before completion"
-      ]
+      "dependencies": ["R001_ADOPTED", "R002_ADOPTED"]
     },
     {
       "task_id": "E001",
-      "title": "Execution-delivery / fencing contract",
-      "ref": "docs/implementation/v0.3/task-packs/E001_execution-delivery-contract.md",
-      "status": "CONTRACT_CANDIDATE_AWAITING_REVIEW_#30",
+      "issue": 40,
+      "title": "Narrow assignment delivery/deduplication contract",
+      "task_pack": "docs/implementation/v0.3/task-packs/E001_execution-delivery-contract.md",
+      "l3": "docs/implementation/v0.3/l3/E001_execution-delivery-contract.md",
+      "contract": "docs/implementation/v0.3/contracts/E001-assignment-delivery-contract.md",
+      "contract_blob": "bbeca1b970e9eaed55887fd3b0eed69aa7d9c9c1",
+      "review_issue": 31,
+      "status": "BLOCKED_ON_REVIEW_31",
       "risk": "critical",
       "review_policy": "required",
       "agent_freedom": "F3_ARCHITECTURE_REQUIRED",
-      "l3": "docs/implementation/v0.3/l3/E001_execution-delivery-contract.md",
-      "contract_ref": "docs/implementation/v0.3/contracts/E001-assignment-delivery-contract.md",
-      "contract_blob": "bbeca1b970e9eaed55887fd3b0eed69aa7d9c9c1",
-      "review_issue": 30,
       "model_suitability": "STRONG_ONLY_FOR_CONTRACT",
-      "dependencies": [
-        "R002/#25 adopted through #27 PASS"
-      ]
+      "dependencies": ["R002_ADOPTED"]
     },
     {
       "task_id": "E002",
-      "title": "Execution-delivery / fencing repair",
-      "ref": "docs/implementation/v0.3/task-packs/E002_execution-delivery-repair.md",
-      "status": "BLOCKED_ON_E001_REVIEW",
+      "issue": 42,
+      "title": "Assignment delivery deduplication repair",
+      "task_pack": "docs/implementation/v0.3/task-packs/E002_execution-delivery-repair.md",
+      "l3": "JIT_AFTER_E001_FREEZE",
+      "status": "BLOCKED_ON_E001_FREEZE",
       "risk": "critical",
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
-      "l3": "REQUIRED_AFTER_E001_FREEZE",
       "model_suitability": "STRONG_SEED_THEN_BOUNDED_BUILDER",
-      "dependencies": [
-        "#30 FINAL=PASS and E001 contract frozen"
-      ]
+      "dependencies": [40, 31]
     },
     {
       "task_id": "N001",
-      "title": "Network enforcement contract and evidence model",
-      "ref": "docs/implementation/v0.3/task-packs/N001_network-contract.md",
-      "status": "PENDING_R001_R1_ADOPTION_REVIEW",
+      "issue": 41,
+      "title": "Network enforcement/readiness/evidence contract",
+      "task_pack": "docs/implementation/v0.3/task-packs/N001_network-contract.md",
+      "l3": "docs/implementation/v0.3/l3/N001_network-contract.md",
+      "contract": "docs/implementation/v0.3/contracts/N001-network-enforcement-contract.md",
+      "contract_blob": "0a90eadfa47d6c4121e8fde7e3ef583a9bdb9403",
+      "review_issue": 32,
+      "status": "BLOCKED_ON_REVIEW_32",
       "risk": "critical",
       "review_policy": "required",
       "agent_freedom": "F3_ARCHITECTURE_REQUIRED",
-      "l3": "REQUIRED_AFTER_R001_ADOPTION",
       "model_suitability": "STRONG_ONLY_FOR_CONTRACT",
-      "dependencies": [
-        "#29 FINAL=PASS and #12 result adopted into L2"
-      ]
+      "dependencies": ["R001_ADOPTED"]
     },
     {
       "task_id": "N002",
+      "issue": 43,
       "title": "Real network enforcement implementation",
-      "ref": "docs/implementation/v0.3/task-packs/N002_network-enforcement.md",
-      "status": "BLOCKED_ON_N001",
+      "task_pack": "docs/implementation/v0.3/task-packs/N002_network-enforcement.md",
+      "l3": "JIT_AFTER_N001_FREEZE",
+      "status": "BLOCKED_ON_N001_FREEZE",
       "risk": "critical",
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
-      "l3": "REQUIRED_AFTER_N001_FREEZE",
       "model_suitability": "STRONG_SEED_THEN_LOCAL_OR_BOUNDED_BUILDER",
-      "dependencies": [
-        "N001 frozen"
-      ]
+      "dependencies": [41, 32]
     },
     {
       "task_id": "INT001",
-      "title": "Production convergence",
-      "ref": "docs/implementation/v0.3/task-packs/INT001_integration.md",
-      "status": "BLOCKED",
+      "issue": 44,
+      "title": "Production wiring/config/migrations convergence",
+      "task_pack": "docs/implementation/v0.3/task-packs/INT001_integration.md",
+      "l3": "JIT_AFTER_UPSTREAM_ACCEPTANCE",
+      "status": "BLOCKED_ON_UPSTREAM_TASKS",
       "risk": "critical",
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
-      "l3": "REQUIRED_AFTER_UPSTREAM_CONTRACTS_FREEZE",
       "model_suitability": "STRONG_INTEGRATION_PLAN_THEN_BOUNDED_BUILDER",
-      "dependencies": [
-        "S001",
-        "D001",
-        "D002",
-        "D003",
-        "W001",
-        "I001",
-        "V001",
-        "N002",
-        "E002 if activated"
-      ]
-    }
-  ],
-  "specialized_work_items": [
-    {
-      "id": "G001",
-      "issue": 11,
-      "type": "planning/governance",
-      "status": "DONE",
-      "contract": "docs/PRD-v0.3-SCOPE-AUTHORITY.md"
+      "dependencies": [33,34,35,36,37,38,39,42,43]
     },
     {
-      "id": "R001",
-      "issue": 12,
-      "type": "research-demo",
-      "status": "EXECUTED_AWAITING_FRESH_R1",
-      "reported_verdict": "FAIL",
-      "final_head": "50e303f6fc1266d3c6b6543108029bf89b73bc2d",
-      "final_tree": "b0c6de296ac97dc4f8569532efc81b4953190ded",
-      "prior_review_issue": 28,
-      "prior_review_result": "BLOCKED_INDEPENDENCE_NO_TECHNICAL_REVIEW",
-      "review_issue": 29,
-      "contract": "GitHub Issue #12",
-      "report": "research/v0.3-network-hard-gate:docs/research/v0.3/R001-network-hard-gate-report.md"
-    },
-    {
-      "id": "R002",
-      "issue": 25,
-      "type": "research-demo",
-      "status": "DONE_ADOPTED_FAIL",
-      "reported_verdict": "FAIL",
-      "classification": "NARROW_DELIVERY_DEDUPE",
-      "evidence_head": "7890632fa5c2d8567d0b9579dfc9acdb41c116b3",
-      "final_head": "64940447e3a2f69b14be63c72aa9d1bd64004522",
-      "final_tree": "3492136de817f48a56a7240fd1a21162160efef6",
-      "review_issue": 27,
-      "review_comment": 5893973353,
-      "l2_adoption_commit": "d6cca360159103eab720bd2da51f307ea69ab5cd",
-      "contract": "GitHub Issue #25",
-      "report": "research/v0.3-assignment-delivery:docs/research/v0.3/R002-assignment-redelivery-report.md"
-    },
-    {
-      "id": "VAL001",
+      "task_id": "VAL001",
+      "issue": 45,
       "type": "validation",
-      "status": "PLANNED",
-      "contract": "materialize after implementation convergence with validation template"
+      "status": "BLOCKED_ON_INT001",
+      "dependencies": [44]
     },
     {
-      "id": "C001",
-      "type": "release/closure",
-      "status": "PLANNED",
-      "contract": "materialize with closure template after validation authority exists"
+      "task_id": "C001",
+      "issue": 46,
+      "type": "closure",
+      "status": "BLOCKED_ON_VAL001_AND_REQUIRED_REVIEWS",
+      "dependencies": [45]
     }
   ],
-  "materialization_rule": "Final implementation Task Issue materialization waits for #29 independent R001 adoption, final L2 update and Task DAG freeze. E001 contract review #30 may complete in parallel; E002 remains blocked until #30 PASS and final materialization/READY admission.",
-  "execution_pack_rule": "No exact-base production Execution Pack or long-lived implementation branch until a materialized implementation Task becomes READY; generate/bind JIT from the then-current integration SHA."
+  "native_issue_dependencies": "NOT_ENCODED_CAPABILITY_UNAVAILABLE_OR_NOT_LOADED",
+  "jit_rule": "Only tasks with status READY_FOR_JIT_PACK may receive a fresh branch from the then-current integration SHA and an exact-base Execution Pack. Blocked tasks remain Issue-level planning objects.",
+  "execution_pack_required_files": [
+    "EXECUTION_CONTRACT.md",
+    "TEST_MATRIX.yaml",
+    "FAILURE_MATRIX.yaml",
+    "IMPLEMENTATION_MAP.md",
+    "REVIEW_CHECKLIST.md"
+  ]
 }
