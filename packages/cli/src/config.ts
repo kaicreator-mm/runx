@@ -85,9 +85,11 @@ export const CliWoodpeckerSchema = z.object({
   agentResources: z
     .object({
       cpu: z.number().int().min(1).nullish(),
-      memoryGib: z.number().positive().nullish(),
+      memory_gib: z.number().positive().nullish(),
     })
     .nullish(),
+  /** Extra env for agent containers (e.g. WOODPECKER_LABELS for queue routing). */
+  env: z.record(z.string(), z.string()).nullish(),
 });
 export type CliWoodpecker = z.infer<typeof CliWoodpeckerSchema>;
 
@@ -124,6 +126,13 @@ export const CliSshSchema = z.object({
 });
 export type CliSsh = z.infer<typeof CliSshSchema>;
 
+/** Worker network topology passthrough (§10.1); see control-plane NetworkTopologySchema. */
+export const CliNetworkSchema = z.object({
+  /** Outbound-only public IPs on elastic workers (no egress NAT deployment). */
+  publicIp: z.boolean().default(false),
+});
+export type CliNetwork = z.infer<typeof CliNetworkSchema>;
+
 export const CliConfigSchema = z.object({
   deployment: z.string().min(1).default("dev"),
   homeRegion: z.string().min(1).default("fake-east"),
@@ -138,6 +147,7 @@ export const CliConfigSchema = z.object({
   nodeImages: z.array(NodeImageRevisionSchema).default([]),
   activeNodeImageRevision: z.string().nullish(),
   woodpecker: CliWoodpeckerSchema.nullish(),
+  network: CliNetworkSchema.prefault({}),
   verify: CliVerifySchema.prefault({}),
   tuning: CliTuningSchema.prefault({}),
   /** Break-glass SSH: instances bind this keypair at creation (§10.1). */
@@ -223,6 +233,11 @@ export function envOverrides(env: Record<string, string | undefined>): Record<st
   if (env.ECF_WOODPECKER_TOKEN) woodpecker.token = env.ECF_WOODPECKER_TOKEN;
   if (env.ECF_WOODPECKER_AGENT_IMAGE) woodpecker.agentImage = env.ECF_WOODPECKER_AGENT_IMAGE;
   if (Object.keys(woodpecker).length > 0) out.woodpecker = woodpecker;
+
+  if (env.ECF_PUBLIC_WORKERS !== undefined) {
+    const b = envBool(env.ECF_PUBLIC_WORKERS);
+    if (b !== undefined) out.network = { publicIp: b };
+  }
 
   return out;
 }

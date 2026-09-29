@@ -19,9 +19,10 @@ import { buildSystem, hasAliyunCredentials, hasTencentCredentials } from "../com
 import type { System } from "../compose.ts";
 import { createLocalNodeManager } from "../local-nodes.ts";
 import { createCiScaler } from "../ci-scaler.ts";
-import { createNodeImageAdmin } from "../node-images.ts";
+import { createNodeImageAdmin, httpRegistryClient, localRegistryClient } from "../node-images.ts";
 import { createSshAccess } from "../ssh-access.ts";
 import { createMarketPoller } from "../market-poller.ts";
+import { createWebSsh, createInstanceProbe } from "../web-ssh.ts";
 import { SshKeyRegistry, createSshKeyState, parseEnvKeys } from "../ssh-keys.ts";
 import { runE2e } from "../e2e.ts";
 import type { CommandContext } from "../context.ts";
@@ -85,9 +86,14 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
     runtime.embedded = true;
     runtime.providers = system.providers.map((p) => ({ name: p.name, real: p.name !== "fake" }));
     runtime.localNodes = createLocalNodeManager(system, controlPlaneUrl);
-    runtime.nodeImages = createNodeImageAdmin(system, (msg) => ctx.stdout(msg));
+    runtime.nodeImages = createNodeImageAdmin(
+      { registry: localRegistryClient(system.cp.nodeImages), getProvider: (n) => system?.registry.get(n) },
+      (msg) => ctx.stdout(msg),
+    );
     runtime.sshAccess = createSshAccess(system);
     runtime.marketPoller = createMarketPoller(system, (msg) => ctx.stdout(msg));
+    runtime.webSsh = createWebSsh((n) => system?.registry.get(n), (msg) => ctx.stdout(msg));
+    runtime.instanceProbe = createInstanceProbe((n) => system?.registry.get(n));
     runtime.selfTest = async () => {
       const result = await runE2e({ log: (msg) => ctx.stdout(msg) });
       return { pass: result.pass, checks: result.checks };
@@ -102,6 +108,29 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
       ctx.stdout("[ecf]   note: no cloud credentials in env — elastic overflow is SIMULATED (fixed-pool jobs still run for real).");
       ctx.stdout("[ecf]         set ALIBABA_CLOUD_ACCESS_KEY_ID/SECRET or TENCENT_CLOUD_ACCESS_KEY_ID/SECRET for real clouds.");
     }
+  } else {
+    // Standalone mode (production): the CP runs as its own process, but cloud
+    // capabilities (image baking, market polling, break-glass SSH) only need
+    // the PROVIDERS — not the CP. Build the system WITHOUT starting the CP and
+    // inject those handles so 镜像/报价 pages work outside --dev too.
+    system = buildSystem(config, {
+      env: ctx.env,
+      warn: (msg) => ctx.stderr(`[ecf] warning: ${msg}`),
+      sshKeyState: keyState,
+    });
+    if (system.providers.length > 0) {
+      runtime.providers = system.providers.map((p) => ({ name: p.name, real: p.name !== "fake" }));
+      runtime.nodeImages = createNodeImageAdmin(
+        { registry: httpRegistryClient(controlPlaneUrl, cpAdminToken), getProvider: (n) => system?.registry.get(n) },
+        (msg) => ctx.stdout(msg),
+      );
+      runtime.sshAccess = createSshAccess(system);
+      runtime.marketPoller = createMarketPoller(system, (msg) => ctx.stdout(msg));
+      runtime.webSsh = createWebSsh((n) => system?.registry.get(n), (msg) => ctx.stdout(msg));
+      runtime.instanceProbe = createInstanceProbe((n) => system?.registry.get(n));
+      ctx.stdout(`[ecf] cloud capabilities injected (providers: ${system.providers.map((p) => p.name).join(", ")})`);
+    }
+    ctx.stdout(`[ecf] control plane: ${controlPlaneUrl} (external)`);
   }
 
   const { app, store } = createAdminServer(

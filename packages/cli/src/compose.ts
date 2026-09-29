@@ -212,6 +212,9 @@ export function controlPlaneConfig(config: CliConfig): Record<string, unknown> {
     },
     nodeImages: config.nodeImages,
     activeNodeImageRevision: config.activeNodeImageRevision ?? null,
+    network: {
+      publicIp: config.network.publicIp,
+    },
   };
   const t = config.tuning;
   if (t.intervals) raw.intervals = t.intervals;

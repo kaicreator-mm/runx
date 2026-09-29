@@ -64,10 +64,11 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
   if (wp?.idleTimeoutSeconds != null) scalerConfig.idleTimeoutSeconds = wp.idleTimeoutSeconds;
   if (wp?.leaseTtlSeconds != null) scalerConfig.leaseTtlSeconds = wp.leaseTtlSeconds;
   if (wp?.scaleIntervalMs != null) scalerConfig.scaleIntervalMs = wp.scaleIntervalMs;
-  if (wp?.agentResources?.cpu != null || wp?.agentResources?.memoryGib != null) {
+  if (wp?.env != null && Object.keys(wp.env).length > 0) scalerConfig.env = wp.env;
+  if (wp?.agentResources?.cpu != null || wp?.agentResources?.memory_gib != null) {
     scalerConfig.agentResources = {
       ...(wp.agentResources.cpu != null ? { cpu: wp.agentResources.cpu } : {}),
-      ...(wp.agentResources.memoryGib != null ? { memoryGib: wp.agentResources.memoryGib } : {}),
+      ...(wp.agentResources.memory_gib != null ? { memoryGib: wp.agentResources.memory_gib } : {}),
     };
   }
   if (values.interval !== undefined) {
@@ -82,7 +83,10 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
 
   const scaler = new AutoScaler({
     woodpecker: new HttpWoodpeckerClient(serverUrl, wpToken),
-    leases: new HttpEcfLeaseClient(cpUrl, adminToken),
+    // A cold acquire (offers + stock + network + RunInstances) routinely
+    // exceeds 10s — the default would spuriously time out while the CP
+    // completes the lease server-side (live-observed in ap-southeast-1).
+    leases: new HttpEcfLeaseClient(cpUrl, adminToken, undefined, { timeoutMs: 90_000 }),
     config: scalerConfig,
     auditSink,
   });
