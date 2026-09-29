@@ -578,9 +578,14 @@ export function createSdkClientFactory(options: SdkClientFactoryOptions = {}): A
     };
     const endpoint = options.endpointFor?.(region) ?? `ecs.${region}.aliyuncs.com`;
     if (endpoint) config.endpoint = endpoint;
+    // The VPC product has its own endpoints — sending vpc API calls (e.g.
+    // CreateVSwitch, 2016-04-28) to an ecs.<region> endpoint fails with
+    // `InvalidVersion: Specified parameter Version is not valid` (observed
+    // live in ap-southeast-1 when provisionNetwork auto-created a vSwitch).
+    const vpcConfig: Record<string, unknown> = { ...config, endpoint: `vpc.${region}.aliyuncs.com` };
     return {
       ecs: wrapEcsClient(new loaded.ecsCtor(config), loaded.ecsModels),
-      vpc: wrapVpcClient(new loaded.vpcCtor(config), loaded.vpcModels),
+      vpc: wrapVpcClient(new loaded.vpcCtor(vpcConfig), loaded.vpcModels),
     };
   };
 }
@@ -728,7 +733,9 @@ export function wrapEcsClient(sdk: SdkClient, models: SdkModels): EcsClientLike 
             amount: p.amount,
             clientToken: p.clientToken,
             dryRun: p.dryRun,
-            userData: p.userData,
+            // Aliyun requires Base64 here; internally user_data is plain text
+            // (InvalidUserData.Base64FormatInvalid observed live when raw).
+            userData: p.userData ? Buffer.from(p.userData, "utf8").toString("base64") : undefined,
             tag: p.tags.map((t) => ({ key: t.key, value: t.value })),
           }),
         ),

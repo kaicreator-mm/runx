@@ -52,7 +52,7 @@ export function zparse<T>(schema: z.ZodType<T>, raw: unknown, what: string): T {
 }
 
 export interface RequestOptions {
-  method?: "GET" | "POST";
+  method?: "GET" | "POST" | "DELETE";
   /** JSON body; serialized when present. */
   body?: unknown;
   timeoutMs?: number;

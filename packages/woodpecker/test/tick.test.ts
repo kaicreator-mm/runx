@@ -205,6 +205,56 @@ describe("AutoScaler.tick — release path", () => {
     expect(ecf.allLeases().find((l) => l.lease_id === "l-new")?.state).toBe("Active");
   });
 
+  it("deletes the woodpecker agent record together with the released lease", async () => {
+    const { wp, ecf, scaler } = setup();
+    wp.addAgent({ id: 77, name: "a-old", lastContactUnix: NOW / 1000 - 1 });
+    ecf.seedLease(seeded("l-old", { idle_since: iso(600_000), agent_name: "a-old" }));
+    wp.setQueue({ pending: 0, running: 0 });
+
+    const entry = await scaler.tick();
+
+    expect(ecf.releaseCalls).toHaveLength(1);
+    expect(wp.calls.find((c) => c.method === "deleteAgent")?.args).toEqual([77]);
+    expect((await wp.listAgents()).some((a) => a.id === 77)).toBe(false);
+    expect(entry.reasons.some((r) => r.includes("deleted woodpecker agent record a-old (#77)"))).toBe(true);
+  });
+
+  it("rolls back the created agent record when the acquire fails with no lease", async () => {
+    const { wp, ecf, scaler } = setup();
+    wp.setQueue({ pending: 1, running: 0 });
+    ecf.acquireAgentLease = async (req) => {
+      ecf.acquireCalls.push(req); // record the attempt, but create no lease
+      throw new EcfError("no_capacity", "no elastic capacity");
+    };
+
+    const entry = await scaler.tick();
+
+    expect(wp.calls.filter((c) => c.method === "createAgent")).toHaveLength(1);
+    expect(ecf.acquireCalls).toHaveLength(1);
+    const del = wp.calls.find((c) => c.method === "deleteAgent");
+    expect(del?.args?.[0]).toBe(1); // the id createAgent assigned
+    expect(await wp.listAgents()).toHaveLength(0);
+    expect(entry.reasons.some((r) => r.includes("rolled back woodpecker agent record"))).toBe(true);
+  });
+
+  it("keeps the agent record when the acquire errors but a live lease exists (timeout race)", async () => {
+    const { wp, ecf, scaler } = setup();
+    wp.setQueue({ pending: 1, running: 0 });
+    ecf.acquireAgentLease = async (req) => {
+      // Simulate a client timeout: the call throws, but the CP completed the
+      // write-ahead lease server-side — it shows up in listAgentLeases.
+      const { lease_id } = await FakeEcfLeaseClient.prototype.acquireAgentLease.call(ecf, req);
+      void lease_id;
+      throw new EcfError("provider_error", "request timed out");
+    };
+
+    const entry = await scaler.tick();
+
+    expect(wp.calls.find((c) => c.method === "deleteAgent")).toBeUndefined();
+    expect((await wp.listAgents()).length).toBeGreaterThan(0);
+    expect(entry.reasons.some((r) => r.includes("live lease exists despite acquire error"))).toBe(true);
+  });
+
   it("never releases busy leases (workflow just ran / server still working), even with surplus", async () => {
     const { wp, ecf, scaler } = setup();
     // connected + worked 5s ago → idle window not elapsed → protected

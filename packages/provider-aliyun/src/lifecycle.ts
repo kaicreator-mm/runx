@@ -21,7 +21,6 @@ import {
   isManagedBy,
   leaseAcquireToken,
   managedLabels,
-  nowIso,
   ObserveResultSchema,
   ReleaseResultSchema,
   RenewResultSchema,
@@ -78,6 +77,15 @@ const STATUS_MAP: Record<string, ObserveResult["status"]> = {
   Stopping: "stopped",
   Stopped: "stopped",
 };
+
+/**
+ * Aliyun VPC instances briefly pass through "Stopped" while booting
+ * (live-observed 2026-09-27, ap-southeast-1: Pending → Stopped → Starting →
+ * Running within ~8s of RunInstances). A Stopped verdict inside this window
+ * is that transient phase, not a dead instance — report "starting" so the
+ * observe loop does not mark a freshly acquired lease Lost.
+ */
+const BOOT_STOPPED_GRACE_MS = 10 * 60_000;
 
 function instanceNameFor(spec: LaunchSpec): string {
   const clean = spec.purpose.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 60);
@@ -240,7 +248,7 @@ export class AliyunLifecycle {
       clientToken,
       dryRun: false,
       tags: toTagItems(labels),
-      // Callers must pass Base64-encoded user data (Aliyun API requirement).
+      // Plain-text user_data; the client Base64-encodes for the Aliyun API.
       userData: spec.user_data ?? undefined,
     };
 
@@ -336,7 +344,8 @@ export class AliyunLifecycle {
   // -------------------------------------------------------------------------
 
   async observe(lease: ComputeLease): Promise<ObserveResult> {
-    const observedAt = nowIso();
+    // Second-precision ISO from the injected clock (tests fix time).
+    const observedAt = this.now().toISOString().replace(/\.\d{3}Z$/, "Z");
     if (!lease.resource_id) {
       return ObserveResultSchema.parse({ status: "not_found", observed_at: observedAt, message: "lease has no resource_id" });
     }
@@ -365,6 +374,14 @@ export class AliyunLifecycle {
       : (STATUS_MAP[instance.status ?? ""] ?? "unknown");
     let interruptAt: string | null = null;
     let message: string | null = recycling ? "OperationLocks: Recycling" : null;
+
+    if (!recycling && status === "stopped") {
+      const createdAtMs = Date.parse(lease.created_at);
+      if (Number.isFinite(createdAtMs) && Date.parse(observedAt) - createdAtMs < BOOT_STOPPED_GRACE_MS) {
+        status = "starting";
+        message = "transient Stopped inside the boot window (Aliyun boot lifecycle)";
+      }
+    }
 
     // Best-effort: system events announce the reclamation time (~5 min notice,
     // docs/05-aliyun.md). Never fail observe because the event query failed.

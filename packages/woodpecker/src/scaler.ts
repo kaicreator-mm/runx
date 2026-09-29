@@ -434,9 +434,11 @@ export class AutoScaler {
       // Agent token: POST /api/agents when supported, else the pre-provisioned
       // pool (§14 fallback for Woodpecker versions without agent creation).
       let token: string;
+      let createdAgentId: number | undefined;
       try {
         const created = await this.woodpecker.createAgent(agentName);
         token = created.token;
+        createdAgentId = created.id;
       } catch (err) {
         if (!(err instanceof EcfError) || err.code !== "not_found") {
           skipped.push({ idempotency_key: key, agent_name: agentName, reason: `createAgent failed: ${errorMessage(err)}` });
@@ -488,6 +490,37 @@ export class AutoScaler {
         acquired.push({ lease_id, idempotency_key: key, agent_name: agentName });
         reasons.push(`acquired lease ${lease_id} for agent ${agentName} (key ${key})`);
       } catch (err) {
+        // Roll the just-created agent record back so retry loops (one fresh
+        // agent per failed acquire attempt) do not accumulate never-contacted
+        // orphans in the Woodpecker agent list — BUT only when no live lease
+        // carries this agent. A client timeout does not mean the CP failed:
+        // the acquire can complete server-side, and deleting the token would
+        // orphan the booted VM (live-observed: agent auth "individual agent
+        // not found by token" → restart loop → stuck pending workflow).
+        if (createdAgentId !== undefined) {
+          let liveLease = false;
+          try {
+            liveLease = (await this.leases.listAgentLeases("woodpecker")).some(
+              (l) => l.agent_name === agentName && l.state !== "Released" && l.state !== "Failed" && l.state !== "Lost",
+            );
+          } catch {
+            // listing failed: prefer NOT deleting (safer for the live VM)
+            liveLease = true;
+          }
+          if (!liveLease) {
+            const rolled = await this.woodpecker
+              .deleteAgent(createdAgentId)
+              .then(() => true)
+              .catch(() => false);
+            reasons.push(
+              rolled
+                ? `rolled back woodpecker agent record ${agentName} (#${createdAgentId}) after failed acquire`
+                : `WARNING: could not roll back woodpecker agent record ${agentName} (#${createdAgentId})`,
+            );
+          } else {
+            reasons.push(`kept woodpecker agent record ${agentName} (#${createdAgentId}) — live lease exists despite acquire error`);
+          }
+        }
         skipped.push({ idempotency_key: key, agent_name: agentName, reason: `acquire failed: ${errorMessage(err)}` });
       }
     }
@@ -499,6 +532,23 @@ export class AutoScaler {
         released.push({ lease_id: leaseId, reason });
         for (const [key, entry] of [...this.inFlight]) {
           if (entry.leaseId === leaseId) this.inFlight.delete(key);
+        }
+        // The lease is gone — the server-side agent record for it is now an
+        // orphan (the VM is terminating); delete it so the agent list reflects
+        // only live leases. Matched by name, so this also works after a scaler
+        // restart. Best-effort.
+        const agentName = leases.find((l) => l.lease_id === leaseId)?.agent_name ?? null;
+        const wpAgent = agentName != null ? wpAgents.find((a) => a.name === agentName) : undefined;
+        if (wpAgent) {
+          const deleted = await this.woodpecker
+            .deleteAgent(wpAgent.id)
+            .then(() => true)
+            .catch(() => false);
+          reasons.push(
+            deleted
+              ? `deleted woodpecker agent record ${wpAgent.name} (#${wpAgent.id}) with lease ${leaseId}`
+              : `WARNING: could not delete woodpecker agent record ${wpAgent.name} (#${wpAgent.id})`,
+          );
         }
       } catch (err) {
         skipped.push({ lease_id: leaseId, reason: `release failed: ${errorMessage(err)}` });

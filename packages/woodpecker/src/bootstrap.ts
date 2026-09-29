@@ -124,6 +124,19 @@ export function renderUserData(spec: BootstrapSpec): string {
   const envFlags = envAssignments(spec)
     .map((flag) => `  ${flag}`)
     .join(" \\\n");
+  // systemd EnvironmentFile form (host-agent path on baked images).
+  const envFile = Object.entries({
+    WOODPECKER_SERVER: spec.woodpecker_server,
+    WOODPECKER_AGENT_SECRET: spec.agent_token,
+    WOODPECKER_AGENT_TOKEN: spec.agent_token,
+    WOODPECKER_HOSTNAME: spec.agent_name,
+    WOODPECKER_MAX_WORKFLOWS: "1",
+    WOODPECKER_BACKEND: "docker",
+    ECF_EGRESS_CLASS: spec.egress_class,
+    ...spec.env,
+  })
+    .map(([k, v]) => (/^[A-Za-z0-9_.:@\/-]*$/.test(v) ? `${k}=${v}` : `${k}="${v.replace(/"/g, '\\"')}"`))
+    .join("\n");
   const lines: string[] = [
     "#!/bin/bash",
     "# ECF woodpecker-agent bootstrap — cloud-init user-data for elastic VMs (§14, §21 M7).",
@@ -157,16 +170,29 @@ export function renderUserData(spec: BootstrapSpec): string {
       `SSH_PORT=${spec.ssh_port}`,
       "install -d /etc/ssh/sshd_config.d",
       'printf "Port %s\\n" "$SSH_PORT" > /etc/ssh/sshd_config.d/99-ecf-ssh.conf',
-      "systemctl restart ssh 2>/dev/null || systemctl restart sshd 2>/dev/null || service ssh restart || true",
+      // Ubuntu 24.04 ssh.socket activation: restart the socket too, or sshd
+      // keeps listening on 22 despite the Port override (live-observed).
+      "systemctl restart ssh.socket 2>/dev/null || true",
+      "systemctl restart ssh 2>/dev/null || systemctl restart sshd 2>/dev/null || service ssh restart || rc-service sshd restart 2>/dev/null || true",
     );
   }
   lines.push(
     "",
-    "# Agent logs to stdout/stderr (console); the runtime log driver persists them.",
-    `"$RUNTIME" run -d --name ${shQuote(spec.agent_name)} \\`,
-    "  --restart on-failure \\",
+    "if [ -x /usr/local/bin/woodpecker-agent ] && (systemctl cat ecf-woodpecker-agent >/dev/null 2>&1 || [ -f /etc/init.d/ecf-woodpecker-agent ]); then",
+    "  # Baked image: agent as a HOST service (systemd or OpenRC/Alpine);",
+    "  # docker only runs steps.",
+    "  install -d -m 700 /etc/ecf-agent",
+    "  cat > /etc/ecf-agent/env <<'ECF_ENV_EOF'",
+    envFile,
+    "ECF_ENV_EOF",
+    "  systemctl restart ecf-woodpecker-agent 2>/dev/null || rc-service ecf-woodpecker-agent restart",
+    "else",
+    "  # Public base image: agent in a container (logs to console).",
+    `  "$RUNTIME" run -d --name ${shQuote(spec.agent_name)} \\`,
+    "    --restart on-failure \\",
     `${envFlags} \\`,
-    '  "$IMAGE"',
+    '    "$IMAGE"',
+    "fi",
     "",
   );
   return lines.join("\n");

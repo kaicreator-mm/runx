@@ -148,6 +148,12 @@ export interface WoodpeckerClient {
    * support agent creation — callers fall back to pre-provisioned tokens (§14).
    */
   createAgent(name: string): Promise<CreatedAgent>;
+  /**
+   * DELETE /api/agents/:id — removes the server-side agent record when its
+   * lease is released (or the acquire that created it failed), so retry loops
+   * do not accumulate never-contacted orphan records. Best-effort by callers.
+   */
+  deleteAgent(id: number): Promise<void>;
 }
 
 // ---------------------------------------------------------------------------
@@ -202,6 +208,15 @@ export class HttpWoodpeckerClient implements WoodpeckerClient {
       api: "woodpecker",
     });
   }
+
+  deleteAgent(id: number): Promise<void> {
+    // 204 No Content; a JSON body is not expected — treat any 2xx as void.
+    return requestJson(this.fetchImpl, this.baseUrl, `/api/agents/${id}`, this.token, () => undefined, {
+      method: "DELETE",
+      ...this.opts,
+      api: "woodpecker",
+    });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -219,7 +234,7 @@ export class FakeWoodpeckerClient implements WoodpeckerClient {
   createAgentUnsupported = false;
   /** Deterministic token factory; override for special tests. */
   tokenForName: (name: string) => string = (name) => `fake-token-${name}`;
-  readonly calls: { method: "getQueueInfo" | "listAgents" | "createAgent"; args?: unknown[] }[] = [];
+  readonly calls: { method: "getQueueInfo" | "listAgents" | "createAgent" | "deleteAgent"; args?: unknown[] }[] = [];
 
   private queueRaw: unknown = { pending: 0, running: 0, waiting_on_deps: 0 };
   private agentList: WpAgent[] = [];
@@ -272,6 +287,12 @@ export class FakeWoodpeckerClient implements WoodpeckerClient {
     const id = this.nextAgentId++;
     this.agentList.push({ id, name });
     return { id, token: this.tokenForName(name) };
+  }
+
+  async deleteAgent(id: number): Promise<void> {
+    this.calls.push({ method: "deleteAgent", args: [id] });
+    const i = this.agentList.findIndex((a) => a.id === id);
+    if (i >= 0) this.agentList.splice(i, 1);
   }
 }
 

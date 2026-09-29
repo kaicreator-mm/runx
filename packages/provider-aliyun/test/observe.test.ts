@@ -39,10 +39,26 @@ describe("observe", () => {
     ["Stopping", "stopped"],
     ["Stopped", "stopped"],
     ["SomethingNew", "unknown"],
-  ])("maps ECS status %s → %s", async (ecsStatus, expected) => {
+  ])("maps ECS status %s → %s (mature lease)", async (ecsStatus, expected) => {
     const env = observeEnv(makeInstance({ status: ecsStatus }));
-    const result = await env.provider.observe(makeLease());
+    // Mature lease: created an hour before the fixed test clock, so the
+    // boot-window Stopped grace does not apply.
+    const result = await env.provider.observe(makeLease({ created_at: "2026-09-19T23:00:00Z" }));
     expect(result.status).toBe(expected);
+  });
+
+  it("treats a transient boot Stopped on a fresh lease as starting (Aliyun boot lifecycle)", async () => {
+    const env = observeEnv(makeInstance({ status: "Stopped" }));
+    // created_at equals the fixed test clock → inside the boot window.
+    const result = await env.provider.observe(makeLease());
+    expect(result.status).toBe("starting");
+    expect(result.message).toContain("boot window");
+  });
+
+  it("keeps Recycling locks ahead of the boot-window grace", async () => {
+    const env = observeEnv(makeInstance({ status: "Stopped", lockReasons: ["Recycling"] }));
+    const result = await env.provider.observe(makeLease());
+    expect(result.status).toBe("interrupt_scheduled");
   });
 
   it("maps an absent instance → not_found", async () => {
