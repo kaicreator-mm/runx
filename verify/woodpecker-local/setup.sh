@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Provisions the local Woodpecker verification stack (run inside WSL as root):
+# Provisions the local Woodpecker verification stack on an authorized Docker host:
 #   gitea (forge) + woodpecker-server, OAuth wiring, admin token, demo repo
 #   with a .woodpecker.yaml pipeline, and repo activation.
 # Outputs state.json (secrets! gitignored) consumed by run-ac9.sh.
@@ -10,7 +10,7 @@ export NO_PROXY="$no_proxy"
 
 log() { echo "[setup $(date +%H:%M:%S)] $*"; }
 
-# 0. host aliases so container DNS names also resolve on the WSL host
+# 0. host aliases so container DNS names also resolve on the Docker host
 if ! grep -q "woodpecker-server" /etc/hosts; then
   echo "127.0.0.1 gitea woodpecker-server" >> /etc/hosts
   log "added /etc/hosts aliases: gitea, woodpecker-server"
@@ -55,8 +55,7 @@ else
     log "removed stale OAuth app id=$ID"
   done
   OAUTH=$(curl -sf -u "$GITEA_USER:$GITEA_PASS" -X POST http://localhost:3000/api/v1/user/applications/oauth2 \
-    -H 'Content-Type: application/json' \
-    -d '{"name":"woodpecker-ecf","redirect_uris":["http://woodpecker-server:8000/authorize"],"confidential_client":true}') \
+    -H 'Content-Type: application/json' -d '{"name":"woodpecker-ecf","redirect_uris":["http://woodpecker-server:8000/authorize"],"confidential_client":true}') \
     || { log "OAuth app creation curl failed"; exit 1; }
   WP_GITEA_CLIENT=$(echo "$OAUTH" | jq -r .client_id)
   WP_GITEA_SECRET=$(echo "$OAUTH" | jq -r .client_secret)
@@ -84,8 +83,10 @@ bash ./get-wp-token.sh /tmp/wp-token || { log "token flow failed"; exit 1; }
 WP_TOKEN=$(cat /tmp/wp-token)
 log "woodpecker admin token obtained"
 
-# 7. agent image pinned by digest (G3) + pipeline base image pre-pulled
-AGENT_TAG=${WP_AGENT_TAG:-v3.8.0}
+# 7. W001 verification tuple: Woodpecker 3.18.1 agent, pinned by digest (G3).
+#    WP_AGENT_TAG remains overridable for explicit comparison runs, but 3.18.1
+#    is the default authority for this profile.
+AGENT_TAG=${WP_AGENT_TAG:-v3.18.1}
 docker pull "woodpeckerci/woodpecker-agent:$AGENT_TAG" >/dev/null
 AGENT_IMAGE=$(docker inspect --format '{{index .RepoDigests 0}}' "woodpeckerci/woodpecker-agent:$AGENT_TAG")
 docker pull alpine:3.20 >/dev/null
