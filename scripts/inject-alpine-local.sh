@@ -264,7 +264,11 @@ PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitRootLogin prohibit-password
 SSH
-sed -i 's/^root:!/root:*/' /etc/shadow
+# Normalize the whole password field to '*' (no valid password, pubkey-only
+# root). The Alpine 3.21 nocloud image ships root locked as '!!' (observed
+# 'root:**' after the old single-char '!'-prefixed substitution), which the
+# '^root:\*:' rootfs assertion correctly rejects as not exactly locked.
+sed -i 's/^root:[^:]*:/root:*:/' /etc/shadow
 
 rm -rf /tmp/i001-inputs
 INJ
