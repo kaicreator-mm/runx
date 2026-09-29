@@ -1,6 +1,8 @@
 {
   "schema_version": "1",
   "scenario_id": "NETWORK.METADATA_DENY",
+  "scenario_version": "1",
+  "component": "network-enforcement",
   "scope": "local",
   "verdict": "BLOCKED",
   "source": {
@@ -16,12 +18,27 @@
     "component_identity": null,
     "blocked_reason": "real private-worker packet boundary was not executed by this local fixture"
   },
+  "real_under_test": [],
+  "fakes": [
+    { "kind": "fixture", "id": "local-network-placeholder" }
+  ],
   "authority": ["runx#12", "runx#29"],
   "identities": {
     "fixture_revision": "1"
   },
+  "injected_failure": null,
+  "expected": {
+    "metadata_reachable": false
+  },
+  "actual": {},
   "observations": [],
   "actions": [],
+  "timestamps": {
+    "started_at": null,
+    "finished_at": null
+  },
+  "artifact_refs": [],
+  "limitations": ["real private-worker packet boundary was not executed"],
   "sanitization": {
     "status": "PASS",
     "notes": "Local placeholder is truthful BLOCKED evidence, not E3 PASS."
