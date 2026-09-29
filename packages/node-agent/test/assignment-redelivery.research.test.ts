@@ -114,7 +114,7 @@ describe("Issue #25 E2 assignment-redelivery counterexample", () => {
       assignment_id: "asg-r002-immutable",
       job_id: "job-r002",
       job_attempt: 1,
-      lease_id: config.lease_id,
+      lease_id: config.lease_id ?? undefined,
       epoch: config.epoch,
     });
 
