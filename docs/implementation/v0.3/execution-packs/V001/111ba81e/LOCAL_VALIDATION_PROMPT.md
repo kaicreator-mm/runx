@@ -22,6 +22,7 @@ node --check verify/harness/validate-evidence.mjs
 node verify/harness/validate-evidence.mjs verify/harness/samples/valid-local.json
 node verify/harness/validate-evidence.mjs verify/harness/samples/blocked-e3.json
 ! node verify/harness/validate-evidence.mjs verify/harness/samples/invalid-local-as-e3.json
+! node verify/harness/validate-evidence.mjs verify/harness/samples/invalid-schema-extra-property.json
 node verify/harness/validate-evidence.mjs verify/harness/samples/valid-local.json
 node verify/harness/validate-evidence.mjs verify/harness/samples/valid-local.json
 pnpm --filter @ecf/node-agent test
@@ -30,6 +31,8 @@ pnpm typecheck
 ```
 
 The two deterministic valid-local runs must return the same `semantic_sha256`.
+
+The schema-parity negative must be rejected specifically because `evidence.schema.json` is the canonical structural authority and forbids the injected additional top-level property. The CLI validator must load/enforce that checked-in schema rather than maintain a competing hand-written field list.
 
 The node-agent suite must execute `packages/node-agent/test/assignment-redelivery.regression.test.ts` successfully under the current known-defect posture:
 
@@ -41,6 +44,7 @@ The node-agent suite must execute `packages/node-agent/test/assignment-redeliver
 ## Review assertions
 
 - PR remains validation/test-only; no production behavior change.
+- `evidence.schema.json` is the single structural envelope authority; CLI validation cannot accept a document the checked-in schema rejects.
 - local/config/fake evidence cannot satisfy an E3-required scenario as PASS/FAIL.
 - below-minimum evidence is accepted only as truthful `BLOCKED` with reason.
 - E3 PASS/FAIL requires real-under-test + environment/component identity.
@@ -65,6 +69,7 @@ HARNESS_SYNTAX=PASS|FAIL
 VALID_SAMPLE=PASS|FAIL
 BLOCKED_E3_SAMPLE=PASS|FAIL
 LOCAL_AS_E3_NEGATIVE=PASS|FAIL
+SCHEMA_PARITY_NEGATIVE=PASS|FAIL
 DETERMINISM=PASS|FAIL
 R002_QUARANTINE=PASS|FAIL
 NODE_AGENT_TEST=PASS|FAIL|BLOCKED
