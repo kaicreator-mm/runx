@@ -1,0 +1,42 @@
+{
+  "schema_version": "1",
+  "scenario_id": "WOODPECKER.V318_COMPATIBILITY",
+  "scenario_version": "1",
+  "component": "admin-only-profile",
+  "scope": "local",
+  "verdict": "NOT_APPLICABLE",
+  "source": {
+    "repository": "kaicreator-mm/runx",
+    "sha": "111ba81e9a62cdf1347888fe8ce8ccab901350d7",
+    "tree": null,
+    "candidate_sha": null
+  },
+  "profile": {
+    "id": "admin-without-woodpecker-adapter",
+    "real_under_test": false,
+    "environment_id": null,
+    "component_identity": null,
+    "blocked_reason": null
+  },
+  "real_under_test": [],
+  "fakes": [],
+  "authority": ["W001"],
+  "identities": {
+    "profile_revision": "1"
+  },
+  "injected_failure": null,
+  "expected": {},
+  "actual": {},
+  "observations": [],
+  "actions": [],
+  "timestamps": {
+    "started_at": null,
+    "finished_at": null
+  },
+  "artifact_refs": [],
+  "limitations": ["this profile contains no Woodpecker adapter or Woodpecker server/agent tuple, so the compatibility scenario does not apply"],
+  "sanitization": {
+    "status": "PASS",
+    "notes": "Applicability metadata only; no credentials or real environment evidence."
+  }
+}
