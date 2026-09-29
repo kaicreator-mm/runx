@@ -1,20 +1,22 @@
 # Task Pack — N001 Network enforcement contract and evidence model
 
-Status: **PRE-FREEZE / BLOCKED_ON_G001_R001**
+Status: **PRE-FREEZE / BLOCKED_ON_R001**
 
 ## Identity
 - Task ID: `N001`
 - Version: `v0.3`
 - Lane: `network-contract`
 - Integration target: `version/v0.3.0`
-- Planning checkpoint: `adfe6901d16586ff7c61fc717699c503f9e2aef2`
-- Authorities: #11 scope, #12 E3 result, ADR-006, external evidence #13/#20/#21
+- Product/Scope: `docs/PRD-v0.3-SCOPE-AUTHORITY.md`
+- Planning DAG: `docs/TASK-DAG-v0.3.md`
+- Authorities: #12 E3 result, ADR-006, external evidence #13/#20/#21
 
 ## Goal
 Freeze the production network-enforcement contract and evidence model from project-local E3 evidence, including policy revision/currentness, readiness ordering, counters/actions and fail-closed failure semantics.
 
 ## Dependencies / activation
-- **Blocked on #11 and #12**.
+- Product/scope prerequisite is satisfied.
+- **Blocked only on #12 / R001**.
 - #12 result must be adopted into L2 before this Task can become READY.
 
 ## Allowed write set
@@ -56,4 +58,4 @@ N001 owns contract correctness; N002 owns implementation validation; #12 remains
 
 ## Merge / execution
 - Merge target: `version/v0.3.0`
-- No JIT branch or Execution Pack until #11/#12 prerequisites are closed and L2 is updated.
+- No JIT branch or Execution Pack until #12 is closed, its result is adopted into L2, and Task DAG materialization admits N001 as READY.
