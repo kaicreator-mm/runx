@@ -1,58 +1,116 @@
 # Task Pack — E001 Execution-delivery / fencing contract
 
-Status: **PRE-FREEZE / CONDITIONAL_ON_R002**
+Status: **PRE-FREEZE / ACTIVE_CONTRACT**
 
 ## Identity
 - Task ID: `E001`
 - Version: `v0.3`
 - Lane: `execution-contract`
 - Integration target: `version/v0.3.0`
-- Planning checkpoint: `adfe6901d16586ff7c61fc717699c503f9e2aef2`
-- Authorities: #25 result when available; L2 research addendum U-08; research #13/#19/#21/#22
+- Product/Scope: `docs/PRD-v0.3-SCOPE-AUTHORITY.md`
+- Planning DAG: `docs/TASK-DAG-v0.3.md`
+- Architecture authority: `docs/L2-ARCHITECTURE-EVIDENCE-v0.3-RESEARCH-ADDENDUM-2026-09-29.md` U-08 disposition
+- Research authority: #25 R002 FAIL
+- Independent adoption review: #27 comment `5893973353`
+- L3: `docs/implementation/v0.3/l3/E001_execution-delivery-contract.md`
+
+## Activation
+R002 is adopted into L2 as:
+
+```text
+U-08 = RESOLVED / FAIL
+CLASSIFICATION = NARROW_DELIVERY_DEDUPE
+E001_ROUTE = ACTIVATE_NARROW_CONTRACT
+```
+
+Exact evidence:
+- executable evidence HEAD: `7890632fa5c2d8567d0b9579dfc9acdb41c116b3`
+- final research HEAD: `64940447e3a2f69b14be63c72aa9d1bd64004522`
+- final tree: `3492136de817f48a56a7240fd1a21162160efef6`
+
+E001 is therefore active as architecture/contract work. E002 remains blocked until this contract is frozen and independently reviewed.
 
 ## Goal
-If #25 proves a current correctness gap, freeze the minimum execution-delivery/fencing contract needed to distinguish redelivery, successor retry, ambiguous start and stale result without claiming general exactly-once execution.
+Freeze the minimum assignment-delivery/deduplication/fencing contract needed to prevent heartbeat redelivery of one immutable assignment from causing a second underlying execution/effect, while preserving current at-least-once Job semantics and side-effect-aware retry policy.
 
-## Dependencies / activation
-- **Dormant until #25 resolves and its result is adopted into L2.**
-- If #25 PASS shows current identities/protocol are sufficient, close this Task as `NO_CHANGE_REQUIRED` / superseded without implementation.
+## Adopted problem statement
+The current protocol can execute one immutable assignment twice:
+
+```text
+same assignment_id/job_id/job_attempt/lease_id/epoch
+-> first Preparing status delayed
+-> CP still observes Job=Acquiring
+-> same assignment redelivered
+-> AgentLoop dispatches again
+-> JobRunner queues again
+-> runtime/effect executes twice
+```
+
+The evidence does **not** require a broader `ExecutionIdentity` or `RuntimeInstanceIdentity` feature to explain the demonstrated defect.
+
+## Required contract
+1. **Immutable assignment delivery is idempotent at Agent admission.** Re-receiving the same immutable assignment identity MUST NOT enqueue a second underlying execution.
+2. **Redelivery is not retry authority.** Heartbeat redelivery of the same immutable assignment is delivery/reconciliation only, never authorization for a successor execution.
+3. **Successor execution requires explicit authority.** A legitimate retry/recovery execution must be tied to an explicit new Job attempt or another contractually distinct successor authority frozen by E001; existing evidence does not justify inventing a new runtime-incarnation model.
+4. **External side-effect safety remains fail-closed.** Delivery ambiguity MUST NOT bypass the current rule that `side_effects=external` is not automatically replayed.
+5. **Epoch/attempt fencing remains authoritative.** Existing stale epoch and stale attempt checks remain required; E001 must only extend them if a concrete contract gap is demonstrated.
+6. **No exactly-once claim.** The product remains at-least-once at Job level; this contract only prevents duplicate execution caused by duplicate delivery of the same immutable assignment.
+7. **Restart ambiguity remains explicit.** Agent/runtime restart-before-start and restart-after-possible-start are not proven by R002 and must be represented in the adversarial oracle as unresolved/declared behavior rather than silently assumed safe.
 
 ## Allowed write set
-- execution/assignment public/internal contract definitions;
-- contract tests/adversarial oracle;
-- L2/contract docs required to freeze the adopted semantics.
+- execution/assignment contract definitions and documentation;
+- contract/adversarial tests or test seeds;
+- L2/Task Pack/L3 material required to freeze the contract;
+- narrowly required schema/type clarification if contract representation needs it.
 
 ## Forbidden scope
-- implementation repair owned by E002;
-- redesign unrelated Job semantics;
-- introduce RuntimeInstanceIdentity solely by analogy to external projects;
-- claim exactly-once Job execution.
+- production behavior repair owned by E002;
+- generalized exactly-once execution;
+- provider/network changes;
+- new `ExecutionIdentity` / `RuntimeInstanceIdentity` solely by analogy to external projects;
+- automatic replay of external-side-effect jobs;
+- treating R002 research branch as production implementation.
 
 ## Acceptance
-- contract names the immutable execution/delivery identities actually required by #25 evidence;
-- duplicate redelivery vs explicit retry/successor execution are unambiguous;
-- ambiguous-start/no-replay behavior for external side effects is explicit;
-- stale attempt/epoch/execution result authority is explicit;
-- backward compatibility and migration impact are documented;
-- negative/adversarial oracle is defined for E002.
+- immutable assignment identity used for duplicate admission is explicit;
+- repeated delivery of that same identity has one allowed semantic outcome: reconcile/ignore duplicate, never start another execution;
+- explicit retry/successor authority is distinguished from redelivery;
+- status/result behavior for a suppressed duplicate is defined so duplicate delivery cannot manufacture terminal state transitions;
+- stale attempt/epoch results remain fenced;
+- external-side-effect no-replay rule is preserved;
+- restart/ambiguous-start boundaries are explicitly documented as supported behavior, unresolved behavior, or future research input;
+- E002 receives a deterministic adversarial oracle based on the exact R002 failure window;
+- no exactly-once claim is introduced.
 
 ## Required gates
-- contract/schema tests;
-- adversarial state-transition tests/oracle;
-- required independent review.
+- contract/schema tests where representation changes;
+- adversarial oracle covering exact R002 delayed-Preparing redelivery;
+- duplicate-identical-delivery negative test;
+- explicit retry/new-attempt positive test;
+- stale attempt/epoch negative tests remain green;
+- external-side-effect no-replay regression;
+- required Fresh Independent contract review before E001 is considered frozen.
 
 ## Validation ownership
-E001 owns contract correctness; E002 owns implementation behavior; VAL001 owns release-level journey.
+E001 owns contract correctness. E002 owns production behavior. V001 owns reusable deterministic regression fixtures. VAL001 owns release-level execution journey.
 
 ## Review policy / risk
 - Review: `required`
-- Risk: `critical` if activated.
+- Risk: `critical`
+- Agent freedom: `F3_ARCHITECTURE_REQUIRED`
 
 ## L3 / model routing
-- L3: **REQUIRED**.
+- L3: **READY** at `docs/implementation/v0.3/l3/E001_execution-delivery-contract.md`.
 - Preferred authority: Strong/Web architecture model.
-- Agent freedom: `F3_ARCHITECTURE_REQUIRED` for contract formation; after freeze, mechanics may be delegated under E002.
+- Lower-cost Builder is **not** allowed to choose the contract semantics.
+- After E001 is frozen, E002 may use Strong semantic seed + bounded/local Builder for implementation mechanics.
+
+## Dependency / materialization posture
+- R002/#25 evidence is adopted.
+- Overall v0.3 Task DAG is still PRE-FREEZE because R001/U-01 awaits Fresh Independent rereview #29.
+- E001 may be refined/frozen as architecture contract work in parallel with #29.
+- Do not create E002 implementation branch or exact-base Execution Pack until E001 is frozen and the final Task DAG admission rules are satisfied.
 
 ## Merge / execution
-- Merge target: `version/v0.3.0`
-- No implementation branch/Execution Pack until #25 activates this task and L2 is amended.
+- Integration target: `version/v0.3.0`
+- No production implementation is authorized by this Task Pack.
