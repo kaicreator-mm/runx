@@ -1,21 +1,23 @@
 # Task Pack — D003 Single-active SQLite boundary and recovery
 
-Status: **PRE-FREEZE / BLOCKED_ON_G001**
+Status: **PRE-FREEZE / PLANNED**
 
 ## Identity
 - Task ID: `D003`
 - Version: `v0.3`
 - Lane: `control-plane-durability`
 - Integration target: `version/v0.3.0`
-- Planning checkpoint: `adfe6901d16586ff7c61fc717699c503f9e2aef2`
-- Authorities: `docs/TASK-DAG-v0.3.md`, ADR-005
+- Product/Scope: `docs/PRD-v0.3-SCOPE-AUTHORITY.md`
+- Planning DAG: `docs/TASK-DAG-v0.3.md`
+- Architecture: ADR-005 + L2 research addendum scope adoption
 
 ## Goal
 Make the single-active SQLite deployment boundary explicit and enforceable, with deterministic reopen/backup/recovery behavior and no implicit HA claim.
 
 ## Dependencies / activation
-- **Blocked on #11** confirming v0.3 does not require HA/multi-active control plane.
-- If #11 requires HA, this pack is superseded and architecture must reopen A6.
+- Product prerequisite is satisfied: v0.3 explicitly freezes `HA/multi-active = NO`.
+- This pack remains PRE-FREEZE until #12/#25 close the overall Stage-2 architecture gate and the Task DAG is frozen/materialized.
+- A later Product amendment requiring HA would supersede this pack and reopen A6.
 
 ## Allowed write set
 - SQLite/store startup lock/guard/recovery behavior;
@@ -50,9 +52,9 @@ Concern owns local durability/recovery evidence; version closure owns startup/re
 ## L3 / model routing
 - L3: **REQUIRED before dispatch**.
 - Strong/Web defines locking/recovery semantics and failure oracle.
-- Bounded Builder implements once scope and Execution Pack are fixed.
+- Bounded Builder implements once the Task becomes READY and its JIT Execution Pack is fixed.
 - Agent freedom: `F1_BOUNDED_IMPLEMENTATION`.
 
 ## Merge / execution
 - Merge target: `version/v0.3.0`
-- No task branch or Execution Pack while #11 is unresolved.
+- No task branch or exact-base Execution Pack before final Task DAG freeze / READY admission.
