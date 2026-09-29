@@ -1,6 +1,6 @@
 # L2 Architecture Evidence — v0.3 Research Addendum (2026-09-29)
 
-Status: **ADDITIVE / PARTIAL-L2 / PRE-FREEZE — SCOPE FROZEN; U-08 RESOLVED**  
+Status: **ADDITIVE / STAGE-2 EVIDENCE ADOPTED — U-01 + U-08 RESOLVED**  
 Parent L2: `docs/L2-ARCHITECTURE-EVIDENCE-v0.3.md`  
 Product/Scope authority: `docs/PRD-v0.3-SCOPE-AUTHORITY.md`  
 Planning branch: `version/v0.3.0`  
@@ -9,279 +9,205 @@ Standard: `kaicreator-mm/ai-development-standard v4.0.0@88aa35a6ac6ceec859c7c1d9
 
 ## 0. Authority and scope
 
-This document is an additive L2 checkpoint. It does not reopen already-frozen ADRs by analogy to external systems.
+This is the additive L2 authority for the v0.3 Stage-2 research results. It does not reopen already-frozen ADRs by analogy to external systems.
 
-Issue #11 is resolved by `docs/PRD-v0.3-SCOPE-AUTHORITY.md`:
+Issue #11 established the canonical v0.3 Product/Scope authority:
 
-- v0.3 is a production-hardening / release-qualification successor to the current v0.2-derived implementation;
-- multi-active / HA is **not required** for v0.3;
-- hostile/untrusted multi-tenant execution is **not required** for v0.3;
-- persistent Environment/Workspace/Snapshot semantics are **not required** for v0.3;
-- Generic Job semantics remain at-least-once; no exactly-once product claim is introduced.
+- v0.3 is a production-hardening / release-qualification successor;
+- multi-active / HA is **not required**;
+- hostile/untrusted multi-tenant execution is **not required**;
+- persistent Environment/Workspace/Snapshot semantics are **not required**;
+- Generic Job remains at-least-once; no exactly-once product claim is introduced.
 
-Therefore initial L2 UNKNOWN U-02 is resolved: the single-active SQLite architecture remains valid for v0.3. The `Store` port remains a future extension seam.
+Therefore U-02 remains resolved in favor of the single-active SQLite architecture for v0.3.
 
-This addendum also records the now-adopted R002 evidence for U-08. U-01 remains pending Fresh Independent rereview under Issue #29.
+Stage-2 executable evidence is now decision-grade and adopted for both remaining UNKNOWNs:
 
-## 1. Evidence sources
+- U-08 / R002 / #25: **FAIL — NARROW_DELIVERY_DEDUPE**, independently approved by #27;
+- U-01 / R001 / #12: **FAIL — CURRENT_DEPLOYMENT_AND_MECHANISM_GAP**, independently approved by #29 after #28 was superseded for independence failure only.
 
-Project-local source originally inspected on `version/v0.3.0@3b7b64ff634364065d1f16c3b42517476dba82be`:
+## 1. Evidence authorities
 
-- `packages/control-plane/src/agent-gateway.ts`
-- `packages/control-plane/src/store/sqlite.ts`
-- `packages/control-plane/src/scheduler.ts`
-- `packages/node-agent/src/agent.ts`
-- `packages/node-agent/src/runner.ts`
-
-Adjacent-system research remains supporting evidence only:
-
-- #13 Cloudflare Computer
-- #14 landscape index
-- #15 GARM
-- #16 Taskcluster Worker Manager
-- #17 GitLab Fleeting
-- #18 SkyPilot
-- #19 Nomad
-- #20 E2B Runtime
-- #21 DeepSeek DSec
-- #22 AgentENV
-- #23 LLM-vendor execution-fabric convergence
-- #24 future Environment/Workspace/Snapshot ADR input
-
-External evidence may influence architecture questions, but it cannot satisfy a runx executable Gate by itself.
-
-## 2. U-08 — assignment redelivery and execution identity
-
-### 2.1 Source facts
-
-Current assignment delivery intentionally supports redelivery while a Job remains `Acquiring`:
-
-```text
-SqliteStore.nextAssignment()
-  -> selects undelivered assignments
-  -> also selects delivered assignments while Job state == Acquiring
-```
-
-`AgentGateway.heartbeat()` builds an assignment and marks it delivered before returning the heartbeat response.
-
-`AgentLoop` continues heartbeat scheduling while assignment execution is dispatched asynchronously.
-
-`JobRunner.execute()` accepts every received `JobAssignment` into its in-memory queue; the current runner path does not deduplicate by `assignment_id` before enqueueing.
-
-Normally the first `Preparing` status advances the Job out of `Acquiring`, closing the redelivery condition. The relevant ambiguity window is:
-
-```text
-Agent receives assignment
--> assignment starts/queues locally
--> Preparing status is delayed/lost/unacknowledged
--> later heartbeat still succeeds
--> CP still observes Job=Acquiring
--> same immutable assignment is redelivered
--> runner receives the duplicate assignment
-```
-
-### 2.2 Adopted executable evidence
-
-Research authority: Issue #25 / R002.
-
-Exact evidence identity:
+### 1.1 R002 / U-08
 
 - source baseline: `3b7b64ff634364065d1f16c3b42517476dba82be`
-- research branch: `research/v0.3-assignment-delivery`
 - executable evidence HEAD: `7890632fa5c2d8567d0b9579dfc9acdb41c116b3`
 - final research HEAD: `64940447e3a2f69b14be63c72aa9d1bd64004522`
 - final tree: `3492136de817f48a56a7240fd1a21162160efef6`
-- report: `docs/research/v0.3/R002-assignment-redelivery-report.md`
-- required independent review: Issue #27 comment `5893973353`
+- report: `research/v0.3-assignment-delivery:docs/research/v0.3/R002-assignment-redelivery-report.md`
+- Fresh Independent review: #27 comment `5893973353`
 
-Observed counterexample:
+### 1.2 R001 / U-01
 
-- same `assignment_id=asg-r002-immutable` with the same `job_id/job_attempt/lease_id/epoch` was delivered twice;
-- the first `Preparing` status was deliberately delayed while subsequent heartbeat delivery continued;
-- the duplicate assignment was queued by the real `AgentLoop + JobRunner` path;
-- `RUNTIME_RUN_COUNT=2`;
-- `EFFECT_COUNT=2`;
-- no new Job attempt, retry authority or successor execution identity existed.
+- source baseline: `main@a6e38788bc3dbbdce2534bb4bed0ca02bc9867b5`
+- final research HEAD: `50e303f6fc1266d3c6b6543108029bf89b73bc2d`
+- final tree: `b0c6de296ac97dc4f8569532efc81b4953190ded`
+- report: `research/v0.3-network-hard-gate:docs/research/v0.3/R001-network-hard-gate-report.md`
+- evidence directory: `research/v0.3-network-hard-gate:docs/research/v0.3/R001-E3-evidence/`
+- superseded review: #28 — independence preflight failed; no merits review
+- Fresh Independent R1 review: #29 comment `5894419772`
 
-The Fresh Independent review returned:
+External systems (#13–#24) remain supporting/static evidence only. They do not satisfy runx executable gates by themselves.
+
+## 2. U-08 disposition — assignment redelivery / duplicate execution
+
+Current assignment delivery may redeliver the same immutable assignment while a Job remains `Acquiring`. `AgentLoop` continues heartbeats while dispatching asynchronously, and `JobRunner.execute()` accepts each received assignment into its queue.
+
+R002 reproduced the concrete ambiguity window:
 
 ```text
-R002_INDEPENDENCE=PASS
+assignment received
+-> first Preparing status delayed
+-> heartbeat continues while CP still sees Acquiring
+-> same immutable assignment redelivered
+-> second copy admitted to runner queue
+-> two runtime executions/effects
+```
+
+Observed evidence:
+
+- same `assignment_id/job_id/job_attempt/lease_id/epoch` tuple on both deliveries;
+- `RUNTIME_RUN_COUNT=2`;
+- `EFFECT_COUNT=2`;
+- no new attempt, retry authority or successor execution identity.
+
+Fresh Independent #27 returned `FINAL=PASS`, `L2_ADOPTION=APPROVE_FAIL`, `CLASSIFICATION=NARROW_DELIVERY_DEDUPE`, `E001_ROUTE=ACTIVATE_NARROW_CONTRACT`, with P0/P1/P2/P3 all zero.
+
+### Adopted result
+
+| ID | Result | Classification | Consequence |
+|---|---|---|---|
+| U-08 | **RESOLVED / FAIL** | `NARROW_DELIVERY_DEDUPE` | E001 ACTIVE; E002 required after E001 contract freeze. |
+
+Required contract direction:
+
+1. one immutable assignment identity is idempotent at Agent delivery/queue admission;
+2. same-assignment redelivery must reconcile existing local work, never authorize a second underlying execution;
+3. successor execution requires explicit retry/recovery authority, not heartbeat redelivery;
+4. existing attempt/lease/epoch fencing remains authoritative;
+5. `side_effects=external` no-auto-replay is preserved;
+6. no exactly-once Job claim is introduced;
+7. cross-restart/ambiguous-start semantics remain outside what R002 proved and must not be falsely claimed closed.
+
+E001 candidate contract is `docs/implementation/v0.3/contracts/E001-assignment-delivery-contract.md`; Fresh Independent contract rereview authority is #31 because #30 stopped at independence preflight and performed no merits review.
+
+## 3. U-01 disposition — real network hard gate
+
+R001 exercised a real Aliyun private elastic worker in the production-intended Woodpecker local-backend job context.
+
+Decision-grade findings adopted from exact R001 evidence:
+
+- the job execution context reached Aliyun provider metadata `100.100.100.200` with HTTP 200; the response body was discarded and no secret content was recorded;
+- the live path had no per-job NetworkPolicy revision identity bound to admission/runtime readiness;
+- no enforcer identity/currentness was observable at admission;
+- no worker `nft` / `iptables` / `tc` / equivalent production enforcer was present on the exercised path;
+- there was no packet-path byte/cost threshold enforcement seam;
+- the shared `gost` proxy did not provide per-job ACL/accounting and was SG-unreachable from the disposable worker during the exercise;
+- direct external timeout was caused by private topology and is **not** evidence of a job-specific hard gate.
+
+Fresh Independent #29 returned:
+
+```text
+R001_R1_INDEPENDENCE=PASS
 EXACT_IDENTITY=PASS
-EVIDENCE_STRENGTH=PASS
-COUNTEREXAMPLE_VALIDITY=PASS
-FIXTURE_INTEGRITY=PASS
-BASELINE_FAILURE_CLASSIFICATION=PASS
-CLASSIFICATION=NARROW_DELIVERY_DEDUPE
+E3_REAL_UNDER_TEST=PASS
+METADATA_COUNTEREXAMPLE=PASS
+POLICY_BINDING_FINDING=PASS
+BUDGET_ENFORCEMENT_FINDING=PASS
+PROXY_CLASSIFICATION=PASS
+DIRECT_BYPASS_CLASSIFICATION=PASS
+EVIDENCE_SCOPE_BOUNDARY=PASS
+CLASSIFICATION=CURRENT_DEPLOYMENT_AND_MECHANISM_GAP
 L2_ADOPTION=APPROVE_FAIL
-E001_ROUTE=ACTIVATE_NARROW_CONTRACT
+N001_ROUTE=ACTIVATE_CONTRACT_FREEZE
 FINDINGS=P0:0,P1:0,P2:0,P3:0
 FINAL=PASS
 ```
 
-### 2.3 U-08 disposition
+### Adopted result
 
-| ID | Previous state | Adopted result | Architecture disposition | Freeze effect |
-|---|---|---|---|---|
-| U-08 | EXECUTABLE_DEMO_REQUIRED | **RESOLVED / FAIL** | **NARROW_DELIVERY_DEDUPE** | Activate E001 to freeze the minimum assignment-delivery/dedupe/fencing contract. E002 remains blocked until E001 is frozen. |
+| ID | Result | Classification | Consequence |
+|---|---|---|---|
+| U-01 | **RESOLVED / FAIL** | `CURRENT_DEPLOYMENT_AND_MECHANISM_GAP` plus policy-binding and budget-enforcement gaps | N001 ACTIVE to freeze target enforcement/readiness/evidence contract; N002 remains blocked until N001 freezes. |
 
-What is proven:
+What R001 **does not** prove:
 
-> One immutable assignment identity can be redelivered during a delayed `Preparing` transition and can produce two underlying executions/effects because the current Agent delivery path does not deduplicate the immutable assignment before queueing.
-
-What is **not** proven:
-
-- general exactly-once Job execution;
-- agent/runtime restart or ambiguous-start recovery semantics;
-- whether a future broader recovery model needs explicit `ExecutionIdentity` / `RuntimeInstanceIdentity`;
-- real E3 transport/runtime differences;
-- provider Spot recovery correctness;
+- behavior through a reachable worker→proxy path;
+- threshold enforcement under a future candidate enforcer;
+- enforcer restart/fail-closed behavior;
+- DNS/direct-IP bypass behavior against a real candidate enforcer;
+- multi-region or multi-tenant completeness;
 - release readiness.
 
-### 2.4 Required narrow contract direction
+### Required contract direction
 
-E001 is now **ACTIVE** and must freeze the smallest contract sufficient to close the adopted counterexample without widening v0.3 scope:
+N001 must freeze the target semantics needed to close the demonstrated gap, not pretend the current path already satisfies them:
 
-1. an immutable assignment identity must be idempotent at the Agent delivery/queue admission boundary;
-2. redelivery of the same immutable assignment may acknowledge/reconcile existing local work but must not enqueue a second underlying execution;
-3. a legitimate successor execution must be authorized by an explicit new Job attempt/retry/recovery authority, not by heartbeat redelivery alone;
-4. external-side-effect policy must not be bypassed by delivery ambiguity;
-5. existing attempt/lease/epoch stale-result fencing remains authoritative unless E001 finds a concrete gap;
-6. no general exactly-once guarantee is introduced;
-7. broader runtime-incarnation identity is not introduced solely by analogy to Nomad/DSec/AgentENV/Cloudflare Computer.
+1. explicit immutable NetworkPolicy revision identity;
+2. explicit enforcement instance/revision identity and currentness;
+3. policy selection → enforcement binding/install → currentness verification → Runtime READY ordering;
+4. metadata deny is mandatory and independent of ordinary egress class;
+5. egress classes (`none`, `registries`, `allowlist`, `internet`) are hard gates at the real packet boundary;
+6. missing/stale/unknown policy and unavailable enforcement fail closed for new execution admission;
+7. byte threshold action is enforced at the packet/enforcer boundary rather than inferred only from later node accounting;
+8. cost threshold may be claimed only where a production-enforceable, decision-grade mechanism exists; otherwise the limitation is explicit;
+9. evidence binds job/lease/policy/enforcer identities, counters and action without secrets;
+10. N002 must repeat E3 against the implemented candidate before release qualification.
 
-Restart/ambiguous-start scenarios remain explicit open inputs for E001's contract/adversarial oracle; they are not silently declared solved by R002.
+No specific implementation technology (eBPF, Squid, nftables, `gost`, service mesh, etc.) is selected merely by this L2 adoption.
 
-## 3. Research-derived constraints relevant to current v0.3
+## 4. Current architecture constraints retained
 
-### C-11 — Enforcement-before-ready is independently supported, but still unproven locally
+### C-11 Enforcement-before-ready
 
-Cloudflare Computer (#13) and DSec (#21) support the ordering principle:
+External Cloudflare Computer and DSec evidence supports the ordering principle, while R001 proves current runx does not implement a decision-grade version of it. N001 owns the target contract.
 
-```text
-select NetworkPolicy revision
--> bind/install enforcement
--> verify enforcement identity/currentness
--> Runtime READY
--> Assignment execution allowed
-```
+### C-12 Placement vs node-local admission
 
-This strengthens #12 but does not resolve U-01. R001 has reported a decisive E3 FAIL, but the first review attempt #28 failed independence preflight and performed no technical review. Fresh Independent rereview authority is now #29.
+DSec motivates a separate node-local admission concern, but v0.3 creates no production NodeAdmission task solely by analogy. Escalate only if a concrete runx correctness gap is proven.
 
-Disposition: **CURRENT EVIDENCE INPUT / BLOCKING VIA #29 -> #12 ADOPTION**.
+### C-13 Infrastructure recovery != assignment redelivery != application retry
 
-### C-12 — Desired placement and final node admission are distinct concerns
+This separation remains mandatory. E001 closes the demonstrated delivery seam without redefining provider recovery or application retry.
 
-DSec (#21) provides strong external evidence for cluster-level placement followed by node-local admission based on fresher local state.
+### C-14 Execution backend capabilities
 
-Current runx fixed-pool capacity reservation is atomically protected in SQLite, while the Agent reports best-effort CPU/memory/disk observations. No separate production NodeAdmission task is created solely by analogy.
+Backend capability profiles remain a future extension seam. v0.3 stays on trusted Docker/VM worker semantics; hostile multi-tenant execution is out of scope.
 
-Disposition: **STATIC RESEARCH / CONDITIONAL**. Escalate only if a concrete current correctness/safety defect is proven.
+## 5. Future ADR boundary
 
-### C-13 — Infrastructure recovery remains distinct from Job replay
+Issue #24 remains the future authority for Environment/Workspace/Snapshot identity, pause/resume, snapshot/fork, remote durable backing vs local writable materialization, and microVM/untrusted execution.
 
-SkyPilot (#18), Nomad (#19), Cloudflare Computer (#13), and DSec (#21) reinforce:
+Do not pull 3FS, EROFS/OverlayBD/ublk, DAMON/balloon overcommit, custom dockerd/runtime changes, Firecracker/KVM, extreme density assumptions or generalized persistent workspaces into v0.3 without new Product authority and evidence.
 
-```text
-provider/resource replacement
-!=
-assignment redelivery
-!=
-application retry
-```
+## 6. Stage-2 disposition
 
-R002 now proves that assignment redelivery can currently duplicate execution even though higher-level retry authority did not change. E001 must close that delivery seam while preserving the existing rule that `side_effects=external` is not automatically replayed.
+- G001 / #11: **DONE**
+- R002 / #25: **FAIL ADOPTED** via #27
+- R001 / #12: **FAIL ADOPTED** via #29
 
-Disposition: **CURRENT / E001 INPUT**.
+Therefore the **Stage-2 executable architecture-evidence gate is CLOSED**.
 
-### C-14 — Execution backend capability differences remain explicit future extension seams
-
-DSec, E2B, AgentENV and Cloudflare Computer expose materially different execution backends/isolation classes behind stable APIs.
-
-Potential future model:
+The Task DAG may now be frozen/materialized with these activated concerns:
 
 ```text
-ExecutionBackend
-  + explicit capability profile
+E001 ACTIVE -> E002 after E001 contract freeze
+N001 ACTIVE -> N002 after N001 contract freeze
 ```
 
-v0.3 remains trusted Docker/VM worker semantics under ADR-009; hostile multi-tenant execution is out of scope.
+E001/N001 are contract Tasks inside the implementation DAG; their own required contract reviews remain downstream Task gates and do not reopen Stage-2 research.
 
-Disposition: **DEFER / extension seam only**.
+## 7. Planning consequence
 
-## 4. Future ADR boundary — Environment / Workspace / Snapshot
+The final v0.3 Task DAG must reflect:
 
-Issue #24 remains the canonical future bucket for:
+- R001/R002 DONE / adopted;
+- E001 ACTIVE, E002 BLOCKED_ON_E001;
+- N001 ACTIVE, N002 BLOCKED_ON_N001;
+- V001 inherits both exact research failure oracles;
+- #31 is the current E001 contract review authority;
+- N001 requires its own L3 + contract candidate + Fresh Independent contract review;
+- implementation Task Issues may now be materialized from the frozen DAG;
+- JIT task branches and exact-base Execution Packs are still created only when each Task becomes READY.
 
-- durable Environment/Workspace identity;
-- pause/resume;
-- snapshot/checkpoint/fork;
-- remote durable/immutable backing vs local writable materialization/cache;
-- snapshot compatibility identity;
-- microVM/untrusted execution.
-
-The accepted v0.3 Product authority states:
-
-```text
-Environment/Workspace/Snapshot = NON-BLOCKING / OUTSIDE v0.3 RELEASE DAG
-```
-
-No current decision selects SQLite/FUSE, 3FS, EROFS, OverlayBD, ublk, Firecracker, provider-volume snapshots, S3/CAS, or another specific mechanism.
-
-## 5. Explicit non-adoptions from scale-specific external systems
-
-Do not add to v0.3 solely because DSec/AgentENV use them:
-
-- 3FS or another distributed filesystem dependency;
-- custom EROFS/OverlayBD/ublk image paths;
-- DAMON/memory-balloon/high-density memory overcommit;
-- custom dockerd/runtime modifications;
-- Firecracker/KVM;
-- extreme per-node sandbox packing assumptions;
-- generalized persistent workspaces/snapshots.
-
-These require a future runx-specific Product need and evidence.
-
-## 6. Stage-2 Gate state
-
-G001 / #11: **DONE**.  
-R002 / #25: **E2 FAIL ADOPTED INTO L2** after Fresh Independent PASS #27.  
-R001 / #12: executable E3 result exists, but **L2 adoption remains blocked on Fresh Independent rereview #29** because #28 stopped at independence preflight.
-
-Therefore full L2/Task DAG freeze is blocked by only:
-
-1. **#29** — Fresh Independent R001 E3 rereview;
-2. subsequent L2 adoption of #12 if #29 returns decision-grade PASS.
-
-E001 may now be prepared/activated as an architecture contract concern, but production implementation E002 remains unstarted. N001 remains unactivated until R001 evidence is independently adopted.
-
-## 7. Adopted routing for R002
-
-The adopted route is:
-
-```text
-#25 E2 FAIL
-+ #27 Fresh Independent PASS
--> U-08 RESOLVED / NARROW_DELIVERY_DEDUPE
--> E001 ACTIVE: freeze narrow assignment-delivery/dedupe/fencing contract
--> E002 remains BLOCKED until E001 contract freeze
--> V001 inherits the exact R002 failure oracle
-```
-
-No production patch is authorized by the research branch or by this L2 adoption.
-
-## 8. Planning consequence
-
-`docs/TASK-DAG-v0.3.md` remains **PRE-FREEZE** only because R001/U-01 has not yet completed independent adoption.
-
-The planning authorities must now reflect:
-
-- R002 DONE / adopted;
-- E001 ACTIVE as narrow contract work;
-- E002 BLOCKED_ON_E001;
-- V001 must include the exact assignment-redelivery regression oracle;
-- R001 review route is #29, not superseded #28;
-- N001 remains pending R001 adoption;
-- final Task Issue materialization still waits for both Stage-2 architecture evidence paths to be decision-grade and adopted.
-
-Task PASS is not Release PASS. Integration/release work cannot claim execution-delivery correctness is closed until E001/E002 (if required) complete, and cannot claim network hard-gate correctness until R001 adoption plus N001/N002 and repeated E3 evidence complete.
+Task PASS is not Release PASS. INT001, exact-SHA VAL001, repeated real E3 and Version Closure remain required downstream.
