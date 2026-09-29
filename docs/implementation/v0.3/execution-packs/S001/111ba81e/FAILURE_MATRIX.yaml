@@ -1,0 +1,26 @@
+task: S001
+base_sha: 111ba81e9a62cdf1347888fe8ce8ccab901350d7
+failures:
+  - failure: fresh_db_missing_secret
+    required: startup/construction fails before listener readiness; no admin row inserted
+  - failure: bootstrap_secret_empty_or_invalid
+    required: validation failure; never fall back to admin/admin
+  - failure: secret_rendered_in_login
+    required: security failure; no plaintext secret in HTML
+  - failure: secret_logged_to_stdout_stderr
+    required: security failure; logs may name env variable but never its value
+  - failure: secret_persisted_in_settings_or_audit
+    required: security failure; only salted password hash in users table
+  - failure: restart_existing_db_without_secret
+    required: start normally using existing users; bootstrap is not rerun
+  - failure: concurrent_bootstrap_attempt
+    required: unique/transactional outcome; never create multiple privileged bootstrap identities
+  - failure: public_bind_missing_secret
+    required: fail closed identically to loopback fresh DB; no insecure special case
+  - failure: cli_help_still_claims_default_credentials
+    required: documentation/help regression failure
+stop_and_escalate:
+  - changes to RBAC model or API-token authority
+  - introduction of secret manager/password-reset subsystem
+  - change to Control Plane admin-token contract
+  - automatic plaintext password generation intended for display/logging
