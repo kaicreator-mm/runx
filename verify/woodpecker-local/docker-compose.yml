@@ -20,7 +20,9 @@ services:
       - gitea-data:/data
 
   woodpecker-server:
-    image: ${WP_SERVER_IMAGE:-woodpeckerci/woodpecker-server:v3.8.0}
+    # W001 compatibility baseline. Override explicitly when comparing another
+    # version, but the default verification tuple is pinned to v3.18.1.
+    image: ${WP_SERVER_IMAGE:-woodpeckerci/woodpecker-server:v3.18.1}
     environment:
       WOODPECKER_GITEA: "true"
       WOODPECKER_GITEA_URL: "http://gitea:3000"
@@ -28,17 +30,15 @@ services:
       WOODPECKER_GITEA_SECRET: "${WP_GITEA_SECRET}"
       WOODPECKER_AGENT_SECRET: "${WP_AGENT_SECRET}"
       WOODPECKER_SERVER_HOST: ":8000"
-      # Base URL used to build webhooks + OAuth redirects. The WSL host maps
-      # both service names to 127.0.0.1 in /etc/hosts (setup.sh), so the same
-      # URL works from inside the compose network and from host-side curl.
+      # Base URL used to build webhooks + OAuth redirects. setup.sh maps both
+      # service names to 127.0.0.1 on the authorized Docker host so the same
+      # URL works from the compose network and host-side curl.
       WOODPECKER_HOST: "http://woodpecker-server:8000"
       WOODPECKER_OPEN: "false"
       WOODPECKER_ADMIN: "ecf"
       WOODPECKER_LOG_LEVEL: "${WP_LOG_LEVEL:-info}"
     ports:
       - "8000:8000"
-      # gRPC port for agents (WOODPECKER_GRPC_ADDR default :9000) — agents
-      # connect here, NOT the HTTP/REST 8000 port.
       - "9000:9000"
     volumes:
       - woodpecker-data:/var/lib/woodpecker
