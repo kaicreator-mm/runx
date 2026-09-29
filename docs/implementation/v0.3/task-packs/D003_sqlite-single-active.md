@@ -10,9 +10,10 @@ Status: **PRE-FREEZE / PLANNED**
 - Product/Scope: `docs/PRD-v0.3-SCOPE-AUTHORITY.md`
 - Planning DAG: `docs/TASK-DAG-v0.3.md`
 - Architecture: ADR-005 + L2 research addendum scope adoption
+- L3: `docs/implementation/v0.3/l3/D003_sqlite-single-active.md`
 
 ## Goal
-Make the single-active SQLite deployment boundary explicit and enforceable, with deterministic reopen/backup/recovery behavior and no implicit HA claim.
+Make the single-active SQLite deployment boundary explicit and enforceable, with deterministic reopen/offline-backup/recovery behavior and no implicit HA claim.
 
 ## Dependencies / activation
 - Product prerequisite is satisfied: v0.3 explicitly freezes `HA/multi-active = NO`.
@@ -30,16 +31,19 @@ Make the single-active SQLite deployment boundary explicit and enforceable, with
 - unrelated store/schema redesign.
 
 ## Acceptance
-- second active deployment/writer is prevented or deterministically rejected under supported deployment;
+- file-backed Control Plane acquires a process-lifetime SQLite single-active lock before readiness;
+- second active deployment/writer is deterministically rejected under supported deployment;
 - local-disk/single-active requirement is explicit;
-- reopen/recovery/backup path is tested;
-- crash/restart does not silently corrupt or discard durable control state;
-- documentation makes unsupported multi-active behavior explicit.
+- clean reopen and abrupt-process recovery are tested;
+- offline backup/restore path is tested/documented;
+- crash/restart does not silently corrupt or discard committed control state;
+- documentation makes unsupported multi-active/network-filesystem behavior explicit.
 
 ## Required gates
 - separate-process single-active conflict test;
-- reopen/recovery test;
-- backup/restore or documented recovery-path evidence;
+- orderly handover and abrupt-death reopen/recovery tests;
+- offline backup/restore evidence;
+- `:memory:` unit-test compatibility;
 - required independent review.
 
 ## Validation ownership
@@ -50,9 +54,9 @@ Concern owns local durability/recovery evidence; version closure owns startup/re
 - Risk: `high`
 
 ## L3 / model routing
-- L3: **REQUIRED before dispatch**.
-- Strong/Web defines locking/recovery semantics and failure oracle.
-- Bounded Builder implements once the Task becomes READY and its JIT Execution Pack is fixed.
+- L3: **READY** at `docs/implementation/v0.3/l3/D003_sqlite-single-active.md`.
+- Strong/Web selected SQLite `locking_mode=EXCLUSIVE` as the v0.3 single-active admission direction and owns the failure oracle.
+- Bounded Builder implements once the Task becomes READY and its JIT Execution Pack fixes the exact Node/sqlite behavior and test harness.
 - Agent freedom: `F1_BOUNDED_IMPLEMENTATION`.
 
 ## Merge / execution
