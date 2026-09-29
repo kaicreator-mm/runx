@@ -3,6 +3,7 @@
   "version": "v0.3",
   "repository": "kaicreator-mm/runx",
   "integration_target": "version/v0.3.0",
+  "current_integration_checkpoint_before_this_update": "ee6178661034c81fabc2e7cddfd1b173b0813d54",
   "state": "FROZEN_MATERIALIZED_DISPATCHING",
   "freeze_commit": "e9af5cef2677c3e9fff93610e790c2c91e9911c1",
   "frozen_dag": "docs/TASK-DAG-v0.3.md",
@@ -52,8 +53,9 @@
       "model_suitability": "STRONG_CONTRACT_THEN_BOUNDED_BUILDER",
       "execution_base": "111ba81e9a62cdf1347888fe8ce8ccab901350d7",
       "task_branch": "task/v0.3-S001-admin-bootstrap",
-      "task_branch_head": "9becebfd348c290fc351bdd65c325ef691685a92",
+      "task_branch_head": "094cba47759bff532e0293ae4529bfa7a60f734f",
       "execution_pack": "docs/implementation/v0.3/execution-packs/S001/111ba81e/",
+      "local_agent_prompt": "docs/implementation/v0.3/execution-packs/S001/111ba81e/LOCAL_AGENT_PROMPT.md",
       "dependencies": []
     },
     {
@@ -62,12 +64,13 @@
       "title": "Break-glass EIP restart reconciliation",
       "task_pack": "docs/implementation/v0.3/task-packs/D001_eip-reconciliation.md",
       "l3": "docs/implementation/v0.3/l3/D001_eip-reconciliation.md",
+      "l3_addendum": "docs/implementation/v0.3/l3/D001_provider-eip-evidence-2026-09-29.md",
       "status": "READY_WAITING_WRITESET_D002",
       "risk": "high",
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
       "model_suitability": "STRONG_CONTRACT_THEN_BOUNDED_BUILDER",
-      "dispatch_note": "Do not create JIT branch until D002 is integrated; D001 must combine durable write-ahead ownership with provider-discoverable/idempotent EIP identity.",
+      "dispatch_note": "Do not create JIT branch until D002 is integrated. Frozen recovery direction is durable write-ahead ownership intent plus provider-idempotent/discoverable EIP identity and ownership-guarded reconciliation.",
       "dependencies": [35]
     },
     {
@@ -83,8 +86,9 @@
       "model_suitability": "LOWER_COST_AFTER_CONTRACT_TESTS_FIXED",
       "execution_base": "111ba81e9a62cdf1347888fe8ce8ccab901350d7",
       "task_branch": "task/v0.3-D002-node-image-durability",
-      "task_branch_head": "910ab9158179ccd8b2fed6b61df1ff4034f56412",
+      "task_branch_head": "0adc469f6c09eccd1f05d7c90b8114fb61c4763b",
       "execution_pack": "docs/implementation/v0.3/execution-packs/D002/111ba81e/",
+      "local_agent_prompt": "docs/implementation/v0.3/execution-packs/D002/111ba81e/LOCAL_AGENT_PROMPT.md",
       "dependencies": []
     },
     {
@@ -114,8 +118,9 @@
       "model_suitability": "LOWER_COST_PREFERRED",
       "execution_base": "111ba81e9a62cdf1347888fe8ce8ccab901350d7",
       "task_branch": "task/v0.3-W001-woodpecker-318",
-      "task_branch_head": "47d6d40003a70c8f119aa4e5d9a418c4d600398c",
+      "task_branch_head": "204ba197d6393fea52556538f5a8bbd331b8c298",
       "execution_pack": "docs/implementation/v0.3/execution-packs/W001/111ba81e/",
+      "local_agent_prompt": "docs/implementation/v0.3/execution-packs/W001/111ba81e/LOCAL_AGENT_PROMPT.md",
       "upstream_pin": "woodpecker-ci/woodpecker@128113e5efa7272a057b41288baf1d02f11de57b",
       "dependencies": []
     },
@@ -132,8 +137,9 @@
       "model_suitability": "LOCAL_OR_LOWER_COST_FOR_MECHANICS",
       "execution_base": "111ba81e9a62cdf1347888fe8ce8ccab901350d7",
       "task_branch": "task/v0.3-I001-worker-image-provenance",
-      "task_branch_head": "f92a2ea2d788ab74321ddabc19e337e779465a9b",
+      "task_branch_head": "0842c2df7b55a9b0ce6076157a64d201c6028f7d",
       "execution_pack": "docs/implementation/v0.3/execution-packs/I001/111ba81e/",
+      "local_agent_prompt": "docs/implementation/v0.3/execution-packs/I001/111ba81e/LOCAL_AGENT_PROMPT.md",
       "dependencies": []
     },
     {
@@ -149,8 +155,9 @@
       "model_suitability": "LOWER_COST_PREFERRED",
       "execution_base": "111ba81e9a62cdf1347888fe8ce8ccab901350d7",
       "task_branch": "task/v0.3-V001-validation-harness",
-      "task_branch_head": "e4f188b23c7010aab066a76b5e8a835ccae37491",
+      "task_branch_head": "63a39537e4fa507a4e9982134c2e7178933c2340",
       "execution_pack": "docs/implementation/v0.3/execution-packs/V001/111ba81e/",
+      "local_agent_prompt": "docs/implementation/v0.3/execution-packs/V001/111ba81e/LOCAL_AGENT_PROMPT.md",
       "dependencies": ["R001_ADOPTED", "R002_ADOPTED"]
     },
     {
