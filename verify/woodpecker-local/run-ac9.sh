@@ -109,6 +109,9 @@ log "pipeline triggered"
 # --- watchdog -------------------------------------------------------------------
 PIPE_OK=""; LEASE_SEEN=""; AGENT_NAME=""; LEASE_ID=""; RELEASED=""
 QUEUE_PEAK=0
+# W001 semantics: idle release deletes the ECF-owned woodpecker agent record,
+# so "woodpecker saw the agent" must be observed DURING the run, not after.
+WP_AGENT_SEEN=""
 for _ in $(seq 1 210); do
   Q=$(curl -sf -H "Authorization: Bearer $WP_TOKEN" "$WP_URL/api/queue/info" | jq -r '(.stats.pending_count // (if (.pending|type)=="array" then (.pending|length) elif (.pending|type)=="number" then .pending else 0 end))')
   [ "$Q" -gt "$QUEUE_PEAK" ] && QUEUE_PEAK=$Q
@@ -122,6 +125,10 @@ for _ in $(seq 1 210); do
     log "lease acquired: $LEASE_ID (agent $AGENT_NAME)"
   fi
   WP_AGENTS=$(curl -sf -H "Authorization: Bearer $WP_TOKEN" "$WP_URL/api/agents" | jq -r '[(. // [])[] | .name] | join(",")' 2>/dev/null || true)
+  if [ -z "$WP_AGENT_SEEN" ] && echo "$WP_AGENTS" | grep -q "ecf-wp"; then
+    WP_AGENT_SEEN=1
+    note "woodpecker agent list contains ECF-bootstrapped agent: $WP_AGENTS"
+  fi
   PIPES=$(curl -sf -H "Authorization: Bearer $WP_TOKEN" "$WP_URL/api/repos/$WP_REPO_ID/pipelines?per_page=5" 2>/dev/null || echo "[]")
   ST=$(echo "$PIPES" | jq -r '[(. // [])[]] | sort_by(.number) | last | .status // empty' 2>/dev/null)
   NUM=$(echo "$PIPES" | jq -r 'sort_by(.number) | last | .number // empty' 2>/dev/null)
@@ -167,7 +174,7 @@ ASSERT() { # name, condition(0=ok), detail
 [ "$QUEUE_PEAK" -gt 0 ]; ASSERT "queue showed pending work" $? "peak pending=$QUEUE_PEAK"
 [ -n "$LEASE_SEEN" ]; ASSERT "scaler acquired an agent lease" $? "lease=$LEASE_ID"
 [ "$PIPE_OK" = "success" ]; ASSERT "workflow ran and succeeded (agent pulled it)" $? "pipeline status=$PIPE_OK"
-echo "$WP_AGENTS_FINAL" | jq -e 'any(.[]; .name | startswith("ecf-wp"))' >/dev/null 2>&1; ASSERT "woodpecker saw the ECF-bootstrapped agent" $? "agents=$WP_AGENTS_FINAL"
+[ -n "$WP_AGENT_SEEN" ]; ASSERT "woodpecker saw the ECF-bootstrapped agent (during the run)" $? "final agents=$WP_AGENTS_FINAL (idle release deletes the ECF-owned record)"
 [ -n "$RELEASED" ]; ASSERT "lease released after idle timeout" $? "live woodpecker leases after: $(echo "$FINAL_LEASES" | jq -c '[.[] | select(.state!="Released" and .state!="Failed")]')"
 echo "$POOL_AFTER" | jq -e '.cpu_allocated == 0' >/dev/null 2>&1; ASSERT "pool capacity fully returned" $? "pool=$POOL_AFTER"
 [ "$CONTAINERS_LEFT" = "0" ]; ASSERT "platform cleanup removed agent containers" $? "before=$CONTAINERS_BEFORE after=$CONTAINERS_LEFT"
