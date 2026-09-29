@@ -7,14 +7,18 @@ Status: **PRE-FREEZE / PLANNED**
 - Version: `v0.3`
 - Lane: `provider-durability`
 - Integration target: `version/v0.3.0`
-- Planning checkpoint: `adfe6901d16586ff7c61fc717699c503f9e2aef2`
-- Authorities: `docs/TASK-DAG-v0.3.md`, ADR-003/ADR-010, research #15/#16
+- Product/Scope: `docs/PRD-v0.3-SCOPE-AUTHORITY.md`
+- Planning DAG: `docs/TASK-DAG-v0.3.md`
+- Architecture: ADR-003 + ADR-010
+- L3: `docs/implementation/v0.3/l3/D001_eip-reconciliation.md`
+- Research references: #15/#16
 
 ## Goal
 Make break-glass EIP ownership durable or deterministically reconstructable so control-plane/admin restart cannot silently orphan owned EIPs or delete foreign resources.
 
 ## Dependencies / activation
-- Final scope authority #11 must not contradict current provider ownership/recovery semantics.
+- Product/scope prerequisite is satisfied.
+- This pack remains PRE-FREEZE until #12/#25 close the overall Stage-2 architecture gate and the Task DAG is frozen/materialized.
 
 ## Allowed write set
 - provider/control-plane ownership metadata and reconciliation paths for break-glass EIP;
@@ -32,12 +36,14 @@ Make break-glass EIP ownership durable or deterministically reconstructable so c
 - reconciler distinguishes owned vs foreign/unproven resources;
 - close/release is idempotent and ownership guarded;
 - orphan/recovery state is inspectable in evidence/logs without credentials;
-- provider timeout/unknown-state path observes before destructive rollback.
+- provider timeout/unknown-state path observes before destructive rollback;
+- allocation/association crash windows cannot silently create an untracked ECF-owned EIP.
 
 ## Required gates
-- unit/focused integration for write-ahead ownership and restart reconstruction;
+- deterministic persistence/restart reconstruction tests;
 - negative test for foreign-resource protection;
-- timeout/partial-create reconciliation test;
+- allocate/associate partial-failure reconciliation tests;
+- idempotent already-gone/retry tests;
 - real-provider tuple at version validation;
 - required independent review.
 
@@ -49,11 +55,11 @@ Concern owns deterministic reconciliation tests; version closure owns real-provi
 - Risk: `high`
 
 ## L3 / model routing
-- L3: **REQUIRED before dispatch**.
-- Strong/Web prepares ownership invariants, state transitions, failure matrix and negative oracle.
-- Bounded Builder may implement repository mechanics after L3/Execution Pack.
+- L3: **READY** at `docs/implementation/v0.3/l3/D001_eip-reconciliation.md`.
+- Strong/Web owns persistence authority, destructive ownership rules and failure matrix.
+- Bounded Builder may implement repository mechanics only after the JIT Execution Pack binds the durable-store seam and exact tests.
 - Agent freedom: `F1_BOUNDED_IMPLEMENTATION`.
 
 ## Merge / execution
 - Merge target: `version/v0.3.0`
-- JIT branch + exact-base Execution Pack only when READY.
+- JIT branch + exact-base Execution Pack only after final DAG freeze and READY admission.
