@@ -3,7 +3,7 @@
   "version": "v0.3",
   "repository": "kaicreator-mm/runx",
   "integration_target": "version/v0.3.0",
-  "state": "FROZEN_MATERIALIZED",
+  "state": "FROZEN_MATERIALIZED_DISPATCHING",
   "freeze_commit": "e9af5cef2677c3e9fff93610e790c2c91e9911c1",
   "frozen_dag": "docs/TASK-DAG-v0.3.md",
   "product_scope": "docs/PRD-v0.3-SCOPE-AUTHORITY.md",
@@ -37,6 +37,7 @@
     }
   },
   "pinned_standard": "kaicreator-mm/ai-development-standard@88aa35a6ac6ceec859c7c1d9114828873842c0c5",
+  "dispatch_base_2026_09_29": "111ba81e9a62cdf1347888fe8ce8ccab901350d7",
   "tasks": [
     {
       "task_id": "S001",
@@ -44,11 +45,15 @@
       "title": "Admin bootstrap fail-closed hardening",
       "task_pack": "docs/implementation/v0.3/task-packs/S001_admin-bootstrap.md",
       "l3": "docs/implementation/v0.3/l3/S001_admin-bootstrap.md",
-      "status": "READY_FOR_JIT_PACK",
+      "status": "READY_FOR_BUILDER",
       "risk": "high",
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
       "model_suitability": "STRONG_CONTRACT_THEN_BOUNDED_BUILDER",
+      "execution_base": "111ba81e9a62cdf1347888fe8ce8ccab901350d7",
+      "task_branch": "task/v0.3-S001-admin-bootstrap",
+      "task_branch_head": "9becebfd348c290fc351bdd65c325ef691685a92",
+      "execution_pack": "docs/implementation/v0.3/execution-packs/S001/111ba81e/",
       "dependencies": []
     },
     {
@@ -57,12 +62,13 @@
       "title": "Break-glass EIP restart reconciliation",
       "task_pack": "docs/implementation/v0.3/task-packs/D001_eip-reconciliation.md",
       "l3": "docs/implementation/v0.3/l3/D001_eip-reconciliation.md",
-      "status": "READY_FOR_JIT_PACK",
+      "status": "READY_WAITING_WRITESET_D002",
       "risk": "high",
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
       "model_suitability": "STRONG_CONTRACT_THEN_BOUNDED_BUILDER",
-      "dependencies": []
+      "dispatch_note": "Do not create JIT branch until D002 is integrated; D001 must combine durable write-ahead ownership with provider-discoverable/idempotent EIP identity.",
+      "dependencies": [35]
     },
     {
       "task_id": "D002",
@@ -70,11 +76,15 @@
       "title": "NodeImage registry durability",
       "task_pack": "docs/implementation/v0.3/task-packs/D002_node-image-durability.md",
       "l3": "docs/implementation/v0.3/l3/D002_node-image-durability.md",
-      "status": "READY_FOR_JIT_PACK",
+      "status": "READY_FOR_BUILDER",
       "risk": "high",
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
       "model_suitability": "LOWER_COST_AFTER_CONTRACT_TESTS_FIXED",
+      "execution_base": "111ba81e9a62cdf1347888fe8ce8ccab901350d7",
+      "task_branch": "task/v0.3-D002-node-image-durability",
+      "task_branch_head": "910ab9158179ccd8b2fed6b61df1ff4034f56412",
+      "execution_pack": "docs/implementation/v0.3/execution-packs/D002/111ba81e/",
       "dependencies": []
     },
     {
@@ -83,12 +93,13 @@
       "title": "Single-active SQLite boundary and recovery",
       "task_pack": "docs/implementation/v0.3/task-packs/D003_sqlite-single-active.md",
       "l3": "docs/implementation/v0.3/l3/D003_sqlite-single-active.md",
-      "status": "READY_FOR_JIT_PACK",
+      "status": "READY_WAITING_WRITESET_D002",
       "risk": "high",
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
       "model_suitability": "STRONG_CONTRACT_THEN_BOUNDED_BUILDER",
-      "dependencies": []
+      "dispatch_note": "Do not create JIT branch until D002 is integrated because Store/sqlite constructor/schema currentness will change.",
+      "dependencies": [35]
     },
     {
       "task_id": "W001",
@@ -96,11 +107,16 @@
       "title": "Woodpecker 3.18 adapter hardening",
       "task_pack": "docs/implementation/v0.3/task-packs/W001_woodpecker-adapter.md",
       "l3": "docs/implementation/v0.3/l3/W001_woodpecker-adapter.md",
-      "status": "READY_FOR_JIT_PACK",
+      "status": "READY_FOR_BUILDER",
       "risk": "medium",
       "review_policy": "recommended",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
       "model_suitability": "LOWER_COST_PREFERRED",
+      "execution_base": "111ba81e9a62cdf1347888fe8ce8ccab901350d7",
+      "task_branch": "task/v0.3-W001-woodpecker-318",
+      "task_branch_head": "47d6d40003a70c8f119aa4e5d9a418c4d600398c",
+      "execution_pack": "docs/implementation/v0.3/execution-packs/W001/111ba81e/",
+      "upstream_pin": "woodpecker-ci/woodpecker@128113e5efa7272a057b41288baf1d02f11de57b",
       "dependencies": []
     },
     {
@@ -109,11 +125,15 @@
       "title": "Reproducible Alpine worker image",
       "task_pack": "docs/implementation/v0.3/task-packs/I001_worker-image.md",
       "l3": "docs/implementation/v0.3/l3/I001_worker-image.md",
-      "status": "READY_FOR_JIT_PACK",
+      "status": "READY_FOR_BUILDER",
       "risk": "high",
       "review_policy": "recommended_or_required_if_release_behavior_changes",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
       "model_suitability": "LOCAL_OR_LOWER_COST_FOR_MECHANICS",
+      "execution_base": "111ba81e9a62cdf1347888fe8ce8ccab901350d7",
+      "task_branch": "task/v0.3-I001-worker-image-provenance",
+      "task_branch_head": "f92a2ea2d788ab74321ddabc19e337e779465a9b",
+      "execution_pack": "docs/implementation/v0.3/execution-packs/I001/111ba81e/",
       "dependencies": []
     },
     {
@@ -122,11 +142,15 @@
       "title": "Failure-focused validation harness and evidence schemas",
       "task_pack": "docs/implementation/v0.3/task-packs/V001_validation-harness.md",
       "l3": "docs/implementation/v0.3/l3/V001_validation-harness.md",
-      "status": "READY_FOR_JIT_PACK",
+      "status": "READY_FOR_BUILDER",
       "risk": "medium",
       "review_policy": "recommended",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
       "model_suitability": "LOWER_COST_PREFERRED",
+      "execution_base": "111ba81e9a62cdf1347888fe8ce8ccab901350d7",
+      "task_branch": "task/v0.3-V001-validation-harness",
+      "task_branch_head": "e4f188b23c7010aab066a76b5e8a835ccae37491",
+      "execution_pack": "docs/implementation/v0.3/execution-packs/V001/111ba81e/",
       "dependencies": ["R001_ADOPTED", "R002_ADOPTED"]
     },
     {
@@ -198,7 +222,7 @@
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
       "model_suitability": "STRONG_INTEGRATION_PLAN_THEN_BOUNDED_BUILDER",
-      "dependencies": [33,34,35,36,37,38,39,42,43]
+      "dependencies": [33, 34, 35, 36, 37, 38, 39, 42, 43]
     },
     {
       "task_id": "VAL001",
@@ -216,7 +240,8 @@
     }
   ],
   "native_issue_dependencies": "NOT_ENCODED_CAPABILITY_UNAVAILABLE_OR_NOT_LOADED",
-  "jit_rule": "Only tasks with status READY_FOR_JIT_PACK may receive a fresh branch from the then-current integration SHA and an exact-base Execution Pack. Blocked tasks remain Issue-level planning objects.",
+  "dispatch_rule": "Only disjoint READY tasks may be dispatched concurrently. Shared Store/schema/sqlite or other central authority write sets are controller-serialized.",
+  "jit_rule": "READY_FOR_JIT_PACK tasks receive a branch from the then-current integration SHA plus exact-base Execution Pack. READY_FOR_BUILDER tasks are already bound and must not silently rebase. READY_WAITING_WRITESET tasks must wait and then regenerate JIT artifacts from the new live integration HEAD.",
   "execution_pack_required_files": [
     "EXECUTION_CONTRACT.md",
     "TEST_MATRIX.yaml",
