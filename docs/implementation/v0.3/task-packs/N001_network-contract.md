@@ -1,6 +1,6 @@
 # Task Pack — N001 Network enforcement contract and evidence model
 
-Status: **PRE-FREEZE / BLOCKED_ON_R001**
+Status: **FROZEN-DAG TASK / CONTRACT_CANDIDATE_AWAITING_REVIEW_#32**
 
 ## Identity
 - Task ID: `N001`
@@ -9,53 +9,66 @@ Status: **PRE-FREEZE / BLOCKED_ON_R001**
 - Integration target: `version/v0.3.0`
 - Product/Scope: `docs/PRD-v0.3-SCOPE-AUTHORITY.md`
 - Planning DAG: `docs/TASK-DAG-v0.3.md`
-- Authorities: #12 E3 result, ADR-006, external evidence #13/#20/#21
+- Architecture authority: `docs/L2-ARCHITECTURE-EVIDENCE-v0.3-RESEARCH-ADDENDUM-2026-09-29.md` U-01
+- R001 authority: #12 + Fresh Independent R1 #29 comment `5894419772`
+- L3: `docs/implementation/v0.3/l3/N001_network-contract.md`
+- Contract candidate: `docs/implementation/v0.3/contracts/N001-network-enforcement-contract.md`
+- Contract candidate checkpoint: `b8c3acaf8110eff5003ed54d52bcb5976782e44a`
+- Contract blob: `0a90eadfa47d6c4121e8fde7e3ef583a9bdb9403`
+- Required Fresh Independent contract review: **#32**
+
+## Activation
+U-01 is adopted as `RESOLVED / FAIL / CURRENT_DEPLOYMENT_AND_MECHANISM_GAP` with demonstrated metadata, policy-binding and budget-enforcement gaps. N001 is ACTIVE.
 
 ## Goal
-Freeze the production network-enforcement contract and evidence model from project-local E3 evidence, including policy revision/currentness, readiness ordering, counters/actions and fail-closed failure semantics.
+Freeze a mechanism-neutral production network enforcement/readiness/evidence contract that closes the exact R001 gaps without pretending the current path already enforces them.
 
-## Dependencies / activation
-- Product/scope prerequisite is satisfied.
-- **Blocked only on #12 / R001**.
-- #12 result must be adopted into L2 before this Task can become READY.
+## Required contract
+- immutable complete `policy_revision`;
+- explicit job/lease/epoch + enforcer identity/currentness binding;
+- policy select -> bind/install -> verify current -> enforcement READY -> runtime execution ordering;
+- mandatory metadata deny independent of class;
+- real packet-boundary enforcement for egress classes;
+- DNS/direct-IP bypass closure requirements;
+- missing/stale/unknown/unavailable enforcement fails closed for new admission;
+- byte threshold action uses enforcement-path accounting;
+- cost hard-enforcement claimed only if a decision-grade mechanism exists;
+- evidence distinguishes intended policy, installed/current binding and observed action;
+- destructive action retries are idempotent;
+- repeated real E3 required after N002.
 
 ## Allowed write set
-- network policy/enforcement contracts and schemas;
-- contract/adversarial tests;
-- architecture/contract docs required to freeze the proven mechanism.
+- network contract/schema/evidence definitions;
+- contract/adversarial tests or seeds;
+- architecture/contract docs.
 
 ## Forbidden scope
-- production gateway/worker implementation owned by N002;
-- using DSec/E2B/Cloudflare evidence as a substitute for runx #12 E3;
-- hostile multi-tenant isolation claims;
-- unrelated provider/job semantics.
+- N002 implementation;
+- choosing eBPF/Squid/nftables/gost solely by analogy;
+- hostile multi-tenant isolation expansion;
+- false E3/release-readiness claims.
 
 ## Acceptance
-- policy revision and enforcement assignment/currentness identity are explicit;
-- execution/readiness ordering matches the mechanism actually proven by #12;
-- metadata deny, egress class and byte/cost action semantics are explicit;
-- enforcement component unavailable/stale policy behavior is fail-closed as proven;
-- evidence schema binds job/lease/policy/enforcer identity and action without secrets;
-- compatibility/migration impact is explicit.
+- candidate is implementation-decidable but mechanism-neutral;
+- fail-closed readiness/currentness is unambiguous;
+- metadata/egress/budget/evidence semantics are explicit;
+- migration prevents partially upgraded workers being mistaken as enforcement-ready;
+- N002 receives a deterministic adversarial oracle.
 
 ## Required gates
-- contract/schema tests;
-- adversarial policy-currentness/readiness tests;
-- negative/failure oracle matching #12;
-- required independent review.
+- contract/adversarial oracle;
+- Fresh Independent **#32 FINAL=PASS** before N001 freeze.
 
 ## Validation ownership
-N001 owns contract correctness; N002 owns implementation validation; #12 remains architecture evidence; VAL001 owns release truth.
+N001 owns contract correctness; N002 owns implementation and repeated E3; VAL001 owns release truth.
 
-## Review policy / risk
-- Review: `required`
+## Review / model routing
 - Risk: `critical`
+- Review: `required`
+- Agent freedom: `F3_ARCHITECTURE_REQUIRED`
+- Strong architecture/security model owns contract semantics; bounded/local Builder starts under N002 only after freeze.
 
-## L3 / model routing
-- L3: **REQUIRED**.
-- Preferred authority: Strong/Web architecture/security model prepares semantic/interface seed.
-- Agent freedom: `F3_ARCHITECTURE_REQUIRED` while contract is being frozen.
-
-## Merge / execution
-- Merge target: `version/v0.3.0`
-- No JIT branch or Execution Pack until #12 is closed, its result is adopted into L2, and Task DAG materialization admits N001 as READY.
+## Dependency / execution
+- Stage-2 research is closed.
+- N002 is required but `BLOCKED_ON_N001_FREEZE`.
+- No N002 production branch/Execution Pack before #32 PASS and READY admission.
