@@ -1,6 +1,8 @@
 {
   "schema_version": "1",
   "scenario_id": "SECURITY.ADMIN_BOOTSTRAP_FAIL_CLOSED",
+  "scenario_version": "1",
+  "component": "admin",
   "scope": "local",
   "verdict": "PASS",
   "source": {
@@ -16,10 +18,23 @@
     "component_identity": null,
     "blocked_reason": null
   },
+  "real_under_test": [],
+  "fakes": [
+    { "kind": "fixture", "id": "admin-bootstrap-local" }
+  ],
   "authority": ["S001"],
   "identities": {
     "task": "S001",
     "fixture_revision": "1"
+  },
+  "injected_failure": null,
+  "expected": {
+    "privileged_default_created": false,
+    "bootstrap_action_count": 0
+  },
+  "actual": {
+    "privileged_default_created": false,
+    "bootstrap_action_count": 0
   },
   "observations": [
     {
@@ -35,6 +50,12 @@
       "result": "fail_closed"
     }
   ],
+  "timestamps": {
+    "started_at": null,
+    "finished_at": null
+  },
+  "artifact_refs": [],
+  "limitations": ["deterministic local fixture; not integration/E2/E3/release evidence"],
   "sanitization": {
     "status": "PASS",
     "notes": "No credential material is recorded."
