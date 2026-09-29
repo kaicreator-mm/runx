@@ -21,8 +21,10 @@ Before running, fetch PR #47 and bind to its **current exact HEAD**. If the HEAD
 node --check verify/harness/validate-evidence.mjs
 node verify/harness/validate-evidence.mjs verify/harness/samples/valid-local.json
 node verify/harness/validate-evidence.mjs verify/harness/samples/blocked-e3.json
+node verify/harness/validate-evidence.mjs verify/harness/samples/valid-not-applicable.json
 ! node verify/harness/validate-evidence.mjs verify/harness/samples/invalid-local-as-e3.json
 ! node verify/harness/validate-evidence.mjs verify/harness/samples/invalid-schema-extra-property.json
+! node verify/harness/validate-evidence.mjs verify/harness/samples/invalid-secret-field.json
 node verify/harness/validate-evidence.mjs verify/harness/samples/valid-local.json
 node verify/harness/validate-evidence.mjs verify/harness/samples/valid-local.json
 pnpm --filter @ecf/node-agent test
@@ -33,6 +35,10 @@ pnpm typecheck
 The two deterministic valid-local runs must return the same `semantic_sha256`.
 
 The schema-parity negative must be rejected specifically because `evidence.schema.json` is the canonical structural authority and forbids the injected additional top-level property. The CLI validator must load/enforce that checked-in schema rather than maintain a competing hand-written field list.
+
+The sanitization negative must be rejected even though its `sanitization.status` claims PASS: a secret-shaped field in the evidence payload is independently invalid.
+
+`valid-not-applicable.json` must be accepted only because the profile genuinely lacks the evaluated component and records an explicit applicability reason in `limitations[]`; `NOT_APPLICABLE` must not be used as a substitute for a missing required E2/E3 environment.
 
 The node-agent suite must execute `packages/node-agent/test/assignment-redelivery.regression.test.ts` successfully under the current known-defect posture:
 
@@ -47,6 +53,7 @@ The node-agent suite must execute `packages/node-agent/test/assignment-redeliver
 - `evidence.schema.json` is the single structural envelope authority; CLI validation cannot accept a document the checked-in schema rejects.
 - local/config/fake evidence cannot satisfy an E3-required scenario as PASS/FAIL.
 - below-minimum evidence is accepted only as truthful `BLOCKED` with reason.
+- `NOT_APPLICABLE` represents genuine profile/component non-applicability, not unavailable required validation.
 - E3 PASS/FAIL requires real-under-test + environment/component identity.
 - exact source SHA is mandatory; release scope additionally requires exact candidate SHA.
 - secret-shaped fields/private-key/bearer/signed-URL material are rejected.
@@ -68,8 +75,10 @@ VALIDATED_HEAD=<sha>
 HARNESS_SYNTAX=PASS|FAIL
 VALID_SAMPLE=PASS|FAIL
 BLOCKED_E3_SAMPLE=PASS|FAIL
+NOT_APPLICABLE_SAMPLE=PASS|FAIL
 LOCAL_AS_E3_NEGATIVE=PASS|FAIL
 SCHEMA_PARITY_NEGATIVE=PASS|FAIL
+SECRET_SANITIZATION_NEGATIVE=PASS|FAIL
 DETERMINISM=PASS|FAIL
 R002_QUARANTINE=PASS|FAIL
 NODE_AGENT_TEST=PASS|FAIL|BLOCKED
