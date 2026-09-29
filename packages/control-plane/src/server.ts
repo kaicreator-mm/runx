@@ -179,7 +179,7 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     ? new CatalogService({ store, refresher: deps.catalogRefresher, deployment: config.deployment, clock })
     : undefined;
 
-  const api = createApi({ store, jobs, leases, pool, gateway, evidence, woodpecker, config, catalog });
+  const api = createApi({ store, jobs, leases, pool, gateway, evidence, woodpecker, config, catalog, nodeImages });
 
   const timers: ReturnType<typeof setInterval>[] = [];
   const errors: { loop: string; error: unknown; at: string }[] = [];

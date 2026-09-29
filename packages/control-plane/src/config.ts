@@ -50,6 +50,13 @@ export const NetworkTopologySchema = z.object({
   subnetByZone: z.record(z.string(), z.string()).default({}),
   securityGroupByRegion: z.record(z.string(), z.string()).default({}),
   egressGateway: z.string().nullish(),
+  /**
+   * Outbound-only public IP for elastic workers, for deployments without an
+   * egress NAT gateway (§10.1): the worker SG stays zero-inbound, so workers
+   * remain unreachable from outside — they only gain egress (docker install,
+   * image pulls, woodpecker gRPC) via a pay-by-traffic public IP.
+   */
+  publicIp: z.boolean().default(false),
 });
 export type NetworkTopology = z.infer<typeof NetworkTopologySchema>;
 

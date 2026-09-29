@@ -278,6 +278,15 @@ describe("Woodpecker endpoints", () => {
     expect(h2.engine.callsOf("acquire")).toHaveLength(0);
   });
 
+  it("network.publicIp=true: elastic workers get outbound-only public IPs (§10.1 no-NAT deployment)", async () => {
+    const h2 = makeHarness({ network: { publicIp: true } });
+    h2.offerEngine.offers.push(makeOffer({ billing: "spot" }));
+    const res = await h2.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: acquireReq({ idempotency_key: "wp-pip" }) });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().via).toBe("elastic");
+    expect(h2.engine.callsOf("acquire")[0]?.spec.network.public_ip).toBe(true);
+  });
+
   it("validation: unpinned digest and bad purpose are 400 (G3)", async () => {
     const good = acquireReq();
     const badPayload = { ...good, bootstrap: { ...good.bootstrap, agent_image_digest: "not-a-digest" } };

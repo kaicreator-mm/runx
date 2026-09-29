@@ -167,45 +167,80 @@ export function renderElasticAgentUserData(bp: BootstrapSpec, leaseId: string): 
     WOODPECKER_AGENT_TOKEN: bp.agent_token,
     WOODPECKER_HOSTNAME: bp.agent_name,
     WOODPECKER_MAX_WORKFLOWS: "1",
+    // Steps run as containers through the HOST docker daemon — the agent
+    // itself is a host systemd service on baked images (no agent container,
+    // no socket mount).
+    WOODPECKER_BACKEND: "docker",
     ECF_EGRESS_CLASS: bp.egress_class,
     ...bp.env,
   };
   const envFlags = Object.entries(env).map(([k, v]) => `  -e ${k}=${shQuote(v)}`).join(" \\\n");
+  // systemd EnvironmentFile: KEY=value per line; quote values that are not
+  // plain tokens (labels, free-form env extras may contain spaces).
+  const envFile = Object.entries(env)
+    .map(([k, v]) => (/^[A-Za-z0-9_.:@\/-]*$/.test(v) ? `${k}=${v}` : `${k}="${v.replace(/"/g, '\\"')}"`))
+    .join("\n");
   return [
     "#!/bin/bash",
     "# ECF woodpecker-agent bootstrap — cloud-init user-data for elastic VMs (§14, §21 M7).",
-    "# Self-contained: baked node image → seconds to ready; public base image → installs docker first.",
+    "# Baked image: agent as a HOST service (systemd or OpenRC) — NO docker needed",
+    "# for local-backend workers; docker-backend workers have the engine baked in.",
+    "# Public base image fallback: install docker, run the agent in a container.",
     "# G3 digest-pinned image; P9/§16.2: only the per-lease agent token, never cloud credentials.",
     "set -euo pipefail",
-    "",
-    "export DEBIAN_FRONTEND=noninteractive",
-    "if ! command -v docker >/dev/null 2>&1 && ! command -v nerdctl >/dev/null 2>&1; then",
-    "  echo 'ecf-bootstrap: installing docker (public base image)' >&2",
-    "  apt-get update -qq",
-    "  apt-get install -y -qq ca-certificates curl gnupg >/dev/null",
-    "  install -m 0755 -d /etc/apt/keyrings",
-    "  curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc",
-    "  chmod a+r /etc/apt/keyrings/docker.asc",
-    '  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" > /etc/apt/sources.list.d/docker.list',
-    "  apt-get update -qq && apt-get install -y -qq docker-ce docker-ce-cli containerd.io >/dev/null",
-    "fi",
-    "if command -v docker >/dev/null 2>&1; then RUNTIME=docker",
-    "elif command -v nerdctl >/dev/null 2>&1; then RUNTIME=nerdctl",
-    'else echo "ecf-bootstrap: no container runtime available after install" >&2; exit 1',
-    "fi",
     "",
     "# Break-glass SSH (§10.1): deterministic per-lease high port.",
     `SSH_PORT=${port}`,
     "install -d /etc/ssh/sshd_config.d",
     'printf "Port %s\\n" "$SSH_PORT" > /etc/ssh/sshd_config.d/99-ecf-ssh.conf',
-    "systemctl restart ssh 2>/dev/null || systemctl restart sshd 2>/dev/null || service ssh restart || true",
+    // Ubuntu 24.04 uses ssh.socket activation — restarting the service alone
+    // leaves the socket listening on 22 (live-observed: Port file present,
+    // sshd still on 22). Restart the socket first, then the service.
+    "systemctl restart ssh.socket 2>/dev/null || true",
+    "systemctl restart ssh 2>/dev/null || systemctl restart sshd 2>/dev/null || service ssh restart || rc-service sshd restart 2>/dev/null || true",
     "",
-    "# Pipeline steps run as sibling containers — the agent needs the host socket (§16.4/§16.5).",
-    `"$RUNTIME" run -d --name ${shQuote(bp.agent_name)} \\`,
-    "  --restart on-failure \\",
-    "  -v /var/run/docker.sock:/var/run/docker.sock \\",
+    "if [ -x /usr/local/bin/woodpecker-agent ] && (systemctl cat ecf-woodpecker-agent >/dev/null 2>&1 || [ -f /etc/init.d/ecf-woodpecker-agent ]); then",
+    "  # Baked image (systemd or Alpine/OpenRC): agent as a HOST service; the",
+    "  # per-lease token/config lands in the service's env file. Docker is NOT",
+    "  # required here — checked BEFORE the docker install so no-docker images",
+    "  # (local backend) never hit the apt/Ubuntu path (live-observed exit 1).",
+    "  install -d -m 700 /etc/ecf-agent",
+    // Web SSH (①): ensure the admin host's relay key is always accepted,
+    // regardless of image lineage (the key lives on the egress host only).
+    "  mkdir -p /root/.ssh && echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIO84jbiTfa6FNyYZoJVmYrhYpDcr79WqgWfxHx/54bfC ecf-web-ssh' >> /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys || true",
+    // Alpine images ship root LOCKED in /etc/shadow ("root:!:"); OpenSSH
+    // refuses pubkey auth for locked accounts as "invalid user" (the
+    // live-observed root cause of every SSH failure). "*" = no password but
+    // NOT locked — pubkey auth works, console login stays impossible.
+    "  sed -i \"s/^root:!/root:*/\" /etc/shadow || true",
+    "  cat > /etc/ecf-agent/env <<'ECF_ENV_EOF'",
+    envFile,
+    "ECF_ENV_EOF",
+    "  systemctl restart ecf-woodpecker-agent 2>/dev/null || rc-service ecf-woodpecker-agent restart",
+    "else",
+    "  # Public base image path: agent in a container, steps as sibling",
+    "  # containers through the host socket (§16.4/§16.5).",
+    "  export DEBIAN_FRONTEND=noninteractive",
+    "  if ! command -v docker >/dev/null 2>&1 && ! command -v nerdctl >/dev/null 2>&1; then",
+    "    echo 'ecf-bootstrap: installing docker (public base image)' >&2",
+    "    apt-get update -qq",
+    "    apt-get install -y -qq ca-certificates curl gnupg >/dev/null",
+    "    install -m 0755 -d /etc/apt/keyrings",
+    "    curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc",
+    "    chmod a+r /etc/apt/keyrings/docker.asc",
+    '    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" > /etc/apt/sources.list.d/docker.list',
+    "    apt-get update -qq && apt-get install -y -qq docker-ce docker-ce-cli containerd.io >/dev/null",
+    "  fi",
+    "  if command -v docker >/dev/null 2>&1; then RUNTIME=docker",
+    "  elif command -v nerdctl >/dev/null 2>&1; then RUNTIME=nerdctl",
+    '  else echo "ecf-bootstrap: no container runtime available after install" >&2; exit 1',
+    "  fi",
+    `  "$RUNTIME" run -d --name ${shQuote(bp.agent_name)} \\`,
+    "    --restart on-failure \\",
+    "    -v /var/run/docker.sock:/var/run/docker.sock \\",
     `${envFlags} \\`,
-    `  ${shQuote(pinned)}`,
+    `    ${shQuote(pinned)}`,
+    "fi",
     "",
   ].join("\n");
 }

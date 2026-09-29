@@ -17,10 +17,12 @@ import {
   LeaseStateSchema,
   LogChunkSchema,
   NetworkReportSchema,
+  NodeImageRevisionSchema,
 } from "@ecf/contracts";
 import type { ErrorCode } from "@ecf/contracts";
 import { z } from "zod";
 import type { ControlPlaneConfig } from "./config.ts";
+import type { NodeImageRegistry } from "./config.ts";
 import type { AgentGateway } from "./agent-gateway.ts";
 import type { CatalogService } from "./catalog.ts";
 import type { EvidenceService } from "./evidence.ts";
@@ -40,6 +42,9 @@ export interface ApiDeps {
   woodpecker: WoodpeckerService;
   config: ControlPlaneConfig;
   catalog?: CatalogService;
+  /** Node-image registry (AC5); admin API exposes list/register for the
+   * standalone admin console (`ecf admin` without --dev). */
+  nodeImages?: NodeImageRegistry;
 }
 
 const STATUS_BY_CODE: Record<ErrorCode, number> = {
@@ -111,8 +116,12 @@ export function createApi(deps: ApiDeps): FastifyInstance {
   app.get("/v1/health", async () => ({ ok: true, deployment: config.deployment }));
 
   // -- public Job API (§15, §21 M6) --------------------------------------------
+  // When adminToken is configured, mutating Job-API routes require the Bearer
+  // token too: with the CP exposed through a public domain (ecf-api.*), an
+  // open POST /v1/jobs would let anyone launch paid cloud work.
 
   app.post("/v1/jobs", async (req, reply) => {
+    requireAdmin(req);
     const parsed = JobSpecSchema.safeParse(req.body);
     if (!parsed.success) throw invalid(parsed.error.issues);
     const { job, created } = jobs.submit(parsed.data);
@@ -135,6 +144,7 @@ export function createApi(deps: ApiDeps): FastifyInstance {
   });
 
   app.post("/v1/jobs/:id/cancel", async (req) => {
+    requireAdmin(req);
     const { id } = IdParamsSchema.parse(req.params);
     return { job: jobs.cancel(id) };
   });
@@ -176,6 +186,33 @@ export function createApi(deps: ApiDeps): FastifyInstance {
     if (!parsed.success) throw invalid(parsed.error.issues);
     const node = pool.registerNode(parsed.data);
     return reply.status(201).send({ node });
+  });
+
+  // -- node images (AC5): list + register, admin-token authed. Lets the
+  // standalone admin console (`ecf admin` without --dev) manage the registry
+  // over HTTP instead of only the embedded composition root.
+
+  app.get("/v1/node-images", async (req) => {
+    requireAdmin(req);
+    const registry = deps.nodeImages;
+    if (!registry) throw new EcfError("not_found", "node image registry not wired");
+    return { revisions: registry.list(), active: registry.activeRevisionId() };
+  });
+
+  app.post("/v1/node-images/register", async (req, reply) => {
+    requireAdmin(req);
+    const registry = deps.nodeImages;
+    if (!registry) throw new EcfError("not_found", "node image registry not wired");
+    const parsed = z
+      .object({
+        revision: NodeImageRevisionSchema,
+        /** Activate immediately (elastic launches use it on next placement). */
+        activate: z.boolean().default(true),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) throw invalid(parsed.error.issues);
+    registry.register(parsed.data.revision, parsed.data.activate);
+    return reply.status(201).send({ ok: true, active: registry.activeRevisionId() });
   });
 
   // -- catalog (§18) ---------------------------------------------------------------

@@ -55,7 +55,10 @@ export function buildLaunchSpec(deps: LaunchBuildDeps, input: LaunchBuildInput):
     node_image: nodeImage,
     system_disk_gib: Math.max(revision?.system_disk_gib ?? NODE_IMAGE_SYSTEM_DISK_TARGET_GIB, Math.ceil(input.req.disk_gib)),
     network: {
-      public_ip: false, // §10.1/AC3: workers are private, egress via gateway only
+      // §10.1/AC3: workers are private by default (egress via NAT gateway);
+      // network.publicIp opts a deployment into outbound-only public IPs —
+      // the SG stays zero-inbound either way.
+      public_ip: config.network.publicIp,
       vpc_id: config.network.vpcId ?? null,
       subnet_id: (input.offer.zone !== "" ? config.network.subnetByZone[input.offer.zone] : undefined) ?? null,
       security_group_id: config.network.securityGroupByRegion[input.offer.region] ?? null,
