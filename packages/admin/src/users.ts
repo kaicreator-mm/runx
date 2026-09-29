@@ -164,15 +164,27 @@ export class AdminStore {
     return { id: row.id, username: row.username, role: row.role, tenant: row.tenant, created_at: row.created_at, disabled: row.disabled };
   }
 
-  /** Bootstrap: create the default admin iff no users exist. Returns the password used. */
-  ensureBootstrapAdmin(password?: string): { username: string; password: string; created: boolean } {
-    const count = (this.db.prepare("SELECT COUNT(*) AS n FROM users").get() as { n: number }).n;
-    if (count > 0) return { username: "", password: "", created: false };
-    // Default dev credentials admin/admin (the server binds 127.0.0.1); override
-    // with ECF_ADMIN_BOOTSTRAP_PASSWORD or change it in /account.
-    const pw = password ?? "admin";
-    this.createUser("admin", pw, "admin", "default");
-    return { username: "admin", password: pw, created: true };
+  /** Non-secret bootstrap precondition: does any user exist yet? (S001) */
+  hasUsers(): boolean {
+    return (this.db.prepare("SELECT COUNT(*) AS n FROM users").get() as { n: number }).n > 0;
+  }
+
+  /**
+   * Fail-closed bootstrap (S001): on a fresh DB an explicit non-empty secret is
+   * required — there is NO default password. Creates the admin exactly once
+   * (UNIQUE username makes concurrent attempts single-winner) and never
+   * returns or persists the plaintext password. The thrown error names
+   * ECF_ADMIN_BOOTSTRAP_PASSWORD but never echoes its value.
+   */
+  ensureBootstrapAdmin(password?: string | null): { username: string; created: boolean } {
+    if (this.hasUsers()) return { username: "", created: false };
+    if (password == null || password.trim() === "") {
+      throw new Error(
+        "admin DB has no users and no bootstrap password was provided; set ECF_ADMIN_BOOTSTRAP_PASSWORD to a non-empty secret and start again (the value is never logged, rendered or stored in plaintext)",
+      );
+    }
+    this.createUser("admin", password, "admin", "default");
+    return { username: "admin", created: true };
   }
 
   // ---- settings (key/value, e.g. woodpecker connection config) ----

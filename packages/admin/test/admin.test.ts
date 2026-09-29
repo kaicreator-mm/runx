@@ -16,6 +16,9 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+/** S001: fresh admin DBs need an explicit bootstrap secret in every server test. */
+const TEST_BOOTSTRAP_PASSWORD = "test-bootstrap-secret-7f3a";
+
 describe("AdminStore", () => {
   it("hashes and verifies passwords (scrypt)", () => {
     const h = hashPassword("secret-pw-123");
@@ -63,15 +66,15 @@ describe("AdminStore", () => {
     store.close();
   });
 
-  it("bootstrap admin created exactly once", () => {
+  it("bootstrap admin created exactly once, without plaintext in the result", () => {
     const store = new AdminStore(join(dir, "d.sqlite"));
-    const first = store.ensureBootstrapAdmin();
+    const first = store.ensureBootstrapAdmin(TEST_BOOTSTRAP_PASSWORD);
     expect(first.created).toBe(true);
     expect(first.username).toBe("admin");
-    expect(first.password).toBe("admin"); // default dev credentials
-    const second = store.ensureBootstrapAdmin();
+    expect("password" in first).toBe(false); // S001: no plaintext in the result object
+    const second = store.ensureBootstrapAdmin(TEST_BOOTSTRAP_PASSWORD);
     expect(second.created).toBe(false);
-    expect(store.authenticate("admin", first.password)).toBeDefined();
+    expect(store.authenticate("admin", TEST_BOOTSTRAP_PASSWORD)).toBeDefined();
     store.close();
   });
 
@@ -108,7 +111,7 @@ function stubCpFetch(responses: Record<string, unknown>): typeof fetch {
 }
 
 function makeServer(cpResponses: Record<string, unknown> = {}) {
-  const server = createAdminServer({ dbPath: join(dir, "srv.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "reports") });
+  const server = createAdminServer({ bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "srv.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "reports") });
   // rewire the cp client fetch to the stub
   (server as unknown as { app: FastifyInstance }).app;
   return server;
@@ -122,6 +125,102 @@ async function login(app: FastifyInstance, store: AdminStore, username: string, 
   const session = store.getSession(decodeURIComponent(cookie.split("=")[1] as string));
   return { cookie, csrf: session?.csrf ?? "" };
 }
+
+// ---------------------------------------------------------------------------
+// S001: fail-closed admin bootstrap (Issue #33)
+// ---------------------------------------------------------------------------
+
+describe("S001 fail-closed bootstrap", () => {
+  it("S-T01/S-T08: fresh DB + no secret fails server construction closed, for loopback and non-loopback hosts alike, creating zero users", () => {
+    const db = join(dir, "fc.sqlite");
+    for (const host of ["127.0.0.1", "0.0.0.0"]) {
+      expect(() =>
+        createAdminServer({ dbPath: db, controlPlaneUrl: "http://cp-stub", host, bootstrapPassword: undefined }),
+      ).toThrowError(/ECF_ADMIN_BOOTSTRAP_PASSWORD/);
+    }
+    const store = new AdminStore(db);
+    expect(store.hasUsers()).toBe(false);
+    expect(store.listUsers()).toHaveLength(0);
+    store.close();
+  });
+
+  it("S-T02: fresh DB + explicit secret creates exactly one admin that authenticates with it", async () => {
+    const db = join(dir, "ok.sqlite");
+    const { app, store } = createAdminServer({
+      dbPath: db,
+      controlPlaneUrl: "http://cp-stub",
+      bootstrapPassword: TEST_BOOTSTRAP_PASSWORD,
+    });
+    expect(store.listUsers().map((u) => u.username)).toEqual(["admin"]);
+    expect(store.authenticate("admin", TEST_BOOTSTRAP_PASSWORD)).toBeDefined();
+    expect(store.authenticate("admin", "wrong")).toBeUndefined();
+    store.close();
+    await app.close();
+  });
+
+  it("S-T03: restart of an initialized DB without a secret starts and does not rerun bootstrap", async () => {
+    const db = join(dir, "restart.sqlite");
+    const first = createAdminServer({ dbPath: db, controlPlaneUrl: "http://cp-stub", bootstrapPassword: TEST_BOOTSTRAP_PASSWORD });
+    first.store.close();
+    await first.app.close();
+
+    const second = createAdminServer({ dbPath: db, controlPlaneUrl: "http://cp-stub" }); // no secret needed now
+    expect(second.store.listUsers()).toHaveLength(1);
+    second.store.close();
+    await second.app.close();
+  });
+
+  it("S-T04: empty or whitespace secrets are not accepted as bootstrap authority", () => {
+    const store = new AdminStore(join(dir, "empty.sqlite"));
+    for (const bad of ["", "   "] as const) {
+      expect(() => store.ensureBootstrapAdmin(bad)).toThrowError(/ECF_ADMIN_BOOTSTRAP_PASSWORD/);
+    }
+    expect(store.hasUsers()).toBe(false);
+    store.close();
+  });
+
+  it("S-T05: /login HTML never contains the bootstrap secret (before or after successful login)", async () => {
+    const db = join(dir, "login.sqlite");
+    const { app, store } = createAdminServer({ dbPath: db, controlPlaneUrl: "http://cp-stub", bootstrapPassword: TEST_BOOTSTRAP_PASSWORD });
+    await app.ready();
+    const before = await app.inject({ method: "GET", url: "/login" });
+    expect(before.statusCode).toBe(200);
+    expect(before.body).not.toContain(TEST_BOOTSTRAP_PASSWORD);
+    expect(before.body).toContain("ECF_ADMIN_BOOTSTRAP_PASSWORD"); // non-secret first-boot hint only
+
+    const resp = await app.inject({ method: "POST", url: "/login", payload: { username: "admin", password: TEST_BOOTSTRAP_PASSWORD } });
+    expect(resp.statusCode).toBe(302);
+    const after = await app.inject({ method: "GET", url: "/login" });
+    expect(after.body).not.toContain(TEST_BOOTSTRAP_PASSWORD);
+    store.close();
+    await app.close();
+  });
+
+  it("S-T07: settings/audit/session/token tables and the users row hold no bootstrap plaintext (scrypt hash only)", () => {
+    const store = new AdminStore(join(dir, "store.sqlite"));
+    store.ensureBootstrapAdmin(TEST_BOOTSTRAP_PASSWORD);
+    const row = store.db.prepare("SELECT pass_hash FROM users WHERE username = 'admin'").get() as { pass_hash: string };
+    expect(row.pass_hash.startsWith("scrypt:")).toBe(true);
+    for (const table of ["users", "settings", "audit_log", "sessions", "api_tokens"]) {
+      const rows = JSON.stringify(store.db.prepare(`SELECT * FROM ${table}`).all());
+      expect(rows).not.toContain(TEST_BOOTSTRAP_PASSWORD);
+    }
+    store.close();
+  });
+
+  it("error message is actionable without echoing a supplied-but-invalid secret", () => {
+    const store = new AdminStore(join(dir, "msg.sqlite"));
+    let message = "";
+    try {
+      store.ensureBootstrapAdmin("  ");
+    } catch (err) {
+      message = err instanceof Error ? err.message : String(err);
+    }
+    expect(message).toContain("ECF_ADMIN_BOOTSTRAP_PASSWORD");
+    expect(message).not.toContain("admin/admin");
+    store.close();
+  });
+});
 
 describe("admin server auth + RBAC", () => {
   it("redirects unauthenticated users to /login and serves pages after login", async () => {
@@ -219,7 +318,7 @@ describe("admin pages with stubbed control plane", () => {
         { job_id: "job-222", state: "Completed", created_at: "2026-09-20T09:00:00Z", spec: { job: { tenant: "default", source: "woodpecker" }, compute: { cpu: 1, memory_gib: 1 }, runtime: { digest: "sha256:" + "b".repeat(64) } } },
       ],
     };
-    const { app, store, config } = createAdminServer({ dbPath: join(dir, "pg.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "reports") });
+    const { app, store, config } = createAdminServer({ bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "pg.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "reports") });
     // swap in the stubbed fetch by rebuilding the cp client is non-trivial post-construction;
     // instead run with a config pointing at a live fetch stub via createAdminServer dependency — simplest: patch global fetch for this test.
     const realFetch = globalThis.fetch;
@@ -246,7 +345,7 @@ describe("admin pages with stubbed control plane", () => {
   });
 
   it("job detail page shows evidence and logs sections", async () => {
-    const { app, store } = createAdminServer({ dbPath: join(dir, "jd.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "reports") });
+    const { app, store } = createAdminServer({ bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "jd.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "reports") });
     const realFetch = globalThis.fetch;
     globalThis.fetch = stubCpFetch({
       "/v1/jobs/job-done/logs": { logs: [] },
@@ -334,7 +433,7 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
     const realFetch = globalThis.fetch;
     globalThis.fetch = stubCpFetch({ "/v1/pool/nodes": { nodes: [] } }) as unknown as typeof fetch;
     const { app, store } = createAdminServer(
-      { dbPath: join(dir, "nd.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
+      { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "nd.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
       { embedded: true, localNodes: manager },
     );
     try {
@@ -376,7 +475,7 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
     const { manager } = fakeManager();
     // /nodes/start 与 /audit 都不经过控制面，无需 fetch stub。
     const { app, store } = createAdminServer(
-      { dbPath: join(dir, "au.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
+      { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "au.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
       { localNodes: manager },
     );
     try {
@@ -418,7 +517,7 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
     const realFetch = globalThis.fetch;
     globalThis.fetch = stubCpFetch({ "/v1/pool/nodes": { nodes: [] } }) as unknown as typeof fetch;
     const { app, store } = createAdminServer(
-      { dbPath: join(dir, "nav.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
+      { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "nav.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
       { localNodes: manager },
     );
     try {
@@ -449,7 +548,7 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
       return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
     }) as unknown as typeof fetch;
     const { app, store } = createAdminServer(
-      { dbPath: join(dir, "fs.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
+      { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "fs.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
       {},
     );
     try {
@@ -525,7 +624,7 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
     }) as unknown as typeof fetch;
     try {
       const { app: a1, store: s1 } = createAdminServer(
-        { dbPath: join(dir, "pv1.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
+        { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "pv1.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
         { embedded: true, providers: [{ name: "fake", real: false }] },
       );
       await a1.ready();
@@ -537,7 +636,7 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
       await a1.close();
 
       const { app: a2, store: s2 } = createAdminServer(
-        { dbPath: join(dir, "pv2.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
+        { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "pv2.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
         { embedded: true, providers: [{ name: "aliyun", real: true }] },
       );
       await a2.ready();
@@ -568,7 +667,7 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
     const realFetch = globalThis.fetch;
     globalThis.fetch = stubCpFetch({ "/v1/woodpecker/leases": { leases: [] } }) as unknown as typeof fetch;
     const { app, store } = createAdminServer(
-      { dbPath: join(dir, "ci.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
+      { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "ci.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
       { ciScaler },
     );
     try {
@@ -663,7 +762,7 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
       },
     }) as unknown as typeof fetch;
     const { app, store } = createAdminServer(
-      { dbPath: join(dir, "img.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
+      { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "img.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
       { nodeImages: handle },
     );
     try {
@@ -725,7 +824,7 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
       },
     }) as unknown as typeof fetch;
     const { app, store } = createAdminServer(
-      { dbPath: join(dir, "ssh.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
+      { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "ssh.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
       { sshAccess },
     );
     try {
@@ -801,7 +900,7 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
       return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
     }) as unknown as typeof fetch;
     const { app, store } = createAdminServer(
-      { dbPath: join(dir, "set.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
+      { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "set.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
       { sshKeys: handle, providers: [{ name: "aliyun", real: true }, { name: "tencent", real: true }] },
     );
     try {
@@ -890,7 +989,7 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
       },
     };
     const { app, store } = createAdminServer(
-      { dbPath: join(dir, "mkt.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
+      { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "mkt.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
       { marketPoller: handle },
     );
     try {
@@ -940,7 +1039,7 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
   it("selftest page runs injected checks and renders them", async () => {
     const calls: number[] = [];
     const { app, store } = createAdminServer(
-      { dbPath: join(dir, "st.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
+      { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "st.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
       {
         selfTest: async () => {
           calls.push(1);
@@ -1172,7 +1271,7 @@ describe("onboarding checklist", () => {
     try {
       // 部分完成:节点 + 首个任务 + Completed 任务打勾,CI/SSH 未完成
       const a = createAdminServer(
-        { dbPath: join(dir, "ob2.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
+        { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "ob2.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
         { localNodes },
       );
       await a.app.ready();
@@ -1187,7 +1286,7 @@ describe("onboarding checklist", () => {
 
       // 全部完成:引导卡完全不渲染
       const b = createAdminServer(
-        { dbPath: join(dir, "ob3.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
+        { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "ob3.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
         { localNodes, sshKeys },
       );
       b.store.setSetting("woodpecker", JSON.stringify({ serverUrl: "http://wp:8000" }));

@@ -430,7 +430,15 @@ export function createAdminServer(
 } {
   const config = AdminServerConfigSchema.parse(configInput);
   const store = new AdminStore(config.dbPath);
-  const bootstrap = store.ensureBootstrapAdmin(config.bootstrapPassword ?? undefined);
+  let bootstrap: { username: string; created: boolean };
+  try {
+    // S001 fail-closed: fresh DB without an explicit non-empty secret throws
+    // here — construction fails, no listener can ever bind.
+    bootstrap = store.ensureBootstrapAdmin(config.bootstrapPassword ?? undefined);
+  } catch (err) {
+    store.close(); // fail closed without leaking the DB handle
+    throw err;
+  }
   let showBootstrapHint = bootstrap.created;
   const cp = new CpClient(config.controlPlaneUrl, { adminToken: config.controlPlaneAdminToken });
   const app = Fastify({ logger: false });
@@ -536,7 +544,7 @@ export function createAdminServer(
       layout(
         { title: "登录" },
         `<h1>ECF Admin 登录</h1>
-      ${showBootstrapHint ? `<div class="flash ok">首次启动：默认账号 <code class="k">admin</code> / <code class="k">${esc(bootstrap.password)}</code>（建议登录后修改密码）。</div>` : ""}
+      ${showBootstrapHint ? `<div class="flash ok">首次启动：已通过 <code class="k">ECF_ADMIN_BOOTSTRAP_PASSWORD</code> 创建管理员账号 <code class="k">admin</code>，请用你设置的该密码登录（建议登录后在 /account 修改）。</div>` : ""}
       <form method="post" action="/login" style="max-width:340px">
         <input type="hidden" name="next" value="${escAttr(next)}">
         <div class="form-row"><input name="username" placeholder="用户名" autofocus required style="width:100%"></div>
@@ -2515,7 +2523,15 @@ export async function main(): Promise<void> {
     reportsDir: process.env.ECF_REPORTS_DIR ?? undefined,
     bootstrapPassword: process.env.ECF_ADMIN_BOOTSTRAP_PASSWORD ?? undefined,
   });
-  const { app, store } = createAdminServer(config);
+  let app: FastifyInstance;
+  let store: AdminStore;
+  try {
+    ({ app, store } = createAdminServer(config));
+  } catch (err) {
+    // S001 fail-closed: no listener is bound when bootstrap preconditions fail.
+    console.error(`ECF Admin failed to start: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
   const addr = await app.listen({ host: config.host, port: config.port });
   console.log(`ECF Admin listening on ${addr}`);
   console.log(`  control plane: ${config.controlPlaneUrl}`);

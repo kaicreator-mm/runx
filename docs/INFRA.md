@@ -97,7 +97,7 @@
 |---|---|
 | `ecf-serve` | 控制面 `127.0.0.1:8787`（Bearer `ECF_ADMIN_TOKEN`） |
 | `ecf-scale` | woodpecker autoscaler 循环（serverUrl=localhost:8000，5s tick） |
-| `ecf-admin` | 管理后台 `127.0.0.1:8788`（SSH 隧道访问：`ssh -L 8788:127.0.0.1:8788 root@47.79.240.83`；首启账号 admin/admin，**登录后立即改密**） |
+| `ecf-admin` | 管理后台 `127.0.0.1:8788`（SSH 隧道访问：`ssh -L 8788:127.0.0.1:8788 root@47.79.240.83`；首次启动必须设置非空 `ECF_ADMIN_BOOTSTRAP_PASSWORD` 创建 admin 账号，否则拒绝启动；密码值不会出现在日志/页面中，**登录后尽快改密**） |
 
 - 代码：`/opt/ecf`（tar 分发 + `pnpm install --frozen-lockfile`）；配置 `/etc/ecf/ecf.config.json`；密钥 `/etc/ecf/ecf.env`（600，含阿里云 AK、ECF_AGENT_SECRET、ECF_ADMIN_TOKEN、铸造的 woodpecker token）；状态 `/var/lib/ecf/`
 - deployment=`runx-prod`（GC 隔离键）；agent 镜像 digest 锁定 v3.18.1；node image pin 公共镜像 `ubuntu_24_04_x64_20G_alibase_20260916.vhd`（system_disk 24G ≥ 镜像 20G）；`network.publicIp=true`（无 NAT 网关部署的 outbound-only 公网 IP，worker SG 仍零入站）

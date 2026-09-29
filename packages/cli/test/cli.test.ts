@@ -446,3 +446,39 @@ describe("usage", () => {
     expect(ukErr.join("\n")).toContain("unknown command: nope");
   });
 });
+
+// ---------------------------------------------------------------------------
+// S001: fail-closed admin bootstrap (Issue #33)
+// ---------------------------------------------------------------------------
+
+describe("ecf admin bootstrap (S001)", () => {
+  it("fresh admin DB without ECF_ADMIN_BOOTSTRAP_PASSWORD fails closed before any listener", async () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), "ecf-cli-s001-"));
+    try {
+      const { ctx, out, err } = makeCtx({ ECF_ADMIN_DB: path.join(tmp, "admin.sqlite") });
+      const code = await runCli(["admin"], ctx);
+      expect(code).toBe(2);
+      const stderr = err.join("\n");
+      expect(stderr).toContain("ECF_ADMIN_BOOTSTRAP_PASSWORD");
+      expect(stderr).not.toContain("admin/admin");
+      expect(out).toHaveLength(0); // nothing was started or advertised
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("S-T06: help/usage advertise the bootstrap secret workflow, never admin/admin", async () => {
+    const { ctx, out } = makeCtx();
+    expect(await runCli(["--help"], ctx)).toBe(0);
+    const usage = out.join("\n");
+    expect(usage).not.toContain("admin/admin");
+    expect(usage).toContain("ECF_ADMIN_BOOTSTRAP_PASSWORD");
+
+    const { ctx: hCtx, out: hOut } = makeCtx();
+    expect(await runCli(["help", "admin"], hCtx)).toBe(0);
+    const adminHelp = hOut.join("\n");
+    expect(adminHelp).not.toContain("admin/admin");
+    expect(adminHelp).toContain("ECF_ADMIN_BOOTSTRAP_PASSWORD");
+    expect(adminHelp).toContain("fail-closed");
+  });
+});
