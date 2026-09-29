@@ -26,20 +26,35 @@ export interface PageOptions {
   extraNav?: { href: string; label: string; key: string }[];
 }
 
-const NAV: { href: string; label: string; key: string }[] = [
-  { href: "/", label: "概览", key: "dashboard" },
-  { href: "/topo", label: "拓扑", key: "topo" },
-  { href: "/jobs", label: "任务", key: "jobs" },
-  { href: "/nodes", label: "节点", key: "nodes" },
-  { href: "/images", label: "镜像", key: "images" },
-  { href: "/leases", label: "云资源", key: "leases" },
-  { href: "/market", label: "报价", key: "market" },
-  { href: "/woodpecker", label: "CI 集成", key: "woodpecker" },
-  { href: "/reports", label: "验证报告", key: "reports" },
-  { href: "/users", label: "用户", key: "users" },
-  { href: "/tokens", label: "API 令牌", key: "tokens" },
-  { href: "/settings", label: "设置", key: "settings" },
+interface NavItem { href: string; label: string; key: string }
+/** ⑤ Grouped navigation: 概览 / 计算 / 网络 / 存储 / 应用 / 配置。 */
+const NAV_GROUPS: { group: string; items: NavItem[] }[] = [
+  { group: "", items: [{ href: "/", label: "概览", key: "dashboard" }] },
+  { group: "计算", items: [
+    { href: "/jobs", label: "任务", key: "jobs" },
+    { href: "/nodes", label: "节点", key: "nodes" },
+    { href: "/leases", label: "云资源", key: "leases" },
+    { href: "/images", label: "镜像", key: "images" },
+    { href: "/market", label: "报价", key: "market" },
+  ] },
+  { group: "网络", items: [
+    { href: "/topo", label: "拓扑", key: "topo" },
+    { href: "/network", label: "出口与链路", key: "network" },
+  ] },
+  { group: "存储", items: [
+    { href: "/storage", label: "产物与日志", key: "storage" },
+  ] },
+  { group: "应用", items: [
+    { href: "/woodpecker", label: "CI 集成", key: "woodpecker" },
+  ] },
+  { group: "配置", items: [
+    { href: "/settings", label: "设置", key: "settings" },
+    { href: "/users", label: "用户", key: "users" },
+    { href: "/tokens", label: "API 令牌", key: "tokens" },
+    { href: "/reports", label: "验证报告", key: "reports" },
+  ] },
 ];
+const NAV: NavItem[] = NAV_GROUPS.flatMap((g) => g.items);
 
 /** Platform enums → human labels (the raw value still drives the CSS class). */
 const STATE_LABEL: Record<string, string> = {
@@ -94,10 +109,10 @@ const CLIENT_JS = `<script>
       if (el && !el.open) el.setAttribute("open", "");
     });
   }
-  async function refreshPartial() {
-    if (document.hidden || fetching) return; // 后台标签页暂停;上一轮未结束则跳过
+  async function refreshPartial(force) {
+    if (!force && (document.hidden || fetching)) return; // 后台标签页暂停;上一轮未结束则跳过
     var ae = document.activeElement;
-    if (ae && ae !== document.body && ae !== document.documentElement) return; // 任何元素持有焦点(含输入框)都跳过本轮
+    if (!force && ae && ae !== document.body && ae !== document.documentElement) return; // 任何元素持有焦点(含输入框)都跳过本轮
     fetching = true;
     try {
       var resp = await fetch(location.href);
@@ -190,6 +205,19 @@ const CLIENT_JS = `<script>
     }
   });
 
+  /* ---- 手工刷新:data-refresh 按钮立即触发一轮局部刷新（与自动刷新同一通道） ---- */
+  document.addEventListener("click", function (e) {
+    var el = e.target instanceof Element ? e.target.closest("[data-refresh]") : null;
+    if (!el) return;
+    el.setAttribute("disabled", "disabled");
+    el.textContent = "刷新中…";
+    // refreshPartial 在下方定义（同一 IIFE 作用域）；手动触发不受焦点/隐藏限制
+    Promise.resolve(refreshPartial(true)).finally(function () {
+      el.removeAttribute("disabled");
+      el.textContent = el.dataset.label || "⟳ 刷新";
+    });
+  });
+
   /* ---- 一键复制:data-copy 元素点击复制 textContent ---- */
   function copyFallback(text) {
     var ta = document.createElement("textarea");
@@ -239,10 +267,15 @@ const CLIENT_JS = `<script>
 </script>`;
 
 export function layout(opts: PageOptions, body: string): string {
-  const nav = [...NAV, ...(opts.extraNav ?? [])].map(
-    (n) =>
-      `<a href="${n.href}" class="nav-item${opts.active === n.key ? " active" : ""}">${n.label}</a>`,
-  ).join("");
+  const item = (n: NavItem): string =>
+    `<a href="${n.href}" class="nav-item${opts.active === n.key ? " active" : ""}">${n.label}</a>`;
+  const nav = [
+    ...NAV_GROUPS.map(
+      (g) =>
+        `${g.group ? `<span class="nav-group">${esc(g.group)}</span>` : ""}${g.items.map(item).join("")}`,
+    ).join(""),
+    ...(opts.extraNav ?? []).map(item).join(""),
+  ].join("");
   const autoRefresh =
     opts.autoRefreshSeconds != null ? ` data-autorefresh="${opts.autoRefreshSeconds}"` : "";
   return `<!doctype html>
@@ -262,6 +295,14 @@ export function layout(opts: PageOptions, body: string): string {
   .nav-item { color:var(--muted); text-decoration:none; padding:5px 10px; border-radius:6px; position:relative; }
   .nav-item:hover { color:var(--text); background:#232c42; }
   .nav-item.active { color:#fff; background:var(--accent); }
+  .nav-group { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.5px; margin:0 6px 0 10px; opacity:.7; user-select:none; }
+  .nav-group:first-child { margin-left:0; }
+  .lane { border:1px solid var(--border); border-radius:12px; padding:12px 14px; margin:10px 0; background:var(--panel); }
+  .lane h3 { margin:0 0 8px; font-size:13px; color:var(--accent); }
+  .lane .nodes { display:flex; gap:10px; flex-wrap:wrap; }
+  .node { border:1px solid var(--border); background:#0b0f1a; border-radius:8px; padding:8px 12px; min-width:130px; }
+  .node b { display:block; font-size:12.5px; }
+  .node span { color:var(--muted); font-size:11.5px; }
   /* 任务失败红点:CLIENT_JS 轮询 /api/v1/summary 后插到「任务」链接右上角 */
   .nav-item .dot { position:absolute; top:2px; right:2px; width:6px; height:6px; border-radius:50%; background:var(--bad); }
   header form.search input { width:180px; border-radius:99px; padding:5px 12px; font-size:13px; transition:width .15s, border-color .15s; }
@@ -307,6 +348,10 @@ export function layout(opts: PageOptions, body: string): string {
   .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
   @media (max-width:900px){ .grid2 { grid-template-columns:1fr; } }
   code.k { background:#0b0f1a; padding:1px 6px; border-radius:4px; border:1px solid var(--border); }
+  .pager { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:12px 0; }
+  .pager .pg { padding:3px 10px; border:1px solid var(--border); border-radius:6px; color:var(--muted); text-decoration:none; font-size:12.5px; }
+  .pager a.pg:hover { color:var(--text); border-color:var(--accent); }
+  .pager .pg.cur { color:#fff; background:var(--accent); border-color:var(--accent); }
   details { border:1px solid var(--border); border-radius:10px; padding:10px 14px; background:var(--panel); margin:12px 0; }
   details summary { cursor:pointer; color:var(--muted); user-select:none; }
   [data-copy] { cursor:pointer; }
@@ -360,4 +405,48 @@ export function table(headers: string[], rows: string[][], emptyLabel = "暂无�
 
 export function card(label: string, value: unknown, sub = ""): string {
   return `<div class="card"><div class="num">${esc(value)}</div><div class="lbl">${esc(label)}${sub ? ` · ${esc(sub)}` : ""}</div></div>`;
+}
+
+/**
+ * Pagination footer for server-rendered tables. Keeps existing query params
+ * (err/ok/state filters), renders « 上一步 1 … n n+1 … total 下一步 ».
+ */
+export function pager(baseUrl: string, page: number, pageSize: number, total: number): string {
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  if (pages <= 1) return "";
+  const keep = (p: number): string => {
+    const [path, qs] = baseUrl.split("?");
+    const params = new URLSearchParams(qs ?? "");
+    params.set("page", String(p));
+    return `${path}?${params.toString()}`;
+  };
+  const cur = Math.min(Math.max(1, page), pages);
+  const win: number[] = [];
+  for (let p = Math.max(1, cur - 2); p <= Math.min(pages, cur + 2); p++) win.push(p);
+  const cells: string[] = [
+    cur > 1 ? `<a class="pg" href="${escAttr(keep(cur - 1))}">‹ 上一页</a>` : `<span class="pg muted">‹ 上一页</span>`,
+    ...(win[0] !== undefined && win[0] > 1 ? [`<a class="pg" href="${escAttr(keep(1))}">1</a>`, win[0] > 2 ? `<span class="pg muted">…</span>` : ""] : []),
+    ...win.map((p) =>
+      p === cur ? `<span class="pg cur">${p}</span>` : `<a class="pg" href="${escAttr(keep(p))}">${p}</a>`,
+    ),
+    ...(win.length > 0 && (win[win.length - 1] as number) < pages
+      ? [(win[win.length - 1] as number) < pages - 1 ? `<span class="pg muted">…</span>` : "", `<a class="pg" href="${escAttr(keep(pages))}">${pages}</a>`]
+      : []),
+    cur < pages ? `<a class="pg" href="${escAttr(keep(cur + 1))}">下一页 ›</a>` : `<span class="pg muted">下一页 ›</span>`,
+    `<span class="pg muted">共 ${total} 条 / ${pages} 页</span>`,
+  ];
+  return `<div class="pager">${cells.filter(Boolean).join("")}</div>`;
+}
+
+/** Slice helper: newest-first page view for server-rendered lists. */
+export function paginate<T>(rows: T[], page: unknown, pageSize: number): { slice: T[]; page: number; total: number } {
+  const total = rows.length;
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const p = Math.min(Math.max(1, Number.parseInt(String(page ?? "1"), 10) || 1), pages);
+  return { slice: rows.slice((p - 1) * pageSize, p * pageSize), page: p, total };
+}
+
+/** Manual refresh button (④): triggers the partial refresh from CLIENT_JS. */
+export function refreshButton(label = "⟳ 刷新"): string {
+  return `<button type="button" class="ghost" data-refresh data-label="${escAttr(label)}" style="margin:0 0 12px">${esc(label)}</button>`;
 }

@@ -637,6 +637,7 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
       builds: () => [
         { id: "b-1", provider: "aliyun", region: "cn-wulanchabu", instance_id: "i-123", name: "ni-test", image_id: "m-new", state: "creating", error: null, started_at: "2026-09-21T00:00:00Z", revision_id: null },
       ],
+      bakeFull: async () => { throw new Error("not used in this test"); },
       buildFromInstance: async (input) => {
         started.push(input);
         return { id: "b-2", ...input, image_id: "m-new", state: "creating", error: null, started_at: new Date().toISOString(), revision_id: null };
@@ -736,7 +737,7 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
       expect(page.body).toContain("ssh-open"); // SSH ▸ button only on active leases
       // 租约 ID 与实例 ID 均可一键复制
       expect(page.body).toContain('data-copy title="点击复制">l-ssh');
-      expect(page.body).toContain('data-copy title="点击复制">i-9');
+      expect(page.body).toContain('class="mono" title="实例详情">i-9');
 
       const bad = await app.inject({
         method: "POST",
@@ -845,7 +846,7 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
       // topology page renders the SVG overview
       const topo = await app.inject({ method: "GET", url: "/topo", headers: { cookie } });
       expect(topo.statusCode).toBe(200);
-      expect(topo.body).toContain("<svg");
+      expect(topo.body).toContain("系统拓扑");
       expect(topo.body).toContain("ECF 控制面");
       expect(topo.body).toContain("固定池节点");
       expect(topo.body).toContain("排队 0");

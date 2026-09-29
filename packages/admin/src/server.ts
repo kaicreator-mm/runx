@@ -6,13 +6,14 @@
 import Fastify from "fastify";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { readFileSync, readdirSync, existsSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
+import type { Dirent } from "node:fs";
 import { join, basename } from "node:path";
 import { EcfError } from "@ecf/contracts";
 import { AdminStore } from "./users.ts";
 import type { AdminRole, AdminUser } from "./users.ts";
 import { CpClient, CpError } from "./cp-client.ts";
-import { layout, table, pill, card, flash, esc, escAttr, fmtTime } from "./pages.ts";
+import { layout, table, pill, card, flash, esc, escAttr, fmtTime, pager, paginate, refreshButton } from "./pages.ts";
 
 /**
  * 把底层原始报错翻译成人话：按已知模式（前缀/包含匹配，大小写不敏感）给出
@@ -201,6 +202,23 @@ export interface NodeImageAdminHandle {
   activeRevisionId(): string | null;
   builds(): NodeImageBuild[];
   buildFromInstance(input: { provider: string; region: string; instance_id: string; name: string; notes?: string }): Promise<NodeImageBuild>;
+  /**
+   * ⑥ One-click full bake: launch a THROWAWAY instance from the active
+   * revision (or a given base image), let its user-data customization run,
+   * snapshot it into a new image, register + activate the revision, and
+   * release the instance. Entirely from the admin UI.
+   */
+  bakeFull(input: {
+    provider: string;
+    region: string;
+    zone?: string;
+    name: string;
+    notes?: string;
+    /** Extra cloud-init shell appended to the instance user-data (e.g. install agents). */
+    script?: string;
+    /** How long to wait for the script before snapshotting (default 5 min). */
+    waitSeconds?: number;
+  }): Promise<NodeImageBuild>;
   /** Register an existing cloud image id (public or baked) for elastic launches. */
   register(input: { provider: string; region: string; image_id: string; notes?: string; activate?: boolean }): Promise<NodeImageRevisionInfo>;
 }
@@ -249,6 +267,32 @@ export interface MarketPollerHandle {
   pollNow(): Promise<void>;
 }
 
+/** Live cloud state of one instance (② detail page). */
+export interface InstanceProbeHandle {
+  observe(input: { provider: string; region: string; lease_id: string; instance_id: string }): Promise<{
+    status: string;
+    private_ip: string | null;
+    public_ip: string | null;
+    interrupt_at: string | null;
+    message: string | null;
+  }>;
+}
+
+/** Browser terminal into a worker, relayed by the admin host (① web SSH). */
+export interface WebSshSessionInfo {
+  slot: number;
+  url: string;
+  user: string;
+  pass: string;
+  expiresAt: string;
+}
+
+export interface WebSshHandle {
+  open(input: { provider: string; region: string; lease_id: string; instance_id: string }): Promise<WebSshSessionInfo>;
+  list(): { slot: number; lease_id: string; instance_id: string; idleSeconds: number }[];
+  close(leaseId: string): void;
+}
+
 /** Temporary break-glass SSH to a running elastic instance (§10.1). */
 export interface SshAccessControl {
   open(input: { provider: string; region: string; lease_id: string; instance_id: string; source_ip: string }): Promise<{ publicIp: string | null; port: number; eipAttached: boolean }>;
@@ -276,6 +320,8 @@ export interface AdminRuntime {
   sshAccess?: SshAccessControl;
   sshKeys?: SshKeyHandle;
   marketPoller?: MarketPollerHandle;
+  webSsh?: WebSshHandle;
+  instanceProbe?: InstanceProbeHandle;
 }
 
 interface AuthCtx {
@@ -329,6 +375,49 @@ interface LeaseLike {
   expires_at?: string;
   epoch?: number;
   tenant?: string;
+  created_at?: string;
+  updated_at?: string;
+  /** Lease offer snapshot (price for ⑦ per-instance cost). */
+  offer?: { instance_type?: string; price_per_hour?: number; currency?: string } | null;
+}
+
+/** Per-instance running cost (⑦): offer price × elapsed (live) or full lifetime. */
+function leaseCost(l: LeaseLike): { hourly: number | null; total: number; currency: string; hours: number } {
+  const hourly = typeof l.offer?.price_per_hour === "number" ? l.offer.price_per_hour : null;
+  const currency = l.offer?.currency ?? "CNY";
+  const start = Date.parse(l.created_at ?? "");
+  const endMs = ["Released", "Failed", "Lost"].includes(l.state)
+    ? Date.parse(l.updated_at ?? l.expires_at ?? "")
+    : Date.now();
+  const hours = Number.isFinite(start) && Number.isFinite(endMs) && endMs > start ? (endMs - start) / 3_600_000 : 0;
+  return { hourly, total: hourly != null ? hourly * hours : 0, currency, hours };
+}
+
+/**
+ * ④ Shared "running cloud instances" block for 概览/拓扑/节点 pages: live
+ * elastic leases with instance, region, age and running cost — the thing an
+ * operator wants to see the moment a scale-out happens.
+ */
+function activeLeaseSection(leases: LeaseLike[], limit = 10): string {
+  const active = leases
+    .filter((l) => !["Released", "Failed", "Lost"].includes(l.state) && l.resource_id)
+    .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
+  if (active.length === 0) return "";
+  const rows = active.slice(0, limit).map((l) => {
+    const cost = leaseCost(l);
+    return [
+      `<a href="/instances/${escAttr(l.resource_id ?? "")}" class="mono" title="实例详情">${esc(l.resource_id ?? "")}</a>`,
+      pill(l.state),
+      esc(l.purpose === "woodpecker" ? "CI 执行器" : (l.purpose ?? "任务")),
+      esc(l.provider),
+      esc(l.region ?? ""),
+      esc(l.offer?.instance_type ?? l.resource_class),
+      cost.hourly != null ? `¥${cost.hourly.toFixed(4)}/h · 已 ¥${cost.total.toFixed(3)}` : "—",
+      fmtTime(l.created_at),
+    ];
+  });
+  const more = active.length > limit ? `<p class="muted">…以及另外 ${active.length - limit} 台，<a href="/leases">查看全部</a></p>` : "";
+  return `<h2>运行中的云实例（${active.length}）</h2>${refreshButton()}${table(["实例", "状态", "用途", "云商", "区域", "规格", "费用", "开通于"], rows)}${more}`;
 }
 
 export function createAdminServer(
@@ -552,7 +641,7 @@ export function createAdminServer(
       ${ROLE_RANK[auth.user.role] >= ROLE_RANK.operator ? `<a class="btn" href="/jobs/new">＋ 提交任务</a>` : ""}
       ${runtime.localNodes ? `<a class="btn ghost" href="/nodes">▶ 启动本机节点</a>` : ""}
       <a class="btn ghost" href="/jobs">查看全部任务</a>
-    </div>`;
+    </div>${refreshButton()}`;
     return reply.type("text/html").send(
       page(
         auth,
@@ -571,7 +660,8 @@ export function createAdminServer(
           ${card("使用中的云资源", active.length)}
         </div>
         <h2>最近任务</h2>
-        ${table(["任务", "状态", "提交时间", "结果"], recent, "还没有任务，点上方「提交任务」开始")}`,
+        ${table(["任务", "状态", "提交时间", "结果"], recent, "还没有任务，点上方「提交任务」开始")}
+        ${activeLeaseSection(leases)}`,
         true,
       ),
     );
@@ -628,7 +718,7 @@ export function createAdminServer(
           `<a href="/leases" class="mono">${esc(l.lease_id)}</a>`,
           pill(l.state),
           esc(l.provider),
-          l.resource_id ? `<span class="mono">${esc(l.resource_id)}</span>` : `<span class="muted">—</span>`,
+          l.resource_id ? `<a href="/instances/${escAttr(l.resource_id)}" class="mono">${esc(l.resource_id)}</a>` : `<span class="muted">—</span>`,
           esc(l.region ?? ""),
         ]);
     } catch {
@@ -965,25 +1055,45 @@ export function createAdminServer(
     const leases = asArray<LeaseLike>(leasesRaw, "leases");
     // Tenant isolation for non-admin roles.
     const scoped = auth.user.role === "admin" ? leases : leases.filter((l) => (l.tenant ?? "default") === auth.user.tenant);
-    const rows = scoped.map((l) => [
-      `<span class="mono" data-copy title="点击复制">${esc(l.lease_id.slice(0, 14))}…</span>`,
-      pill(l.state),
-      esc(l.purpose === "woodpecker" ? "CI 执行器" : (l.purpose ?? "任务")),
-      esc(l.provider),
-      esc(l.resource_class),
-      esc(l.region ?? ""),
-      l.resource_id ? `<span class="mono" data-copy title="点击复制">${esc(l.resource_id)}</span>` : `<span class="muted">—</span>`,
-      fmtTime(l.expires_at),
-      [
-        ROLE_RANK[auth.user.role] >= ROLE_RANK.operator && !["Released", "Failed", "Lost"].includes(l.state)
-          ? `<form method="post" action="/leases/${escAttr(l.lease_id)}/release" class="inline">${csrfField(auth)}<input type="hidden" name="reason" value="admin manual release"><button class="danger" type="submit">释放</button></form>`
-          : "",
-        runtime.sshAccess && auth.user.role === "admin" && l.resource_id && !["Released", "Failed", "Lost"].includes(l.state)
-          ? `<form method="post" action="/leases/${escAttr(l.lease_id)}/ssh-open" class="inline">${csrfField(auth)}<input name="source_ip" placeholder="你的出口 IP" required size="12" style="width:130px;padding:4px 6px" data-remember><button type="submit" title="临时放行 SSH（随机高端口 + 临时公网 IP）">SSH ▸</button></form>` +
-            `<form method="post" action="/leases/${escAttr(l.lease_id)}/ssh-close" class="inline">${csrfField(auth)}<button class="ghost" type="submit" title="撤销放行并释放临时 EIP">关闭</button></form>`
-          : "",
-      ].filter(Boolean).join(" "),
-    ]);
+    // ① newest first + paginated
+    const ordered = [...scoped].sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
+    const PAGE_SIZE = 20;
+    const { slice, page: pageNum, total } = paginate(ordered, q.page, PAGE_SIZE);
+    const liveCount = ordered.filter((l) => !["Released", "Failed", "Lost"].includes(l.state)).length;
+    const liveSpend = ordered
+      .filter((l) => !["Released", "Failed", "Lost"].includes(l.state))
+      .reduce((acc, l) => acc + leaseCost(l).total, 0);
+    const rows = slice.map((l) => {
+      const cost = leaseCost(l);
+      const costCell =
+        cost.hourly != null
+          ? `<div>¥${cost.hourly.toFixed(4)}/h</div><div class="muted">累计 ¥${cost.total.toFixed(3)} · ${cost.hours.toFixed(1)}h</div>`
+          : `<span class="muted">—</span>`;
+      return [
+        `<span class="mono" data-copy title="点击复制">${esc(l.lease_id.slice(0, 14))}…</span>`,
+        pill(l.state),
+        esc(l.purpose === "woodpecker" ? "CI 执行器" : (l.purpose ?? "任务")),
+        esc(l.provider),
+        esc(l.resource_class),
+        esc(l.region ?? ""),
+        l.resource_id ? `<a href="/instances/${escAttr(l.resource_id)}" class="mono" title="实例详情">${esc(l.resource_id)}</a>` : `<span class="muted">—</span>`,
+        fmtTime(l.expires_at),
+        costCell,
+        [
+          ROLE_RANK[auth.user.role] >= ROLE_RANK.operator && !["Released", "Failed", "Lost"].includes(l.state)
+            ? `<form method="post" action="/leases/${escAttr(l.lease_id)}/release" class="inline">${csrfField(auth)}<input type="hidden" name="reason" value="admin manual release"><button class="danger" type="submit">释放</button></form>`
+            : "",
+          runtime.sshAccess && auth.user.role === "admin" && l.resource_id && !["Released", "Failed", "Lost"].includes(l.state)
+            ? `<form method="post" action="/leases/${escAttr(l.lease_id)}/ssh-open" class="inline">${csrfField(auth)}<input name="source_ip" placeholder="你的出口 IP" required size="12" style="width:130px;padding:4px 6px" data-remember><button type="submit" title="临时放行 SSH（随机高端口 + 临时公网 IP）">SSH ▸</button></form>` +
+              `<form method="post" action="/leases/${escAttr(l.lease_id)}/ssh-close" class="inline">${csrfField(auth)}<button class="ghost" type="submit" title="撤销放行并释放临时 EIP">关闭</button></form>`
+            : "",
+          runtime.webSsh && ROLE_RANK[auth.user.role] >= ROLE_RANK.operator && l.resource_id && !["Released", "Failed", "Lost"].includes(l.state)
+            ? `<form method="post" action="/leases/${escAttr(l.lease_id)}/webssh" class="inline" target="_blank">${csrfField(auth)}<button type="submit" title="浏览器终端（经管理主机内网中转，15 分钟空闲自动断开）">⌨ 终端</button></form>` +
+              `<form method="post" action="/leases/${escAttr(l.lease_id)}/webssh-close" class="inline">${csrfField(auth)}<button class="ghost" type="submit" title="立即关闭网页终端">断开</button></form>`
+            : "",
+        ].filter(Boolean).join(" "),
+      ];
+    });
     return reply
       .type("text/html")
       .send(
@@ -992,13 +1102,105 @@ export function createAdminServer(
           "云资源",
           "leases",
           `<h1>云资源（弹性租约）</h1>
-          ${errFlash(q.err)}
-          <p class="muted">固定池不够用时，系统会在云端临时开通机器（优先 Spot），任务结束后自动释放。这里查看/管理这些租约。</p>
+          ${errFlash(q.err)}${flash("ok", q.ok)}
+          <p class="muted">固定池不够用时，系统会在云端临时开通机器（优先 Spot），任务结束后自动释放。这里查看/管理这些租约。共 ${total} 条（运行中 ${liveCount} 台，累计费用 ¥${liveSpend.toFixed(3)}），按创建时间倒序。</p>
           ${runtime.sshAccess ? `<p class="muted">SSH ▸：临时放行 SSH——随机高端口只对你的出口 IP 开放，实例无公网 IP 时自动临时绑定 EIP（关闭时释放）。需要在配置里设置 SSH 公钥（<code class="k">ssh.publicKey</code>）并在镜像内应用端口（scripts/node-image-prepare.sh）。</p>` : ""}
-          ${table(["租约", "状态", "用途", "云商", "规格", "区域", "实例", "到期时间", "操作"], rows)}`,
+          ${refreshButton()}
+          ${table(["租约", "状态", "用途", "云商", "规格", "区域", "实例", "到期时间", "费用", "操作"], rows)}
+          ${pager("/leases", pageNum, PAGE_SIZE, total)}`,
           true,
         ),
       );
+  });
+
+  app.post("/leases/:id/webssh", async (req, reply) => {
+    const auth = requireRole("operator")(req, reply);
+    if (!auth) return reply;
+    if (!runtime.webSsh) return reply.redirect("/leases?err=" + encodeURIComponent("网页终端未注入（需在管理主机安装 ttyd 并由 ecf admin 启用）"));
+    const id = (req.params as { id: string }).id;
+    const leasesRaw = (await cp.listLeases().catch(() => ({ leases: [] }))) as { leases?: LeaseLike[] } | LeaseLike[];
+    const lease = asArray<LeaseLike>(leasesRaw, "leases").find((l) => l.lease_id === id);
+    if (!lease || !lease.resource_id || ["Released", "Failed", "Lost"].includes(lease.state)) {
+      return reply.redirect("/leases?err=" + encodeURIComponent("租约不存在、已结束或没有关联实例"));
+    }
+    try {
+      const session = await runtime.webSsh.open({ provider: lease.provider, region: lease.region ?? "", lease_id: lease.lease_id, instance_id: lease.resource_id });
+      audit(auth, "webssh.open", lease.resource_id ?? id, `槽位 ${session.slot}，15 分钟空闲自动关闭`);
+      // Auth-by-URL: the random token in the path IS the credential —
+      // the browser opens the terminal directly, no basic-auth popup.
+      return reply.redirect(session.url);
+    } catch (err) {
+      return reply.redirect("/leases?err=" + encodeURIComponent(err instanceof Error ? err.message : String(err)));
+    }
+  });
+
+  app.post("/leases/:id/webssh-close", async (req, reply) => {
+    const auth = requireRole("operator")(req, reply);
+    if (!auth) return reply;
+    if (!runtime.webSsh) return reply.redirect("/leases");
+    runtime.webSsh.close((req.params as { id: string }).id);
+    audit(auth, "webssh.close", (req.params as { id: string }).id, "关闭网页终端");
+    return reply.redirect("/leases?ok=" + encodeURIComponent("网页终端已关闭"));
+  });
+
+  // ---- 实例详情（②）---------------------------------------------------------------
+
+  app.get("/instances/:id", async (req, reply) => {
+    const auth = requireRole("viewer")(req, reply);
+    if (!auth) return reply;
+    const id = (req.params as { id: string }).id;
+    const leasesRaw = (await cp.listLeases().catch(() => ({ leases: [] }))) as { leases?: LeaseLike[] } | LeaseLike[];
+    const all = asArray<LeaseLike>(leasesRaw, "leases");
+    const lease = all.find((l) => l.resource_id === id);
+    if (!lease) {
+      return reply.type("text/html").send(page(auth, "实例未找到", "leases", `<h1>实例未找到</h1><p class="muted">没有租约关联实例 <span class="mono">${esc(id)}</span>（可能已释放且记录滚动）。</p><p><a href="/leases">← 返回云资源</a></p>`));
+    }
+    const cost = leaseCost(lease);
+    // Live cloud state (best-effort; released instances may 404).
+    let live: { status: string; private_ip: string | null; public_ip: string | null; interrupt_at: string | null; message: string | null } | null = null;
+    let liveErr = "";
+    if (runtime.instanceProbe && !["Released", "Failed", "Lost"].includes(lease.state)) {
+      try {
+        live = await runtime.instanceProbe.observe({ provider: lease.provider, region: lease.region ?? "", lease_id: lease.lease_id, instance_id: id });
+      } catch (err) {
+        liveErr = err instanceof Error ? err.message : String(err);
+      }
+    }
+    const actions = [
+      ROLE_RANK[auth.user.role] >= ROLE_RANK.operator && !["Released", "Failed", "Lost"].includes(lease.state)
+        ? `<form method="post" action="/leases/${escAttr(lease.lease_id)}/release" class="inline">${csrfField(auth)}<input type="hidden" name="reason" value="instance detail release"><button class="danger" type="submit">释放租约</button></form>`
+        : "",
+      runtime.webSsh && ROLE_RANK[auth.user.role] >= ROLE_RANK.operator && !["Released", "Failed", "Lost"].includes(lease.state)
+        ? `<form method="post" action="/leases/${escAttr(lease.lease_id)}/webssh" class="inline" target="_blank">${csrfField(auth)}<button type="submit">⌨ 网页终端</button></form>` +
+          `<form method="post" action="/leases/${escAttr(lease.lease_id)}/webssh-close" class="inline">${csrfField(auth)}<button class="ghost" type="submit">断开终端</button></form>`
+        : "",
+      runtime.sshAccess && auth.user.role === "admin" && !["Released", "Failed", "Lost"].includes(lease.state)
+        ? `<form method="post" action="/leases/${escAttr(lease.lease_id)}/ssh-open" class="inline">${csrfField(auth)}<input name="source_ip" placeholder="你的出口 IP" required size="12" style="width:130px;padding:4px 6px" data-remember><button type="submit">SSH ▸ 公网放行</button></form>`
+        : "",
+    ].filter(Boolean).join(" ");
+    return reply.type("text/html").send(
+      page(
+        auth,
+        `实例 ${id.slice(0, 16)}`,
+        "leases",
+        `<h1>实例 <span class="mono" data-copy>${esc(id)}</span> ${pill(lease.state)}</h1>
+        <p><a href="/leases">← 返回云资源</a></p>${refreshButton()}
+        <div class="cards">
+          ${card("云商 / 区域", `${lease.provider} / ${lease.region ?? "—"}`)}
+          ${card("用途", lease.purpose === "woodpecker" ? "CI 执行器" : (lease.purpose ?? "任务"))}
+          ${card("规格", lease.offer?.instance_type ?? lease.resource_class)}
+          ${card("单价", cost.hourly != null ? `¥${cost.hourly.toFixed(4)}/h` : "—")}
+          ${card("累计费用", cost.hourly != null ? `¥${cost.total.toFixed(3)}` : "—")}
+          ${card("存活时长", `${cost.hours.toFixed(1)}h`)}
+        </div>
+        <h2>云侧实时状态</h2>
+        ${live ? table(["状态", "内网 IP", "公网 IP", "中断计划", "说明"], [[pill(live.status), `<span class="mono">${esc(live.private_ip ?? "—")}</span>`, `<span class="mono">${esc(live.public_ip ?? "—")}</span>`, esc(live.interrupt_at ?? "—"), esc(live.message ?? "—")]]) : `<p class="muted">${liveErr ? `探测失败：${esc(liveErr)}` : "已释放或无探测能力"}</p>`}
+        <h2>租约</h2>
+        ${table(["租约", "状态", "计费", "创建", "到期"], [[`<a href="/leases" class="mono">${esc(lease.lease_id.slice(0, 16))}…</a>`, pill(lease.state), esc(lease.billing ?? "—"), fmtTime(lease.created_at), fmtTime(lease.expires_at)]])}
+        ${actions ? `<h2>操作</h2><div class="actions">${actions}</div>` : ""}`,
+        true,
+      ),
+    );
   });
 
   app.post("/leases/:id/ssh-open", async (req, reply) => {
@@ -1087,7 +1289,7 @@ export function createAdminServer(
     }
     const activeId = runtime.nodeImages.activeRevisionId();
     const revRows = runtime.nodeImages.revisions().map((r) => [
-      `<span class="mono" data-copy title="点击复制">${esc(r.revision_id)}</span>${r.revision_id === activeId ? ` ${pill("active")}` : ""}`,
+      `<a href="/images/${escAttr(r.revision_id)}" class="mono">${esc(r.revision_id)}</a>${r.revision_id === activeId ? ` ${pill("active")}` : ""}`,
       fmtTime(r.created_at),
       esc(r.build_source || "—"),
       r.images.map((i) => `${esc(i.provider)}/${esc(i.region)} <span class="mono" data-copy title="点击复制">${esc(i.image_id)}</span>`).join("<br>") || "—",
@@ -1137,6 +1339,27 @@ export function createAdminServer(
           <button type="submit">登记并激活</button>
         </form>`
         : `<h2>从运行实例构建镜像</h2><p class="muted">仅 admin 角色可发起构建。</p>`;
+    const bakeForm =
+      auth.user.role === "admin"
+        ? `<h2>一键构建新镜像（开临时实例 → 定制 → 固化）</h2>
+        <p class="muted">从当前激活镜像开一台一次性实例（Spot，用完自动销毁），执行下面的定制脚本后把整台机器固化成新镜像并激活。脚本用 <code class="k">#!/bin/sh</code>（Alpine/musl）。注意：LoongCollector 等 glibc-only 软件无法在 Alpine 上安装（官方脚本检测 musl 即退出）——需要时请先手工登记一个 glibc 基底镜像（如 Debian）再用一键构建。</p>
+        <form method="post" action="/images/bake-full">
+          ${csrfField(auth)}
+          <div class="form-row">
+            <select name="provider">${(runtime.providers?.length ? runtime.providers : [{ name: "aliyun" }]).map((p) => `<option value="${escAttr(p.name)}">${esc(p.name)}</option>`).join("")}</select>
+            <input name="region" placeholder="区域（如 ap-southeast-1）" value="ap-southeast-1" required style="width:190px">
+            <input name="zone" placeholder="可用区（可选，如 ap-southeast-1d）" value="" style="width:200px">
+            <input name="name" placeholder="新镜像名（如 ni-loong-20260928）" value="ni-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}" required style="width:220px">
+          </div>
+          <div class="form-row"><textarea name="script" rows="4" placeholder="定制脚本（可选，sh）：在临时实例上执行——装监控 Agent、更新工具链等；执行完等待时间后固化"># 例：apk add --no-cache gcompat curl
+# sh loongcollector.sh install ap-southeast-1-internet</textarea></div>
+          <div class="form-row">
+            <label class="muted">脚本等待</label>
+            <input name="wait_minutes" type="number" min="1" max="30" value="5" style="width:70px"> 分钟
+            <button type="submit" data-confirm="将开通一台临时云实例（Spot 计费）并制作镜像，确认执行？">开始一键构建</button>
+          </div>
+        </form>`
+        : "";
     return reply.type("text/html").send(
       page(
         auth,
@@ -1146,8 +1369,48 @@ export function createAdminServer(
         <h2>当前 Node Image</h2>
         ${table(["Revision", "创建于", "来源", "镜像（厂商/区域 → ID）", "备注"], revRows, "尚未登记任何镜像")}
         ${buildForm}
+        ${bakeForm}
         <h2>构建记录</h2>
         ${table(["名称", "状态", "厂商/区域", "镜像/实例", "发起于", "说明"], buildRows, "暂无构建记录")}`,
+        true,
+      ),
+    );
+  });
+
+  app.get("/images/:id", async (req, reply) => {
+    const auth = requireRole("viewer")(req, reply);
+    if (!auth) return reply;
+    if (!runtime.nodeImages) return reply.redirect("/images");
+    const id = (req.params as { id: string }).id;
+    const rev = runtime.nodeImages.revisions().find((r) => r.revision_id === id);
+    if (!rev) return reply.redirect("/images?err=" + encodeURIComponent("revision 不存在"));
+    const activeId = runtime.nodeImages.activeRevisionId();
+    const build = runtime.nodeImages.builds().find((b) => b.name === id || b.revision_id === id) ?? null;
+    const flow = rev.build_source.startsWith("instance:")
+      ? "从运行实例固化：选择一台运行中的弹性实例 → 云侧 CreateImage → 轮询至 Available → 注册并激活。"
+      : rev.build_source.startsWith("bake:")
+        ? "一键构建：开一次性 Spot 实例 → 执行定制脚本 → 固化为镜像 → 注册激活 → 实例 TTL 自毁。"
+        : "手工登记：把已有云镜像 ID 登记进 registry 并激活。";
+    return reply.type("text/html").send(
+      page(
+        auth,
+        `镜像 ${id}`,
+        "images",
+        `<h1>镜像详情 <span class="mono">${esc(rev.revision_id)}</span> ${rev.revision_id === activeId ? pill("active") : ""}</h1>
+        <p><a href="/images">← 返回镜像列表</a></p>
+        <div class="cards">
+          ${card("登记时间", fmtTime(rev.created_at))}
+          ${card("来源", rev.build_source.slice(0, 22))}
+          ${card("云镜像", rev.images.map((i) => i.image_id).join(", ").slice(0, 20))}
+        </div>
+        <h2>构建流程</h2>
+        <p class="muted">${esc(flow)}</p>
+        <h2>镜像映射（厂商/区域 → ID）</h2>
+        ${table(["厂商", "区域", "镜像 ID"], rev.images.map((i) => [esc(i.provider), esc(i.region), `<span class="mono" data-copy>${esc(i.image_id)}</span>`]))}
+        ${build ? `<h2>关联构建记录</h2>${table(["名称", "状态", "实例", "发起于", "说明"], [[`<span class="mono">${esc(build.name)}</span>`, pill(build.state === "creating" ? "Creating" : build.state === "available" ? "Completed" : "Failed"), `<span class="mono">${esc(build.instance_id || (build.image_id ?? ""))}</span>`, fmtTime(build.started_at), esc(build.error ?? build.revision_id ?? "")]])}` : ""}
+        <h2>备注 / 软件清单</h2>
+        <pre class="evi">${esc(rev.notes || "（无备注）")}</pre>
+        <p class="muted">软件清单约定：镜像内 <code class="k">/etc/ecf-image-manifest.txt</code> 记录安装清单（下一次一键构建起生效，脚本会写入 apk/node/go/python 版本摘要）；当前版本可在任一该镜像的实例里查看该文件。</p>`,
         true,
       ),
     );
@@ -1191,6 +1454,34 @@ export function createAdminServer(
     }
   });
 
+  app.post("/images/bake-full", async (req, reply) => {
+    const auth = requireRole("admin")(req, reply);
+    if (!auth) return reply;
+    if (!runtime.nodeImages) return reply.status(404).send({ error: { code: "not_found", message: "node images runtime not injected" } });
+    const body = (req.body ?? {}) as Record<string, string>;
+    const name = (body.name ?? "").trim();
+    const region = (body.region ?? "").trim();
+    const provider = (body.provider ?? "").trim();
+    if (!name || !region || !provider) {
+      return reply.redirect("/images?err=" + encodeURIComponent("镜像名、厂商、区域必填"));
+    }
+    const waitMinutes = Math.min(30, Math.max(1, Number.parseInt(body.wait_minutes ?? "5", 10) || 5));
+    try {
+      const build = await runtime.nodeImages.bakeFull({
+        provider,
+        region,
+        zone: (body.zone ?? "").trim() || undefined,
+        name,
+        script: (body.script ?? "").trim() || undefined,
+        waitSeconds: waitMinutes * 60,
+      });
+      audit(auth, "image.bakeFull", name, `一键构建（${provider}/${region}，等待 ${waitMinutes} 分钟）`);
+      return reply.redirect("/images?ok=" + encodeURIComponent(`一键构建已发起（${build.id}）：开临时实例 → 执行脚本 → 固化镜像，全程 10-40 分钟，下方构建记录实时显示进度`));
+    } catch (err) {
+      return reply.redirect("/images?err=" + encodeURIComponent(err instanceof Error ? err.message : String(err)));
+    }
+  });
+
   // ---- 节点：固定池节点 + 本机 Agent（dev）----------------------------------------
 
   app.get("/pool", async (_req, reply) => {
@@ -1201,10 +1492,17 @@ export function createAdminServer(
     const auth = requireRole("viewer")(req, reply);
     if (!auth) return reply;
     const q = req.query as Record<string, string>;
-    const raw = (await cp.listPoolNodes().catch(() => ({ nodes: [], state: undefined }))) as {
-      nodes?: { node_id: string; status: string; cpu_total: number; cpu_allocated: number; memory_gib_total: number; memory_gib_allocated: number; arch?: string; region?: string | null; last_heartbeat?: string | null; agent_id?: string | null; capabilities?: string[] }[];
-      state?: { online_nodes?: number; free_cpu?: number; total_cpu?: number; free_memory_gib?: number; total_memory_gib?: number };
-    };
+    const [raw, leasesRaw] = await Promise.all([
+      cp.listPoolNodes().catch(() => ({ nodes: [], state: undefined })),
+      cp.listLeases().catch(() => ({ leases: [] })),
+    ]) as [
+      {
+        nodes?: { node_id: string; status: string; cpu_total: number; cpu_allocated: number; memory_gib_total: number; memory_gib_allocated: number; arch?: string; region?: string | null; last_heartbeat?: string | null; agent_id?: string | null; capabilities?: string[] }[];
+        state?: { online_nodes?: number; free_cpu?: number; total_cpu?: number; free_memory_gib?: number; total_memory_gib?: number };
+      },
+      { leases?: LeaseLike[] },
+    ];
+    const elasticLeases = asArray<LeaseLike>(leasesRaw, "leases");
     const poolRows = (raw.nodes ?? []).map((n) => [
       `<span class="mono">${esc(n.node_id)}</span>`,
       pill(n.status),
@@ -1263,9 +1561,11 @@ export function createAdminServer(
         "nodes",
         `<h1>节点</h1>${errFlash(q.err)}${flash("ok", q.ok)}
         <p class="muted">任务优先调度到固定池节点；池容量不足时自动溢出到云（见「云资源」）。</p>
+        ${refreshButton()}
         ${st ? `<div class="cards">${card("在线节点", st.online_nodes ?? 0)}${card("空闲 CPU", `${st.free_cpu ?? "?"}/${st.total_cpu ?? "?"}`)}${card("空闲内存 (GB)", `${st.free_memory_gib ?? "?"}/${st.total_memory_gib ?? "?"}`)}</div>` : ""}
         <h2>固定池节点</h2>
         ${table(["节点", "状态", "CPU（已用/总）", "内存 GB（已用/总）", "架构", "区域", "最近心跳"], poolRows)}
+        ${activeLeaseSection(elasticLeases)}
         ${localSection}
         ${register}`,
         true,
@@ -1398,72 +1698,148 @@ export function createAdminServer(
     const leases = asArray<LeaseLike>(leasesRaw, "leases");
     const jobs = asArray<JobLike>(jobsRaw, "jobs");
     const active = leases.filter((l) => !["Released", "Failed", "Lost"].includes(l.state));
-    const byProvider = new Map<string, number>();
-    for (const l of active) byProvider.set(l.provider, (byProvider.get(l.provider) ?? 0) + 1);
-    const localAgents = runtime.localNodes?.list() ?? [];
     const byState = new Map<string, number>();
     for (const j of jobs) byState.set(j.state ?? "?", (byState.get(j.state ?? "?") ?? 0) + 1);
     const queued = (byState.get("Queued") ?? 0) + (byState.get("Placing") ?? 0) + (byState.get("Acquiring") ?? 0);
     const running = byState.get("Running") ?? 0;
     const done = byState.get("Completed") ?? 0;
+    const lane = (title: string, inner: string): string => `<div class="lane"><h3>${esc(title)}</h3><div class="nodes">${inner}</div></div>`;
+    const node = (b: string, sub: string): string => `<div class="node"><b>${esc(b)}</b><span>${esc(sub)}</span></div>`;
+    const arrow = `<div class="muted" style="text-align:center;font-size:18px;line-height:1">↓</div>`;
 
-    const esc$ = esc;
-    const box = (x: number, y: number, w: number, h: number, title: string, sub: string, color: string): string =>
-      `<g><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="var(--panel)" stroke="${color}" stroke-width="1.5"/>` +
-      `<text x="${x + w / 2}" y="${y + 20}" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="600">${esc$(title)}</text>` +
-      (sub ? `<text x="${x + w / 2}" y="${y + 38}" text-anchor="middle" fill="var(--muted)" font-size="11">${esc$(sub)}</text>` : "") +
-      `</g>`;
-    const link = (x1: number, y1: number, x2: number, y2: number): string =>
-      `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--border)" stroke-width="1.5" marker-end="url(#arrow)"/>`;
+    // 入口层：谁在使用平台
+    const entries = lane("入口", node("CI（Woodpecker）", "ci.kaicreator.com · 队列驱动扩容") + node("浏览器 / CLI", "ecf.kaicreator.com · ecf-api.kaicreator.com"));
+    // 控制面层
+    const cpLane = lane("控制面（管理主机 47.79.240.83）",
+      node("ECF 控制面", `${runtime.embedded ? "内嵌（--dev）" : "独立进程"} · :8787`) +
+      node("管理后台", ":8788") +
+      node("扩缩容循环", `${runtime.embedded ? "内嵌" : "systemd ecf-scale"}`) +
+      node("出口代理 gost", ":3128（仅内网）") +
+      node("网页终端 ttyd", ":7680-7689 槽位"));
+    // 计算层：固定池 + 弹性
+    const poolCells = poolNodes.slice(0, 6).map((n) => node(n.node_id, `${n.status === "online" ? "在线" : "离线"} · ${n.cpu_allocated ?? 0}/${n.cpu_total ?? 0}C`)).join("") || node("（无固定池节点）", "全部走弹性");
+    const wpAgents = active.filter((l) => l.purpose === "woodpecker");
+    const elasticCells = active.slice(0, 6).map((l) => node(l.resource_id ?? l.lease_id.slice(0, 10), `${l.provider} ${l.region ?? ""} · ${l.purpose === "woodpecker" ? "CI 执行器" : "任务"}${l.offer?.instance_type ? " · " + l.offer.instance_type : ""}`)).join("") || node("（弹性为 0）", "队列空闲，已缩容");
+    const computeLane = lane(`计算（固定池 ${poolNodes.length} · 弹性 ${active.length}${wpAgents.length ? ` · CI 执行器 ${wpAgents.length}` : ""}）`, poolCells + elasticCells);
+    // 网络层
+    const netLane = lane("网络（共享 VPC 172.16.0.0/12）",
+      node("Worker → 控制面", "gRPC 172.17.0.62:9000 内网直连") +
+      node("Worker → 公网", "经出口代理（入向免费）") +
+      node("浏览器 → Worker 终端", "ttyd 内网中转 SSH"));
+    // 存储层
+    const storageLane = lane("存储", node("fs（管理主机）", "/var/lib/ecf/storage · jobs/evidence") + node("任务管道", `排队 ${queued} · 运行 ${running} · 累计完成 ${done}`));
 
-    const parts: string[] = [];
-    // 控制面（中心）
-    parts.push(box(300, 20, 200, 52, "ECF 控制面", runtime.embedded ? "本进程内嵌（--dev）" : config.controlPlaneUrl.replace(/^https?:\/\//, ""), "var(--accent)"));
-    // 固定池（左）
-    const shownPool = poolNodes.slice(0, 4);
-    parts.push(box(40, 120, 170, 52, "固定池节点", `${shownPool.filter((n) => n.status === "online").length}/${poolNodes.length} 在线`, "var(--ok)"));
-    shownPool.slice(0, 3).forEach((n, i) => {
-      parts.push(box(20 + i * 60, 195, 56, 40, (n.node_id ?? "").slice(0, 6), `${n.cpu_allocated ?? 0}/${n.cpu_total ?? 0}C`, n.status === "online" ? "var(--ok)" : "var(--bad)"));
-    });
-    if (poolNodes.length > 3) parts.push(`<text x="205" y="220" fill="var(--muted)" font-size="11">+${poolNodes.length - 3}</text>`);
-    parts.push(link(210, 120, 350, 72));
-    // 本机 Agent（左下）
-    if (localAgents.length > 0) {
-      parts.push(box(40, 265, 170, 52, "本机 Agent（dev）", `${localAgents.filter((a) => a.running).length} 运行中`, "var(--warn)"));
-      parts.push(link(125, 265, 125, 172));
-    }
-    // 云（右）
-    const providers = runtime.providers ?? [];
-    const shownProviders = providers.length > 0 ? providers : [{ name: "未接入", real: false }];
-    shownProviders.slice(0, 3).forEach((p, i) => {
-      const y = 120 + i * 75;
-      const label = p.name === "fake" ? "fake（模拟云）" : p.name;
-      parts.push(box(590, y, 180, 52, label, p.real ? `真实云 · ${byProvider.get(p.name) ?? 0} 台在使用` : `${byProvider.get(p.name) ?? 0} 台在使用`, p.real ? "var(--ok)" : "var(--warn)"));
-      parts.push(link(590, y + 26, 500, 72));
-    });
-    // 任务管道（底部）
-    parts.push(box(150, 420, 140, 52, `排队 ${queued}`, "等待调度", "var(--warn)"));
-    parts.push(box(330, 420, 140, 52, `运行中 ${running}`, `累计完成 ${done}`, "var(--accent)"));
-    parts.push(link(290, 445, 330, 445));
-    parts.push(link(400, 420, 400, 72 - 0 + 0)); // 运行 → 控制面
-    parts.push(link(220, 420, 125, 317 - 100)); // 排队 → 固定池
-    parts.push(link(470, 445, 590, 195)); // 运行 → 云
-    // 存储
-    parts.push(box(300, 265, 200, 52, "存储（产物/日志）", "jobs/{id}/artifacts", "var(--muted)"));
-    parts.push(link(400, 265, 400, 317));
-
-    const svg = `<svg viewBox="0 0 800 500" style="width:100%;max-width:860px;background:var(--bg);border:1px solid var(--border);border-radius:12px" xmlns="http://www.w3.org/2000/svg">
-      <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--border)"/></marker></defs>
-      ${parts.join("")}
-    </svg>`;
     return reply.type("text/html").send(
       page(
         auth,
         "拓扑",
         "topo",
-        `<h1>系统拓扑</h1>
-        <p class="muted">任务（底部）由控制面（顶部）调度：固定池节点优先，容量不足溢出到云厂商；产物/日志独立落在存储层，机器死亡数据不丢。15 秒自动刷新。</p>
-        ${svg}`,
+        `<h1>系统拓扑（数据驱动）</h1>
+        <p class="muted">按 入口 → 控制面 → 计算 → 网络 → 存储 分层；节点与数字全部来自实时数据（15 秒自动刷新）。</p>
+        ${refreshButton("⟳ 立即刷新")}
+        ${entries}${arrow}${cpLane}${arrow}${computeLane}${arrow}${netLane}${arrow}${storageLane}`,
+        true,
+      ),
+    );
+  });
+
+  // ---- 网络页（② 出口与链路）------------------------------------------------------
+
+  app.get("/network", async (req, reply) => {
+    const auth = requireRole("viewer")(req, reply);
+    if (!auth) return reply;
+    // The admin process runs ON the egress host: probe the local gost proxy
+    // and report the shared-VPC wiring as seen from here.
+    let proxyOk = false;
+    let proxyLatencyMs: number | null = null;
+    const t0 = Date.now();
+    try {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), 2500);
+      await fetch("http://172.17.0.62:3128/", { signal: controller.signal }).catch(() => undefined);
+      // Any HTTP response (even 400) proves the listener is alive.
+      proxyOk = Date.now() - t0 < 2500;
+      proxyLatencyMs = Date.now() - t0;
+    } catch {
+      proxyOk = false;
+    }
+    const leasesRaw = (await cp.listLeases().catch(() => ({ leases: [] }))) as { leases?: LeaseLike[] } | LeaseLike[];
+    const workers = asArray<LeaseLike>(leasesRaw, "leases").filter((l) => !["Released", "Failed", "Lost"].includes(l.state));
+    const workerNodes = workers.slice(0, 8).map((l) => {
+      const cost = leaseCost(l);
+      return `<div class="node"><b>${esc(l.resource_id ?? l.lease_id.slice(0, 12))}</b><span>${esc(l.region ?? "")} · ${esc(l.offer?.instance_type ?? l.resource_class)}${cost.hourly != null ? ` · ¥${cost.hourly.toFixed(4)}/h` : ""}</span></div>`;
+    }).join("") || `<div class="node"><b>（无运行中 worker）</b><span>队列空闲时自动缩容到 0</span></div>`;
+    return reply.type("text/html").send(
+      page(
+        auth,
+        "出口与链路",
+        "network",
+        `<h1>网络（出口与链路）</h1>${refreshButton()}
+        <div class="lane"><h3>公网出口（管理主机，全平台共用）</h3><div class="nodes">
+          <div class="node"><b>47.79.240.83</b><span>公网入口（CI/API/控制台/终端）</span></div>
+          <div class="node"><b>172.17.0.62</b><span>VPC 内网地址（同 VPC 172.16/12）</span></div>
+          <div class="node"><b>gost 正向代理 :3128</b><span>${proxyOk ? `✓ 在线（${proxyLatencyMs ?? "?"}ms）` : "✗ 不可达"} · 仅内网监听</span></div>
+          <div class="node"><b>流量账</b><span>下载走出口入向（免费）；上行极小</span></div>
+        </div></div>
+        <div class="lane"><h3>弹性 Worker（无公网 IP，VPC 内网）</h3><div class="nodes">${workerNodes}</div></div>
+        <div class="lane"><h3>链路说明</h3>
+          <p class="muted" style="margin:4px 0">Worker → 控制面 gRPC：<code class="k">172.17.0.62:9000</code>（内网直连）</p>
+          <p class="muted" style="margin:4px 0">Worker → 公网（git/npm/pypi）：<code class="k">http://172.17.0.62:3128</code>（经出口主机代理，no_proxy=172.16.0.0/12）</p>
+          <p class="muted" style="margin:4px 0">浏览器 → Worker 网页终端：ttyd 槽位 <code class="k">/ws0-9</code>（出口主机内网中转 SSH，break-glass 高位端口）</p>
+        </div>`,
+        true,
+      ),
+    );
+  });
+
+  // ---- 存储页（⑤）：产物/日志统计 -------------------------------------------------
+
+  app.get("/storage", async (req, reply) => {
+    const auth = requireRole("viewer")(req, reply);
+    if (!auth) return reply;
+    // Storage root layout is the CP's contract: jobs/{id}/artifacts|logs|source
+    // plus evidence/. Admin runs on the same host — a directory walk is cheap.
+    const root = "/var/lib/ecf/storage";
+    let exists = true;
+    try { statSync(root); } catch { exists = false; }
+    let total = 0;
+    const byKind = { artifacts: { bytes: 0, files: 0 }, logs: { bytes: 0, files: 0 }, source: { bytes: 0, files: 0 }, evidence: { bytes: 0, files: 0 } };
+    let jobDirs = 0;
+    if (exists) {
+      const walk = (dir: string, kind: keyof typeof byKind | null, depth: number): void => {
+        let entries: Dirent[] = [];
+        try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+        for (const e of entries) {
+          const p = join(dir, e.name);
+          if (e.isDirectory()) {
+            const asKind = (n: string): keyof typeof byKind | null => (n === "artifacts" || n === "logs" || n === "source" || n === "evidence" ? n : null);
+            if (depth === 1 && asKind(e.name)) { walk(p, asKind(e.name), depth + 1); continue; }
+            if (depth === 0 && e.name === "jobs") { jobDirs = 0; walk(p, null, 1); continue; }
+            if (depth === 0 && e.name === "evidence") { walk(p, "evidence", 1); continue; }
+            if (depth === 1) jobDirs++;
+            walk(p, kind, depth + 1);
+          } else if (kind) {
+            try { const b = statSync(p).size; const acc = byKind[kind]; if (acc) { acc.bytes += b; acc.files++; total += b; } } catch { /* raced */ }
+          }
+        }
+      };
+      walk(root, null, 0);
+    }
+    const mb = (b: number): string => (b >= 1024 * 1024 * 1024 ? (b / 1024 ** 3).toFixed(2) + " GB" : (b / 1024 ** 2).toFixed(1) + " MB");
+    return reply.type("text/html").send(
+      page(
+        auth,
+        "产物与日志",
+        "storage",
+        `<h1>存储（产物与日志）</h1>${refreshButton()}
+        <p class="muted">fs 后端：<code class="k">${esc(root)}</code>${exists ? "" : "（目录不存在——控制面尚未产生数据）"} · 布局 jobs/{id}/artifacts|logs|source 与 evidence/，随租约/任务销毁不丢失（P7）。</p>
+        <div class="cards">${card("总占用", exists ? mb(total) : "—")}${card("任务目录", jobDirs)}${card("产物文件", byKind.artifacts.files)}${card("日志文件", byKind.logs.files)}</div>
+        ${table(["类别", "文件数", "大小"], [
+          ["产物 artifacts", String(byKind.artifacts.files), mb(byKind.artifacts.bytes)],
+          ["日志 logs", String(byKind.logs.files), mb(byKind.logs.bytes)],
+          ["源码 source", String(byKind.source.files), mb(byKind.source.bytes)],
+          ["证据 evidence", String(byKind.evidence.files), mb(byKind.evidence.bytes)],
+        ])}`,
         true,
       ),
     );
@@ -1730,7 +2106,11 @@ export function createAdminServer(
     const leases = asArray<{ lease_id: string; state: string; agent_name?: string | null; resource_class: string; idle_since?: string | null; created_at?: string }>(
       await cp.listWoodpeckerLeases().catch(() => []),
     );
-    const rows = leases.map((l) => [
+    // ③ newest first + paginated
+    const ordered = [...leases].sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
+    const PAGE_SIZE = 20;
+    const { slice, page: pageNum, total } = paginate(ordered, q.page, PAGE_SIZE);
+    const rows = slice.map((l) => [
       `<span class="mono">${esc(l.lease_id.slice(0, 14))}…</span>`,
       pill(l.state),
       `<span class="mono">${esc(l.agent_name ?? "")}</span>`,
@@ -1788,9 +2168,12 @@ export function createAdminServer(
         `<h1>CI 集成（Woodpecker 执行器）</h1>${errFlash(q.err)}${flash("ok", q.ok)}
         <p class="muted">Woodpecker CI 的流水线执行器以租约形式托管在 ECF 上：按队列积压自动扩容（每个执行器同时跑一条流水线），空闲自动缩容释放。</p>
         ${settings ? "" : `<div class="flash err">尚未配置 Woodpecker 连接——填下方「连接配置」后即可在管理端启停扩缩容。</div>`}
-        ${table(["租约", "状态", "执行器", "规格", "空闲自", "创建", "操作"], rows)}
         ${settingsForm}
-        ${scalerSection}`,
+        ${scalerSection}
+        <h2>执行器租约（${total} 条，倒序）</h2>
+        ${refreshButton()}
+        ${table(["租约", "状态", "执行器", "规格", "空闲自", "创建", "操作"], rows)}
+        ${pager("/woodpecker", pageNum, PAGE_SIZE, total)}`,
         true,
       ),
     );
