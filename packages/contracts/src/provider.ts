@@ -141,11 +141,59 @@ export interface ImageBakingProvider {
  * Optional provider capability: temporary break-glass SSH access to a running
  * instance (§10.1) — authorize exactly one high port (see sshPortFor) from one
  * source CIDR, attaching a temporary public IP when the instance has none.
- * closeSsh revokes the rule and releases an EIP the open call attached.
+ *
+ * D001 durability: the caller (CLI orchestration, which owns the Control
+ * Plane store) passes a deterministic `operationId`; the provider derives its
+ * own idempotent, rediscoverable allocation identity from it (Aliyun
+ * ClientToken + EIP name, Tencent ClientToken + AddressName/tags). Providers
+ * return the observed allocation identity so the caller can persist it before
+ * any further mutation; `allocationId` on input lets a restarted caller resume
+ * the same provider resource instead of allocating a second one. Destructive
+ * release requires positive ECF ownership evidence — a public IP alone is
+ * never ownership.
  */
+export interface SshOpenSshInput {
+  region: string;
+  instanceId: string;
+  port: number;
+  sourceCidr: string;
+  /** Deterministic break-glass operation identity (see breakGlassOperationId). */
+  operationId: string;
+  /** Previously observed provider allocation id for this operation (resume/reconcile). */
+  allocationId?: string | null;
+}
+
+export interface SshOpenSshResult {
+  publicIp: string | null;
+  eipAttached: boolean;
+  /** Provider allocation id once observed (null when no temporary EIP was needed). */
+  allocationId?: string | null;
+  /** Deterministic provider-side ownership identity (e.g. the EIP name) used for rediscovery. */
+  providerIdentity?: string | null;
+}
+
+export interface SshCloseSshInput {
+  region: string;
+  instanceId: string;
+  port: number;
+  /** Deterministic break-glass operation identity the EIP was allocated under. */
+  operationId: string;
+  /** Durable-recorded allocation id, when the caller has one. */
+  allocationId?: string | null;
+  /** Durable-recorded provider identity (rediscovery fallback when no id survived). */
+  providerIdentity?: string | null;
+}
+
+export interface SshCloseSshResult {
+  /** released = ECF-owned resource destroyed; already_gone = nothing left to release. */
+  outcome: "released" | "already_gone";
+  /** The allocation id actually observed/cleaned up, if any. */
+  allocationId?: string | null;
+}
+
 export interface SshAccessProvider {
-  openSsh(input: { region: string; instanceId: string; port: number; sourceCidr: string }): Promise<{ publicIp: string | null; eipAttached: boolean }>;
-  closeSsh(input: { region: string; instanceId: string; port: number }): Promise<void>;
+  openSsh(input: SshOpenSshInput): Promise<SshOpenSshResult>;
+  closeSsh(input: SshCloseSshInput): Promise<SshCloseSshResult>;
 }
 
 /**

@@ -1,0 +1,42 @@
+task_id: D001
+issue: 34
+version: v0.3
+repository: kaicreator-mm/runx
+integration_target: version/v0.3.0
+exact_base: 2fad5a229b4a00a2b15721845659ad8ca9fc21b1
+branch: task/v0.3-D001-eip-reconciliation
+risk: high
+review_policy: required
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+model_suitability: STRONG_CONTRACT_THEN_BOUNDED_BUILDER
+frozen_authority:
+  task_pack: docs/implementation/v0.3/task-packs/D001_eip-reconciliation.md
+  l3: docs/implementation/v0.3/l3/D001_eip-reconciliation.md
+  l3_addendum: docs/implementation/v0.3/l3/D001_provider-eip-evidence-2026-09-29.md
+post_d002_base: true
+allowed_write_set:
+  - packages/control-plane/src/store/schema.ts
+  - packages/control-plane/src/store/sqlite.ts
+  - packages/contracts/**
+  - packages/cli/src/ssh-access.ts
+  - packages/provider-aliyun/src/client.ts
+  - packages/provider-aliyun/src/lifecycle.ts
+  - packages/provider-aliyun/test/**
+  - packages/provider-tencent/src/client.ts
+  - packages/provider-tencent/src/lifecycle.ts
+  - packages/provider-tencent/test/**
+  - focused D001 tests/docs
+forbidden_scope:
+  - general Lease redesign
+  - provider plugin re-platform
+  - network hard-gate work
+  - deletion of unproven or foreign EIPs
+  - public Admin exposure of raw provider resource objects
+  - D003 single-active behavior
+required_validation:
+  - provider focused tests
+  - control-plane focused tests
+  - cli focused tests
+  - pnpm typecheck
+  - pnpm test
+  - required Fresh Independent Review

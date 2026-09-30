@@ -125,6 +125,9 @@ importers:
       tencentcloud-sdk-nodejs-cvm:
         specifier: ^4.1.314
         version: 4.1.314
+      tencentcloud-sdk-nodejs-vpc:
+        specifier: ^4.1.314
+        version: 4.1.317
 
   packages/spotpick:
     dependencies:
@@ -1055,6 +1058,10 @@ packages:
 
   tencentcloud-sdk-nodejs-cvm@4.1.314:
     resolution: {integrity: sha512-ZdgTPEXBuT3IyqhGGLNbdvCglaIHa30hNgvIwEIh8+bVkO7tmMWWE+9ru7nMfAgypZroRHHe2FpqQFdZIco4jA==}
+    engines: {node: '>=10'}
+
+  tencentcloud-sdk-nodejs-vpc@4.1.317:
+    resolution: {integrity: sha512-W255KEB44n1hF5BRtQA0O+6gr1i8sYZUAS8rBVVN8hvHnJmRRiW+5h2E7Z+v8dfpbM7DQvB9R5wG+cWcEQ1BVw==}
     engines: {node: '>=10'}
 
   thenify-all@1.6.0:
@@ -2237,6 +2244,14 @@ snapshots:
       - supports-color
 
   tencentcloud-sdk-nodejs-cvm@4.1.314:
+    dependencies:
+      tencentcloud-sdk-nodejs-common: 4.1.220
+      tslib: 1.13.0
+    transitivePeerDependencies:
+      - encoding
+      - supports-color
+
+  tencentcloud-sdk-nodejs-vpc@4.1.317:
     dependencies:
       tencentcloud-sdk-nodejs-common: 4.1.220
       tslib: 1.13.0

@@ -1,0 +1,26 @@
+task: D001
+failures:
+  - window: before_provider_allocate
+    required: durable requested intent may be cancelled/closed; no cloud residue
+  - window: ambiguous_allocate_response
+    required: retry same provider idempotency identity or rediscover; never blind second allocation
+  - window: after_allocate_before_local_id_persist
+    required: rediscover through deterministic provider identity; persist observed allocation id
+  - window: after_id_persist_before_association
+    required: restart may resume or cleanup safely
+  - window: after_association_before_ready_persist
+    required: restart observes association and converges without duplicate resource
+  - window: sg_revoke_succeeds_eip_release_fails
+    required: keep retryable ownership state and surface allocation id without credentials
+  - window: resource_already_gone
+    required: converge idempotently to released/not-found
+  - window: foreign_or_unproven_resource_discovered
+    required: refuse destructive EIP release and record operator evidence
+  - window: local_provider_identity_conflict
+    required: fail closed; no destructive action until ownership proof is restored
+  - window: store_write_failure_before_provider_mutation
+    required: provider mutation must not start
+  - window: store_write_failure_after_provider_observation
+    required: use deterministic provider identity for later rediscovery; do not allocate replacement
+  - window: provider_release_retry
+    required: repeated cleanup is idempotent and never touches foreign resources

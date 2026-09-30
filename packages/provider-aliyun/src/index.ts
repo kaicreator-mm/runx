@@ -25,7 +25,11 @@ import type {
   ProviderFacts,
   ReleaseResult,
   RenewResult,
+  SshCloseSshInput,
+  SshCloseSshResult,
   SshKeyState,
+  SshOpenSshInput,
+  SshOpenSshResult,
 } from "@ecf/contracts";
 import { createSdkClientFactory } from "./client.ts";
 import type { AliyunClientFactory } from "./client.ts";
@@ -164,11 +168,11 @@ export class AliyunProvider implements Provider, GcSupport {
     return this.lifecycle.imageStatus(input);
   }
 
-  async openSsh(input: { region: string; instanceId: string; port: number; sourceCidr: string }): Promise<{ publicIp: string | null; eipAttached: boolean }> {
+  async openSsh(input: SshOpenSshInput): Promise<SshOpenSshResult> {
     return this.lifecycle.openSsh(input);
   }
 
-  async closeSsh(input: { region: string; instanceId: string; port: number }): Promise<void> {
+  async closeSsh(input: SshCloseSshInput): Promise<SshCloseSshResult> {
     return this.lifecycle.closeSsh(input);
   }
 
