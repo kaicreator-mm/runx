@@ -1,0 +1,4 @@
+
+> @ecf/control-plane@0.1.0 typecheck C:\Dev\xCode\runx-chore53-evd\packages\control-plane
+> tsc --noEmit -p tsconfig.json
+
