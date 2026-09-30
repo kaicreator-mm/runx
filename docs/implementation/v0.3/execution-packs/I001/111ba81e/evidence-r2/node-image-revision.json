@@ -1,0 +1,19 @@
+{
+  "revision_id": "ni-aliyun-i001r2-055689cd",
+  "created_at": "2026-09-30T14:26:17Z",
+  "build_source": "i001:055689cd91a9c3fb8c8ace215e70583bf0d9ebab",
+  "kernel": "6.12.3-0-virt",
+  "container_runtime": "none",
+  "node_agent_version": "woodpecker-agent v3.18.1",
+  "system_disk_gib": 3,
+  "images": [
+    {
+      "provider": "aliyun",
+      "region": "ap-southeast-1",
+      "image_id": "m-t4ng42o9z10bduq9pptx"
+    }
+  ],
+  "digest": "ff01f2a1cf17651a525ab11b394de2c8c08b8a11a6570eea4b8479b556f3587b",
+  "hot_layers": [],
+  "notes": "I001 R2 formal binding: built at 055689cd91a9c3fb8c8ace215e70583bf0d9ebab (publisher-signed Alpine base verified by gpgv before mutation; five checksum-verified tool inputs incl pnpm 10.15.1); provider image m-t4ng42o9z10bduq9pptx imported from OSS object (GET-verified SHA256 == output SHA256). Validation revision: not activated for production placement."
+}

@@ -1,5 +1,14 @@
 # I001 R1 evidence packet — same-PR repair of #60 CHANGES_REQUESTED
 
+> **SUPERSEDED by `../evidence-r2/`** (review #74 R1, 2026-09-30): this packet's
+> formal cloud binding was internally inconsistent — sealed_at predates the CP
+> revision created_at, the guest-validation date predates the recorded instance
+> creation, the CP registry response contains a duplicate revision_id, and the
+> OSS object digest was never GET-verified; the Alpine base checksum was
+> authenticated only by cross-mirror agreement, not by the publisher. The files
+> below are retained UNMODIFIED as the historical record of the R1 run; the
+> authoritative packet for PR #49 is `evidence-r2`.
+
 Sanitized, digest-bound evidence for the I001 R1 validation executed on
 2026-09-30, repairing the four P1 and two P2 findings of review #60 on PR #49.
 

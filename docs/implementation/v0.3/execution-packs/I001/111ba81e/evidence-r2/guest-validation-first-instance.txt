@@ -1,0 +1,110 @@
+== I001 R2 guest validation ==
+instance_public_ip=43.98.81.180
+date_utc (guest clock, primary record):
+2026-09-30T15:00:57Z
+
+== guest OS / kernel / UEFI ==
+3.21.0
+Linux localhost 6.12.3-0-virt #1-Alpine SMP PREEMPT_DYNAMIC 2024-12-06 22:35:17 x86_64 GNU/Linux
+UEFI boot: YES
+
+== network / DHCP ==
+2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc pfifo_fast state UP group default qlen 1000
+    inet 172.30.3.59/24 brd 172.30.3.255 scope global dynamic noprefixroute eth0
+       valid_lft 1892157949sec preferred_lft 1655637949sec
+default via 172.30.3.253 dev eth0 proto dhcp src 172.30.3.59 metric 1002 mtu 1500 
+172.30.3.0/24 dev eth0 proto dhcp scope link src 172.30.3.59 metric 1002 mtu 1500 
+
+== ecf-userdata (fail-closed service, real metadata user-data) ==
+ * status: started
+---
+i001-r2-userdata-ran-at=2026-09-30T14:26:17Z
+---
+uid=0(root) gid=0(root) groups=0(root),1(bin),2(daemon),3(sys),4(adm),6(disk),10(wheel),11(floppy),20(dialout),26(tape),27(video)
+Linux localhost 6.12.3-0-virt #1-Alpine SMP PREEMPT_DYNAMIC 2024-12-06 22:35:17 x86_64 GNU/Linux
+-rw-r--r-- 1 root root 0 Sep 30 14:26 /var/run/ecf-userdata.done
+expected_marker=i001-r2-userdata-ran-at=2026-09-30T14:26:17Z
+
+== OpenRC runlevel state ==
+Runlevel: boot
+ modules                                                           [  started  ]
+ hwclock                                                           [  started  ]
+ loopback                                                          [  started  ]
+ swap                                                              [  started  ]
+ cloud-init-local                                                  [  started  ]
+ hostname                                                          [  started  ]
+ sysctl                                                            [  started  ]
+ bootmisc                                                          [  started  ]
+ syslog                                                            [  started  ]
+ networking                                                        [  started  ]
+ acpid                                                             [  started  ]
+Runlevel: nonetwork
+Runlevel: default
+ networking                                                        [  started  ]
+ chronyd                                                           [  started  ]
+ cloud-init-hotplugd                                               [  started  ]
+ cloud-init                                                        [  stopped  ]
+ cloud-config                                                      [  stopped  ]
+ sshd                                                              [  started  ]
+ ecf-userdata                                                      [  started  ]
+ ecf-woodpecker-agent                                              [  crashed  ]
+ cloud-final                                                       [  stopped  ]
+Runlevel: shutdown
+ killprocs                                                         [  stopped  ]
+ savecache                                                         [  stopped  ]
+ mount-ro                                                          [  stopped  ]
+Runlevel: sysinit
+ devfs                                                             [  started  ]
+ dmesg                                                             [  started  ]
+ mdev                                                              [  started  ]
+ hwdrivers                                                         [  started  ]
+Dynamic Runlevel: hotplugged
+Dynamic Runlevel: needed/wanted
+ sysfs                                                             [  started  ]
+ fsck                                                              [  started  ]
+ root                                                              [  started  ]
+ localmount                                                        [  started  ]
+Dynamic Runlevel: manual
+total 0
+lrwxrwxrwx 1 root root 19 Dec  7  2024 chronyd -> /etc/init.d/chronyd
+lrwxrwxrwx 1 root root 24 Dec  7  2024 cloud-config -> /etc/init.d/cloud-config
+lrwxrwxrwx 1 root root 23 Dec  7  2024 cloud-final -> /etc/init.d/cloud-final
+lrwxrwxrwx 1 root root 22 Dec  7  2024 cloud-init -> /etc/init.d/cloud-init
+lrwxrwxrwx 1 root root 31 Dec  7  2024 cloud-init-hotplugd -> /etc/init.d/cloud-init-hotplugd
+lrwxrwxrwx 1 root root 24 Sep 30 14:03 ecf-userdata -> /etc/init.d/ecf-userdata
+lrwxrwxrwx 1 root root 32 Sep 30 14:03 ecf-woodpecker-agent -> /etc/init.d/ecf-woodpecker-agent
+lrwxrwxrwx 1 root root 22 Dec  7  2024 networking -> /etc/init.d/networking
+lrwxrwxrwx 1 root root 16 Dec  7  2024 sshd -> /etc/init.d/sshd
+
+== pinned runtime identities ==
+v24.21.0
+10.15.1
+11.19.0
+go version go1.26.8 linux/amd64
+woodpecker-agent version 3.18.1
+git plugin version 2.10.1
+-rwxr-xr-x 1 root root 9023648 Sep 30 14:03 /usr/local/bin/plugin-git
+
+== no Docker ==
+ls: cannot access '/usr/bin/docker': No such file or directory
+ls: cannot access '/usr/local/bin/docker': No such file or directory
+DOCKER_ASSERT:ABSENT
+
+== sshd posture ==
+/etc/ssh/sshd_config.d/98-ecf-auth.conf:PasswordAuthentication no
+/etc/ssh/sshd_config.d/98-ecf-auth.conf:KbdInteractiveAuthentication no
+/etc/ssh/sshd_config.d/98-ecf-auth.conf:PermitRootLogin prohibit-password
+-- root shadow password field (expect *):
+root:*
+
+== password auth must be rejected ==
+root@43.98.81.180: Permission denied (publickey).
+password/keyboard login: REJECTED (publickey only) — PASS
+
+== authorized_keys integrity ==
+3 /root/.ssh/authorized_keys
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5... kaicreator-mm
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5... ecf-web-ssh
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5... i001-r2-validation-throwaway
+
+GUEST_VALIDATION_DONE
