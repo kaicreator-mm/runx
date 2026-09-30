@@ -51,8 +51,8 @@ clean trusted build at 3419fce (build host: WSL2 Ubuntu, root, clean checkout)
 | node-image-revision.json | 0fee27c644b3cd54929f412b790b45540265a8ecd3d6f1ddd53351aade7aac46 |
 | retained-image.json | a74307b27dfa3fc36dbd78918ea93b015c894c804efba889e8f4545a0d08b3cf |
 | sealed-manifest.json | 2737402e4eddae11bd37d3e6f592df030c24252c617570fcb1081a0fa024f332 |
-| checksum-authentication.md | (this directory's trust-anchor record) |
-| provider-tuple.txt | (ids, timeline, cleanup disclosure) |
+| checksum-authentication.md | 1214b72ff66b0aac6f38b551eb3fd9fb8ee1e4cc16c27af993d675cc420f2048 |
+| provider-tuple.txt | d4f7a4071d22fff0a276aef713865b2c4932acd2beedf24b4f31a49cc24d1b29 |
 
 `sealed-manifest.json.build_manifest_sha256` equals the digest of
 `build-manifest.json` above; the sealer (`scripts/image/seal-worker-manifest.mjs`)
@@ -79,3 +79,7 @@ was deleted after evidence capture.
   sha256 f5b6ac5167178a4e2c2d4dba6bad2618b96b3ebd552b84c5321ea839f31ca936 at
   seal time); the registry response is captured verbatim in
   cp-nodeimage-registry.json.
+
+Evidence files are checked in with `** -text` (see `.gitattributes`) so the
+committed bytes are byte-stable across checkouts and the digests above remain
+recomputable.
