@@ -5,11 +5,11 @@
  * against FakeProvider, and `verify offers` with a stubbed provider writing
  * evidence to a tmp reports dir. No cloud, no external network (rule 7).
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { connect, type AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { EcfError, verifyAgentToken } from "@ecf/contracts";
@@ -748,4 +748,206 @@ describe("ecf admin bootstrap (S001)", () => {
       rmSync(tmp, { recursive: true, force: true });
     }
   }, 180_000);
+
+  // R3 P2-1 repair (review comment 5914570744): the D003 single-active admission
+  // only guards ONE control-plane DB per deployment. admin.ts permits
+  // independently configured CP DBs (ECF_DB_PATH) with a SHARED --db admin DB;
+  // AdminStore keeps no exclusive admission and ensureBootstrapAdmin() is a
+  // separate hasUsers() empty-read then createUser() insert. Two live real
+  // admin processes with DIFFERENT CP DBs therefore genuinely reach the shared
+  // fresh admin DB. This fixture drives that exact reachable composition end
+  // to end with test-only coordination (fixtures/s001-split-db-race-preload.mjs
+  // via `node --import`; production source untouched): both processes must
+  // genuinely observe the empty users table before either inserts, then the
+  // UNIQUE(username) fail-closed backstop must make the loser exit non-zero
+  // before its listener binds and without leaking the bootstrap secret; the
+  // winner leaves exactly ONE salted admin, and a later restart without any
+  // secret succeeds. Same-CP-DB single-active refusal stays covered by S-T09.
+  it("S-T10 (split-CP / shared-admin adversarial race): two real admin processes on different CP DBs share one fresh admin DB — both genuinely observe empty users, exactly one salted admin is persisted, the loser fails closed on UNIQUE(username) before listening with no secret leakage, and a later no-secret restart succeeds", async () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), "ecf-cli-s001-split-"));
+    const secret = "S001-split-race-6b19f0a3-never-echo";
+    const sharedAdminDb = path.join(tmp, "shared-admin.sqlite");
+    // Pre-seed the shared DB's schema only (AdminStore constructor execs the
+    // SCHEMA) — zero users, so every S001 freshness precondition still holds.
+    // Without this, two simultaneous children can collide on the SCHEMA
+    // exec's write lock at the admin.ts fresh-DB probe and kill one process
+    // with SQLITE_BUSY before the bootstrap race under test can even start
+    // (that collision also fails closed, but it is not the window being
+    // exercised here).
+    const seedStore = new AdminStore(sharedAdminDb);
+    seedStore.close();
+    const raceDir = path.join(tmp, "race");
+    mkdirSync(raceDir, { recursive: true });
+    let root = process.cwd();
+    for (let i = 0; i < 10 && !existsSync(path.join(root, "pnpm-workspace.yaml")); i++) root = path.dirname(root);
+    const mainTs = path.join(root, "packages", "cli", "src", "main.ts");
+    const preload = path.join(root, "packages", "cli", "test", "fixtures", "s001-split-db-race-preload.mjs");
+    const baseEnv = {
+      ...process.env,
+      ECF_ADMIN_BOOTSTRAP_PASSWORD: secret,
+      ECF_S001_RACE_DIR: raceDir,
+      ECF_S001_RACE_PEERS: "2",
+      ALIBABA_CLOUD_ACCESS_KEY_ID: "",
+      ALIBABA_CLOUD_ACCESS_KEY_SECRET: "",
+      TENCENT_CLOUD_SECRET_ID: "",
+      TENCENT_CLOUD_SECRET_KEY: "",
+    };
+    const spawnAdmin = (args: string[], env: NodeJS.ProcessEnv) => {
+      const child = spawn(process.execPath, ["--import", pathToFileURL(preload).href, mainTs, "admin", ...args], {
+        cwd: tmp,
+        env,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      const stdout: string[] = [];
+      const stderr: string[] = [];
+      child.stdout.on("data", (c: Buffer) => stdout.push(c.toString()));
+      child.stderr.on("data", (c: Buffer) => stderr.push(c.toString()));
+      const childClosed = new Promise<void>((resolve) => child.once("close", () => resolve()));
+      const stdoutDrained = new Promise<void>((resolve) => {
+        child.stdout.once("end", () => resolve());
+        child.stdout.once("close", () => resolve());
+      });
+      const stderrDrained = new Promise<void>((resolve) => {
+        child.stderr.once("end", () => resolve());
+        child.stderr.once("close", () => resolve());
+      });
+      const exited = new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code)));
+      return { child, stdout, stderr, childClosed, stdoutDrained, stderrDrained, exited };
+    };
+    const waitFor = async (probe: () => boolean, deadlineMs: number): Promise<boolean> => {
+      const deadline = Date.now() + deadlineMs;
+      while (Date.now() < deadline) {
+        if (probe()) return true;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return probe();
+    };
+    const portFree = async (port: number): Promise<boolean> => {
+      const s = connect({ host: "127.0.0.1", port, timeout: 500 });
+      return await new Promise<boolean>((resolve) => {
+        s.once("connect", () => { s.destroy(); resolve(false); });
+        s.once("timeout", () => { s.destroy(); resolve(true); });
+        s.once("error", () => resolve(true));
+      });
+    };
+
+    // Two real children, each with its OWN control-plane DB (ECF_DB_PATH) so
+    // both pass D003 single-active admission independently, but ONE shared
+    // fresh admin DB (--db). Fixed ports so the loser's "no listener" is
+    // observable. Symmetric spawn — nothing pre-assigns the winner.
+    const portA = 18797;
+    const portB = 18799;
+    const a = spawnAdmin(["--host", "127.0.0.1", "--port", String(portA), "--db", sharedAdminDb], {
+      ...baseEnv,
+      ECF_DB_PATH: path.join(tmp, "cp-a.sqlite"),
+    });
+    const b = spawnAdmin(["--host", "127.0.0.1", "--port", String(portB), "--db", sharedAdminDb], {
+      ...baseEnv,
+      ECF_DB_PATH: path.join(tmp, "cp-b.sqlite"),
+    });
+    try {
+      // The loser (UNIQUE backstop) must exit non-zero while the winner keeps
+      // running; whichever exits first is the loser.
+      const firstExit = await Promise.race([
+        a.exited.then((code) => ({ code, loser: a })),
+        b.exited.then((code) => ({ code, loser: b })),
+      ]);
+      const winner = firstExit.loser === a ? b : a;
+      const loserPort = firstExit.loser === a ? portA : portB;
+      const winnerPort = firstExit.loser === a ? portB : portA;
+      expect(firstExit.code, `expected loser exit non-zero: out=${firstExit.loser.stdout.join("").slice(0, 300)}`).not.toBe(0);
+      await firstExit.loser.childClosed;
+      await firstExit.loser.stdoutDrained;
+      await firstExit.loser.stderrDrained;
+      const loserOut = firstExit.loser.stdout.join("");
+      const loserErr = firstExit.loser.stderr.join("");
+      // fail closed on the deterministic backstop, after genuinely having
+      // observed the empty users table through the production read path
+      expect(loserErr).toMatch(/UNIQUE constraint failed: users\.username/);
+      expect(loserOut).not.toContain("ECF Admin listening on"); // never bound
+      expect(loserOut).not.toContain("auth: first boot requires"); // never reached the banner
+      expect(await portFree(loserPort)).toBe(true); // loser's requested port stays closed
+      expect(`${loserOut}\n${loserErr}`).not.toContain(secret); // no secret leakage
+
+      // Both processes genuinely entered the competition window: two
+      // empty-user observations recorded at the production hasUsers() read,
+      // and the winning insert only happened after BOTH observations.
+      const emptyReads = readdirSync(raceDir).filter((f) => f.startsWith("empty-read-"));
+      expect(emptyReads).toHaveLength(2);
+      expect(readFileSync(path.join(raceDir, emptyReads[0]!), "utf8")).toMatch(/^n=0 /);
+      expect(readFileSync(path.join(raceDir, emptyReads[1]!), "utf8")).toMatch(/^n=0 /);
+      const insertedAt = statSync(path.join(raceDir, "inserted.marker")).mtimeMs;
+      for (const marker of emptyReads) {
+        expect(statSync(path.join(raceDir, marker)).mtimeMs).toBeLessThanOrEqual(insertedAt);
+      }
+
+      // Winner: one live listener on its own port; it is the only admin process.
+      const booted = await waitFor(() => winner.stdout.join("").includes("ECF Admin listening on") || winner.child.exitCode !== null, 45_000);
+      expect(booted, `winner child failed: exit=${winner.child.exitCode} stderr=${winner.stderr.join("").slice(0, 400)}`).toBe(true);
+      expect(winner.stdout.join("")).toContain("ECF Admin listening on");
+      expect(`${winner.stdout.join("")}\n${winner.stderr.join("")}`).not.toContain(secret);
+      const winnerBound = await new Promise<boolean>((resolve) => {
+        const s = connect({ host: "127.0.0.1", port: winnerPort, timeout: 2000 });
+        s.once("connect", () => { s.destroy(); resolve(true); });
+        s.once("timeout", () => { s.destroy(); resolve(false); });
+        s.once("error", () => resolve(false));
+      });
+      expect(winnerBound).toBe(true);
+      // orderly shutdown: listener closed, stores closed, D003 lock released
+      winner.child.kill("SIGTERM");
+      await winner.childClosed;
+      await winner.stdoutDrained;
+      await winner.stderrDrained;
+    } finally {
+      a.child.kill("SIGTERM");
+      b.child.kill("SIGTERM");
+      await Promise.allSettled([a.childClosed, b.childClosed]);
+    }
+
+    // Persisted outcome: exactly ONE salted (scrypt) admin in the SHARED DB,
+    // authenticating with the original secret and nothing else.
+    let store: AdminStore | null = null;
+    for (let i = 0; i < 20 && !store; i++) {
+      try {
+        store = new AdminStore(sharedAdminDb);
+      } catch {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
+    try {
+      expect(store).not.toBeNull();
+      const users = store!.listUsers();
+      expect(users).toHaveLength(1);
+      expect(users[0]?.username).toBe("admin");
+      expect(users[0]?.role).toBe("admin");
+      const row = store!.db.prepare("SELECT pass_hash FROM users WHERE username = 'admin'").get() as { pass_hash: string };
+      expect(row.pass_hash.startsWith("scrypt:")).toBe(true);
+      expect(store!.authenticate("admin", secret)?.role).toBe("admin");
+      expect(store!.authenticate("admin", "not-the-secret")).toBeUndefined();
+    } finally {
+      store?.close();
+    }
+
+    // Initialized restart WITHOUT any secret (fresh CP DB, shared admin DB):
+    // the persisted scrypt admin satisfies the S001 precondition, bootstrap is
+    // not rerun, and the successor reaches listen.
+    const { ECF_ADMIN_BOOTSTRAP_PASSWORD: _omit, ...restartEnv } = baseEnv;
+    void _omit;
+    const third = spawnAdmin(["--host", "127.0.0.1", "--port", "0", "--db", sharedAdminDb], {
+      ...restartEnv,
+      ECF_DB_PATH: path.join(tmp, "cp-restart.sqlite"),
+    });
+    try {
+      const restarted = await waitFor(() => third.stdout.join("").includes("ECF Admin listening on") || third.child.exitCode !== null, 45_000);
+      expect(restarted, `restart child failed: exit=${third.child.exitCode} stderr=${third.stderr.join("").slice(0, 400)}`).toBe(true);
+      expect(third.stdout.join("")).toContain("ECF Admin listening on");
+    } finally {
+      third.child.kill("SIGTERM");
+      await third.childClosed;
+      await third.stdoutDrained;
+      await third.stderrDrained;
+    }
+
+    rmSync(tmp, { recursive: true, force: true });
+  }, 240_000);
 });
