@@ -600,4 +600,152 @@ describe("ecf admin bootstrap (S001)", () => {
       rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  // Post-D003 semantic rebind of the S001 bootstrap-concurrency oracle
+  // (Controller comment 5912903662, #83 P2-1). The real composition root
+  // orders startup: AdminStore fresh-DB pre-check → buildSystem →
+  // createControlPlane → new SqliteStore(cp db) [D003 single-active
+  // admission, exclusive + process-lifetime] → createAdminServer →
+  // ensureBootstrapAdmin() insert → app.listen. A second simultaneous real
+  // admin process on one deployment therefore dies at Store admission —
+  // before its listener binds and before its own bootstrap insert runs —
+  // which is exactly the fail-closed single-admin outcome S001 froze.
+  it("S-T09 (post-D003 rebind): a second simultaneous real admin process is refused at single-active Store admission before listen/bootstrap; an orderly restart of the same deployment still succeeds without a secret", async () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), "ecf-cli-s001-d003-"));
+    const secret = "S001-d003-rebind-4e91c2d8-never-echo";
+    const dbPath = path.join(tmp, "admin.sqlite");
+    // workspace root from cwd (same discovery as S-T06), real CLI entry
+    let root = process.cwd();
+    for (let i = 0; i < 10 && !existsSync(path.join(root, "pnpm-workspace.yaml")); i++) root = path.dirname(root);
+    const mainTs = path.join(root, "packages", "cli", "src", "main.ts");
+    const childEnv = {
+      ...process.env,
+      // one shared deployment: same cwd ⇒ same .ecf/ecf.sqlite CP database
+      ECF_ADMIN_BOOTSTRAP_PASSWORD: secret,
+      ALIBABA_CLOUD_ACCESS_KEY_ID: "",
+      ALIBABA_CLOUD_ACCESS_KEY_SECRET: "",
+      TENCENT_CLOUD_SECRET_ID: "",
+      TENCENT_CLOUD_SECRET_KEY: "",
+    };
+    const spawnAdmin = (args: string[], env: NodeJS.ProcessEnv) => {
+      const child = spawn(process.execPath, [mainTs, "admin", ...args], {
+        cwd: tmp,
+        env,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      const stdout: string[] = [];
+      const stderr: string[] = [];
+      child.stdout.on("data", (c: Buffer) => stdout.push(c.toString()));
+      child.stderr.on("data", (c: Buffer) => stderr.push(c.toString()));
+      // full-drain lifecycle promises captured up front (S-T06 pattern):
+      // assertions run only after exit AND both pipes reached end-of-stream.
+      const childClosed = new Promise<void>((resolve) => child.once("close", () => resolve()));
+      const stdoutDrained = new Promise<void>((resolve) => {
+        child.stdout.once("end", () => resolve());
+        child.stdout.once("close", () => resolve());
+      });
+      const stderrDrained = new Promise<void>((resolve) => {
+        child.stderr.once("end", () => resolve());
+        child.stderr.once("close", () => resolve());
+      });
+      const exited = new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code)));
+      return { child, stdout, stderr, childClosed, stdoutDrained, stderrDrained, exited };
+    };
+    const waitFor = async (probe: () => boolean, deadlineMs: number): Promise<boolean> => {
+      const deadline = Date.now() + deadlineMs;
+      while (Date.now() < deadline) {
+        if (probe()) return true;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return probe();
+    };
+    const portFree = async (port: number): Promise<boolean> => {
+      const s = connect({ host: "127.0.0.1", port, timeout: 500 });
+      return await new Promise<boolean>((resolve) => {
+        s.once("connect", () => { s.destroy(); resolve(false); });
+        s.once("timeout", () => { s.destroy(); resolve(true); });
+        s.once("error", () => resolve(true));
+      });
+    };
+
+    // 1) first real admin process: boots, bootstraps exactly one admin, listens
+    const first = spawnAdmin(["--host", "127.0.0.1", "--port", "0", "--db", dbPath], childEnv);
+    try {
+      const booted = await waitFor(() => first.stdout.join("").includes("ECF Admin listening on") || first.child.exitCode !== null, 45_000);
+      expect(booted, `first child failed: exit=${first.child.exitCode} stderr=${first.stderr.join("").slice(0, 400)}`).toBe(true);
+      expect(first.stdout.join("")).toContain("ECF Admin listening on");
+
+      // 2) second simultaneous real admin process on the SAME deployment:
+      //    refused at D003 single-active Store admission — non-zero exit,
+      //    single-active error surfaced, never reaches listen/bootstrap.
+      const secondPort = 18796;
+      const second = spawnAdmin(["--host", "127.0.0.1", "--port", String(secondPort), "--db", dbPath], childEnv);
+      const secondExit = await Promise.race([second.exited, new Promise<null>((r) => setTimeout(() => r(null), 45_000))]);
+      expect(secondExit, `second child did not exit: stdout=${second.stdout.join("").slice(0, 300)}`).not.toBe(null);
+      expect(secondExit).not.toBe(0); // fail closed, not a silent second instance
+      await second.childClosed; // exit + stdio streams fully closed
+      await second.stdoutDrained;
+      await second.stderrDrained;
+      const secondOut = second.stdout.join("");
+      const secondErr = second.stderr.join("");
+      expect(secondErr).toMatch(/single-active \/ database busy/);
+      expect(secondErr).toContain(".ecf/ecf.sqlite"); // names the owned database path (config default, forward slashes)
+      expect(secondOut).not.toContain("ECF Admin listening on"); // never announced
+      expect(secondOut).not.toContain("auth: first boot requires"); // never reached the listen banner
+      // and nothing accepts connections on the port the second child requested
+      expect(await portFree(secondPort)).toBe(true);
+      // no bootstrap secret leak through either surface of the refused child
+      expect(`${secondOut}\n${secondErr}`).not.toContain(secret);
+    } finally {
+      // orderly shutdown of the owner: listener closed, stores closed,
+      // D003 lock released with the process
+      first.child.kill("SIGTERM");
+      await first.childClosed;
+      await first.stdoutDrained;
+      await first.stderrDrained;
+    }
+
+    // 3) legitimate sequential restart of the SAME deployment, now WITHOUT any
+    //    secret: the persisted scrypt admin satisfies the S001 precondition,
+    //    the released single-active lock admits the successor, bootstrap is
+    //    not rerun, and the process reaches listen.
+    const { ECF_ADMIN_BOOTSTRAP_PASSWORD: _omit, ...restartEnv } = childEnv;
+    void _omit;
+    const third = spawnAdmin(["--host", "127.0.0.1", "--port", "0", "--db", dbPath], restartEnv);
+    try {
+      const restarted = await waitFor(() => third.stdout.join("").includes("ECF Admin listening on") || third.child.exitCode !== null, 45_000);
+      expect(restarted, `restart child failed: exit=${third.child.exitCode} stderr=${third.stderr.join("").slice(0, 400)}`).toBe(true);
+      expect(third.stdout.join("")).toContain("ECF Admin listening on");
+    } finally {
+      third.child.kill("SIGTERM");
+      await third.childClosed;
+      await third.stdoutDrained;
+      await third.stderrDrained;
+    }
+
+    // 4) persisted state across the whole scenario: exactly ONE scrypt admin,
+    //    authenticating with the original secret and nothing else.
+    let store: AdminStore | null = null;
+    for (let i = 0; i < 20 && !store; i++) {
+      try {
+        store = new AdminStore(dbPath);
+      } catch {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
+    try {
+      expect(store).not.toBeNull();
+      const users = store!.listUsers();
+      expect(users).toHaveLength(1);
+      expect(users[0]?.username).toBe("admin");
+      expect(users[0]?.role).toBe("admin");
+      const row = store!.db.prepare("SELECT pass_hash FROM users WHERE username = 'admin'").get() as { pass_hash: string };
+      expect(row.pass_hash.startsWith("scrypt:")).toBe(true);
+      expect(store!.authenticate("admin", secret)?.role).toBe("admin");
+      expect(store!.authenticate("admin", "not-the-secret")).toBeUndefined();
+    } finally {
+      store?.close();
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }, 180_000);
 });

@@ -42,3 +42,12 @@ A credential-pattern scan (ghp_/sk-/cloud keys) over this directory found no hit
   code unchanged (no real defect demonstrated; both-racers-BUSY leaves the DB with
   zero users and loud errors — fail-closed, resolved by restart).
 - P2-3 (durable raw evidence): this directory.
+
+## SHA256SUMS regeneration (2026-09-30, #83 P2-2 repair)
+
+The original manifest hashed pre-commit working-tree bytes; two entries
+(identity.txt, clean-checkout/identity.txt) carried CRLF that Git normalized
+to LF in the committed blobs, so the manifest could not authenticate the
+committed files. The manifest has been regenerated from the committed Git
+blobs; no log content was altered. Current bound evidence for S001 lives in
+the post-D003 R3 run directory.
