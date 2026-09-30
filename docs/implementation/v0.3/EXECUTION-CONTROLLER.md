@@ -1,86 +1,58 @@
 # runx / ECF v0.3 — Live Execution Controller
 
-Status: **FROZEN DAG / CONTRACTS FROZEN / PARALLEL REPAIR + IMPLEMENTATION WAVE**  
-Integration branch: `version/v0.3.0`  
-Integration checkpoint before this routing update: `e66f30ce7c3bf3e07381ba97cdc517f2d7707507`  
-Frozen Task DAG: `e9af5cef2677c3e9fff93610e790c2c91e9911c1`  
-Machine registry: `docs/implementation/v0.3/TASK_PACKS.json`
+**State: FROZEN DAG + CONTRACTS; E002/D001 MERGED; D003 UNLOCKED; PARALLEL REPAIR AND REVIEW.**  
+Target: `version/v0.3.0`  
+Last observed integration production checkpoint before routing-only update: `81769820809df99f6915a22d53a20a6f217e1340`.  
+Frozen DAG checkpoint: `e9af5cef2677c3e9fff93610e790c2c91e9911c1`.  
+Registry: `docs/implementation/v0.3/TASK_PACKS.json`.
 
-This is **live routing/currentness authority only**. The Product/L2/frozen DAG, exact contract blobs, frozen Task Packs/L3, Issue/PR exact-HEAD evidence and independent review conclusions remain authoritative for their subjects. GitHub live facts and newer exact candidate evidence override historical progress claims.
+This file is **current dispatch/currentness routing only**. Frozen Product/L2/DAG/Task Packs/L3/contracts, exact PR SHA, independent reviews, real verification and future Version Closure retain separate subject authority. A later live exact HEAD or review result supersedes historical routing text. Never infer PASS from an Issue being closed or a PR being mergeable.
 
-## 1. Completed merges
+## 1. Frozen contracts and completed merges
 
-- **D002/#35** PR #50, repaired+reviewed HEAD `9a00f3f45796a5d8c9fa98c72e9c909ad73dbdb1`, independent #61 PASS 0 findings, merge `2fad5a229b4a00a2b15721845659ad8ca9fc21b1`.
-- **V001/#39** PR #47 validated HEAD `4a0933247112771ee3ce156981633ef1f1c29793`; review #58 RECOMMENDED and explicitly waived on clean currentness, merge `79273c473426e56251fb6b8b18caa930fef443f6`. Local fixture != E2/E3/release evidence.
-- **W001/#37** PR #48 validated HEAD `48e13cace742029d3a3fccf52d3ee19cef823d36`; real Woodpecker 3.18.1 AC9 7/7 PASS, review #59 RECOMMENDED explicitly waived; merge `40258c1eef88e0426df7d34458bf10605c33bee7`. Legacy token alias remains disclosed low-priority separate concern.
+Freeze record: `docs/implementation/v0.3/CONTRACT-FREEZE-2026-09-30.md` @ `e66f30ce7c3bf3e07381ba97cdc517f2d7707507`.
+- E001/#40 CLOSED FROZEN; exact normative blob `566f2f9bb26ce6de7e1a7ac7c8abd6f0385dddd8`; independent #54 PASS. Same Agent-incarnation post-terminal duplicate is pure admission no-op, **not** cross-restart/exactly-once.
+- N001/#41 CLOSED FROZEN; exact blob `54491ead5bfddf09505b2ac48d41e4fba42c6ef4`; independent #55 PASS P2=1. Requested `max_external_cost` without currently provable hard-cost enforcement **must be refused before Runtime READY**; old L3/Task Pack posthoc fallback is superseded. Contract freeze alone does not certify deployment.
 
-## 2. Explicit Contract freezes — E001 and N001 DONE
+**Merged Tasks (separate Task PASS, not Release PASS):**
+- D002/#35 PR #50, candidate `9a00f3f45796a5d8c9fa98c72e9c909ad73dbdb1`, #61 PASS, merge `2fad5a229b4a00a2b15721845659ad8ca9fc21b1`.
+- V001/#39 PR #47, candidate `4a0933247112771ee3ce156981633ef1f1c29793`, recommended review #58 explicitly waived, merge `79273c473426e56251fb6b8b18caa930fef443f6`. Local fixture cannot prove real E3.
+- W001/#37 PR #48, candidate `48e13cace742029d3a3fccf52d3ee19cef823d36`, real Woodpecker 3.18.1 AC9 7/7, recommended review #59 explicitly waived, merge `40258c1eef88e0426df7d34458bf10605c33bee7`.
+- **E002/#42 PR #64**, candidate `8ee4c91bc7d99993ac629efc7da785f41a2a25a9`, new #68 Fresh Independent PASS P0=0/P1=0/P2=1 `MERGE_AUTHORIZATION=YES`, expected-head merge **`0f084b51c113fece8c3419a578d93793ad9ae958`**. Same-incarnation synchronous admission fixes R002; durable restart/at-most-once external effects remain NOT_PROVEN. #68 P2 field-specific tamper negatives are follow-up, not merge blocker.
+- **D001/#34 PR #62**, repaired candidate `0969e772903eb3a42a076d8102d00415be00dfcd`, new #70 Fresh Independent PASS P0=0/P1=0/P2=0/P3=2 `MERGE_AUTHORIZATION=YES`, expected-head merge **`81769820809df99f6915a22d53a20a6f217e1340`**. Durable BreakGlass CP SQLite, Aliyun/Tencent composite SDK and positive ownership proofs accepted. Real-provider lifecycle remains for later VAL001. #70 P3 residual triple-race orphan window and resume source_cidr drift must be separately tracked; do NOT silently absorb them into D003.
 
-Freeze record: `docs/implementation/v0.3/CONTRACT-FREEZE-2026-09-30.md` commit `e66f30ce7c3bf3e07381ba97cdc517f2d7707507`. Do not edit exact reviewed contract files just to change their historical candidate header.
-
-- **E001/#40 FROZEN/CLOSED**: immutable contract blob `566f2f9bb26ce6de7e1a7ac7c8abd6f0385dddd8`; #54 comment `5906856459` fresh independent R2 PASS 0 findings. Same-incarnation post-terminal duplicate = pure admission no-op, no duplicate queue/run/status/result/outcome or implicit retry. Cross-restart/once-only not proven. E002 now unlocked.
-- **N001/#41 FROZEN/CLOSED**: immutable contract blob `54491ead5bfddf09505b2ac48d41e4fba42c6ef4`; #55 comment `5906876032` fresh independent R1 PASS P0=0/P1=0/P2=1. Superseding authority fixes stale N001 Task Pack/#32 and L3 §4(7) references: requested `max_external_cost` without a proven current hard-cost capability = unsupported, refuse admission **before Runtime READY**; post-hoc accounting is not a fallback. Present deployment is NOT N001-compliant by mere freeze. N002 now eligible for mechanism probe.
-
-## 3. NEW disjoint parallel lanes from post-freeze exact base
-
-Both task branches were created from freeze commit `e66f30ce...`; if integration moves via controller/docs or other PR merge, reread actual effective changed paths before production edits. No force-rebase to disguise stale write sets.
-
-### E002/#42 — READY FOR LOCAL F1 BOUNDED BUILDER
+## 2. D003/#36 — NOW READY FOR BUILDER; NEW post-D001 authority
 
 ```
-branch=task/v0.3-E002-delivery-dedupe
-jit_base=e66f30ce7c3bf3e07381ba97cdc517f2d7707507
-jit_head=696aa5187465eeb9bab232a6d5d0cf8728c0d0e6
-l3=docs/implementation/v0.3/l3/E002_assignment-delivery-repair.md
-pack=docs/implementation/v0.3/execution-packs/E002/e66f30ce/
+status=READY_FOR_BOUNDED_LOCAL_BUILDER
+branch=task/v0.3-D003-post-D001-81769820
+exact_base=81769820809df99f6915a22d53a20a6f217e1340
+base_tree=23d28d0dcd730d8dc9630e472a34d50bc3fe6a7e
+jit_head=837fa39059f6f8874a2498fc3e1b731b25d5bb71
+pack=docs/implementation/v0.3/execution-packs/D003/81769820/
+local_prompt=docs/implementation/v0.3/execution-packs/D003/81769820/LOCAL_AGENT_PROMPT.md
 ```
 
-Owner: `packages/node-agent/src/runner.ts` synchronous admission, optional minimal `agent.ts` if proven needed, focused `packages/node-agent/test/**`. Exact R002 delayed-Preparing oracle must become a production regression; post-terminal and identity-conflict negatives required. No CP Store, no network integration, no cross-restart guarantee. Run node-agent/full typecheck and tests, focused PR and REQUIRED independent review.
+The old `task/v0.3-D003-sqlite-single-active` / `execution-packs/D003/2fad5a22/` is historical only. New seven-file pack binds actual post-D001 SqliteStore constructor and #67 disposable Windows Node 26 SQLite probe; true Linux/build-host measurements still required. Implement file-backed `PRAGMA main.locking_mode=EXCLUSIVE` plus REAL forced EXCLUSIVE transaction and reversible write-capability guard **before readiness** on the same lifetime handle. Ordinary PRAGMA or first read is not proof; empty forcing transaction can falsely accept a read-only file. Classified bounded contention, clean/crash recovery, separate-process tests, offline restore, D001 BreakGlass/D002 NodeImage regression required. `:memory:` unaffected. Critically D001's old two-file-handle same-file CLI test becomes incompatible by design: update only that test to reject the second active Store while retaining same-owned-Store CAS and ownership regression. Avoid `docs/OPERATIONS.md` due S001; use new D003-specific ops guide. No PID lockfiles, NFS/HA claims or #70 P3 changes. Builder must open a focused PR, bind raw exact-head tests and hand off to NEW required reviewer. Do not merge/self-review.
 
-### N002/#43 — F3 REAL MECHANISM PROBE READY, PRODUCTION NOT AUTHORIZED
+## 3. Independent parallel lanes
 
-```
-branch=task/v0.3-N002-network-hardgate
-jit_base=e66f30ce7c3bf3e07381ba97cdc517f2d7707507
-probe_pack_head=5675fb986f0ddb80d93298acf682dba710ae82cc
-l3=docs/implementation/v0.3/l3/N002_network-hardgate-mechanism-seed.md
-pack=docs/implementation/v0.3/execution-packs/N002/e66f30ce/
-```
+**S001/#33 SAME PR #51**: #69 Fresh Independent R1 against `4dcb21d91c046bd9f25155400bbe862dc38feaf5` = CHANGES_REQUESTED P0=0/P1=0/P2=3. Earlier #57 P1 live-doc contradiction is CLOSED. Handoff #33 comment `5909487937`, PR #51 comment `5909490636`: (a) child `close`/drain complete CLI stdio before leak negative, (b) genuine concurrent competing `ensureBootstrapAdmin()` across separate processes/connections rather than sequential JS Promise callbacks, (c) sanitized raw exact-head focused/full/typecheck/stability logs. Same PR bounded tests/evidence repair; preserve approved production auth/docs. After new repair+revalidation create NEW independent R2; #69 is completed FAIL review, not authority to merge. Coordinate S001 `docs/OPERATIONS.md` ownership with D003.
 
-Real disposable production-faithful worker probe must identify actual job process/packet path and prove a feasible policy/enforcer/currentness-before-readiness mechanism, metadata/DNS/direct-IP fail-closed, byte counters and unsupported hard-cost pre-READY denial. Existing Squid/nftables config generators and gost env alone are NOT evidence. Preliminary owner only `packages/network/**` and disposable new `verify/v0.3-n002/**`. If mechanism cannot be proven, report BLOCKED, never config-only pseudo hard gate. After real probe, Controller approves architecture and creates successor exact-base production JIT, followed by implementation/repeated full R001 E3/REQUIRED review.
+**I001/#38 SAME PR #49**: previous #60 CHANGES_REQUESTED P1=4/P2=2 on `8fadef...`; repaired current PR candidate `6ed3e69f9583b0caa18b352af725e43a36234f62` (refresh live HEAD before reviewing), Builder claims clean image-production build at `3419fce6e0b03d07c0f652107474c289a79b0b41`, then validation driver/evidence-only HEAD delta. Reported qcow2 SHA256 `1c4dc32a50d9677d8eccc469c115863fff71eb8090499865ff5420a5f7708326`, full typecheck/test PASS, formally bound NodeImage/real Aliyun guest. **NEW REQUIRED Fresh Independent review #74** must independently audit exact image/evidence delta, official trust, five tool checksums, user-data failure, NodeImage→provider→guest provenance and scope; do not merge until PASS/currentness. I001 image proof at this candidate does NOT automatically attest final E002/N002 integrated runtime image.
 
-**Shared-file exclusion:** E002 exclusively owns node-agent runner/agent until merge. N002 MUST NOT edit those paths until post-E002 fresh JIT. N002 MUST NOT edit I001 worker image injection until accepted I001 merge; CP Store remains D001→D003 serialized. Parallelize only genuinely disjoint proof/core work.
+**CHORE53/#53 PR #71** `d4d67cbcf73c55bce411ec72c6f7dfa6965e7dd3`: focused CP `WOODPECKER_AGENT_TOKEN` duplication cleanup, Builder-reported CP 130 PASS/typecheck/full suite on old pre-E002 base. NEW independent review **#73** pending. Two stale docs paths `docs/VERIFICATION.md` + `docs/OPERATIONS.md` require explicit review disposition, with S001 docs ownership preserved. No self-merge.
 
-## 4. Three completed FAIL reviews — SAME PR repair lanes may run concurrently
+**CHORE52/#52 PR #72** `ef6ae31be5442c8958a46be11a4182d2a47979e2`: per-package Vitest cwd repair, 11/11 reported package-cwd PASS, no package dependency edits; NEW independent review **#75** pending. Check effective test discovery and later accepted upstream; no self-merge.
 
-All three old review Issues are **closed as completed reviews, NOT accepted implementations**. No merge authorization is inherited from their builder's original validation reports.
+**N002/#43**: `READY_FOR_F3_REAL_MECHANISM_PROBE_ONLY`, preliminary branch `task/v0.3-N002-network-hardgate@5675fb986f0ddb80d93298acf682dba710ae82cc`, post-freeze pack `docs/implementation/v0.3/execution-packs/N002/e66f30ce/`. No real F3 results had been posted at last review. Existing config/Squid/nftables generator is NOT packet enforcement proof. Probe only `packages/network/**` + `verify/v0.3-n002/**` on a production-faithful worker; demonstrate packet path, metadata/DNS/direct-IP/currentness/byte/cost hard gate, absent/stale fail closed. E002 is now merged, but future node-agent/image/CP shared edits require a NEW Controller-authorized post-proof F1 JIT (I001/D003 overlaps recheck). No N002 production implementation authorization yet.
 
-- **S001/#33 → PR #51** exact reviewed HEAD `6bc4bbe881652e144f32841794bb59dc200162f3`; #57 `CHANGES_REQUESTED`, P1=1/P2=1. Core first-boot fail-closed semantics passed. P1: four live README/quickstart/operations/admin README files still advertise obsolete generated/login-displayed password; fix docs. P2: real successful explicit-secret CLI stdout/stderr negative, `admin --dev` pre-listener failure and two-Store concurrent SQLite bootstrap tests plus fresh exact-head validation evidence. Same PR R1, no merge. Durable repair handoff PR #51 comment `5907260364`.
-- **I001/#38 → PR #49** exact reviewed HEAD `8fadef188606a2ce9d2bc1a0112be87f126af2bf`; #60 `CHANGES_REQUESTED`, P1=4/P2=2. Formal NodeImage revision→provider→instance manifest bind; independently authenticated Alpine base/recorded real build inputs; eliminate unverified pnpm npm fallback; OpenRC user-data fail-closed no false done marker. Also structural SSH key validation and auditable sanitized evidence bundle. Historic Aliyun guest PASS is not repaired-candidate acceptance. Same PR R1, clean trusted build + formal NodeImage-bound real guest + independent rereview. Handoff PR #49 comment `5907265338`.
-- **D001/#34 → PR #62** exact reviewed HEAD `909019ddb2d343d441c181993b2d2ddb87cca6df`; #63 `CHANGES_REQUESTED`, P1=6/P2=2. Fix real Tencent CVM+VPC binding, unsafe optional cleanup/false terminal, immutable region/target, monotonic allocation identity, ownership name+tag+association proof, concurrent per-target live/CAS semantics; add integrated persistent remote cloud restart and error redaction negatives. SAME PR R1 + full exact-head focused/full gates + new REQUIRED review. Handoff PR #62 comment `5907270319`.
+## 4. Support reports / deferred chains
 
-### D003/#36 — STILL BLOCKED / shared Store
+#65 read-only integration inventory completed on old integration SHA and is stale when upstream moves; re-inventory after all upstream acceptance. #66 local validation preflight reports some toolchain ready but Woodpecker 3.18.1 local stack, trustworthy Alpine source on that host, Tencent credential capability and real provider scopes blocked/unknown; this is **NOT** a VAL001 run and some reported blockers predate D001/I001 repair. #67 separate-process Windows SQLite probe completed and incorporated into D003 JIT, NON-BINDING until true source/build-host tests.
 
-`packages/control-plane/src/store/sqlite.ts` is modified by D001 and D003; current D003 branch `task/v0.3-D003-sqlite-single-active` and pack `docs/implementation/v0.3/execution-packs/D003/2fad5a22/` are **historical reference only**, NOT production-authorized. Only after repaired D001 PR #62 PASS and expected-head merge, reread actual Store/schema/sqlite and generate post-D001 D003 fresh exact-base JIT. Frozen D003 SQLite exclusive lock/separate-process/recovery semantics unchanged.
+INT001/#44 **BLOCKED** until S001,D001,D002,D003,W001,I001,V001,E002,N002 accepted and merged. Strong planner must regenerate exact live integration L3/JIT only after all prerequisites. VAL001/#45 remains BLOCKED on INT001 dependency-complete exact candidate; only then real Aliyun/Tencent provider, repeated R001-class E3, integrated runtime image, Woodpecker, migrations, recovery and security evidence. C001/#46 only after VAL001 and all required reviews; Task PASS is not Release PASS.
 
-## 5. Merge/currentness / release gates
+## 5. Safe dispatch and merge rules
 
-- All three repair PRs and E002 require local exact-HEAD validation and NEW Fresh Independent review after HEAD movement; P0/P1 block merge. No self-review/merge.
-- One concern per PR; expected-head merge only after required PASS and immediate live target/head/status check. If a concurrently merged PR touches the same file/semantic authority, refresh JIT/revalidate, never inherit stale PASS.
-- INT001/#44 waits S001 + D001 + D002 + D003 + W001 + I001 + V001 + E002 + N002 implemented/integrated; VAL001/#45 waits INT001 and real-provider/real E3 acceptance; C001/#46 owns full regression, Hidden Validation, Critical Journeys, packaging and Release Qualification. Task PASS is never Release PASS.
-
-## 6. Parallel execution map
-
-```
-S001 same-PR bounded docs/test repair          (admin/CLI/docs)
-I001 same-PR trusted image/build/boot repair  (image scripts + real Aliyun)
-D001 same-PR EIP ownership repair             (CP Store + providers + CLI ssh)
-E002 bounded node-agent dedupe implementation(node-agent runner + test)
-N002 F3 real packet mechanism probe          (network + isolated verification only)
-  ↓ after required exact-head review and appropriate merges
-D003 post-D001 fresh Store JIT; N002 post-E002/I001 integration JIT
-  ↓
-INT001 -> VAL001 -> C001
-```
-
-Stop/escalate if missing cloud/host capability, unverifiable independent review, actual shared path collision, novel unapproved product/architecture scope, unproven real packet enforcement, or a candidate HEAD moves after validation.
+Immediately parallelize D003 bounded local Builder, S001 same-PR P2 proof repair, I001 #74 required fresh review, #73/#75 separate tool chores reviews, N002 real F3-only probe and independent support as host availability permits. Reviewers must be genuinely new, read-only and bound to exact SHA; Controller never self-reviews. For each approved PR re-fetch live target and PR HEAD, check actual effective changed paths and use `expected_head_sha` merge. If a concurrently merged PR changes a task's production/test authority, require explicit revalidation/re-JIT; routing-only docs movement alone is not a forced rebase. Prevent D003/other writers touching the same Store file concurrently. No false BLOCKED→PASS or premature INT/VAL/Closure.
