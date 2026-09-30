@@ -412,6 +412,31 @@ export interface CreateVSwitchParams {
 // Structural client interfaces (the ONLY surface the rest of the package sees)
 // ---------------------------------------------------------------------------
 
+/** EIP as DescribeEipAddresses reports it (break-glass SSH, §10.1 / D001). */
+export interface EipAddressItem {
+  allocationId: string;
+  ipAddress: string | null;
+  name: string | null;
+  status: string | null;
+  /** Associated ECS instance id; null/empty when the EIP is unattached. */
+  instanceId: string | null;
+  tags: Record<string, string>;
+}
+
+export interface DescribeEipAddressesParams {
+  regionId: string;
+  /** Exact allocation id lookup. */
+  allocationId?: string;
+  /** Exact EIP name lookup (deterministic ECF identity rediscovery, D001). */
+  eipName?: string;
+  /** Filter by the associated ECS instance. */
+  associatedInstanceId?: string;
+}
+
+export interface DescribeEipAddressesResult {
+  eips: EipAddressItem[];
+}
+
 export interface EcsClientLike {
   describeInstanceTypes(params: DescribeInstanceTypesParams): Promise<DescribeInstanceTypesResult>;
   describeSpotAdvice(params: DescribeSpotAdviceParams): Promise<DescribeSpotAdviceResult>;
@@ -446,8 +471,20 @@ export interface EcsClientLike {
 
 export interface VpcClientLike {
   createVSwitch(params: CreateVSwitchParams): Promise<{ vSwitchId: string }>;
-  /** Optional EIP lifecycle for break-glass SSH (§10.1). */
-  allocateEipAddress?(params: { regionId: string; bandwidthMbps: number; name?: string }): Promise<{ allocationId: string; eipAddress: string }>;
+  /**
+   * Optional EIP lifecycle for break-glass SSH (§10.1, D001): clientToken +
+   * deterministic name/tags make the allocation idempotent and rediscoverable
+   * after a crash between allocate and local persistence.
+   */
+  allocateEipAddress?(params: {
+    regionId: string;
+    bandwidthMbps: number;
+    name?: string;
+    clientToken?: string;
+    tags?: TagItem[];
+  }): Promise<{ allocationId: string; eipAddress: string }>;
+  /** Rediscovery/ownership observation by allocation id or deterministic name (D001). */
+  describeEipAddresses?(params: DescribeEipAddressesParams): Promise<DescribeEipAddressesResult>;
   associateEipAddress?(params: { regionId: string; allocationId: string; instanceId: string }): Promise<void>;
   unassociateEipAddress?(params: { regionId: string; allocationId: string; instanceId: string }): Promise<void>;
   releaseEipAddress?(params: { regionId: string; allocationId: string }): Promise<void>;
@@ -1033,6 +1070,10 @@ export function wrapVpcClient(sdk: SdkClient, models: SdkModels): VpcClientLike 
             bandwidth: p.bandwidthMbps,
             internetChargeType: "PayByTraffic",
             eipName: p.name,
+            // D001: deterministic idempotency — a retried allocation with the
+            // same token can never create a second break-glass EIP.
+            clientToken: p.clientToken,
+            tag: p.tags?.map((t) => ({ key: t.key, value: t.value })),
           }),
         ),
       );
@@ -1040,6 +1081,33 @@ export function wrapVpcClient(sdk: SdkClient, models: SdkModels): VpcClientLike 
         throw new EcfError("provider_error", "aliyun AllocateEipAddress returned no AllocationId/EipAddress");
       }
       return { allocationId: String(body.allocationId), eipAddress: String(body.eipAddress) };
+    },
+
+    async describeEipAddresses(p) {
+      const body = await callSdk(() =>
+        sdkMethod(sdk, "describeEipAddresses")(
+          new (sdkModelCtor(models, "DescribeEipAddressesRequest"))({
+            regionId: p.regionId,
+            allocationId: p.allocationId,
+            eipName: p.eipName,
+            associatedInstanceId: p.associatedInstanceId,
+            pageSize: 50,
+          }),
+        ),
+      );
+      const items: any[] = body?.eipAddresses?.eipAddress ?? [];
+      return {
+        eips: items.map((e) => ({
+          allocationId: String(e?.allocationId ?? ""),
+          ipAddress: e?.ipAddress ?? null,
+          name: e?.name ?? null,
+          status: e?.status ?? null,
+          instanceId: e?.instanceId ?? null,
+          tags: Object.fromEntries(
+            (e?.tags?.tag ?? []).map((t: any) => [String(t?.key ?? ""), String(t?.value ?? "")]),
+          ),
+        })),
+      };
     },
 
     async associateEipAddress(p) {

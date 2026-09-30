@@ -157,6 +157,30 @@ CREATE TABLE IF NOT EXISTS node_image_registry_state (
   updated_at         TEXT NOT NULL
 );
 
+-- D001 (#34): durable break-glass SSH ownership. One row per break-glass
+-- operation lifecycle; allocation_id/public_ip are nullable until the provider
+-- resource is observed (write-ahead intent first, observation second). state
+-- 'released' is the ONLY terminal state — 'error' stays nonterminal so close
+-- and reconcile remain retryable.
+CREATE TABLE IF NOT EXISTS breakglass_ssh (
+  operation_id     TEXT PRIMARY KEY,
+  deployment       TEXT NOT NULL,
+  provider         TEXT NOT NULL,
+  region           TEXT NOT NULL,
+  lease_id         TEXT NOT NULL,
+  instance_id      TEXT NOT NULL,
+  ssh_port         INTEGER NOT NULL,
+  source_cidr      TEXT NOT NULL,
+  provider_identity TEXT,
+  allocation_id    TEXT,
+  public_ip        TEXT,
+  ownership_source TEXT NOT NULL DEFAULT 'ecf_allocated',
+  state            TEXT NOT NULL DEFAULT 'requested',
+  last_error       TEXT,
+  created_at       TEXT NOT NULL,
+  updated_at       TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_jobs_state ON jobs(state);
 CREATE INDEX IF NOT EXISTS idx_jobs_lease ON jobs(lease_id);
 CREATE INDEX IF NOT EXISTS idx_leases_state ON leases(state);
@@ -165,6 +189,8 @@ CREATE INDEX IF NOT EXISTS idx_agents_lease ON agents(lease_id);
 CREATE INDEX IF NOT EXISTS idx_evidence_job ON evidence(job_id);
 CREATE INDEX IF NOT EXISTS idx_logs_job_seq ON jobs_logs(job_id, seq);
 CREATE INDEX IF NOT EXISTS idx_artifacts_job ON artifacts(job_id);
+CREATE INDEX IF NOT EXISTS idx_breakglass_target ON breakglass_ssh(deployment, provider, lease_id, instance_id);
+CREATE INDEX IF NOT EXISTS idx_breakglass_state ON breakglass_ssh(state);
 `;
 
 export const TABLES = [
@@ -181,4 +207,5 @@ export const TABLES = [
   "woodpecker_leases",
   "node_image_revisions",
   "node_image_registry_state",
+  "breakglass_ssh",
 ] as const;

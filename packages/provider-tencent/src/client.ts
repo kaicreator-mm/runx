@@ -92,6 +92,20 @@ export interface CvmTagSpecification {
   Tags: CvmTag[];
 }
 
+/**
+ * EIP as DescribeAddresses reports it (break-glass SSH, §10.1 / D001).
+ * AddressStatus: CREATING | BINDING | BIND | UNBINDING | UNBIND | RELEASED...
+ */
+export interface CvmAddress {
+  AddressId?: string;
+  AddressName?: string;
+  AddressIp?: string;
+  AddressStatus?: string;
+  /** Associated CVM instance id; empty/undefined when the EIP is unattached. */
+  InstanceId?: string;
+  Tags?: CvmTag[];
+}
+
 export interface CvmSpotOptions {
   /** Max bid in CNY/hour, as a decimal string (required by the API). */
   MaxPrice: string;
@@ -191,8 +205,21 @@ export interface CvmClientLike {
     RequestId?: string;
     SecurityGroupPolicySet?: { Ingress?: { Protocol?: string; Port?: string; CidrBlock?: string; Action?: string; PolicyDescription?: string }[] };
   }>;
-  /** Optional: temporary EIP for break-glass SSH (§10.1). */
-  AllocateAddresses?(params: { AddressCount: number; AddressChargeType?: string; InternetAccessible?: { InternetChargeType?: string; InternetMaxBandwidthOut?: number } }): Promise<{ AddressSet?: { AddressId?: string; AddressIp?: string }[]; RequestId?: string }>;
+  /**
+   * Optional: temporary EIP for break-glass SSH (§10.1, D001). ClientToken +
+   * deterministic AddressName/tags make the allocation idempotent and
+   * rediscoverable after a crash between allocate and local persistence.
+   */
+  AllocateAddresses?(params: {
+    AddressCount: number;
+    AddressChargeType?: string;
+    InternetAccessible?: { InternetChargeType?: string; InternetMaxBandwidthOut?: number };
+    ClientToken?: string;
+    AddressName?: string;
+    Tags?: CvmTag[];
+  }): Promise<{ AddressSet?: { AddressId?: string; AddressIp?: string }[]; RequestId?: string }>;
+  /** Optional: EIP rediscovery/ownership observation (D001). */
+  DescribeAddresses?(params: { AddressIds?: string[]; Filters?: CvmFilter[] }): Promise<{ AddressSet?: CvmAddress[]; RequestId?: string }>;
   AssociateAddresses?(params: { InstanceId?: string; AddressId?: string }): Promise<{ RequestId?: string }>;
   DisassociateAddresses?(params: { AddressId?: string }): Promise<{ RequestId?: string }>;
   ReleaseAddresses?(params: { AddressIds: string[] }): Promise<{ RequestId?: string }>;

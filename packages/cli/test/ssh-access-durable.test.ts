@@ -1,0 +1,317 @@
+/**
+ * D001 (#34) CLI orchestration tests: `createSshAccess` must persist the
+ * break-glass intent BEFORE the provider mutation, persist observed allocation
+ * identity immediately, keep failed open/close retryable (nonterminal), and —
+ * after a full process restart (new provider instance + same file-backed
+ * Control Plane store) — still release the owned EIP via the durable record.
+ */
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { SqliteStore } from "@ecf/control-plane";
+import type { BreakGlassRecord, Store } from "@ecf/control-plane";
+import type { SshAccessProvider } from "@ecf/contracts";
+import { createSshAccess } from "../src/ssh-access.ts";
+import type { System } from "../src/compose.ts";
+
+const OPEN_INPUT = {
+  provider: "aliyun",
+  region: "cn-test",
+  lease_id: "lease-1",
+  instance_id: "i-1",
+  source_ip: "1.2.3.4",
+} as const;
+const CLOSE_INPUT = { provider: "aliyun", region: "cn-test", lease_id: "lease-1", instance_id: "i-1" } as const;
+
+/**
+ * Fake SshAccessProvider with in-memory per-operation allocation state —
+ * models the D001 provider semantics (idempotent open under one operation
+ * identity, ownership-proven close). Knobs make open/close fail on demand.
+ */
+function makeFakeProvider() {
+  const state = {
+    allocations: new Map<string, { allocationId: string; publicIp: string }>(),
+    released: new Set<string>(),
+    openCalls: [] as any[],
+    closeCalls: [] as any[],
+    failNextOpen: null as string | null,
+    failNextClose: null as string | null,
+  };
+  const provider: SshAccessProvider = {
+    async openSsh(input) {
+      state.openCalls.push(input);
+      if (state.failNextOpen) {
+        const msg = state.failNextOpen;
+        state.failNextOpen = null;
+        throw new Error(msg);
+      }
+      let alloc = state.allocations.get(input.operationId);
+      if (!alloc) {
+        if (input.allocationId) {
+          // resume recorded allocation (restart path)
+          alloc = { allocationId: input.allocationId, publicIp: "203.0.113.7" };
+        } else {
+          alloc = { allocationId: `eip-${state.allocations.size + 1}`, publicIp: "203.0.113.7" };
+        }
+        state.allocations.set(input.operationId, alloc);
+      }
+      return {
+        publicIp: alloc.publicIp,
+        eipAttached: true,
+        allocationId: alloc.allocationId,
+        providerIdentity: `ecf-ssh-${input.operationId}`,
+      };
+    },
+    async closeSsh(input) {
+      state.closeCalls.push(input);
+      if (state.failNextClose) {
+        const msg = state.failNextClose;
+        state.failNextClose = null;
+        throw new Error(msg);
+      }
+      const alloc = state.allocations.get(input.operationId);
+      if (!alloc || state.released.has(input.operationId)) {
+        return { outcome: "already_gone" as const, allocationId: input.allocationId ?? null };
+      }
+      state.released.add(input.operationId);
+      return { outcome: "released" as const, allocationId: alloc.allocationId };
+    },
+  };
+  return { provider, state };
+}
+
+function makeSystem(store: Store, provider: SshAccessProvider, deployment = "dep-1"): System {
+  return {
+    config: { deployment } as System["config"],
+    registry: { get: (name: string) => (name === "aliyun" ? provider : undefined) } as System["registry"],
+    cp: { store } as System["cp"],
+  } as unknown as System;
+}
+
+/** listNonterminalBreakGlass()[0] with the presence assertion tests need. */
+function soleRecord(store: Store): BreakGlassRecord {
+  const rows = store.listNonterminalBreakGlass();
+  expect(rows).toHaveLength(1);
+  return rows[0] as BreakGlassRecord;
+}
+
+/** Event-order probe wrapping a real store (durable-before-mutation proof). */
+function recordingStore(base: Store): { store: Store; events: string[] } {
+  const events: string[] = [];
+  const store = new Proxy(base, {
+    get(target, prop: string) {
+      const value = (target as unknown as Record<string, unknown>)[prop];
+      if (typeof value === "function") {
+        const fn = value as (...a: unknown[]) => unknown;
+        if (prop === "createBreakGlassIntent") {
+          return (...args: unknown[]) => {
+            events.push("store:createBreakGlassIntent");
+            return fn.apply(target, args);
+          };
+        }
+        return (...args: unknown[]) => fn.apply(target, args);
+      }
+      return value;
+    },
+  }) as Store;
+  return { store, events };
+}
+
+describe("CLI break-glass orchestration (D001)", () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "ecf-ssh-access-"));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("D001-T01: same-process open persists intent+observation, close releases and terminates the record", async () => {
+    const store = new SqliteStore(":memory:");
+    const { provider, state } = makeFakeProvider();
+    const access = createSshAccess(makeSystem(store, provider));
+    try {
+      const r = await access.open({ ...OPEN_INPUT });
+      expect(r.eipAttached).toBe(true);
+      expect(state.openCalls).toHaveLength(1);
+
+      const record = soleRecord(store);
+      expect(record).toMatchObject({
+        state: "associated",
+        allocation_id: "eip-1",
+        public_ip: "203.0.113.7",
+        deployment: "dep-1",
+        provider: "aliyun",
+        lease_id: "lease-1",
+        instance_id: "i-1",
+        ssh_port: record.ssh_port,
+        source_cidr: "1.2.3.4/32",
+        ownership_source: "ecf_allocated",
+      });
+      expect(record.provider_identity).toBe(`ecf-ssh-${record.operation_id}`);
+
+      await access.close({ ...CLOSE_INPUT });
+      expect(state.closeCalls[0]).toMatchObject({
+        operationId: record.operation_id,
+        allocationId: "eip-1",
+        providerIdentity: record.provider_identity,
+      });
+      expect(store.getBreakGlassByOperation(record.operation_id)?.state).toBe("released");
+      expect(store.listNonterminalBreakGlass()).toHaveLength(0);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("DURABLE_BEFORE_PROVIDER_MUTATION: the REQUESTED intent is written before the provider is called", async () => {
+    const base = new SqliteStore(":memory:");
+    const { store, events } = recordingStore(base);
+    const { provider } = makeFakeProvider();
+    const spyProvider: SshAccessProvider = {
+      openSsh: async (input) => {
+        events.push("provider:openSsh");
+        return provider.openSsh(input);
+      },
+      closeSsh: async (input) => provider.closeSsh(input),
+    };
+    const access = createSshAccess(makeSystem(store, spyProvider));
+    try {
+      await access.open({ ...OPEN_INPUT });
+      expect(events).toEqual(["store:createBreakGlassIntent", "provider:openSsh"]);
+    } finally {
+      base.close();
+    }
+  });
+
+  it("D001-T02/T12: after a full restart (new provider + same store) close still releases the owned EIP", async () => {
+    const path = join(dir, "cp.sqlite");
+    const firstStore = new SqliteStore(path);
+    const firstProvider = makeFakeProvider();
+    const a = createSshAccess(makeSystem(firstStore, firstProvider.provider));
+    const opened = await a.open({ ...OPEN_INPUT });
+    const operationId = soleRecord(firstStore).operation_id;
+    firstStore.close(); // process dies — only the file-backed store survives
+
+    // "Restart": brand-new provider instance (its memory is empty), same store.
+    const secondStore = new SqliteStore(path);
+    const secondProvider = makeFakeProvider();
+    const b = createSshAccess(makeSystem(secondStore, secondProvider.provider));
+    try {
+      await b.close({ ...CLOSE_INPUT });
+      const closeCall = secondProvider.state.closeCalls[0];
+      expect(closeCall).toMatchObject({ operationId, allocationId: opened.publicIp ? "eip-1" : null, providerIdentity: `ecf-ssh-${operationId}` });
+      expect(closeCall.allocationId).toBe("eip-1");
+      expect(secondStore.getBreakGlassByOperation(operationId)?.state).toBe("released");
+      expect(secondStore.listNonterminalBreakGlass()).toHaveLength(0);
+    } finally {
+      secondStore.close();
+    }
+  });
+
+  it("D001-T03: a failed open keeps a retryable record and the retry resumes the same operation", async () => {
+    const store = new SqliteStore(":memory:");
+    const { provider, state } = makeFakeProvider();
+    state.failNextOpen = "ambiguous allocate";
+    const access = createSshAccess(makeSystem(store, provider));
+    try {
+      await expect(access.open({ ...OPEN_INPUT })).rejects.toThrowError(/ambiguous/);
+
+      const record = soleRecord(store);
+      expect(record.state).toBe("error");
+      expect(record.allocation_id).toBeNull();
+      expect(record.last_error).toContain("ambiguous");
+
+      const retry = await access.open({ ...OPEN_INPUT });
+      expect(retry.eipAttached).toBe(true);
+      expect(state.openCalls[1].operationId).toBe(record.operation_id); // same lifecycle
+      expect(store.listNonterminalBreakGlass()).toHaveLength(1); // no duplicate record
+      expect(store.getBreakGlassByOperation(record.operation_id)?.state).toBe("associated");
+    } finally {
+      store.close();
+    }
+  });
+
+  it("D001-T08: failed EIP release keeps the record retryable; a later close finishes it", async () => {
+    const store = new SqliteStore(":memory:");
+    const { provider, state } = makeFakeProvider();
+    state.failNextClose = "release throttled";
+    const access = createSshAccess(makeSystem(store, provider));
+    try {
+      await access.open({ ...OPEN_INPUT });
+      await expect(access.close({ ...CLOSE_INPUT })).rejects.toThrowError(/release throttled/);
+
+      const record = soleRecord(store);
+      expect(record.state).toBe("error"); // nonterminal — close is retryable
+      expect(record.last_error).toContain("release throttled");
+
+      await access.close({ ...CLOSE_INPUT });
+      expect(store.getBreakGlassByOperation(record.operation_id)?.state).toBe("released");
+      expect(state.closeCalls).toHaveLength(2);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("D001-T06: provider ownership refusal propagates and never marks the record released", async () => {
+    const store = new SqliteStore(":memory:");
+    const { provider } = makeFakeProvider();
+    const refusing: SshAccessProvider = {
+      openSsh: provider.openSsh,
+      closeSsh: async () => {
+        throw new Error("EIP eip-9 不携带 ECF 确定性身份（foreign/unproven），拒绝释放（D001）");
+      },
+    };
+    const access = createSshAccess(makeSystem(store, refusing));
+    try {
+      await access.open({ ...OPEN_INPUT });
+      await expect(access.close({ ...CLOSE_INPUT })).rejects.toThrowError(/foreign/);
+
+      const record = soleRecord(store);
+      expect(record.state).toBe("error");
+      expect(record.allocation_id).toBe("eip-1"); // evidence retained (no credentials)
+    } finally {
+      store.close();
+    }
+  });
+
+  it("D001-T09: reopen after a fully closed lifecycle creates a fresh generation, not a duplicate row pile", async () => {
+    const store = new SqliteStore(":memory:");
+    const { provider, state } = makeFakeProvider();
+    const access = createSshAccess(makeSystem(store, provider));
+    try {
+      await access.open({ ...OPEN_INPUT });
+      await access.close({ ...CLOSE_INPUT });
+      await access.open({ ...OPEN_INPUT }); // genuinely new lifecycle
+      await access.close({ ...CLOSE_INPUT });
+
+      const rows = store.listBreakGlassByTarget("dep-1", "aliyun", "lease-1", "i-1");
+      expect(rows).toHaveLength(2);
+      expect(rows.every((r) => r.state === "released")).toBe(true);
+      const first = rows[0] as BreakGlassRecord;
+      const second = rows[1] as BreakGlassRecord;
+      expect(first.operation_id).not.toBe(second.operation_id);
+      expect(rows.some((r) => r.operation_id.endsWith("-g1"))).toBe(true);
+      expect(rows.some((r) => r.operation_id.endsWith("-g2"))).toBe(true);
+
+      // And the two opens used distinct deterministic identities.
+      expect(new Set(state.openCalls.map((c) => c.operationId)).size).toBe(2);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("close without any durable record still delegates (SG revoke path, ownership stays provider-gated)", async () => {
+    const store = new SqliteStore(":memory:");
+    const { provider, state } = makeFakeProvider();
+    const access = createSshAccess(makeSystem(store, provider));
+    try {
+      await access.close({ ...CLOSE_INPUT });
+      expect(state.closeCalls).toHaveLength(1);
+      expect(state.closeCalls[0].allocationId).toBeUndefined();
+      expect(store.listNonterminalBreakGlass()).toHaveLength(0); // nothing was invented
+    } finally {
+      store.close();
+    }
+  });
+});

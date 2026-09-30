@@ -24,6 +24,7 @@ import {
   ObserveResultSchema,
   ReleaseResultSchema,
   RenewResultSchema,
+  sha256Hex,
 } from "@ecf/contracts";
 import type {
   AcquireResult,
@@ -32,10 +33,22 @@ import type {
   ObserveResult,
   ReleaseResult,
   RenewResult,
+  SshCloseSshInput,
+  SshCloseSshResult,
   SshKeyState,
+  SshOpenSshInput,
+  SshOpenSshResult,
 } from "@ecf/contracts";
 import { apiErrorMessage, sdkErrorCode, toTagItems } from "./client.ts";
-import type { AliyunClientFactory, AliyunClients, EcsClientLike, InstanceItem, RunInstancesParams } from "./client.ts";
+import type {
+  AliyunClientFactory,
+  AliyunClients,
+  EcsClientLike,
+  EipAddressItem,
+  InstanceItem,
+  RunInstancesParams,
+  VpcClientLike,
+} from "./client.ts";
 import { DEFAULT_PUBLIC_BANDWIDTH_MBPS, TTL_MIN_LEAD_SECONDS } from "./facts.ts";
 import { ensureKeyPair, ensureSecurityGroup, ensureVSwitch, BREAK_GLASS_RULE_DESCRIPTION, ECF_KEY_PAIR_NAME } from "./ops.ts";
 import { defaultSleeper, systemClock, toAliyunUtc } from "./util.ts";
@@ -90,6 +103,18 @@ const BOOT_STOPPED_GRACE_MS = 10 * 60_000;
 function instanceNameFor(spec: LaunchSpec): string {
   const clean = spec.purpose.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 60);
   return `ecf-${clean === "" ? "job" : clean}`;
+}
+
+/**
+ * Deterministic provider-side identity for one break-glass operation (D001):
+ * the EIP name doubles as the rediscovery key after a crash between allocation
+ * and local persistence; the ClientToken makes (re)allocation idempotent.
+ */
+export function breakGlassEipIdentity(operationId: string): { name: string; clientToken: string } {
+  const clean = operationId.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 100);
+  const hex = sha256Hex(`ecf-ssh-eip-v1:${operationId}`).slice(0, 32);
+  const clientToken = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+  return { name: `ecf-ssh-${clean}`, clientToken };
 }
 
 export class AliyunLifecycle {
@@ -524,15 +549,15 @@ export class AliyunLifecycle {
   }
 
   // -------------------------------------------------------------------------
-  // Break-glass SSH (§10.1): authorize one derived high port from one source
-  // CIDR on the instance's security group; attach a temporary EIP when the
-  // instance has no public address. closeSsh revokes + releases.
+  // Break-glass SSH (§10.1, D001): authorize one derived high port from one
+  // source CIDR on the instance's security group; attach a temporary EIP when
+  // the instance has no public address. EIP ownership is deterministic in the
+  // operation id (name + ClientToken), rediscoverable after restart, and every
+  // destructive step requires a positive ECF-identity proof — never the
+  // process-local map, never a bare public-IP match.
   // -------------------------------------------------------------------------
 
-  /** EIPs attached by openSsh, for release on closeSsh (best effort). */
-  private readonly sshEips = new Map<string, string>();
-
-  async openSsh(input: { region: string; instanceId: string; port: number; sourceCidr: string }): Promise<{ publicIp: string | null; eipAttached: boolean }> {
+  async openSsh(input: SshOpenSshInput): Promise<SshOpenSshResult> {
     const clients = await this.clientsFor(input.region);
     const { instances } = await clients.ecs.describeInstances({ regionId: input.region, instanceIds: [input.instanceId] });
     const instance = instances[0];
@@ -552,22 +577,50 @@ export class AliyunLifecycle {
         description: BREAK_GLASS_RULE_DESCRIPTION,
       });
     }
-    let publicIp = instance.publicIpAddress ?? null;
-    let eipAttached = false;
-    if (!publicIp) {
-      if (!clients.vpc.allocateEipAddress || !clients.vpc.associateEipAddress) {
-        throw new EcfError("provider_error", "实例无公网 IP 且 SDK 客户端不支持 EIP 分配——请在云控制台绑定 EIP 后重试");
-      }
-      const alloc = await clients.vpc.allocateEipAddress({ regionId: input.region, bandwidthMbps: 5, name: `ecf-ssh-${input.instanceId}` });
-      await clients.vpc.associateEipAddress({ regionId: input.region, allocationId: alloc.allocationId, instanceId: input.instanceId });
-      this.sshEips.set(input.instanceId, alloc.allocationId);
-      publicIp = alloc.eipAddress;
-      eipAttached = true;
+    const publicIp = instance.publicIpAddress ?? null;
+    if (publicIp) {
+      return { publicIp, eipAttached: false, allocationId: null, providerIdentity: null };
     }
-    return { publicIp, eipAttached };
+    if (!clients.vpc.allocateEipAddress || !clients.vpc.associateEipAddress || !clients.vpc.describeEipAddresses) {
+      throw new EcfError("provider_error", "实例无公网 IP 且 SDK 客户端不支持 EIP 分配/查询——请在云控制台绑定 EIP 后重试");
+    }
+    const identity = breakGlassEipIdentity(input.operationId);
+    // Resume first: a recorded allocation id or the deterministic name may
+    // already hold the provider resource (crash between allocate and persist).
+    let eip = await this.findOwnedBreakGlassEip(clients.vpc, input.region, identity.name, input.allocationId ?? null, input.instanceId);
+    if (!eip) {
+      try {
+        const alloc = await clients.vpc.allocateEipAddress({
+          regionId: input.region,
+          bandwidthMbps: 5,
+          name: identity.name,
+          clientToken: identity.clientToken,
+          tags: [
+            { key: EcfLabel.managed, value: "true" },
+            { key: "ecf:breakglass-op", value: input.operationId },
+          ],
+        });
+        eip = { allocationId: alloc.allocationId, ipAddress: alloc.eipAddress, name: identity.name, status: null, instanceId: null, tags: {} };
+      } catch (err) {
+        // Ambiguous allocate response: the EIP may exist even though the call
+        // reported failure. Rediscover by deterministic identity — a retry
+        // must never blindly allocate a second EIP.
+        const recovered = await this.findOwnedBreakGlassEip(clients.vpc, input.region, identity.name, null, input.instanceId).catch(
+          () => undefined,
+        );
+        if (!recovered) {
+          throw err instanceof EcfError ? err : new EcfError("provider_error", `EIP 分配失败：${apiErrorMessage(err)}`);
+        }
+        eip = recovered;
+      }
+    }
+    if (eip.instanceId !== input.instanceId) {
+      await clients.vpc.associateEipAddress({ regionId: input.region, allocationId: eip.allocationId, instanceId: input.instanceId });
+    }
+    return { publicIp: eip.ipAddress, eipAttached: true, allocationId: eip.allocationId, providerIdentity: identity.name };
   }
 
-  async closeSsh(input: { region: string; instanceId: string; port: number }): Promise<void> {
+  async closeSsh(input: SshCloseSshInput): Promise<SshCloseSshResult> {
     const clients = await this.clientsFor(input.region);
     const { instances } = await clients.ecs.describeInstances({ regionId: input.region, instanceIds: [input.instanceId] });
     const sgId = instances[0]?.securityGroupIds?.[0];
@@ -586,18 +639,74 @@ export class AliyunLifecycle {
         });
       }
     }
-    // Release the EIP we attached (if the admin process restarted the map is
-    // empty — the SG revocation above already closed access; the EIP then
-    // needs a manual release, surfaced in the docs).
-    const allocationId = this.sshEips.get(input.instanceId);
-    if (allocationId) {
-      this.sshEips.delete(input.instanceId);
-      try {
-        await clients.vpc.unassociateEipAddress?.({ regionId: input.region, allocationId, instanceId: input.instanceId });
-        await clients.vpc.releaseEipAddress?.({ regionId: input.region, allocationId });
-      } catch (err) {
-        throw new EcfError("provider_error", `SSH 规则已撤销，但 EIP ${allocationId} 释放失败，请在控制台手动释放：${apiErrorMessage(err)}`);
+    // D001: release only a positively ECF-owned EIP. The candidate comes from
+    // the durable record (allocationId) or the deterministic identity; both
+    // paths re-verify the provider-side name/association before destroying.
+    const identityName = input.providerIdentity ?? breakGlassEipIdentity(input.operationId).name;
+    const eip = await this.findOwnedBreakGlassEip(clients.vpc, input.region, identityName, input.allocationId ?? null, input.instanceId);
+    if (!eip) return { outcome: "already_gone", allocationId: input.allocationId ?? null };
+    try {
+      if (eip.instanceId) {
+        await clients.vpc.unassociateEipAddress?.({ regionId: input.region, allocationId: eip.allocationId, instanceId: eip.instanceId });
       }
+      await clients.vpc.releaseEipAddress?.({ regionId: input.region, allocationId: eip.allocationId });
+    } catch (err) {
+      throw new EcfError("provider_error", `SSH 规则已撤销，但 EIP ${eip.allocationId} 释放失败，请重试或在控制台手动释放：${apiErrorMessage(err)}`);
+    }
+    return { outcome: "released", allocationId: eip.allocationId };
+  }
+
+  /**
+   * Rediscover the break-glass EIP for one operation, proving ownership:
+   *   1. by recorded allocationId (if the EIP exists there, its name must match
+   *      the deterministic identity — otherwise it is foreign → fail closed);
+   *   2. by deterministic name (covers crash-after-allocate-before-persist);
+   * a discovered id that disagrees with the recorded one fails closed too.
+   */
+  private async findOwnedBreakGlassEip(
+    vpc: VpcClientLike,
+    region: string,
+    identityName: string,
+    allocationId: string | null,
+    expectedInstanceId: string,
+  ): Promise<EipAddressItem | undefined> {
+    if (!vpc.describeEipAddresses) return undefined;
+    if (allocationId) {
+      const byId = await vpc.describeEipAddresses({ regionId: region, allocationId });
+      const found = byId.eips.find((e) => e.allocationId === allocationId);
+      if (found) {
+        this.assertBreakGlassOwnership(found, identityName, expectedInstanceId);
+        return found;
+      }
+      // Recorded id no longer describes anything — fall through to the
+      // deterministic-name lookup before concluding anything.
+    }
+    const byName = await vpc.describeEipAddresses({ regionId: region, eipName: identityName });
+    const found = byName.eips.find((e) => e.name === identityName);
+    if (!found) return undefined;
+    if (allocationId && found.allocationId !== allocationId) {
+      throw new EcfError(
+        "conflict",
+        `EIP 身份冲突：记录为 ${allocationId}，但确定性身份 ${identityName} 对应 ${found.allocationId}；已拒绝销毁，需人工核查（D001）`,
+      );
+    }
+    this.assertBreakGlassOwnership(found, identityName, expectedInstanceId);
+    return found;
+  }
+
+  /** Positive-ownership gate before any destructive action (D001). */
+  private assertBreakGlassOwnership(eip: EipAddressItem, identityName: string, expectedInstanceId: string): void {
+    if (eip.name !== identityName) {
+      throw new EcfError(
+        "conflict",
+        `EIP ${eip.allocationId} 不携带 ECF 确定性身份 ${identityName}（foreign/unproven），拒绝释放（D001）`,
+      );
+    }
+    if (eip.instanceId && eip.instanceId !== expectedInstanceId) {
+      throw new EcfError(
+        "conflict",
+        `EIP ${eip.allocationId} 当前绑定到其它实例 ${eip.instanceId}（期望 ${expectedInstanceId}），已拒绝销毁，需人工核查（D001）`,
+      );
     }
   }
 

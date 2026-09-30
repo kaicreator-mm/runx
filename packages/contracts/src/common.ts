@@ -135,6 +135,27 @@ export function specHash(spec: unknown): string {
 }
 
 /**
+ * Deterministic break-glass operation identity (D001, §10.1): stable for one
+ * break-glass lifecycle over (deployment, provider, lease, instance). A retry
+ * of the same lifecycle reuses the same operation id (and therefore the same
+ * provider-side idempotency identity); `generation` lets a genuinely new
+ * lifecycle start after the previous one reached terminal release.
+ */
+export function breakGlassOperationId(input: {
+  deployment: string;
+  provider: string;
+  leaseId: string;
+  instanceId: string;
+  generation?: number;
+}): string {
+  const generation = input.generation ?? 1;
+  const hex = sha256Hex(
+    `ecf-breakglass-v1:${input.deployment}:${input.provider}:${input.leaseId}:${input.instanceId}:${generation}`,
+  );
+  return `bg-${hex.slice(0, 24)}-g${generation}`;
+}
+
+/**
  * Deterministic provider client token (§17.1): the same lease + epoch always
  * produces the same token, so acquire retries cannot create duplicates (AC8).
  * Formatted as a UUID for providers that require one (Aliyun ClientToken).

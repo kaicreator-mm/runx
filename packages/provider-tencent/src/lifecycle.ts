@@ -31,6 +31,7 @@ import {
   leaseAcquireToken,
   managedLabels,
   nowIso,
+  sha256Hex,
 } from "@ecf/contracts";
 import type {
   AcquireResult,
@@ -40,7 +41,11 @@ import type {
   ProviderLifecycle,
   ReleaseResult,
   RenewResult,
+  SshCloseSshInput,
+  SshCloseSshResult,
   SshKeyState,
+  SshOpenSshInput,
+  SshOpenSshResult,
   Timestamp,
 } from "@ecf/contracts";
 import {
@@ -50,6 +55,7 @@ import {
   sdkErrorMessage,
 } from "./client.ts";
 import type {
+  CvmAddress,
   CvmClientFactory,
   CvmClientLike,
   CvmFilter,
@@ -105,6 +111,21 @@ function instanceLabels(instance: CvmInstance): Record<string, string> {
 function instanceName(lease: ComputeLease, spec: LaunchSpec): string {
   const raw = `ecf-${spec.purpose}-${lease.lease_id}`.replace(/[^A-Za-z0-9_-]/g, "-");
   return raw.slice(0, 60);
+}
+
+/**
+ * Deterministic provider-side identity for one break-glass operation (D001):
+ * AddressName is the rediscovery key after a crash between allocation and
+ * local persistence (kept within Tencent's 20-char name limit); ClientToken
+ * makes (re)allocation idempotent.
+ */
+export function breakGlassAddressIdentity(operationId: string): { addressName: string; clientToken: string } {
+  const hex = sha256Hex(`ecf-ssh-eip-v1:${operationId}`);
+  const tokenHex = hex.slice(0, 32);
+  return {
+    addressName: `ecf-ssh-${hex.slice(32, 44)}`,
+    clientToken: `${tokenHex.slice(0, 8)}-${tokenHex.slice(8, 12)}-${tokenHex.slice(12, 16)}-${tokenHex.slice(16, 20)}-${tokenHex.slice(20, 32)}`,
+  };
 }
 
 function mapState(state: string | undefined): ObserveResult["status"] {
@@ -479,12 +500,15 @@ export class TencentLifecycle implements ProviderLifecycle {
   }
 
   // -------------------------------------------------------------------------
-  // Break-glass SSH (§10.1): imported keypair + one derived high port on the
-  // instance's security group; temporary EIP when the instance has none.
+  // Break-glass SSH (§10.1, D001): imported keypair + one derived high port on
+  // the instance's security group; temporary EIP when the instance has none.
+  // EIP ownership is deterministic in the operation id (AddressName +
+  // ClientToken), rediscoverable after restart, and every destructive step
+  // requires a positive ECF-identity proof — never process-local state, never
+  // a bare public-IP match.
   // -------------------------------------------------------------------------
 
   private static readonly SSH_KEY_NAME = "ecf_worker"; // letters/digits/underscore only (API limit 25)
-  private readonly sshEips = new Map<string, string>();
 
   /** Resolve logical key → cloud skey id (imports under an isolated name). */
   private async resolveKeyPairId(region: string, keyName: string | null): Promise<string | null> {
@@ -523,7 +547,7 @@ export class TencentLifecycle implements ProviderLifecycle {
     return created.KeyId;
   }
 
-  async openSsh(input: { region: string; instanceId: string; port: number; sourceCidr: string }): Promise<{ publicIp: string | null; eipAttached: boolean }> {
+  async openSsh(input: SshOpenSshInput): Promise<SshOpenSshResult> {
     const client = await this.factory(input.region);
     const resp = await client.DescribeInstances({ InstanceIds: [input.instanceId] });
     const instance = (resp.InstanceSet ?? [])[0];
@@ -550,28 +574,58 @@ export class TencentLifecycle implements ProviderLifecycle {
         Policies: { Ingress: [{ Protocol: "TCP", Port: port, CidrBlock: input.sourceCidr, Action: "ACCEPT", PolicyDescription: "ecf break-glass" }] },
       });
     }
-    let publicIp = instance.PublicIpAddresses?.[0] ?? null;
-    let eipAttached = false;
-    if (!publicIp) {
-      if (!client.AllocateAddresses || !client.AssociateAddresses) {
-        throw new EcfError("provider_error", "实例无公网 IP 且 SDK 客户端不支持 EIP 分配——请在云控制台绑定 EIP 后重试");
-      }
-      const alloc = await client.AllocateAddresses({
-        AddressCount: 1,
-        AddressChargeType: "TRAFFIC_POSTPAID_BY_HOUR",
-        InternetAccessible: { InternetChargeType: "TRAFFIC_POSTPAID_BY_HOUR", InternetMaxBandwidthOut: 5 },
-      });
-      const addr = alloc.AddressSet?.[0];
-      if (!addr?.AddressId || !addr.AddressIp) throw new EcfError("provider_error", "AllocateAddresses returned no address");
-      await client.AssociateAddresses({ InstanceId: input.instanceId, AddressId: addr.AddressId });
-      this.sshEips.set(input.instanceId, addr.AddressId);
-      publicIp = addr.AddressIp;
-      eipAttached = true;
+    const publicIp = instance.PublicIpAddresses?.[0] ?? null;
+    if (publicIp) {
+      return { publicIp, eipAttached: false, allocationId: null, providerIdentity: null };
     }
-    return { publicIp, eipAttached };
+    if (!client.AllocateAddresses || !client.AssociateAddresses || !client.DescribeAddresses) {
+      throw new EcfError("provider_error", "实例无公网 IP 且 SDK 客户端不支持 EIP 分配/查询——请在云控制台绑定 EIP 后重试");
+    }
+    const identity = breakGlassAddressIdentity(input.operationId);
+    // Resume first: a recorded allocation id or the deterministic AddressName
+    // may already hold the provider resource (crash between allocate/persist).
+    let address = await this.findOwnedBreakGlassAddress(client, identity.addressName, input.allocationId ?? null, input.instanceId);
+    if (!address) {
+      try {
+        const alloc = await client.AllocateAddresses({
+          AddressCount: 1,
+          AddressChargeType: "TRAFFIC_POSTPAID_BY_HOUR",
+          InternetAccessible: { InternetChargeType: "TRAFFIC_POSTPAID_BY_HOUR", InternetMaxBandwidthOut: 5 },
+          ClientToken: identity.clientToken,
+          AddressName: identity.addressName,
+          Tags: [
+            { Key: EcfLabel.managed, Value: "true" },
+            { Key: "ecf:breakglass-op", Value: input.operationId },
+          ],
+        });
+        const created = alloc.AddressSet?.[0];
+        if (!created?.AddressId || !created.AddressIp) throw new EcfError("provider_error", "AllocateAddresses returned no address");
+        address = { AddressId: created.AddressId, AddressName: identity.addressName, AddressIp: created.AddressIp, InstanceId: undefined };
+      } catch (err) {
+        // Ambiguous allocate response: the EIP may exist even though the call
+        // reported failure. Rediscover by deterministic identity — a retry
+        // must never blindly allocate a second EIP.
+        const recovered = await this.findOwnedBreakGlassAddress(client, identity.addressName, null, input.instanceId).catch(
+          () => undefined,
+        );
+        if (!recovered) {
+          throw err instanceof EcfError ? err : new EcfError("provider_error", `EIP 分配失败：${sdkErrorCode(err) || sdkErrorMessage(err)}`);
+        }
+        address = recovered;
+      }
+    }
+    if (address.InstanceId !== input.instanceId) {
+      await client.AssociateAddresses({ InstanceId: input.instanceId, AddressId: address.AddressId });
+    }
+    return {
+      publicIp: address.AddressIp ?? null,
+      eipAttached: true,
+      allocationId: address.AddressId ?? null,
+      providerIdentity: identity.addressName,
+    };
   }
 
-  async closeSsh(input: { region: string; instanceId: string; port: number }): Promise<void> {
+  async closeSsh(input: SshCloseSshInput): Promise<SshCloseSshResult> {
     const client = await this.factory(input.region);
     const resp = await client.DescribeInstances({ InstanceIds: [input.instanceId] });
     const sgId = (resp.InstanceSet ?? [])[0]?.SecurityGroupIds?.[0];
@@ -587,15 +641,77 @@ export class TencentLifecycle implements ProviderLifecycle {
         });
       }
     }
-    const addressId = this.sshEips.get(input.instanceId);
-    if (addressId) {
-      this.sshEips.delete(input.instanceId);
-      try {
-        await client.DisassociateAddresses?.({ AddressId: addressId });
-        await client.ReleaseAddresses?.({ AddressIds: [addressId] });
-      } catch (err) {
-        throw new EcfError("provider_error", `SSH 规则已撤销，但 EIP ${addressId} 释放失败，请在控制台手动释放：${err instanceof Error ? err.message : String(err)}`);
+    // D001: release only a positively ECF-owned EIP. The candidate comes from
+    // the durable record (allocationId) or the deterministic identity; both
+    // paths re-verify the provider-side name/association before destroying.
+    const identityName = input.providerIdentity ?? breakGlassAddressIdentity(input.operationId).addressName;
+    const address = await this.findOwnedBreakGlassAddress(client, identityName, input.allocationId ?? null, input.instanceId);
+    if (!address?.AddressId) return { outcome: "already_gone", allocationId: input.allocationId ?? null };
+    try {
+      if (address.InstanceId) {
+        await client.DisassociateAddresses?.({ AddressId: address.AddressId });
       }
+      await client.ReleaseAddresses?.({ AddressIds: [address.AddressId] });
+    } catch (err) {
+      throw new EcfError(
+        "provider_error",
+        `SSH 规则已撤销，但 EIP ${address.AddressId} 释放失败，请重试或在控制台手动释放：${sdkErrorCode(err) || sdkErrorMessage(err)}`,
+      );
+    }
+    return { outcome: "released", allocationId: address.AddressId };
+  }
+
+  /**
+   * Rediscover the break-glass EIP for one operation, proving ownership:
+   *   1. by recorded AddressId (if the EIP exists there, its AddressName must
+   *      match the deterministic identity — otherwise it is foreign → fail closed);
+   *   2. by deterministic AddressName (covers crash-after-allocate-before-persist);
+   * a discovered id that disagrees with the recorded one fails closed too.
+   */
+  private async findOwnedBreakGlassAddress(
+    client: CvmClientLike,
+    identityName: string,
+    allocationId: string | null,
+    expectedInstanceId: string,
+  ): Promise<CvmAddress | undefined> {
+    if (!client.DescribeAddresses) return undefined;
+    if (allocationId) {
+      const byId = await client.DescribeAddresses({ AddressIds: [allocationId] });
+      const found = (byId.AddressSet ?? []).find((a) => a.AddressId === allocationId);
+      if (found) {
+        this.assertBreakGlassOwnership(found, identityName, expectedInstanceId);
+        return found;
+      }
+      // Recorded id no longer describes anything — fall through to the
+      // deterministic-name lookup before concluding anything.
+    }
+    const filters: CvmFilter[] = [{ Name: "address-name", Values: [identityName] }];
+    const byName = await client.DescribeAddresses({ Filters: filters });
+    const found = (byName.AddressSet ?? []).find((a) => (a.AddressName ?? "") === identityName);
+    if (!found) return undefined;
+    if (allocationId && found.AddressId !== allocationId) {
+      throw new EcfError(
+        "conflict",
+        `EIP 身份冲突：记录为 ${allocationId}，但确定性身份 ${identityName} 对应 ${found.AddressId}；已拒绝销毁，需人工核查（D001）`,
+      );
+    }
+    this.assertBreakGlassOwnership(found, identityName, expectedInstanceId);
+    return found;
+  }
+
+  /** Positive-ownership gate before any destructive action (D001). */
+  private assertBreakGlassOwnership(address: CvmAddress, identityName: string, expectedInstanceId: string): void {
+    if ((address.AddressName ?? "") !== identityName) {
+      throw new EcfError(
+        "conflict",
+        `EIP ${address.AddressId} 不携带 ECF 确定性身份 ${identityName}（foreign/unproven），拒绝释放（D001）`,
+      );
+    }
+    if (address.InstanceId && address.InstanceId !== expectedInstanceId) {
+      throw new EcfError(
+        "conflict",
+        `EIP ${address.AddressId} 当前绑定到其它实例 ${address.InstanceId}（期望 ${expectedInstanceId}），已拒绝销毁，需人工核查（D001）`,
+      );
     }
   }
 

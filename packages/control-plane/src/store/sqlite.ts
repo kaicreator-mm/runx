@@ -102,6 +102,41 @@ export interface NodeImageRegistrySnapshot {
   activeRevisionId: string | null;
 }
 
+/**
+ * D001 (#34): durable break-glass SSH ownership record. One row per break-glass
+ * operation lifecycle (operation_id is deterministic over deployment/provider/
+ * lease/instance + generation). `allocation_id`/`public_ip` stay null until the
+ * provider resource is observed; 'released' is the only terminal state.
+ */
+export type BreakGlassState = "requested" | "allocated" | "associated" | "releasing" | "released" | "error";
+
+export interface BreakGlassRecord {
+  operation_id: string;
+  deployment: string;
+  provider: string;
+  region: string;
+  lease_id: string;
+  instance_id: string;
+  ssh_port: number;
+  source_cidr: string;
+  /** Deterministic provider-side ownership identity (e.g. the EIP name), observed or derived. */
+  provider_identity: string | null;
+  allocation_id: string | null;
+  public_ip: string | null;
+  ownership_source: "ecf_allocated";
+  state: BreakGlassState;
+  last_error: string | null;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+/** Provider-observed allocation identity to persist as soon as it is observed. */
+export interface BreakGlassObservedAllocation {
+  allocationId?: string | null;
+  publicIp?: string | null;
+  providerIdentity?: string | null;
+}
+
 export interface EvidencePatch {
   acquire_result?: AcquireResult | null;
   lease_id?: string | null;
@@ -217,6 +252,37 @@ export interface Store {
     activate: boolean,
     at: Timestamp,
   ): NodeImageRegistrySnapshot;
+
+  // -- break-glass SSH ownership (D001) ----------------------------------------
+  /**
+   * Durable write-ahead break-glass intent. Idempotent when an identical row
+   * already exists (retry of the same lifecycle); conflicting content under the
+   * same operation id fails closed (conflict).
+   */
+  createBreakGlassIntent(record: BreakGlassRecord): void;
+  getBreakGlassByOperation(operationId: string): BreakGlassRecord | undefined;
+  /**
+   * Newest nonterminal (state != 'released') record for one break-glass target
+   * (deployment + provider + lease + instance) — the resume/reconcile handle
+   * after a process restart.
+   */
+  findLiveBreakGlassByTarget(deployment: string, provider: string, leaseId: string, instanceId: string): BreakGlassRecord | undefined;
+  /** Every record ever written for one target — the generation counter for fresh lifecycles. */
+  listBreakGlassByTarget(deployment: string, provider: string, leaseId: string, instanceId: string): BreakGlassRecord[];
+  /**
+   * Persist a provider-observed allocation identity. Fails closed (conflict)
+   * when the record already holds a DIFFERENT allocation id — an operation may
+   * never be silently rebound to another provider resource.
+   */
+  updateBreakGlassObservedAllocation(
+    operationId: string,
+    observed: BreakGlassObservedAllocation,
+    at?: Timestamp,
+  ): BreakGlassRecord;
+  /** State transition (created_at untouched; last_error cleared unless given). */
+  updateBreakGlassState(operationId: string, state: BreakGlassState, lastError?: string | null, at?: Timestamp): BreakGlassRecord;
+  /** All records that still need resume/reconcile/close retry. */
+  listNonterminalBreakGlass(): BreakGlassRecord[];
 }
 
 // ---------------------------------------------------------------------------
@@ -415,6 +481,27 @@ function rowToAssignment(row: Row): AssignmentRecord {
 /** Payload is stored schema-parsed, so reading re-applies defaults deterministically. */
 function rowToNodeImageRevision(row: Row): NodeImageRevision {
   return NodeImageRevisionSchema.parse(json<Record<string, unknown>>(row, "payload_json"));
+}
+
+function rowToBreakGlass(row: Row): BreakGlassRecord {
+  return {
+    operation_id: str(row, "operation_id"),
+    deployment: str(row, "deployment"),
+    provider: str(row, "provider"),
+    region: str(row, "region"),
+    lease_id: str(row, "lease_id"),
+    instance_id: str(row, "instance_id"),
+    ssh_port: num(row, "ssh_port"),
+    source_cidr: str(row, "source_cidr"),
+    provider_identity: strOrNull(row, "provider_identity"),
+    allocation_id: strOrNull(row, "allocation_id"),
+    public_ip: strOrNull(row, "public_ip"),
+    ownership_source: str(row, "ownership_source") as BreakGlassRecord["ownership_source"],
+    state: str(row, "state") as BreakGlassState,
+    last_error: strOrNull(row, "last_error"),
+    created_at: str(row, "created_at"),
+    updated_at: str(row, "updated_at"),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1165,5 +1252,145 @@ export class SqliteStore implements Store {
     } catch {
       // Transaction already ended (e.g. the error aborted it); nothing to undo.
     }
+  }
+
+  // -- break-glass SSH ownership (D001) ---------------------------------------
+
+  createBreakGlassIntent(record: BreakGlassRecord): void {
+    const existing = this.getBreakGlassByOperation(record.operation_id);
+    if (existing) {
+      // Identity columns must match byte-for-byte; any drift is a rebind attempt.
+      const same =
+        existing.deployment === record.deployment &&
+        existing.provider === record.provider &&
+        existing.region === record.region &&
+        existing.lease_id === record.lease_id &&
+        existing.instance_id === record.instance_id &&
+        existing.ssh_port === record.ssh_port &&
+        existing.source_cidr === record.source_cidr;
+      if (!same) {
+        throw new EcfError(
+          "conflict",
+          `break-glass operation ${record.operation_id} already exists with different content (D001 fail-closed)`,
+        );
+      }
+      return; // idempotent retry of the same lifecycle
+    }
+    this.run(
+      `INSERT INTO breakglass_ssh (operation_id, deployment, provider, region, lease_id, instance_id,
+         ssh_port, source_cidr, provider_identity, allocation_id, public_ip, ownership_source, state,
+         last_error, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      record.operation_id,
+      record.deployment,
+      record.provider,
+      record.region,
+      record.lease_id,
+      record.instance_id,
+      record.ssh_port,
+      record.source_cidr,
+      record.provider_identity ?? null,
+      record.allocation_id ?? null,
+      record.public_ip ?? null,
+      record.ownership_source,
+      record.state,
+      record.last_error ?? null,
+      record.created_at,
+      record.updated_at,
+    );
+  }
+
+  getBreakGlassByOperation(operationId: string): BreakGlassRecord | undefined {
+    const row = this.get(`SELECT * FROM breakglass_ssh WHERE operation_id = ?`, operationId);
+    return row ? rowToBreakGlass(row) : undefined;
+  }
+
+  findLiveBreakGlassByTarget(deployment: string, provider: string, leaseId: string, instanceId: string): BreakGlassRecord | undefined {
+    const row = this.get(
+      `SELECT * FROM breakglass_ssh
+       WHERE deployment = ? AND provider = ? AND lease_id = ? AND instance_id = ?
+         AND state != 'released'
+       ORDER BY created_at DESC, operation_id DESC
+       LIMIT 1`,
+      deployment,
+      provider,
+      leaseId,
+      instanceId,
+    );
+    return row ? rowToBreakGlass(row) : undefined;
+  }
+
+  listBreakGlassByTarget(deployment: string, provider: string, leaseId: string, instanceId: string): BreakGlassRecord[] {
+    return this.all(
+      `SELECT * FROM breakglass_ssh
+       WHERE deployment = ? AND provider = ? AND lease_id = ? AND instance_id = ?
+       ORDER BY created_at ASC, operation_id ASC`,
+      deployment,
+      provider,
+      leaseId,
+      instanceId,
+    ).map(rowToBreakGlass);
+  }
+
+  updateBreakGlassObservedAllocation(
+    operationId: string,
+    observed: BreakGlassObservedAllocation,
+    at?: Timestamp,
+  ): BreakGlassRecord {
+    const current = this.getBreakGlassByOperation(operationId);
+    if (!current) {
+      throw new EcfError("not_found", `break-glass operation ${operationId} has no durable record`);
+    }
+    if (
+      observed.allocationId != null &&
+      current.allocation_id != null &&
+      current.allocation_id !== observed.allocationId
+    ) {
+      // Never rebind one operation to another provider resource (D001 T10).
+      throw new EcfError(
+        "conflict",
+        `break-glass operation ${operationId} is bound to allocation ${current.allocation_id}; refusing to rebind to ${observed.allocationId}`,
+      );
+    }
+    const sets: string[] = [];
+    const params: Bind[] = [];
+    if (observed.allocationId !== undefined) {
+      sets.push("allocation_id = ?");
+      params.push(observed.allocationId ?? null);
+    }
+    if (observed.publicIp !== undefined) {
+      sets.push("public_ip = ?");
+      params.push(observed.publicIp ?? null);
+    }
+    if (observed.providerIdentity !== undefined) {
+      sets.push("provider_identity = ?");
+      params.push(observed.providerIdentity ?? null);
+    }
+    if (sets.length === 0) return current;
+    sets.push("updated_at = ?");
+    params.push(at ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z"));
+    params.push(operationId);
+    this.run(`UPDATE breakglass_ssh SET ${sets.join(", ")} WHERE operation_id = ?`, ...params);
+    return this.getBreakGlassByOperation(operationId) as BreakGlassRecord;
+  }
+
+  updateBreakGlassState(operationId: string, state: BreakGlassState, lastError?: string | null, at?: Timestamp): BreakGlassRecord {
+    const changes = this.run(
+      `UPDATE breakglass_ssh SET state = ?, last_error = ?, updated_at = ? WHERE operation_id = ?`,
+      state,
+      lastError !== undefined ? lastError : null,
+      at ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+      operationId,
+    );
+    if (changes === 0) {
+      throw new EcfError("not_found", `break-glass operation ${operationId} has no durable record`);
+    }
+    return this.getBreakGlassByOperation(operationId) as BreakGlassRecord;
+  }
+
+  listNonterminalBreakGlass(): BreakGlassRecord[] {
+    return this.all(
+      `SELECT * FROM breakglass_ssh WHERE state != 'released' ORDER BY created_at ASC, operation_id ASC`,
+    ).map(rowToBreakGlass);
   }
 }
