@@ -1,0 +1,39 @@
+task: S001
+base_sha: 111ba81e9a62cdf1347888fe8ce8ccab901350d7
+required:
+  - id: S-T01
+    profile: fresh-db-no-secret
+    assertion: server construction/startup fails closed and zero privileged users are created
+  - id: S-T02
+    profile: fresh-db-explicit-secret
+    assertion: exactly one admin user is created and supplied password authenticates
+  - id: S-T03
+    profile: restart-existing-db-no-secret
+    assertion: initialized DB starts without bootstrap password and does not create another user
+  - id: S-T04
+    profile: empty-string-secret
+    assertion: empty/whitespace-equivalent invalid secret is not accepted as bootstrap authority
+  - id: S-T05
+    profile: login-html
+    assertion: bootstrap plaintext never appears in GET /login HTML before or after successful login
+  - id: S-T06
+    profile: cli-output
+    assertion: startup stdout/stderr and help/usage do not advertise admin/admin or echo bootstrap secret value
+  - id: S-T07
+    profile: audit-and-storage
+    assertion: audit/settings/session tables contain no bootstrap plaintext and password storage remains salted scrypt hash only
+  - id: S-T08
+    profile: non-loopback-fresh-missing-secret
+    assertion: host 0.0.0.0 or other non-loopback does not bypass fail-closed bootstrap requirement
+  - id: S-T09
+    profile: existing-auth-regression
+    assertion: sessions, CSRF, RBAC, password change and API-token authentication remain unchanged
+commands:
+  focused:
+    - pnpm --filter @ecf/admin typecheck
+    - pnpm --filter @ecf/admin test
+    - pnpm --filter @ecf/cli typecheck
+    - pnpm --filter @ecf/cli test
+  regression:
+    - pnpm typecheck
+    - pnpm test

@@ -1,0 +1,19 @@
+$ pnpm --filter @ecf/control-plane exec vitest run test/store-single-active.test.ts
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Users/15549/AppData/Local/Temp/s001-r3-clean/packages/control-plane[39m
+
+ [32m✓[39m test/store-single-active.test.ts [2m([22m[2m11 tests[22m[2m)[22m[33m 19948[2mms[22m[39m
+   [32m✓[39m D003 single-active SQLite boundary [2m(11)[22m
+     [33m[2m✓[22m[39m T02: a second OS process is rejected before readiness while the owner holds the lock[33m 6879[2mms[22m[39m
+     [33m[2m✓[22m[39m T04: orderly handover — close() releases the lock even while the former owner process stays alive[33m 3813[2mms[22m[39m
+     [33m[2m✓[22m[39m T05: abrupt owner death mid-uncommitted-transaction — SQLite auto-recovery keeps only committed data[33m 855[2mms[22m[39m
+     [33m[2m✓[22m[39m T08: distinct error classes — bounded busy(5/6) vs CANTOPEN(14) vs NOTADB(26) vs READONLY(8)[33m 3909[2mms[22m[39m
+     [33m[2m✓[22m[39m T12: composition startup failure — a second control plane cannot start or listen while the owner is active[33m 3519[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m11 passed[39m[22m[90m (11)[39m
+[2m   Start at [22m 23:19:16
+[2m   Duration [22m 20.93s[2m (tests 96%, transform 2%, import 2%)[22m
+
+
+[exit_code=0]

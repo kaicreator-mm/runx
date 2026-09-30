@@ -1,0 +1,15 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Users/15549/AppData/Local/Temp/s001-cc-xyOR/repo/packages/cli[39m
+
+ [32m✓[39m test/cli.test.ts [2m([22m[2m24 tests[22m[2m)[22m[33m 12527[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(6)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 1509[2mms[22m[39m
+     [33m[2m✓[22m[39m S-T09 (post-D003 rebind): a second simultaneous real admin process is refused at single-active Store admission before listen/bootstrap; an orderly restart of the same deployment still succeeds without a secret[33m 6967[2mms[22m[39m
+     [33m[2m✓[22m[39m S-T10 (split-CP / shared-admin adversarial race): two real admin processes on different CP DBs share one fresh admin DB — both genuinely observe empty users, exactly one salted admin is persisted, the loser fails closed on UNIQUE(username) before listening with no secret leakage, and a later no-secret restart succeeds[33m 3566[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m24 passed[39m[22m[90m (24)[39m
+[2m   Start at [22m 01:55:48
+[2m   Duration [22m 14.94s[2m (tests 85%, transform 10%, import 5%)[22m
+
+[exit_code=0]

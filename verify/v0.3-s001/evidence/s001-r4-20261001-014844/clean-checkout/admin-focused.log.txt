@@ -1,0 +1,26 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Users/15549/AppData/Local/Temp/s001-cc-xyOR/repo/packages/admin[39m
+
+ [32m✓[39m test/admin.test.ts [2m([22m[2m40 tests[22m[2m)[22m[33m 9197[2mms[22m[39m
+   [32m✓[39m AdminStore [2m(6)[22m
+     [33m[2m✓[22m[39m creates users, authenticates, disables[33m 305[2mms[22m[39m
+   [32m✓[39m S001 fail-closed bootstrap [2m(8)[22m
+     [33m[2m✓[22m[39m S-T02: fresh DB + explicit secret creates exactly one admin that authenticates with it[33m 404[2mms[22m[39m
+     [33m[2m✓[22m[39m BOOTSTRAP_BACKSTOP (post-D003 rebind): when two connections have both observed an empty users table and the winner commits, the loser's insert fails closed on UNIQUE(username) with no partial state or fallback identity[33m 305[2mms[22m[39m
+   [32m✓[39m admin server auth + RBAC [2m(4)[22m
+     [33m[2m✓[22m[39m redirects unauthenticated users to /login and serves pages after login[33m 339[2mms[22m[39m
+     [33m[2m✓[22m[39m enforces role gates (viewer cannot submit, operator cannot manage users)[33m 419[2mms[22m[39m
+     [33m[2m✓[22m[39m requires CSRF on session-authenticated POSTs[33m 331[2mms[22m[39m
+   [32m✓[39m admin dev runtime (injected via `ecf admin --dev`) [2m(11)[22m
+     [33m[2m✓[22m[39m audit page records state-changing actions and is admin-only[33m 541[2mms[22m[39m
+     [33m[2m✓[22m[39m dashboard banner marks providers real vs simulated (embedded mode)[33m 571[2mms[22m[39m
+     [33m[2m✓[22m[39m leases page offers one-click SSH open/close via the injected control[33m 339[2mms[22m[39m
+   [32m✓[39m onboarding checklist [2m(2)[22m
+     [33m[2m✓[22m[39m ticks Completed-job + running-local-node rows (3/5) and hides the card once all five are done[33m 501[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m40 passed[39m[22m[90m (40)[39m
+[2m   Start at [22m 01:55:30
+[2m   Duration [22m 10.13s[2m (tests 93%, transform 4%, import 3%)[22m
+
+[exit_code=0]

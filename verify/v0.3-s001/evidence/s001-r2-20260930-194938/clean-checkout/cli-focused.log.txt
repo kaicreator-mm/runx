@@ -1,0 +1,12 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Users/15549/AppData/Local/Temp/s001-clean/packages/cli[39m
+
+ [32m✓[39m test/cli.test.ts [2m([22m[2m22 tests[22m[2m)[22m[33m 3008[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(4)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 2356[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m22 passed[39m[22m[90m (22)[39m
+[2m   Start at [22m 19:55:50
+[2m   Duration [22m 6.40s[2m (tests 50%, transform 32%, import 18%)[22m
+
