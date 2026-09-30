@@ -21,7 +21,50 @@ import { pathToFileURL } from "node:url";
 const sha256Re = /^[0-9a-f]{64}$/;
 const sha512Re = /^[0-9a-f]{128}$/;
 const sha40Re = /^[0-9a-f]{40}$/;
+const fpr40Re = /^[0-9A-F]{40}$/;
+const tsRe = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 const nonempty = (v) => typeof v === "string" && v.length > 0;
+
+/**
+ * Primary-record chronology (I001 R2, repairing review #74 P1-2): every step
+ * of the evidence chain must carry a strict UTC Z timestamp and the recorded
+ * order must be monotonically non-decreasing — build → OSS byte verification
+ * → provider image creation → CP revision registration → instance creation →
+ * guest validation → seal. A seal that predates any record it binds, or a
+ * guest check that predates its instance, is a provenance failure.
+ */
+const CHRONOLOGY = [
+  ["built_at", "built_at"],
+  ["oss_verified_at", "provider_import.oss.verified_at"],
+  ["image_created_at", "provider_import.image_created_at"],
+  ["revision_created_at", "node_image_revision.created_at"],
+  ["instance_created_at", "provider_import.instance_created_at"],
+  ["guest_validated_at", "validation.guest_validated_at"],
+  ["sealed_at", "sealed_at"],
+];
+
+export function collectChronologyErrors(m, mode) {
+  const errors = [];
+  const req = (cond, message) => {
+    if (!cond) errors.push(message);
+  };
+  if (mode !== "bound") return errors;
+  const stamps = {};
+  for (const [key, label] of CHRONOLOGY) {
+    // resolve dotted paths
+    const value = label.split(".").reduce((acc, part) => (acc == null ? acc : acc[part]), m);
+    stamps[key] = value;
+    req(typeof value === "string" && tsRe.test(value), `${label} must be an exact UTC timestamp (YYYY-MM-DDTHH:MM:SSZ), got: ${JSON.stringify(value)}`);
+  }
+  for (let i = 0; i < CHRONOLOGY.length; i++) {
+    const a = stamps[CHRONOLOGY[i][0]];
+    const b = stamps[CHRONOLOGY[i + 1]?.[0]];
+    if (typeof a === "string" && tsRe.test(a) && typeof b === "string" && tsRe.test(b) && a > b) {
+      errors.push(`chronology violated: ${CHRONOLOGY[i][1]} (${a}) is AFTER ${CHRONOLOGY[i + 1][1]} (${b})`);
+    }
+  }
+  return errors;
+}
 
 export function collectManifestErrors(m, mode) {
   const errors = [];
@@ -39,7 +82,17 @@ export function collectManifestErrors(m, mode) {
   req(sha512Re.test(String(m.base_image?.trusted_sha512 ?? "")), "base_image.trusted_sha512 required");
   req(nonempty(m.base_image?.checksum_source), "base_image.checksum_source required");
   req(sha256Re.test(String(m.base_image?.sha256 ?? "")), "base_image.sha256 required");
-  req(m.base_image?.trust_model === "pinned_official_sha512_verified_before_mutation", "base_image.trust_model must record the pinned pre-mutation SHA512 gate");
+  req(m.base_image?.trust_model === "publisher_signed_sha512_verified_before_mutation", "base_image.trust_model must record the publisher-signed pre-mutation gate");
+  const pv = m.base_image?.publisher_verification;
+  req(pv != null && typeof pv === "object", "base_image.publisher_verification required (publisher-authenticated trust root)");
+  if (pv && typeof pv === "object") {
+    req(fpr40Re.test(String(pv.key_fingerprint ?? "")), "base_image.publisher_verification.key_fingerprint must be the pinned 40-hex publisher fingerprint");
+    req(nonempty(pv.key_file), "base_image.publisher_verification.key_file required");
+    req(sha256Re.test(String(pv.key_file_sha256 ?? "")), "base_image.publisher_verification.key_file_sha256 required");
+    req(nonempty(pv.signature_url), "base_image.publisher_verification.signature_url required");
+    req(pv.signature_verified === true, "base_image.publisher_verification.signature_verified must be true (fail-closed publisher gate)");
+    req(nonempty(pv.method), "base_image.publisher_verification.method required");
+  }
   req(nonempty(m.base_image?.transport?.source_url), "base_image.transport.source_url required");
   req(typeof m.base_image?.transport?.mirror === "boolean", "base_image.transport.mirror must be boolean");
   req(nonempty(m.base_image?.transport?.sidecar_status), "base_image.transport.sidecar_status required");
@@ -96,6 +149,24 @@ export function collectManifestErrors(m, mode) {
     req(nonempty(pi.instance_id) && !/\s/.test(pi.instance_id), "provider_import.instance_id required (bound): the real instance booted from this image");
     req(sha256Re.test(String(m.build_manifest_sha256 ?? "")), "build_manifest_sha256 required (bound): digest of the sealed build-time manifest");
     req(nonempty(m.sealed_at), "sealed_at required (bound)");
+
+    // OSS byte binding (I001 R2, repairing review #74 P1-2): the provider
+    // import must cite the exact OSS object whose GET-verified SHA256 equals
+    // the output qcow2 SHA256 — the object is the byte-level bridge between
+    // the local build and the imported provider image.
+    const oss = pi.oss;
+    req(oss != null && typeof oss === "object", "provider_import.oss required (bound): the imported OSS object");
+    if (oss && typeof oss === "object") {
+      req(nonempty(oss.bucket) && !/\s/.test(oss.bucket), "provider_import.oss.bucket required");
+      req(nonempty(oss.object_key) && !/\s/.test(oss.object_key), "provider_import.oss.object_key required");
+      req(Number.isInteger(oss.object_bytes) && oss.object_bytes > 0, "provider_import.oss.object_bytes required (positive integer)");
+      req(sha256Re.test(String(oss.object_sha256 ?? "")), "provider_import.oss.object_sha256 required (GET-verified digest)");
+      req(oss.object_sha256 === m.output?.sha256, "provider_import.oss.object_sha256 must equal output.sha256 (object bytes ARE the image bytes)");
+    }
+    req(tsRe.test(String(pi.image_created_at ?? "")), "provider_import.image_created_at required (bound): provider primary-record CreationTime of the imported image");
+    req(tsRe.test(String(pi.instance_created_at ?? "")), "provider_import.instance_created_at required (bound): provider primary-record CreationTime of the instance");
+    req(tsRe.test(String(m.validation?.guest_validated_at ?? "")), "validation.guest_validated_at required (bound): guest-clock UTC timestamp of the real guest validation");
+    errors.push(...collectChronologyErrors(m, "bound"));
 
     const rev = m.node_image_revision;
     req(rev != null && typeof rev === "object", "node_image_revision required (bound)");

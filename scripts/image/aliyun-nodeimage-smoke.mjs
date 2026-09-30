@@ -98,6 +98,45 @@ async function ossPut(endpoint, bucket, key, file) {
   console.log(JSON.stringify({ ok: true, bucket, key, bytes: size, seconds: ((Date.now() - t0) / 1000).toFixed(0), sha256: null }));
 }
 
+/**
+ * OSS GET with Aliyun signature V1, streamed through SHA-256 — the provable
+ * byte-level binding between the uploaded object and the local build output
+ * (I001 R2: the sealed chain cites this GET-verified digest).
+ */
+async function ossDigest(endpoint, bucket, key, expectSha256) {
+  if (!KEY_ID || !KEY_SECRET) die("ALIBABA_CLOUD_ACCESS_KEY_ID/SECRET not set");
+  const date = new Date().toUTCString();
+  const resource = `/${bucket}/${key}`;
+  const stringToSign = `GET\n\n\n${date}\n${resource}`;
+  const signature = createHmac("sha1", KEY_SECRET).update(stringToSign).digest("base64");
+  const url = `https://${bucket}.${endpoint}/${key.split("/").map(enc).join("/")}`;
+  const t0 = Date.now();
+  const resp = await fetch(url, {
+    method: "GET",
+    headers: { date, authorization: `OSS ${KEY_ID}:${signature}` },
+  });
+  if (!resp.ok) die(`OSS GET failed: HTTP ${resp.status} ${await resp.text().catch(() => "")}`);
+  const hash = createHash("sha256");
+  let bytes = 0;
+  for await (const chunk of resp.body) {
+    bytes += chunk.length;
+    hash.update(chunk);
+  }
+  const sha256 = hash.digest("hex");
+  const record = {
+    ok: true,
+    bucket,
+    key,
+    bytes,
+    sha256,
+    matches_expect: expectSha256 ? sha256 === expectSha256 : null,
+    seconds: ((Date.now() - t0) / 1000).toFixed(0),
+    verified_at: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+  };
+  console.log(JSON.stringify(record));
+  if (expectSha256 && sha256 !== expectSha256) die(`OSS object digest does not match the local build output (expected ${expectSha256})`);
+}
+
 async function waitImage(region, imageId, timeoutMs = 40 * 60_000) {
   const deadline = Date.now() + timeoutMs;
   let last = "";
@@ -169,10 +208,62 @@ async function main() {
     const [region, imageId] = rest;
     if (!region || !imageId) die("usage: wait-image <region> <imageId>");
     await waitImage(region, imageId);
+  } else if (cmd === "oss-digest") {
+    const [file0, bucket, key] = rest;
+    // usage: oss-digest <expect-or-"-"> <bucket> <key> [--endpoint ...]
+    if (!bucket || !key) die("usage: oss-digest <-|expected-sha256> <bucket> <key> [--endpoint oss-<region>.aliyuncs.com]");
+    await ossDigest(arg("--endpoint", "oss-ap-southeast-1.aliyuncs.com"), bucket, key, file0 === "-" ? null : file0);
+  } else if (cmd === "describe") {
+    const [region, kind, id] = rest;
+    if (!region || !kind || !id) die("usage: describe <region> image|instance <id>");
+    if (kind === "image") {
+      const r = await rpc(ECS(region), { Action: "DescribeImages", RegionId: region, ImageId: id });
+      const img = r.Images?.Image?.[0];
+      if (!img) die(`image ${id} not found`);
+      console.log(JSON.stringify({
+        imageId: img.ImageId,
+        name: img.ImageName,
+        status: img.Status,
+        bootMode: img.BootMode ?? null,
+        creationTime: img.CreationTime,
+        sizeGib: img.Size,
+        diskDeviceMappings: (img.DiskDeviceMappings?.DiskDeviceMapping ?? []).map((d) => ({
+          ossBucket: d.OSSBucket ?? null, ossObject: d.OSSObject ?? null, format: d.Format ?? null,
+        })),
+      }, null, 2));
+    } else if (kind === "instance") {
+      const r = await rpc(ECS(region), { Action: "DescribeInstances", RegionId: region, InstanceId: JSON.stringify([id]) });
+      const inst = r.Instances?.Instance?.[0];
+      if (!inst) die(`instance ${id} not found`);
+      console.log(JSON.stringify({
+        instanceId: inst.InstanceId,
+        status: inst.Status,
+        imageId: inst.ImageId,
+        creationTime: inst.CreationTime,
+        instanceType: inst.InstanceType,
+        hostName: inst.HostName ?? null,
+        publicIpAddress: inst.PublicIpAddress?.IpAddress ?? null,
+      }, null, 2));
+    } else {
+      die("describe kind must be image|instance");
+    }
   } else if (cmd === "cp-reg") {
     const [cpUrl, token, revisionFile] = rest;
-    if (!cpUrl || !token || !revisionFile) die("usage: cp-reg <cpUrl> <adminToken> <revision.json>");
+    if (!cpUrl || !token || !revisionFile) die("usage: cp-reg <cpUrl> <adminToken> <revision.json> [--allow-existing]");
     const revision = JSON.parse(readFileSync(revisionFile, "utf8"));
+    // I001 R2 (review #74 P1-2): a revision_id must be UNIQUE in the CP
+    // registry. The dev-composition registry appends on every POST, so the
+    // driver refuses to register an id that is already present instead of
+    // silently creating a duplicate record.
+    const pre = await fetch(`${cpUrl.replace(/\/+$/, "")}/v1/node-images`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    if (!pre.ok) die(`CP pre-flight list failed: HTTP ${pre.status}`);
+    const preBody = await pre.json();
+    const existing = (preBody.revisions ?? []).filter((r) => r.revision_id === revision.revision_id);
+    if (existing.length > 0 && !rest.includes("--allow-existing")) {
+      die(`CP registry already holds ${existing.length} record(s) for revision_id ${revision.revision_id} — refusing to duplicate (use a fresh revision id)`);
+    }
     const reg = await fetch(`${cpUrl.replace(/\/+$/, "")}/v1/node-images/register`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
@@ -185,6 +276,8 @@ async function main() {
     });
     const listBody = await list.json();
     if (!list.ok) die(`CP list failed: HTTP ${list.status}`);
+    const finalRev = (listBody.revisions ?? []).filter((r) => r.revision_id === revision.revision_id);
+    if (finalRev.length !== 1) die(`CP registry shows ${finalRev.length} records for revision_id ${revision.revision_id} — expected exactly 1`);
     console.log(JSON.stringify({ registered: regBody, registry: listBody }, null, 2));
   } else if (cmd === "boot") {
     const [region, imageId] = rest;
@@ -356,7 +449,7 @@ async function main() {
     }
     console.log(JSON.stringify({ ok: true, steps }));
   } else {
-    die("unknown command — upload | import | wait-image | cp-reg | boot | wait-instance | cleanup");
+    die("unknown command — upload | oss-digest | import | wait-image | describe | cp-reg | boot | wait-instance | sg-id | state | cleanup");
   }
 }
 

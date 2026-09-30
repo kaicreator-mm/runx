@@ -11,9 +11,12 @@ fail() { echo "I001 static test: $1" >&2; exit 1; }
 
 bash -n "$ROOT/scripts/inject-alpine-local.sh"
 sh -n "$ROOT/scripts/image/verify-sha512-sidecar.sh"
+sh -n "$ROOT/scripts/image/verify-publisher-signature.sh"
 sh -n "$ROOT/scripts/image/validate-ssh-pubkeys.sh"
 node --check "$ROOT/scripts/image/validate-worker-manifest.mjs"
 node --check "$ROOT/scripts/image/seal-worker-manifest.mjs"
+node --check "$ROOT/scripts/image/aliyun-nodeimage-smoke.mjs"
+node --check "$ROOT/scripts/image/cp-dev-server.mjs"
 
 # --- checksum sidecar helper ---------------------------------------------------
 printf 'trusted bytes\n' > "$TMP/artifact"
@@ -25,15 +28,58 @@ if "$ROOT/scripts/image/verify-sha512-sidecar.sh" "$TMP/artifact" "$TMP/artifact
   fail "checksum mismatch was accepted"
 fi
 
-# --- P1-2: pinned official base trust root is committed and enforced -----------
+# --- P1-1 (R2): publisher-authenticated base trust root -------------------------
 grep -q '^BASE_TRUSTED_SHA512="[0-9a-f]\{128\}"$' "$ROOT/scripts/inject-alpine-local.sh" \
   || fail "pinned official Alpine SHA512 constant missing"
+grep -q '^BASE_RELEASE_KEY_FPR="[0-9A-F]\{40\}"$' "$ROOT/scripts/inject-alpine-local.sh" \
+  || fail "pinned publisher key fingerprint constant missing"
+grep -q 'BASE_RELEASE_KEY_FILE="scripts/image/trust/alpine-cloud-release-key.asc"' "$ROOT/scripts/inject-alpine-local.sh" \
+  || fail "publisher key file pin missing"
+[ -f "$ROOT/scripts/image/trust/alpine-cloud-release-key.asc" ] \
+  || fail "committed publisher key file missing"
+grep -q 'verify-publisher-signature.sh' "$ROOT/scripts/inject-alpine-local.sh" \
+  || fail "build script does not invoke the publisher-signature gate"
 grep -q 'ACTUAL_BASE_SHA512=\$(sha512sum "\$BASE"' "$ROOT/scripts/inject-alpine-local.sh" \
   || fail "unconditional base SHA512 verification missing"
 grep -q '\[ "\$ACTUAL_BASE_SHA512" = "\$BASE_TRUSTED_SHA512" \] ||' "$ROOT/scripts/inject-alpine-local.sh" \
   || fail "pre-mutation trust-root mismatch gate missing"
 grep -q 'git -C "\$REPO_ROOT" status --porcelain' "$ROOT/scripts/inject-alpine-local.sh" \
   || fail "clean-checkout assertion missing (uncommitted patches must not masquerade as exact HEAD)"
+
+# the committed publisher key must carry exactly the pinned fingerprint
+if command -v gpg >/dev/null 2>&1; then
+  PINNED_FPR=$(grep '^BASE_RELEASE_KEY_FPR="' "$ROOT/scripts/inject-alpine-local.sh" | cut -d'"' -f2)
+  KEY_FPR=$(gpg --batch --show-keys --with-colons "$ROOT/scripts/image/trust/alpine-cloud-release-key.asc" 2>/dev/null \
+    | awk -F: '/^fpr/ { print $10; exit }')
+  [ "$KEY_FPR" = "$PINNED_FPR" ] || fail "committed publisher key fingerprint ($KEY_FPR) != pinned ($PINNED_FPR)"
+else
+  fail "gpg is required to verify the committed publisher key fingerprint"
+fi
+
+# hermetic positive/negative test of the signature gate with a throwaway key
+if command -v gpg >/dev/null 2>&1; then
+  GPGHOME_T="$TMP/gnupg-test"
+  mkdir -p "$GPGHOME_T" && chmod 700 "$GPGHOME_T"
+  GNUPGHOME="$GPGHOME_T" gpg --batch --passphrase '' --quick-gen-key "I001 Static Test Signer <static@test.local>" rsa2048 sign never >/dev/null 2>&1 \
+    || fail "cannot generate throwaway test key"
+  TEST_FPR=$(GNUPGHOME="$GPGHOME_T" gpg --batch --list-keys --with-colons 2>/dev/null | awk -F: '/^fpr/ { print $10; exit }')
+  GNUPGHOME="$GPGHOME_T" gpg --batch --yes --output "$TMP/test-key.asc" --armor --export "$TEST_FPR" >/dev/null 2>&1
+  printf 'hermetic artifact bytes\n' > "$TMP/test-artifact"
+  GNUPGHOME="$GPGHOME_T" gpg --batch --passphrase '' --yes --detach-sign --armor --output "$TMP/test-artifact.asc" "$TMP/test-artifact" >/dev/null 2>&1
+  # good signature + correct pinned fingerprint → accept
+  "$ROOT/scripts/image/verify-publisher-signature.sh" "$TMP/test-artifact" "$TMP/test-artifact.asc" "$TMP/test-key.asc" "$TEST_FPR" >/dev/null 2>&1 \
+    || fail "publisher-signature gate rejected a good signature"
+  # tampered artifact → reject
+  printf 'tampered bytes\n' > "$TMP/test-artifact-bad"
+  "$ROOT/scripts/image/verify-publisher-signature.sh" "$TMP/test-artifact-bad" "$TMP/test-artifact.asc" "$TMP/test-key.asc" "$TEST_FPR" >/dev/null 2>&1 \
+    && fail "publisher-signature gate accepted tampered artifact bytes"
+  # wrong pinned fingerprint → reject
+  WRONG_FPR="0000000000000000000000000000000000000000"
+  "$ROOT/scripts/image/verify-publisher-signature.sh" "$TMP/test-artifact" "$TMP/test-artifact.asc" "$TMP/test-key.asc" "$WRONG_FPR" >/dev/null 2>&1 \
+    && fail "publisher-signature gate accepted a key whose fingerprint is not pinned"
+else
+  fail "gpg is required for the hermetic publisher-signature tests"
+fi
 
 # --- P1-3: pnpm enters the image only via the verified pinned tarball ----------
 grep -q '^PNPM_SHA256="[0-9a-f]\{64\}"$' "$ROOT/scripts/inject-alpine-local.sh" \
@@ -161,8 +207,17 @@ cat > "$TMP/manifest-build.json" <<'JSON'
     "trusted_sha512": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     "checksum_source": "https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/cloud/nocloud_alpine-3.21.0-x86_64-uefi-cloudinit-r0.qcow2.sha512",
     "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-    "trust_model": "pinned_official_sha512_verified_before_mutation",
-    "transport": {"source_url": "https://mirrors.example/alpine/base.qcow2", "mirror": true, "sidecar_status": "official_unreachable_pinned_root_enforced"}
+    "trust_model": "publisher_signed_sha512_verified_before_mutation",
+    "publisher_verification": {
+      "publisher": "Alpine Linux cloud images (alpinelinux.org)",
+      "key_fingerprint": "F26ADFADBAE702EF7AF637459DA7EF23BFFCDF22",
+      "key_file": "scripts/image/trust/alpine-cloud-release-key.asc",
+      "key_file_sha256": "1c326476c40944a5e55e1bf824f6e7cf7b3dbcb83f6b147d5104e53523aa7947",
+      "signature_url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/cloud/nocloud_alpine-3.21.0-x86_64-uefi-cloudinit-r0.qcow2.asc",
+      "signature_verified": true,
+      "method": "gpgv-detached-openpgp-over-artifact-bytes"
+    },
+    "transport": {"source_url": "https://mirrors.example/alpine/base.qcow2", "mirror": true, "sidecar_status": "publisher_signature_verified"}
   },
   "inputs": {
     "disk_gib": 3,
@@ -207,7 +262,7 @@ import json, sys
 tmp = sys.argv[1]
 m = json.load(open(f"{tmp}/manifest-build.json"))
 m["provider_import"] = {"status":"bound","provider":"aliyun","region":"ap-southeast-1","provider_image_id":"m-test","node_image_revision_id":"smoke-only","instance_id":"i-test"}
-m["sealed_at"] = "2026-09-30T00:00:00Z"
+m["sealed_at"] = "2026-09-30T00:06:00Z"
 m["build_manifest_sha256"] = "f" * 64
 m["validation"]["boot_smoke_ref"] = "pr-test-comment"
 json.dump(m, open(f"{tmp}/manifest-smokeonly.json", "w"))
@@ -216,17 +271,24 @@ if node "$ROOT/scripts/image/validate-worker-manifest.mjs" "$TMP/manifest-smokeo
   fail "smoke-only placeholder NodeImage id was accepted by the strict bound gate"
 fi
 
-# fully bound fixture passes the strict gate
+# fully bound fixture passes the strict gate (primary-record chronology)
 python3 - "$TMP" <<'PY'
 import json, sys
 tmp = sys.argv[1]
 m = json.load(open(f"{tmp}/manifest-build.json"))
-m["sealed_at"] = "2026-09-30T00:00:00Z"
+m["sealed_at"] = "2026-09-30T00:06:00Z"
 m["build_manifest_sha256"] = "f" * 64
-m["provider_import"] = {"status":"bound","provider":"aliyun","region":"ap-southeast-1","provider_image_id":"m-a1b2c3d4e5f6","node_image_revision_id":"ni-aliyun-20260930-a1b2c3","instance_id":"i-a1b2c3d4e5f6"}
+m["provider_import"] = {
+    "status": "bound", "provider": "aliyun", "region": "ap-southeast-1",
+    "provider_image_id": "m-a1b2c3d4e5f6", "node_image_revision_id": "ni-aliyun-20260930-a1b2c3",
+    "instance_id": "i-a1b2c3d4e5f6",
+    "image_created_at": "2026-09-30T00:02:00Z",
+    "instance_created_at": "2026-09-30T00:04:00Z",
+    "oss": {"bucket": "b", "object_key": "k", "object_bytes": 123, "object_sha256": m["output"]["sha256"], "verified_at": "2026-09-30T00:01:00Z"},
+}
 m["node_image_revision"] = {
     "revision_id": "ni-aliyun-20260930-a1b2c3",
-    "created_at": "2026-09-30T00:00:00Z",
+    "created_at": "2026-09-30T00:03:00Z",
     "build_source": "i001:111ba81e9a62cdf1347888fe8ce8ccab901350d7",
     "kernel": "6.12.3-0-virt",
     "container_runtime": "none",
@@ -238,10 +300,47 @@ m["node_image_revision"] = {
     "notes": "I001 sealed static fixture",
 }
 m["validation"]["boot_smoke_ref"] = "pr-test-comment"
+m["validation"]["guest_validated_at"] = "2026-09-30T00:05:00Z"
 json.dump(m, open(f"{tmp}/manifest-sealed.json", "w"))
 PY
 node "$ROOT/scripts/image/validate-worker-manifest.mjs" "$TMP/manifest-sealed.json" >/dev/null \
   || fail "valid bound manifest rejected by strict gate"
+
+# negative (R2): sealed_at predating the CP revision creation — the exact R1 defect
+python3 - "$TMP" <<'PY'
+import json, sys
+tmp = sys.argv[1]
+m = json.load(open(f"{tmp}/manifest-sealed.json"))
+m["sealed_at"] = "2026-09-30T00:00:30Z"  # before node_image_revision.created_at 00:03
+json.dump(m, open(f"{tmp}/manifest-chrono-seal.json", "w"))
+PY
+if node "$ROOT/scripts/image/validate-worker-manifest.mjs" "$TMP/manifest-chrono-seal.json" >/dev/null 2>&1; then
+  fail "sealed_at predating revision created_at was accepted (chronology gate missing)"
+fi
+
+# negative (R2): guest validation predating instance creation — the exact R1 defect
+python3 - "$TMP" <<'PY'
+import json, sys
+tmp = sys.argv[1]
+m = json.load(open(f"{tmp}/manifest-sealed.json"))
+m["validation"]["guest_validated_at"] = "2026-09-30T00:03:30Z"  # before instance_created_at 00:04
+json.dump(m, open(f"{tmp}/manifest-chrono-guest.json", "w"))
+PY
+if node "$ROOT/scripts/image/validate-worker-manifest.mjs" "$TMP/manifest-chrono-guest.json" >/dev/null 2>&1; then
+  fail "guest_validated_at predating instance_created_at was accepted (chronology gate missing)"
+fi
+
+# negative (R2): OSS object digest that does not bind the output bytes
+python3 - "$TMP" <<'PY'
+import json, sys
+tmp = sys.argv[1]
+m = json.load(open(f"{tmp}/manifest-sealed.json"))
+m["provider_import"]["oss"]["object_sha256"] = "9" * 64
+json.dump(m, open(f"{tmp}/manifest-oss-mismatch.json", "w"))
+PY
+if node "$ROOT/scripts/image/validate-worker-manifest.mjs" "$TMP/manifest-oss-mismatch.json" >/dev/null 2>&1; then
+  fail "OSS object digest not binding the output bytes was accepted"
+fi
 
 # negative: revision digest not binding the output bytes
 python3 - "$TMP" <<'PY'
@@ -325,7 +424,7 @@ m = json.load(open(f"{tmp}/manifest-build.json"))
 # a revision that does NOT match the manifest output digest
 json.dump({
     "revision_id": "ni-aliyun-20260930-zzzzzz",
-    "created_at": "2026-09-30T00:00:00Z",
+    "created_at": "2026-09-30T00:03:00Z",
     "build_source": "i001:111ba81e9a62cdf1347888fe8ce8ccab901350d7",
     "images": [{"provider": "aliyun", "region": "ap-southeast-1", "image_id": "m-a1b2c3d4e5f6"}],
     "digest": "0" * 64,
@@ -333,26 +432,54 @@ json.dump({
 # a revision whose images[] does not contain the provider image
 json.dump({
     "revision_id": "ni-aliyun-20260930-yyyyyy",
-    "created_at": "2026-09-30T00:00:00Z",
+    "created_at": "2026-09-30T00:03:00Z",
     "build_source": "i001:111ba81e9a62cdf1347888fe8ce8ccab901350d7",
     "images": [{"provider": "aliyun", "region": "ap-southeast-1", "image_id": "m-other"}],
     "digest": m["output"]["sha256"],
 }, open(f"{tmp}/revision-bad-image.json", "w"))
 PY
+SEAL_ARGS="--provider aliyun --region ap-southeast-1 --provider-image-id m-a1b2c3d4e5f6 \
+  --instance-id i-a1b2c3d4e5f6 --oss-bucket b --oss-key k --oss-bytes 123 \
+  --oss-verified-at 2026-09-30T00:01:00Z --image-created-at 2026-09-30T00:02:00Z \
+  --instance-created-at 2026-09-30T00:04:00Z --guest-validated-at 2026-09-30T00:05:00Z \
+  --oss-sha256 $(python3 -c "import json;print(json.load(open('$TMP/manifest-build.json'))['output']['sha256'])")"
 if node "$ROOT/scripts/image/seal-worker-manifest.mjs" "$TMP/manifest-build.json" \
      --provider aliyun --region ap-southeast-1 --provider-image-id m-a1b2c3d4e5f6 \
      --instance-id i-a1b2c3d4e5f6 --revision "$TMP/revision-bad-digest.json" \
-     --boot-evidence-ref pr-test --out "$TMP/should-not-exist.json" >/dev/null 2>&1; then
+     $SEAL_ARGS --boot-evidence-ref pr-test --out "$TMP/should-not-exist.json" >/dev/null 2>&1; then
   fail "sealer accepted a revision whose digest does not bind the output bytes"
 fi
 [ ! -e "$TMP/should-not-exist.json" ] || fail "sealer wrote output despite rejecting the binding"
 if node "$ROOT/scripts/image/seal-worker-manifest.mjs" "$TMP/manifest-build.json" \
      --provider aliyun --region ap-southeast-1 --provider-image-id m-a1b2c3d4e5f6 \
      --instance-id i-a1b2c3d4e5f6 --revision "$TMP/revision-bad-image.json" \
-     --boot-evidence-ref pr-test --out "$TMP/should-not-exist2.json" >/dev/null 2>&1; then
+     $SEAL_ARGS --boot-evidence-ref pr-test --out "$TMP/should-not-exist2.json" >/dev/null 2>&1; then
   fail "sealer accepted a revision not containing the provider image"
 fi
 [ ! -e "$TMP/should-not-exist2.json" ] || fail "sealer wrote output despite rejecting the binding"
+
+# negative (R2): sealer must reject an OSS digest that does not bind the output
+if node "$ROOT/scripts/image/seal-worker-manifest.mjs" "$TMP/manifest-build.json" \
+     --provider aliyun --region ap-southeast-1 --provider-image-id m-a1b2c3d4e5f6 \
+     --instance-id i-a1b2c3d4e5f6 --revision "$TMP/revision-ok.json" \
+     $SEAL_ARGS --oss-sha256 8888888888888888888888888888888888888888888888888888888888888888 \
+     --boot-evidence-ref pr-test --out "$TMP/should-not-exist3.json" >/dev/null 2>&1; then
+  fail "sealer accepted an OSS object digest that does not bind the output bytes"
+fi
+[ ! -e "$TMP/should-not-exist3.json" ] || fail "sealer wrote output despite the OSS digest mismatch"
+
+# negative (R2): sealer must reject a chronology that predates the revision
+if node "$ROOT/scripts/image/seal-worker-manifest.mjs" "$TMP/manifest-build.json" \
+     --provider aliyun --region ap-southeast-1 --provider-image-id m-a1b2c3d4e5f6 \
+     --instance-id i-a1b2c3d4e5f6 --revision "$TMP/revision-ok.json" \
+     --oss-sha256 "$(python3 -c "import json;print(json.load(open('$TMP/manifest-build.json'))['output']['sha256'])")" \
+     --oss-bucket b --oss-key k --oss-bytes 123 \
+     --oss-verified-at 2026-09-30T00:05:30Z --image-created-at 2026-09-30T00:06:00Z \
+     --instance-created-at 2026-09-30T00:06:30Z --guest-validated-at 2026-09-30T00:07:00Z \
+     --boot-evidence-ref pr-test --out "$TMP/should-not-exist4.json" >/dev/null 2>&1; then
+  fail "sealer accepted oss-verified/image times that postdate the revision created_at"
+fi
+[ ! -e "$TMP/should-not-exist4.json" ] || fail "sealer wrote output despite the chronology violation"
 
 # sealer happy path produces a manifest that passes the strict bound gate
 python3 - "$TMP" <<'PY'
@@ -361,7 +488,7 @@ tmp = sys.argv[1]
 m = json.load(open(f"{tmp}/manifest-build.json"))
 json.dump({
     "revision_id": "ni-aliyun-20260930-a1b2c3",
-    "created_at": "2026-09-30T00:00:00Z",
+    "created_at": "2026-09-30T00:03:00Z",
     "build_source": "i001:111ba81e9a62cdf1347888fe8ce8ccab901350d7",
     "kernel": "6.12.3-0-virt",
     "container_runtime": "none",
@@ -376,7 +503,7 @@ PY
 node "$ROOT/scripts/image/seal-worker-manifest.mjs" "$TMP/manifest-build.json" \
   --provider aliyun --region ap-southeast-1 --provider-image-id m-a1b2c3d4e5f6 \
   --instance-id i-a1b2c3d4e5f6 --revision "$TMP/revision-ok.json" \
-  --boot-evidence-ref pr-test --out "$TMP/manifest-sealed-by-sealer.json" >/dev/null \
+  $SEAL_ARGS --boot-evidence-ref pr-test --out "$TMP/manifest-sealed-by-sealer.json" >/dev/null \
   || fail "sealer rejected a consistent binding"
 node "$ROOT/scripts/image/validate-worker-manifest.mjs" "$TMP/manifest-sealed-by-sealer.json" >/dev/null \
   || fail "sealer output failed the strict bound gate"

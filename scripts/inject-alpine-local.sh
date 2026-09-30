@@ -38,13 +38,21 @@ BASE_NAME="nocloud_alpine-3.21.0-x86_64-uefi-cloudinit-r0.qcow2"
 BASE_VERSION="3.21.0-x86_64-uefi-cloudinit-r0"
 BASE_URL="https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/cloud/${BASE_NAME}"
 BASE_SHA512_URL="${BASE_URL}.sha512"
-# Official Alpine SHA512 of the exact base artifact above. This pinned constant
-# is the trust root and was authenticated independently of any single mirror:
-# the official sidecar value was cross-confirmed byte-identical by six
-# independent mirror operators (TUNA, Aliyun, USTC, NJU, BFSU, SJTUG) on
-# 2026-09-30 because dl-cdn.alpinelinux.org is unreachable from the authorized
-# build host. Transport below may be a mirror, but bytes must match this value.
+# Official Alpine SHA512 of the exact base artifact above. The pinned constant
+# is PUBLISHER-AUTHENTICATED (I001 R2, repairing review #74 P1-1): the Alpine
+# cloud-images release key committed at scripts/image/trust/ verifies the
+# detached OpenPGP signature over the base bytes before any mutation, so mirror
+# transport can never redefine trust.
 BASE_TRUSTED_SHA512="260cce52be3b9b190685f8445e390f1f30f45ed8ad5b6a49af07894807c2206947e0f8526c65f5d6abe3411adf5968b0b5bb1eef4fb52749f71b675bb5fd0c37"
+# Publisher key chain (I001 R2): the official Alpine cloud-images signing key.
+# Key bytes were obtained from the publisher's own website
+# https://www.alpinelinux.org/keys/tomalok.asc (TLS/WebPKI authenticated
+# publisher channel); the official cloud page prints this exact fingerprint
+# (F26A DFAD BAE7 02EF 7AF6 3745 9DA7 EF23 BFFC DF22), independently
+# cross-confirmed off-network. The build fail-closes unless this key's
+# detached signature verifies over the fetched base bytes.
+BASE_RELEASE_KEY_FPR="F26ADFADBAE702EF7AF637459DA7EF23BFFCDF22"
+BASE_RELEASE_KEY_FILE="scripts/image/trust/alpine-cloud-release-key.asc"
 # Transport for the base bytes: official CDN by default. BASE_SOURCE_URL may
 # point at a mirror when dl-cdn is unreachable; a mirror never redefines trust
 # because the pinned SHA512 above is verified unconditionally before mutation.
@@ -121,20 +129,27 @@ losetup -D 2>/dev/null || true
 
 command -v qemu-img >/dev/null 2>&1 || apt-get install -y -qq qemu-utils gdisk parted e2fsprogs rsync curl >/dev/null
 command -v python3 >/dev/null 2>&1 || apt-get install -y -qq python3 >/dev/null
+command -v gpgv >/dev/null 2>&1 || apt-get install -y -qq gnupg >/dev/null
+command -v gpg >/dev/null 2>&1 || { echo "I001: gnupg (gpg/gpgv) is required for publisher-signature verification" >&2; exit 2; }
 command -v sha256sum >/dev/null 2>&1 || { echo "I001: sha256sum is required" >&2; exit 2; }
 command -v sha512sum >/dev/null 2>&1 || { echo "I001: sha512sum is required" >&2; exit 2; }
 
-# Trust gate 1: the base bytes are authenticated against the pinned official
-# SHA512 (BASE_TRUSTED_SHA512) BEFORE any mutation, regardless of transport or
-# whether the artifact was already staged — a mirror or a cached copy can never
-# redefine trust. The official sidecar is additionally fetched when reachable
-# and must then agree with the pinned root (secondary corroboration).
+# Trust gate 1 (I001 R2): PUBLISHER-AUTHENTICATED base verification. The
+# committed Alpine cloud-images publisher key (fingerprint pinned above) must
+# verify the detached OpenPGP signature over the exact fetched base bytes
+# BEFORE any mutation, regardless of transport or staging. Only then is the
+# pinned SHA512 checked against those signature-verified bytes; the release
+# sidecar is fetched when reachable and must then agree (corroboration only).
 if [ ! -f "$BASE" ]; then
-  curl -fsSL -o "$BASE" "$BASE_SOURCE_URL"
+  curl -fsSL --retry 3 --retry-delay 5 -o "$BASE" "$BASE_SOURCE_URL"
 fi
+BASE_ASC=/build/${BASE_NAME}.asc
+curl -fsSL --retry 3 --retry-delay 5 -o "$BASE_ASC" "${BASE_SOURCE_URL}.asc"
+BASE_RELEASE_KEY_SHA256=$(sha256sum "$REPO_ROOT/$BASE_RELEASE_KEY_FILE" | awk '{print $1}')
+"$REPO_ROOT/scripts/image/verify-publisher-signature.sh" "$BASE" "$BASE_ASC" "$REPO_ROOT/$BASE_RELEASE_KEY_FILE" "$BASE_RELEASE_KEY_FPR"
 ACTUAL_BASE_SHA512=$(sha512sum "$BASE" | awk '{print $1}')
 [ "$ACTUAL_BASE_SHA512" = "$BASE_TRUSTED_SHA512" ] || {
-  echo "I001: Alpine base SHA512 mismatch vs pinned official trust root" >&2
+  echo "I001: publisher-signed base bytes do not hash to the pinned SHA512" >&2
   echo "  expected (pinned): $BASE_TRUSTED_SHA512" >&2
   echo "  actual:            $ACTUAL_BASE_SHA512" >&2
   exit 1
@@ -142,20 +157,16 @@ ACTUAL_BASE_SHA512=$(sha512sum "$BASE" | awk '{print $1}')
 BASE_SHA256=$(sha256sum "$BASE" | awk '{print $1}')
 BASE_TRANSPORT_MIRROR=false
 [ "$BASE_SOURCE_URL" = "$BASE_URL" ] || BASE_TRANSPORT_MIRROR=true
-BASE_SIDECAR_STATUS=official_verified
-if curl -fsSL -m 60 -o "$BASE_SHA512_FILE" "$BASE_SHA512_URL" 2>/dev/null; then
+BASE_SIDECAR_STATUS=publisher_signature_verified
+if curl -fsSL -m 60 -o "$BASE_SHA512_FILE" "${BASE_SOURCE_URL}.sha512" 2>/dev/null; then
   SIDECAR_VALUE=$("$REPO_ROOT/scripts/image/verify-sha512-sidecar.sh" "$BASE" "$BASE_SHA512_FILE")
   [ "$SIDECAR_VALUE" = "$BASE_TRUSTED_SHA512" ] || {
-    echo "I001: official sidecar disagrees with pinned trust root" >&2
+    echo "I001: release sidecar disagrees with the publisher-signed pinned root" >&2
     exit 1
   }
-else
-  # Official CDN unreachable (disclosed transport deviation): the pinned,
-  # independently authenticated constant above remains the enforced trust root.
-  BASE_SIDECAR_STATUS=official_unreachable_pinned_root_enforced
-  echo "I001: official sidecar fetch failed; pinned official SHA512 remains the enforced trust root" >&2
+  BASE_SIDECAR_STATUS=publisher_signature_verified_sidecar_agrees
 fi
-echo "I001: verified Alpine base SHA512=${BASE_TRUSTED_SHA512} (transport=${BASE_SOURCE_URL})"
+echo "I001: verified Alpine base under publisher signature (key FPR ${BASE_RELEASE_KEY_FPR}, transport=${BASE_SOURCE_URL})"
 
 # Trust gate 2: every external tool binary/archive is downloaded and verified
 # on the build host before it can be copied into the guest.
@@ -169,7 +180,19 @@ download_verified_sha256() {
     ''|*[!0-9a-f]*) echo "I001: invalid pinned SHA256 for $name" >&2; exit 2 ;;
   esac
   [ "${#expected}" -eq 64 ] || { echo "I001: invalid pinned SHA256 length for $name" >&2; exit 2; }
-  curl -fsSL -o "$out" "$url"
+  # Bounded transport retry (3 attempts): CDN/mirror connections on this
+  # build host intermittently EOF mid-transfer. No fallback URL is ever used
+  # and the SHA256 gate below is unconditional, so retries cannot weaken
+  # input authentication.
+  local attempt rc
+  for attempt in 1 2 3; do
+    rc=0
+    curl -fsSL --retry 3 --retry-delay 5 -o "$out" "$url" || rc=$?
+    [ "$rc" -eq 0 ] && break
+    echo "I001: $name download failed (attempt $attempt, curl rc=$rc) — retrying" >&2
+    sleep 5
+  done
+  [ "$rc" -eq 0 ] || { echo "I001: $name download failed after retries" >&2; exit 1; }
   local actual
   actual=$(sha256sum "$out" | awk '{print $1}')
   [ "$actual" = "$expected" ] || {
@@ -239,8 +262,23 @@ install -m 600 "$PNPM_ARCHIVE" "$MNT/tmp/i001-inputs/$PNPM_NAME"
 cat > "$MNT/tmp/inject.sh" <<'INJ'
 set -eu
 
-apk add --no-cache openrc openssh e2fsprogs curl ca-certificates tzdata \
-  git git-lfs python3 py3-pip make g++ musl-dev bash tar xz grep sed coreutils
+# Bounded apk retry: mirror connections intermittently EOF mid-package
+# ("Connection aborted" → BAD archive). apk is idempotent — re-adding completes
+# the missing package; index signatures are verified on every attempt.
+apk_try=0
+apk_rc=0
+while [ "$apk_try" -lt 3 ]; do
+  apk_try=$((apk_try + 1))
+  if apk add --no-cache openrc openssh e2fsprogs curl ca-certificates tzdata \
+      git git-lfs python3 py3-pip make g++ musl-dev bash tar xz grep sed coreutils; then
+    apk_rc=0
+    break
+  fi
+  apk_rc=$?
+  echo "I001: apk add failed (attempt $apk_try, rc=$apk_rc) — retrying" >&2
+  sleep 5
+done
+[ "$apk_rc" -eq 0 ] || { echo "I001: apk add failed after retries" >&2; exit 1; }
 rc-update add sshd default
 mkdir -p /etc/ecf-agent /root/.ssh /etc/ssh/sshd_config.d /usr/local/lib /opt/toolchain
 
@@ -398,6 +436,7 @@ export NODE_URL NODE_SHA256 NODE_CHECKSUM_SOURCE GO_URL GO_SHA256 GO_CHECKSUM_SO
 export PLUGIN_GIT_URL PLUGIN_GIT_SHA256 PLUGIN_GIT_CHECKSUM_SOURCE AGENT_URL AGENT_SHA256 AGENT_CHECKSUM_SOURCE
 export PNPM_URL PNPM_SHA256 PNPM_CHECKSUM_SOURCE
 export BASE_SOURCE_URL BASE_TRANSPORT_MIRROR BASE_SIDECAR_STATUS APK_REPOSITORIES
+export BASE_RELEASE_KEY_FPR BASE_RELEASE_KEY_FILE BASE_RELEASE_KEY_SHA256
 export BUILD_HOST_OS BUILD_HOST_ARCH QEMU_IMG_VERSION OUT OUTPUT_SHA256 OUTPUT_VIRTUAL_SIZE OUTPUT_FORMAT MANIFEST_OUT
 export PROVIDER="${PROVIDER:-}" PROVIDER_REGION="${PROVIDER_REGION:-}" PROVIDER_IMAGE_ID="${PROVIDER_IMAGE_ID:-}" NODE_IMAGE_REVISION_ID="${NODE_IMAGE_REVISION_ID:-}" BOOT_SMOKE_REF="${BOOT_SMOKE_REF:-}"
 
@@ -421,7 +460,7 @@ def artifact(name, version, url, sha256, checksum_source):
 
 m = {
     "manifest_version": "1",
-    "built_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+    "built_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "source_repo_sha": os.environ["SOURCE_REPO_SHA"],
     "build_script": {
         "path": "scripts/inject-alpine-local.sh",
@@ -433,7 +472,16 @@ m = {
         "trusted_sha512": os.environ["BASE_TRUSTED_SHA512"],
         "checksum_source": os.environ["BASE_SHA512_URL"],
         "sha256": os.environ["BASE_SHA256"],
-        "trust_model": "pinned_official_sha512_verified_before_mutation",
+        "trust_model": "publisher_signed_sha512_verified_before_mutation",
+        "publisher_verification": {
+            "publisher": "Alpine Linux cloud images (alpinelinux.org)",
+            "key_fingerprint": os.environ["BASE_RELEASE_KEY_FPR"],
+            "key_file": os.environ["BASE_RELEASE_KEY_FILE"],
+            "key_file_sha256": os.environ["BASE_RELEASE_KEY_SHA256"],
+            "signature_url": os.environ["BASE_URL"] + ".asc",
+            "signature_verified": True,
+            "method": "gpgv-detached-openpgp-over-artifact-bytes",
+        },
         "transport": {
             "source_url": os.environ["BASE_SOURCE_URL"],
             "mirror": os.environ["BASE_TRANSPORT_MIRROR"] == "true",
@@ -481,7 +529,7 @@ m = {
     },
     "validation": {
         "static_checks": [
-            "official_base_sha512_verified",
+            "publisher_signature_base_verified",
             "all_external_tool_sha256_verified",
             "generated_shell_syntax",
             "authorized_keys_structure",
