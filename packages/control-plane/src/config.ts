@@ -142,6 +142,18 @@ export function canonicalNodeImageJson(revision: NodeImageRevision): string {
 }
 
 /**
+ * Stable D002 ordering used both during construction and runtime registration.
+ * SQLite reconstruction orders the same way (`created_at DESC, revision_id ASC`),
+ * so a null-active registry cannot select a different provider image after
+ * restart merely because equal-created_at revisions were inserted differently.
+ */
+function compareNodeImageRevisions(a: NodeImageRevision, b: NodeImageRevision): number {
+  const byCreatedAt = b.created_at.localeCompare(a.created_at);
+  if (byCreatedAt !== 0) return byCreatedAt;
+  return a.revision_id.localeCompare(b.revision_id);
+}
+
+/**
  * Durable register hook (D002): commits the revision/activation to SQLite
  * BEFORE the shared in-memory registry mutates. A throw means the durable
  * write failed and the in-memory registry must stay unchanged.
@@ -156,8 +168,8 @@ export class NodeImageRegistry {
   private readonly persistence?: NodeImagePersistence;
 
   constructor(revisions: NodeImageRevision[], activeId?: string | null, persistence?: NodeImagePersistence) {
-    // Newest first; lookups are deterministic (AC5: fixed revision).
-    this.revisions = [...revisions].sort((a, b) => b.created_at.localeCompare(a.created_at));
+    // Newest first with a stable revision-id tie-break matching SQLite reopen.
+    this.revisions = [...revisions].sort(compareNodeImageRevisions);
     // D002 fail-closed: an explicit active id must reference a known revision;
     // silently ignoring it would fall back to "newest matching", which D002
     // forbids for corrupt/unknown explicit activation.
@@ -184,7 +196,7 @@ export class NodeImageRegistry {
     this.persistence?.register(revision, activate);
     if (!existing) {
       this.revisions.push(revision);
-      this.revisions.sort((a, b) => b.created_at.localeCompare(a.created_at));
+      this.revisions.sort(compareNodeImageRevisions);
     }
     if (activate) this.activeId = revision.revision_id;
   }
