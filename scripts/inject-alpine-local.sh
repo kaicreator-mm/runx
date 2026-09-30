@@ -15,22 +15,55 @@ REPO_ROOT=$(git -C "$SCRIPT_DIR/.." rev-parse --show-toplevel 2>/dev/null) || {
 }
 SOURCE_REPO_SHA=$(git -C "$REPO_ROOT" rev-parse HEAD)
 SCRIPT_SHA256=$(sha256sum "$SCRIPT_PATH" | awk '{print $1}')
+# A provenance build must be exactly reproducible from the recorded HEAD: an
+# uncommitted local patch (e.g. an on-host transport edit) must never masquerade
+# as the exact candidate SHA that the manifest and downstream cloud binding
+# claim. Transport/build deviations are committed env-var inputs instead.
+if [ -n "$(git -C "$REPO_ROOT" status --porcelain)" ]; then
+  echo "I001: build tree is not clean — commit or stash local changes before building" >&2
+  git -C "$REPO_ROOT" status --porcelain >&2
+  exit 2
+fi
 
 AGENT_VERSION="${AGENT_VERSION:-v3.18.1}"
 NODE_VERSION="${NODE_VERSION:-24.21.0}"
 GO_VERSION="${GO_VERSION:-1.26.8}"
 PLUGIN_GIT_VERSION="${PLUGIN_GIT_VERSION:-2.10.1}"
+# Matches the repo packageManager pin; installed in-guest from a SHA256-
+# verified tarball — the unverified global-install network fallback is gone.
+PNPM_VERSION="${PNPM_VERSION:-10.15.1}"
 DISK_GB="${DISK_GB:-3}"
 
 BASE_NAME="nocloud_alpine-3.21.0-x86_64-uefi-cloudinit-r0.qcow2"
 BASE_VERSION="3.21.0-x86_64-uefi-cloudinit-r0"
 BASE_URL="https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/cloud/${BASE_NAME}"
 BASE_SHA512_URL="${BASE_URL}.sha512"
+# Official Alpine SHA512 of the exact base artifact above. This pinned constant
+# is the trust root and was authenticated independently of any single mirror:
+# the official sidecar value was cross-confirmed byte-identical by six
+# independent mirror operators (TUNA, Aliyun, USTC, NJU, BFSU, SJTUG) on
+# 2026-09-30 because dl-cdn.alpinelinux.org is unreachable from the authorized
+# build host. Transport below may be a mirror, but bytes must match this value.
+BASE_TRUSTED_SHA512="260cce52be3b9b190685f8445e390f1f30f45ed8ad5b6a49af07894807c2206947e0f8526c65f5d6abe3411adf5968b0b5bb1eef4fb52749f71b675bb5fd0c37"
+# Transport for the base bytes: official CDN by default. BASE_SOURCE_URL may
+# point at a mirror when dl-cdn is unreachable; a mirror never redefines trust
+# because the pinned SHA512 above is verified unconditionally before mutation.
+BASE_SOURCE_URL="${BASE_SOURCE_URL:-$BASE_URL}"
 BASE=/build/alpine-base.qcow2
 BASE_SHA512_FILE=/build/${BASE_NAME}.sha512
 RAW=/build/disk.raw
 OUT="${OUT:-/build/ecf-alpine-local.qcow2}"
 MANIFEST_OUT="${MANIFEST_OUT:-${OUT}.manifest.json}"
+# Guest apk repositories: official dl-cdn by default. On build hosts without
+# dl-cdn reachability a mirror may be pinned here; apk always verifies the
+# repository indexes against the in-image Alpine signing keys, and the exact
+# repositories used are recorded in the build manifest.
+APK_REPOSITORIES="${APK_REPOSITORIES:-https://dl-cdn.alpinelinux.org/alpine/v3.21/main https://dl-cdn.alpinelinux.org/alpine/v3.21/community}"
+
+PNPM_NAME="pnpm-${PNPM_VERSION}.tgz"
+PNPM_URL="https://registry.npmjs.org/pnpm/-/pnpm-${PNPM_VERSION}.tgz"
+PNPM_SHA256="8c53af02ae3ec1fb0ae75377f8d4d6217c2d7cbe6f03c16350cabf7493de6eff"
+PNPM_CHECKSUM_SOURCE="https://registry.npmjs.org/pnpm/${PNPM_VERSION} dist.shasum 8e9a3dab77f9a4336289d2488d2d31f69e88ebea (cross-confirmed by registry.npmmirror.com)"
 
 NODE_NAME="node-v${NODE_VERSION}-linux-x64-musl.tar.xz"
 NODE_URL="https://nodejs.org/dist/v${NODE_VERSION}/${NODE_NAME}"
@@ -69,31 +102,12 @@ else
   SSH_PUBKEYS=$DEFAULT_SSH_PUBKEYS
 fi
 
-validate_public_keys() {
-  local count=0 line key_type key_blob rest
-  while IFS= read -r line || [ -n "$line" ]; do
-    line=${line%$'\r'}
-    [ -n "$line" ] || continue
-    case "$line" in
-      *"PRIVATE KEY"*) echo "I001: private-key material is forbidden" >&2; return 1 ;;
-    esac
-    key_type=${line%% *}
-    rest=${line#* }
-    [ "$rest" != "$line" ] || { echo "I001: malformed authorized_keys line" >&2; return 1; }
-    key_blob=${rest%% *}
-    case "$key_type" in
-      ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521) ;;
-      *) echo "I001: unsupported/malformed SSH public key type: $key_type" >&2; return 1 ;;
-    esac
-    printf '%s' "$key_blob" | grep -Eq '^[A-Za-z0-9+/]+={0,3}$' || {
-      echo "I001: malformed SSH public key payload" >&2
-      return 1
-    }
-    count=$((count + 1))
-  done <<< "$SSH_PUBKEYS"
-  [ "$count" -gt 0 ] || { echo "I001: at least one SSH public key is required" >&2; return 1; }
-}
-validate_public_keys
+# Structural gate: every line must parse as a real SSH public key (type token,
+# base64 blob and key length internally consistent — checked by ssh-keygen
+# itself), and private-key material is rejected. Fail closed before the key
+# bytes are allowed anywhere near the image.
+command -v ssh-keygen >/dev/null 2>&1 || { echo "I001: ssh-keygen is required for public-key validation" >&2; exit 2; }
+printf '%s\n' "$SSH_PUBKEYS" | "$REPO_ROOT/scripts/image/validate-ssh-pubkeys.sh"
 
 AUTHORIZED_KEYS_TMP=$(mktemp)
 trap 'rm -f "$AUTHORIZED_KEYS_TMP"' EXIT
@@ -110,14 +124,38 @@ command -v python3 >/dev/null 2>&1 || apt-get install -y -qq python3 >/dev/null
 command -v sha256sum >/dev/null 2>&1 || { echo "I001: sha256sum is required" >&2; exit 2; }
 command -v sha512sum >/dev/null 2>&1 || { echo "I001: sha512sum is required" >&2; exit 2; }
 
-# Trust gate 1: official Alpine SHA512 before any image mutation.
+# Trust gate 1: the base bytes are authenticated against the pinned official
+# SHA512 (BASE_TRUSTED_SHA512) BEFORE any mutation, regardless of transport or
+# whether the artifact was already staged — a mirror or a cached copy can never
+# redefine trust. The official sidecar is additionally fetched when reachable
+# and must then agree with the pinned root (secondary corroboration).
 if [ ! -f "$BASE" ]; then
-  curl -fsSL -o "$BASE" "$BASE_URL"
+  curl -fsSL -o "$BASE" "$BASE_SOURCE_URL"
 fi
-curl -fsSL -o "$BASE_SHA512_FILE" "$BASE_SHA512_URL"
-TRUSTED_BASE_SHA512=$("$REPO_ROOT/scripts/image/verify-sha512-sidecar.sh" "$BASE" "$BASE_SHA512_FILE")
+ACTUAL_BASE_SHA512=$(sha512sum "$BASE" | awk '{print $1}')
+[ "$ACTUAL_BASE_SHA512" = "$BASE_TRUSTED_SHA512" ] || {
+  echo "I001: Alpine base SHA512 mismatch vs pinned official trust root" >&2
+  echo "  expected (pinned): $BASE_TRUSTED_SHA512" >&2
+  echo "  actual:            $ACTUAL_BASE_SHA512" >&2
+  exit 1
+}
 BASE_SHA256=$(sha256sum "$BASE" | awk '{print $1}')
-echo "I001: verified Alpine base SHA512=${TRUSTED_BASE_SHA512}"
+BASE_TRANSPORT_MIRROR=false
+[ "$BASE_SOURCE_URL" = "$BASE_URL" ] || BASE_TRANSPORT_MIRROR=true
+BASE_SIDECAR_STATUS=official_verified
+if curl -fsSL -m 60 -o "$BASE_SHA512_FILE" "$BASE_SHA512_URL" 2>/dev/null; then
+  SIDECAR_VALUE=$("$REPO_ROOT/scripts/image/verify-sha512-sidecar.sh" "$BASE" "$BASE_SHA512_FILE")
+  [ "$SIDECAR_VALUE" = "$BASE_TRUSTED_SHA512" ] || {
+    echo "I001: official sidecar disagrees with pinned trust root" >&2
+    exit 1
+  }
+else
+  # Official CDN unreachable (disclosed transport deviation): the pinned,
+  # independently authenticated constant above remains the enforced trust root.
+  BASE_SIDECAR_STATUS=official_unreachable_pinned_root_enforced
+  echo "I001: official sidecar fetch failed; pinned official SHA512 remains the enforced trust root" >&2
+fi
+echo "I001: verified Alpine base SHA512=${BASE_TRUSTED_SHA512} (transport=${BASE_SOURCE_URL})"
 
 # Trust gate 2: every external tool binary/archive is downloaded and verified
 # on the build host before it can be copied into the guest.
@@ -146,11 +184,13 @@ NODE_ARCHIVE="$INPUT_DIR/$NODE_NAME"
 GO_ARCHIVE="$INPUT_DIR/$GO_NAME"
 PLUGIN_GIT_BIN="$INPUT_DIR/$PLUGIN_GIT_NAME"
 AGENT_ARCHIVE="$INPUT_DIR/$AGENT_NAME"
+PNPM_ARCHIVE="$INPUT_DIR/$PNPM_NAME"
 
 download_verified_sha256 node "$NODE_URL" "$NODE_SHA256" "$NODE_ARCHIVE"
 download_verified_sha256 go "$GO_URL" "$GO_SHA256" "$GO_ARCHIVE"
 download_verified_sha256 plugin-git "$PLUGIN_GIT_URL" "$PLUGIN_GIT_SHA256" "$PLUGIN_GIT_BIN"
 download_verified_sha256 woodpecker-agent "$AGENT_URL" "$AGENT_SHA256" "$AGENT_ARCHIVE"
+download_verified_sha256 pnpm "$PNPM_URL" "$PNPM_SHA256" "$PNPM_ARCHIVE"
 
 echo "== expand to ${DISK_GB}G =="
 rm -f "$RAW" "$OUT" "$MANIFEST_OUT"
@@ -184,12 +224,17 @@ echo "root fs: $(df -h "$MNT" | tail -1 | awk '{print $2, $4}')"
 
 echo "== inject host toolchain via chroot =="
 cp /etc/resolv.conf "$MNT/etc/resolv.conf"
+# Recorded build input (no uncommitted patch): the exact guest apk
+# repositories this build uses. Index signatures are verified in-guest by apk
+# against the Alpine signing keys baked into the base image.
+printf '%s\n' $APK_REPOSITORIES > "$MNT/etc/apk/repositories"
 for d in dev proc sys; do mount --bind /$d "$MNT/$d"; done
 install -d -m 700 "$MNT/tmp/i001-inputs"
 install -m 600 "$NODE_ARCHIVE" "$MNT/tmp/i001-inputs/$NODE_NAME"
 install -m 600 "$GO_ARCHIVE" "$MNT/tmp/i001-inputs/$GO_NAME"
 install -m 700 "$PLUGIN_GIT_BIN" "$MNT/tmp/i001-inputs/$PLUGIN_GIT_NAME"
 install -m 600 "$AGENT_ARCHIVE" "$MNT/tmp/i001-inputs/$AGENT_NAME"
+install -m 600 "$PNPM_ARCHIVE" "$MNT/tmp/i001-inputs/$PNPM_NAME"
 
 cat > "$MNT/tmp/inject.sh" <<'INJ'
 set -eu
@@ -202,7 +247,11 @@ mkdir -p /etc/ecf-agent /root/.ssh /etc/ssh/sshd_config.d /usr/local/lib /opt/to
 tar -xJf "/tmp/i001-inputs/$NODE_NAME" -C /usr/local --strip-components=1
 node -v
 npm -v
-corepack enable pnpm 2>/dev/null || npm i -g pnpm >/dev/null 2>&1
+# pnpm comes ONLY from the build-host-verified pinned tarball staged under
+# /tmp/i001-inputs. There is deliberately no corepack/npm network fallback:
+# an unpinned, unverified pnpm must never enter the image (fail closed).
+npm i -g "/tmp/i001-inputs/$PNPM_NAME"
+pnpm --version
 
 rm -rf /usr/local/go
 tar -xzf "/tmp/i001-inputs/$GO_NAME" -C /usr/local
@@ -237,16 +286,28 @@ cat > /etc/init.d/ecf-userdata <<'RC'
 description="ECF: run Aliyun instance user-data once"
 depend() { need net; after sshd; }
 start() {
+  # Fail-closed bootstrap: a metadata fetch failure or a user-data script
+  # failure MUST leave this service failed (non-zero return) and MUST NOT
+  # create the done marker, so the run stays observable and retryable. The
+  # marker is only written after fully successful execution.
   mark=/var/run/ecf-userdata.done
   [ -e "$mark" ] && return 0
   ebegin "Fetching ECF user-data"
-  ud=$(curl -fsS -m 30 http://100.100.100.200/latest/user-data) || { eend 1 "no user-data"; return 0; }
+  if ! ud=$(curl -fsS -m 30 http://100.100.100.200/latest/user-data); then
+    eend 1 "no user-data"
+    return 1
+  fi
   printf '%s' "$ud" > /var/run/ecf-userdata.sh
   chmod +x /var/run/ecf-userdata.sh
   eend 0
   ebegin "Running user-data"
-  /bin/sh /var/run/ecf-userdata.sh >/var/log/ecf-userdata.log 2>&1
-  eend $? || true
+  if /bin/sh /var/run/ecf-userdata.sh >/var/log/ecf-userdata.log 2>&1; then
+    eend 0
+  else
+    rc=$?
+    eend "$rc" "user-data failed"
+    return "$rc"
+  fi
   touch "$mark"
 }
 RC
@@ -275,7 +336,7 @@ INJ
 
 /bin/sh -n "$MNT/tmp/inject.sh"
 chroot "$MNT" /usr/bin/env \
-  NODE_NAME="$NODE_NAME" GO_NAME="$GO_NAME" PLUGIN_GIT_NAME="$PLUGIN_GIT_NAME" AGENT_NAME="$AGENT_NAME" \
+  NODE_NAME="$NODE_NAME" GO_NAME="$GO_NAME" PLUGIN_GIT_NAME="$PLUGIN_GIT_NAME" AGENT_NAME="$AGENT_NAME" PNPM_NAME="$PNPM_NAME" \
   /bin/sh /tmp/inject.sh
 rm -f "$MNT/tmp/inject.sh"
 
@@ -298,6 +359,7 @@ for svc in sshd ecf-userdata ecf-woodpecker-agent; do
     { echo "I001: OpenRC service not enabled: $svc" >&2; exit 1; }
 done
 chroot "$MNT" node --version | grep -qx "v${NODE_VERSION}" || { echo "I001: Node version mismatch" >&2; exit 1; }
+chroot "$MNT" pnpm --version | grep -qx "$PNPM_VERSION" || { echo "I001: pnpm version mismatch" >&2; exit 1; }
 chroot "$MNT" /usr/local/go/bin/go version | grep -q "go${GO_VERSION}" || { echo "I001: Go version mismatch" >&2; exit 1; }
 chroot "$MNT" /usr/local/bin/woodpecker-agent --version | grep -q "${AGENT_VERSION#v}" || { echo "I001: Woodpecker agent version mismatch" >&2; exit 1; }
 [ -x "$MNT/usr/local/bin/plugin-git" ] || { echo "I001: plugin-git missing" >&2; exit 1; }
@@ -330,10 +392,12 @@ QEMU_IMG_VERSION=$(qemu-img --version | head -1)
 BUILD_HOST_OS=$(. /etc/os-release 2>/dev/null && printf '%s %s' "${ID:-unknown}" "${VERSION_ID:-unknown}" || printf unknown)
 BUILD_HOST_ARCH=$(uname -m)
 
-export SOURCE_REPO_SHA SCRIPT_PATH SCRIPT_SHA256 BASE_URL BASE_VERSION BASE_SHA512_URL TRUSTED_BASE_SHA512 BASE_SHA256
-export DISK_GB AGENT_VERSION NODE_VERSION GO_VERSION PLUGIN_GIT_VERSION PUBLIC_KEY_INPUT_DIGEST
+export SOURCE_REPO_SHA SCRIPT_PATH SCRIPT_SHA256 BASE_URL BASE_VERSION BASE_SHA512_URL BASE_TRUSTED_SHA512 BASE_SHA256
+export DISK_GB AGENT_VERSION NODE_VERSION GO_VERSION PLUGIN_GIT_VERSION PNPM_VERSION PUBLIC_KEY_INPUT_DIGEST
 export NODE_URL NODE_SHA256 NODE_CHECKSUM_SOURCE GO_URL GO_SHA256 GO_CHECKSUM_SOURCE
 export PLUGIN_GIT_URL PLUGIN_GIT_SHA256 PLUGIN_GIT_CHECKSUM_SOURCE AGENT_URL AGENT_SHA256 AGENT_CHECKSUM_SOURCE
+export PNPM_URL PNPM_SHA256 PNPM_CHECKSUM_SOURCE
+export BASE_SOURCE_URL BASE_TRANSPORT_MIRROR BASE_SIDECAR_STATUS APK_REPOSITORIES
 export BUILD_HOST_OS BUILD_HOST_ARCH QEMU_IMG_VERSION OUT OUTPUT_SHA256 OUTPUT_VIRTUAL_SIZE OUTPUT_FORMAT MANIFEST_OUT
 export PROVIDER="${PROVIDER:-}" PROVIDER_REGION="${PROVIDER_REGION:-}" PROVIDER_IMAGE_ID="${PROVIDER_IMAGE_ID:-}" NODE_IMAGE_REVISION_ID="${NODE_IMAGE_REVISION_ID:-}" BOOT_SMOKE_REF="${BOOT_SMOKE_REF:-}"
 
@@ -366,9 +430,15 @@ m = {
     "base_image": {
         "url": os.environ["BASE_URL"],
         "declared_version": os.environ["BASE_VERSION"],
-        "trusted_sha512": os.environ["TRUSTED_BASE_SHA512"],
+        "trusted_sha512": os.environ["BASE_TRUSTED_SHA512"],
         "checksum_source": os.environ["BASE_SHA512_URL"],
         "sha256": os.environ["BASE_SHA256"],
+        "trust_model": "pinned_official_sha512_verified_before_mutation",
+        "transport": {
+            "source_url": os.environ["BASE_SOURCE_URL"],
+            "mirror": os.environ["BASE_TRANSPORT_MIRROR"] == "true",
+            "sidecar_status": os.environ["BASE_SIDECAR_STATUS"],
+        },
     },
     "inputs": {
         "disk_gib": int(os.environ["DISK_GB"]),
@@ -376,12 +446,15 @@ m = {
         "node_version": os.environ["NODE_VERSION"],
         "go_version": os.environ["GO_VERSION"],
         "plugin_git_version": os.environ["PLUGIN_GIT_VERSION"],
+        "pnpm_version": os.environ["PNPM_VERSION"],
         "public_key_input_digest": os.environ["PUBLIC_KEY_INPUT_DIGEST"],
+        "alpine_apk_repositories": os.environ["APK_REPOSITORIES"].split(),
         "artifacts": [
             artifact("node", os.environ["NODE_VERSION"], os.environ["NODE_URL"], os.environ["NODE_SHA256"], os.environ["NODE_CHECKSUM_SOURCE"]),
             artifact("go", os.environ["GO_VERSION"], os.environ["GO_URL"], os.environ["GO_SHA256"], os.environ["GO_CHECKSUM_SOURCE"]),
             artifact("plugin-git", os.environ["PLUGIN_GIT_VERSION"], os.environ["PLUGIN_GIT_URL"], os.environ["PLUGIN_GIT_SHA256"], os.environ["PLUGIN_GIT_CHECKSUM_SOURCE"]),
             artifact("woodpecker-agent", os.environ["AGENT_VERSION"], os.environ["AGENT_URL"], os.environ["AGENT_SHA256"], os.environ["AGENT_CHECKSUM_SOURCE"]),
+            artifact("pnpm", os.environ["PNPM_VERSION"], os.environ["PNPM_URL"], os.environ["PNPM_SHA256"], os.environ["PNPM_CHECKSUM_SOURCE"]),
         ],
     },
     "build_host": {
@@ -395,7 +468,12 @@ m = {
         "virtual_size": int(os.environ["OUTPUT_VIRTUAL_SIZE"]),
         "format": os.environ["OUTPUT_FORMAT"],
     },
+    # The build-time manifest is intentionally PENDING: provider binding and
+    # the formal NodeImage revision only exist after import/registration. The
+    # sealed manifest (scripts/image/seal-worker-manifest.mjs) is the auditable
+    # final artifact and strict validation requires it to be BOUND.
     "provider_import": {
+        "status": "pending",
         "provider": nullable("PROVIDER"),
         "region": nullable("PROVIDER_REGION"),
         "provider_image_id": nullable("PROVIDER_IMAGE_ID"),
@@ -424,6 +502,7 @@ with open(os.environ["MANIFEST_OUT"], "w", encoding="utf-8") as f:
 PY
 
 python3 -m json.tool "$MANIFEST_OUT" >/dev/null
+node "$REPO_ROOT/scripts/image/validate-worker-manifest.mjs" "$MANIFEST_OUT" --mode build
 
 echo "QCOW2: $OUT $(du -sh "$OUT" | cut -f1) compressed, ${DISK_GB}G virtual"
 echo "SHA256: $OUTPUT_SHA256"
