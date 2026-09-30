@@ -88,7 +88,9 @@ describe("Woodpecker endpoints", () => {
     expect(oneLiner).toContain("-v /var/run/docker.sock:/var/run/docker.sock"); // agent runs steps as sibling containers
     expect(oneLiner).toContain("-e WOODPECKER_SERVER='https://wp.internal'");
     expect(oneLiner).toContain("-e WOODPECKER_AGENT_SECRET='wp-token-abc'");
-    expect(oneLiner).toContain("-e WOODPECKER_AGENT_TOKEN='wp-token-abc'");
+    // Regression (#53): WOODPECKER_AGENT_TOKEN is not an agent config source in
+    // 3.18.1 — even with the secret supplied it must never be emitted.
+    expect(oneLiner).not.toContain("WOODPECKER_AGENT_TOKEN");
     expect(oneLiner).toContain("-e WOODPECKER_HOSTNAME='wp-agent-1'");
     expect(oneLiner).toContain("-e WOODPECKER_BACKEND='sqlite'"); // bootstrap.env passthrough
     expect(oneLiner).toContain(`'woodpeckerci/woodpecker-agent:v2.11.0@${DIGEST}'`);
@@ -190,6 +192,8 @@ describe("Woodpecker endpoints", () => {
     expect(ud).toContain(`woodpeckerci/woodpecker-agent:v2.11.0@${DIGEST}`); // digest-pinned run
     expect(ud).toContain("-e WOODPECKER_SERVER='https://wp.internal'");
     expect(ud).toContain("-e WOODPECKER_AGENT_SECRET='wp-token-abc'");
+    // Regression (#53): the elastic path must not emit WOODPECKER_AGENT_TOKEN either.
+    expect(ud).not.toContain("WOODPECKER_AGENT_TOKEN");
     expect(ud).toContain("-e WOODPECKER_HOSTNAME='wp-agent-1'");
     expect(ud).toContain("-v /var/run/docker.sock:/var/run/docker.sock"); // sibling pipeline containers
     expect(ud).toContain("-e WOODPECKER_BACKEND='sqlite'"); // spec.env extras flow through
@@ -284,7 +288,7 @@ describe("Woodpecker endpoints", () => {
     const res = await h2.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: acquireReq({ idempotency_key: "wp-pip" }) });
     expect(res.statusCode).toBe(201);
     expect(res.json().via).toBe("elastic");
-    expect(h2.engine.callsOf("acquire")[0]?.spec.network.public_ip).toBe(true);
+    expect(h2.engine.callsOf("acquire")[0]?.spec?.network?.public_ip).toBe(true);
   });
 
   it("validation: unpinned digest and bad purpose are 400 (G3)", async () => {

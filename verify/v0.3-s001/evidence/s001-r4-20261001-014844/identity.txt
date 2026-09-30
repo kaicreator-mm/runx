@@ -1,0 +1,8 @@
+v26.8.1
+10.15.1
+os Windows_NT 10.0.26200 (win32 x64)
+code_sha_under_test c18725de65df111cf4a89a8b5709535e8eae3f55
+branch task/v0.3-S001-admin-bootstrap
+integration_base_version_branch version/v0.3.0 @ 322cc72 (post-D003 docs)
+d003_merge_base 43c73eeb9d6c4985367a418b3e1820b5175d55ff (accepted PR #81)
+previous_reviewed_head fa467ef9072191ff0f210ab27df2a41a966c6f93 (R3 evidence commit)

@@ -31,7 +31,7 @@
 1. **woodpecker 包**：3.8 队列形状（`pending` 可为 null/任务数组/计数 + `stats.*_count`）三态兼容解析
 2. **woodpecker 包**：`/api/agents` 无 agent 时返回 `null` 而非 `[]`
 3. **scaler**：`agentServerUrl` 分离（scaler API 地址 vs 容器内 agent 可达地址；容器里 localhost=自身）
-4. **bootstrap/CP launcher**：3.x agent 认证 env 是 `WOODPECKER_AGENT_SECRET`（gRPC token），非 2.x 的 `WOODPECKER_AGENT_TOKEN` —— 双写兼容
+4. **bootstrap/CP launcher**：3.x agent 认证 env 是 `WOODPECKER_AGENT_SECRET`（gRPC token），非 2.x 的 `WOODPECKER_AGENT_TOKEN` —— AC9 当时（2026-09）以双写兼容实现；该双写已于 2026-10 v0.3 CHORE53（#53/#71）移除，现仅注入 `WOODPECKER_AGENT_SECRET`
 5. **scaler 空闲检测重写**：`last_work`（最后工作流时间戳）+ `queue.running` 全局静默门；`last_contact` 新鲜度不是忙碌信号（健康 agent 持续轮询）；Bound 启动保护时间盒化（池式 lease 永久 Bound，超时未注册视为死重释放）
 6. **CP launcher**：docker socket 挂载（agent 以兄弟容器跑 pipeline 步骤；§16.4 边界注释）
 7. **基础设施**：woodpecker 3.x agent gRPC 端口 9000（非 REST 8000）；gitea ROOT_URL 须为容器可达地址（172.17.0.1:3000）否则 clone DNS 失败；OAuth consent 页自动授权；3.x token 端点消失 → 本地按 PostToken 算法（HS256+user.hash）自签 JWT

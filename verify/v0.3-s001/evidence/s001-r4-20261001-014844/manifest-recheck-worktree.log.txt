@@ -1,0 +1,40 @@
+manifest_recheck_for HEAD c18725de65df111cf4a89a8b5709535e8eae3f55
+method: for EVERY manifest entry, sha256 is computed over the committed
+blob bytes (git show HEAD:<path>) and compared to the manifest digest;
+no sampling - every entry of every manifest is checked individually.
+
+== verify/v0.3-s001/evidence/s001-r2-20260930-194938/SHA256SUMS (12 entries) ==
+PASS README.md 06003c7b4a8d8acc1402b9079e4e18fd5536d51de83f7aa8d9956cf6b8c82a06
+PASS identity.txt c45c8f0ad74c3511a913bbe611d4b5825ada1e711f2c66e555838b5849562a76
+PASS admin-focused.log.txt 4442acffd62b1db45deced13983cdc4f6cd7fae06a89b443a0bd523bd0b7af56
+PASS cli-focused.log.txt 50209cda2a834a6b34e30cbc27c9e17b96f6ea26b3ce640ee505f3ef4d2e31de
+PASS cli-stability-10x.log.txt 8cdd84598835d37a0b34a110e5fabc45ce91938631d65843676b8c1429122cc0
+PASS full-test.log.txt 40c1fee2c3d2d5f28c7eefa5b54826d0212f3215ef5a86482efa7da20edaa1ee
+PASS typecheck.log.txt 9339b1ffb0ac1328f9b604994a5486d604eabf5003d0deb3ac8de845b36c6749
+PASS clean-checkout/admin-focused.log.txt 8f1862f9a1bf0ec6acd923c32852db17e08ca5073b8376688a7e777962432964
+PASS clean-checkout/cli-focused.log.txt 976df41616381183371a4893da00c3e847dcf22025ac98a40e3aafbf7db69af1
+PASS clean-checkout/full-test.log.txt 8ab035ed394ee314993aeefb5ec44fa56166fda689517c5a933d6499cd8767d6
+PASS clean-checkout/identity.txt 1c2900b7fd7430440b7cd08411ca991c3b0933e1f150c26c3e4a7ed831fb0e8b
+PASS clean-checkout/typecheck.log.txt ba73c36a74214bcd7e6ca3f57474e5420a48530a140a568cf2c1ca7d32414ac7
+SUMMARY verify/v0.3-s001/evidence/s001-r2-20260930-194938/SHA256SUMS: checked=12 failed=0
+
+== verify/v0.3-s001/evidence/s001-r3-20260930-151216/SHA256SUMS (15 entries) ==
+PASS README.md ee0c8849cfa5f6f668caa091c1c75f906f6672a3484ada9504c0366e080c4e5d
+PASS admin-focused.log.txt 6c7bd8de23993ca5de44f71ccb592b8ba3b83c7c4a3b3a13b5ce132cb877eee5
+PASS clean-checkout/admin-focused.log.txt 026e786495f74c2e3ea0aa805a33fb222e93daa13e948c8c42d537f63fea2444
+PASS clean-checkout/cli-focused.log.txt cf12f1426e40193b033aa7efd1b526197e64fc5d85e142cdd64b2369222bdc8a
+PASS clean-checkout/d003-regression.log.txt 3927dcd1c5df29f23c907c2e4ceeda8e0a2634403c5cb5d8fbe84790c08ed294
+PASS clean-checkout/full-test.log.txt 8bc313e5169fb460576516575ebaedfa04ddb6a8f7f8b315be95187dd562d02f
+PASS clean-checkout/identity.txt 0a678b791f0e1bad9dae511d6a15aa3c13cfa5ea0217202f2b9568492d956324
+PASS clean-checkout/typecheck.log.txt 84fc37ef1d039a5090c25e0f1deafe5d96aaf7165fdf6c24c517a210da33c8a5
+PASS cli-focused.log.txt f418c2886d769b12376e7c7e050833cb1369524d5478c158b79bfaa86a1c9fd2
+PASS cli-stability-10x.log.txt 151918f92edc09986858d1456ebf1cc31f7f718d7d3018f38afb6df0e75a3b08
+PASS d003-regression.log.txt d9e2375481f5f611338aa226108929d374608ea8121397a85187958bf14480c6
+PASS full-test-attempt1-flake.log.txt 08ce87815906b9f4a7605a9aa455f14f5d7a9c3a631dd46defecccee7c03995f
+PASS full-test.log.txt 97d1ee98adb1e39a62df071684642268aaeed128cfd0530045077ab18718d396
+PASS identity.txt 190ae0b2cf27acb0a55d2097f7c782dc101d808b625335cd5b408bd6af4fd04f
+PASS typecheck.log.txt bcb44bdeb276e69d01d372037fd18dc89404e6a01cb80bed5fb09b9d9ba70ebe
+SUMMARY verify/v0.3-s001/evidence/s001-r3-20260930-151216/SHA256SUMS: checked=15 failed=0
+
+OVERALL_MANIFEST_RECHECK=PASS
+[exit_code=0]

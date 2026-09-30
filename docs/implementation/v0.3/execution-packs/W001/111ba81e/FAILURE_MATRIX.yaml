@@ -1,0 +1,31 @@
+task: W001
+base_sha: 111ba81e9a62cdf1347888fe8ce8ccab901350d7
+failures:
+  - failure: woodpecker_401
+    required: fail unauthorized; do not retry as transient
+  - failure: woodpecker_400_validation
+    required: fail explicitly; no retry storm
+  - failure: unknown_2xx_shape
+    required: adapter validation failure; never infer zero demand or empty agent set
+  - failure: woodpecker_5xx
+    required: bounded retry/backoff then explicit error
+  - failure: request_timeout
+    required: bounded failure; no hidden duplicate scale action
+  - failure: create_agent_unsupported
+    required: only an explicitly configured fallback is allowed
+  - failure: server_agent_created_ecf_acquire_fails
+    required: delete only the ECF-created server-side agent record
+  - failure: token_reserved_bootstrap_fails
+    required: return token only after ownership rollback is deterministic
+  - failure: duplicate_scaler_tick
+    required: preserve one ECF capacity intent; no duplicate lease/resource
+  - failure: agent_never_contacts_server
+    required: surface timeout/orphan state and make reclaim path observable
+  - failure: api_version_drift
+    required: focused adapter test fails; no silent reinterpretation
+  - failure: secret_in_fixture_or_log
+    required: security failure; remove/redact and fail validation
+stop_and_escalate:
+  - any required edit outside the W001 allowed write set
+  - any evidence that max_workflows=1 or credential authority requires an ECF core contract change
+  - any proposal to replace ECF lifecycle authority with Woodpecker autoscaling

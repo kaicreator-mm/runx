@@ -1,0 +1,163 @@
+$ 10 consecutive reruns of: pnpm --filter @ecf/cli exec vitest run test/cli.test.ts
+
+=== RUN 1 2026-09-30T15:15:48Z ===
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-s001-wt/packages/cli[39m
+
+ [32m✓[39m test/cli.test.ts [2m([22m[2m23 tests[22m[2m)[22m[33m 10033[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(5)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 1792[2mms[22m[39m
+     [33m[2m✓[22m[39m S-T09 (post-D003 rebind): a second simultaneous real admin process is refused at single-active Store admission before listen/bootstrap; an orderly restart of the same deployment still succeeds without a secret[33m 7694[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m23 passed[39m[22m[90m (23)[39m
+[2m   Start at [22m 23:15:49
+[2m   Duration [22m 12.87s[2m (tests 79%, transform 13%, import 8%)[22m
+
+[run 1 exit_code=0]
+
+=== RUN 2 2026-09-30T15:16:02Z ===
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-s001-wt/packages/cli[39m
+
+ [32m✓[39m test/cli.test.ts [2m([22m[2m23 tests[22m[2m)[22m[33m 9874[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(5)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 1814[2mms[22m[39m
+     [33m[2m✓[22m[39m S-T09 (post-D003 rebind): a second simultaneous real admin process is refused at single-active Store admission before listen/bootstrap; an orderly restart of the same deployment still succeeds without a secret[33m 7527[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m23 passed[39m[22m[90m (23)[39m
+[2m   Start at [22m 23:16:04
+[2m   Duration [22m 12.56s[2m (tests 80%, transform 12%, import 7%)[22m
+
+[run 2 exit_code=0]
+
+=== RUN 3 2026-09-30T15:16:17Z ===
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-s001-wt/packages/cli[39m
+
+ [32m✓[39m test/cli.test.ts [2m([22m[2m23 tests[22m[2m)[22m[33m 9834[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(5)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 1776[2mms[22m[39m
+     [33m[2m✓[22m[39m S-T09 (post-D003 rebind): a second simultaneous real admin process is refused at single-active Store admission before listen/bootstrap; an orderly restart of the same deployment still succeeds without a secret[33m 7567[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m23 passed[39m[22m[90m (23)[39m
+[2m   Start at [22m 23:16:18
+[2m   Duration [22m 12.62s[2m (tests 79%, transform 13%, import 8%)[22m
+
+[run 3 exit_code=0]
+
+=== RUN 4 2026-09-30T15:16:31Z ===
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-s001-wt/packages/cli[39m
+
+ [32m✓[39m test/cli.test.ts [2m([22m[2m23 tests[22m[2m)[22m[33m 9981[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(5)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 1880[2mms[22m[39m
+     [33m[2m✓[22m[39m S-T09 (post-D003 rebind): a second simultaneous real admin process is refused at single-active Store admission before listen/bootstrap; an orderly restart of the same deployment still succeeds without a secret[33m 7621[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m23 passed[39m[22m[90m (23)[39m
+[2m   Start at [22m 23:16:33
+[2m   Duration [22m 12.63s[2m (tests 80%, transform 12%, import 7%)[22m
+
+[run 4 exit_code=0]
+
+=== RUN 5 2026-09-30T15:16:45Z ===
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-s001-wt/packages/cli[39m
+
+ [32m✓[39m test/cli.test.ts [2m([22m[2m23 tests[22m[2m)[22m[33m 9750[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(5)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 1768[2mms[22m[39m
+     [33m[2m✓[22m[39m S-T09 (post-D003 rebind): a second simultaneous real admin process is refused at single-active Store admission before listen/bootstrap; an orderly restart of the same deployment still succeeds without a secret[33m 7475[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m23 passed[39m[22m[90m (23)[39m
+[2m   Start at [22m 23:16:47
+[2m   Duration [22m 12.46s[2m (tests 80%, transform 13%, import 7%)[22m
+
+[run 5 exit_code=0]
+
+=== RUN 6 2026-09-30T15:17:00Z ===
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-s001-wt/packages/cli[39m
+
+ [32m✓[39m test/cli.test.ts [2m([22m[2m23 tests[22m[2m)[22m[33m 9949[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(5)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 1840[2mms[22m[39m
+     [33m[2m✓[22m[39m S-T09 (post-D003 rebind): a second simultaneous real admin process is refused at single-active Store admission before listen/bootstrap; an orderly restart of the same deployment still succeeds without a secret[33m 7604[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m23 passed[39m[22m[90m (23)[39m
+[2m   Start at [22m 23:17:01
+[2m   Duration [22m 12.72s[2m (tests 80%, transform 13%, import 7%)[22m
+
+[run 6 exit_code=0]
+
+=== RUN 7 2026-09-30T15:17:14Z ===
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-s001-wt/packages/cli[39m
+
+ [32m✓[39m test/cli.test.ts [2m([22m[2m23 tests[22m[2m)[22m[33m 9059[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(5)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 1599[2mms[22m[39m
+     [33m[2m✓[22m[39m S-T09 (post-D003 rebind): a second simultaneous real admin process is refused at single-active Store admission before listen/bootstrap; an orderly restart of the same deployment still succeeds without a secret[33m 7005[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m23 passed[39m[22m[90m (23)[39m
+[2m   Start at [22m 23:17:16
+[2m   Duration [22m 11.64s[2m (tests 79%, transform 13%, import 8%)[22m
+
+[run 7 exit_code=0]
+
+=== RUN 8 2026-09-30T15:17:27Z ===
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-s001-wt/packages/cli[39m
+
+ [32m✓[39m test/cli.test.ts [2m([22m[2m23 tests[22m[2m)[22m[33m 8979[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(5)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 1589[2mms[22m[39m
+     [33m[2m✓[22m[39m S-T09 (post-D003 rebind): a second simultaneous real admin process is refused at single-active Store admission before listen/bootstrap; an orderly restart of the same deployment still succeeds without a secret[33m 6903[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m23 passed[39m[22m[90m (23)[39m
+[2m   Start at [22m 23:17:29
+[2m   Duration [22m 11.36s[2m (tests 80%, transform 12%, import 7%)[22m
+
+[run 8 exit_code=0]
+
+=== RUN 9 2026-09-30T15:17:40Z ===
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-s001-wt/packages/cli[39m
+
+ [32m✓[39m test/cli.test.ts [2m([22m[2m23 tests[22m[2m)[22m[33m 8919[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(5)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 1543[2mms[22m[39m
+     [33m[2m✓[22m[39m S-T09 (post-D003 rebind): a second simultaneous real admin process is refused at single-active Store admission before listen/bootstrap; an orderly restart of the same deployment still succeeds without a secret[33m 6935[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m23 passed[39m[22m[90m (23)[39m
+[2m   Start at [22m 23:17:42
+[2m   Duration [22m 11.30s[2m (tests 80%, transform 12%, import 8%)[22m
+
+[run 9 exit_code=0]
+
+=== RUN 10 2026-09-30T15:17:53Z ===
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-s001-wt/packages/cli[39m
+
+ [32m✓[39m test/cli.test.ts [2m([22m[2m23 tests[22m[2m)[22m[33m 9732[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(5)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 2300[2mms[22m[39m
+     [33m[2m✓[22m[39m S-T09 (post-D003 rebind): a second simultaneous real admin process is refused at single-active Store admission before listen/bootstrap; an orderly restart of the same deployment still succeeds without a secret[33m 6989[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m23 passed[39m[22m[90m (23)[39m
+[2m   Start at [22m 23:17:54
+[2m   Duration [22m 12.16s[2m (tests 81%, transform 12%, import 7%)[22m
+
+[run 10 exit_code=0]
+
+[stability summary: 10/10 runs exit_code=0]

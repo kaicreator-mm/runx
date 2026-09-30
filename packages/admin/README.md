@@ -5,12 +5,14 @@
 ## 启动
 
 ```bash
-# 推荐：经 CLI（自动继承 ecf.config.json / env）
-ecf admin                                   # http://127.0.0.1:8788
+# 首次启动前必须显式设置非空 bootstrap secret（fail-closed）：
+ECF_ADMIN_BOOTSTRAP_PASSWORD=<初始密码> ecf admin            # http://127.0.0.1:8788
 
 # 或直接：
 ECF_ADMIN_BOOTSTRAP_PASSWORD=<初始密码> node packages/admin/src/main.ts
 ```
+
+首个 admin 账号（`admin`）以 `ECF_ADMIN_BOOTSTRAP_PASSWORD` 创建，仅存 scrypt 哈希：**不会**打印在登录页/日志/stdout，也没有默认或随机生成的回退值。库中无用户且未设置该变量时启动直接失败（exit 2）；**已初始化的库重启时无需再设置**（不重复 bootstrap）。之后可在 /account 自助改密。
 
 | 环境变量 | 默认 | 说明 |
 |---|---|---|
@@ -18,7 +20,7 @@ ECF_ADMIN_BOOTSTRAP_PASSWORD=<初始密码> node packages/admin/src/main.ts
 | `ECF_ADMIN_DB` | `.ecf/admin.sqlite` | 用户/会话/Token 库 |
 | `ECF_CP_URL` | `http://127.0.0.1:8787` | 控制面地址 |
 | `ECF_ADMIN_TOKEN` | — | 控制面 admin token（CP 开启鉴权时必填） |
-| `ECF_ADMIN_BOOTSTRAP_PASSWORD` | 随机生成 | 首个 admin 的初始密码（否则打印在登录页一次） |
+| `ECF_ADMIN_BOOTSTRAP_PASSWORD` | **必填（仅首次启动）** | 首个 admin 的初始密码，须为非空显式值；库中已有用户后可省略 |
 | `ECF_REPORTS_DIR` | `verify-reports` | 验证证据目录 |
 
 ## 角色与权限（RBAC）

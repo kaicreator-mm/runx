@@ -1,0 +1,32 @@
+cmd: pnpm test
+cwd: /c/Dev/xCode/runx-chore52-wt/packages/cli
+date_utc: 2026-09-30T14:38:24Z
+
+> @ecf/cli@0.1.0 test C:\Dev\xCode\runx-chore52-wt\packages\cli
+> vitest run --project @ecf/cli
+
+
+ RUN  v5.0.1 C:/Dev/xCode/runx-chore52-wt/packages/cli
+
+ ✓  @ecf/cli  test/ssh-keys.test.ts (5 tests) 188ms
+ ✓  @ecf/cli  test/local-nodes.test.ts (1 test) 597ms
+   ✓ createLocalNodeManager (dev) (1)
+     ✓ starts an in-process agent the CP accepts, and stops it 594ms
+ ✓  @ecf/cli  test/cli.test.ts (18 tests) 463ms
+ ✓  @ecf/cli  test/market-poller.test.ts (4 tests) 1051ms
+   ✓ createMarketPoller (4)
+     ✓ pollNow snapshots every provider region with cheapest-first offers 461ms
+ ✓  @ecf/cli  test/e2e.test.ts (1 test) 2721ms
+   ✓ ecf e2e — AC1 fixed pool + AC2 elastic overflow (1)
+     ✓ completes the full local loop with all acceptance checks green 2718ms
+ ✓  @ecf/cli  test/ssh-access-durable.test.ts (14 tests) 3741ms
+   ✓ CLI break-glass orchestration (D001) (14)
+     ✓ P1-06/D003: a second concurrent file-backed Store connection is REFUSED (single-active); same-Store racers still converge on ONE operation 3288ms
+
+ Test Files  6 passed (6)
+      Tests  43 passed (43)
+   Start at  22:38:25
+   Duration  4.91s (tests 50%, import 28%, transform 22%)
+
+
+exit: 0

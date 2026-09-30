@@ -1,0 +1,27 @@
+task: V001
+base_sha: 111ba81e9a62cdf1347888fe8ce8ccab901350d7
+failures:
+  - failure: fake_not_declared
+    required: harness defect; evidence invalid
+  - failure: local_result_labeled_e3
+    required: critical evidence defect; fail validation
+  - failure: fixture_changes_product_behavior
+    required: forbidden; revert production change and report scope violation
+  - failure: expected_oracle_copied_from_buggy_current_behavior
+    required: invalid unless frozen authority explicitly adopts that behavior
+  - failure: uncontrolled_time_random_network
+    required: inject/control dependency or mark profile real/external; no flaky local PASS
+  - failure: secret_in_evidence
+    required: security failure; sanitize/remove and fail test
+  - failure: exact_sha_missing
+    required: evidence incomplete; do not accept exact-candidate claim
+  - failure: stale_r001_or_r002_oracle
+    required: align to adopted L2 authority; do not preserve pre-adoption expectation
+  - failure: blocked_real_environment
+    required: report BLOCKED for the real profile; do not substitute fake/local PASS
+  - failure: destructive_action_retried_in_fixture
+    required: scenario must expose duplicate action count rather than hiding it
+stop_and_escalate:
+  - any change to Product/L2/Gate semantics
+  - any production source edit requested only for harness convenience
+  - any proposal to treat V001 as release or E3 authority

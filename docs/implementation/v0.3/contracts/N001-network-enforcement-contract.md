@@ -126,9 +126,18 @@ A later `/proc/net/dev` sample or post-hoc report alone is insufficient to claim
 
 ### 7.2 Cost threshold
 
-`max_external_cost` MUST NOT be advertised as real-time hard packet enforcement unless N002 provides a decision-grade production mechanism that can enforce it with bounded/current data.
+`max_external_cost` remains a hard policy requirement. v0.3 MUST NOT silently downgrade it to accounting-only or post-observation semantics.
 
-If such a mechanism is not implemented in v0.3, the product/contract MUST explicitly classify cost as accounting/admission/post-observation policy rather than silently claiming real-time hard enforcement. This limitation must be visible in evidence and release documentation.
+For any `policy_revision` containing `max_external_cost`:
+
+- Runtime/job execution MAY become READY only if the system has a decision-grade, current capability that can enforce the configured cost threshold and `budget_action` with bounded/current data for that exact policy/binding;
+- the capability identity/revision/currentness MUST be represented in the policy/enforcement evidence sufficiently to prove that the hard-cost requirement was actually enforceable for the admitted execution;
+- if no such proven/current hard-cost enforcement capability exists, that policy is **unsupported for runtime admission** and execution MUST fail closed before Runtime READY;
+- post-hoc accounting or observation MAY still be emitted as evidence, but MUST NOT satisfy `max_external_cost` and MUST NOT authorize execution.
+
+N002 may choose the implementation mechanism for a hard-cost capability, but it has no authority to choose a weaker fallback semantic.
+
+The product and release evidence MUST distinguish `hard-cost-capability-present` from `hard-cost-policy-unsupported`; it MUST NOT claim real-time hard cost enforcement when the capability is absent.
 
 ## 8. Enforcement evidence
 
@@ -155,6 +164,8 @@ budget_action when applicable
 action_count when destructive action is applicable
 timestamp
 ```
+
+When `max_external_cost` is present, evidence MUST additionally distinguish whether a current hard-cost enforcement capability was present for that admission; absence of that capability requires fail-closed admission evidence rather than a runtime execution record claiming enforcement.
 
 Evidence MUST NOT contain credentials, bearer tokens, signed URLs, private keys, metadata response bodies or other secrets.
 
@@ -184,11 +195,13 @@ N002 MUST demonstrate at least:
 10. DNS resolution/rebinding cannot bypass deny/current policy;
 11. allowed declared dependency path succeeds where required;
 12. byte threshold produces the declared single action;
-13. enforcement/action evidence binds exact job/lease/epoch/policy/enforcer identity;
-14. stale/mismatched evidence is rejected;
-15. evidence contains no secrets.
+13. `max_external_cost` set while no proven/current hard-cost capability exists -> Runtime not READY; no downgrade to accounting/post-observation execution;
+14. if N002 implements a hard-cost capability, the real validation tuple proves threshold/action behavior and binds the capability identity/currentness to the exact policy/enforcement evidence;
+15. enforcement/action evidence binds exact job/lease/epoch/policy/enforcer identity;
+16. stale/mismatched evidence is rejected;
+17. evidence contains no secrets.
 
-A repeated real E3 tuple is required after implementation; unit/generated-config tests cannot substitute for it.
+A repeated real E3 tuple is required after implementation; unit/generated-config tests cannot substitute for it. If a hard-cost capability is implemented, that repeated real evidence MUST include the applicable cost-threshold case; if it is not implemented, the repeated evidence MUST prove fail-closed admission for a policy containing `max_external_cost`.
 
 ## 11. Compatibility and migration
 
@@ -207,7 +220,7 @@ This contract does NOT freeze:
 - hostile multi-tenant sandbox isolation;
 - all-cloud/all-region proof;
 - cross-provider performance/scale;
-- real-time cost enforcement if no production mechanism is proven;
+- a concrete real-time cost-enforcement mechanism when none is implemented; absence of such a mechanism means `max_external_cost` is unsupported for runtime admission and fails closed rather than being downgraded;
 - release readiness.
 
 ## 13. Freeze condition

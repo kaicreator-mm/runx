@@ -1,0 +1,45 @@
+$ pnpm --filter @ecf/admin exec vitest run test/admin.test.ts
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-s001-wt/packages/admin[39m
+
+ [32m✓[39m test/admin.test.ts [2m([22m[2m40 tests[22m[2m)[22m[33m 11117[2mms[22m[39m
+   [32m✓[39m AdminStore [2m(6)[22m
+     [33m[2m✓[22m[39m creates users, authenticates, disables[33m 340[2mms[22m[39m
+   [32m✓[39m S001 fail-closed bootstrap [2m(8)[22m
+     [33m[2m✓[22m[39m S-T02: fresh DB + explicit secret creates exactly one admin that authenticates with it[33m 447[2mms[22m[39m
+     [33m[2m✓[22m[39m BOOTSTRAP_BACKSTOP (post-D003 rebind): when two connections have both observed an empty users table and the winner commits, the loser's insert fails closed on UNIQUE(username) with no partial state or fallback identity[33m 398[2mms[22m[39m
+   [32m✓[39m admin server auth + RBAC [2m(4)[22m
+     [33m[2m✓[22m[39m redirects unauthenticated users to /login and serves pages after login[33m 358[2mms[22m[39m
+     [33m[2m✓[22m[39m enforces role gates (viewer cannot submit, operator cannot manage users)[33m 502[2mms[22m[39m
+     [33m[2m✓[22m[39m requires CSRF on session-authenticated POSTs[33m 424[2mms[22m[39m
+   [32m✓[39m admin pages with stubbed control plane [2m(2)[22m
+     [33m[2m✓[22m[39m renders dashboard counts and jobs list from CP data[33m 357[2mms[22m[39m
+     [33m[2m✓[22m[39m job detail page shows evidence and logs sections[33m 328[2mms[22m[39m
+   [32m✓[39m admin dev runtime (injected via `ecf admin --dev`) [2m(11)[22m
+     [33m[2m✓[22m[39m nodes page lists, starts and stops local agents[33m 345[2mms[22m[39m
+     [33m[2m✓[22m[39m audit page records state-changing actions and is admin-only[33m 680[2mms[22m[39m
+     [33m[2m✓[22m[39m nav shows the audit entry and no longer duplicates 本机节点[33m 323[2mms[22m[39m
+     [33m[2m✓[22m[39m submit form builds a full JobSpec from fields (command quoting respected)[33m 325[2mms[22m[39m
+     [33m[2m✓[22m[39m dashboard banner marks providers real vs simulated (embedded mode)[33m 583[2mms[22m[39m
+     [33m[2m✓[22m[39m ci settings persist and drive the injected scaler (manual WOODPECKER_AGENT_SECRET pool)[33m 354[2mms[22m[39m
+     [33m[2m✓[22m[39m images page lists revisions and starts a build from a running lease instance[33m 336[2mms[22m[39m
+     [33m[2m✓[22m[39m leases page offers one-click SSH open/close via the injected control[33m 320[2mms[22m[39m
+     [33m[2m✓[22m[39m settings page manages ssh keys and submit defaults; the form prefills them[33m 345[2mms[22m[39m
+     [33m[2m✓[22m[39m market page drives the offer poller (adjustable interval, manual refresh)[33m 339[2mms[22m[39m
+     [33m[2m✓[22m[39m selftest page runs injected checks and renders them[33m 314[2mms[22m[39m
+   [32m✓[39m global search [2m(4)[22m
+     [33m[2m✓[22m[39m renders the header search form and hops by ID prefix without touching the CP[33m 322[2mms[22m[39m
+     [33m[2m✓[22m[39m text search matches jobs by idempotency key and links them[33m 314[2mms[22m[39m
+     [33m[2m✓[22m[39m shows the prefix-jump guidance when nothing matches[33m 303[2mms[22m[39m
+     [33m[2m✓[22m[39m renders 控制面不可达 per section instead of 500 when the CP is down[33m 301[2mms[22m[39m
+   [32m✓[39m onboarding checklist [2m(2)[22m
+     [33m[2m✓[22m[39m empty environment shows the guide card with 提交第一个任务[33m 344[2mms[22m[39m
+     [33m[2m✓[22m[39m ticks Completed-job + running-local-node rows (3/5) and hides the card once all five are done[33m 598[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m40 passed[39m[22m[90m (40)[39m
+[2m   Start at [22m 23:12:49
+[2m   Duration [22m 12.17s[2m (tests 93%, transform 4%, import 3%)[22m
+
+
+[exit_code=0]

@@ -66,12 +66,15 @@ node packages/cli/src/main.ts evidence <jobId>        # 调度证据（§19：�
 ## 4. 打开管理后台
 
 ```bash
-node packages/cli/src/main.ts admin        # http://127.0.0.1:8788
+# 首次启动前必须显式设置非空 bootstrap secret：库中无用户且未设置时直接拒绝启动（fail-closed）
+ECF_ADMIN_BOOTSTRAP_PASSWORD=<你的初始密码> node packages/cli/src/main.ts admin   # http://127.0.0.1:8788
 ```
 
 浏览器打开 `http://127.0.0.1:8788`：
 
-- 用户名 `admin`，初始密码**打印在登录页一次**（生产请设 `ECF_ADMIN_BOOTSTRAP_PASSWORD`）
+- 用户名 `admin`，密码即上面显式设置的 `ECF_ADMIN_BOOTSTRAP_PASSWORD`（只存 scrypt 哈希；之后在 /account 修改）
+- 该 secret **不会**被打印在登录页、日志或任何输出中，也不存在默认/随机生成的回退值
+- 已初始化的库重启时无需再设置该变量（不会重复 bootstrap）
 - Dashboard 看实时计数；Jobs 页点进详情 = 规格 / 结果 / Placement Evidence / Artifacts / 日志
 - 试一次取消：提交长任务后点详情页"取消 Job"
 

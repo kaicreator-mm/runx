@@ -1,0 +1,42 @@
+task: V001
+base_sha: 111ba81e9a62cdf1347888fe8ce8ccab901350d7
+required:
+  - id: V-T01
+    family: evidence-envelope
+    assertion: scope distinguishes local, integration, e2, e3, release and exact source/candidate identity is represented
+  - id: V-T02
+    family: evidence-envelope
+    assertion: secret-shaped fields, tokens, signed URLs and private keys are rejected or sanitized
+  - id: V-T03
+    family: determinism
+    assertion: repeated execution of deterministic sample scenario yields the same semantic result and bounded identities
+  - id: V-T04
+    family: provider-ambiguity
+    assertion: timeout-after-possible-mutation, observe-before-cleanup, transient state and already-gone release are reusable scenarios
+  - id: V-T05
+    family: ownership-restart
+    assertion: foreign/unproven resource protection and durable-reopen/reconcile outcome can be represented
+  - id: V-T06
+    family: execution-redelivery
+    authority: R002/25 + review/27
+    assertion: same immutable assignment plus delayed Preparing and redelivery is encoded as the adopted duplicate-execution oracle without changing production behavior
+  - id: V-T07
+    family: execution-fencing
+    assertion: stale attempt/epoch and external-side-effect no-replay scenarios are represented separately from general exactly-once semantics
+  - id: V-T08
+    family: network
+    authority: R001/12 + review/29
+    assertion: metadata deny, direct-IP/DNS bypass, policy/enforcer identity, enforcer unavailable and budget action scenarios exist with scope metadata
+  - id: V-T09
+    family: evidence-strength
+    assertion: local network/config fixture cannot satisfy or serialize itself as E3 without explicit real-under-test profile
+  - id: V-T10
+    family: bootstrap-image-adapter
+    assertion: scenario catalog can reference S001, D002, W001 and I001 concern-owned regressions without copying their product semantics
+commands:
+  - pnpm test
+  - pnpm typecheck
+  - implementation-defined verify/harness validation command
+repeatability:
+  local_sample_runs: 2
+  require_same_semantic_result: true

@@ -65,8 +65,10 @@ pnpm test               # 全部单测（vitest，无真实云调用）
 node packages/cli/src/main.ts serve --dev
 node packages/cli/src/main.ts submit --file examples/job.json
 
-# 管理后台（与 serve 同机）：登录 admin/<登录页一次性显示的初始密码>
-node packages/cli/src/main.ts admin    # http://127.0.0.1:8788
+# 管理后台（与 serve 同机）：首次启动前必须显式设置非空 bootstrap secret（fail-closed）
+ECF_ADMIN_BOOTSTRAP_PASSWORD=<你的初始密码> node packages/cli/src/main.ts admin    # http://127.0.0.1:8788
+# 首个 admin 账号即以该 secret 创建（仅存 scrypt 哈希；不打印/不渲染/不生成默认值）；
+# 已初始化的库重启时无需再设该变量
 ```
 
 ## 云上验证

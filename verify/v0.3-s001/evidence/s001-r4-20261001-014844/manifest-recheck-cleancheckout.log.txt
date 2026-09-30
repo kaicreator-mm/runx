@@ -1,0 +1,37 @@
+independent sha256sum -c verification inside the clean clone of HEAD c18725de65df111cf4a89a8b5709535e8eae3f55
+(uses each manifest verbatim; eol=lf attributes make checkout bytes equal committed blobs)
+
+== sha256sum -c verify/v0.3-s001/evidence/s001-r2-20260930-194938/SHA256SUMS ==
+README.md: OK
+identity.txt: OK
+admin-focused.log.txt: OK
+cli-focused.log.txt: OK
+cli-stability-10x.log.txt: OK
+full-test.log.txt: OK
+typecheck.log.txt: OK
+clean-checkout/admin-focused.log.txt: OK
+clean-checkout/cli-focused.log.txt: OK
+clean-checkout/full-test.log.txt: OK
+clean-checkout/identity.txt: OK
+clean-checkout/typecheck.log.txt: OK
+exit=0
+
+== sha256sum -c verify/v0.3-s001/evidence/s001-r3-20260930-151216/SHA256SUMS ==
+README.md: OK
+admin-focused.log.txt: OK
+clean-checkout/admin-focused.log.txt: OK
+clean-checkout/cli-focused.log.txt: OK
+clean-checkout/d003-regression.log.txt: OK
+clean-checkout/full-test.log.txt: OK
+clean-checkout/identity.txt: OK
+clean-checkout/typecheck.log.txt: OK
+cli-focused.log.txt: OK
+cli-stability-10x.log.txt: OK
+d003-regression.log.txt: OK
+full-test-attempt1-flake.log.txt: OK
+full-test.log.txt: OK
+identity.txt: OK
+typecheck.log.txt: OK
+exit=0
+
+[exit_code=0]

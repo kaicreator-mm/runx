@@ -59,7 +59,8 @@ Usage: ecf <command> [options]
 
 Quickstart — one command, then do everything in the browser:
   ecf admin --dev        embedded control plane + web console → http://127.0.0.1:8788
-                         admin/admin → Nodes: start agent → Jobs: submit & watch
+                         first boot: set ECF_ADMIN_BOOTSTRAP_PASSWORD → login as admin
+                         → Nodes: start agent → Jobs: submit & watch
   CLI path: ecf serve --dev · ecf submit · ecf logs · ecf status · self-test: ecf e2e
 
 Commands — \`ecf <command> --help\` for options:
@@ -70,7 +71,7 @@ Commands — \`ecf <command> --help\` for options:
   offers                      spot market data — no control plane needed
   leases lease-release pool   compute inventory (leases & fixed-pool nodes)
   woodpecker scale            queue-driven CI autoscaler loop
-  admin                       management web console (http://127.0.0.1:8788, admin/admin)
+  admin                       management web console (http://127.0.0.1:8788)
   verify offers / verify lifecycle / verify cleanup   live cloud checks (REAL cost!)
   e2e                         local end-to-end self-test (fixed pool + spot overflow)
 
@@ -148,8 +149,9 @@ platform operable from the browser. Elastic providers are REAL clouds when
 ALIBABA_CLOUD_*/TENCENT_CLOUD_* credentials are in env (aliyun/tencent);
 FakeProvider (simulated elastic) is only the fallback without credentials.
 Fixed-pool nodes always execute jobs for real.
-Default http://127.0.0.1:8788 — first boot creates admin/admin (override with
-ECF_ADMIN_BOOTSTRAP_PASSWORD).`,
+Default http://127.0.0.1:8788 — first boot REQUIRES a non-empty
+ECF_ADMIN_BOOTSTRAP_PASSWORD to create the admin account (fail-closed: without
+it the console refuses to start; the value is never printed or stored).`,
 };
 
 function printUsage(ctx: CommandContext): void {
