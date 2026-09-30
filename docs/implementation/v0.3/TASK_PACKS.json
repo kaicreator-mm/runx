@@ -3,7 +3,7 @@
   "version": "v0.3",
   "repository": "kaicreator-mm/runx",
   "integration_target": "version/v0.3.0",
-  "current_integration_checkpoint_before_this_update": "f74910160b955b5abc9bc5cd99cc2ebff04a8633",
+  "current_integration_checkpoint_before_this_update": "3f7b0c5b223bc8db47e6f31014e89687463e8280",
   "state": "FROZEN_MATERIALIZED_SECOND_IMPLEMENTATION_WAVE",
   "freeze_commit": "e9af5cef2677c3e9fff93610e790c2c91e9911c1",
   "frozen_dag": "docs/TASK-DAG-v0.3.md",
@@ -47,7 +47,7 @@
     {
       "task_id": "D001",
       "issue": 34,
-      "status": "READY_FOR_BUILDER",
+      "status": "READY_FOR_BUILDER_FIRST_SHARED_STORE_WRITER",
       "risk": "high",
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
@@ -55,7 +55,8 @@
       "task_branch": "task/v0.3-D001-eip-reconciliation",
       "jit_head": "17562c30f8b0ed596a043ca5adf462f4d27ada1b",
       "execution_pack": "docs/implementation/v0.3/execution-packs/D001/2fad5a22/",
-      "dependencies": [35]
+      "dependencies": [35],
+      "serialization": "D001_BEFORE_D003"
     },
     {
       "task_id": "D002",
@@ -73,15 +74,16 @@
     {
       "task_id": "D003",
       "issue": 36,
-      "status": "READY_FOR_BUILDER",
+      "status": "READY_WAITING_WRITESET_D001",
       "risk": "high",
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
-      "exact_base": "2fad5a229b4a00a2b15721845659ad8ca9fc21b1",
+      "historical_base": "2fad5a229b4a00a2b15721845659ad8ca9fc21b1",
       "task_branch": "task/v0.3-D003-sqlite-single-active",
-      "jit_head": "b20bb2b709f97dc8664e5309496358accf31d9e1",
-      "execution_pack": "docs/implementation/v0.3/execution-packs/D003/2fad5a22/",
-      "dependencies": [35]
+      "historical_jit_head": "b20bb2b709f97dc8664e5309496358accf31d9e1",
+      "historical_execution_pack": "docs/implementation/v0.3/execution-packs/D003/2fad5a22/",
+      "dependencies": [35, 34],
+      "dispatch_note": "Do not start production implementation. After D001 is independently accepted and merged, reread live Store/schema/sqlite and regenerate a fresh D003 JIT identity."
     },
     {
       "task_id": "W001",
@@ -182,13 +184,14 @@
     }
   ],
   "active_dispatch": {
-    "parallel_builders": [34, 36],
+    "builders": [34],
+    "deferred_shared_write_set": [36],
     "pending_contract_reviews": [54, 55],
     "pending_required_reviews": [57, 60],
     "pending_recommended_reviews": []
   },
   "native_issue_dependencies": "NOT_ENCODED_CAPABILITY_UNAVAILABLE_OR_NOT_LOADED",
-  "dispatch_rule": "Only disjoint READY tasks may be dispatched concurrently. Shared Store/schema/sqlite or other central authority write sets are controller-serialized.",
+  "dispatch_rule": "Central Store/schema/sqlite writers are controller-serialized. D001 must merge before D003 receives a fresh JIT. Other disjoint READY concerns may run concurrently.",
   "jit_rule": "Post-merge downstream tasks receive fresh exact-base branches and Execution Packs from the then-current integration SHA; no stale implementation map may cross a shared write-set merge.",
   "execution_pack_required_files": [
     "MANIFEST.yaml",
