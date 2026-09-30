@@ -1,0 +1,22 @@
+task: D003
+failures:
+  - condition: second_process_while_owner_alive
+    required: fail closed before readiness; no second writable Control Plane
+  - condition: sqlite_busy_or_locked_during_admission
+    required: classify as active-owner/single-active conflict with actionable message
+  - condition: first_process_clean_exit
+    required: lock released and successor opens normally
+  - condition: first_process_abrupt_exit
+    required: OS/SQLite releases lock; successor performs normal recovery and reads committed state
+  - condition: uncommitted_state_at_crash
+    required: do not claim it durable
+  - condition: permission_or_path_error
+    required: surface separately; do not misclassify as active owner
+  - condition: corrupt_database
+    required: surface corruption; do not delete journals or silently recreate authority
+  - condition: unsupported_network_filesystem
+    required: operator-visible unsupported posture; no HA/safety claim
+  - condition: backup_requested_while_live
+    required: documented v0.3 procedure requires offline/closed store unless a separately proven API is adopted
+  - condition: memory_database
+    required: no filesystem single-active lock behavior
