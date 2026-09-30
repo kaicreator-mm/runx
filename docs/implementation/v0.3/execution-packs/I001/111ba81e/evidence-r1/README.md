@@ -9,7 +9,7 @@ Sanitized, digest-bound evidence for the I001 R1 validation executed on
 candidate image-code HEAD = 3419fce6e0b03d07c0f652107474c289a79b0b41
   (image build/provenance write set; commits da5a232 + 3419fce)
 validation tooling commits after the build (de6c88e, 9879b89, 792b16d, a030c25,
-  8d31ea0) touch ONLY scripts/image/aliyun-nodeimage-smoke.mjs — the committed
+  f1e3d0b) touch ONLY scripts/image/aliyun-nodeimage-smoke.mjs — the committed
   cloud driver — and add this evidence packet; they do not touch the build
   script or any image byte/input. R0 precedent: validation-driver-side changes
   are not candidate changes.
