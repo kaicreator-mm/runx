@@ -1,0 +1,26 @@
+task: D003
+failures:
+  - trigger: PRAGMA_only_succeeds_without_lock
+    expected: fail_test_before_forcing; never_mark_READY
+  - trigger: read_only_acquires_SHARED_not_EXCLUSIVE
+    expected: require_real_exclusive_transaction_before_readiness
+  - trigger: existing_database_readonly_misleading_empty_exclusive_txn
+    expected: reversible_real_main_db_write_probe_or_equivalent; classify_READONLY
+  - trigger: active_owner_busy_on_forced_transaction
+    expected: bounded_fail_closed_single_active_error_and_close_partial_handle
+  - trigger: SQLITE_LOCKED_or_BUSY
+    expected: inspect_sqlite_error_codes; classify_active_owner_only_during_admission
+  - trigger: SQLITE_CANTOPEN_NOTADB_READONLY_or_permissions
+    expected: retain_distinct_classification; no_false_active_owner_claim
+  - trigger: owner_clean_close
+    expected: new_process_can_reopen_and_read_committed_state
+  - trigger: owner_abrupt_process_death_with_hot_journal
+    expected: automatic_SQLite_recovery; preserve_committed_only; never_unlink_journal
+  - trigger: offline_copy_attempt_with_owner_live
+    expected: prohibited_by_documented_offline_procedure
+  - trigger: previous_D001_two_file_handles_test
+    expected: deliberate_second_handle_refusal; retain_same_owned_handle_CAS_and_unique_index_tests
+  - trigger: missing_D001_or_D002_reopened_durable_data
+    expected: FAIL_REGRESSION; never_waive_as_D003_behavior
+  - trigger: source_overlap_or_branch_stale
+    expected: stop_and_report_CONTROLLER_REBIND_required

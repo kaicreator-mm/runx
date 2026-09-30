@@ -547,6 +547,84 @@ function rowToBreakGlass(row: Row): BreakGlassRecord {
 }
 
 // ---------------------------------------------------------------------------
+// Single-active admission (D003)
+// ---------------------------------------------------------------------------
+
+/**
+ * Startup classification for the file-backed single-active admission failure.
+ * `single-active / database busy` means another process most likely owns the
+ * exclusive lock; it is distinct from path/permission/corruption errors, which
+ * surface as the original `node:sqlite` errors (errcode 14/26/8 etc.).
+ */
+export class SqliteSingleActiveError extends Error {
+  readonly sqliteErrcode: number;
+  readonly dbPath: string;
+  constructor(dbPath: string, sqliteErrcode: number, message: string) {
+    super(message);
+    this.name = "SqliteSingleActiveError";
+    this.dbPath = dbPath;
+    this.sqliteErrcode = sqliteErrcode;
+  }
+}
+
+/** Bounded startup wait for the exclusive lock before failing closed (ms). */
+const SINGLE_ACTIVE_BUSY_TIMEOUT_MS = 2_000;
+
+/**
+ * File-backed single-active admission (v0.3 topology: one active Control Plane
+ * per local database — explicitly NOT HA/multi-active).
+ *
+ * Evidence from the #67 disposable host probe (non-binding, verified by tests):
+ * `PRAGMA main.locking_mode=EXCLUSIVE` alone acquires no lock and a plain read
+ * only holds SHARED, so admission must FORCE a real exclusive transaction on
+ * this same long-lived handle. An empty `BEGIN EXCLUSIVE; COMMIT` can falsely
+ * succeed on a read-only database, so the forcing transaction also proves real
+ * main-DB write capability with a uniquely named probe table that is rolled
+ * back — no permanent schema pollution. In EXCLUSIVE locking mode the acquired
+ * lock is retained for the connection lifetime (released by `close()`), so
+ * admission here covers the whole store lifetime, before `SCHEMA_SQL`.
+ */
+function acquireSingleActiveLock(db: DatabaseSync, path: string): void {
+  db.exec(`PRAGMA busy_timeout = ${SINGLE_ACTIVE_BUSY_TIMEOUT_MS};`);
+  db.exec("PRAGMA main.locking_mode = EXCLUSIVE;");
+  // Self-check must be schema-qualified: an unqualified readback misreports
+  // `normal` after a qualified set.
+  const mode = db.prepare("PRAGMA main.locking_mode").get() as { locking_mode?: unknown };
+  if (String(mode?.locking_mode).toLowerCase() !== "exclusive") {
+    throw new Error(`single-active admission failed: could not select exclusive locking mode for ${path}`);
+  }
+  const probe = `ecf_d003_single_active_probe_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  try {
+    db.exec("BEGIN EXCLUSIVE;");
+    try {
+      // Real main-schema write (NOT temp): proves this database is writable,
+      // catching read-only files an empty forcing transaction would miss.
+      db.exec(`CREATE TABLE main."${probe}" (probe INTEGER);`);
+    } finally {
+      // Reversible: DDL is transactional in SQLite, so rollback leaves no
+      // permanent D003 table or migration. The exclusive lock acquired by the
+      // transaction is retained for the connection lifetime in EXCLUSIVE mode.
+      db.exec("ROLLBACK;");
+    }
+  } catch (err) {
+    const errcode = Number((err as { errcode?: unknown }).errcode ?? -1);
+    if (errcode === 5 /* SQLITE_BUSY */ || errcode === 6 /* SQLITE_LOCKED */) {
+      throw new SqliteSingleActiveError(
+        path,
+        errcode,
+        `single-active / database busy (SQLite errcode ${errcode}): ` +
+          `${path} is already owned by another active control plane process; ` +
+          `refusing to start a second instance. Stop the other instance or use a different database path.`,
+      );
+    }
+    // SQLITE_READONLY (8) / SQLITE_CANTOPEN (14) / SQLITE_NOTADB (26) / other:
+    // propagate the original error — these are path/permission/corruption
+    // failures, NOT an active-owner conflict, and must stay distinguishable.
+    throw err;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Implementation
 // ---------------------------------------------------------------------------
 
@@ -557,10 +635,17 @@ export class SqliteStore implements Store {
     this.db = new DatabaseSync(path);
     try {
       this.db.exec("PRAGMA foreign_keys = ON;");
+      // v0.3 single-active boundary: file-backed stores must acquire the
+      // process-lifetime exclusive lock before any schema/readiness work.
+      // `:memory:` has no cross-process meaning and is not affected.
+      if (path !== ":memory:") {
+        acquireSingleActiveLock(this.db, path);
+      }
       this.db.exec(SCHEMA_SQL);
     } catch (err) {
       // Fail closed without leaking the DB handle (D002 makes construction-time
-      // schema/state reads part of startup).
+      // schema/state reads part of startup; a leaked handle would also keep the
+      // exclusive file lock held on Windows).
       this.db.close();
       throw err;
     }
