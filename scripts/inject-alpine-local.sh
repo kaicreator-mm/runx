@@ -303,11 +303,17 @@ chroot "$MNT" /usr/local/bin/woodpecker-agent --version | grep -q "${AGENT_VERSI
 [ -x "$MNT/usr/local/bin/plugin-git" ] || { echo "I001: plugin-git missing" >&2; exit 1; }
 [ ! -e "$MNT/usr/bin/docker" ] && [ ! -e "$MNT/usr/local/bin/docker" ] || { echo "I001: Docker unexpectedly present" >&2; exit 1; }
 
-for d in proc sys dev; do umount "$MNT/$d" 2>/dev/null || true; done
+for d in proc sys dev; do umount "$MNT/$d" || { echo "I001: cannot unmount $MNT/$d cleanly" >&2; exit 1; }; done
 echo "fs usage: $(df -h "$MNT" | tail -1 | awk '{print $3" used, "$4" free"}')"
 
 echo "== finalize qcow2 =="
-umount "$MNT" 2>/dev/null || umount -l "$MNT"
+# A dirty ext4 (journal not replayed / lazy-detached) makes the first boot of
+# the produced image abort in fsck and OpenRC ("rc: Aborting" — observed on a
+# real UEFI boot). Sync + hard unmount + forced e2fsck so the output image
+# always contains a clean, consistent filesystem.
+sync
+umount "$MNT" || { echo "I001: cannot unmount $MNT cleanly" >&2; exit 1; }
+e2fsck -fp "$MOUNT_DEV" || { [ "$?" -le 1 ] || { echo "I001: e2fsck failed on final rootfs" >&2; exit 1; }; }
 losetup -d "$LOOP" 2>/dev/null || losetup -D
 qemu-img convert -c -f raw -O qcow2 "$RAW" "$OUT"
 rm -f "$RAW"
