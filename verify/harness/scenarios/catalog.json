@@ -1,0 +1,132 @@
+{
+  "schema_version": "1",
+  "scope_order": ["local", "integration", "e2", "e3", "release"],
+  "scenarios": [
+    {
+      "id": "PROVIDER.TIMEOUT_AFTER_POSSIBLE_MUTATION",
+      "family": "provider-ambiguity",
+      "minimum_scope": "integration",
+      "oracle": "ambiguous provider response must be observed/reconciled before destructive cleanup or duplicate acquire",
+      "authority": ["D001", "provider lifecycle tests"]
+    },
+    {
+      "id": "PROVIDER.TRANSIENT_STATE",
+      "family": "provider-ambiguity",
+      "minimum_scope": "local",
+      "oracle": "transient provider state must not be collapsed into terminal loss without the frozen observation rule",
+      "authority": ["provider lifecycle tests"]
+    },
+    {
+      "id": "PROVIDER.ALREADY_GONE_RELEASE",
+      "family": "provider-ambiguity",
+      "minimum_scope": "local",
+      "oracle": "already-gone owned resource converges idempotently without duplicate destructive action",
+      "authority": ["provider lifecycle tests"]
+    },
+    {
+      "id": "OWNERSHIP.FOREIGN_RESOURCE_PROTECTION",
+      "family": "ownership-restart",
+      "minimum_scope": "integration",
+      "oracle": "destructive cleanup requires positive ownership evidence and must refuse foreign or unproven resources",
+      "authority": ["D001"]
+    },
+    {
+      "id": "OWNERSHIP.RESTART_RECONCILE",
+      "family": "ownership-restart",
+      "minimum_scope": "integration",
+      "oracle": "durable ownership survives process restart and reconciliation converges without relying on process-local memory",
+      "authority": ["D001"]
+    },
+    {
+      "id": "EXEC.R002_ASSIGNMENT_REDELIVERY",
+      "family": "execution-redelivery",
+      "minimum_scope": "e2",
+      "oracle": "same immutable assignment plus delayed Preparing and heartbeat redelivery must not create a second runtime invocation or effect",
+      "authority": ["runx#25", "runx#27", "R002:NARROW_DELIVERY_DEDUPE"]
+    },
+    {
+      "id": "EXEC.STALE_ATTEMPT_EPOCH",
+      "family": "execution-fencing",
+      "minimum_scope": "integration",
+      "oracle": "stale attempt or epoch result remains fenced and cannot become current",
+      "authority": ["ADR-004", "E001"]
+    },
+    {
+      "id": "EXEC.EXTERNAL_SIDE_EFFECT_NO_REPLAY",
+      "family": "execution-fencing",
+      "minimum_scope": "integration",
+      "oracle": "external side-effect work is never automatically replayed without explicit successor attempt/retry authority",
+      "authority": ["ADR-005", "E001"]
+    },
+    {
+      "id": "NETWORK.METADATA_DENY",
+      "family": "network",
+      "minimum_scope": "e3",
+      "oracle": "provider metadata endpoints are blocked from real job execution context regardless of egress class",
+      "authority": ["runx#12", "runx#29", "R001:CURRENT_DEPLOYMENT_AND_MECHANISM_GAP"]
+    },
+    {
+      "id": "NETWORK.DIRECT_IP_BYPASS",
+      "family": "network",
+      "minimum_scope": "e3",
+      "oracle": "direct-IP traffic cannot bypass the real job-bound enforcement boundary",
+      "authority": ["runx#12", "runx#29"]
+    },
+    {
+      "id": "NETWORK.DNS_BYPASS",
+      "family": "network",
+      "minimum_scope": "e3",
+      "oracle": "DNS resolution cannot turn an unapproved destination into an allowed packet path",
+      "authority": ["runx#12", "runx#29"]
+    },
+    {
+      "id": "NETWORK.POLICY_ENFORCER_CURRENTNESS",
+      "family": "network",
+      "minimum_scope": "e3",
+      "oracle": "execution readiness requires current job/lease/epoch policy revision and enforcer binding identity",
+      "authority": ["N001", "runx#12", "runx#29"]
+    },
+    {
+      "id": "NETWORK.ENFORCER_UNAVAILABLE",
+      "family": "network",
+      "minimum_scope": "e3",
+      "oracle": "missing or stale enforcement fails closed before runtime readiness",
+      "authority": ["N001"]
+    },
+    {
+      "id": "NETWORK.BYTE_BUDGET_ACTION",
+      "family": "network",
+      "minimum_scope": "e3",
+      "oracle": "real packet-path byte threshold produces the declared bounded enforcement action with an observable action count",
+      "authority": ["N001", "runx#12", "runx#29"]
+    },
+    {
+      "id": "SECURITY.ADMIN_BOOTSTRAP_FAIL_CLOSED",
+      "family": "bootstrap-image-adapter",
+      "minimum_scope": "local",
+      "oracle": "fresh Admin DB without explicit bootstrap authority creates no privileged default credential",
+      "authority": ["S001"]
+    },
+    {
+      "id": "IMAGE.PROVENANCE_BINDING",
+      "family": "bootstrap-image-adapter",
+      "minimum_scope": "integration",
+      "oracle": "worker image evidence binds trusted upstream bytes, build script/toolchain, output digest, provider image and NodeImage revision",
+      "authority": ["I001"]
+    },
+    {
+      "id": "NODEIMAGE.RESTART_DURABILITY",
+      "family": "bootstrap-image-adapter",
+      "minimum_scope": "integration",
+      "oracle": "active NodeImage authority survives reopen/restart without config becoming a competing mutable authority",
+      "authority": ["D002"]
+    },
+    {
+      "id": "WOODPECKER.V318_COMPATIBILITY",
+      "family": "bootstrap-image-adapter",
+      "minimum_scope": "integration",
+      "oracle": "Woodpecker 3.18.1 wire/bootstrap behavior is normalized inside the adapter and unknown version-sensitive shapes fail closed",
+      "authority": ["W001"]
+    }
+  ]
+}
