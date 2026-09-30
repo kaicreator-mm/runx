@@ -3,8 +3,8 @@
   "version": "v0.3",
   "repository": "kaicreator-mm/runx",
   "integration_target": "version/v0.3.0",
-  "current_integration_checkpoint_before_this_update": "e66f30ce7c3bf3e07381ba97cdc517f2d7707507",
-  "state": "FROZEN_CONTRACTS_PARALLEL_REPAIR_AND_IMPLEMENTATION",
+  "current_integration_checkpoint_before_this_update": "81769820809df99f6915a22d53a20a6f217e1340",
+  "state": "FROZEN_CONTRACTS_SECOND_WAVE_D003_READY_PARALLEL_REVIEWS",
   "freeze_commit": "e9af5cef2677c3e9fff93610e790c2c91e9911c1",
   "frozen_dag": "docs/TASK-DAG-v0.3.md",
   "product_scope": "docs/PRD-v0.3-SCOPE-AUTHORITY.md",
@@ -20,35 +20,41 @@
     "record": "docs/implementation/v0.3/CONTRACT-FREEZE-2026-09-30.md",
     "commit": "e66f30ce7c3bf3e07381ba97cdc517f2d7707507",
     "E001": {"issue": 40, "status": "FROZEN_DONE", "blob": "566f2f9bb26ce6de7e1a7ac7c8abd6f0385dddd8", "review_issue": 54, "review_comment": 5906856459, "review_result": "PASS_P0_0_P1_0"},
-    "N001": {"issue": 41, "status": "FROZEN_DONE", "blob": "54491ead5bfddf09505b2ac48d41e4fba42c6ef4", "review_issue": 55, "review_comment": 5906876032, "review_result": "PASS_P0_0_P1_0_P2_1", "handoff_rebind": "old Task Pack blob/review and old L3 cost fallback superseded by normative frozen blob and new N002 L3"}
+    "N001": {"issue": 41, "status": "FROZEN_DONE", "blob": "54491ead5bfddf09505b2ac48d41e4fba42c6ef4", "review_issue": 55, "review_comment": 5906876032, "review_result": "PASS_P0_0_P1_0_P2_1", "handoff_rebind": "old L3/Task Pack fallback superseded; unsupported max_external_cost hard capability must fail before READY"}
   },
   "tasks": [
-    {"task_id": "S001", "issue": 33, "status": "REPAIR_REQUIRED_REVIEW_57", "risk": "high", "review_policy": "required", "task_branch": "task/v0.3-S001-admin-bootstrap", "pr": 51, "reviewed_head": "6bc4bbe881652e144f32841794bb59dc200162f3", "review_issue": 57, "review_result": "CHANGES_REQUESTED_P1_1_P2_1", "repair_handoff_comment": 5907260364},
-    {"task_id": "D001", "issue": 34, "status": "REPAIR_REQUIRED_REVIEW_63", "risk": "high", "review_policy": "required", "task_branch": "task/v0.3-D001-eip-reconciliation", "pr": 62, "reviewed_head": "909019ddb2d343d441c181993b2d2ddb87cca6df", "exact_jit_base": "2fad5a229b4a00a2b15721845659ad8ca9fc21b1", "review_issue": 63, "review_result": "CHANGES_REQUESTED_P1_6_P2_2", "repair_handoff_comment": 5907270319, "serialization": "D001_BEFORE_D003"},
-    {"task_id": "D002", "issue": 35, "status": "MERGED_DONE", "risk": "high", "review_policy": "required", "pr": 50, "validated_head": "9a00f3f45796a5d8c9fa98c72e9c909ad73dbdb1", "review_issue": 61, "review_result": "PASS_ZERO_FINDINGS", "merge_sha": "2fad5a229b4a00a2b15721845659ad8ca9fc21b1"},
-    {"task_id": "D003", "issue": 36, "status": "READY_WAITING_WRITESET_D001", "risk": "high", "review_policy": "required", "historical_base": "2fad5a229b4a00a2b15721845659ad8ca9fc21b1", "task_branch": "task/v0.3-D003-sqlite-single-active", "historical_jit_head": "b20bb2b709f97dc8664e5309496358accf31d9e1", "historical_execution_pack": "docs/implementation/v0.3/execution-packs/D003/2fad5a22/", "dependencies": [35, 34], "dispatch_note": "No production edits until D001 independently accepted/merged and new D003 JIT generated"},
-    {"task_id": "W001", "issue": 37, "status": "MERGED_DONE", "risk": "medium", "review_policy": "recommended", "pr": 48, "validated_head": "48e13cace742029d3a3fccf52d3ee19cef823d36", "review_disposition": "WAIVED_BY_CONTROLLER", "real_profile": "WOODPECKER_3_18_1_AC9_7_OF_7_PASS", "merge_sha": "40258c1eef88e0426df7d34458bf10605c33bee7"},
-    {"task_id": "I001", "issue": 38, "status": "REPAIR_REQUIRED_REVIEW_60", "risk": "high", "review_policy": "required", "task_branch": "task/v0.3-I001-worker-image-provenance", "pr": 49, "reviewed_head": "8fadef188606a2ce9d2bc1a0112be87f126af2bf", "review_issue": 60, "review_result": "CHANGES_REQUESTED_P1_4_P2_2", "historic_real_image_build": "PASS_AT_FAILED_REVIEW_HEAD_NOT_MERGE_READY", "historic_real_aliyun_boot": "PASS_AT_FAILED_REVIEW_HEAD_NOT_FORMAL_NODEIMAGE_ACCEPTANCE", "repair_handoff_comment": 5907265338},
-    {"task_id": "V001", "issue": 39, "status": "MERGED_DONE", "risk": "medium", "review_policy": "recommended", "pr": 47, "validated_head": "4a0933247112771ee3ce156981633ef1f1c29793", "review_disposition": "WAIVED_BY_CONTROLLER", "production_source_changed": false, "merge_sha": "79273c473426e56251fb6b8b18caa930fef443f6"},
-    {"task_id": "E001", "issue": 40, "status": "FROZEN_DONE", "risk": "critical", "review_policy": "required", "contract_blob": "566f2f9bb26ce6de7e1a7ac7c8abd6f0385dddd8", "review_issue": 54},
-    {"task_id": "N001", "issue": 41, "status": "FROZEN_DONE", "risk": "critical", "review_policy": "required", "contract_blob": "54491ead5bfddf09505b2ac48d41e4fba42c6ef4", "review_issue": 55},
-    {"task_id": "E002", "issue": 42, "status": "READY_FOR_BOUNDED_LOCAL_BUILDER", "risk": "critical", "review_policy": "required", "freedom": "F1_BOUNDED_IMPLEMENTATION", "task_branch": "task/v0.3-E002-delivery-dedupe", "exact_base": "e66f30ce7c3bf3e07381ba97cdc517f2d7707507", "jit_head": "696aa5187465eeb9bab232a6d5d0cf8728c0d0e6", "l3": "docs/implementation/v0.3/l3/E002_assignment-delivery-repair.md", "execution_pack": "docs/implementation/v0.3/execution-packs/E002/e66f30ce/", "dependencies": [40, 54], "exclusive_files": ["packages/node-agent/src/runner.ts"]},
-    {"task_id": "N002", "issue": 43, "status": "READY_FOR_F3_REAL_MECHANISM_PROBE_ONLY", "risk": "critical", "review_policy": "required", "freedom_current": "F3_ARCHITECTURE_AND_REAL_HOST_PROBE", "task_branch": "task/v0.3-N002-network-hardgate", "exact_base": "e66f30ce7c3bf3e07381ba97cdc517f2d7707507", "probe_pack_head": "5675fb986f0ddb80d93298acf682dba710ae82cc", "l3": "docs/implementation/v0.3/l3/N002_network-hardgate-mechanism-seed.md", "execution_pack": "docs/implementation/v0.3/execution-packs/N002/e66f30ce/", "dependencies": [41, 55], "preliminary_owned_paths": ["packages/network/**", "verify/v0.3-n002/**"], "production_admission": "REQUIRES_REAL_PROBE_AND_CONTROLLER_ARCHITECTURE_APPROVAL"},
-    {"task_id": "INT001", "issue": 44, "status": "BLOCKED_ON_UPSTREAM_TASKS", "risk": "critical", "review_policy": "required", "dependencies": [33, 34, 35, 36, 37, 38, 39, 42, 43]},
-    {"task_id": "VAL001", "issue": 45, "status": "BLOCKED_ON_INT001", "dependencies": [44]},
-    {"task_id": "C001", "issue": 46, "status": "BLOCKED_ON_VAL001_AND_REQUIRED_REVIEWS", "dependencies": [45]}
+    {"task_id":"S001", "issue":33, "status":"SAME_PR_P2_REPAIR_AFTER_REVIEW_69", "risk":"high", "review_policy":"required", "task_branch":"task/v0.3-S001-admin-bootstrap", "pr":51, "last_reviewed_head":"4dcb21d91c046bd9f25155400bbe862dc38feaf5", "review_issue":69, "review_comment":5908910859, "review_result":"CHANGES_REQUESTED_P0_0_P1_0_P2_3", "repair_handoff_comment":5909487937, "next":"NEW_HEAD_REVALIDATION_THEN_FRESH_R2"},
+    {"task_id":"D001", "issue":34, "status":"MERGED_DONE", "risk":"high", "review_policy":"required", "task_branch":"task/v0.3-D001-eip-reconciliation", "pr":62, "accepted_head":"0969e772903eb3a42a076d8102d00415be00dfcd", "review_issue":70, "review_comment":5909117161, "review_result":"PASS_P0_0_P1_0_P2_0_P3_2", "merge_sha":"81769820809df99f6915a22d53a20a6f217e1340", "followup":"two P3 separate after shared sqlite write set clears; real cloud in VAL001"},
+    {"task_id":"D002", "issue":35, "status":"MERGED_DONE", "risk":"high", "review_policy":"required", "pr":50, "validated_head":"9a00f3f45796a5d8c9fa98c72e9c909ad73dbdb1", "review_issue":61, "review_result":"PASS_ZERO_FINDINGS", "merge_sha":"2fad5a229b4a00a2b15721845659ad8ca9fc21b1"},
+    {"task_id":"D003", "issue":36, "status":"READY_FOR_BOUNDED_LOCAL_BUILDER", "risk":"high", "review_policy":"required", "task_branch":"task/v0.3-D003-post-D001-81769820", "exact_base":"81769820809df99f6915a22d53a20a6f217e1340", "base_tree":"23d28d0dcd730d8dc9630e472a34d50bc3fe6a7e", "jit_head":"837fa39059f6f8874a2498fc3e1b731b25d5bb71", "execution_pack":"docs/implementation/v0.3/execution-packs/D003/81769820/", "local_prompt":"docs/implementation/v0.3/execution-packs/D003/81769820/LOCAL_AGENT_PROMPT.md", "historical_branch":"task/v0.3-D003-sqlite-single-active", "historical_pack":"docs/implementation/v0.3/execution-packs/D003/2fad5a22/", "dependencies":[35,34], "nonbinding_probe_issue":67, "ready_note":"new JIT only; adapt incompatible D001 two-file-handle test without weakening single-active"},
+    {"task_id":"W001", "issue":37, "status":"MERGED_DONE", "risk":"medium", "review_policy":"recommended", "pr":48, "validated_head":"48e13cace742029d3a3fccf52d3ee19cef823d36", "review_disposition":"WAIVED_BY_CONTROLLER", "real_profile":"WOODPECKER_3_18_1_AC9_7_OF_7_PASS", "merge_sha":"40258c1eef88e0426df7d34458bf10605c33bee7"},
+    {"task_id":"I001", "issue":38, "status":"REPAIRED_REPORTED_VALIDATED_AWAITING_FRESH_REVIEW_74", "risk":"high", "review_policy":"required", "task_branch":"task/v0.3-I001-worker-image-provenance", "pr":49, "current_review_candidate_head":"6ed3e69f9583b0caa18b352af725e43a36234f62", "claimed_image_build_head":"3419fce6e0b03d07c0f652107474c289a79b0b41", "review_issue":74, "old_review_issue":60, "old_review_result":"CHANGES_REQUESTED_P1_4_P2_2", "validation_delta_must_be_reviewed":true, "merge_authorization":"NO_UNTIL_NEW_INDEPENDENT_74_PASS"},
+    {"task_id":"V001", "issue":39, "status":"MERGED_DONE", "risk":"medium", "review_policy":"recommended", "pr":47, "validated_head":"4a0933247112771ee3ce156981633ef1f1c29793", "review_disposition":"WAIVED_BY_CONTROLLER", "production_source_changed":false, "merge_sha":"79273c473426e56251fb6b8b18caa930fef443f6"},
+    {"task_id":"E001", "issue":40, "status":"FROZEN_DONE", "risk":"critical", "review_policy":"required", "contract_blob":"566f2f9bb26ce6de7e1a7ac7c8abd6f0385dddd8", "review_issue":54},
+    {"task_id":"N001", "issue":41, "status":"FROZEN_DONE", "risk":"critical", "review_policy":"required", "contract_blob":"54491ead5bfddf09505b2ac48d41e4fba42c6ef4", "review_issue":55},
+    {"task_id":"E002", "issue":42, "status":"MERGED_DONE", "risk":"critical", "review_policy":"required", "pr":64, "accepted_head":"8ee4c91bc7d99993ac629efc7da785f41a2a25a9", "review_issue":68, "review_comment":5908954213, "review_result":"PASS_P0_0_P1_0_P2_1", "merge_sha":"0f084b51c113fece8c3419a578d93793ad9ae958", "boundary":"same Agent incarnation only; not exactly-once/cross-restart"},
+    {"task_id":"N002", "issue":43, "status":"READY_FOR_F3_REAL_MECHANISM_PROBE_ONLY", "risk":"critical", "review_policy":"required", "freedom_current":"F3_ARCHITECTURE_AND_REAL_HOST_PROBE", "task_branch":"task/v0.3-N002-network-hardgate", "exact_base":"e66f30ce7c3bf3e07381ba97cdc517f2d7707507", "probe_pack_head":"5675fb986f0ddb80d93298acf682dba710ae82cc", "l3":"docs/implementation/v0.3/l3/N002_network-hardgate-mechanism-seed.md", "execution_pack":"docs/implementation/v0.3/execution-packs/N002/e66f30ce/", "preliminary_owned_paths":["packages/network/**","verify/v0.3-n002/**"], "production_admission":"REQUIRES_REAL_PROBE_AND_CONTROLLER_ARCHITECTURE_APPROVAL; POST_I001_E002_CURRENTNESS"},
+    {"task_id":"INT001", "issue":44, "status":"BLOCKED_ON_UPSTREAM_TASKS", "risk":"critical", "review_policy":"required", "dependencies":[33,34,35,36,37,38,39,42,43]},
+    {"task_id":"VAL001", "issue":45, "status":"BLOCKED_ON_INT001", "dependencies":[44]},
+    {"task_id":"C001", "issue":46, "status":"BLOCKED_ON_VAL001_AND_REQUIRED_REVIEWS", "dependencies":[45]}
   ],
-  "active_dispatch": {
-    "same_pr_repairs": [33, 38, 34],
-    "bounded_builders": [42],
-    "real_host_mechanism_probes": [43],
-    "deferred_shared_write_set": [36],
-    "pending_contract_reviews": [],
-    "pending_required_reviews": [],
-    "historically_completed_failed_reviews": [57, 60, 63]
+  "support_lanes": {
+    "CHORE52":{"issue":52,"pr":72,"head":"ef6ae31be5442c8958a46be11a4182d2a47979e2","status":"AWAITING_NEW_INDEPENDENT_REVIEW_75"},
+    "CHORE53":{"issue":53,"pr":71,"head":"d4d67cbcf73c55bce411ec72c6f7dfa6965e7dd3","status":"AWAITING_NEW_INDEPENDENT_REVIEW_73"},
+    "PREFLIGHT_INT":{"issue":65,"status":"READ_ONLY_REPORT_COMPLETE_STALE_AFTER_MERGES"},
+    "PREFLIGHT_VAL":{"issue":66,"status":"REPORT_COMPLETE_WITH_HOST_BLOCKERS_NOT_VAL001"},
+    "PREFLIGHT_D003":{"issue":67,"status":"DISPOSABLE_WINDOWS_PROBE_COMPLETE_NONBINDING"}
   },
-  "native_issue_dependencies": "NOT_ENCODED_CAPABILITY_UNAVAILABLE_OR_NOT_LOADED",
-  "dispatch_rule": "Parallelize S001/I001/D001 repairs + E002 node-agent work + N002 network-only proof. E002 exclusively owns runner/agent; N002 cannot touch these until E002 merge/new JIT. I001 owns image script; N002 cannot integrate worker image until I001 merge/new JIT. D001 then D003 own central CP Store/sqlite, serialized.",
-  "jit_rule": "After production merges, reread live source/write-set and regenerate successor exact-base JIT for overlapping integration work. No stale implementation map or review evidence silently crosses a shared-write-set merge.",
-  "execution_pack_required_files": ["MANIFEST.yaml", "EXECUTION_CONTRACT.md", "TEST_MATRIX.yaml", "FAILURE_MATRIX.yaml", "IMPLEMENTATION_MAP.md", "REVIEW_CHECKLIST.md"]
+  "active_dispatch": {
+    "same_pr_repairs":[33],
+    "bounded_builders":[36],
+    "real_host_mechanism_probes":[43],
+    "pending_required_reviews":[74,73,75],
+    "historically_completed_failed_reviews":[57,60,63,69],
+    "pending_contract_reviews":[]
+  },
+  "native_issue_dependencies":"NOT_ENCODED_CAPABILITY_UNAVAILABLE_OR_NOT_LOADED",
+  "dispatch_rule":"Run D003 Builder, S001 #69 P2 repair, I001 #74 Fresh Independent, CHORE53 #73 and CHORE52 #75 independently, N002 real F3 network-only probe in parallel with actual write-set exclusion. After approved merge check HEAD/currentness. No N002 production without real proof and fresh JIT. No INT001 until all DAG upstream accepted.",
+  "jit_rule":"Post-merge reread live shared authority and generate exact-base JIT for any overlapping downstream work; routing-only docs movements do not force code rebase, but source/test overlap does.",
+  "execution_pack_required_files":["MANIFEST.yaml","EXECUTION_CONTRACT.md","TEST_MATRIX.yaml","FAILURE_MATRIX.yaml","IMPLEMENTATION_MAP.md","REVIEW_CHECKLIST.md","LOCAL_AGENT_PROMPT.md"]
 }
