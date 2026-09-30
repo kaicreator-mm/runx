@@ -3,7 +3,7 @@
   "version": "v0.3",
   "repository": "kaicreator-mm/runx",
   "integration_target": "version/v0.3.0",
-  "current_integration_checkpoint_before_this_update": "3ceab2a44d77aaeb8b9999cf518db1a0e82daa71",
+  "current_integration_checkpoint_before_this_update": "f74910160b955b5abc9bc5cd99cc2ebff04a8633",
   "state": "FROZEN_MATERIALIZED_SECOND_IMPLEMENTATION_WAVE",
   "freeze_commit": "e9af5cef2677c3e9fff93610e790c2c91e9911c1",
   "frozen_dag": "docs/TASK-DAG-v0.3.md",
@@ -68,13 +68,7 @@
       "prior_review_issue": 56,
       "review_issue": 61,
       "review_result": "PASS_ZERO_FINDINGS",
-      "merge_sha": "2fad5a229b4a00a2b15721845659ad8ca9fc21b1",
-      "validation": {
-        "control_plane": "12_FILES_130_TESTS_PASS",
-        "full": "65_FILES_763_TESTS_PASS",
-        "typecheck": "PASS",
-        "equal_timestamp_restart": "PASS"
-      }
+      "merge_sha": "2fad5a229b4a00a2b15721845659ad8ca9fc21b1"
     },
     {
       "task_id": "D003",
@@ -92,13 +86,15 @@
     {
       "task_id": "W001",
       "issue": 37,
-      "status": "VALIDATED_REAL_WP318_AWAITING_REVIEW_59",
+      "status": "MERGED_DONE",
       "risk": "medium",
       "review_policy": "recommended",
       "pr": 48,
       "validated_head": "48e13cace742029d3a3fccf52d3ee19cef823d36",
       "review_issue": 59,
-      "real_profile": "WOODPECKER_3_18_1_AC9_7_OF_7_PASS"
+      "review_disposition": "WAIVED_BY_CONTROLLER",
+      "real_profile": "WOODPECKER_3_18_1_AC9_7_OF_7_PASS",
+      "merge_sha": "40258c1eef88e0426df7d34458bf10605c33bee7"
     },
     {
       "task_id": "I001",
@@ -116,13 +112,15 @@
     {
       "task_id": "V001",
       "issue": 39,
-      "status": "VALIDATED_AWAITING_REVIEW_58",
+      "status": "MERGED_DONE",
       "risk": "medium",
       "review_policy": "recommended",
       "pr": 47,
       "validated_head": "4a0933247112771ee3ce156981633ef1f1c29793",
       "review_issue": 58,
-      "production_source_changed": false
+      "review_disposition": "WAIVED_BY_CONTROLLER",
+      "production_source_changed": false,
+      "merge_sha": "79273c473426e56251fb6b8b18caa930fef443f6"
     },
     {
       "task_id": "E001",
@@ -187,7 +185,7 @@
     "parallel_builders": [34, 36],
     "pending_contract_reviews": [54, 55],
     "pending_required_reviews": [57, 60],
-    "pending_recommended_reviews": [58, 59]
+    "pending_recommended_reviews": []
   },
   "native_issue_dependencies": "NOT_ENCODED_CAPABILITY_UNAVAILABLE_OR_NOT_LOADED",
   "dispatch_rule": "Only disjoint READY tasks may be dispatched concurrently. Shared Store/schema/sqlite or other central authority write sets are controller-serialized.",
