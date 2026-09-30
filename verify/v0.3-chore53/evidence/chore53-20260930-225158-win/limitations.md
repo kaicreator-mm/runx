@@ -1,0 +1,8 @@
+# Limitations — chore53-20260930-225158-win
+
+- Local deterministic validation only: Windows unit/typecheck gates per `.dev-standard/PROJECT_OVERRIDES.md`. This run does not prove real Woodpecker 3.18.1 launch behavior, cloud/provider behavior, image/bootstrap behavior, or any production claim; those require their declared real-environment Validation Tuple.
+- Test counts are the post-D003 current baseline (control-plane 14 files / 157 tests; full 73 files / 869 tests). Growth versus the pre-D003 figures cited in #84 (13/146 and 72/858) comes from the merged D003 / PR #81 Store tests and CLI semantics, not from CHORE53's two-file change.
+- Provenance note: before the recorded sequence, one exploratory invocation `vitest run --project ecf_control-plane` (wrong project name; vitest 5 uses the full package name) failed at startup with "No projects were found" (exit 1, no tests executed). It is not a gate result and is excluded from the gate log set; it is disclosed here so the published sequence remains honest. All commands in `commands.tsv` are the authoritative executed gates.
+- Single machine, single run each; no repeat/variance study. No CI workflow runs or commit statuses exist for this head (the repository defines none for this evidence path).
+- #80/#86 pre-existing reserved-env/pool-MAX trust questions and #79 docs corrections remain explicitly out of scope of PR #71 per Controller comments 5912912282 / 5913044437; this evidence neither repairs nor waives them.
+- Evidence-only scope: nothing in this directory modifies `.gitattributes`, `.gitignore`, docs/OPERATIONS, docs/VERIFICATION, `BootstrapSpec.env` handling, pool MAX behavior, or any other repository path.
