@@ -3,7 +3,7 @@
   "version": "v0.3",
   "repository": "kaicreator-mm/runx",
   "integration_target": "version/v0.3.0",
-  "current_integration_checkpoint_before_this_update": "7ccc55a1e91cc023643794ed43d8e7b1f78469aa",
+  "current_integration_checkpoint_before_this_update": "2c72642cb2746730cb55ab653bd54c03bda291d3",
   "state": "FROZEN_MATERIALIZED_REVIEW_WAVE",
   "freeze_commit": "e9af5cef2677c3e9fff93610e790c2c91e9911c1",
   "frozen_dag": "docs/TASK-DAG-v0.3.md",
@@ -72,7 +72,9 @@
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
       "model_suitability": "STRONG_CONTRACT_THEN_BOUNDED_BUILDER",
       "dispatch_note": "Generate fresh exact-base JIT only after D002/#50 is accepted and merged.",
-      "dependencies": [35]
+      "dependencies": [
+        35
+      ]
     },
     {
       "task_id": "D002",
@@ -80,7 +82,7 @@
       "title": "NodeImage registry durability",
       "task_pack": "docs/implementation/v0.3/task-packs/D002_node-image-durability.md",
       "l3": "docs/implementation/v0.3/l3/D002_node-image-durability.md",
-      "status": "IMPLEMENTED_VALIDATED_AWAITING_REVIEW_56",
+      "status": "VALIDATED_AWAITING_FRESH_INDEPENDENT_R1_61",
       "risk": "high",
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
@@ -88,8 +90,16 @@
       "execution_base": "111ba81e9a62cdf1347888fe8ce8ccab901350d7",
       "task_branch": "task/v0.3-D002-node-image-durability",
       "pr": 50,
-      "validated_head": "b3ab829f446562da07364d551a5558e0df6fcf20",
-      "review_issue": 56,
+      "validated_head": "9a00f3f45796a5d8c9fa98c72e9c909ad73dbdb1",
+      "prior_review_issue": 56,
+      "prior_review_result": "FAIL_P1_EQUAL_TIMESTAMP_ORDERING",
+      "review_issue": 61,
+      "validation": {
+        "control_plane": "12_FILES_130_TESTS_PASS",
+        "full": "65_FILES_763_TESTS_PASS",
+        "typecheck": "PASS",
+        "adversarial_equal_timestamp_restart": "PASS"
+      },
       "execution_pack": "docs/implementation/v0.3/execution-packs/D002/111ba81e/",
       "merge_priority": "FIRST",
       "dependencies": []
@@ -106,7 +116,9 @@
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
       "model_suitability": "STRONG_CONTRACT_THEN_BOUNDED_BUILDER",
       "dispatch_note": "Generate fresh exact-base JIT only after D002/#50 is accepted and merged.",
-      "dependencies": [35]
+      "dependencies": [
+        35
+      ]
     },
     {
       "task_id": "W001",
@@ -170,7 +182,10 @@
       "review_issue": 58,
       "production_source_changed": false,
       "execution_pack": "docs/implementation/v0.3/execution-packs/V001/111ba81e/",
-      "dependencies": ["R001_ADOPTED", "R002_ADOPTED"]
+      "dependencies": [
+        "R001_ADOPTED",
+        "R002_ADOPTED"
+      ]
     },
     {
       "task_id": "E001",
@@ -189,7 +204,9 @@
       "review_policy": "required",
       "agent_freedom": "F3_ARCHITECTURE_REQUIRED",
       "model_suitability": "STRONG_ONLY_FOR_CONTRACT",
-      "dependencies": ["R002_ADOPTED"]
+      "dependencies": [
+        "R002_ADOPTED"
+      ]
     },
     {
       "task_id": "E002",
@@ -202,7 +219,10 @@
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
       "model_suitability": "STRONG_SEED_THEN_BOUNDED_BUILDER",
-      "dependencies": [40, 54]
+      "dependencies": [
+        40,
+        54
+      ]
     },
     {
       "task_id": "N001",
@@ -221,7 +241,9 @@
       "review_policy": "required",
       "agent_freedom": "F3_ARCHITECTURE_REQUIRED",
       "model_suitability": "STRONG_ONLY_FOR_CONTRACT",
-      "dependencies": ["R001_ADOPTED"]
+      "dependencies": [
+        "R001_ADOPTED"
+      ]
     },
     {
       "task_id": "N002",
@@ -234,7 +256,10 @@
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
       "model_suitability": "STRONG_SEED_THEN_LOCAL_OR_BOUNDED_BUILDER",
-      "dependencies": [41, 55]
+      "dependencies": [
+        41,
+        55
+      ]
     },
     {
       "task_id": "INT001",
@@ -247,30 +272,54 @@
       "review_policy": "required",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
       "model_suitability": "STRONG_INTEGRATION_PLAN_THEN_BOUNDED_BUILDER",
-      "dependencies": [33, 34, 35, 36, 37, 38, 39, 42, 43]
+      "dependencies": [
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        42,
+        43
+      ]
     },
     {
       "task_id": "VAL001",
       "issue": 45,
       "type": "validation",
       "status": "BLOCKED_ON_INT001",
-      "dependencies": [44]
+      "dependencies": [
+        44
+      ]
     },
     {
       "task_id": "C001",
       "issue": 46,
       "type": "closure",
       "status": "BLOCKED_ON_VAL001_AND_REQUIRED_REVIEWS",
-      "dependencies": [45]
+      "dependencies": [
+        45
+      ]
     }
   ],
   "native_issue_dependencies": "NOT_ENCODED_CAPABILITY_UNAVAILABLE_OR_NOT_LOADED",
   "dispatch_rule": "Only disjoint READY tasks may be dispatched concurrently. Shared Store/schema/sqlite or other central authority write sets are controller-serialized.",
   "jit_rule": "Post-merge downstream tasks receive fresh exact-base branches and Execution Packs from the then-current integration SHA; no stale implementation map may cross a shared write-set merge.",
   "review_wave": {
-    "contracts": [54, 55],
-    "required_implementation": [56, 57, 60],
-    "recommended_currentness": [58, 59],
+    "contracts": [
+      54,
+      55
+    ],
+    "required_implementation": [
+      61,
+      57,
+      60
+    ],
+    "recommended_currentness": [
+      58,
+      59
+    ],
     "preferred_first_merge_pr": 50
   },
   "execution_pack_required_files": [
