@@ -514,6 +514,20 @@ describe("ecf admin bootstrap (S001)", () => {
     const stderr: string[] = [];
     child.stdout.on("data", (c: Buffer) => stdout.push(c.toString()));
     child.stderr.on("data", (c: Buffer) => stderr.push(c.toString()));
+    // P2-1 (#69 R1): `exit` alone does NOT mean the stdio pipes are drained —
+    // buffered output can still arrive after exit. Capture lifecycle promises
+    // up front so no event can be missed, then after termination await the
+    // child `close` event (exit AND all stdio streams closed) AND explicit
+    // end-of-stream on both pipes before asserting over the merged output.
+    const childClosed = new Promise<void>((resolve) => child.once("close", () => resolve()));
+    const stdoutDrained = new Promise<void>((resolve) => {
+      child.stdout.once("end", () => resolve());
+      child.stdout.once("close", () => resolve());
+    });
+    const stderrDrained = new Promise<void>((resolve) => {
+      child.stderr.once("end", () => resolve());
+      child.stderr.once("close", () => resolve());
+    });
     try {
       // wait for the FULL startup banner: the auth line is printed right after
       // listen(), so waiting for it (not just the listening line) avoids racing
@@ -528,9 +542,14 @@ describe("ecf admin bootstrap (S001)", () => {
       expect(stdout.join("")).toContain("auth: first boot requires ECF_ADMIN_BOOTSTRAP_PASSWORD");
     } finally {
       child.kill("SIGTERM");
-      await new Promise<void>((resolve) => (child.exitCode === null ? child.once("exit", () => resolve()) : resolve()));
+      // `close` = exit + stdio streams fully closed; the two drain promises
+      // additionally guarantee both pipes reached end-of-stream, so `captured`
+      // below is the COMPLETE output the child will ever produce.
+      await childClosed;
+      await stdoutDrained;
+      await stderrDrained;
     }
-    // the child has exited: run the leak negatives over its COMPLETE output
+    // the child has exited and both pipes are drained: run the leak negatives over its COMPLETE output
     const captured = `${stdout.join("")}\n${stderr.join("")}`;
     expect(captured).not.toContain(secret); // the supplied value never leaks
     expect(captured).not.toContain("admin/admin");

@@ -2,6 +2,9 @@ import { describe, expect, it, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { pathToFileURL } from "node:url";
 import { AdminStore, hashPassword, verifyPassword, hashToken } from "../src/users.ts";
 import type { CiScalerHandle, LocalNodeManager, LocalNodeStatus, NodeImageAdminHandle, SshKeyHandle, WoodpeckerSettings } from "../src/server.ts";
 import { createAdminServer, friendlyError } from "../src/server.ts";
@@ -221,27 +224,128 @@ describe("S001 fail-closed bootstrap", () => {
     store.close();
   });
 
-  it("BOOTSTRAP_CONCURRENCY: two separately opened stores initializing the same fresh SQLite DB elect exactly one admin", async () => {
+  it("BOOTSTRAP_CONCURRENCY: two real OS processes on independent connections truly race ensureBootstrapAdmin and elect exactly one admin", async () => {
     const secret = "concurrent-bootstrap-probe-5d1f";
-    // JS-level concurrency: both stores hold their own connection to the same
-    // fresh file and race ensureBootstrapAdmin; at most one may create the
-    // privileged identity, and the loser must not re-bootstrap.
     const racePath = join(dir, "shared-admin.sqlite");
-    const a = new AdminStore(racePath);
-    const b = new AdminStore(racePath);
+    // P2-2 (#69 R1): `ensureBootstrapAdmin` is fully synchronous, so two calls
+    // scheduled on ONE JS event loop (Promise.all of sync callbacks, or two
+    // AdminStore handles in this process) interleave nowhere — the first wins
+    // before the second ever reads. To exercise the actual read/insert race
+    // window we spawn TWO real child processes, each with its OWN connection
+    // to the same fresh DB file, hold both at a barrier (both connected, both
+    // past AdminStore construction, neither has read yet), then release them
+    // simultaneously so the hasUsers()-read → createUser()-insert windows
+    // genuinely overlap in time.
+    const usersModuleUrl = pathToFileURL(fileURLToPath(new URL("../src/users.ts", import.meta.url))).href;
+    const childScript = `
+      const { AdminStore } = await import(process.env.S001_MOD_URL);
+      // connection setup contention only: SCHEMA exec is idempotent
+      // (CREATE TABLE IF NOT EXISTS), so retry until both connections exist.
+      // The read/insert race under test starts strictly AFTER "READY".
+      let store;
+      for (let i = 0; i < 100 && !store; i++) {
+        try { store = new AdminStore(process.env.S001_DB); }
+        catch { await new Promise((r) => setTimeout(r, 50)); }
+      }
+      if (!store) throw new Error("could not open AdminStore");
+      // per-connection busy timeout (test harness only): without it BOTH racers
+      // can receive SQLITE_BUSY "database is locked" and neither bootstraps —
+      // fail-closed, but it hides which losing path fires. With the wait, the
+      // loser's INSERT lands after the winner's commit and deterministically
+      // exercises the UNIQUE(username) backstop (or re-reads and skips).
+      store.db.exec("PRAGMA busy_timeout = 5000");
+      process.stdout.write("READY\\n");
+      // barrier: block until the parent says GO — no read of the users table
+      // happens before this point
+      for await (const chunk of process.stdin) {
+        if (String(chunk).includes("GO")) break;
+      }
+      try {
+        const r = store.ensureBootstrapAdmin(process.env.S001_SECRET);
+        process.stdout.write("RESULT " + JSON.stringify({ ok: true, created: r.created }) + "\\n");
+      } catch (e) {
+        process.stdout.write("RESULT " + JSON.stringify({ ok: false, error: String(e && e.message ? e.message : e) }) + "\\n");
+      }
+      store.close();
+    `;
+    const spawnRacer = () => {
+      const child = spawn(process.execPath, ["--input-type=module", "-e", childScript], {
+        env: { ...process.env, S001_MOD_URL: usersModuleUrl, S001_DB: racePath, S001_SECRET: secret },
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      const lines: string[] = [];
+      const done = new Promise<{ ready: boolean; result?: { ok: boolean; created?: boolean; error?: string } }>((resolve) => {
+        let buf = "";
+        child.stdout.on("data", (c: Buffer) => {
+          buf += c.toString();
+          for (const line of buf.split("\n")) {
+            if (line === "READY") lines.push("READY");
+            if (line.startsWith("RESULT ")) {
+              lines.push(line);
+              resolve({ ready: lines.includes("READY"), result: JSON.parse(line.slice(7)) });
+            }
+          }
+        });
+        child.stderr.on("data", (c: Buffer) => lines.push("stderr: " + c.toString()));
+        child.on("close", () => resolve({ ready: lines.includes("READY") }));
+      });
+      const ready = new Promise<void>((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error("racer never became READY: " + lines.join(" | "))), 30_000);
+        child.stdout.on("data", (c: Buffer) => {
+          if (c.toString().includes("READY")) { clearTimeout(t); resolve(); }
+        });
+        child.on("error", reject);
+      });
+      return { child, ready, done, lines };
+    };
+
+    const r1 = spawnRacer();
+    const r2 = spawnRacer();
     try {
-      const settled = await Promise.allSettled([
-        Promise.resolve().then(() => a.ensureBootstrapAdmin(secret)),
-        Promise.resolve().then(() => b.ensureBootstrapAdmin(secret)),
-      ]);
-      const created = settled.filter((r) => r.status === "fulfilled" && r.value.created);
-      expect(created).toHaveLength(1);
-      const admins = a.listUsers().filter((u) => u.username === "admin");
-      expect(admins).toHaveLength(1);
-      expect(a.authenticate("admin", secret)?.role).toBe("admin");
+      await Promise.all([r1.ready, r2.ready]); // barrier: both connected, neither has read
+      r1.child.stdin.write("GO\n");
+      r2.child.stdin.write("GO\n");
+      const [out1, out2] = await Promise.all([r1.done, r2.done]);
+      const results = [out1.result, out2.result];
+
+      // exactly one racer created the privileged identity
+      const winners = results.filter((r) => r?.ok && r.created === true);
+      expect(winners).toHaveLength(1);
+      // the loser failed CLOSED: either it re-read and skipped (created:false),
+      // or its losing insertion was rejected by the UNIQUE(username) backstop /
+      // SQLite busy ("database is locked", SQLITE_BUSY) — never a fallback
+      // identity, never a second admin.
+      const loser = results.find((r) => r !== winners[0]);
+      expect(loser).toBeDefined();
+      if (loser!.ok) {
+        expect(loser!.created).toBe(false);
+      } else {
+        expect(loser!.error ?? "").toMatch(/UNIQUE|BUSY|locked/i);
+      }
+      // no plaintext leak through either racer's IPC surface
+      expect(JSON.stringify(results)).not.toContain(secret);
+
+      // post-race invariants on a third connection
+      const verifier = new AdminStore(racePath);
+      try {
+        const users = verifier.listUsers();
+        expect(users).toHaveLength(1);
+        expect(users[0]?.username).toBe("admin");
+        expect(users[0]?.role).toBe("admin");
+        expect(verifier.authenticate("admin", secret)?.role).toBe("admin");
+        expect(verifier.authenticate("admin", "not-the-secret")).toBeUndefined();
+        // bootstrap re-check does not re-create or fall back
+        expect(verifier.ensureBootstrapAdmin(secret).created).toBe(false);
+      } finally {
+        verifier.close();
+      }
     } finally {
-      a.close();
-      b.close();
+      // kill and WAIT for exit so no child still holds the DB file when the
+      // shared tmp dir is removed (Windows EPERM otherwise)
+      for (const r of [r1, r2]) {
+        r.child.kill();
+        await new Promise<void>((resolve) => (r.child.exitCode !== null ? resolve() : r.child.once("close", () => resolve())));
+      }
     }
 
     // SQLite-level race window: when two processes both pass the "no users"
@@ -264,7 +368,7 @@ describe("S001 fail-closed bootstrap", () => {
       s1.close();
       s2.close();
     }
-  });
+  }, 60_000);
 });
 
 describe("admin server auth + RBAC", () => {
