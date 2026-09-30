@@ -3,9 +3,9 @@
   "version": "v0.3",
   "repository": "kaicreator-mm/runx",
   "integration_target": "version/v0.3.0",
-  "current_integration_checkpoint_before_this_update": "d1cecfaca81c8c2e520346ffc14dcedae27067f3",
-  "accepted_product_checkpoint": "43c73eeb9d6c4985367a418b3e1820b5175d55ff",
-  "state": "FROZEN_CONTRACTS_D003_MERGED_S001_I001_N002_GATES_OPEN",
+  "current_integration_checkpoint_before_this_update": "6a8e50fc4dc60cec6bb9cbc09a95e20cfd4c467f",
+  "accepted_product_checkpoint": "6a8e50fc4dc60cec6bb9cbc09a95e20cfd4c467f",
+  "state": "FROZEN_CONTRACTS_D003_S001_MERGED_I001_N002_GATES_OPEN",
   "freeze_commit": "e9af5cef2677c3e9fff93610e790c2c91e9911c1",
   "frozen_dag": "docs/TASK-DAG-v0.3.md",
   "product_scope": "docs/PRD-v0.3-SCOPE-AUTHORITY.md",
@@ -24,7 +24,7 @@
     "N001": {"issue": 41, "status": "FROZEN_DONE", "blob": "54491ead5bfddf09505b2ac48d41e4fba42c6ef4", "review_issue": 55, "review_comment": 5906876032, "review_result": "PASS_P0_0_P1_0_P2_1", "handoff_rebind": "old Task Pack and L3 fallback superseded; unsupported hard cost must fail before READY"}
   },
   "tasks": [
-    {"task_id": "S001", "issue": 33, "status": "SAME_PR_P2_REPAIR_AND_POST_D003_REVALIDATION", "risk": "high", "review_policy": "required", "task_branch": "task/v0.3-S001-admin-bootstrap", "pr": 51, "last_reviewed_head": "4019328595528e766dd8fee2293ddab8facc416c", "review_issue": 83, "review_comment": 5912283332, "review_result": "CHANGES_REQUESTED_P2_2", "repair_handoff_comment": 5912903662, "next": "LOCAL_SAME_PR_REBIND_TO_ACCEPTED_D003_AND_REGENERATE_TRUE_EVIDENCE_THEN_NEW_INDEPENDENT_REVIEW"},
+    {"task_id": "S001", "issue": 33, "status": "MERGED_DONE", "risk": "high", "review_policy": "required", "task_branch": "task/v0.3-S001-admin-bootstrap", "pr": 51, "accepted_head": "47c127342c9d7ee5550220b49f9b722a8c4b2124", "accepted_tree": "c68bb2dbbbfb964693badb687d6a6f2414cf675d", "tested_code_head": "c18725de65df111cf4a89a8b5709535e8eae3f55", "review_issue": 91, "review_comment": 5918206292, "review_result": "PASS_P0_0_P1_0_P2_0_P3_3_NONBLOCKING", "merge_sha": "6a8e50fc4dc60cec6bb9cbc09a95e20cfd4c467f", "p3_followup_backlog": ["D003_T02_CHILD_LIVENESS_ASSERT_ROBUSTNESS_SEPARATE_D003_SCOPE", "CLI_REAL_CHILD_TEST_FIXED_PORT_PROBE_HARDENING_OPTIONAL", "I001_PR49_GITATTRIBUTES_TRIVIAL_REBASE_EXPECTED"]},
     {"task_id": "D001", "issue": 34, "status": "MERGED_DONE", "risk": "high", "review_policy": "required", "task_branch": "task/v0.3-D001-eip-reconciliation", "pr": 62, "accepted_head": "0969e772903eb3a42a076d8102d00415be00dfcd", "exact_jit_base": "2fad5a229b4a00a2b15721845659ad8ca9fc21b1", "review_issue": 70, "review_comment": 5909117161, "review_result": "PASS_P0_0_P1_0_P2_0_P3_2", "merge_sha": "81769820809df99f6915a22d53a20a6f217e1340", "p3_followup_issues": [76, 77]},
     {"task_id": "D002", "issue": 35, "status": "MERGED_DONE", "risk": "high", "review_policy": "required", "pr": 50, "validated_head": "9a00f3f45796a5d8c9fa98c72e9c909ad73dbdb1", "review_issue": 61, "review_result": "PASS_ZERO_FINDINGS", "merge_sha": "2fad5a229b4a00a2b15721845659ad8ca9fc21b1"},
     {"task_id": "D003", "issue": 36, "status": "MERGED_DONE", "risk": "high", "review_policy": "required", "task_branch": "task/v0.3-D003-post-D001-81769820", "exact_base": "81769820809df99f6915a22d53a20a6f217e1340", "base_tree": "23d28d0dcd730d8dc9630e472a34d50bc3fe6a7e", "jit_head": "837fa39059f6f8874a2498fc3e1b731b25d5bb71", "execution_pack": "docs/implementation/v0.3/execution-packs/D003/81769820/", "local_prompt": "docs/implementation/v0.3/execution-packs/D003/81769820/LOCAL_AGENT_PROMPT.md", "historical_branch": "task/v0.3-D003-sqlite-single-active", "historical_pack": "docs/implementation/v0.3/execution-packs/D003/2fad5a22/", "dependencies": [35, 34], "nonbinding_probe_issue": 67, "accepted_head": "500c2a30c3541c86462fa101002d57fcf222acca", "accepted_tree": "a66a7fdd77b44312a4646b6dde080b3e9a041859", "review_issue": 82, "review_comment": 5912359611, "review_result": "PASS_P0_0_P1_0_P2_0_P3_0", "merge_sha": "43c73eeb9d6c4985367a418b3e1820b5175d55ff", "exclusive_files": ["packages/control-plane/src/store/sqlite.ts"]},
@@ -46,7 +46,7 @@
     "PREFLIGHT_VAL": {"issue": 66, "status": "REPORT_COMPLETE_WITH_HOST_BLOCKERS_NOT_VAL001"},
     "PREFLIGHT_D003": {"issue": 67, "status": "DISPOSABLE_WINDOWS_PROBE_COMPLETE_NONBINDING"},
     "N002_F3_AUDIT": {"issue": 78, "status": "REPAIR_REQUIRED_P1_5_P2_5"},
-    "WOODPECKER_DOCS": {"issue": 79, "status": "WAIT_PR71_AND_S001_DOC_RELEASE"},
+    "WOODPECKER_DOCS": {"issue": 79, "status": "WAIT_PR71_ONLY_S001_MERGED_DOC_OWNERSHIP_RELEASED"},
     "WOODPECKER_ENV_TRIAGE": {"issue": 80, "attestation_issue": 86, "status": "SOURCE_AND_DEPLOYMENT_ATTESTATION_COMPLETE_P2_SEPARATE_POST_PR71_FOCUSED_JIT"},
     "D001_P3_FOLLOWUPS": {"issues": [76, 77], "status": "D003_GATE_CLEARED_CONTROLLER_DEFER_POST_V0.3_UNLESS_ESCALATED"}
   },
