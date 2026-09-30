@@ -1,0 +1,140 @@
+=== RUN 1 2026-09-30T11:53:19Z ===
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-s001-wt/packages/cli[39m
+
+ [32m✓[39m test/cli.test.ts [2m([22m[2m22 tests[22m[2m)[22m[33m 2672[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(4)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 2100[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m22 passed[39m[22m[90m (22)[39m
+[2m   Start at [22m 19:53:20
+[2m   Duration [22m 5.56s[2m (tests 50%, transform 31%, import 18%)[22m
+
+run 1 exit=0
+=== RUN 2 2026-09-30T11:53:26Z ===
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-s001-wt/packages/cli[39m
+
+ [32m✓[39m test/cli.test.ts [2m([22m[2m22 tests[22m[2m)[22m[33m 2673[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(4)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 2076[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m22 passed[39m[22m[90m (22)[39m
+[2m   Start at [22m 19:53:27
+[2m   Duration [22m 5.31s[2m (tests 53%, transform 30%, import 18%)[22m
+
+run 2 exit=0
+=== RUN 3 2026-09-30T11:53:33Z ===
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-s001-wt/packages/cli[39m
+
+ [32m✓[39m test/cli.test.ts [2m([22m[2m22 tests[22m[2m)[22m[33m 3015[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(4)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 2352[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m22 passed[39m[22m[90m (22)[39m
+[2m   Start at [22m 19:53:35
+[2m   Duration [22m 5.89s[2m (tests 53%, transform 29%, import 17%)[22m
+
+run 3 exit=0
+=== RUN 4 2026-09-30T11:53:41Z ===
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-s001-wt/packages/cli[39m
+
+ [32m✓[39m test/cli.test.ts [2m([22m[2m22 tests[22m[2m)[22m[33m 2789[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(4)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 2278[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m22 passed[39m[22m[90m (22)[39m
+[2m   Start at [22m 19:53:42
+[2m   Duration [22m 5.60s[2m (tests 52%, transform 30%, import 18%)[22m
+
+run 4 exit=0
+=== RUN 5 2026-09-30T11:53:48Z ===
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-s001-wt/packages/cli[39m
+
+ [32m✓[39m test/cli.test.ts [2m([22m[2m22 tests[22m[2m)[22m[33m 2738[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(4)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 2079[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m22 passed[39m[22m[90m (22)[39m
+[2m   Start at [22m 19:53:50
+[2m   Duration [22m 5.50s[2m (tests 52%, transform 31%, import 17%)[22m
+
+run 5 exit=0
+=== RUN 6 2026-09-30T11:53:55Z ===
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-s001-wt/packages/cli[39m
+
+ [32m✓[39m test/cli.test.ts [2m([22m[2m22 tests[22m[2m)[22m[33m 2687[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(4)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 2097[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m22 passed[39m[22m[90m (22)[39m
+[2m   Start at [22m 19:53:57
+[2m   Duration [22m 5.46s[2m (tests 51%, transform 30%, import 18%)[22m
+
+run 6 exit=0
+=== RUN 7 2026-09-30T11:54:02Z ===
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-s001-wt/packages/cli[39m
+
+ [32m✓[39m test/cli.test.ts [2m([22m[2m22 tests[22m[2m)[22m[33m 2477[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(4)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 1966[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m22 passed[39m[22m[90m (22)[39m
+[2m   Start at [22m 19:54:04
+[2m   Duration [22m 5.31s[2m (tests 49%, transform 33%, import 19%)[22m
+
+run 7 exit=0
+=== RUN 8 2026-09-30T11:54:10Z ===
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-s001-wt/packages/cli[39m
+
+ [32m✓[39m test/cli.test.ts [2m([22m[2m22 tests[22m[2m)[22m[33m 2499[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(4)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 1940[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m22 passed[39m[22m[90m (22)[39m
+[2m   Start at [22m 19:54:11
+[2m   Duration [22m 5.29s[2m (tests 49%, transform 31%, import 19%)[22m
+
+run 8 exit=0
+=== RUN 9 2026-09-30T11:54:16Z ===
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-s001-wt/packages/cli[39m
+
+ [32m✓[39m test/cli.test.ts [2m([22m[2m22 tests[22m[2m)[22m[33m 2604[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(4)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 2011[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m22 passed[39m[22m[90m (22)[39m
+[2m   Start at [22m 19:54:18
+[2m   Duration [22m 5.34s[2m (tests 51%, transform 31%, import 18%)[22m
+
+run 9 exit=0
+=== RUN 10 2026-09-30T11:54:23Z ===
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-s001-wt/packages/cli[39m
+
+ [32m✓[39m test/cli.test.ts [2m([22m[2m22 tests[22m[2m)[22m[33m 2609[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(4)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 2055[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m22 passed[39m[22m[90m (22)[39m
+[2m   Start at [22m 19:54:25
+[2m   Duration [22m 5.39s[2m (tests 51%, transform 31%, import 18%)[22m
+
+run 10 exit=0

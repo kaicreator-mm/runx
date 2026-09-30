@@ -13,11 +13,11 @@ previous reviewed HEAD (binding only the OLD #69 R1 review): 4dcb21d91c046bd9f25
 
 ## files
 - identity.txt          — OS / node / pnpm versions and the exact SHA at capture time
-- admin-focused.log     — `pnpm --filter @ecf/admin exec vitest run test/admin.test.ts` (exit 0, 40/40)
-- cli-focused.log       — `pnpm --filter @ecf/cli exec vitest run test/cli.test.ts` (exit 0, 22/22)
-- cli-stability-10x.log — 10 consecutive full CLI file reruns, 10x exit 0, 22/22 each
-- typecheck.log         — `pnpm typecheck` (exit 0)
-- full-test.log         — `pnpm test` (exit 0, 72 files / 870 tests)
+- admin-focused.log.txt     — `pnpm --filter @ecf/admin exec vitest run test/admin.test.ts` (exit 0, 40/40)
+- cli-focused.log.txt       — `pnpm --filter @ecf/cli exec vitest run test/cli.test.ts` (exit 0, 22/22)
+- cli-stability-10x.log.txt — 10 consecutive full CLI file reruns, 10x exit 0, 22/22 each
+- typecheck.log.txt         — `pnpm typecheck` (exit 0)
+- full-test.log.txt         — `pnpm test` (exit 0, 72 files / 870 tests)
 - clean-checkout/       — same command set re-run from a fresh `git clone` of this
                           repository checked out at ae11864… into an isolated temp dir
                           (%TEMP%\s001-clean), `pnpm install --frozen-lockfile`, all green
