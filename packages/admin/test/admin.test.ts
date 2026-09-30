@@ -220,6 +220,51 @@ describe("S001 fail-closed bootstrap", () => {
     expect(message).not.toContain("admin/admin");
     store.close();
   });
+
+  it("BOOTSTRAP_CONCURRENCY: two separately opened stores initializing the same fresh SQLite DB elect exactly one admin", async () => {
+    const secret = "concurrent-bootstrap-probe-5d1f";
+    // JS-level concurrency: both stores hold their own connection to the same
+    // fresh file and race ensureBootstrapAdmin; at most one may create the
+    // privileged identity, and the loser must not re-bootstrap.
+    const racePath = join(dir, "shared-admin.sqlite");
+    const a = new AdminStore(racePath);
+    const b = new AdminStore(racePath);
+    try {
+      const settled = await Promise.allSettled([
+        Promise.resolve().then(() => a.ensureBootstrapAdmin(secret)),
+        Promise.resolve().then(() => b.ensureBootstrapAdmin(secret)),
+      ]);
+      const created = settled.filter((r) => r.status === "fulfilled" && r.value.created);
+      expect(created).toHaveLength(1);
+      const admins = a.listUsers().filter((u) => u.username === "admin");
+      expect(admins).toHaveLength(1);
+      expect(a.authenticate("admin", secret)?.role).toBe("admin");
+    } finally {
+      a.close();
+      b.close();
+    }
+
+    // SQLite-level race window: when two processes both pass the "no users"
+    // check before either inserts, the UNIQUE(username) constraint fails the
+    // losing insertion closed instead of assigning a fallback identity.
+    const windowPath = join(dir, "shared-admin-race.sqlite");
+    const s1 = new AdminStore(windowPath);
+    const s2 = new AdminStore(windowPath);
+    try {
+      expect(s1.hasUsers()).toBe(false);
+      expect(s2.hasUsers()).toBe(false); // both observed the same fresh DB
+      s1.createUser("admin", secret, "admin", "default"); // winner commits
+      expect(() => s2.createUser("admin", secret, "admin", "default")).toThrowError(/UNIQUE/i); // loser fails closed
+      expect(s2.hasUsers()).toBe(true); // the failed insert left no partial state
+      expect(s2.listUsers()).toHaveLength(1); // exactly the winner's row
+      const second = s2.ensureBootstrapAdmin(secret); // re-checked bootstrap skips
+      expect(second.created).toBe(false);
+      expect(s2.authenticate("admin", secret)?.role).toBe("admin");
+    } finally {
+      s1.close();
+      s2.close();
+    }
+  });
 });
 
 describe("admin server auth + RBAC", () => {

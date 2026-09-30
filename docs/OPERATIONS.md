@@ -156,11 +156,12 @@ Agent 环境变量（`@ecf/node-agent`）：`ECF_CONTROL_PLANE_URL`*、`ECF_AGEN
 ### 4.3 管理后台
 
 ```bash
-node packages/cli/src/main.ts admin                 # :8788
-# 或独立：ECF_ADMIN_PORT=8788 node packages/admin/src/main.ts
+# 首次启动前必须显式设置非空 bootstrap secret（fail-closed）
+ECF_ADMIN_BOOTSTRAP_PASSWORD=<初始密码> node packages/cli/src/main.ts admin   # :8788
+# 或独立：ECF_ADMIN_BOOTSTRAP_PASSWORD=<初始密码> ECF_ADMIN_PORT=8788 node packages/admin/src/main.ts
 ```
 
-首个 admin 账号：密码打印在登录页一次，或用 `ECF_ADMIN_BOOTSTRAP_PASSWORD` 预设。详见 §6。
+首个 admin 账号：首次启动**前**必须显式设置非空 `ECF_ADMIN_BOOTSTRAP_PASSWORD`——库中无用户且未设置时 `ecf admin` 拒绝启动（fail-closed，exit 2）；密码不会被打印在登录页或任何输出中，也没有默认/随机生成的回退值，仅存 scrypt 哈希。已初始化的库重启时无需再设置该变量。详见 §6。
 
 ### 4.4 Woodpecker autoscaler
 
@@ -226,7 +227,7 @@ node packages/cli/src/main.ts verify lifecycle --provider tencent --region ap-ch
 
 ## 6. 管理后台（`@ecf/admin`）
 
-- 启动：`ecf admin`（:8788）；库 `.ecf/admin.sqlite`；`ECF_ADMIN_BOOTSTRAP_PASSWORD` 预设首个 admin 密码。
+- 启动：`ecf admin`（:8788）；库 `.ecf/admin.sqlite`。**首次启动前必须显式设置非空 `ECF_ADMIN_BOOTSTRAP_PASSWORD`**：库中无用户且未设置 → 拒绝启动（fail-closed，exit 2）；不存在"打印在登录页一次"或随机生成的回退密码，secret 仅存 scrypt 哈希、永不回显。已初始化的库重启时无需再设置（不重复 bootstrap）。
 - 角色：`viewer`（只读）/ `operator`（+提交/取消/释放/注册节点/签发非 admin Token）/ `admin`（+用户管理）。
 - 租户：非 admin 只见本租户 Job/Lease；CSRF 表单防护；会话 8h，禁用/改密即失效。
 - API Token：`Authorization: Bearer ecf-…`（仅创建时显示一次，库内只存 SHA-256）。
@@ -340,7 +341,7 @@ node packages/cli/src/main.ts verify lifecycle --provider tencent --region ap-ch
 ```bash
 ecf serve [--dev]                 # 控制面
 ecf agent-boot --node-id N --run  # 池节点 agent
-ecf admin                         # 管理后台 :8788
+ecf admin                         # 管理后台 :8788（首次启动需 ECF_ADMIN_BOOTSTRAP_PASSWORD）
 ecf pool list | pool register     # 池管理
 ecf leases [--state X]            # Lease 列表
 ecf lease-release <id> --reason r # 手动释放（幂等）

@@ -5,13 +5,15 @@
  * against FakeProvider, and `verify offers` with a stubbed provider writing
  * evidence to a tmp reports dir. No cloud, no external network (rule 7).
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { AddressInfo } from "node:net";
+import { connect, type AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { EcfError, verifyAgentToken } from "@ecf/contracts";
+import { AdminStore } from "@ecf/admin";
 import { CliConfigSchema, loadConfig } from "../src/config.ts";
 import { buildSystem } from "../src/compose.ts";
 import type { System } from "../src/compose.ts";
@@ -480,5 +482,103 @@ describe("ecf admin bootstrap (S001)", () => {
     expect(adminHelp).not.toContain("admin/admin");
     expect(adminHelp).toContain("ECF_ADMIN_BOOTSTRAP_PASSWORD");
     expect(adminHelp).toContain("fail-closed");
+  });
+
+  it("S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr", async () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), "ecf-cli-s001-ok-"));
+    const secret = "S001-leak-probe-9f2c4b7a-never-echo";
+    const dbPath = path.join(tmp, "admin.sqlite");
+    // locate the workspace root from cwd (vitest's import.meta.url is not the
+    // test file's own path), then run the real CLI entry in a child process
+    let root = process.cwd();
+    for (let i = 0; i < 10 && !existsSync(path.join(root, "pnpm-workspace.yaml")); i++) root = path.dirname(root);
+    const mainTs = path.join(root, "packages", "cli", "src", "main.ts");
+    const child = spawn(
+      process.execPath,
+      [mainTs, "admin", "--host", "127.0.0.1", "--port", "0", "--db", dbPath],
+      {
+        cwd: tmp, // keep cwd-relative defaults (.ecf, verify-reports) out of the repo
+        env: {
+          ...process.env,
+          ECF_ADMIN_BOOTSTRAP_PASSWORD: secret,
+          // keep the child off real clouds regardless of the host shell env
+          ALIBABA_CLOUD_ACCESS_KEY_ID: "",
+          ALIBABA_CLOUD_ACCESS_KEY_SECRET: "",
+          TENCENT_CLOUD_SECRET_ID: "",
+          TENCENT_CLOUD_SECRET_KEY: "",
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    child.stdout.on("data", (c: Buffer) => stdout.push(c.toString()));
+    child.stderr.on("data", (c: Buffer) => stderr.push(c.toString()));
+    try {
+      // wait for the FULL startup banner: the auth line is printed right after
+      // listen(), so waiting for it (not just the listening line) avoids racing
+      // the remaining stdout lines
+      const deadline = Date.now() + 45_000;
+      while (Date.now() < deadline && !stdout.join("").includes("auth: first boot requires") && child.exitCode === null) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      // diagnostic context on the assertion, so a child-side startup failure
+      // is visible in the vitest output instead of an empty-vs-expected diff
+      expect(stdout.join(""), `child exitCode=${child.exitCode} stderr=${stderr.join("").slice(0, 400)}`).toContain("ECF Admin listening on");
+      expect(stdout.join("")).toContain("auth: first boot requires ECF_ADMIN_BOOTSTRAP_PASSWORD");
+    } finally {
+      child.kill("SIGTERM");
+      await new Promise<void>((resolve) => (child.exitCode === null ? child.once("exit", () => resolve()) : resolve()));
+    }
+    // the child has exited: run the leak negatives over its COMPLETE output
+    const captured = `${stdout.join("")}\n${stderr.join("")}`;
+    expect(captured).not.toContain(secret); // the supplied value never leaks
+    expect(captured).not.toContain("admin/admin");
+    // the secret was actually consumed: exactly one admin authenticates with it
+    // (Windows may release the child's file handles shortly after exit — retry)
+    let store: AdminStore | null = null;
+    for (let i = 0; i < 20 && !store; i++) {
+      try {
+        store = new AdminStore(dbPath);
+      } catch {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
+    try {
+      expect(store).not.toBeNull();
+      expect(store!.listUsers().filter((u) => u.username === "admin")).toHaveLength(1);
+      expect(store!.authenticate("admin", secret)?.role).toBe("admin");
+      expect(store!.authenticate("admin", "not-the-secret")).toBeUndefined();
+    } finally {
+      store?.close();
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it("S-T06: --dev without a secret is refused before the embedded control plane can bind or announce", async () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), "ecf-cli-s001-dev-"));
+    try {
+      const port = 18793;
+      const { ctx, out, err } = makeCtx({ ECF_ADMIN_DB: path.join(tmp, "admin.sqlite") });
+      const code = await runCli(["admin", "--dev", "--port", String(port)], ctx);
+      expect(code).toBe(2);
+      const stderr = err.join("\n");
+      expect(stderr).toContain("ECF_ADMIN_BOOTSTRAP_PASSWORD");
+      expect(stderr).not.toContain("admin/admin");
+      // The dev-mode announce prints only after the embedded CP listen()
+      // succeeded — its absence is the observable no-listener-bound guard.
+      expect(out).toHaveLength(0);
+      expect(out.join("\n")).not.toContain("dev mode: embedded control plane");
+      // and nothing accepts connections on the requested admin port either
+      const listening = await new Promise<boolean>((resolve) => {
+        const s = connect({ host: "127.0.0.1", port, timeout: 500 });
+        s.once("connect", () => { s.destroy(); resolve(true); });
+        s.once("timeout", () => { s.destroy(); resolve(false); });
+        s.once("error", () => resolve(false));
+      });
+      expect(listening).toBe(false);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
