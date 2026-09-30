@@ -1,161 +1,74 @@
 # runx / ECF v0.3 — Live Execution Controller
 
-Status: **FROZEN DAG / SECOND IMPLEMENTATION WAVE ACTIVE / REQUIRED REVIEWS PENDING**  
+Status: **FROZEN DAG / D001 VALIDATED / REQUIRED REVIEW WAVE ACTIVE**  
 Integration branch: `version/v0.3.0`  
-Live integration checkpoint before this routing update: `8ca4d5fa02cadfcfceea407a7cac8e8370f2d461`  
-Frozen Task DAG checkpoint: `e9af5cef2677c3e9fff93610e790c2c91e9911c1`  
-Task registry: `docs/implementation/v0.3/TASK_PACKS.json`
+Integration checkpoint before this routing update: `8dbce16fdd855180d7c199b8183b57673d1bba09`  
+Frozen Task DAG: `e9af5cef2677c3e9fff93610e790c2c91e9911c1`  
+Machine-readable registry: `docs/implementation/v0.3/TASK_PACKS.json`
 
-This file is live routing/currentness authority only. It does not replace Product, L2, frozen Task DAG, Task Packs, L3, exact contract blobs, PR exact HEADs, or review Issues.
+This is routing/currentness documentation, **not** a replacement for Product, L2, frozen DAG, Task Packs/L3, exact contract blobs or independent review outcomes. Recheck live GitHub facts immediately before any merge.
 
-## 1. Completed / merged concerns
+## 1. Integrated first-wave work
 
-### D002 / #35 — DONE
-- PR #50 exact repaired+validated HEAD `9a00f3f45796a5d8c9fa98c72e9c909ad73dbdb1`.
-- Fresh Independent R1 #61 PASS, zero findings.
-- merge SHA `2fad5a229b4a00a2b15721845659ad8ca9fc21b1`.
+| Task | PR | Validated exact HEAD | Merge SHA | Review disposition |
+|---|---:|---|---|---|
+| D002 / #35 | #50 | `9a00f3f45796a5d8c9fa98c72e9c909ad73dbdb1` | `2fad5a229b4a00a2b15721845659ad8ca9fc21b1` | Fresh Independent #61 PASS, zero findings |
+| V001 / #39 | #47 | `4a0933247112771ee3ce156981633ef1f1c29793` | `79273c473426e56251fb6b8b18caa930fef443f6` | Recommended #58 explicitly waived after clean currentness/repo-native validation |
+| W001 / #37 | #48 | `48e13cace742029d3a3fccf52d3ee19cef823d36` | `40258c1eef88e0426df7d34458bf10605c33bee7` | Recommended #59 explicitly waived after real Woodpecker 3.18.1 AC9 7/7 |
 
-### V001 / #39 — DONE
-- PR #47 exact validated HEAD `4a0933247112771ee3ce156981633ef1f1c29793`.
-- validation/test/docs only; repo-native validation PASS.
-- RECOMMENDED review #58 explicitly waived by Controller after clean currentness.
-- merge SHA `79273c473426e56251fb6b8b18caa930fef443f6`.
-- not E2/E3/Release PASS; R002 `it.fails` quarantine remains until E002.
+V001 local validation does not prove E3/Release; its R002 `it.fails` quarantine remains until E002. W001 legacy control-plane TOKEN emission is a disclosed separate P3/out-of-scope item.
 
-### W001 / #37 — DONE
-- PR #48 exact validated HEAD `48e13cace742029d3a3fccf52d3ee19cef823d36`.
-- real Woodpecker 3.18.1 AC9 7/7 PASS.
-- RECOMMENDED review #59 explicitly waived by Controller with durable rationale.
-- merge SHA `40258c1eef88e0426df7d34458bf10605c33bee7`.
-- known legacy `WOODPECKER_AGENT_TOKEN` emission remains disclosed P3/out-of-scope.
+## 2. D001 / #34 — validated, REQUIRED review #63
 
-## 2. Second implementation wave — serialized shared Store write set
-
-Post-JIT inspection corrected an earlier overly-permissive parallel-routing assumption: **D001 and D003 both modify `packages/control-plane/src/store/sqlite.ts`**. Therefore the central Store/sqlite authority must be controller-serialized.
-
-### D001 / #34 — ACTIVE FIRST
-
-Status: **READY_FOR_BUILDER / FIRST_SHARED_STORE_WRITER**.
+**Current status:** `IMPLEMENTED_VALIDATED_AWAITING_REVIEW_63`; **do not merge yet**.
 
 ```text
+PR=62
+candidate_exact_head=909019ddb2d343d441c181993b2d2ddb87cca6df
 base=2fad5a229b4a00a2b15721845659ad8ca9fc21b1
 branch=task/v0.3-D001-eip-reconciliation
-jit_head=17562c30f8b0ed596a043ca5adf462f4d27ada1b
-pack=docs/implementation/v0.3/execution-packs/D001/2fad5a22/
+execution_pack=docs/implementation/v0.3/execution-packs/D001/2fad5a22/
+review_issue=63
+merge_authorization=NO
 ```
 
-Bound authority:
+Builder reported full `pnpm typecheck=PASS`, `pnpm test=69 files / 799 tests PASS`, and focused control-plane/Aliyun/Tencent/CLI PASS. These results are Builder evidence, not an independent verdict. Review #63 binds exact HEAD `909019ddb...`, must inspect actual diff and crash/ownership negatives, and explicitly adjudicate a real-world production gap: at this candidate the default Tencent SDK factory builds a CVM client while EIP actions are optional VPC methods and `provider-tencent/package.json` lists only the CVM package. #63 must classify missing production Tencent VPC EIP binding as P1 if contract-critical, or justify an explicit, bounded deferred real-provider gate; fake PASS alone is insufficient.
+
+Frozen ownership architecture: CP SQLite Store durable write-ahead BreakGlass intent before provider mutation; CLI orchestrates with `system.cp.store`; deterministic Aliyun/Tencent provider-side identity and rediscovery; destructive cleanup only after positive ownership proof; no foreign EIP deletion. No D003/E001/N001/generic Lease redesign.
+
+**Next:** NEW high-capability READ-ONLY independent Reviewer executes #63 and writes its full fixed schema to #63 and PR #62. If PASS + `MERGE_AUTHORIZATION=YES`, Controller rereads candidate HEAD/current integration/mergeability, expected-head merges #62, then regenerates fresh D003 JIT. If P0/P1, repair SAME PR, rerun exact-head validation, and open a new fresh independent rereview identity.
+
+## 3. D003 / #36 — serialized behind D001
+
+**Current status:** `READY_WAITING_WRITESET_D001`.
+
+The older JIT (`task/v0.3-D003-sqlite-single-active@b20bb2b709f97dc8664e5309496358accf31d9e1`, pack `docs/implementation/v0.3/execution-packs/D003/2fad5a22/`) is **historical/pre-dispatch reference only**, not implementation authority. Both D001 and D003 write `packages/control-plane/src/store/sqlite.ts`. Do not run concurrent Builders or rebase the old JIT blindly. After D001 merges, reread then-live Store/schema/sqlite and issue new D003 exact-base JIT/branch identity.
+
+Frozen D003 boundary: file-backed `locking_mode=EXCLUSIVE`, real lock acquisition before readiness on same long-lived DatabaseSync, second active process fails closed; separate-process clean/crash handover and offline backup tests; preserve D002 and D001 durability; no PID lockfile/Postgres/NFS/HA.
+
+## 4. Other REQUIRED review gates
+
+| Gate | Exact identity | Downstream | Status |
+|---|---|---|---|
+| #54 E001 repaired contract | blob `566f2f9bb26ce6de7e1a7ac7c8abd6f0385dddd8` | #40 freeze -> fresh JIT #42 E002 | PENDING |
+| #55 N001 repaired contract | blob `54491ead5bfddf09505b2ac48d41e4fba42c6ef4` | #41 freeze -> fresh JIT #43 N002 | PENDING |
+| #57 S001 / PR #51 | exact HEAD `6bc4bbe881652e144f32841794bb59dc200162f3` | currentness -> merge #51 | PENDING |
+| #60 I001 / PR #49 | exact HEAD `8fadef188606a2ce9d2bc1a0112be87f126af2bf` | currentness -> merge #49 | PENDING |
+
+The #54/#55 repaired contract blobs are unchanged by D002/V001/W001 merge/routing-only movement. #57 must account for D002's already-integrated identical TS2532 baseline repair; #60 must adjudicate the actual Aliyun guest evidence, smoke-only NodeImage binding and TUNA mirror/input-trust caveat. Current Controller cannot act as a Fresh Independent Reviewer for work it helped author or govern.
+
+## 5. DAG/currentness rules
 
 ```text
-Control Plane SQLite Store = durable local BreakGlass ownership authority
-CLI ssh-access = orchestration boundary
-persist intent before provider allocation
-Aliyun/Tencent deterministic ClientToken/name/tag identity
-provider rediscovery after ambiguous response/restart
-positive ownership proof before destructive cleanup
+D002 + V001 + W001 MERGED
+D001 #62 VALIDATED -> #63 REQUIRED review -> (if PASS) exact-head merge
+    -> fresh JIT -> D003 #36 Builder -> REQUIRED review -> merge
+#54 PASS -> explicitly FROZEN E001 #40 -> fresh JIT -> E002 #42
+#55 PASS -> explicitly FROZEN N001 #41 -> fresh JIT -> N002 #43
+#57 PASS -> currentness -> merge S001 #51
+#60 PASS -> currentness -> merge I001 #49
+accepted #33/#34/#35/#36/#37/#38/#39/#42/#43
+    -> #44 INT001 -> #45 VAL001 -> #46 C001 closure/release qualification
 ```
 
-Builder freedom is F1. No general Lease/provider redesign, D003, N001/N002 or generic tag migration. One focused PR; Fresh Independent Review REQUIRED.
-
-Later integration movement through V001/W001/controller docs is outside D001's bounded write set and does not alone invalidate its JIT identity, but the Builder must fetch live currentness before editing and stop if a new overlapping Store/provider/CLI change exists.
-
-### D003 / #36 — WAITING FOR D001
-
-Status: **READY_WAITING_WRITESET_D001**.
-
-The existing pre-dispatch reference pack is:
-
-```text
-historical_base=2fad5a229b4a00a2b15721845659ad8ca9fc21b1
-branch=task/v0.3-D003-sqlite-single-active
-historical_jit_head=b20bb2b709f97dc8664e5309496358accf31d9e1
-pack=docs/implementation/v0.3/execution-packs/D003/2fad5a22/
-```
-
-Do **not** start D003 production implementation from that pack. D001 adds Store/schema/sqlite authority, so after D001 is independently accepted and merged the Controller must reread the live Store/schema/sqlite seam and regenerate a fresh D003 JIT identity.
-
-Frozen D003 semantics remain:
-
-```text
-file-backed SQLite
--> locking_mode=EXCLUSIVE
--> force real lock acquisition before readiness
--> same long-lived DatabaseSync owns admission
--> second active process fails closed
-```
-
-No PID lockfile/Postgres/distributed-lock/NFS/HA claim.
-
-Effective ordering:
-
-```text
-D001 build -> validation -> REQUIRED Fresh Independent Review -> merge
--> fresh D003 JIT from live integration
--> D003 build -> validation -> REQUIRED Fresh Independent Review -> merge
-```
-
-## 3. Critical contract gates
-
-### E001 / #40
-- repaired contract blob `566f2f9bb26ce6de7e1a7ac7c8abd6f0385dddd8`.
-- #54 REQUIRED Fresh Independent review PENDING.
-- #42 E002 BLOCKED_ON_E001_FREEZE.
-
-D002/V001/W001 integration does not change the repaired E001 blob. Do not start #42 until #54 PASS, #40 explicitly FROZEN, and post-contract JIT generated from then-live integration.
-
-### N001 / #41
-- repaired contract blob `54491ead5bfddf09505b2ac48d41e4fba42c6ef4`.
-- #55 REQUIRED Fresh Independent review PENDING.
-- #43 N002 BLOCKED_ON_N001_FREEZE.
-
-D002/V001/W001 integration does not change the repaired N001 blob. Do not start #43 until #55 PASS, #41 explicitly FROZEN, and post-contract JIT generated from then-live integration.
-
-## 4. First-wave REQUIRED candidates still awaiting review
-
-| Task | Issue | PR / exact validated HEAD | Evidence | Review |
-|---|---:|---|---|---|
-| S001 | #33 | #51 `6bc4bbe881652e144f32841794bb59dc200162f3` | admin+CLI+full regression/typecheck PASS | #57 REQUIRED PENDING |
-| I001 | #38 | #49 `8fadef188606a2ce9d2bc1a0112be87f126af2bf` | real qcow2 build/checksum/manifest + real Aliyun guest boot PASS | #60 REQUIRED PENDING |
-
-S001 currentness: D002 already integrated the identical one-line TS2532 baseline repair, so it is no longer a material S001 diff. V001/W001 merges do not alter S001 admin/CLI bootstrap security semantics. #57 stays bound to exact candidate `6bc4bbe...`.
-
-I001 currentness: D002/V001/W001 do not modify image-build/provenance paths. #60 remains bound to exact candidate `8fadef18...` and must decide the smoke-only NodeImage binding and mirror-trust questions.
-
-## 5. Merge/currentness rule
-
-1. REQUIRED review must PASS with no P0/P1 before merge.
-2. Recommended review may be explicitly waived only by Controller with durable rationale; #58/#59 are already consumed this way.
-3. Immediately before merge, reread live integration HEAD, exact candidate HEAD and mergeability.
-4. Expected-head merge one concern at a time.
-5. Shared `Store/schema/sqlite` writers are serialized; no stale implementation map may cross a prior shared-write-set merge.
-6. No Builder/Controller session may impersonate a Fresh Independent Reviewer for work it helped author or repair.
-
-Task PASS is not Release PASS.
-
-## 6. Active DAG
-
-```text
-D002 DONE/MERGED
-V001 DONE/MERGED
-W001 DONE/MERGED
-
-#34 D001 READY_FOR_BUILDER / FIRST_SHARED_STORE_WRITER
-  -> REQUIRED review -> merge
-  -> regenerate #36 D003 fresh JIT
-#36 D003 WAITING_WRITESET_D001
-
-#54 PASS -> #40 E001 FROZEN -> fresh JIT -> #42 E002
-#55 PASS -> #41 N001 FROZEN -> fresh JIT -> #43 N002
-
-#57 PASS -> currentness -> merge #51 S001
-#60 PASS -> currentness -> merge #49 I001
-
-accepted #33 + #34 + #35 + #36 + #37 + #38 + #39 + #42 + #43
--> #44 INT001
--> #45 VAL001 exact-SHA validation
--> #46 C001 Version Closure / Release Qualification
-```
-
-## 7. Stop conditions
-
-Stop/escalate if a Fresh Independent review cannot satisfy independence; a review returns P0/P1; an exact candidate HEAD moves after evidence; Builder needs files outside its bounded write set; a Task changes frozen product/architecture; required real-provider/local validation is unavailable; implementation evidence contradicts the frozen contract; or a shared-write-set merge makes a queued JIT stale.
+No Builder/Controller self-review or silent waiver of REQUIRED review. One concern/PR; exact-head validation and currentness before merge; regenerate downstream JIT after shared-write-set merge. Task PASS != Release PASS. Stop/escalate on review P0/P1, candidate drift, true write-set conflict, contract contradiction or missing real-provider gate; record precise blocker and minimal repair authority.
