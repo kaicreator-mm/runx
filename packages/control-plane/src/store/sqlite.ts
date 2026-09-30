@@ -260,6 +260,26 @@ export interface Store {
    * same operation id fails closed (conflict).
    */
   createBreakGlassIntent(record: BreakGlassRecord): void;
+  /**
+   * Atomic single-live-operation claim for one break-glass target (D001 review
+   * P1-06): inside one IMMEDIATE transaction, return the existing live record
+   * (any state != 'released') — failing closed when its region drifted — or
+   * mint the next deterministic generation as a fresh 'requested' intent. Two
+   * racing openers therefore converge on the SAME operation identity and can
+   * never allocate two EIPs for one target.
+   */
+  claimBreakGlassOperation(input: {
+    deployment: string;
+    provider: string;
+    leaseId: string;
+    instanceId: string;
+    region: string;
+    sshPort: number;
+    sourceCidr: string;
+    /** Deterministic operation id for generation N (see breakGlassOperationId). */
+    operationIdForGeneration: (generation: number) => string;
+    createdAt: Timestamp;
+  }): BreakGlassRecord;
   getBreakGlassByOperation(operationId: string): BreakGlassRecord | undefined;
   /**
    * Newest nonterminal (state != 'released') record for one break-glass target
@@ -270,17 +290,39 @@ export interface Store {
   /** Every record ever written for one target — the generation counter for fresh lifecycles. */
   listBreakGlassByTarget(deployment: string, provider: string, leaseId: string, instanceId: string): BreakGlassRecord[];
   /**
-   * Persist a provider-observed allocation identity. Fails closed (conflict)
-   * when the record already holds a DIFFERENT allocation id — an operation may
-   * never be silently rebound to another provider resource.
+   * Persist a provider-observed allocation identity. Monotonic ownership
+   * boundary (D001 review P1-04): a bound allocation id or provider identity
+   * can never be cleared or rebound to a different value — only observed
+   * (null → value) or re-observed identically. Null observations are no-ops
+   * against an already-bound field, so an "instance now has a public IP"
+   * result can never erase a previously proven ECF allocation.
    */
   updateBreakGlassObservedAllocation(
     operationId: string,
     observed: BreakGlassObservedAllocation,
     at?: Timestamp,
   ): BreakGlassRecord;
-  /** State transition (created_at untouched; last_error cleared unless given). */
+  /**
+   * Compare-and-set state transition (D001 review P1-06). 'released' is
+   * terminal (only released → released is idempotently accepted); a record in
+   * 'releasing' (close in flight) may not be driven back to an open state —
+   * a raced open must fail closed instead of overrunning the close.
+   */
   updateBreakGlassState(operationId: string, state: BreakGlassState, lastError?: string | null, at?: Timestamp): BreakGlassRecord;
+  /**
+   * The ONE explicitly authorized terminal transition (D001 review P1-04/
+   * P1-06): a close committed 'released' while a raced open was still
+   * allocating, and that open then observed a real allocation identity. The
+   * record is reactivated to nonterminal 'error' carrying the allocation
+   * evidence so reconciliation can release it — the alternative is an
+   * invisible orphan EIP behind a terminal record.
+   */
+  reactivateBreakGlassAfterRacedRelease(
+    operationId: string,
+    observed: { allocationId: string; providerIdentity?: string | null; publicIp?: string | null },
+    reason: string,
+    at?: Timestamp,
+  ): BreakGlassRecord;
   /** All records that still need resume/reconcile/close retry. */
   listNonterminalBreakGlass(): BreakGlassRecord[];
 }
@@ -1276,6 +1318,10 @@ export class SqliteStore implements Store {
       }
       return; // idempotent retry of the same lifecycle
     }
+    this.insertBreakGlassRow(record);
+  }
+
+  private insertBreakGlassRow(record: BreakGlassRecord): void {
     this.run(
       `INSERT INTO breakglass_ssh (operation_id, deployment, provider, region, lease_id, instance_id,
          ssh_port, source_cidr, provider_identity, allocation_id, public_ip, ownership_source, state,
@@ -1298,6 +1344,75 @@ export class SqliteStore implements Store {
       record.created_at,
       record.updated_at,
     );
+  }
+
+  claimBreakGlassOperation(input: {
+    deployment: string;
+    provider: string;
+    leaseId: string;
+    instanceId: string;
+    region: string;
+    sshPort: number;
+    sourceCidr: string;
+    operationIdForGeneration: (generation: number) => string;
+    createdAt: Timestamp;
+  }): BreakGlassRecord {
+    // BEGIN IMMEDIATE takes the write lock up front, so find-live + generation
+    // read + intent insert is one atomic step even across processes sharing
+    // the SQLite file — two racing openers converge on one record (P1-06).
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const live = this.findLiveBreakGlassByTarget(input.deployment, input.provider, input.leaseId, input.instanceId);
+      if (live) {
+        if (live.region !== input.region) {
+          throw new EcfError(
+            "conflict",
+            `break-glass 目标 ${input.instanceId} 的持久化记录绑定 region ${live.region}，拒绝以 ${input.region} 重开/漂移（D001 fail-closed）`,
+          );
+        }
+        this.db.exec("COMMIT");
+        return live;
+      }
+      const generation =
+        this.listBreakGlassByTarget(input.deployment, input.provider, input.leaseId, input.instanceId).length + 1;
+      const record: BreakGlassRecord = {
+        operation_id: input.operationIdForGeneration(generation),
+        deployment: input.deployment,
+        provider: input.provider,
+        region: input.region,
+        lease_id: input.leaseId,
+        instance_id: input.instanceId,
+        ssh_port: input.sshPort,
+        source_cidr: input.sourceCidr,
+        provider_identity: null,
+        allocation_id: null,
+        public_ip: null,
+        ownership_source: "ecf_allocated",
+        state: "requested",
+        last_error: null,
+        created_at: input.createdAt,
+        updated_at: input.createdAt,
+      };
+      const existing = this.getBreakGlassByOperation(record.operation_id);
+      if (existing) {
+        if (existing.state === "released") {
+          // The deterministic id for this generation is terminally consumed —
+          // only possible when the target index/generation state diverges.
+          throw new EcfError(
+            "conflict",
+            `break-glass operation ${record.operation_id} already exists in terminal state; refusing to reuse the identity (D001 fail-closed)`,
+          );
+        }
+        this.db.exec("COMMIT");
+        return existing;
+      }
+      this.insertBreakGlassRow(record);
+      this.db.exec("COMMIT");
+      return record;
+    } catch (err) {
+      this.rollbackQuietly();
+      throw err;
+    }
   }
 
   getBreakGlassByOperation(operationId: string): BreakGlassRecord | undefined {
@@ -1341,6 +1456,10 @@ export class SqliteStore implements Store {
     if (!current) {
       throw new EcfError("not_found", `break-glass operation ${operationId} has no durable record`);
     }
+    // Monotonic ownership boundary (D001 review P1-04): once an allocation id
+    // or provider identity is bound it can never be cleared or rebound — null
+    // observations against a bound field are no-ops (an "instance now has a
+    // public IP" result must not erase a proven ECF allocation).
     if (
       observed.allocationId != null &&
       current.allocation_id != null &&
@@ -1352,19 +1471,25 @@ export class SqliteStore implements Store {
         `break-glass operation ${operationId} is bound to allocation ${current.allocation_id}; refusing to rebind to ${observed.allocationId}`,
       );
     }
+    if (observed.providerIdentity != null && current.provider_identity != null && current.provider_identity !== observed.providerIdentity) {
+      throw new EcfError(
+        "conflict",
+        `break-glass operation ${operationId} is bound to provider identity ${current.provider_identity}; refusing to rebind to ${observed.providerIdentity}`,
+      );
+    }
     const sets: string[] = [];
     const params: Bind[] = [];
-    if (observed.allocationId !== undefined) {
+    if (observed.allocationId != null) {
       sets.push("allocation_id = ?");
-      params.push(observed.allocationId ?? null);
+      params.push(observed.allocationId);
     }
-    if (observed.publicIp !== undefined) {
+    if (observed.publicIp != null) {
       sets.push("public_ip = ?");
-      params.push(observed.publicIp ?? null);
+      params.push(observed.publicIp);
     }
-    if (observed.providerIdentity !== undefined) {
+    if (observed.providerIdentity != null) {
       sets.push("provider_identity = ?");
-      params.push(observed.providerIdentity ?? null);
+      params.push(observed.providerIdentity);
     }
     if (sets.length === 0) return current;
     sets.push("updated_at = ?");
@@ -1375,16 +1500,81 @@ export class SqliteStore implements Store {
   }
 
   updateBreakGlassState(operationId: string, state: BreakGlassState, lastError?: string | null, at?: Timestamp): BreakGlassRecord {
+    // Compare-and-set (D001 review P1-06): 'released' is terminal (only the
+    // idempotent released → released re-set is accepted) and a 'releasing'
+    // record (close in flight) may not be driven back into an open state — a
+    // raced open must fail closed instead of overrunning the close.
     const changes = this.run(
-      `UPDATE breakglass_ssh SET state = ?, last_error = ?, updated_at = ? WHERE operation_id = ?`,
+      `UPDATE breakglass_ssh SET state = ?, last_error = ?, updated_at = ?
+       WHERE operation_id = ?
+         AND (
+           state = ?
+           OR (state != 'released' AND NOT (state = 'releasing' AND ? NOT IN ('releasing', 'released', 'error')))
+         )`,
       state,
       lastError !== undefined ? lastError : null,
       at ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
       operationId,
+      state,
+      state,
     );
     if (changes === 0) {
+      const current = this.getBreakGlassByOperation(operationId);
+      if (!current) {
+        throw new EcfError("not_found", `break-glass operation ${operationId} has no durable record`);
+      }
+      if (current.state === "released") {
+        throw new EcfError(
+          "conflict",
+          `break-glass operation ${operationId} is terminal 'released'; refusing transition to '${state}' (D001 fail-closed)`,
+        );
+      }
+      if (current.state === "releasing") {
+        throw new EcfError(
+          "conflict",
+          `break-glass operation ${operationId} is 'releasing' (close in flight); refusing open-side transition to '${state}' (D001 fail-closed)`,
+        );
+      }
+      throw new EcfError("internal", `break-glass state transition ${current.state} -> ${state} was rejected`);
+    }
+    return this.getBreakGlassByOperation(operationId) as BreakGlassRecord;
+  }
+
+  reactivateBreakGlassAfterRacedRelease(
+    operationId: string,
+    observed: { allocationId: string; providerIdentity?: string | null; publicIp?: string | null },
+    reason: string,
+    at?: Timestamp,
+  ): BreakGlassRecord {
+    const current = this.getBreakGlassByOperation(operationId);
+    if (!current) {
       throw new EcfError("not_found", `break-glass operation ${operationId} has no durable record`);
     }
+    if (current.state !== "released") {
+      throw new EcfError(
+        "conflict",
+        `break-glass operation ${operationId} is '${current.state}', not terminal 'released'; raced-release reactivation does not apply`,
+      );
+    }
+    if (current.allocation_id != null && current.allocation_id !== observed.allocationId) {
+      throw new EcfError(
+        "conflict",
+        `break-glass operation ${operationId} is bound to allocation ${current.allocation_id}; refusing to rebind to ${observed.allocationId}`,
+      );
+    }
+    const ts = at ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+    this.run(
+      `UPDATE breakglass_ssh
+       SET state = 'error', allocation_id = ?, public_ip = COALESCE(?, public_ip),
+           provider_identity = COALESCE(?, provider_identity), last_error = ?, updated_at = ?
+       WHERE operation_id = ?`,
+      observed.allocationId,
+      observed.publicIp ?? null,
+      observed.providerIdentity ?? null,
+      reason,
+      ts,
+      operationId,
+    );
     return this.getBreakGlassByOperation(operationId) as BreakGlassRecord;
   }
 

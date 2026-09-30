@@ -34,7 +34,8 @@ function eipVpc(eips: EipAddressItem[] = []): VpcClientLike & { calls: { method:
         name: p.name ?? null,
         status: "Available",
         instanceId: null,
-        tags: {},
+        // The cloud keeps the tags supplied at allocation (P1-05 ownership proof).
+        tags: Object.fromEntries((p.tags ?? []).map((t) => [t.key, t.value])),
       };
       store.push(item);
       return { allocationId: item.allocationId, eipAddress: item.ipAddress as string };

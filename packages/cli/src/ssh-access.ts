@@ -8,12 +8,16 @@
  * SQLite store (durable BreakGlass ownership authority) and the selected
  * provider. Every break-glass lifecycle is:
  *
- *   persist REQUESTED intent (write-ahead, before any provider mutation)
+ *   claim the single live operation atomically (write-ahead, before any
+ *   provider mutation; races converge on one operation identity)
  *   -> provider open under a deterministic operation identity
- *   -> persist observed allocation identity immediately
- *   -> persist ASSOCIATED
- *   on close/restart: read durable record -> provider rediscovery + positive
- *   ownership proof -> RELEASING -> released
+ *   -> persist observed allocation identity immediately (monotonic — never
+ *      cleared, never rebound)
+ *   -> persist ASSOCIATED (compare-and-set; a close that raced the open
+ *      keeps the record nonterminal with the allocation retained)
+ *   on close/restart: read durable record -> reconcile against the RECORDED
+ *   region (drift fails closed) -> provider rediscovery + positive ownership
+ *   proof -> RELEASING -> released
  *
  * A failed open/close keeps a nonterminal record so a retry (or a restarted
  * process) reconciles instead of allocating a duplicate EIP. Destructive
@@ -21,7 +25,7 @@
  *
  * Lives in the CLI (composition root §21) — only it may import providers.
  */
-import { breakGlassOperationId, EcfError, sshPortFor } from "@ecf/contracts";
+import { breakGlassOperationId, EcfError, sanitizeErrorText, sshPortFor } from "@ecf/contracts";
 import type { SshAccessProvider } from "@ecf/contracts";
 import type { SshAccessControl } from "@ecf/admin";
 import type { System } from "./compose.ts";
@@ -31,8 +35,13 @@ function isSshAccessProvider(p: unknown): p is SshAccessProvider {
   return typeof (p as SshAccessProvider | undefined)?.openSsh === "function";
 }
 
+/**
+ * Secret-safe bounded error text for durable `last_error` (D001 review
+ * P2-02): raw thrown messages can embed SDK request dumps — redact and
+ * bound before anything is persisted.
+ */
 function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+  return sanitizeErrorText(err instanceof Error ? err.message : String(err));
 }
 
 export function createSshAccess(system: System): SshAccessControl {
@@ -47,13 +56,6 @@ export function createSshAccess(system: System): SshAccessControl {
 
   const store = () => system.cp.store;
 
-  /** One break-glass lifecycle identity: deterministic per target + generation. */
-  const operationIdFor = (provider: string, leaseId: string, instanceId: string): string => {
-    const ctx = { deployment: system.config.deployment, provider, leaseId, instanceId };
-    const prior = store().listBreakGlassByTarget(ctx.deployment, ctx.provider, ctx.leaseId, ctx.instanceId);
-    return breakGlassOperationId({ ...ctx, generation: prior.length + 1 });
-  };
-
   const nowIso = (): string => new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
 
   return {
@@ -61,35 +63,36 @@ export function createSshAccess(system: System): SshAccessControl {
       const { provider, port } = resolve(input.provider);
       const p = port(input.lease_id);
       const src = `${input.source_ip}/32`;
-      // D001 write-ahead: reuse the live record after a restart/failed attempt,
-      // otherwise mint the next deterministic generation BEFORE any provider
-      // mutation — a crash from here on is recoverable by reconciliation.
-      let record: BreakGlassRecord | undefined = store().findLiveBreakGlassByTarget(
-        system.config.deployment,
-        input.provider,
-        input.lease_id,
-        input.instance_id,
-      );
-      if (!record) {
-        record = {
-          operation_id: operationIdFor(input.provider, input.lease_id, input.instance_id),
-          deployment: system.config.deployment,
-          provider: input.provider,
-          region: input.region,
-          lease_id: input.lease_id,
-          instance_id: input.instance_id,
-          ssh_port: p,
-          source_cidr: src,
-          provider_identity: null,
-          allocation_id: null,
-          public_ip: null,
-          ownership_source: "ecf_allocated",
-          state: "requested",
-          last_error: null,
-          created_at: nowIso(),
-          updated_at: nowIso(),
-        };
-        store().createBreakGlassIntent(record);
+      // D001 write-ahead + P1-06 atomic claim: the single live operation for
+      // this target is claimed in one IMMEDIATE transaction — a restart/failed
+      // attempt resumes it, and two racing openers converge on the SAME
+      // operation identity instead of minting g1/g2 (two EIPs). Region drift
+      // against the persisted record fails closed (P1-03).
+      const record = store().claimBreakGlassOperation({
+        deployment: system.config.deployment,
+        provider: input.provider,
+        leaseId: input.lease_id,
+        instanceId: input.instance_id,
+        region: input.region,
+        sshPort: p,
+        sourceCidr: src,
+        operationIdForGeneration: (generation) =>
+          breakGlassOperationId({
+            deployment: system.config.deployment,
+            provider: input.provider,
+            leaseId: input.lease_id,
+            instanceId: input.instance_id,
+            generation,
+          }),
+        createdAt: nowIso(),
+      });
+      if (record.state === "releasing") {
+        // A close is in flight for this operation; an open must not overrun
+        // it (P1-06). Retry after the close settles.
+        throw new EcfError(
+          "conflict",
+          `break-glass 操作 ${record.operation_id} 正在关闭（releasing），拒绝并行重开；请稍后重试（D001 fail-closed）`,
+        );
       }
       try {
         const r = await provider.openSsh({
@@ -101,20 +104,53 @@ export function createSshAccess(system: System): SshAccessControl {
           allocationId: record.allocation_id,
         });
         // Persist the observed provider identity as soon as it is observed —
-        // before the caller sees success (crash window closes here).
-        if (r.allocationId !== undefined || r.providerIdentity !== undefined || r.publicIp !== undefined) {
-          store().updateBreakGlassObservedAllocation(record.operation_id, {
-            allocationId: r.allocationId ?? null,
-            publicIp: r.publicIp ?? null,
-            providerIdentity: r.providerIdentity ?? null,
-          });
+        // before the caller sees success (crash window closes here). Null
+        // observations are omitted (P1-04): an already-proven allocation or
+        // identity must never be erased by a "public IP now present" result.
+        const observed: { allocationId?: string; publicIp?: string; providerIdentity?: string } = {};
+        if (r.allocationId != null) observed.allocationId = r.allocationId;
+        if (r.publicIp != null) observed.publicIp = r.publicIp;
+        if (r.providerIdentity != null) observed.providerIdentity = r.providerIdentity;
+        if (Object.keys(observed).length > 0) {
+          store().updateBreakGlassObservedAllocation(record.operation_id, observed);
         }
-        store().updateBreakGlassState(record.operation_id, "associated");
+        try {
+          store().updateBreakGlassState(record.operation_id, "associated");
+        } catch (stateErr) {
+          // The close raced this open (releasing/released reached first).
+          // Keep whatever allocation identity was observed VISIBLE and
+          // nonterminal so reconciliation releases it — never a silent
+          // terminal record over a live EIP (P1-06).
+          const current = store().getBreakGlassByOperation(record.operation_id);
+          const observedAlloc = r.allocationId ?? null;
+          if (current?.state === "released" && observedAlloc != null) {
+            store().reactivateBreakGlassAfterRacedRelease(
+              record.operation_id,
+              {
+                allocationId: observedAlloc,
+                providerIdentity: r.providerIdentity ?? null,
+                publicIp: r.publicIp ?? null,
+              },
+              "close 在 open 分配期间提交了 released（竞态）；已凭观察到的分配身份重新激活为非终态，等待调和释放（D001）",
+            );
+          } else {
+            store().updateBreakGlassState(
+              record.operation_id,
+              "error",
+              "close 与 open 竞态（releasing）；分配身份已保留，等待调和释放（D001）",
+            );
+          }
+          throw stateErr;
+        }
         return { publicIp: r.publicIp, port: p, eipAttached: r.eipAttached };
       } catch (err) {
-        // Nonterminal + last_error: a retry reconciles (provider rediscovery
-        // by deterministic identity) instead of allocating a duplicate EIP.
-        store().updateBreakGlassState(record.operation_id, "error", errorMessage(err));
+        // Nonterminal + sanitized last_error: a retry reconciles (provider
+        // rediscovery by deterministic identity) instead of allocating a
+        // duplicate EIP. A terminal-released record must not be rewritten.
+        const current = store().getBreakGlassByOperation(record.operation_id);
+        if (!current || current.state !== "released") {
+          store().updateBreakGlassState(record.operation_id, "error", errorMessage(err));
+        }
         throw err;
       }
     },
@@ -145,10 +181,27 @@ export function createSshAccess(system: System): SshAccessControl {
         });
         return;
       }
+      if (record.region !== input.region) {
+        // P1-03: the durable record is the authority — reconciling region A's
+        // EIP against region B would observe absence and falsely mark released.
+        throw new EcfError(
+          "conflict",
+          `break-glass 记录绑定 region ${record.region}，拒绝以 ${input.region} 关闭（D001 fail-closed）；请用记录的 region 重试`,
+        );
+      }
+      if (record.state === "requested") {
+        // P1-06: an open may still be in flight (provider outcome unknown);
+        // closing now could observe a not-yet-allocated EIP, conclude
+        // already_gone and commit released right before the allocate lands.
+        throw new EcfError(
+          "conflict",
+          `break-glass 操作 ${record.operation_id} 处于 requested（open 结果未知，可能仍在进行），拒绝关闭；请先重试 open 让其落定，或稍后重试 close（D001 fail-closed）`,
+        );
+      }
       store().updateBreakGlassState(record.operation_id, "releasing");
       try {
         const r = await provider.closeSsh({
-          region: input.region,
+          region: record.region, // persisted authority region (P1-03)
           instanceId: input.instance_id,
           port: p,
           operationId: record.operation_id,

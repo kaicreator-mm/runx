@@ -81,9 +81,159 @@ describe("breakglass_ssh store (D001)", () => {
     );
     // The original binding is untouched.
     expect(store.getBreakGlassByOperation(rec.operation_id)?.allocation_id).toBe("eip-a");
-    // Same id / null id observations remain fine.
+    // Same id re-observation remains fine.
     expect(() => store.updateBreakGlassObservedAllocation(rec.operation_id, { allocationId: "eip-a" })).not.toThrow();
-    expect(() => store.updateBreakGlassObservedAllocation(rec.operation_id, { allocationId: null })).not.toThrow();
+  });
+
+  // -------------------------------------------------------------------------
+  // D001 review P1-04: monotonic identity boundary — a bound allocation or
+  // provider identity can never be erased (null) or rebound.
+  // -------------------------------------------------------------------------
+
+  it("P1-04: clearing a bound allocation id fails closed (no 'instance now has a public IP' erasure)", () => {
+    const rec = makeRecord();
+    store.createBreakGlassIntent(rec);
+    store.updateBreakGlassObservedAllocation(rec.operation_id, { allocationId: "eip-a", providerIdentity: "ecf-ssh-x" });
+
+    expect(() => store.updateBreakGlassObservedAllocation(rec.operation_id, { allocationId: null })).not.toThrow(); // null is a no-op…
+    expect(store.getBreakGlassByOperation(rec.operation_id)?.allocation_id).toBe("eip-a"); // …nothing was erased
+  });
+
+  it("P1-04: provider identity cannot be rebound or cleared once bound", () => {
+    const rec = makeRecord();
+    store.createBreakGlassIntent(rec);
+    store.updateBreakGlassObservedAllocation(rec.operation_id, { providerIdentity: "ecf-ssh-a" });
+
+    expect(() => store.updateBreakGlassObservedAllocation(rec.operation_id, { providerIdentity: "ecf-ssh-b" })).toThrowError(
+      /refusing to rebind/i,
+    );
+    expect(() => store.updateBreakGlassObservedAllocation(rec.operation_id, { providerIdentity: null })).not.toThrow(); // no-op
+    expect(store.getBreakGlassByOperation(rec.operation_id)?.provider_identity).toBe("ecf-ssh-a");
+  });
+
+  // -------------------------------------------------------------------------
+  // D001 review P1-06: CAS state machine — terminal 'released' is immutable
+  // and 'releasing' blocks open-side transitions.
+  // -------------------------------------------------------------------------
+
+  it("P1-06: released is terminal — released→associated fails closed, released→released is idempotent", () => {
+    const rec = makeRecord();
+    store.createBreakGlassIntent(rec);
+    store.updateBreakGlassState(rec.operation_id, "released");
+
+    expect(() => store.updateBreakGlassState(rec.operation_id, "associated")).toThrowError(/terminal 'released'/);
+    expect(() => store.updateBreakGlassState(rec.operation_id, "error")).toThrowError(/terminal 'released'/);
+    expect(() => store.updateBreakGlassState(rec.operation_id, "released")).not.toThrow();
+  });
+
+  it("P1-06: a releasing record (close in flight) cannot be driven back to an open state", () => {
+    const rec = makeRecord();
+    store.createBreakGlassIntent(rec);
+    store.updateBreakGlassState(rec.operation_id, "associated");
+    store.updateBreakGlassState(rec.operation_id, "releasing");
+
+    expect(() => store.updateBreakGlassState(rec.operation_id, "associated")).toThrowError(/close in flight|releasing/);
+    expect(() => store.updateBreakGlassState(rec.operation_id, "error", "release failed")).not.toThrow();
+    store.updateBreakGlassState(rec.operation_id, "releasing");
+    store.updateBreakGlassState(rec.operation_id, "released");
+    expect(store.getBreakGlassByOperation(rec.operation_id)?.state).toBe("released");
+  });
+
+  it("P1-06: claimBreakGlassOperation returns the SAME live record for the same target (racing openers converge)", () => {
+    const claim = (region = "cn-test") =>
+      store.claimBreakGlassOperation({
+        deployment: "dep-1",
+        provider: "aliyun",
+        leaseId: "lease-1",
+        instanceId: "i-1",
+        region,
+        sshPort: 35217,
+        sourceCidr: "1.2.3.4/32",
+        operationIdForGeneration: (g) => `bg-claim-${g}`,
+        createdAt: NOW,
+      });
+
+    const a = claim();
+    const b = claim();
+    expect(b.operation_id).toBe(a.operation_id);
+    expect(store.listBreakGlassByTarget("dep-1", "aliyun", "lease-1", "i-1")).toHaveLength(1);
+  });
+
+  it("P1-06/P1-03: claiming an existing live record with a DIFFERENT region fails closed", () => {
+    const claim = (region: string) =>
+      store.claimBreakGlassOperation({
+        deployment: "dep-1",
+        provider: "aliyun",
+        leaseId: "lease-1",
+        instanceId: "i-1",
+        region,
+        sshPort: 35217,
+        sourceCidr: "1.2.3.4/32",
+        operationIdForGeneration: (g) => `bg-claim-${g}`,
+        createdAt: NOW,
+      });
+
+    claim("cn-beijing");
+    expect(() => claim("cn-shanghai")).toThrowError(/region/);
+  });
+
+  it("P1-06: after the live generation is released, the next claim mints the NEXT generation", () => {
+    const claim = () =>
+      store.claimBreakGlassOperation({
+        deployment: "dep-1",
+        provider: "aliyun",
+        leaseId: "lease-1",
+        instanceId: "i-1",
+        region: "cn-test",
+        sshPort: 35217,
+        sourceCidr: "1.2.3.4/32",
+        operationIdForGeneration: (g) => `bg-claim-${g}`,
+        createdAt: NOW,
+      });
+
+    const g1 = claim();
+    store.updateBreakGlassState(g1.operation_id, "released");
+    const g2 = claim();
+    expect(g2.operation_id).toBe("bg-claim-2");
+    expect(g2.state).toBe("requested");
+  });
+
+  it("P1-06: the DB itself enforces one live operation per target (partial unique index)", () => {
+    store.createBreakGlassIntent(makeRecord());
+    expect(() =>
+      store.createBreakGlassIntent(makeRecord({ operation_id: "bg-second-live-row", state: "error" })),
+    ).toThrowError(/UNIQUE constraint/);
+    // …but a released row never blocks a fresh live one.
+    store.updateBreakGlassState("bg-0123456789abcdef01234567-g1", "released");
+    expect(() => store.createBreakGlassIntent(makeRecord({ operation_id: "bg-second-live-row", state: "requested" }))).not.toThrow();
+  });
+
+  it("P1-04/P1-06: reactivateBreakGlassAfterRacedRelease — the one authorized terminal transition", () => {
+    const rec = makeRecord();
+    store.createBreakGlassIntent(rec);
+    store.updateBreakGlassObservedAllocation(rec.operation_id, { allocationId: "eip-raced-1" });
+    store.updateBreakGlassState(rec.operation_id, "associated");
+    store.updateBreakGlassState(rec.operation_id, "releasing");
+    store.updateBreakGlassState(rec.operation_id, "released");
+
+    // Not applicable while nonterminal (already terminal here — wrong-allocation is the real check).
+    expect(() =>
+      store.reactivateBreakGlassAfterRacedRelease(rec.operation_id, { allocationId: "eip-OTHER" }, "raced"),
+    ).toThrowError(/refusing to rebind/);
+
+    const r = store.reactivateBreakGlassAfterRacedRelease(rec.operation_id, { allocationId: "eip-raced-1" }, "close raced open (D001)");
+    expect(r.state).toBe("error"); // nonterminal again — reconciliation can release
+    expect(r.allocation_id).toBe("eip-raced-1");
+    expect(r.last_error).toContain("raced");
+    expect(store.listNonterminalBreakGlass().map((x) => x.operation_id)).toContain(rec.operation_id);
+  });
+
+  it("P1-04/P1-06: reactivation refuses a non-terminal record", () => {
+    const rec = makeRecord();
+    store.createBreakGlassIntent(rec);
+    expect(() => store.reactivateBreakGlassAfterRacedRelease(rec.operation_id, { allocationId: "eip-x" }, "raced")).toThrowError(
+      /not terminal 'released'/,
+    );
   });
 
   it("target lookup returns the newest nonterminal record only", () => {
@@ -101,13 +251,15 @@ describe("breakglass_ssh store (D001)", () => {
   });
 
   it("listNonterminalBreakGlass covers every retryable state", () => {
+    // One live operation per target is a DB-level invariant (partial unique
+    // index, P1-06) — exercise each state on its own target.
     const rows: BreakGlassRecord[] = [
       makeRecord({ operation_id: "op-requested", state: "requested" }),
-      makeRecord({ operation_id: "op-allocated", state: "allocated" }),
-      makeRecord({ operation_id: "op-associated", state: "associated" }),
-      makeRecord({ operation_id: "op-releasing", state: "releasing" }),
-      makeRecord({ operation_id: "op-error", state: "error" }),
-      makeRecord({ operation_id: "op-released", state: "released" }),
+      makeRecord({ operation_id: "op-allocated", state: "allocated", instance_id: "i-allocated" }),
+      makeRecord({ operation_id: "op-associated", state: "associated", instance_id: "i-associated" }),
+      makeRecord({ operation_id: "op-releasing", state: "releasing", instance_id: "i-releasing" }),
+      makeRecord({ operation_id: "op-error", state: "error", instance_id: "i-error" }),
+      makeRecord({ operation_id: "op-released", state: "released", instance_id: "i-released" }),
     ];
     for (const r of rows) store.createBreakGlassIntent(r);
     const ids = store.listNonterminalBreakGlass().map((r) => r.operation_id);

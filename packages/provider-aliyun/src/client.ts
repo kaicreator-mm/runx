@@ -14,7 +14,7 @@
  * docs/05-aliyun.md (field-level gotchas from live runs).
  */
 import { createRequire } from "node:module";
-import { EcfError } from "@ecf/contracts";
+import { EcfError, sanitizeErrorText } from "@ecf/contracts";
 import { firstLine } from "./util.ts";
 
 // ---------------------------------------------------------------------------
@@ -73,6 +73,18 @@ export function normalizeSdkError(err: unknown): AliyunApiError {
 export function apiErrorMessage(err: unknown): string {
   const code = sdkErrorCode(err);
   const message = err instanceof Error ? firstLine(err.message) : firstLine(String(err));
+  return code !== "" ? `${code}: ${message}` : message;
+}
+
+/**
+ * Secret-safe bounded error summary for surfaced provider errors and durable
+ * `last_error` text (D001 review P2-02): provider error code first, then a
+ * redacted, length-bounded first line. Raw SDK exception messages can embed
+ * request dumps and must never be persisted.
+ */
+export function apiErrorSummary(err: unknown): string {
+  const code = sdkErrorCode(err);
+  const message = sanitizeErrorText(err instanceof Error ? err.message : String(err));
   return code !== "" ? `${code}: ${message}` : message;
 }
 

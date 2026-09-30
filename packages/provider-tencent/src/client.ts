@@ -13,7 +13,7 @@
  * It also has no spot-interruption query action (no DescribeSpotInstanceState),
  * so interruption data is a documented estimate (see facts.ts / offers.ts).
  */
-import { EcfError } from "@ecf/contracts";
+import { EcfError, sanitizeErrorText } from "@ecf/contracts";
 
 // ---------------------------------------------------------------------------
 // Structural mirrors of the SDK models we consume
@@ -192,7 +192,10 @@ export interface CvmClientLike {
   /** Optional: break-glass SSH keypair import (§10.1). */
   ImportKeyPair?(params: { KeyName: string; ProjectId: number; PublicKey: string }): Promise<{ KeyId?: string; RequestId?: string }>;
   DescribeKeyPairs?(params: { Filters?: CvmFilter[] }): Promise<{ TotalCount?: number; KeyPairSet?: { KeyId?: string; KeyName?: string }[]; RequestId?: string }>;
-  /** Optional: SG policy management for break-glass SSH. */
+  /**
+   * Optional: SG policy management for break-glass SSH. VPC SDK actions in
+   * production (bound by the composite factory, D001 review P1-01).
+   */
   CreateSecurityGroupPolicies?(params: {
     SecurityGroupId: string;
     Policies: { Ingress?: { Protocol?: string; Port?: string; CidrBlock?: string; Action?: string; PolicyDescription?: string }[] };
@@ -209,6 +212,9 @@ export interface CvmClientLike {
    * Optional: temporary EIP for break-glass SSH (§10.1, D001). ClientToken +
    * deterministic AddressName/tags make the allocation idempotent and
    * rediscoverable after a crash between allocate and local persistence.
+   * VPC SDK actions in production (bound by the composite factory); the
+   * associate/disassociate actions map to the VPC SDK's SINGULAR
+   * AssociateAddress/DisassociateAddress spellings.
    */
   AllocateAddresses?(params: {
     AddressCount: number;
@@ -255,30 +261,93 @@ export function tencentCredentialsFromEnv(env: Record<string, string | undefined
 }
 
 /**
- * Default SDK-backed factory: dynamically imports tencentcloud-sdk-nodejs-cvm
- * (v4) and constructs one client per region:
- * `new cvm.v20170312.Client({ credential: { secretId, secretKey }, region })`.
+ * Default SDK-backed factory (D001 review P1-01): constructs BOTH the CVM
+ * client (instance lifecycle) and the VPC client (EIP + security-group
+ * policy operations — AllocateAddresses/DescribeAddresses/AssociateAddress/
+ * DisassociateAddress/ReleaseAddresses and the *SecurityGroupPolicies family
+ * are VPC API actions, not CVM ones) and returns a composite adapter that
+ * satisfies CvmClientLike by explicit routing:
  *
- * Import shape (live-verified): the package ships CJS as its Node entry and
- * re-exports via tslib __exportStar, so Node's ESM named-export detection can
- * miss `cvm` — read it from the default export with a named-export fallback.
- * The SDK client is cast to the structural interface; tests replace the whole
- * factory, so SDK classes are never loaded there.
+ *   CVM SDK client  ← Describe-instance actions, RunInstances,
+ *                     TerminateInstances, ActionTimer family, CreateImage,
+ *                     DescribeImages, ImportKeyPair, DescribeKeyPairs
+ *   VPC SDK client  ← AllocateAddresses, DescribeAddresses,
+ *                     AssociateAddresses (→ AssociateAddress),
+ *                     DisassociateAddresses (→ DisassociateAddress),
+ *                     ReleaseAddresses, SecurityGroupPolicies family
+ *
+ * The real VPC SDK spells the bind/unbind actions SINGULAR
+ * (`AssociateAddress`/`DisassociateAddress`); the structural interface keeps
+ * the plural names, and the composite performs the rename — verified against
+ * tencentcloud-sdk-nodejs-vpc@4.1.317 vpc_client.js (live 2026-09).
+ *
+ * When the VPC package cannot be loaded the composite is returned WITHOUT the
+ * VPC-only methods: break-glass open/close then fails closed on the missing
+ * capability (see lifecycle.ts) instead of silently skipping the release.
  */
-export function createSdkClientFactory(): CvmClientFactory {
+export interface TencentSdkModules {
+  cvm?: { v20170312: { Client: new (config: unknown) => unknown } };
+  vpc?: { v20170312: { Client: new (config: unknown) => unknown } };
+}
+
+/** Injectable module source so factory-surface tests never load the real SDK. */
+export type TencentSdkModuleLoader = () => Promise<TencentSdkModules>;
+
+async function defaultSdkModuleLoader(): Promise<TencentSdkModules> {
+  const cvmMod = (await import("tencentcloud-sdk-nodejs-cvm")) as unknown as {
+    cvm?: TencentSdkModules["cvm"];
+    default?: { cvm?: TencentSdkModules["cvm"] };
+  };
+  const vpcMod = (await import("tencentcloud-sdk-nodejs-vpc")) as unknown as {
+    vpc?: TencentSdkModules["vpc"];
+    default?: { vpc?: TencentSdkModules["vpc"] };
+  };
+  return {
+    cvm: cvmMod.cvm ?? cvmMod.default?.cvm,
+    vpc: vpcMod.vpc ?? vpcMod.default?.vpc,
+  };
+}
+
+/** VPC-only actions routed onto a composite CvmClientLike (see createSdkClientFactory). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type VpcBackedClient = Record<string, (...args: any[]) => Promise<any>>;
+
+const VPC_ONLY_ACTIONS: readonly { structural: string; sdk: string }[] = [
+  { structural: "AllocateAddresses", sdk: "AllocateAddresses" },
+  { structural: "DescribeAddresses", sdk: "DescribeAddresses" },
+  { structural: "AssociateAddresses", sdk: "AssociateAddress" },
+  { structural: "DisassociateAddresses", sdk: "DisassociateAddress" },
+  { structural: "ReleaseAddresses", sdk: "ReleaseAddresses" },
+  { structural: "CreateSecurityGroupPolicies", sdk: "CreateSecurityGroupPolicies" },
+  { structural: "DeleteSecurityGroupPolicies", sdk: "DeleteSecurityGroupPolicies" },
+  { structural: "DescribeSecurityGroupPolicies", sdk: "DescribeSecurityGroupPolicies" },
+];
+
+export function bindCompositeTencentClient(cvmClient: object, vpcClient?: object): CvmClientLike {
+  const composite = Object.create(cvmClient) as CvmClientLike;
+  if (vpcClient) {
+    const vpc = vpcClient as VpcBackedClient;
+    for (const { structural, sdk } of VPC_ONLY_ACTIONS) {
+      const fn = vpc[sdk];
+      if (typeof fn === "function") {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (composite as any)[structural] = (...args: any[]) => fn.apply(vpcClient, args);
+      }
+    }
+  }
+  return composite;
+}
+
+export function createSdkClientFactory(loader: TencentSdkModuleLoader = defaultSdkModuleLoader): CvmClientFactory {
   return async (region: string): Promise<CvmClientLike> => {
-    type CvmNamespace = { v20170312: { Client: new (config: unknown) => unknown } };
-    const mod = (await import("tencentcloud-sdk-nodejs-cvm")) as unknown as {
-      cvm?: CvmNamespace;
-      default?: { cvm?: CvmNamespace };
-    };
-    const cvm = mod.cvm ?? mod.default?.cvm;
-    if (!cvm) {
+    const mod = await loader();
+    if (!mod.cvm) {
       throw new EcfError("provider_error", "could not load tencentcloud-sdk-nodejs-cvm (cvm namespace missing)");
     }
     const credential = tencentCredentialsFromEnv();
-    const client = new cvm.v20170312.Client({ region, credential });
-    return client as CvmClientLike;
+    const cvmClient = new mod.cvm.v20170312.Client({ region, credential }) as object;
+    const vpcClient = mod.vpc ? (new mod.vpc.v20170312.Client({ region, credential }) as object) : undefined;
+    return bindCompositeTencentClient(cvmClient, vpcClient);
   };
 }
 
@@ -302,6 +371,18 @@ export function sdkErrorMessage(err: unknown): string {
     if (typeof msg === "string") return msg;
   }
   return String(err);
+}
+
+/**
+ * Secret-safe bounded error summary for surfaced provider errors and durable
+ * `last_error` text (D001 review P2-02): provider error code first (it is a
+ * short stable identifier), then a redacted, length-bounded message. Raw SDK
+ * exception messages can embed request dumps and must never be persisted.
+ */
+export function sdkErrorSummary(err: unknown): string {
+  const code = sdkErrorCode(err);
+  const safe = sanitizeErrorText(sdkErrorMessage(err));
+  return code ? `${code}: ${safe}` : safe;
 }
 
 /** True when the API error code matches any prefix (case-sensitive Tencent codes). */

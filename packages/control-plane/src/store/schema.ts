@@ -191,6 +191,13 @@ CREATE INDEX IF NOT EXISTS idx_logs_job_seq ON jobs_logs(job_id, seq);
 CREATE INDEX IF NOT EXISTS idx_artifacts_job ON artifacts(job_id);
 CREATE INDEX IF NOT EXISTS idx_breakglass_target ON breakglass_ssh(deployment, provider, lease_id, instance_id);
 CREATE INDEX IF NOT EXISTS idx_breakglass_state ON breakglass_ssh(state);
+-- D001 review P1-06: at most ONE nonterminal (live) break-glass operation per
+-- target, enforced by the database itself — a second live insert for the same
+-- target fails with a unique-constraint error even for writers that bypass
+-- claimBreakGlassOperation. Partial index: released rows are exempt.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_breakglass_live_target
+  ON breakglass_ssh(deployment, provider, lease_id, instance_id)
+  WHERE state != 'released';
 `;
 
 export const TABLES = [

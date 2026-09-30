@@ -24,15 +24,29 @@ interface Policy {
 /**
  * Fake CVM client with in-memory SG + EIP state. Behavior knobs mirror the
  * aliyun fakes: failAllocateOnce (ambiguous allocate), failReleaseOnce,
- * failAssociateOnce (crash between allocate and associate).
+ * failAssociateOnce (crash between allocate and associate). Adversarial knobs
+ * (D001 review P1-02): dropMethods (missing capability must fail closed, not
+ * read as absence), staleDescribeOnce (transiently empty describe on a
+ * recorded allocation), releaseLingers (release accepted but the address
+ * stays observable).
  */
-function makeClient(opts: { failAllocateOnce?: boolean; failReleaseOnce?: boolean; failAssociateOnce?: boolean } = {}) {
+function makeClient(
+  opts: {
+    failAllocateOnce?: boolean;
+    failReleaseOnce?: boolean;
+    failAssociateOnce?: boolean;
+    dropMethods?: string[];
+    staleDescribeOnce?: boolean;
+    releaseLingers?: boolean;
+  } = {},
+) {
   const calls: { method: string; params: any }[] = [];
   const ingress: Policy[] = [];
   const addresses: CvmAddress[] = [];
   let allocateAttempts = 0;
   let releaseAttempts = 0;
   let associateAttempts = 0;
+  let describeCalls = 0;
   const client: CvmClientLike = {
     DescribeInstanceTypeConfigs: async () => ({ InstanceTypeConfigSet: [] }),
     DescribeZones: async () => ({ ZoneSet: [] }),
@@ -83,6 +97,8 @@ function makeClient(opts: { failAllocateOnce?: boolean; failReleaseOnce?: boolea
         AddressName: p.AddressName,
         AddressIp: `203.0.113.${n + 6}`,
         AddressStatus: "UNBIND",
+        // The cloud keeps the tags supplied at allocation (P1-05 ownership proof).
+        Tags: p.Tags ? p.Tags.map((t) => ({ Key: t.Key, Value: t.Value })) : undefined,
       };
       addresses.push(address); // the cloud resource exists from here on
       if (opts.failAllocateOnce && allocateAttempts === 1) {
@@ -92,6 +108,10 @@ function makeClient(opts: { failAllocateOnce?: boolean; failReleaseOnce?: boolea
     },
     DescribeAddresses: async (p) => {
       calls.push({ method: "DescribeAddresses", params: p });
+      describeCalls += 1;
+      // Transiently stale read (P1-02): the first describe observes nothing
+      // even though the recorded allocation exists.
+      if (opts.staleDescribeOnce && describeCalls === 1) return { AddressSet: [] };
       let found = addresses;
       if (p.AddressIds) found = found.filter((a) => p.AddressIds?.includes(a.AddressId ?? ""));
       for (const f of p.Filters ?? []) {
@@ -121,6 +141,10 @@ function makeClient(opts: { failAllocateOnce?: boolean; failReleaseOnce?: boolea
       if (opts.failReleaseOnce && releaseAttempts === 1) {
         throw new Error("ReleaseAddresses throttled");
       }
+      if (opts.releaseLingers) {
+        // Accepted but never converges (P1-02): the address stays observable.
+        return {};
+      }
       for (const id of p.AddressIds) {
         const i = addresses.findIndex((a) => a.AddressId === id);
         if (i >= 0) addresses.splice(i, 1);
@@ -128,11 +152,21 @@ function makeClient(opts: { failAllocateOnce?: boolean; failReleaseOnce?: boolea
       return {};
     },
   };
+  for (const name of opts.dropMethods ?? []) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    delete (client as any)[name];
+  }
   return { client, calls, ingress, addresses };
 }
 
 function makeLifecycle(client: CvmClientLike): TencentLifecycle {
-  return new TencentLifecycle(async () => client, { deployment: "test-deploy", defaultRegion: "ap-test" });
+  return new TencentLifecycle(async () => client, {
+    deployment: "test-deploy",
+    defaultRegion: "ap-test",
+    // zero-delay bounded re-observation (P1-02) keeps the suite fast
+    sleeper: async () => {},
+    describeRetryDelayMs: 0,
+  });
 }
 
 describe("tencent durable break-glass EIP (D001)", () => {
@@ -273,6 +307,8 @@ describe("tencent durable break-glass EIP (D001)", () => {
       AddressIp: "203.0.113.51",
       AddressStatus: "BIND",
       InstanceId: "ins-other",
+      // correct ownership tags, deliberately bound to ANOTHER instance
+      Tags: [{ Key: "ecf:managed", Value: "true" }, { Key: "ecf:breakglass-op", Value: OP }],
     });
     const lc = makeLifecycle(env.client);
 
@@ -292,5 +328,153 @@ describe("tencent durable break-glass EIP (D001)", () => {
     expect(b.allocationId).toBe(a.allocationId);
     expect(env.calls.filter((c) => c.method === "AllocateAddresses")).toHaveLength(1);
     expect(env.addresses).toHaveLength(1);
+  });
+
+  // -------------------------------------------------------------------------
+  // D001 review P1-02 / P1-05 adversarial cases (fail-closed cleanup, tag
+  // proven ownership, bounded re-observation, identity drift)
+  // -------------------------------------------------------------------------
+
+  it("P1-02: a missing DescribeAddresses capability fails closed — never already_gone, never released", async () => {
+    const env = makeClient();
+    const lc = makeLifecycle(env.client);
+    await lc.openSsh({ ...OPEN });
+
+    // The observation capability vanishes AFTER the allocation was recorded
+    // (SDK version drift / partial composite): unsupported ≠ resource absent.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    delete (env.client as any).DescribeAddresses;
+    await expect(
+      lc.closeSsh({ region: OPEN.region, instanceId: OPEN.instanceId, port: OPEN.port, operationId: OP, allocationId: "eip-addr-1" }),
+    ).rejects.toThrowError(/DescribeAddresses|不可观察/);
+    expect(env.addresses).toHaveLength(1); // still there, record stays retryable
+  });
+
+  it("P1-02: a missing ReleaseAddresses capability on a proven-owned EIP fails closed", async () => {
+    const env = makeClient();
+    const lc = makeLifecycle(env.client);
+    await lc.openSsh({ ...OPEN });
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    delete (env.client as any).ReleaseAddresses;
+    await expect(
+      lc.closeSsh({ region: OPEN.region, instanceId: OPEN.instanceId, port: OPEN.port, operationId: OP }),
+    ).rejects.toThrowError(/不支持 EIP 释放/);
+    expect(env.addresses).toHaveLength(1);
+  });
+
+  it("P1-02: a transiently stale describe on a recorded allocation is re-observed, then released (no false already_gone)", async () => {
+    const env = makeClient({ staleDescribeOnce: true });
+    const lc = makeLifecycle(env.client);
+    await lc.openSsh({ ...OPEN });
+
+    const r = await lc.closeSsh({
+      region: OPEN.region,
+      instanceId: OPEN.instanceId,
+      port: OPEN.port,
+      operationId: OP,
+      allocationId: "eip-addr-1",
+    });
+    expect(r).toEqual({ outcome: "released", allocationId: "eip-addr-1" });
+    expect(env.addresses).toHaveLength(0); // the EIP really was released
+  });
+
+  it("P1-02: a release that never converges is NOT terminal success", async () => {
+    const env = makeClient({ releaseLingers: true });
+    const lc = makeLifecycle(env.client);
+    await lc.openSsh({ ...OPEN });
+
+    await expect(
+      lc.closeSsh({ region: OPEN.region, instanceId: OPEN.instanceId, port: OPEN.port, operationId: OP }),
+    ).rejects.toThrowError(/仍可观察到|未确认|释放后/);
+    expect(env.addresses).toHaveLength(1); // observable → record must stay retryable
+  });
+
+  it("P1-05: an exact-name EIP WITHOUT ownership tags is never released", async () => {
+    const env = makeClient();
+    const identity = breakGlassAddressIdentity(OP);
+    env.addresses.push({
+      AddressId: "eip-exact-name-no-tags",
+      AddressName: identity.addressName,
+      AddressIp: "203.0.113.60",
+      AddressStatus: "UNBIND",
+    });
+    const lc = makeLifecycle(env.client);
+
+    await expect(
+      lc.closeSsh({ region: OPEN.region, instanceId: OPEN.instanceId, port: OPEN.port, operationId: OP }),
+    ).rejects.toThrowError(/所有权标签/);
+    expect(env.calls.filter((c) => c.method === "ReleaseAddresses")).toHaveLength(0);
+    expect(env.addresses).toHaveLength(1);
+  });
+
+  it("P1-05: an exact-name EIP tagged for a DIFFERENT operation is never released", async () => {
+    const env = makeClient();
+    const identity = breakGlassAddressIdentity(OP);
+    env.addresses.push({
+      AddressId: "eip-wrong-op-tag",
+      AddressName: identity.addressName,
+      AddressIp: "203.0.113.61",
+      AddressStatus: "UNBIND",
+      Tags: [{ Key: "ecf:managed", Value: "true" }, { Key: "ecf:breakglass-op", Value: "bg-999999999999999999999999-g7" }],
+    });
+    const lc = makeLifecycle(env.client);
+
+    await expect(
+      lc.closeSsh({ region: OPEN.region, instanceId: OPEN.instanceId, port: OPEN.port, operationId: OP }),
+    ).rejects.toThrowError(/所有权标签|breakglass-op/);
+    expect(env.calls.filter((c) => c.method === "ReleaseAddresses")).toHaveLength(0);
+  });
+
+  it("P1-05: ambiguous multiple exact-name matches are never released (manual review)", async () => {
+    const env = makeClient();
+    const identity = breakGlassAddressIdentity(OP);
+    for (const id of ["eip-dup-a", "eip-dup-b"]) {
+      env.addresses.push({
+        AddressId: id,
+        AddressName: identity.addressName,
+        AddressIp: "203.0.113.62",
+        AddressStatus: "UNBIND",
+        Tags: [{ Key: "ecf:managed", Value: "true" }, { Key: "ecf:breakglass-op", Value: OP }],
+      });
+    }
+    const lc = makeLifecycle(env.client);
+
+    await expect(
+      lc.closeSsh({ region: OPEN.region, instanceId: OPEN.instanceId, port: OPEN.port, operationId: OP }),
+    ).rejects.toThrowError(/多个 EIP|不明确/);
+    expect(env.calls.filter((c) => c.method === "ReleaseAddresses")).toHaveLength(0);
+    expect(env.addresses).toHaveLength(2);
+  });
+
+  it("P1-05: a drifted persisted providerIdentity is rejected before any provider call", async () => {
+    const env = makeClient();
+    const lc = makeLifecycle(env.client);
+    await lc.openSsh({ ...OPEN });
+
+    await expect(
+      lc.closeSsh({
+        region: OPEN.region,
+        instanceId: OPEN.instanceId,
+        port: OPEN.port,
+        operationId: OP,
+        providerIdentity: "ecf-ssh-someone-else",
+      }),
+    ).rejects.toThrowError(/确定性身份.*不一致|provider identity/);
+    expect(env.addresses).toHaveLength(1);
+  });
+
+  it("P1-04: resume with a recorded allocation reconciles the OWNED EIP even when the instance now shows a public IP", async () => {
+    const env = makeClient();
+    const first = makeLifecycle(env.client);
+    const opened = await first.openSsh({ ...OPEN });
+    expect(opened.allocationId).toBe("eip-addr-1");
+
+    // After our association the instance reports that EIP as its public IP.
+    // A resumed open must still return the OWNED allocation, not nulls.
+    const resumed = makeLifecycle(env.client);
+    const r = await resumed.openSsh({ ...OPEN, allocationId: opened.allocationId });
+    expect(r).toMatchObject({ allocationId: "eip-addr-1", eipAttached: true });
+    expect(env.calls.filter((c) => c.method === "AllocateAddresses")).toHaveLength(1); // no second EIP
   });
 });

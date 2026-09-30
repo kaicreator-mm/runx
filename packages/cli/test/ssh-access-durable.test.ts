@@ -25,36 +25,53 @@ const OPEN_INPUT = {
 const CLOSE_INPUT = { provider: "aliyun", region: "cn-test", lease_id: "lease-1", instance_id: "i-1" } as const;
 
 /**
- * Fake SshAccessProvider with in-memory per-operation allocation state —
- * models the D001 provider semantics (idempotent open under one operation
- * identity, ownership-proven close). Knobs make open/close fail on demand.
+ * Fake SshAccessProvider with an injectable cloud state — the cloud is a
+ * SEPARATE process from the CLI, so a "restart" keeps the cloud alive while
+ * the provider/store instances are brand new (D001 review P2-01). Knobs make
+ * open/close fail on demand, hold an open in flight (P1-06), or return the
+ * "instance now has a public IP" nulls result (P1-04).
  */
-function makeFakeProvider() {
-  const state = {
+function makeCloud() {
+  return {
     allocations: new Map<string, { allocationId: string; publicIp: string }>(),
     released: new Set<string>(),
+  };
+}
+
+function makeFakeProvider(cloud: ReturnType<typeof makeCloud> = makeCloud()) {
+  const state = {
+    cloud,
     openCalls: [] as any[],
     closeCalls: [] as any[],
     failNextOpen: null as string | null,
     failNextClose: null as string | null,
+    /** Awaited (when set) before the allocation happens — models an in-flight open. */
+    openGate: null as Promise<void> | null,
+    /** When set, the next open returns the no-EIP public-IP result (nulls). */
+    nextOpenReturnsNulls: false,
   };
   const provider: SshAccessProvider = {
     async openSsh(input) {
       state.openCalls.push(input);
+      if (state.openGate) await state.openGate;
       if (state.failNextOpen) {
         const msg = state.failNextOpen;
         state.failNextOpen = null;
         throw new Error(msg);
       }
-      let alloc = state.allocations.get(input.operationId);
+      if (state.nextOpenReturnsNulls) {
+        state.nextOpenReturnsNulls = false;
+        return { publicIp: "198.51.100.9", eipAttached: false, allocationId: null, providerIdentity: null };
+      }
+      let alloc = state.cloud.allocations.get(input.operationId);
       if (!alloc) {
         if (input.allocationId) {
           // resume recorded allocation (restart path)
           alloc = { allocationId: input.allocationId, publicIp: "203.0.113.7" };
         } else {
-          alloc = { allocationId: `eip-${state.allocations.size + 1}`, publicIp: "203.0.113.7" };
+          alloc = { allocationId: `eip-${state.cloud.allocations.size + 1}`, publicIp: "203.0.113.7" };
         }
-        state.allocations.set(input.operationId, alloc);
+        state.cloud.allocations.set(input.operationId, alloc);
       }
       return {
         publicIp: alloc.publicIp,
@@ -70,11 +87,12 @@ function makeFakeProvider() {
         state.failNextClose = null;
         throw new Error(msg);
       }
-      const alloc = state.allocations.get(input.operationId);
-      if (!alloc || state.released.has(input.operationId)) {
+      const alloc = state.cloud.allocations.get(input.operationId);
+      if (!alloc || state.cloud.released.has(input.operationId)) {
         return { outcome: "already_gone" as const, allocationId: input.allocationId ?? null };
       }
-      state.released.add(input.operationId);
+      state.cloud.released.add(input.operationId);
+      state.cloud.allocations.delete(input.operationId); // the cloud resource is gone
       return { outcome: "released" as const, allocationId: alloc.allocationId };
     },
   };
@@ -104,9 +122,9 @@ function recordingStore(base: Store): { store: Store; events: string[] } {
       const value = (target as unknown as Record<string, unknown>)[prop];
       if (typeof value === "function") {
         const fn = value as (...a: unknown[]) => unknown;
-        if (prop === "createBreakGlassIntent") {
+        if (prop === "claimBreakGlassOperation") {
           return (...args: unknown[]) => {
-            events.push("store:createBreakGlassIntent");
+            events.push("store:claimBreakGlassOperation");
             return fn.apply(target, args);
           };
         }
@@ -178,7 +196,7 @@ describe("CLI break-glass orchestration (D001)", () => {
     const access = createSshAccess(makeSystem(store, spyProvider));
     try {
       await access.open({ ...OPEN_INPUT });
-      expect(events).toEqual(["store:createBreakGlassIntent", "provider:openSsh"]);
+      expect(events).toEqual(["store:claimBreakGlassOperation", "provider:openSsh"]);
     } finally {
       base.close();
     }
@@ -186,16 +204,19 @@ describe("CLI break-glass orchestration (D001)", () => {
 
   it("D001-T02/T12: after a full restart (new provider + same store) close still releases the owned EIP", async () => {
     const path = join(dir, "cp.sqlite");
+    const cloud = makeCloud(); // the cloud is NOT part of the CLI process
     const firstStore = new SqliteStore(path);
-    const firstProvider = makeFakeProvider();
+    const firstProvider = makeFakeProvider(cloud);
     const a = createSshAccess(makeSystem(firstStore, firstProvider.provider));
     const opened = await a.open({ ...OPEN_INPUT });
     const operationId = soleRecord(firstStore).operation_id;
     firstStore.close(); // process dies — only the file-backed store survives
+    expect(cloud.allocations.size).toBe(1); // the EIP SURVIVES in the cloud
 
-    // "Restart": brand-new provider instance (its memory is empty), same store.
+    // "Restart": brand-new provider instance (sharing the surviving cloud),
+    // same store file.
     const secondStore = new SqliteStore(path);
-    const secondProvider = makeFakeProvider();
+    const secondProvider = makeFakeProvider(cloud);
     const b = createSshAccess(makeSystem(secondStore, secondProvider.provider));
     try {
       await b.close({ ...CLOSE_INPUT });
@@ -204,6 +225,9 @@ describe("CLI break-glass orchestration (D001)", () => {
       expect(closeCall.allocationId).toBe("eip-1");
       expect(secondStore.getBreakGlassByOperation(operationId)?.state).toBe("released");
       expect(secondStore.listNonterminalBreakGlass()).toHaveLength(0);
+      // P2-01: the EIP that survived the restart was ACTUALLY released in the
+      // cloud fixture — not merely reported released against an empty provider.
+      expect(cloud.allocations.size).toBe(0);
     } finally {
       secondStore.close();
     }
@@ -310,6 +334,151 @@ describe("CLI break-glass orchestration (D001)", () => {
       expect(state.closeCalls).toHaveLength(1);
       expect(state.closeCalls[0].allocationId).toBeUndefined();
       expect(store.listNonterminalBreakGlass()).toHaveLength(0); // nothing was invented
+    } finally {
+      store.close();
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // D001 review P1-03 / P1-04 / P1-06 / P2-01 / P2-02 adversarial cases
+  // -------------------------------------------------------------------------
+
+  it("P1-03: close with a mismatched region fails closed — the recorded region is the authority", async () => {
+    const path = join(dir, "cp.sqlite");
+    const cloud = makeCloud();
+    const firstStore = new SqliteStore(path);
+    const first = makeFakeProvider(cloud);
+    const a = createSshAccess(makeSystem(firstStore, first.provider));
+    await a.open({ ...OPEN_INPUT });
+    const operationId = soleRecord(firstStore).operation_id;
+    firstStore.close();
+
+    const secondStore = new SqliteStore(path);
+    const second = makeFakeProvider(cloud);
+    const b = createSshAccess(makeSystem(secondStore, second.provider));
+    try {
+      await expect(b.close({ ...CLOSE_INPUT, region: "cn-OTHER" })).rejects.toThrowError(/region/);
+      // No provider close ran, the record stays nonterminal, the EIP survives.
+      expect(second.state.closeCalls).toHaveLength(0);
+      expect(secondStore.getBreakGlassByOperation(operationId)?.state).not.toBe("released");
+      expect(cloud.allocations.size).toBe(1);
+
+      // Closing with the RECORDED region then succeeds and really releases.
+      await b.close({ ...CLOSE_INPUT });
+      expect(cloud.allocations.size).toBe(0);
+      expect(secondStore.getBreakGlassByOperation(operationId)?.state).toBe("released");
+    } finally {
+      secondStore.close();
+    }
+  });
+
+  it("P1-06: two racing openers (same store) converge on ONE operation and ONE cloud allocation", async () => {
+    const store = new SqliteStore(":memory:");
+    const cloud = makeCloud();
+    const p1 = makeFakeProvider(cloud);
+    const p2 = makeFakeProvider(cloud);
+    const a = createSshAccess(makeSystem(store, p1.provider));
+    const b = createSshAccess(makeSystem(store, p2.provider));
+    try {
+      const [ra, rb] = await Promise.all([a.open({ ...OPEN_INPUT }), b.open({ ...OPEN_INPUT })]);
+      expect(ra.publicIp).toBe(rb.publicIp);
+      expect(store.listBreakGlassByTarget("dep-1", "aliyun", "lease-1", "i-1")).toHaveLength(1);
+      const operationIds = new Set([...p1.state.openCalls, ...p2.state.openCalls].map((c) => c.operationId));
+      expect(operationIds.size).toBe(1); // same deterministic identity — no g1/g2 split
+      expect(cloud.allocations.size).toBe(1); // exactly one EIP
+    } finally {
+      store.close();
+    }
+  });
+
+  it("P1-06: two CLI 'processes' (separate store connections, same store FILE, shared cloud) converge on ONE operation", async () => {
+    const path = join(dir, "cp.sqlite");
+    const cloud = makeCloud();
+    const store1 = new SqliteStore(path);
+    const store2 = new SqliteStore(path);
+    const p1 = makeFakeProvider(cloud);
+    const p2 = makeFakeProvider(cloud);
+    const a = createSshAccess(makeSystem(store1, p1.provider));
+    const b = createSshAccess(makeSystem(store2, p2.provider));
+    try {
+      await Promise.all([a.open({ ...OPEN_INPUT }), b.open({ ...OPEN_INPUT })]);
+      const rows1 = store1.listBreakGlassByTarget("dep-1", "aliyun", "lease-1", "i-1");
+      const rows2 = store2.listBreakGlassByTarget("dep-1", "aliyun", "lease-1", "i-1");
+      expect(rows1).toHaveLength(1);
+      expect(rows2).toHaveLength(1);
+      expect(rows1[0]?.operation_id).toBe(rows2[0]?.operation_id);
+      expect(cloud.allocations.size).toBe(1);
+    } finally {
+      store1.close();
+      store2.close();
+    }
+  });
+
+  it("P1-06: close during an in-flight open (requested) is refused; after settle, close releases", async () => {
+    const store = new SqliteStore(":memory:");
+    const { provider, state } = makeFakeProvider();
+    let releaseOpen!: () => void;
+    state.openGate = new Promise<void>((resolve) => {
+      releaseOpen = resolve;
+    });
+    const access = createSshAccess(makeSystem(store, provider));
+    try {
+      const openPromise = access.open({ ...OPEN_INPUT }); // claimed (requested), provider call pending
+      await expect(access.close({ ...CLOSE_INPUT })).rejects.toThrowError(/requested|结果未知/);
+      expect(state.closeCalls).toHaveLength(0); // no provider close was attempted
+
+      releaseOpen();
+      await openPromise; // open settles → associated
+      await access.close({ ...CLOSE_INPUT }); // now close succeeds
+      expect(state.cloud.allocations.size).toBe(0);
+      const rows = store.listBreakGlassByTarget("dep-1", "aliyun", "lease-1", "i-1");
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.state).toBe("released");
+    } finally {
+      store.close();
+    }
+  });
+
+  it("P1-04: a 'public IP now present' open result never erases the bound allocation identity", async () => {
+    const store = new SqliteStore(":memory:");
+    const { provider, state } = makeFakeProvider();
+    const access = createSshAccess(makeSystem(store, provider));
+    try {
+      await access.open({ ...OPEN_INPUT });
+      const record = soleRecord(store);
+      expect(record.allocation_id).toBe("eip-1");
+      expect(record.provider_identity).toBe(`ecf-ssh-${record.operation_id}`);
+
+      state.nextOpenReturnsNulls = true; // instance now shows a public IP → provider returns nulls
+      const again = await access.open({ ...OPEN_INPUT });
+      expect(again.eipAttached).toBe(false);
+
+      const after = soleRecord(store);
+      expect(after.allocation_id).toBe("eip-1"); // monotonic: NOT erased, NOT rebound
+      expect(after.provider_identity).toBe(`ecf-ssh-${after.operation_id}`);
+      expect(after.state).toBe("associated");
+      expect(state.cloud.allocations.size).toBe(1);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("P2-02: a secret-bearing provider exception is redacted out of durable last_error", async () => {
+    const store = new SqliteStore(":memory:");
+    const { provider, state } = makeFakeProvider();
+    // Synthetic SDK exception carrying credential-shaped material.
+    state.failNextOpen =
+      'Request failed: Authorization failed. header { "Authorization": "Bearer abcdef1234567890abcdef", "SecretId": "AKIDrealsecret123456" } TENCENT_CLOUD_ACCESS_KEY_SECRET=zzq9SECRETVALUEqqq1234';
+    const access = createSshAccess(makeSystem(store, provider));
+    try {
+      await expect(access.open({ ...OPEN_INPUT })).rejects.toThrow();
+      const record = soleRecord(store);
+      expect(record.state).toBe("error"); // nonterminal — retryable
+      expect(record.last_error).not.toBeNull();
+      expect(record.last_error).not.toContain("zzq9SECRETVALUEqqq1234");
+      expect(record.last_error).not.toContain("AKIDrealsecret123456");
+      expect(record.last_error).not.toContain("abcdef1234567890abcdef");
+      expect(record.last_error!.length).toBeLessThanOrEqual(400); // bounded
     } finally {
       store.close();
     }
