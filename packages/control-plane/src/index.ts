@@ -12,7 +12,7 @@ export { ControlPlaneConfigSchema, NodeImageRegistry, addSeconds, canonicalNodeI
 export type { Clock, ControlPlaneConfig, Intervals, NetworkTopology, NodeImagePersistence, StorageTopology } from "./config.ts";
 
 export { SCHEMA_SQL, TABLES } from "./store/schema.ts";
-export { SqliteStore } from "./store/sqlite.ts";
+export { SqliteStore, SqliteSingleActiveError } from "./store/sqlite.ts";
 export type {
   AgentRecord,
   ArtifactRecord,
