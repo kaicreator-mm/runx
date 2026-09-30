@@ -143,8 +143,10 @@ async function main() {
     const r = await rpc(ECS(region), {
       Action: "ImportImage",
       RegionId: region,
-      OSSBucket: bucket,
-      OSSObject: key,
+      "DiskDeviceMapping.1.OSSBucket": bucket,
+      "DiskDeviceMapping.1.OSSObject": key,
+      "DiskDeviceMapping.1.Format": "qcow2",
+      "DiskDeviceMapping.1.DiskImageSize": "5",
       ImageName: name,
       OSType: "linux",
       Platform: "Others Linux",
