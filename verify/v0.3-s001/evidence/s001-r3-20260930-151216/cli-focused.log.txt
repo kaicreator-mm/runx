@@ -1,0 +1,16 @@
+$ pnpm --filter @ecf/cli exec vitest run test/cli.test.ts
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-s001-wt/packages/cli[39m
+
+ [32m✓[39m test/cli.test.ts [2m([22m[2m23 tests[22m[2m)[22m[33m 10537[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(5)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 2246[2mms[22m[39m
+     [33m[2m✓[22m[39m S-T09 (post-D003 rebind): a second simultaneous real admin process is refused at single-active Store admission before listen/bootstrap; an orderly restart of the same deployment still succeeds without a secret[33m 7648[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m23 passed[39m[22m[90m (23)[39m
+[2m   Start at [22m 23:13:03
+[2m   Duration [22m 13.89s[2m (tests 77%, transform 14%, import 9%)[22m
+
+
+[exit_code=0]
