@@ -1,0 +1,14 @@
+task: E002
+cases:
+  - { id: E2-T01, trigger: normal delivery, expect: one run }
+  - { id: E2-T02, trigger: duplicate queued, expect: one queue admission and one run }
+  - { id: E2-T03, trigger: R002 delayed Preparing duplicate, expect: one runtime invocation and one effect }
+  - { id: E2-T04, trigger: duplicate Running or Collecting, expect: no second run }
+  - { id: E2-T05, trigger: consistent post-terminal same-incarnation redelivery, expect: no queue/run/new terminal event/result/overwrite }
+  - { id: E2-T06, trigger: same assignment_id changed tuple or immutable payload, expect: fail closed and no new run }
+  - { id: E2-T07, trigger: authorized new job_attempt and new assignment identity, expect: successor allowed only by existing retry authority }
+  - { id: E2-T08, trigger: stale epoch and attempt, expect: existing fence unchanged }
+  - { id: E2-T09, trigger: external side effects interrupted, expect: no automatic replay }
+  - { id: E2-T10, trigger: repeated busy heartbeats, expect: normal heartbeat progress }
+  - { id: E2-T11, trigger: restart ambiguity, expect: NOT_PROVEN not false PASS }
+checks: [node-agent-focused, full-typecheck, full-pnpm-test, exact-head-evidence]

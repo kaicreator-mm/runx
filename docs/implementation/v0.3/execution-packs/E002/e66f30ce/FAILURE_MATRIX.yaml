@@ -1,0 +1,9 @@
+task: E002
+fail_closed:
+  - same assignment_id with inconsistent fence tuple or immutable payload: zero additional admission or status
+  - duplicate while queued or active: original execution owns outcome and completion
+  - duplicate after locally terminal: no duplicate-attributable status/result/effect
+  - stale epoch or attempt: existing fence rules not weakened
+  - side_effects external: no replay on transport ambiguity
+  - ledger retention: cannot evict while same incarnation can receive legitimate redelivery
+not_proven: [cross-Agent-restart no-replay, exactly-once external side effects, runtime survival ambiguity]
