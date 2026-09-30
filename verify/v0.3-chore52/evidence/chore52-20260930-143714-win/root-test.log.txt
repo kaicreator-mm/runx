@@ -1,0 +1,206 @@
+cmd: pnpm test
+cwd: /c/Dev/xCode/runx-chore52-wt
+date_utc: 2026-09-30T14:42:29Z
+
+> ecf@0.1.0 test C:\Dev\xCode\runx-chore52-wt
+> vitest run
+
+
+ RUN  v5.0.1 C:/Dev/xCode/runx-chore52-wt
+
+ ✓  @ecf/contracts  test/contracts.test.ts (23 tests) 59ms
+ ✓  @ecf/control-plane  test/store-breakglass.test.ts (16 tests) 306ms
+ ✓  @ecf/cli  test/ssh-keys.test.ts (5 tests) 259ms
+ ✓  @ecf/control-plane  test/gateway.test.ts (13 tests) 782ms
+   ✓ AgentGateway (13)
+     ✓ full pool agent flow: assignment → status phases → logs → artifact → Completed (AC1/AC10) 347ms
+ ✓  @ecf/control-plane  test/scheduler.test.ts (13 tests) 785ms
+   ✓ Scheduler (12)
+     ✓ places on the fixed pool when capacity exists; evidence selected=fixed_pool with empty rejections 321ms
+ ✓  @ecf/control-plane  test/node-image-ordering-restart.test.ts (1 test) 966ms
+   ✓ D002 restart-stable NodeImage ordering (1)
+     ✓ equal-created_at + null active keeps refFor and scheduler selection stable across reopen 964ms
+ ✓  @ecf/control-plane  test/api.test.ts (16 tests) 986ms
+   ✓ HTTP API (16)
+     ✓ GET /v1/health 339ms
+ ✓  @ecf/control-plane  test/woodpecker.test.ts (15 tests) 965ms
+   ✓ Woodpecker endpoints (15)
+     ✓ pool acquire (P4): Bound fixed_pool lease + launcher job + assignment + capacity charged 402ms
+ ✓  @ecf/control-plane  test/catalog-server.test.ts (4 tests) 390ms
+   ✓ createControlPlane (2)
+     ✓ wires services, applies config defaults, and start/stop are safe 344ms
+ ✓  @ecf/control-plane  test/sweeper.test.ts (6 tests) 385ms
+   ✓ Sweeper (6)
+     ✓ releases Bound/Active leases only after expires_at + grace (§17.5) 307ms
+ ✓  @ecf/control-plane  test/pool.test.ts (6 tests) 53ms
+ ✓  @ecf/control-plane  test/store.test.ts (12 tests) 89ms
+ ✓  @ecf/control-plane  test/leases.test.ts (12 tests) 141ms
+ ✓  @ecf/network  test/policy.test.ts (8 tests) 35ms
+ ✓  @ecf/control-plane  test/jobs.test.ts (9 tests) 89ms
+ ✓  @ecf/network  test/gateway-config.test.ts (22 tests) 34ms
+ ✓  @ecf/network  test/fetch-wrapper.test.ts (9 tests) 46ms
+ ✓  @ecf/network  test/accountant.test.ts (13 tests) 32ms
+ ✓  @ecf/network  test/rate-limit.test.ts (13 tests) 26ms
+ ✓  @ecf/network  test/classifier.test.ts (20 tests) 26ms
+ ✓  @ecf/cli  test/local-nodes.test.ts (1 test) 977ms
+   ✓ createLocalNodeManager (dev) (1)
+     ✓ starts an in-process agent the CP accepts, and stops it 973ms
+ ✓  @ecf/node-agent  test/reaper.test.ts (8 tests) 56ms
+ ✓  @ecf/node-agent  test/accounting.test.ts (10 tests) 43ms
+ ✓  @ecf/node-agent  test/client.test.ts (9 tests) 79ms
+ ✓  @ecf/cli  test/market-poller.test.ts (4 tests) 2002ms
+   ✓ createMarketPoller (4)
+     ✓ pollNow snapshots every provider region with cheapest-first offers 687ms
+     ✓ start clamps the interval to [30s, 24h] and runs immediately 415ms
+     ✓ records one history point per poll with per-region min spot price 390ms
+     ✓ history is a ring buffer capped at MAX_HISTORY_POINTS, dropping the oldest 505ms
+ ✓  @ecf/node-agent  test/config.test.ts (11 tests) 102ms
+ ✓  @ecf/node-agent  test/agent.test.ts (12 tests) 53ms
+ ✓  @ecf/node-agent  test/assignment-delivery-dedupe.test.ts (12 tests) 432ms
+ ✓  @ecf/cli  test/ssh-access-durable.test.ts (14 tests) 4339ms
+   ✓ CLI break-glass orchestration (D001) (14)
+     ✓ D001-T02/T12: after a full restart (new provider + same store) close still releases the owned EIP 406ms
+     ✓ P1-03: close with a mismatched region fails closed — the recorded region is the authority 415ms
+     ✓ P1-06/D003: a second concurrent file-backed Store connection is REFUSED (single-active); same-Store racers still converge on ONE operation 3302ms
+ ✓  @ecf/node-agent  test/logs.test.ts (7 tests) 42ms
+ ✓  @ecf/cli  test/cli.test.ts (18 tests) 1074ms
+ ✓  @ecf/node-agent  test/assignment-redelivery.regression.test.ts (2 tests) 61ms
+ ✓  @ecf/provider-aliyun  test/release.test.ts (11 tests) 33ms
+ ✓  @ecf/provider-aliyun  test/ssh-durable.test.ts (20 tests) 49ms
+ ✓  @ecf/provider-aliyun  test/observe.test.ts (16 tests) 40ms
+ ✓  @ecf/provider-aliyun  test/acquire.test.ts (24 tests) 71ms
+ ✓  @ecf/provider-aliyun  test/ops.test.ts (16 tests) 84ms
+ ✓  @ecf/provider-aliyun  test/offers.test.ts (19 tests) 79ms
+ ✓  @ecf/provider-aliyun  test/provider.test.ts (8 tests) 28ms
+ ✓  @ecf/node-agent  test/runtime.test.ts (14 tests) 1871ms
+   ✓ ProcessRuntime (6)
+     ✓ kills on timeout (SIGTERM → timedOut) 1065ms
+ ✓  @ecf/provider-aliyun  test/renew.test.ts (9 tests) 30ms
+ ✓  @ecf/control-plane  test/node-image-durability.test.ts (23 tests) 6031ms
+   ✓ D002 durable NodeImage store (file-backed) (13)
+     ✓ D002-T02: empty config still becomes initialized; later config cannot seed it 381ms
+     ✓ D002-T03: register+activate survives close/reopen of the file-backed store 368ms
+     ✓ D002-T09: durable active id referencing a missing revision => corruption fails closed 400ms
+     ✓ failure matrix: config seed with conflicting duplicate ids fails closed transactionally 387ms
+     ✓ migration: a pre-D002 database file opens deterministically, uninitialized and seedable once 388ms
+   ✓ D002 control-plane reconstruction (file-backed reopen) (5)
+     ✓ D002-T10: API POST register persists; GET after CP reopen returns the same state 795ms
+     ✓ the shared registry mutates durable state (one authority, not a cache) 316ms
+     ✓ D002-T11: scheduler after reopen resolves the same active revision/provider image 380ms
+     ✓ corrupt durable active id fails CP construction closed (no newest fallback) 376ms
+ ✓  @ecf/cli  test/e2e.test.ts (1 test) 3854ms
+   ✓ ecf e2e — AC1 fixed pool + AC2 elastic overflow (1)
+     ✓ completes the full local loop with all acceptance checks green 3850ms
+ ✓  @ecf/node-agent  test/runner.test.ts (11 tests) 2459ms
+   ✓ JobRunner failures (6)
+     ✓ timeout → Failed with message 'timeout' 1050ms
+   ✓ JobRunner single concurrency (§14: one workflow per agent) (2)
+     ✓ abortCurrent kills the running job (reaper path) → Interrupted 432ms
+ ✓  @ecf/provider-aliyun  test/gc.test.ts (5 tests) 27ms
+ ✓  @ecf/provider-aliyun  test/stock.test.ts (5 tests) 24ms
+ ✓  @ecf/provider-tencent  test/ssh-durable.test.ts (20 tests) 53ms
+ ✓  @ecf/provider-tencent  test/gc.test.ts (4 tests) 19ms
+ ✓  @ecf/provider-tencent  test/offers.test.ts (11 tests) 52ms
+ ✓  @ecf/provider-tencent  test/lifecycle.test.ts (38 tests) 129ms
+ ✓  @ecf/provider-tencent  test/provider.test.ts (10 tests) 56ms
+ ✓  @ecf/provider-tencent  test/client-factory.test.ts (6 tests) 374ms
+   ✓ tencent production composite factory (D001 review P1-01) (6)
+     ✓ REAL SDK surface: the installed tencentcloud-sdk-nodejs-vpc exposes every required v20170312 action 329ms
+ ✓  @ecf/spotpick  test/lease-engine.test.ts (13 tests) 39ms
+ ✓  @ecf/spotpick  test/catalog.test.ts (5 tests) 48ms
+ ✓  @ecf/spotpick  test/fake.test.ts (12 tests) 78ms
+ ✓  @ecf/spotpick  test/offer-engine.test.ts (10 tests) 70ms
+ ✓  @ecf/provider-aliyun  test/ssh.test.ts (3 tests) 2056ms
+   ✓ aliyun break-glass SSH (3)
+     ✓ openSsh authorizes the derived port and attaches a temporary EIP 1035ms
+     ✓ closeSsh revokes only OUR rule on that port and releases the attached EIP 1014ms
+ ✓  @ecf/spotpick  test/observations.test.ts (9 tests) 14ms
+ ✓  @ecf/spotpick  test/sweeper.test.ts (9 tests) 44ms
+ ✓  @ecf/storage  test/mem.test.ts (9 tests) 20ms
+ ✓  @ecf/storage  test/cache.test.ts (12 tests) 26ms
+ ✓  @ecf/storage  test/credentials.test.ts (12 tests) 39ms
+ ✓  @ecf/storage  test/fs.test.ts (10 tests) 110ms
+ ✓  @ecf/woodpecker  test/bootstrap.test.ts (9 tests) 23ms
+ ✓  @ecf/woodpecker  test/decision.test.ts (20 tests) 21ms
+ ✓  @ecf/woodpecker  test/ecf-http.test.ts (10 tests) 35ms
+ ✓  @ecf/woodpecker  test/client-http.test.ts (17 tests) 65ms
+ ✓  @ecf/woodpecker  test/loop.test.ts (7 tests) 50ms
+ ✓  @ecf/woodpecker  test/tick.test.ts (16 tests) 67ms
+ ✓  @ecf/storage  test/oss.test.ts (20 tests) 33ms
+ ✓  @ecf/storage  test/artifacts.test.ts (8 tests) 103ms
+ ✓  @ecf/admin  test/admin.test.ts (32 tests) 13003ms
+   ✓ AdminStore (6)
+     ✓ hashes and verifies passwords (scrypt) 320ms
+     ✓ creates users, authenticates, disables 651ms
+     ✓ bootstrap admin created exactly once 353ms
+   ✓ admin server auth + RBAC (4)
+     ✓ redirects unauthenticated users to /login and serves pages after login 857ms
+     ✓ enforces role gates (viewer cannot submit, operator cannot manage users) 772ms
+     ✓ requires CSRF on session-authenticated POSTs 649ms
+   ✓ admin pages with stubbed control plane (2)
+     ✓ renders dashboard counts and jobs list from CP data 472ms
+     ✓ job detail page shows evidence and logs sections 569ms
+   ✓ admin dev runtime (injected via `ecf admin --dev`) (11)
+     ✓ nodes page lists, starts and stops local agents 497ms
+     ✓ audit page records state-changing actions and is admin-only 967ms
+     ✓ nav shows the audit entry and no longer duplicates 本机节点 439ms
+     ✓ submit form builds a full JobSpec from fields (command quoting respected) 414ms
+     ✓ dashboard banner marks providers real vs simulated (embedded mode) 866ms
+     ✓ ci settings persist and drive the injected scaler (manual WOODPECKER_AGENT_SECRET pool) 413ms
+     ✓ images page lists revisions and starts a build from a running lease instance 339ms
+     ✓ leases page offers one-click SSH open/close via the injected control 328ms
+     ✓ settings page manages ssh keys and submit defaults; the form prefills them 394ms
+     ✓ market page drives the offer poller (adjustable interval, manual refresh) 345ms
+     ✓ selftest page runs injected checks and renders them 311ms
+   ✓ global search (4)
+     ✓ renders the header search form and hops by ID prefix without touching the CP 323ms
+     ✓ text search matches jobs by idempotency key and links them 324ms
+     ✓ shows the prefix-jump guidance when nothing matches 315ms
+     ✓ renders 控制面不可达 per section instead of 500 when the CP is down 318ms
+   ✓ onboarding checklist (2)
+     ✓ empty environment shows the guide card with 提交第一个任务 319ms
+     ✓ ticks Completed-job + running-local-node rows (3/5) and hides the card once all five are done 621ms
+ ✓  @ecf/control-plane  test/store-single-active.test.ts (11 tests) 19915ms
+   ✓ D003 single-active SQLite boundary (11)
+     ✓ T01: file-backed startup, committed writes survive close and reopen; no probe residue 416ms
+     ✓ T02: a second OS process is rejected before readiness while the owner holds the lock 7348ms
+     ✓ T04: orderly handover — close() releases the lock even while the former owner process stays alive 3785ms
+     ✓ T05: abrupt owner death mid-uncommitted-transaction — SQLite auto-recovery keeps only committed data 894ms
+     ✓ T08: distinct error classes — bounded busy(5/6) vs CANTOPEN(14) vs NOTADB(26) vs READONLY(8) 3468ms
+     ✓ T12: composition startup failure — a second control plane cannot start or listen while the owner is active 3224ms
+
+ Test Files  73 passed (73)
+      Tests  869 passed (869)
+   Start at  22:42:31
+   Duration  23.45s (tests 42%, import 29%, transform 29%, worker 1%)
+
+  Transform   @ecf/cli  transforming modules took 14.27s · 37% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+  Transform   @ecf/node-agent  transforming modules took 3.75s · 30% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+  Transform   @ecf/provider-aliyun  transforming modules took 3.23s · 30% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+  Transform   @ecf/provider-tencent  transforming modules took 3.75s · 55% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+  Transform   @ecf/spotpick  transforming modules took 2.78s · 50% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+  Transform   @ecf/storage  transforming modules took 3.04s · 46% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+  Transform   @ecf/woodpecker  transforming modules took 2.21s · 47% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+
+exit: 0

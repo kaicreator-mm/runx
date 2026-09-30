@@ -1,0 +1,36 @@
+cmd: pnpm test
+cwd: /c/Dev/xCode/runx-chore52-wt/packages/provider-aliyun
+date_utc: 2026-09-30T14:39:01Z
+
+> @ecf/provider-aliyun@0.1.0 test C:\Dev\xCode\runx-chore52-wt\packages\provider-aliyun
+> vitest run --project @ecf/provider-aliyun
+
+
+ RUN  v5.0.1 C:/Dev/xCode/runx-chore52-wt/packages/provider-aliyun
+
+ ✓  @ecf/provider-aliyun  test/gc.test.ts (5 tests) 15ms
+ ✓  @ecf/provider-aliyun  test/stock.test.ts (5 tests) 24ms
+ ✓  @ecf/provider-aliyun  test/release.test.ts (11 tests) 31ms
+ ✓  @ecf/provider-aliyun  test/renew.test.ts (9 tests) 31ms
+ ✓  @ecf/provider-aliyun  test/provider.test.ts (8 tests) 26ms
+ ✓  @ecf/provider-aliyun  test/observe.test.ts (16 tests) 35ms
+ ✓  @ecf/provider-aliyun  test/ssh-durable.test.ts (20 tests) 44ms
+ ✓  @ecf/provider-aliyun  test/offers.test.ts (19 tests) 58ms
+ ✓  @ecf/provider-aliyun  test/acquire.test.ts (24 tests) 60ms
+ ✓  @ecf/provider-aliyun  test/ops.test.ts (16 tests) 71ms
+ ✓  @ecf/provider-aliyun  test/ssh.test.ts (3 tests) 2037ms
+   ✓ aliyun break-glass SSH (3)
+     ✓ openSsh authorizes the derived port and attaches a temporary EIP 1018ms
+     ✓ closeSsh revokes only OUR rule on that port and releases the attached EIP 1014ms
+
+ Test Files  11 passed (11)
+      Tests  136 passed (136)
+   Start at  22:39:02
+   Duration  3.07s (import 43%, transform 32%, tests 25%, worker 1%)
+
+  Transform   @ecf/provider-aliyun  transforming modules took 3.15s · 32% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+
+exit: 0

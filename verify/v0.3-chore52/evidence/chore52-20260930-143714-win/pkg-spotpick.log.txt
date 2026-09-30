@@ -1,0 +1,24 @@
+cmd: pnpm test
+cwd: /c/Dev/xCode/runx-chore52-wt/packages/spotpick
+date_utc: 2026-09-30T14:37:48Z
+
+> @ecf/spotpick@0.1.0 test C:\Dev\xCode\runx-chore52-wt\packages\spotpick
+> vitest run --project @ecf/spotpick
+
+
+ RUN  v5.0.1 C:/Dev/xCode/runx-chore52-wt/packages/spotpick
+
+ ✓  @ecf/spotpick  test/observations.test.ts (9 tests) 9ms
+ ✓  @ecf/spotpick  test/lease-engine.test.ts (13 tests) 30ms
+ ✓  @ecf/spotpick  test/sweeper.test.ts (9 tests) 29ms
+ ✓  @ecf/spotpick  test/catalog.test.ts (5 tests) 38ms
+ ✓  @ecf/spotpick  test/fake.test.ts (12 tests) 49ms
+ ✓  @ecf/spotpick  test/offer-engine.test.ts (10 tests) 52ms
+
+ Test Files  6 passed (6)
+      Tests  58 passed (58)
+   Start at  22:37:49
+   Duration  817ms (import 48%, transform 44%, tests 6%, worker 1%)
+
+
+exit: 0
