@@ -1,0 +1,53 @@
+{
+  "jobId": "p-hb",
+  "leaseId": "lease-p-hb",
+  "epoch": 1,
+  "policyRevision": "bc345acbc09fd5b97efcd8dd69cae21974ae70dff419cd2a857f503de71119c0",
+  "enforcerId": "ecf-enf-probe-w1",
+  "enforcerRevision": "n002-f3-probe-2",
+  "boundAt": "2026-09-30T16:22:11Z",
+  "status": "unavailable",
+  "netnsName": "ecf-j-p-hb",
+  "vethHost": "ecfvg",
+  "vethJob": "ecfjg",
+  "jobAddrCidr": "10.221.16.2/30",
+  "jobGateway": "10.221.16.1",
+  "checks": [
+    {
+      "id": "netns-exists",
+      "result": "PASS",
+      "detail": ""
+    },
+    {
+      "id": "veth-materialized",
+      "result": "PASS",
+      "detail": ""
+    },
+    {
+      "id": "ruleset-installed",
+      "result": "PASS",
+      "detail": "exact ordered readback equals the compiled spec"
+    },
+    {
+      "id": "revision-current",
+      "result": "PASS",
+      "detail": ""
+    },
+    {
+      "id": "enforcer-current",
+      "result": "FAIL",
+      "detail": "heartbeat age 18940ms (stale/missing enforcer) — install cannot be ready"
+    },
+    {
+      "id": "proxy-reachable",
+      "result": "PASS",
+      "detail": ""
+    },
+    {
+      "id": "resolver-reachable",
+      "result": "PASS",
+      "detail": ""
+    }
+  ],
+  "checkedAt": "2026-09-30T16:29:11Z"
+}

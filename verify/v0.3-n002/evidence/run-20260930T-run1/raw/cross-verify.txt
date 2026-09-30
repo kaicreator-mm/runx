@@ -1,0 +1,1 @@
+CROSS-VERIFY OK: exact readback (standard+hostile), deny/throttle budget decisions, admission parity + currentness negatives, installer precondition, determinism, fail-close ledgers and watchdog bound all agree

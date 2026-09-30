@@ -1,0 +1,142 @@
+{
+  "scenario": {
+    "job": "p-meter",
+    "seq": 14,
+    "mode": "gate",
+    "purpose": "P9a/P1-4: nft counter-read FAILURE injection => fail-close (cut+failed), no healthy continuation, no durable action; recovery re-applies exactly once",
+    "egressClass": "allowlist",
+    "allowLabels": [
+      "ecf:allow:established",
+      "ecf:allow:loopback",
+      "ecf:allow:dns",
+      "ecf:allow:internal",
+      "ecf:allow:egress-proxy"
+    ],
+    "gateMode": "gate"
+  },
+  "addr": {
+    "netns": "ecf-j-p-meter",
+    "vethHost": "ecfve",
+    "vethJob": "ecfje",
+    "jobCidr": "10.221.14.2/30",
+    "jobGateway": "10.221.14.1",
+    "resolver": "172.28.0.3",
+    "proxyIp": "172.28.9.114",
+    "proxyPort": 13114,
+    "proxyEnv": "http://172.28.9.114:13114",
+    "useSquid": true
+  },
+  "topology": {
+    "seq": 14,
+    "resolverIps": [
+      "172.28.0.3"
+    ],
+    "proxyEndpoints": [
+      {
+        "ip": "172.28.9.114",
+        "port": 13114
+      }
+    ],
+    "internalCidrs": [
+      "172.28.0.0/24"
+    ],
+    "effectiveMetadataEndpoints": [
+      "100.100.100.200",
+      "169.254.0.23",
+      "169.254.169.254",
+      "fd00:ec2::254"
+    ]
+  },
+  "binding": {
+    "jobId": "p-meter",
+    "leaseId": "lease-p-meter",
+    "epoch": 1,
+    "policyRevision": "ffdb1b297d7af5413758045898e2b81f589844a06192f4416033bd84cfb61b09",
+    "enforcerId": "ecf-enf-probe-w1",
+    "enforcerRevision": "n002-f3-probe-2",
+    "boundAt": "2026-09-30T16:22:11Z",
+    "status": "installing",
+    "netnsName": "ecf-j-p-meter",
+    "vethHost": "ecfve",
+    "vethJob": "ecfje",
+    "jobAddrCidr": "10.221.14.2/30",
+    "jobGateway": "10.221.14.1"
+  },
+  "budget": {
+    "maxExternalBytes": 524288,
+    "action": "deny",
+    "actionId": "6bc009e3a8cfff36",
+    "denyRulesText": "insert rule inet ecf_job output ip daddr 172.28.9.114 tcp dport 13114 counter drop comment \"ecf:deny:budget:6bc009e3a8cfff36\"\ninsert rule inet ecf_job input ip saddr 172.28.9.114 tcp sport 13114 counter drop comment \"ecf:deny:budget:6bc009e3a8cfff36\"",
+    "throttleRulesText": "insert rule inet ecf_job output ip daddr 172.28.9.114 tcp dport 13114 limit rate over 256 kbytes/second burst 512 kbytes counter drop comment \"ecf:throttle:budget:6bc009e3a8cfff36\"\ninsert rule inet ecf_job input ip saddr 172.28.9.114 tcp sport 13114 limit rate over 256 kbytes/second burst 512 kbytes counter drop comment \"ecf:throttle:budget:6bc009e3a8cfff36\"",
+    "throttleRateKbytes": 256
+  },
+  "maxMbps": null,
+  "policyRevision": "ffdb1b297d7af5413758045898e2b81f589844a06192f4416033bd84cfb61b09",
+  "spec": {
+    "egress_class": "allowlist",
+    "max_external_bytes": "512KiB",
+    "allowlist": [
+      "registry.example-test"
+    ],
+    "budget_action": "deny"
+  },
+  "compiledPolicy": {
+    "egress_class": "allowlist",
+    "allowed_categories": [
+      "platform",
+      "provider_internal",
+      "acr",
+      "oss",
+      "npm_proxy",
+      "pypi_proxy",
+      "maven_proxy",
+      "git_mirror",
+      "os_mirror",
+      "registered_dependency_source",
+      "allowlisted"
+    ],
+    "allowed_domains": [
+      "registry.example-test"
+    ],
+    "blocked_endpoints": [
+      "100.100.100.200",
+      "169.254.169.254",
+      "169.254.0.23",
+      "fd00:ec2::254"
+    ],
+    "max_mbps": null,
+    "max_external_bytes": 524288,
+    "max_external_cost": null,
+    "budget_action": "deny"
+  },
+  "readinessChecks": [
+    {
+      "id": "netns-exists",
+      "description": "network namespace ecf-j-p-meter exists on the worker"
+    },
+    {
+      "id": "veth-materialized",
+      "description": "veth ecfve/ecfje up, 10.221.14.2/30 + default via 10.221.14.1 inside the namespace"
+    },
+    {
+      "id": "ruleset-installed",
+      "description": "nft -j list ruleset in the namespace EXACTLY equals the compiled ordered readback spec (chain policies drop; per-rule comment, verdict and every matched address/port)"
+    },
+    {
+      "id": "revision-current",
+      "description": "live ruleset carries ecf:policy-rev=ffdb1b297d7af541"
+    },
+    {
+      "id": "enforcer-current",
+      "description": "enforcer ecf-enf-probe-w1@n002-f3-probe-2 heartbeat within 3000ms"
+    },
+    {
+      "id": "proxy-reachable",
+      "description": "TCP connect from inside the namespace to every scoped proxy endpoint succeeds"
+    },
+    {
+      "id": "resolver-reachable",
+      "description": "DNS query from inside the namespace to an approved resolver succeeds"
+    }
+  ]
+}

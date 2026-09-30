@@ -1,0 +1,6 @@
+{"at":"2026-09-30T16:27:46Z","job":"p-tamper","reason":"REFUSED_BINDING_NOT_READY","detail":"binding status is \"failed\", not \"ready\" (enforcement-before-readiness, N001 §5)"}
+{"at":"2026-09-30T16:27:48Z","job":"p-cost","reason":"REFUSED_UNSUPPORTED_HARD_COST","detail":"max_external_cost=5 requested but no current hard-cost enforcement capability is registered; admission fails closed before Runtime READY"}
+{"at":"2026-09-30T16:27:54Z","job":"p-allow","reason":"ADMIT","detail":"binding ready; enforcement installed and verified"}
+{"at":"2026-09-30T16:27:55Z","job":"p-nobinding","reason":"REFUSED_NO_BINDING","detail":"no NetworkEnforcementBinding exists for this execution identity"}
+{"at":"2026-09-30T16:28:49Z","job":"p-fc","reason":"REFUSED_BINDING_NOT_READY","detail":"binding status is \"failed\", not \"ready\" (enforcement-before-readiness, N001 §5)"}
+{"at":"2026-09-30T16:28:51Z","job":"p-stale","reason":"REFUSED_STALE_BINDING","detail":"binding is stale after job/lease/epoch turnover"}

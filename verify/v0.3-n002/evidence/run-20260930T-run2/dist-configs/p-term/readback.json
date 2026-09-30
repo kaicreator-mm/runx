@@ -1,0 +1,206 @@
+[
+  {
+    "chain": "input",
+    "comment": "ecf:allow:loopback",
+    "verdict": "accept",
+    "tokens": [
+      "meta.iifname==lo",
+      "counter"
+    ]
+  },
+  {
+    "chain": "input",
+    "comment": "ecf:deny:metadata",
+    "verdict": "drop",
+    "tokens": [
+      "ip.saddr==100.100.100.200",
+      "counter"
+    ]
+  },
+  {
+    "chain": "input",
+    "comment": "ecf:deny:metadata",
+    "verdict": "drop",
+    "tokens": [
+      "ip.saddr==169.254.0.23",
+      "counter"
+    ]
+  },
+  {
+    "chain": "input",
+    "comment": "ecf:deny:metadata",
+    "verdict": "drop",
+    "tokens": [
+      "ip.saddr==169.254.169.254",
+      "counter"
+    ]
+  },
+  {
+    "chain": "input",
+    "comment": "ecf:deny:metadata",
+    "verdict": "drop",
+    "tokens": [
+      "ip6.saddr==fd00:ec2::254",
+      "counter"
+    ]
+  },
+  {
+    "chain": "input",
+    "comment": "ecf:allow:dns",
+    "verdict": "accept",
+    "tokens": [
+      "ip.saddr==172.28.0.3",
+      "udp.sport==53",
+      "counter"
+    ]
+  },
+  {
+    "chain": "input",
+    "comment": "ecf:allow:dns",
+    "verdict": "accept",
+    "tokens": [
+      "ip.saddr==172.28.0.3",
+      "tcp.sport==53",
+      "counter"
+    ]
+  },
+  {
+    "chain": "input",
+    "comment": "ecf:allow:internal",
+    "verdict": "accept",
+    "tokens": [
+      "ip.saddr==172.28.0.0/24",
+      "counter"
+    ]
+  },
+  {
+    "chain": "input",
+    "comment": "ecf:allow:egress-proxy",
+    "verdict": "accept",
+    "tokens": [
+      "ip.saddr==172.28.9.105",
+      "tcp.sport==13105",
+      "limit(rate=12500000 bytes/second)",
+      "counter"
+    ]
+  },
+  {
+    "chain": "input",
+    "comment": "ecf:allow:established",
+    "verdict": "accept",
+    "tokens": [
+      "ct.state in established,related",
+      "counter"
+    ]
+  },
+  {
+    "chain": "input",
+    "comment": "ecf:deny:default-input",
+    "verdict": "drop",
+    "tokens": [
+      "counter"
+    ]
+  },
+  {
+    "chain": "output",
+    "comment": "ecf:policy-rev=9e5b2a89d9f69a7c",
+    "verdict": "",
+    "tokens": [
+      "counter"
+    ]
+  },
+  {
+    "chain": "output",
+    "comment": "ecf:allow:loopback",
+    "verdict": "accept",
+    "tokens": [
+      "meta.oifname==lo",
+      "counter"
+    ]
+  },
+  {
+    "chain": "output",
+    "comment": "ecf:deny:metadata",
+    "verdict": "drop",
+    "tokens": [
+      "ip.daddr==100.100.100.200",
+      "counter"
+    ]
+  },
+  {
+    "chain": "output",
+    "comment": "ecf:deny:metadata",
+    "verdict": "drop",
+    "tokens": [
+      "ip.daddr==169.254.0.23",
+      "counter"
+    ]
+  },
+  {
+    "chain": "output",
+    "comment": "ecf:deny:metadata",
+    "verdict": "drop",
+    "tokens": [
+      "ip.daddr==169.254.169.254",
+      "counter"
+    ]
+  },
+  {
+    "chain": "output",
+    "comment": "ecf:deny:metadata",
+    "verdict": "drop",
+    "tokens": [
+      "ip6.daddr==fd00:ec2::254",
+      "counter"
+    ]
+  },
+  {
+    "chain": "output",
+    "comment": "ecf:allow:dns",
+    "verdict": "accept",
+    "tokens": [
+      "ip.daddr==172.28.0.3",
+      "udp.dport==53",
+      "counter"
+    ]
+  },
+  {
+    "chain": "output",
+    "comment": "ecf:allow:dns",
+    "verdict": "accept",
+    "tokens": [
+      "ip.daddr==172.28.0.3",
+      "tcp.dport==53",
+      "counter"
+    ]
+  },
+  {
+    "chain": "output",
+    "comment": "ecf:allow:internal",
+    "verdict": "accept",
+    "tokens": [
+      "ip.daddr==172.28.0.0/24",
+      "counter"
+    ]
+  },
+  {
+    "chain": "output",
+    "comment": "ecf:allow:egress-proxy",
+    "verdict": "accept",
+    "tokens": [
+      "ip.daddr==172.28.9.105",
+      "tcp.dport==13105",
+      "limit(rate=12500000 bytes/second)",
+      "counter"
+    ]
+  },
+  {
+    "chain": "output",
+    "comment": "ecf:allow:established",
+    "verdict": "accept",
+    "tokens": [
+      "ct.state in established,related",
+      "counter"
+    ]
+  }
+]

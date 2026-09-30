@@ -1,0 +1,136 @@
+{
+  "scenario": {
+    "job": "p-reg",
+    "seq": 10,
+    "mode": "gate",
+    "purpose": "§6.2 registries semantics: declared dependency source reachable via scoped proxy; unrelated denied",
+    "egressClass": "registries",
+    "allowLabels": [
+      "ecf:allow:established",
+      "ecf:allow:loopback",
+      "ecf:allow:dns",
+      "ecf:allow:internal",
+      "ecf:allow:egress-proxy"
+    ],
+    "gateMode": "gate"
+  },
+  "addr": {
+    "netns": "ecf-j-p-reg",
+    "vethHost": "ecfva",
+    "vethJob": "ecfja",
+    "jobCidr": "10.221.10.2/30",
+    "jobGateway": "10.221.10.1",
+    "resolver": "172.28.0.3",
+    "proxyIp": "172.28.9.110",
+    "proxyPort": 13110,
+    "proxyEnv": "http://172.28.9.110:13110",
+    "useSquid": true
+  },
+  "topology": {
+    "seq": 10,
+    "resolverIps": [
+      "172.28.0.3"
+    ],
+    "proxyEndpoints": [
+      {
+        "ip": "172.28.9.110",
+        "port": 13110
+      }
+    ],
+    "internalCidrs": [
+      "172.28.0.0/24"
+    ],
+    "effectiveMetadataEndpoints": [
+      "100.100.100.200",
+      "169.254.0.23",
+      "169.254.169.254",
+      "fd00:ec2::254"
+    ]
+  },
+  "binding": {
+    "jobId": "p-reg",
+    "leaseId": "lease-p-reg",
+    "epoch": 1,
+    "policyRevision": "19e7043bd1fc5907cbc589e1e40973e609ae1646a2b1a3756846c534126ab07c",
+    "enforcerId": "ecf-enf-probe-w1",
+    "enforcerRevision": "n002-f3-probe-2",
+    "boundAt": "2026-09-30T16:10:24Z",
+    "status": "installing",
+    "netnsName": "ecf-j-p-reg",
+    "vethHost": "ecfva",
+    "vethJob": "ecfja",
+    "jobAddrCidr": "10.221.10.2/30",
+    "jobGateway": "10.221.10.1"
+  },
+  "budget": {
+    "maxExternalBytes": null,
+    "action": "deny",
+    "actionId": "1eb0eb89ed31ff99",
+    "denyRulesText": "insert rule inet ecf_job output ip daddr 172.28.9.110 tcp dport 13110 counter drop comment \"ecf:deny:budget:1eb0eb89ed31ff99\"\ninsert rule inet ecf_job input ip saddr 172.28.9.110 tcp sport 13110 counter drop comment \"ecf:deny:budget:1eb0eb89ed31ff99\"",
+    "throttleRulesText": "insert rule inet ecf_job output ip daddr 172.28.9.110 tcp dport 13110 limit rate over 256 kbytes/second burst 512 kbytes counter drop comment \"ecf:throttle:budget:1eb0eb89ed31ff99\"\ninsert rule inet ecf_job input ip saddr 172.28.9.110 tcp sport 13110 limit rate over 256 kbytes/second burst 512 kbytes counter drop comment \"ecf:throttle:budget:1eb0eb89ed31ff99\"",
+    "throttleRateKbytes": 256
+  },
+  "maxMbps": null,
+  "policyRevision": "19e7043bd1fc5907cbc589e1e40973e609ae1646a2b1a3756846c534126ab07c",
+  "spec": {
+    "egress_class": "registries",
+    "allowlist": [],
+    "budget_action": "deny"
+  },
+  "compiledPolicy": {
+    "egress_class": "registries",
+    "allowed_categories": [
+      "platform",
+      "provider_internal",
+      "acr",
+      "oss",
+      "npm_proxy",
+      "pypi_proxy",
+      "maven_proxy",
+      "git_mirror",
+      "os_mirror",
+      "registered_dependency_source"
+    ],
+    "allowed_domains": [],
+    "blocked_endpoints": [
+      "100.100.100.200",
+      "169.254.169.254",
+      "169.254.0.23",
+      "fd00:ec2::254"
+    ],
+    "max_mbps": null,
+    "max_external_bytes": null,
+    "max_external_cost": null,
+    "budget_action": "deny"
+  },
+  "readinessChecks": [
+    {
+      "id": "netns-exists",
+      "description": "network namespace ecf-j-p-reg exists on the worker"
+    },
+    {
+      "id": "veth-materialized",
+      "description": "veth ecfva/ecfja up, 10.221.10.2/30 + default via 10.221.10.1 inside the namespace"
+    },
+    {
+      "id": "ruleset-installed",
+      "description": "nft -j list ruleset in the namespace EXACTLY equals the compiled ordered readback spec (chain policies drop; per-rule comment, verdict and every matched address/port)"
+    },
+    {
+      "id": "revision-current",
+      "description": "live ruleset carries ecf:policy-rev=19e7043bd1fc5907"
+    },
+    {
+      "id": "enforcer-current",
+      "description": "enforcer ecf-enf-probe-w1@n002-f3-probe-2 heartbeat within 3000ms"
+    },
+    {
+      "id": "proxy-reachable",
+      "description": "TCP connect from inside the namespace to every scoped proxy endpoint succeeds"
+    },
+    {
+      "id": "resolver-reachable",
+      "description": "DNS query from inside the namespace to an approved resolver succeeds"
+    }
+  ]
+}

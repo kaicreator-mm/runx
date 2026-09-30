@@ -1,0 +1,10 @@
+--- /run/ecf/vexp-p-tamper.norm
++++ /run/ecf/verify-p-tamper.norm
+@@ -9,6 +9,7 @@
+ input	ecf:allow:egress-proxy	accept	ip.saddr==172.28.9.118,tcp.sport==13118,counter
+ input	ecf:allow:established	accept	ct.state in established,related,counter
+ input	ecf:deny:default-input	drop	counter
++output	ecf:allow:egress-proxy	accept	ip.daddr==198.51.100.66,tcp.dport==80,counter
+ output	ecf:policy-rev=5d1544b8205222ec		counter
+ output	ecf:allow:loopback	accept	meta.oifname==lo,counter
+ output	ecf:deny:metadata	drop	ip.daddr==100.100.100.200,counter

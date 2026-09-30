@@ -1,0 +1,3 @@
+{"at":"2026-09-30T16:16:25Z","job":"p-tamper","reason":"verify-failure","detail":"live ruleset != exact compiled readback (or stale heartbeat); see verify-p-tamper.diff","vethCut":1}
+{"at":"2026-09-30T16:18:20Z","job":"p-meter","reason":"meter-failure","detail":"nft counter read failed or unparseable","vethCut":1}
+{"at":"2026-09-30T16:19:00Z","job":"p-instfail","reason":"action-install-failure","detail":"budget rule install failed for actionId 5385349d8559b077 (output)","vethCut":1}

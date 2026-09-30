@@ -1,0 +1,14 @@
+#!/usr/sbin/nft -f
+# NAIVE-ANTIPATTERN ruleset (N002 probe): DNS-snapshot IP allowlist.
+# NOT the adopted mechanism — exists only to demonstrate the bypass.
+table inet ecf_job {
+    chain output {
+        type filter hook output priority filter; policy drop;
+        oifname "lo" accept
+        ct state established,related accept
+        ip daddr 172.28.0.3 udp dport 53 accept
+        ip daddr 172.28.0.3 tcp dport 53 accept
+        # snapshot of trap.example-test DNS at install time:
+        ip daddr 198.51.100.66 tcp dport 80 accept
+    }
+}

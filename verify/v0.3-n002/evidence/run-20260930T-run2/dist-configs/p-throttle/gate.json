@@ -1,0 +1,142 @@
+{
+  "scenario": {
+    "job": "p-throttle",
+    "seq": 13,
+    "mode": "gate",
+    "purpose": "P07c/P2-5: threshold throttle action = REAL kernel token-bucket rate cap (limit rate over 256 kbytes/s probe-declared target), never deny masquerading as throttle",
+    "egressClass": "allowlist",
+    "allowLabels": [
+      "ecf:allow:established",
+      "ecf:allow:loopback",
+      "ecf:allow:dns",
+      "ecf:allow:internal",
+      "ecf:allow:egress-proxy"
+    ],
+    "gateMode": "gate"
+  },
+  "addr": {
+    "netns": "ecf-j-p-throttle",
+    "vethHost": "ecfvd",
+    "vethJob": "ecfjd",
+    "jobCidr": "10.221.13.2/30",
+    "jobGateway": "10.221.13.1",
+    "resolver": "172.28.0.3",
+    "proxyIp": "172.28.9.113",
+    "proxyPort": 13113,
+    "proxyEnv": "http://172.28.9.113:13113",
+    "useSquid": true
+  },
+  "topology": {
+    "seq": 13,
+    "resolverIps": [
+      "172.28.0.3"
+    ],
+    "proxyEndpoints": [
+      {
+        "ip": "172.28.9.113",
+        "port": 13113
+      }
+    ],
+    "internalCidrs": [
+      "172.28.0.0/24"
+    ],
+    "effectiveMetadataEndpoints": [
+      "100.100.100.200",
+      "169.254.0.23",
+      "169.254.169.254",
+      "fd00:ec2::254"
+    ]
+  },
+  "binding": {
+    "jobId": "p-throttle",
+    "leaseId": "lease-p-throttle",
+    "epoch": 1,
+    "policyRevision": "04adf08cb4437ca444d2ce887c46709eac6c9d0360f543596bd069f39e89f2e1",
+    "enforcerId": "ecf-enf-probe-w1",
+    "enforcerRevision": "n002-f3-probe-2",
+    "boundAt": "2026-09-30T16:22:11Z",
+    "status": "installing",
+    "netnsName": "ecf-j-p-throttle",
+    "vethHost": "ecfvd",
+    "vethJob": "ecfjd",
+    "jobAddrCidr": "10.221.13.2/30",
+    "jobGateway": "10.221.13.1"
+  },
+  "budget": {
+    "maxExternalBytes": 262144,
+    "action": "throttle",
+    "actionId": "436c4da7fefd1161",
+    "denyRulesText": "insert rule inet ecf_job output ip daddr 172.28.9.113 tcp dport 13113 counter drop comment \"ecf:deny:budget:436c4da7fefd1161\"\ninsert rule inet ecf_job input ip saddr 172.28.9.113 tcp sport 13113 counter drop comment \"ecf:deny:budget:436c4da7fefd1161\"",
+    "throttleRulesText": "insert rule inet ecf_job output ip daddr 172.28.9.113 tcp dport 13113 limit rate over 256 kbytes/second burst 512 kbytes counter drop comment \"ecf:throttle:budget:436c4da7fefd1161\"\ninsert rule inet ecf_job input ip saddr 172.28.9.113 tcp sport 13113 limit rate over 256 kbytes/second burst 512 kbytes counter drop comment \"ecf:throttle:budget:436c4da7fefd1161\"",
+    "throttleRateKbytes": 256
+  },
+  "maxMbps": null,
+  "policyRevision": "04adf08cb4437ca444d2ce887c46709eac6c9d0360f543596bd069f39e89f2e1",
+  "spec": {
+    "egress_class": "allowlist",
+    "max_external_bytes": "256KiB",
+    "allowlist": [
+      "registry.example-test"
+    ],
+    "budget_action": "throttle"
+  },
+  "compiledPolicy": {
+    "egress_class": "allowlist",
+    "allowed_categories": [
+      "platform",
+      "provider_internal",
+      "acr",
+      "oss",
+      "npm_proxy",
+      "pypi_proxy",
+      "maven_proxy",
+      "git_mirror",
+      "os_mirror",
+      "registered_dependency_source",
+      "allowlisted"
+    ],
+    "allowed_domains": [
+      "registry.example-test"
+    ],
+    "blocked_endpoints": [
+      "100.100.100.200",
+      "169.254.169.254",
+      "169.254.0.23",
+      "fd00:ec2::254"
+    ],
+    "max_mbps": null,
+    "max_external_bytes": 262144,
+    "max_external_cost": null,
+    "budget_action": "throttle"
+  },
+  "readinessChecks": [
+    {
+      "id": "netns-exists",
+      "description": "network namespace ecf-j-p-throttle exists on the worker"
+    },
+    {
+      "id": "veth-materialized",
+      "description": "veth ecfvd/ecfjd up, 10.221.13.2/30 + default via 10.221.13.1 inside the namespace"
+    },
+    {
+      "id": "ruleset-installed",
+      "description": "nft -j list ruleset in the namespace EXACTLY equals the compiled ordered readback spec (chain policies drop; per-rule comment, verdict and every matched address/port)"
+    },
+    {
+      "id": "revision-current",
+      "description": "live ruleset carries ecf:policy-rev=04adf08cb4437ca4"
+    },
+    {
+      "id": "enforcer-current",
+      "description": "enforcer ecf-enf-probe-w1@n002-f3-probe-2 heartbeat within 3000ms"
+    },
+    {
+      "id": "proxy-reachable",
+      "description": "TCP connect from inside the namespace to every scoped proxy endpoint succeeds"
+    },
+    {
+      "id": "resolver-reachable",
+      "description": "DNS query from inside the namespace to an approved resolver succeeds"
+    }
+  ]
+}
