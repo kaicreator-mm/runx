@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@ecf/contracts": "workspace:*",
-    "tencentcloud-sdk-nodejs-cvm": "^4.1.314"
+    "tencentcloud-sdk-nodejs-cvm": "^4.1.314",
+    "tencentcloud-sdk-nodejs-vpc": "^4.1.314"
   }
 }

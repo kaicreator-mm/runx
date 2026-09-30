@@ -18,14 +18,11 @@ import {
 /**
  * Adopted R002 regression oracle from runx #25 / Fresh Independent review #27.
  *
- * The first test is deliberately quarantined with `it.fails`: current v0.3
- * code violates the desired invariant by invoking the runtime twice for the
- * same immutable assignment when Preparing is delayed and heartbeat delivery
- * repeats. V001 records the oracle but MUST NOT repair production behavior.
- *
- * When E002 fixes the defect, this test body will start passing; Vitest then
- * reports an unexpected pass for `it.fails`, forcing E002 to convert it to a
- * normal `it` rather than silently leaving the quarantine in place.
+ * The first test was seeded by V001 under an `it.fails` quarantine because the
+ * pre-E002 code invoked the runtime twice for the same immutable assignment
+ * when Preparing is delayed and heartbeat delivery repeats. E002/#42 added the
+ * JobRunner admission ledger (`src/runner.ts`), so the invariant now holds and
+ * the quarantine is lifted: this is a normal regression test from here on.
  */
 
 class CountingRuntime implements ContainerRuntime {
@@ -182,12 +179,11 @@ afterEach(() => {
 });
 
 describe("R002 adopted assignment-redelivery regression (#25/#27)", () => {
-  it.fails("quarantine: one immutable assignment must not invoke the runtime twice", async () => {
+  it("one immutable assignment must not invoke the runtime twice (E002/#42 un-quarantined)", async () => {
     const observed = await observeDelayedPreparingRedelivery();
 
-    // Do not let a broken fixture count as the expected failure. With `fails`,
-    // returning normally here makes Vitest flag an unexpected pass.
-    if (observed.harnessError) return;
+    // A broken fixture must never count as a product PASS.
+    expect(observed.harnessError).toBe(false);
 
     expect(observed.heartbeatCount).toBeGreaterThanOrEqual(2);
     expect(observed.preparingAttempts).toBe(1);

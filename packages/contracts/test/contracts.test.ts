@@ -21,6 +21,7 @@ import {
   rerunFactor,
   releaseSucceeded,
   signAgentToken,
+  sanitizeErrorText,
   sshPortFor,
   specHash,
   verifyAgentToken,
@@ -249,5 +250,34 @@ describe("sshPortFor (break-glass SSH, §10.1)", () => {
   it("differs across leases (hash-spread)", () => {
     const ports = new Set(Array.from({ length: 50 }, (_, i) => sshPortFor(`lease-${i}`)));
     expect(ports.size).toBeGreaterThan(40);
+  });
+});
+
+describe("sanitizeErrorText (D001 review P2-02)", () => {
+  it("redacts env-var style secret assignments even without a word boundary (ACCESS_KEY_SECRET=…)", () => {
+    const out = sanitizeErrorText("req failed TENCENT_CLOUD_ACCESS_KEY_SECRET=zzq9SECRETVALUEqqq1234 at step 2");
+    expect(out).toContain("TENCENT_CLOUD_ACCESS_KEY_SECRET=[redacted]");
+    expect(out).not.toContain("zzq9SECRETVALUEqqq1234");
+  });
+
+  it("redacts Tencent/Aliyun key ids, bearer tokens and long base64 blobs", () => {
+    const out = sanitizeErrorText("AKIDrealsecret123456 LTAIabcdef123456 Bearer abcdef1234567890abcd deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef");
+    expect(out).not.toContain("AKIDrealsecret123456");
+    expect(out).not.toContain("LTAIabcdef123456");
+    expect(out).not.toContain("abcdef1234567890abcd");
+    expect(out).not.toContain("deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef");
+    expect(out.match(/\[redacted\]/g)?.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("keeps safe operational context (ids, actions) and bounds length", () => {
+    // Safe filler (no 40+ base64 runs, no key= assignments) so the LENGTH
+    // bound — not the blob redaction — is what truncates.
+    const filler = Array.from({ length: 120 }, () => "operation detail segment").join(" ");
+    const out = sanitizeErrorText(`ReleaseEipAddress eip-alloc-9f2k failed: InvalidAllocationId.NotFound\n${filler}`);
+    expect(out).toContain("eip-alloc-9f2k");
+    expect(out).toContain("InvalidAllocationId.NotFound");
+    expect(out).not.toContain("\n");
+    expect(out.length).toBeLessThanOrEqual(301);
+    expect(out.endsWith("…")).toBe(true);
   });
 });

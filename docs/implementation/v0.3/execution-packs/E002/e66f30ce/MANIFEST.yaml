@@ -1,0 +1,14 @@
+task_id: E002
+issue: 42
+integration_target: version/v0.3.0
+exact_base: e66f30ce7c3bf3e07381ba97cdc517f2d7707507
+branch: task/v0.3-E002-delivery-dedupe
+frozen_dag: e9af5cef2677c3e9fff93610e790c2c91e9911c1
+upstream_freeze: docs/implementation/v0.3/CONTRACT-FREEZE-2026-09-30.md
+frozen_contract_blob: 566f2f9bb26ce6de7e1a7ac7c8abd6f0385dddd8
+required_review: fresh_independent
+risk: critical
+freedom: F1_BOUNDED_IMPLEMENTATION
+status: PREPARED_AWAITING_CURRENTNESS
+ownership: node-agent-delivery-admission
+concurrency_exclusion: N002 must not concurrently edit node-agent/runner.ts or agent.ts
