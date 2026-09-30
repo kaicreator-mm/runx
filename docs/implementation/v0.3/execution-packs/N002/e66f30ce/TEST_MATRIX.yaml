@@ -1,0 +1,14 @@
+task: N002
+phase: real_mechanism_probe
+cases:
+  - { id: N2-P01, trigger: identify real job process network path, expect: actual packet-boundary attachment documented }
+  - { id: N2-P02, trigger: no installed/current policy binding, expect: no Runtime READY/no job traffic }
+  - { id: N2-P03, trigger: metadata 100.100.100.200 from real job context, expect: deny with no response body recorded }
+  - { id: N2-P04, trigger: direct IP or DNS rebinding proxy bypass, expect: deny outside class/allowlist }
+  - { id: N2-P05, trigger: enforcer restart/unavailable, expect: fail closed no unrestricted period }
+  - { id: N2-P06, trigger: stale job/lease/epoch policy after turnover, expect: old binding unusable }
+  - { id: N2-P07, trigger: actual traffic crossing byte limit, expect: one real threshold action with enforcer counters }
+  - { id: N2-P08, trigger: max_external_cost unsupported, expect: pre-READY admission rejection, never post-hoc downgrade }
+  - { id: N2-P09, trigger: real cost capability if claimed, expect: decision-grade current revision and threshold evidence }
+  - { id: N2-P10, trigger: metadata/destination/counter evidence, expect: sanitized bound job/lease/epoch/policy/enforcer/timestamps }
+next: full R001-class repeated real E3 only after production integration, not satisfied by this preliminary probe

@@ -1,0 +1,25 @@
+# N002 post-freeze L3 / F3 mechanism proof seed
+
+Status: **FROZEN CONTRACT ACCEPTED / MECHANISM_PROBE_REQUIRED**, NOT a production implementation authorization. Exact planning base `version/v0.3.0@e66f30ce7c3bf3e07381ba97cdc517f2d7707507`; frozen DAG `e9af5cef2677c3e9fff93610e790c2c91e9911c1`.
+
+## Authoritative evidence and successor precedence
+
+N001 exact frozen normative blob `54491ead5bfddf09505b2ac48d41e4fba42c6ef4`; independent #55 comment `5906876032` PASS, P2 handoff rebind; Controller freeze `docs/implementation/v0.3/CONTRACT-FREEZE-2026-09-30.md`. These **supersede** old N001 Task Pack candidate blob `0a90ead...` / review #32 and old N001 L3 §4(7). `max_external_cost` requested with no proven current hard-cost enforcement capability => UNSUPPORTED policy, admission MUST fail closed **before** Runtime READY. Post-hoc accounting is NOT a substitute. Project-local R001/#12 exact E3 FAIL final `50e303f6fc1266d3c6b6543108029bf89b73bc2d`, tree `b0c6de296ac97dc4f8569532efc81b4953190ded`, #29 adopted review are the deployment baseline. No local/fake suite counts as E3.
+
+## Exact current source and failure seam
+
+`packages/network/src/policy.ts` compiles intended policy; `packages/network/src/gateway-config.ts` generates deterministic Squid and worker nftables text; `packages/network/src/accountant.ts` evaluates usage reports. These are NOT proof of installation, job/lease/epoch currentness or real packet-path accounting. On the real R001 Aliyun disposable worker, metadata `100.100.100.200` responded HTTP 200; existing gost proxy lacked reachable per-job enforcement/ACL; no hard budget enforcer installed. The private topology timeout was not a hard-gate PASS. The worker image/provisioning and node-agent/Runtime READY binding must later close these gaps, but those source paths are shared with I001 and E002, respectively.
+
+## Architecture decision gate BEFORE bounded network production work
+
+Use a disposable production-faithful Linux worker/actual job process to prove or disprove a candidate job-scoped, **packet-boundary** mechanism. A plausible candidate is isolated per-job Linux network namespace/veth with nftables default deny + forced approved proxy/gateway for domain classes, explicit allowed DNS, immutable policy-revision-to-netns/enforcer binding and real per-job counters. This is a **hypothesis, not an adopted mechanism**: the local-backend/host privilege/container execution topology might invalidate it. Alternative mechanisms are allowed only with equivalent actual job-path and fail-closed evidence, not config text or proxy env. Evaluate install/verify/readiness lifecycle, host privileges, metadata bypass, DNS/direct-IP and proxy bypass, enforcer restart, byte-counter currentness, lease/epoch turnover and termination action idempotency. For supported `max_external_cost`, either prove policy/binding-specific decision-grade realtime cost enforcement or fail closed before readiness; do not invent arbitrary estimated-cost thresholds.
+
+A real host probe MUST capture sanitized: exact source commit, worker image/import/instance identity, actual job/process/network namespace, effective policy revision digest, enforcer identity+generation, installed config/action/counters, observed traffic/deny, network topology, timestamps, failure/refusal classification, reboot/teardown. Never record metadata response body, credentials, signed URLs or private keys. Repeated full R001-class real E3 is mandatory after implementation; preliminary probe is not a release PASS.
+
+## Disjoint parallel work / hard serialization
+
+N002 may prepare `packages/network/**` pure contracts/config/packet counter helpers and `verify/v0.3-n002/**` disposable proof assets while E002 exclusively owns `packages/node-agent/src/runner.ts` and possibly `agent.ts`. N002 MUST NOT edit node-agent shared files until E002 merges and its integration seam is fresh-JIT rebased. N002 must not modify `scripts/inject-alpine-local.sh` or related worker image provenance while I001/#49 is under required repair/review; after I001 merge create a new exact-base worker integration plan. Central CP `store/sqlite.ts` belongs to D001 then D003 and is excluded from preliminary N002. If actual policy binding requires CP changes, mark a separate integration dependency before conflicting edits. Network-only proof/prep can run concurrently with those lanes.
+
+## Exit of mechanism gate
+
+Produce one bounded mechanism decision record: target process and packet path, privilege and isolation reality, positive/negative proof results, install/currentness/readiness/counter/action architecture, ownership/write-set, concrete adversarial test map and unresolved capabilities. If real proof fails, `MECHANISM=BLOCKED` and propose smallest alternative, not a false ready status. Controller approves the architecture/write-set and splits contract/core/integration/real E3 steps as necessary before F1 production implementation. REQUIRED independent implementation review and repeated real E3 remain future gates.

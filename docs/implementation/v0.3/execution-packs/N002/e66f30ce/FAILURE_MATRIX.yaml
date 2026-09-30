@@ -1,0 +1,10 @@
+task: N002
+fail_closed:
+  - no worker/host privileges to install actual packet gate: architecture BLOCKED not config-only PASS
+  - no per-job immutable policy/enforcer/currentness: no execution admission
+  - shared proxy unreachable or bypassable: no hard-gate claim
+  - packet/counter gap: no hard byte-budget claim
+  - hard-cost capability unavailable with requested max_external_cost: unsupported/refuse before READY
+  - enforcer crash/stale version: deny/no silent unrestricted interval
+  - inability to reproduce real R001 worker/job tuple: E3 NOT_PROVEN
+  - shared node-agent/worker-image/CP-store overlap with E002/I001/D001/D003: serialize and re-JIT integration

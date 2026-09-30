@@ -1,0 +1,17 @@
+task_id: N002
+issue: 43
+branch: task/v0.3-N002-network-hardgate
+integration_target: version/v0.3.0
+exact_base: e66f30ce7c3bf3e07381ba97cdc517f2d7707507
+frozen_dag: e9af5cef2677c3e9fff93610e790c2c91e9911c1
+frozen_n001_blob: 54491ead5bfddf09505b2ac48d41e4fba42c6ef4
+independent_review: '#55 comment 5906876032 PASS'
+freeze: docs/implementation/v0.3/CONTRACT-FREEZE-2026-09-30.md
+state: MECHANISM_PROBE_REQUIRED_NOT_PRODUCTION_READY
+review: REQUIRED
+risk: critical
+freedom_current_phase: F3_ARCHITECTURE_AND_REAL_HOST_PROBE
+freedom_after_architecture_approval: F1_BOUNDED_IMPLEMENTATION
+parallel_with_e002: network_and_verify_only; no node-agent overlap
+parallel_with_i001: no worker-image/inject script overlap
+parallel_with_d001_d003: no CP Store/sqlite overlap
