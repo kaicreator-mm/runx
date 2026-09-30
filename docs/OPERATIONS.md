@@ -251,7 +251,7 @@ node packages/cli/src/main.ts verify lifecycle --provider tencent --region ap-ch
 | 事项 | 2.x 假设 | 3.x 实测（2026-09, v3.8.0） |
 |---|---|---|
 | Agent 控制通道 | REST :8000 | **gRPC :9000**（`WOODPECKER_GRPC_ADDR`） |
-| Agent 认证 env | `WOODPECKER_AGENT_TOKEN` | **`WOODPECKER_AGENT_SECRET`**（实现双写兼容） |
+| Agent 认证 env | `WOODPECKER_AGENT_TOKEN` | **`WOODPECKER_AGENT_SECRET`**（唯一注入的 token env；2.x `AGENT_TOKEN` 双写兼容已于 2026-10 v0.3 CHORE53 #53/#71 移除） |
 | `WOODPECKER_SERVER` | `http://host:8000` | **`host:9000`（无协议前缀）** |
 | `/api/queue/info` | `{pending: n}` | pending/running 为 **任务数组或 null** + `stats.*_count` |
 | `/api/agents` 空列表 | `[]` | **`null`** |
