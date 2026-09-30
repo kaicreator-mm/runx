@@ -20,7 +20,7 @@ export const BootstrapSpecSchema = z.object({
   agent_token: z.string().min(1),
   /** Agent hostname as registered in Woodpecker (WOODPECKER_HOSTNAME). */
   agent_name: z.string().min(1),
-  /** Image reference WITHOUT the digest, e.g. woodpeckerci/woodpecker-agent:v2.11.0 */
+  /** Image reference WITHOUT the digest, e.g. woodpeckerci/woodpecker-agent:v3.18.1 */
   agent_image: z.string().min(1),
   /** OCI sha256 digest pinning agent_image (G3). */
   agent_image_digest: OciDigestSchema,
@@ -58,7 +58,7 @@ export function buildBootstrap(input: BuildBootstrapInput): BootstrapSpec {
     throw new EcfError(
       "validation",
       `agentImage must be pinned by digest (G3), got: ${JSON.stringify(input.agentImage)} — ` +
-        "expected e.g. woodpeckerci/woodpecker-agent:v2.11.0@sha256:<64 hex>",
+        "expected e.g. woodpeckerci/woodpecker-agent:v3.18.1@sha256:<64 hex>",
     );
   }
   try {
@@ -94,18 +94,18 @@ function shQuote(value: string): string {
  * - `ECF_EGRESS_CLASS`: worker egress class (§10.4), default "registries";
  * - `ECF_ALLOWLIST` (via spec.env): comma-separated domains when class=allowlist.
  *
- * Woodpecker agent vars (real woodpecker-agent v2 config):
- * - WOODPECKER_SERVER, WOODPECKER_AGENT_SECRET (+2.x AGENT_TOKEN), WOODPECKER_HOSTNAME;
+ * Woodpecker v3.18.1 agent vars (pinned upstream authority):
+ * - WOODPECKER_SERVER, WOODPECKER_AGENT_SECRET, WOODPECKER_HOSTNAME;
  * - WOODPECKER_MAX_WORKFLOWS=1 encodes single-workflow concurrency per agent
  *   (§21 M7): one lease = one agent = one workflow at a time.
+ *
+ * `WOODPECKER_AGENT_TOKEN` is intentionally NOT emitted: v3.18.1 authenticates
+ * the agent through WOODPECKER_AGENT_SECRET (or its *_FILE variant).
  */
 function envAssignments(spec: BootstrapSpec): string[] {
   const env: Record<string, string> = {
     WOODPECKER_SERVER: spec.woodpecker_server,
-    // Woodpecker 3.x agents auth via WOODPECKER_AGENT_SECRET (gRPC token);
-    // 2.x used WOODPECKER_AGENT_TOKEN — set both (live-verified on v3.8.0).
     WOODPECKER_AGENT_SECRET: spec.agent_token,
-    WOODPECKER_AGENT_TOKEN: spec.agent_token,
     WOODPECKER_HOSTNAME: spec.agent_name,
     WOODPECKER_MAX_WORKFLOWS: "1",
     ECF_EGRESS_CLASS: spec.egress_class,
@@ -128,7 +128,6 @@ export function renderUserData(spec: BootstrapSpec): string {
   const envFile = Object.entries({
     WOODPECKER_SERVER: spec.woodpecker_server,
     WOODPECKER_AGENT_SECRET: spec.agent_token,
-    WOODPECKER_AGENT_TOKEN: spec.agent_token,
     WOODPECKER_HOSTNAME: spec.agent_name,
     WOODPECKER_MAX_WORKFLOWS: "1",
     WOODPECKER_BACKEND: "docker",
