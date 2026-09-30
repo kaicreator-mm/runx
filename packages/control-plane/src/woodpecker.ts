@@ -134,9 +134,8 @@ export function renderWoodpeckerPoolCommand(bp: BootstrapSpec): string {
     "-v /var/run/docker.sock:/var/run/docker.sock",
     `-e WOODPECKER_SERVER=${shQuote(bp.woodpecker_server)}`,
     // Woodpecker 3.x agents authenticate via WOODPECKER_AGENT_SECRET (gRPC
-    // token flag); 2.x used WOODPECKER_AGENT_TOKEN — set both (live-verified).
+    // token flag) — the only token env in 3.18.1.
     `-e WOODPECKER_AGENT_SECRET=${shQuote(bp.agent_token)}`,
-    `-e WOODPECKER_AGENT_TOKEN=${shQuote(bp.agent_token)}`,
     `-e WOODPECKER_HOSTNAME=${shQuote(bp.agent_name)}`,
   ];
   for (const [key, value] of Object.entries(bp.env)) {
@@ -161,10 +160,9 @@ export function renderElasticAgentUserData(bp: BootstrapSpec, leaseId: string): 
   const port = sshPortFor(leaseId);
   const env: Record<string, string> = {
     WOODPECKER_SERVER: bp.woodpecker_server,
-    // Woodpecker 3.x agents auth via WOODPECKER_AGENT_SECRET (gRPC token);
-    // 2.x used WOODPECKER_AGENT_TOKEN — set both (live-verified on 3.18.1).
+    // Woodpecker 3.x agents auth via WOODPECKER_AGENT_SECRET (gRPC token) —
+    // the only token env in 3.18.1.
     WOODPECKER_AGENT_SECRET: bp.agent_token,
-    WOODPECKER_AGENT_TOKEN: bp.agent_token,
     WOODPECKER_HOSTNAME: bp.agent_name,
     WOODPECKER_MAX_WORKFLOWS: "1",
     // Steps run as containers through the HOST docker daemon — the agent
