@@ -1,0 +1,41 @@
+task: D003
+exact_base: 2fad5a229b4a00a2b15721845659ad8ca9fc21b1
+cases:
+  - id: D003-T01
+    name: normal file-backed open-reopen
+    proves: committed representative state survives close/reopen
+  - id: D003-T02
+    name: second active process rejected
+    proves: process B fails before readiness while process A owns exclusive DB lock
+  - id: D003-T03
+    name: orderly handover
+    proves: after A closes, B opens same DB and reads committed state
+  - id: D003-T04
+    name: abrupt-death handover
+    proves: kill A without app shutdown; successor B opens and last committed state is readable
+  - id: D003-T05
+    name: in-memory compatibility
+    proves: two independent :memory: stores remain usable and existing unit tests regress green
+  - id: D003-T06
+    name: lock conflict classification
+    proves: SQLITE_BUSY/LOCKED admission failure becomes actionable single-active error, not generic corruption/path error
+  - id: D003-T07
+    name: non-lock failure classification
+    proves: invalid path/permission/corruption is not mislabeled as another active owner
+  - id: D003-T08
+    name: offline backup restore
+    proves: closed DB file copy reopens with representative durable records intact
+  - id: D003-T09
+    name: D002 durability regression
+    proves: NodeImage durable authority/reopen remains correct under exclusive admission
+  - id: D003-T10
+    name: no HA/network-fs claim
+    proves: operator docs explicitly state local single-active boundary and unsupported shared-network DB
+required_commands:
+  - pnpm --filter @ecf/control-plane typecheck
+  - pnpm exec vitest run --project "@ecf/control-plane"
+  - pnpm --filter @ecf/cli test
+  - pnpm typecheck
+  - pnpm test
+critical_journey_owned_by_closure:
+  - production startup/restart with file-backed db
