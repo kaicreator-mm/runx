@@ -135,6 +135,27 @@ export function specHash(spec: unknown): string {
 }
 
 /**
+ * Deterministic break-glass operation identity (D001, §10.1): stable for one
+ * break-glass lifecycle over (deployment, provider, lease, instance). A retry
+ * of the same lifecycle reuses the same operation id (and therefore the same
+ * provider-side idempotency identity); `generation` lets a genuinely new
+ * lifecycle start after the previous one reached terminal release.
+ */
+export function breakGlassOperationId(input: {
+  deployment: string;
+  provider: string;
+  leaseId: string;
+  instanceId: string;
+  generation?: number;
+}): string {
+  const generation = input.generation ?? 1;
+  const hex = sha256Hex(
+    `ecf-breakglass-v1:${input.deployment}:${input.provider}:${input.leaseId}:${input.instanceId}:${generation}`,
+  );
+  return `bg-${hex.slice(0, 24)}-g${generation}`;
+}
+
+/**
  * Deterministic provider client token (§17.1): the same lease + epoch always
  * produces the same token, so acquire retries cannot create duplicates (AC8).
  * Formatted as a UUID for providers that require one (Aliyun ClientToken).
@@ -142,6 +163,47 @@ export function specHash(spec: unknown): string {
 export function deterministicAcquireToken(leaseId: string, epoch: number): string {
   const hex = sha256Hex(`ecf-acquire-v1:${leaseId}:${epoch}`).slice(0, 32);
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Secret-safe error text (D001 review P2-02)
+// ---------------------------------------------------------------------------
+
+/**
+ * Credential-shaped material that must never survive into durable records or
+ * surfaced provider error text. Tencent SecretIds start with AKID, Aliyun
+ * access-key ids with LTAI, and bearer/JWT material is caught by shape; the
+ * assignment pattern keys off the VALUE context (secret/password/token/key…)
+ * so env-var spellings like `TENCENT_CLOUD_ACCESS_KEY_SECRET=…` are caught
+ * even though `_SECRET` has no word boundary.
+ */
+/** Credential-shaped tokens replaced wholesale. */
+const SECRET_TOKEN_PATTERNS: RegExp[] = [
+  /\bAKID[A-Za-z0-9]{8,}\b/g, // Tencent SecretId
+  /\bLTAI[A-Za-z0-9]{8,}\b/g, // Aliyun AccessKeyId
+  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}\b/g, // JWT
+  /\b(Bearer|Basic)\s+[A-Za-z0-9+/=._-]{12,}/gi, // auth header value
+  /\b[A-Za-z0-9+/]{40,}={0,2}\b/g, // long base64-ish blobs (SDK request dumps)
+];
+
+/** key=value assignments — keeps the key context, redacts the value. */
+const SECRET_ASSIGNMENT_PATTERN =
+  /([\w.-]*(?:secret|password|passwd|token|signature|authorization|credential|apikey|access_key)[\w.-]*\s*[:=]\s*)["']?[A-Za-z0-9+/=._-]{8,}/gi;
+
+/**
+ * Redact credential-shaped substrings, collapse whitespace, and bound the
+ * length. Used before ANY error text is persisted (durable `last_error`) or
+ * embedded in a surfaced provider error — raw SDK messages can carry request
+ * dumps and must never reach the store (D001 review P2-02).
+ */
+export function sanitizeErrorText(text: string, maxLen = 300): string {
+  let out = text.replace(/\s+/g, " ").trim();
+  out = out.replace(SECRET_ASSIGNMENT_PATTERN, (_match, keyPrefix: string) => `${keyPrefix}[redacted]`);
+  for (const pattern of SECRET_TOKEN_PATTERNS) {
+    out = out.replace(pattern, "[redacted]");
+  }
+  if (out.length > maxLen) out = `${out.slice(0, maxLen)}…`;
+  return out;
 }
 
 // ---------------------------------------------------------------------------

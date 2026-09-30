@@ -8,8 +8,8 @@
  * Composition (CLI): createControlPlane(config, { offerEngine, leaseEngine,
  * providers, ... }) → { api, start(), stop(), tick-able services }.
  */
-export { ControlPlaneConfigSchema, NodeImageRegistry, addSeconds, defaultClock, secondsBetween, defineConfig } from "./config.ts";
-export type { Clock, ControlPlaneConfig, Intervals, NetworkTopology, StorageTopology } from "./config.ts";
+export { ControlPlaneConfigSchema, NodeImageRegistry, addSeconds, canonicalNodeImageJson, defaultClock, secondsBetween, defineConfig } from "./config.ts";
+export type { Clock, ControlPlaneConfig, Intervals, NetworkTopology, NodeImagePersistence, StorageTopology } from "./config.ts";
 
 export { SCHEMA_SQL, TABLES } from "./store/schema.ts";
 export { SqliteStore } from "./store/sqlite.ts";
@@ -17,6 +17,9 @@ export type {
   AgentRecord,
   ArtifactRecord,
   AssignmentRecord,
+  BreakGlassObservedAllocation,
+  BreakGlassRecord,
+  BreakGlassState,
   CatalogRecord,
   EvidencePatch,
   JobFilter,
@@ -24,6 +27,7 @@ export type {
   LeaseFilter,
   LeaseRecord,
   NetworkUsageRecord,
+  NodeImageRegistrySnapshot,
   Store,
   WoodpeckerLeaseRow,
 } from "./store/sqlite.ts";

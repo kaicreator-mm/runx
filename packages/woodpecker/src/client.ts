@@ -1,18 +1,15 @@
 /**
  * Woodpecker server API client (§14 Woodpecker Integration).
  *
- * Wire shapes are the real Woodpecker v2 REST API (snake_case); schemas here
- * accept snake_case AND camelCase and normalize to camelCase for the scaler.
+ * Wire shapes are normalized inside this adapter. v0.3 W001 pins compatibility
+ * evidence to Woodpecker v3.18.1 while retaining explicitly tested legacy
+ * numeric queue counters where they are unambiguous.
  *
  * Endpoints used:
- * - GET  /api/queue/info  -> { pending, running, waiting_on_deps }
+ * - GET  /api/queue/info  -> queue task arrays + stats in v3.18.1
  * - GET  /api/agents      -> agent objects (admin token)
  * - POST /api/agents      -> creates an agent; response carries its `token`
- *
- * §14 fallback: when the installed Woodpecker version lacks agent creation,
- * POST /api/agents answers 404/405 -> EcfError("not_found"). AutoScaler then
- * falls back to a pre-provisioned agent token pool injected via config
- * (AutoScalerConfigSchema.preProvisionedTokens).
+ * - DELETE /api/agents/:id -> removes an ECF-created server-side record
  */
 import { z } from "zod";
 import { EcfError } from "@ecf/contracts";
@@ -54,35 +51,55 @@ export interface CreatedAgent {
 }
 
 // ---------------------------------------------------------------------------
-// Wire schemas + normalization (accept snake_case, emit camelCase)
+// Wire schemas + normalization
 // ---------------------------------------------------------------------------
 
-// Woodpecker 3.8 live shapes (observed 2026-09):
-//  - queue empty:   {"pending":null,"running":null,"waiting_on_deps":null,"stats":{"pending_count":0,...}}
-//  - queue nonempty:{"pending":[{task objects}],"running":[...],...,"stats":{"pending_count":N,...}}
-//  - legacy 2.x:    {"pending":N,"running":N,"waiting_on_deps":N}
-// Accept number | array (length = count) | null (fall back to stats counters).
+// Woodpecker 3.18.1 authority (upstream pinned by W001): queue endpoints expose
+// pending/running/waiting_on_deps task arrays and stats counters. Nil slices can
+// serialize as null. Older explicitly supported shapes used numeric counters.
+// Never treat a missing/unknown counter shape as zero demand: each normalized
+// counter must have an explicit top-level value or the corresponding stats
+// counter, otherwise the payload fails closed as provider_error via zparse.
 const QueueCounterWireSchema = z.union([z.number().int().nonnegative(), z.array(z.unknown()), z.null()]);
 
-const QueueInfoWireSchema = z.object({
-  pending: QueueCounterWireSchema.nullish(),
-  running: QueueCounterWireSchema.nullish(),
-  waiting_on_deps: QueueCounterWireSchema.nullish(),
-  waitingOnDeps: QueueCounterWireSchema.nullish(),
-  stats: z
-    .object({
-      worker_count: z.number().int().nonnegative().nullish(),
-      pending_count: z.number().int().nonnegative().nullish(),
-      running_count: z.number().int().nonnegative().nullish(),
-      waiting_on_deps_count: z.number().int().nonnegative().nullish(),
-    })
-    .nullish(),
-});
+const QueueInfoWireSchema = z
+  .object({
+    pending: QueueCounterWireSchema.optional(),
+    running: QueueCounterWireSchema.optional(),
+    waiting_on_deps: QueueCounterWireSchema.optional(),
+    waitingOnDeps: QueueCounterWireSchema.optional(),
+    stats: z
+      .object({
+        worker_count: z.number().int().nonnegative().nullish(),
+        pending_count: z.number().int().nonnegative().nullish(),
+        running_count: z.number().int().nonnegative().nullish(),
+        waiting_on_deps_count: z.number().int().nonnegative().nullish(),
+      })
+      .nullish(),
+  })
+  .refine((wire) => wire.pending !== undefined || wire.stats?.pending_count != null, {
+    message: "queue payload missing pending counter/task list",
+  })
+  .refine((wire) => wire.running !== undefined || wire.stats?.running_count != null, {
+    message: "queue payload missing running counter/task list",
+  })
+  .refine(
+    (wire) =>
+      wire.waiting_on_deps !== undefined ||
+      wire.waitingOnDeps !== undefined ||
+      wire.stats?.waiting_on_deps_count != null,
+    { message: "queue payload missing waiting_on_deps counter/task list" },
+  );
 
 function queueCount(value: number | unknown[] | null | undefined, fromStats: number | null | undefined): number {
   if (typeof value === "number") return value;
   if (Array.isArray(value)) return value.length;
-  return fromStats ?? 0;
+  if (value === null && fromStats == null) return 0;
+  if (fromStats != null) return fromStats;
+  // QueueInfoWireSchema guarantees this branch is unreachable for accepted
+  // payloads. Keep the function total without silently accepting malformed raw
+  // responses at the schema boundary.
+  throw new EcfError("provider_error", "woodpecker queue counter missing after validation");
 }
 
 export function parseQueueInfo(raw: unknown): QueueInfo {
@@ -101,7 +118,7 @@ const WpAgentWireSchema = z.object({
   /** Woodpecker reports unix seconds here. */
   last_contact: z.number().nullish(),
   lastContactUnix: z.number().nullish(),
-  /** Unix seconds of the last workflow this agent ran (live 3.8 field). */
+  /** Unix seconds of the last workflow this agent ran. */
   last_work: z.number().nullish(),
   lastWorkUnix: z.number().nullish(),
   platform: z.string().nullish(),
@@ -143,16 +160,9 @@ export interface WoodpeckerClient {
   getQueueInfo(): Promise<QueueInfo>;
   /** GET /api/agents (requires admin token). */
   listAgents(): Promise<WpAgent[]>;
-  /**
-   * POST /api/agents. Throws EcfError("not_found") when the server does not
-   * support agent creation — callers fall back to pre-provisioned tokens (§14).
-   */
+  /** POST /api/agents; response contains the one-time agent token. */
   createAgent(name: string): Promise<CreatedAgent>;
-  /**
-   * DELETE /api/agents/:id — removes the server-side agent record when its
-   * lease is released (or the acquire that created it failed), so retry loops
-   * do not accumulate never-contacted orphan records. Best-effort by callers.
-   */
+  /** DELETE /api/agents/:id for ECF-created server-side state. */
   deleteAgent(id: number): Promise<void>;
 }
 
@@ -194,7 +204,8 @@ export class HttpWoodpeckerClient implements WoodpeckerClient {
       this.baseUrl,
       "/api/agents",
       this.token,
-      // Woodpecker 3.8 returns literal `null` (not []) when no agents exist.
+      // Some 3.x stores serialize an empty list as literal null; normalize only
+      // this explicitly known empty representation, not arbitrary shapes.
       (raw) => (zparse(z.array(z.unknown()).nullable(), raw, "agents list") ?? []).map(parseWpAgent),
       { ...this.opts, api: "woodpecker" },
     );
@@ -210,7 +221,6 @@ export class HttpWoodpeckerClient implements WoodpeckerClient {
   }
 
   deleteAgent(id: number): Promise<void> {
-    // 204 No Content; a JSON body is not expected — treat any 2xx as void.
     return requestJson(this.fetchImpl, this.baseUrl, `/api/agents/${id}`, this.token, () => undefined, {
       method: "DELETE",
       ...this.opts,
@@ -220,19 +230,11 @@ export class HttpWoodpeckerClient implements WoodpeckerClient {
 }
 
 // ---------------------------------------------------------------------------
-// Fake for tests (exported for later cross-package e2e use)
+// Fake for tests
 // ---------------------------------------------------------------------------
 
-/**
- * In-memory Woodpecker server fake. Queue depths are settable (snake_case or
- * camelCase — normalization goes through the same wire schema as the HTTP
- * client), the agents list is controllable, and createAgent returns
- * deterministic tokens (`fake-token-<name>`). Records every call.
- */
 export class FakeWoodpeckerClient implements WoodpeckerClient {
-  /** Set to true to simulate a Woodpecker version without POST /api/agents. */
   createAgentUnsupported = false;
-  /** Deterministic token factory; override for special tests. */
   tokenForName: (name: string) => string = (name) => `fake-token-${name}`;
   readonly calls: { method: "getQueueInfo" | "listAgents" | "createAgent" | "deleteAgent"; args?: unknown[] }[] = [];
 
@@ -261,7 +263,6 @@ export class FakeWoodpeckerClient implements WoodpeckerClient {
     if (agent) agent.lastContactUnix = lastContactUnix;
   }
 
-  /** Set the last-workflow timestamp (idle detection signal on live 3.x). */
   setLastWork(name: string, lastWorkUnix: number): void {
     const agent = this.agentList.find((a) => a.name === name);
     if (agent) agent.lastWorkUnix = lastWorkUnix;

@@ -69,6 +69,20 @@ interface QueueItem {
   resolve: () => void;
 }
 
+/**
+ * E001-C03 admission ledger entry: one per assignment_id admitted in this
+ * agent incarnation. Records the immutable identity fingerprint plus the fence
+ * tuple (for sanitized conflict classification). Retained for the lifetime of
+ * the JobRunner instance — the control plane may legitimately redeliver an
+ * assignment until it observes the terminal status, and same-incarnation
+ * post-terminal redelivery must stay suppressed (E001-C12 forbids evicting an
+ * identity while it can still be redelivered).
+ */
+interface AdmissionRecord {
+  fingerprint: string;
+  tuple: { job_id: string; job_attempt: number; lease_id: string; epoch: number };
+}
+
 export class JobRunner implements JobExecutor {
   private readonly client: ControlPlaneClient;
   private readonly runtime: ContainerRuntime;
@@ -84,6 +98,8 @@ export class JobRunner implements JobExecutor {
   private pumping = false;
   private jobId: string | null = null;
   private currentAbort: AbortController | null = null;
+  /** E001-C03: same-incarnation delivery admission ledger keyed by assignment_id. */
+  private readonly admitted = new Map<string, AdmissionRecord>();
 
   constructor(
     client: ControlPlaneClient,
@@ -121,9 +137,40 @@ export class JobRunner implements JobExecutor {
    * Run (or queue) an assignment. The returned promise resolves when THIS
    * assignment reaches a terminal phase — never rejects: agent-side errors
    * become Failed status events (§11: never crash the loop).
+   *
+   * Delivery admission (E001, R002/#25): the gate below runs synchronously
+   * BEFORE any queue push so every dispatch caller shares one boundary.
+   * - consistent duplicate of an already-admitted assignment_id → pure
+   *   admission no-op (no second queue item, run, or terminal/result);
+   * - same assignment_id with a conflicting fence tuple or changed immutable
+   *   payload → fail closed with sanitized evidence and zero new status;
+   * - a new assignment_id (authorized successor attempt) is admitted normally
+   *   and still passes through the existing stale-epoch/attempt fences.
+   * Per-incarnation memory only: no cross-restart or exactly-once guarantee.
    */
   execute(assignment: JobAssignment): Promise<void> {
     return new Promise<void>((resolve) => {
+      const admitted = this.admitted.get(assignment.assignment_id);
+      if (admitted !== undefined) {
+        if (admitted.fingerprint === assignmentFingerprint(assignment)) {
+          this.warn(
+            `duplicate delivery suppressed: assignment ${assignment.assignment_id} (job ${assignment.job_id}) already admitted in this agent incarnation`,
+          );
+        } else {
+          this.warn(integrityConflictMessage(assignment, admitted));
+        }
+        resolve();
+        return;
+      }
+      this.admitted.set(assignment.assignment_id, {
+        fingerprint: assignmentFingerprint(assignment),
+        tuple: {
+          job_id: assignment.job_id,
+          job_attempt: assignment.job_attempt,
+          lease_id: assignment.lease_id,
+          epoch: assignment.epoch,
+        },
+      });
       this.queue.push({ assignment, resolve });
       void this.pump();
     });
@@ -347,6 +394,64 @@ export class JobRunner implements JobExecutor {
 
 function withTrailingSlash(prefix: string): string {
   return prefix === "" || prefix.endsWith("/") ? prefix : `${prefix}/`;
+}
+
+/**
+ * E001-C01 immutable delivery identity: assignment_id + fence tuple
+ * (job_id/job_attempt/lease_id/epoch) + the immutable payload fields this
+ * runner consumes (issued_at, spec, runtime, artifact_prefix, network).
+ *
+ * `storage_credentials` (§16.3) is deliberately excluded: the control plane
+ * mints fresh short-lived credentials on every redelivery (expires_at is
+ * wall-clock derived) and this runner never reads them — comparing them would
+ * turn every legitimate redelivery into a false integrity conflict.
+ */
+function assignmentFingerprint(a: JobAssignment): string {
+  return createHash("sha256")
+    .update(
+      canonicalJson({
+        assignment_id: a.assignment_id,
+        job_id: a.job_id,
+        job_attempt: a.job_attempt,
+        lease_id: a.lease_id,
+        epoch: a.epoch,
+        issued_at: a.issued_at,
+        spec: a.spec,
+        runtime: a.runtime ?? null,
+        artifact_prefix: a.artifact_prefix,
+        network: a.network,
+      }),
+    )
+    .digest("hex");
+}
+
+/** Deterministic deep serialization: property key order never affects the result. */
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return value === undefined ? "null" : JSON.stringify(value);
+  }
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  const keys = Object.keys(value as Record<string, unknown>).sort();
+  return `{${keys
+    .map((k) => `${JSON.stringify(k)}:${canonicalJson((value as Record<string, unknown>)[k])}`)
+    .join(",")}}`;
+}
+
+/** E001-C02 sanitized integrity evidence: fence ids only, never payload content. */
+function integrityConflictMessage(a: JobAssignment, admitted: AdmissionRecord): string {
+  const changed: string[] = [];
+  if (admitted.tuple.job_id !== a.job_id) changed.push("job_id");
+  if (admitted.tuple.job_attempt !== a.job_attempt) changed.push("job_attempt");
+  if (admitted.tuple.lease_id !== a.lease_id) changed.push("lease_id");
+  if (admitted.tuple.epoch !== a.epoch) changed.push("epoch");
+  const what =
+    changed.length > 0
+      ? `a conflicting fence tuple (${changed.join(", ")})`
+      : "changed immutable payload content";
+  return (
+    `assignment integrity conflict: ${a.assignment_id} redelivered with ${what}; ` +
+    `failing closed without enqueue or status (E001-C02)`
+  );
 }
 
 async function listFilesRecursive(dir: string): Promise<string[]> {

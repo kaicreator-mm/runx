@@ -4,7 +4,7 @@
  * guards live in the service layer, not here.
  */
 import { DatabaseSync } from "node:sqlite";
-import { EcfError } from "@ecf/contracts";
+import { EcfError, NodeImageRevisionSchema } from "@ecf/contracts";
 import type {
   AcquireResult,
   AgentState,
@@ -16,10 +16,12 @@ import type {
   LeaseState,
   LogEntry,
   NetworkUsage,
+  NodeImageRevision,
   PlacementDecision,
   PlacementEvidence,
   Timestamp,
 } from "@ecf/contracts";
+import { canonicalNodeImageJson } from "../config.ts";
 import { SCHEMA_SQL } from "./schema.ts";
 
 // ---------------------------------------------------------------------------
@@ -87,6 +89,52 @@ export interface WoodpeckerLeaseRow {
   /** Persisted bootstrap JSON (parsed; shaped by the woodpecker module). */
   bootstrap: unknown;
   created_at: Timestamp;
+}
+
+/**
+ * D002 (#35): durable NodeImage registry state. `initialized` is driven by the
+ * singleton state row — an intentionally empty registry is still initialized,
+ * so changed config can never re-seed it.
+ */
+export interface NodeImageRegistrySnapshot {
+  initialized: boolean;
+  revisions: NodeImageRevision[];
+  activeRevisionId: string | null;
+}
+
+/**
+ * D001 (#34): durable break-glass SSH ownership record. One row per break-glass
+ * operation lifecycle (operation_id is deterministic over deployment/provider/
+ * lease/instance + generation). `allocation_id`/`public_ip` stay null until the
+ * provider resource is observed; 'released' is the only terminal state.
+ */
+export type BreakGlassState = "requested" | "allocated" | "associated" | "releasing" | "released" | "error";
+
+export interface BreakGlassRecord {
+  operation_id: string;
+  deployment: string;
+  provider: string;
+  region: string;
+  lease_id: string;
+  instance_id: string;
+  ssh_port: number;
+  source_cidr: string;
+  /** Deterministic provider-side ownership identity (e.g. the EIP name), observed or derived. */
+  provider_identity: string | null;
+  allocation_id: string | null;
+  public_ip: string | null;
+  ownership_source: "ecf_allocated";
+  state: BreakGlassState;
+  last_error: string | null;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+/** Provider-observed allocation identity to persist as soon as it is observed. */
+export interface BreakGlassObservedAllocation {
+  allocationId?: string | null;
+  publicIp?: string | null;
+  providerIdentity?: string | null;
 }
 
 export interface EvidencePatch {
@@ -178,6 +226,105 @@ export interface Store {
   insertWoodpeckerLease(row: WoodpeckerLeaseRow): void;
   getWoodpeckerLease(leaseId: string): WoodpeckerLeaseRow | undefined;
   listWoodpeckerLeases(): WoodpeckerLeaseRow[];
+
+  // -- node image registry (D002) ---------------------------------------------
+  // SQLite is the mutable runtime authority; config only seeds once.
+  /** Durable snapshot; throws (fail closed) on corrupt durable state. */
+  getNodeImageRegistrySnapshot(): NodeImageRegistrySnapshot;
+  /**
+   * One-time bootstrap seed for an uninitialized durable registry. If the
+   * singleton state row already exists, durable state is returned unchanged
+   * (stale config must never roll back runtime authority).
+   */
+  seedNodeImageRegistry(
+    revisions: readonly NodeImageRevision[],
+    activeRevisionId: string | null,
+    at: Timestamp,
+  ): NodeImageRegistrySnapshot;
+  /**
+   * Durable register: same id + semantically identical payload is idempotent;
+   * same id + different payload is a conflict; with activate=true the target
+   * row exists by construction and active state updates in the same
+   * transaction.
+   */
+  registerNodeImageRevision(
+    revision: NodeImageRevision,
+    activate: boolean,
+    at: Timestamp,
+  ): NodeImageRegistrySnapshot;
+
+  // -- break-glass SSH ownership (D001) ----------------------------------------
+  /**
+   * Durable write-ahead break-glass intent. Idempotent when an identical row
+   * already exists (retry of the same lifecycle); conflicting content under the
+   * same operation id fails closed (conflict).
+   */
+  createBreakGlassIntent(record: BreakGlassRecord): void;
+  /**
+   * Atomic single-live-operation claim for one break-glass target (D001 review
+   * P1-06): inside one IMMEDIATE transaction, return the existing live record
+   * (any state != 'released') — failing closed when its region drifted — or
+   * mint the next deterministic generation as a fresh 'requested' intent. Two
+   * racing openers therefore converge on the SAME operation identity and can
+   * never allocate two EIPs for one target.
+   */
+  claimBreakGlassOperation(input: {
+    deployment: string;
+    provider: string;
+    leaseId: string;
+    instanceId: string;
+    region: string;
+    sshPort: number;
+    sourceCidr: string;
+    /** Deterministic operation id for generation N (see breakGlassOperationId). */
+    operationIdForGeneration: (generation: number) => string;
+    createdAt: Timestamp;
+  }): BreakGlassRecord;
+  getBreakGlassByOperation(operationId: string): BreakGlassRecord | undefined;
+  /**
+   * Newest nonterminal (state != 'released') record for one break-glass target
+   * (deployment + provider + lease + instance) — the resume/reconcile handle
+   * after a process restart.
+   */
+  findLiveBreakGlassByTarget(deployment: string, provider: string, leaseId: string, instanceId: string): BreakGlassRecord | undefined;
+  /** Every record ever written for one target — the generation counter for fresh lifecycles. */
+  listBreakGlassByTarget(deployment: string, provider: string, leaseId: string, instanceId: string): BreakGlassRecord[];
+  /**
+   * Persist a provider-observed allocation identity. Monotonic ownership
+   * boundary (D001 review P1-04): a bound allocation id or provider identity
+   * can never be cleared or rebound to a different value — only observed
+   * (null → value) or re-observed identically. Null observations are no-ops
+   * against an already-bound field, so an "instance now has a public IP"
+   * result can never erase a previously proven ECF allocation.
+   */
+  updateBreakGlassObservedAllocation(
+    operationId: string,
+    observed: BreakGlassObservedAllocation,
+    at?: Timestamp,
+  ): BreakGlassRecord;
+  /**
+   * Compare-and-set state transition (D001 review P1-06). 'released' is
+   * terminal (only released → released is idempotently accepted); a record in
+   * 'releasing' (close in flight) may not be driven back to an open state —
+   * a raced open must fail closed instead of overrunning the close.
+   */
+  updateBreakGlassState(operationId: string, state: BreakGlassState, lastError?: string | null, at?: Timestamp): BreakGlassRecord;
+  /**
+   * The ONE explicitly authorized terminal transition (D001 review P1-04/
+   * P1-06): a close committed 'released' while a raced open was still
+   * allocating, and that open then observed a real allocation identity. The
+   * record is reactivated to nonterminal 'error' carrying the allocation
+   * evidence so reconciliation can release it — the alternative is an
+   * invisible orphan EIP behind a terminal record.
+   */
+  reactivateBreakGlassAfterRacedRelease(
+    operationId: string,
+    observed: { allocationId: string; providerIdentity?: string | null; publicIp?: string | null },
+    reason: string,
+    at?: Timestamp,
+  ): BreakGlassRecord;
+  /** All records that still need resume/reconcile/close retry. */
+  listNonterminalBreakGlass(): BreakGlassRecord[];
 }
 
 // ---------------------------------------------------------------------------
@@ -373,6 +520,32 @@ function rowToAssignment(row: Row): AssignmentRecord {
   };
 }
 
+/** Payload is stored schema-parsed, so reading re-applies defaults deterministically. */
+function rowToNodeImageRevision(row: Row): NodeImageRevision {
+  return NodeImageRevisionSchema.parse(json<Record<string, unknown>>(row, "payload_json"));
+}
+
+function rowToBreakGlass(row: Row): BreakGlassRecord {
+  return {
+    operation_id: str(row, "operation_id"),
+    deployment: str(row, "deployment"),
+    provider: str(row, "provider"),
+    region: str(row, "region"),
+    lease_id: str(row, "lease_id"),
+    instance_id: str(row, "instance_id"),
+    ssh_port: num(row, "ssh_port"),
+    source_cidr: str(row, "source_cidr"),
+    provider_identity: strOrNull(row, "provider_identity"),
+    allocation_id: strOrNull(row, "allocation_id"),
+    public_ip: strOrNull(row, "public_ip"),
+    ownership_source: str(row, "ownership_source") as BreakGlassRecord["ownership_source"],
+    state: str(row, "state") as BreakGlassState,
+    last_error: strOrNull(row, "last_error"),
+    created_at: str(row, "created_at"),
+    updated_at: str(row, "updated_at"),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Implementation
 // ---------------------------------------------------------------------------
@@ -382,8 +555,15 @@ export class SqliteStore implements Store {
 
   constructor(path: string = ":memory:") {
     this.db = new DatabaseSync(path);
-    this.db.exec("PRAGMA foreign_keys = ON;");
-    this.db.exec(SCHEMA_SQL);
+    try {
+      this.db.exec("PRAGMA foreign_keys = ON;");
+      this.db.exec(SCHEMA_SQL);
+    } catch (err) {
+      // Fail closed without leaking the DB handle (D002 makes construction-time
+      // schema/state reads part of startup).
+      this.db.close();
+      throw err;
+    }
   }
 
   close(): void {
@@ -930,5 +1110,477 @@ export class SqliteStore implements Store {
 
   listWoodpeckerLeases(): WoodpeckerLeaseRow[] {
     return this.all(`SELECT * FROM woodpecker_leases ORDER BY created_at ASC, lease_id ASC`).map(rowToWoodpeckerLease);
+  }
+
+  // -- node image registry (D002) ---------------------------------------------
+
+  private nodeImageStateRow(): Row | undefined {
+    return this.get(`SELECT * FROM node_image_registry_state WHERE singleton = 1`);
+  }
+
+  private insertNodeImageRevisionRow(revision: NodeImageRevision): void {
+    this.run(
+      `INSERT INTO node_image_revisions (revision_id, payload_json, created_at) VALUES (?,?,?)`,
+      revision.revision_id,
+      JSON.stringify(revision),
+      revision.created_at,
+    );
+  }
+
+  /**
+   * Durable snapshot + corruption guard (D002):
+   *   state absent + revisions > 0  => corrupt (fail closed)
+   *   state present + active unknown => corrupt (fail closed; never "newest")
+   */
+  private durableNodeImageSnapshot(): NodeImageRegistrySnapshot {
+    const state = this.nodeImageStateRow();
+    const revisions = this.all(
+      `SELECT * FROM node_image_revisions ORDER BY created_at DESC, revision_id ASC`,
+    ).map(rowToNodeImageRevision);
+    if (!state) {
+      if (revisions.length > 0) {
+        throw new EcfError(
+          "internal",
+          "node image registry durable state is corrupt: revision rows exist without the singleton initialization marker",
+        );
+      }
+      return { initialized: false, revisions: [], activeRevisionId: null };
+    }
+    const active = strOrNull(state, "active_revision_id");
+    if (active !== null && !revisions.some((r) => r.revision_id === active)) {
+      throw new EcfError(
+        "internal",
+        `node image registry durable state is corrupt: active revision ${active} has no durable revision row`,
+      );
+    }
+    return { initialized: true, revisions, activeRevisionId: active };
+  }
+
+  getNodeImageRegistrySnapshot(): NodeImageRegistrySnapshot {
+    return this.durableNodeImageSnapshot();
+  }
+
+  seedNodeImageRegistry(
+    revisions: readonly NodeImageRevision[],
+    activeRevisionId: string | null,
+    at: Timestamp,
+  ): NodeImageRegistrySnapshot {
+    this.db.exec("BEGIN");
+    try {
+      const state = this.nodeImageStateRow();
+      if (state) {
+        // Already-initialized durable authority: config must not rewrite it.
+        this.db.exec("COMMIT");
+        return this.durableNodeImageSnapshot();
+      }
+      const existingRows = this.all(`SELECT revision_id FROM node_image_revisions`);
+      if (existingRows.length > 0) {
+        throw new EcfError(
+          "internal",
+          "node image registry durable state is corrupt: revision rows exist without the singleton initialization marker",
+        );
+      }
+      // Validate config identities first; identical duplicate ids collapse.
+      const byId = new Map<string, NodeImageRevision>();
+      for (const revision of revisions) {
+        const parsed = NodeImageRevisionSchema.parse(revision);
+        const seen = byId.get(parsed.revision_id);
+        if (seen && canonicalNodeImageJson(seen) !== canonicalNodeImageJson(parsed)) {
+          throw new EcfError(
+            "conflict",
+            `node image seed contains conflicting payloads for revision ${parsed.revision_id}`,
+          );
+        }
+        if (!seen) byId.set(parsed.revision_id, parsed);
+      }
+      if (activeRevisionId !== null && !byId.has(activeRevisionId)) {
+        throw new EcfError(
+          "validation",
+          `active node image revision ${activeRevisionId} is not among the seeded revisions`,
+        );
+      }
+      for (const parsed of byId.values()) this.insertNodeImageRevisionRow(parsed);
+      this.run(
+        `INSERT INTO node_image_registry_state (singleton, active_revision_id, initialized_at, updated_at) VALUES (1,?,?,?)`,
+        activeRevisionId,
+        at,
+        at,
+      );
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.rollbackQuietly();
+      throw err;
+    }
+    return this.durableNodeImageSnapshot();
+  }
+
+  registerNodeImageRevision(
+    revision: NodeImageRevision,
+    activate: boolean,
+    at: Timestamp,
+  ): NodeImageRegistrySnapshot {
+    const parsed = NodeImageRevisionSchema.parse(revision);
+    this.db.exec("BEGIN");
+    try {
+      if (!this.nodeImageStateRow()) {
+        throw new EcfError(
+          "internal",
+          "node image registry is not initialized; seed from config before runtime registration",
+        );
+      }
+      const existingRow = this.get(
+        `SELECT payload_json FROM node_image_revisions WHERE revision_id = ?`,
+        parsed.revision_id,
+      );
+      if (existingRow) {
+        const existing = rowToNodeImageRevision(existingRow);
+        if (canonicalNodeImageJson(existing) !== canonicalNodeImageJson(parsed)) {
+          throw new EcfError(
+            "conflict",
+            `node image revision ${parsed.revision_id} is already registered with different content`,
+          );
+        }
+        // Same identity + same payload: idempotent, never a duplicate row.
+      } else {
+        this.insertNodeImageRevisionRow(parsed);
+      }
+      if (activate) {
+        // Target exists by construction (just inserted or already present).
+        this.run(
+          `UPDATE node_image_registry_state SET active_revision_id = ?, updated_at = ? WHERE singleton = 1`,
+          parsed.revision_id,
+          at,
+        );
+      }
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.rollbackQuietly();
+      throw err;
+    }
+    return this.durableNodeImageSnapshot();
+  }
+
+  /**
+   * Standalone durable activation (D002). Not part of the Store port — current
+   * product code only activates via seed or register+activate — but the
+   * invariant applies: the target revision must already have a durable row.
+   */
+  activateNodeImageRevision(revisionId: string, at: Timestamp): NodeImageRegistrySnapshot {
+    this.db.exec("BEGIN");
+    try {
+      if (!this.nodeImageStateRow()) {
+        throw new EcfError("internal", "node image registry is not initialized");
+      }
+      const target = this.get(`SELECT revision_id FROM node_image_revisions WHERE revision_id = ?`, revisionId);
+      if (!target) {
+        throw new EcfError("not_found", `cannot activate unknown node image revision ${revisionId}`);
+      }
+      this.run(
+        `UPDATE node_image_registry_state SET active_revision_id = ?, updated_at = ? WHERE singleton = 1`,
+        revisionId,
+        at,
+      );
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.rollbackQuietly();
+      throw err;
+    }
+    return this.durableNodeImageSnapshot();
+  }
+
+  private rollbackQuietly(): void {
+    try {
+      this.db.exec("ROLLBACK");
+    } catch {
+      // Transaction already ended (e.g. the error aborted it); nothing to undo.
+    }
+  }
+
+  // -- break-glass SSH ownership (D001) ---------------------------------------
+
+  createBreakGlassIntent(record: BreakGlassRecord): void {
+    const existing = this.getBreakGlassByOperation(record.operation_id);
+    if (existing) {
+      // Identity columns must match byte-for-byte; any drift is a rebind attempt.
+      const same =
+        existing.deployment === record.deployment &&
+        existing.provider === record.provider &&
+        existing.region === record.region &&
+        existing.lease_id === record.lease_id &&
+        existing.instance_id === record.instance_id &&
+        existing.ssh_port === record.ssh_port &&
+        existing.source_cidr === record.source_cidr;
+      if (!same) {
+        throw new EcfError(
+          "conflict",
+          `break-glass operation ${record.operation_id} already exists with different content (D001 fail-closed)`,
+        );
+      }
+      return; // idempotent retry of the same lifecycle
+    }
+    this.insertBreakGlassRow(record);
+  }
+
+  private insertBreakGlassRow(record: BreakGlassRecord): void {
+    this.run(
+      `INSERT INTO breakglass_ssh (operation_id, deployment, provider, region, lease_id, instance_id,
+         ssh_port, source_cidr, provider_identity, allocation_id, public_ip, ownership_source, state,
+         last_error, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      record.operation_id,
+      record.deployment,
+      record.provider,
+      record.region,
+      record.lease_id,
+      record.instance_id,
+      record.ssh_port,
+      record.source_cidr,
+      record.provider_identity ?? null,
+      record.allocation_id ?? null,
+      record.public_ip ?? null,
+      record.ownership_source,
+      record.state,
+      record.last_error ?? null,
+      record.created_at,
+      record.updated_at,
+    );
+  }
+
+  claimBreakGlassOperation(input: {
+    deployment: string;
+    provider: string;
+    leaseId: string;
+    instanceId: string;
+    region: string;
+    sshPort: number;
+    sourceCidr: string;
+    operationIdForGeneration: (generation: number) => string;
+    createdAt: Timestamp;
+  }): BreakGlassRecord {
+    // BEGIN IMMEDIATE takes the write lock up front, so find-live + generation
+    // read + intent insert is one atomic step even across processes sharing
+    // the SQLite file — two racing openers converge on one record (P1-06).
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const live = this.findLiveBreakGlassByTarget(input.deployment, input.provider, input.leaseId, input.instanceId);
+      if (live) {
+        if (live.region !== input.region) {
+          throw new EcfError(
+            "conflict",
+            `break-glass 目标 ${input.instanceId} 的持久化记录绑定 region ${live.region}，拒绝以 ${input.region} 重开/漂移（D001 fail-closed）`,
+          );
+        }
+        this.db.exec("COMMIT");
+        return live;
+      }
+      const generation =
+        this.listBreakGlassByTarget(input.deployment, input.provider, input.leaseId, input.instanceId).length + 1;
+      const record: BreakGlassRecord = {
+        operation_id: input.operationIdForGeneration(generation),
+        deployment: input.deployment,
+        provider: input.provider,
+        region: input.region,
+        lease_id: input.leaseId,
+        instance_id: input.instanceId,
+        ssh_port: input.sshPort,
+        source_cidr: input.sourceCidr,
+        provider_identity: null,
+        allocation_id: null,
+        public_ip: null,
+        ownership_source: "ecf_allocated",
+        state: "requested",
+        last_error: null,
+        created_at: input.createdAt,
+        updated_at: input.createdAt,
+      };
+      const existing = this.getBreakGlassByOperation(record.operation_id);
+      if (existing) {
+        if (existing.state === "released") {
+          // The deterministic id for this generation is terminally consumed —
+          // only possible when the target index/generation state diverges.
+          throw new EcfError(
+            "conflict",
+            `break-glass operation ${record.operation_id} already exists in terminal state; refusing to reuse the identity (D001 fail-closed)`,
+          );
+        }
+        this.db.exec("COMMIT");
+        return existing;
+      }
+      this.insertBreakGlassRow(record);
+      this.db.exec("COMMIT");
+      return record;
+    } catch (err) {
+      this.rollbackQuietly();
+      throw err;
+    }
+  }
+
+  getBreakGlassByOperation(operationId: string): BreakGlassRecord | undefined {
+    const row = this.get(`SELECT * FROM breakglass_ssh WHERE operation_id = ?`, operationId);
+    return row ? rowToBreakGlass(row) : undefined;
+  }
+
+  findLiveBreakGlassByTarget(deployment: string, provider: string, leaseId: string, instanceId: string): BreakGlassRecord | undefined {
+    const row = this.get(
+      `SELECT * FROM breakglass_ssh
+       WHERE deployment = ? AND provider = ? AND lease_id = ? AND instance_id = ?
+         AND state != 'released'
+       ORDER BY created_at DESC, operation_id DESC
+       LIMIT 1`,
+      deployment,
+      provider,
+      leaseId,
+      instanceId,
+    );
+    return row ? rowToBreakGlass(row) : undefined;
+  }
+
+  listBreakGlassByTarget(deployment: string, provider: string, leaseId: string, instanceId: string): BreakGlassRecord[] {
+    return this.all(
+      `SELECT * FROM breakglass_ssh
+       WHERE deployment = ? AND provider = ? AND lease_id = ? AND instance_id = ?
+       ORDER BY created_at ASC, operation_id ASC`,
+      deployment,
+      provider,
+      leaseId,
+      instanceId,
+    ).map(rowToBreakGlass);
+  }
+
+  updateBreakGlassObservedAllocation(
+    operationId: string,
+    observed: BreakGlassObservedAllocation,
+    at?: Timestamp,
+  ): BreakGlassRecord {
+    const current = this.getBreakGlassByOperation(operationId);
+    if (!current) {
+      throw new EcfError("not_found", `break-glass operation ${operationId} has no durable record`);
+    }
+    // Monotonic ownership boundary (D001 review P1-04): once an allocation id
+    // or provider identity is bound it can never be cleared or rebound — null
+    // observations against a bound field are no-ops (an "instance now has a
+    // public IP" result must not erase a proven ECF allocation).
+    if (
+      observed.allocationId != null &&
+      current.allocation_id != null &&
+      current.allocation_id !== observed.allocationId
+    ) {
+      // Never rebind one operation to another provider resource (D001 T10).
+      throw new EcfError(
+        "conflict",
+        `break-glass operation ${operationId} is bound to allocation ${current.allocation_id}; refusing to rebind to ${observed.allocationId}`,
+      );
+    }
+    if (observed.providerIdentity != null && current.provider_identity != null && current.provider_identity !== observed.providerIdentity) {
+      throw new EcfError(
+        "conflict",
+        `break-glass operation ${operationId} is bound to provider identity ${current.provider_identity}; refusing to rebind to ${observed.providerIdentity}`,
+      );
+    }
+    const sets: string[] = [];
+    const params: Bind[] = [];
+    if (observed.allocationId != null) {
+      sets.push("allocation_id = ?");
+      params.push(observed.allocationId);
+    }
+    if (observed.publicIp != null) {
+      sets.push("public_ip = ?");
+      params.push(observed.publicIp);
+    }
+    if (observed.providerIdentity != null) {
+      sets.push("provider_identity = ?");
+      params.push(observed.providerIdentity);
+    }
+    if (sets.length === 0) return current;
+    sets.push("updated_at = ?");
+    params.push(at ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z"));
+    params.push(operationId);
+    this.run(`UPDATE breakglass_ssh SET ${sets.join(", ")} WHERE operation_id = ?`, ...params);
+    return this.getBreakGlassByOperation(operationId) as BreakGlassRecord;
+  }
+
+  updateBreakGlassState(operationId: string, state: BreakGlassState, lastError?: string | null, at?: Timestamp): BreakGlassRecord {
+    // Compare-and-set (D001 review P1-06): 'released' is terminal (only the
+    // idempotent released → released re-set is accepted) and a 'releasing'
+    // record (close in flight) may not be driven back into an open state — a
+    // raced open must fail closed instead of overrunning the close.
+    const changes = this.run(
+      `UPDATE breakglass_ssh SET state = ?, last_error = ?, updated_at = ?
+       WHERE operation_id = ?
+         AND (
+           state = ?
+           OR (state != 'released' AND NOT (state = 'releasing' AND ? NOT IN ('releasing', 'released', 'error')))
+         )`,
+      state,
+      lastError !== undefined ? lastError : null,
+      at ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+      operationId,
+      state,
+      state,
+    );
+    if (changes === 0) {
+      const current = this.getBreakGlassByOperation(operationId);
+      if (!current) {
+        throw new EcfError("not_found", `break-glass operation ${operationId} has no durable record`);
+      }
+      if (current.state === "released") {
+        throw new EcfError(
+          "conflict",
+          `break-glass operation ${operationId} is terminal 'released'; refusing transition to '${state}' (D001 fail-closed)`,
+        );
+      }
+      if (current.state === "releasing") {
+        throw new EcfError(
+          "conflict",
+          `break-glass operation ${operationId} is 'releasing' (close in flight); refusing open-side transition to '${state}' (D001 fail-closed)`,
+        );
+      }
+      throw new EcfError("internal", `break-glass state transition ${current.state} -> ${state} was rejected`);
+    }
+    return this.getBreakGlassByOperation(operationId) as BreakGlassRecord;
+  }
+
+  reactivateBreakGlassAfterRacedRelease(
+    operationId: string,
+    observed: { allocationId: string; providerIdentity?: string | null; publicIp?: string | null },
+    reason: string,
+    at?: Timestamp,
+  ): BreakGlassRecord {
+    const current = this.getBreakGlassByOperation(operationId);
+    if (!current) {
+      throw new EcfError("not_found", `break-glass operation ${operationId} has no durable record`);
+    }
+    if (current.state !== "released") {
+      throw new EcfError(
+        "conflict",
+        `break-glass operation ${operationId} is '${current.state}', not terminal 'released'; raced-release reactivation does not apply`,
+      );
+    }
+    if (current.allocation_id != null && current.allocation_id !== observed.allocationId) {
+      throw new EcfError(
+        "conflict",
+        `break-glass operation ${operationId} is bound to allocation ${current.allocation_id}; refusing to rebind to ${observed.allocationId}`,
+      );
+    }
+    const ts = at ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+    this.run(
+      `UPDATE breakglass_ssh
+       SET state = 'error', allocation_id = ?, public_ip = COALESCE(?, public_ip),
+           provider_identity = COALESCE(?, provider_identity), last_error = ?, updated_at = ?
+       WHERE operation_id = ?`,
+      observed.allocationId,
+      observed.publicIp ?? null,
+      observed.providerIdentity ?? null,
+      reason,
+      ts,
+      operationId,
+    );
+    return this.getBreakGlassByOperation(operationId) as BreakGlassRecord;
+  }
+
+  listNonterminalBreakGlass(): BreakGlassRecord[] {
+    return this.all(
+      `SELECT * FROM breakglass_ssh WHERE state != 'released' ORDER BY created_at ASC, operation_id ASC`,
+    ).map(rowToBreakGlass);
   }
 }

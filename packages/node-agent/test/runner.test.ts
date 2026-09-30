@@ -230,8 +230,11 @@ describe("JobRunner single concurrency (§14: one workflow per agent)", () => {
   it("queues extra assignments and runs them strictly in order", async () => {
     const rt = new OrderRuntime(15);
     const { client, runner } = setup({ runtime: rt });
-    const p1 = runner.execute(makeAssignment({ job_id: "job-a" }));
-    const p2 = runner.execute(makeAssignment({ job_id: "job-b" }));
+    // Distinct assignment_ids (control-plane format `job_id:a{attempt}`): two
+    // deliveries sharing one assignment_id are an E001 integrity conflict,
+    // not queueable work.
+    const p1 = runner.execute(makeAssignment({ assignment_id: "job-a:a1", job_id: "job-a" }));
+    const p2 = runner.execute(makeAssignment({ assignment_id: "job-b:a1", job_id: "job-b" }));
     expect(runner.busy).toBe(true);
     expect(runner.queuedCount).toBe(1);
     await Promise.all([p1, p2]);

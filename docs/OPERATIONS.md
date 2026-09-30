@@ -81,6 +81,11 @@ pnpm install
   },
   "nodeImages": [],                   // NodeImageRevision[]（AC5：生产固定 revision）
   "activeNodeImageRevision": null,
+  // ↑ D002（#35）语义：这两个字段只是**首次启动**的一次性种子——数据库里
+  // 没有镜像状态时写入一次（含空列表），此后 SQLite（dbPath）是唯一运行时
+  // 权威：运行中注册/激活的镜像持久化在库里，重启后原样恢复；改配置里的
+  // 旧值不会回滚已激活的 revision。若库中 active id 指向不存在的 revision
+  // （状态损坏），启动直接失败（fail-closed），绝不静默回落"最新镜像"。
   "network": { "publicIp": false },   // 弹性 worker 出网：false=私网走 NAT 网关（§10.1）；true=outbound-only 公网 IP
   "woodpecker": {                     // §14 autoscaler（见 §7）
     "serverUrl": null, "agentServerUrl": null, "token": null,
