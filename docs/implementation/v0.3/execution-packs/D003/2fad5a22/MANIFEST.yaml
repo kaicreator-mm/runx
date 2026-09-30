@@ -1,0 +1,38 @@
+task_id: D003
+issue: 36
+version: v0.3
+repository: kaicreator-mm/runx
+integration_target: version/v0.3.0
+exact_base: 2fad5a229b4a00a2b15721845659ad8ca9fc21b1
+branch: task/v0.3-D003-sqlite-single-active
+risk: high
+review_policy: required
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+model_suitability: STRONG_CONTRACT_THEN_BOUNDED_BUILDER
+frozen_authority:
+  task_pack: docs/implementation/v0.3/task-packs/D003_sqlite-single-active.md
+  l3: docs/implementation/v0.3/l3/D003_sqlite-single-active.md
+post_d002_base: true
+allowed_write_set:
+  - packages/control-plane/src/store/sqlite.ts
+  - packages/control-plane/test/**
+  - packages/cli/src/compose.ts
+  - packages/cli/test/**
+  - docs/OPERATIONS.md
+  - docs/INFRA.md
+forbidden_scope:
+  - Postgres
+  - distributed locks or consensus
+  - HA or multi-active claims
+  - network filesystem support claims
+  - unrelated schema/data-model redesign
+required_validation:
+  - separate-process lock conflict
+  - clean handover
+  - abrupt-death handover
+  - file-backed state recovery
+  - offline backup/restore
+  - memory-store compatibility
+  - pnpm typecheck
+  - pnpm test
+  - required Fresh Independent Review
