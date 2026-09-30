@@ -101,11 +101,19 @@ async function ossPut(endpoint, bucket, key, file) {
 async function waitImage(region, imageId, timeoutMs = 40 * 60_000) {
   const deadline = Date.now() + timeoutMs;
   let last = "";
+  let missingPolls = 0;
   for (;;) {
     if (Date.now() > deadline) die(`image ${imageId} did not become Available (last=${last})`);
-    const r = await rpc(ECS(region), { Action: "DescribeImages", RegionId: region, ImageId: imageId });
-    const img = r.Images?.Image?.[0];
-    if (!img) die(`image ${imageId} disappeared from DescribeImages`);
+    const r = await rpc(ECS(region), { Action: "DescribeImages", RegionId: region, ImageId: imageId }).catch((e) => null);
+    const img = r?.Images?.Image?.[0];
+    if (!img) {
+      // Async import: the id is allocated before the image is listable; only
+      // a long run of absences past the deadline is fatal.
+      missingPolls += 1;
+      console.error(`image ${imageId}: not listable yet (poll ${missingPolls})`);
+      await sleep(15_000);
+      continue;
+    }
     last = img.Status;
     console.error(`image ${imageId}: ${img.Status} ${img.Progress ?? ""}%`);
     if (img.Status === "Available") return img;
