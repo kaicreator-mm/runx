@@ -231,7 +231,7 @@ async function main() {
       Amount: "1",
       UserData: Buffer.from(["#!/bin/sh", `echo "${marker}" > /var/run/i001-smoke-marker`, "id", "uname -a"].join("\n")).toString("base64"),
     });
-    const instanceId = run.InstanceSets?.InstanceIdSet?.[0] ?? run.Instances?.InstanceId?.[0];
+    const instanceId = run.InstanceIdSets?.InstanceIdSet?.[0] ?? run.Instances?.InstanceId?.[0];
     if (!instanceId) die(`RunInstances returned no instance id: ${JSON.stringify(run).slice(0, 300)}`);
     // Bounded break-glass path: explicit EIP, associated only for the smoke,
     // released in cleanup. Matches the break-glass EIP authority (D001 owns
@@ -250,6 +250,30 @@ async function main() {
       InstanceType: "EcsInstance",
     });
     console.log(JSON.stringify({ instanceId, eipAddress: eip.EipAddress, allocationId: eip.AllocationId, securityGroupId: sgId, vSwitchId, zoneId, marker }));
+  } else if (cmd === "eip-attach") {
+    const [region, instanceId] = rest;
+    if (!region || !instanceId) die("usage: eip-attach <region> <instanceId>");
+    const eip = await rpc(VPC(region), {
+      Action: "AllocateEipAddress",
+      RegionId: region,
+      Bandwidth: "5",
+      InternetChargeType: "PayByTraffic",
+    });
+    await rpc(VPC(region), {
+      Action: "AssociateEipAddress",
+      RegionId: region,
+      InstanceId: instanceId,
+      AllocationId: eip.AllocationId,
+      InstanceType: "EcsInstance",
+    });
+    console.log(JSON.stringify({ instanceId, eipAddress: eip.EipAddress, allocationId: eip.AllocationId }));
+  } else if (cmd === "sg-id") {
+    const [region, name] = rest;
+    if (!region || !name) die("usage: sg-id <region> <name>");
+    const r = await rpc(ECS(region), { Action: "DescribeSecurityGroups", RegionId: region, SecurityGroupName: name, PageSize: "10" });
+    const sg = (r.SecurityGroups?.SecurityGroup ?? []).find((s) => s.SecurityGroupName === name);
+    if (!sg) die(`security group ${name} not found`);
+    console.log(JSON.stringify({ securityGroupId: sg.SecurityGroupId, vpcId: sg.VpcId }));
   } else if (cmd === "wait-instance") {
     const [region, instanceId] = rest;
     if (!region || !instanceId) die("usage: wait-instance <region> <instanceId>");
