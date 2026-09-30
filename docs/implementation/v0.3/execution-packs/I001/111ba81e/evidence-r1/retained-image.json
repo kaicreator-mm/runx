@@ -1,0 +1,62 @@
+{
+  "image": {
+    "ImageOwnerAlias": "self",
+    "IsSelfShared": "False",
+    "Description": "I001 R1 validated worker image",
+    "Platform": "Others Linux",
+    "ResourceGroupId": "",
+    "Size": 5,
+    "IsSubscribed": false,
+    "BootMode": "UEFI",
+    "OSName": "OthersLinux_64",
+    "LicenseType": "BYOL",
+    "IsPublic": false,
+    "Usable": true,
+    "ImageId": "m-t4n1fbf8ukxfjsovcm6a",
+    "DetectionOptions": {},
+    "Features": {
+      "MemoryOnlineUpgrade": "unsupported",
+      "NvmeSupport": "unsupported",
+      "CpuOnlineDowngrade": "unsupported",
+      "ImdsSupport": "v1",
+      "CpuOnlineUpgrade": "unsupported",
+      "MemoryOnlineDowngrade": "unsupported"
+    },
+    "OSNameEn": "OthersLinux_64",
+    "Tags": {
+      "Tag": []
+    },
+    "LoginAsNonRootSupported": false,
+    "Status": "Available",
+    "Progress": "100%",
+    "Usage": "none",
+    "Architecture": "x86_64",
+    "ProductCode": "",
+    "IsCopied": false,
+    "ImageFamily": "",
+    "IsSupportIoOptimized": true,
+    "IsSupportCloudinit": true,
+    "ImageName": "ecf-i001-r1-3419fce",
+    "DiskDeviceMappings": {
+      "DiskDeviceMapping": [
+        {
+          "SnapshotId": "s-t4n1fbf8ukxfjsousfnd",
+          "Type": "system",
+          "Progress": "",
+          "Format": "QCOW2",
+          "Device": "/dev/xvda",
+          "Size": "5",
+          "Encrypted": false,
+          "ImportOSSBucket": "spotpick-ecf-img",
+          "ImportOSSObject": "ecf-i001/3419fce6e0b03d07c0f652107474c289a79b0b41/ecf-alpine-local.qcow2"
+        }
+      ]
+    },
+    "SecureBootOptions": {
+      "SecureBootSupport": "unsupported"
+    },
+    "ImageVersion": "",
+    "OSType": "linux",
+    "CreationTime": "2026-09-30T10:04:33Z"
+  }
+}

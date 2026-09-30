@@ -1,0 +1,89 @@
+ssh-keys: 3 structurally valid public key(s)
+I001: official sidecar fetch failed; pinned official SHA512 remains the enforced trust root
+I001: verified Alpine base SHA512=260cce52be3b9b190685f8445e390f1f30f45ed8ad5b6a49af07894807c2206947e0f8526c65f5d6abe3411adf5968b0b5bb1eef4fb52749f71b675bb5fd0c37 (transport=https://mirrors.tuna.tsinghua.edu.cn/alpine/v3.21/releases/cloud/nocloud_alpine-3.21.0-x86_64-uefi-cloudinit-r0.qcow2)
+I001: verified node SHA256=34ab095af8efe9018f21489d3dc19871fb5edd4f130a71469b69c05fd4e32a5e
+I001: verified go SHA256=d0f743b33e8d8945e6b1f432edd15785c70507121d6e2a723b21285eddf8b57b
+I001: verified plugin-git SHA256=3798b2eb5fb2d9aadf6ffb8ee4ad9ada25e7c91adbc7aa4c05781268210153e5
+I001: verified woodpecker-agent SHA256=c20c24fc52bee0082ae49e197ba5d9ee8f005c5eb0cffe46d7c8957cacaea191
+I001: verified pnpm SHA256=8c53af02ae3ec1fb0ae75377f8d4d6217c2d7cbe6f03c16350cabf7493de6eff
+== expand to 3G ==
+resize2fs 1.47.2 (1-Jan-2025)
+root fs: 2.9G 2.6G
+== inject host toolchain via chroot ==
+fetch http://mirrors.tuna.tsinghua.edu.cn/alpine/v3.21/main/x86_64/APKINDEX.tar.gz
+fetch http://mirrors.tuna.tsinghua.edu.cn/alpine/v3.21/community/x86_64/APKINDEX.tar.gz
+(1/43) Upgrading musl (1.2.5-r8 -> 1.2.5-r11)
+(2/43) Installing bash (5.2.37-r0)
+Executing bash-5.2.37-r0.post-install
+(3/43) Installing ca-certificates (20260909-r0)
+(4/43) Installing coreutils-env (9.5-r2)
+(5/43) Installing coreutils-fmt (9.5-r2)
+(6/43) Installing coreutils-sha512sum (9.5-r2)
+(7/43) Installing acl-libs (2.3.2-r1)
+(8/43) Installing libattr (2.5.2-r2)
+(9/43) Installing coreutils (9.5-r2)
+(10/43) Installing brotli-libs (1.1.0-r2)
+(11/43) Installing c-ares (1.34.8-r0)
+(12/43) Installing nghttp2-libs (1.69.0-r0)
+(13/43) Installing libpsl (0.21.5-r3)
+(14/43) Installing libcurl (8.14.1-r2)
+(15/43) Installing curl (8.14.1-r2)
+(16/43) Installing libstdc++-dev (14.2.0-r4)
+(17/43) Installing jansson (2.14-r4)
+(18/43) Installing binutils (2.43.1-r3)
+(19/43) Installing libgomp (14.2.0-r4)
+(20/43) Installing libatomic (14.2.0-r4)
+(21/43) Installing isl26 (0.26-r1)
+(22/43) Installing mpfr4 (4.2.1-r0)
+(23/43) Installing mpc1 (1.3.1-r1)
+(24/43) Installing gcc (14.2.0-r4)
+(25/43) Installing musl-dev (1.2.5-r11)
+(26/43) Installing g++ (14.2.0-r4)
+(27/43) Installing pcre2 (10.43-r0)
+(28/43) Installing git (2.47.3-r0)
+(29/43) Installing git-init-template (2.47.3-r0)
+(30/43) Installing git-lfs (3.6.0-r5)
+Executing git-lfs-3.6.0-r5.post-install
+Git LFS initialized.
+(31/43) Installing grep (3.11-r0)
+(32/43) Installing make (4.4.1-r2)
+(33/43) Installing py3-parsing (3.1.4-r0)
+(34/43) Installing py3-parsing-pyc (3.1.4-r0)
+(35/43) Installing py3-packaging (24.2-r0)
+(36/43) Installing py3-packaging-pyc (24.2-r0)
+(37/43) Installing py3-setuptools (70.3.0-r0)
+(38/43) Installing py3-setuptools-pyc (70.3.0-r0)
+(39/43) Installing py3-pip (24.3.1-r0)
+(40/43) Installing py3-pip-pyc (24.3.1-r0)
+(41/43) Installing sed (4.9-r2)
+(42/43) Installing tar (1.35-r2)
+(43/43) Installing xz (5.8.4-r0)
+Executing busybox-1.37.0-r8.trigger
+Executing ca-certificates-20260909-r0.trigger
+OK: 406 MiB in 182 packages
+ * rc-update: sshd already installed in runlevel `default'; skipping
+v24.21.0
+11.19.0
+
+added 1 package in 9s
+
+1 package is looking for funding
+  run `npm fund` for details
+npm notice
+npm notice New major version of npm available! 11.19.0 -> 12.1.0
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.1.0
+npm notice To update run: npm install -g npm@12.1.0
+npm notice
+10.15.1
+go version go1.26.8 linux/amd64
+woodpecker-agent version 3.18.1
+ * service ecf-woodpecker-agent added to runlevel default
+ * service ecf-userdata added to runlevel default
+fs usage: 951M used, 1.8G free
+== finalize qcow2 ==
+/: 35092/764928 files (0.3% non-contiguous), 1172846/3144684 blocks
+manifest: PASS /build/ecf-alpine-local.qcow2.manifest.json (mode=build)
+QCOW2: /build/ecf-alpine-local.qcow2 488M compressed, 3G virtual
+SHA256: 1c4dc32a50d9677d8eccc469c115863fff71eb8090499865ff5420a5f7708326
+MANIFEST: /build/ecf-alpine-local.qcow2.manifest.json
+DONE
