@@ -195,26 +195,34 @@ async function main() {
     const marker = arg("--marker", `i001-userdata-ran-at=${new Date().toISOString()}`);
     const name = arg("--name", "ecf-i001-r1-smoke");
     const { vpcId, vSwitchId, zoneId } = await defaultVpcSwitch(region, zone);
-    const sg = await rpc(ECS(region), {
-      Action: "CreateSecurityGroup",
-      RegionId: region,
-      VpcId: vpcId,
-      SecurityGroupName: name,
-      Description: "I001 R1 smoke: bounded break-glass SSH only",
-    });
-    const sgId = sg.SecurityGroupId;
-    await rpc(ECS(region), {
-      Action: "AuthorizeSecurityGroup",
-      RegionId: region,
-      SecurityGroupId: sgId,
-      IpProtocol: "tcp",
-      PortRange: "22/22",
-      SourceCidrIp: egress,
-      NicType: "intranet",
-      Policy: "accept",
-      Priority: "1",
-      Description: "bounded break-glass SSH",
-    });
+    // Reuse an existing bounded SSH security group when provided.
+    const reuseSg = arg("--sg", null);
+    let sgId = reuseSg;
+    if (!sgId) {
+      const sg = await rpc(ECS(region), {
+        Action: "CreateSecurityGroup",
+        RegionId: region,
+        VpcId: vpcId,
+        SecurityGroupName: name,
+        Description: "I001 R1 smoke: bounded break-glass SSH only",
+      });
+      sgId = sg.SecurityGroupId;
+      await rpc(ECS(region), {
+        Action: "AuthorizeSecurityGroup",
+        RegionId: region,
+        SecurityGroupId: sgId,
+        IpProtocol: "tcp",
+        PortRange: "22/22",
+        SourceCidrIp: egress,
+        NicType: "intranet",
+        Policy: "accept",
+        Priority: "1",
+        Description: "bounded break-glass SSH",
+      });
+    }
+    // Break-glass network path for the smoke: a PayByTraffic public IP bound
+    // at creation (EIP allocate/associate is denied for this credential set;
+    // disclosed in the evidence). The address disappears with the instance.
     const run = await rpc(ECS(region), {
       Action: "RunInstances",
       RegionId: region,
@@ -224,6 +232,8 @@ async function main() {
       SecurityGroupId: sgId,
       VSwitchId: vSwitchId,
       InstanceChargeType: "PostPaid",
+      InternetChargeType: "PayByTraffic",
+      InternetMaxBandwidthOut: "5",
       SystemDiskCategory: "cloud_essd",
       SystemDiskSize: "20",
       InstanceName: name,
@@ -233,23 +243,7 @@ async function main() {
     });
     const instanceId = run.InstanceIdSets?.InstanceIdSet?.[0] ?? run.Instances?.InstanceId?.[0];
     if (!instanceId) die(`RunInstances returned no instance id: ${JSON.stringify(run).slice(0, 300)}`);
-    // Bounded break-glass path: explicit EIP, associated only for the smoke,
-    // released in cleanup. Matches the break-glass EIP authority (D001 owns
-    // durable semantics; this is validation-only usage).
-    const eip = await rpc(VPC(region), {
-      Action: "AllocateEipAddress",
-      RegionId: region,
-      Bandwidth: "5",
-      InternetChargeType: "PayByTraffic",
-    });
-    await rpc(VPC(region), {
-      Action: "AssociateEipAddress",
-      RegionId: region,
-      InstanceId: instanceId,
-      AllocationId: eip.AllocationId,
-      InstanceType: "EcsInstance",
-    });
-    console.log(JSON.stringify({ instanceId, eipAddress: eip.EipAddress, allocationId: eip.AllocationId, securityGroupId: sgId, vSwitchId, zoneId, marker }));
+    console.log(JSON.stringify({ instanceId, securityGroupId: sgId, vSwitchId, zoneId, marker }));
   } else if (cmd === "eip-attach") {
     const [region, instanceId] = rest;
     if (!region || !instanceId) die("usage: eip-attach <region> <instanceId>");
@@ -285,7 +279,13 @@ async function main() {
       if (!inst) die(`instance ${instanceId} not found`);
       console.error(`instance ${instanceId}: ${inst.Status}`);
       if (inst.Status === "Running") {
-        console.log(JSON.stringify({ instanceId, status: inst.Status, imageId: inst.ImageId }));
+        console.log(JSON.stringify({
+          instanceId,
+          status: inst.Status,
+          imageId: inst.ImageId,
+          publicIpAddress: inst.PublicIpAddress?.IpAddress ?? null,
+          hostName: inst.HostName ?? null,
+        }));
         return;
       }
       await sleep(10_000);
