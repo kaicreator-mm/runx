@@ -1,23 +1,32 @@
 /**
  * N002 F3 job-gate compiler tests (N001 §3–§9): deterministic ruleset bytes,
- * immutable policy_revision identity, structural live-ruleset verification,
- * packet-counter parsing, budget action idempotency and fail-closed admission
- * (incl. the frozen max_external_cost successor rule: unsupported => refuse
- * BEFORE Runtime READY, never post-hoc accounting).
+ * immutable policy_revision identity, EXACT ordered live-ruleset readback
+ * (comment + verdict + every matched address/port — a same-comment altered,
+ * reordered, added or removed rule must fail), non-overridable metadata deny
+ * union, packet-counter parsing, budget action idempotency incl. real kernel
+ * throttle/max_mbps rate statements, the installer cost precondition and
+ * fail-closed admission with policy/enforcer currentness (incl. the frozen
+ * max_external_cost successor rule: unsupported => refuse BEFORE Runtime
+ * READY, never post-hoc accounting).
  */
 import { describe, expect, it } from "vitest";
-import { NetworkSpecSchema, compileEgressPolicy } from "@ecf/contracts";
+import { METADATA_ENDPOINTS, NetworkSpecSchema, compileEgressPolicy } from "@ecf/contracts";
 import {
   JobGateTopologySchema,
   NFT_COMMENT,
+  THROTTLE_DEFAULT_KBYTES,
   compileJobGate,
   decideBudgetAction,
+  effectiveMetadataEndpoints,
   evaluateAdmission,
+  installPrecondition,
   jobGateAddrs,
   jobGateVethNames,
+  maxMbpsToLimitBytes,
   parseGateCounters,
   policyRevisionDigest,
   verifyLiveRuleset,
+  type CompiledJobGate,
   type JobGateCompileInput,
   type JobGateTopology,
   type NetworkEnforcementBinding,
@@ -30,7 +39,7 @@ const TOPOLOGY: JobGateTopology = JobGateTopologySchema.parse({
   internalCidrs: ["172.28.0.0/24"],
 });
 
-const ENFORCER = { enforcerId: "ecf-enf-w1", enforcerRevision: "probe-1", heartbeatTimeoutMs: 3000 };
+const ENFORCER = { enforcerId: "ecf-enf-w1", enforcerRevision: "probe-2", heartbeatTimeoutMs: 3000 };
 const IDENTITY = { jobId: "job-0001", leaseId: "lease-a", epoch: 3 };
 const BOUND_AT = "2026-09-30T02:00:00.000Z";
 
@@ -39,6 +48,64 @@ function compile(specObj: Record<string, unknown>, topology: JobGateTopology = T
   const policy = compileEgressPolicy(spec);
   const input: JobGateCompileInput = { identity: IDENTITY, spec, policy, topology, enforcer: ENFORCER };
   return { spec, policy, ...compileJobGate(input, BOUND_AT) };
+}
+
+// ---------------------------------------------------------------------------
+// Synthetic live `nft -j` documents built FROM the compiled readback spec by
+// inverting the canonical tokens — proves the spec round-trips through the
+// exact normalizer the real readback uses.
+// ---------------------------------------------------------------------------
+
+function tokenToExpr(token: string): Record<string, unknown> {
+  if (token === "counter") return { counter: { packets: 0, bytes: 0 } };
+  const limit = /^limit\(rate=([\d.]+) (\w+)\/(\w+)(,inv)?\)$/.exec(token);
+  if (limit && limit[1] !== undefined && limit[2] !== undefined && limit[3] !== undefined) {
+    const l: Record<string, unknown> = { rate: Number(limit[1]), rate_unit: limit[2], per: limit[3] };
+    if (limit[4] !== undefined) l.inv = true;
+    return { limit: l };
+  }
+  const m = /^(.+?)(==| in )(.+)$/.exec(token);
+  if (!m || m[1] === undefined || m[2] === undefined || m[3] === undefined) {
+    return { "unknown-stmt": token };
+  }
+  const left = m[1];
+  const op = m[2].trim();
+  const right = m[3];
+  let leftJson: Record<string, unknown>;
+  if (left.startsWith("meta.")) leftJson = { meta: { key: left.slice(5) } };
+  else if (left.startsWith("ct.")) leftJson = { ct: { key: left.slice(3) } };
+  else {
+    const dot = left.indexOf(".");
+    leftJson = { payload: { protocol: left.slice(0, dot), field: left.slice(dot + 1) } };
+  }
+  let rightJson: unknown = right;
+  if (/^\d+$/.test(right)) rightJson = Number(right);
+  else if (right.includes("/")) {
+    const slash = right.indexOf("/");
+    const addr = right.slice(0, slash);
+    const len = right.slice(slash + 1);
+    if (/^\d+$/.test(len)) rightJson = { prefix: { addr, len: Number(len) } };
+  } else if (op === "in") rightJson = right.split(",");
+  return { match: { op, left: leftJson, right: rightJson } };
+}
+
+function syntheticLive(gate: CompiledJobGate): { nftables: Array<Record<string, unknown>> } {
+  const doc: Array<Record<string, unknown>> = [
+    { metainfo: {} },
+    { table: { family: "inet", name: "ecf_job" } },
+    { chain: { family: "inet", table: "ecf_job", name: "input", type: "filter", hook: "input", prio: 0, policy: "drop" } },
+    { chain: { family: "inet", table: "ecf_job", name: "output", type: "filter", hook: "output", prio: 0, policy: "drop" } },
+  ];
+  for (const chain of ["input", "output"] as const) {
+    for (const r of gate.readbackRules.filter((x) => x.chain === chain)) {
+      const expr = r.tokens.map(tokenToExpr);
+      if (r.verdict !== "") expr.push({ [r.verdict]: null });
+      doc.push({
+        rule: { family: "inet", table: "ecf_job", chain, handle: doc.length, ...(r.comment ? { comment: r.comment } : {}), expr },
+      });
+    }
+  }
+  return { nftables: doc };
 }
 
 describe("compileJobGate determinism + revision identity (N001 §3)", () => {
@@ -60,7 +127,7 @@ describe("compileJobGate determinism + revision identity (N001 §3)", () => {
     const otherEnfPolicy = policyRevisionDigest(
       { ...otherEnf.policy, budget_action: "terminate" as const },
       TOPOLOGY,
-      { ...ENFORCER, enforcerRevision: "probe-2" },
+      { ...ENFORCER, enforcerRevision: "probe-3" },
     );
     expect(changed.policyRevision).not.toBe(base.policyRevision);
     expect(otherEnfPolicy).not.toBe(base.policyRevision);
@@ -72,6 +139,83 @@ describe("compileJobGate determinism + revision identity (N001 §3)", () => {
     const revA = policyRevisionDigest(policy, TOPOLOGY, ENFORCER);
     const revB = policyRevisionDigest(policy, TOPOLOGY, ENFORCER); // different jobs share policy identity
     expect(revA).toBe(revB);
+  });
+});
+
+describe("non-overridable metadata deny union (N001 §6.1, F3 P1-1)", () => {
+  it("effective set = frozen contract set UNION topology additions, sorted", () => {
+    expect(effectiveMetadataEndpoints(TOPOLOGY)).toEqual([...METADATA_ENDPOINTS].sort());
+    expect(
+      effectiveMetadataEndpoints({ ...TOPOLOGY, metadataEndpoints: ["10.0.0.9", "100.100.100.200"] }),
+    ).toEqual([...new Set([...METADATA_ENDPOINTS, "10.0.0.9"])].sort());
+  });
+
+  it("metadataEndpoints: [] compiles the identical mandatory drops and revision as the default", () => {
+    const suppressed = compile(
+      { egress_class: "allowlist", allowlist: ["registry.example-test"] },
+      { ...TOPOLOGY, metadataEndpoints: [] },
+    );
+    const extended = compile(
+      { egress_class: "allowlist", allowlist: ["registry.example-test"] },
+      { ...TOPOLOGY, metadataEndpoints: [...METADATA_ENDPOINTS] },
+    );
+    expect(suppressed.ruleset).toBe(extended.ruleset);
+    expect(suppressed.policyRevision).toBe(extended.policyRevision);
+    for (const m of METADATA_ENDPOINTS) {
+      const dir = m.includes(":") ? "ip6" : "ip";
+      expect(suppressed.ruleset).toContain(`${dir} daddr ${m} counter drop`);
+      expect(suppressed.ruleset).toContain(`${dir} saddr ${m} counter drop`);
+    }
+  });
+
+  it("hostile internalCidrs containing a metadata address still DROP it first in every class", () => {
+    for (const cls of ["none", "internal", "registries", "allowlist", "internet"] as const) {
+      const specObj: Record<string, unknown> =
+        cls === "internet"
+          ? { egress_class: cls, max_mbps: 10, max_external_bytes: "1MiB" }
+          : cls === "allowlist"
+            ? { egress_class: cls, allowlist: ["registry.example-test"] }
+            : { egress_class: cls };
+      const g = compile(specObj, {
+        ...TOPOLOGY,
+        metadataEndpoints: [],
+        internalCidrs: ["172.28.0.0/24", "100.100.100.200/32"],
+      });
+      const lines = g.ruleset.split("\n");
+      // nft canonicalizes the /32 host CIDR to a bare address — the internal
+      // allow for it uses the plain form, and the metadata DROP strictly
+      // precedes it in BOTH chains.
+      const metaDrop = lines.findIndex((l) => l.includes("ip daddr 100.100.100.200 counter drop"));
+      const internalAllow = lines.findIndex((l) => l.includes("ip daddr 100.100.100.200 counter accept"));
+      expect(metaDrop).toBeGreaterThanOrEqual(0);
+      if (internalAllow >= 0) expect(metaDrop).toBeLessThan(internalAllow);
+      const metaDropIn = lines.findIndex((l) => l.includes("ip saddr 100.100.100.200 counter drop"));
+      const internalAllowIn = lines.findIndex((l) => l.includes("ip saddr 100.100.100.200 counter accept"));
+      expect(metaDropIn).toBeGreaterThanOrEqual(0);
+      if (internalAllowIn >= 0) expect(metaDropIn).toBeLessThan(internalAllowIn);
+    }
+  });
+
+  it("rejects a topology that aliases a frozen metadata endpoint as resolver/proxy/internal", () => {
+    expect(() => compile({ egress_class: "internal" }, { ...TOPOLOGY, resolverIps: ["100.100.100.200"] })).toThrow(
+      /frozen metadata endpoint/,
+    );
+    expect(() =>
+      compile(
+        { egress_class: "allowlist", allowlist: ["x.test"] },
+        { ...TOPOLOGY, proxyEndpoints: [{ ip: "169.254.169.254", port: 13128 }] },
+      ),
+    ).toThrow(/frozen metadata endpoint/);
+    expect(() => compile({ egress_class: "internal" }, { ...TOPOLOGY, internalCidrs: ["169.254.169.254"] })).toThrow(
+      /frozen metadata endpoint/,
+    );
+  });
+
+  it("extra metadata endpoints EXTEND the deny set and change the revision", () => {
+    const base = compile({ egress_class: "internal" });
+    const extra = compile({ egress_class: "internal" }, { ...TOPOLOGY, metadataEndpoints: ["10.0.0.9"] });
+    expect(extra.ruleset).toContain("ip daddr 10.0.0.9 counter drop");
+    expect(extra.policyRevision).not.toBe(base.policyRevision);
   });
 });
 
@@ -112,16 +256,17 @@ describe("compileJobGate ruleset shape (N001 §6)", () => {
     const internal = compile({ egress_class: "internal" });
     expect(internal.ruleset).toContain(NFT_COMMENT.internal);
     expect(internal.ruleset).not.toContain(NFT_COMMENT.proxy);
-    for (const cls of ["registries", "allowlist", "internet"] as const) {
+    for (const cls of ["registries", "allowlist"] as const) {
       const specObj: Record<string, unknown> =
-        cls === "internet"
-          ? { egress_class: cls, max_mbps: 10, max_external_bytes: "1MiB" }
-          : cls === "allowlist"
-            ? { egress_class: cls, allowlist: ["registry.example-test"] }
-            : { egress_class: cls };
+        cls === "allowlist" ? { egress_class: cls, allowlist: ["registry.example-test"] } : { egress_class: cls };
       const g = compile(specObj);
       expect(g.ruleset).toContain(`ip daddr 172.28.0.27 tcp dport 13128 counter accept comment "${NFT_COMMENT.proxy}"`);
     }
+    // internet declares max_mbps, so its proxy allow carries the rate limit too
+    const inet = compile({ egress_class: "internet", max_mbps: 10, max_external_bytes: "1MiB" });
+    expect(inet.ruleset).toMatch(
+      /ip daddr 172\.28\.0\.27 tcp dport 13128 limit rate 1250000 bytes\/second counter accept comment "ecf:allow:egress-proxy"/,
+    );
   });
 
   it("requires a proxy endpoint for external classes (fail-closed compile)", () => {
@@ -141,85 +286,121 @@ describe("compileJobGate ruleset shape (N001 §6)", () => {
     expect(g.binding.jobGateway).toBe(addrs.gateway);
     expect(g.binding.status).toBe("installing");
   });
+
+  it("declared max_mbps compiles a kernel rate limit on the ONLY external path", () => {
+    expect(maxMbpsToLimitBytes(100)).toBe(12500000); // 1 mbps = 125000 B/s (exact)
+    expect(maxMbpsToLimitBytes(8)).toBe(1000000);
+    const g = compile({ egress_class: "internet", max_mbps: 8, max_external_bytes: "1MiB" });
+    // 1000000 B/s is not 1024-divisible -> canonical nft unit stays `bytes`;
+    // the token matches nft's JSON {rate, rate_unit, per} serialization.
+    expect(g.ruleset).toContain("limit rate 1000000 bytes/second counter accept");
+    const g2 = compile({ egress_class: "internet", max_mbps: 100, max_external_bytes: "1MiB" });
+    expect(g2.ruleset).toContain("limit rate 12500000 bytes/second counter accept");
+    const proxySpec = g.readbackRules.find((r) => r.comment === NFT_COMMENT.proxy && r.chain === "output");
+    expect(proxySpec?.tokens).toContain("limit(rate=1000000 bytes/second)");
+    const noCap = compile({ egress_class: "registries" });
+    expect(noCap.ruleset).not.toContain("limit rate");
+  });
 });
 
-describe("verifyLiveRuleset (currentness, N001 §4)", () => {
+describe("verifyLiveRuleset — EXACT ordered readback (N001 §4, F3 P1-2)", () => {
   const g = compile({ egress_class: "allowlist", allowlist: ["registry.example-test"] });
-  const expectFor = {
-    policyRevision: g.policyRevision,
-    topology: TOPOLOGY,
-    egressClass: "allowlist",
-  };
+  const expectFor = { policyRevision: g.policyRevision, readbackRules: g.readbackRules };
 
-  function liveJsonFromRuleset(): unknown {
-    // Emulate `nft -j list ruleset` document order: chain objects followed by
-    // their rule objects (family inet, table ecf_job).
-    const rules = g.ruleset
-      .split("\n")
-      .filter((l) => l.match(/^\s+(counter|ct |oifname|ip daddr|ip6 daddr)/))
-      .map((l) => {
-        const comment = /comment "([^"]+)"/.exec(l)?.[1];
-        const verdict = / accept/.test(l) ? { accept: null } : / drop/.test(l) ? { drop: null } : {};
-        const counter = { counter: { bytes: 0, packets: 0 } };
-        return { rule: { family: "inet", table: "ecf_job", chain: "output", ...(comment ? { comment } : {}), expr: [verdict, counter] } };
-      });
-    return {
-      nftables: [
-        { metainfo: {} },
-        { table: { family: "inet", name: "ecf_job" } },
-        { chain: { family: "inet", table: "ecf_job", name: "input", type: "filter", hook: "input", prio: 0, policy: "drop" } },
-        { chain: { family: "inet", table: "ecf_job", name: "output", type: "filter", hook: "output", prio: 0, policy: "drop" } },
-        ...rules,
-      ],
-    };
-  }
-
-  it("accepts a structurally exact live ruleset", () => {
-    const v = verifyLiveRuleset(expectFor, liveJsonFromRuleset());
+  it("accepts an exactly matching live ruleset (spec round-trips the normalizer)", () => {
+    const v = verifyLiveRuleset(expectFor, syntheticLive(g));
     expect(v.mismatches).toEqual([]);
     expect(v.ok).toBe(true);
   });
 
-  it("rejects a wrong revision tag (stale/mismatched policy)", () => {
-    const json = liveJsonFromRuleset() as { nftables: Array<Record<string, unknown>> };
+  it("rejects a same-comment rule with an ALTERED matched address (malicious drift)", () => {
+    const json = syntheticLive(g);
     const rule = json.nftables.find((i) => {
-      const r = i.rule as { comment?: string } | undefined;
-      return r?.comment?.startsWith(NFT_COMMENT.revision);
-    }) as { rule: { comment: string } } | undefined;
-    if (rule) rule.rule.comment = `${NFT_COMMENT.revision}=deadbeefdeadbeef`;
+      const r = i.rule as { chain?: string; comment?: string; expr?: Array<{ match?: { right?: unknown } }> } | undefined;
+      return r?.chain === "output" && r?.comment === NFT_COMMENT.proxy;
+    }) as { rule: { expr: Array<{ match?: { left?: unknown; right?: unknown } }> } };
+    const ipMatch = rule.rule.expr.find((e) => JSON.stringify(e.match?.left).includes("daddr"));
+    if (ipMatch?.match) ipMatch.match.right = "198.51.100.66"; // attacker IP under the SAME comment
     const v = verifyLiveRuleset(expectFor, json);
     expect(v.ok).toBe(false);
-    expect(v.mismatches.join(" ")).toContain("revision tag mismatch");
+    expect(v.mismatches.join(" ")).toContain("matches [");
   });
 
-  it("rejects foreign accept rules and missing metadata denies", () => {
-    const json = liveJsonFromRuleset() as { nftables: Array<Record<string, unknown>> };
-    json.nftables.push({
-      rule: { family: "inet", table: "ecf_job", chain: "output", comment: "backdoor", expr: [{ accept: null }, { counter: { bytes: 0, packets: 0 } }] },
+  it("rejects an added, removed or reordered rule", () => {
+    const extra = syntheticLive(g);
+    extra.nftables.push({
+      rule: {
+        family: "inet", table: "ecf_job", chain: "output", comment: "ecf:allow:egress-proxy",
+        expr: [{ match: { op: "==", left: { payload: { protocol: "ip", field: "daddr" } }, right: "198.51.100.99" } }, { counter: { packets: 0, bytes: 0 } }, { accept: null }],
+      },
     });
-    const v = verifyLiveRuleset(expectFor, json);
+    expect(verifyLiveRuleset(expectFor, extra).ok).toBe(false);
+
+    const removed = syntheticLive(g);
+    removed.nftables = removed.nftables.filter(
+      (i) => (i.rule as { comment?: string } | undefined)?.comment !== NFT_COMMENT.metadata,
+    );
+    const v = verifyLiveRuleset(expectFor, removed);
     expect(v.ok).toBe(false);
-    expect(v.mismatches.join(" ")).toContain("unexpected accept rule");
-    const noMeta = liveJsonFromRuleset() as { nftables: Array<Record<string, unknown>> };
-    const kept = noMeta.nftables.filter((i) => {
-      const r = i.rule as { comment?: string } | undefined;
-      return r?.comment !== NFT_COMMENT.metadata;
+    expect(v.mismatches.join(" ")).toContain("rule count");
+
+    const reordered = syntheticLive(g);
+    // swap the first two output RULES in the document (revision tag <-> loopback)
+    const outputIdx: number[] = [];
+    reordered.nftables.forEach((i, idx) => {
+      const r = i.rule as { chain?: string } | undefined;
+      if (r?.chain === "output") outputIdx.push(idx);
     });
-    noMeta.nftables = kept;
-    const v2 = verifyLiveRuleset(expectFor, noMeta);
-    expect(v2.ok).toBe(false);
-    expect(v2.mismatches.join(" ")).toContain("metadata deny rule count");
+    const a = outputIdx[0];
+    const b = outputIdx[1];
+    if (a !== undefined && b !== undefined) {
+      const tmp: Record<string, unknown> | undefined = reordered.nftables[a];
+      if (tmp !== undefined) {
+        reordered.nftables[a] = reordered.nftables[b] as Record<string, unknown>;
+        reordered.nftables[b] = tmp;
+      }
+    }
+    expect(verifyLiveRuleset(expectFor, reordered).ok).toBe(false);
   });
 
-  it("rejects an output policy that is not drop", () => {
-    const json = liveJsonFromRuleset() as { nftables: Array<Record<string, unknown>> };
-    for (const item of json.nftables) {
+  it("rejects a wrong revision tag, foreign verdicts and non-drop chain policies", () => {
+    const json = syntheticLive(g);
+    const revRule = json.nftables.find((i) =>
+      (i.rule as { comment?: string } | undefined)?.comment?.startsWith(NFT_COMMENT.revision),
+    ) as { rule: { comment: string } };
+    revRule.rule.comment = `${NFT_COMMENT.revision}=deadbeefdeadbeef`;
+    expect(verifyLiveRuleset(expectFor, json).ok).toBe(false);
+
+    const verdict = syntheticLive(g);
+    const meta = verdict.nftables.find((i) => (i.rule as { comment?: string } | undefined)?.comment === NFT_COMMENT.metadata) as {
+      rule: { expr: Array<Record<string, unknown>> };
+    };
+    const dropExpr = meta.rule.expr.find((e) => "drop" in e);
+    if (dropExpr) {
+      delete (dropExpr as { drop?: unknown }).drop;
+      (dropExpr as Record<string, unknown>).accept = null;
+    }
+    expect(verifyLiveRuleset(expectFor, verdict).ok).toBe(false);
+
+    const policyJson = syntheticLive(g);
+    for (const item of policyJson.nftables) {
       const ch = item.chain as { name?: string; policy?: unknown } | undefined;
       if (ch?.name === "output") ch.policy = "accept";
     }
-    const v = verifyLiveRuleset(expectFor, json);
+    const v = verifyLiveRuleset(expectFor, policyJson);
     expect(v.ok).toBe(false);
     expect(v.mismatches.join(" ")).toContain("output policy is not drop");
+  });
+
+  it("rejects an input-chain allow missing from the live ruleset", () => {
+    const json = syntheticLive(g);
+    json.nftables = json.nftables.filter((i) => {
+      const r = i.rule as { chain?: string; comment?: string } | undefined;
+      return !(r?.chain === "input" && r.comment === NFT_COMMENT.proxy);
+    });
+    const v = verifyLiveRuleset(expectFor, json);
+    expect(v.ok).toBe(false);
+    expect(v.mismatches.join(" ")).toContain("input: live rule count");
   });
 });
 
@@ -265,18 +446,67 @@ describe("decideBudgetAction (idempotency seam, N001 §9)", () => {
     });
     expect(decideBudgetAction(t.budget, 2 * 1024 * 1024).action).toBe("terminate");
   });
+  it("declares a real kernel throttle action (never deny masquerading as throttle)", () => {
+    const t = compile({
+      egress_class: "internet",
+      max_mbps: 8,
+      max_external_bytes: "256KiB",
+      budget_action: "throttle",
+    });
+    expect(decideBudgetAction(t.budget, 262144).action).toBe("throttle");
+    expect(t.budget.throttleRuleText).toContain("limit rate over");
+    expect(t.budget.throttleRuleText).toContain(NFT_COMMENT.budgetThrottle);
+    expect(t.budget.denyRuleText).not.toContain("limit"); // deny stays a plain drop
+    const noMbp = compile({ egress_class: "registries", max_external_bytes: "256KiB", budget_action: "throttle" });
+    expect(noMbp.budget.throttleRateKbytes).toBe(THROTTLE_DEFAULT_KBYTES);
+    expect(noMbp.budget.throttleRuleText).toContain(`limit rate over ${THROTTLE_DEFAULT_KBYTES} kbytes/second`);
+  });
+
+  it("compiles budget action rules BIDIRECTIONALLY (the byte meter counts both directions)", () => {
+    const g = compile({ egress_class: "allowlist", allowlist: ["registry.example-test"], max_external_bytes: "1MiB" });
+    const denyLines = (g.budget.denyRuleText ?? "").split("\n");
+    expect(denyLines).toHaveLength(2);
+    expect(denyLines[0]).toContain("inet ecf_job output ip daddr 172.28.0.27 tcp dport 13128 counter drop");
+    expect(denyLines[1]).toContain("inet ecf_job input ip saddr 172.28.0.27 tcp sport 13128 counter drop");
+    const t = compile({ egress_class: "internet", max_mbps: 8, max_external_bytes: "256KiB", budget_action: "throttle" });
+    const thrLines = (t.budget.throttleRuleText ?? "").split("\n");
+    expect(thrLines).toHaveLength(2);
+    expect(thrLines[0]).toContain("inet ecf_job output ip daddr");
+    expect(thrLines[0]).toContain("limit rate over");
+    expect(thrLines[1]).toContain("inet ecf_job input ip saddr");
+    expect(thrLines[1]).toContain("limit rate over");
+  });
 });
 
-describe("evaluateAdmission (fail-closed BEFORE Runtime READY, N001 §5 + frozen cost rule)", () => {
+describe("installPrecondition (F3 P1-5 — installer invariant, not caller convention)", () => {
+  const noCap = { registered: false, capabilityId: null };
+  it("refuses max_external_cost with no registered hard-cost capability", () => {
+    const p = installPrecondition({ max_external_cost: 5 }, noCap);
+    expect(p.ok).toBe(false);
+    expect(p.reason).toBe("REFUSED_UNSUPPORTED_HARD_COST");
+    expect(p.detail).toContain("BEFORE creating any namespace");
+  });
+  it("is satisfied without a cost budget and with a registered capability", () => {
+    expect(installPrecondition({ max_external_cost: null }, noCap).ok).toBe(true);
+    expect(installPrecondition({ max_external_cost: 5 }, { registered: true, capabilityId: "hard-cost-v1" }).ok).toBe(true);
+  });
+});
+
+describe("evaluateAdmission (fail-closed BEFORE Runtime READY, N001 §5 + frozen cost rule + P1-2 currentness)", () => {
   const g = compile({ egress_class: "allowlist", allowlist: ["registry.example-test"] });
   const readyBinding: NetworkEnforcementBinding = { ...g.binding, status: "ready" };
   const identity = IDENTITY;
   const noCost = { egressClass: "allowlist", maxExternalBytes: null, maxExternalCost: null };
   const NO_CAPABILITY = { registered: false, capabilityId: null };
+  const expected = {
+    policyRevision: g.policyRevision,
+    enforcerId: g.binding.enforcerId,
+    enforcerRevision: g.binding.enforcerRevision,
+  };
 
-  it("admits only with a ready, identity-matching binding and no unsupported cost request", () => {
+  it("admits only with a ready, identity-matching, CURRENT binding and no unsupported cost request", () => {
     expect(
-      evaluateAdmission({ requested: noCost, identity, binding: readyBinding, hardCostCapability: NO_CAPABILITY }).decision,
+      evaluateAdmission({ requested: noCost, identity, expected, binding: readyBinding, hardCostCapability: NO_CAPABILITY }).decision,
     ).toBe("ADMIT");
   });
 
@@ -284,6 +514,7 @@ describe("evaluateAdmission (fail-closed BEFORE Runtime READY, N001 §5 + frozen
     const d = evaluateAdmission({
       requested: { ...noCost, maxExternalCost: 5 },
       identity,
+      expected,
       binding: readyBinding,
       hardCostCapability: NO_CAPABILITY,
     });
@@ -296,20 +527,46 @@ describe("evaluateAdmission (fail-closed BEFORE Runtime READY, N001 §5 + frozen
     const d = evaluateAdmission({
       requested: { ...noCost, maxExternalCost: 5 },
       identity,
+      expected,
       binding: readyBinding,
       hardCostCapability: { registered: true, capabilityId: "hard-cost-v1" },
     });
     expect(d.decision).toBe("ADMIT");
   });
 
+  it("refuses a READY binding compiled for a DIFFERENT policy revision (stale currentness)", () => {
+    const d = evaluateAdmission({
+      requested: noCost,
+      identity,
+      expected: { ...expected, policyRevision: g.policyRevision.replace(/.$/, "0" === g.policyRevision.slice(-1) ? "1" : "0") },
+      binding: readyBinding,
+      hardCostCapability: NO_CAPABILITY,
+    });
+    expect(d.decision).toBe("REFUSED");
+    expect(d.reason).toBe("REFUSED_POLICY_REVISION_MISMATCH");
+  });
+
+  it("refuses a READY bound to a different enforcer identity/revision", () => {
+    const d = evaluateAdmission({
+      requested: noCost,
+      identity,
+      expected: { ...expected, enforcerRevision: "n002-f3-probe-OTHER" },
+      binding: readyBinding,
+      hardCostCapability: NO_CAPABILITY,
+    });
+    expect(d.decision).toBe("REFUSED");
+    expect(d.reason).toBe("REFUSED_ENFORCER_IDENTITY_MISMATCH");
+  });
+
   it("refuses with no binding, non-ready binding, stale binding and identity mismatch", () => {
     expect(
-      evaluateAdmission({ requested: noCost, identity, binding: null, hardCostCapability: NO_CAPABILITY }).reason,
+      evaluateAdmission({ requested: noCost, identity, expected, binding: null, hardCostCapability: NO_CAPABILITY }).reason,
     ).toBe("REFUSED_NO_BINDING");
     expect(
       evaluateAdmission({
         requested: noCost,
         identity,
+        expected,
         binding: { ...readyBinding, status: "installing" },
         hardCostCapability: NO_CAPABILITY,
       }).reason,
@@ -318,6 +575,7 @@ describe("evaluateAdmission (fail-closed BEFORE Runtime READY, N001 §5 + frozen
       evaluateAdmission({
         requested: noCost,
         identity,
+        expected,
         binding: { ...readyBinding, status: "unavailable" },
         hardCostCapability: NO_CAPABILITY,
       }).reason,
@@ -326,6 +584,7 @@ describe("evaluateAdmission (fail-closed BEFORE Runtime READY, N001 §5 + frozen
       evaluateAdmission({
         requested: noCost,
         identity,
+        expected,
         binding: { ...readyBinding, status: "stale" },
         hardCostCapability: NO_CAPABILITY,
       }).reason,
@@ -334,6 +593,7 @@ describe("evaluateAdmission (fail-closed BEFORE Runtime READY, N001 §5 + frozen
       evaluateAdmission({
         requested: noCost,
         identity: { ...identity, epoch: identity.epoch + 1 },
+        expected,
         binding: readyBinding,
         hardCostCapability: NO_CAPABILITY,
       }).reason,
@@ -344,6 +604,7 @@ describe("evaluateAdmission (fail-closed BEFORE Runtime READY, N001 §5 + frozen
     const d = evaluateAdmission({
       requested: { ...noCost, maxExternalCost: 1 },
       identity,
+      expected,
       binding: null,
       hardCostCapability: NO_CAPABILITY,
     });

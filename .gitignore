@@ -14,17 +14,3 @@ verify/woodpecker-local/.gitea-pass
 .ecf-flow/
 .ecf-probe/
 .tmp-ssh/
-
-# N002 F3 mechanism probe (disposable): generated per-run artifacts are not source
-verify/v0.3-n002/dist/
-verify/v0.3-n002/evidence/raw/*
-!verify/v0.3-n002/evidence/raw/live-p-allow-after-install.json
-!verify/v0.3-n002/evidence/raw/live-p-allow-after-budget.json
-!verify/v0.3-n002/evidence/raw/binding-p-allow-at-admit.json
-!verify/v0.3-n002/evidence/raw/binding-p-fc-final.json
-!verify/v0.3-n002/evidence/raw/binding-p-stale-final.json
-!verify/v0.3-n002/evidence/raw/action-records.jsonl
-!verify/v0.3-n002/evidence/raw/enforcer-full.log
-!verify/v0.3-n002/evidence/raw/cross-verify.txt
-!verify/v0.3-n002/evidence/raw/worker-routes.txt
-!verify/v0.3-n002/evidence/raw/squid-p-allow-access-tail.log

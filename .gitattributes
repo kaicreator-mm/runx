@@ -1,5 +1,0 @@
-# N002 probe assets are executed inside Linux containers — CRLF breaks them.
-verify/v0.3-n002/**/*.sh text eol=lf
-verify/v0.3-n002/**/*.nft text eol=lf
-verify/v0.3-n002/**/*.conf text eol=lf
-verify/v0.3-n002/**/*.ts text eol=lf auto

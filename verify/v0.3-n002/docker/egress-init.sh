@@ -20,6 +20,12 @@ printf 'emulated-metadata-instance-id\n' > /srv/metadata/latest/meta-data/instan
 # deterministic 2 MiB blob (repeating pattern, byte-exact size).
 # `yes | head` under pipefail exits SIGPIPE by design — tolerate it.
 yes 'ecf-probe-deterministic-blob-line\n' | head -c 2097152 > /srv/registry/blob2m.bin || true
+# 32 MiB blob: at the emulated VPC's ~30MB/s the unthrottled transfer runs
+# >1s, so the throttle rule engages mid-transfer and the capped tail stays
+# measurable for many seconds (8 MiB completed faster than one monitor poll).
+yes 'ecf-probe-deterministic-blob-line\n' | head -c 33554432 > /srv/registry/blob32m.bin || true
+# 192 KiB sample (stays under the 256 KiB throttle threshold: pre-rate window)
+yes 'ecf-probe-deterministic-blob-line\n' | head -c 196608 > /srv/registry/blob192k.bin || true
 chmod -R a+r /srv
 
 # --- emulated topology addresses on eth0 ------------------------------------
