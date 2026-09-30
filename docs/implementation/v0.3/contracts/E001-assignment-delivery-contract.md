@@ -128,9 +128,18 @@ The implementation MAY record a sanitized duplicate-delivery observation.
 
 ### E001-C11 — Duplicate after local terminal observation
 
-If the Agent still receives the same assignment after the original became locally terminal during the same Agent incarnation, the duplicate MUST NOT restart execution.
+If the Agent receives the same consistent assignment after the original became locally terminal during the same Agent incarnation, that duplicate is an **admission no-op**.
 
-E002 MUST define one deterministic reconciliation behavior compatible with existing protocol surfaces, such as suppression plus existing status convergence. It MUST NOT invent a new retry.
+The Agent MUST:
+
+- suppress the duplicate before any new queue or runtime action;
+- preserve the already-known terminal state and outcome/result identity;
+- emit no new terminal transition or result solely because the duplicate delivery arrived;
+- never treat the duplicate as retry/successor authority.
+
+Existing heartbeat/status convergence for an already-authoritative terminal state MAY continue through the existing protocol, but that convergence MUST be derived from the existing terminal state rather than from the duplicate delivery as a new execution or status authority.
+
+E002 may choose the smallest mechanism that implements this rule, but MUST NOT choose different reconciliation semantics.
 
 ### E001-C12 — Local tracking lifetime
 
@@ -164,7 +173,7 @@ This boundary is a truthful limitation, not permission to claim restart-safe exa
 | heartbeat transport failure before assignment is received | later delivery may execute once |
 | same assignment redelivered while first copy queued | duplicate suppressed; one execution total |
 | same assignment redelivered while first copy preparing/running | duplicate suppressed; one execution total |
-| same assignment redelivered after same-incarnation local completion | no second execution |
+| same assignment redelivered after same-incarnation local completion | admission no-op: no second queue/run, no duplicate-attributable terminal transition/result, prior terminal outcome unchanged |
 | same `assignment_id` with contradictory tuple/content | fail closed; no execution of conflicting copy |
 | new permitted `job_attempt` | treated as successor work, not duplicate |
 | stale `job_attempt` event | ignored/fenced |
@@ -194,6 +203,7 @@ After this contract is independently frozen, E002 may choose the smallest implem
 
 - identity conflicts fail closed;
 - duplicate admission is suppressed before queue/run;
+- same-incarnation terminal duplicates are admission no-ops and cannot manufacture a new terminal transition/result or replace the prior outcome;
 - bounded retention cannot re-open the demonstrated redelivery window;
 - no new cross-restart guarantee is claimed without evidence;
 - the exact R002 counterexample becomes a regression test rather than a research-only expected failure.
