@@ -268,6 +268,21 @@ async function main() {
     const sg = (r.SecurityGroups?.SecurityGroup ?? []).find((s) => s.SecurityGroupName === name);
     if (!sg) die(`security group ${name} not found`);
     console.log(JSON.stringify({ securityGroupId: sg.SecurityGroupId, vpcId: sg.VpcId }));
+  } else if (cmd === "state") {
+    const [region] = rest;
+    if (!region) die("usage: state <region> [--image m-x]");
+    const imageId = arg("--image", null);
+    if (imageId) {
+      const r = await rpc(ECS(region), { Action: "DescribeImages", RegionId: region, ImageId: imageId });
+      console.log(JSON.stringify({ image: r.Images?.Image?.[0] ?? null }, null, 2));
+    } else {
+      const imgs = await rpc(ECS(region), { Action: "DescribeImages", RegionId: region, ImageOwnerAlias: "self", PageSize: "50" });
+      const inst = await rpc(ECS(region), { Action: "DescribeInstances", RegionId: region, PageSize: "50" });
+      console.log(JSON.stringify({
+        selfImages: (imgs.Images?.Image ?? []).map((i) => ({ imageId: i.ImageId, name: i.ImageName, status: i.Status, sizeGib: i.Size, bootMode: i.BootMode ?? null, created: i.CreationTime })),
+        instances: (inst.Instances?.Instance ?? []).map((i) => ({ instanceId: i.InstanceId, status: i.Status, name: i.InstanceName })),
+      }, null, 2));
+    }
   } else if (cmd === "wait-instance") {
     const [region, instanceId] = rest;
     if (!region || !instanceId) die("usage: wait-instance <region> <instanceId>");
