@@ -1,0 +1,51 @@
+task: D003
+exact_base: 81769820809df99f6915a22d53a20a6f217e1340
+cases:
+  - id: D003-T01
+    title: file backed startup, committed writes and reopen
+    requires: last_committed_records_retained
+  - id: D003-T02
+    title: separate OS process contention after owner READY
+    requires: second_process_rejected_before_readiness_by_real_exclusive_lock
+  - id: D003-T03
+    title: PRAGMA only and read only are NOT accepted lock proofs
+    requires: contender_can_access_before_forcing_and_is_refused_after_real_exclusive_txn
+  - id: D003-T04
+    title: orderly handover even if former owner process remains alive
+    requires: close_releases_lock_and_successor_reads_committed_data
+  - id: D003-T05
+    title: abrupt process death during uncommitted transaction
+    requires: successor_recovers_committed_without_uncommitted_and_no_manual_journal_deletion
+  - id: D003-T06
+    title: two independent memory stores
+    requires: both_admitted_and_isolated_without_file_locks
+  - id: D003-T07
+    title: offline backup restore
+    requires: only_after_shutdown_copy_and_restored_file_opens_with_representative_data
+  - id: D003-T08
+    title: bounded active-owner error and distinct bad path corrupt/read-only errors
+    requires: inspect_errcode_5_6_vs_14_26_8_and_no_false_readiness
+  - id: D003-T09
+    title: D002 registry durability regression
+    requires: node_image_initialized_active_revision_revision_history_survive_reopen
+  - id: D003-T10
+    title: D001 BreakGlass durability after exclusive admission
+    requires: intent_observed_allocation_unique_live_target_CAS_ownership_record_survive_reopen
+  - id: D003-T11
+    title: legacy D001 two-connection fixture deliberate incompatibility
+    requires: second_live_file_connection_rejected_and_single_store_interleaving_safeguards_retained
+  - id: D003-T12
+    title: CLI composition startup failure
+    requires: second_control_plane_cannot_bind_listener_after_busy_and_partial_db_handle_closed
+  - id: D003-T13
+    title: truthful local filesystem/no HA docs
+    requires: offline_procedure_and_nfs_multi_active_exclusion_in_focused_doc
+validation:
+  - pnpm --filter @ecf/control-plane typecheck
+  - pnpm exec vitest run --project '@ecf/control-plane'
+  - pnpm --filter @ecf/cli typecheck
+  - pnpm exec vitest run --project '@ecf/cli'
+  - pnpm typecheck
+  - pnpm test
+  - exact_head_logs_with_counts_os_node_sqlite_version_and_raw_output
+  - required_fresh_independent_review
