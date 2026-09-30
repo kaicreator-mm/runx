@@ -1,8 +1,10 @@
 import { defineConfig } from "vitest/config";
 
+import { packageTestDefaults } from "./vitest.shared.ts";
+
 export default defineConfig({
   test: {
     projects: ["packages/*"],
-    testTimeout: 30_000,
+    ...packageTestDefaults,
   },
 });
