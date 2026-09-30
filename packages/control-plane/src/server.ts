@@ -100,7 +100,32 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
   const clock = deps.clock ?? defaultClock;
 
   const store = new SqliteStore(config.dbPath);
-  const nodeImages = new NodeImageRegistry(config.nodeImages, config.activeNodeImageRevision);
+  let nodeImages: NodeImageRegistry;
+  try {
+    // D002 (#35): SQLite is the mutable NodeImage authority. Config seeds an
+    // uninitialized durable registry exactly once; every later start reconstructs
+    // from durable state, so stale config can never roll back runtime activation.
+    // The snapshot (and its corruption guards) is resolved before the registry is
+    // exposed to the scheduler/Admin/API.
+    let nodeImageSnapshot = store.getNodeImageRegistrySnapshot();
+    if (!nodeImageSnapshot.initialized) {
+      nodeImageSnapshot = store.seedNodeImageRegistry(
+        config.nodeImages,
+        config.activeNodeImageRevision ?? null,
+        clock(),
+      );
+    }
+    nodeImages = new NodeImageRegistry(nodeImageSnapshot.revisions, nodeImageSnapshot.activeRevisionId, {
+      register: (revision, activate) => {
+        store.registerNodeImageRevision(revision, activate, clock());
+      },
+    });
+  } catch (err) {
+    // Fail closed without leaking the store handle (Windows keeps the file
+    // locked otherwise).
+    store.close();
+    throw err;
+  }
 
   const jobs = new JobService({ store, clock, requeueBackoffSeconds: config.requeueBackoffSeconds });
   const pool = new PoolManager({

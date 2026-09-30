@@ -1,0 +1,28 @@
+task: D002
+base_sha: 111ba81e9a62cdf1347888fe8ce8ccab901350d7
+failures:
+  - failure: restart_after_successful_activation
+    required: reconstruct same revisions and active identity
+  - failure: crash_after_revision_insert_before_activation
+    required: revision may remain inactive; previous active identity remains valid
+  - failure: activation_target_missing
+    required: reject atomically; no active-state mutation
+  - failure: duplicate_same_revision_same_payload
+    required: idempotent success
+  - failure: duplicate_same_revision_different_payload
+    required: conflict/fail closed; never overwrite
+  - failure: durable_state_exists_but_config_is_stale
+    required: durable state wins
+  - failure: durable_active_id_unknown_or_corrupt
+    required: fail initialization/currentness; never choose arbitrary newest
+  - failure: config_seed_invalid_active_reference
+    required: first-start seed fails closed transactionally
+  - failure: admin_or_cli_mutation_partially_fails
+    required: no split authority between memory and SQLite; durable transaction outcome remains inspectable
+  - failure: migration_reopen
+    required: supported existing DB opens deterministically with empty registry state ready for one-time seed
+stop_and_escalate:
+  - proposal to make config mutable runtime authority after seed
+  - change to public NodeImageRevision identity semantics
+  - generalized registry/artifact/workspace redesign
+  - provider/image-baking changes owned by I001 or provider concerns
