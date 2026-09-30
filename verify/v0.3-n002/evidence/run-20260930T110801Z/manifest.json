@@ -1,0 +1,111 @@
+{
+  "generatedAt": "2026-09-30T11:08:17Z",
+  "generator": "verify/v0.3-n002/probe/gen-configs.ts",
+  "topology": {
+    "resolver": "172.28.0.3",
+    "internalCidrs": [
+      "172.28.0.0/24"
+    ],
+    "enforcer": {
+      "enforcerId": "ecf-enf-probe-w1",
+      "enforcerRevision": "n002-f3-probe-1",
+      "heartbeatTimeoutMs": 3000
+    }
+  },
+  "jobs": {
+    "base-r001": {
+      "seq": 1,
+      "mode": "none",
+      "policyRevision": "f81b1a0634e6b69aa84d494ff6ce0f1261a3c64303afe6d9d8c698d7f2c48e4a",
+      "netns": "ecf-j-base-r001",
+      "proxy": null
+    },
+    "p-allow": {
+      "seq": 2,
+      "mode": "gate",
+      "policyRevision": "0b1f744366dbe33723db48553ee0eaed5d48bdf2c45729d0a2d69d8d2c237552",
+      "netns": "ecf-j-p-allow",
+      "proxy": {
+        "ip": "172.28.9.102",
+        "port": 13102
+      }
+    },
+    "p-none": {
+      "seq": 3,
+      "mode": "gate",
+      "policyRevision": "d001a65cbec1fb9075f4d96ebcb49aed2aaa556f14a3665c25a8593838d01e1f",
+      "netns": "ecf-j-p-none",
+      "proxy": {
+        "ip": "172.28.9.103",
+        "port": 13103
+      }
+    },
+    "p-cost": {
+      "seq": 4,
+      "mode": "gate",
+      "policyRevision": "aa49b4ac78f716d1823e5952001d7711b307d322be88e868356840c6b19c33c9",
+      "netns": "ecf-j-p-cost",
+      "proxy": {
+        "ip": "172.28.9.104",
+        "port": 13104
+      }
+    },
+    "p-term": {
+      "seq": 5,
+      "mode": "gate",
+      "policyRevision": "15de793d59b91ebf1e1e746dd55906ba4d68726a14e4a6c59a2a232fe93bc458",
+      "netns": "ecf-j-p-term",
+      "proxy": {
+        "ip": "172.28.9.105",
+        "port": 13105
+      }
+    },
+    "p-fc": {
+      "seq": 7,
+      "mode": "gate",
+      "policyRevision": "30dc48be027a0969c379f8a1cf9b927661f853a847a80966fccc9970ec17a5d3",
+      "netns": "ecf-j-p-fc",
+      "proxy": {
+        "ip": "172.28.9.107",
+        "port": 13107
+      }
+    },
+    "p-stale": {
+      "seq": 6,
+      "mode": "gate",
+      "policyRevision": "d9915c1fca2581ee5cbdfe1cefd8c343ab1ea98f54d38c54d9de4e58f2f8097b",
+      "netns": "ecf-j-p-stale",
+      "proxy": {
+        "ip": "172.28.9.106",
+        "port": 13106
+      }
+    },
+    "p-reg": {
+      "seq": 10,
+      "mode": "gate",
+      "policyRevision": "8b06c4709b03bc850dda7d1893dbbf699c6cd00d762585e32e72d4d83a75584c",
+      "netns": "ecf-j-p-reg",
+      "proxy": {
+        "ip": "172.28.9.110",
+        "port": 13110
+      }
+    },
+    "p-naive": {
+      "seq": 8,
+      "mode": "naive",
+      "policyRevision": "c3ba553aa771ac06025dd0290b9caf64b7a91bc40ff3cc767d8c9b477a3b22f7",
+      "netns": "ecf-j-p-naive",
+      "proxy": null
+    },
+    "p-nobinding": {
+      "seq": 9,
+      "mode": "gate",
+      "policyRevision": "70b70175d581d6143327fe08b26df7a29f4e955bc25b2e6d5db094b26cae3ece",
+      "netns": "ecf-j-p-nobinding",
+      "proxy": {
+        "ip": "172.28.9.109",
+        "port": 13109
+      }
+    }
+  }
+}

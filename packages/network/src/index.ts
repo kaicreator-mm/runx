@@ -71,3 +71,41 @@ export type {
 // policy.ts — spec validation + policy/classifier resolution (§10.4/§10.5)
 export { PlatformNetworkConfigSchema, ProxyEndpointsSchema, resolvePolicy, validateNetworkSpec } from "./policy.ts";
 export type { PlatformNetworkConfig, PlatformNetworkConfigInput, ProxyEndpoints, ResolvedPolicy } from "./policy.ts";
+
+// job-gate.ts — N002 F3 per-job netns hard-gate compiler (N001 §3–§9; probe material, not wired)
+export {
+  ADMISSION_REASONS,
+  BindingStatusSchema,
+  EnforcerIdentitySchema,
+  JobGateCompileInputSchema,
+  JobGateIdentitySchema,
+  JobGateProxyEndpointSchema,
+  JobGateTopologySchema,
+  NFT_COMMENT,
+  NetworkEnforcementBindingSchema,
+  compileJobGate,
+  decideBudgetAction,
+  evaluateAdmission,
+  jobGateAddrs,
+  jobGateNetnsName,
+  jobGateVethNames,
+  parseGateCounters,
+  policyRevisionDigest,
+  verifyLiveRuleset,
+} from "./job-gate.ts";
+export type {
+  AdmissionDecision,
+  AdmissionInput,
+  AdmissionReason,
+  BindingStatus,
+  BudgetDecision,
+  CompiledJobGate,
+  EnforcerIdentity,
+  GateCounters,
+  JobGateCompileInput,
+  JobGateIdentity,
+  JobGateProxyEndpoint,
+  JobGateTopology,
+  NetworkEnforcementBinding,
+  RulesetVerification,
+} from "./job-gate.ts";

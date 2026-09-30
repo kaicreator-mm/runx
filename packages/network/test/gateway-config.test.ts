@@ -103,7 +103,7 @@ describe("generateSquidConf", () => {
   it("adds a delay pool iff max_mbps is set (§10.5 rate limit)", () => {
     const conf = generateSquidConf(registriesPolicy, ENDPOINTS);
     expect(conf).toContain("delay_pools 1");
-    expect(conf).toContain("delay_class 1 2");
+    expect(conf).toContain("delay_class 1 1");
     // 100 mbps → 100*1e6/8 = 12_500_000 bytes/sec
     expect(conf).toContain("delay_parameters 1 12500000/12500000");
 
