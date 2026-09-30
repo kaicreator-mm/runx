@@ -391,26 +391,56 @@ describe("CLI break-glass orchestration (D001)", () => {
     }
   });
 
-  it("P1-06: two CLI 'processes' (separate store connections, same store FILE, shared cloud) converge on ONE operation", async () => {
+  it("P1-06/D003: a second concurrent file-backed Store connection is REFUSED (single-active); same-Store racers still converge on ONE operation", async () => {
     const path = join(dir, "cp.sqlite");
     const cloud = makeCloud();
     const store1 = new SqliteStore(path);
-    const store2 = new SqliteStore(path);
+    // D003 single-active boundary: pre-D003 this test opened a SECOND
+    // concurrent `new SqliteStore(path)` on the same file — intentionally
+    // incompatible with the v0.3 single-active contract. The second
+    // concurrent file-backed connection must now fail closed...
+    expect(() => new SqliteStore(path)).toThrowError(/single-active \/ database busy/);
+    // ...and the failed contender must not have disturbed the owner.
+    expect(store1.listBreakGlassByTarget("dep-1", "aliyun", "lease-1", "i-1")).toHaveLength(0);
+    // Cross-'process' convergence (P1-06 semantics) is preserved through the
+    // SAME durable store — two SshAccess instances racing on the one
+    // admitted file-backed Store, plus its unique live-target index/CAS
+    // coverage, keep the D001 guarantee under the exclusive lock.
     const p1 = makeFakeProvider(cloud);
     const p2 = makeFakeProvider(cloud);
     const a = createSshAccess(makeSystem(store1, p1.provider));
-    const b = createSshAccess(makeSystem(store2, p2.provider));
+    const b = createSshAccess(makeSystem(store1, p2.provider));
     try {
-      await Promise.all([a.open({ ...OPEN_INPUT }), b.open({ ...OPEN_INPUT })]);
-      const rows1 = store1.listBreakGlassByTarget("dep-1", "aliyun", "lease-1", "i-1");
-      const rows2 = store2.listBreakGlassByTarget("dep-1", "aliyun", "lease-1", "i-1");
-      expect(rows1).toHaveLength(1);
-      expect(rows2).toHaveLength(1);
-      expect(rows1[0]?.operation_id).toBe(rows2[0]?.operation_id);
-      expect(cloud.allocations.size).toBe(1);
+      const [ra, rb] = await Promise.all([a.open({ ...OPEN_INPUT }), b.open({ ...OPEN_INPUT })]);
+      expect(ra.publicIp).toBe(rb.publicIp);
+      const rows = store1.listBreakGlassByTarget("dep-1", "aliyun", "lease-1", "i-1");
+      expect(rows).toHaveLength(1);
+      const operationIds = new Set([...p1.state.openCalls, ...p2.state.openCalls].map((c) => c.operationId));
+      expect(operationIds.size).toBe(1); // same deterministic identity — no g1/g2 split
+      expect(cloud.allocations.size).toBe(1); // exactly one EIP
+      // Unique live-target index still enforced by the database itself.
+      expect(() =>
+        store1.createBreakGlassIntent({
+          operation_id: "bg-0123456789abcdef01234567-g9",
+          deployment: "dep-1",
+          provider: "aliyun",
+          region: "cn-test",
+          lease_id: "lease-1",
+          instance_id: "i-1",
+          ssh_port: 35217,
+          source_cidr: "1.2.3.4/32",
+          provider_identity: null,
+          allocation_id: null,
+          public_ip: null,
+          ownership_source: "ecf_allocated",
+          state: "requested",
+          last_error: null,
+          created_at: rows[0]?.created_at ?? "",
+          updated_at: rows[0]?.updated_at ?? "",
+        }),
+      ).toThrowError(/unique/i);
     } finally {
       store1.close();
-      store2.close();
     }
   });
 
