@@ -1,0 +1,11 @@
+{
+  "instanceId": "i-t4n5ona8j4ndgr15lk5h",
+  "status": "Running",
+  "imageId": "m-t4ng42o9z10bduq9pptx",
+  "creationTime": "2026-09-30T14:26Z",
+  "instanceType": "ecs.e-c1m2.large",
+  "hostName": "i001-smoke",
+  "publicIpAddress": [
+    "43.98.81.180"
+  ]
+}

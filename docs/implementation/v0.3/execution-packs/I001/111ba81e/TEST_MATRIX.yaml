@@ -1,0 +1,38 @@
+task: I001
+base_sha: 111ba81e9a62cdf1347888fe8ce8ccab901350d7
+required:
+  - id: I-T01
+    assertion: bash syntax check passes for build script and every generated shell fragment before cloud import
+  - id: I-T02
+    assertion: official Alpine base checksum is verified before mutation and an intentional checksum mismatch is fatal
+  - id: I-T03
+    assertion: manifest binds source repo SHA and build-script SHA256
+  - id: I-T04
+    assertion: manifest binds exact base URL/version/upstream checksum plus computed base SHA256
+  - id: I-T05
+    assertion: manifest records exact Woodpecker/Node/Go/plugin-git versions and source URLs/checksum evidence where available
+  - id: I-T06
+    assertion: SSH public-key input is structurally valid, rendered line boundaries are preserved, private key material is impossible, and only digest/fingerprint enters manifest
+  - id: I-T07
+    assertion: root is unlocked for public-key authentication while password login remains disabled
+  - id: I-T08
+    assertion: DHCP and required OpenRC services (sshd, ecf-userdata, woodpecker agent) exist and are enabled in final rootfs
+  - id: I-T09
+    assertion: pinned binaries report expected versions in rootfs/build validation
+  - id: I-T10
+    assertion: qemu-img output format and virtual size match contract and output SHA256 is recorded
+  - id: I-T11
+    assertion: re-run with same inputs produces equivalent manifest semantics; no byte-reproducibility claim without evidence
+  - id: I-T12
+    profile: real-aliyun-if-image-behavior-changed
+    assertion: guest boots, DHCP/user-data/agent services execute, private-worker posture is preserved, and evidence binds manifest/provider-image/NodeImage/candidate identities
+commands:
+  static:
+    - bash -n scripts/inject-alpine-local.sh
+  builder_defined:
+    - checksum negative test
+    - manifest schema/validator
+    - built-rootfs assertions
+    - qemu-img info + sha256sum output
+review_escalation:
+  if_image_bytes_or_boot_security_behavior_changes: required

@@ -1,0 +1,33 @@
+task: I001
+base_sha: 111ba81e9a62cdf1347888fe8ce8ccab901350d7
+failures:
+  - failure: base_checksum_mismatch
+    required: stop before mount/mutation/import; no usable-output manifest
+  - failure: source_download_incomplete
+    required: fail build; never reuse partial bytes as trusted cache
+  - failure: generated_shell_invalid
+    required: fail before cloud import
+  - failure: ssh_public_key_malformed_or_line_split
+    required: fail image validation; never silently truncate to key type only
+  - failure: root_account_still_locked
+    required: image validation FAIL
+  - failure: password_auth_unintentionally_enabled
+    required: security FAIL
+  - failure: dhcp_or_required_openrc_service_missing
+    required: image validation FAIL
+  - failure: pinned_binary_version_mismatch
+    required: fail provenance/build validation
+  - failure: output_manifest_missing_or_incomplete
+    required: provenance gate FAIL even if qcow2 exists
+  - failure: provider_running_guest_not_booted
+    required: real smoke FAIL; provider Running is not bootstrap PASS
+  - failure: provider_image_nodeimage_manifest_identity_mismatch
+    required: fail closed / evidence contradiction
+  - failure: secret_or_private_key_in_manifest
+    required: security FAIL and artifact rejection
+stop_and_escalate:
+  - base OS or boot architecture change
+  - Docker reintroduction or worker isolation redesign
+  - Node Agent language/runtime authority change
+  - break-glass key authority redesign
+  - provider lifecycle or D002 registry redesign

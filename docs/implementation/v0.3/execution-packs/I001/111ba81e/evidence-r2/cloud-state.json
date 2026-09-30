@@ -1,0 +1,29 @@
+{
+  "selfImages": [
+    {
+      "imageId": "m-t4ng42o9z10bduq9pptx",
+      "name": "ecf-i001-r2-055689cd91a9c3fb8c8ace215e70583bf0d9ebab",
+      "status": "Available",
+      "sizeGib": 5,
+      "bootMode": "UEFI",
+      "created": "2026-09-30T14:14:37Z"
+    },
+    {
+      "imageId": "m-t4n8h0sutbxkv2upz05f",
+      "name": "ecf-alpine-local-3g-v3",
+      "status": "Available",
+      "sizeGib": 3,
+      "bootMode": "UEFI",
+      "created": "2026-09-28T10:39:13Z"
+    },
+    {
+      "imageId": "m-t4ngl42f6eu6476jc0c9",
+      "name": "Woodpecker_3.18.1",
+      "status": "Available",
+      "sizeGib": 20,
+      "bootMode": "UEFI-Preferred",
+      "created": "2026-09-20T20:46:39Z"
+    }
+  ],
+  "instances": []
+}

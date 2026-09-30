@@ -1,0 +1,85 @@
+== I001 R1 guest validation ==
+instance_id=i-t4n8yfj888sbgkzwobqv provider_image_id=m-t4n1fbf8ukxfjsovcm6a public_ip=8.219.145.104
+date_utc=2026-09-30T10:12:46Z
+
+== connectivity (retry loop for sshd) ==
+ssh pubkey login: SUCCESS (client 45.192.138.169)
+
+== guest OS / UEFI ==
+3.21.0
+Linux localhost 6.12.3-0-virt #1-Alpine SMP PREEMPT_DYNAMIC 2024-12-06 22:35:17 x86_64 GNU/Linux
+UEFI boot: YES
+
+== network / DHCP ==
+2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc pfifo_fast state UP group default qlen 1000
+    inet 172.30.3.58/24 brd 172.30.3.255 scope global dynamic noprefixroute eth0
+       valid_lft 1892159910sec preferred_lft 1655639910sec
+default via 172.30.3.253 dev eth0 proto dhcp src 172.30.3.58 metric 1002 mtu 1500 
+172.30.3.0/24 dev eth0 proto dhcp scope link src 172.30.3.58 metric 1002 mtu 1500 
+
+== ecf-userdata (fail-closed service) ==
+ * status: stopped
+---
+i001-r1-userdata-ran-at=2026-09-30T11:05:00Z
+---
+uid=0(root) gid=0(root) groups=0(root)
+Linux localhost 6.12.3-0-virt #1-Alpine SMP PREEMPT_DYNAMIC 2024-12-06 22:35:17 x86_64 GNU/Linux
+-rw-r--r-- 1 root root 0 Sep 30 10:11 /var/run/ecf-userdata.done
+
+== OpenRC runlevel state ==
+Runlevel: default
+ networking                                                        [  started  ]
+ chronyd                                                           [  started  ]
+ cloud-init-hotplugd                                               [  started  ]
+ cloud-init                                                        [  stopped  ]
+ cloud-config                                                      [  stopped  ]
+ sshd                                                              [  started  ]
+ ecf-userdata                                                      [  stopped  ]
+ ecf-woodpecker-agent                                              [  crashed  ]
+ cloud-final                                                       [  stopped  ]
+total 2
+drwxr-xr-x 2 root root 1024 Sep 30 09:46 .
+drwxr-xr-x 7 root root 1024 Dec  7  2024 ..
+lrwxrwxrwx 1 root root   19 Dec  7  2024 chronyd -> /etc/init.d/chronyd
+lrwxrwxrwx 1 root root   24 Dec  7  2024 cloud-config -> /etc/init.d/cloud-config
+lrwxrwxrwx 1 root root   23 Dec  7  2024 cloud-final -> /etc/init.d/cloud-final
+lrwxrwxrwx 1 root root   22 Dec  7  2024 cloud-init -> /etc/init.d/cloud-init
+lrwxrwxrwx 1 root root   31 Dec  7  2024 cloud-init-hotplugd -> /etc/init.d/cloud-init-hotplugd
+lrwxrwxrwx 1 root root   24 Sep 30 09:46 ecf-userdata -> /etc/init.d/ecf-userdata
+lrwxrwxrwx 1 root root   32 Sep 30 09:46 ecf-woodpecker-agent -> /etc/init.d/ecf-woodpecker-agent
+lrwxrwxrwx 1 root root   22 Dec  7  2024 networking -> /etc/init.d/networking
+lrwxrwxrwx 1 root root   16 Dec  7  2024 sshd -> /etc/init.d/sshd
+
+== pinned runtime identities ==
+v24.21.0
+10.15.1
+11.19.0
+go version go1.26.8 linux/amd64
+woodpecker-agent version 3.18.1
+-rwxr-xr-x 1 root root 9023648 Sep 30 09:46 /usr/local/bin/plugin-git
+git plugin version 2.10.1
+
+== no Docker ==
+ls: cannot access '/usr/bin/docker': No such file or directory
+ls: cannot access '/usr/local/bin/docker': No such file or directory
+DOCKER_ASSERT:ABSENT
+
+== sshd posture ==
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin prohibit-password
+-- root shadow password field (expect '*'):
+root:*
+
+== password auth must be rejected ==
+Warning: Permanently added '8.219.145.104' (ED25519) to the list of known hosts.
+root@8.219.145.104: Permission denied (publickey).
+password/keyboard login: REJECTED (publickey only) — PASS
+
+== authorized_keys integrity ==
+3 /root/.ssh/authorized_keys
+ssh-ed25519 AAAAC3NzaC1lZDI1... i001-r1-validation-throwaway
+ssh-ed25519 AAAAC3NzaC1lZDI1... kaicreator-mm
+ssh-ed25519 AAAAC3NzaC1lZDI1... ecf-web-ssh
+
+GUEST_VALIDATION_DONE
