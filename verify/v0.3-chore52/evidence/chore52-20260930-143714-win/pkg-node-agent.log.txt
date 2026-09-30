@@ -1,0 +1,38 @@
+cmd: pnpm test
+cwd: /c/Dev/xCode/runx-chore52-wt/packages/node-agent
+date_utc: 2026-09-30T14:38:55Z
+
+> @ecf/node-agent@0.1.0 test C:\Dev\xCode\runx-chore52-wt\packages\node-agent
+> vitest run --project @ecf/node-agent
+
+
+ RUN  v5.0.1 C:/Dev/xCode/runx-chore52-wt/packages/node-agent
+
+ ✓  @ecf/node-agent  test/reaper.test.ts (8 tests) 61ms
+ ✓  @ecf/node-agent  test/accounting.test.ts (10 tests) 39ms
+ ✓  @ecf/node-agent  test/logs.test.ts (7 tests) 28ms
+ ✓  @ecf/node-agent  test/assignment-redelivery.regression.test.ts (2 tests) 43ms
+ ✓  @ecf/node-agent  test/agent.test.ts (12 tests) 45ms
+ ✓  @ecf/node-agent  test/client.test.ts (9 tests) 65ms
+ ✓  @ecf/node-agent  test/config.test.ts (11 tests) 42ms
+ ✓  @ecf/node-agent  test/assignment-delivery-dedupe.test.ts (12 tests) 216ms
+ ✓  @ecf/node-agent  test/runtime.test.ts (14 tests) 1609ms
+   ✓ ProcessRuntime (6)
+     ✓ kills on timeout (SIGTERM → timedOut) 1029ms
+ ✓  @ecf/node-agent  test/runner.test.ts (11 tests) 1882ms
+   ✓ JobRunner failures (6)
+     ✓ timeout → Failed with message 'timeout' 1031ms
+   ✓ JobRunner single concurrency (§14: one workflow per agent) (2)
+     ✓ abortCurrent kills the running job (reaper path) → Interrupted 412ms
+
+ Test Files  10 passed (10)
+      Tests  96 passed (96)
+   Start at  22:38:57
+   Duration  2.84s (tests 42%, import 32%, transform 26%, worker 1%)
+
+  Transform   @ecf/node-agent  transforming modules took 2.50s · 26% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+
+exit: 0

@@ -1,0 +1,46 @@
+cmd: pnpm test
+cwd: /c/Dev/xCode/runx-chore52-wt/packages/control-plane
+date_utc: 2026-09-30T14:37:59Z
+
+> @ecf/control-plane@0.1.0 test C:\Dev\xCode\runx-chore52-wt\packages\control-plane
+> vitest run --project @ecf/control-plane
+
+
+ RUN  v5.0.1 C:/Dev/xCode/runx-chore52-wt/packages/control-plane
+
+ ✓  @ecf/control-plane  test/store-breakglass.test.ts (16 tests) 321ms
+ ✓  @ecf/control-plane  test/pool.test.ts (6 tests) 55ms
+ ✓  @ecf/control-plane  test/jobs.test.ts (9 tests) 88ms
+ ✓  @ecf/control-plane  test/leases.test.ts (12 tests) 128ms
+ ✓  @ecf/control-plane  test/store.test.ts (12 tests) 133ms
+ ✓  @ecf/control-plane  test/sweeper.test.ts (6 tests) 344ms
+ ✓  @ecf/control-plane  test/catalog-server.test.ts (4 tests) 338ms
+ ✓  @ecf/control-plane  test/scheduler.test.ts (13 tests) 498ms
+ ✓  @ecf/control-plane  test/gateway.test.ts (13 tests) 553ms
+   ✓ AgentGateway (13)
+     ✓ full pool agent flow: assignment → status phases → logs → artifact → Completed (AC1/AC10) 315ms
+ ✓  @ecf/control-plane  test/woodpecker.test.ts (15 tests) 639ms
+   ✓ Woodpecker endpoints (15)
+     ✓ pool acquire (P4): Bound fixed_pool lease + launcher job + assignment + capacity charged 315ms
+ ✓  @ecf/control-plane  test/api.test.ts (16 tests) 636ms
+ ✓  @ecf/control-plane  test/node-image-ordering-restart.test.ts (1 test) 648ms
+   ✓ D002 restart-stable NodeImage ordering (1)
+     ✓ equal-created_at + null active keeps refFor and scheduler selection stable across reopen 644ms
+ ✓  @ecf/control-plane  test/node-image-durability.test.ts (23 tests) 3425ms
+   ✓ D002 control-plane reconstruction (file-backed reopen) (5)
+     ✓ D002-T10: API POST register persists; GET after CP reopen returns the same state 372ms
+ ✓  @ecf/control-plane  test/store-single-active.test.ts (11 tests) 20019ms
+   ✓ D003 single-active SQLite boundary (11)
+     ✓ T02: a second OS process is rejected before readiness while the owner holds the lock 7127ms
+     ✓ T04: orderly handover — close() releases the lock even while the former owner process stays alive 3829ms
+     ✓ T05: abrupt owner death mid-uncommitted-transaction — SQLite auto-recovery keeps only committed data 837ms
+     ✓ T08: distinct error classes — bounded busy(5/6) vs CANTOPEN(14) vs NOTADB(26) vs READONLY(8) 3850ms
+     ✓ T12: composition startup failure — a second control plane cannot start or listen while the owner is active 3498ms
+
+ Test Files  14 passed (14)
+      Tests  157 passed (157)
+   Start at  22:38:01
+   Duration  22.57s (tests 51%, import 32%, transform 16%)
+
+
+exit: 0

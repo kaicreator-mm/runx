@@ -1,0 +1,15 @@
+CHORE52 post-D003 incremental currentness — root-vs-package count consistency
+date_utc: 2026-09-30T14:51:09Z
+per-package (files/tests, from pkg-*.log.txt):
+  admin 1/32, cli 6/43, contracts 1/23, control-plane 14/157, network 6/85,
+  node-agent 10/96, provider-aliyun 11/136, provider-tencent 6/89, spotpick 6/58,
+  storage 6/71, woodpecker 6/79
+sum_11_packages_files = 73
+sum_11_packages_tests = 869
+root_pnpm_test = 73 files / 869 tests  -> EXACT MATCH
+root_named_@ecf/cli = 6/43            -> identical to package-cwd
+root_named_@ecf/control-plane = 14/157 -> identical to package-cwd
+r002_explicit = 2 files / 14 tests PASS
+d003_new_tests_present_in_root_and_pkg_runs = store-single-active.test.ts (11 tests), ssh-access-durable.test.ts (14 tests)
+prior_pre_D003_reference = 72 files / 858 tests; delta (+1 file / +11 tests) fully attributed to D003 #81 control-plane store-single-active.test.ts
+result: CONSISTENT, exit 0

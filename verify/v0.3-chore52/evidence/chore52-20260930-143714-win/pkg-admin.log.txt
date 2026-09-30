@@ -1,0 +1,46 @@
+cmd: pnpm test
+cwd: /c/Dev/xCode/runx-chore52-wt/packages/admin
+date_utc: 2026-09-30T14:37:28Z
+
+> @ecf/admin@0.1.0 test C:\Dev\xCode\runx-chore52-wt\packages\admin
+> vitest run --project @ecf/admin
+
+
+ RUN  v5.0.1 C:/Dev/xCode/runx-chore52-wt/packages/admin
+
+ ✓  @ecf/admin  test/admin.test.ts (32 tests) 9479ms
+   ✓ AdminStore (6)
+     ✓ creates users, authenticates, disables 357ms
+   ✓ admin server auth + RBAC (4)
+     ✓ redirects unauthenticated users to /login and serves pages after login 477ms
+     ✓ enforces role gates (viewer cannot submit, operator cannot manage users) 484ms
+     ✓ requires CSRF on session-authenticated POSTs 399ms
+   ✓ admin pages with stubbed control plane (2)
+     ✓ renders dashboard counts and jobs list from CP data 318ms
+     ✓ job detail page shows evidence and logs sections 316ms
+   ✓ admin dev runtime (injected via `ecf admin --dev`) (11)
+     ✓ nodes page lists, starts and stops local agents 326ms
+     ✓ audit page records state-changing actions and is admin-only 658ms
+     ✓ nav shows the audit entry and no longer duplicates 本机节点 308ms
+     ✓ submit form builds a full JobSpec from fields (command quoting respected) 321ms
+     ✓ dashboard banner marks providers real vs simulated (embedded mode) 657ms
+     ✓ ci settings persist and drive the injected scaler (manual WOODPECKER_AGENT_SECRET pool) 338ms
+     ✓ images page lists revisions and starts a build from a running lease instance 324ms
+     ✓ leases page offers one-click SSH open/close via the injected control 305ms
+     ✓ settings page manages ssh keys and submit defaults; the form prefills them 321ms
+     ✓ market page drives the offer poller (adjustable interval, manual refresh) 310ms
+   ✓ global search (4)
+     ✓ text search matches jobs by idempotency key and links them 303ms
+     ✓ shows the prefix-jump guidance when nothing matches 305ms
+     ✓ renders 控制面不可达 per section instead of 500 when the CP is down 308ms
+   ✓ onboarding checklist (2)
+     ✓ empty environment shows the guide card with 提交第一个任务 307ms
+     ✓ ticks Completed-job + running-local-node rows (3/5) and hides the card once all five are done 602ms
+
+ Test Files  1 passed (1)
+      Tests  32 passed (32)
+   Start at  22:37:30
+   Duration  10.74s (tests 90%, import 5%, transform 5%)
+
+
+exit: 0

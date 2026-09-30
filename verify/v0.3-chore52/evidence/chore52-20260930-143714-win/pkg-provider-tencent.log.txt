@@ -1,0 +1,24 @@
+cmd: pnpm test
+cwd: /c/Dev/xCode/runx-chore52-wt/packages/provider-tencent
+date_utc: 2026-09-30T14:39:06Z
+
+> @ecf/provider-tencent@0.1.0 test C:\Dev\xCode\runx-chore52-wt\packages\provider-tencent
+> vitest run --project @ecf/provider-tencent
+
+
+ RUN  v5.0.1 C:/Dev/xCode/runx-chore52-wt/packages/provider-tencent
+
+ ✓  @ecf/provider-tencent  test/ssh-durable.test.ts (20 tests) 33ms
+ ✓  @ecf/provider-tencent  test/gc.test.ts (4 tests) 14ms
+ ✓  @ecf/provider-tencent  test/offers.test.ts (11 tests) 42ms
+ ✓  @ecf/provider-tencent  test/provider.test.ts (10 tests) 45ms
+ ✓  @ecf/provider-tencent  test/lifecycle.test.ts (38 tests) 68ms
+ ✓  @ecf/provider-tencent  test/client-factory.test.ts (6 tests) 205ms
+
+ Test Files  6 passed (6)
+      Tests  89 passed (89)
+   Start at  22:39:07
+   Duration  959ms (import 45%, transform 42%, tests 12%, worker 1%)
+
+
+exit: 0

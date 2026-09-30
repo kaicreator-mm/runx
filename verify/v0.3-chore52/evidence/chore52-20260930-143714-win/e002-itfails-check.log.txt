@@ -1,0 +1,5 @@
+cmd: grep -rc 'it.fails(' --include='*.ts' packages/ (raw occurrences incl. comments) + filtered actual-invocation check
+date_utc: 2026-09-30T14:51:08Z
+raw_occurrences_including_comments: 0
+actual_invocations_after_comment_filter: 0
+exit: 0
