@@ -3,9 +3,9 @@
   "version": "v0.3",
   "repository": "kaicreator-mm/runx",
   "integration_target": "version/v0.3.0",
-  "current_integration_checkpoint_before_this_update": "6b3b56695f87011a9a2b7ec98b4459acff6d89f4",
-  "accepted_product_checkpoint": "6b3b56695f87011a9a2b7ec98b4459acff6d89f4",
-  "state": "FROZEN_CONTRACTS_D003_S001_CHORE53_MERGED_I001_N002_GATES_OPEN",
+  "current_integration_checkpoint_before_this_update": "268e10f88cf80ff7c04b0b31d44d45106794782c",
+  "accepted_product_checkpoint": "268e10f88cf80ff7c04b0b31d44d45106794782c",
+  "state": "FROZEN_CONTRACTS_D003_S001_CHORE53_CHORE52_MERGED_I001_N002_GATES_OPEN",
   "freeze_commit": "e9af5cef2677c3e9fff93610e790c2c91e9911c1",
   "frozen_dag": "docs/TASK-DAG-v0.3.md",
   "product_scope": "docs/PRD-v0.3-SCOPE-AUTHORITY.md",
@@ -40,7 +40,7 @@
     {"task_id": "C001", "issue": 46, "status": "BLOCKED_ON_VAL001_AND_REQUIRED_REVIEWS", "dependencies": [45]}
   ],
   "support_lanes": {
-    "CHORE52": {"issue": 52, "pr": 72, "head": "8b757855da789555fe3b6337b26694a5b2efa1c8", "tree": "43dcf430681e63be00f2f9bf62194b65a7fc81c0", "old_review_issue": 75, "status": "LOCAL_OLD_TASK_COMPLETE_ONLY_INCREMENTAL_POST_D003_CURRENTNESS_NEEDED", "handoff_comment": 5912916522, "new_review": "WAIT_CURRENT_EVIDENCE"},
+    "CHORE52": {"issue": 52, "pr": 72, "status": "MERGED_DONE", "accepted_head": "9fe10de9c910a448002d37c2b76383b9b92d120e", "accepted_tree": "ebdf489d57fa78d2dc2757035bcc729d68a918a9", "tested_code_head": "ff1e741a9ee3244188ad76a6d73f49522a8ddfe5", "review_chain": [{"issue": 75, "result": "SUPERSEDED_MOVED_SHA"}, {"issue": 88, "comment": 5914575690, "result": "R2_BLOCKED_P2_1_EVIDENCE_INTEGRITY"}, {"issue": 88, "comment": 5916583956, "result": "EVIDENCE_PROVENANCE_HASH_COMPLETION_PASS_19_OF_19"}, {"issue": 88, "comment": 5918860488, "result": "CONTROLLER_METHOD_ACCEPTED_MERGE_CLEARED"}], "merge_sha": "268e10f88cf80ff7c04b0b31d44d45106794782c", "merge_result_tree": "f821c2c2444cc4f0ab421f4ac4b1c0a196d0fe6d", "controller_merge_gates": "TYPECHECK_PASS_PLUS_PACKAGE_CWD_CP_157_157_2_RUNS_ON_MERGE_TREE"},
     "CHORE53": {"issue": 53, "pr": 71, "status": "MERGED_DONE", "accepted_head": "936cf529047848ec0cc6b3ea34bf4f357797935b", "accepted_tree": "d1e23e8427c622fcca7334beed0e19be503bf369", "review_chain": [{"issue": 84, "result": "BLOCKED_P1_1_RAW_EVIDENCE"}, {"issue": 89, "comment": 5914590899, "result": "BLOCKED_P1_1_SHA256_PROVENANCE"}, {"issue": 89, "comment": 5916538837, "result": "PASS_P0_0_P1_0_P2_0_P3_0_MERGE_AUTHORIZED"}], "merge_sha": "6b3b56695f87011a9a2b7ec98b4459acff6d89f4", "merge_result_tree": "676fdddebca71d08f1c283b7fce6e66549eaad41"},
     "PREFLIGHT_INT": {"issue": 85, "status": "READ_ONLY_REPORT_COMPLETE_STALE_AFTER_D003_MERGE"},
     "PREFLIGHT_VAL": {"issue": 66, "status": "REPORT_COMPLETE_WITH_HOST_BLOCKERS_NOT_VAL001"},
@@ -52,7 +52,6 @@
   },
   "active_dispatch": {
     "local_same_pr_repairs": [38],
-    "local_incremental_currentness": [52],
     "local_f3_repair_already_dispatched": [43],
     "local_docs_only_support": [79],
     "local_post_pr71_p2_jit_pending_create": [80],
@@ -64,7 +63,7 @@
     "pending_contract_reviews": []
   },
   "native_issue_dependencies": "NOT_ENCODED_CAPABILITY_UNAVAILABLE_OR_NOT_LOADED",
-  "dispatch_rule": "Strictly separate ChatGPT Web independent read-only/GitHub dispatch from LOCAL Build Host instructions. Never duplicate #38 or #43 existing local dispatch; #52 previous Builder is complete and only newly needed post-D003 counts/currentness may be rerun. Local #33/#53/#52/#43 use isolated worktrees; new Web reviewers only after repair/new exact HEAD/real evidence. N002 production F1 blocked pending new F3 review and Controller admission. All merges use fresh currentness and expected_head_sha; INT001/VAL001/C001 remain blocked.",
+  "dispatch_rule": "Strictly separate ChatGPT Web independent read-only/GitHub dispatch from LOCAL Build Host instructions. Never duplicate #38 or #43 existing local dispatch. Local #43 uses isolated worktrees; new Web reviewers only after repair/new exact HEAD/real evidence. N002 production F1 blocked pending new F3 review and Controller admission. All merges use fresh currentness and expected_head_sha; INT001/VAL001/C001 remain blocked.",
   "jit_rule": "Post-merge reread live shared authority and generate exact-base JIT for overlapping downstream work; routing-only docs movement alone is not forced code rebase.",
   "execution_pack_required_files": ["MANIFEST.yaml", "EXECUTION_CONTRACT.md", "TEST_MATRIX.yaml", "FAILURE_MATRIX.yaml", "IMPLEMENTATION_MAP.md", "REVIEW_CHECKLIST.md", "LOCAL_AGENT_PROMPT.md"]
 }
