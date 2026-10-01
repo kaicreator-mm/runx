@@ -1,0 +1,32 @@
+
+STDERR
+/tmp/rules:1:23-23: Error: syntax error, unexpected junk
+table inet runx_r107 {
+                      ^
+/tmp/rules:2:16-16: Error: syntax error, unexpected junk
+ chain output {
+               ^
+/tmp/rules:3:50-50: Error: syntax error, unexpected junk
+ type filter hook output priority 0; policy drop;
+                                                 ^
+/tmp/rules:4:40-40: Error: syntax error, unexpected junk
+ ip daddr 169.254.169.254 counter drop;
+                                       ^
+/tmp/rules:5:22-22: Error: syntax error, unexpected junk
+ oifname "lo" accept;
+                     ^
+/tmp/rules:6:38-38: Error: syntax error, unexpected junk
+ ct state established,related accept;
+                                     ^
+/tmp/rules:7:52-52: Error: syntax error, unexpected junk
+ ip daddr 172.18.0.2 tcp dport 8080 counter accept;
+                                                   ^
+/tmp/rules:8:15-15: Error: syntax error, unexpected junk
+ counter drop;
+              ^
+/tmp/rules:9:3-3: Error: syntax error, unexpected junk, expecting newline or semicolon
+ }
+  ^
+/tmp/rules:10:2-2: Error: syntax error, unexpected junk, expecting newline or semicolon
+}
+ ^

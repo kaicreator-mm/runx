@@ -1,0 +1,5 @@
+
+STDERR
+docker: Error response from daemon: joining network namespace of container: No such container: runx-r107-e1dd7dd219-absent
+
+Run 'docker run --help' for more information

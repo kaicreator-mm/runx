@@ -1,0 +1,9 @@
+runx-r107-d0add19db7-builder
+
+STDERR
+#1 [internal] booting buildkit
+#1 pulling image moby/buildkit:buildx-stable-1
+#1 pulling image moby/buildkit:buildx-stable-1 45.7s done
+#1 creating container buildx_buildkit_runx-r107-d0add19db7-builder0
+#1 creating container buildx_buildkit_runx-r107-d0add19db7-builder0 2.5s done
+#1 DONE 49.5s

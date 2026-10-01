@@ -1,0 +1,15 @@
+{
+  "status": "PASS",
+  "holder_namespace": "net:[4026533084]",
+  "workload_namespace": "net:[4026533084]",
+  "checks": [
+    "H4-exact-namespace-inode",
+    "H4-allowed-packet",
+    "H4-unapproved-port-blocked",
+    "H4-metadata-blocked",
+    "H4-real-packet-counters",
+    "H4-verified-cut-blocks-previously-allowed",
+    "H4-missing-owner-no-bridge-fallback"
+  ],
+  "limit": "namespace/nft primitive only; not complete N002/product/cloud validation"
+}

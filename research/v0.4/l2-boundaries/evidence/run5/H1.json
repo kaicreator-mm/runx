@@ -1,0 +1,14 @@
+{
+  "status": "PASS",
+  "digest": "sha256:4aff3a04de8987787aa1905d7f84f34ac18e9d4d951204b15b0e92e651739ea1",
+  "changed_digest": "sha256:f0c5c159ca3974cf011288d0488ce8ae8957a01cc76751724f164fec7bf6dbde",
+  "base": "alpine@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d",
+  "checks": [
+    "H1-result-manifest-digest",
+    "H1-target-argument-context-ignore",
+    "H1-changed-build-input-new-result",
+    "H1-build-failure-no-ready-result",
+    "H1-unpublished-digest-fails-materialization"
+  ],
+  "limit": "private local registry, trusted fixture build; no cloud/secret/production publication claim"
+}

@@ -1,0 +1,1 @@
+{"nftables": [{"metainfo": {"version": "1.1.1", "release_name": "Commodore Bullmoose #2", "json_schema_version": 1}}, {"table": {"family": "inet", "name": "runx_r107", "handle": 2}}, {"chain": {"family": "inet", "table": "runx_r107", "name": "output", "handle": 1, "type": "filter", "hook": "output", "prio": 0, "policy": "drop"}}]}

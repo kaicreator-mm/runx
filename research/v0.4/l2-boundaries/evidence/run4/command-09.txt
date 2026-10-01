@@ -1,0 +1,22 @@
+{
+  "hypothesis": "H3",
+  "status": "PASS",
+  "checks": [
+    "positive-C1",
+    "execution-lock",
+    "overlap-save-excluded",
+    "failed-artifact-retains-C1-no-release",
+    "actual-process-death-before-commit",
+    "reopen-preserves-C1",
+    "artifact-before-pointer-orphan-safe",
+    "stale-generation-CAS-rejected",
+    "release-only-after-new-current",
+    "late-token-cannot-regress-pointer",
+    "committed-C3-survives-reopen"
+  ],
+  "node": "v24.21.0",
+  "kernel": "6.18.40.1-microsoft-standard-WSL2",
+  "provider": "counted fake; no cloud claim"
+}
+
+STDERR

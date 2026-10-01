@@ -1,0 +1,49 @@
+
+STDERR
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 269B 0.0s done
+#1 DONE 0.1s
+
+#2 [internal] load metadata for docker.io/library/alpine@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d
+#2 DONE 0.1s
+
+#3 [internal] load .dockerignore
+#3 transferring context:
+#3 transferring context: 53B 0.0s done
+#3 DONE 0.1s
+
+#4 [internal] load build context
+#4 DONE 0.0s
+
+#5 [runtime 1/4] FROM docker.io/library/alpine@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d
+#5 resolve docker.io/library/alpine@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d 0.1s done
+#5 DONE 0.1s
+
+#4 [internal] load build context
+#4 transferring context: 373B 0.0s done
+#4 DONE 0.1s
+
+#6 [runtime 2/4] COPY included.txt /value.txt
+#6 CACHED
+
+#7 [runtime 3/4] COPY . /context
+#7 CACHED
+
+#8 [runtime 4/4] RUN printf "%s" "alpha" > /word.txt
+#8 CACHED
+
+#9 exporting to image
+#9 exporting layers done
+#9 exporting manifest sha256:ca823ff2977d9a8b07ca90281c132432e75a61bd286cdff623e112b826b768b2 done
+#9 exporting config sha256:75024c158f2c7177d9af97cff0ae5618580eec907604a366dd1e7b25b26efb15 done
+#9 naming to 127.0.0.1:46507/runx-r107:alpha done
+#9 unpacking to 127.0.0.1:46507/runx-r107:alpha
+#9 unpacking to 127.0.0.1:46507/runx-r107:alpha 0.2s done
+#9 pushing layers 0.0s done
+#9 ERROR: failed to push 127.0.0.1:46507/runx-r107:alpha: failed to do request: Head "https://127.0.0.1:46507/v2/runx-r107/blobs/sha256:897d797d2723cf0e318402f4d6f37d51b011517e5cf09246b22155f0fa90dc81": dial tcp 127.0.0.1:46507: connect: connection refused
+------
+ > exporting to image:
+------
+ERROR: failed to build: failed to solve: failed to push 127.0.0.1:46507/runx-r107:alpha: failed to do request: Head "https://127.0.0.1:46507/v2/runx-r107/blobs/sha256:897d797d2723cf0e318402f4d6f37d51b011517e5cf09246b22155f0fa90dc81": dial tcp 127.0.0.1:46507: connect: connection refused

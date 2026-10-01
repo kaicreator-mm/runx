@@ -1,0 +1,83 @@
+
+STDERR
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 269B 0.0s done
+#1 DONE 0.1s
+
+#2 [internal] load metadata for docker.io/library/alpine@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d
+#2 DONE 1.8s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 53B 0.0s done
+#3 DONE 0.1s
+
+#4 [runtime 1/4] FROM docker.io/library/alpine@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d
+#4 resolve docker.io/library/alpine@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d 0.1s done
+#4 CACHED
+
+#5 [internal] load build context
+#5 transferring context: 373B 0.0s done
+#5 DONE 0.1s
+
+#6 [runtime 2/4] COPY included.txt /value.txt
+#6 DONE 0.1s
+
+#7 [runtime 3/4] COPY . /context
+#7 DONE 0.1s
+
+#8 [runtime 4/4] RUN printf "%s" "alpha" > /word.txt
+#8 DONE 0.8s
+
+#9 exporting to image
+#9 exporting layers
+#9 exporting layers 0.5s done
+#9 exporting manifest sha256:ca823ff2977d9a8b07ca90281c132432e75a61bd286cdff623e112b826b768b2 0.0s done
+#9 exporting config sha256:75024c158f2c7177d9af97cff0ae5618580eec907604a366dd1e7b25b26efb15 0.1s done
+#9 naming to localhost:45965/runx-r107:alpha
+#9 naming to localhost:45965/runx-r107:alpha done
+#9 pushing layers
+#9 30.02 error: failed to do request: Head "https://localhost:45965/v2/runx-r107/blobs/sha256:ca338160176a17469b85ab150082397b5dc9c5f784596a22548246b96df9ab57": dial tcp [::1]:45965: i/o timeout
+#9 30.02 retrying in 1s
+#9 30.02 error: failed to do request: Head "https://localhost:45965/v2/runx-r107/blobs/sha256:897d797d2723cf0e318402f4d6f37d51b011517e5cf09246b22155f0fa90dc81": dial tcp [::1]:45965: i/o timeout
+#9 30.02 error: failed to do request: Head "https://localhost:45965/v2/runx-r107/blobs/sha256:75024c158f2c7177d9af97cff0ae5618580eec907604a366dd1e7b25b26efb15": dial tcp [::1]:45965: i/o timeout
+#9 30.02 retrying in 1s
+#9 30.02 retrying in 1s
+#9 60.06 error: failed to do request: Head "https://localhost:45965/v2/runx-r107/blobs/sha256:a80c1c6a9ce11265e58b6321874340c6d13ca6f7721db80060f20fde8fe83fa8": dial tcp [::1]:45965: i/o timeout
+#9 60.06 retrying in 1s
+#9 61.02 error: failed to do request: Head "https://localhost:45965/v2/runx-r107/blobs/sha256:75024c158f2c7177d9af97cff0ae5618580eec907604a366dd1e7b25b26efb15": dial tcp [::1]:45965: i/o timeout
+#9 61.02 retrying in 2s
+#9 61.02 error: failed to do request: Head "https://localhost:45965/v2/runx-r107/blobs/sha256:897d797d2723cf0e318402f4d6f37d51b011517e5cf09246b22155f0fa90dc81": dial tcp [::1]:45965: i/o timeout
+#9 61.02 retrying in 2s
+#9 90.11 error: failed to do request: Head "https://localhost:45965/v2/runx-r107/blobs/sha256:2cc340d7ee1e5f6c3cb5b89ea670b9a6a1dfeb4f17f25d0fb085fe9fa4086eb7": dial tcp [::1]:45965: i/o timeout
+#9 90.11 retrying in 1s
+#9 91.06 error: failed to do request: Head "https://localhost:45965/v2/runx-r107/blobs/sha256:a80c1c6a9ce11265e58b6321874340c6d13ca6f7721db80060f20fde8fe83fa8": dial tcp [::1]:45965: i/o timeout
+#9 91.06 retrying in 2s
+#9 91.06 error: failed to do request: Head "https://localhost:45965/v2/runx-r107/blobs/sha256:ca338160176a17469b85ab150082397b5dc9c5f784596a22548246b96df9ab57": dial tcp [::1]:45965: i/o timeout
+#9 91.06 retrying in 2s
+#9 93.01 error: failed to do request: Head "https://localhost:45965/v2/runx-r107/blobs/sha256:75024c158f2c7177d9af97cff0ae5618580eec907604a366dd1e7b25b26efb15": dial tcp [::1]:45965: i/o timeout
+#9 93.01 retrying in 4s
+#9 121.1 error: failed to do request: Head "https://localhost:45965/v2/runx-r107/blobs/sha256:2cc340d7ee1e5f6c3cb5b89ea670b9a6a1dfeb4f17f25d0fb085fe9fa4086eb7": dial tcp [::1]:45965: i/o timeout
+#9 121.1 retrying in 2s
+#9 123.1 error: failed to do request: Head "https://localhost:45965/v2/runx-r107/blobs/sha256:ca338160176a17469b85ab150082397b5dc9c5f784596a22548246b96df9ab57": dial tcp [::1]:45965: i/o timeout
+#9 123.1 retrying in 4s
+#9 123.1 error: failed to do request: Head "https://localhost:45965/v2/runx-r107/blobs/sha256:897d797d2723cf0e318402f4d6f37d51b011517e5cf09246b22155f0fa90dc81": dial tcp [::1]:45965: i/o timeout
+#9 123.1 retrying in 4s
+#9 127.0 error: failed to do request: Head "https://localhost:45965/v2/runx-r107/blobs/sha256:75024c158f2c7177d9af97cff0ae5618580eec907604a366dd1e7b25b26efb15": dial tcp [::1]:45965: i/o timeout
+#9 pushing layers 127.1s done
+#9 ERROR: failed to push localhost:45965/runx-r107:alpha: failed to do request: Head "https://localhost:45965/v2/runx-r107/blobs/sha256:75024c158f2c7177d9af97cff0ae5618580eec907604a366dd1e7b25b26efb15": dial tcp [::1]:45965: i/o timeout
+------
+ > exporting to image:
+91.06 retrying in 2s
+93.01 error: failed to do request: Head "https://localhost:45965/v2/runx-r107/blobs/sha256:75024c158f2c7177d9af97cff0ae5618580eec907604a366dd1e7b25b26efb15": dial tcp [::1]:45965: i/o timeout
+93.01 retrying in 4s
+121.1 error: failed to do request: Head "https://localhost:45965/v2/runx-r107/blobs/sha256:2cc340d7ee1e5f6c3cb5b89ea670b9a6a1dfeb4f17f25d0fb085fe9fa4086eb7": dial tcp [::1]:45965: i/o timeout
+121.1 retrying in 2s
+123.1 error: failed to do request: Head "https://localhost:45965/v2/runx-r107/blobs/sha256:ca338160176a17469b85ab150082397b5dc9c5f784596a22548246b96df9ab57": dial tcp [::1]:45965: i/o timeout
+123.1 retrying in 4s
+123.1 error: failed to do request: Head "https://localhost:45965/v2/runx-r107/blobs/sha256:897d797d2723cf0e318402f4d6f37d51b011517e5cf09246b22155f0fa90dc81": dial tcp [::1]:45965: i/o timeout
+123.1 retrying in 4s
+127.0 error: failed to do request: Head "https://localhost:45965/v2/runx-r107/blobs/sha256:75024c158f2c7177d9af97cff0ae5618580eec907604a366dd1e7b25b26efb15": dial tcp [::1]:45965: i/o timeout
+------
+ERROR: failed to build: failed to solve: DeadlineExceeded: failed to push localhost:45965/runx-r107:alpha: failed to do request: Head "https://localhost:45965/v2/runx-r107/blobs/sha256:75024c158f2c7177d9af97cff0ae5618580eec907604a366dd1e7b25b26efb15": dial tcp [::1]:45965: i/o timeout

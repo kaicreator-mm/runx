@@ -1,0 +1,52 @@
+29-dind: Pulling from library/docker
+7ecd9c7cad66: Pulling fs layer
+d1ec225414d0: Pulling fs layer
+575ee58fd309: Pulling fs layer
+7f4113b1eed1: Pulling fs layer
+39072b6860d9: Pulling fs layer
+726104e38297: Pulling fs layer
+e2080e818347: Pulling fs layer
+fb9d9afb546d: Pulling fs layer
+febdc1ea78be: Pulling fs layer
+5fc72bda2346: Pulling fs layer
+6b2f2c0a1a49: Pulling fs layer
+4f4fb700ef54: Pulling fs layer
+e121e30e82ed: Pulling fs layer
+9b57868bebc2: Pulling fs layer
+b10c79548425: Pulling fs layer
+4f4fb700ef54: Already exists
+7ecd9c7cad66: Download complete
+7f4113b1eed1: Download complete
+39072b6860d9: Download complete
+d1ec225414d0: Download complete
+726104e38297: Download complete
+febdc1ea78be: Download complete
+9b57868bebc2: Download complete
+6b2f2c0a1a49: Download complete
+e2080e818347: Download complete
+5fc72bda2346: Download complete
+b10c79548425: Download complete
+575ee58fd309: Download complete
+fb9d9afb546d: Download complete
+2bccc2df77b3: Download complete
+5fc72bda2346: Pull complete
+4f4fb700ef54: Pull complete
+39072b6860d9: Pull complete
+fb9d9afb546d: Pull complete
+e2080e818347: Pull complete
+6b2f2c0a1a49: Pull complete
+7f4113b1eed1: Pull complete
+726104e38297: Pull complete
+575ee58fd309: Pull complete
+febdc1ea78be: Pull complete
+b10c79548425: Pull complete
+d1ec225414d0: Pull complete
+e121e30e82ed: Download complete
+e121e30e82ed: Pull complete
+9b57868bebc2: Pull complete
+7ecd9c7cad66: Pull complete
+Digest: sha256:7dcdfc4a20246236f558175182ccace1eb15a41bd3eb119dd2284f393498b7c1
+Status: Downloaded newer image for docker:29-dind
+docker.io/library/docker:29-dind
+
+STDERR

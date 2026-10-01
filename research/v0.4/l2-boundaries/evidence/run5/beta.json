@@ -1,0 +1,65 @@
+{
+  "buildx.build.provenance": {
+    "builder": {
+      "id": ""
+    },
+    "buildType": "https://mobyproject.org/buildkit@v1",
+    "materials": [
+      {
+        "uri": "pkg:docker/alpine?digest=sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d\u0026platform=linux%2Famd64",
+        "digest": {
+          "sha256": "48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d"
+        }
+      }
+    ],
+    "invocation": {
+      "configSource": {
+        "entryPoint": "Dockerfile"
+      },
+      "parameters": {
+        "frontend": "dockerfile.v0",
+        "args": {
+          "build-arg:WORD": "beta",
+          "target": "runtime"
+        },
+        "locals": [
+          {
+            "name": "context"
+          },
+          {
+            "name": "dockerfile"
+          }
+        ],
+        "root": {
+          "configSource": {
+            "path": "Dockerfile"
+          },
+          "request": {
+            "args": {
+              "build-arg:WORD": "beta",
+              "target": "runtime"
+            }
+          }
+        },
+        "compatibilityVersion": 30
+      },
+      "environment": {
+        "dockerfileVersion": "1.27.0",
+        "platform": "linux/amd64"
+      }
+    }
+  },
+  "buildx.build.ref": "runx-r107-d0add19db7-builder/runx-r107-d0add19db7-builder0/ydgg7adxehsyg8rgbjgklfo2s",
+  "containerimage.config.digest": "sha256:03b08c6e817e86b19be4d7d9a26492c90ca2757915d7d7e1fb27f3cfb3739e1c",
+  "containerimage.descriptor": {
+    "mediaType": "application/vnd.oci.image.manifest.v1+json",
+    "digest": "sha256:f0c5c159ca3974cf011288d0488ce8ae8957a01cc76751724f164fec7bf6dbde",
+    "size": 1045,
+    "platform": {
+      "architecture": "amd64",
+      "os": "linux"
+    }
+  },
+  "containerimage.digest": "sha256:f0c5c159ca3974cf011288d0488ce8ae8957a01cc76751724f164fec7bf6dbde",
+  "image.name": "runx-r107-d0add19db7-registry:5000/runx-r107:beta"
+}

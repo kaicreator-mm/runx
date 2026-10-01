@@ -1,0 +1,230 @@
+{
+  "tested_sha": "fcada240a171375075496e464652fc21e0d75dbb",
+  "baseline": "dcfc61b41d4c36f98926cf589b6fa0e47d9ad127",
+  "started_utc": "2026-10-01T18:52:32.516234+00:00",
+  "docker_version": "{\"Client\":{\"Version\":\"29.7.2\",\"ApiVersion\":\"1.55\",\"DefaultAPIVersion\":\"1.55\",\"GitCommit\":\"a7dcaa6\",\"GoVersion\":\"go1.26.5\",\"Os\":\"windows\",\"Arch\":\"amd64\",\"BuildTime\":\"Wed Aug  5 18:31:33 2026\",\"Context\":\"desktop-linux\"},\"Server\":{\"Platform\":{\"Name\":\"Docker Desktop 4.89.0 (238018)\"},\"Version\":\"29.7.2\",\"ApiVersion\":\"1.55\",\"MinAPIVersion\":\"1.40\",\"Os\":\"linux\",\"Arch\":\"amd64\",\"Components\":[{\"Name\":\"Engine\",\"Version\":\"29.7.2\",\"Details\":{\"ApiVersion\":\"1.55\",\"Arch\":\"amd64\",\"BuildTime\":\"Wed Aug  5 18:28:36 2026\",\"Experimental\":\"false\",\"GitCommit\":\"6a43e3d\",\"GoVersion\":\"go1.26.5\",\"KernelVersion\":\"6.18.40.1-microsoft-standard-WSL2\",\"MinAPIVersion\":\"1.40\",\"Module\":\"github.com/moby/moby/v2\",\"ModuleVersion\":\"v2.0.0+unknown\",\"Os\":\"linux\"}},{\"Name\":\"containerd\",\"Version\":\"v2.3.3\",\"Details\":{\"GitCommit\":\"aad11006b869517fcd3009450b6f82da282e1a9b\"}},{\"Name\":\"runc\",\"Version\":\"1.4.3\",\"Details\":{\"GitCommit\":\"v1.4.3-0-gbb14dabe\"}},{\"Name\":\"docker-init\",\"Version\":\"0.19.0\",\"Details\":{\"GitCommit\":\"de40ad0\"}}],\"GitCommit\":\"6a43e3d\",\"GoVersion\":\"go1.26.5\",\"KernelVersion\":\"6.18.40.1-microsoft-standard-WSL2\",\"BuildTime\":\"2026-08-05T18:28:36.000000000+00:00\"}}",
+  "buildx_version": "github.com/docker/buildx v0.36.1-desktop.1 83d819cf8237b52ef45a2a9857eeb83a7b10977f",
+  "dependencies": {
+    "alpine:3.21": "sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d",
+    "python:3.12-slim": "sha256:2f17fc044b579bab302c2e8054d3a686e2cb9a83de48e70534b94cd8ebbe06a9",
+    "node:24-alpine": "sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1",
+    "ecf-n002-worker:local": "sha256:20833bba9ea234cae98e2803416db8f18c7549b50fc3f5c9fdd29ef350bfcdbb"
+  },
+  "status": "FAIL",
+  "error": "command 15: expected 0, got 1; see command log",
+  "checks": [
+    "H2-PASS",
+    "H3-PASS"
+  ],
+  "commands": [
+    {
+      "index": 1,
+      "args": [
+        "git",
+        "rev-parse",
+        "HEAD"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 2,
+      "args": [
+        "docker",
+        "version",
+        "--format",
+        "{{json .}}"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 3,
+      "args": [
+        "docker",
+        "buildx",
+        "version"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 4,
+      "args": [
+        "docker",
+        "image",
+        "inspect",
+        "alpine:3.21"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 5,
+      "args": [
+        "docker",
+        "image",
+        "inspect",
+        "python:3.12-slim"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 6,
+      "args": [
+        "docker",
+        "image",
+        "inspect",
+        "node:24-alpine"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 7,
+      "args": [
+        "docker",
+        "image",
+        "inspect",
+        "ecf-n002-worker:local"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 8,
+      "args": [
+        "docker",
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "--mount",
+        "type=bind,source=C:\\Users\\15549\\.codex\\worktrees\\runx-v04-l2-evidence\\runx\\research\\v0.4\\l2-boundaries,target=/probe,readonly",
+        "sha256:2f17fc044b579bab302c2e8054d3a686e2cb9a83de48e70534b94cd8ebbe06a9",
+        "python",
+        "/probe/workspace.py"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 9,
+      "args": [
+        "docker",
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "--mount",
+        "type=bind,source=C:\\Users\\15549\\.codex\\worktrees\\runx-v04-l2-evidence\\runx\\research\\v0.4\\l2-boundaries,target=/probe,readonly",
+        "sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1",
+        "node",
+        "/probe/publication.mjs"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 10,
+      "args": [
+        "docker",
+        "network",
+        "create",
+        "--internal",
+        "runx-r107-2073595845-net"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 11,
+      "args": [
+        "docker",
+        "run",
+        "-d",
+        "--name",
+        "runx-r107-2073595845-target",
+        "--network",
+        "runx-r107-2073595845-net",
+        "sha256:2f17fc044b579bab302c2e8054d3a686e2cb9a83de48e70534b94cd8ebbe06a9",
+        "python",
+        "-m",
+        "http.server",
+        "8080"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 12,
+      "args": [
+        "docker",
+        "inspect",
+        "runx-r107-2073595845-target"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 13,
+      "args": [
+        "docker",
+        "run",
+        "-d",
+        "--name",
+        "runx-r107-2073595845-holder",
+        "--network",
+        "runx-r107-2073595845-net",
+        "--cap-add",
+        "NET_ADMIN",
+        "--entrypoint",
+        "sleep",
+        "sha256:20833bba9ea234cae98e2803416db8f18c7549b50fc3f5c9fdd29ef350bfcdbb",
+        "600"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 14,
+      "args": [
+        "docker",
+        "cp",
+        "C:\\Users\\15549\\AppData\\Local\\Temp\\runx-r107-evidence-run2\\nft-rules.txt",
+        "runx-r107-2073595845-holder:/tmp/rules"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 15,
+      "args": [
+        "docker",
+        "exec",
+        "runx-r107-2073595845-holder",
+        "nft",
+        "-f",
+        "/tmp/rules"
+      ],
+      "exit_code": 1
+    },
+    {
+      "index": 16,
+      "args": [
+        "docker",
+        "rm",
+        "-f",
+        "runx-r107-2073595845-holder"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 17,
+      "args": [
+        "docker",
+        "rm",
+        "-f",
+        "runx-r107-2073595845-target"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 18,
+      "args": [
+        "docker",
+        "network",
+        "rm",
+        "runx-r107-2073595845-net"
+      ],
+      "exit_code": 0
+    }
+  ]
+}

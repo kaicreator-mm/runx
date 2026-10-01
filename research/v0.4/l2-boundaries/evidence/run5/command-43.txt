@@ -1,0 +1,40 @@
+
+STDERR
+#0 building with "runx-r107-d0add19db7-builder" instance using docker-container driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 269B 0.0s done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/alpine@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d
+#2 DONE 0.1s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 53B 0.0s done
+#3 DONE 0.0s
+
+#4 [internal] load build context
+#4 DONE 0.0s
+
+#5 [runtime 1/4] FROM docker.io/library/alpine@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d
+#5 resolve docker.io/library/alpine@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d 0.0s done
+#5 DONE 0.1s
+
+#4 [internal] load build context
+#4 transferring context: 64B done
+#4 DONE 0.0s
+
+#6 [runtime 2/4] COPY included.txt /value.txt
+#6 ERROR: failed to calculate checksum of ref h3lsh9cf3gu4enhkunbiw63uk::y6lckw0jlbq0x8h9at5ge2cv4: "/included.txt": not found
+------
+ > [runtime 2/4] COPY included.txt /value.txt:
+------
+Dockerfile:3
+--------------------
+   1 |     FROM alpine@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d AS runtime
+   2 |     ARG WORD
+   3 | >>> COPY included.txt /value.txt
+   4 |     COPY . /context
+   5 |     RUN printf "%s" "$WORD" > /word.txt
+--------------------
+ERROR: failed to build: failed to solve: failed to compute cache key: failed to calculate checksum of ref h3lsh9cf3gu4enhkunbiw63uk::y6lckw0jlbq0x8h9at5ge2cv4: "/included.txt": not found

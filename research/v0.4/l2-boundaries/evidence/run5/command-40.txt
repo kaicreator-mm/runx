@@ -1,0 +1,18 @@
+runx-r107-d0add19db7-registry:5000/runx-r107@sha256:4aff3a04de8987787aa1905d7f84f34ac18e9d4d951204b15b0e92e651739ea1: Pulling from runx-r107
+2db665d5a6f2: Pulling fs layer
+07d1bd36b2f7: Pulling fs layer
+897d797d2723: Pulling fs layer
+ba44e6ba1ade: Pulling fs layer
+07d1bd36b2f7: Download complete
+2db665d5a6f2: Download complete
+897d797d2723: Download complete
+ba44e6ba1ade: Download complete
+897d797d2723: Pull complete
+07d1bd36b2f7: Pull complete
+ba44e6ba1ade: Pull complete
+2db665d5a6f2: Pull complete
+Digest: sha256:4aff3a04de8987787aa1905d7f84f34ac18e9d4d951204b15b0e92e651739ea1
+Status: Downloaded newer image for runx-r107-d0add19db7-registry:5000/runx-r107@sha256:4aff3a04de8987787aa1905d7f84f34ac18e9d4d951204b15b0e92e651739ea1
+runx-r107-d0add19db7-registry:5000/runx-r107@sha256:4aff3a04de8987787aa1905d7f84f34ac18e9d4d951204b15b0e92e651739ea1
+
+STDERR

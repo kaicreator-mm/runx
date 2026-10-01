@@ -1,0 +1,39 @@
+[
+  {
+    "Id": "8ea9e208acb2721ffccae0d5d3bea4ec8d263ea4365ef2ee15913b4ac5afa1f0",
+    "Image": "sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373",
+    "Name": "/runx-r107-e1dd7dd219-registry",
+    "NetworkSettings": {
+      "SandboxID": "d59f351da537920ba86f5271426d2f025687f1b2c786be9898fb93af2242da8c",
+      "SandboxKey": "/var/run/docker/netns/d59f351da537",
+      "Ports": {
+        "5000/tcp": [
+          {
+            "HostIp": "127.0.0.1",
+            "HostPort": "45965"
+          }
+        ]
+      },
+      "Networks": {
+        "bridge": {
+          "IPAMConfig": null,
+          "Links": null,
+          "Aliases": null,
+          "DriverOpts": null,
+          "GwPriority": 0,
+          "NetworkID": "12aedbdd6d85920c5c1de1ef9cd1ed48170f2c8fa6486d3d66ae648e950922bc",
+          "EndpointID": "473788d392a2bf283fd433d70b9e24bd4d0d793b422ec1f40909e543bb025d9a",
+          "Gateway": "172.17.0.1",
+          "IPAddress": "172.17.0.5",
+          "MacAddress": "ce:64:4e:72:b7:72",
+          "IPPrefixLen": 16,
+          "IPv6Gateway": "",
+          "GlobalIPv6Address": "",
+          "GlobalIPv6PrefixLen": 0,
+          "DNSNames": null
+        }
+      }
+    }
+  }
+]
+STDERR

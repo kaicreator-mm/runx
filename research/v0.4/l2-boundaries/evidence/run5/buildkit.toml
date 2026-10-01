@@ -1,0 +1,3 @@
+[registry."runx-r107-d0add19db7-registry:5000"]
+  http = true
+  insecure = true

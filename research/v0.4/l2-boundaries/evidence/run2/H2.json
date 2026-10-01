@@ -1,0 +1,50 @@
+{
+  "hypothesis": "H2",
+  "status": "PASS",
+  "checks": [
+    "replacement-manifest-fidelity",
+    "executable-mode",
+    "regular-file-bytes",
+    "outside-link-opaque-not-copied",
+    "outside-sentinel-preserved",
+    "corrupt-archive",
+    "wrong-membership",
+    "fifo-fails-save-no-silent-omission",
+    "parent-traversal",
+    "absolute-path",
+    "symlink-ancestor-write",
+    "duplicate-path"
+  ],
+  "archive_sha256": "69b92af3cbb94b561755f7ba107753b27837f17263c0c9830739e9f6b973795e",
+  "manifest": [
+    {
+      "path": "data",
+      "kind": "file",
+      "mode": 416,
+      "sha256": "76fe3925c7167317f2df68454339f5ec3650e4062178b4f2be219b105a507907"
+    },
+    {
+      "path": "empty",
+      "kind": "dir",
+      "mode": 493
+    },
+    {
+      "path": "link",
+      "kind": "link",
+      "target": "data"
+    },
+    {
+      "path": "outside-link",
+      "kind": "link",
+      "target": "/tmp/runx-r107-dh6rcdps/outside"
+    },
+    {
+      "path": "tool",
+      "kind": "file",
+      "mode": 489,
+      "sha256": "3a8195dfd5623f5968b82ba8c7a94030670712a76851da142d7ecc502cf65a81"
+    }
+  ],
+  "python": "3.12.14 (main, Sep 19 2026, 01:04:57) [GCC 14.2.0]",
+  "kernel": "6.18.40.1-microsoft-standard-WSL2"
+}

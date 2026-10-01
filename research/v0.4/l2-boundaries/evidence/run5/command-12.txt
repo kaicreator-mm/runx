@@ -1,0 +1,35 @@
+[
+  {
+    "Id": "c77af01622485197164c3590d8bc0c961b9b0d68f22b62145997da16f2e01ce8",
+    "Image": "sha256:2f17fc044b579bab302c2e8054d3a686e2cb9a83de48e70534b94cd8ebbe06a9",
+    "Name": "/runx-r107-d0add19db7-target",
+    "NetworkSettings": {
+      "SandboxID": "d7d1ec56c0681e5b35253cf6bf7a8f0241112ea1169e9d0b3b1682b5f9a6b671",
+      "SandboxKey": "/var/run/docker/netns/d7d1ec56c068",
+      "Ports": {},
+      "Networks": {
+        "runx-r107-d0add19db7-net": {
+          "IPAMConfig": null,
+          "Links": null,
+          "Aliases": null,
+          "DriverOpts": null,
+          "GwPriority": 0,
+          "NetworkID": "e518cc6081eb8d5701e6aeb11df292f4fda5c1175b5204f38905125fe435689c",
+          "EndpointID": "8c66c7488c7d4a6d06edfa03176dd5bb356732399099961006bf5ce02ce026c8",
+          "Gateway": "",
+          "IPAddress": "172.18.0.2",
+          "MacAddress": "5a:2b:40:9a:2f:45",
+          "IPPrefixLen": 16,
+          "IPv6Gateway": "",
+          "GlobalIPv6Address": "",
+          "GlobalIPv6PrefixLen": 0,
+          "DNSNames": [
+            "runx-r107-d0add19db7-target",
+            "c77af0162248"
+          ]
+        }
+      }
+    }
+  }
+]
+STDERR

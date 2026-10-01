@@ -1,0 +1,11 @@
+[
+  {
+    "Id": "sha256:20833bba9ea234cae98e2803416db8f18c7549b50fc3f5c9fdd29ef350bfcdbb",
+    "RepoDigests": [
+      "ecf-n002-worker@sha256:20833bba9ea234cae98e2803416db8f18c7549b50fc3f5c9fdd29ef350bfcdbb"
+    ],
+    "Architecture": "amd64",
+    "Os": "linux"
+  }
+]
+STDERR

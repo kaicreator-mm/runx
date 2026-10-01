@@ -1,0 +1,46 @@
+
+STDERR
+#0 building with "runx-r107-d0add19db7-builder" instance using docker-container driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 269B 0.0s done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/alpine@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d
+#2 DONE 0.1s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 53B 0.0s done
+#3 DONE 0.0s
+
+#4 [internal] load build context
+#4 DONE 0.0s
+
+#5 [runtime 1/4] FROM docker.io/library/alpine@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d
+#5 resolve docker.io/library/alpine@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d 0.0s done
+#5 DONE 0.0s
+
+#4 [internal] load build context
+#4 transferring context: 95B done
+#4 DONE 0.0s
+
+#6 [runtime 2/4] COPY included.txt /value.txt
+#6 CACHED
+
+#7 [runtime 3/4] COPY . /context
+#7 CACHED
+
+#8 [runtime 4/4] RUN printf "%s" "beta" > /word.txt
+#8 DONE 0.2s
+
+#9 exporting to image
+#9 exporting layers
+#9 exporting layers 0.2s done
+#9 exporting manifest sha256:f0c5c159ca3974cf011288d0488ce8ae8957a01cc76751724f164fec7bf6dbde 0.1s done
+#9 exporting config sha256:03b08c6e817e86b19be4d7d9a26492c90ca2757915d7d7e1fb27f3cfb3739e1c 0.0s done
+#9 pushing layers 0.1s done
+#9 pushing manifest for runx-r107-d0add19db7-registry:5000/runx-r107:beta@sha256:f0c5c159ca3974cf011288d0488ce8ae8957a01cc76751724f164fec7bf6dbde 0.0s done
+#9 DONE 0.5s
+
+#10 resolving provenance for metadata file
+#10 DONE 0.0s

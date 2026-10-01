@@ -1,0 +1,59 @@
+
+STDERR
+#0 building with "runx-r107-d0add19db7-builder" instance using docker-container driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile:
+#1 transferring dockerfile: 269B 0.0s done
+#1 DONE 0.2s
+
+#2 [internal] load metadata for docker.io/library/alpine@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d
+#2 DONE 3.2s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 53B 0.0s done
+#3 DONE 0.1s
+
+#4 [internal] load build context
+#4 DONE 0.0s
+
+#5 [runtime 1/4] FROM docker.io/library/alpine@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d
+#5 resolve docker.io/library/alpine@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d 0.1s done
+#5 DONE 0.1s
+
+#4 [internal] load build context
+#4 transferring context: 373B 0.0s done
+#4 DONE 0.2s
+
+#5 [runtime 1/4] FROM docker.io/library/alpine@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d
+#5 sha256:897d797d2723cf0e318402f4d6f37d51b011517e5cf09246b22155f0fa90dc81 0B / 3.65MB 0.2s
+#5 sha256:897d797d2723cf0e318402f4d6f37d51b011517e5cf09246b22155f0fa90dc81 1.05MB / 3.65MB 0.8s
+#5 sha256:897d797d2723cf0e318402f4d6f37d51b011517e5cf09246b22155f0fa90dc81 2.10MB / 3.65MB 0.9s
+#5 sha256:897d797d2723cf0e318402f4d6f37d51b011517e5cf09246b22155f0fa90dc81 3.15MB / 3.65MB 1.2s
+#5 sha256:897d797d2723cf0e318402f4d6f37d51b011517e5cf09246b22155f0fa90dc81 3.65MB / 3.65MB 1.3s done
+#5 extracting sha256:897d797d2723cf0e318402f4d6f37d51b011517e5cf09246b22155f0fa90dc81
+#5 extracting sha256:897d797d2723cf0e318402f4d6f37d51b011517e5cf09246b22155f0fa90dc81 0.3s done
+#5 DONE 1.8s
+
+#6 [runtime 2/4] COPY included.txt /value.txt
+#6 DONE 0.1s
+
+#7 [runtime 3/4] COPY . /context
+#7 DONE 0.1s
+
+#8 [runtime 4/4] RUN printf "%s" "alpha" > /word.txt
+#8 DONE 0.3s
+
+#9 exporting to image
+#9 exporting layers
+#9 exporting layers 0.6s done
+#9 exporting manifest sha256:4aff3a04de8987787aa1905d7f84f34ac18e9d4d951204b15b0e92e651739ea1 0.0s done
+#9 exporting config sha256:2ccec992e55f95150048cc8bafb8e178a725692c6fcd0f76a61bbf6b3d501122 0.0s done
+#9 pushing layers
+#9 pushing layers 0.2s done
+#9 pushing manifest for runx-r107-d0add19db7-registry:5000/runx-r107:alpha@sha256:4aff3a04de8987787aa1905d7f84f34ac18e9d4d951204b15b0e92e651739ea1
+#9 pushing manifest for runx-r107-d0add19db7-registry:5000/runx-r107:alpha@sha256:4aff3a04de8987787aa1905d7f84f34ac18e9d4d951204b15b0e92e651739ea1 0.1s done
+#9 DONE 0.9s
+
+#10 resolving provenance for metadata file
+#10 DONE 0.0s
