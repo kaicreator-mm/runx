@@ -472,22 +472,18 @@ cmd_monitor() {
         if [ "$bytes" = "ERR" ]; then
           # P1-4: an unreadable/unparseable meter is NEVER "zero traffic" —
           # the job fails closed immediately (cut + failed + de-activated).
-          # Exception: a namespace that no longer exists is a teardown race
-          # (the path is already gone by definition) — deactivate silently.
-          # `ip netns list` prints "(id: N)" only when an nsid is assigned —
-          # match the NAME exactly, never a trailing-space pattern — and
-          # RETRY briefly: the bind-mount cleanup right after a failed
-          # `ip netns exec` can transiently hide the entry.
-          local gone=1 k
-          for k in 1 2 3; do
-            if ip netns list 2>/dev/null | cut -d" " -f1 | grep -qx "$ns"; then gone=0; break; fi
-            sleep 0.05
-          done
-          if [ "$gone" = "0" ]; then
+          # Race discrimination is MOUNT-INDEPENDENT: concurrent ip-netns-exec
+          # churn fragments /var/run/netns visibility across exec sessions,
+          # so `ip netns list` cannot be trusted here. A READY binding means
+          # the job is still tracked and live => unconditional fail-close; a
+          # binding already stale/missing means teardown won the race.
+          local bst_now=missing
+          [ -f "$RUN/bindings/$job.json" ] && bst_now=$(jqr '.status // missing' "$RUN/bindings/$job.json")
+          if [ "$bst_now" = "ready" ]; then
           __fail_close "$job" "$ns" "$vh" meter-failure "nft counter read failed or unparseable"
           else
           rm -f "$RUN/active/$job.meta"
-          log "monitor $job: namespace gone (teardown race) — deactivated without fail-close; netns list now: [$(ip netns list 2>/dev/null | head -6 | tr '\n' ';')]"
+          log "monitor $job: binding $bst_now with unreadable meter (teardown race) — deactivated without fail-close"
           fi
         continue
       fi
