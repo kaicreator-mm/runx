@@ -480,7 +480,7 @@ cmd_monitor() {
           __fail_close "$job" "$ns" "$vh" meter-failure "nft counter read failed or unparseable"
         else
           rm -f "$RUN/active/$job.meta"
-          log "monitor $job: namespace gone (teardown race) — deactivated without fail-close"
+          log "monitor $job: namespace gone (teardown race) — deactivated without fail-close; netns list now: [$(ip netns list 2>/dev/null | head -6 | tr '\n' ';')]"
         fi
         continue
       fi

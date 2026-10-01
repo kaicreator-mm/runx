@@ -200,9 +200,9 @@ const SCENARIOS: Scenario[] = [
   {
     job: "p-burst",
     seq: 20,
-    spec: { egress_class: "internet", max_mbps: 64, max_external_bytes: "64MiB", budget_action: "deny" },
+    spec: { egress_class: "internet", max_mbps: 16, max_external_bytes: "64MiB", budget_action: "deny" },
     mode: "gate",
-    purpose: "P1-R2-1b burst-mutation negative (widened rate-cap burst fails readback) + P1-R2-3 established-flow saturation: a sustained ESTABLISHED download cannot exceed the declared max_mbps (over-rate drops at the rate-cap rule before the established accept); the 64MiB budget stays above the 32MiB transfer so only the rate cap is exercised",
+    purpose: "P1-R2-1b burst-mutation negative (widened rate-cap burst fails readback) + P1-R2-3 established-flow saturation: the declared 2 MiB/s cap sits FAR BELOW this topology's natural ~7 MiB/s proxy throughput, so a sustained ESTABLISHED download necessarily drives over-rate drops at the rate-cap rule before the established accept; the 64MiB budget stays above the 32MiB transfer so only the rate cap is exercised",
   },
   {
     job: "p-multiproxy",

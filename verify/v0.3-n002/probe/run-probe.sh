@@ -370,27 +370,33 @@ w "cat /run/ecf/bindings/p-tamper.json" > "$RAW/binding-p-tamper-final.json"
 
 # P10/P1-R2-3 — declared max_mbps holds on an ESTABLISHED flow (no fallthrough)
 # ------------------------------------------------------------------------------
-# The 32 MiB download runs on ONE established connection. Without the rate-cap
-# drop ahead of the established accept, an over-rate packet would fall through
-# the (removed) rate-limited allow into the later ct-established accept and
-# run at line speed. With the fix, the transfer is kernel-capped and the
-# rate-cap rule's drop counter demonstrably increments mid-flow.
+# The 32 MiB download runs on ONE established connection. The declared cap
+# (16 mbps = 2 MiB/s) sits far BELOW this topology's natural proxy throughput
+# (~7 MiB/s), so the flow necessarily exceeds rate+burst: without the rate-cap
+# drop ahead of the established accept, every over-rate packet would fall
+# through the removed rate-limited allow into the later ct-established accept
+# and finish at natural speed. With the fix, the kernel drops over-rate
+# packets mid-flow (drop counter > 0) and the transfer is pinned at the cap.
 ratecap_drops() { # job -> packets dropped by the rate-cap rules (both dirs)
   w "ip netns exec \$(jq -r '.addr.netns' /dist/$1/gate.json) nft -j list ruleset | \
      jq -c '{packets: ([.nftables[]? | select(.rule?) | .rule | select(.comment==\"ecf:deny:rate-cap\") | .expr[]? | .counter.packets // 0] | add // 0), bytes: ([.nftables[]? | select(.rule?) | .rule | select(.comment==\"ecf:deny:rate-cap\") | .expr[]? | .counter.bytes // 0] | add // 0)}'"
 }
 sat0=$(ratecap_drops p-burst); t0=$(date +%s%3N)
-sat_http=$(wprobe p-burst "http://registry.example-test/blob32m.bin")
+sat_http=$(docker exec "$WORKER" bash -c "
+    ns=\$(jq -r '.addr.netns' /dist/p-burst/gate.json)
+    px=\$(jq -r '.addr.proxyEnv // empty' /dist/p-burst/gate.json)
+    if [ -n \"\$px\" ]; then export http_proxy=\"\$px\" https_proxy=\"\$px\"; fi
+    ip netns exec \"\$ns\" curl -sS -o /dev/null -w '%{http_code}|%{errormsg}' --max-time 60 'http://registry.example-test/blob32m.bin' 2>/dev/null" || true)
 t1=$(date +%s%3N); sat1=$(ratecap_drops p-burst)
 sat_ms=$(( t1 - t0 ))
-# 64 mbps = 8 MiB/s cap, burst 2x rate => 32 MiB needs >= (32-16)/8 = ~2.0s;
-# unthrottled local path completes in well under 1s. Dropped-over-rate packets
-# on the established flow are the direct fallthrough negative.
-if [ "$sat_ms" -ge 1800 ] && [ "$sat_ms" -le 30000 ]; then sat_bound=OK; else sat_bound=VIOLATION; fi
+# 32 MiB at the 2 MiB/s cap (+512 KiB burst) needs ~16s; natural speed would
+# finish in ~4.5s. Dropped over-rate packets on the established flow are the
+# direct fallthrough negative.
+if [ "$sat_ms" -ge 12000 ] && [ "$sat_ms" -le 40000 ]; then sat_bound=OK; else sat_bound=VIOLATION; fi
 check N2-P10 "max_mbps_established_flow_kernel_capped" "OK" "$sat_bound"
 sat_drops=$(( $(printf '%s' "$sat1" | sed -n 's/.*"packets":\([0-9]*\).*/\1/p') - $(printf '%s' "$sat0" | sed -n 's/.*"packets":\([0-9]*\).*/\1/p') ))
 check N2-P10 "max_mbps_overrate_packets_dropped_midflow" "1" "$([ "$sat_drops" -ge 1 ] 2>/dev/null && echo 1 || echo 0)"
-ev N2-P10 established-saturation "{\"elapsedMs\":$sat_ms,\"blobBytes\":33554432,\"declaredMaxMbps\":64,\"capBytesPerSec\":8388608,\"http\":\"$(code_of "$sat_http")\",\"dropsBefore\":$sat0,\"dropsAfter\":$sat1,\"bound\":\"elapsed >= 1800ms (cap+burst arithmetic); unthrottled local path finishes <1s\"}"
+ev N2-P10 established-saturation "{\"elapsedMs\":$sat_ms,\"blobBytes\":33554432,\"declaredMaxMbps\":16,\"capBytesPerSec\":2097152,\"http\":\"$(code_of "$sat_http")\",\"dropsBefore\":$sat0,\"dropsAfter\":$sat1,\"bound\":\"elapsed >= 12000ms (cap arithmetic; natural proxy speed ~4.5s) and rate-cap drop counter increments\"}"
 w "ip netns exec \$(jq -r '.addr.netns' /dist/p-burst/gate.json) nft -j list ruleset" > "$RAW/live-p-burst-after-saturation.json"
 
 # P2d2/P1-R2-1a — live RE-HOOKED chain detected (same rules, wrong hook) ------
@@ -419,7 +425,7 @@ check N2-P02 "admission_time_mutation_fails_closed" "failed" "$(w "jq -r .status
 w "cat /run/ecf/admissions/admissions.jsonl | tail -3" > "$RAW/admissions-tail-p-hook.jsonl" 2>/dev/null
 
 # P2d3/P1-R2-1b — live WIDENED rate-cap burst detected --------------------------
-# 64 mbps => rate 8000000 bytes/s, small fixed burst 512 kbytes: widen it.
+# 16 mbps => rate 2000000 bytes/s, small fixed burst 512 kbytes: widen it.
 w "ns=\$(jq -r '.addr.netns' /dist/p-burst/gate.json)
      sed 's/burst 512 kbytes/burst 1024 kbytes/' /dist/p-burst/gate.nft > /tmp/burst-mutated.nft
      ip netns exec \$ns nft delete table inet ecf_job
