@@ -469,19 +469,26 @@ cmd_monitor() {
       maxb=$(jqr '.budget.maxExternalBytes // empty' "$g"); action=$(jqr '.budget.action' "$g"); aid=$(jqr '.budget.actionId' "$g")
       [ -n "$maxb" ] && [ "$maxb" != "null" ] || continue
       local bytes; bytes=$(__external_bytes "$ns")
-      if [ "$bytes" = "ERR" ]; then
-        # P1-4: an unreadable/unparseable meter is NEVER "zero traffic" —
-        # the job fails closed immediately (cut + failed + de-activated).
-        # Exception: a namespace that no longer exists is a teardown race
-        # (the path is already gone by definition) — deactivate silently.
-        # `ip netns list` prints "(id: N)" only when an nsid is assigned —
-        # match the NAME exactly, never a trailing-space pattern.
-        if ip netns list 2>/dev/null | cut -d" " -f1 | grep -qx "$ns"; then
+        if [ "$bytes" = "ERR" ]; then
+          # P1-4: an unreadable/unparseable meter is NEVER "zero traffic" —
+          # the job fails closed immediately (cut + failed + de-activated).
+          # Exception: a namespace that no longer exists is a teardown race
+          # (the path is already gone by definition) — deactivate silently.
+          # `ip netns list` prints "(id: N)" only when an nsid is assigned —
+          # match the NAME exactly, never a trailing-space pattern — and
+          # RETRY briefly: the bind-mount cleanup right after a failed
+          # `ip netns exec` can transiently hide the entry.
+          local gone=1 k
+          for k in 1 2 3; do
+            if ip netns list 2>/dev/null | cut -d" " -f1 | grep -qx "$ns"; then gone=0; break; fi
+            sleep 0.05
+          done
+          if [ "$gone" = "0" ]; then
           __fail_close "$job" "$ns" "$vh" meter-failure "nft counter read failed or unparseable"
-        else
+          else
           rm -f "$RUN/active/$job.meta"
           log "monitor $job: namespace gone (teardown race) — deactivated without fail-close; netns list now: [$(ip netns list 2>/dev/null | head -6 | tr '\n' ';')]"
-        fi
+          fi
         continue
       fi
       if [ "$bytes" -ge "$maxb" ] 2>/dev/null; then
