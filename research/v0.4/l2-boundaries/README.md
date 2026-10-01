@@ -9,7 +9,7 @@ Baseline: `dcfc61b41d4c36f98926cf589b6fa0e47d9ad127` (Frozen Product PRD blob `9
 At the tested source, with Docker Desktop Linux engine, Python on the host and the named images available:
 
 ```powershell
-python research/v0.4/l2-boundaries/probe.py --output <new-absolute-output-directory>
+python research/v0.4/l2-boundaries/probe.py <new-absolute-output-directory>
 ```
 
 The harness starts uniquely named temporary networks, registry, BuildKit and nested Docker daemon. The nested daemon is privileged but has no host filesystem or Docker socket mount and exposes only its own Unix socket. HTTP/insecure-registry configuration belongs only to these private test instances. Normal Docker configuration/default builder is not changed. Cleanup addresses only the resources the probe created; it does not prune caches/images. Use trusted local test capacity.
