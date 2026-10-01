@@ -142,8 +142,11 @@ required and sufficient for beyond-local delivery).
 
 ## Gate results (full run at the final head — see evidence bundle)
 
-Recorded in the evidence bundle `verify/v0.3-int001/evidence/<runid>-win/`
-(identity.md, commands.tsv, raw logs, SHA256SUMS). Builder claim: install
+Recorded in the evidence bundle
+`verify/v0.3-int001/evidence/int001-20261001T114408Z-win/`
+(identity.md, commands.tsv, raw logs, SHA256SUMS; evidence-only commit
+`84bc6f0` on top of the product head `ec303cb`). Builder claim: install
 (frozen lockfile), `pnpm typecheck` (all packages), focused suites
-(node-agent, cli), and the full `pnpm test` are GREEN at the documented head.
-Task-level PASS is not version Release PASS.
+(node-agent + cli), and the full `pnpm test` are GREEN at the documented
+head — exit 0 everywhere, focused 19 files / 176 tests, full 81 files /
+1015 tests. Task-level PASS is not version Release PASS.
