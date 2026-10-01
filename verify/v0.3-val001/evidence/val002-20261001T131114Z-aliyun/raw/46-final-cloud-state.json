@@ -1,0 +1,10 @@
+{
+  "subcommand": "final-state",
+  "at": "2026-10-01T13:29:36.948Z",
+  "val001InstancesRemaining": [],
+  "val001SecurityGroupsRemaining": [],
+  "retainedI001Image": {
+    "imageId": "m-t4ng42o9z10bduq9pptx",
+    "status": "Available"
+  }
+}

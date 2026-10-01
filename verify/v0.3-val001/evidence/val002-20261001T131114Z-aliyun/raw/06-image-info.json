@@ -1,0 +1,11 @@
+{
+  "subcommand": "image-info",
+  "imageId": "m-t4ng42o9z10bduq9pptx",
+  "found": true,
+  "status": "Available",
+  "creationTime": "2026-09-30T14:14:37Z",
+  "osType": null,
+  "architecture": "x86_64",
+  "sizeGb": 5,
+  "isCopied": false
+}
