@@ -1,0 +1,24 @@
+dig: DiG 9.20.24-1ubuntu0.3-Ubuntu
+resolvers: reachable=10.255.255.254 unreachable=192.0.2.53 name=example.com
+
+=== A: OLD readiness pipeline shape (dig +short ... | grep -q .) against UNREACHABLE 192.0.2.53
+A rc=0   (rc=0 here = the E3-1 FALSE PASS: grep judged non-empty failure chatter)
+
+=== B: NEW probe command (pipe-free) against UNREACHABLE 192.0.2.53 — stdout/stderr separated:
+B rc=9 stdout_bytes=82 stdout=[;; communications error to 192.0.2.53#53: timed out
+;; no servers could be reached]
+B stderr=[]
+
+=== C: NEW probe command (pipe-free) against REAL resolver 10.255.255.254:
+C rc=0 stdout_bytes=28 stdout=[104.20.23.154
+172.66.147.243]
+C stderr=[]
+
+=== D: judge A/B/C feeds with the EXACT gate parse (packages/network/src/gate-runtime.ts):
+A old-pipeline rc=0 (false-pass shape; new probe runs dig pipe-free and reads its own rc)
+B unreachable  -> {"result":"FAIL","answers":[]}
+C real         -> {"result":"PASS","answers":["104.20.23.154","172.66.147.243"]}
+
+=== E: expectA positive check against real answer (first real A of example.com vs itself):
+expectA candidate: 104.20.23.154
+C with expectA=104.20.23.154 -> {"result":"PASS","answers":["104.20.23.154","172.66.147.243"]}

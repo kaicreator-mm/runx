@@ -1,0 +1,4 @@
+
+> @ecf/network@0.1.0 typecheck C:\Dev\xCode\runx-n002e3-wt\packages\network
+> tsc --noEmit -p tsconfig.json
+
