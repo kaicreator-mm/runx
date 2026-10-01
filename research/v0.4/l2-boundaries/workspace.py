@@ -60,13 +60,13 @@ def restore(payload, digest, manifest, destination, expected_env, actual_env):
             if m.isfile():
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_bytes(t.extractfile(m).read())
-                p.chmod(m.mode & 0o777)
+                p.chmod(m.mode & 0o7777)
         for m in members:
             if m.issym():
                 (destination / m.name).symlink_to(m.linkname)
         # Directory modes last: read-only parents must not break staging writes.
         for m in reversed(members):
-            if m.isdir(): (destination / m.name).chmod(m.mode & 0o777)
+            if m.isdir(): (destination / m.name).chmod(m.mode & 0o7777)
     if describe(destination) != manifest:
         raise ValueError("MANIFEST_MISMATCH")
 
