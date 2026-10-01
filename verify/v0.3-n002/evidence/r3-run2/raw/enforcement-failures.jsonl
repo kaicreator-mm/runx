@@ -1,0 +1,7 @@
+{"at":"2026-10-01T05:26:32Z","job":"p-tamper","reason":"verify-failure","detail":"live ruleset != exact compiled readback (chain attachment/rule drift) or stale heartbeat; see verify-p-tamper.diff","method":"deleted","attempts":1}
+{"at":"2026-10-01T05:26:56Z","job":"p-hook","reason":"verify-failure","detail":"live ruleset != exact compiled readback (chain attachment/rule drift) or stale heartbeat; see verify-p-hook.diff","method":"deleted","attempts":1}
+{"at":"2026-10-01T05:27:01Z","job":"p-hook","reason":"admission-live-mismatch","detail":"admission-time readback failed (chain attachment or rule drift)","method":"deleted","attempts":1}
+{"at":"2026-10-01T05:27:05Z","job":"p-burst","reason":"verify-failure","detail":"live ruleset != exact compiled readback (chain attachment/rule drift) or stale heartbeat; see verify-p-burst.diff","method":"deleted","attempts":1}
+{"at":"2026-10-01T05:27:33Z","job":"p-multiproxy2","reason":"action-install-failure","detail":"budget rule install failed for actionId 3271c817e2b12665 (output 172.28.9.222:2322)","method":"deleted","attempts":1}
+{"at":"2026-10-01T05:30:38Z","job":"p-meter","reason":"meter-failure","detail":"nft counter read failed or unparseable","method":"deleted","attempts":1}
+{"at":"2026-10-01T05:31:17Z","job":"p-instfail","reason":"action-install-failure","detail":"budget rule install failed for actionId 5385349d8559b077 (output 172.28.9.115:13115)","method":"deleted","attempts":1}

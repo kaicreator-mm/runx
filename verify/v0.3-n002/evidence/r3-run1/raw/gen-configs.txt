@@ -1,0 +1,1 @@
+wrote 24 scenario configs to C:\Dev\xCode\runx-n002\verify\v0.3-n002\dist
