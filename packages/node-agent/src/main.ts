@@ -37,6 +37,7 @@ import { JobRunner } from "./runner.ts";
 import { LocalReaper } from "./reaper.ts";
 import { AgentLoop } from "./agent.ts";
 import { ProductionGateBoundary } from "./gate.ts";
+import { HostNetworkProvisioner, ProvisionedGateBoundary } from "./host-provision.ts";
 
 // ---------------------------------------------------------------------------
 // Dependency-free local storage adapter (dev/MVP). Implements StorageBackend
@@ -158,11 +159,31 @@ export async function main(
   // netns (fail-closed). On a host without ip/nft (e.g. a dev workstation)
   // prepare() fails at the executor and every job is refused — the honest
   // fail-closed direction; gated workers are Linux (R001-class).
-  const gate = new ProductionGateBoundary(
-    new GateRuntime({
-      executor: new HostCommandExecutor(),
-      heartbeatPath: "/run/ecf/heartbeat",
-    }),
+  //
+  // INT001 E3-2 convergence: the host MUST also be provisioned for
+  // beyond-local delivery (net.ipv4.ip_forward=1 + MASQUERADE for the
+  // 10.221.0.0/16 job prefix — the E3-registry-recorded bare-image gap).
+  // Convergence happens HERE, before the loop ever registers, and is
+  // re-converged before every gate prepare (ProvisionedGateBoundary); an
+  // unprovisionable host is a fatal, clear error — the agent never accepts
+  // gate-dependent work (fail-closed, INT-U2/INT-X1; no opt-out by design).
+  const provisioner = new HostNetworkProvisioner(new HostCommandExecutor());
+  const provisioned = await provisioner.ensureProvisioned();
+  if (!provisioned.converged) {
+    throw new EcfError(
+      "validation",
+      `host network provisioning failed (${provisioned.detail}) — refusing to run a gated worker on this host (fail-closed); ` +
+        `converge the host state (sysctl net.ipv4.ip_forward=1, nft MASQUERADE for the 10.221.0.0/16 job prefix) and restart the agent`,
+    );
+  }
+  const gate = new ProvisionedGateBoundary(
+    new ProductionGateBoundary(
+      new GateRuntime({
+        executor: new HostCommandExecutor(),
+        heartbeatPath: "/run/ecf/heartbeat",
+      }),
+    ),
+    provisioner,
   );
   const runner = new JobRunner(client, runtime, storage, accountant, config, { gate });
   const reaper = new LocalReaper({
