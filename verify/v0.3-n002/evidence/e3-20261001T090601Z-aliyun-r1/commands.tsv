@@ -1,0 +1,30 @@
+# N002 E3 run1 commands — executed from e3-aliyun-driver.cjs / ssh as recorded.
+# Format: ord	UTC-time	tool	command-summary	evidence-file
+1	2026-10-01T09:07Z	node	node e3-aliyun-driver.cjs image-info	raw/01-image-info.json
+2	2026-10-01T09:08Z	node	node e3-aliyun-driver.cjs oss-check (signed ranged GET bytes=0-0; body discarded)	raw/02-oss-check.json
+3	2026-10-01T09:06Z	node	node e3-preflight.mjs (local, exact bundle layout, Windows node 26)	raw/03-preflight.log
+4	2026-10-01T09:15Z	node	node e3-aliyun-driver.cjs sg-create e3-n002-20261001T090601Z-r1	raw/04-sg-create.json
+5	2026-10-01T09:15Z	node	node e3-aliyun-driver.cjs run sg-t4niylld5mqvn8z6f3sp … userdata=e3-userdata.sh	raw/05-runinstances.json
+6	2026-10-01T09:16Z	node	node e3-aliyun-driver.cjs wait-running i-t4n1t8qmkvgc6ip8joad	raw/06-wait-running.json
+7	2026-10-01T09:16Z	node	node e3-aliyun-driver.cjs attr i-t4n1t8qmkvgc6ip8joad (primary provider record)	raw/07-instance-attr.json
+8	2026-10-01T09:16Z	node	node e3-aliyun-driver.cjs sg-rules sg-t4niylld5mqvn8z6f3sp	raw/08-sg-rules.json
+9	2026-10-01T09:17Z	ssh	first guest env capture (uname/alpine-release/node -v/resolv.conf)	raw/10-guest-env.log
+10	2026-10-01T09:18Z	ssh	apk add --no-cache nftables iproute2 bind-tools	raw/11-apk-install-primary.log
+11	2026-10-01T09:19Z	ssh	toolchain selftest (nft -j, dig, ip netns add/del)	raw/12-toolchain-selftest.log
+12	2026-10-01T09:17Z	scp	/tmp/e3-n002/e3-bundle.tgz → /tmp (extracted to /opt/e3 + @ecf symlink)	raw/13-bundle-preflight.log
+13	2026-10-01T09:17Z	ssh	node e3-preflight.mjs (on-instance preflight)	raw/13-bundle-preflight.log
+14	2026-10-01T09:21Z	ssh	node e3-smoke.mjs (500ms budget) → admission FAIL-CLOSED (E3-3)	raw/20-e3-smoke.log
+15	2026-10-01T09:23Z	ssh	node e3-smoke.mjs (ledger diagnostic) → readiness ledger captured	raw/22-e3-smoke-diagnostic.log
+16	2026-10-01T09:24Z	ssh	probe latency script (host netns: dig 0.02s, node 0.03s)	raw/21-probe-latency.log
+17	2026-10-01T09:25Z	ssh	netns latency script (in-netns dig 2.02s; node fast)	raw/23-netns-latency.log
+18	2026-10-01T09:26Z	ssh	node e3-smoke.mjs (real-answer DNS probe) → 20/21, DNS FAIL	raw/24-e3-smoke-run1.log
+19	2026-10-01T09:30Z	ssh	dig/node DNS latency in fresh netns (timeout; no reply path)	raw/25-dns-latency.log
+20	2026-10-01T09:32Z	ssh	dig stdout/stderr separation → E3-1 false-pass proof	raw/26-dns-verbose.log
+21	2026-10-01T09:33Z	ssh	NAT diagnostic: ip_forward=0 pre-state; ecf_nat MASQUERADE; DNS still ETIMEOUT (forwarding off)	raw/27-nat-diagnostic.log
+22	2026-10-01T09:34Z	ssh	PROVISION host network: sysctl ip_forward=1 + ecf_nat masquerade 10.221/16	raw/28-host-network-provisioning.log
+23	2026-10-01T09:35Z	ssh	node e3-smoke.mjs FINAL → 22/22 PASS (policy_revision ad71de93678e1713…)	raw/29-e3-smoke-run1-final.log
+24	2026-10-01T09:39Z	ssh	drop attribution: raw dgram EPERM under policy-drop output chain	raw/30-dns-drop-attribution.log
+25	2026-10-01T09:43Z	node	node e3-aliyun-driver.cjs terminate i-t4n1t8qmkvgc6ip8joad → RELEASED	raw/31-terminate-r1.json
+26	2026-10-01T09:44Z	node	node e3-aliyun-driver.cjs final-state (0 instances, 0 E3 SGs, image Available)	raw/46-final-cloud-state.json
+27	2026-10-01T09:44Z	node	node e3-aliyun-driver.cjs image-info (retained image re-check)	raw/47-retained-image-after.json
+# SG deletion for run1 (sg-t4niylld5mqvn8z6f3sp) executed after run2 teardown: ../e3-20261001T090601Z-aliyun-r2/raw/44-sg-delete-r1.json

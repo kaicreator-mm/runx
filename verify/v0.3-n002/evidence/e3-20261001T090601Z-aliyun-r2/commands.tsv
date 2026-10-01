@@ -1,0 +1,20 @@
+# N002 E3 run2 commands — executed from e3-aliyun-driver.cjs / ssh as recorded.
+# Format: ord	UTC-time	tool	command-summary	evidence-file
+1	2026-10-01T09:40Z	node	node e3-aliyun-driver.cjs sg-create e3-n002-20261001T090601Z-r2	raw/31-sg-create.json
+2	2026-10-01T09:40Z	node	node e3-aliyun-driver.cjs run sg-t4n0or231opfr210unrc … userdata=e3-userdata.sh	raw/32-runinstances.json
+3	2026-10-01T09:41Z	node	node e3-aliyun-driver.cjs wait-running i-t4n9ju2hnhqv5dse0wwb	raw/33-wait-running.json
+4	2026-10-01T09:41Z	node	node e3-aliyun-driver.cjs attr i-t4n9ju2hnhqv5dse0wwb (primary provider record)	raw/34-instance-attr.json
+5	2026-10-01T09:41Z	node	node e3-aliyun-driver.cjs wait-ssh 43.106.25.238 → TIMEOUT (WRONG IP, superseded)	raw/35-wait-ssh.json
+6	2026-10-01T09:42Z	node	node e3-aliyun-driver.cjs wait-ssh 43.98.80.89 → open	raw/35-wait-ssh.json (overwritten by successful run)
+7	2026-10-01T09:42Z	ssh	guest env capture (kernel/alpine/node/resolvers)	raw/36-guest-env.log
+8	2026-10-01T09:42Z	ssh	apk add --no-cache nftables iproute2 bind-tools	raw/37-apk-install.log
+9	2026-10-01T09:43Z	ssh	toolchain selftest (nft -j, dig, netns)	raw/38-toolchain-selftest.log
+10	2026-10-01T09:43Z	scp+ssh	bundle tarball → /opt/e3 + @ecf symlink; node e3-preflight.mjs → PASS	raw/39-bundle-preflight.log
+11	2026-10-01T09:43Z	ssh	PROVISION host network: ip_forward=1 + ecf_nat masquerade 10.221/16	raw/40-host-network-provisioning.log
+12	2026-10-01T09:44Z	ssh	node e3-smoke.mjs (STALE harness bytes from tarball, 500ms budget) → 21/21 PASS, rev b396f7b7d05459dd…	raw/41-e3-smoke-run2.log
+13	2026-10-01T09:47Z	scp	current e3-smoke.mjs (byte-identical to run 1 final) → /opt/e3/raw/42 re-run → 22/22 PASS, rev 910d8412af9d4a1c…	raw/42-e3-smoke-run2-final.log
+14	2026-10-01T09:49Z	node	node e3-aliyun-driver.cjs terminate i-t4n9ju2hnhqv5dse0wwb → RELEASED	raw/43-terminate-r2.json
+15	2026-10-01T09:49Z	node	node e3-aliyun-driver.cjs sg-delete sg-t4niylld5mqvn8z6f3sp (run1 SG)	raw/44-sg-delete-r1.json
+16	2026-10-01T09:49Z	node	node e3-aliyun-driver.cjs sg-delete sg-t4n0or231opfr210unrc (run2 SG)	raw/45-sg-delete-r2.json
+17	2026-10-01T09:44Z	node	node e3-aliyun-driver.cjs final-state (0 E3 instances, 0 E3 SGs, I001 image Available)	raw/46-final-cloud-state.json
+18	2026-10-01T09:44Z	node	node e3-aliyun-driver.cjs image-info (retained image re-check)	raw/47-retained-image-after.json
