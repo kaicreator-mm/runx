@@ -1,9 +1,9 @@
 # runx v0.4 — L2 Architecture Evidence
 
-Status: **L2 CANDIDATE / CONTROLLER ADOPTION PENDING**  
-Authority work item: #106  
-Integration target: `version/v0.4.0`  
-Author: `codex:runx-l2-106`, session `runx-106-20261002-l2-evidence`  
+Status: **L2 CANDIDATE / CONTROLLER ADOPTION PENDING**
+Authority work item: #106
+Integration target: `version/v0.4.0`
+Author: `codex:runx-l2-106`, session `runx-106-20261002-l2-evidence`
 Date: 2026-10-02
 
 This is architecture evidence and a concrete proposed architecture, not production implementation, a Task DAG, an independent L2 review, or Release PASS. The Product Controller must explicitly adopt/freeze this checkpoint before Task DAG creation. The author previously reviewed the Product; it does not independently review its own architecture.
