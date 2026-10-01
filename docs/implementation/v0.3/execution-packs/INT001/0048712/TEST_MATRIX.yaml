@@ -1,0 +1,18 @@
+deterministic:
+  - id: INT-U1
+    what: host network provisioning is idempotent and convergent (sysctl ip_forward + MASQUERADE for 10.221/16) via the authoritative worker bootstrap path, with tests proving double-apply safety and detection
+    where: packages/node-agent or the I001 injection seam package tests (new)
+  - id: INT-U2
+    what: a worker WITHOUT provisioning refuses gate-dependent work fail-closed (or provisioning runs before gate acceptance) — no bypass
+    where: packages/node-agent tests (new/extend)
+  - id: INT-U3
+    what: startup/restart Critical Journeys — CP single-active start, admin bootstrap against restarted CP, node-agent assignment acquisition with gate intent, full stop/restart cycle — green locally
+    where: packages/*/test integration fixtures (new)
+  - id: INT-U4
+    what: configuration consistency — one authoritative config path per concern (no duplicate keys/owners); migration/startup ordering coherent and forward-safe
+    where: config/migration consistency tests (new)
+  - id: INT-U5
+    what: full repository regression — typecheck + pnpm test green on the stable candidate
+real_environment:
+  - id: INT-E3R
+    what: repeated real R001-class on real Aliyun stays PASSED on the converged candidate (re-use the e3 harness pattern) — REQUIRED if any gate-path byte changed; else record unchanged and defer to VAL001

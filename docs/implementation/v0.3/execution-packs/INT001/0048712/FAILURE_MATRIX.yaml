@@ -1,0 +1,15 @@
+- id: INT-X1
+  failure: worker host lacks ip_forward/MASQUERADE provisioning
+  required: gate-dependent work refused fail-closed before admission (no silent local-only degradation)
+- id: INT-X2
+  failure: double provisioning (restart, re-registration)
+  required: idempotent — no duplicate MASQUERADE rules, no error
+- id: INT-X3
+  failure: CP restart during active assignments
+  required: D003 single-active semantics hold; bindings recovered; agent reconciles without duplicate enforcement
+- id: INT-X4
+  failure: config conflict / duplicate authority detected
+  required: startup refuses with a clear error (fail-closed), not last-writer-wins
+- id: INT-X5
+  failure: admin bootstrap against unrecoverable CP
+  required: S001 fail-closed semantics preserved (no secret leakage, no bypass)
