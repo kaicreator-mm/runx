@@ -1,0 +1,26 @@
+# N002 production F1 — Failure Matrix (exact base f00e259)
+# Each failure mode must fail CLOSED (job refused/failed/dark) with a test proving it.
+- id: F1-X1
+  failure: gate install/readback fails (rules drift, wrong hook, widened burst)
+  required: assignment Failed before process spawn; binding failed; no partial network path
+- id: F1-X2
+  failure: admission-time live readback mismatch (tampered after install)
+  required: REFUSED_LIVE_RULESET_MISMATCH; job failed-closed (verified dark); binding failed
+- id: F1-X3
+  failure: enforcer/heartbeat stale or missing at admission or mid-run
+  required: refuse at admission; watchdog verified-cut <= declared budget mid-run
+- id: F1-X4
+  failure: byte budget threshold crossing
+  required: per-endpoint bidirectional action, exactly-once, fail-close on install failure
+- id: F1-X5
+  failure: unsupported max_external_cost declared
+  required: refuse BEFORE namespace/veth/process creation (installer + admission)
+- id: F1-X6
+  failure: CP restart / store recovery
+  required: bindings recovered from D003 store; no orphan enforcement; stale epochs refused
+- id: F1-X7
+  failure: agent process death
+  required: independent watchdog fails jobs closed (verified absence or kill-switch block)
+- id: F1-X8
+  failure: reserved env reintroduction attempt at provisioning seam
+  required: admission rejection per #97 (regression stays green)
