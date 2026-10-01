@@ -1,22 +1,23 @@
 # runx / ECF v0.4 — Product Requirements Draft
 
-Status: **DRAFT / AWAITING FRESH INDEPENDENT ADVERSARIAL PRODUCT REVIEW**  
+Status: **DRAFT R2 / AWAITING FRESH INDEPENDENT ADVERSARIAL PRODUCT RE-REVIEW**  
 Version target: `v0.4.0`  
 Integration branch: `version/v0.4.0`  
 Baseline: `v0.3.0` tag → `52428a2fdfac78abd11ed4f70525b49b9f71a49e`  
-v0.3 release candidate lineage: `bd4237ffe68d4059b8aed3b0c2bb4a3702e653dc` / tree `f0edcdb5e52ec6d764ce88a9d1b20a640e15b9ab`  
-Pinned development standard inherited from v0.3: `kaicreator-mm/ai-development-standard v4.0.0@88aa35a6ac6ceec859c7c1d9114828873842c0c5`  
-Date: 2026-10-01
+Pinned development standard: `kaicreator-mm/ai-development-standard v4.0.0@88aa35a6ac6ceec859c7c1d9114828873842c0c5`  
+Product tracker: Issue #103  
+R1 adversarial review: Issue #104 comment `5935821956` — `CHANGES_REQUIRED`, P0:0/P1:4/P2:2  
+Date: 2026-10-02
 
-> This document is a **PRD Draft, not Frozen Product Authority**. It may be amended by the required product-level adversarial review. L2 Architecture Evidence, Task DAG, implementation Task Packs and production code MUST NOT treat this document as frozen until an explicit post-review freeze checkpoint is recorded.
+> This document is a **successor PRD Draft, not Frozen Product Authority**. It repairs the product-level gaps identified by R1. L2 Architecture Evidence, Task DAG, implementation Task Packs and production implementation MUST NOT treat this document as Frozen until a fresh independent successor review returns `PASS_FOR_FREEZE` on the exact successor commit/tree/blob and the Product Controller records the Freeze checkpoint.
 
 ---
 
-## 0. Provenance and baseline
+## 0. Provenance and completed v0.3 baseline
 
-v0.4 starts from the completed v0.3 release baseline, not from the historical `main` branch.
+v0.4 starts from the completed and tagged v0.3 baseline, not from the historical default `main` branch.
 
-v0.3 established and release-qualified the existing Ephemeral Compute Fabric product shape:
+v0.3 release-qualified the existing Ephemeral Compute Fabric shape:
 
 ```text
 Generic Job / Woodpecker
@@ -27,7 +28,7 @@ Generic Job / Woodpecker
         -> Runtime / Storage / Network boundary
 ```
 
-The final v0.3 tag records Release Qualification PASS after the VAL001 defect-found → bounded repair → fresh review → VAL002 re-validation cycle. v0.4 therefore treats the following as existing baseline capabilities rather than new product work:
+v0.4 treats the following as **existing baseline capabilities**, not new Product work:
 
 - Generic Job submission/execution/status/log/artifact flow;
 - fixed-pool-first placement and elastic Aliyun/Tencent capacity;
@@ -39,11 +40,24 @@ The final v0.3 tag records Release Qualification PASS after the VAL001 defect-fo
 - storage/artifact/cache interfaces already present;
 - Woodpecker adapter lane;
 - single-active control-plane persistence/recovery boundary;
-- admin Web UI and machine APIs already present.
+- existing admin Web UI, tenant isolation, viewer/operator/admin roles and machine APIs.
 
-v0.4 is **not** another reliability-hardening release. It is a product-capability release built on the now-qualified v0.3 foundation.
+v0.4 is **not** another reliability-hardening release. It is a Product-capability release built on the qualified v0.3 foundation.
 
-Relevant existing research inputs include runx Issues #13, #19, #20, #21, #22, #23 and #24. Those issues are architecture evidence inputs; they do not automatically expand v0.4 scope.
+Existing research Issues #13, #19, #20, #21, #22, #23 and #24 remain architecture evidence inputs only. They do not automatically expand Product scope.
+
+### 0.1 R1 repair summary
+
+This successor Draft makes the following Product decisions in response to R1:
+
+1. defines one explicit P0 `Workspace Root` saved-state boundary and minimum fidelity;
+2. defines Save eligibility, serialization and current-checkpoint publication ordering;
+3. makes normal `Release` a safe **Save-then-Release** operation and makes successful `Released` imply a valid current checkpoint;
+4. extends v0.3 tenant/RBAC authorization semantics to Environment, Checkpoint, RuntimeRevision/build evidence and their UI/API actions;
+5. adds bounded Job + Environment reuse acceptance for one RuntimeRevision;
+6. defines logical Delete separately from optional/deferred physical GC.
+
+These decisions intentionally avoid adding a generic snapshot platform, dirty-file tracker, background autosave requirement, new IAM system, Service/PaaS scope or advanced GC engine.
 
 ---
 
@@ -51,7 +65,7 @@ Relevant existing research inputs include runx Issues #13, #19, #20, #21, #22, #
 
 ### 1.1 Product Promise
 
-> **A user can provide an existing project/build context containing a Dockerfile, have runx materialize it into an immutable OCI RuntimeRevision, create a persistent Environment from that runtime, execute work, save the workspace, release compute resources, and later resume the same Environment on replacement compute and continue working — with human management performed through the Web UI.**
+> **A user can provide an existing project/build context containing a Dockerfile, have runx materialize it into an immutable OCI RuntimeRevision, create a persistent Environment from that runtime, execute work inside a defined Workspace Root, save that workspace, safely release compute resources, and later resume the same Environment on replacement compute with the saved workspace restored — with human management performed through the Web UI.**
 
 Short form:
 
@@ -59,20 +73,20 @@ Short form:
 
 ### 1.2 Why v0.4 exists
 
-v0.3 can run Generic Jobs when an immutable OCI runtime image is already available. This leaves two important product gaps:
+v0.3 can run Generic Jobs when an immutable OCI runtime image already exists. Two Product gaps remain:
 
-1. users/projects commonly already express their runtime environment through a Dockerfile, but runx currently expects the resulting OCI image/digest to exist beforehand;
-2. v0.3 Jobs are ephemeral; there is no first-class product loop in which a user can retain an Environment/workspace while releasing the underlying compute and later resume work.
+1. projects commonly already define their runtime with a Dockerfile, while runx currently expects the resulting immutable OCI image/digest to exist beforehand;
+2. v0.3 Jobs are ephemeral; there is no first-class Environment whose user-visible workspace can survive compute release and later be resumed.
 
 v0.4 closes those gaps without replacing the v0.3 execution fabric or inventing a competing image-definition language.
 
 ---
 
-## 2. Governing product principles
+## 2. Governing Product principles
 
 ### P1 — Dockerfile / OCI is the runtime interoperability boundary
 
-runx SHALL accept user-provided Dockerfile/build context as a primary runtime-definition input and SHALL materialize the result into an immutable OCI image digest.
+runx SHALL accept a user-provided Dockerfile/build context as a primary runtime-definition input and SHALL materialize it through a Dockerfile-compatible build backend into an immutable OCI image digest.
 
 ```text
 Dockerfile + build context
@@ -84,127 +98,138 @@ immutable OCI image@sha256
 RuntimeRevision
 ```
 
-runx SHALL NOT introduce a competing runx-specific image-definition DSL for the same concern.
+runx SHALL NOT introduce a competing runx-specific image-definition DSL, Dockerfile parser authority or build engine for the same concern.
 
-Prebuilt immutable OCI images remain supported.
+Prebuilt immutable OCI image/digest input remains supported.
 
 ### P2 — RuntimeRevision is reusable platform capability
 
-Dockerfile build output SHALL converge on a reusable `RuntimeRevision` identity that is not owned exclusively by Environment.
-
-The product model must permit the same RuntimeRevision concept to be consumed by:
+A Dockerfile build result SHALL converge on a reusable `RuntimeRevision` identity that is not Environment-private.
 
 ```text
-v0.4: Job / Environment
-future: Service or other runtime consumers
+RuntimeRevision
+   ├─ existing/new Generic Job consumption
+   └─ v0.4 Environment consumption
 ```
 
-v0.4 does not implement the future Service product.
+The model MAY support future Service or other consumers, but Service/PaaS lifecycle is not v0.4 scope.
 
 ### P3 — Environment identity is independent from transient compute
 
 ```text
-Environment identity != Worker / VM / Container / Runtime instance identity
+Environment identity != Worker / VM / Container / runtime-instance identity
 ```
 
-A Runtime may be released or replaced while the Environment remains a valid durable product object.
+An Environment remains durable when its active runtime is released or replaced.
 
-### P4 — Workspace continuity, not a generalized snapshot platform
+### P4 — Workspace continuity, not generalized snapshotting
 
-v0.4 SHALL provide the minimum checkpoint/save/restore semantics needed for Environment continuity.
-
-It SHALL NOT silently expand this into generalized VM/process snapshots, live migration, portable block-volume orchestration or distributed filesystem authority.
+v0.4 saves and restores one defined `Workspace Root` for user work continuity. It does not promise process/memory snapshotting, arbitrary filesystem persistence, VM snapshots, live migration, portable block-volume orchestration or distributed filesystem semantics.
 
 ### P5 — UI for humans, API for machines
 
 Human management operations introduced by v0.4 SHALL be available through the Web UI as the primary supported interface.
 
-Equivalent new public Management CLI commands are **not required** when the UI fully covers the human workflow.
+Equivalent new public Management CLI parity is **not required** when the Web UI fully covers the human workflow.
 
-Stable application APIs remain required for:
+Stable Application APIs remain required for the Web UI, Agents, CI/automation and external integrations.
 
-- the Web UI itself;
-- Agents and automation;
-- CI/integration callers;
-- future external systems.
-
-Existing v0.3 CLI behavior is not removed by this decision; v0.4 simply does not require duplicating every new Environment-management action in a public CLI.
+Existing v0.3 CLI behavior remains compatible; v0.4 does not require a new human CLI for Environment lifecycle.
 
 ### P6 — Reliability Delegation Principle
 
 runx SHALL NOT duplicate reliability mechanisms already provided by the selected infrastructure/runtime/storage platform unless runx-specific semantic correctness cannot otherwise be preserved.
 
-In short:
+> **The platform is responsible for making the underlying mechanism run reliably; runx is responsible for making sure the correct runtime and the correct user state are authoritative.**
 
-> **The platform is responsible for making things run reliably; runx is responsible for making sure the correct thing is running and the correct state is being resumed.**
-
-Examples delegated to underlying platforms where available:
-
-- image build execution mechanics and layer/cache implementation;
-- object/storage durability and replication;
-- VM/container process mechanics;
-- provider API availability/retries where provider SDK/platform semantics already own them;
-- database transaction primitives;
-- base network device/routing mechanics.
+Platform-owned examples include build execution internals/layer cache, object durability/replication, VM/container mechanics, provider API transport retries, database primitives and network device mechanics.
 
 runx retains semantic authority for:
 
-- which RuntimeRevision was built from which source/build identity;
-- which runtime instance currently owns an Environment;
-- which Checkpoint belongs to which Environment;
-- which Checkpoint/revision is current;
-- whether restore is complete before READY;
-- rejection of stale runtime/result mutation after replacement;
-- exact OCI digest actually executed.
+- source/build identity → RuntimeRevision → exact OCI digest;
+- current Environment runtime ownership;
+- Workspace Root boundary;
+- Checkpoint Environment membership/revision/digest/currentness;
+- Save eligibility and current-checkpoint publication order;
+- restore-before-READY;
+- stale runtime/result rejection;
+- authorization of new durable objects and mutations.
+
+### P7 — Safe human lifecycle defaults
+
+A normal human `Release` SHALL NOT silently discard workspace changes. In P0, Release is defined as **Save current Workspace Root, publish the new current Checkpoint, then release runtime compute**. If the Save cannot complete, Release fails and the active runtime remains allocated.
+
+Background/periodic automatic checkpointing remains optional P1; Release-time Save is a P0 lifecycle guarantee, not a background autosave product.
 
 ---
 
-## 3. Primary users and outcomes
+## 3. Users, tenancy and authorization
 
 ### 3.1 Human operator / developer
 
 A user should be able to:
 
-1. create an Environment from an existing project/build context with a Dockerfile;
-2. see build progress/failure in the Web UI;
-3. enter the resulting Environment and execute work;
-4. inspect current Environment/runtime/workspace state without understanding Lease/NodeImage/internal provider details;
-5. save the current workspace;
-6. release the runtime/compute while retaining the Environment;
-7. return later, resume the Environment, restore the workspace, and continue execution;
-8. delete an Environment and its runx-owned retained state subject to retention/GC policy.
+1. create an Environment from an authorized project/build context containing a Dockerfile;
+2. see build/materialization progress and actionable failure in the Web UI;
+3. execute work inside the Environment;
+4. understand which Workspace Root is saved by runx;
+5. Save an explicit Checkpoint;
+6. safely Release the runtime without silent workspace loss;
+7. return later and Resume the Environment from its current Checkpoint;
+8. inspect execution history and lifecycle state;
+9. Delete an Environment with truthful logical-deletion/purge status.
 
 ### 3.2 Machine / integration caller
 
-An authorized machine caller should be able to invoke the same application-level capabilities through stable APIs without requiring UI automation.
+Authorized machine callers SHALL be able to invoke the same application-level capabilities through stable APIs without UI automation.
 
-Machine integration is not the same as exposing a human-oriented CLI for every management function.
+Machine credentials inherit role and tenant scope; machine APIs do not create a bypass around UI authorization semantics.
+
+### 3.3 v0.4 authorization inheritance
+
+v0.4 SHALL extend the existing v0.3 application authorization model rather than create a new IAM product.
+
+At Product level:
+
+- each Environment belongs to exactly one tenant;
+- each Checkpoint belongs to the same tenant as its Environment;
+- RuntimeRevision and build evidence produced from tenant-private source/build context are tenant-private by default;
+- a non-admin caller may read only objects visible to its tenant;
+- `viewer` remains read-only and cannot create/build/execute/save/release/resume/delete;
+- `operator` may perform authorized mutations within its tenant;
+- `admin` retains the deliberate cross-tenant administrative authority already provided by the v0.3 admin model;
+- machine/API credentials are constrained by their resolved role + tenant scope;
+- cross-tenant RuntimeRevision reuse is forbidden by default unless a future explicit sharing/public-image policy authorizes it;
+- private source credentials, build secrets and retained checkpoint contents MUST NOT become visible merely because RuntimeRevision identity is reusable.
+
+Exact enforcement middleware/schema/token mechanics are L2/implementation decisions.
 
 ---
 
-## 4. P0 product scope
+## 4. P0 Product scope
 
-### 4.1 Runtime materialization: Dockerfile → RuntimeRevision
+### 4.1 Dockerfile → immutable RuntimeRevision
 
-v0.4 SHALL support materializing a project/build context into an immutable OCI runtime identity.
+v0.4 SHALL materialize a project/build context into an immutable OCI runtime identity.
 
-Required product behavior:
+Required Product behavior:
 
 - accept a Dockerfile path within an authorized build context;
-- honor Dockerfile semantics through a Dockerfile-compatible build backend rather than runx reimplementation;
-- support `.dockerignore` behavior as part of build-context semantics;
-- support the minimum required multi-stage target and build-argument inputs exposed by the chosen backend;
-- record enough source/build identity to distinguish materially different builds;
-- capture the resulting immutable OCI image digest;
-- create/persist a `RuntimeRevision` that binds build identity to result digest;
-- fail without creating a READY RuntimeRevision if build/result publication/materialization is incomplete or ambiguous;
-- continue to accept an already-existing immutable OCI image/digest as a valid runtime source.
+- honor Dockerfile semantics through a Dockerfile-compatible backend, not runx reimplementation;
+- honor `.dockerignore` as part of build-context semantics;
+- support the minimum required build target/build-argument inputs exposed by the selected backend;
+- record enough source/build identity to distinguish materially different inputs;
+- capture the immutable result OCI image digest;
+- persist a `RuntimeRevision` that binds build identity to result digest;
+- fail without a READY RuntimeRevision if build/result publication is incomplete or ambiguous;
+- continue to accept an existing immutable OCI image/digest as runtime input.
 
-Product-level conceptual shape:
+Conceptual Product identity:
 
 ```text
 RuntimeRevision
   id
+  tenant_id / visibility scope
   source_identity
   dockerfile_path
   build_context_identity
@@ -215,153 +240,222 @@ RuntimeRevision
   created_at
 ```
 
-Exact schema is L2/implementation work, not frozen by this Draft.
-
-#### Non-goal inside this capability
-
-runx does not own Dockerfile language evolution, AST semantics, layer graph execution or build-cache engine internals. Those belong to the selected Dockerfile-compatible build backend.
+Exact schema is L2 work.
 
 ### 4.2 Persistent Environment
 
-v0.4 SHALL introduce a persistent `Environment` product object.
+v0.4 SHALL introduce a durable `Environment` object.
 
-Minimum lifecycle:
+Minimum conceptual lifecycle:
 
 ```text
 Create
 → Preparing/Building
 → Ready/Active
+→ Saving
+→ Ready/Active
+→ Releasing
 → Released
 → Resuming/Restoring
 → Ready/Active
 → Deleted
 ```
 
-Exact state vocabulary may be refined in L2, but the following semantics are product requirements:
+Exact state names are L2 work, but Product semantics are:
 
 - Environment identity survives runtime release/replacement;
-- an Environment may reference one current RuntimeRevision;
-- an Environment may have zero or one current active runtime owner under v0.4 semantics;
-- releasing compute does not delete the Environment;
-- resume may allocate replacement compute;
-- stale prior runtime instances must not regain authority after replacement;
-- deletion must distinguish runx-owned retained state from foreign/shared external resources.
+- one Environment references one current RuntimeRevision in P0;
+- one Environment has zero or one current active runtime owner;
+- releasing compute does not delete Environment identity;
+- successful `Released` implies a valid current Checkpoint produced by the Release transaction;
+- stale prior runtime instances cannot regain authority after replacement;
+- every Environment is tenant-owned and subject to §3.3 authorization.
 
 ### 4.3 Environment execution
 
-A READY/ACTIVE Environment SHALL allow execution of commands/work through the existing runx execution substrate.
+A READY/ACTIVE Environment SHALL execute commands/work through the existing runx execution substrate.
 
-Minimum product behavior:
+Required behavior:
 
-- execute in the Environment's current runtime/workspace;
-- surface stdout/stderr/result status in the UI;
-- retain basic Environment execution history;
-- bind each execution to the Environment and concrete runtime identity sufficient to reject stale result publication;
-- preserve v0.3 side-effect/retry authority rather than inventing exactly-once execution.
+- execution occurs against the Environment's exact bound RuntimeRevision and current Workspace Root;
+- stdout/stderr/result status are surfaced in UI/API;
+- basic execution history is retained;
+- each execution is bound to Environment + concrete runtime identity sufficient to reject stale result publication;
+- v0.3 side-effect/retry authority remains in force; v0.4 does not introduce generalized exactly-once execution;
+- Save/Release/Delete eligibility must respect active execution state as specified below.
 
 A full browser IDE is not required.
 
-### 4.4 Workspace Checkpoint: Save / Restore
+### 4.4 P0 Workspace Root boundary and fidelity
 
-v0.4 SHALL support checkpointing the Environment workspace to durable backing and restoring it later.
+Each Environment SHALL have exactly one **Workspace Root** in P0. It is the only writable user-work boundary guaranteed by v0.4 Save/Restore continuity.
 
-Minimum conceptual identity:
+The exact filesystem path/layout is selected by L2 and exposed clearly in UI/API, but the Product guarantee is fixed:
+
+**Included in a successful Checkpoint:**
+
+- directory structure beneath Workspace Root;
+- regular-file contents and relative paths;
+- symbolic links and their link targets;
+- POSIX mode bits required for ordinary use, including executable-bit fidelity.
+
+**Not guaranteed by P0:**
+
+- filesystem content outside Workspace Root;
+- process memory, process table, open descriptors or in-memory application state;
+- runtime/container root filesystem mutations outside Workspace Root;
+- external mounts or foreign/shared resources mounted beneath/around the runtime unless separately adopted by L2 as part of Workspace Root semantics;
+- sockets, device nodes, FIFOs or other special runtime file types;
+- UID/GID ownership identity, ACLs, extended attributes, hard-link identity, file timestamps or other metadata not explicitly adopted by L2.
+
+A Save MUST NOT silently claim a complete Checkpoint while omitting an unsupported special entry inside the Workspace Root. P0 may reject the Save with an actionable unsupported-entry result; L2 may adopt a stronger supported representation, but may not silently weaken the Product guarantee.
+
+UI and API SHALL identify the Workspace Root and state that paths outside it are not preserved by v0.4 continuity.
+
+### 4.5 Save consistency and Checkpoint publication
+
+Save is a Product transaction, not merely an object-store upload.
+
+P0 eligibility and ordering:
+
+1. Save is allowed only when the Environment has a current authoritative runtime and **no execution is RUNNING**.
+2. Save is rejected/disabled while another Save, Restore/Resume or Release transition is in progress.
+3. At most one Save publication for an Environment is active at a time.
+4. A Save captures one coherent Workspace Root state according to the adopted L2 mechanism.
+5. The captured artifact becomes a Checkpoint only after durable backing commit and integrity identity are complete.
+6. The Environment's `current_checkpoint` advances only after the Checkpoint is durably recorded and only if Environment/runtime ownership/currentness still matches the Save operation.
+7. Checkpoint revisions are monotonic for one Environment; an obsolete completion cannot replace a newer current Checkpoint.
+8. A failed Save leaves the previous successful current Checkpoint unchanged.
+9. Save failure does not release the runtime or claim saved/current success.
+
+Conceptual Checkpoint identity:
 
 ```text
 Checkpoint
   id
+  tenant_id
   environment_id
   revision
+  workspace_contract_version
   digest
   artifact_location/reference
   created_at
 ```
 
-Required behavior:
+Exact transaction, locking, archive/CAS/object format and database mechanics are L2 decisions.
 
-- Save creates a durable checkpoint identity only after the selected backing mechanism reports successful durable commit according to the adopted L2 contract;
-- the Environment records which checkpoint/revision is current;
-- Restore verifies the selected checkpoint before READY;
-- a corrupt, missing, wrong-Environment or otherwise ineligible checkpoint fails closed;
-- a failed restore does not claim Environment READY;
-- replacement runtime restoration must not permit stale prior runtime mutation to become current.
+### 4.6 Release and Resume
 
-The exact checkpoint representation is an L2 decision.
+#### Release — P0 safe lifecycle
 
-### 4.5 Release / Resume
-
-Release and Resume are first-class user actions.
-
-Release SHALL:
-
-- stop/release the active compute/runtime according to product policy;
-- retain the Environment durable identity;
-- retain the current durable workspace checkpoint when one exists;
-- make the resulting state obvious in the UI.
-
-Resume SHALL:
+Normal `Release` is defined as:
 
 ```text
-Environment
-→ allocate/select runtime capacity
+Environment READY/ACTIVE and idle
+→ Save Workspace Root
+→ durable Checkpoint recorded
+→ current_checkpoint advanced
+→ release active runtime/compute
+→ Environment RELEASED
+```
+
+Product rules:
+
+- Release is rejected/disabled while an execution, Save, Resume/Restore or another Release is active;
+- a Release that cannot successfully Save MUST fail and leave the runtime allocated/Environment not-Released;
+- Release does not silently discard unsaved workspace state;
+- successful Release always has a valid current Checkpoint, including an Environment that had never previously been manually Saved;
+- a separate destructive "discard unsaved work and release" action is not P0;
+- periodic/background automatic checkpointing remains P1 and is not required for Release semantics.
+
+#### Resume — P0 normal target
+
+Normal Resume always targets the Environment's **current Checkpoint**:
+
+```text
+RELEASED Environment
+→ verify current Checkpoint reference exists and is eligible
+→ allocate/select replacement runtime capacity
 → materialize exact RuntimeRevision
-→ restore selected/current checkpoint
-→ verify runx semantic ownership/currentness
+→ restore current Checkpoint into Workspace Root
+→ verify digest/membership/current ownership
 → READY
 ```
 
-Resume is not required to preserve the exact former process/memory state.
+Product rules:
 
-### 4.6 Web Management UI
+- a normally Released Environment without a current Checkpoint is an invalid/corrupt state, not an ordinary "never saved" state;
+- if no valid current Checkpoint is available, Resume fails truthfully with a distinguishable `NO_VALID_CHECKPOINT`/equivalent result and does not become READY;
+- a referenced-but-missing/corrupt/wrong-Environment Checkpoint fails as an invalid Checkpoint condition, distinct from an absent reference;
+- P0 does not require browsing/restoring arbitrary historical Checkpoints; explicit historical rollback/Restore selection may be P1/future;
+- Resume does not preserve former process/memory state.
 
-The Web UI is a P0 product surface for v0.4, not a post-implementation optional layer.
+### 4.7 Web Management UI
 
-At minimum provide:
+The Web UI is P0, not a post-implementation optional layer.
 
-#### Environment List
+At minimum it SHALL provide:
 
-- existing Environments;
-- human-readable lifecycle state;
-- whether compute is currently allocated;
-- current/last saved checkpoint summary;
-- primary next action such as Open / Resume / Delete.
+**Environment List**
+- tenant-visible Environments;
+- human-readable state;
+- whether compute is allocated;
+- current Checkpoint summary;
+- Open / Resume / Delete actions as authorized.
 
-#### Create Environment
+**Create Environment**
+- authorized source/build context;
+- Dockerfile path/selection;
+- necessary build/resource/network inputs;
+- build/materialization state and actionable failure.
 
-- select/provide authorized source/build context;
-- select Dockerfile path when needed;
-- configure only necessary build/resource/network inputs;
-- show build/materialization state and actionable failure.
-
-#### Environment Detail
-
-- Environment state;
-- RuntimeRevision identity in human-readable form;
-- runtime allocated/released state;
-- checkpoint/current-save state;
+**Environment Detail**
+- Environment and RuntimeRevision state;
+- explicit Workspace Root and what is/is not preserved;
 - execution/terminal-style basic command surface;
 - execution history;
 - Save;
-- Release Runtime;
-- Resume Environment;
+- safe Save-then-Release;
+- Resume from current Checkpoint;
 - Delete;
-- basic resource/network configuration required by the supported journey.
+- basic resource/network settings required by the P0 journey.
 
-The normal UI SHALL prefer product concepts (`Running`, `Released`, `Saving`, `Restoring`, `Ready`, `Restore failed`) over internal implementation vocabulary such as Lease epoch or provider-operation token. Advanced diagnostics may expose deeper evidence without making it mandatory user knowledge.
+UI controls SHALL reflect authorization and lifecycle eligibility rather than exposing actions that will predictably violate Product preconditions. The normal UI SHALL prefer Product concepts over Lease/provider internals.
 
-### 4.7 Application API
+### 4.8 Application API
 
-v0.4 SHALL have stable application APIs sufficient for the Web UI and machine integrations to perform the P0 lifecycle.
+v0.4 SHALL provide stable Application APIs sufficient for Web UI and machine integrations to perform the P0 lifecycle.
 
-The API is a machine contract, not a requirement that humans operate runx through raw REST calls.
+The API SHALL expose the same lifecycle outcomes and authorization semantics as the UI, including:
 
-Exact endpoints, transport shapes and versioning are L2/contract decisions.
+- tenant-scoped object access;
+- role-scoped mutations;
+- Save eligibility/conflict outcomes;
+- Release as Save-then-Release;
+- Resume current-Checkpoint success/failure distinctions;
+- logical Delete/purge status.
+
+Exact endpoints and transport/versioning are L2/contract decisions.
+
+### 4.9 Delete semantics
+
+Delete is distinct from storage GC.
+
+P0 Product behavior:
+
+- Delete is authorization-checked and serialized against execution/Save/Resume/Release transitions;
+- if the Environment is idle but still has an active runtime, runx releases that runtime as part of Delete before completing logical deletion;
+- logical deletion immediately prevents future execution/Save/Release/Resume for that Environment and removes it from normal tenant listings;
+- runx-owned Checkpoints become unreferenced by that Environment after logical deletion;
+- physical artifact purge MAY be deferred to retention/GC policy and SHALL be truthfully reported as pending/deferred when not complete;
+- a RuntimeRevision that is still referenced by a Job, another Environment or another authorized consumer MUST NOT be physically deleted merely because one Environment was deleted;
+- advanced reference-counting/GC optimization is not itself a P0 feature requirement; L2 must only preserve the above truth.
 
 ---
 
-## 5. Primary Critical Journey
+## 5. Primary v0.4 Critical Journey
 
-The following is the primary v0.4 user/release journey:
+The release-blocking user journey is:
 
 ```text
 Existing project / authorized build context
@@ -378,34 +472,38 @@ allocate runtime capacity
         ↓
 Environment READY
         ↓
-execute work; create observable workspace state A
+execute work inside declared Workspace Root; create state A
         ↓
-Save
+manual Save
         ↓
-checkpoint C1 durable/current
+Checkpoint C1 durable/current
         ↓
-Release Runtime
+execute additional work; create state B
         ↓
-compute removed/released; Environment remains visible
+Release
+        ↓
+Release performs Save → Checkpoint C2 current, then releases compute
+        ↓
+Environment remains visible as RELEASED
         ↓
 return later
         ↓
-Resume Environment
+Resume
         ↓
-replacement runtime allocated
+replacement runtime + exact RuntimeRevision
         ↓
-exact RuntimeRevision materialized
+restore current Checkpoint C2
         ↓
-checkpoint C1 restored and verified
+Workspace Root contains state A + state B with required fidelity
         ↓
-workspace state A still exists
+state outside Workspace Root is not claimed/restored
         ↓
 execute additional work successfully
         ↓
 PASS
 ```
 
-This journey is a release-level blocker for v0.4.
+This journey MUST be exercised through the Web UI on the exact candidate and corroborated by the same underlying Application API/state truth.
 
 ---
 
@@ -414,273 +512,191 @@ This journey is a release-level blocker for v0.4.
 At minimum v0.4 validation SHALL include:
 
 1. **Build identity correctness** — materially changed source/build input cannot silently reuse an incompatible RuntimeRevision identity.
-2. **Immutable runtime execution** — Environment/runtime executes the bound OCI digest, not a mutable tag drift.
-3. **Build failure** — failed/ambiguous build or result publication cannot produce READY RuntimeRevision/Environment.
-4. **Corrupt checkpoint** — restore refuses and Environment does not become READY.
-5. **Missing checkpoint** — resume/restore fails truthfully.
-6. **Wrong Environment checkpoint** — cross-Environment checkpoint misuse is rejected.
-7. **Stale runtime** — after runtime R1 is replaced by R2, late mutation/result from R1 is rejected as stale.
-8. **Restore failure** — replacement runtime cannot become READY until restore/currentness checks pass.
-9. **Release persistence** — releasing compute does not delete Environment/current durable checkpoint.
-10. **UI journey truth** — UI state reflects real build/save/release/resume outcomes rather than optimistic success.
+2. **Immutable runtime execution** — Job/Environment executes the bound OCI digest, not mutable tag drift.
+3. **Build failure** — failed/ambiguous build/result publication cannot produce READY RuntimeRevision/Environment.
+4. **Workspace boundary included state** — regular files/directories/symlinks/executable bit inside Workspace Root survive Save→Release→Resume.
+5. **Workspace boundary excluded state** — state outside Workspace Root is not claimed as preserved; unsupported special entries inside Workspace Root cannot be silently omitted from a successful Checkpoint.
+6. **Save during execution** — rejected/disabled while execution mutates the workspace.
+7. **Overlapping Save** — second Save cannot race publication/current pointer.
+8. **Failed Save publication** — previous current Checkpoint remains authoritative.
+9. **Obsolete completion** — an older/stale Save completion cannot replace a newer current Checkpoint.
+10. **Release after unsaved work** — Release saves the latest Workspace Root state before releasing compute.
+11. **Release Save failure** — runtime remains allocated and Environment does not become RELEASED.
+12. **No valid checkpoint on Resume** — truthful failure and no READY claim.
+13. **Corrupt/missing/wrong-Environment Checkpoint** — restore refuses and Environment does not become READY.
+14. **Stale runtime** — after R1 is replaced by R2, late result/mutation from R1 is rejected.
+15. **Authorization: viewer mutation** — viewer cannot create/build/execute/save/release/resume/delete.
+16. **Authorization: cross-tenant object access** — non-admin cannot read/mutate another tenant's Environment, Checkpoint, private RuntimeRevision/build evidence or execution history by guessed ID.
+17. **Authorization: machine credential scope** — API token/credential cannot exceed its role + tenant scope.
+18. **Delete truth** — logical deletion prevents future use even if physical artifact purge is deferred; shared RuntimeRevision remains if still referenced.
+19. **UI truth** — UI reflects real build/save/release/resume/delete outcome and never reports optimistic success contrary to authoritative state.
 
-These are semantic correctness checks, not a mandate for exhaustive crash-timing/chaos coverage.
+These are bounded semantic correctness checks, not a mandate for exhaustive crash-timing, chaos, distributed scale or cross-provider portability testing.
 
 ---
 
-## 7. P1 / non-blocking candidates
+## 7. RuntimeRevision reuse acceptance
 
-The following MAY be implemented in v0.4 if they remain isolated and do not block the P0 journey:
+Because RuntimeRevision is a P0 reusable platform identity rather than Environment-private state, v0.4 acceptance SHALL demonstrate at least one immutable RuntimeRevision/digest consumed by both:
 
-- automatic checkpoint policy;
+```text
+A. Generic Job path
+B. Environment path
+```
+
+Both consumers must execute the same bound `image@sha256` identity. Existing prebuilt-image Generic Job input remains valid and does not require Dockerfile use.
+
+This acceptance does not create a Service contract or generic consumer framework.
+
+---
+
+## 8. P1 / non-blocking candidates
+
+The following MAY be implemented if isolated and must not block P0:
+
+- periodic/background automatic checkpoint policy;
 - checkpoint retention such as keep-latest-N;
-- simple runx-owned unreferenced checkpoint GC;
-- build cache reuse exposed through the underlying build backend;
+- historical Checkpoint browsing/explicit rollback Restore;
+- simple runx-owned unreferenced Checkpoint GC/purge automation;
+- build cache reuse through the selected backend;
 - rebuild/retry UX;
 - richer multi-stage target selection UX;
-- resource-profile presets;
-- Spot interruption UX that directs a user toward a valid resumable state when available;
-- advanced diagnostics for build/checkpoint/runtime evidence.
+- resource profile presets;
+- Spot interruption UX that points users to a valid resumable state when one exists;
+- advanced build/checkpoint/runtime diagnostics.
 
-P1 absence is not Release FAIL unless a later explicit Product amendment promotes an item to P0.
+P1 absence is not Release FAIL unless an explicit Product amendment promotes an item.
 
 ---
 
-## 8. Explicit out of scope
+## 9. Explicit out of scope
 
-Unless this PRD is explicitly amended before freeze, v0.4 excludes:
+Unless explicitly amended before Freeze, v0.4 excludes:
 
 - Docker Compose / multi-service application topology;
-- general Service deployment product semantics;
-- ingress/domain/TLS/rolling-update/traffic migration/service autoscaling;
+- general Service/PaaS deployment semantics;
+- ingress/domain/TLS/rolling update/traffic migration/service autoscaling;
 - Firecracker/KVM/microVM backend adoption;
 - hostile/untrusted multi-tenant sandbox guarantees;
-- memory snapshot or transparent process snapshot;
-- transparent process pause/resume;
+- memory snapshot, process snapshot or transparent process pause/resume;
 - live migration;
 - Environment fork/clone/branch lineage;
 - generic first-class Persistent Volume product;
+- arbitrary full-container/root-filesystem persistence guarantee;
 - distributed filesystem adoption;
-- 3FS/EROFS/OverlayBD/ublk platform adoption;
-- cross-provider or cross-architecture snapshot portability guarantees;
-- advanced scheduler redesign;
-- high-density packing/overcommit platform work;
+- 3FS/EROFS/OverlayBD/ublk adoption;
+- cross-provider/cross-architecture checkpoint portability guarantee;
+- advanced scheduler redesign/high-density packing;
 - multi-active/HA control plane;
 - multi-active Environment runtime ownership;
-- generalized exactly-once Job/Execution guarantees;
-- complex automatic reconciliation beyond minimum runx semantic correctness;
-- exhaustive crash-timing/chaos matrix;
-- full Web IDE / VS Code clone / graphical Git client;
-- public Management CLI parity for the new Environment lifecycle;
-- a runx-specific image-definition DSL replacing Dockerfile;
-- a runx-owned Dockerfile parser/build engine that competes with the selected Dockerfile frontend/backend.
-
-Future `RuntimeRevision → Service` is intentionally left as a successor product direction, not v0.4 scope.
-
----
-
-## 9. Compatibility and migration requirements
-
-### 9.1 Preserve v0.3 Generic Job behavior
-
-Existing v0.3 Generic Job semantics SHALL remain compatible unless an explicit v0.4 contract amendment states otherwise.
-
-In particular:
-
-- immutable OCI digest execution remains valid;
-- prebuilt image/digest Jobs remain valid;
-- v0.3 side-effect-aware retry/fencing semantics remain authoritative;
-- v0.3 network hard-gate requirements are not weakened;
-- v0.3 Provider/Lease/Worker ownership remains the lower execution substrate.
-
-### 9.2 Dockerfile support is additive
-
-Conceptually:
-
-```text
-v0.3 caller:
-  prebuilt image@digest
-        ↓
-  runx execution
-
-v0.4 additional path:
-  Dockerfile + build context
-        ↓
-  RuntimeRevision image@digest
-        ↓
-  same runx execution substrate
-```
-
-The Dockerfile path SHALL converge into the immutable runtime identity rather than bypass it.
-
-### 9.3 Existing CLI
-
-Existing v0.3 CLI commands are not removed by v0.4 Product scope. However, new Environment management features need not acquire equivalent public CLI commands when the Web UI and machine API satisfy their intended users.
+- generalized exactly-once Job execution;
+- complex automatic reconciliation beyond runx semantic currentness needs;
+- complete Web IDE;
+- new public Management CLI parity;
+- runx-specific image definition DSL;
+- runx-owned Dockerfile parser/build engine;
+- a new IAM/role system;
+- destructive Release-without-Save workflow as a P0 requirement.
 
 ---
 
 ## 10. Security and trust boundary
 
-v0.3's trusted-worker boundary remains in force unless a future Product/Architecture amendment changes it.
+v0.4 continues the v0.3 trusted-worker/trusted-authorized-project posture unless a later Product amendment explicitly changes it.
 
-Dockerfile build steps can execute arbitrary build-time commands. Therefore v0.4 P0 SHALL NOT claim hostile-tenant Dockerfile isolation merely because Dockerfile input is supported.
-
-The Product/L2 path must explicitly preserve:
-
-- no secret material committed into source/image/provenance logs;
-- authorized source/build-context access;
-- safe credential handling for registry/object storage/build dependencies;
-- immutable output identity;
-- existing runtime network hard-gate requirements where applicable;
-- truthful distinction between trusted project code and hostile multi-tenant sandbox guarantees.
-
-If hostile/untrusted Dockerfile execution becomes a requirement, it requires an explicit Product amendment and separate architecture/security evidence.
+- Dockerfile build is arbitrary-code execution and MUST occur only for an authorized source/build context under the accepted trust boundary.
+- v0.4 does not claim hostile Dockerfile isolation or hostile multi-tenant sandboxing.
+- build/source credentials and secrets must not enter immutable images, logs, Issues or evidence contrary to existing credential policy.
+- Environment/Checkpoint/RuntimeRevision access follows §3.3 tenant/RBAC semantics.
+- existing v0.3 real network hard-gate requirements remain in force for runtime execution; v0.4 may not weaken them to simplify Environment lifecycle.
 
 ---
 
-## 11. Release blockers and required gates
+## 11. v0.3 compatibility requirements
 
-A v0.4 release candidate is not release-qualified while any applicable item below is unsatisfied:
+v0.4 MUST preserve the accepted v0.3 baseline unless a separately authorized Product amendment says otherwise:
 
-1. PRD is explicitly Frozen after the required Fresh Independent adversarial Product Review;
-2. L2 Architecture Evidence resolves material UNKNOWNs required by the frozen Product scope;
-3. Dockerfile/build-context → immutable RuntimeRevision flow passes its adopted real backend validation;
-4. Environment identity survives runtime release/replacement;
-5. Save/Release/Resume/Restore/Continue primary Critical Journey passes through the Web UI on one exact candidate identity;
-6. required stale-runtime and checkpoint-integrity negatives pass;
-7. existing v0.3 Generic Job/runtime/network behavior required by compatibility has affected/full regression evidence;
-8. required Reviews/Validation are bound to exact candidate identity according to the pinned development standard and project overrides;
-9. final documentation matches actual supported Dockerfile/Environment/Checkpoint/UI semantics and preserves explicit non-goals;
-10. Version Closure / Release Qualification explicitly separates Task/PR PASS from Release PASS.
+- existing Generic Job + prebuilt immutable OCI digest path;
+- existing CLI behavior for v0.3 commands;
+- immutable runtime identity;
+- side-effect-aware retry/no-replay authority;
+- assignment dedupe/fencing semantics;
+- Provider/Lease/Worker ownership and cleanup truth;
+- real network hard-gate and fail-closed admission;
+- existing admin role/tenant semantics;
+- release truth discipline (`Task PASS != Release PASS`).
 
----
-
-## 12. Acceptance criteria
-
-v0.4 Product scope is satisfied only when all P0 statements below are true:
-
-1. A user can provide an authorized project/build context containing a Dockerfile without rewriting it into a runx-specific image format.
-2. runx can materialize that Dockerfile through the adopted Dockerfile-compatible backend into an immutable OCI digest and persist a RuntimeRevision identity.
-3. A RuntimeRevision can be used to create a persistent Environment.
-4. A user can execute useful work inside the Environment and observe output/history through the Web UI.
-5. A user can Save the workspace and obtain a durable current Checkpoint.
-6. A user can Release the runtime/compute without deleting the Environment.
-7. A user can later Resume the Environment on replacement compute, restore the saved workspace and continue execution.
-8. A stale prior runtime cannot overwrite or publish current Environment state after replacement.
-9. A corrupt/missing/ineligible checkpoint cannot cause a false READY state.
-10. The full Dockerfile → Build → Environment → Work → Save → Release → Resume → Restore → Continue journey passes on an exact release candidate through the Web UI.
-11. Machine integrations can drive the P0 lifecycle through stable application APIs without requiring UI automation.
-12. v0.4 does not claim Compose/multi-service, Service/PaaS, hostile multi-tenancy, microVM, memory snapshot, live migration, HA, generalized exactly-once or other explicitly excluded capabilities.
+Existing v0.3 evidence is baseline evidence only and is not automatically v0.4 Validation evidence.
 
 ---
 
-## 13. Architecture questions intentionally deferred to L2
+## 12. Release acceptance
 
-The PRD fixes product outcomes and boundaries, but does **not** pre-select the following mechanisms:
+v0.4 Release Qualification must include at minimum:
 
-- local BuildKit daemon vs remote builder vs worker-side build topology;
-- exact Dockerfile frontend/backend invocation method;
-- registry/result publication strategy and image retention;
-- source/build-context acquisition mechanism and credential flow;
-- checkpoint representation: archive, CAS/tree, object bundle, provider-native mechanism or other;
-- checkpoint backing storage/provider;
-- exact Environment/Checkpoint/RuntimeRevision DB schema;
-- exact internal materialization state machine;
-- exact application API endpoint/transport shapes;
-- exact runtime allocation/provider policy for resumed Environments;
-- checkpoint retention/GC implementation;
-- build-cache storage strategy.
+1. exact-candidate Product/API/UI behavior bound to one candidate identity;
+2. the full §5 Web UI Critical Journey on a real adopted Dockerfile-compatible build backend and real supported runtime path;
+3. §6 negative/semantic journeys sufficient to prove workspace boundary, Save ordering, safe Release, Resume, stale-runtime rejection and authorization truth;
+4. §7 Job + Environment RuntimeRevision reuse;
+5. regression of accepted v0.3 baseline behaviors affected by v0.4 changes;
+6. real-environment validation wherever v0.4 makes claims that local deterministic tests cannot prove;
+7. documentation that accurately states Workspace Root coverage, excluded state, trust boundary and safe Release semantics;
+8. no claim of Service/PaaS, hostile sandbox, generalized snapshot, HA or other excluded capability.
 
-L2 MUST decide these using the frozen Product constraints and existing research. Research findings may change architecture candidates; they do not expand Product scope without an explicit PRD amendment.
+The exact validation profile and candidate-freeze mechanics are governed by ADS v4.0 and later L2/Task authority.
 
 ---
 
-## 14. Required Product-level adversarial review before Freeze
+## 13. L2 Architecture questions intentionally not frozen here
 
-This Draft SHALL receive a **Fresh Independent, high-capability, READ-ONLY adversarial Product Review** before being marked Frozen.
+The Product Draft does **not** preselect:
 
-The reviewer must challenge at least:
+- local vs remote BuildKit/build backend topology;
+- image registry/publication transport;
+- exact RuntimeRevision DB schema;
+- exact Workspace Root path/layout;
+- archive vs CAS/tree/object-bundle checkpoint representation;
+- object storage/provider for checkpoint bytes;
+- transaction/locking implementation for Save publication;
+- exact API endpoint/transport schema;
+- runtime materialization internal state machine;
+- physical GC algorithm;
+- exact UI implementation technology.
+
+L2 must select mechanisms that satisfy the Product semantics above. A technical option that cannot satisfy them creates an Architecture contradiction; it does not silently weaken the PRD.
+
+---
+
+## 14. Product Freeze gate
+
+Current state:
 
 ```text
+PRODUCT_STAGE=STAGE_1
+PRD_STATE=DRAFT_R2
+R1_RESULT=CHANGES_REQUIRED(P0:0,P1:4,P2:2)
+R1_REPAIRS=CLAIMED_IN_THIS_SUCCESSOR_DRAFT
+PRD_FREEZE=BLOCKED_ON_FRESH_INDEPENDENT_SUCCESSOR_REVIEW
+L2_STATE=NOT_STARTED_AS_AUTHORITY
+TASK_DAG_STATE=NOT_STARTED
+IMPLEMENTATION_AUTHORIZATION=NO
+```
+
+A Fresh Independent high-capability READ-ONLY reviewer must rebind to this successor Draft exact commit/tree/blob and challenge at minimum:
+
+```text
+R1_F1_WORKSPACE_BOUNDARY
+R1_F2_SAVE_CONSISTENCY_AND_PUBLICATION
+R1_F3_RELEASE_RESUME_NO_CHECKPOINT_SEMANTICS
+R1_F4_UI_API_RBAC_TENANT_AUTHORIZATION
+R1_F5_RUNTIME_REVISION_JOB_ENV_REUSE
+R1_F6_DELETE_VS_GC
 PRODUCT_PROMISE_COHERENCE
 P0_MINIMALITY
 CRITICAL_JOURNEY_COMPLETENESS
-DOCKERFILE_OCI_BOUNDARY
-RUNTIME_REVISION_REUSABILITY
-ENVIRONMENT_IDENTITY_BOUNDARY
-CHECKPOINT_SEMANTICS
-UI_FIRST_MANAGEMENT
-API_MACHINE_BOUNDARY
-RELIABILITY_DELEGATION
 V0_3_COMPATIBILITY
-SECURITY_TRUST_BOUNDARY
 OUT_OF_SCOPE_STRENGTH
-FUTURE_SERVICE_EXTENSIBILITY
 RELEASE_ACCEPTANCE_TESTABILITY
 ```
 
-Mandatory adversarial questions include:
-
-- Does Dockerfile support accidentally become a new build platform or duplicate BuildKit/Dockerfile semantics?
-- Does Environment accidentally become generic VM management?
-- Does Checkpoint accidentally become a generalized snapshot/volume platform?
-- Does UI scope accidentally become a full Web IDE?
-- Is RuntimeRevision sufficiently generic to serve future consumers without making Service a v0.4 feature?
-- Does Reliability Delegation incorrectly delegate runx-owned semantic correctness such as stale-runtime fencing/current-checkpoint authority?
-- Does any P1 item secretly become necessary for the P0 Critical Journey?
-- Can the primary Critical Journey be validated without inventing unspecified product semantics?
-- Does any v0.4 requirement weaken a v0.3 security/runtime/network/retry invariant?
-
-The reviewer may return:
-
-```text
-PASS_FOR_FREEZE
-CHANGES_REQUIRED
-BLOCKED
-```
-
-A PASS must bind the exact PRD Draft blob/commit being reviewed. If the Draft changes materially after review, the affected review must be repeated.
-
----
-
-## 15. Freeze rule
-
-This Draft becomes `FROZEN PRODUCT/SCOPE AUTHORITY FOR v0.4` only after:
-
-1. Fresh Independent adversarial Product Review returns `PASS_FOR_FREEZE` on the exact Draft identity;
-2. all blocking P0/product-boundary findings are resolved;
-3. the reviewed document is checkpointed on `version/v0.4.0`;
-4. the freeze record names the exact PRD blob/commit and v0.3 baseline;
-5. any accepted Product amendments are incorporated before freeze.
-
-After Freeze, normal L2/implementation work may change architecture mechanisms but SHALL NOT silently change Product Promise, P0, Critical Journey, out-of-scope boundaries or release acceptance semantics.
-
----
-
-## 16. Planned next sequence
-
-```text
-PRD Draft (this document)
-        ↓
-Fresh Independent adversarial Product Review
-        ↓
-Draft repair if required
-        ↓
-PRD / Product Scope Freeze
-        ↓
-L2 Architecture Evidence
-        ↓
-Architecture UNKNOWN disposition / Research Demo only where required
-        ↓
-L2 Freeze
-        ↓
-Task DAG
-        ↓
-Task Issues / Task Packs / JIT Execution Packs
-        ↓
-Implementation + Review + Validation
-        ↓
-Integration / exact-SHA release validation
-        ↓
-Version Closure / Release Qualification
-```
+Only a successor `PASS_FOR_FREEZE` with no unresolved P0/P1 findings may advance this document to Frozen Product Authority.
