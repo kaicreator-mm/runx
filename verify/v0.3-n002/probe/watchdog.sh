@@ -42,8 +42,11 @@ hb_ms() { awk -v h="$1" 'BEGIN{printf "%d\n", h*1000}'; }
 # live before claiming darkness (idempotent: present rules are not duplicated)
 __kill_switch_verified() { # ns -> 0 iff verified block rules are live
   local ns=$1 live
-  ip netns exec "$ns" nft insert rule inet ecf_job output counter drop comment "ecf:deny:kill-switch" 2>/dev/null || true
-  ip netns exec "$ns" nft insert rule inet ecf_job input counter drop comment "ecf:deny:kill-switch" 2>/dev/null || true
+  # nft's non-interactive parser needs the comment as a LITERALLY quoted
+  # string token (the shell's own quote removal would strip it -> syntax
+  # error), exactly like the enforcer's rule-text installs.
+  ip netns exec "$ns" nft insert rule inet ecf_job output counter drop comment '"ecf:deny:kill-switch"' 2>/dev/null || true
+  ip netns exec "$ns" nft insert rule inet ecf_job input counter drop comment '"ecf:deny:kill-switch"' 2>/dev/null || true
   live=$(ip netns exec "$ns" nft -j list ruleset 2>/dev/null)
   [ -n "$live" ] || return 1
   echo "$live" | jq -e --arg c "ecf:deny:kill-switch" '

@@ -647,9 +647,13 @@ check N2-P05 "wd_injection_all_dark_verified" "true" "$wc_all"
 w "cat /run/ecf/watchdog-events.jsonl" > "$RAW/watchdog-events-injection.jsonl" 2>/dev/null
 w "cat /run/ecf/watchdog-failures.jsonl" > "$RAW/watchdog-failures.jsonl" 2>/dev/null
 ev N2-P05 wd-injection-kill-uptime "{\"enforcerKilledAtUptime\":\"$wcut_uptime\",\"killUptimeMs\":$wcut_ms}"
-wd_stop; wd_start
+# order matters: refresh the enforcer heartbeat FIRST, then replace the
+# watchdog — a fresh-but-stale-behind watchdog would otherwise re-enter the
+# stale branch on its very first poll and phantom-cut before the first
+# new heartbeat lands.
 mon_start
 sleep 1
+wd_stop; wd_start
 
 # P06 — stale binding after turnover ---------------------------------------------
 w "bash /probe/enforcer.sh teardown p-stale" >/dev/null 2>&1

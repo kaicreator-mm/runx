@@ -322,8 +322,10 @@ __verify_dark() { # ns vh -> "ABSENT" | "PRESENT"
 }
 __kill_switch() { # ns -> 0 when verified block rules are live in both chains
   local ns=$1 out=1 in=1
-  ip netns exec "$ns" nft insert rule inet ecf_job output counter drop comment "ecf:deny:kill-switch" 2>>"$RUN/enforcer.log"
-  ip netns exec "$ns" nft insert rule inet ecf_job input counter drop comment "ecf:deny:kill-switch" 2>>"$RUN/enforcer.log"
+  # nft's non-interactive parser needs the comment as a LITERALLY quoted
+  # string token (shell quote removal would strip it -> syntax error).
+  ip netns exec "$ns" nft insert rule inet ecf_job output counter drop comment '"ecf:deny:kill-switch"' 2>>"$RUN/enforcer.log"
+  ip netns exec "$ns" nft insert rule inet ecf_job input counter drop comment '"ecf:deny:kill-switch"' 2>>"$RUN/enforcer.log"
   local live; live=$(ip netns exec "$ns" nft -j list ruleset 2>/dev/null)
   [ -n "$live" ] || return 1
   echo "$live" | jq -e --arg c "ecf:deny:kill-switch" '
