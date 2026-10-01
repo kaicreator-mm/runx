@@ -472,14 +472,15 @@ cmd_monitor() {
         if [ "$bytes" = "ERR" ]; then
           # P1-4: an unreadable/unparseable meter is NEVER "zero traffic" —
           # the job fails closed immediately (cut + failed + de-activated).
-          # Race discrimination is MOUNT-INDEPENDENT: concurrent ip-netns-exec
-          # churn fragments /var/run/netns visibility across exec sessions,
-          # so `ip netns list` cannot be trusted here. A READY binding means
-          # the job is still tracked and live => unconditional fail-close; a
-          # binding already stale/missing means teardown won the race.
+          # Race discrimination is MOUNT-INDEPENDENT: concurrent
+          # ip-netns-exec churn fragments /var/run/netns visibility across
+          # exec sessions, so `ip netns list` cannot be trusted here. A
+          # teardown marker means teardown is mid-flight (namespace dying
+          # before the stale marking); otherwise a READY binding with an
+          # unreadable meter fails closed unconditionally.
           local bst_now=missing
           [ -f "$RUN/bindings/$job.json" ] && bst_now=$(jqr '.status // "missing"' "$RUN/bindings/$job.json")
-          if [ "$bst_now" = "ready" ]; then
+          if [ "$bst_now" = "ready" ] && [ ! -e "$RUN/tearing-down/$job" ]; then
           __fail_close "$job" "$ns" "$vh" meter-failure "nft counter read failed or unparseable"
           else
           rm -f "$RUN/active/$job.meta"
@@ -530,6 +531,11 @@ cmd_verify() { # $1=job
 # ----------------------------------------------------------------- teardown --
 cmd_teardown() { # $1=job
   local job=$1
+  # teardown marker FIRST: the monitor's meter-ERR discrimination is
+  # mount-independent and must know a teardown is in flight from the instant
+  # the namespace starts dying (netns deletion precedes the stale marking)
+  mkdir -p "$RUN/tearing-down"
+  : > "$RUN/tearing-down/$job"
   local f=$RUN/active/$job.meta
   local ns="" vh=""
   if [ -f "$f" ]; then
@@ -553,7 +559,7 @@ cmd_teardown() { # $1=job
     mv "$RUN/bindings/$job.json.tmp" "$RUN/bindings/$job.json"
     echo "$job finalized $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$RUN/registry.jsonl"
   fi
-  rm -f "$RUN/bindings/$job.gate.json"
+  rm -f "$RUN/bindings/$job.gate.json" "$RUN/tearing-down/$job"
   log "teardown $job -> stale"
 }
 
