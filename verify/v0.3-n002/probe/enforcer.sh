@@ -478,7 +478,7 @@ cmd_monitor() {
           # the job is still tracked and live => unconditional fail-close; a
           # binding already stale/missing means teardown won the race.
           local bst_now=missing
-          [ -f "$RUN/bindings/$job.json" ] && bst_now=$(jqr '.status // missing' "$RUN/bindings/$job.json")
+          [ -f "$RUN/bindings/$job.json" ] && bst_now=$(jqr '.status // "missing"' "$RUN/bindings/$job.json")
           if [ "$bst_now" = "ready" ]; then
           __fail_close "$job" "$ns" "$vh" meter-failure "nft counter read failed or unparseable"
           else
