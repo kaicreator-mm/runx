@@ -1,0 +1,29 @@
+# candidate=bd4237ffe68d4059b8aed3b0c2bb4a3702e653dc tree=f0edcdb5e52ec6d764ce88a9d1b20a640e15b9ab
+# format: concern	blob_sha_at_candidate	path	what
+D001	d0314bec00b792844706273e0ccb5b41fb375f11	verify-reports/v2-lifecycle-aliyun.json	provider lifecycle record (aliyun)
+D001	9ba45074d24905ed3844907209bd155e56a14b42	verify-reports/v2-lifecycle-tencent.json	provider lifecycle record (tencent)
+D001	5882b9c3e85b3d07097d4828f66dcadd37588d76	verify-reports/cleanup-aliyun-1790520484848.json	provider cleanup record
+D001	cb5dea2b903b637f4b293913ef320499b5854299	docs/implementation/v0.3/execution-packs/D001/2fad5a22/MANIFEST.yaml	D001 execution pack manifest
+D002	52426632859dc32f6b1cde5ebd732aa494f47f27	docs/implementation/v0.3/execution-packs/D002/111ba81e/TEST_MATRIX.yaml	D002 test matrix (pack)
+D002	4bc3f936c610d56357204d9ccdbf5e7bcd72025c	docs/implementation/v0.3/execution-packs/D002/111ba81e/SEMANTIC_KERNEL_SEED.md	D002 kernel seed (pack)
+D002	37d243a0ee01757322a667b844aa7a318b76e015	verify/v0.3-d003/evidence/d003-20260930-195714-linux/identity.md	carries D002 T09 registry-durability regression record
+I001	57ceba84b8f76c8e864ff3a0c58927800ced4fbc	docs/implementation/v0.3/execution-packs/I001/111ba81e/evidence-r2/provider-image.json	provider image record
+I001	9321a7a7047daa6b748186a7da986ac9e1c164a0	docs/implementation/v0.3/execution-packs/I001/111ba81e/evidence-r2/oss-digest.json	OSS object digest record
+I001	871fc6b831c8ae413043fac9864750d13b7ceb11	docs/implementation/v0.3/execution-packs/I001/111ba81e/evidence-r2/sealed-manifest.json	sealed worker manifest
+I001	b637c2cb7cb376aed9d109767b108864ce475179	docs/implementation/v0.3/execution-packs/I001/111ba81e/evidence-r2/build-manifest.json	image build manifest
+I001	16e60b5e81fad8d52ab55f79d573e5e9729b7534	docs/implementation/v0.3/execution-packs/I001/111ba81e/evidence-r2/provider-tuple.txt	provider validation tuple
+I001	35b3041079918d1f7f64d6c9521e4afb76022aef	docs/implementation/v0.3/execution-packs/I001/111ba81e/evidence-r2/cloud-state.json	I001 cloud state record
+W001	6024ebb869c39dd2ddcf1de075efa498dcb222d3	verify-reports/v3-woodpecker-ac9.json	AC9 7/7 real-path record
+W001	ed00255c4b7b83be99796d7403326dc0a57f3319	verify/woodpecker-local/run-ac9.sh	AC9 runner script
+W001	fbca841d1e9d2496dca92c6aba8b458bb6be7a5d	verify/v0.3-w-env/evidence/wenv-20261001-1245-win/identity.md	W-ENV build-host identity
+S001	e93eda708e228d431f2786cf11df56ea16292963	verify/v0.3-s001/evidence/s001-r4-20261001-014844/identity.txt	S001 r4 identity (accepted record)
+S001	af8e47107566b8ea2602387aface368eba90a1bb	verify/v0.3-s001/evidence/s001-r4-20261001-014844/SHA256SUMS	S001 r4 evidence digest manifest
+D003	37d243a0ee01757322a667b844aa7a318b76e015	verify/v0.3-d003/evidence/d003-20260930-195714-linux/identity.md	D003 linux run identity
+D003	b845b948565830d159c8fa4f0550f52d1233ecbb	verify/v0.3-d003/evidence/d003-20260930-195714-win/identity.md	D003 windows run identity
+E002	5add61dab07d7f44e3ae7e5fc55220b4cc33857d	docs/implementation/v0.3/execution-packs/E002/e66f30ce/TEST_MATRIX.yaml	E002 test matrix (pack)
+E002	ba6a4b1a0dd5fae6871bffb4819203a9eda0784c	docs/implementation/v0.3/execution-packs/E002/e66f30ce/EXECUTION_CONTRACT.md	E002 execution contract (pack)
+N002	1e2a8723782301c5bfc3888d0e0977a2872144d8	verify/v0.3-n002/evidence/e3-20261001T090601Z-aliyun-r1/identity.md	E3 run1 identity (22/22 final)
+N002	b73674cb861a59d7c91399cf4bcae4e223f78d6b	verify/v0.3-n002/evidence/e3-20261001T090601Z-aliyun-r2/identity.md	E3 run2 identity
+N002	bb8053ad6763592b49df2502e4323ea2a209d229	verify/v0.3-n002/evidence/e3-20261001T090601Z-aliyun-r1/SHA256SUMS	E3 r1 evidence digests
+N002	b35b116eac2e63b021eb53163a11b5583662074c	verify/v0.3-n002/evidence/e3-20261001T090601Z-aliyun-r2/SHA256SUMS	E3 r2 evidence digests
+INT001	e868ee17450a1d485011aa3caff64a064886219e	verify/v0.3-int001/evidence/int001-20261001T114408Z-win/identity.md	INT001 LOCAL builder identity + gate record
