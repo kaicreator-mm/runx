@@ -635,15 +635,36 @@ export class GateRuntime {
         });
         continue;
       }
-      const expect = this.dnsProbe.expectA ? ` | grep -qx '${this.dnsProbe.expectA}'` : ` | grep -q .`;
+      // E3-1 (record #43, evidence e3-20261001T090601Z-aliyun-r1 raw/26): dig
+      // prints its failure chatter (";; communications error …", ";; no
+      // servers could be reached") to STDOUT and exits non-zero (rc=9 there).
+      // The former `dig … | grep -q .` pipeline false-PASSED exactly then: the
+      // exit code observed was GREP's, and any non-empty stdout line (the
+      // chatter itself) satisfied it. So the probe runs dig WITHOUT a pipe and
+      // judges dig's own result. PASS requires ALL of:
+      //   1. dig's own exit status is 0, AND
+      //   2. >=1 real answer record in the +short output — chatter lines start
+      //      with ";" (zone-file comment syntax) and are never answers, AND
+      //   3. when expectA is set, one answer line equals it exactly.
+      // Plain `dig +short` + these two checks are the busybox/alpine-safe
+      // shape (bind-tools dig on the worker image; no /dev/tcp, no jq, no
+      // assumptions about which stream carries diagnostics).
       const dig = await this.executor.exec(
-        inNs("sh", "-c", `dig +short +time=2 +tries=1 @${r} ${this.dnsProbe.name}${expect}`),
+        inNs("sh", "-c", `dig +short +time=2 +tries=1 @${r} ${this.dnsProbe.name}`),
         { timeoutMs: this.probeTimeoutMs },
       );
+      const answers = dig.stdout
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line !== "" && !line.startsWith(";"));
+      const expectA = this.dnsProbe.expectA;
+      const ok = dig.code === 0 && answers.length >= 1 && (expectA === undefined || answers.includes(expectA));
       checks.push({
         id: "resolver-reachable",
-        result: dig.code === 0 ? "PASS" : "FAIL",
-        detail: dig.code === 0 ? `resolver ${r} answered ${this.dnsProbe.name}` : `DNS probe via ${r} failed`,
+        result: ok ? "PASS" : "FAIL",
+        detail: ok
+          ? `resolver ${r} answered ${this.dnsProbe.name} (${answers.length} answer record(s)${expectA ? `, expectA ${expectA} matched` : ""})`
+          : `DNS probe via ${r} failed (dig exit=${dig.code}, answer records=${answers.length})`,
       });
     }
     return checks;

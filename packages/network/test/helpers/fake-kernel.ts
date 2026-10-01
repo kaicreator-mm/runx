@@ -151,6 +151,8 @@ export class FakeKernel implements GateExecutor {
   uptimeMs = 10_000;
   heartbeatWrites: string[] = [];
   dnsAnswer: string | null = DNS_PROBE.expectA;
+  /** Verbatim dig result seam — real-kernel probe shapes (E3 r1 raw/26 etc.). */
+  dnsRaw: GateExecResult | null = null;
   proxyProbeOk = true;
   private readonly opts: FakeKernelOptions;
   private readCounters = new Map<string, number>();
@@ -242,9 +244,14 @@ export class FakeKernel implements GateExecutor {
     if (tcp) {
       return this.proxyProbeOk ? ok() : { code: 1, stdout: "", stderr: "connect refused" };
     }
-    const dig = /dig \+short \+time=2 \+tries=1 @(\S+) (\S+)( \| grep -qx '(\S+)')?( \| grep -q \.)?/.exec(script);
+    // E3-1: the readiness probe runs `dig +short` WITHOUT a grep pipe (its own
+    // exit code and stdout are judged), so the model returns a verbatim
+    // result: dnsRaw when scripted (real-kernel failure shapes), else a plain
+    // answer line from dnsAnswer, else a dig-style failure.
+    const dig = /dig \+short \+time=2 \+tries=1 @(\S+) (\S+)$/.exec(script.trim());
     if (dig) {
-      if (this.dnsAnswer === null) return { code: 1, stdout: "", stderr: "no answer" };
+      if (this.dnsRaw !== null) return this.dnsRaw;
+      if (this.dnsAnswer === null) return { code: 9, stdout: ";; no servers could be reached\n", stderr: "" };
       return { code: 0, stdout: `${this.dnsAnswer}\n`, stderr: "" };
     }
     return { code: 127, stdout: "", stderr: `fake kernel: unsupported sh -c ${script.slice(0, 60)}` };

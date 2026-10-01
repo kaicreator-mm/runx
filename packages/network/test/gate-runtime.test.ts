@@ -255,6 +255,88 @@ describe("F1-U2 gate install/verify/admit refusal paths (fail-closed)", () => {
 });
 
 // ---------------------------------------------------------------------------
+// E3-1: the resolver-reachable probe must judge dig's OWN result, not a grep
+// pipeline. Defect (record #43; evidence e3-20261001T090601Z-aliyun-r1
+// raw/26-dns-verbose.log): `dig +short … | grep -q .` observed grep's exit
+// code, and dig prints its failure chatter (";; communications error …",
+// ";; no servers could be reached") to STDOUT — raw/26 "=== A" captured rc=0
+// for this exact failure (without the pipe: rc=9, chatter on stdout). The
+// false-pass shape is therefore: failure chatter on stdout, zero real
+// answers, non-zero dig exit. Tests here feed the probe through the
+// FakeKernel's verbatim `dnsRaw` seam (model of the pipe-free command).
+// ---------------------------------------------------------------------------
+
+describe("E3-1 resolver-reachable probe truthfulness", () => {
+  /** Verbatim E3 r1 raw/26 "=== B" stdout — BIND dig on an unreachable resolver. */
+  const E3_CHATTER = ";; communications error to 100.100.2.136#53: timed out\n;; no servers could be reached\n";
+
+  it("OLD false-pass shape (failure chatter on stdout, empty answers, non-zero exit) now FAILS readiness", async () => {
+    // The chatter is non-empty stdout — exactly what `grep -q .` false-matched.
+    expect(E3_CHATTER.split("\n").some((l) => l.trim() !== "")).toBe(true);
+    const kernel = wiredKernel();
+    kernel.dnsRaw = { code: 9, stdout: E3_CHATTER, stderr: "" };
+    const r = await prepare(kernel);
+    expectRefusal(r);
+    expect(r.reason).toBe("REFUSED_VERIFY_FAILED");
+    const dns = r.checks.filter((c) => c.id === "resolver-reachable");
+    expect(dns.length).toBeGreaterThanOrEqual(1);
+    expect(dns.every((c) => c.result === "FAIL")).toBe(true);
+    expect(kernel.netns.get(netns())?.exists ?? false).toBe(false);
+  });
+
+  it("chatter-only stdout with a lenient exit 0 STILL FAILS (answers, not chatter, are the evidence)", async () => {
+    // Defense in depth: even a dig build that exits 0 while printing only
+    // comment lines proves nothing — zero non-comment answer records fails.
+    const kernel = wiredKernel();
+    kernel.dnsRaw = { code: 0, stdout: E3_CHATTER, stderr: "" };
+    const r = await prepare(kernel);
+    expectRefusal(r);
+    expect(r.checks.filter((c) => c.id === "resolver-reachable").every((c) => c.result === "FAIL")).toBe(true);
+  });
+
+  it("NOERROR with zero answer records (NODATA) FAILS — 'answered the name' requires >=1 record", async () => {
+    const kernel = wiredKernel();
+    kernel.dnsRaw = { code: 0, stdout: "", stderr: "" };
+    const r = await prepare(kernel);
+    expectRefusal(r);
+    expect(r.checks.filter((c) => c.id === "resolver-reachable").every((c) => c.result === "FAIL")).toBe(true);
+  });
+
+  it("exit 0 with a real answer that is NOT expectA FAILS (expectA stays an exact-match requirement)", async () => {
+    const kernel = wiredKernel();
+    kernel.dnsRaw = { code: 0, stdout: "203.0.113.99\n", stderr: "" };
+    const r = await prepare(kernel);
+    expectRefusal(r);
+    expect(r.checks.filter((c) => c.id === "resolver-reachable").every((c) => c.result === "FAIL")).toBe(true);
+  });
+
+  it("one unreachable resolver among several blocks admission (EVERY approved resolver is probed)", async () => {
+    const topo = { ...TOPOLOGY, resolverIps: [RESOLVER, "172.28.0.4"] };
+    const spec = registriesSpec();
+    const gate = compileFor(spec, topo);
+    const kernel = new FakeKernel();
+    kernel.setLiveDoc(netns(), syntheticLive(gate));
+    kernel.dnsRaw = { code: 9, stdout: E3_CHATTER, stderr: "" };
+    const r = await runtime(kernel).prepare({ identity: IDENTITY, spec, intent: { topology: topo, enforcer: ENFORCER } });
+    expectRefusal(r);
+    // Both approved resolvers got their own probe — both observed failing.
+    expect(r.checks.filter((c) => c.id === "resolver-reachable")).toHaveLength(2);
+    expect(r.checks.filter((c) => c.id === "resolver-reachable").every((c) => c.result === "FAIL")).toBe(true);
+    expect(kernel.netns.get(netns())?.exists ?? false).toBe(false);
+  });
+
+  it("POSITIVE: a real answer section (CNAME chain + expectA) admits; the dig command carries NO grep pipe", async () => {
+    const kernel = wiredKernel();
+    kernel.dnsRaw = { code: 0, stdout: "registry-edge.ecf.internal.\n198.51.100.10\n", stderr: "" };
+    const r = await prepare(kernel);
+    expectAdmit(r);
+    const digCmds = kernel.execLog.map((c) => c.join(" ")).filter((o) => o.includes("dig +short"));
+    expect(digCmds.length).toBeGreaterThanOrEqual(1);
+    expect(digCmds.every((o) => !o.includes("grep"))).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // F1-U2 happy path + confinement seam
 // ---------------------------------------------------------------------------
 
