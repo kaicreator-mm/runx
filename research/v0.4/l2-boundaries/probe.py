@@ -83,7 +83,7 @@ try:
     docker("run","-d","--name",registry,"-p","127.0.0.1::5000","registry:2")
     registry_info=json.loads(docker("inspect",registry).stdout)[0]
     port=registry_info["NetworkSettings"]["Ports"]["5000/tcp"][0]["HostPort"]
-    repository=f"localhost:{port}/runx-r107"
+    repository=f"127.0.0.1:{port}/runx-r107"
     metadata["dependencies"]["registry:2"]=inspect("registry:2")["Id"]
     base=inspect("alpine:3.21")["RepoDigests"][0]
     with tempfile.TemporaryDirectory(prefix=PREFIX) as temp:
@@ -94,7 +94,7 @@ try:
         (context/"ignored.txt").write_text("must-not-enter-image",encoding="utf-8")
         def build(word,name,expected=0):
             metadata_path=OUT/(name+".json")
-            return docker("buildx","build","--platform","linux/amd64","--target","runtime","--build-arg","WORD="+word,"--provenance=false","--metadata-file",str(metadata_path),"--push","-t",repository+":"+name,str(context),expected=expected),metadata_path
+            return docker("buildx","build","--platform","linux/amd64","--target","runtime","--build-arg","WORD="+word,"--provenance=false","--metadata-file",str(metadata_path),"--output","type=image,push=true,registry.insecure=true","-t",repository+":"+name,str(context),expected=expected),metadata_path
         _,meta1=build("alpha","alpha")
         digest=json.loads(meta1.read_text())["containerimage.digest"]
         check("H1-result-manifest-digest",digest.startswith("sha256:") and len(digest)==71)
