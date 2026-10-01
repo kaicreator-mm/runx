@@ -1,0 +1,40 @@
+
+> @ecf/control-plane@0.1.0 test C:\Dev\xCode\runx-wenv-wt\packages\control-plane
+> vitest run --project @ecf/control-plane
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-wenv-wt/packages/control-plane[39m
+
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/store-breakglass.test.ts [2m([22m[2m16 tests[22m[2m)[22m[33m 323[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/pool.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 48[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/jobs.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 73[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/store.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 86[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/leases.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 117[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/catalog-server.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 249[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/sweeper.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 252[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/scheduler.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 424[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/gateway.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 462[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/api.test.ts [2m([22m[2m16 tests[22m[2m)[22m[33m 540[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/woodpecker.test.ts [2m([22m[2m18 tests[22m[2m)[22m[33m 547[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/node-image-ordering-restart.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 636[2mms[22m[39m
+   [32m✓[39m D002 restart-stable NodeImage ordering [2m(1)[22m
+     [33m[2m✓[22m[39m equal-created_at + null active keeps refFor and scheduler selection stable across reopen[33m 634[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/node-image-durability.test.ts [2m([22m[2m23 tests[22m[2m)[22m[33m 3380[2mms[22m[39m
+   [32m✓[39m D002 durable NodeImage store (file-backed) [2m(13)[22m
+     [33m[2m✓[22m[39m D002-T01: first start seeds config once, including the singleton initialization marker[33m 303[2mms[22m[39m
+   [32m✓[39m D002 control-plane reconstruction (file-backed reopen) [2m(5)[22m
+     [33m[2m✓[22m[39m D002-T10: API POST register persists; GET after CP reopen returns the same state[33m 361[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/store-single-active.test.ts [2m([22m[2m11 tests[22m[2m)[22m[33m 17833[2mms[22m[39m
+   [32m✓[39m D003 single-active SQLite boundary [2m(11)[22m
+     [33m[2m✓[22m[39m T01: file-backed startup, committed writes survive close and reopen; no probe residue[33m 324[2mms[22m[39m
+     [33m[2m✓[22m[39m T02: a second OS process is rejected before readiness while the owner holds the lock[33m 6346[2mms[22m[39m
+     [33m[2m✓[22m[39m T04: orderly handover — close() releases the lock even while the former owner process stays alive[33m 2968[2mms[22m[39m
+     [33m[2m✓[22m[39m T05: abrupt owner death mid-uncommitted-transaction — SQLite auto-recovery keeps only committed data[33m 841[2mms[22m[39m
+     [33m[2m✓[22m[39m T08: distinct error classes — bounded busy(5/6) vs CANTOPEN(14) vs NOTADB(26) vs READONLY(8)[33m 3496[2mms[22m[39m
+     [33m[2m✓[22m[39m T12: composition startup failure — a second control plane cannot start or listen while the owner is active[33m 3204[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m14 passed[39m[22m[90m (14)[39m
+[2m      Tests [22m [1m[32m160 passed[39m[22m[90m (160)[39m
+[2m   Start at [22m 13:42:08
+[2m   Duration [22m 19.45s[2m (tests 61%, import 24%, transform 14%)[22m
+
