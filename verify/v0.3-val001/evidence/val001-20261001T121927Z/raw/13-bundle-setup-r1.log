@@ -1,0 +1,10 @@
+total 2
+drwxr-xr-x 2 root   root   1024 Oct  1 12:31 .
+drwxr-xr-x 4 197609 197609 1024 Oct  1 12:31 ..
+lrwxrwxrwx 1 root   root     24 Oct  1 12:31 contracts -> ../../packages/contracts
+lrwxrwxrwx 1 root   root     22 Oct  1 12:31 network -> ../../packages/network
+sha256sum: bundle-manifest.sha256: No such file or directory
+MANIFEST_RC=0
+0
+NONOK_ABOVE
+MANIFEST_ALL_OK

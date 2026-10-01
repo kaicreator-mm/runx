@@ -1,0 +1,7 @@
+	chain postrouting { # handle 1
+		type nat hook postrouting priority srcnat; policy accept;
+DELETED_SQ_RULE
+RC_DQ=0
+comment= "ecf:job-nat"
+PRODUCT_VERIFY: {"ok":true,"ipForward":true,"masquerade":true,"detail":"host provisioned"}
+PRODUCT_ENSURE: {"converged":true,"ipForward":"already-forwarding","masquerade":"already-present","detail":"host provisioned (ip_forward=already-forwarding, masquerade=already-present)"}

@@ -1,0 +1,9 @@
+=== exact product argv repro (r2) ===
+Error: syntax error, unexpected colon, expecting end of file or newline or semicolon
+add rule ip ecf_nat postrouting ip saddr 10.221.0.0/16 oifname != lo masquerade comment ecf:job-nat
+                                                                                           ^
+RC_UNQUOTED=1
+=== out-of-band detector-compatible provisioning ===
+RC_DQ=0
+PRODUCT_VERIFY: {"ok":true,"ipForward":true,"masquerade":true,"detail":"host provisioned"}
+PRODUCT_ENSURE: {"converged":true,"ipForward":"already-forwarding","masquerade":"already-present","detail":"host provisioned (ip_forward=already-forwarding, masquerade=already-present)"}

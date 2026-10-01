@@ -1,0 +1,36 @@
+# VAL001 run val001-20261001T121927Z-r1 on REAL Aliyun host — candidate 794e6e1 (tree f7749337)
+# env: Linux 6.12.3-0-virt | alpine $(cat /etc/alpine-release | tr -d '
+') | node $(node -v) | $(nft --version 2>&1 | head -1) | $(ip -V 2>&1)
+# hostile targets are probed ONLY from inside the job netns; STATUS-ONLY recording
+# resolvers from /etc/resolv.conf: 100.100.2.136,100.100.2.138
+# host-side example.com A answers via 100.100.2.136 (setup fact): 104.20.23.154,172.66.147.243
+
+## SECTION P — host network provisioning (INT001)
+# bare host: net.ipv4.ip_forward=0 | nft list ip/ecf_nat rc=1 (nonzero = table absent)
+PASS P1 bare host verify(): NOT provisioned (ip_forward!=1 and/or ecf_nat MASQUERADE absent) :: not provisioned: net.ipv4.ip_forward=0; ecf_nat/postrouting MASQUERADE for 10.221.0.0/16 absent (Error: No such file or directory
+list table ip ecf_nat
+              ^^^^^^^)
+PASS P2 UNPROVISIONED host: gate boundary REFUSES fail-closed (INT001 E3-2), inner boundary untouched, no resources :: innerCalls=0 resources=none msg=host network provisioning unavailable — refusing gate-dependent work (fail-closed, INT001 E3-2): nft add masquerade rule failed: Error: synt
+FAIL P3 ensureProvisioned() CONVERGES real host (ip_forward=1 + ecf_nat MASQUERADE 10.221.0.0/16 verified in live nft readback) :: nft add masquerade rule failed: Error: syntax error, unexpected colon, expecting end of file or newline or semicolon
+add rule ip ecf_nat postrouting ip saddr 10.221.0.0/16 oifname != lo masquerade comment ecf:job-nat
+                                                                                           ^ | sysctl=1 | masquerade+comment+prefix rules=0 | 10ms
+FAIL P4 idempotent second converge: already-forwarding + already-present, EXACTLY one MASQUERADE rule (no duplicate) :: nft add masquerade rule failed: Error: syntax error, unexpected colon, expecting end of file or newline or semicolon
+add rule ip ecf_nat postrouting ip saddr 10.221.0.0/16 oifname != lo masquerade comment ecf:job-nat
+                                                                                           ^ | masqRules=0
+
+## SECTION C — gate core matrix through ProvisionedGateBoundary(ProductionGateBoundary(GateRuntime))
+PASS C1 compile deterministic :: policy_revision b68019581cb87655…
+PASS C2 compiled ruleset carries frozen metadata drops (100.100.100.200 + 169.254.169.254)
+PASS C3 unsupported max_external_cost REFUSED before resources (pure admission check) :: reason=REFUSED_UNSUPPORTED_HARD_COST resourcesBefore=after=none
+PASS C4 evaluateAdmission: cost refusal precedes binding consultation :: REFUSED/REFUSED_UNSUPPORTED_HARD_COST
+PASS C5 installPrecondition refuses max_external_cost without registered capability :: REFUSED_UNSUPPORTED_HARD_COST
+PASS C6 host-side scoped egress proxy listening :: 0.0.0.0:13128 (covers 10.221.11.1:13128)
+FAIL unexpected: EcfError: host network provisioning unavailable — refusing gate-dependent work (fail-closed, INT001 E3-2): nft add masquerade rule failed: Error: syntax error, unexpected colon, expecting end of file or newline or semicolon
+add rule ip ecf_nat postrouting ip saddr 10.221.0.0/16 oifname != lo masquerade comment ecf:job-nat
+                                                                                           ^
+    at ProvisionedGateBoundary.prepare (file:///opt/val001/packages/node-agent/src/host-provision.ts:337:13)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async file:///opt/val001/val001-smoke.mjs:406:16
+
+SUMMARY pass=8 fail=3 (TEST-REAL class: REAL Aliyun host val001-20261001T121927Z-r1; VAL001 evidence at candidate 794e6e1)
+SMOKE_EXIT=1

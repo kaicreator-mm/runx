@@ -1,0 +1,18 @@
+{
+  "subcommand": "attr",
+  "instanceId": "i-t4n8o4didqjoow4mfbtp",
+  "creationTime": "2026-10-01T12:29:27Z",
+  "instanceType": "ecs.e-c1m2.large",
+  "imageId": "m-t4ng42o9z10bduq9pptx",
+  "zoneId": "ap-southeast-1c",
+  "instanceName": "val001-20261001T121927Z-r1",
+  "hostname": "val001-r1",
+  "securityGroupIds": [
+    "sg-t4n2zb8c25983y79o1pi"
+  ],
+  "vpcId": "vpc-t4nvz420u7y07ydewkw7w",
+  "vSwitchId": "vsw-t4n0wo1z0aak5mn176h5r",
+  "privateIp": "172.30.3.57",
+  "publicIp": "43.106.10.219",
+  "status": "Running"
+}

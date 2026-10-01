@@ -1,0 +1,18 @@
+PASS compile deterministic
+PASS ruleset drops Aliyun metadata 100.100.100.200
+PASS ruleset drops generic metadata 169.254.169.254
+PASS ruleset allows scoped proxy endpoint
+PASS netns naming :: ecf-j-val001-preflight-job
+PASS evaluateAdmission cost refusal first
+PASS installPrecondition cost refusal
+PASS GateRuntime class present
+PASS HostCommandExecutor class present
+PASS watchdogSweep fn present
+PASS verifyLiveRuleset fn present
+PASS HostNetworkProvisioner class present
+PASS ProvisionedGateBoundary class present
+PASS ProductionGateBoundary class present
+PASS EcfError class present (fail-closed refusal carrier)
+PASS HostNetworkProvisioner.verify() fail-closed on broken executor :: not provisioned: net.ipv4.ip_forward=unreadable; ecf_nat/postrouting MASQUERADE for 10.221.0.0/16 absent (preflight-seam
+
+PREFLIGHT PASS (0 failing)

@@ -1,0 +1,14 @@
+{
+  "subcommand": "sg-create",
+  "securityGroupId": "sg-t4n12y3r4os0vfzh4tf4",
+  "vpcId": "vpc-t4nvz420u7y07ydewkw7w",
+  "ingress": [
+    "tcp/22 from validation-egress/32"
+  ],
+  "egress": [
+    "tcp/80",
+    "tcp/443",
+    "udp/53",
+    "tcp/53"
+  ]
+}
