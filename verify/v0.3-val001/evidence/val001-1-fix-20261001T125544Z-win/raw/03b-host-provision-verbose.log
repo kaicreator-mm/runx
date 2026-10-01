@@ -1,0 +1,28 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-val001fix-wt/packages/node-agent[39m
+
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/host-provision.test.ts[2m > [22mINT-U1 host provisioning convergence (fake host, E3-2)[2m > [22mverify() detects the bare-image state (ip_forward=0, no NAT table)[32m 3[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/host-provision.test.ts[2m > [22mINT-U1 host provisioning convergence (fake host, E3-2)[2m > [22mconverges a bare host: sysctl enabled + persisted, table+chain+rule added, verified[32m 1[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/host-provision.test.ts[2m > [22mINT-U1 host provisioning convergence (fake host, E3-2)[2m > [22mis a NO-OP on an already-provisioned host (no mutating command)[32m 1[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/host-provision.test.ts[2m > [22mINT-U1 host provisioning convergence (fake host, E3-2)[2m > [22mINT-X2: double-apply (restart / re-registration) adds NO duplicate rule, no error[32m 1[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/host-provision.test.ts[2m > [22mINT-U1 host provisioning convergence (fake host, E3-2)[2m > [22mtable present but rule missing → adds ONLY the rule (no table re-create)[32m 0[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/host-provision.test.ts[2m > [22mINT-U1 host provisioning convergence (fake host, E3-2)[2m > [22mpersist failure is a WARN, not a convergence failure (runtime value is verified)[32m 0[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/host-provision.test.ts[2m > [22mVAL001-1 MASQUERADE add-argv quoting (regression guard; FAIL record #45 comment 5931824979)[2m > [22mthe add argv is byte-exact INCLUDING the literally-quoted comment token[32m 1[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/host-provision.test.ts[2m > [22mVAL001-1 MASQUERADE add-argv quoting (regression guard; FAIL record #45 comment 5931824979)[2m > [22mthe OLD unquoted shape is rejected like real nft (syntax error, unexpected colon)[32m 1[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/host-provision.test.ts[2m > [22mVAL001-1 MASQUERADE add-argv quoting (regression guard; FAIL record #45 comment 5931824979)[2m > [22mnftQuoted: wraps in literal double quotes, idempotent, refuses values needing escapes[32m 1[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/host-provision.test.ts[2m > [22mINT-X1 fail-closed provisioning failures (fake host)[2m > [22msysctl write failure → not converged, report names the failure[32m 0[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/host-provision.test.ts[2m > [22mINT-X1 fail-closed provisioning failures (fake host)[2m > [22mmissing nft binary → not converged, reason carried in the report[32m 0[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/host-provision.test.ts[2m > [22mINT-X1 fail-closed provisioning failures (fake host)[2m > [22mrule add succeeds but live readback does not show it → FAILED, never a false success[32m 0[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/host-provision.test.ts[2m > [22mINT-X1 fail-closed provisioning failures (fake host)[2m > [22msysctl returns garbage → treated as unprovisioned[32m 0[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/host-provision.test.ts[2m > [22mmasqueradeRulePresent (structural readback)[2m > [22maccepts the exact provisioned rule[32m 0[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/host-provision.test.ts[2m > [22mmasqueradeRulePresent (structural readback)[2m > [22mrejects wrong comment / wrong prefix / missing masquerade / foreign tables[32m 0[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/host-provision.test.ts[2m > [22mINT-U2 fail-closed refusal without provisioning[2m > [22mProvisionedGateBoundary refuses BEFORE the inner boundary (no gate resources)[32m 2[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/host-provision.test.ts[2m > [22mINT-U2 fail-closed refusal without provisioning[2m > [22mconverged host → inner boundary receives the assignment (after convergence)[32m 1[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/host-provision.test.ts[2m > [22mINT-U2 fail-closed refusal without provisioning[2m > [22mrunner: unprovisionable host fails the assignment at Preparing, spawns NO process[32m 6[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/host-provision.test.ts[2m > [22mINT-U2 fail-closed refusal without provisioning[2m > [22mrunner: converged host lets the gated job proceed to Running/Completed (fake boundary)[32m 94[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m19 passed[39m[22m[90m (19)[39m
+[2m   Start at [22m 20:56:59
+[2m   Duration [22m 866ms[2m (transform 49%, import 32%, tests 18%, worker 1%)[22m
+
