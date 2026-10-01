@@ -474,7 +474,9 @@ cmd_monitor() {
         # the job fails closed immediately (cut + failed + de-activated).
         # Exception: a namespace that no longer exists is a teardown race
         # (the path is already gone by definition) — deactivate silently.
-        if ip netns list 2>/dev/null | grep -q "^$ns "; then
+        # `ip netns list` prints "(id: N)" only when an nsid is assigned —
+        # match the NAME exactly, never a trailing-space pattern.
+        if ip netns list 2>/dev/null | cut -d" " -f1 | grep -qx "$ns"; then
           __fail_close "$job" "$ns" "$vh" meter-failure "nft counter read failed or unparseable"
         else
           rm -f "$RUN/active/$job.meta"
