@@ -1,0 +1,30 @@
+# E3 run e3-20261001T090601Z-r2 on REAL Aliyun host
+# env: Linux 6.12.3-0-virt | alpine $(cat /etc/alpine-release | tr -d '
+') | node $(node -v) | $(nft --version 2>&1 | head -1) | $(ip -V 2>&1)
+# metadata host-side reachability is NOT probed — the hostile target is probed ONLY from inside the job netns
+# resolvers from /etc/resolv.conf: 100.100.2.136,100.100.2.138
+PASS compile deterministic :: policy_revision 910d8412af9d4a1c…
+PASS compiled ruleset carries frozen metadata drops (100.100.100.200 + 169.254.169.254)
+PASS unsupported max_external_cost REFUSED before resources (pure admission check) :: reason=REFUSED_UNSUPPORTED_HARD_COST resourcesBefore=after=none
+PASS evaluateAdmission: cost refusal precedes binding consultation :: REFUSED/REFUSED_UNSUPPORTED_HARD_COST
+PASS installPrecondition refuses max_external_cost without registered capability :: REFUSED_UNSUPPORTED_HARD_COST
+PASS host-side scoped egress proxy listening :: 0.0.0.0:13128 (covers 10.221.8.1:13128)
+# prepare() wall time: 241ms
+PASS install+verify+admit (real kernel, EXACT ordered readback + readiness probes) :: 910d8412af9d4a1c
+PASS job process confined: netns has ONLY lo + job veth :: lo,ecfj8
+PASS Aliyun metadata 100.100.100.200 DROPPED from job netns (000/timeout + drop counter) :: probe=ERR TimeoutError metadataDropPackets=3
+PASS generic metadata 169.254.169.254 DROPPED (same frozen set) :: probe=ERR TimeoutError
+PASS direct external IP DROPPED (default-deny; SG egress permits 80 — the gate is the only blocker) :: probe=ERR TimeoutError
+PASS scoped-proxy external path ALLOWED + byte meter counts it :: probe=STATUS 200 bytes 713 externalBytes=1948 proxyStatuses=[200]
+PASS metadata VIA scoped proxy REFUSED at the proxy layer (403; scoped-egress discipline) :: probe=STATUS 403 bytes 0
+PASS approved resolver 100.100.2.136 ANSWERS from inside the netns (DNS policy path, real answer) :: DNSOK 2 answers after 1 ms
+PASS non-approved resolver 8.8.8.8 DROPPED from inside the netns (DNS policy path, negative) :: DNSERR ECONNREFUSED after 1 ms
+PASS tamper re-hook DETECTED by the unmodified F3 verifier (real tampered readback) :: output chain is attached at hook forward, not its own "output" hook
+PASS restored ruleset verifies clean again
+# enforcer heartbeats stopped; waiting out the 10000ms budget…
+PASS stale/missing heartbeat → watchdog VERIFIED cut (veth absence) :: triggered=true method=deleted attempts=1
+PASS veth VERIFIED ABSENT after watchdog cut (packet darkness)
+PASS confined job lost its ONLY path after the cut :: ERR ENETUNREACH
+PASS teardown verified (netns destroyed) :: {"method":"deleted","verified":true,"reason":"e3 run end"}
+PASS netns absence verified
+JSON {"runId":"e3-20261001T090601Z-r2","seq":8,"passed":22,"failed":0,"results":[{"check":"compile deterministic","ok":true,"detail":"policy_revision 910d8412af9d4a1c…"},{"check":"compiled ruleset carries frozen metadata drops (100.100.100.200 + 169.254.169.254)","ok":true,"detail":""},{"check":"unsupported max_external_cost REFUSED before resources (pure admission check)","ok":true,"detail":"reason=REFUSED_UNSUPPORTED_HARD_COST resourcesBefore=after=none"},{"check":"evaluateAdmission: cost refusal precedes binding consultation","ok":true,"detail":"REFUSED/REFUSED_UNSUPPORTED_HARD_COST"},{"check":"installPrecondition refuses max_external_cost without registered capability","ok":true,"detail":"REFUSED_UNSUPPORTED_HARD_COST"},{"check":"host-side scoped egress proxy listening","ok":true,"detail":"0.0.0.0:13128 (covers 10.221.8.1:13128)"},{"check":"install+verify+admit (real kernel, EXACT ordered readback + readiness probes)","ok":true,"detail":"910d8412af9d4a1c"},{"check":"job process confined: netns has ONLY lo + job veth","ok":true,"detail":"lo,ecfj8"},{"check":"Aliyun metadata 100.100.100.200 DROPPED from job netns (000/timeout + drop counter)","ok":true,"detail":"probe=ERR TimeoutError metadataDropPackets=3"},{"check":"generic metadata 169.254.169.254 DROPPED (same frozen set)","ok":true,"detail":"probe=ERR TimeoutError"},{"check":"direct external IP DROPPED (default-deny; SG egress permits 80 — the gate is the only blocker)","ok":true,"detail":"probe=ERR TimeoutError"},{"check":"scoped-proxy external path ALLOWED + byte meter counts it","ok":true,"detail":"probe=STATUS 200 bytes 713 externalBytes=1948 proxyStatuses=[200]"},{"check":"metadata VIA scoped proxy REFUSED at the proxy layer (403; scoped-egress discipline)","ok":true,"detail":"probe=STATUS 403 bytes 0"},{"check":"approved resolver 100.100.2.136 ANSWERS from inside the netns (DNS policy path, real answer)","ok":true,"detail":"DNSOK 2 answers after 1 ms"},{"check":"non-approved resolver 8.8.8.8 DROPPED from inside the netns (DNS policy path, negative)","ok":true,"detail":"DNSERR ECONNREFUSED after 1 ms"},{"check":"tamper re-hook DETECTED by the unmodified F3 verifier (real tampered readback)","ok":true,"detail":"output chain is attached at hook forward, not its own \"output\" hook"},{"check":"restored ruleset verifies clean again","ok":true,"detail":""},{"check":"stale/missing heartbeat → watchdog VERIFIED cut (veth absence)","ok":true,"detail":"triggered=true method=deleted attempts=1"},{"check":"veth VERIFIED ABSENT after watchdog cut (packet darkness)","ok":true,"detail":""},{"check":"confined job lost its ONLY path after the cut","ok":true,"detail":"ERR ENETUNREACH"},{"check":"teardown verified (netns destroyed)","ok":true,"detail":"{\"method\":\"deleted\",\"verified\":true,\"reason\":\"e3 run end\"}"},{"check":"netns absence verified","ok":true,"detail":""}],"proxy":{"served":1,"refused":1,"statuses":[200]}}

@@ -1,0 +1,7 @@
+http://mirrors.tuna.tsinghua.edu.cn/alpine/v3.21/main
+http://mirrors.tuna.tsinghua.edu.cn/alpine/v3.21/community
+(15/17) Installing libnftnl (1.2.8-r0)
+(16/17) Installing nftables (1.1.1-r0)
+(17/17) Installing nftables-openrc (1.1.1-r0)
+Executing busybox-1.37.0-r8.trigger
+OK: 414 MiB in 199 packages

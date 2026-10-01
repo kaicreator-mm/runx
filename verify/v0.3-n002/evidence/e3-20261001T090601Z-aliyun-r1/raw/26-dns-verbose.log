@@ -1,0 +1,17 @@
+=== A: original 2s pipeline, stdout captured:
+rc=0
+stderr:
+=== B: no pipe, stdout+stderr separated:
+rc=9
+stdout-bytes: 86
+;; communications error to 100.100.2.136#53: timed out
+;; no servers could be reached
+stderr:
+=== C: dig -4 explicit tcp:
+rc=9
+stdout:
+;; Connection to 100.100.2.136#53(100.100.2.136) for example.com failed: timed out.
+;; no servers could be reached
+stderr:
+=== D: raw udp probe via node (source-port evidence):
+NO REPLY after 6006 ms

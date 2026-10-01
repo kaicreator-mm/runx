@@ -1,0 +1,6 @@
+--- provisioning host network state to production-expected (disclosed, same as run 1):
+net.ipv4.ip_forward = 1
+net.ipv4.ip_forward = 1
+		ip saddr 10.221.0.0/16 oifname != "lo" masquerade
+	}
+}

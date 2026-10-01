@@ -1,0 +1,7 @@
+--- provisioning host network state to production-expected (disclosed):
+net.ipv4.ip_forward = 1
+ecf_nat masquerade table present (from raw/27)
+net.ipv4.ip_forward = 1
+		ip saddr 10.221.0.0/16 oifname != "lo" masquerade
+	}
+}
