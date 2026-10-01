@@ -94,6 +94,11 @@ function JobGateTopologyFallback(g: Record<string, unknown>): JobGateTopology {
   };
 }
 const ENFORCER = { enforcerId: "ecf-enf-probe-w1", enforcerRevision: "n002-f3-probe-2", heartbeatTimeoutMs: 3000 };
+// fresh live currentness evidence shape the TS admission now REQUIRES
+// (P1-R2-1): the parity cases below mirror the enforcer's actual boundary
+// state — refusals short-circuit before the live check (live OK is the
+// neutral witness), and the ADMIT case passed a real readback + heartbeat.
+const LIVE_OK = { rulesetVerified: true, heartbeatAgeMs: 120, heartbeatBudgetMs: 3000 };
 
 // 1) live ruleset EXACT readback (post-install snapshots) -----------------------
 {
@@ -210,11 +215,42 @@ const ENFORCER = { enforcerId: "ecf-enf-probe-w1", enforcerRevision: "n002-f3-pr
         enforcerRevision: (g.binding as { enforcerRevision: string }).enforcerRevision,
       },
       binding,
+      live: LIVE_OK,
       hardCostCapability: { registered: false, capabilityId: null },
     });
     const loggedReason = byJob.get(job);
     if (loggedReason !== decision.reason) {
       problems.push(`admission parity ${job}: enforcer=${loggedReason} ts=${decision.reason}`);
+    }
+  }
+
+  // pure-TS currentness negatives: a READY binding with fresh live evidence
+  // that FAILS at the admission boundary must be refused before Runtime
+  // READY (P1-R2-1) — the persisted binding alone is never sufficient.
+  {
+    const g = gateOf("p-allow");
+    const ready = NetworkEnforcementBindingSchema.parse({
+      ...(g.binding as Record<string, unknown>),
+      status: "ready",
+    });
+    const base = {
+      requested: { egressClass: "allowlist", maxExternalBytes: null, maxExternalCost: null },
+      identity: { jobId: ready.jobId, leaseId: ready.leaseId, epoch: ready.epoch },
+      expected: {
+        policyRevision: ready.policyRevision,
+        enforcerId: ready.enforcerId,
+        enforcerRevision: ready.enforcerRevision,
+      },
+      binding: ready,
+      hardCostCapability: { registered: false, capabilityId: null },
+    };
+    const dLive = evaluateAdmission({ ...base, live: { ...LIVE_OK, rulesetVerified: false } });
+    if (dLive.reason !== "REFUSED_LIVE_RULESET_MISMATCH") {
+      problems.push(`live-readback negative: expected REFUSED_LIVE_RULESET_MISMATCH, got ${dLive.reason}`);
+    }
+    const dHb = evaluateAdmission({ ...base, live: { ...LIVE_OK, heartbeatAgeMs: "STALE" } });
+    if (dHb.reason !== "REFUSED_ENFORCER_NOT_CURRENT") {
+      problems.push(`heartbeat negative: expected REFUSED_ENFORCER_NOT_CURRENT, got ${dHb.reason}`);
     }
   }
 
@@ -263,7 +299,7 @@ const ENFORCER = { enforcerId: "ecf-enf-probe-w1", enforcerRevision: "n002-f3-pr
 
 // 5) compiler determinism end-to-end -------------------------------------------
 {
-  for (const job of ["p-allow", "p-none", "p-term", "p-stale", "p-reg", "p-internal", "p-internet", "p-throttle", "p-hostile", "p-tamper"]) {
+  for (const job of ["p-allow", "p-none", "p-term", "p-stale", "p-reg", "p-internal", "p-internet", "p-throttle", "p-hostile", "p-tamper", "p-hook", "p-burst", "p-multiproxy", "p-multiproxy2"]) {
     const g = gateOf(job);
     const spec = NetworkSpecSchema.parse(g.spec);
     const policy = compileEgressPolicy(spec);
@@ -283,6 +319,100 @@ const ENFORCER = { enforcerId: "ecf-enf-probe-w1", enforcerRevision: "n002-f3-pr
   }
 }
 
+// 5b) P1-R2-1/R2-3 live-mutation negatives through the REAL TS verifier --------
+{
+  // re-hooked chain: same rules/policies at hook forward must fail (and the
+  // failure must name the attachment, not merely a rule diff)
+  {
+    const g = gateOf("p-hook");
+    const spec = NetworkSpecSchema.parse(g.spec);
+    const policy = compileEgressPolicy(spec);
+    const recompiled = compileJobGate(
+      { identity: g.binding as never, spec, policy, topology: topologyOf(g), enforcer: ENFORCER },
+      (g.binding as { boundAt: string }).boundAt,
+    );
+    const live = JSON.parse(requireFile(join(raw, "live-p-hook-rehooked.json")));
+    const v = verifyLiveRuleset(
+      { policyRevision: recompiled.policyRevision, readbackRules: recompiled.readbackRules },
+      live,
+    );
+    if (v.ok || !v.mismatches.some((m) => m.includes("hook forward") || m.includes("hook"))) {
+      problems.push(`rehooked negative: expected a hook-attachment mismatch, got ok=${v.ok} [${v.mismatches.join("; ")}]`);
+    }
+  }
+  // widened burst: same rate/comment, wider bucket must fail on the burst token
+  {
+    const g = gateOf("p-burst");
+    const spec = NetworkSpecSchema.parse(g.spec);
+    const policy = compileEgressPolicy(spec);
+    const recompiled = compileJobGate(
+      { identity: g.binding as never, spec, policy, topology: topologyOf(g), enforcer: ENFORCER },
+      (g.binding as { boundAt: string }).boundAt,
+    );
+    const live = JSON.parse(requireFile(join(raw, "live-p-burst-widened.json")));
+    const v = verifyLiveRuleset(
+      { policyRevision: recompiled.policyRevision, readbackRules: recompiled.readbackRules },
+      live,
+    );
+    if (v.ok || !v.mismatches.some((m) => m.includes("burst"))) {
+      problems.push(`widened-burst negative: expected a burst token mismatch, got ok=${v.ok} [${v.mismatches.join("; ")}]`);
+    }
+  }
+  // established-flow saturation: the intact p-burst gate demonstrably dropped
+  // over-rate packets mid-flow (counter evidence) and its live snapshot still
+  // equals the compiled spec (rate-cap rules before the established accept)
+  {
+    const g = gateOf("p-burst");
+    const spec = NetworkSpecSchema.parse(g.spec);
+    const policy = compileEgressPolicy(spec);
+    const recompiled = compileJobGate(
+      { identity: g.binding as never, spec, policy, topology: topologyOf(g), enforcer: ENFORCER },
+      (g.binding as { boundAt: string }).boundAt,
+    );
+    const live = JSON.parse(requireFile(join(raw, "live-p-burst-after-saturation.json")));
+    const v = verifyLiveRuleset(
+      { policyRevision: recompiled.policyRevision, readbackRules: recompiled.readbackRules },
+      live,
+    );
+    if (!v.ok) problems.push(`p-burst post-saturation live snapshot: ${v.mismatches.join("; ")}`);
+    const drops = (live.nftables as Array<{ rule?: { comment?: string; expr?: Array<{ counter?: { packets?: number } }> } }>)
+      .filter((i) => i.rule?.comment === "ecf:deny:rate-cap")
+      .flatMap((i) => i.rule?.expr ?? [])
+      .reduce((sum, e) => sum + (e.counter?.packets ?? 0), 0);
+    if (drops < 1) problems.push(`p-burst saturation: expected dropped over-rate packets on the established flow, got ${drops}`);
+  }
+}
+
+// 5c) P1-R2-2 multi-proxy budget action: every endpoint gated in both dirs ----
+{
+  for (const [job, file] of [
+    ["p-multiproxy", "live-p-multiproxy-after-budget.json"],
+    ["p-multiproxy2", "live-p-multiproxy2-after-budget.json"],
+  ] as const) {
+    const g = gateOf(job);
+    const live = JSON.parse(requireFile(join(raw, file)));
+    const denyRules = (live.nftables as Array<{ rule?: { comment?: string; chain?: string; expr?: unknown } }>).filter(
+      (i) => (i.rule?.comment ?? "").startsWith(NFT_COMMENT.budgetDeny),
+    );
+    if (denyRules.length !== 4) {
+      problems.push(`${job}: expected exactly 4 live budget-deny rules (2 endpoints x 2 directions), got ${denyRules.length}`);
+    }
+    const endpoints = (g.topology as { proxyEndpoints: Array<{ ip: string }> }).proxyEndpoints.map((p) => p.ip);
+    for (const chain of ["output", "input"] as const) {
+      for (const ip of endpoints) {
+        const field = chain === "output" ? "daddr" : "saddr";
+        const n = denyRules.filter(
+          (i) =>
+            i.rule?.chain === chain &&
+            JSON.stringify(i.rule?.expr ?? []).includes(`"${field}"`) &&
+            JSON.stringify(i.rule?.expr ?? []).includes(`"${ip}"`),
+        ).length;
+        if (n !== 1) problems.push(`${job}: budget-deny cardinality ${chain}/${ip} = ${n}, expected exactly 1`);
+      }
+    }
+  }
+}
+
 // 6) fail-close ledgers + watchdog bound (P1-3/P1-4 evidence) -------------------
 {
   const failures = requireFile(join(raw, "enforcement-failures.jsonl"))
@@ -298,7 +428,13 @@ const ENFORCER = { enforcerId: "ecf-enf-probe-w1", enforcerRevision: "n002-f3-pr
   const watchdog = requireFile(join(raw, "watchdog-events.jsonl"))
     .split("\n")
     .filter((l) => l.trim() !== "")
-    .map((l) => JSON.parse(l) as { stalenessMs?: number; triggerMs?: number; budgetMs?: number });
+    .map((l) => JSON.parse(l) as {
+      stalenessMs?: number;
+      triggerMs?: number;
+      budgetMs?: number;
+      allDarkVerified?: boolean;
+      jobs?: Array<{ job?: string; method?: string; attempts?: number; cutCompleteMs?: number }>;
+    });
   const last = watchdog[watchdog.length - 1];
   if (!last || typeof last.stalenessMs !== "number") {
     problems.push("missing watchdog timing event");
@@ -309,6 +445,38 @@ const ENFORCER = { enforcerId: "ecf-enf-probe-w1", enforcerRevision: "n002-f3-pr
     }
     if ((last.triggerMs ?? 2500) > 2600) {
       problems.push(`watchdog trigger threshold drifted: ${last.triggerMs}ms`);
+    }
+    // P1-R2-4: every cut VERIFIED (deleted/blocked), never a bare marker
+    if (last.allDarkVerified !== true) {
+      problems.push("watchdog last event not allDarkVerified");
+    }
+    for (const j of last.jobs ?? []) {
+      if (j.method !== "deleted" && j.method !== "blocked") {
+        problems.push(`watchdog job ${j.job} cut method unverified: ${j.method}`);
+      }
+      if (typeof j.cutCompleteMs !== "number") {
+        problems.push(`watchdog job ${j.job} missing per-veth verified-cut completion timestamp`);
+      }
+    }
+  }
+
+  // P1-R2-4 injection episode: one-shot deletion failure retried to a
+  // VERIFIED cut; persistent failure answered by a VERIFIED kill-switch block
+  const wdi = requireFile(join(raw, "watchdog-events-injection.jsonl"))
+    .split("\n")
+    .filter((l) => l.trim() !== "")
+    .map((l) => JSON.parse(l) as { allDarkVerified?: boolean; jobs?: Array<{ job?: string; method?: string; attempts?: number }> });
+  const wdiLast = wdi[wdi.length - 1];
+  if (!wdiLast || wdiLast.allDarkVerified !== true) {
+    problems.push("missing verified injection-episode watchdog event");
+  } else {
+    const retry = (wdiLast.jobs ?? []).find((j) => j.job === "p-wdretry");
+    const block = (wdiLast.jobs ?? []).find((j) => j.job === "p-wdblock");
+    if (!retry || retry.method !== "deleted" || (retry.attempts ?? 0) < 2) {
+      problems.push(`wdretry record wrong: ${JSON.stringify(retry)}`);
+    }
+    if (!block || block.method !== "blocked") {
+      problems.push(`wdblock record wrong: ${JSON.stringify(block)}`);
     }
   }
 }

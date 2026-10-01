@@ -89,33 +89,49 @@ counters() { # job -> compact json from the LIVE packet counters (both direction
      jq -c '{externalBytes: ([.nftables[]? | select(.rule?) | .rule | select((.comment // \"\") | startswith(\"ecf:allow:egress-proxy\")) | .expr[]? | .counter.bytes // 0] | add // 0), metadataDropPackets: ([.nftables[]? | select(.rule?) | .rule | select((.comment // \"\") == \"ecf:deny:metadata\") | .expr[]? | .counter.packets // 0] | add // 0)}'"
 }
 
-start_squid() { # job — per-job scoped squid on the egress host
-  e "pip=\$(jq -r '.addr.proxyIp' /dist/$1/gate.json); pport=\$(jq -r '.addr.proxyPort' /dist/$1/gate.json)
-     ip addr add \"\$pip/32\" dev eth0 2>/dev/null || true
-     mkdir -p /var/spool/squid-$1 /var/log/squid
-     chown -R squid:squid /var/spool/squid-$1 /var/log/squid 2>/dev/null || chown -R nobody:nogroup /var/spool/squid-$1 /var/log/squid
-     # instance wrapper: the generated policy config stays deterministic/pure;
-     # per-instance runtime state (pidfile/spool/log) is added at deploy time.
-     printf 'include /dist/$1/squid.conf
-pid_filename /var/run/squid-$1.pid
-coredump_dir /var/spool/squid-$1
-cache_log /var/log/squid-$1-cache.log
-' > /dist/$1/squid-instance.conf
-     squid -N -f /dist/$1/squid-instance.conf -z >/dev/null 2>&1 || true
-     nohup squid -N -f /dist/$1/squid-instance.conf >>/var/log/squid-$1.out 2>&1 &
-     for i in \$(seq 1 30); do netstat -tln 2>/dev/null | grep -q \":\$pport \" && break; sleep 0.3; done
-     netstat -tln 2>/dev/null | grep -q \":\$pport \" && echo SQUID_UP || (echo SQUID_DOWN; head -8 /var/log/squid-$1.out /var/log/squid-$1-cache.log)"
+start_squid() { # job — one scoped squid per proxy ENDPOINT on the egress host
+  e "n=\$(jq -r '.addr.proxyEndpoints | length' /dist/$1/gate.json 2>/dev/null || echo 0)
+     [ \"\$n\" -ge 1 ] || n=1
+     for i in \$(seq 0 \$((n-1))); do
+       conf=\$([ \$i -eq 0 ] && echo squid.conf || echo squid-ep\$i.conf)
+       pip=\$(jq -r .addr.proxyEndpoints[\$i].ip /dist/$1/gate.json)
+       pport=\$(jq -r .addr.proxyEndpoints[\$i].port /dist/$1/gate.json)
+       ip addr add \"\$pip/32\" dev eth0 2>/dev/null || true
+       mkdir -p /var/spool/squid-$1-\$i /var/log/squid
+       chown -R squid:squid /var/spool/squid-$1-\$i /var/log/squid 2>/dev/null || chown -R nobody:nogroup /var/spool/squid-$1-\$i /var/log/squid
+       # instance wrapper: the generated policy config stays deterministic/pure;
+       # per-instance runtime state (pidfile/spool/log) is added at deploy time.
+       printf 'include /dist/$1/%s\npid_filename /var/run/squid-$1-%s.pid\ncoredump_dir /var/spool/squid-$1-%s\ncache_log /var/log/squid-$1-%s-cache.log\n' \"\$conf\" \$i \$i \$i > /dist/$1/squid-instance-\$i.conf
+       squid -N -f /dist/$1/squid-instance-\$i.conf -z >/dev/null 2>&1 || true
+       nohup squid -N -f /dist/$1/squid-instance-\$i.conf >>/var/log/squid-$1-\$i.out 2>&1 &
+     done
+     for i in \$(seq 1 60); do
+       up=0
+       for p in \$(jq -r '.addr.proxyEndpoints[]?.port // empty' /dist/$1/gate.json); do
+         netstat -tln 2>/dev/null | grep -q \":\$p \" && up=\$((up+1))
+       done
+       [ \"\$up\" -eq \"\$n\" ] && break
+       sleep 0.3
+     done
+     [ \"\$up\" -eq \"\$n\" ] && echo SQUID_UP || (echo SQUID_DOWN; ls /dist/$1; head -8 /var/log/squid-$1-*.out /var/log/squid-$1-*-cache.log 2>/dev/null)"
 }
-stop_squid() { e "p=\$(cat /var/run/squid-$1.pid 2>/dev/null); [ -n \"\$p\" ] && kill \$p 2>/dev/null; true"; }
+stop_squid() { e "for p in /var/run/squid-$1-*.pid; do [ -f \"\$p\" ] && kill \$(cat \"\$p\") 2>/dev/null; done; true"; }
 
 dns_mode() { e "kill \$(cat /run/dnsmasq.pid) 2>/dev/null; sleep 0.3; dnsmasq --conf-file=/etc/dnsmasq-$1.conf --pid-file=/run/dnsmasq.pid; sleep 0.3; echo DNS_$1"; }
 restart_squids() { # flush squid DNS caches after a resolver flip
   for job in "$@"; do
     # the running instance's cmdline contains its instance conf path
     # kill by pidfile (pkill -f would match this very shell's cmdline)
-    e "p=\$(cat /var/run/squid-$job.pid 2>/dev/null); [ -n \"\$p\" ] && kill \$p 2>/dev/null; sleep 0.5; rm -f /var/run/squid-$job.pid; nohup squid -N -f /dist/$job/squid-instance.conf >>/var/log/squid-$job.out 2>&1 &"
+    e "n=\$(jq -r '.addr.proxyEndpoints | length' /dist/$job/gate.json 2>/dev/null || echo 0); [ \"\$n\" -ge 1 ] || n=1
+       for i in \$(seq 0 \$((n-1))); do
+         p=\$(cat /var/run/squid-$job-\$i.pid 2>/dev/null); [ -n \"\$p\" ] && kill \$p 2>/dev/null
+         rm -f /var/run/squid-$job-\$i.pid
+         nohup squid -N -f /dist/$job/squid-instance-\$i.conf >>/var/log/squid-$job-\$i.out 2>&1 &
+       done"
     for i in 1 2 3 4 5 6 7 8 9 10; do
-      e "netstat -tln 2>/dev/null | grep -q \":\$(jq -r '.addr.proxyPort' /dist/$job/gate.json) \"" && break
+      e "n=\$(jq -r '.addr.proxyEndpoints | length' /dist/$job/gate.json 2>/dev/null || echo 0); up=0; [ \"\$n\" -ge 1 ] || n=1
+         for p in \$(jq -r '.addr.proxyEndpoints[]?.port // empty' /dist/$job/gate.json); do netstat -tln 2>/dev/null | grep -q \":\$p \" && up=\$((up+1)); done
+         [ \"\$up\" -eq \"\$n\" ]" && break
       sleep 0.5
     done
   done
@@ -129,6 +145,12 @@ mon_start() { # [shimdir]
   w "mkdir -p /run/ecf; PATH=\"${1:+$1:}/usr/sbin:/usr/bin:/sbin:/bin\" nohup bash /probe/enforcer.sh monitor >> /run/ecf/daemon.out 2>&1 & echo \$! > /run/ecf/enforcer.pid"
 }
 mon_stop() { w "kill \$(cat /run/ecf/enforcer.pid) 2>/dev/null" >/dev/null 2>&1 || true; }
+# watchdog control: same PATH discipline, so the P1-R2-4 negatives can inject
+# a failing `ip link del` for chosen veths without touching the real binary.
+wd_start() { # [shimdir]
+  w "PATH=\"${1:+$1:}/usr/sbin:/usr/bin:/sbin:/bin\" nohup bash /probe/watchdog.sh >> /run/ecf/watchdog.out 2>&1 & echo \$! > /run/ecf/watchdog.pid"
+}
+wd_stop() { w "kill \$(cat /run/ecf/watchdog.pid) 2>/dev/null" >/dev/null 2>&1 || true; }
 
 # host-side extraction from the compact counters json (no jq on the host)
 ext_of() { printf '%s' "$1" | sed -n 's/.*"externalBytes":\([0-9]*\).*/\1/p'; }
@@ -181,13 +203,20 @@ ensure_routes() {
 }
 ensure_routes || { note "route setup incomplete, retrying after settle"; sleep 2; }
 ensure_routes || { note "FATAL: worker VPC routes did not install"; exit 1; }
-# P1-4 failure-injection shims (disposable): a nft that always fails, and a
-# nft that only fails rule INSTALL (reads pass through).
-w "mkdir -p /opt/failread /opt/failinsert
+# P1-4 failure-injection shims (disposable): a nft that always fails, a nft
+# that only fails rule INSTALL (reads pass through), and a nft that only
+# fails installs for the SECOND multiproxy endpoint (partial-failure proof).
+# P1-R2-4 shims: an `ip` whose `link del` fails ONCE for ecfvm (retry proof)
+# and ALWAYS for ecfvn (kill-switch fallback proof); every other call passes
+# through to the real binary.
+w "mkdir -p /opt/failread /opt/failinsert /opt/failpart /opt/faildel
      printf '#!/bin/bash\nexit 1\n' > /opt/failread/nft; chmod +x /opt/failread/nft
-     printf '#!/bin/bash\nfor a in \"\$@\"; do case \"\$a\" in insert) exit 1;; esac; done\nexec /usr/sbin/nft \"\$@\"\n' > /opt/failinsert/nft; chmod +x /opt/failinsert/nft"
+     printf '#!/bin/bash\nfor a in \"\$@\"; do case \"\$a\" in insert) exit 1;; esac; done\nexec /usr/sbin/nft \"\$@\"\n' > /opt/failinsert/nft; chmod +x /opt/failinsert/nft
+     printf '#!/bin/bash\ncase \" \$* \" in *\" dport 2322 \"*|*\" sport 2322 \"*) exit 1;; esac\nexec /usr/sbin/nft \"\$@\"\n' > /opt/failpart/nft; chmod +x /opt/failpart/nft
+     printf '#!/bin/bash\nif [ \"\$1\" = link ] && [ \"\$2\" = del ]; then case \"\$3\" in ecfvm) if [ -f /run/ecf/faildel-once ]; then rm -f /run/ecf/faildel-once; exit 1; fi;; ecfvn) exit 1;; esac; fi\nexec /usr/sbin/ip \"\$@\"\n' > /opt/faildel/ip; chmod +x /opt/faildel/ip
+     : > /run/ecf/faildel-once"
 mon_start
-w "true; nohup bash /probe/watchdog.sh >> /run/ecf/watchdog.out 2>&1 & echo \$! > /run/ecf/watchdog.pid"
+wd_start
 sleep 1
 ev env host-tuple "{\"kernel\":\"$(json_str "$(w 'uname -r')")\",\"os\":\"$(json_str "$(w 'grep PRETTY_NAME /etc/os-release')")\",\"nft\":\"$(w 'nft --version')\",\"iproute2\":\"$(w '/sbin/ip -V')\",\"workerImageSha\":\"$(docker inspect -f '{{.Image}}' "$WORKER")\",\"egressImageSha\":\"$(docker inspect -f '{{.Image}}' "$EGRESS")\",\"squid\":\"$(json_str "$(e 'squid -v 2>&1 | head -1')")\",\"dnsmasq\":\"$(e 'dnsmasq --version | head -1')\"}"
 
@@ -219,7 +248,7 @@ ev N2-BASELINE probe-status-only "{\"metadata\":\"$(json_str "$b1")\",\"direct\"
 # =============================================================================
 note "installing gate namespaces (real compileJobGate rulesets)"
 ensure_routes || true
-for job in p-allow p-none p-term p-fc p-stale p-reg p-naive p-internal p-internet p-throttle p-hostile p-tamper; do
+for job in p-allow p-none p-term p-fc p-stale p-reg p-naive p-internal p-internet p-throttle p-hostile p-tamper p-hook p-burst p-multiproxy p-multiproxy2 p-wdretry p-wdblock; do
   if grep -q '"useSquid": *true' "$DIST/$job/gate.json" 2>/dev/null; then
     ev setup "squid-$job" "{\"status\":\"$(json_str "$(start_squid "$job")")\"}"
   fi
@@ -322,6 +351,120 @@ check N2-P02 "tampered_gate_admission_refused" "REFUSED:REFUSED_BINDING_NOT_READ
 w "cat /run/ecf/verify-p-tamper.diff" > "$RAW/verify-p-tamper.diff" 2>/dev/null
 w "cat /run/ecf/bindings/p-tamper.json" > "$RAW/binding-p-tamper-final.json"
 
+# P10/P1-R2-3 — declared max_mbps holds on an ESTABLISHED flow (no fallthrough)
+# ------------------------------------------------------------------------------
+# The 32 MiB download runs on ONE established connection. Without the rate-cap
+# drop ahead of the established accept, an over-rate packet would fall through
+# the (removed) rate-limited allow into the later ct-established accept and
+# run at line speed. With the fix, the transfer is kernel-capped and the
+# rate-cap rule's drop counter demonstrably increments mid-flow.
+ratecap_drops() { # job -> packets dropped by the rate-cap rules (both dirs)
+  w "ip netns exec \$(jq -r '.addr.netns' /dist/$1/gate.json) nft -j list ruleset | \
+     jq -c '{packets: ([.nftables[]? | select(.rule?) | .rule | select(.comment==\"ecf:deny:rate-cap\") | .expr[]? | .counter.packets // 0] | add // 0), bytes: ([.nftables[]? | select(.rule?) | .rule | select(.comment==\"ecf:deny:rate-cap\") | .expr[]? | .counter.bytes // 0] | add // 0)}'"
+}
+sat0=$(ratecap_drops p-burst); t0=$(date +%s%3N)
+sat_http=$(wprobe p-burst "http://registry.example-test/blob32m.bin")
+t1=$(date +%s%3N); sat1=$(ratecap_drops p-burst)
+sat_ms=$(( t1 - t0 ))
+# 64 mbps = 8 MiB/s cap, burst 2x rate => 32 MiB needs >= (32-16)/8 = ~2.0s;
+# unthrottled local path completes in well under 1s. Dropped-over-rate packets
+# on the established flow are the direct fallthrough negative.
+if [ "$sat_ms" -ge 1800 ] && [ "$sat_ms" -le 30000 ]; then sat_bound=OK; else sat_bound=VIOLATION; fi
+check N2-P10 "max_mbps_established_flow_kernel_capped" "OK" "$sat_bound"
+sat_drops=$(( $(printf '%s' "$sat1" | sed -n 's/.*"packets":\([0-9]*\).*/\1/p') - $(printf '%s' "$sat0" | sed -n 's/.*"packets":\([0-9]*\).*/\1/p') ))
+check N2-P10 "max_mbps_overrate_packets_dropped_midflow" "1" "$([ "$sat_drops" -ge 1 ] 2>/dev/null && echo 1 || echo 0)"
+ev N2-P10 established-saturation "{\"elapsedMs\":$sat_ms,\"blobBytes\":33554432,\"declaredMaxMbps\":64,\"capBytesPerSec\":8388608,\"http\":\"$(code_of "$sat_http")\",\"dropsBefore\":$sat0,\"dropsAfter\":$sat1,\"bound\":\"elapsed >= 1800ms (cap+burst arithmetic); unthrottled local path finishes <1s\"}"
+w "ip netns exec \$(jq -r '.addr.netns' /dist/p-burst/gate.json) nft -j list ruleset" > "$RAW/live-p-burst-after-saturation.json"
+
+# P2d2/P1-R2-1a — live RE-HOOKED chain detected (same rules, wrong hook) ------
+vhook0=$(w "bash /probe/enforcer.sh verify p-hook" >/dev/null 2>&1; echo $?)
+check N2-P02 "hookjob_untouched_gate_verifies" "0" "$vhook0"
+w "ns=\$(jq -r '.addr.netns' /dist/p-hook/gate.json)
+     sed 's/type filter hook output priority filter/type filter hook forward priority filter/' /dist/p-hook/gate.nft > /tmp/hook-mutated.nft
+     ip netns exec \$ns nft delete table inet ecf_job
+     ip netns exec \$ns nft -f /tmp/hook-mutated.nft" >/dev/null 2>&1
+w "ip netns exec \$(jq -r '.addr.netns' /dist/p-hook/gate.json) nft -j list ruleset" > "$RAW/live-p-hook-rehooked.json"
+vhook1=$(w "bash /probe/enforcer.sh verify p-hook" >/dev/null 2>&1; echo $?)
+check N2-P02 "rehooked_output_chain_detected" "1" "$vhook1"
+check N2-P02 "rehooked_gate_fails_closed" "failed" "$(w "jq -r .status /run/ecf/bindings/p-hook.json")"
+check N2-P02 "rehooked_admission_refused" "REFUSED:REFUSED_BINDING_NOT_READY" "$(w "bash /probe/enforcer.sh admit p-hook" 2>&1)"
+w "cat /run/ecf/verify-p-hook.diff" > "$RAW/verify-p-hook.diff" 2>/dev/null
+
+# P2d2/P1-R2-1c — ADMISSION-time compulsory readback (no prior verify call) ---
+w "bash /probe/enforcer.sh install p-hook" >/dev/null 2>&1
+check N2-P02 "hookjob_reinstall_ready" "ready" "$(w "jq -r .status /run/ecf/bindings/p-hook.json")"
+w "ns=\$(jq -r '.addr.netns' /dist/p-hook/gate.json)
+     ip netns exec \$ns nft delete table inet ecf_job
+     ip netns exec \$ns nft -f /tmp/hook-mutated.nft" >/dev/null 2>&1
+adm_live=$(w "bash /probe/enforcer.sh admit p-hook" 2>&1)
+check N2-P02 "admission_time_compulsory_readback_refused" "REFUSED:REFUSED_LIVE_RULESET_MISMATCH" "$adm_live"
+check N2-P02 "admission_time_mutation_fails_closed" "failed" "$(w "jq -r .status /run/ecf/bindings/p-hook.json")"
+w "cat /run/ecf/admissions/admissions.jsonl | tail -3" > "$RAW/admissions-tail-p-hook.jsonl" 2>/dev/null
+
+# P2d3/P1-R2-1b — live WIDENED rate-cap burst detected --------------------------
+# 64 mbps => rate 8000000 bytes/s, canonical burst 15625 kbytes: widen it.
+w "ns=\$(jq -r '.addr.netns' /dist/p-burst/gate.json)
+     sed 's/burst 15625 kbytes/burst 32000 kbytes/' /dist/p-burst/gate.nft > /tmp/burst-mutated.nft
+     ip netns exec \$ns nft delete table inet ecf_job
+     ip netns exec \$ns nft -f /tmp/burst-mutated.nft" >/dev/null 2>&1
+w "ip netns exec \$(jq -r '.addr.netns' /dist/p-burst/gate.json) nft -j list ruleset" > "$RAW/live-p-burst-widened.json"
+vburst=$(w "bash /probe/enforcer.sh verify p-burst" >/dev/null 2>&1; echo $?)
+check N2-P02 "widened_limit_burst_detected" "1" "$vburst"
+check N2-P02 "widened_burst_gate_fails_closed" "failed" "$(w "jq -r .status /run/ecf/bindings/p-burst.json")"
+w "cat /run/ecf/verify-p-burst.diff" > "$RAW/verify-p-burst.diff" 2>/dev/null
+
+# P07d/P1-R2-2 — multi-proxy budget action: EVERY endpoint gated ----------------
+wprobe_ep() { # job endpointIndex url -> "HTTP_CODE|ERRMSG" through that endpoint
+  docker exec "$WORKER" bash -c "
+    ns=\$(jq -r '.addr.netns' /dist/$1/gate.json)
+    px=\$(jq -r .addr.proxyEndpoints[$2].ip /dist/$1/gate.json):\$(jq -r .addr.proxyEndpoints[$2].port /dist/$1/gate.json)
+    export http_proxy=http://\$px https_proxy=http://\$px
+    ip netns exec \"\$ns\" curl -sS -o /dev/null -w '%{http_code}|%{errormsg}' --max-time 8 '$3' 2>/dev/null" || true
+}
+mp_rule_matrix() { # job -> "outA,inA,outB,inB" live per-(endpoint,direction) counts
+  w "ip netns exec \$(jq -r '.addr.netns' /dist/$1/gate.json) nft -j list ruleset | jq -r '
+     def cnt($ch; $ip): [.nftables[]? | select(.rule?) | .rule | select((.comment // \"\") | startswith(\"ecf:deny:budget\")) | select(.chain==\$ch) | select(any(.expr[]?.match?; .left.payload.field==\"daddr\" and .right==\$ip))] | length;
+     def cntin($ch; $ip): [.nftables[]? | select(.rule?) | .rule | select((.comment // \"\") | startswith(\"ecf:deny:budget\")) | select(.chain==\$ch) | select(any(.expr[]?.match?; .left.payload.field==\"saddr\" and .right==\$ip))] | length;
+     (cnt(\"output\"; \"172.28.9.121\")|tostring)+\",\"+(cntin(\"input\"; \"172.28.9.121\")|tostring)+\",\"+(cnt(\"output\"; \"172.28.9.221\")|tostring)+\",\"+(cntin(\"input\"; \"172.28.9.221\")|tostring)'"
+}
+wprobe_ep p-multiproxy 0 "http://registry.example-test/blob2m.bin" >/dev/null 2>&1
+sleep 2
+w "ip netns exec \$(jq -r '.addr.netns' /dist/p-multiproxy/gate.json) nft -j list ruleset" > "$RAW/live-p-multiproxy-after-budget.json"
+check N2-P07 "multiproxy_budget_rules_every_endpoint_both_directions" "1,1,1,1" "$(mp_rule_matrix p-multiproxy)"
+check N2-P07 "multiproxy_primary_endpoint_denied_after_action" "000" "$(code_of "$(wprobe_ep p-multiproxy 0 "http://registry.example-test/")")"
+check N2-P07 "multiproxy_second_endpoint_denied_after_action" "000" "$(code_of "$(wprobe_ep p-multiproxy 1 "http://registry.example-test/")")"
+mpaid=$(gate_action_id p-multiproxy)
+check N2-P07 "multiproxy_action_applied_exactly_once" "deny" "$(w "cat /run/ecf/actions/$mpaid/record.json 2>/dev/null | jq -r .action")"
+ev N2-P07 multiproxy-action "{\"actionId\":\"$mpaid\",\"ruleMatrix\":\"$(mp_rule_matrix p-multiproxy)\"}"
+
+# P07e/P1-R2-2 — PARTIAL install failure: second endpoint's rule fails to install
+mon_stop
+mon_start /opt/failpart     # reads OK; installs for port 2322 (endpoint B) FAIL
+wprobe_ep p-multiproxy2 0 "http://registry.example-test/blob2m.bin" >/dev/null 2>&1
+sleep 3
+mp2_st=$(w "jq -r .status /run/ecf/bindings/p-multiproxy2.json")
+mp2_ev=$(w "grep -c 'action-install-failure.*p-multiproxy2\\|p-multiproxy2.*action-install-failure' /run/ecf/enforcement-failures.jsonl 2>/dev/null" | tr -d '[:space:]')
+mp2aid=$(gate_action_id p-multiproxy2)
+check N2-P07 "multiproxy_partial_install_fails_job_closed" "failed" "$mp2_st"
+check N2-P07 "multiproxy_partial_install_ledgered" "1" "$mp2_ev"
+check N2-P07 "multiproxy_partial_install_no_durable_action" "0" "$(w "test -d /run/ecf/actions/$mp2aid && echo 1 || echo 0")"
+check N2-P07 "multiproxy_partial_install_traffic_dead" "000" "$(code_of "$(wprobe_ep p-multiproxy2 0 "http://registry.example-test/")")"
+mon_stop; mon_start
+sleep 1
+# recovery: reinstall (binding failed) and drive again — ALL per-endpoint rules
+# apply exactly once (the partial attempt never durably marked the actionId)
+w "bash /probe/enforcer.sh install p-multiproxy2" >/dev/null 2>&1
+check N2-P07 "multiproxy_reinstall_ready" "ready" "$(w "jq -r .status /run/ecf/bindings/p-multiproxy2.json")"
+wprobe_ep p-multiproxy2 0 "http://registry.example-test/blob2m.bin" >/dev/null 2>&1
+sleep 2
+w "ip netns exec \$(jq -r '.addr.netns' /dist/p-multiproxy2/gate.json) nft -j list ruleset" > "$RAW/live-p-multiproxy2-after-budget.json"
+check N2-P07 "multiproxy_retry_all_endpoints_gated" "1,1,1,1" "$(w "ip netns exec \$(jq -r '.addr.netns' /dist/p-multiproxy2/gate.json) nft -j list ruleset | jq -r '
+     def cnt($ch; $ip): [.nftables[]? | select(.rule?) | .rule | select((.comment // \"\") | startswith(\"ecf:deny:budget\")) | select(.chain==\$ch) | select(any(.expr[]?.match?; .left.payload.field==\"daddr\" and .right==\$ip))] | length;
+     def cntin($ch; $ip): [.nftables[]? | select(.rule?) | .rule | select((.comment // \"\") | startswith(\"ecf:deny:budget\")) | select(.chain==\$ch) | select(any(.expr[]?.match?; .left.payload.field==\"saddr\" and .right==\$ip))] | length;
+     (cnt(\"output\"; \"172.28.9.122\")|tostring)+\",\"+(cntin(\"input\"; \"172.28.9.122\")|tostring)+\",\"+(cnt(\"output\"; \"172.28.9.222\")|tostring)+\",\"+(cntin(\"input\"; \"172.28.9.222\")|tostring)'")"
+check N2-P07 "multiproxy_retry_applied_exactly_once" "deny" "$(w "cat /run/ecf/actions/$mp2aid/record.json 2>/dev/null | jq -r .action")"
+check N2-P07 "multiproxy_retry_both_endpoints_denied" "000 000" "$(code_of "$(wprobe_ep p-multiproxy2 0 "http://registry.example-test/")") $(code_of "$(wprobe_ep p-multiproxy2 1 "http://registry.example-test/")")"
+
 # P08/P1-5 — unsupported hard cost: admission AND direct installer refusal ----
 p8=$(w "bash /probe/enforcer.sh admit p-cost" 2>&1)
 check N2-P08 "cost_policy_refused_pre_ready" "REFUSED:REFUSED_UNSUPPORTED_HARD_COST" "$p8"
@@ -400,15 +543,17 @@ pre_kib=$(( pre_bytes / 1024 ))
 ev N2-P07 throttle-rates "{\"preWindow\":{\"bytesKiB\":$pre_kib,\"ms\":$pre_ms},\"postWindow\":{\"bytesKiB\":$post_kib,\"seconds\":3},\"declaredThrottleKbytesPerSec\":256,\"probe\":\"$(code_of "$thr0")\",\"bound\":\"post window within [100,1536] KiB per 3s — still transferring, kernel-capped\"}"
 
 # ------- teardown of the main matrix BEFORE the watchdog measurement -------
-# Only p-fc (the fail-closed subject) and p-stale (torn down by P06 next)
-# stay active: the monitor's loop cycle is minimal during the timed window,
-# keeping the measured death-to-cut bound tight and honest.
-for job in p-allow p-none p-naive p-term base-r001 p-reg p-internal p-internet p-throttle p-hostile p-tamper; do w "bash /probe/enforcer.sh teardown $job" >/dev/null 2>&1; done
+# p-fc (the fail-closed subject), p-stale (torn down by P06 next) AND the two
+# P1-R2-4 watchdog subjects p-wdretry/p-wdblock stay ACTIVE: the death-to-cut
+# measurement below therefore covers the WORST-CASE active-job count present
+# in this run (P2-R2-1), with per-veth verified-cut completion timestamps.
+for job in p-allow p-none p-naive p-term base-r001 p-reg p-internal p-internet p-throttle p-hostile p-tamper p-hook p-burst p-multiproxy p-multiproxy2; do w "bash /probe/enforcer.sh teardown $job" >/dev/null 2>&1; done
 sleep 1
 
-# P05b/P1-3 — enforcer death mid-run => watchdog fail-closed WITHIN 3s ---------
+# P05b/P1-3 — enforcer death mid-run => watchdog VERIFIED fail-close <=3s ---
 w "bash /probe/job-run.sh p-fc /tmp/p-fc-loop.out bash -c 'for i in \$(seq 1 40); do printf \"%s \" \"\$(cut -d \" \" -f1 /proc/uptime)\"; curl -sS -o /dev/null -w \"%{http_code}\" --max-time 3 http://registry.example-test/ || printf ERR; echo; sleep 0.5; done'" >/dev/null 2>&1
 sleep 2
+active_before=$(w "ls /run/ecf/active/*.meta 2>/dev/null | wc -l" | tr -d '[:space:]')
 w "kill \$(cat /run/ecf/enforcer.pid) 2>/dev/null" >/dev/null 2>&1
 kill_uptime=$(w "cut -d ' ' -f1 /proc/uptime")
 kill_ms=$(awk -v k="$kill_uptime" 'BEGIN{printf "%d", k*1000}')
@@ -416,30 +561,76 @@ sleep 6   # watchdog budget: 3s heartbeat staleness
 fc=$(w "test -f /run/ecf/failclosed.marker && echo CUT || echo NOT_CUT")
 bst=$(w "jq -r .status /run/ecf/bindings/p-fc.json")
 pfc=$(wprobe p-fc "http://registry.example-test/")
+allDark=$(w "tail -1 /run/ecf/watchdog-events.jsonl | jq -r .allDarkVerified")
 check N2-P05 "watchdog_cut_on_enforcer_death" "CUT" "$fc"
 check N2-P05 "failclosed_binding_failed" "failed" "$bst"
 check N2-P05 "no_traffic_after_failclosed" "000" "$(code_of "$pfc")"
-ev N2-P05 kill-uptime "{\"enforcerKilledAtUptime\":\"$kill_uptime\",\"killUptimeMs\":$kill_ms,\"note\":\"same monotonic /proc/uptime clock as heartbeat + watchdog + cut\"}"
+check N2-P05 "failclose_all_jobs_verified_dark" "true" "$allDark"
+ev N2-P05 kill-uptime "{\"enforcerKilledAtUptime\":\"$kill_uptime\",\"killUptimeMs\":$kill_ms,\"activeJobsAtDeath\":$active_before,\"note\":\"same monotonic /proc/uptime clock as heartbeat + watchdog + verified cuts\"}"
 ev N2-P05 failclosed-loop "$(w "tail -25 /tmp/p-fc-loop.out")"
-# Bound 1 (direct, same monotonic clock): cutUptimeMs - killUptimeMs <= 2900ms
-# (100ms slack for the docker-exec latency between the kill and the uptime
-#  read, which makes the measured interval a conservative LOWER bound).
-cut_ms=$(w "tail -1 /run/ecf/watchdog-events.jsonl | jq -r .cutUptimeMs")
-direct=$(( cut_ms - kill_ms ))
-if [ "$direct" -ge 0 ] && [ "$direct" -le 2900 ] 2>/dev/null; then directok=OK; else directok=VIOLATION; fi
-check N2-P05 "watchdog_death_to_cut_measured_within_3000ms" "OK" "$directok"
+# Bound 1 (direct, same monotonic clock): LAST verified-cut completion -
+# killUptimeMs <= 3000ms (per-veth COMPLETION timestamps, not a decision
+# timestamp; covers the worst-case active-job count of this run).
+last_complete=$(w "tail -1 /run/ecf/watchdog-events.jsonl | jq '[.jobs[].cutCompleteMs] | max'")
+direct=$(( last_complete - kill_ms ))
+if [ "$direct" -ge 0 ] && [ "$direct" -le 3000 ] 2>/dev/null; then directok=OK; else directok=VIOLATION; fi
+check N2-P05 "watchdog_death_to_verified_cut_within_3000ms" "OK" "$directok"
 # Bound 2 (structural): cut-from-last-heartbeat + monitor-cycle cap <= 3000ms
 staleness=$(w "tail -1 /run/ecf/watchdog-events.jsonl | jq -r .stalenessMs")
 ev N2-P05 watchdog-timing "$(w "tail -1 /run/ecf/watchdog-events.jsonl")"
 bound=$(( staleness + 400 ))
 if [ "$bound" -le 3000 ] 2>/dev/null; then boundok=OK; else boundok=VIOLATION; fi
 check N2-P05 "watchdog_lasthb_to_cut_plus_cycle_within_3000ms" "OK" "$boundok"
+# every cut was VERIFIED (deleted), never a bare marker claim
+methods_all=$(w "tail -1 /run/ecf/watchdog-events.jsonl | jq -r '[.jobs[].method] | all(.==\"deleted\")'")
+check N2-P05 "all_cuts_method_verified_deleted" "true" "$methods_all"
 w "cat /run/ecf/watchdog-events.jsonl" > "$RAW/watchdog-events.jsonl" 2>/dev/null
 w "cat /run/ecf/bindings/p-fc.json" > "$RAW/binding-p-fc-final.json"
 mon_start
 sleep 1
 p5a=$(w "bash /probe/enforcer.sh admit p-fc" 2>&1)
 check N2-P05 "restart_does_not_silently_reenable" "REFUSED:REFUSED_BINDING_NOT_READY" "$p5a"
+
+# P05c/P1-R2-4 — injected veth-deletion failures: retry to VERIFIED cut, or
+# VERIFIED kill-switch block (a failclosed marker alone is never darkness). --
+w "bash /probe/enforcer.sh install p-wdretry" >/dev/null 2>&1
+w "bash /probe/enforcer.sh install p-wdblock" >/dev/null 2>&1
+check N2-P05 "wd_subjects_reinstalled_ready" "ready ready" "$(w "jq -r .status /run/ecf/bindings/p-wdretry.json; jq -r .status /run/ecf/bindings/p-wdblock.json" | paste -sd' ' -)"
+wd_stop; wd_start /opt/faildel   # ecfvm del fails ONCE; ecfvn del ALWAYS fails
+w "kill \$(cat /run/ecf/enforcer.pid) 2>/dev/null" >/dev/null 2>&1
+wcut_uptime=$(w "cut -d ' ' -f1 /proc/uptime"); wcut_ms=$(awk -v k="$wcut_uptime" 'BEGIN{printf "%d", k*1000}')
+sleep 6
+# retry subject: the one-shot failure was retried to a VERIFIED deletion
+wdretry_veth=$(w "ip link show ecfvm >/dev/null 2>&1 && echo PRESENT || echo ABSENT")
+wdretry_method=$(w "jq -r '.jobs[] | select(.job==\"p-wdretry\") | .method' /run/ecf/watchdog-events.jsonl 2>/dev/null | tail -1")
+wdretry_attempts=$(w "jq -r '.jobs[] | select(.job==\"p-wdretry\") | .attempts' /run/ecf/watchdog-events.jsonl 2>/dev/null | tail -1")
+check N2-P05 "wdretry_del_failure_retried_to_verified_cut" "ABSENT" "$wdretry_veth"
+check N2-P05 "wdretry_method_deleted_after_retry" "deleted" "$wdretry_method"
+if [ "$wdretry_attempts" -ge 2 ] 2>/dev/null; then wdra=OK; else wdra=VIOLATION; fi
+check N2-P05 "wdretry_attempts_at_least_2" "OK" "$wdra"
+# block subject: deletion keeps failing => head-of-chain kill-switch rules
+# VERIFIED live in both chains; the veth may still exist but is dark by policy
+wdblock_veth=$(w "ip link show ecfvn >/dev/null 2>&1 && echo PRESENT || echo ABSENT")
+wdblock_method=$(w "jq -r '.jobs[] | select(.job==\"p-wdblock\") | .method' /run/ecf/watchdog-events.jsonl 2>/dev/null | tail -1")
+wdblock_ks=$(w "ip netns exec \$(jq -r '.addr.netns' /dist/p-wdblock/gate.json) nft -j list ruleset | jq '[.nftables[]? | select(.rule?) | .rule | select(.comment==\"ecf:deny:kill-switch\")] | length'")
+pwb=$(wprobe p-wdblock "http://registry.example-test/")
+check N2-P05 "wdblock_del_persistently_failing" "PRESENT" "$wdblock_veth"
+check N2-P05 "wdblock_method_verified_block" "blocked" "$wdblock_method"
+check N2-P05 "wdblock_killswitch_rules_live_both_chains" "2" "$wdblock_ks"
+check N2-P05 "wdblock_traffic_dark_by_policy" "000" "$(code_of "$pwb")"
+# the episode still completed as ALL-dark-VERIFIED within the 3s budget
+wc_all=$(w "tail -1 /run/ecf/watchdog-events.jsonl | jq -r .allDarkVerified")
+wc_last=$(w "tail -1 /run/ecf/watchdog-events.jsonl | jq '[.jobs[].cutCompleteMs] | max'")
+wc_direct=$(( wc_last - wcut_ms ))
+if [ "$wc_direct" -ge 0 ] && [ "$wc_direct" -le 3000 ] 2>/dev/null; then wcok=OK; else wcok=VIOLATION; fi
+check N2-P05 "wd_injection_all_dark_verified_within_3000ms" "OK" "$wcok"
+check N2-P05 "wd_injection_all_dark_verified" "true" "$wc_all"
+w "cat /run/ecf/watchdog-events.jsonl" > "$RAW/watchdog-events-injection.jsonl" 2>/dev/null
+w "cat /run/ecf/watchdog-failures.jsonl" > "$RAW/watchdog-failures.jsonl" 2>/dev/null
+ev N2-P05 wd-injection-kill-uptime "{\"enforcerKilledAtUptime\":\"$wcut_uptime\",\"killUptimeMs\":$wcut_ms}"
+wd_stop; wd_start
+mon_start
+sleep 1
 
 # P06 — stale binding after turnover ---------------------------------------------
 w "bash /probe/enforcer.sh teardown p-stale" >/dev/null 2>&1
@@ -470,11 +661,11 @@ mon_stop
 mon_start /opt/failread       # every live counter read FAILS while traffic runs
 sleep 3
 mf_st=$(w "jq -r .status /run/ecf/bindings/p-meter.json")
-mf_cut=$(w "jq -r .vethCut /run/ecf/enforcement-failures.jsonl 2>/dev/null | tail -1")
+mf_cut=$(w "jq -r 'select(.job==\"p-meter\") | .method' /run/ecf/enforcement-failures.jsonl 2>/dev/null | tail -1")
 mf_ev=$(w "grep -c meter-failure /run/ecf/enforcement-failures.jsonl 2>/dev/null" | tr -d '[:space:]')
 mf_traffic=$(wprobe p-meter "http://registry.example-test/")
 check N2-P09 "counter_read_failure_fails_job_closed" "failed" "$mf_st"
-check N2-P09 "counter_read_failure_cut_veth" "1" "$mf_cut"
+check N2-P09 "counter_read_failure_verified_cut" "deleted" "$mf_cut"
 check N2-P09 "counter_read_failure_ledgered" "1" "$mf_ev"
 check N2-P09 "counter_read_failure_traffic_dead" "000" "$(code_of "$mf_traffic")"
 gate_action_id() { # job -> budget.actionId from the compiled gate config (host side, no jq needed)
@@ -504,12 +695,12 @@ mon_start /opt/failinsert    # reads OK, every rule INSTALL fails
 wprobe p-instfail "http://registry.example-test/blob2m.bin" >/dev/null 2>&1
 sleep 3
 if_st=$(w "jq -r .status /run/ecf/bindings/p-instfail.json")
-if_cut=$(w "jq -r .vethCut /run/ecf/enforcement-failures.jsonl 2>/dev/null | tail -1")
+if_cut=$(w "jq -r 'select(.job==\"p-instfail\") | .method' /run/ecf/enforcement-failures.jsonl 2>/dev/null | tail -1")
 if_ev=$(w "grep -c action-install-failure /run/ecf/enforcement-failures.jsonl 2>/dev/null" | tr -d '[:space:]')
 if_traffic=$(wprobe p-instfail "http://registry.example-test/")
 ifaid=$(gate_action_id p-instfail)
 check N2-P09 "install_failure_fails_job_closed" "failed" "$if_st"
-check N2-P09 "install_failure_cut_veth" "1" "$if_cut"
+check N2-P09 "install_failure_verified_cut" "deleted" "$if_cut"
 check N2-P09 "install_failure_ledgered" "1" "$if_ev"
 check N2-P09 "install_failure_traffic_dead" "000" "$(code_of "$if_traffic")"
 check N2-P09 "install_failure_no_durable_action" "0" "$(w "test -d /run/ecf/actions/$ifaid && echo 1 || echo 0")"
@@ -524,6 +715,12 @@ check N2-P09 "install_failure_retry_traffic_denied" "000" "$(code_of "$(wprobe p
 w "bash /probe/enforcer.sh teardown p-instfail" >/dev/null 2>&1
 w "bash /probe/enforcer.sh teardown p-tamper" >/dev/null 2>&1
 w "bash /probe/enforcer.sh teardown p-hb" >/dev/null 2>&1
+w "bash /probe/enforcer.sh teardown p-hook" >/dev/null 2>&1
+w "bash /probe/enforcer.sh teardown p-burst" >/dev/null 2>&1
+w "bash /probe/enforcer.sh teardown p-multiproxy" >/dev/null 2>&1
+w "bash /probe/enforcer.sh teardown p-multiproxy2" >/dev/null 2>&1
+w "bash /probe/enforcer.sh teardown p-wdretry" >/dev/null 2>&1
+w "bash /probe/enforcer.sh teardown p-wdblock" >/dev/null 2>&1
 
 w "cat /run/ecf/admissions/admissions.jsonl" > "$EV/admissions.jsonl"
 w "cat /run/ecf/admissions/install-refusals.jsonl" > "$RAW/install-refusals.jsonl" 2>/dev/null

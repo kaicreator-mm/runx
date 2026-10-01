@@ -53,6 +53,8 @@ hb_age_ms() {
 # Canonical live-rule lines "chain\tcomment\tverdict\ttoken,token,..." — the
 # bash mirror of the TS normalizeRule() token model, diffed against the
 # compiled /dist/<job>/readback.json spec for EXACT ordered readback (P1-2).
+# limit tokens include the burst: nft's JSON ALWAYS serializes it, so a
+# widened bucket fails the diff (P1-R2-1).
 norm_rules() { # $1 = live nft -j json file
   jq -r '
     def lft($l): if $l.payload then ($l.payload.protocol+"."+$l.payload.field)
@@ -71,11 +73,49 @@ norm_rules() { # $1 = live nft -j json file
                 ([.expr[]? | to_entries[]
                    | if .key=="match" then (lft(.value.left) + (if .value.op=="in" then " in " else "==" end) + rgt(.value.right))
                      elif .key=="counter" then "counter"
-                     elif .key=="limit" then ("limit(rate="+(.value.rate|tostring)+" "+((.value.rate_unit // "?")|tostring)+"/"+((.value.per // "?")|tostring)+(if .value.inv then ",inv" else "" end)+")")
+                     elif .key=="limit" then ("limit(rate="+(.value.rate|tostring)+" "+((.value.rate_unit // "?")|tostring)+"/"+((.value.per // "?")|tostring)+",burst="+((.value.burst // 0)|tostring)+" "+((.value.burst_unit // .value.rate_unit // "?")|tostring)+(if .value.inv then ",inv" else "" end)+")")
                      elif .key=="accept" or .key=="drop" then empty
                      else ("unknown:"+.key) end] | join(","))]
       | @tsv)
   ' "$1"
+}
+
+# chain ATTACHMENT fields (type/hook/prio) of one chain, or "?"*" when absent
+# — the bash mirror of the TS checkChainAttachment() (P1-R2-1): a chain that
+# keeps name/policy/rules but is attached at the wrong hook enforces nothing.
+chain_attach() { # $1 = live json file, $2 = chain name -> "type\thook\tprio"
+  jq -r --arg c "$2" '
+    [.nftables[]? | select(.chain? and .chain.table=="ecf_job" and .chain.name==$c) | .chain][0]
+    | if . then ([.type // "?", .hook // "?", (.prio // "?" | tostring)] | join("\t")) else "MISSING" end
+  ' "$1"
+}
+attach_ok() { # $1 = live json file, $2 = chain -> 0 when exactly filter@$2 prio 0
+  local got; got=$(chain_attach "$1" "$2")
+  [ "$got" = $'filter\t'"$2"$'\t0' ]
+}
+
+# Compulsory live currentness at an admission boundary (P1-R2-1): fresh exact
+# ordered readback + fresh heartbeat age. Never relies on an earlier verify.
+__admission_live_ok() { # $1=job -> prints "OK" | "RULESET" | "HEARTBEAT"
+  local job=$1
+  local g=$DIST/$job/gate.json
+  local ns live hbage
+  ns=$(jqr '.addr.netns' "$g")
+  live=/run/ecf/admit-$job.json
+  if ! ip netns exec "$ns" nft -j list ruleset > "$live" 2>/dev/null; then echo RULESET; return; fi
+  local attach_fail=0 ch
+  for ch in output input; do attach_ok "$live" "$ch" || attach_fail=1; done
+  norm_rules "$live" > "$RUN/admit-$job.norm"
+  jq -r '.[] | [.chain, .comment, .verdict, (.tokens | join(","))] | @tsv' "$DIST/$job/readback.json" > "$RUN/aexp-$job.norm"
+  if [ "$attach_fail" = "1" ] || ! diff -q "$RUN/aexp-$job.norm" "$RUN/admit-$job.norm" >/dev/null 2>&1; then
+    echo RULESET; return
+  fi
+  hbage=$(hb_age_ms)
+  if [ "$hbage" != "STALE" ] && [ "$hbage" -le "$HB_BUDGET_MS" ] 2>/dev/null; then
+    echo OK
+  else
+    echo HEARTBEAT
+  fi
 }
 
 # ---------------------------------------------------------------- admission --
@@ -111,6 +151,24 @@ cmd_admit() { # $1=job
       reason=REFUSED_STALE_BINDING; detail="binding is stale after job/lease/epoch turnover"
     elif [ "$bst" != "ready" ]; then
       reason=REFUSED_BINDING_NOT_READY; detail="binding status is \"$bst\", not \"ready\" (enforcement-before-readiness, N001 §5)"
+    fi
+  fi
+  # P1-R2-1: COMPULSORY live currentness at THIS admission boundary — never
+  # rely on an earlier verify call. A persisted ready binding is not enough:
+  # a fresh exact ordered readback (incl. chain attachment) and a fresh
+  # heartbeat age are required; any mismatch fails the job closed.
+  if [ "$reason" = "ADMIT" ]; then
+    local livev ns vh
+    ns=$(jqr '.addr.netns' "$g"); vh=$(jqr '.addr.vethHost' "$g")
+    livev=$(__admission_live_ok "$job")
+    if [ "$livev" = "RULESET" ]; then
+      reason=REFUSED_LIVE_RULESET_MISMATCH
+      detail="live ruleset at this admission boundary does not exactly equal the compiled ordered readback (chain attachment or rule drift) — admission fails closed"
+      __fail_close "$job" "$ns" "$vh" admission-live-mismatch "admission-time readback failed (chain attachment or rule drift)"
+    elif [ "$livev" = "HEARTBEAT" ]; then
+      reason=REFUSED_ENFORCER_NOT_CURRENT
+      detail="enforcer heartbeat age at this admission boundary exceeds the budget — admission fails closed"
+      __fail_close "$job" "$ns" "$vh" admission-heartbeat-stale "admission-time heartbeat stale or missing"
     fi
   fi
   local rec
@@ -189,6 +247,13 @@ cmd_install() { # $1=job
       || { ok=0; addcheck ruleset-installed FAIL "output policy not drop"; }
     [ "$(jq -r '[.nftables[]? | select(.chain? and .chain.table=="ecf_job" and .chain.name=="input") | .chain.policy] | join(",")' "$live")" = "drop" ] \
       || { ok=0; addcheck ruleset-installed FAIL "input policy not drop"; }
+    # P1-R2-1: exact chain ATTACHMENT — type=filter attached at the chain's
+    # OWN hook with priority 0. Same name/policy/rules at the wrong hook
+    # enforces nothing at the intended packet boundary.
+    local ch
+    for ch in output input; do
+      attach_ok "$live" "$ch" || { ok=0; addcheck ruleset-installed FAIL "$ch chain attachment is not exactly type=filter hook=$ch prio=0 (got: $(chain_attach "$live" "$ch" | tr '\t' '/'))"; }
+    done
     # P1-2 EXACT ordered readback: normalize the live ruleset into the same
     # canonical token model as the compiled spec and diff — a same-comment
     # altered address, a foreign/injected/removed/reordered rule all FAIL.
@@ -243,26 +308,53 @@ __finish_install() { # job ns veth status checks
 }
 
 # ---------------------------------------------------------------- fail-close --
-# P1-4 fail-close primitive: enforcement for a job is no longer trustworthy
-# (meter unreadable / action rule unverifiable) => its veth is deleted NOW
-# (the namespace goes dark — strictly stronger than starving the heartbeat for
-# that job), the binding is marked failed and the job leaves the active set.
-# If even the veth cut fails, the global heartbeat is removed so the watchdog
-# cuts EVERYTHING (last-resort fail-closed). The event ledger records why.
+# P1-4/P1-R2-4 fail-close primitive: enforcement for a job is no longer
+# trustworthy (meter unreadable / action rule unverifiable / admission-time
+# readback mismatch) => the job goes DARK NOW, VERIFIED. A veth delete alone
+# is not trusted: the cut is verified by interface ABSENCE, and when deletion
+# keeps failing a head-of-chain kill-switch drop rule pair is installed in
+# both chains and VERIFIED live (packet darkness by policy). Only a verified
+# absent-or-blocked state counts as cut; otherwise the global heartbeat is
+# removed so the watchdog cuts EVERYTHING (last-resort fail-closed). The
+# event ledger records the method honestly.
+__verify_dark() { # ns vh -> "ABSENT" | "PRESENT"
+  if ip link show "$2" >/dev/null 2>&1; then echo PRESENT; else echo ABSENT; fi
+}
+__kill_switch() { # ns -> 0 when verified block rules are live in both chains
+  local ns=$1 out=1 in=1
+  ip netns exec "$ns" nft insert rule inet ecf_job output counter drop comment "ecf:deny:kill-switch" 2>>"$RUN/enforcer.log"
+  ip netns exec "$ns" nft insert rule inet ecf_job input counter drop comment "ecf:deny:kill-switch" 2>>"$RUN/enforcer.log"
+  local live; live=$(ip netns exec "$ns" nft -j list ruleset 2>/dev/null)
+  [ -n "$live" ] || return 1
+  echo "$live" | jq -e --arg c "ecf:deny:kill-switch" '
+    ([.nftables[]? | select(.rule?) | .rule | select(.comment==$c and .chain=="output")] | length >= 1)
+    and ([.nftables[]? | select(.rule?) | .rule | select(.comment==$c and .chain=="input")] | length >= 1)' >/dev/null 2>&1 || return 1
+  return 0
+}
 __fail_close() { # job ns veth reason detail
   local job=$1 ns=$2 vh=$3 reason=$4 detail="${5:-}"
-  local ts cut=0
+  local ts method=failed attempts=0
   ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  ip link del "$vh" 2>>"$RUN/enforcer.log" && cut=1
+  while [ $attempts -lt 3 ]; do
+    attempts=$((attempts + 1))
+    ip link del "$vh" 2>>"$RUN/enforcer.log" || true
+    [ "$(__verify_dark "$ns" "$vh")" = "ABSENT" ] && { method=deleted; break; }
+    sleep 0.05
+  done
+  if [ "$method" != "deleted" ] && __kill_switch "$ns"; then
+    method=blocked
+  fi
   if [ -f "$RUN/bindings/$job.json" ]; then
     jq --arg t "$ts" '.status="failed" | .failClosedAt=$t' "$RUN/bindings/$job.json" > "$RUN/bindings/$job.json.tmp" \
       && mv "$RUN/bindings/$job.json.tmp" "$RUN/bindings/$job.json"
   fi
   rm -f "$RUN/active/$job.meta"
-  jq -cn --arg t "$ts" --arg j "$job" --arg r "$reason" --arg d "$detail" --argjson cut "$cut" \
-    '{at:$t, job:$j, reason:$r, detail:$d, vethCut:$cut}' >> "$RUN/enforcement-failures.jsonl"
-  log "fail-close $job: $reason ($detail) vethCut=$cut"
-  [ "$cut" = "1" ] || rm -f "$HB"
+  jq -cn --arg t "$ts" --arg j "$job" --arg r "$reason" --arg d "$detail" --arg m "$method" \
+    --argjson attempts "$attempts" '{at:$t, job:$j, reason:$r, detail:$d, method:$m, attempts:$attempts}' >> "$RUN/enforcement-failures.jsonl"
+  log "fail-close $job: $reason ($detail) method=$method attempts=$attempts"
+  # last resort: an unverified cut withdraws the global heartbeat so the
+  # watchdog fails EVERYTHING closed (it retries the cut itself).
+  [ "$method" != "failed" ] || rm -f "$HB"
 }
 
 # ------------------------------------------------------------------ monitor --
@@ -286,45 +378,61 @@ __rule_count() { # ns commentPrefix [chain] -> count (0 on unreadable)
     || echo 0
 }
 
+# exact per-(endpoint, direction) presence: exactly ONE live rule with this
+# exact comment in this chain matching this endpoint ip+port (P1-R2-2 — a
+# ">=1 per direction" check would leave a second proxy ungated).
+__rule_present() { # ns comment chain ip port -> 0 iff exactly one matching rule
+  ip netns exec "$1" nft -j list ruleset 2>/dev/null | jq -e \
+    --arg c "$2" --arg ch "$3" --arg ip "$4" --argjson port "$5" '
+    [.nftables[]? | select(.rule?) | .rule
+     | select(.comment==$c and .chain==$ch)
+     | select(any(.expr[]?.match?; (.left.payload.field=="daddr" or .left.payload.field=="saddr") and (.right|tostring)==$ip))
+     | select(any(.expr[]?.match?; (.left.payload.field=="dport" or .left.payload.field=="sport") and (.right|tostring)==($port|tostring)))]
+    | length == 1' >/dev/null 2>&1
+}
+
 __apply_action() { # job ns veth bytes threshold action actionId
   local job=$1 ns=$2 vh=$3 bytes=$4 thr=$5 action=$6 aid=$7
   local dir=$RUN/actions/$aid
   [ -d "$dir" ] && return 0  # already finalized: idempotent no-op (N001 §9)
 
-  local label rules
+  local rules_json label
   case "$action" in
-    deny)     label="ecf:deny:budget:$aid";     rules=$(jqr '.budget.denyRulesText // empty' "$RUN/bindings/$job.gate.json" 2>/dev/null) ;;
-    throttle) label="ecf:throttle:budget:$aid"; rules=$(jqr '.budget.throttleRulesText // empty' "$RUN/bindings/$job.gate.json" 2>/dev/null) ;;
-    *)        label="" ;;                        # terminate: no rule to install
+    deny)     label="ecf:deny:budget:$aid";     rules_json=$(jq -c '.budget.denyRules // empty' "$RUN/bindings/$job.gate.json" 2>/dev/null) ;;
+    throttle) label="ecf:throttle:budget:$aid"; rules_json=$(jq -c '.budget.throttleRules // empty' "$RUN/bindings/$job.gate.json" 2>/dev/null) ;;
+    *)        label="" ;;  # terminate: no rule to install
   esac
 
-  if [ -n "$label" ]; then
-    # P1-4 ordering: INSTALL each missing direction FIRST (output, then the
-    # input mirror — the byte meter is bidirectional, so the action must gate
-    # both), VERIFY both are live, and only then create the durable actionId
-    # marker. An install failure fails the job closed and leaves the actionId
-    # retryable — never "applied". An already-present direction from a
-    # crashed earlier attempt is NOT re-inserted (safe exactly-once retry).
-    local lineno=0 chain have
-    while IFS= read -r line; do
-      [ -n "$line" ] || continue
-      lineno=$((lineno + 1))
-      case $((lineno % 2)) in
-        1) chain=output ;;
-        *) chain=input ;;
-      esac
-      have=$(__rule_count "$ns" "$label" "$chain")
-      [ "$have" -ge 1 ] && continue
-      # shellcheck disable=SC2086
-      if ! ip netns exec "$ns" nft $line 2>>"$RUN/enforcer.log"; then
-        __fail_close "$job" "$ns" "$vh" action-install-failure "budget rule install failed for actionId $aid ($chain)"
-        return 1
+  if [ -n "$label" ] && [ -n "$rules_json" ] && [ "$rules_json" != "[]" ]; then
+    # P1-4 + P1-R2-2 ordering: the compiled structured rules carry ONE rule
+    # per (endpoint, direction). Install each MISSING one FIRST (never
+    # re-insert an already-present one from a crashed earlier attempt — safe
+    # exactly-once retry), then VERIFY exact per-endpoint presence AND exact
+    # per-chain cardinality (equal, not >=1: a missing or duplicated rule
+    # both fail), and only then create the durable actionId marker. An
+    # install/verify failure fails the job closed and leaves the actionId
+    # retryable — never "applied".
+    local chain ip port text
+    while IFS=$'\t' read -r chain ip port text; do
+      [ -n "$chain" ] || continue
+      if ! __rule_present "$ns" "$label" "$chain" "$ip" "$port"; then
+        # shellcheck disable=SC2086
+        if ! ip netns exec "$ns" nft $text 2>>"$RUN/enforcer.log"; then
+          __fail_close "$job" "$ns" "$vh" action-install-failure "budget rule install failed for actionId $aid ($chain $ip:$port)"
+          return 1
+        fi
+        if ! __rule_present "$ns" "$label" "$chain" "$ip" "$port"; then
+          __fail_close "$job" "$ns" "$vh" action-install-failure "budget rule not observable after install for actionId $aid ($chain $ip:$port)"
+          return 1
+        fi
       fi
-    done <<< "$rules"
-    local vout vin
+    done < <(printf '%s' "$rules_json" | jq -r '.[] | [.chain, .ip, (.port|tostring), .text] | @tsv')
+    local exp_out exp_in vout vin
+    exp_out=$(printf '%s' "$rules_json" | jq '[.[] | select(.chain=="output")] | length')
+    exp_in=$(printf '%s' "$rules_json" | jq '[.[] | select(.chain=="input")] | length')
     vout=$(__rule_count "$ns" "$label" output); vin=$(__rule_count "$ns" "$label" input)
-    if [ "$vout" -lt 1 ] || [ "$vin" -lt 1 ]; then
-      __fail_close "$job" "$ns" "$vh" action-install-failure "budget rule not observable in both directions for actionId $aid"
+    if [ "$vout" != "$exp_out" ] || [ "$vin" != "$exp_in" ]; then
+      __fail_close "$job" "$ns" "$vh" action-install-failure "budget rule cardinality wrong for actionId $aid (output $vout/$exp_out, input $vin/$exp_in — a still-allowed proxy must never stay ungated)"
       return 1
     fi
   fi
@@ -398,14 +506,17 @@ cmd_verify() { # $1=job
   fi
   norm_rules "$live" > "$RUN/verify-$job.norm"
   jq -r '.[] | [.chain, .comment, .verdict, (.tokens | join(","))] | @tsv' "$DIST/$job/readback.json" > "$RUN/vexp-$job.norm"
-  local hbage; hbage=$(hb_age_ms)
-  if diff -u "$RUN/vexp-$job.norm" "$RUN/verify-$job.norm" > "$RUN/verify-$job.diff" 2>&1 \
+  local hbage attach_fail=0 ch
+  for ch in output input; do attach_ok "$live" "$ch" || attach_fail=1; done
+  hbage=$(hb_age_ms)
+  if [ "$attach_fail" = "0" ] \
+     && diff -u "$RUN/vexp-$job.norm" "$RUN/verify-$job.norm" > "$RUN/verify-$job.diff" 2>&1 \
      && [ "$hbage" != "STALE" ] && [ "$hbage" -le "$HB_BUDGET_MS" ] 2>/dev/null; then
-    log "verify $job: PASS (exact ordered readback + current heartbeat)"
+    log "verify $job: PASS (exact attachment + ordered readback + current heartbeat)"
     rm -f "$RUN/verify-$job.diff"
     return 0
   fi
-  __fail_close "$job" "$ns" "$vh" verify-failure "live ruleset != exact compiled readback (or stale heartbeat); see verify-$job.diff"
+  __fail_close "$job" "$ns" "$vh" verify-failure "live ruleset != exact compiled readback (chain attachment/rule drift) or stale heartbeat; see verify-$job.diff"
   return 1
 }
 

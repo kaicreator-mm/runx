@@ -23,10 +23,16 @@
  *
  * Rules are built ONCE as a structured model and rendered twice from it:
  * deterministic nft text AND canonical readback tokens. verifyLiveRuleset
- * compares the live `nft -j` ruleset against those tokens EXACTLY — ordered
- * per-chain sequence, comment, verdict and every matched address/port — so a
- * same-comment altered/reordered/injected rule can never pass readback
- * (F3 P1-2 fix).
+ * compares the live `nft -j` ruleset against those tokens EXACTLY — chain
+ * attachment (type/hook/priority), ordered per-chain sequence, comment,
+ * verdict and every matched address/port/rate burst — so a same-comment
+ * altered/reordered/injected rule, a re-hooked chain or a widened limit
+ * burst can never pass readback (F3 P1-2 + P1-R2-1). A declared max_mbps
+ * compiles drop-above-rate rules that precede the established accept, so an
+ * established flow cannot exceed the cap (P1-R2-3); budget action rules are
+ * compiled per (endpoint, direction) for exact cardinality enforcement
+ * (P1-R2-2); admission requires fresh live readback + heartbeat evidence at
+ * every boundary (P1-R2-1).
  *
  * Everything here is pure and deterministic: identical input -> identical
  * ruleset bytes and identical policy_revision digest. It compiles intent; it
@@ -229,10 +235,12 @@ export const NFT_COMMENT = {
   metadata: "ecf:deny:metadata",
   dns: "ecf:allow:dns",
   internal: "ecf:allow:internal",
+  rateCap: "ecf:deny:rate-cap",
   proxy: "ecf:allow:egress-proxy",
   budgetDeny: "ecf:deny:budget",
   budgetThrottle: "ecf:throttle:budget",
   defaultIn: "ecf:deny:default-input",
+  killSwitch: "ecf:deny:kill-switch",
 } as const;
 
 const CLASSES_WITH_INTERNAL = new Set(["internal", "registries", "allowlist", "internet"]);
@@ -282,13 +290,16 @@ function canonicalLimit(bytes: number): { value: number; unit: string } {
 /** Kernel token-bucket rate statement; rateBytes is bytes/second.
  * The `over` (drop-above-rate) form carries an explicit burst of 2x the
  * rate: nft's byte-limit default burst is 0, and a zero-capacity bucket
- * makes `rate over` match EVERY packet — a full deny, not a throttle. */
+ * makes `rate over` match EVERY packet — a full deny, not a throttle.
+ * The readback token includes the burst, because nft's JSON ALWAYS
+ * serializes it (burst: 0 when unspecified) — a mutated burst (a wider
+ * bucket admits more above-rate traffic) must fail exact readback. */
 function limitMatch(rateBytes: number, over: boolean): GateMatch {
   const { value, unit } = canonicalLimit(rateBytes);
   const burst = canonicalLimit(rateBytes * 2);
   return {
     text: `limit rate ${over ? "over " : ""}${value} ${unit}/second${over ? ` burst ${burst.value} ${burst.unit}` : ""}`,
-    token: `limit(rate=${value} ${unit}/second${over ? ",inv" : ""})`,
+    token: `limit(rate=${value} ${unit}/second,burst=${burst.value} ${burst.unit}${over ? ",inv" : ""})`,
   };
 }
 
@@ -328,12 +339,19 @@ export function maxMbpsToLimitBytes(maxMbps: number): number {
 /**
  * Build the ordered rule list for the gate. The nft text, the readback spec
  * and the live-readback verification all derive from THIS ordering:
- *   input:  loopback, metadata drops, dns, internal?, proxy?, established,
- *           final counted default drop
+ *   input:  loopback, metadata drops, dns, internal?, rate-cap drops?, proxy?,
+ *           established, final counted default drop
  *   output: revision counter, loopback, metadata drops, dns, internal?,
- *           proxy?, established (policy drop, no final rule)
+ *           rate-cap drops?, proxy?, established (policy drop, no final rule)
  * Metadata drops ALWAYS precede every allow in both directions, so an
  * internal CIDR containing a metadata address can never reach it (P1-1).
+ * A declared max_mbps compiles ONE token-bucket DROP-above-rate rule per
+ * proxy endpoint per direction, placed BEFORE both the proxy allow and the
+ * later ct-established accept: an over-rate packet on an ESTABLISHED flow
+ * fails the rate-capped path and is DROPPED there — it can never fall
+ * through to the established accept and bypass the declared cap (the proxy
+ * allow itself carries no limit, so a single bucket owns the cap and no
+ * per-rule bucket skew is possible).
  */
 function buildGateRules(
   topology: JobGateTopology,
@@ -416,22 +434,30 @@ function buildGateRules(
         })
       : [];
 
+  // Declared max_mbps: over-rate proxy traffic DROPS here, before the proxy
+  // allow and before the established accept — a single kernel token bucket
+  // per (endpoint, direction) owns the cap (P1-R2-3 fix).
+  const rateCapRules = (dir: "saddr" | "daddr", portField: "sport" | "dport"): GateRule[] =>
+    withProxy && rateLimitBytes !== null
+      ? proxies.map((p) => ({
+          chain: dir === "saddr" ? ("input" as const) : ("output" as const),
+          comment: NFT_COMMENT.rateCap,
+          verdict: "drop" as const,
+          matches: [payloadMatch("ip", dir, p.ip), payloadMatch("tcp", portField, p.port), limitMatch(rateLimitBytes, true), counter()],
+        }))
+      : [];
+
   const proxyRules = (dir: "saddr" | "daddr", portField: "sport" | "dport"): GateRule[] =>
     withProxy
-      ? proxies.map((p) => {
-          const matches = [payloadMatch("ip", dir, p.ip), payloadMatch("tcp", portField, p.port)];
-          // declared max_mbps semantics: kernel token-bucket on the ONLY
-          // external path — traffic above the declared rate does not match
-          // the allow and falls through to the chain's policy drop.
-          if (rateLimitBytes !== null) matches.push(limitMatch(rateLimitBytes, false));
-          matches.push(counter());
-          return {
-            chain: dir === "saddr" ? "input" : "output",
-            comment: NFT_COMMENT.proxy,
-            verdict: "accept" as const,
-            matches,
-          };
-        })
+      ? proxies.map((p) => ({
+          chain: dir === "saddr" ? ("input" as const) : ("output" as const),
+          comment: NFT_COMMENT.proxy,
+          verdict: "accept" as const,
+          // Plain accept: the preceding rate-cap drop owns the declared
+          // max_mbps; over-rate packets never reach this rule (or the later
+          // established accept), so the byte meter counts what actually left.
+          matches: [payloadMatch("ip", dir, p.ip), payloadMatch("tcp", portField, p.port), counter()],
+        }))
       : [];
 
   const established = (chain: "input" | "output"): GateRule => ({
@@ -446,6 +472,7 @@ function buildGateRules(
   rules.push(...metaRules("saddr"));
   rules.push(...dnsRules("saddr", "sport"));
   rules.push(...internalRules("saddr"));
+  rules.push(...rateCapRules("saddr", "sport"));
   rules.push(...proxyRules("saddr", "sport"));
   rules.push(established("input"));
   rules.push({ chain: "input", comment: NFT_COMMENT.defaultIn, verdict: "drop", matches: [counter()] });
@@ -461,6 +488,7 @@ function buildGateRules(
   rules.push(...metaRules("daddr"));
   rules.push(...dnsRules("daddr", "dport"));
   rules.push(...internalRules("daddr"));
+  rules.push(...rateCapRules("daddr", "dport"));
   rules.push(...proxyRules("daddr", "dport"));
   rules.push(established("output"));
 
@@ -479,12 +507,18 @@ const RULE_GROUP_DOCS: Record<string, readonly string[]> = {
   "output:ecf:deny:metadata": ["# §N001 6.1 metadata: dropped in EVERY class, before any allow."],
   "output:ecf:allow:dns": ["# approved DNS resolvers only (§N001 6.2 DNS must not bypass policy)."],
   "output:ecf:allow:internal": ["# VPC/platform internal destinations allowed by this class."],
+  "output:ecf:deny:rate-cap": [
+    "# declared max_mbps: over-rate proxy traffic DROPS here — BEFORE the proxy",
+    "# allow and BEFORE the established accept, so an established flow can never",
+    "# exceed the declared cap (single token bucket per endpoint/direction).",
+  ],
   "output:ecf:allow:egress-proxy": ["# scoped egress proxy — the ONLY external path (direct-IP impossible)."],
   "output:ecf:allow:established": [
     "# established flows LAST: every packet is classified (and counted) by its",
     "# own destination rule first, so per-rule byte counters see whole flows;",
     "# a flow only exists if its destination rule allowed it, so accepting it",
-    "# here changes no semantics (same allow set, exact packet metering).",
+    "# here changes no semantics (same allow set, exact packet metering) — and",
+    "# rate-capped proxy traffic was already dropped above, so the cap holds.",
   ],
 };
 
@@ -519,6 +553,20 @@ function renderRuleset(rules: ReadonlyArray<GateRule>, header: readonly string[]
   return `${lines.join("\n")}\n`;
 }
 
+/** One compiled budget-action rule: per (endpoint, direction), so the
+ * enforcer can install/verify EXACT per-endpoint cardinality — a ">=1 rule
+ * per direction" check lets a second still-allowed proxy keep an un gated
+ * external path (P1-R2-2 fix). */
+export interface BudgetActionRule {
+  chain: "output" | "input";
+  ip: string;
+  port: number;
+  /** Exact comment the rule carries (includes the actionId). */
+  comment: string;
+  /** Full nft command text (everything after `nft`). */
+  text: string;
+}
+
 export interface CompiledJobGate {
   policyRevision: string;
   /** nft -f input for the job network namespace. Deterministic bytes. */
@@ -548,6 +596,10 @@ export interface CompiledJobGate {
     throttleRuleText: string | null;
     /** Throttle target rate in kbytes/second when a throttle rule is compiled. */
     throttleRateKbytes: number | null;
+    /** Structured per-(endpoint, direction) deny rules (P1-R2-2 cardinality). */
+    denyRules: ReadonlyArray<BudgetActionRule>;
+    /** Structured per-(endpoint, direction) throttle rules. */
+    throttleRules: ReadonlyArray<BudgetActionRule>;
   };
 }
 
@@ -576,33 +628,51 @@ export function compileJobGate(input: JobGateCompileInput, boundAt: string): Com
   const proxies = [...topology.proxyEndpoints]
     .map((p) => ({ ...p, key: `${p.ip}:${p.port}` }))
     .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-  // Budget action rules are BIDIRECTIONAL: the byte meter counts both packet
-  // directions (requests + downloaded payload), so the action must gate both
-  // — an output-only deny would let an in-flight download keep flowing in,
-  // and an output-only throttle cannot cap the input flood (ACK bytes are a
-  // tiny fraction of payload bytes). Output rule first, then its input mirror.
-  const denyRuleText =
-    proxies.length > 0
-      ? proxies
-          .flatMap((p) => [
-            `insert rule inet ecf_job output ip daddr ${p.ip} tcp dport ${p.port} counter drop comment "${NFT_COMMENT.budgetDeny}:${actionId}"`,
-            `insert rule inet ecf_job input ip saddr ${p.ip} tcp sport ${p.port} counter drop comment "${NFT_COMMENT.budgetDeny}:${actionId}"`,
-          ])
-          .join("\n")
-      : null;
+  // Budget action rules are BIDIRECTIONAL and PER-ENDPOINT: the byte meter
+  // counts both packet directions (requests + downloaded payload), so the
+  // action must gate both — an output-only deny would let an in-flight
+  // download keep flowing in — and EVERY scoped proxy endpoint gets its own
+  // output+input pair, so a still-allowed second proxy cannot keep an
+  // ungated external path (P1-R2-2). Per proxy: output rule first, then its
+  // input mirror.
+  const denyRules: BudgetActionRule[] = proxies.flatMap((p) => [
+    {
+      chain: "output" as const,
+      ip: p.ip,
+      port: p.port,
+      comment: `${NFT_COMMENT.budgetDeny}:${actionId}`,
+      text: `insert rule inet ecf_job output ip daddr ${p.ip} tcp dport ${p.port} counter drop comment "${NFT_COMMENT.budgetDeny}:${actionId}"`,
+    },
+    {
+      chain: "input" as const,
+      ip: p.ip,
+      port: p.port,
+      comment: `${NFT_COMMENT.budgetDeny}:${actionId}`,
+      text: `insert rule inet ecf_job input ip saddr ${p.ip} tcp sport ${p.port} counter drop comment "${NFT_COMMENT.budgetDeny}:${actionId}"`,
+    },
+  ]);
   const throttleRateKbytes = policy.max_mbps ? Math.round(maxMbpsToLimitBytes(policy.max_mbps) / 1024) : THROTTLE_DEFAULT_KBYTES;
-  const throttleRuleText =
-    proxies.length > 0
-      ? proxies
-          .flatMap((p) => {
-            const lim = limitMatch(throttleRateKbytes * 1024, true);
-            return [
-              `insert rule inet ecf_job output ip daddr ${p.ip} tcp dport ${p.port} ${lim.text} counter drop comment "${NFT_COMMENT.budgetThrottle}:${actionId}"`,
-              `insert rule inet ecf_job input ip saddr ${p.ip} tcp sport ${p.port} ${lim.text} counter drop comment "${NFT_COMMENT.budgetThrottle}:${actionId}"`,
-            ];
-          })
-          .join("\n")
-      : null;
+  const throttleRules: BudgetActionRule[] = proxies.flatMap((p) => {
+    const lim = limitMatch(throttleRateKbytes * 1024, true);
+    return [
+      {
+        chain: "output" as const,
+        ip: p.ip,
+        port: p.port,
+        comment: `${NFT_COMMENT.budgetThrottle}:${actionId}`,
+        text: `insert rule inet ecf_job output ip daddr ${p.ip} tcp dport ${p.port} ${lim.text} counter drop comment "${NFT_COMMENT.budgetThrottle}:${actionId}"`,
+      },
+      {
+        chain: "input" as const,
+        ip: p.ip,
+        port: p.port,
+        comment: `${NFT_COMMENT.budgetThrottle}:${actionId}`,
+        text: `insert rule inet ecf_job input ip saddr ${p.ip} tcp sport ${p.port} ${lim.text} counter drop comment "${NFT_COMMENT.budgetThrottle}:${actionId}"`,
+      },
+    ];
+  });
+  const denyRuleText = denyRules.length > 0 ? denyRules.map((r) => r.text).join("\n") : null;
+  const throttleRuleText = throttleRules.length > 0 ? throttleRules.map((r) => r.text).join("\n") : null;
 
   const binding: NetworkEnforcementBinding = {
     ...identity,
@@ -637,7 +707,7 @@ export function compileJobGate(input: JobGateCompileInput, boundAt: string): Com
       {
         id: "ruleset-installed",
         description:
-          "nft -j list ruleset in the namespace EXACTLY equals the compiled ordered readback spec (chain policies drop; per-rule comment, verdict and every matched address/port)",
+          "nft -j list ruleset in the namespace EXACTLY equals the compiled ordered readback spec (base chains type=filter hooked at their OWN input/output priority 0 with policy drop; per-rule comment, verdict and every matched address/port/rate token)",
       },
       { id: "revision-current", description: `live ruleset carries ${NFT_COMMENT.revision}=${revision.slice(0, 16)}` },
       { id: "enforcer-current", description: `enforcer ${enforcer.enforcerId}@${enforcer.enforcerRevision} heartbeat within ${enforcer.heartbeatTimeoutMs}ms` },
@@ -653,6 +723,8 @@ export function compileJobGate(input: JobGateCompileInput, boundAt: string): Com
       denyRuleText,
       throttleRuleText,
       throttleRateKbytes,
+      denyRules,
+      throttleRules,
     },
   };
 }
@@ -696,7 +768,10 @@ function ruleComment(rule: NftJsonRule): string {
 
 /** Normalize one live nft JSON expr list into the canonical token model:
  * `payload.proto.field==value`, `meta.key==value`, `ct.key in a,b`,
- * `counter`, `limit(rate=<value> <unit>/<per>[,inv])`, verdict, `unknown:<stmt>`. */
+ * `counter`, `limit(rate=<value> <unit>/<per>,burst=<burst> <unit>[,inv])`,
+ * verdict, `unknown:<stmt>`. nft's JSON ALWAYS serializes a limit's burst
+ * (0 when unspecified), so the burst is part of the token — a mutated burst
+ * (wider bucket) fails exact readback. */
 function normalizeRule(rule: NftJsonRule): { comment: string; verdict: string; tokens: string[] } {
   const tokens: string[] = [];
   let verdict = "";
@@ -725,10 +800,19 @@ function normalizeRule(rule: NftJsonRule): { comment: string; verdict: string; t
       } else if (key === "counter") {
         tokens.push("counter");
       } else if (key === "limit") {
-        const lim = raw as { rate?: unknown; rate_unit?: unknown; per?: unknown; inv?: boolean };
+        const lim = raw as {
+          rate?: unknown;
+          rate_unit?: unknown;
+          per?: unknown;
+          burst?: unknown;
+          burst_unit?: unknown;
+          inv?: boolean;
+        };
         const inv = lim.inv === true ? ",inv" : "";
+        const rateUnit = String(lim.rate_unit ?? "?");
         tokens.push(
-          `limit(rate=${String(lim.rate ?? "?")} ${String(lim.rate_unit ?? "?")}/${String(lim.per ?? "?")}${inv})`,
+          `limit(rate=${String(lim.rate ?? "?")} ${rateUnit}/${String(lim.per ?? "?")}` +
+            `,burst=${String(lim.burst ?? 0)} ${String(lim.burst_unit ?? rateUnit)}${inv})`,
         );
       } else if (key === "accept" || key === "drop") {
         verdict = key;
@@ -759,19 +843,39 @@ export interface ReadbackExpectation {
 
 /**
  * Verify the LIVE ruleset JSON from inside the job namespace against the
- * compiled readback spec EXACTLY: both chains present with policy drop, and
- * the ordered per-chain rule sequence identical in comment, verdict and every
- * canonical match token (actual matched IPs/ports/protocols/order). Any
- * added, removed, altered or reordered rule — including a same-comment rule
- * with a changed address — fails readback (N001 §4 checks 2/4; P1-2).
+ * compiled readback spec EXACTLY: both base chains present, attached at
+ * their OWN hook (type=filter, hook=<chain name>, priority 0) with policy
+ * drop — a chain that keeps its name/policy/rules but is re-attached to a
+ * different hook (e.g. forward) enforces nothing at the intended packet
+ * boundary and MUST fail — and the ordered per-chain rule sequence
+ * identical in comment, verdict and every canonical match token (actual
+ * matched IPs/ports/protocols/rate bursts/order). Any added, removed,
+ * altered or reordered rule — including a same-comment rule with a changed
+ * address or a widened limit burst — fails readback (N001 §4 checks 2/4;
+ * P1-2 + P1-R2-1).
  */
+interface LiveChainDecl {
+  name?: string;
+  type?: unknown;
+  hook?: unknown;
+  prio?: unknown;
+  policy?: unknown;
+}
+
+function checkChainAttachment(chain: string, decl: LiveChainDecl | undefined, mismatches: string[]): void {
+  if (!decl) return;
+  if (decl.type !== "filter") mismatches.push(`${chain} chain type is ${String(decl.type)}, not "filter"`);
+  if (decl.hook !== chain) mismatches.push(`${chain} chain is attached at hook ${String(decl.hook)}, not its own "${chain}" hook`);
+  if (decl.prio !== 0) mismatches.push(`${chain} chain priority is ${String(decl.prio)}, not 0 (filter)`);
+}
+
 export function verifyLiveRuleset(expected: ReadbackExpectation, liveJson: unknown): RulesetVerification {
   const mismatches: string[] = [];
   const root = liveJson as { nftables?: Array<Record<string, unknown>> };
-  const chains = new Map<string, { policy?: unknown }>();
+  const chains = new Map<string, LiveChainDecl>();
   for (const item of root?.nftables ?? []) {
     if (item.chain) {
-      const ch = item.chain as { family?: string; table?: string; name?: string; policy?: unknown };
+      const ch = item.chain as { family?: string; table?: string } & LiveChainDecl;
       if (ch.family === "inet" && ch.table === "ecf_job") chains.set(ch.name ?? "", ch);
     }
   }
@@ -781,6 +885,10 @@ export function verifyLiveRuleset(expected: ReadbackExpectation, liveJson: unkno
   if (!input) mismatches.push("missing chain inet ecf_job/input");
   if (output && output.policy !== "drop") mismatches.push("output policy is not drop");
   if (input && input.policy !== "drop") mismatches.push("input policy is not drop");
+  // P1-R2-1: exact packet ATTACHMENT — same name/policy/rules at the wrong
+  // hook/type/priority enforces nothing at the intended boundary.
+  checkChainAttachment("output", output, mismatches);
+  checkChainAttachment("input", input, mismatches);
   if (mismatches.length > 0) return { ok: false, mismatches };
 
   for (const chain of ["output", "input"] as const) {
@@ -946,6 +1054,8 @@ export const ADMISSION_REASONS = [
   "REFUSED_POLICY_REVISION_MISMATCH",
   "REFUSED_ENFORCER_IDENTITY_MISMATCH",
   "REFUSED_STALE_BINDING",
+  "REFUSED_LIVE_RULESET_MISMATCH",
+  "REFUSED_ENFORCER_NOT_CURRENT",
 ] as const;
 export type AdmissionReason = (typeof ADMISSION_REASONS)[number];
 
@@ -970,6 +1080,21 @@ export interface AdmissionInput {
   };
   binding: NetworkEnforcementBinding | null;
   /**
+   * COMPULSORY live currentness evidence taken at THIS admission boundary
+   * (P1-R2-1): admission must never rely on an earlier verify call. The
+   * caller performs (and truthfully reports) a fresh live-ruleset readback
+   * and a fresh enforcer-heartbeat age; a mismatching or stale live state
+   * refuses admission even when the persisted binding looks ready.
+   */
+  live: {
+    /** Fresh exact-ordered-readback result against the compiled spec. */
+    rulesetVerified: boolean;
+    /** Fresh heartbeat age in ms on the binding's monotonic clock, or "STALE". */
+    heartbeatAgeMs: number | "STALE";
+    /** The binding's declared heartbeat budget (heartbeatTimeoutMs). */
+    heartbeatBudgetMs: number;
+  };
+  /**
    * A hard-cost enforcement capability is claimed ONLY when a current,
    * policy/binding-specific, decision-grade real enforcer is registered.
    * Nothing in v0.3 registers one; absence is the honest state.
@@ -984,7 +1109,7 @@ export interface AdmissionDecision {
 }
 
 export function evaluateAdmission(input: AdmissionInput): AdmissionDecision {
-  const { requested, identity, expected, binding, hardCostCapability } = input;
+  const { requested, identity, expected, binding, live, hardCostCapability } = input;
   // Frozen successor rule (freeze record 2026-09-30): max_external_cost with no
   // proven current hard-cost enforcement capability is UNSUPPORTED and MUST
   // fail closed before READY — before any binding/installation is consulted,
@@ -1040,6 +1165,25 @@ export function evaluateAdmission(input: AdmissionInput): AdmissionDecision {
       decision: "REFUSED",
       reason: "REFUSED_BINDING_NOT_READY",
       detail: `binding status is "${binding.status}", not "ready" (enforcement-before-readiness, N001 §5)`,
+    };
+  }
+  // P1-R2-1: admission carries its OWN compulsory live currentness check —
+  // a persisted ready binding is never sufficient on its own. The caller's
+  // fresh readback/heartbeat evidence is required at EVERY boundary; a
+  // mismatch fails the job closed before Runtime READY.
+  if (!live.rulesetVerified) {
+    return {
+      decision: "REFUSED",
+      reason: "REFUSED_LIVE_RULESET_MISMATCH",
+      detail:
+        "live ruleset at this admission boundary does not exactly equal the compiled ordered readback (chain attachment or rule drift) — admission fails closed",
+    };
+  }
+  if (live.heartbeatAgeMs === "STALE" || live.heartbeatAgeMs > live.heartbeatBudgetMs) {
+    return {
+      decision: "REFUSED",
+      reason: "REFUSED_ENFORCER_NOT_CURRENT",
+      detail: `enforcer heartbeat age at this admission boundary is ${live.heartbeatAgeMs}ms > budget ${live.heartbeatBudgetMs}ms — admission fails closed`,
     };
   }
   return { decision: "ADMIT", reason: "ADMIT", detail: "binding ready; enforcement installed and verified" };

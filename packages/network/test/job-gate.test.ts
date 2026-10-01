@@ -58,10 +58,24 @@ function compile(specObj: Record<string, unknown>, topology: JobGateTopology = T
 
 function tokenToExpr(token: string): Record<string, unknown> {
   if (token === "counter") return { counter: { packets: 0, bytes: 0 } };
-  const limit = /^limit\(rate=([\d.]+) (\w+)\/(\w+)(,inv)?\)$/.exec(token);
-  if (limit && limit[1] !== undefined && limit[2] !== undefined && limit[3] !== undefined) {
-    const l: Record<string, unknown> = { rate: Number(limit[1]), rate_unit: limit[2], per: limit[3] };
-    if (limit[4] !== undefined) l.inv = true;
+  // nft's JSON ALWAYS serializes a limit's burst (0 when unspecified)
+  const limit = /^limit\(rate=([\d.]+) (\w+)\/(\w+),burst=([\d.]+) (\w+)(,inv)?\)$/.exec(token);
+  if (
+    limit &&
+    limit[1] !== undefined &&
+    limit[2] !== undefined &&
+    limit[3] !== undefined &&
+    limit[4] !== undefined &&
+    limit[5] !== undefined
+  ) {
+    const l: Record<string, unknown> = {
+      rate: Number(limit[1]),
+      rate_unit: limit[2],
+      burst: Number(limit[4]),
+      burst_unit: limit[5],
+      per: limit[3],
+    };
+    if (limit[6] !== undefined) l.inv = true;
     return { limit: l };
   }
   const m = /^(.+?)(==| in )(.+)$/.exec(token);
@@ -262,11 +276,10 @@ describe("compileJobGate ruleset shape (N001 §6)", () => {
       const g = compile(specObj);
       expect(g.ruleset).toContain(`ip daddr 172.28.0.27 tcp dport 13128 counter accept comment "${NFT_COMMENT.proxy}"`);
     }
-    // internet declares max_mbps, so its proxy allow carries the rate limit too
-    const inet = compile({ egress_class: "internet", max_mbps: 10, max_external_bytes: "1MiB" });
-    expect(inet.ruleset).toMatch(
-      /ip daddr 172\.28\.0\.27 tcp dport 13128 limit rate 1250000 bytes\/second counter accept comment "ecf:allow:egress-proxy"/,
-    );
+    // no max_mbps declared => no rate-cap rule anywhere (registries has no
+    // cap field; internet REQUIRES max_mbps, so its cap is tested below)
+    const regNoCap = compile({ egress_class: "registries", max_external_bytes: "1MiB" });
+    expect(regNoCap.ruleset).not.toContain(NFT_COMMENT.rateCap);
   });
 
   it("requires a proxy endpoint for external classes (fail-closed compile)", () => {
@@ -287,17 +300,30 @@ describe("compileJobGate ruleset shape (N001 §6)", () => {
     expect(g.binding.status).toBe("installing");
   });
 
-  it("declared max_mbps compiles a kernel rate limit on the ONLY external path", () => {
+  it("declared max_mbps compiles ONE drop-above-rate rule per endpoint/direction BEFORE the allow and the established accept (P1-R2-3)", () => {
     expect(maxMbpsToLimitBytes(100)).toBe(12500000); // 1 mbps = 125000 B/s (exact)
     expect(maxMbpsToLimitBytes(8)).toBe(1000000);
     const g = compile({ egress_class: "internet", max_mbps: 8, max_external_bytes: "1MiB" });
     // 1000000 B/s is not 1024-divisible -> canonical nft unit stays `bytes`;
-    // the token matches nft's JSON {rate, rate_unit, per} serialization.
-    expect(g.ruleset).toContain("limit rate 1000000 bytes/second counter accept");
+    // the token matches nft's JSON {rate, rate_unit, burst, burst_unit, per}.
+    expect(g.ruleset).toContain(
+      "limit rate over 1000000 bytes/second burst 2000000 bytes counter drop",
+    );
     const g2 = compile({ egress_class: "internet", max_mbps: 100, max_external_bytes: "1MiB" });
-    expect(g2.ruleset).toContain("limit rate 12500000 bytes/second counter accept");
+    expect(g2.ruleset).toContain("limit rate over 12500000 bytes/second burst 25000000 bytes counter drop");
+    const capSpec = g.readbackRules.find((r) => r.comment === NFT_COMMENT.rateCap && r.chain === "output");
+    expect(capSpec?.tokens).toContain("limit(rate=1000000 bytes/second,burst=2000000 bytes,inv)");
+    // the proxy allow itself carries NO limit: one bucket owns the cap
     const proxySpec = g.readbackRules.find((r) => r.comment === NFT_COMMENT.proxy && r.chain === "output");
-    expect(proxySpec?.tokens).toContain("limit(rate=1000000 bytes/second)");
+    expect(proxySpec?.tokens.some((t) => t.startsWith("limit("))).toBe(false);
+    // ordering invariant (both chains): rate-cap drop < proxy allow < established accept
+    for (const chain of ["output", "input"] as const) {
+      const idx = (c: string) =>
+        g.readbackRules.findIndex((r) => r.chain === chain && r.comment === c);
+      expect(idx(NFT_COMMENT.rateCap)).toBeGreaterThanOrEqual(0);
+      expect(idx(NFT_COMMENT.rateCap)).toBeLessThan(idx(NFT_COMMENT.proxy));
+      expect(idx(NFT_COMMENT.proxy)).toBeLessThan(idx(NFT_COMMENT.established));
+    }
     const noCap = compile({ egress_class: "registries" });
     expect(noCap.ruleset).not.toContain("limit rate");
   });
@@ -402,6 +428,56 @@ describe("verifyLiveRuleset — EXACT ordered readback (N001 §4, F3 P1-2)", () 
     expect(v.ok).toBe(false);
     expect(v.mismatches.join(" ")).toContain("input: live rule count");
   });
+
+  // P1-R2-1: exact packet ATTACHMENT — same name/policy/rules at the wrong
+  // hook/type/priority enforces nothing at the intended boundary.
+  it("rejects a re-hooked output chain (hook forward) with otherwise identical rules", () => {
+    const json = syntheticLive(g);
+    for (const item of json.nftables) {
+      const ch = item.chain as { name?: string; hook?: unknown } | undefined;
+      if (ch?.name === "output") ch.hook = "forward";
+    }
+    const v = verifyLiveRuleset(expectFor, json);
+    expect(v.ok).toBe(false);
+    expect(v.mismatches.join(" ")).toContain("attached at hook forward");
+  });
+
+  it("rejects a wrong chain type or non-zero priority", () => {
+    const wrongType = syntheticLive(g);
+    for (const item of wrongType.nftables) {
+      const ch = item.chain as { name?: string; type?: unknown } | undefined;
+      if (ch?.name === "input") ch.type = "nat";
+    }
+    const vt = verifyLiveRuleset(expectFor, wrongType);
+    expect(vt.ok).toBe(false);
+    expect(vt.mismatches.join(" ")).toContain('type is nat, not "filter"');
+
+    const wrongPrio = syntheticLive(g);
+    for (const item of wrongPrio.nftables) {
+      const ch = item.chain as { name?: string; prio?: unknown } | undefined;
+      if (ch?.name === "output") ch.prio = -11;
+    }
+    const vp = verifyLiveRuleset(expectFor, wrongPrio);
+    expect(vp.ok).toBe(false);
+    expect(vp.mismatches.join(" ")).toContain("priority is -11, not 0");
+  });
+
+  // P1-R2-1: a mutated (widened) limit burst must fail exact readback —
+  // nft's JSON ALWAYS serializes the burst, so the token binds it.
+  it("rejects a widened limit burst on a live rate-cap rule (same rate, same comment)", () => {
+    const capped = compile({ egress_class: "internet", max_mbps: 8, max_external_bytes: "1MiB" });
+    const expectCapped = { policyRevision: capped.policyRevision, readbackRules: capped.readbackRules };
+    const json = syntheticLive(capped);
+    const capRule = json.nftables.find((i) => {
+      const r = i.rule as { chain?: string; comment?: string } | undefined;
+      return r?.chain === "output" && r.comment === NFT_COMMENT.rateCap;
+    }) as { rule: { expr: Array<{ limit?: { burst?: number; burst_unit?: string } }> } };
+    const lim = capRule.rule.expr.find((e) => e.limit !== undefined);
+    if (lim?.limit) lim.limit.burst = 9999999;
+    const v = verifyLiveRuleset(expectCapped, json);
+    expect(v.ok).toBe(false);
+    expect(v.mismatches.join(" ")).toContain("burst=9999999");
+  });
 });
 
 describe("parseGateCounters (packet-boundary byte meter, N001 §7)", () => {
@@ -476,6 +552,37 @@ describe("decideBudgetAction (idempotency seam, N001 §9)", () => {
     expect(thrLines[1]).toContain("inet ecf_job input ip saddr");
     expect(thrLines[1]).toContain("limit rate over");
   });
+
+  it("compiles PER-ENDPOINT structured action rules: every scoped proxy gets its own output+input pair (P1-R2-2)", () => {
+    const twoProxies: JobGateTopology = {
+      ...TOPOLOGY,
+      proxyEndpoints: [
+        { ip: "172.28.9.121", port: 13121 },
+        { ip: "172.28.9.221", port: 2321 },
+      ],
+    };
+    const g = compile(
+      { egress_class: "allowlist", allowlist: ["registry.example-test"], max_external_bytes: "256KiB", budget_action: "deny" },
+      twoProxies,
+    );
+    expect(g.budget.denyRules).toHaveLength(4);
+    const perChain = new Map<string, number>();
+    for (const r of g.budget.denyRules) perChain.set(r.chain, (perChain.get(r.chain) ?? 0) + 1);
+    expect(perChain.get("output")).toBe(2);
+    expect(perChain.get("input")).toBe(2);
+    for (const r of g.budget.denyRules) {
+      expect(r.comment).toContain(g.budget.actionId);
+      expect(r.text).toContain(`ip ${r.chain === "output" ? "daddr" : "saddr"} ${r.ip} tcp ${r.chain === "output" ? "dport" : "sport"} ${r.port}`);
+    }
+    // the joined legacy text keeps the same per-proxy [output, input] order
+    expect(g.budget.denyRuleText).toBe(g.budget.denyRules.map((r) => r.text).join("\n"));
+    const t = compile(
+      { egress_class: "internet", max_mbps: 8, max_external_bytes: "256KiB", budget_action: "throttle" },
+      twoProxies,
+    );
+    expect(t.budget.throttleRules).toHaveLength(4);
+    for (const r of t.budget.throttleRules) expect(r.text).toContain("limit rate over");
+  });
 });
 
 describe("installPrecondition (F3 P1-5 — installer invariant, not caller convention)", () => {
@@ -492,21 +599,22 @@ describe("installPrecondition (F3 P1-5 — installer invariant, not caller conve
   });
 });
 
-describe("evaluateAdmission (fail-closed BEFORE Runtime READY, N001 §5 + frozen cost rule + P1-2 currentness)", () => {
+describe("evaluateAdmission (fail-closed BEFORE Runtime READY, N001 §5 + frozen cost rule + P1-2/P1-R2-1 currentness)", () => {
   const g = compile({ egress_class: "allowlist", allowlist: ["registry.example-test"] });
   const readyBinding: NetworkEnforcementBinding = { ...g.binding, status: "ready" };
   const identity = IDENTITY;
   const noCost = { egressClass: "allowlist", maxExternalBytes: null, maxExternalCost: null };
   const NO_CAPABILITY = { registered: false, capabilityId: null };
+  const LIVE_OK = { rulesetVerified: true, heartbeatAgeMs: 120, heartbeatBudgetMs: 3000 };
   const expected = {
     policyRevision: g.policyRevision,
     enforcerId: g.binding.enforcerId,
     enforcerRevision: g.binding.enforcerRevision,
   };
 
-  it("admits only with a ready, identity-matching, CURRENT binding and no unsupported cost request", () => {
+  it("admits only with a ready, identity-matching, CURRENT binding, fresh live readback + heartbeat, and no unsupported cost request", () => {
     expect(
-      evaluateAdmission({ requested: noCost, identity, expected, binding: readyBinding, hardCostCapability: NO_CAPABILITY }).decision,
+      evaluateAdmission({ requested: noCost, identity, expected, binding: readyBinding, live: LIVE_OK, hardCostCapability: NO_CAPABILITY }).decision,
     ).toBe("ADMIT");
   });
 
@@ -516,6 +624,7 @@ describe("evaluateAdmission (fail-closed BEFORE Runtime READY, N001 §5 + frozen
       identity,
       expected,
       binding: readyBinding,
+      live: LIVE_OK,
       hardCostCapability: NO_CAPABILITY,
     });
     expect(d.decision).toBe("REFUSED");
@@ -529,6 +638,7 @@ describe("evaluateAdmission (fail-closed BEFORE Runtime READY, N001 §5 + frozen
       identity,
       expected,
       binding: readyBinding,
+      live: LIVE_OK,
       hardCostCapability: { registered: true, capabilityId: "hard-cost-v1" },
     });
     expect(d.decision).toBe("ADMIT");
@@ -540,6 +650,7 @@ describe("evaluateAdmission (fail-closed BEFORE Runtime READY, N001 §5 + frozen
       identity,
       expected: { ...expected, policyRevision: g.policyRevision.replace(/.$/, "0" === g.policyRevision.slice(-1) ? "1" : "0") },
       binding: readyBinding,
+      live: LIVE_OK,
       hardCostCapability: NO_CAPABILITY,
     });
     expect(d.decision).toBe("REFUSED");
@@ -552,6 +663,7 @@ describe("evaluateAdmission (fail-closed BEFORE Runtime READY, N001 §5 + frozen
       identity,
       expected: { ...expected, enforcerRevision: "n002-f3-probe-OTHER" },
       binding: readyBinding,
+      live: LIVE_OK,
       hardCostCapability: NO_CAPABILITY,
     });
     expect(d.decision).toBe("REFUSED");
@@ -560,7 +672,7 @@ describe("evaluateAdmission (fail-closed BEFORE Runtime READY, N001 §5 + frozen
 
   it("refuses with no binding, non-ready binding, stale binding and identity mismatch", () => {
     expect(
-      evaluateAdmission({ requested: noCost, identity, expected, binding: null, hardCostCapability: NO_CAPABILITY }).reason,
+      evaluateAdmission({ requested: noCost, identity, expected, binding: null, live: LIVE_OK, hardCostCapability: NO_CAPABILITY }).reason,
     ).toBe("REFUSED_NO_BINDING");
     expect(
       evaluateAdmission({
@@ -568,6 +680,7 @@ describe("evaluateAdmission (fail-closed BEFORE Runtime READY, N001 §5 + frozen
         identity,
         expected,
         binding: { ...readyBinding, status: "installing" },
+        live: LIVE_OK,
         hardCostCapability: NO_CAPABILITY,
       }).reason,
     ).toBe("REFUSED_BINDING_NOT_READY");
@@ -577,6 +690,7 @@ describe("evaluateAdmission (fail-closed BEFORE Runtime READY, N001 §5 + frozen
         identity,
         expected,
         binding: { ...readyBinding, status: "unavailable" },
+        live: LIVE_OK,
         hardCostCapability: NO_CAPABILITY,
       }).reason,
     ).toBe("REFUSED_BINDING_NOT_READY");
@@ -586,6 +700,7 @@ describe("evaluateAdmission (fail-closed BEFORE Runtime READY, N001 §5 + frozen
         identity,
         expected,
         binding: { ...readyBinding, status: "stale" },
+        live: LIVE_OK,
         hardCostCapability: NO_CAPABILITY,
       }).reason,
     ).toBe("REFUSED_STALE_BINDING");
@@ -595,6 +710,7 @@ describe("evaluateAdmission (fail-closed BEFORE Runtime READY, N001 §5 + frozen
         identity: { ...identity, epoch: identity.epoch + 1 },
         expected,
         binding: readyBinding,
+        live: LIVE_OK,
         hardCostCapability: NO_CAPABILITY,
       }).reason,
     ).toBe("REFUSED_IDENTITY_MISMATCH");
@@ -606,8 +722,47 @@ describe("evaluateAdmission (fail-closed BEFORE Runtime READY, N001 §5 + frozen
       identity,
       expected,
       binding: null,
+      live: LIVE_OK,
       hardCostCapability: NO_CAPABILITY,
     });
     expect(d.reason).toBe("REFUSED_UNSUPPORTED_HARD_COST");
+  });
+
+  // P1-R2-1: admission carries its OWN compulsory live currentness check —
+  // a persisted ready binding alone is never sufficient.
+  it("refuses a ready binding whose FRESH live readback fails at this admission boundary", () => {
+    const d = evaluateAdmission({
+      requested: noCost,
+      identity,
+      expected,
+      binding: readyBinding,
+      live: { ...LIVE_OK, rulesetVerified: false },
+      hardCostCapability: NO_CAPABILITY,
+    });
+    expect(d.decision).toBe("REFUSED");
+    expect(d.reason).toBe("REFUSED_LIVE_RULESET_MISMATCH");
+    expect(d.detail).toContain("fails closed");
+  });
+
+  it("refuses a ready binding when the enforcer heartbeat is stale or over budget at this admission boundary", () => {
+    const stale = evaluateAdmission({
+      requested: noCost,
+      identity,
+      expected,
+      binding: readyBinding,
+      live: { ...LIVE_OK, heartbeatAgeMs: "STALE" },
+      hardCostCapability: NO_CAPABILITY,
+    });
+    expect(stale.reason).toBe("REFUSED_ENFORCER_NOT_CURRENT");
+    const over = evaluateAdmission({
+      requested: noCost,
+      identity,
+      expected,
+      binding: readyBinding,
+      live: { ...LIVE_OK, heartbeatAgeMs: 3001 },
+      hardCostCapability: NO_CAPABILITY,
+    });
+    expect(over.decision).toBe("REFUSED");
+    expect(over.reason).toBe("REFUSED_ENFORCER_NOT_CURRENT");
   });
 });

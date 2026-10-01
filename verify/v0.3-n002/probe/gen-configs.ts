@@ -190,6 +190,68 @@ const SCENARIOS: Scenario[] = [
     mode: "gate",
     purpose: "P2d/P1-2 live malicious-rule negative: a same-comment altered proxy rule injected into the LIVE ruleset must fail exact re-verification, fail-close the binding and refuse admission",
   },
+  {
+    job: "p-hook",
+    seq: 19,
+    spec: { egress_class: "allowlist", allowlist: ["registry.example-test"] },
+    mode: "gate",
+    purpose: "P1-R2-1a hook-mutation negative: the live output chain re-attached at hook forward (same name/policy/rules) must fail exact re-verification and admission",
+  },
+  {
+    job: "p-burst",
+    seq: 20,
+    spec: { egress_class: "internet", max_mbps: 64, max_external_bytes: "64MiB", budget_action: "deny" },
+    mode: "gate",
+    purpose: "P1-R2-1b burst-mutation negative (widened rate-cap burst fails readback) + P1-R2-3 established-flow saturation: a sustained ESTABLISHED download cannot exceed the declared max_mbps (over-rate drops at the rate-cap rule before the established accept); the 64MiB budget stays above the 32MiB transfer so only the rate cap is exercised",
+  },
+  {
+    job: "p-multiproxy",
+    seq: 21,
+    spec: { egress_class: "allowlist", allowlist: ["registry.example-test"], max_external_bytes: "256KiB", budget_action: "deny" },
+    mode: "gate",
+    topology: {
+      // TWO scoped proxy endpoints: the budget deny must gate EVERY endpoint
+      // in BOTH directions (per-endpoint cardinality, P1-R2-2) — a ">=1 rule
+      // per direction" check would leave the second proxy ungated.
+      proxyEndpoints: [
+        { ip: "172.28.9.121", port: 23121 },
+        { ip: "172.28.9.221", port: 2321 },
+      ],
+    },
+    purpose: "P1-R2-2 multi-proxy budget negative (clean action): threshold crossing installs per-endpoint output+input deny rules for BOTH proxies and BOTH external paths go dark",
+  },
+  {
+    job: "p-multiproxy2",
+    seq: 24,
+    spec: { egress_class: "allowlist", allowlist: ["registry.example-test"], max_external_bytes: "256KiB", budget_action: "deny" },
+    mode: "gate",
+    topology: {
+      // second two-endpoint scenario for the PARTIAL-failure negative: the
+      // injected nft shim fails installs for port 2322 only, so the FIRST
+      // endpoint's rules install while the second endpoint's fail — the
+      // enforcer must fail the job closed with NO durable actionId, and a
+      // later recovery applies ALL rules exactly once (fresh actionId state).
+      proxyEndpoints: [
+        { ip: "172.28.9.122", port: 23122 },
+        { ip: "172.28.9.222", port: 2322 },
+      ],
+    },
+    purpose: "P1-R2-2 multi-proxy PARTIAL-install-failure negative: second-endpoint rule install fails => fail-close, no durable action; recovery applies all per-endpoint rules exactly once",
+  },
+  {
+    job: "p-wdretry",
+    seq: 22,
+    spec: { egress_class: "allowlist", allowlist: ["registry.example-test"] },
+    mode: "gate",
+    purpose: "P1-R2-4/P2-R2-1 watchdog retry negative: an injected one-shot veth-deletion failure must be retried to a VERIFIED cut, with per-veth completion timestamps on the monotonic clock",
+  },
+  {
+    job: "p-wdblock",
+    seq: 23,
+    spec: { egress_class: "allowlist", allowlist: ["registry.example-test"] },
+    mode: "gate",
+    purpose: "P1-R2-4 watchdog kill-switch fallback negative: with veth deletion persistently failing, the watchdog must install and VERIFY head-of-chain drop rules (verified block) — a failclosed marker alone is never accepted as packet darkness",
+  },
 ];
 
 /** Squid classifier endpoints for the emulated platform. */
@@ -227,6 +289,9 @@ function compileScenario(s: Scenario): Record<string, unknown> {
     internalCidrs: INTERNAL_CIDRS,
     ...(s.topology ?? {}),
   };
+  // effective endpoints AFTER scenario overrides (p-multiproxy supplies two)
+  const endpoints = topology.proxyEndpoints.length > 0 ? topology.proxyEndpoints : withProxyLeg ? [proxy] : [];
+  const primary = endpoints[0] ?? proxy;
   const gate = compileJobGate(
     { identity: { jobId: s.job, leaseId: `lease-${s.job}`, epoch: 1 }, spec, policy, topology, enforcer: ENFORCER },
     nowIso(),
@@ -241,7 +306,7 @@ function compileScenario(s: Scenario): Record<string, unknown> {
       egressClass: policy.egress_class,
       allowLabels: ["ecf:allow:established", "ecf:allow:loopback", "ecf:allow:dns",
         ...(policy.egress_class !== "none" ? ["ecf:allow:internal"] : []),
-        ...(topology.proxyEndpoints.length > 0 ? ["ecf:allow:egress-proxy"] : [])],
+        ...(endpoints.length > 0 ? ["ecf:allow:egress-proxy"] : [])],
       gateMode: s.mode,
     },
     addr: {
@@ -251,13 +316,18 @@ function compileScenario(s: Scenario): Record<string, unknown> {
       jobCidr: gate.binding.jobAddrCidr,
       jobGateway: gate.binding.jobGateway,
       resolver: RESOLVER,
-      proxyIp: proxy.ip,
-      proxyPort: proxy.port,
+      proxyIp: primary.ip,
+      proxyPort: primary.port,
+      // every scoped proxy endpoint (multi-proxy scenarios carry >1): index 0
+      // listens on squid.conf, index i on squid-ep<i>.conf
+      proxyEndpoints: endpoints.map((p) => ({ ip: p.ip, port: p.port })),
       // only jobs with a live scoped proxy inherit a proxy env (production
-      // parity: no proxy env when the class/mode has no proxy leg)
+      // parity: no proxy env when the class/mode has no proxy leg); steps
+      // inherit the FIRST endpoint's env (scenario drivers may target the
+      // others explicitly, e.g. the multi-proxy budget negative)
       proxyEnv:
-        isRealGate && topology.proxyEndpoints.length > 0 ? `http://${proxy.ip}:${proxy.port}` : "",
-      useSquid: isRealGate && topology.proxyEndpoints.length > 0,
+        isRealGate && endpoints.length > 0 ? `http://${primary.ip}:${primary.port}` : "",
+      useSquid: isRealGate && endpoints.length > 0,
     },
     // the exact compile topology + the EFFECTIVE metadata deny set (union),
     // so cross-verification reconstructs the compiled gate byte-for-byte
@@ -275,6 +345,11 @@ function compileScenario(s: Scenario): Record<string, unknown> {
       denyRulesText: gate.budget.denyRuleText ?? "",
       throttleRulesText: gate.budget.throttleRuleText ?? "",
       throttleRateKbytes: gate.budget.throttleRateKbytes,
+      // structured per-(endpoint, direction) rules — the enforcer's exact
+      // cardinality contract (P1-R2-2): every endpoint, both directions,
+      // exactly once each
+      denyRules: gate.budget.denyRules,
+      throttleRules: gate.budget.throttleRules,
     },
     maxMbps: policy.max_mbps ?? null,
     policyRevision: gate.policyRevision,
@@ -287,17 +362,18 @@ function compileScenario(s: Scenario): Record<string, unknown> {
     writeText(s.job, "gate.nft", gate.ruleset);
     // EXACT ordered readback spec for the in-worker enforcer diff (P1-2).
     writeText(s.job, "readback.json", `${JSON.stringify(gate.readbackRules, null, 2)}\n`);
-    if (topology.proxyEndpoints.length > 0) {
-      // REAL per-job scoped squid config from the repo's deterministic generator.
+    endpoints.forEach((ep, i) => {
+      // REAL per-endpoint scoped squid config from the repo's deterministic
+      // generator (index 0 keeps the legacy squid.conf name).
       const conf = generateSquidConf(policy, squidEndpoints(), {
-        listenPort: `${proxy.ip}:${proxy.port}`,
-        cacheDir: `/var/spool/squid-${s.job}`,
+        listenPort: `${ep.ip}:${ep.port}`,
+        cacheDir: `/var/spool/squid-${s.job}${i > 0 ? `-${i}` : ""}`,
         cacheSizeMb: 32,
         maxObjectSize: "64 MB",
-        accessLogPath: `/var/log/squid/${s.job}-access.log`,
+        accessLogPath: `/var/log/squid/${s.job}${i > 0 ? `-${i}` : ""}-access.log`,
       });
-      writeText(s.job, "squid.conf", conf);
-    }
+      writeText(s.job, i === 0 ? "squid.conf" : `squid-ep${i}.conf`, conf);
+    });
   } else if (s.mode === "naive") {
     // ANTIPATTERN ruleset — NOT produced by compileJobGate. Snapshot allowlist:
     // resolve trap.example-test at install time (198.51.100.66) and allow that
@@ -348,7 +424,10 @@ function main(): void {
       mode: s.mode,
       policyRevision: out.policyRevision,
       netns: (out.addr as { netns: string }).netns,
-      proxy: s.mode === "gate" ? proxyFor(s.seq) : null,
+      proxies:
+        s.mode === "gate"
+          ? ((out.addr as { proxyEndpoints: Array<{ ip: string; port: number }> }).proxyEndpoints)
+          : null,
     };
   }
   writeText(".", "manifest.json", JSON.stringify(manifest, null, 2) + "\n");

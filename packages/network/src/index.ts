@@ -102,6 +102,7 @@ export type {
   AdmissionInput,
   AdmissionReason,
   BindingStatus,
+  BudgetActionRule,
   BudgetDecision,
   CompiledJobGate,
   EnforcerIdentity,
