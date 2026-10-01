@@ -63,6 +63,26 @@ export const NAT_CHAIN = "postrouting";
 /** Repo nftables idiom (NFT_COMMENT style): labels OUR rule for exact readback. */
 export const NAT_RULE_COMMENT = "ecf:job-nat";
 
+/**
+ * The ONE nft string-literal quoting point in this module (VAL001-1): argv sent
+ * to nft's non-interactive parser carries NO shell, so a comment value with
+ * parser-special characters (`:`) must arrive as a single argv element that
+ * literally contains the double quotes — `nftQuoted("ecf:job-nat")` is the
+ * 13-char token `"ecf:job-nat"`. nft stores the UNQUOTED `ecf:job-nat`, which
+ * is exactly what the `nft -j` readback detector matches. Tests pin this argv
+ * byte-for-byte (FakeHost models the strict parser); the kill-switch rules in
+ * @ecf/network use the same embedded-quote idiom.
+ */
+export function nftQuoted(value: string): string {
+  if (/^".*"$/.test(value)) return value; // idempotent for already-quoted values
+  if (/["\\]/.test(value)) {
+    // None of OUR constants contain quotes/backslash; refuse values that would
+    // need escaping beyond the repo idiom rather than emit a wrong token.
+    throw new Error(`nftQuoted: value needs escaping beyond the repo idiom: ${value}`);
+  }
+  return `"${value}"`;
+}
+
 /** The E3-provisioned table/chain skeleton (e3 raw/27), minus the rule. */
 export const NAT_TABLE_RULESET = [
   `table ip ${NAT_TABLE} {`,
@@ -191,10 +211,19 @@ export class HostNetworkProvisioner {
         }
       }
       if (problems.length === 0) {
+        // VAL001-1 (FAIL record #45 comment 5931824979): nft's non-interactive
+        // parser requires the comment value as a literally-quoted STRING token
+        // — the argv element must CARRY the double-quote characters
+        // (`"ecf:job-nat"`); unquoted, nftables 1.1.1 rejects the colon
+        // (`syntax error, unexpected colon`, rc=1) and convergence can never
+        // complete. Same bug class as the N002 E3-1 kill-switch quoting
+        // (gate-runtime.ts/gate-watchdog.ts pass `comment "…"` the same way).
+        // nft then stores exactly `ecf:job-nat`, which the readback detector
+        // (masqueradeRulePresent) matches.
         const add = await this.exec([
           "nft", "add", "rule", "ip", NAT_TABLE, NAT_CHAIN,
           "ip", "saddr", JOB_PREFIX_CIDR, "oifname", "!=", "lo",
-          "masquerade", "comment", NAT_RULE_COMMENT,
+          "masquerade", "comment", nftQuoted(NAT_RULE_COMMENT),
         ]);
         if (add.code !== 0) {
           problems.push(`nft add masquerade rule failed: ${trim(add.stderr)}`);

@@ -7,6 +7,12 @@
  * structural verification of the MASQUERADE readback. Real-kernel proof of the
  * provisioned STATE is E3 registry evidence + VAL001-class; nothing here
  * claims real-kernel behavior.
+ *
+ * VAL001-1: the fake host models nft's STRICT non-interactive parser for the
+ * MASQUERADE add (byte-exact argv, comment as a literally-quoted string
+ * token) — the defect class that reached real nft 1.1.1 as
+ * `syntax error, unexpected colon` in the VAL001 FAIL record can no longer
+ * pass this suite silently.
  */
 import { describe, expect, it } from "vitest";
 import os from "node:os";
@@ -15,10 +21,12 @@ import { EcfError, type JobAssignment } from "@ecf/contracts";
 import type { GateExecOptions, GateExecResult, GateExecutor } from "@ecf/network";
 import {
   HostNetworkProvisioner,
+  JOB_PREFIX_CIDR,
   NAT_RULE_COMMENT,
   NAT_TABLE,
   ProvisionedGateBoundary,
   masqueradeRulePresent,
+  nftQuoted,
 } from "../src/host-provision.ts";
 import { ProductionGateBoundary, type JobGateBoundary, type GatePreparation } from "../src/gate.ts";
 import { JobRunner } from "../src/runner.ts";
@@ -41,6 +49,19 @@ class StripNetnsPrefixRuntime extends ProcessRuntime {
   }
 }
 
+/** Byte-exact argv equality (length AND every element). */
+function argvShapeEqual(argv: readonly string[], expected: readonly string[]): boolean {
+  return argv.length === expected.length && expected.every((t, i) => argv[i] === t);
+}
+
+/** First differing token (for the fake's parse-error message). */
+function unquotedToken(argv: readonly string[], expected: readonly string[]): string {
+  for (let i = 0; i < Math.max(argv.length, expected.length); i++) {
+    if (argv[i] !== expected[i]) return String(argv[i] ?? "<missing>");
+  }
+  return "<none>";
+}
+
 // ---------------------------------------------------------------------------
 // Fake host: a tiny model of the sysctl(8)/nft(8) surface the provisioner uses
 // ---------------------------------------------------------------------------
@@ -51,6 +72,20 @@ interface FakeRule {
   masquerade: boolean;
   prefix: { addr: string; len: number } | null;
 }
+
+/**
+ * VAL001-1 regression guard: the EXACT argv the provisioner must issue for the
+ * MASQUERADE add. The comment value arrives as ONE argv token that literally
+ * carries the double-quote characters (`"ecf:job-nat"`) — nft's non-interactive
+ * parser rejects the bare token (`syntax error, unexpected colon`, rc=1 on
+ * nftables 1.1.1, the exact VAL001 FAIL signature). Mirrors the kill-switch
+ * idiom in @ecf/network (`comment "ecf:…"` embedded quotes, N002 E3-1).
+ */
+const EXPECTED_MASQ_ADD_ARGV = [
+  "nft", "add", "rule", "ip", NAT_TABLE, "postrouting",
+  "ip", "saddr", JOB_PREFIX_CIDR, "oifname", "!=", "lo",
+  "masquerade", "comment", `"${NAT_RULE_COMMENT}"`,
+];
 
 class FakeHost implements GateExecutor {
   ipForward: "0" | "1" = "0";
@@ -114,11 +149,30 @@ class FakeHost implements GateExecutor {
         return { code: 0, stdout: "", stderr: "" };
       }
       if (argv[1] === "add" && argv[2] === "rule") {
+        // STRICT parser model (VAL001-1): real nft only accepts the exact
+        // rule shape with the comment as a literally-quoted string token; an
+        // unquoted colon-bearing token is `syntax error, unexpected colon`.
+        // Any drift from EXPECTED_MASQ_ADD_ARGV therefore FAILS convergence in
+        // every test below — this class cannot regress silently again.
+        if (!argvShapeEqual(argv, EXPECTED_MASQ_ADD_ARGV)) {
+          const unquotedColon = argv.find(
+            (t) => t.includes(":") && !(t.startsWith(`"`) && t.endsWith(`"`)),
+          );
+          return {
+            code: 1,
+            stdout: "",
+            stderr: unquotedColon
+              ? "Error: syntax error, unexpected colon, expecting end of file or newline or semicolon"
+              : `Error: syntax error, unexpected '${unquotedToken(argv, EXPECTED_MASQ_ADD_ARGV)}'`,
+          };
+        }
         if (!this.natTable) return { code: 1, stdout: "", stderr: "no such table" };
         this.rules.push({
-          comment: String(argv[argv.indexOf("comment") + 1] ?? ""),
-          chain: String(argv[5] ?? ""),
-          masquerade: argv.includes("masquerade"),
+          // nft STORES the unquoted value (`"comment": "ecf:job-nat"` in the
+          // live `nft -j` JSON) — the stored form the detector matches.
+          comment: NAT_RULE_COMMENT,
+          chain: "postrouting",
+          masquerade: true,
           prefix: { addr: "10.221.0.0", len: 16 },
         });
         return { code: 0, stdout: "", stderr: "" };
@@ -243,6 +297,53 @@ describe("INT-U1 host provisioning convergence (fake host, E3-2)", () => {
     expect(report.converged).toBe(true);
     expect(report.ipForward).toBe("enabled");
     expect(warns.join(" ")).toContain("/etc/sysctl.d");
+  });
+});
+
+describe("VAL001-1 MASQUERADE add-argv quoting (regression guard; FAIL record #45 comment 5931824979)", () => {
+  it("the add argv is byte-exact INCLUDING the literally-quoted comment token", async () => {
+    const host = new FakeHost();
+    const report = await provisioner(host).ensureProvisioned();
+    expect(report.converged).toBe(true);
+    expect(report.masquerade).toBe("added");
+    const addArgv = host.execLog.find((a) => a[0] === "nft" && a[1] === "add" && a[2] === "rule");
+    expect(addArgv).toBeDefined();
+    // EXACT argv shape — this assertion FAILS on the pre-VAL001-1 source,
+    // whose token after `comment` was the bare `ecf:job-nat`.
+    expect(addArgv).toEqual(EXPECTED_MASQ_ADD_ARGV);
+    const commentToken = addArgv![addArgv!.indexOf("comment") + 1] ?? "";
+    // The double quotes are literal CHARACTERS of the argv element (nft gets
+    // no shell): the token is 13 chars `"ecf:job-nat"`, not 11.
+    expect(commentToken).toBe('"ecf:job-nat"');
+    expect(commentToken.startsWith(`"`)).toBe(true);
+    expect(commentToken.endsWith(`"`)).toBe(true);
+    expect(commentToken.length).toBe(NAT_RULE_COMMENT.length + 2);
+    // and the STORED comment (what real nft keeps + `nft -j` reports back) is
+    // the unquoted value the exact-equality readback detector matches.
+    expect(host.rules[0]?.comment).toBe(NAT_RULE_COMMENT);
+  });
+
+  it("the OLD unquoted shape is rejected like real nft (syntax error, unexpected colon)", async () => {
+    const host = new FakeHost();
+    host.natTable = true;
+    const oldBuggyArgv = [
+      "nft", "add", "rule", "ip", NAT_TABLE, "postrouting",
+      "ip", "saddr", JOB_PREFIX_CIDR, "oifname", "!=", "lo",
+      "masquerade", "comment", NAT_RULE_COMMENT, // ← the defect: no quote chars
+    ];
+    const r = await host.exec(oldBuggyArgv);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("syntax error, unexpected colon");
+    expect(host.rules).toHaveLength(0);
+    // A provisioner regressing to this shape fails convergence in EVERY test
+    // above (the strict fake refuses the add) — the class cannot recur silently.
+  });
+
+  it("nftQuoted: wraps in literal double quotes, idempotent, refuses values needing escapes", () => {
+    expect(nftQuoted(NAT_RULE_COMMENT)).toBe('"ecf:job-nat"');
+    expect(nftQuoted('"ecf:job-nat"')).toBe('"ecf:job-nat"');
+    expect(() => nftQuoted('say "hi"')).toThrow(/escaping/);
+    expect(() => nftQuoted("back\\slash")).toThrow(/escaping/);
   });
 });
 
