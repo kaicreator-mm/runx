@@ -1,0 +1,9 @@
+# gate: pnpm install --frozen-lockfile
+# started: 2026-10-01T16:10:17+08:00
+# head: eea342556b961e4ec1518dd26f8c259700c86112
+Scope: all 12 workspace projects
+Lockfile is up to date, resolution step is skipped
+Already up to date
+
+Done in 789ms using pnpm v10.15.1
+exit=0 2026-10-01T16:10:19+08:00

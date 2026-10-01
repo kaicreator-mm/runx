@@ -1,0 +1,35 @@
+# F3 core integrity: the F3-proven job-gate core must be BYTE-IDENTICAL to the proven branch
+# proven branch task/v0.3-N002-network-hardgate tip e171ce7 (dual 130/130 real-kernel R3)
+# started: 2026-10-01T16:13:06+08:00
+# head: eea342556b961e4ec1518dd26f8c259700c86112
+
+== git diff e171ce7 HEAD -- packages/network/src/job-gate.ts (must be empty) ==
+job-gate.ts diff-bytes: 0
+
+== blob hashes ==
+e171ce7: 4dcf9f30f15bfe4478162e752a6bfba995683dfc
+HEAD:    4dcf9f30f15bfe4478162e752a6bfba995683dfc
+
+== admission/verifier symbols unchanged (grep count vs e171ce7) ==
+verifyLiveRuleset: proven=2 head=2
+evaluateAdmission: proven=2 head=2
+installPrecondition: proven=1 head=1
+decideBudgetAction: proven=1 head=1
+parseGateCounters: proven=1 head=1
+compileJobGate: proven=2 head=2
+
+== frozen N001 contract text unchanged ==
+(frozen N001 blob 54491ead reference)
+badaebb docs(n001): freeze fail-closed external-cost fallback semantics
+a2847c6 docs(task-pack): activate N001 after R001 adoption
+b8c3aca docs(contract): add N001 network enforcement candidate
+== frozen N001 blob 54491ead5bfddf09505b2ac48d41e4fba42c6ef4 present and unchanged ==
+object type: blob
+sha1 of content: 54491ead5bfddf09505b2ac48d41e4fba42c6ef4
+expected:        54491ead5bfddf09505b2ac48d41e4fba42c6ef4
+
+== the freeze commit's task-pack blob at HEAD still references it ==
+1
+
+== N001 contract text files touched by this branch (must be none) ==
+(empty = untouched)
