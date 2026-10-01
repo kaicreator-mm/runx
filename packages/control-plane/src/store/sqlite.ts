@@ -137,6 +137,35 @@ export interface BreakGlassObservedAllocation {
   providerIdentity?: string | null;
 }
 
+/**
+ * N002 F1: durable per-job network enforcement binding (N001 §4). The record
+ * mirrors @ecf/network's NetworkEnforcementBinding plus bookkeeping; status
+ * uses the SAME frozen BindingStatus values. Lifecycle: written ahead of
+ * assignment delivery as 'installing'; the worker-half Running status drives
+ * 'ready' (admission passed node-side); job terminal → 'stale' (released) or
+ * 'failed'; lease release / epoch bump force every live binding of the lease
+ * 'stale'. 'stale' and 'failed' are non-recoverable except stale → failed.
+ */
+export type EnforcementBindingStatus = "installing" | "ready" | "stale" | "unavailable" | "failed";
+
+export interface EnforcementBindingRecord {
+  job_id: string;
+  lease_id: string;
+  epoch: number;
+  policy_revision: string;
+  enforcer_id: string;
+  enforcer_revision: string;
+  netns_name: string;
+  veth_host: string;
+  veth_job: string;
+  job_addr_cidr: string;
+  job_gateway: string;
+  status: EnforcementBindingStatus;
+  last_reason: string | null;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
 export interface EvidencePatch {
   acquire_result?: AcquireResult | null;
   lease_id?: string | null;
@@ -325,6 +354,36 @@ export interface Store {
   ): BreakGlassRecord;
   /** All records that still need resume/reconcile/close retry. */
   listNonterminalBreakGlass(): BreakGlassRecord[];
+
+  // -- enforcement bindings (N002 F1) -----------------------------------------
+  /**
+   * Write-ahead binding intent (status 'installing') and idempotent re-writes:
+   * an identical record under the same execution identity is a no-op; ANY
+   * drift (policy_revision, enforcer identity, gate addresses) under the same
+   * (job_id, lease_id, epoch) is a conflict — fail closed. A second LIVE
+   * binding for the same job is rejected by the partial unique index.
+   */
+  upsertEnforcementBinding(record: EnforcementBindingRecord): void;
+  getEnforcementBinding(jobId: string, leaseId: string, epoch: number): EnforcementBindingRecord | undefined;
+  /** The live (installing/ready) binding for one job, if any. */
+  findLiveEnforcementBinding(jobId: string): EnforcementBindingRecord | undefined;
+  /** Live bindings for a lease — the watchdog/lease-release sweep set. */
+  listLiveEnforcementBindings(leaseId: string): EnforcementBindingRecord[];
+  /**
+   * Compare-and-set status transition. Allowed: installing→ready|failed|
+   * unavailable; ready→stale|failed; unavailable→failed; stale→failed;
+   * failed→failed (idempotent). Everything else is a conflict (fail closed).
+   */
+  transitionEnforcementBinding(
+    jobId: string,
+    leaseId: string,
+    epoch: number,
+    status: EnforcementBindingStatus,
+    reason?: string | null,
+    at?: Timestamp,
+  ): EnforcementBindingRecord;
+  /** Lease-lifecycle tie: every live binding of a released lease goes stale. */
+  markLeaseEnforcementBindingsStale(leaseId: string, reason: string, at?: Timestamp): number;
 }
 
 // ---------------------------------------------------------------------------
@@ -541,6 +600,26 @@ function rowToBreakGlass(row: Row): BreakGlassRecord {
     ownership_source: str(row, "ownership_source") as BreakGlassRecord["ownership_source"],
     state: str(row, "state") as BreakGlassState,
     last_error: strOrNull(row, "last_error"),
+    created_at: str(row, "created_at"),
+    updated_at: str(row, "updated_at"),
+  };
+}
+
+function rowToEnforcementBinding(row: Row): EnforcementBindingRecord {
+  return {
+    job_id: str(row, "job_id"),
+    lease_id: str(row, "lease_id"),
+    epoch: num(row, "epoch"),
+    policy_revision: str(row, "policy_revision"),
+    enforcer_id: str(row, "enforcer_id"),
+    enforcer_revision: str(row, "enforcer_revision"),
+    netns_name: str(row, "netns_name"),
+    veth_host: str(row, "veth_host"),
+    veth_job: str(row, "veth_job"),
+    job_addr_cidr: str(row, "job_addr_cidr"),
+    job_gateway: str(row, "job_gateway"),
+    status: str(row, "status") as EnforcementBindingStatus,
+    last_reason: strOrNull(row, "last_reason"),
     created_at: str(row, "created_at"),
     updated_at: str(row, "updated_at"),
   };
@@ -1667,5 +1746,160 @@ export class SqliteStore implements Store {
     return this.all(
       `SELECT * FROM breakglass_ssh WHERE state != 'released' ORDER BY created_at ASC, operation_id ASC`,
     ).map(rowToBreakGlass);
+  }
+
+  // -- enforcement bindings (N002 F1) -----------------------------------------
+
+  private insertEnforcementBindingRow(record: EnforcementBindingRecord): void {
+    this.run(
+      `INSERT INTO enforcement_bindings (job_id, lease_id, epoch, policy_revision, enforcer_id,
+         enforcer_revision, netns_name, veth_host, veth_job, job_addr_cidr, job_gateway, status,
+         last_reason, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      record.job_id,
+      record.lease_id,
+      record.epoch,
+      record.policy_revision,
+      record.enforcer_id,
+      record.enforcer_revision,
+      record.netns_name,
+      record.veth_host,
+      record.veth_job,
+      record.job_addr_cidr,
+      record.job_gateway,
+      record.status,
+      record.last_reason,
+      record.created_at,
+      record.updated_at,
+    );
+  }
+
+  upsertEnforcementBinding(record: EnforcementBindingRecord): void {
+    const existing = this.getEnforcementBinding(record.job_id, record.lease_id, record.epoch);
+    if (existing) {
+      // Identity columns must match byte-for-byte; any drift is a rebind of an
+      // existing gate to different enforcement content — fail closed.
+      const same =
+        existing.policy_revision === record.policy_revision &&
+        existing.enforcer_id === record.enforcer_id &&
+        existing.enforcer_revision === record.enforcer_revision &&
+        existing.netns_name === record.netns_name &&
+        existing.veth_host === record.veth_host &&
+        existing.veth_job === record.veth_job &&
+        existing.job_addr_cidr === record.job_addr_cidr &&
+        existing.job_gateway === record.job_gateway;
+      if (!same) {
+        throw new EcfError(
+          "conflict",
+          `enforcement binding ${record.job_id}/${record.lease_id}/${record.epoch} already exists with different enforcement content (N002 fail-closed)`,
+        );
+      }
+      if (existing.status === record.status) return; // idempotent retry
+      // Same content, different status: only allowed as a legal transition.
+      this.transitionEnforcementBinding(record.job_id, record.lease_id, record.epoch, record.status, record.last_reason, record.updated_at);
+      return;
+    }
+    this.insertEnforcementBindingRow(record);
+  }
+
+  getEnforcementBinding(jobId: string, leaseId: string, epoch: number): EnforcementBindingRecord | undefined {
+    const row = this.get(
+      `SELECT * FROM enforcement_bindings WHERE job_id = ? AND lease_id = ? AND epoch = ?`,
+      jobId,
+      leaseId,
+      epoch,
+    );
+    return row ? rowToEnforcementBinding(row) : undefined;
+  }
+
+  findLiveEnforcementBinding(jobId: string): EnforcementBindingRecord | undefined {
+    const row = this.get(
+      `SELECT * FROM enforcement_bindings WHERE job_id = ? AND status IN ('installing','ready')
+       ORDER BY epoch DESC LIMIT 1`,
+      jobId,
+    );
+    return row ? rowToEnforcementBinding(row) : undefined;
+  }
+
+  listLiveEnforcementBindings(leaseId: string): EnforcementBindingRecord[] {
+    return this.all(
+      `SELECT * FROM enforcement_bindings WHERE lease_id = ? AND status IN ('installing','ready')
+       ORDER BY job_id ASC, epoch ASC`,
+      leaseId,
+    ).map(rowToEnforcementBinding);
+  }
+
+  transitionEnforcementBinding(
+    jobId: string,
+    leaseId: string,
+    epoch: number,
+    status: EnforcementBindingStatus,
+    reason?: string | null,
+    at?: Timestamp,
+  ): EnforcementBindingRecord {
+    const ALLOWED: Record<EnforcementBindingStatus, readonly EnforcementBindingStatus[]> = {
+      installing: ["ready", "failed", "unavailable"],
+      ready: ["stale", "failed"],
+      unavailable: ["failed"],
+      stale: ["failed"],
+      failed: ["failed"],
+    };
+    const current = this.getEnforcementBinding(jobId, leaseId, epoch);
+    if (!current) {
+      throw new EcfError("not_found", `no enforcement binding for ${jobId}/${leaseId}/${epoch}`);
+    }
+    if (current.status === status) {
+      // idempotent re-set — but still record WHY (reconciliation evidence)
+      if (reason != null) {
+        this.run(
+          `UPDATE enforcement_bindings SET last_reason = ?, updated_at = ? WHERE job_id = ? AND lease_id = ? AND epoch = ?`,
+          reason,
+          at ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+          jobId,
+          leaseId,
+          epoch,
+        );
+      }
+      return this.getEnforcementBinding(jobId, leaseId, epoch) as EnforcementBindingRecord;
+    }
+    if (!ALLOWED[current.status].includes(status)) {
+      throw new EcfError(
+        "conflict",
+        `enforcement binding ${jobId}/${leaseId}/${epoch}: illegal transition ${current.status} -> ${status} (N002 fail-closed)`,
+      );
+    }
+    const ts = at ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+    this.run(
+      `UPDATE enforcement_bindings SET status = ?, last_reason = COALESCE(?, last_reason), updated_at = ?
+       WHERE job_id = ? AND lease_id = ? AND epoch = ?`,
+      status,
+      reason ?? null,
+      ts,
+      jobId,
+      leaseId,
+      epoch,
+    );
+    return this.getEnforcementBinding(jobId, leaseId, epoch) as EnforcementBindingRecord;
+  }
+
+  markLeaseEnforcementBindingsStale(leaseId: string, reason: string, at?: Timestamp): number {
+    const ts = at ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+    const live = this.listLiveEnforcementBindings(leaseId);
+    for (const binding of live) {
+      // ready → stale; installing (never admitted) → failed is NOT legal from
+      // installing... installing → failed IS legal. Use the CAS per record.
+      const target = binding.status === "ready" ? "stale" : "failed";
+      this.run(
+        `UPDATE enforcement_bindings SET status = ?, last_reason = ?, updated_at = ?
+         WHERE job_id = ? AND lease_id = ? AND epoch = ?`,
+        target,
+        reason,
+        ts,
+        binding.job_id,
+        leaseId,
+        binding.epoch,
+      );
+    }
+    return live.length;
   }
 }

@@ -181,6 +181,34 @@ CREATE TABLE IF NOT EXISTS breakglass_ssh (
   updated_at       TEXT NOT NULL
 );
 
+-- N002 F1: durable per-job network enforcement bindings (N001 §4), tied to
+-- lease/assignment lifecycle — NOT a parallel ad-hoc state store. The row is
+-- written ahead of assignment delivery (status 'installing') with the exact
+-- policy_revision the agent's deterministic compiler must reproduce; the
+-- worker half drives installing→ready (Running status: admission passed) and
+-- every terminal path ends stale (released after job/lease turnover) or
+-- failed. Identity is the execution tuple; at most ONE live gate per job is
+-- enforced by the partial unique index (a second live row for the same job
+-- fails closed even for writers bypassing the transition guard).
+CREATE TABLE IF NOT EXISTS enforcement_bindings (
+  job_id           TEXT NOT NULL,
+  lease_id         TEXT NOT NULL,
+  epoch            INTEGER NOT NULL,
+  policy_revision  TEXT NOT NULL,
+  enforcer_id      TEXT NOT NULL,
+  enforcer_revision TEXT NOT NULL,
+  netns_name       TEXT NOT NULL,
+  veth_host        TEXT NOT NULL,
+  veth_job         TEXT NOT NULL,
+  job_addr_cidr    TEXT NOT NULL,
+  job_gateway      TEXT NOT NULL,
+  status           TEXT NOT NULL,
+  last_reason      TEXT,
+  created_at       TEXT NOT NULL,
+  updated_at       TEXT NOT NULL,
+  PRIMARY KEY (job_id, lease_id, epoch)
+);
+
 CREATE INDEX IF NOT EXISTS idx_jobs_state ON jobs(state);
 CREATE INDEX IF NOT EXISTS idx_jobs_lease ON jobs(lease_id);
 CREATE INDEX IF NOT EXISTS idx_leases_state ON leases(state);
@@ -198,6 +226,11 @@ CREATE INDEX IF NOT EXISTS idx_breakglass_state ON breakglass_ssh(state);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_breakglass_live_target
   ON breakglass_ssh(deployment, provider, lease_id, instance_id)
   WHERE state != 'released';
+-- N002 F1: at most ONE live enforcement gate per job (see table comment).
+CREATE UNIQUE INDEX IF NOT EXISTS idx_enforcement_live_job
+  ON enforcement_bindings(job_id)
+  WHERE status IN ('installing', 'ready');
+CREATE INDEX IF NOT EXISTS idx_enforcement_lease ON enforcement_bindings(lease_id);
 `;
 
 export const TABLES = [
@@ -215,4 +248,5 @@ export const TABLES = [
   "node_image_revisions",
   "node_image_registry_state",
   "breakglass_ssh",
+  "enforcement_bindings",
 ] as const;

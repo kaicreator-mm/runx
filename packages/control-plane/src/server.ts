@@ -161,6 +161,7 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
       retryOnInterrupt: config.retryOnInterrupt,
       requeueBackoffSeconds: config.requeueBackoffSeconds,
       networkCostModel: config.networkCostModel,
+      gate: config.gate ?? null,
     },
     storageCredentialsFactory: deps.storageCredentialsFactory ?? defaultStorageCredentialsFactory(config, clock),
     runtimeRegistry: deps.runtimeRegistry,

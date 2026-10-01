@@ -39,8 +39,19 @@ import type {
   StorageCredentials,
   Timestamp,
 } from "@ecf/contracts";
-import { addSeconds, defaultClock } from "./config.ts";
-import type { Clock } from "./config.ts";
+import { addSeconds, defaultClock, gateSeqForJob } from "./config.ts";
+import type { Clock, GateConfig } from "./config.ts";
+import {
+  compileEgressPolicy,
+} from "@ecf/contracts";
+import {
+  jobGateAddrs,
+  jobGateNetnsName,
+  jobGateVethNames,
+  policyRevisionDigest,
+  JobGateTopologySchema,
+  EnforcerIdentitySchema,
+} from "@ecf/network";
 import type { EvidenceService } from "./evidence.ts";
 import type { JobService } from "./jobs.ts";
 import type { LeaseManager } from "./leases.ts";
@@ -58,6 +69,8 @@ export interface GatewayConfig {
   retryOnInterrupt: boolean;
   requeueBackoffSeconds: number;
   networkCostModel: NetworkCostModel;
+  /** N002 F1: gate intent template (absent = ungated deployment). */
+  gate?: GateConfig | null;
 }
 
 export interface AgentGatewayDeps {
@@ -246,7 +259,12 @@ export class AgentGateway {
         this.driveTo(job.job_id, "Preparing");
         break;
       case "Running":
+        // N002 F1: the agent only reports Running AFTER the gate was installed,
+        // exact-readback-verified and admitted — the persisted binding becomes
+        // ready here. A gated job can never reach Running without the
+        // node-side admission boundary having passed.
         this.driveTo(job.job_id, "Running");
+        this.transitionGateForStatus(job, "ready", ev.at);
         break;
       case "Collecting":
         this.driveTo(job.job_id, "Collecting");
@@ -282,6 +300,11 @@ export class AgentGateway {
           finished_at: ev.at,
         };
         this.jobs.transition(job.job_id, "Failed", { result });
+        // A gate that never admitted (refusal before Running) records FAILED:
+        // a ready binding that never ran the job would be a lie.
+        if (job.state === "Preparing") {
+          this.transitionGateForStatus(job, "failed", ev.at, ev.message ?? undefined);
+        }
         await this.handleTerminal(job.job_id, ev.at);
         break;
       }
@@ -465,6 +488,14 @@ export class AgentGateway {
     const artifactPrefix = `jobs/${job.job_id}/`;
     const creds = (await this.storageCredentialsFactory?.(job, artifactPrefix)) ?? null;
     const runtime = this.runtimeRegistry ? (this.runtimeRegistry(job.spec.runtime) ?? null) : null;
+    // N002 F1: deterministic gate intent + WRITE-AHEAD enforcement binding.
+    // The intent (spec.network + topology + enforcer identity) is exactly what
+    // the agent's deterministic compiler consumes, so both sides reproduce the
+    // SAME policy_revision; the binding persists through the D003 store before
+    // delivery and is transitioned with lease/assignment state.
+    const gate = this.config.gate
+      ? this.buildGateIntent(job, leaseKey, epoch)
+      : null;
     return {
       assignment_id: `${job.job_id}:a${job.attempt}`,
       job_id: job.job_id,
@@ -477,7 +508,101 @@ export class AgentGateway {
       storage_credentials: creds,
       artifact_prefix: artifactPrefix,
       network: job.spec.network,
+      gate,
     };
+  }
+
+  /**
+   * Deterministic gate intent for one assignment + write-ahead binding row.
+   * Any compile refusal (frozen N001 validation, e.g. an unsupported
+   * max_external_cost) fails the delivery CLOSED — no assignment is handed
+   * to a worker that the gate cannot enforce for.
+   */
+  private buildGateIntent(job: JobRecord, leaseKey: string, epoch: number): JobAssignment["gate"] {
+    const gate = this.config.gate;
+    if (!gate) return null;
+    const topology = JobGateTopologySchema.parse({
+      seq: gateSeqForJob(job.job_id),
+      resolverIps: gate.resolverIps,
+      proxyEndpoints: gate.proxyEndpoints,
+      internalCidrs: gate.internalCidrs,
+      metadataEndpoints: gate.metadataEndpoints,
+    });
+    const enforcer = EnforcerIdentitySchema.parse({
+      enforcerId: gate.enforcerId,
+      enforcerRevision: gate.enforcerRevision,
+      heartbeatTimeoutMs: gate.heartbeatTimeoutMs,
+    });
+    // Compile EXACTLY what the agent will compile (frozen N001 validation
+    // included) — a refusal here means the job must never be delivered.
+    const policy = compileEgressPolicy(job.spec.network);
+    const revision = policyRevisionDigest(policy, topology, enforcer);
+    const veth = jobGateVethNames(topology.seq);
+    const addrs = jobGateAddrs(topology.seq);
+    const now = this.clock();
+    this.store.upsertEnforcementBinding({
+      job_id: job.job_id,
+      lease_id: leaseKey,
+      epoch,
+      policy_revision: revision,
+      enforcer_id: enforcer.enforcerId,
+      enforcer_revision: enforcer.enforcerRevision,
+      netns_name: jobGateNetnsName({ jobId: job.job_id, leaseId: leaseKey, epoch }),
+      veth_host: veth.host,
+      veth_job: veth.job,
+      job_addr_cidr: addrs.jobCidr,
+      job_gateway: addrs.gateway,
+      status: "installing",
+      last_reason: null,
+      created_at: now,
+      updated_at: now,
+    });
+    return { topology, enforcer };
+  }
+
+  /**
+   * N002 F1: drive the persisted enforcement binding with assignment state.
+   * ready: the agent crossed the node-side admission boundary (Running);
+   * stale: job terminal with a ready binding (released after turnover);
+   * failed: never admitted (refusal before Running).
+   */
+  private transitionGateForStatus(job: JobRecord, target: "ready" | "stale" | "failed", at: Timestamp, reason?: string): void {
+    const live = this.store.findLiveEnforcementBinding(job.job_id);
+    if (!live) return;
+    try {
+      this.store.transitionEnforcementBinding(
+        live.job_id,
+        live.lease_id,
+        live.epoch,
+        target,
+        reason ?? `assignment ${target}`,
+        at,
+      );
+    } catch (err) {
+      // A conflicting binding transition must never break the job status path;
+      // the binding keeps its fail-closed previous state and the discrepancy
+      // stays visible in last_reason on the next legal transition attempt.
+      this.warnGateTransition(job.job_id, target, err);
+    }
+  }
+
+  private warnGateTransition(jobId: string, target: string, err: unknown): void {
+    // Silent-swallow avoidance: the conflict is rethrowable evidence, recorded
+    // on the binding row where reconciliation can find it.
+    const live = this.store.findLiveEnforcementBinding(jobId);
+    if (live) {
+      try {
+        this.store.transitionEnforcementBinding(
+          live.job_id,
+          live.lease_id,
+          live.epoch,
+          live.status,
+          `gate transition to ${target} rejected: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      } catch {
+        /* nothing more can be done without breaking the status path */
+      }
+    }
   }
 
   /** Walk a job forward along Acquiring→Preparing→Running→Collecting. */
@@ -558,6 +683,13 @@ export class AgentGateway {
   private async handleTerminal(jobId: string, at: Timestamp): Promise<void> {
     const job = this.jobs.get(jobId);
     this.store.deleteAssignmentsForJob(jobId);
+    // N002 F1 lease/assignment lifecycle tie: a terminal job releases its gate
+    // binding — ready → stale (released after turnover); a binding that never
+    // admitted (still installing) is recorded failed, never stale-as-ready.
+    const live = this.store.findLiveEnforcementBinding(jobId);
+    if (live) {
+      this.transitionGateForStatus(job, live.status === "ready" ? "stale" : "failed", at, "job terminal; gate released");
+    }
 
     const ev = job.placement_id ? this.evidence.get(job.placement_id) : undefined;
     const usageRow = job.lease_id
