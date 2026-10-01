@@ -21,6 +21,7 @@ import {
   evaluateAdmission,
   installPrecondition,
   jobGateAddrs,
+  jobGateNetnsName,
   jobGateVethNames,
   maxMbpsToLimitBytes,
   parseGateCounters,
@@ -766,5 +767,87 @@ describe("evaluateAdmission (fail-closed BEFORE Runtime READY, N001 §5 + frozen
     });
     expect(over.decision).toBe("REFUSED");
     expect(over.reason).toBe("REFUSED_ENFORCER_NOT_CURRENT");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// F1-U1 (N002 production F1): compileJobGate determinism + policy_revision
+// identity on PRODUCTION-shaped topology inputs (multi-resolver, multi-proxy,
+// VPC-internal CIDRs, extra metadata deny endpoints) — the exact input shape
+// the F1 GateRuntime and the control-plane gate intent deliver.
+// ---------------------------------------------------------------------------
+
+const PROD_TOPOLOGY: JobGateTopology = JobGateTopologySchema.parse({
+  seq: 42,
+  resolverIps: ["172.28.0.3", "172.28.0.4"],
+  proxyEndpoints: [
+    { ip: "172.28.0.27", port: 13128 },
+    { ip: "172.28.0.27", port: 13129 },
+    { ip: "172.28.0.28", port: 13128 },
+  ],
+  internalCidrs: ["172.28.0.0/16", "10.0.0.0/8"],
+  metadataEndpoints: ["100.100.100.201"],
+});
+
+const PROD_SPEC = NetworkSpecSchema.parse({
+  egress_class: "registries",
+  allowlist: [],
+  budget_action: "deny",
+  max_external_bytes: 524288000,
+  max_mbps: 16,
+});
+
+describe("F1-U1: production-topology compile determinism + revision identity", () => {
+  const compileProd = () =>
+    compileJobGate(
+      { identity: IDENTITY, spec: PROD_SPEC, policy: compileEgressPolicy(PROD_SPEC), topology: PROD_TOPOLOGY, enforcer: ENFORCER },
+      BOUND_AT,
+    );
+
+  it("identical production inputs compile to byte-identical rulesets and the same policy_revision", () => {
+    const a = compileProd();
+    const b = compileProd();
+    expect(a.ruleset).toBe(b.ruleset);
+    expect(a.policyRevision).toBe(b.policyRevision);
+    expect(a.policyRevision).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("the revision binds the EFFECTIVE metadata deny set (frozen union + extras), not the raw topology", () => {
+    const withExtra = compileJobGate(
+      {
+        identity: IDENTITY,
+        spec: PROD_SPEC,
+        policy: compileEgressPolicy(PROD_SPEC),
+        topology: { ...PROD_TOPOLOGY, metadataEndpoints: [] },
+        enforcer: ENFORCER,
+      },
+      BOUND_AT,
+    );
+    expect(withExtra.policyRevision).not.toBe(compileProd().policyRevision);
+    // but a reordered input array is the SAME intent: identical revision
+    const reordered = compileJobGate(
+      {
+        identity: IDENTITY,
+        spec: PROD_SPEC,
+        policy: compileEgressPolicy(PROD_SPEC),
+        topology: {
+          ...PROD_TOPOLOGY,
+          resolverIps: [...PROD_TOPOLOGY.resolverIps].reverse(),
+          proxyEndpoints: [...PROD_TOPOLOGY.proxyEndpoints].reverse(),
+          internalCidrs: [...PROD_TOPOLOGY.internalCidrs].reverse(),
+        },
+        enforcer: ENFORCER,
+      },
+      BOUND_AT,
+    );
+    expect(reordered.policyRevision).toBe(compileProd().policyRevision);
+  });
+
+  it("address allocation is deterministic per topology.seq and netns per identity", () => {
+    const gate = compileProd();
+    expect(gate.binding.netnsName).toBe(jobGateNetnsName(IDENTITY));
+    expect(gate.binding.vethHost).toBe(jobGateVethNames(PROD_TOPOLOGY.seq).host);
+    expect(gate.binding.jobAddrCidr).toBe(jobGateAddrs(PROD_TOPOLOGY.seq).jobCidr);
+    expect(gate.binding.jobGateway).toBe(jobGateAddrs(PROD_TOPOLOGY.seq).gateway);
   });
 });

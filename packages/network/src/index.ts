@@ -117,3 +117,34 @@ export type {
   ReadbackExpectation,
   RulesetVerification,
 } from "./job-gate.ts";
+
+// gate-runtime.ts — N002 F1 production orchestrator (install → verify → admit
+// → monitor → teardown) around the F3 core, speaking through an injectable
+// executor (production: ip/nft like the F3 enforcer; tests: scripted fake)
+export {
+  GateRuntime,
+  HostCommandExecutor,
+  countEndpointRules,
+  killSwitchVerified,
+  parseUptimeSecondsToMs,
+} from "./gate-runtime.ts";
+export type {
+  AdmittedGate,
+  FailCloseResult,
+  GateExecOptions,
+  GateExecResult,
+  GateExecutor,
+  GateIntent,
+  GateMonitorOutcome,
+  GateRefusal,
+  GateRefusalReason,
+  GateRuntimeOptions,
+  ReadinessCheck,
+  TeardownResult,
+} from "./gate-runtime.ts";
+
+// gate-watchdog.ts — N002 F1 INDEPENDENT watchdog (verified cuts + kill-switch
+// fallback on the shared node monotonic clock; survives agent death when
+// supervised as a node-local process)
+export { startWatchdogLoop, watchdogCutJob, watchdogJobsFromBindings, watchdogSweep } from "./gate-watchdog.ts";
+export type { WatchdogCut, WatchdogDeps, WatchdogJobRef, WatchdogSweep } from "./gate-watchdog.ts";
