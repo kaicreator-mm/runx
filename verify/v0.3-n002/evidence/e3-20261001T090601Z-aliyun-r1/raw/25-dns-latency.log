@@ -1,0 +1,6 @@
+--- dig time=8 in netns:
+;; communications error to 100.100.2.136#53: timed out
+;; no servers could be reached
+elapsed 8.02s (FAIL)
+--- node dns.Resolver in netns (8s guard):
+DNSERR ETIMEOUT after 5986ms

@@ -1,0 +1,7 @@
+uptime-read: 0.00s
+dig136: 0.02s
+dig138: 0.02s
+node-cold: 0.03s
+nft-read: 0.00s
+netns-exec: 0.00s
+netns-nft-read: 0 (ran inline)
