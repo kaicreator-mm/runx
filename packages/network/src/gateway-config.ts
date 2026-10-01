@@ -15,7 +15,9 @@ import { mbpsToBytesPerSecond } from "./rate-limit.ts";
 // ---------------------------------------------------------------------------
 
 export interface SquidOptions {
-  listenPort?: number;
+  /** `http_port` value: bare port, or `ip:port` to bind one interface
+   * (per-job scoped listeners bind a dedicated address). */
+  listenPort?: number | string;
   cacheDir?: string;
   /** squid `maximum_object_size` value, e.g. "512 MB". */
   maxObjectSize?: string;
@@ -165,9 +167,9 @@ export function generateSquidConf(
     lines.push(`# --- §10.5 rate limit: max_mbps=${policy.max_mbps} → ${bps} bytes/sec ---`);
     lines.push("# delay_pools gives a coarse per-client aggregate ceiling; precise per-tenant/");
     lines.push("# per-job pacing lives in the @ecf/network RateLimiter and the budget accountant.");
-    lines.push("acl ecf_all_src src 0.0.0.0/0");
+    lines.push("acl ecf_all_src src all");
     lines.push("delay_pools 1");
-    lines.push("delay_class 1 2");
+    lines.push("delay_class 1 1");
     lines.push(`delay_parameters 1 ${bps}/${bps}`);
     lines.push("delay_access 1 allow ecf_all_src");
   }

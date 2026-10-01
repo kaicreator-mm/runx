@@ -399,6 +399,8 @@ export class LeaseManager {
     }
     if (lease.resource_class === "fixed_pool") {
       this.store.updateLease(leaseId, { state: "Released", last_error: null }, now);
+      // N002 F1: released lease → no live gate bindings may survive it.
+      this.store.markLeaseEnforcementBindingsStale(leaseId, "lease released", now);
       return { status: "released", message: "fixed pool lease closed" };
     }
     const releasing = this.get(leaseId);
@@ -410,6 +412,8 @@ export class LeaseManager {
     }
     if (releaseSucceeded(result)) {
       this.store.updateLease(leaseId, { state: "Released", last_error: null }, this.clock());
+      // N002 F1: released lease → no live gate bindings may survive it.
+      this.store.markLeaseEnforcementBindingsStale(leaseId, "lease released", this.clock());
     } else {
       this.store.updateLease(leaseId, { last_error: result.message ?? "release failed" }, this.clock());
     }

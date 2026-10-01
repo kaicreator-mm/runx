@@ -71,3 +71,80 @@ export type {
 // policy.ts — spec validation + policy/classifier resolution (§10.4/§10.5)
 export { PlatformNetworkConfigSchema, ProxyEndpointsSchema, resolvePolicy, validateNetworkSpec } from "./policy.ts";
 export type { PlatformNetworkConfig, PlatformNetworkConfigInput, ProxyEndpoints, ResolvedPolicy } from "./policy.ts";
+
+// job-gate.ts — N002 F3 per-job netns hard-gate compiler (N001 §3–§9; probe material, not wired)
+export {
+  ADMISSION_REASONS,
+  BindingStatusSchema,
+  EnforcerIdentitySchema,
+  JobGateCompileInputSchema,
+  JobGateIdentitySchema,
+  JobGateProxyEndpointSchema,
+  JobGateTopologySchema,
+  NFT_COMMENT,
+  NetworkEnforcementBindingSchema,
+  THROTTLE_DEFAULT_KBYTES,
+  compileJobGate,
+  decideBudgetAction,
+  effectiveMetadataEndpoints,
+  evaluateAdmission,
+  installPrecondition,
+  jobGateAddrs,
+  jobGateNetnsName,
+  jobGateVethNames,
+  maxMbpsToLimitBytes,
+  parseGateCounters,
+  policyRevisionDigest,
+  verifyLiveRuleset,
+} from "./job-gate.ts";
+export type {
+  AdmissionDecision,
+  AdmissionInput,
+  AdmissionReason,
+  BindingStatus,
+  BudgetActionRule,
+  BudgetDecision,
+  CompiledJobGate,
+  EnforcerIdentity,
+  GateCounters,
+  GateRule,
+  InstallPrecondition,
+  JobGateCompileInput,
+  JobGateIdentity,
+  JobGateProxyEndpoint,
+  JobGateTopology,
+  NetworkEnforcementBinding,
+  ReadbackExpectation,
+  RulesetVerification,
+} from "./job-gate.ts";
+
+// gate-runtime.ts — N002 F1 production orchestrator (install → verify → admit
+// → monitor → teardown) around the F3 core, speaking through an injectable
+// executor (production: ip/nft like the F3 enforcer; tests: scripted fake)
+export {
+  GateRuntime,
+  HostCommandExecutor,
+  countEndpointRules,
+  killSwitchVerified,
+  parseUptimeSecondsToMs,
+} from "./gate-runtime.ts";
+export type {
+  AdmittedGate,
+  FailCloseResult,
+  GateExecOptions,
+  GateExecResult,
+  GateExecutor,
+  GateIntent,
+  GateMonitorOutcome,
+  GateRefusal,
+  GateRefusalReason,
+  GateRuntimeOptions,
+  ReadinessCheck,
+  TeardownResult,
+} from "./gate-runtime.ts";
+
+// gate-watchdog.ts — N002 F1 INDEPENDENT watchdog (verified cuts + kill-switch
+// fallback on the shared node monotonic clock; survives agent death when
+// supervised as a node-local process)
+export { startWatchdogLoop, watchdogCutJob, watchdogJobsFromBindings, watchdogSweep } from "./gate-watchdog.ts";
+export type { WatchdogCut, WatchdogDeps, WatchdogJobRef, WatchdogSweep } from "./gate-watchdog.ts";

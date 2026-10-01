@@ -23,6 +23,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 import { EcfError, type StorageBackend, type StorageObjectMeta } from "@ecf/contracts";
+import { GateRuntime, HostCommandExecutor } from "@ecf/network";
 import { loadAgentConfig, type AgentConfig } from "./config.ts";
 import { HttpControlPlaneClient } from "./client.ts";
 import {
@@ -35,6 +36,7 @@ import { NetworkAccountant } from "./accounting.ts";
 import { JobRunner } from "./runner.ts";
 import { LocalReaper } from "./reaper.ts";
 import { AgentLoop } from "./agent.ts";
+import { ProductionGateBoundary } from "./gate.ts";
 
 // ---------------------------------------------------------------------------
 // Dependency-free local storage adapter (dev/MVP). Implements StorageBackend
@@ -151,7 +153,18 @@ export async function main(
     internalCidrs: config.internal_cidrs,
   });
   await accountant.start();
-  const runner = new JobRunner(client, runtime, storage, accountant, config);
+  // N002 F1: the enforcement boundary is MANDATORY in the real config path —
+  // every job must run inside an installed, exact-verified, admitted per-job
+  // netns (fail-closed). On a host without ip/nft (e.g. a dev workstation)
+  // prepare() fails at the executor and every job is refused — the honest
+  // fail-closed direction; gated workers are Linux (R001-class).
+  const gate = new ProductionGateBoundary(
+    new GateRuntime({
+      executor: new HostCommandExecutor(),
+      heartbeatPath: "/run/ecf/heartbeat",
+    }),
+  );
+  const runner = new JobRunner(client, runtime, storage, accountant, config, { gate });
   const reaper = new LocalReaper({
     missedHeartbeatLimit: config.missed_heartbeat_limit,
     killJob: (reason) => runner.abortCurrent(`local reaper: ${reason}`),

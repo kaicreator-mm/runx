@@ -1,0 +1,19 @@
+01-install.log	pnpm install --frozen-lockfile	eea342556b961e4ec1518dd26f8c259700c86112	2026-10-01T16:10:17+08:00	2026-10-01T16:10:19+08:00	0	intermediate head
+02-typecheck.log	pnpm typecheck	eea342556b961e4ec1518dd26f8c259700c86112	2026-10-01T16:10:27+08:00	2026-10-01T16:10:50+08:00	0	intermediate head
+03-full-test.log	pnpm test (full workspace)	eea342556b961e4ec1518dd26f8c259700c86112	2026-10-01T16:11:00+08:00	2026-10-01T16:11:32+08:00	0	intermediate head
+1contracts-focused-contracts.log	pnpm --filter @ecf/contracts test	eea342556b961e4ec1518dd26f8c259700c86112	2026-10-01T16:12:01+08:00	2026-10-01T16:12:04+08:00	0	intermediate head
+1control-plane-focused-control-plane.log	pnpm --filter @ecf/control-plane test	eea342556b961e4ec1518dd26f8c259700c86112	2026-10-01T16:12:13+08:00	2026-10-01T16:12:39+08:00	0	intermediate head
+1network-focused-network.log	pnpm --filter @ecf/network test	eea342556b961e4ec1518dd26f8c259700c86112	2026-10-01T16:12:04+08:00	2026-10-01T16:12:08+08:00	0	intermediate head
+1node-agent-focused-node-agent.log	pnpm --filter @ecf/node-agent test	eea342556b961e4ec1518dd26f8c259700c86112	2026-10-01T16:12:08+08:00	2026-10-01T16:12:13+08:00	0	intermediate head
+20-f3-core-integrity.log	F3-core/N001 integrity derivation (git diff/blob hashes)	eea342556b961e4ec1518dd26f8c259700c86112	2026-10-01T16:13:06+08:00		n/a	evidence derivation (no gate exit)
+40-final-install.log	pnpm install --frozen-lockfile	74132f9fdb201f622b04dbb3a28e5bd98ae9d77c	2026-10-01T16:24:27+08:00	2026-10-01T16:24:28+08:00	0	superseded by 44 (binding head)
+41-final-typecheck.log	pnpm typecheck	74132f9fdb201f622b04dbb3a28e5bd98ae9d77c	2026-10-01T16:24:28+08:00	2026-10-01T16:24:54+08:00	0	pre-final head (superseded by 43)
+42-final-full-test.log	pnpm test (full workspace)	902911d566e77e332f74ddd24afeb906f6e8b0f6	2026-10-01T16:26:14+08:00	2026-10-01T16:26:44+08:00	0	BINDING head
+43-final-typecheck.log	pnpm typecheck	902911d566e77e332f74ddd24afeb906f6e8b0f6	2026-10-01T16:27:43+08:00	2026-10-01T16:28:04+08:00	0	BINDING head
+44-final-install.log	pnpm install --frozen-lockfile	902911d566e77e332f74ddd24afeb906f6e8b0f6	2026-10-01T16:29:40+08:00	2026-10-01T16:29:43+08:00	0	BINDING head
+5contracts-final-contracts.log	pnpm --filter @ecf/contracts test	902911d566e77e332f74ddd24afeb906f6e8b0f6	2026-10-01T16:26:54+08:00	2026-10-01T16:26:57+08:00	0	BINDING head
+5control-plane-final-control-plane.log	pnpm --filter @ecf/control-plane test	902911d566e77e332f74ddd24afeb906f6e8b0f6	2026-10-01T16:27:05+08:00	2026-10-01T16:27:31+08:00	0	BINDING head
+5network-final-network.log	pnpm --filter @ecf/network test	902911d566e77e332f74ddd24afeb906f6e8b0f6	2026-10-01T16:26:57+08:00	2026-10-01T16:27:00+08:00	0	BINDING head
+5node-agent-final-node-agent.log	pnpm --filter @ecf/node-agent test	902911d566e77e332f74ddd24afeb906f6e8b0f6	2026-10-01T16:27:00+08:00	2026-10-01T16:27:05+08:00	0	BINDING head
+60-f1i1-realkernel.log	F1-I1 real-kernel smoke (TEST-NET class, WSL2 Ubuntu, root, nftables)	902911d566e77e332f74ddd24afeb906f6e8b0f6	2026-10-01T16:28:04+08:00		0	BINDING head
+log	command	head	started(+08:00)	finished(+08:00)	exit_code	binding_status

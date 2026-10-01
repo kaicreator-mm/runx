@@ -61,6 +61,51 @@ export const NetworkTopologySchema = z.object({
 });
 export type NetworkTopology = z.infer<typeof NetworkTopologySchema>;
 
+/**
+ * N002 F1: per-deployment gate intent template delivered with every
+ * assignment so the agent's DETERMINISTIC compiler reproduces the exact
+ * policy_revision the control plane persists (spec.network comes from the
+ * job; topology + enforcer identity from here). Absent = the deployment does
+ * not gate (legacy CP); gated agents then refuse assignments fail-closed.
+ */
+export const GateConfigSchema = z.object({
+  /** Approved DNS resolvers (VPC-internal); anything else drops at the gate. */
+  resolverIps: z.array(z.string().min(1)).min(1),
+  /** Per-job scoped egress proxy endpoints (ip:port) — the only external path. */
+  proxyEndpoints: z.array(z.object({ ip: z.string().min(1), port: z.number().int().min(1).max(65535) })).default([]),
+  /** VPC/platform internal CIDRs reachable when the class allows internal. */
+  internalCidrs: z.array(z.string()).default([]),
+  /** Additional provider metadata deny endpoints (never removes the frozen set). */
+  metadataEndpoints: z.array(z.string()).default([]),
+  enforcerId: z.string().min(1),
+  enforcerRevision: z.string().min(1),
+  /** Heartbeat staleness budget the watchdog enforces (ms). */
+  heartbeatTimeoutMs: z.number().int().min(100).default(3000),
+});
+export type GateConfig = z.infer<typeof GateConfigSchema>;
+
+/** FNV-1a 32-bit — stable across processes/restarts (no crypto needed). */
+function fnv1a32(input: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+/**
+ * Deterministic per-worker topology ordinal for a job: identical on both
+ * sides of the wire, stable across CP restarts (netns names are per-job so
+ * the ordinal never aliases namespaces; the agent enforces single job
+ * concurrency, so per-job veth names of the same ordinal cannot collide on
+ * one worker — a leaked link from a crashed predecessor fails the install
+ * CLOSED instead of silently sharing).
+ */
+export function gateSeqForJob(jobId: string): number {
+  return (fnv1a32(jobId) % 250) + 1;
+}
+
 /** Persistent-layer topology (§9); passthrough settings for the storage package. */
 export const StorageTopologySchema = z.object({
   scheme: z.enum(["oss", "fs", "mem"]).default("mem"),
@@ -103,6 +148,8 @@ export const ControlPlaneConfigSchema = z.object({
   networkCostModel: NetworkCostModelSchema.prefault({}),
   network: NetworkTopologySchema.prefault({}),
   storage: StorageTopologySchema.prefault({}),
+  /** N002 F1 gate intent delivered with assignments (absent = ungated deployment). */
+  gate: GateConfigSchema.nullish(),
   /** Published node image revisions (§12.2). */
   nodeImages: z.array(NodeImageRevisionSchema).default([]),
   /** Pin production to one revision (AC5); default: newest with a matching image. */
