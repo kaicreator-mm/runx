@@ -5,7 +5,7 @@ HERE=pathlib.Path(__file__).resolve().parent
 OUT=pathlib.Path(sys.argv[1]).resolve()
 OUT.mkdir(parents=True,exist_ok=True)
 PREFIX="runx-r107-"+uuid.uuid4().hex[:10]
-commands=[];containers=[];networks=[];checks=[];metadata={}
+commands=[];containers=[];networks=[];builders=[];checks=[];metadata={}
 
 def run(args, expected=0):
     result=subprocess.run(args,text=True,encoding="utf-8",errors="replace",capture_output=True,timeout=180)
@@ -83,7 +83,18 @@ try:
     docker("run","-d","--name",registry,"-p","127.0.0.1::5000","registry:2")
     registry_info=json.loads(docker("inspect",registry).stdout)[0]
     port=registry_info["NetworkSettings"]["Ports"]["5000/tcp"][0]["HostPort"]
-    repository=f"127.0.0.1:{port}/runx-r107"
+    build_network=PREFIX+"-buildnet";docker("network","create",build_network);networks.append(build_network)
+    docker("network","connect",build_network,registry)
+    repository=f"{registry}:5000/runx-r107"
+    config=OUT/"buildkit.toml"
+    config.write_bytes(f'[registry."{registry}:5000"]\n  http = true\n  insecure = true\n'.encode())
+    builder=PREFIX+"-builder";builders.append(builder)
+    docker("buildx","create","--name",builder,"--driver","docker-container","--driver-opt","network="+build_network,"--buildkitd-config",str(config),"--bootstrap")
+    runtime=PREFIX+"-runtime";containers.append(runtime)
+    if docker("image","inspect","docker:29-dind",expected=None).returncode!=0:docker("pull","docker:29-dind")
+    docker("run","-d","--privileged","--name",runtime,"--network",build_network,"--entrypoint","dockerd","docker:29-dind","--host=unix:///var/run/docker.sock","--insecure-registry="+registry+":5000")
+    docker("exec",runtime,"sh","-c","for i in $(seq 1 30); do docker info >/dev/null 2>&1 && exit 0; sleep 1; done; exit 1")
+    metadata["dependencies"]["docker:29-dind"]=inspect("docker:29-dind")["Id"]
     metadata["dependencies"]["registry:2"]=inspect("registry:2")["Id"]
     base=inspect("alpine:3.21")["RepoDigests"][0]
     with tempfile.TemporaryDirectory(prefix=PREFIX) as temp:
@@ -94,12 +105,12 @@ try:
         (context/"ignored.txt").write_text("must-not-enter-image",encoding="utf-8")
         def build(word,name,expected=0):
             metadata_path=OUT/(name+".json")
-            return docker("buildx","build","--platform","linux/amd64","--target","runtime","--build-arg","WORD="+word,"--provenance=false","--metadata-file",str(metadata_path),"--output","type=image,push=true,registry.insecure=true","-t",repository+":"+name,str(context),expected=expected),metadata_path
+            return docker("buildx","build","--builder",builder,"--platform","linux/amd64","--target","runtime","--build-arg","WORD="+word,"--provenance=false","--metadata-file",str(metadata_path),"--push","-t",repository+":"+name,str(context),expected=expected),metadata_path
         _,meta1=build("alpha","alpha")
         digest=json.loads(meta1.read_text())["containerimage.digest"]
         check("H1-result-manifest-digest",digest.startswith("sha256:") and len(digest)==71)
-        docker("pull",repository+"@"+digest)
-        output=docker("run","--rm","--network","none",repository+"@"+digest,"sh","-c","cat /word.txt; cat /value.txt; test ! -e /context/ignored.txt; test -f /context/included.txt").stdout
+        docker("exec",runtime,"docker","pull",repository+"@"+digest)
+        output=docker("exec",runtime,"docker","run","--rm","--network","none",repository+"@"+digest,"sh","-c","cat /word.txt; cat /value.txt; test ! -e /context/ignored.txt; test -f /context/included.txt").stdout
         check("H1-target-argument-context-ignore",output=="alphasource-A")
         _,meta2=build("beta","beta")
         digest2=json.loads(meta2.read_text())["containerimage.digest"]
@@ -107,7 +118,7 @@ try:
         (context/"included.txt").unlink()
         failed,_=build("failure","failure",expected=None)
         check("H1-build-failure-no-ready-result",failed.returncode!=0 and not (OUT/"failure.json").exists())
-        missing=docker("pull",repository+"@sha256:"+"0"*64,expected=None)
+        missing=docker("exec",runtime,"docker","pull",repository+"@sha256:"+"0"*64,expected=None)
         check("H1-unpublished-digest-fails-materialization",missing.returncode!=0)
         (OUT/"H1.json").write_text(json.dumps(dict(status="PASS",digest=digest,changed_digest=digest2,base=base,checks=[c for c in checks if c.startswith("H1")],limit="private local registry, trusted fixture build; no cloud/secret/production publication claim"),indent=2),encoding="utf-8")
     metadata["status"]="PASS"
@@ -116,6 +127,7 @@ except Exception as error:
     metadata["error"]=str(error)
     print(str(error),file=sys.stderr)
 finally:
+    for builder in reversed(builders):docker("buildx","rm",builder,expected=None)
     for container in reversed(containers):docker("rm","-f",container,expected=None)
     for network in reversed(networks):docker("network","rm",network,expected=None)
     metadata["checks"]=checks
