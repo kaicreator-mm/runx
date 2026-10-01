@@ -289,6 +289,7 @@ export class FakeKernel implements GateExecutor {
     opts: GateExecOptions,
   ): GateExecResult {
     if (argv[0] === "sh" && argv[1] === "-c") return this.shell(String(argv[2] ?? ""));
+    if (argv[0] === "node" && argv[1] === "-e") return this.shell(String(argv[2] ?? "")); // readiness probes run node
     if (argv[0] === "nft") return this.nft(st, ns, argv.slice(1), opts);
     if (argv[0] === "ip") {
       if (argv[1] === "addr" && argv[2] === "add") {
