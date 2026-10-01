@@ -1,0 +1,7 @@
+seq	command	exit	artifact	notes
+1	pnpm install --frozen-lockfile	0	raw/01-pnpm-install.log	run at product HEAD ec303cb8302b9c67abd347bed29f5c0b41b1cbec
+2	pnpm typecheck	0	raw/02-pnpm-typecheck.log	all workspace packages
+3	pnpm vitest run --project @ecf/node-agent --project @ecf/cli	0	raw/03-focused-node-agent-cli.log	19 files / 176 tests; includes INT-U1/U2/X1/X2 provisioning tests + J1/J2/J3 journeys + INT-U4 config tests
+4	pnpm test (vitest run, all projects)	0	raw/04-pnpm-test-full.log	81 files / 1015 tests
+5	git rev-parse 0048712fb4772408a81038bc28fbb21590025846:packages/network/src/job-gate.ts (and gate-runtime/gate-watchdog/policy, contracts network)	0	raw/05-int-e3r-blob-shas.txt	INT-E3R: base==HEAD for all five gate-path blobs
+6	git diff --stat 0048712..HEAD	0	raw/06-diffstat.txt	write set vs contract

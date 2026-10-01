@@ -37,6 +37,16 @@ export const AgentConfigSchema = z.object({
   log_chunk_max_bytes: z.number().int().positive().default(4096),
   /** Optional node image revision id reported on heartbeats (§7.5, §12). */
   node_image_revision: z.string().optional(),
+  /**
+   * INT001 composition: the deployment-configured DNS readiness probe for the
+   * per-job gate (N002 "an unproven resolver refuses — fail-closed by
+   * direction"). The probe NAME must resolve via every configured resolver
+   * from inside the job netns; expect_a pins the answer when given. Absent =
+   * no probe: any gate topology with resolvers refuses readiness (the honest
+   * fail-closed direction) — there is no bypass.
+   */
+  gate_dns_probe_name: z.string().min(1).optional(),
+  gate_dns_probe_expect_a: z.string().min(1).optional(),
 });
 export type AgentConfigInput = z.input<typeof AgentConfigSchema>;
 type AgentConfigBase = z.infer<typeof AgentConfigSchema>;
@@ -67,6 +77,8 @@ export const AGENT_ENV_MAP: Readonly<Record<string, string>> = {
   ECF_LOG_FLUSH_MS: "log_flush_ms",
   ECF_LOG_CHUNK_MAX_BYTES: "log_chunk_max_bytes",
   ECF_NODE_IMAGE_REVISION: "node_image_revision",
+  ECF_GATE_DNS_PROBE_NAME: "gate_dns_probe_name",
+  ECF_GATE_DNS_PROBE_EXPECT_A: "gate_dns_probe_expect_a",
 };
 
 const NUMERIC_FIELDS: ReadonlySet<string> = new Set([
@@ -173,4 +185,19 @@ export function loadAgentConfig(
   const role: AgentRole = base.role ?? (resolvedLease !== null ? "elastic" : "pool");
 
   return { ...base, agent_id: agentId, role, epoch, lease_id: resolvedLease };
+}
+
+/**
+ * INT001 composition helper: the deployment DNS readiness probe passed to the
+ * GateRuntime (main.ts). One authoritative source — the agent env (the agent's
+ * only config path, see header). null = no probe configured; the gate then
+ * refuses resolver-dependent readiness fail-closed (N002 direction), it never
+ * guesses a probe target.
+ */
+export function dnsProbeFromConfig(config: AgentConfig): { name: string; expectA?: string } | null {
+  if (!config.gate_dns_probe_name) return null;
+  return {
+    name: config.gate_dns_probe_name,
+    ...(config.gate_dns_probe_expect_a ? { expectA: config.gate_dns_probe_expect_a } : {}),
+  };
 }

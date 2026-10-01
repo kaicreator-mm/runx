@@ -7,6 +7,7 @@ export {
   AGENT_ENV_MAP,
   AgentConfigSchema,
   RuntimeBackendSchema,
+  dnsProbeFromConfig,
   loadAgentConfig,
   parseAgentTokenLoose,
   type AgentConfig,
@@ -96,3 +97,19 @@ export {
   type GatePreparation,
   type GateRuntimeLike,
 } from "./gate.ts";
+
+export {
+  HostNetworkProvisioner,
+  ProvisionedGateBoundary,
+  JOB_PREFIX_CIDR,
+  masqueradeRulePresent,
+  NAT_CHAIN,
+  NAT_RULE_COMMENT,
+  NAT_TABLE,
+  NAT_TABLE_RULESET,
+  SYSCTL_KEY,
+  SYSCTL_PERSIST_PATH,
+  type HostProvisionReport,
+  type HostProvisionStatus,
+  type HostProvisionerOptions,
+} from "./host-provision.ts";

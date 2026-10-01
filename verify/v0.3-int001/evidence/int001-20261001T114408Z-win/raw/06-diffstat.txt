@@ -1,0 +1,19 @@
+ docs/implementation/v0.3/TASK_PACKS.json           |   6 +-
+ .../execution-packs/INT001/0048712/BUILD-RECORD.md | 149 +++++
+ .../INT001/0048712/EXECUTION_CONTRACT.md           |  44 ++
+ .../INT001/0048712/FAILURE_MATRIX.yaml             |  15 +
+ .../INT001/0048712/IMPLEMENTATION_MAP.md           |  21 +
+ .../INT001/0048712/INTEGRATION-CONFIG-PATH.md      |  35 ++
+ .../INT001/0048712/LOCAL_AGENT_PROMPT.md           |   8 +
+ .../execution-packs/INT001/0048712/MANIFEST.yaml   |  24 +
+ .../INT001/0048712/REVIEW_CHECKLIST.md             |   9 +
+ .../INT001/0048712/TEST_MATRIX.yaml                |  18 +
+ packages/cli/test/critical-journeys.test.ts        | 665 +++++++++++++++++++++
+ packages/cli/test/fixtures/gate-fake-kernel.ts     | 457 ++++++++++++++
+ packages/node-agent/src/config.ts                  |  27 +
+ packages/node-agent/src/host-provision.ts          | 344 +++++++++++
+ packages/node-agent/src/index.ts                   |  17 +
+ packages/node-agent/src/main.ts                    |  45 +-
+ packages/node-agent/test/config.test.ts            |  27 +-
+ packages/node-agent/test/host-provision.test.ts    | 423 +++++++++++++
+ 18 files changed, 2324 insertions(+), 10 deletions(-)
