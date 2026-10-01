@@ -77,7 +77,8 @@ pnpm install
     "vpcId": "vpc-…",
     "subnetByZone": { "cn-wulanchabu-d": "vsw-…" },
     "securityGroupByRegion": { "cn-wulanchabu": "sg-…" },
-    "egressGateway": null
+    "egressGateway": null,
+    "publicIp": false                 // 弹性 worker 出网：false=私网走 NAT 网关（§10.1）；true=outbound-only 公网 IP
   },
   "nodeImages": [],                   // NodeImageRevision[]（AC5：生产固定 revision）
   "activeNodeImageRevision": null,
@@ -86,7 +87,6 @@ pnpm install
   // 权威：运行中注册/激活的镜像持久化在库里，重启后原样恢复；改配置里的
   // 旧值不会回滚已激活的 revision。若库中 active id 指向不存在的 revision
   // （状态损坏），启动直接失败（fail-closed），绝不静默回落"最新镜像"。
-  "network": { "publicIp": false },   // 弹性 worker 出网：false=私网走 NAT 网关（§10.1）；true=outbound-only 公网 IP
   "woodpecker": {                     // §14 autoscaler（见 §7）
     "serverUrl": null, "agentServerUrl": null, "token": null,
     "agentImage": "woodpeckerci/woodpecker-agent:vX@sha256:…",  // digest 必填（G3）
@@ -153,8 +153,19 @@ ECF_AGENT_SECRET=<同 CP 的 secret> \
 node packages/cli/src/main.ts pool register --node-id <nodeId> --cpu 8 --mem 16 --region cn-wulanchabu
 ```
 
-Agent 环境变量（`@ecf/node-agent`）：`ECF_CONTROL_PLANE_URL`*、`ECF_AGENT_TOKEN`*（agent-boot 会签）、`ECF_AGENT_ID`、`ECF_ROLE`（pool/elastic）、`ECF_EPOCH`、`ECF_RUNTIME_BACKEND`（`process|docker|containerd`，默认 process）、`ECF_WORK_DIR`、`ECF_STORAGE_DIR`、`ECF_INTERNAL_CIDRS`、`ECF_HEARTBEAT_INTERVAL_SECONDS`（默认 5）、`ECF_MISSED_HEARTBEAT_LIMIT`（默认 6）。
+Agent 环境变量（`@ecf/node-agent`）：`ECF_CONTROL_PLANE_URL`*、`ECF_AGENT_TOKEN`*（agent-boot 会签）、`ECF_AGENT_ID`、`ECF_ROLE`（pool/elastic）、`ECF_EPOCH`、`ECF_RUNTIME_BACKEND`（`process|docker|containerd`，默认 process）、`ECF_WORK_DIR`、`ECF_STORAGE_DIR`、`ECF_INTERNAL_CIDRS`、`ECF_HEARTBEAT_INTERVAL_SECONDS`（默认 5）、`ECF_MISSED_HEARTBEAT_LIMIT`（默认 6）、`ECF_GATE_DNS_PROBE_NAME` / `ECF_GATE_DNS_PROBE_EXPECT_A`（部署配置的 DNS readiness 探针；不设则带 resolver 的 gate 拓扑拒绝就绪 fail-closed，绝不猜探针）。
 
+> **v0.3 起真实 worker 宿主必须为 Linux（R001-class）**：agent 真实路径（`ecf agent` /
+> `agent-boot --run`）要求宿主具备 **nftables + iproute2**（配置了 DNS readiness 探针时
+> 另需 bind-tools/dig）并以 **root/CAP_NET_ADMIN** 运行。启动时 agent 幂等收敛宿主
+> 网络状态（`net.ipv4.ip_forward=1` 持久化到 `/etc/sysctl.d/` + job 前缀
+> `10.221.0.0/16` 的 MASQUERADE，nft 注释 `ecf:job-nat`），收敛失败即**拒绝启动**
+> （fail-closed；刻意不设 opt-out 开关——逃生口即绕过路径）。此后每个 Job 运行在专用
+> netns 内（默认拒绝 + metadata 丢弃 + scoped 代理唯一出口，见 ARCHITECTURE §3.3），
+> 心跳过期由独立 watchdog 断网。Windows/macOS 开发机请把 agent 放进 WSL2/Linux。
+> 注意区分开发自测路径：`ecf e2e` 与单测内嵌的 agent 是**无 gate** 的开发路径
+> （不经 `main.ts`），不证明任何 gate 行为；gate 的真实环境证据在
+> `verify/v0.3-n002/`（E3 22/22 x2）与 VAL002 包（29/29 x2）。
 > 生产 Worker 用 **Docker/Containerd Runtime**（`ECF_RUNTIME_BACKEND=docker|containerd`），Runtime 以 `image@digest` 物化（G3/AC6）；`process` 仅用于 dev/可信池。
 > Agent 永不持有云凭证（§16.2）；过期/失联由本地 reaper 自杀（§17.4，exit 3=旧 epoch，exit 4=deadman）。
 
@@ -304,6 +315,10 @@ node packages/cli/src/main.ts verify lifecycle --provider tencent --region ap-ch
 4. **Sweeper/GC**：只删 `managed ∧ deployment 匹配 ∧ 过期 ∧ 宽限已过`；Lease DB 不可达 → **report-only 不删**；删除前核验归属标签（§17.6）。资源标签：`ecf:managed/deployment/lease/expires_at/tenant/purpose`。
 5. **cancel-reaper**：取消标志在三种情况下必然闭环——Queued/Placing 即时取消；Running 由 owner 心跳 drain；**Acquiring/Preparing 或 owner 失联时由 cancel-reaper 循环强决**（默认与 scheduler 同周期）。
 6. **释放幂等**：`not_found` 视为成功（§17.6）。
+7. **Assignment 投递去重（v0.3 E001/E002）**：同一 immutable assignment 的重复投递在
+   Agent admission 去重（redelivery ≠ retry 权威；新执行需显式 successor；stale
+   attempt/epoch 拒绝）。修复的是协议歧义导致的意外重复执行——不构成 exactly-once，
+   `side_effects=external` 仍永不自动重放。
 
 ---
 

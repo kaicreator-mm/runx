@@ -153,6 +153,14 @@
 
 ## Worker 网络架构（2026-09-28，全内网化）
 
+> **v0.3 更新（2026-10-01）**：Job 级出网策略不再仅靠"共享 gost 代理 + SG 零入站"的
+> 部署约定——v0.3 为每个 Job 施加真实 netns 硬门（默认拒绝、metadata 端点不可覆盖
+> 丢弃、per-job scoped 代理为唯一外部出口、admission 现时性、watchdog fail-closed），
+> 已在真实 Aliyun worker 双实例验证（`verify/v0.3-n002/` 22/22 x2；VAL002 29/29 x2）。
+> 本节描述的 gost 共享代理是 2026-09 生产部署（47.79.240.83）的既有形态；本仓库
+> 的 v0.3 候选 `bd4237f` 的验证均在验证实例上完成，没有 v0.3 候选已部署到该生产
+> 服务器的记录。
+
 **Worker 无公网 IP**（`network.publicIp=false`），与 woodpecker 服务器同 VPC（默认 VPC `172.16.0.0/12`，服务器内网 `172.17.0.62`）：
 
 - **gRPC**：`woodpecker.agentServerUrl=172.17.0.62:9000`（内网直连，不经公网）
