@@ -1,0 +1,8 @@
+README.md
+docs/ARCHITECTURE.md
+docs/GUIDE-quickstart.md
+docs/INFRA.md
+docs/OPERATIONS.md
+docs/USAGE.md
+docs/VERIFICATION.md
+docs/implementation/v0.3/TASK_PACKS.json
