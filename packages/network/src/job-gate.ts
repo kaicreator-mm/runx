@@ -303,6 +303,26 @@ function limitMatch(rateBytes: number, over: boolean): GateMatch {
   };
 }
 
+/**
+ * The declared max_mbps cap statement: a DROP-above-rate token bucket with a
+ * SMALL fixed burst (min(rate, 512 KiB)). The budget-throttle 2x-rate burst
+ * would make an 8 MiB/s cap carry a ~16 MiB bucket — the bucket never drains
+ * under a sender that paces just below rate+burst, so over-rate traffic is
+ * never actually dropped and the cap is unobservable/unenforced on exactly
+ * the sustained established flows it exists for (P1-R2-3). A small bucket
+ * keeps the drop-above-rate predicate meaningful within milliseconds while
+ * still avoiding the zero-bucket match-everything failure mode.
+ */
+const RATE_CAP_BURST_BYTES = 512 * 1024;
+function rateCapLimitMatch(rateBytes: number): GateMatch {
+  const { value, unit } = canonicalLimit(rateBytes);
+  const burst = canonicalLimit(Math.min(rateBytes, RATE_CAP_BURST_BYTES));
+  return {
+    text: `limit rate over ${value} ${unit}/second burst ${burst.value} ${burst.unit}`,
+    token: `limit(rate=${value} ${unit}/second,burst=${burst.value} ${burst.unit},inv)`,
+  };
+}
+
 interface PrefixValue {
   readonly prefix: string;
   readonly len: number;
@@ -435,15 +455,15 @@ function buildGateRules(
       : [];
 
   // Declared max_mbps: over-rate proxy traffic DROPS here, before the proxy
-  // allow and before the established accept — a single kernel token bucket
-  // per (endpoint, direction) owns the cap (P1-R2-3 fix).
+  // allow and before the established accept — a single small-burst kernel
+  // token bucket per (endpoint, direction) owns the cap (P1-R2-3 fix).
   const rateCapRules = (dir: "saddr" | "daddr", portField: "sport" | "dport"): GateRule[] =>
     withProxy && rateLimitBytes !== null
       ? proxies.map((p) => ({
           chain: dir === "saddr" ? ("input" as const) : ("output" as const),
           comment: NFT_COMMENT.rateCap,
           verdict: "drop" as const,
-          matches: [payloadMatch("ip", dir, p.ip), payloadMatch("tcp", portField, p.port), limitMatch(rateLimitBytes, true), counter()],
+          matches: [payloadMatch("ip", dir, p.ip), payloadMatch("tcp", portField, p.port), rateCapLimitMatch(rateLimitBytes), counter()],
         }))
       : [];
 

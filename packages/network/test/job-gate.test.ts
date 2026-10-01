@@ -305,14 +305,16 @@ describe("compileJobGate ruleset shape (N001 §6)", () => {
     expect(maxMbpsToLimitBytes(8)).toBe(1000000);
     const g = compile({ egress_class: "internet", max_mbps: 8, max_external_bytes: "1MiB" });
     // 1000000 B/s is not 1024-divisible -> canonical nft unit stays `bytes`;
-    // the token matches nft's JSON {rate, rate_unit, burst, burst_unit, per}.
+    // the SMALL fixed burst (min(rate, 512 KiB) — a 2x-rate bucket on an
+    // 8 MiB/s cap never drains under a just-below-cap sender) keeps the
+    // drop-above-rate predicate meaningful within milliseconds.
     expect(g.ruleset).toContain(
-      "limit rate over 1000000 bytes/second burst 2000000 bytes counter drop",
+      "limit rate over 1000000 bytes/second burst 512 kbytes counter drop",
     );
     const g2 = compile({ egress_class: "internet", max_mbps: 100, max_external_bytes: "1MiB" });
-    expect(g2.ruleset).toContain("limit rate over 12500000 bytes/second burst 25000000 bytes counter drop");
+    expect(g2.ruleset).toContain("limit rate over 12500000 bytes/second burst 512 kbytes counter drop");
     const capSpec = g.readbackRules.find((r) => r.comment === NFT_COMMENT.rateCap && r.chain === "output");
-    expect(capSpec?.tokens).toContain("limit(rate=1000000 bytes/second,burst=2000000 bytes,inv)");
+    expect(capSpec?.tokens).toContain("limit(rate=1000000 bytes/second,burst=512 kbytes,inv)");
     // the proxy allow itself carries NO limit: one bucket owns the cap
     const proxySpec = g.readbackRules.find((r) => r.comment === NFT_COMMENT.proxy && r.chain === "output");
     expect(proxySpec?.tokens.some((t) => t.startsWith("limit("))).toBe(false);

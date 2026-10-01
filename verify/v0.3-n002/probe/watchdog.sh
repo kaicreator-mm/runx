@@ -73,6 +73,9 @@ __cut_job() { # ns vh job start_ms
       "$RUN/bindings/$job.json" > "$RUN/bindings/$job.json.tmp" 2>/dev/null \
       && mv "$RUN/bindings/$job.json.tmp" "$RUN/bindings/$job.json"
   fi
+  # a VERIFIED cut leaves the active set (an unverified one stays listed so
+  # the next poll retries it — stale metas must never masquerade as live jobs)
+  [ "$method" = "failed" ] || rm -f "$RUN/active/$job.meta"
   jq -cn --arg j "$job" --arg v "$vh" --arg m "$method" \
       --argjson attempts "$attempts" --argjson done "$done_ms" --argjson dur $(( done_ms - start_ms )) \
     '{job:$j, veth:$v, method:$m, attempts:$attempts, cutCompleteMs:$done, cutDurationMs:$dur}'
