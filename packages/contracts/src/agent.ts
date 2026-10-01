@@ -57,6 +57,35 @@ export const JobAssignmentSchema = z.object({
   /** Where logs/artifacts go; keys are relative to this prefix. */
   artifact_prefix: z.string(),
   network: NetworkSpecSchema,
+  /**
+   * N002 F1 gate intent (additive, optional): the worker topology + enforcer
+   * identity the agent's DETERMINISTIC compiler (@ecf/network compileJobGate
+   * over spec.network + this intent) must reproduce the policy_revision from.
+   * Null/absent = this deployment does not gate (legacy CP); a gated agent
+   * refuses assignments without intent (fail-closed).
+   */
+  gate: z
+    .object({
+      topology: z.object({
+        /** Per-worker ordinal allocating veth/IP/ports deterministically. */
+        seq: z.number().int().min(1).max(250),
+        /** Approved DNS resolvers (VPC-internal). Anything else is dropped. */
+        resolverIps: z.array(z.string().min(1)).min(1),
+        /** Per-job scoped egress proxy endpoints (ip:port) — the only external path. */
+        proxyEndpoints: z.array(z.object({ ip: z.string().min(1), port: z.number().int().min(1).max(65535) })).default([]),
+        /** VPC/platform internal CIDRs reachable when the class allows internal. */
+        internalCidrs: z.array(z.string()).default([]),
+        /** Additional provider metadata deny endpoints (NEVER a replacement for the frozen set). */
+        metadataEndpoints: z.array(z.string()).default([]),
+      }),
+      enforcer: z.object({
+        enforcerId: z.string().min(1),
+        enforcerRevision: z.string().min(1),
+        /** Heartbeat staleness budget the watchdog enforces (ms). */
+        heartbeatTimeoutMs: z.number().int().min(100).default(3000),
+      }),
+    })
+    .nullish(),
 });
 export type JobAssignment = z.infer<typeof JobAssignmentSchema>;
 

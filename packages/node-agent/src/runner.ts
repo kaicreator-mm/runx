@@ -25,9 +25,11 @@ import {
 } from "@ecf/contracts";
 import type { ControlPlaneClient } from "./client.ts";
 import type { ContainerRuntime, RunResult, RuntimeRefInput } from "./runtime.ts";
+import { ProcessRuntime } from "./runtime.ts";
 import { LogStreamer } from "./logs.ts";
 import type { NetworkAccountant } from "./accounting.ts";
 import type { AgentConfig } from "./config.ts";
+import type { GatePreparation, JobGateBoundary } from "./gate.ts";
 
 /** AgentLoop's view of a runner (test fakes implement this). */
 export interface JobExecutor {
@@ -44,6 +46,19 @@ export interface JobRunnerOptions {
   getLeaseExpiresAt?: () => string | undefined | null;
   networkReportIntervalMs?: number;
   warn?: (msg: string) => void;
+  /**
+   * N002 F1: the network enforcement boundary. When configured, executeOne
+   * CANNOT reach Running until the gate for this job is installed,
+   * exact-readback-verified and admitted (fail-closed; refusal fails the
+   * assignment before any process/scratch side effect beyond Preparing), the
+   * job process is launched INSIDE the job netns (process backend), and the
+   * gate is torn down (verified) on completion/failure/abort. Omitting it
+   * preserves the ungated behavior — the real entrypoint (main.ts) always
+   * configures it.
+   */
+  gate?: JobGateBoundary;
+  /** Gate monitor cadence (byte counters + budget actions). Default 2000ms. */
+  gateMonitorIntervalMs?: number;
 }
 
 /** Artifact convention: everything the job writes under <scratch>/ecf-artifacts. */
@@ -93,6 +108,8 @@ export class JobRunner implements JobExecutor {
   private readonly getLeaseExpiresAt: (() => string | undefined | null) | undefined;
   private readonly networkReportIntervalMs: number;
   private readonly warn: (msg: string) => void;
+  private readonly gate: JobGateBoundary | null;
+  private readonly gateMonitorIntervalMs: number;
 
   private queue: QueueItem[] = [];
   private pumping = false;
@@ -117,6 +134,8 @@ export class JobRunner implements JobExecutor {
     this.now = opts.now ?? nowIso;
     this.getLeaseExpiresAt = opts.getLeaseExpiresAt;
     this.networkReportIntervalMs = opts.networkReportIntervalMs ?? 10_000;
+    this.gate = opts.gate ?? null;
+    this.gateMonitorIntervalMs = opts.gateMonitorIntervalMs ?? 2_000;
     this.warn = opts.warn ?? ((msg) => console.warn(`[ecf-agent] ${msg}`));
   }
 
@@ -216,9 +235,32 @@ export class JobRunner implements JobExecutor {
     this.jobId = job_id;
     const scratch = path.join(this.config.work_dir, "jobs", job_id);
     let logStreamer: LogStreamer | undefined;
+    /** N002 F1 admitted gate for THIS run (null: ungated / not yet prepared). */
+    let gate: GatePreparation | null = null;
     try {
       // ---------------- Preparing ----------------
       await this.sendStatus(a, "Preparing");
+
+      // ------------- GATE BOUNDARY (N002 F1, admission 5926450800) ----------
+      // Installed + EXACT-readback-verified + ADMITTED — or the assignment
+      // fails BEFORE any process/scratch side effect beyond Preparing itself.
+      // The prepare() refusal paths leave the node verified-dark (F1-X1/X2).
+      if (this.gate !== null) {
+        const prep = await this.gate.prepare({ assignment: a });
+        if (!prep.admitted) {
+          throw new EcfError("validation", `network gate refused (${prep.reason}): ${prep.detail}`);
+        }
+        // Container backends cannot join the per-job netns in this pack:
+        // refusing to spawn OUTSIDE the gate is the only fail-closed option.
+        if (!(this.runtime instanceof ProcessRuntime)) {
+          throw new EcfError(
+            "validation",
+            "network gate requires the process backend (container netns join is not proven in this pack); refusing to launch outside the gate",
+          );
+        }
+        gate = prep;
+      }
+
       await mkdir(scratch, { recursive: true });
       if (spec.storage?.source_ref) {
         const ref = spec.storage.source_ref;
@@ -263,10 +305,25 @@ export class JobRunner implements JobExecutor {
         { leaseId: lease_id, epoch, jobId: job_id },
         this.networkReportIntervalMs,
       );
+      // Gate monitor: byte counters + idempotent budget actions + heartbeat
+      // refresh; a budget TERMINATE or a failed-closed monitor aborts the job
+      // (the gate has already gone verified-dark on the packet side).
+      let gateMonitor: ReturnType<typeof setInterval> | null = null;
+      if (gate !== null) {
+        const admittedGate = gate;
+        gateMonitor = setInterval(() => {
+          void this.gateMonitorTick(admittedGate, job_id);
+        }, this.gateMonitorIntervalMs);
+      }
       let result: RunResult;
       try {
+        // The admitted gate CONFINES the launch: the process backend runs the
+        // command inside the job netns (ip netns exec) — there is no path that
+        // spawns outside the gate once the boundary is configured.
+        const command =
+          gate !== null ? [...gate.processPrefix, ...spec.execution.command] : spec.execution.command;
         result = await this.runtime.run({
-          command: spec.execution.command,
+          command,
           env,
           workdir,
           scratchDir: scratch,
@@ -278,8 +335,19 @@ export class JobRunner implements JobExecutor {
           onStderr: (chunk) => logStreamer?.write("stderr", chunk),
         });
       } finally {
+        if (gateMonitor !== null) clearInterval(gateMonitor);
         this.accountant?.stopPeriodic();
         this.currentAbort = null;
+      }
+
+      // ---------------- Verified gate teardown BEFORE terminal ----------------
+      // A job whose gate cannot be verifiably torn down is Failed — never a
+      // Completed/Interrupted status with an unverified gate state.
+      if (gate !== null) {
+        const td = await gate.teardown("job finished");
+        if (!td.verified) {
+          throw new EcfError("internal", `gate teardown not verified (method=${td.method}) after job end`);
+        }
       }
 
       // ---------------- Collecting ----------------
@@ -321,10 +389,46 @@ export class JobRunner implements JobExecutor {
       }
       await this.sendStatus(a, "Failed", { message }).catch(() => undefined);
     } finally {
+      // Gate safety net: every path that did NOT reach the verified teardown
+      // above (abort, timeout, agent-side error, refusal after prepare) still
+      // tears the gate down — idempotent, best-effort, honestly reported.
+      if (gate !== null) {
+        try {
+          const td = await gate.teardown("runner finally (abort/error path)");
+          if (!td.verified) {
+            this.warn(`job ${job_id}: gate teardown in finally NOT verified (method=${td.method}) — heartbeat withdrawn for watchdog`);
+          }
+        } catch (err) {
+          this.warn(`job ${job_id}: gate teardown in finally failed: ${describeErr(err)}`);
+        }
+      }
       // §11 scratch cleanup: always remove the job scratch dir.
       await rm(scratch, { recursive: true, force: true }).catch(() => undefined);
       await this.runtime.cleanup().catch(() => undefined);
       this.jobId = null;
+    }
+  }
+
+  /**
+   * One gate monitor cycle while the job runs: counters + budget decision +
+   * heartbeat. Budget TERMINATE and failed-closed outcomes abort the job —
+   * the gate has already gone verified-dark on the packet side (F1-X4/X3).
+   */
+  private async gateMonitorTick(gate: GatePreparation, jobId: string): Promise<void> {
+    if (!gate.admitted) return;
+    try {
+      const out = await gate.monitorTick();
+      if (out.kind === "terminate") {
+        this.warn(`job ${jobId}: network budget terminate (${out.actionId}, ${out.externalBytes}B) — aborting; gate verified-dark`);
+        this.currentAbort?.abort(new Error(`network budget terminate (${out.actionId})`));
+      } else if (out.kind === "failed-closed") {
+        this.warn(`job ${jobId}: gate monitor failed closed (${out.detail}) — aborting; gate ${out.cut.method}`);
+        this.currentAbort?.abort(new Error(`network gate failed closed: ${out.detail}`));
+      }
+    } catch (err) {
+      // A broken monitor must never leave the job running ungated: abort.
+      this.warn(`job ${jobId}: gate monitor error: ${describeErr(err)} — aborting fail-closed`);
+      this.currentAbort?.abort(new Error(`network gate monitor error: ${describeErr(err)}`));
     }
   }
 

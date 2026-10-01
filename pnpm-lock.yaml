@@ -98,6 +98,9 @@ importers:
       '@ecf/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@ecf/network':
+        specifier: workspace:*
+        version: link:../network
       zod:
         specifier: ^4.6.5
         version: 4.6.5

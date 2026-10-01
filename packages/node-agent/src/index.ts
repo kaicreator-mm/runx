@@ -89,3 +89,10 @@ export {
 } from "./agent.ts";
 
 export { createFsStorage, createRuntimeFor, main } from "./main.ts";
+
+export {
+  ProductionGateBoundary,
+  type JobGateBoundary,
+  type GatePreparation,
+  type GateRuntimeLike,
+} from "./gate.ts";
