@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { EcfError } from "@ecf/contracts";
-import { AGENT_ENV_MAP, loadAgentConfig, parseAgentTokenLoose } from "../src/config.ts";
+import { AGENT_ENV_MAP, dnsProbeFromConfig, loadAgentConfig, parseAgentTokenLoose } from "../src/config.ts";
 import { createFsStorage, createRuntimeFor } from "../src/main.ts";
 import { ContainerdRuntime, DockerRuntime, ProcessRuntime } from "../src/runtime.ts";
 import { FAKE_TOKEN, POOL_TOKEN, makeConfig } from "./helpers.ts";
@@ -91,6 +91,31 @@ describe("loadAgentConfig", () => {
 
   it("AGENT_ENV_MAP covers every documented variable", () => {
     for (const envKey of Object.keys(AGENT_ENV_MAP)) expect(envKey.startsWith("ECF_")).toBe(true);
+  });
+
+  it("INT-U4: AGENT_ENV_MAP is one authoritative path — no two env keys map to one field", () => {
+    const fields = Object.values(AGENT_ENV_MAP);
+    expect(new Set(fields).size).toBe(fields.length);
+  });
+
+  it("INT001: ECF_GATE_DNS_PROBE_* parses into the gate DNS probe (env is the agent's one config path)", () => {
+    const both = loadAgentConfig({
+      ...BASE_ENV,
+      ECF_GATE_DNS_PROBE_NAME: "registry.ecf.internal",
+      ECF_GATE_DNS_PROBE_EXPECT_A: "198.51.100.10",
+    });
+    expect(dnsProbeFromConfig(both)).toEqual({ name: "registry.ecf.internal", expectA: "198.51.100.10" });
+
+    const nameOnly = loadAgentConfig({ ...BASE_ENV, ECF_GATE_DNS_PROBE_NAME: "resolver.vpc.internal" });
+    expect(dnsProbeFromConfig(nameOnly)).toEqual({ name: "resolver.vpc.internal" });
+
+    // Absent = null: the gate refuses resolver readiness fail-closed, it never
+    // guesses a probe target.
+    expect(dnsProbeFromConfig(loadAgentConfig(BASE_ENV))).toBeNull();
+    expect(() =>
+      loadAgentConfig({ ...BASE_ENV, ECF_GATE_DNS_PROBE_NAME: "" }),
+    ).not.toThrow(); // empty env values are ignored (documented env handling)
+    expect(dnsProbeFromConfig(loadAgentConfig({ ...BASE_ENV, ECF_GATE_DNS_PROBE_NAME: "" }))).toBeNull();
   });
 });
 

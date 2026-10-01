@@ -13,6 +13,11 @@
  *   ECF_STORAGE_ENDPOINT    optional storage endpoint host for internal
  *                           traffic classification (§10.3)
  *   ECF_NODE_IMAGE_REVISION optional node image revision id (§7.5)
+ *   ECF_GATE_DNS_PROBE_NAME     optional DNS readiness probe name for the job
+ *                               gate (INT001 composition of the N002
+ *                               deployment-configured probe; absent = a gate
+ *                               topology with resolvers refuses fail-closed)
+ *   ECF_GATE_DNS_PROBE_EXPECT_A optional A record the probe must return
  *   plus ECF_AGENT_ID / ECF_ROLE / ECF_EPOCH / ECF_LEASE_ID overrides and
  *   heartbeat/log/network tunables — all listed in AGENT_ENV_MAP.
  *
@@ -24,7 +29,7 @@ import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 import { EcfError, type StorageBackend, type StorageObjectMeta } from "@ecf/contracts";
 import { GateRuntime, HostCommandExecutor } from "@ecf/network";
-import { loadAgentConfig, type AgentConfig } from "./config.ts";
+import { loadAgentConfig, dnsProbeFromConfig, type AgentConfig } from "./config.ts";
 import { HttpControlPlaneClient } from "./client.ts";
 import {
   ContainerdRuntime,
@@ -176,11 +181,18 @@ export async function main(
         `converge the host state (sysctl net.ipv4.ip_forward=1, nft MASQUERADE for the 10.221.0.0/16 job prefix) and restart the agent`,
     );
   }
+  const dnsProbe = dnsProbeFromConfig(config);
   const gate = new ProvisionedGateBoundary(
     new ProductionGateBoundary(
       new GateRuntime({
         executor: new HostCommandExecutor(),
         heartbeatPath: "/run/ecf/heartbeat",
+        // INT001 composition: the deployment-configured DNS readiness probe
+        // (ECF_GATE_DNS_PROBE_NAME / _EXPECT_A). N002 recorded the probe as
+        // "deployment-configured, consumed downstream" — this is the
+        // downstream consumption. Absent = no probe: a gate topology with
+        // resolvers refuses readiness fail-closed (never a guessed probe).
+        ...(dnsProbe ? { dnsProbe } : {}),
       }),
     ),
     provisioner,

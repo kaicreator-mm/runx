@@ -7,6 +7,7 @@ export {
   AGENT_ENV_MAP,
   AgentConfigSchema,
   RuntimeBackendSchema,
+  dnsProbeFromConfig,
   loadAgentConfig,
   parseAgentTokenLoose,
   type AgentConfig,
