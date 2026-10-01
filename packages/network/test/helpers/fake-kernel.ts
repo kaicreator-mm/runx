@@ -238,7 +238,7 @@ export class FakeKernel implements GateExecutor {
       this.heartbeatWrites.push("REMOVED");
       return ok();
     }
-    const tcp = /exec 3<>\/dev\/tcp\/([\d.]+)\/(\d+)/.exec(script);
+    const tcp = /net\.connect\(\{host:'([\d.]+)',port:(\d+),/.exec(script);
     if (tcp) {
       return this.proxyProbeOk ? ok() : { code: 1, stdout: "", stderr: "connect refused" };
     }

@@ -605,11 +605,18 @@ export class GateRuntime {
     });
 
     // proxy-reachable: every scoped proxy endpoint must accept TCP from inside.
+    // The probe runs node (present on every worker — the agent itself is node):
+    // no /dev/tcp bash-ism (dash/busybox `sh` lack it), no extra tooling.
     for (const p of this.topology?.proxyEndpoints ?? []) {
-      const probe = await this.executor.exec(
-        inNs("sh", "-c", `exec 3<>/dev/tcp/${p.ip}/${p.port}`),
-        { timeoutMs: this.probeTimeoutMs },
-      );
+      const probeScript =
+        `const net=require('node:net');` +
+        `const s=net.connect({host:'${p.ip}',port:${p.port},timeout:${this.probeTimeoutMs}});` +
+        `s.on('connect',()=>{console.log('ok');s.destroy();process.exit(0)});` +
+        `s.on('timeout',()=>process.exit(1));` +
+        `s.on('error',()=>process.exit(1));`;
+      const probe = await this.executor.exec(inNs("node", "-e", probeScript), {
+        timeoutMs: this.probeTimeoutMs + 2_000,
+      });
       checks.push({
         id: "proxy-reachable",
         result: probe.code === 0 ? "PASS" : "FAIL",

@@ -285,7 +285,9 @@ describe("F1-U2 install → verify → admit happy path", () => {
 
     // readiness gate ran with fresh live evidence + heartbeat + probes
     expect(kernel.execLog.some((c) => c.join(" ").includes("dig +short"))).toBe(true);
-    expect(kernel.execLog.some((c) => c.join(" ").includes(`/dev/tcp/${PROXY.ip}/${PROXY.port}`))).toBe(true);
+    expect(
+      kernel.execLog.some((c) => c.join(" ").includes(`host:'${PROXY.ip}'`) && c.join(" ").includes(`port:${PROXY.port}`)),
+    ).toBe(true);
 
     // verified teardown on completion
     const td = await r.teardown("job finished");
