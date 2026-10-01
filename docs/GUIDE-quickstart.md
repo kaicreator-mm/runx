@@ -2,13 +2,19 @@
 
 > 目标：在本机跑通"提交 Job → 固定池执行 → 日志/产物/证据 → 管理后台查看"的最小闭环。
 > 全部命令在仓库根目录（`C:\Dev\xCode\runx`）执行。要求：Node ≥ 24（推荐 26），无需云凭证。
+>
+> **v0.3 注**：控制面 / submit / admin 仍可跨平台运行；但**真实 worker agent**（`agent-boot --run`）
+> 自 v0.3 起要求 Linux 宿主（nftables + iproute2，root/CAP_NET_ADMIN——每个 Job 在
+> 专用 netns 内被硬门执行）。Windows/macOS 开发机请把步骤 2 的 agent 放进 WSL2/Linux
+> 运行（`ECF_CONTROL_PLANE_URL` 指向宿主可达地址），或跳过步骤 2/3/5（无 agent 则
+> Job 不会被执行），仅体验控制面与管理后台。
 
 ## 0. 一次性准备
 
 ```bash
 pnpm install          # 安装依赖（首次）
 pnpm -r typecheck     # 可选：全仓类型检查
-pnpm test             # 可选：全仓测试（696 项，全部离线）
+pnpm test             # 可选：全仓测试（全部离线）
 ```
 
 ## 1. 启动控制面（dev 模式）
@@ -93,7 +99,7 @@ node packages/cli/src/main.ts submit --spec '{"job":{"idempotency_key":"overflow
 ## 6.（可选）本地全链路自测 + Woodpecker
 
 ```bash
-node packages/cli/src/main.ts e2e          # AC1+AC2 自测，26 项检查全自动
+node packages/cli/src/main.ts e2e          # AC1+AC2 自测，26 项检查全自动（开发自测路径：内嵌 agent 无 per-job gate，v0.3 起 gate 行为以 verify/v0.3-n002 与 VAL002 证据为准）
 ```
 
 Woodpecker 完整集成验证（gitea + woodpecker-server + ECF 全家桶，需在 WSL/Linux + docker 中）：
