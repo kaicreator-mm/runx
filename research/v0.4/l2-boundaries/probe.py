@@ -48,7 +48,7 @@ try:
     holder=PREFIX+"-holder";containers.append(holder)
     docker("run","-d","--name",holder,"--network",network,"--cap-add","NET_ADMIN","--entrypoint","sleep",metadata["dependencies"]["ecf-n002-worker:local"],"600")
     nft=f'table inet runx_r107 {{\n chain output {{\n type filter hook output priority 0; policy drop;\n ip daddr 169.254.169.254 counter drop;\n oifname "lo" accept;\n ct state established,related accept;\n ip daddr {target_ip} tcp dport 8080 counter accept;\n counter drop;\n }}\n}}\n'
-    rules_file=OUT/"nft-rules.txt";rules_file.write_text(nft,encoding="utf-8")
+    rules_file=OUT/"nft-rules.txt";rules_file.write_bytes(nft.encode("utf-8"))
     docker("cp",str(rules_file),holder+":/tmp/rules")
     docker("exec",holder,"nft","-f","/tmp/rules")
     holder_ns=docker("exec",holder,"readlink","/proc/self/ns/net").stdout.strip()
