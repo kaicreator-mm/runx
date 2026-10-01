@@ -13,6 +13,31 @@ import { DEFAULT_EGRESS_CLASS, EcfError, EgressClassSchema, OciDigestSchema } fr
 import type { EgressClass } from "@ecf/contracts";
 import { errorMessage } from "./http.ts";
 
+/**
+ * Reserved Woodpecker agent env keys that caller-supplied env may NEVER set
+ * or override (#80/#86 disposition, Issue #96). Admission rejects them
+ * fail-closed; both renderers sanitize defensively on top so even an
+ * unvalidated literal input cannot override the fixed values.
+ */
+export const RESERVED_WOODPECKER_ENV_KEYS = [
+  "WOODPECKER_AGENT_SECRET",
+  "WOODPECKER_AGENT_TOKEN",
+  "WOODPECKER_MAX_WORKFLOWS",
+] as const;
+
+export function isReservedWoodpeckerEnvKey(key: string): boolean {
+  return (RESERVED_WOODPECKER_ENV_KEYS as readonly string[]).includes(key);
+}
+
+/** Drop reserved keys from a caller env record (defense in depth). */
+function withoutReservedEnv(env: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(env)) {
+    if (!isReservedWoodpeckerEnvKey(k)) out[k] = v;
+  }
+  return out;
+}
+
 export const BootstrapSpecSchema = z.object({
   /** Woodpecker server URL the agent connects to (WOODPECKER_SERVER). */
   woodpecker_server: z.string().min(1),
@@ -30,6 +55,19 @@ export const BootstrapSpecSchema = z.object({
   ssh_port: z.number().int().min(1).max(65535).nullish(),
   /** Extra env for the agent container (egress allowlist, proxies, backend...). */
   env: z.record(z.string(), z.string()).default({}),
+}).superRefine((spec, ctx) => {
+  // RESERVED_ENV_POLICY (decided, #96): no undocumented operator override —
+  // a reserved key in caller env is a contract violation, refused at
+  // admission BEFORE any renderer runs.
+  for (const key of Object.keys(spec.env)) {
+    if (isReservedWoodpeckerEnvKey(key)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["env", key],
+        message: `env key ${key} is reserved by the agent launcher (token/one-workflow invariants) and cannot be set or overridden via bootstrap env`,
+      });
+    }
+  }
 });
 export type BootstrapSpec = z.infer<typeof BootstrapSpecSchema>;
 
@@ -109,7 +147,9 @@ function envAssignments(spec: BootstrapSpec): string[] {
     WOODPECKER_HOSTNAME: spec.agent_name,
     WOODPECKER_MAX_WORKFLOWS: "1",
     ECF_EGRESS_CLASS: spec.egress_class,
-    ...spec.env,
+    // reserved keys are dropped before the spread: the fixed token and
+    // one-workflow invariants win structurally even for unvalidated input
+    ...withoutReservedEnv(spec.env),
   };
   return Object.entries(env).map(([key, value]) => `-e ${key}=${shQuote(value)}`);
 }
@@ -132,7 +172,9 @@ export function renderUserData(spec: BootstrapSpec): string {
     WOODPECKER_MAX_WORKFLOWS: "1",
     WOODPECKER_BACKEND: "docker",
     ECF_EGRESS_CLASS: spec.egress_class,
-    ...spec.env,
+    // reserved keys are dropped before the spread: the fixed token and
+    // one-workflow invariants win structurally even for unvalidated input
+    ...withoutReservedEnv(spec.env),
   })
     .map(([k, v]) => (/^[A-Za-z0-9_.:@\/-]*$/.test(v) ? `${k}=${v}` : `${k}="${v.replace(/"/g, '\\"')}"`))
     .join("\n");

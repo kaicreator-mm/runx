@@ -6,7 +6,12 @@
  */
 import { beforeEach, describe, expect, it } from "vitest";
 import { signAgentToken, verifyAgentToken } from "@ecf/contracts";
-import { AgentLeaseInfoSchema, AcquireAgentLeaseRequestSchema } from "../src/woodpecker.ts";
+import {
+  AcquireAgentLeaseRequestSchema,
+  AgentLeaseInfoSchema,
+  renderElasticAgentUserData,
+  renderWoodpeckerPoolCommand,
+} from "../src/woodpecker.ts";
 import type { AcquireAgentLeaseRequest, BootstrapSpec } from "../src/woodpecker.ts";
 import { TEST_SECRET, makeHarness, makeNode, makeOffer, makeSpec } from "./fakes.ts";
 import type { Harness } from "./fakes.ts";
@@ -336,5 +341,75 @@ describe("Woodpecker endpoints", () => {
     expect(rel.statusCode).toBe(200);
     expect(h.jobs.get(job.job_id).state).toBe("Cancelled");
     expect(h.leases.get(leaseId).state).toBe("Released");
+  });
+});
+
+describe("reserved woodpecker env invariants (#96: #80/#86 disposition)", () => {
+  const RESERVED = ["WOODPECKER_AGENT_SECRET", "WOODPECKER_AGENT_TOKEN", "WOODPECKER_MAX_WORKFLOWS"] as const;
+
+  const baseSpec: BootstrapSpec = {
+    woodpecker_server: "https://wp.internal",
+    agent_token: "wp-token-abc",
+    agent_name: "wp-agent-1",
+    agent_image: "woodpeckerci/woodpecker-agent:v3.18.1",
+    agent_image_digest: DIGEST,
+    egress_class: "registries",
+    env: {},
+  };
+
+  it("ADMISSION rejects each reserved key in bootstrap env, naming the key", () => {
+    for (const key of RESERVED) {
+      const res = AcquireAgentLeaseRequestSchema.safeParse({
+        idempotency_key: "wp-window-1",
+        agent_name: "wp-agent-1",
+        cpu: 2,
+        memory_gib: 4,
+        max_seconds: 1800,
+        interruptible: true,
+        purpose: "woodpecker",
+        bootstrap: { ...baseSpec, env: { [key]: "attacker-value" } },
+      });
+      expect(res.success).toBe(false);
+      expect(res.success === false && JSON.stringify(res.error.issues)).toContain(key);
+      expect(res.success === false && res.error.issues.some((i) => i.message.includes("reserved"))).toBe(true);
+    }
+  });
+
+  it("the POOL command pins WOODPECKER_MAX_WORKFLOWS=1 explicitly", () => {
+    const cmd = renderWoodpeckerPoolCommand(baseSpec);
+    expect(cmd).toContain("-e WOODPECKER_MAX_WORKFLOWS=1");
+    expect(cmd).toContain("-e WOODPECKER_AGENT_SECRET='wp-token-abc'");
+    expect(cmd).not.toContain("WOODPECKER_AGENT_TOKEN");
+  });
+
+  it("renderers are structurally non-overridable even for UNVALIDATED input (#96 defense in depth)", () => {
+    const hostile = {
+      ...baseSpec,
+      env: {
+        WOODPECKER_AGENT_SECRET: "attacker-secret",
+        WOODPECKER_AGENT_TOKEN: "attacker-token",
+        WOODPECKER_MAX_WORKFLOWS: "99",
+        WOODPECKER_BACKEND: "sqlite",
+      },
+    } as BootstrapSpec; // deliberately bypassing schema admission
+    const pool = renderWoodpeckerPoolCommand(hostile);
+    // fixed values win; reserved keys never reach the container command
+    expect(pool).toContain("-e WOODPECKER_AGENT_SECRET='wp-token-abc'");
+    expect(pool.match(/WOODPECKER_AGENT_SECRET=[^ ]*/g)).toEqual(["WOODPECKER_AGENT_SECRET='wp-token-abc'"]);
+    expect(pool).toContain("-e WOODPECKER_MAX_WORKFLOWS=1");
+    expect(pool.match(/WOODPECKER_MAX_WORKFLOWS=[^ ]*/g)).toEqual(["WOODPECKER_MAX_WORKFLOWS=1"]);
+    expect(pool).not.toContain("attacker-secret");
+    expect(pool).not.toContain("attacker-token");
+    expect(pool).not.toContain("WOODPECKER_AGENT_TOKEN=");
+    // non-reserved caller env still passes through
+    expect(pool).toContain("-e WOODPECKER_BACKEND='sqlite'");
+
+    const ud = renderElasticAgentUserData(hostile, "lease-1");
+    expect(ud).toContain("WOODPECKER_AGENT_SECRET='wp-token-abc'");
+    expect(ud).toContain("WOODPECKER_MAX_WORKFLOWS='1'");
+    expect(ud).not.toContain("attacker-secret");
+    expect(ud).not.toContain("attacker-token");
+    expect(ud).not.toContain("WOODPECKER_AGENT_TOKEN=");
+    expect(ud).toContain("WOODPECKER_BACKEND='sqlite'");
   });
 });

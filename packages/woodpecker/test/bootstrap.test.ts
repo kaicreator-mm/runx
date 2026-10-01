@@ -4,7 +4,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { EcfError } from "@ecf/contracts";
-import { buildBootstrap, pinnedAgentImage, renderPoolCommand, renderUserData } from "../src/bootstrap.ts";
+import { BootstrapSpecSchema, buildBootstrap, pinnedAgentImage, renderPoolCommand, renderUserData } from "../src/bootstrap.ts";
+import type { BootstrapSpec } from "../src/bootstrap.ts";
 
 const DIGEST = "a".repeat(64);
 const IMAGE = `woodpeckerci/woodpecker-agent:v3.18.1@sha256:${DIGEST}`;
@@ -121,5 +122,65 @@ describe("renderPoolCommand (fixed-pool one-liner)", () => {
     expect(cmd).toContain("WOODPECKER_MAX_WORKFLOWS='1'");
     expect(cmd).toContain("ECF_EGRESS_CLASS='registries'");
     expect(cmd.trimEnd().endsWith(`'woodpeckerci/woodpecker-agent:v3.18.1@sha256:${DIGEST}'`)).toBe(true);
+  });
+});
+
+describe("reserved woodpecker env invariants (#96: #80/#86 disposition)", () => {
+  const RESERVED = ["WOODPECKER_AGENT_SECRET", "WOODPECKER_AGENT_TOKEN", "WOODPECKER_MAX_WORKFLOWS"] as const;
+
+  it("ADMISSION rejects each reserved key in spec env, naming the key", () => {
+    for (const key of RESERVED) {
+      const res = BootstrapSpecSchema.safeParse({
+        woodpecker_server: SERVER,
+        agent_token: "agent-token-xyz",
+        agent_name: "ecf-wp-deadbeef",
+        agent_image: "woodpeckerci/woodpecker-agent:v3.18.1",
+        agent_image_digest: `sha256:${DIGEST}`,
+        env: { [key]: "attacker-value" },
+      });
+      expect(res.success).toBe(false);
+      expect(res.success === false && JSON.stringify(res.error.issues)).toContain(key);
+      expect(res.success === false && res.error.issues.some((i) => i.message.includes("reserved"))).toBe(true);
+    }
+  });
+
+  it("buildBootstrap refuses a reserved key in caller env (fail-closed before rendering)", () => {
+    for (const key of RESERVED) {
+      expect(() =>
+        buildBootstrap({
+          woodpeckerServer: SERVER,
+          agentImage: IMAGE,
+          agentName: "ecf-wp-deadbeef",
+          token: "agent-token-xyz",
+          env: { [key]: "attacker-value" },
+        }),
+      ).toThrow(EcfError);
+    }
+  });
+
+  it("renderers are structurally non-overridable even for UNVALIDATED input (#96 defense in depth)", () => {
+    const hostile = {
+      woodpecker_server: SERVER,
+      agent_token: "agent-token-xyz",
+      agent_name: "ecf-wp-deadbeef",
+      agent_image: "woodpeckerci/woodpecker-agent:v3.18.1",
+      agent_image_digest: `sha256:${DIGEST}`,
+      egress_class: "registries",
+      env: {
+        WOODPECKER_AGENT_SECRET: "attacker-secret",
+        WOODPECKER_AGENT_TOKEN: "attacker-token",
+        WOODPECKER_MAX_WORKFLOWS: "99",
+        WOODPECKER_BACKEND: "docker",
+      },
+    } as BootstrapSpec; // deliberately bypassing schema admission
+    const ud = renderUserData(hostile);
+    expect(ud).toContain("WOODPECKER_AGENT_SECRET='agent-token-xyz'");
+    expect(ud.match(/WOODPECKER_AGENT_SECRET='[^']*'/g)).toEqual(["WOODPECKER_AGENT_SECRET='agent-token-xyz'"]);
+    expect(ud).toContain("WOODPECKER_MAX_WORKFLOWS='1'");
+    expect(ud.match(/WOODPECKER_MAX_WORKFLOWS='[^']*'/g)).toEqual(["WOODPECKER_MAX_WORKFLOWS='1'"]);
+    expect(ud).not.toContain("attacker-secret");
+    expect(ud).not.toContain("attacker-token");
+    expect(ud).not.toContain("WOODPECKER_AGENT_TOKEN=");
+    expect(ud).toContain("WOODPECKER_BACKEND='docker'");
   });
 });

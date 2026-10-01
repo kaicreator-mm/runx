@@ -45,6 +45,33 @@ import type { Store } from "./store/sqlite.ts";
 // Wire-shape mirrors (see packages/woodpecker/src/types.ts, bootstrap.ts)
 // ---------------------------------------------------------------------------
 
+/**
+ * Reserved Woodpecker agent env keys that caller-supplied bootstrap env may
+ * NEVER set or override (#80/#86 disposition, Issue #96): the per-lease token
+ * and the one-workflow invariant are owned by the launcher, not by whoever
+ * supplies BootstrapSpec.env. Admission rejects them fail-closed, and the
+ * renderers sanitize defensively on top so even an unvalidated literal input
+ * can never override the fixed values.
+ */
+export const RESERVED_WOODPECKER_ENV_KEYS = [
+  "WOODPECKER_AGENT_SECRET",
+  "WOODPECKER_AGENT_TOKEN",
+  "WOODPECKER_MAX_WORKFLOWS",
+] as const;
+
+export function isReservedWoodpeckerEnvKey(key: string): boolean {
+  return (RESERVED_WOODPECKER_ENV_KEYS as readonly string[]).includes(key);
+}
+
+/** Drop reserved keys from a caller env record (defense in depth). */
+function withoutReservedEnv(env: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(env)) {
+    if (!isReservedWoodpeckerEnvKey(k)) out[k] = v;
+  }
+  return out;
+}
+
 export const BootstrapSpecSchema = z.object({
   /** Woodpecker server URL the agent connects to (WOODPECKER_SERVER). */
   woodpecker_server: z.string().min(1),
@@ -57,6 +84,19 @@ export const BootstrapSpecSchema = z.object({
   agent_image_digest: OciDigestSchema,
   egress_class: EgressClassSchema.default(DEFAULT_EGRESS_CLASS),
   env: z.record(z.string(), z.string()).default({}),
+}).superRefine((spec, ctx) => {
+  // RESERVED_ENV_POLICY (decided, #96): no undocumented operator override —
+  // a reserved key in caller env is a contract violation, refused at
+  // admission BEFORE any renderer runs.
+  for (const key of Object.keys(spec.env)) {
+    if (isReservedWoodpeckerEnvKey(key)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["env", key],
+        message: `env key ${key} is reserved by the agent launcher (token/one-workflow invariants) and cannot be set or overridden via bootstrap env`,
+      });
+    }
+  }
 });
 export type BootstrapSpec = z.infer<typeof BootstrapSpecSchema>;
 
@@ -137,8 +177,12 @@ export function renderWoodpeckerPoolCommand(bp: BootstrapSpec): string {
     // token flag) — the only token env in 3.18.1.
     `-e WOODPECKER_AGENT_SECRET=${shQuote(bp.agent_token)}`,
     `-e WOODPECKER_HOSTNAME=${shQuote(bp.agent_name)}`,
+    // one lease = one agent = one workflow at a time (§21 M7) — the POOL
+    // path pins it explicitly, exactly like the elastic path and the
+    // woodpecker package's own renderer (#96).
+    "-e WOODPECKER_MAX_WORKFLOWS=1",
   ];
-  for (const [key, value] of Object.entries(bp.env)) {
+  for (const [key, value] of Object.entries(withoutReservedEnv(bp.env))) {
     parts.push(`-e ${key}=${shQuote(value)}`);
   }
   parts.push(shQuote(`${bp.agent_image}@${bp.agent_image_digest}`));
@@ -170,7 +214,9 @@ export function renderElasticAgentUserData(bp: BootstrapSpec, leaseId: string): 
     // no socket mount).
     WOODPECKER_BACKEND: "docker",
     ECF_EGRESS_CLASS: bp.egress_class,
-    ...bp.env,
+    // reserved keys are dropped before the spread, so the fixed token and
+    // one-workflow invariants win structurally even for unvalidated input
+    ...withoutReservedEnv(bp.env),
   };
   const envFlags = Object.entries(env).map(([k, v]) => `  -e ${k}=${shQuote(v)}`).join(" \\\n");
   // systemd EnvironmentFile: KEY=value per line; quote values that are not
