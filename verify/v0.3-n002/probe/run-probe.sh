@@ -97,11 +97,14 @@ start_squid() { # job — one scoped squid per proxy ENDPOINT on the egress host
        pip=\$(jq -r .addr.proxyEndpoints[\$i].ip /dist/$1/gate.json)
        pport=\$(jq -r .addr.proxyEndpoints[\$i].port /dist/$1/gate.json)
        ip addr add \"\$pip/32\" dev eth0 2>/dev/null || true
+       # instance state dirs MUST match the generated conf's cache_dir paths
+       # (mismatched swap dirs fail squid's startup verification) and live
+       # under the squid-owned spool/log roots.
        mkdir -p /var/spool/squid-$1-\$i /var/log/squid
        chown -R squid:squid /var/spool/squid-$1-\$i /var/log/squid 2>/dev/null || chown -R nobody:nogroup /var/spool/squid-$1-\$i /var/log/squid
        # instance wrapper: the generated policy config stays deterministic/pure;
        # per-instance runtime state (pidfile/spool/log) is added at deploy time.
-       printf 'include /dist/$1/%s\npid_filename /var/run/squid-$1-%s.pid\ncoredump_dir /var/spool/squid-$1-%s\ncache_log /var/log/squid-$1-%s-cache.log\n' \"\$conf\" \$i \$i \$i > /dist/$1/squid-instance-\$i.conf
+       printf 'include /dist/$1/%s\npid_filename /var/run/squid-$1-%s.pid\ncoredump_dir /var/spool/squid-$1-%s\ncache_log /var/log/squid/instance-$1-%s-cache.log\n' \"\$conf\" \$i \$i \$i > /dist/$1/squid-instance-\$i.conf
        squid -N -f /dist/$1/squid-instance-\$i.conf -z >/dev/null 2>&1 || true
        nohup squid -N -f /dist/$1/squid-instance-\$i.conf >>/var/log/squid-$1-\$i.out 2>&1 &
      done

@@ -364,13 +364,15 @@ function compileScenario(s: Scenario): Record<string, unknown> {
     writeText(s.job, "readback.json", `${JSON.stringify(gate.readbackRules, null, 2)}\n`);
     endpoints.forEach((ep, i) => {
       // REAL per-endpoint scoped squid config from the repo's deterministic
-      // generator (index 0 keeps the legacy squid.conf name).
+      // generator. Every per-endpoint path carries the index suffix so the
+      // deploy-time instance state dirs mkdir'ed by run-probe.sh match
+      // EXACTLY (a mismatched cache_dir fails squid's swap verification).
       const conf = generateSquidConf(policy, squidEndpoints(), {
         listenPort: `${ep.ip}:${ep.port}`,
-        cacheDir: `/var/spool/squid-${s.job}${i > 0 ? `-${i}` : ""}`,
+        cacheDir: `/var/spool/squid-${s.job}-${i}`,
         cacheSizeMb: 32,
         maxObjectSize: "64 MB",
-        accessLogPath: `/var/log/squid/${s.job}${i > 0 ? `-${i}` : ""}-access.log`,
+        accessLogPath: `/var/log/squid/${s.job}-${i}-access.log`,
       });
       writeText(s.job, i === 0 ? "squid.conf" : `squid-ep${i}.conf`, conf);
     });
