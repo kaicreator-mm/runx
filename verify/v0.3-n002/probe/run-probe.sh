@@ -225,7 +225,7 @@ w "mkdir -p /run/ecf /opt/failread /opt/failinsert /opt/failpart /opt/faildel
      printf '#!/bin/bash\nexit 1\n' > /opt/failread/nft; chmod +x /opt/failread/nft
      printf '#!/bin/bash\nfor a in \"\$@\"; do case \"\$a\" in insert) exit 1;; esac; done\nexec /usr/sbin/nft \"\$@\"\n' > /opt/failinsert/nft; chmod +x /opt/failinsert/nft
      printf '#!/bin/bash\ncase \" \$* \" in *\" dport 2322 \"*|*\" sport 2322 \"*) exit 1;; esac\nexec /usr/sbin/nft \"\$@\"\n' > /opt/failpart/nft; chmod +x /opt/failpart/nft
-     printf '#!/bin/bash\nif [ \"\$1\" = link ] && [ \"\$2\" = del ]; then case \"\$3\" in ecfvm) if [ -f /run/ecf/faildel-once ]; then rm -f /run/ecf/faildel-once; exit 1; fi;; ecfvn) exit 1;; esac; fi\nexec /usr/sbin/ip \"\$@\"\n' > /opt/faildel/ip; chmod +x /opt/faildel/ip
+     printf '#!/bin/bash\nif [ \"\$1\" = link ] && [ \"\$2\" = del ]; then case \"\$3\" in ecfvm) if [ -f /run/ecf/faildel-once ]; then rm -f /run/ecf/faildel-once; exit 1; fi;; ecfvn) exit 1;; esac; fi\nexec /sbin/ip \"\$@\"\n' > /opt/faildel/ip; chmod +x /opt/faildel/ip
      : > /run/ecf/faildel-once"
 # cardinality matrix jq program (shared into the worker via the dist volume)
 cat > "$DIST/mp-matrix.jq" <<'JQEOF'
@@ -712,7 +712,7 @@ wprobe p-instfail "http://registry.example-test/blob2m.bin" >/dev/null 2>&1
 sleep 3
 if_st=$(w "jq -r .status /run/ecf/bindings/p-instfail.json")
 if_cut=$(w "jq -r 'select(.job==\"p-instfail\") | .method' /run/ecf/enforcement-failures.jsonl 2>/dev/null | tail -1")
-if_ev=$(w "grep -c action-install-failure /run/ecf/enforcement-failures.jsonl 2>/dev/null" | tr -d '[:space:]')
+if_ev=$(w "grep -c 'p-instfail.*action-install-failure\\|action-install-failure.*p-instfail' /run/ecf/enforcement-failures.jsonl 2>/dev/null" | tr -d '[:space:]')
 if_traffic=$(wprobe p-instfail "http://registry.example-test/")
 ifaid=$(gate_action_id p-instfail)
 check N2-P09 "install_failure_fails_job_closed" "failed" "$if_st"

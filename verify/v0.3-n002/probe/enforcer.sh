@@ -524,11 +524,22 @@ cmd_verify() { # $1=job
 cmd_teardown() { # $1=job
   local job=$1
   local f=$RUN/active/$job.meta
+  local ns="" vh=""
   if [ -f "$f" ]; then
-    local ns vh; read -r ns vh _ <<< "$(cat "$f")"
+    read -r ns vh _ <<< "$(cat "$f")"
+    rm -f "$f" "$RUN/active/$job.pgid"
+  else
+    # the watchdog removes the meta after a VERIFIED cut while the namespace
+    # itself lives on — derive the addresses from the gate record so teardown
+    # still destroys them (a lingering namespace must never survive turnover)
+    local g=$DIST/$job/gate.json
+    if [ -f "$g" ]; then
+      ns=$(jqr '.addr.netns' "$g"); vh=$(jqr '.addr.vethHost' "$g")
+    fi
+  fi
+  if [ -n "$ns" ]; then
     ip netns del "$ns" 2>/dev/null || true
     ip link del "$vh" 2>/dev/null || true
-    rm -f "$f" "$RUN/active/$job.pgid"
   fi
   if [ -f "$RUN/bindings/$job.json" ]; then
     jq --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '.status="stale" | .staleAt=$t' "$RUN/bindings/$job.json" > "$RUN/bindings/$job.json.tmp"
