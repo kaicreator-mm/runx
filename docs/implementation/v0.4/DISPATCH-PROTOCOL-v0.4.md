@@ -10,6 +10,8 @@ Project-local operating procedure under ADS v4.0.0 `88aa35a6ac6ceec859c7c1d91148
 | Builder — routine (`LOCAL_BUILDER`) | zcode scheduled pull worker (GLM 5.3), `other:local-builder-01` | Polls (§3); bounded F1/F2 tasks that need no real Linux/BuildKit/cloud tuple |
 | Builder — hard / local-environment (`LOCAL_BUILDER`) | Codex on the operator's machine (WSL Ubuntu + docker, real cloud workers when authorized), `codex:runx-local-01` | Strong-preferred tasks and tasks whose acceptance needs a real local/platform tuple; started by the user with the pointer trigger, then follows §3 steps 3–7 |
 | Reviewer (`WEB_REVIEWER`) | ChatGPT Web, one fresh conversation per reviewer dispatch, `operator_kind: chatgpt-web`, `operator_id: chatgpt-web:runx-reviewer`, `session_ref` = the dispatch id | Exact-SHA concern review; never a Builder of the same task; never modifies code |
+| Builder — Web (`LOCAL_BUILDER` semantics, Web surface) | ChatGPT Web fresh conversation, `chatgpt-web:runx-builder` | Writes code/tests/L3 for tasks needing no local environment to implement; never claims gate results (§3b) |
+| Validator — local gates (`LOCAL_VALIDATOR`) | zcode CLI, `other:local-validator-01` | Runs pack gates on the Web Builder's exact commit; evidence-only commit (§3b) |
 | Analyst (`WEB_REVIEWER`, analysis dispatch) | ChatGPT Web, fresh conversation, `operator_id: chatgpt-web:runx-analyst` | Token-heavy read-only analysis requested by the Controller (decision drafts, JIT Execution Pack drafts on a `prep/v0.4-<TASK>` branch, Hidden-pack design for VAL001, closure drafts); advisory only — the Controller verifies, binds and decides |
 | Validator (`LOCAL_VALIDATOR` / `PLATFORM_VALIDATOR`) | Codex fresh session, `codex:runx-platform-validator-01` (VAL001: a separate fresh `codex:runx-validator-val001` context that built nothing in v0.4) | Exact-SHA real-tuple validation; never repairs source |
 
@@ -58,6 +60,16 @@ Trigger is pointer-only (ADS `ISSUE_FIRST_TASK_TRIGGER.md`), e.g. `完成 \`kaic
 5. Capability fallback (ADS `GITHUB_CAPABILITY_FALLBACK.md`): if the Web session cannot write to GitHub, output the complete comment in one code block; the user posts it unchanged on the PR. The Controller records `transport: user-relayed` when consuming it. Never claim a write that did not happen.
 
 Analysis dispatches follow the same steps with a free-form structured result comment on the Issue named in the dispatch; their output is advisory input to a Controller decision.
+
+## 3b. Web Builder + Local Validator (default for tasks that need no local environment to write code)
+
+Per pinned CHATGPT_WEB_ROLE (Web Builder + Local Validator + Web Reviewer is a first-class combination):
+
+1. **Web Builder** — ChatGPT Web, fresh conversation, `operator_kind: chatgpt-web`, `operator_id: chatgpt-web:runx-builder`, triggered by `执行 \`kaicreator-mm/runx\` Issue #N 的当前 READY builder dispatch。`. It claims, implements on the dispatch branch strictly per the bound Execution Pack (tests → contract → core → failure handling → L3), pushes code commit C, opens the PR, and posts `IMPLEMENTATION_READY` with `sha: C`, `next_state: validation-needed` (it cannot run local gates; it must not claim gate results).
+2. **Local Validator** — zcode CLI, `operator_id: other:local-validator-01`, `execution_profile: LOCAL_VALIDATOR`, dispatched by the Controller with `requested_head_sha: C`. It runs exactly the pack gates on C in a clean checkout, and may add ONLY an evidence commit E under `verify/v0.4-<task>/<run-id>/` (evidence binding convention). It never edits product source or tests: a failing gate is `VALIDATION_RESULT status: FAIL` with the failing command/exit/log, routed back to the Web Builder as a repair dispatch.
+3. **Web Reviewer** — a different fresh ChatGPT Web conversation (`chatgpt-web:runx-reviewer`) reviews head E (§3a). Builder and reviewer conversations must never be the same.
+
+Tasks whose implementation itself needs the local machine (real BuildKit/registry, Linux netns/nft, real storage/provider, browser) stay with zcode builders.
 
 ## 4. Controller loop
 
