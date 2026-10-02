@@ -156,6 +156,63 @@ CREATE TABLE IF NOT EXISTS allocations (
   CHECK (resource_kind IS NULL OR resource_kind IN ('fixed_pool','lease'))
 );
 
+-- RT003: durable OCI revision registry. Build operation currentness and READY
+-- publication are deliberately separate from legacy NodeImage/config rows.
+CREATE TABLE IF NOT EXISTS runtime_build_sources (
+  tenant      TEXT NOT NULL,
+  source_id   TEXT NOT NULL,
+  source_json TEXT NOT NULL,
+  created_at  TEXT NOT NULL,
+  PRIMARY KEY (tenant, source_id)
+);
+
+CREATE TABLE IF NOT EXISTS runtime_build_operations (
+  operation_id         TEXT PRIMARY KEY,
+  tenant               TEXT NOT NULL,
+  request_key          TEXT NOT NULL,
+  input_hash           TEXT NOT NULL,
+  operation_token      TEXT NOT NULL,
+  state                TEXT NOT NULL,
+  source_id            TEXT NOT NULL,
+  request_json         TEXT NOT NULL,
+  backend_result_json  TEXT,
+  error                TEXT,
+  private_evidence_ref TEXT,
+  created_at           TEXT NOT NULL,
+  updated_at           TEXT NOT NULL,
+  UNIQUE (tenant, request_key),
+  CHECK (state IN ('REQUESTED','BUILDING','VERIFYING','READY','FAILED','PUBLICATION_AMBIGUOUS'))
+);
+
+CREATE TABLE IF NOT EXISTS runtime_revisions (
+  revision_id     TEXT PRIMARY KEY,
+  tenant          TEXT NOT NULL,
+  state           TEXT NOT NULL,
+  source_kind     TEXT NOT NULL,
+  source_id       TEXT,
+  build_id        TEXT,
+  prebuilt_index  TEXT,
+  repository      TEXT NOT NULL,
+  manifest_digest TEXT NOT NULL,
+  platform        TEXT NOT NULL,
+  record_json     TEXT NOT NULL,
+  created_at      TEXT NOT NULL,
+  CHECK (state = 'READY'),
+  CHECK (source_kind IN ('dockerfile','prebuilt'))
+);
+
+CREATE TABLE IF NOT EXISTS runtime_consumer_references (
+  tenant        TEXT NOT NULL,
+  revision_id   TEXT NOT NULL,
+  consumer_kind TEXT NOT NULL,
+  consumer_id   TEXT NOT NULL,
+  certainty     TEXT NOT NULL DEFAULT 'retained',
+  created_at    TEXT NOT NULL,
+  PRIMARY KEY (tenant, revision_id, consumer_kind, consumer_id),
+  CHECK (consumer_kind IN ('job','environment')),
+  CHECK (certainty IN ('retained','uncertain'))
+);
+
 -- Woodpecker agent-lease extras (§14, §21 M7): lease = woodpecker AGENT, not
 -- a workflow. Links the lease to its pool launcher job / node and keeps the
 -- bootstrap spec (per-lease agent token — task-scoped credential, §16.3/P9).
@@ -254,6 +311,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_allocations_live_consumer
   ON allocations(consumer_kind, consumer_id, generation)
   WHERE state IN ('intent','live','releasing','ambiguous');
 CREATE INDEX IF NOT EXISTS idx_allocations_lease ON allocations(lease_id);
+-- RT003-K3: database authority for request-key idempotency/current input.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_runtime_build_operation_request
+  ON runtime_build_operations(tenant, request_key);
+CREATE INDEX IF NOT EXISTS idx_runtime_build_operation_state
+  ON runtime_build_operations(state);
+CREATE INDEX IF NOT EXISTS idx_runtime_revision_tenant_created
+  ON runtime_revisions(tenant, created_at, revision_id);
+CREATE INDEX IF NOT EXISTS idx_runtime_consumer_revision
+  ON runtime_consumer_references(tenant, revision_id);
 CREATE INDEX IF NOT EXISTS idx_breakglass_target ON breakglass_ssh(deployment, provider, lease_id, instance_id);
 CREATE INDEX IF NOT EXISTS idx_breakglass_state ON breakglass_ssh(state);
 -- D001 review P1-06: at most ONE nonterminal (live) break-glass operation per
@@ -282,6 +348,10 @@ export const TABLES = [
   "catalog",
   "assignments",
   "allocations",
+  "runtime_build_sources",
+  "runtime_build_operations",
+  "runtime_revisions",
+  "runtime_consumer_references",
   "woodpecker_leases",
   "node_image_revisions",
   "node_image_registry_state",
