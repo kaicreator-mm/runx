@@ -1,0 +1,13 @@
+host: MINGW64_NT-10.0-26200 3.6.10-710e5275.x86_64 (repo gates); real tuple on WSL Ubuntu
+os: Windows 11 Pro 10.0.26200 (repo gates host); WSL Ubuntu (real tuple)
+node: v26.8.1 (repo gates); v24.21.0 at /usr/local/bin (real tuple)
+pnpm: 10.15.1 (both)
+git: git version 2.55.0.windows.5 (repo gates host)
+core.autocrlf: true
+tested_sha (C): 3b1e05d9d380ff2a7b28b8ac5fb9f4645dcf11a5
+tree (C): 4f9624ffe5cfabd041d25f06922f9412f7e8051e
+branch: task/v0.4-RT002-dockerfile-build-adapter
+date: 2026-10-02T12:05:00Z
+dispatch: v0.4-RT002-B1 initial implementation
+outcome: repo gates exit 0 (01-05); real tuple 5/7 — RT002-P3 (buildx inspect label is 'BuildKit version:', not captured) and RT002-F1 (non-zero-exit classification read only the first 600 chars; decisive buildx ERROR line is at the tail) failed; both repaired in round 1 (run-20261002-02). Preserved as history per defect_routing.
+real_tuple: WSL Ubuntu; docker client/server 29.1.3; buildx 0.30.1; docker-container builder runx-rt002-builder created with --driver-opt network=host --config buildkitd [registry."127.0.0.1:5000"] http=true (06b); throwaway loopback registry:2 on 127.0.0.1:5000, no TLS, no auth (destroyed after run-20261002-03, proof in run-20261002-03/08-real-tuple-teardown.txt); Node 24 at /usr/local/bin (v24.21.0)

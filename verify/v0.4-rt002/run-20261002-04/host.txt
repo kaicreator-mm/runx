@@ -1,0 +1,35 @@
+host: MINGW64_NT-10.0-26200 3.6.10-710e5275.x86_64 (repo gates); WSL Ubuntu (unit run R5 + real tuple)
+os: Windows 11 Pro 10.0.26200 (repo gates host); WSL Ubuntu ext4 (unit run + real tuple, df -T recorded in 06)
+node: v26.8.1 (repo gates); v24.21.0 at /usr/local/bin (WSL unit run + real tuple)
+pnpm: 10.15.1 (all hosts)
+git: git version 2.55.0.windows.5 (repo gates host)
+core.autocrlf: true (repo gates host; known EOL-only packages/network snapshot side effect restored, never committed)
+tested_sha (C): a9ebf8cc7cc51731088cca7964ac2435ad867417
+tree (C): c186759264519acc14991d67eb76aa90c5e633f9
+branch: task/v0.4-RT002-dockerfile-build-adapter (PR #143)
+date: 2026-10-02T15:05:00Z
+dispatch: v0.4-RT002-B2 (review v0.4-RT002-R1 repairs R1-R6; history: run-20261002-01 on 3b1e05d, run-20261002-02 on ce116e0, run-20261002-03 on 72e208d under v0.4-RT002-B1)
+
+gates (Windows host, all at C):
+  01 pnpm install --frozen-lockfile -> exit 0
+  02 pnpm --filter @ecf/control-plane typecheck -> exit 0
+  03 pnpm exec vitest run --project @ecf/control-plane -> exit 0, 17 files passed + 1 skipped; 204 passed + 9 skipped (214). Skips: 2 host-symlink-gated RT002-N3 sub-cases (Windows host cannot create symlinks, EPERM — run on WSL instead, see 07) + 7 real-tuple tests (env-gated)
+  04 pnpm typecheck -> exit 0
+  05 pnpm test -> exit 0, 83 files passed + 1 skipped; 1104 passed + 9 skipped (1114). Binding-time baseline was 81 files / 1018 tests — counts are >= baseline with zero failures
+
+R5 (WSL unit run at C, WSL Ubuntu ext4, Node v24.21.0 at /usr/local/bin):
+  06 checkout C + pnpm install --frozen-lockfile -> exit 0; worktree clean at a9ebf8cc7cc51731088cca7964ac2435ad867417
+  07 pnpm exec vitest run --project @ecf/control-plane -> exit 0, 17 files passed + 1 skipped; 206 passed + 7 skipped (214). The two RT002-N3 symlink sub-cases (Dockerfile through an in-staging symlink rejected; in-staging symlink targets keep realpath inside staging) EXECUTE here — build-adapter.test.ts 32/32 pass; only the 7 env-gated real-tuple tests skip
+
+real tuple (WSL Ubuntu; docker client/server 29.1.3; buildx 0.30.1 github.com/docker/buildx 0.30.1 0.30.1-0ubuntu1; docker-container builder runx-rt002-builder network=host, BuildKit v0.33.1, image moby/buildkit:buildx-stable-1 sha256:cec9f139f45e93c5c69c60f8b07cfad9f43f4ef6b6a6cd917527fea5ff2e3dea; Node v24.21.0 at /usr/local/bin):
+  registries: throwaway loopback registry:2 on 127.0.0.1:5000 (anonymous, no TLS) and throwaway loopback registry:2 on 127.0.0.1:5001 (htpasswd Basic auth, no TLS), both image registry:2 sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373, created for this run and destroyed after it (10)
+  08a initial setup (superseded by 08b): created registries + credential + builder, but the builder was registered under the throwaway DOCKER_CONFIG so the operator docker config could not resolve it — first suite attempt failed 6/8 with typed BACKEND_UNREACHABLE (no builder found); no code change followed from this, the setup was corrected instead
+  08b corrected setup: docker login 127.0.0.1:5001 into the operator docker config ($HOME/.docker/config.json, plain auth field — the credential REFERENCE the adapter consumes) + builder recreated under the same operator config. Semantics recorded: buildx resolves BOTH registry credentials and builder instances from DOCKER_CONFIG, so the operator credential reference and the operator builder definition live in the same operator docker client configuration; the adapter passes it to the buildx child via the DOCKER_CONFIG environment variable (a path, never a value, never argv)
+  09 full real-tuple suite at C -> exit 0, 8/8 oracles pass: RT002-P3, RT002-P4, RT002-N6, RT002-N7, RT002-F1, RT002-F2, RT002-F3, RT002-P6 (record in real-tuple-record.json)
+  10 teardown: docker logout 127.0.0.1:5001 (auths {} afterwards), registries + builder removed, credential/htpasswd temp dirs removed, residue checks empty
+
+RT002-P6 provenance note: in the anonymous half (P6b) the backend resolved the operator's ambient loopback credential for the push itself (the same throwaway account; the adapter passed no DOCKER_CONFIG override and no Authorization header because its config referenced none). The anonymous INDEPENDENT VERIFICATION was denied by the registry (probe HTTP 401, manifest GET 401) and the outcome stayed PUBLICATION_AMBIGUOUS — the fail-closed property binds at the verification boundary on the real tuple; the strictly credential-free negative (no credential anywhere) is unit oracle RT002-P5(b) against the in-process Basic-auth test server. The with-reference half (P6a) is airtight: push used the referenced config via DOCKER_CONFIG and verification used the referenced credential's Authorization (probe HTTP 200, authenticated digest retrieval HTTP 200).
+
+credential hygiene: no credential value exists in any committed evidence file. Passwords were generated in-shell and never printed (only length); the 08a htpasswd transcript line carried the first throwaway bcrypt VERIFIER and is redacted in place (marked inline); the final verifier and both passwords were destroyed with the registries. Adapter per-request logs (logs/) show argv + probe + buildx output only; buildx "[auth] sharing credentials" progress lines carry no values; digests in logs are redacted 64-hex blobs by design (typed record fields bind digests losslessly).
+
+notes: logs/ holds the sanitized per-request adapter logs of this run's ten adapter executions in nine directories (directory names preserved; stored as .txt because the root .gitignore ignores *.log; referenced from real-tuple-record.json). Evidence binding convention: all gates above ran on code commit C = a9ebf8cc7cc51731088cca7964ac2435ad867417; this run directory is committed in the following evidence commit E whose delta from C is only verify/v0.4-rt002/**.

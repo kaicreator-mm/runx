@@ -1,0 +1,28 @@
+=== corrected setup: operator docker config = $HOME/.docker (registry auth + builder instances together) ===
+=== htpasswd registry already running; anonymous registry ensure ===
+runx-rt002-registry
+runx-rt002-registry-auth
+anonymous probe 5000: 200
+anonymous probe 5001: 401
+=== docker login 127.0.0.1:5001 into operator docker config (password via stdin, never printed) ===
+
+WARNING! Your credentials are stored unencrypted in '/home/cc/.docker/config.json'.
+Configure a credential helper to remove this warning. See
+https://docs.docker.com/go/credential-store/
+
+Login Succeeded
+config.json path: /home/cc/.docker/config.json
+auths keys: 127.0.0.1:5001 entry fields: auth
+authenticated probe 5001: 200
+=== builder recreate under operator docker config ===
+runx-rt002-builder
+Name:          runx-rt002-builder
+Driver:        docker-container
+Last Activity: 2026-10-02 14:56:29 +0000 UTC
+
+Nodes:
+Name:                  runx-rt002-builder0
+Endpoint:              unix:///var/run/docker.sock
+Driver Options:        network="host"
+Status:                running
+BuildKit daemon flags: --allow-insecure-entitlement=network.host

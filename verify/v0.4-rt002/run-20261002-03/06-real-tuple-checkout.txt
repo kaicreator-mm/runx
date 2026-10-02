@@ -1,0 +1,12 @@
+=== checkout identity (run-20261002-03) ===
+HEAD: 72e208df449d25d54b315fe4d752c63da1ca7912
+tree: ab2523882dff9036bdd9d8759b86c4d08fbe951e
+72e208df449d25d54b315fe4d752c63da1ca7912
+kaicreator-mm <bba287191@gmail.com>
+Fri Oct 2 21:24:59 2026 +0800
+fix(control-plane): RT002 repair round 2 (real-tuple run-20261002-02)
+worktree diff vs HEAD:
+(clean if empty)
+
+=== infra note ===
+registry:2 + docker-container builder runx-rt002-builder were created in round 1 (see run-20261002-01/06b) and reused unchanged for rounds 2-3 (same live tuple identity).
