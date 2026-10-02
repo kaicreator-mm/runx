@@ -3,19 +3,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { LaunchSpecSchema } from "@ecf/contracts";
+import type { AgentStatusEvent, AgentTokenPayload, HeartbeatRequest } from "@ecf/contracts";
 import { AllocationManager } from "../src/allocation.ts";
 import { defineConfig } from "../src/config.ts";
 import { LeaseManager } from "../src/leases.ts";
 import { PoolManager } from "../src/pool.ts";
 import { SqliteStore } from "../src/store/sqlite.ts";
-import { FakeLeaseEngine, TestClock, makeNode, makeOffer, makeSpec } from "./fakes.ts";
+import { FakeLeaseEngine, FakeOfferEngine, TestClock, makeHarness, makeNode, makeOffer, makeSpec } from "./fakes.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-function fixture(path: string, clock: TestClock, engine: FakeLeaseEngine) {
+function fixture(path: string, clock: TestClock, engine: FakeLeaseEngine, offerEngine: FakeOfferEngine) {
   const config = defineConfig({
     deployment: "alloc-restart-test",
     homeRegion: "cn-home",
@@ -42,7 +43,7 @@ function fixture(path: string, clock: TestClock, engine: FakeLeaseEngine) {
     heartbeatIntervalSeconds: config.heartbeatIntervalSeconds,
     stalenessMultiplier: config.poolStalenessMultiplier,
   });
-  const allocation = new AllocationManager({ store, leases, pool, clock: clock.fn });
+  const allocation = new AllocationManager({ store, leases, pool, offerEngine, config, clock: clock.fn });
   return { store, leases, pool, allocation };
 }
 
@@ -63,49 +64,126 @@ function launchFor(offer = makeOffer()) {
   });
 }
 
-describe("ALLOC001 restart/recovery", () => {
-  it("ALLOC001-F2/K4: reopening a live fixed-pool allocation does not double-count capacity", async () => {
-    const path = tempDb();
-    const clock = new TestClock();
-    const engine = new FakeLeaseEngine(clock);
-    let f = fixture(path, clock, engine);
-    f.pool.registerNode(makeNode({ node_id: "node-restart", cpu_total: 8, memory_gib_total: 16 }));
-    const requirement = makeSpec({ compute: { cpu: 2, memory_gib: 4 } }).compute;
-    const consumer = { envId: "env-restart", ownerId: "owner-restart", generation: 1 } as const;
-    const first = await f.allocation.acquireEnvironment({ consumer, requirement, effectKey: "fixed-restart" });
-    if (first.status !== "allocated") throw new Error("expected fixed allocation");
-    expect(f.pool.get("node-restart")?.cpu_allocated).toBe(2);
-    expect(f.pool.get("node-restart")?.memory_gib_allocated).toBe(4);
-    const allocationId = first.allocation.allocation_id;
-    f.store.close();
+function poolHeartbeat(nodeId: string, agentId: string, at: string): HeartbeatRequest {
+  return {
+    agent_id: agentId,
+    lease_id: nodeId,
+    epoch: 1,
+    role: "pool",
+    state: "idle",
+    running_job_id: null,
+    idle_since: null,
+    node_image_revision: null,
+    resources: null,
+    observed_at: at,
+    agent_version: "0.1.0",
+  };
+}
 
-    f = fixture(path, clock, engine);
-    expect(f.pool.get("node-restart")?.cpu_allocated).toBe(2);
-    expect(f.pool.get("node-restart")?.memory_gib_allocated).toBe(4);
-    const replay = await f.allocation.acquireEnvironment({ consumer, requirement, effectKey: "fixed-restart" });
-    expect(replay.status).toBe("allocated");
-    if (replay.status !== "allocated") throw new Error("expected replay allocation");
-    expect(replay.allocation.allocation_id).toBe(allocationId);
-    expect(f.pool.get("node-restart")?.cpu_allocated).toBe(2);
-    expect(f.store.listLiveAllocations("environment")).toHaveLength(1);
-    f.store.close();
+function jobStatus(jobId: string, nodeId: string, phase: AgentStatusEvent["phase"], at: string): AgentStatusEvent {
+  return {
+    job_id: jobId,
+    job_attempt: 1,
+    lease_id: nodeId,
+    epoch: 1,
+    phase,
+    exit_code: phase === "Completed" ? 0 : null,
+    message: null,
+    runtime_cache_hit: null,
+    at,
+  };
+}
+
+const consumer = {
+  consumer_kind: "environment",
+  env_id: "env-restart",
+  owner_id: "owner-restart",
+  generation: 1,
+} as const;
+
+describe("ALLOC001 restart/recovery", () => {
+  it("ALLOC001-F2/K4: restart keeps live Job + Environment pool usage exactly once and does not re-add released Job history", async () => {
+    const path = tempDb();
+    let h = makeHarness({ dbPath: path, allowOnDemandFallback: false });
+    h.pool.registerNode(makeNode({ node_id: "node-restart", cpu_total: 8, memory_gib_total: 16 }));
+
+    // Ordinary Job history: place one Job on the pool and finish it through the
+    // unchanged gateway terminal path so its 2cpu/4GiB usage is released.
+    const releasedJob = h.jobs.submit(makeSpec({
+      job: { idempotency_key: "released-before-restart" },
+      compute: { cpu: 2, memory_gib: 4 },
+    })).job;
+    expect((await h.scheduler.placeJob(releasedJob.job_id)).status).toBe("placed");
+    const token: AgentTokenPayload = { agent_id: "agent-restart", lease_id: "node-restart", epoch: 1 };
+    await h.gateway.heartbeat(poolHeartbeat("node-restart", "agent-restart", h.clock.now), token);
+    await h.gateway.statusEvent(jobStatus(releasedJob.job_id, "node-restart", "Preparing", h.clock.now), token);
+    await h.gateway.statusEvent(jobStatus(releasedJob.job_id, "node-restart", "Running", h.clock.now), token);
+    await h.gateway.statusEvent(jobStatus(releasedJob.job_id, "node-restart", "Collecting", h.clock.now), token);
+    await h.gateway.statusEvent(jobStatus(releasedJob.job_id, "node-restart", "Completed", h.clock.now), token);
+    expect(h.jobs.get(releasedJob.job_id).state).toBe("Completed");
+    expect(h.pool.get("node-restart")?.cpu_allocated).toBe(0);
+
+    // Keep one ordinary Job allocation live across restart.
+    const liveJob = h.jobs.submit(makeSpec({
+      job: { idempotency_key: "live-across-restart" },
+      compute: { cpu: 2, memory_gib: 4 },
+    })).job;
+    expect((await h.scheduler.placeJob(liveJob.job_id)).status).toBe("placed");
+    expect(h.jobs.get(liveJob.job_id).state).toBe("Acquiring");
+    expect(h.pool.get("node-restart")?.cpu_allocated).toBe(2);
+
+    // Add one live Environment reservation through the ALLOC001 authority.
+    const allocation = new AllocationManager({
+      store: h.store,
+      leases: h.leases,
+      pool: h.pool,
+      offerEngine: h.offerEngine,
+      config: h.config,
+      clock: h.clock.fn,
+    });
+    const requirement = makeSpec({ compute: { cpu: 2, memory_gib: 4 } }).compute;
+    const env = await allocation.acquireEnvironment({ consumer, requirement, effectKey: "fixed-restart" });
+    if (env.status !== "allocated") throw new Error("expected fixed allocation");
+    expect(env.allocation.resource_kind).toBe("fixed_pool");
+    expect(h.pool.get("node-restart")?.cpu_allocated).toBe(4);
+    expect(h.pool.get("node-restart")?.memory_gib_allocated).toBe(8);
+    const allocationId = env.allocation.allocation_id;
+    h.cp.close();
+
+    // Reopen the same durable control plane: 2cpu released Job history must not
+    // be re-added; only 2cpu live Job + 2cpu live Environment remain charged.
+    h = makeHarness({ dbPath: path, allowOnDemandFallback: false });
+    expect(h.jobs.get(releasedJob.job_id).state).toBe("Completed");
+    expect(h.jobs.get(liveJob.job_id).state).toBe("Acquiring");
+    expect(h.pool.get("node-restart")?.cpu_allocated).toBe(4);
+    expect(h.pool.get("node-restart")?.memory_gib_allocated).toBe(8);
+    expect(h.store.listLiveAllocations("environment")).toHaveLength(1);
+    expect(h.store.findLiveAllocation("environment", consumer.env_id, consumer.generation)?.allocation_id).toBe(allocationId);
+    h.cp.close();
   });
 
   it("ALLOC001-F1/K2: Acquiring lease is resumed with the same allocation/lease identity after restart", async () => {
     const path = tempDb();
     const clock = new TestClock();
     const engine = new FakeLeaseEngine(clock);
-    let f = fixture(path, clock, engine);
+    const offerEngine = new FakeOfferEngine();
     const offer = makeOffer({ vcpu: 4, memory_gib: 8 });
+    offerEngine.offers = [offer];
+    let f = fixture(path, clock, engine, offerEngine);
     const requirement = makeSpec({ compute: { cpu: 4, memory_gib: 8 } }).compute;
-    const consumer = { envId: "env-elastic", ownerId: "owner-elastic", generation: 1 } as const;
+    const elasticConsumer = {
+      consumer_kind: "environment",
+      env_id: "env-elastic",
+      owner_id: "owner-elastic",
+      generation: 1,
+    } as const;
 
     engine.acquireResults.push({ status: "retry_later", message: "response not committed" });
     const pending = await f.allocation.acquireEnvironment({
-      consumer,
+      consumer: elasticConsumer,
       requirement,
       effectKey: "elastic-restart",
-      elastic: { offers: [offer], launchSpecFor: () => launchFor(offer) },
+      elastic: { launchSpecFor: () => launchFor(offer) },
     });
     expect(pending.status).toBe("pending");
     if (pending.status !== "pending") throw new Error("expected pending allocation");
@@ -117,12 +195,12 @@ describe("ALLOC001 restart/recovery", () => {
     f.store.close();
 
     engine.acquireResults.push({ status: "already_exists", resource_id: "i-same-provider-resource" });
-    f = fixture(path, clock, engine);
+    f = fixture(path, clock, engine, offerEngine);
     const recovered = await f.allocation.acquireEnvironment({
-      consumer,
+      consumer: elasticConsumer,
       requirement,
       effectKey: "elastic-restart",
-      elastic: { offers: [offer], launchSpecFor: () => launchFor(offer) },
+      elastic: { launchSpecFor: () => launchFor(offer) },
     });
     expect(recovered.status).toBe("allocated");
     if (recovered.status !== "allocated") throw new Error("expected recovered allocation");
