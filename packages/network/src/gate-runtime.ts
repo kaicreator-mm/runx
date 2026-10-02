@@ -63,6 +63,12 @@ import {
   type JobGateTopology,
   type NetworkEnforcementBinding,
 } from "./job-gate.ts";
+import {
+  NetworkNamespaceTargetSchema,
+  targetEnterArgv,
+  verifyNamespaceTargetCurrent,
+  type NetworkNamespaceTarget,
+} from "./namespace-target.ts";
 
 // ---------------------------------------------------------------------------
 // Executor seam — the ONLY way this module touches the node
@@ -297,6 +303,17 @@ export class GateRuntime {
   private compiled: CompiledJobGate | null = null;
   private topology: JobGateTopology | null = null;
   private enforcer: EnforcerIdentity | null = null;
+  /**
+   * NET001 namespace discriminator: which namespace THIS gate lifecycle is
+   * installed into. `prepare` sets owned-netns (the gate creates/destroys the
+   * netns; argv sequences stay byte-identical to the pre-NET001 behavior);
+   * `prepareNamespaceTarget` sets holder-target (a pre-existing trusted holder
+   * namespace entered by pid; the gate never creates/deletes that namespace).
+   */
+  private nsEntry:
+    | { kind: "owned-netns"; name: string }
+    | { kind: "holder-target"; target: NetworkNamespaceTarget }
+    | null = null;
   private lastHeartbeatUptimeMs: number | null = null;
   private heartbeatWithdrawn = false;
   private appliedActions = new Set<string>();
@@ -323,6 +340,19 @@ export class GateRuntime {
     });
     if (r.code !== 0) return "STALE";
     return parseUptimeSecondsToMs(r.stdout) ?? "STALE";
+  }
+
+  /**
+   * argv that runs `cmd` inside THIS gate's namespace. On the legacy path this
+   * is exactly the pre-NET001 `["ip","netns","exec",<ns>,...]`; on the holder
+   * target path it is `["nsenter","-t",<pid>,"-n",...]` (same probes/readback,
+   * namespace selected by the recorded holder pid).
+   */
+  private inNsArgv(...cmd: string[]): string[] {
+    const e = this.nsEntry;
+    if (e?.kind === "holder-target") return targetEnterArgv(e.target, ...cmd);
+    const ns = e?.kind === "owned-netns" ? e.name : (this.compiled?.binding.netnsName ?? "");
+    return ["ip", "netns", "exec", ns, ...cmd];
   }
 
   /** Current heartbeat age in ms on the node monotonic clock, or "STALE". */
@@ -431,6 +461,7 @@ export class GateRuntime {
     const ns = binding.netnsName;
     const vh = binding.vethHost;
     const vj = binding.vethJob;
+    this.nsEntry = { kind: "owned-netns", name: ns };
 
     // ---- install (netns DARK first, ruleset, then veth) --------------------
     binding.status = "installing";
@@ -543,20 +574,228 @@ export class GateRuntime {
     };
   }
 
+  // -------------------------------------------------------------------------
+  // prepareNamespaceTarget (NET001): the same install → verify → admit
+  // pipeline, installed into a PRE-EXISTING trusted holder namespace (entered
+  // by pid) instead of a gate-owned named netns. The pure compile core
+  // (compileJobGate / verifyLiveRuleset / evaluateAdmission — K4) is reused
+  // unmodified; only the namespace-entry argv and the lifecycle boundaries
+  // differ (the holder namespace is never created or deleted by the gate).
+  //
+  // K1 legs enforced here: the recorded namespace identity is verified CURRENT
+  // (holder alive + inode equality) BEFORE any write, and again inside the
+  // ordered readiness gate (after install, before any workload process). The
+  // owner-match leg belongs to the runtime adapter (it owns the holder).
+  // DNS: no per-netns resolv.conf is written — the workload joins the holder's
+  // namespace and inherits the holder's resolver configuration.
+  // -------------------------------------------------------------------------
+
+  async prepareNamespaceTarget(
+    input: {
+      identity: JobGateIdentity;
+      spec: NetworkSpec;
+      intent: GateIntent | null;
+      target: NetworkNamespaceTarget;
+    },
+    hardCostCapability: { registered: boolean; capabilityId: string | null } = {
+      registered: false,
+      capabilityId: null,
+    },
+  ): Promise<AdmittedGate | GateRefusal> {
+    // ---- compile (pure; no resources yet) ---------------------------------
+    if (input.intent === null) {
+      return await this.refusal("REFUSED_NO_GATE_INTENT", "assignment carries no gate intent (spec.network + topology + enforcer identity) — refusing without any node resource");
+    }
+    let topology: JobGateTopology;
+    let enforcer: EnforcerIdentity;
+    try {
+      topology = JobGateTopologySchema.parse(input.intent.topology);
+      enforcer = EnforcerIdentitySchema.parse(input.intent.enforcer);
+    } catch (err) {
+      return await this.refusal("REFUSED_COMPILE_FAILED", `gate intent failed schema validation: ${msg(err)}`);
+    }
+    this.topology = topology;
+    this.enforcer = enforcer;
+
+    let target: NetworkNamespaceTarget;
+    try {
+      target = NetworkNamespaceTargetSchema.parse(input.target);
+    } catch (err) {
+      return await this.refusal("REFUSED_COMPILE_FAILED", `namespace target failed schema validation: ${msg(err)}`);
+    }
+
+    let policy;
+    try {
+      validateNetworkSpec(input.spec);
+      policy = compileEgressPolicy(input.spec);
+    } catch (err) {
+      return await this.refusal("REFUSED_COMPILE_FAILED", `network spec validation failed: ${msg(err)}`);
+    }
+
+    // ---- installer precondition BEFORE any resource (F1-X5 / F3 P1-5) -----
+    const pre = installPrecondition(policy, hardCostCapability);
+    if (!pre.ok) {
+      return await this.refusal("REFUSED_UNSUPPORTED_HARD_COST", pre.detail);
+    }
+
+    let gate: CompiledJobGate;
+    try {
+      gate = compileJobGate(
+        { identity: input.identity, spec: input.spec, policy, topology, enforcer },
+        this.now(),
+      );
+    } catch (err) {
+      return await this.refusal("REFUSED_COMPILE_FAILED", `gate compilation refused: ${msg(err)}`);
+    }
+    this.compiled = gate;
+    const binding = { ...gate.binding };
+    const vh = binding.vethHost;
+    const vj = binding.vethJob;
+    this.nsEntry = { kind: "holder-target", target };
+
+    // ---- K1 pre-write identity: the recorded namespace must be CURRENT ----
+    // (holder alive, inode equal) before ANY write into it. A stale target
+    // means the recorded holder is gone; writing could hit a foreign
+    // namespace after pid reuse.
+    const preCurrent = await verifyNamespaceTargetCurrent(this.executor, target, this.execTimeoutMs);
+    if (!preCurrent.ok) {
+      return await this.refusal(
+        "REFUSED_INSTALL_FAILED",
+        `namespace target not current before install (${preCurrent.reason}: ${preCurrent.detail}) — refusing to write into an in-doubt namespace`,
+      );
+    }
+
+    // ---- install (ruleset into the DARK target first, then veth) -----------
+    binding.status = "installing";
+    // 0) clear any leftover state for THIS gate identity (idempotent retry):
+    //    a leftover ecf_job table inside the target, a leftover host veth.
+    await this.executor.exec(targetEnterArgv(target, "nft", "delete", "table", "inet", "ecf_job"), {
+      timeoutMs: this.execTimeoutMs,
+    });
+    await this.executor.exec(["ip", "link", "del", vh], { timeoutMs: this.execTimeoutMs });
+
+    // 1) nft ruleset BEFORE any interface exists: an unverified namespace has
+    //    no path out at all (F3 install order). The holder is dark by
+    //    construction (created with no network); the compiled default-drop
+    //    posture lands before the first link.
+    const nft = await this.executor.exec(targetEnterArgv(target, "nft", "-f", "-"), {
+      timeoutMs: this.execTimeoutMs,
+      input: gate.ruleset,
+    });
+    if (nft.code !== 0) {
+      const cut = await this.failClose(`nft -f rejected the compiled gate: ${nft.stderr.trim()}`);
+      return await this.refusal("REFUSED_INSTALL_FAILED", `ruleset install rejected: ${nft.stderr.trim()}`, cut);
+    }
+
+    // 2) materialize connectivity: veth pair, job end moved BY PID, host
+    //    addressing, then addressing/route inside the target via nsenter.
+    //    No resolver config: the workload inherits the holder's resolver.
+    const gwCidr = `${binding.jobGateway}/30`;
+    const inNs = (...argv: string[]): string[] => targetEnterArgv(target, ...argv);
+    const steps: Array<{ argv: string[]; what: string }> = [
+      { argv: ["ip", "link", "add", vh, "type", "veth", "peer", "name", vj], what: "veth create" },
+      { argv: ["ip", "link", "set", vj, "netns", String(target.namespacePid)], what: "veth move" },
+      { argv: ["ip", "addr", "add", gwCidr, "dev", vh], what: "host address" },
+      { argv: ["ip", "link", "set", vh, "up"], what: "host link up" },
+      { argv: inNs("ip", "addr", "add", binding.jobAddrCidr, "dev", vj), what: "job address" },
+      { argv: inNs("ip", "link", "set", "lo", "up"), what: "job loopback up" },
+      { argv: inNs("ip", "link", "set", vj, "up"), what: "job link up" },
+      { argv: inNs("ip", "route", "add", "default", "via", binding.jobGateway), what: "default route" },
+    ];
+    for (const step of steps) {
+      const r = await this.executor.exec(step.argv, { timeoutMs: this.execTimeoutMs });
+      if (r.code !== 0) {
+        const cut = await this.failClose(`${step.what} failed: ${r.stderr.trim()}`);
+        return await this.refusal("REFUSED_INSTALL_FAILED", `${step.what} failed: ${r.stderr.trim()}`, cut);
+      }
+    }
+
+    // 3) heartbeat starts BEFORE verify: the readiness gate demands a current one.
+    await this.heartbeat();
+
+    // ---- verify (ordered readiness gate; namespace leg = target-current) ---
+    const checks = await this.verifyReadiness(gate);
+    const failed = checks.filter((c) => c.result === "FAIL");
+    if (failed.length > 0) {
+      binding.status = "unavailable";
+      const cut = await this.failClose(`readiness verification failed: ${failed.map((f) => f.id).join(",")}`);
+      return await this.refusal(
+        "REFUSED_VERIFY_FAILED",
+        `readiness failed: ${failed.map((f) => `${f.id} (${f.detail})`).join("; ")}`,
+        cut,
+        checks,
+      );
+    }
+    binding.status = "ready";
+
+    // ---- admit with FRESH live evidence at THIS boundary (P1-R2-1) ---------
+    const fresh = await this.freshLiveEvidence(gate);
+    const decision: AdmissionDecision = evaluateAdmission({
+      requested: {
+        egressClass: policy.egress_class,
+        maxExternalBytes: policy.max_external_bytes ?? null,
+        maxExternalCost: policy.max_external_cost ?? null,
+      },
+      identity: input.identity,
+      expected: {
+        policyRevision: gate.policyRevision,
+        enforcerId: enforcer.enforcerId,
+        enforcerRevision: enforcer.enforcerRevision,
+      },
+      binding,
+      live: {
+        rulesetVerified: fresh.rulesetVerified,
+        heartbeatAgeMs: fresh.heartbeatAgeMs,
+        heartbeatBudgetMs: enforcer.heartbeatTimeoutMs,
+      },
+      hardCostCapability,
+    });
+    if (decision.decision !== "ADMIT") {
+      const cut = await this.failClose(`admission ${decision.reason}: ${decision.detail}`);
+      return await this.refusal(decision.reason, decision.detail, cut, checks);
+    }
+
+    // ---- admitted ----------------------------------------------------------
+    return {
+      admitted: true,
+      policyRevision: gate.policyRevision,
+      binding,
+      processPrefix: targetEnterArgv(target),
+      monitorTick: () => this.monitorTick(gate),
+      heartbeat: () => this.heartbeat(),
+      failClose: (reason, detail) => this.failClose(detail ? `${reason}: ${detail}` : reason),
+      teardown: (reason) => this.teardown(reason),
+    };
+  }
+
   /** Ordered readiness gate — every check is an executor observation. */
   private async verifyReadiness(gate: CompiledJobGate): Promise<ReadinessCheck[]> {
     const binding = gate.binding;
-    const ns = binding.netnsName;
     const checks: ReadinessCheck[] = [];
-    const inNs = (...argv: string[]) => ["ip", "netns", "exec", ns, ...argv];
+    const inNs = (...argv: string[]): string[] => this.inNsArgv(...argv);
 
-    // netns-exists
-    const list = await this.executor.exec(["ip", "netns", "list"], { timeoutMs: this.execTimeoutMs });
-    checks.push({
-      id: "netns-exists",
-      result: list.code === 0 && new RegExp(`(^|\\s)${escapeRe(ns)}\\b`).test(list.stdout) ? "PASS" : "FAIL",
-      detail: list.code === 0 ? `ip netns list` : `ip netns list failed: ${list.stderr.trim()}`,
-    });
+    // namespace presence: legacy lists the owned netns; the holder target
+    // re-observes the namespace inode and demands equality with the recorded
+    // one (NET001-K1 inode leg — after install, before any workload process).
+    if (this.nsEntry?.kind === "holder-target") {
+      const target = this.nsEntry.target;
+      const cur = await verifyNamespaceTargetCurrent(this.executor, target, this.execTimeoutMs);
+      checks.push({
+        id: "namespace-target-current",
+        result: cur.ok ? "PASS" : "FAIL",
+        detail: cur.ok
+          ? `holder ${target.holderContainerId} namespace inode ${target.namespaceInode} re-observed equal`
+          : `${cur.reason}: ${cur.detail}`,
+      });
+    } else {
+      const ns = binding.netnsName;
+      const list = await this.executor.exec(["ip", "netns", "list"], { timeoutMs: this.execTimeoutMs });
+      checks.push({
+        id: "netns-exists",
+        result: list.code === 0 && new RegExp(`(^|\\s)${escapeRe(ns)}\\b`).test(list.stdout) ? "PASS" : "FAIL",
+        detail: list.code === 0 ? `ip netns list` : `ip netns list failed: ${list.stderr.trim()}`,
+      });
+    }
 
     // veth-materialized (job-side address + default route + host link)
     const addr = await this.executor.exec(inNs("ip", "addr", "show", "dev", binding.vethJob), { timeoutMs: this.execTimeoutMs });
@@ -576,7 +815,7 @@ export class GateRuntime {
 
     // ruleset-installed + revision-current: EXACT ordered readback (P1-2 +
     // P1-R2-1 incl. chain attachment), via the F3 verifier — unmodified.
-    const live = await this.readLiveRuleset(ns);
+    const live = await this.readLiveRuleset();
     if (live === null) {
       checks.push({ id: "ruleset-installed", result: "FAIL", detail: "nft -j list ruleset unreadable" });
       checks.push({ id: "revision-current", result: "FAIL", detail: "no live ruleset" });
@@ -672,15 +911,15 @@ export class GateRuntime {
 
   /** COMPULSORY fresh evidence for an admission boundary (never cached). */
   private async freshLiveEvidence(gate: CompiledJobGate): Promise<{ rulesetVerified: boolean; heartbeatAgeMs: number | "STALE" }> {
-    const live = await this.readLiveRuleset(gate.binding.netnsName);
+    const live = await this.readLiveRuleset();
     const rulesetVerified =
       live !== null &&
       verifyLiveRuleset({ policyRevision: gate.policyRevision, readbackRules: gate.readbackRules }, live).ok;
     return { rulesetVerified, heartbeatAgeMs: await this.heartbeatAgeMs() };
   }
 
-  private async readLiveRuleset(ns: string): Promise<unknown | null> {
-    const r = await this.executor.exec(["ip", "netns", "exec", ns, "nft", "-j", "list", "ruleset"], {
+  private async readLiveRuleset(): Promise<unknown | null> {
+    const r = await this.executor.exec(this.inNsArgv("nft", "-j", "list", "ruleset"), {
       timeoutMs: this.execTimeoutMs,
     });
     if (r.code !== 0) return null;
@@ -696,8 +935,7 @@ export class GateRuntime {
   // -------------------------------------------------------------------------
 
   private async monitorTick(gate: CompiledJobGate): Promise<GateMonitorOutcome> {
-    const ns = gate.binding.netnsName;
-    const live = await this.readLiveRuleset(ns);
+    const live = await this.readLiveRuleset();
     if (live === null) {
       // P1-4: a counter-read FAILURE fails the job closed — never a healthy skip.
       const cut = await this.failClose("monitor counter read failed");
@@ -733,7 +971,7 @@ export class GateRuntime {
     const rules = decision.action === "deny" ? gate.budget.denyRules : gate.budget.throttleRules;
     for (const rule of rules) {
       const insert = await this.executor.exec(
-        ["ip", "netns", "exec", ns, "nft", ...rule.text.split(/\s+/)],
+        this.inNsArgv("nft", ...rule.text.split(/\s+/)),
         { timeoutMs: this.execTimeoutMs },
       );
       if (insert.code !== 0) {
@@ -743,7 +981,7 @@ export class GateRuntime {
     }
     // VERIFY exact per-(endpoint, direction) presence == 1 (P1-R2-2) before
     // the actionId is durably marked applied.
-    const verify = await this.readLiveRuleset(ns);
+    const verify = await this.readLiveRuleset();
     if (verify === null) {
       const cut = await this.failClose("budget action verification read failed");
       return { kind: "failed-closed", detail: "post-action ruleset unreadable", cut };
@@ -785,10 +1023,18 @@ export class GateRuntime {
       }
     }
     // Darkness by policy: head-of-chain kill-switch in BOTH chains, VERIFIED live.
-    if (ns) {
-      await this.executor.exec(["ip", "netns", "exec", ns, "nft", ...KILL_SWITCH_RULE_OUTPUT.split(/\s+/)], { timeoutMs: this.execTimeoutMs });
-      await this.executor.exec(["ip", "netns", "exec", ns, "nft", ...KILL_SWITCH_RULE_INPUT.split(/\s+/)], { timeoutMs: this.execTimeoutMs });
-      const live = await this.readLiveRuleset(ns);
+    // NET001: on the holder-target path, never write into a namespace whose
+    // identity is in doubt (holder pid reuse must not turn THIS job's cut into
+    // collateral damage on another job's gate) — degrade honestly to the
+    // watchdog-backed last resort below.
+    const nsWritable =
+      ns !== undefined &&
+      (this.nsEntry?.kind !== "holder-target" ||
+        (await verifyNamespaceTargetCurrent(this.executor, this.nsEntry.target, this.execTimeoutMs)).ok);
+    if (nsWritable) {
+      await this.executor.exec(this.inNsArgv("nft", ...KILL_SWITCH_RULE_OUTPUT.split(/\s+/)), { timeoutMs: this.execTimeoutMs });
+      await this.executor.exec(this.inNsArgv("nft", ...KILL_SWITCH_RULE_INPUT.split(/\s+/)), { timeoutMs: this.execTimeoutMs });
+      const live = await this.readLiveRuleset();
       if (live !== null && killSwitchVerified(live)) {
         this.markBindingFailed();
         return {
@@ -820,8 +1066,35 @@ export class GateRuntime {
    * packet-dark cut the gate namespace itself is destroyed and its absence
    * VERIFIED (mirror of the F3 enforcer's non-ready install teardown — no
    * partial network path and no orphan dark namespaces, F1-X1).
+   *
+   * NET001 holder-target: the namespace belongs to the runtime adapter and is
+   * NEVER deleted here. The gate removes only its own state — the
+   * `inet ecf_job` table, verified absent — and only while the recorded
+   * namespace identity still verifies (an in-doubt namespace is never touched:
+   * flushing could destroy ANOTHER job's gate after holder pid reuse).
    */
   private async destroyRefusedGate(): Promise<void> {
+    if (this.nsEntry?.kind === "holder-target") {
+      const target = this.nsEntry.target;
+      const cur = await verifyNamespaceTargetCurrent(this.executor, target, this.execTimeoutMs);
+      if (!cur.ok) {
+        this.warn(
+          `refused holder-target gate: namespace identity in doubt (${cur.reason}: ${cur.detail}); table flush skipped, heartbeat withdrawn for watchdog`,
+        );
+        await this.withdrawHeartbeat();
+        return;
+      }
+      for (let i = 0; i < this.deleteAttempts; i++) {
+        await this.executor.exec(targetEnterArgv(target, "nft", "delete", "table", "inet", "ecf_job"), {
+          timeoutMs: this.execTimeoutMs,
+        });
+        const live = await this.readLiveRuleset();
+        if (live !== null && !ecfJobTablePresent(live)) return;
+      }
+      this.warn(`refused holder-target gate table inet ecf_job could not be removed; heartbeat withdrawn for watchdog`);
+      await this.withdrawHeartbeat();
+      return;
+    }
     const ns = this.compiled?.binding.netnsName;
     if (!ns) return;
     for (let i = 0; i < this.deleteAttempts; i++) {
@@ -844,6 +1117,9 @@ export class GateRuntime {
       this.tornDown = { method: "deleted", verified: true, reason };
       return this.tornDown;
     }
+    if (this.nsEntry?.kind === "holder-target") {
+      return await this.teardownNamespaceTarget(reason, gate, this.nsEntry.target);
+    }
     const ns = gate.binding.netnsName;
     const vh = gate.binding.vethHost;
     let attempts = 0;
@@ -863,11 +1139,83 @@ export class GateRuntime {
     // Namespace refuses to die: verified kill-switch block, honestly reported.
     await this.executor.exec(["ip", "netns", "exec", ns, "nft", ...KILL_SWITCH_RULE_OUTPUT.split(/\s+/)], { timeoutMs: this.execTimeoutMs });
     await this.executor.exec(["ip", "netns", "exec", ns, "nft", ...KILL_SWITCH_RULE_INPUT.split(/\s+/)], { timeoutMs: this.execTimeoutMs });
-    const live = await this.readLiveRuleset(ns);
+    const live = await this.readLiveRuleset();
     if (live !== null && killSwitchVerified(live)) {
       gate.binding = { ...gate.binding, status: "failed" };
       this.tornDown = { method: "blocked", verified: true, reason };
       return this.tornDown;
+    }
+    await this.withdrawHeartbeat();
+    gate.binding = { ...gate.binding, status: "failed" };
+    this.tornDown = { method: "failed", verified: false, reason };
+    return this.tornDown;
+  }
+
+  /**
+   * NET001 holder-target teardown (K3): the gate's own state is destroyed and
+   * its absence VERIFIED — the host veth end AND the `inet ecf_job` table
+   * inside the recorded holder namespace. The holder namespace itself is the
+   * runtime adapter's lifecycle and is NEVER deleted here.
+   *
+   * Order matters: the veth is cut first, because while a link exists the
+   * ruleset must stay in place (deleting the table first would open an
+   * unfiltered path if the veth delete then failed). The honesty ladder
+   * mirrors the legacy path: unverifiable deletion → verified kill-switch
+   * block → heartbeat withdrawal for the independent watchdog. Idempotent via
+   * the shared tornDown cache. The kill-switch and table deletes are only ever
+   * written into a namespace whose recorded identity still verifies — after
+   * holder pid reuse the recorded state is gone with the dead namespace and
+   * the live one belongs to someone else.
+   */
+  private async teardownNamespaceTarget(
+    reason: string,
+    gate: CompiledJobGate,
+    target: NetworkNamespaceTarget,
+  ): Promise<TeardownResult> {
+    const vh = gate.binding.vethHost;
+    const cur = await verifyNamespaceTargetCurrent(this.executor, target, this.execTimeoutMs);
+    // 1) veth cut, verified absent.
+    let vethGone = false;
+    for (let attempts = 0; attempts < this.deleteAttempts; attempts++) {
+      await this.executor.exec(["ip", "link", "del", vh], { timeoutMs: this.execTimeoutMs });
+      const hostLink = await this.executor.exec(["ip", "link", "show", vh], { timeoutMs: this.execTimeoutMs });
+      vethGone = hostLink.code !== 0;
+      if (vethGone) break;
+    }
+    if (vethGone) {
+      if (!cur.ok) {
+        // The recorded holder is gone (or its pid reused): the recorded
+        // namespace died with its holder process, taking the veth peer and the
+        // ecf_job table with it — and the namespace now at that pid, if any,
+        // belongs to someone else and is never touched. Absence stands
+        // verified by the holder's death plus the veth cut above.
+        gate.binding = { ...gate.binding, status: "stale" };
+        this.tornDown = { method: "deleted", verified: true, reason };
+        return this.tornDown;
+      }
+      // 2) namespace dark (no link): remove the gate's table, verified absent.
+      for (let i = 0; i < this.deleteAttempts; i++) {
+        await this.executor.exec(targetEnterArgv(target, "nft", "delete", "table", "inet", "ecf_job"), {
+          timeoutMs: this.execTimeoutMs,
+        });
+        const live = await this.readLiveRuleset();
+        if (live !== null && !ecfJobTablePresent(live)) {
+          gate.binding = { ...gate.binding, status: "stale" };
+          this.tornDown = { method: "deleted", verified: true, reason };
+          return this.tornDown;
+        }
+      }
+    }
+    // 3) verified kill-switch block (see the identity rule in the doc comment).
+    if (cur.ok) {
+      await this.executor.exec(targetEnterArgv(target, "nft", ...KILL_SWITCH_RULE_OUTPUT.split(/\s+/)), { timeoutMs: this.execTimeoutMs });
+      await this.executor.exec(targetEnterArgv(target, "nft", ...KILL_SWITCH_RULE_INPUT.split(/\s+/)), { timeoutMs: this.execTimeoutMs });
+      const live = await this.readLiveRuleset();
+      if (live !== null && killSwitchVerified(live)) {
+        gate.binding = { ...gate.binding, status: "failed" };
+        this.tornDown = { method: "blocked", verified: true, reason };
+        return this.tornDown;
+      }
     }
     await this.withdrawHeartbeat();
     gate.binding = { ...gate.binding, status: "failed" };
@@ -945,6 +1293,21 @@ export function killSwitchVerified(liveJson: unknown): boolean {
     if (r.chain === "input") input = true;
   }
   return output && input;
+}
+
+/**
+ * NET001: is the gate's `inet ecf_job` table present in a live ruleset
+ * readback? The holder-target teardown/refusal legs verify absence with this
+ * (an unreadable ruleset is never a verified absence — callers treat a null
+ * read as unknown).
+ */
+export function ecfJobTablePresent(liveJson: unknown): boolean {
+  const root = liveJson as { nftables?: Array<Record<string, unknown>> };
+  for (const item of root?.nftables ?? []) {
+    const t = item.table as { family?: unknown; name?: unknown } | undefined;
+    if (t?.family === "inet" && t?.name === "ecf_job") return true;
+  }
+  return false;
 }
 
 function escapeRe(s: string): string {

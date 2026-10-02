@@ -24,11 +24,21 @@ import {
   type NetworkEnforcementBinding,
 } from "./job-gate.ts";
 import { killSwitchVerified, type GateExecutor, type GateExecOptions } from "./gate-runtime.ts";
+import { targetEnterArgv, type NetworkNamespaceTarget } from "./namespace-target.ts";
 
 export interface WatchdogJobRef {
   jobId: string;
   netnsName: string;
   vethHost: string;
+  /**
+   * NET001: when set, the job's namespace is entered BY PID
+   * (`nsenter -t <pid> -n`) instead of by name — the holder-target gate shape,
+   * where the namespace is a trusted holder container's and has no netns name.
+   * The watchdog stays fail-closed by design: on a stale heartbeat it cuts via
+   * the recorded pid without re-validating holder identity (a cut into a
+   * reused-pid namespace errs dark, never open).
+   */
+  netnsPid?: number;
 }
 
 export interface WatchdogCut {
@@ -67,6 +77,12 @@ export interface WatchdogDeps {
 const KILL_SWITCH_OUTPUT = `insert rule inet ecf_job output counter drop comment "${NFT_COMMENT.killSwitch}"`;
 const KILL_SWITCH_INPUT = `insert rule inet ecf_job input counter drop comment "${NFT_COMMENT.killSwitch}"`;
 
+/** Namespace-entry argv for a job ref: by pid when netnsPid is set (NET001), else by name (byte-identical legacy). */
+function nsArgv(job: WatchdogJobRef, ...cmd: string[]): string[] {
+  if (job.netnsPid !== undefined) return targetEnterArgv({ namespacePid: job.netnsPid }, ...cmd);
+  return ["ip", "netns", "exec", job.netnsName, ...cmd];
+}
+
 /** Cut ONE job dark, VERIFIED. Mirrors the F3 watchdog __cut_job semantics. */
 export async function watchdogCutJob(
   deps: Pick<WatchdogDeps, "executor" | "deleteAttempts" | "execTimeoutMs" | "nowMs">,
@@ -88,9 +104,9 @@ export async function watchdogCutJob(
     }
   }
   if (method === "failed") {
-    await deps.executor.exec(["ip", "netns", "exec", job.netnsName, "nft", ...KILL_SWITCH_OUTPUT.split(/\s+/)], execOpts);
-    await deps.executor.exec(["ip", "netns", "exec", job.netnsName, "nft", ...KILL_SWITCH_INPUT.split(/\s+/)], execOpts);
-    const r = await deps.executor.exec(["ip", "netns", "exec", job.netnsName, "nft", "-j", "list", "ruleset"], execOpts);
+    await deps.executor.exec(nsArgv(job, "nft", ...KILL_SWITCH_OUTPUT.split(/\s+/)), execOpts);
+    await deps.executor.exec(nsArgv(job, "nft", ...KILL_SWITCH_INPUT.split(/\s+/)), execOpts);
+    const r = await deps.executor.exec(nsArgv(job, "nft", "-j", "list", "ruleset"), execOpts);
     if (r.code === 0) {
       try {
         if (killSwitchVerified(JSON.parse(r.stdout) as unknown)) method = "blocked";
@@ -165,4 +181,21 @@ export function watchdogJobsFromBindings(bindings: ReadonlyArray<NetworkEnforcem
   return bindings
     .filter((b) => b.status === "ready" || b.status === "installing")
     .map((b) => ({ jobId: b.jobId, netnsName: b.netnsName, vethHost: b.vethHost }));
+}
+
+/**
+ * NET001: build the watchdog ref for a holder-target gate — the binding's
+ * compiled identity (jobId/netnsName/vethHost for ledger continuity with the
+ * legacy shape) plus the recorded holder namespace pid for nsenter cuts.
+ */
+export function watchdogJobRefForTarget(
+  binding: NetworkEnforcementBinding,
+  target: NetworkNamespaceTarget,
+): WatchdogJobRef {
+  return {
+    jobId: binding.jobId,
+    netnsName: binding.netnsName,
+    vethHost: binding.vethHost,
+    netnsPid: target.namespacePid,
+  };
 }

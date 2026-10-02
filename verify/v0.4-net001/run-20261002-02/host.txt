@@ -1,0 +1,41 @@
+== uname ==
+Linux Nilar 6.18.40.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Fri Jul 31 22:12:15 UTC 2026 x86_64 GNU/Linux
+== wsl networking-mode (wslinfo) ==
+mirrored
+== .wslconfig (Windows side, relevant lines) ==
+networkingMode=mirrored
+dnsTunneling=true
+autoProxy=true
+hostAddressLoopback=true
+== node at /usr/local/bin ==
+-rwxr-xr-x 1 1001 1001 126595440 Sep  8 07:56 /usr/local/bin/node
+v24.21.0
+== pnpm at /usr/local/bin ==
+lrwxrwxrwx 1 root root 37 Sep 20 11:56 /usr/local/bin/pnpm -> ../lib/node_modules/pnpm/bin/pnpm.cjs
+10.15.1
+== docker ==
+client 29.1.3 server 29.1.3
+== nft ==
+nftables v1.1.6 (Commodore Bullmoose #7)
+== iproute2 ==
+ip utility, iproute2-6.19.0, libbpf 1.6.3
+== dig/nsenter/readlink ==
+/usr/bin/dig
+/usr/bin/nsenter
+/usr/bin/readlink
+== repo ==
+tested_sha=ad3a9b68a1ae32822b837463522e1e92dbcb7a99
+checked_out_sha=3e7d04bfe4b93d7872d22dc823c53ba7ea66a0f3
+branch=task/v0.4-NET001-gated-oci-runtime
+content_identity_note: diff tested_sha..checked_out_sha touches only verify/ evidence (list below)
+verify/v0.4-net001/run-20261002-01/01-pnpm-install.txt
+verify/v0.4-net001/run-20261002-01/02-network-typecheck.txt
+verify/v0.4-net001/run-20261002-01/03-node-agent-typecheck.txt
+verify/v0.4-net001/run-20261002-01/04-workspace-typecheck.txt
+verify/v0.4-net001/run-20261002-01/05-pnpm-test.txt
+verify/v0.4-net001/run-20261002-01/06-wsl-pnpm-install.txt
+verify/v0.4-net001/run-20261002-01/07-wsl-vitest-net001-suites.txt
+verify/v0.4-net001/run-20261002-01/SHA256SUMS
+verify/v0.4-net001/run-20261002-01/host.txt
+== git status --porcelain (must be empty apart from this run's verify/ dir) ==
+?? verify/v0.4-net001/run-20261002-02/
