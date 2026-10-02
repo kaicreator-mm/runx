@@ -4,9 +4,9 @@
 
 ## A. Draft/binding integrity
 
-- [ ] Remains `WAITING_DEPENDENCY` while CHK001 #114 / PR #141 is unmerged.
+- [x] Dependency complete: CHK001@855850e13cabdb495f1c6a4413bc6c6698ceb2d0 merged before builder dispatch.
 - [ ] `prep/v0.4-API001` is never treated as implementation branch.
-- [ ] Before Builder dispatch Controller replaces every `<BIND_AT_CHK001_MERGE>` placeholder and `manifest_sha: PENDING`.
+- [x] Controller replaced every `<BIND_AT_CHK001_MERGE>` placeholder at binding and `manifest_sha` in the bound-state reconciliation.
 - [ ] Final `base_sha`, `base_tree`, CHK001 completion identity and task branch match current JIT base.
 - [ ] RT001/ENV001 identities remain exact/current.
 - [ ] Six required core artifact names occur exactly once; optional `LOCAL_AGENT_PROMPT.md` is present.
