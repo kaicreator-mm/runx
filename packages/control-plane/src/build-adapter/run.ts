@@ -138,6 +138,9 @@ export interface BuildPublicationAmbiguous {
   kind: "PUBLICATION_AMBIGUOUS";
   /** What was observed (sanitized); ambiguity is sticky (RT002-K5). */
   observed: string;
+  /** Backend-reported manifest digest when known — a typed field, never
+   *  routed through the free-text sanitizer (which redacts 64-hex blobs). */
+  reported_digest: ManifestDigest | null;
   log_ref: string | null;
 }
 
@@ -168,8 +171,17 @@ function failed(
   return { kind: "FAILED", error_class: errorClass, message: sanitizeErrorText(message), log_ref: logRef };
 }
 
-function ambiguous(observed: string, logRef: string | null = null): BuildPublicationAmbiguous {
-  return { kind: "PUBLICATION_AMBIGUOUS", observed: sanitizeErrorText(observed, 600), log_ref: logRef };
+function ambiguous(
+  observed: string,
+  logRef: string | null = null,
+  reportedDigest: ManifestDigest | null = null,
+): BuildPublicationAmbiguous {
+  return {
+    kind: "PUBLICATION_AMBIGUOUS",
+    observed: sanitizeErrorText(observed, 600),
+    reported_digest: reportedDigest,
+    log_ref: logRef,
+  };
 }
 
 async function writeSanitizedLog(config: BuildAdapterConfig, requestId: string, redacted: string): Promise<string> {
@@ -318,6 +330,7 @@ export async function executeBuild(
             verification.reason ?? "unknown"
           }`,
           logRef,
+          metadata.digest,
         );
       }
 
