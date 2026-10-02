@@ -19,7 +19,6 @@ import {
   OciGatedRuntime,
   buildWorkloadArgv,
   isDigestPinnedImageRef,
-  ociGatedContainerNames,
   ownerLabels,
   type HolderTargetGateRuntime,
   type OciGatedPrepared,
@@ -441,12 +440,11 @@ describe("holder image immutability (R1-AC7/AC8)", () => {
 });
 
 describe("createHolder", () => {
-  it("dark by construction, records docker-returned immutable ID, and performs no destructive pre-clean", async () => {
+  it("dark by construction, records docker-returned immutable ID, and performs no destructive/name-inspect pre-clean", async () => {
     const docker = new FakeDocker();
     const adapter = makeAdapter(docker, new FakeGateRuntime());
     const holder = await adapter.createHolder({ ...OWNER }, { resolverIps: ["172.28.0.3"] });
-    expect(docker.log[0]).toEqual(["docker", "inspect", "ecfn1h-job-1"]); // read-only collision probe
-    expect(docker.log[1]).toEqual([
+    expect(docker.log[0]).toEqual([
       "docker", "run", "-d", "--name", "ecfn1h-job-1", "--network", "none",
       "--dns", "172.28.0.3",
       "--label", "ecf.net001.epoch=2",
@@ -460,17 +458,19 @@ describe("createHolder", () => {
     expect(holder.target.holderContainerId).toBe(holder.holderId);
     expect(holder.holderId).toMatch(/^cid-ecfn1h-job-1-/);
     expect(docker.log.some((c) => c[1] === "rm")).toBe(false);
+    expect(docker.log.some((c) => c[1] === "inspect" && c.at(-1) === holder.holderName)).toBe(false);
     expect(holder.target.namespacePid).toBeGreaterThan(0);
     expect(holder.target.namespaceInode).toBe(4026530000 + holder.target.namespacePid);
     expect(holder.target.owner).toEqual(OWNER);
   });
 
-  it("name collision is a typed refusal and the foreign container is never removed", async () => {
+  it("name collision is a typed refusal and the foreign container is never inspected by name or removed", async () => {
     const docker = new FakeDocker();
     const foreignId = docker.seedContainer("ecfn1h-job-1", { "foreign.owner": "x" });
     const adapter = makeAdapter(docker, new FakeGateRuntime());
     await expect(adapter.createHolder({ ...OWNER })).rejects.toThrow(/REFUSED_GATED_OCI_NAME_COLLISION/);
     expect(docker.log.filter((c) => c[1] === "rm")).toEqual([]);
+    expect(docker.log.filter((c) => c[1] === "inspect")).toEqual([]);
     expect(docker.containers.get("ecfn1h-job-1")?.Id).toBe(foreignId);
   });
 
@@ -618,6 +618,24 @@ describe("launch (N12-unit)", () => {
     expect(prepared.workloadContainerId).toBeNull();
     expect(docker.log.filter((c) => c[1] === "create")).toEqual([]);
   });
+
+  it("workload name collision is typed and never removes/inspects the foreign container by name", async () => {
+    const docker = new FakeDocker();
+    docker.seedImage(IMAGE_REF);
+    const adapter = makeAdapter(docker, new FakeGateRuntime());
+    const prepared = await adapter.prepare(prepareRequest());
+    const foreignId = docker.seedContainer(prepared.workloadName, { "foreign.owner": "x" });
+    const before = docker.log.length;
+    await expect(
+      adapter.launch(prepared, {
+        command: ["true"], env: {}, timeoutSeconds: 5, onStdout: () => {}, onStderr: () => {},
+      }),
+    ).rejects.toThrow(/REFUSED_GATED_OCI_NAME_COLLISION/);
+    expect(prepared.workloadContainerId).toBeNull();
+    expect(docker.containers.get(prepared.workloadName)?.Id).toBe(foreignId);
+    expect(docker.log.slice(before).filter((c) => c[1] === "rm")).toEqual([]);
+    expect(docker.log.slice(before).some((c) => c[1] === "inspect" && c.at(-1) === prepared.workloadName)).toBe(false);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -656,7 +674,7 @@ describe("launch + teardown lifecycle (immutable-id, fence-verified)", () => {
     }));
     expect(stdout.join("")).toBe("hello\n");
     expect(result).toMatchObject({ exitCode: 0, timedOut: false });
-    expect(docker.log.some((c) => c[1] === "inspect" && c.at(-1) === prepared.workloadName && c.includes("--format"))).toBe(false);
+    expect(docker.log.some((c) => c[1] === "inspect" && c.at(-1) === prepared.workloadName)).toBe(false);
   });
 
   it("timeout verifies full fence then kills immutable ID, never reusable name", async () => {
@@ -776,11 +794,58 @@ describe("launch + teardown lifecycle (immutable-id, fence-verified)", () => {
 
     const td = await adapter.teardown(old, "late stale teardown");
     expect(td.verified).toBe(true);
-    expect(docker.find((c) => false)).toBeUndefined;
     expect([...docker.containers.values()].some((c) => c.Id === successorHolderId)).toBe(true);
     expect([...docker.containers.values()].some((c) => c.Id === successorWorkloadId)).toBe(true);
     expect(docker.log.some((c) => c[1] === "rm" && c.at(-1) === successorHolderId)).toBe(false);
     expect(docker.log.some((c) => c[1] === "rm" && c.at(-1) === successorWorkloadId)).toBe(false);
+  });
+
+  it("a delayed timeout from an old prepared object cannot kill a same-name successor", async () => {
+    const docker = new FakeDocker();
+    docker.seedImage(IMAGE_REF);
+    const gate = new FakeGateRuntime();
+    let oldChild: FakeChild | null = null;
+    const spawnFn = () => {
+      const h = makeFakeChild();
+      oldChild = h;
+      return h.child;
+    };
+    const adapter = makeAdapter(docker, gate, { spawnFn, killGraceMs: 10 });
+    const old = await adapter.prepare(prepareRequest());
+    const oldLaunch = adapter.launch(old, {
+      command: ["sleep", "999"], env: {}, timeoutSeconds: 0.02, onStdout: () => {}, onStderr: () => {},
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const oldWorkloadId = old.workloadContainerId;
+    expect(oldWorkloadId).not.toBeNull();
+
+    // The daemon has already discarded the old objects and reused the names.
+    docker.dropContainer(oldWorkloadId!);
+    docker.dropContainer(old.target.holderContainerId);
+    const nextOwner = { kind: "job", jobId: OWNER.jobId, leaseId: "lease-2", epoch: 3 } as const;
+    const successor = await adapter.prepare(prepareRequest({
+      identity: { jobId: OWNER.jobId, leaseId: "lease-2", epoch: 3 },
+      owner: nextOwner,
+      resolution: {
+        ...RESOLUTION,
+        consumer: { consumer_kind: "job", job_id: OWNER.jobId, lease_id: "lease-2", epoch: 3 } as const,
+      },
+    }));
+    successor.workloadContainerId = docker.seedContainer(
+      successor.workloadName,
+      ownerLabels(successor.owner, "workload"),
+      true,
+    );
+    const successorHolderId = successor.target.holderContainerId;
+    const successorWorkloadId = successor.workloadContainerId;
+
+    await new Promise((resolve) => setTimeout(resolve, 35));
+    oldChild?.emitClose(137, "SIGKILL");
+    const oldResult = await oldLaunch;
+    expect(oldResult.timedOut).toBe(true);
+    expect(docker.kills.some((k) => k.id === successorWorkloadId)).toBe(false);
+    expect([...docker.containers.values()].some((c) => c.Id === successorHolderId && c.running)).toBe(true);
+    expect([...docker.containers.values()].some((c) => c.Id === successorWorkloadId && c.running)).toBe(true);
   });
 
   it("an unremovable holder is honestly NOT verified (K3)", async () => {
