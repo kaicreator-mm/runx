@@ -1,0 +1,15 @@
+$ pnpm --filter @ecf/control-plane test
+
+> @ecf/control-plane@0.1.0 test C:\Dev\Worktrees\runx-alloc001\packages\control-plane
+> vitest run --project @ecf/control-plane
+
+
+ RUN  v5.0.1 C:/Dev/Worktrees/runx-alloc001/packages/control-plane
+
+
+ Test Files  18 passed (18)
+      Tests  184 passed (184)
+   Start at  22:29:23
+   Duration  28.68s (tests 63%, import 25%, transform 12%)
+
+EXIT=0
