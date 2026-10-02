@@ -1,0 +1,147 @@
+task: NET001
+pack_revision: W1-R2
+exact_base: "<BIND_AT_ENV001_MERGE>"
+prepared_from: 3a1250e65aa8ef8ee1150c105306ffece7517c0e
+source: W1-R1 NET001 Tests + Semantic kernel, amended by A1 section A
+scope_note: >-
+  Every kernel/oracle ID is copied unchanged. Unit/regression cases run on every capable host.
+  Real-tuple cases require WSL Ubuntu + docker 29.1.3 + nft 1.1.6 with authorized root netns/nft
+  operations; skip/unavailable is NOT_RUN/BLOCKED, never PASS.
+
+kernels:
+  - id: NET001-K1
+    predicate: launch implies exact policy readback plus holder namespace inode equality plus owner match after install and before process creation
+    proven_by: [NET001-P2, NET001-N9, NET001-N12]
+  - id: NET001-K2
+    predicate: workload container network mode is exactly the recorded holder; no bridge, host, none-without-gate or ProcessRuntime path
+    proven_by: [NET001-P1, NET001-P2, NET001-N1, NET001-N14]
+  - id: NET001-K3
+    predicate: teardown complete implies no owned container/process remains and gate plus holder are removed with verified absence
+    proven_by: [NET001-F1, NET001-F2, NET001-F4]
+  - id: NET001-K4
+    predicate: legacy Job gate identity, hash and policy outputs are unchanged for identical inputs
+    proven_by: [NET001-N2, NET001-F5]
+  - id: NET001-K5
+    predicate: workload env and mounts contain no CP/agent token, registry credential or container-runtime socket
+    proven_by: [NET001-N1, NET001-N3]
+  - id: NET001-K6
+    predicate: revision-backed Job launch executes the RT001 projection manifest digest and NET001-K1 holds before process creation
+    proven_by: [NET001-P3]
+  - id: NET001-K7
+    predicate: missing/incompatible gated-OCI capability or holder for revision-backed Job refuses before RUNNING with no ProcessRuntime/ungated execution
+    proven_by: [NET001-N13, NET001-N14]
+  - id: NET001-K8
+    predicate: identical legacy prebuilt Job inputs preserve dedupe, retry/side-effect authority, status, logs, artifacts, gate identity/hash and network outcomes
+    proven_by: [NET001-F5, NET001-N2]
+
+cases:
+  - id: NET001-P1
+    kind: unit
+    title: launch argv/options builder
+    requires: >-
+      exact repository@manifest_digest; network joins only the recorded holder; one owner-local workspace
+      bind at /workspace; default workdir /workspace; no privileged/NET_ADMIN/host socket/extra host mounts;
+      argv-array execution with no shell interpolation.
+  - id: NET001-P2
+    kind: real_tuple
+    title: policy install plus readback plus inode match then launch
+    requires: >-
+      create inert holder; record holder ID and network namespace inode; install the existing complete
+      N001 policy on that target; fresh exact ruleset readback, owner and inode all match before workload
+      process creation; workload joins exactly the holder namespace and executes only after admission.
+  - id: NET001-P3
+    kind: real_tuple
+    title: revision-backed Generic Job executes repository@digest through adapter with full N001 readback
+    requires: >-
+      RT001 projection digest equals independently recorded executed image manifest digest; full P2 admission
+      precedes process creation; Job lifecycle/status/log/artifact authority remains the existing JobRunner path.
+
+  - id: NET001-N1
+    kind: unit
+    title: privileged/host network/socket/extra mounts unrepresentable
+    requires: adapter launch construction rejects or cannot express privileged, NET_ADMIN, host network, runtime socket or non-workspace host mounts
+  - id: NET001-N2
+    kind: regression
+    title: legacy Job identity/hash regression
+    requires: existing prebuilt Job fixtures produce byte-for-byte identical gate identity/hash/policy outputs
+  - id: NET001-N3
+    kind: unit
+    title: env scrubbing of credentials
+    requires: CP/agent token, registry credential and credential-shaped env inputs are absent from workload env and evidence
+  - id: NET001-N4
+    kind: real_tuple
+    title: metadata endpoint deny
+    requires: frozen metadata endpoints remain denied/counted inside holder-target namespace
+  - id: NET001-N5
+    kind: real_tuple
+    title: direct-IP deny
+    requires: direct external IP path cannot bypass the gate
+  - id: NET001-N6
+    kind: real_tuple
+    title: DNS controls
+    requires: only approved resolvers and the existing DNS readiness semantics pass; unauthorized resolver/direct DNS is denied
+  - id: NET001-N7
+    kind: real_tuple
+    title: class/proxy enforcement
+    requires: external access follows existing egress class/proxy policy; no direct bypass from holder namespace
+  - id: NET001-N8
+    kind: real_tuple
+    title: byte budget action
+    requires: existing counter/budget action semantics fire at the configured threshold on the holder target
+  - id: NET001-N9
+    kind: real_tuple
+    title: ruleset tamper detected and acted on
+    requires: altered/reordered/injected live ruleset fails exact readback and cuts/refuses execution fail-closed
+  - id: NET001-N10
+    kind: real_tuple
+    title: watchdog heartbeat loss acts
+    requires: independent watchdog detects stale/missing heartbeat and performs a verified cut on the holder-target gate
+  - id: NET001-N11
+    kind: real_tuple
+    title: unsupported hard-cost policy refuses before launch
+    requires: refusal occurs before holder-target workload process creation and leaves verified-dark/clean resources
+  - id: NET001-N12
+    kind: real_tuple
+    title: missing/mismatched holder refuses launch
+    requires: absent holder, changed holder namespace inode, or owner mismatch each refuses before workload creation
+  - id: NET001-N13
+    kind: unit_integration
+    title: revision-backed Job missing capability/holder refused before RUNNING with zero processes
+    requires: no Running status, no adapter launch and no legacy runtime launch when capability/holder admission fails
+  - id: NET001-N14
+    kind: unit_integration
+    title: fallback path absent
+    requires: revision-backed gated-OCI lane has no ProcessRuntime, bridge, host or ungated container fallback; spies prove zero fallback calls
+
+  - id: NET001-F1
+    kind: real_tuple
+    title: background grandchild reaped at teardown
+    requires: descendant survives parent exit attempt but exact-owned teardown reaps it before completion
+  - id: NET001-F2
+    kind: real_tuple
+    title: teardown leaves no owned container/gate/holder
+    requires: exact IDs are absent and gate removal is verified; broad label scans are not accepted as the proof
+  - id: NET001-F3
+    kind: real_tuple
+    title: agent crash mid-execution leaves resources discoverable by exact owned identity
+    requires: after forced agent death, holder/workload/gate resources are identifiable without ambiguous broad scans for recovery cleanup
+  - id: NET001-F4
+    kind: real_tuple
+    title: revision-backed Job teardown reaps descendants and removes holder/gate
+    requires: Job lane completes only after exact-owned descendant/workload cleanup plus verified gate and holder absence
+  - id: NET001-F5
+    kind: regression
+    title: legacy Job dedupe/retry/status/log/artifact/network suites unchanged
+    requires: existing Job runner, assignment delivery/redelivery, gate, log, artifact and network regression suites retain behavior/counts on exact candidate
+
+validation:
+  - pnpm install --frozen-lockfile
+  - pnpm --filter @ecf/network typecheck
+  - pnpm --filter @ecf/node-agent typecheck
+  - pnpm exec vitest run --project @ecf/network
+  - pnpm exec vitest run --project @ecf/node-agent
+  - pnpm typecheck
+  - pnpm test
+  - NET001 real tuple on WSL Ubuntu docker 29.1.3 nft 1.1.6 with authorized wsl -u root netns/nft operations
+  - exact tested SHA/tree plus raw txt output and SHA256SUMS under verify/v0.4-net001
+  - required fresh independent exact-SHA review

@@ -1,0 +1,86 @@
+task: NET001
+pack_revision: W1-R2
+exact_base: "<BIND_AT_ENV001_MERGE>"
+principle: fail closed; no weaker gate and no ProcessRuntime/bridge/host/ungated fallback
+
+failures:
+  - ids: [NET001-N1, NET001-K2, NET001-K5]
+    trigger: forbidden privilege, host-network, runtime-socket or extra-host-mount request/construction
+    outcome: typed refusal before workload process creation
+    route: implementation defect if representable; TASK_PACK_DEFECT only if frozen contract requires it
+  - ids: [NET001-N2, NET001-K4, NET001-K8, NET001-F5]
+    trigger: legacy prebuilt Job identity/hash/policy or lifecycle regression
+    outcome: FAIL
+    route: Builder repair inside NET001 only if caused by its additive changes; never update legacy expected semantics
+  - ids: [NET001-N3, NET001-K5]
+    trigger: CP/agent token, registry credential or runtime socket reaches workload env/mount/evidence
+    outcome: security FAIL
+    route: stop affected path; sanitize/remove source, rerun complete relevant gates
+  - ids: [NET001-N4, NET001-N5, NET001-N6, NET001-N7, NET001-N8]
+    trigger: existing N001 deny/class/proxy/DNS/budget semantics fail on holder target
+    outcome: FAIL, no launch or verified cut as applicable
+    route: repair namespace-target integration only; changing policy/compiler semantics requires Controller disposition
+  - ids: [NET001-N9, NET001-K1]
+    trigger: live ruleset differs from intended readback
+    outcome: refuse/cut before or during execution; never accept stale/partial readback
+    route: FAIL; preserve tamper evidence
+  - ids: [NET001-N10]
+    trigger: watchdog heartbeat stale/missing or watchdog unavailable
+    outcome: verified fail-close cut or refusal; unavailable watchdog before launch is refusal
+    route: FAIL if mechanism broken; BLOCKED only for unavailable required host facility with command/exit evidence
+  - ids: [NET001-N11]
+    trigger: hard-cost policy unsupported by registered capability
+    outcome: typed refusal before any workload process; no degraded policy
+    route: expected negative PASS when refusal is exact
+  - ids: [NET001-N12, NET001-K1]
+    trigger: holder absent, holder namespace inode changed, or owner mismatch
+    outcome: typed refusal before workload process creation; cleanup exact owned remnants
+    route: expected negative PASS when refusal/cleanup is exact
+  - ids: [NET001-N13, NET001-K7]
+    trigger: revision-backed Job lacks compatible gated-OCI capability or holder
+    outcome: refuse before RUNNING with zero workload process
+    route: expected negative PASS; WIR001 later owns system-level capable-agent selection
+  - ids: [NET001-N14, NET001-K2, NET001-K7]
+    trigger: code attempts ProcessRuntime, bridge, host or ungated fallback for revision-backed lane
+    outcome: FAIL
+    route: remove fallback; architecture limitation requiring it is ARCHITECTURE_CONTRADICTION
+  - ids: [NET001-F1, NET001-F4, NET001-K3]
+    trigger: parent exits while descendant remains
+    outcome: teardown must reap exact-owned descendant/workload before completion
+    route: FAIL if any owned process/container remains
+  - ids: [NET001-F2, NET001-K3]
+    trigger: normal/failure/abort teardown
+    outcome: exact workload IDs absent, gate removed/verified, holder removed/verified
+    route: FAIL; broad label cleanup is insufficient proof
+  - ids: [NET001-F3]
+    trigger: forced agent crash mid-execution
+    outcome: exact owner identity remains discoverable for recovery cleanup; no claim of automatic replay/recovery
+    route: FAIL if resources become ambiguously owned
+  - ids: [NET001-P1]
+    trigger: launch options cannot be constructed without forbidden privilege/fallback
+    outcome: FAIL before host execution
+    route: architecture contradiction if OCI runtime cannot join holder namespace under fixed constraints
+  - ids: [NET001-P2, NET001-K1, NET001-K2]
+    trigger: real tuple cannot prove holder inode/owner + exact readback before launch
+    outcome: FAIL or BLOCKED if required host facility is genuinely unavailable; never substitute unit/fake evidence
+    route: preserve raw command/exit/output
+  - ids: [NET001-P3, NET001-K6]
+    trigger: executed revision-backed Job digest cannot be positively bound to RT001 projection digest
+    outcome: FAIL; no same-runtime claim
+    route: repair evidence/adapter identity path, or stop if runtime cannot expose sufficient immutable identity
+
+routing:
+  missing_ENV001_merge: WAITING_DEPENDENCY
+  missing_real_linux_docker_nft_host: BLOCKED
+  task_pack_wrong_or_missing_contract: TASK_PACK_DEFECT
+  weaker_enforcement_required: ARCHITECTURE_CONTRADICTION
+  unbound_or_malformed_pack: EXECUTION_PACK_INVALID
+  s3_serialization_collision: BLOCKED_CONTROLLER_REBIND
+  material_integration_drift: PACK_STALE_MATERIAL
+
+non_claims:
+  - unit/fake tests do not prove real netns/nft/Docker enforcement
+  - historical N002 or #107 H4 evidence does not prove NET001 real tuple
+  - no cloud/Aliyun tuple claim unless run on that exact tuple
+  - no Environment lifecycle, scheduler, Store, API or WIR001 routing claim
+  - no automatic crash recovery or side-effect replay claim
