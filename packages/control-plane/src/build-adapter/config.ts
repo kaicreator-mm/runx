@@ -24,6 +24,16 @@ export const BuildAdapterConfigSchema = z
           .string()
           .min(1)
           .regex(/^[a-z0-9]+(?:[._-][a-z0-9]+)*(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*)*$/, "invalid registry namespace"),
+        /**
+         * Registry credential BY REFERENCE (RT002-K4): path to a docker
+         * config.json carrying the registry auth entry. buildx receives it via
+         * the DOCKER_CONFIG environment variable (never argv); the independent
+         * verification client reads the referenced file for the Authorization
+         * header. Credential VALUES never appear in the request, argv, env
+         * visible to logs, result, provenance or evidence. null/absent =
+         * anonymous registry access.
+         */
+        credentials_ref: z.string().min(1).nullish(),
       })
       .strict(),
     quotas: z

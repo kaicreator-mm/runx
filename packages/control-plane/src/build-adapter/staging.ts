@@ -10,9 +10,13 @@
  * Bounded format choices (narrowing, recorded in the L3): ustar/pax only;
  * GNU longname/longlink ('L'/'K'), base-256 numeric fields, hardlinks and all
  * device/FIFO/socket members are rejected; backslashes are treated as path
- * separators for containment; symlink members are created on extraction but
- * no member may be written through a symlink ancestor, and the Dockerfile
- * path may contain no symlink component at all (no link is followed).
+ * separators for containment; every symlink member's target must resolve
+ * inside the staging root — absolute, drive-prefixed or `..`-escaping targets
+ * are rejected in the validation pass for EVERY member, not only the
+ * Dockerfile (R1 review repair R4); symlink members with in-staging targets
+ * are created on extraction but no member may be written through a symlink
+ * ancestor, and the Dockerfile path may contain no symlink component at all
+ * (no link is followed).
  */
 import { createHash } from "node:crypto";
 import {
@@ -245,6 +249,37 @@ function nameSegments(name: string): string[] {
   return segments;
 }
 
+/**
+ * RT002-K3 realpath containment for EVERY member (R1 review repair R4): a
+ * symlink member's target must resolve inside the staging root — absolute,
+ * drive-prefixed and `..`-escaping targets are rejected here in the
+ * validation pass, before any byte or link is created on disk. In-staging
+ * targets stay allowed; chained links cannot escape because every single
+ * hop's target is itself root-contained.
+ */
+function validateSymlinkTarget(memberName: string, dirSegments: readonly string[], linkname: string): void {
+  if (/^[\\/]/.test(linkname) || /^[A-Za-z]:/.test(linkname)) {
+    throw new StagingRejection(
+      "UNSAFE_CONTEXT",
+      `symlink member ${memberName} has an absolute target rejected: ${linkname}`,
+    );
+  }
+  const depth = [...dirSegments];
+  for (const segment of linkname.split(/[\\/]+/)) {
+    if (segment === "" || segment === ".") continue;
+    if (segment === "..") {
+      if (depth.pop() === undefined) {
+        throw new StagingRejection(
+          "UNSAFE_CONTEXT",
+          `symlink member ${memberName} target escapes the staging root: ${linkname}`,
+        );
+      }
+    } else {
+      depth.push(segment);
+    }
+  }
+}
+
 function validateMembers(members: readonly TarMember[], quotas: StagingQuotas): void {
   if (members.length > quotas.max_context_members) {
     throw new StagingRejection(
@@ -282,6 +317,9 @@ function validateMembers(members: readonly TarMember[], quotas: StagingQuotas): 
     }
     if (member.kind === "symlink" && (member.linkname == null || member.linkname === "")) {
       throw new StagingRejection("UNSAFE_CONTEXT", `symlink member without a target rejected: ${member.name}`);
+    }
+    if (member.kind === "symlink") {
+      validateSymlinkTarget(member.name, segments.slice(0, -1), member.linkname as string);
     }
     if (member.kind === "file") {
       totalBytes += member.size;
