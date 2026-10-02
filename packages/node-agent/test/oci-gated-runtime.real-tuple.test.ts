@@ -710,7 +710,8 @@ describe.skipIf(!REAL)("NET001 REAL tuple (WSL Ubuntu root, docker+nft)", () => 
 describe.skipIf(!REAL)("NET001 R1 real tuple exact-owner isolation", () => {
   function noEgressIntent(seq: number): GateIntent {
     return {
-      topology: { seq, resolverIps: [], proxyEndpoints: [], internalCidrs: [], metadataEndpoints: [] },
+      // GateIntent requires >=1 resolver (contracts agent.ts); a per-seq unreachable resolver keeps egress none.
+      topology: { seq, resolverIps: [`10.221.${seq}.1`], proxyEndpoints: [], internalCidrs: [], metadataEndpoints: [] },
       enforcer: { enforcerId: "ecf-enf-r1-owner", enforcerRevision: "net001-r1-b3", heartbeatTimeoutMs: 3000 },
     };
   }
