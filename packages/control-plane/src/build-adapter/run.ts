@@ -272,14 +272,17 @@ export async function executeBuild(
         );
       }
       if (run.code !== 0) {
-        const logText = redactLogText(`${run.stdout}\n${run.stderr}`, config.redact_values, 600);
-        if (UNREACHABLE_PATTERN.test(logText)) {
-          return failed("BACKEND_UNREACHABLE", `backend unreachable: ${logText}`, logRef);
+        // classify on the tail of the full redacted log: buildx progress
+        // output comes first and the decisive ERROR line is at the end
+        const logFull = redactLogText(`${run.stdout}\n${run.stderr}`, config.redact_values, 64 * 1024);
+        const tail = logFull.slice(-4000);
+        if (UNREACHABLE_PATTERN.test(tail)) {
+          return failed("BACKEND_UNREACHABLE", `backend unreachable: ${tail}`, logRef);
         }
-        if (PUSH_PATTERN.test(logText)) {
-          return failed("PUSH_FAILED", `registry push failed before publication: ${logText}`, logRef);
+        if (PUSH_PATTERN.test(tail)) {
+          return failed("PUSH_FAILED", `registry push failed before publication: ${tail}`, logRef);
         }
-        return failed("BUILD_FAILED", `backend build failed: ${logText}`, logRef);
+        return failed("BUILD_FAILED", `backend build failed: ${tail}`, logRef);
       }
 
       // 7. backend metadata: manifest descriptor digest, never the config ID
