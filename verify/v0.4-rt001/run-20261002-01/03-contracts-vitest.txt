@@ -1,0 +1,13 @@
+$ pnpm exec vitest run --project @ecf/contracts
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/Worktrees/runx-worker[39m
+
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/contracts.test.ts [2m([22m[2m23 tests[22m[2m)[22m[32m 41[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/runtime-revision.test.ts [2m([22m[2m45 tests[22m[2m)[22m[32m 40[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m2 passed[39m[22m[90m (2)[39m
+[2m      Tests [22m [1m[32m68 passed[39m[22m[90m (68)[39m
+[2m   Start at [22m 16:49:45
+[2m   Duration [22m 743ms[2m (import 49%, transform 41%, tests 8%, worker 2%)[22m
+
+EXIT=0
