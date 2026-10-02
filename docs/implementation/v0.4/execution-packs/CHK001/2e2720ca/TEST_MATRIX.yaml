@@ -1,0 +1,230 @@
+task: CHK001
+state: DRAFT_UNBOUND
+exact_base: "2e2720caeb6832b0292382dbb2b94709490afd0c"
+preparation_base: 3a1250e65aa8ef8ee1150c105306ffece7517c0e
+source: >-
+  W0-R1 §CHK001 Tests + Contract + Acceptance Evidence at
+  f23fdc95e3ce3887a10a1bc67c03beb832f1013f. The frozen section contains no
+  explicit kernel/oracle IDs, so this draft introduces no normative IDs.
+upstream_kernel_ids: []
+upstream_oracle_ids: []
+case_key_semantics: >-
+  case_key values below are draft traceability labels only, not Task Pack IDs.
+  Controller binding must preserve all source requirements; if a new Task Pack
+  revision supplies IDs, replace these labels with those exact IDs before dispatch.
+
+invariants:
+  - name: bounded_workspace_fidelity
+    predicate: >-
+      only /workspace is represented; supported manifest entries are directory,
+      regular file and symlink; regular/binary bytes, tree and ordinary POSIX mode
+      are represented; excluded metadata/state is never silently promoted to fidelity.
+    covered_by:
+      - positive:nested-tree
+      - positive:text-binary
+      - positive:executable-mode
+      - positive:symlink-target
+      - negative:special-entry
+      - negative:outside-root
+  - name: safe_canonical_layout
+    predicate: >-
+      absolute or parent-traversal paths, duplicates, link-ancestor writes,
+      unsupported versions, special entry kinds and configured quota overflow reject
+      the complete manifest/save contract outcome.
+    covered_by:
+      - negative:absolute-path
+      - negative:parent-traversal
+      - negative:duplicate-path
+      - negative:link-ancestor-write
+      - negative:special-entry
+      - negative:quota-overflow
+      - negative:unsupported-workspace-version
+  - name: immutable_descriptor_membership
+    predicate: >-
+      a usable descriptor binds tenant, Environment, monotonic revision, workspace
+      version, pinned RuntimeRevision/platform, archive+manifest integrity/size,
+      immutable object refs and producing operation/owner/generation.
+    covered_by:
+      - positive:compatible-current-descriptor
+      - negative:wrong-tenant
+      - negative:wrong-environment
+      - negative:wrong-revision
+      - negative:wrong-platform
+      - negative:unsupported-workspace-version
+      - negative:corrupt-archive
+      - negative:corrupt-manifest
+      - negative:size-mismatch
+  - name: publication_currentness
+    predicate: >-
+      current pointer may advance only after durable complete backing verification and
+      an exact current Environment/generation/owner/op/state-version fence; backing
+      object presence alone is not currentness.
+    covered_by:
+      - positive:publication-commit
+      - failure:failed-upload-keeps-c1
+      - failure:crash-before-pointer-keeps-c1
+      - failure:stale-cas-keeps-c1
+      - failure:no-pointer-before-durable-backing
+      - failure:revision-never-regresses
+  - name: restore_is_staged_not_ready_authority
+    predicate: >-
+      restore validates membership/version/revision/platform/integrity in private
+      staging; failed/partial staging cannot install and CHK001 never grants READY.
+    covered_by:
+      - positive:compatible-current-descriptor
+      - negative:rejected-descriptor-no-install
+      - failure:partial-restore-no-install-or-ready
+      - negative:outside-root
+
+cases:
+  # Frozen Task Pack Positive group.
+  - case_key: positive:nested-tree
+    source_group: Positive
+    title: nested directories are representable
+    requires: >-
+      a bounded manifest containing nested directories and regular files validates and
+      canonical identity is deterministic for equivalent valid input.
+  - case_key: positive:text-binary
+    source_group: Positive
+    title: text and binary file facts are representable
+    requires: >-
+      regular-file entries carry exact size/hash identity independent of text encoding;
+      binary bytes are not coerced or normalized by the contract.
+  - case_key: positive:executable-mode
+    source_group: Positive
+    title: ordinary POSIX executable mode is preserved in the descriptor
+    requires: >-
+      regular-file mode distinguishes executable/non-executable facts using the bounded
+      ordinary POSIX mode representation; excluded owner/ACL/xattr/timestamp facts are absent.
+  - case_key: positive:symlink-target
+    source_group: Positive
+    title: symlink target is opaque and represented without following outside bytes
+    requires: >-
+      symlink entry accepts an opaque link target field, has no regular-file bytes/hash,
+      and validation does not dereference an external target.
+  - case_key: positive:compatible-current-descriptor
+    source_group: Positive
+    title: compatible current descriptor passes restore-compatibility predicate
+    requires: >-
+      exact tenant/env/workspace version/runtime revision/platform/revision/integrity facts
+      match the pinned current reference and produce a compatible verdict; signed URLs are absent.
+  - case_key: positive:publication-commit
+    source_group: Positive
+    title: durable backing plus exact current fence permits one pointer commit
+    requires: >-
+      completed durable put/readback bytes-size-hash facts plus exact env/generation/owner/op/
+      state-version and monotonic reserved revision permit descriptor+current-pointer commit together.
+
+  # Frozen Task Pack Negative group.
+  - case_key: negative:special-entry
+    source_group: Negative
+    title: socket/device/FIFO/unsupported special entry rejects the whole manifest
+    requires: no successful manifest/save descriptor can be produced after any forbidden entry kind.
+  - case_key: negative:absolute-path
+    source_group: Negative
+    title: absolute path rejected
+    requires: Unix absolute, Windows-drive-like or leading-separator path cannot validate as a workspace member.
+  - case_key: negative:parent-traversal
+    source_group: Negative
+    title: parent traversal rejected
+    requires: any path segment equal to '..' rejects; no normalization may turn it into an accepted in-root path.
+  - case_key: negative:duplicate-path
+    source_group: Negative
+    title: duplicate canonical member path rejected
+    requires: two entries resolving to the same canonical relative path reject the complete manifest.
+  - case_key: negative:link-ancestor-write
+    source_group: Negative
+    title: descendant beneath a symlink path rejected
+    requires: once an ancestor entry is a symlink, no later manifest entry may target below that ancestor.
+  - case_key: negative:wrong-tenant
+    source_group: Negative
+    title: descriptor for another tenant rejected
+    requires: restore/publication compatibility fails without leaking authority or producing current/install success.
+  - case_key: negative:wrong-environment
+    source_group: Negative
+    title: descriptor for another Environment rejected
+    requires: same-tenant but mismatched env_id is incompatible and cannot be installed/current.
+  - case_key: negative:wrong-revision
+    source_group: Negative
+    title: superseded or unexpected checkpoint/runtime revision rejected
+    requires: a pinned reference mismatch or regressing published revision cannot be treated as compatible/current.
+  - case_key: negative:wrong-platform
+    source_group: Negative
+    title: runtime platform mismatch rejected
+    requires: descriptor pinned to a different runtime platform cannot pass restore compatibility.
+  - case_key: negative:unsupported-workspace-version
+    source_group: Negative
+    title: unsupported workspace contract version rejected
+    requires: unknown/incompatible version cannot validate as restorable or publishable.
+  - case_key: negative:corrupt-archive
+    source_group: Negative
+    title: archive integrity mismatch rejected
+    requires: expected vs observed archive hash mismatch cannot yield install/current success.
+  - case_key: negative:corrupt-manifest
+    source_group: Negative
+    title: manifest integrity mismatch rejected
+    requires: expected vs observed canonical manifest hash mismatch cannot yield install/current success.
+  - case_key: negative:size-mismatch
+    source_group: Negative
+    title: archive/object size mismatch rejected
+    requires: expected and observed size mismatch cannot yield durable-complete/current success.
+  - case_key: negative:quota-overflow
+    source_group: Negative
+    title: configured entry/file/total-byte quota overflow rejects complete operation
+    requires: no truncated successful manifest/checkpoint is representable after limit overflow.
+  - case_key: negative:rejected-descriptor-no-install
+    source_group: Negative
+    title: any rejected descriptor cannot yield install/current success
+    requires: every negative membership/version/platform/integrity verdict is terminal for the current install attempt.
+  - case_key: negative:outside-root
+    source_group: Failure-oracle fixture specification
+    title: outside-root sentinel is excluded from bounded oracle fixture
+    requires: >-
+      pure fixture specification contains an outside-root sentinel and proves no manifest
+      entry/descriptor claim represents its bytes; actual OS/codec proof is deferred to CHK002/CHK003.
+
+  # Frozen Task Pack Failure oracle group.
+  - case_key: failure:failed-upload-keeps-c1
+    source_group: Failure oracle
+    title: failed/partial upload keeps prior C1 current
+    requires: publication predicate refuses pointer advance and preserves prior current reference.
+  - case_key: failure:crash-before-pointer-keeps-c1
+    source_group: Failure oracle
+    title: artifact present but metadata commit absent keeps C1 current
+    requires: object presence/durable backing fact alone cannot infer currentness.
+  - case_key: failure:stale-cas-keeps-c1
+    source_group: Failure oracle
+    title: stale Environment/owner/op/state-version completion cannot publish
+    requires: any currentness mismatch denies pointer advance and retains prior current.
+  - case_key: failure:response-loss-same-key-same-op
+    source_group: Failure oracle
+    title: response loss retry observes the same durable operation
+    requires: same request/idempotency key does not authorize an implicit recapture of changed workspace state.
+  - case_key: failure:revision-never-regresses
+    source_group: Failure oracle
+    title: published checkpoint revision cannot regress
+    requires: proposed revision <= current published revision is rejected; gaps above current are permitted.
+  - case_key: failure:no-pointer-before-durable-backing
+    source_group: Failure oracle
+    title: no current pointer before durable completed backing verification
+    requires: incomplete put/readback/hash/size facts deny current-pointer advancement.
+  - case_key: failure:partial-restore-no-install-or-ready
+    source_group: Failure oracle
+    title: partial/failed restore remains private and non-READY
+    requires: install authorization is false and no CHK001 predicate can grant Environment READY.
+
+validation:
+  - pnpm install --frozen-lockfile
+  - pnpm --filter @ecf/contracts typecheck
+  - pnpm exec vitest run --project @ecf/contracts
+  - pnpm typecheck
+  - pnpm test
+  - exact_head_evidence_under_verify/v0.4-chk001/**
+  - required_fresh_independent_exact_sha_review
+
+non_claims:
+  - pure tests do not prove a real PAX/tar codec
+  - pure tests do not prove Linux symlink/mode behavior
+  - pure tests do not prove object-store durability or upload semantics
+  - pure tests do not prove SQLite crash/power-loss behavior
+  - pure tests do not prove filesystem staged replacement or real restore
