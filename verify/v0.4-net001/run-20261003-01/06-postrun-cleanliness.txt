@@ -1,0 +1,28 @@
+== docker containers owned by any NET001 job label (must be empty) ==
+exit=0 (no output above = no owned containers)
+== all docker containers (context: nothing net001-shaped left by this run) ==
+5b8a3e194f83 woodpeckerci/woodpecker-server:v3.18.1 ecf-wp-woodpecker-server-1 
+7a0675973a20 gitea/gitea:1.24 ecf-wp-gitea-1 
+== host veth artifacts of ours (must be empty) ==
+none
+== nft tables (must contain no ecf_job / ecf_nat of ours) ==
+table ip filter
+table ip nat
+table ip6 filter
+table ip6 nat
+table ip raw
+== named netns (must be empty/none) ==
+== port 53 listeners (dnsTunneling relay + systemd-resolved untouched; no 10.220.53.1) ==
+UNCONN 0      0          127.0.0.54:53        0.0.0.0:*    users:(("systemd-resolve",pid=240193,fd=19))
+UNCONN 0      0       127.0.0.53%lo:53        0.0.0.0:*    users:(("systemd-resolve",pid=240193,fd=17))
+UNCONN 0      0      10.255.255.254:53        0.0.0.0:*                                                
+LISTEN 0      4096    127.0.0.53%lo:53         0.0.0.0:*    users:(("systemd-resolve",pid=240193,fd=18))
+LISTEN 0      4096       127.0.0.54:53         0.0.0.0:*    users:(("systemd-resolve",pid=240193,fd=20))
+LISTEN 0      1000   10.255.255.254:53         0.0.0.0:*                                                
+== fixture address 10.220.53.1 removed from lo (must be empty) ==
+removed-ok
+== stray sleep processes from any partial workload (must be none) ==
+none
+== git status (only local noise may appear; evidence copied out separately) ==
+== git HEAD ==
+425fc8a8300ece2302e6899888a58281ffe38b7a

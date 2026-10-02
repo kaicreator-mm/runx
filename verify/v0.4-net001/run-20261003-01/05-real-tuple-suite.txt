@@ -1,0 +1,25 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90m/home/cc/runx-net001-b2[39m
+
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/oci-gated-runtime.real-tuple.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 101877[2mms[22m[39m
+   [32m✓[39m NET001 REAL tuple (WSL Ubuntu root, docker+nft) [2m(14)[22m
+     [33m[2m✓[22m[39m NET001-P2 install+readback+inode then launch, owner match, verified teardown[33m 5669[2mms[22m[39m
+     [33m[2m✓[22m[39m NET001-P3 revision-backed Job end-to-end with digest equality (runner A1 lane)[33m 5658[2mms[22m[39m
+     [33m[2m✓[22m[39m NET001-N4 metadata endpoints are denied with counted drops[33m 9468[2mms[22m[39m
+     [33m[2m✓[22m[39m NET001-N5 direct external IP egress is denied (default drop)[33m 9479[2mms[22m[39m
+     [33m[2m✓[22m[39m NET001-N6 DNS controls: the approved resolver answers; an unauthorized resolver is denied[33m 6539[2mms[22m[39m
+     [33m[2m✓[22m[39m NET001-N7 class/proxy enforcement: the scoped proxy serves; a non-proxy HTTP path fails[33m 10659[2mms[22m[39m
+     [33m[2m✓[22m[39m NET001-N8 byte budget terminate: the job is Interrupted and the gate is verified dark[33m 11683[2mms[22m[39m
+     [33m[2m✓[22m[39m NET001-N9 a tampered live ruleset fails the fresh readback ⇒ refusal + verified dark[33m 6530[2mms[22m[39m
+     [33m[2m✓[22m[39m NET001-N10 watchdog heartbeat loss cuts the holder-target gate verified dark[33m 5438[2mms[22m[39m
+     [33m[2m✓[22m[39m NET001-N11 unsupported hard cost refuses before holder/veth/workload exist[33m 304[2mms[22m[39m
+     [33m[2m✓[22m[39m NET001-N12 missing/mismatched holder refuses before workload creation (all three legs)[33m 4628[2mms[22m[39m
+     [33m[2m✓[22m[39m NET001-F1 a background grandchild is reaped with the workload (cgroup reap on rm -f)[33m 5748[2mms[22m[39m
+     [33m[2m✓[22m[39m NET001-F3 crash discoverability by exact owned identity (recovery cleanup by exact ids)[33m 5374[2mms[22m[39m
+     [33m[2m✓[22m[39m NET001-F4 aborting a revision-backed Job reaps descendants + holder + gate (runner lane)[33m 11368[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m14 passed[39m[22m[90m (14)[39m
+[2m   Start at [22m 00:35:37
+[2m   Duration [22m 103.04s[2m (tests 99%, transform 1%)[22m
+

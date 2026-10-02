@@ -1,0 +1,4 @@
+
+> @ecf/node-agent@0.1.0 typecheck /home/cc/runx-net001-b2/packages/node-agent
+> tsc --noEmit -p tsconfig.json
+
