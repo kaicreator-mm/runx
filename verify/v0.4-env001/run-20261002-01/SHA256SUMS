@@ -1,0 +1,6 @@
+39f98f2f73fee5f14c6ecb2185f1dcd25591fe66c76461b9d702c6befee6f6d1  verify/v0.4-env001/run-20261002-01/01-pnpm-install.txt
+f0e33fb814822c71930c27ab7c4c9399a4ed1c7808893c0942bba8bd938196ea  verify/v0.4-env001/run-20261002-01/02-contracts-typecheck.txt
+7aff0e89815cf59f9722d3f7a8b2ed1f7bfe3850b5ffc7ebecd6c53a973f50ab  verify/v0.4-env001/run-20261002-01/03-contracts-vitest.txt
+f8ec6cd472e0e5a8b501bcf9eab10a556af82ea137e750e0350eb357169197d7  verify/v0.4-env001/run-20261002-01/04-workspace-typecheck.txt
+047a3a9778cb282b916fbd18a985798f52cedf4a126d82f4ad4dbd02af8c831e  verify/v0.4-env001/run-20261002-01/05-pnpm-test.txt
+4ce15caae7a96cd6b9c98ab6efd9832254c18eed386a07c458c4703f182fee41  verify/v0.4-env001/run-20261002-01/host.txt
