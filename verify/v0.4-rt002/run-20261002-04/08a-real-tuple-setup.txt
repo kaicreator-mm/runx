@@ -1,0 +1,47 @@
+=== throwaway credential generation (value never printed) ===
+generated random loopback-only credential for user rt002 (length 23)
+=== htpasswd via httpd:2 (bcrypt hash only in output) ===
+docker.io/library/httpd:2
+rt002:[redacted — throwaway loopback bcrypt verifier, destroyed with the registry]
+
+=== anonymous registry:2 on 127.0.0.1:5000 ===
+5d7bd45382b33da0bc009b64ad93aa25908a8e2e2630e5f562e22f26dab0fde4
+{} <- anonymous registry API OK
+=== htpasswd registry:2 on 127.0.0.1:5001 ===
+46dc4175fcaa81dc1e56d528520b0b93b1f5fc14bc86fb9c59f14a3f6e9c223f
+anonymous probe status: 401
+authenticated probe status: 200
+=== docker login into throwaway DOCKER_CONFIG (credential REFERENCE for the adapter) ===
+
+WARNING! Your credentials are stored unencrypted in '/tmp/rt002-docker-config/config.json'.
+Configure a credential helper to remove this warning. See
+https://docs.docker.com/go/credential-store/
+
+Login Succeeded
+config.json auths keys: 127.0.0.1:5001
+entry fields: auth
+=== buildkitd.toml (both loopback registries http) ===
+[registry."127.0.0.1:5000"]
+  http = true
+[registry."127.0.0.1:5001"]
+  http = true
+=== builder create ===
+#1 creating container buildx_buildkit_runx-rt002-builder0
+#1 creating container buildx_buildkit_runx-rt002-builder0 1.5s done
+#1 DONE 4.7s
+runx-rt002-builder
+Name:          runx-rt002-builder
+Driver:        docker-container
+Last Activity: 2026-10-02 14:53:26 +0000 UTC
+
+Nodes:
+Name:                  runx-rt002-builder0
+Endpoint:              unix:///var/run/docker.sock
+Driver Options:        network="host"
+Status:                running
+BuildKit daemon flags: --allow-insecure-entitlement=network.host
+BuildKit version:      v0.33.1
+Platforms:             linux/amd64, linux/amd64/v2, linux/amd64/v3, linux/amd64/v4, linux/arm64, linux/riscv64, linux/ppc64le, linux/s390x, linux/386, linux/arm/v7, linux/arm/v6
+=== versions ===
+client 29.1.3 server 29.1.3
+github.com/docker/buildx 0.30.1 0.30.1-0ubuntu1
