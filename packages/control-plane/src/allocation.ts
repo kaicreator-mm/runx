@@ -217,7 +217,8 @@ export class AllocationManager {
       return { status: "allocated", allocation: live };
     }
 
-    if (elasticCandidates.length === 0 || !input.elastic) {
+    const elasticCandidate = elasticCandidates[0];
+    if (!elasticCandidate || !input.elastic) {
       return {
         status: "rejected",
         outcome: "unavailable",
@@ -225,7 +226,7 @@ export class AllocationManager {
       };
     }
 
-    return this.acquireEnvironmentElastic(record, input, elasticCandidates[0]);
+    return this.acquireEnvironmentElastic(record, input, elasticCandidate);
   }
 
   private fixedCandidates(requirement: ComputeRequirement): string[] {
