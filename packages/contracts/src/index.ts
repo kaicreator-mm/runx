@@ -22,3 +22,4 @@ export * from "./engine.ts";
 export * from "./runtime-revision.ts";
 export * from "./environment.ts";
 export * from "./checkpoint.ts";
+export * from "./application-api.ts";
