@@ -18,3 +18,146 @@ branch_start_rule: >-
   Task branch task/v0.4-API001-application-api-contract was cut by the Controller at the docs-only
   pack commit dbbf0dfad67c70d18b496fc8bd2ed806ea1d5c4a on top of base_sha (CHK001 merge 855850e1); the
   branch start SHA never replaces base_sha.
+
+task_pack_ref: f23fdc95e3ce3887a10a1bc67c03beb832f1013f:docs/implementation/v0.4/task-packs/WAVE0-R1.md#api001--application-api-contract (blob 5d780015be4026684fd1315d759fc90caf21d82e, revision W0-R1)
+frozen_authority:
+  prd: 935a57334ec3781323537b7ad16432fb50d64a5a:docs/PRD-v0.4-DRAFT.md (blob 9daa112560c7d93c8c8610a3823ce3bfa001c92c)
+  product_freeze: dcfc61b41d4c36f98926cf589b6fa0e47d9ad127:docs/implementation/v0.4/PRODUCT-FREEZE-v0.4.md (blob cb475f978110a0229879e13457d03face89a84d8)
+  l2: b099c8515af0b41c0dd4efc9d0efdf487865a017:docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md (blob d1d55d5aa5b06a1ff6226fa962ceab182af5d0b2)
+  dag: "#108 DAG-v0.4-R1 body SHA256 2b973c116a3fad674b8738ad64cccaeaf2377898054c7642177a832826ed2a3e; freeze comment 5940698815"
+  readiness: "#111 comment 5940971213 PASS; generation/freeze #110 comment 5940972145"
+  pinned_ads: 88aa35a6ac6ceec859c7c1d9114828873842c0c5
+
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+risk: high
+review: required_fresh_independent_exact_sha
+l3_required: true
+pinned_standard_revision: 88aa35a6ac6ceec859c7c1d9114828873842c0c5
+generated_by: claude-code:runx-v04-controller (bound from draft, dispatch v0.4-API001-P1)
+generated_at: "2026-10-02"
+
+dependency_completion:
+  - RT001@72c404c2964a9c2ca486caaf80948fe81a51cfa4
+  - ENV001@2e2720caeb6832b0292382dbb2b94709490afd0c
+  - "CHK001@855850e13cabdb495f1c6a4413bc6c6698ceb2d0"
+
+serialized_slot:
+  predecessor_1: RT001@72c404c2964a9c2ca486caaf80948fe81a51cfa4
+  predecessor_2: ENV001@2e2720caeb6832b0292382dbb2b94709490afd0c
+  predecessor_3: "CHK001@855850e13cabdb495f1c6a4413bc6c6698ceb2d0"
+  shared_file: packages/contracts/src/index.ts
+  rule: >-
+    Exactly one additive export line for the API001 application contract module, immediately after
+    the merged CHK001 export line (slot 4). No concurrent shared-file editing and no other index.ts change.
+
+package_placement:
+  decision: existing_package_module
+  host_package: packages/contracts
+  preferred_module_path: packages/contracts/src/application-api.ts
+  alternate_split_path: packages/contracts/src/application-api/
+  new_package: false
+  package_manifest_change: forbidden
+  rationale: >-
+    API001 is a pure shared application contract concern owned by packages/contracts. The preparation
+    base already provides zod and upstream RT001/ENV001 contracts; CHK001 is consumed after binding.
+
+allowed_write_set:
+  - packages/contracts/src/application-api.ts
+  - packages/contracts/src/application-api/**
+  - packages/contracts/test/application-api*.test.ts
+  - packages/contracts/test/fixtures/api001/**
+  - packages/contracts/src/index.ts
+  - docs/implementation/v0.4/l3/API001_application-api-contract.md
+  - verify/v0.4-api001/**
+
+read_only_imports:
+  - packages/contracts/src/runtime-revision.ts
+  - packages/contracts/src/environment.ts
+  - packages/contracts/src/checkpoint.ts
+  - packages/contracts/src/common.ts
+  - packages/contracts/src/index.ts
+  - packages/admin/src/users.ts
+  - packages/admin/src/server.ts
+  - packages/contracts/package.json
+  - packages/contracts/tsconfig.json
+  - packages/contracts/vitest.config.ts
+
+material_paths:
+  - packages/contracts/src/runtime-revision.ts
+  - packages/contracts/src/environment.ts
+  - packages/contracts/src/checkpoint.ts
+  - packages/contracts/src/common.ts
+  - packages/contracts/src/index.ts
+  - packages/contracts/src/application-api.ts
+  - packages/contracts/src/application-api/
+  - packages/contracts/test/
+  - packages/admin/src/users.ts
+  - packages/admin/src/server.ts
+  - packages/contracts/package.json
+  - packages/contracts/tsconfig.json
+  - packages/contracts/vitest.config.ts
+  - package.json
+  - pnpm-lock.yaml
+  - pnpm-workspace.yaml
+  - tsconfig.base.json
+  - vitest.config.ts
+  - vitest.shared.ts
+  - docs/implementation/v0.4/task-packs/WAVE0-R1.md
+  - docs/implementation/v0.4/DISPATCH-PROTOCOL-v0.4.md
+  - docs/PRD-v0.4-DRAFT.md
+  - docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md
+  - docs/TASK-DAG-v0.4.md
+  - docs/implementation/v0.4/l3/API001_application-api-contract.md
+
+core_artifacts:
+  - MANIFEST.yaml
+  - EXECUTION_CONTRACT.md
+  - TEST_MATRIX.yaml
+  - FAILURE_MATRIX.yaml
+  - IMPLEMENTATION_MAP.md
+  - REVIEW_CHECKLIST.md
+optional_artifacts:
+  - LOCAL_AGENT_PROMPT.md
+retention: durable
+package_excluded: true
+
+preparation_base_observations:
+  contracts_index_last_export: ./environment.ts
+  rt001_module: packages/contracts/src/runtime-revision.ts
+  env001_module: packages/contracts/src/environment.ts
+  chk001_on_preparation_base: false
+  chk001_pr_reference_only: task/v0.4-CHK001-checkpoint-contract@e8e9cce39a558d7b8ff1032574b161064e445d76
+  chk001_expected_export_observed_on_pr: ./checkpoint.ts
+  admin_roles: [admin, operator, viewer]
+  admin_user_identity: "numeric user id + username + role + tenant"
+  admin_api_token_identity: "token name + role + tenant; plaintext token is not identity"
+  admin_auth_sources: [session, token]
+  admin_tenant_rule: "non-admin scoped to verified principal tenant; admin may deliberately target across tenants"
+  contracts_package_dependencies: [zod]
+  note: >-
+    CHK001 PR #141 is OPEN and its head is informational only, never a completion identity. Controller
+    binding must re-read the accepted merged CHK001 exact SHA/tree/module/export and current admin
+    identity facts before making this pack executable.
+
+required_gates_after_binding:
+  - pnpm install --frozen-lockfile
+  - pnpm --filter @ecf/contracts typecheck
+  - pnpm exec vitest run --project @ecf/contracts
+  - pnpm typecheck
+  - pnpm test
+  - exact_head_raw_output_txt_with_counts_host_node_pnpm_identity_and_SHA256SUMS
+  - required_fresh_independent_exact_sha_review
+
+open_questions_before_binding:
+  - >-
+    W0-R1 §API001 contains textual Positive, Negative and Failure-oracle requirements rather than
+    explicit semantic-kernel/oracle IDs. This DRAFT uses TEST_MATRIX case keys only as traceability
+    labels, as explicitly accepted by dispatch v0.4-API001-P1; they are not new frozen IDs.
+  - >-
+    CHK001 merged completion identity/export names are not yet available. Controller must replace the
+    placeholder, re-read the merged module/index and update exact-base mappings without changing frozen API001 semantics.
+  - >-
+    Exact TypeScript field names/module splitting for the neutral Principal/assertion/DTO surface remain
+    F1 implementation choices. They must preserve frozen role+tenant semantics and stay compatible with
+    current admin session/Bearer resolution without importing admin implementation types into contracts.
+pack_state_at_generation: PACK_CURRENT
