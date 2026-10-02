@@ -1036,7 +1036,7 @@ describe("supporting: context ingestion and outcome mapping", () => {
     const leftovers = (await readdir(stagingRoot)).filter((n) => n.startsWith("runx-rt002-"));
     expect(leftovers).toEqual([]);
     // module version pinned
-    expect(BUILD_ADAPTER_MODULE_VERSION).toBe("0.4.0-rt002-r2");
+    expect(BUILD_ADAPTER_MODULE_VERSION).toBe("0.4.0-rt002-r3");
   });
 });
 
