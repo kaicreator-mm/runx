@@ -28,12 +28,8 @@ import type {
   RuntimeRevisionRequirements,
   Timestamp,
 } from "@ecf/contracts";
-import type {
-  RuntimeBuildOperationRecord,
-  RuntimeReferenceCertainty,
-  RuntimeRevisionStore,
-} from "./runtime-revisions/store.ts";
-import { RuntimeRevisionStoreError } from "./runtime-revisions/store.ts";
+import type { RuntimeBuildOperationRecord, RuntimeReferenceCertainty, Store } from "./store/sqlite.ts";
+import { RuntimeRevisionStoreError } from "./store/sqlite.ts";
 
 export interface TrustedRuntimePrincipal {
   tenant: string;
@@ -117,7 +113,7 @@ export type RuntimeReadyOutcome =
   | { kind: "not-ready"; operation: RuntimeBuildOperationRecord };
 
 export interface RuntimeRevisionServiceDeps {
-  store: RuntimeRevisionStore;
+  store: Store;
   backend: BuildBackendResultPort;
   capability: BuildBackendCapability;
   verifier: RuntimeManifestVerifier;
@@ -227,7 +223,7 @@ function mapStoreError(error: unknown): never {
 }
 
 export class RuntimeRevisionService {
-  private readonly store: RuntimeRevisionStore;
+  private readonly store: Store;
   private readonly backend: BuildBackendResultPort;
   private readonly capability: BuildBackendCapability;
   private readonly verifier: RuntimeManifestVerifier;
@@ -697,11 +693,10 @@ export class RuntimeRevisionService {
   }
 }
 
-export { createRuntimeRevisionStore } from "./runtime-revisions/store.ts";
+export { RuntimeRevisionStoreError } from "./store/sqlite.ts";
 export type {
   RuntimeBuildOperationRecord,
   RuntimeBuildOperationState,
   RuntimeReferenceCertainty,
   RuntimeReferenceFact,
-  RuntimeRevisionStore,
-} from "./runtime-revisions/store.ts";
+} from "./store/sqlite.ts";

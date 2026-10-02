@@ -18,14 +18,13 @@ import type {
 import {
   RuntimeRevisionService,
   RuntimeRevisionServiceError,
-  createRuntimeRevisionStore,
 } from "../src/runtime-revisions.ts";
 import type {
   RuntimeManifestVerificationInput,
   RuntimeManifestVerificationResult,
   RuntimeManifestVerifier,
 } from "../src/runtime-revisions.ts";
-import { RuntimeRevisionStoreError } from "../src/runtime-revisions/store.ts";
+import { RuntimeRevisionStoreError } from "../src/store/sqlite.ts";
 import { SCHEMA_SQL } from "../src/store/schema.ts";
 import { SqliteStore } from "../src/store/sqlite.ts";
 import { makeHarness, makeNode, makeNodeImage, makeSpec } from "./fakes.ts";
@@ -147,7 +146,7 @@ class FakeVerifier implements RuntimeManifestVerifier {
 
 interface Fixture {
   sqlite: SqliteStore;
-  runtimeStore: ReturnType<typeof createRuntimeRevisionStore>;
+  runtimeStore: SqliteStore;
   service: RuntimeRevisionService;
   backend: FakeBackend;
   verifier: FakeVerifier;
@@ -156,7 +155,7 @@ interface Fixture {
 let nextId = 1;
 function fixture(path = ":memory:"): Fixture {
   const sqlite = new SqliteStore(path);
-  const runtimeStore = createRuntimeRevisionStore(sqlite);
+  const runtimeStore = sqlite;
   const backend = new FakeBackend();
   const verifier = new FakeVerifier();
   const service = new RuntimeRevisionService({
@@ -644,7 +643,10 @@ describe("RT003 runtime revision binding", () => {
     h.pool.registerNode(makeNode({ node_id: "migration-node" }));
     const job = h.jobs.submit(makeSpec({ job: { idempotency_key: "migration-job" } })).job;
     await h.scheduler.tick();
-    h.store.seedNodeImageRegistry([makeNodeImage({ revision_id: "migration-image" })], "migration-image", NOW);
+    // createControlPlane seeds the durable registry once at startup (empty
+    // config still initializes it), so the durable fact is added through the
+    // runtime registration path; seedNodeImageRegistry would be a no-op here.
+    h.store.registerNodeImageRevision(makeNodeImage({ revision_id: "migration-image" }), true, NOW);
     h.store.upsertEnforcementBinding({
       job_id: job.job_id,
       lease_id: "migration-node",
@@ -688,8 +690,7 @@ describe("RT003 runtime revision binding", () => {
         .all()
         .map((row) => (row as { name: string }).name);
       probe.close();
-      const migrationRuntimeStore = createRuntimeRevisionStore(migrated);
-      expect(migrationRuntimeStore.listRevisions()).toEqual([]);
+      expect(migrated.listRevisions()).toEqual([]);
       expect(expectedTables).toEqual([
         "runtime_build_operations",
         "runtime_build_sources",
@@ -703,8 +704,8 @@ describe("RT003 runtime revision binding", () => {
 });
 
 function RuntimeRevisionRecordForMutation(
-  record: Parameters<ReturnType<typeof createRuntimeRevisionStore>["replaceRevision"]>[0],
-  patch: Partial<Parameters<ReturnType<typeof createRuntimeRevisionStore>["replaceRevision"]>[0]>,
+  record: Parameters<SqliteStore["replaceRevision"]>[0],
+  patch: Partial<Parameters<SqliteStore["replaceRevision"]>[0]>,
 ) {
   return { ...record, ...patch };
 }
