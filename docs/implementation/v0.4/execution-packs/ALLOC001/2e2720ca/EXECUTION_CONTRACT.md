@@ -1,4 +1,6 @@
-# ALLOC001 — Execution Contract (DRAFT / UNBOUND)
+# ALLOC001 — Execution Contract
+
+> **BOUND — authoritative state (Controller reconciliation, 2026-10-02).** This pack is bound to `version/v0.4.0@2e2720caeb6832b0292382dbb2b94709490afd0c` (pack commit `d23ae3e9b15432daf589eb778290371ea2fc8668`; dependency completion RT001@72c404c2964a9c2ca486caaf80948fe81a51cfa4, ENV001@2e2720caeb6832b0292382dbb2b94709490afd0c) and is `PACK_CURRENT` for its builder dispatch. Any wording below that calls this pack a DRAFT, unbound, advisory, non-executable or `PACK_INVALID` describes the pre-binding preparation state and is superseded by this banner. Placeholder checks refer only to literal `<BIND_AT_…>` tokens; none remain.
 
 > Prepared by analysis dispatch `v0.4-ALLOC001-P1`. This directory is advisory input only. It is **not executable** until the Controller binds the exact post-ENV001 `base_sha`/`base_tree`, the ENV001 completion identity, the then-current S1 slot state, validates `MANIFEST.yaml`, and emits a Builder dispatch.
 

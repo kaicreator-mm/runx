@@ -1,5 +1,6 @@
+# BOUND — see banner in EXECUTION_CONTRACT.md; draft wording below is superseded.
 task: CHK001
-state: DRAFT_UNBOUND
+state: BOUND
 exact_base: "2e2720caeb6832b0292382dbb2b94709490afd0c"
 preparation_base: 3a1250e65aa8ef8ee1150c105306ffece7517c0e
 source: >-

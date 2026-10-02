@@ -1,3 +1,4 @@
+# BOUND — see banner in EXECUTION_CONTRACT.md; draft wording below is superseded.
 # ALLOC001 Execution Pack draft prepared by analysis dispatch v0.4-ALLOC001-P1.
 # DRAFT ONLY: the placeholders below intentionally make this non-executable and
 # non-conformant to the final manifest schema until the Controller binds it after
@@ -21,7 +22,6 @@ draft_dispatch: v0.4-ALLOC001-P1
 draft_source_base:
   sha: 3a1250e65aa8ef8ee1150c105306ffece7517c0e
   tree: 373329be74439ea23277bdf613cc51c27a4d5d3b
-draft_schema_status: UNBOUND_PLACEHOLDERS_MUST_BE_REPLACED_BY_CONTROLLER
 binding_requirements:
   - "ENV001 must be merged and its exact completion SHA/tree recorded."
   - "Re-read final ENV001 exports and exact version/v0.4.0 Store/scheduler seams at binding time."

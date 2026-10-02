@@ -1,4 +1,6 @@
-# Review Checklist — CHK001 draft / bind-time successor
+# Review Checklist — CHK001 / bind-time successor
+
+> **BOUND — authoritative state (Controller reconciliation, 2026-10-02).** This pack is bound to `version/v0.4.0@2e2720caeb6832b0292382dbb2b94709490afd0c` (pack commit `d23ae3e9b15432daf589eb778290371ea2fc8668`; dependency completion RT001@72c404c2964a9c2ca486caaf80948fe81a51cfa4, ENV001@2e2720caeb6832b0292382dbb2b94709490afd0c) and is `PACK_CURRENT` for its builder dispatch. Any wording below that calls this pack a DRAFT, unbound, advisory, non-executable or `PACK_INVALID` describes the pre-binding preparation state and is superseded by this banner. Placeholder checks refer only to literal `<BIND_AT_…>` tokens; none remain.
 
 For the required fresh independent exact-SHA concern review after the Controller binds this draft and a Builder/Validator produces the final evidence-bound head. The reviewer must not be the CHK001 Builder, Validator that repaired source, or Controller for this concern.
 
@@ -6,7 +8,7 @@ For the required fresh independent exact-SHA concern review after the Controller
 exact_identity:
   - PR head == dispatched requested_head_sha; any head drift voids the review
   - PR base == version/v0.4.0 and merge-base contains the Controller-bound base_sha
-  - MANIFEST contains no 2e2720caeb6832b0292382dbb2b94709490afd0c placeholder
+  - MANIFEST contains no `<BIND_AT_ENV001_MERGE>` placeholder
   - dependency_completion is exactly RT001@72c404c2964a9c2ca486caaf80948fe81a51cfa4 plus the Controller-recorded accepted/merged ENV001 identity
   - task branch is task/v0.4-CHK001-checkpoint-contract and the pack/task/standard identities match #114
   - all six required core artifact names are present exactly once; LOCAL_AGENT_PROMPT.md remains subordinate guidance only

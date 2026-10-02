@@ -1,10 +1,12 @@
-# ALLOC001 — Review Checklist (DRAFT / UNBOUND)
+# ALLOC001 — Review Checklist
+
+> **BOUND — authoritative state (Controller reconciliation, 2026-10-02).** This pack is bound to `version/v0.4.0@2e2720caeb6832b0292382dbb2b94709490afd0c` (pack commit `d23ae3e9b15432daf589eb778290371ea2fc8668`; dependency completion RT001@72c404c2964a9c2ca486caaf80948fe81a51cfa4, ENV001@2e2720caeb6832b0292382dbb2b94709490afd0c) and is `PACK_CURRENT` for its builder dispatch. Any wording below that calls this pack a DRAFT, unbound, advisory, non-executable or `PACK_INVALID` describes the pre-binding preparation state and is superseded by this banner. Placeholder checks refer only to literal `<BIND_AT_…>` tokens; none remain.
 
 This checklist is for the future fresh independent exact-SHA review after Controller binding, Builder implementation and evidence publication. It is not a review result.
 
 ## A. Binding/currentness
 
-- [ ] `MANIFEST.yaml` has no `2e2720caeb6832b0292382dbb2b94709490afd0c` placeholder.
+- [ ] `MANIFEST.yaml` has no `<BIND_AT_ENV001_MERGE>` placeholder.
 - [ ] `base_sha` and `base_tree` are exact live post-ENV001 integration identities.
 - [ ] `dependency_completion` contains exact `RT001@72c404c2964a9c2ca486caaf80948fe81a51cfa4` and the actual merged ENV001 completion SHA.
 - [ ] Final manifest validates against `schemas/execution-pack-manifest.schema.json` at ADS `88aa35a6ac6ceec859c7c1d9114828873842c0c5`.

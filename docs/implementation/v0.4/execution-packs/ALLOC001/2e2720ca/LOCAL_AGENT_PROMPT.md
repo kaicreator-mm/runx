@@ -1,4 +1,6 @@
-# ALLOC001 — Local Builder Prompt (DRAFT TEMPLATE / DO NOT EXECUTE)
+# ALLOC001 — Local Builder Prompt
+
+> **BOUND — authoritative state (Controller reconciliation, 2026-10-02).** This pack is bound to `version/v0.4.0@2e2720caeb6832b0292382dbb2b94709490afd0c` (pack commit `d23ae3e9b15432daf589eb778290371ea2fc8668`; dependency completion RT001@72c404c2964a9c2ca486caaf80948fe81a51cfa4, ENV001@2e2720caeb6832b0292382dbb2b94709490afd0c) and is `PACK_CURRENT` for its builder dispatch. Any wording below that calls this pack a DRAFT, unbound, advisory, non-executable or `PACK_INVALID` describes the pre-binding preparation state and is superseded by this banner. Placeholder checks refer only to literal `<BIND_AT_…>` tokens; none remain.
 
 **Do not execute this prompt from the DRAFT directory.** It becomes usable only after the Controller replaces all binding placeholders, validates the manifest, creates/updates `task/v0.4-ALLOC001-shared-allocation`, and emits a READY Builder dispatch on Issue #118.
 

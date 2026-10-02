@@ -1,6 +1,7 @@
+# BOUND — see banner in EXECUTION_CONTRACT.md; draft wording below is superseded.
 schema: runx/v0.4-execution-test-matrix-draft-v1
 task: ALLOC001
-status: DRAFT_UNBOUND
+status: BOUND
 authority: "WAVE1-R1 ALLOC001 @ b418ca97edda627557426fefdc7db75162f69424 / blob 75326dcf0122d5b562929100955a2c6c5771b6af"
 notes:
   - "IDs and oracle wording below preserve the frozen Task Pack semantics; binding may add test names but must not drop or weaken any ID."

@@ -1,3 +1,4 @@
+# BOUND — see banner in EXECUTION_CONTRACT.md; draft wording below is superseded.
 schema: ai-dev/execution-pack-v4
 pack_id: v0.4-NET001-2e2720ca-E1
 task_id: NET001
@@ -12,7 +13,6 @@ parent_issue: "#119"
 draft_dispatch_id: v0.4-NET001-P1
 draft_prepared_from_sha: 3a1250e65aa8ef8ee1150c105306ffece7517c0e
 draft_prepared_from_tree: 373329be74439ea23277bdf613cc51c27a4d5d3b
-draft_schema_status: DEFERRED_UNTIL_CONTROLLER_BIND
 
 base_sha: "2e2720caeb6832b0292382dbb2b94709490afd0c"
 base_tree: 1906315ab97db8fe20b3e0c1eb35ffbf34886578
