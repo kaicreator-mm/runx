@@ -56,7 +56,7 @@
 | RT002-P4 | `build-adapter-real.test.ts` › independent retrieval by repository@digest from a runtime with no builder image store | real tuple |
 | RT002-N6 | `build-adapter-real.test.ts` › missing COPY source → FAILED with sanitized error | real tuple |
 | RT002-N7 | `build-adapter-real.test.ts` › changed context yields distinct build input and result record | real tuple |
-| RT002-F1 | `build-adapter-real.test.ts` › registry push failure → FAILED; push reported but retrieval unverifiable → PUBLICATION_AMBIGUOUS; never success, no silent retry | real tuple |
+| RT002-F1 | `build-adapter-real.test.ts` › (a) dead/unreachable registry is rejected by the pre-invocation `probeRegistry` gate → typed `PUSH_FAILED` with ZERO buildx invocations (BuildKit never started, so nothing can be published); (b) once BuildKit has been invoked, any push-phase non-zero / transport uncertainty → `PUBLICATION_AMBIGUOUS` (sticky, K5) unless result-bound contemporaneous proof shows failure before push; push reported but retrieval unverifiable → `PUBLICATION_AMBIGUOUS`; never success, no silent retry | real tuple |
 | RT002-F2 | `build-adapter-real.test.ts` › backend unreachable → FAILED with capability error | real tuple |
 | RT002-F3 | `build-adapter-real.test.ts` › staging removed on SUCCEEDED_PUBLISHED, FAILED and PUBLICATION_AMBIGUOUS (pre/post listings in evidence) | real tuple |
 | RT002-P6 (R3) | `build-adapter-real.test.ts` › authenticated registry variant: throwaway `registry:2` + htpasswd Basic auth on loopback — credential by reference pushes and verifies (`SUCCEEDED_PUBLISHED` + authenticated digest retrieval), anonymous fails closed (`PUBLICATION_AMBIGUOUS`); loopback tuple only, no production TLS/region claim | real tuple |
