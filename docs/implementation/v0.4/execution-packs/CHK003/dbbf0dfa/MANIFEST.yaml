@@ -1,0 +1,173 @@
+schema: ai-dev/execution-pack-v4
+pack_id: v0.4-CHK003-dbbf0dfa-D1
+task_id: CHK003
+repository: kaicreator-mm/runx
+version: v0.4.0
+parent_issue: "#121"
+
+draft_only: true
+draft_dispatch: v0.4-CHK003-P1
+draft_origin_base_sha: dbbf0dfad67c70d18b496fc8bd2ed806ea1d5c4a
+draft_origin_base_tree: 17cb7de391323eb9ffbbfbdfab7e349509ac1d26
+base_sha: "<BIND_AFTER_RT003_AND_S3_CURRENTNESS>"
+base_tree: "<BIND_AFTER_RT003_AND_S3_CURRENTNESS>"
+integration_target: version/v0.4.0
+branch: feat/v0.4-CHK003
+branch_start_rule: >-
+  This analysis branch is not executable authority. Controller must wait for RT003 completion,
+  re-read the live version/v0.4.0 exact HEAD/tree, confirm CHK001 completion and S3 slot/current
+  registry surface, bind the exact RT003 lookup and limit sources, replace every BIND placeholder,
+  and only then create/authorize the Builder branch.
+
+task_pack_ref: b418ca97edda627557426fefdc7db75162f69424:docs/implementation/v0.4/task-packs/WAVE1-R1.md#chk003--checkpoint-restore (revision W1-R1)
+frozen_authority:
+  prd: 935a57334ec3781323537b7ad16432fb50d64a5a:docs/PRD-v0.4-DRAFT.md
+  product_freeze: dcfc61b41d4c36f98926cf589b6fa0e47d9ad127:docs/implementation/v0.4/PRODUCT-FREEZE-v0.4.md
+  l2: b099c8515af0b41c0dd4efc9d0efdf487865a017:docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md
+  dag: "#108 DAG-v0.4-R1; docs/TASK-DAG-v0.4.md"
+  pinned_ads: 88aa35a6ac6ceec859c7c1d9114828873842c0c5
+
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+risk: high
+review: required_fresh_independent_exact_sha
+l3_required: true
+pinned_standard_revision: 88aa35a6ac6ceec859c7c1d9114828873842c0c5
+generated_by: chatgpt-web:runx-analyst
+generated_at: "2026-10-02"
+
+dependency_completion:
+  - CHK001@89efcb661f920c10034f1114042ba6175c3af6f8
+  - RT003@<BIND_AFTER_RT003_MERGE>
+
+s3_serialization:
+  slot: S3
+  draft_base_public_export_surface: packages/node-agent/src/index.ts
+  draft_base_environment_registry: ABSENT
+  holder_at_binding: "<BIND_FROM_LIVE_S3_STATE>"
+  registry_path_at_binding: "<BIND_FROM_LIVE_S3_STATE>"
+  rule: >-
+    S3 is serialized shared registration, not permission to rewrite the generic Job runner. At bind
+    time the Controller must identify the live S3 holder and exact Environment-node registry file if
+    one exists. CHK003 may add only its restore handler/registration line(s) in the bound slot and a
+    focused public export if required; any wider runner/agent/main rewrite invalidates this pack.
+
+implementation_placement:
+  host_package: packages/node-agent
+  preferred_module: packages/node-agent/src/checkpoint-restore.ts
+  alternate_split: packages/node-agent/src/checkpoint-restore/**
+  storage_dependency: injected @ecf/contracts StorageBackend or narrower internal read port
+  package_manifest_change: forbidden
+  storage_package_change: forbidden
+  production_composition: RES002/WIR001-owned; CHK003 never grants READY
+
+allowed_write_set:
+  - packages/node-agent/src/checkpoint-restore.ts
+  - packages/node-agent/src/checkpoint-restore/**
+  - packages/node-agent/test/checkpoint-restore*.test.ts
+  - packages/node-agent/test/fixtures/chk003/**
+  - packages/node-agent/src/index.ts
+  - "<BIND_S3_REGISTRY_PATH_IF_DISTINCT>"
+  - docs/implementation/v0.4/l3/CHK003_checkpoint-restore.md
+  - verify/v0.4-chk003/**
+
+read_only_imports:
+  - packages/contracts/src/checkpoint.ts
+  - packages/contracts/src/runtime-revision.ts
+  - packages/contracts/src/environment.ts
+  - packages/contracts/src/index.ts
+  - packages/node-agent/src/main.ts
+  - packages/node-agent/src/runner.ts
+  - packages/node-agent/src/agent.ts
+  - packages/storage/src/index.ts
+  - packages/storage/src/fs.ts
+  - packages/storage/src/oss.ts
+  - packages/control-plane/src/runtime-revisions.ts
+  - packages/control-plane/src/runtime-revisions/**
+
+material_paths:
+  - packages/contracts/src/checkpoint.ts
+  - packages/contracts/src/runtime-revision.ts
+  - packages/contracts/src/environment.ts
+  - packages/contracts/src/index.ts
+  - packages/node-agent/src/index.ts
+  - packages/node-agent/src/main.ts
+  - packages/node-agent/src/runner.ts
+  - packages/node-agent/src/agent.ts
+  - packages/node-agent/src/checkpoint-restore.ts
+  - packages/node-agent/src/checkpoint-restore/
+  - packages/node-agent/test/
+  - packages/node-agent/package.json
+  - packages/node-agent/tsconfig.json
+  - packages/node-agent/vitest.config.ts
+  - packages/storage/src/index.ts
+  - packages/storage/src/fs.ts
+  - packages/storage/src/oss.ts
+  - packages/storage/package.json
+  - packages/control-plane/src/runtime-revisions.ts
+  - packages/control-plane/src/runtime-revisions/
+  - package.json
+  - pnpm-lock.yaml
+  - pnpm-workspace.yaml
+  - tsconfig.base.json
+  - vitest.config.ts
+  - vitest.shared.ts
+  - docs/implementation/v0.4/task-packs/WAVE1-R1.md
+  - docs/PRD-v0.4-DRAFT.md
+  - docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md
+  - docs/TASK-DAG-v0.4.md
+  - docs/implementation/v0.4/l3/CHK003_checkpoint-restore.md
+
+core_artifacts:
+  - MANIFEST.yaml
+  - EXECUTION_CONTRACT.md
+  - TEST_MATRIX.yaml
+  - FAILURE_MATRIX.yaml
+  - IMPLEMENTATION_MAP.md
+  - REVIEW_CHECKLIST.md
+optional_artifacts:
+  - LOCAL_AGENT_PROMPT.md
+retention: durable
+package_excluded: true
+
+effective_restore_limits:
+  rule: min(runtime_limit, policy_limit, worker_limit)
+  runtime_source: "<BIND_FROM_RT003_RECORD_OR_FROZEN_RUNTIME_AUTHORITY>"
+  policy_source: "<BIND_FROM_LIVE_POLICY_AUTHORITY>"
+  worker_source: "<BIND_FROM_LIVE_NODE_CAPABILITY_CONFIG>"
+  fail_closed_if_any_required_source_unavailable: true
+
+required_gates_after_binding:
+  - pnpm install --frozen-lockfile
+  - pnpm --filter @ecf/node-agent typecheck
+  - pnpm exec vitest run --project @ecf/node-agent
+  - pnpm typecheck
+  - pnpm test
+  - exact_sha_real_linux_chk003_tuple
+  - required_fresh_independent_exact_sha_review
+
+real_linux_tuple:
+  execution_profile: LOCAL_VALIDATOR_SEPARATE_DISPATCH
+  required_oracles: [CHK003-P1, CHK003-P2, CHK003-N1, CHK003-N2, CHK003-N3, CHK003-N4, CHK003-N5, CHK003-N6, CHK003-N7, CHK003-N8, CHK003-F1, CHK003-F2]
+  must_record: [host, os, filesystem, node, pnpm, git_sha, tree_sha, storage_backend, target_and_staging_filesystem_identity]
+  non_claims: >-
+    Do not claim power-loss durability or OSS behavior unless that exact tuple is separately run and
+    evidenced. Storage unavailable for the required tuple is BLOCKED, never PASS.
+
+open_questions_before_binding:
+  - >-
+    RT003 is not merged on the draft base. Controller must bind its exact merged revision lookup and
+    runtime identity/limit projection; the concurrent prep/v0.4-RT003 draft is informative only.
+  - >-
+    No Environment/S3 node registry exists in the draft-base node-agent tree. Controller must bind
+    the live S3 holder and exact registration path; this draft must not invent one.
+  - >-
+    @ecf/node-agent has no tar/archive dependency and package/lockfile edits are outside the frozen
+    CHK003 write set. Builder should implement the frozen bounded validator/extractor inside the
+    owned restore module using existing platform facilities; if a new dependency is actually
+    required, stop and route a Task Pack revision instead of widening scope.
+  - >-
+    Runtime/policy/worker quota sources must be concrete at binding. The effective limit is the
+    minimum of all three and missing authority fails closed; no source may be silently ignored.
+
+pack_state_at_generation: DRAFT_WAITING_RT003_AND_S3_BIND
+implementation_authorization: NO
