@@ -3,6 +3,30 @@ task: ALLOC001
 status: DRAFT_UNBOUND
 principle: "Fail closed on ownership/currentness/effect uncertainty. Never translate ambiguity into released/acquired success."
 
+coverage_index:
+  semantic_kernels:
+    - ALLOC001-K1
+    - ALLOC001-K2
+    - ALLOC001-K3
+    - ALLOC001-K4
+    - ALLOC001-K5
+  positive_oracles:
+    - ALLOC001-P1
+    - ALLOC001-P2
+    - ALLOC001-P3
+    - ALLOC001-P4
+  negative_oracles:
+    - ALLOC001-N1
+    - ALLOC001-N2
+    - ALLOC001-N3
+    - ALLOC001-N4
+  failure_oracles:
+    - ALLOC001-F1
+    - ALLOC001-F2
+    - ALLOC001-F3
+    - ALLOC001-F4
+  note: "TEST_MATRIX.yaml carries the executable mapping for every ID; this file indexes all frozen IDs and expands the negative/failure handling semantics below."
+
 entries:
   - id: ALLOC001-N1
     trigger: "Duplicate acquire for the same consumer generation and effect key."
