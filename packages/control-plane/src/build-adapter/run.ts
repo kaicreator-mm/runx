@@ -3,8 +3,10 @@
  *
  * One `execute` performs: request validation → RT001 admission (fail-closed
  * secrets, platform) → context fetch + hash verification → contained staging
- * extraction → in-run backend identity capture → pure-argv buildx invocation
- * → metadata parsing → independent manifest-by-digest verification. Staging
+ * extraction → pre-invocation registry probe gate (a failed probe stops the
+ * operation BEFORE BuildKit is invoked — zero backend invocations) → in-run
+ * backend identity capture → pure-argv buildx invocation → metadata parsing
+ * → independent manifest-by-digest verification. Staging
  * is removed on every outcome (RT002-F3). Publication that is not positively
  * verified is PUBLICATION_AMBIGUOUS — never success, never silently retried
  * (RT002-K5). The adapter never returns READY semantics and persists nothing
@@ -173,18 +175,21 @@ export interface BuildAdapterDeps {
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// Outcome classification (RT002-K5 repair R2)
+// Outcome classification (RT002-K5; B3 repair of review R2)
 //
-// A non-zero buildx exit is PUBLICATION_AMBIGUOUS whenever the push phase
-// may have started — unless the adapter POSITIVELY proves nothing reached
-// the registry. Only two proofs exist:
-//   (a) the failure is recorded before any push step started — the complete
-//       captured log carries no push-phase progress marker and no push/transport
-//       error signature (a maxBuffer-truncated log never reaches this path:
-//       execFile kills the process and it surfaces as timed_out/ambiguous);
-//   (b) the pre-invocation connectivity probe to the configured registry
-//       failed — the registry was unreachable before the backend ran.
-// "Before publication" is NEVER asserted from error-string matching alone.
+// The pre-invocation registry connectivity probe is a GATE, never evidence:
+// if it fails, the operation returns a typed failure BEFORE BuildKit is
+// invoked — no buildx process starts, so publication is impossible for this
+// operation. Once BuildKit HAS been invoked, a non-zero buildx exit is
+// PUBLICATION_AMBIGUOUS whenever the push phase may have started; a stale
+// pre-invocation probe result is never proof of non-publication
+// (time-of-check/time-of-use). The only remaining terminal-failure proof is
+// result-bound and contemporaneous: the complete captured log records the
+// failure before any push-phase progress marker AND carries no
+// push/transport error signature (a maxBuffer-truncated log never reaches
+// this path: execFile kills the process and it surfaces as
+// timed_out/ambiguous). "Before publication" is NEVER asserted from
+// error-string matching alone.
 // ---------------------------------------------------------------------------
 
 const UNREACHABLE_PATTERN =
@@ -324,18 +329,36 @@ export async function executeBuild(
         throw error;
       }
 
-      // 5. in-run backend/frontend identity capture (best-effort, L2 §10 U1)
-      const identity = await captureBackendIdentity(runner, config, now);
-
-      // 5b. pre-invocation registry connectivity probe (RT002-K5 repair R2):
-      //     a failed probe is the positive proof that lets a later non-zero
-      //     push-phase exit stay FAILED instead of PUBLICATION_AMBIGUOUS
+      // 5. pre-invocation registry connectivity probe (RT002-K5; B3 repair of
+      //    review R2): a GATE, never evidence. A failed probe stops the
+      //    operation BEFORE BuildKit is invoked — no buildx process starts,
+      //    so publication is impossible for this operation and the failure is
+      //    terminal. Once BuildKit has been invoked the probe result is never
+      //    consulted again (a stale probe is not proof of non-publication).
       const probe = await probeRegistry(
         config.registry.endpoint,
         authorization,
         config.timeouts.verify_ms,
         fetchFn,
       );
+      if (!probe.reachable) {
+        logRef = await writeSanitizedLog(
+          config,
+          request.request_id,
+          redactLogText(
+            `[${probe.detail}]\n[no backend invocation: the pre-invocation registry probe failed, so BuildKit was never invoked and no buildx process started — publication is impossible for this operation]`,
+            redactValues,
+          ),
+        );
+        return failed(
+          "PUSH_FAILED",
+          `pre-invocation connectivity probe to the configured registry failed; BuildKit was never invoked (zero backend invocations) — publication impossible for this operation (${probe.detail})`,
+          logRef,
+        );
+      }
+
+      // 5b. in-run backend/frontend identity capture (best-effort, L2 §10 U1)
+      const identity = await captureBackendIdentity(runner, config, now);
 
       // 6. pure allow-listed argv + execFile invocation (no shell). Registry
       //    credentials reach buildx via DOCKER_CONFIG (a reference path),
@@ -374,20 +397,12 @@ export async function executeBuild(
         const pushPhaseStarted = PUSH_PHASE_PATTERN.test(logFull);
         const pushErrorPossible = PUSH_ERROR_PATTERN.test(tail);
         if (!pushPhaseStarted && !pushErrorPossible) {
-          // proof (a): the failure is recorded before any push step started
+          // result-bound, contemporaneous proof: the complete captured log
+          // records the failure before any push step started
           if (UNREACHABLE_PATTERN.test(tail)) {
             return failed("BACKEND_UNREACHABLE", `backend unreachable: ${tail}`, logRef);
           }
           return failed("BUILD_FAILED", `backend build failed before any push step started: ${tail}`, logRef);
-        }
-        if (!probe.reachable) {
-          // proof (b): the registry was unreachable pre-invocation, so the
-          // non-zero push-path exit could not have published
-          return failed(
-            "PUSH_FAILED",
-            `registry push failed; pre-invocation connectivity probe to the configured registry failed (${probe.detail}): ${tail}`,
-            logRef,
-          );
         }
         // no positive proof: non-zero exit during/after the push phase — the
         // publication state is unknown and ambiguity is sticky (RT002-K5)
