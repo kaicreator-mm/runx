@@ -53,7 +53,7 @@ export async function captureBackendIdentity(
     if (inspect.code === 0) {
       identity.driver = field(inspect.stdout, "Driver");
       identity.status = field(inspect.stdout, "Status");
-      identity.buildkit_version = field(inspect.stdout, "BuildKit");
+      identity.buildkit_version = field(inspect.stdout, "BuildKit version") ?? field(inspect.stdout, "BuildKit");
     }
   } catch {
     /* best-effort */
