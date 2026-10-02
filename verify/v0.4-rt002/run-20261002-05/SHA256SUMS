@@ -1,0 +1,15 @@
+af3e26da70402fe1529268d9de4ef34db1fce0167ff590cbf7833483fabcb006  verify/v0.4-rt002/run-20261002-05/01-pnpm-install.txt
+f3530047a881dd43202222b1b5190e3ed9bc00af75969e85f6d76495d1346cef  verify/v0.4-rt002/run-20261002-05/02-control-plane-typecheck.txt
+2a20024d5bb98edd13f3ae86593f9f3d66fb1640af3897720d059d32ba6e25fd  verify/v0.4-rt002/run-20261002-05/03-control-plane-vitest.txt
+5157f2c1a9a0f5bc5c75bdcb786af64f8388c424fcb135e1fbf55b1b5587f4b4  verify/v0.4-rt002/run-20261002-05/04-workspace-typecheck.txt
+8f411c5ffbfb5a8c97a3f4300dd508bc36be2913e01be56eac64077bd14b06be  verify/v0.4-rt002/run-20261002-05/05-pnpm-test.txt
+1c25f8a7d786a80991f3628cb146ba2a7bebeb37074ad6b292d93f7bb17fcb6d  verify/v0.4-rt002/run-20261002-05/06-wsl-unit-checkout.txt
+6655fac9b25ea16243c85143cbd06b8547402cb0f393490e8d05405a68596c54  verify/v0.4-rt002/run-20261002-05/07-wsl-unit-vitest.txt
+8c8a68e607d35829a904b466e27c7cb949aabf5c6429fab0ab6a68c2cd03418a  verify/v0.4-rt002/run-20261002-05/08-real-tuple-setup.txt
+eca3edb285cf8080cb372e9570b14ff558d7051271cacf35f43f6529a8e85f13  verify/v0.4-rt002/run-20261002-05/09-real-tuple-vitest.txt
+5e8194f151e24452f683301c51067e728c4232e4341c717ebb51ee348434a401  verify/v0.4-rt002/run-20261002-05/10-real-tuple-teardown.txt
+5ab30cd9b2666fe121069a0ba139139866fcef6bc42e34822da06be66ce04a9d  verify/v0.4-rt002/run-20261002-05/host.txt
+ac6ddfb6331c9d28148b1e04c3c13f7260bdde22d55fff949d0f5d266830b2d1  verify/v0.4-rt002/run-20261002-05/logs/runx-rt002-real-f1a-logs-To6Ntv/req-real-1.txt
+4aa54693cb70bcfa556eafbef300ed903240994dc6ddfb8a1e0e760cff93fd96  verify/v0.4-rt002/run-20261002-05/logs/runx-rt002-real-f1b-logs-Ts14tB/req-real-2.txt
+555ab9b5ca8775192bf105d5ee916c153c5c68db38e334aff3c0eb170001afbc  verify/v0.4-rt002/run-20261002-05/logs/runx-rt002-real-f2-logs-etAEGn/req-real-3.txt
+e9966399902d403ee1541eeaee6f880395b37de70cd5eacd8247c5839dd3bb4c  verify/v0.4-rt002/run-20261002-05/real-tuple-record.json

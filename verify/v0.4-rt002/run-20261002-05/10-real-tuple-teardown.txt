@@ -1,0 +1,16 @@
+=== pre-teardown backend image identity ===
+moby/buildkit:buildx-stable-1 cec9f139f45e
+registry:2 a3d8aaa63ed8
+=== teardown ===
+runx-rt002-registry
+runx-rt002-builder removed
+removed /tmp/rt002-buildkitd.toml
+=== operator config check (no credential written by this run) ===
+"auths":{}
+auths empty
+=== post-teardown residue check ===
+no runx-rt002 containers remain
+no runx-rt002 builders remain
+ls: cannot access '/tmp/rt002-buildkitd.toml': No such file or directory
+ls: cannot access '/tmp/rt002-auth': No such file or directory
+ls: cannot access '/tmp/rt002-docker-config': No such file or directory
