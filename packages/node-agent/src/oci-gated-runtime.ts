@@ -51,18 +51,6 @@ import {
 } from "@ecf/network";
 import type { RunResult, SpawnFn } from "./runtime.ts";
 
-// ---------------------------------------------------------------------------
-// A1 lane port types (the WIR001-facing discriminator)
-// ---------------------------------------------------------------------------
-
-/**
- * Typed revision-backed Job fact: ENV001 AllocationConsumer job-variant
- * identity + RT001 projection identity (repository + ManifestDigest).
- * `manifest_digest` is the RT001 branded ManifestDigest transported as a
- * string; `revision_id`/`job_id` are the branded Id transports. Never
- * inferred from image-string shape — the resolver port below is the only
- * source (WIR001 W2-R2 §B owns the production resolver).
- */
 export interface RevisionBackedJobResolution {
   consumer: {
     consumer_kind: "job";
@@ -75,20 +63,14 @@ export interface RevisionBackedJobResolution {
     repository: string;
     manifest_digest: string;
   };
-  /** OCI platform (e.g. "linux/amd64") when the revision declares one. */
   platform?: string;
 }
 
-/** The discriminator port: null ⇒ legacy path (byte-identical). */
 export interface RevisionBackedJobLane {
   resolve(assignment: JobAssignment): RevisionBackedJobResolution | null;
 }
 
 export type GatedOciSupportVerdict = { supported: true } | { supported: false; reason: string };
-
-// ---------------------------------------------------------------------------
-// Holder-target gate port (structural; GateRuntime satisfies it)
-// ---------------------------------------------------------------------------
 
 export interface HolderTargetGateRuntime {
   prepareNamespaceTarget(input: {
@@ -99,45 +81,25 @@ export interface HolderTargetGateRuntime {
   }): Promise<AdmittedGate | GateRefusal>;
 }
 
-// ---------------------------------------------------------------------------
-// Options / request / result types
-// ---------------------------------------------------------------------------
-
 export interface OciGatedRuntimeOptions {
-  /** One-shot host command seam (docker inspect/pull/create/rm/kill, readlink). */
   executor: GateExecutor;
-  /** Streaming spawn seam for attached `docker start -a` (default: node spawn). */
   spawnFn?: SpawnFn;
-  /**
-   * Node-configured trusted inert holder image (digest-pinned ref). Absence or
-   * any mutable/malformed ref means the capability is absent; invalid values
-   * are never supplied to `docker run` (fail-closed, K7 / R1-AC7).
-   */
   holderImage: string;
-  /** Inert holder command (default ["sleep","1000000"]). */
   holderCommand?: string[];
-  /** A FRESH gate runtime per execution (one instance per lifecycle). */
   gateRuntimeFactory: () => HolderTargetGateRuntime;
   warn?: (message: string) => void;
-  /** docker kill TERM → KILL grace (default 5000ms). */
   killGraceMs?: number;
-  /** Verified-delete attempts for immutable-ID teardown (default 3). */
   deleteAttempts?: number;
-  /** Label namespace prefix (default "ecf.net001"). */
   labelPrefix?: string;
-  /** Docker CLI binary (default "docker"). */
   cli?: string;
 }
 
 export interface OciGatedPrepareRequest {
-  /** Gate identity (job-shaped; the A1 lane maps the assignment fence). */
   identity: JobGateIdentity;
-  /** Consumer-neutral typed workload owner (labels + admission match). */
   owner: GatedWorkloadOwner;
   spec: NetworkSpec;
   intent: GateIntent | null;
   resolution: RevisionBackedJobResolution;
-  /** Owner-local workspace root — the ONLY host path ever mounted. */
   workspace: string;
   hardCostCapability?: { registered: boolean; capabilityId: string | null };
 }
@@ -147,17 +109,10 @@ export interface OciGatedPrepared {
   target: NetworkNamespaceTarget;
   holderName: string;
   workloadName: string;
-  /**
-   * Immutable daemon identity returned by `docker create`; null until launch
-   * has created the workload. After this becomes non-null every workload
-   * inspect/kill/rm is ID-only (R1-AC1/AC3).
-   */
+  /** Immutable daemon identity returned by docker create for the current workload. */
   workloadContainerId: string | null;
-  /** Owner-local workspace root — the ONLY host path ever mounted. */
   workspaceRoot: string;
-  /** Verbatim `repository@manifest_digest` — never a tag (K6). */
   imageRef: string;
-  /** Local image config id recorded at materialize (the P3 binding chain). */
   imageId: string;
   cacheHit: boolean;
   gate: AdmittedGate;
@@ -167,14 +122,9 @@ export interface OciGatedTeardownResult {
   workloadAbsent: boolean;
   gate: TeardownResult;
   holderAbsent: boolean;
-  /** workloadAbsent ∧ gate.verified ∧ holderAbsent — never asserted otherwise. */
   verified: boolean;
 }
 
-/**
- * The structural lane port the JobRunner consumes (test doubles implement
- * this; the production adapter is OciGatedRuntime below).
- */
 export interface OciGatedLaneRuntime {
   supports(resolution: RevisionBackedJobResolution): GatedOciSupportVerdict;
   prepare(req: OciGatedPrepareRequest): Promise<OciGatedPrepared>;
@@ -184,9 +134,7 @@ export interface OciGatedLaneRuntime {
 
 export interface OciGatedLaunchPolicy {
   command: readonly string[];
-  /** Pre-scrubbed env only (runner's sanitizeJobEnv output). */
   env: Record<string, string>;
-  /** Safe relative workdir under /workspace (default "/workspace"). */
   workdir?: string | null;
   timeoutSeconds: number;
   abortSignal?: AbortSignal;
@@ -194,14 +142,8 @@ export interface OciGatedLaunchPolicy {
   onStderr(chunk: string): void;
 }
 
-// ---------------------------------------------------------------------------
-// Labels — the exact-owner identity (crash discoverability is exact-owner
-// scoped; broad scans are never the proof, F2/F3)
-// ---------------------------------------------------------------------------
-
 const DEFAULT_LABEL_PREFIX = "ecf.net001";
 
-/** Exact label set for an owner + role (holder/workload). */
 export function ownerLabels(
   owner: GatedWorkloadOwner,
   role: "holder" | "workload",
@@ -224,27 +166,16 @@ export function ownerLabels(
   return labels;
 }
 
-/** Docker-name-safe fragment (deterministic; exact identity lives in labels/IDs). */
 function nameFragment(raw: string): string {
   const s = raw.toLowerCase().replace(/[^a-z0-9_.-]+/g, "-").replace(/^-+|-+$/g, "");
   return s === "" ? "x" : s.slice(0, 48);
 }
 
-/**
- * Human-readable deterministic names. Names are NOT ownership identity: they
- * may be reused by a successor only after the previous daemon object is gone.
- */
 export function ociGatedContainerNames(owner: GatedWorkloadOwner): { holder: string; workload: string } {
   const id = owner.kind === "job" ? owner.jobId : owner.envId;
   return { holder: `ecfn1h-${nameFragment(id)}`, workload: `ecfn1w-${nameFragment(id)}` };
 }
 
-/**
- * Immutable image reference predicate shared by support admission and direct
- * holder creation. The digest portion is parsed by the existing contracts
- * schema; a tag in the repository leaf (e.g. `repo:latest@sha256:...`) is
- * intentionally rejected because the required identity is repository@digest.
- */
 export function isDigestPinnedImageRef(imageRef: string): boolean {
   if (imageRef === "" || imageRef !== imageRef.trim() || /\s/.test(imageRef)) return false;
   const at = imageRef.lastIndexOf("@");
@@ -256,24 +187,8 @@ export function isDigestPinnedImageRef(imageRef: string): boolean {
   return repository !== "" && leaf !== "" && !leaf.includes(":");
 }
 
-// ---------------------------------------------------------------------------
-// Launch argv construction (NET001-P1/N1/K2/K5)
-// ---------------------------------------------------------------------------
-
-/**
- * §16.1/P9 defense-in-depth at the argv boundary: the builder REFUSES
- * credential-shaped keys even though the runner pre-scrubs (a builder caller
- * that forgot to scrub fails closed instead of leaking into the workload).
- */
 const DENY_ENV_PATTERN = /(token|secret|credential|password|private[_-]?key|access[_-]?key|session[_-]?key)/i;
 
-/**
- * The ONLY workload creation shape. `docker create` returns an immutable ID;
- * launch subsequently uses only `docker start -a <ID>`. K2 remains structural:
- * `--network container:<holderId>` is the only network mode expressible, and
- * N1 has no parameter for privileged/cap-add, host/bridge/none, runtime socket,
- * or a non-workspace host mount. Deterministic ordering keeps P1 auditable.
- */
 export function buildWorkloadArgv(opts: {
   workloadName: string;
   holderContainerId: string;
@@ -288,9 +203,7 @@ export function buildWorkloadArgv(opts: {
   if (!isDigestPinnedImageRef(opts.imageRef)) {
     throw new EcfError("validation", `workload image ref must be repository@manifest_digest, got: ${opts.imageRef || "(empty)"}`);
   }
-  if (opts.command.length === 0) {
-    throw new EcfError("validation", "empty workload command");
-  }
+  if (opts.command.length === 0) throw new EcfError("validation", "empty workload command");
   for (const key of Object.keys(opts.env)) {
     if (DENY_ENV_PATTERN.test(key)) {
       throw new EcfError("validation", `credential-shaped env key refused at the argv boundary: ${key}`);
@@ -309,28 +222,15 @@ export function buildWorkloadArgv(opts: {
     }
     containerWorkdir = `/workspace/${norm}`;
   }
-  const argv: string[] = [
-    opts.cli ?? "docker",
-    "create",
-    "--name", opts.workloadName,
-    "--network", `container:${opts.holderContainerId}`,
-  ];
-  for (const key of Object.keys(opts.labels).sort()) {
-    argv.push("--label", `${key}=${opts.labels[key]}`);
-  }
+  const argv: string[] = [opts.cli ?? "docker", "create", "--name", opts.workloadName, "--network", `container:${opts.holderContainerId}`];
+  for (const key of Object.keys(opts.labels).sort()) argv.push("--label", `${key}=${opts.labels[key]}`);
   argv.push("--cap-drop", "ALL", "--security-opt", "no-new-privileges");
   argv.push("-v", `${opts.workspace}:/workspace`);
   argv.push("-w", containerWorkdir);
-  for (const key of Object.keys(opts.env).sort()) {
-    argv.push("-e", `${key}=${opts.env[key]}`);
-  }
+  for (const key of Object.keys(opts.env).sort()) argv.push("-e", `${key}=${opts.env[key]}`);
   argv.push(opts.imageRef, ...opts.command);
   return argv;
 }
-
-// ---------------------------------------------------------------------------
-// OciGatedRuntime
-// ---------------------------------------------------------------------------
 
 type ContainerOwnershipVerdict =
   | { ok: true }
@@ -361,10 +261,6 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
     this.cli = opts.cli ?? "docker";
   }
 
-  /**
-   * ENV001-shaped capability descriptor (the bounded WIR001 seam; no
-   * scheduling/routing is implemented here — WIR001 W2-R2 §B owns that).
-   */
   capabilityDescriptor(): EnvironmentCapabilityDescriptor {
     const arch = process.arch === "x64" ? "amd64" : process.arch === "arm64" ? "arm64" : process.arch;
     return EnvironmentCapabilityDescriptorSchema.parse({
@@ -375,13 +271,9 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
     });
   }
 
-  /** K7 support check: immutable holder image configured ∧ platform compatible. */
   supports(resolution: RevisionBackedJobResolution): GatedOciSupportVerdict {
     if (!isDigestPinnedImageRef(this.holderImage)) {
-      return {
-        supported: false,
-        reason: "trusted holder image must be an immutable repository@sha256:<64 lowercase hex> reference",
-      };
+      return { supported: false, reason: "trusted holder image must be an immutable repository@sha256:<64 lowercase hex> reference" };
     }
     if (resolution.platform !== undefined) {
       const host = this.capabilityDescriptor().tuples[0]?.platform ?? "";
@@ -392,28 +284,18 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
     return { supported: true };
   }
 
-  /**
-   * §7.4/§12.3 materialization with the P3/K6 POSITIVE digest binding: the
-   * local image must carry `repository@manifest_digest` in RepoDigests (a
-   * config-ID or tag observation is NOT accepted as identity proof).
-   */
   async materialize(projection: {
     repository: string;
     manifest_digest: string;
   }): Promise<{ cacheHit: boolean; imageRef: string; imageId: string }> {
     const imageRef = `${projection.repository}@${projection.manifest_digest}`;
-    if (!isDigestPinnedImageRef(imageRef)) {
-      throw new EcfError("validation", `invalid immutable runtime image identity: ${imageRef}`);
-    }
+    if (!isDigestPinnedImageRef(imageRef)) throw new EcfError("validation", `invalid immutable runtime image identity: ${imageRef}`);
     let inspect = await this.executor.exec([this.cli, "image", "inspect", imageRef]);
     const cacheHit = inspect.code === 0;
     if (!cacheHit) {
       const pull = await this.executor.exec([this.cli, "pull", imageRef], { timeoutMs: 600_000 });
       if (pull.code !== 0) {
-        throw new EcfError(
-          "internal",
-          `${this.cli} pull ${imageRef} failed (exit ${pull.code}): ${pull.stderr.trim().slice(0, 500)}`,
-        );
+        throw new EcfError("internal", `${this.cli} pull ${imageRef} failed (exit ${pull.code}): ${pull.stderr.trim().slice(0, 500)}`);
       }
       inspect = await this.executor.exec([this.cli, "image", "inspect", imageRef]);
     }
@@ -429,19 +311,10 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
       );
     }
     const imageId = typeof doc.Id === "string" ? doc.Id : "";
-    if (imageId === "") {
-      throw new EcfError("internal", `image inspect ${imageRef} carried no .Id — the P3 binding chain cannot be recorded`);
-    }
+    if (imageId === "") throw new EcfError("internal", `image inspect ${imageRef} carried no .Id — the P3 binding chain cannot be recorded`);
     return { cacheHit, imageRef, imageId };
   }
 
-  /**
-   * Trusted inert holder: `--network none` (dark by construction), resolver
-   * config via --dns, exact owner labels. Docker itself owns name-collision
-   * detection; collisions are mapped to a typed refusal and no pre-clean or
-   * name-based inspect/rm occurs. The immutable ID is taken from stdout and
-   * every owned operation after creation is ID-only.
-   */
   async createHolder(
     owner: GatedWorkloadOwner,
     opts: { resolverIps?: readonly string[] } = {},
@@ -470,9 +343,7 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
       );
     }
     const holderId = run.stdout.trim().split(/\s+/)[0] ?? "";
-    if (holderId === "") {
-      throw new EcfError("internal", "REFUSED_GATED_OCI_HOLDER_UNAVAILABLE: docker run returned no immutable container ID");
-    }
+    if (holderId === "") throw new EcfError("internal", "REFUSED_GATED_OCI_HOLDER_UNAVAILABLE: docker run returned no immutable container ID");
     const inspect = await this.executor.exec([this.cli, "inspect", holderId]);
     if (inspect.code !== 0) {
       throw new EcfError("internal", `REFUSED_GATED_OCI_HOLDER_UNAVAILABLE: holder ID ${holderId} not inspectable: ${inspect.stderr.trim().slice(0, 300)}`);
@@ -492,16 +363,10 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
       await this.removeExact(holderId, owner, "holder");
       throw new EcfError("internal", `REFUSED_GATED_OCI_HOLDER_UNAVAILABLE: holder netns inode not observable at /proc/${pid}/ns/net`);
     }
-    const target = NetworkNamespaceTargetSchema.parse({
-      holderContainerId: holderId,
-      namespacePid: pid,
-      namespaceInode: inode,
-      owner,
-    });
+    const target = NetworkNamespaceTargetSchema.parse({ holderContainerId: holderId, namespacePid: pid, namespaceInode: inode, owner });
     return { target, holderName, holderId };
   }
 
-  /** Exact owner check by immutable daemon ID. */
   private async verifyContainerOwnership(
     containerId: string,
     owner: GatedWorkloadOwner,
@@ -509,11 +374,7 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
   ): Promise<ContainerOwnershipVerdict> {
     const inspect = await this.executor.exec([this.cli, "inspect", containerId]);
     if (inspect.code !== 0) {
-      return {
-        ok: false,
-        reason: "container-missing",
-        detail: `${role} ${containerId} not inspectable: ${inspect.stderr.trim().slice(0, 200)}`,
-      };
+      return { ok: false, reason: "container-missing", detail: `${role} ${containerId} not inspectable: ${inspect.stderr.trim().slice(0, 200)}` };
     }
     const doc = parseInspectOne(inspect.stdout, `${role} ${containerId}`);
     if (typeof doc.Id !== "string" || doc.Id !== containerId) {
@@ -534,7 +395,6 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
     return { ok: true };
   }
 
-  /** K1 owner leg: daemon-read holder labels must equal the exact expected fence. */
   async verifyHolderOwnership(
     target: NetworkNamespaceTarget,
   ): Promise<{ ok: true } | { ok: false; reason: "holder-missing" | "owner-mismatch"; detail: string }> {
@@ -547,14 +407,6 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
     };
   }
 
-  /**
-   * Full preparation, all BEFORE any workload process (K1): hard-cost
-   * preflight first (no resources at all — N11), then materialize, holder,
-   * complete N001 gate on the holder target (fresh exact readback + inode
-   * equality at admission), then the owner match. Every refusal cleans up
-   * what it owns by immutable ID and throws typed; zero workload process is
-   * ever created here.
-   */
   async prepare(req: OciGatedPrepareRequest): Promise<OciGatedPrepared> {
     const hardCost = req.hardCostCapability ?? { registered: false, capabilityId: null };
     if (req.intent === null) {
@@ -567,43 +419,28 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
       validateNetworkSpec(req.spec);
       const policy = compileEgressPolicy(req.spec);
       const pre = installPrecondition(policy, hardCost);
-      if (!pre.ok) {
-        throw new EcfError("validation", `REFUSED_GATED_OCI_UNSUPPORTED_HARD_COST: ${pre.detail}`);
-      }
+      if (!pre.ok) throw new EcfError("validation", `REFUSED_GATED_OCI_UNSUPPORTED_HARD_COST: ${pre.detail}`);
     } catch (err) {
       if (err instanceof EcfError) throw err;
       throw new EcfError("validation", `REFUSED_GATED_OCI_COMPILE_FAILED: network spec validation failed: ${err instanceof Error ? err.message : String(err)}`);
     }
 
     const support = this.supports(req.resolution);
-    if (!support.supported) {
-      throw new EcfError("validation", `REFUSED_GATED_OCI_CAPABILITY_UNSUPPORTED: ${support.reason}`);
-    }
+    if (!support.supported) throw new EcfError("validation", `REFUSED_GATED_OCI_CAPABILITY_UNSUPPORTED: ${support.reason}`);
     const { cacheHit, imageRef, imageId } = await this.materialize(req.resolution.revision);
     const names = ociGatedContainerNames(req.owner);
     const holder = await this.createHolder(req.owner, { resolverIps: req.intent.topology.resolverIps });
 
     const gateRuntime = this.gateRuntimeFactory();
-    const prepared = await gateRuntime.prepareNamespaceTarget({
-      identity: req.identity,
-      spec: req.spec,
-      intent: req.intent,
-      target: holder.target,
-    });
+    const prepared = await gateRuntime.prepareNamespaceTarget({ identity: req.identity, spec: req.spec, intent: req.intent, target: holder.target });
     if (!prepared.admitted) {
       await this.removeExact(holder.holderId, req.owner, "holder");
-      throw new EcfError(
-        "validation",
-        `REFUSED_GATED_OCI_GATE: ${prepared.reason}: ${prepared.detail}`,
-      );
+      throw new EcfError("validation", `REFUSED_GATED_OCI_GATE: ${prepared.reason}: ${prepared.detail}`);
     }
     const ownership = await this.verifyHolderOwnership(holder.target);
     if (!ownership.ok) {
       await prepared.failClose(`holder ownership check failed (${ownership.reason})`);
-      // A mismatched fence is deliberately NOT removed: we cannot prove it is ours.
-      if (ownership.reason === "holder-missing") {
-        await this.removeExact(holder.holderId, req.owner, "holder");
-      }
+      if (ownership.reason === "holder-missing") await this.removeExact(holder.holderId, req.owner, "holder");
       throw new EcfError("validation", `REFUSED_GATED_OCI_OWNER_MISMATCH: ${ownership.detail}`);
     }
     return {
@@ -620,17 +457,7 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
     };
   }
 
-  /**
-   * Workload launch. A container is first CREATED (no workload process), its
-   * immutable ID and exact fence are recorded/verified, then namespace+holder
-   * admission is re-read and only `docker start -a <ID>` may create a process.
-   * Docker create itself is the only name-collision check; after it returns an
-   * ID every inspect/verify/kill/rm is ID-only.
-   */
   async launch(prepared: OciGatedPrepared, policy: OciGatedLaunchPolicy): Promise<RunResult> {
-    if (prepared.workloadContainerId !== null) {
-      throw new EcfError("validation", `REFUSED_GATED_OCI_DUPLICATE_LAUNCH: workload already has immutable ID ${prepared.workloadContainerId}`);
-    }
     const current = await verifyNamespaceTargetCurrent(this.executor, prepared.target);
     if (!current.ok) {
       throw new EcfError(
@@ -639,9 +466,7 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
       );
     }
     const holderOwnership = await this.verifyHolderOwnership(prepared.target);
-    if (!holderOwnership.ok) {
-      throw new EcfError("validation", `REFUSED_GATED_OCI_OWNER_MISMATCH: ${holderOwnership.detail}`);
-    }
+    if (!holderOwnership.ok) throw new EcfError("validation", `REFUSED_GATED_OCI_OWNER_MISMATCH: ${holderOwnership.detail}`);
 
     const argv = buildWorkloadArgv({
       workloadName: prepared.workloadName,
@@ -665,16 +490,11 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
       );
     }
     const workloadId = create.stdout.trim().split(/\s+/)[0] ?? "";
-    if (workloadId === "") {
-      throw new EcfError("internal", "REFUSED_GATED_OCI_WORKLOAD_CREATE_FAILED: docker create returned no immutable container ID");
-    }
+    if (workloadId === "") throw new EcfError("internal", "REFUSED_GATED_OCI_WORKLOAD_CREATE_FAILED: docker create returned no immutable container ID");
     prepared.workloadContainerId = workloadId;
 
     const workloadOwnership = await this.verifyContainerOwnership(workloadId, prepared.owner, "workload");
-    if (!workloadOwnership.ok) {
-      throw new EcfError("validation", `REFUSED_GATED_OCI_OWNER_MISMATCH: ${workloadOwnership.detail}`);
-    }
-    // Re-read the launch boundary after create: create itself starts no process.
+    if (!workloadOwnership.ok) throw new EcfError("validation", `REFUSED_GATED_OCI_OWNER_MISMATCH: ${workloadOwnership.detail}`);
     const currentAfterCreate = await verifyNamespaceTargetCurrent(this.executor, prepared.target);
     if (!currentAfterCreate.ok) {
       await this.removeExact(workloadId, prepared.owner, "workload");
@@ -688,16 +508,12 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
       await this.removeExact(workloadId, prepared.owner, "workload");
       throw new EcfError("validation", `REFUSED_GATED_OCI_OWNER_MISMATCH: ${holderAfterCreate.detail}`);
     }
-
     return this.runAttached(prepared, policy);
   }
 
-  /** Attached `docker start -a <immutable-id>` with an ID-only kill ladder. */
   private runAttached(prepared: OciGatedPrepared, policy: OciGatedLaunchPolicy): Promise<RunResult> {
     const workloadId = prepared.workloadContainerId;
-    if (workloadId === null) {
-      return Promise.reject(new EcfError("internal", "workload immutable ID missing before docker start"));
-    }
+    if (workloadId === null) return Promise.reject(new EcfError("internal", "workload immutable ID missing before docker start"));
     return new Promise<RunResult>((resolve, reject) => {
       let child: ChildProcess;
       try {
@@ -713,6 +529,7 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
       let graceTimer: ReturnType<typeof setTimeout> | undefined;
       let timeoutTimer: ReturnType<typeof setTimeout>;
 
+      const onAbort = (): void => kill("abort");
       const cleanupTimers = (): void => {
         clearTimeout(timeoutTimer);
         if (graceTimer !== undefined) clearTimeout(graceTimer);
@@ -737,13 +554,12 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
           })
           .catch(failKill);
       };
-      const onAbort = (): void => kill("abort");
+
       timeoutTimer = setTimeout(() => kill("timeout"), Math.max(1, Math.round(policy.timeoutSeconds * 1000)));
       if (policy.abortSignal) {
         if (policy.abortSignal.aborted) onAbort();
         else policy.abortSignal.addEventListener("abort", onAbort, { once: true });
       }
-
       child.stdout?.setEncoding("utf8");
       child.stderr?.setEncoding("utf8");
       child.stdout?.on("data", (d: unknown) => policy.onStdout(String(d)));
@@ -758,37 +574,25 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
         if (settled) return;
         settled = true;
         cleanupTimers();
-        // Container-truth exit is also ID-bound; no name is consulted.
         void this.executor
           .exec([this.cli, "inspect", "--format", "{{.State.ExitCode}}", workloadId])
           .then((probe) => {
             const inspected = probe.code === 0 ? Number.parseInt(probe.stdout.trim(), 10) : Number.NaN;
             const exitCode = Number.isFinite(inspected) ? inspected : cliCode;
-            resolve({
-              exitCode,
-              timedOut,
-              aborted,
-              signal: signal ?? (killing ? "SIGTERM" : undefined),
-            });
+            resolve({ exitCode, timedOut, aborted, signal: signal ?? (killing ? "SIGTERM" : undefined) });
           })
-          .catch(() => {
-            resolve({ exitCode: cliCode, timedOut, aborted, signal: signal ?? (killing ? "SIGTERM" : undefined) });
-          });
+          .catch(() => resolve({ exitCode: cliCode, timedOut, aborted, signal: signal ?? (killing ? "SIGTERM" : undefined) }));
       });
     });
   }
 
-  /** Fence-verified signal by immutable workload ID; mismatch means no action. */
   private async signalExact(prepared: OciGatedPrepared, signal: "TERM" | "KILL"): Promise<void> {
     const id = prepared.workloadContainerId;
     if (id === null) return;
     const ownership = await this.verifyContainerOwnership(id, prepared.owner, "workload");
     if (!ownership.ok) {
       if (ownership.reason === "container-missing") return;
-      throw new EcfError(
-        "validation",
-        `REFUSED_GATED_OCI_OWNER_MISMATCH: refusing docker kill ${signal} for ${id}: ${ownership.detail}`,
-      );
+      throw new EcfError("validation", `REFUSED_GATED_OCI_OWNER_MISMATCH: refusing docker kill ${signal} for ${id}: ${ownership.detail}`);
     }
     const out = await this.executor.exec([this.cli, "kill", "--signal", signal, id]);
     if (out.code !== 0 && !/not running|no such container/i.test(out.stderr)) {
@@ -796,11 +600,6 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
     }
   }
 
-  /**
-   * Verified teardown (K3): workload immutable-ID rm -> verified gate teardown
-   * -> holder immutable-ID rm. Before every rm the daemon labels are re-read
-   * and must match the full prepared fence. Idempotent result is cached.
-   */
   private readonly tornDown = new WeakMap<OciGatedPrepared, OciGatedTeardownResult>();
 
   async teardown(prepared: OciGatedPrepared, reason: string): Promise<OciGatedTeardownResult> {
@@ -809,17 +608,11 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
     const workloadAbsent = await this.removeExact(prepared.workloadContainerId, prepared.owner, "workload");
     const gate = await prepared.gate.teardown(reason);
     const holderAbsent = await this.removeExact(prepared.target.holderContainerId, prepared.owner, "holder");
-    const result: OciGatedTeardownResult = {
-      workloadAbsent,
-      gate,
-      holderAbsent,
-      verified: workloadAbsent && gate.verified && holderAbsent,
-    };
+    const result: OciGatedTeardownResult = { workloadAbsent, gate, holderAbsent, verified: workloadAbsent && gate.verified && holderAbsent };
     this.tornDown.set(prepared, result);
     return result;
   }
 
-  /** Immutable-ID `rm -f` + ID inspect-verified absence; never a label scan. */
   private async removeExact(
     containerId: string | null,
     owner: GatedWorkloadOwner,
@@ -830,10 +623,7 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
       const ownership = await this.verifyContainerOwnership(containerId, owner, role);
       if (!ownership.ok) {
         if (ownership.reason === "container-missing") return true;
-        throw new EcfError(
-          "validation",
-          `REFUSED_GATED_OCI_OWNER_MISMATCH: refusing docker rm for ${containerId}: ${ownership.detail}`,
-        );
+        throw new EcfError("validation", `REFUSED_GATED_OCI_OWNER_MISMATCH: refusing docker rm for ${containerId}: ${ownership.detail}`);
       }
       await this.executor.exec([this.cli, "rm", "-f", containerId]).catch(() => undefined);
       const check = await this.executor.exec([this.cli, "inspect", containerId]).catch(() => undefined);
@@ -844,7 +634,6 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
   }
 }
 
-/** `docker [image] inspect` returns a JSON array with exactly one document. */
 function parseInspectOne(stdout: string, what: string): Record<string, unknown> {
   try {
     const parsed = JSON.parse(stdout) as unknown;
