@@ -1,0 +1,31 @@
+== context: the real-tuple suite fixture does dgram udp4 bind(53, "0.0.0.0") in beforeAll ==
+== stock state: systemd-resolved active ==
+active
+== stock listeners on port 53 (ss -tulpn) ==
+udp   UNCONN 0      0          127.0.0.54:53         0.0.0.0:*    users:(("systemd-resolve",pid=239410,fd=19))
+udp   UNCONN 0      0       127.0.0.53%lo:53         0.0.0.0:*    users:(("systemd-resolve",pid=239410,fd=17))
+udp   UNCONN 0      0      10.255.255.254:53         0.0.0.0:*                                                
+tcp   LISTEN 0      4096    127.0.0.53%lo:53         0.0.0.0:*    users:(("systemd-resolve",pid=239410,fd=18))
+tcp   LISTEN 0      4096       127.0.0.54:53         0.0.0.0:*    users:(("systemd-resolve",pid=239410,fd=20))
+tcp   LISTEN 0      1000   10.255.255.254:53         0.0.0.0:*                                                
+== probe 1 (stock state): node dgram udp4 bind 53 0.0.0.0 ==
+BIND-ERR EADDRINUSE
+probe1_exit=1
+
+== stop systemd-resolved (frees 127.0.0.53/127.0.0.54) ==
+Stopping 'systemd-resolved.service', but its triggering units are still active:
+systemd-resolved-monitor.socket, systemd-resolved-varlink.socket
+== listeners on port 53 after resolved stop ==
+udp   UNCONN 0      0      10.255.255.254:53         0.0.0.0:*                                         
+tcp   LISTEN 0      1000   10.255.255.254:53         0.0.0.0:*                                         
+remaining holder: 10.255.255.254:53 = WSL dnsTunneling relay (networkingMode=mirrored, dnsTunneling=true),
+socket lives in the shared WSL VM netns, owned by the WSL system context (no PID visible from Ubuntu)
+== probe 2 (resolved stopped): node dgram udp4 bind 53 0.0.0.0 ==
+BIND-ERR EADDRINUSE
+probe2_exit=1
+== owner scan of 10.255.255.254:53 socket inode in Ubuntu pid namespace ==
+socket_ino=6267
+owner: none found in Ubuntu pid namespace (owned by WSL system context / dnsTunneling relay)
+== restore: start systemd-resolved ==
+active
+== conclusion: fixture bind(53, 0.0.0.0) impossible while dnsTunneling relay holds 10.255.255.254:53 ==

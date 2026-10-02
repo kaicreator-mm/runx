@@ -1,0 +1,7 @@
+== docker image ls --digests (busybox) ==
+REPOSITORY                                                  TAG               DIGEST                                                                    IMAGE ID       CREATED          SIZE
+busybox                                                     1.37              sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e   bdf57e528e45   2 years ago      6.77MB
+== docker image inspect busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e ==
+["busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e"]
+Id=sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e
+== image prerequisite: PRESENT with the recorded tuple digest ==
