@@ -1,0 +1,7 @@
+tested_sha (C): 9e46c0435b776d59775cb6816991e6047339ccf8
+tree (C): f650d0ff12b0bd42d5ca3398209d7231fb79b010
+host: MINGW64_NT-10.0-26200 Nilar 3.6.10-710e5275.x86_64 2026-07-28 09:32 UTC x86_64 Msys
+node: v26.8.1
+pnpm: 10.15.1
+git: git version 2.55.0.windows.5
+operator: other:local-builder-01 (LOCAL_BUILDER dispatch v0.4-RT003-B2; gates only, no source edits in this run)
