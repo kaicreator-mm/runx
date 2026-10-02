@@ -172,8 +172,26 @@ export class LeaseManager {
       throw new EcfError("conflict", `acquire requires Requested lease, got ${lease.state}`, { lease_id: leaseId });
     }
     this.store.updateLease(leaseId, { state: "Acquiring" }, this.clock());
-    const acquiring = this.get(leaseId);
+    return this.acquireFromAcquiring(this.get(leaseId), spec);
+  }
 
+  /**
+   * ALLOC001 restart path: retry the SAME durable provider effect after a
+   * process crash left the write-ahead lease in Acquiring. The lease id/epoch
+   * (and therefore leaseAcquireToken) are preserved; no second lease row is
+   * minted. Ordinary callers still use acquire(), whose Requested-only guard is
+   * intentionally unchanged.
+   */
+  async resumeAcquire(leaseId: string, spec: LaunchSpec): Promise<AcquireResult> {
+    const lease = this.get(leaseId);
+    if (lease.state !== "Acquiring") {
+      throw new EcfError("conflict", `resumeAcquire requires Acquiring lease, got ${lease.state}`, { lease_id: leaseId });
+    }
+    return this.acquireFromAcquiring(lease, spec);
+  }
+
+  private async acquireFromAcquiring(acquiring: LeaseRecord, spec: LaunchSpec): Promise<AcquireResult> {
+    const leaseId = acquiring.lease_id;
     let result: AcquireResult;
     try {
       result = await this.engine.acquire(acquiring, spec);
