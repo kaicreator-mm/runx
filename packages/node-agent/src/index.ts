@@ -113,3 +113,20 @@ export {
   type HostProvisionStatus,
   type HostProvisionerOptions,
 } from "./host-provision.ts";
+
+export {
+  buildWorkloadArgv,
+  OciGatedRuntime,
+  ociGatedContainerNames,
+  ownerLabels,
+  type GatedOciSupportVerdict,
+  type HolderTargetGateRuntime,
+  type OciGatedLaneRuntime,
+  type OciGatedLaunchPolicy,
+  type OciGatedPrepared,
+  type OciGatedPrepareRequest,
+  type OciGatedRuntimeOptions,
+  type OciGatedTeardownResult,
+  type RevisionBackedJobLane,
+  type RevisionBackedJobResolution,
+} from "./oci-gated-runtime.ts";
