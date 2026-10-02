@@ -1,0 +1,111 @@
+schema: runx/test-matrix-v1
+task: ENV002
+
+semantic_kernel:
+  - id: ENV002-K1
+    predicate: "|live owners(env)| ≤ 1 ∧ |active ops(env)| ≤ 1 at every commit."
+  - id: ENV002-K2
+    predicate: "admission(kind, state, active op) follows the ENV001 matrix exactly; transitional states reject Execute/Save/Release/Resume/Delete except as the matrix allows."
+  - id: ENV002-K3
+    predicate: "every phase/terminal write is CAS on (env, op token, generation, owner, state_version)."
+  - id: ENV002-K4
+    predicate: "tombstoned(env) ⇒ every subsequent claim/callback/list (non-admin normal listing) rejects or hides."
+  - id: ENV002-K5
+    predicate: "READY commit requires all four verified facts (owner, actual digest = revision digest, root materialized, enforcer ready)."
+  - id: ENV002-K6
+    predicate: "deleting an Environment never removes a revision still referenced by another consumer."
+
+positive:
+  - id: ENV002-P1
+    oracle: "create -> CREATING tracked with allocation"
+    level: store_service
+    proof: >-
+      Visible READY RT003 revision plus deterministic ALLOC001 fake/port yields one
+      CREATING Environment, one CREATE op, one environment ConsumerReference and one
+      recorded allocation/effect identity; no Job row is created.
+  - id: ENV002-P2
+    oracle: "commitReady with full facts"
+    level: store_service
+    proof: >-
+      Exact current CREATE fence plus owner, matching actual/revision digest,
+      root-materialized=true and enforcer-ready=true atomically creates one live
+      RuntimeOwner and commits Environment READY; remove any fact and READY is absent.
+  - id: ENV002-P3
+    oracle: "same key same input returns same op"
+    level: transaction
+    proof: >-
+      Repeated/racing claims with the same idempotency key and immutable input hash
+      converge on one op id and cause no second external effect identity.
+  - id: ENV002-P4
+    oracle: "Delete idle READY with closure fact -> tombstone, purge PENDING"
+    level: transaction
+    proof: >-
+      With exact ALLOC001 ownership-closure fact, DELETE completion atomically
+      tombstones the Environment, ends/removes live ownership, removes exactly its
+      runtime consumer reference and records physical purge PENDING.
+  - id: ENV002-P5
+    oracle: "history listing"
+    level: store_service
+    proof: >-
+      Tenant-authorized bounded history returns deterministic Environment operation
+      and execution records and never crosses tenant/tombstone visibility rules.
+
+negative:
+  - id: ENV002-N1
+    oracle: "second concurrent op rejected"
+    level: transaction
+    proof: "Race two distinct active-operation claims; exactly one commits and the other conflicts with zero mutation."
+  - id: ENV002-N2
+    oracle: "key reuse with different input conflicts"
+    level: transaction
+    proof: "Existing request key plus a different immutable input hash conflicts before a new operation/effect."
+  - id: ENV002-N3
+    oracle: "Execute during transition rejected"
+    level: service
+    proof: "Table-drive every ENV001 transitional state through the frozen admitEnvironmentOperation predicate; Execute is rejected."
+  - id: ENV002-N4
+    oracle: "callback/claim after tombstone rejected"
+    level: transaction
+    proof: "After tombstone, operation claims and exact-looking terminal callbacks perform zero mutation; normal listing hides the row."
+  - id: ENV002-N5
+    oracle: "Delete with live op rejected"
+    level: transaction
+    proof: "A non-DELETE active operation prevents DELETE claim; no tombstone/reference mutation occurs."
+  - id: ENV002-N6
+    oracle: "stale state_version CAS rejected"
+    level: transaction
+    proof: "Advance state_version, then submit a previously valid phase/terminal/READY write; zero rows mutate."
+  - id: ENV002-N7
+    oracle: "non-visible revision create rejected"
+    level: service
+    proof: "Absent/cross-tenant non-shared/non-READY RT003 revision rejects before Environment, ConsumerReference or allocation effect creation."
+
+failure_restart:
+  - id: ENV002-F1
+    oracle: "crash/reopen at each op phase reconstructs without new writer"
+    matrix: FAILURE_MATRIX.yaml
+  - id: ENV002-F2
+    oracle: "failed partial create keeps owned allocation tracked"
+    matrix: FAILURE_MATRIX.yaml
+  - id: ENV002-F3
+    oracle: "old-binary schema refusal"
+    matrix: FAILURE_MATRIX.yaml
+  - id: ENV002-F4
+    oracle: "v0.3 DB migration keeps Job/ref compatibility"
+    matrix: FAILURE_MATRIX.yaml
+  - id: ENV002-F5
+    oracle: "revision referenced by another consumer retained after Delete"
+    matrix: FAILURE_MATRIX.yaml
+
+required_gates:
+  - "pnpm install --frozen-lockfile"
+  - "pnpm --filter @ecf/control-plane typecheck"
+  - "pnpm exec vitest run --project @ecf/control-plane"
+  - "pnpm typecheck"
+  - "pnpm test"
+
+rules:
+  - "Every Builder test name contains the matching ENV002 oracle ID."
+  - "Crash/reopen and migration tests use a file-backed SQLite database."
+  - "Tests inject RT003/ALLOC001 ports; they do not simulate provider/node/gateway behavior as ENV002 success."
+  - "No passing unit/fake test is evidence of cloud, runner, checkpoint codec, gateway, Version Closure or Release behavior."

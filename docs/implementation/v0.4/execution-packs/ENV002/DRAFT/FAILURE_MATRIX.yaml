@@ -1,0 +1,90 @@
+schema: runx/failure-matrix-v1
+task: ENV002
+
+failures:
+  - id: ENV002-F1
+    oracle: "crash/reopen at each op phase reconstructs without new writer"
+    setup: >-
+      Table-drive CREATE/EXECUTE/SAVE/RELEASE/RESUME/DELETE durable non-terminal
+      phases that ENV002 can persist, close the file-backed SqliteStore after each
+      committed boundary, then reopen the same database.
+    required_result: >-
+      Exact env/op/owner/allocation/effect identities reconstruct. The operation is
+      marked/returned as requiring owner/effect verification; no new op, owner,
+      allocation or external effect is created and writer authority stays fenced
+      until a later ENV003 verification fact is explicitly admitted.
+    forbidden_result:
+      - automatic replay of an effect
+      - automatic READY/COMPLETED transition
+      - new owner/allocation/op identity
+
+  - id: ENV002-F2
+    oracle: "failed partial create keeps owned allocation tracked"
+    setup: >-
+      Persist CREATE intent/reference, let the ALLOC001 seam return an owned
+      allocation, record that identity, then fail before READY (including a
+      simulated later verification failure) and reopen the database.
+    required_result: >-
+      Environment/Create failure truth and the exact owned ALLOC001 allocation/effect
+      identity remain durable and discoverable for explicit cleanup; no automatic
+      release or fresh allocation occurs.
+    forbidden_result:
+      - deleting/forgetting the owned allocation
+      - reporting READY
+      - creating a fake Job row
+
+  - id: ENV002-F3
+    oracle: "old-binary schema refusal"
+    setup: >-
+      Create a valid ENV002-era file-backed database, then set its explicit schema
+      compatibility version to a value newer than the binary under test supports.
+    required_result: >-
+      SqliteStore startup fails closed before normal service/schema use with a
+      distinguishable incompatible-schema error; it never attempts a destructive
+      down-migration or silently runs against the newer schema.
+    forbidden_result:
+      - opening normally
+      - lowering the persisted schema version
+      - deleting unknown tables/columns
+
+  - id: ENV002-F4
+    oracle: "v0.3 DB migration keeps Job/ref compatibility"
+    setup: >-
+      Create a file-backed database containing representative v0.3 jobs, leases,
+      assignments and legacy serialized runtime-reference data using the v0.3
+      schema/serialization shape, close it, then open with the ENV002 candidate.
+    required_result: >-
+      Additive migration succeeds; the pre-existing Job/ref rows decode and retain
+      their pre-migration meaning, and ENV002 tables start empty without rewriting
+      Job lifecycle or legacy runtime lookup semantics.
+    forbidden_result:
+      - destructive rewrite/drop of legacy rows
+      - synthetic Environment rows for old Jobs
+      - auto-promotion of legacy runtime config into RT003 READY records
+
+  - id: ENV002-F5
+    oracle: "revision referenced by another consumer retained after Delete"
+    setup: >-
+      One RT003 revision has at least two durable consumer references, one owned by
+      the Environment being deleted and another by a different Job/Environment.
+      Complete the first Environment's DELETE with valid ownership closure.
+    required_result: >-
+      Only the deleted Environment's consumer reference is removed atomically with
+      its tombstone. RT003 purge eligibility remains false/retain because another
+      reference remains; no registry/storage deletion is attempted.
+    forbidden_result:
+      - deleting the revision
+      - removing the other consumer reference
+      - claiming purge complete
+
+routing:
+  invalid_input: typed safe rejection with zero unauthorized mutation/effect
+  stale_cas: conflict/currentness rejection with zero mutation
+  missing_dependency_or_s1_conflict: EXECUTION_PACK_INVALID_or_TASK_PACK_DEFECT_to_Controller
+  codec_node_provider_release_resume_need: boundary_violation_stop
+  required_local_gate_unavailable: BLOCKED_with_command_exit_or_environment_fact
+
+restart_invariants:
+  - "Durable rows are observations/authority facts, never permission to replay an effect."
+  - "Tombstoned Environment callbacks remain rejected after reopen."
+  - "A provider/node/storage fake is not accepted as proof of behavior outside ENV002."
