@@ -460,11 +460,24 @@ export const SafeApplicationPublicTextSchema = z
     message: "public application text must not contain credentials or URLs",
   });
 
-const IdentityHidingApplicationErrorSchema = z
+const ForbiddenApplicationErrorSchema = z
   .object({
-    code: z.enum(["forbidden", "not_visible"]),
+    code: z.literal("forbidden"),
     message: SafeApplicationPublicTextSchema,
     /** Identity-hiding denials can never encode a foreign operation identity. */
+    operation_id: z.null().default(null),
+    retryable: z.boolean().default(false),
+  })
+  .strict();
+
+/**
+ * Foreign-existence denial is structurally generic: the exported not_visible branch pins the
+ * message literal and rejects object identity, so caller text cannot disclose foreign facts.
+ */
+const NotVisibleApplicationErrorSchema = z
+  .object({
+    code: z.literal("not_visible"),
+    message: z.literal("resource not visible"),
     operation_id: z.null().default(null),
     retryable: z.boolean().default(false),
   })
@@ -488,7 +501,8 @@ const OperationScopedApplicationErrorSchema = z
   .strict();
 
 export const ApplicationErrorSchema = z.union([
-  IdentityHidingApplicationErrorSchema,
+  ForbiddenApplicationErrorSchema,
+  NotVisibleApplicationErrorSchema,
   OperationScopedApplicationErrorSchema,
 ]);
 export type ApplicationError = z.infer<typeof ApplicationErrorSchema>;
@@ -498,6 +512,15 @@ export function safeApplicationError(
   message: string,
   options: { operation_id?: string | null; retryable?: boolean } = {},
 ): ApplicationError {
+  if (code === "not_visible") {
+    // The fixed foreign-denial shape discards caller text and identity options.
+    return {
+      code: "not_visible",
+      message: "resource not visible",
+      operation_id: null,
+      retryable: options.retryable ?? false,
+    };
+  }
   return ApplicationErrorSchema.parse({
     code,
     message: sanitizeApplicationPublicText(message) || "operation failed",
