@@ -27,6 +27,7 @@ import type { BuildAdapterConfig } from "../src/build-adapter/config.ts";
 import { execFileRunner } from "../src/build-adapter/run.ts";
 import type { BuildAdapterResult } from "../src/build-adapter/run.ts";
 import type { RegistryFetch } from "../src/build-adapter/verify.ts";
+import { defaultRegistryFetch } from "../src/build-adapter/verify.ts";
 import { buildTar, tarFromFixtureDir, textBytes } from "./fixtures/rt002/tar-writer.ts";
 
 const REAL = process.env.RUNX_RT002_REAL_TUPLE === "1";
@@ -341,25 +342,47 @@ describe.skipIf(!TUPLE)("RT002 real tuple (WSL Ubuntu, buildx + loopback registr
   );
 
   it(
-    "RT002-F1 push failure -> FAILED; push reported but retrieval unverifiable -> PUBLICATION_AMBIGUOUS",
+    "RT002-F1 dead registry -> pre-invocation PUSH_FAILED with zero buildx invocations; push reported but retrieval unverifiable -> PUBLICATION_AMBIGUOUS",
     async () => {
-      // (a) unreachable registry: push fails before publication -> FAILED
+      // (a) unreachable registry: the pre-invocation probe fails, so the
+      // adapter stops BEFORE BuildKit — no buildx process starts, publication
+      // is impossible for this operation (R2-review repair: the probe is a
+      // gate, never post-hoc evidence)
       const dead = await newRoots("f1a");
       const storageA = new MemStorage();
+      let buildInvocationsA = 0;
+      const countingRunnerA = {
+        run: async (file: string, argv: readonly string[], opts: { timeout_ms: number }) => {
+          if (argv[1] === "build") buildInvocationsA += 1;
+          return runner.run(file, argv, opts);
+        },
+      };
       const adapterA = createBuildAdapter({
         config: realConfig(dead.stagingRoot, dead.logDir, "http://127.0.0.1:5999"),
         storage: storageA,
+        runner: countingRunnerA,
       });
       const requestA = await stageRequest(storageA, "multistage", { target: "final", args: { MARKER_ARG: "rt002-f1a" } });
       const resultA = await adapterA.execute(requestA, CAPABILITY);
       expect(resultA.kind).toBe("FAILED");
       if (resultA.kind !== "FAILED") throw new Error("expected FAILED for dead registry");
-      expect(["PUSH_FAILED", "BACKEND_UNREACHABLE"]).toContain(resultA.error_class);
+      expect(resultA.error_class).toBe("PUSH_FAILED");
+      expect(buildInvocationsA).toBe(0);
+      // the per-operation log records that no backend invocation occurred
+      expect(resultA.log_ref).not.toBeNull();
+      const logA = await readFile(resultA.log_ref as string, "utf8");
+      expect(logA).toContain("no backend invocation");
+      expect(logA).not.toContain("$ docker");
 
-      // (b) real push, sabotaged verification client -> PUBLICATION_AMBIGUOUS (sticky)
+      // (b) real push with a sabotaged verification client -> the probe still
+      // passes (BuildKit IS invoked), the push really happens, and only the
+      // manifest-by-digest retrieval is sabotaged -> PUBLICATION_AMBIGUOUS (sticky)
       const live = await newRoots("f1b");
       const storageB = new MemStorage();
-      const sabotagedFetch: RegistryFetch = async () => {
+      const sabotagedFetch: RegistryFetch = async (url, init) => {
+        // the pre-invocation probe (/v2/) must reach the real registry —
+        // otherwise the R2-review gate stops the operation before invocation
+        if (url.endsWith("/v2/")) return defaultRegistryFetch(url, init);
         throw new Error("connect ECONNREFUSED 127.0.0.1:5000 (sabotaged verification client)");
       };
       let buildInvocations = 0;
@@ -390,8 +413,13 @@ describe.skipIf(!TUPLE)("RT002 real tuple (WSL Ubuntu, buildx + loopback registr
       expect(truth.code).toBe(0);
       oracleRecords.push({
         oracle: "RT002-F1",
-        outcome: "FAILED + PUBLICATION_AMBIGUOUS",
-        push_failure: { error_class: resultA.error_class, message: resultA.message },
+        outcome: "FAILED (pre-invocation gate, zero buildx invocations) + PUBLICATION_AMBIGUOUS",
+        push_failure: {
+          error_class: resultA.error_class,
+          message: resultA.message,
+          build_invocations: buildInvocationsA,
+          log_records_no_backend_invocation: logA.includes("no backend invocation"),
+        },
         ambiguous: {
           observed: resultB.observed,
           reported_digest: resultB.reported_digest,

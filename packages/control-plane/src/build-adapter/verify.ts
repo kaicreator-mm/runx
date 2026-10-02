@@ -163,10 +163,13 @@ export interface RegistryProbeOutcome {
 }
 
 /**
- * Pre-invocation connectivity probe to the configured registry (RT002-K5
- * repair): a failed probe is the adapter's positive proof that a subsequent
- * non-zero push-phase exit could not have published — the registry was
- * unreachable before the backend was invoked.
+ * Pre-invocation connectivity probe to the configured registry (RT002-K5).
+ * A GATE, never evidence: a failed probe stops the operation BEFORE BuildKit
+ * is invoked — no buildx process starts, so publication is impossible for
+ * this operation. Once BuildKit has been invoked, a stale probe result is
+ * never proof of non-publication (time-of-check/time-of-use): the registry
+ * may have become reachable after the probe, so any later push-phase
+ * non-zero exit stays PUBLICATION_AMBIGUOUS.
  */
 export async function probeRegistry(
   endpoint: string,

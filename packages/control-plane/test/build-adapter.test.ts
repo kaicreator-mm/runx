@@ -581,7 +581,7 @@ describe("RT002-N8 caller-supplied capability mismatch rejected pre-invoke (R1 r
   });
 });
 
-describe("RT002-N9 push-phase non-zero exit is ambiguous without positive proof (R2 repair)", () => {
+describe("RT002-N9 pre-invocation probe gates BuildKit; post-invocation push failure stays ambiguous (R2 repair, B3)", () => {
   const PUSH_PHASE_FAILURE = [
     "#17 exporting to image",
     "#17 pushing layers 1.2s",
@@ -590,7 +590,7 @@ describe("RT002-N9 push-phase non-zero exit is ambiguous without positive proof 
     "",
   ].join("\n");
 
-  async function runPushOutcome(stderr: string, probeReachable: boolean) {
+  async function runPushOutcome(opts: { stderr?: string; buildCode?: number; probeReachable: boolean }) {
     const storage = new FakeStorage();
     const tar = trustedContextTar();
     storage.objects.set("mem://ctx/1", tar);
@@ -598,11 +598,11 @@ describe("RT002-N9 push-phase non-zero exit is ambiguous without positive proof 
     const runner = new FakeRunner((argv) => {
       if (argv[1] === "build") {
         buildInvocations += 1;
-        return { code: 1, stdout: "", stderr };
+        return { code: opts.buildCode ?? 1, stdout: "", stderr: opts.stderr ?? "" };
       }
       return { code: 0, stdout: "" };
     });
-    const fetchFn: RegistryFetch = probeReachable
+    const fetchFn: RegistryFetch = opts.probeReachable
       ? fakeRegistryFetch({})
       : async () => {
           throw new Error("connect ECONNREFUSED 127.0.0.1:5000");
@@ -626,39 +626,69 @@ describe("RT002-N9 push-phase non-zero exit is ambiguous without positive proof 
       },
     });
     const result = await adapter.execute(request, CAPABILITY);
-    return { result, buildInvocations };
+    return { result, buildInvocations, runner };
   }
 
-  it("RT002-N9: push error after layer upload begins is PUBLICATION_AMBIGUOUS, not FAILED", async () => {
-    const { result, buildInvocations } = await runPushOutcome(PUSH_PHASE_FAILURE, true);
+  it("RT002-N9(a): a failed pre-invocation probe returns a typed failure BEFORE BuildKit — zero backend invocations", async () => {
+    const { result, buildInvocations, runner } = await runPushOutcome({
+      stderr: PUSH_PHASE_FAILURE,
+      probeReachable: false,
+    });
+    expect(result.kind).toBe("FAILED");
+    if (result.kind === "FAILED") expect(result.error_class).toBe("PUSH_FAILED");
+    // no buildx build — and no identity-capture process either: the probe
+    // gates before ANY backend process starts
+    expect(buildInvocations).toBe(0);
+    expect(runner.calls).toHaveLength(0);
+    // the per-operation log records that no backend invocation occurred
+    if (result.kind !== "FAILED" || result.log_ref == null) throw new Error("expected FAILED with a log_ref");
+    const log = await readFile(result.log_ref, "utf8");
+    expect(log).toContain("no backend invocation");
+    expect(log).not.toContain("$ docker");
+  });
+
+  it("RT002-N9(b): probe OK, then the registry fails during push with a non-zero exit → PUBLICATION_AMBIGUOUS, not FAILED", async () => {
+    const { result, buildInvocations } = await runPushOutcome({
+      stderr: PUSH_PHASE_FAILURE,
+      probeReachable: true,
+    });
     expect(result.kind).toBe("PUBLICATION_AMBIGUOUS");
-    if (result.kind === "FAILED") throw new Error("push-phase failure must not be terminal FAILED without positive proof");
+    if (result.kind === "FAILED") throw new Error("push-phase failure after invocation must never be terminal FAILED");
     expect(buildInvocations).toBe(1); // never silently retried as a fresh build
   });
 
-  it("RT002-N9: push-phase failure with a failed pre-invocation probe stays FAILED (positive proof)", async () => {
-    const { result } = await runPushOutcome(PUSH_PHASE_FAILURE, false);
+  it("RT002-N9(c): a failed probe with push-time registry reachability is impossible by construction — (a) stops first", async () => {
+    // the fake backend WOULD have succeeded (registry reachable at push
+    // time), but the failed pre-invocation probe stops the operation before
+    // BuildKit is ever invoked — no code path combines a failed probe with a
+    // build invocation
+    const { result, buildInvocations, runner } = await runPushOutcome({
+      buildCode: 0,
+      probeReachable: false,
+    });
     expect(result.kind).toBe("FAILED");
     if (result.kind === "FAILED") expect(result.error_class).toBe("PUSH_FAILED");
+    expect(buildInvocations).toBe(0);
+    expect(runner.calls).toHaveLength(0);
   });
 
   it("RT002-N9: build failure recorded before any push step started is FAILED/BUILD_FAILED", async () => {
-    const { result } = await runPushOutcome(
-      "#12 [5/5] COPY absent.txt /absent.txt\n#12 ERROR: failed to calculate checksum of ref: /absent.txt: not found\n",
-      true,
-    );
+    const { result } = await runPushOutcome({
+      stderr: "#12 [5/5] COPY absent.txt /absent.txt\n#12 ERROR: failed to calculate checksum of ref: /absent.txt: not found\n",
+      probeReachable: true,
+    });
     expect(result.kind).toBe("FAILED");
     if (result.kind === "FAILED") expect(result.error_class).toBe("BUILD_FAILED");
   });
 
   it("RT002-N9: transport-signature error alone never asserts 'before publication'", async () => {
     // a dial/timeout signature with no push-phase marker cannot prove the
-    // publication state from string matching — it must stay ambiguous when
-    // the registry was reachable pre-invocation
-    const { result } = await runPushOutcome(
-      "#5 [1/5] FROM docker.io/library/alpine\n#5 ERROR: failed to do request: dial tcp 10.0.0.1:443: i/o timeout\n",
-      true,
-    );
+    // publication state from string matching — it must stay ambiguous once
+    // BuildKit has been invoked
+    const { result } = await runPushOutcome({
+      stderr: "#5 [1/5] FROM docker.io/library/alpine\n#5 ERROR: failed to do request: dial tcp 10.0.0.1:443: i/o timeout\n",
+      probeReachable: true,
+    });
     expect(result.kind).toBe("PUBLICATION_AMBIGUOUS");
   });
 });
