@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import {
   APPLICATION_API_CONTRACT_VERSION,
+  type ApplicationError,
   ApplicationErrorSchema,
   ApplicationExecutionResultResponseSchema,
   ApplicationOperationOutcomeSchema,
@@ -12,6 +13,7 @@ import {
   ApplicationWorkspaceSummarySchema,
   ambiguousApplicationOutcome,
   applicationOutcomeFromOperation,
+  notVisibleApplicationError,
   safeApplicationError,
 } from "../src/application-api.ts";
 import {
@@ -157,29 +159,90 @@ describe("API001 R1 P1-1 lifecycle projection repair", () => {
 });
 
 describe("API001 R1 P1-2 identity-hiding errors", () => {
-  it("makes not_visible and forbidden schemas unable to encode an operation identity", () => {
-    for (const code of ["not_visible", "forbidden"] as const) {
+  it("makes the forbidden schema unable to encode an operation identity", () => {
+    expect(
+      ApplicationErrorSchema.safeParse({
+        code: "forbidden",
+        message: "resource not visible",
+        operation_id: "foreign-op-1",
+        retryable: false,
+      }).success,
+    ).toBe(false);
+    expect(() =>
+      safeApplicationError("forbidden", "resource not visible", {
+        operation_id: "foreign-op-1",
+      }),
+    ).toThrow();
+    expect(
+      ApplicationErrorSchema.parse({
+        code: "forbidden",
+        message: "resource not visible",
+        retryable: false,
+      }).operation_id,
+    ).toBeNull();
+  });
+
+  it("rejects direct not_visible construction with identity or existence-bearing messages", () => {
+    for (const message of [
+      "foreign environment env-secret-42 exists",
+      "operation op-foreign-77 exists in tenant acme",
+      "environment env-9f2c belongs to another tenant",
+    ]) {
       expect(
         ApplicationErrorSchema.safeParse({
-          code,
-          message: "resource not visible",
-          operation_id: "foreign-op-1",
+          code: "not_visible",
+          message,
+          operation_id: null,
           retryable: false,
         }).success,
       ).toBe(false);
-      expect(() =>
-        safeApplicationError(code, "resource not visible", {
-          operation_id: "foreign-op-1",
-        }),
-      ).toThrow();
-      expect(
-        ApplicationErrorSchema.parse({
-          code,
-          message: "resource not visible",
-          retryable: false,
-        }).operation_id,
-      ).toBeNull();
     }
+  });
+
+  it("accepts exactly the fixed not_visible literal shape", () => {
+    expect(
+      ApplicationErrorSchema.parse({
+        code: "not_visible",
+        message: "resource not visible",
+        operation_id: null,
+        retryable: false,
+      }),
+    ).toEqual({
+      code: "not_visible",
+      message: "resource not visible",
+      operation_id: null,
+      retryable: false,
+    });
+  });
+
+  it("normalizes generic-constructor not_visible calls to the fixed shape", () => {
+    expect(
+      safeApplicationError("not_visible", "foreign environment env-secret-42 exists", {
+        operation_id: "foreign-op-1",
+      }),
+    ).toEqual({
+      code: "not_visible",
+      message: "resource not visible",
+      operation_id: null,
+      retryable: false,
+    });
+    expect(notVisibleApplicationError()).toEqual({
+      code: "not_visible",
+      message: "resource not visible",
+      operation_id: null,
+      retryable: false,
+    });
+  });
+
+  it("narrows the exported not_visible message type to the fixed literal", () => {
+    type NotVisibleApplicationError = Extract<ApplicationError, { code: "not_visible" }>;
+    type NotVisibleMessageIsLiteral = [
+      NotVisibleApplicationError["message"],
+    ] extends ["resource not visible"]
+      ? true
+      : false;
+    const messageIsLiteral: NotVisibleMessageIsLiteral = true;
+    expect(messageIsLiteral).toBe(true);
   });
 });
 

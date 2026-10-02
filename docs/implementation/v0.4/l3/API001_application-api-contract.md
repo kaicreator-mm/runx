@@ -80,7 +80,7 @@ Public outcomes use only:
 
 Durable private evidence uses opaque `DurablePrivateReferenceSchema` values. URLs and signed-query credential shapes cannot be durable refs. A signed URL is representable only in `ApplicationTransientEvidenceAccessSchema`, which is deliberately separate from durable errors/outcomes/records and includes an expiry.
 
-Foreign-object denial uses a fixed `not_visible / resource not visible` shape with no object identity.
+Foreign-object denial uses a fixed `not_visible / resource not visible` shape with no object identity: the exported schema pins the `not_visible` message to the literal `resource not visible` with null-only `operation_id`, and `safeApplicationError` discards caller text and identity options for that code (`forbidden` keeps its legitimate tenant-denial text).
 
 ## Async operation and lifecycle truth
 
