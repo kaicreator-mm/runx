@@ -1,0 +1,153 @@
+schema: ai-dev/execution-pack-v4
+pack_id: v0.4-RT002-72c404c2-E1
+task_id: RT002
+repository: kaicreator-mm/runx
+version: v0.4.0
+parent_issue: "#117"
+
+# Bound by claude-code:runx-v04-controller at RT001 merge (completion identity RT001@72c404c2964a9c2ca486caaf80948fe81a51cfa4).
+# Drafted under v0.4-RT002-P1 (#117 comment 5951257303); decisions recorded in #117.
+
+base_sha: 72c404c2964a9c2ca486caaf80948fe81a51cfa4
+base_tree: 433a926df478f1092b64bc55777749de75af388b
+integration_target: version/v0.4.0
+branch: task/v0.4-RT002-dockerfile-build-adapter
+branch_start_rule: >-
+  Branch is cut JIT by the Controller from the single docs-only Controller commit that adds the
+  bound pack on top of base_sha. That commit's delta is exactly docs/implementation/v0.4/execution-packs/**
+  and is non-material by construction (disjoint from material_paths). Branch start SHA is recorded in
+  the #110/#117 preparation checkpoint; it never replaces base_sha.
+task_pack_ref: b418ca97edda627557426fefdc7db75162f69424:docs/implementation/v0.4/task-packs/WAVE1-R1.md#rt002--dockerfile-build-adapter (blob 75326dcf0122d5b562929100955a2c6c5771b6af, revision W1-R1)
+frozen_authority:
+  prd: 935a57334ec3781323537b7ad16432fb50d64a5a:docs/PRD-v0.4-DRAFT.md (blob 9daa112560c7d93c8c8610a3823ce3bfa001c92c)
+  product_freeze: dcfc61b41d4c36f98926cf589b6fa0e47d9ad127:docs/implementation/v0.4/PRODUCT-FREEZE-v0.4.md (blob cb475f978110a0229879e13457d03face89a84d8)
+  l2: b099c8515af0b41c0dd4efc9d0efdf487865a017:docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md (blob d1d55d5aa5b06a1ff6226fa962ceab182af5d0b2)
+  dag: "#108 DAG-v0.4-R1 body SHA256 2b973c116a3fad674b8738ad64cccaeaf2377898054c7642177a832826ed2a3e; repository checkpoint 615dadd01895a325be2246f99c9f037e4dd8ed33:docs/TASK-DAG-v0.4.md (blob 31b2b97f969f8071b6b075804e63ba413f1800c1)"
+  upstream_contracts: f23fdc95e3ce3887a10a1bc67c03beb832f1013f:docs/implementation/v0.4/task-packs/WAVE0-R1.md (blob 5d780015be4026684fd1315d759fc90caf21d82e, revision W0-R1; concrete RT001 exported names/versions bind only from the merged RT001 completion identity at JIT binding)
+  readiness: "#116 comment 5946921766 PASS (Controller planning self-audit)"
+  freeze: "#110 comment 5946935349"
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+risk: high
+review: required_fresh_independent_exact_sha
+l3_required: true
+pinned_standard_revision: 88aa35a6ac6ceec859c7c1d9114828873842c0c5
+generated_by: claude-code:runx-v04-controller (bound from draft by other:local-builder-01, dispatch v0.4-RT002-P1)
+generated_at: "2026-10-02"
+dependency_completion:
+  - RT001@72c404c2964a9c2ca486caaf80948fe81a51cfa4
+
+package_placement:
+  decision: existing_package_module
+  host_package: packages/control-plane
+  module_path: packages/control-plane/src/build-adapter/
+  new_package: false
+  s5_slot: NOT_REQUIRED
+  rationale: >-
+    Per the dispatch OBS-2 rule and Task Pack RT002 allowed write set, the adapter is a cohesive
+    module inside an existing package with NO new package and NO root manifest/lockfile change.
+    control-plane is the L2 §3 owner side of the BuildBackend port call (CP -> BuildBackend port ->
+    trusted BuildKit host) and the home of its only consumer (RT003 build/revision service, same
+    package, relative import). The port and every consumed contract type come from @ecf/contracts
+    (already a dependency); the context object interface is the StorageBackend interface from
+    @ecf/contracts io.ts (injected, no @ecf/storage import needed); all process/fs/crypto use is
+    Node builtins covered by tsconfig.base types:["node"]. No new npm dependency is required, so
+    packages/control-plane/package.json and root S5 files stay untouched. L2 §3's optional new
+    `runtime-build` package is NOT adopted: it would require a Controller S5 serialized slot
+    (NEEDS_CONTROLLER_S5_SLOT) with no compensating boundary benefit at this base.
+  rejected_alternative: >-
+    New packages/runtime-build: mark NEEDS_CONTROLLER_S5_SLOT and route to the Controller only if
+    binding-time facts falsify the rationale above (e.g. a required new dependency or a consumer
+    outside control-plane that cannot import relatively). Not assumed by this draft.
+  export_surface: >-
+    No edit to packages/control-plane/src/index.ts at RT002. RT003 (same package) imports the
+    adapter module relatively; any public export surface for composition is decided by the
+    RT003/WIR001 JIT packs, not here.
+
+allowed_write_set:
+  - packages/control-plane/src/build-adapter/**        # new cohesive adapter module
+  - packages/control-plane/test/build-adapter*.test.ts
+  - packages/control-plane/test/fixtures/rt002/**      # small trusted fixture contexts; no secrets
+  - docs/implementation/v0.4/l3/RT002_dockerfile-build-adapter.md
+  - verify/v0.4-rt002/**
+
+read_only_imports:
+  - packages/contracts/src/runtime-revision.ts      # merged RT001 module: port/schemas/predicates; import, never edit (exact path/shape re-verified at binding)
+  - packages/contracts/src/runtime-revision/**      # only if RT001 merged as a split module; same ownership
+  - packages/contracts/src/index.ts                 # consume @ecf/contracts exports; never edit (S0 closed)
+  - packages/contracts/src/io.ts                    # StorageBackend interface for context fetch; import, never edit
+  - packages/contracts/src/common.ts                # sanitizeErrorText/sha256Hex/stableStringify/IdSchema/TimestampSchema; import, never edit
+  - packages/contracts/src/runtime.ts               # OciDigestSchema; import, never edit
+  - packages/control-plane/src/store/**             # RT003 owns Store additions; read-only here
+
+material_paths:
+  # contracts runtime-revision module (RT001 merged surface)
+  - packages/contracts/src/runtime-revision.ts
+  - packages/contracts/src/runtime-revision/
+  - packages/contracts/src/index.ts
+  - packages/contracts/src/io.ts
+  - packages/contracts/src/common.ts
+  - packages/contracts/src/runtime.ts
+  - packages/contracts/src/compute.ts
+  - packages/contracts/package.json
+  - packages/contracts/tsconfig.json
+  - packages/contracts/vitest.config.ts
+  # chosen adapter location
+  - packages/control-plane/src/build-adapter/
+  - packages/control-plane/src/index.ts
+  - packages/control-plane/package.json
+  - packages/control-plane/tsconfig.json
+  - packages/control-plane/vitest.config.ts
+  - packages/control-plane/test/
+  # storage object interface used for context fetch (contract-level)
+  - packages/storage/src/index.ts
+  # root manifests/lockfile/toolchain
+  - package.json
+  - pnpm-lock.yaml
+  - pnpm-workspace.yaml
+  - tsconfig.base.json
+  - vitest.config.ts
+  - vitest.shared.ts
+  # frozen authority
+  - docs/implementation/v0.4/task-packs/WAVE1-R1.md
+  - docs/implementation/v0.4/task-packs/WAVE0-R1.md
+  - docs/PRD-v0.4-DRAFT.md
+  - docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md
+  - docs/TASK-DAG-v0.4.md
+  - docs/implementation/v0.4/l3/RT002_dockerfile-build-adapter.md
+
+core_artifacts:
+  - MANIFEST.yaml
+  - EXECUTION_CONTRACT.md
+  - TEST_MATRIX.yaml
+  - FAILURE_MATRIX.yaml
+  - IMPLEMENTATION_MAP.md
+  - REVIEW_CHECKLIST.md
+optional_artifacts:
+  - LOCAL_AGENT_PROMPT.md
+retention: durable
+package_excluded: true
+
+baseline_gates_at_base:
+  provisional: true
+  note: >-
+    DRAFT preparation reference only, recorded on the unbound placeholder base
+    version/v0.4.0@126630d0a96bd2cd77c52cc175af8edf92ce7ce9; NOT Builder evidence, NOT a review or
+    validation result, and superseded by the Controller's binding-time baseline on the bound base.
+    The RT001 merge will raise contracts/full-suite counts; final counts must be >= the binding-time
+    baseline with zero failures.
+  host: Windows 11 Pro 10.0.26200, Node v26.8.1, pnpm 10.15.1, git 2.55.0.windows.5, core.autocrlf=true
+  install: pnpm install --frozen-lockfile -> exit 0
+  control_plane_typecheck: pnpm --filter @ecf/control-plane typecheck -> exit 0
+  control_plane_tests: pnpm exec vitest run --project @ecf/control-plane -> exit 0, 174 tests
+  workspace_typecheck: pnpm typecheck -> exit 0
+  full_suite: pnpm test -> exit 0, 81 files / 1018 tests
+
+real_tuple_environment:
+  host: WSL Ubuntu on the operator machine (dispatch v0.4-RT002-P1)
+  node: Node 24 at /usr/local/bin
+  docker: 29.1.3
+  buildx: 0.30.1
+  builder: docker-container buildx builder (docker buildx create --driver docker-container)
+  registry: throwaway local registry:2 on loopback (e.g. 127.0.0.1:5000), no TLS, no auth, destroyed after the run
+  note: exact tuple identity (versions, builder name/driver, in-run backend identity, registry identity) is captured in evidence at execution time; this block is the dispatch-mandated target environment, not a claim that it was run.
+pack_state_at_generation: PACK_CURRENT

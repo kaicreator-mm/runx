@@ -1,0 +1,58 @@
+task: RT002
+exact_base: 72c404c2964a9c2ca486caaf80948fe81a51cfa4
+failure_cases:
+  - case: invalid request/config input
+    expected_rejection: typed safe zod/validator rejection; no staging write, no backend invocation, no thrown secret-bearing message
+  - case: context object hash mismatch
+    expected_rejection: typed rejection before extraction; the fetched object is never used
+  - case: unsafe archive member or Dockerfile path
+    expected_rejection: staging validator rejects (RT002-N3); staging removed; no extraction side effects survive
+  - case: secret-bearing request against unsupported capability
+    expected_rejection: typed admission rejection pre-invocation (RT002-N4); fail closed
+  - case: caller attempts entitlement/network/mount/builder/output-type override
+    expected_rejection: unrepresentable in request-facing types or typed rejection (RT002-N1); never mapped into argv
+  - case: backend build failure (e.g. missing COPY source)
+    expected_rejection: FAILED with safe error class + sanitized log ref (RT002-N6); no success-shaped facts
+  - case: registry push failure before publication
+    expected_rejection: FAILED with sanitized error; never SUCCEEDED_PUBLISHED (RT002-F1)
+  - case: push reported but retrieval unverifiable / timeout after publishing started
+    expected_rejection: PUBLICATION_AMBIGUOUS with what-was-observed; sticky — never success, never silently retried as a fresh build (RT002-F1, RT002-K5)
+  - case: backend unreachable
+    expected_rejection: FAILED with typed capability error (RT002-F2); no partial publication facts
+  - case: backend version lacking a needed capability
+    expected_rejection: typed unsupported rejection, not a workaround flag; structural gap -> stop and route
+  - case: staging lifecycle defect
+    expected_rejection: staging absent on every outcome (RT002-F3); a leftover staging directory is a product defect, repaired before publication
+  - case: real BuildKit/registry host unavailable at execution
+    expected_rejection: real-tuple oracles BLOCKED with command/exit/log; unit evidence still required; a unit/fake PASS is never a real-tuple PASS
+  - case: need for Dockerfile parsing or a runx-side layer step
+    expected_rejection: ARCHITECTURE_CONTRADICTION -> stop, route to #110 with #117 copy; backend owns Dockerfile/.dockerignore semantics
+  - case: new package or new dependency judged necessary
+    expected_rejection: NEEDS_CONTROLLER_S5_SLOT -> stop, route to Controller; never a local S5 edit
+  - case: claim-time base drift into material_paths
+    expected_rejection: PACK_STALE_MATERIAL; stop, request Controller rebind/regeneration
+  - case: pack mis-bound (wrong task/branch/standard/core inventory, placeholder base_sha still present)
+    expected_rejection: PACK_INVALID; stop — this DRAFT fails closed until the Controller binds it
+defect_routing:
+  product_defect: Builder repairs on the same task branch, new HEAD, reruns all gates; prior review/evidence does not carry to the new SHA; each repair round uses a new verify run-<id> directory
+  environment_inability: BLOCKED with command/exit/raw output; never PASS, never FAIL
+  authority_contradiction: TASK_PACK_DEFECT / ARCHITECTURE_CONTRADICTION / EXECUTION_PACK_INVALID -> stop affected path, report on #110 with #117 copy
+negative_oracle:
+  - case: config image ID, mutable tag or short/incomplete digest accepted as the manifest digest
+    why: frozen manifest-digest identity (RT002-K2); the RT001 branded digest/media-type kinds exist to make this unrepresentable
+  - case: argv built as a shell string or containing a non-allow-listed flag from request data
+    why: RT002-K1; argv injection is the adapter's primary injection surface
+  - case: extraction following a symlink ancestor or resolving the Dockerfile outside staging
+    why: RT002-K3; host filesystem containment is the only boundary before an authorized-context build
+  - case: secret value present in argv, env visible to logs, logs, result, provenance or fixtures
+    why: RT002-K4; secrets are configured capability references only (PRD §10)
+  - case: ambiguous publication treated as success or retried as a fresh build
+    why: RT002-K5; ambiguity is sticky, re-verification with current token/input/tenant is RT003's concern
+  - case: adapter persisting records, deciding READY, or deleting registry objects
+    why: RT003 owns persistence/READY; registry deletion is forbidden scope
+  - case: .dockerignore parsed or honored runx-side
+    why: frozen delegation — backend owns ignore semantics; runx fingerprints the full submitted context conservatively
+  - case: staging directory left behind on any outcome
+    why: RT002-F3; per-operation staging is private and ephemeral
+  - case: unit-only evidence claimed as real build/registry behavior
+    why: common rules — a unit/fake/probe PASS never proves real build/registry behavior
