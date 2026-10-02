@@ -1,0 +1,22 @@
+Scope: all 12 workspace projects
+Lockfile is up to date, resolution step is skipped
+Progress: resolved 1, reused 0, downloaded 0, added 0
+Packages: +243
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+Progress: resolved 243, reused 243, downloaded 0, added 241
+Progress: resolved 243, reused 243, downloaded 0, added 243, done
+
+devDependencies:
++ @types/node 26.6.2
++ typescript 5.9.3
++ vitest 5.0.1
+
+╭ Warning ─────────────────────────────────────────────────────────────────────╮
+│                                                                              │
+│   Ignored build scripts: @alicloud/openapi-core.                             │
+│   Run "pnpm approve-builds" to pick which dependencies should be allowed     │
+│   to run scripts.                                                            │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+Done in 2.5s using pnpm v10.15.1

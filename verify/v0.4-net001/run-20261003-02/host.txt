@@ -1,0 +1,35 @@
+== host ==
+Linux Nilar 6.18.40.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Fri Jul 31 22:12:15 UTC 2026 x86_64 GNU/Linux
+Ubuntu 26.04.1 LTS; ext4 root fs; executed as root via "wsl -u root" (authorized on #110)
+== wsl networking-mode (wslinfo) ==
+mirrored
+== .wslconfig (Windows side, relevant lines) ==
+networkingMode=mirrored
+dnsTunneling=true
+autoProxy=true
+hostAddressLoopback=true
+== node ==
+/usr/local/bin/node v24.21.0
+== pnpm ==
+10.15.1
+== docker ==
+client 29.1.3 server 29.1.3
+== nft ==
+nftables v1.1.6 (Commodore Bullmoose #7)
+== iproute2 ==
+ip utility, iproute2-6.19.0, libbpf 1.6.3
+== git ==
+git version 2.53.0
+== tools ==
+dig, nsenter, readlink, nslookup present
+== repo ==
+tested_sha (C)=d8e04b76bcf8713412686ae9e900f7eff7c1bcba
+tree (C)=10a613737c150417aed1679f6b8a015cd55bad5c
+branch_head_at_dispatch (requested_head_sha / evidence base E)=d64bae81a4f709d13b5190525078cc009e24464b
+integration_head_at_claim=2189c48459ec954fcc11a1aea701fa0d8b20445d
+checkout=fresh Linux clone /home/cc/runx-net001-v3, detached HEAD at C exactly; git status --porcelain empty before evidence
+checkout_note: C predates the Controller's ctl1837 evidence commit, so C carries no verify/ content; this run's directory is the only untracked path
+operator: other:local-validator-01 (zcode CLI local validator; no source or test edits)
+dispatch: v0.4-NET001-V3
+== git status --porcelain of the tested WSL clone (must be empty; see 07-postrun-cleanliness.txt last section) ==
+(empty at C — evidence for this run is assembled in the operator's Windows worktree at E-base d64bae81a4f709d13b5190525078cc009e24464b and committed as one evidence-only commit on top)
