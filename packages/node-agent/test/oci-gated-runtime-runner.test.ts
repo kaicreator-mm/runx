@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { JobAssignment } from "@ecf/contracts";
+import type { JobAssignment, JobSpec } from "@ecf/contracts";
 import type { AdmittedGate } from "@ecf/network";
 import { JobRunner } from "../src/runner.ts";
 import type { JobGateBoundary } from "../src/gate.ts";
@@ -277,6 +277,12 @@ describe("NET001-N14 on the lane the legacy runtime+gate are never touched", () 
   });
 });
 
+/** makeSpec() has no workdir override; set execution.workdir on the built spec. */
+function specWithWorkdir(workdir: string): JobSpec {
+  const base = makeSpec();
+  return { ...base, execution: { ...base.execution, workdir } };
+}
+
 describe("NET001 R1 workdir confinement before host mutation", () => {
   it.each(["../outside", "../../x", "/abs", "a/../../b", "a\\..\\outside"])(
     "rejects %s before creating scratch or outside paths",
@@ -289,7 +295,7 @@ describe("NET001 R1 workdir confinement before host mutation", () => {
           ociGated: lane,
           workDir: root,
         });
-        await runner.execute(makeAssignment({ spec: makeSpec({ workdir }) }));
+        await runner.execute(makeAssignment({ spec: specWithWorkdir(workdir) }));
         expect(client.phases).toEqual(["Preparing", "Failed"]);
         expect(client.statuses.at(-1)?.message).toContain("REFUSED_GATED_OCI_WORKDIR_ESCAPE");
         expect(lane.prepareCalls).toEqual([]);
@@ -300,7 +306,8 @@ describe("NET001 R1 workdir confinement before host mutation", () => {
     },
   );
 
-  it("rejects an existing symlink ancestor without following it or touching the outside sentinel", async () => {
+  // Creating directory symlinks needs elevated rights on Windows; this Linux-only case runs in WSL (#110 rule).
+  it.skipIf(process.platform === "win32")("rejects an existing symlink ancestor without following it or touching the outside sentinel", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "ecf-net001-workdir-symlink-"));
     const outside = await mkdtemp(path.join(os.tmpdir(), "ecf-net001-outside-"));
     const sentinel = path.join(outside, "sentinel.txt");
@@ -316,7 +323,7 @@ describe("NET001 R1 workdir confinement before host mutation", () => {
         ociGated: lane,
         workDir: root,
       });
-      await runner.execute(makeAssignment({ spec: makeSpec({ workdir: "link/subdir" }) }));
+      await runner.execute(makeAssignment({ spec: specWithWorkdir("link/subdir") }));
       expect(client.phases).toEqual(["Preparing", "Failed"]);
       expect(client.statuses.at(-1)?.message).toContain("REFUSED_GATED_OCI_WORKDIR_SYMLINK");
       expect(lane.prepareCalls).toEqual([]);

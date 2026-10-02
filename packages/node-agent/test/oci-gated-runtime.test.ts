@@ -840,7 +840,8 @@ describe("launch + teardown lifecycle (immutable-id, fence-verified)", () => {
     const successorWorkloadId = successor.workloadContainerId;
 
     await new Promise((resolve) => setTimeout(resolve, 35));
-    oldChild?.emitClose(137, "SIGKILL");
+    // TS narrows the closure-assigned `let` to null here; widen it back.
+    (oldChild as FakeChild | null)?.emitClose(137, "SIGKILL");
     const oldResult = await oldLaunch;
     expect(oldResult.timedOut).toBe(true);
     expect(docker.kills.some((k) => k.id === successorWorkloadId)).toBe(false);
