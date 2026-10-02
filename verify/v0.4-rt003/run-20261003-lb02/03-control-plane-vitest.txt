@@ -1,0 +1,11 @@
+
+ RUN  v5.0.1 C:/Dev/Worktrees/runx-worker
+
+
+ Test Files  20 passed | 1 skipped (21)
+      Tests  237 passed | 10 skipped (248)
+   Start at  05:29:32
+   Duration  30.57s (tests 70%, import 18%, transform 12%)
+
+
+[gate exit code: 0]
