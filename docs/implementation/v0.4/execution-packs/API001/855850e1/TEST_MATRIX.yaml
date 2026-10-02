@@ -1,0 +1,165 @@
+# BOUND — see banner in EXECUTION_CONTRACT.md; draft wording below is superseded.
+task: API001
+state: BOUND
+exact_base: "855850e13cabdb495f1c6a4413bc6c6698ceb2d0"
+preparation_base: d23ae3e9b15432daf589eb778290371ea2fc8668
+source: >-
+  W0-R1 §API001 Tests + Contract + Acceptance Evidence at
+  f23fdc95e3ce3887a10a1bc67c03beb832f1013f. The frozen section contains textual
+  Positive/Negative/Failure requirements rather than explicit kernel/oracle IDs.
+upstream_kernel_ids: []
+upstream_oracle_ids: []
+case_key_semantics: >-
+  case_key values are draft traceability labels only, not Task Pack IDs. Dispatch
+  v0.4-API001-P1 explicitly accepts this textual P/N/F mapping.
+
+invariants:
+  - name: one_truthful_application_surface
+    predicate: >-
+      UI and machine clients consume equivalent DTO/outcome truth over upstream domain contracts;
+      accepted asynchronous work is not represented as completed lifecycle success.
+    covered_by: [positive:dto-round-trip, positive:ui-machine-equivalent-outcome, positive:accepted-poll-terminal-truth, failure:save-failure-not-released, failure:ambiguous-release-nonterminal]
+  - name: verified_principal_tenant_authority
+    predicate: >-
+      role and tenant originate from a verified Principal; viewer never mutates, operator is tenant-bounded,
+      admin cross-tenant targeting is deliberate/auditable, and machine credentials inherit role+tenant rules.
+    covered_by: [positive:allowed-role-action-matrix, negative:viewer-mutation-matrix, negative:operator-cross-tenant, negative:machine-cross-tenant, negative:guessed-object-id, negative:request-tenant-override]
+  - name: assertion_fail_closed
+    predicate: >-
+      admin-to-CP authority requires a verified assertion binding method/path/body hash, tenant/role,
+      issuance/expiry, nonce and operation key; forged or missing verification cannot enter the domain.
+    covered_by: [negative:forged-tenant, negative:forged-role, negative:forged-method-path-body, negative:expired-assertion, negative:replayed-nonce, negative:missing-verifier]
+  - name: safe_nonleaking_outcomes
+    predicate: >-
+      invalid/unauthenticated/forbidden/not-visible/conflict/unsupported/unavailable/ambiguous/operation-failure
+      outcomes preserve domain truth without leaking foreign existence, credentials, signed URLs or private evidence.
+    covered_by: [positive:authorized-transient-evidence, negative:cross-tenant-private-read, negative:unsafe-error-secret, negative:unsafe-signed-url, negative:unsafe-foreign-existence]
+  - name: idempotent_domain_authority
+    predicate: >-
+      same key plus same immutable input observes same authority; changed immutable input conflicts;
+      retry/poll cannot authorize recapture or side-effect replay.
+    covered_by: [failure:same-key-different-input, failure:save-running-overlap, failure:tombstone-denies-future-actions]
+
+cases:
+  - case_key: positive:dto-round-trip
+    source_group: Positive
+    title: versioned request/response DTOs round-trip frozen application families
+    requires: build/runtime revision, Environment, execute/history/log/result, Save/Release/Resume/Delete, operation-poll and checkpoint-summary DTOs validate without inventing adapter authority.
+  - case_key: positive:ui-machine-equivalent-outcome
+    source_group: Positive
+    title: UI and machine clients observe equivalent authoritative outcomes
+    requires: client mode does not change role/tenant authorization, operation identity, terminal outcome, current checkpoint or error semantics.
+  - case_key: positive:allowed-role-action-matrix
+    source_group: Positive
+    title: allowed role/action matrix is explicit and tenant-safe
+    requires: viewer read, operator tenant-bounded mutation and deliberate admin cross-tenant cases are represented; machine Principal follows same role+tenant matrix.
+  - case_key: positive:accepted-poll-terminal-truth
+    source_group: Positive
+    title: accepted asynchronous request polls to truthful domain result
+    requires: accepted response carries durable operation identity/phase and cannot claim lifecycle completion before authoritative terminal result.
+  - case_key: positive:authorized-transient-evidence
+    source_group: Positive
+    title: authorized transient evidence access is representable without persistence leak
+    requires: authorized Principal may receive transient access while durable DTO identity contains no persisted credential or signed URL.
+
+  - case_key: negative:viewer-mutation-matrix
+    source_group: Negative
+    title: viewer mutation matrix is denied
+    requires: viewer cannot create/execute/save/release/resume/delete or perform any other frozen mutation.
+  - case_key: negative:operator-cross-tenant
+    source_group: Negative
+    title: operator cannot read or mutate another tenant
+    requires: object IDs, body, query or header cannot widen operator authority beyond verified tenant.
+  - case_key: negative:machine-cross-tenant
+    source_group: Negative
+    title: machine credential cannot widen verified role or tenant
+    requires: machine/token Principal follows same role+tenant and per-object authorization rules.
+  - case_key: negative:guessed-object-id
+    source_group: Negative
+    title: guessed IDs do not bypass per-object authorization
+    requires: guessed Environment/operation/log/checkpoint/runtime/build/evidence IDs cannot expose foreign facts or enable mutation.
+  - case_key: negative:cross-tenant-private-read
+    source_group: Negative
+    title: private logs/history/revision/build/checkpoint evidence is tenant-scoped
+    requires: non-admin foreign private reads are denied/not-visible without existence leakage.
+  - case_key: negative:request-tenant-override
+    source_group: Negative
+    title: non-admin tenant cannot be supplied by body/query/header
+    requires: request tenant differing from verified Principal is ignored/rejected and cannot become authority.
+  - case_key: negative:forged-tenant
+    source_group: Negative
+    title: assertion tenant tampering rejected
+    requires: verifier result is false when tenant differs from protected binding.
+  - case_key: negative:forged-role
+    source_group: Negative
+    title: assertion role tampering rejected
+    requires: verifier result is false when role differs from protected binding.
+  - case_key: negative:forged-method-path-body
+    source_group: Negative
+    title: assertion method/path/body-hash tampering rejected
+    requires: any protected request-binding mismatch fails before domain entry.
+  - case_key: negative:expired-assertion
+    source_group: Negative
+    title: expired/invalid issuance window assertion rejected
+    requires: issuance/expiry checks fail closed; no adapter fallback creates authority.
+  - case_key: negative:replayed-nonce
+    source_group: Negative
+    title: invalid/replayed nonce rejected by verifier port
+    requires: verifier cannot authorize domain entry for nonce rejected by verifier policy.
+  - case_key: negative:missing-verifier
+    source_group: Negative
+    title: missing/unconfigured assertion verifier fails closed
+    requires: protected integration cannot synthesize authenticated Principal from headers/token alone.
+  - case_key: negative:unsafe-error-secret
+    source_group: Negative
+    title: safe error cannot expose credentials/authentication material
+    requires: public error schema excludes credential/session/Bearer secret material.
+  - case_key: negative:unsafe-signed-url
+    source_group: Negative
+    title: safe error/durable outcome cannot persist or echo signed URLs
+    requires: transient artifact access is separate from durable error/outcome identity.
+  - case_key: negative:unsafe-foreign-existence
+    source_group: Negative
+    title: forbidden/not-visible outcome does not reveal foreign object existence
+    requires: foreign-object denial shape does not disclose private identifying evidence.
+
+  - case_key: failure:same-key-different-input
+    source_group: Failure oracle
+    title: same idempotency key with changed immutable input conflicts
+    requires: no new operation/recapture/command replay authority is created.
+  - case_key: failure:save-running-overlap
+    source_group: Failure oracle
+    title: Save while running or overlapping operation is rejected
+    requires: application outcome preserves upstream conflict and does not manufacture acceptance.
+  - case_key: failure:save-failure-not-released
+    source_group: Failure oracle
+    title: failed Save never implies RELEASED
+    requires: response/result preserves failed Save plus non-RELEASED Environment truth.
+  - case_key: failure:ambiguous-release-nonterminal
+    source_group: Failure oracle
+    title: committed checkpoint plus uncertain release remains nonterminal/ambiguous
+    requires: API outcome cannot collapse uncertain effect into successful RELEASED.
+  - case_key: failure:resume-absent-or-corrupt-no-ready
+    source_group: Failure oracle
+    title: absent/corrupt/missing/wrong checkpoint Resume cannot claim READY
+    requires: checkpoint failure facts remain truthful and no response grants READY.
+  - case_key: failure:tombstone-denies-future-actions
+    source_group: Failure oracle
+    title: tombstoned Environment denies all future application actions
+    requires: later actions cannot reopen domain authority or replay prior command.
+
+validation:
+  - pnpm install --frozen-lockfile
+  - pnpm --filter @ecf/contracts typecheck
+  - pnpm exec vitest run --project @ecf/contracts
+  - pnpm typecheck
+  - pnpm test
+  - exact_head_evidence_under_verify/v0.4-api001/**
+  - required_fresh_independent_exact_sha_review
+
+non_claims:
+  - pure tests do not prove Fastify route registration or HTTP transport
+  - pure tests do not prove real session, Bearer-token or CSRF enforcement
+  - pure tests do not prove CP-side assertion verification is wired
+  - pure tests do not prove signed-artifact transport or deployed redaction
+  - pure tests do not prove UI behavior or end-to-end tenant isolation
