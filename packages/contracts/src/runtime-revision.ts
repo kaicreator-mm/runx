@@ -1,0 +1,408 @@
+/**
+ * RT001 RuntimeRevision Contract (v0.4 Wave 0; L2 §§3–5).
+ *
+ * The single reusable immutable runtime identity for Generic Job and
+ * Environment. The legacy `runtime.ts` projection (RuntimeRef/RuntimeRevision)
+ * is a compatibility boundary, not a durable tenant/build registry — this
+ * module wraps it with a durable versioned record and a compatible,
+ * consumer-neutral projection. Pure contracts only: no buildx subprocess,
+ * registry client, storage/Store, network, timers or filesystem code.
+ *
+ * Boundaries preserved here:
+ * - Legacy names in `runtime.ts` are never edited, shadowed or re-exported;
+ *   the projection output parses under the existing schemas unchanged.
+ * - Immutable manifest digest is distinct from config image ID and mutable
+ *   tags (OciDigestSchema form only); repository + digest is the
+ *   materialization identity; a Job and an Environment consume the same
+ *   authorized revision projection — no Environment-private type, and no
+ *   mandatory revision id for old prebuilt callers.
+ * - The input fingerprint conservatively hashes the full submitted context
+ *   (including the ignore definition as submitted); .dockerignore parsing
+ *   belongs to the backend, never to this contract.
+ * - Secret inputs are references to a configured backend capability only;
+ *   no field can carry a secret value; unsupported capability fails closed.
+ */
+import { z } from "zod";
+import { IdSchema, TimestampSchema, sha256Hex, stableStringify } from "./common.ts";
+import type { Id } from "./common.ts";
+import { ArchSchema } from "./compute.ts";
+import { OciDigestSchema, LibcSchema, RuntimeRefSchema, RuntimeRevisionSchema } from "./runtime.ts";
+import type { RuntimeRef, RuntimeRevision } from "./runtime.ts";
+
+/** Versioned contract identity declared inside the module (no shared registry). */
+export const RUNTIME_REVISION_CONTRACT_VERSION = "0.4.0-rt001-r1" as const;
+
+// ---------------------------------------------------------------------------
+// Build capability descriptor (backend-provided facts the contract checks).
+// ---------------------------------------------------------------------------
+
+export const BuildBackendCapabilitySchema = z.object({
+  backend_id: z.string().min(1),
+  backend_version: z.string().min(1),
+  /** Dockerfile frontend identity (e.g. dockerfile.v1 backend-owned frontend). */
+  frontend: z.string().min(1),
+  /** Configured secret-reference capability. Unsupported => secret-bearing requests fail closed. */
+  secret_references: z.boolean(),
+  supported_platforms: z.array(z.string().min(1)).min(1),
+});
+export type BuildBackendCapability = z.infer<typeof BuildBackendCapabilitySchema>;
+
+export function isPlatformSupported(
+  capability: Pick<BuildBackendCapability, "supported_platforms">,
+  platform: string,
+): boolean {
+  return capability.supported_platforms.includes(platform);
+}
+
+// ---------------------------------------------------------------------------
+// Secret references: names/slots only — never secret values.
+// ---------------------------------------------------------------------------
+
+export const BuildSecretRefSchema = z
+  .object({
+    /** Build-secret name; resolved by the backend against its configured capability. */
+    secret_id: z.string().min(1),
+    /** Backend capability slot that supplies the material at build time. */
+    capability_slot: z.string().min(1),
+  })
+  .strict();
+export type BuildSecretRef = z.infer<typeof BuildSecretRefSchema>;
+
+// ---------------------------------------------------------------------------
+// Safe relative Dockerfile path (N08).
+// ---------------------------------------------------------------------------
+
+export const DockerfilePathSchema = z
+  .string()
+  .min(1)
+  .refine((p) => !p.startsWith("/") && !p.startsWith("\\") && !/^[A-Za-z]:[\\/]/.test(p), {
+    message: "dockerfile path must be relative",
+  })
+  .refine((p) => !p.split(/[\\/]+/).includes(".."), {
+    message: "dockerfile path must not traverse parents",
+  });
+export type DockerfilePath = z.infer<typeof DockerfilePathSchema>;
+
+// ---------------------------------------------------------------------------
+// BuildSource / BuildRequest (L2 §4/§5).
+// ---------------------------------------------------------------------------
+
+export const BuildSourceSchema = z.object({
+  source_id: IdSchema,
+  tenant: z.string().default("default"),
+  /** Immutable context snapshot reference (tenant-scoped object key, never a client path). */
+  context_ref: z.string().min(1),
+  /** Hash of the full submitted context bytes including the ignore definition as submitted. */
+  context_hash: z.string().min(1),
+  /** Safe relative path of the Dockerfile inside the context. */
+  dockerfile_path: DockerfilePathSchema,
+  /** Authenticated uploader identity. */
+  uploaded_by: z.string().min(1),
+  /** Immutable source revision (e.g. git sha) when revisioned; absent for plain uploads. */
+  source_revision: z.string().nullish(),
+});
+export type BuildSource = z.infer<typeof BuildSourceSchema>;
+
+export const BuildRequestSchema = z.object({
+  request_id: IdSchema,
+  source: BuildSourceSchema,
+  /** Public build arguments only (normalized by the fingerprint); secrets are refs below. */
+  target: z.string().nullish(),
+  args: z.record(z.string(), z.string()).default({}),
+  platform: z.string().min(1),
+  secrets: z.array(BuildSecretRefSchema).default([]),
+});
+export type BuildRequest = z.infer<typeof BuildRequestSchema>;
+
+/** Request admission before any build/READY predicate: platform + fail-closed secrets. */
+export type BuildAdmission = { admitted: true } | { admitted: false; reason: string };
+
+export function admitBuildRequest(
+  capability: Pick<BuildBackendCapability, "supported_platforms" | "secret_references">,
+  request: Pick<BuildRequest, "platform" | "secrets">,
+): BuildAdmission {
+  if (!isPlatformSupported(capability, request.platform)) {
+    return { admitted: false, reason: `platform ${request.platform} is not supported by this backend` };
+  }
+  if (request.secrets.length > 0 && !capability.secret_references) {
+    return { admitted: false, reason: "backend has no configured secret-reference capability" };
+  }
+  return { admitted: true };
+}
+
+// ---------------------------------------------------------------------------
+// Conservative full-context input fingerprint (P03/N01).
+// Hashes the submitted snapshot as-is (ignore definition included); never
+// parses .dockerignore. stableStringify sorts keys, so arg object key order
+// does not affect identity.
+// ---------------------------------------------------------------------------
+
+export interface BuildFingerprintInput {
+  context_hash: string;
+  dockerfile_path: string;
+  target: string | null;
+  args: Record<string, string>;
+  platform: string;
+  backend_id: string;
+  frontend: string;
+}
+
+export function buildInputFingerprint(input: BuildFingerprintInput): string {
+  return sha256Hex(
+    stableStringify({
+      context_hash: input.context_hash,
+      dockerfile_path: input.dockerfile_path,
+      target: input.target ?? null,
+      args: input.args,
+      platform: input.platform,
+      backend_id: input.backend_id,
+      frontend: input.frontend,
+    }),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// BuildBackend result port + BuildOperation facts (L2 §4).
+// ---------------------------------------------------------------------------
+
+export const BuildOperationPhaseSchema = z.enum(["BUILDING", "PUSHING", "PUBLISHED", "FAILED"]);
+export type BuildOperationPhase = z.infer<typeof BuildOperationPhaseSchema>;
+
+export const BuildOperationSchema = z.object({
+  build_id: IdSchema,
+  source_id: IdSchema,
+  request_id: IdSchema,
+  /** Immutable input fingerprint this operation was admitted with. */
+  input_fingerprint: z.string().min(1),
+  /** Normalized public target/args/platform (dockerfile builds). */
+  target: z.string().nullish(),
+  args: z.record(z.string(), z.string()).default({}),
+  platform: z.string().min(1),
+  backend_id: z.string().min(1),
+  backend_version: z.string().min(1),
+  frontend: z.string().min(1),
+  /** Operation token the completion transaction re-checks (currentness). */
+  operation_token: z.string().min(1),
+  phase: BuildOperationPhaseSchema.default("BUILDING"),
+  /** Private log/evidence refs — never part of any consumer projection. */
+  private_log_refs: z.array(z.string()).default([]),
+  private_evidence_ref: z.string().nullish(),
+  /** Result descriptor (e.g. pushed manifest digest) or sanitized error. */
+  result: z.unknown().nullish(),
+  error: z.string().nullish(),
+});
+export type BuildOperation = z.infer<typeof BuildOperationSchema>;
+
+/** Port only — RT002 owns backend invocation; the contract owns identity/provenance/currentness. */
+export interface BuildBackendResultPort {
+  execute(request: BuildRequest, capability: BuildBackendCapability): unknown;
+}
+
+// ---------------------------------------------------------------------------
+// RuntimeRevisionRecord (L2 §4/§5).
+// ---------------------------------------------------------------------------
+
+export const RuntimeSourceKindSchema = z.enum(["dockerfile", "prebuilt"]);
+export type RuntimeSourceKind = z.infer<typeof RuntimeSourceKindSchema>;
+
+export const RuntimeRevisionVisibilitySchema = z.enum(["tenant", "shared"]);
+export type RuntimeRevisionVisibility = z.infer<typeof RuntimeRevisionVisibilitySchema>;
+
+export const RuntimeRevisionRequirementsSchema = z
+  .object({
+    /** Explicitly declared or independently measured only — never inferred from a hash (N09). */
+    kernel_min: z.string().nullish(),
+    libc: LibcSchema.nullish(),
+  })
+  .prefault({ kernel_min: null, libc: null });
+export type RuntimeRevisionRequirements = z.infer<typeof RuntimeRevisionRequirementsSchema>;
+
+export const RuntimeRevisionRecordSchema = z.object({
+  contract_version: z.literal(RUNTIME_REVISION_CONTRACT_VERSION),
+  revision_id: IdSchema,
+  tenant: z.string().default("default"),
+  visibility: RuntimeRevisionVisibilitySchema.default("tenant"),
+  source_kind: RuntimeSourceKindSchema,
+  /** dockerfile: source/build identity. prebuilt: both absent (index resolution below). */
+  source_id: IdSchema.nullish(),
+  build_id: IdSchema.nullish(),
+  /** Prebuilt-only explicit image-index resolution (digest or tag pinned by the uploader). */
+  prebuilt_index: z.string().nullish(),
+  /** Selected platform; prebuilt resolution is explicit per platform. */
+  platform: z.string().min(1),
+  /** Repository without mutable tag (registry host:port allowed); materialization identity is repository@manifest_digest. */
+  repository: z
+    .string()
+    .min(1)
+    .refine((r) => !(r.split("/").pop() ?? "").includes(":"), {
+      message: "repository must not carry a mutable tag",
+    }),
+  /** Immutable OCI manifest digest (sha256 form); config image IDs and tags are unrepresentable here. */
+  manifest_digest: OciDigestSchema,
+  /** Config image ID is a distinct build fact, never a manifest digest (N03). */
+  config_image_id: z.string().nullish(),
+  requirements: RuntimeRevisionRequirementsSchema,
+  /** Private provenance/evidence references — never in the consumer projection. */
+  provenance_ref: z.string().nullish(),
+  evidence_ref: z.string().nullish(),
+  created_at: TimestampSchema,
+  state: z.enum(["BUILDING", "READY", "FAILED"]).default("BUILDING"),
+  /** Publication facts: complete retrievable publication + selected platform verified. */
+  publication: z
+    .object({
+      complete: z.boolean(),
+      platform_verified: z.boolean(),
+      verified_at: TimestampSchema.nullish(),
+    })
+    .prefault({ complete: false, platform_verified: false, verified_at: null }),
+  /** Current build token / input fingerprint at READY; completion re-checks them. */
+  build_token: z.string().nullish(),
+  input_fingerprint: z.string().nullish(),
+  /** Sanitized failure fact preserved on non-READY outcomes (F05). */
+  error: z.string().nullish(),
+});
+export type RuntimeRevisionRecord = z.infer<typeof RuntimeRevisionRecordSchema>;
+
+// ---------------------------------------------------------------------------
+// READY / currentness / immutability predicates (F01/F02/F03).
+// ---------------------------------------------------------------------------
+
+/** Build success plus push timeout / incomplete / unverified publication is a
+ *  FAILED/ambiguous-publication fact — never READY (F01). */
+export function isAmbiguousPublication(
+  record: Pick<RuntimeRevisionRecord, "state" | "publication">,
+): boolean {
+  return record.state !== "FAILED" && (!record.publication.complete || !record.publication.platform_verified);
+}
+
+export function isPublicationReady(
+  record: Pick<RuntimeRevisionRecord, "state" | "publication">,
+): boolean {
+  return (
+    record.state !== "FAILED" &&
+    record.publication.complete &&
+    record.publication.platform_verified
+  );
+}
+
+/** Completion attempt must carry the current build token, immutable input
+ *  fingerprint and tenant; a stale/wrong value cannot publish (F02). */
+export function isBuildCurrentnessValid(
+  record: Pick<RuntimeRevisionRecord, "tenant" | "build_token" | "input_fingerprint">,
+  attempt: { build_token: string; input_fingerprint: string; tenant: string },
+): boolean {
+  return (
+    record.build_token != null &&
+    record.input_fingerprint != null &&
+    attempt.build_token === record.build_token &&
+    attempt.input_fingerprint === record.input_fingerprint &&
+    attempt.tenant === record.tenant
+  );
+}
+
+/** READY implies successful build + complete retrievable publication with
+ *  selected-platform verification + current token/input/tenant. */
+export function isRuntimeRevisionReady(
+  record: Pick<
+    RuntimeRevisionRecord,
+    "state" | "publication" | "tenant" | "build_token" | "input_fingerprint"
+  >,
+  attempt: { build_token: string; input_fingerprint: string; tenant: string },
+): boolean {
+  return isPublicationReady(record) && isBuildCurrentnessValid(record, attempt);
+}
+
+/** A READY record's repository / manifest digest / platform can never mutate (F03). */
+export function isReadyMutationAllowed(
+  current: Pick<RuntimeRevisionRecord, "state" | "repository" | "manifest_digest" | "platform">,
+  next: Pick<RuntimeRevisionRecord, "repository" | "manifest_digest" | "platform">,
+): boolean {
+  if (current.state !== "READY") return true;
+  return (
+    next.repository === current.repository &&
+    next.manifest_digest === current.manifest_digest &&
+    next.platform === current.platform
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Consumer reference + consumer-neutral legacy projection (P04/P05/N06).
+// ---------------------------------------------------------------------------
+
+export const RuntimeConsumerKindSchema = z.enum(["job", "environment"]);
+export type RuntimeConsumerKind = z.infer<typeof RuntimeConsumerKindSchema>;
+
+export const RuntimeConsumerReferenceSchema = z.object({
+  tenant: z.string().default("default"),
+  revision_id: IdSchema,
+  consumer_kind: RuntimeConsumerKindSchema,
+  consumer_id: IdSchema,
+});
+export type RuntimeConsumerReference = z.infer<typeof RuntimeConsumerReferenceSchema>;
+
+/** Every-object tenant authorization: a tenant sees only its own revisions
+ *  unless the revision is explicitly shared. */
+export function canConsumeRuntimeRevision(
+  record: Pick<RuntimeRevisionRecord, "tenant" | "visibility">,
+  requester_tenant: string,
+): boolean {
+  return record.tenant === requester_tenant || record.visibility === "shared";
+}
+
+/** Pure platform "linux/amd64" → Arch mapping (explicit, never inferred from a hash). */
+export function archFromPlatform(platform: string): z.infer<typeof ArchSchema> | undefined {
+  const arch = platform.split("/")[1];
+  if (arch === "amd64" || arch === "x86_64") return "x86_64";
+  if (arch === "arm64" || arch === "aarch64") return "arm64";
+  return undefined;
+}
+
+/**
+ * Consumer-neutral projection: ONE function serves Job and Environment
+ * consumers. Returns undefined for a non-authorized tenant; the projected
+ * value parses under the legacy RuntimeRefSchema unchanged and carries no
+ * private evidence/provenance fields.
+ */
+export function projectRuntimeRevision(
+  record: Pick<RuntimeRevisionRecord, "tenant" | "visibility" | "repository" | "manifest_digest">,
+  requester_tenant: string,
+): RuntimeRef | undefined {
+  if (!canConsumeRuntimeRevision(record, requester_tenant)) return undefined;
+  return RuntimeRefSchema.parse({ image: record.repository, digest: record.manifest_digest });
+}
+
+/** Full legacy description projection (where a caller needs RuntimeRevision):
+ *  same tenant authorization, unchanged legacy schema parse. */
+export function projectRuntimeRevisionDescription(
+  record: Pick<
+    RuntimeRevisionRecord,
+    "tenant" | "visibility" | "revision_id" | "repository" | "manifest_digest" | "platform" | "requirements" | "created_at"
+  >,
+  requester_tenant: string,
+): RuntimeRevision | undefined {
+  if (!canConsumeRuntimeRevision(record, requester_tenant)) return undefined;
+  return RuntimeRevisionSchema.parse({
+    name: record.revision_id,
+    digest: record.manifest_digest,
+    image: record.repository,
+    arch: archFromPlatform(record.platform) ?? "x86_64",
+    libc: record.requirements.libc ?? "glibc",
+    requirements: { kernel_min: record.requirements.kernel_min ?? null, kvm: false },
+    size_bytes: null,
+    description: "",
+    registered_at: record.created_at,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Retention (F04): uncertainty means retain — no destructive GC here.
+// ---------------------------------------------------------------------------
+
+/** Purge is eligible only with PROVEN zero consumer references; unknown
+ *  reference state (undefined) retains. Registry GC behavior belongs to
+ *  RT003/storage owners. */
+export function isRuntimeRevisionPurgeEligible(
+  references: readonly RuntimeConsumerReference[] | undefined,
+): boolean {
+  return references != null && references.length === 0;
+}
