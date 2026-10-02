@@ -702,3 +702,137 @@ describe.skipIf(!REAL)("NET001 REAL tuple (WSL Ubuntu root, docker+nft)", () => 
     expect(ps.stdout.trim()).toBe("");
   }, 240_000);
 });
+
+// ---------------------------------------------------------------------------
+// R1 AC4: stale owner object cannot affect a same-name successor
+// ---------------------------------------------------------------------------
+
+describe.skipIf(!REAL)("NET001 R1 real tuple exact-owner isolation", () => {
+  function noEgressIntent(seq: number): GateIntent {
+    return {
+      topology: { seq, resolverIps: [], proxyEndpoints: [], internalCidrs: [], metadataEndpoints: [] },
+      enforcer: { enforcerId: "ecf-enf-r1-owner", enforcerRevision: "net001-r1-b3", heartbeatTimeoutMs: 3000 },
+    };
+  }
+
+  function noEgressAdapter(): OciGatedRuntime {
+    return new OciGatedRuntime({
+      executor: EXEC,
+      holderImage: HOLDER_IMAGE,
+      gateRuntimeFactory: () => new GateRuntime({ executor: EXEC }),
+      warn: () => {},
+    });
+  }
+
+  async function waitForWorkload(prepared: OciGatedPrepared, timeoutMs = 10_000): Promise<string> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const id = prepared.workloadContainerId;
+      if (id !== null) {
+        const live = await dockerJson(["inspect", id]);
+        if (live !== null && (live.State as { Running?: boolean } | undefined)?.Running === true) return id;
+      }
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error("successor workload did not become running by immutable ID");
+  }
+
+  it("NET001-R1-AC4 old teardown replay leaves different-epoch successor holder/workload running by ID+labels", async () => {
+    for (const bin of ["docker", "nft", "nsenter", "ip", "readlink"]) {
+      if (!(await which(bin))) throw new Error(`tuple host missing ${bin}`);
+    }
+    const pull = await EXEC.exec(["docker", "pull", BUSYBOX_REF], { timeoutMs: 300_000 });
+    if (pull.code !== 0) throw new Error(`docker pull ${BUSYBOX_REF} failed: ${pull.stderr.slice(0, 300)}`);
+
+    const jobId = `${RUN}-r1ac4`;
+    const adapter = noEgressAdapter();
+    let oldPrepared: OciGatedPrepared | null = null;
+    let newPrepared: OciGatedPrepared | null = null;
+    let newLaunch: Promise<import("../src/runtime.ts").RunResult> | null = null;
+    const abort = new AbortController();
+
+    try {
+      const oldSeq = nextSeq();
+      oldPrepared = await adapter.prepare({
+        identity: { jobId, leaseId: "lease-old", epoch: 1 },
+        owner: jobOwner(jobId, "lease-old", 1),
+        spec: { egress_class: "none", allowlist: [], budget_action: "deny" },
+        intent: noEgressIntent(oldSeq),
+        resolution: resolutionForJob(jobId, "lease-old", 1),
+        workspace: os.tmpdir(),
+      });
+      const oldRun = await adapter.launch(oldPrepared, {
+        command: ["true"], env: {}, timeoutSeconds: 30, onStdout: () => {}, onStderr: () => {},
+      });
+      expect(oldRun.exitCode).toBe(0);
+      const oldHolderId = oldPrepared.target.holderContainerId;
+      const oldWorkloadId = oldPrepared.workloadContainerId;
+      expect(oldWorkloadId).not.toBeNull();
+
+      const oldTd = await adapter.teardown(oldPrepared, "old generation complete");
+      expect(oldTd.verified).toBe(true);
+      expect(await dockerJson(["inspect", oldHolderId])).toBeNull();
+      expect(await dockerJson(["inspect", oldWorkloadId!])).toBeNull();
+
+      const newSeq = nextSeq();
+      newPrepared = await adapter.prepare({
+        identity: { jobId, leaseId: "lease-new", epoch: 2 },
+        owner: jobOwner(jobId, "lease-new", 2),
+        spec: { egress_class: "none", allowlist: [], budget_action: "deny" },
+        intent: noEgressIntent(newSeq),
+        resolution: resolutionForJob(jobId, "lease-new", 2),
+        workspace: os.tmpdir(),
+      });
+      newLaunch = adapter.launch(newPrepared, {
+        command: ["sleep", "30"],
+        env: {},
+        timeoutSeconds: 60,
+        abortSignal: abort.signal,
+        onStdout: () => {},
+        onStderr: () => {},
+      });
+      const newWorkloadId = await waitForWorkload(newPrepared);
+      const newHolderId = newPrepared.target.holderContainerId;
+
+      const beforeHolder = await dockerJson(["inspect", newHolderId]);
+      const beforeWorkload = await dockerJson(["inspect", newWorkloadId]);
+      expect(beforeHolder?.Id).toBe(newHolderId);
+      expect(beforeWorkload?.Id).toBe(newWorkloadId);
+      const holderLabels = ((beforeHolder?.Config as { Labels?: Record<string, string> } | undefined)?.Labels ?? {});
+      const workloadLabels = ((beforeWorkload?.Config as { Labels?: Record<string, string> } | undefined)?.Labels ?? {});
+      expect(holderLabels["ecf.net001.lease-id"]).toBe("lease-new");
+      expect(holderLabels["ecf.net001.epoch"]).toBe("2");
+      expect(workloadLabels["ecf.net001.lease-id"]).toBe("lease-new");
+      expect(workloadLabels["ecf.net001.epoch"]).toBe("2");
+
+      // A fresh adapter has no WeakMap teardown cache. Replaying the OLD
+      // prepared object therefore exercises the immutable old IDs directly;
+      // those IDs are absent and must never alias the successor's same names.
+      const staleReplay = noEgressAdapter();
+      const replayTd = await staleReplay.teardown(oldPrepared, "late stale teardown replay");
+      expect(replayTd.verified).toBe(true);
+
+      const afterHolder = await dockerJson(["inspect", newHolderId]);
+      const afterWorkload = await dockerJson(["inspect", newWorkloadId]);
+      expect(afterHolder?.Id).toBe(newHolderId);
+      expect(afterWorkload?.Id).toBe(newWorkloadId);
+      expect((afterHolder?.State as { Running?: boolean } | undefined)?.Running).toBe(true);
+      expect((afterWorkload?.State as { Running?: boolean } | undefined)?.Running).toBe(true);
+      expect(((afterHolder?.Config as { Labels?: Record<string, string> } | undefined)?.Labels ?? {})["ecf.net001.epoch"]).toBe("2");
+      expect(((afterWorkload?.Config as { Labels?: Record<string, string> } | undefined)?.Labels ?? {})["ecf.net001.epoch"]).toBe("2");
+
+      abort.abort();
+      const newResult = await newLaunch;
+      expect(newResult.aborted).toBe(true);
+      const newTd = await adapter.teardown(newPrepared, "successor cleanup");
+      expect(newTd.verified).toBe(true);
+      expect(await dockerJson(["inspect", newHolderId])).toBeNull();
+      expect(await dockerJson(["inspect", newWorkloadId])).toBeNull();
+    } finally {
+      abort.abort();
+      if (newLaunch !== null) await Promise.race([newLaunch.catch(() => undefined), new Promise((r) => setTimeout(r, 20_000))]);
+      if (newPrepared !== null) await adapter.teardown(newPrepared, "r1 tuple finally").catch(() => undefined);
+      if (oldPrepared !== null) await adapter.teardown(oldPrepared, "r1 tuple finally").catch(() => undefined);
+    }
+  }, 240_000);
+});
