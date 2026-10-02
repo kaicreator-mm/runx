@@ -1,0 +1,19 @@
+host: MINGW64_NT-10.0-26200 3.6.10-710e5275.x86_64
+os: Windows 11 Pro 10.0.26200
+node: v26.8.1
+pnpm: 10.15.1
+git: git version 2.55.0.windows.5
+core.autocrlf: true
+tested_sha (C): fe6e2aa3f5b932eb8c521426f437cc90c90d05d1
+tree (C): ab70f767d00bbd3ba650349017777c22b91ee6fc
+branch: task/v0.4-CHK001-checkpoint-contract
+date: 2026-10-02T13:23:22Z
+dispatch: v0.4-CHK001-V1
+run_id: run-20261002-01
+gates (all on exact C in clean worktree):
+  01 pnpm install --frozen-lockfile -> exit=0
+  02 pnpm --filter @ecf/contracts typecheck -> exit=0
+  03 pnpm exec vitest run --project @ecf/contracts -> exit=0 (Test Files 4 passed (4); Tests 158 passed (158))
+  04 pnpm typecheck -> exit=0 (all workspace packages)
+  05 pnpm test -> exit=0 (Test Files 84 passed (84); Tests 1153 passed (1153))
+note: known EOL-only working-copy rewrite of packages/network/test/__snapshots__/gateway-config.test.ts.snap (core.autocrlf=true) restored via git checkout before commit; no product source or test edits.
