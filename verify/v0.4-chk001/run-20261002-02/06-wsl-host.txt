@@ -1,0 +1,9 @@
+host_uname: Linux Nilar 6.18.40.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Fri Jul 31 22:12:15 UTC 2026 x86_64 GNU/Linux
+os_release: Ubuntu 26.04.1 LTS
+checkout_fs: ext4
+node: v24.21.0 (/usr/local/bin/node)
+pnpm: 10.15.1 (/usr/local/bin/pnpm)
+git: git version 2.53.0
+head: 89efcb661f920c10034f1114042ba6175c3af6f8
+head_tree: e4fc1e03d96116c481049f6dd731668945d0a10e
+porcelain_lines: 0
