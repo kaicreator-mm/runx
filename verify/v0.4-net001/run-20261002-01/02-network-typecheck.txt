@@ -1,0 +1,8 @@
+command: pnpm --filter @ecf/network typecheck
+started: 2026-10-02T14:42:02Z
+
+> @ecf/network@0.1.0 typecheck C:\Dev\Worktrees\runx-net001\packages\network
+> tsc --noEmit -p tsconfig.json
+
+exit_code: 0
+finished: 2026-10-02T14:42:13Z

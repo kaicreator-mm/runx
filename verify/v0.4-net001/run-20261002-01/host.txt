@@ -1,0 +1,17 @@
+host: MINGW64_NT-10.0-26200 3.6.10-710e5275.x86_64
+os: Windows 11 Pro 10.0.26200
+node: v26.8.1
+pnpm: 10.15.1
+git: git version 2.55.0.windows.5
+core.autocrlf: true
+tested_sha (C): ad3a9b68a1ae32822b837463522e1e92dbcb7a99
+tree (C): 39cda2794f3a7d6694628983607ef2828d9fa8a4
+branch: task/v0.4-NET001-gated-oci-runtime
+date: 2026-10-02T14:40:00Z
+dispatch: v0.4-NET001-V1 (NET001 stage 1 validation, operator other:local-validator-01)
+
+wsl_host: Linux Nilar 6.18.40.1-microsoft-standard-WSL2 x86_64 (WSL Ubuntu, home on ext4 /dev/sdd)
+wsl_node: v24.21.0 (/usr/local/bin/node)
+wsl_pnpm: 10.15.1
+wsl_checkout: ~/runx-net001-val clean at ad3a9b68a1ae32822b837463522e1e92dbcb7a99 (detached)
+wsl_note: real-tuple files env-gated/skipped in stage 1 (oci-gated-runtime.real-tuple.test.ts: 14 skipped); stage 2 = v0.4-NET001-V2

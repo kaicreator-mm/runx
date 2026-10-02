@@ -1,0 +1,8 @@
+command: pnpm --filter @ecf/node-agent typecheck
+started: 2026-10-02T14:42:25Z
+
+> @ecf/node-agent@0.1.0 typecheck C:\Dev\Worktrees\runx-net001\packages\node-agent
+> tsc --noEmit -p tsconfig.json
+
+exit_code: 0
+finished: 2026-10-02T14:42:32Z
