@@ -16,7 +16,7 @@
 | Build request | `BuildRequestSchema` | request_id, source, public target/args, platform, secret refs |
 | Request admission | `admitBuildRequest(capability, request)` | unsupported platform rejected; secret refs without capability fail closed |
 | Input fingerprint | `buildInputFingerprint(input)` | conservative full-context identity; sorted-key stable stringify; never parses .dockerignore |
-| Build operation | `BuildOperationSchema` / `BuildOperationPhaseSchema` | build_id, source_id, request_id, fingerprint, normalized target/args/platform, backend/frontend identity, operation_token, phase (`BUILDING`/`PUSHING`/`PUBLISHED`/`FAILED`/`PUBLICATION_AMBIGUOUS` — the last two are terminal failure facts), private log/evidence refs, typed result/sanitized error; phase `FAILED` ⇒ `result` null + sanitized error required, phase `PUBLICATION_AMBIGUOUS` ⇒ no complete+verified result descriptor + sanitized error required (superRefine-enforced, R5b) |
+| Build operation | `BuildOperationSchema` / `BuildOperationPhaseSchema` | build_id, source_id, request_id, fingerprint, normalized target/args/platform, backend/frontend identity, operation_token, phase (`BUILDING`/`PUSHING`/`PUBLISHED`/`FAILED`/`PUBLICATION_AMBIGUOUS` — the last two are terminal failure facts), private log/evidence refs, typed result/sanitized error; phase `FAILED` ⇒ literal `result: null` (omitted/undefined rejected, R5c) + sanitized error required, phase `PUBLICATION_AMBIGUOUS` ⇒ no complete+verified result descriptor + sanitized error required (superRefine-enforced, R5b) |
 | Operation result | `BuildOperationResultSchema` (strict) | success-shaped descriptor: manifest_digest + manifest_media_type + publication {complete, platform_verified}; usable on success phases only |
 | Digest kinds | `ManifestDigestSchema` / `ConfigImageIdSchema` / `ManifestMediaTypeSchema` | two mutually non-assignable branded digest kinds; media type enum = OCI/Docker manifest/index types only (config media types rejected) |
 | Backend port | `BuildBackendResultPort` | interface only — RT002 invokes the backend; contract owns identity/provenance/currentness |
@@ -81,7 +81,7 @@
 | F02 | stale token / changed fingerprint / wrong tenant cannot publish |
 | F03 | READY record's repository/digest/platform immutable |
 | F04 | existing or unknown references forbid purge |
-| F05 | failed/ambiguous facts preserved without fabrication, schema-enforced (R5/R5b): FAILED record with repository/digest/media type/provenance or complete/verified publication ⇒ rejected; sanitized failure `evidence_ref` allowed; BuildOperation `FAILED` with any result or without error ⇒ rejected; `PUBLICATION_AMBIGUOUS` with complete+verified result descriptor or without error ⇒ rejected; truthful failure fixtures (sanitized error, `result: null`) remain valid |
+| F05 | failed/ambiguous facts preserved without fabrication, schema-enforced (R5/R5b): FAILED record with repository/digest/media type/provenance or complete/verified publication ⇒ rejected; sanitized failure `evidence_ref` allowed; BuildOperation `FAILED` with a result descriptor, an omitted/undefined `result` (R5c), or without error ⇒ rejected; `PUBLICATION_AMBIGUOUS` with complete+verified result descriptor or without error ⇒ rejected (omitted `result` unchanged/allowed); truthful failure fixtures (sanitized error, `result: null`) remain valid |
 
 ## 5. Owner attribution
 

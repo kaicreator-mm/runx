@@ -263,8 +263,14 @@ export const BuildOperationSchema = z
     // Terminal failure invariants (R5b): failure phases carry no
     // success-shaped facts and always carry a sanitized error/observation.
     if (op.phase === "FAILED") {
-      if (op.result != null) {
-        ctx.addIssue({ code: "custom", message: "FAILED operation must not carry a result", path: ["result"] });
+      // R5c: literal `result: null` is required — an omitted/undefined
+      // result is rejected just like a success-shaped descriptor.
+      if (op.result !== null) {
+        ctx.addIssue({
+          code: "custom",
+          message: "FAILED operation requires literal result: null (omitted/undefined or a result descriptor is rejected)",
+          path: ["result"],
+        });
       }
       if (op.error == null || op.error.trim() === "") {
         ctx.addIssue({ code: "custom", message: "FAILED operation requires a sanitized error", path: ["error"] });

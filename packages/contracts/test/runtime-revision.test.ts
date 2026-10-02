@@ -756,4 +756,40 @@ describe("RT001-F05 failed/ambiguous build facts preserved", () => {
     const published = BuildOperationSchema.parse({ ...base, phase: "PUBLISHED", result: successResult });
     expect(published.result?.publication.complete).toBe(true);
   });
+
+  it("FAILED BuildOperation requires literal result: null — omitted result is rejected (R5c)", () => {
+    const base = {
+      build_id: "build-f4",
+      source_id: "src-f4",
+      request_id: "req-f4",
+      input_fingerprint: fingerprintFor(),
+      target: "prod",
+      args: { A: "1" },
+      platform: "linux/amd64",
+      backend_id: "buildkit",
+      backend_version: "1.0.0",
+      frontend: "dockerfile.v1",
+      operation_token: "token-f4",
+    };
+    // sanitized error present but result omitted (undefined) ⇒ rejected
+    expect(() =>
+      BuildOperationSchema.parse({ ...base, phase: "FAILED", error: "build failed: exit code 1" }),
+    ).toThrow(/result/);
+    // literal null remains the truthful terminal-failure shape
+    const failed = BuildOperationSchema.parse({
+      ...base,
+      phase: "FAILED",
+      error: "build failed: exit code 1",
+      result: null,
+    });
+    expect(failed.result).toBeNull();
+    // PUBLICATION_AMBIGUOUS behavior is unchanged: an omitted result stays acceptable there
+    const ambiguous = BuildOperationSchema.parse({
+      ...base,
+      build_id: "build-f5",
+      phase: "PUBLICATION_AMBIGUOUS",
+      error: "push timeout after build success; publication unverified",
+    });
+    expect(ambiguous.result ?? null).toBeNull();
+  });
 });
