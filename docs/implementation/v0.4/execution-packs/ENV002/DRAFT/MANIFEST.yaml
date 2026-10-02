@@ -8,11 +8,13 @@ task_id: ENV002
 repository: kaicreator-mm/runx
 version: v0.4.0
 parent_issue: "#122"
-
 draft_only: true
 draft_dispatch: v0.4-ENV002-P1
 draft_origin_base_sha: dbbf0dfad67c70d18b496fc8bd2ed806ea1d5c4a
 draft_origin_base_tree: 17cb7de391323eb9ffbbfbdfab7e349509ac1d26
+schema_conformance_at_generation: INTENTIONALLY_UNBOUND_PLACEHOLDERS
+pack_state_at_generation: DRAFT_WAITING_DEPENDENCIES
+
 base_sha: "<BIND_AT_DEPS_MERGE>"
 base_tree: "<BIND_AT_DEPS_MERGE>"
 integration_target: version/v0.4.0
@@ -47,7 +49,7 @@ dependency_completion:
 
 s1_serialization:
   slot: S1
-  exact_shared_files_at_draft_base:
+  observed_shared_files_at_origin:
     - packages/control-plane/src/store/schema.ts
     - packages/control-plane/src/store/sqlite.ts
   concern_order: [RT003, ALLOC001, ENV002, CHK002]
@@ -168,6 +170,3 @@ validation_profile:
   linux_tuple: WSL Ubuntu per docs/implementation/v0.4/DISPATCH-PROTOCOL-v0.4.md §3b and #110 routing
   evidence_rule: code commit C first; validator may add only verify/v0.4-env002/** as evidence commit E
   real_cloud_claim: NOT_REQUIRED_AND_NOT_AUTHORIZED
-
-schema_conformance_at_draft: INTENTIONALLY_UNBOUND_PLACEHOLDERS
-pack_state_at_generation: DRAFT_WAITING_DEPENDENCIES
