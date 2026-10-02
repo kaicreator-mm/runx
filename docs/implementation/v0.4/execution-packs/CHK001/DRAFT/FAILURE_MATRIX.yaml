@@ -1,0 +1,115 @@
+task: CHK001
+state: DRAFT_UNBOUND
+exact_base: "<BIND_AT_ENV001_MERGE>"
+preparation_base: 3a1250e65aa8ef8ee1150c105306ffece7517c0e
+source: >-
+  W0-R1 §CHK001 Failure handling + Tests failure oracle + common execution rules.
+  No explicit upstream kernel/oracle IDs exist in this frozen section; no normative IDs are invented here.
+upstream_kernel_ids: []
+upstream_oracle_ids: []
+
+failure_cases:
+  - case: manifest member is absolute, traverses parents, duplicates another canonical path, or writes below a symlink ancestor
+    expected: typed complete-manifest rejection; no successful canonical identity/checkpoint descriptor may be produced
+    task_pack_mapping: Negative safe-layout group
+  - case: manifest contains socket, device, FIFO, or another unsupported special entry
+    expected: actionable complete-operation failure; never silent omission or truncated success
+    task_pack_mapping: Negative special-entry + Failure handling
+  - case: configured file/count/total-byte quota is exceeded
+    expected: complete operation rejected; no partial successful checkpoint representation
+    task_pack_mapping: Negative quotas + Contract bounded workspace
+  - case: unsupported workspace contract version
+    expected: incompatible descriptor/manifest rejection; no restore/install/current success
+    task_pack_mapping: Negative version
+  - case: descriptor tenant or Environment membership mismatches current authority
+    expected: typed incompatible/membership rejection; no current pointer advance and no install authorization
+    task_pack_mapping: Negative wrong tenant/env
+  - case: checkpoint revision is stale, regressing, or not the pinned expected current reference
+    expected: reject publication/restore currentness; published revision never regresses; gaps above current remain allowed
+    task_pack_mapping: Negative wrong revision + Failure oracle revision never regresses
+  - case: RuntimeRevision identity/platform compatibility mismatches
+    expected: restore compatibility rejection before install; CHK001 never repairs/substitutes runtime identity
+    task_pack_mapping: Negative wrong platform/revision; consume RT001
+  - case: archive hash, manifest hash, or observed size mismatches descriptor
+    expected: corrupt/incomplete backing rejection; no current pointer and no install authorization
+    task_pack_mapping: Negative corrupt archive/manifest/size
+  - case: upload/put fails or remains partial
+    expected: prior current checkpoint C1 remains current; allocation is retained; no release effect authorized
+    task_pack_mapping: Failure oracle C1 stays current on failed upload
+  - case: durable object exists but crash occurs before metadata pointer transaction
+    expected: object is non-authoritative orphan candidate; prior pointer remains current; object presence alone never implies currentness
+    task_pack_mapping: Failure oracle crash-before-pointer
+  - case: completion carries stale env/generation/owner/op/state_version fence
+    expected: publication CAS predicate rejects; prior current retained; stale completion may not revive authority
+    task_pack_mapping: Failure oracle stale CAS
+  - case: response is lost after durable operation/checkpoint commit
+    expected: same request/idempotency key observes same durable operation/result; no implicit second capture
+    task_pack_mapping: Failure oracle response-loss same-key
+  - case: backing is not positively complete/durable with verified bytes-size-hash
+    expected: no current pointer may be published; backing availability failure is BLOCKED or typed operation failure, never durability PASS
+    task_pack_mapping: Failure oracle no pointer before durable complete backing + Failure handling
+  - case: restore staging is incomplete, corrupt, unsafe, or fails manifest recheck
+    expected: private staging only; no same-filesystem install; no Environment READY; preserve durable current checkpoint
+    task_pack_mapping: Failure oracle partial restore cannot install/READY
+  - case: current checkpoint reference is absent
+    expected: distinct absent-current failure; do not conflate with missing/corrupt/wrong descriptor
+    task_pack_mapping: Contract restore distinct failures
+  - case: referenced descriptor/backing is missing
+    expected: distinct missing-artifact failure; no install/READY and no deletion of prior current authority
+    task_pack_mapping: Contract restore distinct failures
+  - case: source-seeding fixture attempts outside-root representation or hook/ENTRYPOINT execution semantics
+    expected: fail closed; source seeding shares safe layout rules and never grants hooks/ENTRYPOINT execution
+    task_pack_mapping: Contract source seeding boundary
+  - case: persisted descriptor attempts to carry signed URL or transient credentialed transport identity
+    expected: schema/validator rejection or omission from durable identity; signed URLs remain transient authorized transport only
+    task_pack_mapping: Contract descriptor boundary
+  - case: Builder requires tar/PAX codec, object adapter/upload, SQLite migration/transaction, filesystem extraction/install, Save service, runtime/provider/network effect code
+    expected: TASK_PACK_DEFECT or scope violation; stop and route to Controller, never implement in CHK001
+    task_pack_mapping: Implementation boundary + Forbidden scope
+  - case: Builder requires edit to RT001 or ENV001 contract to make CHK001 pass
+    expected: TASK_PACK_DEFECT / ARCHITECTURE_CONTRADICTION; stop and route, never redeclare or patch predecessor authority
+    task_pack_mapping: Dependencies + consume authority
+  - case: new package or dependency appears necessary
+    expected: stop; package manifests/lockfile are outside CHK001 allowed write set
+    task_pack_mapping: Common shared-file/package boundary
+  - case: live integration drifts into material_paths after binding
+    expected: PACK_STALE_MATERIAL unless Controller records an explicit impact/rebind decision; no silent base_sha rewrite
+    task_pack_mapping: ADS Execution Pack staleness
+  - case: any BIND_AT_ENV001_MERGE placeholder remains at Builder claim
+    expected: PACK_INVALID; do not claim or execute the draft
+    task_pack_mapping: ADS exact-base binding
+  - case: required repo gate cannot run after execution begins
+    expected: BLOCKED with exact command/exit/raw output and host identity; static/pure evidence is never substituted as a full gate PASS
+    task_pack_mapping: Common failure routing
+
+publication_negative_oracle:
+  - statement: failed/partial upload cannot advance current pointer
+  - statement: crash before pointer commit cannot infer currentness from object presence
+  - statement: stale CAS/currentness facts cannot mutate current pointer
+  - statement: published revision cannot regress
+  - statement: current pointer requires positively verified durable complete backing
+
+restore_negative_oracle:
+  - statement: wrong tenant/env/runtime/platform/workspace version/integrity cannot authorize install
+  - statement: unsafe/partial staging cannot install
+  - statement: CHK001 restore predicates never grant Environment READY
+  - statement: restore failure preserves the durable current checkpoint
+
+fidelity_negative_oracle:
+  - statement: unsupported special entries reject the whole operation
+  - statement: absolute/traversal/duplicate/link-ancestor paths reject the manifest
+  - statement: outside-root/rootfs/process/memory/foreign-mount state is excluded, not silently represented
+  - statement: UID/GID/ACL/xattr/timestamp/hard-link identity is excluded from promised fidelity
+
+defect_routing:
+  implementation_defect: same task branch repair, new exact HEAD, rerun all required gates; prior review does not transfer
+  environment_inability: BLOCKED with command/exit/raw evidence; never PASS and never semantic redesign
+  authority_contradiction: TASK_PACK_DEFECT / ARCHITECTURE_CONTRADICTION / EXECUTION_PACK_INVALID -> stop affected path and route to Controller (#110 with #114 copy)
+  dependency_not_complete: WAITING_DEPENDENCY; no Builder dispatch until ENV001 accepted/merged identity is bound
+
+non_claims:
+  - no claim of real PAX/tar fidelity from CHK001 pure fixtures
+  - no claim of Linux filesystem/symlink/mode behavior from CHK001 pure fixtures
+  - no claim of object-store durability or power-loss safety from CHK001
+  - no claim of SQLite transaction/migration behavior from CHK001
+  - no claim of actual staged extraction/replacement or Environment READY from CHK001
