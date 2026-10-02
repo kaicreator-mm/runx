@@ -19,3 +19,4 @@ export * from "./catalog.ts";
 export * from "./pool.ts";
 export * from "./agent.ts";
 export * from "./engine.ts";
+export * from "./runtime-revision.ts";

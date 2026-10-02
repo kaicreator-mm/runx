@@ -1,0 +1,11 @@
+host: MINGW64_NT-10.0-26200 3.6.10-710e5275.x86_64
+os: Windows 11 Pro 10.0.26200
+node: v26.8.1
+pnpm: 10.15.1
+git: git version 2.55.0.windows.5
+core.autocrlf: true
+tested_sha (C): 842ee473b9e166dfc06b5e415f0a68271bb37d30
+tree (C): c1aca35c820b3f42a8b40b62e6812ed1c28a0539
+branch: task/v0.4-RT001-runtime-revision-contract
+date: 2026-10-02T11:00:00Z
+dispatch: v0.4-RT001-B5 repair round 3 (R5c)
