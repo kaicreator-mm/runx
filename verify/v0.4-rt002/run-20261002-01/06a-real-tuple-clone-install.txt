@@ -1,0 +1,11 @@
+=== clone + checkout ===
+HEAD: 3b1e05d9d380ff2a7b28b8ac5fb9f4645dcf11a5
+tree: 4f9624ffe5cfabd041d25f06922f9412f7e8051e
+=== pnpm install ===
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+Done in 1.9s using pnpm v10.15.1
+=== node/pnpm ===
+v22.23.2
+10.15.1

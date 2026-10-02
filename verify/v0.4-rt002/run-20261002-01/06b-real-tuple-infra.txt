@@ -1,0 +1,64 @@
+=== registry ===
+c5c1aa57d24511356345de624e850700bc25aa05a0dfe842918ca85562e74966
+{} <- registry API OK
+=== buildkitd.toml ===
+[registry."127.0.0.1:5000"]
+  http = true
+=== builder create ===
+#1 [internal] booting buildkit
+#1 pulling image moby/buildkit:buildx-stable-1
+#1 pulling image moby/buildkit:buildx-stable-1 125.9s done
+#1 creating container buildx_buildkit_runx-rt002-builder0
+#1 creating container buildx_buildkit_runx-rt002-builder0 1.6s done
+#1 DONE 127.5s
+runx-rt002-builder
+=== builder inspect ===
+Name:          runx-rt002-builder
+Driver:        docker-container
+Last Activity: 2026-10-02 13:03:33 +0000 UTC
+
+Nodes:
+Name:                  runx-rt002-builder0
+Endpoint:              unix:///var/run/docker.sock
+Driver Options:        network="host"
+Status:                running
+BuildKit daemon flags: --allow-insecure-entitlement=network.host
+BuildKit version:      v0.33.1
+Platforms:             linux/amd64, linux/amd64/v2, linux/amd64/v3, linux/amd64/v4, linux/arm64, linux/riscv64, linux/ppc64le, linux/s390x, linux/386, linux/arm/v7, linux/arm/v6
+Labels:
+ org.mobyproject.buildkit.worker.executor:         oci
+ org.mobyproject.buildkit.worker.hostname:         Nilar
+ org.mobyproject.buildkit.worker.network:          host
+ org.mobyproject.buildkit.worker.oci.process-mode: sandbox
+ org.mobyproject.buildkit.worker.selinux.enabled:  false
+ org.mobyproject.buildkit.worker.snapshotter:      overlayfs
+GC Policy rule#0:
+ All:            false
+ Filters:        type==source.local type==exec.cachemount type==source.git.checkout
+ Keep Duration:  48h0m0s
+ Max Used Space: 488.3MiB
+GC Policy rule#1:
+ All:            false
+ Keep Duration:  1440h0m0s
+ Reserved Space: 6.519GiB
+ Max Used Space: 46.57GiB
+ Min Free Space: 12.11GiB
+GC Policy rule#2:
+ All:            false
+ Reserved Space: 6.519GiB
+ Max Used Space: 46.57GiB
+ Min Free Space: 12.11GiB
+GC Policy rule#3:
+ All:            true
+ Reserved Space: 6.519GiB
+ Max Used Space: 46.57GiB
+ Min Free Space: 12.11GiB
+File#buildkitd.toml:
+ > 
+ > [registry]
+ > 
+ >   [registry."127.0.0.1:5000"]
+ >     http = true
+ > 
+=== backend image ===
+moby/buildkit:buildx-stable-1
