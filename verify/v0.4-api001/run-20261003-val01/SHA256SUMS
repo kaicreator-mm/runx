@@ -1,0 +1,6 @@
+6d9b70ce9888b30bf89d5efd419b2c500d1a1ae0b35775ef245260d8a1a2e00a  verify/v0.4-api001/run-20261003-val01/01-pnpm-install.txt
+8b74cb9c249f8fde7a758d4d833789ae6e38c17700ddc762aed8b803601254bf  verify/v0.4-api001/run-20261003-val01/02-pkg-typecheck.txt
+ab6575734d498b2aabfef4a550774aef4985c589359057c0dee4b5ecd7ad75f9  verify/v0.4-api001/run-20261003-val01/03-pkg-vitest.txt
+b18f8d952c13faa0d50a31f044a0675a4f555a46b1c9a6cade10d665cc462aa0  verify/v0.4-api001/run-20261003-val01/04-workspace-typecheck.txt
+8c5888becdf8e7744541a89c8b3f0f48162e35e826e493d0a09d9c143eb3b9eb  verify/v0.4-api001/run-20261003-val01/05-pnpm-test.txt
+0103208bb38bff5c5e7fb258189acdeead958e37750a3196ac2d3d9a6e1b986d  verify/v0.4-api001/run-20261003-val01/host.txt
