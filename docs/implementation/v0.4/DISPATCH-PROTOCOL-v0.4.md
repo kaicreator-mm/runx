@@ -51,7 +51,7 @@ Worker prohibitions: no merge, approval or self-review; no new/superseded dispat
 
 ## 3a. Web reviewer / analyst (pointer-triggered)
 
-Trigger is pointer-only (ADS `ISSUE_FIRST_TASK_TRIGGER.md`), e.g. `完成 \`kaicreator-mm/runx\` PR #N 的当前 READY Independent Review dispatch。`. Generic discipline comes from the pinned `prompts/web-reviewer-bootstrap.md`; task facts come only from GitHub.
+Trigger is pointer-only (ADS `ISSUE_FIRST_TASK_TRIGGER.md`), e.g. `完成 `kaicreator-mm/runx` PR #N 的当前 READY Independent Review dispatch。`. Generic discipline comes from the pinned `prompts/web-reviewer-bootstrap.md`; task facts come only from GitHub.
 
 1. Locate the latest non-superseded reviewer `DISPATCH_REQUEST` on the PR (or Issue, for analysis dispatches) labelled `dispatch:reviewer-ready`; verify the PR head equals the dispatch `requested_head_sha`. A different head ⇒ result `BLOCKED` (stale dispatch), no review.
 2. Review against frozen PRD/L2, the Task Pack section and its kernels/oracles, the Execution Pack (subordinate), the full diff/write set, tests and exact-SHA evidence (bootstrap steps 1–6). Findings P0–P3 with file/line and the violated kernel/oracle ID.
@@ -65,7 +65,7 @@ Analysis dispatches follow the same steps with a free-form structured result com
 
 Per pinned CHATGPT_WEB_ROLE (Web Builder + Local Validator + Web Reviewer is a first-class combination):
 
-1. **Web Builder** — ChatGPT Web, fresh conversation, `operator_kind: chatgpt-web`, `operator_id: chatgpt-web:runx-builder`, triggered by `执行 \`kaicreator-mm/runx\` Issue #N 的当前 READY builder dispatch。`. It claims, implements on the dispatch branch strictly per the bound Execution Pack (tests → contract → core → failure handling → L3), pushes code commit C, opens the PR, and posts `IMPLEMENTATION_READY` with `sha: C`, `next_state: validation-needed` (it cannot run local gates; it must not claim gate results).
+1. **Web Builder** — ChatGPT Web, fresh conversation, `operator_kind: chatgpt-web`, `operator_id: chatgpt-web:runx-builder`, triggered by `执行 `kaicreator-mm/runx` Issue #N 的当前 READY builder dispatch。`. It claims, implements on the dispatch branch strictly per the bound Execution Pack (tests → contract → core → failure handling → L3), pushes code commit C, opens the PR, and posts `IMPLEMENTATION_READY` with `sha: C`, `next_state: validation-needed` (it cannot run local gates; it must not claim gate results).
 2. **Local Validator** — zcode CLI, `operator_id: other:local-validator-01`, `execution_profile: LOCAL_VALIDATOR`, dispatched by the Controller with `requested_head_sha: C`. It runs exactly the pack gates on C in a clean checkout, and may add ONLY an evidence commit E under `verify/v0.4-<task>/<run-id>/` (evidence binding convention). It never edits product source or tests: a failing gate is `VALIDATION_RESULT status: FAIL` with the failing command/exit/log, routed back to the Web Builder as a repair dispatch.
 3. **Web Reviewer** — a different fresh ChatGPT Web conversation (`chatgpt-web:runx-reviewer`) reviews head E (§3a). Builder and reviewer conversations must never be the same.
 
