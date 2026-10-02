@@ -1,0 +1,9 @@
+# syntax=docker/dockerfile:1
+# Sibling workload: shares the base image and both immutable RUN layers with
+# Dockerfile.app; only the final COPY layer differs. Used to measure OCI
+# layer-level dedupe / duplicate-artifact incidence across workloads.
+FROM node@sha256:43ac6c60b8f89723f746e8a92ce91abd5017e627ce1ddfe4238355d3a30b772c
+RUN node -e "let x=0x2b992dda;const b=Buffer.alloc(16777216);for(let i=0;i<b.length;i+=4){x=(x*1664525+1013904223)>>>0;b.writeUInt32LE(x,i)}require('fs').writeFileSync('/immutable-a.bin',b)"
+RUN node -e "let x=0xc0ffee11;const b=Buffer.alloc(8388608);for(let i=0;i<b.length;i+=4){x=(x*1664525+1013904223)>>>0;b.writeUInt32LE(x,i)}require('fs').writeFileSync('/immutable-b.bin',b)"
+COPY sibling.js /app/sibling.js
+CMD ["node","/app/sibling.js"]

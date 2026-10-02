@@ -1,0 +1,11 @@
+{
+  "name": "runx-l1-node-fixture",
+  "version": "1.0.0",
+  "private": true,
+  "description": "L1 measurement fixture: lockfile-pinned Node workload",
+  "dependencies": {
+    "fastify": "5.2.0",
+    "pino-pretty": "13.0.0",
+    "undici": "6.21.1"
+  }
+}

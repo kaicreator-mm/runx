@@ -1,0 +1,30 @@
+== docker system df ==
+TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE
+Images          1         0         376.4MB   376.4MB (99%)
+Containers      0         0         0B        0B
+Local Volumes   0         0         0B        0B
+Build Cache     12        0         419.5MB   43.13MB
+== buildx du ==
+ID                           RECLAIMABLE   SIZE       LAST ACCESSED
+n9pfhgqy2hh707vvbzxrftjdo*   true          4.096kB    5 seconds ago
+7m616eqg0i5s7ikk31lnwco0s*   true          8.192kB    5 seconds ago
+nrsse61mi9pfaodqhqa6fiswd*   true          8.192kB    5 seconds ago
+tb6mo1mgrkwr6spsr4gspc20j    true          12.46kB*   5 seconds ago
+tc5jbpp3dzxhxt3d0b316i6fs    true          20.93kB*   5 seconds ago
+k8oki7v6pliank7o0qb5lzdhk    true          72.94kB*   51 seconds ago
+4v7yo6yfomuksbl4kmdx6dzp1    true          9.041MB*   51 seconds ago
+o2mf3rfd82hdgx5nk63fi0ja9    true          16.79MB*   5 seconds ago
+hth1eh059rievomyhzotznui8    true          33.57MB*   5 seconds ago
+owabbll0nnv45aw8cd0y54gtv    true          43.11MB    5 seconds ago
+solktxh2ne0lyhe8cbga8ep2w    true          113.5MB*   51 seconds ago
+wriche3natbo5dlevwvv0yyjw    true          203.4MB*   51 seconds ago
+Shared:		376.4MB
+Private:	43.13MB
+Reclaimable:	419.5MB
+Total:		419.5MB
+== image sizes (bytes) ==
+runx-l1/app:1 376413825
+== buildkit dir bytes ==
+282673	/var/lib/docker/buildkit
+== overlay2 dir bytes ==
+0

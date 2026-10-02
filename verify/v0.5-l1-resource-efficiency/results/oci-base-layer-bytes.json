@@ -1,0 +1,12 @@
+{
+  "mediaType": "application/vnd.oci.image.manifest.v1+json",
+  "layer_count": 5,
+  "layer_bytes": [
+    28238443,
+    3311,
+    49837024,
+    1713017,
+    446
+  ],
+  "total_layer_bytes": 79792241
+}

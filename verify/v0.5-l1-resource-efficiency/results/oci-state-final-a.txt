@@ -1,0 +1,10 @@
+== docker system df ==
+TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE
+Images          3         0         376.4MB   6.364kB (0%)
+Containers      0         0         0B        0B
+Local Volumes   0         0         0B        0B
+Build Cache     12        0         419.5MB   43.13MB
+== image sizes (bytes) ==
+runx-l1/app:3 376413825
+runx-l1/app:warmbase 376413825
+runx-l1/app:off2 376413825

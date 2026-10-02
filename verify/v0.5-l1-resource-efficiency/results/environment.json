@@ -1,0 +1,9 @@
+{
+"captured_at_utc": "2026-10-02T19:37:14Z",
+"git_head": "f5a3909b29cbb5faf088d917f234ba2f2011fd54",
+"git_branch": "l1/v0.5-resource-efficiency-measurement",
+"host_os": "MINGW64_NT-10.0-26200 Nilar 3.6.10-710e5275.x86_64 2026-07-28 09:32 UTC x86_64 Msys",
+"docker_server": {"Platform":{"Name":"Docker Desktop 4.89.0 (238018)"},"Version":"29.7.2","ApiVersion":"1.55","MinAPIVersion":"1.40","Os":"linux","Arch":"amd64","Components":[{"Name":"Engine","Version":"29.7.2","Details":{"ApiVersion":"1.55","Arch":"amd64","BuildTime":"Wed Aug  5 18:28:36 2026","Experimental":"false","GitCommit":"6a43e3d","GoVersion":"go1.26.5","KernelVersion":"6.18.40.1-microsoft-standard-WSL2","MinAPIVersion":"1.40","Module":"github.com/moby/moby/v2","ModuleVersion":"v2.0.0+unknown","Os":"linux"}},{"Name":"containerd","Version":"v2.3.3","Details":{"GitCommit":"aad11006b869517fcd3009450b6f82da282e1a9b"}},{"Name":"runc","Version":"1.4.3","Details":{"GitCommit":"v1.4.3-0-gbb14dabe"}},{"Name":"docker-init","Version":"0.19.0","Details":{"GitCommit":"de40ad0"}}],"GitCommit":"6a43e3d","GoVersion":"go1.26.5","KernelVersion":"6.18.40.1-microsoft-standard-WSL2","BuildTime":"2026-08-05T18:28:36.000000000+00:00"},
+"buildx": "github.com/docker/buildx v0.36.1-desktop.1 83d819cf8237b52ef45a2a9857eeb83a7b10977f",
+"host_node": "v26.8.1", "host_npm": "11.19.0"
+}
