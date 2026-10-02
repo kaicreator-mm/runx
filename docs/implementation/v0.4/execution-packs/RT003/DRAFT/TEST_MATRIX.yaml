@@ -1,0 +1,136 @@
+task: RT003
+exact_base: "<BIND_AT_RT002_MERGE>"
+source: W1-R1 §RT003 Tests + Semantic kernel (normative); kernel predicates and oracle IDs/titles below are copied unchanged from the Task Pack
+scope_note: >-
+  service/schema oracles run on the bound repository host with injected fake backend/registry ports where noted;
+  RT003-P5 is a separate real-tuple validator dispatch and cannot be satisfied by RT002-P4, a fake registry,
+  a builder-local image store, or a unit test.
+
+kernels:
+  - id: RT003-K1
+    predicate: "READY(r) ⇒ build op terminal SUCCEEDED ∧ verified-by-digest(platform) ∧ token/input/tenant current at commit, all in one transaction."
+    proven_by: [RT003-P1, RT003-N1, RT003-N2, RT003-F1]
+  - id: RT003-K2
+    predicate: "READY records are append-only in identity fields."
+    proven_by: [RT003-N6]
+  - id: RT003-K3
+    predicate: "key→input is a function; key reuse with a different input hash is a conflict."
+    proven_by: [RT003-N5]
+  - id: RT003-K4
+    predicate: "visible(principal, r) ⇔ r.tenant = principal.tenant ∨ principal is admin (deliberate); private evidence follows the same rule."
+    proven_by: [RT003-N3]
+  - id: RT003-K5
+    predicate: "projection_job(r) = projection_env(r) = (repository, manifest digest)."
+    proven_by: [RT003-P3, RT003-P4]
+  - id: RT003-K6
+    predicate: "purgeable(r) ⇒ no retained or uncertain ConsumerReference."
+    proven_by: [RT003-F3]
+
+cases:
+  - id: RT003-P1
+    kind: integration
+    title: "build→VERIFYING→READY trace with record/provenance"
+    requires: >-
+      Persist REQUESTED then BUILDING with immutable input hash and operation token before adapter dispatch;
+      adapter success transitions to VERIFYING; injected registry verifier independently retrieves the selected platform by
+      repository@manifest_digest; one short Store transaction re-checks token/input/tenant, inserts the READY record with
+      provenance/evidence refs, and marks the operation terminal. Assert no READY row exists before the atomic commit.
+  - id: RT003-P2
+    kind: integration
+    title: "prebuilt registration"
+    requires: >-
+      Tenant-authorized immutable repository@manifest digest plus explicit platform/index resolution is independently
+      verified and persisted as source_kind=prebuilt; no build_id is fabricated and no legacy NodeImage/config seed is promoted.
+  - id: RT003-P3
+    kind: unit_integration
+    title: "same revision projects identical ref for Job and Environment consumers"
+    requires: >-
+      The same READY RuntimeRevisionRecord is projected through the Job and Environment consumer paths and both produce
+      exactly the same repository and manifest digest with no private provenance/evidence fields.
+  - id: RT003-P4
+    kind: regression
+    title: "old prebuilt Job runtime ref (no revision ID) still resolves"
+    requires: >-
+      Preserve the existing injected runtimeRegistry callback seam: an old JobSpec RuntimeRef without a revision id is
+      delivered through AgentGateway with the same legacy RuntimeRevision behavior. server.ts/agent-gateway.ts remain unchanged.
+  - id: RT003-P5
+    kind: real_tuple
+    title: "independent cold digest retrieval of an RT002-built revision from a host without the builder store, recorded as build→record trace"
+    requires: >-
+      Separate zcode/local validator on the exact candidate code SHA builds via the merged RT002 adapter, persists/READY-commits
+      via RT003, then retrieves repository@digest from a host/runtime with no builder image store; record exact registry,
+      digest, platform, revision id, host/runtime and retrieval output.
+
+  - id: RT003-N1
+    kind: integration
+    title: "adapter success + verification failure stays non-READY"
+    requires: >-
+      Adapter success followed by registry lookup failure/platform verification failure yields VERIFYING or
+      PUBLICATION_AMBIGUOUS and no READY record; later re-verification may succeed only while token/input/tenant remain current.
+  - id: RT003-N2
+    kind: integration
+    title: "stale token completion rejected"
+    requires: >-
+      A completion carrying a stale operation token (or stale immutable input hash/tenant) returns typed conflict/currentness
+      rejection and performs zero mutation of the operation and revision tables.
+  - id: RT003-N3
+    kind: integration
+    title: "wrong-tenant lookup returns not-visible"
+    requires: >-
+      Non-admin principal from another tenant receives the same not-visible/absent result as a missing revision for get/list
+      and cannot obtain provenance/evidence; admin fixture is deliberately allowed by the frozen predicate.
+  - id: RT003-N4
+    kind: integration
+    title: "tag-only/config-ID/platform-mismatch rejected"
+    requires: >-
+      Prebuilt registration rejects mutable tags, config image IDs substituted for manifest identity, incomplete digest and
+      selected-platform mismatch before durable READY insertion.
+  - id: RT003-N5
+    kind: integration
+    title: "same key different input conflict"
+    requires: >-
+      Atomic Store claim of request key + input hash returns the same operation for identical replay and typed conflict for
+      the same key with a different input hash, including concurrent claim coverage.
+  - id: RT003-N6
+    kind: integration
+    title: "attempt to mutate READY identity rejected"
+    requires: >-
+      Any service/Store path attempting to change repository, manifest digest, platform or source identity of a READY record
+      is rejected; unchanged idempotent reads/projections remain allowed.
+
+  - id: RT003-F1
+    kind: crash_restart
+    title: "crash between verification and commit -> reopen shows non-READY op, no orphan READY"
+    requires: >-
+      Simulate process loss after successful independent verification but before the READY transaction; reopen the same DB
+      and prove the operation is non-READY/recoverable and no RuntimeRevisionRecord was orphan-inserted.
+  - id: RT003-F2
+    kind: crash_restart
+    title: "DB restart preserves READY/ambiguous facts"
+    requires: >-
+      File-backed SQLite reopen preserves READY record identity/provenance and PUBLICATION_AMBIGUOUS operation facts exactly;
+      restart does not auto-dispatch a fresh backend build.
+  - id: RT003-F3
+    kind: retention
+    title: "retained reference blocks purge eligibility"
+    requires: >-
+      One retained ConsumerReference makes purge eligibility false; unknown/uncertain reference state also retains; only
+      proven zero references may be reported eligible. No registry deletion is performed.
+  - id: RT003-F4
+    kind: migration
+    title: "migration on a v0.3 DB preserves old rows and serialized refs"
+    requires: >-
+      Open/copy a representative v0.3 file-backed DB through the additive SCHEMA_SQL path, assert all pre-existing
+      jobs/leases/assignments/NodeImage/enforcement facts are preserved byte/semantic-equivalently, new RT003 tables/indexes
+      exist, and old serialized runtime refs still resolve through the legacy callback seam.
+
+validation:
+  - pnpm install --frozen-lockfile
+  - pnpm --filter @ecf/control-plane typecheck
+  - pnpm exec vitest run --project @ecf/control-plane
+  - pnpm typecheck
+  - pnpm test
+  - migration_on_v0.3_file_backed_db_RT003-F4
+  - separate_local_validator_RT003-P5_cold_retrieval
+  - exact_head_raw_output_txt_with_counts_host_toolchain_identity_and_SHA256SUMS
+  - required_fresh_independent_exact_sha_review
