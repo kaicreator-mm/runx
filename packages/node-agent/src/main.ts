@@ -18,6 +18,11 @@
  *                               deployment-configured probe; absent = a gate
  *                               topology with resolvers refuses fail-closed)
  *   ECF_GATE_DNS_PROBE_EXPECT_A optional A record the probe must return
+ *   ECF_GATED_OCI_HOLDER_IMAGE  optional trusted inert holder image
+ *                               (digest-pinned ref) for the NET001 gated OCI
+ *                               runtime capability; unset = capability absent
+ *                               and every revision-backed Job is refused
+ *                               typed before Running (fail-closed, K7)
  *   plus ECF_AGENT_ID / ECF_ROLE / ECF_EPOCH / ECF_LEASE_ID overrides and
  *   heartbeat/log/network tunables — all listed in AGENT_ENV_MAP.
  *
@@ -43,6 +48,7 @@ import { LocalReaper } from "./reaper.ts";
 import { AgentLoop } from "./agent.ts";
 import { ProductionGateBoundary } from "./gate.ts";
 import { HostNetworkProvisioner, ProvisionedGateBoundary } from "./host-provision.ts";
+import { OciGatedRuntime } from "./oci-gated-runtime.ts";
 
 // ---------------------------------------------------------------------------
 // Dependency-free local storage adapter (dev/MVP). Implements StorageBackend
@@ -197,7 +203,35 @@ export async function main(
     ),
     provisioner,
   );
-  const runner = new JobRunner(client, runtime, storage, accountant, config, { gate });
+  const runner = new JobRunner(client, runtime, storage, accountant, config, {
+    gate,
+    // NET001 S3 (the composition point NET001 owns): the gated OCI runtime
+    // capability. Configured (ECF_GATED_OCI_HOLDER_IMAGE set, digest-pinned
+    // trusted inert image) ⇔ this agent can execute revision-backed Jobs
+    // through the A1 lane; absent ⇒ ociGated null and every revision-backed
+    // Job is refused typed before Running (fail-closed, K7). A FRESH
+    // GateRuntime per execution (one instance per gate lifecycle), same
+    // heartbeat path + DNS probe composition as the legacy boundary. NO
+    // revisionLane resolver is wired at this base: no durable typed CP
+    // channel for revision-backed Jobs exists before WIR001 (W2-R2 §B owns
+    // capability-selected routing); inferring it from wire shape is
+    // forbidden by the pack, so the A1 branch stays inert in production.
+    ...(env.ECF_GATED_OCI_HOLDER_IMAGE
+      ? {
+          ociGated: new OciGatedRuntime({
+            executor: new HostCommandExecutor(),
+            holderImage: env.ECF_GATED_OCI_HOLDER_IMAGE,
+            gateRuntimeFactory: () =>
+              new GateRuntime({
+                executor: new HostCommandExecutor(),
+                heartbeatPath: "/run/ecf/heartbeat",
+                ...(dnsProbe ? { dnsProbe } : {}),
+              }),
+            warn: (m) => console.warn(`[ecf-agent] ${m}`),
+          }),
+        }
+      : {}),
+  });
   const reaper = new LocalReaper({
     missedHeartbeatLimit: config.missed_heartbeat_limit,
     killJob: (reason) => runner.abortCurrent(`local reaper: ${reason}`),

@@ -125,6 +125,7 @@ export {
   GateRuntime,
   HostCommandExecutor,
   countEndpointRules,
+  ecfJobTablePresent,
   killSwitchVerified,
   parseUptimeSecondsToMs,
 } from "./gate-runtime.ts";
@@ -146,5 +147,22 @@ export type {
 // gate-watchdog.ts — N002 F1 INDEPENDENT watchdog (verified cuts + kill-switch
 // fallback on the shared node monotonic clock; survives agent death when
 // supervised as a node-local process)
-export { startWatchdogLoop, watchdogCutJob, watchdogJobsFromBindings, watchdogSweep } from "./gate-watchdog.ts";
+export { startWatchdogLoop, watchdogCutJob, watchdogJobRefForTarget, watchdogJobsFromBindings, watchdogSweep } from "./gate-watchdog.ts";
 export type { WatchdogCut, WatchdogDeps, WatchdogJobRef, WatchdogSweep } from "./gate-watchdog.ts";
+
+// namespace-target.ts — NET001 additive seam: a structural, consumer-neutral
+// description of a PRE-EXISTING trusted holder network namespace onto which
+// the complete N001/N002 enforcement is installed (prepareNamespaceTarget)
+export {
+  GatedWorkloadOwnerSchema,
+  NetworkNamespaceTargetSchema,
+  observeNamespaceInode,
+  parseNetnsInode,
+  targetEnterArgv,
+  verifyNamespaceTargetCurrent,
+} from "./namespace-target.ts";
+export type {
+  GatedWorkloadOwner,
+  NamespaceTargetVerification,
+  NetworkNamespaceTarget,
+} from "./namespace-target.ts";

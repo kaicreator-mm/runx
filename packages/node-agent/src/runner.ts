@@ -30,6 +30,12 @@ import { LogStreamer } from "./logs.ts";
 import type { NetworkAccountant } from "./accounting.ts";
 import type { AgentConfig } from "./config.ts";
 import type { GatePreparation, JobGateBoundary } from "./gate.ts";
+import type {
+  OciGatedLaneRuntime,
+  OciGatedPrepared,
+  RevisionBackedJobLane,
+  RevisionBackedJobResolution,
+} from "./oci-gated-runtime.ts";
 
 /** AgentLoop's view of a runner (test fakes implement this). */
 export interface JobExecutor {
@@ -59,6 +65,20 @@ export interface JobRunnerOptions {
   gate?: JobGateBoundary;
   /** Gate monitor cadence (byte counters + budget actions). Default 2000ms. */
   gateMonitorIntervalMs?: number;
+  /**
+   * NET001 A1: the revision-backed Job discriminator port. null/undefined ⇒
+   * no revision-backed Job is ever recognized (legacy path byte-identical).
+   * No production composition wires a resolver at this base — WIR001 (W2-R2
+   * §B) owns capability-selected routing; guessing from wire shape is
+   * forbidden by the pack.
+   */
+  revisionLane?: RevisionBackedJobLane | null;
+  /**
+   * NET001 A1: the gated OCI runtime the revision-backed lane executes
+   * through. null ⇒ every resolved revision-backed Job is refused typed
+   * BEFORE Running (fail-closed, K7) — there is no fallback path.
+   */
+  ociGated?: OciGatedLaneRuntime | null;
 }
 
 /** Artifact convention: everything the job writes under <scratch>/ecf-artifacts. */
@@ -110,6 +130,8 @@ export class JobRunner implements JobExecutor {
   private readonly warn: (msg: string) => void;
   private readonly gate: JobGateBoundary | null;
   private readonly gateMonitorIntervalMs: number;
+  private readonly revisionLane: RevisionBackedJobLane | null;
+  private readonly ociGated: OciGatedLaneRuntime | null;
 
   private queue: QueueItem[] = [];
   private pumping = false;
@@ -136,6 +158,8 @@ export class JobRunner implements JobExecutor {
     this.networkReportIntervalMs = opts.networkReportIntervalMs ?? 10_000;
     this.gate = opts.gate ?? null;
     this.gateMonitorIntervalMs = opts.gateMonitorIntervalMs ?? 2_000;
+    this.revisionLane = opts.revisionLane ?? null;
+    this.ociGated = opts.ociGated ?? null;
     this.warn = opts.warn ?? ((msg) => console.warn(`[ecf-agent] ${msg}`));
   }
 
@@ -237,9 +261,22 @@ export class JobRunner implements JobExecutor {
     let logStreamer: LogStreamer | undefined;
     /** N002 F1 admitted gate for THIS run (null: ungated / not yet prepared). */
     let gate: GatePreparation | null = null;
+    /** NET001 A1 lane resolution (null ⇒ legacy path, byte-identical). */
+    let revisionJob: RevisionBackedJobResolution | null = null;
     try {
       // ---------------- Preparing ----------------
       await this.sendStatus(a, "Preparing");
+
+      // ------------- A1 REVISION-BACKED LANE (NET001) ----------------
+      // The ONLY discriminator is the injected lane port — never wire shape.
+      // This branch never touches this.runtime or this.gate; no production
+      // composition wires a resolver at this base (WIR001 owns routing), so
+      // the branch is inert in production until then.
+      revisionJob = this.revisionLane?.resolve(a) ?? null;
+      if (revisionJob !== null) {
+        await this.executeRevisionBacked(a, revisionJob, scratch);
+        return;
+      }
 
       // ------------- GATE BOUNDARY (N002 F1, admission 5926450800) ----------
       // Installed + EXACT-readback-verified + ADMITTED — or the assignment
@@ -404,8 +441,193 @@ export class JobRunner implements JobExecutor {
       }
       // §11 scratch cleanup: always remove the job scratch dir.
       await rm(scratch, { recursive: true, force: true }).catch(() => undefined);
-      await this.runtime.cleanup().catch(() => undefined);
+      // The legacy runtime's leftover sweep belongs to the legacy lane only —
+      // the A1 lane never invoked it (N14) and its containers are exact-id
+      // owned by the adapter teardown.
+      if (revisionJob === null) await this.runtime.cleanup().catch(() => undefined);
       this.jobId = null;
+    }
+  }
+
+  /**
+   * NET001 A1 revision-backed Job lane (W1-R2 §NET001): the legacy lifecycle
+   * mirrored with the gated OCI adapter as the process core. Job lifecycle
+   * authority stays here (statuses/logs/artifacts/budget monitor/timeout/
+   * abort/scratch); the adapter owns image identity, holder/gate/workload
+   * exact-id lifecycle and launch. Never touches this.runtime or this.gate.
+   */
+  private async executeRevisionBacked(
+    a: JobAssignment,
+    resolution: RevisionBackedJobResolution,
+    scratch: string,
+  ): Promise<void> {
+    const { job_id, job_attempt, lease_id, epoch, spec, artifact_prefix } = a;
+    let logStreamer: LogStreamer | undefined;
+    let prepared: OciGatedPrepared | null = null;
+    try {
+      // 1. capability FIRST: absent adapter or incompatible revision ⇒ typed
+      //    refusal BEFORE Running — zero adapter launches, zero legacy
+      //    runtime/gate calls, zero fallback (K7/N13/N14).
+      const oci = this.ociGated;
+      if (oci === null) {
+        throw new EcfError(
+          "validation",
+          "REFUSED_GATED_OCI_CAPABILITY_ABSENT: no gated OCI runtime configured on this agent " +
+            "(ECF_GATED_OCI_HOLDER_IMAGE unset) — refusing a revision-backed Job before Running; " +
+            "never falling back to an ungated or ProcessRuntime path (NET001-K7)",
+        );
+      }
+      const support = oci.supports(resolution);
+      if (!support.supported) {
+        throw new EcfError("validation", `REFUSED_GATED_OCI_CAPABILITY_UNSUPPORTED: ${support.reason}`);
+      }
+
+      // 2. scratch + storage source fetch (same helpers as the legacy path).
+      await mkdir(scratch, { recursive: true });
+      if (spec.storage?.source_ref) {
+        const ref = spec.storage.source_ref;
+        const parsed = parseStorageRef(ref);
+        const bytes = await this.storage.getBytes(parsed.key);
+        if (bytes === undefined) {
+          throw new EcfError("not_found", `job source not found in storage: ${ref}`);
+        }
+        await writeFile(path.join(scratch, "source"), bytes);
+      }
+
+      // 3. prepare — materialize (digest-pinned) → holder → complete N001
+      //    gate on the holder target (fresh exact readback + inode equality)
+      //    → owner match, ALL before any workload process (K1/K6). A refusal
+      //    throws typed; the adapter has cleaned up what it created.
+      prepared = await oci.prepare({
+        identity: { jobId: job_id, leaseId: lease_id, epoch },
+        owner: { kind: "job", jobId: job_id, leaseId: lease_id, epoch },
+        spec: a.network,
+        intent: a.gate ?? null,
+        resolution,
+        workspace: scratch,
+      });
+
+      // 4. Running — same status/log/accountant/monitor ownership as legacy.
+      await this.sendStatus(a, "Running", { runtime_cache_hit: prepared.cacheHit });
+      logStreamer = new LogStreamer(
+        this.client,
+        { job_id, job_attempt, lease_id, epoch },
+        {
+          maxChunkBytes: this.config.log_chunk_max_bytes,
+          flushMs: this.config.log_flush_ms,
+          now: this.now,
+        },
+      );
+      // The artifact dir is the CONTAINER path on this lane (the /workspace
+      // bind); collection below reads the same tree from the host scratch.
+      const env = sanitizeJobEnv({
+        ...spec.execution.env,
+        ECF_JOB_ID: job_id,
+        ECF_ARTIFACT_PREFIX: artifact_prefix,
+        ECF_ARTIFACT_DIR: `/workspace/${ARTIFACT_DIR}`,
+      });
+      // The workdir is a safe relative path under /workspace (the argv
+      // builder refuses escapes); the host twin must exist for the bind.
+      const relWorkdir = spec.execution.workdir ?? null;
+      await mkdir(relWorkdir ? path.join(scratch, relWorkdir) : scratch, { recursive: true });
+      const timeoutSeconds = this.resolveTimeout(spec.execution.timeout_seconds);
+      this.currentAbort = new AbortController();
+      this.accountant?.startPeriodic(
+        (report) => this.client.sendNetwork(report).catch((err: unknown) => {
+          this.warn(`network report send failed: ${describeErr(err)}`);
+        }),
+        { leaseId: lease_id, epoch, jobId: job_id },
+        this.networkReportIntervalMs,
+      );
+      // The runner's existing gate monitor loop over the admitted gate —
+      // budget terminate / failed-closed abort the job, unchanged semantics.
+      const admittedGate: GatePreparation = prepared.gate;
+      const gateMonitor = setInterval(() => {
+        void this.gateMonitorTick(admittedGate, job_id);
+      }, this.gateMonitorIntervalMs);
+      let result: RunResult;
+      try {
+        // Workload process creation happens ONLY here (K1 preceded it).
+        result = await oci.launch(prepared, {
+          command: spec.execution.command,
+          env,
+          workdir: relWorkdir,
+          timeoutSeconds,
+          abortSignal: this.currentAbort.signal,
+          onStdout: (chunk) => logStreamer?.write("stdout", chunk),
+          onStderr: (chunk) => logStreamer?.write("stderr", chunk),
+        });
+      } finally {
+        clearInterval(gateMonitor);
+        this.accountant?.stopPeriodic();
+        this.currentAbort = null;
+      }
+
+      // 5. verified teardown BEFORE terminal — the identical legacy rule:
+      //    never a Completed/Interrupted with an unverified gate state.
+      const td = await oci.teardown(prepared, "job finished");
+      if (!td.verified) {
+        throw new EcfError(
+          "internal",
+          `gated OCI teardown not verified (workloadAbsent=${td.workloadAbsent}, gate=${td.gate.method}/verified=${td.gate.verified}, holderAbsent=${td.holderAbsent}) after job end`,
+        );
+      }
+
+      // 6. Collecting — artifacts from the host scratch (the /workspace bind).
+      await this.sendStatus(a, "Collecting");
+      await logStreamer.flushAll();
+      if (this.accountant) {
+        await this.accountant.sample();
+        await this.client
+          .sendNetwork(this.accountant.report(lease_id, epoch, job_id))
+          .catch((err: unknown) => this.warn(`final network report failed: ${describeErr(err)}`));
+      }
+      await this.collectArtifacts(a, scratch);
+
+      // 7. terminal mapping identical to the legacy path.
+      if (result.aborted) {
+        await this.sendStatus(a, "Interrupted", {
+          exit_code: result.exitCode,
+          message: "job aborted by agent (epoch fence or local reaper)",
+        });
+      } else if (result.timedOut) {
+        await this.sendStatus(a, "Failed", { exit_code: result.exitCode, message: "timeout" });
+      } else if (result.exitCode === 0) {
+        await this.sendStatus(a, "Completed", { exit_code: 0 });
+      } else {
+        await this.sendStatus(a, "Failed", {
+          exit_code: result.exitCode,
+          message: `command exited with code ${result.exitCode ?? "null"}${result.signal ? ` (signal ${result.signal})` : ""}`,
+        });
+      }
+    } catch (err) {
+      // Agent-side error → Failed status, never crash the loop (§11).
+      const message = describeErr(err);
+      this.warn(`job ${job_id} failed in agent code: ${message}`);
+      try {
+        await logStreamer?.flushAll();
+      } catch {
+        /* best-effort */
+      }
+      await this.sendStatus(a, "Failed", { message }).catch(() => undefined);
+    } finally {
+      // Adapter safety net: every path that did NOT reach the verified
+      // teardown above still tears the workload+gate+holder down — the
+      // adapter's teardown is idempotent (the first result is cached), so a
+      // completed job's re-ask is free and an unverified one is logged
+      // honestly, exactly like the legacy gate ladder.
+      if (prepared !== null && this.ociGated !== null) {
+        try {
+          const td = await this.ociGated.teardown(prepared, "runner finally (abort/error path)");
+          if (!td.verified) {
+            this.warn(
+              `job ${job_id}: gated OCI teardown in finally NOT verified (workloadAbsent=${td.workloadAbsent}, gate=${td.gate.method}/verified=${td.gate.verified}, holderAbsent=${td.holderAbsent}) — heartbeat withdrawn for watchdog`,
+            );
+          }
+        } catch (err) {
+          this.warn(`job ${job_id}: gated OCI teardown in finally failed: ${describeErr(err)}`);
+        }
+      }
     }
   }
 
