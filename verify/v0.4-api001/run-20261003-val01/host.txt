@@ -1,0 +1,7 @@
+tested_sha (C): 17a8c7b628fe7c55968e8ad5968c20343b4589f3
+tree (C): cebaf769c3261dfb673e0c5835e6bf9fd2ab382b
+host: MINGW64_NT-10.0-26200 Nilar 3.6.10-710e5275.x86_64 2026-07-28 09:32 UTC x86_64 Msys
+node: v26.8.1
+pnpm: 10.15.1
+git: git version 2.55.0.windows.5
+operator: other:local-validator-01 (zcode CLI) as LOCAL_VALIDATOR, dispatch v0.4-API001-V2
