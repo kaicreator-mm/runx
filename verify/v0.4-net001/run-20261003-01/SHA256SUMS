@@ -1,0 +1,7 @@
+f9d13e0f314fda4ba88ef78fad6cf01777ced0ac73aaea6dfe68ab022ccca9ef  verify/v0.4-net001/run-20261003-01/host.txt
+b7c792ec5884d355c0920e93768d02686759ec1dfa3bfe50cf1ae7d43c8221c9  verify/v0.4-net001/run-20261003-01/01-pnpm-install.txt
+de4ff1961b1b9cfa09b2dc1e50ca55a55957ef4b2aba272004b401e7a29c2bb4  verify/v0.4-net001/run-20261003-01/02-network-typecheck.txt
+6908bc69381173f9c6f23cb52d534ed4d74660a8b7f0d15653f8bd51a58e3d63  verify/v0.4-net001/run-20261003-01/03-node-agent-typecheck.txt
+7d7347e840770c21cf05e914e51e370774ff3cf4e8553a14e3ece3ce38c00ffd  verify/v0.4-net001/run-20261003-01/04-wsl-unit-suites.txt
+09887366ac86a7f82dab3fbf9b2eb0a98fff76410df7f0b898b0337310e8fe3f  verify/v0.4-net001/run-20261003-01/05-real-tuple-suite.txt
+64bba37bc3b1056b7b617c41fdeb89c2a886630de16abcc235705de1b12ef330  verify/v0.4-net001/run-20261003-01/06-postrun-cleanliness.txt
