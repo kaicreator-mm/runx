@@ -14,11 +14,13 @@ import { execFile } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  BuildBackendCapabilitySchema,
   BuildOperationResultSchema,
   BuildRequestSchema,
   admitBuildRequest,
   buildInputFingerprint,
   sanitizeErrorText,
+  stableStringify,
 } from "@ecf/contracts";
 import type {
   BuildBackendCapability,
@@ -30,6 +32,7 @@ import type {
 } from "@ecf/contracts";
 import { buildBuildxArgv, opRepositoryName } from "./argv.ts";
 import type { BuildAdapterConfig } from "./config.ts";
+import { dockerConfigEnv, resolveRegistryCredential } from "./credentials.ts";
 import { captureBackendIdentity } from "./identity.ts";
 import type { BackendIdentity } from "./identity.ts";
 import { parseBackendMetadata } from "./metadata.ts";
@@ -43,7 +46,7 @@ import {
   stagingContextDir,
   verifyContextHash,
 } from "./staging.ts";
-import { verifyPublishedManifest } from "./verify.ts";
+import { probeRegistry, verifyPublishedManifest } from "./verify.ts";
 import type { RegistryFetch } from "./verify.ts";
 
 // ---------------------------------------------------------------------------
@@ -59,7 +62,11 @@ export interface ProcessRunResult {
 }
 
 export interface ProcessRunner {
-  run(file: string, argv: readonly string[], opts: { timeout_ms: number }): Promise<ProcessRunResult>;
+  run(
+    file: string,
+    argv: readonly string[],
+    opts: { timeout_ms: number; env?: Record<string, string> },
+  ): Promise<ProcessRunResult>;
 }
 
 export function execFileRunner(): ProcessRunner {
@@ -69,7 +76,12 @@ export function execFileRunner(): ProcessRunner {
         execFile(
           file,
           [...argv],
-          { timeout: opts.timeout_ms, maxBuffer: 64 * 1024 * 1024, windowsHide: true },
+          {
+            timeout: opts.timeout_ms,
+            maxBuffer: 64 * 1024 * 1024,
+            windowsHide: true,
+            ...(opts.env != null ? { env: opts.env } : {}),
+          },
           (error, stdout, stderr) => {
             if (error == null) {
               resolve({ code: 0, stdout, stderr, timed_out: false, spawn_error: null });
@@ -100,7 +112,9 @@ export function execFileRunner(): ProcessRunner {
 export const BUILD_ADAPTER_ERROR_CLASSES = [
   "INVALID_REQUEST",
   "ADMISSION_REJECTED",
+  "CAPABILITY_MISMATCH",
   "CAPABILITY_UNSUPPORTED",
+  "CREDENTIALS_UNAVAILABLE",
   "CONTEXT_UNAVAILABLE",
   "CONTEXT_HASH_MISMATCH",
   "UNSAFE_CONTEXT",
@@ -158,9 +172,30 @@ export interface BuildAdapterDeps {
 // Outcome classification
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Outcome classification (RT002-K5 repair R2)
+//
+// A non-zero buildx exit is PUBLICATION_AMBIGUOUS whenever the push phase
+// may have started — unless the adapter POSITIVELY proves nothing reached
+// the registry. Only two proofs exist:
+//   (a) the failure is recorded before any push step started — the complete
+//       captured log carries no push-phase progress marker and no push/transport
+//       error signature (a maxBuffer-truncated log never reaches this path:
+//       execFile kills the process and it surfaces as timed_out/ambiguous);
+//   (b) the pre-invocation connectivity probe to the configured registry
+//       failed — the registry was unreachable before the backend ran.
+// "Before publication" is NEVER asserted from error-string matching alone.
+// ---------------------------------------------------------------------------
+
 const UNREACHABLE_PATTERN =
   /no builder|builder .* not found|cannot connect to the docker daemon|error during connect|no such host/i;
-const PUSH_PATTERN =
+/** buildx plain-progress step markers that only appear once the export/push
+ *  phase has started (false positives fail toward AMBIGUOUS, which is safe). */
+const PUSH_PHASE_PATTERN =
+  /exporting to image|exporting manifest|exporting to registry|pushing layers|pushing manifest/i;
+/** Push-path transport/auth error signatures: a push-phase failure is possible
+ *  but never proven — their presence forbids the "before publication" proof. */
+const PUSH_ERROR_PATTERN =
   /failed to push|push failed|denied|unauthorized|dial tcp|connection refused|i\/o timeout/i;
 
 function failed(
@@ -210,9 +245,28 @@ export async function executeBuild(
     }
     const request: BuildRequest = parsed.data;
 
-    // 2. RT001 admission: platform support + fail-closed secret references,
-    //    before any staging fetch or backend invocation (RT002-N4)
-    const admission = admitBuildRequest(capability, request);
+    // 1b. R1 repair: the operator-configured capability descriptor is the
+    //    ONLY authority for admission, argv and fingerprint. The RT001 port
+    //    still carries a caller-supplied descriptor, so it must be
+    //    structurally equal to the configured one — any difference fails
+    //    closed before any staging fetch or backend invocation. Registry
+    //    namespace/credential source are operator config only; no caller
+    //    substitution path exists for them.
+    const callerCapability = BuildBackendCapabilitySchema.safeParse(capability);
+    if (
+      !callerCapability.success ||
+      stableStringify(callerCapability.data) !== stableStringify(config.capability)
+    ) {
+      return failed(
+        "CAPABILITY_MISMATCH",
+        "caller-supplied capability does not equal the operator-configured capability descriptor",
+      );
+    }
+
+    // 2. RT001 admission against the operator-configured capability:
+    //    platform support + fail-closed secret references, before any
+    //    staging fetch or backend invocation (RT002-N4)
+    const admission = admitBuildRequest(config.capability, request);
     if (!admission.admitted) {
       return failed("ADMISSION_REJECTED", `build request not admitted: ${admission.reason}`);
     }
@@ -224,6 +278,18 @@ export async function executeBuild(
         );
       }
     }
+
+    // 2b. R3 repair: registry credentials come from operator configuration BY
+    //     REFERENCE. An unresolvable configured reference is an operator
+    //     config defect — fail closed before any side effect, never work
+    //     around it. Values never enter argv/results/logs.
+    const resolved = await resolveRegistryCredential(config.registry.credentials_ref, config.registry.endpoint);
+    if (resolved.error != null) {
+      return failed("CREDENTIALS_UNAVAILABLE", resolved.error);
+    }
+    const authorization = resolved.credential?.authorization ?? null;
+    const credentialRedact = resolved.credential?.redact ?? [];
+    const redactValues = [...config.redact_values, ...credentialRedact];
 
     // 3. context fetch by reference, then hash verification before any use
     const contextBytes = await storage.getBytes(request.source.context_ref);
@@ -261,17 +327,33 @@ export async function executeBuild(
       // 5. in-run backend/frontend identity capture (best-effort, L2 §10 U1)
       const identity = await captureBackendIdentity(runner, config, now);
 
-      // 6. pure allow-listed argv + execFile invocation (no shell)
+      // 5b. pre-invocation registry connectivity probe (RT002-K5 repair R2):
+      //     a failed probe is the positive proof that lets a later non-zero
+      //     push-phase exit stay FAILED instead of PUBLICATION_AMBIGUOUS
+      const probe = await probeRegistry(
+        config.registry.endpoint,
+        authorization,
+        config.timeouts.verify_ms,
+        fetchFn,
+      );
+
+      // 6. pure allow-listed argv + execFile invocation (no shell). Registry
+      //    credentials reach buildx via DOCKER_CONFIG (a reference path),
+      //    never argv (RT002-K4 repair R3).
       const argv = buildBuildxArgv(request, config, {
         context_dir: contextDir,
         dockerfile_abs: dockerfileAbs,
         metadata_file: join(staging, "metadata.json"),
       });
-      const run = await runner.run("docker", argv, { timeout_ms: config.timeouts.build_ms });
+      const dockerConfig = dockerConfigEnv(config.registry.credentials_ref);
+      const run = await runner.run("docker", argv, {
+        timeout_ms: config.timeouts.build_ms,
+        ...(dockerConfig != null ? { env: { ...process.env, DOCKER_CONFIG: dockerConfig } } : {}),
+      });
       logRef = await writeSanitizedLog(
         config,
         request.request_id,
-        redactLogText(`$ docker ${argv.join(" ")}\n${run.stdout}\n${run.stderr}`, config.redact_values),
+        redactLogText(`$ docker ${argv.join(" ")}\n[${probe.detail}]\n${run.stdout}\n${run.stderr}`, redactValues),
       );
 
       if (run.spawn_error != null) {
@@ -284,17 +366,35 @@ export async function executeBuild(
         );
       }
       if (run.code !== 0) {
-        // classify on the tail of the full redacted log: buildx progress
-        // output comes first and the decisive ERROR line is at the end
-        const logFull = redactLogText(`${run.stdout}\n${run.stderr}`, config.redact_values, 64 * 1024);
+        // classify on the complete captured log (buildx plain progress):
+        // push-phase markers appear once the export/push phase has started;
+        // the decisive ERROR line is at the end.
+        const logFull = redactLogText(`${run.stdout}\n${run.stderr}`, redactValues, 64 * 1024);
         const tail = logFull.slice(-4000);
-        if (UNREACHABLE_PATTERN.test(tail)) {
-          return failed("BACKEND_UNREACHABLE", `backend unreachable: ${tail}`, logRef);
+        const pushPhaseStarted = PUSH_PHASE_PATTERN.test(logFull);
+        const pushErrorPossible = PUSH_ERROR_PATTERN.test(tail);
+        if (!pushPhaseStarted && !pushErrorPossible) {
+          // proof (a): the failure is recorded before any push step started
+          if (UNREACHABLE_PATTERN.test(tail)) {
+            return failed("BACKEND_UNREACHABLE", `backend unreachable: ${tail}`, logRef);
+          }
+          return failed("BUILD_FAILED", `backend build failed before any push step started: ${tail}`, logRef);
         }
-        if (PUSH_PATTERN.test(tail)) {
-          return failed("PUSH_FAILED", `registry push failed before publication: ${tail}`, logRef);
+        if (!probe.reachable) {
+          // proof (b): the registry was unreachable pre-invocation, so the
+          // non-zero push-path exit could not have published
+          return failed(
+            "PUSH_FAILED",
+            `registry push failed; pre-invocation connectivity probe to the configured registry failed (${probe.detail}): ${tail}`,
+            logRef,
+          );
         }
-        return failed("BUILD_FAILED", `backend build failed: ${tail}`, logRef);
+        // no positive proof: non-zero exit during/after the push phase — the
+        // publication state is unknown and ambiguity is sticky (RT002-K5)
+        return ambiguous(
+          `buildx exited ${run.code} during/after the push phase; nothing proves the registry did not receive the publication: ${tail}`,
+          logRef,
+        );
       }
 
       // 7. backend metadata: manifest descriptor digest, never the config ID
@@ -312,6 +412,7 @@ export async function executeBuild(
       }
 
       // 8. independent manifest-by-digest retrieval for the selected platform
+      //    (same operator credential reference as buildx, never a value)
       const repository = opRepositoryName(config, request.source.tenant, request.request_id);
       const verification = await verifyPublishedManifest(
         {
@@ -320,6 +421,7 @@ export async function executeBuild(
           digest: metadata.digest,
           media_type: metadata.media_type,
           platform: request.platform,
+          authorization,
           timeout_ms: config.timeouts.verify_ms,
         },
         fetchFn,
@@ -356,8 +458,8 @@ export async function executeBuild(
           target: request.target ?? null,
           args: request.args,
           platform: request.platform,
-          backend_id: capability.backend_id,
-          frontend: capability.frontend,
+          backend_id: config.capability.backend_id,
+          frontend: config.capability.frontend,
         }),
         result,
       };

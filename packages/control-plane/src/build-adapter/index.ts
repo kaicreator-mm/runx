@@ -16,7 +16,7 @@ import { defaultRegistryFetch } from "./verify.ts";
 import type { RegistryFetch } from "./verify.ts";
 import type { BuildBackendCapability, BuildBackendResultPort, StorageBackend } from "@ecf/contracts";
 
-export const BUILD_ADAPTER_MODULE_VERSION = "0.4.0-rt002-r1";
+export const BUILD_ADAPTER_MODULE_VERSION = "0.4.0-rt002-r2";
 
 export interface CreateBuildAdapterDeps {
   /** Operator configuration; validated against BuildAdapterConfigSchema here. */
@@ -28,6 +28,12 @@ export interface CreateBuildAdapterDeps {
 }
 
 export interface BuildAdapter extends BuildBackendResultPort {
+  /**
+   * RT001 port entry. The caller-supplied capability is a BINDING CHECK
+   * only (R1 repair): it must be structurally equal to the operator-configured
+   * descriptor or the call fails closed pre-invocation (CAPABILITY_MISMATCH);
+   * admission, argv and fingerprint always use the configured descriptor.
+   */
   execute(request: unknown, capability: BuildBackendCapability): Promise<BuildAdapterResult>;
 }
 
@@ -57,8 +63,16 @@ export {
 } from "./staging.ts";
 export { parseBackendMetadata, MetadataRejection } from "./metadata.ts";
 export { redactLogText } from "./sanitize.ts";
-export { verifyPublishedManifest, defaultRegistryFetch } from "./verify.ts";
-export type { RegistryFetch, RegistryFetchResponse, VerifyPublishedInput, VerifyPublishedOutcome } from "./verify.ts";
+export { verifyPublishedManifest, defaultRegistryFetch, probeRegistry } from "./verify.ts";
+export type {
+  RegistryFetch,
+  RegistryFetchResponse,
+  RegistryProbeOutcome,
+  VerifyPublishedInput,
+  VerifyPublishedOutcome,
+} from "./verify.ts";
+export { resolveRegistryCredential, dockerConfigEnv } from "./credentials.ts";
+export type { RegistryCredential, ResolvedRegistryCredential } from "./credentials.ts";
 export { captureBackendIdentity } from "./identity.ts";
 export type { BackendIdentity } from "./identity.ts";
 export { executeBuild, execFileRunner, BUILD_ADAPTER_ERROR_CLASSES } from "./run.ts";

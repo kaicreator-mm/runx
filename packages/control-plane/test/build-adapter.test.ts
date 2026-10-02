@@ -3,13 +3,15 @@
  * Every oracle test is named with its TEST_MATRIX id.
  */
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  BuildBackendCapabilitySchema,
   BuildOperationResultSchema,
   BuildRequestSchema,
   buildInputFingerprint,
@@ -413,20 +415,75 @@ describe("RT002-N3 staging validator rejects unsafe archives", () => {
     await expect(resolveDockerfilePath(context2, "Dockerfile")).rejects.toThrow(/regular file/i);
   });
 
+  // R4 repair: escaping symlink targets are rejected in the validation pass,
+  // before anything touches disk — these oracles run on every host.
+  it("RT002-N3: Dockerfile symlinked out (absolute target) rejected at extraction", async () => {
+    await expectRejection(
+      [{ name: "Dockerfile", type: "symlink", linkname: "/etc/passwd" }],
+      /absolute|target/i,
+    );
+  });
+
+  it("RT002-N3: non-Dockerfile escaping symlink rejected (absolute and ../ variants)", async () => {
+    // absolute target on an ordinary member
+    await expectRejection(
+      [{ name: "link", type: "symlink", linkname: "/etc/passwd" }],
+      /absolute|target/i,
+    );
+    // drive-prefixed target
+    await expectRejection(
+      [{ name: "link", type: "symlink", linkname: "C:\\Windows\\system32" }],
+      /absolute|target|drive/i,
+    );
+    // ../ escape from the archive root
+    await expectRejection(
+      [{ name: "link", type: "symlink", linkname: "../outside" }],
+      /escapes|staging root/i,
+    );
+    // ../ escape from a nested member (one level up is fine, two escapes)
+    await expectRejection(
+      [
+        { name: "sub/keep.txt", data: textBytes("k") },
+        { name: "sub/link", type: "symlink", linkname: "../../etc/passwd" },
+      ],
+      /escapes|staging root/i,
+    );
+  });
+
   // symlink fixture extraction needs host symlink support (Windows without
-  // Developer Mode cannot create symlinks); the symlink-ancestor rejection
-  // above runs everywhere because it is rejected in the validation pass.
-  it.skipIf(!SYMLINK_OK)("RT002-N3: Dockerfile symlinked out is rejected", async () => {
+  // Developer Mode cannot create symlinks); the escaping-target and
+  // symlink-ancestor rejections above run everywhere because they are
+  // rejected in the validation pass.
+  it.skipIf(!SYMLINK_OK)("RT002-N3: Dockerfile through an in-staging symlink is rejected (no link followed)", async () => {
     const dir3 = await newStaging();
     const context3 = join(dir3, "context");
     await extractContextTar(
       buildTar([
-        { name: "Dockerfile", type: "symlink", linkname: "/etc/passwd" },
+        { name: "keep.txt", data: textBytes("keep") },
+        { name: "Dockerfile", type: "symlink", linkname: "keep.txt" },
       ]),
       context3,
       quotas,
     );
     await expect(resolveDockerfilePath(context3, "Dockerfile")).rejects.toThrow(/symlink/i);
+  });
+
+  it.skipIf(!SYMLINK_OK)("RT002-N3: in-staging symlink target is allowed and its realpath stays inside staging", async () => {
+    const dir4 = await newStaging();
+    const context4 = join(dir4, "context");
+    await extractContextTar(
+      buildTar([
+        { name: "sub", type: "dir" },
+        { name: "sub/keep.txt", data: textBytes("keep") },
+        { name: "link", type: "symlink", linkname: "sub/keep.txt" },
+        { name: "sub/rel-link", type: "symlink", linkname: "../sub/keep.txt" },
+      ]),
+      context4,
+      quotas,
+    );
+    const rootReal = realpathSync(context4);
+    expect(realpathSync(join(context4, "link")).startsWith(rootReal)).toBe(true);
+    expect(realpathSync(join(context4, "sub", "rel-link")).startsWith(rootReal)).toBe(true);
   });
 
   it("RT002-N3: trusted archive with pax long path extracts and Dockerfile resolves", async () => {
@@ -456,23 +513,300 @@ describe("RT002-N4 secret ref with unsupported capability rejected pre-invoke", 
     storage.objects.set("mem://ctx/1", trustedContextTar());
     const runner = new FakeRunner(() => ({ code: 0 }));
     const fetchFn = fakeRegistryFetch({});
+    // the OPERATOR-CONFIGURED capability lacks secret-reference support; the
+    // caller passes the same (bound) descriptor (R1 repair)
+    const noSecretsCapability: BuildBackendCapability = { ...CAPABILITY, secret_references: false };
+    const adapter = createBuildAdapter({
+      config: makeConfig({ capability: noSecretsCapability }) as never,
+      storage,
+      runner,
+      fetchFn,
+    });
+    const result = await adapter.execute(makeRequest(), noSecretsCapability);
+    expect(result.kind).toBe("FAILED");
+    if (result.kind === "FAILED") expect(result.error_class).toBe("ADMISSION_REJECTED");
+    expect(storage.getCalls).toBe(0);
+    expect(runner.calls).toHaveLength(0);
+    // unsupported platform likewise rejected pre-invoke (adapter whose bound
+    // descriptor supports only linux/amd64)
+    const adapter2 = createBuildAdapter({
+      config: makeConfig() as never,
+      storage,
+      runner,
+      fetchFn,
+    });
+    const result2 = await adapter2.execute(makeRequest({ platform: "linux/arm64", secrets: [] }), CAPABILITY);
+    expect(result2.kind).toBe("FAILED");
+    if (result2.kind === "FAILED") expect(result2.error_class).toBe("ADMISSION_REJECTED");
+    expect(storage.getCalls).toBe(0);
+  });
+});
+
+describe("RT002-N8 caller-supplied capability mismatch rejected pre-invoke (R1 repair)", () => {
+  it("RT002-N8: any structural difference from the operator-configured descriptor fails closed with zero backend invocations", async () => {
+    const storage = new FakeStorage();
+    storage.objects.set("mem://ctx/1", trustedContextTar());
+    const runner = new FakeRunner(() => ({ code: 0 }));
+    const fetchFn = fakeRegistryFetch({});
     const adapter = createBuildAdapter({
       config: makeConfig() as never,
       storage,
       runner,
       fetchFn,
     });
-    const noSecretsCapability: BuildBackendCapability = { ...CAPABILITY, secret_references: false };
-    const result = await adapter.execute(makeRequest(), noSecretsCapability);
-    expect(result.kind).toBe("FAILED");
-    if (result.kind === "FAILED") expect(result.error_class).toBe("ADMISSION_REJECTED");
+    const mismatches: { label: string; capability: unknown }[] = [
+      // a WIDER platform set is still a mismatch — the check is a binding,
+      // not an admission weakening
+      { label: "different supported platforms", capability: { ...CAPABILITY, supported_platforms: ["linux/amd64", "linux/arm64"] } },
+      { label: "different secret support", capability: { ...CAPABILITY, secret_references: false } },
+      { label: "different backend identity (namespace)", capability: { ...CAPABILITY, backend_id: "other-backend" } },
+      { label: "different frontend", capability: { ...CAPABILITY, frontend: "dockerfile.v0" } },
+      { label: "not a capability descriptor", capability: "buildx" },
+    ];
+    for (const { label, capability } of mismatches) {
+      const result = await adapter.execute(makeRequest(), capability as never);
+      expect(result.kind, label).toBe("FAILED");
+      if (result.kind === "FAILED") expect(result.error_class, label).toBe("CAPABILITY_MISMATCH");
+    }
     expect(storage.getCalls).toBe(0);
     expect(runner.calls).toHaveLength(0);
-    // unsupported platform likewise rejected pre-invoke
-    const result2 = await adapter.execute(makeRequest({ platform: "linux/arm64", secrets: [] }), CAPABILITY);
-    expect(result2.kind).toBe("FAILED");
-    if (result2.kind === "FAILED") expect(result2.error_class).toBe("ADMISSION_REJECTED");
-    expect(storage.getCalls).toBe(0);
+    // registry namespace/credential source exist only in operator config —
+    // the caller descriptor has no field that could substitute them
+    expect("namespace" in CAPABILITY).toBe(false);
+    // an equal descriptor (fresh object, same values) binds and proceeds past
+    // admission — it reaches context-hash verification, not CAPABILITY_MISMATCH
+    const rebound = await adapter.execute(makeRequest(), BuildBackendCapabilitySchema.parse({ ...CAPABILITY }));
+    expect(rebound.kind).toBe("FAILED");
+    if (rebound.kind === "FAILED") expect(rebound.error_class).toBe("CONTEXT_HASH_MISMATCH");
+  });
+});
+
+describe("RT002-N9 push-phase non-zero exit is ambiguous without positive proof (R2 repair)", () => {
+  const PUSH_PHASE_FAILURE = [
+    "#17 exporting to image",
+    "#17 pushing layers 1.2s",
+    "#18 pushing manifest for 127.0.0.1:5000/runx-test/t1/req-1:latest",
+    '#18 ERROR: failed to push 127.0.0.1:5000/runx-test/t1/req-1: unexpected status: 500 Internal Server Error',
+    "",
+  ].join("\n");
+
+  async function runPushOutcome(stderr: string, probeReachable: boolean) {
+    const storage = new FakeStorage();
+    const tar = trustedContextTar();
+    storage.objects.set("mem://ctx/1", tar);
+    let buildInvocations = 0;
+    const runner = new FakeRunner((argv) => {
+      if (argv[1] === "build") {
+        buildInvocations += 1;
+        return { code: 1, stdout: "", stderr };
+      }
+      return { code: 0, stdout: "" };
+    });
+    const fetchFn: RegistryFetch = probeReachable
+      ? fakeRegistryFetch({})
+      : async () => {
+          throw new Error("connect ECONNREFUSED 127.0.0.1:5000");
+        };
+    const logDir = await newStaging();
+    const adapter = createBuildAdapter({
+      config: makeConfig({ log_dir: logDir }) as never,
+      storage,
+      runner,
+      fetchFn,
+    });
+    const request = makeRequest({
+      secrets: [],
+      source: {
+        source_id: "src-1",
+        tenant: "t1",
+        context_ref: "mem://ctx/1",
+        context_hash: sha256HexBytes(tar),
+        dockerfile_path: "Dockerfile",
+        uploaded_by: "tester",
+      },
+    });
+    const result = await adapter.execute(request, CAPABILITY);
+    return { result, buildInvocations };
+  }
+
+  it("RT002-N9: push error after layer upload begins is PUBLICATION_AMBIGUOUS, not FAILED", async () => {
+    const { result, buildInvocations } = await runPushOutcome(PUSH_PHASE_FAILURE, true);
+    expect(result.kind).toBe("PUBLICATION_AMBIGUOUS");
+    if (result.kind === "FAILED") throw new Error("push-phase failure must not be terminal FAILED without positive proof");
+    expect(buildInvocations).toBe(1); // never silently retried as a fresh build
+  });
+
+  it("RT002-N9: push-phase failure with a failed pre-invocation probe stays FAILED (positive proof)", async () => {
+    const { result } = await runPushOutcome(PUSH_PHASE_FAILURE, false);
+    expect(result.kind).toBe("FAILED");
+    if (result.kind === "FAILED") expect(result.error_class).toBe("PUSH_FAILED");
+  });
+
+  it("RT002-N9: build failure recorded before any push step started is FAILED/BUILD_FAILED", async () => {
+    const { result } = await runPushOutcome(
+      "#12 [5/5] COPY absent.txt /absent.txt\n#12 ERROR: failed to calculate checksum of ref: /absent.txt: not found\n",
+      true,
+    );
+    expect(result.kind).toBe("FAILED");
+    if (result.kind === "FAILED") expect(result.error_class).toBe("BUILD_FAILED");
+  });
+
+  it("RT002-N9: transport-signature error alone never asserts 'before publication'", async () => {
+    // a dial/timeout signature with no push-phase marker cannot prove the
+    // publication state from string matching — it must stay ambiguous when
+    // the registry was reachable pre-invocation
+    const { result } = await runPushOutcome(
+      "#5 [1/5] FROM docker.io/library/alpine\n#5 ERROR: failed to do request: dial tcp 10.0.0.1:443: i/o timeout\n",
+      true,
+    );
+    expect(result.kind).toBe("PUBLICATION_AMBIGUOUS");
+  });
+});
+
+describe("RT002-P5 registry credentials by reference (R3 repair)", () => {
+  it("RT002-P5: verification succeeds with the referenced credential and fails closed without it; values never in result/log/env", async () => {
+    const user = "rt002";
+    const password = "s3cr3t-registry-pass";
+    const authBlob = Buffer.from(`${user}:${password}`).toString("base64");
+    const expectedAuth = `Basic ${authBlob}`;
+    const server = createServer((req, res) => {
+      if (req.headers.authorization !== expectedAuth) {
+        res.writeHead(401, { "www-authenticate": 'Basic realm="rt002-test"' });
+        res.end("unauthorized");
+        return;
+      }
+      if (req.url === "/v2/") {
+        res.writeHead(200);
+        res.end("{}");
+        return;
+      }
+      res.writeHead(200, {
+        "content-type": "application/vnd.oci.image.index.v1+json",
+        "docker-content-digest": VALID_DIGEST,
+      });
+      res.end(
+        JSON.stringify({
+          schemaVersion: 2,
+          manifests: [
+            { digest: `sha256:${"c".repeat(64)}`, platform: { os: "linux", architecture: "amd64" } },
+          ],
+        }),
+      );
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    const port = typeof address === "object" && address != null ? address.port : 0;
+    const endpoint = `http://127.0.0.1:${port}`;
+    try {
+      // the referenced docker config.json — credential values live ONLY here
+      const credDir = await newStaging();
+      const credPath = join(credDir, "config.json");
+      await writeFile(credPath, JSON.stringify({ auths: { [`127.0.0.1:${port}`]: { auth: authBlob } } }));
+
+      const tar = trustedContextTar();
+      const request = makeRequest({
+        secrets: [],
+        source: {
+          source_id: "src-1",
+          tenant: "t1",
+          context_ref: "mem://ctx/1",
+          context_hash: sha256HexBytes(tar),
+          dockerfile_path: "Dockerfile",
+          uploaded_by: "tester",
+        },
+      });
+      let seenDockerConfig: string | null | undefined;
+      let seenEnvJson = "";
+      const makeRunner = (storage: FakeStorage) => {
+        storage.objects.set("mem://ctx/1", tar);
+        const runner = new FakeRunner((argv) =>
+          argv[1] === "build" ? { code: 0, stdout: "BUILD OK\n" } : { code: 0, stdout: "" },
+        );
+        const origRun = runner.run.bind(runner);
+        runner.run = async (
+          file: string,
+          argv: readonly string[],
+          opts: { timeout_ms: number; env?: Record<string, string> },
+        ) => {
+          const res = await origRun(file, argv, opts);
+          if (argv[1] === "build") {
+            seenDockerConfig = opts.env?.DOCKER_CONFIG;
+            seenEnvJson = JSON.stringify(opts.env ?? {});
+            const metaPath = argv[argv.indexOf("--metadata-file") + 1] as string;
+            await writeFile(
+              metaPath,
+              JSON.stringify({
+                "containerimage.descriptor": {
+                  mediaType: "application/vnd.oci.image.index.v1+json",
+                  digest: VALID_DIGEST,
+                },
+                "containerimage.digest": VALID_DIGEST,
+              }),
+            );
+          }
+          return res;
+        };
+        return runner;
+      };
+      const logDir = await newStaging();
+
+      // (a) with the credential reference → SUCCEEDED_PUBLISHED
+      const storageA = new FakeStorage();
+      const withCred = createBuildAdapter({
+        config: makeConfig({
+          registry: { endpoint, namespace: "runx-test", credentials_ref: credPath },
+          log_dir: logDir,
+        }) as never,
+        storage: storageA,
+        runner: makeRunner(storageA),
+      });
+      const ok = await withCred.execute(request, CAPABILITY);
+      expect(ok.kind).toBe("SUCCEEDED_PUBLISHED");
+      // buildx receives the reference via DOCKER_CONFIG (a path), never argv;
+      // no credential value in argv, env, result or the persisted log
+      expect(seenDockerConfig).toBe(credDir);
+      expect(seenEnvJson).not.toContain(password);
+      expect(seenEnvJson).not.toContain(authBlob);
+      const serialized = JSON.stringify(ok);
+      expect(serialized).not.toContain(password);
+      expect(serialized).not.toContain(authBlob);
+      if (ok.kind !== "SUCCEEDED_PUBLISHED") throw new Error("expected success");
+      const persisted = await readFile(ok.log_ref, "utf8");
+      expect(persisted).not.toContain(password);
+      expect(persisted).not.toContain(authBlob);
+      expect(persisted).not.toContain(expectedAuth);
+
+      // (b) without the reference → fails closed: the auth-required registry
+      // rejects verification, so the outcome is never success
+      const storageB = new FakeStorage();
+      const anonymous = createBuildAdapter({
+        config: makeConfig({ registry: { endpoint, namespace: "runx-test" }, log_dir: logDir }) as never,
+        storage: storageB,
+        runner: makeRunner(storageB),
+      });
+      const noCred = await anonymous.execute(request, CAPABILITY);
+      expect(noCred.kind).toBe("PUBLICATION_AMBIGUOUS");
+
+      // (c) an unresolvable configured reference is a typed pre-invocation
+      // rejection — zero backend invocations, never a workaround
+      const storageC = new FakeStorage();
+      const runnerC = makeRunner(storageC);
+      const broken = createBuildAdapter({
+        config: makeConfig({
+          registry: { endpoint, namespace: "runx-test", credentials_ref: join(credDir, "absent.json") },
+          log_dir: logDir,
+        }) as never,
+        storage: storageC,
+        runner: runnerC,
+      });
+      const missing = await broken.execute(request, CAPABILITY);
+      expect(missing.kind).toBe("FAILED");
+      if (missing.kind === "FAILED") expect(missing.error_class).toBe("CREDENTIALS_UNAVAILABLE");
+      expect(runnerC.calls.filter((c) => c.argv[1] === "build")).toHaveLength(0);
+      expect(storageC.getCalls).toBe(0);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 });
 
@@ -672,7 +1006,7 @@ describe("supporting: context ingestion and outcome mapping", () => {
     const leftovers = (await readdir(stagingRoot)).filter((n) => n.startsWith("runx-rt002-"));
     expect(leftovers).toEqual([]);
     // module version pinned
-    expect(BUILD_ADAPTER_MODULE_VERSION).toBe("0.4.0-rt002-r1");
+    expect(BUILD_ADAPTER_MODULE_VERSION).toBe("0.4.0-rt002-r2");
   });
 });
 

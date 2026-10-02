@@ -33,6 +33,11 @@ export interface VerifyPublishedInput {
   media_type: ManifestMediaType | null;
   /** Selected platform, e.g. "linux/amd64" (optional /variant segment honored). */
   platform: string;
+  /**
+   * Authorization header value resolved from the operator credential
+   * reference (RT002-K4); null = anonymous. Never echoed into outcomes.
+   */
+  authorization?: string | null;
   timeout_ms: number;
 }
 
@@ -74,7 +79,10 @@ export async function verifyPublishedManifest(
   let response: RegistryFetchResponse;
   try {
     response = await fetchFn(url, {
-      headers: { Accept: ACCEPT },
+      headers: {
+        Accept: ACCEPT,
+        ...(input.authorization != null ? { Authorization: input.authorization } : {}),
+      },
       signal: AbortSignal.timeout(input.timeout_ms),
     });
   } catch (error) {
@@ -144,3 +152,44 @@ export const defaultRegistryFetch: RegistryFetch = async (url, init) => {
     json: () => response.json(),
   };
 };
+
+export interface RegistryProbeOutcome {
+  /** true only when the registry returned ANY HTTP response (any status —
+   *  a 401/5xx still proves TCP+HTTP reachability). false = no response at
+   *  all (connect refused/reset, DNS, timeout). */
+  reachable: boolean;
+  /** Safe one-line fact for the per-operation log (never credential-bearing). */
+  detail: string;
+}
+
+/**
+ * Pre-invocation connectivity probe to the configured registry (RT002-K5
+ * repair): a failed probe is the adapter's positive proof that a subsequent
+ * non-zero push-phase exit could not have published — the registry was
+ * unreachable before the backend was invoked.
+ */
+export async function probeRegistry(
+  endpoint: string,
+  authorization: string | null,
+  timeoutMs: number,
+  fetchFn: RegistryFetch,
+): Promise<RegistryProbeOutcome> {
+  const url = `${endpoint.replace(/\/+$/, "")}/v2/`;
+  try {
+    const response = await fetchFn(url, {
+      headers: {
+        Accept: ACCEPT,
+        ...(authorization != null ? { Authorization: authorization } : {}),
+      },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    return { reachable: true, detail: `registry probe HTTP ${response.status} (reachable)` };
+  } catch (error) {
+    return {
+      reachable: false,
+      detail: `registry probe failed (unreachable pre-invocation): ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    };
+  }
+}

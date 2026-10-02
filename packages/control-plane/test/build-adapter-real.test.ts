@@ -7,9 +7,15 @@
  * http://127.0.0.1:5000). Otherwise every test here skips — and a skip is
  * NOT_RUN, never a PASS. A machine-readable record is written to
  * RUNX_RT002_RECORD when set.
+ *
+ * RT002-P6 authenticated-registry variant (R3 repair): additionally gated on
+ * RUNX_RT002_REGISTRY_AUTH (e.g. http://127.0.0.1:5001, a throwaway
+ * registry:2 with htpasswd Basic auth on loopback) and
+ * RUNX_RT002_DOCKER_CONFIG (path to a docker config.json carrying the auth
+ * entry — the operator credential REFERENCE; values never enter tests).
  */
 import { createHash } from "node:crypto";
-import { mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,6 +35,11 @@ const BUILDER = process.env.RUNX_RT002_BUILDER ?? "runx-rt002-builder";
 const REGISTRY_CONTAINER = process.env.RUNX_RT002_REGISTRY_CONTAINER ?? "runx-rt002-registry";
 const RECORD_PATH = process.env.RUNX_RT002_RECORD ?? "";
 const TUPLE = REAL && REGISTRY !== "";
+// R3 repair: authenticated-registry variant (throwaway htpasswd registry:2 on loopback)
+const REGISTRY_AUTH = process.env.RUNX_RT002_REGISTRY_AUTH ?? "";
+const REGISTRY_AUTH_CONTAINER = process.env.RUNX_RT002_REGISTRY_AUTH_CONTAINER ?? "runx-rt002-registry-auth";
+const CREDENTIALS_REF = process.env.RUNX_RT002_DOCKER_CONFIG ?? "";
+const TUPLE_AUTH = TUPLE && REGISTRY_AUTH !== "" && CREDENTIALS_REF !== "";
 
 const CAPABILITY: BuildBackendCapability = {
   backend_id: "buildx-docker-container",
@@ -85,11 +96,16 @@ async function cli(file: string, argv: readonly string[], timeoutMs = 60_000) {
   return { code: res.code, stdout: res.stdout, stderr: res.stderr };
 }
 
-function realConfig(stagingRoot: string, logDir: string, endpoint = REGISTRY): BuildAdapterConfig {
+function realConfig(
+  stagingRoot: string,
+  logDir: string,
+  endpoint = REGISTRY,
+  credentialsRef: string | null = null,
+): BuildAdapterConfig {
   return {
     capability: CAPABILITY,
     builder_name: BUILDER,
-    registry: { endpoint, namespace: "runx-rt002-e2e" },
+    registry: { endpoint, namespace: "runx-rt002-e2e", credentials_ref: credentialsRef },
     quotas: { max_context_bytes: 16 * 1024 * 1024, max_context_members: 1000 },
     secret_sources: {},
     redact_values: [],
@@ -430,6 +446,78 @@ describe.skipIf(!TUPLE)("RT002 real tuple (WSL Ubuntu, buildx + loopback registr
     },
     60_000,
   );
+
+  // R3 repair: throwaway registry:2 + htpasswd Basic auth on loopback. The
+  // operator credential reference (path to a docker config.json) is used by
+  // buildx via DOCKER_CONFIG and by the independent verification client;
+  // anonymous access against the same registry must fail closed.
+  describe.skipIf(!TUPLE_AUTH)("RT002-P6 authenticated registry variant (htpasswd on loopback)", () => {
+    it(
+      "RT002-P6: credential by reference pushes and verifies; anonymous fails closed",
+      async () => {
+        // (a) with the operator credential reference → SUCCEEDED_PUBLISHED
+        const withCred = await newRoots("p6a");
+        const storageA = new MemStorage();
+        const adapterA = createBuildAdapter({
+          config: realConfig(withCred.stagingRoot, withCred.logDir, REGISTRY_AUTH, CREDENTIALS_REF),
+          storage: storageA,
+        });
+        const requestA = await stageRequest(storageA, "multistage", {
+          target: "final",
+          args: { MARKER_ARG: "rt002-p6" },
+        });
+        const resultA = mustSuccess(await adapterA.execute(requestA, CAPABILITY));
+        // the pushed manifest is independently retrievable with the same
+        // referenced credential (config Env read back over authenticated HTTP)
+        const repoPath = resultA.repository.replace(/^[^/]+\//, "");
+        const authBlob = JSON.parse(await readFile(CREDENTIALS_REF, "utf8") as string) as {
+          auths: Record<string, { auth?: string }>;
+        };
+        const host = REGISTRY_AUTH.replace(/^https?:\/\//, "").replace(/\/+$/, "");
+        const auth = authBlob.auths[host]?.auth ?? authBlob.auths[`http://${host}`]?.auth;
+        expect(auth ?? "").not.toBe("");
+        const envRes = await fetch(
+          `${REGISTRY_AUTH}/v2/${repoPath}/manifests/${resultA.manifest_digest}`,
+          { headers: { Accept: `${INDEX_ACCEPT}, ${MANIFEST_ACCEPT}`, Authorization: `Basic ${auth}` } },
+        );
+        expect(envRes.status).toBe(200);
+
+        // (b) anonymous against the same authenticated registry → fails
+        // closed: push is denied after the push phase started and the
+        // pre-invocation probe got an HTTP response, so the outcome is
+        // PUBLICATION_AMBIGUOUS — never SUCCEEDED_PUBLISHED
+        const anon = await newRoots("p6b");
+        const storageB = new MemStorage();
+        const adapterB = createBuildAdapter({
+          config: realConfig(anon.stagingRoot, anon.logDir, REGISTRY_AUTH, null),
+          storage: storageB,
+        });
+        const requestB = await stageRequest(storageB, "multistage", {
+          target: "final",
+          args: { MARKER_ARG: "rt002-p6-anon" },
+        });
+        const resultB = await adapterB.execute(requestB, CAPABILITY);
+        expect(resultB.kind).not.toBe("SUCCEEDED_PUBLISHED");
+        expect(resultB.kind).toBe("PUBLICATION_AMBIGUOUS");
+        oracleRecords.push({
+          oracle: "RT002-P6",
+          outcome: "SUCCEEDED_PUBLISHED with credentials_ref + PUBLICATION_AMBIGUOUS anonymous",
+          authenticated: {
+            repository: resultA.repository,
+            manifest_digest: resultA.manifest_digest,
+            authenticated_retrieval_status: envRes.status,
+            credential: "operator reference (docker config.json path) via DOCKER_CONFIG + verification Authorization header; values never in argv/result/log",
+          },
+          anonymous: {
+            kind: resultB.kind,
+            observed: resultB.kind === "PUBLICATION_AMBIGUOUS" ? resultB.observed : null,
+          },
+          non_claim: "loopback htpasswd tuple only — no production TLS/region registry claim",
+        });
+      },
+      2 * BUILD_TIMEOUT_MS + 240_000,
+    );
+  });
 });
 
 afterAll(async () => {
@@ -459,6 +547,19 @@ afterAll(async () => {
         note: "throwaway loopback registry:2, no TLS, no auth, destroyed after the run",
       },
     };
+    if (TUPLE_AUTH) {
+      const [authImage, authDigest] = await Promise.all([
+        cli("docker", ["inspect", "--format", "{{.Config.Image}}", REGISTRY_AUTH_CONTAINER]),
+        cli("docker", ["inspect", "--format", "{{.Image}}", REGISTRY_AUTH_CONTAINER]),
+      ]);
+      (record.tuple as Record<string, unknown>).registry_authenticated = {
+        container: REGISTRY_AUTH_CONTAINER,
+        image: authImage.stdout.trim(),
+        image_id: authDigest.stdout.trim(),
+        endpoint: REGISTRY_AUTH,
+        note: "throwaway loopback registry:2 with htpasswd Basic auth, no TLS, destroyed after the run; NOT a production TLS/region tuple",
+      };
+    }
   } catch {
     /* tuple identity best-effort */
   }
