@@ -1,0 +1,71 @@
+command: RUNX_RT002_REAL_TUPLE=1 RUNX_RT002_REGISTRY=http://127.0.0.1:5000 RUNX_RT002_RECORD=/tmp/rt002-05-real-tuple-record.json pnpm exec vitest run --project @ecf/control-plane test/build-adapter-real.test.ts -t "RT002-F" (affected cases only per dispatch v0.4-RT002-B3: F1 ambiguity paths, F2, F3)
+node: /usr/local/bin/node v24.21.0
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90m/home/cc/runx-rt002-wsl[39m
+
+[90mstdout[2m | test/build-adapter-real.test.ts
+[22m[39mRT002 real-tuple record: {
+  "oracles": [
+    {
+      "oracle": "RT002-F1",
+      "outcome": "FAILED (pre-invocation gate, zero buildx invocations) + PUBLICATION_AMBIGUOUS",
+      "push_failure": {
+        "error_class": "PUSH_FAILED",
+        "message": "pre-invocation connectivity probe to the configured registry failed; BuildKit was never invoked (zero backend invocations) — publication impossible for this operation (registry probe failed (unreachable pre-invocation): fetch failed)",
+        "build_invocations": 0,
+        "log_records_no_backend_invocation": true
+      },
+      "ambiguous": {
+        "observed": "push reported (digest sha256:[redacted]) but retrieval/platform verification failed: manifest retrieval by digest failed: connect ECONNREFUSED 127.0.0.1:5000 (sabotaged verification client)",
+        "reported_digest": "sha256:de6fa6b477cfbf47ee0141a720ba39f5c0c07e6eba97ff7723c92ed39046f9be",
+        "build_invocations": 1,
+        "truth_check": "imagetools inspect 127.0.0.1:5000/runx-rt002-e2e/e2e/req-real-2-2f1caa7878a7@sha256:de6fa6b477cfbf47ee0141a720ba39f5c0c07e6eba97ff7723c92ed39046f9be exit 0 (manifest really published)"
+      }
+    },
+    {
+      "oracle": "RT002-F2",
+      "outcome": "FAILED",
+      "error_class": "BACKEND_UNREACHABLE",
+      "message": "backend unreachable: ERROR: no builder \"runx-rt002-ghost-builder\" found"
+    },
+    {
+      "oracle": "RT002-F3",
+      "outcome": "staging absent on SUCCEEDED_PUBLISHED / FAILED / PUBLICATION_AMBIGUOUS",
+      "post_listings": {
+        "f1a": [],
+        "f1b": [],
+        "f2": []
+      }
+    }
+  ],
+  "tuple": {
+    "host": "WSL Ubuntu",
+    "node": "v24.21.0",
+    "docker_client": "29.1.3",
+    "docker_server": "29.1.3",
+    "buildx": "github.com/docker/buildx 0.30.1 0.30.1-0ubuntu1",
+    "builder": {
+      "name": "runx-rt002-builder",
+      "inspect": "Name:          runx-rt002-builder\nDriver:        docker-container\nLast Activity: 2026-10-02 16:32:04 +0000 UTC\n\nNodes:\nName:                  runx-rt002-builder0\nEndpoint:              unix:///var/run/docker.sock\nDriver Options:        network=\"host\"\nStatus:                running\nBuildKit daemon flags: --allow-insecure-entitlement=network.host\nBuildKit version:      v0.33.1\nPlatforms:             linux/amd64, linux/amd64/v2, linux/amd64/v3, linux/amd64/v4, linux/arm64, linux/riscv64, linux/ppc64le, linux/s390x, linux/386, linux/arm/v7, linux/arm/v6\nLabels:\n org.mobyproject.buildkit.worker.executor:         oci\n org.mobyproject.buildkit.worker.hostname:         Nilar\n org.mobyproject.buildkit.worker.network:          host\n org.mobyproject.buildkit.worker.oci.process-mode: sandbox\n org.mobyproject.buildkit.worker.selinux.enabled:  false\n org.mobyproject.buildkit.worker.snapshotter:      overlayfs\nGC Policy rule#0:\n All:            false\n Filters:        type==source.local type==exec.cachemount type==source.git.checkout\n Keep Duration:  48h0m0s\n Max Used Space: 488.3MiB\nGC Policy rule#1:\n All:            false\n Keep Duration:  1440h0m0s\n Reserved Space: 6.519GiB\n Max Used Space: 46.57GiB\n Min Free Space: 12.11GiB\nGC Policy rule#2:\n All:            false\n Reserved Space: 6.519GiB\n Max Used Space: 46.57GiB\n Min Free Space: 12.11GiB\nGC Policy rule#3:\n All:            true\n Reserved Space: 6.519GiB\n Max Used Space: 46.57GiB\n Min Free Space: 12.11GiB\nFile#buildkitd.toml:\n > \n > [registry]\n > \n >   [registry.\"127.0.0.1:5000\"]\n >     http = true\n > \n"
+    },
+    "registry": {
+      "container": "runx-rt002-registry",
+      "image": "registry:2",
+      "image_id": "sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373",
+      "endpoint": "http://127.0.0.1:5000",
+      "note": "throwaway loopback registry:2, no TLS, no auth, destroyed after the run"
+    }
+  }
+}
+
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/build-adapter-real.test.ts [2m([22m[2m8 tests[22m[2m | [22m[33m5 skipped[39m[2m)[22m[33m 25331[2mms[22m[39m
+   [32m✓[39m RT002 real tuple (WSL Ubuntu, buildx + loopback registry:2) [2m(8)[22m
+     [33m[2m✓[22m[39m RT002-F1 dead registry -> pre-invocation PUSH_FAILED with zero buildx invocations; push reported but retrieval unverifiable -> PUBLICATION_AMBIGUOUS[33m 22564[2mms[22m[39m
+     [33m[2m✓[22m[39m RT002-F2 backend unreachable -> FAILED with capability error[33m 2119[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m3 passed[39m[22m[2m | [22m[33m5 skipped[39m[90m (8)[39m
+[2m   Start at [22m 00:31:50
+[2m   Duration [22m 26.41s[2m (tests 97%, transform 2%, import 1%)[22m
+
+exit: 0
