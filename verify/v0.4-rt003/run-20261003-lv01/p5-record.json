@@ -1,0 +1,287 @@
+{
+  "oracle": "RT003-P5",
+  "oracle_title": "independent cold digest retrieval of an RT002-built revision from a host without the builder store, recorded as build->record trace",
+  "run_id": "run-20261003-lv01",
+  "dispatch": "v0.4-RT003-V1",
+  "execution_profile": "PLATFORM_VALIDATOR",
+  "operator": "other:local-validator-01",
+  "tested_sha": "9e46c0435b776d59775cb6816991e6047339ccf8",
+  "branch_head_at_run": "8c9e9a5363a957fdae830ed8deea69b4e99375fb",
+  "outcome": "PASS",
+  "flow": "RT002 adapter build -> RT003 requestBuild(VERIFYING) -> independent registry verification -> verifyAndCommitReady (file-backed SqliteStore) -> cold dind pull+run by repository@digest -> registry HTTP API digest cross-check",
+  "assertions": [
+    {
+      "name": "busybox digest is sha256:hex",
+      "expected": true,
+      "actual": true,
+      "pass": true
+    },
+    {
+      "name": "operation state after requestBuild is VERIFYING",
+      "expected": "VERIFYING",
+      "actual": "VERIFYING",
+      "pass": true
+    },
+    {
+      "name": "verifyAndCommitReady outcome kind",
+      "expected": "ready",
+      "actual": "ready",
+      "pass": true
+    },
+    {
+      "name": "revision state READY",
+      "expected": "READY",
+      "actual": "READY",
+      "pass": true
+    },
+    {
+      "name": "revision publication complete",
+      "expected": true,
+      "actual": true,
+      "pass": true
+    },
+    {
+      "name": "revision platform_verified",
+      "expected": true,
+      "actual": true,
+      "pass": true
+    },
+    {
+      "name": "revision repository has no tag (last path segment is tag-free)",
+      "expected": true,
+      "actual": true,
+      "pass": true
+    },
+    {
+      "name": "revision platform",
+      "expected": "linux/amd64",
+      "actual": "linux/amd64",
+      "pass": true
+    },
+    {
+      "name": "revision build_id == operation id",
+      "expected": "runtime-build-95a3c16e-26dd-44eb-8728-0d26be8afcdb",
+      "actual": "runtime-build-95a3c16e-26dd-44eb-8728-0d26be8afcdb",
+      "pass": true
+    },
+    {
+      "name": "revision tenant",
+      "expected": "e2e",
+      "actual": "e2e",
+      "pass": true
+    },
+    {
+      "name": "operation row present in the real file-backed SqliteStore",
+      "expected": true,
+      "actual": true,
+      "pass": true
+    },
+    {
+      "name": "revision row present in the real file-backed SqliteStore",
+      "expected": true,
+      "actual": true,
+      "pass": true
+    },
+    {
+      "name": "store operation terminal state (commitReady leaves the op terminal READY)",
+      "expected": "READY",
+      "actual": "READY",
+      "pass": true
+    },
+    {
+      "name": "store revision digest equals service fact",
+      "expected": "sha256:36a68fa914eaaa2e764363bf2a756d30a7e52ce877fec5fb7db82e2e4040e185",
+      "actual": "sha256:36a68fa914eaaa2e764363bf2a756d30a7e52ce877fec5fb7db82e2e4040e185",
+      "pass": true
+    },
+    {
+      "name": "dind image store empty before pull",
+      "expected": 0,
+      "actual": 0,
+      "pass": true
+    },
+    {
+      "name": "pulled image RepoDigests contains the READY digest",
+      "expected": true,
+      "actual": true,
+      "pass": true
+    },
+    {
+      "name": "pulled image platform",
+      "expected": "linux/amd64",
+      "actual": "linux/amd64",
+      "pass": true
+    },
+    {
+      "name": "cold-run sentinel output equals the built sentinel",
+      "expected": "RUNX_RT003_P5_RUN-20261003-LV01_cf4c87faeaf5874d",
+      "actual": "RUNX_RT003_P5_RUN-20261003-LV01_cf4c87faeaf5874d",
+      "pass": true
+    },
+    {
+      "name": "registry manifest-by-digest HTTP status",
+      "expected": 200,
+      "actual": 200,
+      "pass": true
+    },
+    {
+      "name": "registry Docker-Content-Digest header equals READY digest",
+      "expected": "sha256:36a68fa914eaaa2e764363bf2a756d30a7e52ce877fec5fb7db82e2e4040e185",
+      "actual": "sha256:36a68fa914eaaa2e764363bf2a756d30a7e52ce877fec5fb7db82e2e4040e185",
+      "pass": true
+    },
+    {
+      "name": "registry manifest body sha256 equals READY digest",
+      "expected": "sha256:36a68fa914eaaa2e764363bf2a756d30a7e52ce877fec5fb7db82e2e4040e185",
+      "actual": "sha256:36a68fa914eaaa2e764363bf2a756d30a7e52ce877fec5fb7db82e2e4040e185",
+      "pass": true
+    },
+    {
+      "name": "registry manifest platform fact",
+      "expected": "linux/amd64",
+      "actual": "linux/amd64",
+      "pass": true
+    }
+  ],
+  "build": {
+    "request_id": "req-rt003-p5-1",
+    "context_sha256": "143c0fddb97ec7c3c1329acfd11857692c0bf04dad50d982520ee2e4e48ab9d0",
+    "dockerfile": "FROM busybox@sha256:fd7dc98638c8e305f4dc34e979f1c0fdfdcaeb0fbf8fcff77ae834b6da3d7e6e\nCOPY sentinel.txt /ctx/sentinel.txt\nCMD [\"cat\", \"/ctx/sentinel.txt\"]\n",
+    "sentinel": "RUNX_RT003_P5_RUN-20261003-LV01_cf4c87faeaf5874d",
+    "adapter_result": {
+      "repository": "127.0.0.1:5000/runx-rt003-p5/e2e/req-rt003-p5-1-c7a67dba150f",
+      "manifest_digest": "sha256:36a68fa914eaaa2e764363bf2a756d30a7e52ce877fec5fb7db82e2e4040e185",
+      "manifest_media_type": "application/vnd.oci.image.index.v1+json",
+      "input_fingerprint": "eafebe018ae4968625fee3acd473d459c2153ba85f2f811b96c4a1c36bc754ef",
+      "provenance_ref": null,
+      "log_ref": "/tmp/runx-rt003-p5-logs-7ruhBR/req-rt003-p5-1.log"
+    }
+  },
+  "rt003": {
+    "operation": {
+      "operation_id": "runtime-build-95a3c16e-26dd-44eb-8728-0d26be8afcdb",
+      "tenant": "e2e",
+      "request_key": "rt003-p5-cold-1",
+      "input_hash": "eafebe018ae4968625fee3acd473d459c2153ba85f2f811b96c4a1c36bc754ef",
+      "operation_token": "runtime-token-1eb0445f-0727-465c-976f-94ad32766c95",
+      "state": "READY",
+      "source_id": "src-rt003-p5-1",
+      "request": {
+        "request_id": "req-rt003-p5-1",
+        "source": {
+          "source_id": "src-rt003-p5-1",
+          "tenant": "e2e",
+          "context_ref": "mem://ctx/p5",
+          "context_hash": "143c0fddb97ec7c3c1329acfd11857692c0bf04dad50d982520ee2e4e48ab9d0",
+          "dockerfile_path": "Dockerfile",
+          "uploaded_by": "rt003-p5-harness"
+        },
+        "target": null,
+        "args": {},
+        "platform": "linux/amd64",
+        "secrets": []
+      },
+      "backend_result": {
+        "kind": "SUCCEEDED_PUBLISHED",
+        "repository": "127.0.0.1:5000/runx-rt003-p5/e2e/req-rt003-p5-1-c7a67dba150f",
+        "manifest_digest": "sha256:36a68fa914eaaa2e764363bf2a756d30a7e52ce877fec5fb7db82e2e4040e185",
+        "manifest_media_type": "application/vnd.oci.image.index.v1+json",
+        "platform": "linux/amd64",
+        "input_fingerprint": "eafebe018ae4968625fee3acd473d459c2153ba85f2f811b96c4a1c36bc754ef",
+        "provenance_ref": null,
+        "log_ref": "/tmp/runx-rt003-p5-logs-7ruhBR/req-rt003-p5-1.log"
+      },
+      "error": null,
+      "private_evidence_ref": "/tmp/runx-rt003-p5-logs-7ruhBR/req-rt003-p5-1.log",
+      "created_at": "2026-10-02T20:51:54Z",
+      "updated_at": "2026-10-02T20:52:00Z"
+    },
+    "revision": {
+      "contract_version": "0.4.0-rt001-r1",
+      "revision_id": "runtime-runtime-build-95a3c16e-26dd-44eb-8728-0d26be8afcdb",
+      "tenant": "e2e",
+      "visibility": "tenant",
+      "source_kind": "dockerfile",
+      "source_id": "src-rt003-p5-1",
+      "build_id": "runtime-build-95a3c16e-26dd-44eb-8728-0d26be8afcdb",
+      "prebuilt_index": null,
+      "platform": "linux/amd64",
+      "repository": "127.0.0.1:5000/runx-rt003-p5/e2e/req-rt003-p5-1-c7a67dba150f",
+      "manifest_digest": "sha256:36a68fa914eaaa2e764363bf2a756d30a7e52ce877fec5fb7db82e2e4040e185",
+      "manifest_media_type": "application/vnd.oci.image.index.v1+json",
+      "config_image_id": null,
+      "requirements": {
+        "kernel_min": null,
+        "libc": null
+      },
+      "provenance_ref": null,
+      "evidence_ref": "http://127.0.0.1:5000/v2 manifest-by-digest HTTP 200 (independent verification client)",
+      "created_at": "2026-10-02T20:52:00Z",
+      "state": "READY",
+      "publication": {
+        "complete": true,
+        "platform_verified": true,
+        "verified_at": "2026-10-02T20:52:00Z"
+      },
+      "build_token": "runtime-token-1eb0445f-0727-465c-976f-94ad32766c95",
+      "input_fingerprint": "eafebe018ae4968625fee3acd473d459c2153ba85f2f811b96c4a1c36bc754ef",
+      "error": null
+    },
+    "store": "real file-backed SqliteStore (node:sqlite DatabaseSync) on WSL ext4"
+  },
+  "cold_retrieval": {
+    "build_side_repository": "127.0.0.1:5000/runx-rt003-p5/e2e/req-rt003-p5-1-c7a67dba150f",
+    "ref": "runx-rt003-p5-registry:5000/runx-rt003-p5/e2e/req-rt003-p5-1-c7a67dba150f@sha256:36a68fa914eaaa2e764363bf2a756d30a7e52ce877fec5fb7db82e2e4040e185",
+    "deviation_note": "the dispatch example used the host loopback ref 127.0.0.1:5000/<repo>@<digest>; a --network host dind deleted the host docker0 bridge (infra failure, recorded here and in the run report), so the cold daemon instead resolves the SAME registry container by name over a dedicated bridge network — identical repository path and digest, identical registry:2 instance",
+    "dind_images_before_pull": "REPOSITORY   TAG       IMAGE ID   CREATED   SIZE",
+    "dind_pull_stdout": "<see 03-harness-run.txt raw pull output>",
+    "dind_inspect": "[\"runx-rt003-p5-registry:5000/runx-rt003-p5/e2e/req-rt003-p5-1-c7a67dba150f@sha256:36a68fa914eaaa2e764363bf2a756d30a7e52ce877fec5fb7db82e2e4040e185\"] linux/amd64",
+    "dind_run_stdout": "RUNX_RT003_P5_RUN-20261003-LV01_cf4c87faeaf5874d",
+    "registry_manifest_url": "http://127.0.0.1:5000/v2/runx-rt003-p5/e2e/req-rt003-p5-1-c7a67dba150f/manifests/sha256:36a68fa914eaaa2e764363bf2a756d30a7e52ce877fec5fb7db82e2e4040e185",
+    "registry_docker_content_digest": "sha256:36a68fa914eaaa2e764363bf2a756d30a7e52ce877fec5fb7db82e2e4040e185",
+    "registry_manifest_body_sha256": "sha256:36a68fa914eaaa2e764363bf2a756d30a7e52ce877fec5fb7db82e2e4040e185",
+    "registry_manifest_media_type": "application/vnd.oci.image.index.v1+json",
+    "registry_platform_fact": "linux/amd64"
+  },
+  "tuple": {
+    "host": "WSL Ubuntu (ext4), kernel 6.18.40.1-microsoft-standard-WSL2",
+    "node": "v24.21.0",
+    "docker_client": "29.1.3",
+    "docker_server": "29.1.3",
+    "buildx": "github.com/docker/buildx 0.30.1 0.30.1-0ubuntu1",
+    "builder": {
+      "name": "runx-rt003-p5-builder",
+      "driver": "docker-container",
+      "driver_opts": "network=host; buildkitd [registry.\"127.0.0.1:5000\"] http=true",
+      "inspect_tail": "Name:          runx-rt003-p5-builder\nDriver:        docker-container\nLast Activity: 2026-10-02 20:51:57 +0000 UTC\n\nNodes:\nName:                  runx-rt003-p5-builder0\nEndpoint:              unix:///var/run/docker.sock\nDriver Options:        network=\"host\"\nStatus:                running\nBuildKit daemon flags: --allow-insecure-entitlement=network.host\nBuildKit version:      v0.33.1\nPlatforms:             linux/amd64, linux/amd64/v2, linux/amd64/v3, linux/amd64/v4, linux/arm64, linux/riscv64, linux/ppc64le, linux/s390x, linux/386, linux/arm/v7, linux/arm/v6"
+    },
+    "registry": {
+      "container": "runx-rt003-p5-registry",
+      "image": "registry:2",
+      "image_id": "sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373",
+      "endpoint": "http://127.0.0.1:5000",
+      "note": "throwaway loopback registry:2, no TLS, no auth, destroyed after the run"
+    },
+    "dind": {
+      "container": "runx-rt003-p5-dind",
+      "image": "docker:dind",
+      "image_id": "sha256:7dcdfc4a20246236f558175182ccace1eb15a41bd3eb119dd2284f393498b7c1",
+      "daemon": "29.8.2/overlayfs",
+      "storage_note": "inner dockerd default storage driver",
+      "network": "dedicated user-defined bridge network runx-rt003-p5-net (own netns; the inner dockerd creates its own docker0 inside the container and never touches the host network stack)",
+      "registry_alias": "runx-rt003-p5-registry:5000 — the SAME runx-rt003-p5-registry container also attached to runx-rt003-p5-net; host-side endpoint remains 127.0.0.1:5000",
+      "note": "own dockerd, empty /var/lib/docker image store, no builder image store; destroyed after the run"
+    },
+    "busybox": {
+      "requested": "busybox:latest",
+      "digest": "sha256:fd7dc98638c8e305f4dc34e979f1c0fdfdcaeb0fbf8fcff77ae834b6da3d7e6e",
+      "resolution": "docker buildx imagetools inspect --raw (registry-direct, no daemon image store)"
+    }
+  },
+  "non_claims": [
+    "not a rerun of the five pack gates (B2 ran those on the same tested_sha C)",
+    "not a code review and not a review substitution",
+    "concern-level real-tuple evidence only: not INT001/VAL001/Version-Closure/Release PASS",
+    "loopback no-TLS no-auth registry tuple only - no production TLS/region registry claim"
+  ]
+}
