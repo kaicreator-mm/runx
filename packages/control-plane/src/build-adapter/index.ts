@@ -16,7 +16,7 @@ import { defaultRegistryFetch } from "./verify.ts";
 import type { RegistryFetch } from "./verify.ts";
 import type { BuildBackendCapability, BuildBackendResultPort, StorageBackend } from "@ecf/contracts";
 
-export const BUILD_ADAPTER_MODULE_VERSION = "0.4.0-rt002-r2";
+export const BUILD_ADAPTER_MODULE_VERSION = "0.4.0-rt002-r3";
 
 export interface CreateBuildAdapterDeps {
   /** Operator configuration; validated against BuildAdapterConfigSchema here. */
