@@ -1,0 +1,26 @@
+tested_sha (C): 3f00cd840417b20e872fe1df8fc3a06296771434
+tree (C): 8d8853deaf52e2b66d1c8e64d51a7df2f79ef38a
+host: MINGW64_NT-10.0-26200 Nilar 3.6.10-710e5275.x86_64 2026-07-28 09:32 UTC x86_64
+node: v26.8.1
+pnpm: 10.15.1
+git: git version 2.55.0.windows.5
+operator: other:local-builder-01 (LOCAL_BUILDER dispatch v0.4-RT003-B3; test-only repair of R1 P1 RT003-F4)
+
+five pack gates on C (all exit 0, raw outputs in this directory):
+  01-install.txt                   pnpm install --frozen-lockfile
+  02-control-plane-typecheck.txt   pnpm --filter @ecf/control-plane typecheck
+  03-control-plane-vitest.txt      pnpm exec vitest run --project @ecf/control-plane
+  04-root-typecheck.txt            pnpm typecheck
+  05-root-test.txt                 pnpm test
+
+counts on C (vs B2 baseline run-20261003-lb01 on 9e46c04, zero failures both):
+  control-plane vitest: 237 passed | 10 skipped (248)   [baseline 235 passed | 10 skipped (246)]
+  root pnpm test:       1220 passed | 10 skipped (1231) [baseline 1218 passed | 10 skipped (1229)]
+  delta = +2 = the new RT003-F4a and RT003-F4 cases; no test weakened or skipped.
+
+AC1 derivation (fixture sha256 pinned from 52428a2): 00-derivation.txt
+C delta vs branch start f9379de: only
+  packages/control-plane/test/runtime-revisions.test.ts
+  packages/control-plane/test/fixtures/rt003/v03-schema.sql
+  packages/control-plane/test/fixtures/rt003/.gitattributes
+No product code changed.
