@@ -1,0 +1,13 @@
+host: MINGW64_NT-10.0-26200 3.6.10-710e5275.x86_64 (repo gates); real tuple on WSL Ubuntu
+os: Windows 11 Pro 10.0.26200 (repo gates host); WSL Ubuntu (real tuple)
+node: v26.8.1 (repo gates); v24.21.0 at /usr/local/bin (real tuple)
+pnpm: 10.15.1 (both)
+git: git version 2.55.0.windows.5 (repo gates host)
+core.autocrlf: true
+tested_sha (C): ce116e0efcb0f2b6804dc3690f0073f8285b64dc
+tree (C): 8829a20b1d3c05c9d1443479d25a5d0c0fdc88e6
+branch: task/v0.4-RT002-dockerfile-build-adapter
+date: 2026-10-02T13:20:00Z
+dispatch: v0.4-RT002-B1 repair round 1
+outcome: repo gates exit 0 (01-05); real tuple 6/7 — RT002-F1 failed on the F1b truth check (sanitizeErrorText redacts 64-hex digests from the observed free text); repaired in round 2 (run-20261002-03). Preserved as history per defect_routing.
+real_tuple: same living tuple as run-20261002-01 (WSL Ubuntu, docker 29.1.3, buildx 0.30.1, docker-container builder runx-rt002-builder, throwaway loopback registry:2 on 127.0.0.1:5000; destroyed after run-20261002-03, proof in run-20261002-03/08-real-tuple-teardown.txt)
