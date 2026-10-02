@@ -1,0 +1,93 @@
+task: RT002
+exact_base: <BIND_AT_RT001_MERGE>
+source: W1-R1 §RT002 Tests + Semantic kernel (normative); ids are execution-pack mapping only — every kernel and oracle ID below is copied unchanged from the Task Pack and MUST name the corresponding test
+scope_note: unit oracles are pure (no docker/registry/network) and required on every host; real-tuple oracles run only on the configured BuildKit + loopback registry host (WSL Ubuntu, docker 29.1.3, buildx 0.30.1, registry:2 on loopback, docker-container builder, Node 24 at /usr/local/bin) and skip explicitly otherwise — a skip is NOT_RUN, never a PASS
+kernels:
+  - id: RT002-K1
+    predicate: argv is a pure function of (request, capability config) and contains only allow-listed flags; no request field maps to an entitlement, network, mount, builder or output-type flag
+    proven_by: [RT002-P1, RT002-N1]
+  - id: RT002-K2
+    predicate: SUCCEEDED_PUBLISHED ⇒ manifest digest (sha256, 64 hex) ≠ config ID, retrieved by digest for the requested platform after push
+    proven_by: [RT002-P2, RT002-N2, RT002-P3, RT002-P4]
+  - id: RT002-K3
+    predicate: staging containment — every extracted path p satisfies realpath(p) ⊂ staging root and no write traverses a symlink; Dockerfile resolves to a regular file inside staging
+    proven_by: [RT002-N3]
+  - id: RT002-K4
+    predicate: secret non-disclosure — for every secret value v supplied by configuration, v ∉ argv ∪ result ∪ provenance ∪ persisted log
+    proven_by: [RT002-N4, RT002-N5]
+  - id: RT002-K5
+    predicate: ambiguity is sticky — any publication outcome not positively verified is PUBLICATION_AMBIGUOUS or FAILED; the adapter never returns READY semantics
+    proven_by: [RT002-F1, RT002-F2]
+cases:
+  # ---- unit (pure, required everywhere) ----
+  - id: RT002-P1
+    kind: unit
+    title: argv builder for target/args/platform/secret-ref
+    requires: >-
+      argv contains only allow-listed flags with exact request values: -f <dockerfile path>, --target,
+      one --build-arg per public arg, --platform, --secret id=<configured reference id> per request
+      secret ref, image output to the op-scoped tenant-private repository name with push,
+      --metadata-file, operator-configured provenance; identical inputs give identical argv (pure);
+      no shell string anywhere
+  - id: RT002-P2
+    kind: unit
+    title: metadata parser extracts manifest digest
+    requires: backend metadata carrying a manifest descriptor digest parses to the RT001 manifest-digest shape with its manifest/index media type
+  - id: RT002-N1
+    kind: unit
+    title: forbidden fields unrepresentable or rejected
+    requires: privileged/insecure entitlements, host network, host socket/bind mounts, local/tar outputs and builder override cannot be expressed through the request-facing types; any smuggled field is rejected before invocation
+  - id: RT002-N2
+    kind: unit
+    title: config-ID-only / tag-only / short digest metadata rejected
+    requires: metadata whose only digest is the config image ID, a mutable tag, or an incomplete/short digest is rejected as a success result (typed rejection, not success)
+  - id: RT002-N3
+    kind: unit
+    title: staging validator rejects unsafe archives
+    requires: traversal members, absolute paths, duplicate members, writes through a symlink ancestor, device/FIFO/socket members, size/count over configured quota, and a Dockerfile outside staging or symlinked out are each rejected; no extracted bytes survive rejection
+  - id: RT002-N4
+    kind: unit
+    title: secret ref with unsupported capability rejected pre-invoke
+    requires: a request carrying secret references against a capability descriptor without secret-reference support is rejected before any staging fetch, extraction or backend invocation
+  - id: RT002-N5
+    kind: unit
+    title: sanitized log contains no configured secret/credential value
+    requires: captured backend output seeded with configured credential values/URLs and secret-shaped assignments is redacted (existing sanitizeErrorText plus configured values) before persistence/evidence; argv and result carry no secret value
+  # ---- real tuple (configured BuildKit + private registry, Linux/amd64) ----
+  - id: RT002-P3
+    kind: real_tuple
+    title: build with non-default target + public ARG + .dockerignore sentinel
+    requires: pushed image shows the target/ARG effect and lacks the .dockerignore-excluded sentinel; in-run backend/frontend identity (client version, builder name/driver, backend image identity where obtainable) recorded in evidence
+  - id: RT002-P4
+    kind: real_tuple
+    title: independent retrieval by repository@digest
+    requires: the pushed manifest for the selected platform is retrievable by digest from a runtime with no builder image store (cold retrieval output in evidence)
+  - id: RT002-N6
+    kind: real_tuple
+    title: missing COPY source -> FAILED with sanitized error
+    requires: a fixture context whose Dockerfile COPYs an absent source yields FAILED with a safe error class and a sanitized log reference; never success, never AMBIGUOUS
+  - id: RT002-N7
+    kind: real_tuple
+    title: changed context yields distinct build input and result record
+    requires: a one-byte context change produces a distinct verified context hash / input fingerprint and a distinct result record; no silent conflation
+  - id: RT002-F1
+    kind: real_tuple
+    title: registry push failure/unreachable -> FAILED or PUBLICATION_AMBIGUOUS, never success
+    requires: push failure before publication starts is FAILED; push reported but retrieval unverifiable, or timeout after publishing started, is PUBLICATION_AMBIGUOUS; never SUCCEEDED_PUBLISHED, never silently retried as a fresh build
+  - id: RT002-F2
+    kind: real_tuple
+    title: backend unreachable -> FAILED with capability error
+    requires: an unreachable builder/backend yields FAILED with a typed capability error class and sanitized log ref; no partial publication facts
+  - id: RT002-F3
+    kind: real_tuple
+    title: staging removed on all outcomes
+    requires: after SUCCEEDED_PUBLISHED, FAILED and PUBLICATION_AMBIGUOUS outcomes the per-operation staging directory is absent (evidence records pre/post listing)
+validation:
+  - pnpm install --frozen-lockfile
+  - pnpm --filter @ecf/control-plane typecheck
+  - pnpm exec vitest run --project @ecf/control-plane
+  - pnpm typecheck
+  - pnpm test
+  - real_tuple_oracles_on_WSL_Ubuntu_docker_29.1.3_buildx_0.30.1_loopback_registry:2_docker-container_builder_node24_/usr/local/bin
+  - exact_head_raw_output_txt_with_counts_host_node_pnpm_identity_tuple_identity_and_SHA256SUMS
+  - required_fresh_independent_exact_sha_review
