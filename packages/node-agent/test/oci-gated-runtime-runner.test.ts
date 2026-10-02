@@ -8,6 +8,7 @@
  * identically on the lane.
  */
 import { describe, expect, it } from "vitest";
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { JobAssignment } from "@ecf/contracts";
@@ -98,6 +99,7 @@ class FakeLane implements OciGatedLaneRuntime {
       target: { holderContainerId: "cid-holder", namespacePid: 4321, namespaceInode: 4026539999, owner: req.owner },
       holderName: "ecfn1h-x",
       workloadName: "ecfn1w-x",
+      workloadContainerId: null,
       workspaceRoot: req.workspace,
       imageRef: `${req.resolution.revision.repository}@${req.resolution.revision.manifest_digest}`,
       imageId: `sha256:${"e".repeat(64)}`,
@@ -157,13 +159,17 @@ class LegacyGateSpy implements JobGateBoundary {
   }
 }
 
-function setup(opts: { lane?: RevisionBackedJobLane | null; ociGated?: OciGatedLaneRuntime | null } = {}) {
+function setup(opts: {
+  lane?: RevisionBackedJobLane | null;
+  ociGated?: OciGatedLaneRuntime | null;
+  workDir?: string;
+} = {}) {
   const client = new FakeControlPlaneClient();
   const storage = new MemStorage();
   const rt = new LegacyRuntimeSpy();
   const gate = new LegacyGateSpy();
   const accountant = new NetworkAccountant({ counterSource: async () => undefined, warn: () => {} });
-  const config = makeConfig({ work_dir: path.join(os.tmpdir(), "ecf-runner-net001"), log_flush_ms: 20 });
+  const config = makeConfig({ work_dir: opts.workDir ?? path.join(os.tmpdir(), "ecf-runner-net001"), log_flush_ms: 20 });
   const runner = new JobRunner(client, rt, storage, accountant, config, {
     gate,
     gateMonitorIntervalMs: 30,
@@ -204,8 +210,6 @@ describe("NET001-N13 missing capability ⇒ typed refusal before RUNNING, zero p
   it("no lane resolver at all: the legacy path runs unchanged (branch inertness)", async () => {
     const { client, runner, rt, gate } = setup({});
     await runner.execute(makeAssignment());
-    // the legacy gate boundary ran (and refused — the spy throws), proving the
-    // branch never fired without a resolver
     expect(gate.prepareCalls).toBe(1);
     expect(rt.calls).toContain("cleanup");
     expect(client.phases).toEqual(["Preparing", "Failed"]);
@@ -225,18 +229,14 @@ describe("NET001-N14 on the lane the legacy runtime+gate are never touched", () 
       }),
     );
     expect(client.phases).toEqual(["Preparing", "Running", "Collecting", "Completed"]);
-    // N14: zero legacy activity on the lane
     expect(rt.calls).toEqual([]);
     expect(gate.prepareCalls).toBe(0);
-    // the lane executed the RT001 projection identity verbatim
     expect(lane.prepareCalls[0]?.resolution.revision.manifest_digest).toBe(DIGEST);
-    expect(lane.prepareCalls[0]?.intent).toBeNull(); // no gate intent on the fixture assignment
-    // K5: the credential-shaped key was scrubbed before the lane saw the env
+    expect(lane.prepareCalls[0]?.intent).toBeNull();
     const env = lane.launchCalls[0]?.env ?? {};
     expect(env.ECF_API_TOKEN).toBeUndefined();
     expect(env.PLAIN).toBe("z");
     expect(env.ECF_ARTIFACT_DIR).toBe("/workspace/ecf-artifacts");
-    // verified teardown happened BEFORE Collecting
     expect(lane.teardownReasons).toEqual(["job finished"]);
     expect(lane.phasesAtFirstTeardown).toEqual(["Preparing", "Running"]);
     expect(client.logText()).toContain("lane-output");
@@ -271,8 +271,59 @@ describe("NET001-N14 on the lane the legacy runtime+gate are never touched", () 
   it("lane resolver returning null falls through to the legacy path", async () => {
     const { client, runner, rt, gate } = setup({ lane: laneOf(() => null), ociGated: new FakeLane() });
     await runner.execute(makeAssignment());
-    expect(gate.prepareCalls).toBe(1); // legacy gate boundary ran
-    expect(rt.calls).toContain("cleanup"); // legacy runtime cleanup ran
+    expect(gate.prepareCalls).toBe(1);
+    expect(rt.calls).toContain("cleanup");
     expect(client.phases).toContain("Preparing");
+  });
+});
+
+describe("NET001 R1 workdir confinement before host mutation", () => {
+  it.each(["../outside", "../../x", "/abs", "a/../../b", "a\\..\\outside"])(
+    "rejects %s before creating scratch or outside paths",
+    async (workdir) => {
+      const root = await mkdtemp(path.join(os.tmpdir(), "ecf-net001-workdir-"));
+      try {
+        const lane = new FakeLane();
+        const { client, runner } = setup({
+          lane: laneOf((a) => resolutionFor(a)),
+          ociGated: lane,
+          workDir: root,
+        });
+        await runner.execute(makeAssignment({ spec: makeSpec({ workdir }) }));
+        expect(client.phases).toEqual(["Preparing", "Failed"]);
+        expect(client.statuses.at(-1)?.message).toContain("REFUSED_GATED_OCI_WORKDIR_ESCAPE");
+        expect(lane.prepareCalls).toEqual([]);
+        expect(await readdir(root)).toEqual([]);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("rejects an existing symlink ancestor without following it or touching the outside sentinel", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "ecf-net001-workdir-symlink-"));
+    const outside = await mkdtemp(path.join(os.tmpdir(), "ecf-net001-outside-"));
+    const sentinel = path.join(outside, "sentinel.txt");
+    try {
+      const scratch = path.join(root, "jobs", "job-1");
+      await mkdir(scratch, { recursive: true });
+      await writeFile(sentinel, "keep");
+      await symlink(outside, path.join(scratch, "link"), "dir");
+
+      const lane = new FakeLane();
+      const { client, runner } = setup({
+        lane: laneOf((a) => resolutionFor(a)),
+        ociGated: lane,
+        workDir: root,
+      });
+      await runner.execute(makeAssignment({ spec: makeSpec({ workdir: "link/subdir" }) }));
+      expect(client.phases).toEqual(["Preparing", "Failed"]);
+      expect(client.statuses.at(-1)?.message).toContain("REFUSED_GATED_OCI_WORKDIR_SYMLINK");
+      expect(lane.prepareCalls).toEqual([]);
+      expect(await readFile(sentinel, "utf8")).toBe("keep");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(outside, { recursive: true, force: true });
+    }
   });
 });
