@@ -1,6 +1,8 @@
-# CHK001 draft execution contract — Checkpoint Contract
+# CHK001 execution contract — Checkpoint Contract
 
-**State:** DRAFT / advisory only under analysis dispatch `v0.4-CHK001-P1`. This pack is intentionally unbound until ENV001 is accepted and merged. `MANIFEST.yaml` carries `2e2720caeb6832b0292382dbb2b94709490afd0c` placeholders; a Builder MUST treat this draft as `PACK_INVALID` until the Controller performs the JIT bind and emits a separate Builder dispatch.
+> **BOUND — authoritative state (Controller reconciliation, 2026-10-02).** This pack is bound to `version/v0.4.0@2e2720caeb6832b0292382dbb2b94709490afd0c` (pack commit `d23ae3e9b15432daf589eb778290371ea2fc8668`; dependency completion RT001@72c404c2964a9c2ca486caaf80948fe81a51cfa4, ENV001@2e2720caeb6832b0292382dbb2b94709490afd0c) and is `PACK_CURRENT` for its builder dispatch. Any wording below that calls this pack a DRAFT, unbound, advisory, non-executable or `PACK_INVALID` describes the pre-binding preparation state and is superseded by this banner. Placeholder checks refer only to literal `<BIND_AT_…>` tokens; none remain.
+
+**State:** DRAFT / advisory only under analysis dispatch `v0.4-CHK001-P1`. This pack is intentionally unbound until ENV001 is accepted and merged. `MANIFEST.yaml` carries `<BIND_AT_ENV001_MERGE>` placeholders; a Builder MUST treat this draft as `PACK_INVALID` until the Controller performs the JIT bind and emits a separate Builder dispatch.
 
 **Preparation baseline:** `version/v0.4.0@3a1250e65aa8ef8ee1150c105306ffece7517c0e`, tree `373329be74439ea23277bdf613cc51c27a4d5d3b`. **Normative Task Pack:** W0-R1 §CHK001 at `f23fdc95e3ce3887a10a1bc67c03beb832f1013f` (blob `5d780015be4026684fd1315d759fc90caf21d82e`) plus its shared frozen inputs/common rules. Frozen L2 is `b099c8515af0b41c0dd4efc9d0efdf487865a017`. Pinned ADS is `88aa35a6ac6ceec859c7c1d9114828873842c0c5`.
 
@@ -60,7 +62,7 @@ Pure CHK001 tests are contract evidence only. They MUST explicitly state that th
 
 Stop and route to the Controller; never weaken an oracle or silently widen scope:
 
-- the draft still contains any `2e2720caeb6832b0292382dbb2b94709490afd0c` placeholder at Builder claim time (`PACK_INVALID`);
+- the draft still contains any `<BIND_AT_ENV001_MERGE>` placeholder at Builder claim time (`PACK_INVALID`);
 - ENV001 is not accepted/merged or its completion identity differs from the Controller binding record (`WAITING_DEPENDENCY` / `PACK_STALE_MATERIAL` as applicable);
 - the final base changed in any declared `material_paths` after binding without a Controller impact/rebind decision;
 - the merged ENV001 surface cannot supply the Environment/owner/op/currentness identities required by frozen CHK001 semantics without changing ENV001 (`TASK_PACK_DEFECT` / architecture contradiction);

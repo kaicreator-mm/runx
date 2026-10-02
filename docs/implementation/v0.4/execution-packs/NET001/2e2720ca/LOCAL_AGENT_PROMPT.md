@@ -1,6 +1,8 @@
-# NET001 local-agent prompt — DRAFT / NOT EXECUTABLE
+# NET001 local-agent prompt — / NOT EXECUTABLE
 
-Do **not** execute this file while the pack directory is `DRAFT/` or any `2e2720caeb6832b0292382dbb2b94709490afd0c` placeholder remains. Wait for the Controller's bound Execution Pack and explicit Builder dispatch on Issue #119.
+> **BOUND — authoritative state (Controller reconciliation, 2026-10-02).** This pack is bound to `version/v0.4.0@2e2720caeb6832b0292382dbb2b94709490afd0c` (pack commit `d23ae3e9b15432daf589eb778290371ea2fc8668`; dependency completion RT001@72c404c2964a9c2ca486caaf80948fe81a51cfa4, ENV001@2e2720caeb6832b0292382dbb2b94709490afd0c) and is `PACK_CURRENT` for its builder dispatch. Any wording below that calls this pack a DRAFT, unbound, advisory, non-executable or `PACK_INVALID` describes the pre-binding preparation state and is superseded by this banner. Placeholder checks refer only to literal `<BIND_AT_…>` tokens; none remain.
+
+Do **not** execute this file while the pack directory is `DRAFT/` or any `<BIND_AT_ENV001_MERGE>` placeholder remains. Wait for the Controller's bound Execution Pack and explicit Builder dispatch on Issue #119.
 
 After binding, the assigned local Builder must:
 

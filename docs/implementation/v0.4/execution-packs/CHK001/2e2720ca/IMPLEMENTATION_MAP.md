@@ -1,4 +1,6 @@
-# CHK001 draft implementation map
+# CHK001 implementation map
+
+> **BOUND — authoritative state (Controller reconciliation, 2026-10-02).** This pack is bound to `version/v0.4.0@2e2720caeb6832b0292382dbb2b94709490afd0c` (pack commit `d23ae3e9b15432daf589eb778290371ea2fc8668`; dependency completion RT001@72c404c2964a9c2ca486caaf80948fe81a51cfa4, ENV001@2e2720caeb6832b0292382dbb2b94709490afd0c) and is `PACK_CURRENT` for its builder dispatch. Any wording below that calls this pack a DRAFT, unbound, advisory, non-executable or `PACK_INVALID` describes the pre-binding preparation state and is superseded by this banner. Placeholder checks refer only to literal `<BIND_AT_…>` tokens; none remain.
 
 **Preparation base:** `version/v0.4.0@3a1250e65aa8ef8ee1150c105306ffece7517c0e`, tree `373329be74439ea23277bdf613cc51c27a4d5d3b`. **Final exact base:** `2e2720caeb6832b0292382dbb2b94709490afd0c` and must be written by the Controller only after ENV001 accepted/merged completion. This file maps the draft against files that actually exist on the preparation base, while clearly separating the non-authoritative ENV001 Phase-A reference.
 

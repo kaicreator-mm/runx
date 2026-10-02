@@ -1,6 +1,7 @@
+# BOUND — see banner in EXECUTION_CONTRACT.md; draft wording below is superseded.
 schema: runx/v0.4-execution-failure-matrix-draft-v1
 task: ALLOC001
-status: DRAFT_UNBOUND
+status: BOUND
 principle: "Fail closed on ownership/currentness/effect uncertainty. Never translate ambiguity into released/acquired success."
 
 coverage_index:

@@ -1,4 +1,6 @@
-# NET001 draft exact-base execution contract — Gated OCI Runtime Adapter
+# NET001 exact-base execution contract — Gated OCI Runtime Adapter
+
+> **BOUND — authoritative state (Controller reconciliation, 2026-10-02).** This pack is bound to `version/v0.4.0@2e2720caeb6832b0292382dbb2b94709490afd0c` (pack commit `d23ae3e9b15432daf589eb778290371ea2fc8668`; dependency completion RT001@72c404c2964a9c2ca486caaf80948fe81a51cfa4, ENV001@2e2720caeb6832b0292382dbb2b94709490afd0c) and is `PACK_CURRENT` for its builder dispatch. Any wording below that calls this pack a DRAFT, unbound, advisory, non-executable or `PACK_INVALID` describes the pre-binding preparation state and is superseded by this banner. Placeholder checks refer only to literal `<BIND_AT_…>` tokens; none remain.
 
 **Draft preparation base:** `version/v0.4.0@3a1250e65aa8ef8ee1150c105306ffece7517c0e`, tree `373329be74439ea23277bdf613cc51c27a4d5d3b`. **Not executable:** ENV001 has not merged, so `base_sha`, `base_tree`, the ENV001 completion identity, and merged Environment symbol names remain Controller bind-time facts. Issue `#119`, analysis dispatch `v0.4-NET001-P1`.
 

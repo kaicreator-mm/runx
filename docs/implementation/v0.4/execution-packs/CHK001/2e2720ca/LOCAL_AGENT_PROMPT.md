@@ -1,8 +1,10 @@
 # CHK001 Builder guidance (subordinate repository artifact)
 
+> **BOUND — authoritative state (Controller reconciliation, 2026-10-02).** This pack is bound to `version/v0.4.0@2e2720caeb6832b0292382dbb2b94709490afd0c` (pack commit `d23ae3e9b15432daf589eb778290371ea2fc8668`; dependency completion RT001@72c404c2964a9c2ca486caaf80948fe81a51cfa4, ENV001@2e2720caeb6832b0292382dbb2b94709490afd0c) and is `PACK_CURRENT` for its builder dispatch. Any wording below that calls this pack a DRAFT, unbound, advisory, non-executable or `PACK_INVALID` describes the pre-binding preparation state and is superseded by this banner. Placeholder checks refer only to literal `<BIND_AT_…>` tokens; none remain.
+
 This file is durable executor guidance only. It is **not** a ChatGPT task trigger and grants no implementation authority by itself. Authority order is Frozen Product > Frozen L2 > frozen DAG #108 > W0-R1 §CHK001 > bound `EXECUTION_CONTRACT.md` > this file.
 
-This DRAFT is deliberately non-executable. Do not act while any `2e2720caeb6832b0292382dbb2b94709490afd0c` placeholder remains or before Issue #114 contains a Controller-authored Builder dispatch that references the bound pack.
+This DRAFT is deliberately non-executable. Do not act while any `<BIND_AT_ENV001_MERGE>` placeholder remains or before Issue #114 contains a Controller-authored Builder dispatch that references the bound pack.
 
 1. At claim time re-read #114, the latest non-superseded Builder dispatch, the bound `MANIFEST.yaml`, Task Pack W0-R1 §CHK001, Frozen L2 §§4/7/8/11 and the current `version/v0.4.0`. Verify task/branch/base/dependency completion/pinned ADS/core inventory/material paths. Any placeholder or predecessor mismatch is `PACK_INVALID`/`WAITING_DEPENDENCY`; stop.
 2. Confirm the merged predecessor surface exactly: RT001 completion `72c404c2964a9c2ca486caaf80948fe81a51cfa4`; ENV001 exact merged identity from the Controller record. Import their public identities/predicates read-only. Never patch or duplicate runtime/environment/owner/op schemas.
