@@ -59,10 +59,38 @@ export const WorkspaceExcludedMetadataSchema = z.enum([
 ]);
 export type WorkspaceExcludedMetadata = z.infer<typeof WorkspaceExcludedMetadataSchema>;
 
+const FIXED_APPLICATION_WORKSPACE_EXCLUSIONS: readonly WorkspaceExcludedMetadata[] = [
+  "uid",
+  "gid",
+  "acl",
+  "xattr",
+  "timestamps",
+  "hard_link_identity",
+  "outside_root",
+  "rootfs",
+  "memory",
+  "process",
+  "foreign_mounts",
+];
+
+const FixedApplicationWorkspaceExclusionsSchema = z
+  .array(WorkspaceExcludedMetadataSchema)
+  .superRefine((values, ctx) => {
+    const exact =
+      values.length === FIXED_APPLICATION_WORKSPACE_EXCLUSIONS.length &&
+      values.every((value, index) => value === FIXED_APPLICATION_WORKSPACE_EXCLUSIONS[index]);
+    if (!exact) {
+      ctx.addIssue({
+        code: "custom",
+        message: "workspace exclusions must equal the fixed API001 /workspace exclusion projection",
+      });
+    }
+  });
+
 export const ApplicationWorkspaceSummarySchema = z
   .object({
     root: z.literal(WORKSPACE_ROOT),
-    excluded_metadata: z.array(WorkspaceExcludedMetadataSchema),
+    excluded_metadata: FixedApplicationWorkspaceExclusionsSchema,
   })
   .strict();
 export type ApplicationWorkspaceSummary = z.infer<typeof ApplicationWorkspaceSummarySchema>;
@@ -432,14 +460,37 @@ export const SafeApplicationPublicTextSchema = z
     message: "public application text must not contain credentials or URLs",
   });
 
-export const ApplicationErrorSchema = z
+const IdentityHidingApplicationErrorSchema = z
   .object({
-    code: ApplicationErrorCodeSchema,
+    code: z.enum(["forbidden", "not_visible"]),
+    message: SafeApplicationPublicTextSchema,
+    /** Identity-hiding denials can never encode a foreign operation identity. */
+    operation_id: z.null().default(null),
+    retryable: z.boolean().default(false),
+  })
+  .strict();
+
+const OperationScopedApplicationErrorSchema = z
+  .object({
+    code: z.enum([
+      "invalid",
+      "unauthenticated",
+      "conflict",
+      "unsupported",
+      "unavailable",
+      "ambiguous",
+      "operation_failure",
+    ]),
     message: SafeApplicationPublicTextSchema,
     operation_id: IdSchema.nullish(),
     retryable: z.boolean().default(false),
   })
   .strict();
+
+export const ApplicationErrorSchema = z.union([
+  IdentityHidingApplicationErrorSchema,
+  OperationScopedApplicationErrorSchema,
+]);
 export type ApplicationError = z.infer<typeof ApplicationErrorSchema>;
 
 export function safeApplicationError(
@@ -810,6 +861,22 @@ export const ApplicationExecutionLogResponseSchema = z
   .strict();
 export type ApplicationExecutionLogResponse = z.infer<typeof ApplicationExecutionLogResponseSchema>;
 
+function executionStatusMatchesApplicationOutcome(
+  status: EnvironmentExecution["status"],
+  outcome: ApplicationOperationOutcome,
+): boolean {
+  switch (status) {
+    case "ACCEPTED":
+      return outcome.state === "accepted" && !outcome.terminal;
+    case "STARTED":
+      return outcome.state === "running" && !outcome.terminal;
+    case "TERMINAL":
+      return (outcome.state === "succeeded" || outcome.state === "failed") && outcome.terminal;
+    case "AMBIGUOUS":
+      return outcome.state === "ambiguous" && !outcome.terminal;
+  }
+}
+
 export const ApplicationExecutionResultResponseSchema = z
   .object({
     api_version: ApiVersionField,
@@ -823,6 +890,13 @@ export const ApplicationExecutionResultResponseSchema = z
         code: "custom",
         path: ["outcome", "operation_id"],
         message: "execution result outcome must reference the execution operation",
+      });
+    }
+    if (!executionStatusMatchesApplicationOutcome(response.execution.status, response.outcome)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["outcome"],
+        message: "execution result outcome must preserve authoritative execution status",
       });
     }
   });
@@ -884,6 +958,55 @@ export type ApplicationLifecycleMutationRequest = z.infer<
   typeof ApplicationLifecycleMutationRequestSchema
 >;
 
+function operationEnvironmentProjectionIsTruthful(
+  operation: Pick<EnvironmentOperation, "kind" | "phase">,
+  outcome: ApplicationOperationOutcome,
+  environmentState: Environment["state"],
+): boolean {
+  switch (operation.kind) {
+    case "CREATE":
+      return outcome.state === "succeeded"
+        ? operation.phase === "COMPLETED" && environmentState === "READY"
+        : environmentState === "CREATING";
+    case "EXECUTE":
+      return environmentState === "READY";
+    case "SAVE":
+      if (outcome.state === "succeeded" || outcome.state === "failed") {
+        return environmentState === "READY";
+      }
+      return environmentState === "READY" || environmentState === "SAVING";
+    case "RELEASE":
+      if (outcome.state === "succeeded") {
+        return operation.phase === "COMPLETED" && environmentState === "RELEASED";
+      }
+      if (outcome.state === "ambiguous") {
+        return environmentState === "RELEASING";
+      }
+      if (outcome.state === "failed") {
+        return environmentState === "READY" || environmentState === "RELEASING";
+      }
+      return (
+        environmentState === "READY" ||
+        environmentState === "SAVING" ||
+        environmentState === "RELEASING"
+      );
+    case "RESUME":
+      if (outcome.state === "succeeded") {
+        return operation.phase === "COMPLETED" && environmentState === "READY";
+      }
+      return environmentState === "RELEASED" || environmentState === "RESUMING";
+    case "DELETE":
+      if (outcome.state === "succeeded") {
+        return operation.phase === "COMPLETED" && environmentState === "DELETED";
+      }
+      return (
+        environmentState === "READY" ||
+        environmentState === "RELEASED" ||
+        environmentState === "DELETING"
+      );
+  }
+}
+
 export const ApplicationOperationPollResponseSchema = z
   .object({
     api_version: ApiVersionField,
@@ -910,6 +1033,29 @@ export const ApplicationOperationPollResponseSchema = z
         code: "custom",
         path: ["outcome"],
         message: "poll outcome must preserve authoritative operation phase unless explicitly ambiguous",
+      });
+    }
+    if (
+      response.outcome.state === "ambiguous" &&
+      (response.operation.phase === "COMPLETED" || response.operation.phase === "FAILED")
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["outcome"],
+        message: "ambiguous outcome is nonterminal and cannot override a terminal operation phase",
+      });
+    }
+    if (
+      !operationEnvironmentProjectionIsTruthful(
+        response.operation,
+        response.outcome,
+        response.environment_state,
+      )
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["environment_state"],
+        message: "environment state must preserve operation kind/phase/outcome lifecycle truth",
       });
     }
   });
