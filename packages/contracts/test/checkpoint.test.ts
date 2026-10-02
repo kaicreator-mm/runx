@@ -14,6 +14,7 @@ import {
   canInstallStagedRestore,
   checkCheckpointRestoreCompatibility,
   decideCheckpointPublication,
+  isCheckpointPublicationAuthorizationIntact,
   resolveCheckpointSaveIdempotency,
   validateWorkspaceManifest,
   validateWorkspaceSeed,
@@ -24,6 +25,8 @@ import {
   type DurableCheckpointBacking,
   type RestoreBackingObservation,
   type WorkspaceManifest,
+  type WorkspaceManifestRejectionCode,
+  type WorkspaceManifestValidation,
 } from "../src/checkpoint.ts";
 import {
   EnvironmentIdleFactsSchema,
@@ -43,6 +46,14 @@ const RUNTIME_DIGEST = `sha256:${"d".repeat(64)}` as const;
 
 function makeManifest(entries: WorkspaceManifest["entries"]): WorkspaceManifest {
   return WorkspaceManifestSchema.parse({ contract_version: WORKSPACE_CONTRACT_VERSION, root: WORKSPACE_ROOT, entries });
+}
+
+function expectManifestRejectedWithoutIdentity(
+  result: WorkspaceManifestValidation,
+  code: WorkspaceManifestRejectionCode,
+): void {
+  expect(result).toMatchObject({ ok: false, code });
+  expect("identity_sha256" in result).toBe(false);
 }
 
 function makeDescriptor(overrides: Partial<CheckpointDescriptor> = {}): CheckpointDescriptor {
@@ -145,6 +156,8 @@ function makeDurableBacking(overrides: Partial<DurableCheckpointBacking> = {}): 
     observed_archive_size_bytes: 100,
     expected_manifest_sha256: HEX_B,
     observed_manifest_sha256: HEX_B,
+    expected_manifest_size_bytes: 20,
+    observed_manifest_size_bytes: 20,
     ...overrides,
   });
 }
@@ -158,6 +171,10 @@ const ATTEMPT: CheckpointPublicationAttempt = {
   expected_op_id: "op-save",
   reserved_revision: 5,
   current_published_revision: 4,
+  expected_archive_sha256: HEX_A,
+  expected_archive_size_bytes: 100,
+  expected_manifest_sha256: HEX_B,
+  expected_manifest_size_bytes: 20,
   idempotency_key: "save-key",
   input_hash: "input-hash",
 };
@@ -169,8 +186,21 @@ const IDLE = EnvironmentIdleFactsSchema.parse({
   gate_torn_down: true,
 });
 
-function publication(backing: DurableCheckpointBacking, attempt: CheckpointPublicationAttempt = ATTEMPT, env = makeEnvironment()) {
-  return decideCheckpointPublication({ attempt, environment: env, owner: makeOwner(), operation: makeSaveOperation(), idle: IDLE, backing });
+function publication(
+  backing: DurableCheckpointBacking,
+  attempt: CheckpointPublicationAttempt = ATTEMPT,
+  env = makeEnvironment(),
+  descriptor = makeDescriptor(),
+) {
+  return decideCheckpointPublication({
+    attempt,
+    descriptor,
+    environment: env,
+    owner: makeOwner(),
+    operation: makeSaveOperation(),
+    idle: IDLE,
+    backing,
+  });
 }
 
 // Positive group.
@@ -181,8 +211,13 @@ describe("CHK001 Positive", () => {
       { kind: "directory", path: "src", mode: 0o755 },
     ]);
     const b = makeManifest([...a.entries].reverse());
-    expect(validateWorkspaceManifest(a).ok).toBe(true);
-    expect(workspaceManifestIdentity(a)).toBe(workspaceManifestIdentity(b));
+    const aResult = validateWorkspaceManifest(a);
+    const bResult = validateWorkspaceManifest(b);
+    expect(aResult.ok).toBe(true);
+    expect(bResult.ok).toBe(true);
+    if (!aResult.ok || !bResult.ok) throw new Error("valid manifests must produce validated identity inputs");
+    expect(workspaceManifestIdentity(aResult.manifest)).toBe(workspaceManifestIdentity(bResult.manifest));
+    expect(aResult.identity_sha256).toBe(bResult.identity_sha256);
   });
 
   it("[positive:text-binary] file identity is bytes/hash based, not text encoding based", () => {
@@ -208,7 +243,13 @@ describe("CHK001 Positive", () => {
   });
 
   it("[positive:publication-commit] durable backing plus exact current fence permits pointer commit", () => {
-    expect(publication(makeDurableBacking())).toEqual({ allowed: true });
+    const result = publication(makeDurableBacking());
+    expect(result).toMatchObject({ allowed: true });
+    if (!result.allowed) throw new Error("valid publication must be authorized");
+    expect(result.authorization.expected_current_revision).toBe(4);
+    expect(result.authorization.next_current).toEqual({ checkpoint_id: "chk-5", checkpoint_revision: 5 });
+    expect(result.authorization.descriptor).toEqual(makeDescriptor());
+    expect(isCheckpointPublicationAuthorizationIntact(result.authorization)).toBe(true);
   });
 });
 
@@ -231,20 +272,20 @@ describe("CHK001 Negative", () => {
     expect(result).toMatchObject({ ok: false, code: "unsafe_path" });
   });
 
-  it("[negative:duplicate-path] duplicate canonical member rejects the complete manifest", () => {
+  it("[negative:duplicate-path] duplicate canonical member rejects the complete manifest and cannot yield identity", () => {
     const manifest = makeManifest([
       { kind: "directory", path: "src", mode: 0o755 },
       { kind: "directory", path: "src", mode: 0o755 },
     ]);
-    expect(validateWorkspaceManifest(manifest)).toMatchObject({ ok: false, code: "duplicate_path" });
+    expectManifestRejectedWithoutIdentity(validateWorkspaceManifest(manifest), "duplicate_path");
   });
 
-  it("[negative:link-ancestor-write] descendant below a symlink is rejected regardless of entry order", () => {
+  it("[negative:link-ancestor-write] descendant below a symlink is rejected regardless of entry order and cannot yield identity", () => {
     const manifest = makeManifest([
       { kind: "file", path: "link/file", mode: 0o644, size_bytes: 1, sha256: HEX_A },
       { kind: "symlink", path: "link", target: "/opaque" },
     ]);
-    expect(validateWorkspaceManifest(manifest)).toMatchObject({ ok: false, code: "link_ancestor_write" });
+    expectManifestRejectedWithoutIdentity(validateWorkspaceManifest(manifest), "link_ancestor_write");
   });
 
   it("[negative:wrong-tenant] another tenant is incompatible", () => {
@@ -279,11 +320,23 @@ describe("CHK001 Negative", () => {
     expect(checkCheckpointRestoreCompatibility(makeRestoreRequest(), makeDescriptor(), makeBackingObservation({ archive_size_bytes: 99 }))).toMatchObject({ compatible: false, code: "size_mismatch" });
   });
 
-  it("[negative:quota-overflow] count/file/total limits reject rather than truncate", () => {
+  it("[negative:quota-overflow] count/file/total limits reject rather than truncate and cannot yield identity", () => {
     const manifest = makeManifest([{ kind: "file", path: "big", mode: 0o644, size_bytes: 10, sha256: HEX_A }]);
-    expect(validateWorkspaceManifest(manifest, { max_entries: 1, max_file_bytes: 9, max_total_file_bytes: 100 })).toMatchObject({ ok: false, code: "file_size_overflow" });
-    expect(validateWorkspaceManifest(manifest, { max_entries: 1, max_file_bytes: 10, max_total_file_bytes: 9 })).toMatchObject({ ok: false, code: "total_size_overflow" });
-    expect(validateWorkspaceManifest(makeManifest([...manifest.entries, { kind: "directory", path: "d", mode: 0o755 }]), { max_entries: 1, max_file_bytes: 10, max_total_file_bytes: 10 })).toMatchObject({ ok: false, code: "entry_count_overflow" });
+    expectManifestRejectedWithoutIdentity(
+      validateWorkspaceManifest(manifest, { max_entries: 1, max_file_bytes: 9, max_total_file_bytes: 100 }),
+      "file_size_overflow",
+    );
+    expectManifestRejectedWithoutIdentity(
+      validateWorkspaceManifest(manifest, { max_entries: 1, max_file_bytes: 10, max_total_file_bytes: 9 }),
+      "total_size_overflow",
+    );
+    expectManifestRejectedWithoutIdentity(
+      validateWorkspaceManifest(
+        makeManifest([...manifest.entries, { kind: "directory", path: "d", mode: 0o755 }]),
+        { max_entries: 1, max_file_bytes: 10, max_total_file_bytes: 10 },
+      ),
+      "entry_count_overflow",
+    );
   });
 
   it("[negative:rejected-descriptor-no-install] incompatible descriptor never authorizes install", () => {
@@ -317,8 +370,8 @@ describe("CHK001 Failure oracles", () => {
   });
 
   it("[failure:revision-never-regresses] equal/regressing revision is denied while gaps remain legal", () => {
-    expect(publication(makeDurableBacking(), { ...ATTEMPT, reserved_revision: 4, current_published_revision: 4 })).toMatchObject({ allowed: false, code: "revision_not_monotonic" });
-    expect(publication(makeDurableBacking(), { ...ATTEMPT, reserved_revision: 9, current_published_revision: 4 })).toEqual({ allowed: true });
+    expect(publication(makeDurableBacking(), { ...ATTEMPT, reserved_revision: 4, current_published_revision: 4 }, makeEnvironment(), makeDescriptor({ checkpoint_revision: 4 }))).toMatchObject({ allowed: false, code: "revision_not_monotonic" });
+    expect(publication(makeDurableBacking(), { ...ATTEMPT, reserved_revision: 9, current_published_revision: 4 }, makeEnvironment(), makeDescriptor({ checkpoint_revision: 9 }))).toMatchObject({ allowed: true });
   });
 
   it("[failure:no-pointer-before-durable-backing] incomplete readback/hash facts deny pointer advance", () => {
@@ -331,7 +384,7 @@ describe("CHK001 Failure oracles", () => {
   });
 });
 
-// Additional FAILURE_MATRIX contract distinctions.
+// Additional FAILURE_MATRIX contract distinctions and independent-review repairs.
 describe("CHK001 bounded failure distinctions", () => {
   it("distinguishes absent current from missing descriptor/backing", () => {
     expect(checkCheckpointRestoreCompatibility(makeRestoreRequest({ current_ref: null }), undefined, undefined)).toMatchObject({ compatible: false, code: "absent_current" });
@@ -348,5 +401,52 @@ describe("CHK001 bounded failure distinctions", () => {
     const manifest = makeManifest([]);
     expect(validateWorkspaceSeed({ manifest, entrypoint: ["/bin/sh"] })).toMatchObject({ ok: false, code: "invalid_schema" });
     expect(validateWorkspaceSeed({ manifest: { ...manifest, entries: [{ kind: "file", path: "../outside", mode: 0o644, size_bytes: 1, sha256: HEX_A }] } })).toMatchObject({ ok: false, code: "invalid_schema" });
+  });
+
+  it("review:R2 descriptor revision/membership/producer/integrity substitutions are denied", () => {
+    const descriptor = makeDescriptor();
+    const changedDescriptors: CheckpointDescriptor[] = [
+      makeDescriptor({ checkpoint_revision: 6 }),
+      makeDescriptor({ tenant: "tenant-b" }),
+      makeDescriptor({ env_id: "env-2" }),
+      makeDescriptor({ produced_by: { ...descriptor.produced_by, op_id: "op-other" } }),
+      makeDescriptor({ produced_by: { ...descriptor.produced_by, owner_id: "owner-other" } }),
+      makeDescriptor({ produced_by: { ...descriptor.produced_by, generation: 2 } }),
+      makeDescriptor({ produced_by: { ...descriptor.produced_by, state_version: 4 } }),
+      makeDescriptor({ archive: { ...descriptor.archive, sha256: HEX_C } }),
+      makeDescriptor({ archive: { ...descriptor.archive, size_bytes: 101 } }),
+      makeDescriptor({ manifest: { ...descriptor.manifest, sha256: HEX_C } }),
+      makeDescriptor({ manifest: { ...descriptor.manifest, size_bytes: 21 } }),
+    ];
+    for (const changed of changedDescriptors) {
+      expect(publication(makeDurableBacking(), ATTEMPT, makeEnvironment(), changed)).toMatchObject({
+        allowed: false,
+        code: "descriptor_mismatch",
+      });
+    }
+  });
+
+  it("review:R2 verified backing expectations must match the reserved descriptor facts", () => {
+    expect(
+      publication(makeDurableBacking({ expected_archive_sha256: HEX_C, observed_archive_sha256: HEX_C })),
+    ).toMatchObject({ allowed: false, code: "descriptor_mismatch" });
+  });
+
+  it("review:R2 manifest-size mismatch denies publication", () => {
+    expect(publication(makeDurableBacking({ observed_manifest_size_bytes: 21 }))).toMatchObject({
+      allowed: false,
+      code: "backing_not_durable",
+    });
+  });
+
+  it("review:R2 authorization detects descriptor substitution before atomic publish", () => {
+    const result = publication(makeDurableBacking());
+    expect(result).toMatchObject({ allowed: true });
+    if (!result.allowed) throw new Error("valid publication must be authorized");
+    const substituted = {
+      ...result.authorization,
+      descriptor: makeDescriptor({ checkpoint_revision: 6 }),
+    } as typeof result.authorization;
+    expect(isCheckpointPublicationAuthorizationIntact(substituted)).toBe(false);
   });
 });
