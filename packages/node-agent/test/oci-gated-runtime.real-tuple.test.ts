@@ -13,8 +13,16 @@
  * outside world): a tiny DNS responder (the approved resolver) and a tiny
  * HTTP proxy (the allowed egress endpoint). No host nft/sysctl state is
  * mutated; every test leaves the node verified-clean.
+ *
+ * DNS fixture placement (v0.4-NET001-B2 repair): the responder binds a
+ * DEDICATED test-owned address (10.220.53.1/32, added to `lo` in beforeAll
+ * and removed in afterAll), never the wildcard — on the authorized WSL host
+ * the dnsTunneling relay holds 10.255.255.254:53, so a 0.0.0.0:53 bind fails
+ * EADDRINUSE. The gate policy under test still targets this address as the
+ * ONLY approved resolver (intent resolverIps), so N6 semantics are unchanged:
+ * the approved resolver answers, any other resolver is denied.
  */
-import { describe, expect, it, beforeAll, afterEach } from "vitest";
+import { describe, expect, it, beforeAll, afterAll, afterEach } from "vitest";
 import dgram from "node:dgram";
 import http from "node:http";
 import os from "node:os";
@@ -64,6 +72,15 @@ const HOLDER_IMAGE = BUSYBOX_REF; // the node-configured trusted inert holder fo
 const PROXY_PORT = 13128;
 const DNS_PROBE_NAME = "probe.ecf.internal";
 const DNS_PROBE_A = "198.51.100.10";
+/**
+ * Dedicated DNS fixture address (test-owned, host-local). Added to `lo` for
+ * the duration of the suite so the responder can bind port 53 WITHOUT the
+ * wildcard address (0.0.0.0:53 collides with the WSL dnsTunneling relay at
+ * 10.255.255.254:53 on the authorized tuple host). Reachable from every job
+ * netns through its veth default route like any other host-local address.
+ */
+const DNS_FIXTURE_IP = "10.220.53.1";
+const DNS_FIXTURE_CIDR = `${DNS_FIXTURE_IP}/32`;
 const RUN = `rt${Date.now().toString(36)}`;
 
 // ---------------------------------------------------------------------------
@@ -78,7 +95,7 @@ function startDnsServer(): Promise<{ close(): void }> {
   });
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.bind(53, "0.0.0.0", () => resolve({ close: () => server.close() }));
+    server.bind(53, DNS_FIXTURE_IP, () => resolve({ close: () => server.close() }));
   });
 }
 
@@ -166,7 +183,7 @@ function intentFor(seq: number): GateIntent {
   return {
     topology: {
       seq,
-      resolverIps: [`10.221.${seq}.1`],
+      resolverIps: [DNS_FIXTURE_IP],
       proxyEndpoints: [{ ip: `10.221.${seq}.1`, port: PROXY_PORT }],
       internalCidrs: [],
       metadataEndpoints: [],
@@ -235,8 +252,8 @@ async function exactContainersByLabel(key: string, value: string): Promise<strin
 // ---------------------------------------------------------------------------
 
 describe.skipIf(!REAL)("NET001 REAL tuple (WSL Ubuntu root, docker+nft)", () => {
-  let dns: { close(): void };
-  let proxy: { close(): void };
+  let dns: { close(): void } | undefined;
+  let proxy: { close(): void } | undefined;
 
   beforeAll(async () => {
     for (const bin of ["docker", "nft", "nsenter", "dig", "ip", "readlink"]) {
@@ -245,13 +262,25 @@ describe.skipIf(!REAL)("NET001 REAL tuple (WSL Ubuntu root, docker+nft)", () => 
     // image present by digest (preflight pulled it; pull again is a no-op)
     const pull = await EXEC.exec(["docker", "pull", BUSYBOX_REF], { timeoutMs: 300_000 });
     if (pull.code !== 0) throw new Error(`docker pull ${BUSYBOX_REF} failed: ${pull.stderr.slice(0, 300)}`);
+    // Dedicated DNS fixture address on lo (idempotent: drop any leftover from
+    // a crashed run first). The responder binds THIS address only — a wildcard
+    // bind would collide with the host dnsTunneling relay on port 53.
+    await EXEC.exec(["ip", "addr", "del", DNS_FIXTURE_CIDR, "dev", "lo"]);
+    const addr = await EXEC.exec(["ip", "addr", "add", DNS_FIXTURE_CIDR, "dev", "lo"]);
+    if (addr.code !== 0) throw new Error(`fixture address add failed: ${addr.stderr.slice(0, 300)}`);
     dns = await startDnsServer();
     proxy = await startProxyServer();
-    pending.push(async () => {
-      dns.close();
-      proxy.close();
-    });
   }, 360_000);
+
+  // Fixture teardown lives in afterAll, NOT the per-test cleanup ledger: the
+  // responder/proxy serve EVERY case in the suite (draining them after the
+  // first test would silently break P3/N6/N7/N8). The loopback address is
+  // removed so the host returns to its stock state.
+  afterAll(async () => {
+    dns?.close();
+    proxy?.close();
+    await EXEC.exec(["ip", "addr", "del", DNS_FIXTURE_CIDR, "dev", "lo"]);
+  });
 
   // ------------------------------------------------------------- P2 ------
   it("NET001-P2 install+readback+inode then launch, owner match, verified teardown", async () => {
@@ -293,7 +322,7 @@ describe.skipIf(!REAL)("NET001 REAL tuple (WSL Ubuntu root, docker+nft)", () => 
     });
     const text = out.join("");
     expect(result.exitCode).toBe(0);
-    expect(text).toContain(`nameserver 10.221.${seq}.1`); // holder-propagated resolver
+    expect(text).toContain(`nameserver ${DNS_FIXTURE_IP}`); // holder-propagated resolver
     expect(text).toContain(DNS_PROBE_A); // approved resolver answered
     expect(text).toContain("ok"); // proxy path served
 
@@ -399,8 +428,8 @@ describe.skipIf(!REAL)("NET001 REAL tuple (WSL Ubuntu root, docker+nft)", () => 
   }, 180_000);
 
   it("NET001-N6 DNS controls: the approved resolver answers; an unauthorized resolver is denied", async () => {
-    const { adapter, prepared, seq } = await preparedFor("n6");
-    const ok = await runWorkload(prepared, adapter, `nslookup ${DNS_PROBE_NAME} 10.221.${seq}.1 ; echo rc=$?`);
+    const { adapter, prepared } = await preparedFor("n6");
+    const ok = await runWorkload(prepared, adapter, `nslookup ${DNS_PROBE_NAME} ${DNS_FIXTURE_IP} ; echo rc=$?`);
     expect(ok.out).toContain(DNS_PROBE_A);
     expect(ok.out).toContain("rc=0");
     const bad = await runWorkload(prepared, adapter, `nslookup ${DNS_PROBE_NAME} 8.8.8.8 ; echo rc=$?`, 20);
