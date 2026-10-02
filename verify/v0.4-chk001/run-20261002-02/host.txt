@@ -1,0 +1,26 @@
+host: MINGW64_NT-10.0-26200 3.6.10-710e5275.x86_64
+os: Windows 11 Pro 10.0.26200
+node: v26.8.1
+pnpm: 10.15.1
+git: git version 2.55.0.windows.5
+core.autocrlf: true
+tested_sha (C): 89efcb661f920c10034f1114042ba6175c3af6f8
+tree (C): e4fc1e03d96116c481049f6dd731668945d0a10e
+branch: task/v0.4-CHK001-checkpoint-contract
+date: 2026-10-02T14:37:51Z
+dispatch: v0.4-CHK001-V2
+run_id: run-20261002-02
+gates (all on exact C in clean worktree):
+  01 pnpm install --frozen-lockfile -> exit=0
+  02 pnpm --filter @ecf/contracts typecheck -> exit=0
+  03 pnpm exec vitest run --project @ecf/contracts -> exit=0 (Test Files 4 passed (4); Tests 162 passed (162))
+  04 pnpm typecheck -> exit=0 (all workspace packages)
+  05 pnpm test -> exit=0 (Test Files 84 passed (84); Tests 1157 passed (1157))
+supplementary linux-capable host gate (dispatch v0.4-CHK001-V2; WSL Ubuntu ext4, Node 24 at /usr/local/bin):
+  host_uname: Linux Nilar 6.18.40.1-microsoft-standard-WSL2 x86_64 GNU/Linux
+  os: Ubuntu 26.04.1 LTS (WSL2); checkout filesystem ext4
+  node: v24.21.0 (/usr/local/bin/node); pnpm: 10.15.1 (/usr/local/bin/pnpm); git: git version 2.53.0
+  head: 89efcb661f920c10034f1114042ba6175c3af6f8 (tree e4fc1e03d96116c481049f6dd731668945d0a10e, working copy clean)
+  07 pnpm install --frozen-lockfile -> exit=0
+  08 pnpm exec vitest run --project @ecf/contracts -> exit=0 (Test Files 4 passed (4); Tests 162 passed (162))
+note: known EOL-only working-copy rewrite of packages/network/test/__snapshots__/gateway-config.test.ts.snap (core.autocrlf=true) verified EOL-only (git diff --ignore-cr-at-eol empty) and restored via git checkout before commit; no product source or test edits.
