@@ -1,0 +1,158 @@
+# DRAFT — analysis output only. Controller must bind exact RT003 merge/current target before Builder dispatch.
+schema: ai-dev/execution-pack-v4
+pack_id: v0.4-CHK003-DRAFT-P1
+task_id: CHK003
+repository: kaicreator-mm/runx
+version: v0.4.0
+parent_issue: "#121"
+
+draft_dispatch_id: v0.4-CHK003-P1
+draft_origin_base_sha: dbbf0dfad67c70d18b496fc8bd2ed806ea1d5c4a
+draft_origin_base_tree: 17cb7de391323eb9ffbbfbdfab7e349509ac1d26
+base_sha: "<BIND_AT_RT003_MERGE>"
+base_tree: "<BIND_AT_RT003_MERGE>"
+integration_target: version/v0.4.0
+branch: task/v0.4-CHK003-checkpoint-restore
+branch_start_rule: >-
+  Controller waits for RT003 merge, re-reads live version/v0.4.0 SHA/tree and material paths,
+  confirms S3 serialization/current registry and all restore-limit authorities, replaces binding
+  placeholders, then creates the task branch JIT from that exact integration target.
+
+task_pack_ref: b418ca97edda627557426fefdc7db75162f69424:docs/implementation/v0.4/task-packs/WAVE1-R1.md#chk003--checkpoint-restore (blob 75326dcf0122d5b562929100955a2c6c5771b6af, revision W1-R1)
+frozen_authority:
+  prd: 935a57334ec3781323537b7ad16432fb50d64a5a:docs/PRD-v0.4-DRAFT.md
+  product_freeze: dcfc61b41d4c36f98926cf589b6fa0e47d9ad127:docs/implementation/v0.4/PRODUCT-FREEZE-v0.4.md
+  l2: b099c8515af0b41c0dd4efc9d0efdf487865a017:docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md
+  dag: "#108 DAG-v0.4-R1; repository checkpoint 615dadd01895a325be2246f99c9f037e4dd8ed33:docs/TASK-DAG-v0.4.md"
+  readiness: "#116 comment 5946921766 PASS"
+  freeze: "#110 comment 5946935349"
+  pinned_ads: 88aa35a6ac6ceec859c7c1d9114828873842c0c5
+
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+risk: high
+review: required_fresh_independent_exact_sha_archive_safety
+l3_required: true
+pinned_standard_revision: 88aa35a6ac6ceec859c7c1d9114828873842c0c5
+generated_by: chatgpt-web:runx-analyst
+generated_at: "2026-10-02"
+
+dependency_completion:
+  - CHK001@855850e13cabdb495f1c6a4413bc6c6698ceb2d0
+  - RT003@<BIND_AT_RT003_MERGE>
+
+s3_serialization:
+  slot: S3
+  holder_at_binding: "<BIND_AT_RT003_MERGE>"
+  registry_path_at_binding: "<BIND_AT_RT003_MERGE>"
+  rule: >-
+    S3 is shared-file write serialization, not an extra dependency edge. Controller must bind the
+    live holder and exact node Environment registry after RT003 merge/currentness refresh. CHK003
+    may add only its focused restore registration/export lines and must not rewrite generic Job flow.
+
+implementation_placement:
+  host_package: packages/node-agent
+  preferred_module: packages/node-agent/src/checkpoint-restore.ts
+  alternate_split_path: packages/node-agent/src/checkpoint-restore/
+  storage_access: injected @ecf/contracts StorageBackend or narrower read-only internal port
+  new_package: false
+  package_manifest_change: forbidden
+  storage_package_change: forbidden
+
+restore_limit_authority:
+  effective_limit: min(runtime_limit, policy_limit, worker_limit)
+  runtime_limit_source: "<BIND_AT_RT003_MERGE>"
+  policy_limit_source: "<BIND_AT_RT003_MERGE>"
+  worker_limit_source: "<BIND_AT_RT003_MERGE>"
+  missing_or_ambiguous_authority: fail_closed
+
+allowed_write_set:
+  - packages/node-agent/src/checkpoint-restore.ts
+  - packages/node-agent/src/checkpoint-restore/
+  - packages/node-agent/test/checkpoint-restore.test.ts
+  - packages/node-agent/test/checkpoint-restore-linux.test.ts
+  - packages/node-agent/test/fixtures/chk003/
+  - packages/node-agent/src/index.ts
+  - "<BIND_AT_RT003_MERGE>"
+  - docs/implementation/v0.4/l3/CHK003_checkpoint-restore.md
+  - verify/v0.4-chk003/
+
+read_only_imports:
+  - packages/contracts/src/checkpoint.ts
+  - packages/contracts/src/runtime-revision.ts
+  - packages/contracts/src/environment.ts
+  - packages/contracts/src/index.ts
+  - packages/node-agent/src/main.ts
+  - packages/node-agent/src/runner.ts
+  - packages/node-agent/src/agent.ts
+  - packages/storage/src/index.ts
+  - packages/storage/src/fs.ts
+  - packages/storage/src/oss.ts
+  - packages/control-plane/src/runtime-revisions.ts
+
+material_paths:
+  - packages/contracts/src/checkpoint.ts
+  - packages/contracts/src/runtime-revision.ts
+  - packages/contracts/src/environment.ts
+  - packages/contracts/src/index.ts
+  - packages/node-agent/src/index.ts
+  - packages/node-agent/src/main.ts
+  - packages/node-agent/src/runner.ts
+  - packages/node-agent/src/agent.ts
+  - packages/node-agent/src/
+  - packages/node-agent/test/
+  - packages/node-agent/package.json
+  - packages/node-agent/tsconfig.json
+  - packages/node-agent/vitest.config.ts
+  - packages/storage/src/index.ts
+  - packages/storage/src/fs.ts
+  - packages/storage/src/oss.ts
+  - packages/storage/package.json
+  - packages/control-plane/src/
+  - package.json
+  - pnpm-lock.yaml
+  - pnpm-workspace.yaml
+  - tsconfig.base.json
+  - vitest.config.ts
+  - vitest.shared.ts
+  - docs/implementation/v0.4/task-packs/WAVE1-R1.md
+  - docs/PRD-v0.4-DRAFT.md
+  - docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md
+  - docs/TASK-DAG-v0.4.md
+
+core_artifacts:
+  - MANIFEST.yaml
+  - EXECUTION_CONTRACT.md
+  - TEST_MATRIX.yaml
+  - FAILURE_MATRIX.yaml
+  - IMPLEMENTATION_MAP.md
+  - REVIEW_CHECKLIST.md
+optional_artifacts:
+  - LOCAL_AGENT_PROMPT.md
+retention: durable
+package_excluded: true
+
+required_gates_after_binding:
+  - pnpm install --frozen-lockfile
+  - pnpm --filter @ecf/node-agent typecheck
+  - pnpm exec vitest run --project @ecf/node-agent
+  - pnpm typecheck
+  - pnpm test
+  - exact_sha_wsl_ubuntu_ext4_restore_tuple
+  - required_fresh_independent_exact_sha_review
+
+real_linux_tuple:
+  environment: WSL Ubuntu ext4
+  windows_skip_allowed: false
+  generated_malicious_archive_fixtures_only: true
+  required_oracles: [CHK003-P1, CHK003-P2, CHK003-N1, CHK003-N2, CHK003-N3, CHK003-N4, CHK003-N5, CHK003-N6, CHK003-N7, CHK003-N8, CHK003-F1, CHK003-F2]
+  must_record: [host, distro, kernel, filesystem, node, pnpm, git_sha, tree_sha, storage_backend, staging_target_filesystem_identity]
+  non_claims: "No OSS or power-loss claim unless separately run on that exact tuple."
+
+open_questions_before_binding:
+  - "Bind exact merged RT003 revision-record lookup/projection and any runtime-side restore limit authority."
+  - "Bind current S3 holder and exact node Environment registry path; none exists on the dispatch base."
+  - "Bind concrete runtime/policy/worker limit sources; effective limit is their minimum and ambiguity fails closed."
+  - "If safe PAX/tar validation/extraction requires a new package dependency, route Task Pack revision rather than widening scope."
+
+pack_state_at_generation: DRAFT_WAITING_RT003_MERGE
+implementation_authorization: NO

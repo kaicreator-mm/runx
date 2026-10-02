@@ -1,0 +1,109 @@
+schema: ai-dev/test-matrix-v4
+task_id: CHK003
+rule: every frozen W1-R1 oracle key remains unchanged and visible in test titles/evidence
+
+positive:
+  - id: CHK003-P1
+    title: real WSL Ubuntu ext4 restore preserves binary bytes executable mode directories and symlink targets
+    environment: WSL Ubuntu ext4
+    proves: [CHK003-K1, CHK003-K2, CHK003-K3]
+    assertions:
+      - outcome is INSTALLED
+      - archive and manifest size/hash verified before extraction
+      - complete archive member inventory validated before extraction
+      - restored tree exactly matches manifest paths/types/modes/file bytes/link targets
+      - install is one same-filesystem atomic rename
+      - checkpoint backing is unchanged
+  - id: CHK003-P2
+    title: outside-root sentinel is untouched during successful real Linux restore
+    environment: WSL Ubuntu ext4
+    proves: [CHK003-K3]
+    assertions:
+      - outside sentinel digest before equals after
+      - staging and target filesystem identity is recorded
+
+negative:
+  - id: CHK003-N1
+    title: missing object returns CHECKPOINT_MISSING without extraction
+    proves: [CHK003-K1, CHK003-K4, CHK003-K5]
+    counters: { extraction_calls: 0, install_calls: 0, checkpoint_mutations: 0 }
+  - id: CHK003-N2
+    title: corrupt archive or manifest hash returns CHECKPOINT_CORRUPT before extraction
+    proves: [CHK003-K1, CHK003-K4, CHK003-K5]
+    variants: [archive_hash, archive_size, manifest_hash, manifest_size]
+    counters: { extraction_calls: 0, install_calls: 0, checkpoint_mutations: 0 }
+  - id: CHK003-N3
+    title: wrong tenant or Environment membership returns CHECKPOINT_WRONG_MEMBERSHIP
+    proves: [CHK003-K1, CHK003-K4, CHK003-K5]
+    variants: [tenant, environment, checkpoint_identity]
+    counters: { extraction_calls: 0, install_calls: 0, checkpoint_mutations: 0 }
+  - id: CHK003-N4
+    title: incompatible workspace version or runtime revision/platform returns CHECKPOINT_INCOMPATIBLE
+    proves: [CHK003-K1, CHK003-K4, CHK003-K5]
+    variants: [workspace_version, runtime_revision, runtime_platform, runtime_manifest_digest]
+    counters: { extraction_calls: 0, install_calls: 0, checkpoint_mutations: 0 }
+  - id: CHK003-N5
+    title: absolute traversal or duplicate member returns UNSAFE_MEMBER before extraction
+    environment: WSL Ubuntu ext4
+    proves: [CHK003-K1, CHK003-K3, CHK003-K4, CHK003-K5]
+    fixtures: generated_malicious_archives_only
+    variants: [absolute_path, parent_traversal, noncanonical_path, duplicate_path]
+    counters: { extraction_calls: 0, install_calls: 0 }
+  - id: CHK003-N6
+    title: link-ancestor write attempt returns UNSAFE_MEMBER without touching sentinel
+    environment: WSL Ubuntu ext4
+    proves: [CHK003-K1, CHK003-K3, CHK003-K4]
+    fixtures: generated_malicious_archives_only
+    assertions:
+      - full member validation rejects descendant under symlink ancestor
+      - outside sentinel before equals after
+      - extraction_calls equals 0
+  - id: CHK003-N7
+    title: special member returns UNSAFE_MEMBER with sanitized relative evidence
+    environment: WSL Ubuntu ext4
+    proves: [CHK003-K1, CHK003-K3, CHK003-K5]
+    fixtures: generated_malicious_archives_only
+    variants: [fifo, socket, block_device, char_device, hardlink_or_other_unsupported_kind]
+    counters: { extraction_calls: 0, install_calls: 0 }
+  - id: CHK003-N8
+    title: quota overflow returns QUOTA_EXCEEDED using minimum runtime policy worker limit
+    proves: [CHK003-K1, CHK003-K4, CHK003-K5]
+    variants: [entry_count, per_file_bytes, total_bytes, runtime_is_minimum, policy_is_minimum, worker_is_minimum, missing_limit_authority]
+    effective_limit: min(runtime_limit, policy_limit, worker_limit)
+    missing_authority: fail_closed
+    counters: { extraction_calls: 0, install_calls: 0 }
+
+failure:
+  - id: CHK003-F1
+    title: interrupted extraction leaves target unchanged and staging cleaned
+    environment: WSL Ubuntu ext4
+    proves: [CHK003-K4, CHK003-K5]
+    inject_at: [directory_create, regular_file_write, mode_apply, symlink_create, staged_tree_reverify, atomic_rename]
+    assertions:
+      - outcome is STAGING_INTERRUPTED
+      - target snapshot before equals after
+      - outside sentinel before equals after
+      - checkpoint backing unchanged
+      - staging absent after cleanup
+  - id: CHK003-F2
+    title: repeated cleanup after interrupted staging is idempotent
+    environment: WSL Ubuntu ext4
+    proves: [CHK003-K4]
+    assertions:
+      - first cleanup converges staging to absent
+      - second cleanup succeeds or no-ops with staging absent
+      - target and checkpoint remain unchanged
+
+required_validation:
+  package_commands:
+    - pnpm --filter @ecf/node-agent typecheck
+    - pnpm exec vitest run --project @ecf/node-agent
+  repo_commands:
+    - pnpm typecheck
+    - pnpm test
+  linux_tuple:
+    environment: WSL Ubuntu ext4
+    windows_skip_allowed: false
+    exact_sha: true
+    generated_malicious_archive_fixtures_only: true
+    filesystem_identity_evidence: true
