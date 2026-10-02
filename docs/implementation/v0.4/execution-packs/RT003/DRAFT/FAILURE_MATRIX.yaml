@@ -1,0 +1,79 @@
+task: RT003
+exact_base: "<BIND_AT_RT002_MERGE>"
+failure_cases:
+  - case: adapter success but independent registry verification fails
+    oracle: RT003-N1
+    expected_rejection: operation remains non-READY (VERIFYING/PUBLICATION_AMBIGUOUS); no READY revision row; no silent success
+  - case: stale operation token / input hash / tenant at completion
+    oracle: RT003-N2
+    expected_rejection: typed currentness/conflict rejection inside the READY transaction; zero mutation
+  - case: wrong-tenant get/list/private-evidence lookup
+    oracle: RT003-N3
+    expected_rejection: not-visible/absent for non-admin; no cross-tenant existence or private evidence leak
+  - case: mutable tag, config image id, incomplete digest, or platform mismatch in prebuilt registration
+    oracle: RT003-N4
+    expected_rejection: typed validation/verification rejection before READY persistence
+  - case: request key reused with different immutable input hash
+    oracle: RT003-N5
+    expected_rejection: conflict; existing operation is unchanged and no second operation is created
+  - case: mutation of READY repository/digest/platform/source identity
+    oracle: RT003-N6
+    expected_rejection: immutable-record conflict; append-only READY identity preserved
+  - case: crash after independent verification but before READY commit
+    oracle: RT003-F1
+    expected_rejection: reopen observes non-READY operation and zero orphan READY record; no automatic redispatch
+  - case: database/process restart
+    oracle: RT003-F2
+    expected_rejection: READY and PUBLICATION_AMBIGUOUS facts survive exactly; non-terminal operation reconstruction does not create a new backend effect
+  - case: retained or uncertain ConsumerReference
+    oracle: RT003-F3
+    expected_rejection: purge eligibility false; P0 performs no registry object deletion
+  - case: additive schema startup against v0.3 database
+    oracle: RT003-F4
+    expected_rejection: existing rows/serialized runtime refs remain intact; any destructive rewrite, auto-promotion, or legacy resolution regression is FAIL
+  - case: registry unavailable during verification
+    expected_rejection: operation stays VERIFYING/AMBIGUOUS and never READY; safe observation only
+  - case: Store schema conflict with another S1 holder
+    expected_rejection: stop and request Controller slot rebind; never resolve by editing around the current holder
+  - case: merged RT002 adapter surface differs materially from draft mapping
+    expected_rejection: PACK_STALE_MATERIAL / EXECUTION_PACK_INVALID; Controller rebind required before Builder dispatch
+  - case: need to edit server.ts or agent-gateway.ts for legacy resolution
+    expected_rejection: stop; those are read-only compatibility seams for RT003 and production composition is WIR001-owned
+  - case: need to edit contracts/runtime-revision or any S0 contract
+    expected_rejection: TASK_PACK_DEFECT; S0 is closed and RT003 may not alter frozen public contracts
+  - case: need to add public API route or CLI/config composition
+    expected_rejection: scope violation; API002/WIR001 own those surfaces
+  - case: real registry environment unavailable after RT003-P5 validation starts
+    expected_rejection: RT003-P5 BLOCKED with command/exit/raw output; unit/fake evidence remains useful but is never a P5 PASS
+  - case: claim-time drift into material_paths
+    expected_rejection: classify under ADS §7; material drift requires Controller rebind/regeneration before implementation continues
+  - case: draft still contains BIND placeholders when Builder claims
+    expected_rejection: PACK_INVALID; implementation authorization remains NO
+
+defect_routing:
+  product_defect: Builder repairs on the same task branch, produces a new exact code SHA, reruns all required gates; previous review/P5 does not transfer to the new SHA
+  environment_inability: BLOCKED with exact command/exit/output; never PASS and never silently downgraded to fake-only acceptance
+  authority_contradiction: TASK_PACK_DEFECT / ARCHITECTURE_CONTRADICTION / EXECUTION_PACK_INVALID -> stop affected path, report on #110 with #120 copy
+  s1_conflict: stop and request Controller S1 rebind; later ALLOC001/ENV002/CHK002 packs must rebind after RT003 merge
+
+negative_oracle:
+  - case: adapter SUCCEEDED/PUBLISHED fact directly creates READY
+    why: RT003-K1 and RT003-N1 require independent selected-platform verification plus current token/input/tenant in one atomic commit
+  - case: service performs registry verification inside a long SQLite transaction
+    why: Task Pack requires external I/O outside transactions; READY transaction is short and only re-checks/persists verified facts
+  - case: same request key creates two operations under race
+    why: RT003-K3 requires key→input to be a function; atomic Store claim is mandatory
+  - case: cross-tenant lookup distinguishes forbidden from absent or leaks provenance
+    why: RT003-K4 requires not-visible semantics and identical private-evidence authorization
+  - case: Job and Environment derive different repository/digest from one revision
+    why: RT003-K5 requires consumer-neutral projection identity
+  - case: unknown ConsumerReference state treated as zero
+    why: RT003-K6/F3 requires uncertainty to retain
+  - case: READY identity updated in place
+    why: RT003-K2/N6 requires append-only READY identity fields
+  - case: legacy prebuilt Job forced to carry a revision id
+    why: RT003-P4 preserves existing injected runtimeRegistry semantics for old Jobs without revision IDs
+  - case: legacy NodeImage/config seed automatically becomes a READY revision
+    why: frozen migration rule forbids auto-promotion of mutable/legacy seed state
+  - case: registry object physically deleted by RT003
+    why: Task Pack P0 only computes retention/purge eligibility; physical purge is deferred and registry GC is out of scope
