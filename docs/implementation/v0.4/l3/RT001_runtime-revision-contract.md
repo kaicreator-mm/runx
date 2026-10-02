@@ -16,7 +16,7 @@
 | Build request | `BuildRequestSchema` | request_id, source, public target/args, platform, secret refs |
 | Request admission | `admitBuildRequest(capability, request)` | unsupported platform rejected; secret refs without capability fail closed |
 | Input fingerprint | `buildInputFingerprint(input)` | conservative full-context identity; sorted-key stable stringify; never parses .dockerignore |
-| Build operation | `BuildOperationSchema` / `BuildOperationPhaseSchema` | build_id, source_id, request_id, fingerprint, normalized target/args/platform, backend/frontend identity, operation_token, phase, private log/evidence refs, result/sanitized error |
+| Build operation | `BuildOperationSchema` / `BuildOperationPhaseSchema` | build_id, source_id, request_id, fingerprint, normalized target/args/platform, backend/frontend identity, operation_token, phase (`BUILDING`/`PUSHING`/`PUBLISHED`/`FAILED`/`PUBLICATION_AMBIGUOUS` — the last two are terminal failure facts), private log/evidence refs, result/sanitized error |
 | Backend port | `BuildBackendResultPort` | interface only — RT002 invokes the backend; contract owns identity/provenance/currentness |
 | Revision record | `RuntimeRevisionRecordSchema` | see §2 |
 | Consumer reference | `RuntimeConsumerReferenceSchema` | tenant, revision_id, consumer_kind (job/environment), consumer_id |
@@ -29,16 +29,16 @@
 |---|---|
 | contract_version | equals `RUNTIME_REVISION_CONTRACT_VERSION` |
 | revision_id / tenant / visibility | server-generated id; tenant-scoped unless `visibility: "shared"` |
-| source_kind | `dockerfile` (source_id + build_id) or `prebuilt` (both absent; `prebuilt_index` explicit) |
+| source_kind | `dockerfile` ⇒ `source_id` AND `build_id` required, `prebuilt_index` forbidden; `prebuilt` ⇒ `build_id` forbidden, explicit `prebuilt_index` required (superRefine-enforced) |
 | platform | selected platform; prebuilt resolution explicit per platform; must be in backend supported set at request time |
-| repository | no mutable tag (last path segment must not contain `:`; registry host:port allowed) |
-| manifest_digest | `OciDigestSchema` sha256 form only — config image IDs, tags, short/uppercase/non-sha256 digests unrepresentable |
-| config_image_id | distinct optional build fact; never the manifest digest |
+| repository | no mutable tag (last path segment must not contain `:`; registry host:port allowed); required for non-FAILED records |
+| manifest_digest | `ManifestDigestSchema` = branded `OciDigestSchema` (sha256 form) — the only materialization identity digest kind; config image IDs, tags, short/uppercase/non-sha256 digests unrepresentable; required for non-FAILED records |
+| config_image_id | `ConfigImageIdSchema` (hex, optional `sha256:` prefix) — a distinct branded kind from `ManifestDigest`; a record-level check forbids `config_image_id === manifest_digest` |
 | requirements | kernel_min/libc explicit-only (declared or measured); nothing derived from the digest; defaults null |
-| publication | `{complete, platform_verified, verified_at}` — READY requires both true |
+| publication | `{complete, platform_verified, verified_at}` — READY requires both true AND `state === "READY"` |
 | build_token / input_fingerprint | currentness pair re-checked at completion; prebuilt-without-build records never satisfy build currentness |
-| provenance_ref / evidence_ref | private; never appear in consumer projections |
-| state / error | BUILDING/READY/FAILED; sanitized failure facts preserved on non-READY outcomes |
+| provenance_ref / evidence_ref | private; never appear in consumer projections; never fabricated on failure paths |
+| state / error | BUILDING/READY/FAILED; FAILED records truthfully carry no repository/digest/provenance; sanitized failure facts preserved |
 
 ## 3. Semantic predicates
 
@@ -47,12 +47,12 @@
 | `isPlatformSupported` / `admitBuildRequest` | platform in supported set; secrets ⇒ capability required (fail closed) |
 | `buildInputFingerprint` | identity over submitted snapshot: context_hash, dockerfile_path, target, args, platform, backend_id, frontend; key-order independent; any material change distinguishes |
 | `isAmbiguousPublication` | non-FAILED with incomplete/unverified publication = ambiguous-publication fact |
-| `isPublicationReady` | not FAILED ∧ complete ∧ platform_verified (build success + push timeout ⇒ false) |
+| `isPublicationReady` | `state === "READY"` ∧ complete ∧ platform_verified (BUILDING + complete + verified + current ⇒ NOT ready) |
 | `isBuildCurrentnessValid` | attempt token/fingerprint/tenant all equal the record's current values |
 | `isRuntimeRevisionReady` | publication ready ∧ currentness valid |
 | `isReadyMutationAllowed` | READY records: repository/manifest_digest/platform immutable; other states updatable |
 | `canConsumeRuntimeRevision` | same tenant ∨ shared visibility |
-| `projectRuntimeRevision` / `…Description` | RuntimeRef / RuntimeRevision parse under legacy schemas unchanged; no private refs; same function for Job and Environment (no Environment-private type; old prebuilt callers need no revision id) |
+| `projectRuntimeRevision` / `…Description` | RuntimeRef / RuntimeRevision parse under legacy schemas unchanged; undefined for unauthorized tenant or absent identity digest; the description projection additionally fails closed on unknown platform arch or undeclared libc (never fabricates x86_64/glibc); same function for Job and Environment (no Environment-private type; old prebuilt callers need no revision id) |
 | `isRuntimeRevisionPurgeEligible` | only proven-zero references; unknown ⇒ retain (no destructive GC) |
 
 ## 4. P/N/F oracles (TEST_MATRIX)
@@ -60,25 +60,25 @@
 | id | Oracle |
 |---|---|
 | P01 | dockerfile record parses with full identity + provenance + contract version |
-| P02 | prebuilt record parses with explicit index/platform, no build identity required |
+| P02 | prebuilt record parses with explicit index/platform, no build identity required; source_kind identity violations rejected (R2) |
 | P03 | identical inputs ⇒ identical fingerprint regardless of key order |
 | P04 | projection parses under `RuntimeRefSchema`/`RuntimeRevisionSchema` unchanged; legacy JobSpec without revision id still valid |
-| P05 | one consumer-neutral projection; equal repository@digest for job and environment consumers |
+| P05 | one consumer-neutral projection; equal repository@digest for job and environment consumers; compile-time signature assertion (`expectTypeOf`, R6) |
 | P06 | retained consumer reference parses (tenant/revision/kind/id) |
 | N01 | change of context hash, ignore definition, dockerfile path, target, any arg, platform, backend or frontend changes fingerprint |
 | N02 | repository:tag cannot be a materialization identity; tag not representable as digest |
-| N03 | bare/uppercase config-style IDs rejected by digest schema; config_image_id is a distinct field |
+| N03 | bare/uppercase config-style IDs rejected by digest schema; `ConfigImageId` not assignable to branded `ManifestDigest` (type level); record rejects `config_image_id === manifest_digest` (R4) |
 | N04 | short/missing-algorithm/non-sha256/uppercase digests rejected |
 | N05 | unsupported platform rejected before any READY predicate |
 | N06 | cross-tenant projection refused; private refs absent from projection |
 | N07 | secret refs fail closed without capability; strict schema has no value field |
 | N08 | absolute/traversal/empty dockerfile path rejected; contained relative path accepted |
-| N09 | requirements null unless declared; identical digests with different platforms share nothing |
-| F01 | build success + push timeout / unverified platform ⇒ not READY (ambiguous-publication fact) |
+| N09 | requirements null unless declared; identical digests with different platforms share nothing; description projection fails closed on unknown arch/undeclared libc (R3) |
+| F01 | build success + push timeout / unverified platform ⇒ not READY (ambiguous-publication fact); BUILDING + complete + verified + current ⇒ NOT ready (R1/F01b) |
 | F02 | stale token / changed fingerprint / wrong tenant cannot publish |
 | F03 | READY record's repository/digest/platform immutable |
 | F04 | existing or unknown references forbid purge |
-| F05 | failed/ambiguous facts preserved (sanitized error, phase); no fabricated digest/provenance |
+| F05 | failed/ambiguous facts preserved without fabrication: FAILED revision record carries no repository/digest/provenance; BuildOperation `FAILED` and `PUBLICATION_AMBIGUOUS` phases keep sanitized error with `result: null` (R5) |
 
 ## 5. Owner attribution
 

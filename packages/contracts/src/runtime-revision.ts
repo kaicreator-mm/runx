@@ -165,7 +165,15 @@ export function buildInputFingerprint(input: BuildFingerprintInput): string {
 // BuildBackend result port + BuildOperation facts (L2 §4).
 // ---------------------------------------------------------------------------
 
-export const BuildOperationPhaseSchema = z.enum(["BUILDING", "PUSHING", "PUBLISHED", "FAILED"]);
+/** BUILDING/PUSHING/PUBLISHED are normal progress; FAILED and PUBLICATION_AMBIGUOUS
+ *  are terminal failure facts (build success + push/verify timeout lands here). */
+export const BuildOperationPhaseSchema = z.enum([
+  "BUILDING",
+  "PUSHING",
+  "PUBLISHED",
+  "FAILED",
+  "PUBLICATION_AMBIGUOUS",
+]);
 export type BuildOperationPhase = z.infer<typeof BuildOperationPhaseSchema>;
 
 export const BuildOperationSchema = z.object({
@@ -199,6 +207,22 @@ export interface BuildBackendResultPort {
 }
 
 // ---------------------------------------------------------------------------
+// Distinct digest kinds (R4): the immutable OCI manifest digest is a branded
+// type that a config image ID cannot inhabit, and vice versa. A record-level
+// check additionally forbids the same value in both fields.
+// ---------------------------------------------------------------------------
+
+/** Immutable OCI manifest digest — the only digest kind that is a materialization identity. */
+export const ManifestDigestSchema = OciDigestSchema.brand<"RT001ManifestDigest">();
+export type ManifestDigest = z.infer<typeof ManifestDigestSchema>;
+
+/** Config image ID (build fact): hex with optional sha256: prefix; never a manifest digest. */
+export const ConfigImageIdSchema = z
+  .string()
+  .regex(/^(?:sha256:)?[0-9a-f]{64}$/, "must be a config image id (hex, optional sha256: prefix)");
+export type ConfigImageId = z.infer<typeof ConfigImageIdSchema>;
+
+// ---------------------------------------------------------------------------
 // RuntimeRevisionRecord (L2 §4/§5).
 // ---------------------------------------------------------------------------
 
@@ -217,50 +241,95 @@ export const RuntimeRevisionRequirementsSchema = z
   .prefault({ kernel_min: null, libc: null });
 export type RuntimeRevisionRequirements = z.infer<typeof RuntimeRevisionRequirementsSchema>;
 
-export const RuntimeRevisionRecordSchema = z.object({
-  contract_version: z.literal(RUNTIME_REVISION_CONTRACT_VERSION),
-  revision_id: IdSchema,
-  tenant: z.string().default("default"),
-  visibility: RuntimeRevisionVisibilitySchema.default("tenant"),
-  source_kind: RuntimeSourceKindSchema,
-  /** dockerfile: source/build identity. prebuilt: both absent (index resolution below). */
-  source_id: IdSchema.nullish(),
-  build_id: IdSchema.nullish(),
-  /** Prebuilt-only explicit image-index resolution (digest or tag pinned by the uploader). */
-  prebuilt_index: z.string().nullish(),
-  /** Selected platform; prebuilt resolution is explicit per platform. */
-  platform: z.string().min(1),
-  /** Repository without mutable tag (registry host:port allowed); materialization identity is repository@manifest_digest. */
-  repository: z
-    .string()
-    .min(1)
-    .refine((r) => !(r.split("/").pop() ?? "").includes(":"), {
-      message: "repository must not carry a mutable tag",
-    }),
-  /** Immutable OCI manifest digest (sha256 form); config image IDs and tags are unrepresentable here. */
-  manifest_digest: OciDigestSchema,
-  /** Config image ID is a distinct build fact, never a manifest digest (N03). */
-  config_image_id: z.string().nullish(),
-  requirements: RuntimeRevisionRequirementsSchema,
-  /** Private provenance/evidence references — never in the consumer projection. */
-  provenance_ref: z.string().nullish(),
-  evidence_ref: z.string().nullish(),
-  created_at: TimestampSchema,
-  state: z.enum(["BUILDING", "READY", "FAILED"]).default("BUILDING"),
-  /** Publication facts: complete retrievable publication + selected platform verified. */
-  publication: z
-    .object({
-      complete: z.boolean(),
-      platform_verified: z.boolean(),
-      verified_at: TimestampSchema.nullish(),
-    })
-    .prefault({ complete: false, platform_verified: false, verified_at: null }),
-  /** Current build token / input fingerprint at READY; completion re-checks them. */
-  build_token: z.string().nullish(),
-  input_fingerprint: z.string().nullish(),
-  /** Sanitized failure fact preserved on non-READY outcomes (F05). */
-  error: z.string().nullish(),
-});
+export const RuntimeRevisionRecordSchema = z
+  .object({
+    contract_version: z.literal(RUNTIME_REVISION_CONTRACT_VERSION),
+    revision_id: IdSchema,
+    tenant: z.string().default("default"),
+    visibility: RuntimeRevisionVisibilitySchema.default("tenant"),
+    source_kind: RuntimeSourceKindSchema,
+    /** dockerfile: source/build identity (required, see superRefine). prebuilt: both absent (index resolution below). */
+    source_id: IdSchema.nullish(),
+    build_id: IdSchema.nullish(),
+    /** Prebuilt-only explicit image-index resolution (required for prebuilt, see superRefine). */
+    prebuilt_index: z.string().nullish(),
+    /** Selected platform; prebuilt resolution is explicit per platform. */
+    platform: z.string().min(1),
+    /** Repository without mutable tag (registry host:port allowed); materialization identity is repository@manifest_digest. */
+    repository: z
+      .string()
+      .min(1)
+      .refine((r) => !(r.split("/").pop() ?? "").includes(":"), {
+        message: "repository must not carry a mutable tag",
+      })
+      .nullish(),
+    /** Immutable OCI manifest digest; absent only on truthful FAILED records (no fabricated digest). */
+    manifest_digest: ManifestDigestSchema.nullish(),
+    /** Config image ID — a distinct build fact, validated by its own schema, never the manifest digest. */
+    config_image_id: ConfigImageIdSchema.nullish(),
+    requirements: RuntimeRevisionRequirementsSchema,
+    /** Private provenance/evidence references — never in the consumer projection. */
+    provenance_ref: z.string().nullish(),
+    evidence_ref: z.string().nullish(),
+    created_at: TimestampSchema,
+    state: z.enum(["BUILDING", "READY", "FAILED"]).default("BUILDING"),
+    /** Publication facts: complete retrievable publication + selected platform verified. */
+    publication: z
+      .object({
+        complete: z.boolean(),
+        platform_verified: z.boolean(),
+        verified_at: TimestampSchema.nullish(),
+      })
+      .prefault({ complete: false, platform_verified: false, verified_at: null }),
+    /** Current build token / input fingerprint at READY; completion re-checks them. */
+    build_token: z.string().nullish(),
+    input_fingerprint: z.string().nullish(),
+    /** Sanitized failure fact preserved on non-READY outcomes (F05). */
+    error: z.string().nullish(),
+  })
+  .superRefine((record, ctx) => {
+    // Identity fields are required once the revision is a real candidate
+    // (BUILDING/READY); a FAILED build truthfully has neither.
+    if (record.state !== "FAILED") {
+      if (record.repository == null) {
+        ctx.addIssue({ code: "custom", message: "repository is required for a non-FAILED revision", path: ["repository"] });
+      }
+      if (record.manifest_digest == null) {
+        ctx.addIssue({ code: "custom", message: "manifest_digest is required for a non-FAILED revision", path: ["manifest_digest"] });
+      }
+    }
+    // source_kind identity boundary (R2).
+    if (record.source_kind === "dockerfile") {
+      if (record.source_id == null) {
+        ctx.addIssue({ code: "custom", message: "dockerfile revision requires source_id", path: ["source_id"] });
+      }
+      if (record.build_id == null) {
+        ctx.addIssue({ code: "custom", message: "dockerfile revision requires build_id", path: ["build_id"] });
+      }
+      if (record.prebuilt_index != null) {
+        ctx.addIssue({ code: "custom", message: "dockerfile revision must not carry prebuilt_index", path: ["prebuilt_index"] });
+      }
+    } else {
+      if (record.build_id != null) {
+        ctx.addIssue({ code: "custom", message: "prebuilt revision must not carry build_id", path: ["build_id"] });
+      }
+      if (record.prebuilt_index == null) {
+        ctx.addIssue({ code: "custom", message: "prebuilt revision requires explicit prebuilt_index", path: ["prebuilt_index"] });
+      }
+    }
+    // Digest-kind boundary (R4): the same value can never be both kinds.
+    if (
+      record.config_image_id != null &&
+      record.manifest_digest != null &&
+      record.config_image_id === record.manifest_digest
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: "config_image_id must never equal manifest_digest",
+        path: ["config_image_id"],
+      });
+    }
+  });
 export type RuntimeRevisionRecord = z.infer<typeof RuntimeRevisionRecordSchema>;
 
 // ---------------------------------------------------------------------------
@@ -279,7 +348,7 @@ export function isPublicationReady(
   record: Pick<RuntimeRevisionRecord, "state" | "publication">,
 ): boolean {
   return (
-    record.state !== "FAILED" &&
+    record.state === "READY" &&
     record.publication.complete &&
     record.publication.platform_verified
   );
@@ -368,11 +437,14 @@ export function projectRuntimeRevision(
   requester_tenant: string,
 ): RuntimeRef | undefined {
   if (!canConsumeRuntimeRevision(record, requester_tenant)) return undefined;
+  if (record.manifest_digest == null || record.repository == null) return undefined;
   return RuntimeRefSchema.parse({ image: record.repository, digest: record.manifest_digest });
 }
 
-/** Full legacy description projection (where a caller needs RuntimeRevision):
- *  same tenant authorization, unchanged legacy schema parse. */
+/** Full legacy description projection (where a caller needs RuntimeRevision).
+ *  Fails closed: refuses when the identity digest is absent, when the platform
+ *  arch is unknown, or when libc is not established by the record — never
+ *  fabricates arch/libc defaults (R3). Same tenant authorization applies. */
 export function projectRuntimeRevisionDescription(
   record: Pick<
     RuntimeRevisionRecord,
@@ -381,12 +453,16 @@ export function projectRuntimeRevisionDescription(
   requester_tenant: string,
 ): RuntimeRevision | undefined {
   if (!canConsumeRuntimeRevision(record, requester_tenant)) return undefined;
+  if (record.manifest_digest == null || record.repository == null) return undefined;
+  const arch = archFromPlatform(record.platform);
+  if (arch == null) return undefined;
+  if (record.requirements.libc == null) return undefined;
   return RuntimeRevisionSchema.parse({
     name: record.revision_id,
     digest: record.manifest_digest,
     image: record.repository,
-    arch: archFromPlatform(record.platform) ?? "x86_64",
-    libc: record.requirements.libc ?? "glibc",
+    arch,
+    libc: record.requirements.libc,
     requirements: { kernel_min: record.requirements.kernel_min ?? null, kvm: false },
     size_bytes: null,
     description: "",

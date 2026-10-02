@@ -3,16 +3,18 @@
  * (execution pack v0.4-RT001-615dadd0-E1). Pure contract fixtures/predicates;
  * proves no real build/registry/storage/reuse behavior.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   admitBuildRequest,
   archFromPlatform,
   BuildBackendCapabilitySchema,
+  BuildOperationSchema,
   BuildRequestSchema,
   BuildSourceSchema,
   buildInputFingerprint,
   BuildSecretRefSchema,
   canConsumeRuntimeRevision,
+  ConfigImageIdSchema,
   DockerfilePathSchema,
   isAmbiguousPublication,
   isBuildCurrentnessValid,
@@ -21,6 +23,7 @@ import {
   isReadyMutationAllowed,
   isRuntimeRevisionPurgeEligible,
   isRuntimeRevisionReady,
+  ManifestDigestSchema,
   projectRuntimeRevision,
   projectRuntimeRevisionDescription,
   RUNTIME_REVISION_CONTRACT_VERSION,
@@ -28,12 +31,14 @@ import {
   RuntimeRevisionRecordSchema,
   type BuildBackendCapability,
   type BuildRequest,
+  type ManifestDigest,
   type RuntimeRevisionRecord,
 } from "../src/runtime-revision.ts";
 import { JobSpecSchema, RuntimeRefSchema, RuntimeRevisionSchema } from "../src/index.ts";
+import type { RuntimeRef } from "../src/index.ts";
 
-const DIGEST_A = `sha256:${"a".repeat(64)}`;
-const DIGEST_B = `sha256:${"b".repeat(64)}`;
+const DIGEST_A = ManifestDigestSchema.parse(`sha256:${"a".repeat(64)}`);
+const DIGEST_B = ManifestDigestSchema.parse(`sha256:${"b".repeat(64)}`);
 
 const CAP: BuildBackendCapability = BuildBackendCapabilitySchema.parse({
   backend_id: "buildkit",
@@ -148,6 +153,18 @@ describe("RT001-P02 prebuilt revision record shape", () => {
     expect(record.build_id).toBeNull();
     expect(record.prebuilt_index).toContain("sha256:");
   });
+
+  it("source_kind identity invariants are enforced (R2)", () => {
+    // dockerfile requires source_id and build_id; prebuilt_index must be absent
+    expect(() => makeRecord({ source_id: null })).toThrow(/source_id/);
+    expect(() => makeRecord({ build_id: null })).toThrow(/build_id/);
+    expect(() => makeRecord({ prebuilt_index: "registry.internal/vendor/app@sha256:" + "c".repeat(64) })).toThrow(/prebuilt_index/);
+    // prebuilt forbids build_id and requires explicit prebuilt_index
+    expect(() =>
+      makeRecord({ source_kind: "prebuilt", source_id: null, build_id: "build-1", prebuilt_index: "idx" }),
+    ).toThrow(/build_id/);
+    expect(() => makeRecord({ source_kind: "prebuilt", source_id: null, build_id: null })).toThrow(/prebuilt_index/);
+  });
 });
 
 describe("RT001-P03 stable normalized same-input identity", () => {
@@ -182,7 +199,10 @@ describe("RT001-P04 legacy prebuilt Job projection", () => {
   });
 
   it("full description projection parses under RuntimeRevisionSchema unchanged", () => {
-    const projected = projectRuntimeRevisionDescription(makeReadyRecord(), "tenant-a");
+    const projected = projectRuntimeRevisionDescription(
+      makeReadyRecord({ requirements: { kernel_min: null, libc: "glibc" } }),
+      "tenant-a",
+    );
     expect(projected).not.toBeUndefined();
     expect(RuntimeRevisionSchema.safeParse(projected).success).toBe(true);
   });
@@ -213,6 +233,25 @@ describe("RT001-P05 same revision signature for Job and Environment consumers", 
     const envRef = RuntimeConsumerReferenceSchema.parse({ ...ref, consumer_kind: "environment", consumer_id: "env-1" });
     expect(ref.consumer_kind).toBe("job");
     expect(envRef.consumer_kind).toBe("environment");
+  });
+
+  it("compile-time: Job and Environment consumers accept the same projection type (R6)", () => {
+    // Type-level only: compiled by `pnpm typecheck`; the identical projection
+    // function type must serve both consumer kinds — no Environment-private type.
+    const projectForJob = projectRuntimeRevision;
+    const projectForEnvironment = projectRuntimeRevision;
+    expectTypeOf(projectForJob).toEqualTypeOf<typeof projectForEnvironment>;
+    expectTypeOf(projectRuntimeRevision).returns.toEqualTypeOf<RuntimeRef | undefined>();
+    type JobProjection = ReturnType<typeof projectForJob>;
+    type EnvironmentProjection = ReturnType<typeof projectForEnvironment>;
+    expectTypeOf<JobProjection>().toEqualTypeOf<EnvironmentProjection>();
+    // both consumer call shapes accept the projection without adaptation
+    const consumeForJob = (p: JobProjection) => p?.digest;
+    const consumeForEnvironment = (p: EnvironmentProjection) => p?.image;
+    expect(consumeForJob(projectRuntimeRevision(makeReadyRecord(), "tenant-a"))).toBe(DIGEST_A);
+    expect(consumeForEnvironment(projectRuntimeRevision(makeReadyRecord(), "tenant-a"))).toBe(
+      "registry.internal/tenant-a/app",
+    );
   });
 });
 
@@ -270,14 +309,27 @@ describe("RT001-N02 mutable tag only rejected", () => {
 
 describe("RT001-N03 config image id rejected as manifest digest", () => {
   it("a config/image ID value cannot be recorded as the manifest digest", () => {
-    // sha256-prefixed 64-hex is accepted; a bare hex config ID is rejected by OciDigestSchema.
+    // bare hex / uppercase are rejected by the digest schema itself
     expect(() => makeRecord({ manifest_digest: "a".repeat(64) as never })).toThrow();
     expect(() => makeRecord({ manifest_digest: `sha256:${"A".repeat(64)}` as never })).toThrow();
   });
 
-  it("config image id lives in its own distinct field", () => {
-    const record = makeRecord({ config_image_id: "config-id-abc123" });
-    expect(record.config_image_id).toBe("config-id-abc123");
+  it("type level: a valid lowercase sha256 config ID is not assignable to the manifest digest kind", () => {
+    const configId = ConfigImageIdSchema.parse(`sha256:${"c".repeat(64)}`);
+    expect(configId).toBe(`sha256:${"c".repeat(64)}`);
+    expect(() => {
+      // @ts-expect-error — config image ID and manifest digest are distinct branded kinds
+      const asManifest: { digest: ManifestDigest } = { digest: configId };
+      return asManifest;
+    }).toBeTruthy();
+  });
+
+  it("record level: config_image_id must never equal manifest_digest", () => {
+    // a perfectly valid lowercase sha256 value used as BOTH kinds is rejected
+    expect(() => makeRecord({ config_image_id: DIGEST_A })).toThrow();
+    // a distinct valid config ID is accepted in its own field
+    const record = makeRecord({ config_image_id: `sha256:${"c".repeat(64)}` });
+    expect(record.config_image_id).toBe(`sha256:${"c".repeat(64)}`);
     expect(record.manifest_digest).toBe(DIGEST_A);
   });
 });
@@ -371,6 +423,23 @@ describe("RT001-N09 kernel/libc not inferred from hash", () => {
     expect(archFromPlatform(b.platform)).toBe("arm64");
     expect(a.requirements).toEqual(b.requirements);
   });
+
+  it("description projection fails closed when arch or libc is not established (R3)", () => {
+    const unknownArch = makeReadyRecord({ platform: "plan9/mips" });
+    expect(projectRuntimeRevisionDescription(unknownArch, "tenant-a")).toBeUndefined();
+    const undeclaredLibc = makeReadyRecord({ requirements: { kernel_min: null, libc: null } });
+    expect(projectRuntimeRevisionDescription(undeclaredLibc, "tenant-a")).toBeUndefined();
+    // the RuntimeRef projection is unaffected by arch/libc facts
+    expect(projectRuntimeRevision(unknownArch, "tenant-a")).toEqual({
+      image: "registry.internal/tenant-a/app",
+      digest: DIGEST_A,
+    });
+    // established facts project fine
+    const established = makeReadyRecord({ requirements: { kernel_min: ">=5.15", libc: "musl" } });
+    const projected = projectRuntimeRevisionDescription(established, "tenant-a");
+    expect(projected?.arch).toBe("x86_64");
+    expect(projected?.libc).toBe("musl");
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -395,6 +464,17 @@ describe("RT001-F01 build success plus push timeout is not READY", () => {
     const failed = makeRecord({ state: "FAILED", error: "push timeout after build success" });
     expect(isRuntimeRevisionReady(failed, CURRENT_ATTEMPT)).toBe(false);
   });
+
+  it("BUILDING + complete + verified + current is NOT ready (R1)", () => {
+    const building = makeRecord({
+      state: "BUILDING",
+      publication: { complete: true, platform_verified: true, verified_at: "2026-10-02T01:00:00Z" },
+      build_token: "token-1",
+      input_fingerprint: fingerprintFor(),
+    });
+    expect(isPublicationReady(building)).toBe(false);
+    expect(isRuntimeRevisionReady(building, CURRENT_ATTEMPT)).toBe(false);
+  });
 });
 
 describe("RT001-F02 stale token or wrong immutable input cannot publish", () => {
@@ -407,8 +487,15 @@ describe("RT001-F02 stale token or wrong immutable input cannot publish", () => 
     expect(isBuildCurrentnessValid(ready, CURRENT_ATTEMPT)).toBe(true);
   });
 
-  it("a record without token/fingerprint (e.g. prebuilt without build) is never READY via build currentness", () => {
-    const prebuilt = makeRecord({ source_kind: "prebuilt", build_token: null, input_fingerprint: null });
+  it("a prebuilt record without token/fingerprint is never READY via build currentness", () => {
+    const prebuilt = makeRecord({
+      source_kind: "prebuilt",
+      source_id: null,
+      build_id: null,
+      prebuilt_index: "registry.internal/vendor/app@sha256:" + "c".repeat(64),
+      build_token: null,
+      input_fingerprint: null,
+    });
     expect(isBuildCurrentnessValid(prebuilt, CURRENT_ATTEMPT)).toBe(false);
   });
 });
@@ -442,17 +529,69 @@ describe("RT001-F04 retained reference forbids purge", () => {
 });
 
 describe("RT001-F05 failed/ambiguous build facts preserved", () => {
-  it("non-READY outcomes keep sanitized error/phase facts; no fabricated READY", () => {
-    const failed = makeRecord({
+  it("failed revision record carries no fabricated digest/provenance (built without success defaults)", () => {
+    // Direct parse — no makeRecord() success defaults: a failed dockerfile build
+    // truthfully has no repository, no manifest digest and no provenance.
+    const failed = RuntimeRevisionRecordSchema.parse({
+      contract_version: RUNTIME_REVISION_CONTRACT_VERSION,
+      revision_id: "rev-failed",
+      tenant: "tenant-a",
+      source_kind: "dockerfile",
+      source_id: "src-failed",
+      build_id: "build-failed",
+      platform: "linux/amd64",
+      created_at: "2026-10-02T02:00:00Z",
       state: "FAILED",
       publication: { complete: false, platform_verified: false, verified_at: null },
       error: "push timeout: published manifest not retrievable",
     });
+    expect(failed.manifest_digest ?? null).toBeNull();
+    expect(failed.repository ?? null).toBeNull();
+    expect(failed.provenance_ref ?? null).toBeNull();
+    expect(failed.evidence_ref ?? null).toBeNull();
     expect(failed.error).toContain("push timeout");
     expect(isRuntimeRevisionReady(failed, CURRENT_ATTEMPT)).toBe(false);
-    // failure facts carry no fabricated digest/provenance claim: record unchanged, error preserved
+    expect(isAmbiguousPublication(failed)).toBe(false);
+    // failure facts survive a round trip
     const reparsed = RuntimeRevisionRecordSchema.parse(JSON.parse(JSON.stringify(failed)));
     expect(reparsed.error).toBe(failed.error);
-    expect(reparsed.manifest_digest).toBe(DIGEST_A);
+  });
+
+  it("BuildOperation failure phases preserve sanitized error with no fabricated result", () => {
+    const base = {
+      build_id: "build-f1",
+      source_id: "src-f1",
+      request_id: "req-f1",
+      input_fingerprint: fingerprintFor(),
+      target: "prod",
+      args: { A: "1" },
+      platform: "linux/amd64",
+      backend_id: "buildkit",
+      backend_version: "1.0.0",
+      frontend: "dockerfile.v1",
+      operation_token: "token-f1",
+    };
+    const failed = BuildOperationSchema.parse({
+      ...base,
+      phase: "FAILED",
+      error: "build failed: exit code 1",
+      result: null,
+    });
+    expect(failed.phase).toBe("FAILED");
+    expect(failed.error).toContain("exit code 1");
+    expect(failed.result).toBeNull();
+
+    // build succeeded but push/verification is ambiguous — no digest fabricated
+    const ambiguous = BuildOperationSchema.parse({
+      ...base,
+      build_id: "build-f2",
+      phase: "PUBLICATION_AMBIGUOUS",
+      error: "push timeout after build success; publication unverified",
+      result: null,
+    });
+    expect(ambiguous.phase).toBe("PUBLICATION_AMBIGUOUS");
+    expect(ambiguous.result).toBeNull();
+    expect(ambiguous.error).toContain("push timeout");
+    expect("digest" in ambiguous).toBe(false);
   });
 });
