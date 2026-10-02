@@ -1,0 +1,11 @@
+host: MINGW64_NT-10.0-26200 3.6.10-710e5275.x86_64 x86_64 Msys
+os: Windows 11 Pro 10.0.26200
+node: v26.8.1
+pnpm: 10.15.1
+git: git version 2.55.0.windows.5
+core.autocrlf: true
+tested_sha (C): c5be96e0195c9747876d9cc878123861d2bdf2e6
+tree (C): 2317818414eab24b79d87d3dd00cfb5f8029bd19
+branch: task/v0.4-ALLOC001-shared-allocation
+date: 2026-10-02T14:33:34Z
+dispatch: v0.4-ALLOC001-V2

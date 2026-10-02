@@ -1,0 +1,7 @@
+tested_sha (C): e102b3a18e835807e56f49be204ab40031190363
+tree (C): 216acb4dbf859df6da4a3a7c0591e3d17a00a1e3
+host: MINGW64_NT-10.0-26200 Nilar 3.6.10-710e5275.x86_64 2026-07-28 09:32 UTC x86_64 Msys
+node: v26.8.1
+pnpm: 10.15.1
+git: git version 2.55.0.windows.5
+operator: claude-code:runx-v04-controller acting as LOCAL_VALIDATOR (zcode/Kimi quota exhausted)
