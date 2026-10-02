@@ -20,7 +20,20 @@ GitHub repository state, Issues/PRs, exact commits and Validation Evidence are e
 - Do not commit cloud credentials, API tokens, SSH private keys, signed URLs or other secrets.
 - Do not reinterpret a Task-level PASS as version Release PASS.
 
-## v0.3 planning
+## v0.4 execution (current)
+
+Integration branch: `version/v0.4.0`. Version tracker: Issue #110.
+
+Frozen authorities (never edit): `docs/PRD-v0.4-DRAFT.md`, `docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md`, `docs/TASK-DAG-v0.4.md` (#108), Task Packs under `docs/implementation/v0.4/task-packs/`. Exact identities are recorded in each Task Pack and Task Issue.
+
+Agents executing v0.4 work:
+
+1. Act only on a READY dispatch posted on a Task Issue and assigned to your operator id; follow `docs/implementation/v0.4/DISPATCH-PROTOCOL-v0.4.md` (discovery by polling, claim, execution, result publication, stop rules).
+2. Read, in order: the Task Issue, its dispatch, the bound Execution Pack under `docs/implementation/v0.4/execution-packs/<TASK>/<base8>/` (start with `MANIFEST.yaml` and `LOCAL_AGENT_PROMPT.md`), then the referenced Task Pack section.
+3. Stay inside the Execution Pack allowed write set and granted agent freedom. Contradictions or missing authority route to #110 (copy on the Task Issue); never redesign locally.
+4. Never merge, self-review, create/supersede dispatches, rebind `base_sha` or edit Issue bodies; those are Controller actions.
+
+## v0.3 planning (historical)
 
 Planning/integration branch: `version/v0.3.0`.
 
