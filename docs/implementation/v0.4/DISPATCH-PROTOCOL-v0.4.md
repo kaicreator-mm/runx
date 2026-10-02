@@ -7,12 +7,13 @@ Project-local operating procedure under ADS v4.0.0 `88aa35a6ac6ceec859c7c1d91148
 | Role | Operator | Authority |
 |---|---|---|
 | Controller / scheduler / merge-controller | `claude-code:runx-v04-controller` | Sole claim-admission writer (`SINGLE_WRITER_ADMISSION`): creates, assigns, supersedes dispatches; generates/rebinds JIT Execution Packs; records impact decisions; merges only with explicit merge authorization recorded on #110 |
-| Builder (`LOCAL_BUILDER`) | registered pool operators, initially `other:local-builder-01` | Executes one assigned builder dispatch at a time |
+| Builder — routine (`LOCAL_BUILDER`) | zcode scheduled pull worker (GLM 5.3), `other:local-builder-01` | Polls (§3); bounded F1/F2 tasks that need no real Linux/BuildKit/cloud tuple |
+| Builder — hard / local-environment (`LOCAL_BUILDER`) | Codex on the operator's machine (WSL Ubuntu + docker, real cloud workers when authorized), `codex:runx-local-01` | Strong-preferred tasks and tasks whose acceptance needs a real local/platform tuple; started by the user with the pointer trigger, then follows §3 steps 3–7 |
 | Reviewer (`WEB_REVIEWER`) | ChatGPT Web, one fresh conversation per reviewer dispatch, `operator_kind: chatgpt-web`, `operator_id: chatgpt-web:runx-reviewer`, `session_ref` = the dispatch id | Exact-SHA concern review; never a Builder of the same task; never modifies code |
-| Analyst (`WEB_REVIEWER`, analysis dispatch) | ChatGPT Web, fresh conversation, `operator_id: chatgpt-web:runx-analyst` | Token-heavy read-only analysis requested by the Controller (decision drafts, Hidden-pack design for VAL001, closure drafts); advisory only, the Controller decides |
-| Validator (`LOCAL_VALIDATOR` / `PLATFORM_VALIDATOR`) | named in the validator dispatch | Exact-SHA validation; never repairs source |
+| Analyst (`WEB_REVIEWER`, analysis dispatch) | ChatGPT Web, fresh conversation, `operator_id: chatgpt-web:runx-analyst` | Token-heavy read-only analysis requested by the Controller (decision drafts, JIT Execution Pack drafts on a `prep/v0.4-<TASK>` branch, Hidden-pack design for VAL001, closure drafts); advisory only — the Controller verifies, binds and decides |
+| Validator (`LOCAL_VALIDATOR` / `PLATFORM_VALIDATOR`) | Codex fresh session, `codex:runx-platform-validator-01` (VAL001: a separate fresh `codex:runx-validator-val001` context that built nothing in v0.4) | Exact-SHA real-tuple validation; never repairs source |
 
-Builder pool registration and changes are recorded on #110 by the Controller. One GitHub transport account may front several operators; `operator_id` + `session_ref` distinguish them.
+Builder pool registration and changes are recorded on #110 by the Controller. Per-task routing (which operator builds, reviews and runs real tuples) is a Controller plan recorded on #110 and becomes binding only through each dispatch's `assigned_operator`. Independence: a task's reviewer is never its builder operator/context; a real-tuple validator dispatch may complement a builder's unit evidence but never replaces required review. One GitHub transport account may front several operators; `operator_id` + `session_ref` distinguish them.
 
 ## 2. Dispatch object
 
