@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
-import { mkdtemp, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
@@ -13,6 +14,7 @@ import {
 import type {
   BuildBackendCapability,
   BuildRequest,
+  JobSpec,
   RuntimeRevision,
 } from "@ecf/contracts";
 import {
@@ -184,6 +186,119 @@ afterEach(async () => {
     if (root) await rm(root, { recursive: true, force: true });
   }
 });
+
+// ---------------------------------------------------------------------------
+// RT003-F4: real v0.3 database migration (frozen DDL fixture + raw-SQL build)
+// ---------------------------------------------------------------------------
+
+// RT003-F4a derivation — nothing is recomputed from current code. The fixture
+// test/fixtures/rt003/v03-schema.sql is the exact SCHEMA_SQL template-literal
+// body extracted from commit
+// 52428a2fdfac78abd11ed4f70525b49b9f71a49e:packages/control-plane/src/store/schema.ts
+// (extraction: take the bytes between the SCHEMA_SQL backtick pair; the SQL
+// contains no backticks). The constant below is sha256 over the fixture file
+// bytes, re-derived independently with `git show 52428a2… | <backtick slice>`
+// during dispatch v0.4-RT003-B3; command + output are recorded under
+// verify/v0.4-rt003/<run-id>/.
+const V03_SCHEMA_FIXTURE_SHA256 = "8e30bfa9c28d2769294299bd6ea9921206835316f767ca33e678526b674029f5";
+const V03_SCHEMA_FIXTURE = join(import.meta.dirname, "fixtures", "rt003", "v03-schema.sql");
+
+const LEGACY_RUNTIME_DIGEST = ManifestDigestSchema.parse(`sha256:${"c".repeat(64)}`);
+
+// The four RT003 tables/indexes SCHEMA_SQL adds on top of the v0.3 schema.
+const RT003_TABLES = [
+  "runtime_build_sources",
+  "runtime_build_operations",
+  "runtime_revisions",
+  "runtime_consumer_references",
+] as const;
+const RT003_INDEXES = [
+  "idx_runtime_build_operation_request",
+  "idx_runtime_build_operation_state",
+  "idx_runtime_revision_tenant_created",
+  "idx_runtime_consumer_revision",
+] as const;
+
+async function readV03SchemaFixture(): Promise<string> {
+  return readFile(V03_SCHEMA_FIXTURE, "utf8");
+}
+
+/**
+ * Build a real v0.3 file-backed database with `node:sqlite` `DatabaseSync`
+ * only (never the candidate `SqliteStore`): execute the frozen v0.3 fixture
+ * DDL, then insert representative v0.3 rows with raw SQL using the v0.3
+ * column shapes — a Job whose serialized spec carries the legacy `runtime`
+ * ref (image + digest, no revision id) and the durable NodeImage registry
+ * (one revision + active state).
+ */
+async function buildV03Database(path: string): Promise<{ jobId: string; spec: JobSpec }> {
+  const db = new DatabaseSync(path);
+  const jobId = "job-v03-legacy-1";
+  const spec = makeSpec({
+    job: { idempotency_key: "v03-legacy-job", tenant: "tenant-legacy" },
+    runtime: { image: "registry.internal/example/node", digest: LEGACY_RUNTIME_DIGEST },
+  });
+  try {
+    db.exec(await readV03SchemaFixture());
+    db.prepare(
+      `INSERT INTO jobs (id, tenant, idempotency_key, state, attempt, lease_id, placement_id,
+         cancel_requested, spec_json, result_json, created_at, updated_at, queued_at, started_at,
+         finished_at, last_error, not_before)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    ).run(
+      jobId,
+      "tenant-legacy",
+      "v03-legacy-job",
+      "Completed",
+      1,
+      null,
+      null,
+      0,
+      JSON.stringify(spec),
+      null,
+      "2026-09-15T00:00:00Z",
+      "2026-09-15T00:01:00Z",
+      "2026-09-15T00:00:00Z",
+      "2026-09-15T00:00:30Z",
+      "2026-09-15T00:01:00Z",
+      null,
+      null,
+    );
+    const revision = makeNodeImage({ revision_id: "ni-v03-legacy", created_at: "2026-09-15T00:00:00Z" });
+    db.prepare(`INSERT INTO node_image_revisions (revision_id, payload_json, created_at) VALUES (?,?,?)`).run(
+      revision.revision_id,
+      JSON.stringify(revision),
+      revision.created_at,
+    );
+    db.prepare(
+      `INSERT INTO node_image_registry_state (singleton, active_revision_id, initialized_at, updated_at)
+       VALUES (1,?,?,?)`,
+    ).run(revision.revision_id, "2026-09-15T00:00:00Z", "2026-09-15T00:00:00Z");
+  } finally {
+    db.close();
+  }
+  return { jobId, spec };
+}
+
+/** Full logical dump of a database file: every schema object + every table's rows. */
+function dumpDatabase(path: string) {
+  const db = new DatabaseSync(path);
+  try {
+    const tables = db
+      .prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
+      .all()
+      .map((row) => (row as { name: string }).name);
+    return {
+      objects: db.prepare(`SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name`).all(),
+      rows: tables.map((table) => ({
+        table,
+        rows: db.prepare(`SELECT * FROM "${table}" ORDER BY rowid`).all(),
+      })),
+    };
+  } finally {
+    db.close();
+  }
+}
 
 describe("RT003 runtime revision binding", () => {
   it("RT003-P1 / K1: build -> VERIFYING -> independently verified atomic READY", async () => {
@@ -637,7 +752,94 @@ describe("RT003 runtime revision binding", () => {
     }
   });
 
-  it("RT003-F4: additive startup recreates RT003 tables without changing representative pre-existing durable facts", async () => {
+  it("RT003-F4a: frozen v0.3 DDL fixture integrity — sha256 pinned from 52428a2", async () => {
+    const sql = await readV03SchemaFixture();
+    const sha256 = createHash("sha256").update(sql, "utf8").digest("hex");
+    // Integrity only: the fixture must be byte-exact the v0.3 SCHEMA_SQL
+    // (see the derivation comment above V03_SCHEMA_FIXTURE_SHA256).
+    expect(sha256).toBe(V03_SCHEMA_FIXTURE_SHA256);
+    // Structural sanity that the pinned bytes really predate RT003.
+    expect(sql).not.toContain("runtime_revisions");
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS node_image_registry_state");
+  });
+
+  it("RT003-F4: additive startup migrates a real v0.3 database — durable facts unchanged, RT003 tables created empty, no re-seed, reopen idempotent", async () => {
+    const path = await tempDb("v03-migration");
+    const { jobId, spec } = await buildV03Database(path);
+
+    // (a) startup succeeds against the v0.3 database.
+    const migrated = new SqliteStore(path);
+    try {
+      // (b) the Job and its serialized legacy runtime ref read back
+      // semantically unchanged (image + digest, no revision id).
+      const job = migrated.getJob(jobId);
+      expect(job?.spec).toEqual(spec);
+      expect(job?.spec.runtime).toEqual({
+        image: "registry.internal/example/node",
+        digest: LEGACY_RUNTIME_DIGEST,
+      });
+      expect(Object.keys(job?.spec.runtime ?? {}).sort()).toEqual(["digest", "image"]);
+
+      // (c) durable NodeImage registry facts (revision ids + active id)
+      // are unchanged, with no seed or auto-promotion at open time.
+      const snapshot = migrated.getNodeImageRegistrySnapshot();
+      expect(snapshot.initialized).toBe(true);
+      expect(snapshot.activeRevisionId).toBe("ni-v03-legacy");
+      expect(snapshot.revisions.map((revision) => revision.revision_id)).toEqual(["ni-v03-legacy"]);
+      // No RT003 facts were materialized by the migration itself.
+      expect(migrated.listRevisions()).toEqual([]);
+    } finally {
+      migrated.close();
+    }
+
+    // (d) all four RT003 tables/indexes exist and every table is empty
+    // (checked raw: the store holds the single-active exclusive lock while open).
+    {
+      const raw = new DatabaseSync(path);
+      try {
+        const rtNames = [...RT003_TABLES, ...RT003_INDEXES];
+        const objects = raw
+          .prepare(
+            `SELECT type, name FROM sqlite_master WHERE name IN (${rtNames.map(() => "?").join(",")}) ORDER BY type, name`,
+          )
+          .all(...rtNames)
+          .map((row) => row as { type: string; name: string });
+        for (const table of RT003_TABLES) {
+          expect(objects).toContainEqual({ type: "table", name: table });
+          expect(raw.prepare(`SELECT COUNT(*) AS count FROM "${table}"`).get()).toEqual({ count: 0 });
+        }
+        for (const index of RT003_INDEXES) {
+          expect(objects).toContainEqual({ type: "index", name: index });
+        }
+      } finally {
+        raw.close();
+      }
+    }
+
+    const beforeReopen = dumpDatabase(path);
+
+    // (e) a second open is idempotent, and reopening with a different config
+    // seed proves durable authority: no re-seed, no auto-promotion.
+    const reopened = new SqliteStore(path);
+    try {
+      const seeded = reopened.seedNodeImageRegistry(
+        [makeNodeImage({ revision_id: "ni-config-v2", created_at: "2026-10-02T20:00:00Z" })],
+        "ni-config-v2",
+        NOW,
+      );
+      expect(seeded.initialized).toBe(true);
+      expect(seeded.activeRevisionId).toBe("ni-v03-legacy");
+      expect(seeded.revisions.map((revision) => revision.revision_id)).toEqual(["ni-v03-legacy"]);
+      expect(reopened.getJob(jobId)?.spec).toEqual(spec);
+      expect(reopened.listRevisions()).toEqual([]);
+    } finally {
+      reopened.close();
+    }
+
+    expect(dumpDatabase(path)).toEqual(beforeReopen);
+  });
+
+  it("RT003-F4b: additive startup recreates RT003 tables without changing representative pre-existing durable facts", async () => {
     const path = await tempDb("migration");
     const h = makeHarness({ dbPath: path });
     h.pool.registerNode(makeNode({ node_id: "migration-node" }));
