@@ -148,7 +148,7 @@ describe("ALLOC001 restart/recovery", () => {
     expect(h.pool.get("node-restart")?.cpu_allocated).toBe(4);
     expect(h.pool.get("node-restart")?.memory_gib_allocated).toBe(8);
     const allocationId = env.allocation.allocation_id;
-    h.cp.close();
+    await h.cp.close();
 
     // Reopen the same durable control plane: 2cpu released Job history must not
     // be re-added; only 2cpu live Job + 2cpu live Environment remain charged.
@@ -159,7 +159,7 @@ describe("ALLOC001 restart/recovery", () => {
     expect(h.pool.get("node-restart")?.memory_gib_allocated).toBe(8);
     expect(h.store.listLiveAllocations("environment")).toHaveLength(1);
     expect(h.store.findLiveAllocation("environment", consumer.env_id, consumer.generation)?.allocation_id).toBe(allocationId);
-    h.cp.close();
+    await h.cp.close();
   });
 
   it("ALLOC001-F1/K2: Acquiring lease is resumed with the same allocation/lease identity after restart", async () => {
