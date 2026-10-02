@@ -1,0 +1,95 @@
+schema: runx/v0.4-execution-failure-matrix-draft-v1
+task: ALLOC001
+status: DRAFT_UNBOUND
+principle: "Fail closed on ownership/currentness/effect uncertainty. Never translate ambiguity into released/acquired success."
+
+entries:
+  - id: ALLOC001-N1
+    trigger: "Duplicate acquire for the same consumer generation and effect key."
+    required_truth: "Observe/converge on the same durable allocation; never create a second reservation/provider effect."
+    forbidden: "new allocation identity or second provider acquire caused only by request replay"
+    evidence: "allocation identity + capacity/provider call count"
+
+  - id: ALLOC001-N2
+    trigger: "Release carries wrong consumer, owner, generation or lease epoch."
+    required_truth: REJECTED_NOT_OWNER
+    forbidden: "PoolManager.release, LeaseManager.release, provider release, or durable RELEASED transition"
+    evidence: "pre/post durable row + fake/provider call count"
+
+  - id: ALLOC001-N3
+    trigger: "Capacity/capability/platform is unsupported or no valid placement candidate exists."
+    required_truth: "typed rejection/no-capacity truth before provider effect"
+    forbidden: "LeaseEngine.acquire call or fabricated live allocation"
+    evidence: "FakeLeaseEngine callsOf(acquire) == 0 and durable state"
+
+  - id: ALLOC001-N4
+    trigger: "Job placement encounters capacity reserved by an Environment."
+    required_truth: "Reservation remains exclusively owned; Job follows existing overflow/fallback/requeue semantics."
+    forbidden: "sharing/rebinding the Environment reservation to the Job"
+    evidence: "distinct consumer/allocation identities + unchanged Scheduler evidence"
+
+  - id: ALLOC001-F1
+    trigger: "Process loss after durable allocation/provider intent and before provider response is committed."
+    required_truth: "On restart, recover the same allocation/effect and reuse/reconcile the existing live lease identity/epoch."
+    forbidden: "new provider effect identity/second instance solely because response was lost"
+    evidence: "file-backed Store reopen + same allocation/lease/effect identity + fake call/resource trace"
+    notes:
+      - "The existing provider acquire token is lease_id+epoch; therefore recovery must preserve/reuse a live write-ahead lease once it exists."
+      - "If the crash occurs before a lease/provider call exists, retry may establish the lease under the same durable allocation effect; no provider effect has yet occurred."
+
+  - id: ALLOC001-F2
+    trigger: "Control-plane restart with durable live Environment fixed-pool reservations and existing Job accounting/history."
+    required_truth: "Restored aggregate allocated CPU/memory equals pre-restart aggregate exactly."
+    forbidden: "blind replay of PoolManager.allocate that double-counts already persisted capacity or historical Job usage"
+    evidence: "pre-close/post-reopen pool counters + durable live allocation rows"
+
+  - id: ALLOC001-F3
+    trigger: "Provider release times out/fails without proof whether remote release committed."
+    required_truth: AMBIGUOUS
+    forbidden: "allocation-level RELEASED or Environment RELEASED implication"
+    evidence: "allocation row remains non-released + same release effect identity retained for reconcile/retry"
+
+  - id: ALLOC001-F4
+    trigger: "Any ALLOC001 change alters legacy Scheduler/LeaseManager/PoolManager/Job terminal behavior."
+    required_truth: "All read-only legacy regression suites pass unchanged; final counts are >= bound-base baseline."
+    forbidden: "editing legacy tests to make changed behavior pass; editing AgentGateway terminal semantics"
+    evidence: "git diff proves sentinel files unchanged + G2/G3/G4/G5 raw output"
+
+cross_cutting_failures:
+  - class: stale_pack_or_material_drift
+    action: "STOP; report PACK_STALE_MATERIAL/PACK_INVALID to Controller. Do not self-rebind."
+  - class: s1_slot_not_held
+    action: "STOP before editing store/schema.ts or store/sqlite.ts; Controller must serialize/rebind."
+  - class: env001_contract_missing_or_changed
+    action: "STOP; Controller must regenerate/bind mapping against the merged ENV001 contract."
+  - class: duplicate_live_allocation_constraint
+    action: "Fail closed as conflict; preserve the existing live allocation."
+  - class: duplicate_effect_key_different_immutable_input
+    action: "Fail closed as idempotency conflict; do not allocate/release."
+  - class: pool_allocation_race
+    action: "Use existing PoolManager atomic result; reject/re-evaluate through the existing placement order, never oversubscribe."
+  - class: provider_acquire_retry_later
+    action: "Preserve nonterminal durable intent and existing lease/effect identity; do not fabricate success."
+  - class: provider_acquire_failed
+    action: "Record truthful failure/rejection; no second resource without a policy-authorized fresh effect."
+  - class: provider_release_not_found
+    action: "Existing LeaseManager treats this as successful release; allocation may finalize RELEASED if ownership fence still matches."
+  - class: provider_release_unknown
+    action: "Map to AMBIGUOUS; retain ownership/effect reconciliation facts."
+  - class: wrong_or_stale_owner
+    action: "REJECTED_NOT_OWNER with zero release effects."
+  - class: environment_command_terminal
+    action: "No allocation release. Reservation remains live until explicit ownership-fenced Environment release."
+  - class: job_terminal
+    action: "Existing AgentGateway path remains authoritative and regression-identical; ALLOC001 does not add Environment semantics there."
+  - class: fake_provider_only
+    action: "Mark evidence as orchestration-only/non-real-provider. Do not promote to cloud/provider PASS."
+
+no_silent_fallbacks:
+  - "No fake forever-Job to represent an Environment allocation."
+  - "No alternate SQLite/database/file state authority."
+  - "No direct provider call bypassing LeaseManager."
+  - "No direct fixed-pool counter mutation bypassing PoolManager/Store."
+  - "No fallback from unsupported platform/capability into an unverified placement."
+  - "No AMBIGUOUS -> RELEASED coercion."
+  - "No Job/Environment reservation sharing."
