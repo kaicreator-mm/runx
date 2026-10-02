@@ -1,0 +1,36 @@
+task: RT001
+exact_base: 615dadd01895a325be2246f99c9f037e4dd8ed33
+failure_cases:
+  - case: invalid record/request input
+    expected_rejection: typed safe zod/validator rejection; no partial record, no thrown secret-bearing message
+  - case: publication incomplete or ambiguous
+    expected_rejection: READY predicate false; outcome is FAILED/ambiguous-publication fact, never READY
+  - case: stale build token / changed input fingerprint / wrong tenant at completion
+    expected_rejection: currentness predicate false; no publish
+  - case: mutation of READY digest/repository/platform
+    expected_rejection: immutability predicate false
+  - case: purge with existing or unknown consumer reference
+    expected_rejection: purge-eligibility false (retain)
+  - case: export name collides with an existing @ecf/contracts export
+    expected_rejection: workspace typecheck fails; rename inside RT001 module, never edit the legacy module
+  - case: claim-time base drift into material_paths
+    expected_rejection: PACK_STALE_MATERIAL; stop, request Controller rebind/regeneration
+  - case: pack mis-bound (wrong task/branch/standard/core inventory)
+    expected_rejection: PACK_INVALID; stop
+defect_routing:
+  product_defect: Builder repairs on the same task branch, new HEAD, reruns all gates; prior review/evidence does not carry to the new SHA
+  environment_inability: BLOCKED with command/exit/raw output; never PASS, never FAIL
+  authority_contradiction: TASK_PACK_DEFECT / ARCHITECTURE_CONTRADICTION / EXECUTION_PACK_INVALID -> stop affected path, report on #110 with #112 copy
+negative_oracle:
+  - case: legacy RuntimeRevisionSchema/RuntimeRefSchema edited or shadowed
+    why: breaks existing Job wire and control-plane runtime registry (forbidden existing Job wire breaking change)
+  - case: Environment-private runtime type or mandatory revision_id for old prebuilt Job
+    why: frozen "no Environment-private type / prebuilt Job remains valid"
+  - case: fingerprint computed after parsing .dockerignore
+    why: frozen conservative full-context fingerprint; parser belongs to backend
+  - case: config image id or tag accepted as manifest digest
+    why: frozen manifest-digest identity
+  - case: secret value field or serialization path
+    why: secrets are configured capability references only
+  - case: buildx/registry/fs/SQLite/network code in contracts
+    why: RT002/RT003 own implementation; pure contract boundary

@@ -1,0 +1,76 @@
+task: RT001
+exact_base: 615dadd01895a325be2246f99c9f037e4dd8ed33
+source: W0-R1 §RT001 Tests (normative); ids are execution-pack mapping only
+scope_note: pure contract fixtures/predicates; proves schemas and predicates only, never real build/registry/storage/reuse behavior
+cases:
+  # positive
+  - id: RT001-P01
+    title: dockerfile-source revision record shape
+    requires: valid record parses with source_kind=dockerfile, source/build identity, platform, repository+manifest digest, tenant/visibility, provenance ref, created time, contract version
+  - id: RT001-P02
+    title: prebuilt revision record shape
+    requires: source_kind=prebuilt parses with explicit platform/index resolution and no build identity requirement beyond the frozen minimum
+  - id: RT001-P03
+    title: stable normalized same-input identity
+    requires: identical context hash, dockerfile path, normalized target/args/platform and backend/frontend identity yield identical fingerprint regardless of object key order
+  - id: RT001-P04
+    title: legacy prebuilt Job projection
+    requires: projection output parses under existing RuntimeRefSchema (and RuntimeRevisionSchema where projected) unchanged; existing JobSpecSchema accepts an old prebuilt job without any revision id
+  - id: RT001-P05
+    title: same revision signature for Job and Environment consumers
+    requires: one consumer-neutral projection type/function used for both consumer kinds; compile-time signature test plus runtime equality of projected repository@digest
+  - id: RT001-P06
+    title: retained consumer reference
+    requires: reference parses with tenant, revision_id, consumer_kind and consumer_id
+  # negative
+  - id: RT001-N01
+    title: materially changed input distinguishes identity
+    requires: change in context bytes hash, ignore definition, dockerfile path, target, any public arg, or platform changes the fingerprint
+  - id: RT001-N02
+    title: mutable tag only rejected
+    requires: repository:tag without immutable manifest digest is rejected as a revision materialization identity
+  - id: RT001-N03
+    title: config image id rejected as manifest digest
+    requires: a config/image ID value cannot be recorded as the manifest digest field (distinct field or validator rule)
+  - id: RT001-N04
+    title: incomplete or malformed digest rejected
+    requires: short, uppercase, missing algorithm, or non-sha256 digest rejected
+  - id: RT001-N05
+    title: unsupported platform rejected
+    requires: platform outside the declared supported set rejected before any READY predicate
+  - id: RT001-N06
+    title: wrong tenant / private evidence leakage rejected
+    requires: projection/authorization predicate refuses a revision of another tenant; private evidence/provenance refs are not part of the consumer projection
+  - id: RT001-N07
+    title: unsupported secret capability fails closed
+    requires: request with a secret reference when the capability descriptor is unsupported is rejected; schema has no field that can hold a secret value
+  - id: RT001-N08
+    title: unsafe dockerfile path rejected
+    requires: absolute path, parent traversal and empty path rejected; relative contained path accepted
+  - id: RT001-N09
+    title: kernel/libc not inferred from hash
+    requires: requirements absent unless explicitly declared/measured; no derivation from digest
+  # failure oracle
+  - id: RT001-F01
+    title: build success plus push timeout is not READY
+    requires: READY predicate false when publication is incomplete, ambiguous, or platform verification missing
+  - id: RT001-F02
+    title: stale token or wrong immutable input cannot publish
+    requires: currentness predicate rejects mismatched build token, input fingerprint, or tenant
+  - id: RT001-F03
+    title: READY digest immutable
+    requires: transition/update predicate refuses any change of repository/manifest digest/platform on a READY record
+  - id: RT001-F04
+    title: retained reference forbids purge
+    requires: purge-eligibility predicate false when any reference exists or reference state is unknown
+  - id: RT001-F05
+    title: failed/ambiguous build facts preserved
+    requires: non-READY outcomes keep sanitized error/phase facts; no fabricated digest or provenance on failure paths
+validation:
+  - pnpm install --frozen-lockfile
+  - pnpm --filter @ecf/contracts typecheck
+  - pnpm exec vitest run --project @ecf/contracts
+  - pnpm typecheck
+  - pnpm test
+  - exact_head_raw_output_txt_with_counts_host_node_pnpm_identity_and_SHA256SUMS
+  - required_fresh_independent_exact_sha_review
