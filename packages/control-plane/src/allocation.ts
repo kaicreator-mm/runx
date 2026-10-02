@@ -2,44 +2,67 @@
  * ALLOC001 shared allocation adaptation.
  *
  * One concern delegates to the existing PoolManager/LeaseManager authorities.
- * Environment allocations add durable ownership/effect truth; Generic Jobs use
- * the same primitive adapter without creating a second Job lifecycle record.
+ * Placement scanning/ranking is shared with Scheduler so Environment never
+ * creates a second placement authority or trusts caller-supplied offer order.
  */
 import {
   EcfError,
+  isolationSatisfies,
+  nodeFreeCpu,
+  nodeFreeMemoryGib,
+  nodeHasCapacity,
   offerSatisfies,
+  rankOffers,
   releaseSucceeded,
   sha256Hex,
   stableStringify,
 } from "@ecf/contracts";
 import type {
   AcquireResult,
+  AllocationConsumer,
   ComputeOffer,
   ComputeRequirement,
+  CostEstimate,
+  EnvironmentAllocationPort,
+  FixedPoolNode,
   LaunchSpec,
+  OfferEngine,
+  PlacementStage,
+  Rejection,
   ReleaseResult,
+  Timestamp,
 } from "@ecf/contracts";
 import { defaultClock } from "./config.ts";
-import type { Clock } from "./config.ts";
+import type { Clock, ControlPlaneConfig } from "./config.ts";
 import type { CreateLeaseInput, LeaseManager } from "./leases.ts";
 import { PoolManager, nodeIdFromPoolOffer } from "./pool.ts";
 import type { AllocationRecord, LeaseRecord, Store } from "./store/sqlite.ts";
+
+type PlacementConfig = Pick<ControlPlaneConfig, "homeRegion" | "allowOnDemandFallback" | "costSettings">;
+type EnvironmentPortConsumer = Parameters<EnvironmentAllocationPort["allocate"]>[0];
+
+/**
+ * Acquisition precedes attachment of AllocationRef, so the pre-allocation
+ * identity is the exact ENV001 port consumer minus its post-allocation ref.
+ */
+export type EnvironmentAllocationIdentity = Pick<
+  EnvironmentPortConsumer,
+  "consumer_kind" | "env_id" | "owner_id" | "generation"
+>;
+
+/** Public discriminant authority is the merged ENV001 AllocationConsumer. */
+export type SharedAllocationConsumer = AllocationConsumer;
 
 export interface AllocationManagerDeps {
   store: Store;
   leases: LeaseManager;
   pool: PoolManager;
+  offerEngine?: OfferEngine;
+  config?: PlacementConfig;
   clock?: Clock;
 }
 
-export interface EnvironmentAllocationIdentity {
-  envId: string;
-  ownerId: string;
-  generation: number;
-}
-
-export interface EnvironmentElasticCandidates {
-  offers: readonly ComputeOffer[];
+export interface EnvironmentElasticMaterial {
   launchSpecFor: (lease: LeaseRecord, offer: ComputeOffer) => LaunchSpec;
 }
 
@@ -48,15 +71,27 @@ export interface EnvironmentAcquireInput {
   requirement: ComputeRequirement;
   /** Immutable orchestration effect identity supplied by the Environment op. */
   effectKey: string;
-  elastic?: EnvironmentElasticCandidates;
+  elastic?: EnvironmentElasticMaterial;
+}
+
+export interface SharedPlacementEvidence {
+  fallback_chain: PlacementStage[];
+  rejections: Rejection[];
+  candidates_considered: number;
+  catalog_fetched_at: Timestamp | null;
+  selected:
+    | { kind: "fixed_pool"; stage: "fixed_pool_capacity"; node_id: string }
+    | { kind: "elastic"; stage: "elastic_spot" | "elastic_on_demand"; offer_id: string }
+    | null;
 }
 
 export type EnvironmentAcquireResult =
-  | { status: "allocated"; allocation: AllocationRecord }
-  | { status: "pending"; allocation: AllocationRecord; reason: string }
-  | { status: "rejected"; outcome: "unsupported" | "unavailable" | "conflict"; reason: string };
+  | { status: "allocated"; allocation: AllocationRecord; placement?: SharedPlacementEvidence }
+  | { status: "pending"; allocation: AllocationRecord; reason: string; placement?: SharedPlacementEvidence }
+  | { status: "rejected"; outcome: "unsupported" | "unavailable" | "conflict"; reason: string; placement?: SharedPlacementEvidence };
 
-export interface EnvironmentReleaseInput extends EnvironmentAllocationIdentity {
+export interface EnvironmentReleaseInput {
+  consumer: EnvironmentAllocationIdentity;
   allocationId: string;
   /** Required for a lease-backed allocation; ignored for fixed-pool ownership. */
   epoch?: number;
@@ -70,11 +105,25 @@ export type EnvironmentReleaseResult =
   | { status: "REJECTED_NOT_OWNER"; reason: string; allocation?: AllocationRecord }
   | { status: "AMBIGUOUS"; reason: string; allocation: AllocationRecord };
 
+export interface FixedPlacementScan {
+  candidates: Array<{ node: FixedPoolNode; offer: ComputeOffer }>;
+  rejections: Rejection[];
+  candidatesConsidered: number;
+  catalogFetchedAt: Timestamp | null;
+}
+
+export interface ElasticPlacementScan {
+  estimates: CostEstimate[];
+  rejections: Rejection[];
+  candidatesConsidered: number;
+  catalogFetchedAt: Timestamp | null;
+}
+
 function allocationInputHash(input: EnvironmentAcquireInput): string {
   return sha256Hex(stableStringify({
-    consumer_kind: "environment",
-    env_id: input.consumer.envId,
-    owner_id: input.consumer.ownerId,
+    consumer_kind: input.consumer.consumer_kind,
+    env_id: input.consumer.env_id,
+    owner_id: input.consumer.owner_id,
     generation: input.consumer.generation,
     effect_key: input.effectKey,
     requirement: input.requirement,
@@ -83,8 +132,8 @@ function allocationInputHash(input: EnvironmentAcquireInput): string {
 
 function allocationId(input: EnvironmentAcquireInput): string {
   return `alloc_${sha256Hex(stableStringify({
-    consumer_kind: "environment",
-    env_id: input.consumer.envId,
+    consumer_kind: input.consumer.consumer_kind,
+    env_id: input.consumer.env_id,
     generation: input.consumer.generation,
     effect_key: input.effectKey,
   })).slice(0, 32)}`;
@@ -94,17 +143,185 @@ function leaseEffectKey(record: AllocationRecord): string {
   return `environment:${record.allocation_id}:${record.acquire_effect_key}`;
 }
 
+function maxTs(current: Timestamp | null, candidate: Timestamp): Timestamp {
+  return current === null || candidate > current ? candidate : current;
+}
+
+function classifyPoolRejection(
+  offer: ComputeOffer,
+  node: FixedPoolNode,
+  req: ComputeRequirement,
+): { stage: PlacementStage; reason: string } | null {
+  if (offer.arch !== req.arch) return { stage: "capability_filter", reason: `arch ${offer.arch} != required ${req.arch}` };
+  const missing = req.capabilities.filter((c) => !offer.capabilities.includes(c));
+  if (missing.length > 0) return { stage: "capability_filter", reason: `missing capabilities: ${missing.join(", ")}` };
+  if (offer.gpu < req.gpu) return { stage: "capability_filter", reason: `gpu ${offer.gpu} < required ${req.gpu}` };
+  if (!isolationSatisfies(req.isolation, offer.isolation)) {
+    return { stage: "isolation_filter", reason: `isolation ${offer.isolation} does not satisfy ${req.isolation}` };
+  }
+  if (req.regions.length > 0 && !req.regions.includes(offer.region)) {
+    return { stage: "home_region_filter", reason: `region ${offer.region} not in [${req.regions.join(", ")}]` };
+  }
+  if (!nodeHasCapacity(node, req.cpu, req.memory_gib, req.arch)) {
+    return {
+      stage: "fixed_pool_capacity",
+      reason: `insufficient capacity: free ${nodeFreeCpu(node)}cpu/${nodeFreeMemoryGib(node)}GiB < required ${req.cpu}cpu/${req.memory_gib}GiB`,
+    };
+  }
+  return null;
+}
+
+function classifyElasticRejection(
+  offer: ComputeOffer,
+  req: ComputeRequirement,
+  stage: PlacementStage,
+): { stage: PlacementStage; reason: string } {
+  if (offer.arch !== req.arch) return { stage: "capability_filter", reason: `arch ${offer.arch} != required ${req.arch}` };
+  const missing = req.capabilities.filter((c) => !offer.capabilities.includes(c));
+  if (missing.length > 0) return { stage: "capability_filter", reason: `missing capabilities: ${missing.join(", ")}` };
+  if (offer.gpu < req.gpu) return { stage: "capability_filter", reason: `gpu ${offer.gpu} < required ${req.gpu}` };
+  if (!isolationSatisfies(req.isolation, offer.isolation)) {
+    return { stage: "isolation_filter", reason: `isolation ${offer.isolation} does not satisfy ${req.isolation}` };
+  }
+  if (req.provider && offer.provider !== req.provider) {
+    return { stage: "capability_filter", reason: `provider ${offer.provider} != pinned ${req.provider}` };
+  }
+  if (req.regions.length > 0 && !req.regions.includes(offer.region)) {
+    return { stage: "home_region_filter", reason: `region ${offer.region} not in [${req.regions.join(", ")}]` };
+  }
+  if (offer.billing === "spot" && !req.interruptible) {
+    return { stage, reason: "job not interruptible; spot ineligible (§8.4)" };
+  }
+  if (!req.billing.includes(offer.billing)) {
+    return { stage, reason: `billing ${offer.billing} not allowed by requirement` };
+  }
+  if (
+    req.max_interruption_rate != null &&
+    offer.billing === "spot" &&
+    offer.interruption_rate != null &&
+    offer.interruption_rate > req.max_interruption_rate
+  ) {
+    return { stage, reason: `interruption rate ${offer.interruption_rate} > max ${req.max_interruption_rate}` };
+  }
+  if (offer.vcpu < req.cpu || offer.memory_gib < req.memory_gib) {
+    return { stage, reason: `too small: ${offer.vcpu}cpu/${offer.memory_gib}GiB < required ${req.cpu}cpu/${req.memory_gib}GiB` };
+  }
+  return { stage, reason: "does not satisfy requirement" };
+}
+
 export class AllocationManager {
   private readonly store: Store;
   private readonly leases: LeaseManager;
   private readonly pool: PoolManager;
+  private readonly offerEngine: OfferEngine | undefined;
+  private readonly config: PlacementConfig | undefined;
   private readonly clock: Clock;
 
   constructor(deps: AllocationManagerDeps) {
     this.store = deps.store;
     this.leases = deps.leases;
     this.pool = deps.pool;
+    this.offerEngine = deps.offerEngine;
+    this.config = deps.config;
     this.clock = deps.clock ?? defaultClock;
+  }
+
+  /** Same home-region normalization used by the legacy Job scheduler. */
+  normalizeRequirement(requirement: ComputeRequirement): ComputeRequirement {
+    if (requirement.regions.length > 0 || !this.config) return requirement;
+    return { ...requirement, regions: [this.config.homeRegion] };
+  }
+
+  /**
+   * Sole fixed-pool placement scan for both Job and Environment. It preserves
+   * the legacy rejection strings, evidence counts and least-utilized ranking.
+   */
+  scanFixedPool(requirement: ComputeRequirement, at?: Timestamp): FixedPlacementScan {
+    const now = at ?? this.clock();
+    const candidates: Array<{ node: FixedPoolNode; offer: ComputeOffer }> = [];
+    const rejections: Rejection[] = [];
+    let candidatesConsidered = 0;
+    let catalogFetchedAt: Timestamp | null = null;
+
+    for (const offer of this.pool.offers(now)) {
+      catalogFetchedAt = maxTs(catalogFetchedAt, offer.fetched_at);
+      candidatesConsidered += 1;
+      const nodeId = nodeIdFromPoolOffer(offer.offer_id);
+      const node = nodeId ? this.pool.get(nodeId) : undefined;
+      if (!node) continue;
+      const fail = classifyPoolRejection(offer, node, requirement);
+      if (fail) {
+        rejections.push({ candidate: offer.offer_id, ...fail });
+        continue;
+      }
+      candidates.push({ node, offer });
+    }
+
+    for (const node of this.pool.list()) {
+      if (node.status !== "online") continue;
+      if (nodeFreeCpu(node) < 1 || nodeFreeMemoryGib(node) <= 0) {
+        rejections.push({
+          candidate: `pool:${node.node_id}`,
+          stage: "fixed_pool_capacity",
+          reason: `fully allocated: free ${nodeFreeCpu(node)}cpu/${nodeFreeMemoryGib(node)}GiB < required ${requirement.cpu}cpu/${requirement.memory_gib}GiB`,
+        });
+      }
+    }
+    if (candidates.length === 0 && !rejections.some((r) => r.stage === "fixed_pool_capacity")) {
+      const online = this.pool.stateSnapshot(now).online_nodes;
+      rejections.push({
+        candidate: "fixed_pool",
+        stage: "fixed_pool_capacity",
+        reason: online === 0 ? "no online fixed pool nodes" : "no pool node satisfies the requirement",
+      });
+    }
+
+    candidates.sort((a, b) => PoolManager.byLeastUtilized(a.node, b.node));
+    return { candidates, rejections, candidatesConsidered, catalogFetchedAt };
+  }
+
+  /** Sole elastic catalog/ranking scan for both Job and Environment. */
+  async scanElastic(requirement: ComputeRequirement, stage: PlacementStage): Promise<ElasticPlacementScan> {
+    const rejections: Rejection[] = [];
+    if (!this.offerEngine || !this.config) {
+      return {
+        estimates: [],
+        rejections: [{ candidate: stage, stage, reason: "elastic placement authority is unavailable" }],
+        candidatesConsidered: 0,
+        catalogFetchedAt: null,
+      };
+    }
+
+    let offers: ComputeOffer[];
+    try {
+      offers = await this.offerEngine.collectOffers(requirement);
+    } catch (err) {
+      return {
+        estimates: [],
+        rejections: [{ candidate: stage, stage, reason: `offer collection failed: ${err instanceof Error ? err.message : String(err)}` }],
+        candidatesConsidered: 0,
+        catalogFetchedAt: null,
+      };
+    }
+
+    let catalogFetchedAt: Timestamp | null = null;
+    for (const offer of offers) {
+      catalogFetchedAt = maxTs(catalogFetchedAt, offer.fetched_at);
+      if (!offerSatisfies(offer, requirement)) {
+        rejections.push({ candidate: offer.offer_id, ...classifyElasticRejection(offer, requirement, stage) });
+      }
+    }
+    return {
+      estimates: rankOffers(offers, requirement, this.config.costSettings, offerSatisfies),
+      rejections,
+      candidatesConsidered: offers.length,
+      catalogFetchedAt,
+    };
+  }
+
+  checkElasticStock(offer: ComputeOffer): Promise<boolean> {
+    if (!this.offerEngine) return Promise.resolve(false);
+    return this.offerEngine.checkStock(offer);
   }
 
   // -------------------------------------------------------------------------
@@ -129,6 +346,9 @@ export class AllocationManager {
   // -------------------------------------------------------------------------
 
   async acquireEnvironment(input: EnvironmentAcquireInput): Promise<EnvironmentAcquireResult> {
+    if (input.consumer.consumer_kind !== "environment") {
+      return { status: "rejected", outcome: "conflict", reason: "allocation consumer must be environment" };
+    }
     if (!input.effectKey) {
       return { status: "rejected", outcome: "conflict", reason: "allocation effect key must be non-empty" };
     }
@@ -136,41 +356,58 @@ export class AllocationManager {
       return { status: "rejected", outcome: "conflict", reason: "environment generation must be >= 1" };
     }
 
-    const hash = allocationInputHash(input);
+    const requirement = this.normalizeRequirement(input.requirement);
+    const normalizedInput = { ...input, requirement };
+    const hash = allocationInputHash(normalizedInput);
     const prior = this.store.findAllocationByAcquireEffect(
       "environment",
-      input.consumer.envId,
+      input.consumer.env_id,
       input.consumer.generation,
       input.effectKey,
     );
     if (prior) {
-      if (prior.input_hash !== hash || prior.owner_id !== input.consumer.ownerId) {
+      if (prior.input_hash !== hash || prior.owner_id !== input.consumer.owner_id) {
         return {
           status: "rejected",
           outcome: "conflict",
           reason: "allocation effect identity already exists with different immutable input",
         };
       }
-      return this.resumeEnvironmentAcquire(prior, input);
+      return this.resumeEnvironmentAcquire(prior, normalizedInput);
     }
 
-    const fixedCandidates = this.fixedCandidates(input.requirement);
-    const elasticCandidates = (input.elastic?.offers ?? []).filter((offer) => offerSatisfies(offer, input.requirement));
-    if (fixedCandidates.length === 0 && elasticCandidates.length === 0) {
-      return {
-        status: "rejected",
-        outcome: "unsupported",
-        reason: "no fixed-pool or elastic candidate satisfies the compute requirement",
-      };
+    const placement: SharedPlacementEvidence = {
+      fallback_chain: ["fixed_pool_capacity"],
+      rejections: [],
+      candidates_considered: 0,
+      catalog_fetched_at: null,
+      selected: null,
+    };
+    const fixed = this.scanFixedPool(requirement, this.clock());
+    this.mergeScan(placement, fixed);
+
+    let preparedElastic:
+      | { stage: "elastic_spot" | "elastic_on_demand"; scan: ElasticPlacementScan }
+      | undefined;
+    if (fixed.candidates.length === 0) {
+      preparedElastic = await this.firstEligibleElasticScan(requirement, placement);
+      if (!preparedElastic || preparedElastic.scan.estimates.length === 0) {
+        return {
+          status: "rejected",
+          outcome: "unsupported",
+          reason: "no fixed-pool or elastic candidate satisfies the compute requirement",
+          placement,
+        };
+      }
     }
 
     const at = this.clock();
     const record = this.store.claimAllocationIntent({
-      allocation_id: allocationId(input),
+      allocation_id: allocationId(normalizedInput),
       consumer_kind: "environment",
-      consumer_id: input.consumer.envId,
+      consumer_id: input.consumer.env_id,
       generation: input.consumer.generation,
-      owner_id: input.consumer.ownerId,
+      owner_id: input.consumer.owner_id,
       acquire_effect_key: input.effectKey,
       input_hash: hash,
       resource_kind: null,
@@ -187,57 +424,129 @@ export class AllocationManager {
       updated_at: at,
     });
 
-    if (record.input_hash !== hash || record.owner_id !== input.consumer.ownerId) {
+    if (record.input_hash !== hash || record.owner_id !== input.consumer.owner_id) {
       return {
         status: "rejected",
         outcome: "conflict",
         reason: "a different live allocation already owns this Environment generation",
+        placement,
       };
     }
     if (record.state !== "intent" || record.resource_kind !== null) {
-      return this.resumeEnvironmentAcquire(record, input);
+      return this.resumeEnvironmentAcquire(record, normalizedInput);
     }
 
-    for (const nodeId of fixedCandidates) {
-      if (!this.pool.allocate(nodeId, input.requirement.cpu, input.requirement.memory_gib)) continue;
+    for (const { node } of fixed.candidates) {
+      if (!this.pool.allocate(node.node_id, requirement.cpu, requirement.memory_gib)) {
+        placement.rejections.push({
+          candidate: `pool:${node.node_id}`,
+          stage: "fixed_pool_capacity",
+          reason: "allocation race: capacity taken concurrently",
+        });
+        continue;
+      }
       const live = this.store.updateAllocation(record.allocation_id, {
         resource_kind: "fixed_pool",
-        node_id: nodeId,
-        cpu: input.requirement.cpu,
-        memory_gib: input.requirement.memory_gib,
+        node_id: node.node_id,
+        cpu: requirement.cpu,
+        memory_gib: requirement.memory_gib,
         state: "live",
         last_error: null,
       }, this.clock());
       if (!live) {
-        // Allocation truth disappeared after capacity mutation. Compensate on
-        // the same sole capacity authority and fail closed.
-        this.pool.release(nodeId, input.requirement.cpu, input.requirement.memory_gib);
+        this.pool.release(node.node_id, requirement.cpu, requirement.memory_gib);
         throw new EcfError("internal", `allocation vanished after fixed-pool reservation: ${record.allocation_id}`);
       }
-      return { status: "allocated", allocation: live };
+      placement.selected = { kind: "fixed_pool", stage: "fixed_pool_capacity", node_id: node.node_id };
+      return { status: "allocated", allocation: live, placement };
     }
 
-    const elasticCandidate = elasticCandidates[0];
-    if (!elasticCandidate || !input.elastic) {
-      return {
-        status: "rejected",
-        outcome: "unavailable",
-        reason: "fixed-pool candidates lost their capacity race and no elastic candidate is available",
-      };
+    let elastic = preparedElastic ?? await this.firstEligibleElasticScan(requirement, placement);
+    while (elastic) {
+      if (!input.elastic) {
+        return { status: "rejected", outcome: "unsupported", reason: "elastic launch material is absent", placement };
+      }
+      const result = await this.tryEnvironmentElasticStage(record, normalizedInput, elastic, placement);
+      if (result) return result;
+
+      if (elastic.stage !== "elastic_spot" ||
+          !this.config?.allowOnDemandFallback ||
+          !requirement.billing.includes("on_demand")) {
+        break;
+      }
+      placement.fallback_chain.push("elastic_on_demand");
+      const onDemand = await this.scanElastic({ ...requirement, billing: ["on_demand"] }, "elastic_on_demand");
+      this.mergeScan(placement, onDemand);
+      elastic = onDemand.estimates.length > 0 ? { stage: "elastic_on_demand", scan: onDemand } : undefined;
     }
 
-    return this.acquireEnvironmentElastic(record, input, elasticCandidate);
+    return {
+      status: "rejected",
+      outcome: "unavailable",
+      reason: "all ranked placement candidates were unavailable",
+      placement,
+    };
   }
 
-  private fixedCandidates(requirement: ComputeRequirement): string[] {
-    return this.pool.offers(this.clock())
-      .filter((offer) => offerSatisfies(offer, requirement))
-      .map((offer) => nodeIdFromPoolOffer(offer.offer_id))
-      .filter((nodeId): nodeId is string => nodeId !== undefined)
-      .map((nodeId) => this.pool.get(nodeId))
-      .filter((node): node is NonNullable<typeof node> => node !== undefined)
-      .sort(PoolManager.byLeastUtilized)
-      .map((node) => node.node_id);
+  private async firstEligibleElasticScan(
+    requirement: ComputeRequirement,
+    placement: SharedPlacementEvidence,
+  ): Promise<{ stage: "elastic_spot" | "elastic_on_demand"; scan: ElasticPlacementScan } | undefined> {
+    if (requirement.interruptible && requirement.billing.includes("spot")) {
+      placement.fallback_chain.push("elastic_spot");
+      const scan = await this.scanElastic({ ...requirement, billing: ["spot"] }, "elastic_spot");
+      this.mergeScan(placement, scan);
+      if (scan.estimates.length > 0) return { stage: "elastic_spot", scan };
+    }
+    if (this.config?.allowOnDemandFallback && requirement.billing.includes("on_demand")) {
+      placement.fallback_chain.push("elastic_on_demand");
+      const scan = await this.scanElastic({ ...requirement, billing: ["on_demand"] }, "elastic_on_demand");
+      this.mergeScan(placement, scan);
+      if (scan.estimates.length > 0) return { stage: "elastic_on_demand", scan };
+    }
+    return undefined;
+  }
+
+  private async tryEnvironmentElasticStage(
+    record: AllocationRecord,
+    input: EnvironmentAcquireInput,
+    elastic: { stage: "elastic_spot" | "elastic_on_demand"; scan: ElasticPlacementScan },
+    placement: SharedPlacementEvidence,
+  ): Promise<EnvironmentAcquireResult | undefined> {
+    for (const estimate of elastic.scan.estimates) {
+      const offer = estimate.offer;
+      let inStock = false;
+      try {
+        inStock = await this.checkElasticStock(offer);
+      } catch (err) {
+        placement.rejections.push({
+          candidate: offer.offer_id,
+          stage: elastic.stage,
+          reason: `stock check failed: ${err instanceof Error ? err.message : String(err)}`,
+        });
+        continue;
+      }
+      if (!inStock) {
+        placement.rejections.push({
+          candidate: offer.offer_id,
+          stage: elastic.stage,
+          reason: "out of stock at launch check (P6: provider API is final truth)",
+        });
+        continue;
+      }
+      placement.selected = { kind: "elastic", stage: elastic.stage, offer_id: offer.offer_id };
+      return this.acquireEnvironmentElastic(record, input, offer, placement);
+    }
+    return undefined;
+  }
+
+  private mergeScan(
+    placement: SharedPlacementEvidence,
+    scan: Pick<FixedPlacementScan, "rejections" | "candidatesConsidered" | "catalogFetchedAt">,
+  ): void {
+    placement.rejections.push(...scan.rejections);
+    placement.candidates_considered += scan.candidatesConsidered;
+    if (scan.catalogFetchedAt) placement.catalog_fetched_at = maxTs(placement.catalog_fetched_at, scan.catalogFetchedAt);
   }
 
   private async resumeEnvironmentAcquire(
@@ -256,8 +565,6 @@ export class AllocationManager {
       return { status: "pending", allocation: record, reason: `allocation is ${record.state}; reconciliation owns progress` };
     }
     if (record.resource_kind === "fixed_pool") {
-      // Never replay a persisted fixed-pool mutation after a crash; doing so can
-      // double-count aggregate capacity. Reconciliation must use durable truth.
       return { status: "pending", allocation: record, reason: "fixed-pool intent requires reconciliation; allocation is not replayed" };
     }
     if (record.lease_id) {
@@ -292,9 +599,10 @@ export class AllocationManager {
     record: AllocationRecord,
     input: EnvironmentAcquireInput,
     offer: ComputeOffer,
+    placement: SharedPlacementEvidence,
   ): Promise<EnvironmentAcquireResult> {
     if (!input.elastic) {
-      return { status: "rejected", outcome: "unsupported", reason: "elastic launch material is absent" };
+      return { status: "rejected", outcome: "unsupported", reason: "elastic launch material is absent", placement };
     }
     const idempotencyKey = leaseEffectKey(record);
     let lease = this.store.findLiveLeaseByIdempotencyKey(idempotencyKey, "environment");
@@ -329,20 +637,24 @@ export class AllocationManager {
     const result = lease.state === "Acquiring"
       ? await this.leases.resumeAcquire(lease.lease_id, launch)
       : await this.leases.acquire(lease.lease_id, launch);
-    return this.finishElasticAcquire(record.allocation_id, result);
+    return this.finishElasticAcquire(record.allocation_id, result, placement);
   }
 
-  private finishElasticAcquire(allocationId: string, result: AcquireResult): EnvironmentAcquireResult {
+  private finishElasticAcquire(
+    allocationId: string,
+    result: AcquireResult,
+    placement?: SharedPlacementEvidence,
+  ): EnvironmentAcquireResult {
     const current = this.store.getAllocation(allocationId);
     if (!current) throw new EcfError("internal", `allocation vanished after provider acquire: ${allocationId}`);
     if (result.status === "acquired" || result.status === "already_exists") {
       const live = this.store.updateAllocation(allocationId, { state: "live", last_error: null }, this.clock());
       if (!live) throw new EcfError("internal", `allocation vanished while promoting live: ${allocationId}`);
-      return { status: "allocated", allocation: live };
+      return { status: "allocated", allocation: live, placement };
     }
     if (result.status === "retry_later") {
       const pending = this.store.updateAllocation(allocationId, { last_error: result.message ?? "provider asked to retry later" }, this.clock()) ?? current;
-      return { status: "pending", allocation: pending, reason: result.message ?? "provider asked to retry later" };
+      return { status: "pending", allocation: pending, reason: result.message ?? "provider asked to retry later", placement };
     }
     const ambiguous = this.store.updateAllocation(allocationId, {
       state: "ambiguous",
@@ -352,6 +664,7 @@ export class AllocationManager {
       status: "pending",
       allocation: ambiguous,
       reason: result.message ?? "provider acquire outcome requires reconciliation",
+      placement,
     };
   }
 
@@ -362,10 +675,11 @@ export class AllocationManager {
   async releaseEnvironment(input: EnvironmentReleaseInput): Promise<EnvironmentReleaseResult> {
     const current = this.store.getAllocation(input.allocationId);
     if (!current) return { status: "REJECTED_NOT_OWNER", reason: "allocation does not exist" };
-    if (current.consumer_kind !== "environment" ||
-        current.consumer_id !== input.envId ||
-        current.owner_id !== input.ownerId ||
-        current.generation !== input.generation) {
+    if (input.consumer.consumer_kind !== "environment" ||
+        current.consumer_kind !== "environment" ||
+        current.consumer_id !== input.consumer.env_id ||
+        current.owner_id !== input.consumer.owner_id ||
+        current.generation !== input.consumer.generation) {
       return { status: "REJECTED_NOT_OWNER", reason: "environment owner/generation fence does not match", allocation: current };
     }
     if (current.resource_kind === "lease" &&
