@@ -1,0 +1,14 @@
+const ts=require("typescript"),fs=require("fs"),crypto=require("crypto");
+function ser(n,sf,out){ if(n.kind===ts.SyntaxKind.ParenthesizedExpression) return ser(n.expression,sf,out);
+ let kids=n.getChildren(sf).filter(c=>!ts.isJSDoc(c)); if(ts.isTypeElement(n)&&kids.length&&[ts.SyntaxKind.SemicolonToken,ts.SyntaxKind.CommaToken].includes(kids[kids.length-1].kind)) kids=kids.slice(0,-1);
+ if(kids.length===0){ if(n.kind!==ts.SyntaxKind.EndOfFileToken) out.push(n.kind+":"+n.getText(sf)); return; }
+ out.push("("+n.kind); for(const c of kids) ser(c,sf,out); out.push(")"); }
+function h(f){const sf=ts.createSourceFile(f,fs.readFileSync(f,"utf8"),ts.ScriptTarget.Latest,true,ts.ScriptKind.TS);
+ const out=[];ser(sf,sf,out);
+ // drop trailing commas inside lists (formatting-only)
+ const t=out.filter((x,i)=>!(x===ts.SyntaxKind.CommaToken+":,"&&out[i+1]===")"&&/^\d+:[\)\]\}>]$/.test(out[i+2]||"")));
+ return t;}
+const A=h(process.argv[2]),B=h(process.argv[3]);
+const ha=crypto.createHash("sha256").update(A.join("\n")).digest("hex"),hb=crypto.createHash("sha256").update(B.join("\n")).digest("hex");
+console.log(ha===hb?"AST_IDENTICAL "+ha+" nodes="+A.length:"DIFF");
+if(ha!==hb){let i=0;while(A[i]===B[i])i++;console.log(i,A.slice(i-3,i+4),B.slice(i-3,i+4));}
