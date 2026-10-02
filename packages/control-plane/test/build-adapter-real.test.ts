@@ -367,8 +367,8 @@ describe.skipIf(!TUPLE)("RT002 real tuple (WSL Ubuntu, buildx + loopback registr
       expect(buildInvocations).toBe(1);
       // the adapter told the truth: the manifest really is published and
       // retrievable by digest — only its own verification client was sabotaged
-      const digest = resultB.observed.match(/sha256:[0-9a-f]{64}/)?.[0];
-      expect(digest).toBeDefined();
+      const digest = resultB.reported_digest;
+      expect(digest).not.toBeNull();
       const repoB = opRepositoryName(realConfig(live.stagingRoot, live.logDir), "e2e", requestB.request_id);
       const truth = await cli("docker", ["buildx", "imagetools", "inspect", "--raw", `${repoB}@${digest}`]);
       expect(truth.code).toBe(0);
@@ -378,6 +378,7 @@ describe.skipIf(!TUPLE)("RT002 real tuple (WSL Ubuntu, buildx + loopback registr
         push_failure: { error_class: resultA.error_class, message: resultA.message },
         ambiguous: {
           observed: resultB.observed,
+          reported_digest: resultB.reported_digest,
           build_invocations: buildInvocations,
           truth_check: `imagetools inspect ${repoB}@${digest} exit ${truth.code} (manifest really published)`,
         },
