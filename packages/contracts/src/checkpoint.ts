@@ -89,6 +89,12 @@ export const WorkspaceManifestSchema = z
   .strict();
 export type WorkspaceManifest = z.infer<typeof WorkspaceManifestSchema>;
 
+declare const validatedWorkspaceManifestBrand: unique symbol;
+/** Opaque proof that structural and bounded-layout validation both succeeded. */
+export type ValidatedWorkspaceManifest = WorkspaceManifest & {
+  readonly [validatedWorkspaceManifestBrand]: true;
+};
+
 export const WorkspaceManifestLimitsSchema = z
   .object({
     max_entries: z.number().int().positive(),
@@ -118,7 +124,7 @@ export const WorkspaceManifestRejectionCodeSchema = z.enum([
 export type WorkspaceManifestRejectionCode = z.infer<typeof WorkspaceManifestRejectionCodeSchema>;
 
 export type WorkspaceManifestValidation =
-  | { ok: true; manifest: WorkspaceManifest; canonical_json: string; identity_sha256: string }
+  | { ok: true; manifest: ValidatedWorkspaceManifest; canonical_json: string; identity_sha256: string }
   | { ok: false; code: WorkspaceManifestRejectionCode; reason: string };
 
 function recordOf(value: unknown): Record<string, unknown> | null {
@@ -131,7 +137,8 @@ function canonicalEntries(entries: readonly WorkspaceManifestEntry[]): Workspace
   return [...entries].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
-export function canonicalWorkspaceManifest(manifest: WorkspaceManifest): string {
+/** Canonicalization accepts only a manifest carrying validateWorkspaceManifest's opaque proof. */
+export function canonicalWorkspaceManifest(manifest: ValidatedWorkspaceManifest): string {
   return stableStringify({
     contract_version: manifest.contract_version,
     root: manifest.root,
@@ -139,7 +146,8 @@ export function canonicalWorkspaceManifest(manifest: WorkspaceManifest): string 
   });
 }
 
-export function workspaceManifestIdentity(manifest: WorkspaceManifest): string {
+/** Identity is unavailable until complete semantic validation has succeeded. */
+export function workspaceManifestIdentity(manifest: ValidatedWorkspaceManifest): string {
   return sha256Hex(canonicalWorkspaceManifest(manifest));
 }
 
@@ -206,8 +214,14 @@ export function validateWorkspaceManifest(
     }
   }
 
-  const canonical_json = canonicalWorkspaceManifest(manifest);
-  return { ok: true, manifest, canonical_json, identity_sha256: sha256Hex(canonical_json) };
+  const validatedManifest = manifest as ValidatedWorkspaceManifest;
+  const canonical_json = canonicalWorkspaceManifest(validatedManifest);
+  return {
+    ok: true,
+    manifest: validatedManifest,
+    canonical_json,
+    identity_sha256: workspaceManifestIdentity(validatedManifest),
+  };
 }
 
 /** Source seeding uses exactly the same safe layout and permits no hook/ENTRYPOINT semantics. */
@@ -285,6 +299,8 @@ export const DurableCheckpointBackingSchema = z
     observed_archive_size_bytes: ByteCountSchema,
     expected_manifest_sha256: Sha256HexSchema,
     observed_manifest_sha256: Sha256HexSchema,
+    expected_manifest_size_bytes: ByteCountSchema,
+    observed_manifest_size_bytes: ByteCountSchema,
   })
   .strict();
 export type DurableCheckpointBacking = z.infer<typeof DurableCheckpointBackingSchema>;
@@ -296,7 +312,8 @@ export function isDurableCheckpointBacking(backing: DurableCheckpointBacking): b
     backing.readback_completed &&
     backing.expected_archive_sha256 === backing.observed_archive_sha256 &&
     backing.expected_archive_size_bytes === backing.observed_archive_size_bytes &&
-    backing.expected_manifest_sha256 === backing.observed_manifest_sha256
+    backing.expected_manifest_sha256 === backing.observed_manifest_sha256 &&
+    backing.expected_manifest_size_bytes === backing.observed_manifest_size_bytes
   );
 }
 
@@ -310,6 +327,10 @@ export const CheckpointPublicationAttemptSchema = z
     expected_op_id: IdSchema,
     reserved_revision: z.number().int().positive(),
     current_published_revision: z.number().int().nonnegative(),
+    expected_archive_sha256: Sha256HexSchema,
+    expected_archive_size_bytes: ByteCountSchema,
+    expected_manifest_sha256: Sha256HexSchema,
+    expected_manifest_size_bytes: ByteCountSchema,
     idempotency_key: z.string().min(1),
     input_hash: z.string().min(1),
   })
@@ -328,24 +349,89 @@ export const CheckpointPublicationDenialCodeSchema = z.enum([
   "operation_not_save",
   "operation_fence_mismatch",
   "owner_not_idle",
+  "descriptor_mismatch",
   "backing_not_durable",
   "revision_not_monotonic",
 ]);
 export type CheckpointPublicationDenialCode = z.infer<typeof CheckpointPublicationDenialCodeSchema>;
+
+declare const checkpointPublicationAuthorizationBrand: unique symbol;
+
+export interface CheckpointPublicationBinding {
+  descriptor: CheckpointDescriptor;
+  expected_current_revision: number;
+  next_current: { checkpoint_id: string; checkpoint_revision: number };
+}
+
+/** Opaque fenced authority for exactly one descriptor + current-pointer mutation. */
+export type CheckpointPublicationAuthorization = CheckpointPublicationBinding & {
+  readonly binding_sha256: string;
+  readonly [checkpointPublicationAuthorizationBrand]: true;
+};
+
 export type CheckpointPublicationDecision =
-  | { allowed: true }
+  | { allowed: true; authorization: CheckpointPublicationAuthorization }
   | { allowed: false; code: CheckpointPublicationDenialCode; reason: string };
 
 function publicationDenied(code: CheckpointPublicationDenialCode, reason: string): CheckpointPublicationDecision {
   return { allowed: false, code, reason };
 }
 
+function checkpointPublicationBindingSha256(binding: CheckpointPublicationBinding): string {
+  return sha256Hex(stableStringify(binding));
+}
+
 /**
- * Pure fenced publication decision. A caller may insert descriptor + advance
- * current pointer in one metadata transaction only after this returns allowed.
+ * A publication adapter must re-check this immediately inside the short metadata
+ * transaction. It detects any mutation/substitution after authorization.
+ */
+export function isCheckpointPublicationAuthorizationIntact(
+  authorization: CheckpointPublicationAuthorization,
+): boolean {
+  return (
+    authorization.binding_sha256 ===
+      checkpointPublicationBindingSha256({
+        descriptor: authorization.descriptor,
+        expected_current_revision: authorization.expected_current_revision,
+        next_current: authorization.next_current,
+      }) &&
+    authorization.next_current.checkpoint_id === authorization.descriptor.checkpoint_id &&
+    authorization.next_current.checkpoint_revision === authorization.descriptor.checkpoint_revision
+  );
+}
+
+function descriptorMatchesPublicationReservation(
+  descriptor: CheckpointDescriptor,
+  attempt: CheckpointPublicationAttempt,
+  backing: DurableCheckpointBacking,
+): boolean {
+  return (
+    descriptor.tenant === attempt.tenant &&
+    descriptor.env_id === attempt.env_id &&
+    descriptor.checkpoint_revision === attempt.reserved_revision &&
+    descriptor.produced_by.op_id === attempt.expected_op_id &&
+    descriptor.produced_by.owner_id === attempt.expected_owner_id &&
+    descriptor.produced_by.generation === attempt.expected_generation &&
+    descriptor.produced_by.state_version === attempt.expected_state_version &&
+    descriptor.archive.sha256 === attempt.expected_archive_sha256 &&
+    descriptor.archive.size_bytes === attempt.expected_archive_size_bytes &&
+    descriptor.manifest.sha256 === attempt.expected_manifest_sha256 &&
+    descriptor.manifest.size_bytes === attempt.expected_manifest_size_bytes &&
+    backing.expected_archive_sha256 === attempt.expected_archive_sha256 &&
+    backing.expected_archive_size_bytes === attempt.expected_archive_size_bytes &&
+    backing.expected_manifest_sha256 === attempt.expected_manifest_sha256 &&
+    backing.expected_manifest_size_bytes === attempt.expected_manifest_size_bytes
+  );
+}
+
+/**
+ * Pure fenced publication decision. A caller may insert the authorized
+ * descriptor + advance its bound current pointer in one metadata transaction
+ * only after this returns allowed.
  */
 export function decideCheckpointPublication(input: {
   attempt: CheckpointPublicationAttempt;
+  descriptor: CheckpointDescriptor;
   environment: Pick<
     Environment,
     "env_id" | "tenant" | "state" | "generation" | "state_version" | "current_owner_id" | "active_operation_id"
@@ -359,6 +445,7 @@ export function decideCheckpointPublication(input: {
   backing: DurableCheckpointBacking;
 }): CheckpointPublicationDecision {
   const { attempt, environment, owner, operation, idle, backing } = input;
+  const descriptor = CheckpointDescriptorSchema.parse(input.descriptor);
   if (environment.tenant !== attempt.tenant) return publicationDenied("tenant_mismatch", "tenant changed before publication");
   if (environment.env_id !== attempt.env_id || owner.env_id !== attempt.env_id || operation.env_id !== attempt.env_id) {
     return publicationDenied("environment_mismatch", "environment membership changed before publication");
@@ -389,13 +476,29 @@ export function decideCheckpointPublication(input: {
     return publicationDenied("operation_fence_mismatch", "save operation fence no longer matches authority");
   }
   if (!isEnvironmentIdle(idle)) return publicationDenied("owner_not_idle", "runtime owner is not truly idle");
-  if (!isDurableCheckpointBacking(backing)) {
-    return publicationDenied("backing_not_durable", "durable completed backing verification is incomplete");
-  }
   if (attempt.reserved_revision <= attempt.current_published_revision) {
     return publicationDenied("revision_not_monotonic", "published checkpoint revision must strictly increase");
   }
-  return { allowed: true };
+  if (!descriptorMatchesPublicationReservation(descriptor, attempt, backing)) {
+    return publicationDenied("descriptor_mismatch", "checkpoint descriptor does not match the reserved publication and verified backing expectations");
+  }
+  if (!isDurableCheckpointBacking(backing)) {
+    return publicationDenied("backing_not_durable", "durable completed backing verification is incomplete");
+  }
+
+  const binding: CheckpointPublicationBinding = {
+    descriptor,
+    expected_current_revision: attempt.current_published_revision,
+    next_current: {
+      checkpoint_id: descriptor.checkpoint_id,
+      checkpoint_revision: descriptor.checkpoint_revision,
+    },
+  };
+  const authorization = {
+    ...binding,
+    binding_sha256: checkpointPublicationBindingSha256(binding),
+  } as CheckpointPublicationAuthorization;
+  return { allowed: true, authorization };
 }
 
 export interface CheckpointSaveOperationRecord {
@@ -538,7 +641,8 @@ export interface CheckpointBackingPort {
 }
 
 export interface CheckpointPublicationPort {
-  publishAtomically(input: { descriptor: CheckpointDescriptor; expected_previous: CurrentCheckpointRef | null }): Promise<CurrentCheckpointRef>;
+  /** Implementations re-check isCheckpointPublicationAuthorizationIntact inside the metadata transaction. */
+  publishAtomically(input: { authorization: CheckpointPublicationAuthorization }): Promise<CurrentCheckpointRef>;
 }
 
 export interface StagedRestorePort {
