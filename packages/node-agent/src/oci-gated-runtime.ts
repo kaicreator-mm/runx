@@ -435,21 +435,12 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
     return { cacheHit, imageRef, imageId };
   }
 
-  /** Pre-creation name probe. Name is never used for an owned destructive action. */
-  private async assertNameAvailable(name: string, role: "holder" | "workload"): Promise<void> {
-    const probe = await this.executor.exec([this.cli, "inspect", name]);
-    if (probe.code === 0) {
-      throw new EcfError(
-        "validation",
-        `REFUSED_GATED_OCI_NAME_COLLISION: ${role} name ${name} already exists; refusing to delete/reuse an unproven owner`,
-      );
-    }
-  }
-
   /**
    * Trusted inert holder: `--network none` (dark by construction), resolver
-   * config via --dns, exact owner labels. The immutable ID is taken from
-   * `docker run -d` stdout and every owned operation after that is ID-only.
+   * config via --dns, exact owner labels. Docker itself owns name-collision
+   * detection; collisions are mapped to a typed refusal and no pre-clean or
+   * name-based inspect/rm occurs. The immutable ID is taken from stdout and
+   * every owned operation after creation is ID-only.
    */
   async createHolder(
     owner: GatedWorkloadOwner,
@@ -463,8 +454,6 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
     }
     const names = ociGatedContainerNames(owner);
     const holderName = names.holder;
-    await this.assertNameAvailable(holderName, "holder");
-
     const labels = ownerLabels(owner, "holder", this.labelPrefix);
     const argv: string[] = [this.cli, "run", "-d", "--name", holderName, "--network", "none"];
     for (const ip of [...(opts.resolverIps ?? [])].sort()) argv.push("--dns", ip);
@@ -476,7 +465,7 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
       throw new EcfError(
         collision ? "validation" : "internal",
         collision
-          ? `REFUSED_GATED_OCI_NAME_COLLISION: holder name ${holderName} became occupied during create; no existing container was removed`
+          ? `REFUSED_GATED_OCI_NAME_COLLISION: holder name ${holderName} is already occupied; no existing container was inspected destructively or removed`
           : `REFUSED_GATED_OCI_HOLDER_UNAVAILABLE: holder container start failed (exit ${run.code}): ${run.stderr.trim().slice(0, 300)}`,
       );
     }
@@ -635,6 +624,8 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
    * Workload launch. A container is first CREATED (no workload process), its
    * immutable ID and exact fence are recorded/verified, then namespace+holder
    * admission is re-read and only `docker start -a <ID>` may create a process.
+   * Docker create itself is the only name-collision check; after it returns an
+   * ID every inspect/verify/kill/rm is ID-only.
    */
   async launch(prepared: OciGatedPrepared, policy: OciGatedLaunchPolicy): Promise<RunResult> {
     if (prepared.workloadContainerId !== null) {
@@ -651,7 +642,6 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
     if (!holderOwnership.ok) {
       throw new EcfError("validation", `REFUSED_GATED_OCI_OWNER_MISMATCH: ${holderOwnership.detail}`);
     }
-    await this.assertNameAvailable(prepared.workloadName, "workload");
 
     const argv = buildWorkloadArgv({
       workloadName: prepared.workloadName,
@@ -670,7 +660,7 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
       throw new EcfError(
         collision ? "validation" : "internal",
         collision
-          ? `REFUSED_GATED_OCI_NAME_COLLISION: workload name ${prepared.workloadName} became occupied during create; no existing container was removed`
+          ? `REFUSED_GATED_OCI_NAME_COLLISION: workload name ${prepared.workloadName} is already occupied; no existing container was inspected destructively or removed`
           : `REFUSED_GATED_OCI_WORKLOAD_CREATE_FAILED: docker create failed (exit ${create.code}): ${create.stderr.trim().slice(0, 300)}`,
       );
     }
@@ -721,7 +711,13 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
       let killing = false;
       let settled = false;
       let graceTimer: ReturnType<typeof setTimeout> | undefined;
+      let timeoutTimer: ReturnType<typeof setTimeout>;
 
+      const cleanupTimers = (): void => {
+        clearTimeout(timeoutTimer);
+        if (graceTimer !== undefined) clearTimeout(graceTimer);
+        policy.abortSignal?.removeEventListener("abort", onAbort);
+      };
       const failKill = (err: unknown): void => {
         if (settled) return;
         settled = true;
@@ -741,18 +737,12 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
           })
           .catch(failKill);
       };
-
-      const timeoutTimer = setTimeout(() => kill("timeout"), Math.max(1, Math.round(policy.timeoutSeconds * 1000)));
       const onAbort = (): void => kill("abort");
+      timeoutTimer = setTimeout(() => kill("timeout"), Math.max(1, Math.round(policy.timeoutSeconds * 1000)));
       if (policy.abortSignal) {
         if (policy.abortSignal.aborted) onAbort();
         else policy.abortSignal.addEventListener("abort", onAbort, { once: true });
       }
-      const cleanupTimers = (): void => {
-        clearTimeout(timeoutTimer);
-        if (graceTimer !== undefined) clearTimeout(graceTimer);
-        policy.abortSignal?.removeEventListener("abort", onAbort);
-      };
 
       child.stdout?.setEncoding("utf8");
       child.stderr?.setEncoding("utf8");
@@ -768,6 +758,7 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
         if (settled) return;
         settled = true;
         cleanupTimers();
+        // Container-truth exit is also ID-bound; no name is consulted.
         void this.executor
           .exec([this.cli, "inspect", "--format", "{{.State.ExitCode}}", workloadId])
           .then((probe) => {
