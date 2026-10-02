@@ -708,10 +708,24 @@ describe.skipIf(!REAL)("NET001 REAL tuple (WSL Ubuntu root, docker+nft)", () => 
 // ---------------------------------------------------------------------------
 
 describe.skipIf(!REAL)("NET001 R1 real tuple exact-owner isolation", () => {
+  // GateIntent requires >=1 resolver and readiness must prove it answers, so this
+  // block owns the same dedicated DNS fixture as the main suite (whose afterAll
+  // has already removed it by the time this block runs).
+  let dns: { close(): void } | undefined;
+  beforeAll(async () => {
+    await EXEC.exec(["ip", "addr", "del", DNS_FIXTURE_CIDR, "dev", "lo"]);
+    const addr = await EXEC.exec(["ip", "addr", "add", DNS_FIXTURE_CIDR, "dev", "lo"]);
+    if (addr.code !== 0) throw new Error(`fixture address add failed: ${addr.stderr.slice(0, 300)}`);
+    dns = await startDnsServer();
+  }, 60_000);
+  afterAll(async () => {
+    dns?.close();
+    await EXEC.exec(["ip", "addr", "del", DNS_FIXTURE_CIDR, "dev", "lo"]);
+  });
+
   function noEgressIntent(seq: number): GateIntent {
     return {
-      // GateIntent requires >=1 resolver (contracts agent.ts); a per-seq unreachable resolver keeps egress none.
-      topology: { seq, resolverIps: [`10.221.${seq}.1`], proxyEndpoints: [], internalCidrs: [], metadataEndpoints: [] },
+      topology: { seq, resolverIps: [DNS_FIXTURE_IP], proxyEndpoints: [], internalCidrs: [], metadataEndpoints: [] },
       enforcer: { enforcerId: "ecf-enf-r1-owner", enforcerRevision: "net001-r1-b3", heartbeatTimeoutMs: 3000 },
     };
   }
@@ -720,7 +734,8 @@ describe.skipIf(!REAL)("NET001 R1 real tuple exact-owner isolation", () => {
     return new OciGatedRuntime({
       executor: EXEC,
       holderImage: HOLDER_IMAGE,
-      gateRuntimeFactory: () => new GateRuntime({ executor: EXEC }),
+      gateRuntimeFactory: () =>
+        new GateRuntime({ executor: EXEC, dnsProbe: { name: DNS_PROBE_NAME, expectA: DNS_PROBE_A } }),
       warn: () => {},
     });
   }
