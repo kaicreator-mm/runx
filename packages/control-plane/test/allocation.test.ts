@@ -2,7 +2,7 @@
  * ALLOC001 shared-allocation oracles. Existing scheduler/lease/pool/gateway
  * suites remain read-only sentinels; this file owns only ALLOC001 behavior.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { LaunchSpecSchema } from "@ecf/contracts";
 import { AllocationManager } from "../src/allocation.ts";
 import { makeHarness, makeNode, makeOffer, makeSpec } from "./fakes.ts";
@@ -188,6 +188,26 @@ describe("ALLOC001 AllocationManager", () => {
     if (result.status === "rejected") expect(result.outcome).toBe("unsupported");
     expect(h.engine.callsOf("acquire")).toHaveLength(0);
     expect(h.store.listLiveAllocations("environment")).toHaveLength(0);
+    h.cp.close();
+  });
+
+  it("ALLOC001-N3: fixed-pool capacity race with no elastic candidate rejects without a provider effect", async () => {
+    const h = makeHarness();
+    h.pool.registerNode(makeNode({ node_id: "node-race", cpu_total: 4, memory_gib_total: 8 }));
+    const m = manager(h);
+    const requirement = makeSpec({ compute: { cpu: 2, memory_gib: 4 } }).compute;
+    const allocate = vi.spyOn(h.pool, "allocate").mockReturnValueOnce(false);
+
+    const result = await m.acquireEnvironment({
+      consumer,
+      requirement,
+      effectKey: "capacity-race",
+    });
+
+    expect(allocate).toHaveBeenCalledTimes(1);
+    expect(result.status).toBe("rejected");
+    if (result.status === "rejected") expect(result.outcome).toBe("unavailable");
+    expect(h.engine.callsOf("acquire")).toHaveLength(0);
     h.cp.close();
   });
 
