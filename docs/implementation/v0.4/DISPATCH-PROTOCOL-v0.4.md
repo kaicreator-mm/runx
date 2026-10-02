@@ -69,6 +69,8 @@ Per pinned CHATGPT_WEB_ROLE (Web Builder + Local Validator + Web Reviewer is a f
 2. **Local Validator** — zcode CLI, `operator_id: other:local-validator-01`, `execution_profile: LOCAL_VALIDATOR`, dispatched by the Controller with `requested_head_sha: C`. It runs exactly the pack gates on C in a clean checkout, and may add ONLY an evidence commit E under `verify/v0.4-<task>/<run-id>/` (evidence binding convention). It never edits product source or tests: a failing gate is `VALIDATION_RESULT status: FAIL` with the failing command/exit/log, routed back to the Web Builder as a repair dispatch.
 3. **Web Reviewer** — a different fresh ChatGPT Web conversation (`chatgpt-web:runx-reviewer`) reviews head E (§3a). Builder and reviewer conversations must never be the same.
 
+**Transport rule (RT003 B1 / ALLOC001 finding).** The ChatGPT Web GitHub connector can only replace whole files. Web Builders are therefore dispatched only when the write set is new files plus small existing files that are safe to rewrite whole. Any line-local edit to a large existing shared file (e.g. S1 `store/sqlite.ts`, `store/schema.ts`) goes to a local builder, or the task is split so that the local builder does those edits. The Controller checks every PR for net deletions in shared files (diff hygiene) before review.
+
 Tasks whose implementation itself needs the local machine (real BuildKit/registry, Linux netns/nft, real storage/provider, browser) stay with zcode builders.
 
 ## 3c. Quality rules that apply to every implementation round (Controller retrospective on RT001's four review rounds)
