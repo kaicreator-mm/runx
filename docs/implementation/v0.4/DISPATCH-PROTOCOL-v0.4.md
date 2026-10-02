@@ -71,6 +71,15 @@ Per pinned CHATGPT_WEB_ROLE (Web Builder + Local Validator + Web Reviewer is a f
 
 Tasks whose implementation itself needs the local machine (real BuildKit/registry, Linux netns/nft, real storage/provider, browser) stay with zcode builders.
 
+## 3c. Quality rules that apply to every implementation round (Controller retrospective on RT001's four review rounds)
+
+RT001 needed four review rounds; CHK001 and API001 hit the same defect class. Root cause: invariants were stated in prose and enforced only by helper functions or happy-path fixtures, while review requires enforcement at the exported surface; Controller repair instructions were descriptive rather than testable. Therefore:
+
+- **A. Invariant enforcement.** Every kernel / invariant / 'must not' / 'unrepresentable' statement in the Task Pack or Execution Pack is enforced by the exported schema, type or constructor itself — never only by a standalone helper the caller may skip. For each one, TEST_MATRIX/tests include a *direct-construction adversarial negative*: build the violating value through the public schema/constructor and assert rejection (and, for types, a compile-time `@ts-expect-error` where applicable). Happy-path fixtures alone never satisfy an invariant.
+- **B. Builder self-review before IMPLEMENTATION_READY.** The report must contain a coverage table: every REVIEW_CHECKLIST item and every kernel/oracle ID → code location → test name(s) proving it (positive and adversarial). Any row without a test is either implemented before delivery or explicitly reported as a blocker. Missing table = the Controller returns the dispatch without sending it to review.
+- **C. Repairs as acceptance tests.** Controller repair dispatches state each required change as one or more executable acceptance cases (`construct X → expect Y`), including boundary forms (omitted vs null vs empty, stale vs current, before vs after invocation). Builders implement the cases literally; reviewers check them first.
+- **D. Controller pre-review gate.** Before posting a reviewer dispatch the Controller checks the B table for completeness against the pack (mechanical comparison of IDs), in addition to write-set/evidence checks.
+
 ## 4. Controller loop
 
 On `IMPLEMENTATION_READY`: verify exact head/evidence; emit a reviewer dispatch (`review:required`), or record the review decision for `recommended`/`not-required`. On review PASS: re-read head/target drift; merge only with recorded merge authorization; post `MERGE_RESULT`; recompute the ready set from native blocked-by relations; for each newly unblocked task, create the branch and JIT Execution Pack on the then-current exact integration SHA, then emit its builder dispatch. On `CHANGES_REQUESTED`: emit a repair dispatch to the same branch. On `BLOCKER_REPORTED`/routed defects: decide, repair authority or supersede. A claimed dispatch with no progress event for 24 hours may be superseded by the Controller only after confirming no unpublished pushes on the branch.
