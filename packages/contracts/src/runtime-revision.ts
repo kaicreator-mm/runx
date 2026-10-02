@@ -11,11 +11,19 @@
  * Boundaries preserved here:
  * - Legacy names in `runtime.ts` are never edited, shadowed or re-exported;
  *   the projection output parses under the existing schemas unchanged.
- * - Immutable manifest digest is distinct from config image ID and mutable
- *   tags (OciDigestSchema form only); repository + digest is the
- *   materialization identity; a Job and an Environment consume the same
+ * - Immutable manifest digest is a branded kind distinct from config image ID
+ *   and mutable tags; because a config ID and a manifest digest can be
+ *   lexically identical (`sha256:<64hex>`), a record carrying a manifest
+ *   digest must also carry the descriptor kind (`manifest_media_type`,
+ *   OCI/Docker manifest or index media types only). Repository + digest is
+ *   the materialization identity; a Job and an Environment consume the same
  *   authorized revision projection — no Environment-private type, and no
  *   mandatory revision id for old prebuilt callers.
+ * - Terminal failure invariants are schema-enforced: a FAILED record carries
+ *   no success facts (repository/digest/media type/provenance), and FAILED /
+ *   PUBLICATION_AMBIGUOUS operations carry no success-shaped result and
+ *   always a sanitized error; only safe failure facts (error, sanitized
+ *   evidence_ref) are preserved.
  * - The input fingerprint conservatively hashes the full submitted context
  *   (including the ignore definition as submitted); .dockerignore parsing
  *   belongs to the backend, never to this contract.
@@ -162,6 +170,41 @@ export function buildInputFingerprint(input: BuildFingerprintInput): string {
 }
 
 // ---------------------------------------------------------------------------
+// Distinct digest kinds (R4, repaired per R4b): the immutable OCI manifest
+// digest and the config image ID are mutually non-assignable branded kinds.
+// Lexically a config ID and a manifest digest can both be `sha256:<64hex>`,
+// so any value recorded as a manifest digest must also carry the descriptor
+// kind: `manifest_media_type`, restricted to OCI/Docker manifest or index
+// media types. A record-level check additionally forbids the same value in
+// both digest fields.
+// ---------------------------------------------------------------------------
+
+/** Immutable OCI manifest digest — the only digest kind that is a materialization identity. */
+export const ManifestDigestSchema = OciDigestSchema.brand<"RT001ManifestDigest">();
+export type ManifestDigest = z.infer<typeof ManifestDigestSchema>;
+
+/** Config image ID (build fact): hex with optional sha256: prefix; a branded
+ *  kind distinct from ManifestDigest — neither type is assignable to the other. */
+export const ConfigImageIdSchema = z
+  .string()
+  .regex(/^(?:sha256:)?[0-9a-f]{64}$/, "must be a config image id (hex, optional sha256: prefix)")
+  .brand<"RT001ConfigImageId">();
+export type ConfigImageId = z.infer<typeof ConfigImageIdSchema>;
+
+/** Descriptor kind accompanying a manifest digest: OCI/Docker manifest or
+ *  index media types only. Config descriptor media types
+ *  (`application/vnd.oci.image.config.v1+json`,
+ *  `application/vnd.docker.container.image.v1+json`) are not members, so a
+ *  config image ID cannot be kinded as a manifest digest. */
+export const ManifestMediaTypeSchema = z.enum([
+  "application/vnd.oci.image.manifest.v1+json",
+  "application/vnd.oci.image.index.v1+json",
+  "application/vnd.docker.distribution.manifest.v2+json",
+  "application/vnd.docker.distribution.manifest.list.v2+json",
+]);
+export type ManifestMediaType = z.infer<typeof ManifestMediaTypeSchema>;
+
+// ---------------------------------------------------------------------------
 // BuildBackend result port + BuildOperation facts (L2 §4).
 // ---------------------------------------------------------------------------
 
@@ -176,51 +219,80 @@ export const BuildOperationPhaseSchema = z.enum([
 ]);
 export type BuildOperationPhase = z.infer<typeof BuildOperationPhaseSchema>;
 
-export const BuildOperationSchema = z.object({
-  build_id: IdSchema,
-  source_id: IdSchema,
-  request_id: IdSchema,
-  /** Immutable input fingerprint this operation was admitted with. */
-  input_fingerprint: z.string().min(1),
-  /** Normalized public target/args/platform (dockerfile builds). */
-  target: z.string().nullish(),
-  args: z.record(z.string(), z.string()).default({}),
-  platform: z.string().min(1),
-  backend_id: z.string().min(1),
-  backend_version: z.string().min(1),
-  frontend: z.string().min(1),
-  /** Operation token the completion transaction re-checks (currentness). */
-  operation_token: z.string().min(1),
-  phase: BuildOperationPhaseSchema.default("BUILDING"),
-  /** Private log/evidence refs — never part of any consumer projection. */
-  private_log_refs: z.array(z.string()).default([]),
-  private_evidence_ref: z.string().nullish(),
-  /** Result descriptor (e.g. pushed manifest digest) or sanitized error. */
-  result: z.unknown().nullish(),
-  error: z.string().nullish(),
-});
+/** Success-shaped result descriptor: pushed immutable manifest digest plus
+ *  publication facts. Typed (not `unknown`) so terminal failure phases can
+ *  provably exclude success-shaped/verified results (R5b). */
+export const BuildOperationResultSchema = z
+  .object({
+    manifest_digest: ManifestDigestSchema,
+    manifest_media_type: ManifestMediaTypeSchema,
+    publication: z.object({
+      complete: z.boolean(),
+      platform_verified: z.boolean(),
+    }),
+  })
+  .strict();
+export type BuildOperationResult = z.infer<typeof BuildOperationResultSchema>;
+
+export const BuildOperationSchema = z
+  .object({
+    build_id: IdSchema,
+    source_id: IdSchema,
+    request_id: IdSchema,
+    /** Immutable input fingerprint this operation was admitted with. */
+    input_fingerprint: z.string().min(1),
+    /** Normalized public target/args/platform (dockerfile builds). */
+    target: z.string().nullish(),
+    args: z.record(z.string(), z.string()).default({}),
+    platform: z.string().min(1),
+    backend_id: z.string().min(1),
+    backend_version: z.string().min(1),
+    frontend: z.string().min(1),
+    /** Operation token the completion transaction re-checks (currentness). */
+    operation_token: z.string().min(1),
+    phase: BuildOperationPhaseSchema.default("BUILDING"),
+    /** Private log/evidence refs — never part of any consumer projection. */
+    private_log_refs: z.array(z.string()).default([]),
+    private_evidence_ref: z.string().nullish(),
+    /** Success-shaped result descriptor; forbidden on terminal failure phases. */
+    result: BuildOperationResultSchema.nullish(),
+    /** Sanitized error fact; required on terminal failure phases. */
+    error: z.string().nullish(),
+  })
+  .superRefine((op, ctx) => {
+    // Terminal failure invariants (R5b): failure phases carry no
+    // success-shaped facts and always carry a sanitized error/observation.
+    if (op.phase === "FAILED") {
+      if (op.result != null) {
+        ctx.addIssue({ code: "custom", message: "FAILED operation must not carry a result", path: ["result"] });
+      }
+      if (op.error == null || op.error.trim() === "") {
+        ctx.addIssue({ code: "custom", message: "FAILED operation requires a sanitized error", path: ["error"] });
+      }
+    }
+    if (op.phase === "PUBLICATION_AMBIGUOUS") {
+      if (op.result != null && op.result.publication.complete && op.result.publication.platform_verified) {
+        ctx.addIssue({
+          code: "custom",
+          message: "ambiguous publication must not carry a complete+verified result descriptor",
+          path: ["result"],
+        });
+      }
+      if (op.error == null || op.error.trim() === "") {
+        ctx.addIssue({
+          code: "custom",
+          message: "PUBLICATION_AMBIGUOUS operation requires a sanitized error/observation",
+          path: ["error"],
+        });
+      }
+    }
+  });
 export type BuildOperation = z.infer<typeof BuildOperationSchema>;
 
 /** Port only — RT002 owns backend invocation; the contract owns identity/provenance/currentness. */
 export interface BuildBackendResultPort {
   execute(request: BuildRequest, capability: BuildBackendCapability): unknown;
 }
-
-// ---------------------------------------------------------------------------
-// Distinct digest kinds (R4): the immutable OCI manifest digest is a branded
-// type that a config image ID cannot inhabit, and vice versa. A record-level
-// check additionally forbids the same value in both fields.
-// ---------------------------------------------------------------------------
-
-/** Immutable OCI manifest digest — the only digest kind that is a materialization identity. */
-export const ManifestDigestSchema = OciDigestSchema.brand<"RT001ManifestDigest">();
-export type ManifestDigest = z.infer<typeof ManifestDigestSchema>;
-
-/** Config image ID (build fact): hex with optional sha256: prefix; never a manifest digest. */
-export const ConfigImageIdSchema = z
-  .string()
-  .regex(/^(?:sha256:)?[0-9a-f]{64}$/, "must be a config image id (hex, optional sha256: prefix)");
-export type ConfigImageId = z.infer<typeof ConfigImageIdSchema>;
 
 // ---------------------------------------------------------------------------
 // RuntimeRevisionRecord (L2 §4/§5).
@@ -265,6 +337,9 @@ export const RuntimeRevisionRecordSchema = z
       .nullish(),
     /** Immutable OCI manifest digest; absent only on truthful FAILED records (no fabricated digest). */
     manifest_digest: ManifestDigestSchema.nullish(),
+    /** Descriptor kind of the manifest digest (R4b) — required whenever manifest_digest
+     *  is present; OCI/Docker manifest or index media types only; config media types rejected. */
+    manifest_media_type: ManifestMediaTypeSchema.nullish(),
     /** Config image ID — a distinct build fact, validated by its own schema, never the manifest digest. */
     config_image_id: ConfigImageIdSchema.nullish(),
     requirements: RuntimeRevisionRequirementsSchema,
@@ -298,6 +373,38 @@ export const RuntimeRevisionRecordSchema = z
         ctx.addIssue({ code: "custom", message: "manifest_digest is required for a non-FAILED revision", path: ["manifest_digest"] });
       }
     }
+    // Terminal failure invariants (R5b): a FAILED record carries no success
+    // facts — only safe failure facts (error, sanitized evidence_ref) remain.
+    if (record.state === "FAILED") {
+      if (record.repository != null) {
+        ctx.addIssue({ code: "custom", message: "FAILED revision must not carry repository", path: ["repository"] });
+      }
+      if (record.manifest_digest != null) {
+        ctx.addIssue({ code: "custom", message: "FAILED revision must not carry manifest_digest", path: ["manifest_digest"] });
+      }
+      if (record.manifest_media_type != null) {
+        ctx.addIssue({ code: "custom", message: "FAILED revision must not carry manifest_media_type", path: ["manifest_media_type"] });
+      }
+      if (record.provenance_ref != null) {
+        ctx.addIssue({ code: "custom", message: "FAILED revision must not carry provenance_ref", path: ["provenance_ref"] });
+      }
+      if (record.publication.complete) {
+        ctx.addIssue({ code: "custom", message: "FAILED revision publication must be incomplete", path: ["publication", "complete"] });
+      }
+      if (record.publication.platform_verified) {
+        ctx.addIssue({ code: "custom", message: "FAILED revision platform must be unverified", path: ["publication", "platform_verified"] });
+      }
+    }
+    // Descriptor-kind boundary (R4b): a manifest digest is only recordable
+    // together with its manifest/index media type — without the descriptor
+    // kind a lexically identical config image ID would be substitutable.
+    if (record.manifest_digest != null && record.manifest_media_type == null) {
+      ctx.addIssue({
+        code: "custom",
+        message: "manifest_media_type is required when manifest_digest is present",
+        path: ["manifest_media_type"],
+      });
+    }
     // source_kind identity boundary (R2).
     if (record.source_kind === "dockerfile") {
       if (record.source_id == null) {
@@ -317,11 +424,13 @@ export const RuntimeRevisionRecordSchema = z
         ctx.addIssue({ code: "custom", message: "prebuilt revision requires explicit prebuilt_index", path: ["prebuilt_index"] });
       }
     }
-    // Digest-kind boundary (R4): the same value can never be both kinds.
+    // Digest-kind boundary (R4): the same value can never be both kinds. The
+    // brands make the types non-overlapping (compile-time proof); the lexical
+    // comparison stays as the runtime guard.
     if (
       record.config_image_id != null &&
       record.manifest_digest != null &&
-      record.config_image_id === record.manifest_digest
+      (record.config_image_id as string) === (record.manifest_digest as string)
     ) {
       ctx.addIssue({
         code: "custom",

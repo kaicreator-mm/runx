@@ -24,6 +24,7 @@ import {
   isRuntimeRevisionPurgeEligible,
   isRuntimeRevisionReady,
   ManifestDigestSchema,
+  ManifestMediaTypeSchema,
   projectRuntimeRevision,
   projectRuntimeRevisionDescription,
   RUNTIME_REVISION_CONTRACT_VERSION,
@@ -31,6 +32,7 @@ import {
   RuntimeRevisionRecordSchema,
   type BuildBackendCapability,
   type BuildRequest,
+  type ConfigImageId,
   type ManifestDigest,
   type RuntimeRevisionRecord,
 } from "../src/runtime-revision.ts";
@@ -95,7 +97,26 @@ function makeRecord(overrides: Partial<RuntimeRevisionRecord> = {}): RuntimeRevi
     platform: "linux/amd64",
     repository: "registry.internal/tenant-a/app",
     manifest_digest: DIGEST_A,
+    manifest_media_type: "application/vnd.oci.image.manifest.v1+json",
     created_at: "2026-10-02T00:00:00Z",
+    ...overrides,
+  });
+}
+
+/** Truthful FAILED revision: no success facts (repository/digest/media type/
+ *  provenance), only the sanitized error; overrides are raw parse input. */
+function makeFailedRecord(overrides: Record<string, unknown> = {}): RuntimeRevisionRecord {
+  return RuntimeRevisionRecordSchema.parse({
+    contract_version: RUNTIME_REVISION_CONTRACT_VERSION,
+    revision_id: "rev-failed",
+    tenant: "tenant-a",
+    source_kind: "dockerfile",
+    source_id: "src-failed",
+    build_id: "build-failed",
+    platform: "linux/amd64",
+    created_at: "2026-10-02T02:00:00Z",
+    state: "FAILED",
+    error: "push timeout: published manifest not retrievable",
     ...overrides,
   });
 }
@@ -314,23 +335,83 @@ describe("RT001-N03 config image id rejected as manifest digest", () => {
     expect(() => makeRecord({ manifest_digest: `sha256:${"A".repeat(64)}` as never })).toThrow();
   });
 
-  it("type level: a valid lowercase sha256 config ID is not assignable to the manifest digest kind", () => {
+  it("type level: config ID and manifest digest are distinct branded kinds in both directions (R4b)", () => {
     const configId = ConfigImageIdSchema.parse(`sha256:${"c".repeat(64)}`);
     expect(configId).toBe(`sha256:${"c".repeat(64)}`);
     expect(() => {
-      // @ts-expect-error — config image ID and manifest digest are distinct branded kinds
-      const asManifest: { digest: ManifestDigest } = { digest: configId };
+      // @ts-expect-error — ConfigImageId is not assignable to ManifestDigest
+      const asManifest: ManifestDigest = configId;
       return asManifest;
+    }).toBeTruthy();
+    expect(() => {
+      // @ts-expect-error — ManifestDigest is not assignable to ConfigImageId
+      const asConfig: ConfigImageId = DIGEST_A;
+      return asConfig;
     }).toBeTruthy();
   });
 
   it("record level: config_image_id must never equal manifest_digest", () => {
     // a perfectly valid lowercase sha256 value used as BOTH kinds is rejected
-    expect(() => makeRecord({ config_image_id: DIGEST_A })).toThrow();
+    expect(() => makeRecord({ config_image_id: DIGEST_A as never })).toThrow();
     // a distinct valid config ID is accepted in its own field
-    const record = makeRecord({ config_image_id: `sha256:${"c".repeat(64)}` });
+    const configId = ConfigImageIdSchema.parse(`sha256:${"c".repeat(64)}`);
+    const record = makeRecord({ config_image_id: configId });
     expect(record.config_image_id).toBe(`sha256:${"c".repeat(64)}`);
     expect(record.manifest_digest).toBe(DIGEST_A);
+  });
+
+  it("dispatched counterexample (R4b): a config ID value supplied as manifest digest is rejected via the descriptor-kind boundary", () => {
+    // Lexically valid lowercase sha256:<64hex> config image ID; config_image_id
+    // is ABSENT in every attempt below, so only the kind boundary can reject it.
+    const configIdValue = `sha256:${"c".repeat(64)}`;
+    // (a) supplied with a CONFIG media type → rejected: config descriptor kinds
+    // are not manifest/index media types
+    expect(() =>
+      makeRecord({
+        manifest_digest: configIdValue as never,
+        manifest_media_type: "application/vnd.oci.image.config.v1+json" as never,
+      }),
+    ).toThrow();
+    expect(() =>
+      makeRecord({
+        manifest_digest: configIdValue as never,
+        manifest_media_type: "application/vnd.docker.container.image.v1+json" as never,
+      }),
+    ).toThrow();
+    // (b) supplied with manifest_media_type MISSING → rejected: the descriptor
+    // kind is required whenever a manifest digest is present
+    expect(() => makeRecord({ manifest_digest: configIdValue as never, manifest_media_type: null })).toThrow(
+      /manifest_media_type/,
+    );
+    expect(() => makeRecord({ manifest_digest: configIdValue as never, manifest_media_type: undefined })).toThrow(
+      /manifest_media_type/,
+    );
+    // the same lexical value IS a valid manifest digest once the manifest
+    // descriptor kind is carried — the kind, not the string, distinguishes them
+    const asManifest = makeRecord({ manifest_digest: configIdValue as never });
+    expect(asManifest.manifest_digest).toBe(configIdValue);
+    expect(asManifest.manifest_media_type).toBe("application/vnd.oci.image.manifest.v1+json");
+    // the legacy projection keeps producing the unchanged legacy RuntimeRef shape
+    expect(Object.keys(projectRuntimeRevision(asManifest, "tenant-a") ?? {})).toEqual(["image", "digest"]);
+  });
+
+  it("manifest media type accepts only OCI/Docker manifest or index types", () => {
+    for (const mt of [
+      "application/vnd.oci.image.manifest.v1+json",
+      "application/vnd.oci.image.index.v1+json",
+      "application/vnd.docker.distribution.manifest.v2+json",
+      "application/vnd.docker.distribution.manifest.list.v2+json",
+    ] as const) {
+      expect(ManifestMediaTypeSchema.safeParse(mt).success).toBe(true);
+      expect(makeRecord({ manifest_media_type: mt }).manifest_media_type).toBe(mt);
+    }
+    for (const mt of [
+      "application/vnd.oci.image.config.v1+json",
+      "application/vnd.docker.container.image.v1+json",
+      "application/json",
+    ]) {
+      expect(ManifestMediaTypeSchema.safeParse(mt).success).toBe(false);
+    }
   });
 });
 
@@ -461,7 +542,7 @@ describe("RT001-F01 build success plus push timeout is not READY", () => {
     const unverified = makeReadyRecord({ publication: { complete: true, platform_verified: false, verified_at: null } });
     expect(isRuntimeRevisionReady(unverified, CURRENT_ATTEMPT)).toBe(false);
 
-    const failed = makeRecord({ state: "FAILED", error: "push timeout after build success" });
+    const failed = makeFailedRecord({ error: "push timeout after build success" });
     expect(isRuntimeRevisionReady(failed, CURRENT_ATTEMPT)).toBe(false);
   });
 
@@ -593,5 +674,86 @@ describe("RT001-F05 failed/ambiguous build facts preserved", () => {
     expect(ambiguous.result).toBeNull();
     expect(ambiguous.error).toContain("push timeout");
     expect("digest" in ambiguous).toBe(false);
+  });
+
+  it("FAILED record carrying success facts is rejected by the schema (R5b)", () => {
+    // success facts are forbidden on a terminal failure record
+    expect(() => makeFailedRecord({ repository: "registry.internal/tenant-a/app" })).toThrow(/repository/);
+    expect(() =>
+      makeFailedRecord({
+        manifest_digest: DIGEST_A,
+        manifest_media_type: "application/vnd.oci.image.manifest.v1+json",
+      }),
+    ).toThrow(/manifest_digest/);
+    expect(() =>
+      makeFailedRecord({ manifest_media_type: "application/vnd.oci.image.manifest.v1+json" }),
+    ).toThrow(/manifest_media_type/);
+    expect(() => makeFailedRecord({ provenance_ref: "prov-1" })).toThrow(/provenance_ref/);
+    expect(() =>
+      makeFailedRecord({ publication: { complete: true, platform_verified: false, verified_at: null } }),
+    ).toThrow(/complete/);
+    expect(() =>
+      makeFailedRecord({
+        publication: { complete: false, platform_verified: true, verified_at: "2026-10-02T03:00:00Z" },
+      }),
+    ).toThrow(/platform_verified/);
+    // a sanitized failure evidence_ref (private log reference) IS allowed —
+    // only success facts are forbidden; safe failure facts are preserved
+    const withEvidence = makeFailedRecord({ evidence_ref: "private-log://builds/build-failed" });
+    expect(withEvidence.state).toBe("FAILED");
+    expect(withEvidence.evidence_ref).toBe("private-log://builds/build-failed");
+    expect(withEvidence.manifest_digest ?? null).toBeNull();
+  });
+
+  it("FAILED/AMBIGUOUS BuildOperation with a success-shaped result or without error is rejected (R5b)", () => {
+    const base = {
+      build_id: "build-f3",
+      source_id: "src-f3",
+      request_id: "req-f3",
+      input_fingerprint: fingerprintFor(),
+      target: "prod",
+      args: { A: "1" },
+      platform: "linux/amd64",
+      backend_id: "buildkit",
+      backend_version: "1.0.0",
+      frontend: "dockerfile.v1",
+      operation_token: "token-f3",
+    };
+    const successResult = {
+      manifest_digest: DIGEST_A,
+      manifest_media_type: "application/vnd.oci.image.manifest.v1+json",
+      publication: { complete: true, platform_verified: true },
+    };
+    // FAILED ⇒ result null and a sanitized error required
+    expect(() =>
+      BuildOperationSchema.parse({ ...base, phase: "FAILED", result: successResult, error: "boom" }),
+    ).toThrow(/result/);
+    expect(() => BuildOperationSchema.parse({ ...base, phase: "FAILED", result: null })).toThrow(/error/);
+    expect(() => BuildOperationSchema.parse({ ...base, phase: "FAILED", result: null, error: "   " })).toThrow(
+      /error/,
+    );
+    // PUBLICATION_AMBIGUOUS ⇒ no complete+verified publication descriptor, error required
+    expect(() =>
+      BuildOperationSchema.parse({ ...base, phase: "PUBLICATION_AMBIGUOUS", result: successResult, error: "push timeout" }),
+    ).toThrow(/complete\+verified/);
+    expect(() => BuildOperationSchema.parse({ ...base, phase: "PUBLICATION_AMBIGUOUS", result: null })).toThrow(
+      /error/,
+    );
+    // an unverified partial result is not a success descriptor — the push may
+    // have landed; only complete+verified is forbidden on the ambiguous phase
+    const partial = BuildOperationSchema.parse({
+      ...base,
+      phase: "PUBLICATION_AMBIGUOUS",
+      result: {
+        manifest_digest: DIGEST_A,
+        manifest_media_type: "application/vnd.oci.image.manifest.v1+json",
+        publication: { complete: false, platform_verified: false },
+      },
+      error: "push timeout after build success; publication unverified",
+    });
+    expect(partial.phase).toBe("PUBLICATION_AMBIGUOUS");
+    // success-shaped results remain valid on the success phase
+    const published = BuildOperationSchema.parse({ ...base, phase: "PUBLISHED", result: successResult });
+    expect(published.result?.publication.complete).toBe(true);
   });
 });

@@ -16,7 +16,9 @@
 | Build request | `BuildRequestSchema` | request_id, source, public target/args, platform, secret refs |
 | Request admission | `admitBuildRequest(capability, request)` | unsupported platform rejected; secret refs without capability fail closed |
 | Input fingerprint | `buildInputFingerprint(input)` | conservative full-context identity; sorted-key stable stringify; never parses .dockerignore |
-| Build operation | `BuildOperationSchema` / `BuildOperationPhaseSchema` | build_id, source_id, request_id, fingerprint, normalized target/args/platform, backend/frontend identity, operation_token, phase (`BUILDING`/`PUSHING`/`PUBLISHED`/`FAILED`/`PUBLICATION_AMBIGUOUS` — the last two are terminal failure facts), private log/evidence refs, result/sanitized error |
+| Build operation | `BuildOperationSchema` / `BuildOperationPhaseSchema` | build_id, source_id, request_id, fingerprint, normalized target/args/platform, backend/frontend identity, operation_token, phase (`BUILDING`/`PUSHING`/`PUBLISHED`/`FAILED`/`PUBLICATION_AMBIGUOUS` — the last two are terminal failure facts), private log/evidence refs, typed result/sanitized error; phase `FAILED` ⇒ `result` null + sanitized error required, phase `PUBLICATION_AMBIGUOUS` ⇒ no complete+verified result descriptor + sanitized error required (superRefine-enforced, R5b) |
+| Operation result | `BuildOperationResultSchema` (strict) | success-shaped descriptor: manifest_digest + manifest_media_type + publication {complete, platform_verified}; usable on success phases only |
+| Digest kinds | `ManifestDigestSchema` / `ConfigImageIdSchema` / `ManifestMediaTypeSchema` | two mutually non-assignable branded digest kinds; media type enum = OCI/Docker manifest/index types only (config media types rejected) |
 | Backend port | `BuildBackendResultPort` | interface only — RT002 invokes the backend; contract owns identity/provenance/currentness |
 | Revision record | `RuntimeRevisionRecordSchema` | see §2 |
 | Consumer reference | `RuntimeConsumerReferenceSchema` | tenant, revision_id, consumer_kind (job/environment), consumer_id |
@@ -32,13 +34,14 @@
 | source_kind | `dockerfile` ⇒ `source_id` AND `build_id` required, `prebuilt_index` forbidden; `prebuilt` ⇒ `build_id` forbidden, explicit `prebuilt_index` required (superRefine-enforced) |
 | platform | selected platform; prebuilt resolution explicit per platform; must be in backend supported set at request time |
 | repository | no mutable tag (last path segment must not contain `:`; registry host:port allowed); required for non-FAILED records |
-| manifest_digest | `ManifestDigestSchema` = branded `OciDigestSchema` (sha256 form) — the only materialization identity digest kind; config image IDs, tags, short/uppercase/non-sha256 digests unrepresentable; required for non-FAILED records |
-| config_image_id | `ConfigImageIdSchema` (hex, optional `sha256:` prefix) — a distinct branded kind from `ManifestDigest`; a record-level check forbids `config_image_id === manifest_digest` |
+| manifest_digest | `ManifestDigestSchema` = branded `OciDigestSchema` (sha256 form) — the only materialization identity digest kind; config image IDs, tags, short/uppercase/non-sha256 digests unrepresentable; required for non-FAILED records; forbidden on FAILED records (R5b) |
+| manifest_media_type | `ManifestMediaTypeSchema` — OCI/Docker manifest or index media types only (config media types rejected); REQUIRED whenever `manifest_digest` is present (descriptor-kind boundary, R4b: a lexically identical config ID cannot be kinded as a manifest digest); forbidden on FAILED records (R5b) |
+| config_image_id | `ConfigImageIdSchema` (hex, optional `sha256:` prefix) — a distinct branded kind from `ManifestDigest`, non-assignable in both directions (type level); a record-level check forbids `config_image_id === manifest_digest` |
 | requirements | kernel_min/libc explicit-only (declared or measured); nothing derived from the digest; defaults null |
 | publication | `{complete, platform_verified, verified_at}` — READY requires both true AND `state === "READY"` |
 | build_token / input_fingerprint | currentness pair re-checked at completion; prebuilt-without-build records never satisfy build currentness |
 | provenance_ref / evidence_ref | private; never appear in consumer projections; never fabricated on failure paths |
-| state / error | BUILDING/READY/FAILED; FAILED records truthfully carry no repository/digest/provenance; sanitized failure facts preserved |
+| state / error | BUILDING/READY/FAILED; FAILED ⇒ `repository`/`manifest_digest`/`manifest_media_type`/`provenance_ref` absent AND `publication.complete === false`/`platform_verified === false` (superRefine-enforced, R5b); a sanitized failure `evidence_ref` (private log reference) IS preserved — only success facts are forbidden |
 
 ## 3. Semantic predicates
 
@@ -67,7 +70,7 @@
 | P06 | retained consumer reference parses (tenant/revision/kind/id) |
 | N01 | change of context hash, ignore definition, dockerfile path, target, any arg, platform, backend or frontend changes fingerprint |
 | N02 | repository:tag cannot be a materialization identity; tag not representable as digest |
-| N03 | bare/uppercase config-style IDs rejected by digest schema; `ConfigImageId` not assignable to branded `ManifestDigest` (type level); record rejects `config_image_id === manifest_digest` (R4) |
+| N03 | bare/uppercase config-style IDs rejected by digest schema; `ConfigImageId` and `ManifestDigest` mutually non-assignable branded kinds (type level, both directions); record rejects `config_image_id === manifest_digest`; dispatched counterexample: config ID value as manifest digest with a config media type or with media type missing ⇒ rejected even when `config_image_id` absent; legacy projection shape unchanged (R4/R4b) |
 | N04 | short/missing-algorithm/non-sha256/uppercase digests rejected |
 | N05 | unsupported platform rejected before any READY predicate |
 | N06 | cross-tenant projection refused; private refs absent from projection |
@@ -78,7 +81,7 @@
 | F02 | stale token / changed fingerprint / wrong tenant cannot publish |
 | F03 | READY record's repository/digest/platform immutable |
 | F04 | existing or unknown references forbid purge |
-| F05 | failed/ambiguous facts preserved without fabrication: FAILED revision record carries no repository/digest/provenance; BuildOperation `FAILED` and `PUBLICATION_AMBIGUOUS` phases keep sanitized error with `result: null` (R5) |
+| F05 | failed/ambiguous facts preserved without fabrication, schema-enforced (R5/R5b): FAILED record with repository/digest/media type/provenance or complete/verified publication ⇒ rejected; sanitized failure `evidence_ref` allowed; BuildOperation `FAILED` with any result or without error ⇒ rejected; `PUBLICATION_AMBIGUOUS` with complete+verified result descriptor or without error ⇒ rejected; truthful failure fixtures (sanitized error, `result: null`) remain valid |
 
 ## 5. Owner attribution
 
