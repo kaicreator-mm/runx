@@ -127,6 +127,35 @@ CREATE TABLE IF NOT EXISTS assignments (
   PRIMARY KEY (lease_id, job_id)
 );
 
+-- ALLOC001: durable ownership/effect truth for long-lived Environment
+-- reservations. Generic Job durable truth remains jobs/assignments/leases so
+-- the frozen AgentGateway terminal path does not leave a parallel Job record.
+CREATE TABLE IF NOT EXISTS allocations (
+  allocation_id      TEXT PRIMARY KEY,
+  consumer_kind      TEXT NOT NULL,
+  consumer_id        TEXT NOT NULL,
+  generation         INTEGER NOT NULL,
+  owner_id           TEXT NOT NULL,
+  acquire_effect_key TEXT NOT NULL,
+  input_hash         TEXT NOT NULL,
+  resource_kind      TEXT,
+  node_id            TEXT,
+  cpu                REAL,
+  memory_gib         REAL,
+  lease_id           TEXT,
+  lease_epoch        INTEGER,
+  state              TEXT NOT NULL DEFAULT 'intent',
+  release_effect_key TEXT,
+  release_outcome    TEXT,
+  last_error         TEXT,
+  created_at         TEXT NOT NULL,
+  updated_at         TEXT NOT NULL,
+  CHECK (consumer_kind = 'environment'),
+  CHECK (generation >= 1),
+  CHECK (state IN ('intent','live','releasing','released','ambiguous')),
+  CHECK (resource_kind IS NULL OR resource_kind IN ('fixed_pool','lease'))
+);
+
 -- Woodpecker agent-lease extras (§14, §21 M7): lease = woodpecker AGENT, not
 -- a workflow. Links the lease to its pool launcher job / node and keeps the
 -- bootstrap spec (per-lease agent token — task-scoped credential, §16.3/P9).
@@ -217,6 +246,14 @@ CREATE INDEX IF NOT EXISTS idx_agents_lease ON agents(lease_id);
 CREATE INDEX IF NOT EXISTS idx_evidence_job ON evidence(job_id);
 CREATE INDEX IF NOT EXISTS idx_logs_job_seq ON jobs_logs(job_id, seq);
 CREATE INDEX IF NOT EXISTS idx_artifacts_job ON artifacts(job_id);
+-- K1: same immutable acquire effect converges; a second live allocation for the
+-- same Environment generation fails at the database authority, not by timing.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_allocations_effect
+  ON allocations(consumer_kind, consumer_id, generation, acquire_effect_key);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_allocations_live_consumer
+  ON allocations(consumer_kind, consumer_id, generation)
+  WHERE state IN ('intent','live','releasing','ambiguous');
+CREATE INDEX IF NOT EXISTS idx_allocations_lease ON allocations(lease_id);
 CREATE INDEX IF NOT EXISTS idx_breakglass_target ON breakglass_ssh(deployment, provider, lease_id, instance_id);
 CREATE INDEX IF NOT EXISTS idx_breakglass_state ON breakglass_ssh(state);
 -- D001 review P1-06: at most ONE nonterminal (live) break-glass operation per
@@ -244,6 +281,7 @@ export const TABLES = [
   "network_usage",
   "catalog",
   "assignments",
+  "allocations",
   "woodpecker_leases",
   "node_image_revisions",
   "node_image_registry_state",
