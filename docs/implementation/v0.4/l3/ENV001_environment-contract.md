@@ -3,7 +3,7 @@
 - Version: `ENV001_CONTRACT_VERSION = 0.4.0-env001-r1` (declared in-module; no shared registry).
 - Authority: Frozen PRD v0.4 (P3/P7, §§3.3/4.2/4.3/4.5/4.6/4.9/11); Frozen L2 §4 (records), §6 (allocation/execution), §8 (Save/Release/Resume/Delete); Task Pack W0-R1 §ENV001; Execution Pack v0.4-ENV001-615dadd0-E1.
 - Module: `packages/contracts/src/environment.ts` (pure zod schemas + predicates; no I/O, timers, Store, provider, gate, runner). Tests: `packages/contracts/test/environment.test.ts`, one block per TEST_MATRIX id.
-- Phase A artifact: no `index.ts` change (serialized slot 2 comes in Phase B after the Controller rebind record); `revision_id` stays an opaque `Id` — no RT001 import.
+- Phase B final: serialized slot 2 landed — exactly one additive `export * from "./environment.ts";` after RT001's `./runtime-revision.ts` line in `packages/contracts/src/index.ts` (Controller rebind record `92fafaac`, RT001 merge `72c404c2`); `revision_id` stays an opaque `Id` — no RT001 import.
 
 ## 1. Records (L2 §4)
 
