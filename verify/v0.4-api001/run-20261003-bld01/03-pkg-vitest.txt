@@ -1,0 +1,11 @@
+$ pnpm exec vitest run --project @ecf/contracts
+
+ RUN  v5.0.1 C:/Dev/Worktrees/runx-api001-b3
+
+
+ Test Files  6 passed (6)
+      Tests  198 passed (198)
+   Start at  01:57:57
+   Duration  942ms (import 59%, transform 29%, tests 11%, worker 2%)
+
+exit=0

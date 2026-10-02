@@ -1,0 +1,7 @@
+tested_sha (C): 1dbd05d4de1d751dec761c59ac00a9e8756b859e
+tree (C): 0fc9f3d47cfaea911c2c2bcdb48225df816160f4
+host: MINGW64_NT-10.0-26200 Nilar 3.6.10-710e5275.x86_64 2026-07-28 09:32 UTC x86_64 Msys
+node: v26.8.1
+pnpm: 10.15.1
+git: git version 2.55.0.windows.5
+operator: other:local-builder-01 (zcode CLI) as LOCAL_BUILDER, dispatch v0.4-API001-B3
