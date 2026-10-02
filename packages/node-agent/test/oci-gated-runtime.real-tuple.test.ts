@@ -498,8 +498,13 @@ describe.skipIf(!REAL)("NET001 REAL tuple (WSL Ubuntu root, docker+nft)", () => 
               const r = await baseExec(argv, opts);
               if (!tampered && argv[0] === "nsenter" && argv[4] === "nft" && argv[5] === "-f") {
                 holderPid = Number(argv[2]);
-                // delete the first proxy allow rule in the output chain
-                const list = await baseExec(["nsenter", "-t", String(holderPid), "-n", "nft", "-a", "-j", "list", "chain", "inet", "ecf_job", "output"]);
+                // delete the first proxy allow rule in the output chain.
+                // Plain `-a` output (NOT `-j`): the handle extraction regex
+                // below matches nft's text form `comment "…" # handle N`; with
+                // `-j` the handle is a JSON field and the regex never matches,
+                // so the tamper silently never happens and the oracle degrades
+                // to a plain admit (observed in B2 run: N9 failed resolved).
+                const list = await baseExec(["nsenter", "-t", String(holderPid), "-n", "nft", "-a", "list", "chain", "inet", "ecf_job", "output"]);
                 const handle = /comment "ecf:allow:egress-proxy"[^\n]*# handle (\d+)/.exec(list.stdout)?.[1];
                 if (handle !== undefined) {
                   await baseExec(["nsenter", "-t", String(holderPid), "-n", "nft", "delete", "rule", "inet", "ecf_job", "output", "handle", handle]);
