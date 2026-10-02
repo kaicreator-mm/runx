@@ -1,0 +1,130 @@
+schema: ai-dev/failure-matrix-v4
+task_id: CHK003
+draft_only: true
+
+invariants:
+  failure_before_install_commit:
+    target_root: unchanged
+    staging: removed_or_idempotently_removable
+    checkpoint_backing: untouched
+    outside_root: untouched
+    ready_transition_calls: 0
+    historical_fallback_calls: 0
+  pre_validation_failure:
+    extraction_calls: 0
+    extracted_member_writes: 0
+    install_calls: 0
+
+failures:
+  - id: CHK003-MISSING
+    trigger: pinned archive or manifest backing is absent
+    outcome: CHECKPOINT_MISSING
+    frozen_test: CHK003-N1
+    cleanup: staging_removed
+    sanitize: do not expose signed URL credential storage endpoint or foreign evidence
+
+  - id: CHK003-CORRUPT-BYTES
+    trigger: archive/manifest observed size or sha256 differs from CheckpointDescriptor
+    outcome: CHECKPOINT_CORRUPT
+    frozen_test: CHK003-N2
+    extraction_permitted: false
+    cleanup: staging_removed
+
+  - id: CHK003-WRONG-MEMBERSHIP
+    trigger: checkpoint/current identity tenant or Environment mismatch
+    outcome: CHECKPOINT_WRONG_MEMBERSHIP
+    frozen_test: CHK003-N3
+    fetch_required_before_rejection: false
+    extraction_permitted: false
+
+  - id: CHK003-INCOMPATIBLE
+    trigger: workspace version runtime revision platform or manifest identity mismatch
+    outcome: CHECKPOINT_INCOMPATIBLE
+    frozen_test: CHK003-N4
+    fetch_required_before_rejection: false
+    extraction_permitted: false
+
+  - id: CHK003-UNSAFE-PATH
+    trigger: absolute traversal noncanonical duplicate or link-ancestor archive member
+    outcome: UNSAFE_MEMBER
+    frozen_tests: [CHK003-N5, CHK003-N6]
+    extraction_permitted: false
+    required_proof: complete archive inventory validation before first extracted-tree write
+
+  - id: CHK003-UNSAFE-KIND
+    trigger: fifo socket device hardlink or any member kind outside directory regular symlink
+    outcome: UNSAFE_MEMBER
+    frozen_test: CHK003-N7
+    extraction_permitted: false
+    evidence: sanitized relative member only
+
+  - id: CHK003-QUOTA
+    trigger: entry file or total limits exceed effective allowed bound
+    outcome: QUOTA_EXCEEDED
+    frozen_test: CHK003-N8
+    effective_bound: min(runtime_limit, policy_limit, worker_limit)
+    missing_required_limit_source: fail_closed
+    extraction_permitted: false
+
+  - id: CHK003-EXTRACT-MISMATCH
+    trigger: extracted staged tree fails exact manifest re-verification
+    outcome: CHECKPOINT_CORRUPT
+    kernel: CHK003-K2
+    install_permitted: false
+    cleanup: staging_removed
+
+  - id: CHK003-STAGING-INTERRUPTED
+    trigger: filesystem or extraction operation fails before atomic install commit
+    outcome: STAGING_INTERRUPTED
+    frozen_test: CHK003-F1
+    required_proof:
+      - target snapshot before equals after
+      - outside sentinel before equals after
+      - checkpoint mutation calls equal zero
+      - staging removed
+
+  - id: CHK003-INSTALL-RENAME-FAILED
+    trigger: same-filesystem atomic rename fails
+    outcome: STAGING_INTERRUPTED
+    frozen_test: CHK003-F1
+    commit_reached: false
+    required_proof: target root unchanged and staging cleanup converges
+
+  - id: CHK003-CLEANUP-RETRY
+    trigger: cleanup invoked more than once after interrupted staging
+    outcome: STAGING_INTERRUPTED
+    frozen_test: CHK003-F2
+    requirement: cleanup is idempotent and target/checkpoint remain unchanged
+
+  - id: CHK003-POST-COMMIT-PARENT-CLEANUP
+    trigger: verified staged-root rename already succeeded but empty staging-parent removal needs retry
+    outcome: INSTALLED
+    kernel: CHK003-K4
+    rationale: rename is install commit point; post-commit hygiene cannot be reported as a failure because frozen K4 requires every failure to leave target unchanged
+
+operational_blockers:
+  - id: CHK003-BLOCK-STORAGE-TUPLE
+    trigger: required validation storage backing/transport is unavailable
+    dispatch_result: BLOCKED
+    rule: never convert tuple absence into domain PASS or OSS durability claim
+  - id: CHK003-BLOCK-SAME-FS
+    trigger: validator cannot provision staging and target on a proven same filesystem
+    dispatch_result: BLOCKED
+  - id: CHK003-BLOCK-RT003
+    trigger: exact merged RT003 revision lookup/identity facts are unavailable
+    dispatch_result: EXECUTION_PACK_INVALID
+  - id: CHK003-BLOCK-S3
+    trigger: live S3 holder or registry path cannot be bound without overlap
+    dispatch_result: EXECUTION_PACK_INVALID
+  - id: CHK003-BLOCK-DEPENDENCY
+    trigger: implementation requires package/lockfile edit or a new archive dependency
+    dispatch_result: TASK_PACK_DEFECT
+
+never_recover_by:
+  - selecting an older checkpoint
+  - repairing or rewriting corrupt checkpoint backing
+  - weakening a quota or ignoring a limit source
+  - extracting before full member validation
+  - following symlinks during validation or tree verification
+  - copying across filesystems in place of atomic rename
+  - setting Environment READY
