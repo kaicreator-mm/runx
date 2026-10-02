@@ -1,0 +1,31 @@
+=== wsl unit checkout identity (run-20261002-06) ===
+From /mnt/c/Dev/Worktrees/runx-prep
+ * branch            task/v0.4-RT002-dockerfile-build-adapter -> FETCH_HEAD
+Previous HEAD position was 95f2e95 fix(control-plane): RT002 review R2 repairs (dispatch v0.4-RT002-B3)
+HEAD is now at 852abe5 fix(control-plane): bump RT002 module version to 0.4.0-rt002-r3 (dispatch v0.4-RT002-B3)
+HEAD: 852abe5eefb29ed5587a9e9374e8e25ee046decb
+tree: 887ea78f9d7144e52947e30303a5543593edfbd6
+852abe5eefb29ed5587a9e9374e8e25ee046decb fix(control-plane): bump RT002 module version to 0.4.0-rt002-r3 (dispatch v0.4-RT002-B3)
+worktree diff vs HEAD:
+(end of status — empty means clean)
+=== host identity ===
+Linux Nilar 6.18.40.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Fri Jul 31 22:12:15 UTC 2026 x86_64 GNU/Linux
+node: /usr/local/bin/node v24.21.0
+pnpm: 10.15.1
+Filesystem     Type 1K-blocks     Used Available Use% Mounted on
+/dev/sdd       ext4  64954108 28405440  33176844  47% /
+=== pnpm install --frozen-lockfile ===
+Scope: all 12 workspace projects
+Lockfile is up to date, resolution step is skipped
+Already up to date
+
+╭ Warning ─────────────────────────────────────────────────────────────────────╮
+│                                                                              │
+│   Ignored build scripts: @alicloud/openapi-core.                             │
+│   Run "pnpm approve-builds" to pick which dependencies should be allowed     │
+│   to run scripts.                                                            │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+Done in 1.1s using pnpm v10.15.1
+install exit: 0
