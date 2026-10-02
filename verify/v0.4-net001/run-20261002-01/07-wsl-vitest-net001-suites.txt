@@ -1,0 +1,53 @@
+command: pnpm exec vitest run --project @ecf/node-agent --project @ecf/network
+host: WSL Ubuntu ext4 (6.18.40.1-microsoft-standard-WSL2)
+node: v24.21.0 (/usr/local/bin/node)
+pnpm: 10.15.1
+started: 2026-10-02T14:49:55Z
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90m/home/cc/runx-net001-val[39m
+
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/rate-limit.test.ts [2m([22m[2m13 tests[22m[2m)[22m[32m 23[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/fetch-wrapper.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 42[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/job-gate.test.ts [2m([22m[2m44 tests[22m[2m)[22m[32m 93[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/gate-runtime-holder-target.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 99[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/gate-watchdog.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 157[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/gate-runtime.test.ts [2m([22m[2m29 tests[22m[2m)[22m[32m 190[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/policy.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 70[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/namespace-target.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 22[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/gateway-config.test.ts [2m([22m[2m22 tests[22m[2m)[22m[32m 33[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/accountant.test.ts [2m([22m[2m13 tests[22m[2m)[22m[32m 39[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/gate-watchdog-holder-target.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 42[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/classifier.test.ts [2m([22m[2m20 tests[22m[2m)[22m[32m 31[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/oci-gated-runtime-runner.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 94[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/host-provision.test.ts [2m([22m[2m19 tests[22m[2m)[22m[32m 112[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/runner-gate.test.ts [2m([22m[2m10 tests[22m[2m)[22m[33m 308[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/oci-gated-runtime.test.ts [2m([22m[2m28 tests[22m[2m)[22m[32m 105[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/reaper.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 48[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/client.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 62[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/assignment-delivery-dedupe.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 103[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/logs.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 33[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/assignment-redelivery.regression.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 48[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/agent.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 61[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/accounting.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 47[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/runtime.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 1375[2mms[22m[39m
+   [32m✓[39m ProcessRuntime [2m(6)[22m
+     [33m[2m✓[22m[39m kills on timeout (SIGTERM → timedOut)[33m 1012[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/config.test.ts [2m([22m[2m13 tests[22m[2m)[22m[32m 34[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/runner.test.ts [2m([22m[2m11 tests[22m[2m)[22m[33m 1751[2mms[22m[39m
+   [32m✓[39m JobRunner failures [2m(6)[22m
+     [33m[2m✓[22m[39m timeout → Failed with message 'timeout'[33m 1021[2mms[22m[39m
+   [32m✓[39m JobRunner single concurrency (§14: one workflow per agent) [2m(2)[22m
+     [33m[2m✓[22m[39m abortCurrent kills the running job (reaper path) → Interrupted[33m 410[2mms[22m[39m
+ [2m[90m↓[39m[22m [30m[43m @ecf/node-agent [49m[39m test/oci-gated-runtime.real-tuple.test.ts [2m([22m[2m14 tests[22m[2m | [22m[33m14 skipped[39m[2m)[22m
+
+[2m Test Files [22m [1m[32m26 passed[39m[22m[2m | [22m[33m1 skipped[39m[90m (27)[39m
+[2m      Tests [22m [1m[32m352 passed[39m[22m[2m | [22m[33m14 skipped[39m[90m (366)[39m
+[2m   Start at [22m 22:49:57
+[2m   Duration [22m 4.66s[2m (import 39%, transform 32%, tests 27%, worker 1%)[22m
+
+[2m  Transform [22m [30m[46m @ecf/network [49m[39m [33mtransforming modules took 3.48s[39m[2m · 44% of tracked time, re-done on every run[22m
+[2m            [22m [2mpersist transforms across runs with [22m[33mfsModuleCache: true[39m
+[2m            [22m [2mlearn more: https://vitest.dev/guide/improving-performance#caching-between-reruns[22m
+
+exit_code: 0
+finished: 2026-10-02T14:50:01Z

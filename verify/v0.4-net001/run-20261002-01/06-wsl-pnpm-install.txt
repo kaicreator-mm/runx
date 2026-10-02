@@ -1,0 +1,20 @@
+command: pnpm install --frozen-lockfile
+host: WSL Ubuntu ext4 (6.18.40.1-microsoft-standard-WSL2)
+node: v24.21.0 (/usr/local/bin/node)
+pnpm: 10.15.1
+started: 2026-10-02T14:49:52Z
+Scope: all 12 workspace projects
+Lockfile is up to date, resolution step is skipped
+Already up to date
+
+╭ Warning ─────────────────────────────────────────────────────────────────────╮
+│                                                                              │
+│   Ignored build scripts: @alicloud/openapi-core.                             │
+│   Run "pnpm approve-builds" to pick which dependencies should be allowed     │
+│   to run scripts.                                                            │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+Done in 1.1s using pnpm v10.15.1
+exit_code: 0
+finished: 2026-10-02T14:49:53Z

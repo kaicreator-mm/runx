@@ -1,0 +1,8 @@
+1f2cdc34e0dc595d422294054feb0b8e61c48090e3e77ebb7acfd8f16b15d56d  verify/v0.4-net001/run-20261002-01/01-pnpm-install.txt
+5624a74b1d27d8eb106e702586061d372a02b5707d5ff5d9ca5b8f11791b3023  verify/v0.4-net001/run-20261002-01/02-network-typecheck.txt
+cee38a43a25fe4c3feaa61d19ec47d1a029e2a1fdb0bc2aaf8fc2d85600fe805  verify/v0.4-net001/run-20261002-01/03-node-agent-typecheck.txt
+b4be319cb0981a1ad682b96efbeffe0c782ef7259f480f31a79c10c2be4b1b0e  verify/v0.4-net001/run-20261002-01/04-workspace-typecheck.txt
+74f2f3a5fc89d17ae971740c9a106bb7602e7ebd6857749041b07308bc1c09af  verify/v0.4-net001/run-20261002-01/05-pnpm-test.txt
+b8c307acf1d437d572a8216f9e63ef17e5f1d185e6ec7260abad2f33ef00da76  verify/v0.4-net001/run-20261002-01/06-wsl-pnpm-install.txt
+0274d5c7aa00841d68d25b31ff124b2a9af9950fbfc3bab8fb0ef6fc4266ce13  verify/v0.4-net001/run-20261002-01/07-wsl-vitest-net001-suites.txt
+57958b2b45763614d4bfa02df4b41df13e0c912001c3150275dc77272f5911e3  verify/v0.4-net001/run-20261002-01/host.txt
