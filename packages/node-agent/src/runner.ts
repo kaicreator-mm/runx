@@ -11,7 +11,7 @@
  * credentials are filtered, and ProcessRuntime only inherits a safe allowlist.
  */
 import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   EcfError,
@@ -97,6 +97,31 @@ export function sanitizeJobEnv(env: Record<string, string>): Record<string, stri
     out[k] = v;
   }
   return out;
+}
+
+/**
+ * NET001 R1-AC5 pure admission step. It runs before the revision-backed lane
+ * performs ANY filesystem call, so lexical escapes cannot create, delete, or
+ * probe attacker-selected host paths. Backslashes are normalized to `/` first
+ * so mixed-separator traversal has the same meaning on every host.
+ */
+export function normalizeRevisionBackedWorkdir(input: string | null | undefined): string | null {
+  if (input === null || input === undefined || input === "") return null;
+  const slash = input.replace(/\\/g, "/").replace(/\/+$/, "");
+  if (slash === "") return null;
+  if (slash.startsWith("/") || /^[A-Za-z]:/.test(slash)) {
+    throw new EcfError("validation", `REFUSED_GATED_OCI_WORKDIR_ESCAPE: workdir must be relative to /workspace: ${input}`);
+  }
+  const raw = slash.split("/");
+  if (raw.some((seg) => seg === "" || seg === "..")) {
+    throw new EcfError("validation", `REFUSED_GATED_OCI_WORKDIR_ESCAPE: workdir traverses outside /workspace: ${input}`);
+  }
+  const normalized = path.posix.normalize(slash);
+  if (normalized === ".") return null;
+  if (normalized.startsWith("../") || normalized === ".." || normalized.startsWith("/")) {
+    throw new EcfError("validation", `REFUSED_GATED_OCI_WORKDIR_ESCAPE: workdir traverses outside /workspace: ${input}`);
+  }
+  return normalized;
 }
 
 interface QueueItem {
@@ -482,6 +507,12 @@ export class JobRunner implements JobExecutor {
         throw new EcfError("validation", `REFUSED_GATED_OCI_CAPABILITY_UNSUPPORTED: ${support.reason}`);
       }
 
+      // R1-AC5: PURE lexical validation/normalization happens before the first
+      // filesystem call in this lane. Only after that do read-only symlink
+      // ancestor checks run; no mutation is allowed until both checks pass.
+      const relWorkdir = normalizeRevisionBackedWorkdir(spec.execution.workdir ?? null);
+      await assertRevisionBackedWorkdirConfined(scratch, relWorkdir);
+
       // 2. scratch + storage source fetch (same helpers as the legacy path).
       await mkdir(scratch, { recursive: true });
       if (spec.storage?.source_ref) {
@@ -526,10 +557,9 @@ export class JobRunner implements JobExecutor {
         ECF_ARTIFACT_PREFIX: artifact_prefix,
         ECF_ARTIFACT_DIR: `/workspace/${ARTIFACT_DIR}`,
       });
-      // The workdir is a safe relative path under /workspace (the argv
-      // builder refuses escapes); the host twin must exist for the bind.
-      const relWorkdir = spec.execution.workdir ?? null;
-      await mkdir(relWorkdir ? path.join(scratch, relWorkdir) : scratch, { recursive: true });
+      // relWorkdir is already normalized and symlink-ancestor checked before
+      // the first scratch mutation; now the host twin may be created safely.
+      await mkdir(relWorkdir ? path.join(scratch, ...relWorkdir.split("/")) : scratch, { recursive: true });
       const timeoutSeconds = this.resolveTimeout(spec.execution.timeout_seconds);
       this.currentAbort = new AbortController();
       this.accountant?.startPeriodic(
@@ -720,6 +750,37 @@ export class JobRunner implements JobExecutor {
 
 function withTrailingSlash(prefix: string): string {
   return prefix === "" || prefix.endsWith("/") ? prefix : `${prefix}/`;
+}
+
+/**
+ * R1-AC5 read-only symlink-ancestor proof. This is called only AFTER pure
+ * lexical normalization and BEFORE the first mkdir/write. Missing paths are
+ * safe to create; an existing symlink anywhere from scratch through the
+ * requested workdir is a typed refusal and is never followed.
+ */
+async function assertRevisionBackedWorkdirConfined(scratch: string, relWorkdir: string | null): Promise<void> {
+  if (relWorkdir === null) return;
+  let cursor = scratch;
+  const candidates = [scratch];
+  for (const segment of relWorkdir.split("/")) {
+    cursor = path.join(cursor, segment);
+    candidates.push(cursor);
+  }
+  for (const candidate of candidates) {
+    try {
+      const stat = await lstat(candidate);
+      if (stat.isSymbolicLink()) {
+        throw new EcfError(
+          "validation",
+          `REFUSED_GATED_OCI_WORKDIR_SYMLINK: existing workdir ancestor is a symlink: ${candidate}`,
+        );
+      }
+    } catch (err) {
+      if (err instanceof EcfError) throw err;
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw err;
+    }
+  }
 }
 
 /**
