@@ -1,0 +1,6 @@
+a49cdab738572f0622cb46ab2d024ef8eb4fbfb67dc7a631a4f8f8e3afeee937  verify/v0.4-alloc001/run-20261002-ctl1601/01-pnpm-install.txt
+a2c360496c2d51235aa95438dfc1d0e8d3942010d4346a7067eb31afc2b7ec5c  verify/v0.4-alloc001/run-20261002-ctl1601/02-pkg-typecheck.txt
+0cc95e73c008eb1ecf45ed127fec303437c3ca5fb2a593f00a22c3c7bbb26229  verify/v0.4-alloc001/run-20261002-ctl1601/03-pkg-vitest.txt
+ce2aeae018d95aa9217a07cfbc8e8c83b59920f9f634b7a1b7ba4841cd0c7d20  verify/v0.4-alloc001/run-20261002-ctl1601/04-workspace-typecheck.txt
+5a405f9cef267ae4d047e6eb79c5ffe62b7b82a4cf2f1667d9ca58ebb19ae45a  verify/v0.4-alloc001/run-20261002-ctl1601/05-pnpm-test.txt
+ac67f096b0d87196a612fe58275b5b73ff4b8656e41eb4f3b9eb94fde9abda75  verify/v0.4-alloc001/run-20261002-ctl1601/host.txt
