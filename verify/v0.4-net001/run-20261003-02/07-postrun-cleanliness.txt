@@ -1,0 +1,31 @@
+== owned containers (label ecf.net001.job-id) ==
+(end)
+== all ecf-named containers ==
+5b8a3e194f83 ecf-wp-woodpecker-server-1
+7a0675973a20 ecf-wp-gitea-1
+== host links matching ecf* ==
+(none)
+== nft list tables ==
+table ip filter
+table ip nat
+table ip6 filter
+table ip6 nat
+table ip raw
+(end)
+== named netns ==
+(end)
+== fixture address 10.220.53.1 on lo (expect absent) ==
+(absent)
+== port 53 listeners ==
+udp   UNCONN 0      0          127.0.0.54:53         0.0.0.0:*    users:(("systemd-resolve",pid=240193,fd=19))
+udp   UNCONN 0      0       127.0.0.53%lo:53         0.0.0.0:*    users:(("systemd-resolve",pid=240193,fd=17))
+udp   UNCONN 0      0      10.255.255.254:53         0.0.0.0:*                                                
+tcp   LISTEN 0      4096    127.0.0.53%lo:53         0.0.0.0:*    users:(("systemd-resolve",pid=240193,fd=18))
+tcp   LISTEN 0      4096       127.0.0.54:53         0.0.0.0:*    users:(("systemd-resolve",pid=240193,fd=20))
+tcp   LISTEN 0      1000   10.255.255.254:53         0.0.0.0:*                                                
+== systemd-resolved ==
+active
+== stray workload processes (sleep 28x / sleep 30 in holder) ==
+(none)
+== repo status (expect only nothing / clean) ==
+(end)
