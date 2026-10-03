@@ -219,7 +219,7 @@ function parseInput(input: CheckpointRestoreInput): {
   ] as const;
   const record = exactObject(input, "checkpoint restore input", allowed);
   assertExactKeys(record, "checkpoint restore input", allowed);
-  const request = CheckpointRestoreRequestSchema.parse({
+  const parsedRequest = CheckpointRestoreRequestSchema.safeParse({
     tenant: record.tenant,
     env_id: record.env_id,
     current_ref: record.current_ref,
@@ -228,11 +228,22 @@ function parseInput(input: CheckpointRestoreInput): {
     runtime_platform: record.runtime_platform,
     runtime_manifest_digest: record.runtime_manifest_digest,
   });
+  if (!parsedRequest.success) {
+    throw new RestoreFault("CHECKPOINT_INCOMPATIBLE", "checkpoint restore request is invalid or incompatible");
+  }
+  const parsedDescriptor = CheckpointDescriptorSchema.safeParse(record.descriptor);
+  if (!parsedDescriptor.success) {
+    throw new RestoreFault("CHECKPOINT_CORRUPT", "checkpoint descriptor is invalid");
+  }
+  const parsedRuntimeLimits = WorkspaceManifestLimitsSchema.safeParse(record.runtimeLimits);
+  if (!parsedRuntimeLimits.success) {
+    throw new RestoreFault("QUOTA_EXCEEDED", "runtime restore limit authority is missing or invalid");
+  }
   return {
-    request,
-    descriptor: CheckpointDescriptorSchema.parse(record.descriptor),
+    request: parsedRequest.data,
+    descriptor: parsedDescriptor.data,
     targetRoot: canonicalAbsoluteRoot(record.targetRoot, "targetRoot"),
-    runtimeLimits: WorkspaceManifestLimitsSchema.parse(record.runtimeLimits),
+    runtimeLimits: parsedRuntimeLimits.data,
   };
 }
 
