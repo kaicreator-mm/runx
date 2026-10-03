@@ -1,0 +1,16 @@
+Pinned execution-pack manifest schema: PASS
+Bound pack directory unchanged: PASS
+Ancestor identity: ENV001@2e2720caeb6832b0292382dbb2b94709490afd0c: PASS
+Ancestor identity: CHK001@855850e13cabdb495f1c6a4413bc6c6698ceb2d0: PASS
+Ancestor identity: RT003@23b62f2db216286a2d49c68a1c6ab8e5da50d4ee: PASS
+Ancestor identity: ALLOC001@9696f8353dc21ee6a93fa17ffcb9838e78893358: PASS
+Frozen content unchanged: b418ca97edda627557426fefdc7db75162f69424:docs/implementation/v0.4/task-packs/WAVE1-R1.md: PASS
+Frozen content unchanged: 935a57334ec3781323537b7ad16432fb50d64a5a:docs/PRD-v0.4-DRAFT.md: PASS
+Frozen content unchanged: dcfc61b41d4c36f98926cf589b6fa0e47d9ad127:docs/implementation/v0.4/PRODUCT-FREEZE-v0.4.md: PASS
+Frozen content unchanged: b099c8515af0b41c0dd4efc9d0efdf487865a017:docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md: PASS
+Code write-set: PASS (two Store files plus dispatch AC3 test file)
+108	0	packages/control-plane/src/store/schema.ts
+1035	0	packages/control-plane/src/store/sqlite.ts
+Mapped anchors checked in branch-start source and retained unchanged at code C: runtime_consumer_references table before Woodpecker; RT003 index tail; TABLES after runtime_consumer_references; RT003 contracts import; persistence-port comment; Store listConsumerReferences tail; constructor lock/SCHEMA_SQL; Implementation region; final RT003 method block.
+No material remote branch drift at admission: task=876257dced1c3b7caafeda98dadd4254e256289c; integration=23b62f2db216286a2d49c68a1c6ab8e5da50d4ee.
+Reporting schema note: build-continues is not in pinned next_state enum. Human dispatch routing and dispatch_next_state retain build-continues; schema-valid next_state is implementing.
