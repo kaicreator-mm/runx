@@ -1,0 +1,27 @@
+# DRAFT-ONLY HEADER — analysis dispatch v0.4-ENV002-P2.
+# Controller must bind RT003 merge identity, exact integration SHA/tree and all
+# 23b62f2db216286a2d49c68a1c6ab8e5da50d4ee tokens before any Builder dispatch. This prep branch is
+# advisory analysis output, not the ENV002 task branch and not implementation authority.
+schema: ai-dev/execution-pack-v4
+pack_id: v0.4-ENV002-23b62f2d-E1
+task_id: ENV002
+repository: kaicreator-mm/runx
+version: v0.4.0
+parent_issue: "#122"
+readiness: BOUND_DEPENDENCIES_COMPLETE # RT003@23b62f2d merged
+pack_state_at_generation: PACK_CURRENT
+
+base_sha: "23b62f2db216286a2d49c68a1c6ab8e5da50d4ee"
+base_tree: f4abc27603ddcd53be87fa390b9b7fc1bf87cb69
+integration_target: version/v0.4.0
+branch: task/v0.4-ENV002-environment-lifecycle
+branch_start_rule: >-
+  Task branch cut by the Controller at base_sha (RT003 merge 23b62f2d) carrying this docs-only pack
+  commit and Controller baseline evidence. Build order: (1) local S1 builder applies store/schema.ts +
+  store/sqlite.ts additions from IMPLEMENTATION_MAP (zero deleted lines; parent = branch start);
+  (2) Web Builder writes new service/test/L3 files on top; (3) local validator runs gates.
+binding_decisions:
+  - RT003 merged at 23b62f2d; ENV001/CHK001/ALLOC001 completion identities are ancestors; ENV002 is the current S1 holder (remaining order ENV002 -> CHK002).
+  - RT003 introduced no schema-version mechanism (no user_version in control-plane src at 23b62f2d); the mapped PRAGMA user_version authority stands.
+  - Zero-deletion check for store/schema.ts and store/sqlite.ts is against the branch start SHA.
+  - Optional delegated RT003 Docker/registry smoke is NOT requested for ENV002; its absence is a non-claim.
