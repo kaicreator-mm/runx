@@ -1,0 +1,7 @@
+tested_sha (C): f67470f744be7cb6570a84b3be75cc824a6715f2
+tree (C): 9c186a54418cd81c687e14e01e6d72a47dabfae6
+host: MINGW64_NT-10.0-26200 Nilar 3.6.10-710e5275.x86_64 2026-07-28 09:32 UTC x86_64 Msys
+node: v26.8.1
+pnpm: 10.15.1
+git: git version 2.55.0.windows.5
+operator: claude-code:runx-v04-controller (mechanical gates, no source edits)
