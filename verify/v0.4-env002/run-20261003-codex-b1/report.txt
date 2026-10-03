@@ -1,0 +1,41 @@
+ENV002 B1 local S1 builder result: PASS (AC1-AC5 only)
+operator_id=codex:runx-local-builder
+operator_kind=codex
+dispatch_id=v0.4-ENV002-B1
+tested_sha=be5bd93b47867606e3fb1f6d8fa689bf3e335464
+tested_tree=379d70d8017e14ee3a65cf0151fa7027dc416fac
+code_parent=876257dced1c3b7caafeda98dadd4254e256289c
+execution_pack=60119155b207f91a238a7da3dadaf85027def81b:docs/implementation/v0.4/execution-packs/ENV002/23b62f2d/
+task_branch=task/v0.4-ENV002-environment-lifecycle
+
+Acceptance:
+AC1: mapped additive schema/Store surface; schema.ts +108/-0; sqlite.ts +1035/-0 vs code_parent. See store-numstat.txt and authority-checks.txt.
+AC2: 8 ENV002 mutation entrypoints use environmentImmediate -> existing immediate -> BEGIN IMMEDIATE; currentness checks and mutations share one transaction. prepareCompatibleSchema uses its own BEGIN IMMEDIATE migration. No external allocator/provider callback API.
+AC3: 43 direct Store/file-backed tests, with all Store DC cases and K1-K6 covered. All 6 operation kinds reopen in ADMITTED/RUNNING phases; migration preserves legacy rows; newer schema refuses; failed DDL rolls back. See coverage.txt.
+AC4: only store/schema.ts, store/sqlite.ts and test/environment-store.test.ts changed in C. No environments.ts, environments/**, L3, lifecycle tests, contracts, allocator, gateway, index or manifests changed.
+AC5: clean WSL Linux checkout of C, Node v24.21.0, pnpm 10.15.1, uid=0. RUNX_ENV002_FILE_SQLITE=1 and RUNX_ENV002_WSL_ROOT=1. No source changes after gates. Evidence-only E follows C.
+
+Five required gates (all exit 0):
+pnpm install --frozen-lockfile: PASS
+pnpm --filter @ecf/control-plane typecheck: PASS
+pnpm exec vitest run --project @ecf/control-plane: PASS; 282 passed / 8 skipped, above 237 passed / 10 skipped binding baseline.
+pnpm typecheck: PASS
+pnpm test: PASS; 1377 passed / 23 skipped, above 1331 passed / 26 skipped binding baseline.
+The Linux tuple executes additional existing platform-specific tests; all 43 ENV002 tests ran (none skipped).
+
+Environment qualification:
+UID 0 with CAP_DAC_OVERRIDE/CAP_DAC_READ_SEARCH removed, retaining root identity and ordinary POSIX file permissions. The existing D003 readonly test expects chmod(0444) to cause SQLite READONLY and fails under unrestricted root.
+Fresh private TMPDIR owned by this run avoids stale fixed-name runner fixtures owned by another host user. No test assertions, skip conditions, source files or test entrypoints were changed to resolve these host issues.
+diagnostic-01/02 logs preserve prior unsuccessful executor attempts on the same C; they are not final PASS evidence. Final raw logs are 01-* through 05-*.
+
+Evidence binding:
+host.txt binds actual tested SHA/tree. E may add only verify/v0.4-env002/**. SHA256SUMS uses repository-relative paths and hashes staged/committed Git blob bytes, not Windows CRLF checkout bytes; the checksum file excludes itself.
+gate-driver.txt reproduces final executor settings and canonical commands. coverage.txt maps every bound REVIEW_CHECKLIST item and each K/P/N/F/DC oracle to code/test or explicit next-step scope. store-methods.txt contains all 13 exact Store signatures.
+
+Next route: build-continues (Web step 2).
+Pinned agent-event-v2 next_state enum has no build-continues. The schema-valid IMPLEMENTATION_READY uses next_state=implementing and dispatch_next_state=build-continues; human routing retains the Controller's value. This does not create or supersede a dispatch.
+
+NOT PROVEN / NOT CLAIMED:
+No Independent Review or independent Validator PASS. No Task-level final completion, version Release PASS, cloud/provider behavior, registry durability, image/bootstrap, hard network enforcement, production Woodpecker, codec, runtime fencing or Release/Resume orchestration.
+Web EnvironmentService, service AllocationManager re-entry/call-counter tests, service authorization/purge-eligibility assertions, L3 and lifecycle tests remain explicitly assigned to step 2 by AC4. Optional delegated RT003 Docker/registry smoke was not requested and did not run.
+No PR, merge, dispatch/base rebind or Issue body edit.

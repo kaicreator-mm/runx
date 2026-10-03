@@ -1,0 +1,5 @@
+pnpm install --frozen-lockfile	exit_code=0
+pnpm --filter @ecf/control-plane typecheck	exit_code=0
+pnpm exec vitest run --project @ecf/control-plane	exit_code=0
+pnpm typecheck	exit_code=0
+pnpm test	exit_code=0
