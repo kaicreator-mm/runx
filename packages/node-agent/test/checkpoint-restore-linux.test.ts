@@ -1,0 +1,152 @@
+import { createHash } from "node:crypto";
+import { lstat, mkdtemp, readFile, readlink, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { createCheckpointRestorer, type CheckpointRestoreInput } from "../src/checkpoint-restore.ts";
+
+const runRealLinux = process.platform === "linux" && process.env.RUNX_CHK003_REAL_LINUX === "1";
+const suite = runRealLinux ? describe : describe.skip;
+const DIGEST = `sha256:${"b".repeat(64)}`;
+const LIMITS = { max_entries: 100, max_file_bytes: 1024 * 1024, max_total_file_bytes: 4 * 1024 * 1024 };
+
+function sha(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+function field(block: Buffer, offset: number, length: number, value: string): void {
+  block.fill(0, offset, offset + length);
+  block.write(value, offset, Math.min(length, Buffer.byteLength(value)), "utf8");
+}
+
+function octal(block: Buffer, offset: number, length: number, value: number): void {
+  field(block, offset, length, `${value.toString(8).padStart(length - 1, "0").slice(-(length - 1))}\0`);
+}
+
+function archive(entries: Array<{ path: string; kind: "directory" | "file" | "symlink"; mode?: number; bytes?: Uint8Array; target?: string }>): Uint8Array {
+  const chunks: Buffer[] = [];
+  for (const entry of entries) {
+    const bytes = Buffer.from(entry.bytes ?? []);
+    const header = Buffer.alloc(512);
+    field(header, 0, 100, entry.path + (entry.kind === "directory" ? "/" : ""));
+    octal(header, 100, 8, entry.mode ?? (entry.kind === "directory" ? 0o755 : 0o644));
+    octal(header, 108, 8, 0);
+    octal(header, 116, 8, 0);
+    octal(header, 124, 12, entry.kind === "file" ? bytes.length : 0);
+    octal(header, 136, 12, 0);
+    header.fill(0x20, 148, 156);
+    header[156] = entry.kind === "file" ? 0x30 : entry.kind === "directory" ? 0x35 : 0x32;
+    if (entry.target) field(header, 157, 100, entry.target);
+    field(header, 257, 6, "ustar");
+    field(header, 263, 2, "00");
+    let checksum = 0;
+    for (const byte of header) checksum += byte;
+    header.write(checksum.toString(8).padStart(6, "0"), 148, 6, "ascii");
+    header[154] = 0;
+    header[155] = 0x20;
+    chunks.push(header, bytes);
+    const padding = (512 - (bytes.length % 512)) % 512;
+    if (padding) chunks.push(Buffer.alloc(padding));
+  }
+  chunks.push(Buffer.alloc(1024));
+  return Buffer.concat(chunks);
+}
+
+suite("CHK003 real Linux tuple", () => {
+  it("CHK003-P1 / CHK003-P2 restores bytes mode directories symlink and leaves outside sentinel untouched", async () => {
+    const parent = await mkdtemp(path.join(os.tmpdir(), "runx-chk003-linux-"));
+    try {
+      const fileBytes = Buffer.from([0, 255, 13, 10, 1, 2, 3]);
+      const tarBytes = archive([
+        { path: "bin", kind: "directory", mode: 0o755 },
+        { path: "bin/tool", kind: "file", mode: 0o755, bytes: fileBytes },
+        { path: "current", kind: "symlink", target: "bin/tool" },
+      ]);
+      const manifest = {
+        contract_version: "0.4.0-workspace-r1",
+        root: "/workspace",
+        entries: [
+          { kind: "directory", path: "bin", mode: 0o755 },
+          { kind: "file", path: "bin/tool", mode: 0o755, size_bytes: fileBytes.length, sha256: sha(fileBytes) },
+          { kind: "symlink", path: "current", target: "bin/tool" },
+        ],
+      };
+      const manifestBytes = Buffer.from(JSON.stringify(manifest));
+      const descriptor = {
+        contract_version: "0.4.0-chk001-r1",
+        checkpoint_id: "checkpoint-linux",
+        tenant: "tenant-a",
+        env_id: "env-linux",
+        checkpoint_revision: 7,
+        workspace_contract_version: "0.4.0-workspace-r1",
+        runtime: { revision_id: "runtime-linux", platform: "linux/amd64", manifest_digest: DIGEST },
+        archive: { sha256: sha(tarBytes), size_bytes: tarBytes.byteLength, object_ref: { storage_key: "archive", version_id: null } },
+        manifest: { sha256: sha(manifestBytes), size_bytes: manifestBytes.byteLength, entry_count: 3, object_ref: { storage_key: "manifest", version_id: null } },
+        produced_by: { op_id: "op-linux", owner_id: "owner-linux", generation: 1, state_version: 0 },
+        committed_at: "2026-10-03T00:00:00Z",
+      };
+      const revision = {
+        contract_version: "0.4.0-rt001-r1",
+        revision_id: "runtime-linux",
+        tenant: "tenant-a",
+        visibility: "tenant",
+        source_kind: "prebuilt",
+        source_id: null,
+        build_id: null,
+        prebuilt_index: "example.invalid/runx/runtime:linux",
+        platform: "linux/amd64",
+        repository: "example.invalid/runx/runtime",
+        manifest_digest: DIGEST,
+        manifest_media_type: "application/vnd.oci.image.manifest.v1+json",
+        config_image_id: null,
+        requirements: { kernel_min: null, libc: null },
+        provenance_ref: null,
+        evidence_ref: null,
+        created_at: "2026-10-03T00:00:00Z",
+        state: "READY",
+        publication: { complete: true, platform_verified: true, verified_at: "2026-10-03T00:00:00Z" },
+        build_token: "build-token",
+        input_fingerprint: "input-fingerprint",
+        error: null,
+      };
+      const objects = new Map<string, Uint8Array>([["archive", tarBytes], ["manifest", manifestBytes]]);
+      const sentinel = path.join(parent, "outside-sentinel");
+      await writeFile(sentinel, "untouched");
+      const targetRoot = path.join(parent, "workspace");
+      const restorer = createCheckpointRestorer({
+        storage: {
+          getBytes: async (key) => objects.get(key),
+          head: async (key) => {
+            const bytes = objects.get(key);
+            return bytes === undefined ? undefined : { size_bytes: bytes.byteLength };
+          },
+        },
+        resolveRuntimeRevision: async () => revision as never,
+        limits: { policy: LIMITS, worker: LIMITS },
+        stagingParent: parent,
+      });
+      const input = {
+        tenant: "tenant-a",
+        env_id: "env-linux",
+        current_ref: { checkpoint_id: "checkpoint-linux", checkpoint_revision: 7 },
+        workspace_contract_version: "0.4.0-workspace-r1",
+        runtime_revision_id: "runtime-linux",
+        runtime_platform: "linux/amd64",
+        runtime_manifest_digest: DIGEST,
+        descriptor,
+        targetRoot,
+        runtimeLimits: LIMITS,
+      } as CheckpointRestoreInput;
+      const beforeSentinel = sha(await readFile(sentinel));
+      const outcome = await restorer.restore(input);
+      expect(outcome.status).toBe("INSTALLED");
+      expect(await readFile(path.join(targetRoot, "bin/tool"))).toEqual(fileBytes);
+      expect((await lstat(path.join(targetRoot, "bin/tool"))).mode & 0o777).toBe(0o755);
+      expect(await readlink(path.join(targetRoot, "current"))).toBe("bin/tool");
+      expect(sha(await readFile(sentinel))).toBe(beforeSentinel);
+      expect(await readFile(objects.has("archive") ? sentinel : "never")).toEqual(Buffer.from("untouched"));
+    } finally {
+      await rm(parent, { recursive: true, force: true });
+    }
+  });
+});

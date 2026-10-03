@@ -1,0 +1,810 @@
+import { createHash } from "node:crypto";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  open,
+  readFile,
+  readdir,
+  readlink,
+  realpath,
+  rename,
+  rm,
+  stat,
+  symlink,
+} from "node:fs/promises";
+import path from "node:path";
+import { TextDecoder } from "node:util";
+import {
+  CheckpointDescriptorSchema,
+  CheckpointRestoreRequestSchema,
+  RuntimeRevisionRecordSchema,
+  WorkspaceManifestLimitsSchema,
+  canInstallStagedRestore,
+  checkCheckpointRestoreCompatibility,
+  validateWorkspaceManifest,
+  type CheckpointDescriptor,
+  type CheckpointRestoreCompatibility,
+  type CheckpointRestoreRequest,
+  type RuntimeRevisionRecord,
+  type ValidatedWorkspaceManifest,
+  type WorkspaceManifestEntry,
+  type WorkspaceManifestLimits,
+} from "@ecf/contracts";
+
+const TAR_BLOCK = 512;
+
+export type CheckpointRestoreStatus =
+  | "INSTALLED"
+  | "CHECKPOINT_MISSING"
+  | "CHECKPOINT_CORRUPT"
+  | "CHECKPOINT_WRONG_MEMBERSHIP"
+  | "CHECKPOINT_INCOMPATIBLE"
+  | "UNSAFE_MEMBER"
+  | "QUOTA_EXCEEDED"
+  | "STAGING_INTERRUPTED";
+
+const OUTCOME_STATUSES = new Set<CheckpointRestoreStatus>([
+  "INSTALLED",
+  "CHECKPOINT_MISSING",
+  "CHECKPOINT_CORRUPT",
+  "CHECKPOINT_WRONG_MEMBERSHIP",
+  "CHECKPOINT_INCOMPATIBLE",
+  "UNSAFE_MEMBER",
+  "QUOTA_EXCEEDED",
+  "STAGING_INTERRUPTED",
+]);
+
+export type CheckpointRestoreOutcome =
+  | { status: "INSTALLED"; checkpoint_id: string; target_root: string }
+  | {
+      status: Exclude<CheckpointRestoreStatus, "INSTALLED">;
+      reason: string;
+      member?: string;
+    };
+
+export interface CheckpointRestoreReadPort {
+  getBytes(key: string): Promise<Uint8Array | undefined>;
+  head(key: string): Promise<{ size_bytes: number } | undefined>;
+}
+
+export interface CheckpointRestoreLimitAuthority {
+  policy: WorkspaceManifestLimits;
+  worker: WorkspaceManifestLimits;
+}
+
+export interface CheckpointRestoreDeps {
+  storage: CheckpointRestoreReadPort;
+  resolveRuntimeRevision: (
+    revisionId: string,
+  ) => RuntimeRevisionRecord | undefined | Promise<RuntimeRevisionRecord | undefined>;
+  limits: CheckpointRestoreLimitAuthority;
+  stagingParent: string;
+}
+
+export type CheckpointRestoreInput = CheckpointRestoreRequest & {
+  descriptor: CheckpointDescriptor;
+  targetRoot: string;
+  runtimeLimits: WorkspaceManifestLimits;
+};
+
+export interface CheckpointRestorer {
+  restore(input: CheckpointRestoreInput): Promise<CheckpointRestoreOutcome>;
+}
+
+type InventoryEntry =
+  | { kind: "directory"; path: string; mode: number }
+  | { kind: "file"; path: string; mode: number; bytes: Uint8Array; size_bytes: number; sha256: string }
+  | { kind: "symlink"; path: string; target: string };
+
+declare const validatedArchiveInventoryBrand: unique symbol;
+export type ValidatedArchiveInventory = {
+  readonly entry_count: number;
+  readonly [validatedArchiveInventoryBrand]: true;
+};
+
+declare const validatedStagedRestoreBrand: unique symbol;
+export type ValidatedStagedRestore = {
+  readonly staging_root: string;
+  readonly [validatedStagedRestoreBrand]: true;
+};
+
+interface InventoryPrivate {
+  entries: readonly InventoryEntry[];
+  manifest: ValidatedWorkspaceManifest;
+}
+
+interface StagedPrivate {
+  stagingRoot: string;
+  targetRoot: string;
+  validation: {
+    complete: true;
+    safe_layout: true;
+    manifest_rechecked: true;
+    same_filesystem_install: true;
+  };
+}
+
+const inventoryPrivate = new WeakMap<object, InventoryPrivate>();
+const stagedPrivate = new WeakMap<object, StagedPrivate>();
+
+class RestoreFault extends Error {
+  readonly status: Exclude<CheckpointRestoreStatus, "INSTALLED">;
+  readonly member: string | undefined;
+
+  constructor(status: Exclude<CheckpointRestoreStatus, "INSTALLED">, message: string, member?: string) {
+    super(message);
+    this.status = status;
+    this.member = member;
+  }
+}
+
+function exactObject(value: unknown, name: string, allowed: readonly string[]): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new TypeError(`${name} must be an object`);
+  }
+  const record = value as Record<string, unknown>;
+  const allowedSet = new Set(allowed);
+  for (const key of Object.keys(record)) {
+    if (!allowedSet.has(key)) throw new TypeError(`${name} contains unsupported key ${key}`);
+  }
+  return record;
+}
+
+function assertExactKeys(record: Record<string, unknown>, name: string, required: readonly string[]): void {
+  for (const key of required) {
+    if (!Object.prototype.hasOwnProperty.call(record, key)) throw new TypeError(`${name}.${key} is required`);
+  }
+}
+
+function strictReadPort(value: unknown): CheckpointRestoreReadPort {
+  const record = exactObject(value, "storage", ["getBytes", "head"]);
+  assertExactKeys(record, "storage", ["getBytes", "head"]);
+  if (typeof record.getBytes !== "function" || typeof record.head !== "function") {
+    throw new TypeError("storage must expose only getBytes/head functions");
+  }
+  return value as CheckpointRestoreReadPort;
+}
+
+function canonicalAbsoluteRoot(value: unknown, name: string): string {
+  if (typeof value !== "string" || value.length === 0 || !path.isAbsolute(value)) {
+    throw new TypeError(`${name} must be an absolute path`);
+  }
+  const normalized = path.normalize(value);
+  if (normalized !== value || normalized === path.parse(normalized).root) {
+    throw new TypeError(`${name} must be canonical and must not be a filesystem root`);
+  }
+  return normalized;
+}
+
+function parseDeps(value: CheckpointRestoreDeps): {
+  storage: CheckpointRestoreReadPort;
+  resolveRuntimeRevision: CheckpointRestoreDeps["resolveRuntimeRevision"];
+  limits: CheckpointRestoreLimitAuthority;
+  stagingParent: string;
+} {
+  const record = exactObject(value, "checkpoint restore deps", ["storage", "resolveRuntimeRevision", "limits", "stagingParent"]);
+  assertExactKeys(record, "checkpoint restore deps", ["storage", "resolveRuntimeRevision", "limits", "stagingParent"]);
+  if (typeof record.resolveRuntimeRevision !== "function") throw new TypeError("resolveRuntimeRevision must be a function");
+  const limitRecord = exactObject(record.limits, "restore limits", ["policy", "worker"]);
+  assertExactKeys(limitRecord, "restore limits", ["policy", "worker"]);
+  const policy = WorkspaceManifestLimitsSchema.parse(limitRecord.policy);
+  const worker = WorkspaceManifestLimitsSchema.parse(limitRecord.worker);
+  return {
+    storage: strictReadPort(record.storage),
+    resolveRuntimeRevision: record.resolveRuntimeRevision as CheckpointRestoreDeps["resolveRuntimeRevision"],
+    limits: { policy, worker },
+    stagingParent: canonicalAbsoluteRoot(record.stagingParent, "stagingParent"),
+  };
+}
+
+function parseInput(input: CheckpointRestoreInput): {
+  request: CheckpointRestoreRequest;
+  descriptor: CheckpointDescriptor;
+  targetRoot: string;
+  runtimeLimits: WorkspaceManifestLimits;
+} {
+  const allowed = [
+    "tenant",
+    "env_id",
+    "current_ref",
+    "workspace_contract_version",
+    "runtime_revision_id",
+    "runtime_platform",
+    "runtime_manifest_digest",
+    "descriptor",
+    "targetRoot",
+    "runtimeLimits",
+  ] as const;
+  const record = exactObject(input, "checkpoint restore input", allowed);
+  assertExactKeys(record, "checkpoint restore input", allowed);
+  const request = CheckpointRestoreRequestSchema.parse({
+    tenant: record.tenant,
+    env_id: record.env_id,
+    current_ref: record.current_ref,
+    workspace_contract_version: record.workspace_contract_version,
+    runtime_revision_id: record.runtime_revision_id,
+    runtime_platform: record.runtime_platform,
+    runtime_manifest_digest: record.runtime_manifest_digest,
+  });
+  return {
+    request,
+    descriptor: CheckpointDescriptorSchema.parse(record.descriptor),
+    targetRoot: canonicalAbsoluteRoot(record.targetRoot, "targetRoot"),
+    runtimeLimits: WorkspaceManifestLimitsSchema.parse(record.runtimeLimits),
+  };
+}
+
+function effectiveLimits(
+  runtime: WorkspaceManifestLimits,
+  policy: WorkspaceManifestLimits,
+  worker: WorkspaceManifestLimits,
+): WorkspaceManifestLimits {
+  return {
+    max_entries: Math.min(runtime.max_entries, policy.max_entries, worker.max_entries),
+    max_file_bytes: Math.min(runtime.max_file_bytes, policy.max_file_bytes, worker.max_file_bytes),
+    max_total_file_bytes: Math.min(runtime.max_total_file_bytes, policy.max_total_file_bytes, worker.max_total_file_bytes),
+  };
+}
+
+function sha256(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+function sanitizedEvidence(value: unknown): string {
+  let text = typeof value === "string" ? value : "restore operation failed";
+  text = text.replace(/https?:\/\/[^\s]+/gi, "[redacted-url]");
+  text = text.replace(/(?:token|secret|password|credential|access[_-]?key)\s*[=:]\s*[^\s,;]+/gi, "$1=[redacted]");
+  text = text.replace(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s]+/g, "[redacted-uri]");
+  text = text.replace(/[\r\n\t]+/g, " ").trim();
+  return (text || "restore operation failed").slice(0, 512);
+}
+
+function safeMemberEvidence(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  if (value.startsWith("/") || value.includes("\\") || value.includes("\0") || value.split("/").includes("..")) return "[unsafe-member]";
+  return value.slice(0, 256);
+}
+
+export function createCheckpointRestoreOutcome(input: unknown): CheckpointRestoreOutcome {
+  const record = exactObject(input, "checkpoint restore outcome", ["status", "reason", "member", "checkpoint_id", "target_root"]);
+  if (typeof record.status !== "string" || !OUTCOME_STATUSES.has(record.status as CheckpointRestoreStatus)) {
+    throw new TypeError("unknown checkpoint restore outcome status");
+  }
+  if (record.status === "INSTALLED") {
+    if (typeof record.checkpoint_id !== "string" || typeof record.target_root !== "string") {
+      throw new TypeError("INSTALLED requires checkpoint_id and target_root");
+    }
+    if (record.reason !== undefined || record.member !== undefined) throw new TypeError("INSTALLED must not carry failure evidence");
+    return { status: "INSTALLED", checkpoint_id: record.checkpoint_id, target_root: record.target_root };
+  }
+  if (record.checkpoint_id !== undefined || record.target_root !== undefined) {
+    throw new TypeError("failure outcome must not carry installed facts");
+  }
+  if (typeof record.reason !== "string") throw new TypeError("failure outcome requires a reason");
+  if (record.member !== undefined && typeof record.member !== "string") throw new TypeError("failure outcome member evidence must be a string");
+  const reason = sanitizedEvidence(record.reason);
+  const member = typeof record.member === "string" ? safeMemberEvidence(record.member) : undefined;
+  return member === undefined
+    ? { status: record.status as Exclude<CheckpointRestoreStatus, "INSTALLED">, reason }
+    : { status: record.status as Exclude<CheckpointRestoreStatus, "INSTALLED">, reason, member };
+}
+
+function failure(status: Exclude<CheckpointRestoreStatus, "INSTALLED">, reason: string, member?: string): CheckpointRestoreOutcome {
+  return createCheckpointRestoreOutcome({ status, reason, ...(member === undefined ? {} : { member }) });
+}
+
+function compatibilityFailure(compatibility: Exclude<CheckpointRestoreCompatibility, { compatible: true }>): RestoreFault {
+  switch (compatibility.code) {
+    case "absent_current":
+    case "missing_descriptor":
+    case "missing_backing":
+      return new RestoreFault("CHECKPOINT_MISSING", compatibility.reason);
+    case "wrong_checkpoint":
+    case "wrong_tenant":
+    case "wrong_environment":
+    case "wrong_revision":
+      return new RestoreFault("CHECKPOINT_WRONG_MEMBERSHIP", compatibility.reason);
+    case "wrong_workspace_version":
+    case "wrong_runtime_revision":
+    case "wrong_platform":
+    case "wrong_runtime_manifest":
+      return new RestoreFault("CHECKPOINT_INCOMPATIBLE", compatibility.reason);
+    case "corrupt_archive":
+    case "corrupt_manifest":
+    case "size_mismatch":
+      return new RestoreFault("CHECKPOINT_CORRUPT", compatibility.reason);
+  }
+  return new RestoreFault("CHECKPOINT_INCOMPATIBLE", "unsupported checkpoint compatibility failure");
+}
+
+function requirePreBackingCompatibility(request: CheckpointRestoreRequest, descriptor: CheckpointDescriptor): void {
+  const compatibility = checkCheckpointRestoreCompatibility(request, descriptor, undefined);
+  if (!compatibility.compatible && compatibility.code !== "missing_backing") throw compatibilityFailure(compatibility);
+}
+
+function requireRuntimeRevision(recordValue: unknown, request: CheckpointRestoreRequest, descriptor: CheckpointDescriptor): void {
+  const parsed = RuntimeRevisionRecordSchema.safeParse(recordValue);
+  if (!parsed.success) throw new RestoreFault("CHECKPOINT_INCOMPATIBLE", "runtime revision is absent or invalid");
+  const revision = parsed.data;
+  const visible = revision.visibility === "shared" || revision.tenant === request.tenant;
+  if (
+    !visible ||
+    revision.revision_id !== request.runtime_revision_id ||
+    revision.state !== "READY" ||
+    !revision.publication.complete ||
+    !revision.publication.platform_verified ||
+    revision.platform !== descriptor.runtime.platform ||
+    revision.manifest_digest !== descriptor.runtime.manifest_digest
+  ) {
+    throw new RestoreFault("CHECKPOINT_INCOMPATIBLE", "runtime revision projection does not match checkpoint identity");
+  }
+}
+
+function decodeField(bytes: Uint8Array): string {
+  const zero = bytes.indexOf(0);
+  const slice = zero >= 0 ? bytes.subarray(0, zero) : bytes;
+  return new TextDecoder("utf-8", { fatal: true }).decode(slice).trimEnd();
+}
+
+function tarNumber(bytes: Uint8Array): number {
+  if (bytes.length === 0) return 0;
+  if (((bytes[0] ?? 0) & 0x80) !== 0) {
+    const copy = Uint8Array.from(bytes);
+    copy[0] = (copy[0] ?? 0) & 0x7f;
+    let value = 0n;
+    for (const byte of copy) value = (value << 8n) | BigInt(byte);
+    if (value > BigInt(Number.MAX_SAFE_INTEGER)) throw new RestoreFault("CHECKPOINT_CORRUPT", "tar numeric field exceeds safe integer range");
+    return Number(value);
+  }
+  const raw = decodeField(bytes).trim();
+  if (raw === "") return 0;
+  if (!/^[0-7]+$/.test(raw)) throw new RestoreFault("CHECKPOINT_CORRUPT", "tar numeric field is malformed");
+  const value = Number.parseInt(raw, 8);
+  if (!Number.isSafeInteger(value) || value < 0) throw new RestoreFault("CHECKPOINT_CORRUPT", "tar numeric field is out of range");
+  return value;
+}
+
+function allZero(block: Uint8Array): boolean {
+  for (const byte of block) if (byte !== 0) return false;
+  return true;
+}
+
+function verifyTarChecksum(header: Uint8Array): void {
+  const expected = tarNumber(header.subarray(148, 156));
+  let sum = 0;
+  for (let i = 0; i < header.length; i += 1) sum += i >= 148 && i < 156 ? 32 : (header[i] ?? 0);
+  if (expected !== sum) throw new RestoreFault("CHECKPOINT_CORRUPT", "tar header checksum mismatch");
+}
+
+function parsePax(payload: Uint8Array): Map<string, string> {
+  const attributes = new Map<string, string>();
+  let offset = 0;
+  while (offset < payload.length) {
+    let space = offset;
+    while (space < payload.length && payload[space] !== 0x20) space += 1;
+    if (space === payload.length) throw new RestoreFault("CHECKPOINT_CORRUPT", "PAX record has no length delimiter");
+    const lengthText = new TextDecoder("ascii", { fatal: true }).decode(payload.subarray(offset, space));
+    if (!/^[1-9][0-9]*$/.test(lengthText)) throw new RestoreFault("CHECKPOINT_CORRUPT", "PAX record length is malformed");
+    const length = Number(lengthText);
+    if (!Number.isSafeInteger(length) || length <= 0 || offset + length > payload.length) {
+      throw new RestoreFault("CHECKPOINT_CORRUPT", "PAX record length exceeds payload");
+    }
+    const record = new TextDecoder("utf-8", { fatal: true }).decode(payload.subarray(space + 1, offset + length));
+    if (!record.endsWith("\n")) throw new RestoreFault("CHECKPOINT_CORRUPT", "PAX record is not newline terminated");
+    const body = record.slice(0, -1);
+    const equals = body.indexOf("=");
+    if (equals <= 0) throw new RestoreFault("CHECKPOINT_CORRUPT", "PAX record is malformed");
+    attributes.set(body.slice(0, equals), body.slice(equals + 1));
+    offset += length;
+  }
+  return attributes;
+}
+
+function paxSize(attributes: Map<string, string>, fallback: number): number {
+  const raw = attributes.get("size");
+  if (raw === undefined) return fallback;
+  if (!/^(?:0|[1-9][0-9]*)$/.test(raw)) throw new RestoreFault("CHECKPOINT_CORRUPT", "PAX size is malformed");
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value)) throw new RestoreFault("CHECKPOINT_CORRUPT", "PAX size exceeds safe integer range");
+  return value;
+}
+
+function memberPathProblem(memberPath: string): string | undefined {
+  if (memberPath.length === 0) return "empty member path";
+  if (memberPath.includes("\0")) return "NUL member path";
+  if (memberPath.startsWith("/") || memberPath.startsWith("\\") || /^[A-Za-z]:[\\/]/.test(memberPath)) return "absolute member path";
+  if (memberPath.includes("\\")) return "non-POSIX member path";
+  const parts = memberPath.split("/");
+  if (parts.some((part) => part === "" || part === "." || part === "..")) return "noncanonical or traversing member path";
+  return undefined;
+}
+
+function canonicalTarPath(raw: string, directory: boolean): string {
+  const candidate = directory && raw.endsWith("/") ? raw.slice(0, -1) : raw;
+  const problem = memberPathProblem(candidate);
+  if (problem !== undefined) throw new RestoreFault("UNSAFE_MEMBER", problem, candidate);
+  return candidate;
+}
+
+function validateSymlinkTarget(memberPath: string, target: string): void {
+  if (
+    target.length === 0 ||
+    target.includes("\0") ||
+    target.startsWith("/") ||
+    target.startsWith("\\") ||
+    /^[A-Za-z]:[\\/]/.test(target) ||
+    target.includes("\\")
+  ) {
+    throw new RestoreFault("UNSAFE_MEMBER", "unsafe symlink target", memberPath);
+  }
+  const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(memberPath), target));
+  if (resolved === ".." || resolved.startsWith("../") || path.posix.isAbsolute(resolved)) {
+    throw new RestoreFault("UNSAFE_MEMBER", "symlink target escapes workspace", memberPath);
+  }
+}
+
+function compareEntryToManifest(entry: InventoryEntry, expected: WorkspaceManifestEntry): void {
+  if (entry.kind !== expected.kind) throw new RestoreFault("CHECKPOINT_CORRUPT", "archive entry kind differs from manifest", entry.path);
+  if (entry.kind === "directory" && expected.kind === "directory" && entry.mode !== expected.mode) {
+    throw new RestoreFault("CHECKPOINT_CORRUPT", "directory mode differs from manifest", entry.path);
+  }
+  if (entry.kind === "file" && expected.kind === "file") {
+    if (entry.mode !== expected.mode || entry.size_bytes !== expected.size_bytes || entry.sha256 !== expected.sha256) {
+      throw new RestoreFault("CHECKPOINT_CORRUPT", "file bytes or mode differ from manifest", entry.path);
+    }
+  }
+  if (entry.kind === "symlink" && expected.kind === "symlink" && entry.target !== expected.target) {
+    throw new RestoreFault("CHECKPOINT_CORRUPT", "symlink target differs from manifest", entry.path);
+  }
+}
+
+export function validateCheckpointArchive(
+  archiveBytes: Uint8Array,
+  manifest: ValidatedWorkspaceManifest,
+  limits: WorkspaceManifestLimits,
+): ValidatedArchiveInventory {
+  const revalidatedManifest = validateWorkspaceManifest(manifest, limits);
+  if (!revalidatedManifest.ok) throw mapManifestValidationFailure(revalidatedManifest.code, revalidatedManifest.reason);
+  const trustedManifest = revalidatedManifest.manifest;
+  if (archiveBytes.length === 0 || archiveBytes.length % TAR_BLOCK !== 0) {
+    throw new RestoreFault("CHECKPOINT_CORRUPT", "archive is not a complete uncompressed TAR stream");
+  }
+  const archive = Uint8Array.from(archiveBytes);
+  const entries: InventoryEntry[] = [];
+  const seen = new Set<string>();
+  let totalFileBytes = 0;
+  let offset = 0;
+  let zeroBlocks = 0;
+  let pendingPax = new Map<string, string>();
+  let globalPax = new Map<string, string>();
+
+  while (offset + TAR_BLOCK <= archive.length) {
+    const header = archive.subarray(offset, offset + TAR_BLOCK);
+    if (allZero(header)) {
+      zeroBlocks += 1;
+      offset += TAR_BLOCK;
+      if (zeroBlocks >= 2) break;
+      continue;
+    }
+    if (zeroBlocks !== 0) throw new RestoreFault("CHECKPOINT_CORRUPT", "non-zero TAR header follows end marker");
+    verifyTarChecksum(header);
+    const rawName = decodeField(header.subarray(0, 100));
+    const prefix = decodeField(header.subarray(345, 500));
+    const headerPath = prefix ? `${prefix}/${rawName}` : rawName;
+    const rawSize = tarNumber(header.subarray(124, 136));
+    const mode = tarNumber(header.subarray(100, 108)) & 0o777;
+    const typeByte = header[156] ?? 0;
+    const type = typeByte === 0 ? "0" : String.fromCharCode(typeByte);
+    const linkName = decodeField(header.subarray(157, 257));
+    const dataStart = offset + TAR_BLOCK;
+
+    if (type === "x" || type === "g") {
+      const dataEnd = dataStart + rawSize;
+      if (dataEnd > archive.length) throw new RestoreFault("CHECKPOINT_CORRUPT", "PAX payload exceeds archive bounds");
+      const parsed = parsePax(archive.subarray(dataStart, dataEnd));
+      if (type === "g") globalPax = new Map([...globalPax, ...parsed]);
+      else pendingPax = parsed;
+      offset = dataStart + Math.ceil(rawSize / TAR_BLOCK) * TAR_BLOCK;
+      continue;
+    }
+
+    const attrs = new Map([...globalPax, ...pendingPax]);
+    pendingPax = new Map();
+    const size = paxSize(attrs, rawSize);
+    const dataEnd = dataStart + size;
+    if (dataEnd > archive.length) throw new RestoreFault("CHECKPOINT_CORRUPT", "archive member exceeds archive bounds");
+    const effectiveName = attrs.get("path") ?? headerPath;
+    const directory = type === "5";
+    const memberPath = canonicalTarPath(effectiveName, directory);
+    if (seen.has(memberPath)) throw new RestoreFault("UNSAFE_MEMBER", "duplicate archive member", memberPath);
+    seen.add(memberPath);
+
+    let entry: InventoryEntry;
+    if (type === "0") {
+      if (size > limits.max_file_bytes) throw new RestoreFault("QUOTA_EXCEEDED", "archive member exceeds effective per-file limit", memberPath);
+      totalFileBytes += size;
+      if (totalFileBytes > limits.max_total_file_bytes) throw new RestoreFault("QUOTA_EXCEEDED", "archive exceeds effective total-file-byte limit");
+      const bytes = Uint8Array.from(archive.subarray(dataStart, dataEnd));
+      entry = { kind: "file", path: memberPath, mode, bytes, size_bytes: size, sha256: sha256(bytes) };
+    } else if (type === "5") {
+      if (size !== 0) throw new RestoreFault("CHECKPOINT_CORRUPT", "directory member carries data", memberPath);
+      entry = { kind: "directory", path: memberPath, mode };
+    } else if (type === "2") {
+      if (size !== 0) throw new RestoreFault("CHECKPOINT_CORRUPT", "symlink member carries data", memberPath);
+      const target = attrs.get("linkpath") ?? linkName;
+      validateSymlinkTarget(memberPath, target);
+      entry = { kind: "symlink", path: memberPath, target };
+    } else {
+      throw new RestoreFault("UNSAFE_MEMBER", "unsupported member kind", memberPath);
+    }
+    entries.push(entry);
+    if (entries.length > limits.max_entries) throw new RestoreFault("QUOTA_EXCEEDED", "archive exceeds effective entry-count limit");
+    offset = dataStart + Math.ceil(size / TAR_BLOCK) * TAR_BLOCK;
+  }
+
+  if (zeroBlocks < 2) throw new RestoreFault("CHECKPOINT_CORRUPT", "archive is missing the two-block TAR end marker");
+  for (; offset < archive.length; offset += 1) {
+    if (archive[offset] !== 0) throw new RestoreFault("CHECKPOINT_CORRUPT", "archive has non-zero trailing bytes");
+  }
+
+  const symlinks = new Set(entries.filter((entry) => entry.kind === "symlink").map((entry) => entry.path));
+  for (const entry of entries) {
+    const parts = entry.path.split("/");
+    for (let i = 1; i < parts.length; i += 1) {
+      const ancestor = parts.slice(0, i).join("/");
+      if (symlinks.has(ancestor)) throw new RestoreFault("UNSAFE_MEMBER", "archive writes below symlink ancestor", entry.path);
+    }
+  }
+
+  const expected = new Map(trustedManifest.entries.map((entry) => [entry.path, entry] as const));
+  if (entries.length !== expected.size) throw new RestoreFault("CHECKPOINT_CORRUPT", "archive member count differs from manifest");
+  for (const entry of entries) {
+    const manifestEntry = expected.get(entry.path);
+    if (manifestEntry === undefined) throw new RestoreFault("CHECKPOINT_CORRUPT", "archive contains member absent from manifest", entry.path);
+    compareEntryToManifest(entry, manifestEntry);
+    expected.delete(entry.path);
+  }
+  if (expected.size !== 0) throw new RestoreFault("CHECKPOINT_CORRUPT", "archive is missing manifest members");
+
+  const proof = { entry_count: entries.length } as ValidatedArchiveInventory;
+  inventoryPrivate.set(proof as object, { entries, manifest: trustedManifest });
+  return proof;
+}
+
+async function requireRealCanonicalDirectory(root: string): Promise<void> {
+  const real = await realpath(root);
+  if (real !== root) throw new Error("path contains a symlink or noncanonical component");
+  const info = await lstat(root);
+  if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("path must be a real directory");
+}
+
+export async function extractValidatedCheckpointArchive(
+  inventory: ValidatedArchiveInventory,
+  stagingRoot: string,
+): Promise<void> {
+  const privateInventory = inventoryPrivate.get(inventory as object);
+  if (privateInventory === undefined) throw new TypeError("validated archive inventory proof is required");
+  const root = canonicalAbsoluteRoot(stagingRoot, "stagingRoot");
+  await requireRealCanonicalDirectory(root);
+
+  const directories = privateInventory.entries.filter((entry): entry is Extract<InventoryEntry, { kind: "directory" }> => entry.kind === "directory");
+  const files = privateInventory.entries.filter((entry): entry is Extract<InventoryEntry, { kind: "file" }> => entry.kind === "file");
+  const links = privateInventory.entries.filter((entry): entry is Extract<InventoryEntry, { kind: "symlink" }> => entry.kind === "symlink");
+
+  for (const entry of [...directories].sort((a, b) => a.path.split("/").length - b.path.split("/").length)) {
+    await mkdir(path.join(root, ...entry.path.split("/")), { mode: 0o700 });
+  }
+  for (const entry of files) {
+    const destination = path.join(root, ...entry.path.split("/"));
+    const handle = await open(destination, "wx", 0o600);
+    try {
+      await handle.writeFile(entry.bytes);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await chmod(destination, entry.mode);
+  }
+  for (const entry of links) {
+    const destination = path.join(root, ...entry.path.split("/"));
+    await symlink(entry.target, destination);
+  }
+  for (const entry of [...directories].sort((a, b) => b.path.split("/").length - a.path.split("/").length)) {
+    await chmod(path.join(root, ...entry.path.split("/")), entry.mode);
+  }
+}
+
+async function collectStagedTree(root: string): Promise<Map<string, WorkspaceManifestEntry>> {
+  const out = new Map<string, WorkspaceManifestEntry>();
+  const visit = async (relative: string): Promise<void> => {
+    const absolute = relative === "" ? root : path.join(root, ...relative.split("/"));
+    const children = await readdir(absolute, { withFileTypes: true });
+    for (const child of children) {
+      const member = relative === "" ? child.name : `${relative}/${child.name}`;
+      const problem = memberPathProblem(member);
+      if (problem !== undefined) throw new Error(problem);
+      const absoluteMember = path.join(root, ...member.split("/"));
+      const info = await lstat(absoluteMember);
+      if (info.isSymbolicLink()) {
+        out.set(member, { kind: "symlink", path: member, target: await readlink(absoluteMember) });
+      } else if (info.isDirectory()) {
+        out.set(member, { kind: "directory", path: member, mode: info.mode & 0o777 });
+        await visit(member);
+      } else if (info.isFile()) {
+        const bytes = await readFile(absoluteMember);
+        out.set(member, {
+          kind: "file",
+          path: member,
+          mode: info.mode & 0o777,
+          size_bytes: bytes.byteLength,
+          sha256: sha256(bytes),
+        });
+      } else {
+        throw new Error("staged tree contains unsupported member kind");
+      }
+    }
+  };
+  await visit("");
+  return out;
+}
+
+function stagedEntryEqual(observed: WorkspaceManifestEntry, expected: WorkspaceManifestEntry): boolean {
+  if (observed.kind !== expected.kind || observed.path !== expected.path) return false;
+  if (observed.kind === "directory" && expected.kind === "directory") return observed.mode === expected.mode;
+  if (observed.kind === "file" && expected.kind === "file") {
+    return observed.mode === expected.mode && observed.size_bytes === expected.size_bytes && observed.sha256 === expected.sha256;
+  }
+  if (observed.kind === "symlink" && expected.kind === "symlink") return observed.target === expected.target;
+  return false;
+}
+
+export async function verifyStagedCheckpointRestore(
+  stagingRoot: string,
+  manifest: ValidatedWorkspaceManifest,
+  targetRoot: string,
+): Promise<ValidatedStagedRestore> {
+  const root = canonicalAbsoluteRoot(stagingRoot, "stagingRoot");
+  const target = canonicalAbsoluteRoot(targetRoot, "targetRoot");
+  await requireRealCanonicalDirectory(root);
+  const observed = await collectStagedTree(root);
+  if (observed.size !== manifest.entries.length) throw new RestoreFault("CHECKPOINT_CORRUPT", "staged tree member count differs from manifest");
+  for (const expected of manifest.entries) {
+    const actual = observed.get(expected.path);
+    if (actual === undefined || !stagedEntryEqual(actual, expected)) {
+      throw new RestoreFault("CHECKPOINT_CORRUPT", "staged tree differs from manifest", expected.path);
+    }
+  }
+  const targetParent = path.dirname(target);
+  await requireRealCanonicalDirectory(targetParent);
+  const [stageInfo, targetParentInfo] = await Promise.all([stat(root), stat(targetParent)]);
+  if (stageInfo.dev !== targetParentInfo.dev) throw new RestoreFault("STAGING_INTERRUPTED", "staging and target are on different filesystems");
+  const proof = { staging_root: root } as ValidatedStagedRestore;
+  stagedPrivate.set(proof as object, {
+    stagingRoot: root,
+    targetRoot: target,
+    validation: { complete: true, safe_layout: true, manifest_rechecked: true, same_filesystem_install: true },
+  });
+  return proof;
+}
+
+async function exists(target: string): Promise<boolean> {
+  try {
+    await lstat(target);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+export async function installValidatedCheckpointRestore(
+  staged: ValidatedStagedRestore,
+  targetRoot: string,
+  compatibility: CheckpointRestoreCompatibility,
+): Promise<void> {
+  const privateStaged = stagedPrivate.get(staged as object);
+  if (privateStaged === undefined) throw new TypeError("validated staged-restore proof is required");
+  if (!canInstallStagedRestore(compatibility, privateStaged.validation)) throw new TypeError("staged restore is not install-authorized");
+  const target = canonicalAbsoluteRoot(targetRoot, "targetRoot");
+  if (target !== privateStaged.targetRoot) throw new TypeError("validated staged-restore proof is bound to another target");
+  if (await exists(target)) throw new Error("restore target already exists; no replacement/copy fallback is permitted");
+  const targetParent = path.dirname(target);
+  await requireRealCanonicalDirectory(targetParent);
+  const [stageInfo, parentInfo] = await Promise.all([stat(privateStaged.stagingRoot), stat(targetParent)]);
+  if (stageInfo.dev !== parentInfo.dev) throw new Error("cross-filesystem checkpoint install is forbidden");
+  await rename(privateStaged.stagingRoot, target);
+}
+
+export async function cleanupCheckpointStaging(stagingRoot: string): Promise<void> {
+  const root = canonicalAbsoluteRoot(stagingRoot, "stagingRoot");
+  await rm(root, { recursive: true, force: true });
+}
+
+function mapManifestValidationFailure(code: string, reason: string): RestoreFault {
+  if (["entry_count_overflow", "file_size_overflow", "total_size_overflow"].includes(code)) {
+    return new RestoreFault("QUOTA_EXCEEDED", reason);
+  }
+  if (["unsafe_path", "duplicate_path", "link_ancestor_write", "unsupported_entry_kind"].includes(code)) {
+    return new RestoreFault("UNSAFE_MEMBER", reason);
+  }
+  return new RestoreFault("CHECKPOINT_CORRUPT", reason);
+}
+
+export function createCheckpointRestorer(rawDeps: CheckpointRestoreDeps): CheckpointRestorer {
+  const deps = parseDeps(rawDeps);
+  return {
+    async restore(rawInput: CheckpointRestoreInput): Promise<CheckpointRestoreOutcome> {
+      let stagingRoot: string | undefined;
+      try {
+        const { request, descriptor, targetRoot, runtimeLimits } = parseInput(rawInput);
+        if (path.dirname(targetRoot) !== deps.stagingParent) {
+          throw new TypeError("targetRoot must be a direct child of the configured stagingParent");
+        }
+        requirePreBackingCompatibility(request, descriptor);
+        const revision = await deps.resolveRuntimeRevision(request.runtime_revision_id);
+        requireRuntimeRevision(revision, request, descriptor);
+        const limits = effectiveLimits(runtimeLimits, deps.limits.policy, deps.limits.worker);
+
+        const [archiveHead, manifestHead] = await Promise.all([
+          deps.storage.head(descriptor.archive.object_ref.storage_key),
+          deps.storage.head(descriptor.manifest.object_ref.storage_key),
+        ]);
+        if (archiveHead === undefined || manifestHead === undefined) throw new RestoreFault("CHECKPOINT_MISSING", "checkpoint backing is unavailable");
+        if (archiveHead.size_bytes !== descriptor.archive.size_bytes || manifestHead.size_bytes !== descriptor.manifest.size_bytes) {
+          throw new RestoreFault("CHECKPOINT_CORRUPT", "checkpoint backing size does not match descriptor");
+        }
+        const [archiveBytes, manifestBytes] = await Promise.all([
+          deps.storage.getBytes(descriptor.archive.object_ref.storage_key),
+          deps.storage.getBytes(descriptor.manifest.object_ref.storage_key),
+        ]);
+        if (archiveBytes === undefined || manifestBytes === undefined) throw new RestoreFault("CHECKPOINT_MISSING", "checkpoint backing is unavailable");
+        if (!(archiveBytes instanceof Uint8Array) || !(manifestBytes instanceof Uint8Array)) {
+          throw new RestoreFault("CHECKPOINT_CORRUPT", "checkpoint backing returned a non-byte payload");
+        }
+        const compatibility = checkCheckpointRestoreCompatibility(request, descriptor, {
+          available: true,
+          archive_sha256: sha256(archiveBytes),
+          archive_size_bytes: archiveBytes.byteLength,
+          manifest_sha256: sha256(manifestBytes),
+          manifest_size_bytes: manifestBytes.byteLength,
+        });
+        if (!compatibility.compatible) throw compatibilityFailure(compatibility);
+
+        let manifestValue: unknown;
+        try {
+          manifestValue = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(manifestBytes));
+        } catch {
+          throw new RestoreFault("CHECKPOINT_CORRUPT", "checkpoint manifest is not valid UTF-8 JSON");
+        }
+        const manifestValidation = validateWorkspaceManifest(manifestValue, limits);
+        if (!manifestValidation.ok) throw mapManifestValidationFailure(manifestValidation.code, manifestValidation.reason);
+        if (manifestValidation.manifest.entries.length !== descriptor.manifest.entry_count) {
+          throw new RestoreFault("CHECKPOINT_CORRUPT", "manifest entry count differs from descriptor");
+        }
+        const inventory = validateCheckpointArchive(archiveBytes, manifestValidation.manifest, limits);
+
+        await requireRealCanonicalDirectory(deps.stagingParent);
+        if (await exists(targetRoot)) throw new RestoreFault("STAGING_INTERRUPTED", "restore target already exists");
+        stagingRoot = await mkdtemp(path.join(deps.stagingParent, ".runx-chk003-"));
+        await extractValidatedCheckpointArchive(inventory, stagingRoot);
+        const staged = await verifyStagedCheckpointRestore(stagingRoot, manifestValidation.manifest, targetRoot);
+        await installValidatedCheckpointRestore(staged, targetRoot, compatibility);
+        stagingRoot = undefined;
+        return createCheckpointRestoreOutcome({ status: "INSTALLED", checkpoint_id: descriptor.checkpoint_id, target_root: targetRoot });
+      } catch (error) {
+        if (stagingRoot !== undefined) {
+          try {
+            await cleanupCheckpointStaging(stagingRoot);
+          } catch {
+            // Cleanup is explicitly idempotent/retryable; never replace the primary sanitized outcome.
+          }
+        }
+        if (error instanceof RestoreFault) return failure(error.status, error.message, error.member);
+        if (error instanceof TypeError) throw error;
+        return failure("STAGING_INTERRUPTED", "checkpoint restore filesystem or backing operation was interrupted");
+      }
+    },
+  };
+}
