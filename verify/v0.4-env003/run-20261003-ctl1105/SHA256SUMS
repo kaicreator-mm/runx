@@ -1,0 +1,6 @@
+367d2c6a55fa5da7c85662982a2230ff559d30d5f4fa3bc2ad7e7715ebeff01d  verify/v0.4-env003/run-20261003-ctl1105/01-pnpm-install.txt
+8532f94a962c66ac7ecc1d7821fa001e8cd771efccf2b8bec47fe44c9155444f  verify/v0.4-env003/run-20261003-ctl1105/02-pkg-typecheck.txt
+bee77db443b67745b48ff2e16038562de26d608ef00893d4415eff8d3b1bb2a9  verify/v0.4-env003/run-20261003-ctl1105/03-pkg-vitest.txt
+f3808f4652ab533294a95a306f320089ce2f7b971db7a33149ede32b580ef716  verify/v0.4-env003/run-20261003-ctl1105/04-workspace-typecheck.txt
+b88ad75815846a7a88ac90df0aba664aca2e9f687a9c2a1f03ae5d8c09c00baf  verify/v0.4-env003/run-20261003-ctl1105/05-pnpm-test.txt
+de49a65c8dfa01d7a310b12f99accf8e9b3d0e523de3c4faf4be05f06c05edf9  verify/v0.4-env003/run-20261003-ctl1105/host.txt
