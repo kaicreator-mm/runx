@@ -21,5 +21,6 @@ export * from "./agent.ts";
 export * from "./engine.ts";
 export * from "./runtime-revision.ts";
 export * from "./environment.ts";
+export * from "./environment-command.ts";
 export * from "./checkpoint.ts";
 export * from "./application-api.ts";

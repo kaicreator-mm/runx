@@ -1,0 +1,30 @@
+== docker containers owned by any ENV003 environment owner label (must be empty) ==
+exit=0 (no output above = no owned containers)
+== all docker containers (context: shared services untouched, nothing env003-shaped) ==
+5b8a3e194f83 woodpeckerci/woodpecker-server:v3.18.1 ecf-wp-woodpecker-server-1 compose=ecf-wp
+7a0675973a20 gitea/gitea:1.24 ecf-wp-gitea-1 compose=ecf-wp
+== docker daemon (must NOT have been restarted; ps start time) ==
+    PID     ELAPSED COMMAND
+    338       42:22 dockerd
+== host veth/netdev artifacts of ours (must be none) ==
+none
+== nft tables on host (must contain no ecf_job) ==
+no ecf_job tables
+(full table list)
+table ip filter
+table ip nat
+table ip6 filter
+table ip6 nat
+table ip raw
+== named netns (must be empty/none) ==
+== dedicated DNS fixture address removed from lo (must not list 10.220.53.1) ==
+fixture address gone
+== port 53 state restored (dnsTunneling relay + systemd-resolve only) ==
+UNCONN 0      0          127.0.0.54:53        0.0.0.0:*    users:(("systemd-resolve",pid=87,fd=18))
+UNCONN 0      0       127.0.0.53%lo:53        0.0.0.0:*    users:(("systemd-resolve",pid=87,fd=16))
+UNCONN 0      0      10.255.255.254:53        0.0.0.0:*                                            
+== private ext4 TMPDIR leftover (recreated only for this fstype+leftover evidence) ==
+== TMPDIR fstype evidence ==
+ext4
+no env003-real-* leftovers
+POSTRUN_DONE
