@@ -105,9 +105,12 @@ class FakeAllocator {
   sawDurableClaimBeforeEffect = false;
   sawConsumerReferenceBeforeEffect = false;
 
-  constructor(
-    private readonly store: SqliteStore,
-  ) {}
+  // erasableSyntaxOnly forbids parameter properties; declare the field explicitly.
+  private readonly store: SqliteStore;
+
+  constructor(store: SqliteStore) {
+    this.store = store;
+  }
 
   async acquireEnvironment(
     input: EnvironmentAcquireInput,
