@@ -1,0 +1,191 @@
+# DRAFT-ONLY HEADER — analysis dispatch v0.4-ENV002-P2.
+# Controller must bind RT003 merge identity, exact integration SHA/tree and all
+# <BIND_AT_RT003_MERGE> tokens before any Builder dispatch. This prep branch is
+# advisory analysis output, not the ENV002 task branch and not implementation authority.
+schema: ai-dev/execution-pack-v4
+pack_id: v0.4-ENV002-DRAFT-P2
+task_id: ENV002
+repository: kaicreator-mm/runx
+version: v0.4.0
+parent_issue: "#122"
+draft_only: true
+draft_dispatch: v0.4-ENV002-P2
+draft_origin_base_sha: 2ac9aa9ad593df35fea8a735ccd5fc8acf1547c9
+draft_origin_base_tree: c80f9ada8de9ec594cc156a0c78f3bef5822b38a
+schema_conformance_at_generation: INTENTIONALLY_UNBOUND_RT003_PLACEHOLDERS
+pack_state_at_generation: DRAFT_WAITING_RT003_MERGE
+
+base_sha: "<BIND_AT_RT003_MERGE>"
+base_tree: "<BIND_AT_RT003_MERGE>"
+integration_target: version/v0.4.0
+branch: task/v0.4-ENV002-environment-lifecycle
+branch_start_rule: >-
+  Bind only after RT003 is merged to version/v0.4.0. Re-read the exact live
+  integration SHA/tree, verify ENV001/CHK001/ALLOC001 completion identities are
+  still ancestors, bind RT003@<merge SHA>, re-read the merged RT003 Store/schema
+  and service identifiers, confirm ENV002 is the current S1 holder, normalize
+  this manifest to the pinned schema, then create the task branch.
+
+task_pack_ref: b418ca97edda627557426fefdc7db75162f69424:docs/implementation/v0.4/task-packs/WAVE1-R1.md#env002--environment-lifecycle (blob 75326dcf0122d5b562929100955a2c6c5771b6af, revision W1-R1)
+frozen_authority:
+  prd: 935a57334ec3781323537b7ad16432fb50d64a5a:docs/PRD-v0.4-DRAFT.md (blob 9daa112560c7d93c8c8610a3823ce3bfa001c92c)
+  product_freeze: dcfc61b41d4c36f98926cf589b6fa0e47d9ad127:docs/implementation/v0.4/PRODUCT-FREEZE-v0.4.md (blob cb475f978110a0229879e13457d03face89a84d8)
+  l2: b099c8515af0b41c0dd4efc9d0efdf487865a017:docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md (blob d1d55d5aa5b06a1ff6226fa962ceab182af5d0b2)
+  dag: "#108 DAG-v0.4-R1 body SHA256 2b973c116a3fad674b8738ad64cccaeaf2377898054c7642177a832826ed2a3e; repository checkpoint 615dadd01895a325be2246f99c9f037e4dd8ed33:docs/TASK-DAG-v0.4.md"
+  readiness: "#116 comment 5946921766 PASS"
+  freeze: "#110 comment 5946935349"
+
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+risk: high
+review: required_fresh_independent_exact_sha
+l3_required: true
+pinned_standard_revision: 88aa35a6ac6ceec859c7c1d9114828873842c0c5
+generated_by: chatgpt-web:runx-analyst
+generated_at: "2026-10-03"
+
+dependency_completion:
+  - ENV001@2e2720caeb6832b0292382dbb2b94709490afd0c
+  - CHK001@855850e13cabdb495f1c6a4413bc6c6698ceb2d0
+  - RT003@<BIND_AT_RT003_MERGE>
+  - ALLOC001@9696f8353dc21ee6a93fa17ffcb9838e78893358
+
+rt003_refresh_observation:
+  dispatch_pinned_head: f9379de39bcba8b5a4102a0413a4e4e158ef2b34
+  observed_current_pr_head: 737d31d13beb31173cf0bb00d810430bcfc0decb
+  observed_pr: "#148"
+  source_shape_disposition: SOURCE_IDENTIFIERS_STABLE_TEST_EVIDENCE_ONLY_DELTA
+  bind_rule: >-
+    The f9379de..→737d31d.. delta changes RT003 tests/fixtures/evidence only.
+    Still re-check every RT003 identifier against the actual merge commit; each
+    use in this pack is provisional until <BIND_AT_RT003_MERGE>-checked.
+
+s1_serialization:
+  slot: S1
+  completed_predecessor: ALLOC001@9696f8353dc21ee6a93fa17ffcb9838e78893358
+  remaining_order: [RT003, ENV002, CHK002]
+  expected_holder_at_binding: ENV002_AFTER_RT003
+  observed_shared_files_at_origin:
+    - packages/control-plane/src/store/schema.ts
+    - packages/control-plane/src/store/sqlite.ts
+  rule: >-
+    S1 is write serialization, not a new DAG edge. RT003 must be merged first.
+    ENV002 then appends its schema/Store concern to the merged files; CHK002 may
+    bind only after ENV002 releases S1.
+
+implementation_placement:
+  decision: existing_package_module
+  host_package: packages/control-plane
+  service_path: packages/control-plane/src/environments.ts
+  new_package: false
+  s5_slot: NOT_REQUIRED
+
+allowed_write_set:
+  - path: packages/control-plane/src/environments.ts
+    transport: web
+  - path: packages/control-plane/src/environments/**
+    transport: web
+  - path: packages/control-plane/src/store/schema.ts
+    transport: local
+    mutation: line_local_additive_zero_deleted_lines
+  - path: packages/control-plane/src/store/sqlite.ts
+    transport: local
+    mutation: line_local_additive_zero_deleted_lines
+  - path: packages/control-plane/test/environment-lifecycle*.test.ts
+    transport: web
+  - path: packages/control-plane/test/environment-store*.test.ts
+    transport: web
+  - path: packages/control-plane/test/fixtures/env002/**
+    transport: web
+  - path: docs/implementation/v0.4/l3/ENV002_environment-lifecycle.md
+    transport: web
+  - path: verify/v0.4-env002/**
+    transport: local
+    mutation: validator_evidence_only
+
+transport_split:
+  web_builder: chatgpt-web:runx-builder
+  local_s1_builder: other:local-builder-01
+  local_validator: other:local-validator-01
+  shared_file_rule: >-
+    Web MUST NOT replace store/schema.ts or store/sqlite.ts. Local S1 changes use
+    the exact anchors/signatures/DDL in IMPLEMENTATION_MAP.md and have zero
+    builder-attributable deleted lines in both shared files.
+
+read_only_imports:
+  - packages/contracts/src/environment.ts
+  - packages/contracts/src/checkpoint.ts
+  - packages/contracts/src/runtime-revision.ts
+  - packages/contracts/src/common.ts
+  - packages/contracts/src/compute.ts
+  - packages/contracts/src/network.ts
+  - packages/contracts/src/job.ts
+  - packages/contracts/src/lease.ts
+  - packages/contracts/src/index.ts
+  - packages/control-plane/src/runtime-revisions.ts
+  - packages/control-plane/src/allocation.ts
+  - packages/control-plane/src/server.ts
+  - packages/control-plane/src/agent-gateway.ts
+  - packages/control-plane/src/index.ts
+
+material_paths:
+  - packages/contracts/src/environment.ts
+  - packages/contracts/src/checkpoint.ts
+  - packages/contracts/src/runtime-revision.ts
+  - packages/contracts/src/index.ts
+  - packages/control-plane/src/runtime-revisions.ts
+  - packages/control-plane/src/allocation.ts
+  - packages/control-plane/src/store/schema.ts
+  - packages/control-plane/src/store/sqlite.ts
+  - packages/control-plane/src/environments.ts
+  - packages/control-plane/src/environments/
+  - packages/control-plane/package.json
+  - packages/control-plane/test/
+  - docs/implementation/v0.4/DISPATCH-PROTOCOL-v0.4.md
+  - docs/implementation/v0.4/task-packs/WAVE1-R1.md
+  - docs/PRD-v0.4-DRAFT.md
+  - docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md
+  - docs/TASK-DAG-v0.4.md
+
+core_artifacts:
+  - MANIFEST.yaml
+  - EXECUTION_CONTRACT.md
+  - TEST_MATRIX.yaml
+  - FAILURE_MATRIX.yaml
+  - IMPLEMENTATION_MAP.md
+  - REVIEW_CHECKLIST.md
+optional_artifacts:
+  - LOCAL_AGENT_PROMPT.md
+retention: durable
+package_excluded: true
+
+baseline_gates_at_binding:
+  required: true
+  gates:
+    - pnpm install --frozen-lockfile
+    - pnpm --filter @ecf/control-plane typecheck
+    - pnpm exec vitest run --project @ecf/control-plane
+    - pnpm typecheck
+    - pnpm test
+  rule: final counts must be >= Controller-recorded binding-time baseline with zero failures
+
+real_environment_profile:
+  linux_filebacked_sqlite:
+    required: true
+    gate: RUNX_ENV002_FILE_SQLITE=1
+    fixture_rule: each describe owns one private temp directory and deletes it in afterAll
+  wsl_root:
+    required_for_routed_local_tuple: true
+    gate: RUNX_ENV002_WSL_ROOT=1
+    probes: ["test $(id -u) -eq 0", "uname -s", "node --version", "pnpm --version"]
+  docker_registry:
+    required_for_delegated_rt003_integration_smoke: false
+    gates: [RUNX_ENV002_RT003_DOCKER=1, RUNX_TEST_REGISTRY_URL]
+    network_rule: private user-defined bridge network only; nested daemons never use host networking
+    fixture_rule: each describe creates and tears down its own network/container/repository namespace
+  cloud_claim: NOT_REQUIRED_AND_NOT_AUTHORIZED
+
+validation_profile:
+  web_builder_claims_local_gates: false
+  local_validator: other:local-validator-01
+  evidence_rule: code commit C first; validator may add only verify/v0.4-env002/** as evidence commit E
+  independent_review: fresh chatgpt-web:runx-reviewer on exact candidate SHA
