@@ -1,0 +1,13 @@
+$ pnpm exec vitest run --project @ecf/control-plane
+ Test Files  23 passed | 1 skipped (24)
+      Tests  277 passed | 32 skipped (310)
+   Start at  03:50:24
+   Duration  22.72s (tests 43%, import 36%, transform 20%)
+EXIT=0
+
+$ pnpm exec vitest run --project @ecf/node-agent
+ Test Files  16 passed | 2 skipped (18)
+      Tests  186 passed | 20 skipped (206)
+   Start at  03:50:49
+   Duration  4.73s (import 45%, transform 38%, tests 16%, worker 1%)
+EXIT=0
