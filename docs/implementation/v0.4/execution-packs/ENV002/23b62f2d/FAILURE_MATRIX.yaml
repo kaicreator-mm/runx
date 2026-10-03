@@ -1,0 +1,123 @@
+# BOUND — see banner in EXECUTION_CONTRACT.md; draft wording below is superseded.
+schema: runx/failure-matrix-v1
+task: ENV002
+refresh: R2
+
+failures:
+  - id: ENV002-F1
+    oracle: "crash/reopen at each op phase reconstructs without new writer"
+    setup: >-
+      Table-drive CREATE/EXECUTE/SAVE/RELEASE/RESUME/DELETE non-terminal durable
+      phases that ENV002 can persist. Each case owns a file-backed DB fixture,
+      closes SqliteStore at the committed boundary, then reopens that exact file.
+    required_result: >-
+      Exact env/op/owner/allocation/effect identities reconstruct. Non-terminal
+      operations are reported as requiring verification; no new op, owner,
+      allocation or external effect is created and writer authority remains fenced.
+    forbidden_result:
+      - automatic replay of an external effect
+      - automatic READY or COMPLETED transition
+      - new owner/allocation/op identity
+      - in-memory-only persistence proof
+
+  - id: ENV002-F2
+    oracle: "failed partial create keeps owned allocation tracked"
+    setup: >-
+      Persist CREATE + runtime consumer reference, let the ALLOC001 seam return an
+      owned allocation, record that exact identity, then fail before READY and
+      reopen the same file-backed database.
+    required_result: >-
+      Failure truth and exact ALLOC001 allocation/effect identity remain durable and
+      discoverable for explicit cleanup; reconstruction performs zero allocator calls.
+    forbidden_result:
+      - forgetting or deleting the owned allocation
+      - reporting READY
+      - automatic release
+      - creating a fake Job row
+
+  - id: ENV002-F3
+    oracle: "old-binary schema refusal"
+    setup: >-
+      Create a valid ENV002-era file-backed DB, close it, then set PRAGMA user_version
+      to ENV002_SCHEMA_VERSION+1 using a separate SQLite handle; reopen with candidate.
+    required_result: >-
+      Startup acquires the existing single-active boundary and then fails closed
+      with IncompatibleStoreSchemaError before normal SCHEMA_SQL/service use. The
+      stored version and unknown schema remain untouched.
+    forbidden_result:
+      - opening normally
+      - lowering user_version
+      - dropping unknown tables or columns
+      - bypassing single-active file admission
+
+  - id: ENV002-F4
+    oracle: "v0.3 DB migration keeps Job/ref compatibility"
+    setup: >-
+      A checked-in public-safe v0.3 schema fixture creates representative jobs,
+      leases, assignments and legacy serialized runtime-reference/config rows in a
+      private file DB. Close old handle, then open with ENV002 candidate.
+    required_result: >-
+      Additive migration succeeds, pre-existing rows decode with the same meaning,
+      ENV002 tables start empty, PRAGMA user_version advances only after successful
+      DDL, and legacy Job lifecycle remains unchanged.
+    forbidden_result:
+      - destructive rewrite or row drop
+      - synthetic Environment rows for old Jobs
+      - auto-promotion of legacy runtime config into RT003 READY records
+      - partial version bump after failed DDL
+
+  - id: ENV002-F5
+    oracle: "revision referenced by another consumer retained after Delete"
+    setup: >-
+      One RT003 revision has two durable runtime_consumer_references: the deleting
+      Environment and an independent Job/Environment. Complete DELETE with valid
+      ALLOC001 ownership closure.
+    required_result: >-
+      Only the exact environment reference is removed atomically with tombstone;
+      the other row remains and RT003 purge eligibility remains false. No registry
+      or storage deletion is attempted.
+    forbidden_result:
+      - deleting runtime_revisions row
+      - removing another consumer reference
+      - reporting purge complete
+
+additional_failure_cases:
+  - id: ENV002-X1
+    class: stale_full_fence
+    setup: "direct Store mutation with one of op-token/generation/owner/state-version stale"
+    result: "typed conflict and byte-for-byte unchanged affected authority rows"
+  - id: ENV002-X2
+    class: rt003_merge_identity_drift
+    setup: "binding-time RT003 merged service/table/method name differs from this R2 map"
+    result: "PACK_STALE_MATERIAL / EXECUTION_PACK_INVALID; no local rename guess"
+  - id: ENV002-X3
+    class: s1_anchor_missing
+    setup: "mapped schema/sqlite insertion anchor absent or another task holds S1"
+    result: "stop and route Controller; no whole-file rewrite/rebase improvisation"
+  - id: ENV002-X4
+    class: external_effect_ambiguous
+    setup: "ALLOC001 acquire returns pending/ambiguous or response is lost after durable allocation truth exists"
+    result: "persist observation/current op; no automatic fresh acquire identity"
+
+routing:
+  invalid_input: typed_safe_rejection_zero_unauthorized_mutation
+  stale_cas: typed_conflict_zero_mutation
+  missing_rt003_or_s1_conflict: EXECUTION_PACK_INVALID_or_PACK_STALE_MATERIAL_to_Controller
+  architecture_boundary_need: TASK_PACK_DEFECT_or_ARCHITECTURE_CONTRADICTION
+  local_gate_environment_unavailable: BLOCKED_with_exact_probe_command_exit
+
+fixture_lifecycle:
+  file_sqlite: >-
+    each describe creates mkdtemp-owned directory + DB, closes every handle in
+    afterEach/afterAll, then removes directory; fixtures are never shared across describe blocks
+  wsl_root: "record root/Linux/toolchain facts once in validator evidence; no product behavior inferred"
+  docker_registry_optional: >-
+    only under RUNX_ENV002_RT003_DOCKER=1 + RUNX_TEST_REGISTRY_URL; each describe
+    owns unique container/network/repository namespace and tears it down; no host network
+  credentials: "never committed or echoed; registry credentials remain operator configuration by reference"
+
+restart_invariants:
+  - "Durable authority facts are observations, never permission to replay an effect."
+  - "Tombstoned callbacks remain rejected after reopen."
+  - "A provider/node/registry fake never proves behavior outside ENV002."
+  - "Migration is additive and one-way; newer schema always refuses."
