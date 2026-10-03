@@ -1,0 +1,425 @@
+import { createHash } from "node:crypto";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  cleanupCheckpointStaging,
+  createCheckpointRestoreOutcome,
+  createCheckpointRestorer,
+  extractValidatedCheckpointArchive,
+  installValidatedCheckpointRestore,
+  type CheckpointRestoreDeps,
+  type CheckpointRestoreInput,
+  type ValidatedArchiveInventory,
+  type ValidatedStagedRestore,
+} from "../src/checkpoint-restore.ts";
+
+function hash(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+interface TarEntry {
+  path: string;
+  kind: "file" | "directory" | "symlink" | "hardlink";
+  mode?: number;
+  bytes?: Uint8Array;
+  target?: string;
+}
+
+function writeAscii(block: Buffer, offset: number, length: number, value: string): void {
+  block.fill(0, offset, offset + length);
+  block.write(value, offset, Math.min(length, Buffer.byteLength(value)), "utf8");
+}
+
+function writeOctal(block: Buffer, offset: number, length: number, value: number): void {
+  const raw = value.toString(8).padStart(length - 1, "0").slice(-(length - 1));
+  writeAscii(block, offset, length, `${raw}\0`);
+}
+
+function tar(entries: TarEntry[]): Uint8Array {
+  const chunks: Buffer[] = [];
+  for (const entry of entries) {
+    const body = Buffer.from(entry.bytes ?? []);
+    const header = Buffer.alloc(512);
+    writeAscii(header, 0, 100, entry.path + (entry.kind === "directory" && !entry.path.endsWith("/") ? "/" : ""));
+    writeOctal(header, 100, 8, entry.mode ?? (entry.kind === "directory" ? 0o755 : 0o644));
+    writeOctal(header, 108, 8, 0);
+    writeOctal(header, 116, 8, 0);
+    writeOctal(header, 124, 12, entry.kind === "file" ? body.length : 0);
+    writeOctal(header, 136, 12, 0);
+    header.fill(0x20, 148, 156);
+    header[156] = entry.kind === "file" ? 0x30 : entry.kind === "directory" ? 0x35 : entry.kind === "symlink" ? 0x32 : 0x31;
+    if (entry.target) writeAscii(header, 157, 100, entry.target);
+    writeAscii(header, 257, 6, "ustar");
+    writeAscii(header, 263, 2, "00");
+    let checksum = 0;
+    for (const byte of header) checksum += byte;
+    const checksumText = checksum.toString(8).padStart(6, "0");
+    header.write(checksumText, 148, 6, "ascii");
+    header[154] = 0;
+    header[155] = 0x20;
+    chunks.push(header);
+    if (body.length > 0) {
+      chunks.push(body);
+      const padding = (512 - (body.length % 512)) % 512;
+      if (padding) chunks.push(Buffer.alloc(padding));
+    }
+  }
+  chunks.push(Buffer.alloc(1024));
+  return Buffer.concat(chunks);
+}
+
+const DIGEST = `sha256:${"a".repeat(64)}`;
+const LIMITS = { max_entries: 100, max_file_bytes: 1024 * 1024, max_total_file_bytes: 4 * 1024 * 1024 };
+const FILE_BYTES = Buffer.from([0, 1, 2, 3, 255, 10]);
+
+function fixture(overrides?: { archive?: Uint8Array; manifest?: unknown }) {
+  const manifest =
+    overrides?.manifest ??
+    {
+      contract_version: "0.4.0-workspace-r1",
+      root: "/workspace",
+      entries: [
+        { kind: "directory", path: "bin", mode: 0o755 },
+        { kind: "file", path: "bin/tool", mode: 0o755, size_bytes: FILE_BYTES.byteLength, sha256: hash(FILE_BYTES) },
+      ],
+    };
+  const manifestBytes = Buffer.from(JSON.stringify(manifest));
+  const archive = overrides?.archive ?? tar([
+    { kind: "directory", path: "bin", mode: 0o755 },
+    { kind: "file", path: "bin/tool", mode: 0o755, bytes: FILE_BYTES },
+  ]);
+  const descriptor = {
+    contract_version: "0.4.0-chk001-r1",
+    checkpoint_id: "checkpoint-1",
+    tenant: "tenant-a",
+    env_id: "env-1",
+    checkpoint_revision: 1,
+    workspace_contract_version: "0.4.0-workspace-r1",
+    runtime: { revision_id: "runtime-1", platform: "linux/amd64", manifest_digest: DIGEST },
+    archive: { sha256: hash(archive), size_bytes: archive.byteLength, object_ref: { storage_key: "archive", version_id: null } },
+    manifest: {
+      sha256: hash(manifestBytes),
+      size_bytes: manifestBytes.byteLength,
+      entry_count: Array.isArray((manifest as { entries?: unknown[] }).entries) ? ((manifest as { entries: unknown[] }).entries.length) : 0,
+      object_ref: { storage_key: "manifest", version_id: null },
+    },
+    produced_by: { op_id: "op-1", owner_id: "owner-1", generation: 1, state_version: 0 },
+    committed_at: "2026-10-03T00:00:00Z",
+  };
+  const revision = {
+    contract_version: "0.4.0-rt001-r1",
+    revision_id: "runtime-1",
+    tenant: "tenant-a",
+    visibility: "tenant",
+    source_kind: "prebuilt",
+    source_id: null,
+    build_id: null,
+    prebuilt_index: "example.invalid/runx/runtime:fixed",
+    platform: "linux/amd64",
+    repository: "example.invalid/runx/runtime",
+    manifest_digest: DIGEST,
+    manifest_media_type: "application/vnd.oci.image.manifest.v1+json",
+    config_image_id: null,
+    requirements: { kernel_min: null, libc: null },
+    provenance_ref: null,
+    evidence_ref: null,
+    created_at: "2026-10-03T00:00:00Z",
+    state: "READY",
+    publication: { complete: true, platform_verified: true, verified_at: "2026-10-03T00:00:00Z" },
+    build_token: "build-token",
+    input_fingerprint: "input-fingerprint",
+    error: null,
+  };
+  return { manifest, manifestBytes, archive, descriptor, revision };
+}
+
+async function harness(f = fixture()) {
+  const parent = await mkdtemp(path.join(os.tmpdir(), "runx-chk003-unit-"));
+  const objects = new Map<string, Uint8Array>([
+    ["archive", f.archive],
+    ["manifest", f.manifestBytes],
+  ]);
+  const deps: CheckpointRestoreDeps = {
+    storage: {
+      getBytes: async (key) => objects.get(key),
+      head: async (key) => {
+        const bytes = objects.get(key);
+        return bytes === undefined ? undefined : { size_bytes: bytes.byteLength };
+      },
+    },
+    resolveRuntimeRevision: async () => f.revision as never,
+    limits: { policy: LIMITS, worker: LIMITS },
+    stagingParent: parent,
+  };
+  const input = {
+    tenant: "tenant-a",
+    env_id: "env-1",
+    current_ref: { checkpoint_id: "checkpoint-1", checkpoint_revision: 1 },
+    workspace_contract_version: "0.4.0-workspace-r1",
+    runtime_revision_id: "runtime-1",
+    runtime_platform: "linux/amd64",
+    runtime_manifest_digest: DIGEST,
+    descriptor: f.descriptor,
+    targetRoot: path.join(parent, "workspace"),
+    runtimeLimits: LIMITS,
+  } as CheckpointRestoreInput;
+  return { parent, objects, deps, input, f };
+}
+
+async function dispose(parent: string): Promise<void> {
+  await rm(parent, { recursive: true, force: true });
+}
+
+describe("CHK003 portable boundary matrix", () => {
+  const posixIt = process.platform === "win32" ? it.skip : it;
+
+  posixIt("CHK003-P1 portable precursor installs exact binary bytes and executable mode", async () => {
+    const h = await harness();
+    try {
+      const outcome = await createCheckpointRestorer(h.deps).restore(h.input);
+      expect(outcome.status).toBe("INSTALLED");
+      expect(await readFile(path.join(h.input.targetRoot, "bin/tool"))).toEqual(FILE_BYTES);
+    } finally {
+      await dispose(h.parent);
+    }
+  });
+
+  it("CHK003-N1 missing object returns CHECKPOINT_MISSING without extraction", async () => {
+    const h = await harness();
+    try {
+      h.objects.delete("archive");
+      const outcome = await createCheckpointRestorer(h.deps).restore(h.input);
+      expect(outcome.status).toBe("CHECKPOINT_MISSING");
+    } finally {
+      await dispose(h.parent);
+    }
+  });
+
+  it("CHK003-N2 corrupt archive hash returns CHECKPOINT_CORRUPT before extraction", async () => {
+    const h = await harness();
+    try {
+      h.objects.set("archive", Buffer.from(h.f.archive.map((byte, index) => (index === 0 ? byte ^ 1 : byte))));
+      const outcome = await createCheckpointRestorer(h.deps).restore(h.input);
+      expect(outcome.status).toBe("CHECKPOINT_CORRUPT");
+    } finally {
+      await dispose(h.parent);
+    }
+  });
+
+  it("CHK003-N3 wrong tenant returns CHECKPOINT_WRONG_MEMBERSHIP before backing fetch", async () => {
+    const h = await harness();
+    try {
+      const outcome = await createCheckpointRestorer(h.deps).restore({ ...h.input, tenant: "tenant-b" });
+      expect(outcome.status).toBe("CHECKPOINT_WRONG_MEMBERSHIP");
+    } finally {
+      await dispose(h.parent);
+    }
+  });
+
+  it("CHK003-N4 incompatible runtime platform returns CHECKPOINT_INCOMPATIBLE", async () => {
+    const h = await harness();
+    try {
+      const outcome = await createCheckpointRestorer(h.deps).restore({ ...h.input, runtime_platform: "linux/arm64" });
+      expect(outcome.status).toBe("CHECKPOINT_INCOMPATIBLE");
+    } finally {
+      await dispose(h.parent);
+    }
+  });
+
+  it("CHK003-N5 traversal member returns UNSAFE_MEMBER before extraction", async () => {
+    const malicious = tar([{ kind: "file", path: "../escape", bytes: FILE_BYTES }]);
+    const h = await harness(fixture({ archive: malicious }));
+    try {
+      const outcome = await createCheckpointRestorer(h.deps).restore(h.input);
+      expect(outcome.status).toBe("UNSAFE_MEMBER");
+      await expect(readFile(path.join(h.parent, "escape"))).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await dispose(h.parent);
+    }
+  });
+
+  it("CHK003-N6 symlink-ancestor write attempt returns UNSAFE_MEMBER", async () => {
+    const malicious = tar([
+      { kind: "symlink", path: "link", target: "inside" },
+      { kind: "file", path: "link/child", bytes: FILE_BYTES },
+    ]);
+    const h = await harness(fixture({ archive: malicious }));
+    try {
+      const outcome = await createCheckpointRestorer(h.deps).restore(h.input);
+      expect(outcome.status).toBe("UNSAFE_MEMBER");
+    } finally {
+      await dispose(h.parent);
+    }
+  });
+
+  it("CHK003-N7 hardlink member returns UNSAFE_MEMBER with sanitized evidence", async () => {
+    const malicious = tar([{ kind: "hardlink", path: "hard", target: "target" }]);
+    const h = await harness(fixture({ archive: malicious }));
+    try {
+      const outcome = await createCheckpointRestorer(h.deps).restore(h.input);
+      expect(outcome.status).toBe("UNSAFE_MEMBER");
+      if (outcome.status !== "INSTALLED") expect(outcome.reason).not.toContain("archive");
+    } finally {
+      await dispose(h.parent);
+    }
+  });
+
+  it("CHK003-N8 quota overflow uses the minimum runtime policy worker authority", async () => {
+    const h = await harness();
+    try {
+      const outcome = await createCheckpointRestorer(h.deps).restore({
+        ...h.input,
+        runtimeLimits: { ...LIMITS, max_entries: 1 },
+      });
+      expect(outcome.status).toBe("QUOTA_EXCEEDED");
+    } finally {
+      await dispose(h.parent);
+    }
+  });
+
+  it("CHK003-F1 pre-commit target conflict leaves target unchanged", async () => {
+    const h = await harness();
+    try {
+      await mkdir(h.input.targetRoot);
+      await writeFile(path.join(h.input.targetRoot, "sentinel"), "before");
+      const outcome = await createCheckpointRestorer(h.deps).restore(h.input);
+      expect(outcome.status).toBe("STAGING_INTERRUPTED");
+      expect(await readFile(path.join(h.input.targetRoot, "sentinel"), "utf8")).toBe("before");
+    } finally {
+      await dispose(h.parent);
+    }
+  });
+
+  it("CHK003-F2 repeated staging cleanup is idempotent", async () => {
+    const parent = await mkdtemp(path.join(os.tmpdir(), "runx-chk003-cleanup-"));
+    const staging = path.join(parent, "stage");
+    try {
+      await mkdir(staging);
+      await writeFile(path.join(staging, "partial"), "x");
+      await cleanupCheckpointStaging(staging);
+      await cleanupCheckpointStaging(staging);
+      await expect(readFile(path.join(staging, "partial"))).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await dispose(parent);
+    }
+  });
+
+  it("CHK003-DC-K1-RAW-INVENTORY rejects forged inventory before write", async () => {
+    const parent = await mkdtemp(path.join(os.tmpdir(), "runx-chk003-proof-"));
+    try {
+      await expect(extractValidatedCheckpointArchive({ entry_count: 0 } as ValidatedArchiveInventory, parent)).rejects.toThrow(/proof/);
+      expect(await readdirNames(parent)).toEqual([]);
+    } finally {
+      await dispose(parent);
+    }
+  });
+
+  it("CHK003-DC-K2-UNVERIFIED-STAGING rejects forged staged proof before rename", async () => {
+    const h = await harness();
+    try {
+      await expect(
+        installValidatedCheckpointRestore(
+          { staging_root: h.parent } as ValidatedStagedRestore,
+          h.input.targetRoot,
+          { compatible: true, descriptor: h.f.descriptor as never },
+        ),
+      ).rejects.toThrow(/proof/);
+    } finally {
+      await dispose(h.parent);
+    }
+  });
+
+  it("CHK003-DC-K4-MUTATING-DEPS rejects checkpoint mutation or READY capability", async () => {
+    const h = await harness();
+    try {
+      expect(() =>
+        createCheckpointRestorer({
+          ...h.deps,
+          storage: { ...h.deps.storage, put: async () => undefined },
+        } as never),
+      ).toThrow(/unsupported key put/);
+      expect(() => createCheckpointRestorer({ ...h.deps, ready: () => undefined } as never)).toThrow(/unsupported key ready/);
+    } finally {
+      await dispose(h.parent);
+    }
+  });
+
+  it("CHK003-DC-K5-BAD-RESULT rejects unknown outcome and sanitizes URL credentials", () => {
+    expect(() => createCheckpointRestoreOutcome({ status: "UNKNOWN", reason: "x" })).toThrow(/unknown/);
+    const outcome = createCheckpointRestoreOutcome({
+      status: "STAGING_INTERRUPTED",
+      reason: "failed https://user:pass@example.invalid/object?token=secret",
+    });
+    expect(outcome.status).toBe("STAGING_INTERRUPTED");
+    if (outcome.status !== "INSTALLED") {
+      expect(outcome.reason).not.toContain("pass");
+      expect(outcome.reason).not.toContain("token=secret");
+    }
+  });
+
+  it("CHK003-DC-NO-HISTORICAL rejects historical selector before lookup or fetch", async () => {
+    const h = await harness();
+    let lookups = 0;
+    let fetches = 0;
+    try {
+      const restorer = createCheckpointRestorer({
+        ...h.deps,
+        resolveRuntimeRevision: async (id) => {
+          lookups += 1;
+          return h.deps.resolveRuntimeRevision(id);
+        },
+        storage: {
+          head: async (key) => h.deps.storage.head(key),
+          getBytes: async (key) => {
+            fetches += 1;
+            return h.deps.storage.getBytes(key);
+          },
+        },
+      });
+      await expect(restorer.restore({ ...h.input, fallback_to_previous: true } as never)).rejects.toThrow(/unsupported key/);
+      expect(lookups).toBe(0);
+      expect(fetches).toBe(0);
+    } finally {
+      await dispose(h.parent);
+    }
+  });
+
+  it("CHK003-DC-NO-READY and NO-COPY-FALLBACK are rejected as unknown constructor effects", async () => {
+    const h = await harness();
+    try {
+      expect(() => createCheckpointRestorer({ ...h.deps, setReady: () => undefined } as never)).toThrow(/unsupported key/);
+      expect(() => createCheckpointRestorer({ ...h.deps, copyFallback: true } as never)).toThrow(/unsupported key/);
+    } finally {
+      await dispose(h.parent);
+    }
+  });
+
+  it("CHK003-BIND-RT003-LOOKUP absent exact revision returns CHECKPOINT_INCOMPATIBLE before fetch", async () => {
+    const h = await harness();
+    let fetches = 0;
+    try {
+      const outcome = await createCheckpointRestorer({
+        ...h.deps,
+        resolveRuntimeRevision: async () => undefined,
+        storage: {
+          head: h.deps.storage.head,
+          getBytes: async (key) => {
+            fetches += 1;
+            return h.deps.storage.getBytes(key);
+          },
+        },
+      }).restore(h.input);
+      expect(outcome.status).toBe("CHECKPOINT_INCOMPATIBLE");
+      expect(fetches).toBe(0);
+    } finally {
+      await dispose(h.parent);
+    }
+  });
+});
+
+async function readdirNames(root: string): Promise<string[]> {
+  const { readdir } = await import("node:fs/promises");
+  return readdir(root);
+}

@@ -130,3 +130,4 @@ export {
   type RevisionBackedJobLane,
   type RevisionBackedJobResolution,
 } from "./oci-gated-runtime.ts";
+export * from "./checkpoint-restore.ts";
