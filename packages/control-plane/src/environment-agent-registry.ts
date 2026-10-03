@@ -161,6 +161,7 @@ export class EnvironmentAgentRegistry {
   private readonly pending = new Map<string, PendingIntent>();
   private readonly completedCommandIds = new Set<string>();
   private readonly revokedCommandIds = new Set<string>();
+  private readonly retiredCommandIds = new Set<string>();
   private readonly evidence: EnvironmentRegistryEvidence[] = [];
 
   constructor(deps: EnvironmentAgentRegistryDeps) {
@@ -221,6 +222,9 @@ export class EnvironmentAgentRegistry {
       if (delivery == null || delivery.agentId !== token.agent_id) continue;
       if (delivery.agentIncarnationId === request.agent_incarnation_id) {
         if (!environmentCapabilitySatisfies(request.capability, delivery.command.required_capability)) return null;
+        // ENV003-F07: redelivery of a live command requires current authority;
+        // a delivery whose authority moved is retired here, never replayed.
+        if (!this.redeliveryAuthorityCurrent(intent)) continue;
         return delivery.command;
       }
       if (!this.tokenTargetsIntent(intent, token)) continue;
@@ -251,6 +255,10 @@ export class EnvironmentAgentRegistry {
       this.recordEvidence("rejected-result", result.command_id, result.env_id, "result belongs to a revoked agent incarnation");
       return { ack: true, disposition: "stale", reason: "agent incarnation is stale" };
     }
+    if (this.retiredCommandIds.has(result.command_id)) {
+      this.recordEvidence("rejected-result", result.command_id, result.env_id, "result for a retired Environment delivery");
+      return { ack: true, disposition: "stale", reason: "Environment delivery was retired after a terminal disposition" };
+    }
 
     const intent = [...this.pending.values()].find((candidate) => candidate.delivery?.command.command_id === result.command_id);
     const delivery = intent?.delivery ?? null;
@@ -266,12 +274,14 @@ export class EnvironmentAgentRegistry {
     if (result.allocation.kind === "lease" &&
         (token.lease_id !== result.allocation.lease_id || token.epoch !== result.allocation.epoch)) {
       this.recordEvidence("rejected-result", result.command_id, result.env_id, "authenticated lease fence does not match AllocationRef");
+      this.retireDelivery(intent, result.command_id);
       return { ack: true, disposition: "stale", reason: "authenticated lease fence mismatch" };
     }
 
     const preflight = this.preflightResult(intent, result);
     if (preflight !== null) {
       this.recordEvidence("rejected-result", result.command_id, result.env_id, preflight);
+      this.retireDelivery(intent, result.command_id);
       return { ack: true, disposition: "conflict", reason: preflight };
     }
 
@@ -288,10 +298,12 @@ export class EnvironmentAgentRegistry {
             result.prepare.enforcer_id !== delivery.command.enforcer_id ||
             result.prepare.node_id !== delivery.command.node_id) {
           this.recordEvidence("rejected-result", result.command_id, result.env_id, "prepare node/capability/enforcer identity mismatch");
+          this.retireDelivery(intent, result.command_id);
           return { ack: true, disposition: "stale", reason: "prepare node/capability/enforcer identity mismatch" };
         }
         if (result.prepare.actual_digest !== delivery.command.revision.manifest_digest) {
           this.recordEvidence("rejected-result", result.command_id, result.env_id, "materialized digest does not match RT003 projection");
+          this.retireDelivery(intent, result.command_id);
           return { ack: true, disposition: "conflict", reason: "materialized digest mismatch" };
         }
         const owner = RuntimeOwnerSchema.parse({
@@ -352,6 +364,7 @@ export class EnvironmentAgentRegistry {
       if (error instanceof EnvironmentServiceError && error.code === "conflict") {
         const reason = `ENV002 rejected result after preflight: ${boundedReason(error)}`;
         this.recordEvidence("transition-race", result.command_id, result.env_id, reason);
+        this.retireDelivery(intent, result.command_id);
         return { ack: true, disposition: "conflict", reason };
       }
       throw error;
@@ -502,9 +515,13 @@ export class EnvironmentAgentRegistry {
       const executionId = prepareExecutionId(intent.fence, intent.ownerId);
       const nodeId = allocation.resource_kind === "fixed_pool" ? allocation.node_id : token.agent_id;
       if (nodeId == null || nodeId === "") throw new EnvironmentServiceError("conflict", "prepare has no durable node identity");
+      const commandIdValue = commandId("prepare", intent.fence, request.agent_incarnation_id, executionId);
+      if (this.retiredCommandIds.has(commandIdValue)) {
+        throw new EnvironmentServiceError("conflict", "prepare command identity was retired and must not be redelivered");
+      }
       const command: EnvironmentAgentCommand = {
         command_kind: "prepare",
-        command_id: commandId("prepare", intent.fence, request.agent_incarnation_id, executionId),
+        command_id: commandIdValue,
         env_id: intent.fence.envId,
         generation: intent.fence.generation,
         owner_id: intent.ownerId,
@@ -533,9 +550,13 @@ export class EnvironmentAgentRegistry {
       spec: intent.spec,
       status: "ACCEPTED",
     });
+    const commandIdValue = commandId("execute", intent.fence, request.agent_incarnation_id, execution.execution_id);
+    if (this.retiredCommandIds.has(commandIdValue)) {
+      throw new EnvironmentServiceError("conflict", "execute command identity was retired and must not be redelivered");
+    }
     const command: EnvironmentAgentCommand = {
       command_kind: "execute",
-      command_id: commandId("execute", intent.fence, request.agent_incarnation_id, execution.execution_id),
+      command_id: commandIdValue,
       env_id: intent.fence.envId,
       generation: intent.fence.generation,
       owner_id: intent.fence.ownerId as string,
@@ -604,6 +625,36 @@ export class EnvironmentAgentRegistry {
     }
     this.recordEvidence("incarnation-revoked", command.command_id, command.env_id,
       `old incarnation ${delivery.agentIncarnationId} revoked by ${observedIncarnation}; command will not be replayed`);
+    this.pending.delete(intent.intentId);
+  }
+
+  /**
+   * ENV003-F07/P3-OBS-1: a redelivered command must still be backed by current
+   * Environment authority. A delivery whose fence/operation/allocation authority
+   * moved is retired (tombstoned, dropped from the pending map) with bounded
+   * evidence, so poll can neither replay it nor return it again.
+   */
+  private redeliveryAuthorityCurrent(intent: PendingIntent): boolean {
+    try {
+      this.assertQueueAuthority(intent.principal, intent.fence, intent.allocation, intent.kind,
+        intent.kind === "prepare" ? intent.ownerId : null);
+      return true;
+    } catch (error) {
+      if (!(error instanceof EnvironmentServiceError) && !(error instanceof EcfError)) throw error;
+      const command = intent.delivery?.command;
+      if (command != null) {
+        this.recordEvidence("dispatch-refused", command.command_id, command.env_id,
+          `delivery authority is no longer current; command retired without redelivery: ${boundedReason(error)}`);
+        this.retireDelivery(intent, command.command_id);
+      }
+      return false;
+    }
+  }
+
+  /** Tombstone a delivery after any terminal disposition; it can never be redelivered. */
+  private retireDelivery(intent: PendingIntent, commandIdValue: string): void {
+    this.retiredCommandIds.add(commandIdValue);
+    intent.delivery = null;
     this.pending.delete(intent.intentId);
   }
 

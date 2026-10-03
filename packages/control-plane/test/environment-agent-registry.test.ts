@@ -427,7 +427,7 @@ describe("ENV003 EnvironmentAgentRegistry", () => {
     });
   });
 
-  it("ENV003-TR-01 P3-OBS-1: transitional read is bounded evidence; execution/allocation remain unchanged", async () => {
+  it("ENV003-TR-01 P3-OBS-1 ENV003-F07: transitional read is bounded evidence; the conflicted command is retired, never redelivered", async () => {
     let transitional = false;
     const f = fixture((store) => new Proxy(store as Store, {
       get(target, prop, receiver) {
@@ -449,12 +449,22 @@ describe("ENV003 EnvironmentAgentRegistry", () => {
       expect(f.registry.listEvidence().some((entry) => entry.reason.includes("transitional/non-ready"))).toBe(true);
       expect(f.store.listEnvironmentHistory(command.env_id, 100).executions[0]?.status).toBe("ACCEPTED");
       expect(f.store.findLiveAllocation("environment", command.env_id, command.generation)?.state).toBe("live");
+      // R1 F1 repair (AC1d): a second poll by the same agent + same incarnation
+      // must not redeliver the conflicted command.
+      expect(await f.registry.poll({
+        agent_id: AGENT_ID, agent_incarnation_id: INCARNATION, capability: CAPABILITY,
+      }, TOKEN)).toBeNull();
+      // AC1e: a late duplicate result is bounded stale evidence, not a second
+      // chance to mutate; durable execution/allocation stay untouched.
+      expect(f.registry.handleResult(executionResult(command), TOKEN).disposition).toBe("stale");
+      expect(f.store.listEnvironmentHistory(command.env_id, 100).executions[0]?.status).toBe("ACCEPTED");
+      expect(f.store.findLiveAllocation("environment", command.env_id, command.generation)?.state).toBe("live");
     } finally {
       f.store.close();
     }
   });
 
-  it("ENV003-TR-02: ENV002 transaction conflict after preflight wins and is retained as transition-race evidence", async () => {
+  it("ENV003-TR-02 ENV003-F07: ENV002 transaction conflict after preflight wins, is retained, and the command is retired", async () => {
     const f = fixture();
     try {
       const { command } = await makeExecute(f);
@@ -466,6 +476,72 @@ describe("ENV003 EnvironmentAgentRegistry", () => {
       f.service.recordExecutionOutcome = original;
       expect(ack.disposition).toBe("conflict");
       expect(f.registry.listEvidence().some((entry) => entry.kind === "transition-race")).toBe(true);
+      expect(f.store.listEnvironmentHistory(command.env_id, 100).executions[0]?.status).toBe("ACCEPTED");
+      // R1 F1 repair (AC1d): the transition-race loser must not be redelivered
+      // to the same agent incarnation on the next poll.
+      expect(await f.registry.poll({
+        agent_id: AGENT_ID, agent_incarnation_id: INCARNATION, capability: CAPABILITY,
+      }, TOKEN)).toBeNull();
+      expect(f.registry.handleResult(executionResult(command), TOKEN).disposition).toBe("stale");
+      expect(f.store.listEnvironmentHistory(command.env_id, 100).executions[0]?.status).toBe("ACCEPTED");
+    } finally {
+      f.store.close();
+    }
+  });
+
+  it("ENV003-F07 AC2: delivery-implicating stale retires the delivery; the retired command is never returned again", async () => {
+    const f = fixture();
+    try {
+      const created = await createAllocated(f);
+      f.registry.queuePrepare({
+        principal: principal(), fence: createFence(created), ownerId: created.ownerId, allocation: fixedRef(created),
+      });
+      const command = await f.registry.poll({
+        agent_id: AGENT_ID, agent_incarnation_id: INCARNATION, capability: CAPABILITY,
+      }, TOKEN);
+      if (command?.command_kind !== "prepare") throw new Error("prepare command missing");
+      // While authority is current, redelivery to the same agent + incarnation
+      // stays idempotent (transport-level loss recovery).
+      expect(await f.registry.poll({
+        agent_id: AGENT_ID, agent_incarnation_id: INCARNATION, capability: CAPABILITY,
+      }, TOKEN)).toEqual(command);
+      const genuine = prepareResult(command);
+      if (genuine.command_kind !== "prepare" || genuine.status !== "TERMINAL") {
+        throw new Error("prepare fixture did not produce a TERMINAL prepare result");
+      }
+      const forged = EnvironmentAgentResultSchema.parse({
+        ...genuine,
+        prepare: { ...genuine.prepare, node_id: "node-forged" },
+      });
+      expect(f.registry.handleResult(forged, TOKEN).disposition).toBe("stale");
+      expect(await f.registry.poll({
+        agent_id: AGENT_ID, agent_incarnation_id: INCARNATION, capability: CAPABILITY,
+      }, TOKEN)).toBeNull();
+      expect(f.registry.handleResult(genuine, TOKEN).disposition).toBe("stale");
+      expect(f.store.getEnvironment(created.environment.env_id)?.state).toBe("CREATING");
+      expect(f.registry.listEvidence().filter((entry) => entry.command_id === command.command_id)).toHaveLength(2);
+    } finally {
+      f.store.close();
+    }
+  });
+
+  it("ENV003-F07 AC2: redelivery requires current authority; a delivery whose authority moved is retired without replay", async () => {
+    const f = fixture();
+    try {
+      const { command } = await makeExecute(f);
+      expect(await f.registry.poll({
+        agent_id: AGENT_ID, agent_incarnation_id: INCARNATION, capability: CAPABILITY,
+      }, TOKEN)).toEqual(command);
+      const live = f.store.findLiveAllocation("environment", command.env_id, command.generation);
+      if (live == null) throw new Error("live allocation missing");
+      f.store.updateAllocation(live.allocation_id, { state: "released" }, NOW);
+      expect(await f.registry.poll({
+        agent_id: AGENT_ID, agent_incarnation_id: INCARNATION, capability: CAPABILITY,
+      }, TOKEN)).toBeNull();
+      expect(f.registry.listEvidence().some((entry) =>
+        entry.kind === "dispatch-refused" && entry.command_id === command.command_id,
+      )).toBe(true);
+      expect(f.registry.handleResult(executionResult(command), TOKEN).disposition).toBe("stale");
       expect(f.store.listEnvironmentHistory(command.env_id, 100).executions[0]?.status).toBe("ACCEPTED");
     } finally {
       f.store.close();

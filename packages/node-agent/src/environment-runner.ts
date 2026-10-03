@@ -47,6 +47,7 @@ import type {
 import type { RunResult } from "./runtime.ts";
 
 const MAX_CAPTURE_BYTES = 1024 * 1024;
+const MAX_DUPLICATE_DELIVERY_OBSERVATIONS = 32;
 const TAR_BLOCK = 512;
 
 export interface EnvironmentOciRuntime extends OciGatedLaneRuntime {
@@ -56,6 +57,12 @@ export interface EnvironmentOciRuntime extends OciGatedLaneRuntime {
 export interface EnvironmentAgentTransport {
   poll(request: EnvironmentAgentPollRequest): Promise<EnvironmentAgentCommand | null>;
   result(result: EnvironmentAgentResult): Promise<EnvironmentAgentResultAck>;
+}
+
+/** Bounded observation for a redelivered command whose result was already submitted. */
+export interface EnvironmentDuplicateDeliveryObservation {
+  at: string;
+  command_id: string;
 }
 
 export interface EnvironmentRunnerDeps {
@@ -441,6 +448,7 @@ export class EnvironmentRunner {
   private readonly pollIntervalMs: number;
   private readonly warn: (message: string) => void;
   private readonly completed = new Map<string, EnvironmentAgentResult>();
+  private readonly duplicateDeliveries: EnvironmentDuplicateDeliveryObservation[] = [];
   private timer: ReturnType<typeof setInterval> | null = null;
   private busy = false;
 
@@ -492,7 +500,14 @@ export class EnvironmentRunner {
         throw new EcfError("validation", "control plane delivered Environment command for a different incarnation");
       }
       const cached = this.completed.get(parsed.command_id);
-      if (cached != null) return this.transport.result(cached);
+      if (cached != null) {
+        // ENV003-F07: a redelivered command whose result was already submitted
+        // is a bounded duplicate-delivery observation only. The cache never
+        // auto-resubmits and the command is never re-executed; the control
+        // plane's idempotency query answers duplicates explicitly.
+        this.recordDuplicateDelivery(parsed.command_id);
+        return null;
+      }
       if (!environmentCapabilitySatisfies(this.capability, parsed.required_capability)) {
         throw new EcfError("validation", "Environment command requires an unadvertised capability tuple");
       }
@@ -503,6 +518,28 @@ export class EnvironmentRunner {
     } finally {
       this.busy = false;
     }
+  }
+
+  /**
+   * Explicit duplicate-ack/idempotency query: the result this runner already
+   * submitted for a command, if any. This is the ONLY consumer of the
+   * completed-result cache — runOnce never resubmits from it.
+   */
+  submittedResult(commandIdValue: string): EnvironmentAgentResult | null {
+    return this.completed.get(commandIdValue) ?? null;
+  }
+
+  /** Bounded duplicate-delivery observations, oldest first. */
+  listDuplicateDeliveries(): readonly EnvironmentDuplicateDeliveryObservation[] {
+    return [...this.duplicateDeliveries];
+  }
+
+  private recordDuplicateDelivery(commandIdValue: string): void {
+    this.duplicateDeliveries.push({ at: new Date().toISOString(), command_id: commandIdValue });
+    while (this.duplicateDeliveries.length > MAX_DUPLICATE_DELIVERY_OBSERVATIONS) {
+      this.duplicateDeliveries.shift();
+    }
+    this.warn(`duplicate-delivery ignored without resubmission: ${commandIdValue}`);
   }
 
   private async prepare(command: EnvironmentPrepareCommand): Promise<EnvironmentAgentResult> {

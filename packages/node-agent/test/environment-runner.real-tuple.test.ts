@@ -664,4 +664,37 @@ describe.skipIf(
     expect(await containersByOwner(`${RUN}-foreign`)).toEqual([]);
     expect(await containersByOwner(owner.env_id)).toEqual([]);
   }, 120_000);
+
+  // ------------------------------------------------- (f) ENV003-F07 no-replay
+
+  it("ENV003-P5-REAL ENV003-F07 no-replay: a redelivered completed command never re-executes and its result is never resubmitted", async () => {
+    const owner = ownerIdentity("noreplay");
+    registerSweep(owner.env_id);
+    const storage = new MemStorage();
+    const { transport, runner } = makeRunner(owner, storage);
+    transport.queue.push(prepareCommand(runner.incarnationId, owner, { kind: "prebuilt" }));
+    await runner.runOnce(); // prepare materializes the owner Workspace Root
+    const execute = executeCommand(
+      runner.incarnationId,
+      owner,
+      "noreplay",
+      `echo noreplay-${RUN}; echo netns=$(readlink /proc/self/ns/net)`,
+      60,
+    );
+    // the second copy models the control-plane redelivery of an already-
+    // answered command (the R1 F1 replay window) on the REAL gated runtime
+    transport.queue.push(execute, execute);
+    await runner.runOnce(); // executes exactly once and submits the terminal result
+    await runner.runOnce(); // redelivery → bounded duplicate-delivery observation only
+    expect(transport.queue).toEqual([]);
+    const executeResults = transport.results.filter((result) => result.command_id === execute.command_id);
+    expect(executeResults).toHaveLength(1);
+    if (executeResults[0]?.status !== "TERMINAL") {
+      throw new Error(`no-replay execute did not reach TERMINAL: ${JSON.stringify(executeResults[0]).slice(0, 400)}`);
+    }
+    expect(runner.listDuplicateDeliveries().map((entry) => entry.command_id)).toEqual([execute.command_id]);
+    expect(runner.submittedResult(execute.command_id)?.status).toBe("TERMINAL");
+    expect(runner.submittedResult(`cmd-never-delivered-${RUN}`)).toBeNull();
+    await expectCountedTrueIdle(owner.env_id);
+  }, 240_000);
 });
