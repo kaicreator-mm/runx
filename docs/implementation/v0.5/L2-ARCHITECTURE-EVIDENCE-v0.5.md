@@ -137,6 +137,49 @@ There is one common **policy/identity/catalog/accounting model**, but not one un
 9. No cache layer may substitute package/version/source/content simply to preserve availability.
 10. Resource Efficiency disabled/absent is a no-op for v0.4 behavior.
 
+### 2.3 Candidate Patterns + Evidence
+
+The architecture choice is comparative rather than a post-hoc assertion. The five candidate families below were evaluated against the Frozen Product and the repository/protocol evidence in §1.1–§1.2.
+
+| Candidate family | Evidence and useful property | Material trade-off / failure mode | Disposition |
+| --- | --- | --- | --- |
+| Registry / proxy / mirror delegation | OCI Distribution provides digest-addressed manifests/blobs and repository/auth semantics; FastDev demonstrates bounded proxy/relay mechanics for package traffic. Mature protocol endpoints fit existing clients. | A single proxy abstraction can accidentally become resolver/source authority, hide tenant/auth boundaries, or make failure recovery choose a semantically different source. Availability of the proxy can also become a new correctness dependency if origin fallback is not explicit. | **SELECTED / DELEGATED BY PROTOCOL.** OCI uses registry-native delegation. npm/PyPI may use bounded relays but retain their own metadata/resolver semantics. Not selected as one universal proxy authority. |
+| Generic shared object/CAS-backed artifact store | Existing `StorageBackend` and cache namespaces show a reusable byte-storage seam; immutable bodies can be deduplicated and streamed under a typed catalog. | A bare digest/CAS erases repository/index authority, authorization class, mutable-resolution evidence and protocol object kind. Exposing CAS directly to clients would require runx to reimplement protocol/auth semantics. | **RETAINED BELOW THE PROTOCOL SEAM.** Used only as disposable body storage behind typed identity/catalog/scope; **REJECTED** as Product-level resolver or universal wire protocol. |
+| Protocol-specific adapters / relays | npm lock/SRI and PyPI Simple/hash semantics prove distinct metadata/body and auth behavior; FastDev adapters provide implementation-shape evidence. | More adapter code and ecosystem-specific tests than a generic HTTP cache. Adapter bugs can corrupt metadata/freshness/auth handling, so each adapter must fail closed and preserve authoritative clients. | **SELECTED for npm and PyPI**, with separate adapter contracts and shared lower-level identity/catalog/accounting primitives. |
+| Native cache import/export/seed mechanisms | BuildKit explicitly supports external cache import/export; OCI/package managers already own same-worker stores/caches. | Mechanisms are ecosystem-specific and may not provide a common cross-worker policy/accounting surface. Treating native cache keys as RuntimeRevision or cross-protocol identity would be incorrect. | **DELEGATED / RETAINED AS FIRST CHOICE where sufficient.** Same-worker reuse stays native; BuildKit external cache is used rather than reimplemented. Not a complete common v0.5 topology by itself. |
+| Hybrid common model + protocol-specific seams | Combines current runx Storage/Network/CP authority with protocol-native identity/auth/resolution. Common policy, typed identity/scope, catalog, accounting and failure truth can be shared while wire semantics remain delegated. | Requires explicit convergence contracts and protocol adapters; operationally more components than a single proxy/CAS. Shared-core or adapter outage must therefore degrade to the v0.4 origin-backed path rather than become correctness authority. | **SELECTED Product architecture.** It is the smallest pattern that satisfies Frozen scope while preserving protocol/resolver/build authority and anti-amplification. |
+
+### 2.4 Decision Matrix
+
+The matrix is intentionally qualitative. It records evidence-backed architectural fit and does not fabricate numerical scores.
+
+| Decision dimension | Registry/proxy/mirror delegation | Generic shared CAS/object store | Protocol-specific adapters/relays | Native import/export/seed | Selected hybrid common-model + protocol seams |
+| --- | --- | --- | --- | --- | --- |
+| Frozen Product compatibility | **Partial-to-strong** when delegated per ecosystem; weak if universalized. | **Partial** as body storage only; weak as complete Product architecture. | **Strong** for npm/PyPI bounded lanes. | **Strong but incomplete**; excellent for same-worker/BuildKit delegation, not common cross-worker policy. | **Strong**; directly matches bounded cross-worker immutable reuse. |
+| Resolver/build authority preservation | Strong for OCI when registry-native; risk for a universal package proxy. | Weak if client-facing because CAS lacks resolver semantics. | Strong when metadata/resolution is passed through unchanged. | Strong because native mechanisms remain authoritative. | Strong; explicitly delegates protocol/build authority. |
+| Immutable identity correctness | Strong for digest-native OCI; protocol-dependent elsewhere. | Body digest is strong but incomplete without source/scope/auth context. | Strong when adapter binds native integrity evidence into typed identity. | Strong inside each native mechanism but non-uniform across ecosystems. | Strong; typed identity preserves ecosystem/source/integrity/scope. |
+| Tenancy/private-source semantics | Protocol-dependent; can be strong when repository auth is retained. | Weak as a naked global CAS; digest equality does not prove entitlement. | Strong when per-source auth and tenant-private scope are preserved. | Native/private semantics remain mechanism-specific. | Strong; public/private/local scopes are first-class and fail closed. |
+| Same-worker anti-amplification | Good if native cache remains first. | Poor if deployed as a second mandatory local store. | Good when relay is network-side and native store remains first. | Best fit; directly delegates same-worker reuse. | Strong; native path wins and shared storage is network-side only. |
+| Cross-worker usefulness | Strong where shared registry/proxy is supported. | Strong for immutable bodies, subject to missing protocol semantics. | Strong for package bodies selected by resolver. | Variable; excellent for BuildKit external cache, less uniform elsewhere. | Strong across admitted OCI/npm/PyPI lanes. |
+| Operational complexity | Mature commodity components but source/auth configuration can be complex. | Simple byte store, but complexity reappears in missing catalog/auth/protocol layers. | Multiple adapters increase operational surface. | Low incremental complexity where already available. | Moderate and bounded; common core plus only three admitted protocol seams. |
+| Observability/accounting fit | Needs runx attribution so central proxy does not hide origin bytes/budgets. | Good for physical bytes, insufficient alone for protocol/source reasons. | Good for request-path and metadata/body split. | Native telemetry may be incomplete/not-measured. | Strong; central accounting model can combine adapter/storage/network observations without inventing missing metrics. |
+| Failure behavior | Must avoid proxy outage becoming correctness outage; exact-origin fallback required. | CAS miss/outage cannot select source or resolve mutable refs. | Adapter outage can bypass to exact origin if Network permits. | Native miss falls through according to native mechanism. | Explicit deterministic state machine in §8; shared failure falls back only to authorized origin or truthful failure. |
+| Migration cost | Low for OCI; moderate for package-client proxy configuration. | High if made universal because clients/protocol semantics need replacement. | Moderate, additive, protocol-bounded. | Low where existing hooks already exist. | Moderate and incremental; additive contracts/config only, no durable v0.4 migration required. |
+| Rollback / disable escape hatch | Remove internal endpoint/mirror config and use authoritative origin. | Disable shared catalog/object lookup; never make CAS mandatory for existing workloads. | Disable adapter for operation/deployment and restore authoritative registry/index path. | Stop export/import/seed and use native/origin behavior. | **Explicit v0.4 escape hatch:** disable Resource Efficiency policy/config, bypass shared lookup/admission, retain native stores, and use existing resolver/build + Network-governed origin path without correctness loss. |
+| Final disposition | Delegated selectively; not universal. | Internal storage primitive only. | Selected npm/PyPI seam. | Delegated native/BuildKit mechanism. | **SELECTED.** |
+
+### 2.5 Major decision trade-offs, failure modes and escape hatch
+
+**Why a universal CAS/proxy is not selected.** A universal CAS is attractive for byte dedupe, and a universal proxy is attractive for operational centralization, but neither can safely erase the different authority models already evidenced here. OCI repositories bind digest objects to repository/auth/media semantics; npm resolution binds registry metadata, `resolved` source and SRI; PyPI uses Simple/index metadata and selected distribution-file hashes. A generic digest is therefore a physical-storage optimization, not complete authorization or resolver authority. Making one client-facing CAS/proxy universal would either lose those semantics or force runx to become a new resolver/protocol authority, contradicting Frozen Product boundaries.
+
+**Why OCI delegates differently from npm/PyPI.** OCI already has a mature digest-addressed distribution protocol and worker-native runtime integration, so replacing that wire path would duplicate registry behavior. BuildKit likewise exposes native external cache import/export. npm and PyPI, by contrast, need metadata/index resolution to remain package-manager authority while immutable tarball/wheel/sdist bodies can be reused after resolver-selected integrity is known. Their relays therefore terminate different protocol seams even though they converge on the same typed identity/scope/catalog/accounting model.
+
+**Selected hybrid trade-off.** The hybrid requires explicit shared contracts plus separate OCI/npm/PyPI integration work, so it has more integration points than one generic cache. That cost is accepted because it prevents a second resolver/build authority, preserves private-source semantics, and permits the same-worker path to stay native. Commonality is limited to facts that are truly common: eligibility/policy, typed identity/scope, disposable body/catalog ownership, accounting and deterministic failure truth.
+
+**Failure modes.** Shared catalog/object storage can be unavailable, an adapter can fail, a catalog/object can be corrupt, origin can be denied/unavailable, credentials can fail, or integrity can mismatch. §8 remains authoritative: shared outage/miss never changes requested content/source; exact authorized origin is used only when Network permits; auth/integrity failures fail closed; corrupt shared objects are rejected/quarantined; no stale mutable response is promoted to immutable authority.
+
+**Rollback / disable escape hatch.** Resource Efficiency is additive and optional. Deployment/operation policy can disable shared lookup/admission and remove internal registry/relay configuration. Workers then retain their native stores/caches and existing resolver/build backends use the v0.4-compatible origin path under existing Network policy. Reuse catalog/object data is disposable and can be abandoned/evicted independently of RuntimeRevision, Environment, Checkpoint or Product Artifact state. Therefore disabling or rolling back v0.5 acceleration does not require rewriting durable v0.4 state and must not cause correctness loss.
+
 ---
 
 ## 3. Component and authority map
@@ -992,7 +1035,7 @@ Every required UNKNOWN has exactly one disposition.
 
 | UNKNOWN | Disposition | Architecture resolution / evidence |
 | --- | --- | --- |
-| U1 — Shared-reuse topology / mechanism boundary | `STATIC_EVIDENCE_SUFFICIENT` | Select protocol-specific OCI/npm/PyPI adapters over one shared identity/catalog/storage/accounting layer. OCI delegates registry/BuildKit mechanisms; npm/PyPI use bounded relays. No universal resolver/cache service. Frozen Product + current runx Storage/Network + FastDev/protocol standards are sufficient. |
+| U1 — Shared-reuse topology / mechanism boundary | `STATIC_EVIDENCE_SUFFICIENT` | §2.3–§2.5 now comparatively evaluate registry/proxy/mirror delegation, generic CAS/object storage, protocol adapters, native import/export/seed and the selected hybrid against Frozen scope, authority preservation, identity, tenancy, anti-amplification, cross-worker value, operations, observability, failure, migration and rollback. The selected topology remains protocol-specific OCI/npm/PyPI seams over one shared identity/catalog/storage/accounting model. |
 | U2 — Artifact identity / canonical key model | `STATIC_EVIDENCE_SUFFICIENT` | Typed identity includes ecosystem/object kind/source authority/integrity/scope/tenant; generic SHA is physical lookup input, not complete authority. npm lock SRI, PyPI hash semantics and OCI digest semantics provide static identity evidence. |
 | U3 — OCI / BuildKit integration and delegation | `STATIC_EVIDENCE_SUFFICIENT` | Final OCI content uses digest-aware registry/runtime path; BuildKit external cache remains separate from RuntimeRevision and delegates to native exporter/importer. No redundant same-worker runx store. |
 | U4 — npm-compatible integration seam | `STATIC_EVIDENCE_SUFFICIENT` | Internal metadata-preserving relay + immutable tarball body reuse after SRI/integrity is known; resolver/native store remain authoritative. FastDev adapter and npm docs establish the seam. |
@@ -1065,12 +1108,79 @@ This checkpoint does not block Fresh Independent L2 review of this exact candida
 
 ---
 
-## 22. Review-readiness statement
+## 22. Task DAG Lane Hints
 
-This candidate is ready for a genuinely Fresh Independent L2 Architecture Review because:
+This section is **architecture guidance only** for later Task DAG derivation. It does not create Tasks, Task Packs, Execution Packs or implementation authorization. The purpose is to expose maximum safe parallelism after L2 Freeze while keeping real shared mutable contracts and integration points serial.
+
+### 22.1 Stable lane inputs and candidate boundaries
+
+All candidate lanes are subordinate to the Frozen Product authority in §1, the selected decision in §2, the typed identity/scope model in §4, the deterministic failure semantics in §8, Storage/Network authority in §9–§10, security in §11, telemetry in §12, v0.4 no-op behavior in §14, and validation architecture in §17.
+
+| Candidate lane / concern | Stable architecture inputs/contracts | Ownership boundary | Expected repository/package write-set boundary | Must be complete before lane starts | Safe parallelism | Mandatory serial dependency / shared mutable contract | Convergence / integration point | Validation / evidence responsibility |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **L0 Shared typed contracts / identity / scope** | §4 identity/source/scope/integrity; §8 verdict/reason semantics; §11 security; §12 telemetry shape; §14 additive/no-op rule | Public/internal typed contracts only; no Storage implementation or protocol transport | Primarily `packages/contracts/**` plus contract tests/schema fixtures | L2 Freeze/adoption and integration-target checkpoint; no implementation lane should invent these types independently | **Serial foundation.** Not safely parallel with consumers while contract shape is still mutable | This is the central shared mutable contract. Identity, scope, verdict/reason and telemetry envelopes must stabilize first | Contract-review/freeze point consumed by Storage, Network, adapters, node-agent/admin and validation | Positive/negative contract tests: source+scope preserved, private/public fail closed, v0.4 callers remain valid, event fields do not leak credentials |
+| **L1 Storage reuse object/catalog/accounting core** | L0 contracts; §9 catalog states/namespaces/budgets/eviction; §12 accounting; durable-state separation | Disposable acceleration object/catalog/storage mechanics and accounting, not durable Product artifacts | Primarily `packages/storage/**`; catalog/policy persistence wiring may require bounded `packages/control-plane/**` touch only if Task DAG assigns it here | L0 stable | **Yes** with L2 Network and protocol lanes after L0, provided they consume contracts rather than editing them | Any catalog schema/storage migration is serial within this lane; shared schema changes require returning to L0 owner | Storage/catalog API integrated with CP policy and protocol adapters; migration applied once before multi-protocol integration | Unit/integration evidence for atomic admission, scoped lookup, streaming, quotas, in-flight eviction safety, physical-byte accounting and inability to delete durable namespaces |
+| **L2 Network / policy integration** | L0 contracts; §8 origin decision; §10 existing Network authority; §11 source/auth constraints | Existing egress/destination/budget authority and request attribution; no new resolver/source authority | Primarily `packages/network/**` and bounded `packages/control-plane/**` policy wiring | L0 stable | **Yes** with L1 and protocol adapters if Network public contracts are consumed, not concurrently rewritten | Existing Network authority is shared. Destination-category or public contract changes must be serialized with L0/Network owner | Reuse policy/origin decision wired to existing Network verdicts before adapters are enabled end-to-end | Policy tests for origin permitted/denied, equivalent-source admission, budget attribution, central-proxy egress attribution and no auth bypass |
+| **L3 OCI / BuildKit integration** | L0 contracts; §5; §8; §10; RuntimeRevision distinction; worker-local native-first rule | OCI registry/native runtime/BuildKit delegation seam only | Primarily `packages/node-agent/**`, existing provider/runtime/build integration surfaces, and narrowly scoped `packages/control-plane/**` config wiring identified by Task DAG | L0 stable; commodity endpoint/deployment choice must be bounded by L2, not redesigned | **Yes** with npm and PyPI lanes and with L1/L2 when consuming stable interfaces | Cannot redefine RuntimeRevision, BuildKit cache identity, shared contracts or Network policy; final wiring waits for L1+L2 | Multi-protocol integration boundary where OCI adapter uses actual catalog/accounting/policy and operation config | OCI replacement/cold-worker evidence, digest equality, BuildKit/native anti-amplification, shared outage/origin fallback, accounting correctness |
+| **L4 npm adapter / integration** | L0 contracts; §6 metadata/tarball seam; §8; §10–§11 | npm-compatible relay and operation-scoped client configuration; npm/pnpm/yarn remain resolver/store authority | Prefer a bounded adapter module/package selected by Task DAG plus minimal `packages/node-agent/**` / `packages/control-plane/**` configuration; must not spread into PyPI code | L0 stable | **Yes** with OCI and PyPI lanes; yes with L1/L2 behind stable interfaces | Shared protocol-neutral types remain L0-owned; no cross-lane edits to common catalog/Network contracts | Adapter + L1 storage/catalog + L2 Network/policy integrated under real operation config | Lock/SRI identity, metadata freshness pass-through, private-registry auth isolation, cold-worker body reuse, mismatch rejection, native-store anti-amplification |
+| **L5 PyPI adapter / integration** | L0 contracts; §7 Simple/file seam; §8; §10–§11 | pip/uv-compatible Simple/index relay and operation-scoped client config; resolver/cache remain native authority | Prefer a bounded adapter module/package selected by Task DAG plus minimal `packages/node-agent/**` / `packages/control-plane/**` configuration; separate from npm implementation | L0 stable | **Yes** with OCI and npm lanes; yes with L1/L2 behind stable interfaces | Shared protocol-neutral types remain L0-owned; do not force npm metadata assumptions into PyPI | Adapter + L1 storage/catalog + L2 Network/policy integrated under real operation config | Simple/index behavior, exact wheel/sdist hash, private-index isolation, cold-worker reuse, untrusted/missing-hash non-promotion, mismatch rejection |
+| **L6 Telemetry / admin visibility** | L0 event contracts; §9 physical-byte model; §12 event/aggregation fields; Frozen Product acceptance dimensions | Machine-readable aggregation and operator visibility; no new Operations Intelligence/autonomous remediation | Primarily `packages/control-plane/**` telemetry/aggregation and `packages/admin/**` visibility if the later Task DAG proves a bounded UI need | L0 event shape stable; enough L1/L2/adapters exist to provide real event producers before final integration | **Partly.** Aggregator/schema tests can proceed after L0; final UI/producer wiring waits on emitting lanes | Event schema is shared; UI must not drive contract churn. Missing native measurements remain `not_measured`, never fabricated | One evidence stream combines Storage, Network and protocol events at integration; admin view consumes, never defines, those events | Prove origin metadata/body bytes, shared bytes, physical retained bytes, bypass/evict/refetch/security reasons and tenant-safe redaction |
+| **L7 Validation / real-host evidence preparation** | §17 journeys and L0 stable contracts; exact eventual implementation SHAs/env bindings | Test harness, fixtures, scenario orchestration and evidence capture only; does not change Product/architecture to make tests pass | Test/evidence directories and bounded harness/config files chosen by Task DAG; avoid production write-sets except testability hooks separately owned | Scenario design can begin after L0; **execution evidence waits for integrated implementation** and exact version baseline | **Preparation yes** in parallel; **final Validation serial** after convergence | Cannot claim real-host/cross-worker PASS before all relevant implementation lanes converge; exact SHA/environment is mandatory | Final multi-protocol integration/validation boundary after L1–L6 wiring and schema migrations | Own CJ-V05-OCI/NPM/PYPI/NATIVE/PRIVATE/UNAVAILABLE/NO-SAFE-SOURCE/PRESSURE/NEGATIVE-VALUE/DISABLED evidence with `What was proven / NOT proven` |
+
+### 22.2 Maximum safe parallelism and serial points
+
+The architecture supports this high-level shape after L2 Freeze and a later Task DAG materializes concrete tasks:
+
+```text
+L2 Freeze + integration-target checkpoint
+                 |
+                 v
+        L0 shared contract freeze
+                 |
+       +---------+---------+------------------+
+       |         |         |                  |
+       v         v         v                  v
+   L1 Storage  L2 Network  L3 OCI      L4 npm / L5 PyPI
+       |         |          \             /      /
+       |         |           \-----------/------/
+       |         |                    |
+       +---------+--------------------+
+                 |
+                 v
+     control-plane / node-agent wiring
+       + schema migration if required
+                 |
+                 +----> L6 telemetry/admin producer integration
+                 |
+                 v
+       final multi-protocol integration
+                 |
+                 v
+       L7 real-host Validation evidence
+```
+
+Mandatory serial/convergence points are:
+
+1. **L2 Freeze/adoption and integration-target checkpoint first.** `V0_5_INTEGRATION_BRANCH_AUTHORITY=NOT_YET_MATERIALIZED` remains true in this L2 candidate; no lane is authorized until Controller resolves that checkpoint and L2 is frozen.
+2. **Shared contract freeze before consumers.** Identity/source/scope, verdict/reason and event envelopes are shared mutable contracts. Storage, Network, adapters, node-agent/admin and validation must consume one stabilized version rather than race edits.
+3. **Catalog/storage schema migration is single-owner and serial.** If implementation requires a durable catalog schema or migration, exactly one lane owns it; other lanes integrate only after the migration contract is stable/applied. Acceleration schema must remain separable from durable v0.4 Product state.
+4. **Control-plane + node-agent wiring is a convergence point.** Independently developed Storage, Network and protocol seams meet in operation/materialization configuration; this wiring must not create a second Worker/Environment lifecycle authority.
+5. **Final multi-protocol integration is serial against a single exact baseline.** OCI/npm/PyPI adapters, Storage, Network and accounting must be tested together for cross-lane contract drift before Validation.
+6. **Final real-host/cross-worker Validation is downstream evidence, not an implementation lane shortcut.** Preparation may run in parallel, but PASS can only bind the fully integrated exact SHA/environment.
+
+No separate UI lane is required merely to create parallelism. `packages/admin` work exists only if the later Task DAG can derive a bounded visibility concern from §12 without widening Product scope. Likewise no Go/Cargo/Maven, Popular Index, v0.6 Service/Ingress, DomainHarness/AI Runtime, FastDev archival or autonomous-operations lane may be created from this L2.
+
+---
+
+## 23. Review-readiness statement
+
+This successor candidate is ready for a genuinely Fresh Independent L2 Architecture Review because:
 
 - Frozen Product semantics are preserved without widening;
 - all U1–U13 are explicitly disposed;
+- U1 now includes explicit Candidate Patterns + Evidence, a qualitative Decision Matrix, alternatives/trade-offs/failure modes, and a v0.4-compatible rollback/disable escape hatch;
+- the architecture explains why a universal CAS/proxy is not selected and why OCI delegation differs from npm/PyPI;
+- Task DAG Lane Hints now expose stable inputs, ownership/write-set boundaries, safe parallelism, serial dependencies, convergence points and validation responsibilities without creating a Task DAG;
 - no Research Demo is required by the current evidence set;
 - OCI/npm/PyPI flows are separately defined;
 - identity/source/scope/security boundaries are explicit;
@@ -1082,4 +1192,4 @@ This candidate is ready for a genuinely Fresh Independent L2 Architecture Review
 - validation architecture includes positive and negative journeys;
 - the unresolved v0.5 integration-target decision is truthfully recorded as a Controller checkpoint rather than invented here.
 
-Fresh review must bind the exact L2 HEAD and this path. `PASS_CANDIDATE` authorizes only that review. It does not authorize L2 Freeze, Task DAG, implementation, merge, Release Qualification, or FastDev archival.
+Fresh review must bind the exact successor L2 HEAD and this path. This repair does not authorize L2 Freeze, Task DAG, implementation, merge, Release Qualification, or FastDev archival.
