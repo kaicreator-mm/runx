@@ -1,0 +1,15 @@
+$ pnpm exec vitest run --project @ecf/node-agent
+
+ RUN  v5.0.1 C:/Dev/Worktrees/runx-validator2
+
+
+ Test Files  16 passed | 2 skipped (18)
+      Tests  202 passed | 18 skipped (220)
+   Start at  15:38:45
+   Duration  5.97s (transform 50%, import 34%, tests 15%, worker 1%)
+
+  Transform  |@ecf/node-agent| transforming modules took 22.58s · 50% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+exit=0
