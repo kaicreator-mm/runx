@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstat, mkdtemp, readFile, readlink, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdtemp, readFile, readlink, rm, stat, statfs, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -9,6 +9,7 @@ const runRealLinux = process.platform === "linux" && process.env.RUNX_CHK003_REA
 const suite = runRealLinux ? describe : describe.skip;
 const DIGEST = `sha256:${"b".repeat(64)}`;
 const LIMITS = { max_entries: 100, max_file_bytes: 1024 * 1024, max_total_file_bytes: 4 * 1024 * 1024 };
+const EXT4_SUPER_MAGIC = 0xef53;
 
 function sha(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
@@ -56,6 +57,16 @@ suite("CHK003 real Linux tuple", () => {
   it("CHK003-P1 / CHK003-P2 restores bytes mode directories symlink and leaves outside sentinel untouched", async () => {
     const parent = await mkdtemp(path.join(os.tmpdir(), "runx-chk003-linux-"));
     try {
+      const [kernelRelease, osRelease, filesystem] = await Promise.all([
+        readFile("/proc/sys/kernel/osrelease", "utf8"),
+        readFile("/etc/os-release", "utf8"),
+        statfs(parent),
+      ]);
+      expect(kernelRelease.toLowerCase()).toContain("microsoft");
+      expect(osRelease).toMatch(/^ID=ubuntu$/m);
+      expect(filesystem.type).toBe(EXT4_SUPER_MAGIC);
+      const parentDevice = (await stat(parent)).dev;
+
       const fileBytes = Buffer.from([0, 255, 13, 10, 1, 2, 3]);
       const tarBytes = archive([
         { path: "bin", kind: "directory", mode: 0o755 },
@@ -140,6 +151,7 @@ suite("CHK003 real Linux tuple", () => {
       const beforeSentinel = sha(await readFile(sentinel));
       const outcome = await restorer.restore(input);
       expect(outcome.status).toBe("INSTALLED");
+      expect((await stat(targetRoot)).dev).toBe(parentDevice);
       expect(await readFile(path.join(targetRoot, "bin/tool"))).toEqual(fileBytes);
       expect((await lstat(path.join(targetRoot, "bin/tool"))).mode & 0o777).toBe(0o755);
       expect(await readlink(path.join(targetRoot, "current"))).toBe("bin/tool");
