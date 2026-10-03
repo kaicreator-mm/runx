@@ -1,0 +1,190 @@
+# BOUND — see banner in EXECUTION_CONTRACT.md; draft wording below is superseded.
+schema: ai-dev/test-matrix-v4
+task_id: CHK003
+rule: every frozen W1-R1 oracle key remains unchanged and visible in test titles/evidence
+quality_rule: every kernel and must-not has a public-boundary direct-construction adversarial case
+
+positive:
+  - id: CHK003-P1
+    title: real WSL Ubuntu ext4 restore preserves binary bytes executable mode directories and symlink targets
+    environment: WSL Ubuntu ext4
+    env_gate: RUNX_CHK003_REAL_LINUX=1
+    proves: [CHK003-K1, CHK003-K2, CHK003-K3]
+    assertions:
+      - outcome is INSTALLED
+      - exact RT003 revision/platform/manifest facts match descriptor before staging mutation
+      - archive and manifest size/hash verified before extraction
+      - complete archive member inventory validated before extraction
+      - restored tree exactly matches manifest paths/types/modes/file bytes/link targets
+      - staging and target are proven same-filesystem
+      - install is one same-filesystem atomic rename
+      - checkpoint backing is unchanged
+  - id: CHK003-P2
+    title: outside-root sentinel is untouched during successful real Linux restore
+    environment: WSL Ubuntu ext4
+    env_gate: RUNX_CHK003_REAL_LINUX=1
+    proves: [CHK003-K3]
+    assertions:
+      - outside sentinel digest before equals after
+      - staging and target filesystem identity is recorded
+
+negative:
+  - id: CHK003-N1
+    title: missing object returns CHECKPOINT_MISSING without extraction
+    proves: [CHK003-K1, CHK003-K4, CHK003-K5]
+    counters: { extraction_calls: 0, install_calls: 0, checkpoint_mutations: 0, ready_calls: 0 }
+  - id: CHK003-N2
+    title: corrupt archive or manifest hash returns CHECKPOINT_CORRUPT before extraction
+    proves: [CHK003-K1, CHK003-K4, CHK003-K5]
+    variants: [archive_hash, archive_size, manifest_hash, manifest_size]
+    counters: { extraction_calls: 0, install_calls: 0, checkpoint_mutations: 0, ready_calls: 0 }
+  - id: CHK003-N3
+    title: wrong tenant or Environment membership returns CHECKPOINT_WRONG_MEMBERSHIP
+    proves: [CHK003-K1, CHK003-K4, CHK003-K5]
+    variants: [tenant, environment, checkpoint_identity]
+    counters: { extraction_calls: 0, install_calls: 0, checkpoint_mutations: 0, ready_calls: 0 }
+  - id: CHK003-N4
+    title: incompatible workspace version or runtime revision/platform returns CHECKPOINT_INCOMPATIBLE
+    proves: [CHK003-K1, CHK003-K4, CHK003-K5]
+    variants: [workspace_version, runtime_revision, runtime_platform, runtime_manifest_digest, rt003_projection_mismatch]
+    counters: { extraction_calls: 0, install_calls: 0, checkpoint_mutations: 0, ready_calls: 0 }
+  - id: CHK003-N5
+    title: absolute traversal noncanonical or duplicate member returns UNSAFE_MEMBER before extraction
+    environment: WSL Ubuntu ext4
+    env_gate: RUNX_CHK003_REAL_LINUX=1
+    proves: [CHK003-K1, CHK003-K3, CHK003-K4, CHK003-K5]
+    fixtures: generated_malicious_archives_only
+    variants: [absolute_path, parent_traversal, noncanonical_path, duplicate_path]
+    counters: { extraction_calls: 0, extracted_member_writes: 0, install_calls: 0 }
+  - id: CHK003-N6
+    title: link-ancestor write attempt returns UNSAFE_MEMBER without touching sentinel
+    environment: WSL Ubuntu ext4
+    env_gate: RUNX_CHK003_REAL_LINUX=1
+    proves: [CHK003-K1, CHK003-K3, CHK003-K4]
+    fixtures: generated_malicious_archives_only
+    assertions:
+      - full member validation rejects descendant under symlink ancestor
+      - outside sentinel before equals after
+      - extraction_calls equals 0
+  - id: CHK003-N7
+    title: special member returns UNSAFE_MEMBER with sanitized relative evidence
+    environment: WSL Ubuntu ext4
+    env_gate: RUNX_CHK003_REAL_LINUX=1
+    privileged_fixture_gate: RUNX_CHK003_WSL_ROOT=1
+    fixtures: generated_malicious_archives_only
+    proves: [CHK003-K1, CHK003-K3, CHK003-K5]
+    variants: [fifo, socket, block_device, char_device, hardlink_or_other_unsupported_kind]
+    counters: { extraction_calls: 0, install_calls: 0 }
+  - id: CHK003-N8
+    title: quota overflow returns QUOTA_EXCEEDED using minimum runtime policy worker limit
+    proves: [CHK003-K1, CHK003-K4, CHK003-K5]
+    variants: [entry_count, per_file_bytes, total_bytes, runtime_is_minimum, policy_is_minimum, worker_is_minimum, missing_limit_authority, invalid_limit_authority]
+    effective_limit: min(runtime_limit, policy_limit, worker_limit)
+    missing_authority: fail_closed
+    counters: { extraction_calls: 0, install_calls: 0 }
+
+failure:
+  - id: CHK003-F1
+    title: interrupted extraction leaves target unchanged and staging cleaned
+    environment: WSL Ubuntu ext4
+    env_gate: RUNX_CHK003_REAL_LINUX=1
+    proves: [CHK003-K4, CHK003-K5]
+    inject_at: [directory_create, regular_file_write, mode_apply, symlink_create, staged_tree_reverify, atomic_rename]
+    assertions:
+      - outcome is STAGING_INTERRUPTED
+      - target snapshot before equals after
+      - outside sentinel before equals after
+      - checkpoint backing unchanged
+      - staging absent after cleanup
+      - ready_calls equals 0
+      - historical_fallback_calls equals 0
+  - id: CHK003-F2
+    title: repeated cleanup after interrupted staging is idempotent
+    environment: WSL Ubuntu ext4
+    env_gate: RUNX_CHK003_REAL_LINUX=1
+    proves: [CHK003-K4]
+    assertions:
+      - first cleanup converges staging to absent
+      - second cleanup succeeds or no-ops with staging absent
+      - target and checkpoint remain unchanged
+
+direct_construction_adversarial:
+  - id: CHK003-DC-K1-RAW-INVENTORY
+    kernel: CHK003-K1
+    construct: call exported extractor boundary with raw/unvalidated archive inventory or forged proof
+    expect: rejected before any extracted-tree write
+  - id: CHK003-DC-K2-UNVERIFIED-STAGING
+    kernel: CHK003-K2
+    construct: call exported installer boundary with mismatched or unverified staged tree
+    expect: rejected before rename; target unchanged
+  - id: CHK003-DC-K3-ESCAPE-ROOT
+    kernel: CHK003-K3
+    construct: strict restore/root/member boundary with absolute parent-traversal or symlink-ancestor path
+    expect: rejected before filesystem mutation
+  - id: CHK003-DC-K4-MUTATING-DEPS
+    kernel: CHK003-K4
+    construct: restorer constructor options containing checkpoint put/delete READY callback or historical fallback hook
+    expect: strict exported constructor rejects unknown/forbidden effect capability
+  - id: CHK003-DC-K5-BAD-RESULT
+    kernel: CHK003-K5
+    construct: exported result boundary with unknown outcome or unsanitized storage URL/credential-bearing evidence
+    expect: unknown outcome rejected and error evidence sanitized
+  - id: CHK003-DC-NO-HISTORICAL
+    must_not: historical_or_rollback_restore
+    construct: restore request/options with fallback_to_previous or historical revision selector
+    expect: strict boundary rejects field; no lookup/fetch occurs
+  - id: CHK003-DC-NO-READY
+    must_not: lifecycle_READY
+    construct: restore constructor/options with READY transition callback or ready state mutation
+    expect: strict boundary rejects field; ready_calls remains zero
+  - id: CHK003-DC-NO-MUTABLE-RUNTIME
+    must_not: mutable_runtime_override
+    construct: request/options with tag/image override conflicting with pinned revision/platform/manifest digest
+    expect: strict boundary rejects or compatibility returns CHECKPOINT_INCOMPATIBLE before staging mutation
+  - id: CHK003-DC-NO-SYMLINK-FOLLOW
+    must_not: symlink_follow
+    construct: extractor/walker options with follow_symlinks true
+    expect: option is unrepresentable or strict constructor rejects
+  - id: CHK003-DC-NO-COPY-FALLBACK
+    must_not: cross_filesystem_copy_fallback
+    construct: installer options requesting copy fallback or staging on different device
+    expect: option rejected or operation fails STAGING_INTERRUPTED/BLOCKED before target mutation; copy_calls zero
+  - id: CHK003-DC-NO-WIRE-INFERENCE
+    must_not: generic_job_wire_shape_inference
+    construct: ordinary JobAssignment carrying source_ref/runtime fields but no explicit typed CHK003 command
+    expect: CHK003 restore invocation count is zero
+
+rt003_binding_cases:
+  - id: CHK003-BIND-RT003-LOOKUP
+    construct: descriptor revision id whose RT003 getRevision returns absent or foreign-tenant revision
+    expect: CHECKPOINT_INCOMPATIBLE or typed not-visible path before fetch/extraction
+  - id: CHK003-BIND-RT003-PROJECTION
+    construct: projectForEnvironment facts differ in platform or manifest digest from checkpoint descriptor
+    expect: CHECKPOINT_INCOMPATIBLE before staging mutation
+
+fixture_lifecycle:
+  ownership: each_describe_block_owns_its_mkdtemp_archive_staging_target_and_outside_sentinel
+  generated_only: malicious archive bytes are generated in test setup and are public-safe
+  teardown: afterEach_or_afterAll_same_owner_removes_all_fixture_paths
+  shared_mutable_fixture_between_describes: forbidden
+  nested_daemon_host_network: forbidden
+  docker_registry_claim: none_required_for_CHK003
+
+required_validation:
+  install_command: pnpm install --frozen-lockfile
+  package_commands:
+    - pnpm --filter @ecf/node-agent typecheck
+    - pnpm exec vitest run --project @ecf/node-agent
+  repo_commands:
+    - pnpm typecheck
+    - pnpm test
+  linux_tuple:
+    env_gate: RUNX_CHK003_REAL_LINUX=1
+    privileged_fixture_gate: RUNX_CHK003_WSL_ROOT=1
+    environment: WSL Ubuntu ext4
+    windows_skip_allowed: false
+    exact_sha: true
+    generated_malicious_archive_fixtures_only: true
+    filesystem_identity_evidence: true
+    docker_required: false
+    registry_required: false

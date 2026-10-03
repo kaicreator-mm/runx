@@ -1,0 +1,11 @@
+$ pnpm exec vitest run --project @ecf/node-agent
+
+ RUN  v5.0.1 C:/Dev/Worktrees/runx-validator2
+
+
+ Test Files  16 passed | 2 skipped (18)
+      Tests  202 passed | 26 skipped (228)
+   Start at  18:53:52
+   Duration  6.57s (import 72%, transform 18%, tests 9%, worker 1%)
+
+exit=0
