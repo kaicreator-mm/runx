@@ -1,8 +1,9 @@
+# BOUND — see banner in EXECUTION_CONTRACT.md; draft wording below is superseded.
 # DRAFT — exact ENV003 symbols/base and Q1 must be bound before execution.
 schema: ai-dev/test-matrix-v4
 task_id: CHK002
 analysis_base: 31cdf272737c604a31ca62eb5549483b4a41cae2
-executable_base: '<BIND_AT_ENV003_MERGE>'
+executable_base: 'b95c830e29323ba694485b10533413d23b142483'
 
 oracles:
   - id: CHK002-P1
