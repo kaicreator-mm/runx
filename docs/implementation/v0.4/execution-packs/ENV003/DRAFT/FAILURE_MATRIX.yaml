@@ -1,0 +1,63 @@
+task: ENV003
+state: DRAFT
+analysis_base: 4a8ae6f0c9bbc4617b9d9baee72a8e4b09945ab2
+
+failures:
+  - id: ENV003-F01
+    condition: command/result generation differs from current Environment generation
+    handling: reject as stale evidence; no durable mutation; no replay
+  - id: ENV003-F02
+    condition: owner_id differs from current RuntimeOwner
+    handling: reject as stale evidence; no durable mutation; no release
+  - id: ENV003-F03
+    condition: agent_incarnation_id differs from current owner incarnation
+    handling: reject as stale incarnation; retain bounded evidence; never reattach old command
+  - id: ENV003-F04
+    condition: op_id/execution_id does not match the current admitted execution
+    handling: reject as foreign/stale evidence; do not mutate another operation
+  - id: ENV003-F05
+    condition: AllocationRef differs from current owner allocation
+    handling: reject; fixed_pool compares kind+allocation_id, lease compares kind+lease_id+epoch; never synthesize fixed-pool epoch
+  - id: ENV003-F06
+    condition: agent lacks Environment capability/checkpoint/OCI tuple
+    handling: do not dispatch; legacy Job eligibility/heartbeat is unaffected
+  - id: ENV003-F07
+    condition: Environment becomes transitional before result reaches Store terminal transaction
+    handling: Store conflict is authoritative; retain transition-race evidence; no EnvironmentExecution terminal mutation; no automatic retry/replay; no persistent allocation release
+  - id: ENV003-F08
+    condition: duplicate result arrives after execution is already terminal/ambiguous
+    handling: durable transaction rejects duplicate terminal mutation; record bounded duplicate evidence only
+  - id: ENV003-F09
+    condition: immutable source descriptor hash does not verify
+    handling: fail prepare/materialization; do not expose READY; do not execute source content
+  - id: ENV003-F10
+    condition: workspace seed contains absolute path, traversal, symlink escape, special-file escape, or executable hook
+    handling: CHK001 validation/materializer rejects before commitReady
+  - id: ENV003-F11
+    condition: RT003 authority cannot resolve immutable source object without a new cross-task contract
+    handling: Builder STOP; report blocker; do not guess filesystem path, invent storage schema, or pull API002/WIR001 into ENV003
+  - id: ENV003-F12
+    condition: owned child/container/gate remains live after command process exits
+    handling: withhold terminal result; perform bounded owner-local cleanup; if clean idle cannot be proven, return AMBIGUOUS evidence
+  - id: ENV003-F13
+    condition: Environment command cleanup would call Job terminal allocation cleanup or free persistent Environment reservation
+    handling: hard reject/test failure; ENV003 cleanup is owner-local only
+  - id: ENV003-F14
+    condition: Environment poll/result implementation requires changing legacy Job heartbeat assignment schema
+    handling: design violation; stop and keep dedicated Environment channel instead
+  - id: ENV003-F15
+    condition: real test prerequisite is missing
+    handling: explicit skip/fail according to gate policy; never fake real-host PASS
+  - id: ENV003-F16
+    condition: real test attempts host networking, shared daemon reuse, or shared service restart
+    handling: test harness violation; abort fixture and report failure
+  - id: ENV003-F17
+    condition: test claims ext4 using /tmp or an unproven path on WSL
+    handling: invalid evidence; require private TMPDIR and findmnt proof
+
+invariants:
+  - Store/EnvironmentService remains the only terminal mutation authority
+  - stale or ambiguous agent evidence never changes current Environment authority
+  - command completion never frees the Environment reservation
+  - no ENV003 path changes legacy Job wire behavior
+  - no later-task integration is pulled forward
