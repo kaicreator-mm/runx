@@ -56,6 +56,21 @@ import type {
   EnvironmentOperation,
   RuntimeOwner,
 } from "@ecf/contracts";
+// -- CHK002 checkpoint save (Workspace Save Tx1/Tx2) ---------------------------
+import {
+  CheckpointDescriptorSchema,
+  CheckpointPublicationAttemptSchema,
+  decideCheckpointPublication,
+  isCheckpointPublicationAuthorizationIntact,
+  sha256Hex,
+  stableStringify,
+} from "@ecf/contracts";
+import type {
+  CheckpointDescriptor,
+  CheckpointPublicationAttempt,
+  DurableCheckpointBacking,
+  EnvironmentIdleFacts,
+} from "@ecf/contracts";
 
 // ---------------------------------------------------------------------------
 // Record shapes (contracts types + store-only bookkeeping columns)
@@ -674,7 +689,71 @@ export interface Store {
     operations: EnvironmentOperation[];
     executions: EnvironmentExecution[];
   };
+  // -- CHK002 checkpoint save (Workspace Save Tx1/Tx2) -------------------------
+  claimCheckpointSave(input: CheckpointSaveClaimInput): CheckpointSaveClaimResult;
+  publishCheckpoint(input: CheckpointSavePublishInput): CheckpointSavePublishResult;
+  failCheckpointSave(input: CheckpointSaveFailInput): EnvironmentOperation;
+  getCheckpoint(checkpointId: string): CheckpointDescriptor | undefined;
   listNonTerminalEnvironmentOperations(tenant?: string): EnvironmentOperation[];
+}
+
+// -- CHK002 checkpoint save types (Store-local; no new contracts file) --------
+
+export interface CheckpointSaveClaimInput {
+  tenant: string;
+  env_id: string;
+  request_key: string;
+  input_hash: string;
+  expected_generation: number;
+  expected_state_version: number;
+  now: Timestamp;
+}
+
+export interface CheckpointSaveReservation {
+  checkpoint_id: string;
+  checkpoint_revision: number;
+}
+
+export interface CheckpointSaveOwnerFacts {
+  owner_id: string;
+  agent_incarnation_id: string;
+}
+
+export type CheckpointSaveClaimResult =
+  | {
+      kind: "created";
+      environment: Environment;
+      operation: EnvironmentOperation;
+      operation_token: string;
+      reservation: CheckpointSaveReservation;
+      owner: CheckpointSaveOwnerFacts;
+    }
+  | { kind: "observe_existing"; environment: Environment; operation: EnvironmentOperation };
+
+export interface CheckpointSavePublishInput {
+  attempt: CheckpointPublicationAttempt;
+  descriptor: CheckpointDescriptor;
+  backing: DurableCheckpointBacking;
+  idle: EnvironmentIdleFacts;
+  operation_token: string;
+  now: Timestamp;
+}
+
+export interface CheckpointSavePublishResult {
+  environment: Environment;
+  operation: EnvironmentOperation;
+  checkpoint_id: string;
+  checkpoint_revision: number;
+}
+
+export interface CheckpointSaveFailInput {
+  env_id: string;
+  op_id: string;
+  operation_token: string;
+  generation: number;
+  state_version: number;
+  error_text: string;
+  now: Timestamp;
 }
 
 // ---------------------------------------------------------------------------
@@ -3506,6 +3585,271 @@ export class SqliteStore implements Store {
         limit,
       ).map(rowToEnvironmentExecution),
     };
+  }
+
+  // -- CHK002 checkpoint save (Workspace Save Tx1/Tx2) ---------------------------
+
+  /**
+   * Tx1: idempotent Save claim. One transaction rechecks the ENV001 SAVE
+   * admission against the current durable row, reserves the next monotonic
+   * checkpoint revision (gaps are valid), inserts one SAVE operation and moves
+   * the Environment to SAVING with a fresh state_version. A retry with the
+   * same request key + input hash observes the same durable op; a different
+   * input hash conflicts before any effect.
+   */
+  claimCheckpointSave(input: CheckpointSaveClaimInput): CheckpointSaveClaimResult {
+    if (input.request_key.trim() === "" || input.input_hash.trim() === "") {
+      throw new EnvironmentStoreError("validation", "checkpoint save claim requires a request key and input hash");
+    }
+    return this.environmentImmediate(() => {
+      const envRow = this.envRow(input.env_id);
+      if (!envRow) throw new EnvironmentStoreError("not_found", `environment ${input.env_id} not found`);
+      if (this.envIsTombstonedRow(envRow)) {
+        throw new EnvironmentStoreError("tombstoned", "environment is tombstoned; all later use is denied");
+      }
+      const current = rowToEnvironment(envRow);
+      if (current.tenant !== input.tenant) {
+        throw new EnvironmentStoreError("conflict", "checkpoint save claim tenant is not the Environment tenant");
+      }
+      const existingOpRow = this.get(
+        `SELECT * FROM environment_operations WHERE env_id = ? AND idempotency_key = ?`,
+        input.env_id,
+        input.request_key,
+      );
+      if (existingOpRow) {
+        const existing = rowToEnvironmentOperation(existingOpRow);
+        if (existing.kind !== "SAVE" || existing.input_hash !== input.input_hash) {
+          throw new EnvironmentStoreError("conflict", "idempotency key is already bound to a different operation input");
+        }
+        return { kind: "observe_existing" as const, environment: current, operation: existing };
+      }
+      if (current.generation !== input.expected_generation || current.state_version !== input.expected_state_version) {
+        throw new EnvironmentStoreError("conflict", "checkpoint save claim fence is stale (generation/state_version)");
+      }
+      const liveExecution = this.get(
+        `SELECT status FROM environment_executions WHERE env_id = ? AND status IN ('ACCEPTED','STARTED','AMBIGUOUS') ORDER BY created_at DESC LIMIT 1`,
+        input.env_id,
+      );
+      const verdict = admitEnvironmentOperation(
+        current,
+        "SAVE",
+        liveExecution ? { status: envString(liveExecution, "status") as EnvironmentExecution["status"] } : undefined,
+      );
+      if (!verdict.admitted) {
+        throw new EnvironmentStoreError("conflict", `ENV001 admission rejected the Save claim: ${verdict.reason}`);
+      }
+      const ownerRow = this.get(
+        `SELECT owner_id, agent_incarnation_id FROM environment_runtime_owners WHERE env_id = ? AND generation = ? AND ended_at IS NULL ORDER BY created_at DESC LIMIT 1`,
+        input.env_id,
+        current.generation,
+      );
+      if (!ownerRow || envString(ownerRow, "owner_id") !== current.current_owner_id) {
+        throw new EnvironmentStoreError("conflict", "checkpoint save claim requires the current live owner row");
+      }
+      const reservedRevision = current.next_checkpoint_revision;
+      const opId = `env-op-${sha256Hex(stableStringify({ env_id: input.env_id, kind: "SAVE", request_key: input.request_key, input_hash: input.input_hash })).slice(0, 40)}`;
+      const operationToken = `env-token-${sha256Hex(stableStringify({ env_id: input.env_id, op_id: opId, kind: "SAVE", request_key: input.request_key, input_hash: input.input_hash })).slice(0, 40)}`;
+      const checkpointId = `chk-${sha256Hex(stableStringify({ env_id: input.env_id, checkpoint_revision: reservedRevision, op_id: opId })).slice(0, 32)}`;
+      this.run(
+        `INSERT INTO environment_operations (op_id, operation_token, env_id, expected_generation, expected_state_version, kind, idempotency_key, input_hash, phase, pinned_owner_id, pinned_checkpoint_id, effect_ids_json, result_json, error, requires_verification, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,'ADMITTED',?,?,'[]',NULL,NULL,1,?,?)`,
+        opId,
+        operationToken,
+        input.env_id,
+        current.generation,
+        current.state_version,
+        "SAVE",
+        input.request_key,
+        input.input_hash,
+        current.current_owner_id ?? null,
+        checkpointId,
+        input.now,
+        input.now,
+      );
+      const changes = this.run(
+        `UPDATE environments SET active_operation_id = ?, state = 'SAVING', state_version = state_version + 1, next_checkpoint_revision = next_checkpoint_revision + 1, updated_at = ? WHERE env_id = ? AND generation = ? AND state_version = ? AND state = 'READY' AND active_operation_id IS NULL AND deleted_at IS NULL`,
+        opId,
+        input.now,
+        input.env_id,
+        current.generation,
+        current.state_version,
+      );
+      if (changes !== 1) {
+        throw new EnvironmentStoreError("conflict", "checkpoint save claim lost the race; zero mutation");
+      }
+      return {
+        kind: "created" as const,
+        environment: this.envOf(this.envRow(input.env_id)),
+        operation: this.opOf(this.opRow(opId)),
+        operation_token: operationToken,
+        reservation: { checkpoint_id: checkpointId, checkpoint_revision: reservedRevision },
+        owner: { owner_id: envString(ownerRow, "owner_id"), agent_incarnation_id: envString(ownerRow, "agent_incarnation_id") },
+      };
+    });
+  }
+
+  /**
+   * Tx2: fenced atomic publication. Inside one transaction this rechecks the
+   * intact CHK001 publication authorization, re-reads Environment/owner/op,
+   * verifies the exact generation/state_version/owner/active-SAVE-op fence and
+   * the reserved/prior revision CAS, recomputes decideCheckpointPublication
+   * against fresh facts (SAVING + SAVE authority), then inserts the immutable
+   * checkpoint descriptor, advances the current pointer, terminalizes the SAVE
+   * operation and restores READY. Any stale input mutates zero rows.
+   */
+  publishCheckpoint(input: CheckpointSavePublishInput): CheckpointSavePublishResult {
+    const attempt = CheckpointPublicationAttemptSchema.parse(input.attempt);
+    const descriptor = CheckpointDescriptorSchema.parse(input.descriptor);
+    return this.environmentImmediate(() => {
+      const envRow = this.envRow(attempt.env_id);
+      if (!envRow) throw new EnvironmentStoreError("not_found", `environment ${attempt.env_id} not found`);
+      if (this.envIsTombstonedRow(envRow)) {
+        throw new EnvironmentStoreError("tombstoned", "environment is tombstoned; all later use is denied");
+      }
+      const current = rowToEnvironment(envRow);
+      const opRow = this.opRow(attempt.expected_op_id);
+      if (!opRow) throw new EnvironmentStoreError("conflict", "checkpoint save operation is no longer current");
+      const operation = rowToEnvironmentOperation(opRow);
+      if (
+        operation.env_id !== attempt.env_id ||
+        operation.kind !== "SAVE" ||
+        operation.idempotency_key !== attempt.idempotency_key ||
+        operation.input_hash !== attempt.input_hash ||
+        operation.pinned_owner_id !== attempt.expected_owner_id ||
+        operation.pinned_checkpoint_id !== descriptor.checkpoint_id ||
+        (operation.phase !== "ADMITTED" && operation.phase !== "RUNNING")
+      ) {
+        throw new EnvironmentStoreError("conflict", "checkpoint save operation fence no longer matches the completion");
+      }
+      const ownerRow = this.get(
+        `SELECT owner_id, env_id, generation, ended_at FROM environment_runtime_owners WHERE owner_id = ?`,
+        attempt.expected_owner_id,
+      );
+      if (
+        !ownerRow ||
+        envString(ownerRow, "env_id") !== attempt.env_id ||
+        envNumber(ownerRow, "generation") !== attempt.expected_generation ||
+        envNullableString(ownerRow, "ended_at") !== null
+      ) {
+        throw new EnvironmentStoreError("conflict", "checkpoint save owner is not the current live authority");
+      }
+      const priorRevision = current.current_checkpoint_id == null
+        ? 0
+        : (() => {
+            const priorRow = this.get(`SELECT checkpoint_revision FROM checkpoints WHERE checkpoint_id = ?`, current.current_checkpoint_id);
+            if (!priorRow) throw new EnvironmentStoreError("conflict", "current checkpoint reference has no durable descriptor row");
+            return envNumber(priorRow, "checkpoint_revision");
+          })();
+      if (priorRevision !== attempt.current_published_revision) {
+        throw new EnvironmentStoreError("conflict", "checkpoint completion is stale: prior current revision moved");
+      }
+      if (!(current.next_checkpoint_revision > attempt.reserved_revision)) {
+        throw new EnvironmentStoreError("conflict", "checkpoint completion is stale: reservation is no longer open");
+      }
+      const decision = decideCheckpointPublication({
+        attempt,
+        descriptor,
+        environment: current,
+        owner: {
+          owner_id: envString(ownerRow, "owner_id"),
+          env_id: envString(ownerRow, "env_id"),
+          generation: envNumber(ownerRow, "generation"),
+          ended_at: envNullableString(ownerRow, "ended_at"),
+        },
+        operation,
+        idle: input.idle,
+        backing: input.backing,
+      });
+      if (!decision.allowed) {
+        throw new EnvironmentStoreError("conflict", `CHK001 publication denied (${decision.code}): ${decision.reason}`);
+      }
+      if (!isCheckpointPublicationAuthorizationIntact(decision.authorization)) {
+        throw new EnvironmentStoreError("conflict", "checkpoint publication authorization is not intact");
+      }
+      this.run(
+        `INSERT INTO checkpoints (checkpoint_id, tenant, env_id, checkpoint_revision, descriptor_json, op_id, owner_id, generation, committed_at) VALUES (?,?,?,?,?,?,?,?,?)`,
+        descriptor.checkpoint_id,
+        descriptor.tenant,
+        descriptor.env_id,
+        descriptor.checkpoint_revision,
+        JSON.stringify(descriptor),
+        operation.op_id,
+        attempt.expected_owner_id,
+        attempt.expected_generation,
+        descriptor.committed_at,
+      );
+      const envChanges = this.run(
+        `UPDATE environments SET current_checkpoint_id = ?, state = 'READY', active_operation_id = NULL, state_version = state_version + 1, updated_at = ? WHERE env_id = ? AND generation = ? AND state_version = ? AND state = 'SAVING' AND active_operation_id = ? AND deleted_at IS NULL`,
+        descriptor.checkpoint_id,
+        input.now,
+        attempt.env_id,
+        attempt.expected_generation,
+        attempt.expected_state_version,
+        attempt.expected_op_id,
+      );
+      const opChanges = this.run(
+        `UPDATE environment_operations SET phase = 'COMPLETED', requires_verification = 0, result_json = ?, updated_at = ? WHERE op_id = ? AND operation_token = ? AND env_id = ? AND phase IN ('ADMITTED','RUNNING')`,
+        JSON.stringify({ checkpoint_id: descriptor.checkpoint_id, checkpoint_revision: descriptor.checkpoint_revision }),
+        input.now,
+        attempt.expected_op_id,
+        input.operation_token,
+        attempt.env_id,
+      );
+      if (envChanges !== 1 || opChanges !== 1) {
+        throw new EnvironmentStoreError("conflict", "checkpoint publication lost the CAS; zero mutation");
+      }
+      return {
+        environment: this.envOf(this.envRow(attempt.env_id)),
+        operation: this.opOf(this.opRow(attempt.expected_op_id)),
+        checkpoint_id: descriptor.checkpoint_id,
+        checkpoint_revision: descriptor.checkpoint_revision,
+      };
+    });
+  }
+
+  /**
+   * Dedicated Save failure terminalizer: one transaction marks the active SAVE
+   * operation FAILED and restores the Environment to READY idle with a fresh
+   * state_version. Current pointer, reserved revision (gaps are valid) and
+   * allocation are never touched; uploaded bytes stay non-authoritative orphans.
+   */
+  failCheckpointSave(input: CheckpointSaveFailInput): EnvironmentOperation {
+    return this.environmentImmediate(() => {
+      const envRow = this.envRow(input.env_id);
+      if (!envRow) throw new EnvironmentStoreError("not_found", `environment ${input.env_id} not found`);
+      const current = rowToEnvironment(envRow);
+      if (current.state !== "SAVING" || current.active_operation_id !== input.op_id) {
+        throw new EnvironmentStoreError("conflict", "checkpoint save failure requires the active SAVING operation");
+      }
+      if (current.generation !== input.generation || current.state_version !== input.state_version) {
+        throw new EnvironmentStoreError("conflict", "checkpoint save failure fence is stale (generation/state_version)");
+      }
+      const opChanges = this.run(
+        `UPDATE environment_operations SET phase = 'FAILED', requires_verification = 0, error = ?, updated_at = ? WHERE op_id = ? AND operation_token = ? AND env_id = ? AND kind = 'SAVE' AND phase IN ('ADMITTED','RUNNING')`,
+        input.error_text,
+        input.now,
+        input.op_id,
+        input.operation_token,
+        input.env_id,
+      );
+      const envChanges = this.run(
+        `UPDATE environments SET state = 'READY', active_operation_id = NULL, state_version = state_version + 1, updated_at = ? WHERE env_id = ? AND generation = ? AND state_version = ? AND state = 'SAVING' AND active_operation_id = ? AND deleted_at IS NULL`,
+        input.now,
+        input.env_id,
+        input.generation,
+        input.state_version,
+        input.op_id,
+      );
+      if (opChanges !== 1 || envChanges !== 1) {
+        throw new EnvironmentStoreError("conflict", "checkpoint save failure lost the CAS; zero mutation");
+      }
+      return this.opOf(this.opRow(input.op_id));
+    });
+  }
+
+  getCheckpoint(checkpointId: string): CheckpointDescriptor | undefined {
+    const row = this.get(`SELECT descriptor_json FROM checkpoints WHERE checkpoint_id = ?`, checkpointId);
+    if (!row) return undefined;
+    return CheckpointDescriptorSchema.parse(JSON.parse(envString(row, "descriptor_json")));
   }
 
   listNonTerminalEnvironmentOperations(tenant?: string): EnvironmentOperation[] {

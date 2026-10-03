@@ -340,7 +340,7 @@ export type CheckpointPublicationAttempt = z.infer<typeof CheckpointPublicationA
 export const CheckpointPublicationDenialCodeSchema = z.enum([
   "tenant_mismatch",
   "environment_mismatch",
-  "environment_not_ready",
+  "environment_not_saving",
   "generation_mismatch",
   "state_version_mismatch",
   "owner_not_current",
@@ -450,7 +450,7 @@ export function decideCheckpointPublication(input: {
   if (environment.env_id !== attempt.env_id || owner.env_id !== attempt.env_id || operation.env_id !== attempt.env_id) {
     return publicationDenied("environment_mismatch", "environment membership changed before publication");
   }
-  if (environment.state !== "READY") return publicationDenied("environment_not_ready", "save publication requires current READY authority");
+  if (environment.state !== "SAVING") return publicationDenied("environment_not_saving", "save publication requires the SAVING Save authority");
   if (environment.generation !== attempt.expected_generation || owner.generation !== attempt.expected_generation) {
     return publicationDenied("generation_mismatch", "owner generation is stale");
   }
