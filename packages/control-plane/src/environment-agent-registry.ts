@@ -41,6 +41,8 @@ import type {
 } from "../../contracts/src/environment-command.ts";
 import { EnvironmentServiceError } from "./environments.ts";
 import type { EnvironmentService } from "./environments.ts";
+import { CheckpointSaveCaptureCommandSchema, CheckpointSaveCaptureOrderSchema } from "./checkpoint-save.ts";
+import type { CheckpointSaveCaptureCommand, CheckpointSaveCaptureOrder } from "./checkpoint-save.ts";
 import { gateSeqForJob } from "./config.ts";
 import type { GateConfig } from "./config.ts";
 import type { AllocationRecord, EnvironmentFence, Store } from "./store/sqlite.ts";
@@ -163,6 +165,12 @@ export class EnvironmentAgentRegistry {
   private readonly revokedCommandIds = new Set<string>();
   private readonly retiredCommandIds = new Set<string>();
   private readonly evidence: EnvironmentRegistryEvidence[] = [];
+  // CHK002: single minted checkpoint_save_capture command per Save op.
+  private readonly saveCaptureCommands = new Map<
+    string,
+    { order: CheckpointSaveCaptureOrder; allocation: AllocationRef; command: CheckpointSaveCaptureCommand }
+  >();
+  private saveCaptureHandler: ((command: CheckpointSaveCaptureCommand) => Promise<unknown>) | null = null;
 
   constructor(deps: EnvironmentAgentRegistryDeps) {
     this.store = deps.store;
@@ -381,6 +389,110 @@ export class EnvironmentAgentRegistry {
       const token = authenticate(req.headers.authorization);
       return this.handleResult(req.body, token);
     });
+  }
+
+  // -- CHK002: additive typed checkpoint_save_capture seam ----------------------
+  //
+  // The S0 Environment command/result wire stays untouched; Save capture rides
+  // this registry-owned typed seam. The command carries server-owned
+  // identities, the op-scoped storage reference and bounds only — never a
+  // workspace root path, a raw caller key, or a release callback. Exactly one
+  // command exists per Save operation; a second queue with the same immutable
+  // input observes the same command (F3/N4 dispatch-count authority).
+
+  /** One-time registration of the node-side Save-capture delivery handler. */
+  registerCheckpointSaveCaptureHandler(
+    handler: (command: CheckpointSaveCaptureCommand) => Promise<unknown>,
+  ): void {
+    if (this.saveCaptureHandler != null) {
+      throw new EnvironmentServiceError("conflict", "checkpoint save capture handler is already registered");
+    }
+    this.saveCaptureHandler = handler;
+  }
+
+  /**
+   * Validate Save currentness (SAVING authority, active SAVE op, current
+   * allocation/owner/op fence) and mint the single typed capture command.
+   */
+  queueCheckpointSaveCapture(input: {
+    fence: EnvironmentFence;
+    allocation: AllocationRef;
+    order: CheckpointSaveCaptureOrder;
+  }): CheckpointSaveCaptureCommand {
+    const order = CheckpointSaveCaptureOrderSchema.parse(input.order);
+    const environment = this.store.getEnvironment(input.fence.envId);
+    if (environment == null) throw new EnvironmentServiceError("not_found", "environment is not visible");
+    if (!environmentMatchesFence(environment, input.fence)) {
+      throw new EnvironmentServiceError("conflict", "Environment fence is not current");
+    }
+    if (environment.state !== "SAVING") {
+      throw new EnvironmentServiceError("conflict", "Save capture requires the SAVING Save authority");
+    }
+    if (environment.tenant !== order.tenant || environment.env_id !== order.env_id || input.fence.opId !== order.op_id) {
+      throw new EnvironmentServiceError("conflict", "Save capture order identities differ from current authority");
+    }
+    if (input.fence.ownerId == null || input.fence.ownerId !== order.owner_id || order.generation !== input.fence.generation) {
+      throw new EnvironmentServiceError("conflict", "Save capture order owner/generation is not current");
+    }
+    const operation = this.store.getEnvironmentOperation(input.fence.opId);
+    if (operation == null || operation.env_id !== input.fence.envId ||
+        operation.kind !== "SAVE" || operation.expected_generation !== input.fence.generation ||
+        (operation.phase !== "ADMITTED" && operation.phase !== "RUNNING")) {
+      throw new EnvironmentServiceError("conflict", "Save operation is not the current active SAVE authority");
+    }
+    const durable = currentAllocation(this.store, input.fence.envId, input.fence.generation);
+    const durableRef = durable == null ? null : allocationRefFromRecord(durable);
+    if (durable == null || durableRef == null || !allocationRefEquals(durableRef, input.allocation) ||
+        !allocationRefEquals(durableRef, order.allocation)) {
+      throw new EnvironmentServiceError("conflict", "Save capture allocation does not match the current durable allocation");
+    }
+    const intentId = `save-capture:${input.fence.opId}`;
+    const prior = this.saveCaptureCommands.get(intentId);
+    if (prior != null) {
+      if (stableStringify(prior.order) !== stableStringify(order) || !allocationRefEquals(prior.allocation, input.allocation)) {
+        throw new EnvironmentServiceError("conflict", "save capture intent is already bound to different immutable input");
+      }
+      return prior.command;
+    }
+    const command = CheckpointSaveCaptureCommandSchema.parse({
+      command_kind: "checkpoint_save_capture",
+      command_id: `envcmd-save-${sha256Hex(stableStringify({
+        op_id: input.fence.opId,
+        env_id: input.fence.envId,
+        generation: input.fence.generation,
+        checkpoint_id: order.checkpoint_id,
+      })).slice(0, 40)}`,
+      tenant: order.tenant,
+      env_id: order.env_id,
+      generation: order.generation,
+      owner_id: order.owner_id,
+      agent_incarnation_id: order.agent_incarnation_id,
+      op_id: order.op_id,
+      operation_token: order.operation_token,
+      checkpoint_id: order.checkpoint_id,
+      checkpoint_revision: order.checkpoint_revision,
+      allocation: durableRef,
+      storage: { op_prefix: order.storage_op_prefix },
+      limits: order.limits,
+    });
+    this.saveCaptureCommands.set(intentId, { order, allocation: input.allocation, command });
+    return command;
+  }
+
+  /**
+   * Deliver the minted command through the registered handler. Unknown or
+   * tampered command identities are refused before any dispatch.
+   */
+  async dispatchCheckpointSaveCapture(raw: unknown): Promise<unknown> {
+    const command = CheckpointSaveCaptureCommandSchema.parse(raw);
+    const intent = [...this.saveCaptureCommands.values()].find((candidate) => candidate.command.command_id === command.command_id);
+    if (intent == null || stableStringify(intent.command) !== stableStringify(command)) {
+      throw new EnvironmentServiceError("conflict", "checkpoint save capture command was not minted by this registry");
+    }
+    if (this.saveCaptureHandler == null) {
+      throw new EnvironmentServiceError("unavailable", "no checkpoint save capture handler is registered");
+    }
+    return this.saveCaptureHandler(command);
   }
 
   private assertQueueAuthority(
