@@ -70,6 +70,16 @@ function tar(entries: TarEntry[]): Uint8Array {
   return Buffer.concat(chunks);
 }
 
+function rewriteFirstTarHeaderChecksum(archive: Buffer): void {
+  const header = archive.subarray(0, 512);
+  header.fill(0x20, 148, 156);
+  let checksum = 0;
+  for (const byte of header) checksum += byte;
+  header.write(checksum.toString(8).padStart(6, "0"), 148, 6, "ascii");
+  header[154] = 0;
+  header[155] = 0x20;
+}
+
 const DIGEST = `sha256:${"a".repeat(64)}`;
 const LIMITS = { max_entries: 100, max_file_bytes: 1024 * 1024, max_total_file_bytes: 4 * 1024 * 1024 };
 const FILE_BYTES = Buffer.from([0, 1, 2, 3, 255, 10]);
@@ -201,6 +211,19 @@ describe("CHK003 portable boundary matrix", () => {
     const h = await harness();
     try {
       h.objects.set("archive", Buffer.from(h.f.archive.map((byte, index) => (index === 0 ? byte ^ 1 : byte))));
+      const outcome = await createCheckpointRestorer(h.deps).restore(h.input);
+      expect(outcome.status).toBe("CHECKPOINT_CORRUPT");
+    } finally {
+      await dispose(h.parent);
+    }
+  });
+
+  it("CHK003-N2 malformed TAR UTF-8 returns CHECKPOINT_CORRUPT instead of an untyped parser exception", async () => {
+    const malformed = Buffer.from(tar([{ kind: "file", path: "x", bytes: FILE_BYTES }]));
+    malformed[0] = 0xff;
+    rewriteFirstTarHeaderChecksum(malformed);
+    const h = await harness(fixture({ archive: malformed }));
+    try {
       const outcome = await createCheckpointRestorer(h.deps).restore(h.input);
       expect(outcome.status).toBe("CHECKPOINT_CORRUPT");
     } finally {
