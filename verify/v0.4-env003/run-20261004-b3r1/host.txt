@@ -1,0 +1,48 @@
+tested_sha (C): aa9203aae2e9e83715c674657d3727a6783eebf7
+tree (C): c6e39f4b414e4fcec7bef2c45bccac790ee6437c
+operator: other:local-builder-01 (zcode CLI, dispatch v0.4-ENV003-B3, pack v0.4-ENV003-4a8ae6f0-E1 @ PACK_STALE_NONMATERIAL per Controller disposition 5969952189; R1 repair of review 5972333085 F1)
+
+== Windows gates host (01–05) ==
+host: MINGW64_NT-10.0-26200 Nilar 3.6.10-710e5275.x86_64 2026-07-28 09:32 UTC x86_64 Msys
+node: v26.8.1
+pnpm: 10.15.1
+git: git version 2.55.0.windows.5
+results (final-tree run 2026-10-04 03:51–03:53, exact commands in each file):
+01 install EXIT=0
+02 control-plane typecheck EXIT=0; node-agent typecheck EXIT=0
+03 control-plane vitest 277 passed / 32 skipped EXIT=0; node-agent vitest 186 passed / 20 skipped EXIT=0
+04 workspace typecheck EXIT=0 (11 projects Done, no errors)
+05 pnpm test 1379 passed / 52 skipped EXIT=0 (52 = B2's 51 + the new ENV003-F07 real-tuple no-replay test truthfully NOT_RUN on Windows), no failure markers
+
+gate-5 flake disclosure (pre-existing machine noise, unrelated to this change):
+during earlier iterations on 2026-10-04 (03:23–03:31, including one pristine-
+baseline control run on the unmodified 6ed0bfa tree), the full suite hit 1–2
+30s TIMEOUT flakes per run in the pre-existing NET001 abort-mid-launch family
+(oci-gated-runtime-runner NET001-N14, runner-gate F1-U3) plus one control-plane
+store-single-active T02 lock flake on the baseline control run itself. The
+baseline control reproducing the same class proves the flakes are machine-load
+noise, not this write set; none of those tests were modified. The recorded
+final-tree run at 03:51:25 completed 100 files / 1432 tests with zero failures.
+Earlier recorded EXIT values in the first drafts of 01–05 were replaced: the
+wrapper had piped through `tail`, masking a real TS2339 error in the new
+registry test (union not narrowed past the AMBIGUOUS prepare member); that test
+was fixed (runtime discriminator guard), C amended, and every gate re-run with
+true exit codes on the final tree.
+
+== WSL real-tuple host (06, 07; ENV003-P5-REAL) ==
+host: Linux Nilar 6.18.40.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Fri Jul 31 22:12:15 UTC 2026 x86_64 GNU/Linux; Ubuntu 26.04.1 LTS; ext4 root fs; executed as root via "wsl -u root" (authorized tuple host)
+wsl networking-mode: mirrored
+node: v24.21.0; pnpm 10.15.1
+docker: client 29.1.3 server 29.1.3
+nft: nftables v1.1.6 (Commodore Bullmoose #7)
+checkout: fresh Linux clone /home/cc/runx-env003-b3 from /mnt/c/Dev/xCode/runx (no GitHub fetch as root), detached HEAD at C exactly; git status --porcelain empty before evidence
+gates: RUNX_ENV003_WSL_ROOT=1 RUNX_ENV003_DOCKER=1 RUNX_ENV003_NFT=1 ECF_GATED_OCI_HOLDER_IMAGE=busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e
+TMPDIR: /home/cc/env003-real-tmp-b3 (private ext4 directory; findmnt -T ... -no FSTYPE = ext4; /tmp is tmpfs on this host and was NOT used)
+command: RUNX_ENV003_* ECF_GATED_OCI_HOLDER_IMAGE=... TMPDIR=... timeout 540 /usr/local/bin/node ./node_modules/vitest/vitest.mjs run --project @ecf/node-agent test/environment-runner.real-tuple.test.ts
+result (final tree): 4 passed (4) — B2's 3 + the new "ENV003-P5-REAL ENV003-F07 no-replay: a redelivered completed command never re-executes and its result is never resubmitted" (10239ms, real gated runtime); VITEST_EXIT=0
+postrun: 0 Environment-owned containers; shared woodpecker/gitea compose stack untouched; dockerd uptime 42h22m (never restarted); no ecf veth; no ecf_job nft table; no named netns; DNS fixture address removed from lo; port 53 back to systemd-resolve/dnsTunneling only; private ext4 TMPDIR removed after run (no env003-real-* leftovers; fstype evidence captured before removal)
+
+== repair scope (R1 F1, review 5972333085) ==
+registry: every delivery-implicating terminal disposition retires the delivery (tombstone + dropped intent); poll() re-checks current authority before redelivery and retires moved-authority deliveries; envelope-mismatch results remain bounded stale evidence and do not retire the legitimate in-flight delivery
+runner: completed-result cache answers only the explicit submittedResult() query; redelivery yields a bounded duplicate-delivery observation with no re-execution and no transport.result resubmission
+duplicate-ack idempotency for accepted results (ENV003-P4) and legacy Job behavior (ENV003-P5) unchanged; existing N1/K5/TR coverage assertions unchanged and passing
