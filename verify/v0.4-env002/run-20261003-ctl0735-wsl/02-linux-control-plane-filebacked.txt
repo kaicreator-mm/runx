@@ -1,0 +1,70 @@
+$ RUNX_ENV002_FILE_SQLITE=1 RUNX_ENV002_WSL_ROOT=1 pnpm exec vitest run --project @ecf/control-plane
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90m/home/cc/runx-net001-v3[39m
+
+ [2m[90m↓[39m[22m [30m[43m @ecf/control-plane [49m[39m test/build-adapter-real.test.ts [2m([22m[2m8 tests[22m[2m | [22m[33m7 skipped[39m[2m)[22m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/build-adapter.test.ts [2m([22m[2m33 tests[22m[2m)[22m[33m 344[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/environment-lifecycle.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 175[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/runtime-revisions.test.ts [2m([22m[2m22 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[33m 412[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/gateway.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 426[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/woodpecker.test.ts [2m([22m[2m18 tests[22m[2m)[22m[33m 698[2mms[22m[39m
+   [32m✓[39m Woodpecker endpoints [2m(15)[22m
+     [33m[2m✓[22m[39m pool acquire (P4): Bound fixed_pool lease + launcher job + assignment + capacity charged[33m 304[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/scheduler.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 429[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/environment-store.test.ts [2m([22m[2m43 tests[22m[2m)[22m[33m 1263[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/store-breakglass.test.ts [2m([22m[2m16 tests[22m[2m)[22m[32m 108[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/node-image-durability.test.ts [2m([22m[2m23 tests[22m[2m)[22m[33m 418[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/api.test.ts [2m([22m[2m16 tests[22m[2m)[22m[33m 564[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/allocation.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 348[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/leases.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 120[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/store.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 97[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/gateway-gate.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 261[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/allocation-restart.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 214[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/sweeper.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 189[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/store-enforcement.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 67[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/jobs.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 80[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/pool.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 45[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/catalog-server.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 139[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/node-image-ordering-restart.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 161[2mms[22m[39m
+ [31m❯[39m [30m[43m @ecf/control-plane [49m[39m test/store-single-active.test.ts [2m([22m[2m11 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 10018[2mms[22m[39m
+   [31m❯[39m D003 single-active SQLite boundary [2m(11)[22m
+     [32m✓[39m T01: file-backed startup, committed writes survive close and reopen; no probe residue[32m 16[2mms[22m[39m
+     [33m[2m✓[22m[39m T02: a second OS process is rejected before readiness while the owner holds the lock[33m 4580[2mms[22m[39m
+     [32m✓[39m T03: PRAGMA alone holds no lock and a read holds only SHARED — a real exclusive transaction is required[32m 10[2mms[22m[39m
+     [33m[2m✓[22m[39m T04: orderly handover — close() releases the lock even while the former owner process stays alive[33m 2461[2mms[22m[39m
+     [33m[2m✓[22m[39m T05: abrupt owner death mid-uncommitted-transaction — SQLite auto-recovery keeps only committed data[33m 694[2mms[22m[39m
+     [32m✓[39m T06: two independent :memory: stores are both admitted and isolated[32m 12[2mms[22m[39m
+     [32m✓[39m T07: offline backup/restore — at-rest copy after shutdown reopens with representative data[32m 18[2mms[22m[39m
+[31m     [31m×[31m T08: distinct error classes — bounded busy(5/6) vs CANTOPEN(14) vs NOTADB(26) vs READONLY(8)[39m[32m 19[2mms[22m[39m
+     [32m✓[39m T09: D002 regression — NodeImage registry survives exclusive admission, close and reopen[32m 10[2mms[22m[39m
+     [32m✓[39m T10: D001 regression — BreakGlass intent/allocation/unique live target/CAS survive reopen after admission[32m 9[2mms[22m[39m
+     [33m[2m✓[22m[39m T12: composition startup failure — a second control plane cannot start or listen while the owner is active[33m 2187[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/control-plane [49m[39m test/store-single-active.test.ts[2m > [22mD003 single-active SQLite boundary[2m > [22mT08: distinct error classes — bounded busy(5/6) vs CANTOPEN(14) vs NOTADB(26) vs READONLY(8)
+[31m[1mAssertionError[22m: expected NaN to be 8 // Object.is equality[39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- 8[39m
+[31m+ NaN[39m
+
+[36m [2m❯[22m test/store-single-active.test.ts:[2m280:62[22m[39m
+    [90m278|[39m     } catch (err) {
+    [90m279|[39m       expect(err).not.toBeInstanceOf(SqliteSingleActiveError);
+    [90m280|[39m       expect(Number((err as { errcode?: unknown }).errcode)).toBe(8);
+    [90m   |[39m                                                              [31m^[39m
+    [90m281|[39m     } finally {
+    [90m282|[39m       chmodSync(ro, 0o666);
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m21 passed[39m[22m[2m | [22m[33m1 skipped[39m[90m (23)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m290 passed[39m[22m[2m | [22m[33m8 skipped[39m[90m (300)[39m
+[2m   Start at [22m 15:28:34
+[2m   Duration [22m 12.85s[2m (tests 50%, import 30%, transform 20%, worker 1%)[22m
+
+exit=1
