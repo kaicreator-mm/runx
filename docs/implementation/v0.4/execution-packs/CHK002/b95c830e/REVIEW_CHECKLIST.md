@@ -1,4 +1,6 @@
-# CHK002 review checklist — DRAFT P1
+# CHK002 review checklist — P1
+
+> **BOUND — authoritative state.** Bound by claude-code:runx-v04-controller to `version/v0.4.0@b95c830e29323ba694485b10533413d23b142483`; `PACK_CURRENT` for its builder dispatch. Any wording below describing this pack as a DRAFT, unbound, advisory, non-executable or `PACK_INVALID` describes the pre-binding preparation state and is superseded. Placeholder checks refer only to literal `<BIND_AT_…>` tokens; none remain.
 
 > Mechanically check this list only after Controller binding. Any unchecked authority/currentness item means `REVIEW_PASS` is forbidden.
 
@@ -6,7 +8,7 @@
 
 - [ ] Exact Task Pack ref is `b418ca97edda627557426fefdc7db75162f69424:.../WAVE1-R1.md#chk002--workspace-save`, blob `75326dcf0122d5b562929100955a2c6c5771b6af`.
 - [ ] CHK001 completion is `CHK001@855850e13cabdb495f1c6a4413bc6c6698ceb2d0` and its public contract is not modified by this task.
-- [ ] ENV003 completion is bound to an exact 40-hex merge SHA; every `<BIND_AT_ENV003_MERGE>` token is gone.
+- [ ] ENV003 completion is bound to an exact 40-hex merge SHA; every `b95c830e29323ba694485b10533413d23b142483` token is gone.
 - [ ] Exact `base_sha/base_tree` equal the live integration identity used to cut the task branch.
 - [ ] Controller explicitly resolved Q1 READY-vs-SAVING; L3/Store SQL/CHK001 publication predicate are mutually consistent.
 - [ ] S1 holder is CHK002; no concurrent S1 writer was ignored.

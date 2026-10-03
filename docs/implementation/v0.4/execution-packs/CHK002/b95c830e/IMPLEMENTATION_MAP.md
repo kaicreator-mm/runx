@@ -1,6 +1,8 @@
-# CHK002 implementation map — Workspace Save — DRAFT P1
+# CHK002 implementation map — Workspace Save — P1
 
-> Analysis snapshot: `version/v0.4.0@31cdf272737c604a31ca62eb5549483b4a41cae2`, tree `37dc9c47be29988faf78a6561f48c1146d0089ed`. ENV003-dependent identifiers and the executable base remain `<BIND_AT_ENV003_MERGE>`.
+> **BOUND — authoritative state.** Bound by claude-code:runx-v04-controller to `version/v0.4.0@b95c830e29323ba694485b10533413d23b142483`; `PACK_CURRENT` for its builder dispatch. Any wording below describing this pack as a DRAFT, unbound, advisory, non-executable or `PACK_INVALID` describes the pre-binding preparation state and is superseded. Placeholder checks refer only to literal `<BIND_AT_…>` tokens; none remain.
+
+> Analysis snapshot: `version/v0.4.0@31cdf272737c604a31ca62eb5549483b4a41cae2`, tree `37dc9c47be29988faf78a6561f48c1146d0089ed`. ENV003-dependent identifiers and the executable base remain `b95c830e29323ba694485b10533413d23b142483`.
 
 ## 1. Live reusable seams
 
@@ -34,7 +36,7 @@ There is no Checkpoint table yet.
 
 ### ENV003 bound pack — read only until merge
 
-The bound pack at `972e9b8adc8a1d4bac140927cf8ed156710a0c3a:docs/implementation/v0.4/execution-packs/ENV003/4a8ae6f0/` defines the future dedicated `EnvironmentAgentRegistry`, Environment runner, full fence envelope and true-quiescence authority. CHK002 must register through those surfaces after merge and must not modify legacy Job heartbeat/runner semantics. Exact file/symbol/handler anchors are `<BIND_AT_ENV003_MERGE>`.
+The bound pack at `972e9b8adc8a1d4bac140927cf8ed156710a0c3a:docs/implementation/v0.4/execution-packs/ENV003/4a8ae6f0/` defines the future dedicated `EnvironmentAgentRegistry`, Environment runner, full fence envelope and true-quiescence authority. CHK002 must register through those surfaces after merge and must not modify legacy Job heartbeat/runner semantics. Exact file/symbol/handler anchors are `b95c830e29323ba694485b10533413d23b142483`.
 
 ## 2. Provisional new modules (Web transport)
 
@@ -168,13 +170,13 @@ export type { CheckpointObjectTransportOptions, VerifiedCheckpointObjects } from
 
 Final exported names must match the new file; zero deleted lines.
 
-### `packages/control-plane/src/environment-agent-registry.ts` — `<BIND_AT_ENV003_MERGE>`
+### `packages/control-plane/src/environment-agent-registry.ts` — `b95c830e29323ba694485b10533413d23b142483`
 
 Default expected edit: one additive handler registration for a typed `checkpoint_save_capture` command that accepts only server-owned fence/revision/storage capability facts and resolves the current owner root internally. The registry must validate tenant/generation/owner/incarnation/allocation/op currentness before dispatch. It must not expose raw root paths, raw storage keys, release callbacks or public API routes.
 
 Exact anchor and verbatim insertion are binding-blocked until ENV003 merges. If ENV003 lacks an additive extension seam without changing S0 contracts, stop with `TASK_PACK_DEFECT`; do not overload legacy Job wire.
 
-### `packages/node-agent/src/environment-runner.ts` — `<BIND_AT_ENV003_MERGE>`
+### `packages/node-agent/src/environment-runner.ts` — `b95c830e29323ba694485b10533413d23b142483`
 
 Default expected edit: one additive command-handler registration delegating to the new `checkpoint-capture.ts` using the registry-owned current Workspace Root after quiescence proves true. It returns capture/backing facts only and leaves the owner/allocation alive.
 

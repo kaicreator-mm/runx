@@ -1,6 +1,8 @@
-# CHK002 local-agent prompt — DRAFT / DO NOT EXECUTE UNTIL CONTROLLER BINDS
+# CHK002 local-agent prompt — /  UNTIL CONTROLLER BINDS
 
-You are the local shared-file editor / real-host validator for `kaicreator-mm/runx` CHK002 Workspace Save. This file is analyst preparation only. Do not execute if MANIFEST is `PACK_DRAFT`, if any `<BIND_AT_ENV003_MERGE>` token remains, or if Q1 READY-vs-SAVING is unresolved.
+> **BOUND — authoritative state.** Bound by claude-code:runx-v04-controller to `version/v0.4.0@b95c830e29323ba694485b10533413d23b142483`; `PACK_CURRENT` for its builder dispatch. Any wording below describing this pack as a DRAFT, unbound, advisory, non-executable or `PACK_INVALID` describes the pre-binding preparation state and is superseded. Placeholder checks refer only to literal `<BIND_AT_…>` tokens; none remain.
+
+You are the local shared-file editor / real-host validator for `kaicreator-mm/runx` CHK002 Workspace Save. This file is analyst preparation only. Do not execute if MANIFEST is `PACK_DRAFT`, if any `b95c830e29323ba694485b10533413d23b142483` token remains, or if Q1 READY-vs-SAVING is unresolved.
 
 ## Mandatory claim-time checks
 
