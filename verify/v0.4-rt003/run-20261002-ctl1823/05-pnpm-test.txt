@@ -1,0 +1,47 @@
+$ pnpm test
+
+> ecf@0.1.0 test C:\Dev\Worktrees\runx-validator2
+> vitest run
+
+
+ RUN  v5.0.1 C:/Dev/Worktrees/runx-validator2
+
+
+ Test Files  87 passed | 1 skipped (88)
+      Tests  1199 passed | 9 skipped (1209)
+   Start at  02:25:04
+   Duration  37.78s (tests 55%, transform 25%, import 19%)
+
+  Transform  |@ecf/contracts| transforming modules took 2.55s · 54% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+  Transform  |@ecf/network| transforming modules took 4.23s · 45% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+  Transform  |@ecf/node-agent| transforming modules took 8.32s · 41% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+  Transform  |@ecf/provider-aliyun| transforming modules took 6.78s · 42% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+  Transform  |@ecf/provider-tencent| transforming modules took 8.66s · 70% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+  Transform  |@ecf/spotpick| transforming modules took 6.49s · 64% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+  Transform  |@ecf/storage| transforming modules took 6.96s · 57% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+  Transform  |@ecf/woodpecker| transforming modules took 5.51s · 62% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+exit=0

@@ -23,6 +23,21 @@ import type {
 } from "@ecf/contracts";
 import { canonicalNodeImageJson } from "../config.ts";
 import { SCHEMA_SQL } from "./schema.ts";
+// -- RT003 runtime revisions -------------------------------------------------
+import {
+  BuildRequestSchema,
+  BuildSourceSchema,
+  RuntimeConsumerReferenceSchema,
+  RuntimeRevisionRecordSchema,
+  isPublicationReady,
+  isReadyMutationAllowed,
+} from "@ecf/contracts";
+import type {
+  BuildRequest,
+  BuildSource,
+  RuntimeConsumerReference,
+  RuntimeRevisionRecord,
+} from "@ecf/contracts";
 
 // ---------------------------------------------------------------------------
 // Record shapes (contracts types + store-only bookkeeping columns)
@@ -214,6 +229,89 @@ export interface LeaseFilter {
   purpose?: string;
 }
 
+// -- RT003 runtime revisions -------------------------------------------------
+// RT003 store-local operation lifecycle (persistence-internal; the RT001
+// BuildOperationPhase contract is NOT extended) and the typed inputs/outputs of
+// the atomic claim/transition/READY-commit/reference methods below.
+
+export type RuntimeBuildOperationState =
+  | "REQUESTED"
+  | "BUILDING"
+  | "VERIFYING"
+  | "READY"
+  | "FAILED"
+  | "PUBLICATION_AMBIGUOUS";
+
+export interface RuntimeBuildOperationRecord {
+  operation_id: string;
+  tenant: string;
+  request_key: string;
+  input_hash: string;
+  operation_token: string;
+  state: RuntimeBuildOperationState;
+  source_id: string;
+  request: BuildRequest;
+  backend_result: unknown | null;
+  error: string | null;
+  private_evidence_ref: string | null;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface ClaimRuntimeBuildOperationInput {
+  operationId: string;
+  tenant: string;
+  requestKey: string;
+  inputHash: string;
+  operationToken: string;
+  source: BuildSource;
+  request: BuildRequest;
+  createdAt: Timestamp;
+}
+
+export type ClaimRuntimeBuildOperationResult =
+  | { kind: "created"; operation: RuntimeBuildOperationRecord }
+  | { kind: "replay"; operation: RuntimeBuildOperationRecord };
+
+export interface GuardedRuntimeOperationTransition {
+  operationId: string;
+  tenant: string;
+  inputHash: string;
+  operationToken: string;
+  from: RuntimeBuildOperationState;
+  to: RuntimeBuildOperationState;
+  backendResult?: unknown | null;
+  error?: string | null;
+  privateEvidenceRef?: string | null;
+  updatedAt: Timestamp;
+}
+
+export interface RuntimeReadyCommitInput {
+  operationId: string;
+  tenant: string;
+  inputHash: string;
+  operationToken: string;
+  revision: RuntimeRevisionRecord;
+  updatedAt: Timestamp;
+}
+
+export type RuntimeReferenceCertainty = "retained" | "uncertain";
+
+export interface RuntimeReferenceFact {
+  reference: RuntimeConsumerReference;
+  certainty: RuntimeReferenceCertainty;
+}
+
+export class RuntimeRevisionStoreError extends Error {
+  readonly code: "conflict" | "not_found" | "invalid";
+
+  constructor(code: RuntimeRevisionStoreError["code"], message: string) {
+    super(message);
+    this.name = "RuntimeRevisionStoreError";
+    this.code = code;
+  }
+}
+
 /** The persistence port; SqliteStore is the only MVP implementation. */
 export interface Store {
   close(): void;
@@ -266,7 +364,11 @@ export interface Store {
     generation: number,
     acquireEffectKey: string,
   ): AllocationRecord | undefined;
-  updateAllocation(allocationId: string, patch: Partial<AllocationRecord>, updatedAt?: Timestamp): AllocationRecord | undefined;
+  updateAllocation(
+    allocationId: string,
+    patch: Partial<AllocationRecord>,
+    updatedAt?: Timestamp,
+  ): AllocationRecord | undefined;
   listLiveAllocations(consumerKind?: "environment"): AllocationRecord[];
 
   upsertAgent(agent: AgentRecord): void;
@@ -296,20 +398,42 @@ export interface Store {
   listWoodpeckerLeases(): WoodpeckerLeaseRow[];
 
   // -- node image registry (D002) ---------------------------------------------
+  // SQLite is the mutable runtime authority; config only seeds once.
+  /** Durable snapshot; throws (fail closed) on corrupt durable state. */
   getNodeImageRegistrySnapshot(): NodeImageRegistrySnapshot;
+  /**
+   * One-time bootstrap seed for an uninitialized durable registry. If the
+   * singleton state row already exists, durable state is returned unchanged
+   * (stale config must never roll back runtime authority).
+   */
   seedNodeImageRegistry(
     revisions: readonly NodeImageRevision[],
     activeRevisionId: string | null,
     at: Timestamp,
   ): NodeImageRegistrySnapshot;
-  registerNodeImageRevision(
-    revision: NodeImageRevision,
-    activate: boolean,
-    at: Timestamp,
-  ): NodeImageRegistrySnapshot;
+  /**
+   * Durable register: same id + semantically identical payload is idempotent;
+   * same id + different payload is a conflict; with activate=true the target
+   * row exists by construction and active state updates in the same
+   * transaction.
+   */
+  registerNodeImageRevision(revision: NodeImageRevision, activate: boolean, at: Timestamp): NodeImageRegistrySnapshot;
 
   // -- break-glass SSH ownership (D001) ----------------------------------------
+  /**
+   * Durable write-ahead break-glass intent. Idempotent when an identical row
+   * already exists (retry of the same lifecycle); conflicting content under the
+   * same operation id fails closed (conflict).
+   */
   createBreakGlassIntent(record: BreakGlassRecord): void;
+  /**
+   * Atomic single-live-operation claim for one break-glass target (D001 review
+   * P1-06): inside one IMMEDIATE transaction, return the existing live record
+   * (any state != 'released') — failing closed when its region drifted — or
+   * mint the next deterministic generation as a fresh 'requested' intent. Two
+   * racing openers therefore converge on the SAME operation identity and can
+   * never allocate two EIPs for one target.
+   */
   claimBreakGlassOperation(input: {
     deployment: string;
     provider: string;
@@ -318,31 +442,85 @@ export interface Store {
     region: string;
     sshPort: number;
     sourceCidr: string;
+    /** Deterministic operation id for generation N (see breakGlassOperationId). */
     operationIdForGeneration: (generation: number) => string;
     createdAt: Timestamp;
   }): BreakGlassRecord;
   getBreakGlassByOperation(operationId: string): BreakGlassRecord | undefined;
-  findLiveBreakGlassByTarget(deployment: string, provider: string, leaseId: string, instanceId: string): BreakGlassRecord | undefined;
+  /**
+   * Newest nonterminal (state != 'released') record for one break-glass target
+   * (deployment + provider + lease + instance) — the resume/reconcile handle
+   * after a process restart.
+   */
+  findLiveBreakGlassByTarget(
+    deployment: string,
+    provider: string,
+    leaseId: string,
+    instanceId: string,
+  ): BreakGlassRecord | undefined;
+  /** Every record ever written for one target — the generation counter for fresh lifecycles. */
   listBreakGlassByTarget(deployment: string, provider: string, leaseId: string, instanceId: string): BreakGlassRecord[];
+  /**
+   * Persist a provider-observed allocation identity. Monotonic ownership
+   * boundary (D001 review P1-04): a bound allocation id or provider identity
+   * can never be cleared or rebound to a different value — only observed
+   * (null → value) or re-observed identically. Null observations are no-ops
+   * against an already-bound field, so an "instance now has a public IP"
+   * result can never erase a previously proven ECF allocation.
+   */
   updateBreakGlassObservedAllocation(
     operationId: string,
     observed: BreakGlassObservedAllocation,
     at?: Timestamp,
   ): BreakGlassRecord;
-  updateBreakGlassState(operationId: string, state: BreakGlassState, lastError?: string | null, at?: Timestamp): BreakGlassRecord;
+  /**
+   * Compare-and-set state transition (D001 review P1-06). 'released' is
+   * terminal (only released → released is idempotently accepted); a record in
+   * 'releasing' (close in flight) may not be driven back to an open state —
+   * a raced open must fail closed instead of overrunning the close.
+   */
+  updateBreakGlassState(
+    operationId: string,
+    state: BreakGlassState,
+    lastError?: string | null,
+    at?: Timestamp,
+  ): BreakGlassRecord;
+  /**
+   * The ONE explicitly authorized terminal transition (D001 review P1-04/
+   * P1-06): a close committed 'released' while a raced open was still
+   * allocating, and that open then observed a real allocation identity. The
+   * record is reactivated to nonterminal 'error' carrying the allocation
+   * evidence so reconciliation can release it — the alternative is an
+   * invisible orphan EIP behind a terminal record.
+   */
   reactivateBreakGlassAfterRacedRelease(
     operationId: string,
     observed: { allocationId: string; providerIdentity?: string | null; publicIp?: string | null },
     reason: string,
     at?: Timestamp,
   ): BreakGlassRecord;
+  /** All records that still need resume/reconcile/close retry. */
   listNonterminalBreakGlass(): BreakGlassRecord[];
 
   // -- enforcement bindings (N002 F1) -----------------------------------------
+  /**
+   * Write-ahead binding intent (status 'installing') and idempotent re-writes:
+   * an identical record under the same execution identity is a no-op; ANY
+   * drift (policy_revision, enforcer identity, gate addresses) under the same
+   * (job_id, lease_id, epoch) is a conflict — fail closed. A second LIVE
+   * binding for the same job is rejected by the partial unique index.
+   */
   upsertEnforcementBinding(record: EnforcementBindingRecord): void;
   getEnforcementBinding(jobId: string, leaseId: string, epoch: number): EnforcementBindingRecord | undefined;
+  /** The live (installing/ready) binding for one job, if any. */
   findLiveEnforcementBinding(jobId: string): EnforcementBindingRecord | undefined;
+  /** Live bindings for a lease — the watchdog/lease-release sweep set. */
   listLiveEnforcementBindings(leaseId: string): EnforcementBindingRecord[];
+  /**
+   * Compare-and-set status transition. Allowed: installing→ready|failed|
+   * unavailable; ready→stale|failed; unavailable→failed; stale→failed;
+   * failed→failed (idempotent). Everything else is a conflict (fail closed).
+   */
   transitionEnforcementBinding(
     jobId: string,
     leaseId: string,
@@ -351,7 +529,33 @@ export interface Store {
     reason?: string | null,
     at?: Timestamp,
   ): EnforcementBindingRecord;
+  /** Lease-lifecycle tie: every live binding of a released lease goes stale. */
   markLeaseEnforcementBindingsStale(leaseId: string, reason: string, at?: Timestamp): number;
+
+  // -- RT003 runtime revisions -------------------------------------------------
+  // Atomic build-operation claim/currentness, READY commit and consumer
+  // reference mutations. Transaction-sensitive paths run in one BEGIN
+  // IMMEDIATE transaction here so K1/K3/K6 cannot be split across
+  // service-level multi-call races.
+
+  claimBuildOperation(input: ClaimRuntimeBuildOperationInput): ClaimRuntimeBuildOperationResult;
+  transitionBuildOperation(input: GuardedRuntimeOperationTransition): RuntimeBuildOperationRecord;
+  getBuildOperation(operationId: string): RuntimeBuildOperationRecord | undefined;
+  listRecoverableBuildOperations(): RuntimeBuildOperationRecord[];
+
+  commitReady(input: RuntimeReadyCommitInput): RuntimeRevisionRecord;
+  insertPrebuiltReady(revision: RuntimeRevisionRecord): RuntimeRevisionRecord;
+  getRevision(revisionId: string): RuntimeRevisionRecord | undefined;
+  listRevisions(tenant?: string): RuntimeRevisionRecord[];
+  replaceRevision(revision: RuntimeRevisionRecord): RuntimeRevisionRecord;
+
+  addConsumerReference(
+    reference: RuntimeConsumerReference,
+    certainty: RuntimeReferenceCertainty,
+    createdAt: Timestamp,
+  ): RuntimeReferenceFact;
+  removeConsumerReference(reference: RuntimeConsumerReference): boolean;
+  listConsumerReferences(tenant: string, revisionId: string): RuntimeReferenceFact[];
 }
 
 // ---------------------------------------------------------------------------
@@ -408,6 +612,10 @@ function json<T>(row: Row, col: string): T {
 function b(v: boolean | undefined | null): Bind {
   return v == null ? 0 : v ? 1 : 0;
 }
+
+// ---------------------------------------------------------------------------
+// Row → domain mapping
+// ---------------------------------------------------------------------------
 
 function rowToJob(row: Row): JobRecord {
   return {
@@ -485,55 +693,320 @@ function rowToAllocation(row: Row): AllocationRecord {
 }
 
 function rowToLog(row: Row): LogEntry {
-  return { job_id: str(row, "job_id"), seq: num(row, "seq"), stream: str(row, "stream") as LogEntry["stream"], text: str(row, "text"), at: str(row, "at") };
+  return {
+    job_id: str(row, "job_id"),
+    seq: num(row, "seq"),
+    stream: str(row, "stream") as LogEntry["stream"],
+    text: str(row, "text"),
+    at: str(row, "at"),
+  };
 }
 function rowToArtifact(row: Row): ArtifactRecord {
-  return { id: str(row, "id"), job_id: str(row, "job_id"), kind: str(row, "kind"), uri: str(row, "uri"), size_bytes: numOrNull(row, "size_bytes"), sha256: strOrNull(row, "sha256"), content_type: strOrNull(row, "content_type"), created_at: str(row, "created_at") };
+  return {
+    id: str(row, "id"),
+    job_id: str(row, "job_id"),
+    kind: str(row, "kind"),
+    uri: str(row, "uri"),
+    size_bytes: numOrNull(row, "size_bytes"),
+    sha256: strOrNull(row, "sha256"),
+    content_type: strOrNull(row, "content_type"),
+    created_at: str(row, "created_at"),
+  };
 }
 function rowToEvidence(row: Row): PlacementEvidence {
-  return { decision: json<PlacementDecision>(row, "payload_json"), acquire_result: jsonOrNull<AcquireResult>(row, "acquire_result_json"), lease_id: strOrNull(row, "lease_id"), runtime_cache_hit: row["runtime_cache_hit"] === null || row["runtime_cache_hit"] === undefined ? null : num(row, "runtime_cache_hit") !== 0, actual_network_usage: jsonOrNull<NetworkUsage>(row, "usage_json"), actual_cost: jsonOrNull<CostBreakdown>(row, "cost_json"), outcome_state: strOrNull(row, "outcome_state"), updated_at: strOrNull(row, "updated_at") };
+  return {
+    decision: json<PlacementDecision>(row, "payload_json"),
+    acquire_result: jsonOrNull<AcquireResult>(row, "acquire_result_json"),
+    lease_id: strOrNull(row, "lease_id"),
+    runtime_cache_hit:
+      row["runtime_cache_hit"] === null || row["runtime_cache_hit"] === undefined
+        ? null
+        : num(row, "runtime_cache_hit") !== 0,
+    actual_network_usage: jsonOrNull<NetworkUsage>(row, "usage_json"),
+    actual_cost: jsonOrNull<CostBreakdown>(row, "cost_json"),
+    outcome_state: strOrNull(row, "outcome_state"),
+    updated_at: strOrNull(row, "updated_at"),
+  };
 }
 function rowToAgent(row: Row): AgentRecord {
-  return { agent_id: str(row, "agent_id"), lease_id: strOrNull(row, "lease_id"), epoch: num(row, "epoch"), token_hash: strOrNull(row, "token_hash"), last_seen: str(row, "last_seen"), state: str(row, "state") as AgentState, idle_since: strOrNull(row, "idle_since") };
+  return {
+    agent_id: str(row, "agent_id"),
+    lease_id: strOrNull(row, "lease_id"),
+    epoch: num(row, "epoch"),
+    token_hash: strOrNull(row, "token_hash"),
+    last_seen: str(row, "last_seen"),
+    state: str(row, "state") as AgentState,
+    idle_since: strOrNull(row, "idle_since"),
+  };
 }
 function rowToWoodpeckerLease(row: Row): WoodpeckerLeaseRow {
-  return { lease_id: str(row, "lease_id"), agent_name: str(row, "agent_name"), job_id: strOrNull(row, "job_id"), node_id: strOrNull(row, "node_id"), cpu: num(row, "cpu"), memory_gib: num(row, "memory_gib"), bootstrap: json<unknown>(row, "bootstrap_json"), created_at: str(row, "created_at") };
+  return {
+    lease_id: str(row, "lease_id"),
+    agent_name: str(row, "agent_name"),
+    job_id: strOrNull(row, "job_id"),
+    node_id: strOrNull(row, "node_id"),
+    cpu: num(row, "cpu"),
+    memory_gib: num(row, "memory_gib"),
+    bootstrap: json<unknown>(row, "bootstrap_json"),
+    created_at: str(row, "created_at"),
+  };
 }
 function rowToNetworkUsage(row: Row): NetworkUsageRecord {
-  return { job_id: strOrNull(row, "job_id"), lease_id: str(row, "lease_id"), external_bytes: num(row, "external_bytes"), internal_bytes: num(row, "internal_bytes"), estimated_cost: num(row, "estimated_cost"), updated_at: str(row, "updated_at") };
+  return {
+    job_id: strOrNull(row, "job_id"),
+    lease_id: str(row, "lease_id"),
+    external_bytes: num(row, "external_bytes"),
+    internal_bytes: num(row, "internal_bytes"),
+    estimated_cost: num(row, "estimated_cost"),
+    updated_at: str(row, "updated_at"),
+  };
 }
 function rowToAssignment(row: Row): AssignmentRecord {
-  return { lease_id: str(row, "lease_id"), job_id: str(row, "job_id"), issued_at: str(row, "issued_at"), delivered: bool(row, "delivered") };
-}
-function rowToNodeImageRevision(row: Row): NodeImageRevision { return NodeImageRevisionSchema.parse(json<Record<string, unknown>>(row, "payload_json")); }
-function rowToBreakGlass(row: Row): BreakGlassRecord {
-  return { operation_id: str(row, "operation_id"), deployment: str(row, "deployment"), provider: str(row, "provider"), region: str(row, "region"), lease_id: str(row, "lease_id"), instance_id: str(row, "instance_id"), ssh_port: num(row, "ssh_port"), source_cidr: str(row, "source_cidr"), provider_identity: strOrNull(row, "provider_identity"), allocation_id: strOrNull(row, "allocation_id"), public_ip: strOrNull(row, "public_ip"), ownership_source: str(row, "ownership_source") as BreakGlassRecord["ownership_source"], state: str(row, "state") as BreakGlassState, last_error: strOrNull(row, "last_error"), created_at: str(row, "created_at"), updated_at: str(row, "updated_at") };
-}
-function rowToEnforcementBinding(row: Row): EnforcementBindingRecord {
-  return { job_id: str(row, "job_id"), lease_id: str(row, "lease_id"), epoch: num(row, "epoch"), policy_revision: str(row, "policy_revision"), enforcer_id: str(row, "enforcer_id"), enforcer_revision: str(row, "enforcer_revision"), netns_name: str(row, "netns_name"), veth_host: str(row, "veth_host"), veth_job: str(row, "veth_job"), job_addr_cidr: str(row, "job_addr_cidr"), job_gateway: str(row, "job_gateway"), status: str(row, "status") as EnforcementBindingStatus, last_reason: strOrNull(row, "last_reason"), created_at: str(row, "created_at"), updated_at: str(row, "updated_at") };
+  return {
+    lease_id: str(row, "lease_id"),
+    job_id: str(row, "job_id"),
+    issued_at: str(row, "issued_at"),
+    delivered: bool(row, "delivered"),
+  };
 }
 
+/** Payload is stored schema-parsed, so reading re-applies defaults deterministically. */
+function rowToNodeImageRevision(row: Row): NodeImageRevision {
+  return NodeImageRevisionSchema.parse(json<Record<string, unknown>>(row, "payload_json"));
+}
+function rowToBreakGlass(row: Row): BreakGlassRecord {
+  return {
+    operation_id: str(row, "operation_id"),
+    deployment: str(row, "deployment"),
+    provider: str(row, "provider"),
+    region: str(row, "region"),
+    lease_id: str(row, "lease_id"),
+    instance_id: str(row, "instance_id"),
+    ssh_port: num(row, "ssh_port"),
+    source_cidr: str(row, "source_cidr"),
+    provider_identity: strOrNull(row, "provider_identity"),
+    allocation_id: strOrNull(row, "allocation_id"),
+    public_ip: strOrNull(row, "public_ip"),
+    ownership_source: str(row, "ownership_source") as BreakGlassRecord["ownership_source"],
+    state: str(row, "state") as BreakGlassState,
+    last_error: strOrNull(row, "last_error"),
+    created_at: str(row, "created_at"),
+    updated_at: str(row, "updated_at"),
+  };
+}
+function rowToEnforcementBinding(row: Row): EnforcementBindingRecord {
+  return {
+    job_id: str(row, "job_id"),
+    lease_id: str(row, "lease_id"),
+    epoch: num(row, "epoch"),
+    policy_revision: str(row, "policy_revision"),
+    enforcer_id: str(row, "enforcer_id"),
+    enforcer_revision: str(row, "enforcer_revision"),
+    netns_name: str(row, "netns_name"),
+    veth_host: str(row, "veth_host"),
+    veth_job: str(row, "veth_job"),
+    job_addr_cidr: str(row, "job_addr_cidr"),
+    job_gateway: str(row, "job_gateway"),
+    status: str(row, "status") as EnforcementBindingStatus,
+    last_reason: strOrNull(row, "last_reason"),
+    created_at: str(row, "created_at"),
+    updated_at: str(row, "updated_at"),
+  };
+}
+
+// -- RT003 runtime revisions -------------------------------------------------
+// Row mappers and READY-identity guards for the runtime_build_* /
+// runtime_revisions / runtime_consumer_references tables.
+
+function asString(row: Row, key: string): string {
+  const value = row[key];
+  if (typeof value !== "string") throw new RuntimeRevisionStoreError("invalid", `column ${key} is not text`);
+  return value;
+}
+
+function asNullableString(row: Row, key: string): string | null {
+  const value = row[key];
+  if (value == null) return null;
+  if (typeof value !== "string") throw new RuntimeRevisionStoreError("invalid", `column ${key} is not text`);
+  return value;
+}
+
+function parseJson(value: unknown, label: string): unknown {
+  if (typeof value !== "string") throw new RuntimeRevisionStoreError("invalid", `${label} is not JSON text`);
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    throw new RuntimeRevisionStoreError("invalid", `${label} is invalid JSON`);
+  }
+}
+
+function rowToOperation(row: Row): RuntimeBuildOperationRecord {
+  const backend = row["backend_result_json"];
+  return {
+    operation_id: asString(row, "operation_id"),
+    tenant: asString(row, "tenant"),
+    request_key: asString(row, "request_key"),
+    input_hash: asString(row, "input_hash"),
+    operation_token: asString(row, "operation_token"),
+    state: asString(row, "state") as RuntimeBuildOperationState,
+    source_id: asString(row, "source_id"),
+    request: BuildRequestSchema.parse(parseJson(row["request_json"], "request_json")),
+    backend_result: backend == null ? null : parseJson(backend, "backend_result_json"),
+    error: asNullableString(row, "error"),
+    private_evidence_ref: asNullableString(row, "private_evidence_ref"),
+    created_at: asString(row, "created_at"),
+    updated_at: asString(row, "updated_at"),
+  };
+}
+
+function rowToRevision(row: Row): RuntimeRevisionRecord {
+  return RuntimeRevisionRecordSchema.parse(parseJson(row["record_json"], "record_json"));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isSuccessfulBackendResult(value: unknown): value is Record<string, unknown> & {
+  kind: "SUCCEEDED_PUBLISHED";
+  repository: string;
+  manifest_digest: string;
+  manifest_media_type: string;
+  platform: string;
+  input_fingerprint: string;
+} {
+  return (
+    isRecord(value) &&
+    value["kind"] === "SUCCEEDED_PUBLISHED" &&
+    typeof value["repository"] === "string" &&
+    typeof value["manifest_digest"] === "string" &&
+    typeof value["manifest_media_type"] === "string" &&
+    typeof value["platform"] === "string" &&
+    typeof value["input_fingerprint"] === "string"
+  );
+}
+
+function assertReadyIdentityMatchesOperation(
+  operation: RuntimeBuildOperationRecord,
+  revision: RuntimeRevisionRecord,
+): void {
+  if (revision.state !== "READY" || !isPublicationReady(revision)) {
+    throw new RuntimeRevisionStoreError("invalid", "READY commit requires complete independently-verified READY revision");
+  }
+  if (
+    revision.tenant !== operation.tenant ||
+    revision.build_token !== operation.operation_token ||
+    revision.input_fingerprint !== operation.input_hash
+  ) {
+    throw new RuntimeRevisionStoreError("conflict", "READY revision currentness does not match operation token/input/tenant");
+  }
+  if (
+    revision.source_kind !== "dockerfile" ||
+    revision.source_id !== operation.source_id ||
+    revision.build_id !== operation.operation_id ||
+    revision.prebuilt_index != null
+  ) {
+    throw new RuntimeRevisionStoreError("invalid", "dockerfile READY revision source identity does not match build operation");
+  }
+  const backend = operation.backend_result;
+  if (!isSuccessfulBackendResult(backend)) {
+    throw new RuntimeRevisionStoreError("invalid", "READY commit requires a successful persisted backend result");
+  }
+  if (
+    revision.repository !== backend.repository ||
+    revision.manifest_digest !== backend.manifest_digest ||
+    revision.manifest_media_type !== backend.manifest_media_type ||
+    revision.platform !== backend.platform ||
+    operation.input_hash !== backend.input_fingerprint
+  ) {
+    throw new RuntimeRevisionStoreError("conflict", "READY revision identity differs from persisted backend publication facts");
+  }
+}
+
+function sameReadyIdentity(current: RuntimeRevisionRecord, next: RuntimeRevisionRecord): boolean {
+  return (
+    isReadyMutationAllowed(current, next) &&
+    current.source_kind === next.source_kind &&
+    current.source_id === next.source_id &&
+    current.build_id === next.build_id &&
+    current.prebuilt_index === next.prebuilt_index
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Single-active admission (D003)
+// ---------------------------------------------------------------------------
+
+/**
+ * Startup classification for the file-backed single-active admission failure.
+ * `single-active / database busy` means another process most likely owns the
+ * exclusive lock; it is distinct from path/permission/corruption errors, which
+ * surface as the original `node:sqlite` errors (errcode 14/26/8 etc.).
+ */
 export class SqliteSingleActiveError extends Error {
   readonly sqliteErrcode: number;
   readonly dbPath: string;
-  constructor(dbPath: string, sqliteErrcode: number, message: string) { super(message); this.name = "SqliteSingleActiveError"; this.dbPath = dbPath; this.sqliteErrcode = sqliteErrcode; }
+  constructor(dbPath: string, sqliteErrcode: number, message: string) {
+    super(message);
+    this.name = "SqliteSingleActiveError";
+    this.dbPath = dbPath;
+    this.sqliteErrcode = sqliteErrcode;
+  }
 }
+
+/** Bounded startup wait for the exclusive lock before failing closed (ms). */
 const SINGLE_ACTIVE_BUSY_TIMEOUT_MS = 2_000;
+
+/**
+ * File-backed single-active admission (v0.3 topology: one active Control Plane
+ * per local database — explicitly NOT HA/multi-active).
+ *
+ * Evidence from the #67 disposable host probe (non-binding, verified by tests):
+ * `PRAGMA main.locking_mode=EXCLUSIVE` alone acquires no lock and a plain read
+ * only holds SHARED, so admission must FORCE a real exclusive transaction on
+ * this same long-lived handle. An empty `BEGIN EXCLUSIVE; COMMIT` can falsely
+ * succeed on a read-only database, so the forcing transaction also proves real
+ * main-DB write capability with a uniquely named probe table that is rolled
+ * back — no permanent schema pollution. In EXCLUSIVE locking mode the acquired
+ * lock is retained for the connection lifetime (released by `close()`), so
+ * admission here covers the whole store lifetime, before `SCHEMA_SQL`.
+ */
 function acquireSingleActiveLock(db: DatabaseSync, path: string): void {
   db.exec(`PRAGMA busy_timeout = ${SINGLE_ACTIVE_BUSY_TIMEOUT_MS};`);
   db.exec("PRAGMA main.locking_mode = EXCLUSIVE;");
+  // Self-check must be schema-qualified: an unqualified readback misreports
+  // `normal` after a qualified set.
   const mode = db.prepare("PRAGMA main.locking_mode").get() as { locking_mode?: unknown };
-  if (String(mode?.locking_mode).toLowerCase() !== "exclusive") throw new Error(`single-active admission failed: could not select exclusive locking mode for ${path}`);
+  if (String(mode?.locking_mode).toLowerCase() !== "exclusive")
+    throw new Error(`single-active admission failed: could not select exclusive locking mode for ${path}`);
   const probe = `ecf_d003_single_active_probe_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
   try {
     db.exec("BEGIN EXCLUSIVE;");
-    try { db.exec(`CREATE TABLE main."${probe}" (probe INTEGER);`); } finally { db.exec("ROLLBACK;"); }
+    try {
+      // Real main-schema write (NOT temp): proves this database is writable,
+      // catching read-only files an empty forcing transaction would miss.
+      db.exec(`CREATE TABLE main."${probe}" (probe INTEGER);`);
+    } finally {
+      // Reversible: DDL is transactional in SQLite, so rollback leaves no
+      // permanent D003 table or migration. The exclusive lock acquired by the
+      // transaction is retained for the connection lifetime in EXCLUSIVE mode.
+      db.exec("ROLLBACK;");
+    }
   } catch (err) {
     const errcode = Number((err as { errcode?: unknown }).errcode ?? -1);
-    if (errcode === 5 || errcode === 6) throw new SqliteSingleActiveError(path, errcode, `single-active / database busy (SQLite errcode ${errcode}): ${path} is already owned by another active control plane process; refusing to start a second instance. Stop the other instance or use a different database path.`);
+    if (errcode === 5 || errcode === 6)
+      throw new SqliteSingleActiveError(
+        path,
+        errcode,
+        `single-active / database busy (SQLite errcode ${errcode}): ${path} is already owned by another active control plane process; refusing to start a second instance. Stop the other instance or use a different database path.`,
+      );
     throw err;
   }
 }
+
+// ---------------------------------------------------------------------------
+// Implementation
+// ---------------------------------------------------------------------------
 
 export class SqliteStore implements Store {
   private readonly db: DatabaseSync;
@@ -541,174 +1014,1477 @@ export class SqliteStore implements Store {
     this.db = new DatabaseSync(path);
     try {
       this.db.exec("PRAGMA foreign_keys = ON;");
+      // v0.3 single-active boundary: file-backed stores must acquire the
+      // process-lifetime exclusive lock before any schema/readiness work.
+      // `:memory:` has no cross-process meaning and is not affected.
       if (path !== ":memory:") acquireSingleActiveLock(this.db, path);
       this.db.exec(SCHEMA_SQL);
-    } catch (err) { this.db.close(); throw err; }
+    } catch (err) {
+      // Fail closed without leaking the DB handle (D002 makes construction-time
+      // schema/state reads part of startup; a leaked handle would also keep the
+      // exclusive file lock held on Windows).
+      this.db.close();
+      throw err;
+    }
   }
-  close(): void { this.db.close(); }
-  private run(sql: string, ...params: Bind[]): number { return Number(this.db.prepare(sql).run(...params).changes); }
-  private get(sql: string, ...params: Bind[]): Row | undefined { return this.db.prepare(sql).get(...params) as Row | undefined; }
-  private all(sql: string, ...params: Bind[]): Row[] { return this.db.prepare(sql).all(...params) as Row[]; }
+  close(): void {
+    this.db.close();
+  }
+  private run(sql: string, ...params: Bind[]): number {
+    return Number(this.db.prepare(sql).run(...params).changes);
+  }
+  private get(sql: string, ...params: Bind[]): Row | undefined {
+    return this.db.prepare(sql).get(...params) as Row | undefined;
+  }
+  private all(sql: string, ...params: Bind[]): Row[] {
+    return this.db.prepare(sql).all(...params) as Row[];
+  }
+
+  // -- jobs -----------------------------------------------------------------
 
   insertJob(job: JobRecord): void {
-    this.run(`INSERT INTO jobs (id, tenant, idempotency_key, state, attempt, lease_id, placement_id, cancel_requested, spec_json, result_json, created_at, updated_at, queued_at, started_at, finished_at, last_error, not_before) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, job.job_id, job.spec.job.tenant, job.spec.job.idempotency_key, job.state, job.attempt, job.lease_id ?? null, job.placement_id ?? null, b(job.cancel_requested), JSON.stringify(job.spec), job.result == null ? null : JSON.stringify(job.result), job.created_at, job.updated_at, job.queued_at ?? null, job.started_at ?? null, job.finished_at ?? null, job.last_error ?? null, job.not_before ?? null);
+    this.run(
+      `INSERT INTO jobs (id, tenant, idempotency_key, state, attempt, lease_id, placement_id, cancel_requested, spec_json, result_json, created_at, updated_at, queued_at, started_at, finished_at, last_error, not_before) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      job.job_id,
+      job.spec.job.tenant,
+      job.spec.job.idempotency_key,
+      job.state,
+      job.attempt,
+      job.lease_id ?? null,
+      job.placement_id ?? null,
+      b(job.cancel_requested),
+      JSON.stringify(job.spec),
+      job.result == null ? null : JSON.stringify(job.result),
+      job.created_at,
+      job.updated_at,
+      job.queued_at ?? null,
+      job.started_at ?? null,
+      job.finished_at ?? null,
+      job.last_error ?? null,
+      job.not_before ?? null,
+    );
   }
-  getJob(jobId: string): JobRecord | undefined { const row = this.get(`SELECT * FROM jobs WHERE id = ?`, jobId); return row ? rowToJob(row) : undefined; }
-  getJobByIdempotencyKey(tenant: string, idempotencyKey: string): JobRecord | undefined { const row = this.get(`SELECT * FROM jobs WHERE tenant = ? AND idempotency_key = ?`, tenant, idempotencyKey); return row ? rowToJob(row) : undefined; }
+  getJob(jobId: string): JobRecord | undefined {
+    const row = this.get(`SELECT * FROM jobs WHERE id = ?`, jobId);
+    return row ? rowToJob(row) : undefined;
+  }
+  getJobByIdempotencyKey(tenant: string, idempotencyKey: string): JobRecord | undefined {
+    const row = this.get(`SELECT * FROM jobs WHERE tenant = ? AND idempotency_key = ?`, tenant, idempotencyKey);
+    return row ? rowToJob(row) : undefined;
+  }
   listJobs(filter: JobFilter = {}): JobRecord[] {
-    const where: string[] = []; const params: Bind[] = [];
-    if (filter.state !== undefined) { const states = Array.isArray(filter.state) ? filter.state : [filter.state]; where.push(`state IN (${states.map(() => "?").join(",")})`); params.push(...states); }
-    if (filter.tenant !== undefined) { where.push(`tenant = ?`); params.push(filter.tenant); }
-    return this.all(`SELECT * FROM jobs ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at ASC, id ASC`, ...params).map(rowToJob);
+    const where: string[] = [];
+    const params: Bind[] = [];
+    if (filter.state !== undefined) {
+      const states = Array.isArray(filter.state) ? filter.state : [filter.state];
+      where.push(`state IN (${states.map(() => "?").join(",")})`);
+      params.push(...states);
+    }
+    if (filter.tenant !== undefined) {
+      where.push(`tenant = ?`);
+      params.push(filter.tenant);
+    }
+    return this.all(
+      `SELECT * FROM jobs ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at ASC, id ASC`,
+      ...params,
+    ).map(rowToJob);
   }
-  listJobsByLease(leaseId: string): JobRecord[] { return this.all(`SELECT * FROM jobs WHERE lease_id = ? ORDER BY created_at ASC, id ASC`, leaseId).map(rowToJob); }
+  listJobsByLease(leaseId: string): JobRecord[] {
+    return this.all(`SELECT * FROM jobs WHERE lease_id = ? ORDER BY created_at ASC, id ASC`, leaseId).map(rowToJob);
+  }
   updateJob(jobId: string, patch: Partial<JobRecord>, updatedAt?: Timestamp): JobRecord | undefined {
-    const sets: string[] = []; const params: Bind[] = [];
-    const setStr = (col: string, v: string | null | undefined) => { if (v !== undefined) { sets.push(`${col} = ?`); params.push(v); } };
-    const setNum = (col: string, v: number | null | undefined) => { if (v !== undefined) { sets.push(`${col} = ?`); params.push(v); } };
-    if (patch.state !== undefined) setStr("state", patch.state); if (patch.attempt !== undefined) setNum("attempt", patch.attempt); if (patch.lease_id !== undefined) setStr("lease_id", patch.lease_id); if (patch.placement_id !== undefined) setStr("placement_id", patch.placement_id); if (patch.cancel_requested !== undefined) setNum("cancel_requested", patch.cancel_requested ? 1 : 0); if (patch.spec !== undefined) setStr("spec_json", JSON.stringify(patch.spec)); if (patch.result !== undefined) setStr("result_json", patch.result == null ? null : JSON.stringify(patch.result)); if (patch.queued_at !== undefined) setStr("queued_at", patch.queued_at); if (patch.started_at !== undefined) setStr("started_at", patch.started_at); if (patch.finished_at !== undefined) setStr("finished_at", patch.finished_at); if (patch.last_error !== undefined) setStr("last_error", patch.last_error); if (patch.not_before !== undefined) setStr("not_before", patch.not_before); setStr("updated_at", updatedAt ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z")); params.push(jobId);
-    const changes = this.run(`UPDATE jobs SET ${sets.join(", ")} WHERE id = ?`, ...params); return changes > 0 ? this.getJob(jobId) : undefined;
+    const sets: string[] = [];
+    const params: Bind[] = [];
+    const setStr = (col: string, v: string | null | undefined) => {
+      if (v !== undefined) {
+        sets.push(`${col} = ?`);
+        params.push(v);
+      }
+    };
+    const setNum = (col: string, v: number | null | undefined) => {
+      if (v !== undefined) {
+        sets.push(`${col} = ?`);
+        params.push(v);
+      }
+    };
+    if (patch.state !== undefined) setStr("state", patch.state);
+    if (patch.attempt !== undefined) setNum("attempt", patch.attempt);
+    if (patch.lease_id !== undefined) setStr("lease_id", patch.lease_id);
+    if (patch.placement_id !== undefined) setStr("placement_id", patch.placement_id);
+    if (patch.cancel_requested !== undefined) setNum("cancel_requested", patch.cancel_requested ? 1 : 0);
+    if (patch.spec !== undefined) setStr("spec_json", JSON.stringify(patch.spec));
+    if (patch.result !== undefined) setStr("result_json", patch.result == null ? null : JSON.stringify(patch.result));
+    if (patch.queued_at !== undefined) setStr("queued_at", patch.queued_at);
+    if (patch.started_at !== undefined) setStr("started_at", patch.started_at);
+    if (patch.finished_at !== undefined) setStr("finished_at", patch.finished_at);
+    if (patch.last_error !== undefined) setStr("last_error", patch.last_error);
+    if (patch.not_before !== undefined) setStr("not_before", patch.not_before);
+    setStr("updated_at", updatedAt ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z"));
+    params.push(jobId);
+    const changes = this.run(`UPDATE jobs SET ${sets.join(", ")} WHERE id = ?`, ...params);
+    return changes > 0 ? this.getJob(jobId) : undefined;
   }
+
+  // -- leases ---------------------------------------------------------------
 
   insertLease(lease: LeaseRecord): void {
-    this.run(`INSERT INTO leases (lease_id, tenant, epoch, provider, account, resource_class, resource_id, region, zone, isolation, enforcement, billing, state, expires_at, idle_until, interruptible, idempotency_key, ttl_seconds, node_image_json, offer_json, created_at, updated_at, last_error, deployment, purpose) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, lease.lease_id, lease.tenant, lease.epoch, lease.provider, lease.account, lease.resource_class, lease.resource_id ?? null, lease.region ?? null, lease.zone ?? null, lease.isolation, lease.enforcement, lease.billing, lease.state, lease.expires_at, lease.idle_until ?? null, b(lease.interruptible), lease.idempotency_key, lease.ttl_seconds, lease.node_image == null ? null : JSON.stringify(lease.node_image), lease.offer == null ? null : JSON.stringify(lease.offer), lease.created_at, lease.updated_at, lease.last_error ?? null, lease.deployment, lease.purpose);
+    this.run(
+      `INSERT INTO leases (lease_id, tenant, epoch, provider, account, resource_class, resource_id, region, zone, isolation, enforcement, billing, state, expires_at, idle_until, interruptible, idempotency_key, ttl_seconds, node_image_json, offer_json, created_at, updated_at, last_error, deployment, purpose) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      lease.lease_id,
+      lease.tenant,
+      lease.epoch,
+      lease.provider,
+      lease.account,
+      lease.resource_class,
+      lease.resource_id ?? null,
+      lease.region ?? null,
+      lease.zone ?? null,
+      lease.isolation,
+      lease.enforcement,
+      lease.billing,
+      lease.state,
+      lease.expires_at,
+      lease.idle_until ?? null,
+      b(lease.interruptible),
+      lease.idempotency_key,
+      lease.ttl_seconds,
+      lease.node_image == null ? null : JSON.stringify(lease.node_image),
+      lease.offer == null ? null : JSON.stringify(lease.offer),
+      lease.created_at,
+      lease.updated_at,
+      lease.last_error ?? null,
+      lease.deployment,
+      lease.purpose,
+    );
   }
-  getLease(leaseId: string): LeaseRecord | undefined { const row = this.get(`SELECT * FROM leases WHERE lease_id = ?`, leaseId); return row ? rowToLease(row) : undefined; }
+  getLease(leaseId: string): LeaseRecord | undefined {
+    const row = this.get(`SELECT * FROM leases WHERE lease_id = ?`, leaseId);
+    return row ? rowToLease(row) : undefined;
+  }
   listLeases(filter: LeaseFilter = {}): LeaseRecord[] {
-    const where: string[] = []; const params: Bind[] = []; const states = filter.states ?? (filter.state ? [filter.state] : undefined);
-    if (states !== undefined) { where.push(`state IN (${states.map(() => "?").join(",")})`); params.push(...states); }
-    if (filter.tenant !== undefined) { where.push(`tenant = ?`); params.push(filter.tenant); } if (filter.purpose !== undefined) { where.push(`purpose = ?`); params.push(filter.purpose); }
-    return this.all(`SELECT * FROM leases ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at ASC, lease_id ASC`, ...params).map(rowToLease);
+    const where: string[] = [];
+    const params: Bind[] = [];
+    const states = filter.states ?? (filter.state ? [filter.state] : undefined);
+    if (states !== undefined) {
+      where.push(`state IN (${states.map(() => "?").join(",")})`);
+      params.push(...states);
+    }
+    if (filter.tenant !== undefined) {
+      where.push(`tenant = ?`);
+      params.push(filter.tenant);
+    }
+    if (filter.purpose !== undefined) {
+      where.push(`purpose = ?`);
+      params.push(filter.purpose);
+    }
+    return this.all(
+      `SELECT * FROM leases ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at ASC, lease_id ASC`,
+      ...params,
+    ).map(rowToLease);
   }
   findLiveLeaseByIdempotencyKey(idempotencyKey: string, purpose: string): LeaseRecord | undefined {
-    const row = this.get(`SELECT * FROM leases WHERE idempotency_key = ? AND purpose = ? AND state IN ('Requested','Acquiring','Bound','Active') ORDER BY created_at ASC, lease_id ASC LIMIT 1`, idempotencyKey, purpose); return row ? rowToLease(row) : undefined;
+    const row = this.get(
+      `SELECT * FROM leases WHERE idempotency_key = ? AND purpose = ? AND state IN ('Requested','Acquiring','Bound','Active') ORDER BY created_at ASC, lease_id ASC LIMIT 1`,
+      idempotencyKey,
+      purpose,
+    );
+    return row ? rowToLease(row) : undefined;
   }
   updateLease(leaseId: string, patch: Partial<LeaseRecord>, updatedAt?: Timestamp): LeaseRecord | undefined {
-    const sets: string[] = []; const params: Bind[] = [];
-    const setStr = (col: string, v: string | null | undefined) => { if (v !== undefined) { sets.push(`${col} = ?`); params.push(v); } }; const setNum = (col: string, v: number | null | undefined) => { if (v !== undefined) { sets.push(`${col} = ?`); params.push(v); } };
-    if (patch.epoch !== undefined) setNum("epoch", patch.epoch); if (patch.provider !== undefined) setStr("provider", patch.provider); if (patch.account !== undefined) setStr("account", patch.account); if (patch.resource_class !== undefined) setStr("resource_class", patch.resource_class); if (patch.resource_id !== undefined) setStr("resource_id", patch.resource_id); if (patch.region !== undefined) setStr("region", patch.region); if (patch.zone !== undefined) setStr("zone", patch.zone); if (patch.isolation !== undefined) setStr("isolation", patch.isolation); if (patch.enforcement !== undefined) setStr("enforcement", patch.enforcement); if (patch.billing !== undefined) setStr("billing", patch.billing); if (patch.state !== undefined) setStr("state", patch.state); if (patch.expires_at !== undefined) setStr("expires_at", patch.expires_at); if (patch.idle_until !== undefined) setStr("idle_until", patch.idle_until); if (patch.interruptible !== undefined) setNum("interruptible", patch.interruptible ? 1 : 0); if (patch.idempotency_key !== undefined) setStr("idempotency_key", patch.idempotency_key); if (patch.ttl_seconds !== undefined) setNum("ttl_seconds", patch.ttl_seconds); if (patch.node_image !== undefined) setStr("node_image_json", patch.node_image == null ? null : JSON.stringify(patch.node_image)); if (patch.offer !== undefined) setStr("offer_json", patch.offer == null ? null : JSON.stringify(patch.offer)); if (patch.last_error !== undefined) setStr("last_error", patch.last_error); if (patch.deployment !== undefined) setStr("deployment", patch.deployment); if (patch.purpose !== undefined) setStr("purpose", patch.purpose); setStr("updated_at", updatedAt ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z")); params.push(leaseId);
-    const changes = this.run(`UPDATE leases SET ${sets.join(", ")} WHERE lease_id = ?`, ...params); return changes > 0 ? this.getLease(leaseId) : undefined;
+    const sets: string[] = [];
+    const params: Bind[] = [];
+    const setStr = (col: string, v: string | null | undefined) => {
+      if (v !== undefined) {
+        sets.push(`${col} = ?`);
+        params.push(v);
+      }
+    };
+    const setNum = (col: string, v: number | null | undefined) => {
+      if (v !== undefined) {
+        sets.push(`${col} = ?`);
+        params.push(v);
+      }
+    };
+    if (patch.epoch !== undefined) setNum("epoch", patch.epoch);
+    if (patch.provider !== undefined) setStr("provider", patch.provider);
+    if (patch.account !== undefined) setStr("account", patch.account);
+    if (patch.resource_class !== undefined) setStr("resource_class", patch.resource_class);
+    if (patch.resource_id !== undefined) setStr("resource_id", patch.resource_id);
+    if (patch.region !== undefined) setStr("region", patch.region);
+    if (patch.zone !== undefined) setStr("zone", patch.zone);
+    if (patch.isolation !== undefined) setStr("isolation", patch.isolation);
+    if (patch.enforcement !== undefined) setStr("enforcement", patch.enforcement);
+    if (patch.billing !== undefined) setStr("billing", patch.billing);
+    if (patch.state !== undefined) setStr("state", patch.state);
+    if (patch.expires_at !== undefined) setStr("expires_at", patch.expires_at);
+    if (patch.idle_until !== undefined) setStr("idle_until", patch.idle_until);
+    if (patch.interruptible !== undefined) setNum("interruptible", patch.interruptible ? 1 : 0);
+    if (patch.idempotency_key !== undefined) setStr("idempotency_key", patch.idempotency_key);
+    if (patch.ttl_seconds !== undefined) setNum("ttl_seconds", patch.ttl_seconds);
+    if (patch.node_image !== undefined)
+      setStr("node_image_json", patch.node_image == null ? null : JSON.stringify(patch.node_image));
+    if (patch.offer !== undefined) setStr("offer_json", patch.offer == null ? null : JSON.stringify(patch.offer));
+    if (patch.last_error !== undefined) setStr("last_error", patch.last_error);
+    if (patch.deployment !== undefined) setStr("deployment", patch.deployment);
+    if (patch.purpose !== undefined) setStr("purpose", patch.purpose);
+    setStr("updated_at", updatedAt ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z"));
+    params.push(leaseId);
+    const changes = this.run(`UPDATE leases SET ${sets.join(", ")} WHERE lease_id = ?`, ...params);
+    return changes > 0 ? this.getLease(leaseId) : undefined;
   }
 
+  // -- logs -----------------------------------------------------------------
   // -- ALLOC001 allocations ---------------------------------------------------
   claimAllocationIntent(record: AllocationRecord): AllocationRecord {
-    this.run(`INSERT OR IGNORE INTO allocations (allocation_id, consumer_kind, consumer_id, generation, owner_id, acquire_effect_key, input_hash, resource_kind, node_id, cpu, memory_gib, lease_id, lease_epoch, state, release_effect_key, release_outcome, last_error, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, record.allocation_id, record.consumer_kind, record.consumer_id, record.generation, record.owner_id, record.acquire_effect_key, record.input_hash, record.resource_kind, record.node_id, record.cpu, record.memory_gib, record.lease_id, record.lease_epoch, record.state, record.release_effect_key, record.release_outcome, record.last_error, record.created_at, record.updated_at);
-    const byEffect = this.findAllocationByAcquireEffect(record.consumer_kind, record.consumer_id, record.generation, record.acquire_effect_key);
+    this.run(
+      `INSERT OR IGNORE INTO allocations (allocation_id, consumer_kind, consumer_id, generation, owner_id, acquire_effect_key, input_hash, resource_kind, node_id, cpu, memory_gib, lease_id, lease_epoch, state, release_effect_key, release_outcome, last_error, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      record.allocation_id,
+      record.consumer_kind,
+      record.consumer_id,
+      record.generation,
+      record.owner_id,
+      record.acquire_effect_key,
+      record.input_hash,
+      record.resource_kind,
+      record.node_id,
+      record.cpu,
+      record.memory_gib,
+      record.lease_id,
+      record.lease_epoch,
+      record.state,
+      record.release_effect_key,
+      record.release_outcome,
+      record.last_error,
+      record.created_at,
+      record.updated_at,
+    );
+    const byEffect = this.findAllocationByAcquireEffect(
+      record.consumer_kind,
+      record.consumer_id,
+      record.generation,
+      record.acquire_effect_key,
+    );
     if (byEffect) {
-      if (byEffect.input_hash !== record.input_hash || byEffect.owner_id !== record.owner_id) throw new EcfError("conflict", `allocation effect ${record.acquire_effect_key} already exists with different immutable input`);
+      if (byEffect.input_hash !== record.input_hash || byEffect.owner_id !== record.owner_id)
+        throw new EcfError(
+          "conflict",
+          `allocation effect ${record.acquire_effect_key} already exists with different immutable input`,
+        );
       return byEffect;
     }
     const live = this.findLiveAllocation(record.consumer_kind, record.consumer_id, record.generation);
-    if (live) throw new EcfError("conflict", `live allocation ${live.allocation_id} already owns ${record.consumer_id} generation ${record.generation}`);
-    throw new EcfError("internal", `allocation intent insert failed without a discoverable conflicting row: ${record.allocation_id}`);
+    if (live)
+      throw new EcfError(
+        "conflict",
+        `live allocation ${live.allocation_id} already owns ${record.consumer_id} generation ${record.generation}`,
+      );
+    throw new EcfError(
+      "internal",
+      `allocation intent insert failed without a discoverable conflicting row: ${record.allocation_id}`,
+    );
   }
-  getAllocation(allocationId: string): AllocationRecord | undefined { const row = this.get(`SELECT * FROM allocations WHERE allocation_id = ?`, allocationId); return row ? rowToAllocation(row) : undefined; }
-  findLiveAllocation(consumerKind: "environment", consumerId: string, generation: number): AllocationRecord | undefined {
-    const row = this.get(`SELECT * FROM allocations WHERE consumer_kind = ? AND consumer_id = ? AND generation = ? AND state IN ('intent','live','releasing','ambiguous') ORDER BY created_at ASC, allocation_id ASC LIMIT 1`, consumerKind, consumerId, generation); return row ? rowToAllocation(row) : undefined;
+  getAllocation(allocationId: string): AllocationRecord | undefined {
+    const row = this.get(`SELECT * FROM allocations WHERE allocation_id = ?`, allocationId);
+    return row ? rowToAllocation(row) : undefined;
   }
-  findAllocationByAcquireEffect(consumerKind: "environment", consumerId: string, generation: number, acquireEffectKey: string): AllocationRecord | undefined {
-    const row = this.get(`SELECT * FROM allocations WHERE consumer_kind = ? AND consumer_id = ? AND generation = ? AND acquire_effect_key = ? LIMIT 1`, consumerKind, consumerId, generation, acquireEffectKey); return row ? rowToAllocation(row) : undefined;
+  findLiveAllocation(
+    consumerKind: "environment",
+    consumerId: string,
+    generation: number,
+  ): AllocationRecord | undefined {
+    const row = this.get(
+      `SELECT * FROM allocations WHERE consumer_kind = ? AND consumer_id = ? AND generation = ? AND state IN ('intent','live','releasing','ambiguous') ORDER BY created_at ASC, allocation_id ASC LIMIT 1`,
+      consumerKind,
+      consumerId,
+      generation,
+    );
+    return row ? rowToAllocation(row) : undefined;
   }
-  updateAllocation(allocationId: string, patch: Partial<AllocationRecord>, updatedAt?: Timestamp): AllocationRecord | undefined {
-    const sets: string[] = []; const params: Bind[] = [];
-    const setStr = (col: string, v: string | null | undefined) => { if (v !== undefined) { sets.push(`${col} = ?`); params.push(v); } }; const setNum = (col: string, v: number | null | undefined) => { if (v !== undefined) { sets.push(`${col} = ?`); params.push(v); } };
-    if (patch.owner_id !== undefined) setStr("owner_id", patch.owner_id); if (patch.resource_kind !== undefined) setStr("resource_kind", patch.resource_kind); if (patch.node_id !== undefined) setStr("node_id", patch.node_id); if (patch.cpu !== undefined) setNum("cpu", patch.cpu); if (patch.memory_gib !== undefined) setNum("memory_gib", patch.memory_gib); if (patch.lease_id !== undefined) setStr("lease_id", patch.lease_id); if (patch.lease_epoch !== undefined) setNum("lease_epoch", patch.lease_epoch); if (patch.state !== undefined) setStr("state", patch.state); if (patch.release_effect_key !== undefined) setStr("release_effect_key", patch.release_effect_key); if (patch.release_outcome !== undefined) setStr("release_outcome", patch.release_outcome); if (patch.last_error !== undefined) setStr("last_error", patch.last_error); setStr("updated_at", updatedAt ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z")); params.push(allocationId);
-    const changes = this.run(`UPDATE allocations SET ${sets.join(", ")} WHERE allocation_id = ?`, ...params); return changes > 0 ? this.getAllocation(allocationId) : undefined;
+  findAllocationByAcquireEffect(
+    consumerKind: "environment",
+    consumerId: string,
+    generation: number,
+    acquireEffectKey: string,
+  ): AllocationRecord | undefined {
+    const row = this.get(
+      `SELECT * FROM allocations WHERE consumer_kind = ? AND consumer_id = ? AND generation = ? AND acquire_effect_key = ? LIMIT 1`,
+      consumerKind,
+      consumerId,
+      generation,
+      acquireEffectKey,
+    );
+    return row ? rowToAllocation(row) : undefined;
+  }
+  updateAllocation(
+    allocationId: string,
+    patch: Partial<AllocationRecord>,
+    updatedAt?: Timestamp,
+  ): AllocationRecord | undefined {
+    const sets: string[] = [];
+    const params: Bind[] = [];
+    const setStr = (col: string, v: string | null | undefined) => {
+      if (v !== undefined) {
+        sets.push(`${col} = ?`);
+        params.push(v);
+      }
+    };
+    const setNum = (col: string, v: number | null | undefined) => {
+      if (v !== undefined) {
+        sets.push(`${col} = ?`);
+        params.push(v);
+      }
+    };
+    if (patch.owner_id !== undefined) setStr("owner_id", patch.owner_id);
+    if (patch.resource_kind !== undefined) setStr("resource_kind", patch.resource_kind);
+    if (patch.node_id !== undefined) setStr("node_id", patch.node_id);
+    if (patch.cpu !== undefined) setNum("cpu", patch.cpu);
+    if (patch.memory_gib !== undefined) setNum("memory_gib", patch.memory_gib);
+    if (patch.lease_id !== undefined) setStr("lease_id", patch.lease_id);
+    if (patch.lease_epoch !== undefined) setNum("lease_epoch", patch.lease_epoch);
+    if (patch.state !== undefined) setStr("state", patch.state);
+    if (patch.release_effect_key !== undefined) setStr("release_effect_key", patch.release_effect_key);
+    if (patch.release_outcome !== undefined) setStr("release_outcome", patch.release_outcome);
+    if (patch.last_error !== undefined) setStr("last_error", patch.last_error);
+    setStr("updated_at", updatedAt ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z"));
+    params.push(allocationId);
+    const changes = this.run(`UPDATE allocations SET ${sets.join(", ")} WHERE allocation_id = ?`, ...params);
+    return changes > 0 ? this.getAllocation(allocationId) : undefined;
   }
   listLiveAllocations(consumerKind?: "environment"): AllocationRecord[] {
-    if (consumerKind) return this.all(`SELECT * FROM allocations WHERE consumer_kind = ? AND state IN ('intent','live','releasing','ambiguous') ORDER BY created_at ASC, allocation_id ASC`, consumerKind).map(rowToAllocation);
-    return this.all(`SELECT * FROM allocations WHERE state IN ('intent','live','releasing','ambiguous') ORDER BY created_at ASC, allocation_id ASC`).map(rowToAllocation);
+    if (consumerKind)
+      return this.all(
+        `SELECT * FROM allocations WHERE consumer_kind = ? AND state IN ('intent','live','releasing','ambiguous') ORDER BY created_at ASC, allocation_id ASC`,
+        consumerKind,
+      ).map(rowToAllocation);
+    return this.all(
+      `SELECT * FROM allocations WHERE state IN ('intent','live','releasing','ambiguous') ORDER BY created_at ASC, allocation_id ASC`,
+    ).map(rowToAllocation);
   }
 
-  insertLog(entry: LogEntry): boolean { return this.run(`INSERT OR IGNORE INTO jobs_logs (job_id, seq, stream, text, at) VALUES (?,?,?,?,?)`, entry.job_id, entry.seq, entry.stream, entry.text, entry.at) > 0; }
-  listLogs(jobId: string, afterSeq?: number): LogEntry[] { return afterSeq === undefined ? this.all(`SELECT * FROM jobs_logs WHERE job_id = ? ORDER BY seq ASC`, jobId).map(rowToLog) : this.all(`SELECT * FROM jobs_logs WHERE job_id = ? AND seq > ? ORDER BY seq ASC`, jobId, afterSeq).map(rowToLog); }
-  insertArtifact(artifact: ArtifactRecord): boolean { return this.run(`INSERT OR IGNORE INTO artifacts (id, job_id, kind, uri, size_bytes, sha256, content_type, created_at) VALUES (?,?,?,?,?,?,?,?)`, artifact.id, artifact.job_id, artifact.kind, artifact.uri, artifact.size_bytes, artifact.sha256, artifact.content_type, artifact.created_at) > 0; }
-  listArtifacts(jobId: string): ArtifactRecord[] { return this.all(`SELECT * FROM artifacts WHERE job_id = ? ORDER BY created_at ASC, id ASC`, jobId).map(rowToArtifact); }
+  // -- artifacts --------------------------------------------------------------
+  insertLog(entry: LogEntry): boolean {
+    return (
+      this.run(
+        `INSERT OR IGNORE INTO jobs_logs (job_id, seq, stream, text, at) VALUES (?,?,?,?,?)`,
+        entry.job_id,
+        entry.seq,
+        entry.stream,
+        entry.text,
+        entry.at,
+      ) > 0
+    );
+  }
+  listLogs(jobId: string, afterSeq?: number): LogEntry[] {
+    return afterSeq === undefined
+      ? this.all(`SELECT * FROM jobs_logs WHERE job_id = ? ORDER BY seq ASC`, jobId).map(rowToLog)
+      : this.all(`SELECT * FROM jobs_logs WHERE job_id = ? AND seq > ? ORDER BY seq ASC`, jobId, afterSeq).map(
+          rowToLog,
+        );
+  }
+  insertArtifact(artifact: ArtifactRecord): boolean {
+    return (
+      this.run(
+        `INSERT OR IGNORE INTO artifacts (id, job_id, kind, uri, size_bytes, sha256, content_type, created_at) VALUES (?,?,?,?,?,?,?,?)`,
+        artifact.id,
+        artifact.job_id,
+        artifact.kind,
+        artifact.uri,
+        artifact.size_bytes,
+        artifact.sha256,
+        artifact.content_type,
+        artifact.created_at,
+      ) > 0
+    );
+  }
+  listArtifacts(jobId: string): ArtifactRecord[] {
+    return this.all(`SELECT * FROM artifacts WHERE job_id = ? ORDER BY created_at ASC, id ASC`, jobId).map(
+      rowToArtifact,
+    );
+  }
 
-  insertEvidence(decision: PlacementDecision): void { this.run(`INSERT OR REPLACE INTO evidence (decision_id, job_id, payload_json, acquire_result_json, lease_id, runtime_cache_hit, usage_json, cost_json, outcome_state, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)`, decision.decision_id, decision.job_id, JSON.stringify(decision), null, null, null, null, null, null, decision.at); }
+  // -- evidence ---------------------------------------------------------------
+
+  insertEvidence(decision: PlacementDecision): void {
+    this.run(
+      `INSERT OR REPLACE INTO evidence (decision_id, job_id, payload_json, acquire_result_json, lease_id, runtime_cache_hit, usage_json, cost_json, outcome_state, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+      decision.decision_id,
+      decision.job_id,
+      JSON.stringify(decision),
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      decision.at,
+    );
+  }
   updateEvidence(decisionId: string, patch: EvidencePatch): void {
-    const sets: string[] = []; const params: Bind[] = [];
-    if (patch.acquire_result !== undefined) { sets.push("acquire_result_json = ?"); params.push(patch.acquire_result == null ? null : JSON.stringify(patch.acquire_result)); } if (patch.lease_id !== undefined) { sets.push("lease_id = ?"); params.push(patch.lease_id); } if (patch.runtime_cache_hit !== undefined) { sets.push("runtime_cache_hit = ?"); params.push(patch.runtime_cache_hit == null ? null : patch.runtime_cache_hit ? 1 : 0); } if (patch.usage !== undefined) { sets.push("usage_json = ?"); params.push(patch.usage == null ? null : JSON.stringify(patch.usage)); } if (patch.cost !== undefined) { sets.push("cost_json = ?"); params.push(patch.cost == null ? null : JSON.stringify(patch.cost)); } if (patch.outcome_state !== undefined) { sets.push("outcome_state = ?"); params.push(patch.outcome_state); } sets.push("updated_at = ?"); params.push(patch.updated_at ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z")); params.push(decisionId); this.run(`UPDATE evidence SET ${sets.join(", ")} WHERE decision_id = ?`, ...params);
+    const sets: string[] = [];
+    const params: Bind[] = [];
+    if (patch.acquire_result !== undefined) {
+      sets.push("acquire_result_json = ?");
+      params.push(patch.acquire_result == null ? null : JSON.stringify(patch.acquire_result));
+    }
+    if (patch.lease_id !== undefined) {
+      sets.push("lease_id = ?");
+      params.push(patch.lease_id);
+    }
+    if (patch.runtime_cache_hit !== undefined) {
+      sets.push("runtime_cache_hit = ?");
+      params.push(patch.runtime_cache_hit == null ? null : patch.runtime_cache_hit ? 1 : 0);
+    }
+    if (patch.usage !== undefined) {
+      sets.push("usage_json = ?");
+      params.push(patch.usage == null ? null : JSON.stringify(patch.usage));
+    }
+    if (patch.cost !== undefined) {
+      sets.push("cost_json = ?");
+      params.push(patch.cost == null ? null : JSON.stringify(patch.cost));
+    }
+    if (patch.outcome_state !== undefined) {
+      sets.push("outcome_state = ?");
+      params.push(patch.outcome_state);
+    }
+    sets.push("updated_at = ?");
+    params.push(patch.updated_at ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z"));
+    params.push(decisionId);
+    this.run(`UPDATE evidence SET ${sets.join(", ")} WHERE decision_id = ?`, ...params);
   }
-  getEvidence(decisionId: string): PlacementEvidence | undefined { const row = this.get(`SELECT * FROM evidence WHERE decision_id = ?`, decisionId); return row ? rowToEvidence(row) : undefined; }
-  listEvidenceForJob(jobId: string): PlacementEvidence[] { return this.all(`SELECT * FROM evidence WHERE job_id = ? ORDER BY json_extract(payload_json, '$.at') ASC, decision_id ASC`, jobId).map(rowToEvidence); }
+  getEvidence(decisionId: string): PlacementEvidence | undefined {
+    const row = this.get(`SELECT * FROM evidence WHERE decision_id = ?`, decisionId);
+    return row ? rowToEvidence(row) : undefined;
+  }
+  listEvidenceForJob(jobId: string): PlacementEvidence[] {
+    return this.all(
+      `SELECT * FROM evidence WHERE job_id = ? ORDER BY json_extract(payload_json, '$.at') ASC, decision_id ASC`,
+      jobId,
+    ).map(rowToEvidence);
+  }
 
-  upsertPoolNode(node: FixedPoolNode, at: Timestamp): void { this.run(`INSERT INTO pool_nodes (node_id, payload_json, updated_at) VALUES (?,?,?) ON CONFLICT(node_id) DO UPDATE SET payload_json = excluded.payload_json, updated_at = excluded.updated_at`, node.node_id, JSON.stringify(node), at); }
-  getPoolNode(nodeId: string): FixedPoolNode | undefined { const row = this.get(`SELECT payload_json FROM pool_nodes WHERE node_id = ?`, nodeId); return row ? json<FixedPoolNode>(row, "payload_json") : undefined; }
-  listPoolNodes(): FixedPoolNode[] { return this.all(`SELECT payload_json FROM pool_nodes ORDER BY node_id ASC`).map((row) => json<FixedPoolNode>(row, "payload_json")); }
+  // -- pool nodes ---------------------------------------------------------------
+
+  upsertPoolNode(node: FixedPoolNode, at: Timestamp): void {
+    this.run(
+      `INSERT INTO pool_nodes (node_id, payload_json, updated_at) VALUES (?,?,?) ON CONFLICT(node_id) DO UPDATE SET payload_json = excluded.payload_json, updated_at = excluded.updated_at`,
+      node.node_id,
+      JSON.stringify(node),
+      at,
+    );
+  }
+  getPoolNode(nodeId: string): FixedPoolNode | undefined {
+    const row = this.get(`SELECT payload_json FROM pool_nodes WHERE node_id = ?`, nodeId);
+    return row ? json<FixedPoolNode>(row, "payload_json") : undefined;
+  }
+  listPoolNodes(): FixedPoolNode[] {
+    return this.all(`SELECT payload_json FROM pool_nodes ORDER BY node_id ASC`).map((row) =>
+      json<FixedPoolNode>(row, "payload_json"),
+    );
+  }
   allocatePoolCapacity(nodeId: string, cpu: number, memoryGib: number, at: Timestamp): boolean {
-    return this.run(`UPDATE pool_nodes SET payload_json = json_set(payload_json, '$.cpu_allocated', CAST(json_extract(payload_json,'$.cpu_allocated') + ? AS INTEGER), '$.memory_gib_allocated', json_extract(payload_json,'$.memory_gib_allocated') + ?), updated_at = ? WHERE node_id = ? AND json_extract(payload_json,'$.status') = 'online' AND (json_extract(payload_json,'$.cpu_total') - json_extract(payload_json,'$.cpu_allocated')) >= ? AND (json_extract(payload_json,'$.memory_gib_total') - json_extract(payload_json,'$.memory_gib_allocated')) >= ?`, cpu, memoryGib, at, nodeId, cpu, memoryGib) > 0;
+    // Atomic capacity check + increment (§8.1): the WHERE clause re-reads the
+    // JSON ledger, so concurrent allocators can never oversubscribe the node.
+    return (
+      this.run(
+        `UPDATE pool_nodes SET payload_json = json_set(payload_json, '$.cpu_allocated', CAST(json_extract(payload_json,'$.cpu_allocated') + ? AS INTEGER), '$.memory_gib_allocated', json_extract(payload_json,'$.memory_gib_allocated') + ?), updated_at = ? WHERE node_id = ? AND json_extract(payload_json,'$.status') = 'online' AND (json_extract(payload_json,'$.cpu_total') - json_extract(payload_json,'$.cpu_allocated')) >= ? AND (json_extract(payload_json,'$.memory_gib_total') - json_extract(payload_json,'$.memory_gib_allocated')) >= ?`,
+        cpu,
+        memoryGib,
+        at,
+        nodeId,
+        cpu,
+        memoryGib,
+      ) > 0
+    );
   }
-  releasePoolCapacity(nodeId: string, cpu: number, memoryGib: number, at: Timestamp): boolean { return this.run(`UPDATE pool_nodes SET payload_json = json_set(payload_json, '$.cpu_allocated', MAX(CAST(json_extract(payload_json,'$.cpu_allocated') - ? AS INTEGER), 0), '$.memory_gib_allocated', MAX(json_extract(payload_json,'$.memory_gib_allocated') - ?, 0)), updated_at = ? WHERE node_id = ?`, cpu, memoryGib, at, nodeId) > 0; }
+  releasePoolCapacity(nodeId: string, cpu: number, memoryGib: number, at: Timestamp): boolean {
+    return (
+      this.run(
+        `UPDATE pool_nodes SET payload_json = json_set(payload_json, '$.cpu_allocated', MAX(CAST(json_extract(payload_json,'$.cpu_allocated') - ? AS INTEGER), 0), '$.memory_gib_allocated', MAX(json_extract(payload_json,'$.memory_gib_allocated') - ?, 0)), updated_at = ? WHERE node_id = ?`,
+        cpu,
+        memoryGib,
+        at,
+        nodeId,
+      ) > 0
+    );
+  }
 
-  upsertAgent(agent: AgentRecord): void { this.run(`INSERT INTO agents (agent_id, lease_id, epoch, token_hash, last_seen, state, idle_since) VALUES (?,?,?,?,?,?,?) ON CONFLICT(agent_id) DO UPDATE SET lease_id = excluded.lease_id, epoch = excluded.epoch, token_hash = COALESCE(excluded.token_hash, agents.token_hash), last_seen = excluded.last_seen, state = excluded.state, idle_since = excluded.idle_since`, agent.agent_id, agent.lease_id, agent.epoch, agent.token_hash, agent.last_seen, agent.state, agent.idle_since ?? null); }
-  getAgent(agentId: string): AgentRecord | undefined { const row = this.get(`SELECT * FROM agents WHERE agent_id = ?`, agentId); return row ? rowToAgent(row) : undefined; }
-  listAgents(): AgentRecord[] { return this.all(`SELECT * FROM agents ORDER BY agent_id ASC`).map(rowToAgent); }
-  findAgentByLease(leaseId: string): AgentRecord | undefined { const row = this.get(`SELECT * FROM agents WHERE lease_id = ? ORDER BY last_seen DESC LIMIT 1`, leaseId); return row ? rowToAgent(row) : undefined; }
+  // -- agents -------------------------------------------------------------------
 
-  upsertNetworkUsage(usage: NetworkUsageRecord): void { this.run(`INSERT INTO network_usage (job_id, lease_id, external_bytes, internal_bytes, estimated_cost, updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(lease_id) DO UPDATE SET job_id = COALESCE(excluded.job_id, network_usage.job_id), external_bytes = excluded.external_bytes, internal_bytes = excluded.internal_bytes, estimated_cost = excluded.estimated_cost, updated_at = excluded.updated_at`, usage.job_id, usage.lease_id, usage.external_bytes, usage.internal_bytes, usage.estimated_cost, usage.updated_at); }
-  getNetworkUsageByLease(leaseId: string): NetworkUsageRecord | undefined { const row = this.get(`SELECT * FROM network_usage WHERE lease_id = ?`, leaseId); return row ? rowToNetworkUsage(row) : undefined; }
-  getNetworkUsageByJob(jobId: string): NetworkUsageRecord | undefined { const row = this.get(`SELECT * FROM network_usage WHERE job_id = ? ORDER BY updated_at DESC LIMIT 1`, jobId); return row ? rowToNetworkUsage(row) : undefined; }
+  upsertAgent(agent: AgentRecord): void {
+    this.run(
+      `INSERT INTO agents (agent_id, lease_id, epoch, token_hash, last_seen, state, idle_since) VALUES (?,?,?,?,?,?,?) ON CONFLICT(agent_id) DO UPDATE SET lease_id = excluded.lease_id, epoch = excluded.epoch, token_hash = COALESCE(excluded.token_hash, agents.token_hash), last_seen = excluded.last_seen, state = excluded.state, idle_since = excluded.idle_since`,
+      agent.agent_id,
+      agent.lease_id,
+      agent.epoch,
+      agent.token_hash,
+      agent.last_seen,
+      agent.state,
+      agent.idle_since ?? null,
+    );
+  }
+  getAgent(agentId: string): AgentRecord | undefined {
+    const row = this.get(`SELECT * FROM agents WHERE agent_id = ?`, agentId);
+    return row ? rowToAgent(row) : undefined;
+  }
+  listAgents(): AgentRecord[] {
+    return this.all(`SELECT * FROM agents ORDER BY agent_id ASC`).map(rowToAgent);
+  }
+  findAgentByLease(leaseId: string): AgentRecord | undefined {
+    const row = this.get(`SELECT * FROM agents WHERE lease_id = ? ORDER BY last_seen DESC LIMIT 1`, leaseId);
+    return row ? rowToAgent(row) : undefined;
+  }
 
-  insertCatalog(entry: CatalogRecord): void { this.run(`INSERT INTO catalog (id, fetched_at, payload_json) VALUES (?,?,?)`, entry.id, entry.fetched_at, JSON.stringify(entry.payload)); }
-  getLatestCatalog(): CatalogRecord | undefined { const row = this.get(`SELECT * FROM catalog ORDER BY fetched_at DESC, rowid DESC LIMIT 1`); return row ? { id: str(row, "id"), fetched_at: str(row, "fetched_at"), payload: json<unknown>(row, "payload_json") } : undefined; }
+  // -- network usage -----------------------------------------------------------
 
-  insertAssignment(assignment: AssignmentRecord): void { this.run(`INSERT OR IGNORE INTO assignments (lease_id, job_id, issued_at, delivered) VALUES (?,?,?,?)`, assignment.lease_id, assignment.job_id, assignment.issued_at, b(assignment.delivered)); }
-  nextAssignment(leaseKey: string): AssignmentRecord | undefined { const row = this.get(`SELECT a.lease_id, a.job_id, a.issued_at, a.delivered FROM assignments a JOIN jobs j ON j.id = a.job_id WHERE a.lease_id = ? AND (a.delivered = 0 OR j.state = 'Acquiring') AND j.state NOT IN ('Completed','Failed','Interrupted','Cancelled') AND j.cancel_requested = 0 ORDER BY a.delivered ASC, a.issued_at ASC LIMIT 1`, leaseKey); return row ? rowToAssignment(row) : undefined; }
-  markAssignmentDelivered(leaseKey: string, jobId: string): void { this.run(`UPDATE assignments SET delivered = 1 WHERE lease_id = ? AND job_id = ?`, leaseKey, jobId); }
-  deleteAssignmentsForJob(jobId: string): void { this.run(`DELETE FROM assignments WHERE job_id = ?`, jobId); }
-  findAssignmentsForJob(jobId: string): AssignmentRecord[] { return this.all(`SELECT * FROM assignments WHERE job_id = ? ORDER BY issued_at ASC`, jobId).map(rowToAssignment); }
-  listAssignments(leaseKey?: string): AssignmentRecord[] { return leaseKey === undefined ? this.all(`SELECT * FROM assignments ORDER BY issued_at ASC`).map(rowToAssignment) : this.all(`SELECT * FROM assignments WHERE lease_id = ? ORDER BY issued_at ASC`, leaseKey).map(rowToAssignment); }
+  upsertNetworkUsage(usage: NetworkUsageRecord): void {
+    this.run(
+      `INSERT INTO network_usage (job_id, lease_id, external_bytes, internal_bytes, estimated_cost, updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(lease_id) DO UPDATE SET job_id = COALESCE(excluded.job_id, network_usage.job_id), external_bytes = excluded.external_bytes, internal_bytes = excluded.internal_bytes, estimated_cost = excluded.estimated_cost, updated_at = excluded.updated_at`,
+      usage.job_id,
+      usage.lease_id,
+      usage.external_bytes,
+      usage.internal_bytes,
+      usage.estimated_cost,
+      usage.updated_at,
+    );
+  }
+  getNetworkUsageByLease(leaseId: string): NetworkUsageRecord | undefined {
+    const row = this.get(`SELECT * FROM network_usage WHERE lease_id = ?`, leaseId);
+    return row ? rowToNetworkUsage(row) : undefined;
+  }
+  getNetworkUsageByJob(jobId: string): NetworkUsageRecord | undefined {
+    const row = this.get(`SELECT * FROM network_usage WHERE job_id = ? ORDER BY updated_at DESC LIMIT 1`, jobId);
+    return row ? rowToNetworkUsage(row) : undefined;
+  }
 
-  insertWoodpeckerLease(row: WoodpeckerLeaseRow): void { this.run(`INSERT INTO woodpecker_leases (lease_id, agent_name, job_id, node_id, cpu, memory_gib, bootstrap_json, created_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(lease_id) DO UPDATE SET agent_name = excluded.agent_name, job_id = excluded.job_id, node_id = excluded.node_id, cpu = excluded.cpu, memory_gib = excluded.memory_gib, bootstrap_json = excluded.bootstrap_json`, row.lease_id, row.agent_name, row.job_id, row.node_id, row.cpu, row.memory_gib, JSON.stringify(row.bootstrap), row.created_at); }
-  getWoodpeckerLease(leaseId: string): WoodpeckerLeaseRow | undefined { const row = this.get(`SELECT * FROM woodpecker_leases WHERE lease_id = ?`, leaseId); return row ? rowToWoodpeckerLease(row) : undefined; }
-  listWoodpeckerLeases(): WoodpeckerLeaseRow[] { return this.all(`SELECT * FROM woodpecker_leases ORDER BY created_at ASC, lease_id ASC`).map(rowToWoodpeckerLease); }
+  // -- catalog -------------------------------------------------------------------
 
-  private nodeImageStateRow(): Row | undefined { return this.get(`SELECT * FROM node_image_registry_state WHERE singleton = 1`); }
-  private insertNodeImageRevisionRow(revision: NodeImageRevision): void { this.run(`INSERT INTO node_image_revisions (revision_id, payload_json, created_at) VALUES (?,?,?)`, revision.revision_id, JSON.stringify(revision), revision.created_at); }
+  insertCatalog(entry: CatalogRecord): void {
+    this.run(
+      `INSERT INTO catalog (id, fetched_at, payload_json) VALUES (?,?,?)`,
+      entry.id,
+      entry.fetched_at,
+      JSON.stringify(entry.payload),
+    );
+  }
+  getLatestCatalog(): CatalogRecord | undefined {
+    const row = this.get(`SELECT * FROM catalog ORDER BY fetched_at DESC, rowid DESC LIMIT 1`);
+    return row
+      ? { id: str(row, "id"), fetched_at: str(row, "fetched_at"), payload: json<unknown>(row, "payload_json") }
+      : undefined;
+  }
+
+  // -- assignments -----------------------------------------------------------------
+
+  insertAssignment(assignment: AssignmentRecord): void {
+    this.run(
+      `INSERT OR IGNORE INTO assignments (lease_id, job_id, issued_at, delivered) VALUES (?,?,?,?)`,
+      assignment.lease_id,
+      assignment.job_id,
+      assignment.issued_at,
+      b(assignment.delivered),
+    );
+  }
+  nextAssignment(leaseKey: string): AssignmentRecord | undefined {
+    // Deliver undelivered assignments first; redeliver a delivered one only
+    // while its job is still Acquiring (agent restarted before acking).
+    const row = this.get(
+      `SELECT a.lease_id, a.job_id, a.issued_at, a.delivered FROM assignments a JOIN jobs j ON j.id = a.job_id WHERE a.lease_id = ? AND (a.delivered = 0 OR j.state = 'Acquiring') AND j.state NOT IN ('Completed','Failed','Interrupted','Cancelled') AND j.cancel_requested = 0 ORDER BY a.delivered ASC, a.issued_at ASC LIMIT 1`,
+      leaseKey,
+    );
+    return row ? rowToAssignment(row) : undefined;
+  }
+  markAssignmentDelivered(leaseKey: string, jobId: string): void {
+    this.run(`UPDATE assignments SET delivered = 1 WHERE lease_id = ? AND job_id = ?`, leaseKey, jobId);
+  }
+  deleteAssignmentsForJob(jobId: string): void {
+    this.run(`DELETE FROM assignments WHERE job_id = ?`, jobId);
+  }
+  findAssignmentsForJob(jobId: string): AssignmentRecord[] {
+    return this.all(`SELECT * FROM assignments WHERE job_id = ? ORDER BY issued_at ASC`, jobId).map(rowToAssignment);
+  }
+  listAssignments(leaseKey?: string): AssignmentRecord[] {
+    return leaseKey === undefined
+      ? this.all(`SELECT * FROM assignments ORDER BY issued_at ASC`).map(rowToAssignment)
+      : this.all(`SELECT * FROM assignments WHERE lease_id = ? ORDER BY issued_at ASC`, leaseKey).map(rowToAssignment);
+  }
+
+  // -- woodpecker agent leases (§14) -------------------------------------------
+
+  insertWoodpeckerLease(row: WoodpeckerLeaseRow): void {
+    this.run(
+      `INSERT INTO woodpecker_leases (lease_id, agent_name, job_id, node_id, cpu, memory_gib, bootstrap_json, created_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(lease_id) DO UPDATE SET agent_name = excluded.agent_name, job_id = excluded.job_id, node_id = excluded.node_id, cpu = excluded.cpu, memory_gib = excluded.memory_gib, bootstrap_json = excluded.bootstrap_json`,
+      row.lease_id,
+      row.agent_name,
+      row.job_id,
+      row.node_id,
+      row.cpu,
+      row.memory_gib,
+      JSON.stringify(row.bootstrap),
+      row.created_at,
+    );
+  }
+  getWoodpeckerLease(leaseId: string): WoodpeckerLeaseRow | undefined {
+    const row = this.get(`SELECT * FROM woodpecker_leases WHERE lease_id = ?`, leaseId);
+    return row ? rowToWoodpeckerLease(row) : undefined;
+  }
+  listWoodpeckerLeases(): WoodpeckerLeaseRow[] {
+    return this.all(`SELECT * FROM woodpecker_leases ORDER BY created_at ASC, lease_id ASC`).map(rowToWoodpeckerLease);
+  }
+
+  // -- node image registry (D002) ---------------------------------------------
+
+  private nodeImageStateRow(): Row | undefined {
+    return this.get(`SELECT * FROM node_image_registry_state WHERE singleton = 1`);
+  }
+  private insertNodeImageRevisionRow(revision: NodeImageRevision): void {
+    this.run(
+      `INSERT INTO node_image_revisions (revision_id, payload_json, created_at) VALUES (?,?,?)`,
+      revision.revision_id,
+      JSON.stringify(revision),
+      revision.created_at,
+    );
+  }
+
+  /**
+   * Durable snapshot + corruption guard (D002):
+   *   state absent + revisions > 0  => corrupt (fail closed)
+   *   state present + active unknown => corrupt (fail closed; never "newest")
+   */
   private durableNodeImageSnapshot(): NodeImageRegistrySnapshot {
-    const state = this.nodeImageStateRow(); const revisions = this.all(`SELECT * FROM node_image_revisions ORDER BY created_at DESC, revision_id ASC`).map(rowToNodeImageRevision);
-    if (!state) { if (revisions.length > 0) throw new EcfError("internal", "node image registry durable state is corrupt: revision rows exist without the singleton initialization marker"); return { initialized: false, revisions: [], activeRevisionId: null }; }
-    const active = strOrNull(state, "active_revision_id"); if (active !== null && !revisions.some((r) => r.revision_id === active)) throw new EcfError("internal", `node image registry durable state is corrupt: active revision ${active} has no durable revision row`); return { initialized: true, revisions, activeRevisionId: active };
+    const state = this.nodeImageStateRow();
+    const revisions = this.all(`SELECT * FROM node_image_revisions ORDER BY created_at DESC, revision_id ASC`).map(
+      rowToNodeImageRevision,
+    );
+    if (!state) {
+      if (revisions.length > 0)
+        throw new EcfError(
+          "internal",
+          "node image registry durable state is corrupt: revision rows exist without the singleton initialization marker",
+        );
+      return { initialized: false, revisions: [], activeRevisionId: null };
+    }
+    const active = strOrNull(state, "active_revision_id");
+    if (active !== null && !revisions.some((r) => r.revision_id === active))
+      throw new EcfError(
+        "internal",
+        `node image registry durable state is corrupt: active revision ${active} has no durable revision row`,
+      );
+    return { initialized: true, revisions, activeRevisionId: active };
   }
-  getNodeImageRegistrySnapshot(): NodeImageRegistrySnapshot { return this.durableNodeImageSnapshot(); }
-  seedNodeImageRegistry(revisions: readonly NodeImageRevision[], activeRevisionId: string | null, at: Timestamp): NodeImageRegistrySnapshot {
-    this.db.exec("BEGIN"); try { const state = this.nodeImageStateRow(); if (state) { this.db.exec("COMMIT"); return this.durableNodeImageSnapshot(); } if (this.all(`SELECT revision_id FROM node_image_revisions`).length > 0) throw new EcfError("internal", "node image registry durable state is corrupt: revision rows exist without the singleton initialization marker"); const byId = new Map<string, NodeImageRevision>(); for (const revision of revisions) { const parsed = NodeImageRevisionSchema.parse(revision); const seen = byId.get(parsed.revision_id); if (seen && canonicalNodeImageJson(seen) !== canonicalNodeImageJson(parsed)) throw new EcfError("conflict", `node image seed contains conflicting payloads for revision ${parsed.revision_id}`); if (!seen) byId.set(parsed.revision_id, parsed); } if (activeRevisionId !== null && !byId.has(activeRevisionId)) throw new EcfError("validation", `active node image revision ${activeRevisionId} is not among the seeded revisions`); for (const parsed of byId.values()) this.insertNodeImageRevisionRow(parsed); this.run(`INSERT INTO node_image_registry_state (singleton, active_revision_id, initialized_at, updated_at) VALUES (1,?,?,?)`, activeRevisionId, at, at); this.db.exec("COMMIT"); } catch (err) { this.rollbackQuietly(); throw err; } return this.durableNodeImageSnapshot();
+  getNodeImageRegistrySnapshot(): NodeImageRegistrySnapshot {
+    return this.durableNodeImageSnapshot();
+  }
+  seedNodeImageRegistry(
+    revisions: readonly NodeImageRevision[],
+    activeRevisionId: string | null,
+    at: Timestamp,
+  ): NodeImageRegistrySnapshot {
+    this.db.exec("BEGIN");
+    try {
+      const state = this.nodeImageStateRow();
+      if (state) {
+        // Already-initialized durable authority: config must not rewrite it.
+        this.db.exec("COMMIT");
+        return this.durableNodeImageSnapshot();
+      }
+      if (this.all(`SELECT revision_id FROM node_image_revisions`).length > 0)
+        throw new EcfError(
+          "internal",
+          "node image registry durable state is corrupt: revision rows exist without the singleton initialization marker",
+        );
+      const byId = new Map<string, NodeImageRevision>();
+      for (const revision of revisions) {
+        const parsed = NodeImageRevisionSchema.parse(revision);
+        const seen = byId.get(parsed.revision_id);
+        if (seen && canonicalNodeImageJson(seen) !== canonicalNodeImageJson(parsed))
+          throw new EcfError(
+            "conflict",
+            `node image seed contains conflicting payloads for revision ${parsed.revision_id}`,
+          );
+        if (!seen) byId.set(parsed.revision_id, parsed);
+      }
+      if (activeRevisionId !== null && !byId.has(activeRevisionId))
+        throw new EcfError(
+          "validation",
+          `active node image revision ${activeRevisionId} is not among the seeded revisions`,
+        );
+      for (const parsed of byId.values()) this.insertNodeImageRevisionRow(parsed);
+      this.run(
+        `INSERT INTO node_image_registry_state (singleton, active_revision_id, initialized_at, updated_at) VALUES (1,?,?,?)`,
+        activeRevisionId,
+        at,
+        at,
+      );
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.rollbackQuietly();
+      throw err;
+    }
+    return this.durableNodeImageSnapshot();
   }
   registerNodeImageRevision(revision: NodeImageRevision, activate: boolean, at: Timestamp): NodeImageRegistrySnapshot {
-    const parsed = NodeImageRevisionSchema.parse(revision); this.db.exec("BEGIN"); try { if (!this.nodeImageStateRow()) throw new EcfError("internal", "node image registry is not initialized; seed from config before runtime registration"); const existingRow = this.get(`SELECT payload_json FROM node_image_revisions WHERE revision_id = ?`, parsed.revision_id); if (existingRow) { const existing = rowToNodeImageRevision(existingRow); if (canonicalNodeImageJson(existing) !== canonicalNodeImageJson(parsed)) throw new EcfError("conflict", `node image revision ${parsed.revision_id} is already registered with different content`); } else this.insertNodeImageRevisionRow(parsed); if (activate) this.run(`UPDATE node_image_registry_state SET active_revision_id = ?, updated_at = ? WHERE singleton = 1`, parsed.revision_id, at); this.db.exec("COMMIT"); } catch (err) { this.rollbackQuietly(); throw err; } return this.durableNodeImageSnapshot();
+    const parsed = NodeImageRevisionSchema.parse(revision);
+    this.db.exec("BEGIN");
+    try {
+      if (!this.nodeImageStateRow())
+        throw new EcfError(
+          "internal",
+          "node image registry is not initialized; seed from config before runtime registration",
+        );
+      const existingRow = this.get(
+        `SELECT payload_json FROM node_image_revisions WHERE revision_id = ?`,
+        parsed.revision_id,
+      );
+      if (existingRow) {
+        const existing = rowToNodeImageRevision(existingRow);
+        if (canonicalNodeImageJson(existing) !== canonicalNodeImageJson(parsed))
+          throw new EcfError(
+            "conflict",
+            `node image revision ${parsed.revision_id} is already registered with different content`,
+          );
+      } else this.insertNodeImageRevisionRow(parsed);
+      if (activate)
+        this.run(
+          `UPDATE node_image_registry_state SET active_revision_id = ?, updated_at = ? WHERE singleton = 1`,
+          parsed.revision_id,
+          at,
+        );
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.rollbackQuietly();
+      throw err;
+    }
+    return this.durableNodeImageSnapshot();
   }
+
+  /**
+   * Standalone durable activation (D002). Not part of the Store port — current
+   * product code only activates via seed or register+activate — but the
+   * invariant applies: the target revision must already have a durable row.
+   */
   activateNodeImageRevision(revisionId: string, at: Timestamp): NodeImageRegistrySnapshot {
-    this.db.exec("BEGIN"); try { if (!this.nodeImageStateRow()) throw new EcfError("internal", "node image registry is not initialized"); if (!this.get(`SELECT revision_id FROM node_image_revisions WHERE revision_id = ?`, revisionId)) throw new EcfError("not_found", `cannot activate unknown node image revision ${revisionId}`); this.run(`UPDATE node_image_registry_state SET active_revision_id = ?, updated_at = ? WHERE singleton = 1`, revisionId, at); this.db.exec("COMMIT"); } catch (err) { this.rollbackQuietly(); throw err; } return this.durableNodeImageSnapshot();
+    this.db.exec("BEGIN");
+    try {
+      if (!this.nodeImageStateRow()) throw new EcfError("internal", "node image registry is not initialized");
+      if (!this.get(`SELECT revision_id FROM node_image_revisions WHERE revision_id = ?`, revisionId))
+        throw new EcfError("not_found", `cannot activate unknown node image revision ${revisionId}`);
+      this.run(
+        `UPDATE node_image_registry_state SET active_revision_id = ?, updated_at = ? WHERE singleton = 1`,
+        revisionId,
+        at,
+      );
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.rollbackQuietly();
+      throw err;
+    }
+    return this.durableNodeImageSnapshot();
   }
-  private rollbackQuietly(): void { try { this.db.exec("ROLLBACK"); } catch { /* already ended */ } }
+  private rollbackQuietly(): void {
+    try {
+      this.db.exec("ROLLBACK");
+    } catch {
+      /* already ended */
+      // Transaction already ended (e.g. the error aborted it); nothing to undo.
+    }
+  }
 
-  createBreakGlassIntent(record: BreakGlassRecord): void { const existing = this.getBreakGlassByOperation(record.operation_id); if (existing) { const same = existing.deployment === record.deployment && existing.provider === record.provider && existing.region === record.region && existing.lease_id === record.lease_id && existing.instance_id === record.instance_id && existing.ssh_port === record.ssh_port && existing.source_cidr === record.source_cidr; if (!same) throw new EcfError("conflict", `break-glass operation ${record.operation_id} already exists with different content (D001 fail-closed)`); return; } this.insertBreakGlassRow(record); }
-  private insertBreakGlassRow(record: BreakGlassRecord): void { this.run(`INSERT INTO breakglass_ssh (operation_id, deployment, provider, region, lease_id, instance_id, ssh_port, source_cidr, provider_identity, allocation_id, public_ip, ownership_source, state, last_error, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, record.operation_id, record.deployment, record.provider, record.region, record.lease_id, record.instance_id, record.ssh_port, record.source_cidr, record.provider_identity ?? null, record.allocation_id ?? null, record.public_ip ?? null, record.ownership_source, record.state, record.last_error ?? null, record.created_at, record.updated_at); }
-  claimBreakGlassOperation(input: { deployment: string; provider: string; leaseId: string; instanceId: string; region: string; sshPort: number; sourceCidr: string; operationIdForGeneration: (generation: number) => string; createdAt: Timestamp }): BreakGlassRecord {
-    this.db.exec("BEGIN IMMEDIATE"); try { const live = this.findLiveBreakGlassByTarget(input.deployment, input.provider, input.leaseId, input.instanceId); if (live) { if (live.region !== input.region) throw new EcfError("conflict", `break-glass 目标 ${input.instanceId} 的持久化记录绑定 region ${live.region}，拒绝以 ${input.region} 重开/漂移（D001 fail-closed）`); this.db.exec("COMMIT"); return live; } const generation = this.listBreakGlassByTarget(input.deployment, input.provider, input.leaseId, input.instanceId).length + 1; const record: BreakGlassRecord = { operation_id: input.operationIdForGeneration(generation), deployment: input.deployment, provider: input.provider, region: input.region, lease_id: input.leaseId, instance_id: input.instanceId, ssh_port: input.sshPort, source_cidr: input.sourceCidr, provider_identity: null, allocation_id: null, public_ip: null, ownership_source: "ecf_allocated", state: "requested", last_error: null, created_at: input.createdAt, updated_at: input.createdAt }; const existing = this.getBreakGlassByOperation(record.operation_id); if (existing) { if (existing.state === "released") throw new EcfError("conflict", `break-glass operation ${record.operation_id} already exists in terminal state; refusing to reuse the identity (D001 fail-closed)`); this.db.exec("COMMIT"); return existing; } this.insertBreakGlassRow(record); this.db.exec("COMMIT"); return record; } catch (err) { this.rollbackQuietly(); throw err; }
-  }
-  getBreakGlassByOperation(operationId: string): BreakGlassRecord | undefined { const row = this.get(`SELECT * FROM breakglass_ssh WHERE operation_id = ?`, operationId); return row ? rowToBreakGlass(row) : undefined; }
-  findLiveBreakGlassByTarget(deployment: string, provider: string, leaseId: string, instanceId: string): BreakGlassRecord | undefined { const row = this.get(`SELECT * FROM breakglass_ssh WHERE deployment = ? AND provider = ? AND lease_id = ? AND instance_id = ? AND state != 'released' ORDER BY created_at DESC, operation_id DESC LIMIT 1`, deployment, provider, leaseId, instanceId); return row ? rowToBreakGlass(row) : undefined; }
-  listBreakGlassByTarget(deployment: string, provider: string, leaseId: string, instanceId: string): BreakGlassRecord[] { return this.all(`SELECT * FROM breakglass_ssh WHERE deployment = ? AND provider = ? AND lease_id = ? AND instance_id = ? ORDER BY created_at ASC, operation_id ASC`, deployment, provider, leaseId, instanceId).map(rowToBreakGlass); }
-  updateBreakGlassObservedAllocation(operationId: string, observed: BreakGlassObservedAllocation, at?: Timestamp): BreakGlassRecord {
-    const current = this.getBreakGlassByOperation(operationId); if (!current) throw new EcfError("not_found", `break-glass operation ${operationId} has no durable record`); if (observed.allocationId != null && current.allocation_id != null && current.allocation_id !== observed.allocationId) throw new EcfError("conflict", `break-glass operation ${operationId} is bound to allocation ${current.allocation_id}; refusing to rebind to ${observed.allocationId}`); if (observed.providerIdentity != null && current.provider_identity != null && current.provider_identity !== observed.providerIdentity) throw new EcfError("conflict", `break-glass operation ${operationId} is bound to provider identity ${current.provider_identity}; refusing to rebind to ${observed.providerIdentity}`); const sets: string[] = []; const params: Bind[] = []; if (observed.allocationId != null) { sets.push("allocation_id = ?"); params.push(observed.allocationId); } if (observed.publicIp != null) { sets.push("public_ip = ?"); params.push(observed.publicIp); } if (observed.providerIdentity != null) { sets.push("provider_identity = ?"); params.push(observed.providerIdentity); } if (sets.length === 0) return current; sets.push("updated_at = ?"); params.push(at ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z")); params.push(operationId); this.run(`UPDATE breakglass_ssh SET ${sets.join(", ")} WHERE operation_id = ?`, ...params); return this.getBreakGlassByOperation(operationId) as BreakGlassRecord;
-  }
-  updateBreakGlassState(operationId: string, state: BreakGlassState, lastError?: string | null, at?: Timestamp): BreakGlassRecord {
-    const changes = this.run(`UPDATE breakglass_ssh SET state = ?, last_error = ?, updated_at = ? WHERE operation_id = ? AND (state = ? OR (state != 'released' AND NOT (state = 'releasing' AND ? NOT IN ('releasing', 'released', 'error'))))`, state, lastError !== undefined ? lastError : null, at ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z"), operationId, state, state); if (changes === 0) { const current = this.getBreakGlassByOperation(operationId); if (!current) throw new EcfError("not_found", `break-glass operation ${operationId} has no durable record`); if (current.state === "released") throw new EcfError("conflict", `break-glass operation ${operationId} is terminal 'released'; refusing transition to '${state}' (D001 fail-closed)`); if (current.state === "releasing") throw new EcfError("conflict", `break-glass operation ${operationId} is 'releasing' (close in flight); refusing open-side transition to '${state}' (D001 fail-closed)`); throw new EcfError("internal", `break-glass state transition ${current.state} -> ${state} was rejected`); } return this.getBreakGlassByOperation(operationId) as BreakGlassRecord;
-  }
-  reactivateBreakGlassAfterRacedRelease(operationId: string, observed: { allocationId: string; providerIdentity?: string | null; publicIp?: string | null }, reason: string, at?: Timestamp): BreakGlassRecord {
-    const current = this.getBreakGlassByOperation(operationId); if (!current) throw new EcfError("not_found", `break-glass operation ${operationId} has no durable record`); if (current.state !== "released") throw new EcfError("conflict", `break-glass operation ${operationId} is '${current.state}', not terminal 'released'; raced-release reactivation does not apply`); if (current.allocation_id != null && current.allocation_id !== observed.allocationId) throw new EcfError("conflict", `break-glass operation ${operationId} is bound to allocation ${current.allocation_id}; refusing to rebind to ${observed.allocationId}`); const ts = at ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z"); this.run(`UPDATE breakglass_ssh SET state = 'error', allocation_id = ?, public_ip = COALESCE(?, public_ip), provider_identity = COALESCE(?, provider_identity), last_error = ?, updated_at = ? WHERE operation_id = ?`, observed.allocationId, observed.publicIp ?? null, observed.providerIdentity ?? null, reason, ts, operationId); return this.getBreakGlassByOperation(operationId) as BreakGlassRecord;
-  }
-  listNonterminalBreakGlass(): BreakGlassRecord[] { return this.all(`SELECT * FROM breakglass_ssh WHERE state != 'released' ORDER BY created_at ASC, operation_id ASC`).map(rowToBreakGlass); }
+  // -- break-glass SSH ownership (D001) ---------------------------------------
 
-  private insertEnforcementBindingRow(record: EnforcementBindingRecord): void { this.run(`INSERT INTO enforcement_bindings (job_id, lease_id, epoch, policy_revision, enforcer_id, enforcer_revision, netns_name, veth_host, veth_job, job_addr_cidr, job_gateway, status, last_reason, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, record.job_id, record.lease_id, record.epoch, record.policy_revision, record.enforcer_id, record.enforcer_revision, record.netns_name, record.veth_host, record.veth_job, record.job_addr_cidr, record.job_gateway, record.status, record.last_reason, record.created_at, record.updated_at); }
-  upsertEnforcementBinding(record: EnforcementBindingRecord): void { const existing = this.getEnforcementBinding(record.job_id, record.lease_id, record.epoch); if (existing) { const same = existing.policy_revision === record.policy_revision && existing.enforcer_id === record.enforcer_id && existing.enforcer_revision === record.enforcer_revision && existing.netns_name === record.netns_name && existing.veth_host === record.veth_host && existing.veth_job === record.veth_job && existing.job_addr_cidr === record.job_addr_cidr && existing.job_gateway === record.job_gateway; if (!same) throw new EcfError("conflict", `enforcement binding ${record.job_id}/${record.lease_id}/${record.epoch} already exists with different enforcement content (N002 fail-closed)`); if (existing.status === record.status) return; this.transitionEnforcementBinding(record.job_id, record.lease_id, record.epoch, record.status, record.last_reason, record.updated_at); return; } this.insertEnforcementBindingRow(record); }
-  getEnforcementBinding(jobId: string, leaseId: string, epoch: number): EnforcementBindingRecord | undefined { const row = this.get(`SELECT * FROM enforcement_bindings WHERE job_id = ? AND lease_id = ? AND epoch = ?`, jobId, leaseId, epoch); return row ? rowToEnforcementBinding(row) : undefined; }
-  findLiveEnforcementBinding(jobId: string): EnforcementBindingRecord | undefined { const row = this.get(`SELECT * FROM enforcement_bindings WHERE job_id = ? AND status IN ('installing','ready') ORDER BY epoch DESC LIMIT 1`, jobId); return row ? rowToEnforcementBinding(row) : undefined; }
-  listLiveEnforcementBindings(leaseId: string): EnforcementBindingRecord[] { return this.all(`SELECT * FROM enforcement_bindings WHERE lease_id = ? AND status IN ('installing','ready') ORDER BY job_id ASC, epoch ASC`, leaseId).map(rowToEnforcementBinding); }
-  transitionEnforcementBinding(jobId: string, leaseId: string, epoch: number, status: EnforcementBindingStatus, reason?: string | null, at?: Timestamp): EnforcementBindingRecord {
-    const ALLOWED: Record<EnforcementBindingStatus, readonly EnforcementBindingStatus[]> = { installing: ["ready", "failed", "unavailable"], ready: ["stale", "failed"], unavailable: ["failed"], stale: ["failed"], failed: ["failed"] }; const current = this.getEnforcementBinding(jobId, leaseId, epoch); if (!current) throw new EcfError("not_found", `no enforcement binding for ${jobId}/${leaseId}/${epoch}`); if (current.status === status) { if (reason != null) this.run(`UPDATE enforcement_bindings SET last_reason = ?, updated_at = ? WHERE job_id = ? AND lease_id = ? AND epoch = ?`, reason, at ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z"), jobId, leaseId, epoch); return this.getEnforcementBinding(jobId, leaseId, epoch) as EnforcementBindingRecord; } if (!ALLOWED[current.status].includes(status)) throw new EcfError("conflict", `enforcement binding ${jobId}/${leaseId}/${epoch}: illegal transition ${current.status} -> ${status} (N002 fail-closed)`); const ts = at ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z"); this.run(`UPDATE enforcement_bindings SET status = ?, last_reason = COALESCE(?, last_reason), updated_at = ? WHERE job_id = ? AND lease_id = ? AND epoch = ?`, status, reason ?? null, ts, jobId, leaseId, epoch); return this.getEnforcementBinding(jobId, leaseId, epoch) as EnforcementBindingRecord;
+  createBreakGlassIntent(record: BreakGlassRecord): void {
+    const existing = this.getBreakGlassByOperation(record.operation_id);
+    if (existing) {
+      // Identity columns must match byte-for-byte; any drift is a rebind attempt.
+      const same =
+        existing.deployment === record.deployment &&
+        existing.provider === record.provider &&
+        existing.region === record.region &&
+        existing.lease_id === record.lease_id &&
+        existing.instance_id === record.instance_id &&
+        existing.ssh_port === record.ssh_port &&
+        existing.source_cidr === record.source_cidr;
+      if (!same)
+        throw new EcfError(
+          "conflict",
+          `break-glass operation ${record.operation_id} already exists with different content (D001 fail-closed)`,
+        );
+      return;
+    }
+    this.insertBreakGlassRow(record);
   }
-  markLeaseEnforcementBindingsStale(leaseId: string, reason: string, at?: Timestamp): number { const ts = at ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z"); const live = this.listLiveEnforcementBindings(leaseId); for (const binding of live) { const target = binding.status === "ready" ? "stale" : "failed"; this.run(`UPDATE enforcement_bindings SET status = ?, last_reason = ?, updated_at = ? WHERE job_id = ? AND lease_id = ? AND epoch = ?`, target, reason, ts, binding.job_id, leaseId, binding.epoch); } return live.length; }
+  private insertBreakGlassRow(record: BreakGlassRecord): void {
+    this.run(
+      `INSERT INTO breakglass_ssh (operation_id, deployment, provider, region, lease_id, instance_id, ssh_port, source_cidr, provider_identity, allocation_id, public_ip, ownership_source, state, last_error, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      record.operation_id,
+      record.deployment,
+      record.provider,
+      record.region,
+      record.lease_id,
+      record.instance_id,
+      record.ssh_port,
+      record.source_cidr,
+      record.provider_identity ?? null,
+      record.allocation_id ?? null,
+      record.public_ip ?? null,
+      record.ownership_source,
+      record.state,
+      record.last_error ?? null,
+      record.created_at,
+      record.updated_at,
+    );
+  }
+  claimBreakGlassOperation(input: {
+    deployment: string;
+    provider: string;
+    leaseId: string;
+    instanceId: string;
+    region: string;
+    sshPort: number;
+    sourceCidr: string;
+    operationIdForGeneration: (generation: number) => string;
+    createdAt: Timestamp;
+  }): BreakGlassRecord {
+    // BEGIN IMMEDIATE takes the write lock up front, so find-live + generation
+    // read + intent insert is one atomic step even across processes sharing
+    // the SQLite file — two racing openers converge on one record (P1-06).
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const live = this.findLiveBreakGlassByTarget(input.deployment, input.provider, input.leaseId, input.instanceId);
+      if (live) {
+        if (live.region !== input.region)
+          throw new EcfError(
+            "conflict",
+            `break-glass 目标 ${input.instanceId} 的持久化记录绑定 region ${live.region}，拒绝以 ${input.region} 重开/漂移（D001 fail-closed）`,
+          );
+        this.db.exec("COMMIT");
+        return live;
+      }
+      const generation =
+        this.listBreakGlassByTarget(input.deployment, input.provider, input.leaseId, input.instanceId).length + 1;
+      const record: BreakGlassRecord = {
+        operation_id: input.operationIdForGeneration(generation),
+        deployment: input.deployment,
+        provider: input.provider,
+        region: input.region,
+        lease_id: input.leaseId,
+        instance_id: input.instanceId,
+        ssh_port: input.sshPort,
+        source_cidr: input.sourceCidr,
+        provider_identity: null,
+        allocation_id: null,
+        public_ip: null,
+        ownership_source: "ecf_allocated",
+        state: "requested",
+        last_error: null,
+        created_at: input.createdAt,
+        updated_at: input.createdAt,
+      };
+      const existing = this.getBreakGlassByOperation(record.operation_id);
+      if (existing) {
+        if (existing.state === "released")
+          throw new EcfError(
+            "conflict",
+            `break-glass operation ${record.operation_id} already exists in terminal state; refusing to reuse the identity (D001 fail-closed)`,
+          );
+        this.db.exec("COMMIT");
+        return existing;
+      }
+      this.insertBreakGlassRow(record);
+      this.db.exec("COMMIT");
+      return record;
+    } catch (err) {
+      this.rollbackQuietly();
+      throw err;
+    }
+  }
+  getBreakGlassByOperation(operationId: string): BreakGlassRecord | undefined {
+    const row = this.get(`SELECT * FROM breakglass_ssh WHERE operation_id = ?`, operationId);
+    return row ? rowToBreakGlass(row) : undefined;
+  }
+  findLiveBreakGlassByTarget(
+    deployment: string,
+    provider: string,
+    leaseId: string,
+    instanceId: string,
+  ): BreakGlassRecord | undefined {
+    const row = this.get(
+      `SELECT * FROM breakglass_ssh WHERE deployment = ? AND provider = ? AND lease_id = ? AND instance_id = ? AND state != 'released' ORDER BY created_at DESC, operation_id DESC LIMIT 1`,
+      deployment,
+      provider,
+      leaseId,
+      instanceId,
+    );
+    return row ? rowToBreakGlass(row) : undefined;
+  }
+  listBreakGlassByTarget(
+    deployment: string,
+    provider: string,
+    leaseId: string,
+    instanceId: string,
+  ): BreakGlassRecord[] {
+    return this.all(
+      `SELECT * FROM breakglass_ssh WHERE deployment = ? AND provider = ? AND lease_id = ? AND instance_id = ? ORDER BY created_at ASC, operation_id ASC`,
+      deployment,
+      provider,
+      leaseId,
+      instanceId,
+    ).map(rowToBreakGlass);
+  }
+  updateBreakGlassObservedAllocation(
+    operationId: string,
+    observed: BreakGlassObservedAllocation,
+    at?: Timestamp,
+  ): BreakGlassRecord {
+    const current = this.getBreakGlassByOperation(operationId);
+    if (!current) throw new EcfError("not_found", `break-glass operation ${operationId} has no durable record`);
+    if (
+      observed.allocationId != null &&
+      current.allocation_id != null &&
+      current.allocation_id !== observed.allocationId
+    )
+      throw new EcfError(
+        "conflict",
+        `break-glass operation ${operationId} is bound to allocation ${current.allocation_id}; refusing to rebind to ${observed.allocationId}`,
+      );
+    if (
+      observed.providerIdentity != null &&
+      current.provider_identity != null &&
+      current.provider_identity !== observed.providerIdentity
+    )
+      throw new EcfError(
+        "conflict",
+        `break-glass operation ${operationId} is bound to provider identity ${current.provider_identity}; refusing to rebind to ${observed.providerIdentity}`,
+      );
+    const sets: string[] = [];
+    const params: Bind[] = [];
+    if (observed.allocationId != null) {
+      sets.push("allocation_id = ?");
+      params.push(observed.allocationId);
+    }
+    if (observed.publicIp != null) {
+      sets.push("public_ip = ?");
+      params.push(observed.publicIp);
+    }
+    if (observed.providerIdentity != null) {
+      sets.push("provider_identity = ?");
+      params.push(observed.providerIdentity);
+    }
+    if (sets.length === 0) return current;
+    sets.push("updated_at = ?");
+    params.push(at ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z"));
+    params.push(operationId);
+    this.run(`UPDATE breakglass_ssh SET ${sets.join(", ")} WHERE operation_id = ?`, ...params);
+    return this.getBreakGlassByOperation(operationId) as BreakGlassRecord;
+  }
+  updateBreakGlassState(
+    operationId: string,
+    state: BreakGlassState,
+    lastError?: string | null,
+    at?: Timestamp,
+  ): BreakGlassRecord {
+    // Compare-and-set (D001 review P1-06): 'released' is terminal (only the
+    // idempotent released → released re-set is accepted) and a 'releasing'
+    // record (close in flight) may not be driven back into an open state — a
+    // raced open must fail closed instead of overrunning the close.
+    const changes = this.run(
+      `UPDATE breakglass_ssh SET state = ?, last_error = ?, updated_at = ? WHERE operation_id = ? AND (state = ? OR (state != 'released' AND NOT (state = 'releasing' AND ? NOT IN ('releasing', 'released', 'error'))))`,
+      state,
+      lastError !== undefined ? lastError : null,
+      at ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+      operationId,
+      state,
+      state,
+    );
+    if (changes === 0) {
+      const current = this.getBreakGlassByOperation(operationId);
+      if (!current) throw new EcfError("not_found", `break-glass operation ${operationId} has no durable record`);
+      if (current.state === "released")
+        throw new EcfError(
+          "conflict",
+          `break-glass operation ${operationId} is terminal 'released'; refusing transition to '${state}' (D001 fail-closed)`,
+        );
+      if (current.state === "releasing")
+        throw new EcfError(
+          "conflict",
+          `break-glass operation ${operationId} is 'releasing' (close in flight); refusing open-side transition to '${state}' (D001 fail-closed)`,
+        );
+      throw new EcfError("internal", `break-glass state transition ${current.state} -> ${state} was rejected`);
+    }
+    return this.getBreakGlassByOperation(operationId) as BreakGlassRecord;
+  }
+  reactivateBreakGlassAfterRacedRelease(
+    operationId: string,
+    observed: { allocationId: string; providerIdentity?: string | null; publicIp?: string | null },
+    reason: string,
+    at?: Timestamp,
+  ): BreakGlassRecord {
+    const current = this.getBreakGlassByOperation(operationId);
+    if (!current) throw new EcfError("not_found", `break-glass operation ${operationId} has no durable record`);
+    if (current.state !== "released")
+      throw new EcfError(
+        "conflict",
+        `break-glass operation ${operationId} is '${current.state}', not terminal 'released'; raced-release reactivation does not apply`,
+      );
+    if (current.allocation_id != null && current.allocation_id !== observed.allocationId)
+      throw new EcfError(
+        "conflict",
+        `break-glass operation ${operationId} is bound to allocation ${current.allocation_id}; refusing to rebind to ${observed.allocationId}`,
+      );
+    const ts = at ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+    this.run(
+      `UPDATE breakglass_ssh SET state = 'error', allocation_id = ?, public_ip = COALESCE(?, public_ip), provider_identity = COALESCE(?, provider_identity), last_error = ?, updated_at = ? WHERE operation_id = ?`,
+      observed.allocationId,
+      observed.publicIp ?? null,
+      observed.providerIdentity ?? null,
+      reason,
+      ts,
+      operationId,
+    );
+    return this.getBreakGlassByOperation(operationId) as BreakGlassRecord;
+  }
+  listNonterminalBreakGlass(): BreakGlassRecord[] {
+    return this.all(
+      `SELECT * FROM breakglass_ssh WHERE state != 'released' ORDER BY created_at ASC, operation_id ASC`,
+    ).map(rowToBreakGlass);
+  }
+
+  // -- enforcement bindings (N002 F1) -----------------------------------------
+
+  private insertEnforcementBindingRow(record: EnforcementBindingRecord): void {
+    this.run(
+      `INSERT INTO enforcement_bindings (job_id, lease_id, epoch, policy_revision, enforcer_id, enforcer_revision, netns_name, veth_host, veth_job, job_addr_cidr, job_gateway, status, last_reason, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      record.job_id,
+      record.lease_id,
+      record.epoch,
+      record.policy_revision,
+      record.enforcer_id,
+      record.enforcer_revision,
+      record.netns_name,
+      record.veth_host,
+      record.veth_job,
+      record.job_addr_cidr,
+      record.job_gateway,
+      record.status,
+      record.last_reason,
+      record.created_at,
+      record.updated_at,
+    );
+  }
+  upsertEnforcementBinding(record: EnforcementBindingRecord): void {
+    const existing = this.getEnforcementBinding(record.job_id, record.lease_id, record.epoch);
+    if (existing) {
+      // Identity columns must match byte-for-byte; any drift is a rebind of an
+      // existing gate to different enforcement content — fail closed.
+      const same =
+        existing.policy_revision === record.policy_revision &&
+        existing.enforcer_id === record.enforcer_id &&
+        existing.enforcer_revision === record.enforcer_revision &&
+        existing.netns_name === record.netns_name &&
+        existing.veth_host === record.veth_host &&
+        existing.veth_job === record.veth_job &&
+        existing.job_addr_cidr === record.job_addr_cidr &&
+        existing.job_gateway === record.job_gateway;
+      if (!same)
+        throw new EcfError(
+          "conflict",
+          `enforcement binding ${record.job_id}/${record.lease_id}/${record.epoch} already exists with different enforcement content (N002 fail-closed)`,
+        );
+      if (existing.status === record.status) return;
+      this.transitionEnforcementBinding(
+        record.job_id,
+        record.lease_id,
+        record.epoch,
+        record.status,
+        record.last_reason,
+        record.updated_at,
+      );
+      return;
+    }
+    this.insertEnforcementBindingRow(record);
+  }
+  getEnforcementBinding(jobId: string, leaseId: string, epoch: number): EnforcementBindingRecord | undefined {
+    const row = this.get(
+      `SELECT * FROM enforcement_bindings WHERE job_id = ? AND lease_id = ? AND epoch = ?`,
+      jobId,
+      leaseId,
+      epoch,
+    );
+    return row ? rowToEnforcementBinding(row) : undefined;
+  }
+  findLiveEnforcementBinding(jobId: string): EnforcementBindingRecord | undefined {
+    const row = this.get(
+      `SELECT * FROM enforcement_bindings WHERE job_id = ? AND status IN ('installing','ready') ORDER BY epoch DESC LIMIT 1`,
+      jobId,
+    );
+    return row ? rowToEnforcementBinding(row) : undefined;
+  }
+  listLiveEnforcementBindings(leaseId: string): EnforcementBindingRecord[] {
+    return this.all(
+      `SELECT * FROM enforcement_bindings WHERE lease_id = ? AND status IN ('installing','ready') ORDER BY job_id ASC, epoch ASC`,
+      leaseId,
+    ).map(rowToEnforcementBinding);
+  }
+  transitionEnforcementBinding(
+    jobId: string,
+    leaseId: string,
+    epoch: number,
+    status: EnforcementBindingStatus,
+    reason?: string | null,
+    at?: Timestamp,
+  ): EnforcementBindingRecord {
+    const ALLOWED: Record<EnforcementBindingStatus, readonly EnforcementBindingStatus[]> = {
+      installing: ["ready", "failed", "unavailable"],
+      ready: ["stale", "failed"],
+      unavailable: ["failed"],
+      stale: ["failed"],
+      failed: ["failed"],
+    };
+    const current = this.getEnforcementBinding(jobId, leaseId, epoch);
+    if (!current) throw new EcfError("not_found", `no enforcement binding for ${jobId}/${leaseId}/${epoch}`);
+    if (current.status === status) {
+      // idempotent re-set — but still record WHY (reconciliation evidence)
+      if (reason != null)
+        this.run(
+          `UPDATE enforcement_bindings SET last_reason = ?, updated_at = ? WHERE job_id = ? AND lease_id = ? AND epoch = ?`,
+          reason,
+          at ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+          jobId,
+          leaseId,
+          epoch,
+        );
+      return this.getEnforcementBinding(jobId, leaseId, epoch) as EnforcementBindingRecord;
+    }
+    if (!ALLOWED[current.status].includes(status))
+      throw new EcfError(
+        "conflict",
+        `enforcement binding ${jobId}/${leaseId}/${epoch}: illegal transition ${current.status} -> ${status} (N002 fail-closed)`,
+      );
+    const ts = at ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+    this.run(
+      `UPDATE enforcement_bindings SET status = ?, last_reason = COALESCE(?, last_reason), updated_at = ? WHERE job_id = ? AND lease_id = ? AND epoch = ?`,
+      status,
+      reason ?? null,
+      ts,
+      jobId,
+      leaseId,
+      epoch,
+    );
+    return this.getEnforcementBinding(jobId, leaseId, epoch) as EnforcementBindingRecord;
+  }
+  markLeaseEnforcementBindingsStale(leaseId: string, reason: string, at?: Timestamp): number {
+    const ts = at ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+    const live = this.listLiveEnforcementBindings(leaseId);
+    for (const binding of live) {
+      // ready → stale; installing (never admitted) → failed is NOT legal from
+      // installing... installing → failed IS legal. Use the CAS per record.
+      const target = binding.status === "ready" ? "stale" : "failed";
+      this.run(
+        `UPDATE enforcement_bindings SET status = ?, last_reason = ?, updated_at = ? WHERE job_id = ? AND lease_id = ? AND epoch = ?`,
+        target,
+        reason,
+        ts,
+        binding.job_id,
+        leaseId,
+        binding.epoch,
+      );
+    }
+    return live.length;
+  }
+
+  // -- RT003 runtime revisions -------------------------------------------------
+  // Short BEGIN IMMEDIATE transactions (same pattern as the break-glass claim):
+  // each transaction-sensitive method re-reads current facts, guards them, and
+  // mutates inside ONE transaction on this same Store handle. No external
+  // backend/registry I/O ever happens inside these transactions.
+
+  private immediate<T>(fn: () => T): T {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const value = fn();
+      this.db.exec("COMMIT");
+      return value;
+    } catch (error) {
+      this.rollbackQuietly();
+      throw error;
+    }
+  }
+
+  claimBuildOperation(input: ClaimRuntimeBuildOperationInput): ClaimRuntimeBuildOperationResult {
+    const source = BuildSourceSchema.parse(input.source);
+    const request = BuildRequestSchema.parse(input.request);
+    if (source.tenant !== input.tenant || request.source.tenant !== input.tenant || request.source.source_id !== source.source_id) {
+      throw new RuntimeRevisionStoreError("invalid", "claim tenant/source/request identity mismatch");
+    }
+    return this.immediate(() => {
+      const existingRow = this.get(
+        `SELECT * FROM runtime_build_operations WHERE tenant = ? AND request_key = ?`,
+        input.tenant,
+        input.requestKey,
+      );
+      if (existingRow) {
+        const existing = rowToOperation(existingRow);
+        if (existing.input_hash !== input.inputHash) {
+          throw new RuntimeRevisionStoreError("conflict", "request key is already bound to a different immutable input hash");
+        }
+        return { kind: "replay", operation: existing };
+      }
+
+      const sourceJson = JSON.stringify(source);
+      const sourceRow = this.get(
+        `SELECT source_json FROM runtime_build_sources WHERE tenant = ? AND source_id = ?`,
+        input.tenant,
+        source.source_id,
+      );
+      if (sourceRow) {
+        if (asString(sourceRow, "source_json") !== sourceJson) {
+          throw new RuntimeRevisionStoreError("conflict", "source id is already bound to different immutable source facts");
+        }
+      } else {
+        this.run(
+          `INSERT INTO runtime_build_sources (tenant, source_id, source_json, created_at) VALUES (?,?,?,?)`,
+          input.tenant,
+          source.source_id,
+          sourceJson,
+          input.createdAt,
+        );
+      }
+
+      this.run(
+        `INSERT INTO runtime_build_operations (operation_id, tenant, request_key, input_hash, operation_token, state, source_id, request_json, backend_result_json, error, private_evidence_ref, created_at, updated_at) VALUES (?,?,?,?,?,'REQUESTED',?,?,NULL,NULL,NULL,?,?)`,
+        input.operationId,
+        input.tenant,
+        input.requestKey,
+        input.inputHash,
+        input.operationToken,
+        source.source_id,
+        JSON.stringify(request),
+        input.createdAt,
+        input.createdAt,
+      );
+      const created = this.getBuildOperation(input.operationId);
+      if (!created) throw new RuntimeRevisionStoreError("invalid", "build operation insert was not observable");
+      return { kind: "created", operation: created };
+    });
+  }
+
+  transitionBuildOperation(input: GuardedRuntimeOperationTransition): RuntimeBuildOperationRecord {
+    return this.immediate(() => {
+      const row = this.get(`SELECT * FROM runtime_build_operations WHERE operation_id = ?`, input.operationId);
+      if (!row) throw new RuntimeRevisionStoreError("not_found", `build operation ${input.operationId} not found`);
+      const current = rowToOperation(row);
+      if (
+        current.tenant !== input.tenant ||
+        current.input_hash !== input.inputHash ||
+        current.operation_token !== input.operationToken ||
+        current.state !== input.from
+      ) {
+        throw new RuntimeRevisionStoreError("conflict", "stale build operation token/input/tenant/state");
+      }
+
+      const sets = ["state = ?", "updated_at = ?"];
+      const params: Bind[] = [input.to, input.updatedAt];
+      if (input.backendResult !== undefined) {
+        sets.push("backend_result_json = ?");
+        params.push(input.backendResult == null ? null : JSON.stringify(input.backendResult));
+      }
+      if (input.error !== undefined) {
+        sets.push("error = ?");
+        params.push(input.error);
+      }
+      if (input.privateEvidenceRef !== undefined) {
+        sets.push("private_evidence_ref = ?");
+        params.push(input.privateEvidenceRef);
+      }
+      params.push(input.operationId, input.tenant, input.inputHash, input.operationToken, input.from);
+      const changes = this.run(
+        `UPDATE runtime_build_operations SET ${sets.join(", ")} WHERE operation_id = ? AND tenant = ? AND input_hash = ? AND operation_token = ? AND state = ?`,
+        ...params,
+      );
+      if (changes !== 1) throw new RuntimeRevisionStoreError("conflict", "guarded operation transition mutated zero rows");
+      const updated = this.getBuildOperation(input.operationId);
+      if (!updated) throw new RuntimeRevisionStoreError("invalid", "updated build operation disappeared");
+      return updated;
+    });
+  }
+
+  getBuildOperation(operationId: string): RuntimeBuildOperationRecord | undefined {
+    const row = this.get(`SELECT * FROM runtime_build_operations WHERE operation_id = ?`, operationId);
+    return row ? rowToOperation(row) : undefined;
+  }
+
+  listRecoverableBuildOperations(): RuntimeBuildOperationRecord[] {
+    return this.all(
+      `SELECT * FROM runtime_build_operations WHERE state IN ('REQUESTED','BUILDING','VERIFYING','PUBLICATION_AMBIGUOUS') ORDER BY created_at ASC, operation_id ASC`,
+    ).map(rowToOperation);
+  }
+
+  commitReady(input: RuntimeReadyCommitInput): RuntimeRevisionRecord {
+    const revision = RuntimeRevisionRecordSchema.parse(input.revision);
+    return this.immediate(() => {
+      const row = this.get(`SELECT * FROM runtime_build_operations WHERE operation_id = ?`, input.operationId);
+      if (!row) throw new RuntimeRevisionStoreError("not_found", `build operation ${input.operationId} not found`);
+      const operation = rowToOperation(row);
+      if (
+        operation.tenant !== input.tenant ||
+        operation.input_hash !== input.inputHash ||
+        operation.operation_token !== input.operationToken ||
+        operation.state !== "VERIFYING"
+      ) {
+        throw new RuntimeRevisionStoreError("conflict", "stale READY completion performs no mutation");
+      }
+      assertReadyIdentityMatchesOperation(operation, revision);
+
+      this.run(
+        `INSERT INTO runtime_revisions (revision_id, tenant, state, source_kind, source_id, build_id, prebuilt_index, repository, manifest_digest, platform, record_json, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+        revision.revision_id,
+        revision.tenant,
+        revision.state,
+        revision.source_kind,
+        revision.source_id ?? null,
+        revision.build_id ?? null,
+        revision.prebuilt_index ?? null,
+        revision.repository as string,
+        revision.manifest_digest as string,
+        revision.platform,
+        JSON.stringify(revision),
+        revision.created_at,
+      );
+      const changes = this.run(
+        `UPDATE runtime_build_operations SET state = 'READY', error = NULL, updated_at = ? WHERE operation_id = ? AND tenant = ? AND input_hash = ? AND operation_token = ? AND state = 'VERIFYING'`,
+        input.updatedAt,
+        input.operationId,
+        input.tenant,
+        input.inputHash,
+        input.operationToken,
+      );
+      if (changes !== 1) throw new RuntimeRevisionStoreError("conflict", "READY terminal transition mutated zero rows");
+      return revision;
+    });
+  }
+
+  insertPrebuiltReady(input: RuntimeRevisionRecord): RuntimeRevisionRecord {
+    const revision = RuntimeRevisionRecordSchema.parse(input);
+    if (
+      revision.state !== "READY" ||
+      revision.source_kind !== "prebuilt" ||
+      revision.build_id != null ||
+      revision.prebuilt_index == null ||
+      !isPublicationReady(revision)
+    ) {
+      throw new RuntimeRevisionStoreError("invalid", "prebuilt insertion requires verified READY prebuilt identity");
+    }
+    return this.immediate(() => {
+      this.run(
+        `INSERT INTO runtime_revisions (revision_id, tenant, state, source_kind, source_id, build_id, prebuilt_index, repository, manifest_digest, platform, record_json, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+        revision.revision_id,
+        revision.tenant,
+        revision.state,
+        revision.source_kind,
+        revision.source_id ?? null,
+        null,
+        revision.prebuilt_index ?? null,
+        revision.repository as string,
+        revision.manifest_digest as string,
+        revision.platform,
+        JSON.stringify(revision),
+        revision.created_at,
+      );
+      return revision;
+    });
+  }
+
+  getRevision(revisionId: string): RuntimeRevisionRecord | undefined {
+    const row = this.get(`SELECT record_json FROM runtime_revisions WHERE revision_id = ?`, revisionId);
+    return row ? rowToRevision(row) : undefined;
+  }
+
+  listRevisions(tenant?: string): RuntimeRevisionRecord[] {
+    const rows = tenant == null
+      ? this.all(`SELECT record_json FROM runtime_revisions ORDER BY created_at ASC, revision_id ASC`)
+      : this.all(
+          `SELECT record_json FROM runtime_revisions WHERE tenant = ? ORDER BY created_at ASC, revision_id ASC`,
+          tenant,
+        );
+    return rows.map(rowToRevision);
+  }
+
+  replaceRevision(input: RuntimeRevisionRecord): RuntimeRevisionRecord {
+    const next = RuntimeRevisionRecordSchema.parse(input);
+    return this.immediate(() => {
+      const row = this.get(`SELECT record_json FROM runtime_revisions WHERE revision_id = ?`, next.revision_id);
+      if (!row) throw new RuntimeRevisionStoreError("not_found", `revision ${next.revision_id} not found`);
+      const current = rowToRevision(row);
+      if (!sameReadyIdentity(current, next)) {
+        throw new RuntimeRevisionStoreError("conflict", "READY repository/digest/platform/source identity is append-only");
+      }
+      this.run(
+        `UPDATE runtime_revisions SET record_json = ? WHERE revision_id = ?`,
+        JSON.stringify(next),
+        next.revision_id,
+      );
+      return next;
+    });
+  }
+
+  addConsumerReference(
+    input: RuntimeConsumerReference,
+    certainty: RuntimeReferenceCertainty,
+    createdAt: Timestamp,
+  ): RuntimeReferenceFact {
+    const reference = RuntimeConsumerReferenceSchema.parse(input);
+    if (certainty !== "retained" && certainty !== "uncertain") {
+      throw new RuntimeRevisionStoreError("invalid", "consumer reference certainty must be retained or uncertain");
+    }
+    return this.immediate(() => {
+      const revision = this.getRevision(reference.revision_id);
+      if (!revision || revision.tenant !== reference.tenant) {
+        throw new RuntimeRevisionStoreError("not_found", "revision not visible in reference tenant");
+      }
+      this.run(
+        `INSERT INTO runtime_consumer_references (tenant, revision_id, consumer_kind, consumer_id, certainty, created_at) VALUES (?,?,?,?,?,?) ON CONFLICT(tenant, revision_id, consumer_kind, consumer_id) DO UPDATE SET certainty = CASE WHEN excluded.certainty = 'uncertain' THEN 'uncertain' ELSE runtime_consumer_references.certainty END`,
+        reference.tenant,
+        reference.revision_id,
+        reference.consumer_kind,
+        reference.consumer_id,
+        certainty,
+        createdAt,
+      );
+      const fact = this.listConsumerReferences(reference.tenant, reference.revision_id).find(
+        (item) =>
+          item.reference.consumer_kind === reference.consumer_kind && item.reference.consumer_id === reference.consumer_id,
+      );
+      if (!fact) throw new RuntimeRevisionStoreError("invalid", "consumer reference insert was not observable");
+      return fact;
+    });
+  }
+
+  removeConsumerReference(input: RuntimeConsumerReference): boolean {
+    const reference = RuntimeConsumerReferenceSchema.parse(input);
+    return this.immediate(
+      () =>
+        this.run(
+          `DELETE FROM runtime_consumer_references WHERE tenant = ? AND revision_id = ? AND consumer_kind = ? AND consumer_id = ?`,
+          reference.tenant,
+          reference.revision_id,
+          reference.consumer_kind,
+          reference.consumer_id,
+        ) > 0,
+    );
+  }
+
+  listConsumerReferences(tenant: string, revisionId: string): RuntimeReferenceFact[] {
+    return this.all(
+      `SELECT tenant, revision_id, consumer_kind, consumer_id, certainty FROM runtime_consumer_references WHERE tenant = ? AND revision_id = ? ORDER BY consumer_kind ASC, consumer_id ASC`,
+      tenant,
+      revisionId,
+    ).map((row) => ({
+      reference: RuntimeConsumerReferenceSchema.parse({
+        tenant: asString(row, "tenant"),
+        revision_id: asString(row, "revision_id"),
+        consumer_kind: asString(row, "consumer_kind"),
+        consumer_id: asString(row, "consumer_id"),
+      }),
+      certainty: asString(row, "certainty") as RuntimeReferenceCertainty,
+    }));
+  }
 }
