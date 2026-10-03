@@ -1,0 +1,276 @@
+Builder coverage / implementation checks only; NOT an independent review or Task/Release PASS.
+Exact code C: be5bd93b47867606e3fb1f6d8fa689bf3e335464; tree: 379d70d8017e14ee3a65cf0151fa7027dc416fac
+Scope: dispatch AC1-AC5 local S1 step. Service/L3/lifecycle work is explicitly deferred to step 2.
+Public constructor/Store calls are the tested boundary. Raw SQLite inserts independently test unique indexes.
+
+Kernel/oracle/direct-case -> code -> exact test names and line references:
+
+ENV002-K1 | packages/control-plane/src/store/sqlite.ts:2969 claimEnvironmentOperation; packages/control-plane/src/store/sqlite.ts:3161 commitEnvironmentReady; packages/control-plane/src/store/sqlite.ts:3272 admitEnvironmentExecution
+  packages/control-plane/test/environment-store.test.ts:581 it("ENV002-DC-K1-OPS: a second active-operation claim for the same environment is rejected with zero mutation", () => {
+  packages/control-plane/test/environment-store.test.ts:613 it("ENV002-DC-K1-OWNER: a second live owner cannot be attached — ENV001 denies and the Store rejects", () => {
+  packages/control-plane/test/environment-store.test.ts:879 it("ENV002-K1 executions: at most one live execution; the terminal outcome is fully fenced and never frees the allocation", () => {
+  packages/control-plane/test/environment-store.test.ts:1541 it("ENV002-N1 + ENV002-DC-K1-OWNER: the partial unique indexes are the database race authority behind the guards", () => {
+
+ENV002-K2 | packages/control-plane/src/store/sqlite.ts:2969 claimEnvironmentOperation
+  packages/control-plane/test/environment-store.test.ts:647 it("ENV002-DC-K2 + ENV002-N3: ENV001 admission is table-driven and a stale verdict is re-read and rejected", () => {
+  packages/control-plane/test/environment-store.test.ts:1082 it("ENV002-DC-K2 + ENV002-DC-K3: execution requires the current incarnation and exact outcome fence; ambiguity blocks new work", () => {
+  packages/control-plane/test/environment-store.test.ts:1189 "ENV002-DC-K2 + ENV002-N3: durable %s admission matches every frozen ENV001 operation kind",
+
+ENV002-K3 | packages/control-plane/src/store/sqlite.ts:2815 guardEnvironmentFence; packages/control-plane/src/store/sqlite.ts:3110 advanceEnvironmentOperation; packages/control-plane/src/store/sqlite.ts:3329 recordEnvironmentExecutionOutcome
+  packages/control-plane/test/environment-store.test.ts:534 it("ENV002-DC-K3 + ENV002-N6 + ENV002-X1: each independently falsified fence dimension yields a typed conflict and byte-identical rows", () => {
+  packages/control-plane/test/environment-store.test.ts:1054 it("ENV002-DC-K3 + ENV002-DC-K5: READY rechecks every fence dimension and exact durable allocation facts", () => {
+  packages/control-plane/test/environment-store.test.ts:1082 it("ENV002-DC-K2 + ENV002-DC-K3: execution requires the current incarnation and exact outcome fence; ambiguity blocks new work", () => {
+
+ENV002-K4 | packages/control-plane/src/store/sqlite.ts:2842 claimEnvironmentCreate; packages/control-plane/src/store/sqlite.ts:2969 claimEnvironmentOperation; packages/control-plane/src/store/sqlite.ts:2815 guardEnvironmentFence; packages/control-plane/src/store/sqlite.ts:2953 listEnvironments
+  packages/control-plane/test/environment-store.test.ts:734 it("ENV002-N4 + ENV002-DC-K4: after tombstone, claims/READY/execution callbacks reject with zero mutation and normal listing hides", () => {
+  packages/control-plane/test/environment-store.test.ts:1104 it("ENV002-DC-K4 + ENV002-DC-K6: DELETE refuses forged closure, then tombstone rejects original CREATE replay", () => {
+  packages/control-plane/test/environment-store.test.ts:1478 it("ENV002-DC-K4 after reopen: the tombstoned environment stays rejected for claims/callbacks and hidden from listing", () => {
+
+ENV002-K5 | packages/control-plane/src/store/sqlite.ts:359 EnvironmentReadyFacts; packages/control-plane/src/store/sqlite.ts:3161 commitEnvironmentReady
+  packages/control-plane/test/environment-store.test.ts:467 it("ENV002-DC-K5: READY facts are positive-only — false/omitted/absent-owner/mismatched-digest variants all fail closed", () => {
+  packages/control-plane/test/environment-store.test.ts:1054 it("ENV002-DC-K3 + ENV002-DC-K5: READY rechecks every fence dimension and exact durable allocation facts", () => {
+
+ENV002-K6 | packages/control-plane/src/store/sqlite.ts:3389 finalizeEnvironmentDelete
+  packages/control-plane/test/environment-store.test.ts:815 it("ENV002-P4 + ENV002-DC-K6 + ENV002-F5: delete with exact closure removes only its own consumer reference; the revision and other consumers remain", () => {
+  packages/control-plane/test/environment-store.test.ts:1104 it("ENV002-DC-K4 + ENV002-DC-K6: DELETE refuses forged closure, then tombstone rejects original CREATE replay", () => {
+
+ENV002-P1 | packages/control-plane/src/store/sqlite.ts:2842 claimEnvironmentCreate; packages/control-plane/src/store/sqlite.ts:3068 recordEnvironmentAllocation
+  packages/control-plane/test/environment-store.test.ts:396 it("ENV002-P1: create tracks a CREATING environment with its CREATE op, environment consumer reference and no Job row", () => {
+  packages/control-plane/test/environment-store.test.ts:1032 it("ENV002-P1 + ENV002-X4: allocation observation rejects invented effects and mismatched identities without mutation", () => {
+
+ENV002-P2 | packages/control-plane/src/store/sqlite.ts:3161 commitEnvironmentReady
+  packages/control-plane/test/environment-store.test.ts:458 it("ENV002-P2: commitEnvironmentReady with the full four-fact input commits READY plus exactly one live owner", () => {
+
+ENV002-P3 | packages/control-plane/src/store/sqlite.ts:2842 claimEnvironmentCreate; packages/control-plane/src/store/sqlite.ts:2969 claimEnvironmentOperation
+  packages/control-plane/test/environment-store.test.ts:418 it("ENV002-P3 + ENV002-N2: same key same input replays one operation; same key different input conflicts", () => {
+  packages/control-plane/test/environment-store.test.ts:1010 it("ENV002-P3 + ENV002-N2: operation replay before and after completion preserves the original claim", () => {
+
+ENV002-P4 | packages/control-plane/src/store/sqlite.ts:3389 finalizeEnvironmentDelete
+  packages/control-plane/test/environment-store.test.ts:815 it("ENV002-P4 + ENV002-DC-K6 + ENV002-F5: delete with exact closure removes only its own consumer reference; the revision and other consumers remain", () => {
+
+ENV002-P5 | packages/control-plane/src/store/sqlite.ts:3489 listEnvironmentHistory
+  packages/control-plane/test/environment-store.test.ts:1121 it("ENV002-P5: history listing is hard-bounded in 1..100, deterministic and scoped to the environment", () => {
+
+ENV002-N1 | packages/control-plane/src/store/sqlite.ts:2969 claimEnvironmentOperation
+  packages/control-plane/test/environment-store.test.ts:1541 it("ENV002-N1 + ENV002-DC-K1-OWNER: the partial unique indexes are the database race authority behind the guards", () => {
+
+ENV002-N2 | packages/control-plane/src/store/sqlite.ts:2842 claimEnvironmentCreate; packages/control-plane/src/store/sqlite.ts:2969 claimEnvironmentOperation
+  packages/control-plane/test/environment-store.test.ts:418 it("ENV002-P3 + ENV002-N2: same key same input replays one operation; same key different input conflicts", () => {
+  packages/control-plane/test/environment-store.test.ts:1010 it("ENV002-P3 + ENV002-N2: operation replay before and after completion preserves the original claim", () => {
+
+ENV002-N3 | packages/control-plane/src/store/sqlite.ts:2969 claimEnvironmentOperation
+  packages/control-plane/test/environment-store.test.ts:647 it("ENV002-DC-K2 + ENV002-N3: ENV001 admission is table-driven and a stale verdict is re-read and rejected", () => {
+  packages/control-plane/test/environment-store.test.ts:1189 "ENV002-DC-K2 + ENV002-N3: durable %s admission matches every frozen ENV001 operation kind",
+
+ENV002-N4 | packages/control-plane/src/store/sqlite.ts:2815 guardEnvironmentFence
+  packages/control-plane/test/environment-store.test.ts:734 it("ENV002-N4 + ENV002-DC-K4: after tombstone, claims/READY/execution callbacks reject with zero mutation and normal listing hides", () => {
+
+ENV002-N5 | packages/control-plane/src/store/sqlite.ts:2969 claimEnvironmentOperation
+  packages/control-plane/test/environment-store.test.ts:849 it("ENV002-N5: a non-DELETE active operation prevents the DELETE claim with zero reference/tombstone mutation", () => {
+
+ENV002-N6 | packages/control-plane/src/store/sqlite.ts:2815 guardEnvironmentFence
+  packages/control-plane/test/environment-store.test.ts:534 it("ENV002-DC-K3 + ENV002-N6 + ENV002-X1: each independently falsified fence dimension yields a typed conflict and byte-identical rows", () => {
+
+ENV002-N7 | packages/control-plane/src/store/sqlite.ts:2842 claimEnvironmentCreate
+  packages/control-plane/test/environment-store.test.ts:441 it("ENV002-N7: absent or cross-tenant revisions reject before any durable Environment/reference/effect row", () => {
+
+ENV002-F1 | packages/control-plane/src/store/sqlite.ts:3510 listNonTerminalEnvironmentOperations
+  packages/control-plane/test/environment-store.test.ts:1235 it("ENV002-F1: non-terminal phases survive close/reopen as requiring verification and listing never mutates", () => {
+  packages/control-plane/test/environment-store.test.ts:1279 "ENV002-F1 + ENV002-DC-M2: %s ADMITTED/RUNNING reconstructs exact identities without replay",
+
+ENV002-F2 | packages/control-plane/src/store/sqlite.ts:3068 recordEnvironmentAllocation; packages/control-plane/src/store/sqlite.ts:3110 advanceEnvironmentOperation; packages/control-plane/src/store/sqlite.ts:3510 listNonTerminalEnvironmentOperations
+  packages/control-plane/test/environment-store.test.ts:1315 it("ENV002-F2 + ENV002-DC-M2: a failed partial create keeps the owned allocation durable, tracked and untouched after reopen", () => {
+
+ENV002-F3 | packages/control-plane/src/store/sqlite.ts:1290 prepareCompatibleSchema
+  packages/control-plane/test/environment-store.test.ts:1354 it("ENV002-F3: a newer persisted schema refuses to open and leaves the stored version and unknown state untouched", () => {
+
+ENV002-F4 | packages/control-plane/src/store/sqlite.ts:1290 prepareCompatibleSchema
+  packages/control-plane/test/environment-store.test.ts:1387 it("ENV002-F4: a pre-ENV002 v0.3/RT003 database migrates additively; legacy meaning is preserved, ENV002 tables start empty and reopen is idempotent", () => {
+  packages/control-plane/test/environment-store.test.ts:1465 it("ENV002-F4: failed additive DDL rolls back tables and leaves user_version unchanged", () => {
+
+ENV002-F5 | packages/control-plane/src/store/sqlite.ts:3389 finalizeEnvironmentDelete
+  packages/control-plane/test/environment-store.test.ts:815 it("ENV002-P4 + ENV002-DC-K6 + ENV002-F5: delete with exact closure removes only its own consumer reference; the revision and other consumers remain", () => {
+
+ENV002-DC-K1-OPS | packages/control-plane/src/store/sqlite.ts:2969 claimEnvironmentOperation
+  packages/control-plane/test/environment-store.test.ts:581 it("ENV002-DC-K1-OPS: a second active-operation claim for the same environment is rejected with zero mutation", () => {
+
+ENV002-DC-K1-OWNER | packages/control-plane/src/store/sqlite.ts:3161 commitEnvironmentReady
+  packages/control-plane/test/environment-store.test.ts:613 it("ENV002-DC-K1-OWNER: a second live owner cannot be attached — ENV001 denies and the Store rejects", () => {
+  packages/control-plane/test/environment-store.test.ts:1541 it("ENV002-N1 + ENV002-DC-K1-OWNER: the partial unique indexes are the database race authority behind the guards", () => {
+
+ENV002-DC-K2 | packages/control-plane/src/store/sqlite.ts:2969 claimEnvironmentOperation
+  packages/control-plane/test/environment-store.test.ts:647 it("ENV002-DC-K2 + ENV002-N3: ENV001 admission is table-driven and a stale verdict is re-read and rejected", () => {
+  packages/control-plane/test/environment-store.test.ts:1082 it("ENV002-DC-K2 + ENV002-DC-K3: execution requires the current incarnation and exact outcome fence; ambiguity blocks new work", () => {
+  packages/control-plane/test/environment-store.test.ts:1189 "ENV002-DC-K2 + ENV002-N3: durable %s admission matches every frozen ENV001 operation kind",
+
+ENV002-DC-K3 | packages/control-plane/src/store/sqlite.ts:2815 guardEnvironmentFence
+  packages/control-plane/test/environment-store.test.ts:534 it("ENV002-DC-K3 + ENV002-N6 + ENV002-X1: each independently falsified fence dimension yields a typed conflict and byte-identical rows", () => {
+  packages/control-plane/test/environment-store.test.ts:1054 it("ENV002-DC-K3 + ENV002-DC-K5: READY rechecks every fence dimension and exact durable allocation facts", () => {
+  packages/control-plane/test/environment-store.test.ts:1082 it("ENV002-DC-K2 + ENV002-DC-K3: execution requires the current incarnation and exact outcome fence; ambiguity blocks new work", () => {
+
+ENV002-DC-K4 | packages/control-plane/src/store/sqlite.ts:2815 guardEnvironmentFence; packages/control-plane/src/store/sqlite.ts:2953 listEnvironments
+  packages/control-plane/test/environment-store.test.ts:734 it("ENV002-N4 + ENV002-DC-K4: after tombstone, claims/READY/execution callbacks reject with zero mutation and normal listing hides", () => {
+  packages/control-plane/test/environment-store.test.ts:1104 it("ENV002-DC-K4 + ENV002-DC-K6: DELETE refuses forged closure, then tombstone rejects original CREATE replay", () => {
+  packages/control-plane/test/environment-store.test.ts:1478 it("ENV002-DC-K4 after reopen: the tombstoned environment stays rejected for claims/callbacks and hidden from listing", () => {
+
+ENV002-DC-K5 | packages/control-plane/src/store/sqlite.ts:359 EnvironmentReadyFacts; packages/control-plane/src/store/sqlite.ts:3161 commitEnvironmentReady
+  packages/control-plane/test/environment-store.test.ts:467 it("ENV002-DC-K5: READY facts are positive-only — false/omitted/absent-owner/mismatched-digest variants all fail closed", () => {
+  packages/control-plane/test/environment-store.test.ts:1054 it("ENV002-DC-K3 + ENV002-DC-K5: READY rechecks every fence dimension and exact durable allocation facts", () => {
+
+ENV002-DC-K6 | packages/control-plane/src/store/sqlite.ts:3389 finalizeEnvironmentDelete
+  packages/control-plane/test/environment-store.test.ts:815 it("ENV002-P4 + ENV002-DC-K6 + ENV002-F5: delete with exact closure removes only its own consumer reference; the revision and other consumers remain", () => {
+  packages/control-plane/test/environment-store.test.ts:1104 it("ENV002-DC-K4 + ENV002-DC-K6: DELETE refuses forged closure, then tombstone rejects original CREATE replay", () => {
+
+ENV002-DC-M1 | packages/control-plane/src/store/sqlite.ts:2842 claimEnvironmentCreate; packages/control-plane/src/store/sqlite.ts:3161 commitEnvironmentReady; packages/control-plane/src/store/sqlite.ts:3389 finalizeEnvironmentDelete
+  packages/control-plane/test/environment-store.test.ts:932 it("ENV002-DC-M1: a full direct create/READY/delete sequence leaves the durable jobs ledger unchanged", () => {
+
+ENV002-DC-M2 | packages/control-plane/src/store/sqlite.ts:3510 listNonTerminalEnvironmentOperations
+  packages/control-plane/test/environment-store.test.ts:1279 "ENV002-F1 + ENV002-DC-M2: %s ADMITTED/RUNNING reconstructs exact identities without replay",
+  packages/control-plane/test/environment-store.test.ts:1315 it("ENV002-F2 + ENV002-DC-M2: a failed partial create keeps the owned allocation durable, tracked and untouched after reopen", () => {
+
+ENV002-DC-M3 | packages/control-plane/src/store/sqlite.ts:2770 environmentImmediate
+  packages/control-plane/test/environment-store.test.ts:975 it("ENV002-DC-M3: Store methods expose data-only inputs — an injected callback is never invoked", () => {
+
+ENV002-X1 | packages/control-plane/src/store/sqlite.ts:2815 guardEnvironmentFence
+  packages/control-plane/test/environment-store.test.ts:534 it("ENV002-DC-K3 + ENV002-N6 + ENV002-X1: each independently falsified fence dimension yields a typed conflict and byte-identical rows", () => {
+
+ENV002-X4 | packages/control-plane/src/store/sqlite.ts:3068 recordEnvironmentAllocation
+  packages/control-plane/test/environment-store.test.ts:1032 it("ENV002-P1 + ENV002-X4: allocation observation rejects invented effects and mismatched identities without mutation", () => {
+
+ENV002-E1/E2 -> host.txt + gated file-backed describe in environment-store.test.ts; real SQLite/WSL root facts only.
+ENV002-E3 -> NOT_APPLICABLE: optional RT003 Docker/registry smoke not requested by binding.
+ENV002-X2/X3 -> authority-checks.txt; read-only admission anchor/dependency checks, no synthetic product tests.
+
+Full REVIEW_CHECKLIST mapping (row numbers preserve the bound checklist order):
+01. Candidate HEAD/tree, bound base SHA/tree, task branch and PR base are exact/current.
+    MECHANICAL: authority-checks.txt, store-numstat.txt, host.txt and code write-set; no independent review claim.
+02. Manifest contains no `<BIND_AT_RT003_MERGE>` placeholder and validates against the pinned ADS schema.
+    MECHANICAL: authority-checks.txt, store-numstat.txt, host.txt and code write-set; no independent review claim.
+03. Completion identities are exact ENV001, CHK001, merged RT003 and ALLOC001.
+    MECHANICAL: authority-checks.txt, store-numstat.txt, host.txt and code write-set; no independent review claim.
+04. ALLOC001 merge identity is `9696f8353dc21ee6a93fa17ffcb9838e78893358` unless Controller records a successor authority; RT003 source names were rebound to its actual merge.
+    MECHANICAL: authority-checks.txt, store-numstat.txt, host.txt and code write-set; no independent review claim.
+05. S1 remaining order is RT003 -> ENV002 -> CHK002; ENV002 did not pre-implement CHK002.
+    MECHANICAL: authority-checks.txt, store-numstat.txt, host.txt and code write-set; no independent review claim.
+06. Frozen W1-R1 Task Pack / PRD / L2 / DAG identities match; no lower artifact changed public semantics.
+    MECHANICAL: authority-checks.txt, store-numstat.txt, host.txt and code write-set; no independent review claim.
+07. Web Builder changed only new `environments*`, tests/fixtures and L3 files; it did **not** replace `store/schema.ts` or `store/sqlite.ts`.
+    STEP2_PENDING: Web write set not executed; dispatch AC4 excludes Web files.
+08. Local S1 builder changed only `store/schema.ts` / `store/sqlite.ts` for S1 and used the mapped anchors.
+    MECHANICAL: authority-checks.txt, store-numstat.txt, host.txt and code write-set; no independent review claim.
+09. `git diff --numstat <local-s1-parent>..<code-C> -- packages/control-plane/src/store/schema.ts packages/control-plane/src/store/sqlite.ts` shows **0 deleted lines** attributable to ENV002 local S1 work.
+    MECHANICAL: authority-checks.txt, store-numstat.txt, host.txt and code write-set; no independent review claim.
+10. No `packages/contracts/**`, `src/index.ts`, root/package manifests, gateway, runner, API/UI files changed.
+    MECHANICAL: authority-checks.txt, store-numstat.txt, host.txt and code write-set; no independent review claim.
+11. `schema.ts` adds exactly the four ENV002 authority tables plus indexes/TABLES entries; no duplicate allocations/runtime reference table.
+    MECHANICAL: authority-checks.txt, store-numstat.txt, host.txt and code write-set; no independent review claim.
+12. `sqlite.ts` adds a single compatibility path and ENV002 Store methods; no second persistence implementation.
+    MECHANICAL: authority-checks.txt, store-numstat.txt, host.txt and code write-set; no independent review claim.
+13. Every K1–K6 row has a direct-construction adversarial test from `TEST_MATRIX.yaml`.
+    STORE_COVERED: K1-K6 code/test rows above; service portions remain step 2.
+14. Direct tests bypass `EnvironmentService` where possible and call the Store/public schema/constructor directly.
+    STORE_COVERED: every test imports SqliteStore directly; no environments.ts exists in this change.
+15. **K1:** direct second active-op and second-live-owner constructions are rejected by transaction/index authority.
+    STORE_COVERED: DC-K1-OPS / DC-K1-OWNER and raw database unique-index test.
+16. **K2:** service uses exact `admitEnvironmentOperation(...)`; Store rechecks current durable state so a stale precomputed admission cannot commit.
+    STORE_COVERED: DC-K2 durable eight-state/six-kind matrix and stale verdict test; service invocation belongs to step 2.
+17. **K3:** op-token, generation, owner and state-version are independently falsified; each produces zero mutation.
+    STORE_COVERED: DC-K3 independent token/generation/owner/version negatives in advance, READY and outcome.
+18. **K4:** direct claim/READY/execution callbacks after tombstone reject and normal list hides, including after reopen.
+    STORE_COVERED: DC-K4 tombstone callbacks and file-backed reopen tests.
+19. **K5:** READY success input is positive-only for root/enforcer; runtime-forced omitted/false/mismatched-digest variants fail closed at exported/Store boundary.
+    STORE_COVERED: DC-K5 false/undefined/null flags, absent owner, digest/revision/allocation mismatch.
+20. **K6:** direct delete with two references removes only exact Environment reference; other reference and revision remain.
+    STORE_COVERED: DC-K6 / F5 exact deletion with another retained consumer.
+21. Must-not fake-Job, no replay and no external-effect-in-transaction direct cases are present and pass.
+    STORE_COVERED: DC-M1/M2/M3; injected AllocationManager and service re-entry checks deferred under AC4.
+22. ENV002-P1 create -> CREATING tracked with allocation.
+    STORE_COVERED: ENV002-P1 code/test rows above; service-level assertions belong to step 2.
+23. ENV002-P2 commitReady with full facts.
+    STORE_COVERED: ENV002-P2 code/test rows above; service-level assertions belong to step 2.
+24. ENV002-P3 same key/same input returns same op.
+    STORE_COVERED: ENV002-P3 code/test rows above; service-level assertions belong to step 2.
+25. ENV002-P4 idle READY Delete + closure -> tombstone, purge PENDING.
+    STORE_COVERED: ENV002-P4 code/test rows above; service-level assertions belong to step 2.
+26. ENV002-P5 bounded deterministic history.
+    STORE_COVERED: ENV002-P5 code/test rows above; service-level assertions belong to step 2.
+27. ENV002-N1 concurrent op rejected.
+    STORE_COVERED: ENV002-N1 code/test rows above; service-level assertions belong to step 2.
+28. ENV002-N2 key reuse/different input conflicts before effect.
+    STORE_COVERED: ENV002-N2 code/test rows above; service-level assertions belong to step 2.
+29. ENV002-N3 Execute during transition rejected through ENV001 matrix.
+    STORE_COVERED: ENV002-N3 code/test rows above; service-level assertions belong to step 2.
+30. ENV002-N4 tombstone callbacks/claims reject.
+    STORE_COVERED: ENV002-N4 code/test rows above; service-level assertions belong to step 2.
+31. ENV002-N5 Delete with live op rejects.
+    STORE_COVERED: ENV002-N5 code/test rows above; service-level assertions belong to step 2.
+32. ENV002-N6 stale state_version rejects.
+    STORE_COVERED: ENV002-N6 code/test rows above; service-level assertions belong to step 2.
+33. ENV002-N7 non-visible/non-READY revision rejects before durable effect.
+    STORE_COVERED: ENV002-N7 code/test rows above; service-level assertions belong to step 2.
+34. ENV002-F1 each relevant non-terminal phase survives file-backed close/reopen with no new writer/effect.
+    STORE_COVERED: F1 six kinds x ADMITTED/RUNNING, file-backed reopen.
+35. ENV002-F2 partial Create keeps exact allocation/effect durable and reconstruction calls allocator zero times.
+    STORE_COVERED: F2 FAILED partial CREATE retains allocation/effect; DC-M2 reconstruction changes no rows. Service call counter belongs to step 2.
+36. ENV002-F3 newer `PRAGMA user_version` throws `IncompatibleStoreSchemaError` without lowering/dropping state.
+    STORE_COVERED: F3 future user_version/unknown table retained.
+37. ENV002-F4 v0.3 fixture migrates additively; Job/ref meaning preserved; ENV002 tables start empty.
+    STORE_COVERED: F4 full legacy row snapshots before migration and after two opens.
+38. ENV002-F5 another consumer reference retains revision after Environment Delete.
+    STORE_COVERED: F5 another RT003 reference and revision remain; RT003 purge eligibility service assertion belongs to step 2.
+39. F1/F3/F4 actually use file-backed DBs, close old handles and reopen; `:memory:` is not accepted.
+    STORE_COVERED: F1/F3/F4 use mkdtemp private file-backed fixtures and close/reopen.
+40. Version advance occurs only after successful additive DDL; no destructive/down migration exists.
+    STORE_COVERED: F4 failed DDL leaves version 0 and rolls back added tables.
+41. `claimEnvironmentCreate` inserts Environment + CREATE op + exact RT003 consumer reference atomically.
+    STORE_COVERED: claimEnvironmentCreate + P1/P3/N7 and BEGIN IMMEDIATE; CREATE active slot bound atomically.
+42. ALLOC001 `acquireEnvironment` call occurs **outside** SQLite transaction, then exact result is CAS-recorded.
+    STORE_COVERED: recordEnvironmentAllocation + X4 exact effect identity. No allocator dependency exists in Store. Service acquire/re-entry proof deferred to step 2.
+43. `commitEnvironmentReady` re-reads exact RT003 revision and ALLOC001 allocation/current owner facts in the transaction.
+    STORE_COVERED: commitEnvironmentReady + DC-K3/K5 exact allocation/revision negatives.
+44. Execution terminal path never changes allocation state.
+    STORE_COVERED: recordEnvironmentExecutionOutcome + live-allocation invariant test and DC-K3 ambiguity test.
+45. `finalizeEnvironmentDelete` validates ALLOC001 closure but does not orchestrate release.
+    STORE_COVERED: finalizeEnvironmentDelete + DC-K6 forged/live closure rejection.
+46. Delete removes only exact `(tenant, revision_id, environment, env_id)` consumer row and never deletes RuntimeRevision.
+    STORE_COVERED: finalizeEnvironmentDelete + DC-K6/F5.
+47. Restart/reconstruction is read/fence only: no provider/allocator/node/storage call.
+    STORE_COVERED: listNonTerminalEnvironmentOperations + F1/F2/DC-M2.
+48. No codec, node command, gateway, Release/Resume sequencing, provider or registry-GC behavior is present.
+    MECHANICAL: three-file code write-set and Store data-only signatures; no cross-concern effect imports.
+49. ENV002 tables are inserted after merged RT003 runtime reference DDL at the Controller-bound anchor.
+    MECHANICAL: authority-checks.txt anchor check and schema.ts DDL after runtime_consumer_references.
+50. Partial unique indexes enforce one live owner, one active op, one live execution at database authority.
+    STORE_COVERED: schema.ts three partial unique indexes; K1 execution test and raw owner/operation uniqueness test.
+51. `EnvironmentReadyFacts` (or equivalent bound name) cannot represent successful false root/enforcer facts.
+    STORE_COVERED: EnvironmentReadyFacts + DC-K5 @ts-expect-error and runtime casts.
+52. Constructor keeps existing single-active file lock before compatibility/migration work.
+    STORE_COVERED: constructor lock before prepareCompatibleSchema; existing D003 suite PASS in control-plane log.
+53. Compatibility helper rejects `persisted > supported`; for old DB it wraps `SCHEMA_SQL` + `PRAGMA user_version` in one transaction.
+    STORE_COVERED: prepareCompatibleSchema + F3/F4.
+54. Existing post-helper `this.db.exec(SCHEMA_SQL)` remains idempotent or Controller explicitly approved an equivalent zero-delete shape.
+    STORE_COVERED: E1 sequential open/close and F4 reopen; zero deletion preserves SCHEMA_SQL call.
+55. RT003/ALLOC001 existing methods/DDL were not renamed or duplicated by ENV002.
+    MECHANICAL: store-numstat.txt zero deletion; RT003/ALLOC001 regression suites in control-plane tests.
+56. File-backed suites run under `RUNX_ENV002_FILE_SQLITE=1`; every describe owns and removes its temp fixture.
+    STORE_COVERED: host.txt gate enabled; private describe fixture dir and handle cleanup in afterEach.
+57. Routed validator evidence records `RUNX_ENV002_WSL_ROOT=1`, `id -u`, `uname -s`, Node and pnpm versions.
+    EXECUTION_FACT: host.txt exact SHA/Linux/UID 0/Node/pnpm/capabilities; this is builder evidence, not independent validator PASS.
+58. Optional Docker/registry smoke runs only with both declared gates; absence is a SKIP/non-claim.
+    NOT_APPLICABLE: optional Docker/registry smoke not requested; environment gates explicitly unset.
+59. Every Docker/registry describe owns containers/network/repository namespace and tears all down.
+    NOT_APPLICABLE: no Docker/registry fixtures added or run in this S1 dispatch.
+60. Nested daemons never use host networking; no `--network=host`, host socket leakage or committed credential.
+    MECHANICAL: no Docker/network fixture or host socket introduced; no external credentials consumed by tests.
+61. L3 maps exact merged RT003/ALLOC001 interfaces, DDL, CAS predicates, transport owners and every K/P/N/F/DC ID.
+    STEP2_PENDING: focused L3 is forbidden by dispatch AC4 and belongs to Web Builder.
+62. Builder self-review report maps every checklist + kernel/oracle to code location and test name.
+    MECHANICAL: this file maps every checklist row and ENV002 K/P/N/F/DC oracle.
+63. Code commit C is exact; any evidence commit E changes only `verify/v0.4-env002/**`.
+    MECHANICAL: host.txt tested_sha=C; E delta must be verify/v0.4-env002 only (checked before push).
+64. `pnpm install --frozen-lockfile`, control-plane typecheck/vitest, root typecheck and root tests all exit 0 at >= binding baseline.
+    EXECUTION_FACT: gates.txt plus five raw logs; final counts/exit codes in report.txt.
+65. Test names contain exact ENV002 IDs; failures/evidence contain no secrets.
+    MECHANICAL: test names above carry oracle IDs; logs consist of test output/fixture facts, no credentials.
+66. No cloud/provider/registry durability claim is inferred unless the exact optional tuple was actually run and explicitly scoped.
+    NON_CLAIM: no cloud/provider, registry, runner, codec, network enforcement, independent review, version closure or Release PASS.

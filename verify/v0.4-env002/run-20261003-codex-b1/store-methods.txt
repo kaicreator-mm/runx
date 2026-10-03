@@ -1,0 +1,66 @@
+Exported Store signatures at code C=be5bd93b47867606e3fb1f6d8fa689bf3e335464
+
+  // -- ENV002 environment lifecycle ------------------------------------------
+  claimEnvironmentCreate(input: EnvironmentCreateClaimInput): EnvironmentCreateClaimResult;
+  getEnvironment(envId: string): Environment | undefined;
+  listEnvironments(tenant: string, limit: number): Environment[];
+  getEnvironmentOperation(opId: string): EnvironmentOperation | undefined;
+  claimEnvironmentOperation(input: {
+    environment: Environment;
+    operation: EnvironmentOperation;
+    operationToken: string;
+    admittedByEnv001: true;
+    createdAt: Timestamp;
+  }): EnvironmentOperation;
+  recordEnvironmentAllocation(input: {
+    fence: EnvironmentFence;
+    allocationId: string;
+    effectId: string;
+    updatedAt: Timestamp;
+  }): EnvironmentOperation;
+  advanceEnvironmentOperation(input: {
+    fence: EnvironmentFence;
+    phase: "RUNNING" | "COMPLETED" | "FAILED";
+    result?: unknown;
+    error?: string | null;
+    updatedAt: Timestamp;
+  }): EnvironmentOperation;
+  commitEnvironmentReady(input: {
+    fence: EnvironmentFence;
+    facts: EnvironmentReadyFacts;
+    updatedAt: Timestamp;
+  }): Environment;
+  admitEnvironmentExecution(input: {
+    fence: EnvironmentFence;
+    execution: EnvironmentExecution;
+    createdAt: Timestamp;
+  }): EnvironmentExecution;
+  recordEnvironmentExecutionOutcome(input: {
+    fence: EnvironmentFence;
+    executionId: string;
+    status: "TERMINAL" | "AMBIGUOUS";
+    stdoutRef?: string | null;
+    stderrRef?: string | null;
+    result?: unknown;
+    updatedAt: Timestamp;
+  }): EnvironmentExecution;
+  finalizeEnvironmentDelete(input: {
+    fence: EnvironmentFence;
+    closure: { kind: "allocation_released"; allocationId: string } | { kind: "confirmed_absent" };
+    purgeStatus: "PENDING" | "DEFERRED";
+    deletedAt: Timestamp;
+  }): Environment;
+  listEnvironmentHistory(envId: string, limit: number): {
+    operations: EnvironmentOperation[];
+    executions: EnvironmentExecution[];
+  };
+  listNonTerminalEnvironmentOperations(tenant?: string): EnvironmentOperation[];
+
+Integration notes for Web step 2:
+- CREATE returns the durable active_operation_id; CREATE keeps its input state_version (normally 0).
+- Other operation claims increment state_version; obtain getEnvironment() for the subsequent fence.
+- recordEnvironmentAllocation uses the ALLOC001 owner identity in fence.ownerId before an Environment owner exists, and requires the exact acquire_effect_key as effectId.
+- READY's fence.ownerId is current Environment authority (null during CREATE); facts.owner carries the new exact ALLOC001 owner/allocation identity.
+- Same-key/same-input replay observes the existing operation without allocating again or reacquiring the active slot.
+- listNonTerminalEnvironmentOperations returns a read-only requires_verification=true projection. Its bound public signature remains EnvironmentOperation[]. It grants no replay authority.
+- APIs consume data only. Allocator invocation/re-entry tests and the service/L3 belong to the Web step, not this dispatch.

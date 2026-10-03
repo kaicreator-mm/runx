@@ -1,0 +1,68 @@
+command=pnpm exec vitest run --project @ecf/control-plane
+
+ RUN  v5.0.1 /tmp/runx-env002-b1-20261003
+
+ ↓ |@ecf/control-plane| test/build-adapter-real.test.ts (8 tests | 7 skipped)
+ ✓ |@ecf/control-plane| test/build-adapter.test.ts (33 tests) 346ms
+ ✓ |@ecf/control-plane| test/runtime-revisions.test.ts (22 tests | 1 skipped) 438ms
+ ✓ |@ecf/control-plane| test/gateway.test.ts (13 tests) 513ms
+ ✓ |@ecf/control-plane| test/woodpecker.test.ts (18 tests) 674ms
+ ✓ |@ecf/control-plane| test/scheduler.test.ts (13 tests) 464ms
+ ✓ |@ecf/control-plane| test/environment-store.test.ts (43 tests) 1385ms
+ ✓ |@ecf/control-plane| test/store-breakglass.test.ts (16 tests) 120ms
+ ✓ |@ecf/control-plane| test/node-image-durability.test.ts (23 tests) 465ms
+ ✓ |@ecf/control-plane| test/allocation.test.ts (9 tests) 314ms
+ ✓ |@ecf/control-plane| test/api.test.ts (16 tests) 568ms
+ ✓ |@ecf/control-plane| test/leases.test.ts (12 tests) 144ms
+ ✓ |@ecf/control-plane| test/store.test.ts (12 tests) 120ms
+ ✓ |@ecf/control-plane| test/allocation-restart.test.ts (2 tests) 247ms
+ ✓ |@ecf/control-plane| test/gateway-gate.test.ts (7 tests) 345ms
+ ✓ |@ecf/control-plane| test/sweeper.test.ts (6 tests) 249ms
+ ✓ |@ecf/control-plane| test/store-enforcement.test.ts (7 tests) 73ms
+ ✓ |@ecf/control-plane| test/jobs.test.ts (9 tests) 83ms
+ ✓ |@ecf/control-plane| test/pool.test.ts (6 tests) 45ms
+ ✓ |@ecf/control-plane| test/catalog-server.test.ts (4 tests) 158ms
+ ✓ |@ecf/control-plane| test/node-image-ordering-restart.test.ts (1 test) 171ms
+ ❯ |@ecf/control-plane| test/store-single-active.test.ts (11 tests | 1 failed) 10127ms
+   ❯ D003 single-active SQLite boundary (11)
+     ✓ T01: file-backed startup, committed writes survive close and reopen; no probe residue 21ms
+     ✓ T02: a second OS process is rejected before readiness while the owner holds the lock 4652ms
+     ✓ T03: PRAGMA alone holds no lock and a read holds only SHARED — a real exclusive transaction is required 6ms
+     ✓ T04: orderly handover — close() releases the lock even while the former owner process stays alive 2431ms
+     ✓ T05: abrupt owner death mid-uncommitted-transaction — SQLite auto-recovery keeps only committed data 747ms
+     ✓ T06: two independent :memory: stores are both admitted and isolated 12ms
+     ✓ T07: offline backup/restore — at-rest copy after shutdown reopens with representative data 19ms
+     × T08: distinct error classes — bounded busy(5/6) vs CANTOPEN(14) vs NOTADB(26) vs READONLY(8) 24ms
+     ✓ T09: D002 regression — NodeImage registry survives exclusive admission, close and reopen 13ms
+     ✓ T10: D001 regression — BreakGlass intent/allocation/unique live target/CAS survive reopen after admission 12ms
+     ✓ T12: composition startup failure — a second control plane cannot start or listen while the owner is active 2185ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  |@ecf/control-plane| test/store-single-active.test.ts > D003 single-active SQLite boundary > T08: distinct error classes — bounded busy(5/6) vs CANTOPEN(14) vs NOTADB(26) vs READONLY(8)
+AssertionError: expected NaN to be 8 // Object.is equality
+
+- Expected
++ Received
+
+- 8
++ NaN
+
+ ❯ test/store-single-active.test.ts:280:62
+    278|     } catch (err) {
+    279|       expect(err).not.toBeInstanceOf(SqliteSingleActiveError);
+    280|       expect(Number((err as { errcode?: unknown }).errcode)).toBe(8);
+       |                                                              ^
+    281|     } finally {
+    282|       chmodSync(ro, 0o666);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 20 passed | 1 skipped (22)
+      Tests  1 failed | 281 passed | 8 skipped (291)
+   Start at  14:38:32
+   Duration  12.57s (tests 52%, import 29%, transform 18%, worker 1%)
+
+
+exit_code=1

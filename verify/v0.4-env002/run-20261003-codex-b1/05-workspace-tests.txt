@@ -1,0 +1,154 @@
+command=pnpm test
+
+> ecf@0.1.0 test /tmp/runx-env002-b1-20261003
+> vitest run
+
+
+ RUN  v5.0.1 /tmp/runx-env002-b1-20261003
+
+ ✓ |@ecf/cli| test/market-poller.test.ts (4 tests) 380ms
+ ✓ |@ecf/cli| test/local-nodes.test.ts (1 test) 306ms
+   ✓ createLocalNodeManager (dev) (1)
+     ✓ starts an in-process agent the CP accepts, and stops it 303ms
+ ✓ |@ecf/cli| test/ssh-access-durable.test.ts (14 tests) 2150ms
+   ✓ CLI break-glass orchestration (D001) (14)
+     ✓ P1-06/D003: a second concurrent file-backed Store connection is REFUSED (single-active); same-Store racers still converge on ONE operation 2021ms
+ ✓ |@ecf/cli| test/e2e.test.ts (1 test) 2146ms
+   ✓ ecf e2e — AC1 fixed pool + AC2 elastic overflow (1)
+     ✓ completes the full local loop with all acceptance checks green 2144ms
+ ✓ |@ecf/cli| test/ssh-keys.test.ts (5 tests) 44ms
+ ✓ |@ecf/contracts| test/environment.test.ts (47 tests) 84ms
+ ✓ |@ecf/contracts| test/checkpoint.test.ts (36 tests) 79ms
+ ✓ |@ecf/contracts| test/runtime-revision.test.ts (56 tests) 81ms
+ ✓ |@ecf/contracts| test/application-api.test.ts (26 tests) 126ms
+ ✓ |@ecf/contracts| test/contracts.test.ts (23 tests) 72ms
+ ✓ |@ecf/contracts| test/application-api-review-repair.test.ts (10 tests) 48ms
+ ✓ |@ecf/control-plane| test/woodpecker.test.ts (18 tests) 608ms
+ ✓ |@ecf/admin| test/admin.test.ts (40 tests) 6507ms
+   ✓ admin server auth + RBAC (4)
+     ✓ enforces role gates (viewer cannot submit, operator cannot manage users) 303ms
+   ✓ admin dev runtime (injected via `ecf admin --dev`) (11)
+     ✓ audit page records state-changing actions and is admin-only 417ms
+     ✓ dashboard banner marks providers real vs simulated (embedded mode) 375ms
+   ✓ onboarding checklist (2)
+     ✓ ticks Completed-job + running-local-node rows (3/5) and hides the card once all five are done 339ms
+ ✓ |@ecf/control-plane| test/environment-store.test.ts (43 tests) 1170ms
+ ✓ |@ecf/control-plane| test/api.test.ts (16 tests) 454ms
+ ✓ |@ecf/control-plane| test/gateway.test.ts (13 tests) 347ms
+ ✓ |@ecf/control-plane| test/node-image-durability.test.ts (23 tests) 367ms
+ ✓ |@ecf/control-plane| test/scheduler.test.ts (13 tests) 352ms
+ ✓ |@ecf/control-plane| test/runtime-revisions.test.ts (22 tests | 1 skipped) 340ms
+ ✓ |@ecf/control-plane| test/gateway-gate.test.ts (7 tests) 265ms
+ ✓ |@ecf/control-plane| test/build-adapter.test.ts (33 tests) 325ms
+ ✓ |@ecf/control-plane| test/sweeper.test.ts (6 tests) 227ms
+ ✓ |@ecf/control-plane| test/allocation.test.ts (9 tests) 342ms
+ ✓ |@ecf/control-plane| test/allocation-restart.test.ts (2 tests) 237ms
+ ✓ |@ecf/control-plane| test/node-image-ordering-restart.test.ts (1 test) 206ms
+ ✓ |@ecf/control-plane| test/catalog-server.test.ts (4 tests) 196ms
+ ✓ |@ecf/control-plane| test/leases.test.ts (12 tests) 127ms
+ ✓ |@ecf/control-plane| test/store-breakglass.test.ts (16 tests) 141ms
+ ✓ |@ecf/control-plane| test/store.test.ts (12 tests) 112ms
+ ✓ |@ecf/control-plane| test/store-enforcement.test.ts (7 tests) 60ms
+ ✓ |@ecf/control-plane| test/jobs.test.ts (9 tests) 76ms
+ ✓ |@ecf/control-plane| test/pool.test.ts (6 tests) 60ms
+ ↓ |@ecf/control-plane| test/build-adapter-real.test.ts (8 tests | 7 skipped)
+ ✓ |@ecf/network| test/gate-runtime-holder-target.test.ts (11 tests) 78ms
+ ✓ |@ecf/network| test/gate-runtime.test.ts (29 tests) 124ms
+ ✓ |@ecf/network| test/gate-watchdog.test.ts (8 tests) 134ms
+ ✓ |@ecf/network| test/accountant.test.ts (13 tests) 30ms
+ ✓ |@ecf/network| test/policy.test.ts (8 tests) 46ms
+ ✓ |@ecf/network| test/job-gate.test.ts (44 tests) 108ms
+ ✓ |@ecf/network| test/fetch-wrapper.test.ts (9 tests) 50ms
+ ✓ |@ecf/network| test/classifier.test.ts (20 tests) 33ms
+ ✓ |@ecf/network| test/rate-limit.test.ts (13 tests) 27ms
+ ✓ |@ecf/network| test/namespace-target.test.ts (8 tests) 18ms
+ ✓ |@ecf/network| test/gateway-config.test.ts (22 tests) 30ms
+ ✓ |@ecf/network| test/gate-watchdog-holder-target.test.ts (5 tests) 33ms
+ ✓ |@ecf/cli| test/cli.test.ts (24 tests) 12611ms
+   ✓ ecf admin bootstrap (S001) (6)
+     ✓ S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr 1523ms
+     ✓ S-T06: --dev without a secret is refused before the embedded control plane can bind or announce 504ms
+     ✓ S-T09 (post-D003 rebind): a second simultaneous real admin process is refused at single-active Store admission before listen/bootstrap; an orderly restart of the same deployment still succeeds without a secret 6652ms
+     ✓ S-T10 (split-CP / shared-admin adversarial race): two real admin processes on different CP DBs share one fresh admin DB — both genuinely observe empty users, exactly one salted admin is persisted, the loser fails closed on UNIQUE(username) before listening with no secret leakage, and a later no-secret restart succeeds 3572ms
+ ✓ |@ecf/node-agent| test/host-provision.test.ts (19 tests) 93ms
+ ✓ |@ecf/node-agent| test/oci-gated-runtime-runner.test.ts (13 tests) 118ms
+ ✓ |@ecf/node-agent| test/runner-gate.test.ts (10 tests) 308ms
+ ✓ |@ecf/node-agent| test/assignment-delivery-dedupe.test.ts (12 tests) 73ms
+ ✓ |@ecf/node-agent| test/oci-gated-runtime.test.ts (37 tests) 142ms
+ ✓ |@ecf/node-agent| test/client.test.ts (9 tests) 59ms
+ ✓ |@ecf/node-agent| test/config.test.ts (13 tests) 37ms
+ ✓ |@ecf/node-agent| test/runner.test.ts (11 tests) 1715ms
+   ✓ JobRunner failures (6)
+     ✓ timeout → Failed with message 'timeout' 1012ms
+   ✓ JobRunner single concurrency (§14: one workflow per agent) (2)
+     ✓ abortCurrent kills the running job (reaper path) → Interrupted 408ms
+ ✓ |@ecf/node-agent| test/assignment-redelivery.regression.test.ts (2 tests) 29ms
+ ✓ |@ecf/node-agent| test/reaper.test.ts (8 tests) 45ms
+ ✓ |@ecf/node-agent| test/runtime.test.ts (14 tests) 1369ms
+   ✓ ProcessRuntime (6)
+     ✓ kills on timeout (SIGTERM → timedOut) 1015ms
+ ✓ |@ecf/node-agent| test/accounting.test.ts (10 tests) 36ms
+ ✓ |@ecf/node-agent| test/logs.test.ts (7 tests) 32ms
+ ✓ |@ecf/node-agent| test/agent.test.ts (12 tests) 52ms
+ ✓ |@ecf/node-agent| test/oci-gated-runtime-owner-fence.test.ts (2 tests) 19ms
+ ↓ |@ecf/node-agent| test/oci-gated-runtime.real-tuple.test.ts (15 tests | 15 skipped)
+ ✓ |@ecf/provider-aliyun| test/offers.test.ts (19 tests) 55ms
+ ✓ |@ecf/provider-aliyun| test/ops.test.ts (16 tests) 72ms
+ ✓ |@ecf/provider-aliyun| test/acquire.test.ts (24 tests) 45ms
+ ✓ |@ecf/control-plane| test/store-single-active.test.ts (11 tests) 12572ms
+   ✓ D003 single-active SQLite boundary (11)
+     ✓ T02: a second OS process is rejected before readiness while the owner holds the lock 4543ms
+     ✓ T04: orderly handover — close() releases the lock even while the former owner process stays alive 2475ms
+     ✓ T05: abrupt owner death mid-uncommitted-transaction — SQLite auto-recovery keeps only committed data 776ms
+     ✓ T08: distinct error classes — bounded busy(5/6) vs CANTOPEN(14) vs NOTADB(26) vs READONLY(8) 2501ms
+     ✓ T12: composition startup failure — a second control plane cannot start or listen while the owner is active 2202ms
+ ✓ |@ecf/provider-aliyun| test/release.test.ts (11 tests) 32ms
+ ✓ |@ecf/provider-aliyun| test/ssh-durable.test.ts (20 tests) 44ms
+ ✓ |@ecf/provider-aliyun| test/observe.test.ts (16 tests) 31ms
+ ✓ |@ecf/provider-aliyun| test/renew.test.ts (9 tests) 24ms
+ ✓ |@ecf/provider-aliyun| test/stock.test.ts (5 tests) 25ms
+ ✓ |@ecf/provider-aliyun| test/provider.test.ts (8 tests) 26ms
+ ✓ |@ecf/provider-aliyun| test/gc.test.ts (5 tests) 15ms
+ ✓ |@ecf/provider-tencent| test/offers.test.ts (11 tests) 39ms
+ ✓ |@ecf/provider-tencent| test/provider.test.ts (10 tests) 45ms
+ ✓ |@ecf/provider-tencent| test/client-factory.test.ts (6 tests) 132ms
+ ✓ |@ecf/provider-tencent| test/lifecycle.test.ts (38 tests) 75ms
+ ✓ |@ecf/provider-aliyun| test/ssh.test.ts (3 tests) 2025ms
+   ✓ aliyun break-glass SSH (3)
+     ✓ openSsh authorizes the derived port and attaches a temporary EIP 1010ms
+     ✓ closeSsh revokes only OUR rule on that port and releases the attached EIP 1007ms
+ ✓ |@ecf/provider-tencent| test/gc.test.ts (4 tests) 20ms
+ ✓ |@ecf/provider-tencent| test/ssh-durable.test.ts (20 tests) 61ms
+ ✓ |@ecf/spotpick| test/fake.test.ts (12 tests) 59ms
+ ✓ |@ecf/spotpick| test/offer-engine.test.ts (10 tests) 68ms
+ ✓ |@ecf/spotpick| test/catalog.test.ts (5 tests) 40ms
+ ✓ |@ecf/spotpick| test/lease-engine.test.ts (13 tests) 37ms
+ ✓ |@ecf/spotpick| test/sweeper.test.ts (9 tests) 42ms
+ ✓ |@ecf/spotpick| test/observations.test.ts (9 tests) 18ms
+ ✓ |@ecf/storage| test/credentials.test.ts (12 tests) 33ms
+ ✓ |@ecf/storage| test/fs.test.ts (10 tests) 78ms
+ ✓ |@ecf/storage| test/cache.test.ts (12 tests) 23ms
+ ✓ |@ecf/storage| test/oss.test.ts (20 tests) 38ms
+ ✓ |@ecf/storage| test/artifacts.test.ts (8 tests) 86ms
+ ✓ |@ecf/storage| test/mem.test.ts (9 tests) 24ms
+ ✓ |@ecf/woodpecker| test/ecf-http.test.ts (10 tests) 27ms
+ ✓ |@ecf/woodpecker| test/client-http.test.ts (17 tests) 54ms
+ ✓ |@ecf/woodpecker| test/loop.test.ts (7 tests) 39ms
+ ✓ |@ecf/woodpecker| test/tick.test.ts (16 tests) 52ms
+ ✓ |@ecf/woodpecker| test/bootstrap.test.ts (12 tests) 18ms
+ ✓ |@ecf/woodpecker| test/decision.test.ts (20 tests) 20ms
+ ✓ |@ecf/cli| test/critical-journeys.test.ts (3 tests) 25614ms
+   ✓ INT001 Critical Journeys (3)
+     ✓ J1 (INT-U3/U4): CP start -> admin bootstrap -> gated assignment -> completion -> restart cycle; one authoritative gate path 3889ms
+     ✓ J2 (INT-X3): CP restart with an ACTIVE assignment — outage heartbeats fail, store recovers, no duplicate enforcement 21541ms
+
+ Test Files  97 passed | 2 skipped (99)
+      Tests  1377 passed | 23 skipped (1401)
+   Start at  14:42:44
+   Duration  28.26s (tests 61%, import 23%, transform 16%, worker 1%)
+
+    Isolate  99 workers spawned · ~178ms startup each (spawn + environment, per file)
+             at least ~2.75s faster with isolate: false — reuses workers across files instead of one per file
+
+
+exit_code=0

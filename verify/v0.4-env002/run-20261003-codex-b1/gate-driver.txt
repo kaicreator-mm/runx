@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+set -eu
+cd /tmp/runx-env002-b1-20261003
+export RUNX_ENV002_FILE_SQLITE=1 RUNX_ENV002_WSL_ROOT=1 CI=true NO_COLOR=1 FORCE_COLOR=0
+unset RUNX_ENV002_RT003_DOCKER RUNX_TEST_REGISTRY_URL
+out=/tmp/runx-env002-b1-evidence-20261003-final
+mkdir -p "$out"
+export TMPDIR
+TMPDIR=$(mktemp -d /tmp/runx-env002-b1-fixtures-XXXXXX)
+test "$(git rev-parse HEAD)" = be5bd93b47867606e3fb1f6d8fa689bf3e335464
+test -z "$(git status --porcelain)"
+test "$(id -u)" -eq 0
+{
+  echo 'repository=kaicreator-mm/runx'
+  echo 'dispatch_id=v0.4-ENV002-B1'
+  echo 'operator_kind=codex'
+  echo 'operator_id=codex:runx-local-builder'
+  echo 'profile=builder five pack gates; local S1 step only'
+  echo "tested_sha=$(git rev-parse HEAD)"
+  echo "tested_tree=$(git rev-parse HEAD^{tree})"
+  echo 'branch_start_sha=876257dced1c3b7caafeda98dadd4254e256289c'
+  echo 'pack_base_sha=23b62f2db216286a2d49c68a1c6ab8e5da50d4ee'
+  echo 'clean_checkout_before_gates=true'
+  echo 'RUNX_ENV002_FILE_SQLITE=1'
+  echo 'RUNX_ENV002_WSL_ROOT=1'
+  echo 'RUNX_ENV002_RT003_DOCKER=unset (not requested)'
+  echo 'RUNX_TEST_REGISTRY_URL=unset (not requested)'
+  echo "uid=$(id -u)"
+  echo 'executor=setpriv --bounding-set=-dac_override,-dac_read_search bash env002-gates.sh'
+  echo 'UID remains 0; permission-bypass capabilities removed so D003 chmod READONLY test exercises POSIX permissions.'
+  echo "TMPDIR=$TMPDIR (private, fresh, owned by this run; avoids other users' stale fixed-name fixtures)"
+  grep '^Cap' /proc/self/status
+  uname -a
+  cat /etc/os-release
+  node --version
+  pnpm --version
+  git --version
+  date -u +%FT%TZ
+} > "$out/host.txt"
+gate() {
+  name=$1
+  shift
+  echo "Running $*"
+  printf 'command=%s\n' "$*" > "$out/$name.txt"
+  set +e
+  "$@" >> "$out/$name.txt" 2>&1
+  result=$?
+  set -e
+  printf '\nexit_code=%s\n' "$result" >> "$out/$name.txt"
+  printf '%s\texit_code=%s\n' "$*" "$result" >> "$out/gates.txt"
+  tail -n 9 "$out/$name.txt"
+  test "$result" -eq 0
+}
+gate 01-install pnpm install --frozen-lockfile
+gate 02-control-plane-typecheck pnpm --filter @ecf/control-plane typecheck
+gate 03-control-plane-tests pnpm exec vitest run --project @ecf/control-plane
+gate 04-workspace-typecheck pnpm typecheck
+gate 05-workspace-tests pnpm test
+git status --porcelain > "$out/checkout-after.txt"
+test -z "$(git status --porcelain)"
+echo 'source_modifications_after_validation=false' >> "$out/host.txt"
+git diff --numstat 876257d HEAD -- packages/control-plane/src/store/ > "$out/store-numstat.txt"
+echo 'ALL_FIVE_GATES_PASS'

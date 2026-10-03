@@ -1,0 +1,5 @@
+T08 (store-single-active READONLY errcode 8) fails ONLY because the run is root: root bypasses chmod read-only, so SQLite never returns SQLITE_READONLY.
+Baseline proof: the same file at 23b62f2 (no ENV002) as root -> 1 failed | 10 passed, identical T08 assertion.
+Windows gates (non-root) pass T08: verify/v0.4-env002/run-20261003-ctl0726.
+ ✓  @ecf/control-plane  test/environment-lifecycle.test.ts (9 tests) 175ms
+ ✓  @ecf/control-plane  test/environment-store.test.ts (43 tests) 1263ms
