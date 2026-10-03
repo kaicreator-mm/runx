@@ -73,6 +73,8 @@ Per pinned CHATGPT_WEB_ROLE (Web Builder + Local Validator + Web Reviewer is a f
 
 Tasks whose implementation itself needs the local machine (real BuildKit/registry, Linux netns/nft, real storage/provider, browser) stay with zcode builders.
 
+**Routing rule R2 (2026-10-03, user decision after the ENV002/ENV003/CHK003 hop count).** From CHK002 onward, each task is implemented end-to-end by ONE local operator that can run code: the zcode CLI with GLM-5.3-Flash, `other:local-builder-01`. That operator delivers code, unit tests, real-environment oracles, the five gates and evidence in one dispatch. ChatGPT Web is used only for independent review. A pack is drafted once, after its dependencies merge; there are no pre-drafts that need a refresh. Web Builder dispatches are no longer issued.
+
 ## 3c. Quality rules that apply to every implementation round (Controller retrospective on RT001's four review rounds)
 
 RT001 needed four review rounds; CHK001 and API001 hit the same defect class. Root cause: invariants were stated in prose and enforced only by helper functions or happy-path fixtures, while review requires enforcement at the exported surface; Controller repair instructions were descriptive rather than testable. Therefore:
