@@ -1,0 +1,113 @@
+pack_id: v0.4-ENV003-DRAFT-P2
+state: DRAFT
+task: ENV003
+dispatch_id: v0.4-ENV003-P2
+prepared_by: chatgpt-web:runx-analyst
+prepared_at: 2026-10-03
+
+authority:
+  task_pack:
+    ref: b418ca97edda627557426fefdc7db75162f69424
+    path: docs/implementation/v0.4/task-packs/WAVE1-R1.md
+    blob: 75326b119ebf2b0c11bd7098628240813054366c
+  analysis_base_sha: 4a8ae6f0c9bbc4617b9d9baee72a8e4b09945ab2
+  analysis_base_tree: faaa95f1d68b69b3b9c6d0a27d6b61a3b997b6c6
+  base_sha: "<BIND_AT_ENV002_MERGE>"
+  base_tree: "<BIND_AT_ENV002_MERGE>"
+  prep_branch: prep/v0.4-ENV003-r2
+  builder_branch: task/v0.4-ENV003-runtime-ownership-fencing
+
+dependencies:
+  NET001:
+    issue: 119
+    completion_sha: 2ac9aa9ad593df35fea8a735ccd5fc8acf1547c9
+    completion_tree: c80f9ada8de9ec594cc156a0c78f3bef5822b38a
+  ENV002:
+    issue: 122
+    completion_sha: 4a8ae6f0c9bbc4617b9d9baee72a8e4b09945ab2
+    completion_tree: faaa95f1d68b69b3b9c6d0a27d6b61a3b997b6c6
+
+merged_bindings:
+  environment_service:
+    symbol: EnvironmentService
+    file: packages/control-plane/src/environments.ts
+    evidence_lines: 300-950
+    methods:
+      - commitReady
+      - admitExecution
+      - recordExecutionOutcome
+      - reconstructNonTerminalOperations
+  environment_store:
+    symbol: Store
+    file: packages/control-plane/src/store/sqlite.ts
+    evidence_lines: 520-760,2950-3660
+    methods:
+      - getEnvironment
+      - getEnvironmentOperation
+      - commitEnvironmentReady
+      - admitEnvironmentExecution
+      - recordEnvironmentExecutionOutcome
+      - listNonTerminalEnvironmentOperations
+  allocation_ref:
+    symbol: AllocationRefSchema
+    file: packages/contracts/src/environment.ts
+    rule: fixed_pool carries allocation_id only; lease carries lease_id plus epoch; no synthetic epoch
+  workspace_seed:
+    symbol: WorkspaceSeedSchema
+    file: packages/contracts/src/checkpoint.ts
+    rule: validated CHK001 manifest below /workspace; immutable source identity must be verified before materialization
+
+protocol_decisions:
+  transport: dedicated Environment agent long-poll/result channel; legacy Job heartbeat assignment is unchanged
+  terminal_authority: EnvironmentService plus Store terminal transaction
+  transition_race: reject/retain evidence; never mutate EnvironmentExecution while Environment is transitional; never auto-replay
+  command_allocation_fence: exact AllocationRef copied from current owner authority
+  source_seed: immutable RT003 source descriptor when dockerfile-backed; empty workspace for prebuilt-only
+  node_oci: additive Environment runtime instance; do not rewrite JobRunner path
+  public_exports: contracts index only; control-plane and node-agent package indexes remain unchanged
+
+builder_write_set:
+  create:
+    - packages/contracts/src/environment-command.ts
+    - packages/control-plane/src/environment-agent-registry.ts
+    - packages/node-agent/src/environment-runner.ts
+    - packages/control-plane/test/environment-agent-registry.test.ts
+    - packages/node-agent/test/environment-runner.test.ts
+  modify:
+    - packages/contracts/src/index.ts
+    - packages/control-plane/src/server.ts
+    - packages/node-agent/src/main.ts
+  explicitly_omit:
+    - packages/control-plane/src/agent-gateway.ts
+    - packages/control-plane/src/api.ts
+    - packages/control-plane/src/index.ts
+    - packages/node-agent/src/agent.ts
+    - packages/node-agent/src/client.ts
+    - packages/node-agent/src/runner.ts
+    - packages/node-agent/src/index.ts
+
+forbidden_scope:
+  - RES001
+  - RES002
+  - API002
+  - WIR001
+  - CHK002
+  - legacy Job wire/schema/assignment semantics
+  - allocator policy or NET001 policy changes
+
+real_environment_rules:
+  gates:
+    - RUNX_ENV003_WSL_ROOT=1
+    - RUNX_ENV003_DOCKER=1
+    - RUNX_ENV003_NFT=1
+    - ECF_GATED_OCI_HOLDER_IMAGE
+  requirements:
+    - each describe owns and tears down its fixtures
+    - no host networking for nested daemons
+    - never restart shared services
+    - when ext4 is asserted, TMPDIR must be a private ext4 directory proven with findmnt; do not assume /tmp is ext4 on WSL
+
+promotion:
+  executable: false
+  controller_action: bind executable base identity, review this DRAFT, then explicitly promote
+  implementation_must_not_start_from_this_draft: true
