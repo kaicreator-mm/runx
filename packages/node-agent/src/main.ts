@@ -49,6 +49,7 @@ import { AgentLoop } from "./agent.ts";
 import { ProductionGateBoundary } from "./gate.ts";
 import { HostNetworkProvisioner, ProvisionedGateBoundary } from "./host-provision.ts";
 import { OciGatedRuntime } from "./oci-gated-runtime.ts";
+import { EnvironmentHttpTransport, EnvironmentRunner } from "./environment-runner.ts";
 
 // ---------------------------------------------------------------------------
 // Dependency-free local storage adapter (dev/MVP). Implements StorageBackend
@@ -232,6 +233,32 @@ export async function main(
         }
       : {}),
   });
+  const environmentRunner = env.ECF_GATED_OCI_HOLDER_IMAGE
+    ? new EnvironmentRunner({
+        agentId: config.agent_id,
+        agentEpoch: config.epoch,
+        transport: new EnvironmentHttpTransport({
+          controlPlaneUrl: config.control_plane_url,
+          agentToken: config.agent_token,
+        }),
+        oci: new OciGatedRuntime({
+          executor: new HostCommandExecutor(),
+          holderImage: env.ECF_GATED_OCI_HOLDER_IMAGE,
+          gateRuntimeFactory: () =>
+            new GateRuntime({
+              executor: new HostCommandExecutor(),
+              heartbeatPath: "/run/ecf/heartbeat",
+              ...(dnsProbe ? { dnsProbe } : {}),
+            }),
+          warn: (m) => console.warn(`[ecf-agent][environment] ${m}`),
+        }),
+        storage,
+        workspaceBase: path.join(config.work_dir, "environments"),
+        pollIntervalMs: Math.max(250, Math.floor(config.heartbeat_interval_seconds * 1000)),
+        warn: (m) => console.warn(`[ecf-agent][environment] ${m}`),
+      })
+    : null;
+  environmentRunner?.start();
   const reaper = new LocalReaper({
     missedHeartbeatLimit: config.missed_heartbeat_limit,
     killJob: (reason) => runner.abortCurrent(`local reaper: ${reason}`),
@@ -243,6 +270,7 @@ export async function main(
 
   const onSignal = (signal: string): void => {
     console.warn(`[ecf-agent] ${signal} received — stopping gracefully`);
+    environmentRunner?.stop();
     void loop.stop().then(() => process.exit(0));
   };
   process.on("SIGTERM", () => onSignal("SIGTERM"));
