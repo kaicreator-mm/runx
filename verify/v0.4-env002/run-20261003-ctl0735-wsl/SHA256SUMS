@@ -1,0 +1,4 @@
+391c58c6b4d4790234a35acbf44c59107e0dea86636db9047e9435e41f992fcf  verify/v0.4-env002/run-20261003-ctl0735-wsl/01-pnpm-install.txt
+3c723e7ad49f9ff07a75a08ae2a407e9b5a7155d317a3bbd0f6cb96c97c57f11  verify/v0.4-env002/run-20261003-ctl0735-wsl/02-linux-control-plane-filebacked.txt
+4b4579170b8b7843f76f9c137ea3eaaf30749f7441717d2ac1071dd17ea9541d  verify/v0.4-env002/run-20261003-ctl0735-wsl/03-t08-root-artifact.txt
+a68b3caaa48f9040aacd3bb5e896414177bcd071f97cadecc9ebc373b96e610d  verify/v0.4-env002/run-20261003-ctl0735-wsl/host.txt
