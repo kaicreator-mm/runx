@@ -107,6 +107,7 @@ export type ValidatedArchiveInventory = {
 declare const validatedStagedRestoreBrand: unique symbol;
 export type ValidatedStagedRestore = {
   readonly staging_root: string;
+  readonly manifest_digest: string;
   readonly [validatedStagedRestoreBrand]: true;
 };
 
@@ -115,9 +116,27 @@ interface InventoryPrivate {
   manifest: ValidatedWorkspaceManifest;
 }
 
+type StagedSnapshotEntry =
+  | { kind: "directory"; path: string; mode: number; size_bytes: number; dev: number; ino: number }
+  | { kind: "file"; path: string; mode: number; size_bytes: number; sha256: string; dev: number; ino: number }
+  | { kind: "symlink"; path: string; mode: number; size_bytes: number; target: string; dev: number; ino: number };
+
+interface StagedRootIdentity {
+  dev: number;
+  ino: number;
+  uid: number;
+  mode: number;
+}
+
+type StagedLstat = Awaited<ReturnType<typeof lstat>>;
+
 interface StagedPrivate {
   stagingRoot: string;
   targetRoot: string;
+  manifestDigest: string;
+  manifestEntries: readonly WorkspaceManifestEntry[];
+  rootIdentity: StagedRootIdentity;
+  snapshot: readonly StagedSnapshotEntry[];
   validation: {
     complete: true;
     safe_layout: true;
@@ -635,8 +654,34 @@ export async function extractValidatedCheckpointArchive(
   }
 }
 
-async function collectStagedTree(root: string): Promise<Map<string, WorkspaceManifestEntry>> {
-  const out = new Map<string, WorkspaceManifestEntry>();
+function rootIdentity(info: StagedLstat): StagedRootIdentity {
+  return { dev: Number(info.dev), ino: Number(info.ino), uid: Number(info.uid), mode: Number(info.mode) & 0o777 };
+}
+
+function rootIdentityEqual(left: StagedRootIdentity, right: StagedRootIdentity): boolean {
+  return left.dev === right.dev && left.ino === right.ino && left.uid === right.uid && left.mode === right.mode;
+}
+
+function assertPrivateStagingRoot(info: StagedLstat): void {
+  if (!info.isDirectory() || info.isSymbolicLink()) throw new RestoreFault("STAGING_INTERRUPTED", "staging root is not a real directory");
+  if ((Number(info.mode) & 0o777) !== 0o700) throw new RestoreFault("STAGING_INTERRUPTED", "staging root permissions are not private");
+  const getuid = Reflect.get(process, "getuid");
+  if (typeof getuid === "function") {
+    const uid = (getuid as () => number).call(process);
+    if (Number(info.uid) !== uid) throw new RestoreFault("STAGING_INTERRUPTED", "staging root is not owned by the process user");
+  }
+}
+
+function copyManifestEntry(entry: WorkspaceManifestEntry): WorkspaceManifestEntry {
+  if (entry.kind === "directory") return { kind: "directory", path: entry.path, mode: entry.mode };
+  if (entry.kind === "file") {
+    return { kind: "file", path: entry.path, mode: entry.mode, size_bytes: entry.size_bytes, sha256: entry.sha256 };
+  }
+  return { kind: "symlink", path: entry.path, target: entry.target };
+}
+
+async function collectStagedTree(root: string): Promise<Map<string, StagedSnapshotEntry>> {
+  const out = new Map<string, StagedSnapshotEntry>();
   const visit = async (relative: string): Promise<void> => {
     const absolute = relative === "" ? root : path.join(root, ...relative.split("/"));
     const children = await readdir(absolute, { withFileTypes: true });
@@ -646,20 +691,15 @@ async function collectStagedTree(root: string): Promise<Map<string, WorkspaceMan
       if (problem !== undefined) throw new Error(problem);
       const absoluteMember = path.join(root, ...member.split("/"));
       const info = await lstat(absoluteMember);
+      const common = { path: member, mode: info.mode & 0o777, size_bytes: info.size, dev: info.dev, ino: info.ino };
       if (info.isSymbolicLink()) {
-        out.set(member, { kind: "symlink", path: member, target: await readlink(absoluteMember) });
+        out.set(member, { kind: "symlink", ...common, target: await readlink(absoluteMember) });
       } else if (info.isDirectory()) {
-        out.set(member, { kind: "directory", path: member, mode: info.mode & 0o777 });
+        out.set(member, { kind: "directory", ...common });
         await visit(member);
       } else if (info.isFile()) {
         const bytes = await readFile(absoluteMember);
-        out.set(member, {
-          kind: "file",
-          path: member,
-          mode: info.mode & 0o777,
-          size_bytes: bytes.byteLength,
-          sha256: sha256(bytes),
-        });
+        out.set(member, { kind: "file", ...common, size_bytes: bytes.byteLength, sha256: sha256(bytes) });
       } else {
         throw new Error("staged tree contains unsupported member kind");
       }
@@ -669,7 +709,7 @@ async function collectStagedTree(root: string): Promise<Map<string, WorkspaceMan
   return out;
 }
 
-function stagedEntryEqual(observed: WorkspaceManifestEntry, expected: WorkspaceManifestEntry): boolean {
+function stagedEntryMatchesManifest(observed: StagedSnapshotEntry, expected: WorkspaceManifestEntry): boolean {
   if (observed.kind !== expected.kind || observed.path !== expected.path) return false;
   if (observed.kind === "directory" && expected.kind === "directory") return observed.mode === expected.mode;
   if (observed.kind === "file" && expected.kind === "file") {
@@ -679,30 +719,60 @@ function stagedEntryEqual(observed: WorkspaceManifestEntry, expected: WorkspaceM
   return false;
 }
 
+function stagedSnapshotEntryEqual(observed: StagedSnapshotEntry, expected: StagedSnapshotEntry): boolean {
+  if (
+    observed.kind !== expected.kind ||
+    observed.path !== expected.path ||
+    observed.mode !== expected.mode ||
+    observed.size_bytes !== expected.size_bytes ||
+    observed.dev !== expected.dev ||
+    observed.ino !== expected.ino
+  ) {
+    return false;
+  }
+  if (observed.kind === "file" && expected.kind === "file") return observed.sha256 === expected.sha256;
+  if (observed.kind === "symlink" && expected.kind === "symlink") return observed.target === expected.target;
+  return observed.kind === "directory" && expected.kind === "directory";
+}
+
+function normalizeManifestDigest(value: string | undefined, manifest: ValidatedWorkspaceManifest): string {
+  const digest = value ?? sha256(Buffer.from(JSON.stringify(manifest)));
+  if (!/^[a-f0-9]{64}$/.test(digest)) throw new TypeError("manifestDigest must be lowercase SHA-256 hex");
+  return digest;
+}
+
 export async function verifyStagedCheckpointRestore(
   stagingRoot: string,
   manifest: ValidatedWorkspaceManifest,
   targetRoot: string,
+  manifestDigest?: string,
 ): Promise<ValidatedStagedRestore> {
   const root = canonicalAbsoluteRoot(stagingRoot, "stagingRoot");
   const target = canonicalAbsoluteRoot(targetRoot, "targetRoot");
   await requireRealCanonicalDirectory(root);
+  const rootInfo = await lstat(root);
+  assertPrivateStagingRoot(rootInfo);
   const observed = await collectStagedTree(root);
   if (observed.size !== manifest.entries.length) throw new RestoreFault("CHECKPOINT_CORRUPT", "staged tree member count differs from manifest");
   for (const expected of manifest.entries) {
     const actual = observed.get(expected.path);
-    if (actual === undefined || !stagedEntryEqual(actual, expected)) {
+    if (actual === undefined || !stagedEntryMatchesManifest(actual, expected)) {
       throw new RestoreFault("CHECKPOINT_CORRUPT", "staged tree differs from manifest", expected.path);
     }
   }
   const targetParent = path.dirname(target);
   await requireRealCanonicalDirectory(targetParent);
-  const [stageInfo, targetParentInfo] = await Promise.all([stat(root), stat(targetParent)]);
-  if (stageInfo.dev !== targetParentInfo.dev) throw new RestoreFault("STAGING_INTERRUPTED", "staging and target are on different filesystems");
-  const proof = { staging_root: root } as ValidatedStagedRestore;
+  const targetParentInfo = await stat(targetParent);
+  if (Number(rootInfo.dev) !== targetParentInfo.dev) throw new RestoreFault("STAGING_INTERRUPTED", "staging and target are on different filesystems");
+  const boundManifestDigest = normalizeManifestDigest(manifestDigest, manifest);
+  const proof = { staging_root: root, manifest_digest: boundManifestDigest } as ValidatedStagedRestore;
   stagedPrivate.set(proof as object, {
     stagingRoot: root,
     targetRoot: target,
+    manifestDigest: boundManifestDigest,
+    manifestEntries: manifest.entries.map(copyManifestEntry),
+    rootIdentity: rootIdentity(rootInfo),
+    snapshot: Array.from(observed.values()),
     validation: { complete: true, safe_layout: true, manifest_rechecked: true, same_filesystem_install: true },
   });
   return proof;
@@ -718,6 +788,10 @@ async function exists(target: string): Promise<boolean> {
   }
 }
 
+function staleProof(member?: string): RestoreFault {
+  return new RestoreFault("STAGING_INTERRUPTED", "validated staging changed before checkpoint install", member);
+}
+
 export async function installValidatedCheckpointRestore(
   staged: ValidatedStagedRestore,
   targetRoot: string,
@@ -725,14 +799,39 @@ export async function installValidatedCheckpointRestore(
 ): Promise<void> {
   const privateStaged = stagedPrivate.get(staged as object);
   if (privateStaged === undefined) throw new TypeError("validated staged-restore proof is required");
+  if (staged.manifest_digest !== privateStaged.manifestDigest) throw new TypeError("validated staged-restore proof manifest binding is invalid");
   if (!canInstallStagedRestore(compatibility, privateStaged.validation)) throw new TypeError("staged restore is not install-authorized");
   const target = canonicalAbsoluteRoot(targetRoot, "targetRoot");
   if (target !== privateStaged.targetRoot) throw new TypeError("validated staged-restore proof is bound to another target");
-  if (await exists(target)) throw new Error("restore target already exists; no replacement/copy fallback is permitted");
+  if (await exists(target)) throw new RestoreFault("STAGING_INTERRUPTED", "restore target already exists; no replacement/copy fallback is permitted");
   const targetParent = path.dirname(target);
   await requireRealCanonicalDirectory(targetParent);
-  const [stageInfo, parentInfo] = await Promise.all([stat(privateStaged.stagingRoot), stat(targetParent)]);
-  if (stageInfo.dev !== parentInfo.dev) throw new Error("cross-filesystem checkpoint install is forbidden");
+
+  await requireRealCanonicalDirectory(privateStaged.stagingRoot);
+  const rootInfo = await lstat(privateStaged.stagingRoot);
+  assertPrivateStagingRoot(rootInfo);
+  if (!rootIdentityEqual(rootIdentity(rootInfo), privateStaged.rootIdentity)) throw staleProof();
+  const parentInfo = await stat(targetParent);
+  if (Number(rootInfo.dev) !== parentInfo.dev) throw new RestoreFault("STAGING_INTERRUPTED", "cross-filesystem checkpoint install is forbidden");
+
+  const observed = await collectStagedTree(privateStaged.stagingRoot);
+  if (observed.size !== privateStaged.snapshot.length || observed.size !== privateStaged.manifestEntries.length) throw staleProof();
+  const expectedSnapshot = new Map(privateStaged.snapshot.map((entry) => [entry.path, entry] as const));
+  const expectedManifest = new Map(privateStaged.manifestEntries.map((entry) => [entry.path, entry] as const));
+  for (const [member, actual] of observed) {
+    const snapshotEntry = expectedSnapshot.get(member);
+    const manifestEntry = expectedManifest.get(member);
+    if (
+      snapshotEntry === undefined ||
+      manifestEntry === undefined ||
+      !stagedSnapshotEntryEqual(actual, snapshotEntry) ||
+      !stagedEntryMatchesManifest(actual, manifestEntry)
+    ) {
+      throw staleProof(member);
+    }
+  }
+
+  if (await exists(target)) throw new RestoreFault("STAGING_INTERRUPTED", "restore target appeared before atomic install");
   await rename(privateStaged.stagingRoot, target);
 }
 
@@ -807,8 +906,14 @@ export function createCheckpointRestorer(rawDeps: CheckpointRestoreDeps): Checkp
         await requireRealCanonicalDirectory(deps.stagingParent);
         if (await exists(targetRoot)) throw new RestoreFault("STAGING_INTERRUPTED", "restore target already exists");
         stagingRoot = await mkdtemp(path.join(deps.stagingParent, ".runx-chk003-"));
+        await chmod(stagingRoot, 0o700);
         await extractValidatedCheckpointArchive(inventory, stagingRoot);
-        const staged = await verifyStagedCheckpointRestore(stagingRoot, manifestValidation.manifest, targetRoot);
+        const staged = await verifyStagedCheckpointRestore(
+          stagingRoot,
+          manifestValidation.manifest,
+          targetRoot,
+          descriptor.manifest.sha256,
+        );
         await installValidatedCheckpointRestore(staged, targetRoot, compatibility);
         stagingRoot = undefined;
         return createCheckpointRestoreOutcome({ status: "INSTALLED", checkpoint_id: descriptor.checkpoint_id, target_root: targetRoot });
