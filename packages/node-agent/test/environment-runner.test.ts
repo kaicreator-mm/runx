@@ -392,22 +392,30 @@ describe("ENV003 EnvironmentRunner gated execution", () => {
     }
   });
 
-  it("ENV003-P4: redelivered command is answered from cache and never executes twice", async () => {
+  it("ENV003-P4 ENV003-F07: redelivered command never executes twice and the submitted result is never auto-resubmitted", async () => {
     await withRoot(async (root) => {
       const storage = new MemoryStorage();
       const oci = new FakeOci();
       const prepare = prepareCommand("inc-dedupe");
       const execute = executeCommand("inc-dedupe");
       const transport = new QueueTransport([prepare, execute, execute]);
+      const warnings: string[] = [];
       const runner = new EnvironmentRunner({
         agentId: "agent-node-env003", agentEpoch: 9, incarnationId: "inc-dedupe",
         transport, oci, storage, workspaceBase: root,
+        warn: (message) => warnings.push(message),
       });
       await runner.runOnce();
-      await runner.runOnce();
-      await runner.runOnce();
+      await runner.runOnce(); // executes once and submits the terminal result
+      await runner.runOnce(); // control-plane redelivery → duplicate-delivery observation only
       expect(oci.launchCalls).toBe(1);
-      expect(transport.results.filter((result) => result.command_id === execute.command_id)).toHaveLength(2);
+      expect(transport.results.filter((result) => result.command_id === execute.command_id)).toHaveLength(1);
+      expect(runner.listDuplicateDeliveries().map((entry) => entry.command_id)).toEqual([execute.command_id]);
+      expect(warnings.some((message) => message.includes("duplicate-delivery"))).toBe(true);
+      // the completed cache answers only the explicit idempotency query
+      expect(runner.submittedResult(execute.command_id)?.status).toBe("TERMINAL");
+      expect(runner.submittedResult(prepare.command_id)?.status).toBe("TERMINAL");
+      expect(runner.submittedResult("command-never-seen")).toBeNull();
     });
   });
 
