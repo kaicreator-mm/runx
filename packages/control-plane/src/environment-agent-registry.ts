@@ -282,7 +282,9 @@ export class EnvironmentAgentRegistry {
           this.recordEvidence("rejected-result", result.command_id, result.env_id, `prepare ambiguous: ${result.reason}`);
           return { ack: true, disposition: "ambiguous", reason: result.reason };
         }
-        if (result.prepare.capability_id !== delivery.capabilityId ||
+        // A prepare result must answer a delivered prepare command; anything else is a stale identity.
+        if (delivery.command.command_kind !== "prepare" ||
+            result.prepare.capability_id !== delivery.capabilityId ||
             result.prepare.enforcer_id !== delivery.command.enforcer_id ||
             result.prepare.node_id !== delivery.command.node_id) {
           this.recordEvidence("rejected-result", result.command_id, result.env_id, "prepare node/capability/enforcer identity mismatch");
