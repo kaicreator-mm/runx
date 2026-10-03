@@ -1,0 +1,19 @@
+$ pnpm test
+
+> ecf@0.1.0 test C:\Dev\Worktrees\runx-validator2
+> vitest run
+
+
+ RUN  v5.0.1 C:/Dev/Worktrees/runx-validator2
+
+
+ Test Files  97 passed | 3 skipped (100)
+      Tests  1355 passed | 36 skipped (1392)
+   Start at  18:54:29
+   Duration  45.42s (tests 58%, import 30%, transform 11%)
+
+  Transform  |@ecf/contracts| transforming modules took 3.52s · 56% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+exit=0
