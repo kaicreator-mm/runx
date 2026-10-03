@@ -38,6 +38,24 @@ import type {
   RuntimeConsumerReference,
   RuntimeRevisionRecord,
 } from "@ecf/contracts";
+// -- ENV002 environment lifecycle ---------------------------------------------
+// Frozen ENV001 records are the only Environment authority; the Store below
+// persists and guards them. Timestamp (first import block) and
+// RuntimeConsumerReference / RuntimeConsumerReferenceSchema (RT003 block) are
+// already imported above and are deliberately NOT re-imported here.
+import {
+  EnvironmentExecutionSchema,
+  EnvironmentOperationSchema,
+  EnvironmentSchema,
+  RuntimeOwnerSchema,
+  admitEnvironmentOperation,
+} from "@ecf/contracts";
+import type {
+  Environment,
+  EnvironmentExecution,
+  EnvironmentOperation,
+  RuntimeOwner,
+} from "@ecf/contracts";
 
 // ---------------------------------------------------------------------------
 // Record shapes (contracts types + store-only bookkeeping columns)
@@ -312,6 +330,51 @@ export class RuntimeRevisionStoreError extends Error {
   }
 }
 
+// -- ENV002 environment lifecycle ---------------------------------------------
+// Typed inputs/outputs of the atomic environment claim/CAS/READY/delete
+// methods. EnvironmentReadyFacts is intentionally positive-only: callers
+// cannot represent rootMaterialized:false or enforcerReady:false as a
+// successful READY input.
+
+export interface EnvironmentCreateClaimInput {
+  environment: Environment;
+  operation: EnvironmentOperation;
+  operationToken: string;
+  consumerReference: RuntimeConsumerReference;
+  createdAt: Timestamp;
+}
+export type EnvironmentCreateClaimResult =
+  | { kind: "created"; environment: Environment; operation: EnvironmentOperation }
+  | { kind: "replay"; environment: Environment; operation: EnvironmentOperation };
+
+export interface EnvironmentFence {
+  envId: string;
+  opId: string;
+  operationToken: string;
+  generation: number;
+  ownerId: string | null;
+  stateVersion: number;
+}
+
+export interface EnvironmentReadyFacts {
+  owner: RuntimeOwner;
+  revisionId: string;
+  actualDigest: string;
+  rootMaterialized: true;
+  enforcerReady: true;
+}
+
+export type EnvironmentPurgeStatus = "NONE" | "PENDING" | "DEFERRED";
+export class EnvironmentStoreError extends Error {
+  readonly code: "validation" | "conflict" | "not_found" | "tombstoned" | "incompatible_schema";
+
+  constructor(code: EnvironmentStoreError["code"], message: string) {
+    super(message);
+    this.name = "EnvironmentStoreError";
+    this.code = code;
+  }
+}
+
 /** The persistence port; SqliteStore is the only MVP implementation. */
 export interface Store {
   close(): void;
@@ -556,6 +619,62 @@ export interface Store {
   ): RuntimeReferenceFact;
   removeConsumerReference(reference: RuntimeConsumerReference): boolean;
   listConsumerReferences(tenant: string, revisionId: string): RuntimeReferenceFact[];
+
+  // -- ENV002 environment lifecycle ------------------------------------------
+  claimEnvironmentCreate(input: EnvironmentCreateClaimInput): EnvironmentCreateClaimResult;
+  getEnvironment(envId: string): Environment | undefined;
+  listEnvironments(tenant: string, limit: number): Environment[];
+  getEnvironmentOperation(opId: string): EnvironmentOperation | undefined;
+  claimEnvironmentOperation(input: {
+    environment: Environment;
+    operation: EnvironmentOperation;
+    operationToken: string;
+    admittedByEnv001: true;
+    createdAt: Timestamp;
+  }): EnvironmentOperation;
+  recordEnvironmentAllocation(input: {
+    fence: EnvironmentFence;
+    allocationId: string;
+    effectId: string;
+    updatedAt: Timestamp;
+  }): EnvironmentOperation;
+  advanceEnvironmentOperation(input: {
+    fence: EnvironmentFence;
+    phase: "RUNNING" | "COMPLETED" | "FAILED";
+    result?: unknown;
+    error?: string | null;
+    updatedAt: Timestamp;
+  }): EnvironmentOperation;
+  commitEnvironmentReady(input: {
+    fence: EnvironmentFence;
+    facts: EnvironmentReadyFacts;
+    updatedAt: Timestamp;
+  }): Environment;
+  admitEnvironmentExecution(input: {
+    fence: EnvironmentFence;
+    execution: EnvironmentExecution;
+    createdAt: Timestamp;
+  }): EnvironmentExecution;
+  recordEnvironmentExecutionOutcome(input: {
+    fence: EnvironmentFence;
+    executionId: string;
+    status: "TERMINAL" | "AMBIGUOUS";
+    stdoutRef?: string | null;
+    stderrRef?: string | null;
+    result?: unknown;
+    updatedAt: Timestamp;
+  }): EnvironmentExecution;
+  finalizeEnvironmentDelete(input: {
+    fence: EnvironmentFence;
+    closure: { kind: "allocation_released"; allocationId: string } | { kind: "confirmed_absent" };
+    purgeStatus: "PENDING" | "DEFERRED";
+    deletedAt: Timestamp;
+  }): Environment;
+  listEnvironmentHistory(envId: string, limit: number): {
+    operations: EnvironmentOperation[];
+    executions: EnvironmentExecution[];
+  };
+  listNonTerminalEnvironmentOperations(tenant?: string): EnvironmentOperation[];
 }
 
 // ---------------------------------------------------------------------------
@@ -1004,6 +1123,145 @@ function acquireSingleActiveLock(db: DatabaseSync, path: string): void {
   }
 }
 
+// -- ENV002 environment lifecycle ---------------------------------------------
+// Strict row mappers: durable ENV002 rows are decoded through the frozen ENV001
+// schemas so a corrupt durable row fails closed instead of returning a
+// plausible-but-wrong record. Column guards throw EnvironmentStoreError, the
+// same pattern the RT003 mappers use with RuntimeRevisionStoreError.
+
+function envString(row: Row, key: string): string {
+  const value = row[key];
+  if (typeof value !== "string") throw new EnvironmentStoreError("validation", `column ${key} is not text`);
+  return value;
+}
+
+function envNullableString(row: Row, key: string): string | null {
+  const value = row[key];
+  if (value == null) return null;
+  if (typeof value !== "string") throw new EnvironmentStoreError("validation", `column ${key} is not text`);
+  return value;
+}
+
+function envNumber(row: Row, key: string): number {
+  const value = row[key];
+  if (typeof value === "number") return value;
+  if (typeof value === "bigint") return Number(value);
+  throw new EnvironmentStoreError("validation", `column ${key} is not numeric`);
+}
+
+function envJson(row: Row, key: string): unknown {
+  const value = row[key];
+  if (typeof value !== "string") throw new EnvironmentStoreError("validation", `column ${key} is not JSON text`);
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    throw new EnvironmentStoreError("validation", `column ${key} is invalid JSON`);
+  }
+}
+
+function envNullableJson(row: Row, key: string): unknown | null {
+  const value = row[key];
+  if (value == null) return null;
+  if (typeof value !== "string") throw new EnvironmentStoreError("validation", `column ${key} is not JSON text`);
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    throw new EnvironmentStoreError("validation", `column ${key} is invalid JSON`);
+  }
+}
+
+function rowToEnvironment(row: Row): Environment {
+  return EnvironmentSchema.parse({
+    env_id: envString(row, "env_id"),
+    tenant: envString(row, "tenant"),
+    revision_id: envString(row, "revision_id"),
+    workspace_contract: envJson(row, "workspace_contract_json"),
+    compute: envJson(row, "compute_json"),
+    network: envJson(row, "network_json"),
+    state: envString(row, "state"),
+    generation: envNumber(row, "generation"),
+    state_version: envNumber(row, "state_version"),
+    current_owner_id: envNullableString(row, "current_owner_id"),
+    current_checkpoint_id: envNullableString(row, "current_checkpoint_id"),
+    next_checkpoint_revision: envNumber(row, "next_checkpoint_revision"),
+    active_operation_id: envNullableString(row, "active_operation_id"),
+    deleted_at: envNullableString(row, "deleted_at"),
+  });
+}
+
+function rowToEnvironmentOperation(row: Row): EnvironmentOperation {
+  const effectIds = envJson(row, "effect_ids_json");
+  if (!Array.isArray(effectIds)) throw new EnvironmentStoreError("validation", "effect_ids_json is not an array");
+  return EnvironmentOperationSchema.parse({
+    op_id: envString(row, "op_id"),
+    env_id: envString(row, "env_id"),
+    expected_generation: envNumber(row, "expected_generation"),
+    expected_state_version: envNumber(row, "expected_state_version"),
+    kind: envString(row, "kind"),
+    idempotency_key: envString(row, "idempotency_key"),
+    input_hash: envString(row, "input_hash"),
+    phase: envString(row, "phase"),
+    pinned_owner_id: envNullableString(row, "pinned_owner_id"),
+    pinned_checkpoint_id: envNullableString(row, "pinned_checkpoint_id"),
+    effect_ids: effectIds,
+    result: envNullableJson(row, "result_json"),
+    error: envNullableString(row, "error"),
+  });
+}
+
+function rowToEnvironmentExecution(row: Row): EnvironmentExecution {
+  return EnvironmentExecutionSchema.parse({
+    execution_id: envString(row, "execution_id"),
+    env_id: envString(row, "env_id"),
+    owner_id: envString(row, "owner_id"),
+    generation: envNumber(row, "generation"),
+    agent_incarnation_id: envString(row, "agent_incarnation_id"),
+    op_id: envString(row, "op_id"),
+    spec: envJson(row, "spec_json"),
+    status: envString(row, "status"),
+    gate_id: envNullableString(row, "gate_id"),
+    stdout_ref: envNullableString(row, "stdout_ref"),
+    stderr_ref: envNullableString(row, "stderr_ref"),
+    result: envNullableJson(row, "result_json"),
+  });
+}
+
+// -- ENV002 schema compatibility (single PRAGMA user_version authority) -------
+// One compatibility gate in the existing startup path: refuse databases
+// persisted by a NEWER binary, migrate supported older/unversioned databases
+// additively inside one transaction, and never lower user_version or drop
+// unknown state. The post-helper `this.db.exec(SCHEMA_SQL)` stays idempotent.
+
+export const ENV002_SCHEMA_VERSION = 1;
+
+export class IncompatibleStoreSchemaError extends Error {
+  readonly persistedVersion: number;
+  readonly supportedVersion: number;
+  constructor(persistedVersion: number, supportedVersion: number) {
+    super(`control-plane schema ${persistedVersion} is newer than supported ${supportedVersion}`);
+    this.name = "IncompatibleStoreSchemaError";
+    this.persistedVersion = persistedVersion;
+    this.supportedVersion = supportedVersion;
+  }
+}
+
+function prepareCompatibleSchema(db: DatabaseSync): void {
+  const row = db.prepare("PRAGMA user_version").get() as Record<string, unknown> | undefined;
+  const persisted = Number(row?.["user_version"] ?? 0);
+  if (!Number.isInteger(persisted) || persisted < 0) throw new IncompatibleStoreSchemaError(persisted, ENV002_SCHEMA_VERSION);
+  if (persisted > ENV002_SCHEMA_VERSION) throw new IncompatibleStoreSchemaError(persisted, ENV002_SCHEMA_VERSION);
+  if (persisted === ENV002_SCHEMA_VERSION) return;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec(SCHEMA_SQL);
+    db.exec(`PRAGMA user_version = ${ENV002_SCHEMA_VERSION}`);
+    db.exec("COMMIT");
+  } catch (error) {
+    try { db.exec("ROLLBACK"); } catch { /* preserve original */ }
+    throw error;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Implementation
 // ---------------------------------------------------------------------------
@@ -1018,6 +1276,7 @@ export class SqliteStore implements Store {
       // process-lifetime exclusive lock before any schema/readiness work.
       // `:memory:` has no cross-process meaning and is not affected.
       if (path !== ":memory:") acquireSingleActiveLock(this.db, path);
+      prepareCompatibleSchema(this.db);
       this.db.exec(SCHEMA_SQL);
     } catch (err) {
       // Fail closed without leaking the DB handle (D002 makes construction-time
@@ -2486,5 +2745,710 @@ export class SqliteStore implements Store {
       }),
       certainty: asString(row, "certainty") as RuntimeReferenceCertainty,
     }));
+  }
+
+  // -- ENV002 environment lifecycle -------------------------------------------
+  // Short BEGIN IMMEDIATE transactions (same pattern as the RT003 methods):
+  // each transaction-sensitive method re-reads current authority rows,
+  // validates the FULL K3 fence (env id/generation/state_version/owner +
+  // operation id/token), then mutates inside ONE transaction on this same
+  // handle. No allocator/provider/node/storage effect ever runs inside these
+  // transactions; every method takes data-only inputs (no callbacks). The
+  // partial unique indexes (idx_environment_live_owner / _active_op /
+  // _live_execution) are the database race authority behind the guards.
+
+  private envRow(envId: string): Row | undefined {
+    return this.get(`SELECT * FROM environments WHERE env_id = ?`, envId);
+  }
+  private envOf(row: Row | undefined): Environment {
+    if (!row) throw new EnvironmentStoreError("not_found", "environment row not found");
+    return rowToEnvironment(row);
+  }
+  private envIsTombstonedRow(row: Row): boolean {
+    return envNullableString(row, "deleted_at") !== null || envString(row, "state") === "DELETED";
+  }
+  private opRow(opId: string): Row | undefined {
+    return this.get(`SELECT * FROM environment_operations WHERE op_id = ?`, opId);
+  }
+  private opOf(row: Row | undefined): EnvironmentOperation {
+    if (!row) throw new EnvironmentStoreError("not_found", "environment operation row not found");
+    return rowToEnvironmentOperation(row);
+  }
+  private executionRow(executionId: string): Row | undefined {
+    return this.get(`SELECT * FROM environment_executions WHERE execution_id = ?`, executionId);
+  }
+  private executionOf(row: Row | undefined): EnvironmentExecution {
+    if (!row) throw new EnvironmentStoreError("not_found", "environment execution row not found");
+    return rowToEnvironmentExecution(row);
+  }
+
+  /**
+   * Full K3 fence against the CURRENT durable rows. `ownerAuthority` decides
+   * which authority the fence owner is compared to: the environment's current
+   * owner (every phase/terminal write) or the exact ALLOC001 allocation row
+   * (allocation observation during CREATE, where no environment owner exists
+   * yet). Any mismatch is a typed conflict with zero mutation; tombstones
+   * reject first.
+   */
+  private guardEnvironmentFence(
+    fence: EnvironmentFence,
+    ownerAuthority: "env" | "allocation" = "env",
+  ): { envRow: Row; opRow: Row } {
+    const envRow = this.envRow(fence.envId);
+    if (!envRow) throw new EnvironmentStoreError("not_found", `environment ${fence.envId} not found`);
+    if (this.envIsTombstonedRow(envRow)) throw new EnvironmentStoreError("tombstoned", "environment is tombstoned");
+    if (envNumber(envRow, "generation") !== fence.generation)
+      throw new EnvironmentStoreError("conflict", "stale generation in environment fence");
+    if (envNumber(envRow, "state_version") !== fence.stateVersion)
+      throw new EnvironmentStoreError("conflict", "stale state_version in environment fence");
+    if (ownerAuthority === "env" && (fence.ownerId ?? null) !== envNullableString(envRow, "current_owner_id"))
+      throw new EnvironmentStoreError("conflict", "owner does not match current environment authority");
+    const activeOpId = envNullableString(envRow, "active_operation_id");
+    const opRow = this.opRow(fence.opId);
+    if (!opRow) throw new EnvironmentStoreError("not_found", `environment operation ${fence.opId} not found`);
+    if (envString(opRow, "operation_token") !== fence.operationToken)
+      throw new EnvironmentStoreError("conflict", "stale operation token in environment fence");
+    if (envString(opRow, "env_id") !== fence.envId)
+      throw new EnvironmentStoreError("conflict", "operation belongs to a different environment");
+    if (activeOpId !== null && activeOpId !== fence.opId)
+      throw new EnvironmentStoreError("conflict", "operation does not match the active operation");
+    return { envRow, opRow };
+  }
+
+  claimEnvironmentCreate(input: EnvironmentCreateClaimInput): EnvironmentCreateClaimResult {
+    const environment = EnvironmentSchema.parse(input.environment);
+    const operation = EnvironmentOperationSchema.parse(input.operation);
+    const reference = RuntimeConsumerReferenceSchema.parse(input.consumerReference);
+    if (operation.kind !== "CREATE")
+      throw new EnvironmentStoreError("validation", "claimEnvironmentCreate requires a CREATE operation");
+    if (environment.state !== "CREATING")
+      throw new EnvironmentStoreError("validation", "claimEnvironmentCreate requires a CREATING environment");
+    if (operation.env_id !== environment.env_id)
+      throw new EnvironmentStoreError("validation", "operation env_id does not match environment");
+    if (operation.expected_generation !== environment.generation)
+      throw new EnvironmentStoreError("validation", "operation expected_generation does not match environment");
+    if (operation.expected_state_version !== environment.state_version)
+      throw new EnvironmentStoreError("validation", "operation expected_state_version does not match environment");
+    if (
+      reference.tenant !== environment.tenant ||
+      reference.revision_id !== environment.revision_id ||
+      reference.consumer_kind !== "environment" ||
+      reference.consumer_id !== environment.env_id
+    )
+      throw new EnvironmentStoreError(
+        "validation",
+        "consumer reference must be the environment's own (tenant, revision) membership",
+      );
+    if (typeof input.operationToken !== "string" || input.operationToken.length === 0)
+      throw new EnvironmentStoreError("validation", "operationToken is required");
+    return this.immediate(() => {
+      // N7: the RT003 revision must be visible READY in the environment tenant
+      // before any durable Environment/op/reference row exists.
+      const revisionRow = this.get(
+        `SELECT tenant, state FROM runtime_revisions WHERE revision_id = ?`,
+        environment.revision_id,
+      );
+      if (
+        !revisionRow ||
+        envString(revisionRow, "tenant") !== environment.tenant ||
+        envString(revisionRow, "state") !== "READY"
+      )
+        throw new EnvironmentStoreError("not_found", "revision is not visible READY in the environment tenant");
+      // Idempotency: same (env, key) + same immutable input replays; different
+      // input is a conflict and never a second operation (ENV001 idempotency).
+      const existingOpRow = this.get(
+        `SELECT * FROM environment_operations WHERE env_id = ? AND idempotency_key = ?`,
+        environment.env_id,
+        operation.idempotency_key,
+      );
+      if (existingOpRow) {
+        const existing = rowToEnvironmentOperation(existingOpRow);
+        if (existing.input_hash !== operation.input_hash)
+          throw new EnvironmentStoreError("conflict", "idempotency key is already bound to a different input hash");
+        return { kind: "replay", environment: this.envOf(this.envRow(environment.env_id)), operation: existing };
+      }
+      if (this.envRow(environment.env_id))
+        throw new EnvironmentStoreError("conflict", "environment already exists");
+      this.run(
+        `INSERT INTO environments (env_id, tenant, revision_id, workspace_contract_json, compute_json, network_json, state, generation, state_version, current_owner_id, current_checkpoint_id, next_checkpoint_revision, active_operation_id, deleted_at, purge_status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,NULL,NULL,?,NULL,NULL,'NONE',?,?)`,
+        environment.env_id,
+        environment.tenant,
+        environment.revision_id,
+        JSON.stringify(environment.workspace_contract),
+        JSON.stringify(environment.compute),
+        JSON.stringify(environment.network),
+        environment.state,
+        environment.generation,
+        environment.state_version,
+        environment.next_checkpoint_revision,
+        input.createdAt,
+        input.createdAt,
+      );
+      this.run(
+        `INSERT INTO environment_operations (op_id, operation_token, env_id, expected_generation, expected_state_version, kind, idempotency_key, input_hash, phase, pinned_owner_id, pinned_checkpoint_id, effect_ids_json, result_json, error, requires_verification, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,'ADMITTED',NULL,NULL,'[]',NULL,NULL,1,?,?)`,
+        operation.op_id,
+        input.operationToken,
+        operation.env_id,
+        operation.expected_generation,
+        operation.expected_state_version,
+        operation.kind,
+        operation.idempotency_key,
+        operation.input_hash,
+        input.createdAt,
+        input.createdAt,
+      );
+      // Same RT003 consumer-reference ledger; ENV002 never creates a parallel
+      // cross-concern table (K6) and never a Job row (MUST_NOT_FAKE_JOB).
+      this.run(
+        `INSERT INTO runtime_consumer_references (tenant, revision_id, consumer_kind, consumer_id, certainty, created_at) VALUES (?,?,'environment',?,'retained',?)`,
+        reference.tenant,
+        reference.revision_id,
+        reference.consumer_id,
+        input.createdAt,
+      );
+      return {
+        kind: "created",
+        environment: this.envOf(this.envRow(environment.env_id)),
+        operation: this.opOf(this.opRow(operation.op_id)),
+      };
+    });
+  }
+
+  getEnvironment(envId: string): Environment | undefined {
+    const row = this.envRow(envId);
+    return row ? rowToEnvironment(row) : undefined;
+  }
+
+  listEnvironments(tenant: string, limit: number): Environment[] {
+    if (!Number.isInteger(limit) || limit < 1)
+      throw new EnvironmentStoreError("validation", "listEnvironments limit must be a positive integer");
+    // Normal listing hides tombstoned environments (K4); deleted_at IS NULL.
+    return this.all(
+      `SELECT * FROM environments WHERE tenant = ? AND deleted_at IS NULL ORDER BY created_at ASC, env_id ASC LIMIT ?`,
+      tenant,
+      limit,
+    ).map(rowToEnvironment);
+  }
+
+  getEnvironmentOperation(opId: string): EnvironmentOperation | undefined {
+    const row = this.opRow(opId);
+    return row ? rowToEnvironmentOperation(row) : undefined;
+  }
+
+  claimEnvironmentOperation(input: {
+    environment: Environment;
+    operation: EnvironmentOperation;
+    operationToken: string;
+    admittedByEnv001: true;
+    createdAt: Timestamp;
+  }): EnvironmentOperation {
+    if (input.admittedByEnv001 !== true)
+      throw new EnvironmentStoreError("validation", "claimEnvironmentOperation requires an ENV001 admission verdict");
+    const environment = EnvironmentSchema.parse(input.environment);
+    const operation = EnvironmentOperationSchema.parse(input.operation);
+    if (operation.kind === "CREATE")
+      throw new EnvironmentStoreError("validation", "CREATE admission goes through claimEnvironmentCreate");
+    if (operation.env_id !== environment.env_id)
+      throw new EnvironmentStoreError("validation", "operation env_id does not match environment");
+    if (
+      operation.expected_generation !== environment.generation ||
+      operation.expected_state_version !== environment.state_version
+    )
+      throw new EnvironmentStoreError("validation", "operation expected (generation, state_version) does not match environment");
+    if (typeof input.operationToken !== "string" || input.operationToken.length === 0)
+      throw new EnvironmentStoreError("validation", "operationToken is required");
+    return this.immediate(() => {
+      const currentRow = this.envRow(environment.env_id);
+      if (!currentRow) throw new EnvironmentStoreError("not_found", `environment ${environment.env_id} not found`);
+      if (this.envIsTombstonedRow(currentRow))
+        throw new EnvironmentStoreError("tombstoned", "environment is tombstoned; all later use is denied");
+      const current = rowToEnvironment(currentRow);
+      // K2: the ENV001 verdict must still hold against the CURRENT durable row
+      // — a stale precomputed admission cannot commit (DC-K2).
+      if (
+        current.generation !== environment.generation ||
+        current.state_version !== environment.state_version ||
+        current.state !== environment.state
+      )
+        throw new EnvironmentStoreError("conflict", "durable environment drifted from the admitted tuple");
+      const activeOpId = current.active_operation_id ?? null;
+      if (activeOpId !== null)
+        throw new EnvironmentStoreError("conflict", `operation ${activeOpId} is already active (one at a time)`);
+      const liveExecution = this.get(
+        `SELECT status FROM environment_executions WHERE env_id = ? AND status IN ('ACCEPTED','STARTED') ORDER BY created_at DESC LIMIT 1`,
+        environment.env_id,
+      );
+      const verdict = admitEnvironmentOperation(
+        current,
+        operation.kind,
+        liveExecution ? { status: envString(liveExecution, "status") as EnvironmentExecution["status"] } : undefined,
+      );
+      if (!verdict.admitted)
+        throw new EnvironmentStoreError("conflict", `ENV001 admission rejected the current state: ${verdict.reason}`);
+      const existingOpRow = this.get(
+        `SELECT * FROM environment_operations WHERE env_id = ? AND idempotency_key = ?`,
+        environment.env_id,
+        operation.idempotency_key,
+      );
+      if (existingOpRow) {
+        const existing = rowToEnvironmentOperation(existingOpRow);
+        if (existing.input_hash !== operation.input_hash)
+          throw new EnvironmentStoreError("conflict", "idempotency key is already bound to a different input hash");
+        return existing;
+      }
+      this.run(
+        `INSERT INTO environment_operations (op_id, operation_token, env_id, expected_generation, expected_state_version, kind, idempotency_key, input_hash, phase, pinned_owner_id, pinned_checkpoint_id, effect_ids_json, result_json, error, requires_verification, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,'ADMITTED',NULL,NULL,'[]',NULL,NULL,1,?,?)`,
+        operation.op_id,
+        input.operationToken,
+        operation.env_id,
+        operation.expected_generation,
+        operation.expected_state_version,
+        operation.kind,
+        operation.idempotency_key,
+        operation.input_hash,
+        input.createdAt,
+        input.createdAt,
+      );
+      // The conditional UPDATE (not only the partial unique index) is the
+      // transaction race authority: exactly one claim per (env, active slot).
+      const changes = this.run(
+        `UPDATE environments SET active_operation_id = ?, state_version = state_version + 1, updated_at = ? WHERE env_id = ? AND generation = ? AND state_version = ? AND deleted_at IS NULL AND active_operation_id IS NULL`,
+        operation.op_id,
+        input.createdAt,
+        environment.env_id,
+        environment.generation,
+        environment.state_version,
+      );
+      if (changes !== 1)
+        throw new EnvironmentStoreError("conflict", "active-operation claim lost the race; zero mutation");
+      return this.opOf(this.opRow(operation.op_id));
+    });
+  }
+
+  recordEnvironmentAllocation(input: {
+    fence: EnvironmentFence;
+    allocationId: string;
+    effectId: string;
+    updatedAt: Timestamp;
+  }): EnvironmentOperation {
+    return this.immediate(() => {
+      const { opRow } = this.guardEnvironmentFence(input.fence, "allocation");
+      const operation = rowToEnvironmentOperation(opRow);
+      if (operation.phase !== "ADMITTED" && operation.phase !== "RUNNING")
+        throw new EnvironmentStoreError("conflict", "allocation can be recorded only on the active operation");
+      const allocationRow = this.get(`SELECT * FROM allocations WHERE allocation_id = ?`, input.allocationId);
+      if (!allocationRow)
+        throw new EnvironmentStoreError("not_found", `allocation ${input.allocationId} not found`);
+      if (
+        envString(allocationRow, "consumer_kind") !== "environment" ||
+        envString(allocationRow, "consumer_id") !== input.fence.envId ||
+        envNumber(allocationRow, "generation") !== input.fence.generation
+      )
+        throw new EnvironmentStoreError("conflict", "allocation consumer identity does not match the environment fence");
+      if (envString(allocationRow, "owner_id") !== input.fence.ownerId)
+        throw new EnvironmentStoreError("conflict", "allocation owner does not match the environment fence");
+      // Append the exact effect identity (set semantics, idempotent) — the
+      // Store never calls allocation code from inside a transaction.
+      const recorded = envJson(opRow, "effect_ids_json");
+      if (!Array.isArray(recorded)) throw new EnvironmentStoreError("validation", "effect_ids_json is not an array");
+      const effectIds = recorded.filter((entry): entry is string => typeof entry === "string");
+      if (!effectIds.includes(input.effectId)) effectIds.push(input.effectId);
+      this.run(
+        `UPDATE environment_operations SET effect_ids_json = ?, updated_at = ? WHERE op_id = ? AND operation_token = ? AND env_id = ? AND phase IN ('ADMITTED','RUNNING')`,
+        JSON.stringify(effectIds),
+        input.updatedAt,
+        input.fence.opId,
+        input.fence.operationToken,
+        input.fence.envId,
+      );
+      return this.opOf(this.opRow(input.fence.opId));
+    });
+  }
+
+  advanceEnvironmentOperation(input: {
+    fence: EnvironmentFence;
+    phase: "RUNNING" | "COMPLETED" | "FAILED";
+    result?: unknown;
+    error?: string | null;
+    updatedAt: Timestamp;
+  }): EnvironmentOperation {
+    return this.immediate(() => {
+      const { opRow } = this.guardEnvironmentFence(input.fence);
+      const current = rowToEnvironmentOperation(opRow);
+      const terminal = input.phase === "COMPLETED" || input.phase === "FAILED";
+      if (input.phase === "RUNNING" && current.phase !== "ADMITTED")
+        throw new EnvironmentStoreError("conflict", `cannot advance ${current.phase} to RUNNING`);
+      if (terminal && current.phase !== "ADMITTED" && current.phase !== "RUNNING")
+        throw new EnvironmentStoreError("conflict", `cannot advance ${current.phase} to ${input.phase}`);
+      const sets = ["phase = ?", "updated_at = ?"];
+      const params: Bind[] = [input.phase, input.updatedAt];
+      if (input.result !== undefined) {
+        sets.push("result_json = ?");
+        params.push(input.result == null ? null : JSON.stringify(input.result));
+      }
+      if (input.error !== undefined) {
+        sets.push("error = ?");
+        params.push(input.error);
+      }
+      if (terminal) sets.push("requires_verification = 0");
+      params.push(input.fence.opId, input.fence.operationToken, input.fence.envId, current.phase);
+      const changes = this.run(
+        `UPDATE environment_operations SET ${sets.join(", ")} WHERE op_id = ? AND operation_token = ? AND env_id = ? AND phase = ?`,
+        ...params,
+      );
+      if (changes !== 1)
+        throw new EnvironmentStoreError("conflict", "operation phase CAS mutated zero rows");
+      if (terminal) {
+        const envChanges = this.run(
+          `UPDATE environments SET active_operation_id = NULL, state_version = state_version + 1, updated_at = ? WHERE env_id = ? AND generation = ? AND state_version = ? AND active_operation_id = ?`,
+          input.updatedAt,
+          input.fence.envId,
+          input.fence.generation,
+          input.fence.stateVersion,
+          input.fence.opId,
+        );
+        if (envChanges !== 1)
+          throw new EnvironmentStoreError("conflict", "terminal operation lost the environment CAS; zero mutation");
+      }
+      return this.opOf(this.opRow(input.fence.opId));
+    });
+  }
+
+  commitEnvironmentReady(input: {
+    fence: EnvironmentFence;
+    facts: EnvironmentReadyFacts;
+    updatedAt: Timestamp;
+  }): Environment {
+    return this.immediate(() => {
+      const { envRow } = this.guardEnvironmentFence(input.fence);
+      const environment = rowToEnvironment(envRow);
+      const operationRow = this.opRow(input.fence.opId) as Row;
+      const operation = rowToEnvironmentOperation(operationRow);
+      if (operation.kind !== "CREATE")
+        throw new EnvironmentStoreError("conflict", "READY commit applies only to the CREATE operation");
+      if (operation.phase !== "ADMITTED" && operation.phase !== "RUNNING")
+        throw new EnvironmentStoreError("conflict", "READY commit requires the active CREATE operation");
+      if (environment.state !== "CREATING")
+        throw new EnvironmentStoreError("conflict", `READY commit requires CREATING, not ${environment.state}`);
+      // K5: positive-only facts are re-verified inside the transaction — a
+      // caller casting false/omitted through the exported type fails closed.
+      if (input.facts.rootMaterialized !== true || input.facts.enforcerReady !== true)
+        throw new EnvironmentStoreError("validation", "READY facts must positively include rootMaterialized and enforcerReady");
+      if (input.facts.revisionId !== environment.revision_id)
+        throw new EnvironmentStoreError("validation", "READY facts revision does not match the environment");
+      const owner = RuntimeOwnerSchema.parse(input.facts.owner);
+      if (owner.env_id !== environment.env_id || owner.generation !== environment.generation)
+        throw new EnvironmentStoreError("validation", "READY owner identity does not match the environment fence");
+      if (owner.ended_at != null)
+        throw new EnvironmentStoreError("validation", "an ended owner cannot become the live owner");
+      // Revision currentness (RT003): same tenant, READY, exact manifest digest.
+      const revisionRow = this.get(
+        `SELECT tenant, state, manifest_digest FROM runtime_revisions WHERE revision_id = ?`,
+        environment.revision_id,
+      );
+      if (!revisionRow)
+        throw new EnvironmentStoreError("not_found", "environment revision has no durable RT003 row");
+      if (envString(revisionRow, "tenant") !== environment.tenant || envString(revisionRow, "state") !== "READY")
+        throw new EnvironmentStoreError("conflict", "revision is not READY for this tenant");
+      if (input.facts.actualDigest !== envString(revisionRow, "manifest_digest"))
+        throw new EnvironmentStoreError("conflict", "actual digest differs from the RT003 revision manifest digest");
+      if (owner.actual_digest !== input.facts.actualDigest)
+        throw new EnvironmentStoreError("validation", "owner actual_digest differs from READY facts digest");
+      // Exact ALLOC001 identity: the live durable allocation must match the
+      // owner's allocation ref and owner id for this environment generation.
+      const allocationRow = this.get(
+        `SELECT * FROM allocations WHERE consumer_kind = 'environment' AND consumer_id = ? AND generation = ? AND state IN ('intent','live','releasing','ambiguous') ORDER BY created_at ASC, allocation_id ASC LIMIT 1`,
+        environment.env_id,
+        environment.generation,
+      );
+      if (!allocationRow)
+        throw new EnvironmentStoreError("conflict", "READY commit requires the durable environment allocation");
+      if (envString(allocationRow, "owner_id") !== owner.owner_id)
+        throw new EnvironmentStoreError("conflict", "READY owner does not match the durable allocation owner");
+      const allocationMismatch =
+        (owner.allocation.kind === "fixed_pool" &&
+          (envString(allocationRow, "resource_kind") !== "fixed_pool" ||
+            envString(allocationRow, "allocation_id") !== owner.allocation.allocation_id)) ||
+        (owner.allocation.kind === "lease" &&
+          (envString(allocationRow, "resource_kind") !== "lease" ||
+            envNullableString(allocationRow, "lease_id") !== owner.allocation.lease_id ||
+            envNumber(allocationRow, "lease_epoch") !== owner.allocation.epoch));
+      if (allocationMismatch)
+        throw new EnvironmentStoreError("conflict", "READY owner allocation ref differs from the durable allocation");
+      // K1: at most one live owner — guard plus the partial unique index.
+      const liveOwner = this.get(
+        `SELECT owner_id FROM environment_runtime_owners WHERE env_id = ? AND ended_at IS NULL`,
+        environment.env_id,
+      );
+      if (liveOwner)
+        throw new EnvironmentStoreError("conflict", "a live owner is already attached (at most one)");
+      this.run(
+        `INSERT INTO environment_runtime_owners (owner_id, env_id, generation, allocation_json, node_id, agent_incarnation_id, materialization_id, actual_digest, workspace_instance, capability_id, enforcer_id, ended_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL,?)`,
+        owner.owner_id,
+        owner.env_id,
+        owner.generation,
+        JSON.stringify(owner.allocation),
+        owner.node_id,
+        owner.agent_incarnation_id,
+        owner.materialization_id,
+        owner.actual_digest,
+        owner.workspace_instance,
+        owner.capability_id,
+        owner.enforcer_id ?? null,
+        input.updatedAt,
+      );
+      const envChanges = this.run(
+        `UPDATE environments SET state = 'READY', current_owner_id = ?, active_operation_id = NULL, state_version = state_version + 1, updated_at = ? WHERE env_id = ? AND generation = ? AND state_version = ? AND state = 'CREATING' AND active_operation_id = ? AND deleted_at IS NULL`,
+        owner.owner_id,
+        input.updatedAt,
+        environment.env_id,
+        environment.generation,
+        input.fence.stateVersion,
+        input.fence.opId,
+      );
+      if (envChanges !== 1)
+        throw new EnvironmentStoreError("conflict", "READY commit lost the environment CAS; zero mutation");
+      const opChanges = this.run(
+        `UPDATE environment_operations SET phase = 'COMPLETED', requires_verification = 0, updated_at = ? WHERE op_id = ? AND operation_token = ? AND env_id = ? AND phase IN ('ADMITTED','RUNNING')`,
+        input.updatedAt,
+        input.fence.opId,
+        input.fence.operationToken,
+        input.fence.envId,
+      );
+      if (opChanges !== 1)
+        throw new EnvironmentStoreError("conflict", "READY commit lost the operation CAS; zero mutation");
+      return this.envOf(this.envRow(environment.env_id));
+    });
+  }
+
+  admitEnvironmentExecution(input: {
+    fence: EnvironmentFence;
+    execution: EnvironmentExecution;
+    createdAt: Timestamp;
+  }): EnvironmentExecution {
+    const execution = EnvironmentExecutionSchema.parse(input.execution);
+    if (execution.status === "TERMINAL" || execution.status === "AMBIGUOUS")
+      throw new EnvironmentStoreError("validation", "admission requires a live ACCEPTED/STARTED execution");
+    return this.immediate(() => {
+      const { envRow } = this.guardEnvironmentFence(input.fence);
+      const environment = rowToEnvironment(envRow);
+      if (environment.state !== "READY")
+        throw new EnvironmentStoreError("conflict", `executions are admitted only from READY, not ${environment.state}`);
+      if (
+        execution.env_id !== input.fence.envId ||
+        execution.generation !== input.fence.generation ||
+        execution.owner_id !== input.fence.ownerId
+      )
+        throw new EnvironmentStoreError("validation", "execution identity does not match the environment fence");
+      if (execution.op_id !== input.fence.opId)
+        throw new EnvironmentStoreError("validation", "execution op_id does not match the fence operation");
+      const liveExecution = this.get(
+        `SELECT execution_id FROM environment_executions WHERE env_id = ? AND status IN ('ACCEPTED','STARTED')`,
+        input.fence.envId,
+      );
+      if (liveExecution)
+        throw new EnvironmentStoreError("conflict", "a live execution is already admitted (at most one)");
+      this.run(
+        `INSERT INTO environment_executions (execution_id, env_id, owner_id, generation, agent_incarnation_id, op_id, spec_json, status, gate_id, stdout_ref, stderr_ref, result_json, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL,?,?)`,
+        execution.execution_id,
+        execution.env_id,
+        execution.owner_id,
+        execution.generation,
+        execution.agent_incarnation_id,
+        execution.op_id,
+        JSON.stringify(execution.spec),
+        execution.status,
+        execution.gate_id ?? null,
+        execution.stdout_ref ?? null,
+        execution.stderr_ref ?? null,
+        input.createdAt,
+        input.createdAt,
+      );
+      return this.executionOf(this.executionRow(execution.execution_id));
+    });
+  }
+
+  recordEnvironmentExecutionOutcome(input: {
+    fence: EnvironmentFence;
+    executionId: string;
+    status: "TERMINAL" | "AMBIGUOUS";
+    stdoutRef?: string | null;
+    stderrRef?: string | null;
+    result?: unknown;
+    updatedAt: Timestamp;
+  }): EnvironmentExecution {
+    return this.immediate(() => {
+      const { envRow } = this.guardEnvironmentFence(input.fence);
+      const environment = rowToEnvironment(envRow);
+      if (environment.state !== "READY")
+        throw new EnvironmentStoreError(
+          "conflict",
+          `execution outcomes are recorded only on READY environments, not ${environment.state}`,
+        );
+      const row = this.executionRow(input.executionId);
+      if (!row)
+        throw new EnvironmentStoreError("not_found", `environment execution ${input.executionId} not found`);
+      const execution = rowToEnvironmentExecution(row);
+      if (execution.op_id !== input.fence.opId)
+        throw new EnvironmentStoreError("conflict", "execution belongs to a different operation than the fence");
+      if (
+        execution.env_id !== input.fence.envId ||
+        execution.generation !== input.fence.generation ||
+        execution.owner_id !== input.fence.ownerId
+      )
+        throw new EnvironmentStoreError("conflict", "execution identity does not match the environment fence");
+      if (execution.status === "TERMINAL" || execution.status === "AMBIGUOUS")
+        throw new EnvironmentStoreError("conflict", "execution outcome is already terminal");
+      // Update the execution record ONLY — never the allocation state (a
+      // command finishing never frees the Environment reservation).
+      const sets = ["status = ?", "updated_at = ?"];
+      const params: Bind[] = [input.status, input.updatedAt];
+      if (input.stdoutRef !== undefined) {
+        sets.push("stdout_ref = ?");
+        params.push(input.stdoutRef);
+      }
+      if (input.stderrRef !== undefined) {
+        sets.push("stderr_ref = ?");
+        params.push(input.stderrRef);
+      }
+      if (input.result !== undefined) {
+        sets.push("result_json = ?");
+        params.push(input.result == null ? null : JSON.stringify(input.result));
+      }
+      params.push(input.executionId, input.fence.envId, input.fence.generation, input.fence.ownerId);
+      const changes = this.run(
+        `UPDATE environment_executions SET ${sets.join(", ")} WHERE execution_id = ? AND env_id = ? AND generation = ? AND owner_id = ? AND status IN ('ACCEPTED','STARTED')`,
+        ...params,
+      );
+      if (changes !== 1)
+        throw new EnvironmentStoreError("conflict", "execution outcome CAS mutated zero rows");
+      return this.executionOf(this.executionRow(input.executionId));
+    });
+  }
+
+  finalizeEnvironmentDelete(input: {
+    fence: EnvironmentFence;
+    closure: { kind: "allocation_released"; allocationId: string } | { kind: "confirmed_absent" };
+    purgeStatus: "PENDING" | "DEFERRED";
+    deletedAt: Timestamp;
+  }): Environment {
+    if (input.purgeStatus !== "PENDING" && input.purgeStatus !== "DEFERRED")
+      throw new EnvironmentStoreError("validation", "purgeStatus must be PENDING or DEFERRED");
+    return this.immediate(() => {
+      const { envRow } = this.guardEnvironmentFence(input.fence);
+      const environment = rowToEnvironment(envRow);
+      const operationRow = this.opRow(input.fence.opId) as Row;
+      const operation = rowToEnvironmentOperation(operationRow);
+      if (operation.kind !== "DELETE")
+        throw new EnvironmentStoreError("conflict", "finalization requires the DELETE operation");
+      if (operation.phase !== "ADMITTED" && operation.phase !== "RUNNING")
+        throw new EnvironmentStoreError("conflict", "finalization requires the active DELETE operation");
+      if (environment.state !== "READY" && environment.state !== "RELEASED")
+        throw new EnvironmentStoreError(
+          "conflict",
+          `delete finalization requires READY or RELEASED, not ${environment.state}`,
+        );
+      // Ownership closure truth (ALLOC001): either the exact allocation row is
+      // RELEASED, or positively no allocation row exists for this generation.
+      // The Store validates the closure; it never orchestrates the release.
+      if (input.closure.kind === "allocation_released") {
+        const allocationRow = this.get(
+          `SELECT * FROM allocations WHERE allocation_id = ?`,
+          input.closure.allocationId,
+        );
+        if (
+          !allocationRow ||
+          envString(allocationRow, "consumer_kind") !== "environment" ||
+          envString(allocationRow, "consumer_id") !== environment.env_id ||
+          envNumber(allocationRow, "generation") !== environment.generation
+        )
+          throw new EnvironmentStoreError(
+            "conflict",
+            "ownership closure does not reference this environment's allocation",
+          );
+        if (envString(allocationRow, "state") !== "released")
+          throw new EnvironmentStoreError("conflict", "ownership closure requires an exactly RELEASED allocation");
+      } else {
+        const anyAllocation = this.get(
+          `SELECT allocation_id FROM allocations WHERE consumer_kind = 'environment' AND consumer_id = ? AND generation = ?`,
+          environment.env_id,
+          environment.generation,
+        );
+        if (anyAllocation)
+          throw new EnvironmentStoreError(
+            "conflict",
+            "confirmed_absent closure contradicts a durable allocation row",
+          );
+      }
+      const envChanges = this.run(
+        `UPDATE environments SET state = 'DELETED', deleted_at = ?, active_operation_id = NULL, state_version = state_version + 1, purge_status = ?, updated_at = ? WHERE env_id = ? AND generation = ? AND state_version = ? AND active_operation_id = ? AND deleted_at IS NULL AND state IN ('READY','RELEASED')`,
+        input.deletedAt,
+        input.purgeStatus,
+        input.deletedAt,
+        input.fence.envId,
+        input.fence.generation,
+        input.fence.stateVersion,
+        input.fence.opId,
+      );
+      if (envChanges !== 1)
+        throw new EnvironmentStoreError("conflict", "delete tombstone lost the environment CAS; zero mutation");
+      this.run(
+        `UPDATE environment_runtime_owners SET ended_at = ? WHERE env_id = ? AND ended_at IS NULL`,
+        input.deletedAt,
+        input.fence.envId,
+      );
+      // K6: remove ONLY this environment's exact RT003 consumer-reference row;
+      // a revision referenced by another consumer is never touched.
+      this.run(
+        `DELETE FROM runtime_consumer_references WHERE tenant = ? AND revision_id = ? AND consumer_kind = 'environment' AND consumer_id = ?`,
+        environment.tenant,
+        environment.revision_id,
+        environment.env_id,
+      );
+      this.run(
+        `UPDATE environment_operations SET phase = 'COMPLETED', requires_verification = 0, updated_at = ? WHERE op_id = ? AND operation_token = ? AND env_id = ? AND phase IN ('ADMITTED','RUNNING')`,
+        input.deletedAt,
+        input.fence.opId,
+        input.fence.operationToken,
+        input.fence.envId,
+      );
+      return this.envOf(this.envRow(input.fence.envId));
+    });
+  }
+
+  listEnvironmentHistory(
+    envId: string,
+    limit: number,
+  ): { operations: EnvironmentOperation[]; executions: EnvironmentExecution[] } {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+      throw new EnvironmentStoreError("validation", "history limit must be an integer in 1..100");
+    if (!this.envRow(envId)) return { operations: [], executions: [] };
+    return {
+      operations: this.all(
+        `SELECT * FROM environment_operations WHERE env_id = ? ORDER BY created_at DESC, op_id DESC LIMIT ?`,
+        envId,
+        limit,
+      ).map(rowToEnvironmentOperation),
+      executions: this.all(
+        `SELECT * FROM environment_executions WHERE env_id = ? ORDER BY created_at DESC, execution_id DESC LIMIT ?`,
+        envId,
+        limit,
+      ).map(rowToEnvironmentExecution),
+    };
+  }
+
+  listNonTerminalEnvironmentOperations(tenant?: string): EnvironmentOperation[] {
+    // Read-only reconstruction projection: non-terminal operations (which
+    // durably carry requires_verification = 1) are reported for verification;
+    // listing mutates nothing and replays no effect.
+    if (tenant === undefined) {
+      return this.all(
+        `SELECT * FROM environment_operations WHERE phase IN ('ADMITTED','RUNNING') ORDER BY created_at ASC, op_id ASC`,
+      ).map(rowToEnvironmentOperation);
+    }
+    return this.all(
+      `SELECT o.* FROM environment_operations o JOIN environments e ON e.env_id = o.env_id WHERE e.tenant = ? AND o.phase IN ('ADMITTED','RUNNING') ORDER BY o.created_at ASC, o.op_id ASC`,
+      tenant,
+    ).map(rowToEnvironmentOperation);
   }
 }

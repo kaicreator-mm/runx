@@ -213,6 +213,97 @@ CREATE TABLE IF NOT EXISTS runtime_consumer_references (
   CHECK (certainty IN ('retained','uncertain'))
 );
 
+-- ENV002: durable Environment authority.
+CREATE TABLE IF NOT EXISTS environments (
+  env_id                     TEXT PRIMARY KEY,
+  tenant                     TEXT NOT NULL,
+  revision_id                TEXT NOT NULL,
+  workspace_contract_json    TEXT NOT NULL,
+  compute_json               TEXT NOT NULL,
+  network_json               TEXT NOT NULL,
+  state                      TEXT NOT NULL,
+  generation                 INTEGER NOT NULL,
+  state_version              INTEGER NOT NULL,
+  current_owner_id           TEXT,
+  current_checkpoint_id      TEXT,
+  next_checkpoint_revision   INTEGER NOT NULL DEFAULT 1,
+  active_operation_id        TEXT,
+  deleted_at                 TEXT,
+  purge_status               TEXT NOT NULL DEFAULT 'NONE',
+  created_at                 TEXT NOT NULL,
+  updated_at                 TEXT NOT NULL,
+  CHECK (generation >= 1),
+  CHECK (state_version >= 0),
+  CHECK (next_checkpoint_revision >= 1),
+  CHECK (state IN ('CREATING','READY','SAVING','RELEASING','RESUMING','DELETING','RELEASED','DELETED')),
+  CHECK (purge_status IN ('NONE','PENDING','DEFERRED'))
+);
+
+CREATE TABLE IF NOT EXISTS environment_runtime_owners (
+  owner_id              TEXT PRIMARY KEY,
+  env_id                TEXT NOT NULL,
+  generation            INTEGER NOT NULL,
+  allocation_json       TEXT NOT NULL,
+  node_id               TEXT NOT NULL,
+  agent_incarnation_id  TEXT NOT NULL,
+  materialization_id    TEXT NOT NULL,
+  actual_digest         TEXT NOT NULL,
+  workspace_instance    TEXT NOT NULL,
+  capability_id         TEXT NOT NULL,
+  enforcer_id           TEXT,
+  ended_at              TEXT,
+  created_at            TEXT NOT NULL,
+  FOREIGN KEY (env_id) REFERENCES environments(env_id),
+  CHECK (generation >= 1)
+);
+
+CREATE TABLE IF NOT EXISTS environment_operations (
+  op_id                  TEXT PRIMARY KEY,
+  operation_token        TEXT NOT NULL UNIQUE,
+  env_id                 TEXT NOT NULL,
+  expected_generation    INTEGER NOT NULL,
+  expected_state_version INTEGER NOT NULL,
+  kind                   TEXT NOT NULL,
+  idempotency_key        TEXT NOT NULL,
+  input_hash             TEXT NOT NULL,
+  phase                  TEXT NOT NULL,
+  pinned_owner_id        TEXT,
+  pinned_checkpoint_id   TEXT,
+  effect_ids_json        TEXT NOT NULL DEFAULT '[]',
+  result_json            TEXT,
+  error                  TEXT,
+  requires_verification  INTEGER NOT NULL DEFAULT 0,
+  created_at             TEXT NOT NULL,
+  updated_at             TEXT NOT NULL,
+  FOREIGN KEY (env_id) REFERENCES environments(env_id),
+  UNIQUE (env_id, idempotency_key),
+  CHECK (expected_generation >= 1),
+  CHECK (expected_state_version >= 0),
+  CHECK (kind IN ('CREATE','EXECUTE','SAVE','RELEASE','RESUME','DELETE')),
+  CHECK (phase IN ('ADMITTED','RUNNING','COMPLETED','FAILED')),
+  CHECK (requires_verification IN (0,1))
+);
+
+CREATE TABLE IF NOT EXISTS environment_executions (
+  execution_id         TEXT PRIMARY KEY,
+  env_id               TEXT NOT NULL,
+  owner_id             TEXT NOT NULL,
+  generation           INTEGER NOT NULL,
+  agent_incarnation_id TEXT NOT NULL,
+  op_id                TEXT NOT NULL,
+  spec_json             TEXT NOT NULL,
+  status                TEXT NOT NULL,
+  gate_id               TEXT,
+  stdout_ref            TEXT,
+  stderr_ref            TEXT,
+  result_json           TEXT,
+  created_at            TEXT NOT NULL,
+  updated_at            TEXT NOT NULL,
+  FOREIGN KEY (env_id) REFERENCES environments(env_id),
+  CHECK (generation >= 1),
+  CHECK (status IN ('ACCEPTED','STARTED','TERMINAL','AMBIGUOUS'))
+);
+
 -- Woodpecker agent-lease extras (§14, §21 M7): lease = woodpecker AGENT, not
 -- a workflow. Links the lease to its pool launcher job / node and keeps the
 -- bootstrap spec (per-lease agent token — task-scoped credential, §16.3/P9).
@@ -320,6 +411,19 @@ CREATE INDEX IF NOT EXISTS idx_runtime_revision_tenant_created
   ON runtime_revisions(tenant, created_at, revision_id);
 CREATE INDEX IF NOT EXISTS idx_runtime_consumer_revision
   ON runtime_consumer_references(tenant, revision_id);
+-- ENV002: database authority for one live owner / one active operation / one
+-- live execution per Environment (a second live row fails closed even for
+-- writers bypassing the Store transaction guards).
+CREATE UNIQUE INDEX IF NOT EXISTS idx_environment_live_owner
+  ON environment_runtime_owners(env_id) WHERE ended_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_environment_active_op
+  ON environment_operations(env_id) WHERE phase IN ('ADMITTED','RUNNING');
+CREATE UNIQUE INDEX IF NOT EXISTS idx_environment_live_execution
+  ON environment_executions(env_id) WHERE status IN ('ACCEPTED','STARTED');
+CREATE INDEX IF NOT EXISTS idx_environment_tenant_state ON environments(tenant, state);
+CREATE INDEX IF NOT EXISTS idx_environment_revision ON environments(revision_id);
+CREATE INDEX IF NOT EXISTS idx_environment_op_history ON environment_operations(env_id, created_at, op_id);
+CREATE INDEX IF NOT EXISTS idx_environment_exec_history ON environment_executions(env_id, created_at, execution_id);
 CREATE INDEX IF NOT EXISTS idx_breakglass_target ON breakglass_ssh(deployment, provider, lease_id, instance_id);
 CREATE INDEX IF NOT EXISTS idx_breakglass_state ON breakglass_ssh(state);
 -- D001 review P1-06: at most ONE nonterminal (live) break-glass operation per
@@ -352,6 +456,10 @@ export const TABLES = [
   "runtime_build_operations",
   "runtime_revisions",
   "runtime_consumer_references",
+  "environments",
+  "environment_runtime_owners",
+  "environment_operations",
+  "environment_executions",
   "woodpecker_leases",
   "node_image_revisions",
   "node_image_registry_state",
