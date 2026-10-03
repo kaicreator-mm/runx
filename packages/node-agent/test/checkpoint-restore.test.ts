@@ -290,15 +290,45 @@ describe("CHK003 portable boundary matrix", () => {
   });
 
   it("CHK003-N8 quota overflow uses the minimum runtime policy worker authority", async () => {
-    const h = await harness();
+    const runtime = await harness();
     try {
-      const outcome = await createCheckpointRestorer(h.deps).restore({
-        ...h.input,
+      const outcome = await createCheckpointRestorer(runtime.deps).restore({
+        ...runtime.input,
         runtimeLimits: { ...LIMITS, max_entries: 1 },
       });
       expect(outcome.status).toBe("QUOTA_EXCEEDED");
     } finally {
-      await dispose(h.parent);
+      await dispose(runtime.parent);
+    }
+
+    for (const authority of ["policy", "worker"] as const) {
+      const h = await harness();
+      try {
+        const restorer = createCheckpointRestorer({
+          ...h.deps,
+          limits: {
+            ...h.deps.limits,
+            [authority]: { ...LIMITS, max_entries: 1 },
+          },
+        });
+        const outcome = await restorer.restore(h.input);
+        expect(outcome.status).toBe("QUOTA_EXCEEDED");
+      } finally {
+        await dispose(h.parent);
+      }
+    }
+
+    const missing = await harness();
+    try {
+      expect(() => createCheckpointRestorer({ ...missing.deps, limits: { policy: LIMITS } } as never)).toThrow();
+      expect(() =>
+        createCheckpointRestorer({
+          ...missing.deps,
+          limits: { policy: LIMITS, worker: { ...LIMITS, max_entries: 0 } },
+        }),
+      ).toThrow();
+    } finally {
+      await dispose(missing.parent);
     }
   });
 
@@ -349,6 +379,17 @@ describe("CHK003 portable boundary matrix", () => {
           { compatible: true, descriptor: h.f.descriptor as never },
         ),
       ).rejects.toThrow(/proof/);
+    } finally {
+      await dispose(h.parent);
+    }
+  });
+
+  it("CHK003-DC-K3-ESCAPE-ROOT rejects a noncanonical escaping target before mutation", async () => {
+    const h = await harness();
+    try {
+      const escaping = `${h.parent}${path.sep}..${path.sep}escape`;
+      await expect(createCheckpointRestorer(h.deps).restore({ ...h.input, targetRoot: escaping })).rejects.toThrow(/canonical/);
+      await expect(readFile(path.normalize(escaping))).rejects.toMatchObject({ code: "ENOENT" });
     } finally {
       await dispose(h.parent);
     }
@@ -409,11 +450,83 @@ describe("CHK003 portable boundary matrix", () => {
     }
   });
 
-  it("CHK003-DC-NO-READY and NO-COPY-FALLBACK are rejected as unknown constructor effects", async () => {
+  it("CHK003-DC-NO-READY / CHK003-DC-NO-COPY-FALLBACK reject unknown constructor effects", async () => {
     const h = await harness();
     try {
       expect(() => createCheckpointRestorer({ ...h.deps, setReady: () => undefined } as never)).toThrow(/unsupported key/);
       expect(() => createCheckpointRestorer({ ...h.deps, copyFallback: true } as never)).toThrow(/unsupported key/);
+    } finally {
+      await dispose(h.parent);
+    }
+  });
+
+  it("CHK003-DC-NO-MUTABLE-RUNTIME rejects runtime override before lookup or fetch", async () => {
+    const h = await harness();
+    let lookups = 0;
+    let fetches = 0;
+    try {
+      const restorer = createCheckpointRestorer({
+        ...h.deps,
+        resolveRuntimeRevision: async (id) => {
+          lookups += 1;
+          return h.deps.resolveRuntimeRevision(id);
+        },
+        storage: {
+          head: async (key) => h.deps.storage.head(key),
+          getBytes: async (key) => {
+            fetches += 1;
+            return h.deps.storage.getBytes(key);
+          },
+        },
+      });
+      await expect(restorer.restore({ ...h.input, runtime_image_override: "example:mutable" } as never)).rejects.toThrow(/unsupported key/);
+      expect(lookups).toBe(0);
+      expect(fetches).toBe(0);
+    } finally {
+      await dispose(h.parent);
+    }
+  });
+
+  it("CHK003-DC-NO-SYMLINK-FOLLOW rejects a follow-symlink capability at construction", async () => {
+    const h = await harness();
+    try {
+      expect(() => createCheckpointRestorer({ ...h.deps, follow_symlinks: true } as never)).toThrow(/unsupported key/);
+    } finally {
+      await dispose(h.parent);
+    }
+  });
+
+  it("CHK003-DC-NO-WIRE-INFERENCE rejects generic job-shaped input without invoking restore dependencies", async () => {
+    const h = await harness();
+    let lookups = 0;
+    let fetches = 0;
+    try {
+      const restorer = createCheckpointRestorer({
+        ...h.deps,
+        resolveRuntimeRevision: async (id) => {
+          lookups += 1;
+          return h.deps.resolveRuntimeRevision(id);
+        },
+        storage: {
+          head: async (key) => {
+            fetches += 1;
+            return h.deps.storage.head(key);
+          },
+          getBytes: async (key) => {
+            fetches += 1;
+            return h.deps.storage.getBytes(key);
+          },
+        },
+      });
+      await expect(
+        restorer.restore({
+          ...h.input,
+          source_ref: "job-source",
+          runtime: { image: "example:mutable" },
+        } as never),
+      ).rejects.toThrow(/unsupported key/);
+      expect(lookups).toBe(0);
+      expect(fetches).toBe(0);
     } finally {
       await dispose(h.parent);
     }
@@ -428,6 +541,31 @@ describe("CHK003 portable boundary matrix", () => {
         resolveRuntimeRevision: async () => undefined,
         storage: {
           head: h.deps.storage.head,
+          getBytes: async (key) => {
+            fetches += 1;
+            return h.deps.storage.getBytes(key);
+          },
+        },
+      }).restore(h.input);
+      expect(outcome.status).toBe("CHECKPOINT_INCOMPATIBLE");
+      expect(fetches).toBe(0);
+    } finally {
+      await dispose(h.parent);
+    }
+  });
+
+  it("CHK003-BIND-RT003-PROJECTION mismatched immutable projection returns CHECKPOINT_INCOMPATIBLE before fetch", async () => {
+    const h = await harness();
+    let fetches = 0;
+    try {
+      const outcome = await createCheckpointRestorer({
+        ...h.deps,
+        resolveRuntimeRevision: async () => ({ ...h.f.revision, platform: "linux/arm64" }) as never,
+        storage: {
+          head: async (key) => {
+            fetches += 1;
+            return h.deps.storage.head(key);
+          },
           getBytes: async (key) => {
             fetches += 1;
             return h.deps.storage.getBytes(key);
