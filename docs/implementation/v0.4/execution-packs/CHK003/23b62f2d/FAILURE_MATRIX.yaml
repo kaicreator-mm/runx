@@ -1,0 +1,160 @@
+# BOUND — see banner in EXECUTION_CONTRACT.md; draft wording below is superseded.
+schema: ai-dev/failure-matrix-v4
+task_id: CHK003
+
+invariants:
+  failure_before_install_commit:
+    target_root: unchanged
+    staging: removed_or_idempotently_removable
+    checkpoint_backing: untouched
+    outside_root: untouched
+    ready_transition_calls: 0
+    historical_fallback_calls: 0
+    checkpoint_put_calls: 0
+    checkpoint_delete_calls: 0
+  pre_inventory_gate_failure:
+    extraction_calls: 0
+    extracted_member_writes: 0
+    install_calls: 0
+  rt003_and_store:
+    control_plane_store_writes: 0
+    schema_or_ddl_changes: 0
+    rule: RT003 is a read-only immutable-identity lookup/projection dependency for CHK003
+
+failures:
+  - id: CHK003-MISSING
+    trigger: pinned archive or manifest backing absent
+    outcome: CHECKPOINT_MISSING
+    frozen_test: CHK003-N1
+    extraction_permitted: false
+  - id: CHK003-CORRUPT-BYTES
+    trigger: archive or manifest observed size/hash differs from CheckpointDescriptor
+    outcome: CHECKPOINT_CORRUPT
+    frozen_test: CHK003-N2
+    extraction_permitted: false
+  - id: CHK003-WRONG-MEMBERSHIP
+    trigger: checkpoint/current identity tenant or Environment mismatch
+    outcome: CHECKPOINT_WRONG_MEMBERSHIP
+    frozen_test: CHK003-N3
+    fetch_required_before_rejection: false
+    extraction_permitted: false
+  - id: CHK003-INCOMPATIBLE
+    trigger: workspace version RT003 revision platform or manifest identity mismatch
+    outcome: CHECKPOINT_INCOMPATIBLE
+    frozen_test: CHK003-N4
+    fetch_required_before_rejection: false
+    extraction_permitted: false
+  - id: CHK003-RT003-NOT-VISIBLE
+    trigger: bound RuntimeRevisionService.getRevision returns absent or foreign-tenant revision
+    outcome: CHECKPOINT_INCOMPATIBLE
+    frozen_test: CHK003-N4
+    fetch_required_before_rejection: false
+    extraction_permitted: false
+  - id: CHK003-UNSAFE-PATH
+    trigger: absolute traversal noncanonical duplicate or link-ancestor archive member
+    outcome: UNSAFE_MEMBER
+    frozen_tests: [CHK003-N5, CHK003-N6]
+    extraction_permitted: false
+    required_proof: complete archive inventory validates before first extracted-tree write
+  - id: CHK003-UNSAFE-KIND
+    trigger: fifo socket device hardlink or any kind outside directory regular file symlink
+    outcome: UNSAFE_MEMBER
+    frozen_test: CHK003-N7
+    extraction_permitted: false
+    evidence: sanitized relative member only
+  - id: CHK003-QUOTA
+    trigger: entry file or total bound exceeds componentwise minimum of runtime policy worker limits
+    outcome: QUOTA_EXCEEDED
+    frozen_test: CHK003-N8
+    effective_limit: min(runtime_limit, policy_limit, worker_limit)
+    missing_required_limit_source: fail_closed
+    extraction_permitted: false
+  - id: CHK003-EXTRACT-MISMATCH
+    trigger: extracted staged tree fails exact manifest re-verification
+    outcome: CHECKPOINT_CORRUPT
+    kernel: CHK003-K2
+    install_permitted: false
+  - id: CHK003-STAGING-INTERRUPTED
+    trigger: filesystem or extraction operation fails before atomic install commit
+    outcome: STAGING_INTERRUPTED
+    frozen_test: CHK003-F1
+    required_proof: [target_unchanged, outside_sentinel_unchanged, checkpoint_untouched, staging_removed]
+  - id: CHK003-INSTALL-CROSS-FS
+    trigger: staging and target device identities differ
+    outcome: STAGING_INTERRUPTED
+    frozen_test: CHK003-F1
+    copy_fallback_permitted: false
+    required_proof: [target_unchanged, copy_calls_zero, staging_cleanup_converges]
+  - id: CHK003-INSTALL-RENAME-FAILED
+    trigger: same-filesystem atomic rename fails before commit
+    outcome: STAGING_INTERRUPTED
+    frozen_test: CHK003-F1
+    required_proof: [target_unchanged, staging_cleanup_converges]
+  - id: CHK003-CLEANUP-RETRY
+    trigger: cleanup invoked repeatedly after interrupted staging
+    outcome: STAGING_INTERRUPTED
+    frozen_test: CHK003-F2
+    requirement: cleanup is idempotent and target/checkpoint remain unchanged
+
+boundary_rejections:
+  - id: CHK003-BOUNDARY-RAW-INVENTORY
+    trigger: exported extractor invoked without opaque validated-inventory proof
+    route: reject_before_effect
+    kernel: CHK003-K1
+  - id: CHK003-BOUNDARY-UNVERIFIED-STAGING
+    trigger: installer invoked without exact staged-validation proof
+    route: reject_before_effect
+    kernel: CHK003-K2
+  - id: CHK003-BOUNDARY-MUTATING-PORT
+    trigger: constructor receives put/delete checkpoint capability READY callback or historical fallback selector
+    route: strict_constructor_reject
+    kernel: CHK003-K4
+  - id: CHK003-BOUNDARY-UNKNOWN-OUTCOME
+    trigger: result construction uses unknown discriminator or evidence containing credential/signed URL/storage internals
+    route: reject_or_sanitize
+    kernel: CHK003-K5
+  - id: CHK003-BOUNDARY-WIRE-INFERENCE
+    trigger: ordinary JobAssignment has runtime/source fields but no typed CHK003 command
+    route: no_restore_invocation
+    must_not: generic_job_wire_shape_inference
+
+operational_blockers:
+  - id: CHK003-BLOCK-STORAGE
+    trigger: required validation storage backing unavailable
+    dispatch_result: BLOCKED
+    rule: tuple absence is never a durability PASS
+  - id: CHK003-BLOCK-LINUX
+    trigger: required WSL Ubuntu ext4 tuple unavailable or RUNX_CHK003_REAL_LINUX gate not enabled
+    dispatch_result: BLOCKED
+    rule: Windows/mock evidence cannot substitute for symlink/mode/FIFO/special-member oracles
+  - id: CHK003-BLOCK-SAME-FS
+    trigger: staging and target cannot be proven on one filesystem
+    dispatch_result: BLOCKED
+  - id: CHK003-BLOCK-RT003
+    trigger: exact merged RT003 lookup/projection or immutable revision identity is unavailable/drifted
+    dispatch_result: EXECUTION_PACK_INVALID
+  - id: CHK003-BLOCK-S3-TYPED-CALLER
+    trigger: current S3 slot has no explicit typed CHK003 restore command/registry entry
+    dispatch_result: EXECUTION_PACK_INVALID
+    rule: never infer restore intent from JobAssignment wire shape
+  - id: CHK003-BLOCK-S3
+    trigger: live S3 holder/registry cannot be bound without overlap
+    dispatch_result: EXECUTION_PACK_INVALID
+  - id: CHK003-BLOCK-LIMITS
+    trigger: runtime policy or worker restore-limit authority is missing/ambiguous
+    dispatch_result: EXECUTION_PACK_INVALID
+  - id: CHK003-BLOCK-DEPENDENCY
+    trigger: safe implementation requires package/lockfile edit or new archive dependency
+    dispatch_result: TASK_PACK_DEFECT
+
+never_recover_by:
+  - selecting an older checkpoint
+  - repairing or rewriting corrupt checkpoint backing
+  - weakening quota or ignoring a limit source
+  - extracting before complete member validation
+  - following symlinks during validation extraction or reverification
+  - cross-filesystem copy fallback
+  - setting Environment READY
+  - editing RT003 Store schema or transactions
+  - inferring CHK003 invocation from generic Job wire shape
+  - using Docker or registry evidence as a substitute for the required Linux restore tuple
