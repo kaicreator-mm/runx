@@ -1,0 +1,143 @@
+# DRAFT-ONLY HEADER — analysis dispatch v0.4-ENV003-P1.
+# This prep branch is advisory analyst output, not implementation authority.
+# Controller must bind ENV002 merge identity/live integration SHA/tree, replace
+# every <BIND_AT_ENV002_MERGE> token, drift-scan/re-review, then dispatch Builder.
+schema: ai-dev/execution-pack-v4
+pack_id: v0.4-ENV003-DRAFT-P1
+task_id: ENV003
+repository: kaicreator-mm/runx
+version: v0.4.0
+parent_issue: "#123"
+readiness: WAITING_DEPENDENCY
+pack_state_at_generation: PACK_DRAFT
+analysis_dispatch: v0.4-ENV003-P1
+
+analysis_base_ref: version/v0.4.0
+analysis_base_sha: 23b62f2db216286a2d49c68a1c6ab8e5da50d4ee
+analysis_base_tree: f4abc27603ddcd53be87fa390b9b7fc1bf87cb69
+base_sha: "<BIND_AT_ENV002_MERGE>"
+base_tree: "<BIND_AT_ENV002_MERGE>"
+integration_target: version/v0.4.0
+prep_branch: prep/v0.4-ENV003
+builder_branch: "<BIND_AT_ENV002_MERGE>"
+branch_start_rule: >-
+  No Builder branch is authorized by this draft. After ENV002 merges, the Controller binds the
+  landed ENV002 completion identity and current integration SHA/tree, replaces all placeholders,
+  rechecks material-path drift and S2/S3 slots, then creates/authorizes the ENV003 task branch.
+
+task_pack_ref: b418ca97edda627557426fefdc7db75162f69424:docs/implementation/v0.4/task-packs/WAVE1-R1.md#env003--runtime-ownership--fencing
+frozen_authority:
+  task_pack_blob: 75326dcf0122d5b562929100955a2c6c5771b6af
+  env002_bound_pack: 60119155b207f91a238a7da3dadaf85027def81b:docs/implementation/v0.4/execution-packs/ENV002/23b62f2d/
+  pinned_standard_revision: 88aa35a6ac6ceec859c7c1d9114828873842c0c5
+
+dependency_completion:
+  NET001: "<VERIFY_AT_BINDING>"
+  ENV002: "<BIND_AT_ENV002_MERGE>"
+  transitive: "ENV001/CHK001/RT001/RT003/ALLOC001 completion identities must be re-read from live authority at binding"
+
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+risk: high
+review: required_fresh_independent_exact_sha
+l3_required: true
+generated_by: chatgpt-web:runx-analyst
+generated_at: "2026-10-03"
+
+binding_required:
+  - replace base_sha/base_tree with current landed integration identity after ENV002 merge
+  - bind exact ENV002 service/store method/type names and transaction boundaries
+  - bind exact ENV002 completion SHA and verify NET001 completion ancestry/currentness
+  - drift-scan every material_path from analysis_base to bound base
+  - recheck all local insertion anchors/signatures
+  - confirm S2/S3 slot ownership and transport split
+  - resolve Controller open questions in IMPLEMENTATION_MAP.md
+  - remove every literal <BIND_AT_ENV002_MERGE> token before Builder READY
+
+provisional_allowed_write_set:
+  - { path: packages/contracts/src/environment-command.ts, transport: web, mutation: new_file }
+  - { path: packages/contracts/src/index.ts, transport: local, mutation: line_local_additive_zero_deleted_lines }
+  - { path: packages/control-plane/src/environment-agent-registry.ts, transport: web, mutation: new_file }
+  - { path: packages/control-plane/src/agent-gateway.ts, transport: local, mutation: line_local_additive_zero_deleted_lines }
+  - { path: packages/control-plane/src/server.ts, transport: local, mutation: line_local_additive_zero_deleted_lines }
+  - { path: packages/control-plane/src/index.ts, transport: local, mutation: line_local_additive_zero_deleted_lines_optional }
+  - { path: packages/control-plane/test/environment-agent-registry*.test.ts, transport: web, mutation: new_file }
+  - { path: packages/node-agent/src/environment-runner.ts, transport: web, mutation: new_file }
+  - { path: packages/node-agent/src/main.ts, transport: local, mutation: line_local_additive_zero_deleted_lines }
+  - { path: packages/node-agent/src/index.ts, transport: local, mutation: line_local_additive_zero_deleted_lines_optional }
+  - { path: packages/node-agent/src/runner.ts, transport: local, mutation: optional_registration_only_zero_deleted_lines }
+  - { path: packages/node-agent/test/environment-runner*.test.ts, transport: web, mutation: new_file }
+  - { path: docs/implementation/v0.4/l3/ENV003_runtime-ownership-fencing.md, transport: web, mutation: new_file }
+  - { path: verify/v0.4-env003/**, transport: local_validator, mutation: evidence_only }
+
+forbidden_scope:
+  - Save/Restore codec or publication
+  - Release/Resume orchestration
+  - allocator internals or allocation release at command terminal
+  - generic Job terminal/runner semantic changes
+  - scheduler/policy compiler changes
+  - public API/UI
+  - persistent schema beyond bound ENV002 helpers
+  - process reattachment
+  - automatic replay of side-effect commands
+  - RES001/RES002/WIR001 future composition
+
+read_only_material_paths:
+  - packages/contracts/src/environment.ts
+  - packages/node-agent/src/oci-gated-runtime.ts
+  - packages/node-agent/src/runtime.ts
+  - packages/node-agent/src/agent.ts
+  - packages/control-plane/src/allocation.ts
+  - packages/control-plane/src/store/schema.ts
+  - packages/control-plane/src/store/sqlite.ts
+
+material_paths:
+  - packages/contracts/src/environment.ts
+  - packages/contracts/src/index.ts
+  - packages/control-plane/src/agent-gateway.ts
+  - packages/control-plane/src/server.ts
+  - packages/control-plane/src/index.ts
+  - packages/control-plane/src/store/schema.ts
+  - packages/control-plane/src/store/sqlite.ts
+  - packages/node-agent/src/runner.ts
+  - packages/node-agent/src/main.ts
+  - packages/node-agent/src/index.ts
+  - packages/node-agent/src/oci-gated-runtime.ts
+  - packages/node-agent/src/agent.ts
+  - docs/implementation/v0.4/task-packs/WAVE1-R1.md
+  - docs/implementation/v0.4/DISPATCH-PROTOCOL-v0.4.md
+
+transport_split:
+  web_builder: chatgpt-web:runx-builder
+  local_builder: "<BIND_AT_ENV002_MERGE>"
+  local_validator: other:local-validator-01
+  rule: >-
+    Web creates new files only. Existing shared-file edits listed as local are mechanical
+    line-local additions at exact anchors and zero deleted lines unless Controller explicitly rebinds.
+
+real_environment_profile:
+  wsl_root: { required: true, gate: RUNX_ENV003_WSL_ROOT=1 }
+  docker: { required: true, gate: RUNX_ENV003_DOCKER=1 }
+  nft: { required: true, gate: RUNX_ENV003_NFT=1 }
+  holder_image: { required: true, gate: ECF_GATED_OCI_HOLDER_IMAGE, identity: repository_at_sha256 }
+  fixture_rule: each describe owns private workspace/container/network identities and tears them down
+  network_rule: nested daemons/fixtures never use host networking; never restart shared services
+  cloud_claim: NOT_REQUIRED_AND_NOT_AUTHORIZED
+
+core_artifacts:
+  - MANIFEST.yaml
+  - EXECUTION_CONTRACT.md
+  - TEST_MATRIX.yaml
+  - FAILURE_MATRIX.yaml
+  - IMPLEMENTATION_MAP.md
+  - REVIEW_CHECKLIST.md
+optional_artifacts:
+  - LOCAL_AGENT_PROMPT.md
+retention: durable
+package_excluded: true
+
+validation_profile:
+  web_builder_claims_local_gates: false
+  real_tuple_oracle: ENV003-P5
+  real_tuple_validator: separate exact-SHA local/platform validator
+  evidence_rule: code commit C first; any evidence commit E changes only verify/v0.4-env003/**
+  independent_review: fresh chatgpt-web:runx-reviewer on exact candidate SHA

@@ -1,0 +1,118 @@
+# DRAFT — v0.4-ENV003-P1; not executable until ENV002 merge binding.
+task: ENV003
+analysis_base: 23b62f2db216286a2d49c68a1c6ab8e5da50d4ee
+executable_base: "<BIND_AT_ENV002_MERGE>"
+
+failure_cases:
+  - case: result has stale generation
+    oracle: ENV003-N1
+    expected: reject before ENV002 mutation; retain sanitized mismatch evidence
+  - case: result has wrong owner_id
+    oracle: ENV003-N1
+    expected: reject before mutation; no owner/execution state transition
+  - case: result has prior agent_incarnation_id
+    oracles: [ENV003-N1, ENV003-K5]
+    expected: reject old authority; in-flight outcome interrupted/ambiguous; no replay
+  - case: result has wrong or omitted op_id/execution_id
+    oracle: ENV003-K1
+    expected: exported envelope validation/admission rejects; zero mutation
+  - case: lease-backed result has stale lease epoch
+    oracle: ENV003-N5
+    expected: reject before mutation and before any follow-on command
+  - case: Environment command targeted to legacy/incompatible agent
+    oracle: ENV003-N3
+    expected: capability gate rejects before send; legacy Job path remains available
+  - case: second execute arrives while one execution is non-terminal
+    oracle: ENV003-N4
+    expected: node-local exclusion plus ENV002 admission rejects; no second OCI workload
+  - case: same execution command redelivered with identical immutable payload
+    oracle: ENV003-N2
+    expected: deduplicate; exactly one launch and one authoritative terminal record
+  - case: same execution identity redelivered with conflicting immutable payload
+    oracle: ENV003-K5
+    expected: integrity conflict; zero second launch
+  - case: timeout or cancel
+    oracle: ENV003-P1
+    expected: terminate owned workload, reap descendants, verified gate teardown, fenced terminal result; allocation unchanged
+  - case: workload exits while background descendant survives
+    oracle: ENV003-F2
+    expected: idle=false until owned descendant absent and gate verified torn down
+  - case: gate teardown cannot be verified
+    oracle: ENV003-K3
+    expected: no idle/success quiescence claim; failure/unavailable evidence remains truthful
+  - case: agent restarts mid execution
+    oracle: ENV003-F1
+    expected: new incarnation revokes old authority; execution interrupted/ambiguous; no process reattachment or automatic replay
+  - case: node/operator disappears
+    oracle: ENV003-F3
+    expected: unavailable/ambiguous truth; never fabricate RELEASED or allocation closure
+  - case: command terminal invokes allocator release or changes owner ended_at
+    oracle: ENV003-K4
+    expected: test failure; ENV003 may not release Environment allocation
+  - case: seed contains absolute/traversal/symlink-escape/special member
+    oracle: ENV003-N6
+    expected: reject before writes outside root; execute/hook count remains zero
+  - case: prebuilt-only create has no authorized seed
+    oracle: ENV003-P4
+    expected: create empty owner root; never execute image ENTRYPOINT/hooks
+  - case: ENV002 merge changes mapped service/store method names or transaction boundaries
+    expected: PACK_STALE_MATERIAL; Controller rebind/regeneration required
+  - case: Builder claim sees literal BIND placeholder
+    expected: PACK_INVALID; implementation authorization NO
+  - case: need to change generic Job terminal/allocator semantics
+    expected: TASK_PACK_DEFECT / scope violation; stop and route to Controller
+  - case: WSL root/Docker/nft tuple unavailable for P5
+    oracle: ENV003-P5
+    expected: validation BLOCKED with exact command/exit/output; no fake substitute
+
+# §3c direct-construction adversarial cases. Each must be represented by a public
+# schema/constructor/transaction test, not only helper tests.
+direct_construction:
+  - id: ENV003-DC-K1-generation
+    construct: valid result envelope with generation changed by +1
+    expect: public result schema/admission rejects before store mutation
+  - id: ENV003-DC-K1-owner
+    construct: valid result envelope with another owner_id
+    expect: current-authority admission rejects
+  - id: ENV003-DC-K1-incarnation
+    construct: valid result envelope with prior agent_incarnation_id
+    expect: authority admission rejects
+  - id: ENV003-DC-K1-operation
+    construct: valid result with wrong op_id or execution_id
+    expect: authority admission rejects
+  - id: ENV003-DC-K1-lease
+    construct: lease-backed envelope with wrong epoch, then omitted epoch
+    expect: schema/admission rejects both
+  - id: ENV003-DC-K2-legacy
+    construct: send request with undefined Environment capability descriptor
+    expect: exported sender refuses and transport spy sees zero sends
+  - id: ENV003-DC-K2-tuple
+    construct: descriptor missing required workspace/network tuple
+    expect: sender refuses and transport spy sees zero sends
+  - id: ENV003-DC-K3-child
+    construct: quiescence report with descendant_reaped=false
+    expect: cannot yield idle=true
+  - id: ENV003-DC-K3-gate
+    construct: quiescence report with gate_torn_down=false
+    expect: cannot yield idle=true
+  - id: ENV003-DC-K3-terminal
+    construct: resources absent but execution terminal not durably admitted
+    expect: no idle acknowledgement
+  - id: ENV003-DC-K4-release-call
+    construct: terminal execute using release-spy dependency
+    expect: release calls == 0 and allocation identity unchanged
+  - id: ENV003-DC-K5-old-incarnation
+    construct: old-incarnation completion after registry incarnation replacement
+    expect: ambiguous/interrupted evidence only; zero mutation/relaunch
+  - id: ENV003-DC-K6-traversal
+    construct: seed member ../outside
+    expect: exported seed constructor rejects before filesystem calls
+  - id: ENV003-DC-K6-hook
+    construct: seed request containing command/hook/entrypoint field via cast/raw input
+    expect: schema rejects unknown executable authority
+
+defect_routing:
+  code_defect: repair same task branch after binding; new SHA invalidates transferred review/real-tuple evidence
+  dependency_drift: Controller rebinds pack after ENV002 merge; analyst does not guess landed names
+  environment_inability: BLOCKED, exact command/exit/output, never PASS
+  authority_contradiction: route to #110 and copy #123; no workaround

@@ -1,0 +1,118 @@
+# DRAFT — bind exact commands/baselines after ENV002 merge.
+task: ENV003
+analysis_base: 23b62f2db216286a2d49c68a1c6ab8e5da50d4ee
+executable_base: "<BIND_AT_ENV002_MERGE>"
+
+unit_oracles:
+  - id: ENV003-P1
+    test: READY Environment execute with explicit argv/env/workdir -> stdout/stderr refs, exit/result/history
+    asserts: [one_launch, typed_result, private_bounded_output_refs, terminal_recorded, true_quiescence]
+  - id: ENV003-P2
+    test: successful and failed execute terminal
+    asserts: [allocation_identity_unchanged, release_calls_zero, owner_ended_at_unchanged]
+  - id: ENV003-P3
+    test: create/prepare seeds Workspace Root from bound validated source snapshot
+    asserts: [root_derived_from_owner, members_inside_root, zero_hooks, verified_root_fact]
+  - id: ENV003-P4
+    test: prebuilt-only owner with no authorized seed
+    asserts: [empty_root, zero_entrypoint_or_hook_execution]
+  - id: ENV003-N1
+    test: old generation/owner/incarnation result after replacement
+    asserts: [rejected_before_mutation, sanitized_evidence_only]
+  - id: ENV003-N2
+    test: identical command redelivery then conflicting same identity
+    asserts: [identical_launch_count_1, conflict_launch_count_0, one_authoritative_terminal]
+  - id: ENV003-N3
+    test: legacy/wrong-protocol/wrong-workspace/wrong-tuple agent
+    asserts: [environment_transport_send_count_0, legacy_job_path_unchanged]
+  - id: ENV003-N4
+    test: second execute while first non-terminal
+    asserts: [rejected, oci_second_launch_count_0]
+  - id: ENV003-N5
+    test: stale lease epoch in command/result envelope
+    asserts: [rejected_before_local_side_effect_or_cp_mutation]
+  - id: ENV003-N6
+    test: unsafe seed member forms
+    asserts: [rejected_before_escape_write, zero_hook_execution]
+  - id: ENV003-F1
+    test: agent incarnation change mid-execution
+    asserts: [old_authority_rejected, outcome_interrupted_or_ambiguous, no_reattach, no_auto_replay]
+  - id: ENV003-F2
+    test: command exits with background descendant then cleanup
+    asserts: [idle_false_until_descendant_absent, gate_verified_torn_down, terminal_then_idle]
+  - id: ENV003-F3
+    test: node/operator loss
+    asserts: [truthful_unavailable_or_ambiguous, not_released, allocation_not_fabricated_closed]
+  - id: ENV003-F4
+    test: legacy Job assignment/status/terminal regression
+    asserts: [existing_job_behavior_unchanged]
+
+# Required by DISPATCH-PROTOCOL §3c: test through exported schema/constructor/
+# transaction surface, not helper-only fixtures.
+direct_construction_oracles:
+  - ENV003-DC-K1-generation
+  - ENV003-DC-K1-owner
+  - ENV003-DC-K1-incarnation
+  - ENV003-DC-K1-operation
+  - ENV003-DC-K1-lease
+  - ENV003-DC-K2-legacy
+  - ENV003-DC-K2-protocol
+  - ENV003-DC-K2-workspace
+  - ENV003-DC-K2-tuple
+  - ENV003-DC-K3-child
+  - ENV003-DC-K3-container
+  - ENV003-DC-K3-gate
+  - ENV003-DC-K3-terminal
+  - ENV003-DC-K4-release-call
+  - ENV003-DC-K5-old-incarnation
+  - ENV003-DC-K6-absolute
+  - ENV003-DC-K6-traversal
+  - ENV003-DC-K6-symlink
+  - ENV003-DC-K6-special
+  - ENV003-DC-K6-hook
+
+real_oracles:
+  - id: ENV003-P5
+    environment:
+      gates: [RUNX_ENV003_WSL_ROOT=1, RUNX_ENV003_DOCKER=1, RUNX_ENV003_NFT=1, ECF_GATED_OCI_HOLDER_IMAGE]
+      probes:
+        - test "$(id -u)" -eq 0
+        - uname -s
+        - docker version
+        - nft --version
+      isolation:
+        - each describe owns private temp Workspace Root
+        - each describe owns all containers/network namespace/gate identities it creates
+        - nested daemons/fixtures never use host networking
+        - never restart shared services
+    test: bounded OCI Environment execution on supported NET001 tuple, including background child/quiescence
+    asserts:
+      - digest-pinned materialization and owner labels match env/owner/generation
+      - workload sees only owner Workspace Root at /workspace
+      - timeout/cancel/normal terminal reap owned workload and descendants
+      - gate teardown verified
+      - fenced terminal admitted before idle
+      - allocation remains retained
+      - no owned container/gate/descendant remains at final idle
+
+provisional_commands:
+  note: Controller must bind exact focused paths and baseline counts after ENV002 merge
+  install: pnpm install --frozen-lockfile
+  contracts_typecheck: "<BIND_AT_ENV002_MERGE>"
+  control_plane_typecheck: pnpm --filter @ecf/control-plane typecheck
+  node_agent_typecheck: "<BIND_AT_ENV002_MERGE>"
+  focused_tests: "<BIND_AT_ENV002_MERGE>"
+  full_typecheck: pnpm typecheck
+  full_test: pnpm test
+
+evidence:
+  code_sha: C
+  evidence_commit_rule: if E exists, C..E may touch only verify/v0.4-env003/**
+  required_records:
+    - exact code SHA/tree and bound base
+    - host/toolchain identities
+    - commands/exits/counts
+    - real tuple root/docker/nft/holder identities and sanitized outputs
+    - allocation before/after identity
+    - owned container/gate/descendant absence proof
+    - SHA256SUMS
