@@ -304,6 +304,24 @@ CREATE TABLE IF NOT EXISTS environment_executions (
   CHECK (status IN ('ACCEPTED','STARTED','TERMINAL','AMBIGUOUS'))
 );
 
+-- CHK002: immutable published checkpoint metadata. Object bytes are outside
+-- SQLite; this row exists only after fenced Tx2 publication.
+CREATE TABLE IF NOT EXISTS checkpoints (
+  checkpoint_id        TEXT PRIMARY KEY,
+  tenant               TEXT NOT NULL,
+  env_id               TEXT NOT NULL,
+  checkpoint_revision  INTEGER NOT NULL,
+  descriptor_json      TEXT NOT NULL,
+  op_id                 TEXT NOT NULL UNIQUE,
+  owner_id              TEXT NOT NULL,
+  generation            INTEGER NOT NULL,
+  committed_at          TEXT NOT NULL,
+  FOREIGN KEY (env_id) REFERENCES environments(env_id),
+  CHECK (checkpoint_revision >= 1),
+  CHECK (generation >= 1),
+  UNIQUE (env_id, checkpoint_revision)
+);
+
 -- Woodpecker agent-lease extras (§14, §21 M7): lease = woodpecker AGENT, not
 -- a workflow. Links the lease to its pool launcher job / node and keeps the
 -- bootstrap spec (per-lease agent token — task-scoped credential, §16.3/P9).
@@ -424,6 +442,8 @@ CREATE INDEX IF NOT EXISTS idx_environment_tenant_state ON environments(tenant, 
 CREATE INDEX IF NOT EXISTS idx_environment_revision ON environments(revision_id);
 CREATE INDEX IF NOT EXISTS idx_environment_op_history ON environment_operations(env_id, created_at, op_id);
 CREATE INDEX IF NOT EXISTS idx_environment_exec_history ON environment_executions(env_id, created_at, execution_id);
+CREATE INDEX IF NOT EXISTS idx_checkpoints_env_revision ON checkpoints(env_id, checkpoint_revision);
+CREATE INDEX IF NOT EXISTS idx_checkpoints_tenant_env ON checkpoints(tenant, env_id, checkpoint_revision);
 CREATE INDEX IF NOT EXISTS idx_breakglass_target ON breakglass_ssh(deployment, provider, lease_id, instance_id);
 CREATE INDEX IF NOT EXISTS idx_breakglass_state ON breakglass_ssh(state);
 -- D001 review P1-06: at most ONE nonterminal (live) break-glass operation per

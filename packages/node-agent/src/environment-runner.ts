@@ -45,6 +45,16 @@ import type {
   RevisionBackedJobResolution,
 } from "./oci-gated-runtime.ts";
 import type { RunResult } from "./runtime.ts";
+import {
+  CheckpointSaveCaptureCommandSchema,
+  createCheckpointCapture,
+  sanitizeOutcome,
+} from "./checkpoint-capture.ts";
+import type {
+  CheckpointCapture,
+  CheckpointPutAuthority,
+  CheckpointSaveCaptureOutcome,
+} from "./checkpoint-capture.ts";
 
 const MAX_CAPTURE_BYTES = 1024 * 1024;
 const MAX_DUPLICATE_DELIVERY_OBSERVATIONS = 32;
@@ -449,6 +459,11 @@ export class EnvironmentRunner {
   private readonly warn: (message: string) => void;
   private readonly completed = new Map<string, EnvironmentAgentResult>();
   private readonly duplicateDeliveries: EnvironmentDuplicateDeliveryObservation[] = [];
+  // CHK002: one registered Save-capture handler; strict deps, no release path.
+  private checkpointSaveCapture: {
+    capture: CheckpointCapture["capture"];
+    put: CheckpointPutAuthority;
+  } | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private busy = false;
 
@@ -625,6 +640,89 @@ export class EnvironmentRunner {
         evidence_ref: null,
       };
     }
+  }
+
+  // -- CHK002: additive Save-capture handler registration ----------------------
+  //
+  // Registers the node-side checkpoint_save_capture handler. The strict input
+  // admits only the capture codec and the op-scoped put authority — any
+  // release/terminate/restore/GC capability key is rejected. Capture resolves
+  // the current owner Workspace Root internally (never from the command),
+  // runs only while the runner is truly quiescent (no command in flight), and
+  // leaves the owner/allocation untouched.
+
+  registerCheckpointSaveCaptureHandler(input: {
+    capture?: CheckpointCapture;
+    put: CheckpointPutAuthority;
+  }): void {
+    for (const key of Object.keys(input)) {
+      if (key !== "capture" && key !== "put") {
+        throw new EcfError("validation", `checkpoint save capture handler rejects unsupported capability key ${JSON.stringify(key)}`);
+      }
+    }
+    if (this.checkpointSaveCapture != null) {
+      throw new EcfError("conflict", "checkpoint save capture handler is already registered");
+    }
+    this.checkpointSaveCapture = {
+      capture: (input.capture ?? createCheckpointCapture({})).capture,
+      put: input.put,
+    };
+  }
+
+  async handleCheckpointSaveCapture(raw: unknown): Promise<CheckpointSaveCaptureOutcome> {
+    if (this.checkpointSaveCapture == null) {
+      throw new EcfError("conflict", "no checkpoint save capture handler is registered");
+    }
+    const command = CheckpointSaveCaptureCommandSchema.parse(raw);
+    if (command.agent_incarnation_id !== this.incarnationId) {
+      return { disposition: "STALE_FENCE", detail: "capture command is bound to a different agent incarnation" };
+    }
+    if (this.busy) {
+      return { disposition: "NOT_QUIESCENT", detail: "an owner command is in flight; true quiescence is unproven" };
+    }
+    const workspace = ownerWorkspacePath(this.workspaceBase, {
+      env_id: command.env_id,
+      generation: command.generation,
+      owner_id: command.owner_id,
+    });
+    try {
+      await this.assertWorkspaceRootCurrent(workspace);
+    } catch (error) {
+      return {
+        disposition: "STALE_FENCE",
+        detail: `owner Workspace Root is not current: ${error instanceof Error ? error.message : String(error)}`.slice(0, 300),
+      };
+    }
+    const result = await this.checkpointSaveCapture.capture(workspace, command.limits);
+    if (result.kind !== "CAPTURED") return sanitizeOutcome(result);
+    const put = await this.checkpointSaveCapture.put.putCheckpointObjects({
+      tenant: command.tenant,
+      op_id: command.op_id,
+      checkpoint_id: command.checkpoint_id,
+      archive_bytes: result.facts.archive.bytes,
+      manifest_bytes: result.facts.manifest_object.bytes,
+    });
+    // The server-owned storage reference must bind exactly the derived keys.
+    if (!put.archive_key.startsWith(command.storage.op_prefix) || !put.manifest_key.startsWith(command.storage.op_prefix)) {
+      return { disposition: "STALE_FENCE", detail: "put keys escaped the server-owned op prefix" };
+    }
+    if (
+      put.backing.expected_archive_sha256 !== result.facts.archive.sha256 ||
+      put.backing.expected_manifest_sha256 !== result.facts.manifest_object.sha256
+    ) {
+      return { disposition: "IO_FAILURE", path: null, detail: "verified backing does not match the captured facts" };
+    }
+    return {
+      disposition: "CAPTURED",
+      checkpoint_id: command.checkpoint_id,
+      manifest_identity_sha256: result.facts.identity_sha256,
+      entry_count: result.facts.entry_count,
+      archive: { sha256: result.facts.archive.sha256, size_bytes: result.facts.archive.size_bytes },
+      manifest_object: { sha256: result.facts.manifest_object.sha256, size_bytes: result.facts.manifest_object.size_bytes },
+      archive_object_ref: put.archive_object_ref,
+      manifest_object_ref: put.manifest_object_ref,
+      backing: put.backing,
+    };
   }
 
   private async assertWorkspaceRootCurrent(workspace: string): Promise<void> {
