@@ -1,0 +1,139 @@
+task: ENV003
+state: DRAFT
+analysis_base: 4a8ae6f0c9bbc4617b9d9baee72a8e4b09945ab2
+
+fixture_rules:
+  - each describe owns and tears down every mutable fixture it creates
+  - no cross-describe daemon/container/workspace reuse
+  - nested daemons never use host networking
+  - tests never restart shared Docker/nft/system services
+  - ext4 assertions use a private ext4 TMPDIR proven by findmnt; /tmp is not accepted as ext4 evidence on WSL
+
+unit_oracles:
+  - id: ENV003-P1
+    proves: current full fence admits exactly one bounded Environment command/result path
+  - id: ENV003-N1
+    proves: stale generation is rejected without mutation
+  - id: ENV003-N2
+    proves: stale owner_id is rejected without mutation
+  - id: ENV003-N3
+    proves: stale agent_incarnation_id is rejected without mutation
+  - id: ENV003-N4
+    proves: wrong op_id or execution_id is rejected without mutation
+  - id: ENV003-N5
+    proves: wrong AllocationRef is rejected without mutation
+  - id: ENV003-N6
+    proves: capability/checkpoint/OCI tuple mismatch prevents dispatch
+  - id: ENV003-P2
+    proves: fixed_pool allocation fence uses allocation_id only and never invents epoch
+  - id: ENV003-P3
+    proves: lease allocation fence requires both lease_id and epoch
+  - id: ENV003-P4
+    proves: duplicate command/result is deduplicated and never double-mutates terminal state
+  - id: ENV003-P5
+    proves: legacy Job heartbeat/assignment behavior is byte/semantic compatible with pre-ENV003 path
+
+transition_race_oracles:
+  - id: ENV003-TR-01
+    setup: result arrives while Environment is already transitional
+    assert:
+      - recordEnvironmentExecutionOutcome rejects
+      - EnvironmentExecution is not terminal-mutated
+      - result is retained as bounded transition-race evidence
+      - no retry/replay/adoption occurs
+      - persistent Environment allocation is not released
+  - id: ENV003-TR-02
+    setup: registry preflight is current, then a transition wins before terminal Store transaction
+    assert:
+      - terminal Store transaction is the final authority and rejects
+      - registry reports transition-race evidence
+      - no mutation follows the conflict
+  - id: ENV003-TR-03
+    setup: duplicate terminal result arrives after a prior terminal outcome
+    assert:
+      - durable transaction rejects duplicate terminal mutation
+      - registry records bounded duplicate evidence only
+
+workspace_oracles:
+  - id: ENV003-K6-VALID
+    assert:
+      - immutable source identity is resolved from recorded RT003 authority
+      - content hash is verified before materialization
+      - CHK001 WorkspaceSeed/WorkspaceManifest validation succeeds
+      - materialization is below /workspace
+      - source content is not executed while seeding
+  - id: ENV003-K6-PREBUILT
+    assert: prebuilt-only revision creates an empty validated workspace
+  - id: ENV003-K6-ABSOLUTE
+    assert: absolute path is rejected
+  - id: ENV003-K6-TRAVERSAL
+    assert: parent traversal is rejected
+  - id: ENV003-K6-SYMLINK
+    assert: symlink escape is rejected
+  - id: ENV003-K6-SPECIAL
+    assert: disallowed special file is rejected
+  - id: ENV003-K6-HOOK
+    assert: seed materialization cannot execute hooks/source content
+
+direct_construction_oracles:
+  - ENV003-DC-K1-generation
+  - ENV003-DC-K1-owner
+  - ENV003-DC-K1-incarnation
+  - ENV003-DC-K1-operation
+  - ENV003-DC-K1-lease
+  - ENV003-DC-K2-legacy
+  - ENV003-DC-K2-protocol
+  - ENV003-DC-K2-workspace
+  - ENV003-DC-K2-tuple
+  - ENV003-DC-K3-child
+  - ENV003-DC-K3-container
+  - ENV003-DC-K3-gate
+  - ENV003-DC-K3-terminal
+  - ENV003-DC-K4-release-call
+  - ENV003-DC-K5-old-incarnation
+  - ENV003-DC-K6-absolute
+  - ENV003-DC-K6-traversal
+  - ENV003-DC-K6-symlink
+  - ENV003-DC-K6-special
+  - ENV003-DC-K6-hook
+
+true_idle_oracles:
+  - id: ENV003-K3-CHILD
+    assert: terminal result waits until owned child processes are gone
+  - id: ENV003-K3-CONTAINER
+    assert: terminal result waits until owned containers are gone
+  - id: ENV003-K3-GATE
+    assert: Environment execution gate is released before terminal result
+  - id: ENV003-K4-RELEASE
+    assert:
+      - command-owned execution resources are released
+      - persistent Environment reservation remains owned
+      - Job terminal allocation cleanup is never called
+
+transport_oracles:
+  - id: ENV003-TRANSPORT-01
+    assert: Environment poll carries agent incarnation and capability tuple and returns at most one command
+  - id: ENV003-TRANSPORT-02
+    assert: Environment result endpoint requires authenticated agent and complete fence
+  - id: ENV003-TRANSPORT-03
+    assert: legacy Job heartbeat response schema/assignment path is unchanged
+
+real_oracles:
+  - id: ENV003-P5-REAL
+    environment:
+      gates:
+        - RUNX_ENV003_WSL_ROOT=1
+        - RUNX_ENV003_DOCKER=1
+        - RUNX_ENV003_NFT=1
+        - ECF_GATED_OCI_HOLDER_IMAGE
+      probes:
+        - test "$(id -u)" -eq 0
+        - uname -s
+        - docker version
+        - nft --version
+        - test "$(findmnt -T "$TMPDIR" -no FSTYPE)" = ext4
+    assert:
+      - gated OCI command runs with Environment ownership fence
+      - NET001-owned launch/network behavior is consumed, not reimplemented
+      - cleanup reaches true idle
+      - no shared service restart is performed
