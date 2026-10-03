@@ -1,0 +1,186 @@
+schema: runx/test-matrix-v1
+task: ENV002
+refresh: R2
+
+semantic_kernel:
+  - id: ENV002-K1
+    predicate: "|live owners(env)| ≤ 1 ∧ |active ops(env)| ≤ 1 at every commit."
+    enforcement: store_transaction_plus_partial_unique_indexes
+  - id: ENV002-K2
+    predicate: "admission(kind, state, active op) follows the ENV001 matrix exactly; transitional states reject Execute/Save/Release/Resume/Delete except as the matrix allows."
+    enforcement: exported_ENV001_admission_plus_store_current_state_recheck
+  - id: ENV002-K3
+    predicate: "every phase/terminal write is CAS on (env, op token, generation, owner, state_version)."
+    enforcement: store_transaction_full_fence
+  - id: ENV002-K4
+    predicate: "tombstoned(env) ⇒ every subsequent claim/callback/list (non-admin normal listing) rejects or hides."
+    enforcement: store_transaction_and_normal_list_query
+  - id: ENV002-K5
+    predicate: "READY commit requires all four verified facts (owner, actual digest = revision digest, root materialized, enforcer ready)."
+    enforcement: positive_only_exported_input_plus_store_transaction
+  - id: ENV002-K6
+    predicate: "deleting an Environment never removes a revision still referenced by another consumer."
+    enforcement: exact_consumer_reference_delete_inside_store_transaction
+
+positive:
+  - id: ENV002-P1
+    oracle: "create -> CREATING tracked with allocation"
+    proof: >-
+      Visible READY RT003 revision plus deterministic ALLOC001 seam yields one
+      CREATING Environment, one CREATE op, one environment ConsumerReference and
+      one recorded allocation/effect identity; no Job row is created.
+  - id: ENV002-P2
+    oracle: "commitReady with full facts"
+    proof: >-
+      Current CREATE fence plus exact owner, actual digest equal to RT003 manifest,
+      rootMaterialized=true and enforcerReady=true atomically creates one live
+      RuntimeOwner and commits READY.
+  - id: ENV002-P3
+    oracle: "same key same input returns same op"
+    proof: "Repeated/racing same-key same-input claims converge on one operation and one effect identity."
+  - id: ENV002-P4
+    oracle: "Delete idle READY with closure fact -> tombstone, purge PENDING"
+    proof: >-
+      Exact ALLOC001 closure atomically tombstones, ends owner, removes only this
+      environment consumer reference and records purge PENDING.
+  - id: ENV002-P5
+    oracle: "history listing"
+    proof: "Tenant-authorized hard-bounded history is deterministic and never exposes another tenant."
+
+negative:
+  - id: ENV002-N1
+    oracle: "second concurrent op rejected"
+    proof: "Two distinct active-operation transactions race; exactly one commits, the other conflicts with zero mutation."
+  - id: ENV002-N2
+    oracle: "key reuse with different input conflicts"
+    proof: "Existing (env,key) plus different input_hash conflicts before new operation/effect."
+  - id: ENV002-N3
+    oracle: "Execute during transition rejected"
+    proof: "Table-drive every ENV001 transitional state using admitEnvironmentOperation; Execute remains rejected after Store re-read."
+  - id: ENV002-N4
+    oracle: "callback/claim after tombstone rejected"
+    proof: "Direct claims/callbacks after tombstone mutate zero rows; normal listing hides Environment."
+  - id: ENV002-N5
+    oracle: "Delete with live op rejected"
+    proof: "A non-DELETE active operation prevents DELETE claim with no reference/tombstone mutation."
+  - id: ENV002-N6
+    oracle: "stale state_version CAS rejected"
+    proof: "Advance state_version, then send old full-fence mutation; zero rows mutate."
+  - id: ENV002-N7
+    oracle: "non-visible revision create rejected"
+    proof: "Absent/cross-tenant/non-READY RT003 revision rejects before Environment/reference/allocation effect creation."
+
+failure_restart:
+  - id: ENV002-F1
+    oracle: "crash/reopen at each op phase reconstructs without new writer"
+    matrix: FAILURE_MATRIX.yaml
+  - id: ENV002-F2
+    oracle: "failed partial create keeps owned allocation tracked"
+    matrix: FAILURE_MATRIX.yaml
+  - id: ENV002-F3
+    oracle: "old-binary schema refusal"
+    matrix: FAILURE_MATRIX.yaml
+  - id: ENV002-F4
+    oracle: "v0.3 DB migration keeps Job/ref compatibility"
+    matrix: FAILURE_MATRIX.yaml
+  - id: ENV002-F5
+    oracle: "revision referenced by another consumer retained after Delete"
+    matrix: FAILURE_MATRIX.yaml
+
+direct_construction_adversarial:
+  - kernel: ENV002-K1
+    id: ENV002-DC-K1-OPS
+    case: >-
+      Bypass EnvironmentService and call Store.claimEnvironmentOperation twice for
+      the same env with distinct valid-looking operations; second transaction is
+      rejected by current-state/partial-unique authority with zero mutation.
+  - kernel: ENV002-K1
+    id: ENV002-DC-K1-OWNER
+    case: >-
+      Directly invoke Store.commitEnvironmentReady for a second live owner identity
+      after one is current; Store/unique index rejects it.
+  - kernel: ENV002-K2
+    id: ENV002-DC-K2
+    case: >-
+      Construct each EnvironmentState/operation kind via exported ENV001 schemas,
+      call the frozen admitEnvironmentOperation predicate, then pass only an
+      admitted verdict to Store; a stale transition between verdict and transaction
+      is re-read and rejected.
+  - kernel: ENV002-K3
+    id: ENV002-DC-K3
+    case: >-
+      Call advance/READY/outcome Store methods directly while independently
+      changing op token, generation, owner and state_version; each variant produces
+      zero mutation.
+  - kernel: ENV002-K4
+    id: ENV002-DC-K4
+    case: >-
+      After direct Store tombstone finalization, directly invoke operation claim,
+      READY callback and execution outcome with otherwise exact identities; all
+      reject, and normal list omits the row after reopen too.
+  - kernel: ENV002-K5
+    id: ENV002-DC-K5
+    case: >-
+      Directly construct READY input through the exported type/schema with each of
+      owner absent, root false/omitted, enforcer false/omitted, and mismatched
+      actual digest; public construction or Store transaction rejects every case.
+  - kernel: ENV002-K6
+    id: ENV002-DC-K6
+    case: >-
+      Seed one RT003 revision with two runtime_consumer_references, directly
+      finalize one Environment delete, then assert exactly one reference removed,
+      other remains and purge eligibility remains false.
+  - kernel: MUST_NOT_FAKE_JOB
+    id: ENV002-DC-M1
+    case: "Direct create/READY/delete sequence leaves jobs row count unchanged."
+  - kernel: MUST_NOT_REPLAY_EFFECT
+    id: ENV002-DC-M2
+    case: >-
+      Reopen with nonterminal CREATE plus durable allocation observation and invoke
+      reconstruct; injected AllocationManager call counter remains zero.
+  - kernel: MUST_NOT_EXTERNAL_EFFECT_IN_TX
+    id: ENV002-DC-M3
+    case: >-
+      Store methods expose data-only inputs and no callback/provider parameter;
+      service test injects an allocator that attempts re-entry and proves acquire is
+      called only after claim transaction returns.
+
+real_environment_gates:
+  - id: ENV002-E1
+    environment: linux_filebacked_sqlite
+    gate: RUNX_ENV002_FILE_SQLITE=1
+    required: true
+    lifecycle: "each describe creates one private temp dir/db; close Store then rm in afterAll"
+  - id: ENV002-E2
+    environment: wsl_root_local_validation
+    gate: RUNX_ENV002_WSL_ROOT=1
+    required_on_routed_validator: true
+    probes:
+      - "test $(id -u) -eq 0"
+      - "uname -s"
+      - "node --version"
+      - "pnpm --version"
+  - id: ENV002-E3
+    environment: delegated_rt003_docker_registry_smoke
+    gates: [RUNX_ENV002_RT003_DOCKER=1, RUNX_TEST_REGISTRY_URL]
+    required: false
+    lifecycle: >-
+      each describe owns a unique repository namespace plus its own Docker
+      containers and user-defined bridge network; afterAll removes containers and
+      network; nested daemon host networking is forbidden.
+    non_claim: "SKIP does not weaken ENV002 because registry behavior belongs to RT003"
+
+required_gates:
+  - "pnpm install --frozen-lockfile"
+  - "pnpm --filter @ecf/control-plane typecheck"
+  - "pnpm exec vitest run --project @ecf/control-plane"
+  - "pnpm typecheck"
+  - "pnpm test"
+
+rules:
+  - "Every Builder test name contains the matching ENV002 oracle/direct-case ID."
+  - "F1/F3/F4 use file-backed SQLite; :memory: is forbidden for persistence/migration proof."
+  - "Every §3c kernel/must-not has direct-construction adversarial coverage, not helper-only coverage."
+  - "RT003/ALLOC001 may be injected at service tests, but their own external behavior is never claimed from a fake."
+  - "No Docker test uses host networking; every describe owns and tears down its fixtures."
+  - "Unit/fake PASS is not evidence of cloud, runner, codec, gateway, Version Closure or Release behavior."
