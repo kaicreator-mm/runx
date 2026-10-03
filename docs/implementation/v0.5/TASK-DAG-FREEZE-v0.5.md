@@ -18,7 +18,7 @@ NATIVE_DEPENDENCY_CONTROLLER=181
 NATIVE_DEPENDENCIES=VERIFIED
 TASK_COUNT=12
 TASK_DAG_STATE=FROZEN
-IMPLEMENTATION_AUTHORIZATION=NO
+IMPLEMENTATION_AUTHORIZATION=NO_GLOBAL
 FASTDEV_ARCHIVAL=NOT_AUTHORIZED
 ```
 
@@ -73,18 +73,40 @@ After T-001 completes and its merged/current contract baseline is established, t
 
 T-003 becomes eligible immediately after T-002; there is no wave barrier. T-010 is the single convergence owner; T-011 and T-012 are serial downstream validation gates.
 
-## Forward-sync gate
+## Forward-sync gate / currentness
 
-v0.5 was rooted at v0.4 `0306ea16549ac1497969f3fcff88de885c6ffdc0`. At DAG freeze, live `version/v0.4.0` had advanced to `b95c830e29323ba694485b10533413d23b142483` and static comparison showed direct overlap with the T-001 contract surface (`packages/contracts/src/index.ts` modified; `packages/contracts/src/environment-command.ts` added).
+v0.5 was rooted at v0.4 `0306ea16549ac1497969f3fcff88de885c6ffdc0`. At DAG freeze, v0.4 had advanced to `b95c830e29323ba694485b10533413d23b142483` and directly touched the T-001 contract surface.
 
-Therefore:
+Controller forward-sync PR #183 merged that exact reviewed v0.4 head into `version/v0.5.0`, producing:
 
 ```text
-FORWARD_SYNC_STATE=DELTA_PENDING_GATE
-FORWARD_SYNC_GATE=REQUIRED_BEFORE_FIRST_V05_IMPLEMENTATION_MERGE
+FS_GATE_LAST_SYNC_PR=183
+V04_SYNCED_HEAD=b95c830e29323ba694485b10533413d23b142483
+V05_POST_SYNC_HEAD=ae87ffc3851c3b49d77057074eddb8aafe4f16dc
+FROZEN_PRD_BLOB_AFTER_SYNC=43e4b685799aa2f6088101ba259c23c2562f5be9
+FROZEN_L2_BLOB_AFTER_SYNC=a5d2ccff33ca15e1564b7cc42666cccb86368830
+FROZEN_DAG_BLOB_AFTER_SYNC=a98bf4e3e0af9011faba68661cc3172fef5d6d17
+FORWARD_SYNC_STATE=NO_DELTA_AT_AE87FFC3
 ```
 
-JIT preparation may proceed. No production v0.5 implementation merge may occur until the Controller reconciles the then-live v0.4 delta, re-checks Product/L2/DAG currentness, and records the post-sync exact v0.5 authority. Because the observed delta touches contracts, T-001 Builder readiness must not pin the stale pre-sync contract baseline.
+The Product/L2/DAG frozen objects remained byte-identical after sync. `FS-GATE-01` is therefore satisfied for the observed v0.4 head at T-001 JIT preparation time.
+
+Because v0.4 remains an active integration line, Controller must re-read live `version/v0.4.0` immediately before the first production v0.5 implementation merge. If it moves beyond `b95c830e...`, reconcile the new delta and re-check Product/L2/DAG currentness again; no stale merge authority transfers.
+
+## T-001 root readiness
+
+#182 completed JIT L3 + Execution Pack preparation against `ae87ffc3851c3b49d77057074eddb8aafe4f16dc` and returned `T001_JIT_PREP_RESULT=READY`.
+
+```text
+ROOT_TASK=T-001/#169
+ROOT_PREP=#182
+ROOT_JIT_BASE=ae87ffc3851c3b49d77057074eddb8aafe4f16dc
+ROOT_BUILDER_DISPATCH=READY
+ROOT_BRANCH_EXECUTION_AUTHORIZED=YES
+ROOT_MERGE_AUTHORIZATION=NO
+```
+
+T-001 is the only safe implementation root before contract stabilization. Downstream Builder dispatch remains blocked by native dependencies even though the seven post-T-001 lanes are already planned for parallel release.
 
 ## Stage state
 
@@ -92,9 +114,10 @@ JIT preparation may proceed. No production v0.5 implementation merge may occur u
 TASK_DAG_STATE=FROZEN
 TASK_ISSUES_STATE=MATERIALIZED_12_OF_12
 NATIVE_DEPENDENCIES=VERIFIED
-TASK_PACK_STATE=READY_FOR_JIT_ROOT_PREP
+TASK_PACK_STATE=T001_READY_OTHERS_JIT_BLOCKED_BY_DAG
 ROOT_TASK=T-001/#169
 ROOT_PREP=#182
-BUILDER_DISPATCH=NO
-IMPLEMENTATION_AUTHORIZATION=NO
+BUILDER_DISPATCH=T001_READY
+IMPLEMENTATION_AUTHORIZATION=T001_BRANCH_ONLY
+MERGE_AUTHORIZATION=NO
 ```
