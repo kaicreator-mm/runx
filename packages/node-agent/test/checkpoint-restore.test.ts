@@ -251,6 +251,19 @@ describe("CHK003 portable boundary matrix", () => {
     }
   });
 
+  it("CHK003-N4 incompatible workspace contract returns CHECKPOINT_INCOMPATIBLE", async () => {
+    const h = await harness();
+    try {
+      const outcome = await createCheckpointRestorer(h.deps).restore({
+        ...h.input,
+        workspace_contract_version: "0.3.0-workspace-r1",
+      } as never);
+      expect(outcome.status).toBe("CHECKPOINT_INCOMPATIBLE");
+    } finally {
+      await dispose(h.parent);
+    }
+  });
+
   it("CHK003-N5 traversal member returns UNSAFE_MEMBER before extraction", async () => {
     const malicious = tar([{ kind: "file", path: "../escape", bytes: FILE_BYTES }]);
     const h = await harness(fixture({ archive: malicious }));
@@ -299,6 +312,17 @@ describe("CHK003 portable boundary matrix", () => {
       expect(outcome.status).toBe("QUOTA_EXCEEDED");
     } finally {
       await dispose(runtime.parent);
+    }
+
+    const invalidRuntime = await harness();
+    try {
+      const outcome = await createCheckpointRestorer(invalidRuntime.deps).restore({
+        ...invalidRuntime.input,
+        runtimeLimits: { ...LIMITS, max_entries: 0 },
+      } as never);
+      expect(outcome.status).toBe("QUOTA_EXCEEDED");
+    } finally {
+      await dispose(invalidRuntime.parent);
     }
 
     for (const authority of ["policy", "worker"] as const) {
@@ -386,8 +410,9 @@ describe("CHK003 portable boundary matrix", () => {
 
   it("CHK003-DC-K3-ESCAPE-ROOT rejects a noncanonical escaping target before mutation", async () => {
     const h = await harness();
+    const outside = `escape-${path.basename(h.parent)}`;
+    const escaping = `${h.parent}${path.sep}..${path.sep}${outside}`;
     try {
-      const escaping = `${h.parent}${path.sep}..${path.sep}escape`;
       await expect(createCheckpointRestorer(h.deps).restore({ ...h.input, targetRoot: escaping })).rejects.toThrow(/canonical/);
       await expect(readFile(path.normalize(escaping))).rejects.toMatchObject({ code: "ENOENT" });
     } finally {
