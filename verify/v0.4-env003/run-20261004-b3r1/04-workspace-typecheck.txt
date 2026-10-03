@@ -1,0 +1,4 @@
+$ pnpm typecheck
+typecheck: Done x11
+(no errors)
+EXIT=0

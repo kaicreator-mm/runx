@@ -1,0 +1,9 @@
+$ pnpm --filter @ecf/control-plane typecheck
+> tsc --noEmit -p tsconfig.json
+
+EXIT=0
+
+$ pnpm --filter @ecf/node-agent typecheck
+> tsc --noEmit -p tsconfig.json
+
+EXIT=0

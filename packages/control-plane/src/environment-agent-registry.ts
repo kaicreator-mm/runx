@@ -1,0 +1,672 @@
+/**
+ * ENV003 control-plane Environment agent registry.
+ *
+ * Dedicated Environment transport and ownership fence. Legacy Job heartbeat /
+ * assignment code is neither imported nor mutated. Read-side preflight is
+ * diagnostic; ENV002 EnvironmentService/Store remains terminal authority.
+ */
+import type { FastifyInstance } from "fastify";
+import {
+  EcfError,
+  ExecutionSpecSchema,
+  RuntimeOwnerSchema,
+  sha256Hex,
+  stableStringify,
+} from "@ecf/contracts";
+import type {
+  AgentTokenPayload,
+  AllocationRef,
+  Environment,
+  EnvironmentExecution,
+  ExecutionSpec,
+} from "@ecf/contracts";
+import {
+  ENV003_NETWORK_ENFORCER,
+  ENV003_OCI_RUNTIME,
+  EnvironmentAgentPollRequestSchema,
+  EnvironmentAgentResultSchema,
+  EnvironmentGateIntentSchema,
+  allocationRefEquals,
+  environmentCapabilitySatisfies,
+  environmentResultMatchesCommand,
+} from "../../contracts/src/environment-command.ts";
+import type {
+  EnvironmentAgentCommand,
+  EnvironmentAgentPollRequest,
+  EnvironmentAgentResult,
+  EnvironmentAgentResultAck,
+  EnvironmentCommandCapabilityRequirement,
+  EnvironmentCommandRevisionProjection,
+  EnvironmentGateIntent,
+} from "../../contracts/src/environment-command.ts";
+import { EnvironmentServiceError } from "./environments.ts";
+import type { EnvironmentService } from "./environments.ts";
+import { gateSeqForJob } from "./config.ts";
+import type { GateConfig } from "./config.ts";
+import type { AllocationRecord, EnvironmentFence, Store } from "./store/sqlite.ts";
+import type { TrustedRuntimePrincipal } from "./runtime-revisions.ts";
+
+export interface EnvironmentRegistryEvidence {
+  at: string;
+  kind: "rejected-result" | "transition-race" | "incarnation-revoked" | "dispatch-refused";
+  command_id: string | null;
+  env_id: string | null;
+  reason: string;
+}
+
+export interface EnvironmentAgentRegistryDeps {
+  store: Store;
+  environments: EnvironmentService;
+  gate?: GateConfig | null;
+  now?: () => string;
+  evidenceLimit?: number;
+}
+
+export interface QueuePrepareInput {
+  principal: TrustedRuntimePrincipal;
+  fence: EnvironmentFence;
+  ownerId: string;
+  allocation: AllocationRef;
+}
+
+export interface QueueExecuteInput {
+  principal: TrustedRuntimePrincipal;
+  fence: EnvironmentFence;
+  allocation: AllocationRef;
+  spec: ExecutionSpec;
+}
+
+interface PendingBase {
+  intentId: string;
+  principal: TrustedRuntimePrincipal;
+  fence: EnvironmentFence;
+  allocation: AllocationRef;
+  delivery: Delivery | null;
+}
+interface PendingPrepare extends PendingBase { kind: "prepare"; ownerId: string; }
+interface PendingExecute extends PendingBase { kind: "execute"; spec: ExecutionSpec; }
+type PendingIntent = PendingPrepare | PendingExecute;
+interface Delivery {
+  command: EnvironmentAgentCommand;
+  agentId: string;
+  agentIncarnationId: string;
+  capabilityId: string;
+}
+
+export type EnvironmentAgentAuthenticator = (authorization: string | undefined) => AgentTokenPayload;
+
+function boundedReason(value: unknown): string {
+  const text = value instanceof Error ? value.message : String(value);
+  return text.replace(/[\r\n\t]+/g, " ").slice(0, 600);
+}
+
+function allocationRefFromRecord(record: AllocationRecord): AllocationRef | null {
+  if (record.state !== "live") return null;
+  if (record.resource_kind === "fixed_pool") return { kind: "fixed_pool", allocation_id: record.allocation_id };
+  if (record.resource_kind === "lease" && record.lease_id != null && record.lease_epoch != null) {
+    return { kind: "lease", lease_id: record.lease_id, epoch: record.lease_epoch };
+  }
+  return null;
+}
+
+function currentAllocation(store: Store, envId: string, generation: number): AllocationRecord | null {
+  return store.findLiveAllocation("environment", envId, generation) ?? null;
+}
+
+function agentOwnsAllocation(store: Store, allocation: AllocationRecord, token: AgentTokenPayload): boolean {
+  if (allocation.resource_kind === "lease") {
+    return allocation.lease_id != null && allocation.lease_epoch != null &&
+      token.lease_id === allocation.lease_id && token.epoch === allocation.lease_epoch;
+  }
+  if (allocation.resource_kind !== "fixed_pool" || allocation.node_id == null) return false;
+  const agent = store.findAgentByLease(allocation.node_id);
+  if (agent == null) return token.agent_id === allocation.node_id;
+  return token.agent_id === agent.agent_id && token.epoch === agent.epoch;
+}
+
+function environmentMatchesFence(environment: Environment, fence: EnvironmentFence): boolean {
+  return environment.env_id === fence.envId &&
+    environment.generation === fence.generation &&
+    environment.state_version === fence.stateVersion &&
+    environment.active_operation_id === fence.opId &&
+    (environment.current_owner_id ?? null) === fence.ownerId;
+}
+
+function commandId(kind: PendingIntent["kind"], fence: EnvironmentFence, incarnation: string, executionId: string): string {
+  return `envcmd-${sha256Hex(stableStringify({
+    kind,
+    env_id: fence.envId,
+    generation: fence.generation,
+    op_id: fence.opId,
+    incarnation,
+    execution_id: executionId,
+  })).slice(0, 40)}`;
+}
+
+function prepareExecutionId(fence: EnvironmentFence, ownerId: string): string {
+  return `env-prep-${sha256Hex(stableStringify({
+    env_id: fence.envId,
+    generation: fence.generation,
+    op_id: fence.opId,
+    owner_id: ownerId,
+  })).slice(0, 40)}`;
+}
+
+export class EnvironmentAgentRegistry {
+  private readonly store: Store;
+  private readonly environments: EnvironmentService;
+  private readonly gate: GateConfig | null;
+  private readonly now: () => string;
+  private readonly evidenceLimit: number;
+  private readonly pending = new Map<string, PendingIntent>();
+  private readonly completedCommandIds = new Set<string>();
+  private readonly revokedCommandIds = new Set<string>();
+  private readonly retiredCommandIds = new Set<string>();
+  private readonly evidence: EnvironmentRegistryEvidence[] = [];
+
+  constructor(deps: EnvironmentAgentRegistryDeps) {
+    this.store = deps.store;
+    this.environments = deps.environments;
+    this.gate = deps.gate ?? null;
+    this.now = deps.now ?? (() => new Date().toISOString());
+    this.evidenceLimit = deps.evidenceLimit ?? 100;
+  }
+
+  listEvidence(): readonly EnvironmentRegistryEvidence[] { return [...this.evidence]; }
+
+  queuePrepare(input: QueuePrepareInput): string {
+    if (input.ownerId.trim() === "") throw new EnvironmentServiceError("validation", "ownerId must not be empty");
+    this.assertQueueAuthority(input.principal, input.fence, input.allocation, "prepare", input.ownerId);
+    const intentId = `prepare:${input.fence.opId}`;
+    const prior = this.pending.get(intentId);
+    if (prior != null) {
+      if (prior.kind !== "prepare" || prior.ownerId !== input.ownerId || !allocationRefEquals(prior.allocation, input.allocation)) {
+        throw new EnvironmentServiceError("conflict", "prepare intent is already bound to different immutable input");
+      }
+      return intentId;
+    }
+    this.pending.set(intentId, {
+      kind: "prepare", intentId, principal: input.principal, fence: input.fence,
+      allocation: input.allocation, ownerId: input.ownerId, delivery: null,
+    });
+    return intentId;
+  }
+
+  queueExecute(input: QueueExecuteInput): string {
+    const spec = ExecutionSpecSchema.parse(input.spec);
+    this.assertQueueAuthority(input.principal, input.fence, input.allocation, "execute", null);
+    const intentId = `execute:${input.fence.opId}`;
+    const prior = this.pending.get(intentId);
+    if (prior != null) {
+      if (prior.kind !== "execute" || stableStringify(prior.spec) !== stableStringify(spec) ||
+          !allocationRefEquals(prior.allocation, input.allocation)) {
+        throw new EnvironmentServiceError("conflict", "execute intent is already bound to different immutable input");
+      }
+      return intentId;
+    }
+    this.pending.set(intentId, {
+      kind: "execute", intentId, principal: input.principal, fence: input.fence,
+      allocation: input.allocation, spec, delivery: null,
+    });
+    return intentId;
+  }
+
+  async poll(raw: unknown, token: AgentTokenPayload): Promise<EnvironmentAgentCommand | null> {
+    const request = EnvironmentAgentPollRequestSchema.parse(raw);
+    if (request.agent_id !== token.agent_id) {
+      throw new EcfError("unauthorized", "Environment poll agent_id does not match authenticated agent token");
+    }
+
+    for (const intent of this.pending.values()) {
+      const delivery = intent.delivery;
+      if (delivery == null || delivery.agentId !== token.agent_id) continue;
+      if (delivery.agentIncarnationId === request.agent_incarnation_id) {
+        if (!environmentCapabilitySatisfies(request.capability, delivery.command.required_capability)) return null;
+        // ENV003-F07: redelivery of a live command requires current authority;
+        // a delivery whose authority moved is retired here, never replayed.
+        if (!this.redeliveryAuthorityCurrent(intent)) continue;
+        return delivery.command;
+      }
+      if (!this.tokenTargetsIntent(intent, token)) continue;
+      await this.revokeOldIncarnation(intent, delivery, request.agent_incarnation_id);
+    }
+
+    for (const intent of this.pending.values()) {
+      if (intent.delivery != null || !this.tokenTargetsIntent(intent, token)) continue;
+      const environment = this.store.getEnvironment(intent.fence.envId);
+      if (environment == null) continue;
+      const required = this.requiredCapability(environment);
+      if (!environmentCapabilitySatisfies(request.capability, required)) continue;
+      try {
+        return this.bindDelivery(intent, request, token, environment, required);
+      } catch (error) {
+        this.recordEvidence("dispatch-refused", null, intent.fence.envId, boundedReason(error));
+        if (error instanceof EnvironmentServiceError || error instanceof EcfError) return null;
+        throw error;
+      }
+    }
+    return null;
+  }
+
+  handleResult(raw: unknown, token: AgentTokenPayload): EnvironmentAgentResultAck {
+    const result = EnvironmentAgentResultSchema.parse(raw);
+    if (this.completedCommandIds.has(result.command_id)) return { ack: true, disposition: "duplicate", reason: null };
+    if (this.revokedCommandIds.has(result.command_id)) {
+      this.recordEvidence("rejected-result", result.command_id, result.env_id, "result belongs to a revoked agent incarnation");
+      return { ack: true, disposition: "stale", reason: "agent incarnation is stale" };
+    }
+    if (this.retiredCommandIds.has(result.command_id)) {
+      this.recordEvidence("rejected-result", result.command_id, result.env_id, "result for a retired Environment delivery");
+      return { ack: true, disposition: "stale", reason: "Environment delivery was retired after a terminal disposition" };
+    }
+
+    const intent = [...this.pending.values()].find((candidate) => candidate.delivery?.command.command_id === result.command_id);
+    const delivery = intent?.delivery ?? null;
+    if (intent == null || delivery == null) {
+      this.recordEvidence("rejected-result", result.command_id, result.env_id, "unknown Environment command result");
+      return { ack: true, disposition: "stale", reason: "unknown command identity" };
+    }
+    if (delivery.agentId !== token.agent_id || delivery.agentIncarnationId !== result.agent_incarnation_id ||
+        !environmentResultMatchesCommand(delivery.command, result)) {
+      this.recordEvidence("rejected-result", result.command_id, result.env_id, "full Environment result fence mismatch");
+      return { ack: true, disposition: "stale", reason: "full Environment result fence mismatch" };
+    }
+    if (result.allocation.kind === "lease" &&
+        (token.lease_id !== result.allocation.lease_id || token.epoch !== result.allocation.epoch)) {
+      this.recordEvidence("rejected-result", result.command_id, result.env_id, "authenticated lease fence does not match AllocationRef");
+      this.retireDelivery(intent, result.command_id);
+      return { ack: true, disposition: "stale", reason: "authenticated lease fence mismatch" };
+    }
+
+    const preflight = this.preflightResult(intent, result);
+    if (preflight !== null) {
+      this.recordEvidence("rejected-result", result.command_id, result.env_id, preflight);
+      this.retireDelivery(intent, result.command_id);
+      return { ack: true, disposition: "conflict", reason: preflight };
+    }
+
+    try {
+      if (result.command_kind === "prepare") {
+        if (result.status === "AMBIGUOUS") {
+          this.finishIntent(intent, result.command_id);
+          this.recordEvidence("rejected-result", result.command_id, result.env_id, `prepare ambiguous: ${result.reason}`);
+          return { ack: true, disposition: "ambiguous", reason: result.reason };
+        }
+        // A prepare result must answer a delivered prepare command; anything else is a stale identity.
+        if (delivery.command.command_kind !== "prepare" ||
+            result.prepare.capability_id !== delivery.capabilityId ||
+            result.prepare.enforcer_id !== delivery.command.enforcer_id ||
+            result.prepare.node_id !== delivery.command.node_id) {
+          this.recordEvidence("rejected-result", result.command_id, result.env_id, "prepare node/capability/enforcer identity mismatch");
+          this.retireDelivery(intent, result.command_id);
+          return { ack: true, disposition: "stale", reason: "prepare node/capability/enforcer identity mismatch" };
+        }
+        if (result.prepare.actual_digest !== delivery.command.revision.manifest_digest) {
+          this.recordEvidence("rejected-result", result.command_id, result.env_id, "materialized digest does not match RT003 projection");
+          this.retireDelivery(intent, result.command_id);
+          return { ack: true, disposition: "conflict", reason: "materialized digest mismatch" };
+        }
+        const owner = RuntimeOwnerSchema.parse({
+          owner_id: result.owner_id,
+          env_id: result.env_id,
+          generation: result.generation,
+          allocation: result.allocation,
+          node_id: result.prepare.node_id,
+          agent_incarnation_id: result.agent_incarnation_id,
+          materialization_id: result.prepare.materialization_id,
+          actual_digest: result.prepare.actual_digest,
+          workspace_instance: result.prepare.workspace_instance,
+          capability_id: result.prepare.capability_id,
+          enforcer_id: result.prepare.enforcer_id,
+          ended_at: null,
+        });
+        this.environments.commitReady(intent.principal, intent.fence, {
+          owner,
+          revisionId: delivery.command.revision.revision_id,
+          actualDigest: result.prepare.actual_digest,
+          rootMaterialized: true,
+          enforcerReady: true,
+        });
+        this.finishIntent(intent, result.command_id);
+        return { ack: true, disposition: "accepted", reason: null };
+      }
+
+      const outcome = result.status === "TERMINAL"
+        ? {
+            status: "TERMINAL" as const,
+            stdoutRef: result.outcome.stdout_ref,
+            stderrRef: result.outcome.stderr_ref,
+            result: { exitCode: result.outcome.exit_code, idle: result.idle },
+          }
+        : {
+            status: "AMBIGUOUS" as const,
+            stdoutRef: result.outcome?.stdout_ref ?? null,
+            stderrRef: result.outcome?.stderr_ref ?? null,
+            result: { reason: result.reason, idle: result.idle },
+          };
+      this.environments.recordExecutionOutcome(intent.principal, intent.fence, result.execution_id, outcome);
+      this.environments.completeOperation(
+        intent.principal,
+        intent.fence,
+        result.status === "TERMINAL" ? "COMPLETED" : "FAILED",
+        result.status === "TERMINAL"
+          ? { executionId: result.execution_id, exitCode: result.outcome.exit_code }
+          : { executionId: result.execution_id, ambiguous: true, reason: result.reason },
+        result.status === "TERMINAL" ? null : result.reason,
+      );
+      this.finishIntent(intent, result.command_id);
+      return {
+        ack: true,
+        disposition: result.status === "TERMINAL" ? "accepted" : "ambiguous",
+        reason: result.status === "TERMINAL" ? null : result.reason,
+      };
+    } catch (error) {
+      if (error instanceof EnvironmentServiceError && error.code === "conflict") {
+        const reason = `ENV002 rejected result after preflight: ${boundedReason(error)}`;
+        this.recordEvidence("transition-race", result.command_id, result.env_id, reason);
+        this.retireDelivery(intent, result.command_id);
+        return { ack: true, disposition: "conflict", reason };
+      }
+      throw error;
+    }
+  }
+
+  registerRoutes(app: FastifyInstance, authenticate: EnvironmentAgentAuthenticator): void {
+    app.post("/v1/agent/environment/poll", async (req) => {
+      const token = authenticate(req.headers.authorization);
+      const command = await this.poll(req.body, token);
+      return { command };
+    });
+    app.post("/v1/agent/environment/results", async (req) => {
+      const token = authenticate(req.headers.authorization);
+      return this.handleResult(req.body, token);
+    });
+  }
+
+  private assertQueueAuthority(
+    principal: TrustedRuntimePrincipal,
+    fence: EnvironmentFence,
+    allocation: AllocationRef,
+    kind: PendingIntent["kind"],
+    prepareOwnerId: string | null,
+  ): void {
+    const environment = this.environments.get(principal, fence.envId);
+    if (environment == null) throw new EnvironmentServiceError("not_found", "environment is not visible");
+    if (!environmentMatchesFence(environment, fence)) throw new EnvironmentServiceError("conflict", "Environment fence is not current");
+    const operation = this.store.getEnvironmentOperation(fence.opId);
+    if (operation == null || operation.env_id !== fence.envId || operation.expected_generation !== fence.generation) {
+      throw new EnvironmentServiceError("conflict", "Environment operation is not current");
+    }
+    if (kind === "prepare") {
+      if (operation.kind !== "CREATE" || environment.state !== "CREATING" || fence.ownerId !== null || prepareOwnerId == null) {
+        throw new EnvironmentServiceError("conflict", "prepare requires the current CREATE authority");
+      }
+    } else if (operation.kind !== "EXECUTE" || environment.state !== "READY" || fence.ownerId == null) {
+      throw new EnvironmentServiceError("conflict", "execute requires current READY owner authority");
+    }
+    const durable = currentAllocation(this.store, fence.envId, fence.generation);
+    const durableRef = durable == null ? null : allocationRefFromRecord(durable);
+    if (durable == null || durableRef == null || !allocationRefEquals(durableRef, allocation)) {
+      throw new EnvironmentServiceError("conflict", "AllocationRef does not match current durable Environment allocation");
+    }
+    if (kind === "prepare" && durable.owner_id !== prepareOwnerId) {
+      throw new EnvironmentServiceError("conflict", "prepare owner does not match current allocation owner");
+    }
+    if (kind === "execute" && durable.owner_id !== fence.ownerId) {
+      throw new EnvironmentServiceError("conflict", "execution owner does not match current allocation owner");
+    }
+  }
+
+  private requiredCapability(environment: Environment): EnvironmentCommandCapabilityRequirement {
+    const revision = this.store.getRevision(environment.revision_id);
+    if (revision == null || revision.state !== "READY" || revision.manifest_digest == null) {
+      throw new EnvironmentServiceError("conflict", "Environment revision is not current READY authority");
+    }
+    return {
+      protocol: "runx-environment",
+      protocol_version: "1",
+      workspace_contract_version: environment.workspace_contract.contract_version,
+      checkpoint_contract_version: "0.4.0-chk001-r1",
+      platform: revision.platform,
+      network_enforcer: ENV003_NETWORK_ENFORCER,
+      oci_runtime: ENV003_OCI_RUNTIME,
+    };
+  }
+
+  private revisionProjection(environment: Environment): EnvironmentCommandRevisionProjection {
+    const revision = this.store.getRevision(environment.revision_id);
+    if (revision == null || revision.state !== "READY" || revision.repository == null || revision.manifest_digest == null) {
+      throw new EnvironmentServiceError("conflict", "RT003 READY projection is unavailable");
+    }
+    if (revision.source_kind === "prebuilt") {
+      return {
+        revision_id: revision.revision_id,
+        repository: revision.repository,
+        manifest_digest: revision.manifest_digest,
+        platform: revision.platform,
+        source: { kind: "prebuilt" },
+      };
+    }
+    if (revision.build_id == null) throw new EnvironmentServiceError("conflict", "dockerfile revision has no RT003 build identity");
+    const build = this.store.getBuildOperation(revision.build_id);
+    if (build == null || build.request.source.source_id !== revision.source_id) {
+      throw new EnvironmentServiceError("conflict", "RT003 immutable source operation is unavailable");
+    }
+    return {
+      revision_id: revision.revision_id,
+      repository: revision.repository,
+      manifest_digest: revision.manifest_digest,
+      platform: revision.platform,
+      source: {
+        kind: "dockerfile",
+        context_ref: build.request.source.context_ref,
+        context_hash: build.request.source.context_hash,
+      },
+    };
+  }
+
+  private requireGate(): GateConfig {
+    if (this.gate == null) {
+      throw new EnvironmentServiceError("unavailable", "Environment gated-OCI execution requires deployment GateConfig");
+    }
+    return this.gate;
+  }
+
+  private gateIntent(envId: string, executionId: string): EnvironmentGateIntent {
+    const gate = this.requireGate();
+    return EnvironmentGateIntentSchema.parse({
+      topology: {
+        seq: gateSeqForJob(`environment:${envId}:${executionId}`),
+        resolverIps: gate.resolverIps,
+        proxyEndpoints: gate.proxyEndpoints,
+        internalCidrs: gate.internalCidrs,
+        metadataEndpoints: gate.metadataEndpoints,
+      },
+      enforcer: {
+        enforcerId: gate.enforcerId,
+        enforcerRevision: gate.enforcerRevision,
+        heartbeatTimeoutMs: gate.heartbeatTimeoutMs,
+      },
+    });
+  }
+
+  private tokenTargetsIntent(intent: PendingIntent, token: AgentTokenPayload): boolean {
+    const allocation = currentAllocation(this.store, intent.fence.envId, intent.fence.generation);
+    if (allocation == null) return false;
+    const ref = allocationRefFromRecord(allocation);
+    return ref != null && allocationRefEquals(ref, intent.allocation) && agentOwnsAllocation(this.store, allocation, token);
+  }
+
+  private bindDelivery(
+    intent: PendingIntent,
+    request: EnvironmentAgentPollRequest,
+    token: AgentTokenPayload,
+    environment: Environment,
+    required: EnvironmentCommandCapabilityRequirement,
+  ): EnvironmentAgentCommand {
+    this.assertQueueAuthority(intent.principal, intent.fence, intent.allocation, intent.kind,
+      intent.kind === "prepare" ? intent.ownerId : null);
+    const projection = this.revisionProjection(environment);
+    const gate = this.requireGate();
+    const allocation = currentAllocation(this.store, intent.fence.envId, intent.fence.generation);
+    if (allocation == null) throw new EnvironmentServiceError("conflict", "Environment allocation disappeared before dispatch");
+
+    if (intent.kind === "prepare") {
+      const executionId = prepareExecutionId(intent.fence, intent.ownerId);
+      const nodeId = allocation.resource_kind === "fixed_pool" ? allocation.node_id : token.agent_id;
+      if (nodeId == null || nodeId === "") throw new EnvironmentServiceError("conflict", "prepare has no durable node identity");
+      const commandIdValue = commandId("prepare", intent.fence, request.agent_incarnation_id, executionId);
+      if (this.retiredCommandIds.has(commandIdValue)) {
+        throw new EnvironmentServiceError("conflict", "prepare command identity was retired and must not be redelivered");
+      }
+      const command: EnvironmentAgentCommand = {
+        command_kind: "prepare",
+        command_id: commandIdValue,
+        env_id: intent.fence.envId,
+        generation: intent.fence.generation,
+        owner_id: intent.ownerId,
+        agent_incarnation_id: request.agent_incarnation_id,
+        op_id: intent.fence.opId,
+        execution_id: executionId,
+        allocation: intent.allocation,
+        required_capability: required,
+        revision: projection,
+        network: environment.network,
+        gate: this.gateIntent(environment.env_id, executionId),
+        node_id: nodeId,
+        enforcer_id: gate.enforcerId,
+      };
+      intent.delivery = {
+        command,
+        agentId: token.agent_id,
+        agentIncarnationId: request.agent_incarnation_id,
+        capabilityId: request.capability.capability_id,
+      };
+      return command;
+    }
+
+    const execution: EnvironmentExecution = this.environments.admitExecution(intent.principal, intent.fence, {
+      agentIncarnationId: request.agent_incarnation_id,
+      spec: intent.spec,
+      status: "ACCEPTED",
+    });
+    const commandIdValue = commandId("execute", intent.fence, request.agent_incarnation_id, execution.execution_id);
+    if (this.retiredCommandIds.has(commandIdValue)) {
+      throw new EnvironmentServiceError("conflict", "execute command identity was retired and must not be redelivered");
+    }
+    const command: EnvironmentAgentCommand = {
+      command_kind: "execute",
+      command_id: commandIdValue,
+      env_id: intent.fence.envId,
+      generation: intent.fence.generation,
+      owner_id: intent.fence.ownerId as string,
+      agent_incarnation_id: request.agent_incarnation_id,
+      op_id: intent.fence.opId,
+      execution_id: execution.execution_id,
+      allocation: intent.allocation,
+      required_capability: required,
+      revision: projection,
+      network: environment.network,
+      gate: this.gateIntent(environment.env_id, execution.execution_id),
+      execution: execution.spec,
+    };
+    intent.delivery = {
+      command,
+      agentId: token.agent_id,
+      agentIncarnationId: request.agent_incarnation_id,
+      capabilityId: request.capability.capability_id,
+    };
+    return command;
+  }
+
+  private preflightResult(intent: PendingIntent, result: EnvironmentAgentResult): string | null {
+    const environment = this.store.getEnvironment(result.env_id);
+    if (environment == null) return "Environment no longer exists";
+    if (!environmentMatchesFence(environment, intent.fence)) return "Environment authority changed before result admission";
+    if (intent.kind === "prepare" && environment.state !== "CREATING") return `Environment is transitional/non-creating (${environment.state})`;
+    if (intent.kind === "execute" && environment.state !== "READY") return `Environment is transitional/non-ready (${environment.state})`;
+    const allocation = currentAllocation(this.store, result.env_id, result.generation);
+    const ref = allocation == null ? null : allocationRefFromRecord(allocation);
+    if (ref == null || !allocationRefEquals(ref, result.allocation)) return "durable AllocationRef changed before result admission";
+    if (intent.kind === "execute") {
+      const execution = this.store.listEnvironmentHistory(result.env_id, 100).executions.find(
+        (candidate) => candidate.execution_id === result.execution_id,
+      );
+      if (execution == null || execution.env_id !== result.env_id || execution.generation !== result.generation ||
+          execution.owner_id !== result.owner_id || execution.op_id !== result.op_id ||
+          execution.agent_incarnation_id !== result.agent_incarnation_id ||
+          (execution.status !== "ACCEPTED" && execution.status !== "STARTED")) {
+        return "durable execution identity/status changed before result admission";
+      }
+    }
+    return null;
+  }
+
+  private async revokeOldIncarnation(intent: PendingIntent, delivery: Delivery, observedIncarnation: string): Promise<void> {
+    const command = delivery.command;
+    this.revokedCommandIds.add(command.command_id);
+    if (intent.kind === "execute") {
+      try {
+        this.environments.recordExecutionOutcome(intent.principal, intent.fence, command.execution_id, {
+          status: "AMBIGUOUS",
+          result: {
+            reason: "agent incarnation changed while Environment execution was in flight",
+            prior_agent_incarnation_id: delivery.agentIncarnationId,
+            observed_agent_incarnation_id: observedIncarnation,
+          },
+        });
+        this.environments.completeOperation(intent.principal, intent.fence, "FAILED",
+          { executionId: command.execution_id, ambiguous: true },
+          "agent incarnation changed while Environment execution was in flight");
+      } catch (error) {
+        this.recordEvidence("transition-race", command.command_id, command.env_id,
+          `incarnation revoke raced current authority: ${boundedReason(error)}`);
+      }
+    }
+    this.recordEvidence("incarnation-revoked", command.command_id, command.env_id,
+      `old incarnation ${delivery.agentIncarnationId} revoked by ${observedIncarnation}; command will not be replayed`);
+    this.pending.delete(intent.intentId);
+  }
+
+  /**
+   * ENV003-F07/P3-OBS-1: a redelivered command must still be backed by current
+   * Environment authority. A delivery whose fence/operation/allocation authority
+   * moved is retired (tombstoned, dropped from the pending map) with bounded
+   * evidence, so poll can neither replay it nor return it again.
+   */
+  private redeliveryAuthorityCurrent(intent: PendingIntent): boolean {
+    try {
+      this.assertQueueAuthority(intent.principal, intent.fence, intent.allocation, intent.kind,
+        intent.kind === "prepare" ? intent.ownerId : null);
+      return true;
+    } catch (error) {
+      if (!(error instanceof EnvironmentServiceError) && !(error instanceof EcfError)) throw error;
+      const command = intent.delivery?.command;
+      if (command != null) {
+        this.recordEvidence("dispatch-refused", command.command_id, command.env_id,
+          `delivery authority is no longer current; command retired without redelivery: ${boundedReason(error)}`);
+        this.retireDelivery(intent, command.command_id);
+      }
+      return false;
+    }
+  }
+
+  /** Tombstone a delivery after any terminal disposition; it can never be redelivered. */
+  private retireDelivery(intent: PendingIntent, commandIdValue: string): void {
+    this.retiredCommandIds.add(commandIdValue);
+    intent.delivery = null;
+    this.pending.delete(intent.intentId);
+  }
+
+  private finishIntent(intent: PendingIntent, commandIdValue: string): void {
+    this.completedCommandIds.add(commandIdValue);
+    this.pending.delete(intent.intentId);
+  }
+
+  private recordEvidence(
+    kind: EnvironmentRegistryEvidence["kind"], commandIdValue: string | null, envId: string | null, reason: string,
+  ): void {
+    this.evidence.push({ at: this.now(), kind, command_id: commandIdValue, env_id: envId, reason: reason.slice(0, 600) });
+    while (this.evidence.length > this.evidenceLimit) this.evidence.shift();
+  }
+}

@@ -1,0 +1,13 @@
+$ pnpm test
+
+> ecf@0.1.0 test C:\Dev\Worktrees\runx-worker
+> vitest run
+
+
+[... failure-marker scan of the full local log ...]
+(no failure markers)
+ Test Files  100 passed | 3 skipped (103)
+      Tests  1379 passed | 52 skipped (1432)
+   Start at  03:51:25
+   Duration  33.85s (tests 44%, import 33%, transform 22%)
+EXIT=0

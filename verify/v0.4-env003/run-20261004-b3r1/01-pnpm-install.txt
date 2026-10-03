@@ -1,0 +1,4 @@
+$ pnpm install
+
+Done in 805ms using pnpm v10.15.1
+EXIT=0 (captured from wrapper run at 03:53:13, see host.txt)

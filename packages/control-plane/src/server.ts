@@ -19,6 +19,8 @@ import type {
 } from "@ecf/contracts";
 import { createApi } from "./api.ts";
 import { AgentGateway } from "./agent-gateway.ts";
+import { EnvironmentAgentRegistry } from "./environment-agent-registry.ts";
+import type { EnvironmentService } from "./environments.ts";
 import type { StorageCredentialsFactory } from "./agent-gateway.ts";
 import { CatalogService } from "./catalog.ts";
 import type { CatalogRefresher } from "./catalog.ts";
@@ -48,6 +50,8 @@ export interface ControlPlaneDeps {
   storageCredentialsFactory?: StorageCredentialsFactory;
   /** Resolves runtime refs to full revisions for assignments (§7.4). */
   runtimeRegistry?: (ref: RuntimeRef) => RuntimeRevision | undefined;
+  /** ENV003 internal lifecycle authority; API002/WIR001 may supply it later. */
+  environmentService?: EnvironmentService;
   /** Market-data snapshot source for the catalog loop (§18). */
   catalogRefresher?: CatalogRefresher;
 }
@@ -60,6 +64,7 @@ export interface ControlPlane {
   pool: PoolManager;
   scheduler: Scheduler;
   gateway: AgentGateway;
+  environmentAgents: EnvironmentAgentRegistry | null;
   sweeper: Sweeper;
   evidence: EvidenceService;
   woodpecker: WoodpeckerService;
@@ -206,6 +211,15 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     : undefined;
 
   const api = createApi({ store, jobs, leases, pool, gateway, evidence, woodpecker, config, catalog, nodeImages });
+  const environmentAgents = deps.environmentService == null
+    ? null
+    : new EnvironmentAgentRegistry({
+        store,
+        environments: deps.environmentService,
+        gate: config.gate ?? null,
+        now: clock,
+      });
+  environmentAgents?.registerRoutes(api, (authorization) => gateway.authenticate(authorization));
 
   const timers: ReturnType<typeof setInterval>[] = [];
   const errors: { loop: string; error: unknown; at: string }[] = [];
@@ -235,6 +249,7 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     pool,
     scheduler,
     gateway,
+    environmentAgents,
     sweeper,
     evidence,
     woodpecker,
