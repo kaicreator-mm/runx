@@ -1,9 +1,16 @@
 import { createHash } from "node:crypto";
-import { lstat, mkdtemp, readFile, readlink, rm, stat, statfs, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readFile, readlink, rename, rm, stat, statfs, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { createCheckpointRestorer, type CheckpointRestoreInput } from "../src/checkpoint-restore.ts";
+import {
+  cleanupCheckpointStaging,
+  createCheckpointRestorer,
+  installValidatedCheckpointRestore,
+  verifyStagedCheckpointRestore,
+  type CheckpointRestoreInput,
+  type ValidatedStagedRestore,
+} from "../src/checkpoint-restore.ts";
 
 const runRealLinux = process.platform === "linux" && process.env.RUNX_CHK003_REAL_LINUX === "1";
 const suite = runRealLinux ? describe : describe.skip;
@@ -51,6 +58,65 @@ function archive(entries: Array<{ path: string; kind: "directory" | "file" | "sy
   }
   chunks.push(Buffer.alloc(1024));
   return Buffer.concat(chunks);
+}
+
+interface StaleProofHarness {
+  parent: string;
+  staging: string;
+  target: string;
+  tool: string;
+  link: string | undefined;
+  proof: ValidatedStagedRestore;
+}
+
+async function staleProofHarness(withSymlink = false): Promise<StaleProofHarness> {
+  const parent = await mkdtemp(path.join(os.tmpdir(), "runx-chk003-stale-proof-"));
+  const staging = path.join(parent, "stage");
+  const target = path.join(parent, "workspace");
+  await mkdir(staging, { mode: 0o700 });
+  await chmod(staging, 0o700);
+  const bin = path.join(staging, "bin");
+  await mkdir(bin, { mode: 0o755 });
+  await chmod(bin, 0o755);
+  const tool = path.join(bin, "tool");
+  const bytes = Buffer.from([0, 1, 2, 3, 255, 10]);
+  await writeFile(tool, bytes);
+  await chmod(tool, 0o755);
+  const link = withSymlink ? path.join(staging, "current") : undefined;
+  if (link !== undefined) await symlink("bin/tool", link);
+  const entries: Array<Record<string, unknown>> = [
+    { kind: "directory", path: "bin", mode: 0o755 },
+    { kind: "file", path: "bin/tool", mode: 0o755, size_bytes: bytes.byteLength, sha256: sha(bytes) },
+  ];
+  if (link !== undefined) entries.push({ kind: "symlink", path: "current", target: "bin/tool" });
+  const manifest = { contract_version: "0.4.0-workspace-r1", root: "/workspace", entries };
+  const manifestDigest = sha(Buffer.from(JSON.stringify(manifest)));
+  const proof = await verifyStagedCheckpointRestore(staging, manifest as never, target, manifestDigest);
+  return { parent, staging, target, tool, link, proof };
+}
+
+async function expectStaleProofRefusal(
+  mutate: (harness: StaleProofHarness) => Promise<readonly string[] | void>,
+  withSymlink = false,
+): Promise<void> {
+  const h = await staleProofHarness(withSymlink);
+  const extras: string[] = [];
+  try {
+    const returned = await mutate(h);
+    if (returned !== undefined) extras.push(...returned);
+    await expect(
+      installValidatedCheckpointRestore(h.proof, h.target, { compatible: true, descriptor: {} as never } as never),
+    ).rejects.toThrow();
+    await expect(lstat(h.target)).rejects.toMatchObject({ code: "ENOENT" });
+    await cleanupCheckpointStaging(h.staging);
+    await cleanupCheckpointStaging(h.staging);
+    await expect(lstat(h.staging)).rejects.toMatchObject({ code: "ENOENT" });
+    for (const extra of extras) {
+      await rm(extra, { recursive: true, force: true });
+    }
+  } finally {
+    await rm(h.parent, { recursive: true, force: true });
+  }
 }
 
 suite("CHK003 real Linux tuple", () => {
@@ -160,5 +226,68 @@ suite("CHK003 real Linux tuple", () => {
     } finally {
       await rm(parent, { recursive: true, force: true });
     }
+  });
+
+  it("CHK003-DC-K2-STALE-PROOF-SIZE-HASH refuses a different-size file overwrite before rename", async () => {
+    await expectStaleProofRefusal(async (h) => {
+      await writeFile(h.tool, Buffer.from("different-size"));
+    });
+  });
+
+  it("CHK003-DC-K2-STALE-PROOF-SAME-SIZE-BYTES refuses same-size different bytes before rename", async () => {
+    await expectStaleProofRefusal(async (h) => {
+      await writeFile(h.tool, Buffer.from([9, 8, 7, 6, 5, 4]));
+    });
+  });
+
+  it("CHK003-DC-K2-STALE-PROOF-EXTRA-MEMBER refuses an added member before rename", async () => {
+    await expectStaleProofRefusal(async (h) => {
+      await writeFile(path.join(h.staging, "extra"), "x");
+    });
+  });
+
+  it("CHK003-DC-K2-STALE-PROOF-MODE refuses chmod after validation before rename", async () => {
+    await expectStaleProofRefusal(async (h) => {
+      await chmod(h.tool, 0o600);
+    });
+  });
+
+  it("CHK003-DC-K2-STALE-PROOF-SYMLINK-TARGET refuses a retargeted symlink before rename", async () => {
+    await expectStaleProofRefusal(async (h) => {
+      if (h.link === undefined) throw new Error("symlink fixture missing");
+      await rm(h.link);
+      await symlink("bin", h.link);
+    }, true);
+  });
+
+  it("CHK003-DC-K2-STALE-PROOF-KIND refuses file replacement with a directory before rename", async () => {
+    await expectStaleProofRefusal(async (h) => {
+      await rm(h.tool);
+      await mkdir(h.tool);
+    });
+  });
+
+  it("CHK003-DC-K2-STALE-PROOF-MEMBER-INODE refuses same bytes/mode on a different inode", async () => {
+    await expectStaleProofRefusal(async (h) => {
+      const backup = path.join(h.parent, "old-tool-inode");
+      await rename(h.tool, backup);
+      await writeFile(h.tool, Buffer.from([0, 1, 2, 3, 255, 10]));
+      await chmod(h.tool, 0o755);
+      return [backup];
+    });
+  });
+
+  it("CHK003-DC-K2-STALE-PROOF-ROOT-INODE refuses a staging-root swap at the same path", async () => {
+    await expectStaleProofRefusal(async (h) => {
+      const oldRoot = `${h.staging}-old`;
+      await rename(h.staging, oldRoot);
+      await mkdir(h.staging, { mode: 0o700 });
+      await chmod(h.staging, 0o700);
+      await mkdir(path.join(h.staging, "bin"), { mode: 0o755 });
+      await chmod(path.join(h.staging, "bin"), 0o755);
+      await writeFile(path.join(h.staging, "bin/tool"), Buffer.from([0, 1, 2, 3, 255, 10]));
+      await chmod(path.join(h.staging, "bin/tool"), 0o755);
+      return [oldRoot];
+    });
   });
 });
