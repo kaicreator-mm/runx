@@ -342,10 +342,18 @@ function requireRuntimeRevision(recordValue: unknown, request: CheckpointRestore
   }
 }
 
+function decodeUtf8(bytes: Uint8Array, context: string): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new RestoreFault("CHECKPOINT_CORRUPT", `${context} is not valid UTF-8`);
+  }
+}
+
 function decodeField(bytes: Uint8Array): string {
   const zero = bytes.indexOf(0);
   const slice = zero >= 0 ? bytes.subarray(0, zero) : bytes;
-  return new TextDecoder("utf-8", { fatal: true }).decode(slice).trimEnd();
+  return decodeUtf8(slice, "TAR text field").trimEnd();
 }
 
 function tarNumber(bytes: Uint8Array): number {
@@ -385,13 +393,13 @@ function parsePax(payload: Uint8Array): Map<string, string> {
     let space = offset;
     while (space < payload.length && payload[space] !== 0x20) space += 1;
     if (space === payload.length) throw new RestoreFault("CHECKPOINT_CORRUPT", "PAX record has no length delimiter");
-    const lengthText = new TextDecoder("ascii", { fatal: true }).decode(payload.subarray(offset, space));
+    const lengthText = new TextDecoder("ascii").decode(payload.subarray(offset, space));
     if (!/^[1-9][0-9]*$/.test(lengthText)) throw new RestoreFault("CHECKPOINT_CORRUPT", "PAX record length is malformed");
     const length = Number(lengthText);
     if (!Number.isSafeInteger(length) || length <= 0 || offset + length > payload.length) {
       throw new RestoreFault("CHECKPOINT_CORRUPT", "PAX record length exceeds payload");
     }
-    const record = new TextDecoder("utf-8", { fatal: true }).decode(payload.subarray(space + 1, offset + length));
+    const record = decodeUtf8(payload.subarray(space + 1, offset + length), "PAX record");
     if (!record.endsWith("\n")) throw new RestoreFault("CHECKPOINT_CORRUPT", "PAX record is not newline terminated");
     const body = record.slice(0, -1);
     const equals = body.indexOf("=");
