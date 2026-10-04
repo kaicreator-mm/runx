@@ -171,6 +171,14 @@ export class EnvironmentAgentRegistry {
     { order: CheckpointSaveCaptureOrder; allocation: AllocationRef; command: CheckpointSaveCaptureCommand }
   >();
   private saveCaptureHandler: ((command: CheckpointSaveCaptureCommand) => Promise<unknown>) | null = null;
+  // RES001 (Q3-A): additive release-scoped seam — single minted
+  // checkpoint_save_capture command per RELEASE op, reusing the CHK002 command
+  // schema and the op-kind-agnostic node handler unchanged.
+  private readonly releaseCaptureCommands = new Map<
+    string,
+    { order: CheckpointSaveCaptureOrder; allocation: AllocationRef; command: CheckpointSaveCaptureCommand }
+  >();
+  private releaseCaptureHandler: ((command: CheckpointSaveCaptureCommand) => Promise<unknown>) | null = null;
 
   constructor(deps: EnvironmentAgentRegistryDeps) {
     this.store = deps.store;
@@ -493,6 +501,111 @@ export class EnvironmentAgentRegistry {
       throw new EnvironmentServiceError("unavailable", "no checkpoint save capture handler is registered");
     }
     return this.saveCaptureHandler(command);
+  }
+
+  //
+  // RES001 release-internal capture seam (Q3-A, additive; zero deleted lines).
+  // The release-internal Save dispatches the SAME typed checkpoint_save_capture
+  // command through its own release-scoped admission: the environment must be
+  // RELEASING with the RELEASE operation as the active authority and the live
+  // durable allocation must match. CHK002-owned lines above are untouched; the
+  // node handler stays op-kind agnostic and unchanged.
+
+  /** One-time registration of the node-side release-capture delivery handler. */
+  registerReleaseCheckpointCaptureHandler(
+    handler: (command: CheckpointSaveCaptureCommand) => Promise<unknown>,
+  ): void {
+    if (this.releaseCaptureHandler != null) {
+      throw new EnvironmentServiceError("conflict", "release checkpoint capture handler is already registered");
+    }
+    this.releaseCaptureHandler = handler;
+  }
+
+  /**
+   * Validate release currentness (RELEASING authority, active RELEASE op,
+   * current allocation/owner/op fence) and mint the single typed capture
+   * command for the release-internal Save under the RELEASE op token.
+   */
+  queueReleaseCheckpointCapture(input: {
+    fence: EnvironmentFence;
+    allocation: AllocationRef;
+    order: CheckpointSaveCaptureOrder;
+  }): CheckpointSaveCaptureCommand {
+    const order = CheckpointSaveCaptureOrderSchema.parse(input.order);
+    const environment = this.store.getEnvironment(input.fence.envId);
+    if (environment == null) throw new EnvironmentServiceError("not_found", "environment is not visible");
+    if (!environmentMatchesFence(environment, input.fence)) {
+      throw new EnvironmentServiceError("conflict", "Environment fence is not current");
+    }
+    if (environment.state !== "RELEASING") {
+      throw new EnvironmentServiceError("conflict", "release capture requires the RELEASING Release authority");
+    }
+    if (environment.tenant !== order.tenant || environment.env_id !== order.env_id || input.fence.opId !== order.op_id) {
+      throw new EnvironmentServiceError("conflict", "release capture order identities differ from current authority");
+    }
+    if (input.fence.ownerId == null || input.fence.ownerId !== order.owner_id || order.generation !== input.fence.generation) {
+      throw new EnvironmentServiceError("conflict", "release capture order owner/generation is not current");
+    }
+    const operation = this.store.getEnvironmentOperation(input.fence.opId);
+    if (operation == null || operation.env_id !== input.fence.envId ||
+        operation.kind !== "RELEASE" || operation.expected_generation !== input.fence.generation ||
+        (operation.phase !== "ADMITTED" && operation.phase !== "RUNNING")) {
+      throw new EnvironmentServiceError("conflict", "Release operation is not the current active RELEASE authority");
+    }
+    const durable = currentAllocation(this.store, input.fence.envId, input.fence.generation);
+    const durableRef = durable == null ? null : allocationRefFromRecord(durable);
+    if (durable == null || durableRef == null || !allocationRefEquals(durableRef, input.allocation) ||
+        !allocationRefEquals(durableRef, order.allocation)) {
+      throw new EnvironmentServiceError("conflict", "release capture allocation does not match the current durable allocation");
+    }
+    const intentId = `release-capture:${input.fence.opId}`;
+    const prior = this.releaseCaptureCommands.get(intentId);
+    if (prior != null) {
+      if (stableStringify(prior.order) !== stableStringify(order) || !allocationRefEquals(prior.allocation, input.allocation)) {
+        throw new EnvironmentServiceError("conflict", "release capture intent is already bound to different immutable input");
+      }
+      return prior.command;
+    }
+    const command = CheckpointSaveCaptureCommandSchema.parse({
+      command_kind: "checkpoint_save_capture",
+      command_id: `envcmd-rel-${sha256Hex(stableStringify({
+        op_id: input.fence.opId,
+        env_id: input.fence.envId,
+        generation: input.fence.generation,
+        checkpoint_id: order.checkpoint_id,
+      })).slice(0, 40)}`,
+      tenant: order.tenant,
+      env_id: order.env_id,
+      generation: order.generation,
+      owner_id: order.owner_id,
+      agent_incarnation_id: order.agent_incarnation_id,
+      op_id: order.op_id,
+      operation_token: order.operation_token,
+      checkpoint_id: order.checkpoint_id,
+      checkpoint_revision: order.checkpoint_revision,
+      allocation: durableRef,
+      storage: { op_prefix: order.storage_op_prefix },
+      limits: order.limits,
+    });
+    this.releaseCaptureCommands.set(intentId, { order, allocation: input.allocation, command });
+    return command;
+  }
+
+  /**
+   * Deliver the minted release-capture command through the registered
+   * handler. Unknown or tampered command identities are refused before any
+   * dispatch.
+   */
+  async dispatchReleaseCheckpointCapture(raw: unknown): Promise<unknown> {
+    const command = CheckpointSaveCaptureCommandSchema.parse(raw);
+    const intent = [...this.releaseCaptureCommands.values()].find((candidate) => candidate.command.command_id === command.command_id);
+    if (intent == null || stableStringify(intent.command) !== stableStringify(command)) {
+      throw new EnvironmentServiceError("conflict", "release capture command was not minted by this registry");
+    }
+    if (this.releaseCaptureHandler == null) {
+      throw new EnvironmentServiceError("unavailable", "no release checkpoint capture handler is registered");
+    }
+    return this.releaseCaptureHandler(command);
   }
 
   private assertQueueAuthority(

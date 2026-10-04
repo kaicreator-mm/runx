@@ -341,6 +341,10 @@ export const CheckpointPublicationDenialCodeSchema = z.enum([
   "tenant_mismatch",
   "environment_mismatch",
   "environment_not_saving",
+  // RES001 (CONTROLLER_ADJUDICATION 5979682447 Q1-A): the release-internal
+  // Save publication scope is denied with its own typed codes.
+  "environment_not_releasing",
+  "operation_not_release",
   "generation_mismatch",
   "state_version_mismatch",
   "owner_not_current",
@@ -443,6 +447,15 @@ export function decideCheckpointPublication(input: {
   >;
   idle: EnvironmentIdleFacts;
   backing: DurableCheckpointBacking;
+  /**
+   * RES001 release-internal Save scope (CONTROLLER_ADJUDICATION 5979682447
+   * Q1-A). Present only when the caller holds durable proof that the active
+   * RELEASE operation has begun its internal Save phase under its own token —
+   * i.e. the op row is `kind='RELEASE'` with the bound checkpoint reservation.
+   * Absent ⇒ the historical SAVING+SAVE authority applies byte-identically
+   * (a RELEASING/RELEASE attempt without this fact is denied).
+   */
+  release_internal_save?: { release_op_id: string };
 }): CheckpointPublicationDecision {
   const { attempt, environment, owner, operation, idle, backing } = input;
   const descriptor = CheckpointDescriptorSchema.parse(input.descriptor);
@@ -450,7 +463,18 @@ export function decideCheckpointPublication(input: {
   if (environment.env_id !== attempt.env_id || owner.env_id !== attempt.env_id || operation.env_id !== attempt.env_id) {
     return publicationDenied("environment_mismatch", "environment membership changed before publication");
   }
-  if (environment.state !== "SAVING") return publicationDenied("environment_not_saving", "save publication requires the SAVING Save authority");
+  if (input.release_internal_save != null) {
+    // Release-internal Save publication: the internal Save runs under the SAME
+    // RELEASE op token with the environment in RELEASING. Never admits a public
+    // SAVE and never admits a SAVING environment.
+    if (environment.state !== "RELEASING") return publicationDenied("environment_not_releasing", "release-internal save publication requires the RELEASING Release authority");
+    if (operation.kind !== "RELEASE") return publicationDenied("operation_not_release", "release-internal save publication requires the active RELEASE operation");
+    if (input.release_internal_save.release_op_id !== attempt.expected_op_id) {
+      return publicationDenied("operation_not_current", "release-internal save must run under the same RELEASE op token");
+    }
+  } else {
+    if (environment.state !== "SAVING") return publicationDenied("environment_not_saving", "save publication requires the SAVING Save authority");
+  }
   if (environment.generation !== attempt.expected_generation || owner.generation !== attempt.expected_generation) {
     return publicationDenied("generation_mismatch", "owner generation is stale");
   }
@@ -464,7 +488,9 @@ export function decideCheckpointPublication(input: {
   if (environment.active_operation_id !== attempt.expected_op_id || operation.op_id !== attempt.expected_op_id) {
     return publicationDenied("operation_not_current", "save operation is not the active operation");
   }
-  if (operation.kind !== "SAVE") return publicationDenied("operation_not_save", "active operation is not SAVE");
+  if (input.release_internal_save != null) {
+    if (operation.kind !== "RELEASE") return publicationDenied("operation_not_release", "release-internal save publication requires the active RELEASE operation");
+  } else if (operation.kind !== "SAVE") return publicationDenied("operation_not_save", "active operation is not SAVE");
   if (operation.phase !== "ADMITTED" && operation.phase !== "RUNNING") {
     return publicationDenied("operation_not_current", "save operation is not active");
   }
