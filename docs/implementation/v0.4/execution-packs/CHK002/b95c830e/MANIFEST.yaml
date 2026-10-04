@@ -145,3 +145,12 @@ binding_decisions:
 - 'Routing R2 (protocol §3b): one local operator (zcode GLM, other:local-builder-01) implements end-to-end incl.
   shared-file additions, tests, real Linux + storage tuple and gates; transport_split labels describe edit discipline
   only (web = new file, local = exact-anchor additive).'
+- 'Q7 (CONTROLLER_ADJUDICATION 5977803272 on #110, 2026-10-04): capture representation safety vs restore/install
+  safety are distinct authorities. validateCheckpointArchive gains an optional 4th parameter safety: "install" |
+  "capture" (default "install", byte-identical restore behavior for all existing call sites). In "capture" scope only
+  the symlink-target install-safety check is skipped; every structural and archive<->manifest agreement check is
+  unchanged. The capture self-check (checkpoint-capture.ts) invokes the validator in capture scope; CHK003 restore-time
+  install-safety is not weakened. Write set amended: packages/node-agent/src/checkpoint-restore.ts added under the
+  local rule (additive scope parameter + doc comment only, zero deleted CHK003 logic lines). Foreign-device fixture
+  must use a true different-device mount (tmpfs), not a same-filesystem bind mount. Non-claims preserved:
+  OSS_PRODUCTION_DURABILITY=NOT_CLAIMED; Fs development durability only.'

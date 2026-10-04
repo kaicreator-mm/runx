@@ -32,7 +32,7 @@ There is no Checkpoint table yet.
 
 ### Existing CHK003 archive validator
 
-`packages/node-agent/src/checkpoint-restore.ts` already exports `validateCheckpointArchive(...)` against a `ValidatedWorkspaceManifest` and limits. CHK002's PAX writer should self-check the generated archive through this existing validator; do not fork archive membership/path rules.
+`packages/node-agent/src/checkpoint-restore.ts` already exports `validateCheckpointArchive(...)` against a `ValidatedWorkspaceManifest` and limits. CHK002's PAX writer self-checks the generated archive through this existing validator, invoked with `safety: "capture"` per Q7; do not fork archive membership/path rules. Capture scope is identical to the default install scope in every check except the symlink-target install-safety verdict, which remains restore-time (CHK003) authority and is not weakened.
 
 ### ENV003 bound pack — read only until merge
 
