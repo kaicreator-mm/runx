@@ -1,0 +1,157 @@
+== exact commands (dispatch v0.4-CHK002-B1, TEST_MATRIX real_environment; commit C) ==
+cd /home/cc/runx-chk002-b1 (detached checkout of 10454916c0c01a893cceabba93aef53ce7edae3b = C, cloned from /mnt/c/Dev/xCode/runx, no GitHub fetch in WSL)
+env: RUNX_CHK002_REAL_LINUX=1 RUNX_CHK002_FS_STORAGE=1 RUNX_CHK002_EXT4=1 RUNX_CHK002_WSL_ROOT=1 TMPDIR=/home/cc/chk002-real-tmp-b1 timeout 540 /usr/bin/node ./node_modules/vitest/vitest.mjs run <project> <file>
+== identity ==
+0
+root
+v24.21.0
+10.15.1
+git version 2.53.0
+== host ==
+Linux Nilar 6.18.40.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Fri Jul 31 22:12:15 UTC 2026 x86_64 GNU/Linux
+PRETTY_NAME="Ubuntu 26.04.1 LTS"
+== checkout ==
+HEAD: 10454916c0c01a893cceabba93aef53ce7edae3b
+dirty: 0 entries
+== tmpdir ==
+TMPDIR=/home/cc/chk002-real-tmp-b1 fstype(stat -f): ext2/ext3 fstype(findmnt): ext4
+/tmp fstype: tmpfs (tmpfs — NOT used)
+== run 1/3: node-agent checkpoint-capture (real Linux codec + root fixtures) ==
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90m/home/cc/runx-chk002-b1[39m
+
+ [31m❯[39m [30m[43m @ecf/node-agent [49m[39m test/checkpoint-capture.test.ts [2m([22m[2m23 tests[22m[2m | [22m[31m4 failed[39m[2m)[22m[33m 306[2mms[22m[39m
+   [32m✓[39m CHK002 capture codec exported surface [2m(6)[22m
+     [32m✓[39m strict constructor rejects capability keys and caller-chosen roots[32m 6[2mms[22m[39m
+     [32m✓[39m captures an empty workspace as a valid zero-entry canonical manifest[32m 15[2mms[22m[39m
+     [32m✓[39m CHK002-P2 (host-safe): identical nested trees produce identical canonical manifests, identities and archives[32m 38[2mms[22m[39m
+     [32m✓[39m CHK002-N3 (host-safe): entry-count quota overflow fails the whole capture[32m 10[2mms[22m[39m
+     [32m✓[39m CHK002-N3 (host-safe): single-file quota overflow fails the whole capture[32m 4[2mms[22m[39m
+     [32m✓[39m CHK002-DC-K4-unknown: an unlisted capture-result kind can never yield a success proof[32m 1[2mms[22m[39m
+   [32m✓[39m CHK002 runner Save-capture seam [2m(7)[22m
+     [32m✓[39m strict registration rejects release/restore/GC capability keys[32m 6[2mms[22m[39m
+     [32m✓[39m handleCheckpointSaveCapture captures the internally resolved owner root and binds the op prefix[32m 20[2mms[22m[39m
+     [32m✓[39m CHK002-DC-K5-caller-root: the command can never carry an alternate workspace root[32m 3[2mms[22m[39m
+     [32m✓[39m CHK002-STALE-FENCE: a command bound to another incarnation is refused[32m 5[2mms[22m[39m
+     [32m✓[39m a put escaping the server-owned op prefix is a stale fence, not a completion[32m 9[2mms[22m[39m
+     [32m✓[39m CHK002-NOT-QUIESCENT: capture is unreachable while an owner poll is in flight[32m 35[2mms[22m[39m
+     [32m✓[39m unregistered runners refuse capture[32m 3[2mms[22m[39m
+   [31m❯[39m CHK002 real-Linux codec fidelity [2m(8)[22m
+[31m     [31m×[31m CHK002-P1: nested dirs, text/binary bytes, executable mode, relative/absolute/dangling symlinks[39m[32m 29[2mms[22m[39m
+     [32m✓[39m CHK002-P2: identical trees captured twice are byte-identical (manifest, identity, archive)[32m 16[2mms[22m[39m
+     [32m✓[39m CHK002-N1: a FIFO fails the whole capture with sanitized relative evidence[32m 22[2mms[22m[39m
+     [32m✓[39m CHK002-N1/DC-K4-socket: a unix socket member fails the whole capture[32m 22[2mms[22m[39m
+[31m     [31m×[31m CHK002-N2: an outside-root sentinel is never captured or modified[39m[32m 11[2mms[22m[39m
+[31m     [31m×[31m CHK002-DC-K5-symlink-escape: dangling/escaping link text is recorded and the target is never read[39m[32m 6[2mms[22m[39m
+     [32m✓[39m CHK002-N3: total-byte and entry quotas fail whole on real Linux[32m 6[2mms[22m[39m
+     [32m✓[39m CHK002-EXT4: when the ext4 gate is set, the private TMPDIR is really ext4[32m 1[2mms[22m[39m
+   [31m❯[39m CHK002 privileged root-only fixtures (WSL root) [2m(2)[22m
+     [32m✓[39m CHK002-N1/DC-K4-device: a character device fails the whole capture[32m 12[2mms[22m[39m
+[31m     [31m×[31m CHK002-N2/DC-K5-foreign-device: a foreign mount is excluded and never traversed[39m[32m 22[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 4 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/node-agent [49m[39m test/checkpoint-capture.test.ts[2m > [22mCHK002 real-Linux codec fidelity[2m > [22mCHK002-P1: nested dirs, text/binary bytes, executable mode, relative/absolute/dangling symlinks
+[31m[1mAssertionError[22m: expected 'IO_FAILURE' to be 'CAPTURED' // Object.is equality[39m
+
+Expected: [32m"[7mCAPT[27mURE[7mD[27m"[39m
+Received: [31m"[7mIO_FAIL[27mURE"[39m
+
+[36m [2m❯[22m test/checkpoint-capture.test.ts:[2m350:27[22m[39m
+    [90m348|[39m       const capture = createCheckpointCapture({ limits: LIMITS });
+    [90m349|[39m       const result = await capture.capture(root, LIMITS);
+    [90m350|[39m       expect(result.kind).toBe("CAPTURED");
+    [90m   |[39m                           [31m^[39m
+    [90m351|[39m       if (result.kind !== "CAPTURED") return;
+    [90m352|[39m       const entries = result.facts.manifest.entries;
+[90m [2m❯[22m withRoot test/checkpoint-capture.test.ts:[2m53:5[22m[39m
+[90m [2m❯[22m test/checkpoint-capture.test.ts:[2m339:5[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/4]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/node-agent [49m[39m test/checkpoint-capture.test.ts[2m > [22mCHK002 real-Linux codec fidelity[2m > [22mCHK002-N2: an outside-root sentinel is never captured or modified
+[31m[1mAssertionError[22m: expected 'IO_FAILURE' to be 'CAPTURED' // Object.is equality[39m
+
+Expected: [32m"[7mCAPT[27mURE[7mD[27m"[39m
+Received: [31m"[7mIO_FAIL[27mURE"[39m
+
+[36m [2m❯[22m test/checkpoint-capture.test.ts:[2m427:27[22m[39m
+    [90m425|[39m       const capture = createCheckpointCapture({ limits: LIMITS });
+    [90m426|[39m       const result = await capture.capture(root, LIMITS);
+    [90m427|[39m       expect(result.kind).toBe("CAPTURED");
+    [90m   |[39m                           [31m^[39m
+    [90m428|[39m       if (result.kind !== "CAPTURED") return;
+    [90m429|[39m       const link = result.facts.manifest.entries.find((entry) => entry…
+[90m [2m❯[22m withRoot test/checkpoint-capture.test.ts:[2m53:5[22m[39m
+[90m [2m❯[22m test/checkpoint-capture.test.ts:[2m420:5[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/4]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/node-agent [49m[39m test/checkpoint-capture.test.ts[2m > [22mCHK002 real-Linux codec fidelity[2m > [22mCHK002-DC-K5-symlink-escape: dangling/escaping link text is recorded and the target is never read
+[31m[1mAssertionError[22m: expected 'IO_FAILURE' to be 'CAPTURED' // Object.is equality[39m
+
+Expected: [32m"[7mCAPT[27mURE[7mD[27m"[39m
+Received: [31m"[7mIO_FAIL[27mURE"[39m
+
+[36m [2m❯[22m test/checkpoint-capture.test.ts:[2m443:27[22m[39m
+    [90m441|[39m       const capture = createCheckpointCapture({ limits: LIMITS });
+    [90m442|[39m       const result = await capture.capture(root, LIMITS);
+    [90m443|[39m       expect(result.kind).toBe("CAPTURED");
+    [90m   |[39m                           [31m^[39m
+    [90m444|[39m       if (result.kind !== "CAPTURED") return;
+    [90m445|[39m       expect(result.facts.manifest.entries).toHaveLength(1);
+[90m [2m❯[22m withRoot test/checkpoint-capture.test.ts:[2m53:5[22m[39m
+[90m [2m❯[22m test/checkpoint-capture.test.ts:[2m439:5[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/4]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/node-agent [49m[39m test/checkpoint-capture.test.ts[2m > [22mCHK002 privileged root-only fixtures (WSL root)[2m > [22mCHK002-N2/DC-K5-foreign-device: a foreign mount is excluded and never traversed
+[31m[1mAssertionError[22m: expected 2096 not to be 2096 // Object.is equality[39m
+[36m [2m❯[22m test/checkpoint-capture.test.ts:[2m494:32[22m[39m
+    [90m492|[39m         const rootDev = Number((await lstat(root)).dev);
+    [90m493|[39m         const foreignDev = Number((await lstat(foreign)).dev);
+    [90m494|[39m         expect(foreignDev).not.toBe(rootDev);
+    [90m   |[39m                                [31m^[39m
+    [90m495|[39m         await writeFile(path.join(root, "local.txt"), "local");
+    [90m496|[39m         const capture = createCheckpointCapture({ limits: LIMITS });
+[90m [2m❯[22m withRoot test/checkpoint-capture.test.ts:[2m53:5[22m[39m
+[90m [2m❯[22m test/checkpoint-capture.test.ts:[2m483:5[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m4 failed[39m[22m[2m | [22m[1m[32m19 passed[39m[22m[90m (23)[39m
+[2m   Start at [22m 08:04:12
+[2m   Duration [22m 2.46s[2m (transform 48%, import 27%, tests 21%, worker 4%)[22m
+
+
+VITEST_EXIT_1=1
+== run 2/3: control-plane checkpoint-save (SQLite Tx1/Tx2/F2 on Linux) ==
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90m/home/cc/runx-chk002-b1[39m
+
+(node:1156) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/checkpoint-save.test.ts [2m([22m[2m26 tests[22m[2m)[22m[33m 490[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m26 passed[39m[22m[90m (26)[39m
+[2m   Start at [22m 08:04:16
+[2m   Duration [22m 1.77s[2m (transform 45%, tests 35%, import 19%, worker 1%)[22m
+
+
+VITEST_EXIT_2=0
+== run 3/3: storage checkpoints (FsBackend transport on Linux ext4) ==
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90m/home/cc/runx-chk002-b1[39m
+
+ [32m✓[39m [30m[43m @ecf/storage [49m[39m test/checkpoints.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 38[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m9 passed[39m[22m[90m (9)[39m
+[2m   Start at [22m 08:04:18
+[2m   Duration [22m 1.53s[2m (import 56%, transform 40%, tests 3%, worker 1%)[22m
+
+
+VITEST_EXIT_3=0
