@@ -3,7 +3,9 @@
  * #174-comment-5974869973). All ports are injected fakes; no real network.
  * Oracle ids: T006-META-01, T006-META-02, T006-ID-01, T006-ID-02, T006-SRI-01,
  * T006-SRI-02, T006-PRIV-01, T006-PRIV-02, T006-PRIV-03, T006-COLD-01,
- * T006-COLD-02, T006-MISS-01, T006-MISS-02, T006-CONFIG-01, T006-ISOL-01.
+ * T006-COLD-02, T006-MISS-01, T006-MISS-02, T006-CONFIG-01, T006-ISOL-01,
+ * plus repair oracles T006-OUTAGE-BOUND-01, T006-HEAD-01, T006-AUTH-HEADER-01,
+ * T006-ADMIT-OUTCOME-01 (Fresh Independent Review findings 1-4).
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -662,6 +664,132 @@ describe("npm relay package isolation", () => {
         expect(statement).toContain('"@ecf/contracts"');
       }
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Repair oracles — Fresh Independent Review findings 1-4
+// ---------------------------------------------------------------------------
+
+describe("port outage exception boundaries (review finding 1)", () => {
+  it("T006-OUTAGE-BOUND-01: throwing SharedLookupPort yields a bounded failure response, not an unhandled rejection", async () => {
+    const rig = mkRig({ originScript: [{ status: 200, headers: {}, body: TARBALL_BODY }] });
+    rig.ports.sharedLookup = {
+      lookup: async () => {
+        throw new Error("shared store connection reset");
+      },
+    };
+    const result = await handleNpmRequest(tarballCtx(), rig.config, rig.ports);
+
+    expect(result.outcome).toBe("refused");
+    if (result.outcome !== "refused") return;
+    expect(result.decision).toEqual({ verdict: "failure", path: "failure", reason_code: "origin_unavailable" });
+    expect(result.status).toBe(502);
+    expect(eventNames(result)).toContain("reuse.origin_decision");
+    // Failed closed before any other network side effect; nothing served or admitted.
+    expect(rig.origin.calls).toHaveLength(0);
+    expect(rig.store.admissionCalls).toHaveLength(0);
+  });
+
+  it("T006-OUTAGE-BOUND-01: throwing OriginFetchPort degrades truthfully on tarball and metadata paths", async () => {
+    const rig = mkRig({ originScript: [] });
+    rig.ports.originFetch = {
+      fetch: async () => {
+        throw new Error("ECONNRESET");
+      },
+    };
+    const tarball = await handleNpmRequest(tarballCtx(), rig.config, rig.ports);
+    expect(tarball.outcome).toBe("refused");
+    if (tarball.outcome !== "refused") return;
+    expect(tarball.decision).toEqual({ verdict: "failure", path: "failure", reason_code: "origin_unavailable" });
+    expect(tarball.status).toBe(502);
+    expect(eventNames(tarball)).toContain("reuse.origin_decision");
+    expect(rig.store.admissionCalls).toHaveLength(0);
+
+    const meta = await handleNpmRequest(metadataCtx("/left-pad"), rig.config, rig.ports);
+    expect(meta.outcome).toBe("refused");
+    if (meta.outcome !== "refused") return;
+    expect(meta.decision.reason_code).toBe("origin_unavailable");
+    expect(eventNames(meta)).toContain("reuse.origin_decision");
+  });
+});
+
+describe("HEAD tarball semantics (review finding 2)", () => {
+  it("T006-HEAD-01: HEAD 2xx with null body is a valid empty serve — no refusal, no admission", async () => {
+    const rig = mkRig({ originScript: [{ status: 200, headers: { "content-length": "0" }, body: null }] });
+    const result = await handleNpmRequest(tarballCtx({ method: "HEAD" }), rig.config, rig.ports);
+
+    expect(result.outcome).toBe("served");
+    if (result.outcome !== "served") return;
+    expect(result.status).toBe(200);
+    expect(result.body.length).toBe(0);
+    expect(result.headers["content-length"]).toBe("0");
+    expect(result.decision).toEqual({ verdict: "shared_lookup_miss", path: "origin", reason_code: "shared_object_missing" });
+    // No bytes: nothing to verify and nothing to admit.
+    expect(rig.store.admissionCalls).toHaveLength(0);
+    expect(findEvent(result, "reuse.origin_fetch")?.artifact_body_bytes).toBeNull();
+  });
+
+  it("T006-HEAD-01 (contrast): GET 2xx with null body stays a bounded origin_unavailable refusal", async () => {
+    const rig = mkRig({ originScript: [{ status: 200, headers: {}, body: null }] });
+    const result = await handleNpmRequest(tarballCtx({ method: "GET" }), rig.config, rig.ports);
+    expect(result.outcome).toBe("refused");
+    if (result.outcome !== "refused") return;
+    expect(result.decision.reason_code).toBe("origin_unavailable");
+  });
+});
+
+describe("upstream challenge passthrough (review finding 3)", () => {
+  it("T006-AUTH-HEADER-01: www-authenticate survives the response allowlist for npm scope/OTP negotiation", async () => {
+    const challenge = 'Bearer realm="https://registry.npmjs.example", scope="@acme/tiny"';
+    const rig = mkRig({
+      originScript: [{ status: 401, headers: { "www-authenticate": challenge }, body: new Uint8Array() }],
+    });
+    const result = await handleNpmRequest(metadataCtx("/@acme%2Ftiny"), rig.config, rig.ports);
+
+    expect(result.outcome).toBe("served");
+    if (result.outcome !== "served") return;
+    expect(result.status).toBe(401);
+    expect(result.headers["www-authenticate"]).toBe(challenge);
+  });
+});
+
+describe("admission outcome accounting (review finding 4)", () => {
+  it("T006-ADMIT-OUTCOME-01: ok:true emits reuse.admission; ok:false emits bounded failure accounting instead and still serves", async () => {
+    const okRig = mkRig({ originScript: [{ status: 200, headers: {}, body: TARBALL_BODY }] });
+    const served = await handleNpmRequest(tarballCtx(), okRig.config, okRig.ports);
+    expect(served.outcome).toBe("served");
+    const admissionEvent = findEvent(served, "reuse.admission");
+    expect(admissionEvent?.verdict).toBe("shared_lookup_miss");
+    expect(admissionEvent?.reason_code).toBe("shared_object_missing");
+
+    const failRig = mkRig({ originScript: [{ status: 200, headers: {}, body: TARBALL_BODY }] });
+    failRig.ports.sharedAdmission = {
+      admit: async () => ({ ok: false, reason: "storage_quota_exceeded" }),
+    };
+    const stillServed = await handleNpmRequest(tarballCtx({ operation_id: "op-admit-fail" }), failRig.config, failRig.ports);
+    expect(stillServed.outcome).toBe("served");
+    if (stillServed.outcome !== "served") return;
+    expect(bytesEqual(stillServed.body, TARBALL_BODY)).toBe(true);
+    expect(findEvent(stillServed, "reuse.admission")).toBeUndefined();
+    const failureAccounting = findEvent(stillServed, "reuse.origin_decision");
+    expect(failureAccounting?.verdict).toBe("failure");
+    expect(failureAccounting?.reason_code).toBe("origin_unavailable");
+  });
+
+  it("T006-ADMIT-OUTCOME-01: throwing admission port never fails an already-verified serve (finding 1 boundary)", async () => {
+    const rig = mkRig({ originScript: [{ status: 200, headers: {}, body: TARBALL_BODY }] });
+    rig.ports.sharedAdmission = {
+      admit: async () => {
+        throw new Error("admission service panicked");
+      },
+    };
+    const result = await handleNpmRequest(tarballCtx({ operation_id: "op-admit-throw" }), rig.config, rig.ports);
+    expect(result.outcome).toBe("served");
+    if (result.outcome !== "served") return;
+    expect(bytesEqual(result.body, TARBALL_BODY)).toBe(true);
+    expect(findEvent(result, "reuse.admission")).toBeUndefined();
+    expect(findEvent(result, "reuse.origin_decision")?.reason_code).toBe("origin_unavailable");
   });
 });
 

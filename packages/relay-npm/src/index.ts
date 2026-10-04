@@ -20,6 +20,11 @@
  * types injected by T-010; tests inject fakes (no real network). All
  * accounting is emitted in the T-001 telemetry envelope shape with metadata
  * control bytes and artifact body bytes accounted separately.
+ *
+ * Outage isolation (§14.2): injected ports are failure-isolated — a port that
+ * throws degrades to a bounded truthful failure (origin_unavailable) with a
+ * reuse.origin_decision accounting event, and the HTTP adapter always
+ * terminates its response instead of rejecting into the transport.
  */
 import { createHash } from "node:crypto";
 import {
@@ -182,6 +187,8 @@ const RESPONSE_HEADER_ALLOWLIST: readonly string[] = [
   "expires",
   "date",
   "accept-ranges",
+  // 401/403 challenges must reach the package manager for npm scope/OTP negotiation.
+  "www-authenticate",
 ];
 
 function pickResponseHeaders(upstream: Readonly<Record<string, string>>): Record<string, string> {
@@ -320,6 +327,51 @@ function refusedResult(
   };
 }
 
+/**
+ * §14.2 outage isolation: an injected port implementation that throws becomes
+ * `null` — a bounded outage signal the flow maps to a truthful refusal — so a
+ * shared/origin outage can never reject `handleNpmRequest` or crash the host.
+ */
+async function portCall<T>(call: () => Promise<T>): Promise<T | null> {
+  try {
+    return await call();
+  } catch {
+    return null;
+  }
+}
+
+/** Identity-contextual bounded outage refusal: reuse.origin_decision failure event + truthful 502. */
+function originUnavailableRefusal(
+  ctx: NpmRequestContext,
+  events: ReuseTelemetryEventEnvelope[],
+  core: Pick<
+    EnvelopeBase,
+    | "operationId"
+    | "workloadId"
+    | "tenantId"
+    | "objectKind"
+    | "identityFingerprint"
+    | "sourceAuthorityId"
+    | "sharingScope"
+    | "metadataControlBytes"
+    | "destinationCategory"
+  >,
+): NpmRelayResult {
+  events.push(
+    buildEnvelope(ctx, {
+      ...core,
+      event: "reuse.origin_decision",
+      path: "failure",
+      verdict: "failure",
+      reasonCode: "origin_unavailable",
+      artifactBodyBytes: null,
+      sharedBytesServed: 0,
+      nativeLocalBytesObserved: null,
+    }),
+  );
+  return refusedResult(ctx, events, "failure", "origin_unavailable", null);
+}
+
 function passthroughProxy(
   ctx: NpmRequestContext,
   config: RelayNpmConfig,
@@ -374,12 +426,43 @@ async function proxyThroughOrigin(
 ): Promise<NpmRelayResult> {
   const authorityOrigin = urlOriginOf(authority.canonical_origin) ?? authority.canonical_origin;
   const url = joinUrl(authority.canonical_origin, ctx.request.url_path);
-  const outcome = await ports.originFetch.fetch({
-    url,
-    method: ctx.method,
-    headers: forwardHeaders(ctx.headers, authorityOrigin, url),
-    destination_category: destinationCategory(authority),
-  });
+  const outcome = await portCall(() =>
+    ports.originFetch.fetch({
+      url,
+      method: ctx.method,
+      headers: forwardHeaders(ctx.headers, authorityOrigin, url),
+      destination_category: destinationCategory(authority),
+    }),
+  );
+  if (outcome == null) {
+    // §14.2 outage isolation: a throwing port degrades to a bounded truthful failure, never a rejection.
+    return refusedResult(
+      ctx,
+      [
+        buildEnvelope(ctx, {
+          event: "reuse.origin_decision",
+          operationId: ctx.operation_id,
+          workloadId: ctx.workload_id,
+          tenantId: ctx.tenant_id,
+          objectKind,
+          identityFingerprint: null,
+          sourceAuthorityId: authority.authority_id,
+          sharingScope: authority.authorization_class === "public" ? "shared_public" : "tenant_private",
+          path: "failure",
+          verdict: "failure",
+          reasonCode: "origin_unavailable",
+          metadataControlBytes: 0,
+          artifactBodyBytes: null,
+          sharedBytesServed: 0,
+          nativeLocalBytesObserved: null,
+          destinationCategory: destinationCategory(authority),
+        }),
+      ],
+      "failure",
+      "origin_unavailable",
+      null,
+    );
+  }
   const body = outcome.body ?? new Uint8Array(0);
   const events = [
     buildEnvelope(ctx, {
@@ -528,8 +611,10 @@ async function tarballFlow(
   const events: ReuseTelemetryEventEnvelope[] = [];
 
   // §6.3 native store presence is a read-only hint; never a write surface.
-  if (ports.nativeStoreHint != null) {
-    const presence = await ports.nativeStoreHint.hint(fingerprint);
+  // Best-effort: a hint-service outage is ignored (the event is additive accounting only).
+  const hintPort = ports.nativeStoreHint;
+  if (hintPort != null) {
+    const presence = await portCall(() => hintPort.hint(fingerprint));
     if (presence === "present") {
       events.push(
         buildEnvelope(ctx, {
@@ -551,11 +636,16 @@ async function tarballFlow(
   const lookupPort = config.shared_store_endpoint_id == null ? undefined : ports.sharedLookup;
   if (lookupPort != null) {
     didSharedLookup = true;
-    const lookup = await lookupPort.lookup({
-      identity_fingerprint: fingerprint,
-      sharing_scope: scope.sharing_scope,
-      tenant_id: scope.tenant_id,
-    });
+    const lookup = await portCall(() =>
+      lookupPort.lookup({
+        identity_fingerprint: fingerprint,
+        sharing_scope: scope.sharing_scope,
+        tenant_id: scope.tenant_id,
+      }),
+    );
+    if (lookup == null) {
+      return originUnavailableRefusal(ctx, events, envelopeCore);
+    }
     if (lookup.ok) {
       // Re-verify shared bytes against expected integrity before serving (§11.3).
       if (!bodyHashMatches(lookup.body, evidence.integrity)) {
@@ -631,12 +721,17 @@ async function tarballFlow(
 
   // Shared miss => fetch the exact resolved artifact from the authorized origin only.
   const authorityOrigin = urlOriginOf(authority.canonical_origin) ?? authority.canonical_origin;
-  const originOutcome = await ports.originFetch.fetch({
-    url: evidence.resolved_tarball_url,
-    method: ctx.method,
-    headers: forwardHeaders(ctx.headers, authorityOrigin, evidence.resolved_tarball_url),
-    destination_category: destinationCategory(authority),
-  });
+  const originOutcome = await portCall(() =>
+    ports.originFetch.fetch({
+      url: evidence.resolved_tarball_url,
+      method: ctx.method,
+      headers: forwardHeaders(ctx.headers, authorityOrigin, evidence.resolved_tarball_url),
+      destination_category: destinationCategory(authority),
+    }),
+  );
+  if (originOutcome == null) {
+    return originUnavailableRefusal(ctx, events, envelopeCore);
+  }
   events.push(
     buildEnvelope(ctx, {
       ...envelopeCore,
@@ -681,7 +776,10 @@ async function tarballFlow(
     );
     return refusedResult(ctx, events, "failure", "origin_denied", originOutcome.status);
   }
-  if (originOutcome.status < 200 || originOutcome.status > 299 || originOutcome.body == null) {
+  // A HEAD tarball request answered 2xx without a body is a VALID empty response
+  // (finding 2); a GET 2xx without a body stays an origin_unavailable refusal.
+  const headEmptyResponse = ctx.method === "HEAD" && originOutcome.body == null;
+  if (originOutcome.status < 200 || originOutcome.status > 299 || (originOutcome.body == null && !headEmptyResponse)) {
     events.push(
       buildEnvelope(ctx, {
         ...envelopeCore,
@@ -697,9 +795,10 @@ async function tarballFlow(
     return refusedResult(ctx, events, "failure", "origin_unavailable", originOutcome.status);
   }
 
-  // SRI re-verification before anything is served or admitted (§11.3).
-  const body = originOutcome.body;
-  if (!bodyHashMatches(body, evidence.integrity)) {
+  // SRI re-verification before anything is served or admitted (§11.3). A HEAD
+  // empty response has no bytes to verify; nothing unverified is ever served.
+  const body = originOutcome.body ?? new Uint8Array(0);
+  if (!headEmptyResponse && !bodyHashMatches(body, evidence.integrity)) {
     events.push(
       buildEnvelope(ctx, {
         ...envelopeCore,
@@ -721,21 +820,45 @@ async function tarballFlow(
     didSharedLookup ? "shared_object_missing" : "no_safe_shared_source",
   );
 
-  // Policy-gated atomic admission of the verified bytes only (requires a configured shared endpoint).
-  if (ports.sharedAdmission != null && config.shared_store_endpoint_id != null && admissionEligible(config, scope.sharing_scope)) {
-    await ports.sharedAdmission.admit(identity, body);
-    events.push(
-      buildEnvelope(ctx, {
-        ...envelopeCore,
-        event: "reuse.admission",
-        path: "origin",
-        verdict: decision.verdict,
-        reasonCode: decision.reason_code,
-        artifactBodyBytes: body.length,
-        sharedBytesServed: 0,
-        nativeLocalBytesObserved: null,
-      }),
-    );
+  // Policy-gated atomic admission of the verified bytes only (requires a configured shared endpoint
+  // and actual body bytes — a HEAD 2xx empty response has nothing to admit). An admission that
+  // reports failure or throws (§14.2) never fails an already-verified serve: it emits a bounded
+  // failure accounting event instead of reuse.admission (review findings 1 and 4).
+  const admissionPort = ports.sharedAdmission;
+  if (
+    !headEmptyResponse &&
+    admissionPort != null &&
+    config.shared_store_endpoint_id != null &&
+    admissionEligible(config, scope.sharing_scope)
+  ) {
+    const admission = await portCall(() => admissionPort.admit(identity, body));
+    if (admission != null && admission.ok) {
+      events.push(
+        buildEnvelope(ctx, {
+          ...envelopeCore,
+          event: "reuse.admission",
+          path: "origin",
+          verdict: decision.verdict,
+          reasonCode: decision.reason_code,
+          artifactBodyBytes: body.length,
+          sharedBytesServed: 0,
+          nativeLocalBytesObserved: null,
+        }),
+      );
+    } else {
+      events.push(
+        buildEnvelope(ctx, {
+          ...envelopeCore,
+          event: "reuse.origin_decision",
+          path: "failure",
+          verdict: "failure",
+          reasonCode: "origin_unavailable",
+          artifactBodyBytes: body.length,
+          sharedBytesServed: 0,
+          nativeLocalBytesObserved: null,
+        }),
+      );
+    }
   }
 
   return {
@@ -869,7 +992,21 @@ export function createNpmRelayHttpHandler(options: NpmRelayHttpHandlerOptions) {
           : { kind: "registry_metadata", url_path: urlPath },
       headers,
     };
-    const result = await handleNpmRequest(ctx, options.config, options.ports);
+    let result: NpmRelayResult;
+    try {
+      result = await handleNpmRequest(ctx, options.config, options.ports);
+    } catch {
+      // Last-resort boundary (L2 §14.2): the response must always end — never
+      // reject into the transport (an unhandled rejection would kill the host).
+      result = {
+        outcome: "refused",
+        status: 502,
+        headers: { "content-type": "application/json" },
+        body: new TextEncoder().encode(JSON.stringify({ error: "origin_unavailable" })),
+        decision: buildDecision("failure", "failure", "origin_unavailable"),
+        events: [],
+      };
+    }
     res.statusCode = result.status;
     for (const [name, value] of Object.entries(result.headers)) res.setHeader(name, value);
     res.end(result.body);
