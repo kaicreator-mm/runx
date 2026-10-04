@@ -1,0 +1,34 @@
+tested_sha (C): e02e6a8b4381f195ed71474d2d32448c574abf30
+tree (C): afbba38a8c2088f505eb178100c63eb1e6f1d1a0
+operator: other:zcode-kimi-bld-chk003-sec (zcode CLI, dispatch v0.4-CHK003-SEC1, issue #200; base = 690b0ff70a84c2ec7667ca4fffec9652292d3c1f = version/v0.4.0 with CHK002 R2-P1 fully merged)
+branch: task/v0.4-CHK003-staged-restore-security
+run: run-20261004-sec1
+result: IMPLEMENTATION_READY — five Windows gates PASS on C; WSL real tuple PASS on C (CHK003 SEC1: staged-restore install-authority proof now enforces install symlink safety via the shared canonical helper; package exports narrowed)
+
+== Windows gates host (01-*.txt .. 05-*.txt; exit in matching .exit files) ==
+host: MINGW64_NT-10.0-26200 Nilar 3.6.10-710e5275.x86_64 (Windows 10.0.26200)
+node: v24.21.0
+pnpm: 10.15.1
+git: 2.55.0.windows.5
+results (run on C, exact commands and full output in each file, exits captured by redirect, never through a pipe):
+gate1 pnpm install --frozen-lockfile EXIT=0
+gate2 pnpm --filter @ecf/control-plane typecheck EXIT=0
+gate3 pnpm exec vitest run --project @ecf/control-plane EXIT=0 (24 files passed | 1 skipped; 307 tests passed | 32 skipped)
+gate4 pnpm typecheck EXIT=0 (pnpm -r typecheck; includes @ecf/node-agent and @ecf/cli against the narrowed package export surface)
+gate5 pnpm test EXIT=0 (104 files passed | 4 skipped; 1464 tests passed | 79 skipped; includes @ecf/node-agent checkpoint-restore.test.ts 31 tests | 6 skipped on Windows — the 5 new CHK003 SEC1 direct-construction cases are POSIX-gated like the pre-existing CHK003-P1 portable precursor; checkpoint-capture.test.ts 29 tests | 11 skipped on Windows)
+gate-5 note: the known autocrlf EOL rewrite of packages/network/test/__snapshots__/gateway-config.test.ts.snap occurred and was restored after the run (never committed); no flake, zero failures on the final candidate.
+
+== WSL real-tuple host (06-wsl-restore.txt; runner script wsl-run.sh) ==
+host: Linux Nilar 6.18.40.1-microsoft-standard-WSL2 x86_64; Ubuntu 26.04.1 LTS; ext4 root fs; executed as root via "wsl -u root" (authorized tuple host)
+node: v24.21.0 (/usr/local/bin/node); pnpm 10.15.1; git 2.53.0
+checkout: fresh Linux checkout /home/cc/runx-chk003-sec1, fetched from /mnt/c/xDev/kAiCreator/runx/main/.git (the common gitdir of the chk003-sec-repair worktree, whose .git pointer is a Windows path unreadable in WSL) ref task/v0.4-CHK003-staged-restore-security, detached HEAD at C exactly; pnpm install --frozen-lockfile EXIT=0; git status --porcelain clean before the run
+gates: RUNX_CHK003_REAL_LINUX=1 RUNX_CHK003_WSL_ROOT=1 RUNX_CHK003_FS_STORAGE=1 RUNX_CHK003_EXT4=1 for the restore suites; RUNX_CHK002_REAL_LINUX=1 RUNX_CHK002_WSL_ROOT=1 RUNX_CHK002_FS_STORAGE=1 RUNX_CHK002_EXT4=1 for the capture suite; TMPDIR=/home/cc/chk003-real-tmp-sec1 (private ext4 dir; findmnt -T FSTYPE=ext4; WSL /tmp is tmpfs and was NOT used)
+results on C (all suites real Linux root; 70/70 total):
+  run 1/3 node-agent checkpoint-restore.test.ts: 31/31 passed EXIT=0 (full restorer regression P1/N1..N8/F1/F2/DC + the 5 new CHK003 SEC1 direct-construction staged-verify cases with real symlinks: absolute /etc/hostname negative with exact UNSAFE_MEMBER parity to the install-scope archive validator, root-escaping ../../outside negative, drive-letter negative, safe-relative install positive, dangling-inside install positive; each negative asserts target absent and zero filesystem effect)
+  run 2/3 node-agent checkpoint-restore-linux.test.ts: 10/10 passed EXIT=0 (real Linux P1/P2 tuple + 8 DC-K2 stale-proof family cases incl. the new CHK003-SEC1-STALE-PROOF-SYMLINK-RETARGET-ABSOLUTE: a proof minted for a safe link then swapped to /etc/hostname is refused before rename, target absent)
+  run 3/3 node-agent checkpoint-capture.test.ts: 29/29 passed EXIT=0 (CHK002 capture suite incl. Q7 symlink opacity and R2 scope-bound proof cases — AC-SEC-3 non-weakening confirmed on real Linux)
+postrun cleanliness: no chk003/sec1 mounts added by the run; TMPDIR and the WSL checkout were removed after evidence capture.
+
+== non-claims ==
+OSS_PRODUCTION_DURABILITY=NOT_CLAIMED (RUNX_CHK002_OSS=1 tuple not run; not dispatched).
+Fs storage = development durability only; CHK003 restore introduces no new provider durability claim.
