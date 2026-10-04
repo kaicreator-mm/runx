@@ -26,6 +26,7 @@
  *     scope_denied    : cross-tenant/cross-scope, durable-namespace or unsafe-key attempts
  *     quota_exceeded  : global / per-tenant / per-object budget rejection
  *     in_use          : deletion attempted on a pinned object
+ *     invalid_input   : malformed operation input (T-010 R1-F7; never a throw)
  *   with bounded reason strings; no raw backend error escapes;
  * - physical-byte accounting per §9.6: every byte figure comes from backend
  *   measurements (exact head sizes); unavailable history stays null — missing
@@ -46,7 +47,7 @@ import type {
   StorageObjectMeta,
   Timestamp,
 } from "@ecf/contracts";
-import { EcfError, nowIso, ReuseEvictionReasonSchema, validateReusableArtifactIdentity } from "@ecf/contracts";
+import { nowIso, ReuseEvictionReasonSchema, validateReusableArtifactIdentity } from "@ecf/contracts";
 import { assertSafeKey } from "./keys.ts";
 import {
   isReuseKey,
@@ -60,14 +61,20 @@ import {
 // Bounded vocabulary
 // ---------------------------------------------------------------------------
 
-/** Closed store-op failure vocabulary (T003-FAIL-01). */
+/**
+ * Closed store-op failure vocabulary (T003-FAIL-01). `invalid_input` was added
+ * by T-010 for the R1-F7 deferred finding: malformed operation input (e.g. an
+ * evict reason outside the T-001 vocabulary) surfaces as a bounded rejection
+ * instead of a thrown error across this API boundary.
+ */
 export type ReuseStoreFailureCode =
   | "staging_failed"
   | "verify_failed"
   | "not_found"
   | "scope_denied"
   | "quota_exceeded"
-  | "in_use";
+  | "in_use"
+  | "invalid_input";
 
 export interface ReuseStoreRejection {
   kind: "rejected";
@@ -75,7 +82,9 @@ export interface ReuseStoreRejection {
   reason: string;
 }
 
-/** §9.4 admission budgets; every field optional, all enforced pre-publication. */
+/**
+ * §9.4 admission budgets; every field optional, all enforced pre-publication.
+ */
 export interface ReuseStoreBudgets {
   /** Maximum total retained reuse bytes (shared_public + tenant_private). */
   globalMaxBytes?: number;
@@ -83,6 +92,40 @@ export interface ReuseStoreBudgets {
   perTenantMaxBytes?: number;
   /** Maximum size of a single admitted object. */
   maxObjectBytes?: number;
+  /**
+   * R1-F3-partial bound (deferred from T-003 to T-010): bytes reserved per
+   * IN-FLIGHT admission whose identity declares no size_bytes. Without this,
+   * concurrent undeclared-size admissions reserve zero against the budgets
+   * during staging — each still verifies and counts its own byte total at
+   * completion (unbounded-during-flight, exact-at-completion), which stays the
+   * documented behavior when this field is absent.
+   */
+  undeclaredSizeReservationBytes?: number;
+}
+
+/**
+ * R1-F4 bounds (deferred from T-003 to T-010): concurrent staging session cap
+ * and the default age bound for staging garbage collection.
+ */
+export interface ReuseStagingLimits {
+  /** Maximum simultaneously open staging sessions (fail closed beyond it). */
+  maxConcurrentSessions?: number;
+  /** Default GC age (seconds) for collectStagingGarbage when no override is passed. */
+  gcMaxAgeSeconds?: number;
+}
+
+/** Bounded report of one staging-GC run (strictly under reuse/v1/staging/). */
+export interface ReuseStagingGcReport {
+  /** Staging keys scanned under the dedicated prefix. */
+  scanned: number;
+  /** Skipped because a live session owns them. */
+  skippedActive: number;
+  /** Orphaned staging objects deleted (age-bound). */
+  deleted: number;
+  /** Physical staging bytes reclaimed. */
+  freedBytes: number;
+  /** Per-key cleanup failures (bounded; the run continues). */
+  errors: number;
 }
 
 /**
@@ -307,6 +350,25 @@ export interface ReuseEvictionResult {
   freedBytes: number;
 }
 
+/**
+ * R1-F7 (deferred from T-003 to T-010): malformed evict input surfaces as this
+ * bounded rejection — zeroed counters plus the bounded `invalid_input` reason —
+ * instead of a thrown error. The happy-path result shape is unchanged, so
+ * every existing consumer keeps compiling and matching.
+ */
+export interface ReuseEvictInputRejection {
+  kind: "rejected";
+  code: "invalid_input";
+  reason: string;
+  scanned: 0;
+  deleted: 0;
+  skippedInUse: 0;
+  freedBytes: 0;
+}
+
+/** evict() outcome: the eviction result, or the bounded R1-F7 input rejection. */
+export type ReuseEvictResult = ReuseEvictionResult | ReuseEvictInputRejection;
+
 export type ReuseListResult = { kind: "ok"; keys: string[] } | ReuseStoreRejection;
 
 export type ReuseDeleteResult = { kind: "deleted"; freedBytes: number | null } | ReuseStoreRejection;
@@ -319,6 +381,8 @@ export interface ReuseObjectStoreDeps {
   onAccountingEvent?: (event: ReuseAccountingEvent) => void;
   clock?: () => Timestamp;
   stagingIdFactory?: () => string;
+  /** R1-F4 bounds (T-010): staging session cap + default staging GC age. */
+  stagingLimits?: ReuseStagingLimits;
 }
 
 // ---------------------------------------------------------------------------
@@ -329,7 +393,13 @@ const STAGING_TOKEN_MAX = 128;
 const REASON_MAX = 512;
 const EVENT_LEDGER_MAX = 10_000;
 
-type SessionState = "writing" | "streaming" | "staged" | "publishing" | "done";
+/**
+ * Session lifecycle states (T-010 R3-F1 adds `aborting`): a caller abort
+ * during an in-flight writeStaging marks the session `aborting`; the write
+ * itself performs the one discard when it settles, so no orphan staging bytes
+ * can survive and the discard still happens exactly once.
+ */
+type SessionState = "writing" | "streaming" | "staged" | "publishing" | "aborting" | "done";
 
 interface InternalSession {
   session: ReuseStagingSession;
@@ -405,11 +475,27 @@ export class ReuseObjectStore {
   private readonly onAccountingEvent: ((event: ReuseAccountingEvent) => void) | undefined;
   private readonly clock: () => Timestamp;
   private readonly stagingIdFactory: () => string;
+  private readonly stagingLimits: ReuseStagingLimits | undefined;
 
   private readonly sessions = new Map<string, InternalSession>();
   private readonly index = new Map<string, IndexEntry>();
   private readonly pins = new Map<string, Set<string>>();
   private readonly leases = new Map<string, string>();
+  /**
+   * R3-F3 (deferred from T-003 to T-010): same-key in-flight publish
+   * reservations. Keyed by the derived physical key; the promise resolves to
+   * whether that publish succeeded. A concurrent completion for the SAME key
+   * awaits the in-flight outcome and deduplicates against it, so a same-key
+   * race can never double-count an admission.
+   */
+  private readonly publishing = new Map<string, Promise<boolean>>();
+  /**
+   * R3-F3 companion: per-key exclusive completion queues. Completions for the
+   * same derived physical key run one at a time (in-process), so the second
+   * completion's dedup re-check deterministically observes the first's
+   * published object (post-claim re-check) instead of racing it.
+   */
+  private readonly sameKeyQueues = new Map<string, { pending: number; tail: Promise<void> }>();
   /**
    * Evicted markers keyed by the DERIVED PHYSICAL KEY (not the fingerprint):
    * objects are addressed by scope+tenant+digest, so only operations on the
@@ -432,6 +518,7 @@ export class ReuseObjectStore {
     this.onAccountingEvent = deps.onAccountingEvent;
     this.clock = deps.clock ?? nowIso;
     this.stagingIdFactory = deps.stagingIdFactory ?? (() => `stg-${randomUUID()}`);
+    this.stagingLimits = deps.stagingLimits;
   }
 
   // -- admission ------------------------------------------------------------
@@ -494,6 +581,15 @@ export class ReuseObjectStore {
     }
     if (this.sessions.has(stagingId)) {
       return rejected("staging_failed", `a staging session with token ${JSON.stringify(stagingId)} is already open`);
+    }
+    // R1-F4 (deferred from T-003 to T-010): bounded concurrent staging
+    // sessions — the cap fails closed instead of letting sessions accumulate.
+    const sessionCap = this.stagingLimits?.maxConcurrentSessions;
+    if (sessionCap != null && this.sessions.size >= sessionCap) {
+      return rejected(
+        "staging_failed",
+        `concurrent staging session cap reached (${sessionCap}); retry or complete an open session before staging another object`,
+      );
     }
 
     const session: ReuseStagingSession = {
@@ -563,6 +659,16 @@ export class ReuseObjectStore {
       }
       return rejected("staging_failed", backendReason("staging write failed", err));
     }
+    // R3-F1 (deferred from T-003 to T-010): the caller aborted while the write
+    // was still streaming. The in-flight write is the only owner of the
+    // discard and performs it exactly once AFTER the backend put settles, so
+    // the interleaving can never leave orphan staging bytes behind. (The read
+    // goes through a helper because control-flow narrowing would otherwise
+    // keep the pre-await "streaming" view of the mutated field.)
+    if (this.currentSessionState(internal) === "aborting") {
+      await this.discardSession(internal, "aborted by caller during the staging write");
+      return rejected("staging_failed", "staging session was aborted by the caller during the write");
+    }
     internal.state = "staged";
     internal.stagedBytes = size;
     internal.stagedDigest = hash.digest("hex");
@@ -590,6 +696,10 @@ export class ReuseObjectStore {
       // with a bounded result instead of racing the in-flight publish.
       return rejected("staging_failed", "staging session is already completing (single-flight)");
     }
+    if (internal.state === "aborting") {
+      // R3-F1: the caller aborted during the write; the write owns the discard.
+      return rejected("staging_failed", "staging session is aborting; completion refused (single-flight)");
+    }
     if (internal.state !== "staged" || internal.stagedBytes == null || internal.stagedDigest == null) {
       return rejected("staging_failed", "staging session has no staged body to verify");
     }
@@ -598,38 +708,46 @@ export class ReuseObjectStore {
     internal.state = "publishing";
     const stagedBytes = internal.stagedBytes;
     const stagedDigest = internal.stagedDigest;
+    const self = this;
+
+    // R3-F3: everything from the dedup re-check through publication runs
+    // SAME-KEY EXCLUSIVE — a concurrent completion for this physical key waits
+    // here, then its own dedup re-check observes the published object, so a
+    // same-key race can never double-count an admission.
+    return this.runSameKeyExclusive(session.key, async (): Promise<ReuseStagingCompleteResult> => {
+    const session = internal.session;
 
     // 1. Integrity verification BEFORE any publication step.
     if (stagedDigest !== session.expectedDigest) {
-      await this.discardSession(internal, "integrity verification failed");
-      this.rejectWithCatalog(internal, "REJECTED", "integrity_mismatch", "staged digest does not match expected integrity");
+      await self.discardSession(internal, "integrity verification failed");
+      self.rejectWithCatalog(internal, "REJECTED", "integrity_mismatch", "staged digest does not match expected integrity");
       return rejected(
         "verify_failed",
         `staged body digest ${stagedDigest} does not match expected ${session.algorithm} digest ${session.expectedDigest}`,
       );
     }
     if (session.expectedSizeBytes != null && stagedBytes !== session.expectedSizeBytes) {
-      await this.discardSession(internal, "size verification failed");
-      this.rejectWithCatalog(internal, "REJECTED", "invalid_measurement", "staged size does not match declared size_bytes");
+      await self.discardSession(internal, "size verification failed");
+      self.rejectWithCatalog(internal, "REJECTED", "invalid_measurement", "staged size does not match declared size_bytes");
       return rejected(
         "verify_failed",
         `staged body size ${stagedBytes} does not match declared size_bytes ${session.expectedSizeBytes}`,
       );
     }
-    const stagedObject = await this.headQuiet(internal.stagingKey);
+    const stagedObject = await self.headQuiet(internal.stagingKey);
     if (stagedObject == null || stagedObject.size_bytes !== stagedBytes) {
-      await this.discardSession(internal, "staged object missing or resized");
+      await self.discardSession(internal, "staged object missing or resized");
       return rejected("staging_failed", "staged object vanished or resized before publication");
     }
 
     // 2. Content-addressed dedup BEFORE budgets: a re-admission of an
     //    already-published object adds zero bytes and must never be
     //    quota_exceeded (§9.4 budgets gate new retained bytes only).
-    const existing = await this.headQuiet(session.key);
+    const existing = await self.headQuiet(session.key);
     if (existing !== undefined) {
-      await this.discardSession(internal, "deduplicated against the already-published object");
-      this.evictedMarkers.delete(session.key);
-      this.ensureIndexed(session.key, {
+      await self.discardSession(internal, "deduplicated against the already-published object");
+      self.evictedMarkers.delete(session.key);
+      self.ensureIndexed(session.key, {
         fingerprint: session.fingerprint,
         scope: session.scope,
         tenantId: session.tenantId,
@@ -654,17 +772,23 @@ export class ReuseObjectStore {
     //    object.
     let before: PhysicalMeasure;
     try {
-      before = await this.measurePhysical();
+      before = await self.measurePhysical();
     } catch (err) {
-      await this.discardSession(internal, "budget measurement failed");
+      await self.discardSession(internal, "budget measurement failed");
       return rejected("staging_failed", backendReason("budget measurement failed", err));
     }
     let reservedGlobal = 0;
     let reservedTenant = 0;
-    for (const other of this.sessions.values()) {
+    for (const other of self.sessions.values()) {
       if (other === internal || other.session.key === session.key) continue; // same-key sessions dedup, they do not add bytes
-      if (other.state !== "staged" && other.state !== "streaming" && other.state !== "publishing") continue;
-      const hold = other.stagedBytes ?? other.session.expectedSizeBytes ?? 0;
+      // R1-F3-partial (T-010): EVERY non-terminal session reserves against the
+      // budgets — including ones still open in the "writing" state with no
+      // staged bytes and no declared size (the undeclared-size hole). Such a
+      // session reserves the configured undeclaredSizeReservationBytes;
+      // without one it reserves zero (documented unbounded-during-flight,
+      // exact-at-completion).
+      if (other.state === "done") continue;
+      const hold = other.stagedBytes ?? other.session.expectedSizeBytes ?? self.budgets.undeclaredSizeReservationBytes ?? 0;
       reservedGlobal += hold;
       if (
         session.scope === "tenant_private" &&
@@ -674,36 +798,36 @@ export class ReuseObjectStore {
         reservedTenant += hold;
       }
     }
-    const objectBudget = this.budgets.maxObjectBytes;
+    const objectBudget = self.budgets.maxObjectBytes;
     if (objectBudget != null && stagedBytes > objectBudget) {
-      await this.discardSession(internal, "object budget exceeded");
-      this.rejectWithCatalog(internal, "REJECTED", "budget_not_permitted", "object exceeds the max object budget");
+      await self.discardSession(internal, "object budget exceeded");
+      self.rejectWithCatalog(internal, "REJECTED", "budget_not_permitted", "object exceeds the max object budget");
       return rejected(
         "quota_exceeded",
         `object size ${stagedBytes} exceeds the max object budget of ${objectBudget} bytes`,
       );
     }
-    const globalBudget = this.budgets.globalMaxBytes;
+    const globalBudget = self.budgets.globalMaxBytes;
     if (
       globalBudget != null &&
       before.publicBytes + before.tenantBytes + stagedBytes + reservedGlobal > globalBudget
     ) {
-      await this.discardSession(internal, "global budget exceeded");
-      this.rejectWithCatalog(internal, "REJECTED", "budget_not_permitted", "admission exceeds the global reuse budget");
+      await self.discardSession(internal, "global budget exceeded");
+      self.rejectWithCatalog(internal, "REJECTED", "budget_not_permitted", "admission exceeds the global reuse budget");
       return rejected(
         "quota_exceeded",
         `admission would exceed the global reuse storage budget of ${globalBudget} bytes (retained ${before.publicBytes + before.tenantBytes}, incoming ${stagedBytes}, reserved for in-flight admissions ${reservedGlobal})`,
       );
     }
-    const tenantBudget = this.budgets.perTenantMaxBytes;
+    const tenantBudget = self.budgets.perTenantMaxBytes;
     if (
       tenantBudget != null &&
       session.scope === "tenant_private" &&
       session.tenantId != null &&
       (before.perTenant[session.tenantId] ?? 0) + stagedBytes + reservedTenant > tenantBudget
     ) {
-      await this.discardSession(internal, "per-tenant budget exceeded");
-      this.rejectWithCatalog(internal, "REJECTED", "budget_not_permitted", "admission exceeds the per-tenant reuse budget");
+      await self.discardSession(internal, "per-tenant budget exceeded");
+      self.rejectWithCatalog(internal, "REJECTED", "budget_not_permitted", "admission exceeds the per-tenant reuse budget");
       return rejected(
         "quota_exceeded",
         `admission would exceed the per-tenant reuse storage budget of ${tenantBudget} bytes for tenant ${JSON.stringify(session.tenantId)} (incoming ${stagedBytes}, reserved for in-flight admissions ${reservedTenant})`,
@@ -715,35 +839,41 @@ export class ReuseObjectStore {
     //    getBytes is never the mandatory path for large bodies). Falls back to
     //    an explicit degraded full-buffer copy only when the store was given
     //    no stream capability; the degradation is reported on the result.
-    const published = await this.publishStaged(internal);
+    //    The same-key reservation (R3-F3) is visible to concurrent completions
+    //    from the moment the publish starts.
+    const published = await self.withSameKeyReservation(
+      session.key,
+      () => self.publishStaged(internal),
+      (r) => r.kind === "succeeded",
+    );
     if (published.kind !== "succeeded") {
-      await this.discardSession(internal, published.reason);
+      await self.discardSession(internal, published.reason);
       return published;
     }
     // Terminal flip before the first await: a racing caller observes "done".
     internal.state = "done";
-    this.sessions.delete(session.stagingId);
-    await this.deleteQuiet(internal.stagingKey);
+    self.sessions.delete(session.stagingId);
+    await self.deleteQuiet(internal.stagingKey);
 
     // 5. Accounting + index (§9.6): truthful retained delta from this admission.
-    this.evictedMarkers.delete(session.key);
-    this.ensureIndexed(session.key, {
+    self.evictedMarkers.delete(session.key);
+    self.ensureIndexed(session.key, {
       fingerprint: session.fingerprint,
       scope: session.scope,
       tenantId: session.tenantId,
       sizeBytes: stagedBytes,
     });
-    this.admittedBytesTotal = (this.admittedBytesTotal ?? 0) + stagedBytes;
-    this.emitAccounting({
+    self.admittedBytesTotal = (self.admittedBytesTotal ?? 0) + stagedBytes;
+    self.emitAccounting({
       event: "admit",
-      timestamp: this.clock(),
+      timestamp: self.clock(),
       key: session.key,
       fingerprint: session.fingerprint,
       scope: session.scope,
       tenantId: session.tenantId,
       physical_retained_delta_bytes: stagedBytes,
       bytes_freed: null,
-      current_measured_physical_bytes: await this.safeRetainedTotal(),
+      current_measured_physical_bytes: await self.safeRetainedTotal(),
       eviction_reason: null,
       reason: null,
       measurement_quality: "exact",
@@ -754,7 +884,7 @@ export class ReuseObjectStore {
     //    same shape — surfaces as publicationSync { ok: false, reason } while
     //    the physical store stays the source of truth.
     let publicationSync: ReusePublicationSyncReport = { ok: true };
-    const sink = this.publicationSink;
+    const sink = self.publicationSink;
     if (sink != null) {
       try {
         const verified = sink.recordVerification({
@@ -795,6 +925,57 @@ export class ReuseObjectStore {
       publishPath: published.publishPath,
       publicationSync,
     };
+    });
+  }
+
+  /**
+   * R3-F3 (deferred from T-003 to T-010): run `run` exclusively per derived
+   * physical key (in-process FIFO). Same-key completions serialize, so the
+   * second one's dedup re-check deterministically observes the first's
+   * published object (post-claim re-check) and never double-counts.
+   */
+  private async runSameKeyExclusive<T>(key: string, run: () => Promise<T>): Promise<T> {
+    let entry = this.sameKeyQueues.get(key);
+    if (entry == null) {
+      entry = { pending: 0, tail: Promise.resolve() };
+      this.sameKeyQueues.set(key, entry);
+    }
+    const queue = entry;
+    queue.pending += 1;
+    const previous = queue.tail;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    queue.tail = previous.then(() => gate);
+    await previous;
+    try {
+      return await run();
+    } finally {
+      queue.pending -= 1;
+      release();
+      if (queue.pending === 0) this.sameKeyQueues.delete(key);
+    }
+  }
+
+  /**
+   * R3-F3 companion: publish under a same-key reservation so a concurrently
+   * STARTING completion can observe an in-flight publish even before the
+   * exclusive queue is entered.
+   */
+  private async withSameKeyReservation<T>(
+    key: string,
+    run: () => Promise<T>,
+    succeeded: (result: T) => boolean,
+  ): Promise<T> {
+    const resultPromise = run();
+    const successPromise = resultPromise.then(succeeded, () => false);
+    this.publishing.set(key, successPromise);
+    try {
+      return await resultPromise;
+    } finally {
+      this.publishing.delete(key);
+    }
   }
 
   /**
@@ -869,6 +1050,19 @@ export class ReuseObjectStore {
     if (stagedBody == null) {
       return rejected("staging_failed", "staged object vanished before publication");
     }
+    // R3-F2 (deferred from T-003 to T-010): symmetric integrity — the degraded
+    // copy re-hashes the fetched buffer with the identity's OWN algorithm
+    // before anything is written to the publish key. The streamed path always
+    // carried an incremental digest; the degraded path previously leaned on
+    // backend-reported sha256 meta, which is sha256-shaped only, so a sha512
+    // identity (or a meta-less/corrupting backend) published unverified.
+    const degradedDigest = createHash(session.algorithm).update(stagedBody).digest("hex");
+    if (degradedDigest !== session.expectedDigest) {
+      return rejected(
+        "verify_failed",
+        `degraded publish re-hash does not match expected ${session.algorithm} digest ${session.expectedDigest}; publication aborted, key not exposed`,
+      );
+    }
     try {
       const putMeta = await this.backend.put(session.key, stagedBody, internal.contentType);
       // Same algorithm caveat as the streamed path: the backend digest is
@@ -888,7 +1082,16 @@ export class ReuseObjectStore {
     }
   }
 
-  /** Abort a staging session; staging bytes are cleaned (idempotent). */
+  /**
+   * Abort a staging session; staging bytes are cleaned (idempotent).
+   *
+   * R3-F1 (deferred from T-003 to T-010): an abort racing an in-flight
+   * writeStaging no longer discards concurrently with the streaming backend
+   * put (which could complete after the cleanup delete and leave orphan
+   * staging bytes). The abort marks the session `aborting` synchronously; the
+   * in-flight write itself performs the one discard after the put settles
+   * (discard-once, no orphans).
+   */
   async abortStaging(session: ReuseStagingSession, reason?: string): Promise<{ kind: "aborted" }> {
     const internal = this.sessions.get(session.stagingId);
     if (internal == null || internal.state === "done") return { kind: "aborted" };
@@ -898,8 +1101,90 @@ export class ReuseObjectStore {
       // path cleans up on its own failure).
       return { kind: "aborted" };
     }
+    if (internal.state === "streaming") {
+      // The write is mid-flight: mark it; the write's completion path owns the
+      // single discard (never interleaved with the streaming put again).
+      internal.state = "aborting";
+      return { kind: "aborted" };
+    }
+    if (internal.state === "aborting") {
+      return { kind: "aborted" }; // already marked by a racing abort
+    }
     await this.discardSession(internal, reason ?? "aborted by caller");
     return { kind: "aborted" };
+  }
+
+  /**
+   * R1-F4 (deferred from T-003 to T-010): age-bounded staging garbage
+   * collection. Scans STRICTLY under the dedicated `reuse/v1/staging/`
+   * prefix; keys owned by a live session are skipped; older-than-bound
+   * orphans (e.g. left by a crashed process) are deleted with a bounded
+   * `staging_discarded` accounting event. Durable Product namespaces are
+   * structurally unreachable (the scan prefix is the staging prefix).
+   * Fail-closed: an age bound must come from the options or the configured
+   * staging limits — an unbounded GC is refused, never guessed.
+   */
+  async collectStagingGarbage(options?: {
+    maxAgeSeconds?: number;
+    now?: Timestamp;
+  }): Promise<ReuseStagingGcReport | ReuseStoreRejection> {
+    const maxAgeSeconds = options?.maxAgeSeconds ?? this.stagingLimits?.gcMaxAgeSeconds;
+    if (maxAgeSeconds == null || !Number.isSafeInteger(maxAgeSeconds) || maxAgeSeconds <= 0) {
+      return rejected("invalid_input", "staging GC requires an explicit positive maxAgeSeconds (configured or passed)");
+    }
+    const now = options?.now ?? this.clock();
+    let nowInstant: number;
+    try {
+      nowInstant = Date.parse(now);
+      if (Number.isNaN(nowInstant)) throw new Error("unparsable");
+    } catch {
+      return rejected("invalid_input", "staging GC requires a parsable now timestamp");
+    }
+    const listing = await this.listReuse(REUSE_V1_STAGING_PREFIX);
+    if (listing.kind !== "ok") return listing;
+    const report: ReuseStagingGcReport = { scanned: 0, skippedActive: 0, deleted: 0, freedBytes: 0, errors: 0 };
+    for (const key of listing.keys) {
+      report.scanned += 1;
+      const parsed = parseReuseKey(key);
+      if (parsed?.kind !== "staging") continue; // not a staging key under this prefix: ignore, never touch
+      const owner = this.sessions.get(parsed.stagingId);
+      if (owner != null && owner.state !== "done") {
+        report.skippedActive += 1;
+        continue;
+      }
+      const meta = await this.headQuiet(key);
+      if (meta == null) continue;
+      const modified = Date.parse(meta.last_modified ?? "");
+      if (Number.isNaN(modified)) {
+        report.errors += 1; // unknown age: fail closed, keep the object
+        continue;
+      }
+      const ageSeconds = (nowInstant - modified) / 1000;
+      if (ageSeconds < maxAgeSeconds) continue;
+      try {
+        await this.backend.delete(key);
+      } catch {
+        report.errors += 1;
+        continue;
+      }
+      report.deleted += 1;
+      report.freedBytes += meta.size_bytes;
+      this.emitAccounting({
+        event: "staging_discarded",
+        timestamp: now,
+        key,
+        fingerprint: null,
+        scope: null,
+        tenantId: null,
+        physical_retained_delta_bytes: 0,
+        bytes_freed: meta.size_bytes,
+        current_measured_physical_bytes: null,
+        eviction_reason: null,
+        reason: boundReason(`staging gc: age-bounded orphan cleanup (older than ${maxAgeSeconds}s)`),
+        measurement_quality: "exact",
+      });
+    }
+    return report;
   }
 
   // -- scoped lookup / reads ------------------------------------------------
@@ -1036,15 +1321,29 @@ export class ReuseObjectStore {
    * never truncating a serve) and records freed bytes plus the bounded policy
    * reason as accounting events.
    */
-  async evict(input: ReuseEvictInput): Promise<ReuseEvictionResult> {
+  async evict(input: ReuseEvictInput): Promise<ReuseEvictResult> {
+    // R1-F7 (deferred from T-003 to T-010): malformed input rejects with a
+    // bounded zeroed-counter result instead of throwing across the boundary.
+    const inputRejected = (reason: string): ReuseEvictInputRejection => ({
+      kind: "rejected",
+      code: "invalid_input",
+      reason: boundReason(reason),
+      scanned: 0,
+      deleted: 0,
+      skippedInUse: 0,
+      freedBytes: 0,
+    });
+    if (input == null || typeof input !== "object") {
+      return inputRejected("evict input must be an object");
+    }
     if (!ReuseEvictionReasonSchema.safeParse(input.reason).success) {
-      throw new EcfError("validation", `eviction reason is outside the bounded vocabulary: ${String(input.reason)}`);
+      return inputRejected(`eviction reason is outside the bounded vocabulary: ${String(input.reason)}`);
     }
     if (input.targetFreeBytes != null && (!Number.isSafeInteger(input.targetFreeBytes) || input.targetFreeBytes < 0)) {
-      throw new EcfError("validation", "targetFreeBytes must be a non-negative safe integer");
+      return inputRejected("targetFreeBytes must be a non-negative safe integer");
     }
     if (input.maxObjects != null && (!Number.isSafeInteger(input.maxObjects) || input.maxObjects < 0)) {
-      throw new EcfError("validation", "maxObjects must be a non-negative safe integer");
+      return inputRejected("maxObjects must be a non-negative safe integer");
     }
     await this.ensureReconciled();
     const candidates = [...this.index.entries()]
@@ -1210,6 +1509,11 @@ export class ReuseObjectStore {
   }
 
   // -- internals ---------------------------------------------------------------
+
+  /** Current session state without control-flow narrowing (R3-F1 read helper). */
+  private currentSessionState(internal: InternalSession): SessionState {
+    return internal.state;
+  }
 
   /** Shared scoped-verification gate for lookup/readScoped/openScopedStream. */
   private async resolveScoped(input: {
