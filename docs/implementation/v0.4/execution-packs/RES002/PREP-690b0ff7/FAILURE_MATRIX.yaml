@@ -1,0 +1,112 @@
+# RES002 failure matrix — PREPARATION DRAFT (NOT BOUND).
+# Whole-op semantics per row: every failure after the claim leaves the Environment RELEASED
+# (restored, non-READY) with the current checkpoint untouched and only the NEW generation's
+# partial allocation released; the frozen admission matrix then re-admits a fresh Resume or Delete.
+schema: ai-dev/failure-matrix-v4
+task_id: RES002
+analysis_base: 690b0ff70a84c2ec7667ca4fffec9652292d3c1f
+executable_base: PENDING (RES001@PENDING_MERGE; rebind at Controller bind time)
+
+invariants:
+  any_resume_failure:
+    environment_state: RELEASED (restored via the Q2c primitive; never stuck RESUMING — the admission matrix re-admits RESUME/DELETE only from RELEASED, contracts environment.ts:640,649)
+    current_checkpoint_row: unchanged (never deleted or modified)
+    current_checkpoint_id: unchanged (still the pinned C2)
+    new_generation_allocation: released exactly once through its recorded lease/owner/effect identity
+    old_generation_resources: untouched by the resume path (already released by RES001)
+    restore_dispatch_after_failure: 0 (same request key observes; never replayed)
+    acquire_after_failure: 0 implicit re-acquires (new Resume op = new effect key by design)
+  absent_reference:
+    outcome: NO_VALID_CHECKPOINT typed failure before any op; env RELEASED; restore_call_count 0
+  referenced_but_invalid:
+    outcome: exact CHK003 typed status persisted; distinct from NO_VALID_CHECKPOINT; env RELEASED restored
+  bytes_without_currentness:
+    restored_root_without_READY_commit: never authoritative; the new owner root is cleaned with the failed op's partial resources
+    currentness: current_checkpoint_id remains the sole currentness carrier
+  runtime_loss:
+    classification: unavailable|interrupted|ambiguous (classifyEnvironmentLoss contracts:729)
+    false_READY: forbidden
+    auto_replay: forbidden (canAutoReplayEnvironmentCommand contracts:738)
+  stale_authority:
+    old_owner_completion: CAS/auth/membership rejection; lineage/evidence retained; no current mutation (L2 "Old owner/token completion arrives")
+
+failures:
+  - id: RES002-RESUME-NOT-RELEASED
+    trigger: RESUME claimed while state is READY/SAVING/RELEASING/RESUMING/DELETING/DELETED/CREATING
+    oracle: RES002-N5
+    expected: typed denial before claim; zero effects
+  - id: RES002-ACTIVE-OP-CONFLICT
+    trigger: any active operation (SAVE/RELEASE/RESUME/DELETE/CREATE) present
+    oracle: RES002-N5
+    expected: conflict denial; one-active-op authority holds (sqlite.ts:3100-3102)
+  - id: RES002-NO-CURRENT-REF
+    trigger: RELEASED environment with current_checkpoint_id NULL (corrupt-state per PRD §4.6)
+    oracle: RES002-N1
+    expected: NO_VALID_CHECKPOINT typed failure; no op; restore never invoked; journey 12 truth
+  - id: RES002-CHECKPOINT-MISSING
+    trigger: pinned backing object absent from storage (head/getBytes undefined)
+    oracle: RES002-N2
+    expected: CHK003 CHECKPOINT_MISSING as op failure; RELEASED restored; new allocation released; journey 13 truth
+  - id: RES002-CHECKPOINT-CORRUPT
+    trigger: archive/manifest hash, size, UTF-8/JSON, TAR structure, or manifest-agreement failure
+    oracle: RES002-N2
+    expected: CHK003 CHECKPOINT_CORRUPT as op failure; never "repaired"; never fallback to an older checkpoint (historical restore out of scope)
+  - id: RES002-CHECKPOINT-WRONG-MEMBERSHIP
+    trigger: wrong tenant/Environment/revision binding in the pinned descriptor
+    oracle: RES002-N2 / RES002-DC-K1-foreign-checkpoint
+    expected: CHK003 CHECKPOINT_WRONG_MEMBERSHIP as op failure; zero mutation
+  - id: RES002-CHECKPOINT-INCOMPATIBLE
+    trigger: workspace-contract-version / platform / runtime-manifest mismatch vs the RT003 record
+    oracle: RES002-N2
+    expected: CHK003 CHECKPOINT_INCOMPATIBLE as op failure; RELEASED restored
+  - id: RES002-UNSAFE-OR-QUOTA
+    trigger: UNSAFE_MEMBER / QUOTA_EXCEEDED during CHK003 validation
+    oracle: RES002-N2
+    expected: typed failure; staging removed; target root unchanged (CHK003-K3/K4)
+  - id: RES002-STAGING-INTERRUPTED
+    trigger: filesystem interruption during staging/install (L2 "Restore partially extracted")
+    oracle: RES002-F1
+    expected: private staging only; non-READY; partial new-owner resources cleaned; current checkpoint preserved
+  - id: RES002-PREPARE-FAIL
+    trigger: fresh-owner prepare/materialize fails (OCI unsupported, digest mismatch, enforcer verification not true idle)
+    oracle: RES002-F1
+    expected: op FAILED; no restore dispatched; RELEASED restored; new-generation allocation released
+  - id: RES002-CAPABILITY-MISMATCH
+    trigger: only agents lacking the Environment capability tuple are available
+    oracle: RES002-N3
+    expected: no command dispatched to the incapable agent; op remains active/reconstructs truthfully; no ungated fallback exists
+  - id: RES002-ENFORCER-OR-CURRENTNESS-NOT-VERIFIED
+    trigger: restore INSTALLED but enforcer/currentness facts not positively true at commit
+    oracle: RES002-DC-K1-unverified-facts
+    expected: resumeTerminalState stays RESUMING; commit refused; failure path (K3)
+  - id: RES002-COMMIT-CAS-LOSS
+    trigger: pinned checkpoint moved / token stale / generation stale at the Q2b READY transaction
+    expected: zero metadata mutation; failure path with evidence; never READY
+  - id: RES002-SUPERSEDED-COMPLETION
+    trigger: completion arrives under a superseded op token / ended owner / moved pin (L2 "Old owner/token completion arrives")
+    oracle: RES002-N4
+    expected: CAS/auth/membership rejection; evidence retained; no current mutation
+  - id: RES002-OLD-GENERATION-LATE-RESULT
+    trigger: generation-N result/mutation arrives after generation-(N+1) exists (journey 14)
+    oracle: RES002-F3
+    expected: ENV003-K1 fence rejection; evidence retained; R2 state unchanged
+  - id: RES002-ACQUIRE-REJECTED
+    trigger: ALLOC001 acquire rejected (unsupported capacity/capability) after the claim
+    oracle: RES002-F1
+    expected: typed rejection before any provider effect (ALLOC001-K boundary); op FAILED; RELEASED restored; release_calls 0
+  - id: RES002-ACQUIRE-AMBIGUOUS
+    trigger: acquire returns pending/ambiguous
+    expected: no prepare dispatch; reconcile through the recorded allocation identity per ALLOC001 semantics; op unresolved, reconstructable; never READY
+  - id: RES002-RESTART-IN-RESUMING
+    trigger: CP restart during any resume phase (L2 "CP restart during op")
+    oracle: RES002-F2
+    expected: reconstruct durable intent; no READY claim; new-generation allocation reconciled through its recorded identity; no replay of restore/prepare commands
+  - id: RES002-RUNTIME-LOSS
+    trigger: node/agent incarnation lost mid-Resume
+    expected: unavailable/interrupted/ambiguous; never READY; durable current checkpoint preserved; new-generation allocation reconciled on reconstruction
+  - id: RES002-DELETE-VS-RESUMING
+    trigger: DELETE claimed while RESUME is active
+    expected: denied (admission matrix; RESUMING is neither READY nor RELEASED for DELETE); evidence retained
+  - id: RES002-FIRST-RESUME-AFTER-FIRST-RELEASE
+    trigger: Resume on an env whose only checkpoint is the release-internal C1
+    expected: identical protocol (C1 is a valid current checkpoint); NO special case; RES002-P1 covers the C2 form, this row records the C1 form is not exempt

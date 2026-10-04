@@ -1,0 +1,182 @@
+# RES002 JIT Execution Pack — PREPARATION DRAFT.
+# Advisory analyst draft (zcode-kimi-analyst-res002) for the v0.4 Controller.
+# NOT BOUND / NOT EXECUTABLE / DRAFT_NOT_BOUND. The Controller verifies every claim,
+# replaces the RES001@PENDING_MERGE placeholder, adjudicates Q1..Q6, re-verifies every
+# IMPLEMENTATION_MAP.md file:line anchor against the live integration tree, and only
+# then binds (pack_id v0.4-RES002-<base8>-E1, readiness BOUND_DEPENDENCIES_COMPLETE).
+# analysis_base 690b0ff70a84c2ec7667ca4fffec9652292d3c1f (tree 999add4974f6df60e0ad8bf7c13af4a36325acc7)
+# — the same integration commit the RES001 pack (docs/implementation/v0.4/execution-packs/RES001/690b0ff7/)
+# is bound to and the CHK002 R2 merge (PR #201) landed on.
+schema: ai-dev/execution-pack-v4
+pack_id: v0.4-RES002-PREP
+task_id: RES002
+repository: kaicreator-mm/runx
+version: v0.4.0
+parent_issue: '#126'
+readiness: DRAFT_NOT_BOUND
+pack_state_at_generation: PACK_STALE_RISK_NOTED # version/v0.4.0 advanced to 9ec3a2c (CHK003 SEC1, PR #202) during drafting; see drift_risks
+analysis_base:
+  sha: 690b0ff70a84c2ec7667ca4fffec9652292d3c1f
+  tree: 999add4974f6df60e0ad8bf7c13af4a36325acc7
+  note: >-
+    Same integration commit the RES001 pack (RES001/690b0ff7) is bound to. base anchors below are
+    valid at this SHA; CHK003 SEC1 (9ec3a2c, PR #202, merged after this base) shifts node-agent
+    checkpoint-restore.ts line anchors by +59 after line ~782 and narrows @ecf/node-agent exports —
+    the bind-time tree is >= 9ec3a2c and the Controller re-verifies every anchor there.
+base_sha: 690b0ff70a84c2ec7667ca4fffec9652292d3c1f
+base_tree: 999add4974f6df60e0ad8bf7c13af4a36325acc7
+integration_target: version/v0.4.0
+branch: task/v0.4-RES002-resume-orchestration # W2-R1 branch slug "resume-orchestration"; Controller confirms exact name at bind
+branch_start_rule: >-
+  Controller cuts the task branch at the live integration SHA only after RES001 merges (RES001@ placeholder
+  replaced with its exact 40-hex merge SHA), Q1..Q6 are adjudicated on #110, and every IMPLEMENTATION_MAP.md
+  anchor is re-verified against the merged tree (including the CHK003 SEC1-renumbered checkpoint-restore.ts).
+  Symbol-level mismatch or missing seam => STOP TASK_PACK_DEFECT; never a fuzzy re-anchor.
+task_pack_ref: b418ca97edda627557426fefdc7db75162f69424:docs/implementation/v0.4/task-packs/WAVE2-R1.md#res002--resume-orchestration
+frozen_authority:
+  task_pack_blob: 2a55c8fc7c62051f5d8cf5f3348d5475950f9e42
+  wave1_common_rules: b418ca97edda627557426fefdc7db75162f69424:docs/implementation/v0.4/task-packs/WAVE1-R1.md (blob 75326dcf0122d5b562929100955a2c6c5771b6af; normative S0-S5 slots, lifecycle, evidence rules)
+  frozen_prd: docs/PRD-v0.4-DRAFT.md at commit 935a57334ec3781323537b7ad16432fb50d64a5a, blob 9daa112560c7d93c8c8610a3823ce3bfa001c92c (§4.2; §4.6 Resume rules — NO_VALID_CHECKPOINT, absent-vs-invalid distinction, no process/memory restore; §5 replacement/restore C2/continue; §6 journeys 12, 13, 14)
+  frozen_l2: docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md at commit b099c8515af0b41c0dd4efc9d0efdf487865a017, blob d1d55d5aa5b06a1ff6226fa962ceab182af5d0b2 (§8 transition row "RELEASED / Resume" — "RESUMING, new generation and pinned current"; Resume protocol; failure/restart rows "Restore partially extracted", "Old owner/token completion arrives", "CP restart during op"; §11 Provider delegation)
+  frozen_dag: '#108 DAG-v0.4-R1; RES002 row: RES001 + ENV003 + CHK003 + RT003 -> RES002; RES002 -> API002, WIR001, UX001; Orchestration lane; S2 slot (resume handler)'
+  amendment_a1: docs/implementation/v0.4/task-packs/AMENDMENT-A1-OBS1.md — reviewed; NET001/WIR001/INT001 scope only, no RES002 delta, no dependency-edge change
+  pinned_standard_revision: 88aa35a6ac6ceec859c7c1d9114828873842c0c5 (standards/EXECUTION_PACK_STANDARD.md; runx DISPATCH-PROTOCOL-v0.4 §3b R2 + §3c/§3d apply)
+  primary_integration_reference: docs/implementation/v0.4/execution-packs/RES001/690b0ff7/ (bound; CONTROLLER_ADJUDICATION #110 comment 5979682447 defines the release-side semantics RES002 inverts — RES002 composes the post-RELEASED side of the same Environment domain)
+  example_bound_packs:
+  - docs/implementation/v0.4/execution-packs/CHK003/23b62f2d/ (merged PR #149; SEC1 hardening PR #200)
+  - docs/implementation/v0.4/execution-packs/CHK002/b95c830e/ (merged @690b0ff7)
+  - docs/implementation/v0.4/execution-packs/ENV003/4a8ae6f0/
+  - docs/implementation/v0.4/execution-packs/ENV002/23b62f2d/
+  - docs/implementation/v0.4/execution-packs/RT003/23b62f2d/
+dependency_completion:
+- 'RES001@PENDING_MERGE' # PLACEHOLDER — clearly marked per Controller instruction. In-flight on origin/task/v0.4-RES001-release-orchestration (bound pack v0.4-RES001-690b0ff7-E1 at 6fe3cb5; Q1..Q4 adjudicated #110 5979682447; orchestration CODE NOT YET PUSHED at draft time). The Controller replaces this with the exact 40-hex merge SHA of the RES001 PR at bind; RES002 dispatch is WAITING_DEPENDENCY until then. RES002 consumes RES001's RELEASED terminal (state RELEASED, current_checkpoint_id = C2, owner unset) and its Q2 store-primitive pattern.
+- ENV003@b95c830e29323ba694485b10533413d23b142483
+- CHK003@31cdf272737c604a31ca62eb5549483b4a41cae2 # merge SHA of PR #149 (gh pr view 149 --json mergeCommit); plus SEC1 hardening PR #200 merged at 9ec3a2c (post-base drift — bind-time tree must include it)
+- RT003@23b62f2db216286a2d49c68a1c6ab8e5da50d4ee
+- ENV002@4a8ae6f0c9bbc4617b9d9baee72a8e4b09945ab2 # transitive
+- ALLOC001@9696f8353dc21ee6a93fa17ffcb9838e78893358 # transitive
+- CHK001@855850e13cabdb495f1c6a4413bc6c6698ceb2d0 # transitive
+- NET001@2ac9aa9ad593df35fea8a735ccd5fc8acf1547c9 # transitive
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+risk: high
+review: required_fresh_independent_exact_sha
+l3_required: true
+generated_by: zcode-kimi-analyst-res002 (advisory draft for claude-code:runx-v04-controller)
+generated_at: '2026-10-04'
+retention: durable
+package_excluded: true
+s2_slot:
+  id: S2
+  concern: control-plane agent-gateway/server typed command/result entry and handler registry
+  merge_order: [ENV003 (registry introducer, merged), CHK002 (merged @690b0ff7), RES001 (in-flight), RES002 (this task)]
+  holder_at_bind: RES002, after the RES001 merge lands its release-scoped registrations
+s1_note: >-
+  RES002 is NOT an S1 holder. No DDL/schema edits are proposed — environments.generation, current_checkpoint_id,
+  allocations.release_effect_key/release_outcome, checkpoints (UNIQUE env_id+checkpoint_revision), and
+  environment_runtime_owners already carry everything (store/schema.ts:133-160, 217-239, 242-322). Q2 asks for
+  additive method-only Store primitives in the RES001-Q2-adjudicated pattern (zero DDL, zero deleted lines,
+  serialized after the RES001 merge block).
+s3_note: >-
+  CHK003's binding decision (CHK003/23b62f2d MANIFEST binding_decisions) explicitly defers node-side restore
+  wiring to RES002/WIR001 ("runner.ts/main.ts are NOT in the write set; wiring belongs to RES002/WIR001"), but the
+  W2-R1 RES002 write set names only CP modules + S2 registration. Q3 requests the additive S3 registration
+  (environment-runner.ts) as a Controller-granted write-set extension, mirroring the adjudicated RES001 Q2/Q3
+  pattern. Tests may alternatively inject the restorer port (Q3-B) if the Controller refuses the extension.
+material_paths:
+- packages/contracts/src/environment.ts
+- packages/contracts/src/checkpoint.ts
+- packages/control-plane/src/environments.ts
+- packages/control-plane/src/environment-agent-registry.ts
+- packages/control-plane/src/allocation.ts
+- packages/control-plane/src/runtime-revisions.ts
+- packages/control-plane/src/server.ts
+- packages/control-plane/src/store/schema.ts
+- packages/control-plane/src/store/sqlite.ts
+- packages/control-plane/src/checkpoint-save.ts
+- packages/control-plane/src/release-orchestration.ts # RES001 in-flight module (read-only dependency once merged)
+- packages/node-agent/src/environment-runner.ts
+- packages/node-agent/src/checkpoint-restore.ts
+- packages/node-agent/src/checkpoint-capture.ts
+- packages/node-agent/src/index.ts
+- docs/implementation/v0.4/execution-packs/RES001/690b0ff7/
+- docs/implementation/v0.4/execution-packs/CHK003/23b62f2d/
+- docs/implementation/v0.4/task-packs/WAVE1-R1.md
+- docs/implementation/v0.4/task-packs/WAVE2-R1.md
+read_only_material_paths:
+- packages/contracts/src/environment.ts
+- packages/contracts/src/checkpoint.ts
+- packages/control-plane/src/environments.ts
+- packages/control-plane/src/allocation.ts
+- packages/control-plane/src/runtime-revisions.ts
+- packages/control-plane/src/store/schema.ts
+- packages/control-plane/src/checkpoint-save.ts
+- packages/control-plane/src/release-orchestration.ts
+- packages/node-agent/src/checkpoint-restore.ts # CHK003 owner; SEC1-narrowed public surface consumed, never edited
+- packages/node-agent/src/checkpoint-capture.ts
+- packages/node-agent/src/index.ts # SEC1-narrowed export surface; consumed, never edited
+allowed_write_set:
+- packages/control-plane/src/resume-orchestration.ts # new CP resume orchestration module (name may vary inside the write set at bind time)
+- packages/control-plane/test/resume-orchestration.test.ts
+- packages/control-plane/src/environment-agent-registry.ts # S2 slot: additive resume-scoped registrations only (Q3-A), zero deleted lines
+- packages/control-plane/src/store/sqlite.ts # Q2-A only: additive method-only resume primitives (zero DDL, zero deleted lines), serialized after the RES001 merge block
+- packages/node-agent/src/environment-runner.ts # Q3-A only: additive node-side typed restore-install handler registration, zero deleted lines (S3)
+- packages/node-agent/src/checkpoint-restore-command.ts # Q3-A only: new node-local typed restore command/outcome schema module (checkpoint-capture.ts precedent)
+- packages/node-agent/test/checkpoint-restore-command.test.ts # Q3-A only
+- docs/implementation/v0.4/l3/RES002_resume-orchestration.md
+- verify/v0.4-res002/**
+forbidden_scope:
+- Restore validator/staging/install internals, archive codec, capture codec, storage transport internals (CHK001/CHK002/CHK003 owners) — the SEC1-narrowed createCheckpointRestorer chain is the only authorized restore entry
+- allocator/scheduler/lease internals, placement order, provider SDK/lifecycle changes (ALLOC001 owner)
+- Store DDL/schema/migration edits; historical/rollback restore; fork; autosave
+- deleting or modifying the current checkpoint on any failure path; releasing the OLD generation allocation from the resume path
+- process/memory state restore or reattachment; automatic replay of side-effect commands
+- false READY (restore not verified / currentness not verified / enforcer not ready); reporting CHK003 STAGING_INTERRUPTED as READY-adjacent progress
+- API/UI routes, admin composition, public CLI, S5 root manifests/lockfile
+- RES001/API002/WIR001/UX001 composition; editing frozen S0 contracts without a Controller-declared amendment
+- No CHECKPOINT GC; no checkpoint browse; no destructive "discard and restore"
+real_environment_profile:
+  provider_effects: FAKE_ONLY (VAL001 owns real provider effects); real ownership OUTCOME claims only where a real fixed-pool/lease tuple is actually run, otherwise explicit NON_CLAIM
+  fixed_pool:
+    gate: RUNX_RES002_FIXED_POOL=1
+  lease_tuple:
+    gate: RUNX_RES002_LEASE=1
+    claim_rule: absent gate means LEASE_ACQUIRE_RELEASE_REAL_EFFECT=NOT_CLAIMED, not failure
+  linux_replacement_tuple:
+    gate: RUNX_RES002_REAL_LINUX=1
+    replacement_gate: RUNX_RES002_REPLACEMENT_TUPLE=1
+    environment: 'WSL2 (evidence precedent verify/v0.4-chk003/run-20261003-ctl1058-wsl — kernel 6.18.40.1-microsoft-standard-WSL2, node v24.21.0, pnpm 10.15.1; CHK003 gates RUNX_CHK003_REAL_LINUX / RUNX_CHK003_WSL_ROOT)'
+    worker_boundary: 'see Q6 — two disjoint node-agent worker identities exchanging checkpoint objects ONLY through the storage backend and authority ONLY through the CP store; same-physical-kernel non-claim recorded unless a second WSL2 distro/rootfs instance is actually used'
+  sqlite:
+    note: restart/convergence oracles (RES002-F2) run against a real on-disk SQLite store (process kill + reopen); no power-loss claim
+  isolation_rule: every describe owns its env/allocation/op identities, storage prefix and database; no shared-service restarts; no host networking
+validation_profile:
+  install: pnpm install --frozen-lockfile
+  focused_then_full: true
+  full_typecheck: pnpm typecheck
+  full_test: pnpm test
+  evidence_rule: code commit C first; any evidence-only E may change only verify/v0.4-res002/**
+  independent_review: fresh strong-capable reviewer on exact candidate SHA (RISK=high, REVIEW=required)
+  routing: DISPATCH-PROTOCOL-v0.4 §3b rule R2 — one local operator end-to-end; Web review only
+  quality_rules: §3c invariant enforcement + direct-construction adversarial negatives + coverage table apply; §3d blocking bar (P0/P1) and round cap 2 apply
+core_artifacts:
+- MANIFEST.yaml
+- EXECUTION_CONTRACT.md
+- TEST_MATRIX.yaml
+- FAILURE_MATRIX.yaml
+- IMPLEMENTATION_MAP.md
+- REVIEW_CHECKLIST.md
+optional_artifacts:
+- LOCAL_AGENT_PROMPT.md
+drift_risks:
+- 'CHK003 SEC1 (9ec3a2c, PR #202) merged AFTER this base: packages/node-agent/src/checkpoint-restore.ts line anchors shift +59 after line ~782 and packages/node-agent/src/index.ts exports were narrowed to the createCheckpointRestorer chain (createCheckpointRestoreOutcome + types only). Bind-time anchors are taken against >= 9ec3a2c.'
+- 'RES001 in-flight: its release-orchestration module, Q2 store primitives and Q3 S2 registrations do not exist at this base (origin/task/v0.4-RES001-release-orchestration carries only the bound pack at 6fe3cb5). All RES001@ anchors in IMPLEMENTATION_MAP are marked PENDING and re-anchored at bind.'
+- 'environment-agent-registry.ts / environment-runner.ts will gain RES001 blocks before RES002''s — line anchors shift again; symbol-level identity is the anchor of record.'
+binding_decisions:
+- 'DRAFT — Q1..Q6 are OPEN QUESTIONS with cited evidence. They require CONTROLLER adjudication (#110) before binding; the Builder never chooses. Recommended options are analyst advice only.'
+- 'Q1 (OPEN — resume admission/NO_VALID_CHECKPOINT predicate authority; RES001-Q1 class). Evidence: frozen admission matrix RESUME case (packages/contracts/src/environment.ts:639-647) denies the claim when current_checkpoint_id is null (":644 resume requires a pinned current checkpoint reference") — no durable op/result exists after the denial; PRD §4.6 requires Resume to "fail truthfully with a distinguishable NO_VALID_CHECKPOINT/equivalent result" and a Released env without a current checkpoint to be "an invalid/corrupt state"; W2-R1 §RES002 makes NO_VALID_CHECKPOINT a terminal failure that is "not READY" and reports the env invalid/corrupt-state. Tension: a pre-claim typed denial (matrix authority, zero S0 delta) leaves no durable failure record, while a durable op result would require admitting the claim without a reference (an S0 matrix amendment). Options: (A) orchestration checks current_checkpoint_id BEFORE claimOperation and returns the typed NO_VALID_CHECKPOINT failure to the caller; no op is created; env stays RELEASED; matrix untouched [recommended — zero S0 delta; mirrors CHK003''s "no current reference is detected by the caller (RES002)" precedent; API002/UX001 surface the typed result]; (B) Controller amends the ENV001 matrix so a no-reference RESUME claim is admitted and then fails terminally with result NO_VALID_CHECKPOINT (durable op record; heavier — S0 amendment + new store path); (C) TASK_PACK_DEFECT. Do not let the Builder choose.'
+- 'Q2 (OPEN — dedicated RES002 Store primitives vs write set; RES001-Q2 class). Evidence: base sqlite.ts has NO RESUMING write anywhere (grep zero hits); the only environment state writes are READY (sqlite.ts:3329, :3783), DELETED (:3534), SAVING (:3671 claim; :3837 restore); commitEnvironmentReady is CREATE-kind-guarded (:3251-3252) and CREATING-guarded (:3255-3256); advanceEnvironmentOperation terminal writes no environment state (:3225-3233). The resume needs: (a) RESUMING claim transition + generation advance in one transaction (fencing: new generation invalidates every old-generation envelope — environmentMatchesFence environment-agent-registry.ts:129-135, guardEnvironmentFence sqlite.ts:2901-2902; contracts generation comment "bumped on every replacement (Resume starts fresh)" environment.ts:120-121), (b) one-transaction READY commit re-verifying positive restore/currentness/enforcer facts + RT003 digest + live new-generation allocation + pinned current_checkpoint_id unchanged, (c) failure terminalizer restoring RELEASED (admission matrix requires RELEASED for a Resume retry :640-641 and for DELETE :648-650 — a stuck RESUMING env would be unrecoverable), (d) the old owner row already ended at RELEASE (RES001 K1), so only the new owner row is inserted (one-live-owner guard :3306-3312 / idx_environment_live_owner). W2-R1 allowed write set does not list store/sqlite.ts. Options: (A) additive method-only primitives at the bound interface/class tails, zero DDL, serialized after RES001''s merge block [recommended, mirrors adjudicated RES001-Q2]; (B) Task Pack write-set amendment; (C) TASK_PACK_DEFECT. Controller also fixes the generation-advance encoding at bind (recommended: bump inside the claim transaction; op expected_generation = post-claim generation, mirroring claimCheckpointSave''s post-claim SAVING state_version encoding sqlite.ts:3659-3661).'
+- 'Q3 (OPEN — restore dispatch seam: node-side CHK003 invocation + CP-side command minting; RES001-Q3 class). Evidence: CHK003 bound decision defers wiring to "RES002/WIR001" and forbids inferring it from JobAssignment (CHK003/23b62f2d MANIFEST binding_decisions); the W2-R1 RES002 write set has NO node-agent path; base node dispatch admits only prepare|execute (environment-runner.ts:529); the only additive-handler precedent is CHK002''s registerCheckpointSaveCaptureHandler/handleCheckpointSaveCapture (:654-670/:672-726, capture-only, quiescence-gated, strict capability keys); CP-side queuePrepare is CREATE+CREATING-guarded (environment-agent-registry.ts:512-515) and queueCheckpointSaveCapture SAVING+SAVE-guarded (:428-430, :437-441) — neither admits (RESUMING, RESUME); SEC1 (9ec3a2c) narrowed @ecf/node-agent to the createCheckpointRestorer chain — any node wiring must call restore through that chain, never mint staged proofs directly. Options: (A) additive typed restore path — node-side registerCheckpointRestoreInstallHandler/handleCheckpointRestoreInstall (strict deps: the createCheckpointRestorer port + read-only storage read port; rejects foreign capability keys; refuses while an owner command is in flight; installs into the fresh owner root via the restorer''s atomic same-filesystem install) + CP-side additive registry methods queueResumePrepare (admitting state===''RESUMING'' && operation.kind===''RESUME'' with create-owner input shape, immutable-input dedupe) and queueCheckpointRestoreInstall/dispatchCheckpointRestoreInstall (single minted command per op; fenced against current authority); write-set extension covers environment-agent-registry.ts (S2, listed), environment-runner.ts (S3, extension requested) and a new node-local command schema module [recommended; zero deleted lines; VAL001 real-tuple journey crosses the wire]; (B) tests inject the restorer port behind the orchestration seam; node wire dispatch deferred to WIR001 (weaker: RES002-P2 cannot cross the wire, ENV003-K1 fencing not exercised end-to-end; needs explicit Controller acceptance); (C) TASK_PACK_DEFECT.'
+- 'Q4 (OPEN — resume-internal phase representation; RES001-Q4 class). Evidence: EnvironmentOperationPhaseSchema is ADMITTED|RUNNING|COMPLETED|FAILED only (contracts environment.ts:175); the resume-internal phases (fresh-owner prepare/materialize -> restore -> verify) have no schema field; L2 §8 allows "state + durable operation phase" representation; EnvironmentOperation.pinned_checkpoint_id exists for the pin (contracts :197-198 "Resume/Save pin the checkpoint reference at operation start"). Options: (A) phase facts persisted as durable op-internal facts (effect_ids/result_json of the RESUME op written only by the Q2 primitives; environment.state carries RESUMING) — no S0 change [recommended]; (B) S0 contract amendment (heavier). Restart reconstruction (RES002-F2) reads the persisted facts; the concrete encoding is fixed at bind in IMPLEMENTATION_MAP.'
+- 'Q5 (OPEN — CHK003 typed restore outcomes -> distinct ENV-level failure mapping). Evidence: PRD §4.6 requires absent reference (NO_VALID_CHECKPOINT) and referenced-but-missing/corrupt/wrong-Environment to be distinct failures; CHK003 already returns closed typed statuses (checkpoint-restore.ts:38-46: INSTALLED | CHECKPOINT_MISSING | CHECKPOINT_CORRUPT | CHECKPOINT_WRONG_MEMBERSHIP | CHECKPOINT_INCOMPATIBLE | UNSAFE_MEMBER | QUOTA_EXCEEDED | STAGING_INTERRUPTED) with sanitized reasons (createCheckpointRestoreOutcome :301-323); CheckpointRestoreRequest.current_ref is nullable and checkCheckpointRestoreCompatibility maps null to absent_current (contracts checkpoint.ts:532-543, :586) — but RES002 must never call restore with a null ref (Q1-A), so CHECKPOINT_MISSING from the restorer means backing-level absence only. Recommended mapping (Controller confirms): every non-INSTALLED status is a terminal RESUME op FAILED whose durable result carries the exact CHK003 status class + sanitized reason; env restored RELEASED (Q2c); no auto-retry (no replay authority); STAGING_INTERRUPTED is a failure like any other (L2 "Restore partially extracted" row) and never a READY-adjacent state. Open part for the Controller: whether the durable result schema needs an explicit enum field in the op result (pack-local typed result object under Q4-A) or the raw status string suffices.'
+- 'Q6 (OPEN — real replacement tuple definition for RES002-P2). Evidence: W2-R1 §RES002 requires "RES002-P2 replacement on different compute from the one that saved (Linux worker tuple)"; the only local real-Linux tuple precedent is WSL2 (verify/v0.4-chk003/run-20261003-ctl1058-wsl: kernel 6.18.40.1-microsoft-standard-WSL2; CHK002 R2 evidence also ran the full WSL tuple); two physically independent machines are not available locally; INT001 owns assembled journey evidence and VAL001 owns validation-stage real tuples. Options: (A) define the replacement boundary structurally and record it precisely: saver worker = one node-agent worker identity (own agent_id/incarnation, own workspace base, own ext4 filesystem namespace, WSL2 distro instance 1); restorer worker = a SECOND node-agent worker identity on a separately imported WSL2 distro/rootfs instance (independent filesystem + agent identity) where the host supports it, else a second fully disjoint agent instance in the same distro; ALL checkpoint-object exchange only through the storage backend, ALL authority only through the CP store (no shared filesystem path between saver and restorer roots); evidence records both worker identities, distros, kernels, filesystems, and the explicit non-claim that a same-host/same-kernel variant is not a cross-machine proof (INT001/VAL001 own that); gates RUNX_RES002_REAL_LINUX=1 + RUNX_RES002_REPLACEMENT_TUPLE=1 [recommended]; (B) downgrade RES002-P2 to INT001/VAL001 ownership and mark it NOT_CLAIMED for this task (weakens the pack''s own real oracle; contradicts W2-R1''s executor requirement "real Linux replacement tuple" unless the Controller records the routing explicitly); (C) TASK_PACK_DEFECT. The Controller picks the concrete worker topology at bind and records it in LOCAL_AGENT_PROMPT.'
+- 'Precedent carried: RES001 P3-OBS-1 / ENV002 R1 (transitional-state result => conflict + evidence, no mutation, no replay) binds RES002 result handling. ENV003-K1 fence admission (:129-135) rejects every old-generation envelope after the generation advance. Protocol routing R2 applies (one local operator end-to-end). The Controller spot-verifies load-bearing symbols at bind (claimEnvironmentOperation sqlite.ts:3049; admitEnvironmentOperation RESUME case contracts:639; resumeTerminalState contracts:699; acquireEnvironment allocation.ts:348; releaseEnvironment allocation.ts (per RES001 map :675); queuePrepare registry:185; handleResult registry:259; getCheckpoint sqlite.ts:3851; publishCheckpoint sqlite.ts:3701; createCheckpointRestorer checkpoint-restore.ts:886 — SEC1 shifts post-782 line numbers, symbol identity is the anchor of record).'
