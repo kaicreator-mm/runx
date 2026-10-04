@@ -141,6 +141,12 @@ importers:
         specifier: workspace:*
         version: link:../contracts
 
+  packages/relay-pypi:
+    dependencies:
+      '@ecf/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+
   packages/spotpick:
     dependencies:
       '@ecf/contracts':
