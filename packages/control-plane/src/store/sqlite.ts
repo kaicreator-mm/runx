@@ -701,6 +701,8 @@ export interface Store {
   getEnvironment(envId: string): Environment | undefined;
   listEnvironments(tenant: string, limit: number): Environment[];
   getEnvironmentOperation(opId: string): EnvironmentOperation | undefined;
+  /** RES001: durable op token read for the fenced same-key re-drive path. */
+  getEnvironmentOperationToken(opId: string): string | undefined;
   claimEnvironmentOperation(input: {
     environment: Environment;
     operation: EnvironmentOperation;
@@ -755,6 +757,12 @@ export interface Store {
   publishCheckpoint(input: CheckpointSavePublishInput): CheckpointSavePublishResult;
   failCheckpointSave(input: CheckpointSaveFailInput): EnvironmentOperation;
   getCheckpoint(checkpointId: string): CheckpointDescriptor | undefined;
+  // -- RES001 release orchestration (additive method-only primitives; zero DDL)
+  claimEnvironmentRelease(input: EnvironmentReleaseClaimInput): EnvironmentReleaseClaimResult;
+  publishEnvironmentReleaseCheckpoint(input: EnvironmentReleasePublishInput): EnvironmentReleasePublishResult;
+  recordEnvironmentReleaseEffect(input: EnvironmentReleaseEffectInput): EnvironmentOperation;
+  commitEnvironmentRelease(input: EnvironmentReleaseCommitInput): Environment;
+  restoreEnvironmentReleaseReady(input: EnvironmentReleaseRestoreInput): EnvironmentOperation;
   listNonTerminalEnvironmentOperations(tenant?: string): EnvironmentOperation[];
 
   // -- T-002 reuse catalog ----------------------------------------------------
@@ -836,6 +844,152 @@ export interface CheckpointSavePublishResult {
 }
 
 export interface CheckpointSaveFailInput {
+  env_id: string;
+  op_id: string;
+  operation_token: string;
+  generation: number;
+  state_version: number;
+  error_text: string;
+  now: Timestamp;
+}
+
+// -- RES001 release orchestration types (Store-local; additive; zero DDL) ------
+//
+// Q4-A (CONTROLLER_ADJUDICATION 5979682447): the release-internal phases ride
+// durable op-internal facts in the RELEASE op's effect_ids_json (array of
+// strings written ONLY by the fenced primitives below); environments.state
+// carries RELEASING until the terminal. EnvironmentOperationPhaseSchema is
+// not widened.
+
+/** Deterministic release effect identity (K4): derived, never caller-supplied. */
+export function environmentReleaseEffectKey(envId: string, opId: string, allocationId: string): string {
+  return `rel-${sha256Hex(stableStringify({ env_id: envId, op_id: opId, allocation_id: allocationId })).slice(0, 40)}`;
+}
+
+/** Effect-identity fact persisted before the allocator call (K2/K4). */
+export const RELEASE_EFFECT_FACT_PREFIX = "res001-release-effect:v1:";
+/**
+ * C2 durable fact persisted in the publication transaction (K1): the new
+ * checkpoint identity plus the prior published revision it strictly
+ * succeeded (durably verifiable at the RELEASED commit).
+ */
+export const RELEASE_C2_FACT_PREFIX = "res001-c2:v1:";
+
+export function releaseEffectFact(allocationId: string, effectKey: string): string {
+  return `${RELEASE_EFFECT_FACT_PREFIX}${allocationId}:${effectKey}`;
+}
+
+export function releaseC2Fact(checkpointId: string, checkpointRevision: number, priorPublishedRevision: number): string {
+  return `${RELEASE_C2_FACT_PREFIX}${checkpointId}:${checkpointRevision}:${priorPublishedRevision}`;
+}
+
+function parseReleaseEffectFact(entry: string): { allocation_id: string; effect_key: string } | null {
+  if (typeof entry !== "string" || !entry.startsWith(RELEASE_EFFECT_FACT_PREFIX)) return null;
+  const rest = entry.slice(RELEASE_EFFECT_FACT_PREFIX.length);
+  const sep = rest.indexOf(":");
+  if (sep <= 0 || sep === rest.length - 1) return null;
+  return { allocation_id: rest.slice(0, sep), effect_key: rest.slice(sep + 1) };
+}
+
+function parseReleaseC2Fact(entry: string): { checkpoint_id: string; checkpoint_revision: number; prior_published_revision: number } | null {
+  if (typeof entry !== "string" || !entry.startsWith(RELEASE_C2_FACT_PREFIX)) return null;
+  const rest = entry.slice(RELEASE_C2_FACT_PREFIX.length);
+  const parts = rest.split(":");
+  const id = parts[0];
+  if (parts.length !== 3 || id == null || id === "") return null;
+  const revision = Number(parts[1]);
+  const prior = Number(parts[2]);
+  if (!Number.isInteger(revision) || revision < 1 || !Number.isInteger(prior) || prior < 0) return null;
+  return { checkpoint_id: id, checkpoint_revision: revision, prior_published_revision: prior };
+}
+
+function opReleaseFacts(opRow: Row): { effect: { allocation_id: string; effect_key: string } | null; c2: { checkpoint_id: string; checkpoint_revision: number; prior_published_revision: number } | null } {
+  const recorded = envJson(opRow, "effect_ids_json");
+  if (!Array.isArray(recorded)) throw new EnvironmentStoreError("validation", "effect_ids_json is not an array");
+  let effect: { allocation_id: string; effect_key: string } | null = null;
+  let c2: { checkpoint_id: string; checkpoint_revision: number; prior_published_revision: number } | null = null;
+  for (const entry of recorded) {
+    const parsedEffect = parseReleaseEffectFact(entry);
+    if (parsedEffect != null) {
+      if (effect != null && (effect.allocation_id !== parsedEffect.allocation_id || effect.effect_key !== parsedEffect.effect_key)) {
+        throw new EnvironmentStoreError("validation", "release op carries conflicting effect facts");
+      }
+      effect = parsedEffect;
+    }
+    const parsedC2 = parseReleaseC2Fact(entry);
+    if (parsedC2 != null) {
+      if (c2 != null && (c2.checkpoint_id !== parsedC2.checkpoint_id || c2.checkpoint_revision !== parsedC2.checkpoint_revision)) {
+        throw new EnvironmentStoreError("validation", "release op carries conflicting C2 facts");
+      }
+      c2 = parsedC2;
+    }
+  }
+  return { effect, c2 };
+}
+
+export interface EnvironmentReleaseClaimInput {
+  tenant: string;
+  env_id: string;
+  request_key: string;
+  input_hash: string;
+  expected_generation: number;
+  expected_state_version: number;
+  now: Timestamp;
+}
+
+export interface EnvironmentReleaseReservation {
+  checkpoint_id: string;
+  checkpoint_revision: number;
+}
+
+export interface EnvironmentReleaseOwnerFacts {
+  owner_id: string;
+  agent_incarnation_id: string;
+}
+
+export type EnvironmentReleaseClaimResult =
+  | {
+      kind: "created";
+      environment: Environment;
+      operation: EnvironmentOperation;
+      operation_token: string;
+      reservation: EnvironmentReleaseReservation;
+      owner: EnvironmentReleaseOwnerFacts;
+    }
+  | { kind: "observe_existing"; environment: Environment; operation: EnvironmentOperation };
+
+export interface EnvironmentReleasePublishInput {
+  attempt: CheckpointPublicationAttempt;
+  descriptor: CheckpointDescriptor;
+  backing: DurableCheckpointBacking;
+  idle: EnvironmentIdleFacts;
+  operation_token: string;
+  now: Timestamp;
+}
+
+export interface EnvironmentReleasePublishResult {
+  environment: Environment;
+  operation: EnvironmentOperation;
+  checkpoint_id: string;
+  checkpoint_revision: number;
+}
+
+export interface EnvironmentReleaseEffectInput {
+  fence: EnvironmentFence;
+  allocationId: string;
+  effectKey: string;
+  updatedAt: Timestamp;
+}
+
+export interface EnvironmentReleaseCommitInput {
+  fence: EnvironmentFence;
+  allocationId: string;
+  effectKey: string;
+  allocationOutcome: "RELEASED" | "ALREADY_RELEASED";
+  releasedAt: Timestamp;
+}
+
+export interface EnvironmentReleaseRestoreInput {
   env_id: string;
   op_id: string;
   operation_token: string;
@@ -3227,6 +3381,12 @@ export class SqliteStore implements Store {
     return row ? rowToEnvironmentOperation(row) : undefined;
   }
 
+  /** RES001: durable op token read for the fenced same-key re-drive path. */
+  getEnvironmentOperationToken(opId: string): string | undefined {
+    const row = this.opRow(opId);
+    return row ? envString(row, "operation_token") : undefined;
+  }
+
   claimEnvironmentOperation(input: {
     environment: Environment;
     operation: EnvironmentOperation;
@@ -4033,6 +4193,469 @@ export class SqliteStore implements Store {
     const row = this.get(`SELECT descriptor_json FROM checkpoints WHERE checkpoint_id = ?`, checkpointId);
     if (!row) return undefined;
     return CheckpointDescriptorSchema.parse(JSON.parse(envString(row, "descriptor_json")));
+  }
+
+  // -- RES001 release orchestration (additive method-only primitives) ----------
+  //
+  // Fenced RELEASE-op primitives mirroring the CHK002 Tx1/Tx2 and ENV002
+  // terminal models. Zero DDL: every fact rides the existing columns
+  // (effect_ids_json / pinned_checkpoint_id / checkpoints table). No allocator,
+  // registry, storage or node code ever runs inside these transactions; every
+  // method takes data-only inputs.
+
+  /**
+   * Q2a: idempotent RELEASE claim. One transaction rechecks the ENV001 RELEASE
+   * admission against the current durable READY row, requires the current live
+   * owner row, reserves the next monotonic checkpoint revision for the
+   * release-internal Save, inserts one RELEASE operation whose completion
+   * fence is the post-claim state_version, and moves the Environment
+   * READY → RELEASING with a fresh state_version. Same request key + input
+   * hash observes the same durable op and reserves no second revision; a
+   * different input hash conflicts before any effect. A NULL
+   * current_checkpoint_id (first Release) does not gate the claim.
+   */
+  claimEnvironmentRelease(input: EnvironmentReleaseClaimInput): EnvironmentReleaseClaimResult {
+    if (input.request_key.trim() === "" || input.input_hash.trim() === "") {
+      throw new EnvironmentStoreError("validation", "environment release claim requires a request key and input hash");
+    }
+    return this.environmentImmediate(() => {
+      const envRow = this.envRow(input.env_id);
+      if (!envRow) throw new EnvironmentStoreError("not_found", `environment ${input.env_id} not found`);
+      if (this.envIsTombstonedRow(envRow)) {
+        throw new EnvironmentStoreError("tombstoned", "environment is tombstoned; all later use is denied");
+      }
+      const current = rowToEnvironment(envRow);
+      if (current.tenant !== input.tenant) {
+        throw new EnvironmentStoreError("conflict", "environment release claim tenant is not the Environment tenant");
+      }
+      const existingOpRow = this.get(
+        `SELECT * FROM environment_operations WHERE env_id = ? AND idempotency_key = ?`,
+        input.env_id,
+        input.request_key,
+      );
+      if (existingOpRow) {
+        const existing = rowToEnvironmentOperation(existingOpRow);
+        if (existing.kind !== "RELEASE" || existing.input_hash !== input.input_hash) {
+          throw new EnvironmentStoreError("conflict", "idempotency key is already bound to a different operation input");
+        }
+        return { kind: "observe_existing" as const, environment: current, operation: existing };
+      }
+      if (current.generation !== input.expected_generation || current.state_version !== input.expected_state_version) {
+        throw new EnvironmentStoreError("conflict", "environment release claim fence is stale (generation/state_version)");
+      }
+      const liveExecution = this.get(
+        `SELECT status FROM environment_executions WHERE env_id = ? AND status IN ('ACCEPTED','STARTED','AMBIGUOUS') ORDER BY created_at DESC LIMIT 1`,
+        input.env_id,
+      );
+      const verdict = admitEnvironmentOperation(
+        current,
+        "RELEASE",
+        liveExecution ? { status: envString(liveExecution, "status") as EnvironmentExecution["status"] } : undefined,
+      );
+      if (!verdict.admitted) {
+        throw new EnvironmentStoreError("conflict", `ENV001 admission rejected the Release claim: ${verdict.reason}`);
+      }
+      const ownerRow = this.get(
+        `SELECT owner_id, agent_incarnation_id FROM environment_runtime_owners WHERE env_id = ? AND generation = ? AND ended_at IS NULL ORDER BY created_at DESC LIMIT 1`,
+        input.env_id,
+        current.generation,
+      );
+      if (!ownerRow || envString(ownerRow, "owner_id") !== current.current_owner_id) {
+        throw new EnvironmentStoreError("conflict", "environment release claim requires the current live owner row");
+      }
+      const reservedRevision = current.next_checkpoint_revision;
+      const opId = `env-op-${sha256Hex(stableStringify({ env_id: input.env_id, kind: "RELEASE", request_key: input.request_key, input_hash: input.input_hash })).slice(0, 40)}`;
+      const operationToken = `env-token-${sha256Hex(stableStringify({ env_id: input.env_id, op_id: opId, kind: "RELEASE", request_key: input.request_key, input_hash: input.input_hash })).slice(0, 40)}`;
+      const checkpointId = `chk-${sha256Hex(stableStringify({ env_id: input.env_id, checkpoint_revision: reservedRevision, op_id: opId })).slice(0, 32)}`;
+      this.run(
+        `INSERT INTO environment_operations (op_id, operation_token, env_id, expected_generation, expected_state_version, kind, idempotency_key, input_hash, phase, pinned_owner_id, pinned_checkpoint_id, effect_ids_json, result_json, error, requires_verification, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,'ADMITTED',?,?,'[]',NULL,NULL,1,?,?)`,
+        opId,
+        operationToken,
+        input.env_id,
+        current.generation,
+        // The RELEASE completion fence is the post-claim RELEASING authority
+        // created by this transaction; later release primitives recheck it.
+        current.state_version + 1,
+        "RELEASE",
+        input.request_key,
+        input.input_hash,
+        current.current_owner_id ?? null,
+        checkpointId,
+        input.now,
+        input.now,
+      );
+      const changes = this.run(
+        `UPDATE environments SET active_operation_id = ?, state = 'RELEASING', state_version = state_version + 1, next_checkpoint_revision = next_checkpoint_revision + 1, updated_at = ? WHERE env_id = ? AND generation = ? AND state_version = ? AND state = 'READY' AND active_operation_id IS NULL AND deleted_at IS NULL`,
+        opId,
+        input.now,
+        input.env_id,
+        current.generation,
+        current.state_version,
+      );
+      if (changes !== 1) {
+        throw new EnvironmentStoreError("conflict", "environment release claim lost the race; zero mutation");
+      }
+      return {
+        kind: "created" as const,
+        environment: this.envOf(this.envRow(input.env_id)),
+        operation: this.opOf(this.opRow(opId)),
+        operation_token: operationToken,
+        reservation: { checkpoint_id: checkpointId, checkpoint_revision: reservedRevision },
+        owner: { owner_id: envString(ownerRow, "owner_id"), agent_incarnation_id: envString(ownerRow, "agent_incarnation_id") },
+      };
+    });
+  }
+
+  /**
+   * RES001 C2 publication (CHK002 Tx2 shape under the RELEASE token). One
+   * transaction re-reads Environment/owner/op, verifies the exact
+   * generation/state_version/owner/active-RELEASE-op fence, the reserved/prior
+   * revision CAS, recomputes decideCheckpointPublication against fresh facts
+   * with the Q1 release-internal scope (RELEASING + RELEASE + same-token
+   * internal-save fact), then inserts the immutable checkpoint descriptor,
+   * moves the current pointer (Environment stays RELEASING, op stays live) and
+   * persists the C2 op-internal fact. Any stale input mutates zero rows; the
+   * op stays live for the idempotent retry path.
+   */
+  publishEnvironmentReleaseCheckpoint(input: EnvironmentReleasePublishInput): EnvironmentReleasePublishResult {
+    const attempt = CheckpointPublicationAttemptSchema.parse(input.attempt);
+    const descriptor = CheckpointDescriptorSchema.parse(input.descriptor);
+    return this.environmentImmediate(() => {
+      const envRow = this.envRow(attempt.env_id);
+      if (!envRow) throw new EnvironmentStoreError("not_found", `environment ${attempt.env_id} not found`);
+      if (this.envIsTombstonedRow(envRow)) {
+        throw new EnvironmentStoreError("tombstoned", "environment is tombstoned; all later use is denied");
+      }
+      const current = rowToEnvironment(envRow);
+      const opRow = this.opRow(attempt.expected_op_id);
+      if (!opRow) throw new EnvironmentStoreError("conflict", "release operation is no longer current");
+      const operation = rowToEnvironmentOperation(opRow);
+      if (
+        operation.env_id !== attempt.env_id ||
+        operation.kind !== "RELEASE" ||
+        operation.idempotency_key !== attempt.idempotency_key ||
+        operation.input_hash !== attempt.input_hash ||
+        operation.pinned_owner_id !== attempt.expected_owner_id ||
+        operation.pinned_checkpoint_id !== descriptor.checkpoint_id ||
+        (operation.phase !== "ADMITTED" && operation.phase !== "RUNNING")
+      ) {
+        throw new EnvironmentStoreError("conflict", "release operation fence no longer matches the internal-save completion");
+      }
+      const existingFacts = opReleaseFacts(opRow);
+      if (existingFacts.c2 != null) {
+        throw new EnvironmentStoreError("conflict", "release op already carries a committed C2 fact");
+      }
+      const ownerRow = this.get(
+        `SELECT owner_id, env_id, generation, ended_at FROM environment_runtime_owners WHERE owner_id = ?`,
+        attempt.expected_owner_id,
+      );
+      if (
+        !ownerRow ||
+        envString(ownerRow, "env_id") !== attempt.env_id ||
+        envNumber(ownerRow, "generation") !== attempt.expected_generation ||
+        envNullableString(ownerRow, "ended_at") !== null
+      ) {
+        throw new EnvironmentStoreError("conflict", "release internal-save owner is not the current live authority");
+      }
+      const priorRevision = current.current_checkpoint_id == null
+        ? 0
+        : (() => {
+            const priorRow = this.get(`SELECT checkpoint_revision FROM checkpoints WHERE checkpoint_id = ?`, current.current_checkpoint_id);
+            if (!priorRow) throw new EnvironmentStoreError("conflict", "current checkpoint reference has no durable descriptor row");
+            return envNumber(priorRow, "checkpoint_revision");
+          })();
+      if (priorRevision !== attempt.current_published_revision) {
+        throw new EnvironmentStoreError("conflict", "release internal-save completion is stale: prior current revision moved");
+      }
+      if (!(current.next_checkpoint_revision > attempt.reserved_revision)) {
+        throw new EnvironmentStoreError("conflict", "release internal-save completion is stale: reservation is no longer open");
+      }
+      const decision = decideCheckpointPublication({
+        attempt,
+        descriptor,
+        environment: current,
+        owner: {
+          owner_id: envString(ownerRow, "owner_id"),
+          env_id: envString(ownerRow, "env_id"),
+          generation: envNumber(ownerRow, "generation"),
+          ended_at: envNullableString(ownerRow, "ended_at"),
+        },
+        operation,
+        idle: input.idle,
+        backing: input.backing,
+        release_internal_save: { release_op_id: attempt.expected_op_id },
+      });
+      if (!decision.allowed) {
+        throw new EnvironmentStoreError("conflict", `CHK001 publication denied (${decision.code}): ${decision.reason}`);
+      }
+      if (!isCheckpointPublicationAuthorizationIntact(decision.authorization)) {
+        throw new EnvironmentStoreError("conflict", "checkpoint publication authorization is not intact");
+      }
+      this.run(
+        `INSERT INTO checkpoints (checkpoint_id, tenant, env_id, checkpoint_revision, descriptor_json, op_id, owner_id, generation, committed_at) VALUES (?,?,?,?,?,?,?,?,?)`,
+        descriptor.checkpoint_id,
+        descriptor.tenant,
+        descriptor.env_id,
+        descriptor.checkpoint_revision,
+        JSON.stringify(descriptor),
+        operation.op_id,
+        attempt.expected_owner_id,
+        attempt.expected_generation,
+        descriptor.committed_at,
+      );
+      const envChanges = this.run(
+        `UPDATE environments SET current_checkpoint_id = ?, state_version = state_version + 1, updated_at = ? WHERE env_id = ? AND generation = ? AND state_version = ? AND state = 'RELEASING' AND active_operation_id = ? AND deleted_at IS NULL`,
+        descriptor.checkpoint_id,
+        input.now,
+        attempt.env_id,
+        attempt.expected_generation,
+        attempt.expected_state_version,
+        attempt.expected_op_id,
+      );
+      const opChanges = this.run(
+        `UPDATE environment_operations SET effect_ids_json = ?, updated_at = ? WHERE op_id = ? AND operation_token = ? AND env_id = ? AND kind = 'RELEASE' AND phase IN ('ADMITTED','RUNNING')`,
+        JSON.stringify([...(envJson(opRow, "effect_ids_json") as unknown[]).filter((entry): entry is string => typeof entry === "string"), releaseC2Fact(descriptor.checkpoint_id, descriptor.checkpoint_revision, priorRevision)]),
+        input.now,
+        attempt.expected_op_id,
+        input.operation_token,
+        attempt.env_id,
+      );
+      if (envChanges !== 1 || opChanges !== 1) {
+        throw new EnvironmentStoreError("conflict", "release checkpoint publication lost the CAS; zero mutation");
+      }
+      return {
+        environment: this.envOf(this.envRow(attempt.env_id)),
+        operation: this.opOf(this.opRow(attempt.expected_op_id)),
+        checkpoint_id: descriptor.checkpoint_id,
+        checkpoint_revision: descriptor.checkpoint_revision,
+      };
+    });
+  }
+
+  /**
+   * Q2b: persist the deterministic release effect identity + advance the op to
+   * RUNNING (RELEASING_COMPUTE) in one transaction. Admits only the exact
+   * derived effect key for (env, op, allocation); a foreign key conflicts
+   * before any write. Requires the C2 fact + durable checkpoints row first
+   * (K2: the release call happens-after CHECKPOINT_COMMITTED durable).
+   */
+  recordEnvironmentReleaseEffect(input: EnvironmentReleaseEffectInput): EnvironmentOperation {
+    return this.environmentImmediate(() => {
+      const { opRow } = this.guardEnvironmentFence(input.fence);
+      const operation = rowToEnvironmentOperation(opRow);
+      if (operation.kind !== "RELEASE")
+        throw new EnvironmentStoreError("conflict", "release effect recording applies only to the RELEASE operation");
+      if (operation.phase !== "ADMITTED" && operation.phase !== "RUNNING")
+        throw new EnvironmentStoreError("conflict", "release effect can be recorded only on the active operation");
+      const facts = opReleaseFacts(opRow);
+      if (facts.c2 == null)
+        throw new EnvironmentStoreError("conflict", "release effect requires the committed C2 fact (release happens-after checkpoint)");
+      const c2Row = this.get(`SELECT checkpoint_revision FROM checkpoints WHERE checkpoint_id = ?`, facts.c2.checkpoint_id);
+      if (!c2Row || envNumber(c2Row, "checkpoint_revision") !== facts.c2.checkpoint_revision)
+        throw new EnvironmentStoreError("conflict", "release effect C2 fact has no durable checkpoints row");
+      const expectedKey = environmentReleaseEffectKey(input.fence.envId, input.fence.opId, input.allocationId);
+      if (input.effectKey !== expectedKey)
+        throw new EnvironmentStoreError("conflict", "release effect key is not the deterministic identity for (env, op, allocation)");
+      if (facts.effect != null) {
+        if (facts.effect.allocation_id !== input.allocationId || facts.effect.effect_key !== input.effectKey)
+          throw new EnvironmentStoreError("conflict", "release effect identity is immutable; a different identity cannot be recorded");
+        return this.opOf(this.opRow(input.fence.opId));
+      }
+      const allocationRow = this.get(`SELECT * FROM allocations WHERE allocation_id = ?`, input.allocationId);
+      if (!allocationRow)
+        throw new EnvironmentStoreError("not_found", `allocation ${input.allocationId} not found`);
+      if (
+        envString(allocationRow, "consumer_kind") !== "environment" ||
+        envString(allocationRow, "consumer_id") !== input.fence.envId ||
+        envNumber(allocationRow, "generation") !== input.fence.generation
+      )
+        throw new EnvironmentStoreError("conflict", "allocation consumer identity does not match the environment fence");
+      if (envString(allocationRow, "owner_id") !== input.fence.ownerId)
+        throw new EnvironmentStoreError("conflict", "allocation owner does not match the environment fence");
+      const recorded = envJson(opRow, "effect_ids_json");
+      if (!Array.isArray(recorded)) throw new EnvironmentStoreError("validation", "effect_ids_json is not an array");
+      const effectIds = recorded.filter((entry): entry is string => typeof entry === "string");
+      effectIds.push(releaseEffectFact(input.allocationId, input.effectKey));
+      const changes = this.run(
+        `UPDATE environment_operations SET effect_ids_json = ?, phase = 'RUNNING', updated_at = ? WHERE op_id = ? AND operation_token = ? AND env_id = ? AND kind = 'RELEASE' AND phase IN ('ADMITTED','RUNNING')`,
+        JSON.stringify(effectIds),
+        input.updatedAt,
+        input.fence.opId,
+        input.fence.operationToken,
+        input.fence.envId,
+      );
+      if (changes !== 1)
+        throw new EnvironmentStoreError("conflict", "release effect recording lost the operation CAS; zero mutation");
+      return this.opOf(this.opRow(input.fence.opId));
+    });
+  }
+
+  /**
+   * Q2c: one-transaction RELEASED commit (the ONLY writer of RELEASED for the
+   * RELEASE op, ENV002 finalizeEnvironmentDelete model). Inside one immediate
+   * transaction this re-checks the full fence, requires the active RELEASE
+   * operation in ADMITTED|RUNNING phase, requires the durable checkpoints row
+   * for the reserved checkpoint (revision == the op's C2 fact and > the
+   * prior current pinned at claim), requires the durable allocation row to be
+   * exactly released by the recorded effect key (RELEASED or ALREADY_RELEASED
+   * proven from the same row), and only then sets RELEASED, clears the owner,
+   * ends the live owner row, clears the active op, bumps state_version and
+   * terminalizes the op. Any partial precondition ⇒ zero mutation.
+   */
+  commitEnvironmentRelease(input: EnvironmentReleaseCommitInput): Environment {
+    return this.environmentImmediate(() => {
+      const { envRow, opRow } = this.guardEnvironmentFence(input.fence);
+      const environment = rowToEnvironment(envRow);
+      const operation = rowToEnvironmentOperation(opRow);
+      if (operation.kind !== "RELEASE")
+        throw new EnvironmentStoreError("conflict", "RELEASED commit applies only to the RELEASE operation");
+      if (operation.phase !== "ADMITTED" && operation.phase !== "RUNNING")
+        throw new EnvironmentStoreError("conflict", "RELEASED commit requires the active RELEASE operation");
+      if (environment.state !== "RELEASING")
+        throw new EnvironmentStoreError("conflict", `RELEASED commit requires RELEASING, not ${environment.state}`);
+      const facts = opReleaseFacts(opRow);
+      if (facts.c2 == null)
+        throw new EnvironmentStoreError("conflict", "RELEASED commit requires the committed C2 fact");
+      if (facts.effect == null || facts.effect.effect_key !== input.effectKey || facts.effect.allocation_id !== input.allocationId)
+        throw new EnvironmentStoreError("conflict", "RELEASED commit requires the recorded release effect identity");
+      // K1: the current pointer must already be the C2 committed by this op.
+      if (environment.current_checkpoint_id !== facts.c2.checkpoint_id)
+        throw new EnvironmentStoreError("conflict", "RELEASED commit requires the C2 checkpoint as current");
+      const c2Row = this.get(`SELECT checkpoint_revision FROM checkpoints WHERE checkpoint_id = ?`, facts.c2.checkpoint_id);
+      if (!c2Row || envNumber(c2Row, "checkpoint_revision") !== facts.c2.checkpoint_revision)
+        throw new EnvironmentStoreError("conflict", "RELEASED commit C2 fact has no durable checkpoints row");
+      if (operation.pinned_checkpoint_id !== facts.c2.checkpoint_id)
+        throw new EnvironmentStoreError("conflict", "RELEASED commit C2 is not the op's reserved checkpoint");
+      if (envString(envRow, "current_checkpoint_id") === null)
+        throw new EnvironmentStoreError("conflict", "RELEASED requires a valid current checkpoint");
+      // K1: the committed revision strictly succeeds the prior current. The
+      // publication transaction durably recorded that prior revision in the
+      // C2 fact, so the commit re-verifies monotonicity from durable facts.
+      if (facts.c2.prior_published_revision >= facts.c2.checkpoint_revision)
+        throw new EnvironmentStoreError("conflict", "checkpoint revision must strictly increase over the prior current");
+      if (facts.c2.prior_published_revision > 0) {
+        const priorCurrentRow = this.get(
+          `SELECT checkpoint_id FROM checkpoints WHERE checkpoint_revision = ?`,
+          facts.c2.prior_published_revision,
+        );
+        if (!priorCurrentRow)
+          throw new EnvironmentStoreError("conflict", "RELEASED commit C2 fact references an absent prior current revision");
+      }
+      // Verified ownership closure (ALLOC001 truth from the same row): the
+      // exact allocation is released by THIS op's recorded effect key.
+      const allocationRow = this.get(`SELECT * FROM allocations WHERE allocation_id = ?`, input.allocationId);
+      if (
+        !allocationRow ||
+        envString(allocationRow, "consumer_kind") !== "environment" ||
+        envString(allocationRow, "consumer_id") !== environment.env_id ||
+        envNumber(allocationRow, "generation") !== environment.generation
+      )
+        throw new EnvironmentStoreError("conflict", "ownership closure does not reference this environment's allocation");
+      if (environment.current_owner_id != null && envString(allocationRow, "owner_id") !== environment.current_owner_id)
+        throw new EnvironmentStoreError("conflict", "closure owner differs from current owner");
+      if (envString(allocationRow, "state") !== "released")
+        throw new EnvironmentStoreError("conflict", "ownership closure requires an exactly RELEASED allocation");
+      if (envString(allocationRow, "release_effect_key") !== input.effectKey)
+        throw new EnvironmentStoreError("conflict", "ownership closure was not produced by the recorded release effect");
+      const outstanding = this.get(
+        `SELECT allocation_id FROM allocations WHERE consumer_kind = 'environment' AND consumer_id = ? AND generation = ? AND state != 'released'`,
+        environment.env_id, environment.generation,
+      );
+      if (outstanding)
+        throw new EnvironmentStoreError("conflict", "ownership closure leaves an outstanding allocation");
+      const envChanges = this.run(
+        `UPDATE environments SET state = 'RELEASED', current_owner_id = NULL, active_operation_id = NULL, state_version = state_version + 1, updated_at = ? WHERE env_id = ? AND generation = ? AND state_version = ? AND state = 'RELEASING' AND active_operation_id = ? AND current_checkpoint_id = ? AND deleted_at IS NULL`,
+        input.releasedAt,
+        input.fence.envId,
+        input.fence.generation,
+        input.fence.stateVersion,
+        input.fence.opId,
+        facts.c2.checkpoint_id,
+      );
+      if (envChanges !== 1)
+        throw new EnvironmentStoreError("conflict", "RELEASED commit lost the environment CAS; zero mutation");
+      const ownerChanges = this.run(
+        `UPDATE environment_runtime_owners SET ended_at = ? WHERE env_id = ? AND owner_id = ? AND ended_at IS NULL`,
+        input.releasedAt,
+        input.fence.envId,
+        input.fence.ownerId,
+      );
+      if (ownerChanges !== 1)
+        throw new EnvironmentStoreError("conflict", "RELEASED commit lost the live-owner CAS; zero mutation");
+      const opChanges = this.run(
+        `UPDATE environment_operations SET phase = 'COMPLETED', requires_verification = 0, result_json = ?, updated_at = ? WHERE op_id = ? AND operation_token = ? AND env_id = ? AND kind = 'RELEASE' AND phase IN ('ADMITTED','RUNNING')`,
+        JSON.stringify({
+          checkpoint_id: facts.c2.checkpoint_id,
+          checkpoint_revision: facts.c2.checkpoint_revision,
+          allocation_id: input.allocationId,
+          effect_key: input.effectKey,
+          allocation_outcome: input.allocationOutcome,
+        }),
+        input.releasedAt,
+        input.fence.opId,
+        input.fence.operationToken,
+        input.fence.envId,
+      );
+      if (opChanges !== 1)
+        throw new EnvironmentStoreError("conflict", "RELEASED commit lost the operation CAS; zero mutation");
+      return this.envOf(this.envRow(input.fence.envId));
+    });
+  }
+
+  /**
+   * Q2d: Save-phase failure restore (releaseTerminalState save_failed branch).
+   * One transaction marks the active RELEASE operation FAILED and restores the
+   * Environment to READY idle with a fresh state_version — the owner row, the
+   * allocation, the current checkpoint pointer and the release-effect counters
+   * are never touched. Refuses once a C2 fact or checkpoints row exists for
+   * the op (post-publication ambiguity stays RELEASING; never READY).
+   */
+  restoreEnvironmentReleaseReady(input: EnvironmentReleaseRestoreInput): EnvironmentOperation {
+    return this.environmentImmediate(() => {
+      const envRow = this.envRow(input.env_id);
+      if (!envRow) throw new EnvironmentStoreError("not_found", `environment ${input.env_id} not found`);
+      const current = rowToEnvironment(envRow);
+      if (current.state !== "RELEASING" || current.active_operation_id !== input.op_id) {
+        throw new EnvironmentStoreError("conflict", "release failure restore requires the active RELEASING operation");
+      }
+      if (current.generation !== input.generation || current.state_version !== input.state_version) {
+        throw new EnvironmentStoreError("conflict", "release failure restore fence is stale (generation/state_version)");
+      }
+      const opRow = this.opRow(input.op_id);
+      if (!opRow) throw new EnvironmentStoreError("conflict", "release operation is no longer current");
+      const operation = rowToEnvironmentOperation(opRow);
+      if (operation.kind !== "RELEASE" || operation.phase === "COMPLETED" || operation.phase === "FAILED") {
+        throw new EnvironmentStoreError("conflict", "release failure restore requires the active non-terminal RELEASE operation");
+      }
+      const facts = opReleaseFacts(opRow);
+      if (facts.c2 != null) {
+        throw new EnvironmentStoreError("conflict", "release failure restore refuses a post-publication op (stays RELEASING)");
+      }
+      const c2Row = this.get(`SELECT checkpoint_id FROM checkpoints WHERE op_id = ?`, input.op_id);
+      if (c2Row) {
+        throw new EnvironmentStoreError("conflict", "release failure restore refuses an op with a durable checkpoints row");
+      }
+      const opChanges = this.run(
+        `UPDATE environment_operations SET phase = 'FAILED', requires_verification = 0, error = ?, updated_at = ? WHERE op_id = ? AND operation_token = ? AND env_id = ? AND kind = 'RELEASE' AND phase IN ('ADMITTED','RUNNING')`,
+        input.error_text,
+        input.now,
+        input.op_id,
+        input.operation_token,
+        input.env_id,
+      );
+      const envChanges = this.run(
+        `UPDATE environments SET state = 'READY', active_operation_id = NULL, state_version = state_version + 1, updated_at = ? WHERE env_id = ? AND generation = ? AND state_version = ? AND state = 'RELEASING' AND active_operation_id = ? AND deleted_at IS NULL`,
+        input.now,
+        input.env_id,
+        input.generation,
+        input.state_version,
+        input.op_id,
+      );
+      if (opChanges !== 1 || envChanges !== 1) {
+        throw new EnvironmentStoreError("conflict", "release failure restore lost the CAS; zero mutation");
+      }
+      return this.opOf(this.opRow(input.op_id));
+    });
   }
 
   listNonTerminalEnvironmentOperations(tenant?: string): EnvironmentOperation[] {
