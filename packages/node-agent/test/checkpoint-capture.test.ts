@@ -779,6 +779,123 @@ describe("CHK002-UTF8 byte-correct PAX/USTAR encoding (#199)", () => {
     expect(maxMember.pathBytes.equals(Buffer.from(maxPath, "utf8"))).toBe(true);
   });
 
+  it("UTF8-7 (v0.4-CHK002-UTF8-R2): directory USTAR fit counts the re-appended slash — a 99-byte dir name stays USTAR with the canonical slash, while an exactly-100-byte dir name and the 155/1/100 max-split dir fall back to PAX", () => {
+    // Control (c): a 99-byte directory name fits USTAR — the name field holds
+    // exactly 100 bytes (name + canonical slash) and no PAX record appears.
+    const ustarDir = "a".repeat(99);
+    expect(Buffer.byteLength(ustarDir, "utf8")).toBe(99);
+    const ustarManifest = validatedManifest([{ kind: "directory", path: ustarDir, mode: 0o755 }]);
+    const ustarArchive = encodeCheckpointArchiveWithFiles(ustarManifest.entries, new Map());
+    const ustarMember = soleMember(decodeArchiveMembers(ustarArchive));
+    expect(ustarMember.type).toBe("5");
+    expect(ustarMember.viaPaxPath).toBe(false);
+    expect(ustarMember.headerName).toBe(`${ustarDir}/`);
+    expect(Buffer.byteLength(ustarMember.headerName, "utf8")).toBe(100);
+    expect(ustarMember.pathBytes.equals(Buffer.from(ustarDir, "utf8"))).toBe(true);
+    expect(validateCheckpointArchive(ustarArchive, ustarManifest, LIMITS, "capture").entry_count).toBe(1);
+
+    // Reviewer counterexample (a): a directory path of exactly 100 bytes. The
+    // name plus the re-appended slash would be 101 bytes — an overflow of the
+    // 100-byte field that used to throw "tar field overflow" — so the entry
+    // takes the PAX path fallback with the directory placeholder.
+    const paxDir = "a".repeat(100);
+    expect(Buffer.byteLength(paxDir, "utf8")).toBe(100);
+    const paxManifest = validatedManifest([{ kind: "directory", path: paxDir, mode: 0o755 }]);
+    const paxArchive = encodeCheckpointArchiveWithFiles(paxManifest.entries, new Map());
+    const paxMember = soleMember(decodeArchiveMembers(paxArchive));
+    expect(paxMember.type).toBe("5");
+    expect(paxMember.viaPaxPath).toBe(true);
+    expect(paxMember.headerName).toBe("runx-path/");
+    expect(paxMember.pathBytes.equals(Buffer.from(paxDir, "utf8"))).toBe(true);
+    expect(validateCheckpointArchive(paxArchive, paxManifest, LIMITS, "capture").entry_count).toBe(1);
+
+    // Max-split boundary (b): 155 + "/" + 100 = 256-byte directory path. The
+    // final component fits splitUstarName but not the field together with the
+    // slash, so the whole entry goes PAX.
+    const maxPrefix = "a".repeat(155);
+    const maxSplitDir = `${maxPrefix}/${"a".repeat(100)}`;
+    expect(Buffer.byteLength(maxSplitDir, "utf8")).toBe(256);
+    const maxSplitManifest = validatedManifest([{ kind: "directory", path: maxSplitDir, mode: 0o755 }]);
+    const maxSplitArchive = encodeCheckpointArchiveWithFiles(maxSplitManifest.entries, new Map());
+    const maxSplitMember = soleMember(decodeArchiveMembers(maxSplitArchive));
+    expect(maxSplitMember.viaPaxPath).toBe(true);
+    expect(maxSplitMember.headerName).toBe("runx-path/");
+    expect(maxSplitMember.pathBytes.equals(Buffer.from(maxSplitDir, "utf8"))).toBe(true);
+    expect(validateCheckpointArchive(maxSplitArchive, maxSplitManifest, LIMITS, "capture").entry_count).toBe(1);
+
+    // 155/1/99 dir-split control: still USTAR with a byte-correct prefix and
+    // the slashed 100-byte name field — unchanged by the R2 correction.
+    const splitDir = `${maxPrefix}/${"a".repeat(99)}`;
+    expect(Buffer.byteLength(splitDir, "utf8")).toBe(255);
+    const splitManifest = validatedManifest([{ kind: "directory", path: splitDir, mode: 0o755 }]);
+    const splitArchive = encodeCheckpointArchiveWithFiles(splitManifest.entries, new Map());
+    const splitMember = soleMember(decodeArchiveMembers(splitArchive));
+    expect(splitMember.viaPaxPath).toBe(false);
+    expect(splitMember.headerPrefix).toBe(maxPrefix);
+    expect(splitMember.headerName).toBe(`${"a".repeat(99)}/`);
+    expect(splitMember.pathBytes.equals(Buffer.from(splitDir, "utf8"))).toBe(true);
+    expect(validateCheckpointArchive(splitArchive, splitManifest, LIMITS, "capture").entry_count).toBe(1);
+  });
+
+  it("UTF8-8 (v0.4-CHK002-UTF8-R2): multibyte directory names at the corrected 99/100/101-byte boundary pick the right branch and never split a code point", () => {
+    const dir99 = `${"é".repeat(49)}a`; // 99 UTF-8 bytes
+    const dir100 = "é".repeat(50); // exactly 100 UTF-8 bytes
+    const dir101 = `${"é".repeat(50)}a`; // 101 UTF-8 bytes
+    expect(Buffer.byteLength(dir99, "utf8")).toBe(99);
+    expect(Buffer.byteLength(dir100, "utf8")).toBe(100);
+    expect(Buffer.byteLength(dir101, "utf8")).toBe(101);
+
+    const encodeDir = (dirPath: string) => {
+      const manifest = validatedManifest([{ kind: "directory", path: dirPath, mode: 0o755 }]);
+      const archive = encodeCheckpointArchiveWithFiles(manifest.entries, new Map());
+      return { manifest, archive, member: soleMember(decodeArchiveMembers(archive)) };
+    };
+
+    // 99 bytes: USTAR with the slash — the field holds exactly 100 bytes.
+    const fits = encodeDir(dir99);
+    expect(fits.member.type).toBe("5");
+    expect(fits.member.viaPaxPath).toBe(false);
+    expect(fits.member.headerName).toBe(`${dir99}/`);
+    expect(fits.member.pathBytes.equals(Buffer.from(dir99, "utf8"))).toBe(true);
+    expect(validateCheckpointArchive(fits.archive, fits.manifest, LIMITS, "capture").entry_count).toBe(1);
+
+    // 100 bytes: name + slash = 101 > 100, so PAX fallback — pre-R2 this
+    // threw "tar field overflow" on legal multibyte input.
+    const boundary = encodeDir(dir100);
+    expect(boundary.member.viaPaxPath).toBe(true);
+    expect(boundary.member.headerName).toBe("runx-path/");
+    expect(boundary.member.pathBytes.equals(Buffer.from(dir100, "utf8"))).toBe(true);
+    expect(validateCheckpointArchive(boundary.archive, boundary.manifest, LIMITS, "capture").entry_count).toBe(1);
+
+    // 101 bytes: no byte-correct USTAR fit at all → PAX, as before.
+    const over = encodeDir(dir101);
+    expect(over.member.viaPaxPath).toBe(true);
+    expect(over.member.headerName).toBe("runx-path/");
+    expect(over.member.pathBytes.equals(Buffer.from(dir101, "utf8"))).toBe(true);
+    expect(validateCheckpointArchive(over.archive, over.manifest, LIMITS, "capture").entry_count).toBe(1);
+
+    // Multibyte max-split: 155-byte prefix + "/" + exactly-100-byte multibyte
+    // name = 256 bytes → PAX (was a field overflow pre-R2); the 155/1/99
+    // variant stays USTAR with the slashed name field at exactly 100 bytes.
+    const prefix155 = "a".repeat(155);
+    const maxName100 = "é".repeat(50);
+    const maxSplitDir = `${prefix155}/${maxName100}`;
+    const maxSplit = encodeDir(maxSplitDir);
+    expect(Buffer.byteLength(maxSplitDir, "utf8")).toBe(256);
+    expect(maxSplit.member.viaPaxPath).toBe(true);
+    expect(maxSplit.member.pathBytes.equals(Buffer.from(maxSplitDir, "utf8"))).toBe(true);
+    expect(validateCheckpointArchive(maxSplit.archive, maxSplit.manifest, LIMITS, "capture").entry_count).toBe(1);
+
+    const underSplitDir = `${prefix155}/${dir99}`;
+    const underSplit = encodeDir(underSplitDir);
+    expect(Buffer.byteLength(underSplitDir, "utf8")).toBe(255);
+    expect(underSplit.member.viaPaxPath).toBe(false);
+    expect(underSplit.member.headerPrefix).toBe(prefix155);
+    expect(underSplit.member.headerName).toBe(`${dir99}/`);
+    expect(underSplit.member.pathBytes.equals(Buffer.from(underSplitDir, "utf8"))).toBe(true);
+    expect(validateCheckpointArchive(underSplit.archive, underSplit.manifest, LIMITS, "capture").entry_count).toBe(1);
+  });
+
   it("UTF8-6: capture() of a multibyte workspace is CAPTURED and the decoded archive matches the manifest byte-for-byte (self-check PASS)", async () => {
     await withRoot(async (root) => {
       const longName = `${"é".repeat(60)}.txt`; // the issue's counterexample
@@ -804,6 +921,26 @@ describe("CHK002-UTF8 byte-correct PAX/USTAR encoding (#199)", () => {
         if (entry.kind === "file") expect(member?.type).toBe("0");
         if (entry.kind === "directory") expect(member?.type).toBe("5");
       }
+    });
+  });
+
+  it("UTF8-9 (v0.4-CHK002-UTF8-R2): capture() of a workspace whose directory name is exactly 100 bytes is CAPTURED via the PAX fallback (review #203 P1 regression)", async () => {
+    await withRoot(async (root) => {
+      const dir100 = "a".repeat(100); // exactly 100-byte directory path
+      await mkdir(path.join(root, dir100), { recursive: true });
+      await writeFile(path.join(root, "f.txt"), "seed");
+      const capture = createCheckpointCapture({ limits: LIMITS });
+      const result = await capture.capture(root, LIMITS);
+      if (result.kind !== "CAPTURED") throw new Error(`capture must succeed: ${result.kind} ${result.detail}`);
+      // CAPTURED already proves the in-capture CHK003 self-check passed; the
+      // directory entry must have taken the PAX path placeholder branch.
+      const byPath = new Map(result.facts.manifest.entries.map((entry) => [entry.path, entry] as const));
+      expect(byPath.get(dir100)?.kind).toBe("directory");
+      const members = decodeArchiveMembers(result.facts.archive.bytes);
+      const dirMember = members.find((member) => member.type === "5");
+      expect(dirMember?.viaPaxPath).toBe(true);
+      expect(dirMember?.headerName).toBe("runx-path/");
+      expect(dirMember?.pathBytes.equals(Buffer.from(dir100, "utf8"))).toBe(true);
     });
   });
 });

@@ -379,9 +379,15 @@ export function encodeCheckpointArchiveWithFiles(
     let headerSize = size;
     // USTAR fit is judged on the slash-stripped path; a directory's trailing
     // slash is re-appended to the (non-empty) name field, never consumed as a
-    // split point (#199 canonical slash handling).
+    // split point (#199 canonical slash handling). The re-appended slash lives
+    // in the 100-byte name field, so a directory fits only when the split name
+    // plus that slash stays within the field — an exactly-100-byte name would
+    // otherwise produce a 101-byte field and a deterministic tar-field
+    // overflow on legal input (v0.4-CHK002-UTF8-R2, review #203 P1).
     const split = splitUstarName(isDirectory ? entry.path : archivePath);
-    if (split == null) {
+    const dirNameOverflowsField =
+      split != null && isDirectory && Buffer.byteLength(split.name, "utf8") + 1 > USTAR_NAME_BYTES;
+    if (split == null || dirNameOverflowsField) {
       // #199: the authoritative path travels in the PAX `path` record; the
       // USTAR header carries a fixed ASCII placeholder that always fits its
       // field byte-wise. Never slice the Unicode string by JS code units —
