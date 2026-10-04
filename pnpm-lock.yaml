@@ -135,6 +135,12 @@ importers:
         specifier: ^4.1.314
         version: 4.1.317
 
+  packages/relay-npm:
+    dependencies:
+      '@ecf/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+
   packages/relay-pypi:
     dependencies:
       '@ecf/contracts':
