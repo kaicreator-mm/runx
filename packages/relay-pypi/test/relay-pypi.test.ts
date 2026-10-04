@@ -689,3 +689,183 @@ describe("T007-NPM-01: no npm assumptions or imports", () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// Review-findings regression blocks (#175 reviewer zcode-glm53-rev-t007):
+// bounded outage/HEAD/method semantics. Happy paths above are unchanged.
+// ---------------------------------------------------------------------------
+
+describe("T007-OUTAGE-BOUND-01: shared/origin outages degrade bounded, never unhandled", () => {
+  it("throwing SharedLookupPort => bounded origin degradation, request still served", async () => {
+    const { ports, admissionCalls, originCalls } = makePorts({ originOutcome: originServes(WHEEL_BODY) });
+    const outage: RelayPypiPorts = {
+      shared: {
+        async lookup() {
+          throw new Error("shared store outage");
+        },
+      },
+      admission: ports.admission,
+      origin: ports.origin,
+    };
+    const handler = makeHandler(makeConfig(), outage);
+    const response = await handler(fileRequest());
+    expect(response.status).toBe(200);
+    expect(decoder.decode(response.body ?? new Uint8Array())).toBe("wheel-bytes-for-numpy-1.26.4");
+    expect(originCalls).toHaveLength(1);
+    expect(admissionCalls).toHaveLength(1);
+    const decision = await handlePyPiRequest({ ...fileRequest(), headers: {} }, makeConfig(), outage);
+    expect(decision.events[0]).toMatchObject({
+      event: "reuse.shared_lookup",
+      verdict: "shared_lookup_miss",
+      reason_code: "shared_object_unavailable",
+    });
+  });
+
+  it("structured unavailable outcome => same degradation to origin without throwing", async () => {
+    const { ports, admissionCalls, originCalls } = makePorts({ originOutcome: originServes(WHEEL_BODY) });
+    const degraded: RelayPypiPorts = {
+      ...ports,
+      shared: {
+        async lookup() {
+          return { found: false, body: null, size_bytes: null, unavailable: true };
+        },
+      },
+    };
+    const handler = makeHandler(makeConfig(), degraded);
+    const response = await handler(fileRequest());
+    expect(response.status).toBe(200);
+    expect(originCalls).toHaveLength(1);
+    expect(admissionCalls).toHaveLength(1);
+    const decision = await handlePyPiRequest({ ...fileRequest(), headers: {} }, makeConfig(), degraded);
+    expect(decision.events[0]?.event).toBe("reuse.shared_lookup");
+    expect(decision.events[0]?.reason_code).toBe("shared_object_unavailable");
+  });
+
+  it("throwing OriginFetchPort => truthful origin_unavailable failure response", async () => {
+    const { ports } = makePorts({});
+    const originOutage: RelayPypiPorts = {
+      shared: ports.shared,
+      admission: ports.admission,
+      origin: {
+        async fetch() {
+          throw new Error("socket failure");
+        },
+      },
+    };
+    const handler = makeHandler(makeConfig(), originOutage);
+    const response = await handler(fileRequest());
+    expect(response.status).toBe(504);
+    expect(jsonError(response.body).error).toBe("origin_unavailable");
+    const decision = await handlePyPiRequest({ ...fileRequest(), headers: {} }, makeConfig(), originOutage);
+    expect(decision.verdict).toBe("failure");
+    expect(decision.reason_code).toBe("origin_unavailable");
+  });
+
+  it("shared outage plus unavailable origin => bounded truthful failure, no substitute", async () => {
+    const { ports, admissionCalls } = makePorts({ originOutcome: { kind: "unavailable" } });
+    const doubleOutage: RelayPypiPorts = {
+      shared: {
+        async lookup() {
+          throw new Error("shared store outage");
+        },
+      },
+      admission: ports.admission,
+      origin: ports.origin,
+    };
+    const handler = makeHandler(makeConfig(), doubleOutage);
+    const response = await handler(fileRequest());
+    expect(response.status).toBe(504);
+    expect(jsonError(response.body).error).toBe("origin_unavailable");
+    expect(admissionCalls).toHaveLength(0);
+  });
+});
+
+describe("T007-ADMIT-OUTAGE-01: admission failure never fails a verified serve", () => {
+  it("throwing admission => verified bytes still served + bounded degraded accounting", async () => {
+    const { ports, originCalls } = makePorts({ originOutcome: originServes(WHEEL_BODY) });
+    const admitOutage: RelayPypiPorts = {
+      shared: ports.shared,
+      admission: {
+        async admit() {
+          throw new Error("shared admission outage");
+        },
+      },
+      origin: ports.origin,
+    };
+    const handler = makeHandler(makeConfig(), admitOutage);
+    const response = await handler(fileRequest());
+    expect(response.status).toBe(200);
+    expect(decoder.decode(response.body ?? new Uint8Array())).toBe("wheel-bytes-for-numpy-1.26.4");
+    const decision = await handlePyPiRequest(
+      { ...fileRequest(), headers: {} },
+      makeConfig(),
+      { ...admitOutage, shared: alwaysMiss(ports) },
+    );
+    expect(decision.verdict).toBe("origin_only");
+    const admissionEvent = decision.events.find((e) => e.event === "reuse.admission");
+    expect(admissionEvent).toBeDefined();
+    expect(admissionEvent?.verdict).toBe("bypass");
+    expect(admissionEvent?.reason_code).toBe("shared_object_unavailable");
+    expect(originCalls).toHaveLength(2); // handler run + decision re-run
+  });
+
+  it("refusing admission => same bounded degradation, serve still succeeds", async () => {
+    const { ports } = makePorts({ originOutcome: originServes(WHEEL_BODY) });
+    const refusing: RelayPypiPorts = {
+      shared: ports.shared,
+      admission: {
+        async admit() {
+          return { admitted: false };
+        },
+      },
+      origin: ports.origin,
+    };
+    const handler = makeHandler(makeConfig(), refusing);
+    const response = await handler(fileRequest());
+    expect(response.status).toBe(200);
+    expect(decoder.decode(response.body ?? new Uint8Array())).toBe("wheel-bytes-for-numpy-1.26.4");
+    const decision = await handlePyPiRequest(
+      { ...fileRequest(), headers: {} },
+      makeConfig(),
+      { ...refusing, shared: alwaysMiss(ports) },
+    );
+    expect(decision.events.find((e) => e.event === "reuse.admission")?.reason_code).toBe("shared_object_unavailable");
+  });
+});
+
+describe("T007-HEAD-01: HEAD file requests are control passthrough without bodies", () => {
+  it("HEAD file => no body, no lookup, no admission; control passthrough preserved", async () => {
+    const { ports, originCalls, lookupCalls, admissionCalls } = makePorts({ originOutcome: originServes(WHEEL_BODY) });
+    const handler = makeHandler(makeConfig(), ports);
+    const response = await handler(fileRequest({ method: "HEAD" }));
+    expect(response.status).toBe(200);
+    expect(response.body).toBeNull();
+    expect(lookupCalls).toHaveLength(0);
+    expect(admissionCalls).toHaveLength(0);
+    expect(originCalls).toHaveLength(1);
+    expect(originCalls[0]?.method).toBe("HEAD");
+
+    const indexResponse = await handler(
+      fileRequest({ method: "HEAD", url: "/simple/numpy/", integrity_evidence: null, operation_id: "op-175-h2" }),
+    );
+    expect(indexResponse.status).toBe(200);
+    expect(indexResponse.body).toBeNull();
+    expect(admissionCalls).toHaveLength(0);
+  });
+});
+
+describe("T007-METHOD-01: non-GET/HEAD methods get a bounded 405, never a silent GET rewrite", () => {
+  it("POST/DELETE => 405 without any origin fetch or reuse behavior", async () => {
+    const { ports, originCalls, lookupCalls, admissionCalls } = makePorts({ originOutcome: originServes(WHEEL_BODY) });
+    const handler = makeHandler(makeConfig(), ports);
+    const postIndex = await handler(fileRequest({ method: "POST", url: "/simple/numpy/", integrity_evidence: null }));
+    expect(postIndex.status).toBe(405);
+    expect(jsonError(postIndex.body).error).toBe("method_not_allowed");
+    const deleteFile = await handler(fileRequest({ method: "DELETE" }));
+    expect(deleteFile.status).toBe(405);
+    expect(jsonError(deleteFile.body).error).toBe("method_not_allowed");
+    expect(originCalls).toHaveLength(0);
+    expect(lookupCalls).toHaveLength(0);
+    expect(admissionCalls).toHaveLength(0);
+  });
+});

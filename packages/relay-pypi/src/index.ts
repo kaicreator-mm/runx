@@ -70,10 +70,21 @@ export interface SharedLookupResult {
   /** Verified only after re-verification against the expected hash. */
   body: Uint8Array | null;
   size_bytes: number | null;
+  /**
+   * Structured §14.2 degradation signal: the shared store is temporarily
+   * unavailable. Must only be set with found=false; treated exactly like a
+   * thrown lookup error — degrade to the origin path, accounted as
+   * shared_object_unavailable (never fabricated into a miss).
+   */
+  unavailable?: boolean;
 }
 
 /** Offline-safe shared content lookup. Implementations must enforce scope: a
- * tenant_private object is only ever visible inside its own tenant namespace. */
+ * tenant_private object is only ever visible inside its own tenant namespace.
+ * A temporary shared-store outage is signalled either by returning
+ * `{ found: false, unavailable: true }` or by throwing; the decision core maps
+ * both to the same bounded degradation — it never escapes as an unhandled
+ * rejection and never fails the request by itself. */
 export interface SharedLookupPort {
   lookup(request: SharedLookupRequest): Promise<SharedLookupResult>;
 }
@@ -231,6 +242,9 @@ export function classifyPyPiRequest(ctx: PyPiRequestContext): PyPiRequestClass |
   if (parsed == null) return null;
   const { pathname, search } = parsed;
   if (ctx.method !== "GET" && ctx.method !== "HEAD") return { kind: "non_fetch" };
+  // HEAD has no body semantics: it is mutable control passthrough, never the
+  // verified-body file path (the adapter additionally strips any body).
+  if (ctx.method === "HEAD") return { kind: "control", pathname, search, normalized_project: null };
   if (pathname === "/simple" || pathname === "/simple/" || pathname === "" || pathname === "/") {
     return { kind: "control", pathname, search, normalized_project: null };
   }
@@ -285,6 +299,52 @@ const PYPI_EXACT_VERSION = /^\d+(?:\.\d+)*(?:(?:a|b|rc)\d+)?(?:\.post\d+)?(?:\.d
 function verifyBodyHash(body: Uint8Array, algorithm: ReuseIntegrityAlgorithm, expectedHex: string): boolean {
   const digest = createHash(algorithm).update(body).digest("hex");
   return digest === expectedHex.toLowerCase();
+}
+
+// ---------------------------------------------------------------------------
+// Port exception boundaries (L2 §14.2 bounded degradation)
+// ---------------------------------------------------------------------------
+
+interface SharedLookupOutcome {
+  result: SharedLookupResult;
+  /** True when the lookup degraded (throw or structured unavailable). */
+  degraded: boolean;
+}
+
+const MISSED_LOOKUP: SharedLookupResult = { found: false, body: null, size_bytes: null };
+
+/** A throwing shared-lookup port degrades to a bounded miss with
+ * shared_object_unavailable semantics; it never fails the request. */
+async function safeSharedLookup(ports: RelayPypiPorts, request: SharedLookupRequest): Promise<SharedLookupOutcome> {
+  try {
+    const result = await ports.shared.lookup(request);
+    if (result.unavailable === true) {
+      return { result: MISSED_LOOKUP, degraded: true };
+    }
+    return { result, degraded: false };
+  } catch {
+    return { result: MISSED_LOOKUP, degraded: true };
+  }
+}
+
+/** A throwing origin port maps to the bounded unavailable outcome
+ * (truthful origin_unavailable failure); it never escapes unhandled. */
+async function safeOriginFetch(ports: RelayPypiPorts, request: OriginFetchRequest): Promise<OriginFetchOutcome> {
+  try {
+    return await ports.origin.fetch(request);
+  } catch {
+    return { kind: "unavailable" };
+  }
+}
+
+/** Admission is optional (§8.1): a throwing admission port degrades to
+ * "not admitted" and never fails an already-verified serve. */
+async function safeSharedAdmission(ports: RelayPypiPorts, request: SharedAdmissionRequest): Promise<{ admitted: boolean }> {
+  try {
+    return await ports.admission.admit(request);
+  } catch {
+    return { admitted: false };
+  }
 }
 
 function originOf(url: string): string | null {
@@ -583,11 +643,12 @@ async function handleFileRequest(
   }
   const fingerprint = validation.fingerprint;
 
-  const lookupResult = await ports.shared.lookup({
+  const lookup = await safeSharedLookup(ports, {
     identity_fingerprint: fingerprint,
     sharing_scope: plan.sharing_scope,
     tenant_id: ctx.tenant_id,
   });
+  const lookupResult = lookup.result;
   const sharedLookupEvent = buildEvent(ctx, {
     event: "reuse.shared_lookup",
     object_kind: objectKind,
@@ -596,7 +657,11 @@ async function handleFileRequest(
     source_authority_id: authority.authority_id,
     path: "shared",
     verdict: lookupResult.found ? "shared_lookup_hit" : "shared_lookup_miss",
-    reason_code: lookupResult.found ? "shared_object_available" : "shared_object_missing",
+    reason_code: lookupResult.found
+      ? "shared_object_available"
+      : lookup.degraded
+        ? "shared_object_unavailable"
+        : "shared_object_missing",
     destination: "shared_internal",
     artifact_body_bytes: null,
     shared_bytes_served: 0,
@@ -650,8 +715,9 @@ async function handleFileRequest(
   }
 
   // Shared miss → fetch the exact selected file from the authoritative origin
-  // only; verify; admit only then.
-  const originOutcome = await ports.origin.fetch({
+  // only; verify; admit only then. A throwing origin port is bounded to the
+  // same truthful unavailable failure.
+  const originOutcome = await safeOriginFetch(ports, {
     url: fileUrl,
     method: "GET",
     accept: null,
@@ -743,8 +809,10 @@ async function handleFileRequest(
     ], fingerprint);
   }
 
-  // T007-MISS-01: atomically admit the verified artifact.
-  const admission = await ports.admission.admit({
+  // T007-MISS-01: atomically admit the verified artifact. Admission is
+  // optional (§8.1): a throwing or refusing admission port degrades to a
+  // bounded accounting event and never fails the already-verified serve.
+  const admission = await safeSharedAdmission(ports, {
     identity: validation.identity,
     canonical_json: validation.canonical_json,
     identity_fingerprint: fingerprint,
@@ -752,6 +820,19 @@ async function handleFileRequest(
     size_bytes: response.body.byteLength,
     sharing_scope: plan.sharing_scope,
     tenant_id: plan.identity_tenant,
+  });
+  const admissionEvent = buildEvent(ctx, {
+    event: "reuse.admission",
+    object_kind: objectKind,
+    identity_fingerprint: fingerprint,
+    sharing_scope: plan.sharing_scope,
+    source_authority_id: authority.authority_id,
+    path: "origin",
+    verdict: admission.admitted ? "origin_only" : "bypass",
+    reason_code: admission.admitted ? "no_safe_shared_source" : "shared_object_unavailable",
+    destination: admission.admitted ? authorityDestination(authority) : "shared_internal",
+    artifact_body_bytes: response.body.byteLength,
+    shared_bytes_served: 0,
   });
   return decision(ctx, "file", "origin_only", "origin", "no_safe_shared_source", {
     kind: "serve_origin_response",
@@ -773,19 +854,7 @@ async function handleFileRequest(
       artifact_body_bytes: response.body.byteLength,
       shared_bytes_served: 0,
     }),
-    buildEvent(ctx, {
-      event: "reuse.admission",
-      object_kind: objectKind,
-      identity_fingerprint: fingerprint,
-      sharing_scope: plan.sharing_scope,
-      source_authority_id: authority.authority_id,
-      path: "origin",
-      verdict: "origin_only",
-      reason_code: "no_safe_shared_source",
-      destination: authorityDestination(authority),
-      artifact_body_bytes: response.body.byteLength,
-      shared_bytes_served: 0,
-    }),
+    admissionEvent,
   ], fingerprint);
 }
 
@@ -876,23 +945,43 @@ function encodeBody(text: string): Uint8Array {
  * Thin HTTP adapter over the decision core: resolves the passthrough origin
  * URL, forwards Simple API traffic verbatim (method, path, Accept content
  * negotiation, redirects, file links) and relays core outcomes. Never follows
- * redirects, never substitutes a different file/version/source.
+ * redirects, never substitutes a different file/version/source. Bounded at the
+ * boundary: only GET/HEAD are relayed (others get a bounded 405, never a
+ * silent GET rewrite), HEAD responses never carry a body, and an unexpected
+ * internal error never escapes as an unhandled rejection (bounded truthful
+ * failure instead).
  */
 export function createPyPiRequestHandler(
   deps: PyPiRelayDeps,
 ): (request: PyPiRawRequest) => Promise<PyPiHttpResponse> {
   return async (raw: PyPiRawRequest): Promise<PyPiHttpResponse> => {
-    const ctx: PyPiRequestContext = {
-      operation_id: raw.operation_id,
-      workload_id: raw.workload_id,
-      tenant_id: raw.tenant_id,
-      locality: raw.locality,
-      method: raw.method,
-      url: raw.url,
-      authority_id: raw.authority_id,
-      headers: raw.headers,
-      integrity_evidence: raw.integrity_evidence ?? null,
-    };
+    try {
+      return await respondOnce(deps, raw);
+    } catch {
+      // Bounded safety net: a defect must not surface as an unhandled
+      // rejection. No truthful reuse event can be emitted at this boundary,
+      // so the failure is relayed to the caller without fabricated accounting.
+      return {
+        status: 502,
+        content_type: "application/json",
+        body: encodeBody(JSON.stringify({ error: "failure", detail: "relay-pypi relay boundary failure" })),
+      };
+    }
+  };
+}
+
+async function respondOnce(deps: PyPiRelayDeps, raw: PyPiRawRequest): Promise<PyPiHttpResponse> {
+  const ctx: PyPiRequestContext = {
+    operation_id: raw.operation_id,
+    workload_id: raw.workload_id,
+    tenant_id: raw.tenant_id,
+    locality: raw.locality,
+    method: raw.method,
+    url: raw.url,
+    authority_id: raw.authority_id,
+    headers: raw.headers,
+    integrity_evidence: raw.integrity_evidence ?? null,
+  };
     const decisionResult = await handlePyPiRequest(ctx, deps.config, {
       shared: deps.shared,
       admission: deps.admission,
@@ -913,6 +1002,15 @@ export function createPyPiRequestHandler(
       };
     }
     // passthrough_origin
+    if (raw.method !== "GET" && raw.method !== "HEAD") {
+      // Bounded protocol surface: only GET/HEAD are relayed; nothing else is
+      // ever rewritten into a GET (no protocol-rewrite contract).
+      return {
+        status: 405,
+        content_type: "application/json",
+        body: encodeBody(JSON.stringify({ error: "method_not_allowed", detail: "only GET and HEAD are relayed" })),
+      };
+    }
     const authority = deps.config.index_authorities.find((a) => a.authority_id === raw.authority_id);
     if (authority == null) {
       return {
@@ -925,20 +1023,27 @@ export function createPyPiRequestHandler(
     if (parsed == null) {
       return { status: 400, content_type: "application/json", body: encodeBody(JSON.stringify({ error: "unsafe_source", detail: "unparsable request URL" })) };
     }
-    const outcome = await deps.origin.fetch({
-      url: joinOriginWithPath(authority.canonical_origin, parsed.pathname, parsed.search),
-      method: raw.method === "HEAD" ? "HEAD" : "GET",
-      accept: headerValue(raw.headers, "accept"),
-      tenant_id: raw.tenant_id,
-    });
+    let outcome: OriginFetchOutcome;
+    try {
+      outcome = await deps.origin.fetch({
+        url: joinOriginWithPath(authority.canonical_origin, parsed.pathname, parsed.search),
+        method: raw.method === "HEAD" ? "HEAD" : "GET",
+        accept: headerValue(raw.headers, "accept"),
+        tenant_id: raw.tenant_id,
+      });
+    } catch {
+      // §14.2: an origin-side fault degrades to the truthful unavailable
+      // failure; it never escapes as an unhandled rejection.
+      outcome = { kind: "unavailable" };
+    }
     if (outcome.kind === "denied") {
       return { status: 502, content_type: "application/json", body: encodeBody(JSON.stringify({ error: "origin_denied" })) };
     }
     if (outcome.kind === "unavailable") {
       return { status: 504, content_type: "application/json", body: encodeBody(JSON.stringify({ error: "origin_unavailable" })) };
     }
-    return { status: outcome.status, content_type: outcome.content_type, body: outcome.body };
-  };
+    // HEAD responses never carry a body, regardless of what the origin returned.
+    return { status: outcome.status, content_type: outcome.content_type, body: raw.method === "HEAD" ? null : outcome.body };
 }
 
 // Re-exported for wiring-time config validation convenience.
