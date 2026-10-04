@@ -64,6 +64,14 @@ function publicNpmIdentity(body: Uint8Array): ReusableArtifactIdentity {
   };
 }
 
+/** Public npm-tarball identity carrying sha512 integrity (contract-supported). */
+function publicNpmSha512Identity(body: Uint8Array): ReusableArtifactIdentity {
+  return {
+    ...publicNpmIdentity(body),
+    integrity: { algorithm: "sha512", value: sha512HexOf(body), evidence_kind: "digest" },
+  };
+}
+
 /** Tenant-private oci-blob identity input (T-001 valid: tenant binding participates). */
 function tenantOciIdentity(body: Uint8Array, tenantId: string): ReusableArtifactIdentity {
   return {
@@ -89,8 +97,7 @@ function tenantOciIdentity(body: Uint8Array, tenantId: string): ReusableArtifact
   };
 }
 
-function localEphemeralIdentity(body: Uint8Array): ReusableArtifactIdentity {
-  return {
+function localEphemeralIdentity(body: Uint8Array): ReusableArtifactIdentity {  return {
     contract_version: CONTRACT_VERSION,
     ecosystem: "npm",
     object_kind: "npm_tarball",
@@ -1142,6 +1149,35 @@ describe("T003-EVICT-04: out-of-band re-admission clears a stale local evicted g
     const signals = store1.listAccountingEvents().filter((e) => e.event === "refetch_after_eviction");
     expect(signals.length).toBe(1); // only the genuine post-eviction miss signaled
   });
+
+  it("a same-digest copy under a DIFFERENT key never clears another entry's evicted marker", async () => {
+    const backend = new MemBackend();
+    const store = makeStore(backend);
+    const body = bytesOf("same-digest-two-tenants-body");
+    const identityA = mustValidate(tenantOciIdentity(body, "tenant-a"));
+    const identityB = mustValidate(tenantOciIdentity(body, "tenant-b"));
+    await admit(store, identityA, body);
+    await admit(store, identityB, body);
+
+    // Evict only A's copy: B's copy physically remains under its own key.
+    await store.evict({ reason: "storage_pressure", scope: "tenant_private", tenantId: "tenant-a" });
+
+    // Out-of-band activity around B (fresh instance re-admitting B) must not
+    // touch A's eviction marker: markers are keyed by the derived key.
+    const store2 = makeStore(backend);
+    await expect(store2.beginStaging({ identity: identityB })).resolves.toMatchObject({
+      kind: "already_present",
+    });
+
+    // A's genuine post-eviction miss still emits its one-time refetch signal.
+    await expect(store.lookup({ identity: identityA, requesterTenant: "tenant-a" })).resolves.toMatchObject({
+      kind: "miss",
+      code: "not_found",
+    });
+    const signals = store.listAccountingEvents().filter((e) => e.event === "refetch_after_eviction");
+    expect(signals.length).toBe(1);
+    expect(signals[0]).toMatchObject({ scope: "tenant_private", tenantId: "tenant-a" });
+  });
 });
 
 describe("T003-QUOTA-02: dedup re-admission is never quota_exceeded, even at full budget", () => {
@@ -1172,6 +1208,11 @@ describe("T003-QUOTA-02: dedup re-admission is never quota_exceeded, even at ful
     expect(doneFirst).toMatchObject({ kind: "published", deduplicated: false });
     const doneSecond = await fullStore2.completeStaging(beginSecond.session);
     expect(doneSecond).toMatchObject({ kind: "published", deduplicated: true });
+    // T003-SINK/F2: the dedup path makes an honest sync report — no sink was
+    // invoked, so ok:true carries the explicit dedup marker (not a catalog
+    // confirmation).
+    if (doneSecond.kind !== "published") throw new Error("unreachable");
+    expect(doneSecond.publicationSync).toEqual({ ok: true, dedup: true });
     const snapshot = await fullStore2.accountingSnapshot();
     expect(snapshot.current_measured_physical_bytes).toBe(body.byteLength); // no double count
     expect(snapshot.admitted_bytes_total).toBe(body.byteLength);
@@ -1263,5 +1304,116 @@ describe("T003-SINK-01: bounded sink results surface without throwing", () => {
     if (done.kind !== "published") return;
     expect(done.publicationSync.reason).toEqual(expect.stringContaining("catalog refuses"));
     expect(calls).toEqual(["verify"]); // confirmation skipped after a rejected verification
+  });
+});
+
+describe("T003-ADM-05: sha512 identities publish and serve (fail closed preserved)", () => {
+  it("admits a sha512 identity through streamed publish and serves verified bytes", async () => {
+    const backend = new ReadProbeBackend();
+    const store = makeStore(backend, { streamSource: backend });
+    const body = bytesOf("sha512-body-published-end-to-end");
+    const identity = mustValidate(publicNpmSha512Identity(body));
+    expect(identity.integrity.algorithm).toBe("sha512");
+    const begin = await store.beginStaging({ identity });
+    if (begin.kind !== "started") throw new Error("begin failed");
+    await store.writeStaging(begin.session, chunked(body, 16));
+    const done = await store.completeStaging(begin.session);
+    expect(done).toMatchObject({ kind: "published", publishPath: "streamed" });
+    if (done.kind !== "published") return;
+    expect(done.key).toBe(reuseKeyForIdentity(identity)); // carries the sha512 algorithm segment
+    const read = await store.readScoped({ identity, requesterTenant: null });
+    expect(read.kind).toBe("hit");
+    if (read.kind !== "hit") throw new Error("readScoped missed after sha512 publish");
+    expect(Buffer.from(read.bytes).equals(Buffer.from(body))).toBe(true);
+  });
+
+  it("admits a sha512 identity through the degraded fallback too", async () => {
+    const store = makeStore(new MemBackend());
+    const body = bytesOf("sha512-degraded-publish-body");
+    const identity = mustValidate(publicNpmSha512Identity(body));
+    const begin = await store.beginStaging({ identity });
+    if (begin.kind !== "started") throw new Error("begin failed");
+    await store.writeStaging(begin.session, body);
+    const done = await store.completeStaging(begin.session);
+    expect(done).toMatchObject({ kind: "published", publishPath: "degraded_getbytes" });
+    await expect(store.lookup({ identity, requesterTenant: null })).resolves.toMatchObject({
+      kind: "hit",
+    });
+  });
+
+  it("a tampered sha512 body still aborts without exposing the published key", async () => {
+    const backend = new ReadProbeBackend();
+    const store = makeStore(backend, { streamSource: backend });
+    const body = bytesOf("sha512-staged-body-tampered");
+    const identity = mustValidate(publicNpmSha512Identity(body));
+    const begin = await store.beginStaging({ identity });
+    if (begin.kind !== "started") throw new Error("begin failed");
+    await store.writeStaging(begin.session, body);
+    // Corrupt what the publish copy will stream: the incremental sha512
+    // digest of the copy must catch it before the key is exposed.
+    backend.mirror.set(begin.stagingKey, bytesOf("sha512-tampered-bytes-different"));
+    const done = await store.completeStaging(begin.session);
+    expect(done.kind).toBe("rejected");
+    if (done.kind === "rejected") {
+      expect(done.code).toBe("staging_failed");
+      expect(done.reason).toEqual(expect.stringContaining("digest"));
+    }
+    expect(await backend.getBytes(reuseKeyForIdentity(identity))).toBeUndefined();
+    const staging = await store.listReuse(REUSE_V1_STAGING_PREFIX);
+    expect(staging.kind === "ok" && staging.keys).toEqual([]);
+  });
+});
+
+describe("T003-ADM-06: completion is single-flight; abort during publish is a bounded no-op", () => {
+  it("a concurrent duplicate completeStaging publishes exactly once", async () => {
+    const backend = new MemBackend();
+    const store = makeStore(backend);
+    const body = bytesOf("single-flight-admission-body");
+    const identity = mustValidate(publicNpmIdentity(body));
+    const begin = await store.beginStaging({ identity });
+    if (begin.kind !== "started") throw new Error("begin failed");
+    await store.writeStaging(begin.session, body);
+    const discarded = () => store.listAccountingEvents().filter((e) => e.event === "staging_discarded");
+
+    // Injected interleaving: the first completion claims the session
+    // synchronously ("publishing") before its first await; the duplicate
+    // completion and the racing abort observe that state in the same tick.
+    const first = store.completeStaging(begin.session);
+    const second = store.completeStaging(begin.session);
+    const aborted = await store.abortStaging(begin.session, "racing abort");
+    const results = await Promise.all([first, second]);
+    expect(aborted).toEqual({ kind: "aborted" }); // bounded no-op, no discard
+
+    expect(results.filter((r) => r.kind === "published").length).toBe(1);
+    expect(results.filter((r) => r.kind === "rejected").length).toBe(1);
+    expect(results.find((r) => r.kind === "rejected")).toMatchObject({
+      kind: "rejected",
+      code: "staging_failed",
+    });
+    expect(discarded().length).toBe(0); // no double-emit, publish was not aborted
+    const admits = store.listAccountingEvents().filter((e) => e.event === "admit");
+    expect(admits.length).toBe(1); // exactly one accounting admit
+    await expect(store.lookup({ identity, requesterTenant: null })).resolves.toMatchObject({
+      kind: "hit",
+    });
+  });
+
+  it("a duplicate completeStaging after a bounded failure discards exactly once", async () => {
+    const backend = new MemBackend();
+    const store = makeStore(backend, { budgets: { globalMaxBytes: 8 } });
+    const body = bodyOfSize(32, 0x87);
+    const identity = mustValidate(publicNpmIdentity(body));
+    const begin = await store.beginStaging({ identity });
+    if (begin.kind !== "started") throw new Error("begin failed");
+    await store.writeStaging(begin.session, body);
+    const discarded = () => store.listAccountingEvents().filter((e) => e.event === "staging_discarded");
+
+    const first = store.completeStaging(begin.session); // quota_exceeded + single discard
+    const second = store.completeStaging(begin.session); // single-flight: already completing/completed
+    const results = await Promise.all([first, second]);
+    expect(results.filter((r) => r.kind === "rejected").length).toBe(2);
+    expect(results[0]).toMatchObject({ kind: "rejected", code: "quota_exceeded" });
+    expect(results[1]).toMatchObject({ kind: "rejected", code: "staging_failed" });
+    expect(discarded().length).toBe(1); // exactly one staging_discarded emission
   });
 });

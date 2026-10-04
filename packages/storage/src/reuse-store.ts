@@ -204,6 +204,12 @@ export type ReuseStagingWriteResult =
 export interface ReusePublicationSyncReport {
   ok: boolean;
   reason?: string;
+  /**
+   * True when this admission deduplicated against an already-published
+   * object: no sink invocation was made, so `ok` means "nothing to sync",
+   * not "the catalog confirmed".
+   */
+  dedup?: boolean;
 }
 
 export type ReuseStagingCompleteResult =
@@ -323,7 +329,7 @@ const STAGING_TOKEN_MAX = 128;
 const REASON_MAX = 512;
 const EVENT_LEDGER_MAX = 10_000;
 
-type SessionState = "writing" | "streaming" | "staged" | "done";
+type SessionState = "writing" | "streaming" | "staged" | "publishing" | "done";
 
 interface InternalSession {
   session: ReuseStagingSession;
@@ -404,7 +410,14 @@ export class ReuseObjectStore {
   private readonly index = new Map<string, IndexEntry>();
   private readonly pins = new Map<string, Set<string>>();
   private readonly leases = new Map<string, string>();
-  private readonly evictedFingerprints = new Map<string, { refetchSignaled: boolean; reason: ReuseEvictionReason | null }>();
+  /**
+   * Evicted markers keyed by the DERIVED PHYSICAL KEY (not the fingerprint):
+   * objects are addressed by scope+tenant+digest, so only operations on the
+   * very same key may clear or consult an eviction marker. A same-digest copy
+   * under a different key (other tenant/authority/scope) can then never clear
+   * another entry's marker nor swallow its one-time refetch signal.
+   */
+  private readonly evictedMarkers = new Map<string, { refetchSignaled: boolean; reason: ReuseEvictionReason | null }>();
   private readonly accountingLedger: ReuseAccountingEvent[] = [];
   private reconciled = false;
   private admittedBytesTotal: number | null = null;
@@ -455,8 +468,8 @@ export class ReuseObjectStore {
     const existing = await this.headQuiet(key);
     if (existing !== undefined) {
       // Physical truth wins over a local evicted marker: another store
-      // instance may have re-admitted this fingerprint on the shared backend.
-      this.evictedFingerprints.delete(validated.fingerprint);
+      // instance may have re-admitted this object on the shared backend.
+      this.evictedMarkers.delete(key);
       return {
         kind: "already_present",
         fingerprint: validated.fingerprint,
@@ -569,9 +582,20 @@ export class ReuseObjectStore {
    */
   async completeStaging(session: ReuseStagingSession): Promise<ReuseStagingCompleteResult> {
     const internal = this.sessions.get(session.stagingId);
-    if (internal == null || internal.state !== "staged" || internal.stagedBytes == null || internal.stagedDigest == null) {
+    if (internal == null || internal.state === "done") {
+      return rejected("staging_failed", "staging session is already completed or aborted (single-flight)");
+    }
+    if (internal.state === "publishing") {
+      // Single-flight: a concurrent completion of the same session is refused
+      // with a bounded result instead of racing the in-flight publish.
+      return rejected("staging_failed", "staging session is already completing (single-flight)");
+    }
+    if (internal.state !== "staged" || internal.stagedBytes == null || internal.stagedDigest == null) {
       return rejected("staging_failed", "staging session has no staged body to verify");
     }
+    // Atomically (synchronously, before the first await) claim the session so
+    // a racing complete/abort observes the in-flight publish.
+    internal.state = "publishing";
     const stagedBytes = internal.stagedBytes;
     const stagedDigest = internal.stagedDigest;
 
@@ -604,7 +628,7 @@ export class ReuseObjectStore {
     const existing = await this.headQuiet(session.key);
     if (existing !== undefined) {
       await this.discardSession(internal, "deduplicated against the already-published object");
-      this.evictedFingerprints.delete(session.fingerprint);
+      this.evictedMarkers.delete(session.key);
       this.ensureIndexed(session.key, {
         fingerprint: session.fingerprint,
         scope: session.scope,
@@ -619,7 +643,7 @@ export class ReuseObjectStore {
         scope: session.scope,
         tenantId: session.tenantId,
         deduplicated: true,
-        publicationSync: { ok: true },
+        publicationSync: { ok: true, dedup: true },
       };
     }
 
@@ -639,7 +663,7 @@ export class ReuseObjectStore {
     let reservedTenant = 0;
     for (const other of this.sessions.values()) {
       if (other === internal || other.session.key === session.key) continue; // same-key sessions dedup, they do not add bytes
-      if (other.state !== "staged" && other.state !== "streaming") continue;
+      if (other.state !== "staged" && other.state !== "streaming" && other.state !== "publishing") continue;
       const hold = other.stagedBytes ?? other.session.expectedSizeBytes ?? 0;
       reservedGlobal += hold;
       if (
@@ -696,12 +720,13 @@ export class ReuseObjectStore {
       await this.discardSession(internal, published.reason);
       return published;
     }
-    await this.deleteQuiet(internal.stagingKey);
+    // Terminal flip before the first await: a racing caller observes "done".
     internal.state = "done";
     this.sessions.delete(session.stagingId);
+    await this.deleteQuiet(internal.stagingKey);
 
     // 5. Accounting + index (§9.6): truthful retained delta from this admission.
-    this.evictedFingerprints.delete(session.fingerprint);
+    this.evictedMarkers.delete(session.key);
     this.ensureIndexed(session.key, {
       fingerprint: session.fingerprint,
       scope: session.scope,
@@ -806,9 +831,12 @@ export class ReuseObjectStore {
       }
       try {
         const putMeta = await this.backend.put(session.key, verifiedStream(), internal.contentType);
+        // The backend's putMeta.sha256 is always a sha256 hex, so the
+        // cross-check is only meaningful for sha256 identities; for sha512 the
+        // unconditional incremental digest + size checks carry verification.
         if (
           putMeta.size_bytes !== streamed ||
-          (putMeta.sha256 != null && putMeta.sha256 !== expectedDigest)
+          (session.algorithm === "sha256" && putMeta.sha256 != null && putMeta.sha256 !== expectedDigest)
         ) {
           await this.deleteQuiet(session.key);
           return rejected("staging_failed", "published object failed physical re-verification; publication rolled back");
@@ -843,9 +871,12 @@ export class ReuseObjectStore {
     }
     try {
       const putMeta = await this.backend.put(session.key, stagedBody, internal.contentType);
+      // Same algorithm caveat as the streamed path: the backend digest is
+      // sha256-shaped; for sha512 identities the incremental digest + size
+      // checks already verified the body.
       if (
         putMeta.size_bytes !== stagedBody.byteLength ||
-        (putMeta.sha256 != null && putMeta.sha256 !== session.expectedDigest)
+        (session.algorithm === "sha256" && putMeta.sha256 != null && putMeta.sha256 !== session.expectedDigest)
       ) {
         await this.deleteQuiet(session.key);
         return rejected("staging_failed", "published object failed physical re-verification; publication rolled back");
@@ -861,6 +892,12 @@ export class ReuseObjectStore {
   async abortStaging(session: ReuseStagingSession, reason?: string): Promise<{ kind: "aborted" }> {
     const internal = this.sessions.get(session.stagingId);
     if (internal == null || internal.state === "done") return { kind: "aborted" };
+    if (internal.state === "publishing") {
+      // Bounded no-op: the in-flight publish owns the session; it cannot be
+      // aborted mid-copy (only verified bytes ever publish, and the publish
+      // path cleans up on its own failure).
+      return { kind: "aborted" };
+    }
     await this.discardSession(internal, reason ?? "aborted by caller");
     return { kind: "aborted" };
   }
@@ -1045,9 +1082,7 @@ export class ReuseObjectStore {
       result.deleted += 1;
       result.freedBytes += entry.sizeBytes;
       this.evictedBytesTotal = (this.evictedBytesTotal ?? 0) + entry.sizeBytes;
-      if (entry.fingerprint != null) {
-        this.evictedFingerprints.set(entry.fingerprint, { refetchSignaled: false, reason: input.reason });
-      }
+      this.evictedMarkers.set(key, { refetchSignaled: false, reason: input.reason });
       this.emitAccounting({
         event: "evict",
         timestamp: this.clock(),
@@ -1109,9 +1144,7 @@ export class ReuseObjectStore {
     const entry = this.index.get(key);
     this.index.delete(key);
     this.evictedBytesTotal = (this.evictedBytesTotal ?? 0) + meta.size_bytes;
-    if (entry?.fingerprint != null) {
-      this.evictedFingerprints.set(entry.fingerprint, { refetchSignaled: false, reason: "manual_policy" });
-    }
+    this.evictedMarkers.set(key, { refetchSignaled: false, reason: "manual_policy" });
     this.emitAccounting({
       event: "evict",
       timestamp: this.clock(),
@@ -1204,16 +1237,17 @@ export class ReuseObjectStore {
       return rejected("scope_denied", backendReason("reuse key derivation failed", err));
     }
 
-    // Refetch-after-eviction gate, conditioned on physical existence: if the
-    // object re-appeared (e.g. re-admitted by another store instance on the
-    // shared backend), the local evicted marker is stale and physical truth
-    // wins. Otherwise this is a genuine post-eviction miss and the §9.6 signal
-    // hook fires (once per eviction, so repeated misses do not overstate
-    // refetch work).
-    const evicted = this.evictedFingerprints.get(validated.fingerprint);
+    // Refetch-after-eviction gate, conditioned on THIS identity's derived key
+    // (the same physical address the eviction removed): if the object
+    // re-appeared there (e.g. re-admitted by another store instance on the
+    // shared backend), the local marker is stale and physical truth wins. A
+    // same-digest copy under a DIFFERENT key never touches this marker. When
+    // the key is genuinely absent, the §9.6 signal hook fires (once per
+    // eviction, so repeated misses do not overstate refetch work).
+    const evicted = this.evictedMarkers.get(key);
     if (evicted != null) {
       if ((await this.headQuiet(key)) != null) {
-        this.evictedFingerprints.delete(validated.fingerprint);
+        this.evictedMarkers.delete(key);
       } else {
         if (!evicted.refetchSignaled) {
           evicted.refetchSignaled = true;
@@ -1405,12 +1439,14 @@ export class ReuseObjectStore {
   /**
    * Clean up a staging session (abort / verification failure / budget
    * rejection / publish failure / dedup) and emit the bounded
-   * staging_discarded accounting event exactly once per discard.
+   * staging_discarded accounting event exactly once per discard. The terminal
+   * state flip happens synchronously before the first await so a racing
+   * complete/abort can never double-emit.
    */
   private async discardSession(internal: InternalSession, reason: string): Promise<void> {
-    await this.deleteQuiet(internal.stagingKey);
     internal.state = "done";
     this.sessions.delete(internal.session.stagingId);
+    await this.deleteQuiet(internal.stagingKey);
     this.emitAccounting({
       event: "staging_discarded",
       timestamp: this.clock(),
