@@ -1,0 +1,343 @@
+# API002 JIT Execution Pack — PREPARATION DRAFT.
+# =====================================================================
+# DRAFT / NOT BOUND / NOT EXECUTABLE / ADVISORY ONLY.
+# Prepared by analysis dispatch zcode-kimi-analyst-api002 from
+# version/v0.4.0@0fd7230a9c3abccb044cd53cbe780adf4ad264a9
+# (tree 09ed0b0d578e79a66a96a43bd1ad5589281757bb) on prep branch
+# prep/v0.4-API002. readiness=DRAFT_NOT_BOUND and manifest_sha=PENDING
+# make this pack non-executable. A Builder MUST STOP until the Controller
+# performs the JIT bind (replaces the RES002@PENDING_MERGE placeholder with
+# the exact merge SHA, adjudicates Q1..Q8 on #110, re-verifies every
+# IMPLEMENTATION_MAP anchor against the live integration tree, fills
+# base_sha/base_tree/branch/manifest_sha) and emits a separate dispatch.
+# =====================================================================
+schema: ai-dev/execution-pack-v4
+pack_id: v0.4-API002-PREP
+task_id: API002
+repository: kaicreator-mm/runx
+version: v0.4.0
+parent_issue: '#127'
+readiness: DRAFT_NOT_BOUND
+pack_state_at_generation: PACK_DRAFT # analysis-only; never a Builder authorization
+analysis_base:
+  sha: 0fd7230a9c3abccb044cd53cbe780adf4ad264a9
+  tree: 09ed0b0d578e79a66a96a43bd1ad5589281757bb
+  note: >-
+    Live integration HEAD when this draft was prepared (RES001 PR #204 merge).
+    The Controller re-reads the then-current exact version/v0.4.0 SHA/tree at
+    bind and re-verifies every anchor; drift beyond material_paths => rebind.
+base_sha: PENDING_CONTROLLER_BIND # filled at bind from the live integration SHA (analysis_base recorded above)
+base_tree: PENDING_CONTROLLER_BIND
+manifest_sha: PENDING # git blob of the bound MANIFEST, filled at bind per project convention
+integration_target: version/v0.4.0
+branch: PENDING_CONTROLLER_BIND # expected task/v0.4-API002-application-api-adapter, cut by the Controller at bind
+branch_start_rule: >-
+  Controller cuts the task branch at the live integration SHA only after RES002 merges
+  (RES002@PENDING_MERGE replaced with its exact 40-hex merge SHA), Q1..Q8 are adjudicated on #110,
+  and every IMPLEMENTATION_MAP.md anchor is re-verified against the merged tree (including RES002's
+  resume-orchestration module). Symbol-level mismatch or missing seam => STOP TASK_PACK_DEFECT;
+  never a fuzzy re-anchor.
+
+task_pack_ref: b418ca97edda627557426fefdc7db75162f69424:docs/implementation/v0.4/task-packs/WAVE2-R1.md#api002--authenticated-application-api-adapter
+frozen_authority:
+  task_pack_blob: 2a55c8fc7c62051f5d8cf5f3348d5475950f9e42 # verified at analysis base 0fd7230a (git hash-object WAVE2-R1.md)
+  wave1_common_rules: b418ca97edda627557426fefdc7db75162f69424:docs/implementation/v0.4/task-packs/WAVE1-R1.md (blob 75326dcf0122d5b562929100955a2c6c5771b6af; normative S0-S5 slots, lifecycle, evidence rules; S4 order API002 -> UX001 -> UX002; S5 belongs to WIR001)
+  frozen_prd: docs/PRD-v0.4-DRAFT.md at commit 935a57334ec3781323537b7ad16432fb50d64a5a, blob 9daa112560c7d93c8c8610a3823ce3bfa001c92c (P5; §3.2 machine callers; §3.3 authorization inheritance; §4.7 Web Management UI; §4.8 Application API; §6 journeys 15-17, 19)
+  frozen_l2: docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md at commit b099c8515af0b41c0dd4efc9d0efdf487865a017, blob d1d55d5aa5b06a1ff6226fa962ceab182af5d0b2 (§9 in full — UI/API/tenancy boundary incl. signed request-bound assertion + fail-closed; §2 admin row "sessions/Bearer, CSRF, role and tenant resolution exist; tenant/role cannot be trusted from a client body"; §3 admin responsibility row "No independent durable Environment authority"; §10 U8)
+  frozen_dag: '#108 DAG-v0.4-R1; API002 row: API001 + RT003 + ENV003 + CHK002 + CHK003 + RES001 + RES002 -> API002; API002 -> WIR001, UX001, UX002; S4 slot holder FIRST'
+  api001_contract_authority: docs/implementation/v0.4/execution-packs/API001/855850e1/ (BOUND at version/v0.4.0@855850e13cabdb495f1c6a4413bc6c6698ceb2d0; module packages/contracts/src/application-api.ts is the frozen S0 DTO/principal/assertion/outcome authority — consumed, never edited)
+  upstream_bound_packs:
+  - docs/implementation/v0.4/execution-packs/RES001/690b0ff7/ (BOUND; merged @0fd7230a — release entry consumed by the release route)
+  - docs/implementation/v0.4/execution-packs/RES002/0fd7230a/ (BOUND on origin/task/v0.4-RES002-resume-orchestration; IN-FLIGHT — resume surface anchors marked PENDING, re-anchored at bind)
+  amendment_a1: docs/implementation/v0.4/task-packs/AMENDMENT-A1-OBS1.md — reviewed; NET001/WIR001/INT001 scope only, no API002 delta, no dependency-edge change
+  pinned_standard_revision: 88aa35a6ac6ceec859c7c1d9114828873842c0c5 (standards/EXECUTION_PACK_STANDARD.md; runx DISPATCH-PROTOCOL-v0.4 §3b R2 + §3c/§3d apply)
+  example_bound_packs:
+  - docs/implementation/v0.4/execution-packs/RES001/690b0ff7/
+  - docs/implementation/v0.4/execution-packs/RES002/0fd7230a/
+  - docs/implementation/v0.4/execution-packs/API001/855850e1/
+
+dependency_completion:
+- API001@ff843e2fa43b6790a90f2bb1bdbc1b8e8d521b68 # Merge API001 (#144, #115); S0 module packages/contracts/src/application-api.ts
+- RT003@23b62f2db216286a2d49c68a1c6ab8e5da50d4ee # Merge RT003 (#148, #120)
+- ENV003@b95c830e29323ba694485b10533413d23b142483 # Merge ENV003 (#162, #123)
+- CHK002@690b0ff70a84c2ec7667ca4fffec9652292d3c1f # Merge CHK002 R2 (#201); UTF8 evidence successor d839bb4 (PR #203) already in analysis base
+- CHK003@31cdf272737c604a31ca62eb5549483b4a41cae2 # Merge CHK003 (#149, #121); SEC1 hardening PR #202 @9ec3a2c also in analysis base
+- RES001@0fd7230a9c3abccb044cd53cbe780adf4ad264a9 # Merge RES001 (#204) = analysis base HEAD
+- RES002@PENDING_MERGE # PLACEHOLDER — IN-FLIGHT on origin/task/v0.4-RES002-resume-orchestration (pack v0.4-RES002-0fd7230a-E1 bound, dispatch v0.4-RES002-B1). Replace with the exact merge SHA at bind; resume surface anchors stay PENDING until then.
+- ENV002@4a8ae6f0c9bbc4617b9d9baee72a8e4b09945ab2 # transitive
+- ALLOC001@9696f8353dc21ee6a93fa17ffcb9838e78893358 # transitive
+- CHK001@855850e13cabdb495f1c6a4413bc6c6698ceb2d0 # transitive
+- NET001@2ac9aa9ad593df35fea8a735ccd5fc8acf1547c9 # transitive
+- RT001@72c404c2964a9c2ca486caaf80948fe81a51cfa4 # transitive
+- RT002@2189c48459ec954fcc11a1aea701fa0d8b20445d # transitive
+
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+risk: high
+review: required_fresh_independent_exact_sha
+review_focus: mandatory_security_review # authentication, principal propagation, per-object authorization (W2-R1 line 20)
+l3_required: true
+pinned_standard_revision: 88aa35a6ac6ceec859c7c1d9114828873842c0c5
+generated_by: zcode-kimi-analyst-api002 (advisory draft for claude-code:runx-v04-controller)
+generated_at: '2026-10-04'
+retention: durable
+package_excluded: true
+
+s4_slot:
+  id: S4
+  concern: admin server route/router registration
+  merge_order: [API002 (this task, FIRST holder), UX001 (shared UI router/menu ownership), UX002]
+  holder_at_analysis_base: API002 (no later Wave-2 pack has merged; no application API routes exist at 0fd7230a)
+  rule: >-
+    API002 introduces its application routes additively inside the existing createAdminServer
+    registration flow (or a registerApplicationApiRoutes(app, deps) module invoked there) WITHOUT
+    restructuring existing routes; the shared UI router/menu refactor belongs to UX001. API002 never
+    touches S5 (root manifests/lockfile/CLI composition root) — WIR001-only (W1-R1 S5; W2-R1 diffs).
+
+package_placement:
+  decision: existing_package_modules
+  host_packages: [packages/admin, packages/control-plane]
+  preferred_module_paths:
+  - packages/admin/src/application-api.ts # admin-side: route family + principal resolution + assertion signing client (name may vary at bind)
+  - packages/control-plane/src/application-gateway.ts # CP-side: principal-verification boundary module implementing the API001 verifier port (name may vary at bind)
+  new_package: false
+  package_manifest_change: forbidden # S5 belongs to WIR001; no new dependency (node:crypto is built-in)
+  rationale: >-
+    L2 §3 places the authenticated Application API in admin and domain entry verification at the CP
+    boundary. Both host packages exist and already expose the consumed seams; no S0/dependency change
+    is required (the API001 contract module already exports the assertion payload/verifier port and
+    every DTO family).
+
+allowed_write_set:
+- packages/admin/src/application-api.ts # new admin application route/auth module (name may vary inside the write set at bind)
+- packages/admin/src/application-api/** # optional split
+- packages/admin/src/server.ts # S4 slot ONLY: additive registration of the application routes + additive config-schema/env fields; zero deleted lines outside the touched registration block
+- packages/admin/src/index.ts # at most additive export lines for the new module(s)
+- packages/admin/test/application-api*.test.ts
+- packages/admin/test/fixtures/api002/** # public-safe fixtures; no credentials/signed URLs
+- packages/control-plane/src/application-gateway.ts # new CP principal-verification boundary module (name may vary at bind)
+- packages/control-plane/src/application-gateway/** # optional split
+- packages/control-plane/test/application-gateway*.test.ts
+- docs/implementation/v0.4/l3/API002_application-api-adapter.md
+- verify/v0.4-api002/**
+
+read_only_imports:
+- packages/contracts/src/application-api.ts # S0 — the API001 authority; any needed change is TASK_PACK_DEFECT/contract amendment, never a local edit
+- packages/contracts/src/environment.ts
+- packages/contracts/src/runtime-revision.ts
+- packages/contracts/src/checkpoint.ts
+- packages/contracts/src/agent.ts # signAgentToken/verifyAgentToken precedent only
+- packages/contracts/src/io.ts
+- packages/admin/src/users.ts
+- packages/admin/src/cp-client.ts
+- packages/control-plane/src/environments.ts
+- packages/control-plane/src/release-orchestration.ts
+- packages/control-plane/src/checkpoint-save.ts
+- packages/control-plane/src/runtime-revisions.ts
+- packages/control-plane/src/resume-orchestration.ts # PENDING — RES002 in-flight; consumed once merged
+- packages/control-plane/src/store/sqlite.ts
+- packages/control-plane/src/api.ts
+- packages/control-plane/src/server.ts
+- packages/control-plane/src/agent-gateway.ts
+- packages/control-plane/src/environment-agent-registry.ts
+
+material_paths:
+- packages/contracts/src/application-api.ts
+- packages/contracts/src/environment.ts
+- packages/contracts/src/runtime-revision.ts
+- packages/contracts/src/checkpoint.ts
+- packages/contracts/src/agent.ts
+- packages/contracts/src/io.ts
+- packages/admin/src/server.ts
+- packages/admin/src/users.ts
+- packages/admin/src/cp-client.ts
+- packages/admin/src/index.ts
+- packages/admin/src/pages.ts
+- packages/control-plane/src/server.ts
+- packages/control-plane/src/api.ts
+- packages/control-plane/src/environments.ts
+- packages/control-plane/src/release-orchestration.ts
+- packages/control-plane/src/checkpoint-save.ts
+- packages/control-plane/src/runtime-revisions.ts
+- packages/control-plane/src/resume-orchestration.ts
+- packages/control-plane/src/agent-gateway.ts
+- packages/control-plane/src/environment-agent-registry.ts
+- packages/control-plane/src/store/sqlite.ts
+- packages/control-plane/src/config.ts
+- packages/cli/src/compose.ts
+- packages/cli/src/commands/admin.ts
+- docs/implementation/v0.4/task-packs/WAVE1-R1.md
+- docs/implementation/v0.4/task-packs/WAVE2-R1.md
+- docs/implementation/v0.4/execution-packs/API001/855850e1/
+- docs/implementation/v0.4/execution-packs/RES001/690b0ff7/
+- docs/implementation/v0.4/execution-packs/RES002/0fd7230a/
+- docs/implementation/v0.4/DISPATCH-PROTOCOL-v0.4.md
+- docs/PRD-v0.4-DRAFT.md
+- docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md
+- docs/TASK-DAG-v0.4.md
+- docs/implementation/v0.4/l3/API002_application-api-adapter.md
+
+core_artifacts:
+- MANIFEST.yaml
+- EXECUTION_CONTRACT.md
+- TEST_MATRIX.yaml
+- FAILURE_MATRIX.yaml
+- IMPLEMENTATION_MAP.md
+- REVIEW_CHECKLIST.md
+optional_artifacts:
+- LOCAL_AGENT_PROMPT.md
+
+real_integration_profile:
+  api002_p4:
+    requirement: admin service <-> CP service with a real authenticated channel (W2-R1 §API002 Real integration)
+    acceptable_topology: local multi-process acceptable; topology recorded (see binding_decisions Q7)
+    minimum_bar: >-
+      two real HTTP endpoints (admin Fastify app + CP Fastify api) exchanging a real signed
+      assertion over real HTTP with verification enforced before domain entry; an in-process
+      fetchImpl swap alone is NOT the P4 tuple unless the Controller explicitly accepts it at bind.
+  section_3c_3d_note: >-
+    DISPATCH-PROTOCOL-v0.4 §3c applies (invariant enforcement at exported surfaces + direct-construction
+    adversarial negatives + builder coverage table + Controller pre-review gate). §3d applies (P0/P1
+    blocking bar, delta re-review, round cap 2, Controller-owned artifacts never go through review rounds).
+
+validation_profile:
+  install: pnpm install --frozen-lockfile
+  focused: pnpm --filter @ecf/admin test && pnpm --filter @ecf/control-plane test (or project-equivalent vitest filters)
+  full_typecheck: pnpm typecheck
+  full_test: pnpm test
+  evidence_rule: code commit C first; evidence-only E may change only verify/v0.4-api002/**; raw .txt + SHA256SUMS per W1-R1
+  independent_review: fresh strong-capable reviewer on exact candidate SHA with the mandatory security-review focus (W2-R1 line 20)
+  routing: DISPATCH-PROTOCOL-v0.4 §3b rule R2 — one local operator end-to-end; Web review only
+
+drift_risks:
+- 'RES002 in-flight: packages/control-plane/src/resume-orchestration.ts does not exist at 0fd7230a (origin/task/v0.4-RES002-resume-orchestration carries only the bound pack at d28cd20). All RES002@ anchors in IMPLEMENTATION_MAP are marked PENDING and re-anchored at bind; entry-method/outcome names are RES002 F1 choices.'
+- 'S4 successors: UX001/UX002 do not exist yet; any UI router refactor UX001 lands later shifts admin server.ts registration lines — symbol-level identity (createAdminServer / registerApplicationApiRoutes) is the anchor of record, never line numbers alone.'
+- 'CHK002 UTF8 (d839bb4, PR #203) and CHK003 SEC1 (9ec3a2c, PR #202) are already inside the analysis base; sqlite.ts line anchors are 0fd7230a-specific (e.g. getCheckpoint :4011, listNonTerminalEnvironmentOperations :4480 differ from the 690b0ff7 numbers cited in the RES002 pack).'
+- 'compose.ts / commands/admin.ts composition gaps (no environmentService wiring, no assertion-secret env plumbing) are WIR001 inputs; if any successor lands them before API002 binds, the Q2/Q3 answers must be re-checked.'
+- 'packages/admin/src/pages.ts is read-only; UX001 owns UI. Any merge that widens admin pages into application data surfaces changes the N1/N4 test anchors.'
+
+binding_decisions:
+- 'BINDING DEFERRED — Q1..Q8 below are OPEN QUESTIONS with cited evidence. They require CONTROLLER adjudication (#110) before binding; the Builder never chooses. Recommended options are analyst advice only. Readiness stays DRAFT_NOT_BOUND until then.'
+- >-
+  Q1 (OPEN — admin->CP authenticated internal channel: build both ends; key/credential interpretation; ARCHITECTURE_CONTRADICTION tripwire).
+  Evidence: the ONLY admin->CP transport at base is CpClient (packages/admin/src/cp-client.ts:20-103), which puts one static
+  `authorization: Bearer ${adminToken}` on every call (cp-client.ts:40); the CP accepts it only as the service token via
+  requireAdmin (packages/control-plane/src/api.ts:107-112, exact string compare against config.adminToken from
+  packages/control-plane/src/config.ts:125-126) — W2-R1 §API002 names this exact shape as NOT principal proof ("the bare CP
+  service token are not principal proof"). Signed-assertion machinery exists ONLY as the frozen API001 pure contract:
+  ApplicationAssertionPayloadSchema (method/path/body_sha256/tenant/role/issued_at/expires_at/nonce/operation_key,
+  packages/contracts/src/application-api.ts:280-305), AdminControlPlaneAssertion envelope {key_id, payload, proof} (:307-314),
+  the ApplicationAssertionVerifier PORT (:337-339) and admitAdminControlPlaneAssertion which FAILS CLOSED with outcome
+  "unavailable" when verifier == null (:379-391); the module header (:275-276) explicitly excludes "signer, key management,
+  header parser or cryptographic implementation" from S0. An HMAC token precedent exists for AGENTS only
+  (signAgentToken/verifyAgentToken, packages/contracts/src/agent.ts:173-191, consumed at
+  packages/control-plane/src/agent-gateway.ts:137-141). grep for assertion/X-Tenant/X-Role across packages/admin/src +
+  packages/control-plane/src = 0 hits at 0fd7230a. L2 §9 is NORMATIVE: "pass the resolved principal through an authenticated
+  internal service channel or signed request-bound assertion (method/path/body hash, tenant/role, issuance/expiry,
+  nonce/op key) and verify it at CP before domain entry". Options: (A) API002 implements the admin-side signer and the
+  CP-side verifier (implementing ApplicationAssertionVerifier) inside its write set, keyed by an operator-configured shared
+  secret on both processes (AdminServerConfigSchema / ControlPlaneConfigSchema additive fields), key_id carries the
+  credential identity [recommended — exactly what the task pack's implementation boundary names]; (B) Controller rules key
+  management/rotation out of API002 scope and grants a different channel design; (C) TASK_PACK_DEFECT.
+  INTERPRETATION TO RECORD: a configured shared channel secret is internal-channel configuration per L2 §9's own normative
+  text, NOT a "new IAM store/role/token type" (W2-R1 Failure handling tripwire) — the Controller records this explicitly;
+  any need for a NEW user/role store or a third credential KIND beyond session+api-token+internal-channel-secret is
+  ARCHITECTURE_CONTRADICTION and routes to #110.
+- >-
+  Q2 (OPEN — CP-side registration/wiring seam; domain service availability; WIR001 handoff).
+  Evidence: CP routes are registered inside createApi (packages/control-plane/src/api.ts:82-298) with no extension seam; the
+  only post-hoc registration precedent is environmentAgents.registerRoutes(api, authenticator) called from
+  createControlPlane (packages/control-plane/src/server.ts:222). The Environment domain authority is an OPTIONAL dep —
+  `environmentService?: EnvironmentService` with the comment "ENV003 internal lifecycle authority; API002/WIR001 may supply
+  it later" (server.ts:53-54) — and the CLI composition does NOT wire it today
+  (packages/cli/src/compose.ts:269-276 passes no environmentService, so cp.environmentAgents is null in production);
+  ReleaseOrchestrationService/CheckpointSaveService are likewise not constructed in compose.ts. S5 (CLI composition root)
+  is WIR001-only (W1-R1 S5; W2-R1 diff line 22). Options: (A) API002 ships a self-contained CP module exporting e.g.
+  createApplicationGateway(deps{verifier, store, environments, release, checkpointSave, revisions, resume}) +
+  registerApplicationRoutes(api, ...) mirroring the environmentAgents precedent; tests construct real service instances
+  in-process (environment-lifecycle.test.ts precedent); production composition of the services into createControlPlane
+  deps is recorded as a WIR001 input (server.ts:53 already anticipates it) [recommended]; (B) Controller grants an
+  additive compose.ts/server.ts wiring edit to API002 (rejected by default — S5/WIR001 territory); (C) TASK_PACK_DEFECT.
+- >-
+  Q3 (OPEN — S4 first-holder registration mechanics + admin assertion-signer config plumbing).
+  Evidence: every admin route is registered inline inside createAdminServer via app.get/post (packages/admin/src/server.ts:541
+  through :2528); there is NO router object or registration seam; createAdminServer returns { app, store, config }
+  (server.ts:2530). packages/admin/src/index.ts re-exports all four current modules (index.ts:1-4). W2-R1 S4: API002 is the
+  FIRST holder; UX001 owns the later shared UI router/menu. The signer secret needs to reach the admin process:
+  AdminServerConfigSchema is the additive config surface (server.ts:107-116) and main() maps env vars
+  (ECF_ADMIN_TOKEN/ECF_CP_ADMIN_TOKEN precedent, server.ts ~2532-2541); the CLI passes its own env mapping
+  (packages/cli/src/commands/admin.ts:79-80, :152-158) but packages/cli is NOT in the W2-R1 API002 write set.
+  Options: (A) registerApplicationApiRoutes(app, deps) invoked additively near the end of createAdminServer + config-only
+  secret via AdminServerConfigSchema + server.ts main() env mapping (all admin-package files, inside the write set); CLI
+  env/flag additions deferred to WIR001 [recommended]; (B) Controller grants one additive env-mapping line in
+  commands/admin.ts; (C) TASK_PACK_DEFECT.
+- >-
+  Q4 (OPEN — operation polling route shape + foreign-op-id not-visible rule).
+  Evidence: ApplicationOperationPollResponse requires {operation, outcome, environment_state} with lifecycle-truth
+  superRefine (packages/contracts/src/application-api.ts:1033-1087); durable lookup authority is
+  store.getEnvironmentOperation(opId) (packages/control-plane/src/store/sqlite.ts:3198) + getEnvironment (sqlite.ts:3182);
+  the store getter has NO tenant parameter, so tenant visibility must be established through the environment row first
+  (EnvironmentService.requireEnvironment discipline, environments.ts:785-801) — otherwise a guessed op id would confirm
+  foreign existence (violates K4/N2/N8). RES001 release ops use content-derived op ids observable before claim
+  (release-orchestration.ts:227-232), so polling by op id works across kinds. Options: (A) nested route
+  GET /api/v1/environments/:envId/operations/:opId where the adapter FIRST resolves+authorizes the environment (not_visible
+  for foreign/guessed envId without ever touching the op row) and only then loads the op, requiring op.env_id == env.id
+  [recommended — structurally forbids foreign-op enumeration]; (B) flat GET .../operations/:opId with an explicit
+  visible(env) precondition coded in the adapter; Controller confirms the not-visible-first rule either way at bind.
+- >-
+  Q5 (OPEN — signed-URL issuance point, TTL bound, dev-backend behavior).
+  Evidence: ApplicationTransientEvidenceAccessSchema {durable_ref, signed_url, expires_at} is deliberately a separate
+  response shape that "must never be persisted inside ApplicationError/ApplicationOperationOutcome or a durable private
+  reference" (packages/contracts/src/application-api.ts:1100-1115); DurablePrivateReferenceSchema rejects URLs and
+  signed-query shapes (:99-108); StorageBackend.getSignedUrl(key, ttlSeconds, mode) is the ONLY signing surface and returns
+  undefined on non-OSS backends (packages/contracts/src/io.ts:82-86; packages/storage/src/fs.ts:15-16 "OSS-only
+  capability"; packages/storage/src/mem.ts:6). The CP process owns the storage backend (server.ts deps.storage). W2-R1:
+  "signed URLs are issued only after the same check, short-lived and never persisted in logs/provenance". Options:
+  (A) issuance CP-side inside the application gateway after per-object authz, read mode, controller-bound short TTL
+  (recommended default <= 300s, recorded at bind); on fs/mem dev backends the route returns the typed
+  unavailable/unsupported safe outcome (never a fabricated URL) and the TEST_MATRIX records the dev non-claim [recommended];
+  (B) admin-side issuance (rejected — the admin process holds no storage backend and must not receive object keys beyond
+  opaque durable refs); (C) TASK_PACK_DEFECT.
+- >-
+  Q6 (OPEN — build family surface at bind).
+  Evidence: W2-R1 §API002 Contract includes "builds/context upload, runtime-revisions" families; RT003's
+  RuntimeRevisionService.requestBuild/registerPrebuilt/getRevision/listRevisions are merged
+  (packages/control-plane/src/runtime-revisions.ts:246/:555/:624/:631, principal-scoped via TrustedRuntimePrincipal
+  {tenant, isAdmin} :34-37) but NO CP route dispatches them at base (api.ts has no /v1/runtime-revisions or /v1/builds
+  route) and the admin server has none either. Build ops carry private evidence refs (log_ref/provenance_ref,
+  runtime-revisions.ts:81-96, :331-367) mapping to ApplicationPrivateEvidence. RT002's build execution lane is an
+  operator-configured external backend — outside API002. Options: (A) build:create -> requestBuild through the CP
+  gateway with the principal-derived tenant; build status/detail -> store.getBuildOperation + revision lookup with
+  per-object visible(); context upload stays the RT001/RT002-owned context object reference flow (no direct upload route
+  unless the Controller grants one) [recommended]; (B) Controller narrows the W2-R1 family list at bind with an explicit
+  record (narrowing is allowed, silent dropping is not); (C) TASK_PACK_DEFECT.
+- >-
+  Q7 (OPEN — API002-P4 real-integration topology record).
+  Evidence: W2-R1: "Real integration: API002-P4 admin service <-> CP service with real authenticated channel (local
+  multi-process acceptable; record topology)". Local precedent for real multi-process evidence exists only as WSL2/real-tuple
+  runs (RES002 Q6 discussion); two physical machines are not required here because both services run on one host by design.
+  Options: (A) local multi-process: CP api listens on 127.0.0.1:<port A>, admin server on 127.0.0.1:<port B> with
+  controlPlaneUrl pointing at port A and both processes configured with the shared assertion secret via env; the P4 test
+  drives real HTTP end-to-end (operator session + machine Bearer variants) and the evidence records both pids/ports/secret
+  provenance (never the secret value) [recommended]; (B) single-process two-Fastify-instance variant with fetchImpl
+  injection (weaker; only if the Controller explicitly accepts and records the downgrade); (C) TASK_PACK_DEFECT.
+- >-
+  Q8 (OPEN — admin cross-tenant audit record location; assertion payload has no audit field).
+  Evidence: W2-R1: "admin cross-tenant targeting is deliberate and audited"; PRD §3.3 "admin retains the deliberate
+  cross-tenant administrative authority... machine/API credentials are constrained by their resolved role + tenant scope";
+  the API001 authority already encodes the audited selection as AdminCrossTenantSelection {requested: true,
+  audit_reason} (packages/contracts/src/application-api.ts:187-193) gating authorizeApplicationAction (:231-241) and
+  deriveApplicationTenant (:263-271); the ApplicationAssertionPayload fields are CLOSED (strict, :280-305) and carry NO
+  audit_reason. The existing audit machinery is admin-side only: store.addAudit -> audit_log (packages/admin/src/users.ts:39-46,
+  :204-208) wired as audit() (server.ts:535-537) and surfaced at the admin-only /audit page. Options: (A) audit admin-side,
+  before the CP call, recording actor + target + audit_reason; the assertion carries the resulting effective tenant/role
+  only; no S0 change [recommended]; (B) S0 contract amendment adding audit_reason to the assertion payload (heavier;
+  only if the Controller wants the CP-side evidence row too); (C) TASK_PACK_DEFECT.
+
+core_artifact_set_note: >-
+  Six core artifacts + LOCAL_AGENT_PROMPT.md present. TEST_MATRIX copies every frozen W2-R1 §API002 oracle
+  (P1-P4, N1-N8, F1-F3) verbatim and adds DC/MN narrowings per DISPATCH-PROTOCOL §3c; the Controller may narrow,
+  never weaken or delete, at binding.
+
+pack_state_at_generation_note: >-
+  PACK_DRAFT. Everything in this directory is an advisory preparation draft for the Controller's JIT bind.
+  It is not Builder authorization, not a dispatch, and creates no completion identity.
