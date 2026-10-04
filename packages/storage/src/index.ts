@@ -8,6 +8,14 @@ export { FsBackend } from "./fs.ts";
 export { MemBackend } from "./mem.ts";
 export type { MemBackendOptions } from "./mem.ts";
 
+// CHK002: op-scoped immutable checkpoint object transport (no delete/GC).
+export { CheckpointObjectTransport, checkpointObjectPrefix } from "./checkpoints.ts";
+export type {
+  CheckpointObjectTransportOptions,
+  CheckpointObjectPutInput,
+  VerifiedCheckpointObjects,
+} from "./checkpoints.ts";
+
 export {
   OssBackend,
   buildOssClientOptions,

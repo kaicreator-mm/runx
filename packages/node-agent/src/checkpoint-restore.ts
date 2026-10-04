@@ -498,10 +498,28 @@ function compareEntryToManifest(entry: InventoryEntry, expected: WorkspaceManife
   }
 }
 
+/**
+ * Safety scope for {@link validateCheckpointArchive}. "install" (default) is
+ * the CHK003 restore-time authority, byte-identical to the merged CHK003
+ * posture. "capture" is the CHK002 capture self-check scope per
+ * CONTROLLER_ADJUDICATION Q7 (#124): symlink target text is opaque (L2 §7),
+ * so install-safety of the link text is deferred to CHK003 restore time.
+ */
+export type CheckpointArchiveSafetyScope = "install" | "capture";
+
+/**
+ * One archive parser, one rule set, two safety scopes. Everything except the
+ * symlink target-text install rule is byte-identical in both scopes: manifest
+ * revalidation, member path canonicality, duplicate detection, unsupported
+ * member kinds, quota limits, end markers, trailing bytes, the
+ * symlink-ancestor write rule, and full membership/kind/mode/size/sha256/
+ * target-text agreement with the manifest. No forked interpretation exists.
+ */
 export function validateCheckpointArchive(
   archiveBytes: Uint8Array,
   manifest: ValidatedWorkspaceManifest,
   limits: WorkspaceManifestLimits,
+  safety: CheckpointArchiveSafetyScope = "install",
 ): ValidatedArchiveInventory {
   const revalidatedManifest = validateWorkspaceManifest(manifest, limits);
   if (!revalidatedManifest.ok) throw mapManifestValidationFailure(revalidatedManifest.code, revalidatedManifest.reason);
@@ -572,7 +590,9 @@ export function validateCheckpointArchive(
     } else if (type === "2") {
       if (size !== 0) throw new RestoreFault("CHECKPOINT_CORRUPT", "symlink member carries data", memberPath);
       const target = attrs.get("linkpath") ?? linkName;
-      validateSymlinkTarget(memberPath, target);
+      // Capture scope (CONTROLLER_ADJUDICATION Q7): target text is opaque, so
+      // install-safety of the link text is CHK003 restore-time authority only.
+      if (safety === "install") validateSymlinkTarget(memberPath, target);
       entry = { kind: "symlink", path: memberPath, target };
     } else {
       throw new RestoreFault("UNSAFE_MEMBER", "unsupported member kind", memberPath);

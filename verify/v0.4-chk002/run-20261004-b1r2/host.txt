@@ -1,0 +1,37 @@
+tested_sha (C'): b8b7deadfe05cde8c9b19350d772f6accb085c37
+tree (C'): a596ed97971ec9ebdc8f2ed1d51306fbc8d34c07
+operator: other:zcode-kimi-bld-chk002 (zcode CLI, dispatch v0.4-CHK002-B1-R1, pack v0.4-CHK002-b95c830e-E1 + Controller Q7 amendment ce28eca)
+base: ce28eca880d602eb8665b144f20abc4ae8432621 (Controller pack docs amendment; branch start 1bfe19131f82c658f8685bcbf0e4b02439c2e962)
+run: run-20261004-b1r2
+result: IMPLEMENTATION_READY — five Windows gates PASS on C'; full WSL real tuple PASS on C' (bounded repair of the b1r1 real-tuple BLOCKER per CONTROLLER_ADJUDICATION Q7, #110 5977803272)
+
+== Windows gates host (01-*.txt .. 05-*.txt; exit in matching .exit files) ==
+host: MINGW64_NT-10.0-26200 3.6.10-710e5275.x86_64 (Windows 10.0.26200)
+node: v24.21.0
+pnpm: 10.15.1
+git: 2.55.0.windows.5
+results (run on C', exact commands and full output in each file, exits captured by redirect, never through a pipe):
+gate1 pnpm install --frozen-lockfile EXIT=0
+gate2 pnpm --filter @ecf/control-plane typecheck EXIT=0
+gate3 pnpm exec vitest run --project @ecf/control-plane EXIT=0 (24 files passed | 1 skipped; 303 tests passed | 32 skipped)
+gate4 pnpm typecheck EXIT=0
+gate5 pnpm test EXIT=0 (104 files passed | 4 skipped; 1458 tests passed | 72 skipped; includes the new CHK002-R1-a default-scope test and the 3 CHK002-R1 capture-scope validator tests)
+gate-5 note: one pre-amend iteration (on superseded candidate 47c13ae) hit the known-flaky assignment-redelivery.regression timing test (node-agent, macrotask budget); isolated rerun passed 2/2 and the recorded final gate5 run on C' completed with zero failures. No other flake occurred.
+
+== WSL real-tuple host (06/07/08; runner script wsl-run.sh) ==
+host: Linux Nilar 6.18.40.1-microsoft-standard-WSL2 x86_64; Ubuntu 26.04.1 LTS; ext4 root fs; executed as root via "wsl -u root" (authorized tuple host)
+node: v24.21.0 (/usr/bin/node); pnpm 10.15.1; git 2.53.0
+checkout: fresh Linux clone /home/cc/runx-chk002-b1r2, fetched from /mnt/c/xDev/kAiCreator/runx/main/.git ref task/v0.4-CHK002-workspace-save (local fetch, no GitHub fetch in WSL), detached HEAD at C' exactly; pnpm install --frozen-lockfile EXIT=0; git status --porcelain clean before the run
+gates: RUNX_CHK002_REAL_LINUX=1 RUNX_CHK002_FS_STORAGE=1 RUNX_CHK002_EXT4=1 RUNX_CHK002_WSL_ROOT=1 TMPDIR=/home/cc/chk002-real-tmp-b1r2 (private ext4 dir; findmnt -T FSTYPE=ext4; WSL /tmp is tmpfs and was NOT used)
+results on C' (26/26 node-agent = the 23 prior tests + 3 new CHK002-R1 capture-scope validator tests):
+  node-agent checkpoint-capture.test.ts: 26/26 passed EXIT=0 (Q7 capture-scope self-check; CHK002-P1/N2/DC-K5-symlink-escape symlink fidelity now green; foreign-device fixture is a true tmpfs mount with the st_dev-difference oracle)
+  control-plane checkpoint-save.test.ts: 26/26 passed EXIT=0 (SQLite Tx1/Tx2/F2 on real Linux)
+  storage checkpoints.test.ts: 9/9 passed EXIT=0 (FsBackend transport on real Linux ext4)
+repair-round notes (both confined to this task's own test file, disclosed):
+  1. CHK002-P1 expected entry count corrected 7 -> 8 (fixture creates 3 dirs + 2 files + 3 symlinks). The assertion was unreachable before B1-R1: the Q7 conflict aborted the capture before it ran, and the real-Linux suite is skipped on Windows. Arithmetic fix only; P1 semantics unchanged.
+  2. foreign-device fixture now mounts a real tmpfs foreign device (the b1r1 same-fs bind mount shared st_dev and could not prove foreign-device exclusion); gates, st_dev-difference oracle and traversal/exclusion assertions kept.
+no host networking; no shared service contacted or restarted; fixtures describe-owned; postrun cleanliness: mount table has no chk002/b1r2 mounts after the run, no /tmp leftovers, TMPDIR and the WSL clone were removed after evidence capture.
+
+== non-claims ==
+Fs storage = development durability only; no power-loss durability claim from process-death/reopen evidence.
+OSS_PRODUCTION_DURABILITY=NOT_CLAIMED (RUNX_CHK002_OSS=1 tuple not run; not dispatched).

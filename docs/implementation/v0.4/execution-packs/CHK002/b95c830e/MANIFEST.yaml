@@ -1,0 +1,156 @@
+# Bound by claude-code:runx-v04-controller from draft P1 (YAML-safe).
+schema: ai-dev/execution-pack-v4
+pack_id: v0.4-CHK002-b95c830e-E1
+task_id: CHK002
+repository: kaicreator-mm/runx
+version: v0.4.0
+parent_issue: '#124'
+readiness: BOUND_DEPENDENCIES_COMPLETE
+pack_state_at_generation: PACK_CURRENT
+base_sha: b95c830e29323ba694485b10533413d23b142483
+base_tree: 36c07e04573da434a28de015975c8133eea94271
+integration_target: version/v0.4.0
+branch: task/v0.4-CHK002-workspace-save
+task_pack_ref: b418ca97edda627557426fefdc7db75162f69424:docs/implementation/v0.4/task-packs/WAVE1-R1.md#chk002--workspace-save
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+pinned_standard_revision: 88aa35a6ac6ceec859c7c1d9114828873842c0c5
+generated_by: claude-code:runx-v04-controller (bound from draft, dispatch v0.4-CHK002-P1)
+generated_at: '2026-10-03'
+risk: high
+review: required_fresh_independent_exact_sha
+l3_required: true
+retention: durable
+frozen_authority:
+  task_pack_blob: 75326dcf0122d5b562929100955a2c6c5771b6af
+  chk001_completion: CHK001@855850e13cabdb495f1c6a4413bc6c6698ceb2d0
+  env003_bound_pack: 972e9b8adc8a1d4bac140927cf8ed156710a0c3a:docs/implementation/v0.4/execution-packs/ENV003/4a8ae6f0/
+dependency_completion:
+- CHK001@855850e13cabdb495f1c6a4413bc6c6698ceb2d0
+- ENV003@b95c830e29323ba694485b10533413d23b142483
+allowed_write_set:
+- packages/node-agent/src/checkpoint-capture.ts
+- packages/node-agent/test/checkpoint-capture.test.ts
+- packages/node-agent/test/fixtures/chk002/**
+- packages/storage/src/checkpoints.ts
+- packages/storage/test/checkpoints.test.ts
+- packages/control-plane/src/checkpoint-save.ts
+- packages/control-plane/test/checkpoint-save.test.ts
+- packages/control-plane/src/store/schema.ts
+- packages/control-plane/src/store/sqlite.ts
+- packages/storage/src/index.ts
+- packages/control-plane/src/environment-agent-registry.ts
+- packages/node-agent/src/environment-runner.ts
+- docs/implementation/v0.4/l3/CHK002_workspace-save.md
+- verify/v0.4-chk002/**
+- packages/contracts/src/checkpoint.ts
+- packages/contracts/test/checkpoint.test.ts
+transport_split:
+  web:
+  - packages/node-agent/src/checkpoint-capture.ts
+  - packages/node-agent/test/checkpoint-capture.test.ts
+  - packages/node-agent/test/fixtures/chk002/**
+  - packages/storage/src/checkpoints.ts
+  - packages/storage/test/checkpoints.test.ts
+  - packages/control-plane/src/checkpoint-save.ts
+  - packages/control-plane/test/checkpoint-save.test.ts
+  - docs/implementation/v0.4/l3/CHK002_workspace-save.md
+  local:
+  - packages/control-plane/src/store/schema.ts
+  - packages/control-plane/src/store/sqlite.ts
+  - packages/storage/src/index.ts
+  - packages/control-plane/src/environment-agent-registry.ts
+  - packages/node-agent/src/environment-runner.ts
+  local_rule: existing shared files are exact-anchor additive edits only with zero deleted lines; ENV003-owned anchors
+    stay binding-gated
+  validator: Controller-selected real Linux/storage validator
+material_paths:
+- packages/contracts/src/checkpoint.ts
+- packages/contracts/src/environment.ts
+- packages/contracts/src/io.ts
+- packages/control-plane/src/environments.ts
+- packages/control-plane/src/store/schema.ts
+- packages/control-plane/src/store/sqlite.ts
+- packages/storage/src/index.ts
+- packages/storage/src/fs.ts
+- packages/storage/src/oss.ts
+- packages/node-agent/src/checkpoint-restore.ts
+- packages/control-plane/src/environment-agent-registry.ts
+- packages/node-agent/src/environment-runner.ts
+- docs/implementation/v0.4/execution-packs/ENV003/4a8ae6f0/
+- docs/implementation/v0.4/task-packs/WAVE1-R1.md
+read_only_material_paths:
+- packages/contracts/src/checkpoint.ts
+- packages/contracts/src/environment.ts
+- packages/contracts/src/io.ts
+- packages/control-plane/src/environments.ts
+- packages/storage/src/fs.ts
+- packages/storage/src/oss.ts
+- packages/node-agent/src/checkpoint-restore.ts
+forbidden_scope:
+- restore/install or historical rollback/fallback
+- compute/allocation release or RuntimeOwner termination
+- autosave, dirty tracking, retention/history browse, checkpoint GC automation
+- RES001, RES002, API002 or WIR001 composition
+- editing frozen CHK001 contracts unless Controller declares a contract amendment
+- caller-selected arbitrary storage keys, arbitrary workspace roots or shell hooks
+- following symlinks or foreign mounts during capture
+- power-loss or production-durability claim from Fs/process-death evidence
+real_environment_profile:
+  linux:
+    required: true
+    gate: RUNX_CHK002_REAL_LINUX=1
+  ext4:
+    required_for_fidelity_claim: true
+    gate: RUNX_CHK002_EXT4=1
+    tmpdir_rule: TMPDIR must be a private ext4 directory; WSL /tmp (tmpfs) is not accepted when ext4 is asserted
+  fs_storage:
+    required: true
+    gate: RUNX_CHK002_FS_STORAGE=1
+    claim: development durability only; no power-loss claim
+  privileged_fixtures:
+    gate: RUNX_CHK002_WSL_ROOT=1
+    rule: root-only device/mount fixtures are describe-owned and removed by that describe
+  oss_storage:
+    required_only_for_production_transport_claim: true
+    gate: RUNX_CHK002_OSS=1
+    claim_rule: absent gate means explicit OSS/production-durability NON_CLAIM, not failure of the required Fs tuple
+  isolation_rule: every describe owns its temp workspace, backing prefix, database and fixtures
+  network_rule: no host networking; never restart shared services
+core_artifacts:
+- MANIFEST.yaml
+- EXECUTION_CONTRACT.md
+- TEST_MATRIX.yaml
+- FAILURE_MATRIX.yaml
+- IMPLEMENTATION_MAP.md
+- REVIEW_CHECKLIST.md
+validation_profile:
+  install: pnpm install --frozen-lockfile
+  focused_then_full: true
+  full_typecheck: pnpm typecheck
+  full_test: pnpm test
+  evidence_rule: code commit C first; any evidence-only E may change only verify/v0.4-chk002/**
+  independent_review: fresh strong-capable reviewer on exact candidate SHA
+package_excluded: true
+optional_artifacts:
+- LOCAL_AGENT_PROMPT.md
+binding_decisions:
+- 'Q1 (CONTROLLER_ADJUDICATION 5968866987): decideCheckpointPublication requires environment.state === ''SAVING''
+  with operation.kind === ''SAVE''; denial code environment_not_saving; CHK001 fixture -> SAVING + negatives (READY+SAVE,
+  RELEASING/CREATING/RESUMING/DELETING, SAVING+non-SAVE). Only authorized CHK001 edit; the one replaced line is
+  an explicit zero-deletion exception. Release-internal save deferred to RES001.'
+- 'Q2-Q6: analyst recommendations (PACK_DRAFT_READY 5968830889) accepted as drafted.'
+- 'ENV003 merged at b95c830: the builder re-verifies every former b95c830e29323ba694485b10533413d23b142483 identifier/anchor in IMPLEMENTATION_MAP
+  against b95c830 before editing; any mismatch => STOP with TASK_PACK_DEFECT quoting the anchor.'
+- 'S1 holder: CHK002 (ENV002 merged; no other S1 concern pending).'
+- 'Routing R2 (protocol §3b): one local operator (zcode GLM, other:local-builder-01) implements end-to-end incl.
+  shared-file additions, tests, real Linux + storage tuple and gates; transport_split labels describe edit discipline
+  only (web = new file, local = exact-anchor additive).'
+- 'Q7 (CONTROLLER_ADJUDICATION 5977803272 on #110, 2026-10-04): capture representation safety vs restore/install
+  safety are distinct authorities. validateCheckpointArchive gains an optional 4th parameter safety: "install" |
+  "capture" (default "install", byte-identical restore behavior for all existing call sites). In "capture" scope only
+  the symlink-target install-safety check is skipped; every structural and archive<->manifest agreement check is
+  unchanged. The capture self-check (checkpoint-capture.ts) invokes the validator in capture scope; CHK003 restore-time
+  install-safety is not weakened. Write set amended: packages/node-agent/src/checkpoint-restore.ts added under the
+  local rule (additive scope parameter + doc comment only, zero deleted CHK003 logic lines). Foreign-device fixture
+  must use a true different-device mount (tmpfs), not a same-filesystem bind mount. Non-claims preserved:
+  OSS_PRODUCTION_DURABILITY=NOT_CLAIMED; Fs development durability only.'
