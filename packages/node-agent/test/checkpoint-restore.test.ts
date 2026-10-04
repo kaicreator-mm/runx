@@ -3,12 +3,14 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { validateWorkspaceManifest } from "@ecf/contracts";
 import {
   cleanupCheckpointStaging,
   createCheckpointRestoreOutcome,
   createCheckpointRestorer,
   extractValidatedCheckpointArchive,
   installValidatedCheckpointRestore,
+  validateCheckpointArchive,
   type CheckpointRestoreDeps,
   type CheckpointRestoreInput,
   type ValidatedArchiveInventory,
@@ -300,6 +302,33 @@ describe("CHK003 portable boundary matrix", () => {
     } finally {
       await dispose(h.parent);
     }
+  });
+
+  it("CHK002-R1-a default (install) scope: archive symlink with absolute target throws UNSAFE_MEMBER", () => {
+    // CHK002-B1-R1 default-scope oracle: the restore-time authority is
+    // byte-identical to the merged CHK003 posture — an absolute link text is
+    // an unsafe member even when the manifest agrees with it verbatim.
+    const target = "/etc/hostname";
+    const validated = validateWorkspaceManifest(
+      {
+        contract_version: "0.4.0-workspace-r1",
+        root: "/workspace",
+        entries: [{ kind: "symlink", path: "host-link", target }],
+      },
+      LIMITS,
+    );
+    if (!validated.ok) throw new Error("fixture manifest must validate");
+    const archive = tar([{ kind: "symlink", path: "host-link", target }]);
+    let fault: unknown;
+    try {
+      validateCheckpointArchive(archive, validated.manifest, LIMITS);
+    } catch (error) {
+      fault = error;
+    }
+    expect(fault).toBeInstanceOf(Error);
+    expect((fault as Error).message).toBe("unsafe symlink target");
+    expect((fault as { status?: string }).status).toBe("UNSAFE_MEMBER");
+    expect((fault as { member?: string }).member).toBe("host-link");
   });
 
   it("CHK003-N8 quota overflow uses the minimum runtime policy worker authority", async () => {

@@ -43,7 +43,7 @@ The S0 Environment command/result wire (`environment-command.ts`) is untouched. 
 6. FIFO/socket/device/unknown ⇒ whole capture `UNSUPPORTED_ENTRY` with sanitized relative evidence;
 7. full manifest through CHK001 `validateWorkspaceManifest` (quota overflow ⇒ `QUOTA_EXCEEDED`, whole failure);
 8. deterministic bounded PAX encode (`encodeCheckpointArchiveWithFiles`): canonical path order, ustar+PAX records, modes preserved, uid/gid/xattr/mtime/hardlink identity excluded;
-9. self-check the generated archive through the existing CHK003 `validateCheckpointArchive`;
+9. self-check the generated archive through the existing CHK003 `validateCheckpointArchive` in the capture safety scope (CONTROLLER_ADJUDICATION Q7: symlink target text is opaque here; install-safety is deferred to CHK003 restore time, all other rules byte-identical);
 10. only then mint `CAPTURED` with validated manifest, canonical bytes, archive bytes, hashes/sizes, root device and excluded foreign paths.
 
 ## 6. Store fragment (S1, additive, zero deleted lines)
