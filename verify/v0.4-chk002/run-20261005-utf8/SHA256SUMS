@@ -1,0 +1,13 @@
+686fc43f1c257a59a51bde78c5e7ecd176340814540e4d54d947e1557be3c1cc *verify/v0.4-chk002/run-20261005-utf8/01-gate-install.txt
+9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa *verify/v0.4-chk002/run-20261005-utf8/01-gate-install.exit
+281552efd8c85218d7e81d8214d4c08b176e01a0c1b02d2260703e776dafc59a *verify/v0.4-chk002/run-20261005-utf8/02-gate-cp-typecheck.txt
+9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa *verify/v0.4-chk002/run-20261005-utf8/02-gate-cp-typecheck.exit
+059eb34566f2763620fc317df79546e16a130396c87a14bca6cd465faff95a84 *verify/v0.4-chk002/run-20261005-utf8/03-gate-cp-vitest.txt
+9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa *verify/v0.4-chk002/run-20261005-utf8/03-gate-cp-vitest.exit
+cc1a79bc399e968ee1b258e9cdb5522b58e92ff1708505f9b96d876831d502d9 *verify/v0.4-chk002/run-20261005-utf8/04-gate-full-typecheck.txt
+9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa *verify/v0.4-chk002/run-20261005-utf8/04-gate-full-typecheck.exit
+8ce4cb71e4b3ff760c76f3c70bbe686d3c257e8c06801d76c6ec03eec961cdf0 *verify/v0.4-chk002/run-20261005-utf8/05-gate-full-test.txt
+9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa *verify/v0.4-chk002/run-20261005-utf8/05-gate-full-test.exit
+7a85f177e094bc85750483f0e1531ac45074099f335f94f9546cdc8c9be23327 *verify/v0.4-chk002/run-20261005-utf8/06-wsl-capture.txt
+741b2d18c8feb4f45899e3d5d510f112856f1f9acfd78728577356f0fbe75346 *verify/v0.4-chk002/run-20261005-utf8/host.txt
+1c9fe9e76c6f02324131483f2b5b3a9b0fb0a1bba1135ebc07855f9760a1a500 *verify/v0.4-chk002/run-20261005-utf8/wsl-run.sh
