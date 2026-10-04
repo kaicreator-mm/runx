@@ -32,6 +32,7 @@ import type { ImmutableObjectRef, ValidatedWorkspaceManifest } from "@ecf/contra
 import {
   CheckpointSaveCaptureCommandSchema,
   createCheckpointCapture,
+  encodeCheckpointArchiveWithFiles,
   sanitizeOutcome,
 } from "../src/checkpoint-capture.ts";
 import type { CheckpointPutAuthority } from "../src/checkpoint-capture.ts";
@@ -547,8 +548,267 @@ describe("CHK002-R2 scope-bound proof (P1-01)", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Real-Linux codec fidelity tuple (RUNX_CHK002_REAL_LINUX=1).
+// CHK002-UTF8 byte-correct PAX/USTAR encoding (#199, dispatch
+// v0.4-CHK002-UTF8). Host-safe: the codec is exercised through the exported
+// encoder and capture surfaces, and produced archives are decoded back to
+// raw bytes. USTAR field fit must be judged in UTF-8 bytes (never JS code
+// units), PAX records must carry the authoritative multibyte text verbatim,
+// and a PAX-backed member's USTAR header must hold a fixed ASCII placeholder
+// that always fits its field.
 // ---------------------------------------------------------------------------
+
+interface DecodedMember {
+  type: string;
+  /** Authoritative member path bytes (PAX `path` when present, else header). */
+  pathBytes: Buffer;
+  /** Authoritative symlink target bytes (PAX `linkpath` when present, else header). */
+  targetBytes?: Buffer;
+  headerName: string;
+  headerPrefix: string;
+  viaPaxPath: boolean;
+  viaPaxLinkpath: boolean;
+}
+
+function nulField(bytes: Buffer): Buffer {
+  const zero = bytes.indexOf(0);
+  return Buffer.from(bytes.subarray(0, zero >= 0 ? zero : bytes.length));
+}
+
+function decodePaxRecords(payload: Buffer): Map<string, Buffer> {
+  const attributes = new Map<string, Buffer>();
+  let offset = 0;
+  while (offset < payload.length) {
+    let space = offset;
+    while (space < payload.length && payload[space] !== 0x20) space += 1;
+    const length = Number(payload.subarray(offset, space).toString("ascii"));
+    if (!Number.isSafeInteger(length) || length <= 0 || offset + length > payload.length) {
+      throw new Error("test decoder: malformed PAX record length");
+    }
+    const record = payload.subarray(space + 1, offset + length);
+    if (record[record.length - 1] !== 0x0a) throw new Error("test decoder: PAX record is not newline terminated");
+    const body = record.subarray(0, record.length - 1);
+    const equals = body.indexOf(0x3d);
+    if (equals <= 0) throw new Error("test decoder: malformed PAX record");
+    attributes.set(body.subarray(0, equals).toString("ascii"), Buffer.from(body.subarray(equals + 1)));
+    offset += length;
+  }
+  return attributes;
+}
+
+/** Byte-level inverse of the encoder: yields authoritative path/target bytes per member. */
+function decodeArchiveMembers(archive: Uint8Array): DecodedMember[] {
+  const view = Buffer.from(archive);
+  if (view.length === 0 || view.length % 512 !== 0) throw new Error("test decoder: archive is not block aligned");
+  const members: DecodedMember[] = [];
+  let pending = new Map<string, Buffer>();
+  let offset = 0;
+  while (offset + 512 <= view.length) {
+    const header = view.subarray(offset, offset + 512);
+    if (header.every((byte) => byte === 0)) break;
+    const size = Number.parseInt(nulField(header.subarray(124, 136)).toString("ascii").trim() || "0", 8);
+    const type = String.fromCharCode(header[156] ?? 0);
+    const dataStart = offset + 512;
+    if (type === "x" || type === "g") {
+      pending = decodePaxRecords(view.subarray(dataStart, dataStart + size));
+      offset = dataStart + Math.ceil(size / 512) * 512;
+      continue;
+    }
+    const headerName = nulField(header.subarray(0, 100)).toString("utf8");
+    const headerPrefix = nulField(header.subarray(345, 500)).toString("utf8");
+    const attributes = pending;
+    pending = new Map();
+    const pathBytes =
+      attributes.get("path") ??
+      (headerPrefix === "" ? Buffer.from(headerName, "utf8") : Buffer.from(`${headerPrefix}/${headerName}`, "utf8"));
+    // Mirror the validator's canonicalization: directories carry a trailing
+    // slash in the archive that is not part of the manifest path.
+    const canonicalPath =
+      type === "5" && pathBytes[pathBytes.length - 1] === 0x2f ? pathBytes.subarray(0, pathBytes.length - 1) : pathBytes;
+    const targetBytes = type === "2" ? (attributes.get("linkpath") ?? nulField(header.subarray(157, 257))) : undefined;
+    members.push({
+      type,
+      pathBytes: Buffer.from(canonicalPath),
+      targetBytes,
+      headerName,
+      headerPrefix,
+      viaPaxPath: attributes.has("path"),
+      viaPaxLinkpath: attributes.has("linkpath"),
+    });
+    offset = dataStart + Math.ceil(size / 512) * 512;
+  }
+  if (pending.size !== 0) throw new Error("test decoder: dangling PAX records without a member");
+  return members;
+}
+
+function fileEntry(path: string, bytes: Buffer) {
+  return { kind: "file" as const, path, mode: 0o644, size_bytes: bytes.byteLength, sha256: sha256(bytes) };
+}
+
+/** Exactly one decoded member, or the test fixture is wrong. */
+function soleMember(members: DecodedMember[]): DecodedMember {
+  const member = members.at(0);
+  if (member === undefined || members.length !== 1) {
+    throw new Error(`test decoder: expected exactly one member, got ${members.length}`);
+  }
+  return member;
+}
+
+describe("CHK002-UTF8 byte-correct PAX/USTAR encoding (#199)", () => {
+  it("UTF8-1: a multibyte filename over 100 UTF-8 bytes (code units far below 100) is PAX-encoded verbatim, not code-unit sliced", () => {
+    // The issue's host-safe counterexample: 64 JS code units but 124 UTF-8
+    // bytes. The pre-fix code-unit slice overflowed the 100-byte USTAR name
+    // field with "tar field overflow"; the PAX record now carries the text.
+    const name = `${"é".repeat(60)}.txt`;
+    expect(name.length).toBe(64);
+    expect(Buffer.byteLength(name, "utf8")).toBe(124);
+    const bytes = Buffer.from("abc");
+    const manifest = validatedManifest([fileEntry(name, bytes)]);
+    const archive = encodeCheckpointArchiveWithFiles(manifest.entries, new Map([[name, bytes]]));
+    const members = decodeArchiveMembers(archive);
+    const member = soleMember(members);
+    expect(member.viaPaxPath).toBe(true);
+    expect(member.pathBytes.equals(Buffer.from(name, "utf8"))).toBe(true);
+    expect(member.headerName).toBe("runx-path");
+    // Capture-scope self-check: archive agrees with the manifest verbatim.
+    expect(validateCheckpointArchive(archive, manifest, LIMITS, "capture").entry_count).toBe(1);
+  });
+
+  it("UTF8-2: a multibyte nested path that fits USTAR stays USTAR-only with a byte-correct prefix/name split", () => {
+    const prefix = "é".repeat(40); // 80 bytes
+    const name = `${"é".repeat(9)}.txt`; // 22 bytes
+    const entryPath = `${prefix}/${name}`; // 103 bytes total: above the 100-byte single-field limit
+    expect(Buffer.byteLength(entryPath, "utf8")).toBe(103);
+    const bytes = Buffer.from("data");
+    const manifest = validatedManifest([fileEntry(entryPath, bytes)]);
+    const archive = encodeCheckpointArchiveWithFiles(manifest.entries, new Map([[entryPath, bytes]]));
+    const members = decodeArchiveMembers(archive);
+    const member = soleMember(members);
+    expect(member.viaPaxPath).toBe(false);
+    expect(member.headerPrefix).toBe(prefix);
+    expect(member.headerName).toBe(name);
+    // Split never damaged a code point: decoded path is the manifest text, byte for byte.
+    expect(member.pathBytes.equals(Buffer.from(entryPath, "utf8"))).toBe(true);
+    expect(validateCheckpointArchive(archive, manifest, LIMITS, "capture").entry_count).toBe(1);
+  });
+
+  it("UTF8-3: a multibyte path with no byte-correct USTAR split is PAX-encoded, with a directory placeholder keeping the canonical trailing slash", () => {
+    const bytes = Buffer.from("x");
+    // The only "/" cut leaves a 124-byte name — over the field — so PAX is required.
+    const filePath = `d/${"é".repeat(60)}.txt`;
+    expect(Buffer.byteLength(filePath, "utf8")).toBe(126);
+    const dirPath = "é".repeat(60); // 120 bytes, no split possible
+    const manifest = validatedManifest([
+      { kind: "directory", path: dirPath, mode: 0o755 },
+      fileEntry(filePath, bytes),
+    ]);
+    const archive = encodeCheckpointArchiveWithFiles(manifest.entries, new Map([[filePath, bytes]]));
+    const members = decodeArchiveMembers(archive);
+    expect(members).toHaveLength(2);
+    const fileMember = members.find((member) => member.type === "0");
+    const dirMember = members.find((member) => member.type === "5");
+    expect(fileMember?.viaPaxPath).toBe(true);
+    expect(fileMember?.pathBytes.equals(Buffer.from(filePath, "utf8"))).toBe(true);
+    expect(fileMember?.headerName).toBe("runx-path");
+    expect(dirMember?.viaPaxPath).toBe(true);
+    // The raw PAX value keeps the canonical directory trailing slash...
+    expect(
+      Buffer.from(archive).indexOf(Buffer.from(` path=${dirPath}/\n`, "utf8"), 0, "utf8"),
+    ).toBeGreaterThan(-1);
+    // ...and the authoritative decoded path canonicalizes to the manifest text.
+    expect(dirMember?.pathBytes.equals(Buffer.from(dirPath, "utf8"))).toBe(true);
+    expect(dirMember?.headerName).toBe("runx-path/");
+    expect(validateCheckpointArchive(archive, manifest, LIMITS, "capture").entry_count).toBe(2);
+  });
+
+  it("UTF8-4: a symlink target over 100 UTF-8 bytes is PAX linkpath-encoded verbatim on a runx-link placeholder", () => {
+    const target = `${"é".repeat(60)}/tgt`; // 124 bytes, opaque link text
+    expect(Buffer.byteLength(target, "utf8")).toBeGreaterThan(100);
+    const manifest = validatedManifest([{ kind: "symlink", path: "multibyte-link", target }]);
+    const archive = encodeCheckpointArchiveWithFiles(manifest.entries, new Map());
+    const members = decodeArchiveMembers(archive);
+    const member = soleMember(members);
+    expect(member.type).toBe("2");
+    expect(member.viaPaxLinkpath).toBe(true);
+    expect(member.targetBytes?.equals(Buffer.from(target, "utf8"))).toBe(true);
+    expect(member.headerName).toBe("multibyte-link"); // path fits: header keeps the real name...
+    expect(member.viaPaxPath).toBe(false);
+    // ...but the linkname field holds the fixed ASCII placeholder, never a
+    // slice. The member header follows the "x" header plus its padded payload
+    // block, so locate the typeflag-'2' block directly.
+    const view = Buffer.from(archive);
+    const linkHeaderOffset = (() => {
+      for (let offset = 0; offset + 512 <= view.length; offset += 512) {
+        if (view[offset + 156] === 0x32) return offset;
+      }
+      throw new Error("test: no symlink member header found");
+    })();
+    expect(nulField(view.subarray(linkHeaderOffset + 157, linkHeaderOffset + 257)).toString("utf8")).toBe("runx-link");
+    // Q7 capture scope: target text stays opaque and must match the manifest.
+    expect(validateCheckpointArchive(archive, manifest, LIMITS, "capture").entry_count).toBe(1);
+  });
+
+  it("UTF8-5: field-fit boundaries are byte-based — 100 UTF-8 bytes stays USTAR-only, 101 goes PAX, and a 256-byte split stays USTAR", () => {
+    const fits = "a".repeat(100);
+    const over = "a".repeat(101);
+    const bytes = Buffer.from("b");
+    const boundaryManifest = validatedManifest([fileEntry(fits, bytes)]);
+    const boundaryArchive = encodeCheckpointArchiveWithFiles(boundaryManifest.entries, new Map([[fits, bytes]]));
+    const boundaryMembers = decodeArchiveMembers(boundaryArchive);
+    const boundaryMember = soleMember(boundaryMembers);
+    expect(boundaryMember.viaPaxPath).toBe(false);
+    expect(boundaryMember.headerName).toBe(fits);
+    expect(validateCheckpointArchive(boundaryArchive, boundaryManifest, LIMITS, "capture").entry_count).toBe(1);
+
+    const overManifest = validatedManifest([fileEntry(over, bytes)]);
+    const overArchive = encodeCheckpointArchiveWithFiles(overManifest.entries, new Map([[over, bytes]]));
+    const overMember = soleMember(decodeArchiveMembers(overArchive));
+    expect(overMember.viaPaxPath).toBe(true);
+    expect(overMember.pathBytes.equals(Buffer.from(over, "utf8"))).toBe(true);
+
+    // Maximum USTAR split: 155-byte prefix + "/" + 100-byte multibyte name = 256 bytes.
+    const maxPrefix = "a".repeat(155);
+    const maxName = "é".repeat(50); // exactly 100 bytes
+    const maxPath = `${maxPrefix}/${maxName}`;
+    expect(Buffer.byteLength(maxPath, "utf8")).toBe(256);
+    const maxManifest = validatedManifest([fileEntry(maxPath, bytes)]);
+    const maxArchive = encodeCheckpointArchiveWithFiles(maxManifest.entries, new Map([[maxPath, bytes]]));
+    const maxMember = soleMember(decodeArchiveMembers(maxArchive));
+    expect(maxMember.viaPaxPath).toBe(false);
+    expect(maxMember.headerPrefix).toBe(maxPrefix);
+    expect(maxMember.headerName).toBe(maxName);
+    expect(maxMember.pathBytes.equals(Buffer.from(maxPath, "utf8"))).toBe(true);
+  });
+
+  it("UTF8-6: capture() of a multibyte workspace is CAPTURED and the decoded archive matches the manifest byte-for-byte (self-check PASS)", async () => {
+    await withRoot(async (root) => {
+      const longName = `${"é".repeat(60)}.txt`; // the issue's counterexample
+      const nestedFile = `é${"ä".repeat(30)}/ö${"ü".repeat(30)}/файл.txt`; // multibyte nested path
+      await mkdir(path.join(root, path.dirname(nestedFile)), { recursive: true });
+      await writeFile(path.join(root, longName), "long");
+      await writeFile(path.join(root, nestedFile), "nested");
+      const capture = createCheckpointCapture({ limits: LIMITS });
+      const result = await capture.capture(root, LIMITS);
+      if (result.kind !== "CAPTURED") throw new Error(`capture must succeed: ${result.kind} ${result.detail}`);
+      // CAPTURED already proves the in-capture CHK003 self-check passed.
+      const byPath = new Map(result.facts.manifest.entries.map((entry) => [entry.path, entry] as const));
+      expect(byPath.has(longName)).toBe(true);
+      expect(byPath.has(nestedFile)).toBe(true);
+      const members = decodeArchiveMembers(result.facts.archive.bytes);
+      expect(members.map((member) => member.pathBytes.toString("utf8")).sort()).toEqual(
+        [...byPath.keys()].sort(),
+      );
+      // Explicit byte-for-byte identity: decoded archive path bytes === manifest text UTF-8 bytes.
+      for (const [manifestPath, entry] of byPath) {
+        const member = members.find((candidate) => candidate.pathBytes.toString("utf8") === manifestPath);
+        expect(member?.pathBytes.equals(Buffer.from(manifestPath, "utf8"))).toBe(true);
+        if (entry.kind === "file") expect(member?.type).toBe("0");
+        if (entry.kind === "directory") expect(member?.type).toBe("5");
+      }
+    });
+  });
+});
+
+
 
 linuxSuite("CHK002 real-Linux codec fidelity", () => {
   it("CHK002-P1: nested dirs, text/binary bytes, executable mode, relative/absolute/dangling symlinks", async () => {

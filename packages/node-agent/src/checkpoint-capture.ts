@@ -326,15 +326,38 @@ function paxRecord(key: string, value: string): Buffer {
   return Buffer.concat([Buffer.from(`${length}`, "ascii"), body]);
 }
 
+/**
+ * Fixed ASCII USTAR header placeholders (#199). When a PAX `path`/`linkpath`
+ * record carries the authoritative value, the USTAR header field can no longer
+ * hold the real (multibyte, over-field) text, so it gets a bounded
+ * deterministic placeholder that always fits its field byte-wise. The PAX
+ * record is the only name a conforming reader resolves (CHK003:
+ * `attrs.get("path") ?? headerPath`), so decode(encode(x)) === x byte-for-byte
+ * and the placeholder never leaks into manifest identity.
+ */
+const PAX_PATH_PLACEHOLDER = "runx-path";
+const PAX_PATH_PLACEHOLDER_DIRECTORY = "runx-path/"; // canonical trailing slash for typeflag '5'
+const PAX_LINK_PLACEHOLDER = "runx-link";
+
+/**
+ * UTF-8 byte-correct USTAR prefix/name split (#199). Fit is judged in UTF-8
+ * bytes (never JS code units): the whole path must fit 100 bytes for a
+ * prefix-less header, otherwise a "/" cut is valid only when the suffix is
+ * ≤100 bytes and the prefix ≤155 bytes. Cuts happen at ASCII "/" so a code
+ * point is never split. The rightmost valid cut wins (deterministic); walking
+ * left from a cut can only grow the name, so the first name-fitting cut that
+ * also fits the prefix is final.
+ */
 function splitUstarName(entryPath: string): { name: string; prefix: string } | null {
   if (Buffer.byteLength(entryPath, "utf8") <= USTAR_NAME_BYTES) return { name: entryPath, prefix: "" };
   if (Buffer.byteLength(entryPath, "utf8") > USTAR_NAME_BYTES + USTAR_PREFIX_BYTES + 1) return null;
-  const cut = entryPath.lastIndexOf("/", entryPath.length - USTAR_NAME_BYTES - 1);
-  if (cut <= 0) return null;
-  const name = entryPath.slice(cut + 1);
-  const prefix = entryPath.slice(0, cut);
-  if (Buffer.byteLength(name, "utf8") > USTAR_NAME_BYTES || Buffer.byteLength(prefix, "utf8") > USTAR_PREFIX_BYTES) return null;
-  return { name, prefix };
+  for (let cut = entryPath.lastIndexOf("/"); cut > 0; cut = entryPath.lastIndexOf("/", cut - 1)) {
+    const name = entryPath.slice(cut + 1);
+    if (Buffer.byteLength(name, "utf8") > USTAR_NAME_BYTES) return null;
+    const prefix = entryPath.slice(0, cut);
+    if (Buffer.byteLength(prefix, "utf8") <= USTAR_PREFIX_BYTES) return { name, prefix };
+  }
+  return null;
 }
 
 export function encodeCheckpointArchiveWithFiles(
@@ -354,17 +377,24 @@ export function encodeCheckpointArchiveWithFiles(
     let headerPrefix: string | undefined;
     let headerLinkname = target;
     let headerSize = size;
-    const split = splitUstarName(archivePath);
+    // USTAR fit is judged on the slash-stripped path; a directory's trailing
+    // slash is re-appended to the (non-empty) name field, never consumed as a
+    // split point (#199 canonical slash handling).
+    const split = splitUstarName(isDirectory ? entry.path : archivePath);
     if (split == null) {
+      // #199: the authoritative path travels in the PAX `path` record; the
+      // USTAR header carries a fixed ASCII placeholder that always fits its
+      // field byte-wise. Never slice the Unicode string by JS code units —
+      // a code-unit slice can still exceed the 100-byte field.
       paxRecords.push(paxRecord("path", archivePath));
-      headerName = archivePath.slice(0, USTAR_NAME_BYTES);
+      headerName = isDirectory ? PAX_PATH_PLACEHOLDER_DIRECTORY : PAX_PATH_PLACEHOLDER;
     } else {
-      headerName = split.name;
+      headerName = isDirectory ? `${split.name}/` : split.name;
       headerPrefix = split.prefix === "" ? undefined : split.prefix;
     }
     if (target !== undefined && Buffer.byteLength(target, "utf8") > USTAR_LINK_BYTES) {
       paxRecords.push(paxRecord("linkpath", target));
-      headerLinkname = target.slice(0, USTAR_LINK_BYTES);
+      headerLinkname = PAX_LINK_PLACEHOLDER;
     }
     if (size > USTAR_MAX_SIZE) {
       paxRecords.push(paxRecord("size", String(size)));
