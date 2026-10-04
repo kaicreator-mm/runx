@@ -1,0 +1,15 @@
+== exact command: pnpm install --frozen-lockfile (gate 1, on C'' aa8653c8117394ec9ecce800cf3365ecce4f6c8a)
+2026-10-04T13:25:40Z
+Scope: all 12 workspace projects
+Lockfile is up to date, resolution step is skipped
+Already up to date
+
+╭ Warning ─────────────────────────────────────────────────────────────────────╮
+│                                                                              │
+│   Ignored build scripts: @alicloud/openapi-core.                             │
+│   Run "pnpm approve-builds" to pick which dependencies should be allowed     │
+│   to run scripts.                                                            │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+Done in 1s using pnpm v10.15.1
