@@ -28,7 +28,7 @@ The current Controller binding explicitly selects a typed package entry point as
 - typed closed `CheckpointRestoreOutcome` and `createCheckpointRestoreOutcome`;
 - proof-gated archive/staging functions used by direct-construction adversarial tests.
 
-The original B1 implementation added exactly one package export line in `packages/node-agent/src/index.ts`. **B3 does not touch `index.ts` or any other pre-existing shared file.** Its repair delta is restricted to the CHK003-owned restore source, CHK003 test file, and this L3 evidence.
+Since the CHK003 SEC1 repair (#200, dispatch `v0.4-CHK003-SEC1`), the package-level public API in `packages/node-agent/src/index.ts` is an explicit allow-list of exactly the authorized surfaces above (restorer boundary, result boundary, pure types). The install-authority surfaces — `verifyStagedCheckpointRestore`, `installValidatedCheckpointRestore`, `extractValidatedCheckpointArchive`, `validateCheckpointArchive`, `cleanupCheckpointStaging`, and the proof types — remain module-level exports for the in-package direct-construction adversarial tests only and are deliberately absent from the public package API, so no external caller can route around the `createCheckpointRestorer` chain.
 
 Constructor/input boundaries runtime-reject unknown keys. Therefore checkpoint `put/delete`, lifecycle READY callbacks, historical/fallback selectors, mutable runtime/image overrides, symlink-follow flags, and copy-fallback flags cannot be smuggled through TypeScript structural typing.
 
@@ -89,6 +89,8 @@ Extraction uses a fresh sibling staging directory and explicitly fixes its root 
 - the target root and same-filesystem authorization facts.
 
 On POSIX, proof minting requires the staging root to be a real directory, mode `0700`, and owned by the process uid. Only then can the proof be issued.
+
+CHK003 SEC1 (#200): proof minting additionally applies the CHK003 install-layout rules to the observed staged tree **before** any proof exists — `assertStagedInstallLayout` calls the archive validator's own `validateSymlinkTarget` helper (one canonical helper, no drift) and the identical descendant-under-symlink-ancestor rule. A staged symlink with an absolute or root-escaping target text therefore can never obtain a `ValidatedStagedRestore`, even with a matching CHK001-validated manifest (CHK001 deliberately keeps link text opaque per Q7); the rejection is the same typed `UNSAFE_MEMBER` the default archive path emits, and it happens before any filesystem effect.
 
 `installValidatedCheckpointRestore` no longer treats the proof as a timeless authorization. Immediately before the atomic commit it:
 

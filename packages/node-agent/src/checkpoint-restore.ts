@@ -105,6 +105,14 @@ export type ValidatedArchiveInventory = {
 };
 
 declare const validatedStagedRestoreBrand: unique symbol;
+/**
+ * Opaque install-authority proof for a verified staging tree. Minted only by
+ * {@link verifyStagedCheckpointRestore} after manifest agreement AND the CHK003
+ * install-layout rules ({@link assertStagedInstallLayout}) have passed, so a
+ * proof can never exist for a tree the install-scope archive validator would
+ * reject as `UNSAFE_MEMBER` (CHK003 SEC1, #200). Package-internal: not part of
+ * the public `@ecf/node-agent` API.
+ */
 export type ValidatedStagedRestore = {
   readonly staging_root: string;
   readonly manifest_digest: string;
@@ -774,6 +782,44 @@ function normalizeManifestDigest(value: string | undefined, manifest: ValidatedW
   return digest;
 }
 
+/**
+ * One canonical CHK003 install-layout rule set for staged trees, applied by
+ * {@link verifyStagedCheckpointRestore} BEFORE any install authority is minted
+ * (CHK003 SEC1, #200). It calls the archive validator's own
+ * {@link validateSymlinkTarget} helper — the same function object, so the
+ * staged path and the default {@link validateCheckpointArchive} path cannot
+ * drift — and applies the identical descendant-under-symlink-ancestor rule.
+ * Any tree this function accepts is exactly as install-safe as one accepted by
+ * install-scope archive validation; any tree it rejects fails with the same
+ * typed `UNSAFE_MEMBER` outcome, before any filesystem effect.
+ */
+function assertStagedInstallLayout(entries: readonly StagedSnapshotEntry[]): void {
+  const symlinks = new Set(entries.filter((entry) => entry.kind === "symlink").map((entry) => entry.path));
+  for (const entry of entries) {
+    const parts = entry.path.split("/");
+    for (let i = 1; i < parts.length; i += 1) {
+      if (symlinks.has(parts.slice(0, i).join("/"))) {
+        throw new RestoreFault("UNSAFE_MEMBER", "staged tree writes below symlink ancestor", entry.path);
+      }
+    }
+    if (entry.kind === "symlink") validateSymlinkTarget(entry.path, entry.target);
+  }
+}
+
+/**
+ * Verify a caller-built staging tree and mint its install-authority proof.
+ * Beyond staging-root identity/privacy, exact manifest agreement, and the
+ * same-filesystem check, proof minting now enforces the CHK003 install-layout
+ * rules via {@link assertStagedInstallLayout} (shared canonical helper with
+ * archive validation): an absolute or root-escaping staged symlink — even with
+ * a matching CHK001-validated manifest, whose link text CHK001 deliberately
+ * treats as opaque (Q7, #124) — can never yield a `ValidatedStagedRestore`.
+ * The proof therefore never exists for a tree the CHK003 default archive path
+ * would reject as `UNSAFE_MEMBER`, and rejection happens before any filesystem
+ * effect. Package-internal: not callable through the public package API; the
+ * authorized flows are {@link createCheckpointRestorer} and the direct-construction
+ * adversarial tests.
+ */
 export async function verifyStagedCheckpointRestore(
   stagingRoot: string,
   manifest: ValidatedWorkspaceManifest,
@@ -793,6 +839,10 @@ export async function verifyStagedCheckpointRestore(
       throw new RestoreFault("CHECKPOINT_CORRUPT", "staged tree differs from manifest", expected.path);
     }
   }
+  // CHK003 SEC1 (#200): install-layout enforcement precedes proof minting —
+  // a proof (and therefore `safe_layout:true`) cannot exist for a tree whose
+  // symlink targets or layout the CHK003 install authority rejects.
+  assertStagedInstallLayout(Array.from(observed.values()));
   const targetParent = path.dirname(target);
   await requireRealCanonicalDirectory(targetParent);
   const targetParentInfo = await stat(targetParent);
@@ -825,6 +875,15 @@ function staleProof(member?: string): RestoreFault {
   return new RestoreFault("STAGING_INTERRUPTED", "validated staging changed before checkpoint install", member);
 }
 
+/**
+ * Atomically install a proven staging tree. Only a proof minted by
+ * {@link verifyStagedCheckpointRestore} is accepted (module-private
+ * capability), and that proof exists only for a tree that passed the CHK003
+ * install-layout rules at mint time; the pre-commit re-walk below then
+ * requires byte-identical path/type/mode/size/dev/ino/target agreement with
+ * that layout-safe snapshot, so no layout-unsafe tree can reach the rename.
+ * Package-internal: not part of the public `@ecf/node-agent` API.
+ */
 export async function installValidatedCheckpointRestore(
   staged: ValidatedStagedRestore,
   targetRoot: string,
