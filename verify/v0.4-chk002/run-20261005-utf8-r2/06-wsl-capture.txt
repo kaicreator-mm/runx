@@ -1,0 +1,74 @@
+== exact command (dispatch v0.4-CHK002-UTF8-R2; node-agent capture suite regression; commit C2) ==
+fresh checkout: runuser -u cc -- git clone --shared /mnt/c/xDev/kAiCreator/runx/main/.git /home/cc/runx-chk002-utf8 && runuser -u cc -- git -C /home/cc/runx-chk002-utf8 fetch origin task/v0.4-CHK002-utf8-codec && runuser -u cc -- git -C /home/cc/runx-chk002-utf8 checkout --detach 65a9edaed295761a970dfe5142506a095061a9a2
+(fetched from /mnt/c/xDev/kAiCreator/runx/main/.git — the common gitdir of the chk002-utf8 worktree, whose .git pointer is a Windows path unreadable in WSL — ref task/v0.4-CHK002-utf8-codec, local fetch, no GitHub fetch in WSL)
+env: RUNX_CHK002_REAL_LINUX=1 RUNX_CHK002_FS_STORAGE=1 RUNX_CHK002_EXT4=1 RUNX_CHK002_WSL_ROOT=1 TMPDIR=/home/cc/chk002-utf8-r2-tmp timeout 540 /usr/bin/node ./node_modules/vitest/vitest.mjs run --project @ecf/node-agent test/checkpoint-capture.test.ts
+== identity ==
+0
+root
+v24.21.0
+10.34.5
+git version 2.53.0
+== host ==
+Linux Nilar 6.18.40.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Fri Jul 31 22:12:15 UTC 2026 x86_64 GNU/Linux
+PRETTY_NAME="Ubuntu 26.04.1 LTS"
+== checkout ==
+Cloning into '/home/cc/runx-chk002-utf8'...
+done.
+From /mnt/c/xDev/kAiCreator/runx/main/
+ * branch            task/v0.4-CHK002-utf8-codec -> FETCH_HEAD
+HEAD is now at 65a9eda fix(v0.4): chk002 utf8-r2 — directory USTAR fit counts re-appended slash; dir boundary tests (v0.4-CHK002-UTF8-R2, #199)
+HEAD: 65a9edaed295761a970dfe5142506a095061a9a2
+expected C2: 65a9edaed295761a970dfe5142506a095061a9a2
+dirty: 0 entries
+== tmpdir ==
+TMPDIR=/home/cc/chk002-utf8-r2-tmp fstype(stat -f): ext2/ext3 fstype(findmnt): ext4
+/tmp fstype: tmpfs (tmpfs — NOT used)
+== install: pnpm install --frozen-lockfile ==
+ WARN  Unsupported engine: wanted: {"node":">=24"} (current: {"node":"v22.23.2","pnpm":"10.15.1"})
+Scope: all 12 workspace projects
+Lockfile is up to date, resolution step is skipped
+Progress: resolved 1, reused 0, downloaded 0, added 0
+Packages: +243
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+
+   ╭──────────────────────────────────────────────╮
+   │                                              │
+   │     Update available! 10.15.1 → 12.9.1.      │
+   │     Changelog: https://pnpm.io/v/12.9.1      │
+   │   To update, run: corepack use pnpm@12.9.1   │
+   │                                              │
+   ╰──────────────────────────────────────────────╯
+
+Progress: resolved 243, reused 243, downloaded 0, added 243, done
+
+devDependencies:
++ @types/node 26.6.2
++ typescript 5.9.3
++ vitest 5.0.1
+
+╭ Warning ─────────────────────────────────────────────────────────────────────╮
+│                                                                              │
+│   Ignored build scripts: @alicloud/openapi-core.                             │
+│   Run "pnpm approve-builds" to pick which dependencies should be allowed     │
+│   to run scripts.                                                            │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+Done in 1.4s using pnpm v10.15.1
+INSTALL_EXIT=0
+== run: node-agent checkpoint-capture (real-Linux codec fidelity + R1 capture-scope + R2 scope-bound/root fixtures + CHK002-UTF8 incl. R2 dir boundaries) ==
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90m/home/cc/runx-chk002-utf8[39m
+
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/checkpoint-capture.test.ts [2m([22m[2m38 tests[22m[2m)[22m[33m 302[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m38 passed[39m[22m[90m (38)[39m
+[2m   Start at [22m 05:04:23
+[2m   Duration [22m 1.27s[2m (transform 47%, tests 31%, import 22%, worker 1%)[22m
+
+
+VITEST_EXIT=0
+== postrun ==
+chk002 mounts in /proc/mounts after run: 0
+post-run cleanup: /home/cc/runx-chk002-utf8 removed=yes; /home/cc/chk002-utf8-r2-tmp removed=yes
