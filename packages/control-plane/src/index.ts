@@ -93,3 +93,30 @@ export type {
 
 export { createControlPlane } from "./server.ts";
 export type { ControlPlane, ControlPlaneDeps } from "./server.ts";
+
+// T-010 (#178) reuse stack composition — the single composition/wiring owner
+// of the v0.5 shared-reuse subsystems (additive convergence-lane exports).
+export {
+  composeReuseStack,
+  REUSE_COMPOSITION_CONFIG_VERSION,
+  ReuseCompositionBackendSchema,
+  ReuseCompositionConfigSchema,
+} from "./reuse-composition.ts";
+export type {
+  ComposedNpmAdapter,
+  ComposedOciSeamAdapter,
+  ComposedOciSeamConfig,
+  ComposedOciSeamPorts,
+  ComposedPypiAdapter,
+  ComposedPolicy,
+  ComposedSharedAdmissionResult,
+  ComposedTelemetry,
+  ReuseCompositionBackend,
+  ReuseCompositionConfig,
+  ReuseCompositionConfigInput,
+  ReuseCompositionDeps,
+  ReuseCompositionStack,
+  ReuseCompositionStartup,
+  ReuseCompositionSubsystem,
+  ReuseCompositionSubsystemReport,
+} from "./reuse-composition.ts";
