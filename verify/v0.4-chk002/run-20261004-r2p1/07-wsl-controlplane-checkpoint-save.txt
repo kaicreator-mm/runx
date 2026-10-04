@@ -1,0 +1,35 @@
+== exact command (dispatch v0.4-CHK002-R2-P1, TEST_MATRIX real_environment; commit C'') ==
+cd /home/cc/runx-chk002-r2p1 (detached checkout of aa8653c8117394ec9ecce800cf3365ecce4f6c8a = C'', fetched from /mnt/c/xDev/kAiCreator/runx/main/.git — the common gitdir of the chk002-r2-repair worktree, whose .git pointer is a Windows path unreadable in WSL — ref task/v0.4-CHK002-r2-p1-repair, local fetch, no GitHub fetch in WSL)
+env: RUNX_CHK002_REAL_LINUX=1 RUNX_CHK002_FS_STORAGE=1 RUNX_CHK002_EXT4=1 RUNX_CHK002_WSL_ROOT=1 TMPDIR=/home/cc/chk002-real-tmp-r2p1 timeout 540 /usr/bin/node ./node_modules/vitest/vitest.mjs run <project> <file>
+== identity ==
+0
+root
+v24.21.0
+10.15.1
+git version 2.53.0
+== host ==
+Linux Nilar 6.18.40.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Fri Jul 31 22:12:15 UTC 2026 x86_64 GNU/Linux
+PRETTY_NAME="Ubuntu 26.04.1 LTS"
+== checkout ==
+HEAD: aa8653c8117394ec9ecce800cf3365ecce4f6c8a
+dirty: 0 entries
+== tmpdir ==
+TMPDIR=/home/cc/chk002-real-tmp-r2p1 fstype(stat -f): ext2/ext3 fstype(findmnt): ext4
+/tmp fstype: tmpfs (tmpfs — NOT used)
+== run 2/3: control-plane checkpoint-save (SQLite Tx1/Tx2/F2 + R2 compensation/observe on real Linux) ==
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90m/home/cc/runx-chk002-r2p1[39m
+
+(node:1205) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/checkpoint-save.test.ts [2m([22m[2m30 tests[22m[2m)[22m[33m 1105[2mms[22m[39m
+   [32m✓[39m CHK002-R2 observe/claim idempotency alignment (P2-04) [2m(1)[22m
+     [33m[2m✓[22m[39m a request key older than the 100-entry history window resolves identically in observe and claim (no second capture)[33m 485[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m30 passed[39m[22m[90m (30)[39m
+[2m   Start at [22m 21:37:03
+[2m   Duration [22m 2.43s[2m (tests 52%, transform 30%, import 18%)[22m
+
+
+VITEST_EXIT_2=0

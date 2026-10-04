@@ -1,0 +1,165 @@
+# BOUND — see banner in EXECUTION_CONTRACT.md; draft wording below is superseded.
+# DRAFT — exact ENV003 symbols/base and Q1 must be bound before execution.
+schema: ai-dev/test-matrix-v4
+task_id: CHK002
+analysis_base: 31cdf272737c604a31ca62eb5549483b4a41cae2
+executable_base: 'b95c830e29323ba694485b10533413d23b142483'
+
+oracles:
+  - id: CHK002-P1
+    layer: real_linux_codec
+    test: nested dirs, text/binary files, executable mode, relative/absolute/dangling symlink representations
+    asserts: [byte_exact_files, ordinary_modes_preserved, symlink_text_opaque, no_dereference]
+  - id: CHK002-P2
+    layer: real_linux_codec
+    test: identical trees captured twice
+    asserts: [canonical_manifest_equal, manifest_hash_equal, canonical_entry_order]
+  - id: CHK002-N1
+    layer: real_linux_codec
+    test: FIFO/socket/device entry
+    asserts: [UNSUPPORTED_ENTRY, whole_capture_failed, no_durable_publication, sanitized_relative_evidence]
+  - id: CHK002-N2
+    layer: real_linux_codec
+    test: outside-root sentinel and foreign mount
+    asserts: [outside_sentinel_unchanged, outside_not_captured, foreign_mount_not_traversed]
+  - id: CHK002-N3
+    layer: codec
+    test: entry/file/total quota overflow
+    asserts: [whole_capture_failed, no_truncated_manifest, no_publication]
+  - id: CHK002-P3
+    layer: publication
+    test: publish C1 then C2
+    asserts: [C2_revision_gt_C1, descriptor_and_current_atomic, allocation_unchanged]
+  - id: CHK002-N4
+    layer: publication
+    test: overlapping Save request while Save op active
+    asserts: [second_rejected, single_active_op, capture_dispatch_count_1]
+  - id: CHK002-N5
+    layer: publication
+    test: Save while Environment execution is RUNNING
+    asserts: [rejected_before_capture, storage_put_count_0, current_unchanged]
+  - id: CHK002-N6
+    layer: publication
+    test: generation/state fence becomes stale before Tx2
+    asserts: [tx2_zero_rows, checkpoint_insert_0, current_unchanged, uploaded_bytes_orphan_only]
+  - id: CHK002-F1
+    layer: storage_publication
+    test: upload/readback failure after C1 exists
+    asserts: [C1_current, allocation_unchanged, release_calls_0, tx2_not_committed]
+  - id: CHK002-F2
+    layer: restart
+    test: process killed after verified upload but before Tx2, then reopen durable SQLite
+    asserts: [C1_current, uploaded_object_non_authoritative_orphan, no_implicit_publish, no_power_loss_claim]
+  - id: CHK002-F3
+    layer: idempotency
+    test: response lost after terminal result; same request key+input retried
+    asserts: [same_op_observed, same_result_observed, recapture_count_0, second_revision_not_reserved]
+  - id: CHK002-F4
+    layer: publication
+    test: late C1 completion arrives after newer current C2
+    asserts: [late_completion_rejected, current_stays_C2, revision_not_regressed]
+
+direct_construction_oracles:
+  - id: CHK002-DC-K1-object-only
+    construct: object refs exist but Tx2 authorization absent
+    expect: no checkpoint insert/current mutation
+  - id: CHK002-DC-K1-backing
+    construct: DurableCheckpointBacking with put/readback false or hash/size mismatch
+    expect: publication denied before Store pointer mutation
+  - id: CHK002-DC-K1-authorization
+    construct: forged/mutated CheckpointPublicationAuthorization
+    expect: Store/Save boundary rejects before transaction mutation
+  - id: CHK002-DC-K2-equal
+    construct: descriptor revision equals current revision
+    expect: monotonic publication denied
+  - id: CHK002-DC-K2-lower
+    construct: descriptor revision below current revision
+    expect: publication denied
+  - id: CHK002-DC-K2-late
+    construct: valid old completion after newer current/state version
+    expect: Tx2 CAS zero mutation
+  - id: CHK002-DC-K3-release-capability
+    construct: Save service/node dependency object containing release/terminate/provider effect hook
+    expect: strict constructor rejects unsupported effect capability; release spy remains 0
+  - id: CHK002-DC-K4-fifo
+    construct: raw FIFO member in capture tree/fixture
+    expect: whole capture UNSUPPORTED_ENTRY
+  - id: CHK002-DC-K4-socket
+    construct: raw socket member
+    expect: whole capture UNSUPPORTED_ENTRY
+  - id: CHK002-DC-K4-device
+    construct: character/block device member
+    expect: whole capture UNSUPPORTED_ENTRY
+  - id: CHK002-DC-K4-unknown
+    construct: unsupported member kind passed through exported capture/result constructor
+    expect: rejection; no success proof
+  - id: CHK002-DC-K5-symlink-escape
+    construct: workspace symlink points outside root and has descendants outside
+    expect: link text recorded only; target never opened/read
+  - id: CHK002-DC-K5-foreign-device
+    construct: child mount reports different st_dev
+    expect: subtree excluded and never traversed
+  - id: CHK002-DC-K5-caller-root
+    construct: command/raw input attempts alternate absolute workspace root
+    expect: exported handler schema/constructor rejects; ENV003-bound root remains authority
+  - id: CHK002-DC-K6-object-ref
+    construct: verified immutable object refs without Tx2
+    expect: current unchanged
+  - id: CHK002-DC-K6-put-return
+    construct: backend put succeeds but readback not verified
+    expect: no durable-backing proof and no publication
+  - id: CHK002-DC-K6-signed-url
+    construct: signed URL/object presence only
+    expect: no currentness authority
+  - id: CHK002-DC-MN-restore
+    construct: Save deps include restore/install callback
+    expect: strict boundary rejects
+  - id: CHK002-DC-MN-gc
+    construct: Save deps include delete/GC callback
+    expect: strict boundary rejects
+  - id: CHK002-DC-MN-key
+    construct: caller supplies arbitrary object key/prefix
+    expect: rejected; transport derives tenant/op-scoped key
+  - id: CHK002-DC-MN-public-wire
+    construct: attempt to register RES/API/WIR route from CHK002 module
+    expect: no such exported composition surface in task write set
+
+real_environment:
+  gates:
+    - RUNX_CHK002_REAL_LINUX=1
+    - RUNX_CHK002_FS_STORAGE=1
+  ext4_claim:
+    gate: RUNX_CHK002_EXT4=1
+    probe: stat -f -c %T "$TMPDIR"
+    rule: TMPDIR is describe-owned private ext4; WSL /tmp tmpfs is invalid for ext4 claim
+  privileged_fixture_gate: RUNX_CHK002_WSL_ROOT=1
+  fixture_rules:
+    - each describe owns workspace root, staging/TMPDIR, SQLite file and storage prefix
+    - root-only mount/device fixtures are created/removed by that same describe
+    - no host networking
+    - never restart shared services
+  oss_optional_claim:
+    gate: RUNX_CHK002_OSS=1
+    absent_means: OSS_PRODUCTION_DURABILITY_NOT_CLAIMED
+
+provisional_commands:
+  install: pnpm install --frozen-lockfile
+  contracts_typecheck: pnpm --filter @ecf/contracts typecheck
+  storage_typecheck: '<BIND_AFTER_DRIFT_SCAN>'
+  control_plane_typecheck: pnpm --filter @ecf/control-plane typecheck
+  node_agent_typecheck: '<BIND_AFTER_DRIFT_SCAN>'
+  focused_tests: '<BIND_AFTER_ENV003_MERGE>'
+  full_typecheck: pnpm typecheck
+  full_test: pnpm test
+
+evidence:
+  required:
+    - exact code SHA/tree and bound base SHA/tree
+    - host/distro/kernel/filesystem/TMPDIR/Node/pnpm identities
+    - focused/full commands, exits and counts
+    - root device and foreign-mount device proof for N2
+    - before/after current checkpoint, allocation and owner facts
+    - storage backend identity and readback hash/size evidence
+    - release/provider effect counters = 0
+    - explicit Fs power-loss and OSS production-durability non-claims as applicable
+    - SHA256SUMS over committed evidence bytes

@@ -1,0 +1,37 @@
+tested_sha (C''): aa8653c8117394ec9ecce800cf3365ecce4f6c8a
+tree (C''): e41b9389f6ae3bdeef36282f180c6c54ffd6e41f
+operator: other:zcode-kimi-bld-chk002-r2 (zcode CLI, dispatch v0.4-CHK002-R2-P1, issue #198; base = merged CHK002 @538050b500280f92ce2755c9ba1d374e465d1c56)
+branch: task/v0.4-CHK002-r2-p1-repair (successor branch; merged branch not rewritten)
+run: run-20261004-r2p1
+result: IMPLEMENTATION_READY — five Windows gates PASS on C''; full WSL real tuple PASS on C'' (closes review #197 P1-01/P1-02/P1-03 + P2-04)
+
+== Windows gates host (01-*.txt .. 05-*.txt; exit in matching .exit files) ==
+host: MINGW64_NT-10.0-26200 3.6.10-710e5275.x86_64 (Windows 10.0.26200)
+node: v24.21.0
+pnpm: 10.15.1
+git: 2.55.0.windows.5
+results (run on C'', exact commands and full output in each file, exits captured by redirect, never through a pipe):
+gate1 pnpm install --frozen-lockfile EXIT=0
+gate2 pnpm --filter @ecf/control-plane typecheck EXIT=0
+gate3 pnpm exec vitest run --project @ecf/control-plane EXIT=0 (24 files passed | 1 skipped; 307 tests passed | 32 skipped; includes the 3 new CHK002-R2 Tx1-boundary compensation tests and the P2-04 >100-entry counterexample)
+gate4 pnpm typecheck EXIT=0
+gate5 pnpm test EXIT=0 (104 files passed | 4 skipped; 1464 tests passed | 73 skipped; includes the 2 new host-safe CHK002-R2 scope-bound proof tests; the foreign-device FILE root fixture skips on Windows and runs in the WSL tuple)
+gate-5 note: the known autocrlf EOL rewrite of packages/network/test/__snapshots__/gateway-config.test.ts.snap occurred and was restored after the run (never committed); no flake, zero failures on the final candidate.
+
+== WSL real-tuple host (06/07/08; runner script wsl-run.sh) ==
+host: Linux Nilar 6.18.40.1-microsoft-standard-WSL2 x86_64; Ubuntu 26.04.1 LTS; ext4 root fs; executed as root via "wsl -u root" (authorized tuple host)
+node: v24.21.0 (/usr/local/bin/node); pnpm 10.15.1; git 2.53.0
+checkout: fresh Linux checkout /home/cc/runx-chk002-r2p1, fetched from /mnt/c/xDev/kAiCreator/runx/main/.git (the common gitdir of the chk002-r2-repair worktree, whose .git pointer is a Windows path unreadable in WSL) ref task/v0.4-CHK002-r2-p1-repair, detached HEAD at C'' exactly; pnpm install --frozen-lockfile EXIT=0; git status --porcelain clean before the run
+gates: RUNX_CHK002_REAL_LINUX=1 RUNX_CHK002_FS_STORAGE=1 RUNX_CHK002_EXT4=1 RUNX_CHK002_WSL_ROOT=1 TMPDIR=/home/cc/chk002-real-tmp-r2p1 (private ext4 dir; findmnt -T FSTYPE=ext4; WSL /tmp is tmpfs and was NOT used)
+results on C'' (29/29 node-agent = 23 prior + 3 R1 capture-scope + 3 R2; 30/30 control-plane = 26 prior + 4 R2; 9/9 storage):
+  node-agent checkpoint-capture.test.ts: 29/29 passed EXIT=0 (R2 P1-01 scope-bound proof pair host-safe; R2 P1-02 foreign-device FILE fixture is a real tmpfs file bind mount with the st_dev-difference oracle; the prior foreign-directory tmpfs fixture still passes)
+  control-plane checkpoint-save.test.ts: 30/30 passed EXIT=0 (SQLite Tx1/Tx2/F2 + R2 compensation/observe on real Linux)
+  storage checkpoints.test.ts: 9/9 passed EXIT=0 (FsBackend transport on real Linux ext4)
+repair-round notes (both confined to this task's own test file, disclosed):
+  1. Pre-amend candidate 60c3f1d ran the full matrix once: gates PASS, WSL 28/29 with the new R2 foreign-file fixture failing on its own excluded_foreign_paths assertion — the exclusion behaved correctly, but the tmpfs backing directory of the bind-mounted file ("foreign-fs") is also a foreign directory and is legitimately reported by the directory fence. The amendment (aa8653c) changes ONLY that test assertion to the exact deterministic pair ["foreign-file.txt","foreign-fs"]; no source change. All recorded evidence is from the final candidate aa8653c; superseded candidate runs were discarded.
+  2. WSL fetch source: the dispatch-named worktree path /mnt/c/.../chk002-r2-repair cannot be used from WSL (its .git pointer holds a Windows-style path); the fetch uses the same repository's common gitdir /mnt/c/xDev/kAiCreator/runx/main/.git, which contains C'' by construction (local fetch, no GitHub fetch in WSL).
+postrun cleanliness: mount table has no chk002/r2p1 mounts after the run, no /tmp leftovers, TMPDIR and the WSL checkout were removed after evidence capture.
+
+== non-claims ==
+Fs storage = development durability only; no power-loss durability claim from process-death/reopen evidence.
+OSS_PRODUCTION_DURABILITY=NOT_CLAIMED (RUNX_CHK002_OSS=1 tuple not run; not dispatched).

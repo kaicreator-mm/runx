@@ -260,6 +260,14 @@ suite("CHK003 real Linux tuple", () => {
     }, true);
   });
 
+  it("CHK003-SEC1-STALE-PROOF-SYMLINK-RETARGET-ABSOLUTE refuses an absolute retarget minted-safe then swapped before rename", async () => {
+    await expectStaleProofRefusal(async (h) => {
+      if (h.link === undefined) throw new Error("symlink fixture missing");
+      await rm(h.link);
+      await symlink("/etc/hostname", h.link);
+    }, true);
+  });
+
   it("CHK003-DC-K2-STALE-PROOF-KIND refuses file replacement with a directory before rename", async () => {
     await expectStaleProofRefusal(async (h) => {
       await rm(h.tool);

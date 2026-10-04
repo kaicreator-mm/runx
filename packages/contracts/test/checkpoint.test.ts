@@ -104,7 +104,7 @@ function makeEnvironment(overrides: Partial<Environment> = {}): Environment {
     revision_id: "runtime-r5",
     workspace_contract: { root: WORKSPACE_ROOT, contract_version: WORKSPACE_CONTRACT_VERSION },
     compute: { cpu: 2, memory_gib: 4, max_seconds: 3600 },
-    state: "READY",
+    state: "SAVING",
     generation: 1,
     state_version: 3,
     current_owner_id: "owner-1",
@@ -255,6 +255,32 @@ describe("CHK001 Positive", () => {
 
 // Negative group.
 describe("CHK001 Negative", () => {
+  // CHK002 Q1 binding (CONTROLLER_ADJUDICATION 5968866987): publication is
+  // authorized only from SAVING with a SAVE operation; every other state denies.
+  it("[negative:ready-not-saving] a READY environment denies Save publication with environment_not_saving", () => {
+    expect(publication(makeDurableBacking(), ATTEMPT, makeEnvironment({ state: "READY" }))).toMatchObject({ allowed: false, code: "environment_not_saving" });
+  });
+
+  it("[negative:other-transitional-states] CREATING/RELEASING/RESUMING/DELETING deny Save publication", () => {
+    for (const state of ["CREATING", "RELEASING", "RESUMING", "DELETING"] as const) {
+      expect(publication(makeDurableBacking(), ATTEMPT, makeEnvironment({ state }))).toMatchObject({ allowed: false, code: "environment_not_saving" });
+    }
+  });
+
+  it("[negative:saving-non-save-op] SAVING with a non-SAVE active operation denies publication", () => {
+    const operation = makeSaveOperation();
+    expect(publication(makeDurableBacking(), ATTEMPT, makeEnvironment(), makeDescriptor())).toMatchObject({ allowed: true });
+    const nonSave = { ...operation, kind: "EXECUTE" as const };
+    expect(decideCheckpointPublication({
+      attempt: ATTEMPT,
+      descriptor: makeDescriptor(),
+      environment: makeEnvironment(),
+      owner: makeOwner(),
+      operation: nonSave,
+      idle: IDLE,
+      backing: makeDurableBacking(),
+    })).toMatchObject({ allowed: false, code: "operation_not_save" });
+  });
   it("[negative:special-entry] unsupported special kind rejects the whole manifest", () => {
     const result = validateWorkspaceManifest({ contract_version: WORKSPACE_CONTRACT_VERSION, root: WORKSPACE_ROOT, entries: [{ kind: "fifo", path: "pipe" }] });
     expect(result).toMatchObject({ ok: false, code: "unsupported_entry_kind" });

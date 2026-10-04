@@ -1,0 +1,39 @@
+tested_sha (C): 10454916c0c01a893cceabba93aef53ce7edae3b
+tree (C): 0565ef1e6417ed1d50b3268a9d6859acf1552716
+operator: other:local-builder-01 (zcode CLI, dispatch v0.4-CHK002-B1, pack v0.4-CHK002-b95c830e-E1)
+base: b95c830e29323ba694485b10533413d23b142483 (ENV003 merge); branch start 1bfe19131f82c658f8685bcbf0e4b02439c2e962
+run: run-20261004-b1r1
+result: BLOCKER_REPORTED (TASK_PACK_DEFECT class; see 08-blocker.md and #124) — real-tuple symlink authority conflict; all five Windows gates PASS on C
+
+== Windows gates host (gate1-*.txt .. gate5-*.txt; exit in matching .exit files) ==
+host: MINGW64_NT-10.0-26200 3.6.10-710e5275.x86_64 (Windows 10.0.26200)
+node: v24.21.0
+pnpm: 10.15.1
+git: 2.55.0.windows.5
+results (run on C, exact commands and full output in each file, exits captured by redirect, never through a pipe):
+gate1 pnpm install --frozen-lockfile EXIT=0
+gate2 pnpm --filter @ecf/control-plane typecheck EXIT=0
+gate3 pnpm exec vitest run --project @ecf/control-plane EXIT=0 (24 files passed | 1 skipped; 303 tests passed | 32 skipped)
+gate4 pnpm typecheck EXIT=0
+gate5 pnpm test EXIT=0 (104 files passed | 4 skipped; 1454 tests passed | 72 skipped)
+gate-5 note: one earlier pre-gate iteration hit the known-flaky assignment-redelivery.regression timing test (node-agent); an isolated rerun passed 2/2 and the recorded final gate5 run completed with zero failures. No other flake occurred.
+
+== WSL real-tuple host (06-wsl-realtuple.txt, 07-postrun-cleanliness.txt) ==
+host: Linux Nilar 6.18.40.1-microsoft-standard-WSL2 x86_64; Ubuntu 26.04.1 LTS; ext4 root fs; executed as root via "wsl -u root" (authorized tuple host)
+node: v24.21.0 (/usr/local/bin/node); pnpm 10.15.1; git 2.53.0
+checkout: fresh Linux clone /home/cc/runx-chk002-b1 from /mnt/c/Dev/xCode/runx ref chk002-b1-c (local ref created at C; no GitHub fetch in WSL), detached HEAD at C exactly; pnpm install --frozen-lockfile EXIT=0; git status --porcelain clean before the run
+gates: RUNX_CHK002_REAL_LINUX=1 RUNX_CHK002_FS_STORAGE=1 RUNX_CHK002_EXT4=1 RUNX_CHK002_WSL_ROOT=1 TMPDIR=/home/cc/chk002-real-tmp-b1 (private ext4 dir; findmnt -T FSTYPE=ext4; WSL /tmp is tmpfs and was NOT used)
+results on C:
+  control-plane checkpoint-save.test.ts: 26/26 passed EXIT=0 (SQLite Tx1/Tx2/F2 on real Linux)
+  storage checkpoints.test.ts: 9/9 passed EXIT=0 (FsBackend transport on real Linux ext4)
+  node-agent checkpoint-capture.test.ts: 19 passed / 4 failed EXIT=1
+    - 3 failures = the reported authority conflict (CHK003 validateSymlinkTarget install-safety rejects absolute/escaping symlink targets that frozen authority requires CHK002 to represent opaquely; empirical diagnosis in 07-postrun-cleanliness.txt: "unsafe symlink target" / "symlink target escapes workspace")
+    - 1 failure = test fixture defect in this task's own test file (bind-mount fixture shares st_dev with the root fs, so it is not a foreign device; fix is a tmpfs mount, applied in the repair round after adjudication)
+no host networking; no shared service contacted or restarted; fixtures describe-owned; postrun cleanliness recorded in 07-postrun-cleanliness.txt (no leftover mounts, no /tmp leftovers, TMPDIR and clone removed)
+
+== non-claims ==
+Fs storage = development durability only; no power-loss durability claim from process-death/reopen evidence.
+OSS_PRODUCTION_DURABILITY=NOT_CLAIMED (RUNX_CHK002_OSS=1 tuple not run; not dispatched).
+
+== local helper note ==
+a temporary local ref chk002-b1-c -> C was created in the Windows main checkout C:/Dev/xCode/runx solely so the WSL clone could fetch commit C without network; it will be removed when the task completes.
