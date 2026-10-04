@@ -335,24 +335,40 @@ describe("T-005 OCI / BuildKit delegation seam", () => {
     expect(resolution.attribution.artifact_body_bytes).toBe(BODY.length);
   });
 
-  it("T005-VERIFY-01: shared or origin body digest mismatch => rejected before admission/serve with a bounded reason; no quarantine bypass", async () => {
-    // Shared hit whose bytes do not hash to the requested digest.
+  it("T005-VERIFY-01: mismatch with no authorized origin fallback => terminal integrity reject before admission/serve; bounded reason; no quarantine bypass", async () => {
+    // Shared hit whose bytes do not hash to the requested digest; Network denies
+    // the origin => terminal reject, and the origin port is never called.
     const badBytes = new RecordingPorts();
     badBytes.sharedResult = sharedHit(OTHER_BODY);
-    const rejected = await resolveOciReuse(seamRequest(), baseConfig(), badBytes, NETWORK_OK);
+    const rejected = await resolveOciReuse(seamRequest(), baseConfig(), badBytes, NETWORK_DENIED);
     expect(rejected.decision).toMatchObject({ verdict: "reject", path: "failure", reason_code: "integrity_mismatch" });
     expect(rejected.serve).toBeNull();
     expect(badBytes.originCalls).toBe(0);
     expect(rejected.attribution.event).toBe("reuse.integrity_reject");
+    expect(rejected.prior_events).toBeUndefined();
+
+    // Same terminal behavior when Network permits but policy did not authorize fallback.
+    const unauthorized = new RecordingPorts();
+    unauthorized.sharedResult = sharedHit(OTHER_BODY);
+    const rejectedPolicy = await resolveOciReuse(
+      seamRequest(),
+      baseConfig({ originFallbackAuthorized: false }),
+      unauthorized,
+      NETWORK_OK,
+    );
+    expect(rejectedPolicy.decision).toMatchObject({ verdict: "reject", path: "failure", reason_code: "integrity_mismatch" });
+    expect(rejectedPolicy.serve).toBeNull();
+    expect(unauthorized.originCalls).toBe(0);
 
     // Shared hit whose admission proof binds a different identity fingerprint.
     const badProof = new RecordingPorts();
     badProof.sharedResult = sharedHit(BODY, "f".repeat(64));
-    const rejectedProof = await resolveOciReuse(seamRequest(), baseConfig(), badProof, NETWORK_OK);
+    const rejectedProof = await resolveOciReuse(seamRequest(), baseConfig(), badProof, NETWORK_DENIED);
     expect(rejectedProof.decision).toMatchObject({ verdict: "reject", reason_code: "integrity_mismatch" });
     expect(rejectedProof.serve).toBeNull();
 
-    // Origin fallback body mismatch is equally rejected before serve.
+    // Origin fallback body mismatch is equally rejected before serve: bad bytes
+    // are never served from any source.
     const badOrigin = new RecordingPorts();
     badOrigin.sharedResult = { status: "miss" };
     badOrigin.originResult = { status: "fetched", bytes: OTHER_BODY };
@@ -360,6 +376,65 @@ describe("T-005 OCI / BuildKit delegation seam", () => {
     expect(rejectedOrigin.decision).toMatchObject({ verdict: "reject", path: "failure", reason_code: "integrity_mismatch" });
     expect(rejectedOrigin.serve).toBeNull();
     expect(rejectedOrigin.attribution.event).toBe("reuse.integrity_reject");
+  });
+
+  it("T005-VERIFY-02: shared mismatch + origin permitted => integrity_reject telemetry first, then verified origin bytes served; origin not permitted stays terminal", async () => {
+    // Corrupt shared object with policy- and Network-authorized origin fallback:
+    // the reject/quarantine record is emitted, the origin is fetched, and ONLY
+    // digest-verified origin bytes are served (L2 §8.1/§8.2, §11.3 step 4).
+    const rescuedPorts = new RecordingPorts();
+    rescuedPorts.sharedResult = sharedHit(OTHER_BODY);
+    rescuedPorts.originResult = { status: "fetched", bytes: BODY };
+    const rescued = await resolveOciReuse(seamRequest(), baseConfig(), rescuedPorts, NETWORK_OK);
+
+    expect(rescuedPorts.sharedCalls).toBe(1);
+    expect(rescuedPorts.originCalls).toBe(1);
+    // integrity_reject telemetry precedes the origin outcome...
+    expect(rescued.prior_events).toHaveLength(1);
+    expect(rescued.prior_events?.[0]?.event).toBe("reuse.integrity_reject");
+    expect(rescued.prior_events?.[0]?.verdict).toBe("reject");
+    expect(rescued.prior_events?.[0]?.reason_code).toBe("integrity_mismatch");
+    expect(rescued.prior_events?.[0]?.identity_fingerprint).toBe(EXPECTED_FP);
+    // ...the final attribution records the verified origin serve...
+    expect(rescued.attribution.event).toBe("reuse.origin_fetch");
+    expect(rescued.attribution.artifact_body_bytes).toBe(BODY.length);
+    expect(rescued.attribution.shared_bytes_served).toBe(0);
+    expect(rescued.decision).toMatchObject({
+      verdict: "bypass",
+      path: "origin",
+      reason_code: "shared_object_unavailable",
+    });
+    // ...and only digest-verified origin bytes are handed to materialization.
+    expect(rescued.serve).toEqual({
+      via: "native_materialization",
+      source: "origin",
+      verified_body_digest: DIGEST,
+      verified_body_bytes: BODY.length,
+    });
+
+    // Authorized fallback whose origin fetch is denied: truthful bounded
+    // failure, with the integrity_reject still recorded first.
+    const deniedOrigin = new RecordingPorts();
+    deniedOrigin.sharedResult = sharedHit(OTHER_BODY);
+    deniedOrigin.originResult = { status: "denied" };
+    const failed = await resolveOciReuse(seamRequest(), baseConfig(), deniedOrigin, NETWORK_OK);
+    expect(failed.decision).toMatchObject({ verdict: "failure", path: "failure", reason_code: "origin_denied" });
+    expect(failed.serve).toBeNull();
+    expect(failed.prior_events?.[0]?.event).toBe("reuse.integrity_reject");
+
+    // Variant: origin NOT permitted (policy) => the mismatch stays terminal.
+    const terminalPorts = new RecordingPorts();
+    terminalPorts.sharedResult = sharedHit(OTHER_BODY);
+    const stopped = await resolveOciReuse(
+      seamRequest(),
+      baseConfig({ originFallbackAuthorized: false }),
+      terminalPorts,
+      NETWORK_OK,
+    );
+    expect(stopped.decision).toMatchObject({ verdict: "reject", reason_code: "integrity_mismatch" });
+    expect(stopped.serve).toBeNull();
+    expect(terminalPorts.originCalls).toBe(0);
+    expect(stopped.prior_events).toBeUndefined();
   });
 
   it("T005-FALLBACK-01: shared outage falls back ONLY to the authorized origin when Network permits; denied/unauthorized => truthful failure", async () => {
@@ -620,6 +695,65 @@ describe("T-005 OCI / BuildKit delegation seam", () => {
     // No credential-shaped key anywhere in the full resolution payload.
     expect(credentialKeyProblem(shared)).toBeNull();
     expect(credentialKeyProblem(origin)).toBeNull();
+  });
+
+  it("T005-REPAIR-01 (review findings 2-6): native-first for hostless refs, raw digest validation, bounded attribution ids, authority-backed destination class", async () => {
+    // Finding 2: an unscoped/hostless digest-pinned image probes native FIRST —
+    // a same-worker hit serves native even with no safe shared scope.
+    const hostlessHit = new RecordingPorts();
+    hostlessHit.nativeResult = { hit: true, size_bytes: BODY.length };
+    const nativeUnscoped = await resolveOciReuse(
+      seamRequest({ image: "ubuntu" }),
+      baseConfig(),
+      hostlessHit,
+      NETWORK_DENIED,
+    );
+    expect(hostlessHit.nativeCalls).toBe(1);
+    expect(nativeUnscoped.decision).toMatchObject({ verdict: "native_hit", path: "native", reason_code: "native_hit" });
+    expect(nativeUnscoped.serve).toEqual({ via: "existing_native" });
+    expect(nativeUnscoped.identity).toBeNull(); // no shared scope => no identity claim
+    expect(nativeUnscoped.identity_fingerprint).toBeNull();
+
+    // Same hostless ref with a native miss: origin flow when authorized.
+    const hostlessMiss = new RecordingPorts();
+    const missUnscoped = await resolveOciReuse(seamRequest({ image: "ubuntu" }), baseConfig(), hostlessMiss, NETWORK_OK);
+    expect(missUnscoped.decision).toMatchObject({ verdict: "origin_only", path: "origin", reason_code: "no_safe_shared_source" });
+    expect(missUnscoped.serve).toEqual({ via: "origin_flow" });
+
+    // Finding 6: with no configured origin authority the destination category
+    // asserts nothing — it stays null instead of an unbacked tenant class.
+    const unbacked = new RecordingPorts();
+    const flowed = await resolveOciReuse(seamRequest(), baseConfig({ originAuthority: null }), unbacked, NETWORK_OK);
+    expect(flowed.serve).toEqual({ via: "origin_flow" });
+    expect(flowed.attribution.network_destination_category).toBeNull();
+
+    // Finding 4: a whitespace-padded digest is NOT silently trimmed/repaired.
+    const padded = new RecordingPorts();
+    const paddedOutcome = await resolveOciReuse(
+      seamRequest({ digest: ` ${DIGEST} ` }),
+      baseConfig(),
+      padded,
+      NETWORK_OK,
+    );
+    expect(paddedOutcome.decision).toMatchObject({ verdict: "reject", path: "failure", reason_code: "unsafe_source" });
+    expect(paddedOutcome.serve).toBeNull();
+    expect(padded.nativeCalls).toBe(0);
+    expect(padded.sharedCalls).toBe(0);
+
+    // Finding 5: an oversized attribution id is a bounded validation rejection,
+    // never an unbounded internal throw from envelope construction.
+    await expect(
+      resolveOciReuse(
+        {
+          image: IMAGE,
+          digest: DIGEST,
+          attribution: { operation_id: OPERATION_ID, workload_id: "w".repeat(129), tenant_id: TENANT },
+        },
+        baseConfig(),
+        new RecordingPorts(),
+        NETWORK_OK,
+      ),
+    ).rejects.toMatchObject({ name: "EcfError", code: "validation" });
   });
 
   it("bounds every decision in the closed T-001 verdict/reason map", async () => {

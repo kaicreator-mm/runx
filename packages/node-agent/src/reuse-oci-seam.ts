@@ -16,6 +16,10 @@
  *        -> fallback                     ONLY the authorized origin, only when the
  *                                        Network input permits; otherwise truthful
  *                                        bounded failure (fail closed)
+ *                                        A shared hit that fails integrity verification is rejected first
+ *                                        (integrity_reject telemetry), then the origin fallback proceeds only
+ *                                        under that same authorization (L2 8.1/8.2, 11.3 step 4); the corrupt
+ *                                        shared object itself is never served.
  *
  * Everything remote is an injected port (SharedObjectLookupPort / OriginFetchPort
  * / NativeStoreProbePort) defined HERE and wired later by T-010. The seam imports
@@ -158,6 +162,13 @@ export interface OciReuseResolution {
   serve: OciReuseServe | null;
   /** T-001 telemetry envelope (validated at construction; no credentials). */
   attribution: ReuseTelemetryEventEnvelope;
+  /**
+   * Bounded telemetry events recorded BEFORE the final attribution, in emission
+   * order — e.g. the integrity_reject for a corrupt shared object that was
+   * rejected ahead of an authorized origin fallback (L2 §8.1/§8.2). Absent when
+   * no intermediate event occurred.
+   */
+  prior_events?: ReuseTelemetryEventEnvelope[];
 }
 
 // ---------------------------------------------------------------------------
@@ -341,8 +352,27 @@ export async function resolveOciReuse(
   ) {
     throw new EcfError("validation", "resolveOciReuse requires a bounded operation_id for attribution");
   }
+  // Every attribution id must satisfy the T-001 IdSchema bound (1..128) up
+  // front, so an oversized or mistyped id gets the bounded validation rejection
+  // here instead of an unbounded internal throw from envelope construction
+  // later (fail closed; nothing is silently repaired).
+  const attributionIdOutOfBounds = (value: unknown): boolean =>
+    value != null && (typeof value !== "string" || value.length === 0 || value.length > 128);
+  if (
+    attributionIdOutOfBounds(attribution.workload_id) ||
+    attributionIdOutOfBounds(attribution.tenant_id) ||
+    attributionIdOutOfBounds(attribution.node_id) ||
+    attributionIdOutOfBounds(attribution.agent_incarnation_id)
+  ) {
+    throw new EcfError(
+      "validation",
+      "resolveOciReuse attribution ids must satisfy the T-001 id bound (1..128) or be null",
+    );
+  }
   const image = typeof request.image === "string" ? request.image : "";
-  const digest = typeof request.digest === "string" ? request.digest.trim() : "";
+  // No silent repair: the digest is validated exactly as received. A padded or
+  // otherwise malformed digest is a bounded rejection, never a trimmed key.
+  const digest = typeof request.digest === "string" ? request.digest : "";
   const objectKind = request.object_kind === "oci_blob" ? ("oci_blob" as const) : ("oci_manifest" as const);
 
   // --- disabled: v0.4-equivalent no-op passthrough; no reuse port is touched ---
@@ -394,8 +424,15 @@ export async function resolveOciReuse(
   }
 
   const originAllowed = networkInput.origin_fetch_permitted === true && config.originFallbackAuthorized === true;
+  // The destination category is derived ONLY from a configured origin authority;
+  // without one there is no authorization class to assert, so it stays null
+  // rather than asserting an unbacked tenant_private_origin.
   const originDestination: ReuseNetworkDestinationCategory | null =
-    config.originAuthority?.authorization_class === "public" ? "public_origin" : "tenant_private_origin";
+    config.originAuthority != null
+      ? config.originAuthority.authorization_class === "public"
+        ? "public_origin"
+        : "tenant_private_origin"
+      : null;
 
   // --- mutable / unresolved reference (§8.2): NO shared immutable lookup, ever ---
   if (digest === "") {
@@ -475,7 +512,7 @@ export async function resolveOciReuse(
     fallbackDecision: ReuseDecision,
     serve: OciReuseServe | null,
   ): OciReuseResolution => ({
-    ref: serve === null ? ref : ref,
+    ref,
     decision: fallbackDecision,
     identity: null,
     identity_fingerprint: null,
@@ -509,47 +546,31 @@ export async function resolveOciReuse(
     if (image.slice(0, slash) !== host) return "image registry host does not match the configured source authority";
     return null;
   })();
-  if (authorityProblem !== null || authority === null) {
-    if (originAllowed) {
-      return noSafeSharedSource(
-        "reuse.origin_decision",
-        decisionOf("origin_only", "origin", "no_safe_shared_source"),
-        { via: "origin_flow" },
-      );
-    }
-    return noSafeSharedSource("reuse.auth_reject", decisionOf("failure", "failure", "origin_denied"), null);
-  }
 
-  const scope = authority.authorization_class === "public" ? ("shared_public" as const) : ("tenant_private" as const);
-  const tenantId = scope === "tenant_private" ? attribution.tenant_id ?? config.tenantId ?? null : null;
-  const validated = validateReusableArtifactIdentity({
-    contract_version: RESOURCE_REUSE_CONTRACT_VERSION,
-    ecosystem: "oci",
-    object_kind: objectKind,
-    source_authority: authority,
-    protocol_identity: objectKind === "oci_manifest" ? { object_kind: "oci_manifest", digest } : { object_kind: "oci_blob", digest },
-    integrity: { algorithm: "sha256", value: digest.slice(SHA256_PREFIX.length), evidence_kind: "digest" },
-    sharing_scope: scope,
-    tenant_id: tenantId,
-  });
-  if (!validated.ok) {
-    // Misconfigured authority/scope: fail closed, never look up with a rejected identity.
-    if (validated.code === "unsafe_source_authority") {
-      return noSafeSharedSource("reuse.policy_reject", decisionOf("reject", "failure", "unsafe_source"), null);
-    }
-    if (originAllowed) {
-      return noSafeSharedSource(
-        "reuse.origin_decision",
-        decisionOf("origin_only", "origin", "no_safe_shared_source"),
-        { via: "origin_flow" },
-      );
-    }
-    return noSafeSharedSource("reuse.auth_reject", decisionOf("failure", "failure", "origin_denied"), null);
-  }
-  const identity = validated.identity;
-  const fingerprint = validated.fingerprint;
+  // Established once, best effort: the native path reports the identity when one
+  // is establishable; the shared path requires it.
+  const identityAttempt = (() => {
+    if (authorityProblem !== null || authority === null) return null;
+    const scope = authority.authorization_class === "public" ? ("shared_public" as const) : ("tenant_private" as const);
+    const tenantId = scope === "tenant_private" ? attribution.tenant_id ?? config.tenantId ?? null : null;
+    const validated = validateReusableArtifactIdentity({
+      contract_version: RESOURCE_REUSE_CONTRACT_VERSION,
+      ecosystem: "oci",
+      object_kind: objectKind,
+      source_authority: authority,
+      protocol_identity: objectKind === "oci_manifest" ? { object_kind: "oci_manifest", digest } : { object_kind: "oci_blob", digest },
+      integrity: { algorithm: "sha256", value: digest.slice(SHA256_PREFIX.length), evidence_kind: "digest" },
+      sharing_scope: scope,
+      tenant_id: tenantId,
+    });
+    if (!validated.ok) return { ok: false as const, code: validated.code };
+    return { ok: true as const, identity: validated.identity, fingerprint: validated.fingerprint };
+  })();
 
-  // --- native-first (same worker; no mandatory second store, §13.2) ---
+  // --- native-first (§5.1/§8.1): the probe runs BEFORE any shared-scope
+  // disposition, so a digest-pinned reference with a same-worker hit serves
+  // native even when no safe shared source exists (hostless/unscoped image,
+  // missing authority); no mandatory second store (§13.2) ---
   let nativeHit = false;
   let nativeSize: number | null = null;
   try {
@@ -566,19 +587,21 @@ export async function resolveOciReuse(
     nativeHit = false; // a dead native probe degrades to a miss, stays truthful
   }
   if (nativeHit) {
+    const nativeIdentity = identityAttempt?.ok === true ? identityAttempt.identity : null;
+    const nativeFingerprint = identityAttempt?.ok === true ? identityAttempt.fingerprint : null;
     const decision = decisionOf("native_hit", "native", "native_hit");
     return {
       ref,
       decision,
-      identity,
-      identity_fingerprint: fingerprint,
+      identity: nativeIdentity,
+      identity_fingerprint: nativeFingerprint,
       serve: { via: "existing_native" },
       attribution: buildEnvelope({
         event: "reuse.native_observed",
         attribution,
         decision,
-        identity,
-        metadataControlBytes: metadataBytes(identity, decision),
+        identity: nativeIdentity,
+        metadataControlBytes: metadataBytes(nativeIdentity, decision),
         artifactBodyBytes: null,
         sharedBytesServed: 0,
         nativeLocalBytesObserved: nativeSize,
@@ -587,6 +610,35 @@ export async function resolveOciReuse(
       }),
     };
   }
+
+  // --- no safe shared source (authority missing/unscoped/mismatched): origin
+  // flow when authorized, else truthful failure ---
+  if (authorityProblem !== null || authority === null) {
+    if (originAllowed) {
+      return noSafeSharedSource(
+        "reuse.origin_decision",
+        decisionOf("origin_only", "origin", "no_safe_shared_source"),
+        { via: "origin_flow" },
+      );
+    }
+    return noSafeSharedSource("reuse.auth_reject", decisionOf("failure", "failure", "origin_denied"), null);
+  }
+  if (identityAttempt === null || !identityAttempt.ok) {
+    // Misconfigured authority/scope: fail closed, never look up with a rejected identity.
+    if (identityAttempt?.ok === false && identityAttempt.code === "unsafe_source_authority") {
+      return noSafeSharedSource("reuse.policy_reject", decisionOf("reject", "failure", "unsafe_source"), null);
+    }
+    if (originAllowed) {
+      return noSafeSharedSource(
+        "reuse.origin_decision",
+        decisionOf("origin_only", "origin", "no_safe_shared_source"),
+        { via: "origin_flow" },
+      );
+    }
+    return noSafeSharedSource("reuse.auth_reject", decisionOf("failure", "failure", "origin_denied"), null);
+  }
+  const identity = identityAttempt.identity;
+  const fingerprint = identityAttempt.fingerprint;
 
   // --- shared lookup by the exact validated identity ---
   if (typeof config.sharedEndpointId !== "string" || config.sharedEndpointId === "") {
@@ -607,28 +659,42 @@ export async function resolveOciReuse(
     shared = { status: "unavailable", detail: errorDetail(err) };
   }
 
-  const integrityReject = (): OciReuseResolution => {
+  // Bounded reject/quarantine record for a shared object that failed integrity
+  // verification (§8.1). Emitted BEFORE any authorized origin fallback continues.
+  const integrityRejectEnvelope = (): ReuseTelemetryEventEnvelope => {
     const decision = decisionOf("reject", "failure", "integrity_mismatch");
-    return {
-      ref,
+    return buildEnvelope({
+      event: "reuse.integrity_reject",
+      attribution,
       decision,
+      identity,
+      metadataControlBytes: metadataBytes(identity, decision),
+      artifactBodyBytes: null,
+      sharedBytesServed: 0,
+      nativeLocalBytesObserved: null,
+      networkDestinationCategory: null,
+      measurementQuality: "not_measured",
+    });
+  };
+
+  /** Integrity rejections recorded ahead of an authorized origin fallback. */
+  const priorEvents: ReuseTelemetryEventEnvelope[] = [];
+  const withPriorEvents = (resolution: OciReuseResolution): OciReuseResolution =>
+    priorEvents.length === 0 ? resolution : { ...resolution, prior_events: [...priorEvents] };
+
+  const integrityReject = (): OciReuseResolution =>
+    withPriorEvents({
+      ref,
+      decision: decisionOf("reject", "failure", "integrity_mismatch"),
       identity,
       identity_fingerprint: fingerprint,
       serve: null,
-      attribution: buildEnvelope({
-        event: "reuse.integrity_reject",
-        attribution,
-        decision,
-        identity,
-        metadataControlBytes: metadataBytes(identity, decision),
-        artifactBodyBytes: null,
-        sharedBytesServed: 0,
-        nativeLocalBytesObserved: null,
-        networkDestinationCategory: null,
-        measurementQuality: "not_measured",
-      }),
-    };
-  };
+      attribution: integrityRejectEnvelope(),
+    });
+
+  let sharedReason: ReuseReason =
+    shared.status === "miss" ? "shared_object_missing" : "shared_object_unavailable";
+  let fallbackVerdict: ReuseVerdict = shared.status === "miss" ? "shared_lookup_miss" : "bypass";
 
   if (shared.status === "hit") {
     const proof = shared.admission_proof;
@@ -643,41 +709,51 @@ export async function resolveOciReuse(
       problems.push("shared body sha256 does not match the requested digest");
     }
     if (problems.length > 0) {
-      return integrityReject();
-    }
-    // Verified shared serve: digest equality proven on the exact bytes handed to
-    // materialization; no worker-local store write is mandated (T005-NATIVE-02).
-    const decision = decisionOf("shared_lookup_hit", "shared", "shared_object_available");
-    return {
-      ref,
-      decision,
-      identity,
-      identity_fingerprint: fingerprint,
-      serve: {
-        via: "native_materialization",
-        source: "shared",
-        verified_body_digest: digest,
-        verified_body_bytes: shared.bytes.length,
-      },
-      attribution: buildEnvelope({
-        event: "reuse.shared_serve",
-        attribution,
+      if (!originAllowed) {
+        // No authorized fallback: the integrity rejection is terminal (fail closed).
+        return integrityReject();
+      }
+      // §8.1/§8.2/§11.3 step 4: reject/quarantine the corrupt shared object
+      // first (integrity_reject telemetry recorded ahead of the origin outcome),
+      // then continue into the origin fallback ONLY because policy + Network
+      // permit it. The corrupt shared bytes are never served; only digest-
+      // verified origin bytes can be.
+      priorEvents.push(integrityRejectEnvelope());
+      sharedReason = "shared_object_unavailable"; // no verifiable shared object was available
+      fallbackVerdict = "bypass";
+    } else {
+      // Verified shared serve: digest equality proven on the exact bytes handed to
+      // materialization; no worker-local store write is mandated (T005-NATIVE-02).
+      const decision = decisionOf("shared_lookup_hit", "shared", "shared_object_available");
+      return {
+        ref,
         decision,
         identity,
-        metadataControlBytes: metadataBytes(identity, decision),
-        artifactBodyBytes: shared.bytes.length,
-        sharedBytesServed: shared.bytes.length,
-        nativeLocalBytesObserved: null,
-        networkDestinationCategory: "shared_internal",
-        measurementQuality: "exact",
-      }),
-    };
+        identity_fingerprint: fingerprint,
+        serve: {
+          via: "native_materialization",
+          source: "shared",
+          verified_body_digest: digest,
+          verified_body_bytes: shared.bytes.length,
+        },
+        attribution: buildEnvelope({
+          event: "reuse.shared_serve",
+          attribution,
+          decision,
+          identity,
+          metadataControlBytes: metadataBytes(identity, decision),
+          artifactBodyBytes: shared.bytes.length,
+          sharedBytesServed: shared.bytes.length,
+          nativeLocalBytesObserved: null,
+          networkDestinationCategory: "shared_internal",
+          measurementQuality: "exact",
+        }),
+      };
+    }
   }
 
-  // --- miss / outage: the ONLY fallback is the authorized origin under Network permission ---
-  const sharedReason: ReuseReason =
-    shared.status === "miss" ? "shared_object_missing" : "shared_object_unavailable";
-  const fallbackVerdict: ReuseVerdict = shared.status === "miss" ? "shared_lookup_miss" : "bypass";
+  // --- miss / outage (or a rejected corrupt hit): the ONLY fallback is the
+  // authorized origin under Network permission ---
 
   const sharedOutcomeFailure = (reason: ReuseReason, event: ReuseTelemetryEventType): OciReuseResolution => {
     const decision = decisionOf("failure", "failure", reason);
@@ -703,7 +779,7 @@ export async function resolveOciReuse(
   };
 
   if (!originAllowed) {
-    return sharedOutcomeFailure("origin_denied", "reuse.auth_reject");
+    return withPriorEvents(sharedOutcomeFailure("origin_denied", "reuse.auth_reject"));
   }
 
   let origin: OriginFetchOutcome;
@@ -713,17 +789,17 @@ export async function resolveOciReuse(
     origin = { status: "unavailable", detail: errorDetail(err) };
   }
   if (origin.status === "denied") {
-    return sharedOutcomeFailure("origin_denied", "reuse.auth_reject");
+    return withPriorEvents(sharedOutcomeFailure("origin_denied", "reuse.auth_reject"));
   }
   if (origin.status === "unavailable") {
-    return sharedOutcomeFailure("origin_unavailable", "reuse.origin_decision");
+    return withPriorEvents(sharedOutcomeFailure("origin_unavailable", "reuse.origin_decision"));
   }
   if (sha256HexOfBytes(origin.bytes) !== digest.slice(SHA256_PREFIX.length)) {
     return integrityReject();
   }
 
   const decision = decisionOf(fallbackVerdict, "origin", sharedReason);
-  return {
+  return withPriorEvents({
     ref,
     decision,
     identity,
@@ -746,5 +822,5 @@ export async function resolveOciReuse(
       networkDestinationCategory: originDestination,
       measurementQuality: "exact",
     }),
-  };
+  });
 }
