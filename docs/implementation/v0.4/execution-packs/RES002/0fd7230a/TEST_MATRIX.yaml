@@ -1,0 +1,149 @@
+# RES002 test matrix — PREPARATION DRAFT (NOT BOUND).
+# Copies the frozen W2-R1 §RES002 oracles verbatim (P1, P2 real tuple, N1-N5, F1-F3), adds
+# pack-local narrowings (DC direct-construction cases per DISPATCH-PROTOCOL §3c; MN must-not
+# cases). The Controller may narrow, never weaken, at binding. Line anchors are read at
+# analysis_base 690b0ff7 unless marked CHK003-SEC1 (read at 9ec3a2c) or RES001@ (pending).
+schema: ai-dev/test-matrix-v4
+task_id: RES002
+analysis_base: 690b0ff70a84c2ec7667ca4fffec9652292d3c1f
+executable_base: PENDING (RES001@PENDING_MERGE; rebind at Controller bind time on the live integration SHA)
+chk003_sec1_merge: 9ec3a2c (post-base drift for packages/node-agent/src/checkpoint-restore.ts and src/index.ts)
+
+oracles:
+  - id: RES002-P1
+    layer: resume_lifecycle
+    test: RELEASED with C2 -> Resume -> replacement owner (generation N+1) -> C2 restored into the new owner root -> READY -> continue execution observes workspace state A+B
+    symbols:
+      - EnvironmentService.claimOperation(kind="RESUME") @ packages/control-plane/src/environments.ts:412
+      - admitEnvironmentOperation RESUME case @ packages/contracts/src/environment.ts:639-647
+      - resumeTerminalState @ packages/contracts/src/environment.ts:699-705
+      - acquireEnvironment @ packages/control-plane/src/allocation.ts:348
+      - getCheckpoint @ packages/control-plane/src/store/sqlite.ts:3851
+      - createCheckpointRestorer @ packages/node-agent/src/checkpoint-restore.ts:886 (SEC1 surface)
+    fixtures: on-disk SQLite store + Fs-backed storage + fake allocator + in-process node runner pair (CHK002/CHK003 test-wiring precedent)
+    asserts: [state_READY, generation_N_plus_1, new_owner_current, C2_still_current_checkpoint_id, restored_tree_matches_C2_manifest, actual_digest_equals_revision_digest, enforcer_ready, execution_after_resume_sees_A_and_B, acquire_calls_1_new_generation, resume_spy_release_calls_0_on_success]
+  - id: RES002-P2
+    layer: real_replacement_tuple
+    test: real Linux replacement journey — the saving worker and the restoring worker are two disjoint node-agent worker identities per the Q6-adjudicated boundary; checkpoint objects exchanged only through the storage backend; C2 saved on worker A, Resume completes on worker B
+    symbols:
+      - CHK003 restore tuple @ packages/node-agent/test/checkpoint-restore-linux.test.ts (tuple identity precedent)
+      - registerCheckpointRestoreInstallHandler (Q3-A, new) / injected restorer port (Q3-B)
+    gates: [RUNX_RES002_REAL_LINUX=1, RUNX_RES002_REPLACEMENT_TUPLE=1]
+    must_record: [both worker identities, distro(s), kernel(s), filesystem(s), node/pnpm, git_sha, tree_sha, storage_backend, explicit same-kernel non-claim if a second WSL2 distro instance was not used]
+    asserts: [replacement_owner_on_different_worker, C2_restored_from_storage_only_path, READY_on_worker_B, workspace_A_plus_B_present, no_shared_filesystem_path_between_worker_roots]
+    non_claim_rule: absent gates mean REPLACEMENT_TUPLE=NOT_CLAIMED (explicit non-claim, not failure); INT001 owns assembled journey evidence, VAL001 owns validation-stage real tuple
+  - id: RES002-N1
+    layer: admission
+    test: no current checkpoint reference on a RELEASED environment -> NO_VALID_CHECKPOINT typed failure, not READY, restore never invoked
+    symbols:
+      - resume orchestration pre-claim absence check (Q1-A)
+      - admitEnvironmentOperation RESUME case @ packages/contracts/src/environment.ts:643-644
+    asserts: [typed_NO_VALID_CHECKPOINT_result, env_stays_RELEASED, no_op_created, restore_call_count_0, not_READY]
+  - id: RES002-N2
+    layer: invalid_checkpoint
+    test: referenced-but-missing / corrupt / wrong-Environment checkpoint -> distinct CHK003 typed failure class, not READY
+    symbols:
+      - CheckpointRestoreStatus @ packages/node-agent/src/checkpoint-restore.ts:38-46 (SEC1-renumbered; symbol identity)
+      - checkCheckpointRestoreCompatibility @ packages/contracts/src/checkpoint.ts:581-591
+    asserts: [CHECKPOINT_MISSING_or_CORRUPT_or_WRONG_MEMBERSHIP_distinct_from_NO_VALID_CHECKPOINT, env_RELEASED_restored, not_READY, typed_status_persisted_on_op, current_checkpoint_row_untouched]
+  - id: RES002-N3
+    layer: capability
+    test: capability-mismatched agent rejected — an agent whose advertised capability lacks the Environment tuple never receives the resume prepare/restore commands
+    symbols:
+      - requiredCapability @ packages/control-plane/src/environment-agent-registry.ts:532-546
+      - environmentCapabilitySatisfies @ packages/contracts/src/environment-command.ts
+    asserts: [no_command_dispatched_to_incapable_agent, resume_op_unaffected, legacy_agent_receives_nothing_new]
+  - id: RES002-N4
+    layer: superseded_completion
+    test: stale owner / restore-token completion rejected — completion presented under a superseded op token, old owner, or moved pin
+    symbols:
+      - guardEnvironmentFence @ packages/control-plane/src/store/sqlite.ts:2894-2919
+      - handleResult fence admission @ packages/control-plane/src/environment-agent-registry.ts:251-278
+    asserts: [typed_rejection, zero_mutation, evidence_retained, no_current_checkpoint_mutation, no_READY]
+  - id: RES002-N5
+    layer: admission
+    test: Resume while not RELEASED (READY / SAVING / RELEASING / RESUMING / DELETING / DELETED / CREATING) rejected
+    symbols:
+      - admitEnvironmentOperation RESUME case @ packages/contracts/src/environment.ts:639-641
+      - store claim race authority @ packages/control-plane/src/store/sqlite.ts:3090-3113
+    asserts: [typed_denial_before_any_effect, acquire_calls_0, prepare_dispatch_0, restore_dispatch_0]
+  - id: RES002-F1
+    layer: restore_failure_cleanup
+    test: restore failure (CHK003 MISSING/CORRUPT/WRONG_MEMBERSHIP/INCOMPATIBLE/UNSAFE_MEMBER/QUOTA_EXCEEDED/STAGING_INTERRUPTED) or prepare failure after the claim
+    symbols:
+      - resumeTerminalState @ packages/contracts/src/environment.ts:699-705
+      - CHK003 K4 cleanup @ packages/node-agent/src/checkpoint-restore.ts:953-964 (SEC1-renumbered; symbol identity)
+      - releaseEnvironment @ packages/control-plane/src/allocation.ts (per RES001 map :675)
+    asserts: [op_FAILED_with_typed_result, env_RELEASED_restored, new_generation_allocation_released_exactly_once, current_checkpoint_row_and_pointer_intact, old_generation_resources_untouched, release_spy_sees_only_new_allocation, not_READY, staging_absent_after_failure]
+  - id: RES002-F2
+    layer: restart
+    test: CP process killed in each resume phase (post-claim/RESUMING, post-acquire-pre-prepare, post-restore-pre-commit) then reopen
+    symbols:
+      - listNonTerminalEnvironmentOperations @ packages/control-plane/src/store/sqlite.ts:3857
+      - EnvironmentService.reconstructNonTerminalOperations @ packages/control-plane/src/environments.ts:771
+    fixtures: real on-disk SQLite (kill + reopen); no power-loss claim
+    asserts: [reconstruction_without_new_writer_authority, no_READY_claim_from_reconstruction, new_generation_allocation_reconciled_through_recorded_identity, double_acquire_count_0, restore_dispatch_replayed_0, converges_to_READY_or_RELEASED_restored, current_checkpoint_intact_throughout]
+  - id: RES002-F3
+    layer: stale_generation_truth
+    test: old generation R1 late result/mutation arrives after R2 is READY (journey 14)
+    symbols:
+      - environmentMatchesFence @ packages/control-plane/src/environment-agent-registry.ts:129-135
+      - admitOwnerAttachment @ packages/contracts/src/environment.ts:546-566
+    asserts: [stale_generation_result_rejected_ENV003_K1, rejected_result_retained_as_evidence, no_current_state_mutation, R2_READY_unchanged]
+
+direct_construction_oracles:
+  - id: RES002-DC-K1-pinned-moved
+    construct: READY commit attempted through the Q2b primitive while environments.current_checkpoint_id differs from the op's pinned_checkpoint_id
+    expect: zero mutation (state/owner/current/op all unchanged); commit impossible through any non-dedicated path
+  - id: RES002-DC-K1-foreign-checkpoint
+    construct: restore order / READY commit referencing a checkpoint row of a different env or tenant
+    expect: rejected before dispatch/commit (membership fence); zero mutation
+  - id: RES002-DC-K1-digest-mismatch
+    construct: READY commit with facts.actual_digest != RT003 revision manifest_digest (or owner.actual_digest != facts.actual_digest)
+    expect: conflict, zero mutation (commitEnvironmentReady model sqlite.ts:3277-3280)
+  - id: RES002-DC-K1-unverified-facts
+    construct: READY commit with restore_verified/currentness_verified/enforcer_ready not all positively true (false/omitted cast through the exported type)
+    expect: fail closed; resumeTerminalState stays RESUMING; zero mutation
+  - id: RES002-DC-K2-absent-vs-invalid
+    construct: (a) RELEASED env with current_checkpoint_id NULL driven through the orchestration; (b) RELEASED env whose pinned backing object is absent
+    expect: (a) NO_VALID_CHECKPOINT typed failure with restore-call spy 0; (b) CHECKPOINT_MISSING typed op failure — two distinguishable classes; both non-READY
+  - id: RES002-DC-K2-null-ref-never-restored
+    construct: call the Q3 restore dispatch with a null/absent current_ref input
+    expect: refused at the seam (typed rejection before the restorer is constructed) — the restorer never receives a null ref from RES002
+  - id: RES002-DC-K3-cleanup-scope
+    construct: drive the F1 restore-failure path with allocator + capture spies installed
+    expect: exactly one release call for the generation-(N+1) allocation with its recorded effect identity; 0 release calls for the old generation; 0 capture dispatches; current checkpoints row byte-identical
+  - id: RES002-DC-K3-current-immutable
+    construct: attempt to delete or rewrite the current checkpoints row / current_checkpoint_id through any public resume primitive on the failure path
+    expect: no such path exists; the primitives expose no deletion authority (compile-level + runtime rejection)
+  - id: RES002-DC-K4-stale-generation-envelope
+    construct: after the RESUMING claim advances generation to N+1, present a prepare/execute/capture result envelope carrying generation N (old owner)
+    expect: environmentMatchesFence false; ENV003-K1 rejection; evidence retained; zero mutation
+  - id: RES002-DC-K4-old-alloc-release
+    construct: resume failure path invoked while the old generation's allocation row still exists (synthetic RES001-skip fixture)
+    expect: 'the resume path never releases the old-generation allocation (release spy: only the new generation allocation id appears)'
+  - id: RES002-DC-MN-historical-restore
+    construct: resume where the pinned descriptor's checkpoint_id != current current_checkpoint_id (a C1 pin after C2 became current)
+    expect: rejected at the queue seam before dispatch — no historical/rollback restore
+  - id: RES002-DC-MN-no-ready-without-restore
+    construct: attempt READY terminal via advanceEnvironmentOperation/completeOperation/any non-dedicated path with restore never verified
+    expect: impossible; advanceOperation writes no environment state (sqlite.ts:3225-3233) and only the Q2b dedicated primitive writes READY for RESUME
+  - id: RES002-DC-MN-restore-through-non-chain
+    construct: node restore handler (Q3-A) constructed with extra capability keys or a direct staged-proof minting authority instead of the createCheckpointRestorer port
+    expect: strict-deps rejection (mirrors registerCheckpointSaveCaptureHandler :654-670 strictness and the SEC1 narrowed export surface)
+  - id: RES002-DC-MN-phase-schema-widening
+    construct: inspect EnvironmentOperationPhaseSchema usage — resume-internal phases must ride op-internal facts per bound Q4
+    expect: no S0 schema change in diff unless an explicit Controller amendment exists
+  - id: RES002-DC-MN-delete-while-resuming
+    construct: claim DELETE while the RESUME op is active (state RESUMING)
+    expect: typed denial (admission matrix contracts:648-650); evidence retained
+
+coverage:
+  kernels:
+    RES002-K1: [RES002-P1, RES002-DC-K1-pinned-moved, RES002-DC-K1-foreign-checkpoint, RES002-DC-K1-digest-mismatch, RES002-DC-K1-unverified-facts, RES002-DC-MN-no-ready-without-restore]
+    RES002-K2: [RES002-N1, RES002-N2, RES002-DC-K2-absent-vs-invalid, RES002-DC-K2-null-ref-never-restored]
+    RES002-K3: [RES002-F1, RES002-F2, RES002-DC-K3-cleanup-scope, RES002-DC-K3-current-immutable]
+    RES002-K4: [RES002-F3, RES002-N4, RES002-DC-K4-stale-generation-envelope, RES002-DC-K4-old-alloc-release]
+  must_not: [RES002-DC-MN-historical-restore, RES002-DC-MN-no-ready-without-restore, RES002-DC-MN-restore-through-non-chain, RES002-DC-MN-phase-schema-widening, RES002-DC-MN-delete-while-resuming]
+  frozen_oracle_rule: every W2-R1 §RES002 oracle (P1, P2, N1-N5, F1-F3) appears above; the pack adds DC/MN narrowings only — no frozen oracle deleted or weakened
+  real_tuple_rule: RES002-P2 claims a real replacement tuple only where the gated tuple actually ran (RUNX_RES002_REAL_LINUX + RUNX_RES002_REPLACEMENT_TUPLE, Q6 boundary); otherwise explicit non-claim — VAL001 owns real effects, INT001 owns assembled journey evidence
