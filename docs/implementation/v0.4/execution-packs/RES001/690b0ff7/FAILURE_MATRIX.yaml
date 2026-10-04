@@ -1,0 +1,89 @@
+# RES001 failure matrix — PREPARATION DRAFT (NOT BOUND).
+# Whole-op semantics per row: every pre-C2 failure leaves the Environment READY
+# with owner+allocation retained and zero release effects; every post-C2
+# unresolved failure leaves RELEASING with C2 current and admission fenced.
+schema: ai-dev/failure-matrix-v4
+task_id: RES001
+analysis_base: b95c830e29323ba694485b10533413d23b142483
+executable_base: b95c830e29323ba694485b10533413d23b142483 (CHK002 pending; rebind at Controller bind time)
+
+invariants:
+  pre_c2_failure:
+    environment_state: READY (restored)
+    current_checkpoint: unchanged
+    allocation: unchanged (live)
+    runtime_owner_ended_at: null (unchanged)
+    release_calls: 0
+    provider_release_calls: 0
+    capture_dispatch_after_first: 0 (same request key never re-captures)
+  post_c2_unresolved:
+    environment_state: RELEASING
+    current_checkpoint: C2 (retained, never replaced)
+    effect_identity: the recorded one, immutable
+    admission: EXECUTE/SAVE/RESUME/new RELEASE all rejected
+    false_RELEASED: forbidden
+  bytes_without_publication:
+    currentness: false
+    disposition: non_authoritative_orphan (no GC, no delete)
+  runtime_loss:
+    classification: unavailable|interrupted|ambiguous
+    normal_RELEASED: forbidden
+
+failures:
+  - id: RES001-EXECUTION-RUNNING
+    trigger: RELEASE claimed while latest execution is not idle
+    oracle: RES001-N1
+    expected: typed denial before claim; zero effects
+  - id: RES001-ACTIVE-OP-CONFLICT
+    trigger: any active operation (SAVE/RESUME/DELETE/RELEASE) present
+    oracle: RES001-N1
+    expected: conflict denial; one-active-op authority holds
+  - id: RES001-PUBLIC-SAVE-DURING-RELEASE
+    trigger: public SAVE claim during release-internal SAVING phase
+    oracle: RES001-N2
+    expected: denied (SAVE requires READY; active op held by RELEASE); no second capture
+  - id: RES001-CAPTURE-FAIL
+    trigger: internal save capture fails (UNSUPPORTED_ENTRY / quota / IO) or node reports NOT_QUIESCENT/STALE_FENCE
+    oracle: RES001-F1
+    expected: whole-op FAILED; READY restored; owner+allocation retained; release_calls 0
+  - id: RES001-UPLOAD-FAIL
+    trigger: storage put or readback verification fails before publication (L2 §8 "Upload fails")
+    oracle: RES001-F1
+    expected: prior current unchanged; runtime retained; no release; partial object orphan only
+  - id: RES001-PUBLICATION-CAS-LOSS
+    trigger: fence stale (generation/state_version/owner/op) at the C2 publication transaction
+    expected: zero metadata mutation; uploaded bytes non-authoritative orphan; op resolved per CHK002 failure rules (READY restore, no recapture)
+  - id: RES001-C2-RESPONSE-LOSS
+    trigger: C2 committed, response to caller lost (L2 §8)
+    oracle: RES001-F4
+    expected: same request key observes same op/phase; no automatic second Save; no release replay
+  - id: RES001-PROVIDER-RELEASE-UNCERTAIN
+    trigger: allocator/provider release timeout or AMBIGUOUS after C2 (L2 §8 "C2 committed, provider release uncertain")
+    oracle: RES001-F2
+    expected: stay RELEASING with C2; verify/retry same exact ownership effect; no execute admitted
+  - id: RES001-RELEASE-FOREIGN-EFFECT
+    trigger: retry presented with a different release effectKey
+    oracle: RES001-DC-K4-foreign-effect-key
+    expected: AMBIGUOUS; RELEASING retained; never recapture; never a second revision
+  - id: RES001-RELEASE-NOT-OWNER
+    trigger: releaseEnvironment returns REJECTED_NOT_OWNER
+    expected: surface as evidence/defect; state stays RELEASING; never RELEASED; route to review (no fence mutation to force success)
+  - id: RES001-RESTART-IN-SAVING
+    trigger: CP restart while op is in internal SAVING phase (L2 §8 "CP restart during op")
+    oracle: RES001-F4
+    expected: reconstruct; resolve per CHK002 failure rules; no implicit second capture under a stale token; READY retained on failure
+  - id: RES001-RESTART-POST-C2
+    trigger: CP restart after C2 committed before/at RELEASING_COMPUTE
+    oracle: RES001-F4
+    expected: verify durable C2 + recorded effect; retry same effect identity only; double_release_count 0; recapture_count 0
+  - id: RES001-RUNTIME-LOSS
+    trigger: node/agent incarnation lost during RELEASING
+    oracle: RES001-F5
+    expected: unavailable/interrupted/ambiguous; never normal RELEASED; durable current checkpoint preserved
+  - id: RES001-DELETING-VS-RELEASING
+    trigger: DELETE claimed while RELEASING unresolved
+    expected: denied (RELEASING is neither idle READY nor RELEASED per admission matrix); evidence retained
+  - id: RES001-FIRST-RELEASE-NO-CURRENT
+    trigger: RELEASE on env with no prior manual Save
+    oracle: RES001-P1
+    expected: internal C1; RELEASED only with valid current checkpoint (never RELEASED-without-checkpoint)
