@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 2,
+  "mediaType": "application/vnd.oci.image.manifest.v1+json",
+  "config": {
+    "mediaType": "application/vnd.oci.image.config.v1+json",
+    "digest": "sha256:85ddb8d9f7e2d513411db6adb33dd9e75d757105ed0b5a28a910418dd271832d",
+    "size": 429
+  },
+  "layers": [
+    {
+      "mediaType": "application/vnd.oci.image.layer.v1.tar",
+      "digest": "sha256:8f8ce58779f4bb3e77f42e10abcefc8656c148ae67e4b94caa580c4fd192c1e6",
+      "size": 656
+    }
+  ],
+  "annotations": {
+    "org.runx.fixture": "cj-v05-oci-replacement",
+    "org.runx.runtime_revision": "rr-0001-deterministic",
+    "org.runx.note": "worker B materializes the exact same digest as worker A"
+  }
+}

@@ -1,0 +1,99 @@
+{
+  "schema_version": "1",
+  "scenario_id": "CJ-V05-NATIVE-DELEGATION",
+  "scenario_version": "1",
+  "component": "resource-efficiency-native-delegation",
+  "scope": "local",
+  "verdict": "BLOCKED",
+  "source": {
+    "repository": "kaicreator-mm/runx",
+    "sha": "49ec9f054f07127a65a0177a2e6bae54bf0913a8",
+    "tree": "250bee961735075dde03d9dcb00e118f72b97ca1",
+    "candidate_sha": null
+  },
+  "profile": {
+    "id": "v05-native-delegation-not-run-template",
+    "real_under_test": false,
+    "environment_id": null,
+    "component_identity": null,
+    "blocked_reason": "NOT_RUN: real-host critical journey not executed; this is T-009 preparation/template evidence only (see verify/harness/fixtures/v0.5/README.md)."
+  },
+  "real_under_test": [],
+  "fakes": [
+    {
+      "kind": "fixture",
+      "id": "verify/harness/fixtures/v0.5"
+    }
+  ],
+  "authority": [
+    "docs/implementation/v0.5/L2-ARCHITECTURE-EVIDENCE-v0.5.md §17.5",
+    "runx#177"
+  ],
+  "identities": {
+    "run_state": "NOT_RUN",
+    "fixture_revision": "1"
+  },
+  "injected_failure": null,
+  "expected": {
+    "l2_reference": "17.5",
+    "oracle_ids": {
+      "positive": [
+        "CJ-V05-NATIVE-DELEGATION-P1",
+        "CJ-V05-NATIVE-DELEGATION-P2",
+        "CJ-V05-NATIVE-DELEGATION-P3"
+      ],
+      "negative": [
+        "CJ-V05-NATIVE-DELEGATION-N1",
+        "CJ-V05-NATIVE-DELEGATION-N2"
+      ]
+    },
+    "required_bindings": [
+      "repo_sha_tree",
+      "tool_versions",
+      "source_endpoints_and_network_policy",
+      "tenant_scope_policy",
+      "cold_clean_worker_preparation",
+      "immutable_identities_requested"
+    ],
+    "required_metrics": [
+      "origin_metadata_control_bytes",
+      "origin_immutable_body_bytes",
+      "shared_served_bytes",
+      "native_local_reuse_observations",
+      "physical_retained_bytes_before_after",
+      "eviction_refetch_bytes",
+      "failure_bypass_reasons"
+    ],
+    "proven_not_proven": {
+      "proven": [],
+      "not_proven": [
+        "journey not executed: no warm repeat workload occurred",
+        "no no-duplicate-copy claim: physical byte accounting was not observed",
+        "no native/bypass evidence claim: shared-layer behavior was not observed"
+      ],
+      "environment_identity": "unbound: no real-host environment prepared (T-009 preparation only)",
+      "environment_vs_defect": "NOT_RUN"
+    }
+  },
+  "actual": {},
+  "observations": [],
+  "actions": [],
+  "timestamps": {
+    "started_at": null,
+    "finished_at": null
+  },
+  "artifact_refs": [
+    "verify/harness/fixtures/v0.5/events/npm-native-observed.json",
+    "verify/harness/fixtures/v0.5/events/npm-cold-shared-serve.json",
+    "verify/harness/fixtures/v0.5/npm/npm-tarball-body.txt"
+  ],
+  "limitations": [
+    "NOT_RUN: journey not executed on any host; all oracles unexecuted",
+    "real-host execution remains NOT_RUN; no savings or correctness claim is made",
+    "sample prepared by T-009 (runx#177); fixture payloads are deterministic fixtures, not measured bytes"
+  ],
+  "sanitization": {
+    "status": "PASS",
+    "notes": "template and fixture references only; no credentials, real endpoints or measured bytes"
+  }
+}

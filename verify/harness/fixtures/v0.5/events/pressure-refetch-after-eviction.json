@@ -1,0 +1,30 @@
+{
+  "contract_version": "0.5.0-resource-reuse-r1",
+  "event": "reuse.refetch_after_eviction",
+  "timestamp": "1970-01-01T00:00:00Z",
+  "operation_id": "op-fixture-press-refetch",
+  "workload_id": "workload-fixture-press",
+  "tenant_id": "tenant-alpha",
+  "ecosystem": "pypi",
+  "object_kind": "pypi_wheel",
+  "identity_fingerprint": "88e3518454e43bcff841aea9d0229580760627e5caca65d15c4dfce47ceb875f",
+  "source_authority_id": "pypi-fixture",
+  "sharing_scope": "shared_public",
+  "locality": {
+    "node_id": "worker-b",
+    "agent_incarnation_id": "agent-inc-0001"
+  },
+  "path": "origin",
+  "verdict": "origin_only",
+  "reason_code": null,
+  "eviction_reason": null,
+  "metadata_control_bytes": 512,
+  "artifact_body_bytes": 588,
+  "shared_bytes_served": 0,
+  "native_local_bytes_observed": null,
+  "physical_retained_delta_bytes": 588,
+  "current_measured_physical_bytes": 7919616,
+  "network_destination_category": "public_origin",
+  "budget_verdict": "within_budget",
+  "measurement_quality": "exact"
+}

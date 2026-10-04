@@ -1,0 +1,30 @@
+{
+  "contract_version": "0.5.0-resource-reuse-r1",
+  "event": "reuse.origin_fetch",
+  "timestamp": "1970-01-01T00:00:00Z",
+  "operation_id": "op-fixture-outage-2",
+  "workload_id": "workload-fixture-outage",
+  "tenant_id": "tenant-alpha",
+  "ecosystem": "npm",
+  "object_kind": "npm_tarball",
+  "identity_fingerprint": "e62a0fa096f0fd7e49f81ea206e0a9b6e1447d4f84e373ea90fa54b72932c0a3",
+  "source_authority_id": "npmjs-fixture",
+  "sharing_scope": "shared_public",
+  "locality": {
+    "node_id": "worker-b",
+    "agent_incarnation_id": "agent-inc-0001"
+  },
+  "path": "origin",
+  "verdict": "origin_only",
+  "reason_code": "no_safe_shared_source",
+  "eviction_reason": null,
+  "metadata_control_bytes": 512,
+  "artifact_body_bytes": 860,
+  "shared_bytes_served": 0,
+  "native_local_bytes_observed": null,
+  "physical_retained_delta_bytes": 860,
+  "current_measured_physical_bytes": 2097152,
+  "network_destination_category": "public_origin",
+  "budget_verdict": "within_budget",
+  "measurement_quality": "exact"
+}
