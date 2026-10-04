@@ -14,7 +14,7 @@ import {
   type ValidatedReusableArtifactIdentity,
 } from "@ecf/contracts";
 import { MemBackend } from "../src/mem.ts";
-import { ReuseObjectStore } from "../src/reuse-store.ts";
+import { ReuseObjectStore, type ReuseSinkResult } from "../src/reuse-store.ts";
 import {
   REUSE_ROOT_PREFIX,
   REUSE_V1_PUBLIC_PREFIX,
@@ -163,7 +163,8 @@ const BOUNDED_CODES = new Set([
 class ReadProbeBackend extends MemBackend {
   getBytesCalls = 0;
   private counting = false;
-  private readonly mirror = new Map<string, Uint8Array>();
+  /** Public for tests: allows tampering with what a stream-capable read would serve. */
+  readonly mirror = new Map<string, Uint8Array>();
 
   startCounting(): void {
     this.counting = true;
@@ -340,9 +341,10 @@ describe("T003-ADM-01: streaming admission with verify-before-publish", () => {
     expect(hit.kind).toBe("hit");
     const read = await store.readScoped({ identity, requesterTenant: null });
     expect(read.kind).toBe("hit");
-    if (read.kind === "hit" && read.bytes !== undefined) {
-      expect(Buffer.from(read.bytes).equals(Buffer.from(body))).toBe(true);
-    }
+    if (read.kind !== "hit") throw new Error("readScoped missed after publish");
+    // Unconditional on the native path: a regression to undefined bytes must fail.
+    expect(read.bytes).toBeDefined();
+    expect(Buffer.from(read.bytes).equals(Buffer.from(body))).toBe(true);
   });
 
   it("unverified/incomplete staging is never published or served", async () => {
@@ -467,9 +469,9 @@ describe("T003-READ-01: scoped exact lookup serves only on scope+tenant match", 
     expect(readDenied).toMatchObject({ kind: "rejected", code: "scope_denied" });
     const readOk = await store.readScoped({ identity, requesterTenant: "tenant-a" });
     expect(readOk.kind).toBe("hit");
-    if (readOk.kind === "hit" && readOk.bytes !== undefined) {
-      expect(Buffer.from(readOk.bytes).equals(Buffer.from(body))).toBe(true);
-    }
+    if (readOk.kind !== "hit") throw new Error("readScoped missed for the owning tenant");
+    expect(readOk.bytes).toBeDefined();
+    expect(Buffer.from(readOk.bytes).equals(Buffer.from(body))).toBe(true);
   });
 
   it("cross-scope identity with the same digest never reaches the private object", async () => {
@@ -966,13 +968,13 @@ describe("publication sink seam (T-002 port, wired by T-010)", () => {
   it("drives recordVerification then confirmPublication with the physical bodyRef", async () => {
     const calls: string[] = [];
     const sink = {
-      recordVerification(input: { fingerprint: string; stagingToken: string }): unknown {
+      recordVerification(input: { fingerprint: string; stagingToken: string }): ReuseSinkResult {
         calls.push(`verify:${input.fingerprint}:${input.stagingToken}`);
-        return { kind: "advanced" };
+        return { ok: true };
       },
-      confirmPublication(input: { fingerprint: string; stagingToken: string; bodyRef: string }): unknown {
+      confirmPublication(input: { fingerprint: string; stagingToken: string; bodyRef: string }): ReuseSinkResult {
         calls.push(`confirm:${input.bodyRef}`);
-        return { kind: "advanced" };
+        return { ok: true };
       },
     };
     const store = makeStore(new MemBackend(), { publicationSink: sink });
@@ -991,10 +993,10 @@ describe("publication sink seam (T-002 port, wired by T-010)", () => {
 
   it("a failing sink never fails the physical publication (bounded sync report)", async () => {
     const sink = {
-      recordVerification(): unknown {
+      recordVerification(): ReuseSinkResult {
         throw new Error("catalog unavailable");
       },
-      confirmPublication(): unknown {
+      confirmPublication(): ReuseSinkResult {
         throw new Error("catalog unavailable");
       },
     };
@@ -1011,5 +1013,255 @@ describe("publication sink seam (T-002 port, wired by T-010)", () => {
     await expect(store.lookup({ identity, requesterTenant: null })).resolves.toMatchObject({
       kind: "hit",
     });
+  });
+});
+
+describe("T003-ADM-03: streaming publish — no mandatory full-buffering on the publish path", () => {
+  it("publishes by re-streaming staged bytes with ZERO getBytes calls", async () => {
+    const backend = new ReadProbeBackend();
+    const store = makeStore(backend, { streamSource: backend });
+    const body = bytesOf("oci-layer-body-published-via-restream");
+    const identity = mustValidate(publicNpmIdentity(body));
+    const begin = await store.beginStaging({ identity });
+    if (begin.kind !== "started") throw new Error("begin failed");
+    backend.startCounting();
+    await store.writeStaging(begin.session, chunked(body, 16));
+    const done = await store.completeStaging(begin.session);
+    expect(done).toMatchObject({ kind: "published", publishPath: "streamed" });
+    // The whole admission (stage + publish copy) never full-buffered.
+    expect(backend.getBytesCalls).toBe(0);
+    await expect(store.lookup({ identity, requesterTenant: null })).resolves.toMatchObject({
+      kind: "hit",
+    });
+  });
+
+  it("digest mismatch during the publish copy aborts without exposing the published key", async () => {
+    const backend = new ReadProbeBackend();
+    const store = makeStore(backend, { streamSource: backend });
+    const body = bytesOf("staged-body-tampered-before-publish");
+    const identity = mustValidate(publicNpmIdentity(body));
+    const begin = await store.beginStaging({ identity });
+    if (begin.kind !== "started") throw new Error("begin failed");
+    await store.writeStaging(begin.session, body);
+    // Corrupt what the publish copy will stream (tampered staging content):
+    // the copy's incremental digest must catch it before the key is exposed.
+    backend.mirror.set(begin.stagingKey, bytesOf("tampered-bytes-with-a-different-digest"));
+    const done = await store.completeStaging(begin.session);
+    expect(done.kind).toBe("rejected");
+    if (done.kind === "rejected") {
+      expect(done.code).toBe("staging_failed");
+      expect(done.reason).toEqual(expect.stringContaining("digest"));
+    }
+    // The publish key was never exposed and staging was cleaned.
+    expect(await backend.getBytes(reuseKeyForIdentity(identity))).toBeUndefined();
+    const staging = await store.listReuse(REUSE_V1_STAGING_PREFIX);
+    expect(staging.kind === "ok" && staging.keys).toEqual([]);
+  });
+
+  it("degrades to an explicit getBytes fallback (reported) when no stream capability exists", async () => {
+    const store = makeStore(new MemBackend());
+    const body = bytesOf("degraded-publish-fallback-body");
+    const identity = mustValidate(publicNpmIdentity(body));
+    const begin = await store.beginStaging({ identity });
+    if (begin.kind !== "started") throw new Error("begin failed");
+    await store.writeStaging(begin.session, body);
+    const done = await store.completeStaging(begin.session);
+    expect(done).toMatchObject({ kind: "published", publishPath: "degraded_getbytes" });
+    await expect(store.lookup({ identity, requesterTenant: null })).resolves.toMatchObject({
+      kind: "hit",
+    });
+  });
+});
+
+describe("T003-ADM-04: staging_discarded accounting events fire exactly once per discard", () => {
+  it("abort and quota rejection each emit one bounded-reason event", async () => {
+    const backend = new MemBackend();
+    const store = makeStore(backend, { budgets: { globalMaxBytes: 16 } });
+    const discarded = () => store.listAccountingEvents().filter((e) => e.event === "staging_discarded");
+    expect(discarded().length).toBe(0);
+
+    const abortBody = bytesOf("abort-discard-body");
+    const abortIdentity = mustValidate(publicNpmIdentity(abortBody));
+    const beginAbort = await store.beginStaging({ identity: abortIdentity });
+    if (beginAbort.kind !== "started") throw new Error("begin failed");
+    await store.writeStaging(beginAbort.session, abortBody);
+    await store.abortStaging(beginAbort.session, "caller changed its mind");
+    expect(discarded().length).toBe(1);
+    expect(discarded()[0]).toMatchObject({
+      reason: "caller changed its mind",
+      key: beginAbort.stagingKey,
+      scope: "shared_public",
+      tenantId: null,
+      bytes_freed: abortBody.byteLength,
+      physical_retained_delta_bytes: 0,
+      measurement_quality: "exact",
+    });
+    // Aborting an already-discarded session is idempotent: no second event.
+    await store.abortStaging(beginAbort.session, "idempotent second abort");
+    expect(discarded().length).toBe(1);
+
+    const overBody = bodyOfSize(32, 0x84);
+    const overIdentity = mustValidate(publicNpmIdentity(overBody));
+    const beginOver = await store.beginStaging({ identity: overIdentity });
+    if (beginOver.kind !== "started") throw new Error("begin failed");
+    await store.writeStaging(beginOver.session, overBody);
+    await expect(store.completeStaging(beginOver.session)).resolves.toMatchObject({
+      kind: "rejected",
+      code: "quota_exceeded",
+    });
+    expect(discarded().length).toBe(2);
+    expect(discarded()[1]?.reason).toEqual(expect.stringContaining("global"));
+  });
+});
+
+describe("T003-EVICT-04: out-of-band re-admission clears a stale local evicted gate", () => {
+  it("lookup hits again once the fingerprint physically exists on the shared backend", async () => {
+    const backend = new MemBackend();
+    const store1 = makeStore(backend);
+    const body = bytesOf("cross-instance-readmission-body");
+    const identity = mustValidate(publicNpmIdentity(body));
+    await admit(store1, identity, body);
+    await store1.evict({ reason: "storage_pressure" });
+    await expect(store1.lookup({ identity, requesterTenant: null })).resolves.toMatchObject({
+      kind: "miss",
+      code: "not_found",
+    });
+
+    // Another store instance over the same shared backend re-admits the same
+    // fingerprint (a full admission, so it does not touch store1's state).
+    const store2 = makeStore(backend);
+    await admit(store2, identity, body);
+
+    // store1's evicted marker was stale: physical truth wins, lookup hits.
+    await expect(store1.lookup({ identity, requesterTenant: null })).resolves.toMatchObject({
+      kind: "hit",
+    });
+    await expect(store1.lookup({ identity, requesterTenant: null })).resolves.toMatchObject({
+      kind: "hit",
+    });
+    const signals = store1.listAccountingEvents().filter((e) => e.event === "refetch_after_eviction");
+    expect(signals.length).toBe(1); // only the genuine post-eviction miss signaled
+  });
+});
+
+describe("T003-QUOTA-02: dedup re-admission is never quota_exceeded, even at full budget", () => {
+  it("begin-level already_present and concurrent-session dedup bypass the budget", async () => {
+    const body = bodyOfSize(60, 0x83);
+    const identity = mustValidate(publicNpmIdentity(body));
+
+    // (a) begin-level dedup against an existing object at an exactly-full
+    // budget: already_present, never quota_exceeded.
+    const backendA = new MemBackend();
+    const storeA = makeStore(backendA);
+    await admit(storeA, identity, body);
+    const fullStore = makeStore(backendA, { budgets: { globalMaxBytes: body.byteLength } });
+    await expect(fullStore.beginStaging({ identity })).resolves.toMatchObject({
+      kind: "already_present",
+    });
+
+    // (b) two sessions of the same identity staged before publication: the
+    // second completion dedups against the first instead of being quota'd.
+    const fullStore2 = makeStore(new MemBackend(), { budgets: { globalMaxBytes: body.byteLength } });
+    const beginFirst = await fullStore2.beginStaging({ identity });
+    if (beginFirst.kind !== "started") throw new Error("begin A failed");
+    await fullStore2.writeStaging(beginFirst.session, body);
+    const beginSecond = await fullStore2.beginStaging({ identity });
+    if (beginSecond.kind !== "started") throw new Error("begin B failed");
+    await fullStore2.writeStaging(beginSecond.session, body);
+    const doneFirst = await fullStore2.completeStaging(beginFirst.session);
+    expect(doneFirst).toMatchObject({ kind: "published", deduplicated: false });
+    const doneSecond = await fullStore2.completeStaging(beginSecond.session);
+    expect(doneSecond).toMatchObject({ kind: "published", deduplicated: true });
+    const snapshot = await fullStore2.accountingSnapshot();
+    expect(snapshot.current_measured_physical_bytes).toBe(body.byteLength); // no double count
+    expect(snapshot.admitted_bytes_total).toBe(body.byteLength);
+  });
+});
+
+describe("T003-QUOTA-03: in-flight reservations make concurrent admissions budget-exact", () => {
+  it("jointly oversized staging admits at most the budget; the loser gets a bounded quota_exceeded", async () => {
+    const backend = new MemBackend();
+    const store = makeStore(backend, { budgets: { globalMaxBytes: 100 } });
+    const bodyA = bodyOfSize(60, 0x85);
+    const bodyB = bodyOfSize(60, 0x86);
+    const identityA = mustValidate(publicNpmIdentity(bodyA));
+    const identityB = mustValidate(publicNpmIdentity(bodyB));
+    expect(reuseKeyForIdentity(identityA)).not.toBe(reuseKeyForIdentity(identityB));
+
+    const beginA = await store.beginStaging({ identity: identityA });
+    if (beginA.kind !== "started") throw new Error("begin A failed");
+    await store.writeStaging(beginA.session, bodyA);
+    const beginB = await store.beginStaging({ identity: identityB });
+    if (beginB.kind !== "started") throw new Error("begin B failed");
+    await store.writeStaging(beginB.session, bodyB);
+
+    // Both sessions are now staged and hold reservations: the first
+    // completion sees the other's 60 held bytes and must refuse (60+60 > 100).
+    const resultA = await store.completeStaging(beginA.session);
+    expect(resultA).toMatchObject({ kind: "rejected", code: "quota_exceeded" });
+    // The loser's staging is cleaned; the winner now fits and publishes.
+    const resultB = await store.completeStaging(beginB.session);
+    expect(resultB.kind).toBe("published");
+
+    const snapshot = await store.accountingSnapshot();
+    expect(snapshot.current_measured_physical_bytes).toBe(60); // at most the budget admitted
+    const staging = await store.listReuse(REUSE_V1_STAGING_PREFIX);
+    expect(staging.kind === "ok" && staging.keys).toEqual([]);
+  });
+});
+
+describe("T003-SINK-01: bounded sink results surface without throwing", () => {
+  it("confirmation rejected => publicationSync.ok=false with the reason surfaced", async () => {
+    const calls: string[] = [];
+    const sink = {
+      recordVerification(): ReuseSinkResult {
+        calls.push("verify");
+        return { ok: true };
+      },
+      confirmPublication(): ReuseSinkResult {
+        calls.push("confirm");
+        return { ok: false, reason: "catalog rejected the publication epoch" };
+      },
+    };
+    const store = makeStore(new MemBackend(), { publicationSink: sink });
+    const body = bytesOf("sink-confirmation-rejection-body");
+    const identity = mustValidate(publicNpmIdentity(body));
+    const begin = await store.beginStaging({ identity });
+    if (begin.kind !== "started") throw new Error("begin failed");
+    await store.writeStaging(begin.session, body);
+    const done = await store.completeStaging(begin.session);
+    expect(done).toMatchObject({ kind: "published", publicationSync: { ok: false } });
+    if (done.kind !== "published") return;
+    expect(done.publicationSync.reason).toEqual(expect.stringContaining("catalog rejected"));
+    expect(calls).toEqual(["verify", "confirm"]);
+    // The physical publication stands despite the catalog rejection.
+    await expect(store.lookup({ identity, requesterTenant: null })).resolves.toMatchObject({
+      kind: "hit",
+    });
+  });
+
+  it("verification rejected => confirmation is skipped, sync reports the reason", async () => {
+    const calls: string[] = [];
+    const sink = {
+      recordVerification(): ReuseSinkResult {
+        calls.push("verify");
+        return { ok: false, reason: "catalog refuses the verification payload" };
+      },
+      confirmPublication(): ReuseSinkResult {
+        calls.push("confirm");
+        return { ok: true };
+      },
+    };
+    const store = makeStore(new MemBackend(), { publicationSink: sink });
+    const body = bytesOf("sink-verification-rejection-body");
+    const identity = mustValidate(publicNpmIdentity(body));
+    const begin = await store.beginStaging({ identity });
+    if (begin.kind !== "started") throw new Error("begin failed");
+    await store.writeStaging(begin.session, body);
+    const done = await store.completeStaging(begin.session);
+    expect(done).toMatchObject({ kind: "published", publicationSync: { ok: false } });
+    if (done.kind !== "published") return;
+    expect(done.publicationSync.reason).toEqual(expect.stringContaining("catalog refuses"));
+    expect(calls).toEqual(["verify"]); // confirmation skipped after a rejected verification
   });
 });

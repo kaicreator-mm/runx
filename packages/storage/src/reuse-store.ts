@@ -96,10 +96,19 @@ export interface ReuseStreamSource {
 }
 
 /**
+ * Bounded publication-sink result: `{ ok: true }` on success, `{ ok: false,
+ * reason }` on a bounded rejection. The sink reports; it never throws across
+ * this boundary (a thrown error is caught and mapped onto the same shape).
+ */
+export type ReuseSinkResult = { ok: true } | { ok: false; reason: string };
+
+/**
  * Storage-side publication port to the T-002 reuse catalog (T-010 wires a
- * ReuseCatalogService here; storage never imports control-plane). Sink errors
- * are caught and reported on the admission result — they never fail the
- * physical publication nor throw.
+ * ReuseCatalogService here via a small adapter; storage never imports
+ * control-plane). A sink returns bounded results — a non-ok result surfaces
+ * on the admission result as `publicationSync { ok: false, reason }` while the
+ * physical publication itself stands; thrown errors are caught and mapped onto
+ * the same bounded shape, never propagated.
  */
 export interface ReusePublicationSink {
   recordVerification(input: {
@@ -107,15 +116,15 @@ export interface ReusePublicationSink {
     stagingToken: string;
     verification: unknown;
     sizeBytes?: number | null;
-  }): unknown;
-  confirmPublication(input: { fingerprint: string; stagingToken: string; bodyRef: string }): unknown;
+  }): ReuseSinkResult | void;
+  confirmPublication(input: { fingerprint: string; stagingToken: string; bodyRef: string }): ReuseSinkResult | void;
   rejectPublication?(input: {
     fingerprint: string;
     stagingToken: string;
     outcome: "REJECTED" | "QUARANTINED";
     code?: string | null;
     reason: string;
-  }): unknown;
+  }): ReuseSinkResult | void;
 }
 
 /** §9.6 storage-side accounting event (byte facts only; T-008 owns envelopes). */
@@ -135,6 +144,8 @@ export interface ReuseAccountingEvent {
   /** Measured retained total (public+tenant bodies) after the operation. */
   current_measured_physical_bytes: number | null;
   eviction_reason: ReuseEvictionReason | null;
+  /** Bounded reason (staging_discarded); null on the other event kinds. */
+  reason: string | null;
   measurement_quality: MeasurementQuality;
 }
 
@@ -204,6 +215,13 @@ export type ReuseStagingCompleteResult =
       scope: "shared_public" | "tenant_private";
       tenantId: string | null;
       deduplicated: boolean;
+      /**
+       * How the body reached the publish key: "streamed" (re-streamed from
+       * staging through an incremental digest, no full-buffering) or
+       * "degraded_getbytes" (explicit fallback when no stream capability
+       * exists). Absent on the deduplicated path (nothing was copied).
+       */
+      publishPath?: "streamed" | "degraded_getbytes";
       publicationSync: ReusePublicationSyncReport;
     }
   | ReuseStoreRejection;
@@ -342,6 +360,14 @@ class StagingSizeOverflowError extends Error {
   }
 }
 
+/** Thrown by the publish-copy stream when re-streamed bytes fail the digest. */
+class PublishDigestMismatchError extends Error {
+  constructor(expectedDigest: string) {
+    super(`publish copy does not match expected digest ${expectedDigest}`);
+    this.name = "PublishDigestMismatchError";
+  }
+}
+
 /** Bound a failure reason string across the API boundary. */
 function boundReason(reason: string): string {
   const flat = reason.replace(/\s+/g, " ").trim();
@@ -428,6 +454,9 @@ export class ReuseObjectStore {
 
     const existing = await this.headQuiet(key);
     if (existing !== undefined) {
+      // Physical truth wins over a local evicted marker: another store
+      // instance may have re-admitted this fingerprint on the shared backend.
+      this.evictedFingerprints.delete(validated.fingerprint);
       return {
         kind: "already_present",
         fingerprint: validated.fingerprint,
@@ -569,52 +598,13 @@ export class ReuseObjectStore {
       return rejected("staging_failed", "staged object vanished or resized before publication");
     }
 
-    // 2. Budget checks (§9.4) — rejection never deletes durable state, only
-    //    this transient staging object.
-    let before: PhysicalMeasure;
-    try {
-      before = await this.measurePhysical();
-    } catch (err) {
-      await this.discardSession(internal, "budget measurement failed");
-      return rejected("staging_failed", backendReason("budget measurement failed", err));
-    }
-    const objectBudget = this.budgets.maxObjectBytes;
-    if (objectBudget != null && stagedBytes > objectBudget) {
-      await this.discardSession(internal, "object budget exceeded");
-      this.rejectWithCatalog(internal, "REJECTED", "budget_not_permitted", "object exceeds the max object budget");
-      return rejected(
-        "quota_exceeded",
-        `object size ${stagedBytes} exceeds the max object budget of ${objectBudget} bytes`,
-      );
-    }
-    const globalBudget = this.budgets.globalMaxBytes;
-    if (globalBudget != null && before.publicBytes + before.tenantBytes + stagedBytes > globalBudget) {
-      await this.discardSession(internal, "global budget exceeded");
-      this.rejectWithCatalog(internal, "REJECTED", "budget_not_permitted", "admission exceeds the global reuse budget");
-      return rejected(
-        "quota_exceeded",
-        `admission would exceed the global reuse storage budget of ${globalBudget} bytes (retained ${before.publicBytes + before.tenantBytes}, incoming ${stagedBytes})`,
-      );
-    }
-    const tenantBudget = this.budgets.perTenantMaxBytes;
-    if (
-      tenantBudget != null &&
-      session.scope === "tenant_private" &&
-      session.tenantId != null &&
-      (before.perTenant[session.tenantId] ?? 0) + stagedBytes > tenantBudget
-    ) {
-      await this.discardSession(internal, "per-tenant budget exceeded");
-      this.rejectWithCatalog(internal, "REJECTED", "budget_not_permitted", "admission exceeds the per-tenant reuse budget");
-      return rejected(
-        "quota_exceeded",
-        `admission would exceed the per-tenant reuse storage budget of ${tenantBudget} bytes for tenant ${JSON.stringify(session.tenantId)}`,
-      );
-    }
-
-    // 3. Publish (content-addressed dedup: a concurrent writer may have won).
+    // 2. Content-addressed dedup BEFORE budgets: a re-admission of an
+    //    already-published object adds zero bytes and must never be
+    //    quota_exceeded (§9.4 budgets gate new retained bytes only).
     const existing = await this.headQuiet(session.key);
     if (existing !== undefined) {
-      await this.discardSession(internal, "deduplicated");
+      await this.discardSession(internal, "deduplicated against the already-published object");
+      this.evictedFingerprints.delete(session.fingerprint);
       this.ensureIndexed(session.key, {
         fingerprint: session.fingerprint,
         scope: session.scope,
@@ -632,28 +622,85 @@ export class ReuseObjectStore {
         publicationSync: { ok: true },
       };
     }
-    const stagedBody = await this.getBytesQuiet(internal.stagingKey);
-    if (stagedBody == null) {
-      await this.discardSession(internal, "staged object vanished");
-      return rejected("staging_failed", "staged object vanished before publication");
-    }
+
+    // 3. Budget checks (§9.4) with in-flight reservations: concurrently staged
+    //    sessions hold their bytes until complete/abort, so interleaved
+    //    completions can never jointly exceed a budget (in-process TOCTOU).
+    //    Rejection never deletes durable state — only this transient staging
+    //    object.
+    let before: PhysicalMeasure;
     try {
-      const putMeta = await this.backend.put(session.key, stagedBody, internal.contentType);
-      if (putMeta.size_bytes !== stagedBytes || (putMeta.sha256 != null && putMeta.sha256 !== stagedDigest)) {
-        await this.deleteQuiet(session.key);
-        await this.discardSession(internal, "published object failed re-verification");
-        return rejected("staging_failed", "published object failed physical re-verification; publication rolled back");
-      }
+      before = await this.measurePhysical();
     } catch (err) {
-      await this.deleteQuiet(session.key);
-      await this.discardSession(internal, "publication failed");
-      return rejected("staging_failed", backendReason("publication write failed", err));
+      await this.discardSession(internal, "budget measurement failed");
+      return rejected("staging_failed", backendReason("budget measurement failed", err));
+    }
+    let reservedGlobal = 0;
+    let reservedTenant = 0;
+    for (const other of this.sessions.values()) {
+      if (other === internal || other.session.key === session.key) continue; // same-key sessions dedup, they do not add bytes
+      if (other.state !== "staged" && other.state !== "streaming") continue;
+      const hold = other.stagedBytes ?? other.session.expectedSizeBytes ?? 0;
+      reservedGlobal += hold;
+      if (
+        session.scope === "tenant_private" &&
+        other.session.scope === "tenant_private" &&
+        other.session.tenantId === session.tenantId
+      ) {
+        reservedTenant += hold;
+      }
+    }
+    const objectBudget = this.budgets.maxObjectBytes;
+    if (objectBudget != null && stagedBytes > objectBudget) {
+      await this.discardSession(internal, "object budget exceeded");
+      this.rejectWithCatalog(internal, "REJECTED", "budget_not_permitted", "object exceeds the max object budget");
+      return rejected(
+        "quota_exceeded",
+        `object size ${stagedBytes} exceeds the max object budget of ${objectBudget} bytes`,
+      );
+    }
+    const globalBudget = this.budgets.globalMaxBytes;
+    if (
+      globalBudget != null &&
+      before.publicBytes + before.tenantBytes + stagedBytes + reservedGlobal > globalBudget
+    ) {
+      await this.discardSession(internal, "global budget exceeded");
+      this.rejectWithCatalog(internal, "REJECTED", "budget_not_permitted", "admission exceeds the global reuse budget");
+      return rejected(
+        "quota_exceeded",
+        `admission would exceed the global reuse storage budget of ${globalBudget} bytes (retained ${before.publicBytes + before.tenantBytes}, incoming ${stagedBytes}, reserved for in-flight admissions ${reservedGlobal})`,
+      );
+    }
+    const tenantBudget = this.budgets.perTenantMaxBytes;
+    if (
+      tenantBudget != null &&
+      session.scope === "tenant_private" &&
+      session.tenantId != null &&
+      (before.perTenant[session.tenantId] ?? 0) + stagedBytes + reservedTenant > tenantBudget
+    ) {
+      await this.discardSession(internal, "per-tenant budget exceeded");
+      this.rejectWithCatalog(internal, "REJECTED", "budget_not_permitted", "admission exceeds the per-tenant reuse budget");
+      return rejected(
+        "quota_exceeded",
+        `admission would exceed the per-tenant reuse storage budget of ${tenantBudget} bytes for tenant ${JSON.stringify(session.tenantId)} (incoming ${stagedBytes}, reserved for in-flight admissions ${reservedTenant})`,
+      );
+    }
+
+    // 4. Publish: re-stream the staged bytes through an incremental digest so
+    //    the copy itself is re-verified before the key becomes exposed (§9.1:
+    //    getBytes is never the mandatory path for large bodies). Falls back to
+    //    an explicit degraded full-buffer copy only when the store was given
+    //    no stream capability; the degradation is reported on the result.
+    const published = await this.publishStaged(internal);
+    if (published.kind !== "succeeded") {
+      await this.discardSession(internal, published.reason);
+      return published;
     }
     await this.deleteQuiet(internal.stagingKey);
     internal.state = "done";
     this.sessions.delete(session.stagingId);
 
-    // 4. Accounting + index (§9.6): truthful retained delta from this admission.
+    // 5. Accounting + index (§9.6): truthful retained delta from this admission.
     this.evictedFingerprints.delete(session.fingerprint);
     this.ensureIndexed(session.key, {
       fingerprint: session.fingerprint,
@@ -673,15 +720,19 @@ export class ReuseObjectStore {
       bytes_freed: null,
       current_measured_physical_bytes: await this.safeRetainedTotal(),
       eviction_reason: null,
+      reason: null,
       measurement_quality: "exact",
     });
 
-    // 5. Publication port (T-002 catalog; wired by T-010). Sink failures are
-    //    bounded reports — the physical store stays the source of truth.
+    // 6. Publication port (T-002 catalog; wired by T-010). The sink reports
+    //    bounded results; a non-ok result — or a thrown error, mapped onto the
+    //    same shape — surfaces as publicationSync { ok: false, reason } while
+    //    the physical store stays the source of truth.
     let publicationSync: ReusePublicationSyncReport = { ok: true };
-    if (this.publicationSink != null) {
+    const sink = this.publicationSink;
+    if (sink != null) {
       try {
-        this.publicationSink.recordVerification({
+        const verified = sink.recordVerification({
           fingerprint: session.fingerprint,
           stagingToken: session.stagingId,
           verification: {
@@ -692,11 +743,18 @@ export class ReuseObjectStore {
           },
           sizeBytes: stagedBytes,
         });
-        this.publicationSink.confirmPublication({
-          fingerprint: session.fingerprint,
-          stagingToken: session.stagingId,
-          bodyRef: session.key,
-        });
+        if (verified != null && verified.ok === false) {
+          publicationSync = { ok: false, reason: boundReason(verified.reason) };
+        } else {
+          const confirmed = sink.confirmPublication({
+            fingerprint: session.fingerprint,
+            stagingToken: session.stagingId,
+            bodyRef: session.key,
+          });
+          if (confirmed != null && confirmed.ok === false) {
+            publicationSync = { ok: false, reason: boundReason(confirmed.reason) };
+          }
+        }
       } catch (err) {
         publicationSync = { ok: false, reason: backendReason("publication sink failed", err) };
       }
@@ -709,8 +767,94 @@ export class ReuseObjectStore {
       scope: session.scope,
       tenantId: session.tenantId,
       deduplicated: false,
+      publishPath: published.publishPath,
       publicationSync,
     };
+  }
+
+  /**
+   * Streaming publish: re-streams the staged body into the publish key through
+   * an incremental digest; a mismatch (or declared-size overflow) aborts the
+   * copy before the publish key is exposed. When no stream capability exists,
+   * degrades to an explicit full-buffer getBytes copy (reported as
+   * "degraded_getbytes"). The physical result is re-verified (size + digest)
+   * after the write either way.
+   */
+  private async publishStaged(
+    internal: InternalSession,
+  ): Promise<{ kind: "succeeded"; publishPath: "streamed" | "degraded_getbytes" } | ReuseStoreRejection> {
+    const session = internal.session;
+    const nativeCandidate = this.streamSource?.getStream(internal.stagingKey) ?? undefined;
+    if (nativeCandidate != null) {
+      const stagedSource: AsyncIterable<Uint8Array> = nativeCandidate;
+      const hash = createHash(session.algorithm);
+      let streamed = 0;
+      const expectedDigest = session.expectedDigest;
+      const expectedMax = session.expectedSizeBytes;
+      async function* verifiedStream(): AsyncIterable<Uint8Array> {
+        for await (const chunk of stagedSource) {
+          hash.update(chunk);
+          streamed += chunk.byteLength;
+          if (expectedMax != null && streamed > expectedMax) {
+            throw new StagingSizeOverflowError(streamed, expectedMax);
+          }
+          yield chunk;
+        }
+        if (hash.digest("hex") !== expectedDigest) {
+          throw new PublishDigestMismatchError(expectedDigest);
+        }
+      }
+      try {
+        const putMeta = await this.backend.put(session.key, verifiedStream(), internal.contentType);
+        if (
+          putMeta.size_bytes !== streamed ||
+          (putMeta.sha256 != null && putMeta.sha256 !== expectedDigest)
+        ) {
+          await this.deleteQuiet(session.key);
+          return rejected("staging_failed", "published object failed physical re-verification; publication rolled back");
+        }
+        return { kind: "succeeded", publishPath: "streamed" };
+      } catch (err) {
+        // The publish key must never expose an unverified body: roll back and
+        // abort with a bounded reason (the generator throws before any backend
+        // finalizes its write, so nothing is exposed; the delete is defense
+        // in depth for backends without atomic put).
+        await this.deleteQuiet(session.key);
+        if (err instanceof PublishDigestMismatchError) {
+          return rejected(
+            "staging_failed",
+            `publish copy digest mismatch: streamed bytes do not match expected ${session.algorithm} digest ${expectedDigest}; publication aborted, key not exposed`,
+          );
+        }
+        if (err instanceof StagingSizeOverflowError) {
+          return rejected(
+            "staging_failed",
+            `publish copy exceeded declared size_bytes (declared ${expectedMax}, streamed ${err.stagedBytes}); publication aborted, key not exposed`,
+          );
+        }
+        return rejected("staging_failed", backendReason("streaming publish failed", err));
+      }
+    }
+    // Degraded fallback (documented, reported on the result): full-buffer copy
+    // via getBytes when the store was constructed without a stream source.
+    const stagedBody = await this.getBytesQuiet(internal.stagingKey);
+    if (stagedBody == null) {
+      return rejected("staging_failed", "staged object vanished before publication");
+    }
+    try {
+      const putMeta = await this.backend.put(session.key, stagedBody, internal.contentType);
+      if (
+        putMeta.size_bytes !== stagedBody.byteLength ||
+        (putMeta.sha256 != null && putMeta.sha256 !== session.expectedDigest)
+      ) {
+        await this.deleteQuiet(session.key);
+        return rejected("staging_failed", "published object failed physical re-verification; publication rolled back");
+      }
+      return { kind: "succeeded", publishPath: "degraded_getbytes" };
+    } catch (err) {
+      await this.deleteQuiet(session.key);
+      return rejected("staging_failed", backendReason("publication write failed", err));
+    }
   }
 
   /** Abort a staging session; staging bytes are cleaned (idempotent). */
@@ -915,6 +1059,7 @@ export class ReuseObjectStore {
         bytes_freed: entry.sizeBytes,
         current_measured_physical_bytes: await this.safeRetainedTotal(),
         eviction_reason: input.reason,
+        reason: null,
         measurement_quality: "exact",
       });
     }
@@ -978,6 +1123,7 @@ export class ReuseObjectStore {
       bytes_freed: meta.size_bytes,
       current_measured_physical_bytes: await this.safeRetainedTotal(),
       eviction_reason: "manual_policy",
+      reason: null,
       measurement_quality: "exact",
     });
     return { kind: "deleted", freedBytes: meta.size_bytes };
@@ -1058,28 +1204,37 @@ export class ReuseObjectStore {
       return rejected("scope_denied", backendReason("reuse key derivation failed", err));
     }
 
-    // Refetch-after-eviction signal (§9.6): once per eviction, so repeated
-    // misses against the same eviction do not overstate refetch work.
+    // Refetch-after-eviction gate, conditioned on physical existence: if the
+    // object re-appeared (e.g. re-admitted by another store instance on the
+    // shared backend), the local evicted marker is stale and physical truth
+    // wins. Otherwise this is a genuine post-eviction miss and the §9.6 signal
+    // hook fires (once per eviction, so repeated misses do not overstate
+    // refetch work).
     const evicted = this.evictedFingerprints.get(validated.fingerprint);
     if (evicted != null) {
-      if (!evicted.refetchSignaled) {
-        evicted.refetchSignaled = true;
-        this.refetchEventCount = (this.refetchEventCount ?? 0) + 1;
-        this.emitAccounting({
-          event: "refetch_after_eviction",
-          timestamp: this.clock(),
-          key,
-          fingerprint: validated.fingerprint,
-          scope: identity.sharing_scope,
-          tenantId: identity.tenant_id ?? null,
-          physical_retained_delta_bytes: null,
-          bytes_freed: null,
-          current_measured_physical_bytes: null,
-          eviction_reason: evicted.reason,
-          measurement_quality: "exact",
-        });
+      if ((await this.headQuiet(key)) != null) {
+        this.evictedFingerprints.delete(validated.fingerprint);
+      } else {
+        if (!evicted.refetchSignaled) {
+          evicted.refetchSignaled = true;
+          this.refetchEventCount = (this.refetchEventCount ?? 0) + 1;
+          this.emitAccounting({
+            event: "refetch_after_eviction",
+            timestamp: this.clock(),
+            key,
+            fingerprint: validated.fingerprint,
+            scope: identity.sharing_scope,
+            tenantId: identity.tenant_id ?? null,
+            physical_retained_delta_bytes: null,
+            bytes_freed: null,
+            current_measured_physical_bytes: null,
+            eviction_reason: evicted.reason,
+            reason: null,
+            measurement_quality: "exact",
+          });
+        }
+        return missed("reuse object was evicted; refetch from origin is required");
       }
-      return missed("reuse object was evicted; refetch from origin is required");
     }
     return {
       kind: "hit",
@@ -1247,10 +1402,29 @@ export class ReuseObjectStore {
     }
   }
 
-  private async discardSession(internal: InternalSession, _reason: string): Promise<void> {
+  /**
+   * Clean up a staging session (abort / verification failure / budget
+   * rejection / publish failure / dedup) and emit the bounded
+   * staging_discarded accounting event exactly once per discard.
+   */
+  private async discardSession(internal: InternalSession, reason: string): Promise<void> {
     await this.deleteQuiet(internal.stagingKey);
     internal.state = "done";
     this.sessions.delete(internal.session.stagingId);
+    this.emitAccounting({
+      event: "staging_discarded",
+      timestamp: this.clock(),
+      key: internal.stagingKey,
+      fingerprint: internal.session.fingerprint,
+      scope: internal.session.scope,
+      tenantId: internal.session.tenantId,
+      physical_retained_delta_bytes: 0,
+      bytes_freed: internal.stagedBytes,
+      current_measured_physical_bytes: null,
+      eviction_reason: null,
+      reason: boundReason(reason),
+      measurement_quality: "exact",
+    });
   }
 
   private rejectWithCatalog(
