@@ -1,0 +1,15 @@
+7ba6f332d98fc1ab89d4f56376eb4f54537ae126647ca78b792d59aefc415d5b *verify/v0.4-chk002/run-20261004-b1r2/01-gate-install.txt
+9b8c08b319b7950c07cf19aafd5d06fe2177e9017414c6e85c4ec6304288c2a2 *verify/v0.4-chk002/run-20261004-b1r2/02-gate-cp-typecheck.txt
+7eed8cad3dea29402cfbfe9482c5be2b6e291b53f9a99d6b71646a0e7a6eaf99 *verify/v0.4-chk002/run-20261004-b1r2/03-gate-cp-vitest.txt
+699f29da55a52478dbfcd751cd58be59e0e3a02cbe565dcfefcd63f7c1e15954 *verify/v0.4-chk002/run-20261004-b1r2/04-gate-full-typecheck.txt
+638b2e5a9832def2fa531a8d09da05af4a1b0b55e44f402923050febcb381787 *verify/v0.4-chk002/run-20261004-b1r2/05-gate-full-test.txt
+9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa *verify/v0.4-chk002/run-20261004-b1r2/01-gate-install.exit
+9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa *verify/v0.4-chk002/run-20261004-b1r2/02-gate-cp-typecheck.exit
+9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa *verify/v0.4-chk002/run-20261004-b1r2/03-gate-cp-vitest.exit
+9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa *verify/v0.4-chk002/run-20261004-b1r2/04-gate-full-typecheck.exit
+9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa *verify/v0.4-chk002/run-20261004-b1r2/05-gate-full-test.exit
+d8f20aa31fabb48d1da0ed0a0028bf7b076c82e6b2a9dc26766656d94c7f86aa *verify/v0.4-chk002/run-20261004-b1r2/06-wsl-nodeagent-capture.txt
+dcb5f82d25e674be1788648ffb361e3c4f3cd233f020b98829a7f6305c4c6205 *verify/v0.4-chk002/run-20261004-b1r2/07-wsl-controlplane-checkpoint-save.txt
+4eeabf280cbe12a82bc8d5d0b2ecd32107c1cfb90117c740f079ace12775de99 *verify/v0.4-chk002/run-20261004-b1r2/08-wsl-storage-checkpoints.txt
+dbba6e4f92cc83bb0af6821e7fb54053f936012fd622062d2cfba0a9687cbad9 *verify/v0.4-chk002/run-20261004-b1r2/host.txt
+e8fe027280bdacb26e1b038ced741afd9e6d8445badde5fdef263ea5c0f3fc37 *verify/v0.4-chk002/run-20261004-b1r2/wsl-run.sh
