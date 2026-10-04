@@ -1,0 +1,176 @@
+# RES001 JIT Execution Pack — PREPARATION DRAFT (NOT BOUND).
+# Drafted by analyst dispatch zcode-kimi-analyst-res001 (analysis only) from
+# version/v0.4.0@b95c830e29323ba694485b10533413d23b142483 (tree 36c07e04573da434a28de015975c8133eea94271).
+# The Controller — not the Builder, not the analyst — verifies, resolves
+# binding_decisions Q1..Q4, binds base/dependency identities and may rebind or
+# regenerate at the then-current integration SHA. Every decision below marked
+# "CONTROLLER_DECISION" is an open question, not a chosen resolution.
+schema: ai-dev/execution-pack-v4
+pack_id: v0.4-RES001-PREP
+task_id: RES001
+repository: kaicreator-mm/runx
+version: v0.4.0
+parent_issue: '#125'
+readiness: DRAFT_NOT_BOUND
+pack_state_at_generation: 'DRAFT (dependencies incomplete: CHK002 unmerged; Q1..Q4 open)'
+analysis_base:
+  sha: b95c830e29323ba694485b10533413d23b142483
+  tree: 36c07e04573da434a28de015975c8133eea94271
+  note: same integration commit the CHK002 pack (docs/implementation/v0.4/execution-packs/CHK002/b95c830e/) is bound to; CHK002 code surfaces were read from origin/task/v0.4-CHK002-workspace-save (final modulo review)
+base_sha: b95c830e29323ba694485b10533413d23b142483
+base_tree: 36c07e04573da434a28de015975c8133eea94271
+integration_target: version/v0.4.0
+branch: PREP/v0.4-RES001 (this preparation branch; Controller cuts task/v0.4-RES001-release-orchestration at bind time)
+branch_start_rule: 'Controller cuts the task branch at the live integration SHA after CHK002 merges and Q1..Q4 are
+  adjudicated; every CHK002-branch anchor in IMPLEMENTATION_MAP.md must be re-verified against the merged CHK002
+  tree before any edit; mismatch => STOP TASK_PACK_DEFECT.'
+task_pack_ref: b418ca97edda627557426fefdc7db75162f69424:docs/implementation/v0.4/task-packs/WAVE2-R1.md#res001--release-orchestration
+frozen_authority:
+  task_pack_blob: 2a55c8fc7c62051f5d8cf5f3348d5475950f9e42
+  wave1_common_rules: b418ca97edda627557426fefdc7db75162f69424:docs/implementation/v0.4/task-packs/WAVE1-R1.md (blob 75326dcf0122d5b562929100955a2c6c5771b6af; normative S0-S5 slots, lifecycle, evidence rules)
+  frozen_prd: docs/PRD-v0.4-DRAFT.md at commit 935a57334ec3781323537b7ad16432fb50d64a5a, blob 9daa112560c7d93c8c8610a3823ce3bfa001c92c (P7; §§4.2, 4.6 Release, 5 Release C2 step, §6 journeys 10-11)
+  frozen_l2: docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md at commit b099c8515af0b41c0dd4efc9d0efdf487865a017, blob d1d55d5aa5b06a1ff6226fa962ceab182af5d0b2 (§8 Release protocol + failure/restart rows "Upload fails", "C2 committed, provider release uncertain", "CP restart during op"; §11 Provider delegation)
+  frozen_dag: '#108 DAG-v0.4-R1; RES001 row: ENV003 + CHK002 + RT003 -> RES001; Orchestration lane; S2 slot (release handler)'
+  amendment_a1: docs/implementation/v0.4/task-packs/AMENDMENT-A1-OBS1.md — reviewed; NET001/WIR001/INT001 scope only, no RES001 delta, no dependency-edge change
+  pinned_standard_revision: 88aa35a6ac6ceec859c7c1d9114828873842c0c5 (standards/EXECUTION_PACK_STANDARD.md; runx DISPATCH-PROTOCOL-v0.4 §3b R2 + §3c/§3d apply)
+  example_bound_packs:
+  - docs/implementation/v0.4/execution-packs/CHK002/b95c830e/ (pre-merge; on task/v0.4-CHK002-workspace-save)
+  - docs/implementation/v0.4/execution-packs/ENV003/4a8ae6f0/
+  - docs/implementation/v0.4/execution-packs/ENV002/23b62f2d/
+  - docs/implementation/v0.4/execution-packs/ALLOC001/2e2720ca/
+  - docs/implementation/v0.4/execution-packs/RT003/23b62f2d/
+dependency_completion:
+- ENV003@b95c830e29323ba694485b10533413d23b142483
+- RT003@23b62f2db216286a2d49c68a1c6ab8e5da50d4ee
+- CHK002@PENDING_MERGE  # PLACEHOLDER — CHK002 not merged at draft time. Its pack is bound at this exact base (b95c830e29323ba694485b10533413d23b142483) and its branch is task/v0.4-CHK002-workspace-save. The Controller MUST replace this token with the exact 40-hex CHK002 merge SHA before any READY/binding; while the placeholder remains this pack is NOT executable.
+- ENV002@4a8ae6f0c9bbc4617b9d9baee72a8e4b09945ab2  # transitive
+- ALLOC001@9696f8353dc21ee6a93fa17ffcb9838e78893358  # transitive
+- CHK001@855850e13cabdb495f1c6a4413bc6c6698ceb2d0  # transitive
+- NET001@2ac9aa9ad593df35fea8a735ccd5fc8acf1547c9  # transitive
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+risk: high
+review: required_fresh_independent_exact_sha
+l3_required: true
+generated_by: zcode-kimi-analyst-res001 (advisory draft for claude-code:runx-v04-controller)
+generated_at: '2026-10-04'
+retention: durable
+package_excluded: true
+s2_slot:
+  id: S2
+  concern: control-plane agent-gateway/server typed command/result entry and handler registry
+  merge_order: [ENV003 (registry introducer, merged), CHK002 (pending), RES001 (this task), RES002]
+  holder_at_bind: RES001, after the CHK002 merge lands its checkpoint_save_capture registration
+s1_note: RES001 is NOT an S1 holder. No DDL/schema edits are proposed (see Q2 for the additive method-only Store primitive question).
+material_paths:
+- packages/contracts/src/environment.ts
+- packages/contracts/src/checkpoint.ts
+- packages/control-plane/src/environments.ts
+- packages/control-plane/src/environment-agent-registry.ts
+- packages/control-plane/src/allocation.ts
+- packages/control-plane/src/server.ts
+- packages/control-plane/src/store/schema.ts
+- packages/control-plane/src/store/sqlite.ts
+- packages/control-plane/src/checkpoint-save.ts
+- packages/node-agent/src/environment-runner.ts
+- docs/implementation/v0.4/execution-packs/CHK002/b95c830e/
+- docs/implementation/v0.4/task-packs/WAVE1-R1.md
+- docs/implementation/v0.4/task-packs/WAVE2-R1.md
+read_only_material_paths:
+- packages/contracts/src/environment.ts
+- packages/contracts/src/checkpoint.ts
+- packages/control-plane/src/environments.ts
+- packages/control-plane/src/allocation.ts
+- packages/control-plane/src/store/schema.ts
+- packages/control-plane/src/checkpoint-save.ts
+- packages/node-agent/src/environment-runner.ts
+allowed_write_set:
+- packages/control-plane/src/release-orchestration.ts  # new CP release orchestration module (name may vary inside the write set at bind time)
+- packages/control-plane/test/release-orchestration.test.ts
+- packages/control-plane/src/environment-agent-registry.ts  # S2 slot: additive release-scoped registration only (see Q3)
+- docs/implementation/v0.4/l3/RES001_release-orchestration.md
+- verify/v0.4-res001/**
+- CONTROLLER_DECISION_Q2_write_set_extension: 'store/sqlite.ts additive method-only release primitives (zero DDL) — NOT in the W2-R1 allowed write set as written; requires an explicit Controller grant or a Task Pack defect ruling (see binding_decisions Q2).'
+forbidden_scope:
+- Save codec, capture walker, archive/PAX format, restore/install, storage transport internals (CHK001/CHK002/CHK003 owners)
+- allocator/scheduler/lease internals, placement order, provider SDK/lifecycle changes (ALLOC001 owner)
+- Store DDL/schema/migration edits beyond consuming CHK002's checkpoints table and ENV002 op-phase helpers
+- second public Save operation inside Release; recapture-as-retry; destructive Release-without-Save; autosave
+- false RELEASED; reporting release AMBIGUOUS as released; discarding RELEASING state on transport errors
+- API/UI routes, admin composition, public CLI, S5 root manifests/lockfile
+- RES002/API002/WIR001/UX001 composition; editing frozen S0 contracts without a Controller-declared amendment
+- process reattachment; automatic replay of side-effect commands
+real_environment_profile:
+  provider_effects: FAKE_ONLY (VAL001 owns real provider effects); real ownership OUTCOME claims only where a real fixed-pool/lease tuple is actually run, otherwise explicit NON_CLAIM
+  fixed_pool:
+    gate: RUNX_RES001_FIXED_POOL=1
+  lease_tuple:
+    gate: RUNX_RES001_LEASE=1
+    claim_rule: absent gate means LEASE_RELEASE_REAL_EFFECT=NOT_CLAIMED, not failure
+  linux:
+    required_for_release_tuple_oracles: true
+    gate: RUNX_RES001_REAL_LINUX=1
+  sqlite:
+    note: restart/convergence oracles run against a real on-disk SQLite store (process kill + reopen); no power-loss claim
+  isolation_rule: every describe owns its env/allocation/op identities, storage prefix and database; no shared-service restarts; no host networking
+validation_profile:
+  install: pnpm install --frozen-lockfile
+  focused_then_full: true
+  full_typecheck: pnpm typecheck
+  full_test: pnpm test
+  evidence_rule: code commit C first; any evidence-only E may change only verify/v0.4-res001/**
+  independent_review: fresh strong-capable reviewer on exact candidate SHA (RISK=high, REVIEW=required)
+  routing: DISPATCH-PROTOCOL-v0.4 §3b rule R2 — one local operator end-to-end; Web review only
+  quality_rules: §3c invariant enforcement + direct-construction adversarial negatives + coverage table apply; §3d blocking bar (P0/P1) and round cap 2 apply
+core_artifacts:
+- MANIFEST.yaml
+- EXECUTION_CONTRACT.md
+- TEST_MATRIX.yaml
+- FAILURE_MATRIX.yaml
+- IMPLEMENTATION_MAP.md
+- REVIEW_CHECKLIST.md
+optional_artifacts:
+- LOCAL_AGENT_PROMPT.md
+binding_decisions:
+- 'Q1 (CONTROLLER_DECISION — release-internal Save publication authority). The frozen CHK001 predicate decideCheckpointPublication
+  (packages/contracts/src/checkpoint.ts:432) denies unless environment.state === READY and operation.kind === SAVE
+  (denials environment_not_ready / operation_not_save, checkpoint.ts:450-461). The CHK002 pack Q1 adjudication
+  (CHK002/b95c830e MANIFEST binding_decisions) amends this at CHK002 merge to state === SAVING + kind === SAVE and
+  explicitly records "Release-internal save deferred to RES001". W2-R1 §RES001 and L2 §8 Release protocol require the
+  internal Save to run under the SAME RELEASE op token with state RELEASING (kind RELEASE) and forbid a separate
+  public Save — so the post-CHK002 predicate rejects exactly the release-internal publication RES001 must perform,
+  and the CHK002 registry seam queueCheckpointSaveCapture hard-codes SAVING+SAVE (CHK002 branch
+  environment-agent-registry.ts:417-444). Options: (A) one further narrow authorized CHK001 predicate extension at
+  RES001 bind admitting (RELEASING, RELEASE) for the release-internal scope, mirroring the CHK002 Q1 zero-deletion
+  exception precedent [recommended]; (B) a pack-local release publication decision reusing
+  isCheckpointPublicationAuthorizationIntact (checkpoint.ts:388) with explicit RELEASING/RELEASE fence checks — no
+  CHK001 edit but forks publication authority (weaker; needs Controller acceptance); (C) rule TASK_PACK_DEFECT and
+  stop. Do not let the Builder choose.'
+- 'Q2 (CONTROLLER_DECISION — dedicated RES001 Store primitives vs write set). The Release protocol needs fenced
+  transactions no existing primitive provides: (a) RELEASING claim transition + internal phase persistence, (b)
+  release effect identity recorded on the RELEASE op (recordEnvironmentAllocation validates effectId ===
+  acquire_effect_key only, sqlite.ts:3091, so it cannot record a release effect), (c) one-transaction RELEASED commit
+  (state RELEASED + current = C2 checkpoints row + owner ended_at + op terminal; model: finalizeEnvironmentDelete
+  sqlite.ts:3390), (d) Save-phase failure restore to READY with owner retained (releaseTerminalState save_failed
+  branch). Base sqlite.ts has no RELEASING/RELEASED state write (only READY 3250 / DELETED 3455; CHK002 adds
+  SAVING). W2-R1 allowed write set does not list store/sqlite.ts. Options: (A) grant RES001 additive method-only
+  sqlite.ts additions (zero DDL; declared in this pack and serialized after the CHK002 merge) [recommended]; (B)
+  Task Pack write-set amendment; (C) rule TASK_PACK_DEFECT. No schema/DDL change is requested either way.'
+- 'Q3 (CONTROLLER_DECISION — release-internal capture dispatch seam). CHK002 node-side handleCheckpointSaveCapture
+  (CHK002 branch environment-runner.ts:670) is op-kind agnostic (incarnation + true-quiescence + current-root checks
+  only), so the release can reuse it unchanged; but CHK002 CP-side queueCheckpointSaveCapture rejects state !==
+  SAVING / kind !== SAVE. Options: (A) additive release-scoped queue/dispatch methods on EnvironmentAgentRegistry
+  (e.g. queueReleaseCheckpointCapture) admitting (RELEASING, RELEASE) with the same immutable-input single-command
+  dedupe, reusing CHK002 command schema and node handler untouched [recommended; S2 slot additive, zero deleted
+  lines]; (B) widen CHK002-owned queueCheckpointSaveCapture with a scope parameter (edits CHK002-owned lines —
+  zero-deletion discipline risk).'
+- 'Q4 (CONTROLLER_DECISION — release phase representation). EnvironmentOperationPhaseSchema is ADMITTED|RUNNING|
+  COMPLETED|FAILED only (contracts/src/environment.ts:175); the release-internal phases RELEASING-SAVING ->
+  CHECKPOINT_COMMITTED(C2) -> RELEASING_COMPUTE have no schema field. L2 §8 allows "state + durable operation phase"
+  representation. Options: (A) phase facts persisted as durable op-internal facts (effect_ids/result_json of the
+  RELEASE op written only by the Q2 fenced primitives; environment.state carries RELEASING) — no S0 change
+  [recommended]; (B) S0 contract amendment adding release phases (heavier; only if Controller deems explicit phase
+  columns normative). Restart reconstruction (RES001-F4) reads the persisted phase facts; under (A) the concrete
+  encoding is fixed at bind time in IMPLEMENTATION_MAP.'
+- 'Precedent carried: CHK002 Q7 capture-safety parameterization does not alter RES001 (release never calls the
+  validator directly). ENV002 R1 P3-OBS-1 (transitional-state result => conflict + evidence, no mutation, no replay)
+  binds RES001 result handling. Protocol routing R2 applies (one local operator end-to-end).'
