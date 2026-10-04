@@ -54,8 +54,20 @@ export function checkpointSaveStoragePrefix(tenant: string, opId: string, checkp
   return `checkpoints/tenants/${part(tenant, "tenant")}/ops/${part(opId, "op_id")}/${part(checkpointId, "checkpoint_id")}/`;
 }
 
-/** Typed Save-capture order: server-owned facts only, strict keys. */
-export const CheckpointSaveCaptureOrderSchema = z
+/**
+ * Durable Save op-id derivation, mirroring the Tx1 store primitive's
+ * content-derived id (`env-op-` + sha256 over {env_id, kind: "SAVE",
+ * request_key, input_hash}, truncated) so {@link CheckpointSaveService.observe}
+ * addresses the exact same durable op the claim resolves by request key, at any
+ * history age (R2 P2-04, #198). Module-private: the public runtime export
+ * surface is pinned by the MN-public-wire test. Cross-checked against real
+ * minted op ids by the >100-entry counterexample test.
+ */
+function checkpointSaveOperationId(envId: string, requestKey: string, inputHash: string): string {
+  return `env-op-${sha256Hex(stableStringify({ env_id: envId, kind: "SAVE", request_key: requestKey, input_hash: inputHash })).slice(0, 40)}`;
+}
+
+/** Typed Save-capture order: server-owned facts only, strict keys. */export const CheckpointSaveCaptureOrderSchema = z
   .object({
     tenant: z.string().min(1),
     env_id: IdSchema,
@@ -182,6 +194,18 @@ export class CheckpointSaveService {
    * Tx1 claim + single Save-capture dispatch. Same request key + same input
    * observes the same durable op and never re-dispatches capture; same key
    * + different input conflicts before any effect.
+   *
+   * R2 P1-03 (#198): every step after the durable Tx1 commit is fallible
+   * service-local logic (allocation admission, order validation, registry
+   * currentness). A throw there must never strand the just-committed
+   * non-terminal SAVING authority: the fenced compensation terminalizes the op
+   * through the dedicated failure primitive using the exact post-claim fence
+   * from the Tx1 result (the same generation + post-claim state_version the
+   * SAVE op row durably carries as expected_generation/expected_state_version,
+   * so the resolution path stays reconstructible across a restart), then the
+   * original error propagates. A retry with the same request key therefore
+   * observes the same (now terminal) op — no second capture, no stranded
+   * SAVING.
    */
   claim(request: CheckpointSaveClaimRequest): CheckpointSaveClaim {
     const inputHash = `sha256:${sha256Hex(stableStringify(request.input))}`;
@@ -197,41 +221,46 @@ export class CheckpointSaveService {
     if (claimed.kind === "observe_existing") {
       return { kind: "observe_existing", environment_operation: claimed.operation };
     }
-    const allocation = this.requireCurrentAllocation(request.env_id, request.expected_generation);
-    const order = CheckpointSaveCaptureOrderSchema.parse({
-      tenant: request.tenant,
-      env_id: request.env_id,
-      generation: request.expected_generation,
-      owner_id: claimed.owner.owner_id,
-      agent_incarnation_id: claimed.owner.agent_incarnation_id,
-      op_id: claimed.operation.op_id,
-      operation_token: claimed.operation_token,
-      checkpoint_id: claimed.reservation.checkpoint_id,
-      checkpoint_revision: claimed.reservation.checkpoint_revision,
-      allocation,
-      storage_op_prefix: checkpointSaveStoragePrefix(request.tenant, claimed.operation.op_id, claimed.reservation.checkpoint_id),
-      limits: this.limits,
-    });
-    const captureCommand = this.registry.queueCheckpointSaveCapture({
-      fence: {
-        envId: request.env_id,
-        opId: claimed.operation.op_id,
-        operationToken: claimed.operation_token,
+    try {
+      const allocation = this.requireCurrentAllocation(request.env_id, request.expected_generation);
+      const order = CheckpointSaveCaptureOrderSchema.parse({
+        tenant: request.tenant,
+        env_id: request.env_id,
         generation: request.expected_generation,
-        ownerId: claimed.owner.owner_id,
-        stateVersion: claimed.environment.state_version,
-      },
-      allocation,
-      order,
-    });
-    return {
-      kind: "created",
-      environment_operation: claimed.operation,
-      operation_token: claimed.operation_token,
-      reservation: claimed.reservation,
-      capture_command: captureCommand,
-      environment_state_after: claimed.environment.state,
-    };
+        owner_id: claimed.owner.owner_id,
+        agent_incarnation_id: claimed.owner.agent_incarnation_id,
+        op_id: claimed.operation.op_id,
+        operation_token: claimed.operation_token,
+        checkpoint_id: claimed.reservation.checkpoint_id,
+        checkpoint_revision: claimed.reservation.checkpoint_revision,
+        allocation,
+        storage_op_prefix: checkpointSaveStoragePrefix(request.tenant, claimed.operation.op_id, claimed.reservation.checkpoint_id),
+        limits: this.limits,
+      });
+      const captureCommand = this.registry.queueCheckpointSaveCapture({
+        fence: {
+          envId: request.env_id,
+          opId: claimed.operation.op_id,
+          operationToken: claimed.operation_token,
+          generation: request.expected_generation,
+          ownerId: claimed.owner.owner_id,
+          stateVersion: claimed.environment.state_version,
+        },
+        allocation,
+        order,
+      });
+      return {
+        kind: "created",
+        environment_operation: claimed.operation,
+        operation_token: claimed.operation_token,
+        reservation: claimed.reservation,
+        capture_command: captureCommand,
+        environment_state_after: claimed.environment.state,
+      };
+    } catch (error) {
+      this.compensateClaimedSave(claimed, request.expected_generation, error);
+      throw error;
+    }
   }
 
   /**
@@ -276,20 +305,68 @@ export class CheckpointSaveService {
     return this.store.failCheckpointSave({ ...input, now: this.now() });
   }
 
-  /** Durable op-history observation; never re-dispatches or recaptures. */
+  /**
+   * Durable op-history observation; never re-dispatches or recaptures.
+   *
+   * R2 P2-04 (#198): the Tx1 claim resolves the request key with an unbounded
+   * durable lookup, so observe() resolves the exact (key, input) op through its
+   * content-derived durable op id at any history age — not only within the
+   * 100-entry history window. The window scan is retained solely to report the
+   * same-key/different-input conflict while the binding op is still inside it
+   * (claim() reports that conflict at any age; the unbounded store key index
+   * needed to mirror that here is #196/ENV002 scope).
+   */
   observe(request: Pick<CheckpointSaveClaimRequest, "env_id" | "request_key" | "input">): CheckpointSaveObservation {
     const inputHash = `sha256:${sha256Hex(stableStringify(request.input))}`;
+    const exact = this.store.getEnvironmentOperation(
+      checkpointSaveOperationId(request.env_id, request.request_key, inputHash),
+    );
+    if (exact != null && exact.kind === "SAVE") {
+      const verdict = resolveCheckpointSaveIdempotency(
+        {
+          idempotency_key: exact.idempotency_key,
+          input_hash: exact.input_hash,
+          checkpoint_id: exact.pinned_checkpoint_id ?? null,
+        },
+        { idempotency_key: request.request_key, input_hash: inputHash },
+      );
+      if (verdict.kind === "conflict") return { verdict: "conflict", operation: exact };
+      return { verdict: "observe_existing", operation: exact };
+    }
     const history = this.store.listEnvironmentHistory(request.env_id, 100);
     const existing = history.operations.find((candidate) => candidate.idempotency_key === request.request_key);
-    const verdict = resolveCheckpointSaveIdempotency(
-      existing == null
-        ? undefined
-        : { idempotency_key: existing.idempotency_key, input_hash: existing.input_hash, checkpoint_id: existing.pinned_checkpoint_id ?? null },
-      { idempotency_key: request.request_key, input_hash: inputHash },
-    );
-    if (verdict.kind === "admit_new") return { verdict: "admit_new", operation: null };
-    if (verdict.kind === "conflict") return { verdict: "conflict", operation: existing ?? null };
-    return { verdict: "observe_existing", operation: existing ?? null };
+    if (existing != null) return { verdict: "conflict", operation: existing };
+    return { verdict: "admit_new", operation: null };
+  }
+
+  /**
+   * Fenced post-commit compensation (R2 P1-03): terminalize the just-created
+   * SAVE op and restore READY idle through the dedicated failure primitive,
+   * fenced by the exact post-claim Tx1 facts. Best-effort: within the
+   * synchronous claim body no interleaving can stale the fence, and if a
+   * refusal were ever returned the fence remains durably reconstructible from
+   * the SAVE op row itself (kind SAVE, phase ADMITTED,
+   * expected_state_version = post-claim SAVING version) for restart/recovery
+   * terminalization. The primary error is never masked.
+   */
+  private compensateClaimedSave(
+    claimed: Extract<ReturnType<Store["claimCheckpointSave"]>, { kind: "created" }>,
+    generation: number,
+    cause: unknown,
+  ): void {
+    const detail = (cause instanceof Error ? cause.message : String(cause)).replace(/[\r\n\t]+/g, " ").slice(0, 300);
+    try {
+      this.fail({
+        env_id: claimed.environment.env_id,
+        op_id: claimed.operation.op_id,
+        operation_token: claimed.operation_token,
+        generation,
+        state_version: claimed.environment.state_version,
+        error_text: `checkpoint save claim failed after the durable commit: ${detail}`,
+      });
+    } catch {
+      // Resolution stays deterministic (see above); never mask the cause.
+    }
   }
 
   private requireCurrentAllocation(envId: string, generation: number): AllocationRef {

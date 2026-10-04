@@ -114,6 +114,7 @@ export type ValidatedStagedRestore = {
 interface InventoryPrivate {
   entries: readonly InventoryEntry[];
   manifest: ValidatedWorkspaceManifest;
+  safety: CheckpointArchiveSafetyScope;
 }
 
 type StagedSnapshotEntry =
@@ -504,6 +505,9 @@ function compareEntryToManifest(entry: InventoryEntry, expected: WorkspaceManife
  * posture. "capture" is the CHK002 capture self-check scope per
  * CONTROLLER_ADJUDICATION Q7 (#124): symlink target text is opaque (L2 §7),
  * so install-safety of the link text is deferred to CHK003 restore time.
+ * The scope is bound into the returned proof's private state: only an
+ * install-scope proof authorizes {@link extractValidatedCheckpointArchive}
+ * (CHK002 R2 P1-01, #198).
  */
 export type CheckpointArchiveSafetyScope = "install" | "capture";
 
@@ -627,7 +631,7 @@ export function validateCheckpointArchive(
   if (expected.size !== 0) throw new RestoreFault("CHECKPOINT_CORRUPT", "archive is missing manifest members");
 
   const proof = { entry_count: entries.length } as ValidatedArchiveInventory;
-  inventoryPrivate.set(proof as object, { entries, manifest: trustedManifest });
+  inventoryPrivate.set(proof as object, { entries, manifest: trustedManifest, safety });
   return proof;
 }
 
@@ -644,6 +648,15 @@ export async function extractValidatedCheckpointArchive(
 ): Promise<void> {
   const privateInventory = inventoryPrivate.get(inventory as object);
   if (privateInventory === undefined) throw new TypeError("validated archive inventory proof is required");
+  // Scope-bound proof (CHK002 R2 P1-01, #198): the safety scope is part of the
+  // private proof state, so a capture-scope self-check proof is not an install
+  // authority. Its symlink target text was never install-checked (Q7 defers
+  // that to CHK003 restore time), so extraction — the only proof-consuming
+  // filesystem-effect entry — refuses any non-install proof BEFORE any
+  // filesystem effect (before the staging root is even probed).
+  if (privateInventory.safety !== "install") {
+    throw new TypeError("validated archive inventory proof is not install-authorized (capture-scope proofs are capture self-check only)");
+  }
   const root = canonicalAbsoluteRoot(stagingRoot, "stagingRoot");
   await requireRealCanonicalDirectory(root);
 
