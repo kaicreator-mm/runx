@@ -10,7 +10,7 @@ CHK002 adds exactly one durable capability: publishing an immutable Workspace ch
 
 ## 2. Q1 — bound Save state predicate (CONTROLLER_ADJUDICATION 5968866987)
 
-- Tx1 (`SqliteStore.claimCheckpointSave`) moves the Environment `READY → SAVING` inside the claim transaction (CAS `WHERE state='READY' AND active_operation_id IS NULL`), reserves `next_checkpoint_revision`, inserts one `SAVE` operation whose completion fence is the post-claim `state_version + 1`, and binds the op token/checkpoint identity server-side.
+- Tx1 (`SqliteStore.claimCheckpointSave`) moves the Environment `READY → SAVING` inside the claim transaction (CAS `WHERE state='READY' AND active_operation_id IS NULL`), reserves `next_checkpoint_revision`, inserts one `SAVE` operation whose completion fence is the post-claim `state_version + 1`, and binds the op token/checkpoint identity server-side. The Save service wraps every fallible post-commit step (allocation admission, order validation, registry currentness) in the fenced `failCheckpointSave` compensation using the exact post-claim Tx1 fence — a failure terminalizes the op and restores READY, so no stranded non-terminal SAVING exists and a retry observes the same op (R2 P1-03 #198).
 - Tx2 (`SqliteStore.publishCheckpoint`) recomputes `decideCheckpointPublication` **inside** the metadata transaction against fresh durable facts. The CHK001 predicate now requires `environment.state === "SAVING"` with `operation.kind === "SAVE"`; the denial code is `environment_not_saving`. This is the single authorized CHK001 contract edit (two lines: the enum entry and the predicate; the CHK001 fixture line plus three direct negatives in `packages/contracts/test/checkpoint.test.ts`).
 - Publication commits `SAVING → READY` with `current_checkpoint_id` set, the op terminalized and the active-op slot cleared, and `state_version + 1` — all in one transaction.
 - Release-internal save (`RELEASING + RELEASE` token) is **not** enabled; RES001 owns that extension.
@@ -39,11 +39,11 @@ The S0 Environment command/result wire (`environment-command.ts`) is untouched. 
 2. recursive `readdir` sorted + `lstat` per child (no-follow);
 3. directory: same-`st_dev` ⇒ record + descend; foreign `st_dev` ⇒ excluded, never traversed;
 4. symlink: `readlink` text only (relative/absolute/dangling all representable; never dereferenced);
-5. regular file: bounded read with size-change detection, SHA-256;
+5. regular file: same-`st_dev` fence against the root device BEFORE any open/read (foreign ⇒ excluded exactly like a foreign mount, never read or captured; R2 P1-02 #198); then bounded read with size-change detection, SHA-256;
 6. FIFO/socket/device/unknown ⇒ whole capture `UNSUPPORTED_ENTRY` with sanitized relative evidence;
 7. full manifest through CHK001 `validateWorkspaceManifest` (quota overflow ⇒ `QUOTA_EXCEEDED`, whole failure);
 8. deterministic bounded PAX encode (`encodeCheckpointArchiveWithFiles`): canonical path order, ustar+PAX records, modes preserved, uid/gid/xattr/mtime/hardlink identity excluded;
-9. self-check the generated archive through the existing CHK003 `validateCheckpointArchive` in the capture safety scope (CONTROLLER_ADJUDICATION Q7: symlink target text is opaque here; install-safety is deferred to CHK003 restore time, all other rules byte-identical);
+9. self-check the generated archive through the existing CHK003 `validateCheckpointArchive` in the capture safety scope (CONTROLLER_ADJUDICATION Q7: symlink target text is opaque here; install-safety is deferred to CHK003 restore time, all other rules byte-identical). The safety scope is bound into the returned proof's private state; only an install-scope proof authorizes `extractValidatedCheckpointArchive`, which refuses any non-install proof before any filesystem effect (R2 P1-01 #198);
 10. only then mint `CAPTURED` with validated manifest, canonical bytes, archive bytes, hashes/sizes, root device and excluded foreign paths.
 
 ## 6. Store fragment (S1, additive, zero deleted lines)
@@ -58,7 +58,7 @@ The S0 Environment command/result wire (`environment-command.ts`) is untouched. 
 | K2 monotonic current | Tx1 reserves from `next_checkpoint_revision` (gaps valid); Tx2 verifies prior-current revision equals the attempt's `current_published_revision`, `next_checkpoint_revision > reserved_revision`, and `decideCheckpointPublication` rejects `reserved <= current`; `UNIQUE (env_id, checkpoint_revision)` + `op_id UNIQUE` are DB-level backstops |
 | K3 failure retains allocation/current | Save service/runner strict constructors admit no release/terminate/provider/restore/GC hook; no CHK002 code path touches allocation rows or owner `ended_at`; failures keep current pointer, and the dedicated `failCheckpointSave` restores READY idle only |
 | K4 supported capture set only | walk rejects FIFO/socket/device/unknown as whole-capture failure before any manifest identity exists; `sanitizeOutcome` can never produce a success proof for a non-CAPTURED result |
-| K5 no symlink follow / no mount crossing | lstat-only walker; link text recorded opaque; every traversed entry compared to root `st_dev`; foreign subtrees excluded; the command schema has no root field and the runner resolves the root internally from the ENV003-bound owner facts |
+| K5 no symlink follow / no mount crossing | lstat-only walker; link text recorded opaque; every traversed directory and regular file compared to root `st_dev` before descend/open (foreign directories and files excluded, never traversed/read); the command schema has no root field and the runner resolves the root internally from the ENV003-bound owner facts |
 | K6 bytes are not authority | transport returns verified backing facts only and has no pointer writer; put return alone proves nothing (readback enforced); signed URL never consulted; only the control-plane Tx2 publishes after fenced authorization |
 
 ## 8. Test coverage table (oracles → tests)

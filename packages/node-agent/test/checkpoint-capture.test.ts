@@ -10,10 +10,13 @@
  * here is a test-local real-fs backend; the production CheckpointObjectTransport
  * composition is WIR001 scope and the storage package carries its own tests.
  * The CHK002-R1 describe validates the Q7 capture-scope archive self-check by
- * direct archive construction on any host OS.
+ * direct archive construction on any host OS. The CHK002-R2 describes close
+ * review #197 P1-01 (scope-bound proof: extraction refuses capture-scope
+ * proofs before any filesystem effect) and P1-02 (a regular file on a foreign
+ * device is excluded and never read).
  */
 import { createHash } from "node:crypto";
-import { chmod, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile, statfs } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile, statfs } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -32,7 +35,7 @@ import {
   sanitizeOutcome,
 } from "../src/checkpoint-capture.ts";
 import type { CheckpointPutAuthority } from "../src/checkpoint-capture.ts";
-import { validateCheckpointArchive } from "../src/checkpoint-restore.ts";
+import { validateCheckpointArchive, extractValidatedCheckpointArchive } from "../src/checkpoint-restore.ts";
 import { EnvironmentRunner } from "../src/environment-runner.ts";
 import { ownerWorkspacePath } from "../src/environment-runner.ts";
 
@@ -477,6 +480,73 @@ describe("CHK002-R1 capture-scope validator self-check (Q7)", () => {
 });
 
 // ---------------------------------------------------------------------------
+// CHK002-R2 scope-bound proof (review #197 P1-01, dispatch v0.4-CHK002-R2-P1).
+// The capture self-check scope is bound into the validator proof's private
+// state; extraction (the only proof-consuming filesystem-effect entry) is
+// install-authority exclusive and refuses non-install proofs before any
+// filesystem effect. Host-safe by direct archive construction.
+// ---------------------------------------------------------------------------
+
+describe("CHK002-R2 scope-bound proof (P1-01)", () => {
+  it("R2-a/b (scope-bound proof): a capture-scope proof of an absolute/escaping-symlink archive is refused by the install extraction authority before any filesystem effect", async () => {
+    // (a) capture-scope validation of an absolute + escaping-symlink archive
+    // PASSES (Q7: link text is opaque at capture time).
+    const links = [
+      { kind: "symlink" as const, path: "host-link", target: "/etc/hostname" },
+      { kind: "symlink" as const, path: "escape-link", target: "../../../../etc/hostname" },
+    ];
+    const manifest = validatedManifest(links);
+    const archive = rawTar(links.map((link) => ({ kind: "symlink", path: link.path, target: link.target })));
+    const captureProof = validateCheckpointArchive(archive, manifest, LIMITS, "capture");
+    expect(captureProof.entry_count).toBe(2);
+    // The same archive is refused outright in the default install scope.
+    expect(() => validateCheckpointArchive(archive, manifest, LIMITS)).toThrowError(/unsafe symlink target/);
+
+    // (b) that capture proof is not an install authority: extraction refuses it
+    // BEFORE any filesystem effect. Against a real private staging root the
+    // refusal leaves zero entries; against a nonexistent staging root the scope
+    // rejection still fires (it precedes the canonical-directory probe).
+    const parent = await mkdtemp(path.join(tmpdir(), "runx-chk002-r2-proof-"));
+    try {
+      const staging = path.join(parent, "stage");
+      await mkdir(staging, { mode: 0o700 });
+      await expect(extractValidatedCheckpointArchive(captureProof, staging)).rejects.toThrow(TypeError);
+      await expect(extractValidatedCheckpointArchive(captureProof, staging)).rejects.toThrow(/proof is not install-authorized/);
+      expect(await readdir(staging)).toEqual([]);
+      await expect(extractValidatedCheckpointArchive(captureProof, path.join(parent, "missing-root"))).rejects.toThrow(
+        /proof is not install-authorized/,
+      );
+      expect(await readdir(parent)).toEqual(["stage"]);
+    } finally {
+      await rm(parent, { recursive: true, force: true });
+    }
+  });
+
+  it("R2-c (scope-bound proof regression): an install-scope proof still flows through extraction unchanged", async () => {
+    const fileBytes = Buffer.from("benign-install-authority", "utf8");
+    const manifest = validatedManifest([
+      { kind: "directory", path: "data", mode: 0o755 },
+      { kind: "file", path: "data/state.bin", mode: 0o644, size_bytes: fileBytes.byteLength, sha256: sha256(fileBytes) },
+    ]);
+    const archive = rawTar([
+      { kind: "directory", path: "data" },
+      { kind: "file", path: "data/state.bin", bytes: fileBytes },
+    ]);
+    const installProof = validateCheckpointArchive(archive, manifest, LIMITS);
+    const parent = await mkdtemp(path.join(tmpdir(), "runx-chk002-r2-install-"));
+    try {
+      const staging = path.join(parent, "stage");
+      await mkdir(staging, { mode: 0o700 });
+      await extractValidatedCheckpointArchive(installProof, staging);
+      expect(await readFile(path.join(staging, "data", "state.bin"))).toEqual(fileBytes);
+      expect(await readdir(staging)).toEqual(["data"]);
+    } finally {
+      await rm(parent, { recursive: true, force: true });
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Real-Linux codec fidelity tuple (RUNX_CHK002_REAL_LINUX=1).
 // ---------------------------------------------------------------------------
 
@@ -656,6 +726,49 @@ rootSuite("CHK002 privileged root-only fixtures (WSL root)", () => {
         expect(await readFile(path.join(foreign, "secret.txt"), "utf8")).toBe("foreign");
       } finally {
         execFileSync("umount", [foreign]);
+      }
+    });
+  });
+
+  it("CHK002-R2/DC-K5-foreign-file: a regular FILE on a foreign device is excluded and never read (R2 P1-02)", async () => {
+    await withRoot(async (root) => {
+      const { execFileSync } = await import("node:child_process");
+      const foreignDir = path.join(root, "foreign-fs");
+      await mkdir(foreignDir, { recursive: true });
+      // True different-device tmpfs backing for the foreign file.
+      execFileSync("mount", ["-t", "tmpfs", "tmpfs", foreignDir]);
+      const secret = "foreign-file-secret-bytes";
+      const sourceFile = path.join(foreignDir, "secret.txt");
+      await writeFile(sourceFile, secret);
+      // Bind-mount the tmpfs FILE as a plain regular file directly inside the
+      // workspace's root directory: lstat then reports the tmpfs st_dev, so the
+      // walker must exclude it exactly like a foreign mount — before any
+      // open/read (K5: every traversed directory/file st_dev).
+      const mountedFile = path.join(root, "foreign-file.txt");
+      execFileSync("touch", [mountedFile]);
+      execFileSync("mount", ["--bind", sourceFile, mountedFile]);
+      try {
+        const rootDev = Number((await lstat(root)).dev);
+        const fileDev = Number((await lstat(mountedFile)).dev);
+        expect(fileDev).not.toBe(rootDev); // oracle: the file really is foreign-device
+        await writeFile(path.join(root, "local.txt"), "local");
+        const capture = createCheckpointCapture({ limits: LIMITS });
+        const result = await capture.capture(root, LIMITS);
+        expect(result.kind).toBe("CAPTURED");
+        if (result.kind !== "CAPTURED") return;
+        const paths = result.facts.manifest.entries.map((entry) => entry.path);
+        expect(paths).toContain("local.txt");
+        expect(paths).not.toContain("foreign-file.txt");
+        // Both fences fired: the bind-mounted FILE by the foreign-device file
+        // fence, and its tmpfs backing directory by the foreign-directory fence.
+        expect(result.facts.excluded_foreign_paths).toEqual(["foreign-file.txt", "foreign-fs"]);
+        // Zero bytes of the foreign file exist anywhere in the archive.
+        expect(Buffer.from(result.facts.archive.bytes).toString("latin1").includes(secret)).toBe(false);
+        // The foreign file was never read or modified.
+        expect(await readFile(mountedFile, "utf8")).toBe(secret);
+      } finally {
+        execFileSync("umount", [mountedFile]);
+        execFileSync("umount", [foreignDir]);
       }
     });
   });
