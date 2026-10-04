@@ -5,8 +5,10 @@
  * produces a CHK001-valid canonical manifest plus a bounded deterministic PAX
  * archive. Special entries fail the whole capture; foreign-device subtrees are
  * excluded, never traversed; symlink text is opaque. The generated archive is
- * self-validated through the existing CHK003 archive validator — this module
- * never forks archive-safety interpretation. No restore, release, shell,
+ * self-validated through the existing CHK003 archive validator in the capture
+ * safety scope (CONTROLLER_ADJUDICATION Q7: symlink target text is opaque at
+ * capture time and install-safety is deferred to CHK003 restore time) — this
+ * module never forks archive-safety interpretation. No restore, release, shell,
  * GC or arbitrary-root capability exists here.
  */
 import { createHash } from "node:crypto";
@@ -435,7 +437,10 @@ export function createCheckpointCapture(deps: CheckpointCaptureDeps = {}): Check
         const archive = encodeCheckpointArchiveWithFiles(validation.manifest.entries, walk.files);
         // Self-check the generated archive through the existing CHK003
         // validator; a mismatch is an implementation defect, never a success.
-        validateCheckpointArchive(archive, validation.manifest, effective);
+        // Capture scope per CONTROLLER_ADJUDICATION Q7: symlink target text is
+        // opaque here (install-safety is CHK003 restore-time authority); every
+        // other validator rule is byte-identical to the default scope.
+        validateCheckpointArchive(archive, validation.manifest, effective, "capture");
         const manifestBytes = Buffer.from(validation.canonical_json, "utf8");
         return {
           kind: "CAPTURED",

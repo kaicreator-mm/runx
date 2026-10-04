@@ -9,6 +9,8 @@
  * shared service is touched and no host networking is used. The put authority
  * here is a test-local real-fs backend; the production CheckpointObjectTransport
  * composition is WIR001 scope and the storage package carries its own tests.
+ * The CHK002-R1 describe validates the Q7 capture-scope archive self-check by
+ * direct archive construction on any host OS.
  */
 import { createHash } from "node:crypto";
 import { chmod, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile, statfs } from "node:fs/promises";
@@ -19,15 +21,18 @@ import {
   EcfError,
   EnvironmentAgentCapabilitySchema,
   WORKSPACE_CONTRACT_VERSION,
+  WORKSPACE_ROOT,
   WorkspaceManifestLimitsSchema,
+  validateWorkspaceManifest,
 } from "@ecf/contracts";
-import type { ImmutableObjectRef } from "@ecf/contracts";
+import type { ImmutableObjectRef, ValidatedWorkspaceManifest } from "@ecf/contracts";
 import {
   CheckpointSaveCaptureCommandSchema,
   createCheckpointCapture,
   sanitizeOutcome,
 } from "../src/checkpoint-capture.ts";
 import type { CheckpointPutAuthority } from "../src/checkpoint-capture.ts";
+import { validateCheckpointArchive } from "../src/checkpoint-restore.ts";
 import { EnvironmentRunner } from "../src/environment-runner.ts";
 import { ownerWorkspacePath } from "../src/environment-runner.ts";
 
@@ -331,6 +336,147 @@ describe("CHK002 runner Save-capture seam", () => {
 });
 
 // ---------------------------------------------------------------------------
+// CHK002-R1 capture-scope validator self-check (CONTROLLER_ADJUDICATION Q7).
+// Archives are built by direct byte-level TAR construction — the same raw
+// writer style the CHK003 validator tests use, extended with a FIFO member
+// kind — never through a production-encoder shortcut. Default ("install")
+// scope behavior is covered in checkpoint-restore.test.ts (CHK002-R1-a).
+// ---------------------------------------------------------------------------
+
+interface RawTarEntry {
+  path: string;
+  kind: "file" | "directory" | "symlink" | "fifo";
+  mode?: number;
+  bytes?: Uint8Array;
+  target?: string;
+}
+
+function writeAscii(block: Buffer, offset: number, length: number, value: string): void {
+  block.fill(0, offset, offset + length);
+  block.write(value, offset, Math.min(length, Buffer.byteLength(value)), "utf8");
+}
+
+function writeOctal(block: Buffer, offset: number, length: number, value: number): void {
+  const raw = value.toString(8).padStart(length - 1, "0").slice(-(length - 1));
+  writeAscii(block, offset, length, `${raw}\0`);
+}
+
+function rawTar(entries: RawTarEntry[]): Uint8Array {
+  const chunks: Buffer[] = [];
+  for (const entry of entries) {
+    const body = Buffer.from(entry.bytes ?? []);
+    const header = Buffer.alloc(512);
+    writeAscii(header, 0, 100, entry.path + (entry.kind === "directory" && !entry.path.endsWith("/") ? "/" : ""));
+    writeOctal(header, 100, 8, entry.mode ?? (entry.kind === "directory" ? 0o755 : 0o644));
+    writeOctal(header, 108, 8, 0);
+    writeOctal(header, 116, 8, 0);
+    writeOctal(header, 124, 12, entry.kind === "file" ? body.length : 0);
+    writeOctal(header, 136, 12, 0);
+    header.fill(0x20, 148, 156);
+    header[156] =
+      entry.kind === "file" ? 0x30 : entry.kind === "directory" ? 0x35 : entry.kind === "symlink" ? 0x32 : 0x36;
+    if (entry.target) writeAscii(header, 157, 100, entry.target);
+    writeAscii(header, 257, 6, "ustar");
+    writeAscii(header, 263, 2, "00");
+    let checksum = 0;
+    for (const byte of header) checksum += byte;
+    const checksumText = checksum.toString(8).padStart(6, "0");
+    header.write(checksumText, 148, 6, "ascii");
+    header[154] = 0;
+    header[155] = 0x20;
+    chunks.push(header);
+    if (body.length > 0) {
+      chunks.push(body);
+      const padding = (512 - (body.length % 512)) % 512;
+      if (padding) chunks.push(Buffer.alloc(padding));
+    }
+  }
+  chunks.push(Buffer.alloc(1024));
+  return Buffer.concat(chunks);
+}
+
+function validatedManifest(entries: unknown[]): ValidatedWorkspaceManifest {
+  const validation = validateWorkspaceManifest(
+    { contract_version: WORKSPACE_CONTRACT_VERSION, root: WORKSPACE_ROOT, entries },
+    LIMITS,
+  );
+  if (!validation.ok) throw new Error(`fixture manifest must validate: ${validation.code}`);
+  return validation.manifest;
+}
+
+function validatorFault(run: () => unknown): { status: string; message: string; member: string | undefined } {
+  try {
+    run();
+  } catch (error) {
+    return {
+      status: String((error as { status?: unknown }).status ?? ""),
+      message: (error as Error).message,
+      member: (error as { member?: unknown }).member as string | undefined,
+    };
+  }
+  throw new Error("expected the checkpoint archive validator to reject");
+}
+
+describe("CHK002-R1 capture-scope validator self-check (Q7)", () => {
+  it("R1-b (capture scope): absolute/root-escaping/dangling symlink targets matching the manifest validate and keep the text verbatim", () => {
+    const links = [
+      { kind: "symlink", path: "abs-link", target: "/etc/hostname" },
+      { kind: "symlink", path: "escape-link", target: "../../../../etc/hostname" },
+      { kind: "symlink", path: "dangling-link", target: "var/missing.target" },
+    ];
+    const manifest = validatedManifest(links);
+    const archive = rawTar(links.map((link) => ({ kind: "symlink", path: link.path, target: link.target })));
+    const proof = validateCheckpointArchive(archive, manifest, LIMITS, "capture");
+    expect(proof.entry_count).toBe(3);
+    // Manifest agreement with these verbatim targets IS the verbatim
+    // preservation oracle: any normalization of the archive link text would
+    // trip CHECKPOINT_CORRUPT "symlink target differs from manifest".
+  });
+
+  it("R1-c (capture scope): symlink target text differing from the manifest is CHECKPOINT_CORRUPT", () => {
+    const manifest = validatedManifest([{ kind: "symlink", path: "host-link", target: "/etc/hostname" }]);
+    const archive = rawTar([{ kind: "symlink", path: "host-link", target: "/different/target" }]);
+    const fault = validatorFault(() => validateCheckpointArchive(archive, manifest, LIMITS, "capture"));
+    expect(fault.status).toBe("CHECKPOINT_CORRUPT");
+    expect(fault.message).toBe("symlink target differs from manifest");
+    expect(fault.member).toBe("host-link");
+  });
+
+  it("R1-d (capture scope): absolute member path / duplicate member / FIFO member are still UNSAFE_MEMBER", () => {
+    const emptyManifest = validatedManifest([]);
+    const absolute = validatorFault(() =>
+      validateCheckpointArchive(rawTar([{ kind: "file", path: "/etc/passwd", bytes: Buffer.from("x") }]), emptyManifest, LIMITS, "capture"),
+    );
+    expect(absolute.status).toBe("UNSAFE_MEMBER");
+    expect(absolute.message).toBe("absolute member path");
+
+    const fileBytes = Buffer.from("dup");
+    const oneFileManifest = validatedManifest([
+      { kind: "file", path: "dup.bin", mode: 0o644, size_bytes: fileBytes.byteLength, sha256: sha256(fileBytes) },
+    ]);
+    const duplicate = validatorFault(() =>
+      validateCheckpointArchive(
+        rawTar([
+          { kind: "file", path: "dup.bin", bytes: fileBytes },
+          { kind: "file", path: "dup.bin", bytes: fileBytes },
+        ]),
+        oneFileManifest,
+        LIMITS,
+        "capture",
+      ),
+    );
+    expect(duplicate.status).toBe("UNSAFE_MEMBER");
+    expect(duplicate.message).toBe("duplicate archive member");
+
+    const fifo = validatorFault(() =>
+      validateCheckpointArchive(rawTar([{ kind: "fifo", path: "pipe" }]), emptyManifest, LIMITS, "capture"),
+    );
+    expect(fifo.status).toBe("UNSAFE_MEMBER");
+    expect(fifo.message).toBe("unsupported member kind");
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Real-Linux codec fidelity tuple (RUNX_CHK002_REAL_LINUX=1).
 // ---------------------------------------------------------------------------
 
@@ -351,7 +497,11 @@ linuxSuite("CHK002 real-Linux codec fidelity", () => {
       if (result.kind !== "CAPTURED") return;
       const entries = result.facts.manifest.entries;
       const byPath = new Map(entries.map((entry) => [entry.path, entry]));
-      expect(entries.length).toBe(7);
+      // 3 dirs (bin, var, var/data) + 2 files (bin/tool, var/data/notes.txt)
+      // + 3 symlinks. This assertion was unreachable before B1-R1 (the Q7
+      // conflict aborted the capture first), so the original 7 was a latent
+      // fixture miscount fixed in the repair round.
+      expect(entries.length).toBe(8);
       const tool = byPath.get("bin/tool");
       expect(tool).toMatchObject({ kind: "file", size_bytes: 6, mode: 0o755, sha256: sha256(Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0x00, 0xff])) });
       expect(byPath.get("relative-link")).toMatchObject({ kind: "symlink", target: "bin/tool" });
@@ -482,13 +632,14 @@ rootSuite("CHK002 privileged root-only fixtures (WSL root)", () => {
   it("CHK002-N2/DC-K5-foreign-device: a foreign mount is excluded and never traversed", async () => {
     await withRoot(async (root) => {
       const foreign = path.join(root, "foreign");
-      const backing = path.join(path.dirname(root), "runx-chk002-foreign-src");
       await mkdir(foreign, { recursive: true });
-      await mkdir(backing, { recursive: true });
-      await writeFile(path.join(backing, "secret.txt"), "foreign");
       const { execFileSync } = await import("node:child_process");
-      execFileSync("mount", ["--bind", backing, foreign]);
+      // True different-device mount: tmpfs carries its own st_dev. A same-fs
+      // bind mount shares st_dev with the root and proves nothing (the b1r1
+      // fixture defect this test repairs).
+      execFileSync("mount", ["-t", "tmpfs", "tmpfs", foreign]);
       try {
+        await writeFile(path.join(foreign, "secret.txt"), "foreign");
         const rootDev = Number((await lstat(root)).dev);
         const foreignDev = Number((await lstat(foreign)).dev);
         expect(foreignDev).not.toBe(rootDev);
@@ -501,9 +652,10 @@ rootSuite("CHK002 privileged root-only fixtures (WSL root)", () => {
         expect(paths).toContain("local.txt");
         expect(paths.some((entry) => entry.startsWith("foreign"))).toBe(false);
         expect(result.facts.excluded_foreign_paths).toEqual(["foreign"]);
+        // The foreign subtree was never read or modified.
+        expect(await readFile(path.join(foreign, "secret.txt"), "utf8")).toBe("foreign");
       } finally {
         execFileSync("umount", [foreign]);
-        await rm(backing, { recursive: true, force: true });
       }
     });
   });
