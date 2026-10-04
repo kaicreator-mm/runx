@@ -438,6 +438,61 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_enforcement_live_job
   ON enforcement_bindings(job_id)
   WHERE status IN ('installing', 'ready');
 CREATE INDEX IF NOT EXISTS idx_enforcement_lease ON enforcement_bindings(lease_id);
+
+-- T-002 (#170): shared reusable-artifact reuse catalog (L2 §§3.1/9.3). One row
+-- per typed reusable-artifact identity: the T-001 fingerprint (sha256 over the
+-- canonical identity JSON, which binds ecosystem/object kind, source
+-- authority, integrity evidence, sharing scope and tenant binding) is the row
+-- key, and canonical_json equality fails closed on fingerprint collisions.
+-- This table is acceleration metadata only: loss/corruption degrades to a
+-- bounded miss, durable Product tables above are never touched by catalog
+-- operations, and only VERIFIED rows with a confirmed body reference ever
+-- reach AVAILABLE. ABSENT (no row) is a lookup miss, never a reconstruction.
+CREATE TABLE IF NOT EXISTS reuse_catalog (
+  fingerprint       TEXT PRIMARY KEY,
+  canonical_json    TEXT NOT NULL,
+  ecosystem         TEXT NOT NULL,
+  object_kind       TEXT NOT NULL,
+  sharing_scope     TEXT NOT NULL,
+  tenant_id         TEXT,
+  authority_id      TEXT NOT NULL,
+  size_bytes        INTEGER,
+  state             TEXT NOT NULL DEFAULT 'FETCHING',
+  verified          INTEGER NOT NULL DEFAULT 0,
+  verification_json TEXT,
+  admission_json    TEXT,
+  body_ref          TEXT,
+  publication_epoch INTEGER NOT NULL DEFAULT 1,
+  staging_token     TEXT,
+  rejection_code    TEXT,
+  reason            TEXT,
+  evicted_bytes     INTEGER,
+  eviction_reason   TEXT,
+  created_at        TEXT NOT NULL,
+  updated_at        TEXT NOT NULL,
+  available_at      TEXT,
+  CHECK (sharing_scope IN ('shared_public','tenant_private','local_ephemeral')),
+  CHECK (verified IN (0,1)),
+  CHECK (state IN ('FETCHING','STAGING','VERIFIED','AVAILABLE','REJECTED','QUARANTINED','EVICTING','EVICTED'))
+);
+
+-- T-002 (#170): publication attempts, one row per (fingerprint, epoch). The
+-- epoch + staging token fence means a racing publisher for a live identity
+-- fails closed, a replay cannot fork a lifecycle, and re-admission after
+-- eviction always opens a fresh monotonic epoch.
+CREATE TABLE IF NOT EXISTS reuse_catalog_publications (
+  fingerprint       TEXT NOT NULL,
+  publication_epoch INTEGER NOT NULL,
+  staging_token     TEXT NOT NULL,
+  outcome           TEXT NOT NULL DEFAULT 'open',
+  created_at        TEXT NOT NULL,
+  updated_at        TEXT NOT NULL,
+  PRIMARY KEY (fingerprint, publication_epoch),
+  CHECK (outcome IN ('open','published','rejected','quarantined','evicted'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_reuse_catalog_state ON reuse_catalog(state);
+CREATE INDEX IF NOT EXISTS idx_reuse_catalog_scope ON reuse_catalog(sharing_scope, tenant_id);
 `;
 
 export const TABLES = [
@@ -465,4 +520,6 @@ export const TABLES = [
   "node_image_registry_state",
   "breakglass_ssh",
   "enforcement_bindings",
+  "reuse_catalog",
+  "reuse_catalog_publications",
 ] as const;

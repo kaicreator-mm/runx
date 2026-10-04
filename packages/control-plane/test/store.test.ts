@@ -3,10 +3,15 @@
  * atomic pool capacity math, assignment delivery semantics.
  */
 import { beforeEach, describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { newId } from "@ecf/contracts";
 import type { PlacementDecision } from "@ecf/contracts";
 import { SqliteStore } from "../src/store/sqlite.ts";
 import type { JobRecord, LeaseRecord } from "../src/store/sqlite.ts";
+import type { ReuseCatalogRecord } from "../src/reuse-catalog.ts";
 import { makeNode, makeSpec } from "./fakes.ts";
 
 const NOW = "2026-09-20T00:00:00Z";
@@ -253,5 +258,138 @@ describe("SqliteStore", () => {
     expect(store.nextAssignment("l1")).toBeUndefined();
     store.deleteAssignmentsForJob("job-b");
     expect(store.listAssignments("l1")).toHaveLength(1);
+  });
+
+  // -- T-002 (#170) reuse catalog: store-level roundtrip/idempotency ---------
+
+  it("roundtrips reuse catalog rows and fails closed on fingerprint/canonical drift", () => {
+    const record: ReuseCatalogRecord = {
+      fingerprint: "f".repeat(64),
+      canonical_json: '{"ecosystem":"oci","object_kind":"oci_blob"}',
+      ecosystem: "oci",
+      object_kind: "oci_blob",
+      sharing_scope: "tenant_private",
+      tenant_id: "tenant-a",
+      authority_id: "registry-1",
+      size_bytes: 4096,
+      state: "FETCHING",
+      verified: false,
+      verification: null,
+      admission: { integrity_evidence_kind: "digest" },
+      body_ref: null,
+      publication_epoch: 1,
+      staging_token: "tok-1",
+      rejection_code: null,
+      reason: null,
+      evicted_bytes: null,
+      eviction_reason: null,
+      created_at: NOW,
+      updated_at: NOW,
+      available_at: null,
+    };
+    const claimed = store.claimReuseCatalogPublication({ record, stagingToken: "tok-1", now: NOW });
+    expect(claimed.kind).toBe("created");
+    expect(store.getReuseCatalogRecord(record.fingerprint)).toEqual(record);
+
+    // Publication bookkeeping: exactly one fenced row for the first epoch.
+    const publications = store.listReuseCatalogPublications(record.fingerprint);
+    expect(publications).toHaveLength(1);
+    expect(publications[0]).toMatchObject({ publication_epoch: 1, staging_token: "tok-1", outcome: "open" });
+
+    // Same fingerprint + different canonical identity is a bounded conflict.
+    expect(() =>
+      store.claimReuseCatalogPublication({
+        record: { ...record, canonical_json: '{"drift":true}' },
+        stagingToken: "tok-2",
+        now: NOW,
+      }),
+    ).toThrowError(expect.objectContaining({ name: "ReuseCatalogStoreError" }));
+
+    // JSON columns and booleans survive the row codec.
+    store.transitionReuseCatalog({
+      fingerprint: record.fingerprint,
+      from: "FETCHING",
+      to: "STAGING",
+      publicationEpoch: 1,
+      stagingToken: "tok-1",
+      updatedAt: NOW,
+    });
+    store.transitionReuseCatalog({
+      fingerprint: record.fingerprint,
+      from: "STAGING",
+      to: "VERIFIED",
+      publicationEpoch: 1,
+      stagingToken: "tok-1",
+      patch: { verified: true, verification: { algorithm: "sha256", value: "a".repeat(64) } },
+      updatedAt: NOW,
+    });
+    const verified = store.getReuseCatalogRecord(record.fingerprint);
+    expect(verified?.verified).toBe(true);
+    expect(verified?.verification).toEqual({ algorithm: "sha256", value: "a".repeat(64) });
+    expect(verified?.state).toBe("VERIFIED");
+
+    // Publication closes the open publication row; eviction + re-admission
+    // opens a fresh monotonic epoch under a new token.
+    store.transitionReuseCatalog({
+      fingerprint: record.fingerprint,
+      from: "VERIFIED",
+      to: "AVAILABLE",
+      publicationEpoch: 1,
+      stagingToken: "tok-1",
+      patch: { body_ref: "reuse/oci/blobs/f" },
+      updatedAt: NOW,
+    });
+    expect(store.listReuseCatalogPublications(record.fingerprint)[0]?.outcome).toBe("published");
+    store.transitionReuseCatalog({
+      fingerprint: record.fingerprint,
+      from: "AVAILABLE",
+      to: "EVICTING",
+      publicationEpoch: 1,
+      stagingToken: "tok-1",
+      patch: { eviction_reason: "storage_pressure" },
+      updatedAt: NOW,
+    });
+    store.transitionReuseCatalog({
+      fingerprint: record.fingerprint,
+      from: "EVICTING",
+      to: "EVICTED",
+      publicationEpoch: 1,
+      stagingToken: "tok-1",
+      patch: { evicted_bytes: 4096 },
+      updatedAt: NOW,
+    });
+    const readmitted = store.claimReuseCatalogPublication({
+      record: { ...record, staging_token: "tok-2" },
+      stagingToken: "tok-2",
+      now: "2026-09-20T00:01:00Z",
+    });
+    expect(readmitted.kind).toBe("readmitted");
+    expect(readmitted.record.publication_epoch).toBe(2);
+    expect(readmitted.record.staging_token).toBe("tok-2");
+    expect(readmitted.record.state).toBe("FETCHING");
+    const publicationsAfter = store.listReuseCatalogPublications(record.fingerprint);
+    expect(publicationsAfter).toHaveLength(2);
+    expect(publicationsAfter[1]).toMatchObject({ publication_epoch: 2, staging_token: "tok-2", outcome: "open" });
+  });
+
+  it("applies reuse catalog DDL idempotently on file-backed reopen (additive migration)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "reuse-store-"));
+    try {
+      const path = join(dir, "control-plane.sqlite3");
+      const first = new SqliteStore(path);
+      first.close();
+      const second = new SqliteStore(path);
+      expect(second.getReuseCatalogRecord("a".repeat(64))).toBeUndefined();
+      expect(second.listUnfinishedReuseCatalog()).toEqual([]);
+      second.close();
+      const raw = new DatabaseSync(path);
+      const tables = raw
+        .prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'reuse_%' ORDER BY name`)
+        .all() as { name: string }[];
+      expect(tables.map((t) => t.name)).toEqual(["reuse_catalog", "reuse_catalog_publications"]);
+      raw.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
