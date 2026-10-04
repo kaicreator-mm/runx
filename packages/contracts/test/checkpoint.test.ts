@@ -476,3 +476,96 @@ describe("CHK001 bounded failure distinctions", () => {
     expect(isCheckpointPublicationAuthorizationIntact(substituted)).toBe(false);
   });
 });
+
+// ---------------------------------------------------------------------------
+// RES001 release-internal publication scope (CONTROLLER_ADJUDICATION 5979682447
+// Q1-A): decideCheckpointPublication admits (RELEASING + RELEASE + the bound
+// same-token internal-save fact) only, with typed denials. Every historical
+// SAVING+SAVE check is byte-identical when the fact is absent.
+// ---------------------------------------------------------------------------
+
+function makeReleaseOperation(overrides: Partial<EnvironmentOperation> = {}): EnvironmentOperation {
+  return makeSaveOperation({ kind: "RELEASE", idempotency_key: "release-key", ...overrides });
+}
+
+function releasePublication(
+  release_internal_save: { release_op_id: string } | undefined,
+  attempt: CheckpointPublicationAttempt = ATTEMPT,
+  env = makeEnvironment({ state: "RELEASING" }),
+  operation = makeReleaseOperation({ phase: "RUNNING" }),
+) {
+  return decideCheckpointPublication({
+    attempt,
+    descriptor: makeDescriptor(),
+    environment: env,
+    owner: makeOwner(),
+    operation,
+    idle: IDLE,
+    backing: makeDurableBacking(),
+    release_internal_save,
+  });
+}
+
+describe("RES001 release-internal publication scope (Q1-A)", () => {
+  it("[res001-positive:releasing-release-bound-fact] RELEASING + active RELEASE op + same-token internal-save fact admits publication", () => {
+    const result = releasePublication({ release_op_id: ATTEMPT.expected_op_id });
+    expect(result).toMatchObject({ allowed: true });
+    if (!result.allowed) throw new Error("release-internal publication must be authorized");
+    expect(isCheckpointPublicationAuthorizationIntact(result.authorization)).toBe(true);
+  });
+
+  it("[res001-negative:ready-with-release-fact] READY with a release-internal fact denies with environment_not_releasing", () => {
+    expect(releasePublication({ release_op_id: ATTEMPT.expected_op_id }, ATTEMPT, makeEnvironment({ state: "READY" })))
+      .toMatchObject({ allowed: false, code: "environment_not_releasing" });
+  });
+
+  it("[res001-negative:saving-with-release-fact] SAVING with a release-internal fact denies (never admits a SAVING release)", () => {
+    expect(releasePublication({ release_op_id: ATTEMPT.expected_op_id }, ATTEMPT, makeEnvironment()))
+      .toMatchObject({ allowed: false, code: "environment_not_releasing" });
+  });
+
+  it("[res001-negative:releasing-public-save-no-fact] RELEASING + public SAVE without the fact denies with environment_not_saving (historical authority byte-identical)", () => {
+    expect(decideCheckpointPublication({
+      attempt: ATTEMPT,
+      descriptor: makeDescriptor(),
+      environment: makeEnvironment({ state: "RELEASING" }),
+      owner: makeOwner(),
+      operation: makeSaveOperation(),
+      idle: IDLE,
+      backing: makeDurableBacking(),
+    })).toMatchObject({ allowed: false, code: "environment_not_saving" });
+  });
+
+  it("[res001-negative:releasing-release-without-fact] RELEASING + RELEASE op without the bound internal-save fact denies", () => {
+    expect(releasePublication(undefined))
+      .toMatchObject({ allowed: false, code: "environment_not_saving" });
+  });
+
+  it("[res001-negative:releasing-save-with-fact] RELEASING + public SAVE with a release fact denies with operation_not_release", () => {
+    expect(releasePublication({ release_op_id: ATTEMPT.expected_op_id }, ATTEMPT, makeEnvironment({ state: "RELEASING" }), makeSaveOperation()))
+      .toMatchObject({ allowed: false, code: "operation_not_release" });
+  });
+
+  it("[res001-negative:foreign-release-token] the internal-save fact must bind the same RELEASE op token as the attempt", () => {
+    expect(releasePublication({ release_op_id: "op-other-release" }))
+      .toMatchObject({ allowed: false, code: "operation_not_current" });
+  });
+
+  it("[res001-negative:release-fact-does-not-relax-shared-fences] the release scope keeps generation/state_version/owner/idle/monotonic checks", () => {
+    const base = { release_op_id: ATTEMPT.expected_op_id } as const;
+    expect(releasePublication(base, { ...ATTEMPT, expected_generation: 99 })).toMatchObject({ allowed: false, code: "generation_mismatch" });
+    expect(releasePublication(base, { ...ATTEMPT, expected_state_version: 99 })).toMatchObject({ allowed: false, code: "state_version_mismatch" });
+    expect(releasePublication(base, ATTEMPT, makeEnvironment({ state: "RELEASING", current_owner_id: "owner-2" }))).toMatchObject({ allowed: false, code: "owner_not_current" });
+    expect(releasePublication(base, ATTEMPT, makeEnvironment({ state: "RELEASING" }), makeReleaseOperation({ phase: "COMPLETED" }))).toMatchObject({ allowed: false, code: "operation_not_current" });
+    expect(decideCheckpointPublication({
+      attempt: ATTEMPT,
+      descriptor: makeDescriptor(),
+      environment: makeEnvironment({ state: "RELEASING" }),
+      owner: makeOwner(),
+      operation: makeReleaseOperation(),
+      idle: IDLE,
+      backing: { ...makeDurableBacking(), observed_archive_sha256: HEX_C },
+      release_internal_save: base,
+    })).toMatchObject({ allowed: false, code: "backing_not_durable" });
+  });
+});

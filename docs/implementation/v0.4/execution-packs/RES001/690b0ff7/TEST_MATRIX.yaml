@@ -1,0 +1,130 @@
+# RES001 test matrix — PREPARATION DRAFT (NOT BOUND).
+# Copies the frozen W2-R1 §RES001 oracles verbatim (P1/P2, N1/N2, F1-F5), adds
+# pack-local narrowings (DC direct-construction cases per DISPATCH-PROTOCOL §3c;
+# MN must-not cases). The Controller may narrow, never weaken, at binding.
+schema: ai-dev/test-matrix-v4
+task_id: RES001
+analysis_base: b95c830e29323ba694485b10533413d23b142483
+executable_base: b95c830e29323ba694485b10533413d23b142483 (CHK002 pending; rebind at Controller bind time)
+chk002_surfaces_read_from: origin/task/v0.4-CHK002-workspace-save (final modulo review)
+
+oracles:
+  - id: RES001-P1
+    layer: release_lifecycle
+    test: first Release on an Environment that was never manually saved (no current_checkpoint_id), READY idle with live owner
+    symbols:
+      - EnvironmentService.claimOperation(kind="RELEASE") @ packages/control-plane/src/environments.ts:412
+      - CheckpointSaveCaptureCommandSchema @ CHK002 packages/control-plane/src/checkpoint-save.ts:77
+      - AllocationManager.releaseEnvironment @ packages/control-plane/src/allocation.ts:675
+      - releaseTerminalState @ packages/contracts/src/environment.ts:685
+    fixtures: on-disk SQLite store + Fs-backed storage + fake allocator (single node fixed-pool fake)
+    asserts: [internal_C1_captured_and_published, C1_is_current_at_RELEASED, state_RELEASED, owner_unset, ended_at_set, allocation_released, release_calls_1, capture_dispatch_count_1]
+  - id: RES001-P2
+    layer: release_lifecycle
+    test: manual Save -> C1, execute work B (or equivalent root mutation through the CHK002 fixture path), then Release
+    symbols:
+      - CheckpointSaveService.claim/complete @ CHK002 checkpoint-save.ts:186,242 (manual Save path)
+      - release orchestration module (new) internal save phase
+    asserts: [C2_revision_gt_C1, C2_current_at_RELEASED, compute_released, workspace_B_in_C2_manifest, C1_row_immutable]
+  - id: RES001-N1
+    layer: admission
+    test: Release attempted while an execution is RUNNING / while a public SAVE op is active / while RESUMING / while another RELEASE op is active
+    symbols:
+      - admitEnvironmentOperation RELEASE case @ packages/contracts/src/environment.ts:630-636
+      - EnvironmentService.claimOperation @ environments.ts:412
+      - store claim race authority @ packages/control-plane/src/store/sqlite.ts:3055-3064
+    asserts: [typed_denial_before_any_effect, capture_dispatch_count_0, allocator_release_count_0, one_active_op_authority]
+  - id: RES001-N2
+    layer: exclusion
+    test: concurrent public Save requested during the release-internal Save phase (state RELEASING, active op RELEASE)
+    symbols:
+      - admitEnvironmentOperation SAVE case @ packages/contracts/src/environment.ts:614-626
+      - EnvironmentService.claimOperation(kind="SAVE")
+    asserts: [public_save_denied, no_second_capture_command, release_op_unaffected, single_active_op]
+  - id: RES001-F1
+    layer: save_phase_failure
+    test: internal save fails (capture UNSUPPORTED_ENTRY / upload failure / publication CAS loss) after RELEASE claim
+    symbols:
+      - releaseEffectsInvocable @ packages/contracts/src/environment.ts:675
+      - CHK002 capture outcome dispositions @ CHK002 packages/node-agent/src/environment-runner.ts:670
+    asserts: [op_FAILED, state_READY_restored, owner_retained_ended_at_null, allocation_live, release_calls_0, provider_spy_0, current_checkpoint_unchanged]
+  - id: RES001-F2
+    layer: provider_uncertainty
+    test: C2 committed then provider release times out / returns ambiguous (allocator fake raises)
+    symbols:
+      - markReleaseAmbiguous @ packages/control-plane/src/allocation.ts:736
+      - releaseTerminalState @ packages/contracts/src/environment.ts:685
+    asserts: [state_RELEASING, C2_still_current, op_non_terminal_requires_verification, execute_save_resume_all_rejected, no_false_RELEASED]
+  - id: RES001-F3
+    layer: retry_identity
+    test: retry after F2 (same request key) converges on the recorded effect identity
+    symbols:
+      - EnvironmentReleaseInput.effectKey @ packages/control-plane/src/allocation.ts:93-100
+      - allocation effect-key guard @ allocation.ts:690-692
+    asserts: [same_effectKey_used, no_new_capture_dispatch, no_new_checkpoint_revision, allocator_retry_observes_same_effect, terminal_RELEASED_only_after_verified_closure]
+  - id: RES001-F4
+    layer: restart
+    test: CP process killed in each phase (post-claim/SAVING, post-C2-pre-compute, post-release-call-pre-terminal) then reopen
+    symbols:
+      - listNonTerminalEnvironmentOperations @ packages/control-plane/src/store/sqlite.ts:3511
+      - EnvironmentService.reconstructNonTerminalOperations @ environments.ts:771
+    fixtures: real on-disk SQLite (kill + reopen); no power-loss claim
+    asserts: [reconstruction_without_new_writer_authority, SAVING_phase_resolves_per_CHK002_failure_rules, no_implicit_second_capture, C2_phase_retries_same_effect, double_release_count_0, recapture_count_0, converges_to_RELEASED_or_ready_retained]
+  - id: RES001-F5
+    layer: runtime_loss_truth
+    test: owner/agent incarnation lost during RELEASING (node unreachable)
+    symbols:
+      - classifyEnvironmentLoss @ packages/contracts/src/environment.ts:715
+      - EnvironmentAgentRegistry result rejection @ packages/control-plane/src/environment-agent-registry.ts:251-278
+    asserts: [reported_unavailable_or_ambiguous, never_normal_RELEASED, C2_or_prior_current_preserved, no_auto_replay, evidence_retained]
+
+direct_construction_oracles:
+  - id: RES001-DC-K1-no-checkpoint-row
+    construct: RELEASED commit attempted with no durable checkpoints row for the reserved revision
+    expect: zero mutation (state/owner/current/op all unchanged)
+  - id: RES001-DC-K1-foreign-checkpoint
+    construct: RELEASED commit referencing a checkpoint row produced by a different op/env/tenant
+    expect: commit rejected before any metadata write
+  - id: RES001-DC-K1-unclosed-allocation
+    construct: RELEASED commit with allocation row not in released state
+    expect: commit rejected; ownership closure unforgeable through the public primitive
+  - id: RES001-DC-K2-premature-release
+    construct: drive the orchestration with a save phase that fails or is skipped; allocator spy installed
+    expect: releaseEffectsInvocable(save_failed)=false gate holds; allocator/provider call count 0
+  - id: RES001-DC-K2-ordering-spy
+    construct: instrumented checkpoints-row visibility vs allocator call ordering
+    expect: allocator call observed only after C2 row + current pointer are durable
+  - id: RES001-DC-K3-restore-ready
+    construct: save-phase failure completion through the public restore primitive with a foreign fence (wrong generation/state_version/token)
+    expect: zero mutation; READY restore only under exact CAS
+  - id: RES001-DC-K4-foreign-effect-key
+    construct: retry release with a different effectKey than the recorded one
+    expect: AMBIGUOUS from allocation.ts:690-692; state stays RELEASING; no second checkpoint
+  - id: RES001-DC-K4-second-capture
+    construct: second capture dispatch for the same op with mutated immutable input
+    expect: registry dedupe rejects; exactly one checkpoint_save_capture command per op
+  - id: RES001-DC-K5-releasing-admission
+    construct: durable RELEASING row; claim EXECUTE / SAVE / RESUME / second RELEASE / DELETE through EnvironmentService.claimOperation
+    expect: typed denials (not READY / active op / not RELEASED); zero effects
+  - id: RES001-DC-MN-recapture-as-retry
+    construct: force the F2 path then retry; count capture commands and reserved revisions
+    expect: recapture_count 0; second_revision_reserved 0
+  - id: RES001-DC-MN-separate-public-save
+    construct: SAVE claim during release internal save phase
+    expect: denied by admission matrix (structural, not convention)
+  - id: RES001-DC-MN-false-released
+    construct: attempt RELEASED terminal via advanceEnvironmentOperation/any non-dedicated path with allocation ambiguous
+    expect: impossible; only the dedicated primitive writes RELEASED and it requires verified closure
+  - id: RES001-DC-MN-phase-schema-widening
+    construct: inspect EnvironmentOperationPhaseSchema usage — release phases must ride op-internal facts per bound Q4
+    expect: no S0 schema change in diff unless an explicit Controller amendment exists
+
+coverage:
+  kernels:
+    RES001-K1: [RES001-P1, RES001-P2, RES001-DC-K1-no-checkpoint-row, RES001-DC-K1-foreign-checkpoint, RES001-DC-K1-unclosed-allocation, RES001-DC-MN-false-released]
+    RES001-K2: [RES001-DC-K2-premature-release, RES001-DC-K2-ordering-spy, RES001-F1]
+    RES001-K3: [RES001-F1, RES001-DC-K3-restore-ready]
+    RES001-K4: [RES001-F3, RES001-F4, RES001-DC-K4-foreign-effect-key, RES001-DC-K4-second-capture, RES001-DC-MN-recapture-as-retry]
+    RES001-K5: [RES001-N1, RES001-N2, RES001-F2, RES001-DC-K5-releasing-admission]
+  must_not: [RES001-DC-MN-recapture-as-retry, RES001-DC-MN-separate-public-save, RES001-DC-MN-false-released, RES001-DC-MN-phase-schema-widening]
+  real_tuple_rule: provider/fixed-pool ownership outcome claimed only where a gated real tuple actually ran (RUNX_RES001_FIXED_POOL / RUNX_RES001_LEASE); otherwise fakes with explicit non-claim — VAL001 owns real effects
