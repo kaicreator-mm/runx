@@ -40,7 +40,7 @@
 - [ ] Root `st_dev` is captured; foreign-device directories are not traversed (`CHK002-N2`).
 - [ ] Outside-root sentinel remains unchanged/not read.
 - [ ] UID/GID, ACL/xattr, timestamps and hard-link identity are absent from canonical manifest semantics.
-- [ ] Generated PAX is revalidated using existing CHK003 archive validator, not a forked parser.
+- [ ] Generated PAX is revalidated using existing CHK003 archive validator (capture safety scope per Q7), not a forked parser; default-scope restore/install validation is byte-identical to the merged CHK003 posture.
 
 ## E. Storage / K6
 
