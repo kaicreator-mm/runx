@@ -1,0 +1,17 @@
+== postrun cleanliness (WSL root, after blocked run) ==
+-- leftover mounts under /home/cc or /tmp (expect none) --
+none
+-- chk002 leftovers in /tmp (expect none) --
+none
+-- private ext4 TMPDIR removed --
+removed: /home/cc/chk002-real-tmp-b1
+-- shared services untouched (docker/containers never used by this run; no restarts) --
+note: this tuple ran vitest only; no docker, no host networking, no shared service contacted
+== symlink-target diagnosis (empirical, on C in the WSL clone) ==
+DIAG results (packages/node-agent/test/zz-diag.test.ts, since removed from the clone):
+  DIAG[absolute]    IO_FAILURE path=null detail="unsafe symlink target"
+  DIAG[escape-rel]  IO_FAILURE path=null detail="symlink target escapes workspace"
+  DIAG[dangling-safe] CAPTURED entries=2
+origin: CHK003 validateSymlinkTarget (packages/node-agent/src/checkpoint-restore.ts:474-489)
+-- remove diag test from clone and the clone itself --
+removed: /home/cc/runx-chk002-b1
