@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdtemp, mkdir, readFile, readlink, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -11,6 +11,7 @@ import {
   extractValidatedCheckpointArchive,
   installValidatedCheckpointRestore,
   validateCheckpointArchive,
+  verifyStagedCheckpointRestore,
   type CheckpointRestoreDeps,
   type CheckpointRestoreInput,
   type ValidatedArchiveInventory,
@@ -638,3 +639,141 @@ async function readdirNames(root: string): Promise<string[]> {
   const { readdir } = await import("node:fs/promises");
   return readdir(root);
 }
+
+interface Sec1StagedHarness {
+  parent: string;
+  staging: string;
+  targetRoot: string;
+  validated: { ok: true; manifest: Parameters<typeof verifyStagedCheckpointRestore>[1] };
+}
+
+/** Direct-construction fixture: a caller-built private staging tree plus a CHK001-validated manifest that agrees with it exactly. */
+async function sec1StagedTree(linkSpec: { path: string; target: string } | undefined): Promise<Sec1StagedHarness> {
+  const parent = await mkdtemp(path.join(os.tmpdir(), "runx-chk003-sec1-"));
+  const staging = path.join(parent, "stage");
+  const targetRoot = path.join(parent, "workspace");
+  await mkdir(staging, { mode: 0o700 });
+  await chmod(staging, 0o700);
+  const bin = path.join(staging, "bin");
+  await mkdir(bin, { mode: 0o755 });
+  await chmod(bin, 0o755);
+  const bytes = Buffer.from([0, 1, 2, 3, 255, 10]);
+  const tool = path.join(bin, "tool");
+  await writeFile(tool, bytes);
+  await chmod(tool, 0o644);
+  const entries: Array<Record<string, unknown>> = [
+    { kind: "directory", path: "bin", mode: 0o755 },
+    { kind: "file", path: "bin/tool", mode: 0o644, size_bytes: bytes.byteLength, sha256: hash(bytes) },
+  ];
+  if (linkSpec !== undefined) {
+    await symlink(linkSpec.target, path.join(staging, linkSpec.path));
+    entries.push({ kind: "symlink", path: linkSpec.path, target: linkSpec.target });
+  }
+  const validated = validateWorkspaceManifest(
+    { contract_version: "0.4.0-workspace-r1", root: "/workspace", entries },
+    LIMITS,
+  );
+  if (!validated.ok) throw new Error("SEC1 fixture manifest must validate (CHK001 keeps link target text opaque)");
+  return { parent, staging, targetRoot, validated };
+}
+
+async function verifyFault(promise: Promise<unknown>): Promise<Error & { status?: string; member?: string }> {
+  try {
+    await promise;
+  } catch (error) {
+    return error as Error & { status?: string; member?: string };
+  }
+  throw new Error("expected verifyStagedCheckpointRestore to reject");
+}
+
+function syncFault(fn: () => unknown): Error & { status?: string; member?: string } {
+  try {
+    fn();
+  } catch (error) {
+    return error as Error & { status?: string; member?: string };
+  }
+  throw new Error("expected validateCheckpointArchive to reject");
+}
+
+describe("CHK003 SEC1 staged install-authority safety (#200)", () => {
+  const posixIt = process.platform === "win32" ? it.skip : it;
+
+  posixIt("SEC1-DC-N1 absolute staged symlink with a matching validated manifest cannot mint an install proof (exact parity with the install-scope archive validator); target absent; no filesystem effect", async () => {
+    const target = "/etc/hostname";
+    const h = await sec1StagedTree({ path: "host-link", target });
+    try {
+      // Parity anchor: the CHK003 default archive path rejects the same link as UNSAFE_MEMBER.
+      const archive = tar([{ kind: "symlink", path: "host-link", target }]);
+      const archiveFault = syncFault(() => validateCheckpointArchive(archive, h.validated.manifest, LIMITS));
+      expect(archiveFault.status).toBe("UNSAFE_MEMBER");
+      expect(archiveFault.message).toBe("unsafe symlink target");
+      expect(archiveFault.member).toBe("host-link");
+
+      const fault = await verifyFault(verifyStagedCheckpointRestore(h.staging, h.validated.manifest, h.targetRoot));
+      expect(fault.status).toBe("UNSAFE_MEMBER");
+      expect(fault.message).toBe(archiveFault.message);
+      expect(fault.member).toBe("host-link");
+
+      // No proof exists, so no install authority can be reached; target was never created.
+      await expect(lstat(h.targetRoot)).rejects.toMatchObject({ code: "ENOENT" });
+      // No filesystem effect: the staged tree is untouched (rejection happened before any write).
+      expect(await readlink(path.join(h.staging, "host-link"))).toBe(target);
+      expect((await lstat(h.staging)).isDirectory()).toBe(true);
+      expect((await lstat(path.join(h.staging, "bin/tool"))).isFile()).toBe(true);
+    } finally {
+      await rm(h.parent, { recursive: true, force: true });
+    }
+  });
+
+  posixIt("SEC1-DC-N2 root-escaping relative staged symlink with a matching validated manifest cannot mint an install proof; target absent; no filesystem effect", async () => {
+    const h = await sec1StagedTree({ path: "host-link", target: "../../outside" });
+    try {
+      const fault = await verifyFault(verifyStagedCheckpointRestore(h.staging, h.validated.manifest, h.targetRoot));
+      expect(fault.status).toBe("UNSAFE_MEMBER");
+      expect(fault.message).toBe("symlink target escapes workspace");
+      expect(fault.member).toBe("host-link");
+      await expect(lstat(h.targetRoot)).rejects.toMatchObject({ code: "ENOENT" });
+      expect(await readlink(path.join(h.staging, "host-link"))).toBe("../../outside");
+      expect((await lstat(h.staging)).isDirectory()).toBe(true);
+    } finally {
+      await rm(h.parent, { recursive: true, force: true });
+    }
+  });
+
+  posixIt("SEC1-DC-N3 drive-letter absolute staged symlink target is rejected like the archive path (target text opaque at CHK001)", async () => {
+    const h = await sec1StagedTree({ path: "host-link", target: "C:\\Windows\\system32" });
+    try {
+      const fault = await verifyFault(verifyStagedCheckpointRestore(h.staging, h.validated.manifest, h.targetRoot));
+      expect(fault.status).toBe("UNSAFE_MEMBER");
+      expect(fault.message).toBe("unsafe symlink target");
+      await expect(lstat(h.targetRoot)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await rm(h.parent, { recursive: true, force: true });
+    }
+  });
+
+  posixIt("SEC1-DC-P1 safe relative symlink remains installable through the authorized staged path", async () => {
+    const h = await sec1StagedTree({ path: "current", target: "bin/tool" });
+    try {
+      const proof = await verifyStagedCheckpointRestore(h.staging, h.validated.manifest, h.targetRoot);
+      await installValidatedCheckpointRestore(proof, h.targetRoot, { compatible: true, descriptor: {} as never } as never);
+      expect(await readlink(path.join(h.targetRoot, "current"))).toBe("bin/tool");
+      expect(await readFile(path.join(h.targetRoot, "bin/tool"))).toEqual(Buffer.from([0, 1, 2, 3, 255, 10]));
+      await expect(lstat(h.staging)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await rm(h.parent, { recursive: true, force: true });
+    }
+  });
+
+  posixIt("SEC1-DC-P2 dangling-inside symlink target remains installable through the authorized staged path", async () => {
+    const h = await sec1StagedTree({ path: "host-link", target: "bin/missing" });
+    try {
+      const proof = await verifyStagedCheckpointRestore(h.staging, h.validated.manifest, h.targetRoot);
+      await installValidatedCheckpointRestore(proof, h.targetRoot, { compatible: true, descriptor: {} as never } as never);
+      expect(await readlink(path.join(h.targetRoot, "host-link"))).toBe("bin/missing");
+      await expect(lstat(h.staging)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await rm(h.parent, { recursive: true, force: true });
+    }
+  });
+});

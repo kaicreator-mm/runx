@@ -130,4 +130,26 @@ export {
   type RevisionBackedJobLane,
   type RevisionBackedJobResolution,
 } from "./oci-gated-runtime.ts";
-export * from "./checkpoint-restore.ts";
+/**
+ * Authorized CHK003 checkpoint-restore surface (CHK003 SEC1, #200). Only the
+ * real restorer boundary, the closed result boundary, and their pure types are
+ * public package API. The staged proof mint/install helpers
+ * (`verifyStagedCheckpointRestore`, `installValidatedCheckpointRestore`), the
+ * archive validator/extractor pair, staging cleanup, and the proof types
+ * (`ValidatedStagedRestore`, `ValidatedArchiveInventory`,
+ * `CheckpointArchiveSafetyScope`) are package-internal install-authority
+ * surfaces: no package-level route may mint install authority outside the
+ * `createCheckpointRestorer` chain (in-package direct-construction adversarial
+ * tests import them from the module file, not from here).
+ */
+export {
+  createCheckpointRestoreOutcome,
+  createCheckpointRestorer,
+  type CheckpointRestoreDeps,
+  type CheckpointRestoreInput,
+  type CheckpointRestoreLimitAuthority,
+  type CheckpointRestoreOutcome,
+  type CheckpointRestoreReadPort,
+  type CheckpointRestorer,
+  type CheckpointRestoreStatus,
+} from "./checkpoint-restore.ts";
