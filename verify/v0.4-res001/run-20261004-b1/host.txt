@@ -1,0 +1,43 @@
+tested_sha (C): ded4244527d6a8328ea2415ae33ab7a45edbf39c
+tree (C): 13df3c6356866bec6ea56e5166b7d0888ac283a6
+operator: zcode-kimi-bld-res001 (zcode CLI, dispatch v0.4-RES001-B1, issue #125; base = merged CHK002 @690b0ff70a84c2ec7667ca4fffec9652292d3c1f, branch start 6fe3cb5a9a75bca0d0c3a248f6e8a40f649adf85 = bound pack commit)
+branch: task/v0.4-RES001-release-orchestration
+run: run-20261004-b1
+result: five Windows gates PASS on C; RES001-F4 restart/convergence oracles (real on-disk SQLite, child-process kill + reopen) PASS on C (focused run 06 + inside gate 3)
+
+== Windows gates host (01-*.txt .. 05-*.txt; exit in matching .exit files) ==
+host: MINGW64_NT-10.0-26200 Nilar 3.6.10-710e5275.x86_64 (Windows 10.0.26200)
+node: v24.21.0
+pnpm: 10.15.1
+git: 2.55.0.windows.5
+results (run on C, working tree clean except this evidence dir; exact commands and full output in each file, exits captured by redirect, never through a pipe):
+gate1 pnpm install --frozen-lockfile EXIT=0
+gate2 pnpm --filter @ecf/control-plane typecheck EXIT=0
+gate3 pnpm exec vitest run --project @ecf/control-plane EXIT=0 (25 files passed | 1 skipped; 335 tests passed | 32 skipped; includes the 28 new RES001 release-orchestration tests: P1/P2 lifecycle, N1/N2 admission+exclusion, F1 save-phase failure + publication-CAS-loss, F2/F3 provider ambiguity + same-effect retry, F5 runtime-loss truth, K1/K2/K5 direct constructions, MN must-nots, and the F4 restart/convergence oracles)
+gate4 pnpm typecheck EXIT=0
+gate5 pnpm test EXIT=0 (105 files passed | 4 skipped; 1500 tests passed | 73 skipped; includes the 8 new RES001 Q1-A contracts negatives in packages/contracts/test/checkpoint.test.ts — 47/47 in that file)
+gate-5 note: the known autocrlf EOL rewrite of packages/network/test/__snapshots__/gateway-config.test.ts.snap occurred and was restored after the run (never committed); no flake, zero failures on the candidate.
+
+== Restart/convergence oracles (06-restart-oracles.txt; exit in 06-restart-oracles.exit) ==
+command: pnpm exec vitest run test/release-orchestration.test.ts -t "RES001-F4" (cwd packages/control-plane) EXIT=0 (4 passed | 24 skipped)
+mode: REAL on-disk SQLite file per oracle (private mkdtemp dir; node:sqlite), REAL child process (node --input-type=module -e, spawnSync) that drives the RELEASE op to the target phase through the fenced Store primitives, writes its marker only after the last committed transaction returns, then SIGKILLs itself without closing the store; the parent reopens the file through a NEW SqliteStore and converges:
+  F4a kill post-claim (internal SAVING) -> reopen resolves FAILED + READY, owner+allocation retained, 0 release calls, 0 capture dispatches (CHK002 failure rules; no implicit second capture)
+  F4b kill post-C2 pre-compute -> reopen re-drives the SAME recorded effect identity -> RELEASED, 1 release effect, 0 recaptures, 0 second revisions
+  F4c kill post-release-call pre-terminal -> reopen proves ALREADY_RELEASED from the durable released allocation row (release_effect_key == recorded key), commits RELEASED with 0 additional release effects, 0 recaptures
+claim scope: real file-backed SQLite + real process kill + reopen ONLY; NO power-loss durability claim.
+
+== Fixed-pool / lease real-tuple gates (MANIFEST real_environment_profile) ==
+RUNX_RES001_FIXED_POOL: not set on this host -> FIXED_POOL_RELEASE_REAL_EFFECT=NOT_CLAIMED
+RUNX_RES001_LEASE: not set on this host -> LEASE_RELEASE_REAL_EFFECT=NOT_CLAIMED
+RUNX_RES001_REAL_LINUX: not set on this host -> REAL_LINUX release-tuple oracle NOT_CLAIMED (Windows gates + Windows file-backed SQLite oracles only)
+provider effects: FAKE_ONLY on this run (scripted ALLOC001-faithful release port with counters + real AllocationManager against fake pool/leases); VAL001 owns real provider effects. All effect counters asserted in tests: release_calls, capture_dispatch_count, recapture_count, second_revision_count.
+
+== Write-set / edit discipline proof (git diff --numstat C^..C) ==
+113 0 packages/control-plane/src/environment-agent-registry.ts   (Q3-A additive: zero deleted lines)
+623 0 packages/control-plane/src/store/sqlite.ts                 (Q2-A additive method-only: zero deleted lines, zero DDL)
+ 28 2 packages/contracts/src/checkpoint.ts                       (Q1-A: the ONLY deleted lines are the two adjudicated predicate lines — environment.state check and operation.kind check — re-scoped additively with all denial codes/reasons byte-preserved; CHK002 Q1 zero-deletion exception precedent)
+ 94 1 packages/contracts/test/checkpoint.test.ts                 (append of the RES001 Q1-A negative block; the 1 rewritten line is the file's former unterminated last line)
+7 files changed, 3450 insertions(+), 3 deletions(-) total; no other path touched (write set: release-orchestration.ts + test, environment-agent-registry.ts, store/sqlite.ts, store/schema.ts NOT needed, contracts checkpoint.ts + test, L3 doc, verify/**)
+
+== Coverage (TEST_MATRIX §coverage; full table in IMPLEMENTATION_READY on #125) ==
+kernels K1..K5, must-nots MN-recapture-as-retry / MN-separate-public-save / MN-false-released / MN-phase-schema-widening, oracles P1/P2, N1/N2, F1-F5 — every row maps to a named test in packages/control-plane/test/release-orchestration.test.ts (each test title carries its oracle ID) and the Q1-A negatives in packages/contracts/test/checkpoint.test.ts.

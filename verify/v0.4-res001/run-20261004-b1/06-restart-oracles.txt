@@ -1,0 +1,14 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/res001-builder/packages/control-plane[39m
+
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/release-orchestration.test.ts [2m([22m[2m28 tests[22m[2m | [22m[33m24 skipped[39m[2m)[22m[33m 2671[2mms[22m[39m
+   [32m✓[39m RES001-F4 restart oracles (real on-disk SQLite, process kill + reopen) [2m(4)[22m
+     [33m[2m✓[22m[39m RES001-F4a: kill post-claim (internal SAVING) — reopen resolves FAILED+READY per CHK002 failure rules with no second capture[33m 785[2mms[22m[39m
+     [33m[2m✓[22m[39m RES001-F4b: kill post-C2 pre-compute — reopen re-drives the SAME effect identity, no recapture, no double release, converges RELEASED[33m 876[2mms[22m[39m
+     [33m[2m✓[22m[39m RES001-F4c: kill post-release-call pre-terminal — reopen commits from the durable released allocation without a second release effect[33m 998[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m4 passed[39m[22m[2m | [22m[33m24 skipped[39m[90m (28)[39m
+[2m   Start at [22m 04:49:37
+[2m   Duration [22m 4.67s[2m (tests 62%, import 21%, transform 16%)[22m
+
