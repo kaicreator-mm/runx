@@ -3,8 +3,9 @@
  *
  * Walks the ENV003-bound owner Workspace Root with no-follow semantics and
  * produces a CHK001-valid canonical manifest plus a bounded deterministic PAX
- * archive. Special entries fail the whole capture; foreign-device subtrees are
- * excluded, never traversed; symlink text is opaque. The generated archive is
+ * archive. Special entries fail the whole capture; foreign-device directories
+ * and regular files are excluded and never traversed/read; symlink text is
+ * opaque. The generated archive is
  * self-validated through the existing CHK003 archive validator in the capture
  * safety scope (CONTROLLER_ADJUDICATION Q7: symlink target text is opaque at
  * capture time and install-safety is deferred to CHK003 restore time) — this
@@ -205,6 +206,13 @@ async function walkTree(
               ? "device entry"
               : "unsupported entry kind";
         throw new CaptureHalt({ kind: "UNSUPPORTED_ENTRY", path: relative, detail });
+      }
+      if (Number(stats.dev) !== rootDevice) {
+        // CHK002-K5 (R2 P1-02, #198): a regular file on a foreign device is
+        // excluded exactly like a foreign mount — never opened, never read,
+        // never captured, before any quota or open/read step.
+        excludedForeignPaths.push(relative);
+        continue;
       }
       if (Number(stats.size) > limits.max_file_bytes) {
         throw new CaptureHalt({ kind: "QUOTA_EXCEEDED", path: relative, detail: "file exceeds configured size limit" });

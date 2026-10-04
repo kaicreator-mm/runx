@@ -236,14 +236,14 @@ interface Harness {
   owner: RuntimeOwner;
 }
 
-function harness(store: SqliteStore = new SqliteStore(":memory:")): Harness {
+function harness(store: SqliteStore = new SqliteStore(":memory:"), now: () => Timestamp = () => NOW): Harness {
   const registry = new EnvironmentAgentRegistry({
     store,
     environments: null as unknown as EnvironmentService,
     gate: null,
-    now: () => NOW,
+    now,
   });
-  const service = new CheckpointSaveService({ store, registry, now: () => NOW });
+  const service = new CheckpointSaveService({ store, registry, now });
   const { ready, owner } = readyEnvironment(store);
   return { store, registry, service, env: ready, owner };
 }
@@ -1071,5 +1071,180 @@ describe("CHK002 registry Save-capture seam", () => {
     expect(first.capture_command.command_id).toBe(
       CheckpointSaveCaptureCommandSchema.parse(first.capture_command).command_id,
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// CHK002-R2 — review #197 P1-03: no fallible service-local step may run after
+// the durable Tx1 commit without a deterministic resolution path. The claim
+// compensation terminalizes the op through the dedicated failure primitive
+// using the exact post-claim fence, so no stranded non-terminal SAVING exists
+// and a retry observes the same op without a second capture.
+// ---------------------------------------------------------------------------
+
+function soleSaveOp(store: SqliteStore, envId: string): EnvironmentOperation {
+  const ops = store.listEnvironmentHistory(envId, 100).operations.filter((candidate) => candidate.kind === "SAVE");
+  const op = ops[0];
+  if (ops.length !== 1 || op == null) throw new Error(`expected exactly one SAVE op, found ${ops.length}`);
+  return op;
+}
+
+describe("CHK002-R2 Tx1-boundary compensation (P1-03)", () => {
+  it("missing allocation: the post-Tx1 admission failure terminalizes the claim; retry observes the same op with zero capture attempts", () => {
+    const h = harness();
+    h.store.updateAllocation(`pool-${h.owner.owner_id}`, { state: "released" }, NOW);
+    const queueSpy = vi.spyOn(h.registry, "queueCheckpointSaveCapture");
+    const before = h.store.getEnvironment(h.env.env_id);
+    if (before == null) throw new Error("environment vanished");
+    expect(envErrorCode(() => h.service.claim(claimInput(h)))).toBe("conflict");
+    // Zero capture dispatch attempts: the failure hit before registry admission.
+    expect(queueSpy).not.toHaveBeenCalled();
+    // The fenced compensation resolved the durable state: READY idle, terminal op.
+    const env = h.store.getEnvironment(h.env.env_id);
+    if (env == null) throw new Error("environment vanished");
+    expect(env.state).toBe("READY");
+    expect(env.active_operation_id).toBeNull();
+    expect(env.state_version).toBe(before.state_version + 2);
+    const op = soleSaveOp(h.store, h.env.env_id);
+    expect(op.phase).toBe("FAILED");
+    expect(op.error).toContain("failed after the durable commit");
+    expect(h.store.listNonTerminalEnvironmentOperations().map((candidate) => candidate.op_id)).not.toContain(op.op_id);
+    // Restart/retry with the same key + input observes the same (terminal) op —
+    // no second capture, no second revision reservation.
+    const replay = h.service.claim(claimInput(h));
+    expect(replay.kind).toBe("observe_existing");
+    if (replay.kind !== "observe_existing") throw new Error("expected observation");
+    expect(replay.environment_operation.op_id).toBe(op.op_id);
+    expect(queueSpy).not.toHaveBeenCalled();
+    expect(h.store.getEnvironment(h.env.env_id)?.state).toBe("READY");
+    // Deterministic resolution path: once the operator restores the live
+    // allocation, the environment admits a fresh Save claim again.
+    h.store.updateAllocation(`pool-${h.owner.owner_id}`, { state: "live" }, NOW);
+    const fresh = h.service.claim(
+      claimInput(h, { request_key: `save-${h.env.env_id}-fresh`, expected_state_version: env.state_version }),
+    );
+    expect(fresh.kind).toBe("created");
+    expect(queueSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("stale allocation: a non-live allocation row fails admission after the commit and is compensated identically", () => {
+    const h = harness();
+    h.store.updateAllocation(`pool-${h.owner.owner_id}`, { state: "releasing" }, NOW);
+    const queueSpy = vi.spyOn(h.registry, "queueCheckpointSaveCapture");
+    const before = h.store.getEnvironment(h.env.env_id);
+    if (before == null) throw new Error("environment vanished");
+    expect(envErrorCode(() => h.service.claim(claimInput(h)))).toBe("conflict");
+    expect(queueSpy).not.toHaveBeenCalled();
+    expect(h.store.getEnvironment(h.env.env_id)?.state).toBe("READY");
+    expect(h.store.getEnvironment(h.env.env_id)?.active_operation_id).toBeNull();
+    const op = soleSaveOp(h.store, h.env.env_id);
+    expect(op.phase).toBe("FAILED");
+    expect(h.store.listNonTerminalEnvironmentOperations()).toEqual([]);
+    const replay = h.service.claim(claimInput(h));
+    expect(replay.kind).toBe("observe_existing");
+    if (replay.kind !== "observe_existing") throw new Error("expected observation");
+    expect(replay.environment_operation.op_id).toBe(op.op_id);
+  });
+
+  it("registry currentness failure at the Tx1 boundary: fenced compensation records the cause; no capture command exists for the op", () => {
+    const h = harness();
+    const queueSpy = vi
+      .spyOn(h.registry, "queueCheckpointSaveCapture")
+      .mockImplementation(() => {
+        throw new EnvironmentServiceError("conflict", "Environment fence is not current (injected Tx1-boundary refusal)");
+      });
+    const before = h.store.getEnvironment(h.env.env_id);
+    if (before == null) throw new Error("environment vanished");
+    expect(envErrorCode(() => h.service.claim(claimInput(h)))).toBe("conflict");
+    expect(queueSpy).toHaveBeenCalledTimes(1);
+    const env = h.store.getEnvironment(h.env.env_id);
+    expect(env?.state).toBe("READY");
+    expect(env?.active_operation_id).toBeNull();
+    expect(env?.state_version).toBe(before.state_version + 2);
+    const op = soleSaveOp(h.store, h.env.env_id);
+    expect(op.phase).toBe("FAILED");
+    expect(op.error).toContain("Environment fence is not current");
+    expect(h.store.listNonTerminalEnvironmentOperations()).toEqual([]);
+    // Retry observes the same op; the injected refusal never fires again.
+    const replay = h.service.claim(claimInput(h));
+    expect(replay.kind).toBe("observe_existing");
+    if (replay.kind !== "observe_existing") throw new Error("expected observation");
+    expect(replay.environment_operation.op_id).toBe(op.op_id);
+    expect(queueSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// CHK002-R2 — review #197 P2-04: observe() resolves the idempotency key with
+// the same unbounded durable semantics as claimCheckpointSave(), proven by the
+// >100-entry counterexample (a key aged out of the 100-entry history window
+// still resolves to the same op in observe and claim).
+// ---------------------------------------------------------------------------
+
+describe("CHK002-R2 observe/claim idempotency alignment (P2-04)", () => {
+  it("a request key older than the 100-entry history window resolves identically in observe and claim (no second capture)", () => {
+    const store = new SqliteStore(":memory:");
+    let tick = 0;
+    const now = (): Timestamp => new Date(Date.UTC(2026, 9, 4, 6, 0, 0) + tick++ * 1000).toISOString();
+    const registry = new EnvironmentAgentRegistry({
+      store,
+      environments: null as unknown as EnvironmentService,
+      gate: null,
+      now,
+    });
+    const service = new CheckpointSaveService({ store, registry, now });
+    const { ready } = readyEnvironment(store);
+    const envId = ready.env_id;
+    let stateVersion = ready.state_version;
+    const cycle = (key: string): EnvironmentOperation => {
+      const claim = service.claim({
+        tenant: TENANT,
+        env_id: envId,
+        request_key: key,
+        input: SAVE_INPUT,
+        expected_generation: ready.generation,
+        expected_state_version: stateVersion,
+      });
+      if (claim.kind !== "created") throw new Error("fixture Save claim did not converge");
+      service.fail({
+        env_id: envId,
+        op_id: claim.environment_operation.op_id,
+        operation_token: claim.operation_token,
+        generation: ready.generation,
+        state_version: claim.environment_operation.expected_state_version,
+        error_text: "window fixture",
+      });
+      const env = store.getEnvironment(envId);
+      if (env == null) throw new Error("environment vanished");
+      stateVersion = env.state_version;
+      return claim.environment_operation;
+    };
+    const aged = cycle(`save-${envId}-aged`);
+    for (let i = 0; i < 150; i += 1) cycle(`save-${envId}-fill-${i}`);
+    // Counterexample precondition: the aged key is strictly outside the
+    // 100-entry history window the old observe() scanned.
+    const window = store.listEnvironmentHistory(envId, 100).operations;
+    expect(window).toHaveLength(100);
+    expect(window.find((candidate) => candidate.idempotency_key === `save-${envId}-aged`)).toBeUndefined();
+    // observe() resolves the aged op through the durable op identity.
+    const observation = service.observe({ env_id: envId, request_key: `save-${envId}-aged`, input: SAVE_INPUT });
+    expect(observation.verdict).toBe("observe_existing");
+    expect(observation.operation?.op_id).toBe(aged.op_id);
+    // claim() agrees: same op, zero effects, no second capture or revision drift.
+    const before = store.getEnvironment(envId);
+    const replay = service.claim({
+      tenant: TENANT,
+      env_id: envId,
+      request_key: `save-${envId}-aged`,
+      input: SAVE_INPUT,
+      expected_generation: ready.generation,
+      expected_state_version: stateVersion,
+    });
+    expect(replay.kind).toBe("observe_existing");
+    if (replay.kind !== "observe_existing") throw new Error("expected observation");
+    expect(replay.environment_operation.op_id).toBe(aged.op_id);
+    expect(store.getEnvironment(envId)).toEqual(before);
+    // A never-seen key still admits new in both observe and claim.
+    expect(service.observe({ env_id: envId, request_key: `save-${envId}-never-seen`, input: SAVE_INPUT }).verdict).toBe("admit_new");
   });
 });
