@@ -324,6 +324,9 @@ export const ReuseEvictionAccountingSchema = z
   .strict();
 export type ReuseEvictionAccounting = z.infer<typeof ReuseEvictionAccountingSchema>;
 
+/** Schema bound on tenant_scopes entries; construction truncates to match (deterministic cut, flagged). */
+const MAX_TENANT_SCOPE_ENTRIES = 10000;
+
 export const ReuseJourneyAggregateSchema = z
   .object({
     contract_version: z.literal(REUSE_TELEMETRY_AGGREGATE_VERSION),
@@ -336,8 +339,16 @@ export const ReuseJourneyAggregateSchema = z
     reason_tallies: ReuseReasonTalliesSchema,
     /** Non-private scope buckets (tenant_private never appears here). */
     scope_totals: z.array(ReuseScopeTotalsEntrySchema).max(8),
-    /** Tenant-scoped events aggregate only here, keyed per tenant. */
-    tenant_scopes: z.array(ReuseTenantScopeEntrySchema).max(10000),
+    /**
+     * Tenant-scoped events aggregate only here, keyed per tenant. Bounded:
+     * when the stream carries more distinct tenants than the bound, the
+     * deterministic cut keeps the null-tenant entry (if any) and the lowest
+     * tenant ids and raises the truncation flag below (journey records stay
+     * unbounded, so no tenant journey is silently dropped).
+     */
+    tenant_scopes: z.array(ReuseTenantScopeEntrySchema).max(MAX_TENANT_SCOPE_ENTRIES),
+    /** True when tenant_scopes was cut at the schema bound. */
+    tenant_scopes_truncated: z.boolean(),
     journeys: z.array(ReuseJourneyAggregateEntrySchema),
     attributions: ReuseAttributionsSchema,
     reconciliation: ReuseReconciliationSchema,
@@ -345,6 +356,26 @@ export const ReuseJourneyAggregateSchema = z
   })
   .strict();
 export type ReuseJourneyAggregate = z.infer<typeof ReuseJourneyAggregateSchema>;
+
+// ---------------------------------------------------------------------------
+// Timestamp ordering
+// ---------------------------------------------------------------------------
+
+/**
+ * Instant-based timestamp comparison. Plain string comparison mis-orders
+ * mixed fractional-second precision within one second ("…T00:00:00.500Z"
+ * sorts before "…T00:00:00Z" because "." < "Z"), so parsed instants decide;
+ * string order breaks equal-instant (or, defensively, unparseable) ties to
+ * keep the result deterministic.
+ */
+function compareTimestamps(a: string, b: string): number {
+  const instantA = Date.parse(a);
+  const instantB = Date.parse(b);
+  if (!Number.isNaN(instantA) && !Number.isNaN(instantB) && instantA !== instantB) {
+    return instantA - instantB;
+  }
+  return a < b ? -1 : a > b ? 1 : 0;
+}
 
 // ---------------------------------------------------------------------------
 // Metric semantics (documented relevance + extraction rules)
@@ -362,8 +393,11 @@ interface MetricRule {
 
 const METRIC_RULES: Record<ReuseMetricKey, MetricRule> = {
   // Non-nullable envelope field: every accepted event measures it exactly.
+  // Origin-lane metric: only origin-path events attribute control bytes here
+  // (native/shared/bypass/failure control overhead is not origin traffic);
+  // an origin-free window measures the origin lane as an exact zero.
   origin_metadata_control_bytes: {
-    relevant: () => true,
+    relevant: (e) => e.path === "origin",
     measuredValue: (e) => e.metadata_control_bytes,
     zeroOnEmpty: true,
     latestSnapshot: false,
@@ -418,8 +452,13 @@ function computeCell(events: readonly ReuseTelemetryEventEnvelope[], rule: Metri
         );
 
   if (rule.latestSnapshot) {
-    // "Current" physical bytes are the latest snapshot's measurement, not a sum.
-    const latest = relevant.length > 0 ? relevant[relevant.length - 1] : undefined;
+    // "Current" physical bytes are the latest snapshot's measurement, not a
+    // sum. "Latest" is by instant (not array position), so mixed fractional
+    // precision cannot mis-pick the snapshot.
+    let latest: ReuseTelemetryEventEnvelope | undefined;
+    for (const event of relevant) {
+      if (latest == null || compareTimestamps(event.timestamp, latest.timestamp) > 0) latest = event;
+    }
     const total = latest != null ? rule.measuredValue(latest) : null;
     return {
       measurement_quality: quality,
@@ -542,24 +581,58 @@ function sumMeasured(
 }
 
 /**
- * Accounting identity per journey (L2 §12.3 tuple): expected served body bytes
- * = origin fetch bodies + shared served bytes + native local bytes; observed
- * served bytes = the body actually delivered per path event (failure events
- * deliver nothing by definition). An unmeasured component makes the identity
- * explicitly not_computable; a computable mismatch surfaces as a finding.
+ * Events that actually deliver artifact bytes to a consumer. The delivery
+ * reconciliation identity below is defined ONLY over this set. Non-delivery
+ * events — admission, evict, storage_snapshot, bypass, lookup/decision events
+ * and reject/failure events — carry accounting that belongs to the metric
+ * matrix, eviction accounting and reason tallies instead, never to the
+ * served-byte identity.
+ */
+const DELIVERY_EVENT_TYPES: ReadonlySet<ReuseTelemetryEventEnvelope["event"]> = new Set([
+  "reuse.origin_fetch",
+  "reuse.shared_serve",
+  "reuse.native_observed",
+  "reuse.refetch_after_eviction",
+] as const);
+
+function isDeliveryEvent(envelope: ReuseTelemetryEventEnvelope): boolean {
+  return DELIVERY_EVENT_TYPES.has(envelope.event);
+}
+
+/**
+ * Accounting identity per journey (L2 §12.3 tuple), computed only over
+ * DELIVERY events:
+ *
+ *   expected served bytes = Σ origin-lane delivery artifact_body_bytes
+ *                         + Σ shared-lane delivery shared_bytes_served
+ *                         + Σ native-lane delivery native_local_bytes_observed
+ *   observed served bytes = Σ delivered body bytes per delivery event
+ *                         (artifact_body_bytes; native_local_bytes_observed
+ *                          on the native lane)
+ *
+ * Non-delivery events are deliberately outside the identity: an evict event's
+ * body size is the object's size on disk, not a delivery; a bypass fetch is
+ * accounted on the bypass lane, not in the reuse served-byte identity; a
+ * failure delivers nothing by definition; admission/snapshot events carry
+ * physical-lane numbers, not served bytes. Summing their body bytes (or
+ * letting their null bodies poison the sum) would fabricate spurious
+ * byte_identity_mismatch findings or push whole journeys into
+ * not_computable. An unmeasured delivery component makes the identity
+ * explicitly not_computable; a computable mismatch surfaces as a finding,
+ * never a silent clamp.
  */
 function reconcileJourney(events: readonly ReuseTelemetryEventEnvelope[]): ReuseJourneyReconciliation {
-  const origin = sumMeasured(events, (e) => e.path === "origin", (e) => e.artifact_body_bytes);
-  const shared = sumMeasured(events, (e) => e.path === "shared", (e) => e.shared_bytes_served);
-  const native = sumMeasured(events, (e) => e.path === "native", (e) => e.native_local_bytes_observed);
+  const deliveries = events.filter(isDeliveryEvent);
+  const origin = sumMeasured(deliveries, (e) => e.path === "origin", (e) => e.artifact_body_bytes);
+  const shared = sumMeasured(deliveries, (e) => e.path === "shared", (e) => e.shared_bytes_served);
+  const native = sumMeasured(deliveries, (e) => e.path === "native", (e) => e.native_local_bytes_observed);
   const expected = origin.complete && shared.complete && native.complete
     ? origin.value + shared.value + native.value
     : null;
 
   let observedSum = 0;
   let observedComplete = true;
-  for (const event of events) {
-    if (event.path === "failure") continue;
+  for (const event of deliveries) {
     const delivered = event.path === "native" ? event.native_local_bytes_observed : event.artifact_body_bytes;
     if (delivered == null) observedComplete = false;
     else observedSum += delivered;
@@ -567,7 +640,7 @@ function reconcileJourney(events: readonly ReuseTelemetryEventEnvelope[]): Reuse
   const observed = observedComplete ? observedSum : null;
 
   const quality = weakestQualityOver(
-    events.filter((event) => event.path !== "failure").map((event) => event.measurement_quality),
+    deliveries.map((event) => event.measurement_quality),
     "exact",
   );
 
@@ -597,6 +670,17 @@ function reconcileJourney(events: readonly ReuseTelemetryEventEnvelope[]): Reuse
 /**
  * Deterministic opaque tenant pseudonym. The raw tenant id never survives
  * redaction; equal tenants map to equal pseudonyms, distinct tenants differ.
+ *
+ * Reversibility note (T-008 review finding 4, documented deliberately rather
+ * than changed): this is an UNSALTED SHA-256 truncated to 64 bits — an
+ * evidence-plane display id, not a cryptographic commitment. Low-entropy
+ * tenant ids (sequential, dictionary-derived or publicly enumerable values)
+ * are recoverable by offline dictionary attack against the truncated digest.
+ * A keyed HMAC with a deployment-configured pepper would remove offline
+ * reversibility; wiring such a pepper through is deferred to T-010 (which
+ * owns persistence/wiring and deployment configuration). Until then,
+ * consumers must treat pseudonyms as linkability/grouping ids only, never as
+ * secrets or access-control material.
  */
 export function tenantPseudonym(tenantId: string): string {
   return `tenant-${sha256Hex(`reuse-telemetry:tenant:${tenantId}`).slice(0, 16)}`;
@@ -801,13 +885,13 @@ export function aggregateReuseEvents(
     }
   }
 
-  // Deterministic order: timestamp ascending, input order as tie-break.
+  // Deterministic order: timestamp ascending by instant (mixed fractional
+  // precision must not mis-order within a second), input order as tie-break.
   const ordered = accepted
     .map((envelope, index) => ({ envelope, index }))
     .sort((a, b) => {
-      if (a.envelope.timestamp !== b.envelope.timestamp) {
-        return a.envelope.timestamp < b.envelope.timestamp ? -1 : 1;
-      }
+      const byInstant = compareTimestamps(a.envelope.timestamp, b.envelope.timestamp);
+      if (byInstant !== 0) return byInstant;
       return a.index - b.index;
     })
     .map((entry) => entry.envelope);
@@ -840,9 +924,8 @@ export function aggregateReuseEvents(
   const journeys = [...journeyMap.values()]
     .map((acc) => buildJourney(acc, opts.maxProvenanceEventRefs))
     .sort((a, b) => {
-      if (a.first_event_timestamp !== b.first_event_timestamp) {
-        return a.first_event_timestamp < b.first_event_timestamp ? -1 : 1;
-      }
+      const byInstant = compareTimestamps(a.first_event_timestamp, b.first_event_timestamp);
+      if (byInstant !== 0) return byInstant;
       return a.operation_id < b.operation_id ? -1 : 1;
     });
 
@@ -876,6 +959,10 @@ export function aggregateReuseEvents(
     if (b.tenant_id == null) return 1;
     return a.tenant_id < b.tenant_id ? -1 : 1;
   });
+  // Schema-bound truncation with an explicit flag (mirrors attributions): a
+  // >10k-tenant stream must not throw at self-parse, and the cut must say so.
+  const tenantScopesTruncated = tenantScopes.length > MAX_TENANT_SCOPE_ENTRIES;
+  const tenantScopesBounded = tenantScopes.slice(0, MAX_TENANT_SCOPE_ENTRIES);
 
   // --- attributions (public events only; sanitized authority ids) ---
   const attributionGroups = new Map<string, ReuseTelemetryEventEnvelope[]>();
@@ -993,14 +1080,23 @@ export function aggregateReuseEvents(
   const findingsTruncated = candidateFindings.length > opts.maxReconciliationFindings;
   const findings = candidateFindings.slice(0, opts.maxReconciliationFindings);
 
+  // Aggregate reconciliation describes the public plane. A stream with no
+  // computable public journey (e.g. a tenants-only stream) reports
+  // not_computable with null totals — never a vacuous reconciled 0/0. And
+  // whenever at least one computable public journey exists, its totals are
+  // kept alongside the explicit not_computable_journey_count, so a single
+  // unmeasurable journey cannot null the aggregate's computable-subset totals.
   const status: ReuseReconciliation["status"] =
-    mismatchedCount > 0
-      ? "mismatch"
-      : notComputableCount > 0
-        ? "not_computable"
-        : journeys.length === 0
-          ? "no_events"
+    computablePublic.length === 0
+      ? journeys.length === 0
+        ? "no_events"
+        : "not_computable"
+      : mismatchedCount > 0
+        ? "mismatch"
+        : notComputableCount > 0
+          ? "not_computable"
           : "reconciled";
+  const hasComputableTotals = computablePublic.length > 0;
 
   const provenanceRefs = boundedEventRefs(ordered, opts.maxProvenanceEventRefs);
 
@@ -1018,7 +1114,8 @@ export function aggregateReuseEvents(
     totals,
     reason_tallies: crossTenantTallies,
     scope_totals: scopeTotals,
-    tenant_scopes: tenantScopes,
+    tenant_scopes: tenantScopesBounded,
+    tenant_scopes_truncated: tenantScopesTruncated,
     journeys,
     attributions: {
       entries: attributionEntriesBounded,
@@ -1026,9 +1123,9 @@ export function aggregateReuseEvents(
     },
     reconciliation: {
       status,
-      expected_served_bytes: null,
-      observed_served_bytes: null,
-      delta_bytes: null,
+      expected_served_bytes: hasComputableTotals ? expectedTotal : null,
+      observed_served_bytes: hasComputableTotals ? observedTotal : null,
+      delta_bytes: hasComputableTotals ? expectedTotal - observedTotal : null,
       measurement_quality: weakestQualityOver(
         computablePublic.map((journey) => journey.reconciliation.measurement_quality),
         "not_measured",
@@ -1050,16 +1147,6 @@ export function aggregateReuseEvents(
       net_eviction_savings_bytes: netEvictionSavings,
     },
   };
-
-  if (status === "reconciled" || status === "mismatch") {
-    aggregate.reconciliation.expected_served_bytes = expectedTotal;
-    aggregate.reconciliation.observed_served_bytes = observedTotal;
-    aggregate.reconciliation.delta_bytes = expectedTotal - observedTotal;
-  } else {
-    aggregate.reconciliation.expected_served_bytes = null;
-    aggregate.reconciliation.observed_served_bytes = null;
-    aggregate.reconciliation.delta_bytes = null;
-  }
 
   // Self-check: the produced aggregate must satisfy its own strict schema.
   return ReuseJourneyAggregateSchema.parse(aggregate);

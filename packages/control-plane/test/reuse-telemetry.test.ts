@@ -1,7 +1,9 @@
 /**
  * T-008 (#176) resource-efficiency telemetry aggregation tests.
  * Oracle ids T008-* map 1:1 to the Execution Pack §1 minimum deterministic set
- * (plus T008-REJECT-01 for the §4 malformed-event rule).
+ * (plus T008-REJECT-01 for the §4 malformed-event rule, and the bounded-repair
+ * oracles T008-RECON-02/03/04, T008-AGG-06, T008-TENANT-01 and T008-ORDER-01
+ * closing the Fresh Independent Review findings on #176).
  *
  * Fixtures are built strictly through the T-001 envelope validator
  * (validateReuseTelemetryEventEnvelope) — the event schema stays T-001-owned;
@@ -288,6 +290,38 @@ describe("T-008 reuse telemetry aggregation", () => {
     expect(aggregate.reason_tallies.verdict.failure).toBe(1);
   });
 
+  it("T008-AGG-06: origin metadata/control bytes attribute only origin-path events", () => {
+    const aggregate = aggregateReuseEvents([
+      originFetch({ operation_id: "op-1", metadata_control_bytes: 512 }),
+      sharedServe({ operation_id: "op-1", timestamp: "2026-10-04T00:00:20Z", metadata_control_bytes: 128 }),
+      nativeObserved({ operation_id: "op-1", timestamp: "2026-10-04T00:00:30Z", metadata_control_bytes: 64 }),
+      ev({
+        operation_id: "op-1",
+        timestamp: "2026-10-04T00:00:40Z",
+        event: "reuse.bypass",
+        path: "bypass",
+        verdict: "bypass",
+        reason_code: "reuse_disabled",
+        metadata_control_bytes: 32,
+      }),
+    ]);
+    // Shared/native/bypass control overhead is not attributed to the origin lane.
+    const cell = aggregate.totals.origin_metadata_control_bytes;
+    expect(cell.total_bytes).toBe(512);
+    expect(cell.contributing_event_count).toBe(1);
+    expect(cell.measured_event_count).toBe(1);
+    expect(cell.measurement_quality).toBe("exact");
+    const journey = must(aggregate.journeys.find((j) => j.operation_id === "op-1"), "op-1 journey");
+    expect(journey.metrics.origin_metadata_control_bytes.total_bytes).toBe(512);
+
+    // An origin-free window measures the origin lane as an exact zero.
+    const sharedOnly = aggregateReuseEvents([
+      sharedServe({ operation_id: "op-s", metadata_control_bytes: 128 }),
+    ]);
+    expect(sharedOnly.totals.origin_metadata_control_bytes.total_bytes).toBe(0);
+    expect(sharedOnly.totals.origin_metadata_control_bytes.measurement_quality).toBe("exact");
+  });
+
   it("T008-RECON-01: accounting reconciliation surfaces mismatches explicitly instead of clamping", () => {
     const aggregate = aggregateReuseEvents([
       // Journey A reconciles: origin 1000 + shared 600 + native 400 = delivered 2000.
@@ -316,6 +350,204 @@ describe("T-008 reuse telemetry aggregation", () => {
     );
     expect(finding).toBeDefined();
     expect(must(finding, "op-b finding").delta_bytes).toBe(-700);
+  });
+
+  it("T008-RECON-02: non-delivery events (evict/admission/snapshot/bypass) stay outside the served-byte identity", () => {
+    // Journey mixing an eviction that carries body bytes (object size on disk,
+    // not a delivery), an admission with a null body and a bypass fetch: none
+    // are delivery events, so the identity reconciles cleanly instead of
+    // mismatching on the evicted size or going not_computable on null bodies.
+    const mixedJourney = aggregateReuseEvents([
+      ev({
+        operation_id: "op-x",
+        event: "reuse.bypass",
+        path: "bypass",
+        verdict: "bypass",
+        reason_code: "reuse_disabled",
+        artifact_body_bytes: 2000,
+      }),
+      ev({
+        operation_id: "op-x",
+        timestamp: "2026-10-04T00:00:20Z",
+        event: "reuse.admission",
+        path: "shared",
+        verdict: "shared_lookup_hit",
+        reason_code: "shared_object_available",
+        physical_retained_delta_bytes: 1000,
+        artifact_body_bytes: null,
+      }),
+      ev({
+        operation_id: "op-x",
+        timestamp: "2026-10-04T00:00:30Z",
+        event: "reuse.evict",
+        path: "shared",
+        verdict: "shared_lookup_hit",
+        reason_code: "shared_object_available",
+        eviction_reason: "storage_pressure",
+        physical_retained_delta_bytes: -800,
+        artifact_body_bytes: 800,
+      }),
+      ev({
+        operation_id: "op-x",
+        timestamp: "2026-10-04T00:00:40Z",
+        event: "reuse.storage_snapshot",
+        path: "shared",
+        verdict: "shared_lookup_hit",
+        reason_code: "shared_object_available",
+        current_measured_physical_bytes: 1200,
+        artifact_body_bytes: null,
+      }),
+    ]);
+    const journey = must(mixedJourney.journeys.find((j) => j.operation_id === "op-x"), "op-x journey");
+    expect(journey.reconciliation.status).toBe("reconciled");
+    expect(journey.reconciliation.expected_served_bytes).toBe(0);
+    expect(journey.reconciliation.observed_served_bytes).toBe(0);
+    expect(journey.reconciliation.delta_bytes).toBe(0);
+    expect(mixedJourney.reconciliation.status).toBe("reconciled");
+    expect(mixedJourney.reconciliation.findings).toEqual([]);
+    expect(mixedJourney.eviction_accounting.evicted_bytes_total).toBe(800);
+
+    // PRESSURE-shaped mixed stream: deliveries plus the eviction-pressure
+    // lane (admission, snapshot, evict-with-body-bytes, refetch, bypass).
+    const pressure = aggregateReuseEvents([
+      originFetch({ operation_id: "op-a", timestamp: "2026-10-04T00:00:10Z", artifact_body_bytes: 1000 }),
+      ev({
+        operation_id: "op-a",
+        timestamp: "2026-10-04T00:00:11Z",
+        event: "reuse.admission",
+        path: "shared",
+        verdict: "shared_lookup_hit",
+        reason_code: "shared_object_available",
+        physical_retained_delta_bytes: 1000,
+        artifact_body_bytes: null,
+      }),
+      sharedServe({
+        operation_id: "op-b",
+        timestamp: "2026-10-04T00:00:20Z",
+        shared_bytes_served: 500,
+        artifact_body_bytes: 500,
+      }),
+      ev({
+        operation_id: "op-b",
+        timestamp: "2026-10-04T00:00:21Z",
+        event: "reuse.storage_snapshot",
+        path: "shared",
+        verdict: "shared_lookup_hit",
+        reason_code: "shared_object_available",
+        current_measured_physical_bytes: 1500,
+        artifact_body_bytes: null,
+      }),
+      ev({
+        operation_id: "op-c",
+        timestamp: "2026-10-04T00:00:30Z",
+        event: "reuse.evict",
+        path: "shared",
+        verdict: "shared_lookup_hit",
+        reason_code: "shared_object_available",
+        eviction_reason: "storage_pressure",
+        physical_retained_delta_bytes: -800,
+        artifact_body_bytes: 800,
+      }),
+      originFetch({
+        operation_id: "op-c",
+        timestamp: "2026-10-04T00:00:31Z",
+        event: "reuse.refetch_after_eviction",
+        artifact_body_bytes: 800,
+      }),
+      ev({
+        operation_id: "op-d",
+        timestamp: "2026-10-04T00:00:40Z",
+        event: "reuse.bypass",
+        path: "bypass",
+        verdict: "bypass",
+        reason_code: "reuse_disabled",
+        artifact_body_bytes: 2000,
+      }),
+    ]);
+    for (const j of pressure.journeys) {
+      expect(j.reconciliation.status).toBe("reconciled");
+    }
+    expect(pressure.reconciliation.status).toBe("reconciled");
+    expect(pressure.reconciliation.expected_served_bytes).toBe(2300);
+    expect(pressure.reconciliation.observed_served_bytes).toBe(2300);
+    expect(pressure.reconciliation.delta_bytes).toBe(0);
+    expect(pressure.reconciliation.findings).toEqual([]);
+    expect(pressure.eviction_accounting.evicted_bytes_total).toBe(800);
+    expect(pressure.eviction_accounting.refetched_origin_bytes_total).toBe(800);
+    expect(pressure.eviction_accounting.net_eviction_savings_bytes).toBe(0);
+  });
+
+  it("T008-RECON-03: empty public computable set reports not_computable (never vacuous 0/0); computable-subset totals survive", () => {
+    // Tenants-only stream: private journeys reconcile individually, but the
+    // public-plane aggregate has nothing computable — explicitly
+    // not_computable with null totals, not a vacuous reconciled 0/0.
+    const tenantsOnly = aggregateReuseEvents([
+      originFetch({ operation_id: "op-ta", tenant_id: "t-alpha", sharing_scope: "tenant_private", artifact_body_bytes: 1000 }),
+      originFetch({
+        operation_id: "op-tb",
+        timestamp: "2026-10-04T00:00:20Z",
+        tenant_id: "t-beta",
+        sharing_scope: "tenant_private",
+        artifact_body_bytes: 1000,
+      }),
+    ]);
+    expect(tenantsOnly.journeys).toHaveLength(2);
+    for (const j of tenantsOnly.journeys) {
+      expect(j.reconciliation.status).toBe("reconciled");
+    }
+    expect(tenantsOnly.reconciliation.status).toBe("not_computable");
+    expect(tenantsOnly.reconciliation.expected_served_bytes).toBeNull();
+    expect(tenantsOnly.reconciliation.observed_served_bytes).toBeNull();
+    expect(tenantsOnly.reconciliation.delta_bytes).toBeNull();
+    expect(tenantsOnly.tenant_scopes).toHaveLength(2);
+
+    // Mixed public stream: one computable journey + one not_computable journey
+    // (delivery with a null body) — the computable-subset totals survive
+    // alongside the explicit not_computable_journey_count.
+    const mixed = aggregateReuseEvents([
+      originFetch({ operation_id: "op-ok", artifact_body_bytes: 1000 }),
+      originFetch({
+        operation_id: "op-nc",
+        timestamp: "2026-10-04T00:00:20Z",
+        artifact_body_bytes: null,
+        measurement_quality: "not_measured",
+      }),
+    ]);
+    expect(mixed.reconciliation.status).toBe("not_computable");
+    expect(mixed.reconciliation.not_computable_journey_count).toBe(1);
+    expect(mixed.reconciliation.mismatched_journey_count).toBe(0);
+    expect(mixed.reconciliation.expected_served_bytes).toBe(1000);
+    expect(mixed.reconciliation.observed_served_bytes).toBe(1000);
+    expect(mixed.reconciliation.delta_bytes).toBe(0);
+  });
+
+  it("T008-RECON-04: one operation_id under differing identities surfaces a journey_identity_conflict finding", () => {
+    const aggregate = aggregateReuseEvents([
+      originFetch({ operation_id: "op-k", tenant_id: "t-alpha", sharing_scope: "tenant_private", artifact_body_bytes: 1000 }),
+      originFetch({
+        operation_id: "op-k",
+        timestamp: "2026-10-04T00:00:20Z",
+        tenant_id: "t-beta",
+        sharing_scope: "tenant_private",
+        artifact_body_bytes: 1000,
+      }),
+    ]);
+    const finding = aggregate.reconciliation.findings.find(
+      (f) => f.finding === "journey_identity_conflict" && f.operation_id === "op-k",
+    );
+    expect(finding).toBeDefined();
+    expect(must(finding, "conflict finding").expected_bytes).toBeNull();
+    expect(must(finding, "conflict finding").observed_bytes).toBeNull();
+    expect(must(finding, "conflict finding").delta_bytes).toBeNull();
+    // The conflicted journey keeps the first event's identity; its events stay
+    // out of cross-tenant totals (both events are tenant-scoped).
+    const journey = must(aggregate.journeys.find((j) => j.operation_id === "op-k"), "op-k journey");
+    expect(journey.tenant_id).toBe("t-alpha");
+    expect(journey.event_count).toBe(2);
+    expect(aggregate.totals.origin_artifact_body_bytes.total_bytes).toBeNull();
+    expect(aggregate.totals.origin_artifact_body_bytes.measurement_quality).toBe("not_measured");
+    // The byte-identity itself is not implicated: no mismatch finding is fabricated.
+    expect(aggregate.reconciliation.findings.some((f) => f.finding === "byte_identity_mismatch")).toBe(false);
   });
 
   it("T008-NOTMEAS-01: a journey with no native measurement reports native bytes as not_measured, never zero", () => {
@@ -404,6 +636,30 @@ describe("T-008 reuse telemetry aggregation", () => {
     expect(() => assertAggregateRedactionSafety(redacted)).not.toThrow();
   });
 
+  it("T008-TENANT-01: more than 10k tenants truncate deterministically with an explicit flag instead of throwing", () => {
+    const tenants = Array.from({ length: 10001 }, (_, i) =>
+      originFetch({
+        operation_id: `op-${i}`,
+        tenant_id: `tenant-${i}`,
+        sharing_scope: "tenant_private",
+        artifact_body_bytes: 100,
+      }),
+    );
+    // Construction must honor the schema bound: no self-parse throw.
+    const aggregate = aggregateReuseEvents(tenants);
+    expect(aggregate.tenant_scopes).toHaveLength(10000);
+    expect(aggregate.tenant_scopes_truncated).toBe(true);
+    // Deterministic cut: sorted ascending, so the lowest ids survive.
+    expect(aggregate.tenant_scopes[0]?.tenant_id).toBe("tenant-0");
+    // Journey records stay unbounded: no tenant journey silently dropped.
+    expect(aggregate.journeys).toHaveLength(10001);
+    expect(() => ReuseJourneyAggregateSchema.parse(aggregate)).not.toThrow();
+
+    const small = aggregateReuseEvents(tenants.slice(0, 5));
+    expect(small.tenant_scopes).toHaveLength(5);
+    expect(small.tenant_scopes_truncated).toBe(false);
+  }, 30000);
+
   it("T008-REDACT-02: no credential/query-secret material escapes; source authority ids stay sanitized", () => {
     expect(sanitizeSourceAuthorityId("registry-1")).toBe("registry-1");
     expect(sanitizeSourceAuthorityId("registry@corp.example")).toBeNull();
@@ -456,6 +712,43 @@ describe("T-008 reuse telemetry aggregation", () => {
     const bounded = aggregateReuseEvents(events, { maxProvenanceEventRefs: 2 });
     expect(bounded.provenance.event_refs).toHaveLength(2);
     expect(bounded.provenance.event_refs_truncated).toBe(true);
+  });
+
+  it("T008-ORDER-01: mixed fractional-second precision orders by instant (latest snapshot, first/last range, journey order)", () => {
+    // Input order deliberately adversarial for string ordering: "…00.500Z"
+    // sorts before "…00Z" as a string ("." < "Z") even though it is later.
+    const aggregate = aggregateReuseEvents([
+      ev({
+        operation_id: "op-snap",
+        timestamp: "2026-10-04T00:00:00.500Z",
+        event: "reuse.storage_snapshot",
+        path: "shared",
+        verdict: "shared_lookup_hit",
+        reason_code: "shared_object_available",
+        current_measured_physical_bytes: 2222,
+      }),
+      ev({
+        operation_id: "op-snap",
+        timestamp: "2026-10-04T00:00:00Z",
+        event: "reuse.storage_snapshot",
+        path: "shared",
+        verdict: "shared_lookup_hit",
+        reason_code: "shared_object_available",
+        current_measured_physical_bytes: 1111,
+      }),
+      originFetch({ operation_id: "op-fetch", timestamp: "2026-10-04T00:00:00.250Z", artifact_body_bytes: 100 }),
+    ]);
+    // Latest snapshot is the latest instant, not the last string.
+    expect(aggregate.totals.current_measured_physical_bytes.total_bytes).toBe(2222);
+    const snapJourney = must(aggregate.journeys.find((j) => j.operation_id === "op-snap"), "op-snap journey");
+    expect(snapJourney.metrics.current_measured_physical_bytes.total_bytes).toBe(2222);
+    expect(snapJourney.first_event_timestamp).toBe("2026-10-04T00:00:00Z");
+    expect(snapJourney.last_event_timestamp).toBe("2026-10-04T00:00:00.500Z");
+    // Stream-level range and journey ordering follow instants too.
+    expect(aggregate.provenance.first_event_timestamp).toBe("2026-10-04T00:00:00Z");
+    expect(aggregate.provenance.last_event_timestamp).toBe("2026-10-04T00:00:00.500Z");
+    expect(aggregate.journeys[0]?.operation_id).toBe("op-snap");
+    expect(aggregate.journeys[1]?.operation_id).toBe("op-fetch");
   });
 
   it("T008-ATTRIB-01: aggregates attributable by sanitized authority, scope, ecosystem and worker locality", () => {
