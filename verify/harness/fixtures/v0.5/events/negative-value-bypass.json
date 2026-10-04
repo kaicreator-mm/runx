@@ -1,0 +1,30 @@
+{
+  "contract_version": "0.5.0-resource-reuse-r1",
+  "event": "reuse.bypass",
+  "timestamp": "1970-01-01T00:00:00Z",
+  "operation_id": "op-fixture-negval",
+  "workload_id": "workload-fixture-tiny",
+  "tenant_id": "tenant-alpha",
+  "ecosystem": "npm",
+  "object_kind": "npm_tarball",
+  "identity_fingerprint": null,
+  "source_authority_id": "npmjs-fixture",
+  "sharing_scope": "shared_public",
+  "locality": {
+    "node_id": "worker-b",
+    "agent_incarnation_id": "agent-inc-0001"
+  },
+  "path": "bypass",
+  "verdict": "origin_only",
+  "reason_code": "reuse_policy_not_eligible",
+  "eviction_reason": null,
+  "metadata_control_bytes": 512,
+  "artifact_body_bytes": 512,
+  "shared_bytes_served": 0,
+  "native_local_bytes_observed": 512,
+  "physical_retained_delta_bytes": null,
+  "current_measured_physical_bytes": null,
+  "network_destination_category": "public_origin",
+  "budget_verdict": "not_evaluated",
+  "measurement_quality": "not_measured"
+}

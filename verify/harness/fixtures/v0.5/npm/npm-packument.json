@@ -1,0 +1,18 @@
+{
+  "name": "@runx-fixture/cold-start",
+  "dist-tags": {
+    "latest": "1.4.2"
+  },
+  "versions": {
+    "1.4.2": {
+      "name": "@runx-fixture/cold-start",
+      "version": "1.4.2",
+      "dependencies": {},
+      "dist": {
+        "integrity": "sha512-3NKaK3oXQXqQX0TukMafyc4VKWQ1J5uxRMWHcrZCo4cvq38YDxbb5bOTWyMp70riL3hl6IX/N1wDR54FBoh6oQ==",
+        "shasum": "e5ea242069f9de28925889cbf57258311969e945",
+        "tarball": "https://registry.npmjs.fixture/@runx-fixture/cold-start/-/cold-start-1.4.2.tgz"
+      }
+    }
+  }
+}

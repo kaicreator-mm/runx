@@ -1,0 +1,30 @@
+{
+  "contract_version": "0.5.0-resource-reuse-r1",
+  "event": "reuse.storage_snapshot",
+  "timestamp": "1970-01-01T00:00:00Z",
+  "operation_id": "op-fixture-press-snap2",
+  "workload_id": null,
+  "tenant_id": "tenant-alpha",
+  "ecosystem": null,
+  "object_kind": null,
+  "identity_fingerprint": null,
+  "source_authority_id": null,
+  "sharing_scope": null,
+  "locality": {
+    "node_id": "worker-b",
+    "agent_incarnation_id": "agent-inc-0001"
+  },
+  "path": "shared",
+  "verdict": "shared_lookup_hit",
+  "reason_code": null,
+  "eviction_reason": null,
+  "metadata_control_bytes": 512,
+  "artifact_body_bytes": null,
+  "shared_bytes_served": 0,
+  "native_local_bytes_observed": null,
+  "physical_retained_delta_bytes": null,
+  "current_measured_physical_bytes": 7864320,
+  "network_destination_category": null,
+  "budget_verdict": "within_budget",
+  "measurement_quality": "observed"
+}

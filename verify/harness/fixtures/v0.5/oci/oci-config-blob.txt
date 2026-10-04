@@ -1,0 +1,23 @@
+{
+  "architecture": "amd64",
+  "os": "linux",
+  "config": {
+    "Env": [
+      "RUNX_FIXTURE=1"
+    ],
+    "Labels": {
+      "org.runx.fixture": "cj-v05-oci-replacement"
+    }
+  },
+  "rootfs": {
+    "type": "layers",
+    "diff_ids": [
+      "sha256:8f8ce58779f4bb3e77f42e10abcefc8656c148ae67e4b94caa580c4fd192c1e6"
+    ]
+  },
+  "history": [
+    {
+      "created_by": "runx-fixture deterministic build (no timestamp)"
+    }
+  ]
+}
