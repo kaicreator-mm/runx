@@ -156,6 +156,12 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
       dbPath: adminDbPath,
       controlPlaneUrl,
       controlPlaneAdminToken: cpAdminToken,
+      // WIR001 (API002 Q3-A deferral accepted at API002 bind): the assertion
+      // channel secret reaches the admin process through env; absent ⇒ the
+      // application routes fail closed with the typed 503 (legacy routes
+      // unchanged). Never logged, never echoed.
+      applicationAssertionSecret: ctx.env.ECF_APPLICATION_ASSERTION_SECRET ?? undefined,
+      applicationAssertionKeyId: ctx.env.ECF_APPLICATION_ASSERTION_KEY_ID ?? undefined,
       reportsDir: ctx.env.ECF_REPORTS_DIR ?? "verify-reports",
       bootstrapPassword,
     },

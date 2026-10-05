@@ -20,6 +20,7 @@ import { createTencentProvider } from "@ecf/provider-tencent";
 import { FsBackend, MemBackend, OssBackend, buildOssEndpoint, buildStorageCredentials } from "@ecf/storage";
 import { createControlPlane } from "@ecf/control-plane";
 import type { ControlPlane, StorageCredentialsFactory } from "@ecf/control-plane";
+import { disabledCapabilityReasons } from "@ecf/control-plane";
 import type { CliConfig } from "./config.ts";
 import { deepMerge } from "./config.ts";
 
@@ -216,6 +217,12 @@ export function controlPlaneConfig(config: CliConfig): Record<string, unknown> {
       publicIp: config.network.publicIp,
     },
   };
+  // WIR001 Q3: explicit capability/config groups (pass-through only; a
+  // missing group composes the dependent capability disabled with a reason).
+  if (config.gate != null) raw.gate = config.gate;
+  if (config.build != null) raw.build = config.build;
+  if (config.principalChannel != null) raw.principalChannel = config.principalChannel;
+  if (config.environments != null) raw.environments = config.environments;
   const t = config.tuning;
   if (t.intervals) raw.intervals = t.intervals;
   if (t.heartbeatIntervalSeconds != null) raw.heartbeatIntervalSeconds = t.heartbeatIntervalSeconds;
@@ -273,6 +280,16 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
     storage,
     storageCredentialsFactory,
   });
+
+  // WIR001: surface the capability fail-closed matrix as composition warnings
+  // (a disabled capability never blocks startup; the legacy Job path is
+  // unaffected — the CP exposes the typed matrix on
+  // cp.environmentDomain.capabilityStatus).
+  if (cp.environmentDomain != null) {
+    for (const disabled of disabledCapabilityReasons(cp.environmentDomain.capabilityStatus)) {
+      note(`environment capability disabled: ${disabled.capability} (${disabled.reason})`);
+    }
+  }
 
   if (providers.length === 0) {
     note("no providers registered — elastic placement will requeue jobs (fixed pool only)");

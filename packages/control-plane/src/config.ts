@@ -14,6 +14,7 @@ import {
   nowIso,
 } from "@ecf/contracts";
 import type { NodeImageRevision, NodeImageRevisionRef, Timestamp } from "@ecf/contracts";
+import { BuildAdapterConfigSchema } from "./build-adapter/config.ts";
 
 // ---------------------------------------------------------------------------
 // Clock + time helpers (conventions #11: ISO-8601 UTC strings everywhere)
@@ -117,6 +118,53 @@ export const StorageTopologySchema = z.object({
 });
 export type StorageTopology = z.infer<typeof StorageTopologySchema>;
 
+// ---------------------------------------------------------------------------
+// WIR001 (Q3) additive capability/config groups. Every group is optional at
+// the schema level; the COMPOSITION fails each dependent admission closed with
+// a stable machine-readable reason when its required input is absent — no
+// silent default ever enables a capability (WIR001-K1 / N1 / DC-MN-CFG-1).
+// ---------------------------------------------------------------------------
+
+/**
+ * Build backend group (RT002 adapter configuration; feeds createBuildAdapter
+ * and the RT003 build capability facts). The adapter config is re-validated
+// by createBuildAdapter itself; the strict schema here rejects unknown/invalid
+ * fields at config parse time.
+ */
+export const BuildBackendConfigSchema = z
+  .object({
+    adapter: BuildAdapterConfigSchema,
+  })
+  .strict();
+export type BuildBackendConfig = z.infer<typeof BuildBackendConfigSchema>;
+
+/**
+ * API002 admin→CP assertion channel (bound Q1-A: operator-configured shared
+ * HMAC secret on both processes). Absent ⇒ the application routes fail closed
+ * with the typed unavailable outcome (API002-N6, reason
+ * `principal_channel_unconfigured`).
+ */
+export const PrincipalChannelConfigSchema = z
+  .object({
+    secret: z.string().min(16),
+    keyId: z.string().min(1).nullish(),
+  })
+  .strict();
+export type PrincipalChannelConfig = z.infer<typeof PrincipalChannelConfigSchema>;
+
+/**
+ * Environment feature flags (explicit operator opt-OUT only). Absent/null ⇒
+ * the environment domain composes with per-capability fail-closed admission;
+ * `enabled: false` composes the whole domain disabled (environmentAgents
+ * null, no application routes) while every legacy Job loop is unchanged.
+ */
+export const EnvironmentsCapabilityConfigSchema = z
+  .object({
+    enabled: z.boolean().nullish(),
+  })
+  .strict();
+export type EnvironmentsCapabilityConfig = z.infer<typeof EnvironmentsCapabilityConfigSchema>;
+
 export const ControlPlaneConfigSchema = z.object({
   deployment: z.string().min(1),
   homeRegion: z.string().min(1),
@@ -150,6 +198,12 @@ export const ControlPlaneConfigSchema = z.object({
   storage: StorageTopologySchema.prefault({}),
   /** N002 F1 gate intent delivered with assignments (absent = ungated deployment). */
   gate: GateConfigSchema.nullish(),
+  /** WIR001 Q3: build backend group (absent = build admission disabled, reason `build_backend_unconfigured`). */
+  build: BuildBackendConfigSchema.nullish(),
+  /** WIR001 Q3: API002 admin→CP assertion channel (absent = application routes fail closed). */
+  principalChannel: PrincipalChannelConfigSchema.nullish(),
+  /** WIR001 Q3: environment feature flags (absent = compose; false = domain disabled). */
+  environments: EnvironmentsCapabilityConfigSchema.nullish(),
   /** Published node image revisions (§12.2). */
   nodeImages: z.array(NodeImageRevisionSchema).default([]),
   /** Pin production to one revision (AC5); default: newest with a matching image. */

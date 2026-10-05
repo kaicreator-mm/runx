@@ -33,6 +33,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 import { EcfError, type StorageBackend, type StorageObjectMeta } from "@ecf/contracts";
+import type { JobAssignment, RuntimeRevisionRecord, WorkspaceManifestLimits } from "@ecf/contracts";
+import { DEFAULT_WORKSPACE_MANIFEST_LIMITS } from "@ecf/contracts";
 import { GateRuntime, HostCommandExecutor } from "@ecf/network";
 import { loadAgentConfig, dnsProbeFromConfig, type AgentConfig } from "./config.ts";
 import { HttpControlPlaneClient } from "./client.ts";
@@ -44,12 +46,16 @@ import {
 } from "./runtime.ts";
 import { NetworkAccountant } from "./accounting.ts";
 import { JobRunner } from "./runner.ts";
+import type { RevisionBackedJobLane } from "./oci-gated-runtime.ts";
 import { LocalReaper } from "./reaper.ts";
 import { AgentLoop } from "./agent.ts";
 import { ProductionGateBoundary } from "./gate.ts";
 import { HostNetworkProvisioner, ProvisionedGateBoundary } from "./host-provision.ts";
 import { OciGatedRuntime } from "./oci-gated-runtime.ts";
 import { EnvironmentHttpTransport, EnvironmentRunner } from "./environment-runner.ts";
+import { createCheckpointCapture } from "./checkpoint-capture.ts";
+import type { CheckpointPutAuthority } from "./checkpoint-capture.ts";
+import { createCheckpointRestorer } from "./checkpoint-restore.ts";
 
 // ---------------------------------------------------------------------------
 // Dependency-free local storage adapter (dev/MVP). Implements StorageBackend
@@ -138,6 +144,116 @@ function isNotFound(err: unknown): boolean {
   return typeof err === "object" && err !== null && (err as { code?: string }).code === "ENOENT";
 }
 
+// ---------------------------------------------------------------------------
+// WIR001 composition wiring (#128, AMENDMENT-A1 §B + EXECUTION_CONTRACT §2).
+// Entry composition only — no runner/agent/handler logic is edited here.
+// ---------------------------------------------------------------------------
+
+/**
+ * Stable fail-closed reasons for node-side capabilities that have no
+ * owner-ready surface reachable from this package at this base (each is a
+ * recorded owner/S5 follow-up, never improvised in wiring):
+ *  - the CHK002 put authority's owner implementation is @ecf/storage's
+ *    CheckpointObjectTransport; @ecf/node-agent has no dependency edge to it
+ *    (adding one is an S5 manifest change outside WIR001's write set);
+ *  - the CHK003 restorer requires an RT003 revision lookup, and no node-facing
+ *    revision-read surface exists (the environment transport exposes only
+ *    poll/result).
+ */
+export const CHECKPOINT_PUT_AUTHORITY_UNAVAILABLE = "checkpoint_put_authority_unavailable";
+export const RUNTIME_REVISION_LOOKUP_UNAVAILABLE = "runtime_revision_lookup_unavailable";
+
+/** Composition ports the node entry accepts (additive; optional by default). */
+export interface AgentMainPorts {
+  /** CHK002 node-side checkpoint put authority (owner surface, e.g. @ecf/storage CheckpointObjectTransport). */
+  checkpointPut?: CheckpointPutAuthority;
+  /** RT003 revision lookup for CHK003 restore validation. */
+  resolveRuntimeRevision?: (revisionId: string) => RuntimeRevisionRecord | undefined | Promise<RuntimeRevisionRecord | undefined>;
+}
+
+/**
+ * WIR001 (AMENDMENT-A1 §B): the NET001 revision-backed Job discriminator.
+ * An assignment is revision-backed IFF the control plane attached the RT003
+ * projection (assignment.runtime != null; the WIR001 CP composition supplies
+ * the registry lookup with legacy projection semantics). A null projection
+ * keeps the legacy prebuilt-Job path byte-identical (WIR001-K6/F4). Executor
+ * semantics stay NET001's: without the gated-OCI runtime the lane refuses the
+ * Job typed BEFORE Running (NET001-K7, WIR001-N2b).
+ */
+export function revisionBackedJobLane(): RevisionBackedJobLane {
+  return {
+    resolve(assignment: JobAssignment) {
+      const runtime = assignment.runtime;
+      if (runtime == null) return null;
+      return {
+        consumer: {
+          consumer_kind: "job" as const,
+          job_id: assignment.job_id,
+          lease_id: assignment.lease_id,
+          epoch: assignment.epoch,
+        },
+        // RT003 projection identity (projectRuntimeRevisionDescription):
+        // name = revision_id, image = repository, digest = manifest digest.
+        revision: {
+          revision_id: runtime.name,
+          repository: runtime.image,
+          manifest_digest: runtime.digest,
+        },
+      };
+    },
+  };
+}
+
+/**
+ * WIR001: register the CHK002 capture and CHK003/RES002 restore-install
+ * handlers on the environment runner with strictly the owners' ports.
+ * Each registration happens exactly once per runner (the owner methods
+ * themselves refuse a second registration, WIR001-DC-MN-NODE-1). A port the
+ * composition cannot supply leaves that capability UNREGISTERED with an
+ * explicit reason (fail-closed; the owner handler then refuses typed).
+ * Returns the list of disabled reasons (empty when fully wired).
+ */
+export function wireEnvironmentRunnerHandlers(
+  runner: EnvironmentRunner,
+  opts: {
+    storage: StorageBackend;
+    stagingParent: string;
+    checkpointPut?: CheckpointPutAuthority;
+    resolveRuntimeRevision?: AgentMainPorts["resolveRuntimeRevision"];
+    limits?: { policy: WorkspaceManifestLimits; worker: WorkspaceManifestLimits };
+    warn?: (message: string) => void;
+  },
+): string[] {
+  const disabled: string[] = [];
+  const warn = opts.warn ?? (() => undefined);
+  if (opts.checkpointPut != null) {
+    runner.registerCheckpointSaveCaptureHandler({ capture: createCheckpointCapture({}), put: opts.checkpointPut });
+  } else {
+    disabled.push(CHECKPOINT_PUT_AUTHORITY_UNAVAILABLE);
+    warn(`checkpoint save capture handler not registered (${CHECKPOINT_PUT_AUTHORITY_UNAVAILABLE})`);
+  }
+  if (opts.resolveRuntimeRevision != null) {
+    // The SEC1-narrowed restorer port admits ONLY the read surface
+    // {getBytes, head} — pass a narrowed view, never the full backend.
+    const readPort = {
+      getBytes: (key: string) => opts.storage.getBytes(key),
+      head: (key: string) => opts.storage.head(key),
+    };
+    runner.registerCheckpointRestoreInstallHandler({
+      restorer: createCheckpointRestorer({
+        storage: readPort,
+        resolveRuntimeRevision: opts.resolveRuntimeRevision,
+        limits: opts.limits ?? { policy: DEFAULT_WORKSPACE_MANIFEST_LIMITS, worker: DEFAULT_WORKSPACE_MANIFEST_LIMITS },
+        stagingParent: opts.stagingParent,
+      }),
+    });
+  } else {
+    disabled.push(RUNTIME_REVISION_LOOKUP_UNAVAILABLE);
+    warn(`checkpoint restore install handler not registered (${RUNTIME_REVISION_LOOKUP_UNAVAILABLE})`);
+  }
+  return disabled;
+}
+
 export function createRuntimeFor(config: AgentConfig): ContainerRuntime {
   switch (config.runtime_backend) {
     case "docker":
@@ -154,6 +270,7 @@ export function createRuntimeFor(config: AgentConfig): ContainerRuntime {
 export async function main(
   env: Record<string, string | undefined> = process.env,
   argv: readonly string[] = process.argv.slice(2),
+  ports: AgentMainPorts = {},
 ): Promise<AgentLoop> {
   const config = loadAgentConfig(env, argv);
   const storageDir = env.ECF_STORAGE_DIR ?? path.join(config.work_dir, "storage");
@@ -212,11 +329,7 @@ export async function main(
     // through the A1 lane; absent ⇒ ociGated null and every revision-backed
     // Job is refused typed before Running (fail-closed, K7). A FRESH
     // GateRuntime per execution (one instance per gate lifecycle), same
-    // heartbeat path + DNS probe composition as the legacy boundary. NO
-    // revisionLane resolver is wired at this base: no durable typed CP
-    // channel for revision-backed Jobs exists before WIR001 (W2-R2 §B owns
-    // capability-selected routing); inferring it from wire shape is
-    // forbidden by the pack, so the A1 branch stays inert in production.
+    // heartbeat path + DNS probe composition as the legacy boundary.
     ...(env.ECF_GATED_OCI_HOLDER_IMAGE
       ? {
           ociGated: new OciGatedRuntime({
@@ -232,6 +345,14 @@ export async function main(
           }),
         }
       : {}),
+    // WIR001 (AMENDMENT-A1 §B, resolving the deliberate deferral that was
+    // documented here at the base): the NET001 revision-backed Job
+    // discriminator port — W2-R2 §B owns capability-selected routing, and the
+    // WIR001 CP composition now supplies the durable typed RT003 projection
+    // this resolver consumes. The resolver marks an assignment
+    // revision-backed IFF the CP attached the projection; assignments without
+    // one keep the legacy prebuilt path byte-identical (WIR001-K6/F4).
+    revisionLane: revisionBackedJobLane(),
   });
   const environmentRunner = env.ECF_GATED_OCI_HOLDER_IMAGE
     ? new EnvironmentRunner({
@@ -258,6 +379,22 @@ export async function main(
         warn: (m) => console.warn(`[ecf-agent][environment] ${m}`),
       })
     : null;
+  if (environmentRunner != null) {
+    // WIR001: CHK002 capture + CHK003/RES002 restore-install handler
+    // registration with strictly the owners' ports. A port the composition
+    // cannot supply at this base leaves that capability unregistered with an
+    // explicit reason (fail-closed; the owner handler then refuses typed) —
+    // recorded owner/S5 follow-ups, never improvised in wiring.
+    for (const reason of wireEnvironmentRunnerHandlers(environmentRunner, {
+      storage,
+      stagingParent: path.join(config.work_dir, "checkpoint-restore-staging"),
+      ...(ports.checkpointPut != null ? { checkpointPut: ports.checkpointPut } : {}),
+      ...(ports.resolveRuntimeRevision != null ? { resolveRuntimeRevision: ports.resolveRuntimeRevision } : {}),
+      warn: (m) => console.warn(`[ecf-agent][environment] ${m}`),
+    })) {
+      console.warn(`[ecf-agent][environment] capability disabled (${reason}) — legacy Job path unaffected`);
+    }
+  }
   environmentRunner?.start();
   const reaper = new LocalReaper({
     missedHeartbeatLimit: config.missed_heartbeat_limit,

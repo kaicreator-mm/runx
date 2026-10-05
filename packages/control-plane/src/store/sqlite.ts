@@ -23,6 +23,7 @@ import type {
 } from "@ecf/contracts";
 import { canonicalNodeImageJson } from "../config.ts";
 import { SCHEMA_SQL } from "./schema.ts";
+import { STORE_MIGRATIONS, STORE_SCHEMA_VERSION_HEAD, assertStoreMigrationRegistry } from "./migrations.ts";
 // -- RT003 runtime revisions -------------------------------------------------
 import {
   BuildRequestSchema,
@@ -1568,13 +1569,20 @@ function rowToEnvironmentExecution(row: Row): EnvironmentExecution {
   });
 }
 
-// -- ENV002 schema compatibility (single PRAGMA user_version authority) -------
-// One compatibility gate in the existing startup path: refuse databases
-// persisted by a NEWER binary, migrate supported older/unversioned databases
-// additively inside one transaction, and never lower user_version or drop
-// unknown state. The post-helper `this.db.exec(SCHEMA_SQL)` stays idempotent.
+// -- Store schema compatibility (single PRAGMA user_version authority) --------
+// WIR001 (Q1 Option A): the compatibility gate is now driven by the ordered
+// registry in store/migrations.ts. One gate in the existing startup path:
+// refuse databases persisted by a NEWER binary, migrate supported
+// older/unversioned databases additively inside one transaction, and never
+// lower user_version or drop unknown state. The post-helper
+// `this.db.exec(SCHEMA_SQL)` stays idempotent.
 
-export const ENV002_SCHEMA_VERSION = 1;
+/**
+ * Single schema-version authority — the migration-registry head
+ * (store/migrations.ts). The ENV002-era name is kept as the compatibility
+ * alias; semantics unchanged (one PRAGMA user_version authority).
+ */
+export const ENV002_SCHEMA_VERSION = STORE_SCHEMA_VERSION_HEAD;
 
 export class IncompatibleStoreSchemaError extends Error {
   readonly persistedVersion: number;
@@ -1588,15 +1596,22 @@ export class IncompatibleStoreSchemaError extends Error {
 }
 
 function prepareCompatibleSchema(db: DatabaseSync): void {
+  // Exactly-once / monotonic registry self-check runs at startup
+  // (WIR001-DC-MN-MIG-1): a corrupt registry is a typed startup error,
+  // never a silent reorder.
+  assertStoreMigrationRegistry();
   const row = db.prepare("PRAGMA user_version").get() as Record<string, unknown> | undefined;
   const persisted = Number(row?.["user_version"] ?? 0);
-  if (!Number.isInteger(persisted) || persisted < 0) throw new IncompatibleStoreSchemaError(persisted, ENV002_SCHEMA_VERSION);
-  if (persisted > ENV002_SCHEMA_VERSION) throw new IncompatibleStoreSchemaError(persisted, ENV002_SCHEMA_VERSION);
-  if (persisted === ENV002_SCHEMA_VERSION) return;
+  if (!Number.isInteger(persisted) || persisted < 0) throw new IncompatibleStoreSchemaError(persisted, STORE_SCHEMA_VERSION_HEAD);
+  if (persisted > STORE_SCHEMA_VERSION_HEAD) throw new IncompatibleStoreSchemaError(persisted, STORE_SCHEMA_VERSION_HEAD);
+  if (persisted === STORE_SCHEMA_VERSION_HEAD) return;
   db.exec("BEGIN IMMEDIATE");
   try {
-    db.exec(SCHEMA_SQL);
-    db.exec(`PRAGMA user_version = ${ENV002_SCHEMA_VERSION}`);
+    for (const migration of STORE_MIGRATIONS) {
+      if (migration.version <= persisted) continue;
+      migration.up(db);
+    }
+    db.exec(`PRAGMA user_version = ${STORE_SCHEMA_VERSION_HEAD}`);
     db.exec("COMMIT");
   } catch (error) {
     try { db.exec("ROLLBACK"); } catch { /* preserve original */ }
