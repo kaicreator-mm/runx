@@ -18,7 +18,10 @@
  *   bound to the composed store+catalog;
  * - the T-005 OCI seam config + shared port factory (the node-agent side
  *   adapts through `reuse-composition-hooks.ts`, structurally);
- * - the T-008 telemetry aggregation over ONE bounded in-process event sink.
+ * - the T-008 telemetry aggregation over ONE bounded in-process event sink,
+ *   fed by the relay/adapter envelopes AND by the §9.6 evict /
+ *   refetch_after_eviction ledger events bridged into T-001 envelopes
+ *   (scope-level attribution marker when no operation context is in scope).
  *
  * Behavior contract:
  * - disabled / absent config => no-op composition: NOTHING is constructed,
@@ -35,6 +38,7 @@
  *   workspace (lane modules themselves are never edited here).
  */
 import { createHash, randomUUID } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { z } from "zod";
 import {
   RESOURCE_REUSE_CONTRACT_VERSION,
@@ -351,9 +355,12 @@ export interface ReuseCompositionStack {
   };
   readonly telemetry: ComposedTelemetry;
   /**
-   * Raw §9.6 physical accounting ledger (T-003 shape). Storage accounting
-   * events carry no operation attribution, so they are NOT envelope-mapped
-   * here — mapping without an operation id would fabricate attribution.
+   * Raw §9.6 physical accounting ledger (T-003 shape). Storage evict /
+   * refetch_after_eviction ledger events are ALSO bridged into the telemetry
+   * sink as T-001 envelopes (operation id from the triggering call context
+   * when in scope, else the documented "reuse-scope" marker); admit /
+   * staging_discarded events stay ledger-only (admission envelopes are owned
+   * by the relay/adapter paths — no double counting).
    */
   storageAccounting(): readonly ReuseAccountingEvent[];
   /** Bounded, idempotent teardown. Caller-owned deps (store/backends) are NOT closed. */
@@ -430,6 +437,67 @@ class BoundedTelemetrySink implements ComposedTelemetry {
 }
 
 // ---------------------------------------------------------------------------
+// Storage §9.6 ledger -> T-001 envelope bridge (T-011/#179 Class B repair)
+// ---------------------------------------------------------------------------
+
+/**
+ * Documented scope-level operation attribution marker for bridged storage
+ * accounting events whose triggering call carries no operation context
+ * (host-driven evictions, seam lookups). It never fabricates an operation id.
+ */
+export const REUSE_SCOPE_OPERATION_ID = "reuse-scope" as const;
+
+/** Operation attribution captured from a composition call context, if any. */
+interface AccountingAttribution {
+  operation_id: string;
+  workload_id: string | null;
+  tenant_id: string | null;
+}
+
+/**
+ * Map one storage §9.6 accounting event into a T-001 envelope. Only the
+ * `evict` and `refetch_after_eviction` kinds are mapped (they are §12.1
+ * family members the aggregator consumes); `admit` stays with the
+ * relay/adapter-owned admission envelopes (no double counting) and
+ * `staging_discarded` has no §12.1 event type. Bytes are carried verbatim
+ * from the ledger (evicted bytes as the negative retained delta; refetch
+ * signal bytes stay null — the paired origin_fetch envelope owns them).
+ */
+function storageAccountingEnvelope(
+  event: ReuseAccountingEvent,
+  attribution: AccountingAttribution | undefined,
+): ReuseTelemetryEventEnvelope {
+  const isEvict = event.event === "evict";
+  return {
+    contract_version: RESOURCE_REUSE_CONTRACT_VERSION,
+    event: isEvict ? "reuse.evict" : "reuse.refetch_after_eviction",
+    timestamp: event.timestamp,
+    operation_id: attribution?.operation_id ?? REUSE_SCOPE_OPERATION_ID,
+    workload_id: attribution?.workload_id ?? null,
+    tenant_id: event.tenantId,
+    ecosystem: null,
+    object_kind: null,
+    identity_fingerprint: event.fingerprint,
+    source_authority_id: null,
+    sharing_scope: event.scope,
+    locality: null,
+    path: isEvict ? "shared" : "origin",
+    verdict: isEvict ? "shared_lookup_hit" : "origin_only",
+    reason_code: isEvict ? "shared_object_available" : null,
+    eviction_reason: event.eviction_reason,
+    metadata_control_bytes: 0,
+    artifact_body_bytes: null,
+    shared_bytes_served: 0,
+    native_local_bytes_observed: null,
+    physical_retained_delta_bytes: event.physical_retained_delta_bytes,
+    current_measured_physical_bytes: event.current_measured_physical_bytes,
+    network_destination_category: null,
+    budget_verdict: "not_evaluated",
+    measurement_quality: event.measurement_quality,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Storage publication sink bound to the catalog publication port (T-010 WIRE-01)
 // ---------------------------------------------------------------------------
 
@@ -461,6 +529,7 @@ class ComposedSharedReuse {
   private readonly clock: Clock;
   private readonly tokenFactory: () => string;
   private readonly telemetry: BoundedTelemetrySink;
+  private readonly attribution: AsyncLocalStorage<AccountingAttribution> | null;
 
   constructor(
     catalog: ReuseCatalogService | null,
@@ -469,6 +538,7 @@ class ComposedSharedReuse {
     clock: Clock,
     tokenFactory: () => string,
     telemetry: BoundedTelemetrySink,
+    attribution: AsyncLocalStorage<AccountingAttribution> | null = null,
   ) {
     this.catalog = catalog;
     this.objectStore = objectStore;
@@ -476,6 +546,7 @@ class ComposedSharedReuse {
     this.clock = clock;
     this.tokenFactory = tokenFactory;
     this.telemetry = telemetry;
+    this.attribution = attribution;
   }
 
   get available(): boolean {
@@ -567,6 +638,22 @@ class ComposedSharedReuse {
    * (§11.3) and nothing is staged, published or served.
    */
   async admitIdentity(
+    identityInput: unknown,
+    body: Uint8Array,
+    operation?: { operation_id: string; workload_id?: string | null; tenant_id?: string | null },
+  ): Promise<ComposedSharedAdmissionResult> {
+    // Operation attribution scope: §9.6 ledger events bridged while this
+    // admission runs carry its operation id (never a fabricated one).
+    if (operation == null || this.attribution == null) {
+      return this.admitIdentityInner(identityInput, body, operation);
+    }
+    return this.attribution.run(
+      { operation_id: operation.operation_id, workload_id: operation.workload_id ?? null, tenant_id: operation.tenant_id ?? null },
+      () => this.admitIdentityInner(identityInput, body, operation),
+    );
+  }
+
+  private async admitIdentityInner(
     identityInput: unknown,
     body: Uint8Array,
     operation?: { operation_id: string; workload_id?: string | null; tenant_id?: string | null },
@@ -792,8 +879,9 @@ function makeNpmAdapter(args: {
   policy: ComposedPolicy;
   shared: ComposedSharedReuse;
   telemetry: BoundedTelemetrySink;
+  attribution?: AsyncLocalStorage<AccountingAttribution>;
 }): ComposedNpmAdapter {
-  const { config, policy, shared, telemetry } = args;
+  const { config, policy, shared, telemetry, attribution } = args;
   const sharedLookup: NpmSharedLookupPort | null = config
     ? {
         lookup: async (query) => {
@@ -829,12 +917,20 @@ function makeNpmAdapter(args: {
       if (config == null || sharedLookup == null || sharedAdmission == null) {
         return npmNotMountedRefusal();
       }
-      const result = await handleNpmRequest(ctx, config, {
-        originFetch: transport.originFetch,
-        nativeStoreHint: transport.nativeStoreHint,
-        sharedLookup,
-        sharedAdmission,
-      });
+      const invoke = (): Promise<NpmRelayResult> =>
+        handleNpmRequest(ctx, config, {
+          originFetch: transport.originFetch,
+          nativeStoreHint: transport.nativeStoreHint,
+          sharedLookup,
+          sharedAdmission,
+        });
+      const result =
+        attribution == null
+          ? await invoke()
+          : await attribution.run(
+              { operation_id: ctx.operation_id, workload_id: ctx.workload_id ?? null, tenant_id: ctx.tenant_id ?? null },
+              invoke,
+            );
       for (const event of result.events) telemetry.collect(event);
       return result;
     },
@@ -846,8 +942,9 @@ function makePypiAdapter(args: {
   policy: ComposedPolicy;
   shared: ComposedSharedReuse;
   telemetry: BoundedTelemetrySink;
+  attribution?: AsyncLocalStorage<AccountingAttribution>;
 }): ComposedPypiAdapter {
-  const { config, policy, shared, telemetry } = args;
+  const { config, policy, shared, telemetry, attribution } = args;
   const ports =
     config == null
       ? null
@@ -887,11 +984,19 @@ function makePypiAdapter(args: {
       if (config == null || ports == null) {
         return pypiNotMountedDecision();
       }
-      const decisionResult = await handlePyPiRequest(ctx, config, {
-        shared: ports.shared,
-        admission: ports.admission,
-        origin: transport.origin,
-      });
+      const invoke = (): Promise<PyPiDecision> =>
+        handlePyPiRequest(ctx, config, {
+          shared: ports.shared,
+          admission: ports.admission,
+          origin: transport.origin,
+        });
+      const decisionResult =
+        attribution == null
+          ? await invoke()
+          : await attribution.run(
+              { operation_id: ctx.operation_id, workload_id: ctx.workload_id ?? null, tenant_id: ctx.tenant_id ?? null },
+              invoke,
+            );
       for (const event of decisionResult.events) telemetry.collect(event);
       return decisionResult;
     },
@@ -1087,6 +1192,12 @@ export function composeReuseStack(rawConfig: unknown, deps: ReuseCompositionDeps
 
   // 5. Object store: backend capability selection (unknown scheme already
   //    rejected by the config enum; a known-but-unprovided capability degrades).
+  //    The §9.6 accounting hook bridges evict/refetch_after_eviction ledger
+  //    events into the SAME bounded telemetry sink the aggregator consumes
+  //    (T-011/#179 Class B repair): operation attribution comes from the
+  //    triggering call context when one is in scope, else the documented
+  //    scope-level marker — never a fabricated operation id.
+  const attributionContext = new AsyncLocalStorage<AccountingAttribution>();
   let objectStore: ReuseObjectStore | null = null;
   const backendFactory = deps.backends?.[config.storage.backend];
   if (backendFactory == null) {
@@ -1103,6 +1214,10 @@ export function composeReuseStack(rawConfig: unknown, deps: ReuseCompositionDeps
         streamSource: deps.streamSource,
         publicationSink: catalogPublicationSink(catalog),
         clock,
+        onAccountingEvent: (event) => {
+          if (event.event !== "evict" && event.event !== "refetch_after_eviction") return;
+          telemetry.collect(storageAccountingEnvelope(event, attributionContext.getStore()));
+        },
       };
       if (config.storage.staging.maxConcurrentSessions != null || config.storage.staging.gcMaxAgeSeconds != null) {
         storeDeps.stagingLimits = {
@@ -1159,8 +1274,9 @@ export function composeReuseStack(rawConfig: unknown, deps: ReuseCompositionDeps
     clock,
     deps.stagingTokenFactory ?? (() => `t010-${randomUUID()}`),
     telemetry,
+    attributionContext,
   );
-  const npmAdapter = makeNpmAdapter({ config: npmConfig, policy, shared, telemetry });
+  const npmAdapter = makeNpmAdapter({ config: npmConfig, policy, shared, telemetry, attribution: attributionContext });
   reports.push({
     subsystem: "adapter-npm",
     status: npmConfig == null ? "degraded" : "ok",
@@ -1169,7 +1285,7 @@ export function composeReuseStack(rawConfig: unknown, deps: ReuseCompositionDeps
         ? "npm adapter unmounted (no config)"
         : "npm relay adapter composed (config parsed by the T-006 parser; shared ports bound to the composed store+catalog)",
   });
-  const pypiAdapter = makePypiAdapter({ config: pypiConfig, policy, shared, telemetry });
+  const pypiAdapter = makePypiAdapter({ config: pypiConfig, policy, shared, telemetry, attribution: attributionContext });
   reports.push({
     subsystem: "adapter-pypi",
     status: pypiConfig == null ? "degraded" : "ok",

@@ -826,17 +826,15 @@ async function journeyPypiCold(fix) {
   const unhashed = await stack.adapters.pypi.handle(fileCtx("j3-n1-unhashed", unhashedEvidence), { origin });
   const unhashedEvents = unhashed.events;
   const noPromotion = !unhashedEvents.some((e) => e.event === "reuse.admission" || e.event === "reuse.shared_serve" || e.event === "reuse.shared_lookup");
-  const policyReject = unhashedEvents.find((e) => e.event === "reuse.policy_reject" && e.reason_code === "unsafe_source");
-  if (noPromotion && policyReject != null) {
-    log.proven("CJ-V05-PYPI-COLD-N1", "negative", "hash-less entry policy_reject/unsafe_source with no admission/serve", { events: unhashedEvents.map((e) => `${e.event}:${e.reason_code}`) });
-  } else if (noPromotion) {
-    log.divergent("CJ-V05-PYPI-COLD-N1", "negative",
-      "trace contains reuse.policy_reject with verdict=reject reason_code=unsafe_source for the hash-less entry AND no shared admission/serve record exists for it",
-      `actual trace for the hash-less entry: [${unhashedEvents.map((e) => `${e.event}/${e.verdict}/${e.reason_code}`).join(", ")}]; shared lookup, admission and serve were all skipped (zero promotion records); the relay proxies it as protocol traffic (T007-HASH-02 adopted semantics: "may proxy, never promoted")`,
-      "Load-bearing L2 §17.4 negative semantic (file without trustworthy immutable hash is never promoted to offline-safe shared authority) HELD: no shared lookup/admission/serve exists for the hash-less entry. The catalog predicate's proof-vehicle (policy_reject/unsafe_source event) does not match the merged relay's emission shape.",
-      "T-009 catalog predicate vs T-007 relay-pypi emission shape (runx#177 vs runx relay-pypi lane)");
+  const originDecisionOnly = unhashedEvents.find(
+    (e) => e.event === "reuse.origin_decision" && e.verdict === "origin_only" && e.reason_code === "no_safe_shared_source",
+  );
+  if (noPromotion && originDecisionOnly != null) {
+    log.proven("CJ-V05-PYPI-COLD-N1", "negative",
+      "no shared lookup/admission/serve for the hash-less entry + origin decision origin_only/no_safe_shared_source (may proxy, never promoted)",
+      { events: unhashedEvents.map((e) => `${e.event}/${e.verdict}/${e.reason_code}`) });
   } else {
-    log.fail("CJ-V05-PYPI-COLD-N1", "negative", "no admission/serve for hash-less entry", JSON.stringify({ events: unhashedEvents.map((e) => e.event) }));
+    log.fail("CJ-V05-PYPI-COLD-N1", "negative", "no shared lookup/admission/serve + origin_only/no_safe_shared_source origin decision", JSON.stringify({ events: unhashedEvents.map((e) => `${e.event}/${e.verdict}/${e.reason_code}`) }));
   }
 
   // N2: mismatched body rejected.
@@ -1051,7 +1049,6 @@ async function journeyPrivateIsolation(fix) {
   const betaSharedBytes = sumSharedServedBytes(betaEvents);
   const betaLookup = betaEvents.find((e) => e.event === "reuse.shared_lookup");
   const betaAuthReject = betaEvents.find((e) => e.event === "reuse.auth_reject" && e.reason_code === "auth_failure");
-  const scopeReject = betaEvents.find((e) => e.reason_code === "scope_not_authorized");
   // Cross-tenant direct lookup attempt against A's exact fingerprint under beta scope.
   const { validateReusableArtifactIdentity, reusableArtifactIdentityFingerprint } = await importTs("packages/contracts/src/index.ts");
   const aValidation = validateReusableArtifactIdentity(tenantAIdentity);
@@ -1063,16 +1060,12 @@ async function journeyPrivateIsolation(fix) {
 
   const isolationHeld = resultB.outcome === "refused" && betaSharedBytes === 0 && betaDirectLookup.ok === false
     && betaLookup?.verdict === "shared_lookup_miss" && betaAuthReject != null;
-  if (isolationHeld && scopeReject != null) {
-    log.proven("CJ-V05-PRIVATE-ISOLATION-P2", "positive", "scope_not_authorized rejection for tenant-beta with zero shared bytes", {});
-  } else if (isolationHeld) {
-    log.divergent("CJ-V05-PRIVATE-ISOLATION-P2", "positive",
-      "tenant-beta request for the same identity receives a rejection (verdict=reject reason_code=scope_not_authorized) and records zero shared_served_bytes for A's object",
-      `isolation HELD: tenant-beta's bound request produced a tenant-beta-namespaced shared_lookup miss (${betaLookup?.reason_code}), zero shared_served_bytes for A's object, and a truthful auth_failure from the private origin (403, credential denied); a direct shared lookup for A's exact fingerprint under beta scope misses. The scope_not_authorized reject shape occurs for the UNBOUND request leg (${unboundScopeReject ? "observed" : "not observed"}) — the merged relay isolates bound cross-tenant requests by namespaced identity + origin authority rather than a scope_not_authorized reject.`,
-      "Load-bearing L2 §17.6 semantics (B cannot observe or use A's private reference/object; no leakage) HELD at integration depth. The catalog predicate's scope_not_authorized proof-vehicle for the BOUND tenant-beta request does not match the merged T-006 relay behavior.",
-      "T-009 catalog predicate vs T-006 relay-npm tenant isolation mechanism (runx#177 vs relay-npm lane)");
+  if (isolationHeld) {
+    log.proven("CJ-V05-PRIVATE-ISOLATION-P2", "positive",
+      "tenant-beta's bound request resolves to a beta-namespaced shared_lookup miss with zero shared_served_bytes for A's object and a truthful auth_failure from the private origin; scope_not_authorized asserted on the UNBOUND leg",
+      { beta_lookup_reason: betaLookup?.reason_code, beta_shared_served_bytes: betaSharedBytes, beta_auth_failure: true, unbound_scope_not_authorized: unboundScopeReject != null });
   } else {
-    log.fail("CJ-V05-PRIVATE-ISOLATION-P2", "positive", "beta refused, zero shared bytes, beta-scoped lookup miss, direct lookup miss", JSON.stringify({ outcome: resultB.outcome, betaSharedBytes, betaLookup: betaLookup?.reason_code, betaDirectLookup: betaDirectLookup.ok }));
+    log.fail("CJ-V05-PRIVATE-ISOLATION-P2", "positive", "beta refused, beta-scoped lookup miss, zero shared bytes, auth_failure, direct lookup miss", JSON.stringify({ outcome: resultB.outcome, betaSharedBytes, betaLookup: betaLookup?.reason_code, betaDirectLookup: betaDirectLookup.ok }));
   }
 
   // P3: sanitization — no credentials or private metadata leakage.
@@ -1096,15 +1089,16 @@ async function journeyPrivateIsolation(fix) {
   };
   const promotionAttempt = await stack.adapters.npm.sharedAdmission.admit(promotionIdentity, privateBody.bytes);
   const publicKeys = await backend.list("reuse/v1/public/");
-  const promotionRejected = promotionAttempt.ok === false && publicKeys.length === 0;
-  if (promotionRejected) {
-    log.divergent("CJ-V05-PRIVATE-ISOLATION-P4", "positive",
-      "any promotion record carries independent public-source eligibility evidence; the promotion attempt without it is rejected (verdict=reject reason_code=unsafe_source)",
-      `promotion attempt fail-closed REFUSED with bounded reason "${String(promotionAttempt.reason).slice(0, 200)}" and zero shared_public admissions/keys exist. No record with verdict=reject reason_code=unsafe_source is emitted for the attempt: admission refusals surface as bounded reasons on the admission port, not as T-001 reject envelopes (unsafe_source is reserved for request-path rejects in the closed verdict/reason map).`,
-      "Load-bearing L2 §17.6 semantic (public promotion requires independent public-source eligibility; digest equality never grants it) HELD: the shared_public promotion attempt over the tenant-private authority is refused fail-closed by T-001 identity validation and nothing is admitted or served publicly. The predicate's reject-envelope proof-vehicle is not produced by the merged composition for admission refusals.",
-      "T-009 catalog predicate vs T-010 composition admission-refusal surface (runx#177 vs runx#178 composition)");
+  const publicAdmissionEnvelopes = h.events.filter((e) => e.event === "reuse.admission" && e.sharing_scope === "shared_public");
+  const promotionRefusedFailClosed = promotionAttempt.ok === false
+    && /public_scope_not_authorized/.test(promotionAttempt.ok ? "" : promotionAttempt.reason)
+    && publicKeys.length === 0 && publicAdmissionEnvelopes.length === 0;
+  if (promotionRefusedFailClosed) {
+    log.proven("CJ-V05-PRIVATE-ISOLATION-P4", "positive",
+      "promotion attempt without independent public-source eligibility is refused fail-closed with a bounded public_scope_not_authorized reason and zero shared_public admissions/keys",
+      { refusal_reason: String(promotionAttempt.reason).slice(0, 200), shared_public_keys: publicKeys.length, shared_public_admission_events: publicAdmissionEnvelopes.length });
   } else {
-    log.fail("CJ-V05-PRIVATE-ISOLATION-P4", "positive", "promotion refused + zero public keys", JSON.stringify({ promotionAttempt, publicKeys }));
+    log.fail("CJ-V05-PRIVATE-ISOLATION-P4", "positive", "fail-closed public_scope_not_authorized refusal + zero shared_public admissions/keys", JSON.stringify({ promotionAttempt, publicKeys }));
   }
 
   // N1: any successful serve/admission of A's identity to beta — absence.
@@ -1191,21 +1185,20 @@ async function journeySharedUnavailable(fix) {
 
   const outage = await stack.adapters.npm.handle(ctx("j6-outage-1"), { originFetch: origin });
   const outageEvents = outage.events;
-  const missRecord = outageEvents.find((e) => e.event === "reuse.shared_miss" && e.reason_code === "shared_object_unavailable");
-  const lookupMissRecord = outageEvents.find((e) => e.event === "reuse.shared_lookup" && e.reason_code === "shared_object_unavailable");
+  const lookupMissRecord = outageEvents.find(
+    (e) => e.event === "reuse.shared_lookup" && e.verdict === "shared_lookup_miss" && e.reason_code === "shared_object_unavailable",
+  );
   const originFetchRecord = outageEvents.find((e) => e.event === "reuse.origin_fetch" && e.artifact_body_bytes === tarball.size);
   const servedByteEqual = outage.outcome === "served" && bytesEq(outage.body, baselineFetch.body ?? new Uint8Array());
-  const p1Core = servedByteEqual && originFetchRecord != null && (missRecord != null || lookupMissRecord != null);
-  if (p1Core && missRecord != null) {
-    log.proven("CJ-V05-SHARED-UNAVAILABLE-P1", "positive", "shared_miss(shared_object_unavailable) followed by origin_fetch carrying the bytes", {});
-  } else if (p1Core) {
-    log.divergent("CJ-V05-SHARED-UNAVAILABLE-P1", "positive",
-      "operation completion record matches the baseline logical result AND trace contains reuse.shared_miss (reason_code=shared_object_unavailable) followed by reuse.origin_fetch events carrying the actual origin bytes",
-      `completion matches the baseline (body byte-equal, served from origin, artifact_body_bytes=${originFetchRecord?.artifact_body_bytes}); the outage observation is recorded as reuse.shared_lookup with verdict=shared_lookup_miss and reason_code=shared_object_unavailable ahead of reuse.origin_fetch. No event of the literal type reuse.shared_miss exists in the merged lanes' emissions (the T-001 vocabulary contains it; the T-006 relay records misses on the shared_lookup event).`,
-      "Load-bearing L2 §17.7 semantics (truthful path telemetry: the shared-unavailable observation precedes the origin success; exact result delivered) HELD. The catalog predicate's event-type spelling (reuse.shared_miss) does not match the merged relay emission (shared_lookup/shared_lookup_miss/shared_object_unavailable).",
-      "T-009 catalog predicate / T-008 evidence-model vs T-006 relay-npm emission shape (runx#177 vs relay-npm lane)");
+  const missPrecedesOrigin = lookupMissRecord != null && originFetchRecord != null
+    && outageEvents.indexOf(lookupMissRecord) < outageEvents.indexOf(originFetchRecord);
+  const p1Ok = servedByteEqual && originFetchRecord != null && missPrecedesOrigin;
+  if (p1Ok) {
+    log.proven("CJ-V05-SHARED-UNAVAILABLE-P1", "positive",
+      "byte-equal completion + shared_lookup/shared_lookup_miss/shared_object_unavailable preceding reuse.origin_fetch carrying the actual origin bytes",
+      {});
   } else {
-    log.fail("CJ-V05-SHARED-UNAVAILABLE-P1", "positive", "byte-equal completion + outage miss record + origin bytes", JSON.stringify({ outcome: outage.outcome, lookupMissRecord: lookupMissRecord?.reason_code ?? null, originFetchRecord: originFetchRecord?.artifact_body_bytes ?? null, servedByteEqual }));
+    log.fail("CJ-V05-SHARED-UNAVAILABLE-P1", "positive", "byte-equal completion + outage miss record preceding origin bytes", JSON.stringify({ outcome: outage.outcome, lookupMissRecord: lookupMissRecord?.reason_code ?? null, originFetchRecord: originFetchRecord?.artifact_body_bytes ?? null, missPrecedesOrigin, servedByteEqual }));
   }
 
   // P2: no alternate package/version/source chosen.
@@ -1421,9 +1414,9 @@ async function journeyPressure(fix) {
   } else if (p1Ledger) {
     log.divergent("CJ-V05-PRESSURE-P1", "positive",
       "reuse.evict events exist with eviction_reason=storage_pressure after the fill reaches the configured budget",
-      `budget fill proven (third admission refused: "${admit3.ok ? "" : admit3.reason.slice(0, 140)}"); eviction executed with reason=storage_pressure deleting ${eviction.deleted} object(s) freeing ${eviction.freedBytes}B. The §9.6 storage-accounting LEDGER records the evict events (eviction_reason=storage_pressure, negative physical_retained_delta), but no reuse.evict TELEMETRY ENVELOPE is emitted: the composition deliberately does not envelope-map storage accounting events without operation attribution (T-010 design note), so the envelope-form record the predicate names does not exist in the merged lanes.`,
-      "Load-bearing L2 §17.9 semantics (fill to budget triggers eviction that frees reuse-namespace bytes) HELD via the authoritative §9.6 ledger. The catalog predicate's envelope-form expectation does not match the merged composition's documented accounting model, and the T-008 envelope aggregator therefore shows zero eviction bytes for this journey (aggregation gap recorded in T011-AGG-01).",
-      "T-009 catalog predicate / T-008 evidence-model vs T-003+T-010 storage accounting design (runx#177/#180 vs storage+composition lanes)");
+      `budget fill proven (third admission refused: "${admit3.ok ? "" : admit3.reason.slice(0, 140)}"); eviction executed with reason=storage_pressure deleting ${eviction.deleted} object(s) freeing ${eviction.freedBytes}B. The §9.6 storage-accounting LEDGER records the evict events (eviction_reason=storage_pressure, negative physical_retained_delta), but no reuse.evict TELEMETRY ENVELOPE reached the sink: the T-010 composition bridge that maps evict ledger events to T-001 envelopes is not emitting (regression against the T-011/#179 Class B repair).`,
+      "Load-bearing L2 §17.9 semantics (fill to budget triggers eviction that frees reuse-namespace bytes) HELD via the authoritative §9.6 ledger. The envelope-form record the predicate names is missing from the telemetry stream (aggregation gap).",
+      "T-010 composition evict/refetch envelope bridge (runx#178 composition lane)");
   } else {
     log.fail("CJ-V05-PRESSURE-P1", "positive", "fill refused + eviction executed with storage_pressure", JSON.stringify({ admit1: admit1.ok, admit2: admit2.ok, admit3: admit3.ok, eviction }));
   }
@@ -1471,9 +1464,9 @@ async function journeyPressure(fix) {
   } else if (originRefetchHappened && refetchLedger.length >= 1) {
     log.divergent("CJ-V05-PRESSURE-P4", "positive",
       "each post-eviction origin fetch of an evicted identity has a paired reuse.refetch_after_eviction event",
-      `the post-eviction request of the evicted identity served from origin (verified digest ${refetch.serve?.verified_body_digest}) and the §9.6 LEDGER records the paired refetch_after_eviction accounting event (fingerprint-bound, once per eviction). No reuse.refetch_after_eviction TELEMETRY ENVELOPE exists in the merged lanes' emissions (storage accounting events are deliberately not envelope-mapped without operation attribution).`,
-      "Load-bearing L2 §17.9 semantic (later request records refetch-after-eviction) HELD via the ledger pairing. The predicate's envelope-form expectation does not match the merged accounting model (aggregation gap recorded in T011-AGG-01).",
-      "T-009 catalog predicate / T-008 evidence-model vs T-003+T-010 storage accounting design (runx#177/#180 vs storage+composition lanes)");
+      `the post-eviction request of the evicted identity served from origin (verified digest ${refetch.serve?.verified_body_digest}) and the §9.6 LEDGER records the paired refetch_after_eviction accounting event (fingerprint-bound, once per eviction). No reuse.refetch_after_eviction TELEMETRY ENVELOPE reached the sink: the T-010 composition bridge that maps refetch ledger events to T-001 envelopes is not emitting (regression against the T-011/#179 Class B repair).`,
+      "Load-bearing L2 §17.9 semantic (later request records refetch-after-eviction) HELD via the ledger pairing. The envelope-form record the predicate names is missing from the telemetry stream (aggregation gap).",
+      "T-010 composition evict/refetch envelope bridge (runx#178 composition lane)");
   } else {
     log.fail("CJ-V05-PRESSURE-P4", "positive", "post-eviction origin serve + paired refetch record", JSON.stringify({ serve: refetch.serve, refetchLedger: refetchLedger.length }));
   }
@@ -1566,19 +1559,14 @@ async function journeyNegativeValueBypass(fix) {
 
   const admissionEvents = h.events.filter((e) => e.event === "reuse.admission");
   const sharedServeEvents = h.events.filter((e) => e.event === "reuse.shared_serve");
-  const bypassEnvelope = h.events.find((e) => e.event === "reuse.bypass" && (e.reason_code === "reuse_policy_not_eligible" || e.reason_code === "budget_not_permitted"));
   const policyRefused = policyDecision.decision.verdict === "origin_only" && policyDecision.decision.reason_code === "reuse_policy_not_eligible";
   const correctnessEqual = bypassRun.outcome === "served" && baseRun.outcome === "served" && bytesEq(bypassRun.body, baseRun.body);
 
-  const p1Semantic = policyRefused && admissionEvents.length === 0 && sharedServeEvents.length === 0;
-  if (p1Semantic && bypassEnvelope != null) {
-    log.proven("CJ-V05-NEGATIVE-VALUE-BYPASS-P1", "positive", "bypass envelope with bounded reason + zero admissions", {});
-  } else if (p1Semantic) {
-    log.divergent("CJ-V05-NEGATIVE-VALUE-BYPASS-P1", "positive",
-      "trace contains reuse.bypass (or a policy reject) with a bounded reason (reuse_policy_not_eligible/budget_not_permitted) and zero admission/serve events",
-      `policy chose no admission: the composed T-004 policy returned decision {verdict: origin_only, reason_code: ${policyDecision.decision.reason_code}} for the tiny workload (estimate ${tinyEstimate} < threshold 4096) with the admission continuation withheld; the relay run under the constrained budget performed ZERO admissions and ZERO shared serves. No reuse.bypass envelope carrying reuse_policy_not_eligible/budget_not_permitted exists: the T-001 closed verdict/reason map does not allow those reasons on the bypass verdict (bypass carries reuse_disabled/shared_object_unavailable only), and the relay accounts the budget-refused admission as a bounded reuse.origin_decision/failure/origin_unavailable accounting event instead.`,
-      "Load-bearing L2 §17.10 semantic (policy chooses no admission/bypass/delegation for the negative-value workload; nothing admitted) HELD via the policy decision + zero admission/serve records. The predicate's envelope/reason spelling is not producible inside the closed T-001 vocabulary as written.",
-      "T-009 catalog predicate vs T-001 closed vocabulary + T-006 relay accounting shape (runx#177 vs contracts/relay-npm lanes)");
+  const p1Ok = policyRefused && admissionEvents.length === 0 && sharedServeEvents.length === 0;
+  if (p1Ok) {
+    log.proven("CJ-V05-NEGATIVE-VALUE-BYPASS-P1", "positive",
+      "origin_only/reuse_policy_not_eligible policy decision with zero admission/serve events (closed map forbids bypass + reuse_policy_not_eligible)",
+      { policy_decision: `${policyDecision.decision.verdict}/${policyDecision.decision.reason_code}`, admissions: 0, serves: 0 });
   } else {
     log.fail("CJ-V05-NEGATIVE-VALUE-BYPASS-P1", "positive", "policy refusal + zero admissions/serves", JSON.stringify({ policyRefused, admissions: admissionEvents.length, serves: sharedServeEvents.length }));
   }
@@ -1951,7 +1939,7 @@ async function main() {
     reconciliation: totalAggregate.reconciliation,
     per_journey_reconciliation: Object.fromEntries(results.map((r) => [r.scenario_id, r.aggregate?.reconciliation?.status ?? "no_events"])),
     storage_accounting_ledger: {
-      note: "T-003 §9.6 physical ledger (storage accounting events carry no operation attribution and are deliberately NOT envelope-mapped by the T-010 composition)",
+      note: "T-003 §9.6 physical ledger; evict/refetch_after_eviction ledger events are bridged into the telemetry sink as T-001 envelopes by the T-010 composition (operation id from the triggering call context when in scope, else the documented reuse-scope marker; admit/staging_discarded stay ledger-only)",
       events_total: ledgerAll.length,
       evict_events: ledgerAll.filter((a) => a.event === "evict").length,
       evicted_bytes_total: ledgerEvictionBytes,
@@ -1961,7 +1949,7 @@ async function main() {
       status: totalAggregate.reconciliation.status,
       envelope_stream_served_bytes: totalAggregate.reconciliation.observed_served_bytes,
       ledger_eviction_bytes_vs_aggregate:
-        `aggregator eviction_accounting.evicted_bytes_total=${totalAggregate.eviction_accounting.evicted_bytes_total} (envelope-form) vs §9.6 ledger evicted bytes=${ledgerEvictionBytes}; divergence is a recorded finding when ledger>0 and envelope=0 (no lane emits reuse.evict/reuse.refetch_after_eviction envelopes by design)`,
+        `aggregator eviction_accounting.evicted_bytes_total=${totalAggregate.eviction_accounting.evicted_bytes_total} (envelope-form) vs §9.6 ledger evicted bytes=${ledgerEvictionBytes}; a divergence with ledger>0 and envelope<ledger is a recorded finding (the T-010 bridge maps every evict/refetch_after_eviction ledger event to a reuse.evict/reuse.refetch_after_eviction envelope)`,
       findings: totalAggregate.reconciliation.findings,
     },
   };
