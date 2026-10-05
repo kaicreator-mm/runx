@@ -1,0 +1,372 @@
+{
+  "schema_version": "1",
+  "scenario_id": "CJ-V05-NPM-COLD",
+  "scenario_version": "1",
+  "component": "resource-efficiency-npm-cold",
+  "scope": "integration",
+  "verdict": "PASS",
+  "source": {
+    "repository": "kaicreator-mm/runx",
+    "sha": "89b9deb89d298e2efafbc53bba4c45358461bfbe",
+    "tree": "3244e7cf6faa7869893e0a171f5f31ca881c873d",
+    "candidate_sha": null
+  },
+  "profile": {
+    "id": "t011-integration-npm-cold-t011-2026-10-05T01-50-43-013Z",
+    "real_under_test": false,
+    "environment_id": "windows-integration-inmemory:89b9deb89d29:node-24.21.0",
+    "component_identity": "runx composed reuse stack (composeReuseStack) at tree 3244e7cf6faa7869893e0a171f5f31ca881c873d",
+    "blocked_reason": null,
+    "integration_depth": "composed-stack: control-plane composition + in-memory storage backend + :memory: SQLite catalog + injected origin/native fakes; no real network"
+  },
+  "real_under_test": [],
+  "fakes": [
+    {
+      "kind": "in-memory-storage-backend",
+      "id": "packages/storage/src/mem.ts MemBackend"
+    },
+    {
+      "kind": "sqlite-catalog-store",
+      "id": "packages/control-plane/src/store/sqlite.ts :memory:"
+    },
+    {
+      "kind": "origin-fake",
+      "id": "verify/harness/runner/v05-integration-runner.mjs injected originFetch/origin ports"
+    },
+    {
+      "kind": "native-store-probe-fake",
+      "id": "verify/harness/runner/v05-integration-runner.mjs worker-native store model"
+    },
+    {
+      "kind": "fixture",
+      "id": "verify/harness/fixtures/v0.5"
+    }
+  ],
+  "authority": [
+    "docs/implementation/v0.5/L2-ARCHITECTURE-EVIDENCE-v0.5.md §12.3, §17",
+    "runx#179 (T-011) Execution Pack #179-comment-5985509520",
+    "runx#177 (T-009 catalog) scenario CJ-V05-NPM-COLD v1"
+  ],
+  "identities": {
+    "run_state": "EXECUTED_INTEGRATION",
+    "depth": "integration",
+    "run_id": "t011-2026-10-05T01-50-43-013Z",
+    "base_sha": "89b9deb89d298e2efafbc53bba4c45358461bfbe",
+    "base_tree": "3244e7cf6faa7869893e0a171f5f31ca881c873d"
+  },
+  "injected_failure": null,
+  "expected": {
+    "l2_reference": "17.3",
+    "oracle_ids": {
+      "positive": [
+        "CJ-V05-NPM-COLD-P1",
+        "CJ-V05-NPM-COLD-P2",
+        "CJ-V05-NPM-COLD-P3",
+        "CJ-V05-NPM-COLD-P4"
+      ],
+      "negative": [
+        "CJ-V05-NPM-COLD-N1",
+        "CJ-V05-NPM-COLD-N2"
+      ]
+    },
+    "required_bindings": [
+      "repo_sha_tree",
+      "tool_versions",
+      "source_endpoints_and_network_policy",
+      "tenant_scope_policy",
+      "cold_clean_worker_preparation",
+      "immutable_identities_requested"
+    ],
+    "required_metrics": [
+      "origin_metadata_control_bytes",
+      "origin_immutable_body_bytes",
+      "shared_served_bytes",
+      "native_local_reuse_observations",
+      "physical_retained_bytes_before_after",
+      "eviction_refetch_bytes",
+      "failure_bypass_reasons"
+    ],
+    "proven_not_proven": {
+      "proven": [
+        "CJ-V05-NPM-COLD-P1: Cold worker B completes the lock-pinned request: the relay serves exactly the lockfile-pinned tarball (byte-equal) with no version outside the lock observed (single pinned identity in the trace)",
+        "CJ-V05-NPM-COLD-P2: Every served tarball's integrity string-equals the baseline lockfile/packument integrity (sha512 of the same body on both workers)",
+        "CJ-V05-NPM-COLD-P3: sum(origin artifact_body_bytes on worker B)=0 < worker A cold baseline; shared_served_bytes > 0 recorded on the shared serve; zero origin tarball fetches for worker B",
+        "CJ-V05-NPM-COLD-N1: Shared object SRI mismatch is rejected: reuse.integrity_reject (integrity_mismatch) on the shared-serve path, refused response, and no admission record admits the mismatched body",
+        "CJ-V05-NPM-COLD-N2: Private registry 401 is a truthful auth_failure bound to the private authority with exactly one upstream attempt to the private origin and zero public/mirror serves or admissions for the identity"
+      ],
+      "not_proven": [
+        "CJ-V05-NPM-COLD-P4: T-012 must bind: real npm/pnpm client + registry versions and observe the real native store/node_modules layout on a cold worker (physical_retained_bytes_before_after across store/node_modules layers)."
+      ],
+      "environment_identity": "windows-integration-inmemory:89b9deb89d29:node-24.21.0",
+      "environment_vs_defect": "ENVIRONMENT_LIMITATION: unproven elements are real-host properties only (deferred to T-012); no defect-class finding on this journey"
+    }
+  },
+  "actual": {
+    "oracle_results": [
+      {
+        "id": "CJ-V05-NPM-COLD-P1",
+        "kind": "positive",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "Cold worker B completes the lock-pinned request: the relay serves exactly the lockfile-pinned tarball (byte-equal) with no version outside the lock observed (single pinned identity in the trace)",
+        "expected": null,
+        "actual": {
+          "worker_b_served_from": "shared",
+          "package": "@runx-fixture/cold-start@1.4.2",
+          "body_sha256": "e62a0fa096f0fd7e49f81ea206e0a9b6e1447d4f84e373ea90fa54b72932c0a3",
+          "versions_observed": [
+            "1.4.2"
+          ]
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-NPM-COLD-P2",
+        "kind": "positive",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "Every served tarball's integrity string-equals the baseline lockfile/packument integrity (sha512 of the same body on both workers)",
+        "expected": null,
+        "actual": {
+          "packument_sri": "sha512-3NKaK3oXQXqQX0TukMafyc4VKWQ1J5uxRMWHcrZCo4cvq38YDxbb5bOTWyMp70riL3hl6IX/N1wDR54FBoh6oQ==",
+          "lock_integrity_hex_prefix": "dcd29a2b7a17417a…",
+          "worker_a_body_sha256": "e62a0fa096f0fd7e49f81ea206e0a9b6e1447d4f84e373ea90fa54b72932c0a3",
+          "worker_b_body_sha256": "e62a0fa096f0fd7e49f81ea206e0a9b6e1447d4f84e373ea90fa54b72932c0a3"
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-NPM-COLD-P3",
+        "kind": "positive",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "sum(origin artifact_body_bytes on worker B)=0 < worker A cold baseline; shared_served_bytes > 0 recorded on the shared serve; zero origin tarball fetches for worker B",
+        "expected": null,
+        "actual": {
+          "worker_a_origin_artifact_body_bytes": 860,
+          "worker_b_origin_artifact_body_bytes": 0,
+          "worker_b_shared_bytes_served": 860
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-NPM-COLD-P4",
+        "kind": "positive",
+        "status": "NOT_PROVEN_AT_INTEGRATION",
+        "summary": "The native-store/node_modules materialization half of this oracle needs a real package manager install. At integration depth the complementary fact holds: exactly ONE runx shared-namespace copy exists (1 public key) and the relay's native-store port is read-only (no write surface), so no runx-owned second store is created by the seam.",
+        "expected": null,
+        "actual": null,
+        "t012_requirement": "T-012 must bind: real npm/pnpm client + registry versions and observe the real native store/node_modules layout on a cold worker (physical_retained_bytes_before_after across store/node_modules layers)."
+      },
+      {
+        "id": "CJ-V05-NPM-COLD-N1",
+        "kind": "negative",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "Shared object SRI mismatch is rejected: reuse.integrity_reject (integrity_mismatch) on the shared-serve path, refused response, and no admission record admits the mismatched body",
+        "expected": null,
+        "actual": {
+          "outcome": "refused",
+          "status": 409,
+          "decision": {
+            "verdict": "reject",
+            "path": "failure",
+            "reason_code": "integrity_mismatch"
+          },
+          "integrity_reject_present": true
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-NPM-COLD-N2",
+        "kind": "negative",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "Private registry 401 is a truthful auth_failure bound to the private authority with exactly one upstream attempt to the private origin and zero public/mirror serves or admissions for the identity",
+        "expected": null,
+        "actual": {
+          "outcome": "refused",
+          "status": 401,
+          "reason_code": "auth_failure",
+          "origin_calls": 1,
+          "destination_category": "tenant_private_origin"
+        },
+        "t012_requirement": null
+      }
+    ],
+    "metrics_12_3": {
+      "origin_metadata_control_bytes": {
+        "total_bytes": 0,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "exact",
+        "contributing_event_count": 2
+      },
+      "origin_artifact_body_bytes": {
+        "total_bytes": 1720,
+        "measured_contribution_bytes": 1720,
+        "measurement_quality": "exact",
+        "contributing_event_count": 2
+      },
+      "shared_served_bytes": {
+        "total_bytes": 860,
+        "measured_contribution_bytes": 860,
+        "measurement_quality": "exact",
+        "contributing_event_count": 4
+      },
+      "native_observed_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "physical_retained_delta_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "exact",
+        "contributing_event_count": 1
+      },
+      "current_measured_physical_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "eviction_accounting": {
+        "evicted_bytes_total": null,
+        "evicted_measurement_quality": "not_measured",
+        "evicted_contributing_event_count": 0,
+        "evicted_measured_event_count": 0,
+        "refetched_origin_bytes_total": null,
+        "refetched_measurement_quality": "not_measured",
+        "refetched_contributing_event_count": 0,
+        "refetched_measured_event_count": 0,
+        "net_eviction_savings_bytes": null
+      },
+      "failure_bypass_reasons": {
+        "verdict_tallies": {
+          "native_hit": 0,
+          "shared_lookup_hit": 3,
+          "shared_lookup_miss": 3,
+          "origin_only": 0,
+          "bypass": 0,
+          "reject": 1,
+          "failure": 0
+        },
+        "reason_code_tallies": {
+          "native_hit": 0,
+          "shared_object_available": 3,
+          "shared_object_missing": 3,
+          "shared_object_unavailable": 0,
+          "reuse_policy_not_eligible": 0,
+          "reuse_disabled": 0,
+          "no_safe_shared_source": 0,
+          "budget_not_permitted": 0,
+          "mutable_reference_requires_resolution": 0,
+          "integrity_mismatch": 1,
+          "scope_not_authorized": 0,
+          "unsafe_source": 0,
+          "origin_denied": 0,
+          "origin_unavailable": 0,
+          "auth_failure": 0,
+          "resolution_failed": 0
+        },
+        "eviction_reason_tallies": {
+          "storage_quota": 0,
+          "storage_pressure": 0,
+          "ttl_expired": 0,
+          "manual_policy": 0,
+          "tenant_policy": 0
+        }
+      },
+      "reconciliation": {
+        "status": "reconciled",
+        "expected_served_bytes": 1720,
+        "observed_served_bytes": 1720,
+        "delta_bytes": 0,
+        "measurement_quality": "not_measured",
+        "mismatched_journey_count": 0,
+        "not_computable_journey_count": 0,
+        "findings": [],
+        "findings_truncated": false
+      },
+      "accepted_event_count": 7,
+      "provenance": {
+        "first_event_timestamp": "2026-10-05T01:50:44Z",
+        "last_event_timestamp": "2026-10-05T01:50:44Z",
+        "operation_count": 3,
+        "event_refs": [
+          "2026-10-05T01:50:44Z/j2-wa-cold-1",
+          "2026-10-05T01:50:44Z/j2-wa-cold-1",
+          "2026-10-05T01:50:44Z/j2-wa-cold-1",
+          "2026-10-05T01:50:44Z/j2-wb-cold-2",
+          "2026-10-05T01:50:44Z/j2-wb-cold-2",
+          "2026-10-05T01:50:44Z/j2-n1-sri-mismatch",
+          "2026-10-05T01:50:44Z/j2-n1-sri-mismatch"
+        ],
+        "event_refs_truncated": false
+      }
+    },
+    "environment_facts": {
+      "worker_a_origin_artifact_body_bytes": 860,
+      "worker_b_origin_artifact_body_bytes": 0,
+      "worker_b_shared_bytes_served": 860,
+      "shared_public_keys": [
+        "reuse/v1/public/npm/sha512/dcd29a2b7a17417a905f44ee90c69fc9ce15296435279bb144c58772b642a3872fab7f180f16dbe5b3935b2329ef4ae22f7865e885ff375c03479e0506887aa1"
+      ],
+      "packument_integrity_binding": {
+        "fixture": "npm/npm-packument.json",
+        "sri_match": true
+      }
+    }
+  },
+  "observations": [
+    {
+      "name": "accepted_event_count",
+      "value": 7,
+      "at": "2026-10-05T01:50:44.203Z"
+    },
+    {
+      "name": "reconciliation_status",
+      "value": "reconciled",
+      "at": "2026-10-05T01:50:44.203Z"
+    },
+    {
+      "name": "verdict",
+      "value": "PASS",
+      "at": "2026-10-05T01:50:44.203Z"
+    }
+  ],
+  "actions": [
+    {
+      "name": "composeReuseStack",
+      "count": 1,
+      "result": "composed"
+    },
+    {
+      "name": "envelopes collected through the composed sink",
+      "count": 7,
+      "result": null
+    },
+    {
+      "name": "frozen-envelope structural validation",
+      "count": 1,
+      "result": "PASS"
+    }
+  ],
+  "timestamps": {
+    "started_at": "2026-10-05T01:50:44.181Z",
+    "finished_at": "2026-10-05T01:50:44.203Z"
+  },
+  "artifact_refs": [
+    "verify/harness/fixtures/v0.5/npm/npm-tarball-body.txt",
+    "verify/harness/fixtures/v0.5/npm/npm-packument.json",
+    "verify/harness/fixtures/v0.5/npm/npm-packument-sri-mismatch.json",
+    "verify/harness/fixtures/v0.5/events/npm-cold-shared-serve.json",
+    "verify/harness/fixtures/v0.5/events/npm-sri-integrity-reject.json",
+    "verify/harness/fixtures/v0.5/events/npm-private-401-auth-reject.json"
+  ],
+  "limitations": [
+    "Integration depth only: the composed stack runs on an in-memory backend, an isolated :memory: catalog and injected origin/native fakes; no real network, real registry, real package manager or real worker filesystem participated.",
+    "The v0.5 catalog scope floor (e3) is NOT claimed by this document: real-host execution remains the T-012 concern; every real-host-only oracle element is recorded NOT_PROVEN_AT_INTEGRATION with its exact T-012 binding requirement.",
+    "Event fixtures under verify/harness/fixtures/v0.5/events/ are reference samples; payload fixtures (oci/npm/pypi/tenancy bodies and identities) were bound as the actual artifact bytes served by the origin fakes."
+  ],
+  "sanitization": {
+    "status": "PASS",
+    "notes": "no credentials, signed URLs or private keys; tenant fixture credentials used in-transit are synthetic fixture values recorded nowhere in this document"
+  }
+}

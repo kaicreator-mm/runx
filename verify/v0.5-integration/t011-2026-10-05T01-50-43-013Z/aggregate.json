@@ -1,0 +1,200 @@
+{
+  "aggregator": "packages/control-plane/src/reuse-telemetry.ts aggregateReuseEvents (T-008)",
+  "total_accepted_event_count": 48,
+  "total_rejected_events": {
+    "count": 0,
+    "reasons": {
+      "invalid_schema": 0,
+      "invalid_measurement": 0
+    }
+  },
+  "totals_12_3": {
+    "origin_metadata_control_bytes": {
+      "total_bytes": 2508,
+      "measured_contribution_bytes": 2508,
+      "measurement_quality": "observed",
+      "contributing_event_count": 18
+    },
+    "origin_artifact_body_bytes": {
+      "total_bytes": null,
+      "measured_contribution_bytes": 7321,
+      "measurement_quality": "observed",
+      "contributing_event_count": 18
+    },
+    "shared_served_bytes": {
+      "total_bytes": 2131,
+      "measured_contribution_bytes": 2131,
+      "measurement_quality": "observed",
+      "contributing_event_count": 14
+    },
+    "native_observed_bytes": {
+      "total_bytes": 683,
+      "measured_contribution_bytes": 683,
+      "measurement_quality": "exact",
+      "contributing_event_count": 1
+    },
+    "physical_retained_delta_bytes": {
+      "total_bytes": null,
+      "measured_contribution_bytes": 1795,
+      "measurement_quality": "observed",
+      "contributing_event_count": 7
+    },
+    "current_measured_physical_bytes": {
+      "total_bytes": null,
+      "measured_contribution_bytes": 0,
+      "measurement_quality": "not_measured",
+      "contributing_event_count": 0
+    },
+    "eviction_accounting": {
+      "evicted_bytes_total": 656,
+      "evicted_measurement_quality": "exact",
+      "evicted_contributing_event_count": 1,
+      "evicted_measured_event_count": 1,
+      "refetched_origin_bytes_total": null,
+      "refetched_measurement_quality": "exact",
+      "refetched_contributing_event_count": 1,
+      "refetched_measured_event_count": 0,
+      "net_eviction_savings_bytes": null
+    },
+    "failure_bypass_reasons": {
+      "verdict_tallies": {
+        "native_hit": 1,
+        "shared_lookup_hit": 7,
+        "shared_lookup_miss": 16,
+        "origin_only": 8,
+        "bypass": 2,
+        "reject": 4,
+        "failure": 4
+      },
+      "reason_code_tallies": {
+        "native_hit": 1,
+        "shared_object_available": 7,
+        "shared_object_missing": 15,
+        "shared_object_unavailable": 2,
+        "reuse_policy_not_eligible": 0,
+        "reuse_disabled": 1,
+        "no_safe_shared_source": 7,
+        "budget_not_permitted": 0,
+        "mutable_reference_requires_resolution": 0,
+        "integrity_mismatch": 3,
+        "scope_not_authorized": 1,
+        "unsafe_source": 0,
+        "origin_denied": 2,
+        "origin_unavailable": 2,
+        "auth_failure": 0,
+        "resolution_failed": 0
+      },
+      "eviction_reason_tallies": {
+        "storage_quota": 0,
+        "storage_pressure": 2,
+        "ttl_expired": 0,
+        "manual_policy": 0,
+        "tenant_policy": 0
+      }
+    },
+    "reconciliation": {
+      "status": "not_computable",
+      "expected_served_bytes": 8687,
+      "observed_served_bytes": 8687,
+      "delta_bytes": 0,
+      "measurement_quality": "not_measured",
+      "mismatched_journey_count": 0,
+      "not_computable_journey_count": 3,
+      "findings": [],
+      "findings_truncated": false
+    },
+    "accepted_event_count": 48,
+    "provenance": {
+      "first_event_timestamp": "2026-10-05T01:50:44Z",
+      "last_event_timestamp": "2026-10-05T01:50:44.266Z",
+      "operation_count": 24,
+      "event_refs": [
+        "2026-10-05T01:50:44Z/j1-wa-cold-1",
+        "2026-10-05T01:50:44Z/j2-wa-cold-1",
+        "2026-10-05T01:50:44Z/j2-wa-cold-1",
+        "2026-10-05T01:50:44Z/j2-wa-cold-1",
+        "2026-10-05T01:50:44Z/j2-wb-cold-2",
+        "2026-10-05T01:50:44Z/j2-wb-cold-2",
+        "2026-10-05T01:50:44Z/j2-n1-sri-mismatch",
+        "2026-10-05T01:50:44Z/j2-n1-sri-mismatch",
+        "2026-10-05T01:50:44Z/j3-wb-cold-1",
+        "2026-10-05T01:50:44Z/j3-wb-cold-1",
+        "2026-10-05T01:50:44Z/j3-wb-cold-1",
+        "2026-10-05T01:50:44Z/j3-wb-warm-2",
+        "2026-10-05T01:50:44Z/j3-wb-warm-2",
+        "2026-10-05T01:50:44Z/j3-n1-unhashed",
+        "2026-10-05T01:50:44Z/j3-n2-hash-mismatch",
+        "2026-10-05T01:50:44Z/j3-n2-hash-mismatch",
+        "2026-10-05T01:50:44Z/j4-cold-1",
+        "2026-10-05T01:50:44Z/j5-tenant-a-admit",
+        "2026-10-05T01:50:44Z/j5-tenant-a-admit",
+        "2026-10-05T01:50:44Z/j5-tenant-a-admit",
+        "2026-10-05T01:50:44Z/j5-tenant-beta-deny",
+        "2026-10-05T01:50:44Z/j5-tenant-beta-deny",
+        "2026-10-05T01:50:44Z/j5-tenant-beta-deny",
+        "2026-10-05T01:50:44Z/j5-unbound-scope-reject",
+        "2026-10-05T01:50:44Z/j6-outage-1",
+        "2026-10-05T01:50:44Z/j6-outage-1",
+        "2026-10-05T01:50:44Z/j6-outage-1",
+        "2026-10-05T01:50:44Z/j7-fail-1",
+        "2026-10-05T01:50:44Z/j7-fail-1",
+        "2026-10-05T01:50:44Z/j7-fail-1",
+        "2026-10-05T01:50:44Z/j7-fail-2",
+        "2026-10-05T01:50:44Z/j7-fail-2",
+        "2026-10-05T01:50:44Z/j7-fail-2",
+        "2026-10-05T01:50:44Z/j8-fill-1",
+        "2026-10-05T01:50:44Z/j8-fill-2",
+        "2026-10-05T01:50:44Z/reuse-scope",
+        "2026-10-05T01:50:44Z/reuse-scope",
+        "2026-10-05T01:50:44Z/j9-budget-bypass-1",
+        "2026-10-05T01:50:44Z/j9-budget-bypass-1",
+        "2026-10-05T01:50:44Z/j9-budget-bypass-1",
+        "2026-10-05T01:50:44Z/j10-relay-disabled-1",
+        "2026-10-05T01:50:44.138Z/j1-wa-cold-1",
+        "2026-10-05T01:50:44.151Z/j1-wb-shared-1",
+        "2026-10-05T01:50:44.157Z/j1-n2-corrupt-shared",
+        "2026-10-05T01:50:44.158Z/j1-n2-corrupt-shared",
+        "2026-10-05T01:50:44.221Z/j4-cold-1",
+        "2026-10-05T01:50:44.223Z/j4-warm-2",
+        "2026-10-05T01:50:44.266Z/j8-refetch-1"
+      ],
+      "event_refs_truncated": false
+    }
+  },
+  "reconciliation": {
+    "status": "not_computable",
+    "expected_served_bytes": 8687,
+    "observed_served_bytes": 8687,
+    "delta_bytes": 0,
+    "measurement_quality": "not_measured",
+    "mismatched_journey_count": 0,
+    "not_computable_journey_count": 3,
+    "findings": [],
+    "findings_truncated": false
+  },
+  "per_journey_reconciliation": {
+    "CJ-V05-OCI-REPLACEMENT": "reconciled",
+    "CJ-V05-NPM-COLD": "reconciled",
+    "CJ-V05-PYPI-COLD": "reconciled",
+    "CJ-V05-NATIVE-DELEGATION": "reconciled",
+    "CJ-V05-PRIVATE-ISOLATION": "reconciled",
+    "CJ-V05-SHARED-UNAVAILABLE": "reconciled",
+    "CJ-V05-NO-SAFE-SOURCE": "not_computable",
+    "CJ-V05-PRESSURE": "not_computable",
+    "CJ-V05-NEGATIVE-VALUE-BYPASS": "reconciled",
+    "CJ-V05-DISABLED": "reconciled"
+  },
+  "storage_accounting_ledger": {
+    "note": "T-003 §9.6 physical ledger; evict/refetch_after_eviction ledger events are bridged into the telemetry sink as T-001 envelopes by the T-010 composition (operation id from the triggering call context when in scope, else the documented reuse-scope marker; admit/staging_discarded stay ledger-only)",
+    "events_total": 6,
+    "evict_events": 1,
+    "evicted_bytes_total": 656,
+    "refetch_after_eviction_events": 1
+  },
+  "tuple_reconciliation": {
+    "status": "not_computable",
+    "envelope_stream_served_bytes": 8687,
+    "ledger_eviction_bytes_vs_aggregate": "aggregator eviction_accounting.evicted_bytes_total=656 (envelope-form) vs §9.6 ledger evicted bytes=656; a divergence with ledger>0 and envelope<ledger is a recorded finding (the T-010 bridge maps every evict/refetch_after_eviction ledger event to a reuse.evict/reuse.refetch_after_eviction envelope)",
+    "findings": []
+  }
+}

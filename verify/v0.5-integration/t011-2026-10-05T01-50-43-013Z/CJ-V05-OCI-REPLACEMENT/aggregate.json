@@ -1,0 +1,668 @@
+{
+  "contract_version": "0.5.0-reuse-telemetry-agg-r1",
+  "accepted_event_count": 5,
+  "rejected_events": {
+    "count": 0,
+    "reasons": {
+      "invalid_schema": 0,
+      "invalid_measurement": 0
+    }
+  },
+  "provenance": {
+    "first_event_timestamp": "2026-10-05T01:50:44Z",
+    "last_event_timestamp": "2026-10-05T01:50:44.158Z",
+    "operation_count": 3,
+    "event_refs": [
+      "2026-10-05T01:50:44Z/j1-wa-cold-1",
+      "2026-10-05T01:50:44.138Z/j1-wa-cold-1",
+      "2026-10-05T01:50:44.151Z/j1-wb-shared-1",
+      "2026-10-05T01:50:44.157Z/j1-n2-corrupt-shared",
+      "2026-10-05T01:50:44.158Z/j1-n2-corrupt-shared"
+    ],
+    "event_refs_truncated": false
+  },
+  "totals": {
+    "origin_metadata_control_bytes": {
+      "measurement_quality": "exact",
+      "total_bytes": 1174,
+      "measured_contribution_bytes": 1174,
+      "contributing_event_count": 3,
+      "measured_event_count": 3
+    },
+    "origin_artifact_body_bytes": {
+      "measurement_quality": "exact",
+      "total_bytes": null,
+      "measured_contribution_bytes": 1366,
+      "contributing_event_count": 3,
+      "measured_event_count": 2
+    },
+    "shared_served_bytes": {
+      "measurement_quality": "exact",
+      "total_bytes": 683,
+      "measured_contribution_bytes": 683,
+      "contributing_event_count": 1,
+      "measured_event_count": 1
+    },
+    "native_observed_bytes": {
+      "measurement_quality": "not_measured",
+      "total_bytes": null,
+      "measured_contribution_bytes": 0,
+      "contributing_event_count": 0,
+      "measured_event_count": 0
+    },
+    "physical_retained_delta_bytes": {
+      "measurement_quality": "exact",
+      "total_bytes": 683,
+      "measured_contribution_bytes": 683,
+      "contributing_event_count": 1,
+      "measured_event_count": 1
+    },
+    "current_measured_physical_bytes": {
+      "measurement_quality": "not_measured",
+      "total_bytes": null,
+      "measured_contribution_bytes": 0,
+      "contributing_event_count": 0,
+      "measured_event_count": 0
+    }
+  },
+  "reason_tallies": {
+    "verdict": {
+      "native_hit": 0,
+      "shared_lookup_hit": 1,
+      "shared_lookup_miss": 1,
+      "origin_only": 1,
+      "bypass": 1,
+      "reject": 1,
+      "failure": 0
+    },
+    "reason_code": {
+      "native_hit": 0,
+      "shared_object_available": 1,
+      "shared_object_missing": 1,
+      "shared_object_unavailable": 1,
+      "reuse_policy_not_eligible": 0,
+      "reuse_disabled": 0,
+      "no_safe_shared_source": 1,
+      "budget_not_permitted": 0,
+      "mutable_reference_requires_resolution": 0,
+      "integrity_mismatch": 1,
+      "scope_not_authorized": 0,
+      "unsafe_source": 0,
+      "origin_denied": 0,
+      "origin_unavailable": 0,
+      "auth_failure": 0,
+      "resolution_failed": 0
+    },
+    "eviction_reason": {
+      "storage_quota": 0,
+      "storage_pressure": 0,
+      "ttl_expired": 0,
+      "manual_policy": 0,
+      "tenant_policy": 0
+    }
+  },
+  "scope_totals": [
+    {
+      "sharing_scope": "shared_public",
+      "event_count": 5,
+      "metrics": {
+        "origin_metadata_control_bytes": {
+          "measurement_quality": "exact",
+          "total_bytes": 1174,
+          "measured_contribution_bytes": 1174,
+          "contributing_event_count": 3,
+          "measured_event_count": 3
+        },
+        "origin_artifact_body_bytes": {
+          "measurement_quality": "exact",
+          "total_bytes": null,
+          "measured_contribution_bytes": 1366,
+          "contributing_event_count": 3,
+          "measured_event_count": 2
+        },
+        "shared_served_bytes": {
+          "measurement_quality": "exact",
+          "total_bytes": 683,
+          "measured_contribution_bytes": 683,
+          "contributing_event_count": 1,
+          "measured_event_count": 1
+        },
+        "native_observed_bytes": {
+          "measurement_quality": "not_measured",
+          "total_bytes": null,
+          "measured_contribution_bytes": 0,
+          "contributing_event_count": 0,
+          "measured_event_count": 0
+        },
+        "physical_retained_delta_bytes": {
+          "measurement_quality": "exact",
+          "total_bytes": 683,
+          "measured_contribution_bytes": 683,
+          "contributing_event_count": 1,
+          "measured_event_count": 1
+        },
+        "current_measured_physical_bytes": {
+          "measurement_quality": "not_measured",
+          "total_bytes": null,
+          "measured_contribution_bytes": 0,
+          "contributing_event_count": 0,
+          "measured_event_count": 0
+        }
+      }
+    }
+  ],
+  "tenant_scopes": [],
+  "tenant_scopes_truncated": false,
+  "journeys": [
+    {
+      "operation_id": "j1-wa-cold-1",
+      "tenant_id": null,
+      "sharing_scope": "shared_public",
+      "ecosystem": "oci",
+      "object_kind": "oci_manifest",
+      "identity_fingerprint": "78ed3799e875d1adc54048a9bdb7574388c0ecf0dc2f6cdd201fe43dd0f13cdb",
+      "source_authority_id": "registry-oci-fixture",
+      "locality": {
+        "node_id": null,
+        "agent_incarnation_id": null
+      },
+      "event_count": 2,
+      "first_event_timestamp": "2026-10-05T01:50:44Z",
+      "last_event_timestamp": "2026-10-05T01:50:44.138Z",
+      "path_event_counts": {
+        "native": 0,
+        "shared": 0,
+        "origin": 2,
+        "bypass": 0,
+        "failure": 0
+      },
+      "verdict_tallies": {
+        "native_hit": 0,
+        "shared_lookup_hit": 0,
+        "shared_lookup_miss": 1,
+        "origin_only": 1,
+        "bypass": 0,
+        "reject": 0,
+        "failure": 0
+      },
+      "reason_tallies": {
+        "verdict": {
+          "native_hit": 0,
+          "shared_lookup_hit": 0,
+          "shared_lookup_miss": 1,
+          "origin_only": 1,
+          "bypass": 0,
+          "reject": 0,
+          "failure": 0
+        },
+        "reason_code": {
+          "native_hit": 0,
+          "shared_object_available": 0,
+          "shared_object_missing": 1,
+          "shared_object_unavailable": 0,
+          "reuse_policy_not_eligible": 0,
+          "reuse_disabled": 0,
+          "no_safe_shared_source": 1,
+          "budget_not_permitted": 0,
+          "mutable_reference_requires_resolution": 0,
+          "integrity_mismatch": 0,
+          "scope_not_authorized": 0,
+          "unsafe_source": 0,
+          "origin_denied": 0,
+          "origin_unavailable": 0,
+          "auth_failure": 0,
+          "resolution_failed": 0
+        },
+        "eviction_reason": {
+          "storage_quota": 0,
+          "storage_pressure": 0,
+          "ttl_expired": 0,
+          "manual_policy": 0,
+          "tenant_policy": 0
+        }
+      },
+      "metrics": {
+        "origin_metadata_control_bytes": {
+          "measurement_quality": "exact",
+          "total_bytes": 587,
+          "measured_contribution_bytes": 587,
+          "contributing_event_count": 2,
+          "measured_event_count": 2
+        },
+        "origin_artifact_body_bytes": {
+          "measurement_quality": "exact",
+          "total_bytes": null,
+          "measured_contribution_bytes": 683,
+          "contributing_event_count": 2,
+          "measured_event_count": 1
+        },
+        "shared_served_bytes": {
+          "measurement_quality": "exact",
+          "total_bytes": 0,
+          "measured_contribution_bytes": 0,
+          "contributing_event_count": 0,
+          "measured_event_count": 0
+        },
+        "native_observed_bytes": {
+          "measurement_quality": "not_measured",
+          "total_bytes": null,
+          "measured_contribution_bytes": 0,
+          "contributing_event_count": 0,
+          "measured_event_count": 0
+        },
+        "physical_retained_delta_bytes": {
+          "measurement_quality": "exact",
+          "total_bytes": 683,
+          "measured_contribution_bytes": 683,
+          "contributing_event_count": 1,
+          "measured_event_count": 1
+        },
+        "current_measured_physical_bytes": {
+          "measurement_quality": "not_measured",
+          "total_bytes": null,
+          "measured_contribution_bytes": 0,
+          "contributing_event_count": 0,
+          "measured_event_count": 0
+        }
+      },
+      "reconciliation": {
+        "status": "reconciled",
+        "expected_served_bytes": 683,
+        "observed_served_bytes": 683,
+        "delta_bytes": 0,
+        "measurement_quality": "exact"
+      },
+      "event_refs": [
+        "2026-10-05T01:50:44Z/j1-wa-cold-1",
+        "2026-10-05T01:50:44.138Z/j1-wa-cold-1"
+      ],
+      "event_refs_truncated": false
+    },
+    {
+      "operation_id": "j1-wb-shared-1",
+      "tenant_id": null,
+      "sharing_scope": "shared_public",
+      "ecosystem": "oci",
+      "object_kind": "oci_manifest",
+      "identity_fingerprint": "78ed3799e875d1adc54048a9bdb7574388c0ecf0dc2f6cdd201fe43dd0f13cdb",
+      "source_authority_id": "registry-oci-fixture",
+      "locality": {
+        "node_id": "worker-b",
+        "agent_incarnation_id": null
+      },
+      "event_count": 1,
+      "first_event_timestamp": "2026-10-05T01:50:44.151Z",
+      "last_event_timestamp": "2026-10-05T01:50:44.151Z",
+      "path_event_counts": {
+        "native": 0,
+        "shared": 1,
+        "origin": 0,
+        "bypass": 0,
+        "failure": 0
+      },
+      "verdict_tallies": {
+        "native_hit": 0,
+        "shared_lookup_hit": 1,
+        "shared_lookup_miss": 0,
+        "origin_only": 0,
+        "bypass": 0,
+        "reject": 0,
+        "failure": 0
+      },
+      "reason_tallies": {
+        "verdict": {
+          "native_hit": 0,
+          "shared_lookup_hit": 1,
+          "shared_lookup_miss": 0,
+          "origin_only": 0,
+          "bypass": 0,
+          "reject": 0,
+          "failure": 0
+        },
+        "reason_code": {
+          "native_hit": 0,
+          "shared_object_available": 1,
+          "shared_object_missing": 0,
+          "shared_object_unavailable": 0,
+          "reuse_policy_not_eligible": 0,
+          "reuse_disabled": 0,
+          "no_safe_shared_source": 0,
+          "budget_not_permitted": 0,
+          "mutable_reference_requires_resolution": 0,
+          "integrity_mismatch": 0,
+          "scope_not_authorized": 0,
+          "unsafe_source": 0,
+          "origin_denied": 0,
+          "origin_unavailable": 0,
+          "auth_failure": 0,
+          "resolution_failed": 0
+        },
+        "eviction_reason": {
+          "storage_quota": 0,
+          "storage_pressure": 0,
+          "ttl_expired": 0,
+          "manual_policy": 0,
+          "tenant_policy": 0
+        }
+      },
+      "metrics": {
+        "origin_metadata_control_bytes": {
+          "measurement_quality": "exact",
+          "total_bytes": 0,
+          "measured_contribution_bytes": 0,
+          "contributing_event_count": 0,
+          "measured_event_count": 0
+        },
+        "origin_artifact_body_bytes": {
+          "measurement_quality": "not_measured",
+          "total_bytes": null,
+          "measured_contribution_bytes": 0,
+          "contributing_event_count": 0,
+          "measured_event_count": 0
+        },
+        "shared_served_bytes": {
+          "measurement_quality": "exact",
+          "total_bytes": 683,
+          "measured_contribution_bytes": 683,
+          "contributing_event_count": 1,
+          "measured_event_count": 1
+        },
+        "native_observed_bytes": {
+          "measurement_quality": "not_measured",
+          "total_bytes": null,
+          "measured_contribution_bytes": 0,
+          "contributing_event_count": 0,
+          "measured_event_count": 0
+        },
+        "physical_retained_delta_bytes": {
+          "measurement_quality": "not_measured",
+          "total_bytes": null,
+          "measured_contribution_bytes": 0,
+          "contributing_event_count": 0,
+          "measured_event_count": 0
+        },
+        "current_measured_physical_bytes": {
+          "measurement_quality": "not_measured",
+          "total_bytes": null,
+          "measured_contribution_bytes": 0,
+          "contributing_event_count": 0,
+          "measured_event_count": 0
+        }
+      },
+      "reconciliation": {
+        "status": "reconciled",
+        "expected_served_bytes": 683,
+        "observed_served_bytes": 683,
+        "delta_bytes": 0,
+        "measurement_quality": "exact"
+      },
+      "event_refs": [
+        "2026-10-05T01:50:44.151Z/j1-wb-shared-1"
+      ],
+      "event_refs_truncated": false
+    },
+    {
+      "operation_id": "j1-n2-corrupt-shared",
+      "tenant_id": null,
+      "sharing_scope": "shared_public",
+      "ecosystem": "oci",
+      "object_kind": "oci_manifest",
+      "identity_fingerprint": "78ed3799e875d1adc54048a9bdb7574388c0ecf0dc2f6cdd201fe43dd0f13cdb",
+      "source_authority_id": "registry-oci-fixture",
+      "locality": {
+        "node_id": "worker-b2",
+        "agent_incarnation_id": null
+      },
+      "event_count": 2,
+      "first_event_timestamp": "2026-10-05T01:50:44.157Z",
+      "last_event_timestamp": "2026-10-05T01:50:44.158Z",
+      "path_event_counts": {
+        "native": 0,
+        "shared": 0,
+        "origin": 1,
+        "bypass": 0,
+        "failure": 1
+      },
+      "verdict_tallies": {
+        "native_hit": 0,
+        "shared_lookup_hit": 0,
+        "shared_lookup_miss": 0,
+        "origin_only": 0,
+        "bypass": 1,
+        "reject": 1,
+        "failure": 0
+      },
+      "reason_tallies": {
+        "verdict": {
+          "native_hit": 0,
+          "shared_lookup_hit": 0,
+          "shared_lookup_miss": 0,
+          "origin_only": 0,
+          "bypass": 1,
+          "reject": 1,
+          "failure": 0
+        },
+        "reason_code": {
+          "native_hit": 0,
+          "shared_object_available": 0,
+          "shared_object_missing": 0,
+          "shared_object_unavailable": 1,
+          "reuse_policy_not_eligible": 0,
+          "reuse_disabled": 0,
+          "no_safe_shared_source": 0,
+          "budget_not_permitted": 0,
+          "mutable_reference_requires_resolution": 0,
+          "integrity_mismatch": 1,
+          "scope_not_authorized": 0,
+          "unsafe_source": 0,
+          "origin_denied": 0,
+          "origin_unavailable": 0,
+          "auth_failure": 0,
+          "resolution_failed": 0
+        },
+        "eviction_reason": {
+          "storage_quota": 0,
+          "storage_pressure": 0,
+          "ttl_expired": 0,
+          "manual_policy": 0,
+          "tenant_policy": 0
+        }
+      },
+      "metrics": {
+        "origin_metadata_control_bytes": {
+          "measurement_quality": "exact",
+          "total_bytes": 587,
+          "measured_contribution_bytes": 587,
+          "contributing_event_count": 1,
+          "measured_event_count": 1
+        },
+        "origin_artifact_body_bytes": {
+          "measurement_quality": "exact",
+          "total_bytes": 683,
+          "measured_contribution_bytes": 683,
+          "contributing_event_count": 1,
+          "measured_event_count": 1
+        },
+        "shared_served_bytes": {
+          "measurement_quality": "exact",
+          "total_bytes": 0,
+          "measured_contribution_bytes": 0,
+          "contributing_event_count": 0,
+          "measured_event_count": 0
+        },
+        "native_observed_bytes": {
+          "measurement_quality": "not_measured",
+          "total_bytes": null,
+          "measured_contribution_bytes": 0,
+          "contributing_event_count": 0,
+          "measured_event_count": 0
+        },
+        "physical_retained_delta_bytes": {
+          "measurement_quality": "not_measured",
+          "total_bytes": null,
+          "measured_contribution_bytes": 0,
+          "contributing_event_count": 0,
+          "measured_event_count": 0
+        },
+        "current_measured_physical_bytes": {
+          "measurement_quality": "not_measured",
+          "total_bytes": null,
+          "measured_contribution_bytes": 0,
+          "contributing_event_count": 0,
+          "measured_event_count": 0
+        }
+      },
+      "reconciliation": {
+        "status": "reconciled",
+        "expected_served_bytes": 683,
+        "observed_served_bytes": 683,
+        "delta_bytes": 0,
+        "measurement_quality": "exact"
+      },
+      "event_refs": [
+        "2026-10-05T01:50:44.157Z/j1-n2-corrupt-shared",
+        "2026-10-05T01:50:44.158Z/j1-n2-corrupt-shared"
+      ],
+      "event_refs_truncated": false
+    }
+  ],
+  "attributions": {
+    "entries": [
+      {
+        "source_authority_id": "registry-oci-fixture",
+        "sharing_scope": "shared_public",
+        "ecosystem": "oci",
+        "locality_node_id": null,
+        "event_count": 1,
+        "origin_artifact_body_bytes": {
+          "measurement_quality": "exact",
+          "total_bytes": null,
+          "measured_contribution_bytes": 0,
+          "contributing_event_count": 1,
+          "measured_event_count": 0
+        },
+        "shared_served_bytes": {
+          "measurement_quality": "exact",
+          "total_bytes": 0,
+          "measured_contribution_bytes": 0,
+          "contributing_event_count": 0,
+          "measured_event_count": 0
+        },
+        "native_observed_bytes": {
+          "measurement_quality": "not_measured",
+          "total_bytes": null,
+          "measured_contribution_bytes": 0,
+          "contributing_event_count": 0,
+          "measured_event_count": 0
+        }
+      },
+      {
+        "source_authority_id": "registry-oci-fixture",
+        "sharing_scope": "shared_public",
+        "ecosystem": "oci",
+        "locality_node_id": "worker-a",
+        "event_count": 1,
+        "origin_artifact_body_bytes": {
+          "measurement_quality": "exact",
+          "total_bytes": 683,
+          "measured_contribution_bytes": 683,
+          "contributing_event_count": 1,
+          "measured_event_count": 1
+        },
+        "shared_served_bytes": {
+          "measurement_quality": "exact",
+          "total_bytes": 0,
+          "measured_contribution_bytes": 0,
+          "contributing_event_count": 0,
+          "measured_event_count": 0
+        },
+        "native_observed_bytes": {
+          "measurement_quality": "not_measured",
+          "total_bytes": null,
+          "measured_contribution_bytes": 0,
+          "contributing_event_count": 0,
+          "measured_event_count": 0
+        }
+      },
+      {
+        "source_authority_id": "registry-oci-fixture",
+        "sharing_scope": "shared_public",
+        "ecosystem": "oci",
+        "locality_node_id": "worker-b",
+        "event_count": 1,
+        "origin_artifact_body_bytes": {
+          "measurement_quality": "not_measured",
+          "total_bytes": null,
+          "measured_contribution_bytes": 0,
+          "contributing_event_count": 0,
+          "measured_event_count": 0
+        },
+        "shared_served_bytes": {
+          "measurement_quality": "exact",
+          "total_bytes": 683,
+          "measured_contribution_bytes": 683,
+          "contributing_event_count": 1,
+          "measured_event_count": 1
+        },
+        "native_observed_bytes": {
+          "measurement_quality": "not_measured",
+          "total_bytes": null,
+          "measured_contribution_bytes": 0,
+          "contributing_event_count": 0,
+          "measured_event_count": 0
+        }
+      },
+      {
+        "source_authority_id": "registry-oci-fixture",
+        "sharing_scope": "shared_public",
+        "ecosystem": "oci",
+        "locality_node_id": "worker-b2",
+        "event_count": 2,
+        "origin_artifact_body_bytes": {
+          "measurement_quality": "exact",
+          "total_bytes": 683,
+          "measured_contribution_bytes": 683,
+          "contributing_event_count": 1,
+          "measured_event_count": 1
+        },
+        "shared_served_bytes": {
+          "measurement_quality": "exact",
+          "total_bytes": 0,
+          "measured_contribution_bytes": 0,
+          "contributing_event_count": 0,
+          "measured_event_count": 0
+        },
+        "native_observed_bytes": {
+          "measurement_quality": "not_measured",
+          "total_bytes": null,
+          "measured_contribution_bytes": 0,
+          "contributing_event_count": 0,
+          "measured_event_count": 0
+        }
+      }
+    ],
+    "entries_truncated": false
+  },
+  "reconciliation": {
+    "status": "reconciled",
+    "expected_served_bytes": 2049,
+    "observed_served_bytes": 2049,
+    "delta_bytes": 0,
+    "measurement_quality": "not_measured",
+    "mismatched_journey_count": 0,
+    "not_computable_journey_count": 0,
+    "findings": [],
+    "findings_truncated": false
+  },
+  "eviction_accounting": {
+    "evicted_bytes_total": null,
+    "evicted_measurement_quality": "not_measured",
+    "evicted_contributing_event_count": 0,
+    "evicted_measured_event_count": 0,
+    "refetched_origin_bytes_total": null,
+    "refetched_measurement_quality": "not_measured",
+    "refetched_contributing_event_count": 0,
+    "refetched_measured_event_count": 0,
+    "net_eviction_savings_bytes": null
+  }
+}

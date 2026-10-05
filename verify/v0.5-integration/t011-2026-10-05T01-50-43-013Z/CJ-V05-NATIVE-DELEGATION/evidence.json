@@ -1,0 +1,346 @@
+{
+  "schema_version": "1",
+  "scenario_id": "CJ-V05-NATIVE-DELEGATION",
+  "scenario_version": "1",
+  "component": "resource-efficiency-native-delegation",
+  "scope": "integration",
+  "verdict": "PASS",
+  "source": {
+    "repository": "kaicreator-mm/runx",
+    "sha": "89b9deb89d298e2efafbc53bba4c45358461bfbe",
+    "tree": "3244e7cf6faa7869893e0a171f5f31ca881c873d",
+    "candidate_sha": null
+  },
+  "profile": {
+    "id": "t011-integration-native-delegation-t011-2026-10-05T01-50-43-013Z",
+    "real_under_test": false,
+    "environment_id": "windows-integration-inmemory:89b9deb89d29:node-24.21.0",
+    "component_identity": "runx composed reuse stack (composeReuseStack) at tree 3244e7cf6faa7869893e0a171f5f31ca881c873d",
+    "blocked_reason": null,
+    "integration_depth": "composed-stack: control-plane composition + in-memory storage backend + :memory: SQLite catalog + injected origin/native fakes; no real network"
+  },
+  "real_under_test": [],
+  "fakes": [
+    {
+      "kind": "in-memory-storage-backend",
+      "id": "packages/storage/src/mem.ts MemBackend"
+    },
+    {
+      "kind": "sqlite-catalog-store",
+      "id": "packages/control-plane/src/store/sqlite.ts :memory:"
+    },
+    {
+      "kind": "origin-fake",
+      "id": "verify/harness/runner/v05-integration-runner.mjs injected originFetch/origin ports"
+    },
+    {
+      "kind": "native-store-probe-fake",
+      "id": "verify/harness/runner/v05-integration-runner.mjs worker-native store model"
+    },
+    {
+      "kind": "fixture",
+      "id": "verify/harness/fixtures/v0.5"
+    }
+  ],
+  "authority": [
+    "docs/implementation/v0.5/L2-ARCHITECTURE-EVIDENCE-v0.5.md §12.3, §17",
+    "runx#179 (T-011) Execution Pack #179-comment-5985509520",
+    "runx#177 (T-009 catalog) scenario CJ-V05-NATIVE-DELEGATION v1"
+  ],
+  "identities": {
+    "run_state": "EXECUTED_INTEGRATION",
+    "depth": "integration",
+    "run_id": "t011-2026-10-05T01-50-43-013Z",
+    "base_sha": "89b9deb89d298e2efafbc53bba4c45358461bfbe",
+    "base_tree": "3244e7cf6faa7869893e0a171f5f31ca881c873d"
+  },
+  "injected_failure": null,
+  "expected": {
+    "l2_reference": "17.5",
+    "oracle_ids": {
+      "positive": [
+        "CJ-V05-NATIVE-DELEGATION-P1",
+        "CJ-V05-NATIVE-DELEGATION-P2",
+        "CJ-V05-NATIVE-DELEGATION-P3"
+      ],
+      "negative": [
+        "CJ-V05-NATIVE-DELEGATION-N1",
+        "CJ-V05-NATIVE-DELEGATION-N2"
+      ]
+    },
+    "required_bindings": [
+      "repo_sha_tree",
+      "tool_versions",
+      "source_endpoints_and_network_policy",
+      "tenant_scope_policy",
+      "cold_clean_worker_preparation",
+      "immutable_identities_requested"
+    ],
+    "required_metrics": [
+      "origin_metadata_control_bytes",
+      "origin_immutable_body_bytes",
+      "shared_served_bytes",
+      "native_local_reuse_observations",
+      "physical_retained_bytes_before_after",
+      "eviction_refetch_bytes",
+      "failure_bypass_reasons"
+    ],
+    "proven_not_proven": {
+      "proven": [
+        "CJ-V05-NATIVE-DELEGATION-P1: Second-run completion record on the same worker identity carries reuse.native_observed with verdict=native_hit and the observed native byte count",
+        "CJ-V05-NATIVE-DELEGATION-P2: No runx-namespace duplicate of the native store appears for the repeat workload: the reuse namespace and the storage-accounting ledger are unchanged by the warm repeat (and the seam exposes no local-store write port by construction)",
+        "CJ-V05-NATIVE-DELEGATION-P3: The shared layer receives NO request for the repeated artifact identity; the native_observed envelope explains the path (native-first delegation)",
+        "CJ-V05-NATIVE-DELEGATION-N1: No shared-path event exists without paired native/bypass evidence in the same operation (zero unaccounted paths)",
+        "CJ-V05-NATIVE-DELEGATION-N2: No duplicate same-worker runx storage caused by Resource Efficiency: exactly one admission (the shared subsystem's own network-side store) and the worker-native store stays outside the runx namespace"
+      ],
+      "not_proven": [
+        "CJ-V05-NATIVE-DELEGATION-P2-realhost: T-012 must bind: real repeat workload on the same worker with a warm native store/cache, real physical_retained_bytes_before_after proving no duplicate same-worker runx storage on disk."
+      ],
+      "environment_identity": "windows-integration-inmemory:89b9deb89d29:node-24.21.0",
+      "environment_vs_defect": "ENVIRONMENT_LIMITATION: unproven elements are real-host properties only (deferred to T-012); no defect-class finding on this journey"
+    }
+  },
+  "actual": {
+    "oracle_results": [
+      {
+        "id": "CJ-V05-NATIVE-DELEGATION-P1",
+        "kind": "positive",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "Second-run completion record on the same worker identity carries reuse.native_observed with verdict=native_hit and the observed native byte count",
+        "expected": null,
+        "actual": {
+          "operation_id": "j4-warm-2",
+          "event": "reuse.native_observed",
+          "verdict": "native_hit",
+          "native_local_bytes_observed": 683,
+          "serve_via": "existing_native"
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-NATIVE-DELEGATION-P2",
+        "kind": "positive",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "No runx-namespace duplicate of the native store appears for the repeat workload: the reuse namespace and the storage-accounting ledger are unchanged by the warm repeat (and the seam exposes no local-store write port by construction)",
+        "expected": null,
+        "actual": {
+          "reuse_keys_before": 1,
+          "reuse_keys_after": 1,
+          "accounting_events_before": 1,
+          "accounting_events_after": 1
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-NATIVE-DELEGATION-P3",
+        "kind": "positive",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "The shared layer receives NO request for the repeated artifact identity; the native_observed envelope explains the path (native-first delegation)",
+        "expected": null,
+        "actual": {
+          "shared_path_events_for_repeat": 0,
+          "path_record": "reuse.native_observed/native_hit"
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-NATIVE-DELEGATION-N1",
+        "kind": "negative",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "No shared-path event exists without paired native/bypass evidence in the same operation (zero unaccounted paths)",
+        "expected": null,
+        "actual": {
+          "unaccounted_shared_events": 0
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-NATIVE-DELEGATION-N2",
+        "kind": "negative",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "No duplicate same-worker runx storage caused by Resource Efficiency: exactly one admission (the shared subsystem's own network-side store) and the worker-native store stays outside the runx namespace",
+        "expected": null,
+        "actual": {
+          "admissions": 1,
+          "reuse_namespace_keys": 1,
+          "native_store_bytes": 683,
+          "reuse_namespace_bytes": 683
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-NATIVE-DELEGATION-P2-realhost",
+        "kind": "positive",
+        "status": "NOT_PROVEN_AT_INTEGRATION",
+        "summary": "Real warm-worker physical byte accounting (real native store on disk, real repeated workload) is not present at integration depth; the probe fake models the warm native store.",
+        "expected": null,
+        "actual": null,
+        "t012_requirement": "T-012 must bind: real repeat workload on the same worker with a warm native store/cache, real physical_retained_bytes_before_after proving no duplicate same-worker runx storage on disk."
+      }
+    ],
+    "metrics_12_3": {
+      "origin_metadata_control_bytes": {
+        "total_bytes": 587,
+        "measured_contribution_bytes": 587,
+        "measurement_quality": "exact",
+        "contributing_event_count": 2
+      },
+      "origin_artifact_body_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 683,
+        "measurement_quality": "exact",
+        "contributing_event_count": 2
+      },
+      "shared_served_bytes": {
+        "total_bytes": 0,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "exact",
+        "contributing_event_count": 0
+      },
+      "native_observed_bytes": {
+        "total_bytes": 683,
+        "measured_contribution_bytes": 683,
+        "measurement_quality": "exact",
+        "contributing_event_count": 1
+      },
+      "physical_retained_delta_bytes": {
+        "total_bytes": 683,
+        "measured_contribution_bytes": 683,
+        "measurement_quality": "exact",
+        "contributing_event_count": 1
+      },
+      "current_measured_physical_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "eviction_accounting": {
+        "evicted_bytes_total": null,
+        "evicted_measurement_quality": "not_measured",
+        "evicted_contributing_event_count": 0,
+        "evicted_measured_event_count": 0,
+        "refetched_origin_bytes_total": null,
+        "refetched_measurement_quality": "not_measured",
+        "refetched_contributing_event_count": 0,
+        "refetched_measured_event_count": 0,
+        "net_eviction_savings_bytes": null
+      },
+      "failure_bypass_reasons": {
+        "verdict_tallies": {
+          "native_hit": 1,
+          "shared_lookup_hit": 0,
+          "shared_lookup_miss": 1,
+          "origin_only": 1,
+          "bypass": 0,
+          "reject": 0,
+          "failure": 0
+        },
+        "reason_code_tallies": {
+          "native_hit": 1,
+          "shared_object_available": 0,
+          "shared_object_missing": 1,
+          "shared_object_unavailable": 0,
+          "reuse_policy_not_eligible": 0,
+          "reuse_disabled": 0,
+          "no_safe_shared_source": 1,
+          "budget_not_permitted": 0,
+          "mutable_reference_requires_resolution": 0,
+          "integrity_mismatch": 0,
+          "scope_not_authorized": 0,
+          "unsafe_source": 0,
+          "origin_denied": 0,
+          "origin_unavailable": 0,
+          "auth_failure": 0,
+          "resolution_failed": 0
+        },
+        "eviction_reason_tallies": {
+          "storage_quota": 0,
+          "storage_pressure": 0,
+          "ttl_expired": 0,
+          "manual_policy": 0,
+          "tenant_policy": 0
+        }
+      },
+      "reconciliation": {
+        "status": "reconciled",
+        "expected_served_bytes": 1366,
+        "observed_served_bytes": 1366,
+        "delta_bytes": 0,
+        "measurement_quality": "not_measured",
+        "mismatched_journey_count": 0,
+        "not_computable_journey_count": 0,
+        "findings": [],
+        "findings_truncated": false
+      },
+      "accepted_event_count": 3,
+      "provenance": {
+        "first_event_timestamp": "2026-10-05T01:50:44Z",
+        "last_event_timestamp": "2026-10-05T01:50:44.223Z",
+        "operation_count": 2,
+        "event_refs": [
+          "2026-10-05T01:50:44Z/j4-cold-1",
+          "2026-10-05T01:50:44.221Z/j4-cold-1",
+          "2026-10-05T01:50:44.223Z/j4-warm-2"
+        ],
+        "event_refs_truncated": false
+      }
+    },
+    "environment_facts": {
+      "native_store_bytes": 683,
+      "reuse_namespace_bytes": 683
+    }
+  },
+  "observations": [
+    {
+      "name": "accepted_event_count",
+      "value": 3,
+      "at": "2026-10-05T01:50:44.225Z"
+    },
+    {
+      "name": "reconciliation_status",
+      "value": "reconciled",
+      "at": "2026-10-05T01:50:44.225Z"
+    },
+    {
+      "name": "verdict",
+      "value": "PASS",
+      "at": "2026-10-05T01:50:44.225Z"
+    }
+  ],
+  "actions": [
+    {
+      "name": "composeReuseStack",
+      "count": 1,
+      "result": "composed"
+    },
+    {
+      "name": "envelopes collected through the composed sink",
+      "count": 3,
+      "result": null
+    },
+    {
+      "name": "frozen-envelope structural validation",
+      "count": 1,
+      "result": "PASS"
+    }
+  ],
+  "timestamps": {
+    "started_at": "2026-10-05T01:50:44.217Z",
+    "finished_at": "2026-10-05T01:50:44.225Z"
+  },
+  "artifact_refs": [
+    "verify/harness/fixtures/v0.5/events/npm-native-observed.json",
+    "verify/harness/fixtures/v0.5/events/npm-cold-shared-serve.json",
+    "verify/harness/fixtures/v0.5/npm/npm-tarball-body.txt"
+  ],
+  "limitations": [
+    "Integration depth only: the composed stack runs on an in-memory backend, an isolated :memory: catalog and injected origin/native fakes; no real network, real registry, real package manager or real worker filesystem participated.",
+    "The v0.5 catalog scope floor (e3) is NOT claimed by this document: real-host execution remains the T-012 concern; every real-host-only oracle element is recorded NOT_PROVEN_AT_INTEGRATION with its exact T-012 binding requirement.",
+    "Event fixtures under verify/harness/fixtures/v0.5/events/ are reference samples; payload fixtures (oci/npm/pypi/tenancy bodies and identities) were bound as the actual artifact bytes served by the origin fakes."
+  ],
+  "sanitization": {
+    "status": "PASS",
+    "notes": "no credentials, signed URLs or private keys; tenant fixture credentials used in-transit are synthetic fixture values recorded nowhere in this document"
+  }
+}
