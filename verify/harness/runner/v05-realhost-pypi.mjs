@@ -86,7 +86,7 @@ export async function journeyPypiCold({ workRoot, env }) {
     const p2Ok = sharedWheelHashMatch && sharedServes.length >= 1;
     if (p2Ok) {
       log.proven("T012-CJ-PYPI-COLD-P2", "positive",
-        "The retained shared wheel body's sha256 string-equals the REAL Simple-index anchor hash for the selected file; pip's own install-time hash verification passed on both workers",
+        "The retained shared wheel body's sha256 string-equals the REAL Simple-index anchor hash for the selected file (runner-side body-hash equality against the authoritative index digest; both pip installs succeeded on the bytes the relay served)",
         { real_index_sha256: realWheelHash, shared_body_sha256_matches: sharedWheelHashMatch, shared_bytes: sharedWheelBytes, shared_serve_events: sharedServes.length });
     } else {
       log.fail("T012-CJ-PYPI-COLD-P2", "positive", "shared body hash == real index hash + shared serve happened", JSON.stringify({ realWheelHash, sharedWheelHashMatch, sharedKeys, sharedServes: sharedServes.length }));
@@ -172,7 +172,7 @@ export async function journeyPypiCold({ workRoot, env }) {
         action: corruptRead.action?.kind ?? null,
         never_served_corrupt_bytes: corruptRead.action?.kind !== "serve_body" || !bytesEq(corruptRead.action?.body ?? new Uint8Array(), Buffer.alloc(originalDisk.length, 0x65)),
         events: corruptEvents.map((e) => `${e.event}/${e.verdict}/${e.reason_code ?? ""}`),
-        note: "Observed real shared-read behavior under on-disk corruption: the mismatching body is not served (lookup degrades to a miss; the origin rescue path re-verifies). Recorded as an environment fact, not an oracle assertion: the pypi relay's shared-read path reports the corruption as shared_object_missing rather than an integrity_reject envelope (telemetry-visibility nuance vs the OCI seam's shared-read path, which does emit reuse.integrity_reject — see the OCI journey's N2).",
+        note: "Observed real shared-read behavior under on-disk corruption: the mismatching body is NEVER served (machine-checked: no serve action carried the corrupt bytes; the lookup degrades to a truthful miss). The subsequent origin re-fetch was attempted against the relay-form URL, which lacks the pythonhosted hash-path prefix, and the real origin answered 404 -> the operation records a truthful failure/origin_unavailable; no wrong bytes were ever served or admitted. Recorded as an environment fact, not an oracle assertion: the pypi relay's shared-read path reports the corruption as shared_object_missing rather than an integrity_reject envelope (telemetry-visibility nuance vs the OCI seam's shared-read path, which does emit reuse.integrity_reject — see the OCI journey's N2).",
       };
     }
 

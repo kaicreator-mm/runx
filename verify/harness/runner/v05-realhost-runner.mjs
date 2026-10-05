@@ -124,7 +124,7 @@ function buildRealhostEvidenceDoc({ scenario, journey, identity, env, runId, env
     artifact_refs: scenario.fixtures,
     limitations: [
       "Real-host depth on this host: see actual.environment_facts for the exact toolchain/origin/worker identities bound by this run.",
-      "The private-authority topology (CJ-V05-PRIVATE-ISOLATION and the NPM-COLD private leg) uses a locally deployed REAL registry (verdaccio, docker) with real credentials and real ACL denials; it is not a production multi-tenant authority.",
+      "The private-authority topology (CJ-V05-PRIVATE-ISOLATION and the NPM-COLD private leg) uses a RUNNER-HOSTED real HTTP registry (node:http) implementing the npm registry protocol with SYNTHETIC credential auth (real Basic-auth verification, real per-tenant scope ACL, real 401/403 responses on the wire); it is a local deployment of a real registry protocol endpoint — not an off-the-shelf registry server and not a production multi-tenant authority.",
       "BuildKit-specific shared-cache consumption is not exercised anywhere in this run (real container-runtime materialization via docker pull/docker load is); recorded NOT_PROVEN_AT_REALHOST with its exact missing tuple on the OCI journey.",
       ...(journey.verdict === "BLOCKED" ? [`BLOCKED: ${String(journey.extra?.blocked_reason ?? "environment inability (see environment matrix)")}`] : []),
       ...(journey.verdict === "FAIL" ? ["Journey verdict FAIL: see actual.oracle_results entries with status DIVERGENT/FAIL and the run-level findings list — expected-vs-actual recorded verbatim; this runner never repairs source or reinterprets oracles."] : []),
@@ -181,20 +181,20 @@ async function main() {
 
   // Shared local real private registry for the private legs (runner-owned
   // node:http npm-protocol registry with real Basic auth + ACL; no docker needed).
-  let verdaccio = null;
+  let privateRegistry = null;
   try {
-    verdaccio = await ensureLocalPrivateRegistry();
+    privateRegistry = await ensureLocalPrivateRegistry();
   } catch (e) {
     console.error(`runner: local private registry unavailable (${String(e?.message ?? e).slice(0, 200)}); private legs will record the exact missing tuple`);
-    verdaccio = null;
+    privateRegistry = null;
   }
 
   const journeyDefs = [
     { id: "CJ-V05-OCI-REPLACEMENT", fn: journeyOciReplacement, realUnderTest: [...REAL_UNDER_TEST_BASE, { kind: "container-runtime", id: "two fresh docker:27-dind daemons (dockerd 27.5.1, overlay2) as real workers" }, { kind: "oci-origin", id: "auth.docker.io + registry-1.docker.io real registry API" }] },
-    { id: "CJ-V05-NPM-COLD", fn: journeyNpmCold, realUnderTest: [...REAL_UNDER_TEST_BASE, { kind: "npm-client", id: "real npm CLI (version in environment_facts)" }, { kind: "http-relay", id: "node:http relay on 127.0.0.1 backed by the composed npm adapter" }, { kind: "private-registry", id: "local real verdaccio registry (401/403 leg)" }] },
+    { id: "CJ-V05-NPM-COLD", fn: journeyNpmCold, realUnderTest: [...REAL_UNDER_TEST_BASE, { kind: "npm-client", id: "real npm CLI (version in environment_facts)" }, { kind: "http-relay", id: "node:http relay on 127.0.0.1 backed by the composed npm adapter" }, { kind: "private-registry", id: "runner-hosted real HTTP registry (node:http) with synthetic credential auth (401/403 leg)" }] },
     { id: "CJ-V05-PYPI-COLD", fn: journeyPypiCold, realUnderTest: [...REAL_UNDER_TEST_BASE, { kind: "pip-client", id: "real pip (version in environment_facts)" }, { kind: "pypi-origin", id: "real pypi.org Simple index + files.pythonhosted.org" }, { kind: "http-relay", id: "node:http pypi gateway on 127.0.0.1 backed by the composed pypi adapter" }], fakes: [{ kind: "negative-injection-origin", id: "one-shot N2 port serving REAL pypi sdist bytes for the pinned wheel URL (real mismatching body; injects only WHICH real artifact the origin returns)" }] },
     { id: "CJ-V05-NATIVE-DELEGATION", fn: journeyNativeDelegation, realUnderTest: [...REAL_UNDER_TEST_BASE, { kind: "container-runtime", id: "one docker:27-dind daemon with a warm real native image store" }, { kind: "npm-client", id: "real npm CLI with a warm real npm cache as the worker-native store" }] },
-    { id: "CJ-V05-PRIVATE-ISOLATION", fn: journeyPrivateIsolation, realUnderTest: [...REAL_UNDER_TEST_BASE, { kind: "private-registry", id: "local real verdaccio registry (docker) with htpasswd auth + per-scope ACL" }, { kind: "npm-client", id: "real npm publish/install against the private authority" }] },
+    { id: "CJ-V05-PRIVATE-ISOLATION", fn: journeyPrivateIsolation, realUnderTest: [...REAL_UNDER_TEST_BASE, { kind: "private-registry", id: "runner-hosted real HTTP registry (node:http) implementing the npm registry protocol: real Basic-auth verification + per-tenant scope ACL with real 401/403 responses (synthetic credentials)" }, { kind: "npm-client", id: "real npm publish/install against the private authority" }] },
     { id: "CJ-V05-SHARED-UNAVAILABLE", fn: journeySharedUnavailable, realUnderTest: [...REAL_UNDER_TEST_BASE, { kind: "outage-injection", id: "real filesystem-level unavailability of the deployed shared object-store root (rename)" }] },
     { id: "CJ-V05-NO-SAFE-SOURCE", fn: journeyNoSafeSource, realUnderTest: [...REAL_UNDER_TEST_BASE, { kind: "outage-injection", id: "real filesystem-level shared outage" }, { kind: "origin-denial", id: "real registry.npmjs.org 404 for a nonexistent tarball" }] },
     { id: "CJ-V05-PRESSURE", fn: journeyPressure, realUnderTest: [...REAL_UNDER_TEST_BASE, { kind: "oci-origin", id: "real registry-1.docker.io blobs (alpine manifest/config/layer)" }], fakes: [{ kind: "native-store-probe", id: "runner-owned probe-miss stub (this journey does not bind a real worker daemon)" }] },
@@ -228,7 +228,7 @@ async function main() {
     }
     let journey;
     try {
-      journey = await def.fn({ workRoot, env, verdaccio });
+      journey = await def.fn({ workRoot, env, verdaccio: privateRegistry });
       journey.realUnderTest = def.realUnderTest;
       journey.fakes = def.fakes ?? [];
     } catch (error) {
@@ -318,7 +318,7 @@ async function main() {
     catalog: { path: "verify/harness/scenarios/v0.5-catalog.json", scenarios: catalog.scenarios.length },
     frozen_schema: "verify/harness/evidence.schema.json (imported read-only; never modified)",
     runner: "verify/harness/runner/v05-realhost-runner.mjs",
-    shared_private_registry: verdaccio ? { software: verdaccio.software, url: verdaccio.url } : null,
+    shared_private_registry: privateRegistry ? { software: privateRegistry.software, url: privateRegistry.url } : null,
     generated_at: nowIso(),
   }, null, 2)}\n`);
   write("environment-matrix.json", `${JSON.stringify({ assessed_at: env.probed_at, environment_id: env.environment_id, journeys: matrixRows }, null, 2)}\n`);
@@ -344,7 +344,7 @@ async function main() {
   write("evidence-validation.json", `${JSON.stringify(evidenceValidations, null, 2)}\n`);
 
   // Cleanup shared services this run owns.
-  try { await verdaccio?.stop(); } catch {}
+  try { await privateRegistry?.stop(); } catch {}
   try { rmSync(join(RUN_ROOT, `${runId}-work`), { recursive: true, force: true }); } catch {}
 
   const blocked = results.filter((r) => r.verdict === "BLOCKED").map((r) => r.scenario_id);

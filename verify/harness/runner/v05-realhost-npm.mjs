@@ -10,7 +10,7 @@
  * written by npm itself against the real registry). Negatives: real on-disk
  * corruption of the retained shared tarball (SRI mismatch reject + recovery),
  * and a real private-origin 401 leg against the locally deployed real private
- * registry (verdaccio) when available.
+ * runner-hosted real HTTP registry (node:http, synthetic credentials) when available.
  */
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -100,7 +100,7 @@ export async function journeyNpmCold({ workRoot, env, verdaccio }) {
     if (p2Ok) {
       log.proven("T012-CJ-NPM-COLD-P2", "positive",
         "The retained shared tarball's sha512 string-equals the REAL package-lock integrity npm itself recorded from the real registry; the admission envelope exists; exactly ONE public reuse key",
-        { lock_integrity_sha512_prefix: lockSha512Hex.slice(0, 24) + "...", shared_body_sha512_matches_lock: sharedBodyDigestMatch, shared_public_keys: sharedKeys.length, admission_present: admission != null });
+        { lock_integrity_sha512: lockSha512Hex, shared_body_sha512_matches_lock: sharedBodyDigestMatch, shared_public_keys: sharedKeys.length, admission_present: admission != null });
     } else {
       log.fail("T012-CJ-NPM-COLD-P2", "positive", "shared body digest == lock integrity, one key, admission present", JSON.stringify({ sharedKeys, admission: admission != null, sharedBodyDigestMatch }));
     }
@@ -109,11 +109,15 @@ export async function journeyNpmCold({ workRoot, env, verdaccio }) {
     const aOps = events.filter((e) => e.event === "reuse.origin_fetch");
     const bSharedServes = events.filter((e) => e.event === "reuse.shared_serve");
     const originTarballFetches = origin.tally.bodyBytes;
-    const p3Ok = bSharedServes.length >= 1 && originTarballFetches > 0 && originTarballFetches < 8192 && tarballRequestsForB >= 1;
+    // Equality against the MEASURED single-body size: worker A's one origin
+    // tarball transfer. Total origin tarball bytes must string-equal exactly
+    // ONE transfer (a second transfer for worker B would double the total).
+    const workerAOriginBodyBytes = events.filter((e) => e.event === "reuse.origin_fetch" && (e.artifact_body_bytes ?? 0) > 0).reduce((s, e) => s + (e.artifact_body_bytes ?? 0), 0);
+    const p3Ok = bSharedServes.length >= 1 && workerAOriginBodyBytes > 0 && originTarballFetches === workerAOriginBodyBytes && tarballRequestsForB >= 1;
     if (p3Ok) {
       log.proven("T012-CJ-NPM-COLD-P3", "positive",
-        "The real public origin transferred exactly ONE tarball body across BOTH installs (worker B's tarball served from shared; zero additional origin body bytes), while both workers materialized real node_modules",
-        { origin_tally: origin.tally, shared_serve_events: bSharedServes.map((e) => ({ op: e.operation_id, bytes: e.shared_bytes_served })), physical_shared_bytes: { before: sharedBytesBefore, after: sharedBytesAfter } });
+        "The real public origin transferred exactly ONE tarball body across BOTH installs: total origin tarball bytes string-equal the single measured worker-A transfer (a second transfer for worker B would double it); worker B's tarball served from shared; both workers materialized real node_modules",
+        { origin_tally: origin.tally, measured_single_body_bytes: workerAOriginBodyBytes, total_origin_tarball_body_bytes: originTarballFetches, shared_serve_events: bSharedServes.map((e) => ({ op: e.operation_id, bytes: e.shared_bytes_served })), physical_shared_bytes: { before: sharedBytesBefore, after: sharedBytesAfter } });
     } else {
       log.fail("T012-CJ-NPM-COLD-P3", "positive", "one origin body transfer + >=1 shared serve", JSON.stringify({ originTally: origin.tally, bSharedServes: bSharedServes.length, tarballRequestsForB }));
     }
@@ -197,7 +201,7 @@ export async function journeyNpmCold({ workRoot, env, verdaccio }) {
       const noPublicFallback = !(privateResult.events ?? []).some((e) => e.event === "reuse.shared_serve" || (e.event === "reuse.origin_fetch" && (e.artifact_body_bytes ?? 0) > 0 && e.operation_id !== "rh-npm-n2-private-401"));
       if (privateResult.outcome === "refused" && authReject != null && privateOrigin.tally.calls === 1 && noPublicFallback) {
         log.proven("T012-CJ-NPM-COLD-N2", "negative",
-          "A REAL private registry 401 (unauthenticated GET against the locally deployed verdaccio) is a truthful auth_failure with exactly one upstream attempt and zero public-mirror fallback serves",
+          "A REAL private registry 401 (unauthenticated GET against the runner-hosted real HTTP private registry) is a truthful auth_failure with exactly one upstream attempt and zero public-mirror fallback serves",
           { outcome: privateResult.outcome, reason_code: authReject.reason_code, private_origin_calls: privateOrigin.tally.calls, private_registry: verdaccio.url });
       } else {
         log.fail("T012-CJ-NPM-COLD-N2", "negative", "refused + auth_failure + single private call + no fallback", JSON.stringify({ outcome: privateResult.outcome, events: (privateResult.events ?? []).map((e) => `${e.event}/${e.reason_code ?? ""}`), calls: privateOrigin.tally.calls }));
@@ -206,7 +210,7 @@ export async function journeyNpmCold({ workRoot, env, verdaccio }) {
     } else {
       log.notProven("T012-CJ-NPM-COLD-N2", "negative",
         "The private-401 leg needs a deployed private registry authority; no local real private registry was available in this environment.",
-        "missing: (local real private npm registry, e.g. verdaccio container with auth) — recorded from environment matrix");
+        "missing: (deployed private npm registry authority with real credential auth) — recorded from environment matrix");
     }
 
     const aggregate = stack.telemetry.aggregate();
@@ -217,11 +221,11 @@ export async function journeyNpmCold({ workRoot, env, verdaccio }) {
       metrics: metricTotals(aggregate), aggregate, events, accounting: [],
       environmentFacts: {
         npm_client: npmVersion,
-        lock_integrity_binding: { resolved: evidence.resolved_tarball_url, sha512_prefix: evidence.integrity.value.slice(0, 24) + "..." },
+        lock_integrity_binding: { resolved: evidence.resolved_tarball_url, sha512: evidence.integrity.value },
         workers: { a: { cold: workerA.coldProof, prefix_bytes: workerA.after.prefix, cache_bytes: workerA.after.cache }, b: { cold: workerB.coldProof, prefix_bytes: workerB.after.prefix, cache_bytes: workerB.after.cache } },
         origin_tally: origin.tally,
         shared_store_bytes: { before: sharedBytesBefore, after: sharedBytesAfter },
-        network_policy: "allowlist {registry.npmjs.org} at the origin port; private leg allowlist {verdaccio host} for the private authority",
+        network_policy: "allowlist {registry.npmjs.org} at the origin port; private leg allowlist {private registry host} for the private authority",
         private_registry: verdaccio?.url ?? null,
       },
     };
