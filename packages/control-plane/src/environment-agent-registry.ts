@@ -23,6 +23,7 @@ import type {
 import {
   ENV003_NETWORK_ENFORCER,
   ENV003_OCI_RUNTIME,
+  EnvironmentAgentCommandSchema,
   EnvironmentAgentPollRequestSchema,
   EnvironmentAgentResultSchema,
   EnvironmentGateIntentSchema,
@@ -43,6 +44,8 @@ import { EnvironmentServiceError } from "./environments.ts";
 import type { EnvironmentService } from "./environments.ts";
 import { CheckpointSaveCaptureCommandSchema, CheckpointSaveCaptureOrderSchema } from "./checkpoint-save.ts";
 import type { CheckpointSaveCaptureCommand, CheckpointSaveCaptureOrder } from "./checkpoint-save.ts";
+import { CheckpointRestoreInstallCommandSchema, CheckpointRestoreInstallOrderSchema, ResumePrepareOrderSchema } from "./resume-orchestration.ts";
+import type { CheckpointRestoreInstallCommand, CheckpointRestoreInstallOrder, ResumePrepareOrder } from "./resume-orchestration.ts";
 import { gateSeqForJob } from "./config.ts";
 import type { GateConfig } from "./config.ts";
 import type { AllocationRecord, EnvironmentFence, Store } from "./store/sqlite.ts";
@@ -134,6 +137,21 @@ function environmentMatchesFence(environment: Environment, fence: EnvironmentFen
     (environment.current_owner_id ?? null) === fence.ownerId;
 }
 
+/**
+ * RES002 (Q3-A): the RESUMING authority has NO current owner (the previous
+ * owner ended at RELEASE; the new owner attaches only at the READY commit).
+ * The resume seams therefore fence on (env, post-claim generation,
+ * state_version, active op) + a NULL current owner; the fence's new-owner
+ * identity is verified separately against the durable allocation owner.
+ */
+function resumeEnvironmentMatchesFence(environment: Environment, fence: EnvironmentFence): boolean {
+  return environment.env_id === fence.envId &&
+    environment.generation === fence.generation &&
+    environment.state_version === fence.stateVersion &&
+    environment.active_operation_id === fence.opId &&
+    environment.current_owner_id == null;
+}
+
 function commandId(kind: PendingIntent["kind"], fence: EnvironmentFence, incarnation: string, executionId: string): string {
   return `envcmd-${sha256Hex(stableStringify({
     kind,
@@ -179,6 +197,19 @@ export class EnvironmentAgentRegistry {
     { order: CheckpointSaveCaptureOrder; allocation: AllocationRef; command: CheckpointSaveCaptureCommand }
   >();
   private releaseCaptureHandler: ((command: CheckpointSaveCaptureCommand) => Promise<unknown>) | null = null;
+  // RES002 (Q3-A): additive resume-scoped seams — one minted prepare command
+  // and one minted checkpoint_restore_install command per RESUME op, handlers
+  // registered per agent incarnation (multi-worker dispatch routing).
+  private readonly resumePrepareCommands = new Map<
+    string,
+    { order: ResumePrepareOrder; allocation: AllocationRef; command: EnvironmentAgentCommand }
+  >();
+  private readonly resumePrepareHandlers = new Map<string, (command: EnvironmentAgentCommand) => Promise<unknown>>();
+  private readonly restoreInstallCommands = new Map<
+    string,
+    { order: CheckpointRestoreInstallOrder; allocation: AllocationRef; command: CheckpointRestoreInstallCommand }
+  >();
+  private readonly restoreInstallHandlers = new Map<string, (command: CheckpointRestoreInstallCommand) => Promise<unknown>>();
 
   constructor(deps: EnvironmentAgentRegistryDeps) {
     this.store = deps.store;
@@ -606,6 +637,263 @@ export class EnvironmentAgentRegistry {
       throw new EnvironmentServiceError("unavailable", "no release checkpoint capture handler is registered");
     }
     return this.releaseCaptureHandler(command);
+  }
+
+  //
+  // RES002 resume seams (Q3-A, additive; zero deleted lines). The resume
+  // prepare dispatch reuses the UNCHANGED ENV003 prepare command shape and
+  // semantics (capability negotiation, RT003 revision projection, gate
+  // intent); the restore-install dispatch carries the PINNED checkpoint
+  // descriptor and the typed restore request only — never a workspace root
+  // path or a raw caller storage key. Both seams admit ONLY the RESUMING +
+  // active-RESUME authority (assertQueueAuthority's prepare is
+  // CREATE+CREATING-guarded and stays untouched), mint exactly one command
+  // per op with the immutable-input dedupe, and deliver through handlers
+  // registered per agent incarnation (multi-worker; dispatch routes by the
+  // command's incarnation and refuses unmatched identities).
+
+  /** One-time-per-incarnation registration of the node-side resume prepare handler. */
+  registerResumePrepareHandler(
+    identity: { agent_incarnation_id: string },
+    handler: (command: EnvironmentAgentCommand) => Promise<unknown>,
+  ): void {
+    if (identity.agent_incarnation_id.trim() === "") {
+      throw new EnvironmentServiceError("validation", "resume prepare handler identity requires an agent incarnation");
+    }
+    if (this.resumePrepareHandlers.has(identity.agent_incarnation_id)) {
+      throw new EnvironmentServiceError("conflict", "resume prepare handler is already registered for this incarnation");
+    }
+    this.resumePrepareHandlers.set(identity.agent_incarnation_id, handler);
+  }
+
+  /**
+   * Validate resume currentness (RESUMING authority, active RESUME op, new-
+   * generation allocation fence) and mint the single typed prepare command
+   * for the fresh generation-(N+1) owner with create-owner input shape.
+   */
+  queueResumePrepare(input: {
+    fence: EnvironmentFence;
+    allocation: AllocationRef;
+    order: ResumePrepareOrder;
+  }): EnvironmentAgentCommand {
+    const order = ResumePrepareOrderSchema.parse(input.order);
+    const environment = this.store.getEnvironment(input.fence.envId);
+    if (environment == null) throw new EnvironmentServiceError("not_found", "environment is not visible");
+    if (!resumeEnvironmentMatchesFence(environment, input.fence)) {
+      throw new EnvironmentServiceError("conflict", "Environment fence is not current");
+    }
+    if (environment.state !== "RESUMING") {
+      throw new EnvironmentServiceError("conflict", "resume prepare requires the RESUMING Resume authority");
+    }
+    if (environment.tenant !== order.tenant || environment.env_id !== order.env_id || input.fence.opId !== order.op_id) {
+      throw new EnvironmentServiceError("conflict", "resume prepare order identities differ from current authority");
+    }
+    if (input.fence.ownerId == null || input.fence.ownerId !== order.owner_id || order.generation !== input.fence.generation) {
+      throw new EnvironmentServiceError("conflict", "resume prepare order owner/generation is not current");
+    }
+    const operation = this.store.getEnvironmentOperation(input.fence.opId);
+    if (operation == null || operation.env_id !== input.fence.envId ||
+        operation.kind !== "RESUME" || operation.expected_generation !== input.fence.generation ||
+        (operation.phase !== "ADMITTED" && operation.phase !== "RUNNING")) {
+      throw new EnvironmentServiceError("conflict", "Resume operation is not the current active RESUME authority");
+    }
+    const durable = currentAllocation(this.store, input.fence.envId, input.fence.generation);
+    const durableRef = durable == null ? null : allocationRefFromRecord(durable);
+    if (durable == null || durableRef == null || !allocationRefEquals(durableRef, input.allocation) ||
+        !allocationRefEquals(durableRef, order.allocation)) {
+      throw new EnvironmentServiceError("conflict", "resume prepare allocation does not match the current durable allocation");
+    }
+    if (durable.owner_id !== order.owner_id) {
+      throw new EnvironmentServiceError("conflict", "resume prepare owner does not match the durable allocation owner");
+    }
+    const intentId = `resume-prepare:${input.fence.opId}`;
+    const prior = this.resumePrepareCommands.get(intentId);
+    if (prior != null) {
+      if (stableStringify(prior.order) !== stableStringify(order) || !allocationRefEquals(prior.allocation, input.allocation)) {
+        throw new EnvironmentServiceError("conflict", "resume prepare intent is already bound to different immutable input");
+      }
+      return prior.command;
+    }
+    // The ENV003 dispatch semantics are unchanged: same capability
+    // negotiation, same RT003 exact-revision projection, same gate intent.
+    const required = this.requiredCapability(environment);
+    const projection = this.revisionProjection(environment);
+    const gate = this.requireGate();
+    const executionId = prepareExecutionId(input.fence, order.owner_id);
+    // Server-owned node coordinate: the durable allocation's node identity
+    // (fixed-pool node or lease coordinate). The node handler echoes it into
+    // the prepare facts; WIR001 owns richer composition.
+    const nodeId = durable.resource_kind === "fixed_pool"
+      ? durable.node_id
+      : durable.lease_id;
+    if (nodeId == null || nodeId === "") {
+      throw new EnvironmentServiceError("conflict", "resume prepare has no durable node identity");
+    }
+    const command = EnvironmentAgentCommandSchema.parse({
+      command_kind: "prepare",
+      command_id: `envcmd-resprep-${sha256Hex(stableStringify({
+        op_id: input.fence.opId,
+        env_id: input.fence.envId,
+        generation: input.fence.generation,
+        owner_id: order.owner_id,
+      })).slice(0, 40)}`,
+      env_id: input.fence.envId,
+      generation: input.fence.generation,
+      owner_id: order.owner_id,
+      agent_incarnation_id: order.agent_incarnation_id,
+      op_id: input.fence.opId,
+      execution_id: executionId,
+      allocation: durableRef,
+      required_capability: required,
+      revision: projection,
+      network: environment.network,
+      gate: this.gateIntent(environment.env_id, executionId),
+      node_id: nodeId,
+      enforcer_id: gate.enforcerId,
+    });
+    this.resumePrepareCommands.set(intentId, { order, allocation: input.allocation, command });
+    return command;
+  }
+
+  /**
+   * Deliver the minted resume-prepare command through the handler registered
+   * for the command's agent incarnation. Unknown or tampered command
+   * identities are refused before any dispatch; an unmatched incarnation is
+   * refused (never rerouted).
+   */
+  async dispatchResumePrepare(raw: unknown): Promise<unknown> {
+    const command = EnvironmentAgentCommandSchema.parse(raw);
+    if (command.command_kind !== "prepare") {
+      throw new EnvironmentServiceError("conflict", "resume prepare dispatch requires a prepare command");
+    }
+    const intent = [...this.resumePrepareCommands.values()].find((candidate) => candidate.command.command_id === command.command_id);
+    if (intent == null || stableStringify(intent.command) !== stableStringify(command)) {
+      throw new EnvironmentServiceError("conflict", "resume prepare command was not minted by this registry");
+    }
+    const handler = this.resumePrepareHandlers.get(command.agent_incarnation_id);
+    if (handler == null) {
+      throw new EnvironmentServiceError("unavailable", "no resume prepare handler is registered for the command incarnation");
+    }
+    return handler(command);
+  }
+
+  /** One-time-per-incarnation registration of the node-side restore-install handler. */
+  registerCheckpointRestoreInstallHandler(
+    identity: { agent_incarnation_id: string },
+    handler: (command: CheckpointRestoreInstallCommand) => Promise<unknown>,
+  ): void {
+    if (identity.agent_incarnation_id.trim() === "") {
+      throw new EnvironmentServiceError("validation", "restore install handler identity requires an agent incarnation");
+    }
+    if (this.restoreInstallHandlers.has(identity.agent_incarnation_id)) {
+      throw new EnvironmentServiceError("conflict", "restore install handler is already registered for this incarnation");
+    }
+    this.restoreInstallHandlers.set(identity.agent_incarnation_id, handler);
+  }
+
+  /**
+   * Validate resume currentness (RESUMING authority, active RESUME op,
+   * new-generation allocation fence) and the PINNED CURRENCY (the order's
+   * descriptor must be the environment's current checkpoint reference and the
+   * op's pin — a restore order whose checkpoint_id differs is rejected before
+   * dispatch; no historical/rollback restore), then mint the single typed
+   * restore-install command.
+   */
+  queueCheckpointRestoreInstall(input: {
+    fence: EnvironmentFence;
+    allocation: AllocationRef;
+    order: CheckpointRestoreInstallOrder;
+  }): CheckpointRestoreInstallCommand {
+    const order = CheckpointRestoreInstallOrderSchema.parse(input.order);
+    const environment = this.store.getEnvironment(input.fence.envId);
+    if (environment == null) throw new EnvironmentServiceError("not_found", "environment is not visible");
+    if (!resumeEnvironmentMatchesFence(environment, input.fence)) {
+      throw new EnvironmentServiceError("conflict", "Environment fence is not current");
+    }
+    if (environment.state !== "RESUMING") {
+      throw new EnvironmentServiceError("conflict", "restore install requires the RESUMING Resume authority");
+    }
+    if (environment.tenant !== order.tenant || environment.env_id !== order.env_id || input.fence.opId !== order.op_id) {
+      throw new EnvironmentServiceError("conflict", "restore install order identities differ from current authority");
+    }
+    if (input.fence.ownerId == null || input.fence.ownerId !== order.owner_id || order.generation !== input.fence.generation) {
+      throw new EnvironmentServiceError("conflict", "restore install order owner/generation is not current");
+    }
+    const operation = this.store.getEnvironmentOperation(input.fence.opId);
+    if (operation == null || operation.env_id !== input.fence.envId ||
+        operation.kind !== "RESUME" || operation.expected_generation !== input.fence.generation ||
+        (operation.phase !== "ADMITTED" && operation.phase !== "RUNNING")) {
+      throw new EnvironmentServiceError("conflict", "Resume operation is not the current active RESUME authority");
+    }
+    // Pinned currency: current_checkpoint_id == op pin == order descriptor.
+    // RES002 never restores a non-current (historical) checkpoint and never
+    // relies on a null current_ref.
+    if (environment.current_checkpoint_id == null ||
+        environment.current_checkpoint_id !== operation.pinned_checkpoint_id ||
+        environment.current_checkpoint_id !== order.descriptor.checkpoint_id ||
+        order.checkpoint_id !== order.descriptor.checkpoint_id ||
+        order.request.current_ref == null ||
+        order.request.current_ref.checkpoint_id !== order.descriptor.checkpoint_id) {
+      throw new EnvironmentServiceError("conflict", "restore install order is not the pinned current checkpoint (historical/rollback restore is unreachable)");
+    }
+    const durable = currentAllocation(this.store, input.fence.envId, input.fence.generation);
+    const durableRef = durable == null ? null : allocationRefFromRecord(durable);
+    if (durable == null || durableRef == null || !allocationRefEquals(durableRef, input.allocation) ||
+        !allocationRefEquals(durableRef, order.allocation)) {
+      throw new EnvironmentServiceError("conflict", "restore install allocation does not match the current durable allocation");
+    }
+    const intentId = `restore-install:${input.fence.opId}`;
+    const prior = this.restoreInstallCommands.get(intentId);
+    if (prior != null) {
+      if (stableStringify(prior.order) !== stableStringify(order) || !allocationRefEquals(prior.allocation, input.allocation)) {
+        throw new EnvironmentServiceError("conflict", "restore install intent is already bound to different immutable input");
+      }
+      return prior.command;
+    }
+    const command = CheckpointRestoreInstallCommandSchema.parse({
+      command_kind: "checkpoint_restore_install",
+      command_id: `envcmd-resrestore-${sha256Hex(stableStringify({
+        op_id: input.fence.opId,
+        env_id: input.fence.envId,
+        generation: input.fence.generation,
+        checkpoint_id: order.checkpoint_id,
+        owner_id: order.owner_id,
+      })).slice(0, 40)}`,
+      tenant: order.tenant,
+      env_id: order.env_id,
+      generation: order.generation,
+      owner_id: order.owner_id,
+      agent_incarnation_id: order.agent_incarnation_id,
+      op_id: order.op_id,
+      operation_token: order.operation_token,
+      allocation: durableRef,
+      checkpoint_id: order.checkpoint_id,
+      checkpoint_revision: order.checkpoint_revision,
+      descriptor: order.descriptor,
+      request: order.request,
+      runtime_limits: order.runtime_limits,
+    });
+    this.restoreInstallCommands.set(intentId, { order, allocation: input.allocation, command });
+    return command;
+  }
+
+  /**
+   * Deliver the minted restore-install command through the handler registered
+   * for the command's agent incarnation. Unknown or tampered command
+   * identities are refused before any dispatch; an unmatched incarnation is
+   * refused (never rerouted).
+   */
+  async dispatchCheckpointRestoreInstall(raw: unknown): Promise<unknown> {
+    const command = CheckpointRestoreInstallCommandSchema.parse(raw);
+    const intent = [...this.restoreInstallCommands.values()].find((candidate) => candidate.command.command_id === command.command_id);
+    if (intent == null || stableStringify(intent.command) !== stableStringify(command)) {
+      throw new EnvironmentServiceError("conflict", "restore install command was not minted by this registry");
+    }
+    const handler = this.restoreInstallHandlers.get(command.agent_incarnation_id);
+    if (handler == null) {
+      throw new EnvironmentServiceError("unavailable", "no restore install handler is registered for the command incarnation");
+    }
+    return handler(command);
   }
 
   private assertQueueAuthority(
