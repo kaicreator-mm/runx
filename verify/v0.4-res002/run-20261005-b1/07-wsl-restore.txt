@@ -1,0 +1,17 @@
+command: TMPDIR=/var/tmp/res002-tuple RUNX_CHK003_REAL_LINUX=1 RUNX_CHK003_WSL_ROOT=1 RUNX_RES002_REAL_LINUX=1 RUNX_RES002_REPLACEMENT_TUPLE=1 pnpm exec vitest run --project @ecf/node-agent test/checkpoint-restore.test.ts test/checkpoint-restore-linux.test.ts test/checkpoint-restore-command.test.ts
+cwd: ~/res002-wsl (WSL2 clone of /mnt/c/xDev/kAiCreator/runx/main @ 434575f + the 2-line checkpoint-restore-command.test.ts fixture patch == final candidate 07602232 tree content for every executed file; diff shown below)
+git status:  M packages/node-agent/test/checkpoint-restore-command.test.ts 
+---
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90m/home/cc/res002-wsl[39m
+
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/checkpoint-restore-linux.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 147[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/checkpoint-restore.test.ts [2m([22m[2m31 tests[22m[2m)[22m[32m 148[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/checkpoint-restore-command.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 136[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m3 passed[39m[22m[90m (3)[39m
+[2m      Tests [22m [1m[32m47 passed[39m[22m[90m (47)[39m
+[2m   Start at [22m 11:58:13
+[2m   Duration [22m 867ms[2m (transform 49%, import 29%, tests 21%, worker 1%)[22m
+
+EXIT=0

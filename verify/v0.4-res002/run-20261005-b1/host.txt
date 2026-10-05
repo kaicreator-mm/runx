@@ -1,0 +1,57 @@
+tested_sha (C): 07602232f762990cd9aa51ef65d24c3b70110a2d
+tree (C): 7e424dd07af0f70991a2b3d5b6c92fb82c809880
+operator: zcode-kimi-bld-res002 (zcode CLI, dispatch v0.4-RES002-B1, issue #126; base = RES001 merge 0fd7230a9c3abccb044cd53cbe780adf4ad264a9, branch start d28cd20d3a6b9796a9ab81393c32100de113df8e = bound pack commit)
+branch: task/v0.4-RES002-resume-orchestration
+run: run-20261005-b1
+result: five Windows gates PASS on C; RES002-F2 restart/convergence oracles (real on-disk SQLite, child-process kill + reopen at post-claim / post-acquire / post-mint) PASS on C (focused run 06 + inside gates 3/5); WSL2 real-Linux restore tuple (CHK003 restore regression + RES002-S3 real install + RES002-P2 structural replacement tuple) PASS on C (07)
+
+== Windows gates host (01-*.txt .. 05-*.txt; exit in matching .exit files) ==
+host: MINGW64_NT-10.0-26200 Nilar 3.6.10-710e5275.x86_64 (Windows 10.0.26200)
+node: v24.21.0
+pnpm: 10.15.1
+git: 2.55.0.windows.5
+results (run on C, working tree clean except this evidence dir; exact commands and full output in each file, exits captured by redirect, never through a pipe):
+gate1 pnpm install --frozen-lockfile EXIT=0
+gate2 pnpm --filter @ecf/control-plane typecheck EXIT=0
+gate3 pnpm exec vitest run --project @ecf/control-plane EXIT=0 (26 files passed | 1 skipped; 365 tests passed | 32 skipped; includes the 30 new RES002 tests in packages/control-plane/test/resume-orchestration.test.ts: P1 lifecycle (C1+C2 forms, idempotency), N1 absence, N5 admission (READY + store race), N2 CHK003 typed classes (MISSING/CORRUPT/STAGING_INTERRUPTED/WRONG_MEMBERSHIP/QUOTA/UNSAFE), F1 failure cleanup (prepare/restore/acquire-reject/re-drive), N3 capability isolation, N4 superseded commit fences, F3 stale-generation, DC-K1-* (unverified facts / digest mismatch / pinned-moved / foreign checkpoint), DC-K3-* (cleanup scope / current immutable), DC-K4-* (stale fail fence / old-alloc synthetic), MN-* (historical restore / no-ready-without-restore / phase-schema widening / delete-while-resuming / absent-vs-invalid), and the 3 F2 restart oracles)
+gate4 pnpm typecheck EXIT=0
+gate5 pnpm test EXIT=0 (107 files passed | 4 skipped; 1543 tests passed | 81 skipped; includes the 6 new RES002 S3 tests in packages/node-agent/test/checkpoint-restore-command.test.ts: non-chain strict-deps rejection, refusals (incarnation/null-ref), quiescence refusal, fresh-root rule + the POSIX-gated real install (runs in 07))
+gate-5 note: one earlier run of the same candidate flaked on the pre-existing legacy test @ecf/node-agent test/runner-gate.test.ts F1-U3 (30s timeout under full-suite load; unrelated to RES002; passes standalone and in this recorded run). The known autocrlf EOL rewrite of packages/network/test/__snapshots__/gateway-config.test.ts.snap occurred and was restored after each run (never committed).
+gate-06 command: pnpm exec vitest run test/resume-orchestration.test.ts -t "RES002-F2" (cwd packages/control-plane) EXIT=0 (3 passed | 27 skipped)
+
+== Restart/convergence oracles (06-restart-oracles.txt) ==
+mode: REAL on-disk SQLite file per oracle (private mkdtemp dir; node:sqlite), REAL child process (node --input-type=module -e, spawnSync) that drives the RESUME op to the target phase through the fenced Store primitives + real AllocationManager/PoolManager, writes its marker only after the last committed transaction returns, then SIGKILLs itself without closing the store; the parent reopens the file through a NEW SqliteStore and converges via the same-key re-drive:
+  F2a kill post-claim (RESUMING, generation N+1) -> reopen resolves FAILED + RELEASED restored, current checkpoint intact, 0 acquire calls, 0 prepare/restore dispatch replays, 0 release calls (nothing acquired yet)
+  F2b kill post-acquire pre-prepare -> reopen releases the recorded new-generation allocation exactly once through its recorded identity (acquire effect key durably recorded under the op fence via the frozen generic recordEnvironmentAllocation), op FAILED with RESTART_RESOLVED, RELEASED restored, 0 double-acquire, 0 dispatch replay
+  F2c kill after in-memory command minting (post-mint; zero durable delta) -> durable state identical to post-acquire; identical convergence (release through the same recorded identity)
+claim scope: real file-backed SQLite + real process kill + reopen ONLY; NO power-loss durability claim.
+
+== WSL2 real-Linux restore tuple (07-wsl-restore.txt + 07-wsl-host.txt) ==
+environment: WSL2 Ubuntu (single distro), kernel 6.18.40.1-microsoft-standard-WSL2, node v24.21.0, pnpm 10.15.1, TMPDIR=/var/tmp/res002-tuple (ext4), uid 1000
+provenance: WSL-side clone ~/res002-wsl of /mnt/c/xDev/kAiCreator/runx/main @ 434575f + the 2-line packages/node-agent/test/checkpoint-restore-command.test.ts fixture patch — byte-identical (diff -q verified) to the final candidate 07602232 tree content for every executed file
+command: TMPDIR=/var/tmp/res002-tuple RUNX_CHK003_REAL_LINUX=1 RUNX_CHK003_WSL_ROOT=1 RUNX_RES002_REAL_LINUX=1 RUNX_RES002_REPLACEMENT_TUPLE=1 pnpm exec vitest run --project @ecf/node-agent test/checkpoint-restore.test.ts test/checkpoint-restore-linux.test.ts test/checkpoint-restore-command.test.ts EXIT=0
+results: 3 files passed; 47 tests passed | 0 skipped — CHK003 restore regression (31 + 10 tests), RES002-S3 real install through the SEC1-narrowed createCheckpointRestorer chain (fresh owner root, staging cleaned), and RES002-P2 below.
+
+== RES002-P2 replacement tuple (Q6 structural boundary; actually ran) ==
+gates: RUNX_RES002_REAL_LINUX=1 + RUNX_RES002_REPLACEMENT_TUPLE=1 — RAN on this host.
+worker identities (recorded per the bound Q6 boundary):
+  worker A (saver): agent_id=agent-worker-a, incarnation=inc-worker-a, workspace base=mkdtemp res002-p2-worker-a-* (own filesystem namespace)
+  worker B (restorer): agent_id=agent-worker-b, incarnation=inc-worker-b, workspace base=mkdtemp res002-p2-worker-b-* (own filesystem namespace; shares NO filesystem path with worker A's root)
+exchange: ALL checkpoint objects (archive.pax + manifest.json under checkpoints/tenants/tenant-res002/ops/op-resume-p2/checkpoint-p2/) exchanged ONLY through the storage backend (MemoryStorage keys); ALL authority (typed commands) minted as the CP would (checkpoint_restore_install command schema); worker B restores through the SEC1-narrowed createCheckpointRestorer chain into its own generation-2 fresh owner root; worker A's root untouched; storage was the only object channel.
+RES002_REPLACEMENT_CROSS_MACHINE=NOT_CLAIMED — both workers ran as separate identities inside ONE WSL2 distro (same kernel 6.18.40.1-microsoft-standard-WSL2). A second WSL2 distro/rootfs instance was NOT used on this host; the cross-machine proof is INT001/VAL001-owned. This structural run is NOT a cross-machine claim.
+
+== Fixed-pool / lease real-tuple gates (MANIFEST real_environment_profile) ==
+RUNX_RES002_FIXED_POOL: not set on this host -> FIXED_POOL real ownership outcome NOT_CLAIMED (allocator effects are the real AllocationManager against a real store-backed PoolManager with fake capacity; counters asserted in tests)
+RUNX_RES002_LEASE: not set on this host -> LEASE_ACQUIRE_RELEASE_REAL_EFFECT=NOT_CLAIMED
+provider effects: FAKE_ONLY on this run; VAL001 owns real provider effects.
+
+== Write-set / edit discipline proof (git diff --numstat d28cd20..C) ==
+288 0   packages/control-plane/src/environment-agent-registry.ts   (Q3-A additive S2: resume prepare/restore-install seams; zero deleted lines)
+414 0   packages/control-plane/src/store/sqlite.ts                 (Q2-A additive method-only primitives claimEnvironmentResume/commitEnvironmentResumeReady/failEnvironmentResume + types/fact helpers; zero DDL, zero deleted lines; serialized AFTER the merged RES001 block)
+110 0   packages/node-agent/src/environment-runner.ts              (Q3-A additive S3: registerCheckpointRestoreInstallHandler/handleCheckpointRestoreInstall + one additive import line; zero deleted lines)
+7 new files: resume-orchestration.ts (CP service + typed seam schemas), resume-orchestration.test.ts, checkpoint-restore-command.ts (node-local mirror), checkpoint-restore-command.test.ts, L3 doc, verify/**
+8 files changed, 4514 insertions(+), 0 deletions(-); no contracts/schema/allocation/environments/checkpoint-restore/capture/index/release-orchestration path touched; pack files and CHK002/CHK003/RES001-owned internals untouched.
+
+== Coverage (TEST_MATRIX §coverage; full table in IMPLEMENTATION_READY on #126) ==
+kernels K1..K4 + must-nots + oracles P1/P2, N1-N5, F1-F3 + all DC/MN cases — every row maps to a named test in packages/control-plane/test/resume-orchestration.test.ts or packages/node-agent/test/checkpoint-restore-command.test.ts (each test title carries its oracle ID).
+run-20261005-b1
