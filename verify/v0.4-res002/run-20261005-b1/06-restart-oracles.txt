@@ -1,0 +1,19 @@
+command: pnpm exec vitest run test/resume-orchestration.test.ts -t "RES002-F2" (cwd packages/control-plane)
+cwd: /c/xDev/kAiCreator/runx/res002-builder/packages/control-plane
+tested_sha (C): 07602232f762990cd9aa51ef65d24c3b70110a2d
+---
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/res002-builder/packages/control-plane[39m
+
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/resume-orchestration.test.ts [2m([22m[2m30 tests[22m[2m | [22m[33m27 skipped[39m[2m)[22m[33m 2074[2mms[22m[39m
+   [32m✓[39m RES002-F2 restart oracles (real on-disk SQLite, process kill + reopen) [2m(3)[22m
+     [33m[2m✓[22m[39m RES002-F2a: kill post-claim (RESUMING) — reopen resolves FAILED + RELEASED, no READY claim, no replay, current intact[33m 781[2mms[22m[39m
+     [33m[2m✓[22m[39m RES002-F2b: kill post-acquire pre-prepare — reopen releases the recorded new-generation identity exactly once and restores RELEASED[33m 639[2mms[22m[39m
+     [33m[2m✓[22m[39m RES002-F2c: kill after in-memory command minting (post-mint) — durable state identical to post-acquire; identical convergence[33m 652[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m3 passed[39m[22m[2m | [22m[33m27 skipped[39m[90m (30)[39m
+[2m   Start at [22m 11:53:26
+[2m   Duration [22m 6.05s[2m (import 43%, tests 37%, transform 20%)[22m
+
+EXIT=0

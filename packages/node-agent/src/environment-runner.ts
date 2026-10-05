@@ -7,6 +7,8 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+// RES002 (Q3-A): additive import line — zero-deletion edit discipline.
+import { readdir } from "node:fs/promises";
 import path from "node:path";
 import {
   CHK001_CONTRACT_VERSION,
@@ -55,6 +57,11 @@ import type {
   CheckpointPutAuthority,
   CheckpointSaveCaptureOutcome,
 } from "./checkpoint-capture.ts";
+import { CheckpointRestoreInstallCommandSchema } from "./checkpoint-restore-command.ts";
+import type {
+  CheckpointRestoreInstallOutcome,
+} from "./checkpoint-restore-command.ts";
+import type { CheckpointRestoreOutcome, CheckpointRestorer } from "./checkpoint-restore.ts";
 
 const MAX_CAPTURE_BYTES = 1024 * 1024;
 const MAX_DUPLICATE_DELIVERY_OBSERVATIONS = 32;
@@ -464,6 +471,12 @@ export class EnvironmentRunner {
     capture: CheckpointCapture["capture"];
     put: CheckpointPutAuthority;
   } | null = null;
+  // RES002 (Q3-A): one registered restore-install handler; the strict dep is
+  // the SEC1-narrowed createCheckpointRestorer port only — no staged-proof
+  // minting, release, terminate or GC capability exists here.
+  private checkpointRestoreInstall: {
+    restorer: CheckpointRestorer;
+  } | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private busy = false;
 
@@ -723,6 +736,103 @@ export class EnvironmentRunner {
       manifest_object_ref: put.manifest_object_ref,
       backing: put.backing,
     };
+  }
+
+  // -- RES002: additive checkpoint_restore_install handler registration --------
+  //
+  // Registers the node-side restore-install handler. The strict input admits
+  // ONLY the SEC1-narrowed createCheckpointRestorer port — any other
+  // capability key (staged-proof minting, release/terminate/GC authority) is
+  // rejected (SEC1: the staged helpers are package-internal and unauthorized
+  // for RES002). Restore runs only while the runner is truly quiescent (no
+  // owner command in flight), installs into the fresh generation-(N+1) owner
+  // Workspace Root via the restorer's atomic same-filesystem install, and
+  // returns the typed CheckpointRestoreOutcome verbatim (RES002-local
+  // refusals carry the distinct RESTORE_INSTALL_REFUSED class).
+
+  registerCheckpointRestoreInstallHandler(input: {
+    restorer: CheckpointRestorer;
+  }): void {
+    for (const key of Object.keys(input)) {
+      if (key !== "restorer") {
+        throw new EcfError("validation", `checkpoint restore install handler rejects unsupported capability key ${JSON.stringify(key)}`);
+      }
+    }
+    if (this.checkpointRestoreInstall != null) {
+      throw new EcfError("conflict", "checkpoint restore install handler is already registered");
+    }
+    if (input.restorer == null || typeof input.restorer.restore !== "function") {
+      throw new EcfError("validation", "checkpoint restore install handler requires the createCheckpointRestorer port");
+    }
+    this.checkpointRestoreInstall = { restorer: input.restorer };
+  }
+
+  async handleCheckpointRestoreInstall(raw: unknown): Promise<CheckpointRestoreInstallOutcome> {
+    if (this.checkpointRestoreInstall == null) {
+      throw new EcfError("conflict", "no checkpoint restore install handler is registered");
+    }
+    const command = CheckpointRestoreInstallCommandSchema.parse(raw);
+    if (command.agent_incarnation_id !== this.incarnationId) {
+      return { status: "RESTORE_INSTALL_REFUSED", reason: "restore command is bound to a different agent incarnation" };
+    }
+    if (this.busy) {
+      return { status: "RESTORE_INSTALL_REFUSED", reason: "an owner command is in flight; true quiescence is unproven" };
+    }
+    // RES002 never restores through a null reference: absence is detected
+    // pre-claim by the control plane (Q1-A) and a null-ref command is refused
+    // at this seam (DC-K2-null-ref-never-restored).
+    if (command.request.current_ref == null) {
+      return { status: "RESTORE_INSTALL_REFUSED", reason: "restore command carries a null current reference" };
+    }
+    const targetRoot = ownerWorkspacePath(this.workspaceBase, {
+      env_id: command.env_id,
+      generation: command.generation,
+      owner_id: command.owner_id,
+    });
+    try {
+      const absent = await this.assertRestoreTargetFresh(targetRoot);
+      if (!absent) {
+        // The SEC1 restorer requires a non-existing install target; the
+        // prepared EMPTY owner root (prepare's fresh-empty workspace) is
+        // removed so the checkpoint tree installs atomically into the exact
+        // owner path. A non-empty root is refused, never overwritten.
+        await rm(targetRoot, { recursive: true, force: true });
+      }
+    } catch (error) {
+      return {
+        status: "RESTORE_INSTALL_REFUSED",
+        reason: `restore target is not a fresh owner root: ${error instanceof Error ? error.message : String(error)}`.slice(0, 300),
+      };
+    }
+    // The restorer's stagingParent must be this workspace base (targetRoot is
+    // its direct child); composition (WIR001/tests) constructs
+    // createCheckpointRestorer with stagingParent = workspaceBase. A
+    // misconfigured staging parent surfaces as the restorer's TypeError.
+    const outcome: CheckpointRestoreOutcome = await this.checkpointRestoreInstall.restorer.restore({
+      ...command.request,
+      descriptor: command.descriptor,
+      targetRoot,
+      runtimeLimits: command.runtime_limits,
+    });
+    return outcome;
+  }
+
+  /** True when absent; false when present as a real EMPTY directory; throws otherwise. */
+  private async assertRestoreTargetFresh(targetRoot: string): Promise<boolean> {
+    try {
+      const rootStat = await lstat(targetRoot);
+      if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) {
+        throw new EcfError("validation", "restore target exists and is not a real directory");
+      }
+      const entries = await readdir(targetRoot);
+      if (entries.length !== 0) {
+        throw new EcfError("validation", "restore target is not a fresh (empty) owner root");
+      }
+      return false;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
+      throw error;
+    }
   }
 
   private async assertWorkspaceRootCurrent(workspace: string): Promise<void> {

@@ -1,0 +1,9 @@
+command: pnpm --filter @ecf/control-plane typecheck
+cwd: /c/xDev/kAiCreator/runx/res002-builder
+tested_sha (C): 07602232f762990cd9aa51ef65d24c3b70110a2d
+---
+
+> @ecf/control-plane@0.1.0 typecheck C:\xDev\kAiCreator\runx\res002-builder\packages\control-plane
+> tsc --noEmit -p tsconfig.json
+
+EXIT=0

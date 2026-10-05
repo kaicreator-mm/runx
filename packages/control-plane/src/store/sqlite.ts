@@ -49,6 +49,7 @@ import {
   EnvironmentSchema,
   RuntimeOwnerSchema,
   admitEnvironmentOperation,
+  resumeTerminalState,
 } from "@ecf/contracts";
 import type {
   Environment,
@@ -752,6 +753,15 @@ export interface Store {
     operations: EnvironmentOperation[];
     executions: EnvironmentExecution[];
   };
+  // -- ENV002 P1 (#196): unbounded durable idempotency resolution for writer
+  // authority. Additive method-only primitive; zero DDL (the
+  // UNIQUE (env_id, idempotency_key) index already exists). The 100-entry
+  // history window stays on display/listing paths and the latest-execution
+  // admission observation only; key resolution must never age out.
+  getEnvironmentOperationByIdempotencyKey(
+    envId: string,
+    idempotencyKey: string,
+  ): EnvironmentOperation | undefined;
   // -- CHK002 checkpoint save (Workspace Save Tx1/Tx2) -------------------------
   claimCheckpointSave(input: CheckpointSaveClaimInput): CheckpointSaveClaimResult;
   publishCheckpoint(input: CheckpointSavePublishInput): CheckpointSavePublishResult;
@@ -763,6 +773,10 @@ export interface Store {
   recordEnvironmentReleaseEffect(input: EnvironmentReleaseEffectInput): EnvironmentOperation;
   commitEnvironmentRelease(input: EnvironmentReleaseCommitInput): Environment;
   restoreEnvironmentReleaseReady(input: EnvironmentReleaseRestoreInput): EnvironmentOperation;
+  // -- RES002 resume orchestration (additive method-only primitives; zero DDL)
+  claimEnvironmentResume(input: EnvironmentResumeClaimInput): EnvironmentResumeClaimResult;
+  commitEnvironmentResumeReady(input: EnvironmentResumeReadyCommitInput): Environment;
+  failEnvironmentResume(input: EnvironmentResumeFailInput): EnvironmentOperation;
   listNonTerminalEnvironmentOperations(tenant?: string): EnvironmentOperation[];
 
   // -- T-002 reuse catalog ----------------------------------------------------
@@ -927,6 +941,20 @@ function opReleaseFacts(opRow: Row): { effect: { allocation_id: string; effect_k
   return { effect, c2 };
 }
 
+// -- RES002 resume orchestration fact helpers (Store-local; additive) ----------
+
+/** Deterministic new-generation release effect identity (K3/K4): derived, never caller-supplied. */
+export function environmentResumeReleaseEffectKey(envId: string, opId: string, allocationId: string): string {
+  return `res002-rel-${sha256Hex(stableStringify({ env_id: envId, op_id: opId, allocation_id: allocationId })).slice(0, 40)}`;
+}
+
+/** New-generation release-identity fact persisted by failEnvironmentResume BEFORE the allocator call. */
+export const RESUME_RELEASE_FACT_PREFIX = "res002-release-effect:v1:";
+
+export function resumeReleaseEffectFact(allocationId: string, effectKey: string): string {
+  return `${RESUME_RELEASE_FACT_PREFIX}${allocationId}:${effectKey}`;
+}
+
 export interface EnvironmentReleaseClaimInput {
   tenant: string;
   env_id: string;
@@ -996,6 +1024,76 @@ export interface EnvironmentReleaseRestoreInput {
   generation: number;
   state_version: number;
   error_text: string;
+  now: Timestamp;
+}
+
+// -- RES002 resume orchestration types (Store-local; additive; zero DDL) -------
+//
+// Q4-A (CONTROLLER_ADJUDICATION 5982909894): resume-internal phases ride
+// durable rows only — environments.state carries RESUMING, the op row carries
+// pinned_checkpoint_id, effect_ids_json gains the ALLOC001 acquire effect key
+// through the frozen generic recordEnvironmentAllocation, and the new-generation
+// release-effect fact is appended by failEnvironmentResume BEFORE the allocator
+// call. result_json is written only by the Q2 primitives at the terminal.
+// EnvironmentOperationPhaseSchema is not widened.
+
+export interface EnvironmentResumeClaimInput {
+  tenant: string;
+  env_id: string;
+  request_key: string;
+  input_hash: string;
+  expected_generation: number;
+  expected_state_version: number;
+  now: Timestamp;
+}
+
+export interface EnvironmentResumePin {
+  checkpoint_id: string;
+}
+
+export type EnvironmentResumeClaimResult =
+  | {
+      kind: "created";
+      /** Post-claim environment: state RESUMING, generation advanced to N+1. */
+      environment: Environment;
+      operation: EnvironmentOperation;
+      operation_token: string;
+      pin: EnvironmentResumePin;
+    }
+  | { kind: "observe_existing"; environment: Environment; operation: EnvironmentOperation };
+
+/** Q2b facts: positive-only; the transaction re-verifies every one of them. */
+export interface EnvironmentResumeReadyFacts {
+  owner: RuntimeOwner;
+  restore_verified: boolean;
+  currentness_verified: boolean;
+  enforcer_ready: boolean;
+  actual_digest: string;
+}
+
+export interface EnvironmentResumeReadyCommitInput {
+  fence: EnvironmentFence;
+  facts: EnvironmentResumeReadyFacts;
+  updatedAt: Timestamp;
+}
+
+/** The new-generation allocation identity released on the failure path. */
+export interface EnvironmentResumeReleaseTarget {
+  allocation_id: string;
+  effect_key: string;
+}
+
+export interface EnvironmentResumeFailInput {
+  env_id: string;
+  op_id: string;
+  operation_token: string;
+  generation: number;
+  state_version: number;
+  /** Q4-A/Q5 typed failure result persisted verbatim as the op result. */
+  result: Record<string, unknown>;
+  error_text: string;
+  /** Null when the failure happened before the new-generation acquire. */
+  release: EnvironmentResumeReleaseTarget | null;
   now: Timestamp;
 }
 
@@ -3381,6 +3479,26 @@ export class SqliteStore implements Store {
     return row ? rowToEnvironmentOperation(row) : undefined;
   }
 
+  /**
+   * ENV002 P1 (#196): unbounded durable key→operation resolution for writer
+   * authority. Idempotency observation must never age out of the 100-entry
+   * history window: the exact (env, key) operation resolves at any history
+   * age through the existing UNIQUE (env_id, idempotency_key) index — the
+   * same lookup authority `claimEnvironmentOperation` already enforces inside
+   * its transaction.
+   */
+  getEnvironmentOperationByIdempotencyKey(
+    envId: string,
+    idempotencyKey: string,
+  ): EnvironmentOperation | undefined {
+    const row = this.get(
+      `SELECT * FROM environment_operations WHERE env_id = ? AND idempotency_key = ?`,
+      envId,
+      idempotencyKey,
+    );
+    return row == null ? undefined : rowToEnvironmentOperation(row);
+  }
+
   /** RES001: durable op token read for the fenced same-key re-drive path. */
   getEnvironmentOperationToken(opId: string): string | undefined {
     const row = this.opRow(opId);
@@ -4872,5 +4990,330 @@ export class SqliteStore implements Store {
       `SELECT * FROM reuse_catalog_publications WHERE fingerprint = ? ORDER BY publication_epoch ASC`,
       fingerprint,
     ).map(rowToReuseCatalogPublication);
+  }
+
+  // -- RES002 resume orchestration (additive method-only primitives) -----------
+  //
+  // Fenced RESUME-op primitives mirroring the CHK002 Tx1/Tx2 and RES001
+  // terminal models. Zero DDL: every fact rides the existing columns
+  // (effect_ids_json / pinned_checkpoint_id / checkpoints table /
+  // environments.generation). No allocator, registry, storage or node code ever
+  // runs inside these transactions; every method takes data-only inputs.
+
+  /**
+   * Q2a: idempotent RESUME claim. One transaction rechecks the ENV001 RESUME
+   * admission (RELEASED + pinned current checkpoint reference) against the
+   * current durable row, requires a durable checkpoints row for the pinned
+   * reference, inserts one RESUME operation whose completion fence is the
+   * POST-CLAIM authority (expected_generation = N+1, expected_state_version =
+   * S+1, mirroring claimCheckpointSave's post-claim SAVING encoding), and moves
+   * the Environment RELEASED → RESUMING with the generation advance N → N+1 in
+   * the SAME transaction (K4 fencing: every old-generation envelope is stale
+   * from here on). Same request key + input hash observes the same durable op;
+   * a different input hash conflicts before any effect. Zero mutation on any
+   * partial precondition.
+   */
+  claimEnvironmentResume(input: EnvironmentResumeClaimInput): EnvironmentResumeClaimResult {
+    if (input.request_key.trim() === "" || input.input_hash.trim() === "") {
+      throw new EnvironmentStoreError("validation", "environment resume claim requires a request key and input hash");
+    }
+    return this.environmentImmediate(() => {
+      const envRow = this.envRow(input.env_id);
+      if (!envRow) throw new EnvironmentStoreError("not_found", `environment ${input.env_id} not found`);
+      if (this.envIsTombstonedRow(envRow)) {
+        throw new EnvironmentStoreError("tombstoned", "environment is tombstoned; all later use is denied");
+      }
+      const current = rowToEnvironment(envRow);
+      if (current.tenant !== input.tenant) {
+        throw new EnvironmentStoreError("conflict", "environment resume claim tenant is not the Environment tenant");
+      }
+      const existingOpRow = this.get(
+        `SELECT * FROM environment_operations WHERE env_id = ? AND idempotency_key = ?`,
+        input.env_id,
+        input.request_key,
+      );
+      if (existingOpRow) {
+        const existing = rowToEnvironmentOperation(existingOpRow);
+        if (existing.kind !== "RESUME" || existing.input_hash !== input.input_hash) {
+          throw new EnvironmentStoreError("conflict", "idempotency key is already bound to a different operation input");
+        }
+        return { kind: "observe_existing" as const, environment: current, operation: existing };
+      }
+      if (current.generation !== input.expected_generation || current.state_version !== input.expected_state_version) {
+        throw new EnvironmentStoreError("conflict", "environment resume claim fence is stale (generation/state_version)");
+      }
+      const liveExecution = this.get(
+        `SELECT status FROM environment_executions WHERE env_id = ? AND status IN ('ACCEPTED','STARTED','AMBIGUOUS') ORDER BY created_at DESC LIMIT 1`,
+        input.env_id,
+      );
+      const verdict = admitEnvironmentOperation(
+        current,
+        "RESUME",
+        liveExecution ? { status: envString(liveExecution, "status") as EnvironmentExecution["status"] } : undefined,
+      );
+      if (!verdict.admitted) {
+        throw new EnvironmentStoreError("conflict", `ENV001 admission rejected the Resume claim: ${verdict.reason}`);
+      }
+      const pin = current.current_checkpoint_id;
+      if (pin == null) {
+        throw new EnvironmentStoreError("conflict", "resume claim requires a pinned current checkpoint reference");
+      }
+      const pinRow = this.get(`SELECT checkpoint_revision FROM checkpoints WHERE checkpoint_id = ?`, pin);
+      if (!pinRow) {
+        throw new EnvironmentStoreError("conflict", "resume pin has no durable checkpoints row");
+      }
+      const opId = `env-op-${sha256Hex(stableStringify({ env_id: input.env_id, kind: "RESUME", request_key: input.request_key, input_hash: input.input_hash })).slice(0, 40)}`;
+      const operationToken = `env-token-${sha256Hex(stableStringify({ env_id: input.env_id, op_id: opId, kind: "RESUME", request_key: input.request_key, input_hash: input.input_hash })).slice(0, 40)}`;
+      this.run(
+        `INSERT INTO environment_operations (op_id, operation_token, env_id, expected_generation, expected_state_version, kind, idempotency_key, input_hash, phase, pinned_owner_id, pinned_checkpoint_id, effect_ids_json, result_json, error, requires_verification, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,'ADMITTED',?,?,'[]',NULL,NULL,1,?,?)`,
+        opId,
+        operationToken,
+        input.env_id,
+        // The RESUME completion fence is the POST-CLAIM authority created by
+        // this transaction (generation advanced, RESUMING state_version);
+        // later resume primitives recheck it against the durable row.
+        current.generation + 1,
+        current.state_version + 1,
+        "RESUME",
+        input.request_key,
+        input.input_hash,
+        current.current_owner_id ?? null,
+        pin,
+        input.now,
+        input.now,
+      );
+      const changes = this.run(
+        `UPDATE environments SET active_operation_id = ?, state = 'RESUMING', generation = generation + 1, state_version = state_version + 1, updated_at = ? WHERE env_id = ? AND generation = ? AND state_version = ? AND state = 'RELEASED' AND active_operation_id IS NULL AND current_checkpoint_id = ? AND deleted_at IS NULL`,
+        opId,
+        input.now,
+        input.env_id,
+        current.generation,
+        current.state_version,
+        pin,
+      );
+      if (changes !== 1) {
+        throw new EnvironmentStoreError("conflict", "environment resume claim lost the race; zero mutation");
+      }
+      return {
+        kind: "created" as const,
+        environment: this.envOf(this.envRow(input.env_id)),
+        operation: this.opOf(this.opRow(opId)),
+        operation_token: operationToken,
+        pin: { checkpoint_id: pin },
+      };
+    });
+  }
+
+  /**
+   * Q2b: one-transaction RESUME READY commit (the ONLY writer of READY for the
+   * RESUME op, commitEnvironmentReady model). Inside one immediate transaction
+   * this re-checks the full fence (generation N+1, allocation-mode owner
+   * authority — current_owner_id is NULL while RESUMING), requires the active
+   * RESUME operation in ADMITTED|RUNNING phase, requires positive-only
+   * restore/currentness/enforcer facts re-verified through the frozen
+   * resumeTerminalState, requires the pinned checkpoint to STILL be current
+   * (durable row + CAS WHERE — the "pinned still current" defense in depth),
+   * requires the RT003 READY revision with manifest_digest == facts.actual_digest
+   * == owner.actual_digest, requires the durable generation-(N+1) allocation to
+   * be live with the new owner, and enforces the one-live-owner guard — then
+   * inserts the new owner row, sets READY with the new current owner, keeps
+   * current_checkpoint_id unchanged, clears the active op, bumps state_version
+   * and terminalizes the op. Any partial precondition ⇒ zero mutation.
+   */
+  commitEnvironmentResumeReady(input: EnvironmentResumeReadyCommitInput): Environment {
+    return this.environmentImmediate(() => {
+      const { envRow } = this.guardEnvironmentFence(input.fence, "allocation");
+      const environment = rowToEnvironment(envRow);
+      const operationRow = this.opRow(input.fence.opId) as Row;
+      const operation = rowToEnvironmentOperation(operationRow);
+      if (operation.kind !== "RESUME")
+        throw new EnvironmentStoreError("conflict", "READY commit applies only to the RESUME operation");
+      if (operation.phase !== "ADMITTED" && operation.phase !== "RUNNING")
+        throw new EnvironmentStoreError("conflict", "READY commit requires the active RESUME operation");
+      if (environment.state !== "RESUMING")
+        throw new EnvironmentStoreError("conflict", `READY commit requires RESUMING, not ${environment.state}`);
+      // K1: positive-only facts are re-verified inside the transaction — a
+      // caller casting false/omitted through the exported type fails closed.
+      if (input.facts.restore_verified !== true || input.facts.currentness_verified !== true || input.facts.enforcer_ready !== true)
+        throw new EnvironmentStoreError("validation", "READY facts must positively include restore_verified, currentness_verified and enforcer_ready");
+      if (resumeTerminalState({
+        restore_verified: input.facts.restore_verified,
+        currentness_verified: input.facts.currentness_verified,
+        enforcer_ready: input.facts.enforcer_ready,
+      }) !== "READY")
+        throw new EnvironmentStoreError("validation", "READY facts do not satisfy the frozen resume terminal authority");
+      const owner = RuntimeOwnerSchema.parse(input.facts.owner);
+      if (owner.env_id !== environment.env_id || owner.generation !== environment.generation)
+        throw new EnvironmentStoreError("validation", "READY owner identity does not match the environment fence");
+      if (owner.ended_at != null)
+        throw new EnvironmentStoreError("validation", "an ended owner cannot become the live owner");
+      if (input.fence.ownerId !== owner.owner_id)
+        throw new EnvironmentStoreError("validation", "READY fence owner differs from the attached owner");
+      // K1: the pinned checkpoint must STILL be the durable current reference
+      // (row-level CAS on top of the active-op structural exclusion).
+      const pin = operation.pinned_checkpoint_id;
+      if (pin == null)
+        throw new EnvironmentStoreError("conflict", "READY commit requires the op's pinned checkpoint reference");
+      if (environment.current_checkpoint_id !== pin)
+        throw new EnvironmentStoreError("conflict", "pinned checkpoint is no longer the current reference");
+      const pinRow = this.get(`SELECT checkpoint_revision FROM checkpoints WHERE checkpoint_id = ?`, pin);
+      if (!pinRow)
+        throw new EnvironmentStoreError("conflict", "pinned checkpoint has no durable checkpoints row");
+      // Revision currentness (RT003): same tenant, READY, exact manifest digest.
+      const revisionRow = this.get(
+        `SELECT tenant, state, manifest_digest FROM runtime_revisions WHERE revision_id = ?`,
+        environment.revision_id,
+      );
+      if (!revisionRow)
+        throw new EnvironmentStoreError("not_found", "environment revision has no durable RT003 row");
+      if (envString(revisionRow, "tenant") !== environment.tenant || envString(revisionRow, "state") !== "READY")
+        throw new EnvironmentStoreError("conflict", "revision is not READY for this tenant");
+      if (input.facts.actual_digest !== envString(revisionRow, "manifest_digest"))
+        throw new EnvironmentStoreError("conflict", "actual digest differs from the RT003 revision manifest digest");
+      if (owner.actual_digest !== input.facts.actual_digest)
+        throw new EnvironmentStoreError("validation", "owner actual_digest differs from READY facts digest");
+      // Exact ALLOC001 identity: the live durable allocation for the NEW
+      // generation must match the owner's allocation ref and owner id.
+      const allocationRow = this.get(
+        `SELECT * FROM allocations WHERE consumer_kind = 'environment' AND consumer_id = ? AND generation = ? AND state IN ('intent','live','releasing','ambiguous') ORDER BY created_at ASC, allocation_id ASC LIMIT 1`,
+        environment.env_id,
+        environment.generation,
+      );
+      if (!allocationRow)
+        throw new EnvironmentStoreError("conflict", "READY commit requires the durable environment allocation");
+      if (envString(allocationRow, "state") !== "live")
+        throw new EnvironmentStoreError("conflict", "READY requires a live allocation, not uncertain or releasing ownership");
+      if (envString(allocationRow, "owner_id") !== owner.owner_id)
+        throw new EnvironmentStoreError("conflict", "READY owner does not match the durable allocation owner");
+      const allocationMismatch =
+        (owner.allocation.kind === "fixed_pool" &&
+          (envString(allocationRow, "resource_kind") !== "fixed_pool" ||
+            envNullableString(allocationRow, "node_id") !== owner.node_id ||
+            envString(allocationRow, "allocation_id") !== owner.allocation.allocation_id)) ||
+        (owner.allocation.kind === "lease" &&
+          (envString(allocationRow, "resource_kind") !== "lease" ||
+            envNullableString(allocationRow, "lease_id") !== owner.allocation.lease_id ||
+            envNumber(allocationRow, "lease_epoch") !== owner.allocation.epoch));
+      if (allocationMismatch)
+        throw new EnvironmentStoreError("conflict", "READY owner allocation ref differs from the durable allocation");
+      // K1: at most one live owner — guard plus the partial unique index.
+      const liveOwner = this.get(
+        `SELECT owner_id FROM environment_runtime_owners WHERE env_id = ? AND ended_at IS NULL`,
+        environment.env_id,
+      );
+      if (liveOwner)
+        throw new EnvironmentStoreError("conflict", "a live owner is already attached (at most one)");
+      this.run(
+        `INSERT INTO environment_runtime_owners (owner_id, env_id, generation, allocation_json, node_id, agent_incarnation_id, materialization_id, actual_digest, workspace_instance, capability_id, enforcer_id, ended_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL,?)`,
+        owner.owner_id,
+        owner.env_id,
+        owner.generation,
+        JSON.stringify(owner.allocation),
+        owner.node_id,
+        owner.agent_incarnation_id,
+        owner.materialization_id,
+        owner.actual_digest,
+        owner.workspace_instance,
+        owner.capability_id,
+        owner.enforcer_id ?? null,
+        input.updatedAt,
+      );
+      const envChanges = this.run(
+        `UPDATE environments SET state = 'READY', current_owner_id = ?, active_operation_id = NULL, state_version = state_version + 1, updated_at = ? WHERE env_id = ? AND generation = ? AND state_version = ? AND state = 'RESUMING' AND active_operation_id = ? AND current_checkpoint_id = ? AND deleted_at IS NULL`,
+        owner.owner_id,
+        input.updatedAt,
+        environment.env_id,
+        environment.generation,
+        input.fence.stateVersion,
+        input.fence.opId,
+        pin,
+      );
+      if (envChanges !== 1)
+        throw new EnvironmentStoreError("conflict", "READY commit lost the environment CAS; zero mutation");
+      const opChanges = this.run(
+        `UPDATE environment_operations SET phase = 'COMPLETED', requires_verification = 0, result_json = ?, updated_at = ? WHERE op_id = ? AND operation_token = ? AND env_id = ? AND phase IN ('ADMITTED','RUNNING')`,
+        JSON.stringify({ outcome: "READY", checkpoint_id: pin, actual_digest: input.facts.actual_digest }),
+        input.updatedAt,
+        input.fence.opId,
+        input.fence.operationToken,
+        input.fence.envId,
+      );
+      if (opChanges !== 1)
+        throw new EnvironmentStoreError("conflict", "READY commit lost the operation CAS; zero mutation");
+      return this.envOf(this.envRow(environment.env_id));
+    });
+  }
+
+  /**
+   * Q2c: one-transaction resume failure terminalizer (failCheckpointSave
+   * model). Marks the active RESUME operation FAILED with the typed failure
+   * result and restores the Environment to RELEASED-admissible idle with a
+   * fresh state_version. current_checkpoint_id is never in any SET clause (the
+   * current checkpoint row and pointer are untouched — K3), no owner row is
+   * ended (the new owner never attached; the OLD generation's resources are
+   * never touched by the resume path). When the new-generation allocation was
+   * already acquired, its deterministic release-effect fact is appended in the
+   * SAME transaction so the identity is durable BEFORE the allocator call
+   * (K4); the orchestration performs the release outside the transaction.
+   */
+  failEnvironmentResume(input: EnvironmentResumeFailInput): EnvironmentOperation {
+    return this.environmentImmediate(() => {
+      const envRow = this.envRow(input.env_id);
+      if (!envRow) throw new EnvironmentStoreError("not_found", `environment ${input.env_id} not found`);
+      const current = rowToEnvironment(envRow);
+      if (current.state !== "RESUMING" || current.active_operation_id !== input.op_id) {
+        throw new EnvironmentStoreError("conflict", "resume failure requires the active RESUMING operation");
+      }
+      if (current.generation !== input.generation || current.state_version !== input.state_version) {
+        throw new EnvironmentStoreError("conflict", "resume failure fence is stale (generation/state_version)");
+      }
+      const opRow = this.opRow(input.op_id);
+      if (!opRow) throw new EnvironmentStoreError("conflict", "resume operation is no longer current");
+      const operation = rowToEnvironmentOperation(opRow);
+      if (operation.kind !== "RESUME" || operation.phase === "COMPLETED" || operation.phase === "FAILED") {
+        throw new EnvironmentStoreError("conflict", "resume failure requires the active non-terminal RESUME operation");
+      }
+      const recorded = envJson(opRow, "effect_ids_json");
+      if (!Array.isArray(recorded)) throw new EnvironmentStoreError("validation", "effect_ids_json is not an array");
+      const effectIds = recorded.filter((entry): entry is string => typeof entry === "string");
+      if (input.release != null) {
+        if (input.release.effect_key !== environmentResumeReleaseEffectKey(input.env_id, input.op_id, input.release.allocation_id)) {
+          throw new EnvironmentStoreError("conflict", "resume release effect key is not the deterministic identity for (env, op, allocation)");
+        }
+        const allocationRow = this.get(`SELECT * FROM allocations WHERE allocation_id = ?`, input.release.allocation_id);
+        if (
+          !allocationRow ||
+          envString(allocationRow, "consumer_kind") !== "environment" ||
+          envString(allocationRow, "consumer_id") !== input.env_id ||
+          envNumber(allocationRow, "generation") !== input.generation
+        )
+          throw new EnvironmentStoreError("conflict", "resume failure release target is not this environment's new-generation allocation");
+        if (!effectIds.includes(input.release.effect_key)) {
+          effectIds.push(resumeReleaseEffectFact(input.release.allocation_id, input.release.effect_key));
+        }
+      }
+      const opChanges = this.run(
+        `UPDATE environment_operations SET phase = 'FAILED', requires_verification = 0, result_json = ?, error = ?, effect_ids_json = ?, updated_at = ? WHERE op_id = ? AND operation_token = ? AND env_id = ? AND kind = 'RESUME' AND phase IN ('ADMITTED','RUNNING')`,
+        JSON.stringify(input.result),
+        input.error_text,
+        JSON.stringify(effectIds),
+        input.now,
+        input.op_id,
+        input.operation_token,
+        input.env_id,
+      );
+      const envChanges = this.run(
+        `UPDATE environments SET state = 'RELEASED', active_operation_id = NULL, state_version = state_version + 1, updated_at = ? WHERE env_id = ? AND generation = ? AND state_version = ? AND state = 'RESUMING' AND active_operation_id = ? AND deleted_at IS NULL`,
+        input.now,
+        input.env_id,
+        input.generation,
+        input.state_version,
+        input.op_id,
+      );
+      if (opChanges !== 1 || envChanges !== 1) {
+        throw new EnvironmentStoreError("conflict", "resume failure lost the CAS; zero mutation");
+      }
+      return this.opOf(this.opRow(input.op_id));
+    });
   }
 }
