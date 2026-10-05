@@ -1,0 +1,125 @@
+# L3 — API002 Authenticated Application API Adapter (v0.4, #127)
+
+Pack `v0.4-API002-35cbb997-E1` · base `version/v0.4.0@35cbb9970627f1bd2edda450aa9bd823b5241144` ·
+dispatch `v0.4-API002-B1` · operator `zcode-kimi-bld-api002`.
+
+## 1. Modules and boundaries
+
+| Module | Concern |
+|---|---|
+| `packages/contracts/src/application-api.ts` | **S0, read-only.** Every DTO, `ApplicationPrincipal`, the assertion payload/envelope/verifier port, `admitAdminControlPlaneAssertion` (fail-closed), safe-error vocabulary, outcome helpers. Zero edits. |
+| `packages/admin/src/application-api.ts` (new) | Admin half of the bound-Q1 channel: principal resolution from the EXISTING `authFrom` machinery (session cookie / Bearer api token), frozen `deriveApplicationTenant` with the audited admin cross-tenant selection (audit row written BEFORE the CP call, bound Q8), HMAC request-bound assertion signing, the invoke transport to the CP, and the additive S4 route registration entry `registerApplicationApiRoutes(app, deps, helpers)`. |
+| `packages/admin/src/server.ts` (S4 slot, additive) | `AdminServerConfigSchema` + `applicationAssertionSecret`/`applicationAssertionKeyId` (env `ECF_APPLICATION_ASSERTION_SECRET` / `ECF_APPLICATION_ASSERTION_KEY_ID` in `main()`); one additive `registerApplicationApiRoutes(...)` block before `return { app, store, config }`. Zero legacy registration lines touched (UX001 owns the later router/menu refactor). |
+| `packages/admin/src/index.ts` (additive) | `export * from "./application-api.ts"`. |
+| `packages/control-plane/src/application-gateway.ts` (new) | CP verification boundary: `createHmacApplicationAssertionVerifier` (HMAC-SHA256 over the canonical payload, constant-time proof/key compare, single-use nonce store, fail-closed), `createApplicationGateway` (admission via `admitAdminControlPlaneAssertion` BEFORE any domain entry; `TrustedRuntimePrincipal` from the verified payload only), the internal route table, and `registerApplicationRoutes(api, gateway)` mirroring the `environmentAgents.registerRoutes` precedent (server.ts:222). Production composition of the services + verifier is a recorded WIR001 input (bound Q2-A). |
+
+Not touched: `packages/contracts/**`, `packages/cli/**` (S5/WIR001), `pages.ts` (UX001),
+`agent-gateway.ts` / `environment-agent-registry.ts` (agent-auth owners), `store/sqlite.ts`
+(#196 lane), root manifests / lockfiles.
+
+## 2. Assertion flow (API002-K1)
+
+1. Admin route handler → existing `requireRole(min)` (401 unauthenticated / 403 rank / **403 per-session
+   CSRF for session POSTs**) — all before any adapter or domain code.
+2. `resolveApplicationPrincipal`: session user → subject kind `user`; Bearer api token → subject kind
+   `machine` with the `resolveApiToken`-stored role+tenant (no third identity source exists).
+3. Tenant derivation: frozen `deriveApplicationTenant` — non-admin tenant is the principal tenant under
+   every carrier; admin cross-tenant only via `?tenant=&audit_reason=`, audited admin-side first
+   (`audit_log` action `application.cross_tenant`), then the assertion carries the resulting effective
+   tenant only (bound Q8; S0 payload stays CLOSED).
+4. Assertion: `AdminControlPlaneAssertion {key_id, payload, proof}`; payload binds method, absolute path,
+   sha256 of the exact forwarded body, tenant, role, `issued_at < expires_at` (120 s), a random single-use
+   nonce and the route-derived `operation_key`. Proof = HMAC-SHA256 over the canonical (stableStringify)
+   payload with the operator-configured shared secret.
+5. Transport: one `POST /v1/application/invoke` envelope `{assertion, principal{tenant,role}, request{method,
+   path, body}}`. The assertion is the ONLY authentication — the legacy static service token is never
+   attached and never accepted as principal proof; agent tokens are never principal proof; `X-Tenant` /
+   `X-Role` headers are never read anywhere.
+6. CP gateway recomputes the expected binding from the forwarded facts and admits through the frozen
+   `admitAdminControlPlaneAssertion` (binding → freshness `[issued_at, expires_at)` → verifier proof/nonce).
+   Fail-closed: `verifier == undefined` ⇒ every route returns the typed `unavailable` outcome with ZERO
+   domain calls (admin-side unconfigured secret also short-circuits to typed 503 before any network call).
+7. Domain dispatch uses `TrustedRuntimePrincipal {tenant: payload.tenant, isAdmin: false}` — the application
+   principal's ONLY cross-tenant authority is the audited selection carried as the payload tenant (bound
+   Q8); domain-level platform-admin visibility is deliberately never derived from the HTTP surface.
+
+## 3. Role / action / object → route matrix (K2/K3/K4)
+
+| Route (admin surface) | Action | Method/CSRF | Visibility authority | Min role |
+|---|---|---|---|---|
+| `/api/v1/environments` | environment:list | GET | `EnvironmentService.list` (tenant-scoped, tombstones hidden) | viewer |
+| `/api/v1/environments` | environment:create | POST | RT003 revision + ENV002 create (durable CREATE op) | operator |
+| `/api/v1/environments/:envId` | environment:read | GET | `EnvironmentService.get` (not-visible == absent) | viewer |
+| `/api/v1/environments/:envId/execute` | environment:execute | POST | ENV002 `claimOperation("EXECUTE")` admission | operator |
+| `/api/v1/environments/:envId/executions[/:executionId][/logs]` | execution:read / log:read | GET | `EnvironmentService.listHistory` + per-execution lookup; logs via `StorageBackend.getBytes` | viewer |
+| `/api/v1/environments/:envId/save` | environment:save | POST | CHK002 `CheckpointSaveService.claim` (durable SAVE op) | operator |
+| `/api/v1/environments/:envId/release` | environment:release | POST | RES001 `ReleaseOrchestrationService.release` | operator |
+| `/api/v1/environments/:envId/resume` | environment:resume | POST | RES002 `ResumeOrchestrationService.resume` (+ composition-provided worker identity; unconfigured ⇒ typed unavailable) | operator |
+| `/api/v1/environments/:envId/delete` | environment:delete | POST | ENV002 `claimOperation("DELETE")` admission | operator |
+| `/api/v1/environments/:envId/operations/:opId` | poll (environment:read) | GET | **environment-row-first (bound Q4)**: env visibility BEFORE the op row is read; `op.env_id` must equal the authorized env | viewer |
+| `/api/v1/environments/:envId/checkpoint[/artifact]` | checkpoint:read / transient-evidence:read | GET | env visibility + `store.getCheckpoint` identity checks; signed URL only AFTER authz via `getSignedUrl(key, ≤300 s, "read")`, opaque `durable_ref`, response-only; non-OSS backend ⇒ typed unavailable (never a fabricated URL) | viewer |
+| `/api/v1/builds` | build:create | POST | RT003 `requestBuild` with the payload tenant forced into `build.source.tenant` | operator |
+| `/api/v1/builds/:operationId` | build:read | GET | store record tenant == payload tenant | viewer |
+| `/api/v1/runtime-revisions/:revisionId[/evidence]` | runtime-revision:read / runtime-evidence:read | GET | `RuntimeRevisionService.getRevision` tenant scope | viewer |
+
+Every foreign/guessed id of every kind returns the pinned
+`{code: "not_visible", message: "resource not visible", operation_id: null}` (HTTP 404) — byte-identical to
+absent for non-admins. Every mutation response is a frozen S0 shape: `ApplicationAcceptedOperation` while the
+durable op is nonterminal, else the `ApplicationOperationPollResponse` of the durable op (an already-terminal
+op can never be claimed as an acceptance — the S0 superRefine forbids it and the adapter reports the durable
+truth in the poll shape instead). Domain failures keep the durable op FAILED/ambiguous and surface through
+polling with sanitized safe errors (`saveOutcomePreservesReleaseTruth`, `applicationOutcomeFromOperation`).
+
+Mutation acceptance details (K5): same idempotency key + same input observes the same durable op (ENV002
+claim/observe, CHK002 observe-before-claim, RES001/RES002 content-derived op ids); same key + different
+input conflicts before any effect.
+
+## 4. Recorded implementation decisions (within F1 / bound adjudications)
+
+- **Owner projection seam.** `ApplicationEnvironmentView` requires the full `RuntimeOwner` for environments
+  with a live owner, but the public `Store` interface exposes no RuntimeOwner read (the
+  `environment_runtime_owners` row is internal). The gateway takes an injected `ownerProjection` dep and
+  returns the typed `unavailable` outcome for owned-environment views when it is unconfigured (fail-closed,
+  never a fabricated owner). Supplying the public store read primitive + wiring is a **WIR001 input**
+  (store DDL/reads are the store owners' surface; `sqlite.ts` was read-only for this lane).
+- **`isAdmin: false` at the domain principal.** The audited-selection RESULT travels as the payload tenant
+  (bound Q8). Deriving domain-level `isAdmin` from the assertion role would let an unaudited admin bypass
+  per-object tenant checks (violating API002-P3 `missing_selection_forbidden`), so the gateway never does.
+- **Resume worker identity.** `ResumeRequest.worker` is a composition-resolved identity (RES002 Q6/WIR001);
+  the gateway exposes a `resumeWorker` dep and returns typed unavailable when unconfigured.
+- **Nonce retention clock.** The verifier's single-use window is measured on the SAME clock the freshness
+  admission uses (injected in tests, real clock in production); retention = assertion expiry + TTL, so a
+  replay is rejected at least throughout every possible freshness window.
+- **Response status mapping (admin).** `not_visible`→404 (indistinguishable from absent), `forbidden`→403,
+  `unauthenticated`→401, `invalid`→400, `conflict`/`ambiguous`→409, `unavailable`→503; transport
+  unreachable/malformed ⇒ typed 503. N6: unconfigured channel ⇒ every new route 503 typed-unavailable, legacy
+  routes byte-identical.
+
+## 5. Kernel / oracle → test mapping (§3c-B coverage table)
+
+| Kernel / oracle | Code location | Tests |
+|---|---|---|
+| K1 assertion binding/nonce/expiry | `application-api.ts` signer; `application-gateway.ts` verifier + `admit` | CP: `DC-K1-binding-fields` ×6, tampered proof, unknown key_id, `DC-K1-expiry-boundary`, `DC-K1-nonce-replay`, fail-closed admission; P4 (real channel) |
+| K1 fail-closed unconfigured (N6) | gateway `verifier == undefined`; admin transport unconfigured | CP `DC-K1-verifier-unconfigured` (zero domain calls); admin `N6` (503 typed, legacy identical) |
+| K1 no agent/service-token principal proof | gateway (assertion-only route) | CP `DC-MN-no-agent-channel-reuse`; admin F3 (invoke rejects bare token) |
+| K2 tenant invariance (N3/N4/P3) | admin `deriveApplicationTenant` + audit; gateway `trustedPrincipal` | admin `N4` (headers/body/query), `N3` (token ceiling), `P3` (audited cross-tenant + audit row); CP tenant-divergence + forged-carrier cases |
+| K3 mutation role+CSRF (N1/N7) | admin `requireOperator`/`requireViewer` discipline | admin `N1` (7 mutating routes × session+token, zero CP calls), `N7` (missing/wrong CSRF, bearer exempt); CP viewer-mutation re-check |
+| K4 per-object authz (N2) | gateway handlers over the owning domain authorities | CP `N2` (10 foreign/guessed kinds, pinned shape), env-row-first polling (store-call counter), foreign build/revision |
+| K4 signed URLs (Q5) | gateway `handleCheckpointArtifact` | CP `DC-K4-signed-url-after-authz` (a/b/c); admin `DC-MN-signed-url-not-persistable` |
+| K5 durable truth (F1/F2/P1) | S0 shapes + adapter response mapping | CP F1 (save fail via polling), release terminal via polling, F2 idempotency+conflict, `DC-K5-acceptance-truth`; admin `P1` (full lifecycle), `P2` (machine Bearer equivalence), `F2` |
+| Legacy regression (F3) | — | admin `F3` + `DC-MN-legacy-surface-untouched`; existing admin (57) + CP (393) suites green |
+| P4 real channel | two real HTTP listeners + real HMAC over the wire | `verify/v0.4-api002/run-20261005-b1/06-p4-topology.txt` (operator-session + machine-Bearer variants; pids/ports/secret provenance, never the value) |
+
+Non-claims: route/poll tests never prove OSS signed delivery (dev/fs backends yield typed unavailable), real
+provider effects, or UI behavior (VAL001/INT001/UX001 ownership). RES002 full resume-success oracles remain
+RES002's own suite; API002 proves the resume route wiring + truthful typed-failure/success surfacing.
+
+## 6. WIR001 inputs recorded (not API002 work)
+
+1. Production composition: construct `EnvironmentService`/`RuntimeRevisionService`/`Release`/`Save`/`Resume`
+   + the HMAC verifier from `ECF_APPLICATION_ASSERTION_SECRET` and call
+   `registerApplicationRoutes(cp.api, createApplicationGateway(deps))` in `createControlPlane`
+   (server.ts already anticipates `environmentService?`).
+2. Public Store read primitive for the live `RuntimeOwner` + wire it as the gateway `ownerProjection`.
+3. Resume worker identity resolver (`resumeWorker`) for real deployments.
+4. Admin CLI env plumbing for `ECF_APPLICATION_ASSERTION_SECRET`/`_KEY_ID` (`commands/admin.ts`).

@@ -13,6 +13,8 @@ import { EcfError } from "@ecf/contracts";
 import { AdminStore } from "./users.ts";
 import type { AdminRole, AdminUser } from "./users.ts";
 import { CpClient, CpError } from "./cp-client.ts";
+import { APPLICATION_ASSERTION_KEY_ID, createApplicationAssertionTransport, registerApplicationApiRoutes } from "./application-api.ts";
+import type { ApplicationApiRouteRegistrar } from "./application-api.ts";
 import { layout, table, pill, card, flash, esc, escAttr, fmtTime, pager, paginate, refreshButton } from "./pages.ts";
 
 /**
@@ -110,6 +112,11 @@ export const AdminServerConfigSchema = z.object({
   dbPath: z.string().default(".ecf/admin.sqlite"),
   controlPlaneUrl: z.string().default("http://127.0.0.1:8787"),
   controlPlaneAdminToken: z.string().default(""),
+  // API002 authenticated application API (bound Q1/Q3): operator-configured
+  // shared assertion-channel credential; unset => the application routes fail
+  // closed with typed 503 (legacy routes unchanged).
+  applicationAssertionSecret: z.string().nullish(),
+  applicationAssertionKeyId: z.string().default(APPLICATION_ASSERTION_KEY_ID),
   reportsDir: z.string().default("verify-reports"),
   bootstrapPassword: z.string().nullish(),
   autoRefreshSeconds: z.number().int().positive().default(15),
@@ -2510,6 +2517,31 @@ export function createAdminServer(
     return { jobs_total: jobs.length, by_state: byState, at: new Date().toISOString() };
   });
 
+  // ---- API002 authenticated application API (S4 first holder, #127) ---------
+  // Additive registration only: the existing legacy routes above are
+  // untouched. The application routes resolve principals through the same
+  // authFrom/requireRole machinery and carry a signed request-bound assertion
+  // to the control-plane application gateway (verified BEFORE domain entry).
+
+  const applicationTransport = createApplicationAssertionTransport({
+    baseUrl: config.controlPlaneUrl,
+    channel: {
+      secret: config.applicationAssertionSecret ?? null,
+      keyId: config.applicationAssertionKeyId,
+    },
+  });
+  registerApplicationApiRoutes(
+    app as unknown as ApplicationApiRouteRegistrar,
+    {
+      transport: applicationTransport,
+      audit: (auth, action, target, detail) => store.addAudit(auth.user.username, action, target, detail),
+    },
+    {
+      requireViewer: requireRole("viewer"),
+      requireOperator: requireRole("operator"),
+    },
+  );
+
   return { app, store, config };
 }
 
@@ -2520,6 +2552,8 @@ export async function main(): Promise<void> {
     dbPath: process.env.ECF_ADMIN_DB ?? undefined,
     controlPlaneUrl: process.env.ECF_CP_URL ?? undefined,
     controlPlaneAdminToken: process.env.ECF_ADMIN_TOKEN ?? process.env.ECF_CP_ADMIN_TOKEN ?? undefined,
+    applicationAssertionSecret: process.env.ECF_APPLICATION_ASSERTION_SECRET ?? undefined,
+    applicationAssertionKeyId: process.env.ECF_APPLICATION_ASSERTION_KEY_ID ?? undefined,
     reportsDir: process.env.ECF_REPORTS_DIR ?? undefined,
     bootstrapPassword: process.env.ECF_ADMIN_BOOTSTRAP_PASSWORD ?? undefined,
   });
