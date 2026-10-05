@@ -1,0 +1,129 @@
+# WIR001 TEST MATRIX — PREPARATION DRAFT (oracle IDs frozen from W2-R1 §WIR001 + AMENDMENT-A1 §B)
+# DRAFT_NOT_BOUND: PENDING anchors resolve at bind. The Builder names every test with its oracle ID.
+# The pack may add oracles (narrowing); deleting or weakening one is forbidden.
+version: 1
+pack: v0.4-WIR001-PREP
+base: 35cbb9970627f1bd2edda450aa9bd823b5241144
+conventions:
+  naming: "<ORACLE-ID> <short slug> (WIR001)"
+  kernels: [WIR001-K1, WIR001-K2, WIR001-K3, WIR001-K4, WIR001-K5, WIR001-K6]
+  pending_rule: >-
+    API002-dependent anchors (P2 route mechanics, N1-5 verifier seam) are PENDING until API002@<merge>;
+    at bind they are mapped onto the merged API002 module/symbols. Everything else is executable
+    knowledge now.
+
+positive_oracles:
+- id: WIR001-P1
+  title: clean install, typecheck, build/basic smoke on the assembled workspace
+  kernel: WIR001-K3
+  steps:
+  - fresh clone/worktree at the bound base; pnpm install --frozen-lockfile exits 0
+  - pnpm typecheck exits 0; pnpm test >= baseline counts at the bind base
+  - assembled "ecf serve" starts and /v1/health answers; ecf agent boot reaches heartbeat (fake provider)
+  evidence: verify/v0.4-wir001/<run-id>/ raw .txt + SHA256SUMS; toolchain identity (node/fnm, pnpm)
+- id: WIR001-P2
+  title: assembled CP+agent+admin start and one smoke create/execute via API on a local tuple
+  kernel: WIR001-K1
+  pending: API002 route mechanics (PENDING_MERGE) — bind maps the route family onto the merged tree
+  steps:
+  - start CP (buildSystem path) with fake/fixed-pool tuple, durable fs storage, gate configured
+  - start admin + one local agent with gated-OCI env set (or record the tuple limitation)
+  - via the API (API002 operator routes once merged): create Environment -> execute command -> poll to terminal
+  - legacy /v1/jobs submit still succeeds on the same assembled process (shared smoke)
+  evidence: run transcript, route inventory exercised, topology record (multi-process local acceptable)
+- id: WIR001-P3
+  title: one READY revision executed as a Generic Job (NET001 lane) and as an Environment command (AMENDMENT-A1 §B)
+  kernel: WIR001-K5
+  requires: Linux gated tuple; ECF_GATED_OCI_HOLDER_IMAGE digest-pinned; RT003 revision brought READY
+  steps:
+  - register/prebuilt the revision -> READY projection
+  - run the same revision as a revision-backed Generic Job through the A1 lane (NET001)
+  - run the same revision as an Environment command
+  - recorded executed digests equal the projection manifest digest on both lanes
+  evidence: digests, gate admission/readback/teardown records; BLOCKED-with-evidence if no capable tuple (never a silent skip)
+
+negative_oracles:
+- id: WIR001-N1-1
+  title: missing build backend => build admission disabled with explicit reason; legacy Job path operational
+  kernel: WIR001-K1
+  given: composition without the Q3 build group (or backend unconfigured)
+  expect: typed admission refusal, stable machine-readable reason (e.g. build_backend_unconfigured); prebuilt registration per RT003 semantics; prebuilt-image Generic Job submit/execute still succeeds
+- id: WIR001-N1-2
+  title: missing registry credential => build admission disabled with reason
+  kernel: WIR001-K1
+  expect: refusal reason registry_unconfigured; legacy path unchanged
+- id: WIR001-N1-3
+  title: non-durable storage backing (mem) => checkpoint-producing Environment ops disabled with reason
+  kernel: WIR001-K1
+  expect: Save/Release admission refusal reason checkpoint_backing_not_durable; Job artifacts on the same storage still work
+- id: WIR001-N1-4
+  title: missing network gate tuple => Environment execution admission disabled with reason
+  kernel: WIR001-K1
+  expect: refusal reason gate_intent_unconfigured; no Environment command dispatched; legacy ungated legacy-CP Job behavior preserved (config.ts:66-70 semantics)
+- id: WIR001-N1-5
+  title: unconfigured principal channel => API002 application routes fail closed
+  kernel: WIR001-K1
+  pending: API002 merged surface
+  expect: API001 admitAdminControlPlaneAssertion outcome unavailable (verifier null); legacy admin pages + legacy /v1 routes keep working
+- id: WIR001-N1-6
+  title: invalid (schema-failing) capability config => startup or admission fails closed with reason, never a default-on
+  kernel: WIR001-K1
+  expect: zod-validated config rejects; if accepted-optional, admission stays disabled with reason; no silent default enabling
+- id: WIR001-N2
+  title: legacy agent receives only Job work
+  kernel: WIR001-K4
+  steps:
+  - register an agent that never polls /v1/agent/environment/* (legacy gateway heartbeat only)
+  - create an Environment and submit a legacy Job
+  expect: Environment commands never routed to the legacy agent (registry dispatch path only); legacy Job assignment delivered; CP-side capability satisfaction (environment-agent-registry.ts:271,286) holds
+- id: WIR001-N2b
+  title: revision-backed Job with only legacy/incapable agents => typed fail-closed, never sent
+  kernel: WIR001-K5
+  given: an agent pool with no gated-OCI capability advertisement
+  expect: typed fail-closed outcome; zero dispatch of the revision-backed Job; zero processes launched on incapable agents
+- 'WIR001-DC-MN-COMP-1: direct construction of the composition helper with an unsupported dep key / wrong dep type
+  is rejected (strict deps admission, RES001/CHK002 SERVICE_DEPS_KEYS precedent) — never a silent ignore.'
+- 'WIR001-DC-MN-COMP-2: composing with environmentService absent leaves environmentAgents null and disables ONLY the
+  Environment feature paths with the explicit reason; legacy loops (scheduler/renew/observe/sweeper/pool/cancel-reaper)
+  start unchanged.'
+- 'WIR001-DC-MN-CFG-1: config groups reject unknown/invalid fields (zod strictness); partial config never half-enables
+  a capability (each flag independently fail-closed).'
+- 'WIR001-DC-MN-MIG-1: duplicate migration version or non-monotonic owner order in the registry is a startup
+  EcfError (exactly-once self-check), not a silent reorder.'
+- 'WIR001-DC-MN-MIG-2: a DB whose user_version exceeds the registry head raises IncompatibleStoreSchemaError and the
+  DB file is left unmodified (no partial apply; ROLLBACK preserves the original).'
+- 'WIR001-DC-MN-NODE-1: node-side handler registration is one-per-kind — a second registerCheckpointSaveCaptureHandler /
+  registerCheckpointRestoreInstallHandler replaces nothing silently and is refused or explicitly documented per the
+  owner method contract; WIR001 wiring registers exactly one of each.'
+
+failure_oracles:
+- id: WIR001-F1
+  title: migration startup on a copied v0.3 DB succeeds, data preserved
+  kernel: WIR001-K2
+  given: Q2 fixture (v0.3 schema blob 069489bb1ca1c0b8dc3cbc588449e08f8b4dbf56 at tag v0.3.0; user_version=0; seeded v0.3 rows)
+  expect: one-transaction additive migration to registry head; all v0.3 rows readable through legacy paths; user_version = head; exclusive-lock ordering preserved
+- id: WIR001-F2
+  title: older binary refuses a migrated (newer-schema) DB
+  kernel: WIR001-K2
+  steps:
+  - migrate a DB to head with the assembled build
+  - open it with a binary/registry capped at an older supported version (IncompatibleStoreSchemaError path)
+  expect: refusal with persisted vs supported versions; no silent run on ignored new ownership state (L2 §11 line 263)
+- id: WIR001-F3
+  title: legacy Generic Job end-to-end regression on the assembled build
+  kernel: WIR001-K6
+  expect: prebuilt-image Job submit -> placement -> execution -> collect -> completed on the assembled CP+agent; outcomes regression-identical to base (NET001-K8); no Environment regressions introduced into the legacy path
+- id: WIR001-F4
+  title: legacy prebuilt Job end-to-end regression incl. dispatch/runtime selection (AMENDMENT-A1 §B)
+  kernel: WIR001-K6
+  expect: identical legacy Job inputs produce dedupe/retry/status/log/artifact/gate outcomes unchanged with the revisionLane wiring present (lane stays inert for prebuilt Jobs)
+- 'WIR001-F5 (narrowing addition): migration interrupted mid-transaction (injected failure inside up()) leaves the DB
+  at the prior user_version with original state intact (ROLLBACK path, prepareCompatibleSchema error handling).'
+- 'WIR001-F6 (narrowing addition): partial composition failure (an owner constructor throws during buildSystem)
+  surfaces a typed startup error; no half-listening process (store handle closed / fail-closed construction precedent,
+  server.ts:128-133).'
+
+coverage_note: >-
+  §3c builder coverage table maps each kernel K1..K6 to its oracles: K1->N1-1..N1-6; K2->F1,F2,DC-MN-MIG-*; 
+  K3->P1,DC-MN-COMP-*; K4->N2; K5->P3,N2b; K6->F3,F4. Every oracle names its exact test file at bind
+  (composition.test.ts / migrations.test.ts / compose wiring tests / node wiring tests + smoke evidence).

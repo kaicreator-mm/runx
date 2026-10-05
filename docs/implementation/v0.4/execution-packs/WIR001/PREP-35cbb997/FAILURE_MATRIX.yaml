@@ -1,0 +1,64 @@
+# WIR001 FAILURE MATRIX — PREPARATION DRAFT
+# Failure/restart/ambiguity handling for composition convergence. DRAFT_NOT_BOUND.
+version: 1
+pack: v0.4-WIR001-PREP
+base: 35cbb9970627f1bd2edda450aa9bd823b5241144
+
+failures:
+- id: WIR001-FAIL-1
+  class: composition_failure
+  trigger: any owner-service constructor throws during buildSystem/createControlPlane composition
+  handling: typed startup error; construction fails closed (store handle closed, no listener bound — server.ts:128-133 / admin S001 precedent); process exits non-zero; no partial system
+  test: WIR001-F6
+- id: WIR001-FAIL-2
+  class: migration_failure
+  trigger: an owner migration's up() throws mid-transaction on an existing DB
+  handling: ROLLBACK preserving the original DB (existing prepareCompatibleSchema error path, sqlite.ts:1587-1593); user_version unchanged; startup refuses with the original error; backup-before-migration recorded as the deployment step (L2 §11)
+  test: WIR001-F5
+- id: WIR001-FAIL-3
+  class: incompatible_schema
+  trigger: DB user_version greater than the registry head (older binary on a migrated DB)
+  handling: IncompatibleStoreSchemaError with persisted vs supported versions; no silent run (WIR001-F2)
+  test: WIR001-F2, WIR001-DC-MN-MIG-2
+- id: WIR001-FAIL-4
+  class: capability_missing
+  trigger: required capability/config absent or invalid at admission time (build, registry, storage durability, gate, principal channel, gated-OCI agent)
+  handling: typed admission refusal with stable reason (fail-closed matrix, EXECUTION_CONTRACT §3); legacy Job paths keep working; never a crash of the running process; never a silent fallback
+  test: WIR001-N1-1..N1-6
+- id: WIR001-FAIL-5
+  class: incapable_agent_dispatch
+  trigger: revision-backed Job ready while no agent advertises the gated-OCI capability
+  handling: typed fail-closed outcome; Job not dispatched; zero processes launched (AMENDMENT-A1 §B NET001-K7-aligned)
+  test: WIR001-N2b
+- id: WIR001-FAIL-6
+  class: missing_dependency
+  trigger: API002 not merged at WIR001 bind attempt
+  handling: WAITING_DEPENDENCY, no dispatch (W1-R1 lifecycle); no partial wiring of PENDING surfaces
+  test: lifecycle rule (no test)
+- id: WIR001-FAIL-7
+  class: owner_defect_discovered
+  trigger: a semantic defect in an owner module surfaces while composing (constructor rejects a legitimate dep, handler refuses valid composition, negotiation logic contradicts the pack)
+  handling: route to that owner as new authorized Builder work (W2-R1 §WIR001 Failure handling); record in L3 + evidence; never fix silently in wiring; WIR001 continues only if the defect is out of its critical path, else BLOCKS with evidence
+  test: none (process rule)
+- id: WIR001-FAIL-8
+  class: real_tuple_unavailable
+  trigger: no Linux gated tuple (P3) or no capable local tuple (P2 environment leg)
+  handling: BLOCKED with command/exit/log if started; unit/fake evidence still produced and never claimed as the real tuple PASS (common routing)
+  test: P2/P3 evidence rules
+- id: WIR001-FAIL-9
+  class: restart_convergence
+  trigger: CP process restart after composition (services reconstructed from durable state)
+  handling: store reopen re-runs the registry gate idempotently (already-at-head = no-op); nodeImages durable reconstruction unchanged (server.ts:108-133); background loops restart via cp.start(); no migration re-execution, no state change on reopen
+  test: covered by WIR001-F1 reopen assertions + migration tests (idempotent second open)
+- id: WIR001-FAIL-10
+  class: pack_invalid
+  trigger: IMPLEMENTATION_MAP anchor mismatch (symbol missing/renamed) at bind or execution time
+  handling: STOP TASK_PACK_DEFECT; never a fuzzy re-anchor (RES001 BINDING precedent)
+  test: bind-time review checklist item
+
+global_rule: >-
+  invalid input -> typed safe rejection; implementation defect -> FAIL; required real environment unavailable ->
+  BLOCKED with command/exit/log (unit/fake evidence is still required and is not a PASS of the real tuple);
+  missing dependency -> WAITING_DEPENDENCY, no dispatch; TASK_PACK_DEFECT / ARCHITECTURE_CONTRADICTION /
+  EXECUTION_PACK_INVALID route to the owning Controller on #110 (copy on #128); no silent redesign, weaker oracle,
+  scope widening or freedom self-promotion. Independent work continues. Preserve all frozen inputs and original evidence.

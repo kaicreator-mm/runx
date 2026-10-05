@@ -1,0 +1,427 @@
+# WIR001 JIT Execution Pack — PREPARATION DRAFT.
+# =====================================================================
+# DRAFT / NOT BOUND / NOT EXECUTABLE / ADVISORY ONLY.
+# Prepared by analysis dispatch zcode-kimi-analyst-wir001 from
+# version/v0.4.0@35cbb9970627f1bd2edda450aa9bd823b5241144
+# (tree f8072d8df5a3e0847088ada2ce9b3b3dbc377e85) on prep branch
+# prep/v0.4-WIR001. readiness=DRAFT_NOT_BOUND and manifest_sha=PENDING
+# make this pack non-executable. A Builder MUST STOP until the Controller
+# performs the JIT bind: replaces API002@PENDING_MERGE with the exact merge
+# SHA, re-anchors every PENDING API002 surface against the merged tree,
+# adjudicates Q1..Q8 on #110, re-verifies every IMPLEMENTATION_MAP.md anchor
+# against the live integration tree, and fills
+# base_sha/base_tree/branch/manifest_sha. A semantic defect found in an owner
+# module is routed to that owner (new authorized Builder work), never fixed
+# in wiring.
+# =====================================================================
+schema: ai-dev/execution-pack-v4
+pack_id: v0.4-WIR001-PREP
+task_id: WIR001
+repository: kaicreator-mm/runx
+version: v0.4.0
+parent_issue: '#128'
+readiness: DRAFT_NOT_BOUND
+pack_state_at_generation: PACK_DRAFT # analysis-only; never a Builder authorization
+analysis_base:
+  sha: 35cbb9970627f1bd2edda450aa9bd823b5241144
+  tree: f8072d8df5a3e0847088ada2ce9b3b3dbc377e85
+  note: >-
+    Live integration HEAD when this draft was prepared (RES002 PR #207 merge,
+    which is also the analysis base of the bound API002 pack
+    v0.4-API002-35cbb997-E1). The Controller re-reads the then-current exact
+    version/v0.4.0 SHA/tree at bind and re-verifies every anchor; drift beyond
+    material_paths => rebind.
+base_sha: PENDING_CONTROLLER_BIND # filled at bind from the live integration SHA (analysis_base recorded above)
+base_tree: PENDING_CONTROLLER_BIND
+manifest_sha: PENDING # git blob of the bound MANIFEST, filled at bind per project convention
+integration_target: version/v0.4.0
+branch: PENDING_CONTROLLER_BIND # expected task/v0.4-WIR001-composition-convergence, cut by the Controller at bind
+branch_start_rule: >-
+  Controller cuts the task branch at the live integration SHA only after API002 merges
+  (API002@PENDING_MERGE replaced with its exact 40-hex merge SHA), Q1..Q8 are adjudicated on #110,
+  and every IMPLEMENTATION_MAP.md anchor is re-verified against the merged tree (including the
+  merged API002 modules and any owner-module drift). Symbol-level mismatch or missing seam =>
+  STOP TASK_PACK_DEFECT; never a fuzzy re-anchor.
+
+task_pack_ref: b418ca97edda627557426fefdc7db75162f69424:docs/implementation/v0.4/task-packs/WAVE2-R1.md#wir001--production-composition-convergence
+frozen_authority:
+  task_pack_blob: 2a55c8fc7c62051f5d8cf5f3348d5475950f9e42 # verified at analysis base 35cbb997 (git hash-object WAVE2-R1.md)
+  wave1_common_rules: b418ca97edda627557426fefdc7db75162f69424:docs/implementation/v0.4/task-packs/WAVE1-R1.md (blob 75326dcf0122d5b562929100955a2c6c5771b6af; normative S0-S5 slots, lifecycle, evidence rules; WIR001 is the SOLE S5 holder)
+  amendment_a1: 'docs/implementation/v0.4/task-packs/AMENDMENT-A1-OBS1.md (blob 64e30b4eb48044a6453423be0ad51ff9985e3fb5) — GOVERNS where it differs: §B upgrades WIR001 to W2-R2 (WIR001-K5/K6, WIR001-P3, WIR001-N2b, WIR001-F4; capability-selected routing of revision-backed Jobs, fail closed). Frozen PRD/L2/DAG unchanged; 0 dependency edges added/removed.'
+  frozen_prd: 'docs/PRD-v0.4-DRAFT.md at commit 935a57334ec3781323537b7ad16432fb50d64a5a, blob 9daa112560c7d93c8c8610a3823ce3bfa001c92c (§11 v0.3 compatibility — line 137: existing v0.3 CLI behavior compatible, no new management CLI; §12 exact-candidate assembly; P5)'
+  frozen_l2: 'docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md at commit b099c8515af0b41c0dd4efc9d0efdf487865a017, blob d1d55d5aa5b06a1ff6226fa962ceab182af5d0b2 (§3 cli composition root; §11 lines 261/263 — migration: back up single-active DB, additive schema version/table/index changes in one controlled migration, retain legacy schemas, capability negotiation, never send unknown typed commands to an old agent; rollback: disable new admission, no destructive down-migration, old binary refuses incompatible schema; §12 serial convergence of scheduler/gateway/CLI wiring)'
+  frozen_dag: '#108 DAG-v0.4-R1; WIR001 row: RT003 + ALLOC001 + NET001 + ENV003 + CHK002 + CHK003 + RES001 + RES002 + API002 -> WIR001; WIR001 -> UX001, UX002, INT001; sole S5 owner'
+  upstream_bound_packs:
+  - docs/implementation/v0.4/execution-packs/RES001/690b0ff7/ (BOUND; merged @0fd7230a)
+  - docs/implementation/v0.4/execution-packs/RES002/0fd7230a/ (BOUND; merged @35cbb997)
+  - docs/implementation/v0.4/execution-packs/API002/35cbb997/ (BOUND on origin/task/v0.4-API002-application-api-adapter @ ab7f1c45; IN-FLIGHT — API002 surfaces marked PENDING, re-anchored at bind; Q1..Q8 adjudicated #110 comment 5985651646)
+  pinned_standard_revision: 88aa35a6ac6ceec859c7c1d9114828873842c0c5 (standards/EXECUTION_PACK_STANDARD.md; runx DISPATCH-PROTOCOL-v0.4 §3b R2 + §3c/§3d apply)
+  example_bound_packs:
+  - docs/implementation/v0.4/execution-packs/RES001/690b0ff7/
+  - docs/implementation/v0.4/execution-packs/RES002/0fd7230a/
+  - docs/implementation/v0.4/execution-packs/API002/35cbb997/
+
+dependency_completion:
+- RT003@23b62f2db216286a2d49c68a1c6ab8e5da50d4ee # Merge RT003 (#148, #120)
+- ALLOC001@9696f8353dc21ee6a93fa17ffcb9838e78893358 # Merge ALLOC001 (#145, #118)
+- NET001@2ac9aa9ad593df35fea8a735ccd5fc8acf1547c9 # Merge NET001 (#193, #122; W1-R2 per AMENDMENT-A1 §A)
+- ENV003@b95c830e29323ba694485b10533413d23b142483 # Merge ENV003 (#162, #123)
+- CHK002@690b0ff70a84c2ec7667ca4fffec9652292d3c1f # Merge CHK002 R2 (#201)
+- CHK003@31cdf272737c604a31ca62eb5549483b4a41cae2 # Merge CHK003 (#149, #121; SEC1 #202 @9ec3a2c in base)
+- RES001@0fd7230a9c3abccb044cd53cbe780adf4ad264a9 # Merge RES001 (#204)
+- RES002@35cbb9970627f1bd2edda450aa9bd823b5241144 # Merge RES002 (#207) = this analysis base HEAD
+- API002@PENDING_MERGE # PLACEHOLDER — IN-FLIGHT on origin/task/v0.4-API002-application-api-adapter (bound pack v0.4-API002-35cbb997-E1 at ab7f1c45, code not yet pushed; dispatch v0.4-API002-B1). Replace with the exact merge SHA at bind; every API002 surface anchor stays PENDING until then.
+- ENV002@4a8ae6f0c9bbc4617b9d9baee72a8e4b09945ab2 # transitive
+- CHK001@855850e13cabdb495f1c6a4413bc6c6698ceb2d0 # transitive
+- RT001@72c404c2964a9c2ca486caaf80948fe81a51cfa4 # transitive
+- RT002@2189c48459ec954fcc11a1aea701fa0d8b20445d # transitive
+
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+risk: high
+review: required_fresh_independent_exact_sha
+l3_required: true # docs/implementation/v0.4/l3/WIR001_composition-convergence.md — capability/config fail-closed inventory
+executor: lower-cost LOCAL_BUILDER eligible after JIT bind (repository wiring per MODEL_USAGE_POLICY §3) with Strong-capable independent review
+pinned_standard_revision: 88aa35a6ac6ceec859c7c1d9114828873842c0c5
+generated_by: zcode-kimi-analyst-wir001 (advisory draft for claude-code:runx-v04-controller)
+generated_at: '2026-10-04'
+retention: durable
+package_excluded: true
+
+s5_slot:
+  id: S5
+  concern: root package.json/pnpm-workspace.yaml/pnpm-lock.yaml/tsconfig.base/vitest root config/CLI composition root
+  merge_order: ['WIR001 (sole holder; no pre-WIR001 task held it — verified at 35cbb997 that every owner service is constructed only in tests)']
+  rule: >-
+    WIR001 alone edits root manifests/lockfile/CLI composition; RES001/RES002/API002/UX001/UX002 never do
+    (W2-R1 diff line 22). No new external dependency without a recorded need from an owner pack; no new package
+    unless a Wave-0/1 pack introduced one unregistered (verified at base: all 11 packages/* are registered in
+    pnpm-workspace.yaml, tsconfig and vitest projects — S5 manifest work is expected to be zero or near-zero).
+
+package_placement:
+  decision: existing_package_modules
+  host_packages: [packages/cli, packages/control-plane, packages/node-agent, packages/admin]
+  preferred_module_paths:
+  - packages/cli/src/compose.ts # CLI composition root: buildSystem gains owner-service construction (name of new helpers may vary)
+  - packages/cli/src/config.ts # CLI config schema: additive build/environments/principal-channel/capability keys
+  - packages/control-plane/src/composition.ts # NEW CP-side composition helper wiring owner services into createControlPlane deps (name may vary; may also live in server.ts additively)
+  - packages/control-plane/src/store/migrations.ts # NEW ordered migration registry (owner-supplied migrations; see EXECUTION_CONTRACT.md migration design)
+  - packages/control-plane/src/config.ts # additive config groups (fail-closed capability flags)
+  - packages/node-agent/src/main.ts # node entry: revisionLane resolver, capture/restore handler registration, capability advertisement (S3 consumers; main.ts itself is WIR001's allowed write set)
+  new_package: false
+  package_manifest_change: none_expected # root/manifest edits only if a needed registration is missing (none found at base)
+
+allowed_write_set:
+- packages/cli/src/compose.ts # S5 CLI composition root: construct RT003/ENV002/ALLOC001/CHK002/RES001/RES002 services, environmentService dep, runtimeRegistry, API002 gateway registration (post-merge), NET001 consumer wiring
+- packages/cli/src/config.ts # additive config keys (builder/registry, environments capability flags, principal channel); controlPlaneConfig() mapping additions
+- packages/cli/src/commands/serve.ts # additive: pass new config groups; lifecycle unchanged
+- packages/cli/src/commands/admin.ts # additive env/flag mapping for the assertion channel secret (API002 Q3-A deferral accepted at API002 bind)
+- packages/cli/src/commands/agent.ts # additive env pass-through only if a new agent env var is introduced (ECF_GATED_OCI_HOLDER_IMAGE precedent)
+- packages/control-plane/src/server.ts # additive deps + composition invocation inside createControlPlane; zero deleted lines outside touched blocks
+- packages/control-plane/src/config.ts # additive ControlPlaneConfigSchema groups (build/environments/principalChannel) — S0 contracts untouched
+- packages/control-plane/src/composition.ts # NEW composition-helper module (name may vary inside the write set at bind)
+- packages/control-plane/src/store/migrations.ts # NEW ordered migration registry module (owner-supplied migrations; version gate driver)
+- packages/control-plane/src/store/sqlite.ts # ONLY the prepareCompatibleSchema/ENV002 gate becomes registry-driven (additive; zero DDL in this task; IncompatibleStoreSchemaError semantics preserved)
+- packages/control-plane/src/store/schema.ts # read-only at WIR001 unless Q1 Option B is adjudicated (SCHEMA_SQL stays the idempotent post-helper under Option A)
+- packages/control-plane/src/index.ts # at most additive export lines for the new module(s)
+- packages/control-plane/test/composition.test.ts # new
+- packages/control-plane/test/migrations.test.ts # new (v0.3 fixture, old-binary refusal, exactly-once)
+- packages/cli/test/compose.test.ts # extended wiring/fail-closed tests (path may vary at bind)
+- packages/node-agent/src/main.ts # node entry composition: revisionLane resolver wiring, checkpoint capture/restore handler registration, capability advertisement config (no runner/agent logic edits)
+- packages/node-agent/test/main-wiring.test.ts # new (path may vary at bind)
+- docs/implementation/v0.4/l3/WIR001_composition-convergence.md
+- verify/v0.4-wir001/**
+
+read_only_imports:
+- packages/contracts/src/** # S0 frozen — environment-command, runtime-revision, checkpoint, application-api, agent, io
+- packages/control-plane/src/environments.ts # ENV002 owner — compose only
+- packages/control-plane/src/runtime-revisions.ts # RT003 owner — compose only
+- packages/control-plane/src/allocation.ts # ALLOC001 owner — compose only
+- packages/control-plane/src/checkpoint-save.ts # CHK002 owner — compose only
+- packages/control-plane/src/release-orchestration.ts # RES001 owner — compose only
+- packages/control-plane/src/resume-orchestration.ts # RES002 owner — compose only
+- packages/control-plane/src/environment-agent-registry.ts # ENV003 CP-side owner — compose only
+- packages/control-plane/src/build-adapter/** # RT002 owner — compose only (createBuildAdapter)
+- packages/control-plane/src/agent-gateway.ts # legacy Job authority — untouched
+- packages/control-plane/src/api.ts # legacy routes — untouched (API002 owns its route module)
+- packages/node-agent/src/environment-runner.ts # ENV003 node-side owner — call registerCheckpointSaveCaptureHandler/registerCheckpointRestoreInstallHandler, never edit
+- packages/node-agent/src/checkpoint-capture.ts # CHK002 node owner
+- packages/node-agent/src/checkpoint-restore-command.ts # RES002 node owner
+- packages/node-agent/src/checkpoint-restore.ts # CHK003 owner (createCheckpointRestorer chain)
+- packages/node-agent/src/oci-gated-runtime.ts # NET001 owner (OciGatedRuntime, RevisionBackedJobLane types)
+- packages/node-agent/src/runner.ts # legacy JobRunner + NET001 A1 lane — untouched
+- packages/admin/src/server.ts # S4: API002 owns its registration; UX001/UX002 own router/menu — WIR001 touches admin only through config/env at the CLI boundary
+- packages/admin/src/cp-client.ts # API002 owner (post-merge)
+- pnpm-workspace.yaml / pnpm-lock.yaml / tsconfig.base.json / vitest.config.ts / vitest.shared.ts # S5 root — edited only if registration is missing (none found at base)
+
+material_paths:
+- packages/cli/src/compose.ts
+- packages/cli/src/config.ts
+- packages/cli/src/commands/serve.ts
+- packages/cli/src/commands/admin.ts
+- packages/cli/src/commands/agent.ts
+- packages/control-plane/src/server.ts
+- packages/control-plane/src/config.ts
+- packages/control-plane/src/api.ts
+- packages/control-plane/src/environments.ts
+- packages/control-plane/src/runtime-revisions.ts
+- packages/control-plane/src/allocation.ts
+- packages/control-plane/src/checkpoint-save.ts
+- packages/control-plane/src/release-orchestration.ts
+- packages/control-plane/src/resume-orchestration.ts
+- packages/control-plane/src/environment-agent-registry.ts
+- packages/control-plane/src/agent-gateway.ts
+- packages/control-plane/src/build-adapter/index.ts
+- packages/control-plane/src/store/sqlite.ts
+- packages/control-plane/src/store/schema.ts
+- packages/node-agent/src/main.ts
+- packages/node-agent/src/environment-runner.ts
+- packages/node-agent/src/checkpoint-capture.ts
+- packages/node-agent/src/checkpoint-restore-command.ts
+- packages/node-agent/src/checkpoint-restore.ts
+- packages/node-agent/src/oci-gated-runtime.ts
+- packages/node-agent/src/runner.ts
+- packages/admin/src/server.ts
+- packages/admin/src/cp-client.ts
+- package.json
+- pnpm-workspace.yaml
+- pnpm-lock.yaml
+- tsconfig.base.json
+- vitest.config.ts
+- docs/implementation/v0.4/task-packs/WAVE1-R1.md
+- docs/implementation/v0.4/task-packs/WAVE2-R1.md
+- docs/implementation/v0.4/task-packs/AMENDMENT-A1-OBS1.md
+- docs/implementation/v0.4/execution-packs/RES001/690b0ff7/
+- docs/implementation/v0.4/execution-packs/RES002/0fd7230a/
+- docs/implementation/v0.4/execution-packs/API002/35cbb997/
+- docs/PRD-v0.4-DRAFT.md
+- docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md
+- docs/TASK-DAG-v0.4.md
+- docs/implementation/v0.4/l3/WIR001_composition-convergence.md
+
+core_artifacts:
+- MANIFEST.yaml
+- EXECUTION_CONTRACT.md
+- TEST_MATRIX.yaml
+- FAILURE_MATRIX.yaml
+- IMPLEMENTATION_MAP.md
+- REVIEW_CHECKLIST.md
+optional_artifacts:
+- LOCAL_AGENT_PROMPT.md
+
+real_integration_profile:
+  wir001_p2:
+    requirement: assembled CP+agent+admin start and one smoke create/execute via API on a local tuple (W2-R1 §WIR001)
+    api_dependency: >-
+      P2 mechanics are PENDING on API002 merge: base api.ts registers NO Environment operator routes
+      (routes list api.ts:116-290 = health/jobs/leases/pool/node-images/catalog/woodpecker/agent); the only
+      Environment surfaces are agent-facing (environmentAgents.registerRoutes, server.ts:222). "create/execute
+      via API" therefore means API002's operator routes once merged.
+    local_tuple: fake-provider fixed-pool or single local agent; Linux-gated behavior only where the gate requires (record topology; no cloud claim)
+  wir001_p3:
+    requirement: AMENDMENT-A1 §B — one READY revision executed as a Generic Job (via NET001) and as an Environment command on a capable local tuple (Linux, ECF_GATED_OCI_HOLDER_IMAGE digest-pinned)
+  section_3c_3d_note: >-
+    DISPATCH-PROTOCOL-v0.4 §3c applies (invariant enforcement at exported surfaces + direct-construction
+    adversarial negatives + builder coverage table + Controller pre-review gate). §3d applies (P0/P1 blocking
+    bar, delta re-review, round cap 2, Controller-owned artifacts never go through review rounds).
+  evidence_rule: >-
+    code commit C first; evidence-only E may change only verify/v0.4-wir001/**. Raw .txt + SHA256SUMS over
+    committed blob bytes; head/tree, base, host/OS/toolchain identity, commands/exits, counts, sanitized
+    results, explicit non-claims. Never commit the known EOL-only rewrite of
+    packages/network/test/__snapshots__/gateway-config.test.ts.snap on autocrlf hosts.
+
+validation_profile:
+  install: pnpm install --frozen-lockfile
+  focused_then_full: true
+  full_typecheck: pnpm typecheck
+  full_test: pnpm test # >= baseline counts at the bind base
+  smoke: assembled CP + agent + admin start; legacy Generic Job end-to-end regression (WIR001-F3) on the assembled build
+  independent_review: fresh strong-capable reviewer on exact candidate SHA (RISK=high, REVIEW=required)
+  routing: DISPATCH-PROTOCOL-v0.4 §3b rule R2 — one local operator end-to-end; Web review only
+  quality_rules: §3c invariant enforcement + direct-construction adversarial negatives + coverage table apply; §3d blocking bar (P0/P1) and round cap 2 apply
+
+# ---------------------------------------------------------------------------
+# Capability / config fail-closed matrix (WIR001-K1 / WIR001-N1; L2 §11 rollback
+# row "disable new Environment admission ... retaining legacy Job paths").
+# Each row: missing input => typed disabled admission WITH EXPLICIT REASON for
+# the new feature, legacy path untouched. Test cases in TEST_MATRIX.yaml N1-*.
+# ---------------------------------------------------------------------------
+capability_fail_closed_matrix:
+- capability: build # runtime build backend (RT002 adapter + RT003 build admission)
+  config_input: build backend config group (new; feeds createBuildAdapter + RuntimeRevisionServiceDeps.backend/capability)
+  missing_behavior: requestRuntimeBuild admission disabled with typed explicit reason (e.g. environment_build_disabled_build_backend_unconfigured); prebuilt revision registration (registerPrebuilt) stays available per RT003 owner semantics
+  legacy_path: v0.3 prebuilt-image Job submission/execution unchanged (agent-gateway + scheduler)
+- capability: registry # OCI registry credentials/resolver for build publication
+  config_input: registry credential reference (build-adapter/credentials.ts resolveRegistryCredential input)
+  missing_behavior: build admission disabled with explicit reason (registry unconfigured); manifest verification of prebuilt revisions unaffected
+  legacy_path: unchanged
+- capability: storage # durable storage backing for checkpoints (DurableCheckpointBacking)
+  config_input: storage scheme (existing config.storage) must be durable (fs/oss) for checkpoint-producing features; mem = non-durable
+  missing_behavior: new Environment Save/Release admission (checkpoint-producing operations) disabled with explicit reason (no durable checkpoint backing); existing checkpoint reads unchanged
+  legacy_path: Job artifacts on the same storage continue (job artifact path is independent of checkpoint durability)
+- capability: network_gate # N002 gate intent tuple (config.gate, GateConfigSchema)
+  config_input: ControlPlaneConfigSchema.gate (config.ts:152, nullish today)
+  missing_behavior: Environment execution admission disabled with explicit reason (Environment commands always require a gate intent — ENV003 dispatch carries required gate); ungated Environment commands never dispatched
+  legacy_path: legacy CP semantics preserved exactly (config.ts:66-70 — gate absent = deployment does not gate; legacy Job assignments carry no gate intent to legacy agents)
+- capability: principal_channel # API002 admin->CP assertion verifier
+  config_input: 'assertion channel secret/key-id on both processes (API002 Q1-A: env-configured shared secret)'
+  missing_behavior: API002 application routes fail closed (API001 admitAdminControlPlaneAssertion outcome "unavailable" when verifier == null; API002-N6); legacy admin UI pages and legacy /v1 routes keep working
+  legacy_path: unchanged
+- capability: gated_oci_agent # AMENDMENT-A1 §B / WIR001-K5
+  config_input: agent advertises gated-OCI capability (ECF_GATED_OCI_HOLDER_IMAGE digest-pinned) ; CP capability-selected routing
+  missing_behavior: revision-backed Job to an incapable/legacy-only agent pool => typed fail-closed outcome, never dispatched (N2b); Environment runner absent on the node (runner null, main.ts:236-260) and the agent simply never polls Environment routes
+  legacy_path: legacy prebuilt-Job dispatch and runtime selection byte-identical (NET001-K8, WIR001-K6, F4)
+
+# ---------------------------------------------------------------------------
+# Migration registry design (WIR001-K2 / F1 / F2; L2 §11 lines 261/263; PRD §11)
+# Full design + anchors in EXECUTION_CONTRACT.md §Migration-registry.
+# ---------------------------------------------------------------------------
+migration_registry_design:
+  shape: 'one ordered registry (new packages/control-plane/src/store/migrations.ts) — ordered entries {version, owner, description, up(additive SQL)}; owner-supplied migrations registered exactly once in owner order (S1 merge order RT003 -> ALLOC001 -> ENV002 -> CHK002; RES001/RES002/API002 added zero DDL — schema.ts diff 0fd7230a..35cbb997 empty, RES001 Q2 zero-DDL resolution)'
+  driver: 'the existing single gate (prepareCompatibleSchema, sqlite.ts:1578-1594; ENV002_SCHEMA_VERSION sqlite.ts:1568) becomes registry-driven under Q1 Option A — refuse persisted > max supported (IncompatibleStoreSchemaError semantics preserved = old binary refuses newer schema, WIR001-F2), apply pending entries additively inside one BEGIN IMMEDIATE transaction, never lower user_version, never drop unknown state, SCHEMA_SQL stays the idempotent post-helper'
+  startup_on_v0_3: a v0.3 DB (user_version=0, 15 tables, v0.3 schema.ts blob 069489bb1ca1c0b8dc3cbc588449e08f8b4dbf56 at tag v0.3.0=52428a2) opens and migrates additively to the registry head in one transaction (WIR001-F1; fixture provenance = Q2)
+  destructive: no down-migration exists or may be added (L2 §11 line 263)
+  preconditions: single-active exclusive lock + schema readiness ordering preserved (sqlite.ts:1605-1616 constructor order unchanged)
+
+binding_decisions:
+- 'BINDING DEFERRED — Q1..Q8 below are OPEN QUESTIONS with cited evidence. They require CONTROLLER adjudication
+  (#110) before binding; the Builder never chooses. Recommended options are analyst advice only. Readiness stays
+  DRAFT_NOT_BOUND until then.'
+- >-
+  Q1 (OPEN — migration registry: exists only as a single hard-coded gate; where the registry lives and how much of
+  the monolith it replaces). Evidence: the ONLY schema-version machinery at 35cbb997 is ENV002's: ENV002_SCHEMA_VERSION = 1
+  (packages/control-plane/src/store/sqlite.ts:1568), IncompatibleStoreSchemaError (:1571-1577) and
+  prepareCompatibleSchema (:1578-1594) which treats user_version=0 as "unversioned => migrate additively in one
+  BEGIN IMMEDIATE transaction", then the constructor still runs the idempotent SCHEMA_SQL (:1605-1616; SCHEMA_SQL
+  imported from store/schema.ts:25, one 488-line file of 25 `CREATE TABLE IF NOT EXISTS` statements covering ALL
+  owners). grep -rni "migration" packages/control-plane/src = comments only; no ordered registry, no per-owner
+  migration list, no owner-order ordering anywhere. W2-R1 §WIR001 requires "one ordered registry of owner-supplied
+  migrations; every owner-supplied migration registered exactly once in owner order" (K2) and WIR001's allowed write
+  set names "migration registry". Options: (A) NEW store/migrations.ts ordered registry; prepareCompatibleSchema
+  becomes its driver (refuse newer / apply pending additively in one transaction / never lower user_version); the
+  current additive delta v0.3->v0.4 head becomes entry version 1 owned by the S1 wave (owner attribution recorded
+  per table family: RT003 runtime_*, ENV002 environments/environment_*, CHK002 checkpoints, legacy tables attributed
+  "v0.3 baseline"); SCHEMA_SQL unchanged as idempotent post-helper [recommended — zero DDL, zero deleted lines,
+  exactly-once registrable]; (B) decompose SCHEMA_SQL into per-owner migration entries (touches the S1-closed shared
+  Store index/schema registration — heavier, needs explicit Controller grant); (C) TASK_PACK_DEFECT.
+- >-
+  Q2 (OPEN — v0.3 DB fixture provenance for WIR001-F1 "migration startup on a copied v0.3 DB"). Evidence: tag v0.3.0
+  = 52428a2fdfac78abd11ed4f70525b49b9f71a49e (W2-R1 line 14; PRD line 6); v0.3 store/schema.ts blob
+  069489bb1ca1c0b8dc3cbc588449e08f8b4dbf56 declares 15 CREATE TABLE IF NOT EXISTS statements; v0.3 sqlite.ts writes
+  NO PRAGMA user_version (only the idempotent SCHEMA_SQL exec at v0.3 sqlite.ts:723), so any real v0.3 DB has
+  user_version=0 and is exactly the "unversioned" input the current gate migrates. Options: (A) constructed fixture —
+  a checked-in generator test executes the v0.3 schema blob (git show v0.3.0:packages/control-plane/src/store/schema.ts)
+  via node:sqlite into a temp file, seeds v0.3-shaped rows (jobs/leases/agents/pool_nodes), then opens the CURRENT
+  SqliteStore on it and asserts additive migration + data preservation [recommended — deterministic, offline,
+  provenance = exact v0.3 blob]; (B) real-DB capture — check out v0.3.0 in a scratch worktree, run v0.3 code to
+  produce a DB, copy it in as a fixture (better provenance, heavier, risks credentials in evidence); (C) both — A for
+  the committed test, B once as recorded evidence. Controller picks at bind.
+- >-
+  Q3 (OPEN — config schema surface for builder/registry, storage durability, network gate, principal channel,
+  capability flags). Evidence: ControlPlaneConfigSchema (packages/control-plane/src/config.ts:120-163) already has
+  gate (nullish, :152) and storage (:150) but NO build/registry, NO environments capability flags, NO principal
+  channel; CliConfigSchema (packages/cli/src/config.ts:136-155) mirrors deployment/region/secret/db/storage/network/
+  tuning only; controlPlaneConfig() (packages/cli/src/compose.ts:198-225) copies a fixed key set and deepMerge with
+  opts.controlPlane (:268) is the test-injection path. W2-R1 §WIR001: "builder/registry, storage backing, network
+  gate tuple, principal channel and Environment capability flags are explicit config" with fail-closed admission.
+  Options: (A) additive CP-side config groups (environments{enabled flags}, build{backend, staging, registry},
+  principalChannel{secret/key-id refs}) + additive CLI-side mirror keys + controlPlaneConfig() mapping additions;
+  missing/invalid required capability => typed admission refusal with stable machine-readable reason strings
+  (N1 asserts exact reasons) [recommended]; (B) env-var-only plumbing (weaker: not "explicit config", drifts from
+  the existing zod-schema discipline); (C) Controller-defined alternative at bind.
+- >-
+  Q4 (OPEN — RT003 composition deps: BuildBackendResultPort, capability, manifest verifier have NO production
+  instances at base). Evidence: RuntimeRevisionServiceDeps requires {store, backend: BuildBackendResultPort,
+  capability: BuildBackendCapability, verifier: RuntimeManifestVerifier}
+  (packages/control-plane/src/runtime-revisions.ts:115-124); the only production-grade backend port implementation
+  is createBuildAdapter (RT002, packages/control-plane/src/build-adapter/index.ts:40, implements the merged RT001
+  BuildBackendResultPort per index.ts:4) and it is constructed NOWHERE outside tests (repo-wide grep);
+  RuntimeManifestVerifier (:57-61) has no production implementation at base. W2-R1 contract: "CP builds RT003
+  revision service (replacing the injected-lookup-only registry while preserving legacy lookup semantics)" — the
+  injected-lookup-only registry is server.ts:52 deps.runtimeRegistry consumed at agent-gateway.ts:490
+  (`this.runtimeRegistry ? ... : null`), never supplied in production (compose.ts:269-275 passes neither). Options:
+  (A) WIR001 composes createBuildAdapter from the Q3 build config and supplies the RT003 RuntimeRevisionService as
+  the gateway runtimeRegistry (legacy lookup semantics preserved: same RuntimeRef->RuntimeRevision projection
+  agent-gateway.ts:490 already expects); the manifest verifier is composed from RT002's build-adapter
+  identity/verification outputs; if the Controller judges the verifier composition to need owner work, build
+  admission stays fail-closed disabled until that owner task lands (never improvised in wiring) [recommended];
+  (B) Controller authorizes a follow-up owner task for the production verifier and WIR001 ships the rest of the
+  composition; (C) TASK_PACK_DEFECT.
+- >-
+  Q5 (OPEN — API002 PENDING surfaces: exact module/symbol names WIR001 must wire). Evidence: API002 is bound but
+  IN-FLIGHT (pack v0.4-API002-35cbb997-E1 at origin/task/v0.4-API002-application-api-adapter@ab7f1c45 carries DOCS
+  only — git diff 35cbb997..ab7f1c45 = 7 pack files, zero package code); its BINDING (#110 5985651646) fixes Q2-A
+  "additive CP registration module following the registerRoutes precedent, NO compose.ts edits (WIR001 owns S5
+  wiring)" and Q3-A "additive admin S4 registration + AdminServerConfigSchema/env fields"; the CP extension seam is
+  the environmentAgents.registerRoutes(api, authenticator) precedent (packages/control-plane/src/server.ts:222;
+  optional environmentService dep flagged "ENV003 internal lifecycle authority; API002/WIR001 may supply it later"
+  server.ts:53-54). Until API002 merges, the CP module path (draft name application-gateway.ts), the admin route
+  registration symbol (draft name registerApplicationApiRoutes) and the assertion-channel config keys are the DRAFT
+  names of API002/PREP-0fd7230a package_placement, not facts. Options: (A) bind WIR001 strictly after API002 merges;
+  re-anchor every API002 surface from the merged tree; compose the API002 gateway/verifier through
+  createControlPlane deps and pass the channel secret via the Q3 config groups [recommended — the DAG already
+  orders API002 -> WIR001]; (B) any earlier bind = WAITING_DEPENDENCY violation (forbidden).
+- >-
+  Q6 (OPEN — ResumeOrchestration worker identity derivation: "Composition-resolved identity of the NEW
+  (replacement) worker (Q6/WIR001)"). Evidence: ResumeRequest.worker = {agent_incarnation_id}
+  (packages/control-plane/src/resume-orchestration.ts:186-193) is a REQUIRED per-request input the module does not
+  derive itself (grep agent_incarnation in that module = the request field only); no production caller exists
+  (ResumeOrchestrationService constructed in tests only); the incarnation id originates on the node
+  (environment-runner.ts incarnationId, main.ts does not persist it) and CP-side agent/ incarnation state lives in
+  the store agents table (schema.ts:97) / ENV003 registry evidence. Neither the RES002 pack nor API002 adjudication
+  assigns the derivation to a owner; the field comment assigns it to WIR001. Options: (A) WIR001 adds a pure
+  composition-level lookup (store read of the agent record bound to the freshly allocated replacement owner's node,
+  fail-closed typed error when unresolvable) inside its write set [recommended — wiring lookup, zero business
+  semantics]; (B) route the derivation to API002's resume route implementation (API002 write set) and WIR001 only
+  plumbs it; (C) Controller adjudicates a different authority. Mismatch here strands RES002 resume behind a
+  PENDING seam.
+- >-
+  Q7 (OPEN — relative cross-package imports in ENV003 owner modules vs WIR001-K3 "composition graph uses only owner
+  ports (no cross-implementation imports)"). Evidence: packages/control-plane/src/environment-agent-registry.ts:33,42
+  and packages/node-agent/src/environment-runner.ts:33,43 import
+  "../../contracts/src/environment-command.ts" (relative path across package dirs) although @ecf/contracts re-exports
+  the same module (packages/contracts/src/index.ts:24 `export * from "./environment-command.ts"`); the files are
+  ENV003-owned (S2/S3), NOT composition roots; the node-side checkpoint-restore-command.ts already mirrors CP-side
+  schemas by documented precedent instead of importing them. Options: (A) Controller authorizes WIR001 to normalize
+  the four import specifiers to "@ecf/contracts" as pure-wiring zero-behavior edits (both files already in
+  material_paths; strengthens K3's no-cross-implementation-graph property without touching semantics) [recommended];
+  (B) leave them, record the exception in L3, route cosmetic normalization to ENV003; (C) TASK_PACK_DEFECT.
+  The Builder never edits owner files without the explicit Controller grant either way.
+- >-
+  Q8 (OPEN — S5 root-manifest delta scope). Evidence: pnpm-workspace.yaml = `packages/*` glob (whole file), vitest
+  projects = `packages/*` (vitest.config.ts:7), tsconfig.base.json has no project references (tsconfig.base.json
+  whole file), root package.json scripts run `pnpm -r typecheck` + `vitest run`; all 11 packages/*/package.json are
+  registered and resolved at base (repo tree); pnpm-lock.yaml imports already cover every workspace dep edge
+  (per-package dependency listing verified at 35cbb997: cli -> contracts/spotpick/provider-aliyun/provider-tencent/
+  control-plane/node-agent/storage/network/woodpecker/admin). W2-R1 §WIR001: "workspace wiring: root
+  manifests/lockfile/tsconfig/vitest project registration for any package introduced earlier; no new external
+  dependency without a recorded need from an owner pack". Finding: NO unregistered package and NO missing
+  registration exists at base, and no owner pack records a new external dependency need. Options: (A) S5 manifest
+  work is empty by design; WIR001 declares it so in L3 and touches root manifests only if the bind re-verification
+  finds a gap [recommended]; (B) Controller identifies a specific missing registration at bind.
+
+routing_notes:
+- WIR001 edits NO owner business logic. A semantic defect discovered in an owner module while composing (e.g. a
+  service constructor rejecting a legitimately-composable dep, or a node handler refusing a valid composition) is
+  routed to that owner as new authorized Builder work (W2-R1 §WIR001 Failure handling), recorded in L3 + evidence,
+  never fixed silently in wiring.
+- 'NET001 executor semantics and RT003 lookup semantics stay with their owners (AMENDMENT-A1 §B — WIR001 registers and selects; executor semantics stay NET001''s, lookup semantics RT003''s).'
+- If any successor (UX001/UX002) or owner merge lands before WIR001 binds and touches compose.ts/server.ts/main.ts,
+  Q1..Q8 answers and the IMPLEMENTATION_MAP anchors must be re-checked (API002/PREP-0fd7230a drift_risks precedent).
+
+drift_risks:
+- 'API002 in flight: every API002 surface anchor (CP gateway module, admin route registration, assertion-channel
+  config keys) is PENDING and re-anchored from the merged tree at bind; module/symbol names in this pack are DRAFT
+  names from the API002 pack placement, never anchors of record.'
+- 'compose.ts/server.ts/main.ts line anchors are 35cbb997-specific; RES002 (35cbb997), API002 and any UX merge shift
+  them — symbol-level identity is the anchor of record, never line numbers alone (RES001 BINDING precedent).'
+- 'sqlite.ts anchors moved with CHK002 R2 (d839bb4/690b0ff7) and RES002 (35cbb997); the ENV002 gate symbols
+  (ENV002_SCHEMA_VERSION / prepareCompatibleSchema / IncompatibleStoreSchemaError) are the anchors of record for the
+  migration work.'
+- 'pnpm-lock.yaml churn from any parallel merge can conflict with S5 lockfile edits; WIR001 re-runs
+  pnpm install --frozen-lockfile against the bind base before its first commit.'
+- 'The v0.3 fixture (Q2) depends on the v0.3.0 tag remaining fetchable from _mirror; if the tag is absent at bind,
+  the constructed-fixture path (Q2-A) still works from the recorded blob 069489bb1ca1c0b8dc3cbc588449e08f8b4dbf56
+  only while that blob is reachable — record blob availability in evidence.'
+- 'AMENDMENT-A1 §B WIR001-P3 needs a Linux tuple with ECF_GATED_OCI_HOLDER_IMAGE (digest-pinned inert holder image);
+  on hosts without it, P3 is BLOCKED-with-evidence, not failed (common routing); WIR001-F4 legacy prebuilt Job
+  regression must still run on the assembled build.'
