@@ -1,0 +1,103 @@
+# API002 failure matrix — PREPARATION DRAFT (NOT BOUND).
+# Whole-boundary semantics per row: a rejected request leaves ZERO domain effects; an accepted mutation
+# never claims lifecycle completion; every failure response is safe (no credentials/URLs/foreign facts)
+# and legacy surfaces behave exactly as before.
+schema: ai-dev/failure-matrix-v4
+task_id: API002
+analysis_base: 0fd7230a9c3abccb044cd53cbe780adf4ad264a9
+executable_base: PENDING (RES002@PENDING_MERGE; rebind at Controller bind time)
+
+invariants:
+  fail_closed:
+    verifier_unconfigured: every NEW route returns the typed unavailable/unauthenticated failure (admitAdminControlPlaneAssertion :385-391); zero domain calls; NO fallback to the legacy service token or headers
+    legacy_contrast: legacy requireAdmin routes keep their exact open-when-unconfigured semantics (api.ts:107-112) — API002-F3; the asymmetry is deliberate and tested
+  assertion_binding:
+    domain_entry: only after verified assertion bound to (method, path, body_sha256, tenant, role, issued/expiry window, single-use nonce, operation key)
+    tamper: any binding-field divergence => forbidden before verifier/nonce consultation
+    expiry: outside [issued_at, expires_at) => unauthenticated
+    replay: second presentation of a nonce => unauthenticated
+    service_token: the bare CP service token alone NEVER establishes user scope (W2-R1; L2 §9)
+  tenant_invariance:
+    non_admin: effective tenant == principal.tenant under every carrier (header/body/query); divergence => forbidden
+    admin: cross-tenant only with the explicit audited selection; audit row recorded admin-side before the CP call (bound Q8)
+  not_visible_truth:
+    foreign_or_guessed: pinned shape — literal "resource not visible", operation_id null; indistinguishable from absent for non-admin on EVERY kind (environment/execution/log/checkpoint/revision/build evidence/signed artifact)
+    polling_route: environment visibility established BEFORE the op row is read (bound Q4) — a guessed op id never confirms foreign existence
+  mutation_truth:
+    post_acceptance: only nonterminal acceptance shapes; terminal claims unrepresentable through the S0 schemas (API002-DC-K5)
+    polling: outcome derived from the durable EnvironmentOperation phase; ambiguous only within the frozen rules; environment_state projection lifecycle-truthful
+    idempotency: same key + same input => same op; same key + different input => conflict; no second effect on retry
+  error_safety:
+    public_text: every public message passes isSafeApplicationPublicText (credentials/URLs/sensitive shapes redacted or rejected)
+    signed_urls: issued only post-authorization, short-lived, response-only; never in logs, provenance, durable refs or errors
+  csrf:
+    session_mutations: missing/wrong per-session _csrf => 403 before any adapter/domain code
+    bearer_mutations: exempt (existing semantics), unchanged
+  legacy:
+    regression: admin HTML/JSON routes + CP Job/agent/pool/lease routes keep exact contracts and auth semantics (API002-F3)
+
+failures:
+  - id: API002-ASSERTION-MISSING
+    trigger: domain-bound request reaches CP without a parseable AdminControlPlaneAssertion
+    oracle: API002-N5 / API002-DC-K1-verifier-unconfigured
+    expected: typed unauthenticated/unavailable; zero domain calls
+  - id: API002-ASSERTION-TAMPERED
+    trigger: payload binding field (method/path/body_sha256/tenant/role/operation_key) altered after signing, or proof invalid
+    oracle: API002-N5 / API002-DC-K1-binding-fields
+    expected: forbidden/binding mismatch before verifier consultation; zero domain calls
+  - id: API002-ASSERTION-EXPIRED
+    trigger: now outside the assertion validity window (both boundary edges tested)
+    oracle: API002-N5 / API002-DC-K1-expiry-boundary
+    expected: unauthenticated; zero domain calls
+  - id: API002-ASSERTION-REPLAYED
+    trigger: same nonce/proof presented a second time
+    oracle: API002-N5 / API002-DC-K1-nonce-replay
+    expected: unauthenticated; zero domain calls; first presentation unaffected
+  - id: API002-VERIFIER-UNCONFIGURED
+    trigger: CP application gateway up without the verifier/identity channel configured
+    oracle: API002-N6
+    expected: every new route typed-unavailable; legacy routes unchanged
+  - id: API002-FORGED-SCOPE
+    trigger: X-Tenant / X-Role headers or body/query tenant divergence on a non-admin request
+    oracle: API002-N4 / API002-DC-K2-tenant-invariance
+    expected: ignored/rejected; effective tenant stays principal.tenant
+  - id: API002-VIEWER-MUTATION
+    trigger: viewer (session or machine) drives any mutating application route with valid auth (+valid CSRF for session)
+    oracle: API002-N1 / API002-DC-K3-viewer-mutation-matrix
+    expected: forbidden; zero domain calls; viewer reads unaffected
+  - id: API002-CSRF-MISSING
+    trigger: session-authenticated mutation without the per-session CSRF token, or with a foreign session's token
+    oracle: API002-N7 / API002-DC-K3-csrf-precondition
+    expected: 403 forbidden ("bad csrf token" discipline); zero domain calls
+  - id: API002-FOREIGN-ID
+    trigger: guessed foreign ids for environment/execution/logs/checkpoint/revision/build evidence, including op ids via the polling route
+    oracle: API002-N2 / API002-DC-K4-notvisible-shape
+    expected: pinned not-visible shape; no foreign-existence signal; polling route resolves env visibility first (bound Q4)
+  - id: API002-MACHINE-OVER-SCOPE
+    trigger: machine token exercised beyond its stored role or tenant
+    oracle: API002-N3
+    expected: not_visible/forbidden; no escalation path
+  - id: API002-ADMIN-CROSS-TENANT-UNAUDITED
+    trigger: admin foreign-tenant access without selection or without audit_reason
+    oracle: API002-P3 / API002-DC-K2-admin-unaudited
+    expected: forbidden; no CP call; no audit row
+  - id: API002-OP-FAILURE-AFTER-POST
+    trigger: accepted mutation later fails downstream (claim conflict, capture/save failure, release ambiguity, resume typed failure)
+    oracle: API002-F1
+    expected: POST acceptance stays nonterminal/truthful; polling surfaces the authoritative failed/ambiguous outcome with a safe error; environment_state projection truthful
+  - id: API002-IDEMPOTENT-RETRY
+    trigger: same idempotency key replayed (any phase), and same key with different input
+    oracle: API002-F2
+    expected: same op observed / conflict respectively; effect counters stable; no second capture/dispatch/release
+  - id: API002-SIGNED-URL-BACKEND-CANNOT-SIGN
+    trigger: transient-evidence access authorized on a dev fs/mem backend
+    oracle: API002-DC-K4-signed-url-after-authz
+    expected: typed unavailable — no fabricated URL; dev non-claim recorded in evidence (OSS signing is a VAL001/production tuple)
+  - id: API002-SIGNED-URL-LEAK-ATTEMPT
+    trigger: any code path attempting to persist or echo a signed URL (log line, provenance, durable ref, error text)
+    oracle: API002-N8 / API002-DC-MN-signed-url-not-persistable
+    expected: schema/pattern rejection; response-only lifetime; sanitizers hold
+  - id: API002-LEGACY-DRIFT
+    trigger: any legacy route/registration/auth semantic drift introduced by the API002 diff
+    oracle: API002-F3 / API002-DC-MN-legacy-surface-untouched
+    expected: FAIL — diff is rejected; zero deleted legacy registration lines
