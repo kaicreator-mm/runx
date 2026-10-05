@@ -1,0 +1,10 @@
+command: pnpm --filter @ecf/control-plane typecheck
+cwd: /c/xDev/kAiCreator/runx/env002-p1
+tested_sha (C): f15a0699e2f764e8f3ab69d1422b09100687fde4
+tree (C): 0d67a69b1ca707e6357b703200303912c551405c
+---
+
+> @ecf/control-plane@0.1.0 typecheck C:\xDev\kAiCreator\runx\env002-p1\packages\control-plane
+> tsc --noEmit -p tsconfig.json
+
+EXIT=0
