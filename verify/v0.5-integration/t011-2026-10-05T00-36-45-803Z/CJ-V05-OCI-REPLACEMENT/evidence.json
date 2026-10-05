@@ -1,0 +1,414 @@
+{
+  "schema_version": "1",
+  "scenario_id": "CJ-V05-OCI-REPLACEMENT",
+  "scenario_version": "1",
+  "component": "resource-efficiency-oci-replacement",
+  "scope": "integration",
+  "verdict": "PASS",
+  "source": {
+    "repository": "kaicreator-mm/runx",
+    "sha": "4a2821d7ae3042b2230ad2a1222b5bb857430c2d",
+    "tree": "f68b57678c70cc59b453b2fe0d42db6e2740d26c",
+    "candidate_sha": null
+  },
+  "profile": {
+    "id": "t011-integration-oci-replacement-t011-2026-10-05T00-36-45-803Z",
+    "real_under_test": false,
+    "environment_id": "windows-integration-inmemory:4a2821d7ae30:node-24.21.0",
+    "component_identity": "runx composed reuse stack (composeReuseStack) at tree f68b57678c70cc59b453b2fe0d42db6e2740d26c",
+    "blocked_reason": null,
+    "integration_depth": "composed-stack: control-plane composition + in-memory storage backend + :memory: SQLite catalog + injected origin/native fakes; no real network"
+  },
+  "real_under_test": [],
+  "fakes": [
+    {
+      "kind": "in-memory-storage-backend",
+      "id": "packages/storage/src/mem.ts MemBackend"
+    },
+    {
+      "kind": "sqlite-catalog-store",
+      "id": "packages/control-plane/src/store/sqlite.ts :memory:"
+    },
+    {
+      "kind": "origin-fake",
+      "id": "verify/harness/runner/v05-integration-runner.mjs injected originFetch/origin ports"
+    },
+    {
+      "kind": "native-store-probe-fake",
+      "id": "verify/harness/runner/v05-integration-runner.mjs worker-native store model"
+    },
+    {
+      "kind": "fixture",
+      "id": "verify/harness/fixtures/v0.5"
+    }
+  ],
+  "authority": [
+    "docs/implementation/v0.5/L2-ARCHITECTURE-EVIDENCE-v0.5.md §12.3, §17",
+    "runx#179 (T-011) Execution Pack #179-comment-5985509520",
+    "runx#177 (T-009 catalog) scenario CJ-V05-OCI-REPLACEMENT v1"
+  ],
+  "identities": {
+    "run_state": "EXECUTED_INTEGRATION",
+    "depth": "integration",
+    "run_id": "t011-2026-10-05T00-36-45-803Z",
+    "base_sha": "4a2821d7ae3042b2230ad2a1222b5bb857430c2d",
+    "base_tree": "f68b57678c70cc59b453b2fe0d42db6e2740d26c"
+  },
+  "injected_failure": null,
+  "expected": {
+    "l2_reference": "17.2",
+    "oracle_ids": {
+      "positive": [
+        "CJ-V05-OCI-REPLACEMENT-P1",
+        "CJ-V05-OCI-REPLACEMENT-P2",
+        "CJ-V05-OCI-REPLACEMENT-P3",
+        "CJ-V05-OCI-REPLACEMENT-P4",
+        "CJ-V05-OCI-REPLACEMENT-P5",
+        "CJ-V05-OCI-REPLACEMENT-P6"
+      ],
+      "negative": [
+        "CJ-V05-OCI-REPLACEMENT-N1",
+        "CJ-V05-OCI-REPLACEMENT-N2"
+      ]
+    },
+    "required_bindings": [
+      "repo_sha_tree",
+      "tool_versions",
+      "source_endpoints_and_network_policy",
+      "tenant_scope_policy",
+      "cold_clean_worker_preparation",
+      "immutable_identities_requested"
+    ],
+    "required_metrics": [
+      "origin_metadata_control_bytes",
+      "origin_immutable_body_bytes",
+      "shared_served_bytes",
+      "native_local_reuse_observations",
+      "physical_retained_bytes_before_after",
+      "eviction_refetch_bytes",
+      "failure_bypass_reasons"
+    ],
+    "proven_not_proven": {
+      "proven": [
+        "CJ-V05-OCI-REPLACEMENT-P1: Worker A materialization binds digest D and the observed digest string-equals the requested pinned digest",
+        "CJ-V05-OCI-REPLACEMENT-P2: reuse.admission event with sharing_scope=shared_public and verified-body-hash integrity evidence recorded",
+        "CJ-V05-OCI-REPLACEMENT-P3: Worker identity changes across the journey and the pre-run native-store observation for worker B records zero reuse bytes (cold proof, integration-depth probe)",
+        "CJ-V05-OCI-REPLACEMENT-P4: Worker B materialization record digest string-equals worker A's requested digest D (shared serve with admission proof)",
+        "CJ-V05-OCI-REPLACEMENT-P5: sum(origin artifact_body_bytes worker B) < worker A cold baseline; each shared-path event carries shared_bytes_served > 0; null metrics never coerced to zero",
+        "CJ-V05-OCI-REPLACEMENT-P6: Post-run RuntimeRevision/digest equality proven on both workers (byte-identical materialization; shared body re-hashed)",
+        "CJ-V05-OCI-REPLACEMENT-N1: Tag-only request (no authoritative pinned digest) fails truthfully with bounded resolution_failed; no materialization record exists (serve null, identity null)",
+        "CJ-V05-OCI-REPLACEMENT-N2: Corrupt shared blob produced reuse.integrity_reject (integrity_mismatch) ahead of the authorized origin rescue; zero serves reference the corrupt digest"
+      ],
+      "not_proven": [
+        "CJ-V05-OCI-REPLACEMENT-P1-realhost: T-012 must bind: real worker pair with proven-cold native OCI stores, exact container runtime + BuildKit + provider image versions, real physical_retained_bytes_before_after measurement, Network policy in force on the real origin endpoints."
+      ],
+      "environment_identity": "windows-integration-inmemory:4a2821d7ae30:node-24.21.0",
+      "environment_vs_defect": "ENVIRONMENT_LIMITATION: unproven elements are real-host properties only (deferred to T-012); no defect-class finding on this journey"
+    }
+  },
+  "actual": {
+    "oracle_results": [
+      {
+        "id": "CJ-V05-OCI-REPLACEMENT-P1",
+        "kind": "positive",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "Worker A materialization binds digest D and the observed digest string-equals the requested pinned digest",
+        "expected": null,
+        "actual": {
+          "serve_via": "native_materialization",
+          "source": "origin",
+          "verified_body_digest": "sha256:d9228218971383e5cedf510ba6d5f25a245006f96d6b342241639c8e4496df5a",
+          "requested_digest": "sha256:d9228218971383e5cedf510ba6d5f25a245006f96d6b342241639c8e4496df5a",
+          "runtime_revision": "rr-0001-deterministic"
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-OCI-REPLACEMENT-P2",
+        "kind": "positive",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "reuse.admission event with sharing_scope=shared_public and verified-body-hash integrity evidence recorded",
+        "expected": null,
+        "actual": {
+          "admission_ok": true,
+          "deduplicated": false,
+          "sharing_scope": "shared_public",
+          "physical_retained_delta_bytes": 683
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-OCI-REPLACEMENT-P3",
+        "kind": "positive",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "Worker identity changes across the journey and the pre-run native-store observation for worker B records zero reuse bytes (cold proof, integration-depth probe)",
+        "expected": null,
+        "actual": {
+          "pre_run_probe_hit": false,
+          "pre_run_native_bytes": 0,
+          "worker_a": "worker-a",
+          "worker_b": "worker-b"
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-OCI-REPLACEMENT-P4",
+        "kind": "positive",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "Worker B materialization record digest string-equals worker A's requested digest D (shared serve with admission proof)",
+        "expected": null,
+        "actual": {
+          "decision": "shared_lookup_hit",
+          "source": "shared",
+          "verified_body_digest": "sha256:d9228218971383e5cedf510ba6d5f25a245006f96d6b342241639c8e4496df5a",
+          "worker_a_digest": "sha256:d9228218971383e5cedf510ba6d5f25a245006f96d6b342241639c8e4496df5a"
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-OCI-REPLACEMENT-P5",
+        "kind": "positive",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "sum(origin artifact_body_bytes worker B) < worker A cold baseline; each shared-path event carries shared_bytes_served > 0; null metrics never coerced to zero",
+        "expected": null,
+        "actual": {
+          "worker_a_origin_artifact_body_bytes": 683,
+          "worker_b_origin_artifact_body_bytes": 0,
+          "worker_b_shared_bytes_served": 683
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-OCI-REPLACEMENT-P6",
+        "kind": "positive",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "Post-run RuntimeRevision/digest equality proven on both workers (byte-identical materialization; shared body re-hashed)",
+        "expected": null,
+        "actual": {
+          "worker_a_verified_digest": "sha256:d9228218971383e5cedf510ba6d5f25a245006f96d6b342241639c8e4496df5a",
+          "worker_b_verified_digest": "sha256:d9228218971383e5cedf510ba6d5f25a245006f96d6b342241639c8e4496df5a",
+          "shared_body_sha256": "d9228218971383e5cedf510ba6d5f25a245006f96d6b342241639c8e4496df5a",
+          "runtime_revision": "rr-0001-deterministic"
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-OCI-REPLACEMENT-N1",
+        "kind": "negative",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "Tag-only request (no authoritative pinned digest) fails truthfully with bounded resolution_failed; no materialization record exists (serve null, identity null)",
+        "expected": null,
+        "actual": {
+          "event": "reuse.resolution_required",
+          "verdict": "failure",
+          "reason_code": "resolution_failed",
+          "serve": null,
+          "identity": null
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-OCI-REPLACEMENT-N2",
+        "kind": "negative",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "Corrupt shared blob produced reuse.integrity_reject (integrity_mismatch) ahead of the authorized origin rescue; zero serves reference the corrupt digest",
+        "expected": null,
+        "actual": {
+          "integrity_reject_event": "reuse.integrity_reject",
+          "reason_code": "integrity_mismatch",
+          "rescue_source": "origin",
+          "rescue_verified_digest": "sha256:d9228218971383e5cedf510ba6d5f25a245006f96d6b342241639c8e4496df5a",
+          "corrupt_digest_not_served": "8103b9823958f4291767373110a992ae944d6e0dae13c7c52a462a7e4c566f35"
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-OCI-REPLACEMENT-P1-realhost",
+        "kind": "positive",
+        "status": "NOT_PROVEN_AT_INTEGRATION",
+        "summary": "Real worker replacement on real hosts: real container runtime/BuildKit materialization, real cross-worker file systems and real physical on-disk retained bytes are not present at integration depth (in-memory backend + probe fake).",
+        "expected": null,
+        "actual": null,
+        "t012_requirement": "T-012 must bind: real worker pair with proven-cold native OCI stores, exact container runtime + BuildKit + provider image versions, real physical_retained_bytes_before_after measurement, Network policy in force on the real origin endpoints."
+      }
+    ],
+    "metrics_12_3": {
+      "origin_metadata_control_bytes": {
+        "total_bytes": 1174,
+        "measured_contribution_bytes": 1174,
+        "measurement_quality": "exact",
+        "contributing_event_count": 3
+      },
+      "origin_artifact_body_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 1366,
+        "measurement_quality": "exact",
+        "contributing_event_count": 3
+      },
+      "shared_served_bytes": {
+        "total_bytes": 683,
+        "measured_contribution_bytes": 683,
+        "measurement_quality": "exact",
+        "contributing_event_count": 1
+      },
+      "native_observed_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "physical_retained_delta_bytes": {
+        "total_bytes": 683,
+        "measured_contribution_bytes": 683,
+        "measurement_quality": "exact",
+        "contributing_event_count": 1
+      },
+      "current_measured_physical_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "eviction_accounting": {
+        "evicted_bytes_total": null,
+        "evicted_measurement_quality": "not_measured",
+        "evicted_contributing_event_count": 0,
+        "evicted_measured_event_count": 0,
+        "refetched_origin_bytes_total": null,
+        "refetched_measurement_quality": "not_measured",
+        "refetched_contributing_event_count": 0,
+        "refetched_measured_event_count": 0,
+        "net_eviction_savings_bytes": null
+      },
+      "failure_bypass_reasons": {
+        "verdict_tallies": {
+          "native_hit": 0,
+          "shared_lookup_hit": 1,
+          "shared_lookup_miss": 1,
+          "origin_only": 1,
+          "bypass": 1,
+          "reject": 1,
+          "failure": 0
+        },
+        "reason_code_tallies": {
+          "native_hit": 0,
+          "shared_object_available": 1,
+          "shared_object_missing": 1,
+          "shared_object_unavailable": 1,
+          "reuse_policy_not_eligible": 0,
+          "reuse_disabled": 0,
+          "no_safe_shared_source": 1,
+          "budget_not_permitted": 0,
+          "mutable_reference_requires_resolution": 0,
+          "integrity_mismatch": 1,
+          "scope_not_authorized": 0,
+          "unsafe_source": 0,
+          "origin_denied": 0,
+          "origin_unavailable": 0,
+          "auth_failure": 0,
+          "resolution_failed": 0
+        },
+        "eviction_reason_tallies": {
+          "storage_quota": 0,
+          "storage_pressure": 0,
+          "ttl_expired": 0,
+          "manual_policy": 0,
+          "tenant_policy": 0
+        }
+      },
+      "reconciliation": {
+        "status": "reconciled",
+        "expected_served_bytes": 2049,
+        "observed_served_bytes": 2049,
+        "delta_bytes": 0,
+        "measurement_quality": "not_measured",
+        "mismatched_journey_count": 0,
+        "not_computable_journey_count": 0,
+        "findings": [],
+        "findings_truncated": false
+      },
+      "accepted_event_count": 5,
+      "provenance": {
+        "first_event_timestamp": "2026-10-05T00:36:46Z",
+        "last_event_timestamp": "2026-10-05T00:36:46.852Z",
+        "operation_count": 3,
+        "event_refs": [
+          "2026-10-05T00:36:46Z/j1-wa-cold-1",
+          "2026-10-05T00:36:46.835Z/j1-wa-cold-1",
+          "2026-10-05T00:36:46.846Z/j1-wb-shared-1",
+          "2026-10-05T00:36:46.852Z/j1-n2-corrupt-shared",
+          "2026-10-05T00:36:46.852Z/j1-n2-corrupt-shared"
+        ],
+        "event_refs_truncated": false
+      }
+    },
+    "environment_facts": {
+      "worker_a_origin_artifact_body_bytes": 683,
+      "worker_b_origin_artifact_body_bytes": 0,
+      "worker_b_shared_bytes_served": 683,
+      "corrupt_blob_admission": {
+        "ok": false,
+        "reason": "admission body failed integrity verification (sha256 mismatch); catalog row QUARANTINED, nothing staged or served"
+      },
+      "backend_reuse_keys_after": [
+        "reuse/v1/public/oci/sha256/d9228218971383e5cedf510ba6d5f25a245006f96d6b342241639c8e4496df5a"
+      ]
+    }
+  },
+  "observations": [
+    {
+      "name": "accepted_event_count",
+      "value": 5,
+      "at": "2026-10-05T00:36:46.871Z"
+    },
+    {
+      "name": "reconciliation_status",
+      "value": "reconciled",
+      "at": "2026-10-05T00:36:46.871Z"
+    },
+    {
+      "name": "verdict",
+      "value": "PASS",
+      "at": "2026-10-05T00:36:46.871Z"
+    }
+  ],
+  "actions": [
+    {
+      "name": "composeReuseStack",
+      "count": 1,
+      "result": "composed"
+    },
+    {
+      "name": "envelopes collected through the composed sink",
+      "count": 5,
+      "result": null
+    },
+    {
+      "name": "frozen-envelope structural validation",
+      "count": 1,
+      "result": "PASS"
+    }
+  ],
+  "timestamps": {
+    "started_at": "2026-10-05T00:36:46.482Z",
+    "finished_at": "2026-10-05T00:36:46.871Z"
+  },
+  "artifact_refs": [
+    "verify/harness/fixtures/v0.5/oci/oci-layer-blob.txt",
+    "verify/harness/fixtures/v0.5/oci/oci-config-blob.txt",
+    "verify/harness/fixtures/v0.5/oci/oci-manifest.json",
+    "verify/harness/fixtures/v0.5/oci/oci-manifest-corrupt.json",
+    "verify/harness/fixtures/v0.5/events/oci-worker-a-cold-origin-fetch.json",
+    "verify/harness/fixtures/v0.5/events/oci-worker-b-shared-serve.json",
+    "verify/harness/fixtures/v0.5/events/oci-mutable-tag-resolution-failure.json"
+  ],
+  "limitations": [
+    "Integration depth only: the composed stack runs on an in-memory backend, an isolated :memory: catalog and injected origin/native fakes; no real network, real registry, real package manager or real worker filesystem participated.",
+    "The v0.5 catalog scope floor (e3) is NOT claimed by this document: real-host execution remains the T-012 concern; every real-host-only oracle element is recorded NOT_PROVEN_AT_INTEGRATION with its exact T-012 binding requirement.",
+    "Event fixtures under verify/harness/fixtures/v0.5/events/ are reference samples; payload fixtures (oci/npm/pypi/tenancy bodies and identities) were bound as the actual artifact bytes served by the origin fakes."
+  ],
+  "sanitization": {
+    "status": "PASS",
+    "notes": "no credentials, signed URLs or private keys; tenant fixture credentials used in-transit are synthetic fixture values recorded nowhere in this document"
+  }
+}

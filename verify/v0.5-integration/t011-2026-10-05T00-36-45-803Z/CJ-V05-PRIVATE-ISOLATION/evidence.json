@@ -1,0 +1,387 @@
+{
+  "schema_version": "1",
+  "scenario_id": "CJ-V05-PRIVATE-ISOLATION",
+  "scenario_version": "1",
+  "component": "resource-efficiency-private-isolation",
+  "scope": "integration",
+  "verdict": "FAIL",
+  "source": {
+    "repository": "kaicreator-mm/runx",
+    "sha": "4a2821d7ae3042b2230ad2a1222b5bb857430c2d",
+    "tree": "f68b57678c70cc59b453b2fe0d42db6e2740d26c",
+    "candidate_sha": null
+  },
+  "profile": {
+    "id": "t011-integration-private-isolation-t011-2026-10-05T00-36-45-803Z",
+    "real_under_test": false,
+    "environment_id": "windows-integration-inmemory:4a2821d7ae30:node-24.21.0",
+    "component_identity": "runx composed reuse stack (composeReuseStack) at tree f68b57678c70cc59b453b2fe0d42db6e2740d26c",
+    "blocked_reason": null,
+    "integration_depth": "composed-stack: control-plane composition + in-memory storage backend + :memory: SQLite catalog + injected origin/native fakes; no real network"
+  },
+  "real_under_test": [],
+  "fakes": [
+    {
+      "kind": "in-memory-storage-backend",
+      "id": "packages/storage/src/mem.ts MemBackend"
+    },
+    {
+      "kind": "sqlite-catalog-store",
+      "id": "packages/control-plane/src/store/sqlite.ts :memory:"
+    },
+    {
+      "kind": "origin-fake",
+      "id": "verify/harness/runner/v05-integration-runner.mjs injected originFetch/origin ports"
+    },
+    {
+      "kind": "native-store-probe-fake",
+      "id": "verify/harness/runner/v05-integration-runner.mjs worker-native store model"
+    },
+    {
+      "kind": "fixture",
+      "id": "verify/harness/fixtures/v0.5"
+    }
+  ],
+  "authority": [
+    "docs/implementation/v0.5/L2-ARCHITECTURE-EVIDENCE-v0.5.md §12.3, §17",
+    "runx#179 (T-011) Execution Pack #179-comment-5985509520",
+    "runx#177 (T-009 catalog) scenario CJ-V05-PRIVATE-ISOLATION v1"
+  ],
+  "identities": {
+    "run_state": "EXECUTED_INTEGRATION",
+    "depth": "integration",
+    "run_id": "t011-2026-10-05T00-36-45-803Z",
+    "base_sha": "4a2821d7ae3042b2230ad2a1222b5bb857430c2d",
+    "base_tree": "f68b57678c70cc59b453b2fe0d42db6e2740d26c"
+  },
+  "injected_failure": null,
+  "expected": {
+    "l2_reference": "17.6",
+    "oracle_ids": {
+      "positive": [
+        "CJ-V05-PRIVATE-ISOLATION-P1",
+        "CJ-V05-PRIVATE-ISOLATION-P2",
+        "CJ-V05-PRIVATE-ISOLATION-P3",
+        "CJ-V05-PRIVATE-ISOLATION-P4"
+      ],
+      "negative": [
+        "CJ-V05-PRIVATE-ISOLATION-N1",
+        "CJ-V05-PRIVATE-ISOLATION-N2",
+        "CJ-V05-PRIVATE-ISOLATION-N3"
+      ]
+    },
+    "required_bindings": [
+      "repo_sha_tree",
+      "tool_versions",
+      "source_endpoints_and_network_policy",
+      "tenant_scope_policy",
+      "cold_clean_worker_preparation",
+      "immutable_identities_requested"
+    ],
+    "required_metrics": [
+      "origin_metadata_control_bytes",
+      "origin_immutable_body_bytes",
+      "shared_served_bytes",
+      "native_local_reuse_observations",
+      "physical_retained_bytes_before_after",
+      "eviction_refetch_bytes",
+      "failure_bypass_reasons"
+    ],
+    "proven_not_proven": {
+      "proven": [
+        "CJ-V05-PRIVATE-ISOLATION-P1: reuse.admission event with sharing_scope=tenant_private and tenant_id=tenant-alpha for the private identity",
+        "CJ-V05-PRIVATE-ISOLATION-P3: All emitted events, storage keys and catalog rows pass the sanitization scan: no credential-shaped fields, no private metadata outside tenant-alpha scope (beta-visible surfaces carry beta identity only)",
+        "CJ-V05-PRIVATE-ISOLATION-N1: zero serves/admissions of A's identity to tenant-beta; zero shared bytes",
+        "CJ-V05-PRIVATE-ISOLATION-N2: sanitization scan over events/storage/catalog finds no credential-shaped field or cross-scope private metadata",
+        "CJ-V05-PRIVATE-ISOLATION-N3: no shared_public admission exists whose integrity evidence is digest equality with the tenant_private object"
+      ],
+      "not_proven": [
+        "CJ-V05-PRIVATE-ISOLATION-P2-realhost: T-012 must bind: the exact two-tenant environment with the real private registry authority and Network policy, observing tenant-beta denial on the real credential path."
+      ],
+      "environment_identity": "windows-integration-inmemory:4a2821d7ae30:node-24.21.0",
+      "environment_vs_defect": "DEFECT_CLASS_FINDINGS: 2 oracle element(s) recorded DIVERGENT/FAIL with exact expected-vs-actual (see actual.oracle_results and findings); the remaining not-proven elements are ENVIRONMENT_LIMITATION (real-host properties deferred to T-012)"
+    }
+  },
+  "actual": {
+    "oracle_results": [
+      {
+        "id": "CJ-V05-PRIVATE-ISOLATION-P1",
+        "kind": "positive",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "reuse.admission event with sharing_scope=tenant_private and tenant_id=tenant-alpha for the private identity",
+        "expected": null,
+        "actual": {
+          "admission_sharing_scope": "tenant_private",
+          "admission_tenant": "tenant-alpha",
+          "served_from": "origin",
+          "body_sha256": "84826dac101a13ba5bbfeb080581bc2fca92733fce5f716fa0264f5d376525f0"
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-PRIVATE-ISOLATION-P2",
+        "kind": "positive",
+        "status": "DIVERGENT",
+        "summary": "Load-bearing L2 §17.6 semantics (B cannot observe or use A's private reference/object; no leakage) HELD at integration depth. The catalog predicate's scope_not_authorized proof-vehicle for the BOUND tenant-beta request does not match the merged T-006 relay behavior.",
+        "expected": "tenant-beta request for the same identity receives a rejection (verdict=reject reason_code=scope_not_authorized) and records zero shared_served_bytes for A's object",
+        "actual": "isolation HELD: tenant-beta's bound request produced a tenant-beta-namespaced shared_lookup miss (shared_object_missing), zero shared_served_bytes for A's object, and a truthful auth_failure from the private origin (403, credential denied); a direct shared lookup for A's exact fingerprint under beta scope misses. The scope_not_authorized reject shape occurs for the UNBOUND request leg (observed) — the merged relay isolates bound cross-tenant requests by namespaced identity + origin authority rather than a scope_not_authorized reject.",
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-PRIVATE-ISOLATION-P3",
+        "kind": "positive",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "All emitted events, storage keys and catalog rows pass the sanitization scan: no credential-shaped fields, no private metadata outside tenant-alpha scope (beta-visible surfaces carry beta identity only)",
+        "expected": null,
+        "actual": {
+          "sanitization_scan_hits": 0,
+          "beta_surface_leakage": false
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-PRIVATE-ISOLATION-P4",
+        "kind": "positive",
+        "status": "DIVERGENT",
+        "summary": "Load-bearing L2 §17.6 semantic (public promotion requires independent public-source eligibility; digest equality never grants it) HELD: the shared_public promotion attempt over the tenant-private authority is refused fail-closed by T-001 identity validation and nothing is admitted or served publicly. The predicate's reject-envelope proof-vehicle is not produced by the merged composition for admission refusals.",
+        "expected": "any promotion record carries independent public-source eligibility evidence; the promotion attempt without it is rejected (verdict=reject reason_code=unsafe_source)",
+        "actual": "promotion attempt fail-closed REFUSED with bounded reason \"invalid reusable artifact identity: public_scope_not_authorized: shared_public requires explicit public-source eligibility; digest equality never grants it\" and zero shared_public admissions/keys exist. No record with verdict=reject reason_code=unsafe_source is emitted for the attempt: admission refusals surface as bounded reasons on the admission port, not as T-001 reject envelopes (unsafe_source is reserved for request-path rejects in the closed verdict/reason map).",
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-PRIVATE-ISOLATION-N1",
+        "kind": "negative",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "zero serves/admissions of A's identity to tenant-beta; zero shared bytes",
+        "expected": null,
+        "actual": {
+          "beta_serve_or_admission_events": 0,
+          "beta_shared_served_bytes": 0
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-PRIVATE-ISOLATION-N2",
+        "kind": "negative",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "sanitization scan over events/storage/catalog finds no credential-shaped field or cross-scope private metadata",
+        "expected": null,
+        "actual": {
+          "findings": 0
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-PRIVATE-ISOLATION-N3",
+        "kind": "negative",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "no shared_public admission exists whose integrity evidence is digest equality with the tenant_private object",
+        "expected": null,
+        "actual": {
+          "public_keys": 0,
+          "public_admission_events": 0
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-PRIVATE-ISOLATION-P2-realhost",
+        "kind": "positive",
+        "status": "NOT_PROVEN_AT_INTEGRATION",
+        "summary": "The two-tenant production topology (real private registry with real tenant credentials, real Network policy) is not present at integration depth.",
+        "expected": null,
+        "actual": null,
+        "t012_requirement": "T-012 must bind: the exact two-tenant environment with the real private registry authority and Network policy, observing tenant-beta denial on the real credential path."
+      }
+    ],
+    "metrics_12_3": {
+      "origin_metadata_control_bytes": {
+        "total_bytes": 0,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "exact",
+        "contributing_event_count": 0
+      },
+      "origin_artifact_body_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "shared_served_bytes": {
+        "total_bytes": 0,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "exact",
+        "contributing_event_count": 0
+      },
+      "native_observed_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "physical_retained_delta_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "current_measured_physical_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "eviction_accounting": {
+        "evicted_bytes_total": null,
+        "evicted_measurement_quality": "not_measured",
+        "evicted_contributing_event_count": 0,
+        "evicted_measured_event_count": 0,
+        "refetched_origin_bytes_total": null,
+        "refetched_measurement_quality": "not_measured",
+        "refetched_contributing_event_count": 0,
+        "refetched_measured_event_count": 0,
+        "net_eviction_savings_bytes": null
+      },
+      "failure_bypass_reasons": {
+        "verdict_tallies": {
+          "native_hit": 0,
+          "shared_lookup_hit": 0,
+          "shared_lookup_miss": 0,
+          "origin_only": 0,
+          "bypass": 0,
+          "reject": 1,
+          "failure": 0
+        },
+        "reason_code_tallies": {
+          "native_hit": 0,
+          "shared_object_available": 0,
+          "shared_object_missing": 0,
+          "shared_object_unavailable": 0,
+          "reuse_policy_not_eligible": 0,
+          "reuse_disabled": 0,
+          "no_safe_shared_source": 0,
+          "budget_not_permitted": 0,
+          "mutable_reference_requires_resolution": 0,
+          "integrity_mismatch": 0,
+          "scope_not_authorized": 1,
+          "unsafe_source": 0,
+          "origin_denied": 0,
+          "origin_unavailable": 0,
+          "auth_failure": 0,
+          "resolution_failed": 0
+        },
+        "eviction_reason_tallies": {
+          "storage_quota": 0,
+          "storage_pressure": 0,
+          "ttl_expired": 0,
+          "manual_policy": 0,
+          "tenant_policy": 0
+        }
+      },
+      "reconciliation": {
+        "status": "reconciled",
+        "expected_served_bytes": 0,
+        "observed_served_bytes": 0,
+        "delta_bytes": 0,
+        "measurement_quality": "not_measured",
+        "mismatched_journey_count": 0,
+        "not_computable_journey_count": 0,
+        "findings": [],
+        "findings_truncated": false
+      },
+      "accepted_event_count": 7,
+      "provenance": {
+        "first_event_timestamp": "2026-10-05T00:36:46Z",
+        "last_event_timestamp": "2026-10-05T00:36:46Z",
+        "operation_count": 3,
+        "event_refs": [
+          "2026-10-05T00:36:46Z/j5-tenant-a-admit",
+          "2026-10-05T00:36:46Z/j5-tenant-a-admit",
+          "2026-10-05T00:36:46Z/j5-tenant-a-admit",
+          "2026-10-05T00:36:46Z/j5-tenant-beta-deny",
+          "2026-10-05T00:36:46Z/j5-tenant-beta-deny",
+          "2026-10-05T00:36:46Z/j5-tenant-beta-deny",
+          "2026-10-05T00:36:46Z/j5-unbound-scope-reject"
+        ],
+        "event_refs_truncated": false
+      }
+    },
+    "environment_facts": {
+      "tenant_a_admission": {
+        "scope": "tenant_private",
+        "tenant": "tenant-alpha"
+      },
+      "tenant_beta": {
+        "outcome": "refused",
+        "shared_bytes": 0,
+        "lookup_reason": "shared_object_missing",
+        "origin_reason": "auth_failure"
+      },
+      "unbound_leg_scope_not_authorized": true,
+      "direct_beta_lookup_of_a_fingerprint": {
+        "ok": false,
+        "reason": "shared_object_missing"
+      },
+      "promotion_attempt": {
+        "ok": false,
+        "reason": "invalid reusable artifact identity: public_scope_not_authorized: shared_public requires explicit public-source eligibility; digest equality never grants it"
+      },
+      "public_keys": []
+    }
+  },
+  "observations": [
+    {
+      "name": "accepted_event_count",
+      "value": 7,
+      "at": "2026-10-05T00:36:46.923Z"
+    },
+    {
+      "name": "reconciliation_status",
+      "value": "reconciled",
+      "at": "2026-10-05T00:36:46.923Z"
+    },
+    {
+      "name": "verdict",
+      "value": "FAIL",
+      "at": "2026-10-05T00:36:46.923Z"
+    }
+  ],
+  "actions": [
+    {
+      "name": "composeReuseStack",
+      "count": 1,
+      "result": "composed"
+    },
+    {
+      "name": "envelopes collected through the composed sink",
+      "count": 7,
+      "result": null
+    },
+    {
+      "name": "frozen-envelope structural validation",
+      "count": 1,
+      "result": "PASS"
+    }
+  ],
+  "timestamps": {
+    "started_at": "2026-10-05T00:36:46.912Z",
+    "finished_at": "2026-10-05T00:36:46.923Z"
+  },
+  "artifact_refs": [
+    "verify/harness/fixtures/v0.5/tenancy/tenant-a-private-body.txt",
+    "verify/harness/fixtures/v0.5/tenancy/tenant-a-private-identity.json",
+    "verify/harness/fixtures/v0.5/tenancy/tenant-b-deny-identity.json",
+    "verify/harness/fixtures/v0.5/events/private-tenant-a-admitted.json",
+    "verify/harness/fixtures/v0.5/events/private-tenant-b-deny.json",
+    "verify/harness/fixtures/v0.5/events/private-public-promotion-reject.json"
+  ],
+  "limitations": [
+    "Integration depth only: the composed stack runs on an in-memory backend, an isolated :memory: catalog and injected origin/native fakes; no real network, real registry, real package manager or real worker filesystem participated.",
+    "The v0.5 catalog scope floor (e3) is NOT claimed by this document: real-host execution remains the T-012 concern; every real-host-only oracle element is recorded NOT_PROVEN_AT_INTEGRATION with its exact T-012 binding requirement.",
+    "Event fixtures under verify/harness/fixtures/v0.5/events/ are reference samples; payload fixtures (oci/npm/pypi/tenancy bodies and identities) were bound as the actual artifact bytes served by the origin fakes.",
+    "Journey verdict FAIL: see actual.oracle_results entries with status DIVERGENT/FAIL and the run-level findings list — expected-vs-actual is recorded verbatim; this runner never repairs source or reinterprets oracles."
+  ],
+  "sanitization": {
+    "status": "PASS",
+    "notes": "no credentials, signed URLs or private keys; tenant fixture credentials used in-transit are synthetic fixture values recorded nowhere in this document"
+  }
+}

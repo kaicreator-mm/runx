@@ -1,0 +1,107 @@
+{
+  "run_id": "t011-2026-10-05T00-36-45-803Z",
+  "journeys": [
+    {
+      "scenario_id": "CJ-V05-OCI-REPLACEMENT",
+      "verdict": "PASS",
+      "depth_achieved": "integration (composed stack, in-memory backend, injected fakes)",
+      "proven": 8,
+      "not_proven": 1,
+      "divergent_or_failed": [],
+      "l2_reference": "17.2"
+    },
+    {
+      "scenario_id": "CJ-V05-NPM-COLD",
+      "verdict": "PASS",
+      "depth_achieved": "integration (composed stack, in-memory backend, injected fakes)",
+      "proven": 5,
+      "not_proven": 1,
+      "divergent_or_failed": [],
+      "l2_reference": "17.3"
+    },
+    {
+      "scenario_id": "CJ-V05-PYPI-COLD",
+      "verdict": "FAIL",
+      "depth_achieved": "integration (composed stack, in-memory backend, injected fakes)",
+      "proven": 4,
+      "not_proven": 0,
+      "divergent_or_failed": [
+        "CJ-V05-PYPI-COLD-N1"
+      ],
+      "l2_reference": "17.4"
+    },
+    {
+      "scenario_id": "CJ-V05-NATIVE-DELEGATION",
+      "verdict": "PASS",
+      "depth_achieved": "integration (composed stack, in-memory backend, injected fakes)",
+      "proven": 5,
+      "not_proven": 1,
+      "divergent_or_failed": [],
+      "l2_reference": "17.5"
+    },
+    {
+      "scenario_id": "CJ-V05-PRIVATE-ISOLATION",
+      "verdict": "FAIL",
+      "depth_achieved": "integration (composed stack, in-memory backend, injected fakes)",
+      "proven": 5,
+      "not_proven": 1,
+      "divergent_or_failed": [
+        "CJ-V05-PRIVATE-ISOLATION-P2",
+        "CJ-V05-PRIVATE-ISOLATION-P4"
+      ],
+      "l2_reference": "17.6"
+    },
+    {
+      "scenario_id": "CJ-V05-SHARED-UNAVAILABLE",
+      "verdict": "FAIL",
+      "depth_achieved": "integration (composed stack, in-memory backend, injected fakes)",
+      "proven": 3,
+      "not_proven": 1,
+      "divergent_or_failed": [
+        "CJ-V05-SHARED-UNAVAILABLE-P1"
+      ],
+      "l2_reference": "17.7"
+    },
+    {
+      "scenario_id": "CJ-V05-NO-SAFE-SOURCE",
+      "verdict": "PASS",
+      "depth_achieved": "integration (composed stack, in-memory backend, injected fakes)",
+      "proven": 4,
+      "not_proven": 1,
+      "divergent_or_failed": [],
+      "l2_reference": "17.8"
+    },
+    {
+      "scenario_id": "CJ-V05-PRESSURE",
+      "verdict": "FAIL",
+      "depth_achieved": "integration (composed stack, in-memory backend, injected fakes)",
+      "proven": 2,
+      "not_proven": 1,
+      "divergent_or_failed": [
+        "CJ-V05-PRESSURE-P1",
+        "CJ-V05-PRESSURE-P4"
+      ],
+      "l2_reference": "17.9"
+    },
+    {
+      "scenario_id": "CJ-V05-NEGATIVE-VALUE-BYPASS",
+      "verdict": "FAIL",
+      "depth_achieved": "integration (composed stack, in-memory backend, injected fakes)",
+      "proven": 4,
+      "not_proven": 1,
+      "divergent_or_failed": [
+        "CJ-V05-NEGATIVE-VALUE-BYPASS-P1"
+      ],
+      "l2_reference": "17.10"
+    },
+    {
+      "scenario_id": "CJ-V05-DISABLED",
+      "verdict": "PASS",
+      "depth_achieved": "integration (composed stack, in-memory backend, injected fakes)",
+      "proven": 4,
+      "not_proven": 1,
+      "divergent_or_failed": [],
+      "l2_reference": "17.11"
+    }
+  ]
+}
