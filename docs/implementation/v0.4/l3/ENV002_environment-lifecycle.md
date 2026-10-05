@@ -51,7 +51,7 @@ The optional ID factories are test/controlled overrides. If an override particip
 ### Non-CREATE operation order
 
 1. Read and authorize the current Environment.
-2. Observe an already-durable same idempotency key first. Same kind+hash returns the existing operation; changed immutable input fails closed.
+2. Observe an already-durable same idempotency key first. Same kind+hash returns the existing operation; changed immutable input fails closed. The observation is unbounded and durable (P1, #196): the key resolves through the Store's unique (env, key) operation identity at any history age — never only within the 100-entry history window, which stays on display/listing paths and the latest-execution admission observation.
 3. For a new operation, require exact expected `state_version`.
 4. Read latest execution observation and call ENV001 `admitEnvironmentOperation(...)`.
 5. Construct the frozen ENV001 operation shape.
@@ -91,7 +91,7 @@ It does not call `AllocationManager.releaseEnvironment`. The Store validates own
 - An allocator exception after the durable claim is not automatically replayed. The durable non-terminal operation remains reconstructable for verification.
 - An allocation result that already has a durable allocation row is CAS-recorded; a later fence failure is surfaced and the allocator is not called again by that path.
 - Tombstoned Environment mutation paths reject. Normal `get/list` hide tombstones.
-- A replay is observation-only: no fresh writer token is granted.
+- A replay is observation-only: no fresh writer token is granted. This holds at any operation history age (P1, #196): a key aged out of the 100-entry history window still replays (same input) or conflicts (different input) — it is never re-admitted with a fresh token.
 - History/list inputs are bounded to 1..100.
 
 ## 4. Test ownership

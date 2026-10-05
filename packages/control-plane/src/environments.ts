@@ -421,18 +421,22 @@ export class EnvironmentService {
     requireNonEmpty(inputHash, "inputHash");
     const environment = this.requireEnvironment(principal, envId);
 
-    // Observe existing idempotency before admission. This permits same-key /
-    // same-input observation even while that operation currently owns the
-    // active slot, while different immutable input fails before any new effect.
-    let history;
+    // Observe existing idempotency before admission through the UNBOUNDED
+    // durable key lookup (ENV002 P1, #196 — same root class as CHK002 P2-04):
+    // a key older than the 100-entry history window must still resolve to its
+    // durable operation. Same key + same input replays with no writer token
+    // and no new effect; a different immutable input fails before any effect.
+    // This permits same-key/same-input observation even while that operation
+    // currently owns the active slot.
+    let prior;
     try {
-      history = this.store.listEnvironmentHistory(envId, 100);
+      prior = this.store.getEnvironmentOperationByIdempotencyKey(
+        envId,
+        requestKey,
+      );
     } catch (error) {
       mapStoreError(error);
     }
-    const prior = history.operations.find(
-      (candidate) => candidate.idempotency_key === requestKey,
-    );
     if (prior != null) {
       if (prior.kind !== kind || prior.input_hash !== inputHash) {
         throw new EnvironmentServiceError(
@@ -455,6 +459,17 @@ export class EnvironmentService {
       );
     }
 
+    // The bounded history scan is retained solely for the ENV001
+    // latest-execution admission observation: the newest execution is by
+    // definition inside the first history page, so the window bound is never
+    // load-bearing for idempotency resolution (display/listing paths keep the
+    // window too).
+    let history;
+    try {
+      history = this.store.listEnvironmentHistory(envId, 100);
+    } catch (error) {
+      mapStoreError(error);
+    }
     const latestExecution = history.executions[0];
     const admission = admitEnvironmentOperation(
       environment,

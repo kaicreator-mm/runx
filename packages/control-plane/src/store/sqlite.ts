@@ -692,6 +692,15 @@ export interface Store {
     operations: EnvironmentOperation[];
     executions: EnvironmentExecution[];
   };
+  // -- ENV002 P1 (#196): unbounded durable idempotency resolution for writer
+  // authority. Additive method-only primitive; zero DDL (the
+  // UNIQUE (env_id, idempotency_key) index already exists). The 100-entry
+  // history window stays on display/listing paths and the latest-execution
+  // admission observation only; key resolution must never age out.
+  getEnvironmentOperationByIdempotencyKey(
+    envId: string,
+    idempotencyKey: string,
+  ): EnvironmentOperation | undefined;
   // -- CHK002 checkpoint save (Workspace Save Tx1/Tx2) -------------------------
   claimCheckpointSave(input: CheckpointSaveClaimInput): CheckpointSaveClaimResult;
   publishCheckpoint(input: CheckpointSavePublishInput): CheckpointSavePublishResult;
@@ -3287,6 +3296,26 @@ export class SqliteStore implements Store {
   getEnvironmentOperation(opId: string): EnvironmentOperation | undefined {
     const row = this.opRow(opId);
     return row ? rowToEnvironmentOperation(row) : undefined;
+  }
+
+  /**
+   * ENV002 P1 (#196): unbounded durable key→operation resolution for writer
+   * authority. Idempotency observation must never age out of the 100-entry
+   * history window: the exact (env, key) operation resolves at any history
+   * age through the existing UNIQUE (env_id, idempotency_key) index — the
+   * same lookup authority `claimEnvironmentOperation` already enforces inside
+   * its transaction.
+   */
+  getEnvironmentOperationByIdempotencyKey(
+    envId: string,
+    idempotencyKey: string,
+  ): EnvironmentOperation | undefined {
+    const row = this.get(
+      `SELECT * FROM environment_operations WHERE env_id = ? AND idempotency_key = ?`,
+      envId,
+      idempotencyKey,
+    );
+    return row == null ? undefined : rowToEnvironmentOperation(row);
   }
 
   /** RES001: durable op token read for the fenced same-key re-drive path. */
