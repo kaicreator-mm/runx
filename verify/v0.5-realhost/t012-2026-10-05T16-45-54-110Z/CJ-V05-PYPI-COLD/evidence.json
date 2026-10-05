@@ -1,0 +1,467 @@
+{
+  "schema_version": "1",
+  "scenario_id": "CJ-V05-PYPI-COLD",
+  "scenario_version": "1",
+  "component": "resource-efficiency-pypi-cold",
+  "scope": "e3",
+  "verdict": "PASS",
+  "source": {
+    "repository": "kaicreator-mm/runx",
+    "sha": "a24ee0e52c2a20467ad6a4a62a24777af4b48c93",
+    "tree": "bd460a1decb6f3ca605e8da798b049666f78ecca",
+    "candidate_sha": null
+  },
+  "profile": {
+    "id": "t012-realhost-pypi-cold-t012-2026-10-05T16-45-54-110Z",
+    "real_under_test": true,
+    "environment_id": "windows-realhost:win32-10.0.26200:Nilar",
+    "component_identity": "runx composed reuse stack (composeReuseStack) at tree bd460a1decb6f3ca605e8da798b049666f78ecca on REAL fs backend + real origins + real worker toolchains",
+    "blocked_reason": null,
+    "realhost_depth": "composed stack on real fs storage + file-backed catalog; real public origins under a Network-policy allowlist; real worker toolchains (docker DinD daemons / npm CLI / pip / local real private registry) with cold/clean preparation proofs"
+  },
+  "real_under_test": [
+    {
+      "kind": "composed-stack",
+      "id": "packages/control-plane/src/reuse-composition.ts composeReuseStack (imported, unmodified)"
+    },
+    {
+      "kind": "storage-backend",
+      "id": "packages/storage/src/fs.ts FsBackend on the real host filesystem"
+    },
+    {
+      "kind": "catalog-store",
+      "id": "packages/control-plane/src/store/sqlite.ts SqliteStore (file-backed)"
+    },
+    {
+      "kind": "origin-network",
+      "id": "real HTTPS origins through a Network-policy allowlist port (real fetch, real bytes)"
+    },
+    {
+      "kind": "pip-client",
+      "id": "real pip (version in environment_facts)"
+    },
+    {
+      "kind": "pypi-origin",
+      "id": "real pypi.org Simple index + files.pythonhosted.org"
+    },
+    {
+      "kind": "http-relay",
+      "id": "node:http pypi gateway on 127.0.0.1 backed by the composed pypi adapter"
+    }
+  ],
+  "fakes": [
+    {
+      "kind": "negative-injection-origin",
+      "id": "one-shot N2 port serving REAL pypi sdist bytes for the pinned wheel URL (real mismatching body; injects only WHICH real artifact the origin returns)"
+    }
+  ],
+  "authority": [
+    "docs/implementation/v0.5/L2-ARCHITECTURE-EVIDENCE-v0.5.md §12.3, §17",
+    "runx#180 (T-012) Execution Pack #180-comment-5987966763",
+    "runx#177 (T-009 catalog) scenario CJ-V05-PYPI-COLD v1"
+  ],
+  "identities": {
+    "run_state": "EXECUTED_REALHOST",
+    "depth": "e3 (real-host)",
+    "run_id": "t012-2026-10-05T16-45-54-110Z",
+    "base_sha": "a24ee0e52c2a20467ad6a4a62a24777af4b48c93",
+    "base_tree": "bd460a1decb6f3ca605e8da798b049666f78ecca"
+  },
+  "injected_failure": null,
+  "expected": {
+    "l2_reference": "17.4",
+    "oracle_ids": {
+      "positive": [
+        "CJ-V05-PYPI-COLD-P1",
+        "CJ-V05-PYPI-COLD-P2",
+        "CJ-V05-PYPI-COLD-P3"
+      ],
+      "negative": [
+        "CJ-V05-PYPI-COLD-N1",
+        "CJ-V05-PYPI-COLD-N2"
+      ]
+    },
+    "required_bindings": [
+      "repo_sha_tree",
+      "tool_versions",
+      "source_endpoints_and_network_policy",
+      "tenant_scope_policy",
+      "cold_clean_worker_preparation",
+      "immutable_identities_requested"
+    ],
+    "required_metrics": [
+      "origin_metadata_control_bytes",
+      "origin_immutable_body_bytes",
+      "shared_served_bytes",
+      "native_local_reuse_observations",
+      "physical_retained_bytes_before_after",
+      "eviction_refetch_bytes",
+      "failure_bypass_reasons"
+    ],
+    "proven_not_proven": {
+      "proven": [
+        "T012-CJ-PYPI-COLD-P1: Cold worker B executes a REAL pip install of the pinned distribution through the real relay (fresh venv + cold pip cache; provably cold) with the file served through the composed adapter",
+        "T012-CJ-PYPI-COLD-P2: The retained shared wheel body's sha256 string-equals the REAL Simple-index anchor hash for the selected file; pip's own install-time hash verification passed on both workers",
+        "T012-CJ-PYPI-COLD-P3: The real public origin transferred the wheel body only on the FIRST install; worker B's file request was served from the shared store (explicit shared_bytes_served > 0)",
+        "T012-CJ-PYPI-COLD-N1: A file request WITHOUT trustworthy hash evidence (resolver read an unhashed entry) produces no shared lookup/admission/serve — proxy-only passthrough, never promoted to offline-safe shared authority",
+        "T012-CJ-PYPI-COLD-N2: A REAL mismatched body (real pypi sdist bytes served for the pinned wheel) is REJECTED: integrity_mismatch reject, fail action, no admission, and the mismatched bytes are never served"
+      ],
+      "not_proven": [
+        "none: every catalog oracle element was either proven at real-host depth or recorded as a finding"
+      ],
+      "environment_identity": "windows-realhost:win32-10.0.26200:Nilar",
+      "environment_vs_defect": "ENVIRONMENT_LIMITATION: unproven elements carry exact missing capability tuples; no defect-class finding on this journey"
+    }
+  },
+  "actual": {
+    "oracle_results": [
+      {
+        "id": "T012-CJ-PYPI-COLD-P1",
+        "kind": "positive",
+        "status": "PROVEN_AT_REALHOST",
+        "summary": "Cold worker B executes a REAL pip install of the pinned distribution through the real relay (fresh venv + cold pip cache; provably cold) with the file served through the composed adapter",
+        "expected": null,
+        "actual": {
+          "pip_client": "pip 26.2.1 from C:\\Python314\\Lib\\site-packages\\pip (python 3.14)",
+          "worker_a": {
+            "ok": true,
+            "cold": true,
+            "home_bytes": 81147,
+            "cache_bytes": 0,
+            "pip_tail": [
+              "Installing collected packages: six\r",
+              "Successfully installed six-1.17.0\r"
+            ]
+          },
+          "worker_b": {
+            "ok": true,
+            "cold": true,
+            "home_bytes": 81147,
+            "cache_bytes": 0
+          },
+          "file_requests": {
+            "a": 2,
+            "b": 2
+          }
+        },
+        "t012_missing_capability": null,
+        "suspected_owning_lane": null
+      },
+      {
+        "id": "T012-CJ-PYPI-COLD-P2",
+        "kind": "positive",
+        "status": "PROVEN_AT_REALHOST",
+        "summary": "The retained shared wheel body's sha256 string-equals the REAL Simple-index anchor hash for the selected file; pip's own install-time hash verification passed on both workers",
+        "expected": null,
+        "actual": {
+          "real_index_sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+          "shared_body_sha256_matches": true,
+          "shared_bytes": 11050,
+          "shared_serve_events": 1
+        },
+        "t012_missing_capability": null,
+        "suspected_owning_lane": null
+      },
+      {
+        "id": "T012-CJ-PYPI-COLD-P3",
+        "kind": "positive",
+        "status": "PROVEN_AT_REALHOST",
+        "summary": "The real public origin transferred the wheel body only on the FIRST install; worker B's file request was served from the shared store (explicit shared_bytes_served > 0)",
+        "expected": null,
+        "actual": {
+          "origin_tally": {
+            "calls": 6,
+            "denied": 0,
+            "bodyBytes": 11050,
+            "metaBytes": 51396,
+            "statuses": [
+              200,
+              200,
+              200,
+              200,
+              200,
+              404
+            ]
+          },
+          "shared_serves": [
+            {
+              "op": "relay-op-4",
+              "bytes": 11050
+            }
+          ],
+          "physical_shared_bytes": {
+            "before": 0,
+            "after": 11050
+          }
+        },
+        "t012_missing_capability": null,
+        "suspected_owning_lane": null
+      },
+      {
+        "id": "T012-CJ-PYPI-COLD-N1",
+        "kind": "negative",
+        "status": "PROVEN_AT_REALHOST",
+        "summary": "A file request WITHOUT trustworthy hash evidence (resolver read an unhashed entry) produces no shared lookup/admission/serve — proxy-only passthrough, never promoted to offline-safe shared authority",
+        "expected": null,
+        "actual": {
+          "events": [
+            "reuse.origin_decision/origin_only/no_safe_shared_source"
+          ],
+          "verdict": "origin_only",
+          "action": "passthrough_origin"
+        },
+        "t012_missing_capability": null,
+        "suspected_owning_lane": null
+      },
+      {
+        "id": "T012-CJ-PYPI-COLD-N2",
+        "kind": "negative",
+        "status": "PROVEN_AT_REALHOST",
+        "summary": "A REAL mismatched body (real pypi sdist bytes served for the pinned wheel) is REJECTED: integrity_mismatch reject, fail action, no admission, and the mismatched bytes are never served",
+        "expected": null,
+        "actual": {
+          "verdict": "reject",
+          "action": "fail",
+          "reason_code": "integrity_mismatch",
+          "mismatched_body_bytes": 34031,
+          "pinned_wheel_sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274"
+        },
+        "t012_missing_capability": null,
+        "suspected_owning_lane": null
+      }
+    ],
+    "metrics_12_3": {
+      "origin_metadata_control_bytes": {
+        "total_bytes": 491,
+        "measured_contribution_bytes": 491,
+        "measurement_quality": "observed",
+        "contributing_event_count": 5
+      },
+      "origin_artifact_body_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 22100,
+        "measurement_quality": "observed",
+        "contributing_event_count": 5
+      },
+      "shared_served_bytes": {
+        "total_bytes": 11050,
+        "measured_contribution_bytes": 11050,
+        "measurement_quality": "observed",
+        "contributing_event_count": 5
+      },
+      "native_observed_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "physical_retained_delta_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "observed",
+        "contributing_event_count": 1
+      },
+      "current_measured_physical_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "eviction_accounting": {
+        "evicted_bytes_total": null,
+        "evicted_measurement_quality": "not_measured",
+        "evicted_contributing_event_count": 0,
+        "evicted_measured_event_count": 0,
+        "refetched_origin_bytes_total": null,
+        "refetched_measurement_quality": "not_measured",
+        "refetched_contributing_event_count": 0,
+        "refetched_measured_event_count": 0,
+        "net_eviction_savings_bytes": null
+      },
+      "failure_bypass_reasons": {
+        "verdict_tallies": {
+          "native_hit": 0,
+          "shared_lookup_hit": 2,
+          "shared_lookup_miss": 3,
+          "origin_only": 5,
+          "bypass": 0,
+          "reject": 1,
+          "failure": 1
+        },
+        "reason_code_tallies": {
+          "native_hit": 0,
+          "shared_object_available": 2,
+          "shared_object_missing": 3,
+          "shared_object_unavailable": 0,
+          "reuse_policy_not_eligible": 0,
+          "reuse_disabled": 0,
+          "no_safe_shared_source": 5,
+          "budget_not_permitted": 0,
+          "mutable_reference_requires_resolution": 0,
+          "integrity_mismatch": 1,
+          "scope_not_authorized": 0,
+          "unsafe_source": 0,
+          "origin_denied": 0,
+          "origin_unavailable": 1,
+          "auth_failure": 0,
+          "resolution_failed": 0
+        },
+        "eviction_reason_tallies": {
+          "storage_quota": 0,
+          "storage_pressure": 0,
+          "ttl_expired": 0,
+          "manual_policy": 0,
+          "tenant_policy": 0
+        }
+      },
+      "reconciliation": {
+        "status": "reconciled",
+        "expected_served_bytes": 22100,
+        "observed_served_bytes": 22100,
+        "delta_bytes": 0,
+        "measurement_quality": "not_measured",
+        "mismatched_journey_count": 0,
+        "not_computable_journey_count": 0,
+        "findings": [],
+        "findings_truncated": false
+      },
+      "accepted_event_count": 12,
+      "provenance": {
+        "first_event_timestamp": "2026-10-05T16:49:14Z",
+        "last_event_timestamp": "2026-10-05T16:49:17Z",
+        "operation_count": 7,
+        "event_refs": [
+          "2026-10-05T16:49:14Z/relay-op-1",
+          "2026-10-05T16:49:14Z/relay-op-2",
+          "2026-10-05T16:49:14Z/relay-op-2",
+          "2026-10-05T16:49:14Z/relay-op-2",
+          "2026-10-05T16:49:16Z/relay-op-3",
+          "2026-10-05T16:49:16Z/relay-op-4",
+          "2026-10-05T16:49:16Z/relay-op-4",
+          "2026-10-05T16:49:17Z/rh-pypi-n1-unhashed",
+          "2026-10-05T16:49:17Z/rh-pypi-n2-hash-mismatch",
+          "2026-10-05T16:49:17Z/rh-pypi-n2-hash-mismatch",
+          "2026-10-05T16:49:17Z/rh-pypi-n2-shared-corruption-observe",
+          "2026-10-05T16:49:17Z/rh-pypi-n2-shared-corruption-observe"
+        ],
+        "event_refs_truncated": false
+      }
+    },
+    "environment_facts": {
+      "pip_client": "pip 26.2.1 from C:\\Python314\\Lib\\site-packages\\pip (python 3.14)",
+      "pinned": {
+        "project": "six",
+        "version": "1.17.0",
+        "file": "six-1.17.0-py2.py3-none-any.whl",
+        "real_index_sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274"
+      },
+      "workers": {
+        "a": {
+          "cold": true,
+          "home_bytes": 81147,
+          "cache_bytes": 0
+        },
+        "b": {
+          "cold": true,
+          "home_bytes": 81147,
+          "cache_bytes": 0
+        }
+      },
+      "origin_tally": {
+        "calls": 6,
+        "denied": 0,
+        "bodyBytes": 11050,
+        "metaBytes": 51396,
+        "statuses": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          404
+        ]
+      },
+      "shared_store_bytes": {
+        "before": 0,
+        "after": 11050
+      },
+      "shared_corruption_observation": {
+        "outcome": "failure",
+        "action": "fail",
+        "never_served_corrupt_bytes": true,
+        "events": [
+          "reuse.shared_lookup/shared_lookup_miss/shared_object_missing",
+          "reuse.origin_decision/failure/origin_unavailable"
+        ],
+        "note": "Observed real shared-read behavior under on-disk corruption: the mismatching body is not served (lookup degrades to a miss; the origin rescue path re-verifies). Recorded as an environment fact, not an oracle assertion: the pypi relay's shared-read path reports the corruption as shared_object_missing rather than an integrity_reject envelope (telemetry-visibility nuance vs the OCI seam's shared-read path, which does emit reuse.integrity_reject — see the OCI journey's N2)."
+      },
+      "network_policy": "allowlist {pypi.org, files.pythonhosted.org} at the origin port"
+    }
+  },
+  "observations": [
+    {
+      "name": "accepted_event_count",
+      "value": 12,
+      "at": "2026-10-05T16:49:17.959Z"
+    },
+    {
+      "name": "reconciliation_status",
+      "value": "reconciled",
+      "at": "2026-10-05T16:49:17.959Z"
+    },
+    {
+      "name": "verdict",
+      "value": "PASS",
+      "at": "2026-10-05T16:49:17.959Z"
+    },
+    {
+      "name": "environment_matrix_row",
+      "value": {
+        "journey": "CJ-V05-PYPI-COLD",
+        "executability": "EXECUTABLE_HERE",
+        "missing_tuple": null
+      },
+      "at": "2026-10-05T16:49:17.959Z"
+    }
+  ],
+  "actions": [
+    {
+      "name": "composeReuseStack (real fs backend)",
+      "count": 1,
+      "result": "composed"
+    },
+    {
+      "name": "journeys executed at real-host depth",
+      "count": 1,
+      "result": "PASS"
+    },
+    {
+      "name": "frozen-envelope structural validation",
+      "count": 1,
+      "result": "PASS"
+    }
+  ],
+  "timestamps": {
+    "started_at": "2026-10-05T16:49:11.429Z",
+    "finished_at": "2026-10-05T16:49:17.959Z"
+  },
+  "artifact_refs": [
+    "verify/harness/fixtures/v0.5/pypi/pypi-wheel-body.txt",
+    "verify/harness/fixtures/v0.5/pypi/pypi-sdist-body.txt",
+    "verify/harness/fixtures/v0.5/pypi/pypi-simple-index.html",
+    "verify/harness/fixtures/v0.5/pypi/pypi-simple-index-hash-mismatch.html",
+    "verify/harness/fixtures/v0.5/pypi/pypi-simple-index-unhashed.html",
+    "verify/harness/fixtures/v0.5/events/pypi-cold-shared-serve.json",
+    "verify/harness/fixtures/v0.5/events/pypi-unhashed-policy-reject.json",
+    "verify/harness/fixtures/v0.5/events/pypi-body-hash-integrity-reject.json"
+  ],
+  "limitations": [
+    "Real-host depth on this host: see actual.environment_facts for the exact toolchain/origin/worker identities bound by this run.",
+    "The private-authority topology (CJ-V05-PRIVATE-ISOLATION and the NPM-COLD private leg) uses a locally deployed REAL registry (verdaccio, docker) with real credentials and real ACL denials; it is not a production multi-tenant authority.",
+    "BuildKit-specific shared-cache consumption is not exercised anywhere in this run (real container-runtime materialization via docker pull/docker load is); recorded NOT_PROVEN_AT_REALHOST with its exact missing tuple on the OCI journey."
+  ],
+  "sanitization": {
+    "status": "PASS",
+    "notes": "no credentials, signed URLs or private keys are recorded; tenant passwords used in-transit for the local private registry are synthetic fixture values recorded nowhere in this document"
+  }
+}
