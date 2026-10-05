@@ -822,7 +822,24 @@ describe("API002-P3 admin_audited_cross_tenant", () => {
     expect(auditRow).toBeDefined();
     expect(auditRow?.detail).toBe("API002-P3 audited inspection");
     expect(auditRow?.target).toContain("environment:read");
+    // F-1 (Q8): the persisted row must answer WHICH tenant the cross-tenant
+    // access hit — the selected target tenant is recorded, not just the reason.
+    expect(auditRow?.target).toContain(`tenant=${TENANT_B}`);
     void envBNow;
+  });
+
+  it("a same-tenant selection never records an application.cross_tenant row (the tenant marker is only written for a true cross-tenant hit)", async () => {
+    const auditsBefore = stack.adminStore.listAudit(200).length;
+    // The bootstrap admin's own tenant: an explicit selection of the SAME
+    // tenant (frozen deriveApplicationTenant => audit_required false) must not
+    // leave a misleading cross-tenant marker in the audit log.
+    const ownTenant = await injectJson(stack, adminActor, "GET", `/api/v1/environments?tenant=default&audit_reason=${encodeURIComponent("API002-P3 own-tenant listing")}`);
+    expect(ownTenant.statusCode).toBe(200);
+    expect(stack.adminStore.listAudit(200).length).toBe(auditsBefore);
+    // A plain same-tenant read without any selection: also zero audit rows.
+    const plain = await injectJson(stack, adminActor, "GET", "/api/v1/environments");
+    expect(plain.statusCode).toBe(200);
+    expect(stack.adminStore.listAudit(200).length).toBe(auditsBefore);
   });
 });
 
