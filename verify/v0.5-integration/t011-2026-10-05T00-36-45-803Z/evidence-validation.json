@@ -1,0 +1,62 @@
+[
+  {
+    "scenario_id": "CJ-V05-OCI-REPLACEMENT",
+    "schema_ok": true,
+    "schema_errors": [],
+    "scan_hits": []
+  },
+  {
+    "scenario_id": "CJ-V05-NPM-COLD",
+    "schema_ok": true,
+    "schema_errors": [],
+    "scan_hits": []
+  },
+  {
+    "scenario_id": "CJ-V05-PYPI-COLD",
+    "schema_ok": true,
+    "schema_errors": [],
+    "scan_hits": []
+  },
+  {
+    "scenario_id": "CJ-V05-NATIVE-DELEGATION",
+    "schema_ok": true,
+    "schema_errors": [],
+    "scan_hits": []
+  },
+  {
+    "scenario_id": "CJ-V05-PRIVATE-ISOLATION",
+    "schema_ok": true,
+    "schema_errors": [],
+    "scan_hits": []
+  },
+  {
+    "scenario_id": "CJ-V05-SHARED-UNAVAILABLE",
+    "schema_ok": true,
+    "schema_errors": [],
+    "scan_hits": []
+  },
+  {
+    "scenario_id": "CJ-V05-NO-SAFE-SOURCE",
+    "schema_ok": true,
+    "schema_errors": [],
+    "scan_hits": []
+  },
+  {
+    "scenario_id": "CJ-V05-PRESSURE",
+    "schema_ok": true,
+    "schema_errors": [],
+    "scan_hits": []
+  },
+  {
+    "scenario_id": "CJ-V05-NEGATIVE-VALUE-BYPASS",
+    "schema_ok": true,
+    "schema_errors": [],
+    "scan_hits": []
+  },
+  {
+    "scenario_id": "CJ-V05-DISABLED",
+    "schema_ok": true,
+    "schema_errors": [],
+    "scan_hits": []
+  }
+]

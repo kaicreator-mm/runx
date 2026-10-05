@@ -1,0 +1,25 @@
+{
+  "run_id": "t011-2026-10-05T01-50-43-013Z",
+  "base": {
+    "sha": "89b9deb89d298e2efafbc53bba4c45358461bfbe",
+    "tree": "3244e7cf6faa7869893e0a171f5f31ca881c873d",
+    "branch": "task/v0.5-t011-integration-proof"
+  },
+  "result": "PASS_CANDIDATE",
+  "journeys_total": 10,
+  "verdicts": {
+    "CJ-V05-OCI-REPLACEMENT": "PASS",
+    "CJ-V05-NPM-COLD": "PASS",
+    "CJ-V05-PYPI-COLD": "PASS",
+    "CJ-V05-NATIVE-DELEGATION": "PASS",
+    "CJ-V05-PRIVATE-ISOLATION": "PASS",
+    "CJ-V05-SHARED-UNAVAILABLE": "PASS",
+    "CJ-V05-NO-SAFE-SOURCE": "PASS",
+    "CJ-V05-PRESSURE": "PASS",
+    "CJ-V05-NEGATIVE-VALUE-BYPASS": "PASS",
+    "CJ-V05-DISABLED": "PASS"
+  },
+  "findings_count": 0,
+  "evidence_schema_validations_all_ok": true,
+  "generated_at": "2026-10-05T01:50:44.352Z"
+}

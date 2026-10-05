@@ -1,0 +1,92 @@
+{
+  "run_id": "t011-2026-10-05T00-36-45-803Z",
+  "task": "T-011 / runx#179 (converged exact-baseline integration proof)",
+  "execution_pack": "#179-comment-5985509520",
+  "repository": {
+    "repository": "kaicreator-mm/runx",
+    "sha": "4a2821d7ae3042b2230ad2a1222b5bb857430c2d",
+    "tree": "f68b57678c70cc59b453b2fe0d42db6e2740d26c",
+    "branch": "task/v0.5-t011-integration-proof",
+    "dirty": true
+  },
+  "environment": {
+    "environment_id": "windows-integration-inmemory:4a2821d7ae30:node-24.21.0",
+    "node": "24.21.0",
+    "pnpm": "10.15.1",
+    "platform": "Windows_NT 10.0.26200 (win32)",
+    "host": "Nilar"
+  },
+  "node_versions": {
+    "node": "24.21.0",
+    "v8": "13.6.233.17-node.53"
+  },
+  "fixtures_bound": [
+    {
+      "rel": "oci/oci-layer-blob.txt",
+      "manifest_match": true
+    },
+    {
+      "rel": "oci/oci-config-blob.txt",
+      "manifest_match": true
+    },
+    {
+      "rel": "oci/oci-manifest.json",
+      "manifest_match": true
+    },
+    {
+      "rel": "oci/oci-manifest-corrupt.json",
+      "manifest_match": true
+    },
+    {
+      "rel": "npm/npm-packument.json",
+      "manifest_match": true
+    },
+    {
+      "rel": "npm/npm-packument-sri-mismatch.json",
+      "manifest_match": true
+    },
+    {
+      "rel": "npm/npm-tarball-body.txt",
+      "manifest_match": true
+    },
+    {
+      "rel": "pypi/pypi-simple-index.html",
+      "manifest_match": true
+    },
+    {
+      "rel": "pypi/pypi-simple-index-hash-mismatch.html",
+      "manifest_match": true
+    },
+    {
+      "rel": "pypi/pypi-simple-index-unhashed.html",
+      "manifest_match": true
+    },
+    {
+      "rel": "pypi/pypi-wheel-body.txt",
+      "manifest_match": true
+    },
+    {
+      "rel": "pypi/pypi-sdist-body.txt",
+      "manifest_match": true
+    },
+    {
+      "rel": "tenancy/tenant-a-private-body.txt",
+      "manifest_match": true
+    },
+    {
+      "rel": "tenancy/tenant-a-private-identity.json",
+      "manifest_match": true
+    },
+    {
+      "rel": "tenancy/tenant-b-deny-identity.json",
+      "manifest_match": true
+    }
+  ],
+  "catalog": {
+    "path": "verify/harness/scenarios/v0.5-catalog.json",
+    "scenarios": 10
+  },
+  "frozen_schema": "verify/harness/evidence.schema.json (imported read-only; never modified)",
+  "runner": "verify/harness/runner/v05-integration-runner.mjs",
+  "generated_at": "2026-10-05T00:36:47.043Z"
+}

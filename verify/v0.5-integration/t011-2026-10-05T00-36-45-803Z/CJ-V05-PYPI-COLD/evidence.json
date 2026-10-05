@@ -1,0 +1,349 @@
+{
+  "schema_version": "1",
+  "scenario_id": "CJ-V05-PYPI-COLD",
+  "scenario_version": "1",
+  "component": "resource-efficiency-pypi-cold",
+  "scope": "integration",
+  "verdict": "FAIL",
+  "source": {
+    "repository": "kaicreator-mm/runx",
+    "sha": "4a2821d7ae3042b2230ad2a1222b5bb857430c2d",
+    "tree": "f68b57678c70cc59b453b2fe0d42db6e2740d26c",
+    "candidate_sha": null
+  },
+  "profile": {
+    "id": "t011-integration-pypi-cold-t011-2026-10-05T00-36-45-803Z",
+    "real_under_test": false,
+    "environment_id": "windows-integration-inmemory:4a2821d7ae30:node-24.21.0",
+    "component_identity": "runx composed reuse stack (composeReuseStack) at tree f68b57678c70cc59b453b2fe0d42db6e2740d26c",
+    "blocked_reason": null,
+    "integration_depth": "composed-stack: control-plane composition + in-memory storage backend + :memory: SQLite catalog + injected origin/native fakes; no real network"
+  },
+  "real_under_test": [],
+  "fakes": [
+    {
+      "kind": "in-memory-storage-backend",
+      "id": "packages/storage/src/mem.ts MemBackend"
+    },
+    {
+      "kind": "sqlite-catalog-store",
+      "id": "packages/control-plane/src/store/sqlite.ts :memory:"
+    },
+    {
+      "kind": "origin-fake",
+      "id": "verify/harness/runner/v05-integration-runner.mjs injected originFetch/origin ports"
+    },
+    {
+      "kind": "native-store-probe-fake",
+      "id": "verify/harness/runner/v05-integration-runner.mjs worker-native store model"
+    },
+    {
+      "kind": "fixture",
+      "id": "verify/harness/fixtures/v0.5"
+    }
+  ],
+  "authority": [
+    "docs/implementation/v0.5/L2-ARCHITECTURE-EVIDENCE-v0.5.md §12.3, §17",
+    "runx#179 (T-011) Execution Pack #179-comment-5985509520",
+    "runx#177 (T-009 catalog) scenario CJ-V05-PYPI-COLD v1"
+  ],
+  "identities": {
+    "run_state": "EXECUTED_INTEGRATION",
+    "depth": "integration",
+    "run_id": "t011-2026-10-05T00-36-45-803Z",
+    "base_sha": "4a2821d7ae3042b2230ad2a1222b5bb857430c2d",
+    "base_tree": "f68b57678c70cc59b453b2fe0d42db6e2740d26c"
+  },
+  "injected_failure": null,
+  "expected": {
+    "l2_reference": "17.4",
+    "oracle_ids": {
+      "positive": [
+        "CJ-V05-PYPI-COLD-P1",
+        "CJ-V05-PYPI-COLD-P2",
+        "CJ-V05-PYPI-COLD-P3"
+      ],
+      "negative": [
+        "CJ-V05-PYPI-COLD-N1",
+        "CJ-V05-PYPI-COLD-N2"
+      ]
+    },
+    "required_bindings": [
+      "repo_sha_tree",
+      "tool_versions",
+      "source_endpoints_and_network_policy",
+      "tenant_scope_policy",
+      "cold_clean_worker_preparation",
+      "immutable_identities_requested"
+    ],
+    "required_metrics": [
+      "origin_metadata_control_bytes",
+      "origin_immutable_body_bytes",
+      "shared_served_bytes",
+      "native_local_reuse_observations",
+      "physical_retained_bytes_before_after",
+      "eviction_refetch_bytes",
+      "failure_bypass_reasons"
+    ],
+    "proven_not_proven": {
+      "proven": [
+        "CJ-V05-PYPI-COLD-P1: Cold worker B executes a pip/uv-compatible resolution through the composed relay: the exact selected wheel is fetched from the authoritative origin, hash-verified and served",
+        "CJ-V05-PYPI-COLD-P2: Each served distribution's body sha256 string-equals the baseline Simple-index hash recorded for the selected filename (index fixture <-> body fixture <-> served bytes)",
+        "CJ-V05-PYPI-COLD-P3: sum(origin artifact_body_bytes on the warm request)=0 < cold baseline; shared_served_bytes > 0 per shared serve; exactly one origin wheel fetch in the journey",
+        "CJ-V05-PYPI-COLD-N2: Mismatched wheel body is rejected: reuse.integrity_reject (integrity_mismatch), fail action, no admission record admits it"
+      ],
+      "not_proven": [
+        "none: every catalog oracle element was either proven at integration depth or recorded as a finding"
+      ],
+      "environment_identity": "windows-integration-inmemory:4a2821d7ae30:node-24.21.0",
+      "environment_vs_defect": "DEFECT_CLASS_FINDINGS: 1 oracle element(s) recorded DIVERGENT/FAIL with exact expected-vs-actual (see actual.oracle_results and findings); the remaining not-proven elements are ENVIRONMENT_LIMITATION (real-host properties deferred to T-012)"
+    }
+  },
+  "actual": {
+    "oracle_results": [
+      {
+        "id": "CJ-V05-PYPI-COLD-P1",
+        "kind": "positive",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "Cold worker B executes a pip/uv-compatible resolution through the composed relay: the exact selected wheel is fetched from the authoritative origin, hash-verified and served",
+        "expected": null,
+        "actual": {
+          "verdict": "origin_only",
+          "request_class": "file",
+          "body_sha256": "88e3518454e43bcff841aea9d0229580760627e5caca65d15c4dfce47ceb875f",
+          "admission": true
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-PYPI-COLD-P2",
+        "kind": "positive",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "Each served distribution's body sha256 string-equals the baseline Simple-index hash recorded for the selected filename (index fixture <-> body fixture <-> served bytes)",
+        "expected": null,
+        "actual": {
+          "index_hash": "88e3518454e43bcff841aea9d0229580760627e5caca65d15c4dfce47ceb875f",
+          "served_body_sha256": "88e3518454e43bcff841aea9d0229580760627e5caca65d15c4dfce47ceb875f",
+          "warm_verdict": "shared_lookup_hit"
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-PYPI-COLD-P3",
+        "kind": "positive",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "sum(origin artifact_body_bytes on the warm request)=0 < cold baseline; shared_served_bytes > 0 per shared serve; exactly one origin wheel fetch in the journey",
+        "expected": null,
+        "actual": {
+          "cold_origin_artifact_body_bytes": 588,
+          "warm_origin_artifact_body_bytes": 0,
+          "warm_shared_bytes_served": 588
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-PYPI-COLD-N1",
+        "kind": "negative",
+        "status": "DIVERGENT",
+        "summary": "Load-bearing L2 §17.4 negative semantic (file without trustworthy immutable hash is never promoted to offline-safe shared authority) HELD: no shared lookup/admission/serve exists for the hash-less entry. The catalog predicate's proof-vehicle (policy_reject/unsafe_source event) does not match the merged relay's emission shape.",
+        "expected": "trace contains reuse.policy_reject with verdict=reject reason_code=unsafe_source for the hash-less entry AND no shared admission/serve record exists for it",
+        "actual": "actual trace for the hash-less entry: [reuse.origin_decision/origin_only/no_safe_shared_source]; shared lookup, admission and serve were all skipped (zero promotion records); the relay proxies it as protocol traffic (T007-HASH-02 adopted semantics: \"may proxy, never promoted\")",
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-PYPI-COLD-N2",
+        "kind": "negative",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "Mismatched wheel body is rejected: reuse.integrity_reject (integrity_mismatch), fail action, no admission record admits it",
+        "expected": null,
+        "actual": {
+          "verdict": "reject",
+          "status": 409,
+          "reason_code": "integrity_mismatch"
+        },
+        "t012_requirement": null
+      }
+    ],
+    "metrics_12_3": {
+      "origin_metadata_control_bytes": {
+        "total_bytes": 168,
+        "measured_contribution_bytes": 168,
+        "measurement_quality": "observed",
+        "contributing_event_count": 3
+      },
+      "origin_artifact_body_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 1176,
+        "measurement_quality": "observed",
+        "contributing_event_count": 3
+      },
+      "shared_served_bytes": {
+        "total_bytes": 588,
+        "measured_contribution_bytes": 588,
+        "measurement_quality": "observed",
+        "contributing_event_count": 4
+      },
+      "native_observed_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "physical_retained_delta_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "observed",
+        "contributing_event_count": 1
+      },
+      "current_measured_physical_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "eviction_accounting": {
+        "evicted_bytes_total": null,
+        "evicted_measurement_quality": "not_measured",
+        "evicted_contributing_event_count": 0,
+        "evicted_measured_event_count": 0,
+        "refetched_origin_bytes_total": null,
+        "refetched_measurement_quality": "not_measured",
+        "refetched_contributing_event_count": 0,
+        "refetched_measured_event_count": 0,
+        "net_eviction_savings_bytes": null
+      },
+      "failure_bypass_reasons": {
+        "verdict_tallies": {
+          "native_hit": 0,
+          "shared_lookup_hit": 2,
+          "shared_lookup_miss": 2,
+          "origin_only": 3,
+          "bypass": 0,
+          "reject": 1,
+          "failure": 0
+        },
+        "reason_code_tallies": {
+          "native_hit": 0,
+          "shared_object_available": 2,
+          "shared_object_missing": 2,
+          "shared_object_unavailable": 0,
+          "reuse_policy_not_eligible": 0,
+          "reuse_disabled": 0,
+          "no_safe_shared_source": 3,
+          "budget_not_permitted": 0,
+          "mutable_reference_requires_resolution": 0,
+          "integrity_mismatch": 1,
+          "scope_not_authorized": 0,
+          "unsafe_source": 0,
+          "origin_denied": 0,
+          "origin_unavailable": 0,
+          "auth_failure": 0,
+          "resolution_failed": 0
+        },
+        "eviction_reason_tallies": {
+          "storage_quota": 0,
+          "storage_pressure": 0,
+          "ttl_expired": 0,
+          "manual_policy": 0,
+          "tenant_policy": 0
+        }
+      },
+      "reconciliation": {
+        "status": "reconciled",
+        "expected_served_bytes": 1176,
+        "observed_served_bytes": 1176,
+        "delta_bytes": 0,
+        "measurement_quality": "not_measured",
+        "mismatched_journey_count": 0,
+        "not_computable_journey_count": 0,
+        "findings": [],
+        "findings_truncated": false
+      },
+      "accepted_event_count": 8,
+      "provenance": {
+        "first_event_timestamp": "2026-10-05T00:36:46Z",
+        "last_event_timestamp": "2026-10-05T00:36:46Z",
+        "operation_count": 4,
+        "event_refs": [
+          "2026-10-05T00:36:46Z/j3-wb-cold-1",
+          "2026-10-05T00:36:46Z/j3-wb-cold-1",
+          "2026-10-05T00:36:46Z/j3-wb-cold-1",
+          "2026-10-05T00:36:46Z/j3-wb-warm-2",
+          "2026-10-05T00:36:46Z/j3-wb-warm-2",
+          "2026-10-05T00:36:46Z/j3-n1-unhashed",
+          "2026-10-05T00:36:46Z/j3-n2-hash-mismatch",
+          "2026-10-05T00:36:46Z/j3-n2-hash-mismatch"
+        ],
+        "event_refs_truncated": false
+      }
+    },
+    "environment_facts": {
+      "cold_origin_artifact_body_bytes": 588,
+      "warm_origin_artifact_body_bytes": 0,
+      "warm_shared_bytes_served": 588,
+      "index_fixture_binding": {
+        "wheel_hash": "88e3518454e43bcff841aea9d0229580760627e5caca65d15c4dfce47ceb875f",
+        "body_sha256": "88e3518454e43bcff841aea9d0229580760627e5caca65d15c4dfce47ceb875f",
+        "mismatch_hash": "52329c12193b82d2da43f707db781572841861d46ab5f27132d8fa29be87f381"
+      }
+    }
+  },
+  "observations": [
+    {
+      "name": "accepted_event_count",
+      "value": 8,
+      "at": "2026-10-05T00:36:46.903Z"
+    },
+    {
+      "name": "reconciliation_status",
+      "value": "reconciled",
+      "at": "2026-10-05T00:36:46.903Z"
+    },
+    {
+      "name": "verdict",
+      "value": "FAIL",
+      "at": "2026-10-05T00:36:46.903Z"
+    }
+  ],
+  "actions": [
+    {
+      "name": "composeReuseStack",
+      "count": 1,
+      "result": "composed"
+    },
+    {
+      "name": "envelopes collected through the composed sink",
+      "count": 8,
+      "result": null
+    },
+    {
+      "name": "frozen-envelope structural validation",
+      "count": 1,
+      "result": "PASS"
+    }
+  ],
+  "timestamps": {
+    "started_at": "2026-10-05T00:36:46.892Z",
+    "finished_at": "2026-10-05T00:36:46.903Z"
+  },
+  "artifact_refs": [
+    "verify/harness/fixtures/v0.5/pypi/pypi-wheel-body.txt",
+    "verify/harness/fixtures/v0.5/pypi/pypi-sdist-body.txt",
+    "verify/harness/fixtures/v0.5/pypi/pypi-simple-index.html",
+    "verify/harness/fixtures/v0.5/pypi/pypi-simple-index-hash-mismatch.html",
+    "verify/harness/fixtures/v0.5/pypi/pypi-simple-index-unhashed.html",
+    "verify/harness/fixtures/v0.5/events/pypi-cold-shared-serve.json",
+    "verify/harness/fixtures/v0.5/events/pypi-unhashed-policy-reject.json",
+    "verify/harness/fixtures/v0.5/events/pypi-body-hash-integrity-reject.json"
+  ],
+  "limitations": [
+    "Integration depth only: the composed stack runs on an in-memory backend, an isolated :memory: catalog and injected origin/native fakes; no real network, real registry, real package manager or real worker filesystem participated.",
+    "The v0.5 catalog scope floor (e3) is NOT claimed by this document: real-host execution remains the T-012 concern; every real-host-only oracle element is recorded NOT_PROVEN_AT_INTEGRATION with its exact T-012 binding requirement.",
+    "Event fixtures under verify/harness/fixtures/v0.5/events/ are reference samples; payload fixtures (oci/npm/pypi/tenancy bodies and identities) were bound as the actual artifact bytes served by the origin fakes.",
+    "Journey verdict FAIL: see actual.oracle_results entries with status DIVERGENT/FAIL and the run-level findings list — expected-vs-actual is recorded verbatim; this runner never repairs source or reinterprets oracles."
+  ],
+  "sanitization": {
+    "status": "PASS",
+    "notes": "no credentials, signed URLs or private keys; tenant fixture credentials used in-transit are synthetic fixture values recorded nowhere in this document"
+  }
+}

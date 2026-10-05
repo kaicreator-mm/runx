@@ -4,8 +4,10 @@
  * convergence point 4; Execution Pack #178-comment-5983737286).
  *
  * Oracle ids carried in the test names:
- *   T010-COMP-01..03, T010-SCHEMA-01, T010-WIRE-01..03 (incl. the T-005
- *   prior_events carry requirement), T010-SMOKE-01..02, T010-REGRESS-01.
+ *   T010-COMP-01..03, T010-SCHEMA-01, T010-WIRE-01..04 (incl. the T-005
+ *   prior_events carry requirement and the T-011/#179 Class B §9.6 evict /
+ *   refetch_after_eviction ledger->envelope bridge), T010-SMOKE-01..02,
+ *   T010-REGRESS-01.
  * The seven deferred T-003 findings (T010-DEFER-01..07) land in
  * packages/storage/test/reuse-store-t010-deferred.test.ts.
  *
@@ -787,6 +789,102 @@ describe("T010-WIRE-03: telemetry aggregator is wired to the bounded event sink 
     const aggregate = stack.telemetry.aggregate();
     expect(aggregate.reason_tallies.verdict.reject).toBe(1);
     expect(aggregate.reason_tallies.reason_code.integrity_mismatch).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// T010-WIRE-04 — storage §9.6 evict/refetch ledger events bridged into the
+// telemetry sink as T-001 envelopes (T-011/#179 Class B adjudication repair)
+// ---------------------------------------------------------------------------
+
+describe("T010-WIRE-04: storage §9.6 evict/refetch ledger events reach the telemetry sink as T-001 envelopes", () => {
+  it("pressure admission + eviction => the aggregator sees reuse.evict with the evicted bytes (scope-level attribution)", async () => {
+    const h = makeHarness();
+    const stack = h.compose();
+    // Fill: one admitted object under an attributed operation.
+    const fill = await stack.adapters.ociSeam.admitOriginArtifact({
+      identity: publicOciIdentity(),
+      body: OCI_MANIFEST_BODY,
+      operation: { operation_id: "op-wire4-fill-1", workload_id: null, tenant_id: null },
+    });
+    expect(fill.ok).toBe(true);
+    // Host-driven pressure eviction carries no composition call context: the
+    // bridged envelope must use the documented scope-level marker.
+    const eviction = await stack.objectStore?.evict({ reason: "storage_pressure" });
+    expect(eviction?.deleted).toBe(1);
+    expect(eviction?.freedBytes).toBe(OCI_MANIFEST_BODY.length);
+
+    const evictEnvelopes = stack.telemetry.events().filter((e) => e.event === "reuse.evict");
+    expect(evictEnvelopes.length).toBe(1);
+    const envelope = evictEnvelopes[0];
+    if (envelope == null) return;
+    expect(validateReuseTelemetryEventEnvelope(envelope).ok).toBe(true);
+    expect(envelope.operation_id).toBe("reuse-scope");
+    expect(envelope.eviction_reason).toBe("storage_pressure");
+    expect(envelope.physical_retained_delta_bytes).toBe(-OCI_MANIFEST_BODY.length);
+    expect(envelope.measurement_quality).toBe("exact");
+    expect(envelope.identity_fingerprint).toBe(
+      reusableArtifactIdentityFingerprint(validateIdentity(publicOciIdentity())),
+    );
+    expect(envelope.sharing_scope).toBe("shared_public");
+
+    // The aggregator (§12.3) now sees the eviction bytes on the envelope stream.
+    const aggregate = stack.telemetry.aggregate();
+    expect(aggregate.eviction_accounting.evicted_bytes_total).toBe(OCI_MANIFEST_BODY.length);
+    expect(aggregate.eviction_accounting.evicted_measurement_quality).toBe("exact");
+    expect(aggregate.eviction_accounting.evicted_contributing_event_count).toBe(1);
+    stack.dispose();
+  });
+
+  it("post-eviction origin request => a paired reuse.refetch_after_eviction envelope attributed to the triggering operation", async () => {
+    const h = makeHarness();
+    const stack = h.compose();
+    const admission = stack.adapters.npm.sharedAdmission;
+    if (admission == null) throw new Error("npm adapter not composed");
+    const identity = publicNpmIdentity();
+    const admitted = await admission.admit(validateIdentity(identity), NPM_TARBALL_BODY);
+    expect(admitted.ok).toBe(true);
+    const eviction = await stack.objectStore?.evict({ reason: "storage_pressure" });
+    expect(eviction?.deleted).toBe(1);
+
+    // Post-eviction request through the relay: the shared lookup misses on the
+    // evicted key (§9.6 refetch signal) and the origin refetch serves the body.
+    const result = await stack.adapters.npm.handle(npmTarballCtx("op-wire4-refetch-1"), {
+      originFetch: originFakes.npm,
+    });
+    expect(result.outcome).toBe("served");
+
+    const stream = stack.telemetry.events();
+    const refetchEnvelopes = stream.filter((e) => e.event === "reuse.refetch_after_eviction");
+    expect(refetchEnvelopes.length).toBe(1);
+    const refetchEnvelope = refetchEnvelopes[0];
+    if (refetchEnvelope == null) return;
+    expect(validateReuseTelemetryEventEnvelope(refetchEnvelope).ok).toBe(true);
+    expect(refetchEnvelope.operation_id).toBe("op-wire4-refetch-1");
+    expect(refetchEnvelope.identity_fingerprint).toBe(
+      reusableArtifactIdentityFingerprint(validateIdentity(identity)),
+    );
+    // Signal bytes stay null (truthful): the paired origin_fetch owns the bytes.
+    expect(refetchEnvelope.artifact_body_bytes).toBeNull();
+    expect(refetchEnvelope.measurement_quality).toBe("exact");
+
+    // Paired origin fetch: same operation, carrying the refetched body bytes,
+    // emitted AFTER the refetch signal in the ordered stream.
+    const originFetch = stream.find(
+      (e) => e.event === "reuse.origin_fetch" && e.operation_id === "op-wire4-refetch-1",
+    );
+    expect(originFetch).toBeDefined();
+    expect(originFetch?.artifact_body_bytes).toBe(NPM_TARBALL_BODY.length);
+    expect(stream.indexOf(refetchEnvelope)).toBeLessThan(stream.indexOf(originFetch ?? refetchEnvelope));
+    stack.dispose();
+  });
+
+  it("a disabled/unmounted composition bridges nothing (no store, zero envelopes)", () => {
+    const h = makeHarness();
+    const stack = h.compose(fullConfig({ enabled: false }));
+    expect(stack.objectStore).toBeNull();
+    expect(stack.telemetry.events().length).toBe(0);
+    stack.dispose();
   });
 });
 

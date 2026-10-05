@@ -291,7 +291,7 @@
           {
             "id": "CJ-V05-PYPI-COLD-N1",
             "expectation": "A file without trustworthy immutable hash is not promoted to offline-safe shared authority.",
-            "predicate": "trace contains reuse.policy_reject with verdict=reject reason_code=unsafe_source for the hash-less entry and no shared admission/serve record exists for it",
+            "predicate": "no shared lookup, admission or serve record exists for the hash-less entry AND its origin path is recorded as a reuse.origin_decision event with verdict=origin_only and reason_code=no_safe_shared_source (the relay may proxy it as protocol traffic; it is never promoted)",
             "failure_semantics": "fail_closed",
             "l2_reference": "17.4 negative 1"
           },
@@ -447,7 +447,7 @@
           {
             "id": "CJ-V05-PRIVATE-ISOLATION-P2",
             "expectation": "Tenant B requesting the same name (even byte-identical candidate) cannot observe or use A's private reference/object.",
-            "predicate": "tenant-beta request for the same identity receives a rejection (verdict=reject reason_code=scope_not_authorized) and records zero shared_served_bytes for A's object",
+            "predicate": "tenant-beta's bound request for the same name resolves to a tenant-beta-namespaced shared_lookup miss (reuse.shared_lookup with verdict=shared_lookup_miss) AND records zero shared_served_bytes for A's object AND a truthful auth_failure from the private origin; the verdict=reject reason_code=scope_not_authorized shape is asserted for the UNBOUND request leg only",
             "l2_reference": "17.6 bullet 2"
           },
           {
@@ -459,7 +459,7 @@
           {
             "id": "CJ-V05-PRIVATE-ISOLATION-P4",
             "expectation": "Public promotion requires independent public-source eligibility.",
-            "predicate": "any promotion record carries independent public-source eligibility evidence; the promotion attempt without it is rejected (verdict=reject reason_code=unsafe_source)",
+            "predicate": "any promotion record carries independent public-source eligibility evidence; a promotion attempt without it is refused fail-closed with a bounded public_scope_not_authorized reason on the admission surface AND zero shared_public admissions/keys exist (admission refusals surface as bounded reasons, not reject envelopes; unsafe_source is reserved for request-path rejects)",
             "l2_reference": "17.6 bullet 5"
           }
         ],
@@ -538,7 +538,7 @@
           {
             "id": "CJ-V05-SHARED-UNAVAILABLE-P1",
             "expectation": "With shared unavailable and valid origin + Network permitted, the exact logical result succeeds through origin with truthful path telemetry.",
-            "predicate": "operation completion record matches the baseline logical result AND trace contains reuse.shared_miss (reason_code=shared_object_unavailable) followed by reuse.origin_fetch events carrying the actual origin bytes",
+            "predicate": "operation completion record matches the baseline logical result AND trace contains a reuse.shared_lookup event with verdict=shared_lookup_miss and reason_code=shared_object_unavailable preceding reuse.origin_fetch events carrying the actual origin bytes",
             "l2_reference": "17.7 bullet 1"
           },
           {
@@ -779,7 +779,7 @@
           {
             "id": "CJ-V05-NEGATIVE-VALUE-BYPASS-P1",
             "expectation": "Policy chooses no admission / bypass / delegation for the negative-value workload.",
-            "predicate": "trace contains reuse.bypass (or a policy reject) with a bounded reason (reuse_policy_not_eligible/budget_not_permitted) and zero admission/serve events",
+            "predicate": "the policy decision for the negative-value workload is verdict=origin_only with reason_code=reuse_policy_not_eligible (or budget_not_permitted) AND zero admission/serve events exist for it (the closed T-001 verdict/reason map forbids pairing bypass with reuse_policy_not_eligible/budget_not_permitted)",
             "l2_reference": "17.10 bullet 1"
           },
           {
