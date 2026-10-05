@@ -21,6 +21,9 @@ import { createApi } from "./api.ts";
 import { AgentGateway } from "./agent-gateway.ts";
 import { EnvironmentAgentRegistry } from "./environment-agent-registry.ts";
 import type { EnvironmentService } from "./environments.ts";
+import { composeEnvironmentDomainBase, composeEnvironmentDomainServices } from "./composition.ts";
+import type { ComposedEnvironmentDomain } from "./composition.ts";
+import { registerApplicationRoutes } from "./application-gateway.ts";
 import type { StorageCredentialsFactory } from "./agent-gateway.ts";
 import { CatalogService } from "./catalog.ts";
 import type { CatalogRefresher } from "./catalog.ts";
@@ -54,6 +57,13 @@ export interface ControlPlaneDeps {
   environmentService?: EnvironmentService;
   /** Market-data snapshot source for the catalog loop (§18). */
   catalogRefresher?: CatalogRefresher;
+  /**
+   * WIR001: pre-composed environment domain (composition override). When
+   * neither this nor `environmentService` is supplied and the config does not
+   * disable environments, the domain is composed internally from the same
+   * inputs (store/leases/pool/offerEngine/storage/clock).
+   */
+  environmentDomain?: ComposedEnvironmentDomain;
 }
 
 export interface ControlPlane {
@@ -65,6 +75,8 @@ export interface ControlPlane {
   scheduler: Scheduler;
   gateway: AgentGateway;
   environmentAgents: EnvironmentAgentRegistry | null;
+  /** WIR001: composed environment domain (null when disabled/uncomposed). */
+  environmentDomain: ComposedEnvironmentDomain | null;
   sweeper: Sweeper;
   evidence: EvidenceService;
   woodpecker: WoodpeckerService;
@@ -154,6 +166,23 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
       retryOnInterrupt: config.retryOnInterrupt,
     },
   });
+
+  // WIR001 (S5 composition): unless the legacy `environmentService` injection
+  // seam is used or the config disables the environment feature, compose the
+  // environment domain (RT003 → ALLOC001 → ENV002) here — before the gateway,
+  // so the composed RT003 lookup feeds the gateway's `runtimeRegistry` (legacy
+  // RuntimeRef→RuntimeRevision projection semantics, agent-gateway.ts:490).
+  const domainBase = deps.environmentService == null && deps.environmentDomain == null && config.environments?.enabled !== false
+    ? composeEnvironmentDomainBase({
+        store,
+        config,
+        leases,
+        pool,
+        offerEngine: deps.offerEngine,
+        ...(deps.storage != null ? { storage: deps.storage } : {}),
+        clock,
+      })
+    : null;
   const gateway = new AgentGateway({
     store,
     jobs,
@@ -169,7 +198,7 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
       gate: config.gate ?? null,
     },
     storageCredentialsFactory: deps.storageCredentialsFactory ?? defaultStorageCredentialsFactory(config, clock),
-    runtimeRegistry: deps.runtimeRegistry,
+    runtimeRegistry: deps.runtimeRegistry ?? domainBase?.runtimeRegistry,
   });
   // Elastic workers bootstrap with a lease-bound agent token (§16); the
   // agent_id slot carries the lease id — real agent ids appear at heartbeat.
@@ -211,15 +240,30 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     : undefined;
 
   const api = createApi({ store, jobs, leases, pool, gateway, evidence, woodpecker, config, catalog, nodeImages });
-  const environmentAgents = deps.environmentService == null
+
+  // The ENV003 registry is still constructed by the pre-existing block below
+  // from the effective environment service; the registry-bound services
+  // (CHK002/RES001/RES002 + API002 gateway) compose right after it exists.
+  const effectiveEnvironmentService = deps.environmentService ?? deps.environmentDomain?.environments ?? domainBase?.environments ?? undefined;
+  const environmentAgents = effectiveEnvironmentService == null
     ? null
     : new EnvironmentAgentRegistry({
         store,
-        environments: deps.environmentService,
+        environments: effectiveEnvironmentService,
         gate: config.gate ?? null,
         now: clock,
       });
   environmentAgents?.registerRoutes(api, (authorization) => gateway.authenticate(authorization));
+
+  // WIR001 phase 2: registry-bound owner services + the API002 application
+  // gateway (POST /v1/application/invoke). Composed only when the domain was
+  // composed here; an injected environmentDomain supplies its own gateway.
+  const environmentDomain: ComposedEnvironmentDomain | null =
+    deps.environmentDomain ??
+    (domainBase != null && environmentAgents != null ? composeEnvironmentDomainServices({ base: domainBase, registry: environmentAgents }) : null);
+  if (environmentDomain != null) {
+    registerApplicationRoutes(api, environmentDomain.applicationGateway);
+  }
 
   const timers: ReturnType<typeof setInterval>[] = [];
   const errors: { loop: string; error: unknown; at: string }[] = [];
@@ -250,6 +294,7 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     scheduler,
     gateway,
     environmentAgents,
+    environmentDomain,
     sweeper,
     evidence,
     woodpecker,
