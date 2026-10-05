@@ -1,0 +1,373 @@
+{
+  "schema_version": "1",
+  "scenario_id": "CJ-V05-DISABLED",
+  "scenario_version": "1",
+  "component": "resource-efficiency-disabled",
+  "scope": "e3",
+  "verdict": "PASS",
+  "source": {
+    "repository": "kaicreator-mm/runx",
+    "sha": "a24ee0e52c2a20467ad6a4a62a24777af4b48c93",
+    "tree": "bd460a1decb6f3ca605e8da798b049666f78ecca",
+    "candidate_sha": null
+  },
+  "profile": {
+    "id": "t012-realhost-disabled-t012-2026-10-05T16-45-54-110Z",
+    "real_under_test": true,
+    "environment_id": "windows-realhost:win32-10.0.26200:Nilar",
+    "component_identity": "runx composed reuse stack (composeReuseStack) at tree bd460a1decb6f3ca605e8da798b049666f78ecca on REAL fs backend + real origins + real worker toolchains",
+    "blocked_reason": null,
+    "realhost_depth": "composed stack on real fs storage + file-backed catalog; real public origins under a Network-policy allowlist; real worker toolchains (docker DinD daemons / npm CLI / pip / local real private registry) with cold/clean preparation proofs"
+  },
+  "real_under_test": [
+    {
+      "kind": "composed-stack",
+      "id": "packages/control-plane/src/reuse-composition.ts composeReuseStack (imported, unmodified)"
+    },
+    {
+      "kind": "storage-backend",
+      "id": "packages/storage/src/fs.ts FsBackend on the real host filesystem"
+    },
+    {
+      "kind": "catalog-store",
+      "id": "packages/control-plane/src/store/sqlite.ts SqliteStore (file-backed)"
+    },
+    {
+      "kind": "origin-network",
+      "id": "real HTTPS origins through a Network-policy allowlist port (real fetch, real bytes)"
+    },
+    {
+      "kind": "v04-baseline",
+      "id": "direct real registry.npmjs.org client path (no relay)"
+    },
+    {
+      "kind": "npm-client",
+      "id": "real npm CLI through the disabled relay"
+    }
+  ],
+  "fakes": [],
+  "authority": [
+    "docs/implementation/v0.5/L2-ARCHITECTURE-EVIDENCE-v0.5.md §12.3, §17",
+    "runx#180 (T-012) Execution Pack #180-comment-5987966763",
+    "runx#177 (T-009 catalog) scenario CJ-V05-DISABLED v1"
+  ],
+  "identities": {
+    "run_state": "EXECUTED_REALHOST",
+    "depth": "e3 (real-host)",
+    "run_id": "t012-2026-10-05T16-45-54-110Z",
+    "base_sha": "a24ee0e52c2a20467ad6a4a62a24777af4b48c93",
+    "base_tree": "bd460a1decb6f3ca605e8da798b049666f78ecca"
+  },
+  "injected_failure": null,
+  "expected": {
+    "l2_reference": "17.11",
+    "oracle_ids": {
+      "positive": [
+        "CJ-V05-DISABLED-P1",
+        "CJ-V05-DISABLED-P2"
+      ],
+      "negative": [
+        "CJ-V05-DISABLED-N1",
+        "CJ-V05-DISABLED-N2"
+      ]
+    },
+    "required_bindings": [
+      "repo_sha_tree",
+      "tool_versions",
+      "source_endpoints_and_network_policy",
+      "tenant_scope_policy",
+      "cold_clean_worker_preparation",
+      "immutable_identities_requested"
+    ],
+    "required_metrics": [
+      "origin_metadata_control_bytes",
+      "origin_immutable_body_bytes",
+      "shared_served_bytes",
+      "native_local_reuse_observations",
+      "physical_retained_bytes_before_after",
+      "eviction_refetch_bytes",
+      "failure_bypass_reasons"
+    ],
+    "proven_not_proven": {
+      "proven": [
+        "T012-CJ-DISABLED-P1: With Resource Efficiency disabled/unconfigured, v0.4-compatible origin behavior passes UNCHANGED on the same host and Network policy: the direct real-origin body (baseline) string-equals the master-switch-leg direct fetch (sha256), the real npm CLI install through the disabled relay succeeds with the expected file content, and nothing is mounted",
+        "T012-CJ-DISABLED-P2: The disabled run completes successfully with a bounded reuse_disabled bypass record, zero shared-subsystem requests, zero retained reuse bytes on disk, and no correctness dependency on the shared subsystem",
+        "T012-CJ-DISABLED-N1: No logical-result or origin byte-path deviation from the v0.4 baseline under the disabled state",
+        "T012-CJ-DISABLED-N2: No failure whose cause is shared-subsystem absence during the disabled run"
+      ],
+      "not_proven": [
+        "none: every catalog oracle element was either proven at real-host depth or recorded as a finding"
+      ],
+      "environment_identity": "windows-realhost:win32-10.0.26200:Nilar",
+      "environment_vs_defect": "ENVIRONMENT_LIMITATION: unproven elements carry exact missing capability tuples; no defect-class finding on this journey"
+    }
+  },
+  "actual": {
+    "oracle_results": [
+      {
+        "id": "T012-CJ-DISABLED-P1",
+        "kind": "positive",
+        "status": "PROVEN_AT_REALHOST",
+        "summary": "With Resource Efficiency disabled/unconfigured, v0.4-compatible origin behavior passes UNCHANGED on the same host and Network policy: the direct real-origin body (baseline) string-equals the master-switch-leg direct fetch (sha256), the real npm CLI install through the disabled relay succeeds with the expected file content, and nothing is mounted",
+        "expected": null,
+        "actual": {
+          "baseline_body_sha256": "870c0fe1096223a58d4f8832d08a7e651ea2fcadb8e6877b2fdc26b662d481dd",
+          "master_switch_direct_sha256": "870c0fe1096223a58d4f8832d08a7e651ea2fcadb8e6877b2fdc26b662d481dd",
+          "disabled_relay_install_ok": true,
+          "installed_index_sha256": "32641b6b3c2bd800bcc8283205ee27426aed2559f1e8eb7d9377530f62292686",
+          "master_switch_mounts_nothing": {
+            "npm": true,
+            "pypi": true,
+            "catalog": true,
+            "objectStore": true
+          },
+          "master_switch_backend_reuse_keys": 0,
+          "master_switch_telemetry_events": 0
+        },
+        "t012_missing_capability": null,
+        "suspected_owning_lane": null
+      },
+      {
+        "id": "T012-CJ-DISABLED-P2",
+        "kind": "positive",
+        "status": "PROVEN_AT_REALHOST",
+        "summary": "The disabled run completes successfully with a bounded reuse_disabled bypass record, zero shared-subsystem requests, zero retained reuse bytes on disk, and no correctness dependency on the shared subsystem",
+        "expected": null,
+        "actual": {
+          "install_status": true,
+          "bypass_reason": "reuse_disabled",
+          "physical_shared_store_bytes": 0
+        },
+        "t012_missing_capability": null,
+        "suspected_owning_lane": null
+      },
+      {
+        "id": "T012-CJ-DISABLED-N1",
+        "kind": "negative",
+        "status": "PROVEN_AT_REALHOST",
+        "summary": "No logical-result or origin byte-path deviation from the v0.4 baseline under the disabled state",
+        "expected": null,
+        "actual": {
+          "deviations": 0
+        },
+        "t012_missing_capability": null,
+        "suspected_owning_lane": null
+      },
+      {
+        "id": "T012-CJ-DISABLED-N2",
+        "kind": "negative",
+        "status": "PROVEN_AT_REALHOST",
+        "summary": "No failure whose cause is shared-subsystem absence during the disabled run",
+        "expected": null,
+        "actual": {
+          "failure_events": 0
+        },
+        "t012_missing_capability": null,
+        "suspected_owning_lane": null
+      }
+    ],
+    "metrics_12_3": {
+      "origin_metadata_control_bytes": {
+        "total_bytes": 0,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "exact",
+        "contributing_event_count": 0
+      },
+      "origin_artifact_body_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "shared_served_bytes": {
+        "total_bytes": 0,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "exact",
+        "contributing_event_count": 0
+      },
+      "native_observed_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "physical_retained_delta_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "current_measured_physical_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "eviction_accounting": {
+        "evicted_bytes_total": null,
+        "evicted_measurement_quality": "not_measured",
+        "evicted_contributing_event_count": 0,
+        "evicted_measured_event_count": 0,
+        "refetched_origin_bytes_total": null,
+        "refetched_measurement_quality": "not_measured",
+        "refetched_contributing_event_count": 0,
+        "refetched_measured_event_count": 0,
+        "net_eviction_savings_bytes": null
+      },
+      "failure_bypass_reasons": {
+        "verdict_tallies": {
+          "native_hit": 0,
+          "shared_lookup_hit": 0,
+          "shared_lookup_miss": 0,
+          "origin_only": 0,
+          "bypass": 1,
+          "reject": 0,
+          "failure": 0
+        },
+        "reason_code_tallies": {
+          "native_hit": 0,
+          "shared_object_available": 0,
+          "shared_object_missing": 0,
+          "shared_object_unavailable": 0,
+          "reuse_policy_not_eligible": 0,
+          "reuse_disabled": 1,
+          "no_safe_shared_source": 0,
+          "budget_not_permitted": 0,
+          "mutable_reference_requires_resolution": 0,
+          "integrity_mismatch": 0,
+          "scope_not_authorized": 0,
+          "unsafe_source": 0,
+          "origin_denied": 0,
+          "origin_unavailable": 0,
+          "auth_failure": 0,
+          "resolution_failed": 0
+        },
+        "eviction_reason_tallies": {
+          "storage_quota": 0,
+          "storage_pressure": 0,
+          "ttl_expired": 0,
+          "manual_policy": 0,
+          "tenant_policy": 0
+        }
+      },
+      "reconciliation": {
+        "status": "reconciled",
+        "expected_served_bytes": 0,
+        "observed_served_bytes": 0,
+        "delta_bytes": 0,
+        "measurement_quality": "not_measured",
+        "mismatched_journey_count": 0,
+        "not_computable_journey_count": 0,
+        "findings": [],
+        "findings_truncated": false
+      },
+      "accepted_event_count": 1,
+      "provenance": {
+        "first_event_timestamp": "2026-10-05T16:50:43Z",
+        "last_event_timestamp": "2026-10-05T16:50:43Z",
+        "operation_count": 1,
+        "event_refs": [
+          "2026-10-05T16:50:43Z/relay-op-1"
+        ],
+        "event_refs_truncated": false
+      }
+    },
+    "environment_facts": {
+      "v04_baseline": {
+        "method": "direct real registry.npmjs.org fetch (no relay in path)",
+        "body_sha256": "870c0fe1096223a58d4f8832d08a7e651ea2fcadb8e6877b2fdc26b662d481dd",
+        "origin_tally": {
+          "calls": 5,
+          "denied": 0,
+          "bodyBytes": 10857,
+          "metaBytes": 2486787,
+          "statuses": [
+            200,
+            200,
+            200,
+            200,
+            200
+          ]
+        }
+      },
+      "master_switch_leg": {
+        "mounts_nothing": {
+          "npm": true,
+          "pypi": true,
+          "catalog": true,
+          "objectStore": true
+        },
+        "backend_reuse_keys": 0,
+        "telemetry_events": 0
+      },
+      "relay_disabled_leg": {
+        "install_ok": true,
+        "bypass_reason": "reuse_disabled",
+        "prefix_bytes": 10945,
+        "installed_index_sha256": "32641b6b3c2bd800bcc8283205ee27426aed2559f1e8eb7d9377530f62292686"
+      },
+      "network_policy": "allowlist {registry.npmjs.org} in force for every leg (same host, same policy)"
+    }
+  },
+  "observations": [
+    {
+      "name": "accepted_event_count",
+      "value": 1,
+      "at": "2026-10-05T16:50:43.732Z"
+    },
+    {
+      "name": "reconciliation_status",
+      "value": "reconciled",
+      "at": "2026-10-05T16:50:43.732Z"
+    },
+    {
+      "name": "verdict",
+      "value": "PASS",
+      "at": "2026-10-05T16:50:43.732Z"
+    },
+    {
+      "name": "environment_matrix_row",
+      "value": {
+        "journey": "CJ-V05-DISABLED",
+        "executability": "EXECUTABLE_HERE",
+        "missing_tuple": null
+      },
+      "at": "2026-10-05T16:50:43.732Z"
+    }
+  ],
+  "actions": [
+    {
+      "name": "composeReuseStack (real fs backend)",
+      "count": 1,
+      "result": "composed"
+    },
+    {
+      "name": "journeys executed at real-host depth",
+      "count": 1,
+      "result": "PASS"
+    },
+    {
+      "name": "frozen-envelope structural validation",
+      "count": 1,
+      "result": "PASS"
+    }
+  ],
+  "timestamps": {
+    "started_at": "2026-10-05T16:50:42.585Z",
+    "finished_at": "2026-10-05T16:50:43.732Z"
+  },
+  "artifact_refs": [
+    "verify/harness/fixtures/v0.5/events/disabled-bypass.json",
+    "verify/harness/fixtures/v0.5/oci/oci-manifest.json",
+    "verify/harness/fixtures/v0.5/oci/oci-layer-blob.txt"
+  ],
+  "limitations": [
+    "Real-host depth on this host: see actual.environment_facts for the exact toolchain/origin/worker identities bound by this run.",
+    "The private-authority topology (CJ-V05-PRIVATE-ISOLATION and the NPM-COLD private leg) uses a locally deployed REAL registry (verdaccio, docker) with real credentials and real ACL denials; it is not a production multi-tenant authority.",
+    "BuildKit-specific shared-cache consumption is not exercised anywhere in this run (real container-runtime materialization via docker pull/docker load is); recorded NOT_PROVEN_AT_REALHOST with its exact missing tuple on the OCI journey."
+  ],
+  "sanitization": {
+    "status": "PASS",
+    "notes": "no credentials, signed URLs or private keys are recorded; tenant passwords used in-transit for the local private registry are synthetic fixture values recorded nowhere in this document"
+  }
+}
