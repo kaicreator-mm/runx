@@ -378,9 +378,11 @@ function authorizeAndPrepare(
     });
   }
   if (decision.audit_required) {
-    // Bound Q8: audit admin-side BEFORE the CP call, recording actor + target
-    // + reason. The assertion carries only the resulting effective tenant.
-    deps.audit(auth, "application.cross_tenant", `${operationKey} ${externalPath}`, selection.auditReason as string);
+    // Bound Q8: audit admin-side BEFORE the CP call, recording actor + reason
+    // + the selected target tenant (decision.tenant) so the persisted row
+    // answers WHICH tenant the cross-tenant access hit (F-1). The assertion
+    // carries only the resulting effective tenant.
+    deps.audit(auth, "application.cross_tenant", `${operationKey} ${externalPath} tenant=${decision.tenant}`, selection.auditReason as string);
   }
   return { forward: true, effectiveTenant: decision.tenant, query: queryStringOf(req), body };
 }
