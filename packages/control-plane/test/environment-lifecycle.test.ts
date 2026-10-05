@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   ManifestDigestSchema,
@@ -22,6 +25,7 @@ import {
 } from "../src/environments.ts";
 import type {
   EnvironmentCreateResult,
+  EnvironmentOperationClaimResult,
 } from "../src/environments.ts";
 import type {
   RuntimeRevisionService,
@@ -199,15 +203,16 @@ interface Fixture {
 
 function fixture(
   revision = readyRevision(),
+  options: { store?: SqliteStore; now?: () => Timestamp } = {},
 ): Fixture {
-  const store = new SqliteStore(":memory:");
+  const store = options.store ?? new SqliteStore(":memory:");
   store.insertPrebuiltReady(revision);
   const allocator = new FakeAllocator(store);
   const service = new EnvironmentService({
     store,
     revisions: runtimePort(store),
     allocations: allocator as unknown as AllocationManager,
-    now: () => NOW,
+    now: options.now ?? (() => NOW),
   });
   return { store, allocator, service };
 }
@@ -774,6 +779,283 @@ describe("ENV002 EnvironmentService", () => {
       ).toThrow(EnvironmentServiceError);
     } finally {
       f.store.close();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// ENV002-P1 — review #154/#196: writer-authority idempotency resolution is
+// unbounded and durable. A key aged out of the 100-entry history window must
+// still resolve to its durable operation: same key+input replays with zero
+// effects and zero writer tokens; same key+different input conflicts before
+// any effect. Same root class as CHK002 P2-04; the bounded history window
+// stays on display/listing paths and the latest-execution admission
+// observation only.
+// ---------------------------------------------------------------------------
+
+const WINDOW_FILL = 110;
+
+interface AgedHarness {
+  f: Fixture;
+  readyEnv: ReturnType<EnvironmentService["commitReady"]>;
+  aged: EnvironmentOperationClaimResult;
+  agedKey: string;
+  agedHash: string;
+  stateVersion: number;
+}
+
+async function agedFixture(
+  store: SqliteStore = new SqliteStore(":memory:"),
+  fills: number = WINDOW_FILL,
+): Promise<AgedHarness> {
+  let tick = 0;
+  const now = (): Timestamp =>
+    new Date(Date.UTC(2026, 10, 4, 8, 0, 0) + tick++ * 1000).toISOString();
+  const f = fixture(readyRevision(), { store, now });
+  const { ready } = await createReady(f);
+  const agedKey = "save-aged-key";
+  const agedHash = "hash-save-aged-key";
+  const saveCycle = (key: string): EnvironmentOperationClaimResult => {
+    const env = f.store.getEnvironment(ready.env_id);
+    if (env == null) throw new Error("environment vanished");
+    const claim = f.service.claimOperation(
+      principal(),
+      ready.env_id,
+      "SAVE",
+      key,
+      `hash-${key}`,
+      env.state_version,
+    );
+    if (claim.kind !== "created" || claim.operationToken == null) {
+      throw new Error(`fixture SAVE cycle did not admit for ${key}`);
+    }
+    f.service.completeOperation(
+      principal(),
+      {
+        envId: ready.env_id,
+        opId: claim.operation.op_id,
+        operationToken: claim.operationToken,
+        generation: ready.generation,
+        ownerId: claim.environment.current_owner_id ?? null,
+        stateVersion: claim.environment.state_version,
+      },
+      "COMPLETED",
+      { fill: key },
+    );
+    return claim;
+  };
+  const aged = saveCycle(agedKey);
+  for (let i = 0; i < fills; i += 1) saveCycle(`save-fill-${i}`);
+  const final = f.store.getEnvironment(ready.env_id);
+  if (final == null) throw new Error("environment vanished");
+  return {
+    f,
+    readyEnv: final,
+    aged,
+    agedKey,
+    agedHash,
+    stateVersion: final.state_version,
+  };
+}
+
+function assertWindowAged(h: AgedHarness): EnvironmentOperationClaimResult["operation"][] {
+  const window = h.f.store.listEnvironmentHistory(
+    h.readyEnv.env_id,
+    100,
+  ).operations;
+  expect(window).toHaveLength(100);
+  expect(
+    window.find((candidate) => candidate.idempotency_key === h.agedKey),
+  ).toBeUndefined();
+  return window;
+}
+
+describe("ENV002-P1 unbounded durable idempotency resolution (#196)", () => {
+  it("AC-P1-1: same key+input aged past the 100-entry window replays with zero effects and zero writer tokens", async () => {
+    const h = await agedFixture();
+    try {
+      const windowBefore = assertWindowAged(h);
+      const before = h.f.store.getEnvironment(h.readyEnv.env_id);
+      if (before == null) throw new Error("environment vanished");
+      const callsBefore = h.f.allocator.calls;
+
+      const replay = h.f.service.claimOperation(
+        principal(),
+        h.readyEnv.env_id,
+        "SAVE",
+        h.agedKey,
+        h.agedHash,
+        h.stateVersion,
+      );
+      expect(replay.kind).toBe("replay");
+      if (replay.kind !== "replay") throw new Error("expected observation");
+      expect(replay.operation.op_id).toBe(h.aged.operation.op_id);
+      expect(replay.operationToken).toBeNull();
+      expect(replay.operation.phase).toBe("COMPLETED");
+      expect(replay.operation.idempotency_key).toBe(h.agedKey);
+      // Zero effects: no durable delta, no window churn, no allocator call.
+      expect(h.f.store.getEnvironment(h.readyEnv.env_id)).toEqual(before);
+      expect(
+        h.f.store.listEnvironmentHistory(h.readyEnv.env_id, 100).operations,
+      ).toEqual(windowBefore);
+      expect(h.f.allocator.calls).toBe(callsBefore);
+    } finally {
+      h.f.store.close();
+    }
+  });
+
+  it("AC-P1-2: same key+different input aged past the window conflicts before any effect", async () => {
+    const h = await agedFixture();
+    try {
+      assertWindowAged(h);
+      const before = h.f.store.getEnvironment(h.readyEnv.env_id);
+      if (before == null) throw new Error("environment vanished");
+      const callsBefore = h.f.allocator.calls;
+
+      expect(() =>
+        h.f.service.claimOperation(
+          principal(),
+          h.readyEnv.env_id,
+          "SAVE",
+          h.agedKey,
+          `${h.agedHash}-different`,
+          h.stateVersion,
+        ),
+      ).toThrow(EnvironmentServiceError);
+      // The aged binding op is untouched and still resolves by its key.
+      expect(h.f.store.getEnvironment(h.readyEnv.env_id)).toEqual(before);
+      expect(h.f.allocator.calls).toBe(callsBefore);
+      const bound = h.f.store.getEnvironmentOperation(h.aged.operation.op_id);
+      expect(bound?.input_hash).toBe(h.agedHash);
+      expect(bound?.idempotency_key).toBe(h.agedKey);
+    } finally {
+      h.f.store.close();
+    }
+  });
+
+  it("AC-P1-3: a fresh key still admits a new operation with a writer token (admit path unchanged)", async () => {
+    const h = await agedFixture();
+    try {
+      assertWindowAged(h);
+      const fresh = h.f.service.claimOperation(
+        principal(),
+        h.readyEnv.env_id,
+        "SAVE",
+        "save-fresh-after-aged",
+        "hash-save-fresh",
+        h.stateVersion,
+      );
+      expect(fresh.kind).toBe("created");
+      if (fresh.kind !== "created" || fresh.operationToken == null) {
+        throw new Error("expected fresh admission with a writer token");
+      }
+      expect(fresh.operation.op_id).not.toBe(h.aged.operation.op_id);
+      expect(fresh.environment.state_version).toBe(h.stateVersion + 1);
+      expect(fresh.environment.active_operation_id).toBe(
+        fresh.operation.op_id,
+      );
+      // The fresh op completes normally through its own token.
+      h.f.service.completeOperation(
+        principal(),
+        {
+          envId: h.readyEnv.env_id,
+          opId: fresh.operation.op_id,
+          operationToken: fresh.operationToken,
+          generation: h.readyEnv.generation,
+          ownerId: fresh.environment.current_owner_id ?? null,
+          stateVersion: fresh.environment.state_version,
+        },
+        "COMPLETED",
+        { fresh: true },
+      );
+      expect(
+        h.f.store.getEnvironmentOperation(fresh.operation.op_id)?.phase,
+      ).toBe("COMPLETED");
+    } finally {
+      h.f.store.close();
+    }
+  });
+
+  it("AC-P1-3 durability: kill+reopen mid-sequence converges the aged key identically", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "runx-env002-p1-"));
+    try {
+      const dbPath = join(dir, "env002-p1-idempotency.sqlite");
+      let envId: string;
+      let agedOpId: string;
+      let agedKey: string;
+      let agedHash: string;
+      let stateAtKill: number;
+      {
+        // Mid-sequence kill: the aged key plus only 40 fill cycles are durable
+        // when the process dies; the store handle is dropped without unwind.
+        const first = new SqliteStore(dbPath);
+        const h = await agedFixture(first, 40);
+        envId = h.readyEnv.env_id;
+        agedOpId = h.aged.operation.op_id;
+        agedKey = h.agedKey;
+        agedHash = h.agedHash;
+        stateAtKill = h.stateVersion;
+        first.close();
+      }
+      const reopened = new SqliteStore(dbPath);
+      try {
+        const allocator = new FakeAllocator(reopened);
+        const service = new EnvironmentService({
+          store: reopened,
+          revisions: runtimePort(reopened),
+          allocations: allocator as unknown as AllocationManager,
+          now: () => NOW,
+        });
+        const before = reopened.getEnvironment(envId);
+        if (before == null) throw new Error("environment vanished");
+        const callsBefore = allocator.calls;
+
+        // Same key+input converges to the identical durable operation with
+        // zero effects and zero writer tokens.
+        const replay = service.claimOperation(
+          principal(),
+          envId,
+          "SAVE",
+          agedKey,
+          agedHash,
+          stateAtKill,
+        );
+        expect(replay.kind).toBe("replay");
+        if (replay.kind !== "replay") throw new Error("expected observation");
+        expect(replay.operation.op_id).toBe(agedOpId);
+        expect(replay.operationToken).toBeNull();
+        expect(reopened.getEnvironment(envId)).toEqual(before);
+        expect(allocator.calls).toBe(callsBefore);
+
+        // Same key+different input still conflicts after the restart.
+        expect(() =>
+          service.claimOperation(
+            principal(),
+            envId,
+            "SAVE",
+            agedKey,
+            `${agedHash}-different`,
+            stateAtKill,
+          ),
+        ).toThrow(EnvironmentServiceError);
+        expect(reopened.getEnvironment(envId)).toEqual(before);
+
+        // The sequence continues: a fresh key admits on the reopened store.
+        const fresh = service.claimOperation(
+          principal(),
+          envId,
+          "SAVE",
+          "save-post-reopen",
+          "hash-post-reopen",
+          stateAtKill,
+        );
+        expect(fresh.kind).toBe("created");
+        expect(fresh.operationToken).not.toBeNull();
+      } finally {
+        reopened.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
