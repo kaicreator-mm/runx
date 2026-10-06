@@ -26,6 +26,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import {
   APPLICATION_API_CONTRACT_VERSION,
+  ApplicationContextUploadRequestSchema,
   ApplicationBuildCreateRequestSchema,
   ApplicationEnvironmentCreateRequestSchema,
   ApplicationExecuteRequestSchema,
@@ -234,7 +235,14 @@ export function createApplicationAssertionTransport(options: ApplicationTranspor
       }
       const envelope = {
         assertion,
-        principal: { tenant: request.effectiveTenant, role: request.principal.role },
+        // The subject rides the assertion-authenticated channel so the CP can
+        // derive BuildSource.uploaded_by; tenant/role stay payload-bound and
+        // the subject never widens any authorization decision (#212).
+        principal: {
+          tenant: request.effectiveTenant,
+          role: request.principal.role,
+          subject: request.principal.subject,
+        },
         request: { method: request.method, path: request.path, body: body === "" ? undefined : body },
         query: request.query ?? undefined,
       };
@@ -551,6 +559,12 @@ export function registerApplicationApiRoutes(
   app.get("/api/v1/environments/:envId/checkpoint/artifact", async (req, reply) => handle(req, reply, helpers.requireViewer, { operationKey: "transient-evidence:read" }));
 
   // -- builds + runtime revisions ----------------------------------------------
+
+  app.post("/api/v1/builds/context", async (req, reply) =>
+    handle(req, reply, helpers.requireOperator, {
+      operationKey: "build:context-upload",
+      parseBody: stripS0(ApplicationContextUploadRequestSchema),
+    }));
 
   app.post("/api/v1/builds", async (req, reply) =>
     handle(req, reply, helpers.requireOperator, {

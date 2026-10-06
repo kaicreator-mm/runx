@@ -24,11 +24,15 @@
  * no capture/restore/orchestration internals: domain logic stays with its
  * owners (ENV002/ENV003, CHK002, RES001, RES002, RT003, ALLOC001).
  */
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import {
   APPLICATION_API_CONTRACT_VERSION,
+  APPLICATION_CONTEXT_UPLOAD_MAX_B64_CHARS,
+  APPLICATION_CONTEXT_UPLOAD_MAX_BYTES,
   ApplicationAcceptedOperationSchema,
+  ApplicationContextUploadRequestSchema,
+  ApplicationContextUploadResponseSchema,
   ApplicationBuildStatusResponseSchema,
   ApplicationCheckpointSummaryResponseSchema,
   ApplicationCheckpointSummarySchema,
@@ -42,6 +46,7 @@ import {
   ApplicationExecutionResultResponseSchema,
   ApplicationLifecycleMutationRequestSchema,
   ApplicationOperationPollResponseSchema,
+  ApplicationPrincipalSubjectSchema,
   ApplicationPrivateEvidenceSchema,
   ApplicationRuntimeRevisionDetailResponseSchema,
   ApplicationTransientEvidenceAccessSchema,
@@ -52,6 +57,7 @@ import {
   admitAdminControlPlaneAssertion,
   ambiguousApplicationOutcome,
   applicationOutcomeFromOperation,
+  applicationPrincipalSubjectRef,
   isApplicationMutation,
   notVisibleApplicationError,
   safeApplicationError,
@@ -66,6 +72,7 @@ import type {
   ApplicationAssertionVerifier,
   ApplicationError,
   ApplicationOperationOutcome,
+  ApplicationPrincipalSubject,
   BuildBackendCapability,
   BuildRequest,
   Environment,
@@ -105,7 +112,18 @@ export const APPLICATION_SIGNED_URL_TTL_SECONDS = 300;
  * binding from the forwarded facts; `principal.tenant`/`principal.role` must
  * equal the signed payload (divergence = tampering/bug = forbidden). The
  * domain authority after admission is the PAYLOAD ONLY.
+ *
+ * `principal.subject` (context-upload amendment, #212) carries the resolved
+ * admin-side subject identity for `BuildSource.uploaded_by`. It rides the
+ * assertion-authenticated channel from the same admin deployment that holds
+ * the shared secret; tenant/role remain the payload-bound authority and the
+ * subject never widens any authorization decision.
  */
+export const APPLICATION_INVOKE_DEFAULT_BODY_MAX_CHARS = 1024 * 1024;
+
+/** Transport ceiling: the context-upload body plus its JSON wrapper. */
+const APPLICATION_INVOKE_BODY_MAX_CHARS = APPLICATION_CONTEXT_UPLOAD_MAX_B64_CHARS + 8192;
+
 export const ApplicationInvokeEnvelopeSchema = z
   .object({
     assertion: AdminControlPlaneAssertionSchema,
@@ -113,6 +131,8 @@ export const ApplicationInvokeEnvelopeSchema = z
       .object({
         tenant: z.string().min(1),
         role: z.enum(["viewer", "operator", "admin"]),
+        /** Resolved principal subject (uploader identity); optional for pre-upload routes. */
+        subject: ApplicationPrincipalSubjectSchema.nullish(),
       })
       .strict(),
     request: z
@@ -125,11 +145,28 @@ export const ApplicationInvokeEnvelopeSchema = z
           .refine((value) => value.startsWith("/"), { message: "path must be absolute" })
           .refine((value) => !value.includes("?"), { message: "path must not carry a query string" }),
         /** Exact forwarded body bytes as a string (GET requests carry none). */
-        body: z.string().max(1024 * 1024).optional(),
+        body: z.string().max(APPLICATION_INVOKE_BODY_MAX_CHARS).optional(),
       })
       .strict(),
   })
-  .strict();
+  .strict()
+  .superRefine((envelope, ctx) => {
+    // The 1 MiB transport bound stays exact for every pre-existing route; only
+    // the context-upload family may carry a body up to the upload ceiling
+    // (checked again, decoded, before any storage effect).
+    const body = envelope.request.body;
+    if (
+      body != null &&
+      body.length > APPLICATION_INVOKE_DEFAULT_BODY_MAX_CHARS &&
+      matchApplicationRoute(envelope.request.method, envelope.request.path)?.action !== "build:context-upload"
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["request", "body"],
+        message: "invoke body exceeds the per-route transport bound",
+      });
+    }
+  });
 export type ApplicationInvokeEnvelope = z.infer<typeof ApplicationInvokeEnvelopeSchema>;
 
 export type ApplicationInvokeResult =
@@ -222,6 +259,9 @@ export function matchApplicationRoute(method: "GET" | "POST", path: string): App
   if (segments[2] === "builds") {
     if (segments.length === 3 && method === "POST") {
       return { action: "build:create", operationKey: "build:create", params: {} };
+    }
+    if (segments.length === 4 && method === "POST" && at(3) === "context") {
+      return { action: "build:context-upload", operationKey: "build:context-upload", params: {} };
     }
     if (segments.length === 4 && method === "GET") {
       return { action: "build:read", operationKey: "build:read", params: { operationId: at(3) } };
@@ -424,7 +464,7 @@ function trustedPrincipal(admitted: AdmittedRequest): TrustedRuntimePrincipal {
  * never be squeezed into legacy codes).
  */
 export class ApplicationGatewayError extends Error {
-  readonly code: "invalid" | "validation" | "unauthenticated" | "unauthorized" | "forbidden" | "not_visible" | "not_found" | "conflict" | "unavailable";
+  readonly code: "invalid" | "validation" | "unauthenticated" | "unauthorized" | "forbidden" | "not_visible" | "not_found" | "conflict" | "unavailable" | "operation_failure";
   constructor(code: ApplicationGatewayError["code"], message: string) {
     super(message);
     this.name = "ApplicationGatewayError";
@@ -670,6 +710,7 @@ function buildStatusResponse(gateway: InternalGateway, record: RuntimeBuildOpera
 interface AdmittedRequest {
   tenant: string;
   role: "viewer" | "operator" | "admin";
+  subject: ApplicationPrincipalSubject | null;
   match: ApplicationRouteMatch;
   jsonBody: unknown;
 }
@@ -711,6 +752,7 @@ async function admit(gateway: InternalGateway, envelope: ApplicationInvokeEnvelo
   return {
     tenant: admission.payload.tenant,
     role: admission.payload.role,
+    subject: envelope.principal.subject ?? null,
     match,
     jsonBody: readJsonBody(envelope.request.body),
   };
@@ -1050,6 +1092,91 @@ async function handleCheckpointArtifact(gateway: InternalGateway, admitted: Admi
   });
 }
 
+// ---------------------------------------------------------------------------
+// Context upload (API002 upload family, #212): CP-derived content-addressed
+// tenant-scoped object key + CHK002 completed-immutable-put + readback
+// verification. Callers never choose keys, tenants or uploader identities.
+// ---------------------------------------------------------------------------
+
+/** Context object keys are derived from the payload tenant + content hash only. */
+export function buildContextObjectKey(tenant: string, contextHashHex: string): string {
+  if (typeof tenant !== "string" || tenant.length === 0 || tenant.length > 200 || !/^[A-Za-z0-9][A-Za-z0-9._:@-]*$/.test(tenant)) {
+    throw new ApplicationGatewayError("validation", "tenant identity is not usable for context addressing");
+  }
+  if (!/^[0-9a-f]{64}$/.test(contextHashHex)) {
+    throw new ApplicationGatewayError("validation", "context hash is not a sha256 hex digest");
+  }
+  return `build-contexts/tenants/${tenant}/sha256/${contextHashHex}/context.bin`;
+}
+
+function sha256OfBytes(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+async function handleContextUpload(gateway: InternalGateway, admitted: AdmittedRequest): Promise<unknown> {
+  // S0 strict validation BEFORE any domain/storage effect; the DTO carries no
+  // caller-chosen key/tenant/uploader field at all (extra fields are invalid).
+  const parsed = ApplicationContextUploadRequestSchema.safeParse(admitted.jsonBody);
+  if (!parsed.success) {
+    throw new ApplicationGatewayError("validation", "context upload request does not match the application contract");
+  }
+  if (admitted.subject == null) {
+    // Fail-closed: uploader identity is derived from the verified principal
+    // subject; without it no upload response can be truthful.
+    throw new ApplicationGatewayError("unavailable", "context upload requires the principal subject identity");
+  }
+  const bytes = new Uint8Array(Buffer.from(parsed.data.context_b64, "base64"));
+  if (bytes.byteLength < 1 || bytes.byteLength > APPLICATION_CONTEXT_UPLOAD_MAX_BYTES) {
+    throw new ApplicationGatewayError("validation", "context bytes exceed the upload bound");
+  }
+  const storage = gateway.storage;
+  if (storage == null) {
+    throw new ApplicationGatewayError("unavailable", "context storage is not configured");
+  }
+  const uploadedBy = applicationPrincipalSubjectRef(admitted.subject);
+  const contextHash = sha256OfBytes(bytes);
+  // Content-addressed tenant-scoped key: identical bytes + payload tenant ⇒
+  // identical ref (naturally idempotent, zero duplicate objects); the payload
+  // tenant is the ONLY tenant input.
+  const key = buildContextObjectKey(admitted.tenant, contextHash);
+
+  let put;
+  try {
+    put = await storage.put(key, bytes, "application/octet-stream");
+  } catch {
+    throw new ApplicationGatewayError("operation_failure", "context put failed");
+  }
+  if (put == null) {
+    throw new ApplicationGatewayError("operation_failure", "context put did not complete; no durable proof exists");
+  }
+
+  // CHK002 transport discipline: a completed put is only proven durable by a
+  // head + readback whose size/SHA-256 match the submitted bytes exactly. Any
+  // divergence is a typed failure — never a success.
+  let head;
+  let readback: Uint8Array | undefined;
+  try {
+    head = await storage.head(key);
+    readback = await storage.getBytes(key);
+  } catch {
+    throw new ApplicationGatewayError("operation_failure", "context readback failed");
+  }
+  if (head == null || readback == null) {
+    throw new ApplicationGatewayError("operation_failure", "context readback is unavailable; no durable proof exists");
+  }
+  if (readback.byteLength !== bytes.byteLength || sha256OfBytes(readback) !== contextHash) {
+    throw new ApplicationGatewayError("conflict", "context readback facts differ from the put expectations; backing is not durable");
+  }
+
+  return ApplicationContextUploadResponseSchema.parse({
+    api_version: APPLICATION_API_CONTRACT_VERSION,
+    context_ref: key,
+    context_hash: contextHash,
+    uploaded_by: uploadedBy,
+    dockerfile_path: parsed.data.dockerfile_path,
+  });
+}
+
 async function handleBuildCreate(gateway: InternalGateway, admitted: AdmittedRequest): Promise<unknown> {
   const body = (admitted.jsonBody ?? {}) as { build?: unknown; idempotency_key?: unknown };
   if (body.build == null || typeof body.build !== "object" || typeof body.idempotency_key !== "string") {
@@ -1130,6 +1257,8 @@ async function dispatch(gateway: InternalGateway, admitted: AdmittedRequest, que
       return handleCheckpointArtifact(gateway, admitted, params.envId as string);
     case "build:create":
       return handleBuildCreate(gateway, admitted);
+    case "build:context-upload":
+      return handleContextUpload(gateway, admitted);
     case "build:read":
       return handleBuildStatus(gateway, admitted, params.operationId as string);
     case "runtime-revision:read":
