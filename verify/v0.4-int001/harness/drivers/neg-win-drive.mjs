@@ -131,31 +131,32 @@ note("SETUP", "tenantA-environment", createA.status === 200 ? "PASS" : "FAIL", `
 }
 
 // ---------------------------------------------------------------------------
-// INT001-N3/N4/N5/N9 — frozen scenarios need READY/EXECUTING/RELEASED states;
-// at this base the environment cannot leave CREATING (routed defect P1/s5).
-// Record the ACTUAL typed admission refusals as supplementary facts + the
-// FAIL-ROUTED verdicts.
+// INT001-N3/N4/N5/N9 — R2: the frozen scenarios run FULL on the wsl_stack
+// (neg-wsl-drive.mjs; states reachable at the #226 head). The win_loopback
+// family has NO gated execution by design (API002-P4 two-process topology,
+// no docker), so its environments stay CREATING; the typed admission
+// refusals below stay as supplementary win-family admission facts.
 {
   const saveDuringCreating = await call("POST", `${adminUrl}/api/v1/environments/${envId}/save`, {
     headers: { cookie: opA.cookie, "content-type": "application/json" },
     payload: { api_version: API_VERSION, action: "save", env_id: envId, expected_generation: 1, expected_state_version: 0, idempotency_key: `n3-${Date.now()}`, _csrf: opA.csrf },
   });
-  note("N3", "save-during-execution", "FAIL-ROUTED", `frozen §6.6 scenario needs EXECUTING (execution admission requires READY — unreachable at this base, routed defect P1/s5). Supplementary observation: Save on the CREATING environment -> ${saveDuringCreating.status} ${JSON.stringify(saveDuringCreating.body?.error ?? saveDuringCreating.body).slice(0, 200)} artifact=${writeJson(runDir, "neg-n3-supplementary", { status: saveDuringCreating.status, body: saveDuringCreating.body })}`);
+  note("N3", "save-during-execution", "FAIL-ROUTED", `frozen §6.6 scenario is routed on the wsl_stack this round (R2 defect #3: the post-READY save/execute admissions cannot construct their CAS fence — see the N3 rows from neg-wsl-drive); win_loopback keeps the admission fact: Save on the CREATING environment -> ${saveDuringCreating.status} ${JSON.stringify(saveDuringCreating.body?.error ?? saveDuringCreating.body).slice(0, 200)} artifact=${writeJson(runDir, "neg-n3-supplementary", { status: saveDuringCreating.status, body: saveDuringCreating.body })}`);
   const save2 = await call("POST", `${adminUrl}/api/v1/environments/${envId}/save`, {
     headers: { cookie: opA.cookie, "content-type": "application/json" },
     payload: { api_version: API_VERSION, action: "save", env_id: envId, expected_generation: 1, expected_state_version: 0, idempotency_key: `n4-second-${Date.now()}`, _csrf: opA.csrf },
   });
-  note("N4", "overlapping-save", "FAIL-ROUTED", `frozen §6.7 scenario needs an in-flight first Save (admission requires READY — unreachable; routed defect P1/s5). Supplementary: second-key Save on CREATING -> ${save2.status} ${JSON.stringify(save2.body?.error ?? save2.body).slice(0, 160)}`);
+  note("N4", "overlapping-save", "FAIL-ROUTED", `frozen §6.7 scenario is routed on the wsl_stack this round (R2 defect #3 — see the N4 rows from neg-wsl-drive); win_loopback supplementary: second-key Save on CREATING -> ${save2.status} ${JSON.stringify(save2.body?.error ?? save2.body).slice(0, 160)}`);
   const resumeOnCreating = await call("POST", `${adminUrl}/api/v1/environments/${envId}/resume`, {
     headers: { cookie: opA.cookie, "content-type": "application/json" },
     payload: { api_version: API_VERSION, action: "resume_current", env_id: envId, expected_generation: 1, expected_state_version: 0, idempotency_key: `n5-${Date.now()}`, _csrf: opA.csrf },
   });
-  note("N5", "no-valid-checkpoint-resume", "FAIL-ROUTED", `frozen §6.12/§6.13 variants need a current checkpoint / RELEASED state (unreachable at this base; routed defect P1/s5 — and capture/restore dispatch itself is wired only after READY). Supplementary: Resume on CREATING -> ${resumeOnCreating.status} ${JSON.stringify(resumeOnCreating.body?.error ?? resumeOnCreating.body).slice(0, 200)} artifact=${writeJson(runDir, "neg-n5-supplementary", { status: resumeOnCreating.status, body: resumeOnCreating.body })}`);
+  note("N5", "no-valid-checkpoint-resume", "FAIL-ROUTED", `frozen §6.12/§6.13 variants are routed on the wsl_stack this round (R2 defect #3 — see the N5 rows from neg-wsl-drive); win_loopback supplementary: Resume on CREATING -> ${resumeOnCreating.status} ${JSON.stringify(resumeOnCreating.body?.error ?? resumeOnCreating.body).slice(0, 200)} artifact=${writeJson(runDir, "neg-n5-supplementary", { status: resumeOnCreating.status, body: resumeOnCreating.body })}`);
   const deleteOnCreating = await call("POST", `${adminUrl}/api/v1/environments/${envId}/delete`, {
     headers: { cookie: opA.cookie, "content-type": "application/json" },
     payload: { api_version: API_VERSION, action: "delete", env_id: envId, expected_generation: 1, expected_state_version: 0, idempotency_key: `n9-${Date.now()}`, _csrf: opA.csrf },
   });
-  note("N9", "delete-truth", "FAIL-ROUTED", `frozen §6.18 scenario needs idle READY/RELEASED for Delete admission (unreachable at this base; routed defect P1/s5). Supplementary: Delete on CREATING -> ${deleteOnCreating.status} ${JSON.stringify(deleteOnCreating.body?.error ?? deleteOnCreating.body).slice(0, 200)}; the shared revision stays READY (fixture fact). artifact=${writeJson(runDir, "neg-n9-supplementary", { status: deleteOnCreating.status, body: deleteOnCreating.body })}`);
+  note("N9", "delete-truth", "FAIL-ROUTED", `frozen §6.18 scenario is routed on the wsl_stack this round (R2 defect #3: the delete admission cannot construct its CAS fence — see the N9 rows from neg-wsl-drive); win_loopback supplementary: Delete on CREATING -> ${deleteOnCreating.status} ${JSON.stringify(deleteOnCreating.body?.error ?? deleteOnCreating.body).slice(0, 200)}; the shared fixture revision stays READY (fixture fact). artifact=${writeJson(runDir, "neg-n9-supplementary", { status: deleteOnCreating.status, body: deleteOnCreating.body })}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -188,7 +189,7 @@ note("SETUP", "tenantA-environment", createA.status === 200 ? "PASS" : "FAIL", `
   const ack = res.body;
   const fenceOk = res.status === 200 && ack?.disposition === "stale";
   const noRegression = JSON.stringify(before.body?.environment) === JSON.stringify(after.body?.environment);
-  note("N6", "wire-result-fence", fenceOk && noRegression ? "PASS-partial" : "FAIL", `forged R1-style result -> ${res.status} ack=${JSON.stringify(ack)}; environment state unchanged=${noRegression}. FULL R1->R2 generation story FAIL-ROUTED (needs Resume on replacement compute — routed defect P1/s5). artifact=${writeJson(runDir, "neg-n6-wire-fence", { status: res.status, ack, before_after_equal: noRegression })}`);
+  note("N6", "wire-result-fence", fenceOk && noRegression ? "PASS-partial" : "FAIL", `forged R1-style result -> ${res.status} ack=${JSON.stringify(ack)}; environment state unchanged=${noRegression}. The full R1->R2 generation story (a result for a command the retired R1 worker truly owned, replayed after an R2 resume) is NOT_RUN with s11 (R2 defect #3); the wsl_stack wire-fence leg (neg-wsl-drive N6) asserts the same typed stale refusal + zero regression. artifact=${writeJson(runDir, "neg-n6-wire-fence", { status: res.status, ack, before_after_equal: noRegression })}`);
   results.N6 = { fenceOk, noRegression };
 }
 

@@ -12,10 +12,9 @@
 //   3 driver prints result.message .............. below ("result.message:")
 //   4 agent logs captured POST-submit ........... run-wsl-reuse.sh (tail after terminal)
 //   5 docker filter ecf.net001.managed .......... run-wsl-reuse.sh (live capture)
-// Environment leg: create an Environment pinned to the SAME revision through
-// the admin application API and execute a command — at this base it FAILS at
-// CREATING (the routed composition defect recorded in the P1 run); recorded
-// truthfully, never PASS.
+// Environment leg (R2): create an Environment pinned to the SAME revision through
+// the admin application API, wait READY through the real polling agent, execute
+// the runtime-identity command, and record both legs' digests side by side (K2).
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -102,6 +101,13 @@ appendStep(runDir, "P2", "k2-digest-chain-job", "fact", laneOk ? "PASS" : "FAIL"
   `revision.manifest_digest=${revision.manifest_digest}; job runtime ref digest=${spec.runtime.digest}; job record runtime digests=${JSON.stringify(repoDigests)}; docker RepoDigests re-observation captured by the run script (docker inspect + buildx imagetools); marker sha256 matches the artifact-channel record`);
 
 // -- environment leg --------------------------------------------------------
+// R2 (#226 head): the ENV003 prepare intent IS queued for the real polling
+// agent (lease-bound to its pool node), so the create->READY commit is live
+// (observed through the authoritative op-poll route). The frozen leg's VIEW
+// binding + the execute (digest-equality) leg FAIL-ROUTE on R2 defect #3
+// (ownerProjection never composed: the owned-env view is typed unavailable
+// and is the only generation/state_version source — the execute admission's
+// CAS fence is unreachable).
 const session = JSON.parse(readFileSync(path.join(credsDir, "session-a.json"), "utf8"));
 const envCreate = await call("POST", `${adminUrl}/api/v1/environments`, {
   headers: { cookie: session.cookie, "content-type": "application/json" },
@@ -111,35 +117,46 @@ const envCreate = await call("POST", `${adminUrl}/api/v1/environments`, {
     revision_id: revision.revision_id,
     workspace: WORKSPACE,
     compute: { cpu: 1, memory_gib: 2, max_seconds: 600 },
-    network: {},
+    network: { egress_class: "none", budget_action: "deny" },
     _csrf: session.csrf,
   },
 });
 const envId = envCreate.body?.operation?.env_id ?? null;
-let envState = null;
+const envOpId = envCreate.body?.operation?.op_id ?? null;
+let envOutcome = null;
+let envViewState = null;
+let envViewTypedError = null;
 const envSamples = [];
-if (envId != null) {
-  const envDeadline = Date.now() + 30000;
+if (envOpId != null) {
+  const envDeadline = Date.now() + 180000;
   while (Date.now() < envDeadline) {
-    const r = await call("GET", `${adminUrl}/api/v1/environments/${envId}`, { headers: { cookie: session.cookie } });
-    envState = r.body?.environment?.environment?.state ?? envState;
-    envSamples.push(`${nowIso()} state=${envState}`);
-    if (envState === "READY") break;
-    await new Promise((r2) => setTimeout(r2, 2000));
+    const poll = await call("GET", `${adminUrl}/api/v1/environments/${envId}/operations/${envOpId}`, { headers: { cookie: session.cookie } });
+    envOutcome = poll.body?.outcome ?? envOutcome;
+    envSamples.push(`${nowIso()} ${envOutcome?.state ?? "?"}/${poll.body?.environment_state ?? "?"}`);
+    if (envOutcome?.terminal === true) break;
+    await new Promise((r2) => setTimeout(r2, 2500));
   }
 }
-const envLegOk = envState === "READY";
-appendStep(runDir, "P2", "environment-leg", "api", envLegOk ? "PASS" : "FAIL-ROUTED",
-  `POST /api/v1/environments (revision ${revision.revision_id} = the SAME revision the job lane executed) -> ${envCreate.status} env_id=${envId}; state after 30s=${envState} (expected READY; executed-digest equality unprovable without READY — same routed composition defect as P1 s5). artifact=${writeJson(runDir, "p2-env-leg", { status: envCreate.status, body: envCreate.body, samples: envSamples })}`);
-appendStep(runDir, "P2", "k2-digest-chain-env", "fact", envLegOk ? "PASS" : "NOT_RUN", envLegOk ? "both legs' digests recorded side by side" : "environment executed digest NOT_RUN with the environment leg (routed defect)");
+{
+  const view = await call("GET", `${adminUrl}/api/v1/environments/${envId}`, { headers: { cookie: session.cookie } });
+  envViewState = view.body?.environment?.environment?.state ?? null;
+  if (view.status !== 200) envViewTypedError = { status: view.status, code: view.body?.error?.code ?? null, message: (view.body?.error?.message ?? "").slice(0, 120) };
+}
+const envReadyCommitted = envOutcome?.state === "succeeded" && envSamples.at(-1)?.includes("/READY");
+appendStep(runDir, "P2", "environment-leg", "api", envViewState === "READY" ? "PASS" : "FAIL-ROUTED",
+  `POST /api/v1/environments (revision ${revision.revision_id} = the SAME revision the job lane executed) -> ${envCreate.status} env_id=${envId}; authoritative op-poll: outcome=${envOutcome?.state} environment_state=${envSamples.at(-1) ?? "?"} samples=${envSamples.length}; the frozen VIEW binding -> ${envViewTypedError ? `typed ${envViewTypedError.code} (${envViewTypedError.message}) — routed product composition defect #3 (ownerProjection never composed: application-gateway.ts:515-518/:718-725 + composition.ts; the owned-env view is unavailable and is the only generation/state_version source)` : `state=${envViewState}`} artifact=${writeJson(runDir, "p2-env-leg", { status: envCreate.status, outcome: envOutcome, samples: envSamples, view: envViewTypedError ?? { state: envViewState } })}`);
+appendStep(runDir, "P2", "environment-execute", "api", "NOT_RUN",
+  `the execute admission (the runtime-identity command that closes the K2 digest-equality leg) needs expected_generation/expected_state_version — with defect #3 the owned-environment view (the only source) is typed unavailable; never guessed`);
+appendStep(runDir, "P2", "k2-digest-chain-env", "fact", laneOk && envReadyCommitted ? "PARTIAL" : "FAIL",
+  `the revision digest ${revision.manifest_digest} was consumed by BOTH lanes' admissions (job lane executed terminal Completed exit 0 with the marker artifact sha-matched; environment lane committed READY pinned to the same revision); the EXECUTED-digest equality on the environment lane is NOT_RUN with the execute leg (defect #3)`);
 
 console.log(JSON.stringify({
   role: "reuse-drive",
   finishedAt: nowIso(),
   verdict: {
     jobLane: laneOk ? "PASS" : "FAIL",
-    environmentLeg: envLegOk ? "PASS" : "FAIL-ROUTED (product composition defect: ENV003 prepare intent never queued — same as P1 s5)",
-    k2: laneOk ? "PASS (job lane digest chain)" : "FAIL",
+    environmentLeg: envReadyCommitted ? "PARTIAL (READY commit live via op-poll; view+execute legs routed on defect #3)" : "FAIL-ROUTED",
+    k2: laneOk && envReadyCommitted ? "PARTIAL (job lane executed-digest chain PASS; env executed-digest NOT_RUN #3)" : laneOk ? "PASS (job lane digest chain)" : "FAIL",
   },
   jobId,
   envId,

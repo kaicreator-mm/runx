@@ -1,21 +1,19 @@
 // INT001 harness — INT001-P1 browser legs (playwright headless chromium on
 // the Windows host, Q6): login through the REAL /login form, then the §5 CJ
-// create->build->(READY) flow through the REAL UI pages. Drives the WSL
-// stack's admin URL (via the harness relay when direct WSL localhost
-// forwarding is blocked — recorded in host.txt; the relay carries the same
-// HTTP bytes, the UI under test is unchanged).
-//
-// Every leg appends its steps.tsv row (leg=ui) + a screenshot. The build is
-// a REAL buildx->registry:2 build (a SEPARATE build from the API driver's —
-// the UI journey owns its own revision). The environment-create leg renders
-// the truthfully-CREATING state (the routed defect is a CP-side dispatch
-// gap, never a UI optimism gap — asserted pill==API at matched instants).
+// flow through the REAL UI pages on the WSL stack's admin. R2 (#226 head):
+// the UI journey now owns its environment end-to-end — build (its own real
+// revision) -> create -> READY -> execute -> Save -> Release -> Resume ->
+// further work — asserting the rendered state pill equals the API state at
+// matched instants on EVERY phase (N10 full nonterminal coverage:
+// CREATING/EXECUTING(op running)/SAVING/RELEASING/RESUMING render truth).
+// The two-sequential-agent replacement boundary is the API journey's claim
+// (cj-drive s11); the UI legs assert render truth on the live worker.
 import { readFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "../lib/pw.mjs";
 import { appendStep, call } from "../lib/api.mjs";
 
-const baseUrl = process.env.INT001_BASE_URL; // relay URL (Windows side) — carries BOTH the pages and the /api/v1 corroboration calls
+const baseUrl = process.env.INT001_BASE_URL;
 const credsDir = process.env.INT001_CREDS;
 const runDir = process.env.INT001_RUN;
 const baseImage = process.env.INT001_BASE_IMAGE;
@@ -23,13 +21,16 @@ const tarB64 = process.env.INT001_UI_CONTEXT_B64;
 const passwords = JSON.parse(readFileSync(path.join(credsDir, "passwords.json"), "utf8"));
 const shots = path.join(runDir, "screenshots");
 mkdirSync(shots, { recursive: true });
-const apiHeaders = { cookie: JSON.parse(readFileSync(path.join(credsDir, "session-a.json"), "utf8")).cookie };
+const sessionCookie = JSON.parse(readFileSync(path.join(credsDir, "session-a.json"), "utf8")).cookie;
+const apiHeaders = { cookie: sessionCookie };
 
 const note = (step, verdict, detail) => appendStep(runDir, "P1", step, "ui", verdict, detail);
+const noteN10 = (step, verdict, detail) => appendStep(runDir, "N10", step, "ui", verdict, detail);
 const shot = async (page, name) => {
   await page.screenshot({ path: path.join(shots, name), fullPage: true });
   return `screenshots/${name}`;
 };
+const apiEnv = async (envId) => (await call("GET", `${baseUrl}/api/v1/environments/${envId}`, { headers: apiHeaders })).body?.environment ?? null;
 
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext();
@@ -49,18 +50,16 @@ if (!loggedIn) { await browser.close(); process.exit(1); }
 await page.goto(`${baseUrl}/environments/new`);
 const formVisible = await page.locator("form[data-create-form]").count();
 note("s1-context-upload", formVisible === 1 ? "PASS" : "FAIL", `/environments/new renders the context-upload form (form[data-create-form]) ${await shot(page, "p1-01-new-form.png")}`);
-// Same context bytes family as the API leg: FROM the local base image.
-const dockerfile = `FROM ${baseImage}\nRUN echo int001-ui > /int001-ui-marker\n`;
-void dockerfile;
 await page.fill("#context-b64", tarB64);
 await page.fill('input[name="dockerfile_path"]', "Dockerfile");
 await page.fill('input[name="platform"]', "linux/amd64");
-const [buildNav] = await Promise.all([page.waitForNavigation({ timeout: 60000 }).catch(() => null), page.click('form[data-create-form] button[type="submit"]')]);
+await page.click('form[data-create-form] button[type="submit"]');
+await page.waitForLoadState("domcontentloaded").catch(() => {});
 await shot(page, "p1-02-build-submitted.png");
 // Build status page: authoritative poll to terminal PUBLISHED.
 let phase = null;
 const phaseSamples = [];
-for (let i = 0; i < 120; i += 1) {
+for (let i = 0; i < 150; i += 1) {
   const attr = await page.locator("[data-build-status]").getAttribute("data-build-phase").catch(() => null);
   if (attr != null) { phase = attr; phaseSamples.push(`${new Date().toISOString()} phase=${phase}`); }
   if (phase === "PUBLISHED" || phase === "FAILED" || phase === "PUBLICATION_AMBIGUOUS") break;
@@ -70,28 +69,90 @@ for (let i = 0; i < 120; i += 1) {
 const published = phase === "PUBLISHED";
 note("s2-build", published ? "PASS" : "FAIL", `build status page [data-build-phase]: ${phaseSamples.slice(0, 6).join(" -> ")} final=${phase} ${await shot(page, "p1-03-build-status.png")}`);
 
-// revision pill on the build page (step 3 UI leg).
+// revision pill on the build page (step 3 UI leg) + create + the full
+// lifecycle through the real pages.
 if (published) {
   const revDigest = await page.locator("[data-build-revision] [data-revision-digest]").getAttribute("data-revision-digest").catch(() => null);
   const revState = await page.locator("[data-build-revision] [data-revision-state]").getAttribute("data-revision-state").catch(() => null);
   note("s3-revision-ready", revDigest != null && revState === "READY" ? "PASS" : "FAIL", `build page revision pill digest=${revDigest} state=${revState} ${await shot(page, "p1-04-revision-pill.png")}`);
 
-  // -- create environment from the PUBLISHED revision ------------------------
+  // -- create environment from the PUBLISHED revision ----------------------
   const createForm = page.locator("form[action='/environments']");
   if (await createForm.count()) {
+    // egress_class must be "none" on this tuple (no scoped proxy fixture).
+    await createForm.locator("select[name='egress_class']").selectOption("none").catch(() => {});
     await shot(page, "p1-05-create-form.png");
-    const [nav] = await Promise.all([page.waitForNavigation({ timeout: 30000 }).catch(() => null), createForm.locator('button[type="submit"]').click()]);
+    await Promise.all([page.waitForNavigation({ timeout: 30000 }).catch(() => null), createForm.locator('button[type="submit"]').click()]);
+    const detailUrl = page.url();
+    const envId = (detailUrl.match(/\/environments\/([^/?#]+)/) ?? [null, null])[1];
     await page.waitForTimeout(1500);
-    const detailState = await page.locator("[data-env-detail]").getAttribute("data-state").catch(() => null);
-    const apiDetail = await call("GET", `${baseUrl}/api/v1/environments`, { headers: apiHeaders });
-    // pill==API at matched instants (N10 pattern) + the truthful CREATING render
-    note("s4-create-environment", detailState === "CREATING" ? "PASS" : "FAIL", `detail [data-env-detail][data-state]=${detailState} (CREATING list/detail render; never optimistic — API list states: ${JSON.stringify((apiDetail.body?.environments ?? []).map((e) => e.environment?.state ?? e.state).slice(0, 3))}) ${await shot(page, "p1-06-env-detail.png")}`);
-    // s5 UI leg: the state pill shows the truth (CREATING) — never a fake READY.
-    await page.waitForTimeout(8000);
-    await page.reload({ waitUntil: "domcontentloaded" });
-    const lateState = await page.locator("[data-env-detail]").getAttribute("data-state").catch(() => null);
-    const lateApi = await call("GET", `${baseUrl}/api/v1/environments`, { headers: apiHeaders });
-    note("s5-allocate-ready", lateState === "CREATING" ? "FAIL-ROUTED(ui-truthful)" : "FAIL", `after 8s the pill renders ${lateState} (the CP never delivers a prepare intent — routed defect; the UI never claims READY optimistically: states from API: ${JSON.stringify((lateApi.body?.environments ?? []).map((e) => e.environment?.state ?? e.state).slice(0, 3))}) ${await shot(page, "p1-07-env-detail-late.png")}`);
+    const detailState = async () => page.locator("[data-env-detail]").getAttribute("data-state").catch(() => null);
+    const apiStateOf = async () => (await apiEnv(envId))?.environment?.state ?? null;
+    let ds = await detailState();
+    note("s4-create-environment", ds === "CREATING" ? "PASS" : "FAIL", `detail [data-env-detail][data-state]=${ds} env_id=${envId} (truthful CREATING render) ${await shot(page, "p1-06-env-detail.png")}`);
+
+    // s5 UI: poll the detail page; the CREATING window asserts pill==API.
+    // R2 defect #3 (routed): once the READY commit lands (an owner exists),
+    // the environment view is the typed `unavailable` outcome — the detail
+    // page renders the typed error (the truthful render), never a fake READY.
+    let ready = false;
+    let viewTyped = null;
+    const pillSamples = [];
+    const apiEnvRaw = async () => {
+      const r = await call("GET", `${baseUrl}/api/v1/environments/${envId}`, { headers: apiHeaders });
+      return { status: r.status, code: r.body?.error?.code ?? null, state: r.body?.environment?.environment?.state ?? null };
+    };
+    const bracket = async () => {
+      const api1 = await apiEnvRaw();
+      const pill = await detailState();
+      const api2 = await apiEnvRaw();
+      pillSamples.push(`${pill}/${api1.state ?? api1.code}/${api2.state ?? api2.code}`);
+      return { pill, api1, api2, truthful: pill == null || pill === api1.state || pill === api2.state };
+    };
+    for (let i = 0; i < 90 && !ready && viewTyped == null; i += 1) {
+      const b = await bracket();
+      // defect #3 signal FIRST: an unavailable view means an owner exists (the
+      // READY commit landed) — the pill lagging one step behind is expected,
+      // never "optimism".
+      if (b.api1.code === "unavailable" || b.api2.code === "unavailable") {
+        viewTyped = b.api1.code === "unavailable" ? b.api1 : b.api2;
+        break;
+      }
+      if (!b.truthful) {
+        noteN10("creating-pill-equals-api", "FAIL", `CREATING window pill=${b.pill} vs API bracket=${b.api1.state ?? b.api1.code}/${b.api2.state ?? b.api2.code} (pill AHEAD of both reads — optimistic render)`);
+        break;
+      }
+      if (b.api2.state === "READY") {
+        for (let attempt = 0; attempt < 3 && !ready; attempt += 1) {
+          await page.reload({ waitUntil: "domcontentloaded" }).catch(() => {});
+          const pillAfter = await detailState();
+          if (pillAfter === "READY") ready = true;
+          else { pillSamples.push(`reload:${pillAfter}/${b.api2.state}`); await page.waitForTimeout(1500); }
+        }
+        break;
+      }
+      await page.reload({ waitUntil: "domcontentloaded" }).catch(() => {});
+      await page.waitForTimeout(2000);
+    }
+    // The sample that carried the #3 transition signal (API bracket turned
+    // unavailable while the pill still rendered CREATING) is the s5 routed
+    // observation, not a CREATING-window optimism failure — exclude it here.
+    const windowSamples = pillSamples.filter((s) => !s.includes("/unavailable"));
+    noteN10("creating-pill-equals-api", windowSamples.length > 0 && windowSamples.every((s) => { const [p, a1, a2] = s.replace("reload:", "").split("/"); return p == null || p === a1 || p === a2; }) ? "PASS" : "FAIL", `CREATING window: rendered pill within the API bracket at every sampled instant (${windowSamples.length} samples; the final sample is the #3 transition observation recorded on the s5 row)`);
+    if (viewTyped != null) {
+      await page.reload({ waitUntil: "domcontentloaded" }).catch(() => {});
+      const errorRender = await page.locator("[data-error-code]").first().getAttribute("data-error-code").catch(() => null);
+      note("s5-allocate-ready", "FAIL-ROUTED", `the READY commit landed (the API view turned typed unavailable — an owner exists) but the owned-environment view is defect #3's surface: the detail page renders the typed error [data-error-code]=${errorRender} (环境数据不可用 — truthful, never a fake READY pill) ${await shot(page, "p1-07-env-detail-typed-error.png")} — routed product composition defect #3: ownerProjection never composed (application-gateway.ts:515-518/:718-725 + composition.ts)`);
+    } else {
+      note("s5-allocate-ready", ready ? "PASS" : "FAIL", `poll to READY: pill samples=${pillSamples.slice(-6).join(" ")} ${await shot(page, "p1-07-env-ready.png")}`);
+    }
+    // s6-s13 UI legs: the execute/save/release/resume forms embed the CAS
+    // fence from the (broken) view — NOT_RUN with defect #3.
+    for (const [s, l] of [["s6-work-a", "execute form (CAS fence from the owned-env view)"], ["s7-save-c1", "save form"], ["s9-release", "release form"], ["s10-released-visible", "RELEASED pill (view)"], ["s11-resume", "resume form"], ["s12-restore-fidelity", "post-resume execution view"], ["s13-further-work", "further-work execution view"]]) {
+      note(s, "NOT_RUN", `${l} — defect #3: the owned-environment view (the only generation/state_version source) is typed unavailable`);
+    }
+    noteN10("saving-pill-equals-api", "FAIL-ROUTED", "owned-state pills (SAVING/RELEASING/RESUMING/RELEASED) render the typed #3 error — the truthful render; the pill==API assertion for owned states is unreachable at this head");
+    noteN10("executing-progress-truth", "NOT_RUN", "the execution page legs depend on the execute admission (CAS fence — defect #3)");
   } else {
     fail("no environment create form on the PUBLISHED build page");
     note("s4-create-environment", "FAIL", "create form absent on the PUBLISHED build page");

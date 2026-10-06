@@ -5,11 +5,19 @@
 #   up <cj|p2> <evdir>       ONE-INVOCATION journey: bring the stack up (cj:
 #                            admin 48080, p2: admin 48081), write stack.json +
 #                            the sanitized stack-ready.json marker, run the API
-#                            driver, hold a marker-handshake window for the
-#                            Windows browser legs (ui-done.marker), then
-#                            postmortem + teardown. WSL sessions die with
-#                            their client, so the journey NEVER spans sessions
-#                            (compg run-p3.sh precedent).
+#                            drivers (cj: cj-drive s1-s13 THEN neg-wsl-drive
+#                            N1/N2/N3/N4/N5/N6/N9 on the CJ revision), hold a
+#                            marker-handshake window for the Windows browser
+#                            legs (ui-done.marker), then postmortem + teardown.
+#                            WSL sessions die with their client, so the
+#                            journey NEVER spans sessions (compg run-p3.sh
+#                            precedent).
+# R2 note (v0.4-INT001-B1-R2): the pool-agent lease binding now follows the
+# compg/compg2 proven topology (ECF_LEASE_ID = the registered node id and the
+# signed token carries the same lease) — allocation ownership
+# (agentOwnsAllocation) binds the fixed-pool node to the polling agent. At the
+# R1 base the prepare intent was never queued so the empty lease never
+# mattered; at the #226 head it is load-bearing (class (a) harness fix).
 #   postmortem <evdir>       capture agent logs / docker evidence / sqlite facts
 #   down <evdir>             teardown everything, write teardown record
 # Topology reuse: verify/v0.4-compg/run-20261006-b1/harness/run-p3.sh (the
@@ -144,10 +152,15 @@ up)
   for i in $(seq 1 60); do [ -s "$RUN_ROOT/$MODE/cp.json" ] && break; sleep 0.5; done
   [ -s "$RUN_ROOT/$MODE/cp.json" ] || { cat "$RUN_ROOT/$MODE/cp.err" >&2; exit 8; }
   CPURL=$(tail -1 "$RUN_ROOT/$MODE/cp.json" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).url))")
-  # pool node + agent token (compg pattern)
-  TOKEN=$(node -e "import('$RUNX/packages/contracts/src/index.ts').then(m=>console.log(m.signAgentToken({agent_id:'$AGENT_ID',lease_id:'',epoch:1},'int001-agent-secret-$MODE')))")
+  # pool node + agent token (compg pattern; R2: the token lease binds the node
+  # so allocation ownership matches the polling agent)
+  TOKEN=$(node -e "import('$RUNX/packages/contracts/src/index.ts').then(m=>console.log(m.signAgentToken({agent_id:'$AGENT_ID',lease_id:'$NODE_ID',epoch:1},'int001-agent-secret-$MODE')))")
   curl -s -X POST "$CPURL/v1/pool/nodes" -H "authorization: Bearer int001-admin-token-$MODE" -H "content-type: application/json" \
-    -d "{\"node_id\":\"$NODE_ID\",\"name\":\"int001 $MODE node\",\"arch\":\"x86_64\",\"isolation\":\"trusted_pool\",\"cpu_total\":4,\"memory_gib_total\":8,\"region\":\"fake-east\"}" > "$RUN_ROOT/$MODE/pool-node.json"
+    -d "{\"node_id\":\"$NODE_ID\",\"name\":\"int001 $MODE node\",\"arch\":\"x86_64\",\"isolation\":\"trusted_pool\",\"cpu_total\":16,\"memory_gib_total\":16,\"region\":\"fake-east\"}" > "$RUN_ROOT/$MODE/pool-node.json"
+  # R2: cpu_total 16 — the journey holds up to ~8 concurrent environments on
+  # the single fixed-pool node (CJ + UI + N1..N9 setups) and the #3-routed
+  # releases cannot free capacity mid-journey; 4 cpu exhausted the node at the
+  # 5th create (allocations stuck at `intent`, ops ADMITTED forever).
   mkdir -p "$RUN_ROOT/$MODE/creds"
   # fresh admin state per bring-up (a stale DB makes bootstrap+seedUsers violate UNIQUE)
   rm -f "$RUN_ROOT/$MODE/admin.sqlite" "$RUN_ROOT/$MODE/admin.sqlite-wal" "$RUN_ROOT/$MODE/admin.sqlite-shm"
@@ -163,14 +176,17 @@ up)
   for i in $(seq 1 60); do [ -s "$RUN_ROOT/$MODE/admin.json" ] && break; sleep 0.5; done
   [ -s "$RUN_ROOT/$MODE/admin.json" ] || { cat "$RUN_ROOT/$MODE/admin.err" >&2; exit 9; }
   ADMINURL=$(tail -1 "$RUN_ROOT/$MODE/admin.json" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).url))")
-  # agent: the REAL entry, unmodified; env assembly per AGENT_ENV_MAP.
+  # agent: the REAL entry, unmodified; env assembly per AGENT_ENV_MAP. R2:
+  # ECF_LEASE_ID = the pool node id (the compg/compg2 proven topology; the
+  # heartbeat leases the node + registers the agents row that
+  # agentOwnsAllocation matches).
   ECF_CONTROL_PLANE_URL="$CPURL" ECF_AGENT_TOKEN="$TOKEN" \
   ECF_GATED_OCI_HOLDER_IMAGE="$HOLDER" \
   ECF_GATE_DNS_PROBE_NAME=probe.ecf.internal ECF_GATE_DNS_PROBE_EXPECT_A=198.51.100.10 \
   ECF_CHECKPOINT_STORAGE_DIR="$RUN_ROOT/$MODE/checkpoint-storage" \
   ECF_STORAGE_DIR="$RUN_ROOT/$MODE/shared-storage" \
   ECF_WORK_DIR="$RUN_ROOT/$MODE/agent-work" \
-  ECF_AGENT_ID="$AGENT_ID" ECF_ROLE=pool ECF_LEASE_ID="" ECF_EPOCH=1 ECF_RUNTIME_BACKEND=process \
+  ECF_AGENT_ID="$AGENT_ID" ECF_ROLE=pool ECF_LEASE_ID="$NODE_ID" ECF_EPOCH=1 ECF_RUNTIME_BACKEND=process \
     node "$RUNX/packages/node-agent/src/main.ts" > "$RUN_ROOT/$MODE/agent.log" 2>&1 &
   echo "$!" > "$RUN_ROOT/$MODE/agent.pid"
   sleep 8
@@ -219,21 +235,36 @@ up)
   # postmortem -> teardown. The Windows orchestrator polls stack-ready.json,
   # runs the relay + playwright specs, then writes ui-done.marker.
   log "stack up (mode=$MODE); running journey phases"
+  # clear any stale browser markers NOW (before the drivers): the browser legs
+  # may finish BEFORE the API drivers (their marker is valid whenever written —
+  # wiping it after the drivers would hang the window on a fast browser run).
+  rm -f "$EV/ui-done.marker" "$EV/ui-failed.marker"
   if [ "$MODE" = cj ]; then
     INT001_ROOT="$RUNX" INT001_STACK="$RUN_ROOT/cj/stack.json" INT001_RUN="$EV" INT001_CREDS="$RUN_ROOT/cj/creds" \
+    INT001_RUN_ROOT="$RUN_ROOT" INT001_NODE_ID="$NODE_ID" INT001_CP_URL="$CPURL" \
+    INT001_AGENT_SECRET="int001-agent-secret-$MODE" INT001_HOLDER="$HOLDER" \
     INT001_BASE_IMAGE="$(node -e "console.log(JSON.parse(require('fs').readFileSync('$RUN_ROOT/cj/stack.json','utf8')).baseImage)")" \
       node "$HARNESS/drivers/cj-drive.mjs" | tee "$EV/11-cj-drive.txt"
+    CJ_RC="${PIPESTATUS[0]}"
+    # N1/N2/N3/N4/N5/N6/N9 on the SAME stack (the CJ revision, worker B alive
+    # after the s11 swap; the run directory carries both drivers' rows).
+    INT001_ROOT="$RUNX" INT001_STACK="$RUN_ROOT/cj/stack.json" INT001_RUN="$EV" INT001_CREDS="$RUN_ROOT/cj/creds" \
+    INT001_RUN_ROOT="$RUN_ROOT" INT001_NODE_ID="$NODE_ID" INT001_CP_URL="$CPURL" \
+    INT001_AGENT_SECRET="int001-agent-secret-$MODE" INT001_HOLDER="$HOLDER" \
+    INT001_CHECKPOINT_ROOT="$RUN_ROOT/cj/checkpoint-storage" \
+      node "$HARNESS/drivers/neg-wsl-drive.mjs" | tee "$EV/11-neg-wsl-drive.txt"
+    NEG_RC="${PIPESTATUS[0]}"
+    DRIVE_RC="$CJ_RC/$NEG_RC"
   else
     ( for i in $(seq 1 120); do docker ps -a --filter "label=ecf.net001.managed" --format "{{.Names}} {{.Status}}" >> "$RUN_ROOT/p2/docker-live.txt" 2>&1; sleep 1; done ) &
     CAP=$!
     INT001_ROOT="$RUNX" INT001_STACK="$RUN_ROOT/p2/stack.json" INT001_RUN="$EV" INT001_CREDS="$RUN_ROOT/p2/creds" \
       node "$HARNESS/drivers/reuse-drive.mjs" | tee "$EV/11-p2-drive.txt"
+    DRIVE_RC="${PIPESTATUS[0]}"
     kill "$CAP" 2>/dev/null || true
   fi
-  DRIVE_RC="${PIPESTATUS[0]}"
-  rm -f "$EV/ui-done.marker" "$EV/ui-failed.marker"
   if [ "$MODE" = cj ]; then
-    UI_WINDOW="${INT001_UI_WINDOW:-300}"
+    UI_WINDOW="${INT001_UI_WINDOW:-900}"
     log "waiting up to ${UI_WINDOW}s for the Windows browser legs (ui-done.marker)"
     WAITED=0
     while [ $WAITED -lt "$UI_WINDOW" ]; do
@@ -274,6 +305,10 @@ postmortem)
       echo "-- build operations --"; sqlite3 -header "$CPDB" "select operation_id,state,request_id from build_operations;" 2>/dev/null || sqlite3 -header "$CPDB" "select name from sqlite_master where name like '%build%';" 2>/dev/null
       echo "-- environments rows --"; sqlite3 -header "$CPDB" "select env_id,tenant,state,generation,current_owner_id,active_operation_id from environments;" 2>/dev/null
       echo "-- allocations --"; sqlite3 -header "$CPDB" "select allocation_id,consumer_id,state,node_id from allocations;" 2>/dev/null
+      echo "-- environment operations (R2) --"; sqlite3 -header "$CPDB" "select op_id,env_id,kind,phase,expected_generation from environment_operations order by created_at;" 2>/dev/null
+      echo "-- checkpoints x op kind (R2) --"; sqlite3 -header "$CPDB" "select c.checkpoint_id, c.env_id, c.checkpoint_revision, o.kind as op_kind, o.phase as op_phase from checkpoints c join environment_operations o on o.op_id = c.op_id order by c.committed_at;" 2>/dev/null
+      echo "-- executions (R2) --"; sqlite3 -header "$CPDB" "select execution_id,env_id,generation,status from environment_executions order by created_at;" 2>/dev/null
+      echo "-- runtime owners (R2) --"; sqlite3 -header "$CPDB" "select owner_id,env_id,generation,agent_incarnation_id,node_id from environment_runtime_owners order by created_at;" 2>/dev/null
     else echo "sqlite3 not present"; fi
   } > "$EV/09-postmortem-$MODE.txt" 2>&1
   cp "$EV/09-postmortem-$MODE.txt" /dev/stdout
@@ -282,7 +317,7 @@ postmortem)
 down)
   EV="$2"; MODE="${3:-}"
   for M in ${MODE:-cj p2}; do
-    for pf in agent admin cp dns; do
+    for pf in agent agent-b admin cp dns; do
       [ -f "$RUN_ROOT/$M/$pf.pid" ] && kill "$(cat "$RUN_ROOT/$M/$pf.pid")" 2>/dev/null
       rm -f "$RUN_ROOT/$M/$pf.pid"
     done

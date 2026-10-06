@@ -34,6 +34,18 @@ const composition = await import(f("packages/control-plane/src/composition.ts"))
 const mode = process.env.INT001_STACK_MODE ?? "cj";
 const runRoot = process.env.INT001_RUN_ROOT ?? "/root/int001-run";
 const tmp = mkdtempSync(path.join(runRoot, "cp-"));
+// R2 class (a) harness fix: the deployment designates ONE object-storage root
+// shared by the CP and the node agents (the compg P3 tuple story): the CP
+// writes build contexts + reads execution logs there, the agent's
+// dockerfile-revision prepare reads the context object + writes the execution
+// log objects there. A per-boot tmp root here broke the agent's
+// `storage.getBytes(context_ref)` (the RT003 workspace source) — the prepare
+// went AMBIGUOUS ("RT003 workspace source object is unavailable") and the
+// environment stranded at CREATING with the op ADMITTED.
+// NOTE: run-wsl.sh sets INT001_RUN_ROOT to the MODE subdirectory
+// (/root/int001-run/<mode>) — the SAME directory the agents' ECF_STORAGE_DIR
+// points into, so this single join is the shared root both processes use.
+const SHARED_STORAGE = path.join(runRoot, "shared-storage");
 const REGISTRY = process.env.INT001_REGISTRY ?? "http://127.0.0.1:5000";
 const REGISTRY_HOST = REGISTRY.replace(/^https?:\/\//, "");
 const NAMESPACE = process.env.INT001_NAMESPACE ?? "int001";
@@ -47,7 +59,7 @@ const config = CliConfigSchema.parse({
   agentSecret: process.env.INT001_AGENT_SECRET,
   adminToken: process.env.INT001_ADMIN_TOKEN ?? "int001-admin-token",
   dbPath: path.join(tmp, "cp.sqlite"),
-  storage: { scheme: "fs", root: path.join(tmp, "storage") },
+  storage: { scheme: "fs", root: SHARED_STORAGE },
   providers: { fake: true },
   listen: { host: LISTEN_HOST, port: 0 },
   gate: { resolverIps: ["10.220.53.1"], enforcerId: "int001-enforcer", enforcerRevision: "n001-1" },
