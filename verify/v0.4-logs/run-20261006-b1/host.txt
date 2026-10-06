@@ -1,0 +1,51 @@
+== Log ingestion alignment #222 evidence run-20261006-b1 — host identity ==
+candidate C: 44cc3bda7b0e19ac558e33f3d222ca08ed625bd7 (commit 'fix(v0.4): log ingestion — align sendLogs payload with the route/S0 authority (#222, v0.4-LOGS-1)')
+C tree: e753772c8d5edf20e8b7f53508b3f4e4f7bf5888
+base: fec460cef8184568b35d487aa678a3cd6deebf63 (version/v0.4.0 integration head at dispatch, #222 dispatch v0.4-LOGS-1 comment 6014644205)
+
+Gates host: Windows 10.0.26200 x64, MINGW64/Git Bash (MSYS 3.6.10), node v24.21.0, pnpm 10.15.1
+
+Five Windows gates on the exact candidate C — ALL PASS (exit 0):
+  01 pnpm install --frozen-lockfile .................. exit 0
+  02 pnpm --filter @ecf/control-plane typecheck ...... exit 0
+  03 pnpm exec vitest run --project @ecf/control-plane exit 0 (453 passed | 32 skipped, 31 files passed | 1 skipped)
+  04 pnpm typecheck .................................. exit 0 (12 packages)
+  05 pnpm test ...................................... exit 0 (1741 passed | 85 skipped, 121 files passed | 6 skipped)
+Network snapshot file (packages/network/test/__snapshots__/gateway-config.test.ts.snap) rewritten by gate 05 was restored post-run; never committed.
+
+== Authority adjudication (AC-LOG-1) ==
+S0 citation: packages/contracts/src/agent.ts LogChunkSchema (lines 120-131) is the ONLY log-ingestion schema in
+@ecf/contracts — the chunk item { job_id, job_attempt, lease_id, epoch, seq, stream stdout|stderr|system, text, at }.
+No `{ chunks: [...] }` envelope schema exists anywhere in S0.
+DEVIATING SIDE: the agent shipper — HttpControlPlaneClient.sendLogs (packages/node-agent/src/client.ts) posted
+`{ chunks }`, an envelope absent from S0 and inconsistent with every sibling agent endpoint (heartbeat/status/
+artifacts/network each post the bare S0-typed payload).
+AUTHORITY SIDE (unchanged): the ingestion route — packages/control-plane/src/api.ts POST /v1/agent/logs parses
+z.array(LogChunkSchema) verbatim from S0; the control-plane suite already exercised that shape (200s).
+Fix: sendLogs now posts the bare array (this is exactly what the CLI's W1 wire workaround had been rewriting
+toward on-the-wire; packages/cli/src/workarounds.ts is now a no-op passthrough for this endpoint).
+No S0 change was required (route already composes S0; authority side untouched — hence no S0 file in C).
+Both sides could not deviate: the S0 chunk schema exists and the route composes it directly, so no TASK_PACK_DEFECT.
+
+== Tests added by C (AC-LOG-2) ==
+  a) packages/cli/test/log-ingestion.test.ts — real-agent-shaped round-trip over REAL HTTP (127.0.0.1:0,
+     sqlite+fs tmp, FakeProvider, plain fetch — deliberately NOT the CLI logFixingFetch workaround):
+     heartbeat-registered pool agent → LogStreamer buffers/chunkifies → HttpControlPlaneClient.sendLogs →
+     POST /v1/agent/logs 200 {accepted:n} → stored chunks retrievable through the logs family route the UI
+     uses (GET /v1/jobs/:id/logs): seq order, stream fidelity, concatenated text equality, after_seq
+     pagination cursor, (job_id, seq) redelivery dedupe (agent retry-safe).
+  b) malformed chunk typed-rejected: control-plane api.test.ts — {chunks:[...]} envelope regression guard,
+     bad stream enum, missing text + negative seq → 400 validation, store stays empty; and over real HTTP in
+     the CLI round-trip: sendLogs surfaces HTTP 400/validation, nothing stored.
+  c) oversized bounded per existing policy (no regression, both directions): just-under-1MiB chunk accepted,
+     just-over rejected 413 (Fastify default bodyLimit 1048576 — unchanged by C).
+  Wire-shape pin: node-agent client.test.ts — sendLogs body is a BARE JSON array equal to the chunks
+  (guards against the envelope creeping back).
+
+== Non-claims ==
+  - The route, S0 contracts and every sibling agent endpoint are untouched; only the shipper's payload envelope changed.
+  - CLI workaround W1 (packages/cli/src/workarounds.ts) is now dead weight for this endpoint but was NOT removed —
+    it is an owner-module file outside this dispatch's write set (its own comment prescribes removal "once node-agent
+    and control-plane agree on the shape"; they now do).
+  - No UI/checkpoint/composition files touched; no merge; review required (dispatch review_policy).
+  - Log retention/rotation, log streaming over heartbeats, and any S0 envelope schema addition are out of scope.
