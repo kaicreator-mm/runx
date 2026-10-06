@@ -110,7 +110,11 @@ export class HttpControlPlaneClient implements ControlPlaneClient {
 
   async sendLogs(chunks: LogChunk[]): Promise<void> {
     if (chunks.length === 0) return;
-    await this.post("/v1/agent/logs", { chunks });
+    // Wire shape = the S0 authority (#222, v0.4-LOGS-1): a BARE array of
+    // LogChunk — the ingestion route parses z.array(LogChunkSchema), and every
+    // sibling agent endpoint likewise posts the bare S0-typed payload. The
+    // former `{ chunks }` envelope was the deviating side (400 on every batch).
+    await this.post("/v1/agent/logs", chunks);
   }
 
   async sendArtifact(event: ArtifactReadyEvent): Promise<void> {

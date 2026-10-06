@@ -232,6 +232,43 @@ describe("HTTP API", () => {
     expect(net.json().allowed).toBe(true);
   });
 
+  it("POST /v1/agent/logs: malformed chunk typed-rejected 400; nothing stored (#222 AC-LOG-2b)", async () => {
+    h.pool.registerNode(makeNode({ node_id: "node-1" }));
+    const created = await h.api.inject({ method: "POST", url: "/v1/jobs", payload: makeSpec() });
+    const jobId = created.json().job.job_id as string;
+    const headers = auth("agent-1", "node-1", 1);
+    const good = { job_id: jobId, job_attempt: 1, lease_id: "node-1", epoch: 1, seq: 0, stream: "stdout", text: "ok", at: "2026-09-20T00:00:00Z" };
+
+    // Envelope regression guard: the S0 authority shape is the BARE array —
+    // the old `{ chunks: [...] }` wrapper must stay rejected.
+    const wrapped = await h.api.inject({
+      method: "POST", url: "/v1/agent/logs", headers,
+      payload: { chunks: [good] },
+    });
+    expect(wrapped.statusCode).toBe(400);
+    expect(wrapped.json().error.code).toBe("validation");
+
+    // Malformed chunk item: unknown stream enum.
+    const badStream = await h.api.inject({
+      method: "POST", url: "/v1/agent/logs", headers,
+      payload: [{ ...good, stream: "not-a-stream" }],
+    });
+    expect(badStream.statusCode).toBe(400);
+    expect(badStream.json().error.code).toBe("validation");
+
+    // Malformed chunk item: missing required field + negative seq.
+    const missingField = await h.api.inject({
+      method: "POST", url: "/v1/agent/logs", headers,
+      payload: [{ ...good, text: undefined, seq: -1 }],
+    });
+    expect(missingField.statusCode).toBe(400);
+    expect(missingField.json().error.code).toBe("validation");
+
+    // Typed rejection means nothing landed in the store.
+    const logs = await h.api.inject({ method: "GET", url: `/v1/jobs/${jobId}/logs` });
+    expect(logs.json().logs).toHaveLength(0);
+  });
+
   it("GET /v1/catalog returns null before any refresh, snapshot after", async () => {
     const empty = await h.api.inject({ method: "GET", url: "/v1/catalog" });
     expect(empty.json().catalog).toBeNull();
