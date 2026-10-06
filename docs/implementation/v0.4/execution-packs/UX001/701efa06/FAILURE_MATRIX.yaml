@@ -1,0 +1,84 @@
+# UX001 failure matrix — PREPARATION DRAFT (NOT BOUND).
+# Whole-boundary semantics per row: the UI NEVER fabricates lifecycle truth; every failure surfaces the
+# authoritative typed outcome; a UI-level failure never widens authorization or touches domain state.
+# Anchors read at analysis_base eab6c294; [P] = WIR001 pending merge (re-anchor at bind).
+schema: ai-dev/failure-matrix-v4
+task_id: UX001
+analysis_base: eab6c294e638961d24fffb3c2bece0e468ab0838
+executable_base: PENDING (WIR001@PENDING_MERGE; rebind at Controller bind time)
+
+invariants:
+  ui_truth:
+    rendered_state_source: every lifecycle state rendered from the LAST POLLED API002 response (list/detail/poll/build-status); no client-side success inference (UX001-K1)
+    post_never_success: a POST acceptance render shows only nonterminal acceptance; terminal only via poll outcome.terminal (contracts application-api.ts:553-576)
+    ambiguous_truth: ambiguous renders as ambiguous/uncertain, never as success or hard failure (contracts :603-613, :1049-1069)
+    purge_truth: purge_pending rendered whenever true; physical purge never claimed (contracts :714)
+  authorization_presentation:
+    viewer_dom_absence: mutation controls absent from DOM for viewer (omission, not hiding); eligibility presentation-only; server (API002-K3) always decides (UX001-K2)
+    no_ui_authz: the UI adds no authorization decision of its own; direct attempts surface the typed server denial
+  api_consumption_only:
+    single_data_path: Environment/build/checkpoint data flows only through API002 routes; direct domain/CpClient imports forbidden (boundary)
+    missing_surface_routing: a missing API capability for a required display is ROUTED to the API002/API001 owner (binding Q5 context upload), never faked client-side
+  disclosure:
+    always_on: Workspace Root + exclusions disclosure present on every Detail and Create render, all states/roles (UX001-K3; PRD §4.4 :313)
+  shared_seams:
+    s4_additive: registration seam additive only; API002 block (server.ts:2520-2543) untouched; pages.ts additive-only
+    s5_none: no root manifest/lockfile/CLI composition edits unless Q3-A explicitly granted and scoped
+    legacy_frozen: legacy pages/routes/suites byte-for-byte behavior (admin.test.ts, application-api.test.ts green unmodified)
+
+failures:
+  - id: UX001-ASSERTION-CHANNEL-UNCONFIGURED
+    trigger: API002 routes fail closed with typed 503 unavailable (assertion channel secret unset; until WIR001 [P] merges, the CLI-launched `ecf admin` never receives ECF_APPLICATION_ASSERTION_SECRET — admin main() reads it but the CLI command does not pass it at base, commands/admin.ts:156+ [P])
+    oracle: UX001-MN-purge-and-notvisible-truth (truthful-error class) + FAILURE invariant ui_truth
+    expected: pages render the typed unavailable error truthfully with zero fabricated data; legacy pages unaffected; no UI-side retry storm beyond the existing auto-refresh cadence
+  - id: UX001-FOREIGN-ENV-404
+    trigger: detail/poll for a guessed or foreign-tenant envId returns 404 not_visible (pinned shape "resource not visible", contracts :477-484)
+    oracle: UX001-MN-purge-and-notvisible-truth
+    expected: plain not-found rendering; no foreign facts (existence/tenant/state) anywhere in the DOM; redirect-free
+  - id: UX001-VIEWER-DIRECT-MUTATION
+    trigger: viewer session POSTs a mutation route directly (valid CSRF) — server denies 403 forbidden
+    oracle: UX001-N1
+    expected: typed denial surfaced; zero domain effects; viewer pages still render reads normally
+  - id: UX001-CSRF-MISSING
+    trigger: session mutation submitted without/with stale _csrf — requireRole 403 "bad csrf token" (server.ts:507-513)
+    oracle: UX001-MN-legacy-regression (auth discipline unchanged) 
+    expected: error surfaced as an auth failure with re-auth guidance; no silent retry loops
+  - id: UX001-OP-FAILED-POLL
+    trigger: polled operation reaches terminal failed with safe error (e.g. release Save-phase failure)
+    oracle: UX001-F1 (release), UX001-F3 (resume restore), general K1
+    expected: failure rendered from outcome.error.message (already sanitized by S0); state pill = poll environment_state; no stale success markers from earlier renders
+  - id: UX001-OP-AMBIGUOUS-POLL
+    trigger: poll outcome ambiguous (nonterminal, uncertain)
+    oracle: UX001-F2
+    expected: in-progress/uncertain rendering; RELEASED never shown; polling continues (bounded by page lifetime, no terminal inference)
+  - id: UX001-OP-CONFLICT
+    trigger: mutation rejected 409 conflict (active operation or Save idempotency conflict)
+    oracle: UX001-N3
+    expected: conflict-class rendering distinct from generic failure; state unchanged (last polled)
+  - id: UX001-CREATE-INVALID-INPUT
+    trigger: create/build submission fails S0 validation or build admission (400 invalid / admission reason)
+    oracle: UX001-N2
+    expected: actionable sanitized error on the Create page; inputs retained; no Environment/build object rendered as created
+  - id: UX001-MISSING-API-SURFACE
+    trigger: a required display needs an API002 capability that does not exist at base (context upload for the Create journey — zero upload routes; BuildSource carries only a context REFERENCE, runtime-revision.ts:98-112)
+    oracle: routing rule (W2-R1 §UX001 Failure handling) + binding Q5
+    expected: STOP-and-route to the API002/API001 owner as a recorded open question; NEVER a client-side upload workaround, direct storage access, or hidden field fabrication; reference-only Create if Q5-A is adjudicated
+  - id: UX001-BROWSER-TOOLCHAIN-UNAVAILABLE
+    trigger: adjudicated Q3-A toolchain cannot install/run in the execution environment (e.g. browser binary download blocked)
+    oracle: binding Q3 + evidence rules
+    expected: fall back to the recorded option-B DOM-assertion toolchain ONLY with an explicit Controller record of the oracle narrowing; never silently skip oracle rows
+  - id: UX001-WIR001-DRIFT
+    trigger: WIR001 merge ([P]) shifts CLI composition/config anchors, or a later pack edits pages.ts/server.ts seams before UX001 binds
+    oracle: MANIFEST drift_risks + branch_start_rule
+    expected: bind re-verifies every anchor; symbol-level mismatch => STOP TASK_PACK_DEFECT, never fuzzy re-anchor; UX001 rebase happens after WIR001 merge by DAG order
+  - id: UX001-S4-SEAM-REGRESSION
+    trigger: the UX001 registration seam breaks a legacy page (nav duplication, active-key collision, route shadowing e.g. a /environments legacy path)
+    oracle: UX001-MN-legacy-regression
+    expected: legacy suites green; route-name collision check (no existing admin route starts with /environments or /environments/new at base — verified legacy nav is /jobs /nodes /leases /images /market /topo /network /storage /woodpecker /settings /users /tokens /reports /audit /selftest /search /account /instances, pages.ts:31-56)
+
+failure_routing: >-
+  W1-R1 common rules apply verbatim. UI-discovered API/DTO defects (wrong field, missing route,
+  untruthful poll projection) route to API002/API001 owner; composition/config gaps route to WIR001
+  [P]; renderer regressions in the shared pages.ts layer route back to UX001; anything needing a new
+  dependency routes to the Controller via binding Q3. A semantic defect is never fixed silently in
+  another owner's module.

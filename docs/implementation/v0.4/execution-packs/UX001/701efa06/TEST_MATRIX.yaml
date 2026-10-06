@@ -1,0 +1,264 @@
+# UX001 test matrix — PREPARATION DRAFT (NOT BOUND).
+# Copies the frozen W2-R1 §UX001 oracles verbatim (P1, P2, N1-N3, F1-F4; kernels K1-K3) and maps each
+# to a concrete browser/DOM-assertion case. The Controller may narrow, never weaken or delete, at
+# binding. Toolchain per adjudicated MANIFEST Q3: every row carries `toolchain:` so option (A)
+# headless browser, option (B) fastify-inject structural DOM assertions, or a combination map 1:1.
+# Line anchors are read at analysis_base eab6c294 unless marked [P] (WIR001 pending merge).
+schema: ai-dev/test-matrix-v4
+task_id: UX001
+analysis_base: eab6c294e638961d24fffb3c2bece0e468ab0838
+executable_base: PENDING (WIR001@PENDING_MERGE; Controller re-reads the live integration SHA/tree at bind)
+
+kernels:
+  UX001-K1: rendered lifecycle state = last polled authoritative state; no client-side success inference
+  UX001-K2: mutation controls absent for viewer; eligibility derived from API state
+  UX001-K3: Workspace Root and exclusions are always disclosed on Detail and Create
+
+stack_construction: >-
+  Precedent packages/admin/test/application-api.test.ts:282-296 buildStack: in-process admin
+  (createAdminServer) + in-process CP application gateway over real service instances
+  (EnvironmentService, RuntimeRevisionService w/ FakeBuildBackend, Release/Resume orchestration,
+  CheckpointSaveService, SqliteStore ":memory:"), admin configured with a real assertion-channel secret;
+  sessions created through the real login/session machinery (users.ts createSession) per role
+  (viewer/operator/admin). The UI test drives the admin app's HTTP surface only (fastify inject or the
+  Q3 browser pointed at a real listener); CP effects observable through the API002 poll routes.
+
+oracles:
+  - id: UX001-P1
+    layer: create_build_ready_journey
+    test: >-
+      create -> build progress -> READY. Operator opens the Create page, submits an authorized context
+      reference + Dockerfile path + build/compute/network inputs; the page drives POST /api/v1/builds,
+      renders build op progress from GET /api/v1/builds/:operationId (nonterminal states visible), then
+      Environment create (POST /api/v1/environments with the produced revision_id) and polls
+      GET /api/v1/environments/:envId/operations/:opId until terminal; the Detail/List page finally
+      renders the Environment in READY.
+    toolchain: browser_headless_or_dom_assertion
+    symbols:
+      - POST /api/v1/builds + GET /api/v1/builds/:operationId @ packages/admin/src/application-api.ts:555-561
+      - ApplicationBuildStatusResponseSchema @ packages/contracts/src/application-api.ts:630-638
+      - POST /api/v1/environments @ packages/admin/src/application-api.ts:503-507
+      - nested poll GET /api/v1/environments/:envId/operations/:opId @ packages/admin/src/application-api.ts:547
+      - ApplicationOperationPollResponseSchema @ packages/contracts/src/application-api.ts:1033-1087
+      - UX001 Create page module (new; write set packages/admin/src/ui/**)
+    fixtures: FakeBuildBackend staged to succeed (application-api.test.ts:284 precedent); makeRevision prebuilt path as the fallback revision source if a real build path is not drivable headlessly — recorded either way
+    dom_asserts:
+      - build progress marker visible while outcome nonterminal (accepted/running)
+      - NO success state rendered for the Environment before its poll outcome.terminal === true
+      - 'after terminal succeeded: state pill/text shows READY sourced from the detail/list response'
+      - Workspace disclosure present on the Create page (K3)
+    browser_asserts:
+      - screenshot at: create form, build in progress, terminal READY (Q3-A only)
+  - id: UX001-P2
+    layer: lifecycle_mutation_polling_to_terminal
+    test: >-
+      Save, Release, Resume, Delete flows with polling to terminal. From a READY Environment (P1 result
+      or seeded prebuilt-ready), the operator submits each mutation through its page control; the UI
+      renders acceptance (nonterminal) then polls the nested operation route until terminal and renders
+      the truthful outcome: Save succeeded (checkpoint summary updated via GET .../checkpoint), Release
+      (labelled Save-then-Release) terminal -> RELEASED, Resume from current checkpoint terminal ->
+      READY, Delete terminal -> DELETED with purge truth (overlaps F4).
+    toolchain: browser_headless_or_dom_assertion
+    symbols:
+      - POST .../save | /release | /resume | /delete @ packages/admin/src/application-api.ts:523-545 (action-matched bodies via lifecycleBody :568-589)
+      - poll route @ packages/admin/src/application-api.ts:547
+      - checkpoint summary GET .../checkpoint @ packages/admin/src/application-api.ts:549 (ApplicationCheckpointSummarySchema contracts :662-684)
+      - Release button labelled Save-then-Release (W2-R1 §UX001 Contract)
+    dom_asserts:
+      - 'immediately after each POST: page shows the accepted/running operation state (never success)'
+      - at terminal: outcome text matches outcome.state (succeeded/failed) AND environment_state from the poll response (READY/RELEASED/DELETED)
+      - checkpoint summary reflects the new current checkpoint only after Save terminal succeeded
+      - each mutation renders product vocabulary (Save/Release/Resume/Delete), no Lease/provider internals
+    browser_asserts:
+      - one sequence screenshot per mutation at acceptance and at terminal (Q3-A only)
+  - id: UX001-N1
+    layer: viewer_read_only
+    test: >-
+      viewer sees no mutation controls and direct mutation attempts surface server denial. Viewer session
+      renders List/Create/Detail; DOM contains none of the mutation controls; a direct POST (bypassing
+      the page, e.g. injected fetch to POST /api/v1/environments/:id/save with the viewer session + valid
+      _csrf) returns API002's 403 forbidden and the UI surfaces that typed denial truthfully.
+    toolchain: dom_assertion_primary_browser_optional
+    symbols:
+      - requireRole rank gate @ packages/admin/src/server.ts:503-505 (viewer < operator)
+      - viewer mutation denial @ packages/control-plane authorization (API002-K3; ApplicationActionSchema MUTATING_ACTIONS contracts :173-185)
+      - role at render time @ packages/admin/src/server.ts:472-517 + :527-532 (page())
+    dom_asserts:
+      - zero mutation form/button elements (create/save/release/resume/delete) in viewer-rendered List/Create/Detail HTML
+      - absence is DOM absence (element not present), not hidden/disabled-by-CSS-only
+      - the denial surfaced after the direct attempt is the server's typed error (forbidden), not a client-fabricated message
+  - id: UX001-N2
+    layer: invalid_create_input
+    test: >-
+      invalid upload/Dockerfile path shows actionable error. Create submissions that fail S0 validation
+      or build admission (e.g. context_ref missing, dockerfile_path unsafe/absolute, unsupported platform)
+      render the API002 typed error (400 invalid / build-admission reason) on the page, actionable and
+      sanitized; no partial Environment/build is shown as created.
+    toolchain: dom_assertion_primary_browser_optional
+    symbols:
+      - ApplicationBuildCreateRequestSchema stripS0 400 @ packages/admin/src/application-api.ts:485-497,555-559
+      - BuildSourceSchema (context_ref/context_hash/dockerfile_path safety) @ packages/contracts/src/runtime-revision.ts:98-112
+      - admitBuildRequest reason @ packages/contracts/src/runtime-revision.ts:124-135
+    dom_asserts:
+      - error region rendered with the typed message text (sanitized by S0 — UI adds no raw echo)
+      - form retains prior inputs for correction; no success/progress marker rendered
+  - id: UX001-N3
+    layer: save_conflict_rendering
+    test: >-
+      Save conflict rendered. Save submitted while another operation is active (seeded
+      active_operation_id) returns API002 409 conflict ("operation ... already active" per
+      admitEnvironmentOperation environment.ts:597-598); the page renders it as a conflict (distinct
+      from generic failure) with state unchanged.
+    toolchain: dom_assertion_primary_browser_optional
+    symbols:
+      - admitEnvironmentOperation conflict branch @ packages/contracts/src/environment.ts:597-598
+      - ERROR_STATUS conflict -> 409 @ packages/admin/src/application-api.ts:270-280
+    dom_asserts:
+      - conflict-class error visible (distinct presentation from operation_failure)
+      - Environment state pill still the last polled authoritative state (unchanged by the rejected POST)
+  - id: UX001-F1
+    layer: release_save_failure_truth
+    test: >-
+      Release Save-failure rendered as failure with READY retained. Scripted capture failure during the
+      release's internal Save phase (RES001-K3: release calls = 0, Environment stays READY); the poll
+      outcome reaches failed; the UI renders failure and the authoritative environment_state READY
+      (operationEnvironmentProjectionIsTruthful RELEASE/failed -> READY|RELEASING, contracts :1008-1010).
+    toolchain: dom_assertion_primary_browser_optional
+    symbols:
+      - release POST @ packages/admin/src/application-api.ts:529-533 (action save_then_release)
+      - release-failure projection @ packages/contracts/src/application-api.ts:1008-1010
+      - scripted capture-failure seam (registry.registerReleaseCheckpointCaptureHandler precedent, application-api.test.ts:293-294)
+    dom_asserts:
+      - failure outcome text rendered from outcome.error.message (sanitized)
+      - state pill READY (from environment_state/detail), never RELEASED
+      - no success marker for any part of the release flow
+  - id: UX001-F2
+    layer: releasing_uncertain_truth
+    test: >-
+      RELEASING/uncertain rendered as in-progress, not RELEASED. During the release uncertain window
+      (outcome ambiguous, nonterminal; or environment_state RELEASING while outcome nonterminal), the
+      Detail page renders an in-progress/uncertain presentation; it never renders RELEASED until a
+      terminal succeeded outcome is polled.
+    toolchain: dom_assertion_primary_browser_optional
+    symbols:
+      - ambiguous outcome (terminal false) @ packages/contracts/src/application-api.ts:603-613
+      - RELEASE/ambiguous -> environmentState RELEASING projection @ packages/contracts/src/application-api.ts:1004-1007
+      - poll preserves authoritative phase unless explicitly ambiguous @ packages/contracts/src/application-api.ts:1049-1069
+    dom_asserts:
+      - in-progress/uncertain marker present; RELEASED state absent
+      - ambiguous shown as ambiguous (uncertain wording), never as success or hard failure
+  - id: UX001-F3
+    layer: resume_failure_non_ready
+    test: >-
+      Resume restore failure rendered non-READY. Resume from an Environment whose current checkpoint
+      fails restore (typed invalid-checkpoint failure per RES002-K2) renders the truthful non-READY
+      outcome (RELEASED-with-recorded-failure per poll projection, contracts :1016-1020) with the typed
+      error; the page never shows READY.
+    toolchain: dom_assertion_primary_browser_optional
+    symbols:
+      - resume POST @ packages/admin/src/application-api.ts:535-539
+      - RESUME failed projection -> RELEASED|RESUMING (never READY) @ packages/contracts/src/application-api.ts:1016-1020
+      - typed invalid-checkpoint failures (RES002 pack oracles; scripted restore seam)
+    dom_asserts:
+      - non-READY state rendered (RELEASED with recorded failure presentation)
+      - typed error text visible; no READY pill anywhere on the page for that Environment
+  - id: UX001-F4
+    layer: purge_pending_truth
+    test: >-
+      purge pending shown after Delete. After Delete reaches terminal succeeded (logical deletion
+      complete), the view's purge_pending=true (contracts :714) renders a pending-purge banner/label on
+      Detail and (for tombstone-visible contexts) List; the UI never claims physical purge complete.
+    toolchain: dom_assertion_primary_browser_optional
+    symbols:
+      - purge_pending field @ packages/contracts/src/application-api.ts:714 (ApplicationEnvironmentViewSchema)
+      - delete POST @ packages/admin/src/application-api.ts:541-545
+      - DELETE succeeded -> DELETED projection @ packages/contracts/src/application-api.ts:1021-1029
+    dom_asserts:
+      - purge-pending marker rendered exactly when purge_pending === true
+      - no "purged/completely deleted" claim while purge_pending
+      - deleted Environment absent from the normal List rendering (list truth from the API response)
+
+  # ---- pack-local DC (direct-construction adversarial, §3c) ----
+  - id: UX001-DC-K1-no-optimistic-success
+    layer: kernel_adversarial
+    test: >-
+      Structural DOM assertion run immediately after each mutation POST render (before any terminal
+      poll): the acceptance DOM contains the nonterminal operation state and contains NO success
+      marker (no success-class element, no READY/RELEASED/DELETED claim). Includes the edge where the
+      poll response is momentarily stale/older than the POST (last-polled still authoritative).
+    toolchain: dom_assertion
+    dom_asserts:
+      - acceptance render shows accepted/running state and zero success-class elements
+      - a forced failed poll renders failure (never a success left over from a previous render cycle)
+  - id: UX001-DC-K2-viewer-dom-absence
+    layer: kernel_adversarial
+    test: >-
+      For every page variant (List, Create, Detail, and each environment state CREATING/READY/SAVING/
+      RELEASING/RELEASED/RESUMING/DELETING), the viewer-rendered HTML is asserted to contain no element
+      whose action targets any mutating route (form action/method or fetch target referencing
+      /api/v1/environments POST, /save, /release, /resume, /delete, /api/v1/builds POST).
+    toolchain: dom_assertion
+    dom_asserts:
+      - string/structural absence across all state variants, not only READY
+  - id: UX001-DC-K3-disclosure-always
+    layer: kernel_adversarial
+    test: >-
+      The Workspace Root path and exclusion disclosure text (outside-root-not-preserved + special-files
+      rejected/excluded wording per PRD §4.4 :313 and the 11-entry excluded_metadata projection) is
+      present in EVERY rendered Detail and Create response, across states (including mid-operation and
+      error renders) and roles (viewer included — disclosure is information, not a control).
+    toolchain: dom_assertion
+    dom_asserts:
+      - 'the "/workspace" root value rendered from the DTO workspace.root literal'
+      - disclosure survives error/empty/purge-pending renders
+  - id: UX001-DC-K4-state-mapping-source
+    layer: kernel_adversarial
+    test: >-
+      Cross-check artifact for the state-mapping note: for each rendered state pill in the P1/P2/F1-F4
+      evidence, the asserted DOM value equals the corresponding field of the recorded API response
+      (environment.state / environment_state / outcome.state / checkpoint.status / purge_pending).
+      Implemented as paired assertions (fetch the API response the page used, assert DOM text == field).
+    toolchain: dom_assertion
+    dom_asserts:
+      - DOM value == authoritative field for every mapped state (zero client-derived values)
+
+  # ---- pack-local MN (must-not, §3c) ----
+  - id: UX001-MN-no-domain-import
+    layer: boundary_must_not
+    test: >-
+      Import-graph assertion over packages/admin/src/ui/** (and the UX001-touched registration region):
+      no module resolves `@ecf/control-plane`, `packages/control-plane/*`, `./cp-client.ts`/CpClient, or
+      any store/service module. UI code touches Environment data ONLY through the API002 HTTP surface.
+    toolchain: static_assertion (vitest import scan or tsc project check)
+    must_not: [import_control_plane, import_cp_client_for_environment_data, import_store_or_services]
+  - id: UX001-MN-no-client-inference
+    layer: kernel_must_not
+    test: >-
+      Static/behavioral assertion: no client script or server render path derives a lifecycle-success
+      rendering from anything other than a polled terminal outcome (no timers declaring success, no
+      "POST returned 200 => done", no error-absence inference). Negative probe: terminal outcome delayed
+      indefinitely => page stays in-progress forever (asserted at a fixed poll horizon).
+    toolchain: dom_assertion_plus_static_scan
+    must_not: [infer_success_from_post_status, infer_success_from_elapsed_time, infer_success_from_absent_error]
+  - id: UX001-MN-purge-and-notvisible-truth
+    layer: truth_must_not
+    test: >-
+      purge_pending is never suppressed when true (List + Detail); a foreign/guessed envId detail/poll
+      returns API002 404 not_visible and the page renders a plain not-found without any foreign facts
+      (existence, tenant, state).
+    toolchain: dom_assertion
+    must_not: [suppress_purge_pending, render_foreign_facts_on_not_visible]
+  - id: UX001-MN-legacy-regression
+    layer: regression_must_not
+    test: >-
+      Legacy admin pages and suites behave exactly as before: packages/admin/test/admin.test.ts +
+      application-api.test.ts green unmodified; spot DOM assertion that legacy pages' nav and markup
+      are unchanged by the menu seam (extraNav append or NAV_GROUPS edit is additive only).
+    toolchain: dom_assertion
+    must_not: [legacy_route_contract_change, legacy_markup_regression, api002_registration_block_edit]
+
+coverage_table_note: >-
+  K1 covered by P1, P2, F1, F2, DC-K1, DC-K4, MN-no-client-inference; K2 by N1, DC-K2 and the
+  eligibility symbols cited in P2/N3; K3 by DC-K3 (which subsumes the P1/N2 disclosure presence
+  checks). Boundary discipline by MN-no-domain-import + MN-legacy-regression. Every row names its
+  oracle ID in code/test titles (§3c).

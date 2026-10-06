@@ -1,0 +1,134 @@
+UI STATE-MAPPING NOTE — UX001 Environment Management UI (REQUIRED evidence artifact; W2-R1 line 21, REVIEW_CHECKLIST section I)
+Dispatch v0.4-UX001-B1 (#129); tested code commit C; every rendered UI value below maps to the exact
+authoritative API002 DTO field/route it derives from. Data path (binding Q1-A): every read/mutation flows
+through the real API002 route stack via fastify app.inject with the page request's forwarded session cookie
+(+ Authorization) and _csrf on forwarded mutation bodies; UI code imports no domain service / CpClient / store
+(packages/admin/src/ui/ only). Renderers: packages/admin/src/ui/environment-pages.ts (+ workspace.ts).
+
+== 1. Environment List page (GET /environments, operator+/viewer) ==
+Rendered element                      | Authoritative source (route -> DTO field)                      | data attribute
+--------------------------------------+----------------------------------------------------------------+----------------------
+Row presence/order                    | GET /api/v1/environments -> environments[]                      | tr[data-env-row]
+Environment id / tenant               |   .environment.env_id / .environment.tenant                    | [data-env-id]
+State pill (创建中/就绪/保存中/释放中/ |   .environment.state (CREATING/READY/SAVING/RELEASING/         | [data-state]
+  恢复中/删除中/已释放/已删除)         |   RESUMING/DELETING/RELEASED/DELETED) — label map only         |
+Compute allocated 已分配/未分配        |   .allocation.allocated                                        | [data-allocated]
+Checkpoint pill + descriptor summary  |   .checkpoint.status (current/absent/missing/corrupt/           | [data-checkpoint-status]
+(检查点 id + revision rN)             |   wrong_environment/wrong_runtime/unavailable) +               |
+                                      |   .checkpoint.current_checkpoint.{checkpoint_id,                |
+                                      |   checkpoint_revision} (rendered only when present)             |
+Purge marker 清理待执行               |   .purge_pending === true (rendered exactly when true)         | [data-purge-pending]
+Row Resume/Delete affordances         | operator+ only (render-time omission for viewer); eligibility  | form action
+                                      | hint = admitApplicationEnvironmentOperation(view.environment,   |
+                                      |   "RESUME"/"DELETE").admitted AND checkpointStatusPermitsResume |
+                                      |   (.checkpoint.status) — presentation only, server decides      |
+Admin tenant selection box            | admin role only; forwarded as ?tenant=&audit_reason= to the    | -
+                                      | same list route (API002 audited-selection semantics, P3)        |
+Empty state 暂无环境                  | environments[] === []                                          | -
+
+== 2. Create page (GET+POST /environments/new, operator for form; viewer gets read-only + disclosure) ==
+Workspace disclosure (ALWAYS, K3)     | UI_WORKSPACE_SUMMARY = ApplicationWorkspaceSummarySchema.parse({root: WORKSPACE_ROOT,
+                                      |   excluded_metadata: [...WorkspaceExcludedMetadataSchema.options]}) — S0-derived at
+                                      |   runtime (same source as the CP gateway projection), never a page-local copy; the
+                                      |   create body carries this exact object in the `workspace` field
+Context upload (CTX1)                 | POST /api/v1/builds/context {api_version, context_b64, dockerfile_path} ->
+                                      |   ApplicationContextUploadResponse.{context_ref, context_hash, uploaded_by,
+                                      |   dockerfile_path} (CP-derived tenant-scoped ref; UI never picks keys)
+Build create                          | POST /api/v1/builds {api_version, idempotency_key (ui-build-<uuid>), build:{request_id,
+                                      |   source:{source_id (ui-src-<uuid>), tenant=principal tenant (server-derived),
+                                      |   context_ref/context_hash/dockerfile_path/uploaded_by (verbatim from the upload
+                                      |   response), source_revision: null}, target, args ("k=v"/line parsed), platform, secrets:[]}}
+Validation error region               | typed error body {error.code="invalid", error.message} rendered verbatim (esc)   | [data-error-code]
+Retained inputs                       | prior form values re-rendered from the submitted fields (escAttr)                | -
+Viewer render                         | no form at all (DOM absence, K2); disclosure + role note remain (DC-K3)           | [data-viewer-no-mutation]
+
+== 3. Build status page (GET /environments/builds/:operationId — redirect target of the create POST) ==
+Phase pill 构建/推送/已发布/失败/不确定| GET /api/v1/builds/:operationId -> operation.phase                    | [data-build-phase]
+  (BUILDING/PUSHING/PUBLISHED/FAILED/ |   BUILDING/PUSHING = nonterminal progress + auto-refresh; never success   |
+  PUBLICATION_AMBIGUOUS)              |   PUBLISHED = terminal (revision produced); FAILED/PUBLICATION_AMBIGUOUS |
+                                      |   = terminal failure truths with operation.error (sanitized, esc)        |
+Revision card (修订 id/状态/镜像)     |   .runtime_revision.{revision_id, state, repository, manifest_digest}   | [data-revision-id/-state/-digest]
+Create-environment form               | rendered only on PUBLISHED (terminal) for operator+; POST /environments |
+                                      | {api_version, idempotency_key (ui-create-<uuid>), revision_id, workspace:|
+                                      |   UI_WORKSPACE_SUMMARY, compute:{cpu,memory_gib,max_seconds}, network:{egress_class}} |
+Workspace disclosure (K3)             | S0-derived summary (section 2)                                          | [data-workspace-disclosure]
+Auto-refresh while nonterminal        | layout data-autorefresh (existing CLIENT_JS re-renders <main> from a fresh GET) |
+404 (unknown/foreign build)           | plain not-found, zero foreign facts                                     | -
+
+== 4. Detail page (GET /environments/:envId[?op=]) ==
+State pill                            | with ?op=: poll.environment_state (LAST POLLED, K1);                        | [data-state] +
+                                      |   without: view.environment.state. Attribute data-state-source records       | [data-state-source]
+                                      |   "poll"|"view" (DC-K4 pairs DOM == the response the page used)             |
+Revision / digest row                 | GET /api/v1/runtime-revisions/:revisionId -> runtime_revision.{state,      | [data-revision-state]
+                                      |   repository, manifest_digest}; not visible -> muted "修订不可见" (no      | [data-revision-digest]
+                                      |   foreign facts)                                                            |
+Owner row (占用者/节点/代)            | view.owner.{owner_id, node_id, generation} (null -> 无)                    | -
+Compute allocated + declared shape    | view.allocation.allocated + view.environment.compute.{cpu,memory_gib,max_seconds} | [data-allocated]
+Active operation                      | view.environment.active_operation_id                                        | -
+Checkpoint card + Resume eligibility  | view.checkpoint.status + .current_checkpoint descriptor; hint =            | [data-checkpoint-status]
+                                      |   checkpointStatusPermitsResume(status) (presentation only)                 |
+Purge banner 清理待执行               | view.purge_pending === true — "逻辑删除已完成…不视为彻底删除"; never a     | [data-purge-pending]
+                                      |   purge-complete claim (F4)                                                 |
+Workspace disclosure (K3)             | view.workspace.{root, excluded_metadata[11]} rendered from the DTO field    | [data-workspace-disclosure]
+                                      |   (never a page-local copy)                                                 |
+Mutation controls (K2)                | operator+ only, render-time omission for viewer; per-control eligibility =  | [data-mutation-controls]
+                                      |   admitApplicationEnvironmentOperation(view.environment, kind).admitted     |
+                                      |   (+ checkpoint hint for Resume); disabled = hint only, server decides      |
+Labels 保存（Save）/ 保存并释放       | fixed product vocabulary (W2-R1 line 206); no Lease/provider/incarnation    | -
+（Save-then-Release）/ 恢复（Resume） | words in rendered content                                                   |
+/ 删除（Delete）                      |                                                                             |
+
+== 5. Operation progress section (GET /environments/:envId?op=:opId — the poll-to-terminal channel, K1) ==
+Op identity/kind label                | GET /api/v1/environments/:envId/operations/:opId -> operation.{op_id, kind} | [data-op-id]
+Outcome state pill 已受理/执行中/     |   .outcome.state (accepted/running/succeeded/failed/ambiguous)              | [data-outcome-state]
+  已成功/已失败/结果不确定            |                                                                             |
+Terminal flag                         |   .outcome.terminal (true only for succeeded/failed; the ONLY success       | [data-terminal]
+                                      |   authority — acceptance renders carry data-terminal="false" + progress      |
+                                      |   marker and never any success marker, DC-K1)                               |
+Post-op environment state pill        |   .environment_state (rendered verbatim; ambiguous window keeps RELEASING,  | [data-environment-state]
+                                      |   F2; failed release keeps READY, F1; failed resume keeps RELEASED, F3)      |
+Ambiguous marker 结果不确定          |   .outcome.state === "ambiguous" (nonterminal, uncertain wording — never   | [data-ambiguous-marker]
+                                      |   success or hard failure)                                                  |
+Failure text                          |   .outcome.error.{code,message} (S0-sanitized, esc at the HTML boundary)    | [data-error-code]
+Auto-refresh                          | active exactly while outcome.terminal === false (CLIENT_JS re-render; no    | html[data-autorefresh]
+                                      |   timer/POST-status/error-absence inference — MN-no-client-inference)       |
+
+== 6. Mutation controllers (POST /environments/:envId/{save,release,resume,delete}; POST /environments) ==
+Acceptance                            | 200 response -> 302 redirect to /environments/:envId?op=<operation.op_id>;  |
+                                      |   the detail page then renders from a FRESH poll (never the POST body as    |
+                                      |   success; the redirect target carries no lifecycle claim, K1/DC-K1)        |
+Typed error region                    | non-200 -> re-render Detail from a FRESH GET (state pill unchanged = last   | [data-error-code] +
+                                      |   polled) + typed error {code,message} verbatim; conflict (409) renders a   | [data-error-class]
+                                      |   distinct class (N3)                                                       |
+Lifecycle bodies                      | {api_version, action (route-matched), env_id, idempotency_key ui-<action>-  |
+                                      |   <uuid>, expected_generation, expected_state_version} (form hidden fields  |
+                                      |   rendered from the last view; stale fences surface the server's typed      |
+                                      |   conflict truthfully)                                                      |
+
+== 7. Cross-cutting ==
+Escape discipline                     | every API-derived interpolation passes esc/escAttr at the HTML boundary    |
+                                      | (REVIEW_CHECKLIST F tripwire; S0 already sanitizes message content)         |
+CSRF                                  | per-session _csrf embedded via the existing csrfField hidden input only     |
+                                      | (never a URL, never logged)                                                 |
+Fail-closed 503 (unconfigured secret) | typed error code="unavailable" message="... not configured ..." rendered   |
+                                      | verbatim with zero fabricated data (UX001-ASSERTION-CHANNEL-UNCONFIGURED)   |
+Foreign/guessed envId                 | 404 not_visible -> plain 未找到 page; the guessed id, tenant and any state  |
+                                      | are never echoed (MN-purge-and-notvisible-truth)                            |
+Transient evidence                    | the checkpoint artifact signed URL route is NEVER called by the UI (no      |
+                                      | durable embedding of transient URLs anywhere)                               |
+
+== 8. Recorded findings routed to the API002 owner (never patched UI-side; contract §5 stop conditions) ==
+1. Save-during-active-operation through POST /api/v1/environments/:id/save returns typed 503 unavailable
+   ("application request could not be completed") instead of the frozen 409 "operation ... is already active"
+   (environment.ts:597-598): CheckpointSaveService.claim does not map the store-level
+   EnvironmentStoreError(conflict) into the gateway error vocabulary (service claim lacks the
+   try/mapStoreError wrapper other claims have). The UI renders the typed error it actually receives
+   truthfully; UX001-N3 proves the frozen 409 conflict rendering through the delete-during-active mutation
+   (same admitEnvironmentOperation admission, environments.ts admissionError path, which IS mapped).
+2. A release that ends with an AMBIGUOUS allocation (live owner row + non-live allocation row) cannot be
+   projected by ApplicationEnvironmentView (superRefine "allocation fact must match the live owner" fails:
+   owner live, allocated=false) — detail/list return typed 503 unavailable for that window. The UI renders
+   the typed unavailable error truthfully (same class as the fail-closed 503, proven in DC-K3). The RELEASING
+   in-progress window itself (claim admitted, ownership closure pending) renders normally and is proven in
+   UX001-F2.
+Both findings are API002/RES001-owner surface; the UI added no workaround and no fabricated data.

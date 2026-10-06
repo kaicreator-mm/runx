@@ -16,6 +16,11 @@ import { CpClient, CpError } from "./cp-client.ts";
 import { APPLICATION_ASSERTION_KEY_ID, createApplicationAssertionTransport, registerApplicationApiRoutes } from "./application-api.ts";
 import type { ApplicationApiRouteRegistrar } from "./application-api.ts";
 import { layout, table, pill, card, flash, esc, escAttr, fmtTime, pager, paginate, refreshButton } from "./pages.ts";
+// UX001 Environment Management UI (S4 second holder, #129): shared registration
+// seam — later UI packs register through packages/admin/src/ui/ with one
+// createUiRouter().use(...) call, never a second inline region here.
+import { createUiRouter } from "./ui/menu.ts";
+import { environmentUiModule } from "./ui/environment-pages.ts";
 
 /**
  * 把底层原始报错翻译成人话：按已知模式（前缀/包含匹配，大小写不敏感）给出
@@ -2541,6 +2546,47 @@ export function createAdminServer(
       requireOperator: requireRole("operator"),
     },
   );
+
+  // ---- UX001 Environment Management UI (S4 SECOND holder, #129) -----------
+  // Additive registration only, through the shared ui/ seam: the legacy routes
+  // and the API002 block above are untouched. UX002 (S4 third holder) later
+  // registers with exactly one additional createUiRouter().use(...) call here.
+  // Nav: the registered modules' entries append through the EXISTING extraNav
+  // plumbing (same mechanism as 审计/自检) so every page — legacy and UI —
+  // renders the identical nav; the shared pages.ts NAV_GROUPS stay untouched.
+  // Data path (binding Q1-A): every UI read/mutation goes through the real
+  // API002 route stack via app.inject with the page request's session cookie
+  // (and Authorization) forwarded; forwarded mutations carry the page request's
+  // _csrf. UI code never imports domain services or the CP client.
+  const uiParseJson = (raw: string | Buffer | null): unknown => {
+    if (raw == null) return undefined;
+    try {
+      return JSON.parse(typeof raw === "string" ? raw : raw.toString("utf8"));
+    } catch {
+      return undefined;
+    }
+  };
+  const uiRouter = createUiRouter();
+  uiRouter.use(environmentUiModule());
+  uiRouter.registerAll({
+    app,
+    page,
+    requireRole,
+    csrfField,
+    api: (auth, pageRequest) => (method, url, body) => {
+      const headers: Record<string, string> = { "content-type": "application/json" };
+      const cookieHeader = pageRequest.headers.cookie;
+      if (typeof cookieHeader === "string" && cookieHeader !== "") headers.cookie = cookieHeader;
+      const authorizationHeader = pageRequest.headers.authorization;
+      if (typeof authorizationHeader === "string" && authorizationHeader !== "") headers.authorization = authorizationHeader;
+      const payload =
+        method === "POST" ? JSON.stringify({ ...(body ?? {}), _csrf: auth.via === "session" ? auth.csrf : "" }) : undefined;
+      return app
+        .inject({ method, url, payload, headers })
+        .then((res) => ({ status: res.statusCode, body: uiParseJson(res.body) }));
+    },
+  });
+  for (const link of uiRouter.navLinks()) extraNav.push(link);
 
   return { app, store, config };
 }
