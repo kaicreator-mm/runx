@@ -1,0 +1,6 @@
+== gate 2: pnpm --filter @ecf/admin typecheck ==
+
+> @ecf/admin@0.1.0 typecheck C:\xDev\kAiCreator\runx\ux002-builder\packages\admin
+> tsc --noEmit -p tsconfig.json
+
+EXIT=0

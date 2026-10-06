@@ -1,0 +1,48 @@
+tested_sha (C): 448ad5f6098d444a541e8b28cde1acd4794e7d20
+tree (C): 7552269836063d07f6b14461057b315baf322509
+base: fcd7eb4f9de1246a32b9719be60f94ce9f87e6a0 + bound pack commit cf60509ca86d5124915c60017349185852d8c15b (branch start; UX001@fcd7eb4f merged via PR #216)
+operator: zcode-kimi-bld-ux002 (zcode CLI, dispatch v0.4-UX002-B1, issue #130, pack v0.4-UX002-fcd7eb4f-E1, adjudication #110 comment 6008023363)
+branch: task/v0.4-UX002-execution-history
+run: run-20261006-b1
+result: five Windows gates PASS on C; all TEST_MATRIX oracles green (P1, N1, N2, N3, N4, N4b, F1, DC-K1-no-optimistic-success, DC-K1b-authoritative-status-equality, DC-K3-viewer-dom-absence, DC-stale-current-binding, MN-no-domain-import, MN-no-client-inference, MN-escape-everywhere, MN-transient-response-only, MN-legacy-regression + FAILURE_MATRIX rows UX002-CAS-STALE-STATE, UX002-EXECUTION-FAILED-RESULT, UX002-LOG-STORAGE-UNCONFIGURED, UX002-LOG-CONTENT-UNREADABLE, UX002-ASSERTION-CHANNEL-UNCONFIGURED); Q6 inherited headless-chromium browser pass over P1 + N4 green with 4 screenshots (06-browser-p1-n4.txt).
+
+== Anchor re-verification at fcd7eb4f (all PASS before any edit) ==
+- UX001 as-built seam: packages/admin/src/ui/menu.ts exports createUiRouter/UiModule/UiPageContext/uiTypedError; server.ts:2569 builds uiRouter, use(environmentUiModule()), registerAll, navLinks -> extraNav. UX002 adds exactly ONE use(executionUiModule()) call + its import (binding Q5).
+- pages.ts esc/escAttr :7-18 still the shared escape path (consumed by every UX002 interpolation).
+- API002 admin routes verified: execute POST :572, executions :578, execution detail :580, logs :582, op poll :608, checkpoint artifact :612, revisions :630/:632 (application-api.ts, read-only, untouched).
+- Contracts DTOs verified: ApplicationExecuteRequestSchema :805, ApplicationAcceptedOperationSchema :817 (structurally never terminal), History :860, LogEntry/Response :871/:879 (no truncation field — Q2), Result :905, Poll :1035, admitApplicationEnvironmentOperation :1125; EnvironmentExecution :240-256 (status enum has NO "rejected" — Q3), admitEnvironmentOperation EXECUTE branch, WORKSPACE_ROOT "/workspace" (checkpoint.ts:22).
+- playwright devDependency present in packages/admin/package.json (^1.63.0; UX001 Q3 grant; UX002 adds NOTHING — pnpm-lock.yaml unchanged).
+- application-api.test.ts execution-drive precedent (:550-603 fixture recipe) present and green unmodified; test file names ui-execution*.test.ts do not collide with UX001's.
+
+== Windows gates host (01..05; exit in matching .exit files; exact commands and full output in each .txt) ==
+host: MINGW64_NT-10.0-26200 (Windows 10.0.26200)
+node: v24.21.0
+pnpm: 10.15.1
+git: git version 2.55.0.windows.5
+gate1 pnpm install --frozen-lockfile EXIT=0
+gate2 pnpm --filter @ecf/admin typecheck EXIT=0
+gate3 pnpm exec vitest run --project @ecf/admin EXIT=0 (8 files: 6 passed | 2 skipped [both browser files, gated]; 130 tests: 126 passed | 4 skipped; includes the new ui-execution suite, 19 oracle tests, plus legacy admin.test.ts, application-api.test.ts, application-api-context-upload.test.ts, application-api-subject-binding.test.ts, ui-environments.test.ts unmodified-green)
+gate4 pnpm typecheck EXIT=0
+gate5 pnpm test EXIT=0 (126 files: 120 passed | 6 skipped; 1814 tests: 1728 passed | 85 skipped; legacy suites unmodified-green)
+gate-5 note: the known autocrlf EOL rewrite of packages/network/test/__snapshots__/gateway-config.test.ts.snap occurred during the run and was restored immediately after (git status clean for packages/; never committed).
+
+== Toolchain identity (binding Q6 = inherited UX001 Q3 adjudication) ==
+inner loop: vitest 5.0.1 + fastify app.inject over the real admin+CP route stack (loopback CP application gateway + real assertion secret), structural DOM assertions on data-* attributes, one test file per surface (test/ui-execution.test.ts, 19 oracle tests)
+browser: playwright 1.63.0 (devDependency of @ecf/admin, inherited from the UX001 Q3 grant — UX002 adds zero dependencies, pnpm-lock.yaml unchanged) driving headless chromium
+browser binaries: user-level playwright cache C:\Users\15549\AppData\Local\ms-playwright (chromium-1243 + chromium_headless_shell-1243 for playwright 1.63.0 present before the run; no download needed; NEVER the workspace/repo — no ms-playwright directory exists under the worktree)
+browser gate: the browser file is skipped in the default suite (describe.skipIf(!UX002_BROWSER_RUN)); the recorded evidence run (06) sets UX002_BROWSER_RUN=1 + UX002_SHOT_DIR=<evidence>/screenshots
+browser outcome: UX002-P1 (form -> acceptance nonterminal -> agent-driven terminal -> output/history diagnostics) and UX002-N4 (HTML/ANSI/control payloads inert; zero dialogs; zero console errors from the render; zero injected script/img/svg elements; neutralized ANSI visible) both PASS with 4 screenshots. The browser pass caught and fixed one real defect pre-commit: the execute form initially omitted the _csrf hidden field (invisible to the inject suite, whose helper adds _csrf itself) — fixed in C.
+node/pnpm: v24.21.0 / 10.15.1
+
+== Diff scope on C (vs base cf60509; git diff --numstat) ==
+ packages/admin/src/index.ts +2/-0 (additive export)
+ packages/admin/src/server.ts +8/-0 (the ONE uiRouter.use(executionUiModule()) call + import + comments; zero deletions; API002 block and UX001 module untouched)
+ packages/admin/src/ui/execution-pages.ts +737/-0 (new; the UX002-owned module)
+ packages/admin/test/fixtures/ux002/corpora.ts +50/-0 (new; public-safe inertness/budget corpora)
+ packages/admin/test/ui-execution.test.ts +1343/-0 (new; 19 oracle tests)
+ packages/admin/test/ui-browser-execution.test.ts +526/-0 (new; Q6 browser pass)
+Zero edits to: UX001-owned ui files, pages.ts, application-api.ts, contracts, control-plane, node-agent, CLI, root manifests/lockfile (S5), legacy suites (admin.test.ts / application-api.test.ts byte-identical).
+
+== Routed observations (recorded, not worked around) ==
+- Q2 (owner observation): ApplicationExecutionLogResponse carries NO server-side truncation field and the CP gateway decodes the FULL stdout/stderr objects (application-gateway.ts handleExecutionLogs) — transfer-size bounding is API002/API001 owner work; UX002 owns the presentation bound only (declared budget + visible marker).
+- Q3 (owner observation): the rejected-result journal (environment-agent-registry recordEvidence("rejected-result", ...), in-memory ring limit 100) is exposed by NO API002 route; UX002 renders the generation-scoped owner/generation/incarnation labels from the exposed record fields and fabricates no "rejected" state.
