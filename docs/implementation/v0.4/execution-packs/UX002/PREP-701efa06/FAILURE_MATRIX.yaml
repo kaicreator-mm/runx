@@ -1,0 +1,110 @@
+# UX002 failure matrix — PREPARATION DRAFT (NOT BOUND).
+# Whole-boundary semantics per row: the UI NEVER fabricates execution truth; every failure surfaces the
+# authoritative typed outcome; a UI-level failure never widens authorization or touches domain state.
+# Anchors read at analysis_base 701efa06; [P] = UX001 pending merge (re-anchor at bind).
+schema: ai-dev/failure-matrix-v4
+task_id: UX002
+analysis_base: 701efa06d81124924005af9ff71b1672d4f7f204
+executable_base: PENDING (UX001@PENDING_MERGE; rebind at Controller bind time)
+
+invariants:
+  ui_truth:
+    displayed_status_source: every execution status rendered from the LAST POLLED API002 response (execute acceptance / executions detail / op poll); no client-side terminal inference (UX002-K1)
+    post_never_success: a POST acceptance render shows only nonterminal acceptance; terminal only via outcome.terminal (contracts application-api.ts:817-858)
+    ambiguous_truth: ambiguous renders as ambiguous/uncertain, never as success or hard failure, never resolved client-side (contracts :605-615, :900-902; environment.ts:237)
+    stale_current_binding: current output binds only to the execution matching the current owner/generation; older rows render in history with their own diagnostics (per Q3-A)
+  output_discipline:
+    escaped_always: every API-derived text passes esc/escAttr (pages.ts:7-18) at every interpolation — no HTML/script/attribute injection from stdout/stderr/error text (UX002-K2)
+    bounded_with_marker: rendered output capped by the declared presentation budget with a visible truncation marker whenever hit; no completeness claim beyond the bound (UX002-K2; Q2-A)
+  authorization_presentation:
+    viewer_dom_absence: execute control absent from DOM for viewer (omission, not hiding); server (API002-K3) always decides (UX002-K3)
+    no_ui_authz: the UI adds no authorization decision of its own; direct attempts surface the typed server denial
+    tenant_scoped_reads: history/logs resolve through tenant-visible environment rows only; foreign envId renders plain not-found with zero foreign facts
+  api_consumption_only:
+    single_data_path: execution data flows only through API002 routes; direct domain/CpClient imports forbidden (boundary)
+    missing_surface_routing: a missing API capability (server-side truncation signal, rejected-result journal exposure) is ROUTED to the API002/API001 owner (Q2/Q3), never faked client-side
+  shared_seams:
+    s4_additive: exactly ONE registration call through the UX001 seam [P]; API002 block (server.ts:2520-2543) untouched; no NAV_GROUPS direct edit
+    s5_none: no root manifest/lockfile/CLI composition edits; no new dependency (toolchain inherited from UX001 Q3 grant, Q6)
+    no_ux001_edits: UX001-owned files untouched absent a recorded routing agreement (W2-R1 §UX002 Forbidden scope)
+    legacy_frozen: legacy pages/routes/suites byte-for-byte behavior (admin.test.ts, application-api.test.ts green unmodified)
+
+failures:
+  - id: UX002-ASSERTION-CHANNEL-UNCONFIGURED
+    trigger: API002 routes fail closed with typed 503 unavailable (assertion channel secret unset — e.g. an admin launched without ECF_APPLICATION_ASSERTION_SECRET; CLI plumbing exists since WIR001, packages/cli/src/commands/admin.ts:163-164; fail-closed bodies application-api.ts:177-180,218-234)
+    oracle: truthful-error class + FAILURE invariant ui_truth
+    expected: execution/history pages render the typed unavailable error truthfully with zero fabricated data; legacy pages unaffected; no UI-side retry storm beyond the existing auto-refresh cadence
+  - id: UX002-SECOND-EXECUTION-CONFLICT
+    trigger: >-
+      execute POST while an execution is non-idle or an operation is active — typed 409 conflict
+      ("a command is already active (P0: one command at a time)" / "operation ... is already active",
+      environment.ts:597-598,610-614; ERROR_STATUS application-api.ts:283)
+    oracle: UX002-N1
+    expected: conflict-class rendering distinct from operation_failure; running execution display unchanged; no client-side queueing or substitution of the rejected command
+  - id: UX002-EXECUTE-AMBIGUOUS-PREDECESSOR
+    trigger: execute POST while the previous execution is AMBIGUOUS — typed ambiguous denial "previous command outcome is unresolved; quiescence is not proven (never replay authority)" (environment.ts:610-613)
+    oracle: UX002-F1 (eligibility presentation) + UX002-N1 (conflict family)
+    expected: ambiguous-admission denial surfaced with uncertain wording; no replay button that would claim replay authority; server decides
+  - id: UX002-CAS-STALE-STATE
+    trigger: execute POST with a stale expected_state_version/generation (concurrent mutation moved the Environment) — typed conflict "expectedStateVersion is stale" (environments.ts:458)
+    oracle: binding Q1(iv)
+    expected: re-read-and-retry affordance (fresh detail fetch re-fills the CAS fields); NEVER a silent auto-resubmit loop; state display refreshes from the re-read
+  - id: UX002-EXECUTION-AMBIGUOUS-RESULT
+    trigger: execution outcome AMBIGUOUS (result route outcome.state ambiguous, terminal false; execution.status AMBIGUOUS)
+    oracle: UX002-F1
+    expected: explicit ambiguous/uncertain rendering; no success/failure/exit claim; history row shows AMBIGUOUS; poll may continue at page cadence but never resolves it
+  - id: UX002-EXECUTION-FAILED-RESULT
+    trigger: terminal failed with exitCode !== 0 — outcome.state failed, safe error with reason (gateway executionOutcome :971-980)
+    oracle: UX002-P1 terminal branch + K1
+    expected: failure + exitCode rendered from outcome.error.message/execution.result; output still viewable (stdout/stderr of the failed run); no stale success markers from earlier renders
+  - id: UX002-LOG-STORAGE-UNCONFIGURED
+    trigger: logs GET while execution log storage is not configured — typed 503 unavailable "execution log storage is not configured" (gateway :1013-1015)
+    oracle: truthful-error class
+    expected: typed unavailable rendering on the output region; execution status/exit still rendered from the result route; no fabricated output
+  - id: UX002-LOG-CONTENT-UNREADABLE
+    trigger: storage.getBytes fails for a stdout/stderr ref — typed 503 unavailable "execution log content is not readable" (gateway :1022-1027)
+    oracle: truthful-error class
+    expected: same as LOG-STORAGE-UNCONFIGURED; the other stream (if readable) may still render; no partial-fabrication
+  - id: UX002-FOREIGN-ENV-404
+    trigger: executions list/detail/logs for a guessed or foreign-tenant envId — 404 not_visible (requireVisibleEnvironment gateway :781-785, :989-1012)
+    oracle: UX002-N3
+    expected: plain not-found rendering; zero foreign facts (ids, output, owner/generation, tenant, state) in the DOM
+  - id: UX002-VIEWER-DIRECT-EXECUTE
+    trigger: viewer session POSTs .../execute directly (valid CSRF) — server denies 403 forbidden (requireOperator rank gate; precedent application-api.test.ts:852)
+    oracle: UX002-N2
+    expected: typed denial surfaced; zero domain effects; viewer reads render normally
+  - id: UX002-CSRF-MISSING
+    trigger: session mutation submitted without/with stale _csrf — requireRole 403 "bad csrf token" (server.ts:507-513)
+    oracle: UX002-MN-legacy-regression (auth discipline unchanged)
+    expected: auth-failure rendering with re-auth guidance; no silent retry loops
+  - id: UX002-OUTPUT-INJECTION-ATTEMPT
+    trigger: stdout/stderr/error text containing HTML/script/ANSI/control-character payloads
+    oracle: UX002-N4 + MN-escape-everywhere
+    expected: all payloads render inert (escaped text only); no script/attribute execution; streams/labels remain correct; this row is also the security tripwire that makes REVIEW a GATE if any escape hole is found
+  - id: UX002-OUTPUT-EXCEEDS-BUDGET
+    trigger: output larger than the declared presentation budget (S0 has no truncation signal — full transfer happens server-side, gateway :1017-1032)
+    oracle: UX002-N4b + binding Q2
+    expected: visible truncation marker naming the budget; no completeness claim; UI-side bounding NEVER patches or proxies the API route (server-side bounding is a routed API002/API001 observation, not UX002 work)
+  - id: UX002-MISSING-API-SURFACE
+    trigger: a required display needs an API002 capability that does not exist at base — the rejected-result journal (in-memory listEvidence ring, environment-agent-registry.ts:185-222, NOT route-exposed) or a server-side truncation field
+    oracle: routing rule (W2-R1 §UX002 Failure handling) + bindings Q2/Q3
+    expected: STOP-and-route to the API002/API001 owner as a recorded open question; NEVER a client-side workaround, direct storage access, or a fabricated "rejected" state
+  - id: UX002-BROWSER-TOOLCHAIN-UNAVAILABLE
+    trigger: the inherited UX001-granted playwright browser binary cannot install/run in the execution environment
+    oracle: binding Q6 (inherited UX001 Q3 rule)
+    expected: BLOCKED-with-evidence for the browser case ONLY; the fastify-inject DOM-assertion inner loop still covers every oracle row; never silently skip rows
+  - id: UX002-UX001-DRIFT
+    trigger: UX001 lands a differently-shaped seam than its pack sketch (F2 freedom), or a later pack edits pages.ts/server.ts seams before UX002 binds
+    oracle: MANIFEST drift_risks + branch_start_rule
+    expected: bind re-anchors on the ACTUALLY-exported registration symbol; symbol-level mismatch or missing seam => STOP TASK_PACK_DEFECT (or a recorded routing agreement), never a fuzzy re-anchor or a direct NAV_GROUPS edit
+  - id: UX002-S4-SEAM-REGRESSION
+    trigger: the UX002 registration breaks a legacy or UX001 page (nav duplication, active-key collision, route shadowing)
+    oracle: UX002-MN-legacy-regression
+    expected: legacy suites + UX001 suites green; exactly one UX002 nav entry via the menu registry; route-namespace collision re-grep at bind (executions surface nests under the Environment namespace)
+
+failure_routing: >-
+  W1-R1 common rules apply verbatim. UI-discovered API/DTO defects (missing truncation field,
+  unexposed rejected-result journal, untruthful execution projection) route to the API002/API001 owner;
+  seam/registration gaps route to the UX001 owner; composition/config gaps route to WIR001; anything
+  needing a new dependency routes to the Controller via binding Q6. A semantic defect is never fixed
+  silently in another owner's module.
