@@ -1,0 +1,376 @@
+# INT001 JIT Execution Pack — PREPARATION DRAFT.
+# =====================================================================
+# DRAFT / NOT BOUND / NOT EXECUTABLE / ADVISORY ONLY.
+# Prepared by analysis dispatch zcode-kimi-analyst-int001 from
+# version/v0.4.0@970cf1e411b7f788c0a308791c70a1b4d4a59c68
+# (tree 619f04a4b049fa87d82d9f679612e71dffaa428b) on prep branch
+# prep/v0.4-INT001. readiness=DRAFT_NOT_BOUND and manifest_sha=PENDING
+# make this pack non-executable. A Builder MUST STOP until the Controller
+# performs the JIT bind: adjudicates Q1..Q8 on #131 (copy #110), fills
+# base_sha/base_tree/branch/manifest_sha from the live integration SHA,
+# re-verifies every IMPLEMENTATION_MAP.md anchor, and — the CJ execution
+# prerequisite (Q1) — confirms or authorizes the OBS-1/G1..G5 gated-worker
+# execution path so the frozen CJ steps are reachable through production
+# paths on the bound candidate. INT001 is a HARNESS concern: a product
+# defect found while journeying is FAIL and routes to the owning concern as
+# separately authorized Builder work, never a harness-side repair.
+# =====================================================================
+schema: ai-dev/execution-pack-v4
+pack_id: v0.4-INT001-PREP
+task_id: INT001
+repository: kaicreator-mm/runx
+version: v0.4.0
+parent_issue: '#131'
+readiness: DRAFT_NOT_BOUND
+pack_state_at_generation: PACK_DRAFT # first INT001 pack; no prior INT001 bind exists
+analysis_base:
+  sha: 970cf1e411b7f788c0a308791c70a1b4d4a59c68 # Merge UX002 (#218) — every Wave 0–2 concern merged
+  tree: 619f04a4b049fa87d82d9f679612e71dffaa428b
+  note: >-
+    Live integration HEAD when this draft was prepared (= the UX002 merge itself, so UX002's
+    completion identity and the analysis base coincide). The Controller re-reads the
+    then-current exact version/v0.4.0 SHA/tree at bind and re-verifies every anchor; drift
+    beyond material_paths => rebind.
+base_sha: PENDING_CONTROLLER_BIND # the exact candidate the CJ runs on; INT001-K1 binds all evidence to it
+base_tree: PENDING_CONTROLLER_BIND
+manifest_sha: PENDING # git blob of the bound MANIFEST, filled at bind per project convention
+integration_target: version/v0.4.0
+branch: PENDING_CONTROLLER_BIND # expected task/v0.4-INT001-critical-journey (W3-R1 branch slug `critical-journey`), cut by the Controller at bind
+branch_start_rule: >-
+  Controller cuts the task branch at the live integration SHA only after Q1..Q8 are adjudicated
+  on #131 (copy #110) and every IMPLEMENTATION_MAP.md anchor is re-verified against the live
+  tree (including any post-970cf1e4 owner/S5 follow-up merges that land the Q1 gated-worker
+  path). Symbol-level mismatch or missing seam => STOP TASK_PACK_DEFECT; never a fuzzy
+  re-anchor.
+
+task_pack_ref: 970cf1e411b7f788c0a308791c70a1b4d4a59c68:docs/implementation/v0.4/task-packs/WAVE3-R1.md#int001--critical-journey
+frozen_authority:
+  task_pack_blob: 2154a5dcc161fb6e8967c8d1cd53c41975b893d4 # verified at analysis base (git hash-object WAVE3-R1.md)
+  wave3_common_rules: 'W3-R1 lines 17-25 (validation roles never repair product source; real-tuple obligations — real Linux/amd64 worker, configured BuildKit + private registry, checkpoint storage backing, compute fixed pool and/or provider where claimed, Web UI toolchain; candidate discipline; INT001 RISK=high REVIEW=required FREEDOM=F1 EXECUTOR=lower-cost LOCAL_BUILDER eligible for harness/fixtures)'
+  frozen_prd: 'docs/PRD-v0.4-DRAFT.md at commit 935a57334ec3781323537b7ad16432fb50d64a5a, blob 9daa112560c7d93c8c8610a3823ce3bfa001c92c (§5 CJ; §6 all 19 journeys as assigned; §7 reuse; §12 items 1-4 and 6)'
+  frozen_l2: 'docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md at commit b099c8515af0b41c0dd4efc9d0efdf487865a017, blob d1d55d5aa5b06a1ff6226fa962ceab182af5d0b2 (§12 validation architecture + tuple separation, line 272 integration concern owns assembled source→build→Job+Environment→work A/C1→work B/Release C2→replacement/restore C2→continue through UI and corroborating API on one exact candidate; §13 non-goals)'
+  frozen_dag: '#108 DAG-v0.4-R1; W3-R1 INT001 row: UX001 + UX002 + WIR001 -> INT001 -> VAL001; checkpoint docs/TASK-DAG-v0.4.md blob 31b2b97f969f8071b6b075804e63ba413f1800c1; "Validation mapping / gate authority" integration-owner column (lines 171-186)'
+  wir001_retry_guidance: "'BINDING for this pack — #110 comment 6006895116 (PR #211 MERGE_AUTHORIZATION): revision fixture MUST include `requirements`; the agent tuple MUST set `ECF_GATE_DNS_PROBE_*` for legacy-gate jobs; drivers must print `result.message` not only `last_error`; agent logs must be captured post-submit. Root-cause chain: WIR001 review 6006863774 (P3 classification (a) composition-harness gap; P2-1 fixes at p3-cp.mjs:29-45, run-p3.sh:28-31/33-34/39, p3-drive.mjs:31; docker label filter `ecf.net001.managed`)'"
+  wir001_l3: 'docs/implementation/v0.4/l3/WIR001_composition-convergence.md blob ada0d5fd87a876de379b933cafce172aa27bbbda (§G follow-up inventory G1..G6 — the Q1 prerequisite map)'
+  upstream_bound_packs:
+  - docs/implementation/v0.4/execution-packs/WIR001/eab6c294/ (BOUND; merged @0a308b3e)
+  - docs/implementation/v0.4/execution-packs/UX001/701efa06/ (BOUND; merged @fcd7eb4f)
+  - docs/implementation/v0.4/execution-packs/UX002/fcd7eb4f/ (BOUND; merged @970cf1e)
+  pinned_standard_revision: 88aa35a6ac6ceec859c7c1d9114828873842c0c5 # ADS v4.0.0 EXECUTION_PACK_STANDARD; runx DISPATCH-PROTOCOL-v0.4 §3b/§3c/§3d
+  example_bound_packs:
+  - docs/implementation/v0.4/execution-packs/WIR001/eab6c294/
+  - docs/implementation/v0.4/execution-packs/UX002/fcd7eb4f/
+  prior_advisory_draft: >-
+    docs/implementation/v0.4/INT001-CJ-PLAN-DRAFT.md (commit 7fb3cbb on this prep branch;
+    chatgpt-web:runx-analyst, planning base 3a1250e, pre-WIR001) — earlier advisory CJ plan
+    draft: tuple identity table, FAIL-vs-BLOCKED discipline, trusted fixture project. Superseded
+    on facts by this pack (the G1..G5 routed seams and the #110 retry guidance postdate it);
+    the Controller reconciles its fixture-project proposal into the CJ plan doc at bind.
+
+dependency_completion:
+- WIR001@0a308b3eafcb61a65976342500a5e4447aecdb2b # Merge WIR001 (#211, #128)
+- UX001@fcd7eb4f9de1246a32b9719be60f94ce9f87e6a0 # Merge UX001 (#216, #129)
+- UX002@970cf1e411b7f788c0a308791c70a1b4d4a59c68 # Merge UX002 (#218, #130) = this analysis base HEAD
+- API002@eab6c294e638961d24fffb3c2bece0e468ab0838 # PR #209 merge (application-api adapter; named by this pack)
+- API002-CTX1@701efa06d81124924005af9ff71b1672d4f7f204 # PR #213 context-upload follow-up (named by this pack; UX001 depends on its /api/v1/builds/context surface)
+- API002-SUBJ1@fd62e06c06ee70b3a849d0e7eb384117971dab17 # PR #215 subject-binding follow-up (named by this pack; HMAC covers principal subject)
+- RES002@35cbb9970627f1bd2edda450aa9bd823b5241144 # transitive
+- RES001@0fd7230a9c3abccb044cd53cbe780adf4ad264a9 # transitive
+- CHK002@690b0ff70a84c2ec7667ca4fffec9652292d3c1f # transitive
+- CHK003@31cdf272737c604a31ca62eb5549483b4a41cae2 # transitive
+- ENV003@b95c830e29323ba694485b10533413d23b142483 # transitive
+- ENV002@4a8ae6f0c9bbc4617b9d9baee72a8e4b09945ab2 # transitive
+- NET001@2ac9aa9ad593df35fea8a735ccd5fc8acf1547c9 # transitive
+- ALLOC001@9696f8353dc21ee6a93fa17ffcb9838e78893358 # transitive
+- RT003@23b62f2db216286a2d49c68a1c6ab8e5da50d4ee # transitive
+- RT002@2189c48459ec954fcc11a1aea701fa0d8b20445d # transitive
+- RT001@72c404c2964a9c2ca486caaf80948fe81a51cfa4 # transitive
+- CHK001@855850e13cabdb495f1c6a4413bc6c6698ceb2d0 # transitive
+- API001@PENDING_CONTRACT_FREEZE_ID # S0 contract wave; its blob identity rides the W1-R1 chain (verify at bind from the W1-R1 pack list if the Controller requires the row)
+
+agent_freedom: F1_BOUNDED_IMPLEMENTATION # harness engineering freedom ONLY; zero freedom over expected outcomes (W3-R1 line 25)
+risk: high
+review: required_fresh_independent_exact_sha # harness PR review (W3-R1 line 29)
+l3_required: false # W3-R1 line 25: L3 replaced by a CJ plan document
+cj_plan_doc: docs/implementation/v0.4/cj/INT001-critical-journey-plan.md # proposed path (Q5); content = the L3-equivalent: journey/oracle inventory, per-step UI+API+fact bindings, tuple identities, non-claims
+executor: lower-cost LOCAL_BUILDER eligible for harness/fixtures after JIT bind; execution needs the full real tuple (W3-R1 line 29); Strong-capable independent review
+pinned_standard_revision: 88aa35a6ac6ceec859c7c1d9114828873842c0c5
+generated_by: zcode-kimi-analyst-int001 (advisory draft for the runx v0.4 Controller)
+generated_at: '2026-10-06'
+retention: durable
+package_excluded: true
+
+allowed_write_set:
+- verify/v0.4-int001/** # harness + per-run evidence (Q5 default: verify/v0.4-int001/harness/** + verify/v0.4-int001/<run-id>/**)
+- docs/implementation/v0.4/cj/INT001-critical-journey-plan.md # CJ plan document (replaces L3; W3-R1 allowed write set "CJ plan doc under docs/implementation/v0.4/")
+- docs/implementation/v0.4/execution-packs/INT001/** # this pack (bind-time updates only by the Controller)
+
+read_only_imports:
+- packages/** # the ENTIRE product source tree: INT001-K4 harness contains no product-source change; a single product edit makes the run invalid
+
+material_paths:
+- packages/cli/src/compose.ts
+- packages/cli/src/config.ts
+- packages/control-plane/src/composition.ts
+- packages/control-plane/src/application-gateway.ts
+- packages/control-plane/src/environment-agent-registry.ts
+- packages/control-plane/src/checkpoint-save.ts
+- packages/control-plane/src/release-orchestration.ts
+- packages/control-plane/src/resume-orchestration.ts
+- packages/control-plane/src/runtime-revisions.ts
+- packages/control-plane/src/store/migrations.ts
+- packages/node-agent/src/main.ts
+- packages/node-agent/src/environment-runner.ts
+- packages/node-agent/src/oci-gated-runtime.ts
+- packages/admin/src/application-api.ts
+- packages/admin/src/server.ts
+- packages/admin/src/ui/environment-pages.ts
+- packages/admin/src/ui/execution-pages.ts
+- packages/contracts/src/runtime-revision.ts
+- packages/network/src/gate-runtime.ts
+- docs/PRD-v0.4-DRAFT.md
+- docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md
+- docs/TASK-DAG-v0.4.md
+- docs/implementation/v0.4/task-packs/WAVE3-R1.md
+- docs/implementation/v0.4/l3/WIR001_composition-convergence.md
+- docs/implementation/v0.4/execution-packs/WIR001/eab6c294/
+- verify/v0.4-wir001/run-20261005-b1/
+- package.json
+- pnpm-lock.yaml
+
+core_artifacts:
+- MANIFEST.yaml
+- EXECUTION_CONTRACT.md
+- TEST_MATRIX.yaml
+- FAILURE_MATRIX.yaml
+- IMPLEMENTATION_MAP.md
+- REVIEW_CHECKLIST.md
+optional_artifacts:
+- LOCAL_AGENT_PROMPT.md
+
+real_integration_profile:
+  int001_p1_full_cj:
+    requirement: PRD §5 end-to-end on ONE candidate through the Web UI with API corroboration + underlying facts (INT001-K1)
+    tuple: >-
+      WSL2 Ubuntu (root; ext4; docker + buildx 0.30.1 + throwaway local registry:2 per RT002
+      precedent; nft/ip/dig/nsenter present; digest-pinned holder busybox@sha256:bdf57e...; host
+      DNS fixture responder per NET001 real-tuple pattern at a dedicated /32 on lo) running the
+      REAL assembled processes (CP via buildSystem; admin via createAdminServer; agent via
+      node-agent main() with ECF_GATED_OCI_HOLDER_IMAGE + ECF_GATE_DNS_PROBE_*); durable fs
+      storage backing; fixed-pool compute with TWO sequential agent processes as the runtime
+      replacement (RES002 two-worker structural boundary pattern); playwright headless chromium
+      on the Windows host driving the WSL-exposed admin via WSL2 localhost forwarding (Q6).
+    blocked_by: 'Q1 — G1 (manifest verifier: no production build→READY path), G2/G4 (node checkpoint handlers unregistered in real main()), G5 (no CP↔node checkpoint command bridge; only env poll serves prepare/execute), G3 (resume worker identity fail-closed). Frozen CJ outcomes may not be weakened to run around them.'
+  int001_p2_reuse:
+    requirement: PRD §7 — one READY revision executed by a Generic Job (A1 lane) AND an Environment command, identical repository@manifest_digest on both (INT001-K2)
+    tuple: same WSL tuple as P1; the job-lane leg is the WIR001-P3 retry under the BINDING guidance (requirements in fixture; ECF_GATE_DNS_PROBE_*; result.message; post-submit agent logs; ecf.net001.* label filter)
+    blocked_by: 'Q1 — job lane: OBS-1 (Controller confirms the gated-worker execution path; retry guidance then applies unchanged); environment leg: reachable today through env poll prepare/execute; revision provenance per Q7 (trusted out-of-band insertPrebuiltReady fixture with recorded non-claim until G1 lands)'
+  int001_n1_n10:
+    requirement: the ten W3-R1 negatives, each with its PRD §6 journey number recorded
+    tuple: per-journey matrix in TEST_MATRIX.yaml (Windows multi-process loopback for auth/UI-truth families; WSL tuple for checkpoint-fact families)
+  section_3c_3d_note: >-
+    DISPATCH-PROTOCOL-v0.4 §3c applies (invariant enforcement at exported surfaces; builder
+    coverage table mapping INT001-K1..K4 to oracles). §3d applies (P0/P1 blocking bar; delta
+    re-review; round cap 2).
+  evidence_rule: >-
+    code/harness commit C first; evidence-only E may change only verify/v0.4-int001/**. Raw .txt
+    + .exit + SHA256SUMS over committed blob bytes (WIR001 run-20261005-b1 convention) with
+    identity.md + commands.tsv (v0.3-int001 convention) and per-step UI screenshot + API JSON +
+    underlying-fact record for every PASS step (K1). Never commit credentials, signed URLs or
+    the EOL-only rewrite of packages/network/test/__snapshots__/gateway-config.test.ts.snap.
+
+validation_profile:
+  install: pnpm install --frozen-lockfile
+  harness_pr_gates: the five house gates on Windows (install / focused vitest / full typecheck / full test >= baseline / evidence bundle) — WIR001/UX001/UX002 precedent; the harness itself adds NO vitest projects inside packages/* (all harness code lives under verify/v0.4-int001/, outside product packages)
+  real_tuple: the full CJ/reuse/negative matrix on the bound candidate × recorded tuple identity; BLOCKED-with-evidence when a tuple component is unavailable (INT001-F1)
+  independent_review: fresh Strong-capable reviewer on the exact harness-PR candidate SHA (RISK=high, REVIEW=required)
+  routing: DISPATCH-PROTOCOL-v0.4 §3b; Web review for the harness PR
+
+# ---------------------------------------------------------------------------
+# Journey -> tuple matrix (summary; full matrix in TEST_MATRIX.yaml).
+# ---------------------------------------------------------------------------
+journey_tuple_matrix:
+- journeys: 'PRD §5 CJ (all steps) + §6.4/.5 fidelity legs'
+  tuple: WSL2 assembled multi-process + playwright-on-Windows cross-host UI
+  blocked_by: Q1 (G1+G2+G3+G4+G5)
+- journeys: 'PRD §7 A (Generic Job lane)'
+  tuple: WSL2 assembled CP + real gated agent (WIR001-P3 retry design)
+  blocked_by: Q1 (OBS-1 confirmation; retry guidance binding)
+- journeys: 'PRD §7 B (Environment command)'
+  tuple: WSL2 assembled multi-process (env poll prepare/execute — composed today)
+  blocked_by: 'none structurally (revision provenance per Q7)'
+- journeys: '§6.6/.7 (N3/N4 Save admission conflicts), §6.14 (N6 stale result), §6.15/.16 (N7/N8 auth), §6.19 (N10 UI truth)'
+  tuple: Windows multi-process loopback (API002-P4 topology) + playwright where UI observation is asserted
+  blocked_by: none (conflict/refusal surfaces precede dispatch)
+- journeys: '§6.10/.11 (N1/N2 Release truth), §6.12/.13 (N5 checkpoint truth), §6.18 (N9 Delete truth)'
+  tuple: WSL2 (needs real prior Save / real checkpoint facts)
+  blocked_by: 'Q1 (G5 for the capture legs; N1''s release-internal-save assertion, N2''s failure retention, N5''s restore refusal)'
+- journeys: 'real cloud provider / OSS / production registry cold pull / full repeated N001 OCI matrix'
+  tuple: NOT INT001 scope
+  owner: 'VAL001 (W3-R1 §VAL001 L2 reference line 75: "production build/registry cold pull, full N001 OCI gate, real provider/OSS where claimed")'
+
+binding_decisions:
+- 'BINDING DEFERRED — Q1..Q8 below are OPEN QUESTIONS with cited evidence. They require CONTROLLER
+  adjudication (#131, copy #110) before binding; the Builder never chooses. Recommended options are
+  analyst advice only. Readiness stays DRAFT_NOT_BOUND until then.'
+- >-
+  Q1 (OPEN — THE CJ execution prerequisite: the OBS-1 gated-worker execution path and the five
+  routed composition seams). Evidence: W3-R1 §INT001 JIT inputs line 64: "the concrete gated-worker
+  execution path by which a Generic Job runs `repository@manifest_digest` for §7 reuse must be
+  confirmed by the Controller before INT001's JIT pack; INT001 does not choose or build that path".
+  At the analysis base the assembled candidate cannot reach five frozen CJ surfaces through
+  production paths — each is an ALREADY-ROUTED owner/S5 follow-up recorded in the merged WIR001 L3
+  (blob ada0d5fd..., §G, confirmed by review 6006863774 OWNER_ROUTING PASS):
+  G1 production manifest verifier absent — composition.ts:211-217 composes build admission
+  disabled with terminal reason manifest_verifier_unconfigured; runtime-revisions.ts:555-622
+  registerPrebuilt also requires the verifier => NO production path produces a READY revision
+  (CJ step "build → READY"; the WIR001-P3 harness seeded out-of-band via store.insertPrebuiltReady
+  as a recorded non-claim);
+  G2 node checkpoint put authority — packages/node-agent/src/main.ts:388-396 real main() runs with
+  ports={} default, wireEnvironmentRunnerHandlers emits checkpoint_put_authority_unavailable
+  (the @ecf/storage CheckpointObjectTransport edge is an S5 manifest change outside WIR001's
+  write set) => Save C1/C2 capture cannot run on a real agent (P3 transcript lines: agent log);
+  G3 resume worker identity — composition.ts:241-245 + :372-374 compose resumeWorker as an
+  always-throwing fail-closed resolver (resume_worker_identity_unresolved; ENV003/RES002
+  incarnation-read owner follow-up) => API002 resume refuses unavailable;
+  G4 node revision-read — main.ts G4: restore-install handler unregistered
+  (runtime_revision_lookup_unavailable; no node-facing revision-read surface exists) =>
+  Resume restore cannot install C2 on a real agent;
+  G5 CP↔node checkpoint command bridge — environment-agent-registry.ts:525-534
+  dispatchCheckpointSaveCapture, :539+ dispatchReleaseCheckpointCapture (release-orchestration.ts:382-384
+  AWAITS it), resume-orchestration.ts:564-565 dispatchCheckpointRestoreInstall are PROCESS-LOCAL
+  handler invocations; registerRoutes (registry:421-431) exposes only /v1/agent/environment/poll
+  + /results serving prepare/execute intents; no production handler registration exists =>
+  typed unavailable; environment stays in its guarded state.
+  Options: (A) Controller confirms/authorizes the routed owner+S5 Builder tasks (RT003/RT002
+  production verifier; S5/CHK002 @ecf/storage node edge + put authority; ENV003/RES002
+  incarnation-read; ENV003/RT003 node revision-read; ENV003 checkpoint transport bridge) and
+  binds INT001 strictly after they merge on the successor candidate — each landing is normal
+  Builder work, INT001 re-verifies anchors at bind [recommended — preserves every frozen
+  outcome; harness/fixture preparation proceeds NOW in parallel per W3-R1 line 40];
+  (B) bind INT001 now and execute the matrix honestly — every G-blocked journey records
+  FAIL-routed/BLOCKED-with-evidence (never PASS), producing the CJ gap record but no CJ PASS;
+  (C) re-scope the frozen CJ (e.g. fixture-seeded READY revision as the CJ build step) —
+  REJECTED as weakening expected outcomes (W3-R1 forbidden scope; PRD §12 item 2 requires the
+  real backend journey). The pack itself carries zero product repair regardless of option.
+- >-
+  Q2 (OPEN — journey→tuple assignment: which journeys run on WSL vs Windows loopback vs
+  multi-process browser stack). Evidence: W3-R1 common rule line 22 real-tuple obligations
+  ("real Linux/amd64 worker, configured BuildKit + private registry, checkpoint storage backing,
+  compute (fixed pool and/or provider where claimed), Web UI toolchain"); local inventory: WSL2
+  Ubuntu root with docker/buildx 0.30.1/digest-pinned busybox holder (08-p3-wsl-blocked.txt
+  preflight), playwright 1.63.0 devDependency with user-level chromium (UX001 run-20261006-b1
+  06-browser-p1p2.txt), local registry:2 throwaway precedent (RT002 run-20261002-*), NET001
+  host-local DNS fixture pattern (oci-gated-runtime.real-tuple.test.ts:76-105 — dedicated /32 on
+  lo, avoids the WSL dnsTunneling wildcard collision). Options: (A) the journey_tuple_matrix
+  above — WSL for every journey needing gated execution/checkpoint facts; Windows multi-process
+  loopback (API002-P4 topology: two real processes + signed-assertion channel) for the
+  admission-conflict and auth/UI-truth negatives; playwright on Windows driving the WSL stack
+  through WSL2 localhost forwarding for UI observation [recommended]; (B) all journeys on WSL
+  with a WSL-local browser (heavier; browser cache is user-level on Windows today); (C)
+  Controller-defined alternative at bind.
+- >-
+  Q3 (OPEN — does ANY v0.4 INT001 journey REQUIRE a real cloud worker?). Evidence: W3-R1 §VAL001
+  L2 reference line 75: "real provider/OSS where claimed" is VAL001 scope; TASK-DAG-v0.4.md
+  validation mapping line 177 "Durable Environment, allocation/lease ... | INT001 runtime
+  replacement" and line 186 "Real cloud/provider/OSS/image/bootstrap/full network and browser CJ
+  obligations require actual authorized tuples" with the matrix "does not add mandatory Tencent,
+  distribution or production deployment claims absent Frozen authority"; the PRD §5 CJ says
+  "allocate runtime capacity" / "replacement compute" without a provider claim, and v0.4
+  fixed-pool compute is the v0.3-inherited baseline (PRD §11). Options: (A) NO INT001 journey
+  requires a real cloud worker — runtime replacement is proven on the local fixed-pool tuple
+  with two sequential real agent processes (RES002 two-worker precedent), with an explicit
+  non-claim that provider allocation/release effects are VAL001's [recommended]; (B) the
+  Controller identifies a specific frozen claim that makes one journey cloud-bound and names the
+  authorized tuple.
+- >-
+  Q4 (OPEN — journey evidence binding convention). Evidence: WIR001 run-20261005-b1 (numbered
+  raw .txt + .exit + SHA256SUMS over committed blob bytes + host.txt with 7 non-claims) and
+  v0.3-int001 evidence (identity.md + commands.tsv + raw/). K1 requires EVERY PASS step to bind
+  UI observation + API corroboration + underlying fact on the same candidate. Options: (A) per-run
+  verify/v0.4-int001/<run-id>/ with identity.md (exact candidate SHA/tree × tuple identity ×
+  journey profile), commands.tsv, numbered raw transcripts, screenshots/ per UI step, and a
+  steps.tsv mapping each CJ step → {ui: screenshot+DOM assertion, api: route+status+DTO field,
+  fact: store row/digest/docker record} [recommended]; (B) single flat transcript per journey
+  (weaker K1 binding).
+- >-
+  Q5 (OPEN — harness write-set location + CJ plan doc path). Evidence: W3-R1 §INT001 allowed
+  write set line 60: "Integration/CJ harness directory and fixtures chosen at JIT (outside
+  product packages), CJ plan doc under docs/implementation/v0.4/, verify/v0.4-int001/". Options:
+  (A) harness at verify/v0.4-int001/harness/ (stable, PR-reviewed code) + per-run evidence at
+  verify/v0.4-int001/<run-id>/ + CJ plan at docs/implementation/v0.4/cj/INT001-critical-journey-plan.md
+  [recommended — WIR001 kept harness inside the run dir because it was throwaway; INT001's
+  harness IS the deliverable and needs reviewable paths]; (B) test/journey/ inside packages
+  (REJECTED: product packages are read-only, INT001-K4).
+- >-
+  Q6 (OPEN — browser journey topology). Evidence: UX001 Q3-A binding (6006863158) put playwright
+  as an admin devDependency with user-level browsers on Windows; UX001's browser pass drove a
+  two-process loopback (ui-browser-p1p2.test.ts:312-333) but with DIRECTLY-CONSTRUCTED CP domain
+  services, not the assembled buildSystem composition — INT001-K1 requires the same-candidate
+  assembled stack. Options: (A) full stack (CP+admin+agent) as real processes inside WSL;
+  playwright on the Windows host drives http://localhost:<port> via WSL2 localhost forwarding
+  [recommended]; (B) WSL-local chromium (requires installing a browser into WSL — new runtime
+  downloads are workspace-forbidden outside the user-level cache); (C) Windows-local stack for
+  UI legs that need no gated execution (consistent with Q2's loopback family).
+- >-
+  Q7 (OPEN — revision provenance for §7 reuse and for negative-journey environments while G1
+  stands). Evidence: WIR001 P3 precedent seeded the READY revision out-of-band via
+  store.insertPrebuiltReady (harness authority; recorded non-claim "verifier-produced READY
+  revisions (seeded out-of-band by harness authority)" — review 6006863774 EVIDENCE_BINDING);
+  the retry guidance requires the fixture to carry requirements so the projection is defined
+  (contracts/runtime-revision.ts prefault; runtime-revisions.ts:574 libc==null => undefined).
+  Options: "(A) bounded trusted fixture: harness-only insertPrebuiltReady with requirements"
+  matching the digest-pinned holder (busybox, libc musl), every use recorded as a non-claim;
+  the CJ build step itself stays real-build-only (Q1-A) [recommended for P2 and the negatives
+  that need an existing environment]; (B) no seeding anywhere until G1 lands (blocks P2 and
+  most negatives outright).
+- >-
+  Q8 (OPEN — negative-journey fault injection mechanisms). Evidence: N2 (release Save failure)
+  needs a REAL capture failure on a real tuple; N5 needs corrupt/missing checkpoint bytes.
+  Owner unit tests inject faults via ports; the integration harness may only manipulate the
+  ENVIRONMENT (tuple) and trusted fixture data, never product code. Options: (A) N2: durable
+  fs backing whose op-scoped checkpoint prefix is made unwritable/full between claim and
+  capture; N5: tamper the committed checkpoint object bytes under the fs backing + flip the
+  current-reference to a missing checkpoint_id via the recorded trusted-fixture seam (store),
+  each recorded as fixture authority [recommended]; (B) drop N2/N5 full forms and record
+  BLOCKED (weakens W3-R1 Tests line 52 coverage — requires explicit Controller waiver);
+  (C) Controller-defined mechanism at bind.
+
+routing_notes:
+- 'INT001 never repairs product source (INT001-K4). A journey failure caused by a product defect
+  is FAIL and routes to the owning concern as separately authorized Builder work; the run repeats
+  on the successor candidate (W3-R1 lines 21, 54). Wiring gaps route to WIR001/owners.'
+- 'The five G-items (Q1) are pre-known, pre-routed composition seams. Encountering their typed
+  fail-closed reasons during a run is CORRECT product behavior (never a harness finding to fix);
+  the CJ PASS itself requires them resolved (Q1-A).'
+- 'Harness-gap classification follows the WIR001-P3 precedent (review 6006863774): a journey leg
+  failing because the HARNESS under-configured the tuple/fixture is class (a) harness gap —
+  fix the harness, re-run; never re-classify a product refusal as a harness gap without the
+  root-cause chain.'
+- 'Evidence carrying the BINDING retry-guidance fixes must cite #110 comment 6006895116; the
+  P2 job-lane retry design in TEST_MATRIX.yaml is that guidance made executable, not a new
+  decision.'
+
+drift_risks:
+- 'Any post-970cf1e4 merge on version/v0.4.0 (owner/S5 follow-ups landing the Q1 path, or any
+  other change) shifts every line anchor and may change the capability matrix; symbol-level
+  identity is the anchor of record. A Q1-A successor candidate specifically changes
+  composition.ts (verifier/resumeWorker), main.ts (ports wiring), environment-agent-registry.ts
+  (transport bridge) — re-verify the fail-closed reason inventory and the blocked_by rows at bind.'
+- 'The v0.3-int001 E3-2 host-provisioning convergence (main.ts:299-307) makes an unprovisionable
+  WSL host a FATAL agent startup — the harness preflight must converge sysctl ip_forward + nft
+  MASQUERADE for the 10.221.0.0/16 job prefix before starting the agent, or every journey
+  BLOCKS at agent boot (recorded, not fixed product-side).'
+- 'playwright version/browser cache drift: UX001 bound 1.63.0 with user-level browsers; a pnpm
+  lockfile change moves it — record the exact version + browsers path in host.txt (never commit
+  browsers into the workspace).'
+- 'The local registry:2 throwaway digest changes per run — the CJ build step digest must be
+  captured per-run and bound in identity.md; the busybox holder digest is frozen
+  (sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e).'
+- 'WSL2 localhost forwarding is a host setting (localhostForwarding); if disabled at run time
+  the browser leg BLOCKS (Q6 fallback: run the loopback family Windows-local, record the WSL
+  UI leg BLOCKED-with-evidence).'
+- 'ADMIN bootstrap/session: fresh admin DB refuses startup without ECF_ADMIN_BOOTSTRAP_PASSWORD
+  (users.ts:179-183 fail-closed); harness entries must pass it via env, never commit the value.'
+- 'If VAL001 pack preparation lands concurrently and shares tuple documentation, INT001 does not
+  consume VAL001 outputs (DAG: INT001 -> VAL001, never the reverse).'
