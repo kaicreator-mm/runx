@@ -7,3 +7,5 @@ export * from "./application-api.ts";
 export * from "./ui/menu.ts";
 export * from "./ui/workspace.ts";
 export * from "./ui/environment-pages.ts";
+// UX002 Execution / History UI (S4 third holder, #130): execution module.
+export * from "./ui/execution-pages.ts";
