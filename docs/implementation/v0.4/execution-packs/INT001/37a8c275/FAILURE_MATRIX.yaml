@@ -1,0 +1,113 @@
+# INT001 FAILURE MATRIX — PREPARATION DRAFT
+# Journey-failure classification: product defect vs harness gap vs environment (BLOCKED)
+# vs fixture-authority violation. DRAFT_NOT_BOUND.
+version: 1
+pack: v0.4-INT001-PREP
+base: 970cf1e411b7f788c0a308791c70a1b4d4a59c68
+
+classifications:
+- class: product_defect
+  meaning: the journey step failed because the product under test violates a frozen expected outcome
+  disposition: >-
+    FAIL. Route to the owning concern as separately authorized Builder work (W3-R1 lines 21/54);
+    record the failing step, the typed error, the triple-bound evidence; re-run on the successor
+    candidate. INT001 never repairs it (INT001-K4). Wiring gaps route to WIR001/owners.
+  examples:
+  - Release leaves the allocation live while reporting RELEASED (violates §5 step 10)
+  - Resume restores A but drops the exec bit/symlink outside the fidelity contract (violates K3)
+  - viewer mutation returns 200 through the machine channel (violates §6.15)
+  - UI renders a success pill while the API op later fails (violates §6.19 / N10)
+- class: routed_composition_seam # pre-known, pre-routed — NOT new findings
+  meaning: >-
+    the step reached a typed fail-closed surface that the Controller already routed as an
+    owner/S5 follow-up (WIR001 L3 §G, review 6006863774 OWNER_ROUTING): G1
+    manifest_verifier_unconfigured (no build→READY / registerPrebuilt), G2
+    checkpoint_put_authority_unavailable, G3 resume_worker_identity_unresolved, G4
+    runtime_revision_lookup_unavailable, G5 dispatch seams unavailable (no CP↔node checkpoint
+    bridge).
+  disposition: >-
+    Observing the typed reason is CORRECT product behavior (fail-closed by design) — record it as
+    an expected observation, not a defect. The journey PASS itself remains BLOCKED on Q1
+    adjudication (Controller authorizes the follow-ups; INT001 re-runs after they land). Until
+    then the journey records FAIL-routed/BLOCKED-with-evidence, never PASS and never a harness
+    workaround (no in-process handler registration, no product edit).
+- class: harness_gap
+  meaning: >-
+    the step failed because the HARNESS under-configured the tuple/fixture/driver (class (a) of
+    the WIR001-P3 review precedent 6006863774).
+  disposition: >-
+    Fix the harness, re-run. The known instances are encoded as the five BINDING retry fixes
+    (#110 6006895116): revision fixture without `requirements` (job falls to the legacy path);
+    agent without ECF_GATE_DNS_PROBE_* (legacy gate refuses fail-closed); driver printing only
+    last_error (typed message lost); agent logs captured pre-submit; docker filter on the wrong
+    label prefix (ecf.owner vs ecf.net001.*). A re-classification of a product refusal as a
+    harness gap requires the full root-cause chain (fixture → projection → lane → refusal), as
+    the review demonstrated.
+- class: environment_blocked
+  meaning: a required real-tuple component is unavailable (INT001-F1)
+  disposition: >-
+    BLOCKED with preflight command/exit/log per component (kernel, docker, buildx, registry,
+    holder digest, nft/ip/dig, DNS fixture, browser launch, localhost forwarding, host
+    provisioning convergence). Unit/fake evidence is still produced and is NEVER claimed as the
+    real-tuple PASS (W3-R1 line 22). Includes: WSL host not converged (E3-2 fatal agent startup
+    — converge the host, do not patch the product), registry:2 unreachable, forwarding disabled.
+- class: fixture_authority_violation
+  meaning: the harness stepped outside the trusted-fixture boundary (EXECUTION_CONTRACT §6)
+  disposition: >-
+    Invalid evidence — redo the run. Violations: fabricating PASS facts (CURRENT checkpoint,
+    allocation, owner generation) as store rows instead of real product outcomes; seeding a
+    READY revision as the CJ build-step substitute (Q7 seeding is for reuse/negatives only, with
+    recorded non-claims); tampering product process config beyond documented env/config inputs;
+    registering handlers inside product processes.
+- class: candidate_identity_break
+  meaning: any source change (product or harness code) between journey start and end, or mixed SHAs across processes
+  disposition: >-
+    Run invalid (INT001-K1 binds all evidence to ONE candidate). Re-run from a clean worktree at
+    the recorded SHA; DC-ID-1 re-binds identity; DC-NP-1 re-proves the zero product delta.
+
+failures:
+- id: INT001-FAIL-1
+  trigger: CJ step fails a frozen assertion (triple-bound)
+  classification: product_defect (unless classifiable as routed_composition_seam/harness_gap)
+  handling: FAIL + owner routing note in the run record; journey stops at the failing step (later steps NOT_RUN); harness continues other independent journeys
+- id: INT001-FAIL-2
+  trigger: typed fail-closed reason from {manifest_verifier_unconfigured, checkpoint_put_authority_unavailable, resume_worker_identity_unresolved, runtime_revision_lookup_unavailable, checkpoint save/release/restore handler unavailable}
+  classification: routed_composition_seam
+  handling: record as expected observation + BLOCKED (Q1) for the journey PASS; cite the G-item; no harness workaround
+- id: INT001-FAIL-3
+  trigger: journey leg behaves like the WIR001-P3 transcript (legacy-path markers, resolver-reachable FAIL with no probe, error:null on a typed refusal)
+  classification: harness_gap until proven otherwise
+  handling: apply the five retry fixes (DC-RT-1), re-run; if the chain proves a product refusal instead, re-classify product_defect with the chain as evidence
+- id: INT001-FAIL-4
+  trigger: tuple preflight failure at any component
+  classification: environment_blocked
+  handling: INT001-F1 records; BLOCKED never PASS; independent journeys still run
+- id: INT001-FAIL-5
+  trigger: agent process exits at startup with the E3-2 provisioning error
+  classification: environment_blocked
+  handling: converge the host (sysctl ip_forward + nft MASQUERADE 10.221.0.0/16), restart, re-run; never patch main()
+- id: INT001-FAIL-6
+  trigger: admin process refuses startup (no bootstrap password on a fresh DB)
+  classification: environment_blocked (harness env omission)
+  handling: pass ECF_ADMIN_BOOTSTRAP_PASSWORD via env; value never committed (DC-SAN-1)
+- id: INT001-FAIL-7
+  trigger: browser cannot reach the WSL-exposed admin (forwarding)
+  classification: environment_blocked
+  handling: run the loopback family Windows-local if the journey allows (Q2/Q6); record the WSL UI leg BLOCKED-with-evidence
+- id: INT001-FAIL-8
+  trigger: pack anchor mismatch at bind/execution (symbol missing or renamed after post-970cf1e4 merges)
+  classification: pack_drift
+  handling: STOP TASK_PACK_DEFECT; Controller re-anchors from the live tree; never a fuzzy re-anchor (RES001 BINDING precedent)
+- id: INT001-FAIL-9
+  trigger: two journeys need conflicting global tuple state (same fixed pool, same registry port, same DNS fixture IP)
+  classification: harness_scheduling
+  handling: sequential per-run isolation (per-journey temp roots, distinct ports/IPs, fresh DBs — API002-P4/WIR001-P2 mkdtemp precedent); never shared mutable state across journeys
+
+global_rule: >-
+  invalid input -> typed safe rejection observed; product defect -> FAIL routed to owner; routed
+  seam -> expected observation + BLOCKED on Q1; harness gap -> fix and re-run with the root-cause
+  chain; missing real environment -> BLOCKED with command/exit/log (unit/fake evidence still
+  required and never a real-tuple PASS); fixture overreach -> invalid evidence, redo; identity
+  break -> invalid run, redo. FAIL/BLOCKED/NOT_RUN never become PASS. No silent redesign, weaker
+  oracle, scope widening or freedom self-promotion; contradictions route to the Controller on
+  #131 (copy #110). Preserve all frozen inputs and original evidence.
