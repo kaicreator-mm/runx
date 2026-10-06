@@ -12,10 +12,14 @@
  *    refusal rides the outcome (never a hang, never a swallow).
  */
 import { describe, expect, it } from "vitest";
-import { EcfError } from "@ecf/contracts";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { EcfError, CHK001_CONTRACT_VERSION, NetworkSpecSchema } from "@ecf/contracts";
+import { EnvironmentPrepareCommandSchema } from "../../contracts/src/environment-command.ts";
 import type { RuntimeRevisionRecord, StorageBackend, StorageObjectMeta } from "@ecf/contracts";
 import { CheckpointObjectTransport } from "@ecf/storage";
-import { EnvironmentRunner } from "../src/environment-runner.ts";
+import { EnvironmentRunner, ownerWorkspacePath } from "../src/environment-runner.ts";
 import type { EnvironmentAgentTransport, BridgedCheckpointCommand } from "../src/environment-runner.ts";
 import { NodeCheckpointCommandBridge } from "../src/checkpoint-bridge.ts";
 import {
@@ -378,5 +382,185 @@ describe("Composition-Completion G5 — the node checkpoint bridge loop", () => 
         tuples: [{ platform: "linux/amd64", network_enforcer: "n001-netns-nft", oci_runtime: "net001-gated-oci" }],
       },
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// R2 (#220, v0.4-COMP-G1-R2) — the RESUME resume-prepare environment command
+// over the node bridge: same loop, same routes, routed by command_kind to the
+// OWNER prepare semantics (revision materialization + fresh owner root +
+// gated-OCI verification + true-idle proof). §3c both directions.
+// ---------------------------------------------------------------------------
+
+const PREPARE_DIGEST = `sha256:${"1".repeat(64)}`;
+
+const PREPARE_COMMAND_BASE = {
+  command_kind: "prepare",
+  command_id: "envcmd-resprep-compg1",
+  env_id: "env-compg-1",
+  generation: 2,
+  owner_id: "owner-compg-2",
+  agent_incarnation_id: "env-inc-bridge",
+  op_id: "op-compg-resume-1",
+  execution_id: "execution-compg-prep-1",
+  allocation: { kind: "fixed_pool", allocation_id: "pool-compg-2" },
+  required_capability: {
+    protocol: "runx-environment",
+    protocol_version: "1",
+    workspace_contract_version: "1",
+    checkpoint_contract_version: CHK001_CONTRACT_VERSION,
+    platform: "linux/amd64",
+    network_enforcer: "n001-netns-nft",
+    oci_runtime: "net001-gated-oci",
+  },
+  revision: {
+    revision_id: "runtime-compg-1",
+    repository: "registry.test/ns/compg",
+    manifest_digest: PREPARE_DIGEST,
+    platform: "linux/amd64",
+    source: { kind: "prebuilt" },
+  },
+  network: NetworkSpecSchema.parse({}),
+  gate: {
+    topology: {
+      seq: 11,
+      resolverIps: ["10.0.0.2"],
+      proxyEndpoints: [],
+      internalCidrs: [],
+      metadataEndpoints: [],
+    },
+    enforcer: { enforcerId: "env003-enforcer", enforcerRevision: "n001-r1", heartbeatTimeoutMs: 3000 },
+  },
+  node_id: "node-compg-1",
+  enforcer_id: "env003-enforcer",
+} as const;
+
+/** A prepare-capable OCI fake recording the prepare requests (verified teardown). */
+function prepareOci(seen: Array<Record<string, unknown>>) {
+  return {
+    capabilityDescriptor() {
+      return {
+        protocol: "runx-environment",
+        protocol_version: "1",
+        workspace_contract_version: "1",
+        tuples: [{ platform: "linux/amd64", network_enforcer: "n001-netns-nft" }],
+      };
+    },
+    supports() {
+      return { supported: true };
+    },
+    async prepare(req: Record<string, unknown>) {
+      seen.push(req);
+      return {
+        owner: req.owner,
+        target: { holderContainerId: "holder-compg-r2", namespacePid: 1234, namespaceInode: 5678, owner: req.owner },
+        holderName: "holder-compg-r2",
+        workloadName: "workload-compg-r2",
+        workloadContainerId: "workload-compg-r2",
+        workspaceRoot: req.workspace,
+        imageRef: `${"registry.test/ns/compg"}@${PREPARE_DIGEST}`,
+        imageId: "sha256:image-compg-r2",
+        cacheHit: false,
+        gate: {},
+      };
+    },
+    async teardown() {
+      return { workloadAbsent: true, holderAbsent: true, gate: { verified: true }, verified: true };
+    },
+  } as unknown as ConstructorParameters<typeof EnvironmentRunner>[0]["oci"];
+}
+
+describe("Composition-Completion R2 — the resume-prepare command over the node bridge", () => {
+  it("COMPG-R2-node-pos: a delivered resume-prepare command routes to the owner prepare handler and submits the typed TERMINAL result with the exact ENV003 facts", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "runx-compg-r2-"));
+    try {
+      const seen: Array<Record<string, unknown>> = [];
+      const log: BridgeTransportLog = { polled: [], submitted: [] };
+      const queue: BridgedCheckpointCommand[] = [];
+      const transport = bridgeTransport(queue, log);
+      const runner = new EnvironmentRunner({
+        agentId: "agent-compg-node",
+        agentEpoch: 1,
+        transport,
+        oci: prepareOci(seen),
+        storage: memStorage(),
+        workspaceBase: root,
+        pollIntervalMs: 3_600_000,
+        warn: () => undefined,
+      });
+      runner.stop();
+      const command = EnvironmentPrepareCommandSchema.parse({
+        ...PREPARE_COMMAND_BASE,
+        agent_incarnation_id: runner.incarnationId,
+      });
+      queue.push(command);
+      const bridge = new NodeCheckpointCommandBridge({ runner, transport, warn: () => undefined });
+      await bridge.runOnce();
+      // The owner prepare semantics ran: the fresh owner Workspace Root exists,
+      // the gated-OCI prepare received exactly it + the command's gate intent.
+      const workspace = ownerWorkspacePath(root, command);
+      expect(await readdir(workspace)).toEqual([]);
+      expect(seen).toHaveLength(1);
+      expect(seen[0]?.workspace).toBe(workspace);
+      expect(seen[0]?.intent).toEqual(PREPARE_COMMAND_BASE.gate);
+      // The typed TERMINAL result rode the outcome with the exact facts.
+      expect(log.submitted).toHaveLength(1);
+      expect(log.submitted[0]?.command_id).toBe("envcmd-resprep-compg1");
+      expect(log.submitted[0]?.agent_incarnation_id).toBe(runner.incarnationId);
+      expect(log.submitted[0]?.outcome).toMatchObject({
+        command_kind: "prepare",
+        command_id: "envcmd-resprep-compg1",
+        status: "TERMINAL",
+        idle: { owned_descendants_reaped: true, owned_container_reaped: true, gate_torn_down: true },
+        prepare: {
+          node_id: "node-compg-1",
+          materialization_id: "sha256:image-compg-r2",
+          actual_digest: PREPARE_DIGEST,
+          workspace_instance: expect.stringContaining("workspace-"),
+          capability_id: runner.capability.capability_id,
+          enforcer_id: "env003-enforcer",
+        },
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("COMPG-R2-node-neg: a prepare command bound to a foreign incarnation submits the typed AMBIGUOUS refusal — never a hang, never a swallow", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "runx-compg-r2-"));
+    try {
+      const seen: Array<Record<string, unknown>> = [];
+      const log: BridgeTransportLog = { polled: [], submitted: [] };
+      const queue: BridgedCheckpointCommand[] = [];
+      const transport = bridgeTransport(queue, log);
+      const runner = new EnvironmentRunner({
+        agentId: "agent-compg-node",
+        agentEpoch: 1,
+        transport,
+        oci: prepareOci(seen),
+        storage: memStorage(),
+        workspaceBase: root,
+        pollIntervalMs: 3_600_000,
+        warn: () => undefined,
+      });
+      runner.stop();
+      // The command is bound to a DIFFERENT incarnation than this runner's.
+      queue.push(EnvironmentPrepareCommandSchema.parse({ ...PREPARE_COMMAND_BASE }));
+      const bridge = new NodeCheckpointCommandBridge({ runner, transport, warn: () => undefined });
+      await bridge.runOnce();
+      // The OWNER refusal rides the submitted outcome verbatim (the ENV003
+      // AMBIGUOUS prepare result shape echoing the command fence); zero OCI
+      // prepare side effects.
+      expect(log.submitted).toHaveLength(1);
+      expect(log.submitted[0]?.outcome).toMatchObject({
+        command_kind: "prepare",
+        command_id: "envcmd-resprep-compg1",
+        status: "AMBIGUOUS",
+        reason: expect.stringContaining("different agent incarnation"),
+      });
+      expect(seen).toHaveLength(0);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

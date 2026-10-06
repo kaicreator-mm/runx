@@ -41,6 +41,7 @@ import type {
   EnvironmentCommandCapabilityRequirement,
   EnvironmentCommandRevisionProjection,
   EnvironmentGateIntent,
+  EnvironmentPrepareCommand,
 } from "../../contracts/src/environment-command.ts";
 import { EnvironmentServiceError } from "./environments.ts";
 import type { EnvironmentService } from "./environments.ts";
@@ -84,9 +85,15 @@ export interface LiveEnvironmentAgentRecord {
  * the typed outcome through the result route — the ENV003 command-channel
  * machinery (agent-token authenticated poll/result over the same HTTP
  * transport), no new wire protocol and no new command schema.
+ *
+ * Composition-Completion R2 (#220): the RESUME resume-prepare command
+ * (dispatchResumePrepare — an ENV003 environment command of the same bridge
+ * shape class) rides the SAME queue and the same poll/result routes; its
+ * per-incarnation handler registers at the bridge poll exactly like the
+ * restore-install seam.
  */
 interface BridgedCheckpointCommand {
-  command: CheckpointSaveCaptureCommand | CheckpointRestoreInstallCommand;
+  command: CheckpointSaveCaptureCommand | CheckpointRestoreInstallCommand | EnvironmentPrepareCommand;
   submitted: boolean;
   resolve: (outcome: unknown) => void;
   cancelTimer: () => void;
@@ -136,6 +143,31 @@ export type EnvironmentAgentAuthenticator = (authorization: string | undefined) 
 function boundedReason(value: unknown): string {
   const text = value instanceof Error ? value.message : String(value);
   return text.replace(/[\r\n\t]+/g, " ").slice(0, 600);
+}
+
+/**
+ * Composition-Completion R2 (#220): the bounded typed refusal for a bridged
+ * resume-prepare command no live node claims within the delivery timeout —
+ * the ENV003 AMBIGUOUS prepare result shape echoing the command fence, so the
+ * resume orchestrator's prepare leg observes the exact owner fail-closed
+ * surface (PREPARE_FAILED), never a hang.
+ */
+function prepareDeliveryTimeoutOutcome(command: EnvironmentPrepareCommand): EnvironmentAgentResult {
+  return {
+    command_kind: "prepare",
+    command_id: command.command_id,
+    env_id: command.env_id,
+    generation: command.generation,
+    owner_id: command.owner_id,
+    agent_incarnation_id: command.agent_incarnation_id,
+    op_id: command.op_id,
+    execution_id: command.execution_id,
+    allocation: command.allocation,
+    status: "AMBIGUOUS",
+    idle: { owned_descendants_reaped: false, owned_container_reaped: false, gate_torn_down: false },
+    reason: "node checkpoint delivery timed out without a live agent poll",
+    evidence_ref: null,
+  };
 }
 
 function allocationRefFromRecord(record: AllocationRecord): AllocationRef | null {
@@ -540,13 +572,14 @@ export class EnvironmentAgentRegistry {
   // -- Composition-Completion G5 (#220): the CP↔node dispatch bridge ------------
   //
   // Registers the registry's own dispatch seams (save capture, release
-  // capture, restore install) over a queued node delivery: a dispatched
-  // command waits for the owning agent incarnation to poll the bridge route,
-  // then resolves with the typed outcome that node submits. Delivery is
-  // bounded — a command no live node claims within the timeout resolves with
-  // a typed owner refusal (never a hang). The dispatch methods themselves are
-  // UNCHANGED: they still deliver exclusively through the registered owner
-  // handlers; the bridge is pure composition over those seams.
+  // capture, restore install — and, per R2, resume prepare) over a queued
+  // node delivery: a dispatched command waits for the owning agent
+  // incarnation to poll the bridge route, then resolves with the typed
+  // outcome that node submits. Delivery is bounded — a command no live node
+  // claims within the timeout resolves with a typed owner refusal (never a
+  // hang). The dispatch methods themselves are UNCHANGED: they still deliver
+  // exclusively through the registered owner handlers; the bridge is pure
+  // composition over those seams.
 
   bridgeNodeCheckpointDispatch(options: { deliveryTimeoutMs?: number } = {}): void {
     if (this.bridgeArmed) {
@@ -571,7 +604,7 @@ export class EnvironmentAgentRegistry {
   }
 
   private async enqueueBridgedCommand(
-    command: CheckpointSaveCaptureCommand | CheckpointRestoreInstallCommand,
+    command: CheckpointSaveCaptureCommand | CheckpointRestoreInstallCommand | EnvironmentPrepareCommand,
     timeoutOutcome: unknown,
   ): Promise<unknown> {
     return new Promise((resolve) => {
@@ -593,15 +626,19 @@ export class EnvironmentAgentRegistry {
   }
 
   /** Bridge poll: deliver one queued command to the polling incarnation. */
-  private async bridgePoll(raw: unknown, token: AgentTokenPayload): Promise<CheckpointSaveCaptureCommand | CheckpointRestoreInstallCommand | null> {
+  private async bridgePoll(
+    raw: unknown,
+    token: AgentTokenPayload,
+  ): Promise<CheckpointSaveCaptureCommand | CheckpointRestoreInstallCommand | EnvironmentPrepareCommand | null> {
     const request = EnvironmentAgentPollRequestSchema.parse(raw);
     if (request.agent_id !== token.agent_id) {
       throw new EcfError("unauthorized", "checkpoint command poll agent_id does not match authenticated agent token");
     }
     this.observeLiveAgent(request, token);
     // Per-incarnation owner handler registration (exactly-once per the owner
-    // method): the restore-install dispatch routes by the command's
-    // incarnation, so every incarnation observed on the bridge is registrable.
+    // method): the restore-install and R2 resume-prepare dispatches route by
+    // the command's incarnation, so every incarnation observed on the bridge
+    // is registrable.
     if (!this.restoreInstallHandlers.has(request.agent_incarnation_id)) {
       this.registerCheckpointRestoreInstallHandler(
         { agent_incarnation_id: request.agent_incarnation_id },
@@ -610,6 +647,22 @@ export class EnvironmentAgentRegistry {
             status: "RESTORE_INSTALL_REFUSED",
             reason: "node checkpoint delivery timed out without a live agent poll",
           }),
+      );
+    }
+    // Composition-Completion R2 (#220): the resume-prepare dispatch resolves
+    // with the ENV003 AMBIGUOUS prepare result on an unclaimed delivery —
+    // the resume prepare leg fail-closes typed (PREPARE_FAILED), never hangs.
+    if (!this.resumePrepareHandlers.has(request.agent_incarnation_id)) {
+      this.registerResumePrepareHandler(
+        { agent_incarnation_id: request.agent_incarnation_id },
+        (command) => {
+          // dispatchResumePrepare itself refuses a non-prepare command before
+          // any dispatch; a foreign kind here is an honest typed refusal.
+          if (command.command_kind !== "prepare") {
+            throw new EnvironmentServiceError("validation", "resume prepare handler requires a prepare command");
+          }
+          return this.enqueueBridgedCommand(command, prepareDeliveryTimeoutOutcome(command));
+        },
       );
     }
     for (const entry of this.bridgedCommands) {

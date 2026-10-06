@@ -19,6 +19,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { describe, expect, it } from "vitest";
+import fastify from "fastify";
+import type { FastifyInstance } from "fastify";
 import {
   EnvironmentOperationPhaseSchema,
   EcfError,
@@ -2019,3 +2021,331 @@ describe("RES002-F2 restart oracles (real on-disk SQLite, process kill + reopen)
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// Composition-Completion R2 (#220, v0.4-COMP-G1-R2) — the RESUME
+// resume-prepare environment command delivered through the composed ENV003
+// CP↔node bridge (the G5 pattern extended to the prepare kind). §3c both
+// directions: the live-record positive journey (prepare dispatched over the
+// bridge channel, Resume's prepare leg runs, durable op facts observable),
+// the wrong-incarnation stale refusals, the bounded unclaimed typed refusal,
+// and the preserved unbridged fail-closed surface.
+// ---------------------------------------------------------------------------
+
+describe("Composition-Completion R2 — resume-prepare over the CP↔node bridge", () => {
+  const R2_AGENT = "agent-compg-r2";
+  const R2_INC = "agent-inc-compg-r2-node";
+  const R2_FOREIGN = "agent-inc-compg-r2-foreign";
+  const R2_TOKEN = { agent_id: R2_AGENT, lease_id: "", epoch: 1 };
+
+  const R2_POLL = (incarnation: string) => ({
+    agent_id: R2_AGENT,
+    agent_incarnation_id: incarnation,
+    capability: {
+      capability_id: "cap-compg-r2",
+      protocol: "runx-environment",
+      protocol_version: "1",
+      workspace_contract_version: "0.4.0-workspace-r1",
+      checkpoint_contract_version: "0.4.0-chk001-r1",
+      tuples: [{ platform: "linux/amd64", network_enforcer: "n001-netns-nft", oci_runtime: "net001-gated-oci" }],
+    },
+  });
+
+  interface R2Harness {
+    store: SqliteStore;
+    registry: EnvironmentAgentRegistry;
+    port: CountingAllocatorPort;
+    resume: ResumeOrchestrationService;
+    env: Environment;
+    pinned: CheckpointDescriptor;
+  }
+
+  /** A FRESH resume-phase registry (the release fixture's registry holds the release capture seams). */
+  async function r2Harness(options: { bridge: boolean; deliveryTimeoutMs?: number }): Promise<R2Harness> {
+    const store = new SqliteStore(":memory:");
+    const released = await releasedEnvironment(store);
+    const { allocator, port } = resumeAllocator(store, new PoolFake());
+    const environments = new EnvironmentService({
+      store,
+      revisions: runtimePort(store),
+      allocations: allocator,
+      now: () => NOW,
+    });
+    const registry = new EnvironmentAgentRegistry({ store, environments, gate: GATE, now: () => NOW });
+    if (options.bridge) {
+      registry.bridgeNodeCheckpointDispatch(
+        options.deliveryTimeoutMs != null ? { deliveryTimeoutMs: options.deliveryTimeoutMs } : {},
+      );
+    }
+    const resume = new ResumeOrchestrationService({ store, registry, environments, allocator: port, now: () => NOW });
+    return { store, registry, port, resume, env: released.env, pinned: released.checkpoint };
+  }
+
+  async function r2App(registry: EnvironmentAgentRegistry): Promise<FastifyInstance> {
+    const app = fastify();
+    registry.registerRoutes(app, () => R2_TOKEN);
+    await app.ready();
+    return app;
+  }
+
+  async function r2Request(h: R2Harness, worker: string, key: string): Promise<ResumeRequest> {
+    const env = h.store.getEnvironment(h.env.env_id);
+    if (env == null) throw new Error("fixture environment vanished");
+    return {
+      principal: PRINCIPAL,
+      tenant: TENANT,
+      env_id: h.env.env_id,
+      request_key: key,
+      input: RESUME_INPUT,
+      expected_generation: env.generation,
+      expected_state_version: env.state_version,
+      worker: { agent_incarnation_id: worker },
+    };
+  }
+
+  async function r2BridgePoll(app: FastifyInstance, incarnation: string): Promise<Record<string, unknown> | null> {
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/agent/environment/checkpoint-commands/poll",
+      payload: R2_POLL(incarnation),
+    });
+    const body = res.json() as { command: Record<string, unknown> | null };
+    return body.command;
+  }
+
+  /** Poll until the bridge delivers a command (the CP-side dispatch is concurrent with the journey). */
+  async function r2PollUntilCommand(app: FastifyInstance, incarnation: string): Promise<Record<string, unknown>> {
+    for (let attempt = 0; attempt < 400; attempt += 1) {
+      const command = await r2BridgePoll(app, incarnation);
+      if (command != null) return command;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    throw new Error("bridge poll never delivered a command");
+  }
+
+  /** The typed TERMINAL prepare result a live node submits for a delivered command. */
+  function r2TerminalPrepareOutcome(command: Record<string, unknown>): Record<string, unknown> {
+    return {
+      command_kind: "prepare",
+      command_id: command.command_id,
+      env_id: command.env_id,
+      generation: command.generation,
+      owner_id: command.owner_id,
+      agent_incarnation_id: R2_INC,
+      op_id: command.op_id,
+      execution_id: command.execution_id,
+      allocation: command.allocation,
+      status: "TERMINAL",
+      idle: { owned_descendants_reaped: true, owned_container_reaped: true, gate_torn_down: true },
+      prepare: {
+        node_id: command.node_id,
+        materialization_id: "mat-compg-r2",
+        actual_digest: DIGEST,
+        workspace_instance: "ws-compg-r2",
+        capability_id: "cap-compg-r2",
+        enforcer_id: command.enforcer_id,
+      },
+    };
+  }
+
+  async function r2SubmitResult(
+    app: FastifyInstance,
+    commandId: string,
+    incarnation: string,
+    outcome: unknown,
+  ): Promise<{ ack: boolean; disposition: string; reason: string | null }> {
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/agent/environment/checkpoint-commands/results",
+      payload: { command_id: commandId, agent_incarnation_id: incarnation, outcome },
+    });
+    return res.json() as { ack: boolean; disposition: string; reason: string | null };
+  }
+
+  it("COMPG-R2-pos: live ENV003 record -> prepare dispatched over the bridge -> typed node result -> restore -> READY (the prepare leg runs through production composition)", async () => {
+    const h = await r2Harness({ bridge: true, deliveryTimeoutMs: 5000 });
+    const app = await r2App(h.registry);
+    // The owning worker incarnation is LIVE on the ENV003 registry first: its
+    // bridge poll records the agent (the WIR001-Q6 derivation source) AND
+    // registers the per-incarnation dispatch handlers.
+    expect(await r2BridgePoll(app, R2_INC)).toBeNull();
+    expect(h.registry.latestLiveEnvironmentAgent()?.agent_incarnation_id).toBe(R2_INC);
+    const journey = h.resume.resume(await r2Request(h, R2_INC, `resume-${h.env.env_id}-r2p`));
+    // The next poll receives the EXACT minted resume-prepare environment command.
+    const prepareCommand = await r2PollUntilCommand(app, R2_INC);
+    expect(prepareCommand.command_kind).toBe("prepare");
+    expect(prepareCommand.agent_incarnation_id).toBe(R2_INC);
+    expect(prepareCommand.revision).toMatchObject({ manifest_digest: DIGEST });
+    // The node submits the typed TERMINAL prepare result; the dispatch resolves.
+    const submitted = await r2SubmitResult(app, prepareCommand.command_id as string, R2_INC, r2TerminalPrepareOutcome(prepareCommand));
+    expect(submitted).toMatchObject({ ack: true, disposition: "accepted" });
+    // The prepare leg RAN: the restore leg follows on the SAME channel (the
+    // bridge poll registered the per-incarnation restore-install seam too).
+    const restoreCommand = await r2PollUntilCommand(app, R2_INC);
+    expect(restoreCommand.command_kind).toBe("checkpoint_restore_install");
+    expect(restoreCommand.checkpoint_id).toBe(h.pinned.checkpoint_id);
+    const restoreAck = await r2SubmitResult(app, restoreCommand.command_id as string, R2_INC, {
+      status: "INSTALLED",
+      checkpoint_id: h.pinned.checkpoint_id,
+      target_root: "/wksp/compg-r2",
+    });
+    expect(restoreAck).toMatchObject({ ack: true, disposition: "accepted" });
+    const outcome = await journey;
+    expect(outcome.kind).toBe("ready");
+    if (outcome.kind !== "ready") throw new Error("expected ready");
+    // Observable in the durable op facts: RESUME op COMPLETED, env READY at
+    // generation N+1 with the pin still current.
+    const op = h.store.getEnvironmentOperation(outcome.operation.op_id);
+    expect(op?.kind).toBe("RESUME");
+    expect(op?.phase).toBe("COMPLETED");
+    const env = h.store.getEnvironment(h.env.env_id);
+    expect(env?.state).toBe("READY");
+    expect(env?.generation).toBe(2);
+    expect(env?.current_checkpoint_id).toBe(h.pinned.checkpoint_id);
+    expect(h.port.releaseCalls).toHaveLength(0);
+    await app.close();
+    h.store.close();
+  });
+
+  it("COMPG-R2-neg-wrong-incarnation: a foreign incarnation never receives the queued prepare; its result submission is a stale refusal that does not resolve the owning waiter", async () => {
+    const h = await r2Harness({ bridge: true, deliveryTimeoutMs: 5000 });
+    const app = await r2App(h.registry);
+    // The owning incarnation is live/registered first (see the positive test).
+    expect(await r2BridgePoll(app, R2_INC)).toBeNull();
+    const journey = h.resume.resume(await r2Request(h, R2_INC, `resume-${h.env.env_id}-r2w`));
+    const prepareCommand = await r2PollUntilCommand(app, R2_INC);
+    // The foreign incarnation polls: no delivery (incarnation fence).
+    expect(await r2BridgePoll(app, R2_FOREIGN)).toBeNull();
+    // A result for the queued command from the WRONG incarnation is a stale
+    // refusal — it must NOT resolve the owning waiter.
+    const wrongIdentity = await r2SubmitResult(app, prepareCommand.command_id as string, R2_FOREIGN, {
+      status: "TERMINAL",
+    });
+    expect(wrongIdentity).toMatchObject({ ack: true, disposition: "stale" });
+    // The owning incarnation's typed result still resolves the dispatch and
+    // the journey completes (the stale submission corrupted nothing).
+    const submitted = await r2SubmitResult(app, prepareCommand.command_id as string, R2_INC, r2TerminalPrepareOutcome(prepareCommand));
+    expect(submitted).toMatchObject({ ack: true, disposition: "accepted" });
+    const restoreCommand = await r2PollUntilCommand(app, R2_INC);
+    await r2SubmitResult(app, restoreCommand.command_id as string, R2_INC, {
+      status: "INSTALLED",
+      checkpoint_id: h.pinned.checkpoint_id,
+      target_root: "/wksp/compg-r2",
+    });
+    const outcome = await journey;
+    expect(outcome.kind).toBe("ready");
+    await app.close();
+    h.store.close();
+  });
+
+  it("COMPG-R2-neg-unclaimed (journey): the owning incarnation registers but never claims the queued prepare -> the bounded typed refusal -> Resume fail-closes PREPARE_FAILED with the durable failure facts", async () => {
+    const h = await r2Harness({ bridge: true, deliveryTimeoutMs: 60 });
+    const app = await r2App(h.registry);
+    // One poll registers the owning incarnation's handlers + live record;
+    // the queued command is then never claimed by anyone.
+    expect(await r2BridgePoll(app, R2_INC)).toBeNull();
+    const outcome = await h.resume.resume(await r2Request(h, R2_INC, `resume-${h.env.env_id}-r2u`));
+    expect(outcome.kind).toBe("failed");
+    if (outcome.kind !== "failed") throw new Error("expected failed");
+    expect(outcome.result.outcome).toBe("PREPARE_FAILED");
+    // Durable failure facts: op FAILED, env RELEASED, the pinned checkpoint
+    // untouched, the new-generation allocation released exactly once.
+    expect(soleResumeOp(h.store, h.env.env_id).phase).toBe("FAILED");
+    const env = h.store.getEnvironment(h.env.env_id);
+    expect(env?.state).toBe("RELEASED");
+    expect(env?.current_checkpoint_id).toBe(h.pinned.checkpoint_id);
+    expect(h.port.releaseCalls).toHaveLength(1);
+    await app.close();
+    h.store.close();
+  });
+
+  it("COMPG-R2-neg-unclaimed (seam): a minted prepare command nobody claims resolves with the bounded typed AMBIGUOUS refusal — never a hang", async () => {
+    const h = await r2Harness({ bridge: true, deliveryTimeoutMs: 60 });
+    const app = await r2App(h.registry);
+    // The owning incarnation registers (one poll); the direct-construction
+    // fixture mirrors RES002-N3 (claim + seeded live allocation).
+    expect(await r2BridgePoll(app, R2_INC)).toBeNull();
+    const claimed = claimResume(h.store, h.env.env_id, `resume-${h.env.env_id}-r2s`);
+    seedLiveAllocation(h.store, h.env.env_id, claimed.operation.expected_generation, "own-r2", "alloc-r2");
+    const env = h.store.getEnvironment(h.env.env_id);
+    const command = h.registry.queueResumePrepare({
+      fence: {
+        envId: h.env.env_id,
+        opId: claimed.operation.op_id,
+        operationToken: claimed.operation_token,
+        generation: claimed.operation.expected_generation,
+        ownerId: "own-r2",
+        stateVersion: env?.state_version as number,
+      },
+      allocation: { kind: "fixed_pool", allocation_id: "alloc-r2" },
+      order: {
+        tenant: TENANT,
+        env_id: h.env.env_id,
+        generation: claimed.operation.expected_generation,
+        owner_id: "own-r2",
+        agent_incarnation_id: R2_INC,
+        op_id: claimed.operation.op_id,
+        operation_token: claimed.operation_token,
+        allocation: { kind: "fixed_pool", allocation_id: "alloc-r2" },
+      },
+    });
+    expect(command.command_kind).toBe("prepare");
+    // The foreign incarnation polls while the command is queued: no delivery.
+    expect(await r2BridgePoll(app, R2_FOREIGN)).toBeNull();
+    // Unclaimed within the bounded window: the dispatch resolves with the
+    // typed AMBIGUOUS prepare refusal echoing the command fence.
+    await expect(h.registry.dispatchResumePrepare(command)).resolves.toMatchObject({
+      command_kind: "prepare",
+      command_id: command.command_id,
+      env_id: h.env.env_id,
+      generation: claimed.operation.expected_generation,
+      owner_id: "own-r2",
+      agent_incarnation_id: R2_INC,
+      status: "AMBIGUOUS",
+      reason: "node checkpoint delivery timed out without a live agent poll",
+    });
+    // Cleanup the direct-construction claim through the failure primitive.
+    h.store.failEnvironmentResume({
+      env_id: h.env.env_id,
+      op_id: claimed.operation.op_id,
+      operation_token: claimed.operation_token,
+      generation: claimed.operation.expected_generation,
+      state_version: h.store.getEnvironment(h.env.env_id)?.state_version as number,
+      result: { outcome: "RESTART_RESOLVED", reason: "test cleanup" },
+      error_text: "test cleanup",
+      release: null,
+      now: NOW,
+    });
+    await app.close();
+    h.store.close();
+  });
+
+  it("COMPG-R2-neg-unbridged: without the bridge armed, dispatch keeps the EXACT pre-existing typed refusal -> Resume fail-closes PREPARE_FAILED", async () => {
+    const h = await r2Harness({ bridge: false });
+    const outcome = await h.resume.resume(await r2Request(h, "agent-inc-compg-r2-never-registered", `resume-${h.env.env_id}-r2n`));
+    expect(outcome.kind).toBe("failed");
+    if (outcome.kind !== "failed") throw new Error("expected failed");
+    expect(outcome.result.outcome).toBe("PREPARE_FAILED");
+    expect(outcome.result.reason).toContain("no resume prepare handler is registered for the command incarnation");
+    expect(soleResumeOp(h.store, h.env.env_id).phase).toBe("FAILED");
+    expect(h.store.getEnvironment(h.env.env_id)?.state).toBe("RELEASED");
+    expect(h.port.releaseCalls).toHaveLength(1);
+    h.store.close();
+  });
+
+  it("COMPG-R2-registration: a bridge poll registers the per-incarnation resume-prepare handler (owner exactly-once conflict); re-arming the bridge is refused", async () => {
+    const h = await r2Harness({ bridge: true });
+    const app = await r2App(h.registry);
+    // An incarnation that never polled has NO resume-prepare handler yet.
+    h.registry.registerResumePrepareHandler({ agent_incarnation_id: "inc-compg-r2-never" }, async () => undefined);
+    await r2BridgePoll(app, "inc-compg-r2-reg");
+    expect(() =>
+      h.registry.registerResumePrepareHandler({ agent_incarnation_id: "inc-compg-r2-reg" }, async () => undefined),
+    ).toThrowError(EnvironmentServiceError);
+    // Composition exactly-once: re-arming the bridge is refused.
+    expect(() => h.registry.bridgeNodeCheckpointDispatch()).toThrowError(EnvironmentServiceError);
+    await app.close();
+    h.store.close();
+  });
+});
+
