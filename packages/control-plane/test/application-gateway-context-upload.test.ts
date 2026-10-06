@@ -270,13 +270,17 @@ function signEnvelope(options: SignOptions = {}): ApplicationInvokeEnvelope {
     nonce: nextId("nonce"),
     operation_key: options.operationKey ?? derived,
   };
+  // #214 subject binding: the proof covers the canonical payload PLUS the
+  // exact subject riding the envelope principal block (the admin signer and
+  // this mirror signer follow the same domain).
+  const subject = options.subject === null ? undefined : (options.subject ?? { kind: "user", subject_id: "7", username: "operator-ctx" });
   const principal: Record<string, unknown> = {
     tenant: options.principalTenant ?? tenant,
     role,
-    subject: options.subject === null ? undefined : (options.subject ?? { kind: "user", subject_id: "7", username: "operator-ctx" }),
+    subject,
   };
   return {
-    assertion: { key_id: options.keyId ?? "application-assertion-v1", payload, proof: applicationAssertionProof(options.secret ?? SECRET, payload) },
+    assertion: { key_id: options.keyId ?? "application-assertion-v1", payload, proof: applicationAssertionProof(options.secret ?? SECRET, payload, subject) },
     principal: { ...principal, ...(options.forgedPrincipal ?? {}) } as ApplicationInvokeEnvelope["principal"],
     request: { method, path: sendPath, body: sendBody },
     ...(options.forgedEnvelopeField ?? {}),

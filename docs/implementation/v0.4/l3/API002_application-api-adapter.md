@@ -207,3 +207,76 @@ fake backend proves admission + fingerprint honesty only).
 2. Production storage for `build-contexts/**` rides the already-composed `storage` dep
    (`composition.ts` wires `base.storage` into the gateway when configured); unconfigured stays
    typed `unavailable` (fail-closed, N6 discipline).
+
+# Appendix B — Principal-subject binding (dispatch `v0.4-API002-SUBJ1`, #214)
+
+Repair of the seam recorded in appendix A.3 and flagged as finding F1 in the PR #213 review
+(comment 6007632390): `principal.subject` rode the admin→CP invoke channel OUTSIDE the
+HMAC-covered `ApplicationAssertionPayload`, so an active on-path attacker could rewrite the
+subject of an in-flight invoke and forge `BuildSource.uploaded_by`.
+
+## B.1 Mechanism — HMAC input-domain extension, zero S0 schema change
+
+The frozen `ApplicationAssertionPayloadSchema` is `.strict()`; it cannot carry a subject field
+and the S0 amendment path was NOT needed. Instead the proof domain was extended (the dispatch's
+preferred option):
+
+```
+proof = HMAC-SHA256(secret,
+          applicationAssertionSigningInput(payload)   // canonical payload, unchanged
+        + "\n"                                        // collision-free separator
+        + applicationSubjectBindingInput(subject))    // canonical subject line, new
+```
+
+`applicationSubjectBindingInput` (mirrored byte-for-byte in `packages/admin/src/application-api.ts`
+and `packages/control-plane/src/application-gateway.ts`):
+
+- absent subject ⇒ the fixed line `application-assertion-subject-v1:null`
+  (`APPLICATION_SUBJECT_BINDING_DOMAIN`);
+- present subject ⇒ `stableStringify({credential_name, kind, subject_id, username})` with the
+  nullish display fields normalized to `null` — every identity-bearing field is covered.
+
+The `\n` separator cannot be smuggled through either component (stableStringify JSON-escapes
+newlines inside strings; the domain tag carries none). Admin signer
+(`signApplicationAssertion`) computes the proof over `principal.subject` — exactly the value the
+transport then places in the envelope — and the gateway recomputes over the subject that
+ACTUALLY arrives, so an added, removed or altered subject fails the proof check closed.
+
+## B.2 Gateway enforcement — channel-wide, before domain entry
+
+`admit()` wraps the configured verifier in a per-request adapter
+(`assertionSubjectBoundVerifier`) that routes the frozen
+`ApplicationAssertionVerifier.verify(assertion)` call made by
+`admitAdminControlPlaneAssertion` through the HMAC verifier's `verifySubjectBound(assertion,
+envelope.principal.subject ?? null)`:
+
+- HMAC verifier (production composition): recomputes the proof over the arriving subject —
+  binding is enforced for EVERY action, not just the upload family.
+- A custom verifier that never adopted the subject-binding domain cannot cover a subject: an
+  envelope carrying one is rejected fail-closed (`unauthenticated`); subject-less envelopes
+  still delegate unchanged.
+- `AdmittedRequest.subject` is therefore the proof-covered value, and
+  `handleContextUpload` derives `uploaded_by` from it only.
+- The handler-level absent-subject fail-close (`unavailable`, zero puts) is retained as defense
+  in depth: a subject-less signature plus a subject-less envelope still cannot upload.
+
+Compatibility: assertions signed with the pre-#214 two-argument proof (canonical absent line)
+verify exactly as before for subject-less envelopes — the read-style flows and the composition
+suite's mirror signer are unchanged.
+
+## B.3 Oracle → test mapping (AC coverage)
+
+| Acceptance case | Tests |
+|---|---|
+| AC-SUBJ-1 signer binds subject | admin `application-api-subject-binding.test.ts`: recorded transport envelopes prove `proof == applicationAssertionProof(secret, payload, resolvedSubject)` and `≠` every other coverage (session user + machine Bearer); canonical line mirrors the gateway helper byte-for-byte over the full subject matrix; CP `application-gateway-subject-binding.test.ts`: canonical stability/divergence + proof-domain divergence oracles |
+| AC-SUBJ-2 (a) tampered/subject swapped | CP: five tamper shapes (swapped id, swapped kind, altered username, dropped username, machine swap) ⇒ typed `unauthenticated`, zero puts, zero domain calls; admin: real transport envelope replayed against the real loopback CP gateway with a swapped wire subject ⇒ `unauthenticated`, zero storage effects |
+| AC-SUBJ-2 (b) absent subject | CP: subject stripped after signing ⇒ `unauthenticated` at admission; subject injected onto a subject-less signature ⇒ `unauthenticated`; pre-subject legacy shape (signed absent + wire absent) ⇒ handler fail-close `unavailable`, zero puts (unchanged); admin: wire-stripped replay ⇒ `unauthenticated` |
+| AC-SUBJ-2 (c) no regression | all pre-existing suites green: CP application-gateway (28), application-gateway-context-upload (17, helper re-signed with the subject), composition (13); admin application-api (18), application-api-context-upload (13); full workspace typecheck + vitest |
+| AC-SUBJ-2 (d) channel-wide | CP: `environment:list` READ with swapped subject ⇒ `unauthenticated`, zero `list` calls (identical envelope with the covered subject ⇒ 200); `build:create` MUTATION with swapped subject ⇒ `unauthenticated` before domain entry; admin: `environment:list` replay variant |
+
+Non-claims (subject binding): the canonical helper remains a two-copy wire-format mirror (same
+discipline as `applicationAssertionSigningInput`; cross-package equality is test-pinned, not
+shared-module-enforced); the frozen `ApplicationAssertionVerifier.verify(assertion)` port is
+unchanged — the per-request adapter is gateway-internal; on-path attacker models beyond
+subject rewriting (full envelope replay with a stolen secret, transport compromise) remain
+outside HMAC scope.
