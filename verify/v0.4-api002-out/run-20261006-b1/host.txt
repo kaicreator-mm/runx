@@ -1,0 +1,83 @@
+tested_sha (C): 0457f0616c34e888424a672cf56b9e7d067cd531
+tree (C): c77b227c301f02f7060a648e54d58c4737c041d6
+base: fcd7eb4f9de1246a32b9719be60f94ce9f87e6a0 (integration head at dispatch; C is a direct child)
+branch: task/v0.4-API002-outcome-mapping
+operator: zcode-kimi-bld-api002-out (zCode CLI, dispatch v0.4-API002-OUT1, issue #217, adjudication comment 6009477833)
+run: run-20261006-b1
+result: five Windows gates PASS on C (install / control-plane typecheck / control-plane vitest / full typecheck / full test)
+
+== AC-OUT-2 disposition ==
+ADDITIVE S0 FIELD IMPLEMENTED (no C001 non-claim needed). The frozen ApplicationEnvironmentViewSchema
+is .strict(); a .nullish() field inside it is additive with zero deletions (the #212 context-upload
+amendment is the established precedent). Added ApplicationAllocationReleaseAmbiguitySchema
+({release_operation_id, checkpoint_id, checkpoint_revision}, strict) + view field
+allocation_release_ambiguous, superRefine-pinned: present <=> environment.state RELEASING AND
+allocation.allocated true AND active_operation_id == release_operation_id. Contract diff on C:
+63 insertions, 0 deletions (git diff --numstat). Gateway derives it only in the post-C2 window
+(state RELEASING + live RELEASE op + committed res001-c2:v1 fact); pre-C2 RELEASING, SAVING, READY,
+RELEASED and every other state carry nothing. Repair also found + fixed a second Finding-B root:
+the view's allocation fact counted only allocation-row state "live", so the real ambiguous window
+(row "releasing"/"ambiguous" under a still-live owner) broke the frozen allocated <=> live-owner
+invariant and made the view throw (typed unavailable). The held set is now {live, releasing,
+ambiguous} = "not yet proven released" (ENV001-F01: exact owner end is the only freeing authority).
+
+== Windows gates host (01-*.txt .. 05-*.txt; exit in matching .exit files) ==
+host: MINGW64_NT-10.0-26200 (Windows 10.0.26200)
+node: v24.21.0
+pnpm: 10.15.1
+git: git version 2.55.0.windows.5
+results (run on C, working tree clean apart from this untracked evidence dir; exact commands and
+full output in each file, exits captured by redirect, never through a pipe):
+gate1 pnpm install --frozen-lockfile EXIT=0
+gate2 pnpm --filter @ecf/control-plane typecheck EXIT=0
+gate3 pnpm exec vitest run --project @ecf/control-plane EXIT=0 (32 files: 31 passed | 1 skipped;
+485 tests: 452 passed | 32 skipped; includes the 3 new API002-OUT1 tests and 2 new API002-OUT2
+tests in packages/control-plane/test/application-gateway.test.ts: AC-OUT-1a save-during-active
+-> frozen conflict (never unavailable, "ENV001 admission rejected the Save claim"/"already active",
+zero second durable op), AC-OUT-1c release-during-active -> conflict variant, direct-construction
+EnvironmentStoreError code table (conflict/validation/not_found/tombstoned/incompatible_schema ->
+conflict/invalid/not_visible/not_visible/invalid), AC-OUT-2 positive (AMBIGUOUS allocator ->
+outcome ambiguous + environment_state RELEASING + view carries the observation with the exact
+release op id, C2 identity, revision 1; allocation fact stays allocated; durable row state
+ambiguous) and AC-OUT-2 adversarial negative (READY / SAVING / pre-C2 RELEASING / terminal
+RELEASED views carry nothing))
+gate4 pnpm typecheck EXIT=0
+gate5 pnpm test EXIT=0 (124 files: 119 passed | 5 skipped; 1803 tests: 1719 passed | 83 skipped;
+includes the 5 new contracts S0 tests in packages/contracts/test/application-api.test.ts
+" s0-additive:allocation-release-ambiguity": observation accepted exactly in the ambiguous window,
+pre-amendment views stay valid without the field, rejected in every non-RELEASING state and beside
+a freed allocation fact or non-active op reference, strict sub-schema; and the tightened admin
+ui-environments.test.ts UX001-N3 double-submit assertion: data-error-code="conflict" only,
+unavailable explicitly absent, "already active" rendered, authoritative SAVING pill unchanged —
+end-to-end through the real admin server + CP gateway composition)
+gate-5 note 1: first attempt EXIT=1 on an UNRELATED multi-process load flake
+(@ecf/node-agent test/assignment-redelivery.regression.test.ts "one immutable assignment must not
+invoke the runtime twice": fixture harnessError true under full-suite worker load; outside this
+dispatch's write set — no node-agent file is touched by C). That test passes in isolation on the
+same host and the full suite was re-run to the PASS recorded here. Nothing in the API002 write set
+failed in either run.
+gate-5 note 2: the known autocrlf EOL rewrite of
+packages/network/test/__snapshots__/gateway-config.test.ts.snap occurred during the run and was
+restored immediately after (git status clean for packages/network; never committed).
+
+== Root-cause record (Finding A / AC-OUT-1) ==
+The domain admission denial arrives typed from the dedicated Store claim primitives:
+claimCheckpointSave / claimEnvironmentRelease (and claimEnvironmentResume) re-run the frozen ENV001
+admitEnvironmentOperation in-transaction and throw EnvironmentStoreError("conflict", "ENV001
+admission rejected the Save/Release claim: operation <id> is already active (P0: one at a time)").
+EnvironmentStoreError extends plain Error; only the ENV002 service surface translated it
+(mapStoreError) while the lifecycle routes call CHK002/RES001/RES002 services directly, so the
+gateway's toApplicationError fell through to the generic unavailable bucket -> typed 503. Fix:
+mapEnvironmentStoreError at the gateway boundary, mirroring mapStoreError code-for-code (conflict
+-> conflict 409-class). The admin adapter's ERROR_STATUS already mapped conflict -> 409; no
+adapter change was needed. Frozen-matrix citation: WAVE0-R1 task pack, API001 section, Contract paragraph "Represent safe
+invalid/unauthenticated/forbidden/not-visible/conflict/unsupported/unavailable/ambiguous/operation
+failure outcomes" — conflict and unavailable are distinct entries.
+
+== Non-claims ==
+No UI presentation change (the one tightened assertion proves the mapped class end-to-end; UX001/
+UX002 own rendering). No real provider ambiguous-release tuple: the fixture allocator reproduces
+the durable ALLOC001 markReleaseAmbiguous semantics exactly (row state "ambiguous", release never
+marked) but no real provider effect is exercised. No OSS signed delivery, no real transport beyond
+the loopback in-process gateway used by the existing suites. VAL001 (#132) exercises the full
+outcome matrix on the real tuple.
