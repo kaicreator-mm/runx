@@ -706,6 +706,37 @@ export const ApplicationAllocationFactSchema = z
   });
 export type ApplicationAllocationFact = z.infer<typeof ApplicationAllocationFactSchema>;
 
+// ---------------------------------------------------------------------------
+// Allocation ambiguous-release observation — S0 additive amendment (#217
+// Finding B; dispatch v0.4-API002-OUT1, adjudication on #217 comment
+// 6009477833, the same additive-amendment route as the #212 upload family).
+//
+// During the release-ambiguous window — post CHECKPOINT_COMMITTED(C2), exact
+// ownership release uncertain — ENV001 F06 keeps the Environment non-terminal
+// RELEASING and the allocation fact above must keep reporting
+// `allocated: true` (an unconfirmed release is never optimistically freed).
+// The Environment-level RELEASING state was already projectable, but the
+// ALLOCATION row could not express "release in progress / uncertain". This
+// observation is ADDITIVE (`.nullish()` on the strict view: zero deletions,
+// every previously valid view stays valid) and is present ONLY in the
+// ambiguous window: state RELEASING with the live RELEASE operation holding
+// the committed release-internal checkpoint fact. Every non-ambiguous state
+// carries nothing (pinned by the view superRefine and the adversarial tests).
+// ---------------------------------------------------------------------------
+
+export const ApplicationAllocationReleaseAmbiguitySchema = z
+  .object({
+    /** The durable RELEASE operation whose exact ownership-release effect is unconfirmed. */
+    release_operation_id: IdSchema,
+    /** The release-internal committed checkpoint (C2) that precedes the uncertain release. */
+    checkpoint_id: IdSchema,
+    checkpoint_revision: z.number().int().min(1),
+  })
+  .strict();
+export type ApplicationAllocationReleaseAmbiguity = z.infer<
+  typeof ApplicationAllocationReleaseAmbiguitySchema
+>;
+
 export const ApplicationEnvironmentViewSchema = z
   .object({
     environment: EnvironmentSchema,
@@ -715,6 +746,13 @@ export const ApplicationEnvironmentViewSchema = z
     /** Logical delete may finish before backing-artifact purge. */
     purge_pending: z.boolean(),
     workspace: ApplicationWorkspaceSummarySchema,
+    /**
+     * #217 Finding B (S0 additive): the allocation's ambiguous-release
+     * observation. Present only while the environment is in the
+     * release-ambiguous window; the allocation fact keeps reporting
+     * `allocated: true` there because the release is unconfirmed.
+     */
+    allocation_release_ambiguous: ApplicationAllocationReleaseAmbiguitySchema.nullish(),
   })
   .strict()
   .superRefine((view, ctx) => {
@@ -725,6 +763,31 @@ export const ApplicationEnvironmentViewSchema = z
         path: ["allocation"],
         message: "allocation fact must match the live owner",
       });
+    }
+    const releaseAmbiguity = view.allocation_release_ambiguous ?? null;
+    if (releaseAmbiguity != null) {
+      if (view.environment.state !== "RELEASING") {
+        ctx.addIssue({
+          code: "custom",
+          path: ["allocation_release_ambiguous"],
+          message:
+            "allocation release ambiguity is projectable only while the environment is in the non-terminal RELEASING window",
+        });
+      }
+      if (!view.allocation.allocated) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["allocation_release_ambiguous"],
+          message: "allocation release ambiguity requires the unconfirmed live allocation fact",
+        });
+      }
+      if (view.environment.active_operation_id !== releaseAmbiguity.release_operation_id) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["allocation_release_ambiguous"],
+          message: "allocation release ambiguity must reference the environment's active RELEASE operation",
+        });
+      }
     }
     if (view.owner != null && view.owner.env_id !== view.environment.env_id) {
       ctx.addIssue({

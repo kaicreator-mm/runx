@@ -72,6 +72,7 @@ import { EcfError } from "@ecf/contracts";
 import type {
   AdminControlPlaneAssertion,
   ApplicationAction,
+  ApplicationAllocationReleaseAmbiguity,
   ApplicationAssertionExpectedBinding,
   ApplicationAssertionVerification,
   ApplicationAssertionVerifier,
@@ -88,6 +89,7 @@ import type {
   Timestamp,
 } from "@ecf/contracts";
 import { EnvironmentService, EnvironmentServiceError } from "./environments.ts";
+import { parseReleaseC2Fact } from "./release-orchestration.ts";
 import type { CheckpointSaveService } from "./checkpoint-save.ts";
 import type { ReleaseOrchestrationService } from "./release-orchestration.ts";
 import type { ResumeOrchestrationService, ResumeRequest } from "./resume-orchestration.ts";
@@ -96,6 +98,7 @@ import type {
   RuntimeRevisionService,
   TrustedRuntimePrincipal,
 } from "./runtime-revisions.ts";
+import { EnvironmentStoreError } from "./store/sqlite.ts";
 import type { Store } from "./store/sqlite.ts";
 
 // ---------------------------------------------------------------------------
@@ -568,6 +571,35 @@ function mapEnvironmentServiceError(error: EnvironmentServiceError): Application
   }
 }
 
+/**
+ * #217 Finding A (AC-OUT-1): the domain admission denial for the Save /
+ * Save-then-Release / Resume claim routes arrives from the dedicated Store
+ * claim primitives as a typed `EnvironmentStoreError` — e.g.
+ * `ENV001 admission rejected the Save claim: operation <id> is already
+ * active (P0: one at a time)` carries the `conflict` class. The ENV002
+ * service surface translates this vocabulary through its `mapStoreError`,
+ * but the lifecycle handlers call CHK002/RES001/RES002 services directly,
+ * whose Store primitives throw it unwrapped. Before this mapping the typed
+ * conflict fell through the generic bucket below and surfaced as the
+ * 503-class `unavailable` outcome; this mapping preserves the frozen
+ * outcome-matrix class faithfully (conflict → 409-class, never unavailable).
+ * The code translation mirrors the ENV002 `mapStoreError` precedent exactly,
+ * so a store error yields the same application outcome on every route.
+ */
+function mapEnvironmentStoreError(error: EnvironmentStoreError): ApplicationError {
+  switch (error.code) {
+    case "not_found":
+    case "tombstoned":
+      // Foreign-existence denial is structurally generic (API002-N2).
+      return notVisibleApplicationError();
+    case "validation":
+    case "incompatible_schema":
+      return safeApplicationError("invalid", error.message);
+    case "conflict":
+      return safeApplicationError("conflict", error.message);
+  }
+}
+
 function mapEcfError(error: EcfError): ApplicationError {
   switch (error.code) {
     case "not_found":
@@ -597,6 +629,7 @@ function toApplicationError(error: unknown): ApplicationError {
     return safeApplicationError(error.code, error.message);
   }
   if (error instanceof EnvironmentServiceError) return mapEnvironmentServiceError(error);
+  if (error instanceof EnvironmentStoreError) return mapEnvironmentStoreError(error);
   if (error instanceof EcfError) return mapEcfError(error);
   const candidate = error as { name?: unknown; code?: unknown; message?: unknown };
   if (candidate?.name === "RuntimeRevisionServiceError" && typeof candidate.code === "string" && typeof candidate.message === "string") {
@@ -658,21 +691,62 @@ async function environmentView(gateway: InternalGateway, environment: Environmen
   const allocationRecord = owner != null
     ? gateway.store.findLiveAllocation("environment", environment.env_id, environment.generation)
     : undefined;
-  const liveAllocation = owner != null && allocationRecord != null && allocationRecord.state === "live" && allocationRecord.owner_id === owner.owner_id;
-  const allocationRef = liveAllocation && allocationRecord != null
+  // #217 Finding B: an allocation row in the release-ambiguous window is
+  // `releasing` (RELEASING_COMPUTE in flight) or `ambiguous` (uncertain exact
+  // ownership release). ENV001 frees an allocation ONLY on the confirmed
+  // owner end, and the live owner above is still attached in those states, so
+  // the truthful allocation fact keeps `allocated: true` — the previous
+  // `state === "live"`-only derivation reported `allocated: false` beside a
+  // live owner, broke the frozen `allocated ⇔ live owner` view invariant and
+  // made the whole view unprojectable (typed unavailable) in the window.
+  const allocationHeld =
+    owner != null &&
+    allocationRecord != null &&
+    (allocationRecord.state === "live" ||
+      allocationRecord.state === "releasing" ||
+      allocationRecord.state === "ambiguous") &&
+    allocationRecord.owner_id === owner.owner_id;
+  const allocationRef = allocationHeld && allocationRecord != null
     ? allocationRecord.resource_kind === "fixed_pool"
       ? { kind: "fixed_pool" as const, allocation_id: allocationRecord.allocation_id }
       : allocationRecord.resource_kind === "lease" && allocationRecord.lease_id != null && allocationRecord.lease_epoch != null
         ? { kind: "lease" as const, lease_id: allocationRecord.lease_id, epoch: allocationRecord.lease_epoch }
         : null
     : null;
+  // #217 Finding B (AC-OUT-2): the allocation's ambiguous-release observation,
+  // present ONLY in the post-C2 uncertain window — state RELEASING with the
+  // live RELEASE operation carrying the committed release-internal checkpoint
+  // fact (ENV001 F06: committed checkpoint + unconfirmed exact ownership
+  // release stays non-terminal RELEASING). Pre-C2 RELEASING (internal Save
+  // phase) and every non-RELEASING state carry nothing; the allocation fact
+  // above keeps reporting `allocated: true` here because the release is not
+  // yet authoritative.
+  let allocationReleaseAmbiguous: ApplicationAllocationReleaseAmbiguity | null = null;
+  if (environment.state === "RELEASING" && environment.active_operation_id != null) {
+    const releaseOperation = gateway.store.getEnvironmentOperation(environment.active_operation_id);
+    if (
+      releaseOperation != null &&
+      releaseOperation.env_id === environment.env_id &&
+      releaseOperation.kind === "RELEASE"
+    ) {
+      const c2 = parseReleaseC2Fact(releaseOperation.effect_ids);
+      if (c2 != null) {
+        allocationReleaseAmbiguous = {
+          release_operation_id: releaseOperation.op_id,
+          checkpoint_id: c2.checkpoint_id,
+          checkpoint_revision: c2.checkpoint_revision,
+        };
+      }
+    }
+  }
   return ApplicationEnvironmentViewSchema.parse({
     environment,
     owner,
-    allocation: { allocated: liveAllocation && allocationRef != null, allocation: allocationRef },
+    allocation: { allocated: allocationHeld && allocationRef != null, allocation: allocationRef },
     checkpoint: checkpointSummaryOf(gateway, environment),
     purge_pending: environment.deleted_at != null,
     workspace: workspaceSummary(),
+    allocation_release_ambiguous: allocationReleaseAmbiguous,
   });
 }
 
