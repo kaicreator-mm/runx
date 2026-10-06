@@ -644,6 +644,15 @@ export interface Store {
   getEnvironmentOperation(opId: string): EnvironmentOperation | undefined;
   /** RES001: durable op token read for the fenced same-key re-drive path. */
   getEnvironmentOperationToken(opId: string): string | undefined;
+  /**
+   * Composition-Completion-3 (#228): durable RuntimeOwner row read (by owner
+   * id) — the authority source the API002 gateway's live-owner projection
+   * names. Additive method-only read primitive (zero DDL, zero decision
+   * logic): the exact row `admitEnvironmentExecution` already guards against,
+   * exposed read-only so the composition derives environment-view owner facts
+   * ONLY from the durable owner store row (never caller input).
+   */
+  getEnvironmentOwner(ownerId: string): RuntimeOwner | undefined;
   claimEnvironmentOperation(input: {
     environment: Environment;
     operation: EnvironmentOperation;
@@ -3337,6 +3346,12 @@ export class SqliteStore implements Store {
   getEnvironmentOperationToken(opId: string): string | undefined {
     const row = this.opRow(opId);
     return row ? envString(row, "operation_token") : undefined;
+  }
+
+  /** Composition-Completion-3 (#228): durable owner row read for the live-owner projection (read-only). */
+  getEnvironmentOwner(ownerId: string): RuntimeOwner | undefined {
+    const row = this.get(`SELECT * FROM environment_runtime_owners WHERE owner_id = ?`, ownerId);
+    return row == null ? undefined : rowToEnvironmentOwner(row);
   }
 
   claimEnvironmentOperation(input: {
