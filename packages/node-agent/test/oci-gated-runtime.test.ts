@@ -24,6 +24,7 @@ import {
   type OciGatedPrepared,
   type OciGatedPrepareRequest,
 } from "../src/oci-gated-runtime.ts";
+import { WORKSPACE_CONTRACT_VERSION } from "@ecf/contracts";
 import { sanitizeJobEnv } from "../src/runner.ts";
 import { makeFakeChild, type FakeChild } from "./helpers.ts";
 
@@ -873,6 +874,15 @@ describe("capability descriptor + supports (K7)", () => {
     expect(d.protocol).toBe("runx-environment");
     expect(d.tuples[0]?.network_enforcer).toBe("n001-netns-nft");
     expect(d.tuples[0]?.platform).toMatch(/^linux\//);
+  });
+
+  it("CC2 (#225): the advertised workspace contract is the CHK001 canonical the runtime enforces (API002-created environments negotiate against it)", () => {
+    // Pre-#225 the descriptor advertised the NET001 placeholder "1" while the
+    // API002 create path pins WORKSPACE_CONTRACT_VERSION into the ENV002 row;
+    // the ENV003 exact-match negotiation then refused the REAL agent forever.
+    // The runtime's own seed validation enforces exactly this canonical.
+    const adapter = makeAdapter(new FakeDocker(), new FakeGateRuntime());
+    expect(adapter.capabilityDescriptor().workspace_contract_version).toBe(WORKSPACE_CONTRACT_VERSION);
   });
 
   it("supports refuses a mismatched declared platform; accepts matching/undeclared with pinned holder", () => {

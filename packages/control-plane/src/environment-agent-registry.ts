@@ -170,7 +170,13 @@ function prepareDeliveryTimeoutOutcome(command: EnvironmentPrepareCommand): Envi
   };
 }
 
-function allocationRefFromRecord(record: AllocationRecord): AllocationRef | null {
+/**
+ * Composition-Completion-2 (#225): derive the durable AllocationRef from a
+ * live allocation record. Exported additively for the composition callers
+ * (composition.ts prepares the dispatch input from the ENV002 create/claim
+ * return facts); the derivation itself is unchanged.
+ */
+export function allocationRefFromRecord(record: AllocationRecord): AllocationRef | null {
   if (record.state !== "live") return null;
   if (record.resource_kind === "fixed_pool") return { kind: "fixed_pool", allocation_id: record.allocation_id };
   if (record.resource_kind === "lease" && record.lease_id != null && record.lease_epoch != null) {

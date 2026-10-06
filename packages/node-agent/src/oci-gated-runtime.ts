@@ -30,6 +30,7 @@ import {
   EcfError,
   EnvironmentCapabilityDescriptorSchema,
   OciDigestSchema,
+  WORKSPACE_CONTRACT_VERSION,
   type EnvironmentCapabilityDescriptor,
   type JobAssignment,
   type NetworkSpec,
@@ -266,7 +267,16 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
     return EnvironmentCapabilityDescriptorSchema.parse({
       protocol: "runx-environment",
       protocol_version: "1",
-      workspace_contract_version: "1",
+      // Composition-Completion-2 (#225): the advertised workspace contract is
+      // the CHK001 canonical this runtime actually enforces (the owner
+      // Workspace Root seed validation in environment-runner prepare runs
+      // validateWorkspaceSeed against exactly WORKSPACE_CONTRACT_VERSION). The
+      // previous "1" was a NET001-B1 placeholder that contradicted the
+      // enforced contract and made the ENV003 exact-match capability
+      // negotiation refuse this runtime against every API002-created
+      // environment (the gateway pins the same CHK001 canonical into the
+      // ENV002 row) — live-verified at the #225 candidate on the WSL tuple.
+      workspace_contract_version: WORKSPACE_CONTRACT_VERSION,
       tuples: [{ platform: `linux/${arch}`, network_enforcer: "n001-netns-nft" }],
     });
   }

@@ -51,15 +51,21 @@ import type { LeaseManager } from "./leases.ts";
 import type { PoolManager } from "./pool.ts";
 import { EnvironmentService } from "./environments.ts";
 import { RuntimeRevisionService } from "./runtime-revisions.ts";
-import type { RuntimeManifestVerifier } from "./runtime-revisions.ts";
+import type {
+  RequestRuntimeBuildInput,
+  RuntimeBuildOperationRecord,
+  RuntimeManifestVerifier,
+  RuntimeRevisionServiceDeps,
+} from "./runtime-revisions.ts";
 import { createRegistryManifestVerifier } from "./runtime-revisions/registry-manifest-verifier.ts";
 import { CheckpointSaveService } from "./checkpoint-save.ts";
 import { ReleaseOrchestrationService } from "./release-orchestration.ts";
 import { ResumeOrchestrationService } from "./resume-orchestration.ts";
+import { allocationRefFromRecord } from "./environment-agent-registry.ts";
 import type { EnvironmentAgentRegistry } from "./environment-agent-registry.ts";
 import { createApplicationGateway, createHmacApplicationAssertionVerifier } from "./application-gateway.ts";
 import { ApplicationGatewayError } from "./application-gateway.ts";
-import type { ApplicationGateway } from "./application-gateway.ts";
+import type { ApplicationGateway, EnvironmentCommandDispatch } from "./application-gateway.ts";
 import type { Clock, ControlPlaneConfig } from "./config.ts";
 import type { Store } from "./store/sqlite.ts";
 
@@ -194,6 +200,41 @@ function disabledManifestVerifier(reason: string): RuntimeManifestVerifier {
 }
 
 // ---------------------------------------------------------------------------
+// Composition-Completion-2 (#225) — the production build-commit caller.
+//
+// The RT003 owner state machine parks a successful backend publication at
+// VERIFYING (`requestBuild` returns there; the owner deliberately separates
+// backend completion from independent registry verification). This composition
+// seam is the missing production caller: when the composed build backend
+// completes, it drives the ALREADY-COMPOSED verifier through
+// `verifyAndCommitReady` and returns the post-commit record — a REAL build
+// lands its READY revision row inline with the digest chain intact. Owner
+// semantics are untouched: a FAILED backend result keeps the typed failure
+// record verbatim (no revision row), and an independent-verification mismatch
+// keeps the owner's PUBLICATION_AMBIGUOUS record (no revision row). The
+// disabled composition (no build group) still refuses admission before any
+// backend side effect; the exact `manifest_verifier_unconfigured` surface is
+// preserved through the same disabled verifier.
+// ---------------------------------------------------------------------------
+
+export class ComposedBuildCommitRevisions extends RuntimeRevisionService {
+  private readonly commitStore: Store;
+
+  constructor(deps: RuntimeRevisionServiceDeps, commitStore?: Store) {
+    super(deps);
+    this.commitStore = commitStore ?? deps.store;
+  }
+
+  override async requestBuild(input: RequestRuntimeBuildInput): Promise<RuntimeBuildOperationRecord> {
+    const record = await super.requestBuild(input);
+    if (record.state !== "VERIFYING") return record;
+    const outcome = await this.verifyAndCommitReady(input.principal, record.operation_id);
+    if (outcome.kind === "not-ready") return outcome.operation;
+    return this.commitStore.getBuildOperation(record.operation_id) ?? record;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Phase 1 — store-level domain (RT003 → ALLOC001 → ENV002) + the capability
 // status. Runs before the ENV003 registry exists (server.ts constructs it).
 // ---------------------------------------------------------------------------
@@ -286,7 +327,12 @@ export function composeEnvironmentDomainBase(deps: EnvironmentDomainBaseDeps): E
           verifyTimeoutMs: buildGroup.adapter.timeouts.verify_ms,
         })
       : disabledManifestVerifier(MANIFEST_VERIFIER_UNCONFIGURED);
-  const runtimeRevisions = new RuntimeRevisionService({
+  // Composition-Completion-2 (#225): the composed service carries the
+  // production build-commit caller — a backend completion at VERIFYING is
+  // driven through the composed verifier to the READY revision row before the
+  // admission response returns (the INT001 defect: real builds previously
+  // stopped at VERIFYING with an empty runtime_revisions table).
+  const runtimeRevisions = new ComposedBuildCommitRevisions({
     store,
     backend:
       buildReason == null && buildAdapter != null
@@ -396,6 +442,57 @@ export function composeEnvironmentDomainServices(deps: EnvironmentDomainServices
     return { agent_incarnation_id: live.agent_incarnation_id };
   };
 
+  // Composition-Completion-2 (#225): the ENV003 command dispatch callers. The
+  // ENV002 create/admission path (through the application gateway) hands its
+  // owner-return facts here; the composition derives the ENV003 fence +
+  // durable AllocationRef and queues the prepare/execute intents on the SAME
+  // registry command channel the checkpoint kinds ride (registry queue →
+  // agent poll → result → next step). A replay (no writer token) never
+  // dispatches (MUST_NOT_REPLAY_EFFECT), and an admission without a LIVE
+  // durable allocation dispatches nothing — queuePrepare/queueExecute keep
+  // their exact typed admission/refusal authority at every step.
+  const environmentCommandDispatch: EnvironmentCommandDispatch = {
+    prepareFromCreate({ principal, created }) {
+      if (created.kind !== "created" || created.operationToken == null) return;
+      const allocation = created.allocation;
+      if (allocation == null || (allocation.status !== "allocated" && allocation.status !== "pending")) return;
+      const ref = allocationRefFromRecord(allocation.allocation);
+      if (ref == null) return;
+      registry.queuePrepare({
+        principal,
+        fence: {
+          envId: created.environment.env_id,
+          opId: created.operation.op_id,
+          operationToken: created.operationToken,
+          generation: created.environment.generation,
+          ownerId: null,
+          stateVersion: created.environment.state_version,
+        },
+        ownerId: created.ownerId,
+        allocation: ref,
+      });
+    },
+    executeFromClaim({ principal, environment, operation, operationToken, spec }) {
+      if (operation.kind !== "EXECUTE" || environment.current_owner_id == null) return;
+      const live = store.findLiveAllocation("environment", environment.env_id, environment.generation);
+      const ref = live == null ? null : allocationRefFromRecord(live);
+      if (ref == null) return;
+      registry.queueExecute({
+        principal,
+        fence: {
+          envId: environment.env_id,
+          opId: operation.op_id,
+          operationToken,
+          generation: environment.generation,
+          ownerId: environment.current_owner_id,
+          stateVersion: environment.state_version,
+        },
+        allocation: ref,
+        spec,
+      });
+    },
+  };
+
   const applicationGateway = createApplicationGateway({
     verifier:
       config.principalChannel != null && config.principalChannel.secret.length >= 16
@@ -415,6 +512,12 @@ export function composeEnvironmentDomainServices(deps: EnvironmentDomainServices
     // refusal through the owner gateway error vocabulary (toApplicationError
     // preserves the reason verbatim in the typed `unavailable` outcome).
     resumeWorker,
+    // Composition-Completion-2 (#225): the ENV003 prepare/execute dispatch
+    // callers above — the create/execute admission paths queue their command
+    // intents through the registry (the INT001 defect: the real polling agent
+    // previously received `{"command":null}` forever and environments never
+    // left CREATING).
+    environmentDispatch: environmentCommandDispatch,
     ...(config.build != null ? { buildCapability: config.build.adapter.capability } : {}),
     ...(base.storage != null ? { storage: base.storage } : {}),
     // `now` is deliberately NOT overridden here: the API002 admission clock

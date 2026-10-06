@@ -83,12 +83,14 @@ import type {
   BuildRequest,
   Environment,
   EnvironmentOperation,
+  ExecutionSpec,
   RuntimeOwner,
   RuntimeRevisionRecord,
   StorageBackend,
   Timestamp,
 } from "@ecf/contracts";
 import { EnvironmentService, EnvironmentServiceError } from "./environments.ts";
+import type { EnvironmentCreateResult } from "./environments.ts";
 import { parseReleaseC2Fact } from "./release-orchestration.ts";
 import type { CheckpointSaveService } from "./checkpoint-save.ts";
 import type { ReleaseOrchestrationService } from "./release-orchestration.ts";
@@ -496,6 +498,17 @@ export interface ApplicationGatewayDeps {
   /** Composition-resolved resume worker identity (RES002 Q6/WIR001 input). */
   resumeWorker?: (input: { env_id: string }) => { agent_incarnation_id: string };
   /**
+   * Composition-Completion-2 (#225): the ENV003 command dispatch callers.
+   * When the environment create/execute admission completes durably, the
+   * gateway hands the admitted facts to the composed dispatcher, which queues
+   * the ENV003 prepare/execute intents through the EnvironmentAgentRegistry —
+   * the command channel the checkpoint kinds already ride. `undefined` (no
+   * ENV003 registry composed) keeps the pre-#225 behavior: admission completes
+   * durably and no command intent is queued. Mirrors the G3 `resumeWorker`
+   * composition-dep precedent (additive optional port; zero owner-logic edits).
+   */
+  environmentDispatch?: EnvironmentCommandDispatch;
+  /**
    * Live-owner projection seam. The public Store interface exposes no
    * RuntimeOwner read; composition (WIR001) supplies the projection once the
    * store lane adds the public read primitive. Unconfigured => environment
@@ -514,6 +527,30 @@ export interface ApplicationGateway {
   handle(envelope: unknown): Promise<ApplicationInvokeResult>;
 }
 
+/**
+ * Composition-Completion-2 (#225): the ENV003 command dispatch ports. The
+ * gateway routes only hand over the OWNER-return facts (ENV002 create result /
+ * EXECUTE claim result + the admitted ExecutionSpec); the composition derives
+ * the ENV003 fence + AllocationRef and calls the registry's
+ * queuePrepare/queueExecute. A replay (no writer token) is never dispatched —
+ * MUST_NOT_REPLAY_EFFECT stays the ENV002 owner authority.
+ */
+export interface EnvironmentCommandDispatch {
+  /** Queue the ENV003 prepare intent for a freshly admitted CREATE. */
+  prepareFromCreate(input: {
+    principal: TrustedRuntimePrincipal;
+    created: EnvironmentCreateResult;
+  }): void;
+  /** Queue the ENV003 execute intent for a freshly claimed EXECUTE op. */
+  executeFromClaim(input: {
+    principal: TrustedRuntimePrincipal;
+    environment: Environment;
+    operation: EnvironmentOperation;
+    operationToken: string;
+    spec: ExecutionSpec;
+  }): void;
+}
+
 interface InternalGateway {
   verifier: ApplicationAssertionVerifier | undefined;
   store: Store;
@@ -523,6 +560,7 @@ interface InternalGateway {
   checkpointSave?: CheckpointSaveService;
   resume?: ResumeOrchestrationService;
   resumeWorker?: (input: { env_id: string }) => { agent_incarnation_id: string };
+  environmentDispatch?: EnvironmentCommandDispatch;
   ownerProjection?: (input: { env_id: string; owner_id: string }) => RuntimeOwner | undefined;
   storage?: StorageBackend;
   buildCapability?: BuildBackendCapability;
@@ -996,6 +1034,10 @@ async function handleEnvironmentCreate(gateway: InternalGateway, admitted: Admit
     request.network,
     request.idempotency_key,
   );
+  // Composition-Completion-2 (#225): the ENV003 prepare dispatch rides the
+  // freshly admitted CREATE. A replay carries no writer token and never
+  // dispatches (MUST_NOT_REPLAY_EFFECT, ENV002 owner authority).
+  gateway.environmentDispatch?.prepareFromCreate({ principal: trustedPrincipal(admitted), created });
   return mutationResponse(created.environment.state, created.operation);
 }
 
@@ -1019,6 +1061,19 @@ async function handleExecute(gateway: InternalGateway, admitted: AdmittedRequest
     inputHash,
     parsed.expected_state_version,
   );
+  // Composition-Completion-2 (#225): the ENV003 execute dispatch rides the
+  // freshly claimed EXECUTE op (the admitted spec is only visible at this
+  // boundary; the claim itself persists an irreversible input hash). A replay
+  // carries no writer token and never dispatches.
+  if (claimed.kind === "created" && claimed.operationToken != null) {
+    gateway.environmentDispatch?.executeFromClaim({
+      principal: trustedPrincipal(admitted),
+      environment: claimed.environment,
+      operation: claimed.operation,
+      operationToken: claimed.operationToken,
+      spec: parsed.spec,
+    });
+  }
   return mutationResponse(claimed.environment.state, claimed.operation);
 }
 
@@ -1482,6 +1537,7 @@ export function createApplicationGateway(deps: ApplicationGatewayDeps): Applicat
     checkpointSave: deps.checkpointSave,
     resume: deps.resume,
     resumeWorker: deps.resumeWorker,
+    environmentDispatch: deps.environmentDispatch,
     ownerProjection: deps.ownerProjection,
     storage: deps.storage,
     buildCapability: deps.buildCapability,
