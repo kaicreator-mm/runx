@@ -1,0 +1,35 @@
+tested_sha (C): 112777381f7524446e5e1ddc4a84eb22c2f3672e
+tree (C): 2e5b8821372340a54a304c269793f7907b20aae3
+base: 0a308b3eafcb61a65976342500a5e4447aecdb2b (integration head at dispatch; branch started at base)
+operator: zcode-kimi-bld-api002-ctx (zcode CLI, dispatch v0.4-API002-CTX1, issue #212, adjudication comment 6006947308)
+branch: task/v0.4-API002-context-upload
+run: run-20261006-b1
+result: five Windows gates PASS on C (install / control-plane typecheck / control-plane vitest / full typecheck / full test). All AC-CTX-1..4 oracles green in gates 3/5.
+
+== Windows gates host (01-*.txt .. 05-*.txt; exit in matching .exit files) ==
+host: MINGW64_NT-10.0-26200 3.6.10-710e5275.x86_64 (Windows 10.0.26200)
+node: v24.21.0
+pnpm: 10.15.1
+git: git version 2.55.0.windows.5
+results (run on C = 112777381f7524446e5e1ddc4a84eb22c2f3672e; exact commands and full output in each file, exits captured by redirect, never through a pipe):
+gate1 pnpm install --frozen-lockfile EXIT=0
+gate2 pnpm --filter @ecf/control-plane typecheck EXIT=0
+gate3 pnpm exec vitest run --project @ecf/control-plane EXIT=0 (31 files: 30 passed | 1 skipped; 464 tests: 431 passed | 32 skipped; includes the new application-gateway-context-upload suite, 17 tests)
+gate4 pnpm typecheck EXIT=0
+gate5 pnpm test EXIT=0 (120 files: 116 passed | 4 skipped; 1739 tests: 1657 passed | 81 skipped; new suites: contracts application-api-context-upload 9 tests, control-plane application-gateway-context-upload 17 tests, admin application-api-context-upload 13 tests = 39 new oracles)
+gate-5 note: the known autocrlf EOL rewrite of packages/network/test/__snapshots__/gateway-config.test.ts.snap occurred during the run and was restored immediately after (git status clean for packages/; never committed).
+
+== S0 additive proof (AC-CTX-4) ==
+git diff --numstat 0a308b3..C:
+  89 0 packages/contracts/src/application-api.ts   (additions only — zero deleted lines)
+  15 1 packages/admin/src/application-api.ts
+  133 4 packages/control-plane/src/application-gateway.ts
+  84 0 docs/implementation/v0.4/l3/API002_application-api-adapter.md
+  three NEW test files (contracts/admin/control-plane upload suites); no other file touched (matches the adjudicated write set exactly).
+
+== Non-claims ==
+- No real OSS backend upload proof: tests use an in-memory StorageBackend fake exercising the same put + head + readback size/SHA-256 contract (the dev mem/fs backends implement it; the OSS path is the storage owner's surface).
+- Reject-before-full-body-buffering rides the deployment HTTP body limit: the admin Fastify app keeps the platform-default 1 MiB JSON body limit (composition-owned; recorded as composition input in L3 appendix A.5). The typed 64 MiB bound is proven at three layers: the S0 schema (exact padded-base64 length arithmetic, no decode), the admin adapter BEFORE any transport call (registrar-level direct construction, zero transport calls), and the CP gateway BEFORE any storage effect (call-counted zero-put proofs).
+- uploaded_by rides the assertion-authenticated invoke channel as principal.subject: the frozen S0 assertion payload carries no subject identity and the authorized amendment does not touch it; tenant/role remain payload-bound and the subject never widens any authorization. Recorded in L3 appendix A.3.
+- Build execution is RT002/RT003 ownership: the end-to-end upload -> build:create proof uses the fixture build backend (admission + input-fingerprint honesty + durable record source facts), not a real buildkit run.
+- No UX/UI work (UX001), no fresh multi-process operator-session recording (the admin suite already runs the real two-process loopback topology; API002-P4 ownership), no INT001 integration run, no merge.
