@@ -1,0 +1,36 @@
+== WIR001-P2 assembled multi-process smoke ==
+date: 2026-10-06T00:11:05Z
+root: /c/xDev/kAiCreator/runx/wir001-builder
+node: v24.21.0
+
+== starting control plane (S5 buildSystem path) ==
+cp: {"role":"cp","pid":25680,"url":"http://127.0.0.1:51403","dbPath":"C:\\Users\\15549\\AppData\\Local\\Temp\\wir001-p2-cp-KLNd5Y\\cp.sqlite","storage":"fs","gate":true,"principalChannel":true,"environmentDomain":true,"environmentAgents":true,"revision":{"revision_id":"runtime-wir001-p2","repository":"busybox","manifest_digest":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","platform":"linux/amd64"},"disabledCapabilities":["build:build_backend_unconfigured","registry:registry_unconfigured","resume_worker:resume_worker_identity_unresolved"]}
+cp url: http://127.0.0.1:51403
+== starting legacy fixed-pool agent (revisionLane wired, no environment runner) ==
+agent: {"role":"legacy-agent","pid":18924,"agent_id":"wir001-p2-legacy-agent","node_id":"wir001-p2-node","cpUrl":"http://127.0.0.1:51403","revisionLane":"wired","gatedOci":false}
+== starting admin (API002 S4 routes + assertion channel) ==
+admin: pid=1066246 url=http://127.0.0.1:22680
+
+== driver ==
+PASS P2 control_plane_health — deployment=wir001-p2
+PASS P2 admin_login — status=302
+PASS F3 job_submitted — status=201
+PASS F3 job_completed_by_legacy_agent — state=Completed error=-
+PASS F3 job_exit_code_0 — exit=0
+PASS F4 legacy_log_marker — 1 lines
+  create raw: {"ok":true,"result":{"api_version":"0.4.0-api001-r1","operation":{"op_id":"env-op-619867df0f5144ae224b4abb5c73847844e0633f","env_id":"env-0d7d1974091fdc7324a0fe7b9d1758690203e054","expected_generation":1,"expected_state_version":0,"kind":"CREATE","idempotency_key":"wir001-p2-env-1791245481963","input_hash":"0a5a6779fc133dd517e785277ff0e3e316053ca39f4d386892dba3b361b08e83","phase":"ADMITTED","pinne
+PASS P2 environment_create_via_application_api — phase=ADMITTED
+  execute raw: {"ok":false,"error":{"code":"conflict","message":"operation env-op-[redacted] is already active (P0: one at a time)","operation_id":null,"retryable":false}}
+PASS P2 environment_execute_via_application_api — typed owner fence (Windows tuple, no environment agent): operation env-op-[redacted] is already active (P0: one at a time)
+PASS P2 operation_poll_via_application_api — phase=ADMITTED
+PASS N2 legacy_agent_pool_node_online — status=online
+PASS N2 legacy_agent_still_only_job_work — job=Completed env_op=ADMITTED — no environment delivery to a legacy agent
+  admin list raw: 200 {"api_version":"0.4.0-api001-r1","environments":[{"environment":{"env_id":"env-0d7d1974091fdc7324a0fe7b9d1758690203e054","tenant":"default","revision_id":"runtime-wir001-p2","workspace_contract":{"root":"/workspace","contract_version":"0.4.0-workspace-r1"},"compute":{"cpu":1,"memory_gib":1,"disk_gib
+PASS P2 admin_two_process_application_channel — status=200
+  direct list raw: {"ok":true,"result":{"api_version":"0.4.0-api001-r1","environments":[{"environment":{"env_id":"env-0d7d1974091fdc7324a0fe7b9d1758690203e054","tenant":"default","revision_id":"runtime-wir001-p2","works
+  admin cross-tenant list raw: 200 {"api_version":"0.4.0-api001-r1","environments":[{"environment":{"env_id":"env-0d7d1974091fdc7324a0fe7b9d1758690203e054","tenant":"default","revision_id":"runtime-wir001-p2","workspace_contract":{"roo
+PASS P2 admin_channel_sees_created_environment — env_ids=["env-0d7d1974091fdc7324a0fe7b9d1758690203e054"]
+SUMMARY 13/13 PASS
+driver exit: 0
+== cp stderr (full) ==
+== agent stderr (full) ==
