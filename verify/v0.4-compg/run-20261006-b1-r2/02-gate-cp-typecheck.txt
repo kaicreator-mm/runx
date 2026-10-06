@@ -1,0 +1,8 @@
+== gate 2: pnpm --filter @ecf/control-plane typecheck (C=5097a70f4b2ad584f710a48427d4d3eca9bd25fc) ==
+date: 2026-10-06T10:42:54Z
+
+
+> @ecf/control-plane@0.1.0 typecheck C:\xDev\kAiCreator\runx\completion-g\packages\control-plane
+> tsc --noEmit -p tsconfig.json
+
+exit: 0
