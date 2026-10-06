@@ -1,0 +1,98 @@
+== Composition-Completion-2 (#225) evidence run-20261006-b1 — host identity ==
+run-id: run-20261006-b1 (dispatch v0.4-COMP2-B1, issue #225, contract #225 + dispatch comment 6018846337)
+candidate C: f354f572d9357b76d97889d5669420ca97c51e0e (commit 'feat(v0.4): composition callers — build-commit verify loop + environment prepare/execute dispatch (#225, v0.4-COMP2-B1)')
+C tree: a5f93e30023bf485553d307a2724c85b181122bd
+base: 37a8c275cb607d743f8e68732ab7c2acd8d7f3ba (version/v0.4.0 integration head at dispatch = branch start)
+branch: task/v0.4-composition-callers (worktree C:\xDev\kAiCreator\runx\compg2)
+
+Gates host: Windows 10.0.26200 x64, MINGW64/Git Bash (MSYS 3.6.10), node v24.21.0, pnpm 10.15.1
+Oracles host: WSL2 Ubuntu (kernel 6.18.40.1-microsoft-standard-WSL2) as root, docker 29.1.3, buildx 0.30.1
+  (docker-container builder compg2-builder, network=host + buildkitd [registry."127.0.0.1:5000"] http=true —
+  RT002 real-tuple precedent verify/v0.4-rt002 host.txt), node v24.21.0; WSL clone at /home/cc/runx
+  (git bundle fetch from the worktree, detached at C; harness run from the native copy — see below).
+
+Five Windows gates on the exact candidate C — ALL PASS (exit 0):
+  01 pnpm install --frozen-lockfile .................. exit 0
+  02 pnpm --filter @ecf/control-plane typecheck ...... exit 0
+  03 pnpm exec vitest run --project @ecf/control-plane exit 0 (477 passed | 32 skipped, 33 files passed 1 skipped)
+  04 pnpm typecheck .................................. exit 0 (12 packages)
+  05 pnpm test ...................................... exit 0 (1776 passed | 85 skipped, 124 files passed 6 skipped)
+Network snapshot file (packages/network/test/__snapshots__/gateway-config.test.ts.snap) rewritten by gate 05
+was restored post-run; never committed.
+
+06-build-loop.txt — decisive oracle (a) AC-CC2-1/AC-CC2-3a: PASS (19 PASS checks, driver exit 0).
+  The REAL production build-commit loop on the assembled stack: CP buildSystem with LIVE build admission
+  (docker-container buildx builder + throwaway loopback registry:2 + RT002-K4 credential reference + fs
+  storage), driven through the PRODUCTION application invoke route (context-upload -> build:create).
+  A REAL requestBuild (not registerPrebuilt) reaches phase PUBLISHED with a committed READY runtime_revision
+  row inline — the digest chain intact: revision.build_id === operation id, source_id, repository@manifest
+  digest still served by the registry (docker-content-digest match), platform, input_fingerprint ===
+  operation.input_fingerprint, publication complete+platform_verified, evidence_ref
+  oci-registry-manifest-verification (the composed production verifier). Postmortem sqlite: the READY
+  build-op + revision row; §3c negative: a broken context (COPY of a missing member) keeps the typed
+  build-op failure (phase FAILED, typed error) with NO revision row (readback not_visible).
+
+07-env-loop.txt — decisive oracle (b) AC-CC2-2/AC-CC2-3b: PASS (10 PASS checks, driver exit 0).
+  The REAL environment command loop on the assembled stack (COMP-G P3 topology: registry:2 busybox revision
+  registered through the composed production verifier, DNS fixture on 10.220.53.1, CP buildSystem with gate +
+  principal channel, REAL node main() agent with gated-OCI holder + DNS probe + designated checkpoint
+  storage). Through the PRODUCTION invoke route: environment create -> the REAL polling agent receives the
+  prepare command (env reaches READY; the durable owner row carries the agent's real incarnation
+  env-inc-… + capability envcap-… on node compg2-env-node) -> execute claim -> the REAL agent runs the
+  gated execution (live lane containers captured: ecfn1h-*/ecfn1w-*) -> EXECUTE op COMPLETED, execution row
+  TERMINAL exitCode 0. §3c negatives on the same stack:
+  - no owning live agent: a foreign agent's authenticated poll observes the exact pre-#225 surface
+    {"command":null} (the INT001 P1 s5 evidence shape) while the intent sits queued for the owner;
+  - wrong incarnation: a REAL-agent-token poll with a forged incarnation RECEIVES the queued prepare
+    command (wire positive — the INT001 defect mirrored positive), a wrong-incarnation result gets the
+    exact stale refusal {"ack":true,"disposition":"stale","reason":"full Environment result fence mismatch"}
+    with zero state regression, and the REAL agent's next poll revokes the forged delivery (incarnation
+    fence; CP registry evidence raw/07-cp-stderr-registry-evidence.txt).
+
+Unit coverage added (gate 03): packages/control-plane/test/composition-callers.test.ts (8 tests — build-commit
+loop positive/negatives incl. the exact manifest_verifier_unconfigured preserved surface + typed build-op
+failure/no revision row; environment loop positive through the composed application gateway + negatives:
+non-owning agent null command, wrong-incarnation stale refusal, create replay never re-dispatches) and
+packages/node-agent/test/oci-gated-runtime.test.ts CC2 descriptor regression (1).
+
+DISCOVERED + REPAIRED pre-existing cross-owner coherence defect (live-verified at the pre-repair candidate
+on the WSL tuple, harness/capability-diag.mjs): the node agent's ENV003 capability advertised
+workspace_contract_version "1" (a NET001-B1 placeholder, ad3a9b6) while the API002 create path pins the
+CHK001 canonical WORKSPACE_CONTRACT_VERSION ("0.4.0-workspace-r1") into the ENV002 row — the ENV003
+exact-match negotiation (environmentCapabilitySatisfies) therefore refused the REAL agent's poll forever:
+even with the composition callers wired, the polling agent kept receiving {"command":null}. The node's own
+workspace-seed validation already enforces exactly WORKSPACE_CONTRACT_VERSION (environment-runner prepare ->
+validateWorkspaceSeed), and the descriptor's workspace_contract_version has exactly ONE production consumer
+(the ENV003 poll advertisement; negotiateEnvironmentCapability has no production callers), so the repair
+aligns the advertisement with the enforced truth (oci-gated-runtime.ts capabilityDescriptor now advertises
+WORKSPACE_CONTRACT_VERSION) — the #222 "align payload with the S0 authority" repair class. Zero
+ENV002/API002/ENV003 owner-logic edits; flagged for reviewer attention.
+
+RECORDED FOLLOW-UP (not repaired; owner-module semantics outside this dispatch's composition class): the
+ENV003 incarnation revoke (revokeOldIncarnation) deletes the prepare intent with no re-queue and no terminal
+op failure — an incarnation supersession during the prepare window therefore strands the environment in
+CREATING (07-env-loop.txt OBSERVATION row; pre-existing, structurally unreachable before the composition
+callers existed). The EXECUTE leg by contrast terminates the op FAILED on revoke (owner asymmetry).
+Routed for the Controller's attention; the AC-CC2-2 wrong-incarnation negative (exact stale refusal) is
+proven without it.
+
+Non-claims (preserved):
+  - No new provider/OSS/cloud claim: both oracles ran on the local WSL tuple with a throwaway registry:2
+    (destroyed after each run) and the digest-pinned local busybox holder; no cloud worker involved.
+  - The environment oracle's revision was registered through the composed verifier via registerPrebuilt
+    (COMP-G P3 precedent) — the environment leg's realness claim is the create->prepare->execute->READY
+    journey through the REAL polling agent, not the revision's origin. Oracle (a) separately proves the
+    REAL build loop.
+  - egress_class "none" on the environment network spec (COMP-G P3 binding): the gated lane compiler
+    requires a scoped proxy endpoint for "registries" and this tuple has no proxy fixture (NET001 owns the
+    proxy legs).
+  - API002 single-instance nonce store + D003 single-active sqlite lock unchanged; the postmortem sqlite
+    reads run after CP teardown (the lock is process-lifetime exclusive).
+  - Agent log-chunk ingestion behavior unchanged (the #222 fix is in the base); not exercised here.
+  - The INT001 rerun, the CJ steps 5-13 downstream legs (save/release/resume), and the N1-N5/N9 negatives
+    needing READY/EXECUTING/RELEASED states remain the INT001 owner's follow-up work after this merge.
+
+Harness note: the WSL runs executed the harness from a native-FS copy (/root/compg2/harness) because the
+/mnt/c drvfs served stale file content to WSL across edits mid-run; the canonical harness sources live in
+this evidence dir (harness/) and were byte-copied before each run (content equality asserted by the copy
+step; the run logs record the native harness path).
