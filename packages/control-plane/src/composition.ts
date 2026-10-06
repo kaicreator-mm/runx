@@ -38,6 +38,7 @@ import type {
   BuildBackendCapability,
   BuildBackendResultPort,
   OfferEngine,
+  RuntimeOwner,
   RuntimeRef,
   RuntimeRevision,
   StorageBackend,
@@ -169,6 +170,14 @@ export interface ComposedEnvironmentDomain extends EnvironmentDomainBase {
    * `resume_worker_identity_unresolved` refusal when no live record exists.
    */
   resumeWorker: (input: { env_id: string }) => { agent_incarnation_id: string };
+  /**
+   * Composition-Completion-3 (#228): the composed live-owner projection (the
+   * same function handed to the application gateway). Exposed on the domain
+   * so the derivation surface is directly observable: the durable ENV002
+   * owner store row for the bound live owner, or `undefined` (the gateway's
+   * typed `unavailable` fence) for any forged/stale/ended input.
+   */
+  ownerProjection: (input: { env_id: string; owner_id: string }) => RuntimeOwner | undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -442,6 +451,26 @@ export function composeEnvironmentDomainServices(deps: EnvironmentDomainServices
     return { agent_incarnation_id: live.agent_incarnation_id };
   };
 
+  // Composition-Completion-3 (#228): the live-owner projection — the API002
+  // gateway's environment-view owner facts. The projection derives ONLY from
+  // the durable ENV002 owner store row (the port contract's named authority
+  // source; `getEnvironmentOwner` is the additive read primitive): a row is
+  // projected only when it IS the bound live owner of that environment
+  // (owner_id + env_id binding match, never ended). Anything else — unknown
+  // owner id, a foreign env binding, a stale/ended generation row — returns
+  // `undefined` and the gateway keeps its typed `unavailable` fence at
+  // application-gateway.ts (:718-725): fail-closed, never a fabricated owner.
+  // The gateway's input (env_id, owner_id) is the durable environment row's
+  // own current_owner_id binding — no caller input ever reaches this
+  // derivation as authority.
+  const ownerProjection = (input: { env_id: string; owner_id: string }): RuntimeOwner | undefined => {
+    const owner = store.getEnvironmentOwner(input.owner_id);
+    if (owner == null || owner.env_id !== input.env_id || owner.owner_id !== input.owner_id || owner.ended_at != null) {
+      return undefined;
+    }
+    return owner;
+  };
+
   // Composition-Completion-2 (#225): the ENV003 command dispatch callers. The
   // ENV002 create/admission path (through the application gateway) hands its
   // owner-return facts here; the composition derives the ENV003 fence +
@@ -518,6 +547,14 @@ export function composeEnvironmentDomainServices(deps: EnvironmentDomainServices
     // previously received `{"command":null}` forever and environments never
     // left CREATING).
     environmentDispatch: environmentCommandDispatch,
+    // Composition-Completion-3 (#228): the live-owner projection above — the
+    // INT001 R2 routed defect #3: owned-environment views were typed
+    // `unavailable` (ownerProjection never composed), and the view is the
+    // only generation/state_version source for CAS admission, so every
+    // post-READY lifecycle leg was unreachable. The seam stays optional at
+    // the gateway port: an uncomposed key keeps the exact typed `unavailable`
+    // fail-closed surface (asserted by the API002 gateway tests).
+    ownerProjection,
     ...(config.build != null ? { buildCapability: config.build.adapter.capability } : {}),
     ...(base.storage != null ? { storage: base.storage } : {}),
     // `now` is deliberately NOT overridden here: the API002 admission clock
@@ -533,5 +570,6 @@ export function composeEnvironmentDomainServices(deps: EnvironmentDomainServices
     resume,
     applicationGateway,
     resumeWorker,
+    ownerProjection,
   };
 }
