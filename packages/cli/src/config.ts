@@ -133,6 +133,41 @@ export const CliNetworkSchema = z.object({
 });
 export type CliNetwork = z.infer<typeof CliNetworkSchema>;
 
+// ---------------------------------------------------------------------------
+// WIR001 (Q3 Option A) additive capability/config groups. Mirror keys only —
+// the control-plane schema validates the groups strictly at
+// createControlPlane; a missing group composes the dependent capability
+// DISABLED with an explicit reason (never a silent default enabling it).
+// ---------------------------------------------------------------------------
+
+/** API002 admin→CP assertion channel (shared secret on both processes). */
+export const CliPrincipalChannelSchema = z
+  .object({
+    secret: z.string().min(16),
+    keyId: z.string().min(1).nullish(),
+  })
+  .strict();
+export type CliPrincipalChannel = z.infer<typeof CliPrincipalChannelSchema>;
+
+/** Environment feature flags (explicit operator opt-OUT only). */
+export const CliEnvironmentsSchema = z
+  .object({
+    enabled: z.boolean().nullish(),
+  })
+  .strict();
+export type CliEnvironments = z.infer<typeof CliEnvironmentsSchema>;
+
+/**
+ * Build backend group passthrough (RT002 adapter operator config, verbatim).
+ * The strict validation lives in the control-plane BuildBackendConfigSchema.
+ */
+export const CliBuildSchema = z
+  .object({
+    adapter: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+export type CliBuild = z.infer<typeof CliBuildSchema>;
+
 export const CliConfigSchema = z.object({
   deployment: z.string().min(1).default("dev"),
   homeRegion: z.string().min(1).default("fake-east"),
@@ -152,6 +187,14 @@ export const CliConfigSchema = z.object({
   tuning: CliTuningSchema.prefault({}),
   /** Break-glass SSH: instances bind this keypair at creation (§10.1). */
   ssh: CliSshSchema.prefault({}),
+  /** WIR001 Q3: N002 gate intent (absent = ungated deployment; the group is validated by the control plane). */
+  gate: z.record(z.string(), z.unknown()).nullish(),
+  /** WIR001 Q3: build backend group passthrough (absent = build admission disabled with reason). */
+  build: CliBuildSchema.nullish(),
+  /** WIR001 Q3: API002 assertion channel (absent = application routes fail closed). */
+  principalChannel: CliPrincipalChannelSchema.nullish(),
+  /** WIR001 Q3: environment feature flags (absent = compose with fail-closed admission). */
+  environments: CliEnvironmentsSchema.nullish(),
 });
 export type CliConfig = z.infer<typeof CliConfigSchema>;
 
@@ -238,6 +281,12 @@ export function envOverrides(env: Record<string, string | undefined>): Record<st
     const b = envBool(env.ECF_PUBLIC_WORKERS);
     if (b !== undefined) out.network = { publicIp: b };
   }
+
+  // WIR001 Q3: API002 assertion-channel env (shared secret on both processes).
+  const principalChannel: Record<string, unknown> = {};
+  if (env.ECF_APPLICATION_ASSERTION_SECRET) principalChannel.secret = env.ECF_APPLICATION_ASSERTION_SECRET;
+  if (env.ECF_APPLICATION_ASSERTION_KEY_ID) principalChannel.keyId = env.ECF_APPLICATION_ASSERTION_KEY_ID;
+  if (Object.keys(principalChannel).length > 0) out.principalChannel = principalChannel;
 
   return out;
 }

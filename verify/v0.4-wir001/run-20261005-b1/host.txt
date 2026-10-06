@@ -1,0 +1,49 @@
+== WIR001 evidence run-20261005-b1 host identity ==
+date: 2026-10-06T00:21:44Z
+host: Windows 10.0.26200 x64 (Git Bash), WSL2 Ubuntu for the P3 tuple probe
+node: v24.21.0 (fnm 24.21.0) · pnpm: 10.15.1
+code commit C: 301290e40f64e98fc1d8f44cb84c533826526b46 (tree 1494f0468ac073d4349ca775779f0ee53320bbc0)
+base: 69a40e31f3fbc22088391d803dc2fd3ca3222d08 (eab6c294 + bound pack v0.4-WIR001-eab6c294-E1)
+branch: task/v0.4-WIR001-composition-convergence
+
+== gates (five, all on the final C tree) ==
+01 pnpm install --frozen-lockfile: exit 0
+02 pnpm --filter @ecf/control-plane typecheck: exit 0
+03 pnpm --filter @ecf/control-plane test: exit 0 (414 passed / 32 skipped, 447)
+04 pnpm typecheck (all 11 packages): exit 0
+05 pnpm test (full): exit 0 — 113 files passed / 4 skipped (117); 1618 tests passed / 81 skipped (1700)
+   baseline at bind base: 1593 passed / 81 skipped (1675) — +25 WIR001 tests, zero regressions.
+   The gateway-config.test.ts.snap EOL-only rewrite after pnpm test was restored, never committed.
+
+== P2/F3/F4/N2 multi-process smoke (06) ==
+topology: CP process (S5 buildSystem path; pid/url in the transcript) + legacy fixed-pool
+agent process (revisionLane wired, no environment runner) + admin process (API002 S4
+routes + assertion channel). 13/13 checks PASS; the execute leg records the typed owner
+P0 fence conflict (Windows tuple has no environment agent) — the anticipated limitation.
+
+== F1/F2 oracles (07) ==
+migrations.test.ts + composition.test.ts: 17/17 passed, exit 0.
+
+== P3 (08) ==
+BLOCKED-with-evidence (gated-OCI tuple case ONLY): real tuple + assembled processes
+brought up and the revision-backed job dispatched; lane terminated Failed (typed);
+environment leg not attempted. Details in 08-p3-wsl-blocked.txt.
+
+== non-claims ==
+1. RT003 manifest verifier has no production implementation (Q4 binding): build admission
+   and prebuilt verification are fail-closed (manifest_verifier_unconfigured); READY
+   revisions in evidence were seeded out-of-band by harnesses via store.insertPrebuiltReady
+   (RT003 owns the authority) — never claimed as production verifier output.
+2. Multi-instance CP: API002 nonce store is process-local; multi-instance durable nonce
+   = explicit non-claim (single-instance v0.4 composition per the binding).
+3. Node CHK002 capture / CHK003 restore-install handlers: production runs unregistered
+   with explicit reasons (checkpoint_put_authority_unavailable /
+   runtime_revision_lookup_unavailable — G2/G4 owner follow-ups in L3 §4).
+4. RES002 resume worker identity (Q6): fail-closed resume_worker_identity_unresolved
+   (G3 owner follow-up: no public incarnation-read surface).
+5. CP-side assignment-level capability filtering for revision-backed Jobs (G6): enforced
+   as lane-level fail-closed (typed refusal before Running, zero processes); assignment-
+   level filtering needs an owner contract/scheduler surface — non-claim.
+6. P3 gated-OCI tuple: BLOCKED-with-evidence (08) — unit/fake lane evidence is not a
+   real-tuple claim.
+7. S5 root manifests: zero delta (Q8) — lockfile untouched, frozen install clean.
