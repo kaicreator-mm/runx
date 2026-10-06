@@ -10,6 +10,7 @@ import { chmod, lstat, mkdir, realpath, rm, stat, symlink, writeFile } from "nod
 // RES002 (Q3-A): additive import line — zero-deletion edit discipline.
 import { readdir } from "node:fs/promises";
 import path from "node:path";
+import { z } from "zod";
 import {
   CHK001_CONTRACT_VERSION,
   EcfError,
@@ -29,6 +30,7 @@ import {
   EnvironmentAgentPollResponseSchema,
   EnvironmentAgentResultAckSchema,
   EnvironmentAgentResultSchema,
+  EnvironmentPrepareCommandSchema,
   environmentCapabilitySatisfies,
 } from "../../contracts/src/environment-command.ts";
 import type {
@@ -55,10 +57,12 @@ import {
 import type {
   CheckpointCapture,
   CheckpointPutAuthority,
+  CheckpointSaveCaptureCommand,
   CheckpointSaveCaptureOutcome,
 } from "./checkpoint-capture.ts";
 import { CheckpointRestoreInstallCommandSchema } from "./checkpoint-restore-command.ts";
 import type {
+  CheckpointRestoreInstallCommand,
   CheckpointRestoreInstallOutcome,
 } from "./checkpoint-restore-command.ts";
 import type { CheckpointRestoreOutcome, CheckpointRestorer } from "./checkpoint-restore.ts";
@@ -74,6 +78,32 @@ export interface EnvironmentOciRuntime extends OciGatedLaneRuntime {
 export interface EnvironmentAgentTransport {
   poll(request: EnvironmentAgentPollRequest): Promise<EnvironmentAgentCommand | null>;
   result(result: EnvironmentAgentResult): Promise<EnvironmentAgentResultAck>;
+  /**
+   * Composition-Completion G5 (#220), node side: bridge poll/result for the
+   * checkpoint command kinds. Optional so embedder transports stay valid; the
+   * production EnvironmentHttpTransport implements both over the SAME
+   * agent-token authenticated HTTP machinery as poll/result.
+   */
+  checkpointPoll?(request: EnvironmentAgentPollRequest): Promise<BridgedCheckpointCommand | null>;
+  checkpointResult?(result: BridgedCheckpointCommandResult): Promise<EnvironmentAgentResultAck>;
+}
+
+/**
+ * A checkpoint command delivered through the ENV003 dispatch bridge.
+ * Composition-Completion R2 (#220): the RESUME resume-prepare command (an
+ * ENV003 environment command of the same bridge shape class) rides the same
+ * bridge channel.
+ */
+export type BridgedCheckpointCommand =
+  | CheckpointSaveCaptureCommand
+  | CheckpointRestoreInstallCommand
+  | EnvironmentPrepareCommand;
+
+/** The node-submitted typed outcome for one bridged checkpoint command. */
+export interface BridgedCheckpointCommandResult {
+  command_id: string;
+  agent_incarnation_id: string;
+  outcome: unknown;
 }
 
 /** Bounded observation for a redelivered command whose result was already submitted. */
@@ -119,6 +149,26 @@ export class EnvironmentHttpTransport implements EnvironmentAgentTransport {
 
   async result(result: EnvironmentAgentResult): Promise<EnvironmentAgentResultAck> {
     const response = await this.post("/v1/agent/environment/results", result);
+    return EnvironmentAgentResultAckSchema.parse(response);
+  }
+
+  /** G5 (#220): bridge poll — the same POST/auth machinery as poll(). */
+  async checkpointPoll(request: EnvironmentAgentPollRequest): Promise<BridgedCheckpointCommand | null> {
+    const response = await this.post("/v1/agent/environment/checkpoint-commands/poll", request);
+    const parsed = z
+      .object({
+        command: z
+          .union([CheckpointSaveCaptureCommandSchema, CheckpointRestoreInstallCommandSchema, EnvironmentPrepareCommandSchema])
+          .nullable(),
+      })
+      .strict()
+      .parse(response);
+    return parsed.command;
+  }
+
+  /** G5 (#220): bridge result submission — the same POST/auth machinery. */
+  async checkpointResult(result: BridgedCheckpointCommandResult): Promise<EnvironmentAgentResultAck> {
+    const response = await this.post("/v1/agent/environment/checkpoint-commands/results", result);
     return EnvironmentAgentResultAckSchema.parse(response);
   }
 
@@ -450,6 +500,38 @@ function idleObservation(teardown: {
     owned_descendants_reaped: teardown.workloadAbsent && teardown.holderAbsent,
     owned_container_reaped: teardown.workloadAbsent && teardown.holderAbsent,
     gate_torn_down: teardown.gate.verified,
+  };
+}
+
+/**
+ * Composition-Completion R2 (#220): the ENV003 typed refusal result for a
+ * bridged prepare command — the AMBIGUOUS prepare result shape echoing the
+ * command fence, so an owner refusal rides the submitted outcome verbatim
+ * (the same refusal class as the checkpoint handlers' STALE_FENCE /
+ * RESTORE_INSTALL_REFUSED outcomes; the resume orchestrator fail-closes
+ * typed on it).
+ */
+export function environmentPrepareRefusal(
+  command: Pick<
+    EnvironmentAgentCommand,
+    "command_id" | "env_id" | "generation" | "owner_id" | "agent_incarnation_id" | "op_id" | "execution_id" | "allocation"
+  >,
+  reason: string,
+): EnvironmentAgentResult {
+  return {
+    command_kind: "prepare",
+    command_id: command.command_id,
+    env_id: command.env_id,
+    generation: command.generation,
+    owner_id: command.owner_id,
+    agent_incarnation_id: command.agent_incarnation_id,
+    op_id: command.op_id,
+    execution_id: command.execution_id,
+    allocation: command.allocation,
+    status: "AMBIGUOUS",
+    idle: { owned_descendants_reaped: false, owned_container_reaped: false, gate_torn_down: false },
+    reason: reason.slice(0, 600),
+    evidence_ref: null,
   };
 }
 
@@ -815,6 +897,35 @@ export class EnvironmentRunner {
       runtimeLimits: command.runtime_limits,
     });
     return outcome;
+  }
+
+  // -- Composition-Completion R2 (#220): additive environment prepare handler ----
+  //
+  // The bridged RESUME resume-prepare command routes to the OWNER prepare
+  // semantics UNCHANGED: the private prepare() below (revision
+  // materialization + fresh owner Workspace Root + gated-OCI capability
+  // verification + true-idle proof) runs verbatim. The fences mirror the
+  // runner's own poll loop and the checkpoint owner handlers: incarnation
+  // identity, owner-loop quiescence and the advertised capability tuple; a
+  // refusal returns the typed ENV003 AMBIGUOUS prepare result so it rides
+  // the submitted outcome (never a hang, never a swallow). Only a
+  // schema-invalid command or a foreign command kind throws typed.
+
+  async handleEnvironmentPrepare(raw: unknown): Promise<EnvironmentAgentResult> {
+    const command = EnvironmentAgentCommandSchema.parse(raw);
+    if (command.command_kind !== "prepare") {
+      throw new EcfError("validation", "environment prepare handler requires a prepare command");
+    }
+    if (command.agent_incarnation_id !== this.incarnationId) {
+      return environmentPrepareRefusal(command, "prepare command is bound to a different agent incarnation");
+    }
+    if (this.busy) {
+      return environmentPrepareRefusal(command, "an owner command is in flight; prepare quiescence is unproven");
+    }
+    if (!environmentCapabilitySatisfies(this.capability, command.required_capability)) {
+      return environmentPrepareRefusal(command, "Environment command requires an unadvertised capability tuple");
+    }
+    return await this.prepare(command);
   }
 
   /** True when absent; false when present as a real EMPTY directory; throws otherwise. */

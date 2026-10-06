@@ -253,6 +253,14 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
         gate: config.gate ?? null,
         now: clock,
       });
+  // Composition-Completion G5 (#220): the CP↔node dispatch bridge — the
+  // registry's checkpoint dispatch seams (save capture / release capture /
+  // restore install) deliver through the ENV003 command-channel machinery to
+  // REAL node processes (agent-token authenticated bridge poll/result routes
+  // registered below), bounded by a typed timeout refusal when no live node
+  // claims the command. Armed before registerRoutes so the bridge routes are
+  // part of the same registration surface.
+  environmentAgents?.bridgeNodeCheckpointDispatch();
   environmentAgents?.registerRoutes(api, (authorization) => gateway.authenticate(authorization));
 
   // WIR001 phase 2: registry-bound owner services + the API002 application

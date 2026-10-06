@@ -89,7 +89,14 @@ export {
   type AgentResources,
 } from "./agent.ts";
 
-export { createFsStorage, createRuntimeFor, main } from "./main.ts";
+export {
+  checkpointStorageDirFromEnv,
+  composeAgentMainPorts,
+  createAgentRuntimeRevisionLookup,
+  createFsStorage,
+  createRuntimeFor,
+  main,
+} from "./main.ts";
 
 export {
   ProductionGateBoundary,
@@ -113,6 +120,8 @@ export {
   type HostProvisionStatus,
   type HostProvisionerOptions,
 } from "./host-provision.ts";
+
+export { NodeCheckpointCommandBridge } from "./checkpoint-bridge.ts";
 
 export {
   buildWorkloadArgv,

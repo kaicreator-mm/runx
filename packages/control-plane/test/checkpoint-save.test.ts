@@ -10,6 +10,7 @@
  * temp file. No shared service is touched and no host networking is used.
  */
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import fastify from "fastify";
 import { vi } from "vitest";
 import { z } from "zod";
 import { tmpdir } from "node:os";
@@ -1246,5 +1247,142 @@ describe("CHK002-R2 observe/claim idempotency alignment (P2-04)", () => {
     expect(store.getEnvironment(envId)).toEqual(before);
     // A never-seen key still admits new in both observe and claim.
     expect(service.observe({ env_id: envId, request_key: `save-${envId}-never-seen`, input: SAVE_INPUT }).verdict).toBe("admit_new");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Composition-Completion G5 (#220) — the CP↔node checkpoint dispatch bridge.
+// The registry's dispatch seams deliver through the ENV003 command-channel
+// machinery: the bridged command waits for the OWNING agent incarnation to
+// poll, then resolves with the typed outcome that node submits. §3c both
+// directions: delivery + fence + the bounded typed timeout refusal.
+// ---------------------------------------------------------------------------
+
+describe("Composition-Completion G5 — CP↔node checkpoint dispatch bridge", () => {
+  const POLL = (incarnation: string) => ({
+    agent_id: "agent-compg-bridge",
+    agent_incarnation_id: incarnation,
+    capability: {
+      capability_id: "cap-compg",
+      protocol: "runx-environment",
+      protocol_version: "1",
+      workspace_contract_version: "1",
+      checkpoint_contract_version: "0.4.0-chk001-r1",
+      tuples: [{ platform: "linux/amd64", network_enforcer: "n001-netns-nft", oci_runtime: "net001-gated-oci" }],
+    },
+  });
+  const TOKEN = { agent_id: "agent-compg-bridge", lease_id: "", epoch: 1 };
+
+  async function bridgeApp(h: Harness) {
+    const app = fastify();
+    h.registry.registerRoutes(app, () => TOKEN);
+    await app.ready();
+    return app;
+  }
+
+  it("COMPG-G5-pos: a bridged dispatch delivers the minted command to the owning incarnation and resolves with the node outcome", async () => {
+    const h = harness();
+    h.registry.bridgeNodeCheckpointDispatch({ deliveryTimeoutMs: 5000 });
+    const claim = h.service.claim(claimInput(h));
+    if (claim.kind !== "created") throw new Error("fixture Save claim did not converge");
+    const command = claim.capture_command;
+
+    const app = await bridgeApp(h);
+    // A foreign incarnation polls first: no delivery (incarnation fence).
+    const foreign = await app.inject({
+      method: "POST",
+      url: "/v1/agent/environment/checkpoint-commands/poll",
+      payload: POLL("inc-foreign-1"),
+    });
+    expect(foreign.json().command).toBeNull();
+
+    const dispatched = h.registry.dispatchCheckpointSaveCapture(command);
+    // The owning incarnation polls and receives the exact minted command.
+    const delivered = await app.inject({
+      method: "POST",
+      url: "/v1/agent/environment/checkpoint-commands/poll",
+      payload: POLL(command.agent_incarnation_id),
+    });
+    expect(delivered.statusCode).toBe(200);
+    expect(delivered.json().command).toEqual(JSON.parse(JSON.stringify(command)));
+
+    // The node submits the typed capture outcome; the dispatch resolves with it.
+    const outcome = {
+      disposition: "CAPTURED",
+      checkpoint_id: command.checkpoint_id,
+      manifest_identity_sha256: "f".repeat(64),
+      entry_count: 3,
+      archive: { sha256: ARCHIVE_SHA, size_bytes: 128 },
+      manifest_object: { sha256: MANIFEST_SHA, size_bytes: 64 },
+      archive_object_ref: { storage_key: "k/a", version_id: undefined },
+      manifest_object_ref: { storage_key: "k/m", version_id: undefined },
+      backing: durableBacking(),
+    };
+    const submitted = await app.inject({
+      method: "POST",
+      url: "/v1/agent/environment/checkpoint-commands/results",
+      payload: { command_id: command.command_id, agent_incarnation_id: command.agent_incarnation_id, outcome },
+    });
+    expect(submitted.json()).toMatchObject({ ack: true, disposition: "accepted" });
+    await expect(dispatched).resolves.toEqual(outcome);
+    // A duplicate result submission is a bounded stale ack (idempotent).
+    const dup = await app.inject({
+      method: "POST",
+      url: "/v1/agent/environment/checkpoint-commands/results",
+      payload: { command_id: command.command_id, agent_incarnation_id: command.agent_incarnation_id, outcome },
+    });
+    expect(dup.json()).toMatchObject({ ack: true, disposition: "stale" });
+    await app.close();
+    h.store.close();
+  });
+
+  it("COMPG-G5-neg: no claiming node ⇒ the bounded typed timeout refusal (fail-closed, never a hang); mismatched result identity is stale", async () => {
+    const h = harness();
+    h.registry.bridgeNodeCheckpointDispatch({ deliveryTimeoutMs: 60 });
+    const claim = h.service.claim(claimInput(h));
+    if (claim.kind !== "created") throw new Error("fixture Save claim did not converge");
+    const command = claim.capture_command;
+
+    const app = await bridgeApp(h);
+    // A foreign incarnation polls and takes no delivery.
+    await app.inject({ method: "POST", url: "/v1/agent/environment/checkpoint-commands/poll", payload: POLL("inc-foreign-2") });
+    // A result for the queued command from the WRONG incarnation is stale.
+    const wrongIdentity = await app.inject({
+      method: "POST",
+      url: "/v1/agent/environment/checkpoint-commands/results",
+      payload: { command_id: command.command_id, agent_incarnation_id: "inc-foreign-2", outcome: { disposition: "CAPTURED" } },
+    });
+    expect(wrongIdentity.json()).toMatchObject({ ack: true, disposition: "stale" });
+    // No live node claims it: the dispatch resolves with the typed owner
+    // refusal after the bounded timeout.
+    const outcome = await h.registry.dispatchCheckpointSaveCapture(command);
+    expect(outcome).toMatchObject({
+      disposition: "IO_FAILURE",
+      detail: "node checkpoint delivery timed out without a live agent poll",
+    });
+    await app.close();
+    h.store.close();
+  });
+
+  it("COMPG-G5-registration: bridging occupies the owner seams (exactly-once); a bridge poll registers the per-incarnation restore-install handler", async () => {
+    const h = harness();
+    h.registry.bridgeNodeCheckpointDispatch();
+    // The owner seams are now held by the bridge: a second registration of
+    // either capture seam conflicts (owner exactly-once contract).
+    expect(() => h.registry.registerCheckpointSaveCaptureHandler(async () => undefined)).toThrowError(EnvironmentServiceError);
+    expect(() => h.registry.registerReleaseCheckpointCaptureHandler(async () => undefined)).toThrowError(EnvironmentServiceError);
+    // An incarnation that never polled has NO restore-install handler yet.
+    h.registry.registerCheckpointRestoreInstallHandler({ agent_incarnation_id: "inc-never-polled" }, async () => undefined);
+    // A bridge poll registers the per-incarnation restore-install handler —
+    // observable through the owner exactly-once conflict for THAT incarnation.
+    const app = await bridgeApp(h);
+    await app.inject({ method: "POST", url: "/v1/agent/environment/checkpoint-commands/poll", payload: POLL("inc-restore-1") });
+    expect(() =>
+      h.registry.registerCheckpointRestoreInstallHandler({ agent_incarnation_id: "inc-restore-1" }, async () => undefined),
+    ).toThrowError(EnvironmentServiceError);
+    // Re-arming the bridge is refused (composition exactly-once).
+    expect(() => h.registry.bridgeNodeCheckpointDispatch()).toThrowError(EnvironmentServiceError);
+    await app.close();
+    h.store.close();
   });
 });

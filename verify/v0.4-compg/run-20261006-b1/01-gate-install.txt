@@ -1,0 +1,7 @@
+== gate 1: pnpm install --frozen-lockfile (C=d9c6c5614d13b239b1955e82a30abf92036890a7) ==
+date: 2026-10-06T06:59:53Z
+host: MINGW64_NT-10.0-26200 3.6.10-710e5275.x86_64 (MINGW64/Git Bash, Windows 10.0.26200)
+node: v24.21.0  pnpm: 10.15.1
+
+Done in 367ms using pnpm v10.15.1
+exit: 0

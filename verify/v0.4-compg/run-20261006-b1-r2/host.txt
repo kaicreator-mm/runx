@@ -1,0 +1,59 @@
+== Composition-Completion #220 evidence run-20261006-b1-r2 — host identity ==
+candidate C2: 5097a70f4b2ad584f710a48427d4d3eca9bd25fc (commit 'fix(v0.4): compg r2 — in-process resume-prepare dispatch handler (v0.4-COMP-G1-R2, #220)')
+C2 tree: 5810d42ea6f47efec76a2b48dec4b05bf07339e7
+base: 24b058efc590403acac694acd50b9d0894f81ad9 (v0.4-COMP-G1 evidence head = branch_start_sha of dispatch v0.4-COMP-G1-R2)
+
+Gates host: Windows 10.0.26200 x64, MINGW64/Git Bash (MSYS 3.6.10), node v24.21.0, pnpm 10.15.1
+
+Five Windows gates on the exact candidate C2 — ALL PASS (exit 0):
+  01 pnpm install --frozen-lockfile .................. exit 0
+  02 pnpm --filter @ecf/control-plane typecheck ...... exit 0
+  03 pnpm exec vitest run --project @ecf/control-plane exit 0 (468 passed | 32 skipped, 33 files: 32 passed 1 skipped)
+  04 pnpm typecheck .................................. exit 0 (12 packages)
+  05 pnpm test ...................................... exit 0 (1764 passed | 85 skipped, 128 files: 122 passed 6 skipped)
+Network snapshot file (packages/network/test/__snapshots__/gateway-config.test.ts.snap) rewritten by gate 05 was restored post-run; never committed.
+
+R2 scope (addendum dispatch v0.4-COMP-G1-R2, #220 comment 6014157037): the RESUME resume-prepare ENV003
+environment command delivered through the composed CP<->node bridge to its in-process handler — the exact
+G5 pattern extended to the prepare command kind:
+  - CP (packages/control-plane/src/environment-agent-registry.ts): a bridge poll registers the
+    per-incarnation resume-prepare handler (owner exactly-once seam, same as restore-install);
+    dispatchResumePrepare delivers over the SAME bridged queue and the SAME agent-token authenticated
+    /v1/agent/environment/checkpoint-commands/poll|result routes (no new transport, no new command
+    schema); an unclaimed delivery resolves with the bounded typed AMBIGUOUS prepare refusal (never a hang).
+  - Node (packages/node-agent/src/environment-runner.ts + checkpoint-bridge.ts): BridgedCheckpointCommand
+    gains the prepare kind; handleEnvironmentPrepare runs the OWNER prepare semantics verbatim (revision
+    materialization + fresh owner Workspace Root + gated-OCI verification + true-idle proof) behind the
+    runner's incarnation / quiescence / capability fences; a refusal rides the submitted outcome as the
+    ENV003 AMBIGUOUS prepare result.
+
+Negatives proven (AC-R2-2, both directions; packages/control-plane/test/resume-orchestration.test.ts COMPG-R2-*, §3c):
+  - wrong incarnation: a foreign incarnation never receives the queued prepare (poll returns null); its
+    result submission for the command is a STALE refusal and does NOT resolve the owning waiter (the
+    journey still completes after the owning incarnation's submission — the stale attempt corrupted nothing).
+  - unclaimed: the owning incarnation registers but never claims -> the bounded typed AMBIGUOUS refusal
+    ("node checkpoint delivery timed out without a live agent poll") -> Resume fail-closes PREPARE_FAILED
+    (op FAILED, env RELEASED, pinned checkpoint untouched, new-generation allocation released exactly once).
+  - unbridged (unresolved/misconfigured): without the bridge armed, dispatch keeps the EXACT pre-existing
+    typed refusal ("no resume prepare handler is registered for the command incarnation") -> PREPARE_FAILED.
+  - node side (COMPG-R2-node-neg): a prepare command bound to a foreign incarnation submits the typed
+    AMBIGUOUS refusal (reason: different agent incarnation) with ZERO OCI prepare side effects.
+
+Positive (AC-R2-1): live ENV003 record (the bridge poll itself records the agent) -> resume-prepare
+  dispatched through production composition over the bridge channel; the EXACT minted command is delivered
+  to the owning incarnation; the typed TERMINAL result resolves the dispatch; the restore leg follows on
+  the same channel; durable op facts observable (RESUME op COMPLETED, env READY generation N+1, pinned
+  checkpoint still current, zero releases). Node side (COMPG-R2-node-pos): the owner prepare executes
+  against a REAL fresh workspace root; the TERMINAL result carries the exact ENV003 prepare facts
+  (materialization_id, actual_digest = RT003 manifest digest, workspace_instance, capability_id,
+  node_id, enforcer_id).
+
+Coverage added: control-plane resume-orchestration.test.ts COMPG-R2 describe (6 tests: pos journey,
+wrong-incarnation, unclaimed journey, unclaimed seam, unbridged, registration); node-agent
+composition-completion.test.ts R2 describe (2 tests: pos routing + foreign-incarnation refusal).
+
+Non-claims (preserved):
+  - Startup characteristic (same class as the G5 restore-install seam): a resume dispatched before the
+    replacement worker's FIRST bridge poll fail-closes PREPARE_FAILED (no handler registered for that
+    incarnation yet) — fail-closed, retryable, never rerouted.
+  - #222 log-ingestion defect OUT OF SCOPE (separate owner PR); untouched.

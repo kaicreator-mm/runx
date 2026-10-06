@@ -1,0 +1,19 @@
+== gate 1: pnpm install --frozen-lockfile (C=5097a70f4b2ad584f710a48427d4d3eca9bd25fc) ==
+date: 2026-10-06T10:42:41Z
+host: MINGW64_NT-10.0-26200 x86_64 Msys (MINGW64_NT-10.0-26200)
+node: v24.21.0  pnpm: 10.15.1
+
+Scope: all 12 workspace projects
+Lockfile is up to date, resolution step is skipped
+Already up to date
+
+╭ Warning ─────────────────────────────────────────────────────────────────────╮
+│                                                                              │
+│   Ignored build scripts: @alicloud/openapi-core.                             │
+│   Run "pnpm approve-builds" to pick which dependencies should be allowed     │
+│   to run scripts.                                                            │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+Done in 383ms using pnpm v10.15.1
+exit: 0

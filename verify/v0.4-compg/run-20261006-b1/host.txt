@@ -1,0 +1,59 @@
+== Composition-Completion #220 evidence run-20261006-b1 — host identity ==
+candidate C: d9c6c5614d13b239b1955e82a30abf92036890a7 (commit 'feat(v0.4): composition completion — G1-G5 production seams (manifest verifier, node ports, resumeWorker, CP<->node bridge) (#220, v0.4-COMP-G1)')
+C tree: 115f2c63591bc446ad66c30394c7667b18af7d3e
+base: fec460cef8184568b35d487aa678a3cd6deebf63 (version/v0.4.0 integration head at dispatch)
+
+Gates host: Windows 10.0.26200 x64, MINGW64/Git Bash (MSYS 3.6.10), node v24.21.0, pnpm 10.15.1
+P3 host: WSL2 Ubuntu (kernel 6.18.40.1-microsoft-standard-WSL2) as root, docker 29.1.3, node v24.21.0; WSL clone at /home/cc/runx (fetched via git bundle from the worktree)
+
+Five Windows gates on the exact candidate C — ALL PASS (exit 0):
+  01 pnpm install --frozen-lockfile .................. exit 0
+  02 pnpm --filter @ecf/control-plane typecheck ...... exit 0
+  03 pnpm exec vitest run --project @ecf/control-plane exit 0 (462 passed | 32 skipped, 33 files: 32 passed 1 skipped)
+  04 pnpm typecheck .................................. exit 0 (12 packages)
+  05 pnpm test ...................................... exit 0 (1756 passed | 85 skipped, 128 files: 122 passed 6 skipped)
+Network snapshot file (packages/network/test/__snapshots__/gateway-config.test.ts.snap) rewritten by gate 05 was restored post-run; never committed.
+
+06-p3-production-rerun.txt — the decisive integration oracle: PASS.
+  WIR001-P3 scenario with PRODUCTION composition per the binding retry guidance (#110 6006895116):
+  - G1 LIVE: revision registered through the composed production verifier against a throwaway registry:2
+    (registerPrebuilt -> READY, evidence_ref oci-registry-manifest-verification); fixture carries requirements {libc: musl}.
+  - Agent (REAL node main()) env: ECF_GATE_DNS_PROBE_NAME=probe.ecf.internal ECF_GATE_DNS_PROBE_EXPECT_A=198.51.100.10
+    matching gate resolverIps [10.220.53.1] + the DNS fixture; ECF_GATED_OCI_HOLDER_IMAGE digest-pinned busybox;
+    ECF_CHECKPOINT_STORAGE_DIR designated (G2 live; zero 'capability disabled' lines in the agent log).
+  - Driver prints result.message (null on success), exit_code 0, terminal Completed.
+  - LANE MARKER: the workload wrote /workspace/ecf-artifacts/lane-marker.txt inside the gated container; collected
+    through the production artifact channel and sha256-matched -> 'P3-JOB-LANE PASS'.
+  - Docker filter ecf.net001.managed: live holder/workload container captured during execution (ecfn1h-job-*),
+    empty after teardown; agent logs captured POST-submit.
+
+Per-seam enable/disable matrix (unit+integration gates; see packages/*/test/composition-completion.test.ts):
+  G1 verifier:  no build group -> registerPrebuilt refuses with EXACT 'manifest_verifier_unconfigured' (RuntimeRevisionServiceError verification);
+                build group present -> production verifier live (real HTTP registry: positive READY / mismatch typed refusal); build admission
+                enabled iff backend+storage+registry credential (BUILD_BACKEND_UNCONFIGURED / STORAGE_UNCONFIGURED / REGISTRY_UNCONFIGURED preserved).
+  G2 put auth:  ECF_CHECKPOINT_STORAGE_DIR absent -> EXACT 'checkpoint_put_authority_unavailable'; present -> @ecf/storage
+                CheckpointObjectTransport composed (owner surface; workspace-internal dep edge, lockfile delta = link only).
+  G3 resumeWkr: no live agent record -> EXACT 'resume_worker_identity_unresolved' (typed unavailable through the gateway vocabulary);
+                live ENV003 registry record at dispatch time -> {agent_incarnation_id} resolved; newer incarnation supersedes.
+  G4 rev lookup: CP read route GET /v1/agent/runtime-revisions/:id (agent-token authenticated; typed 404 -> absent); node composes
+                resolveRuntimeRevision from it; CHK003 remains the visibility/READY/platform authority.
+  G5 bridge:    dispatchCheckpointSaveCapture / dispatchReleaseCheckpointCapture / dispatchCheckpointRestoreInstall deliver over the ENV003
+                command channel (bridge poll/result routes; existing owner command schemas verbatim — no new wire protocol);
+                incarnation-fenced delivery; unclaimed command -> bounded typed refusal (IO_FAILURE / RESTORE_INSTALL_REFUSED), never a hang.
+  Legacy Job paths unchanged (WIR001 K6/F4 regressions green in gates 03/05).
+
+Coverage added: control-plane composition-completion.test.ts (7), checkpoint-save.test.ts G5 describe (3), node-agent
+composition-completion.test.ts (8); composition.test.ts N1-2/WIR001-Q6 updated for the composed-matrix flip.
+
+Non-claims (preserved from WIR001 + this dispatch):
+  - No new provider/OSS/production-registry claim: the P3 registry is a throwaway local registry:2; no cloud worker involved.
+  - API002 single-instance nonce store unchanged (process-local; single-instance acceptable per binding).
+  - dispatchResumePrepare still requires an in-process handler registration (the prepare command is an ENV003 environment
+    command, outside #220's three checkpoint kinds); production resume fail-closes typed (PREPARE_FAILED) without it — recorded residual.
+  - DISCOVERED PRE-EXISTING PRODUCT DEFECT (base fec460c, repo-verified, NOT introduced here): agent log-chunk ingestion never
+    succeeds — client sendLogs POSTs {chunks:[...]} while /v1/agent/logs parses req.body as a bare array -> HTTP 400, chunks dropped
+    after 3 silent retries. Routed to the Controller per the failure-matrix product-defect class; NOT repaired in this dispatch
+    (api.ts/client.ts are owner modules outside the composition-completion seams). The P3 lane marker is therefore proven through
+    the production ARTIFACT channel (sha256 match) + live docker lane capture, not job logs.
+  - Job network egress_class 'none' in the P3 driver: the gated lane's own compiler requires a scoped proxy endpoint for
+    'registries' and this tuple has no proxy fixture (NET001 real-tuple suite owns the proxy legs).

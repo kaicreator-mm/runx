@@ -40,6 +40,10 @@ export type {
   EnvironmentDomainBaseDeps,
   EnvironmentDomainServicesDeps,
 } from "./composition.ts";
+// Composition-Completion G1 (#220): the production RT003 manifest verifier,
+// composed over the merged RT002 owner verification machinery.
+export { createRegistryManifestVerifier } from "./runtime-revisions/registry-manifest-verifier.ts";
+export type { RegistryManifestVerifierDeps } from "./runtime-revisions/registry-manifest-verifier.ts";
 export { createApplicationGateway, createHmacApplicationAssertionVerifier, registerApplicationRoutes } from "./application-gateway.ts";
 export type { ApplicationGateway, ApplicationGatewayDeps } from "./application-gateway.ts";
 export { ENV002_SCHEMA_VERSION, IncompatibleStoreSchemaError } from "./store/sqlite.ts";
