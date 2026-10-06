@@ -1,0 +1,45 @@
+tested_sha (C): 0c87049a0108701a8b23b8ce14bdbb0d91f29712
+tree (C): 8cb5d5552ededf4f287f27fb59fb2a15a80d71d2
+base: 701efa06d81124924005af9ff71b1672d4f7f204 + bound pack commit cd4e72f9f107891df5b14c717403c2a6ac2676f3 (branch start)
+operator: zcode-kimi-bld-ux001 (zcode CLI, dispatch v0.4-UX001-B1, issue #129, pack v0.4-UX001-701efa06-E1, adjudication #110 comment 6006863158)
+branch: task/v0.4-UX001-environment-ui
+run: run-20261006-b1
+result: five Windows gates PASS on C; all TEST_MATRIX oracles green (P1, P2, N1-N3, F1-F4, DC-K1..K4, MN-* + UX001-ASSERTION-CHANNEL-UNCONFIGURED); Q3-A headless-chromium browser pass over P1/P2 green with 12 screenshots (06-browser-p1p2.txt).
+
+== Windows gates host (01..05; exit in matching .exit files; exact commands and full output in each .txt) ==
+host: MINGW64_NT-10.0-26200 (Windows 10.0.26200)
+node: v24.21.0
+pnpm: 10.15.1
+git: git version 2.55.0.windows.5
+gate1 pnpm install --frozen-lockfile EXIT=0
+gate2 pnpm --filter @ecf/admin typecheck EXIT=0   (focused package = @ecf/admin for UX001; the "cp-*" gate names of the api002-ctx run map 1:1)
+gate3 pnpm exec vitest run --project @ecf/admin EXIT=0 (5 files: 4 passed | 1 skipped [browser file, gated]; 102 tests: 100 passed | 2 skipped; includes the new ui-environments suite, 29 oracle tests, plus legacy admin.test.ts 40 + application-api.test.ts 18 + application-api-context-upload.test.ts 13 unmodified-green)
+gate4 pnpm typecheck EXIT=0
+gate5 pnpm test EXIT=0 (122 files: 117 passed | 5 skipped; 1770 tests: 1686 passed | 83 skipped; legacy suites unmodified-green)
+gate-5 note: the known autocrlf EOL rewrite of packages/network/test/__snapshots__/gateway-config.test.ts.snap occurred during the run and was restored immediately after (git status clean for packages/; never committed).
+
+== Toolchain identity (binding Q3: BOTH (B) fastify-inject structural DOM assertions for EVERY oracle + (A) one real headless-browser pass) ==
+inner loop (B): vitest 5.0.1 + fastify app.inject over the real admin+CP route stack (loopback CP application gateway + real assertion secret), structural DOM assertions on data-* attributes
+browser (A): playwright 1.63.0 (devDependency of @ecf/admin, Q3 adjudication 6006863158; pnpm-lock.yaml delta authorized) driving headless chromium
+browser binaries: user-level playwright cache C:\Users\15549\AppData\Local\ms-playwright (chromium-1243 + chromium_headless_shell-1243 for playwright 1.63.0; PLAYWRIGHT_BROWSERS_PATH pointed at the user cache; NEVER the workspace/repo — verified no ms-playwright directory exists under the worktree)
+browser gates: the browser file is skipped in the default suite (describe.skipIf(!UX001_BROWSER_RUN)); the recorded evidence run (06) sets UX001_BROWSER_RUN=1 + UX001_SHOT_DIR=<evidence>/screenshots
+node/pnpm: v24.21.0 / 10.15.1
+
+== Diff scope on C (vs base cd4e72f) ==
+ packages/admin/package.json +3/-0 (playwright devDependency only — the granted Q3-A carve-out)
+ packages/admin/src/index.ts +4/-0 (additive ui module exports)
+ packages/admin/src/server.ts +46/-0 (additive UX001 registration region after the UNTOUCHED API002 block + 5 import lines; zero deleted lines)
+ packages/admin/src/pages.ts +0/-0 (UNCHANGED — the nav renders through the existing extraNav plumbing)
+ packages/admin/src/ui/ 3 new files (menu.ts seam, workspace.ts S0-derived disclosure, environment-pages.ts pages)
+ packages/admin/test/ui-environments.test.ts new (29 oracle tests), packages/admin/test/ui-browser-p1p2.test.ts new (2 browser tests, env-gated)
+ pnpm-lock.yaml +20/-0 (playwright 1.63.0 + playwright-core only)
+ No packages/contracts/**, no packages/admin/src/application-api.ts, no control-plane, no CLI, no root manifest change (S0/S4/S5 discipline held except the adjudicated admin-package devDependency).
+
+== UI state-mapping note ==
+REQUIRED artifact present: state-mapping-note.txt (every rendered state -> exact authoritative DTO field/route; includes the two recorded API-owner findings).
+
+== Non-claims ==
+- No L3 document (optional; the state-mapping note is the mandatory minimum and is present).
+- Browser binaries are NOT re-downloadable inside the gates (gates never need them; the browser file skips without UX001_BROWSER_RUN).
+- The two API002-owner findings recorded in state-mapping-note.txt section 8 are routed, not fixed: save-during-active maps to typed 503 (not 409) through the /save route; an ambiguous-allocation release window cannot be projected by ApplicationEnvironmentView (detail/list 503 for that window). The UI renders the typed errors truthfully in both cases.
+- No INT001 journey run, no UX002 work, no merge, no self-review.
