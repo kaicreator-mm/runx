@@ -153,6 +153,7 @@ export type ApplicationPrincipal = z.infer<typeof ApplicationPrincipalSchema>;
 export const ApplicationActionSchema = z.enum([
   "build:read",
   "build:create",
+  "build:context-upload",
   "runtime-revision:read",
   "runtime-evidence:read",
   "environment:list",
@@ -172,6 +173,7 @@ export type ApplicationAction = z.infer<typeof ApplicationActionSchema>;
 
 const MUTATING_ACTIONS: ReadonlySet<ApplicationAction> = new Set<ApplicationAction>([
   "build:create",
+  "build:context-upload",
   "environment:create",
   "environment:execute",
   "environment:save",
@@ -1151,4 +1153,91 @@ export function saveOutcomePreservesReleaseTruth(
 ): boolean {
   if (outcome.state === "failed") return environmentState !== "RELEASED";
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// Context upload family — S0 additive amendment (#212, adjudication 6006947308).
+//
+// Frozen W2-R1 §API002 lists "builds/context upload" among the route families
+// and PRD §4.7 (journey 19) requires authorized context upload; the merged S0
+// carried no upload DTO — BuildSource only referenced an already-uploaded
+// context. This amendment is ADDITIVE (zero deletions): the two upload DTOs,
+// one action vocabulary entry and its mutation-set registration. The upload
+// response feeds BuildSource verbatim; callers never choose keys, tenants or
+// uploader identities — those derive from the verified principal only.
+// ---------------------------------------------------------------------------
+
+/** Upper bound on one uploaded build context, in decoded bytes (64 MiB). */
+export const APPLICATION_CONTEXT_UPLOAD_MAX_BYTES = 64 * 1024 * 1024;
+
+/** Padded standard-base64 characters that can carry at most the bound above. */
+export const APPLICATION_CONTEXT_UPLOAD_MAX_B64_CHARS =
+  Math.ceil(APPLICATION_CONTEXT_UPLOAD_MAX_BYTES / 3) * 4;
+
+/** The frozen RT001 BuildSource field schemas, reused verbatim (never redefined). */
+const BuildSourceFields = BuildRequestSchema.shape.source.shape;
+
+/** Exact decoded byte count of a padded standard-base64 string (no buffering). */
+function decodedBase64Length(value: string): number {
+  const padding = /={1,2}$/.exec(value)?.[0]?.length ?? 0;
+  return (value.length / 4) * 3 - padding;
+}
+
+/**
+ * Opaque build-context bytes as a single JSON body in the existing transport
+ * style: standard padded base64 bounded by APPLICATION_CONTEXT_UPLOAD_MAX_BYTES.
+ * There is NO caller-chosen key/tenant/uploader field; `dockerfile_path` is the
+ * existing RT001 DockerfilePathSchema (safe relative path) and
+ * `source_revision` is the optional immutable revision marker.
+ */
+export const ApplicationContextUploadRequestSchema = z
+  .object({
+    api_version: ApiVersionField,
+    context_b64: z
+      .string()
+      .min(4)
+      .max(APPLICATION_CONTEXT_UPLOAD_MAX_B64_CHARS)
+      .regex(/^[A-Za-z0-9+/]+={0,2}$/, "context_b64 must be standard padded base64")
+      .refine((value) => value.length % 4 === 0, {
+        message: "context_b64 length must be a multiple of 4",
+      }),
+    dockerfile_path: BuildSourceFields.dockerfile_path,
+    /** Immutable source revision (e.g. git sha) when revisioned; absent for plain uploads. */
+    source_revision: BuildSourceFields.source_revision,
+  })
+  .strict()
+  .superRefine((request, ctx) => {
+    const decodedBytes = decodedBase64Length(request.context_b64);
+    if (decodedBytes < 1 || decodedBytes > APPLICATION_CONTEXT_UPLOAD_MAX_BYTES) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["context_b64"],
+        message: "context bytes exceed the upload bound",
+      });
+    }
+  });
+export type ApplicationContextUploadRequest = z.infer<typeof ApplicationContextUploadRequestSchema>;
+
+/**
+ * CP-derived upload result. `context_ref` is a tenant-scoped content-addressed
+ * object key derived CP-side from the verified principal tenant plus the
+ * SHA-256 of the exact submitted bytes (identical bytes + identity ⇒ identical
+ * ref, naturally idempotent); `context_hash` is that SHA-256 (lowercase hex);
+ * `uploaded_by` is the verified principal subject. Every field feeds
+ * BuildSource verbatim.
+ */
+export const ApplicationContextUploadResponseSchema = z
+  .object({
+    api_version: ApiVersionField,
+    context_ref: BuildSourceFields.context_ref,
+    context_hash: Sha256HexSchema,
+    uploaded_by: BuildSourceFields.uploaded_by,
+    dockerfile_path: BuildSourceFields.dockerfile_path,
+  })
+  .strict();
+export type ApplicationContextUploadResponse = z.infer<typeof ApplicationContextUploadResponseSchema>;
+
+/** Canonical principal-subject reference carried as BuildSource.uploaded_by. */
+export function applicationPrincipalSubjectRef(subject: ApplicationPrincipalSubject): string {
+  return `${subject.kind}:${subject.subject_id}`;
 }
