@@ -1,0 +1,11 @@
+{
+  "note": "R2: s6 did not run (defect #3) so no worker-A command identity was consumed on the CJ lane; the N6 wire fence uses an unknown-identity forged result (the same typed surface as R1)",
+  "env_id": "env-29178c4b248d9a207cd5987216398bd474372536",
+  "r1": null,
+  "r1_incarnation_from_stack": "env-inc-agent-a-cj",
+  "worker_b_incarnation": null,
+  "revision": {
+    "revision_id": "runtime-runtime-build-b44d37d7-d8ff-4ae1-afa3-c35667cc2b65",
+    "manifest_digest": "sha256:7373ce9d955195d3fc1d8b7f72a59b07f051475b9962f288808a9881bab511ca"
+  }
+}

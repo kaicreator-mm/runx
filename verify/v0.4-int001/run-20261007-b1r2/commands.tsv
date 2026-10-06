@@ -1,0 +1,16 @@
+seq	command	exit	artifact	notes
+01	pnpm install --frozen-lockfile	0	raw/01-gate-install.txt	gates rerun at the R2 harness head (C2 code state; Windows; frozen lockfile, no dependency change)
+02	pnpm --filter @ecf/control-plane typecheck	0	raw/02-gate-cp-typecheck.txt	gate 2
+03	pnpm exec vitest run --project @ecf/control-plane	0	raw/03-gate-cp-vitest.txt	gate 3 (477 passed | 32 skipped)
+04	pnpm typecheck	0	raw/04-gate-full-typecheck.txt	gate 4 (all workspace packages)
+05	pnpm test	0	raw/05-gate-full-test.txt	gate 5 (1776 passed | 85 skipped; snapshot EOL rewrite restored, never committed)
+06	wsl -u root -- bash run-wsl.sh preflight <evdir>	0	08-tuple-preflight.txt	DC-TU-1 WSL tuple preflight (kernel 6.18.40.1-microsoft-standard-WSL2, docker 29.1.3, buildx 0.30.1, nft/ip/dig/nsenter, holder frozen digest, throwaway registry:2 + pushed base digest, docker-container builder, DNS fixture 10.220.53.1 -> 198.51.100.10, host converge E3-2)
+07	Windows-side preflight (browser launch; forwarding note)	0	10-win-preflight.txt	DC-TU-1 Windows side (playwright chromium 153.0.8010.12 user-level cache; direct mirrored-loopback used in-run; relay machinery committed as fallback)
+08	wsl -u root -- bash run-wsl.sh up cj <evdir>	0	11-cj-drive.txt + 11-neg-wsl-drive.txt	INT001-P1 CJ (s1-s4 PASS; s5 FAIL-ROUTED defect #3 + op-poll supplementary READY; s6-13 NOT_RUN) + N1/N2/N3/N4/N5/N6/N9 WSL legs + postmortem + teardown
+09	bash run-cj-browser.sh <root> <evdir> 48080	0	screenshots/p1-*.png	P1 browser legs (s0-s4 PASS; s5 FAIL-ROUTED #3 typed-error render; s6+ NOT_RUN; N10 CREATING-window pill==API PASS)
+10	wsl -u root -- bash run-wsl.sh up p2 <evdir>	0	11-p2-drive.txt	INT001-P2 §7 reuse (job lane PASS under the 5 BINDING retry fixes; environment leg PARTIAL — READY commit live via op-poll, view+execute routed #3)
+11	bash run-win-negatives.sh <evdir>	0	11-neg-win-drive.txt + 12-neg-win-ui.txt	Windows loopback negatives (N7/N8/N10 PASS; N3/N4/N5/N9 supplementary admission facts; N6 wire fence PASS-partial)
+12	post-teardown sqlite facts capture (the postmortem queries after CP exit)	0	raw/17-postmortem-sqlite.txt	8 READY environments + owners + allocations + 2 READY dockerfile revisions on the cj stack; 1 READY on p2 (the in-journey postmortem sqlite reads were write-lock-blocked while the stack was live — captured post-teardown instead)
+13	node lib/evidence.mjs sanitize <evdir> <secrets>	0	raw/14-sanitize.txt	DC-SAN-1 sanitizer gate (no credentials in committed artifacts)
+14	node lib/evidence.mjs np-diff <repoRoot> <C2-sha>	0	raw/15-np-diff.txt	DC-NP-1 zero product-source delta vs the integration head (packages/ identical to 11c58e0c)
+15	node lib/evidence.mjs sha256sums <evdir>	0	SHA256SUMS	bundle checksums over committed blob bytes
