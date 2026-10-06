@@ -1,0 +1,51 @@
+host: Linux Nilar 6.18.40.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Fri Jul 31 22:12:15 UTC 2026 x86_64 GNU/Linux
+node: v24.21.0  docker: Docker version 29.1.3, build 29.1.3-0ubuntu4.1
+commit under test: f354f572d9357b76d97889d5669420ca97c51e0e (f354f57 feat(v0.4): composition callers — build-commit verify loop +)
+harness: /root/compg2/harness
+== preflight ==
+docker.io/library/busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e
+holder image OK (digest-pinned busybox present)
+== registry:2 + busybox push ==
+pushed digest: sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4  media: application/vnd.oci.image.manifest.v1+json
+== DNS fixture (dedicated /32 on lo) ==
+{"role":"dns","listening":"10.220.53.1:53","probe":{"name":"probe.ecf.internal","a":"198.51.100.10"}}
+== CP (real buildSystem; gate + principal channel; G1 registerPrebuilt) ==
+{"role":"cp","registered":{"revision_id":"runtime-compg2-env-busybox","state":"READY","evidence_ref":"oci-registry-manifest-verification"}}
+CP=http://127.0.0.1:45183 (pid 2044, db /root/compg2/cp-lshsgg/cp.sqlite)
+== fixed-pool node registration ==
+{"node":{"node_id":"compg2-env-node","name":"compg2 env node","arch":"x86_64","isolation":"trusted_pool","cpu_total":4,"
+== phase negative1 (no owning live agent) ==
+PASS NEG no-owning-agent: create admitted (CREATE op ADMITTED, env CREATING) — phase=ADMITTED env=CREATING op=env-op-876326e2fb8dee219da9fbbad018c6628ef7a1a0
+PASS NEG no-owning-agent: foreign poll observes the exact {"command":null} refusal — HTTP 200 body={"command":null}
+ENV1_OP=env-op-876326e2fb8dee219da9fbbad018c6628ef7a1a0
+ENV1_ID=env-61f3bc1d1f6ca565a30245cff5675b5ae36c27e1
+== agent (REAL main(); gated lane + DNS probe + designated checkpoint storage) ==
+== agent log tail (post-boot, PRE-ready) ==
+== phase wait-ready env1 (the REAL agent prepares env1) ==
+PASS ORACLE-B: environment env-61f3bc1d1f6ca565a30245cff5675b5ae36c27e1 reached READY through the REAL polling agent — outcome=succeeded env=READY
+== phase execute env1 (queueExecute -> the REAL agent runs it) ==
+PASS execute claim accepted through the invoke route — phase=ADMITTED op=env-op-e089352b394e82742e190d153d505c6ac3194128
+PASS ORACLE-B: EXECUTE ran through the REAL polling agent to a terminal COMPLETED op — outcome=succeeded phase=COMPLETED env=READY
+PASS ORACLE-B: execution row terminal with exit code 0 — status=TERMINAL result={"exitCode":0,"idle":{"owned_descendants_reaped":true,"owned_container_reaped":true,"gate_torn_down":true}}
+== phase negative2 (wire positive + wrong incarnation + fenced recovery) ==
+PASS NEG wrong-incarnation: env2 create admitted — phase=ADMITTED
+PASS WIRE-POS: the REAL-agent-token poll receives a NON-NULL prepare command (intent queued by the composition caller) — command=prepare id=envcmd-ab2adbf1c1d7a2b9fbb7e47396df27169e2915af
+PASS NEG wrong-incarnation: the exact stale refusal (full fence mismatch), no acceptance — ack={"ack":true,"disposition":"stale","reason":"full Environment result fence mismatch"}
+PASS NEG wrong-incarnation: zero state regression (env2 still CREATING, op nonterminal) — env=CREATING terminal=false
+OBSERVATION: env2 remains CREATING after the incarnation revoke (ENV003 revoke deletes the intent with no re-queue — recorded follow-up, not an AC gate)
+== agent log tail (POST-run) ==
+== disabled-capability lines in agent log (expect NONE) ==
+0
+== live gated-lane containers (docker filter ecf.net001.managed; capture) ==
+ecfn1h-env-61f3bc1d1f6ca565a30245cff5675b5ae36c27e1 Up Less than a second
+ecfn1w-env-61f3bc1d1f6ca565a30245cff5675b5ae36c27e1 Created
+== final docker filter (post-run) ==
+== post-run sqlite facts (postmortem shape; CP stopped) ==
+env env-61f3bc1d1f6ca565a30245cff5675b5ae36c27e1 state=READY gen=1 v=3 owner=env-owner-06a6d9fe7df78a07b7561cf106f489049f42986c
+env env-e08edef751c1c4b332e57cd8b219f81ba134ebb8 state=CREATING gen=1 v=0 owner=null
+owner env-owner-06a6d9fe7df78a07b7561cf106f489049f42986c env=env-61f3bc1d1f6ca565a30245cff5675b5ae36c27e1 incarnation=env-inc-06cbcab2-43a4-430f-947b-0370d0c42ea4 capability=envcap-d51654ca1b742135d8af1de899b5eb46 node=compg2-env-node
+op env-op-876326e2fb8dee219da9fbbad018c6628ef7a1a0 env=env-61f3bc1d1f6ca565a30245cff5675b5ae36c27e1 kind=CREATE phase=COMPLETED error=null
+op env-op-e089352b394e82742e190d153d505c6ac3194128 env=env-61f3bc1d1f6ca565a30245cff5675b5ae36c27e1 kind=EXECUTE phase=COMPLETED error=null
+op env-op-ec88b1e00eb67e0d808c77361678a9dacbe55d93 env=env-e08edef751c1c4b332e57cd8b219f81ba134ebb8 kind=CREATE phase=ADMITTED error=null
+execution env-exec-432d10d2c1ff52e1b460e897418c5b96a589beb6 env=env-61f3bc1d1f6ca565a30245cff5675b5ae36c27e1 status=TERMINAL result={"exitCode":0,"idle":{"owned_descendants_reaped":true,"owned_container_reaped":t
+ORACLE-B ENV-LOOP PASS

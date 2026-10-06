@@ -1,0 +1,4 @@
+PASS NEG no-owning-agent: create admitted (CREATE op ADMITTED, env CREATING) — phase=ADMITTED env=CREATING op=env-op-876326e2fb8dee219da9fbbad018c6628ef7a1a0
+PASS NEG no-owning-agent: foreign poll observes the exact {"command":null} refusal — HTTP 200 body={"command":null}
+ENV1_OP=env-op-876326e2fb8dee219da9fbbad018c6628ef7a1a0
+ENV1_ID=env-61f3bc1d1f6ca565a30245cff5675b5ae36c27e1

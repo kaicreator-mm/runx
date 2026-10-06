@@ -1,0 +1,40 @@
+host: Linux Nilar 6.18.40.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Fri Jul 31 22:12:15 UTC 2026 x86_64 GNU/Linux
+node: v24.21.0  docker: Docker version 29.1.3, build 29.1.3-0ubuntu4.1  buildx: github.com/docker/buildx 0.30.1 0.30.1-0ubuntu1
+commit under test: f354f572d9357b76d97889d5669420ca97c51e0e (f354f57 feat(v0.4): composition callers — build-commit verify loop +)
+harness: /root/compg2/harness
+== registry:2 (throwaway loopback) ==
+registry:2 OK on 127.0.0.1:5000
+== docker config (RT002-K4 credential reference; anonymous local registry) ==
+== buildx docker-container builder ==
+Name:          compg2-builder
+Driver:        docker-container
+Last Activity: 2026-10-06 17:00:16 +0000 UTC
+
+== CP (real buildSystem; LIVE build admission) ==
+CP=http://127.0.0.1:45829 (pid 1422, db /root/compg2/cp-iicei7/cp.sqlite)
+== driver (oracle a) ==
+PASS context-upload ok-context accepted — build-contexts/tenants/compg2-build/sha256/787e392490893be9f5c4479d394be8d414cc8f44b8ba2975a1bd1d77f067c87e/context.bin
+PASS context-upload broken-context accepted — build-contexts/tenants/compg2-build/sha256/8510463639c7c9f1ba3403e5ef32df391a6c08a24f8959466ccc9719ed1e27bf/context.bin
+PASS build:create HTTP ok — status=200
+PASS ORACLE-A: operation phase PUBLISHED (VERIFYING -> verifyAndCommitReady -> READY) — phase=PUBLISHED error=null
+PASS ORACLE-A: runtime_revision committed (row non-null, READY) — runtime-runtime-build-68fff9ea-3b2f-403c-ab16-2746c988e415 state=READY
+PASS digest chain: revision.build_id === operation.build_id — runtime-build-68fff9ea-3b2f-403c-ab16-2746c988e415
+PASS digest chain: revision.source_id === source — src-cc2-1
+PASS digest chain: manifest_digest is sha256:64hex — sha256:f730b7187b2f1990f8c53ac78faefb724a4e47e8c9f0c39b7ca334dcdd4e264d
+PASS digest chain: repository carries the registry host — 127.0.0.1:5000/compg2/compg2-build/req-cc2-1-4f211b155704
+PASS digest chain: input_fingerprint === operation.input_fingerprint — b029b9fad8d771f2ad5037121d63ede41a5a76870fb23075129490030c0039bf
+PASS digest chain: publication complete + platform_verified — {"complete":true,"platform_verified":true,"verified_at":"2026-10-06T17:00:18Z"}
+PASS digest chain: evidence_ref from the composed registry verifier — oci-registry-manifest-verification
+PASS registry cross-check: manifest digest still served — HTTP 200 content-type=application/vnd.oci.image.index.v1+json
+PASS registry cross-check: docker-content-digest matches — sha256:f730b7187b2f1990f8c53ac78faefb724a4e47e8c9f0c39b7ca334dcdd4e264d
+PASS production readback: build:read returns PUBLISHED + committed revision — phase=PUBLISHED revision=runtime-runtime-build-68fff9ea-3b2f-403c-ab16-2746c988e415
+PASS NEG backend failure: phase FAILED with typed error — phase=FAILED error=backend build failed before any push step started: #0 building with "[redacted]-builder" instance using docker-container
+PASS NEG backend failure: runtime_revision null — null
+PASS NEG readback: failed op stays FAILED (never READY) — phase=FAILED revision=null
+PASS NEG readback: no revision row exists for the failed op — body={"ok":false,"error":{"code":"not_visible","message":"resource not visible","operation_id":null,"retryable":false}}
+ORACLE-A BUILD-LOOP PASS
+== post-run sqlite facts (postmortem shape) ==
+build-op runtime-build-68fff9ea-3b2f-403c-ab16-2746c988e415 state=READY error=null
+build-op runtime-build-0b4c17e7-0a2e-4c89-a19d-860b931859f6 state=FAILED error=backend build failed before any push step started: #0 building with "[redacted]-builder" instance using docker-container driver #1 [internal] load build definition from Dockerfile #1 transferring dockerfile: 106B done #1 DONE 0.0s #2 [internal] load metadata for docker.io/library/alpine:3.21 #2 DONE…
+revision runtime-runtime-build-68fff9ea-3b2f-403c-ab16-2746c988e415 state=READY build=runtime-build-68fff9ea-3b2f-403c-ab16-2746c988e415 platform=linux/amd64 digest=sha256:f730b7187b2f…
+driver exit: 0
