@@ -8,7 +8,11 @@
  * invoke transport and is admitted through `admitAdminControlPlaneAssertion`
  * BEFORE any domain service is touched. The `TrustedRuntimePrincipal` is
  * derived ONLY from the verified assertion payload — never from raw HTTP
- * input, headers or body fields (API002-K2).
+ * input, headers or body fields (API002-K2). Since #214 the principal
+ * subject is covered by the assertion HMAC (input-domain extension over the
+ * frozen payload schema, `applicationSubjectBindingInput`): an added,
+ * removed or altered subject fails the proof check closed before any domain
+ * entry, and `BuildSource.uploaded_by` derives from the covered value only.
  *
  * Fail-closed (API002-N6): an unconfigured verifier makes every application
  * route return the typed `unavailable` outcome with zero domain calls. The
@@ -69,6 +73,7 @@ import type {
   AdminControlPlaneAssertion,
   ApplicationAction,
   ApplicationAssertionExpectedBinding,
+  ApplicationAssertionVerification,
   ApplicationAssertionVerifier,
   ApplicationError,
   ApplicationOperationOutcome,
@@ -114,10 +119,15 @@ export const APPLICATION_SIGNED_URL_TTL_SECONDS = 300;
  * domain authority after admission is the PAYLOAD ONLY.
  *
  * `principal.subject` (context-upload amendment, #212) carries the resolved
- * admin-side subject identity for `BuildSource.uploaded_by`. It rides the
- * assertion-authenticated channel from the same admin deployment that holds
- * the shared secret; tenant/role remain the payload-bound authority and the
- * subject never widens any authorization decision.
+ * admin-side subject identity for `BuildSource.uploaded_by`. Since #214 it is
+ * covered by the assertion HMAC itself: the admin signer computes the proof
+ * over the canonical payload PLUS the canonical subject
+ * (`applicationSubjectBindingInput`), and this gateway recomputes the proof
+ * over the subject that actually arrives on the envelope — an added, removed
+ * or altered subject fails the proof check closed BEFORE any domain entry
+ * (channel-wide, every action). `uploaded_by` is therefore derived from a
+ * value the shared secret vouches for; tenant/role remain the payload-bound
+ * authority and the subject never widens any authorization decision.
  */
 export const APPLICATION_INVOKE_DEFAULT_BODY_MAX_CHARS = 1024 * 1024;
 
@@ -131,7 +141,12 @@ export const ApplicationInvokeEnvelopeSchema = z
       .object({
         tenant: z.string().min(1),
         role: z.enum(["viewer", "operator", "admin"]),
-        /** Resolved principal subject (uploader identity); optional for pre-upload routes. */
+        /**
+         * Resolved principal subject (uploader identity); optional for
+         * pre-upload routes. HMAC-covered by the assertion proof (#214):
+         * admission recomputes the proof over this exact value, so any
+         * post-signing alteration fails closed before domain entry.
+         */
         subject: ApplicationPrincipalSubjectSchema.nullish(),
       })
       .strict(),
@@ -298,7 +313,11 @@ export interface HmacAssertionVerifierOptions {
   now?: () => Timestamp;
 }
 
-/** Canonical serialization over which the HMAC proof is computed. */
+/**
+ * Canonical serialization of the frozen payload. Wire-format mirror of the
+ * admin signer's `applicationAssertionSigningInput` (single deployment, one
+ * shared secret); any divergence fails the proof check closed.
+ */
 export function applicationAssertionSigningInput(payload: {
   method: string;
   path: string;
@@ -323,11 +342,51 @@ export function applicationAssertionSigningInput(payload: {
   });
 }
 
+/**
+ * Domain-separation tag for the principal-subject binding (#214, PR #213
+ * review F1). The frozen S0 `ApplicationAssertionPayload` schema is
+ * `.strict()` and cannot carry a subject field, so the subject is covered by
+ * extending the HMAC input domain instead: proof = HMAC over the canonical
+ * payload serialization + `\n` + the canonical subject line below. Exact
+ * wire-format mirror of the admin signer's helper.
+ */
+export const APPLICATION_SUBJECT_BINDING_DOMAIN = "application-assertion-subject-v1";
+
+/**
+ * Canonical serialization of the principal subject for HMAC coverage. Absent
+ * subject ⇒ the fixed `:null` line; a present subject ⇒ its full canonical
+ * identity (kind + subject_id + username/credential_name, nullish display
+ * fields normalized to null). Any on-the-wire alteration of any subject field
+ * produces a different line and therefore fails the proof check closed.
+ */
+export function applicationSubjectBindingInput(subject: ApplicationPrincipalSubject | null | undefined): string {
+  if (subject == null) {
+    return `${APPLICATION_SUBJECT_BINDING_DOMAIN}:null`;
+  }
+  return `${APPLICATION_SUBJECT_BINDING_DOMAIN}:${stableStringify({
+    credential_name: subject.kind === "machine" ? (subject.credential_name ?? null) : null,
+    kind: subject.kind,
+    subject_id: subject.subject_id,
+    username: subject.kind === "user" ? (subject.username ?? null) : null,
+  })}`;
+}
+
+/**
+ * HMAC-SHA256 proof over the canonical payload PLUS the canonical principal
+ * subject (#214 subject binding). The gateway recomputes this over the
+ * envelope's actual subject, so a subject that was added, removed or altered
+ * after signing fails the proof check closed.
+ */
 export function applicationAssertionProof(
   secret: string,
   payload: Parameters<typeof applicationAssertionSigningInput>[0],
+  subject?: ApplicationPrincipalSubject | null,
 ): string {
-  return createHmac("sha256", secret).update(applicationAssertionSigningInput(payload)).digest("hex");
+  return createHmac("sha256", secret)
+    .update(applicationAssertionSigningInput(payload))
+    .update("\n")
+    .update(applicationSubjectBindingInput(subject ?? null))
+    .digest("hex");
 }
 
 function constantTimeEquals(left: string, right: string): boolean {
@@ -338,14 +397,27 @@ function constantTimeEquals(left: string, right: string): boolean {
 }
 
 /**
- * Bound-Q1-A CP verifier: HMAC-SHA256 proof over the canonical payload with
- * the operator-configured shared secret, key_id identity check (constant-time)
- * and single-use nonce acceptance. Every failure is fail-closed
- * (`verified: false`); nonce-store failure never fails open.
+ * Bound-Q1-A CP verifier: HMAC-SHA256 proof over the canonical payload PLUS
+ * the canonical principal subject (#214) with the operator-configured shared
+ * secret, key_id identity check (constant-time) and single-use nonce
+ * acceptance. Every failure is fail-closed (`verified: false`); nonce-store
+ * failure never fails open.
+ *
+ * `verifySubjectBound` recomputes the proof over the subject that actually
+ * rides the envelope (the admission path always uses it — channel-wide
+ * binding). The frozen `ApplicationAssertionVerifier.verify(assertion)`
+ * interface method delegates with the canonical ABSENT subject, so an
+ * assertion admitted through it must have been signed subject-less.
  */
 export function createHmacApplicationAssertionVerifier(
   options: HmacAssertionVerifierOptions,
-): ApplicationAssertionVerifier & { keyId: string } {
+): ApplicationAssertionVerifier & {
+  keyId: string;
+  verifySubjectBound(
+    assertion: AdminControlPlaneAssertion,
+    subject: ApplicationPrincipalSubject | null | undefined,
+  ): Promise<ApplicationAssertionVerification>;
+} {
   if (typeof options.secret !== "string" || options.secret.length < 16) {
     throw new ApplicationGatewayError("validation", "application assertion secret must be at least 16 characters");
   }
@@ -377,25 +449,31 @@ export function createHmacApplicationAssertionVerifier(
     }
   };
 
+  const verifySubjectBound = async (
+    assertion: AdminControlPlaneAssertion,
+    subject: ApplicationPrincipalSubject | null | undefined,
+  ): Promise<ApplicationAssertionVerification> => {
+    if (!constantTimeEquals(assertion.key_id, keyId)) {
+      return { verified: false, reason: "assertion key identity is not configured" };
+    }
+    const expected = applicationAssertionProof(secret, assertion.payload, subject);
+    if (!constantTimeEquals(assertion.proof, expected)) {
+      return { verified: false, reason: "assertion proof is invalid" };
+    }
+    const expiresAtMs = Date.parse(assertion.payload.expires_at);
+    if (!Number.isFinite(expiresAtMs)) {
+      return { verified: false, reason: "assertion expiry is not a valid timestamp" };
+    }
+    if (!consumeNonce(assertion.payload.nonce, expiresAtMs)) {
+      return { verified: false, reason: "assertion nonce was already used" };
+    }
+    return { verified: true, nonce_accepted: true };
+  };
+
   return {
     keyId,
-    async verify(assertion: AdminControlPlaneAssertion) {
-      if (!constantTimeEquals(assertion.key_id, keyId)) {
-        return { verified: false, reason: "assertion key identity is not configured" };
-      }
-      const expected = applicationAssertionProof(secret, assertion.payload);
-      if (!constantTimeEquals(assertion.proof, expected)) {
-        return { verified: false, reason: "assertion proof is invalid" };
-      }
-      const expiresAtMs = Date.parse(assertion.payload.expires_at);
-      if (!Number.isFinite(expiresAtMs)) {
-        return { verified: false, reason: "assertion expiry is not a valid timestamp" };
-      }
-      if (!consumeNonce(assertion.payload.nonce, expiresAtMs)) {
-        return { verified: false, reason: "assertion nonce was already used" };
-      }
-      return { verified: true, nonce_accepted: true };
-    },
+    verify: (assertion) => verifySubjectBound(assertion, null),
+    verifySubjectBound,
   };
 }
 
@@ -724,6 +802,42 @@ function readJsonBody(body: string | undefined): unknown {
   }
 }
 
+/**
+ * Per-request adapter that carries the envelope's actual subject into the
+ * frozen `ApplicationAssertionVerifier.verify(assertion)` call made by
+ * `admitAdminControlPlaneAssertion` (#214 channel-wide subject binding).
+ *
+ * - HMAC verifier (production composition): verification is recomputed over
+ *   the arriving subject, so any post-signing alteration fails the proof.
+ * - A custom verifier that never adopted the subject-binding domain CANNOT
+ *   cover a subject: an envelope carrying one is rejected fail-closed rather
+ *   than letting an uncovered identity ride the channel.
+ */
+function assertionSubjectBoundVerifier(
+  verifier: ApplicationAssertionVerifier,
+  subject: ApplicationPrincipalSubject | null,
+): ApplicationAssertionVerifier {
+  const capable = verifier as ApplicationAssertionVerifier & {
+    verifySubjectBound?: (
+      assertion: AdminControlPlaneAssertion,
+      subject: ApplicationPrincipalSubject | null | undefined,
+    ) => Promise<ApplicationAssertionVerification>;
+  };
+  if (typeof capable.verifySubjectBound !== "function") {
+    if (subject != null) {
+      return {
+        verify: async () => ({
+          verified: false,
+          reason: "assertion verifier does not cover the principal subject",
+        }),
+      };
+    }
+    return verifier;
+  }
+  const verifySubjectBound = capable.verifySubjectBound;
+  return { verify: (assertion) => verifySubjectBound(assertion, subject) };
+}
+
 async function admit(gateway: InternalGateway, envelope: ApplicationInvokeEnvelope): Promise<AdmittedRequest> {
   const match = matchApplicationRoute(envelope.request.method, envelope.request.path);
   if (match == null) {
@@ -737,8 +851,12 @@ async function admit(gateway: InternalGateway, envelope: ApplicationInvokeEnvelo
     role: envelope.principal.role,
     operation_key: match.operationKey,
   };
+  // #214: the proof recomputation includes the subject riding THIS envelope;
+  // admission therefore only succeeds when that subject is exactly the one
+  // the admin signer HMAC-covered.
+  const envelopeSubject = envelope.principal.subject ?? null;
   const admission = await admitAdminControlPlaneAssertion(
-    gateway.verifier,
+    gateway.verifier == null ? undefined : assertionSubjectBoundVerifier(gateway.verifier, envelopeSubject),
     envelope.assertion,
     expected,
     gateway.now(),
@@ -752,7 +870,9 @@ async function admit(gateway: InternalGateway, envelope: ApplicationInvokeEnvelo
   return {
     tenant: admission.payload.tenant,
     role: admission.payload.role,
-    subject: envelope.principal.subject ?? null,
+    // The subject admitted here is the proof-covered value (see above); it is
+    // the only source of BuildSource.uploaded_by.
+    subject: envelopeSubject,
     match,
     jsonBody: readJsonBody(envelope.request.body),
   };

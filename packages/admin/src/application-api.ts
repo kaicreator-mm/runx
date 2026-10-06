@@ -10,7 +10,9 @@
  * every domain-bound request to the control plane as a SIGNED REQUEST-BOUND
  * `AdminControlPlaneAssertion` (frozen API001 S0 contract: method, absolute
  * path, body sha256, tenant, role, issued/expiry window, single-use nonce,
- * operation key).
+ * operation key). Since #214 the HMAC proof additionally covers the canonical
+ * principal subject (an HMAC input-domain extension implemented WITHOUT
+ * editing the frozen payload schema; see `applicationSubjectBindingInput`).
  *
  * The assertion secret is an operator-configured shared channel credential
  * (bound Q1 interpretation: internal-channel configuration per L2 §9, NOT a
@@ -40,13 +42,14 @@ import type {
   AdminControlPlaneAssertion,
   ApplicationAssertionPayload,
   ApplicationPrincipal,
+  ApplicationPrincipalSubject,
 } from "@ecf/contracts";
 
 /**
- * Canonical serialization over which the HMAC proof is computed. Wire-format
- * mirror of the control-plane gateway's `applicationAssertionSigningInput`
- * (single deployment, one shared secret); any divergence fails the proof
- * check closed.
+ * Canonical serialization of the frozen payload over which the HMAC proof is
+ * computed. Wire-format mirror of the control-plane gateway's
+ * `applicationAssertionSigningInput` (single deployment, one shared secret);
+ * any divergence fails the proof check closed.
  */
 export function applicationAssertionSigningInput(payload: {
   method: string;
@@ -72,11 +75,55 @@ export function applicationAssertionSigningInput(payload: {
   });
 }
 
+/**
+ * Domain-separation tag for the principal-subject binding (#214, PR #213
+ * review F1): the subject extension of the HMAC input domain. The frozen S0
+ * `ApplicationAssertionPayload` schema is `.strict()` and cannot carry a
+ * subject field, so the subject is covered by extending the HMAC input domain
+ * instead — the proof is computed over the canonical payload serialization,
+ * a single `\n` separator (collision-free: stableStringify JSON-escapes
+ * newlines inside strings) and this canonical subject line. The control-plane
+ * gateway mirrors this helper exactly.
+ */
+export const APPLICATION_SUBJECT_BINDING_DOMAIN = "application-assertion-subject-v1";
+
+/**
+ * Canonical serialization of the principal subject for HMAC coverage. Absent
+ * subject ⇒ the fixed `:null` line (read-style flows signed before the subject
+ * existed stay verifiable); a present subject ⇒ its full canonical identity
+ * (kind + subject_id + username/credential_name, nullish display fields
+ * normalized to null). Any on-the-wire alteration of any subject field
+ * produces a different line and therefore fails the proof check closed.
+ */
+export function applicationSubjectBindingInput(subject: ApplicationPrincipalSubject | null | undefined): string {
+  if (subject == null) {
+    return `${APPLICATION_SUBJECT_BINDING_DOMAIN}:null`;
+  }
+  return `${APPLICATION_SUBJECT_BINDING_DOMAIN}:${stableStringify({
+    credential_name: subject.kind === "machine" ? (subject.credential_name ?? null) : null,
+    kind: subject.kind,
+    subject_id: subject.subject_id,
+    username: subject.kind === "user" ? (subject.username ?? null) : null,
+  })}`;
+}
+
+/**
+ * HMAC-SHA256 proof over the canonical payload PLUS the canonical principal
+ * subject (#214 subject binding). `subject == null | undefined` signs the
+ * canonical absent line; the verifier recomputes identically from the value
+ * that actually rides the envelope, so a subject that was added, removed or
+ * altered after signing fails the proof check closed.
+ */
 export function applicationAssertionProof(
   secret: string,
   payload: Parameters<typeof applicationAssertionSigningInput>[0],
+  subject?: ApplicationPrincipalSubject | null,
 ): string {
-  return createHmac("sha256", secret).update(applicationAssertionSigningInput(payload)).digest("hex");
+  return createHmac("sha256", secret)
+    .update(applicationAssertionSigningInput(payload))
+    .update("\n")
+    .update(applicationSubjectBindingInput(subject ?? null))
+    .digest("hex");
 }
 
 // ---------------------------------------------------------------------------
@@ -166,7 +213,10 @@ export function signApplicationAssertion(input: SignAssertionInput): AdminContro
   return AdminControlPlaneAssertionSchema.parse({
     key_id: keyId,
     payload,
-    proof: applicationAssertionProof(secret, payload),
+    // #214 subject binding: the proof covers the canonical payload PLUS the
+    // canonical principal subject, so the subject riding the envelope below
+    // is HMAC-covered end to end (the gateway recomputes over what arrives).
+    proof: applicationAssertionProof(secret, payload, input.principal.subject),
   });
 }
 
@@ -235,9 +285,12 @@ export function createApplicationAssertionTransport(options: ApplicationTranspor
       }
       const envelope = {
         assertion,
-        // The subject rides the assertion-authenticated channel so the CP can
-        // derive BuildSource.uploaded_by; tenant/role stay payload-bound and
-        // the subject never widens any authorization decision (#212).
+        // The subject rides the invoke channel OUTSIDE the frozen payload and
+        // is covered by the assertion HMAC itself (#214 subject binding): the
+        // proof above was computed over the canonical payload + this exact
+        // subject, so the CP derives BuildSource.uploaded_by from a value the
+        // shared secret vouches for; tenant/role stay payload-bound and the
+        // subject never widens any authorization decision (#212, #214).
         principal: {
           tenant: request.effectiveTenant,
           role: request.principal.role,
