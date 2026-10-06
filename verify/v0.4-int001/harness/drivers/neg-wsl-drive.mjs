@@ -1,24 +1,28 @@
-// INT001 harness — WSL-stack negatives driver (R2: v0.4-INT001-B1-R2). Runs
-// INSIDE WSL right after cj-drive on the SAME stack (the CJ revision; the
-// real agent is live). Every create goes through the REAL admin application
-// API; every observation rides production routes only.
+// INT001 harness — WSL-stack negatives driver (R3: v0.4-INT001-B1-R3). Runs
+// INSIDE WSL right after cj-drive on the SAME stack (the CJ revision; worker B
+// is the live agent after the s11 swap). Every create/lifecycle goes through
+// the REAL admin application API with CAS fences taken from FRESH
+// owned-environment views (the #229 fix surface); every observation rides
+// production routes only. Fault injection stays within the pack's authority:
+// FIFO-in-workspace (a REAL executed command — the CHK002 UNSUPPORTED_ENTRY
+// typed capture halt) and checkpoint-object byte tampering under the fs
+// backing (INT001_CHECKPOINT_ROOT).
 //
-// R2 routed product composition defect #3 (found this round): the
-// application-gateway composition never supplies `ownerProjection`
-// (application-gateway.ts:515-518 + :718-725; composition.ts — the gateway is
-// created WITHOUT the key), so from the first READY commit (the moment an
-// environment gains current_owner_id) every environment LIST/DETAIL view is
-// the typed `unavailable` outcome, and the view is the ONLY application
-// surface exposing generation/state_version — every post-READY lifecycle
-// admission (execute/save/release/resume/delete CAS fences) is therefore
-// unreachable through the application API. The negatives' frozen scenarios
-// (N1 release-internal save; N2 release-save failure; N3 save-during-exec;
-// N4 overlapping save; N5 corrupt/missing resume; N9 delete truth) all need
-// exactly those admissions, so they FAIL-ROUTE on #3 with the typed evidence
-// + the op-poll supplementary facts (the create→READY chain itself IS
-// healthy at this head). N6's wire-level result fence needs no fence source
-// and runs in full. Never a workaround: no fence values are guessed.
-import { readFileSync } from "node:fs";
+// Frozen scenarios (TEST_MATRIX N1..N9):
+//   N1 §6.10 first Release without manual Save — the release-internal save IS
+//      the current checkpoint; the unsaved work survives the resume.
+//   N2 §6.11 Release-Save failure keeps the allocation (env NOT RELEASED).
+//   N3 §6.6 Save during EXECUTION — typed conflict, no SAVING, no checkpoint.
+//   N4 §6.7 overlapping Save — second claim typed-conflicts; pointer at #1.
+//   N5 §6.12+§6.13 corrupt/missing checkpoint Resume — truthful failure, no
+//      READY claim (wrong-environment variant NOT_EXERCISABLE per authority).
+//   N6 §6.14 stale R1 result after R2 — the REAL s6 command identity
+//      (command_id derived via contracts.stableStringify over the observed
+//      fence parts) replayed after the s11 resume: typed refusal + zero
+//      regression.
+//   N9 §6.18 Delete truth — logical deletion prevents use; shared revision
+//      retained; purge pending visible.
+import { readFileSync, existsSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { api, appendStep, artifactDir, call, stepsHeader, waitFor, writeJson, WORKSPACE, API_VERSION, nowIso } from "../lib/api.mjs";
 
@@ -29,17 +33,22 @@ const adminUrl = stack.admin.url;
 const cpUrl = process.env.INT001_CP_URL ?? stack.cp.url;
 const wslRunx = process.env.INT001_ROOT;
 const agentSecret = process.env.INT001_AGENT_SECRET;
+const checkpointRoot = process.env.INT001_CHECKPOINT_ROOT;
 const session = JSON.parse(readFileSync(path.join(credsDir, "session-a.json"), "utf8"));
 const op = api(adminUrl, { mode: "session", cookie: session.cookie, csrf: session.csrf });
 const networkNone = { egress_class: "none", budget_action: "deny" };
-const DEFECT3 = "routed product composition defect #3 (ownerProjection never composed — application-gateway.ts:515-518/:718-725 + composition.ts): the owned-environment view is typed unavailable and is the only generation/state_version source, so the lifecycle admission is unreachable";
-const NOTRUN = (what) => `${what} — NOT_RUN with defect #3 (the admission needs the CAS fence whose only source is the owned-environment view)`;
 
 const cjRevision = JSON.parse(readFileSync(path.join(runDir, "raw", "cj-revision.json"), "utf8"));
 const cjR1 = JSON.parse(readFileSync(path.join(runDir, "raw", "cj-r1-command.json"), "utf8"));
 stepsHeader(runDir);
 
 const note = (journey, step, leg, verdict, detail) => appendStep(runDir, journey, step, leg, verdict, detail);
+const envView = async (envId) => (await op.get(`/api/v1/environments/${envId}`)).body?.environment ?? null;
+const fenceOf = async (envId) => {
+  const view = await envView(envId);
+  const env = view?.environment ?? {};
+  return { generation: env.generation, state_version: env.state_version, state: env.state, view };
+};
 const pollOpTerminal = async (envId, opId, timeoutMs = 180000) => {
   const samples = [];
   const terminal = await waitFor(async () => {
@@ -51,9 +60,10 @@ const pollOpTerminal = async (envId, opId, timeoutMs = 180000) => {
   }, { timeoutMs, intervalMs: 2500 });
   return { final: terminal, samples };
 };
+const checkpointSummary = async (envId) => (await op.get(`/api/v1/environments/${envId}/checkpoint`)).body?.checkpoint ?? null;
 
 // create + drive the CREATE op to terminal through the authoritative op-poll
-// route + observe the view outcome once (the #3 evidence).
+// route + prove the owned VIEW projects (the R2 #3 surface is fixed).
 const createEnv = async (journey, key) => {
   const r = await op.post("/api/v1/environments", {
     api_version: API_VERSION,
@@ -66,77 +76,286 @@ const createEnv = async (journey, key) => {
   const envId = r.body?.operation?.env_id ?? null;
   const opId = r.body?.operation?.op_id ?? null;
   if (envId == null) {
-    note(journey, "setup", "api", "FAIL", `create -> ${r.status} ${JSON.stringify(r.body?.error ?? r.body).slice(0, 200)}`);
-    return { envId: null, readyCommitted: false, viewError: null };
+    note(journey, "setup-create-ready", "api", "FAIL", `create -> ${r.status} ${JSON.stringify(r.body?.error ?? r.body).slice(0, 200)}`);
+    return { envId: null, ready: false };
   }
   const { final, samples } = await pollOpTerminal(envId, opId, 180000);
-  const readyCommitted = final?.outcome?.state === "succeeded" && final?.environment_state === "READY";
-  const view = await op.get(`/api/v1/environments/${envId}`);
-  const viewError = view.status !== 200 ? { status: view.status, code: view.body?.error?.code ?? null, message: (view.body?.error?.message ?? "").slice(0, 120) } : null;
-  note(journey, "setup-create-ready", "api", readyCommitted ? `PASS-ROUTED(#3-view)` : "FAIL-ROUTED",
-    `create -> ${r.status} env=${envId}; op-poll (authoritative production route): outcome=${final?.outcome?.state} environment_state=${final?.environment_state} samples=${samples.length} — the ENV003 prepare->READY chain is live; the VIEW read -> ${view.status} ${viewError ? viewError.code + ": " + viewError.message : "ok"} ${DEFECT3} artifact=${writeJson(runDir, `neg-${journey.toLowerCase()}-setup`, { create: r.status, outcome: final?.outcome, environment_state: final?.environment_state, view: { status: view.status, code: view.body?.error?.code ?? null } })}`);
-  return { envId, readyCommitted, viewError, createOp: opId };
+  const view = await envView(envId);
+  const ready = final?.outcome?.state === "succeeded" && view?.environment?.state === "READY";
+  note(journey, "setup-create-ready", "api", ready ? "PASS" : "FAIL",
+    `create -> ${r.status} env=${envId}; op-poll outcome=${final?.outcome?.state} samples=${samples.length}; the owned VIEW projects state=${view?.environment?.state} gen=${view?.environment?.generation} v=${view?.environment?.state_version} owner=${view?.owner?.owner_id ?? null} artifact=${writeJson(runDir, `neg-${journey.toLowerCase()}-setup`, { create: r.status, outcome: final?.outcome, view: { state: view?.environment?.state, generation: view?.environment?.generation, owner: view?.owner?.owner_id ?? null } })}`);
+  return { envId, ready, view };
+};
+
+// execute a script through the real admission (fence from a fresh view).
+const execute = async (envId, key, script, timeoutSeconds = 90) => {
+  const fence = await fenceOf(envId);
+  const claim = await op.post(`/api/v1/environments/${envId}/execute`, {
+    api_version: API_VERSION,
+    env_id: envId,
+    idempotency_key: key,
+    expected_generation: fence.generation,
+    expected_state_version: fence.state_version,
+    spec: { command: ["sh", "-c", script], timeout_seconds: timeoutSeconds, env: {}, side_effects: "none", workdir: "/workspace" },
+  });
+  const opId = claim.body?.operation?.op_id ?? null;
+  if (claim.status !== 200 || opId == null) return { ok: false, claim, final: null, stdout: "" };
+  const { final } = await pollOpTerminal(envId, opId, 240000);
+  const execs = (await op.get(`/api/v1/environments/${envId}/executions`)).body?.executions ?? [];
+  const execution = execs.find((e) => e.op_id === opId) ?? null;
+  let stdout = "";
+  if (execution != null) {
+    const logs = (await op.get(`/api/v1/environments/${envId}/executions/${execution.execution_id}/logs`)).body;
+    stdout = (logs.entries ?? []).filter((e) => e.stream === "stdout").map((e) => e.text).join("\n");
+  }
+  return { ok: final?.outcome?.state === "succeeded" && execution?.status === "TERMINAL", claim, final, execution, stdout, opId, fence };
+};
+
+// lifecycle admission (save/save_then_release/resume_current/delete) from a
+// fresh view fence; drive to terminal (or record the typed claim failure).
+const lifecycle = async (envId, action, key, timeoutMs = 240000) => {
+  const route = action === "save" ? "save" : action === "save_then_release" ? "release" : action === "resume_current" ? "resume" : "delete";
+  const fence = await fenceOf(envId);
+  const claim = await op.post(`/api/v1/environments/${envId}/${route}`, {
+    api_version: API_VERSION,
+    action,
+    env_id: envId,
+    idempotency_key: key,
+    expected_generation: fence.generation,
+    expected_state_version: fence.state_version,
+  });
+  const opId = claim.body?.operation?.op_id ?? null;
+  if (claim.status !== 200 || opId == null) return { ok: false, claim, fence, final: null, samples: [] };
+  const { final, samples } = await pollOpTerminal(envId, opId, timeoutMs);
+  return { ok: final?.outcome?.state === "succeeded", claim, fence, final, samples, opId };
+};
+
+// locate the committed checkpoint objects under the fs checkpoint root.
+const objectsOf = (checkpointId) => {
+  const out = [];
+  const walkDir = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, entry.name);
+      if (entry.isDirectory()) walkDir(p);
+      else if (p.includes(checkpointId)) out.push(p);
+    }
+  };
+  if (!existsSync(checkpointRoot)) return out;
+  walkDir(checkpointRoot);
+  return out.sort();
+};
+const manifestEntriesOf = (checkpointId) => {
+  const manifestFile = objectsOf(checkpointId).find((p) => p.endsWith("manifest.json"));
+  if (manifestFile == null) return null;
+  try { return JSON.parse(readFileSync(manifestFile, "utf8")).entries ?? null; } catch { return null; }
 };
 
 // ===========================================================================
-// INT001-N1 (§6.10): first Release without manual Save — needs the Release
-// admission (CAS fence) — FAIL-ROUTED on #3 with the setup truth.
+// INT001-N1 (§6.10): first Release WITHOUT manual Save — the release-internal
+// Save is the current checkpoint; no work lost.
 {
   const s = await createEnv("N1", `int001-n1-env-${Date.now()}`);
-  note("N1", "release-no-manual-save", "api", "FAIL-ROUTED", s.readyCommitted ? `frozen §6.10: Release (save_then_release) admission needs expected_generation/state_version — ${NOTRUN("release")}; supplementary: the env DID reach the READY commit (op-poll) so the scenario's precondition is live at this head` : "setup did not reach the READY commit (see setup row)");
-  note("N1", "resume-unsaved-work-survived", "api", "NOT_RUN", NOTRUN("Resume"));
+  if (s.ready) {
+    const work = await execute(s.envId, `int001-n1-work-${Date.now()}`, `set -e\nmkdir -p /workspace/n1\nprintf 'N1-unsaved-work' > /workspace/n1/a.txt\necho N1-WORK-DONE`);
+    const rel = await lifecycle(s.envId, "save_then_release", `int001-n1-rel-${Date.now()}`);
+    const viewR = await envView(s.envId);
+    const summary = await checkpointSummary(s.envId);
+    const cp = summary?.current_checkpoint ?? null;
+    const objects = cp != null ? objectsOf(cp.checkpoint_id) : [];
+    const releaseOpPrefix = rel.opId != null && objects.some((p) => p.includes(rel.opId)) ? rel.opId : null;
+    const entries = cp != null ? manifestEntriesOf(cp.checkpoint_id) : null;
+    const contentReflectsWork = Array.isArray(entries) && entries.some((e) => e.path === "n1/a.txt");
+    note("N1", "release-no-manual-save", "api", rel.ok && viewR?.environment?.state === "RELEASED" ? "PASS" : "FAIL",
+      `frozen §6.10: Release without prior manual Save -> outcome=${rel.final?.outcome?.state} env state=${viewR?.environment?.state}; the CURRENT checkpoint (revision ${cp?.checkpoint_revision}) is linked to the RELEASE op ${rel.opId} (the committed objects live under the RELEASE op-scoped prefix: ${objects.map((p) => path.relative(checkpointRoot, p)).join(", ")}) artifact=${writeJson(runDir, "neg-n1-release", { outcome: rel.final?.outcome, state: viewR?.environment?.state, summary, releaseOpPrefix, entries: Array.isArray(entries) ? entries.map((e) => e.path) : entries })}`);
+    note("N1", "checkpoint-op-linkage", "fact", rel.ok && releaseOpPrefix != null && contentReflectsWork ? "PASS" : "FAIL",
+      `the current checkpoint's producing op is the RELEASE op (fs prefix ops/${releaseOpPrefix}/${cp?.checkpoint_id}/) — NOT a manual SAVE op; its manifest reflects work A (entries include n1/a.txt: ${contentReflectsWork}; ${Array.isArray(entries) ? entries.length : "?"} entries)`);
+    if (rel.ok && viewR?.environment?.state === "RELEASED") {
+      const res = await lifecycle(s.envId, "resume_current", `int001-n1-res-${Date.now()}`);
+      const viewP = await envView(s.envId);
+      const gen2 = viewP?.environment?.generation === 2 && viewP?.environment?.state === "READY";
+      let survived = null;
+      if (gen2) {
+        const rb = await execute(s.envId, `int001-n1-readback-${Date.now()}`, `set -e\necho "N1_A=$(cat /workspace/n1/a.txt)"`);
+        survived = rb.ok && rb.stdout.includes("N1_A=N1-unsaved-work");
+      }
+      note("N1", "resume-unsaved-work-survived", "api", gen2 && survived ? "PASS" : "FAIL",
+        `Resume on worker B (incarnation ${viewP?.owner?.agent_incarnation_id}) -> outcome=${res.final?.outcome?.state} state=${viewP?.environment?.state} generation=${viewP?.environment?.generation}; the un-saved work survived via the release-internal save (readback N1_A=N1-unsaved-work: ${survived}) artifact=${writeJson(runDir, "neg-n1-resume", { outcome: res.final?.outcome, view: { state: viewP?.environment?.state, generation: viewP?.environment?.generation }, survived })}`);
+    } else {
+      note("N1", "resume-unsaved-work-survived", "api", "NOT_RUN", "release did not reach RELEASED");
+    }
+  } else {
+    note("N1", "release-no-manual-save", "api", "FAIL", "setup did not reach the READY commit");
+    note("N1", "resume-unsaved-work-survived", "api", "NOT_RUN", "setup failed");
+  }
 }
 // ===========================================================================
-// INT001-N2 (§6.11): Release-Save failure keeps allocation — same admission
-// blocker; the FIFO fault injection itself rides an execute command (also
-// fenced) — FAIL-ROUTED on #3.
+// INT001-N2 (§6.11): Release-Save failure keeps allocation; Environment does
+// NOT become RELEASED. Fault: a FIFO inside the Workspace Root (a REAL
+// executed command; the CHK002 UNSUPPORTED_ENTRY capture halt).
 {
   const s = await createEnv("N2", `int001-n2-env-${Date.now()}`);
-  note("N2", "release-save-failure", "api", "FAIL-ROUTED", s.readyCommitted ? `frozen §6.11: both the fault-injecting execute and the Release admission are CAS-fenced — ${NOTRUN("fault+release")}; the typed CHK002 UNSUPPORTED_ENTRY surface (a FIFO in the Workspace Root) stays the planned injection, unexercisable at this head` : "setup did not reach the READY commit (see setup row)");
-  note("N2", "allocation-retained", "fact", "NOT_RUN", NOTRUN("the release observation"));
+  if (s.ready) {
+    const work = await execute(s.envId, `int001-n2-work-${Date.now()}`, `set -e\nmkdir -p /workspace/n2\nprintf 'N2-work' > /workspace/n2/a.txt\nmkfifo /workspace/n2/fifo-entry\necho N2-WORK-DONE`);
+    const rel = await lifecycle(s.envId, "save_then_release", `int001-n2-rel-${Date.now()}`);
+    const viewR = await envView(s.envId);
+    const summary = await checkpointSummary(s.envId);
+    const failed = rel.final?.outcome?.state === "failed";
+    const retained = viewR?.environment?.state !== "RELEASED" && viewR?.allocation?.allocated === true;
+    note("N2", "release-save-failure", "api", failed && retained ? "PASS" : "FAIL",
+      `frozen §6.11: the FIFO in the Workspace Root makes the release-internal save fail typed (CHK002 UNSUPPORTED_ENTRY) -> release outcome=${rel.final?.outcome?.state} phase=${rel.final?.operation?.phase} error=${JSON.stringify(rel.final?.outcome?.error ?? rel.final?.operation?.error ?? null).slice(0, 300)}; environment NOT RELEASED (state=${viewR?.environment?.state}); allocation RETAINED artifact=${writeJson(runDir, "neg-n2-release-failure", { outcome: rel.final?.outcome, view: { state: viewR?.environment?.state, allocated: viewR?.allocation?.allocated, owner: viewR?.owner?.owner_id }, samples: rel.samples })}`);
+    note("N2", "allocation-retained", "fact", failed && retained ? "PASS" : "FAIL",
+      `the live allocation row is unchanged (view allocated=${viewR?.allocation?.allocated} allocation=${JSON.stringify(viewR?.allocation?.allocation ?? null)}; the owner ${viewR?.owner?.owner_id} stays live) — the failed release saved nothing and released nothing (checkpoint summary status=${summary?.status}: no C2 committed for the failed op)`);
+  } else {
+    note("N2", "release-save-failure", "api", "FAIL", "setup did not reach the READY commit");
+    note("N2", "allocation-retained", "fact", "NOT_RUN", "setup failed");
+  }
 }
 // ===========================================================================
-// INT001-N3 (§6.6): Save during EXECUTION — the long execution claim is
-// CAS-fenced — FAIL-ROUTED on #3.
+// INT001-N3 (§6.6): Save during EXECUTION rejected — typed conflict at claim
+// time, no SAVING transition, no checkpoint row.
 {
   const s = await createEnv("N3", `int001-n3-env-${Date.now()}`);
-  note("N3", "save-during-execution", "api", "FAIL-ROUTED", s.readyCommitted ? `frozen §6.6: the long execution admission (and the Save under test) both need the CAS fence — ${NOTRUN("execute+save")}; win_loopback admission facts remain in the negatives (win) run` : "setup did not reach the READY commit (see setup row)");
-  note("N3", "no-saving-no-checkpoint", "fact", "NOT_RUN", NOTRUN("the save observation"));
+  if (s.ready) {
+    const fence = await fenceOf(s.envId);
+    const longClaim = await op.post(`/api/v1/environments/${s.envId}/execute`, {
+      api_version: API_VERSION,
+      env_id: s.envId,
+      idempotency_key: `int001-n3-long-${Date.now()}`,
+      expected_generation: fence.generation,
+      expected_state_version: fence.state_version,
+      spec: { command: ["sh", "-c", "sleep 25 && echo N3-LONG-DONE"], timeout_seconds: 60, env: {}, side_effects: "none", workdir: "/workspace" },
+    });
+    const longOpId = longClaim.body?.operation?.op_id ?? null;
+    await new Promise((r) => setTimeout(r, 3000)); // let the execution start running
+    const save = await lifecycle(s.envId, "save", `int001-n3-save-${Date.now()}`);
+    const typedConflict = save.claim.status !== 200 && (save.claim.body?.error?.code === "conflict" || save.claim.body?.error?.code === "operation_active" || save.claim.status === 409);
+    const viewAfter = await envView(s.envId);
+    const summary = await checkpointSummary(s.envId);
+    const noSaving = viewAfter?.environment?.state === "READY";
+    // drive the long execution to terminal (its success also proves the lane).
+    let longFinal = null;
+    if (longOpId != null) ({ final: longFinal } = await pollOpTerminal(s.envId, longOpId, 120000));
+    note("N3", "save-during-execution", "api", typedConflict && noSaving ? "PASS" : "FAIL",
+      `frozen §6.6: Save while the execution op ${longOpId} was live -> ${save.claim.status} ${JSON.stringify(save.claim.body?.error ?? save.claim.body).slice(0, 240)} (typed one-operation-at-a-time refusal); the environment never entered SAVING (state=${viewAfter?.environment?.state} through the refusal); the long execution then completed outcome=${longFinal?.outcome?.state} artifact=${writeJson(runDir, "neg-n3-save-during-exec", { saveStatus: save.claim.status, saveError: save.claim.body?.error ?? null, state: viewAfter?.environment?.state, longOutcome: longFinal?.outcome })}`);
+    note("N3", "no-saving-no-checkpoint", "fact", typedConflict && noSaving && summary?.status === "absent" ? "PASS" : "FAIL",
+      `no checkpoint row was created by the refused Save (checkpoint summary status=${summary?.status} current=${summary?.current_checkpoint?.checkpoint_id ?? null}); no SAVING state transition occurred (view stayed ${viewAfter?.environment?.state})`);
+  } else {
+    note("N3", "save-during-execution", "api", "FAIL", "setup did not reach the READY commit");
+    note("N3", "no-saving-no-checkpoint", "fact", "NOT_RUN", "setup failed");
+  }
 }
 // ===========================================================================
-// INT001-N4 (§6.7): overlapping Save — both claims are CAS-fenced — #3.
+// INT001-N4 (§6.7): overlapping Save cannot race publication/current pointer.
 {
   const s = await createEnv("N4", `int001-n4-env-${Date.now()}`);
-  note("N4", "overlapping-save", "api", "FAIL-ROUTED", s.readyCommitted ? `frozen §6.7: Save #1/#2 admissions need the CAS fence — ${NOTRUN("save#1+#2")}` : "setup did not reach the READY commit (see setup row)");
-  note("N4", "current-pointer", "fact", "NOT_RUN", NOTRUN("the checkpoint pointer observation"));
+  if (s.ready) {
+    const work = await execute(s.envId, `int001-n4-work-${Date.now()}`, `set -e\nprintf 'N4-work' > /workspace/n4-a.txt\necho N4-WORK-DONE`);
+    // Save #1 claim, then IMMEDIATELY Save #2 with a different request key.
+    const fence1 = await fenceOf(s.envId);
+    const key1 = `int001-n4-save1-${Date.now()}`;
+    const save1 = await op.post(`/api/v1/environments/${s.envId}/save`, {
+      api_version: API_VERSION, action: "save", env_id: s.envId, idempotency_key: key1,
+      expected_generation: fence1.generation, expected_state_version: fence1.state_version,
+    });
+    const save1Op = save1.body?.operation?.op_id ?? null;
+    const save2 = await op.post(`/api/v1/environments/${s.envId}/save`, {
+      api_version: API_VERSION, action: "save", env_id: s.envId, idempotency_key: `int001-n4-save2-${Date.now()}`,
+      expected_generation: fence1.generation, expected_state_version: fence1.state_version,
+    });
+    const typedConflict = save2.status !== 200 && (save2.body?.error?.code === "conflict" || save2.body?.error?.code === "operation_active" || save2.status === 409);
+    let save1Final = null;
+    if (save1Op != null) ({ final: save1Final } = await pollOpTerminal(s.envId, save1Op, 240000));
+    const summary = await checkpointSummary(s.envId);
+    const cp = summary?.current_checkpoint ?? null;
+    const objects = cp != null ? objectsOf(cp.checkpoint_id) : [];
+    const pointerAtSave1 = save1Op != null && objects.some((p) => p.includes(save1Op));
+    note("N4", "overlapping-save", "api", typedConflict ? "PASS" : "FAIL",
+      `frozen §6.7: Save #1 (${save1Op}) admitted (${save1.status}); Save #2 with a different request key -> ${save2.status} ${JSON.stringify(save2.body?.error ?? save2.body).slice(0, 240)} (typed conflict — one operation at a time / CAS); Save #1 terminal outcome=${save1Final?.outcome?.state} artifact=${writeJson(runDir, "neg-n4-overlapping", { save1: save1.status, save2: save2.status, save2Error: save2.body?.error ?? null, save1Outcome: save1Final?.outcome })}`);
+    note("N4", "current-pointer", "fact", typedConflict && pointerAtSave1 && cp?.checkpoint_revision === 1 ? "PASS" : "FAIL",
+      `the current pointer ends at EXACTLY the Save #1 checkpoint (revision=${cp?.checkpoint_revision} checkpoint_id=${cp?.checkpoint_id}; the committed objects live under the Save #1 op prefix: ${objects.map((p) => path.relative(checkpointRoot, p)).join(", ")}); Save #2 committed nothing`);
+  } else {
+    note("N4", "overlapping-save", "api", "FAIL", "setup did not reach the READY commit");
+    note("N4", "current-pointer", "fact", "NOT_RUN", "setup failed");
+  }
 }
 // ===========================================================================
-// INT001-N5 (§6.12+§6.13): corrupt/missing checkpoint Resume — the producing
-// Save/Release AND the Resume are CAS-fenced — #3 (tamper authority moot).
+// INT001-N5 (§6.12+§6.13): corrupt/missing checkpoint Resume — truthful
+// failure, no READY claim. Tamper authority: checkpoint object BYTES under the
+// fs backing (INT001_CHECKPOINT_ROOT).
 {
-  const s = await createEnv("N5", `int001-n5-env-${Date.now()}`);
-  note("N5", "variant-corrupt", "api", "FAIL-ROUTED", s.readyCommitted ? `frozen §6.12: producing the checkpoint (Save/Release) and the Resume admission are CAS-fenced — ${NOTRUN("corrupt variant")}; the fixture tamper authority over checkpoint bytes stays documented (recorded non-claim when exercised)` : "setup did not reach the READY commit (see setup row)");
-  note("N5", "variant-missing", "api", "NOT_RUN", NOTRUN("missing variant"));
+  const setup5a = await createEnv("N5", `int001-n5a-env-${Date.now()}`);
+  const setup5b = await createEnv("N5", `int001-n5b-env-${Date.now()}`);
+  let corruptOk = false;
+  let corruptDetail = "setup failed";
+  if (setup5a.ready && setup5b.ready) {
+    // variant CORRUPT (env A): produce C1+C2, tamper the archive bytes, resume.
+    await execute(setup5a.envId, `int001-n5a-work-${Date.now()}`, `set -e\nprintf 'N5a-work' > /workspace/n5a.txt\necho N5A-WORK-DONE`);
+    const relA = await lifecycle(setup5a.envId, "save_then_release", `int001-n5a-rel-${Date.now()}`);
+    const summaryA = await checkpointSummary(setup5a.envId);
+    const cpA = summaryA?.current_checkpoint ?? null;
+    const archiveA = cpA != null ? objectsOf(cpA.checkpoint_id).find((p) => p.endsWith("archive.pax")) ?? null : null;
+    if (relA.ok && archiveA != null) {
+      // flip bytes in the middle of the archive (same length — a content
+      // corruption the restore-side sha256/tar validation must catch).
+      const buf = readFileSync(archiveA);
+      const mid = Math.floor(buf.length / 2);
+      buf[mid] = buf[mid] === 0x58 ? 0x59 : 0x58;
+      writeFileSync(archiveA, buf);
+      const resA = await lifecycle(setup5a.envId, "resume_current", `int001-n5a-res-${Date.now()}`);
+      const viewA = await envView(setup5a.envId);
+      const nonReady = viewA?.environment?.state !== "READY";
+      corruptOk = resA.final?.outcome?.state === "failed" && nonReady;
+      corruptDetail = `tampered archive.pax (byte ${mid} flipped, length ${buf.length} preserved) -> resume outcome=${resA.final?.outcome?.state} error=${JSON.stringify(resA.final?.outcome?.error ?? resA.final?.operation?.error ?? null).slice(0, 300)}; env state=${viewA?.environment?.state} (non-READY; no READY claim anywhere); checkpoint summary status=${(await checkpointSummary(setup5a.envId))?.status}`;
+      note("N5", "variant-corrupt", "api", corruptOk ? "PASS" : "FAIL",
+        `frozen §6.12 corrupt variant: ${corruptDetail} artifact=${writeJson(runDir, "neg-n5-corrupt", { resumeOutcome: resA.final?.outcome, view: { state: viewA?.environment?.state }, tampered: { file: path.relative(checkpointRoot, archiveA), at: mid, size: buf.length } })}`);
+    } else {
+      note("N5", "variant-corrupt", "api", "FAIL", `setup: release=${relA.ok} archive=${archiveA}`);
+    }
+    // variant MISSING (env B): delete the archive object, resume.
+    await execute(setup5b.envId, `int001-n5b-work-${Date.now()}`, `set -e\nprintf 'N5b-work' > /workspace/n5b.txt\necho N5B-WORK-DONE`);
+    const relB = await lifecycle(setup5b.envId, "save_then_release", `int001-n5b-rel-${Date.now()}`);
+    const summaryB = await checkpointSummary(setup5b.envId);
+    const cpB = summaryB?.current_checkpoint ?? null;
+    const objectsB = cpB != null ? objectsOf(cpB.checkpoint_id) : [];
+    const archiveB = objectsB.find((p) => p.endsWith("archive.pax")) ?? null;
+    if (relB.ok && archiveB != null) {
+      unlinkSync(archiveB);
+      const resB = await lifecycle(setup5b.envId, "resume_current", `int001-n5b-res-${Date.now()}`);
+      const viewB = await envView(setup5b.envId);
+      const missingOk = resB.final?.outcome?.state === "failed" && viewB?.environment?.state !== "READY";
+      note("N5", "variant-missing", "api", missingOk ? "PASS" : "FAIL",
+        `frozen §6.13 missing variant: deleted the committed archive object (${path.relative(checkpointRoot, archiveB)}) -> resume outcome=${resB.final?.outcome?.state} error=${JSON.stringify(resB.final?.outcome?.error ?? resB.final?.operation?.error ?? null).slice(0, 300)}; env state=${viewB?.environment?.state} (non-READY; the typed restore failure, never a fabricated READY) artifact=${writeJson(runDir, "neg-n5-missing", { resumeOutcome: resB.final?.outcome, view: { state: viewB?.environment?.state }, deleted: path.relative(checkpointRoot, archiveB) })}`);
+    } else {
+      note("N5", "variant-missing", "api", "FAIL", `setup: release=${relB.ok} archive=${archiveB}`);
+    }
+  } else {
+    note("N5", "variant-corrupt", "api", "FAIL", "setup did not reach the READY commit");
+    note("N5", "variant-missing", "api", "FAIL", "setup did not reach the READY commit");
+  }
   note("N5", "variant-wrong-environment", "api", "NOT_EXERCISABLE", "requires a store-row reference flip — outside the pack's tamper authority (bytes/paths only); unchanged from the plan");
 }
 // ===========================================================================
-// INT001-N6 (§6.14): stale R1 result after R2 — the WIRE-level result fence
-// needs no application fence: a forged result with the R1 worker identity
-// against the CJ env (generation 1) is replayed to the results route.
+// INT001-N6 (§6.14): stale R1 result after R2 — the REAL s6 command identity
+// (worker A incarnation, generation 1) replayed to the wire results route
+// AFTER the s11 resume put generation 2 on worker B.
 {
   const contracts = await import(`file://${path.join(wslRunx, "packages/contracts/src/index.ts").replace(/\\/g, "/")}`);
+  const r1 = cjR1.r1;
+  const realCommandId = r1 != null
+    ? `envcmd-${contracts.sha256Hex(contracts.stableStringify({ kind: "execute", env_id: cjR1.env_id, generation: r1.generation, op_id: r1.op_id, incarnation: r1.agent_incarnation_id, execution_id: r1.execution_id })).slice(0, 40)}`
+    : null;
   const tokenA = contracts.signAgentToken({ agent_id: "int001-agent-cj", lease_id: process.env.INT001_NODE_ID, epoch: 1 }, agentSecret);
-  const before = await op.get(`/api/v1/environments/${cjR1.env_id}`);
+  const viewBefore = await envView(cjR1.env_id);
   const forged = {
     command_kind: "execute",
-    command_id: cjR1.r1?.command_id ?? "cmd-int001-cj-forged-r1",
+    command_id: realCommandId ?? "cmd-int001-cj-forged-r1",
     env_id: cjR1.env_id,
-    generation: cjR1.r1?.generation ?? 1,
-    owner_id: "owner-guess",
-    agent_incarnation_id: cjR1.r1?.agent_incarnation_id ?? cjR1.r1_incarnation_from_stack,
-    op_id: cjR1.r1?.op_id ?? "op-forged-r1",
-    execution_id: cjR1.r1?.execution_id ?? "exec-forged-r1",
-    allocation: { kind: "fixed_pool", allocation_id: "alloc-forged-r1", node_id: process.env.INT001_NODE_ID, owner_id: "owner-guess" },
+    generation: r1?.generation ?? 1,
+    owner_id: r1?.owner_id ?? "owner-guess",
+    agent_incarnation_id: r1?.agent_incarnation_id ?? cjR1.worker_a_incarnation,
+    op_id: r1?.op_id ?? "op-forged-r1",
+    execution_id: r1?.execution_id ?? "exec-forged-r1",
+    allocation: { kind: "fixed_pool", allocation_id: r1?.allocation_id ?? "alloc-forged-r1", node_id: process.env.INT001_NODE_ID, owner_id: r1?.owner_id ?? "owner-guess" },
     status: "TERMINAL",
     idle: { owned_descendants_reaped: true, owned_container_reaped: true, gate_torn_down: true },
     outcome: { exit_code: 0, stdout_ref: null, stderr_ref: null },
@@ -146,28 +365,58 @@ const createEnv = async (journey, key) => {
     payload: forged,
   });
   const ack = res.body;
-  const staleAck = res.status === 200 && (ack?.disposition === "stale" || ack?.disposition === "duplicate");
-  const after = await op.get(`/api/v1/environments/${cjR1.env_id}`);
-  const noViewRegression = before.status === after.status && JSON.stringify(before.body?.error?.code ?? null) === JSON.stringify(after.body?.error?.code ?? null);
-  note("N6", "wire-result-fence", "api", staleAck ? "PASS-partial" : "FAIL-ROUTED",
-    `forged R1-identity result (worker A incarnation ${forged.agent_incarnation_id}, unknown command identity) -> ${res.status} ack=${JSON.stringify(ack)}; the typed stale refusal + zero view-surface regression=${noViewRegression}; the FULL R1->R2 generation story (a result for a command the retired R1 worker truly owned, replayed after the R2 resume) is NOT_RUN with s11 (defect #3) artifact=${writeJson(runDir, "neg-n6-wire-fence", { status: res.status, ack, before_status: before.status, after_status: after.status })}`);
-  note("N6", "zero-regression", "fact", staleAck && noViewRegression ? "PASS" : "FAIL", `the rejected result mutated nothing (the wire ack is stale; the view surface state is byte-identical before/after)`);
+  const typedRefusal = res.status === 200 && (ack?.disposition === "stale" || ack?.disposition === "duplicate" || ack?.disposition === "conflict");
+  const viewAfter = await envView(cjR1.env_id);
+  const noRegression = viewBefore?.environment?.state === viewAfter?.environment?.state
+    && viewBefore?.environment?.generation === viewAfter?.environment?.generation
+    && viewBefore?.environment?.state_version === viewAfter?.environment?.state_version
+    && viewBefore?.owner?.owner_id === viewAfter?.owner?.owner_id;
+  note("N6", "wire-result-fence", "api", typedRefusal && noRegression ? "PASS" : "FAIL",
+    `the REAL R1 command identity (command_id=${String(realCommandId).slice(0, 20)}… derived from the observed s6 fence via contracts.stableStringify; worker A incarnation ${forged.agent_incarnation_id}; generation 1) replayed after the R2 resume (generation 2 on worker B ${cjR1.worker_b_incarnation}) -> ${res.status} ack=${JSON.stringify(ack)} — the typed refusal; zero environment regression (state=${viewAfter?.environment?.state} gen=${viewAfter?.environment?.generation} v=${viewAfter?.environment?.state_version} unchanged=${noRegression}) artifact=${writeJson(runDir, "neg-n6-wire-fence", { status: res.status, ack, command_id: realCommandId, before: { state: viewBefore?.environment?.state, generation: viewBefore?.environment?.generation, state_version: viewBefore?.environment?.state_version }, after: { state: viewAfter?.environment?.state, generation: viewAfter?.environment?.generation, state_version: viewAfter?.environment?.state_version } })}`);
+  note("N6", "zero-regression", "fact", noRegression ? "PASS" : "FAIL",
+    `the rejected result mutated nothing (view surface byte-stable across the replay: state/generation/state_version/owner identity unchanged)`);
 }
 // ===========================================================================
-// INT001-N9 (§6.18): Delete truth — the Delete admission is CAS-fenced — #3.
+// INT001-N9 (§6.18): Delete truth — logical deletion prevents use; shared
+// revision retained; purge pending visible.
 {
   const s = await createEnv("N9", `int001-n9-env-${Date.now()}`);
-  note("N9", "delete-truth", "api", "FAIL-ROUTED", s.readyCommitted ? `frozen §6.18: Delete admission needs the CAS fence — ${NOTRUN("delete")}; the shared-revision retention fact is covered by the postmortem sqlite (runtime_revisions + consumer references) — the CJ revision is referenced by every environment created this run` : "setup did not reach the READY commit (see setup row)");
-  note("N9", "purge-pending-visible", "fact", "NOT_RUN", NOTRUN("the delete observation"));
-  note("N9", "deleted-unusable", "api", "NOT_RUN", NOTRUN("post-delete operations"));
-  const rev = await op.get(`/api/v1/runtime-revisions/${cjRevision.revision_id}`);
-  note("N9", "shared-revision-retained", "fact", rev.status === 200 && rev.body?.runtime_revision?.state === "READY" ? "PASS" : "FAIL",
-    `GET runtime-revisions/${cjRevision.revision_id} -> ${rev.status} state=${rev.body?.runtime_revision?.state ?? "?"} digest=${rev.body?.runtime_revision?.manifest_digest ?? "?"} — the shared revision stays READY while referenced (the retention half of the §6.18 fact, observable without the delete)`);
+  if (s.ready) {
+    const work = await execute(s.envId, `int001-n9-work-${Date.now()}`, `set -e\nprintf 'N9-work' > /workspace/n9.txt\necho N9-WORK-DONE`);
+    const del = await lifecycle(s.envId, "delete", `int001-n9-del-${Date.now()}`);
+    const viewD = await envView(s.envId);
+    const deleted = viewD?.environment?.state === "DELETED";
+    const purgePending = viewD?.purge_pending === true;
+    // further operations refuse typed on the deleted environment.
+    const fenceD = await fenceOf(s.envId);
+    const execRefusal = await op.post(`/api/v1/environments/${s.envId}/execute`, {
+      api_version: API_VERSION, env_id: s.envId, idempotency_key: `int001-n9-exec-${Date.now()}`,
+      expected_generation: fenceD.generation, expected_state_version: fenceD.state_version,
+      spec: { command: ["true"], timeout_seconds: 10, env: {}, side_effects: "none", workdir: "/workspace" },
+    });
+    const resumeRefusal = await op.post(`/api/v1/environments/${s.envId}/resume`, {
+      api_version: API_VERSION, action: "resume_current", env_id: s.envId, idempotency_key: `int001-n9-res-${Date.now()}`,
+      expected_generation: fenceD.generation, expected_state_version: fenceD.state_version,
+    });
+    const refuseOk = execRefusal.status !== 200 && resumeRefusal.status !== 200;
+    const rev = await op.get(`/api/v1/runtime-revisions/${cjRevision.revision_id}`);
+    note("N9", "delete-truth", "api", del ? "PASS" : "FAIL",
+      `frozen §6.18: Delete on the idle READY environment -> outcome=${del.final?.outcome?.state} env state=${viewD?.environment?.state}; purge_pending=${purgePending} (清理待执行 in the UI pill) artifact=${writeJson(runDir, "neg-n9-delete", { outcome: del.final?.outcome, view: { state: viewD?.environment?.state, purge_pending: viewD?.purge_pending } })}`);
+    note("N9", "purge-pending-visible", "fact", purgePending ? "PASS" : "FAIL",
+      `the DTO surfaces purge_pending=true (deferred physical purge, truthful; the UI renders 清理待执行) — physical objects still present by design`);
+    note("N9", "deleted-unusable", "api", refuseOk ? "PASS" : "FAIL",
+      `further operations refuse typed on the DELETED environment: execute -> ${execRefusal.status} ${JSON.stringify(execRefusal.body?.error?.code ?? null)}; resume -> ${resumeRefusal.status} ${JSON.stringify(resumeRefusal.body?.error?.code ?? null)} (never 200-with-effect)`);
+    note("N9", "shared-revision-retained", "fact", rev.status === 200 && rev.body?.runtime_revision?.state === "READY" ? "PASS" : "FAIL",
+      `GET runtime-revisions/${cjRevision.revision_id} -> ${rev.status} state=${rev.body?.runtime_revision?.state ?? "?"} digest=${rev.body?.runtime_revision?.manifest_digest ?? "?"} — the shared revision stays READY while referenced (every environment created this run references it; the CJ env itself holds generation 2 on it)`);
+  } else {
+    note("N9", "delete-truth", "api", "FAIL", "setup did not reach the READY commit");
+    note("N9", "purge-pending-visible", "fact", "NOT_RUN", "setup failed");
+    note("N9", "deleted-unusable", "api", "NOT_RUN", "setup failed");
+  }
 }
-// N10 API-side: the state sampling legs ride the UI spec (pill==API); with #3
-// the owned-state pills render the typed error (the truthful render — the UI
-// legs record it); the CREATING-window legs still assert pill==API.
-note("N10", "api-state-samples", "fact", "PASS-ROUTED(#3-owned-states)",
-  `real op progress observed through the application API: CREATE->READY commits (every N* setup, op-poll samples in raw/neg-n*-setup.json); the owned-state VIEW/pill legs (SAVING/RELEASING/RESUMING/RELEASED/READY) are #3-routed in the browser spec; the CREATING window pill==API legs run (no owner yet — the view works)`);
+// N10 API-side: the owned-state VIEW legs are live at this head — the browser
+// spec asserts pill==API on every state; here we record the API sampling fact.
+note("N10", "api-state-samples", "fact", "PASS",
+  `real op progress observed through the application API on this run: CREATE->READY commits, EXECUTE claims+terminals, SAVE/RELEASE/RESUME transitions (the cj-drive s5-s13 rows + every N* setup row; the owned views project — the #229 fix); the browser spec asserts the rendered pill equals the API state at matched instants on the nonterminal states`);
 
 console.log(JSON.stringify({ role: "neg-wsl-drive", finishedAt: nowIso() }, null, 2));

@@ -243,6 +243,7 @@ up)
     INT001_ROOT="$RUNX" INT001_STACK="$RUN_ROOT/cj/stack.json" INT001_RUN="$EV" INT001_CREDS="$RUN_ROOT/cj/creds" \
     INT001_RUN_ROOT="$RUN_ROOT" INT001_NODE_ID="$NODE_ID" INT001_CP_URL="$CPURL" \
     INT001_AGENT_SECRET="int001-agent-secret-$MODE" INT001_HOLDER="$HOLDER" \
+    INT001_CHECKPOINT_ROOT="$RUN_ROOT/cj/checkpoint-storage" \
     INT001_BASE_IMAGE="$(node -e "console.log(JSON.parse(require('fs').readFileSync('$RUN_ROOT/cj/stack.json','utf8')).baseImage)")" \
       node "$HARNESS/drivers/cj-drive.mjs" | tee "$EV/11-cj-drive.txt"
     CJ_RC="${PIPESTATUS[0]}"
@@ -284,6 +285,8 @@ postmortem)
     echo "== postmortem captures (mode=$MODE) =="
     echo "-- agent log tail (POST-submit; retry fix 4) --"
     tail -40 "$RUN_ROOT/$MODE/agent.log" 2>/dev/null
+    echo "-- worker B (replacement) log tail (R3 s11 spawn) --"
+    tail -20 "$RUN_ROOT/$MODE/agent-b.log" 2>/dev/null || echo "(no agent-b.log — worker B not spawned)"
     echo "-- agent capability-disabled lines (expect 0 with ECF_CHECKPOINT_STORAGE_DIR set) --"
     grep -c "capability disabled" "$RUN_ROOT/$MODE/agent.log" 2>/dev/null || true
     echo "-- docker lane containers (filter label=ecf.net001.managed; retry fix 5) --"

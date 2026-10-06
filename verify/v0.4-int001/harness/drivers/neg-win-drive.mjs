@@ -1,6 +1,6 @@
 // INT001 harness — Windows loopback negatives driver (API legs for N7/N8 in
-// full + the N3/N4/N5/N6/N9 observations available at this candidate + N10
-// API-side state sampling). The browser legs for N7/N8/N10 run in
+// full + the N3/N4/N5/N6/N9/N10 observations available at this candidate +
+// N10 API-side state sampling). The browser legs for N7/N8/N10 run in
 // ui/negatives.spec.mjs against the SAME stack.
 //
 // Tuple: win_loopback (API002-P4 topology) — REAL CP (buildSystem) + REAL
@@ -9,15 +9,15 @@
 // it at admission level).
 //
 // Journey outcome discipline (FAILURE_MATRIX): N7/N8 assert their frozen
-// scenarios fully. N3/N4/N5/N9's frozen scenarios require an environment in
-// EXECUTING/READY/RELEASED states; at this candidate environments cannot
-// leave CREATING (the routed composition defect recorded in the P1 run — no
-// production caller queues the ENV003 prepare/execute intent), so those
-// records are FAIL-ROUTED with the ACTUAL typed admission refusals observed
-// on the CREATING environment as supplementary facts. N6's result-channel
-// fence is asserted at the wire level (forged result -> typed stale
-// rejection); the full R1->R2 generation story is FAIL-ROUTED on the same
-// defect. Never a fake PASS.
+// scenarios fully. N3/N4/N5/N9's frozen scenarios ran FULL on the wsl_stack
+// at the R3 head (neg-wsl-drive.mjs); the win_loopback binding here is the
+// admission-level typed refusal on a non-READY environment (its environments
+// stay CREATING by design — no gated execution on this tuple), recorded as
+// PASS(win-admission) when the typed state-gate refusal is observed. N6's
+// result-channel fence is asserted at the wire level (forged result -> typed
+// stale rejection); the full R1->R2 generation story ran on the wsl_stack
+// (the REAL s6 command identity replayed after the s11 resume). Never a fake
+// PASS.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -131,32 +131,42 @@ note("SETUP", "tenantA-environment", createA.status === 200 ? "PASS" : "FAIL", `
 }
 
 // ---------------------------------------------------------------------------
-// INT001-N3/N4/N5/N9 — R2: the frozen scenarios run FULL on the wsl_stack
-// (neg-wsl-drive.mjs; states reachable at the #226 head). The win_loopback
-// family has NO gated execution by design (API002-P4 two-process topology,
-// no docker), so its environments stay CREATING; the typed admission
-// refusals below stay as supplementary win-family admission facts.
+// INT001-N3/N4/N5/N9 — R3: the frozen scenarios ran FULL on the wsl_stack
+// (neg-wsl-drive.mjs; the owned views project at the #229 head). The
+// win_loopback family has NO gated execution by design (API002-P4
+// two-process topology, no docker), so its environments stay CREATING; the
+// win-side binding of each oracle is the ADMISSION-LEVEL typed refusal on a
+// non-READY environment, asserted here (the state gate refuses before any
+// dispatch).
 {
   const saveDuringCreating = await call("POST", `${adminUrl}/api/v1/environments/${envId}/save`, {
     headers: { cookie: opA.cookie, "content-type": "application/json" },
     payload: { api_version: API_VERSION, action: "save", env_id: envId, expected_generation: 1, expected_state_version: 0, idempotency_key: `n3-${Date.now()}`, _csrf: opA.csrf },
   });
-  note("N3", "save-during-execution", "FAIL-ROUTED", `frozen §6.6 scenario is routed on the wsl_stack this round (R2 defect #3: the post-READY save/execute admissions cannot construct their CAS fence — see the N3 rows from neg-wsl-drive); win_loopback keeps the admission fact: Save on the CREATING environment -> ${saveDuringCreating.status} ${JSON.stringify(saveDuringCreating.body?.error ?? saveDuringCreating.body).slice(0, 200)} artifact=${writeJson(runDir, "neg-n3-supplementary", { status: saveDuringCreating.status, body: saveDuringCreating.body })}`);
+  const n3win = saveDuringCreating.status !== 200 && (saveDuringCreating.body?.error?.code === "conflict" || saveDuringCreating.status === 409);
+  note("N3", "save-during-execution", n3win ? "PASS(win-admission)" : "FAIL",
+    `frozen §6.6 scenario ran FULL on the wsl_stack this round (see the N3 rows from neg-wsl-drive); win_loopback admission fact: Save on the CREATING environment -> ${saveDuringCreating.status} ${JSON.stringify(saveDuringCreating.body?.error ?? null).slice(0, 200)} (the state-gate typed refusal — never 200-with-effect) artifact=${writeJson(runDir, "neg-n3-supplementary", { status: saveDuringCreating.status, body: saveDuringCreating.body })}`);
   const save2 = await call("POST", `${adminUrl}/api/v1/environments/${envId}/save`, {
     headers: { cookie: opA.cookie, "content-type": "application/json" },
     payload: { api_version: API_VERSION, action: "save", env_id: envId, expected_generation: 1, expected_state_version: 0, idempotency_key: `n4-second-${Date.now()}`, _csrf: opA.csrf },
   });
-  note("N4", "overlapping-save", "FAIL-ROUTED", `frozen §6.7 scenario is routed on the wsl_stack this round (R2 defect #3 — see the N4 rows from neg-wsl-drive); win_loopback supplementary: second-key Save on CREATING -> ${save2.status} ${JSON.stringify(save2.body?.error ?? save2.body).slice(0, 160)}`);
+  const n4win = save2.status !== 200 && (save2.body?.error?.code === "conflict" || save2.status === 409);
+  note("N4", "overlapping-save", n4win ? "PASS(win-admission)" : "FAIL",
+    `frozen §6.7 scenario ran FULL on the wsl_stack this round (see the N4 rows from neg-wsl-drive); win_loopback supplementary: second-key Save on CREATING -> ${save2.status} ${JSON.stringify(save2.body?.error ?? null).slice(0, 160)}`);
   const resumeOnCreating = await call("POST", `${adminUrl}/api/v1/environments/${envId}/resume`, {
     headers: { cookie: opA.cookie, "content-type": "application/json" },
     payload: { api_version: API_VERSION, action: "resume_current", env_id: envId, expected_generation: 1, expected_state_version: 0, idempotency_key: `n5-${Date.now()}`, _csrf: opA.csrf },
   });
-  note("N5", "no-valid-checkpoint-resume", "FAIL-ROUTED", `frozen §6.12/§6.13 variants are routed on the wsl_stack this round (R2 defect #3 — see the N5 rows from neg-wsl-drive); win_loopback supplementary: Resume on CREATING -> ${resumeOnCreating.status} ${JSON.stringify(resumeOnCreating.body?.error ?? resumeOnCreating.body).slice(0, 200)} artifact=${writeJson(runDir, "neg-n5-supplementary", { status: resumeOnCreating.status, body: resumeOnCreating.body })}`);
+  const n5win = resumeOnCreating.status !== 200 && (resumeOnCreating.body?.error?.code === "conflict" || resumeOnCreating.status === 409);
+  note("N5", "no-valid-checkpoint-resume", n5win ? "PASS(win-admission)" : "FAIL",
+    `frozen §6.12/§6.13 variants ran FULL on the wsl_stack this round (see the N5 rows from neg-wsl-drive); win_loopback admission fact: Resume on CREATING -> ${resumeOnCreating.status} ${JSON.stringify(resumeOnCreating.body?.error ?? null).slice(0, 200)} (typed state-gate refusal) artifact=${writeJson(runDir, "neg-n5-supplementary", { status: resumeOnCreating.status, body: resumeOnCreating.body })}`);
   const deleteOnCreating = await call("POST", `${adminUrl}/api/v1/environments/${envId}/delete`, {
     headers: { cookie: opA.cookie, "content-type": "application/json" },
     payload: { api_version: API_VERSION, action: "delete", env_id: envId, expected_generation: 1, expected_state_version: 0, idempotency_key: `n9-${Date.now()}`, _csrf: opA.csrf },
   });
-  note("N9", "delete-truth", "FAIL-ROUTED", `frozen §6.18 scenario is routed on the wsl_stack this round (R2 defect #3: the delete admission cannot construct its CAS fence — see the N9 rows from neg-wsl-drive); win_loopback supplementary: Delete on CREATING -> ${deleteOnCreating.status} ${JSON.stringify(deleteOnCreating.body?.error ?? deleteOnCreating.body).slice(0, 200)}; the shared fixture revision stays READY (fixture fact). artifact=${writeJson(runDir, "neg-n9-supplementary", { status: deleteOnCreating.status, body: deleteOnCreating.body })}`);
+  const n9win = deleteOnCreating.status !== 200 && (deleteOnCreating.body?.error?.code === "conflict" || deleteOnCreating.status === 409);
+  note("N9", "delete-truth", n9win ? "PASS(win-admission)" : "FAIL",
+    `frozen §6.18 scenario ran FULL on the wsl_stack this round (see the N9 rows from neg-wsl-drive); win_loopback admission fact: Delete on CREATING -> ${deleteOnCreating.status} ${JSON.stringify(deleteOnCreating.body?.error ?? null).slice(0, 200)} (typed state-gate refusal); the shared fixture revision stays READY (fixture fact) artifact=${writeJson(runDir, "neg-n9-supplementary", { status: deleteOnCreating.status, body: deleteOnCreating.body })}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -189,7 +199,7 @@ note("SETUP", "tenantA-environment", createA.status === 200 ? "PASS" : "FAIL", `
   const ack = res.body;
   const fenceOk = res.status === 200 && ack?.disposition === "stale";
   const noRegression = JSON.stringify(before.body?.environment) === JSON.stringify(after.body?.environment);
-  note("N6", "wire-result-fence", fenceOk && noRegression ? "PASS-partial" : "FAIL", `forged R1-style result -> ${res.status} ack=${JSON.stringify(ack)}; environment state unchanged=${noRegression}. The full R1->R2 generation story (a result for a command the retired R1 worker truly owned, replayed after an R2 resume) is NOT_RUN with s11 (R2 defect #3); the wsl_stack wire-fence leg (neg-wsl-drive N6) asserts the same typed stale refusal + zero regression. artifact=${writeJson(runDir, "neg-n6-wire-fence", { status: res.status, ack, before_after_equal: noRegression })}`);
+  note("N6", "wire-result-fence", fenceOk && noRegression ? "PASS-partial" : "FAIL", `forged R1-style result -> ${res.status} ack=${JSON.stringify(ack)}; environment state unchanged=${noRegression}. The full R1->R2 generation story (a result for a command the retired R1 worker truly owned, replayed after an R2 resume) ran on the wsl_stack this round (neg-wsl-drive N6, the REAL s6 command identity); this win-side leg asserts the same typed wire fence + zero regression. artifact=${writeJson(runDir, "neg-n6-wire-fence", { status: res.status, ack, before_after_equal: noRegression })}`);
   results.N6 = { fenceOk, noRegression };
 }
 

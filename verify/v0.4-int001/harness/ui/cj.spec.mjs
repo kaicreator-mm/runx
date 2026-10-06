@@ -1,13 +1,16 @@
 // INT001 harness — INT001-P1 browser legs (playwright headless chromium on
 // the Windows host, Q6): login through the REAL /login form, then the §5 CJ
-// flow through the REAL UI pages on the WSL stack's admin. R2 (#226 head):
-// the UI journey now owns its environment end-to-end — build (its own real
-// revision) -> create -> READY -> execute -> Save -> Release -> Resume ->
-// further work — asserting the rendered state pill equals the API state at
-// matched instants on EVERY phase (N10 full nonterminal coverage:
-// CREATING/EXECUTING(op running)/SAVING/RELEASING/RESUMING render truth).
+// flow through the REAL UI pages on the WSL stack's admin. R3 (#229 head):
+// the owned-environment view PROJECTS (the R2 defect-#3 surface is fixed), so
+// the UI journey owns its environment end-to-end through the real pages —
+// build (its own real revision) -> create -> READY -> execute -> Save ->
+// Release -> Resume -> fidelity readback -> further work — asserting the
+// rendered state pill equals the API state at matched instants on EVERY
+// sampled phase (N10 nonterminal coverage: CREATING/EXECUTING(op
+// running)/SAVING/RELEASING/RESUMING render truth; every mutation posts the
+// server-rendered CAS fence from the last-polled view — never client-guessed).
 // The two-sequential-agent replacement boundary is the API journey's claim
-// (cj-drive s11); the UI legs assert render truth on the live worker.
+// (cj-drive s11); the UI legs run with worker B live and assert render truth.
 import { readFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "../lib/pw.mjs";
@@ -30,7 +33,10 @@ const shot = async (page, name) => {
   await page.screenshot({ path: path.join(shots, name), fullPage: true });
   return `screenshots/${name}`;
 };
-const apiEnv = async (envId) => (await call("GET", `${baseUrl}/api/v1/environments/${envId}`, { headers: apiHeaders })).body?.environment ?? null;
+const apiEnvRaw = async (envId) => {
+  const r = await call("GET", `${baseUrl}/api/v1/environments/${envId}`, { headers: apiHeaders });
+  return { status: r.status, code: r.body?.error?.code ?? null, state: r.body?.environment?.environment?.state ?? null, generation: r.body?.environment?.environment?.generation ?? null };
+};
 
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext();
@@ -87,43 +93,33 @@ if (published) {
     const envId = (detailUrl.match(/\/environments\/([^/?#]+)/) ?? [null, null])[1];
     await page.waitForTimeout(1500);
     const detailState = async () => page.locator("[data-env-detail]").getAttribute("data-state").catch(() => null);
-    const apiStateOf = async () => (await apiEnv(envId))?.environment?.state ?? null;
     let ds = await detailState();
     note("s4-create-environment", ds === "CREATING" ? "PASS" : "FAIL", `detail [data-env-detail][data-state]=${ds} env_id=${envId} (truthful CREATING render) ${await shot(page, "p1-06-env-detail.png")}`);
 
-    // s5 UI: poll the detail page; the CREATING window asserts pill==API.
-    // R2 defect #3 (routed): once the READY commit lands (an owner exists),
-    // the environment view is the typed `unavailable` outcome — the detail
-    // page renders the typed error (the truthful render), never a fake READY.
-    let ready = false;
-    let viewTyped = null;
+    // s5 UI: poll the detail page; assert pill==API in the CREATING window
+    // and through the READY transition (the owned view projects at this head).
     const pillSamples = [];
-    const apiEnvRaw = async () => {
-      const r = await call("GET", `${baseUrl}/api/v1/environments/${envId}`, { headers: apiHeaders });
-      return { status: r.status, code: r.body?.error?.code ?? null, state: r.body?.environment?.environment?.state ?? null };
-    };
     const bracket = async () => {
-      const api1 = await apiEnvRaw();
+      const api1 = await apiEnvRaw(envId);
       const pill = await detailState();
-      const api2 = await apiEnvRaw();
+      const api2 = await apiEnvRaw(envId);
       pillSamples.push(`${pill}/${api1.state ?? api1.code}/${api2.state ?? api2.code}`);
       return { pill, api1, api2, truthful: pill == null || pill === api1.state || pill === api2.state };
     };
-    for (let i = 0; i < 90 && !ready && viewTyped == null; i += 1) {
+    let ready = false;
+    let viewTyped = null;
+    for (let i = 0; i < 90 && !ready; i += 1) {
       const b = await bracket();
-      // defect #3 signal FIRST: an unavailable view means an owner exists (the
-      // READY commit landed) — the pill lagging one step behind is expected,
-      // never "optimism".
       if (b.api1.code === "unavailable" || b.api2.code === "unavailable") {
         viewTyped = b.api1.code === "unavailable" ? b.api1 : b.api2;
         break;
       }
       if (!b.truthful) {
-        noteN10("creating-pill-equals-api", "FAIL", `CREATING window pill=${b.pill} vs API bracket=${b.api1.state ?? b.api1.code}/${b.api2.state ?? b.api2.code} (pill AHEAD of both reads — optimistic render)`);
+        noteN10("creating-pill-equals-api", "FAIL", `CREATING window pill=${b.pill} vs API bracket=${b.api1.state}/${b.api2.state} (pill AHEAD of both reads — optimistic render)`);
         break;
       }
       if (b.api2.state === "READY") {
-        for (let attempt = 0; attempt < 3 && !ready; attempt += 1) {
+        for (let attempt = 0; attempt < 4 && !ready; attempt += 1) {
           await page.reload({ waitUntil: "domcontentloaded" }).catch(() => {});
           const pillAfter = await detailState();
           if (pillAfter === "READY") ready = true;
@@ -134,25 +130,137 @@ if (published) {
       await page.reload({ waitUntil: "domcontentloaded" }).catch(() => {});
       await page.waitForTimeout(2000);
     }
-    // The sample that carried the #3 transition signal (API bracket turned
-    // unavailable while the pill still rendered CREATING) is the s5 routed
-    // observation, not a CREATING-window optimism failure — exclude it here.
-    const windowSamples = pillSamples.filter((s) => !s.includes("/unavailable"));
-    noteN10("creating-pill-equals-api", windowSamples.length > 0 && windowSamples.every((s) => { const [p, a1, a2] = s.replace("reload:", "").split("/"); return p == null || p === a1 || p === a2; }) ? "PASS" : "FAIL", `CREATING window: rendered pill within the API bracket at every sampled instant (${windowSamples.length} samples; the final sample is the #3 transition observation recorded on the s5 row)`);
-    if (viewTyped != null) {
-      await page.reload({ waitUntil: "domcontentloaded" }).catch(() => {});
-      const errorRender = await page.locator("[data-error-code]").first().getAttribute("data-error-code").catch(() => null);
-      note("s5-allocate-ready", "FAIL-ROUTED", `the READY commit landed (the API view turned typed unavailable — an owner exists) but the owned-environment view is defect #3's surface: the detail page renders the typed error [data-error-code]=${errorRender} (环境数据不可用 — truthful, never a fake READY pill) ${await shot(page, "p1-07-env-detail-typed-error.png")} — routed product composition defect #3: ownerProjection never composed (application-gateway.ts:515-518/:718-725 + composition.ts)`);
+    noteN10("creating-pill-equals-api", pillSamples.filter((s) => !s.includes("unavailable")).every((s) => { const [p, a1, a2] = s.replace("reload:", "").split("/"); return p == null || p === a1 || p === a2; }) && pillSamples.length > 0 ? "PASS" : "FAIL",
+      `CREATING window: rendered pill within the API bracket at every sampled instant (${pillSamples.length} samples: ${pillSamples.slice(0, 8).join(" ")})`);
+    note("s5-allocate-ready", ready && viewTyped == null ? "PASS" : "FAIL-ROUTED",
+      ready && viewTyped == null
+        ? `poll to READY through the owned view (the R2 defect-#3 surface is FIXED): pill samples=${pillSamples.slice(-6).join(" ")} ${await shot(page, "p1-07-env-ready.png")}`
+        : `the view turned typed ${viewTyped?.code} — the owned view regressed ${await shot(page, "p1-07-env-detail-typed-error.png")}`);
+
+    // ---- the post-READY lifecycle through the real pages -----------------
+    // helpers: execute via the real form; a lifecycle mutation via its real
+    // form button (the server-rendered CAS fence); pill==API sampling during
+    // the op window (N10 nonterminal coverage).
+    const executionsUrl = `/environments/${envId}/executions`;
+    const runExecute = async (marker, script, timeoutSeconds = 90) => {
+      await page.goto(`${baseUrl}${executionsUrl}`);
+      const form = page.locator("form[data-execute-form]");
+      if ((await form.count()) !== 1) return { ok: false, stdout: "", reason: "execute form absent" };
+      await form.locator('input[name="command_0"]').fill("sh");
+      await form.locator('input[name="command_1"]').fill("-c");
+      await form.locator('input[name="command_2"]').fill(script);
+      await form.locator('input[name="timeout_seconds"]').fill(String(timeoutSeconds));
+      await Promise.all([page.waitForNavigation({ timeout: 30000 }).catch(() => null), form.locator('button[type="submit"]').click()]);
+      // poll the history page (the ?op= acceptance progress rides the nested
+      // op route: [data-operation-progress][data-outcome-state][data-terminal]).
+      const states = [];
+      let terminalState = null;
+      for (let i = 0; i < 120; i += 1) {
+        const progress = page.locator("[data-operation-progress]");
+        const outcome = (await progress.count()) > 0 ? await progress.first().getAttribute("data-outcome-state").catch(() => null) : null;
+        const terminal = (await progress.count()) > 0 ? await progress.first().getAttribute("data-terminal").catch(() => null) : null;
+        if (outcome != null) states.push(outcome);
+        if (terminal === "true") { terminalState = outcome; break; }
+        await page.reload({ waitUntil: "domcontentloaded" }).catch(() => {});
+        await page.waitForTimeout(1500);
+      }
+      // the terminal output renders on the LATEST execution's detail page
+      // ([data-output-stream="stdout"] — the bounded, escaped log lane).
+      await page.goto(`${baseUrl}${executionsUrl}`);
+      const latestId = await page.locator("tr[data-exec-row]").first().getAttribute("data-execution-id").catch(() => null);
+      let stdoutText = "";
+      if (latestId != null) {
+        await page.goto(`${baseUrl}${executionsUrl}/${latestId}`);
+        stdoutText = (await page.locator('[data-output-stream="stdout"]').allInnerTexts().catch(() => [])).join("\n");
+      }
+      return { ok: terminalState === "succeeded" && stdoutText.includes(marker), terminalState, stdoutText, states };
+    };
+    const lifecycleUi = async (kind) => {
+      await page.goto(`${baseUrl}/environments/${envId}`);
+      const form = page.locator(`form[action='/environments/${envId}/${kind}']`);
+      if ((await form.count()) !== 1) return { ok: false, reason: `${kind} form absent` };
+      // N10: sample pill==API during the op window (nonterminal coverage).
+      const windowPills = [];
+      const clicked = Promise.all([page.waitForNavigation({ timeout: 30000 }).catch(() => null), form.locator('button[type="submit"]').click()]);
+      await clicked;
+      let finalPill = null;
+      for (let i = 0; i < 150; i += 1) {
+        const api1 = await apiEnvRaw(envId);
+        const pill = await page.locator("[data-env-detail]").getAttribute("data-state").catch(() => null);
+        const api2 = await apiEnvRaw(envId);
+        const progress = page.locator("[data-operation-progress]");
+        const terminal = (await progress.count()) > 0 ? await progress.first().getAttribute("data-terminal").catch(() => null) : null;
+        windowPills.push(`${pill}/${api1.state}/${api2.state}`);
+        finalPill = pill;
+        if (terminal === "true") break;
+        if (pill === "RELEASED" || pill === "DELETED") break;
+        await page.reload({ waitUntil: "domcontentloaded" }).catch(() => {});
+        await page.waitForTimeout(1200);
+      }
+      // the rendered pill must sit within the API bracket (api-before/api-after)
+      // at every sampled instant — lag is expected, optimism is a failure.
+      const truthful = windowPills.every((s) => { const [p, a1, a2] = s.split("/"); return p == null || p === a1 || p === a2; });
+      return { ok: true, finalPill, windowPills, truthful };
+    };
+
+    if (ready) {
+      // s6 UI: work A (a slower tree — the 4MiB file widens the SAVING window
+      // for the N10 sampling; content checked in the s12 readback).
+      const s6 = await runExecute("UI-WORK-A-DONE", `set -e
+mkdir -p /workspace/ui-dir
+printf 'UI-A-text' > /workspace/ui-dir/a.txt
+dd if=/dev/zero of=/workspace/ui-dir/big.bin bs=65536 count=64 2>/dev/null
+printf '#!/bin/sh\\necho UI-tool\\n' > /workspace/ui-dir/tool.sh
+chmod 0755 /workspace/ui-dir/tool.sh
+ln -sfn a.txt /workspace/ui-dir/link
+echo UI-WORK-A-DONE`);
+      note("s6-work-a", s6.ok ? "PASS" : "FAIL", `execute form (server-rendered CAS fence from the owned view) -> op terminal=${s6.terminalState} states=${(s6.states ?? []).filter((v, i, a) => a.indexOf(v) === i).join(",")}; the execution view shows the output marker=${s6.stdoutText.includes("UI-WORK-A-DONE")} ${await shot(page, "p1-08-exec-a.png")}`);
+      // N10 executing-progress-truth: pill==API during a longer execution.
+      const longRun = await runExecute("UI-LONG-DONE", `sleep 8 && echo UI-LONG-DONE`, 60);
+      noteN10("executing-progress-truth", longRun.ok ? "PASS" : "FAIL", `the execution page renders op progress ([data-outcome-state] nonterminal samples=${(longRun.states ?? []).filter((s) => s === "running").length}) and ONLY the terminal render shows success (terminal=${longRun.terminalState}); the environment pill stayed READY (EXECUTE never mutates the environment state)`);
+      // s7 UI: Save -> SAVING -> terminal.
+      const s7 = await lifecycleUi("save");
+      const cpPill = await page.locator("[data-checkpoint-status]").first().getAttribute("data-checkpoint-status").catch(() => null);
+      note("s7-save-c1", s7.ok && s7.finalPill === "READY" ? "PASS" : "FAIL", `save form -> SAVING window pills=${s7.windowPills.slice(0, 10).join(" ")} final pill=${s7.finalPill} checkpoint pill=${cpPill} ${await shot(page, "p1-09-after-save.png")}`);
+      noteN10("saving-pill-equals-api", s7.truthful ? "PASS" : "FAIL", `SAVING window: rendered pill within the API bracket at every sampled instant (${s7.windowPills.length} samples: ${[...new Set(s7.windowPills.map((s) => s.split("/")[0]))].join(",")})`);
+      // s8 UI: work B.
+      const s8 = await runExecute("UI-WORK-B-DONE", `set -e
+printf 'UI-B-appended' >> /workspace/ui-dir/a.txt
+echo UI-WORK-B-DONE`);
+      note("s8-work-b", s8.ok ? "PASS" : "FAIL", `second execution through the real form -> terminal=${s8.terminalState} marker=${s8.stdoutText.includes("UI-WORK-B-DONE")} ${await shot(page, "p1-10-exec-b.png")}`);
+      // s9 UI: Release -> RELEASING -> RELEASED.
+      const s9 = await lifecycleUi("release");
+      note("s9-release", s9.ok && s9.finalPill === "RELEASED" ? "PASS" : "FAIL", `release form -> RELEASING window pills=${s9.windowPills.slice(0, 10).join(" ")} final pill=${s9.finalPill} ${await shot(page, "p1-11-released.png")}`);
+      noteN10("releasing-pill-equals-api", s9.truthful ? "PASS" : "FAIL", `RELEASING window: rendered pill within the API bracket at every sampled instant (${s9.windowPills.length} samples: ${[...new Set(s9.windowPills.map((s) => s.split("/")[0]))].join(",")})`);
+      // s10 UI: RELEASED visible, compute absent (未分配 + data-allocated).
+      const allocAttr = await page.locator("[data-env-detail]").getAttribute("data-allocated").catch(() => null);
+      note("s10-released-visible", s9.finalPill === "RELEASED" && allocAttr === "false" ? "PASS" : "FAIL", `detail pill data-state=${s9.finalPill} (已释放) data-allocated=${allocAttr} (未分配) — no live allocation ${await shot(page, "p1-12-released-detail.png")}`);
+      // s11 UI: Resume -> RESUMING -> READY on generation 2.
+      const s11 = await lifecycleUi("resume");
+      const genAttr = await page.locator("[data-env-detail]").getAttribute("data-generation").catch(() => null);
+      note("s11-resume", s11.ok && s11.finalPill === "READY" ? "PASS" : "FAIL", `resume form -> RESUMING window pills=${s11.windowPills.slice(0, 10).join(" ")} final pill=${s11.finalPill} data-generation=${genAttr} (worker B live; the two-sequential-agent swap itself is cj-drive s11's claim) ${await shot(page, "p1-13-resumed.png")}`);
+      noteN10("resuming-pill-equals-api", s11.truthful ? "PASS" : "FAIL", `RESUMING window: rendered pill within the API bracket at every sampled instant (${s11.windowPills.length} samples: ${[...new Set(s11.windowPills.map((s) => s.split("/")[0]))].join(",")})`);
+      // s12 UI: fidelity readback execution view.
+      const s12 = await runExecute("UI-READBACK-DONE", `set -e
+echo "UI_A=$(cat /workspace/ui-dir/a.txt)"
+echo "UI_TOOL_MODE=$(ls -l /workspace/ui-dir/tool.sh | awk '{print $1}')"
+echo "UI_LINK=$(readlink /workspace/ui-dir/link)"
+echo "UI_BIG=$(wc -c < /workspace/ui-dir/big.bin)"
+echo UI-READBACK-DONE`);
+      const fidOk = s12.ok && s12.stdoutText.includes("UI_A=UI-A-textUI-B-appended") && s12.stdoutText.includes("UI_TOOL_MODE=-rwxr-xr-x") && s12.stdoutText.includes("UI_LINK=a.txt") && s12.stdoutText.includes("UI_BIG=4194304");
+      note("s12-restore-fidelity", fidOk ? "PASS" : "FAIL", `post-resume execution view shows the C2 readback: text=[${s12.stdoutText.includes("UI_A=UI-A-textUI-B-appended")}] exec-bit=[${s12.stdoutText.includes("UI_TOOL_MODE=-rwxr-xr-x")}] symlink=[${s12.stdoutText.includes("UI_LINK=a.txt")}] binary-size=[${s12.stdoutText.includes("UI_BIG=4194304")}] ${await shot(page, "p1-14-readback.png")}`);
+      // s13 UI: further work on generation 2.
+      const s13 = await runExecute("UI-GEN2-DONE", `set -e
+printf 'ui-gen2' > /workspace/ui-gen2.txt
+echo UI-GEN2-DONE`);
+      note("s13-further-work", s13.ok ? "PASS" : "FAIL", `further-work execution on the resumed environment -> terminal=${s13.terminalState} marker=${s13.stdoutText.includes("UI-GEN2-DONE")} ${await shot(page, "p1-15-gen2.png")}`);
     } else {
-      note("s5-allocate-ready", ready ? "PASS" : "FAIL", `poll to READY: pill samples=${pillSamples.slice(-6).join(" ")} ${await shot(page, "p1-07-env-ready.png")}`);
+      for (const [s, l] of [["s6-work-a", "execute form"], ["s7-save-c1", "save form"], ["s9-release", "release form"], ["s10-released-visible", "RELEASED pill"], ["s11-resume", "resume form"], ["s12-restore-fidelity", "post-resume execution view"], ["s13-further-work", "further-work execution view"]]) {
+        note(s, "NOT_RUN", `${l} — the environment never reached a projectable READY view`);
+      }
+      noteN10("saving-pill-equals-api", "NOT_RUN", "owned-state pill sampling needs the READY lifecycle");
+      noteN10("executing-progress-truth", "NOT_RUN", "the execution page legs need the execute admission");
     }
-    // s6-s13 UI legs: the execute/save/release/resume forms embed the CAS
-    // fence from the (broken) view — NOT_RUN with defect #3.
-    for (const [s, l] of [["s6-work-a", "execute form (CAS fence from the owned-env view)"], ["s7-save-c1", "save form"], ["s9-release", "release form"], ["s10-released-visible", "RELEASED pill (view)"], ["s11-resume", "resume form"], ["s12-restore-fidelity", "post-resume execution view"], ["s13-further-work", "further-work execution view"]]) {
-      note(s, "NOT_RUN", `${l} — defect #3: the owned-environment view (the only generation/state_version source) is typed unavailable`);
-    }
-    noteN10("saving-pill-equals-api", "FAIL-ROUTED", "owned-state pills (SAVING/RELEASING/RESUMING/RELEASED) render the typed #3 error — the truthful render; the pill==API assertion for owned states is unreachable at this head");
-    noteN10("executing-progress-truth", "NOT_RUN", "the execution page legs depend on the execute admission (CAS fence — defect #3)");
   } else {
     fail("no environment create form on the PUBLISHED build page");
     note("s4-create-environment", "FAIL", "create form absent on the PUBLISHED build page");
