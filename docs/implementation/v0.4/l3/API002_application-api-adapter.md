@@ -2,12 +2,14 @@
 
 Pack `v0.4-API002-35cbb997-E1` · base `version/v0.4.0@35cbb9970627f1bd2edda450aa9bd823b5241144` ·
 dispatch `v0.4-API002-B1` · operator `zcode-kimi-bld-api002`.
+Repairs: Appendix C (dispatch `v0.4-API002-OUT1`, #217, base `fcd7eb4f9de1246a32b9719be60f94ce9f87e6a0`,
+operator `zcode-kimi-bld-api002-out`).
 
 ## 1. Modules and boundaries
 
 | Module | Concern |
 |---|---|
-| `packages/contracts/src/application-api.ts` | **S0, read-only.** Every DTO, `ApplicationPrincipal`, the assertion payload/envelope/verifier port, `admitAdminControlPlaneAssertion` (fail-closed), safe-error vocabulary, outcome helpers. Zero edits. |
+| `packages/contracts/src/application-api.ts` | **S0.** Every DTO, `ApplicationPrincipal`, the assertion payload/envelope/verifier port, `admitAdminControlPlaneAssertion` (fail-closed), safe-error vocabulary, outcome helpers. Zero edits by B1/SUBJ1; one authorized additive amendment by OUT1 (Appendix C.2). |
 | `packages/admin/src/application-api.ts` (new) | Admin half of the bound-Q1 channel: principal resolution from the EXISTING `authFrom` machinery (session cookie / Bearer api token), frozen `deriveApplicationTenant` with the audited admin cross-tenant selection (audit row written BEFORE the CP call, bound Q8), HMAC request-bound assertion signing, the invoke transport to the CP, and the additive S4 route registration entry `registerApplicationApiRoutes(app, deps, helpers)`. |
 | `packages/admin/src/server.ts` (S4 slot, additive) | `AdminServerConfigSchema` + `applicationAssertionSecret`/`applicationAssertionKeyId` (env `ECF_APPLICATION_ASSERTION_SECRET` / `ECF_APPLICATION_ASSERTION_KEY_ID` in `main()`); one additive `registerApplicationApiRoutes(...)` block before `return { app, store, config }`. Zero legacy registration lines touched (UX001 owns the later router/menu refactor). |
 | `packages/admin/src/index.ts` (additive) | `export * from "./application-api.ts"`. |
@@ -280,3 +282,100 @@ shared-module-enforced); the frozen `ApplicationAssertionVerifier.verify(asserti
 unchanged — the per-request adapter is gateway-internal; on-path attacker models beyond
 subject rewriting (full envelope replay with a stolen secret, transport compromise) remain
 outside HMAC scope.
+
+# Appendix C — Outcome-mapping fidelity (dispatch `v0.4-API002-OUT1`, #217)
+
+Controller repair of the two UX001-build owner findings (#217 body, builder report #129 comment
+6008743758): (A) Save-during-active surfaced the typed 503 `unavailable` class instead of the frozen
+409 `conflict` class; (B) the allocation's ambiguous-release window was unprojectable in
+`ApplicationEnvironmentView`. Base `fcd7eb4f9de1246a32b9719be60f94ce9f87e6a0`; adjudication #217
+comment 6009477833.
+
+## C.1 Finding A — save-conflict class fidelity (AC-OUT-1)
+
+**Root cause.** The domain admission denial arrives typed from the dedicated Store claim
+primitives: `claimCheckpointSave` (CHK002) and `claimEnvironmentRelease` (RES001) re-run the frozen
+ENV001 `admitEnvironmentOperation` inside their transaction and throw
+`EnvironmentStoreError("conflict", "ENV001 admission rejected the Save/Release claim: operation
+<id> is already active (P0: one at a time)")`. `EnvironmentStoreError` extends plain `Error` — it
+is neither `EnvironmentServiceError` nor `EcfError` — and the ENV002 service surface is the only
+layer that translated it (`mapStoreError`), while the lifecycle routes call
+`CheckpointSaveService.claim` / `ReleaseOrchestrationService.release` / resume directly. The
+gateway's `toApplicationError` therefore fell through every recognized class to the generic
+`unavailable` bucket: a typed conflict surfaced as the 503-class outcome. (The admin adapter's
+`ERROR_STATUS` already mapped `conflict → 409`; no adapter change was needed — the class was lost
+before it reached the adapter.)
+
+**Fix.** `mapEnvironmentStoreError` in the gateway boundary maps the store vocabulary faithfully,
+mirroring the ENV002 `mapStoreError` precedent exactly so a store error yields the same application
+outcome on every route: `conflict → conflict` (409-class), `not_found`/`tombstoned → not_visible`
+(pinned generic shape, API002-N2), `validation`/`incompatible_schema → invalid`. Registered in
+`toApplicationError` beside the `EnvironmentServiceError` branch. This covers Save, Release AND
+Resume claims (resume's `claimEnvironmentResume` throws the same class through the same un-translated
+seam).
+
+**Frozen-matrix citation.** API001 W0-R1 §API001 contract: "Represent safe
+invalid/unauthenticated/forbidden/not-visible/conflict/unsupported/unavailable/ambiguous/
+operation failure outcomes" — the active-operation admission denial is the conflict entry, distinct
+from unavailable; the admin `ERROR_STATUS` table (conflict: 409, unavailable: 503) is unchanged.
+
+## C.2 Finding B — allocation ambiguous-release projection (AC-OUT-2)
+
+**Assessment against the frozen view contract first (dispatch-required order).** The frozen
+`ApplicationEnvironmentViewSchema` is `.strict()` with
+`environment/owner/allocation/checkpoint/purge_pending/workspace`; the established S0 amendment
+route (the #212 upload family, adjudication 6006947308) proves a `.nullish()` field inside the
+strict view is ADDITIVE — zero deletions, every previously valid view stays valid. Disposition:
+**implement the additive field** (no C001 non-claim needed).
+
+**Second root cause found while projecting.** In the real ambiguous window ALLOC001's
+`markReleaseAmbiguous` moves the allocation row to state `ambiguous` (and `releasing` while
+RELEASING_COMPUTE is in flight) while the owner stays live — the view's allocation-fact derivation
+counted only `state === "live"`, reported `allocated: false` beside a live owner, broke the frozen
+`allocated ⇔ live owner` view invariant and made the whole view throw (typed `unavailable`): the
+window was not merely unexpressed, it was unprojectable. The gateway derivation now counts the
+held set `{live, releasing, ambiguous}` — exactly "not yet proven released", preserving ENV001-F01
+(exact owner end is the only freeing authority); `intent` stays excluded (no live owner can attach
+on an intent row; if it ever happened the view fails closed).
+
+**Additive S0 amendment.** `ApplicationAllocationReleaseAmbiguitySchema`
+(`{release_operation_id, checkpoint_id, checkpoint_revision}`, strict) + view field
+`allocation_release_ambiguous: ...nullish()`. superRefine pins the adversarial negative
+structurally: present implies `environment.state === "RELEASING"` AND `allocation.allocated ===
+true` AND `environment.active_operation_id === release_operation_id`. Non-ambiguous states carry
+nothing.
+
+**Gateway derivation.** Present only when `state === "RELEASING"` AND the active operation is the
+live RELEASE op AND its durable effect-ids carry the committed release-internal checkpoint fact
+(`parseReleaseC2Fact`, RES001 `res001-c2:v1:`). Pre-C2 RELEASING (internal Save phase — the release
+may still fail and restore READY) deliberately carries nothing: the issue's window is post-C2 with
+the exact ownership release uncertain. The C2 identity is projected because the window's definition
+is "committed checkpoint + unconfirmed release" (ENV001 F06), and the release op id lets a UI
+deep-link the poll endpoint.
+
+## C.3 Oracle → test mapping (AC coverage)
+
+| Acceptance case | Tests |
+|---|---|
+| AC-OUT-1 (a) Save-during-active → conflict, not unavailable | CP `application-gateway.test.ts` "API002-OUT1 outcome-mapping fidelity": fresh-fence double-submit through the real gateway + store — `code === "conflict"`, message carries "ENV001 admission rejected the Save claim"/"already active", zero second durable op; plus the full `EnvironmentStoreError` code table by direct construction (conflict/validation/not_found/tombstoned/incompatible_schema → conflict/invalid/not_visible/not_visible/invalid) |
+| AC-OUT-1 (b) UI loose assertion tightened | admin `ui-environments.test.ts` UX001-N3 double-submit case: `data-error-code="conflict"` only, `unavailable` explicitly absent, "already active" rendered, authoritative SAVING pill unchanged (end-to-end through the real admin server + CP gateway composition) |
+| AC-OUT-1 (c) Release-during-active variant | CP: release POST while a SAVE holds the slot → `conflict` with "ENV001 admission rejected the Release claim" (same mapping root) |
+| AC-OUT-2 positive | CP "API002-OUT2 allocation ambiguous-release projection": AMBIGUOUS-disposition allocator (real ALLOC001 `markReleaseAmbiguous` semantics — row `ambiguous`, never released) → release POST reports outcome `ambiguous` + environment_state RELEASING; detail view carries the observation with the exact release op id (== active op), C2 checkpoint identity (== current pointer) and revision 1; allocation fact stays `allocated: true`; the durable row state is `ambiguous` |
+| AC-OUT-2 adversarial negative | CP: READY, SAVING (active non-RELEASE op), pre-C2 RELEASING (store-level release claim, no C2 fact) and terminal RELEASED views all carry nothing; contracts `application-api.test.ts` "s0-additive:allocation-release-ambiguity": observation rejected in every non-RELEASING state, beside a freed allocation fact, and beside a non-active op reference; strict sub-schema; every pre-amendment view still parses without the field |
+
+## C.4 Recorded decisions
+
+- **Gateway-level mapping, not service-level translation.** Translating `EnvironmentStoreError`
+  inside `CheckpointSaveService`/`ReleaseOrchestrationService` would touch files outside this
+  dispatch's write set; the application-outcome vocabulary is the gateway boundary's job. The
+  mapping mirrors `mapStoreError` code-for-code so both paths agree.
+- **`incompatible_schema → invalid`.** Never thrown by the current store (declared vocabulary
+  only); mirrors the ENV002 `mapStoreError` translation for cross-route consistency rather than
+  inventing a divergent `unavailable` at this boundary.
+- **Contract version unchanged** (`0.4.0-api001-r1`): the amendment is optional-additive and
+  wire-backward-compatible, matching the #212 precedent.
+- **Non-claims.** No UI presentation change (UX001/UX002 own rendering; the UI test tightening
+  proves the mapped class end-to-end, nothing more); no real provider ambiguous-release tuple
+  (the fixture allocator reproduces the durable ALLOC001 row semantics exactly — state
+  `ambiguous`, release never marked); no OSS/transport claims; VAL001 will exercise the full
+  outcome matrix on the real tuple.

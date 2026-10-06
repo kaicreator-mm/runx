@@ -1014,19 +1014,22 @@ describe("UX001-N3 save_conflict_rendering", () => {
     expect(attr(second.body, "data-env-detail", "data-state")).toBe("SAVING");
     expect(second.body).toContain("already active");
 
-    // RECORDED FINDING (routed to the API002 owner, never patched UI-side):
-    // the same double-submit through the /save route today degrades to a typed
-    // 503 unavailable ("application request could not be completed") because
-    // CheckpointSaveService.claim does not map the store-level conflict into
-    // the gateway error vocabulary. The UI renders THAT typed error truthfully
-    // as well — assert the truthful-rendering property without pinning the gap:
+    // FINDING A RESOLVED (#217, dispatch v0.4-API002-OUT1): the same
+    // double-submit through /save now maps the store-level ENV001 admission
+    // denial faithfully — the frozen 409 conflict class preserved through the
+    // gateway error vocabulary (CheckpointSaveService.claim's typed
+    // EnvironmentStoreError conflict), never the previous 503 unavailable
+    // degradation. Tightened from the loose conflict|unavailable recording
+    // assertion to conflict-only.
     const envNow = stack.cpStore.getEnvironment(seeded.envId);
     const saveAgain = await pagePost(stack, operator, `/environments/${seeded.envId}/save`, {
       expected_generation: String((envNow as { generation: number }).generation),
       expected_state_version: String((envNow as { state_version: number }).state_version),
     });
     expect(saveAgain.statusCode).toBe(200);
-    expect(saveAgain.body).toMatch(/data-error-code="(conflict|unavailable)"/);
+    expect(saveAgain.body).toMatch(/data-error-code="conflict"/);
+    expect(saveAgain.body).not.toMatch(/data-error-code="unavailable"/);
+    expect(saveAgain.body).toContain("already active");
     expect(attr(saveAgain.body, "data-env-detail", "data-state")).toBe("SAVING");
   });
 });

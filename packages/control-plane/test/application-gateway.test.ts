@@ -44,7 +44,7 @@ import { ReleaseOrchestrationService } from "../src/release-orchestration.ts";
 import { ResumeOrchestrationService } from "../src/resume-orchestration.ts";
 import { RuntimeRevisionService } from "../src/runtime-revisions.ts";
 import type { RuntimeManifestVerificationInput, RuntimeManifestVerificationResult, RuntimeManifestVerifier } from "../src/runtime-revisions.ts";
-import { SqliteStore } from "../src/store/sqlite.ts";
+import { EnvironmentStoreError, SqliteStore } from "../src/store/sqlite.ts";
 import type { EnvironmentReadyFacts } from "../src/store/sqlite.ts";
 
 const NOW: Timestamp = "2026-10-05T08:00:00Z";
@@ -77,6 +77,13 @@ class FakeAllocator {
   private readonly store: SqliteStore;
   acquireCalls = 0;
   releaseCalls = 0;
+  /**
+   * Test disposition for the release call: RELEASED (default) or AMBIGUOUS —
+   * the real ALLOC001 `markReleaseAmbiguous` semantics (row moves to
+   * `ambiguous`, never `released`; the exact ownership release stays
+   * unconfirmed), used to drive the #217 release-ambiguous window fixture.
+   */
+  releaseStatus: "RELEASED" | "AMBIGUOUS" = "RELEASED";
   constructor(store: SqliteStore) {
     this.store = store;
   }
@@ -112,6 +119,15 @@ class FakeAllocator {
     this.releaseCalls += 1;
     const record = this.store.getAllocation(input.allocationId);
     if (record == null) throw new Error("fixture allocation missing for release");
+    if (this.releaseStatus === "AMBIGUOUS") {
+      const ambiguous = this.store.updateAllocation(
+        input.allocationId,
+        { state: "ambiguous", release_effect_key: input.effectKey, release_outcome: "ambiguous", last_error: "fixture uncertain provider release" },
+        NOW,
+      );
+      if (ambiguous == null) throw new Error("fixture allocation missing after the ambiguous release");
+      return { status: "AMBIGUOUS", reason: "fixture uncertain provider release", allocation: ambiguous };
+    }
     const updated = this.store.updateAllocation(
       input.allocationId,
       { state: "released", release_effect_key: input.effectKey, release_outcome: "RELEASED" },
@@ -361,6 +377,9 @@ interface Harness {
   storage: SigningStorage;
   owners: Map<string, ReturnType<typeof makeOwner>>;
   env: ReturnType<typeof readyEnvironment>;
+  /** The fixture allocator (release disposition switchable per test). */
+  allocator: FakeAllocator;
+  revisions: RuntimeRevisionService;
 }
 
 function buildGateway(deps: {
@@ -406,8 +425,8 @@ function harness(options: { withVerifier?: boolean; canSign?: boolean } = {}): H
     verifier: fakeVerifier,
     now: () => NOW,
   });
-  const allocator = new FakeAllocator(store) as unknown as AllocationManager;
-  const environments = new EnvironmentService({ store, revisions, allocations: allocator, now: () => NOW });
+  const allocator = new FakeAllocator(store);
+  const environments = new EnvironmentService({ store, revisions, allocations: allocator as unknown as AllocationManager, now: () => NOW });
   const countedEnvironments = callCounter(environments);
   const registry = new EnvironmentAgentRegistry({ store, environments, gate: null, now: () => NOW });
   const release = new ReleaseOrchestrationService({ store, registry, environments, allocator, now: () => NOW });
@@ -461,6 +480,8 @@ function harness(options: { withVerifier?: boolean; canSign?: boolean } = {}): H
     storage,
     owners,
     env,
+    allocator,
+    revisions,
   };
 }
 
@@ -1096,5 +1117,292 @@ describe("API002-DC-K5-acceptance-truth", () => {
         environment_state: "READY",
       }),
     ).toThrow();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #217 / dispatch v0.4-API002-OUT1 — outcome-mapping fidelity.
+// ---------------------------------------------------------------------------
+
+interface DetailView {
+  environment: { state: string; active_operation_id: string | null; current_checkpoint_id: string | null };
+  allocation: { allocated: boolean };
+  allocation_release_ambiguous:
+    | { release_operation_id: string; checkpoint_id: string; checkpoint_revision: number }
+    | null
+    | undefined;
+}
+
+async function detailView(h: Harness, envId: string): Promise<DetailView> {
+  const result = await h.gateway.handle(signEnvelope({ path: `/api/v1/environments/${envId}` }));
+  if (!result.ok) throw new Error(`fixture detail view failed: ${JSON.stringify(result.error)}`);
+  return (result.result as { environment: DetailView }).environment;
+}
+
+describe("API002-OUT1 outcome-mapping fidelity (#217)", () => {
+  it("Save while an operation is active maps to the frozen conflict outcome — never unavailable (AC-OUT-1a)", async () => {
+    const h = harness();
+    const envId = h.env.environment.env_id;
+    const first = await h.gateway.handle(
+      signEnvelope({
+        method: "POST",
+        path: `/api/v1/environments/${envId}/save`,
+        body: JSON.stringify({
+          api_version: "0.4.0-api001-r1",
+          action: "save",
+          env_id: envId,
+          idempotency_key: "save-out1-first",
+          expected_generation: 1,
+          expected_state_version: 1,
+        }),
+        operationKey: "environment:save",
+      }),
+    );
+    expect(first.ok).toBe(true);
+    const envAfter = h.store.getEnvironment(envId);
+    if (envAfter == null) throw new Error("fixture environment missing after the first save");
+    // Fresh (post-claim) fence so the second claim reaches the ENV001
+    // admission instead of failing the earlier stale-fence CAS check — this
+    // is exactly the UI double-submit shape from Finding A.
+    const second = await h.gateway.handle(
+      signEnvelope({
+        method: "POST",
+        path: `/api/v1/environments/${envId}/save`,
+        body: JSON.stringify({
+          api_version: "0.4.0-api001-r1",
+          action: "save",
+          env_id: envId,
+          idempotency_key: "save-out1-second",
+          expected_generation: envAfter.generation,
+          expected_state_version: envAfter.state_version,
+        }),
+        operationKey: "environment:save",
+      }),
+    );
+    expect(second.ok).toBe(false);
+    const error = errorOf(second);
+    // The frozen API001 outcome matrix: an active-operation admission denial
+    // is the 409-class conflict, NOT the 503-class unavailable degradation
+    // that the unmapped EnvironmentStoreError previously produced.
+    expect(error.code).toBe("conflict");
+    expect(error.code).not.toBe("unavailable");
+    expect(error.message).toContain("already active");
+    expect(error.message).toContain("ENV001 admission rejected the Save claim");
+    // Zero second durable op: the denied claim mutated nothing.
+    const history = h.store.listEnvironmentHistory(envId, 100);
+    expect(history.operations.filter((op) => op.idempotency_key === "save-out1-second")).toHaveLength(0);
+  });
+
+  it("Release while an operation is active maps to the frozen conflict outcome too (AC-OUT-1c variant)", async () => {
+    const h = harness();
+    const envId = h.env.environment.env_id;
+    const save = await h.gateway.handle(
+      signEnvelope({
+        method: "POST",
+        path: `/api/v1/environments/${envId}/save`,
+        body: JSON.stringify({
+          api_version: "0.4.0-api001-r1",
+          action: "save",
+          env_id: envId,
+          idempotency_key: "save-out1c-first",
+          expected_generation: 1,
+          expected_state_version: 1,
+        }),
+        operationKey: "environment:save",
+      }),
+    );
+    expect(save.ok).toBe(true);
+    const envAfter = h.store.getEnvironment(envId);
+    if (envAfter == null) throw new Error("fixture environment missing after the first save");
+    const release = await h.gateway.handle(
+      signEnvelope({
+        method: "POST",
+        path: `/api/v1/environments/${envId}/release`,
+        body: JSON.stringify({
+          api_version: "0.4.0-api001-r1",
+          action: "save_then_release",
+          env_id: envId,
+          idempotency_key: "release-out1c",
+          expected_generation: envAfter.generation,
+          expected_state_version: envAfter.state_version,
+        }),
+        operationKey: "environment:release",
+      }),
+    );
+    expect(release.ok).toBe(false);
+    const error = errorOf(release);
+    expect(error.code).toBe("conflict");
+    expect(error.code).not.toBe("unavailable");
+    expect(error.message).toContain("already active");
+    expect(error.message).toContain("ENV001 admission rejected the Release claim");
+  });
+
+  it("maps every EnvironmentStoreError code to its frozen outcome class at the boundary (direct construction)", async () => {
+    const cases: Array<{
+      code: "validation" | "conflict" | "not_found" | "tombstoned" | "incompatible_schema";
+      expected: string;
+    }> = [
+      { code: "conflict", expected: "conflict" },
+      { code: "validation", expected: "invalid" },
+      { code: "not_found", expected: "not_visible" },
+      { code: "tombstoned", expected: "not_visible" },
+      { code: "incompatible_schema", expected: "invalid" },
+    ];
+    const h = harness();
+    const envId = h.env.environment.env_id;
+    for (const testCase of cases) {
+      const stub = {
+        claim: () => {
+          throw new EnvironmentStoreError(testCase.code, `fixture store rejection (${testCase.code})`);
+        },
+      } as unknown as CheckpointSaveService;
+      const gateway = buildGateway({ store: h.store, environments: h.environments, revisions: h.revisions, checkpointSave: stub });
+      const result = await gateway.handle(
+        signEnvelope({
+          method: "POST",
+          path: `/api/v1/environments/${envId}/save`,
+          body: JSON.stringify({
+            api_version: "0.4.0-api001-r1",
+            action: "save",
+            env_id: envId,
+            idempotency_key: `save-map-${testCase.code}`,
+            expected_generation: 1,
+            expected_state_version: 1,
+          }),
+          operationKey: "environment:save",
+        }),
+      );
+      expect(result.ok).toBe(false);
+      expect(errorOf(result).code).toBe(testCase.expected);
+    }
+  });
+});
+
+describe("API002-OUT2 allocation ambiguous-release projection (#217 Finding B)", () => {
+  it("projects the observation exactly inside the post-C2 ambiguous window; the allocation fact stays truthfully allocated (AC-OUT-2)", async () => {
+    const h = harness();
+    // Real ALLOC001 ambiguous semantics: the provider release outcome is
+    // uncertain — row `ambiguous`, Environment stays non-terminal RELEASING.
+    h.allocator.releaseStatus = "AMBIGUOUS";
+    const envId = h.env.environment.env_id;
+
+    const before = await detailView(h, envId);
+    expect(before.environment.state).toBe("READY");
+    expect(before.allocation.allocated).toBe(true);
+    expect(before.allocation_release_ambiguous ?? null).toBeNull();
+
+    const release = await h.gateway.handle(
+      signEnvelope({
+        method: "POST",
+        path: `/api/v1/environments/${envId}/release`,
+        body: JSON.stringify({
+          api_version: "0.4.0-api001-r1",
+          action: "save_then_release",
+          env_id: envId,
+          idempotency_key: "release-out2",
+          expected_generation: 1,
+          expected_state_version: 1,
+        }),
+        operationKey: "environment:release",
+      }),
+    );
+    expect(release.ok).toBe(true);
+    if (!release.ok) return;
+    const payload = release.result as { outcome: { state: string }; environment_state: string; operation: { op_id: string } };
+    expect(payload.outcome.state).toBe("ambiguous");
+    expect(payload.environment_state).toBe("RELEASING");
+    const releaseOpId = payload.operation.op_id;
+
+    const during = await detailView(h, envId);
+    expect(during.environment.state).toBe("RELEASING");
+    // Unconfirmed exact ownership release: the allocation fact keeps
+    // reporting allocated (never optimistically freed), and the additive
+    // observation marks the ambiguity for the allocation row.
+    expect(during.allocation.allocated).toBe(true);
+    const ambiguity = during.allocation_release_ambiguous ?? null;
+    expect(ambiguity).not.toBeNull();
+    expect(ambiguity?.release_operation_id).toBe(releaseOpId);
+    expect(ambiguity?.release_operation_id).toBe(during.environment.active_operation_id);
+    // The C2 checkpoint is committed and is the current one.
+    expect(ambiguity?.checkpoint_revision).toBe(1);
+    expect(ambiguity?.checkpoint_id).toBe(during.environment.current_checkpoint_id);
+    // The durable allocation row itself is in the ambiguous state.
+    const allocationRow = h.store.findLiveAllocation("environment", envId, 1);
+    expect(allocationRow?.state).toBe("ambiguous");
+  });
+
+  it("non-ambiguous states carry nothing: READY, SAVING (active non-RELEASE op), pre-C2 RELEASING and terminal RELEASED (AC-OUT-2 adversarial negative)", async () => {
+    // READY: allocated, no observation.
+    const h = harness();
+    const envId = h.env.environment.env_id;
+    const ready = await detailView(h, envId);
+    expect(ready.environment.state).toBe("READY");
+    expect(ready.allocation.allocated).toBe(true);
+    expect(ready.allocation_release_ambiguous ?? null).toBeNull();
+
+    // SAVING: an active SAVE op holds the slot — not the release window.
+    const save = await h.gateway.handle(
+      signEnvelope({
+        method: "POST",
+        path: `/api/v1/environments/${envId}/save`,
+        body: JSON.stringify({
+          api_version: "0.4.0-api001-r1",
+          action: "save",
+          env_id: envId,
+          idempotency_key: "save-out2-neg",
+          expected_generation: 1,
+          expected_state_version: 1,
+        }),
+        operationKey: "environment:save",
+      }),
+    );
+    expect(save.ok).toBe(true);
+    const saving = await detailView(h, envId);
+    expect(saving.environment.state).toBe("SAVING");
+    expect(saving.allocation.allocated).toBe(true);
+    expect(saving.allocation_release_ambiguous ?? null).toBeNull();
+
+    // Pre-C2 RELEASING: the release claim moved the environment to RELEASING
+    // with the live RELEASE op, but no committed release-internal checkpoint
+    // fact yet — the internal save phase is not the ambiguous window.
+    const h2 = harness();
+    const envId2 = h2.env.environment.env_id;
+    h2.store.claimEnvironmentRelease({
+      tenant: TENANT,
+      env_id: envId2,
+      request_key: "release-out2-pre-c2",
+      input_hash: `sha256:${"4".repeat(64)}`,
+      expected_generation: 1,
+      expected_state_version: 1,
+      now: NOW,
+    });
+    const preC2 = await detailView(h2, envId2);
+    expect(preC2.environment.state).toBe("RELEASING");
+    expect(preC2.allocation.allocated).toBe(true);
+    expect(preC2.allocation_release_ambiguous ?? null).toBeNull();
+
+    // Terminal RELEASED: no owner, not allocated, no observation.
+    const h3 = harness();
+    const envId3 = h3.env.environment.env_id;
+    const release = await h3.gateway.handle(
+      signEnvelope({
+        method: "POST",
+        path: `/api/v1/environments/${envId3}/release`,
+        body: JSON.stringify({
+          api_version: "0.4.0-api001-r1",
+          action: "save_then_release",
+          env_id: envId3,
+          idempotency_key: "release-out2-done",
+          expected_generation: 1,
+          expected_state_version: 1,
+        }),
+        operationKey: "environment:release",
+      }),
+    );
+    expect(release.ok).toBe(true);
+    const released = await detailView(h3, envId3);
+    expect(released.environment.state).toBe("RELEASED");
+    expect(released.allocation.allocated).toBe(false);
+    expect(released.allocation_release_ambiguous ?? null).toBeNull();
   });
 });

@@ -10,14 +10,17 @@ import { describe, expect, it } from "vitest";
 import {
   APPLICATION_API_CONTRACT_VERSION,
   ApplicationAcceptedOperationSchema,
+  ApplicationAllocationReleaseAmbiguitySchema,
   ApplicationAssertionPayloadSchema,
   ApplicationBuildCreateRequestSchema,
   ApplicationBuildStatusResponseSchema,
   ApplicationCheckpointSummaryResponseSchema,
+  ApplicationCheckpointSummarySchema,
   ApplicationDeleteRequestSchema,
   ApplicationEnvironmentCreateRequestSchema,
   ApplicationEnvironmentDetailResponseSchema,
   ApplicationEnvironmentListResponseSchema,
+  ApplicationEnvironmentViewSchema,
   ApplicationErrorSchema,
   ApplicationExecutionHistoryResponseSchema,
   ApplicationExecutionLogResponseSchema,
@@ -933,5 +936,97 @@ describe("failure:tombstone-denies-future-actions", () => {
     expect(admitApplicationEnvironmentOperation(deleted, "EXECUTE")).toMatchObject({
       admitted: false,
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #217 Finding B — S0 additive amendment: allocation ambiguous-release
+// observation on ApplicationEnvironmentView (dispatch v0.4-API002-OUT1).
+// ---------------------------------------------------------------------------
+
+describe("s0-additive:allocation-release-ambiguity (#217)", () => {
+  const ambiguity = {
+    release_operation_id: "op-release-1",
+    checkpoint_id: "checkpoint-1",
+    checkpoint_revision: 2,
+  };
+
+  function releasingView(overrides: Record<string, unknown> = {}) {
+    return {
+      environment: makeEnvironment({
+        state: "RELEASING",
+        active_operation_id: "op-release-1",
+        current_checkpoint_id: "checkpoint-1",
+      }),
+      owner: makeOwner(),
+      allocation: { allocated: true, allocation: makeOwner().allocation },
+      checkpoint: { status: "current", current_checkpoint: makeCheckpoint({ checkpoint_revision: 2 }) },
+      purge_pending: false,
+      workspace: workspace(),
+      ...overrides,
+    };
+  }
+
+  it("accepts the observation exactly in the ambiguous window (RELEASING + allocated + the active RELEASE op)", () => {
+    expect(ApplicationEnvironmentViewSchema.safeParse(releasingView({ allocation_release_ambiguous: ambiguity })).success).toBe(true);
+  });
+
+  it("every pre-amendment view stays valid without the field (zero deletions, backward compatible)", () => {
+    expect(ApplicationEnvironmentViewSchema.safeParse(releasingView()).success).toBe(true);
+    const plainReady = {
+      environment: makeEnvironment(),
+      owner: makeOwner(),
+      allocation: { allocated: true, allocation: makeOwner().allocation },
+      checkpoint: { status: "current", current_checkpoint: makeCheckpoint() },
+      purge_pending: false,
+      workspace: workspace(),
+    };
+    const parsed = ApplicationEnvironmentViewSchema.safeParse(plainReady);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect((parsed.data as { allocation_release_ambiguous?: unknown }).allocation_release_ambiguous ?? null).toBeNull();
+    }
+  });
+
+  it("rejects the observation in non-ambiguous states (adversarial negative: they carry nothing)", () => {
+    for (const state of ["CREATING", "READY", "SAVING", "RESUMING", "DELETING", "RELEASED", "DELETED"] as const) {
+      const view = releasingView({
+        environment: makeEnvironment({
+          state,
+          active_operation_id: state === "DELETED" ? null : "op-release-1",
+          current_checkpoint_id: "checkpoint-1",
+        }),
+        allocation_release_ambiguous: ambiguity,
+      });
+      expect(ApplicationEnvironmentViewSchema.safeParse(view).success).toBe(false);
+    }
+  });
+
+  it("rejects the observation beside a freed allocation fact or a non-active release operation reference", () => {
+    // allocated: false beside the observation is untruthful (an unconfirmed
+    // release keeps the allocation held) — and breaks allocated <=> owner.
+    const freed = releasingView({
+      owner: null,
+      allocation: { allocated: false, allocation: null },
+      allocation_release_ambiguous: ambiguity,
+    });
+    expect(ApplicationEnvironmentViewSchema.safeParse(freed).success).toBe(false);
+    // The observation must reference the environment's active RELEASE op.
+    const foreignOp = releasingView({
+      environment: makeEnvironment({
+        state: "RELEASING",
+        active_operation_id: "op-save-other",
+        current_checkpoint_id: "checkpoint-1",
+      }),
+      allocation_release_ambiguous: ambiguity,
+    });
+    expect(ApplicationEnvironmentViewSchema.safeParse(foreignOp).success).toBe(false);
+  });
+
+  it("the observation schema itself is strict: unknown fields are invalid", () => {
+    expect(
+      ApplicationAllocationReleaseAmbiguitySchema.safeParse({ ...ambiguity, reason: "extra" }).success,
+    ).toBe(false);
+    expect(ApplicationAllocationReleaseAmbiguitySchema.safeParse(ambiguity).success).toBe(true);
   });
 });
