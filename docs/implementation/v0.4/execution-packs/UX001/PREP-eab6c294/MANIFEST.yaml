@@ -1,0 +1,310 @@
+# UX001 JIT Execution Pack — PREPARATION DRAFT.
+# =====================================================================
+# DRAFT / NOT BOUND / NOT EXECUTABLE / ADVISORY ONLY.
+# Prepared by analysis dispatch zcode-kimi-analyst-ux001 from
+# version/v0.4.0@eab6c294e638961d24fffb3c2bece0e468ab0838
+# (tree 409de44eaec6018e66ff5aa7c2fe39b702fd78f7) on prep branch
+# prep/v0.4-UX001. readiness=DRAFT_NOT_BOUND, manifest_sha=PENDING and
+# dependency WIR001@PENDING_MERGE make this pack non-executable. A Builder
+# MUST STOP until the Controller performs the JIT bind (replaces the
+# WIR001@PENDING_MERGE placeholder with the exact WIR001 merge SHA — branch
+# origin/task/v0.4-WIR001-composition-convergence, B1 evidence complete at
+# 6d360a7 but NOT merged at analysis base — adjudicates Q1..Q5 on the
+# controller channel, re-verifies every IMPLEMENTATION_MAP anchor against
+# the live integration tree, fills base_sha/base_tree/branch/manifest_sha)
+# and emits a separate dispatch.
+# =====================================================================
+schema: ai-dev/execution-pack-v4
+pack_id: v0.4-UX001-PREP
+task_id: UX001
+repository: kaicreator-mm/runx
+version: v0.4.0
+parent_issue: '#129'
+readiness: DRAFT_NOT_BOUND
+pack_state_at_generation: PACK_DRAFT # not PACK_CURRENT: WIR001 unmerged at analysis base; bind re-reads the live tree
+analysis_base:
+  sha: eab6c294e638961d24fffb3c2bece0e468ab0838
+  tree: 409de44eaec6018e66ff5aa7c2fe39b702fd78f7
+  note: >-
+    Live integration HEAD when this draft was prepared (API002 PR #209 merge).
+    The Controller re-reads the then-current exact version/v0.4.0 SHA/tree at
+    bind and re-verifies every anchor; drift beyond material_paths => rebind.
+    WIR001 (branch task/v0.4-WIR001-composition-convergence) is IN FLIGHT with
+    its own bound pack v0.4-WIR001-eab6c294-E1; UX001 MUST bind after the
+    WIR001 merge (DAG: API002 + WIR001 + RES001 + RES002 -> UX001).
+base_sha: PENDING_CONTROLLER_BIND # filled at bind from the live integration SHA (analysis_base recorded above)
+base_tree: PENDING_CONTROLLER_BIND
+manifest_sha: PENDING # git blob of the bound MANIFEST, filled at bind per project convention
+integration_target: version/v0.4.0
+branch: PENDING_CONTROLLER_BIND # expected task/v0.4-UX001-environment-management-ui, cut by the Controller at bind
+branch_start_rule: >-
+  Controller cuts the task branch at the live integration SHA only after WIR001 merges
+  (WIR001@PENDING_MERGE replaced with its exact 40-hex merge SHA), Q1..Q5 are adjudicated,
+  and every IMPLEMENTATION_MAP.md anchor is re-verified against the merged tree (including
+  WIR001's CLI composition/config additions; [P]-marked anchors are re-read there). Symbol-level
+  mismatch or missing seam => STOP TASK_PACK_DEFECT; never a fuzzy re-anchor.
+
+task_pack_ref: b418ca97edda627557426fefdc7db75162f69424:docs/implementation/v0.4/task-packs/WAVE2-R1.md#ux001--environment-management-ui
+frozen_authority:
+  task_pack_blob: 2a55c8fc7c62051f5d8cf5f3348d5475950f9e42 # verified at analysis base eab6c294 (git hash-object WAVE2-R1.md)
+  wave1_common_rules: b418ca97edda627557426fefdc7db75162f69424:docs/implementation/v0.4/task-packs/WAVE1-R1.md (blob 75326dcf0122d5b562929100955a2c6c5771b6af; normative S0-S5 slots, lifecycle, evidence rules; S4 order API002 -> UX001 -> UX002; S5 WIR001-only)
+  frozen_prd: docs/PRD-v0.4-DRAFT.md at commit 935a57334ec3781323537b7ad16432fb50d64a5a, blob 9daa112560c7d93c8c8610a3823ce3bfa001c92c (P5 §3.1 human operator items 1-9 :168-180; §3.3 authorization inheritance :188-200; §4.4 last paragraph Workspace Root disclosure :313; §4.7 Web Management UI :393-421; §4.9 Delete semantics :440-455; §6 journey 19 UI truth :532)
+  frozen_l2: docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md at commit b099c8515af0b41c0dd4efc9d0efdf487865a017, blob d1d55d5aa5b06a1ff6226fa962ceab182af5d0b2 (§9 :208-216 UI polls authoritative facts, never assumes POST = success; §2 admin server/users row; §3 admin responsibilities)
+  frozen_dag: '#108 DAG-v0.4-R1; UX001 row: API002 + WIR001 + RES001 + RES002 -> UX001; UX001 -> INT001; S4 slot holder SECOND (owns shared UI router/menu)'
+  api002_bound_pack: docs/implementation/v0.4/execution-packs/API002/35cbb997/ (BOUND at version/v0.4.0@35cbb9970627f1bd2edda450aa9bd823b5241144, merged @eab6c294 via PR #209; the admin route module packages/admin/src/application-api.ts + CP gateway packages/control-plane/src/application-gateway.ts are the consumed, never-edited surface)
+  wir001_bound_pack: docs/implementation/v0.4/execution-packs/WIR001/eab6c294/ (BOUND on origin/task/v0.4-WIR001-composition-convergence; IN FLIGHT — all WIR001-surface anchors marked [P], re-anchored at bind after its merge)
+  amendment_a1: docs/implementation/v0.4/task-packs/AMENDMENT-A1-OBS1.md — reviewed; no UX001 delta (NET001/WIR001/INT001 scope only)
+  pinned_standard_revision: 88aa35a6ac6ceec859c7c1d9114828873842c0c5 (standards/EXECUTION_PACK_STANDARD.md; runx DISPATCH-PROTOCOL-v0.4 §3b R2 + §3c/§3d apply)
+  example_bound_packs:
+  - docs/implementation/v0.4/execution-packs/API002/35cbb997/
+  - docs/implementation/v0.4/execution-packs/RES002/0fd7230a/
+  - docs/implementation/v0.4/execution-packs/RES001/690b0ff7/
+
+dependency_completion:
+- API002@eab6c294e638961d24fffb3c2bece0e468ab0838 # PR #209 merge = analysis base HEAD; route module + S4 first-holder block consumed read-only
+- RES001@0fd7230a9c3abccb044cd53cbe780adf4ad264a9 # PR #204; release orchestration behind the release route (UI never touches it directly)
+- RES002@35cbb9970627f1bd2edda450aa9bd823b5241144 # PR #207; resume orchestration behind the resume route
+- WIR001@PENDING_MERGE # branch origin/task/v0.4-WIR001-composition-convergence (bound pack v0.4-WIR001-eab6c294-E1; B1 evidence run-20261005-b1 complete; NOT merged at eab6c294). PLACEHOLDER — intentionally not a 40-hex SHA; the Controller replaces it with the exact merge SHA at bind, restoring schema pattern conformance (same convention as base_sha: PENDING_CONTROLLER_BIND in the API002 draft precedent)
+
+agent_freedom: F2_ENGINEERING_DISCRETION # presentation/component structure ONLY; authorization, lifecycle truth and API semantics remain F1-equivalent fixed (W2-R1 line 21)
+pinned_standard_revision: 88aa35a6ac6ceec859c7c1d9114828873842c0c5 # standards/EXECUTION_PACK_STANDARD.md (same pin as frozen_authority)
+risk: medium
+review: recommended # independent review recommended, NOT a completion gate unless a security-relevant change is found (W2-R1 line 21)
+l3_required: false # L3 optional; the UI STATE-MAPPING NOTE is required in evidence regardless (W2-R1 line 21; REVIEW_CHECKLIST section C)
+executor_profile: lower-cost LOCAL_BUILDER eligible after JIT pack per DISPATCH-PROTOCOL-v0.4 §3b R2 (one local operator end-to-end; zcode CLI, other:local-builder-01)
+generated_by: zcode-kimi-analyst-ux001 (advisory draft for claude-code:runx-v04-controller)
+generated_at: '2026-10-06'
+retention: durable
+package_excluded: true
+
+s4_slot:
+  id: S4
+  concern: admin server route/router registration
+  merge_order: [API002 (first holder, merged @eab6c294), UX001 (this task, SECOND holder — owns the shared UI router/menu registration), UX002 (third holder, registers after UX001)]
+  holder_at_analysis_base: API002 (registerApplicationApiRoutes block at packages/admin/src/server.ts:2520-2543)
+  rule: >-
+    UX001 introduces the shared UI router/menu registration seam ADDITIVELY inside the existing
+    createAdminServer flow (its own registerUiPages-style module invoked there) WITHOUT restructuring
+    existing routes and WITHOUT touching the API002 registration block; UX002 later adds exactly one
+    registration call through the seam UX001 establishes (W2-R1 line 22; UX002 row "router registration
+    rebases after UX001 merge"). UX001 never edits S5 (root manifests/lockfile/CLI composition) —
+    WIR001-only; the browser-toolchain devDependency question (binding Q3) is routed to the
+    Controller/WIR001 owner precisely because of this boundary.
+
+ui_serving_model: >-
+  Server-rendered HTML today: plain template literals + tiny layout shell in
+  packages/admin/src/pages.ts ("No build step, no framework" — pages.ts:1-5), helpers esc/pill/table/
+  card/flash/pager/refreshButton, grouped static nav NAV_GROUPS (pages.ts:29-57) plus a runtime
+  extraNav array appended at the END of the nav (server.ts:452-454, "pages.ts 的 NAV 为只读共享层,
+  经 extraNav 追加到末尾"), progressive enhancement CLIENT_JS with partial auto-refresh that re-fetches
+  location.href and swaps <main> (pages.ts:90-164), all page routes registered inline inside
+  createAdminServer (server.ts:541-2499; no router object), session auth via cookie ecf_session +
+  per-session CSRF field _csrf (requireRole server.ts:492-517; GET /api/* returns JSON 401 rather than
+  redirect :496-500). Binding Q1/Q2 decide how UX001 pages consume the API002 HTTP surface within this
+  model; the serving model itself is a finding, not a mandate to keep verbatim (F2), but any
+  framework/build-step introduction would be an S5 question and is NOT proposed.
+
+allowed_write_set:
+- packages/admin/src/ui/** # UX001-owned UI module tree: Environment list/create/detail pages, shared router/menu registration seam, client-side snippets (names may vary inside the write set at bind)
+- packages/admin/src/server.ts # S4 slot ONLY: additive registration of the UI pages/router/menu + additive PageOptions/nav plumbing if needed; zero deleted lines outside the touched registration region
+- packages/admin/src/pages.ts # shared read-only rendering layer: ADDITIVE-ONLY edits permitted for the shared menu/registration seam UX001 owns (exported nav registry or layout parameter); existing helpers/NAV_GROUPS rows unchanged
+- packages/admin/src/index.ts # at most additive export lines for the new module(s)
+- packages/admin/test/ui-*.test.ts # UI/DOM-assertion + browser tests (naming may vary)
+- packages/admin/test/fixtures/ux001/** # public-safe fixtures; no credentials/signed URLs
+- docs/implementation/v0.4/l3/UX001_environment-management-ui.md # focused L3 (optional) OR the state-mapping note lives in the evidence directory if L3 is skipped — one of the two is REQUIRED
+- verify/v0.4-ux001/** # evidence: raw .txt + SHA256SUMS, browser/DOM evidence, toolchain identity record, UI state-mapping note
+- packages/admin/package.json # ONLY IF binding Q3 adjudicates the recorded playwright devDependency carve-out; otherwise forbidden (S5-adjacent — see Q3)
+
+read_only_imports:
+- packages/contracts/src/application-api.ts # S0 — API001/API002 DTO authority; ApplicationEnvironmentView/OperationPollResponse/CheckpointSummary/outcome helpers consumed, never edited
+- packages/contracts/src/environment.ts # Environment states/operations + pure admission helper admitEnvironmentOperation (via admitApplicationEnvironmentOperation) for PRESENTATION-ONLY eligibility
+- packages/contracts/src/runtime-revision.ts # BuildRequest/BuildSource/BuildOperation/RuntimeRevisionRecord shapes driving the Create page
+- packages/contracts/src/checkpoint.ts # WORKSPACE_ROOT "/workspace" literal + CheckpointDescriptor
+- packages/admin/src/application-api.ts # the API002 admin route family — consumed as an HTTP surface (or via fastify app.inject through the same routes), never edited; never re-imported internals to bypass routes
+- packages/admin/src/users.ts # session/token machinery (authFrom deps) — consumed through requireRole only
+- packages/admin/src/cp-client.ts # legacy Job-path client — NOT to be used for any Environment data (UX001-MN-no-direct-domain)
+- packages/control-plane/src/application-gateway.ts # consumed only as the far end of API002 routes; never imported by UI code (UX001-MN-no-domain-import)
+
+material_paths:
+- packages/admin/src/server.ts
+- packages/admin/src/pages.ts
+- packages/admin/src/application-api.ts
+- packages/admin/src/index.ts
+- packages/admin/src/users.ts
+- packages/admin/package.json
+- packages/admin/vitest.config.ts
+- packages/contracts/src/application-api.ts
+- packages/contracts/src/environment.ts
+- packages/contracts/src/runtime-revision.ts
+- packages/contracts/src/checkpoint.ts
+- packages/control-plane/src/application-gateway.ts # WIR001-registrable; read for route-shape truth only
+- packages/cli/src/commands/admin.ts # [P] WIR001 will add ECF_APPLICATION_ASSERTION_SECRET/KEY_ID env plumbing here
+- packages/cli/src/compose.ts # [P] WIR001 capability/config composition
+- package.json # root (devDependency question Q3; zero edits unless adjudicated)
+- pnpm-lock.yaml # [P] WIR001 S5; any UX001-era lockfile delta must come only from an adjudicated Q3 carve-out
+- docs/implementation/v0.4/task-packs/WAVE1-R1.md
+- docs/implementation/v0.4/task-packs/WAVE2-R1.md
+- docs/implementation/v0.4/execution-packs/API002/35cbb997/
+- docs/implementation/v0.4/execution-packs/WIR001/eab6c294/ # [P] exists on the WIR001 branch, lands with its merge
+- docs/implementation/v0.4/DISPATCH-PROTOCOL-v0.4.md
+- docs/PRD-v0.4-DRAFT.md
+- docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md
+- docs/TASK-DAG-v0.4.md
+
+core_artifacts:
+- MANIFEST.yaml
+- EXECUTION_CONTRACT.md
+- TEST_MATRIX.yaml
+- FAILURE_MATRIX.yaml
+- IMPLEMENTATION_MAP.md
+- REVIEW_CHECKLIST.md
+optional_artifacts:
+- LOCAL_AGENT_PROMPT.md
+
+ui_toolchain_question:
+  status: OPEN (binding Q3 — Controller adjudicates; this pack records the owner-pack need)
+  finding: >-
+    No browser or DOM toolchain exists in the repository at the analysis base: zero hits for
+    playwright/puppeteer/webdriver/selenium/jsdom/happy-dom/linkedom across root package.json, all
+    packages/*/package.json and vitest configs. Existing UI-adjacent tests are vitest + Fastify
+    app.inject with plain string-containment assertions over server-rendered HTML
+    (packages/admin/test/admin.test.ts:291,310,542 — e.g. expect(page.body).toContain("node.start")).
+    The frozen oracle wording is "Browser (headless acceptable, record toolchain)" (W2-R1 §UX001 Tests)
+    — strict reading requires a real browser engine; no such dependency can be added inside UX001's
+    write set because root lockfile/manifests are WIR001-only S5 territory and the WIR001 contract
+    says "no new external dependency without a recorded need from an owner pack" (W2-R1 §WIR001
+    Workspace wiring; WIR001 bound-pack Q8 recorded "no owner pack records a new external dependency
+    need" at ITS base). This pack IS the recorded need; the dependency decision is the Controller's.
+  options_summary: >-
+    (A) record need + grant UX001 a minimal S5 carve-out for a playwright devDependency in
+    packages/admin (+ lockfile line), headless chromium, toolchain identity recorded in evidence;
+    (B) Controller-narrowed oracle: vitest + fastify inject structural DOM assertions as the recorded
+    toolchain (zero new deps; explicit narrowing record required — the Controller may narrow, never
+    the Builder); (C) browser pass deferred to INT001 journey evidence. Recommended: (A)+(B)
+    combined; see binding_decisions Q3.
+
+validation_profile:
+  install: pnpm install --frozen-lockfile
+  focused: pnpm --filter @ecf/admin test
+  full_typecheck: pnpm typecheck
+  full_test: pnpm test
+  evidence_rule: code commit C first; evidence-only E may change only verify/v0.4-ux001/**; raw .txt + SHA256SUMS per W1-R1
+  independent_review: recommended (fresh reviewer on the exact candidate SHA); becomes a GATE only if a security-relevant change is found (W2-R1 line 21)
+  routing: DISPATCH-PROTOCOL-v0.4 §3b rule R2 — one local operator end-to-end; Web review only
+
+drift_risks:
+- 'WIR001 IN FLIGHT: origin/task/v0.4-WIR001-composition-convergence (head 6d360a7) is NOT merged at eab6c294. Verified via git diff --stat: WIR001 touches packages/cli/{compose.ts,commands/admin.ts,config.ts}, packages/control-plane/{composition,config,server,store}, packages/node-agent/main.ts — ZERO files under packages/admin/src, so UX001 anchors in packages/admin are stable across the WIR001 merge, but UX001 still binds AFTER it (DAG) and re-reads every [P] anchor.'
+- 'WIR001 adds ECF_APPLICATION_ASSERTION_SECRET / ECF_APPLICATION_ASSERTION_KEY_ID env plumbing to the ecf admin CLI command (packages/cli/src/commands/admin.ts [P]); until it merges, a CLI-launched admin has NO configured assertion channel, so every API002 route fail-closes with typed 503 unavailable — UX001 pages must render that typed unavailable truthfully (see FAILURE_MATRIX) and UX001 browser evidence runs against createAdminServer-constructed stacks (application-api.test.ts buildStack precedent), not the CLI.'
+- 'S4 successors: UX002 does not exist yet; the shared router/menu seam UX001 establishes (binding Q2) is the UX002 registration surface — a re-design of that seam after UX001 lands re-opens W2-R1 UX002 "router registration rebases after UX001 merge". Anchor of record is the exported registration symbol, never line numbers.'
+- 'packages/admin/src/pages.ts is a shared rendering layer touched by every legacy page; UX001 edits it ADDITIVELY ONLY (menu seam). If a parallel change rewrites NAV_GROUPS/layout signature before bind, Q2 must be re-checked. Legacy-page DOM regressions are covered by admin.test.ts (UI001 must keep that suite green).'
+- 'The pnpm-lock.yaml belongs to WIR001 (S5). If binding Q3 adjudicates a playwright devDependency, the lockfile delta must be coordinated with the WIR001 owner or explicitly carved out by the Controller; an uncoordinated lock edit by UX001 is an S5 violation.'
+- 'packages/contracts/src/application-api.ts is frozen S0 authority shared with API001/API002; if any DTO field the UI renders (purge_pending, workspace.excluded_metadata, checkpoint status enum) changes shape before bind, the state-mapping note and TEST_MATRIX DOM assertions drift — bind re-verifies against the live contracts blob.'
+
+binding_decisions:
+- 'BINDING DEFERRED — Q1..Q5 below are OPEN QUESTIONS with cited evidence. They require Controller adjudication before binding; the Builder never chooses. Recommended options are analyst advice only. Readiness stays DRAFT_NOT_BOUND until then.'
+- >-
+  Q1 (OPEN — how UX001 pages consume the API002 route surface inside the server-rendered model).
+  Evidence: every admin page today renders server-side from data fetched directly through the legacy
+  CpClient (e.g. server.ts:600-605 cp.listJobs/listLeases) — that path is FORBIDDEN for Environment
+  data (W2-R1 §UX001 Contract "Pages/components consume only API002 routes"; L2 §9 :210 "UI polls
+  these authoritative facts"). The API002 surface lives in the same Fastify app
+  (registerApplicationApiRoutes, packages/admin/src/application-api.ts:456-566: GET/POST
+  /api/v1/environments, :envId detail, /save /release /resume /delete POSTs, nested
+  /operations/:opId poll GET :547, /checkpoint :549, POST /api/v1/builds :555, GET /api/v1/builds/:operationId
+  :561); session mutations carry the per-session _csrf in the JSON body (requireRole CSRF check reads
+  body._csrf, server.ts:507-513; the API002 layer strips _csrf before forwarding,
+  application-api.ts:334-341). Fastify app.inject exercises the full real route stack in-process
+  (test precedent packages/admin/test/application-api.test.ts:412 stack.admin.inject with forwarded
+  session cookie + _csrf). Options: (A) server-rendered pages acquire data and submit mutations
+  through the API002 routes via app.inject, forwarding the page request's cookie header (and _csrf in
+  forwarded mutation bodies); HTML forms post to thin UX001-owned page-controller routes that perform
+  the existing requireRole discipline then inject the API002 route; page polling re-renders from the
+  poll route response (fits the existing server-rendered + auto-refresh model; recommended);
+  (B) client-side fetch SPA-lite: pages render a shell, vanilla JS fetches the same-origin API002
+  routes with _csrf embedded via data-attribute (CLIENT_JS precedent pages.ts:90-267; /api/v1/me
+  server.ts:2503 for role); equally legal under F2, recorded at bind; (C) direct import of domain
+  services or CpClient for Environment data — FORBIDDEN (boundary violation).
+- >-
+  Q2 (OPEN — the shared UI router/menu registration mechanism UX001 owns as S4 second holder).
+  Evidence: the nav is a module-level const NAV_GROUPS in pages.ts:29-57 (groups 概览/计算/网络/存储/应用/配置)
+  flattened into NAV:57, rendered by layout() :272-278 with opts.extraNav appended AFTER all groups
+  (PageOptions.extraNav pages.ts:26; populated only inside createAdminServer as the extraNav array,
+  server.ts:452-454, comment: "pages.ts 的 NAV 为只读共享层，经 extraNav 追加到末尾"); there is no router
+  object — every page route is registered inline app.get/app.post inside createAdminServer
+  (server.ts:541-2499) and the API002 block sits at :2520-2543 before `return { app, store, config }`
+  :2545. UX001 must leave a seam UX002 registers through with exactly one call (W2-R1 line 22; §UX002
+  "S4 third holder (router registration after UX001)"). Options: (A) UX001 creates
+  packages/admin/src/ui/ with a menu registry (e.g. registerUiNav(group?, item) or an exported
+  uiNav() consumed by page()/layout through the existing extraNav plumbing, extended additively to
+  support grouped placement) + a page-registration entry (e.g. registerEnvironmentUiPages(app, deps))
+  invoked additively in createAdminServer immediately after the API002 block; UX002 then adds one
+  module + one registration call [recommended — zero restructuring, additive-only pages.ts edits];
+  (B) UX001 edits NAV_GROUPS directly (a "环境" entry) and UX002 edits it again after rebasing
+  (works, but serializes both packs on the same const in pages.ts with no registration seam — weaker
+  fit to "owns the shared UI router/menu registration"); (C) Controller prescribes a different seam.
+- >-
+  Q3 (OPEN — browser toolchain for the frozen "Browser (headless acceptable, record toolchain)"
+  oracle; S5-adjacent). Evidence: grep for playwright|puppeteer|webdriver|selenium|jsdom|happy-dom|
+  linkedom across package.json, packages/*/package.json and vitest configs = 0 hits at eab6c294; the
+  only UI-adjacent test machinery is vitest + fastify inject + string containment
+  (packages/admin/test/admin.test.ts:291,310,542). Root manifests/lockfile are WIR001-only S5
+  (W1-R1 S5; W2-R1 line 22); W2-R1 §WIR001: "no new external dependency without a recorded need from
+  an owner pack"; the WIR001 bound pack Q8 recorded "no owner pack records a new external dependency
+  need" at ITS base. Options: (A) THIS PACK records the need; the Controller grants UX001 a minimal,
+  explicitly-scoped S5 carve-out: devDependency playwright (or @playwright/test) in
+  packages/admin/package.json + the lockfile delta coordinated with the WIR001 owner; headless
+  chromium; toolchain identity (package + version + browser build) recorded in verify/v0.4-ux001/;
+  browser binaries install to the user-level playwright cache, not the workspace [recommended if the
+  Controller wants the oracle satisfied by a real browser]; (B) the Controller NARROWS the oracle on
+  the record (narrowing is Controller prerogative, never Builder): toolchain = vitest + fastify inject
+  + structural DOM assertions over the real route stack (assert control presence/absence, state
+  pills, disclosure text in the rendered HTML), zero new dependencies; (C) browser pass deferred to
+  INT001 journey evidence (UX001 records DOM assertions only). Recommended: (A)+(B) — (B) as the fast
+  inner loop for every oracle, (A) as one headless-browser pass over P1/P2 with screenshots;
+  the pack's TEST_MATRIX rows carry a toolchain field so either adjudication maps 1:1.
+- >-
+  Q4 (OPEN — how the UI reads role/tenant for control visibility; confirmation of the
+  presentation-only rule). Evidence: the session principal is available server-side at render time —
+  requireRole returns AuthCtx { user: {role, tenant, ...}, csrf, via } (server.ts:472-517), page()
+  passes auth.user into layout (server.ts:527-532) and legacy pages already branch on
+  ROLE_RANK[auth.user.role] >= ROLE_RANK.operator to hide mutation buttons (server.ts:656);
+  /api/v1/me returns {username, role, tenant} for any client-side variant (server.ts:2503-2507).
+  W2-R1 §UX001 Contract: "Controls reflect role (viewer sees no mutation controls) and lifecycle
+  eligibility from API state; disabled controls are presentation only — server authority still
+  decides"; API002-K3 enforces the real gate. Options: (A) render-time conditional rendering from
+  the session principal's role (omit mutation controls from the DOM entirely for viewer — absence,
+  not CSS hiding), eligibility hints derived ONLY from the API state via the exported pure helpers
+  (admitApplicationEnvironmentOperation packages/contracts/src/application-api.ts:1121-1127;
+  checkpointStatusPermitsResume :686-688) [recommended]; (B) client-side role via /api/v1/me for an
+  SPA-lite variant (legal under F2 if Q1-B is chosen; still DOM-absence, not hiding); (C) any
+  trust of client-provided role hints — FORBIDDEN.
+- >-
+  Q5 (OPEN — Create page context acquisition: no context-upload API surface exists at base).
+  Evidence: BuildRequestSchema.source = BuildSourceSchema requires context_ref ("Immutable context
+  snapshot reference (tenant-scoped object key, never a client path)" — packages/contracts/src/
+  runtime-revision.ts:98-112), context_hash and a safe relative dockerfile_path; the API002 route
+  family exposes ONLY POST /api/v1/builds (build:create with that reference) and GET
+  /api/v1/builds/:operationId (application-gateway.ts:222-228 dispatch; admin application-api.ts:555-563);
+  grep for a context upload surface (context/upload/putContext) across packages/control-plane/src/api.ts
+  and runtime-revisions.ts = 0 hits; API002 bound Q6-A explicitly left "context upload ... the
+  RT001/RT002-owned context object reference flow (no direct upload route unless the Controller grants
+  one)". PRD §4.7 Create requires "authorized source/build context; Dockerfile path/selection".
+  Options: (A) at base the Create page accepts an existing context REFERENCE (context_ref +
+  context_hash + dockerfile_path inputs, with the Workspace disclosure per PRD §4.4 :313) and this
+  pack ROUTES the "browser context-upload affordance" need to the API002/API001 owner as a recorded
+  API-surface request — the UI never fabricates an upload path client-side [recommended — exactly the
+  W2-R1 §UX001 failure rule "Missing API data for a required display is routed to API002/API001
+  owner, not faked client-side"]; (B) the Controller re-sequences an additive API002 context-upload
+  route BEFORE UX001; (C) TASK_PACK_DEFECT if the Controller judges reference-only Create unable to
+  satisfy the P0 journey.
+
+core_artifact_set_note: >-
+  Six core artifacts + LOCAL_AGENT_PROMPT.md present. TEST_MATRIX copies every frozen W2-R1 §UX001
+  oracle (P1, P2, N1-N3, F1-F4) verbatim and maps each to concrete browser/DOM-assertion cases; adds
+  DC/MN narrowings per DISPATCH-PROTOCOL §3c. The Controller may narrow, never weaken or delete, at
+  binding. The UI state-mapping note is a REQUIRED evidence artifact in every adjudication of the
+  L3-optional clause (W2-R1 line 21).
+
+pack_state_at_generation_note: >-
+  PACK_DRAFT. Everything in this directory is an advisory preparation draft for the Controller's
+  JIT bind. It is not Builder authorization, not a dispatch, and creates no completion identity.
