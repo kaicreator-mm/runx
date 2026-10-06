@@ -95,7 +95,7 @@ const execute = async (step, script, timeoutSeconds = 90) => {
     idempotency_key: key,
     expected_generation: fence.generation,
     expected_state_version: fence.state_version,
-    spec: { command: ["sh", "-c", script], timeout_seconds: timeoutSeconds, env: {}, side_effects: "none", workdir: "/workspace" },
+    spec: { command: ["sh", "-c", script], timeout_seconds: timeoutSeconds, env: {}, side_effects: "none" },
   });
   const opId = claim.body?.operation?.op_id ?? null;
   if (claim.status !== 200 || opId == null) {

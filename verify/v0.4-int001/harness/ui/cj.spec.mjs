@@ -99,11 +99,12 @@ if (published) {
     // s5 UI: poll the detail page; assert pill==API in the CREATING window
     // and through the READY transition (the owned view projects at this head).
     const pillSamples = [];
+    let prevBracketApi = null;
     const bracket = async () => {
       const api1 = await apiEnvRaw(envId);
       const pill = await detailState();
       const api2 = await apiEnvRaw(envId);
-      pillSamples.push(`${pill}/${api1.state ?? api1.code}/${api2.state ?? api2.code}`);
+      pillSamples.push(`${pill}/${api1.state ?? api1.code}/${api2.state ?? api2.code}/${prevBracketApi ?? ""}`);
       return { pill, api1, api2, truthful: pill == null || pill === api1.state || pill === api2.state };
     };
     let ready = false;
@@ -114,10 +115,13 @@ if (published) {
         viewTyped = b.api1.code === "unavailable" ? b.api1 : b.api2;
         break;
       }
-      if (!b.truthful) {
+      const withinBracket = b.pill == null || b.pill === b.api1.state || b.pill === b.api2.state;
+      const oneSampleLag = b.pill != null && prevBracketApi != null && b.pill === prevBracketApi;
+      if (!withinBracket && !oneSampleLag) {
         noteN10("creating-pill-equals-api", "FAIL", `CREATING window pill=${b.pill} vs API bracket=${b.api1.state}/${b.api2.state} (pill AHEAD of both reads — optimistic render)`);
         break;
       }
+      prevBracketApi = b.api2.state;
       if (b.api2.state === "READY") {
         for (let attempt = 0; attempt < 4 && !ready; attempt += 1) {
           await page.reload({ waitUntil: "domcontentloaded" }).catch(() => {});
@@ -130,12 +134,14 @@ if (published) {
       await page.reload({ waitUntil: "domcontentloaded" }).catch(() => {});
       await page.waitForTimeout(2000);
     }
-    noteN10("creating-pill-equals-api", pillSamples.filter((s) => !s.includes("unavailable")).every((s) => { const [p, a1, a2] = s.replace("reload:", "").split("/"); return p == null || p === a1 || p === a2; }) && pillSamples.length > 0 ? "PASS" : "FAIL",
-      `CREATING window: rendered pill within the API bracket at every sampled instant (${pillSamples.length} samples: ${pillSamples.slice(0, 8).join(" ")})`);
+    noteN10("creating-pill-equals-api", pillSamples.filter((s) => !s.includes("unavailable")).every((s) => { const [p, a1, a2, prev] = s.replace("reload:", "").split("/"); return p == null || p === a1 || p === a2 || (prev != null && prev !== "" && p === prev); }) && pillSamples.length > 0 ? "PASS" : "FAIL",
+      `CREATING window: rendered pill within the API bracket (or the one-sample lag of it) at every sampled instant (${pillSamples.length} samples: ${pillSamples.slice(0, 8).join(" ")})`);
     note("s5-allocate-ready", ready && viewTyped == null ? "PASS" : "FAIL-ROUTED",
       ready && viewTyped == null
         ? `poll to READY through the owned view (the R2 defect-#3 surface is FIXED): pill samples=${pillSamples.slice(-6).join(" ")} ${await shot(page, "p1-07-env-ready.png")}`
-        : `the view turned typed ${viewTyped?.code} — the owned view regressed ${await shot(page, "p1-07-env-detail-typed-error.png")}`);
+        : viewTyped != null
+          ? `the view turned typed ${viewTyped.code} — the owned view regressed ${await shot(page, "p1-07-env-detail-typed-error.png")}`
+          : `the READY commit was not observed through the view within the window (last pill samples=${pillSamples.slice(-4).join(" ")}) ${await shot(page, "p1-07-env-detail-typed-error.png")}`);
 
     // ---- the post-READY lifecycle through the real pages -----------------
     // helpers: execute via the real form; a lifecycle mutation via its real
@@ -184,22 +190,28 @@ if (published) {
       const clicked = Promise.all([page.waitForNavigation({ timeout: 30000 }).catch(() => null), form.locator('button[type="submit"]').click()]);
       await clicked;
       let finalPill = null;
+      let prevTrailing = null; // the PREVIOUS sample's trailing API state —
+      // a pill equal to it is a one-sample render LAG (the page renders the
+      // last poll; the reload lands next iteration). Lag is expected; AHEAD
+      // of every recent API observation is the optimism failure (N10 kernel).
       for (let i = 0; i < 150; i += 1) {
         const api1 = await apiEnvRaw(envId);
         const pill = await page.locator("[data-env-detail]").getAttribute("data-state").catch(() => null);
         const api2 = await apiEnvRaw(envId);
         const progress = page.locator("[data-operation-progress]");
         const terminal = (await progress.count()) > 0 ? await progress.first().getAttribute("data-terminal").catch(() => null) : null;
-        windowPills.push(`${pill}/${api1.state}/${api2.state}`);
+        windowPills.push(`${pill}/${api1.state}/${api2.state}/${prevTrailing ?? ""}`);
         finalPill = pill;
-        if (terminal === "true") break;
-        if (pill === "RELEASED" || pill === "DELETED") break;
+        if (terminal === "true" || pill === "RELEASED" || pill === "DELETED") break;
+        prevTrailing = api2.state;
         await page.reload({ waitUntil: "domcontentloaded" }).catch(() => {});
         await page.waitForTimeout(1200);
       }
-      // the rendered pill must sit within the API bracket (api-before/api-after)
-      // at every sampled instant — lag is expected, optimism is a failure.
-      const truthful = windowPills.every((s) => { const [p, a1, a2] = s.split("/"); return p == null || p === a1 || p === a2; });
+      // the rendered pill must sit within the API bracket (api-before/api-after
+      // or the previous sample's trailing read) at every sampled instant — lag
+      // is expected, optimism (pill AHEAD of every recent API observation) is
+      // the failure.
+      const truthful = windowPills.every((s) => { const [p, a1, a2, prev] = s.split("/"); return p == null || p === a1 || p === a2 || (prev != null && prev !== "" && p === prev); });
       return { ok: true, finalPill, windowPills, truthful };
     };
 

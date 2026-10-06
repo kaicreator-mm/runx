@@ -68,7 +68,7 @@ note("SETUP", "tenantA-environment", createA.status === 200 ? "PASS" : "FAIL", `
 {
   const mutations = [
     ["create", "POST", "/api/v1/environments", { api_version: API_VERSION, idempotency_key: `n7-${Date.now()}`, revision_id: revisionId, workspace: WORKSPACE, compute: { cpu: 1, memory_gib: 2, max_seconds: 600 }, network: {} }],
-    ["execute", "POST", `/api/v1/environments/${envId}/execute`, { api_version: API_VERSION, env_id: envId, expected_generation: 1, expected_state_version: 0, idempotency_key: `n7-exec-${Date.now()}`, spec: { command: ["true"], timeout_seconds: 10, env: {}, side_effects: "none", workdir: "/workspace" } }],
+    ["execute", "POST", `/api/v1/environments/${envId}/execute`, { api_version: API_VERSION, env_id: envId, expected_generation: 1, expected_state_version: 0, idempotency_key: `n7-exec-${Date.now()}`, spec: { command: ["true"], timeout_seconds: 10, env: {}, side_effects: "none" } }],
     ["save", "POST", `/api/v1/environments/${envId}/save`, { api_version: API_VERSION, action: "save", env_id: envId, expected_generation: 1, expected_state_version: 0, idempotency_key: `n7-save-${Date.now()}` }],
     ["release", "POST", `/api/v1/environments/${envId}/release`, { api_version: API_VERSION, action: "save_then_release", env_id: envId, expected_generation: 1, expected_state_version: 0, idempotency_key: `n7-rel-${Date.now()}` }],
     ["resume", "POST", `/api/v1/environments/${envId}/resume`, { api_version: API_VERSION, action: "resume_current", env_id: envId, expected_generation: 1, expected_state_version: 0, idempotency_key: `n7-res-${Date.now()}` }],

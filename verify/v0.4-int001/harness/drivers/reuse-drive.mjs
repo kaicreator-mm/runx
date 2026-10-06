@@ -154,7 +154,7 @@ if (envReady) {
       idempotency_key: `int001-p2-exec-${Date.now()}`,
       expected_generation: envView.environment.generation,
       expected_state_version: envView.environment.state_version,
-      spec: { command: ["sh", "-c", "echo INT001-P2-ENV-MARKER && uname -m"], timeout_seconds: 90, env: {}, side_effects: "none", workdir: "/workspace" },
+      spec: { command: ["sh", "-c", "echo INT001-P2-ENV-MARKER && uname -m"], timeout_seconds: 90, env: {}, side_effects: "none" },
       _csrf: session.csrf,
     },
   });
