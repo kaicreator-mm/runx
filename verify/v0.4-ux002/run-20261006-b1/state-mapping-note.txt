@@ -1,0 +1,81 @@
+UX002 UI STATE-MAPPING NOTE (REQUIRED evidence artifact; pack v0.4-UX002-fcd7eb4f-E1, W2-R1 line 21; REVIEW_CHECKLIST section I)
+========================================================================================================================
+Module: packages/admin/src/ui/execution-pages.ts (registered once via uiRouter.use(executionUiModule()), server.ts).
+Every rendered value below maps to its exact authoritative source. ZERO client-derived values: no code path renders
+terminality from POST status, elapsed time, timeout_seconds expiry or absence of error (UX002-MN-no-client-inference;
+asserted by the fixed-horizon probes in ui-execution.test.ts DC-K1/F1 and the static scan); ambiguous is never resolved
+client-side.
+
+ROUTES (page -> API002 calls made server-side through ctx.api = app.inject with forwarded session + _csrf)
+  GET  /executions                                    -> GET /api/v1/environments (tenant-scoped list; picker only)
+  GET  /environments/:envId/executions[?op=]          -> GET /api/v1/environments/:envId
+                                                         GET /api/v1/environments/:envId/executions
+                                                         GET /api/v1/runtime-revisions/:env.revision_id
+                                                         [?op=] GET /api/v1/environments/:envId/operations/:opId
+  POST /environments/:envId/execute                   -> POST /api/v1/environments/:envId/execute
+                                                         (on 409-stale: re-read of the three GETs above)
+  GET  /environments/:envId/executions/:executionId   -> GET /api/v1/environments/:envId/executions/:executionId
+                                                         GET /api/v1/environments/:envId (current owner/generation)
+                                                         GET /api/v1/runtime-revisions/:env.revision_id
+                                                         GET /api/v1/environments/:envId/executions/:executionId/logs
+
+RENDERED VALUE -> AUTHORITATIVE FIELD
+  Execution status pill (已受理/运行中/已结束/结果不确定)
+      data-execution-status  = execution.status        [ACCEPTED|STARTED|TERMINAL|AMBIGUOUS]  (result route .execution.status; history rows .executions[].status)
+      data-outcome-state     = outcome.state           (result route .outcome.state; acceptance/progress lane = op-poll route .outcome.state)
+  Terminal marker        data-terminal            = String(outcome.terminal)   — terminal:true ONLY for succeeded|failed (contracts :547-579);
+                                                             rendered only after the poll OBSERVED it (DC-K1 forced-fail test)
+  Ambiguous marker       data-ambiguous-marker    = (outcome.state === "ambiguous" && !outcome.terminal) OR execution.status === "AMBIGUOUS";
+                                                             wording carries no success/failure/exit claim; poll never resolves it
+  Exit code              data-exit-code           = execution.result.exitCode  (rendered only on TERMINAL rows; never for ambiguous)
+  Failure text           data-error-message       = outcome.error.message     (escaped; DC/N4 error-path direct-construction test)
+  Output entries         <pre> per stream         = ApplicationExecutionLogResponse.entries[] {stream, text} — stream label = entry.stream
+                                                             ("stdout"/"stderr" sections rendered independently)
+  Output neutralization  U+FFFD replacement       = presentation transform of C0/C1/DEL control chars (all but \t, \n) BEFORE esc(); the
+                                                             payload bytes themselves come verbatim from the API
+  Truncation marker      data-truncation-marker   = presentation budget constants OUTPUT_ENTRY_BUDGET_PER_STREAM=200 entries/stream +
+                                                             OUTPUT_LINE_CHAR_BUDGET=2000 chars/line; data-total-entries = the AUTHORITATIVE
+                                                             API entry count for that stream; marker shown iff the budget was hit; the page
+                                                             never claims completeness while the marker is shown (Q2-A: the bound is
+                                                             presentation-owned; S0 has no truncation field — routed observation, host.txt)
+  Argv split             data-argv-token (one per token) = execution.spec.command — the immutable record echo, exactly as admitted
+                                                             (form inputs command_0..command_5, one field per token, min-1 mirrored client-
+                                                             side and by S0 min(1))
+  Env entries            data-env-entry           = execution.spec.env (string map; form rows env_key_N/env_value_N)
+  Timeout                data-timeout-seconds     = execution.spec.timeout_seconds (form field REQUIRED — S0 has no default)
+  Side effects           data-side-effects        = execution.spec.side_effects (none|idempotent|external)
+  Workdir                data-workdir-value       = execution.spec.workdir; empty/null renders the Workspace Root default disclosure
+                                                             with the literal "/workspace" = WORKSPACE_ROOT (contracts checkpoint.ts:22);
+                                                             non-empty renders the raw value + "relative path under /workspace" note;
+                                                             absolute/traversal values are surfaced as the agent's typed refusal
+                                                             (REFUSED_GATED_OCI_WORKDIR_ESCAPE) — the UI adds no client-side path check
+  History diagnostics    data-diag-owner-id / data-diag-generation / data-diag-incarnation / data-diag-op-id / data-diag-gate-id
+                                                     = execution.owner_id / generation / agent_incarnation_id / op_id / gate_id
+  Revision digest        data-diag-revision-digest = runtime_revision.repository@manifest_digest from GET /api/v1/runtime-revisions/:revisionId
+                                                             (revision_id from the environment detail; 404 -> "（修订不可见）", other -> "（修订详情不可用）")
+  Acceptance progress    data-operation-progress data-outcome-state/data-terminal = GET .../operations/:opId outcome (POST acceptance is
+                                                             structurally never terminal — contracts :817-858; the redirect renders only
+                                                             this poll lane, never the POST body as success)
+  One-running banner     data-one-running-execution = derived from history rows where execution.status !== "TERMINAL" (P0 display truth)
+  Current-output binding data-current-binding     = (execution.owner_id === detail.environment.owner.owner_id && execution.generation ===
+                                                             detail.environment.generation) — the region binds EXCLUSIVELY to the row
+                                                             matching the CURRENT detail view (Q3-A); older-generation rows render only
+                                                             in history with their own owner/generation/incarnation labels ("历史代，
+                                                             不是当前输出"); no fabricated "rejected" state exists anywhere (S0 enum
+                                                             has no REJECTED; the unexposed journal is a routed owner observation)
+  Eligibility hint       data-execute-hint data-admitted/data-deny-reason = admitApplicationEnvironmentOperation(env, "EXECUTE",
+                                                             latest execution status) — the exported pure helper, presentation only;
+                                                             the server decides (hints never disable submission)
+  CAS fields             data-cas-generation/data-cas-state-version = detail.environment.generation / state_version at page render
+                                                             (auto-filled hidden inputs; Q1-iv); 409 "expectedStateVersion is stale"
+                                                             re-renders with a fresh read (data-cas-reread) — never a silent resubmit
+  Typed errors           data-error-code/data-error-class = UiTypedError from the API response body {error:{code,message}} (uiTypedError,
+                                                             menu.ts seam helper); conflict gets the distinct conflict class (N1);
+                                                             ambiguous admission denial (F1) renders with the ambiguous label
+
+ABSENCES (render-time omission, not hiding)
+  Viewer role: the execute form, its controls and every POST form targeting .../execute are ABSENT from the DOM
+  (data-viewer-no-mutation note instead; asserted across live pages and all environment-state variants in DC-K3).
+  Foreign tenant: plain not-found with zero foreign facts (N3) — the server's 404 not_visible decides.
+  Transient evidence: NO transient/signed_url route is fetched, rendered or persisted anywhere (Q4: logs family is the
+  only output channel; asserted by the MN-transient static scan).
