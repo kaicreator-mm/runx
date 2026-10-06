@@ -1,0 +1,46 @@
+{
+  "status": 200,
+  "body": {
+    "api_version": "0.4.0-api001-r1",
+    "operation": {
+      "op_id": "env-op-45347d5f09810fd747a896ed3df44ac564e8bc12",
+      "env_id": "env-d899f09d9c740764e8aaf1574b9e8f7f4146d6de",
+      "expected_generation": 1,
+      "expected_state_version": 0,
+      "kind": "CREATE",
+      "idempotency_key": "int001-p2-env-1791296906275",
+      "input_hash": "682f71db1e05469dc6636958d0e0fdad8a99625c103b7b39df0fff43a9e83ef2",
+      "phase": "ADMITTED",
+      "pinned_owner_id": null,
+      "pinned_checkpoint_id": null,
+      "effect_ids": [
+        "env-effect-066a35ac5bb579d6ca72bf2dc8d41086c0e1ad2a"
+      ],
+      "result": null,
+      "error": null
+    },
+    "outcome": {
+      "operation_id": "env-op-45347d5f09810fd747a896ed3df44ac564e8bc12",
+      "state": "accepted",
+      "terminal": false,
+      "error": null
+    }
+  },
+  "samples": [
+    "2026-10-06T14:28:26.391Z state=CREATING",
+    "2026-10-06T14:28:28.401Z state=CREATING",
+    "2026-10-06T14:28:30.409Z state=CREATING",
+    "2026-10-06T14:28:32.419Z state=CREATING",
+    "2026-10-06T14:28:34.427Z state=CREATING",
+    "2026-10-06T14:28:36.435Z state=CREATING",
+    "2026-10-06T14:28:38.443Z state=CREATING",
+    "2026-10-06T14:28:40.449Z state=CREATING",
+    "2026-10-06T14:28:42.459Z state=CREATING",
+    "2026-10-06T14:28:44.466Z state=CREATING",
+    "2026-10-06T14:28:46.473Z state=CREATING",
+    "2026-10-06T14:28:48.481Z state=CREATING",
+    "2026-10-06T14:28:50.488Z state=CREATING",
+    "2026-10-06T14:28:52.499Z state=CREATING",
+    "2026-10-06T14:28:54.510Z state=CREATING"
+  ]
+}

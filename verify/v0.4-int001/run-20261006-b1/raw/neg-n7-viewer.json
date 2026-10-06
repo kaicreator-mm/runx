@@ -1,0 +1,35 @@
+{
+  "create": {
+    "session": 403,
+    "bearer": 403
+  },
+  "execute": {
+    "session": 403,
+    "bearer": 403
+  },
+  "save": {
+    "session": 403,
+    "bearer": 403
+  },
+  "release": {
+    "session": 403,
+    "bearer": 403
+  },
+  "resume": {
+    "session": 403,
+    "bearer": 403
+  },
+  "delete": {
+    "session": 403,
+    "bearer": 403
+  },
+  "build": {
+    "session": 403,
+    "bearer": 403
+  },
+  "context-upload": {
+    "session": 403,
+    "bearer": 403
+  },
+  "readAllowed": false
+}

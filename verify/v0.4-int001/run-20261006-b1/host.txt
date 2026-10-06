@@ -1,0 +1,28 @@
+== INT001 Critical Journey evidence run-20261006-b1 — host identity ==
+dispatch v0.4-INT001-B1 (#131); pack v0.4-INT001-37a8c275-E1 BOUND; candidate f7c6887cc95395f50cf2dce535394899600532cf (base 37a8c275 = version/v0.4.0 integration head at dispatch + bound pack commit)
+
+Gates host: Windows 10.0.26200 x64, MINGW64/Git Bash (MSYS 3.6.10), node v24.21.0, pnpm 10.15.1
+WSL tuple host: WSL2 Ubuntu (mirrored networking mode) as root, kernel 6.18.40.1-microsoft-standard-WSL2, docker 29.1.3, buildx 0.30.1, nft/ip/dig/nsenter present, node v24.21.0 at /usr/local/bin; candidate clone at /root/int001-run/runx (git-bundle clone of the exact candidate)
+UI toolchain: playwright 1.63.0 (inherited @ecf/admin devDependency — NO new dependency introduced, Q7), headless chromium 153.0.8010.12 from the user-level cache %LOCALAPPDATA%\ms-playwright (never the workspace/repo)
+
+Tuple facts (08-tuple-preflight.txt / 10-win-preflight.txt):
+  - host provisioning converged by the HARNESS (E3-2): sysctl net.ipv4.ip_forward=1 + nft MASQUERADE for 10.221.0.0/16 + lo 10.220.53.1/32 — never by patching main()
+  - throwaway registry:2 on 127.0.0.1:5000 (destroyed after each journey; base image repushed per bring-up — digest sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4)
+  - buildx docker-container builder int001-builder with buildkitd [registry."127.0.0.1:5000"] http=true, created under DOCKER_CONFIG=/root/int001-run (the same dir the CP's buildx receives — harness fix, class (a))
+  - holder digest-pinned busybox sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e (frozen)
+  - DNS fixture 10.220.53.1:53 answers probe.ecf.internal -> 198.51.100.10 (NET001 pattern, dedicated /32 on lo)
+  - browser legs: DIRECT mirrored-loopback forwarding Windows->WSL 127.0.0.1:<port> (proven live in-run; the Hyper-V firewall initially appeared to block it — see 10-win-preflight.txt — but with the WSL session alive the mirrored loopback works; the wsl.exe stdio relay machinery under harness/lib remains committed as the documented fallback with its own verification trail)
+
+Five Windows gates on the harness code commit C (01..05 artifacts; the network snapshot EOL rewrite restored post-gate, never committed): recorded in commands.tsv.
+
+Journey outcomes: see identity.md (P1 s1 real PASS; s2-s5 FAIL-ROUTED on two routed product composition defects — verifyAndCommitReady has no production caller; queuePrepare/queueExecute have no production caller; P2 job lane PASS under all five BINDING retry fixes (#110 comment 6006895116, DC-RT-1) with the lane marker in the artifact channel AND in job logs; N7/N8/N10(reachable states) PASS; N3/N4/N5/N9 FAIL-ROUTED; N6 PASS-partial; N1/N2 FAIL-ROUTED).
+
+Non-claims (binding Q3 + REVIEW_CHECKLIST section 3):
+  - NO cloud/provider/OSS/production-registry/cold-pull claim — VAL001 scope; the only registry is the throwaway loopback registry:2
+  - NO cross-machine/portability claim; single-instance nonce store (API002 binding carried unchanged)
+  - the frozen two-sequential-agent runtime replacement did NOT run (needs environment READY — routed defect 2): no replacement/restore/fidelity claim
+  - Q7 fixture seeding (insertPrebuiltReady + requirements) used ONLY for the win_loopback negatives, recorded as a harness-authority non-claim; the CJ build step itself ran REAL buildx builds only
+  - N10 nonterminal-state coverage limited to states reachable at this candidate (CREATING, build PUSHING, viewer renders, login/redirect truth); SAVING/RELEASING/RESUMING pill coverage needs the routed defects resolved
+  - log ingestion (#222 fix) observed working through the production job-log channel (lane marker visible in job logs)
+
+Known intermittent observation (honesty note): during two aborted early bring-up attempts (cross-run port contention with orphaned admin processes from a killed run), the admin->CP application channel intermittently returned typed 401 unauthenticated for a principal that had just served 404s. The definitive runs are clean (all N7/N8 surfaces PASS in the final run). No artifact retained (superseded); flagged for the Controller's awareness only.

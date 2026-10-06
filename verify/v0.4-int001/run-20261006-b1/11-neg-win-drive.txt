@@ -1,0 +1,108 @@
+{
+  "role": "neg-win-drive",
+  "finishedAt": "2026-10-06T14:31:27.155Z",
+  "results": {
+    "envA": {
+      "env_id": "env-6cba9fccf14f779826ac867559dbdb55e9f17f73",
+      "op_id": "env-op-3f1ddd4c9632c36fd8c69ae09e18bd51178635cb",
+      "phase": "ADMITTED"
+    },
+    "N7": {
+      "create": {
+        "session": 403,
+        "bearer": 403
+      },
+      "execute": {
+        "session": 403,
+        "bearer": 403
+      },
+      "save": {
+        "session": 403,
+        "bearer": 403
+      },
+      "release": {
+        "session": 403,
+        "bearer": 403
+      },
+      "resume": {
+        "session": 403,
+        "bearer": 403
+      },
+      "delete": {
+        "session": 403,
+        "bearer": 403
+      },
+      "build": {
+        "session": 403,
+        "bearer": 403
+      },
+      "context-upload": {
+        "session": 403,
+        "bearer": 403
+      },
+      "readAllowed": false
+    },
+    "N8": {
+      "env-detail": {
+        "session": 401,
+        "bearer": 401,
+        "code": "unauthenticated"
+      },
+      "env-operations": {
+        "session": 401,
+        "bearer": 401,
+        "code": "unauthenticated"
+      },
+      "env-checkpoint": {
+        "session": 401,
+        "bearer": 401,
+        "code": "unauthenticated"
+      },
+      "env-checkpoint-artifact": {
+        "session": 401,
+        "bearer": 401,
+        "code": "unauthenticated"
+      },
+      "env-executions": {
+        "session": 401,
+        "bearer": 401,
+        "code": "unauthenticated"
+      },
+      "env-execution-detail": {
+        "session": 401,
+        "bearer": 401,
+        "code": "unauthenticated"
+      },
+      "env-execution-logs": {
+        "session": 401,
+        "bearer": 401,
+        "code": "unauthenticated"
+      },
+      "revision-foreign-tenant": {
+        "session": 401,
+        "bearer": 401,
+        "code": "unauthenticated"
+      },
+      "revision-evidence": {
+        "session": 401,
+        "bearer": 401,
+        "code": "unauthenticated"
+      },
+      "env-delete": {
+        "session": 401,
+        "bearer": 401,
+        "code": "unauthenticated"
+      },
+      "env-save": {
+        "session": 401,
+        "bearer": 401,
+        "code": "unauthenticated"
+      }
+    },
+    "N6": {
+      "fenceOk": true,
+      "noRegression": true
+    },
+    "N10": {}
+  }
+}
