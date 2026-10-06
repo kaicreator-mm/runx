@@ -108,6 +108,9 @@ importers:
       '@ecf/network':
         specifier: workspace:*
         version: link:../network
+      '@ecf/storage':
+        specifier: workspace:*
+        version: link:../storage
       zod:
         specifier: ^4.6.5
         version: 4.6.5

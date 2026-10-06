@@ -6,9 +6,11 @@
  * diagnostic; ENV002 EnvironmentService/Store remains terminal authority.
  */
 import type { FastifyInstance } from "fastify";
+import { z } from "zod";
 import {
   EcfError,
   ExecutionSpecSchema,
+  IdSchema,
   RuntimeOwnerSchema,
   sha256Hex,
   stableStringify,
@@ -57,6 +59,37 @@ export interface EnvironmentRegistryEvidence {
   command_id: string | null;
   env_id: string | null;
   reason: string;
+}
+
+/**
+ * Composition-Completion G3 (#220): the ENV003 registry's LIVE agent record —
+ * the WIR001-Q6 resumeWorker derivation source. A record exists for every
+ * agent incarnation that polled this registry (normal environment poll or the
+ * G5 checkpoint-command bridge poll); a newer incarnation of the same agent
+ * replaces the prior record. Read side is additive and read-only.
+ */
+export interface LiveEnvironmentAgentRecord {
+  agent_id: string;
+  agent_incarnation_id: string;
+  capability_id: string;
+  last_seen_at: string;
+}
+
+/**
+ * Composition-Completion G5 (#220): one bridged checkpoint command awaiting
+ * node delivery. The CP dispatch seams (dispatchCheckpointSaveCapture /
+ * dispatchReleaseCheckpointCapture / dispatchCheckpointRestoreInstall) deliver
+ * through handlers; the bridge registers handlers that QUEUE the minted
+ * command for the owning agent incarnation and resolve when that node submits
+ * the typed outcome through the result route — the ENV003 command-channel
+ * machinery (agent-token authenticated poll/result over the same HTTP
+ * transport), no new wire protocol and no new command schema.
+ */
+interface BridgedCheckpointCommand {
+  command: CheckpointSaveCaptureCommand | CheckpointRestoreInstallCommand;
+  submitted: boolean;
+  resolve: (outcome: unknown) => void;
+  cancelTimer: () => void;
 }
 
 export interface EnvironmentAgentRegistryDeps {
@@ -210,6 +243,12 @@ export class EnvironmentAgentRegistry {
     { order: CheckpointRestoreInstallOrder; allocation: AllocationRef; command: CheckpointRestoreInstallCommand }
   >();
   private readonly restoreInstallHandlers = new Map<string, (command: CheckpointRestoreInstallCommand) => Promise<unknown>>();
+  // Composition-Completion G3/G5 (#220): live agent records (resumeWorker
+  // derivation source) and the bridged node-delivery queue.
+  private readonly liveAgents = new Map<string, LiveEnvironmentAgentRecord>();
+  private readonly bridgedCommands: BridgedCheckpointCommand[] = [];
+  private bridgeArmed = false;
+  private bridgeDeliveryTimeoutMs = 30_000;
 
   constructor(deps: EnvironmentAgentRegistryDeps) {
     this.store = deps.store;
@@ -263,6 +302,11 @@ export class EnvironmentAgentRegistry {
     if (request.agent_id !== token.agent_id) {
       throw new EcfError("unauthorized", "Environment poll agent_id does not match authenticated agent token");
     }
+    // G3 (#220): every authenticated environment poll refreshes the live
+    // agent record for the observed incarnation (a newer incarnation of the
+    // same agent replaces the prior record — the resumeWorker derivation
+    // never targets a superseded incarnation).
+    this.observeLiveAgent(request, token);
 
     for (const intent of this.pending.values()) {
       const delivery = intent.delivery;
@@ -428,6 +472,187 @@ export class EnvironmentAgentRegistry {
       const token = authenticate(req.headers.authorization);
       return this.handleResult(req.body, token);
     });
+    // Composition-Completion G4 (#220): the node-facing RT003 revision read.
+    // Agent-token authenticated (the same ENV003 authenticator), read-only,
+    // returns the durable revision record or a typed not-found — the exact
+    // surface the CHK003 restorer's `resolveRuntimeRevision` port consumes.
+    // Tenant/visibility/READY validation stays the CHK003 owner authority.
+    app.get("/v1/agent/runtime-revisions/:revisionId", async (req) => {
+      authenticate(req.headers.authorization);
+      const revisionId = IdSchema.safeParse((req.params as { revisionId?: unknown }).revisionId);
+      if (!revisionId.success) {
+        throw new EcfError("validation", "runtime revision id is invalid");
+      }
+      const revision = this.store.getRevision(revisionId.data);
+      if (revision == null) {
+        throw new EcfError("not_found", `runtime revision ${revisionId.data} is not found`);
+      }
+      return { revision };
+    });
+    // Composition-Completion G5 (#220): the node dispatch bridge routes —
+    // armed only by the explicit composition call (bridgeNodeCheckpointDispatch);
+    // an unbridged registry keeps the process-local owner seams unchanged.
+    if (this.bridgeArmed) {
+      app.post("/v1/agent/environment/checkpoint-commands/poll", async (req) => {
+        const token = authenticate(req.headers.authorization);
+        return { command: await this.bridgePoll(req.body, token) };
+      });
+      app.post("/v1/agent/environment/checkpoint-commands/results", async (req) => {
+        const token = authenticate(req.headers.authorization);
+        return this.bridgeResult(req.body, token);
+      });
+    }
+  }
+
+  // -- Composition-Completion G3 (#220): live agent records --------------------
+
+  private observeLiveAgent(
+    request: { agent_id: string; agent_incarnation_id: string; capability: { capability_id: string } },
+    token: AgentTokenPayload,
+  ): void {
+    if (request.agent_id !== token.agent_id) return;
+    this.liveAgents.set(request.agent_id, {
+      agent_id: request.agent_id,
+      agent_incarnation_id: request.agent_incarnation_id,
+      capability_id: request.capability.capability_id,
+      last_seen_at: this.now(),
+    });
+  }
+
+  /** Live agent records, oldest observation first (additive read side). */
+  listLiveEnvironmentAgents(): readonly LiveEnvironmentAgentRecord[] {
+    return [...this.liveAgents.values()].sort((a, b) =>
+      a.last_seen_at === b.last_seen_at ? (a.agent_id < b.agent_id ? -1 : 1) : a.last_seen_at < b.last_seen_at ? -1 : 1,
+    );
+  }
+
+  /**
+   * The WIR001-Q6 derivation source: the MOST RECENTLY observed live agent
+   * record (deterministic tie-break by agent id). Null when no live record
+   * exists — the composition keeps the exact typed
+   * `resume_worker_identity_unresolved` refusal in that case.
+   */
+  latestLiveEnvironmentAgent(): LiveEnvironmentAgentRecord | null {
+    const records = this.listLiveEnvironmentAgents();
+    return records.length === 0 ? null : records[records.length - 1] ?? null;
+  }
+
+  // -- Composition-Completion G5 (#220): the CP↔node dispatch bridge ------------
+  //
+  // Registers the registry's own dispatch seams (save capture, release
+  // capture, restore install) over a queued node delivery: a dispatched
+  // command waits for the owning agent incarnation to poll the bridge route,
+  // then resolves with the typed outcome that node submits. Delivery is
+  // bounded — a command no live node claims within the timeout resolves with
+  // a typed owner refusal (never a hang). The dispatch methods themselves are
+  // UNCHANGED: they still deliver exclusively through the registered owner
+  // handlers; the bridge is pure composition over those seams.
+
+  bridgeNodeCheckpointDispatch(options: { deliveryTimeoutMs?: number } = {}): void {
+    if (this.bridgeArmed) {
+      throw new EnvironmentServiceError("conflict", "node checkpoint dispatch bridge is already armed");
+    }
+    if (options.deliveryTimeoutMs != null && (!Number.isInteger(options.deliveryTimeoutMs) || options.deliveryTimeoutMs <= 0)) {
+      throw new EnvironmentServiceError("validation", "bridge delivery timeout must be a positive integer");
+    }
+    this.bridgeArmed = true;
+    this.bridgeDeliveryTimeoutMs = options.deliveryTimeoutMs ?? this.bridgeDeliveryTimeoutMs;
+    const deliverCapture = (command: CheckpointSaveCaptureCommand): Promise<unknown> =>
+      this.enqueueBridgedCommand(command, {
+        disposition: "IO_FAILURE",
+        path: null,
+        detail: "node checkpoint delivery timed out without a live agent poll",
+      });
+    // Exactly-once owner registrations (the owner methods enforce them). The
+    // restore-install handler is per-incarnation and registers lazily at the
+    // first bridge poll of each observed incarnation (bridgePoll).
+    this.registerCheckpointSaveCaptureHandler(deliverCapture);
+    this.registerReleaseCheckpointCaptureHandler(deliverCapture);
+  }
+
+  private async enqueueBridgedCommand(
+    command: CheckpointSaveCaptureCommand | CheckpointRestoreInstallCommand,
+    timeoutOutcome: unknown,
+  ): Promise<unknown> {
+    return new Promise((resolve) => {
+      const entry: BridgedCheckpointCommand = {
+        command,
+        submitted: false,
+        resolve,
+        cancelTimer: () => undefined,
+      };
+      const timer = setTimeout(() => {
+        const index = this.bridgedCommands.indexOf(entry);
+        if (index >= 0) this.bridgedCommands.splice(index, 1);
+        resolve(timeoutOutcome);
+      }, this.bridgeDeliveryTimeoutMs);
+      timer.unref?.();
+      entry.cancelTimer = () => clearTimeout(timer);
+      this.bridgedCommands.push(entry);
+    });
+  }
+
+  /** Bridge poll: deliver one queued command to the polling incarnation. */
+  private async bridgePoll(raw: unknown, token: AgentTokenPayload): Promise<CheckpointSaveCaptureCommand | CheckpointRestoreInstallCommand | null> {
+    const request = EnvironmentAgentPollRequestSchema.parse(raw);
+    if (request.agent_id !== token.agent_id) {
+      throw new EcfError("unauthorized", "checkpoint command poll agent_id does not match authenticated agent token");
+    }
+    this.observeLiveAgent(request, token);
+    // Per-incarnation owner handler registration (exactly-once per the owner
+    // method): the restore-install dispatch routes by the command's
+    // incarnation, so every incarnation observed on the bridge is registrable.
+    if (!this.restoreInstallHandlers.has(request.agent_incarnation_id)) {
+      this.registerCheckpointRestoreInstallHandler(
+        { agent_incarnation_id: request.agent_incarnation_id },
+        (command) =>
+          this.enqueueBridgedCommand(command, {
+            status: "RESTORE_INSTALL_REFUSED",
+            reason: "node checkpoint delivery timed out without a live agent poll",
+          }),
+      );
+    }
+    for (const entry of this.bridgedCommands) {
+      if (entry.submitted || entry.command.agent_incarnation_id !== request.agent_incarnation_id) continue;
+      // Lease-fence delivery: a lease-scoped checkpoint command is delivered
+      // only to the agent holding that exact lease/epoch (fixed-pool commands
+      // have no epoch; incarnation identity is the fence).
+      if (entry.command.allocation.kind === "lease") {
+        const allocation = entry.command.allocation as { lease_id: string; epoch: number };
+        if (token.lease_id !== allocation.lease_id || token.epoch !== allocation.epoch) continue;
+      }
+      entry.submitted = true;
+      return entry.command;
+    }
+    return null;
+  }
+
+  /** Bridge result: resolve the waiter for a submitted command (idempotent). */
+  private bridgeResult(raw: unknown, token: AgentTokenPayload): EnvironmentAgentResultAck {
+    const parsed = z.object({
+      command_id: z.string().min(1),
+      agent_incarnation_id: z.string().min(1),
+      outcome: z.unknown(),
+    }).strict().safeParse(raw);
+    if (!parsed.success) {
+      throw new EcfError("validation", "checkpoint command result shape is invalid");
+    }
+    const result = parsed.data;
+    const index = this.bridgedCommands.findIndex(
+      (entry) => entry.command.command_id === result.command_id,
+    );
+    const entry = index >= 0 ? this.bridgedCommands[index] : undefined;
+    if (entry == null) {
+      return { ack: true, disposition: "stale", reason: "unknown checkpoint command result" };
+    }
+    if (entry.command.agent_incarnation_id !== result.agent_incarnation_id) {
+      this.recordEvidence("rejected-result", result.command_id, entry.command.env_id, "checkpoint command result incarnation fence mismatch");
+      return { ack: true, disposition: "stale", reason: "checkpoint command result incarnation fence mismatch" };
+    }
+    this.bridgedCommands.splice(index, 1);
+    entry.cancelTimer();
+    entry.resolve(result.outcome);
+    return { ack: true, disposition: "accepted", reason: null };
   }
 
   // -- CHK002: additive typed checkpoint_save_capture seam ----------------------

@@ -192,7 +192,7 @@ describe("WIR001 composition (K1/K3)", () => {
     h.cp.store.close();
   });
 
-  it("WIR001-N1-2: build group without registry credential ⇒ registry_unconfigured; with credential ⇒ the verifier owner-gap reason", () => {
+  it("WIR001-N1-2: build group without registry credential ⇒ registry_unconfigured; with credential ⇒ build/registry admissions LIVE (Composition-Completion G1, #220)", () => {
     const noCreds = makeHarness({ build: buildGroup(null) }, { storage: fakeStorage() });
     expect(capabilityReason(noCreds.cp.environmentDomain!.capabilityStatus.build)).toBe(REGISTRY_UNCONFIGURED);
     expect(capabilityReason(noCreds.cp.environmentDomain!.capabilityStatus.registry)).toBe(REGISTRY_UNCONFIGURED);
@@ -200,13 +200,17 @@ describe("WIR001 composition (K1/K3)", () => {
 
     const withCreds = makeHarness({ build: buildGroup(".ecf/docker-config.json") }, { storage: fakeStorage() });
     const status = withCreds.cp.environmentDomain!.capabilityStatus;
-    // The RT002 adapter is composed and the operator config validated; build
-    // admission still fails closed on the missing production verifier (Q4
-    // binding — owner follow-up, never improvised in wiring).
+    // The RT002 adapter is composed with the operator config validated AND is
+    // handed to RT003: the production manifest verifier (RT002 owner
+    // machinery over the registry group) closes the last admission gate
+    // (Composition-Completion G1 — the former `manifest_verifier_unconfigured`
+    // owner gap; the exact reason remains the typed refusal of the verifier
+    // whenever no build group configures it, asserted in
+    // composition-completion.test.ts).
     expect(withCreds.cp.environmentDomain!.buildAdapter).not.toBeNull();
-    expect(status.build.enabled).toBe(false);
-    expect(capabilityReason(status.build)).toBe(MANIFEST_VERIFIER_UNCONFIGURED);
-    expect(capabilityReason(status.registry)).toBe(MANIFEST_VERIFIER_UNCONFIGURED);
+    expect(status.build.enabled).toBe(true);
+    expect(capabilityReason(status.build)).toBeNull();
+    expect(status.registry.enabled).toBe(true);
     withCreds.cp.store.close();
   });
 
@@ -276,9 +280,16 @@ describe("WIR001 composition (K1/K3)", () => {
     h.cp.store.close();
   });
 
-  it("WIR001-Q6: the resume worker seam fails closed with the exact reason (typed unavailable through the gateway vocabulary)", () => {
+  it("WIR001-Q6 / Composition-Completion G3: the resumeWorker derivation is composed; the exact reason stays the dispatch-time typed refusal", () => {
     const h = makeHarness();
-    expect(capabilityReason(h.cp.environmentDomain!.capabilityStatus.resumeWorker)).toBe(RESUME_WORKER_IDENTITY_UNRESOLVED);
+    // G3 (#220): the WIR001-Q6 derivation (ENV003 registry live agent record)
+    // is composed — the row reflects the live derivation. With no live agent
+    // record the resolver keeps the exact `resume_worker_identity_unresolved`
+    // typed refusal (asserted end-to-end in composition-completion.test.ts).
+    expect(h.cp.environmentDomain!.capabilityStatus.resumeWorker.enabled).toBe(true);
+    expect(() => h.cp.environmentDomain!.resumeWorker({ env_id: "env-none" })).toThrowError(
+      new RegExp(`^${RESUME_WORKER_IDENTITY_UNRESOLVED.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`),
+    );
     h.cp.store.close();
   });
 

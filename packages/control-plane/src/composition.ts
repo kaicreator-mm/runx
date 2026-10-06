@@ -9,21 +9,25 @@
  *
  * Composition discipline (WIR001-K3): this module uses ONLY owner ports and
  * owner constructors; it never edits owner decision logic. Where a required
- * capability has no owner-ready production surface at this base, it is
- * composed DISABLED with an explicit stable reason (Q4 binding) and routed to
- * the owning task as a recorded follow-up — never improvised here:
+ * capability has no owner-ready production surface, it is composed DISABLED
+ * with an explicit stable reason (Q4 binding) and routed to the owning task
+ * as a recorded follow-up — never improvised here.
  *
- *  - RT003 `RuntimeManifestVerifier` has NO production implementation at this
- *    base (tests construct fakes only; repo-verified). The verifier surface is
- *    composed fail-closed (`manifest_verifier_unconfigured`): every build
- *    admission and every prebuilt verification refuses typed with that
- *    reason. Owner follow-up: RT003/RT002 production verifier task.
- *  - RES002 `ResumeRequest.worker.agent_incarnation_id` (Q6): the only live
- *    incarnation records (store `environment_runtime_owners.agent_incarnation_id`
- *    / ENV003 registry maps) have no public read surface, so the derivation
- *    cannot be resolved in composition at this base; the resumeWorker seam
- *    fails closed with `resume_worker_identity_unresolved`. Owner follow-up:
- *    ENV003/RES002 public incarnation-read surface.
+ * Composition-Completion (#220) closed the WIR001-routed G1/G3 gaps:
+ *
+ *  - G1: the RT003 `RuntimeManifestVerifier` production surface now exists —
+ *    `createRegistryManifestVerifier` composes the merged RT002 owner
+ *    machinery (`verifyPublishedManifest` + `resolveRegistryCredential`) over
+ *    the operator build/registry group. It is composed whenever the build
+ *    group is present (anonymous registry access per RT002-K4 when
+ *    `credentials_ref` is null). Without a build group the verifier stays the
+ *    typed disabled surface: every build admission and every prebuilt
+ *    verification refuses typed with `manifest_verifier_unconfigured`.
+ *  - G3: `ResumeRequest.worker.agent_incarnation_id` (Q6/WIR001) is derived
+ *    at dispatch time from the ENV003 registry's live agent record (the
+ *    adjudicated WIR001-Q6 derivation). An unresolved identity (no live
+ *    record) keeps the exact `resume_worker_identity_unresolved` typed
+ *    refusal through the gateway vocabulary.
  *
  * The disabled backend/verifier objects below are TYPED DISABLED SURFACES,
  * not implementations: they refuse with the stable reason and never execute
@@ -48,6 +52,7 @@ import type { PoolManager } from "./pool.ts";
 import { EnvironmentService } from "./environments.ts";
 import { RuntimeRevisionService } from "./runtime-revisions.ts";
 import type { RuntimeManifestVerifier } from "./runtime-revisions.ts";
+import { createRegistryManifestVerifier } from "./runtime-revisions/registry-manifest-verifier.ts";
 import { CheckpointSaveService } from "./checkpoint-save.ts";
 import { ReleaseOrchestrationService } from "./release-orchestration.ts";
 import { ResumeOrchestrationService } from "./resume-orchestration.ts";
@@ -150,6 +155,14 @@ export interface ComposedEnvironmentDomain extends EnvironmentDomainBase {
   release: ReleaseOrchestrationService;
   resume: ResumeOrchestrationService;
   applicationGateway: ApplicationGateway;
+  /**
+   * G3/WIR001-Q6 (#220): the composed resume-worker identity resolver (the
+   * same function handed to the application gateway). Exposed on the domain
+   * so the derivation surface is directly observable: the ENV003 registry's
+   * live agent record at dispatch time, or the exact typed
+   * `resume_worker_identity_unresolved` refusal when no live record exists.
+   */
+  resumeWorker: (input: { env_id: string }) => { agent_incarnation_id: string };
 }
 
 // ---------------------------------------------------------------------------
@@ -200,28 +213,32 @@ export function composeEnvironmentDomainBase(deps: EnvironmentDomainBaseDeps): E
   const { store, config } = deps;
   const clock: Clock = deps.clock ?? (() => new Date().toISOString() as Timestamp);
 
-  // -- fail-closed matrix (Q4 binding; N1-1/N1-2 reasons) --------------------
+  // -- fail-closed matrix (Q4 binding; N1-1/N1-2/N1-2b reasons) ----------------
   const buildGroup = config.build;
   const buildConfigured = buildGroup != null;
   const registryConfigured = buildConfigured && buildGroup.adapter.registry.credentials_ref != null;
   const storageConfigured = deps.storage != null;
-  // Q4 binding: the RT003 manifest verifier has no owner-ready production
-  // surface at this base — build admission stays DISABLED (with the first
-  // blocking reason) until that owner task lands. Never improvised here.
+  // Composition-Completion G1 (#220): the production manifest verifier exists
+  // (RT002 owner machinery over the operator registry group), so with backend
+  // + storage + registry credential all configured the build admission is
+  // LIVE (the composed RT002 adapter is handed to RT003). Any missing config
+  // keeps the exact same stable disabled reason — the disabled backend still
+  // refuses admission BEFORE any backend side effect.
   const buildReason = !buildConfigured
     ? BUILD_BACKEND_UNCONFIGURED
     : !storageConfigured
       ? STORAGE_UNCONFIGURED
       : !registryConfigured
         ? REGISTRY_UNCONFIGURED
-        : MANIFEST_VERIFIER_UNCONFIGURED;
+        : null;
   const capabilityStatus: EnvironmentCapabilityStatus = {
-    build: { capability: "build", enabled: false, reason: buildReason },
-    registry: {
-      capability: "registry",
-      enabled: false,
-      reason: registryConfigured ? MANIFEST_VERIFIER_UNCONFIGURED : REGISTRY_UNCONFIGURED,
-    },
+    build:
+      buildReason == null
+        ? { capability: "build", enabled: true }
+        : { capability: "build", enabled: false, reason: buildReason },
+    registry: registryConfigured
+      ? { capability: "registry", enabled: true }
+      : { capability: "registry", enabled: false, reason: REGISTRY_UNCONFIGURED },
     checkpointBacking: {
       capability: "checkpoint_backing",
       // mem storage is non-durable (EXECUTION_CONTRACT §3 row 3).
@@ -238,28 +255,45 @@ export function composeEnvironmentDomainBase(deps: EnvironmentDomainBaseDeps): E
       enabled: config.principalChannel != null && config.principalChannel.secret.length >= 16,
       reason: PRINCIPAL_CHANNEL_UNCONFIGURED,
     },
-    resumeWorker: {
-      capability: "resume_worker",
-      enabled: false,
-      reason: RESUME_WORKER_IDENTITY_UNRESOLVED,
-    },
+    // G3 (#220): the WIR001-Q6 derivation (ENV003 registry live agent record
+    // at dispatch time) is composed in phase 2 — the row reflects the
+    // composed derivation; an unresolved identity at call time keeps the
+    // exact `resume_worker_identity_unresolved` typed refusal.
+    resumeWorker: { capability: "resume_worker", enabled: true },
   };
 
   // -- RT002 adapter: composed (and operator config validated at startup)
-  // whenever the build group is present, but NOT handed to RT003 while build
-  // admission is disabled — the disabled backend must refuse admission before
-  // any backend side effect (staging, buildx, push) can run.
+  // whenever the build group is present. With build admission ENABLED (G1:
+  // backend + storage + registry credential) the REAL adapter is handed to
+  // RT003; while admission is disabled the typed disabled backend must refuse
+  // admission BEFORE any backend side effect (staging, buildx, push) can run.
   let buildAdapter: BuildAdapter | null = null;
   if (buildGroup != null && deps.storage != null) {
     buildAdapter = createBuildAdapter({ config: buildGroup.adapter, storage: deps.storage });
   }
 
   // -- RT003 revision service ------------------------------------------------
+  // G1 (#220): with the build group present, the verifier is the PRODUCTION
+  // registry verifier (RT002 owner machinery; anonymous access when no
+  // credential reference is configured). Without a build group there is no
+  // registry configuration to verify against — the typed disabled verifier
+  // keeps the exact `manifest_verifier_unconfigured` refusal.
+  const manifestVerifier: RuntimeManifestVerifier =
+    buildGroup != null
+      ? createRegistryManifestVerifier({
+          endpoint: buildGroup.adapter.registry.endpoint,
+          credentialsRef: buildGroup.adapter.registry.credentials_ref ?? null,
+          verifyTimeoutMs: buildGroup.adapter.timeouts.verify_ms,
+        })
+      : disabledManifestVerifier(MANIFEST_VERIFIER_UNCONFIGURED);
   const runtimeRevisions = new RuntimeRevisionService({
     store,
-    backend: disabledBuildBackend(buildReason),
+    backend:
+      buildReason == null && buildAdapter != null
+        ? buildAdapter
+        : disabledBuildBackend(buildReason ?? MANIFEST_VERIFIER_UNCONFIGURED),
     capability: buildGroup != null ? buildGroup.adapter.capability : DISABLED_BUILD_CAPABILITY,
-    verifier: disabledManifestVerifier(MANIFEST_VERIFIER_UNCONFIGURED),
+    verifier: manifestVerifier,
     now: clock,
   });
 
@@ -354,6 +388,14 @@ export function composeEnvironmentDomainServices(deps: EnvironmentDomainServices
   // domain services themselves remain composed for every owner-internal path.
   const durable = capabilityStatus.checkpointBacking.enabled;
 
+  const resumeWorker = (input: { env_id: string }): { agent_incarnation_id: string } => {
+    const live = registry.latestLiveEnvironmentAgent();
+    if (live == null) {
+      throw new ApplicationGatewayError("unavailable", RESUME_WORKER_IDENTITY_UNRESOLVED);
+    }
+    return { agent_incarnation_id: live.agent_incarnation_id };
+  };
+
   const applicationGateway = createApplicationGateway({
     verifier:
       config.principalChannel != null && config.principalChannel.secret.length >= 16
@@ -366,12 +408,13 @@ export function composeEnvironmentDomainServices(deps: EnvironmentDomainServices
     environments: base.environments,
     revisions: base.runtimeRevisions,
     ...(durable ? { checkpointSave, release, resume } : {}),
-    // Q6: fail-closed resolver carrying the stable reason (see header note).
-    // The owner gateway error vocabulary preserves the reason verbatim in the
-    // typed `unavailable` outcome (toApplicationError).
-    resumeWorker: (): { agent_incarnation_id: string } => {
-      throw new ApplicationGatewayError("unavailable", RESUME_WORKER_IDENTITY_UNRESOLVED);
-    },
+    // G3 / WIR001-Q6 (#220): the resume worker identity is derived at dispatch
+    // time from the ENV003 registry's live agent record (the adjudicated
+    // derivation — additive composition, zero resume-orchestration edits).
+    // No live record ⇒ the exact `resume_worker_identity_unresolved` typed
+    // refusal through the owner gateway error vocabulary (toApplicationError
+    // preserves the reason verbatim in the typed `unavailable` outcome).
+    resumeWorker,
     ...(config.build != null ? { buildCapability: config.build.adapter.capability } : {}),
     ...(base.storage != null ? { storage: base.storage } : {}),
     // `now` is deliberately NOT overridden here: the API002 admission clock
@@ -386,5 +429,6 @@ export function composeEnvironmentDomainServices(deps: EnvironmentDomainServices
     release,
     resume,
     applicationGateway,
+    resumeWorker,
   };
 }

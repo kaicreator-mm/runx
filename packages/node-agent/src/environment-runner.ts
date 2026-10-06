@@ -10,6 +10,7 @@ import { chmod, lstat, mkdir, realpath, rm, stat, symlink, writeFile } from "nod
 // RES002 (Q3-A): additive import line — zero-deletion edit discipline.
 import { readdir } from "node:fs/promises";
 import path from "node:path";
+import { z } from "zod";
 import {
   CHK001_CONTRACT_VERSION,
   EcfError,
@@ -55,10 +56,12 @@ import {
 import type {
   CheckpointCapture,
   CheckpointPutAuthority,
+  CheckpointSaveCaptureCommand,
   CheckpointSaveCaptureOutcome,
 } from "./checkpoint-capture.ts";
 import { CheckpointRestoreInstallCommandSchema } from "./checkpoint-restore-command.ts";
 import type {
+  CheckpointRestoreInstallCommand,
   CheckpointRestoreInstallOutcome,
 } from "./checkpoint-restore-command.ts";
 import type { CheckpointRestoreOutcome, CheckpointRestorer } from "./checkpoint-restore.ts";
@@ -74,6 +77,24 @@ export interface EnvironmentOciRuntime extends OciGatedLaneRuntime {
 export interface EnvironmentAgentTransport {
   poll(request: EnvironmentAgentPollRequest): Promise<EnvironmentAgentCommand | null>;
   result(result: EnvironmentAgentResult): Promise<EnvironmentAgentResultAck>;
+  /**
+   * Composition-Completion G5 (#220), node side: bridge poll/result for the
+   * checkpoint command kinds. Optional so embedder transports stay valid; the
+   * production EnvironmentHttpTransport implements both over the SAME
+   * agent-token authenticated HTTP machinery as poll/result.
+   */
+  checkpointPoll?(request: EnvironmentAgentPollRequest): Promise<BridgedCheckpointCommand | null>;
+  checkpointResult?(result: BridgedCheckpointCommandResult): Promise<EnvironmentAgentResultAck>;
+}
+
+/** A checkpoint command delivered through the ENV003 dispatch bridge. */
+export type BridgedCheckpointCommand = CheckpointSaveCaptureCommand | CheckpointRestoreInstallCommand;
+
+/** The node-submitted typed outcome for one bridged checkpoint command. */
+export interface BridgedCheckpointCommandResult {
+  command_id: string;
+  agent_incarnation_id: string;
+  outcome: unknown;
 }
 
 /** Bounded observation for a redelivered command whose result was already submitted. */
@@ -119,6 +140,22 @@ export class EnvironmentHttpTransport implements EnvironmentAgentTransport {
 
   async result(result: EnvironmentAgentResult): Promise<EnvironmentAgentResultAck> {
     const response = await this.post("/v1/agent/environment/results", result);
+    return EnvironmentAgentResultAckSchema.parse(response);
+  }
+
+  /** G5 (#220): bridge poll — the same POST/auth machinery as poll(). */
+  async checkpointPoll(request: EnvironmentAgentPollRequest): Promise<BridgedCheckpointCommand | null> {
+    const response = await this.post("/v1/agent/environment/checkpoint-commands/poll", request);
+    const parsed = z
+      .object({ command: z.union([CheckpointSaveCaptureCommandSchema, CheckpointRestoreInstallCommandSchema]).nullable() })
+      .strict()
+      .parse(response);
+    return parsed.command;
+  }
+
+  /** G5 (#220): bridge result submission — the same POST/auth machinery. */
+  async checkpointResult(result: BridgedCheckpointCommandResult): Promise<EnvironmentAgentResultAck> {
+    const response = await this.post("/v1/agent/environment/checkpoint-commands/results", result);
     return EnvironmentAgentResultAckSchema.parse(response);
   }
 
