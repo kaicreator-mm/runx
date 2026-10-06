@@ -123,3 +123,87 @@ RES002's own suite; API002 proves the resume route wiring + truthful typed-failu
 2. Public Store read primitive for the live `RuntimeOwner` + wire it as the gateway `ownerProjection`.
 3. Resume worker identity resolver (`resumeWorker`) for real deployments.
 4. Admin CLI env plumbing for `ECF_APPLICATION_ASSERTION_SECRET`/`_KEY_ID` (`commands/admin.ts`).
+
+---
+
+# Appendix — Context upload family (dispatch `v0.4-API002-CTX1`, #212)
+
+S0 gap repair per the controller adjudication (#212 comment 6006947308): frozen W2-R1 §API002 lists
+"builds/context upload" among the route families and PRD §4.7/journey 19 requires authorized context
+upload, but the merged S0 had no upload DTO — `BuildSource` only referenced an already-uploaded
+`context_ref`+`context_hash`. Authorized amendment: **additive S0 edit, zero deleted lines**.
+
+## A.1 Amendment scope (additive only)
+
+| Surface | Additive change |
+|---|---|
+| `packages/contracts/src/application-api.ts` (S0) | `ApplicationContextUploadRequestSchema` (opaque base64 context bytes bounded by `APPLICATION_CONTEXT_UPLOAD_MAX_BYTES` = 64 MiB, `dockerfile_path` = the existing RT001 `DockerfilePathSchema` reused verbatim via the frozen `BuildSource` field schemas, optional `source_revision`; strict — NO caller-chosen key/tenant/uploader field), `ApplicationContextUploadResponseSchema` (`{api_version, context_ref, context_hash, uploaded_by, dockerfile_path}`, `context_hash` pinned to lowercase sha256 hex), the `build:context-upload` action vocabulary entry + its `MUTATING_ACTIONS` registration, `applicationPrincipalSubjectRef`. Zero deleted lines (git numstat on C: additions only). |
+| `packages/admin/src/application-api.ts` | `POST /api/v1/builds/context` registration (`requireOperator` first: 401/403-rank/403-CSRF all before adapter code), S0 pre-validation via `stripS0` (typed 400 with zero CP calls), and the transport envelope now carries `principal.subject` from the resolved `ApplicationPrincipal` so the CP can derive `uploaded_by`. |
+| `packages/control-plane/src/application-gateway.ts` | Route-table entry `POST /api/v1/builds/context → build:context-upload`; `handleContextUpload` (admission → strict S0 parse → decode → decoded-length re-check → `buildContextObjectKey(tenant, sha256)` → `StorageBackend.put` + head + readback size/SHA-256 verification per CHK002 transport discipline); envelope `principal.subject` (nullish) and the per-route body bound (the 1 MiB envelope bound stays exact for every pre-existing route; only the upload route may carry up to `APPLICATION_CONTEXT_UPLOAD_MAX_B64_CHARS` + wrapper). |
+
+## A.2 Upload flow (AC-CTX-1)
+
+1. Admin route → `requireOperator` (session CSRF / Bearer discipline unchanged) → tenant derivation
+   (`deriveApplicationTenant`; admin cross-tenant only via the audited selection, audit row first).
+2. S0 strict pre-validation admin-side (typed 400 before any network call), then the signed
+   request-bound assertion (`operation_key = build:context-upload`) over the exact body string.
+3. CP gateway: assertion admission → viewer re-check (`build:context-upload` is a mutation) → strict
+   S0 parse → base64 decode + decoded-length re-check → `context_hash = SHA-256(exact submitted bytes)`
+   → `context_ref = build-contexts/tenants/<payload tenant>/sha256/<hash>/context.bin`
+   (**CP-derived, content-addressed, tenant-scoped; the caller never chooses any part**).
+4. `StorageBackend.put` (immutable completed put) then head + readback: observed size and SHA-256 must
+   equal the submitted bytes exactly, else typed failure (`conflict` for divergence,
+   `operation_failure` for put/readback non-completion, `unavailable` for unconfigured storage) —
+   never a success without durable backing proof.
+5. Response `{api_version, context_ref, context_hash, uploaded_by, dockerfile_path}` feeds
+   `BuildSource` verbatim; `build:create` consumes it end-to-end (RT003 `requestBuild` with the
+   payload tenant forced into `build.source.tenant`, unchanged).
+
+## A.3 Recorded implementation decisions
+
+- **`uploaded_by` derivation.** The frozen S0 assertion payload binds tenant/role but carries no
+  subject identity, and the authorized amendment does not touch the payload schema. The resolved
+  admin-side subject (existing `authFrom` machinery only — session user id or Bearer token name)
+  rides the assertion-authenticated invoke channel as `principal.subject` (optional, nullish,
+  never read from raw HTTP), and the CP derives `uploaded_by = applicationPrincipalSubjectRef(subject)`
+  (`user:<id>` / `machine:token:<name>`). Tenant/role remain payload-bound authorities; the subject
+  never widens any authorization decision. Absence fail-closes the upload route with typed
+  `unavailable` — no anonymous uploads.
+- **Idempotency is content addressing, not a key store.** Identical bytes + payload tenant ⇒ identical
+  `context_ref` and a single object (re-put of the same content is byte-identical); different bytes ⇒
+  different hash ⇒ different ref. `BuildSource.source_id`/`source_revision` stay caller-chosen at
+  `build:create` time (RT001 semantics unchanged).
+- **Size bound layering.** The 64 MiB bound is enforced (a) in the S0 schema via exact padded-base64
+  length arithmetic (no decode allocation needed to reject), (b) admin-side pre-forward (typed 400,
+  zero CP calls), (c) CP-side on the decoded byte length BEFORE any storage effect, and (d) by the
+  invoke envelope body ceiling for the upload route only. Rejecting *before full body buffering*
+  rides the deployment HTTP body limit (composition input below) — the JSON single-body transport
+  style buffers by design ("stream or single body per existing transport style", adjudication).
+- **Foreign-existence/leakage posture unchanged.** Upload has no per-object read (the object key is
+  derived, never guessed-then-checked), forged carriers are rejected at the strict envelope/DTO, and
+  every typed error body passes the N8 sensitive-text scan.
+
+## A.4 Oracle → test mapping (AC coverage)
+
+| Acceptance case | Tests |
+|---|---|
+| AC-CTX-1 route family + end-to-end | CP `application-gateway-context-upload.test.ts` (upload stores + verified readback; upload → `build:create` BuildSource verbatim, durable record source facts); admin `application-api-context-upload.test.ts` (operator session + CSRF, machine Bearer, idempotency through the real channel, end-to-end build) |
+| AC-CTX-2 security negatives | CP: viewer forbidden (zero puts), forged secret/proof/key_id, envelope tenant divergence, unknown envelope carriers invalid, body-injected tenant/uploader rejected, malformed dockerfile_path typed-invalid, oversized typed-invalid before storage, subject-absent fail-closed, per-route transport bound, error-body safety. Admin: viewer 403 zero CP calls, session-no-CSRF 403 zero CP calls, S0 pre-validation typed 400 zero CP calls (dockerfile/base64/api_version/body carriers), headers never read, operator cross-tenant selection forbidden, N6 unconfigured 503, adapter-level oversized typed 400 with zero transport calls |
+| AC-CTX-3 idempotency/fidelity | CP: same bytes+principal ⇒ same ref + one object; different bytes ⇒ different ref; payload-tenant scoping; corrupted readback (flipped byte, same size) ⇒ typed conflict; missing readback / failed put ⇒ typed operation_failure; unconfigured storage ⇒ typed unavailable |
+| AC-CTX-4 S0 additive | `git diff --numstat` on C: `packages/contracts/src/application-api.ts` additions only, zero deletions; contracts `application-api-context-upload.test.ts` (9 oracles incl. the exact 64 MiB boundary pair and strict-DTO carrier rejection); pre-existing contracts suites unchanged |
+
+Non-claims (upload family): no real OSS multipart/streaming upload proof (dev `mem`/`fs` backends
+exercise the same `StorageBackend.put`+readback contract in tests; the OSS path is the storage
+owner's surface); no proof that bodies above the admin deployment HTTP body limit reach the adapter
+(that limit is composition-owned — see A.5); build execution itself is RT002/RT003 ownership (the
+fake backend proves admission + fingerprint honesty only).
+
+## A.5 Composition inputs recorded (not this lane)
+
+1. Admin deployment body limit: `createAdminServer`'s Fastify instance keeps the platform default
+   (1 MiB) JSON body limit; uploading contexts larger than that requires a raised/per-route
+   `bodyLimit` at the composition layer (server.ts is outside this lane's write set). The typed
+   64 MiB bound is enforced by the adapter/gateway regardless.
+2. Production storage for `build-contexts/**` rides the already-composed `storage` dep
+   (`composition.ts` wires `base.storage` into the gateway when configured); unconfigured stays
+   typed `unavailable` (fail-closed, N6 discipline).
