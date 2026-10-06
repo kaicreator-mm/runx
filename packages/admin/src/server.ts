@@ -21,6 +21,9 @@ import { layout, table, pill, card, flash, esc, escAttr, fmtTime, pager, paginat
 // createUiRouter().use(...) call, never a second inline region here.
 import { createUiRouter } from "./ui/menu.ts";
 import { environmentUiModule } from "./ui/environment-pages.ts";
+// UX002 Execution / History UI (S4 THIRD holder, #130): additive module import
+// for the single use() call below (one registration through the UX001 seam).
+import { executionUiModule } from "./ui/execution-pages.ts";
 
 /**
  * 把底层原始报错翻译成人话：按已知模式（前缀/包含匹配，大小写不敏感）给出
@@ -2568,6 +2571,11 @@ export function createAdminServer(
   };
   const uiRouter = createUiRouter();
   uiRouter.use(environmentUiModule());
+  // UX002 (S4 third holder, #130): the ONE additive registration call through
+  // the UX001 ui/ seam — execution form, execution view (escaped + bounded
+  // output), execution history with diagnostics. Legacy routes, the API002
+  // block and the UX001 module above stay untouched.
+  uiRouter.use(executionUiModule());
   uiRouter.registerAll({
     app,
     page,
