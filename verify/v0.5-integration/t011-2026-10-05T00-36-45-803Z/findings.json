@@ -1,0 +1,68 @@
+{
+  "count": 7,
+  "findings": [
+    {
+      "journey": "CJ-V05-PYPI-COLD",
+      "oracle_id": "CJ-V05-PYPI-COLD-N1",
+      "status": "DIVERGENT",
+      "expected": "trace contains reuse.policy_reject with verdict=reject reason_code=unsafe_source for the hash-less entry AND no shared admission/serve record exists for it",
+      "actual": "actual trace for the hash-less entry: [reuse.origin_decision/origin_only/no_safe_shared_source]; shared lookup, admission and serve were all skipped (zero promotion records); the relay proxies it as protocol traffic (T007-HASH-02 adopted semantics: \"may proxy, never promoted\")",
+      "semantic_assessment": "Load-bearing L2 §17.4 negative semantic (file without trustworthy immutable hash is never promoted to offline-safe shared authority) HELD: no shared lookup/admission/serve exists for the hash-less entry. The catalog predicate's proof-vehicle (policy_reject/unsafe_source event) does not match the merged relay's emission shape.",
+      "suspected_owning_lane": "T-009 catalog predicate vs T-007 relay-pypi emission shape (runx#177 vs runx relay-pypi lane)"
+    },
+    {
+      "journey": "CJ-V05-PRIVATE-ISOLATION",
+      "oracle_id": "CJ-V05-PRIVATE-ISOLATION-P2",
+      "status": "DIVERGENT",
+      "expected": "tenant-beta request for the same identity receives a rejection (verdict=reject reason_code=scope_not_authorized) and records zero shared_served_bytes for A's object",
+      "actual": "isolation HELD: tenant-beta's bound request produced a tenant-beta-namespaced shared_lookup miss (shared_object_missing), zero shared_served_bytes for A's object, and a truthful auth_failure from the private origin (403, credential denied); a direct shared lookup for A's exact fingerprint under beta scope misses. The scope_not_authorized reject shape occurs for the UNBOUND request leg (observed) — the merged relay isolates bound cross-tenant requests by namespaced identity + origin authority rather than a scope_not_authorized reject.",
+      "semantic_assessment": "Load-bearing L2 §17.6 semantics (B cannot observe or use A's private reference/object; no leakage) HELD at integration depth. The catalog predicate's scope_not_authorized proof-vehicle for the BOUND tenant-beta request does not match the merged T-006 relay behavior.",
+      "suspected_owning_lane": "T-009 catalog predicate vs T-006 relay-npm tenant isolation mechanism (runx#177 vs relay-npm lane)"
+    },
+    {
+      "journey": "CJ-V05-PRIVATE-ISOLATION",
+      "oracle_id": "CJ-V05-PRIVATE-ISOLATION-P4",
+      "status": "DIVERGENT",
+      "expected": "any promotion record carries independent public-source eligibility evidence; the promotion attempt without it is rejected (verdict=reject reason_code=unsafe_source)",
+      "actual": "promotion attempt fail-closed REFUSED with bounded reason \"invalid reusable artifact identity: public_scope_not_authorized: shared_public requires explicit public-source eligibility; digest equality never grants it\" and zero shared_public admissions/keys exist. No record with verdict=reject reason_code=unsafe_source is emitted for the attempt: admission refusals surface as bounded reasons on the admission port, not as T-001 reject envelopes (unsafe_source is reserved for request-path rejects in the closed verdict/reason map).",
+      "semantic_assessment": "Load-bearing L2 §17.6 semantic (public promotion requires independent public-source eligibility; digest equality never grants it) HELD: the shared_public promotion attempt over the tenant-private authority is refused fail-closed by T-001 identity validation and nothing is admitted or served publicly. The predicate's reject-envelope proof-vehicle is not produced by the merged composition for admission refusals.",
+      "suspected_owning_lane": "T-009 catalog predicate vs T-010 composition admission-refusal surface (runx#177 vs runx#178 composition)"
+    },
+    {
+      "journey": "CJ-V05-SHARED-UNAVAILABLE",
+      "oracle_id": "CJ-V05-SHARED-UNAVAILABLE-P1",
+      "status": "DIVERGENT",
+      "expected": "operation completion record matches the baseline logical result AND trace contains reuse.shared_miss (reason_code=shared_object_unavailable) followed by reuse.origin_fetch events carrying the actual origin bytes",
+      "actual": "completion matches the baseline (body byte-equal, served from origin, artifact_body_bytes=860); the outage observation is recorded as reuse.shared_lookup with verdict=shared_lookup_miss and reason_code=shared_object_unavailable ahead of reuse.origin_fetch. No event of the literal type reuse.shared_miss exists in the merged lanes' emissions (the T-001 vocabulary contains it; the T-006 relay records misses on the shared_lookup event).",
+      "semantic_assessment": "Load-bearing L2 §17.7 semantics (truthful path telemetry: the shared-unavailable observation precedes the origin success; exact result delivered) HELD. The catalog predicate's event-type spelling (reuse.shared_miss) does not match the merged relay emission (shared_lookup/shared_lookup_miss/shared_object_unavailable).",
+      "suspected_owning_lane": "T-009 catalog predicate / T-008 evidence-model vs T-006 relay-npm emission shape (runx#177 vs relay-npm lane)"
+    },
+    {
+      "journey": "CJ-V05-PRESSURE",
+      "oracle_id": "CJ-V05-PRESSURE-P1",
+      "status": "DIVERGENT",
+      "expected": "reuse.evict events exist with eviction_reason=storage_pressure after the fill reaches the configured budget",
+      "actual": "budget fill proven (third admission refused: \"publication failed: quota_exceeded: admission would exceed the global reuse storage budget of 1085 bytes (retained 1085, incoming 683, reser\"); eviction executed with reason=storage_pressure deleting 1 object(s) freeing 656B. The §9.6 storage-accounting LEDGER records the evict events (eviction_reason=storage_pressure, negative physical_retained_delta), but no reuse.evict TELEMETRY ENVELOPE is emitted: the composition deliberately does not envelope-map storage accounting events without operation attribution (T-010 design note), so the envelope-form record the predicate names does not exist in the merged lanes.",
+      "semantic_assessment": "Load-bearing L2 §17.9 semantics (fill to budget triggers eviction that frees reuse-namespace bytes) HELD via the authoritative §9.6 ledger. The catalog predicate's envelope-form expectation does not match the merged composition's documented accounting model, and the T-008 envelope aggregator therefore shows zero eviction bytes for this journey (aggregation gap recorded in T011-AGG-01).",
+      "suspected_owning_lane": "T-009 catalog predicate / T-008 evidence-model vs T-003+T-010 storage accounting design (runx#177/#180 vs storage+composition lanes)"
+    },
+    {
+      "journey": "CJ-V05-PRESSURE",
+      "oracle_id": "CJ-V05-PRESSURE-P4",
+      "status": "DIVERGENT",
+      "expected": "each post-eviction origin fetch of an evicted identity has a paired reuse.refetch_after_eviction event",
+      "actual": "the post-eviction request of the evicted identity served from origin (verified digest sha256:8f8ce58779f4bb3e77f42e10abcefc8656c148ae67e4b94caa580c4fd192c1e6) and the §9.6 LEDGER records the paired refetch_after_eviction accounting event (fingerprint-bound, once per eviction). No reuse.refetch_after_eviction TELEMETRY ENVELOPE exists in the merged lanes' emissions (storage accounting events are deliberately not envelope-mapped without operation attribution).",
+      "semantic_assessment": "Load-bearing L2 §17.9 semantic (later request records refetch-after-eviction) HELD via the ledger pairing. The predicate's envelope-form expectation does not match the merged accounting model (aggregation gap recorded in T011-AGG-01).",
+      "suspected_owning_lane": "T-009 catalog predicate / T-008 evidence-model vs T-003+T-010 storage accounting design (runx#177/#180 vs storage+composition lanes)"
+    },
+    {
+      "journey": "CJ-V05-NEGATIVE-VALUE-BYPASS",
+      "oracle_id": "CJ-V05-NEGATIVE-VALUE-BYPASS-P1",
+      "status": "DIVERGENT",
+      "expected": "trace contains reuse.bypass (or a policy reject) with a bounded reason (reuse_policy_not_eligible/budget_not_permitted) and zero admission/serve events",
+      "actual": "policy chose no admission: the composed T-004 policy returned decision {verdict: origin_only, reason_code: reuse_policy_not_eligible} for the tiny workload (estimate 16 < threshold 4096) with the admission continuation withheld; the relay run under the constrained budget performed ZERO admissions and ZERO shared serves. No reuse.bypass envelope carrying reuse_policy_not_eligible/budget_not_permitted exists: the T-001 closed verdict/reason map does not allow those reasons on the bypass verdict (bypass carries reuse_disabled/shared_object_unavailable only), and the relay accounts the budget-refused admission as a bounded reuse.origin_decision/failure/origin_unavailable accounting event instead.",
+      "semantic_assessment": "Load-bearing L2 §17.10 semantic (policy chooses no admission/bypass/delegation for the negative-value workload; nothing admitted) HELD via the policy decision + zero admission/serve records. The predicate's envelope/reason spelling is not producible inside the closed T-001 vocabulary as written.",
+      "suspected_owning_lane": "T-009 catalog predicate vs T-001 closed vocabulary + T-006 relay accounting shape (runx#177 vs contracts/relay-npm lanes)"
+    }
+  ]
+}

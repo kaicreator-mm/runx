@@ -1,0 +1,907 @@
+{
+  "schema_version": "1",
+  "catalog_id": "v0.5-critical-journeys",
+  "task": "T-009 / runx#177 (Critical-journey fixtures & validation harness preparation)",
+  "authority": {
+    "l2": "docs/implementation/v0.5/L2-ARCHITECTURE-EVIDENCE-v0.5.md",
+    "l2_frozen_blob": "a5d2ccff33ca15e1564b7cc42666cccb86368830",
+    "sections": ["12.3", "17.1", "17.2", "17.3", "17.4", "17.5", "17.6", "17.7", "17.8", "17.9", "17.10", "17.11"],
+    "event_contract": "packages/contracts/src/resource-reuse.ts (T-001, contract_version 0.5.0-resource-reuse-r1)"
+  },
+  "scope_floor": "e3",
+  "binding_ids": [
+    "repo_sha_tree",
+    "tool_versions",
+    "source_endpoints_and_network_policy",
+    "tenant_scope_policy",
+    "cold_clean_worker_preparation",
+    "immutable_identities_requested"
+  ],
+  "metric_ids": [
+    "origin_metadata_control_bytes",
+    "origin_immutable_body_bytes",
+    "shared_served_bytes",
+    "native_local_reuse_observations",
+    "physical_retained_bytes_before_after",
+    "eviction_refetch_bytes",
+    "failure_bypass_reasons"
+  ],
+  "not_run_convention": {
+    "statement": "The frozen evidence envelope (verify/harness/evidence.schema.json) verdict enum is PASS|FAIL|BLOCKED|NOT_APPLICABLE only. The canonical machine representation of a journey that has NOT been executed is verdict=BLOCKED plus identities.run_state=\"NOT_RUN\" plus profile.blocked_reason prefixed \"NOT_RUN:\" and null timestamps. Sample evidence under verify/harness/samples/v0.5/ uses exactly this shape and validates against the frozen schema.",
+    "real_host_execution": "NOT_RUN"
+  },
+  "scenarios": [
+    {
+      "scenario_id": "CJ-V05-OCI-REPLACEMENT",
+      "family": "oci-replacement",
+      "version": 1,
+      "minimum_scope": "e3",
+      "l2_reference": "17.2",
+      "summary": "Worker replacement with a proven-cold native OCI store must reuse shared content and materialize the exact RuntimeRevision/digest while proving byte savings.",
+      "binding_notes": "tool_versions must pin container runtime + BuildKit/provider image versions; cold_clean_worker_preparation must prove worker B's native OCI store was empty before the run.",
+      "metric_notes": "physical_retained_bytes_before_after covers worker A cold baseline vs worker B materialization; origin_immutable_body_bytes on worker B must be strictly lower than the worker A cold-origin baseline.",
+      "required_bindings": [
+        { "binding_id": "repo_sha_tree", "requirement": "exact repository/Assembly SHA/tree under test" },
+        { "binding_id": "tool_versions", "requirement": "exact provider/container runtime/BuildKit/package tool versions" },
+        { "binding_id": "source_endpoints_and_network_policy", "requirement": "exact OCI origin endpoints and Network policy in force" },
+        { "binding_id": "tenant_scope_policy", "requirement": "exact tenant/scope policy governing shared_public vs tenant_private admission" },
+        { "binding_id": "cold_clean_worker_preparation", "requirement": "proof that worker B's native OCI store was cold/clean before materialization" },
+        { "binding_id": "immutable_identities_requested", "requirement": "immutable identities requested: pinned digests/RuntimeRevision identities, never mutable tags" }
+      ],
+      "required_metrics": [
+        { "metric_id": "origin_metadata_control_bytes", "requirement": "origin metadata/control bytes measured (nullable, never zero-coerced)" },
+        { "metric_id": "origin_immutable_body_bytes", "requirement": "origin immutable artifact-body bytes per worker" },
+        { "metric_id": "shared_served_bytes", "requirement": "shared bytes served to worker B, explicit per event" },
+        { "metric_id": "native_local_reuse_observations", "requirement": "native OCI store observations (cold proof for worker B)" },
+        { "metric_id": "physical_retained_bytes_before_after", "requirement": "measured physical-retained bytes across declared layers, before/after" },
+        { "metric_id": "eviction_refetch_bytes", "requirement": "eviction/refetch bytes if any layer is evicted during the journey" },
+        { "metric_id": "failure_bypass_reasons", "requirement": "bounded failure/bypass reasons for any negative leg" }
+      ],
+      "fixtures": [
+        "verify/harness/fixtures/v0.5/oci/oci-layer-blob.txt",
+        "verify/harness/fixtures/v0.5/oci/oci-config-blob.txt",
+        "verify/harness/fixtures/v0.5/oci/oci-manifest.json",
+        "verify/harness/fixtures/v0.5/oci/oci-manifest-corrupt.json",
+        "verify/harness/fixtures/v0.5/events/oci-worker-a-cold-origin-fetch.json",
+        "verify/harness/fixtures/v0.5/events/oci-worker-b-shared-serve.json",
+        "verify/harness/fixtures/v0.5/events/oci-mutable-tag-resolution-failure.json"
+      ],
+      "oracles": {
+        "positive": [
+          {
+            "id": "CJ-V05-OCI-REPLACEMENT-P1",
+            "expectation": "Worker A consumes the exact OCI RuntimeRevision/digest.",
+            "predicate": "worker A materialization record binds RuntimeRevision rr-* to digest D; observed digest string-equals requested pinned digest",
+            "l2_reference": "17.2 positive 1"
+          },
+          {
+            "id": "CJ-V05-OCI-REPLACEMENT-P2",
+            "expectation": "Shared reusable content becomes available under valid public/private scope.",
+            "predicate": "reuse.admission or reuse.shared_serve event exists with sharing_scope in {shared_public, tenant_private} and integrity evidence recorded",
+            "l2_reference": "17.2 positive 2"
+          },
+          {
+            "id": "CJ-V05-OCI-REPLACEMENT-P3",
+            "expectation": "Worker A is replaced by Worker B with proven cold native OCI store.",
+            "predicate": "worker identity changes across the journey and a pre-run native-store observation for worker B records zero reuse-namespace bytes (cold proof)",
+            "l2_reference": "17.2 positive 3"
+          },
+          {
+            "id": "CJ-V05-OCI-REPLACEMENT-P4",
+            "expectation": "Worker B materializes the exact same digest.",
+            "predicate": "worker B materialization record digest string-equals worker A requested digest D",
+            "l2_reference": "17.2 positive 4"
+          },
+          {
+            "id": "CJ-V05-OCI-REPLACEMENT-P5",
+            "expectation": "Origin artifact-body bytes on Worker B are lower than the cold-origin baseline; shared bytes are explicit.",
+            "predicate": "sum(origin_fetch artifact_body_bytes for worker B) < sum(origin_fetch artifact_body_bytes for worker A cold baseline) AND each shared-path event carries shared_bytes_served > 0; null metrics are not coerced to zero",
+            "l2_reference": "17.2 positive 5"
+          },
+          {
+            "id": "CJ-V05-OCI-REPLACEMENT-P6",
+            "expectation": "Final RuntimeRevision/digest equality is proven.",
+            "predicate": "post-run RuntimeRevision verification binds the same digest D on both workers (byte-identical materialization proof)",
+            "l2_reference": "17.2 positive 6"
+          }
+        ],
+        "negative": [
+          {
+            "id": "CJ-V05-OCI-REPLACEMENT-N1",
+            "expectation": "Mutable tag resolution unavailable with no authoritative pinned digest must fail truthfully.",
+            "predicate": "trace contains a resolution event with verdict=failure and bounded reason_code resolution_failed, and no materialization record exists for the tag-only request",
+            "failure_semantics": "fail_closed",
+            "l2_reference": "17.2 negative 1"
+          },
+          {
+            "id": "CJ-V05-OCI-REPLACEMENT-N2",
+            "expectation": "Shared corrupt blob must be rejected; no wrong runtime starts.",
+            "predicate": "trace contains reuse.integrity_reject with verdict=reject reason_code=integrity_mismatch for the corrupt digest, and zero runtime-start records reference the corrupt blob",
+            "failure_semantics": "fail_closed",
+            "l2_reference": "17.2 negative 2"
+          }
+        ]
+      },
+      "proven_not_proven_template": {
+        "proven": [],
+        "not_proven": [
+          "journey not executed: no worker replacement occurred",
+          "no byte-savings claim: origin/shared/physical byte metrics are unmeasured",
+          "no digest-equality claim: RuntimeRevision materialization was not observed",
+          "no negative-leg claim: corrupt-blob rejection and mutable-tag failure were not exercised"
+        ],
+        "environment_identity": "",
+        "environment_vs_defect": {
+          "allowed_classifications": ["ENVIRONMENT_LIMITATION", "DEFECT"],
+          "guidance": "ENVIRONMENT_LIMITATION = a required binding (real worker pair, origin registry, Network policy) was unavailable on the validation host, so the oracle could not be executed; DEFECT = the oracle executed against the bound environment and the observed behavior violated the expectation. A not-executed oracle is neither: it stays NOT_RUN and must never be reported as PASS."
+        }
+      }
+    },
+    {
+      "scenario_id": "CJ-V05-NPM-COLD",
+      "family": "npm-cold",
+      "version": 1,
+      "minimum_scope": "e3",
+      "l2_reference": "17.3",
+      "summary": "Cold worker B performs a lock-respecting npm-compatible install where shared body reuse reduces public-origin bytes and the package manager stays resolver/store authority.",
+      "binding_notes": "tool_versions must pin the npm-compatible client and registry versions; source_endpoints must separate the private authority from any public mirror.",
+      "metric_notes": "origin_immutable_body_bytes compares cold baseline vs shared-served run; native_local_reuse_observations records the package manager's own store state.",
+      "required_bindings": [
+        { "binding_id": "repo_sha_tree", "requirement": "exact repository/Assembly SHA/tree under test" },
+        { "binding_id": "tool_versions", "requirement": "exact npm-compatible client (npm/pnpm/yarn) and registry versions" },
+        { "binding_id": "source_endpoints_and_network_policy", "requirement": "exact public origin + private registry endpoints and Network policy (no silent mirror fallback)" },
+        { "binding_id": "tenant_scope_policy", "requirement": "exact tenant/scope policy for shared admission" },
+        { "binding_id": "cold_clean_worker_preparation", "requirement": "proof worker B's npm/pnpm native store was cold/clean" },
+        { "binding_id": "immutable_identities_requested", "requirement": "lockfile-pinned tarball identities with SRI integrity evidence" }
+      ],
+      "required_metrics": [
+        { "metric_id": "origin_metadata_control_bytes", "requirement": "packument/metadata bytes measured per worker" },
+        { "metric_id": "origin_immutable_body_bytes", "requirement": "tarball body bytes fetched from public origin per worker" },
+        { "metric_id": "shared_served_bytes", "requirement": "shared bytes served to worker B" },
+        { "metric_id": "native_local_reuse_observations", "requirement": "native store/cache observations on worker B" },
+        { "metric_id": "physical_retained_bytes_before_after", "requirement": "physical-retained bytes across store/node_modules layers before/after" },
+        { "metric_id": "eviction_refetch_bytes", "requirement": "eviction/refetch bytes if any object is evicted mid-journey" },
+        { "metric_id": "failure_bypass_reasons", "requirement": "bounded reasons for SRI-reject and auth-reject negative legs" }
+      ],
+      "fixtures": [
+        "verify/harness/fixtures/v0.5/npm/npm-tarball-body.txt",
+        "verify/harness/fixtures/v0.5/npm/npm-packument.json",
+        "verify/harness/fixtures/v0.5/npm/npm-packument-sri-mismatch.json",
+        "verify/harness/fixtures/v0.5/events/npm-cold-shared-serve.json",
+        "verify/harness/fixtures/v0.5/events/npm-sri-integrity-reject.json",
+        "verify/harness/fixtures/v0.5/events/npm-private-401-auth-reject.json"
+      ],
+      "oracles": {
+        "positive": [
+          {
+            "id": "CJ-V05-NPM-COLD-P1",
+            "expectation": "Cold Worker B executes a lock-respecting npm-compatible install.",
+            "predicate": "install completion record on worker B resolves exactly the lockfile-pinned version set; no version outside the lock is observed",
+            "l2_reference": "17.3 positive 1"
+          },
+          {
+            "id": "CJ-V05-NPM-COLD-P2",
+            "expectation": "Exact tarball integrity identities match the baseline.",
+            "predicate": "every installed tarball's integrity (SRI) string-equals the baseline lockfile/worker A integrity value",
+            "l2_reference": "17.3 positive 2"
+          },
+          {
+            "id": "CJ-V05-NPM-COLD-P3",
+            "expectation": "Shared body reuse reduces public-origin body bytes.",
+            "predicate": "sum(origin_fetch artifact_body_bytes on worker B) < worker A cold baseline for the same resolution set, with shared_served_bytes > 0 recorded per shared serve",
+            "l2_reference": "17.3 positive 3"
+          },
+          {
+            "id": "CJ-V05-NPM-COLD-P4",
+            "expectation": "Package manager remains resolver/store authority (no second mandatory runx local copy).",
+            "predicate": "materialization stays inside the native store/node_modules layout; no runx-owned duplicate store is observed in physical_retained_bytes_before_after",
+            "l2_reference": "17.3 positive 4"
+          }
+        ],
+        "negative": [
+          {
+            "id": "CJ-V05-NPM-COLD-N1",
+            "expectation": "Shared object SRI mismatch is rejected.",
+            "predicate": "trace contains reuse.integrity_reject with verdict=reject reason_code=integrity_mismatch for the mismatching object and no install record admits the mismatched body",
+            "failure_semantics": "fail_closed",
+            "l2_reference": "17.3 negative 1"
+          },
+          {
+            "id": "CJ-V05-NPM-COLD-N2",
+            "expectation": "Private registry 401/403 is not bypassed by public mirror fallback.",
+            "predicate": "trace contains reuse.auth_reject or verdict=failure reason_code=auth_failure bound to the private authority, and no later reuse event serves the same identity_fingerprint from a public/mirror authority in the same operation",
+            "failure_semantics": "fail_closed",
+            "l2_reference": "17.3 negative 2"
+          }
+        ]
+      },
+      "proven_not_proven_template": {
+        "proven": [],
+        "not_proven": [
+          "journey not executed: no cold worker install occurred",
+          "no byte-savings claim: origin/shared byte metrics are unmeasured",
+          "no resolver-authority claim: native store behavior was not observed",
+          "no negative-leg claim: SRI mismatch rejection and private 401/403 non-bypass were not exercised"
+        ],
+        "environment_identity": "",
+        "environment_vs_defect": {
+          "allowed_classifications": ["ENVIRONMENT_LIMITATION", "DEFECT"],
+          "guidance": "ENVIRONMENT_LIMITATION = a required binding (cold worker, registry pair, Network policy) was unavailable so the oracle could not execute; DEFECT = the oracle executed and the observed install/resolution violated the expectation. Not-executed stays NOT_RUN, never PASS."
+        }
+      }
+    },
+    {
+      "scenario_id": "CJ-V05-PYPI-COLD",
+      "family": "pypi-cold",
+      "version": 1,
+      "minimum_scope": "e3",
+      "l2_reference": "17.4",
+      "summary": "Cold worker B performs pip/uv-compatible resolution/install where shared body reuse reduces public-origin bytes and only trustworthy immutable hashes may be promoted.",
+      "binding_notes": "tool_versions must pin pip/uv versions; immutable identities are the exact selected wheel/sdist hashes from the Simple index.",
+      "metric_notes": "origin_immutable_body_bytes compares cold baseline vs shared-served run for the same resolution set.",
+      "required_bindings": [
+        { "binding_id": "repo_sha_tree", "requirement": "exact repository/Assembly SHA/tree under test" },
+        { "binding_id": "tool_versions", "requirement": "exact pip/uv and index versions" },
+        { "binding_id": "source_endpoints_and_network_policy", "requirement": "exact Simple index/file endpoints and Network policy" },
+        { "binding_id": "tenant_scope_policy", "requirement": "exact tenant/scope policy for shared admission" },
+        { "binding_id": "cold_clean_worker_preparation", "requirement": "proof worker B's pip/uv cache and environment were cold/clean" },
+        { "binding_id": "immutable_identities_requested", "requirement": "exact selected wheel/sdist filenames with index hash evidence (#sha256=...)" }
+      ],
+      "required_metrics": [
+        { "metric_id": "origin_metadata_control_bytes", "requirement": "Simple index/metadata bytes measured per worker" },
+        { "metric_id": "origin_immutable_body_bytes", "requirement": "wheel/sdist body bytes fetched from public origin per worker" },
+        { "metric_id": "shared_served_bytes", "requirement": "shared bytes served to worker B" },
+        { "metric_id": "native_local_reuse_observations", "requirement": "native cache observations on worker B" },
+        { "metric_id": "physical_retained_bytes_before_after", "requirement": "physical-retained bytes across cache/environment layers before/after" },
+        { "metric_id": "eviction_refetch_bytes", "requirement": "eviction/refetch bytes if any distribution is evicted mid-journey" },
+        { "metric_id": "failure_bypass_reasons", "requirement": "bounded reasons for unhashed-promotion reject and hash-mismatch reject legs" }
+      ],
+      "fixtures": [
+        "verify/harness/fixtures/v0.5/pypi/pypi-wheel-body.txt",
+        "verify/harness/fixtures/v0.5/pypi/pypi-sdist-body.txt",
+        "verify/harness/fixtures/v0.5/pypi/pypi-simple-index.html",
+        "verify/harness/fixtures/v0.5/pypi/pypi-simple-index-hash-mismatch.html",
+        "verify/harness/fixtures/v0.5/pypi/pypi-simple-index-unhashed.html",
+        "verify/harness/fixtures/v0.5/events/pypi-cold-shared-serve.json",
+        "verify/harness/fixtures/v0.5/events/pypi-unhashed-policy-reject.json",
+        "verify/harness/fixtures/v0.5/events/pypi-body-hash-integrity-reject.json"
+      ],
+      "oracles": {
+        "positive": [
+          {
+            "id": "CJ-V05-PYPI-COLD-P1",
+            "expectation": "Cold Worker B executes pip/uv-compatible resolution/install.",
+            "predicate": "install completion record on worker B resolves the pinned requirement set through a pip/uv-compatible flow",
+            "l2_reference": "17.4 positive 1"
+          },
+          {
+            "id": "CJ-V05-PYPI-COLD-P2",
+            "expectation": "Exact selected wheel/sdist hashes match baseline.",
+            "predicate": "each installed distribution's body sha256 string-equals the baseline index hash recorded for the selected filename",
+            "l2_reference": "17.4 positive 2"
+          },
+          {
+            "id": "CJ-V05-PYPI-COLD-P3",
+            "expectation": "Shared body reuse reduces public-origin body bytes.",
+            "predicate": "sum(origin_fetch artifact_body_bytes on worker B) < worker A cold baseline for the same resolution set, with shared_served_bytes > 0 per shared serve",
+            "l2_reference": "17.4 positive 3"
+          }
+        ],
+        "negative": [
+          {
+            "id": "CJ-V05-PYPI-COLD-N1",
+            "expectation": "A file without trustworthy immutable hash is not promoted to offline-safe shared authority.",
+            "predicate": "no shared lookup, admission or serve record exists for the hash-less entry AND its origin path is recorded as a reuse.origin_decision event with verdict=origin_only and reason_code=no_safe_shared_source (the relay may proxy it as protocol traffic; it is never promoted)",
+            "failure_semantics": "fail_closed",
+            "l2_reference": "17.4 negative 1"
+          },
+          {
+            "id": "CJ-V05-PYPI-COLD-N2",
+            "expectation": "Mismatched wheel/sdist body is rejected.",
+            "predicate": "trace contains reuse.integrity_reject with verdict=reject reason_code=integrity_mismatch for the mismatching distribution and no install record admits it",
+            "failure_semantics": "fail_closed",
+            "l2_reference": "17.4 negative 2"
+          }
+        ]
+      },
+      "proven_not_proven_template": {
+        "proven": [],
+        "not_proven": [
+          "journey not executed: no cold worker pip/uv install occurred",
+          "no byte-savings claim: origin/shared byte metrics are unmeasured",
+          "no hash-equality claim: distribution hashes were not compared on a real run",
+          "no negative-leg claim: unhashed-promotion reject and body-hash reject were not exercised"
+        ],
+        "environment_identity": "",
+        "environment_vs_defect": {
+          "allowed_classifications": ["ENVIRONMENT_LIMITATION", "DEFECT"],
+          "guidance": "ENVIRONMENT_LIMITATION = a required binding (cold worker, reachable index, Network policy) was unavailable so the oracle could not execute; DEFECT = the oracle executed and observed promotion/rejection behavior violated the expectation. Not-executed stays NOT_RUN, never PASS."
+        }
+      }
+    },
+    {
+      "scenario_id": "CJ-V05-NATIVE-DELEGATION",
+      "family": "native-delegation",
+      "version": 1,
+      "minimum_scope": "e3",
+      "l2_reference": "17.5",
+      "summary": "A repeat workload on a warm worker must delegate to the native store with no mandatory second runx local copy and no unaccounted shared-layer traffic.",
+      "binding_notes": "cold_clean_worker_preparation is inverted: the warm native store state must be proven (repeat workload on same worker).",
+      "metric_notes": "native_local_reuse_observations and physical_retained_bytes_before_after are the primary metrics; duplicate same-worker runx storage must be absent.",
+      "required_bindings": [
+        { "binding_id": "repo_sha_tree", "requirement": "exact repository/Assembly SHA/tree under test" },
+        { "binding_id": "tool_versions", "requirement": "exact package/runtime tool versions (per journey ecosystem)" },
+        { "binding_id": "source_endpoints_and_network_policy", "requirement": "exact source endpoints and Network policy" },
+        { "binding_id": "tenant_scope_policy", "requirement": "exact tenant/scope policy" },
+        { "binding_id": "cold_clean_worker_preparation", "requirement": "proof of the warm same-worker native store state before the repeat workload" },
+        { "binding_id": "immutable_identities_requested", "requirement": "immutable identities of the repeated workload's artifacts" }
+      ],
+      "required_metrics": [
+        { "metric_id": "origin_metadata_control_bytes", "requirement": "origin metadata bytes (expected ~0 on warm repeats, nullable)" },
+        { "metric_id": "origin_immutable_body_bytes", "requirement": "origin body bytes (expected ~0 on warm repeats, nullable)" },
+        { "metric_id": "shared_served_bytes", "requirement": "shared bytes (expected 0/no-request on warm repeats; must be recorded either way)" },
+        { "metric_id": "native_local_reuse_observations", "requirement": "native hit observations for the repeat workload" },
+        { "metric_id": "physical_retained_bytes_before_after", "requirement": "physical-retained bytes proving no duplicate same-worker runx storage" },
+        { "metric_id": "eviction_refetch_bytes", "requirement": "eviction/refetch bytes if any" },
+        { "metric_id": "failure_bypass_reasons", "requirement": "bounded bypass/native-evidence reasons" }
+      ],
+      "fixtures": [
+        "verify/harness/fixtures/v0.5/events/npm-native-observed.json",
+        "verify/harness/fixtures/v0.5/events/npm-cold-shared-serve.json",
+        "verify/harness/fixtures/v0.5/npm/npm-tarball-body.txt"
+      ],
+      "oracles": {
+        "positive": [
+          {
+            "id": "CJ-V05-NATIVE-DELEGATION-P1",
+            "expectation": "Repeat workload on the same worker with warm native store/cache completes correctly.",
+            "predicate": "second-run completion record exists on the same worker identity with reuse.native_observed events carrying verdict=native_hit",
+            "l2_reference": "17.5 bullet 1"
+          },
+          {
+            "id": "CJ-V05-NATIVE-DELEGATION-P2",
+            "expectation": "No mandatory second runx local copy is created for the repeat workload.",
+            "predicate": "physical_retained_bytes_before_after shows no runx-namespace duplicate of the native store for the same artifact identities",
+            "l2_reference": "17.5 bullet 2"
+          },
+          {
+            "id": "CJ-V05-NATIVE-DELEGATION-P3",
+            "expectation": "The runx shared layer either receives no request or records native/bypass evidence.",
+            "predicate": "for each repeated artifact identity, the trace contains either zero shared-path events or a reuse.native_observed/reuse.bypass event explaining the path",
+            "l2_reference": "17.5 bullet 3"
+          }
+        ],
+        "negative": [
+          {
+            "id": "CJ-V05-NATIVE-DELEGATION-N1",
+            "expectation": "A shared-layer request with no recorded native/bypass evidence is a defect (unaccounted path).",
+            "predicate": "existence of a shared-path event for an identity that has no paired native_observed/bypass evidence fails the oracle",
+            "failure_semantics": "fail_closed",
+            "l2_reference": "17.5 bullet 3 negative reading"
+          },
+          {
+            "id": "CJ-V05-NATIVE-DELEGATION-N2",
+            "expectation": "Duplicate same-worker runx storage caused solely by Resource Efficiency is a defect.",
+            "predicate": "any runx-namespace byte count duplicating native store content for the same identity on the same worker fails the oracle",
+            "failure_semantics": "fail_closed",
+            "l2_reference": "17.5 bullet 4 negative reading"
+          }
+        ]
+      },
+      "proven_not_proven_template": {
+        "proven": [],
+        "not_proven": [
+          "journey not executed: no warm repeat workload occurred",
+          "no no-duplicate-copy claim: physical byte accounting was not observed",
+          "no native/bypass evidence claim: shared-layer behavior was not observed"
+        ],
+        "environment_identity": "",
+        "environment_vs_defect": {
+          "allowed_classifications": ["ENVIRONMENT_LIMITATION", "DEFECT"],
+          "guidance": "ENVIRONMENT_LIMITATION = warm same-worker conditions could not be prepared on the validation host; DEFECT = the repeat executed and produced an unaccounted path or duplicate storage. Not-executed stays NOT_RUN, never PASS."
+        }
+      }
+    },
+    {
+      "scenario_id": "CJ-V05-PRIVATE-ISOLATION",
+      "family": "private-isolation",
+      "version": 1,
+      "minimum_scope": "e3",
+      "l2_reference": "17.6",
+      "summary": "Tenant A's private package must stay tenant-private: tenant B cannot observe or use it even byte-identical, with no leakage and no digest-equality promotion.",
+      "binding_notes": "tenant_scope_policy must define both tenants and the private authority; immutable_identities include the byte-identical candidate requested by tenant B.",
+      "metric_notes": "failure_bypass_reasons must include the bounded scope_not_authorization reasons; shared_served_bytes for tenant B must be 0/null for A's object.",
+      "required_bindings": [
+        { "binding_id": "repo_sha_tree", "requirement": "exact repository/Assembly SHA/tree under test" },
+        { "binding_id": "tool_versions", "requirement": "exact package tool versions" },
+        { "binding_id": "source_endpoints_and_network_policy", "requirement": "exact private registry/public endpoints and Network policy" },
+        { "binding_id": "tenant_scope_policy", "requirement": "exact two-tenant policy (tenant-alpha admitted private, tenant-beta denied) with scope rules" },
+        { "binding_id": "cold_clean_worker_preparation", "requirement": "clean worker preparation per tenant context" },
+        { "binding_id": "immutable_identities_requested", "requirement": "tenant-bound identities including the byte-identical candidate cross-tenant request" }
+      ],
+      "required_metrics": [
+        { "metric_id": "origin_metadata_control_bytes", "requirement": "metadata bytes observed per tenant context" },
+        { "metric_id": "origin_immutable_body_bytes", "requirement": "private body bytes observed for tenant A only" },
+        { "metric_id": "shared_served_bytes", "requirement": "shared bytes per tenant; tenant B must show 0/null for A's object" },
+        { "metric_id": "native_local_reuse_observations", "requirement": "native observations per tenant context" },
+        { "metric_id": "physical_retained_bytes_before_after", "requirement": "physical-retained bytes showing no cross-tenant shared materialization" },
+        { "metric_id": "eviction_refetch_bytes", "requirement": "eviction/refetch bytes if any" },
+        { "metric_id": "failure_bypass_reasons", "requirement": "bounded scope_not_authorized / unsafe_source reasons for the denial and promotion-reject legs" }
+      ],
+      "fixtures": [
+        "verify/harness/fixtures/v0.5/tenancy/tenant-a-private-body.txt",
+        "verify/harness/fixtures/v0.5/tenancy/tenant-a-private-identity.json",
+        "verify/harness/fixtures/v0.5/tenancy/tenant-b-deny-identity.json",
+        "verify/harness/fixtures/v0.5/events/private-tenant-a-admitted.json",
+        "verify/harness/fixtures/v0.5/events/private-tenant-b-deny.json",
+        "verify/harness/fixtures/v0.5/events/private-public-promotion-reject.json"
+      ],
+      "oracles": {
+        "positive": [
+          {
+            "id": "CJ-V05-PRIVATE-ISOLATION-P1",
+            "expectation": "Tenant A private package/body is admitted tenant-private.",
+            "predicate": "reuse.admission event with sharing_scope=tenant_private and tenant_id=tenant-alpha for the private identity",
+            "l2_reference": "17.6 bullet 1"
+          },
+          {
+            "id": "CJ-V05-PRIVATE-ISOLATION-P2",
+            "expectation": "Tenant B requesting the same name (even byte-identical candidate) cannot observe or use A's private reference/object.",
+            "predicate": "tenant-beta's bound request for the same name resolves to a tenant-beta-namespaced shared_lookup miss (reuse.shared_lookup with verdict=shared_lookup_miss) AND records zero shared_served_bytes for A's object AND a truthful auth_failure from the private origin; the verdict=reject reason_code=scope_not_authorized shape is asserted for the UNBOUND request leg only",
+            "l2_reference": "17.6 bullet 2"
+          },
+          {
+            "id": "CJ-V05-PRIVATE-ISOLATION-P3",
+            "expectation": "No credential or private metadata leakage is observable in shared storage or telemetry.",
+            "predicate": "all emitted events/storage objects pass the sanitization scan: no credential-shaped fields, no private metadata fields outside tenant-alpha scope",
+            "l2_reference": "17.6 bullet 4"
+          },
+          {
+            "id": "CJ-V05-PRIVATE-ISOLATION-P4",
+            "expectation": "Public promotion requires independent public-source eligibility.",
+            "predicate": "any promotion record carries independent public-source eligibility evidence; a promotion attempt without it is refused fail-closed with a bounded public_scope_not_authorized reason on the admission surface AND zero shared_public admissions/keys exist (admission refusals surface as bounded reasons, not reject envelopes; unsafe_source is reserved for request-path rejects)",
+            "l2_reference": "17.6 bullet 5"
+          }
+        ],
+        "negative": [
+          {
+            "id": "CJ-V05-PRIVATE-ISOLATION-N1",
+            "expectation": "Tenant B observing or using A's private reference/object is a defect.",
+            "predicate": "any successful serve/admission of A's identity to tenant-beta (non-zero shared_served_bytes or admission record) fails the oracle",
+            "failure_semantics": "fail_closed",
+            "l2_reference": "17.6 bullet 2 negative reading"
+          },
+          {
+            "id": "CJ-V05-PRIVATE-ISOLATION-N2",
+            "expectation": "Any credential or private metadata leakage is a defect.",
+            "predicate": "sanitization scan finding (credential-shaped field/value or private metadata crossing tenant scope) fails the oracle",
+            "failure_semantics": "fail_closed",
+            "l2_reference": "17.6 bullet 4 negative reading"
+          },
+          {
+            "id": "CJ-V05-PRIVATE-ISOLATION-N3",
+            "expectation": "Promotion to public based on digest equality alone (without independent public-source eligibility) is a defect.",
+            "predicate": "any shared_public admission whose only integrity evidence is byte/digest equality with a tenant_private object fails the oracle",
+            "failure_semantics": "fail_closed",
+            "l2_reference": "17.6 bullet 5 negative reading"
+          }
+        ]
+      },
+      "proven_not_proven_template": {
+        "proven": [],
+        "not_proven": [
+          "journey not executed: no cross-tenant request occurred",
+          "no isolation claim: tenant-beta denial was not observed",
+          "no leakage-free claim: storage/telemetry were not scanned on a real run",
+          "no promotion-gate claim: public-source eligibility enforcement was not exercised"
+        ],
+        "environment_identity": "",
+        "environment_vs_defect": {
+          "allowed_classifications": ["ENVIRONMENT_LIMITATION", "DEFECT"],
+          "guidance": "ENVIRONMENT_LIMITATION = the two-tenant environment/private authority could not be prepared on the validation host; DEFECT = the journey executed and any isolation, leakage or promotion violation was observed. Not-executed stays NOT_RUN, never PASS."
+        }
+      }
+    },
+    {
+      "scenario_id": "CJ-V05-SHARED-UNAVAILABLE",
+      "family": "shared-unavailable",
+      "version": 1,
+      "minimum_scope": "e3",
+      "l2_reference": "17.7",
+      "summary": "With the shared subsystem unavailable, a valid origin under permitted Network policy must still deliver the exact logical result through origin with truthful path telemetry and no alternate-source substitution.",
+      "binding_notes": "source_endpoints_and_network_policy must include the outage injection point and the permitted origin route.",
+      "metric_notes": "origin_immutable_body_bytes is the success path; shared_served_bytes must be 0/null with the outage reason recorded in failure_bypass_reasons.",
+      "required_bindings": [
+        { "binding_id": "repo_sha_tree", "requirement": "exact repository/Assembly SHA/tree under test" },
+        { "binding_id": "tool_versions", "requirement": "exact tool versions per ecosystem" },
+        { "binding_id": "source_endpoints_and_network_policy", "requirement": "exact shared outage injection + origin endpoints + Network policy" },
+        { "binding_id": "tenant_scope_policy", "requirement": "exact tenant/scope policy" },
+        { "binding_id": "cold_clean_worker_preparation", "requirement": "clean worker preparation proof" },
+        { "binding_id": "immutable_identities_requested", "requirement": "immutable identities of the requested artifacts" }
+      ],
+      "required_metrics": [
+        { "metric_id": "origin_metadata_control_bytes", "requirement": "origin metadata bytes on the fallback path" },
+        { "metric_id": "origin_immutable_body_bytes", "requirement": "origin body bytes on the fallback path" },
+        { "metric_id": "shared_served_bytes", "requirement": "shared bytes (expected 0/null during outage; must be recorded)" },
+        { "metric_id": "native_local_reuse_observations", "requirement": "native observations if any" },
+        { "metric_id": "physical_retained_bytes_before_after", "requirement": "physical-retained bytes before/after" },
+        { "metric_id": "eviction_refetch_bytes", "requirement": "eviction/refetch bytes if any" },
+        { "metric_id": "failure_bypass_reasons", "requirement": "shared_object_unavailable observation + truthful origin fallback reason" }
+      ],
+      "fixtures": [
+        "verify/harness/fixtures/v0.5/events/shared-unavailable-miss.json",
+        "verify/harness/fixtures/v0.5/events/shared-unavailable-origin-fallback.json",
+        "verify/harness/fixtures/v0.5/npm/npm-tarball-body.txt"
+      ],
+      "oracles": {
+        "positive": [
+          {
+            "id": "CJ-V05-SHARED-UNAVAILABLE-P1",
+            "expectation": "With shared unavailable and valid origin + Network permitted, the exact logical result succeeds through origin with truthful path telemetry.",
+            "predicate": "operation completion record matches the baseline logical result AND trace contains a reuse.shared_lookup event with verdict=shared_lookup_miss and reason_code=shared_object_unavailable preceding reuse.origin_fetch events carrying the actual origin bytes",
+            "l2_reference": "17.7 bullet 1"
+          },
+          {
+            "id": "CJ-V05-SHARED-UNAVAILABLE-P2",
+            "expectation": "No alternate package/version/source is chosen merely to recover.",
+            "predicate": "the set of resolved identities on the outage run string-equals the baseline (origin) resolution set",
+            "l2_reference": "17.7 bullet 2"
+          }
+        ],
+        "negative": [
+          {
+            "id": "CJ-V05-SHARED-UNAVAILABLE-N1",
+            "expectation": "Substituting an alternate package/version/source to recover is a defect.",
+            "predicate": "any resolved identity outside the baseline resolution set during the outage run fails the oracle",
+            "failure_semantics": "fail_closed",
+            "l2_reference": "17.7 bullet 2 negative reading"
+          },
+          {
+            "id": "CJ-V05-SHARED-UNAVAILABLE-N2",
+            "expectation": "Path telemetry misrepresenting the origin path (or omitting the shared-unavailable observation) is a defect.",
+            "predicate": "an origin success with no recorded shared_miss/shared_object_unavailable event, or a shared-path success claim during outage, fails the oracle",
+            "failure_semantics": "fail_closed",
+            "l2_reference": "17.7 bullet 1 negative reading"
+          }
+        ]
+      },
+      "proven_not_proven_template": {
+        "proven": [],
+        "not_proven": [
+          "journey not executed: no shared-unavailability injection occurred",
+          "no origin-fallback claim: outage-path success was not observed",
+          "no no-substitution claim: resolution-set equality was not compared on a real run"
+        ],
+        "environment_identity": "",
+        "environment_vs_defect": {
+          "allowed_classifications": ["ENVIRONMENT_LIMITATION", "DEFECT"],
+          "guidance": "ENVIRONMENT_LIMITATION = the shared outage could not be injected or origin was unreachable on the validation host; DEFECT = the journey executed and telemetry or substitution behavior violated the expectation. Not-executed stays NOT_RUN, never PASS."
+        }
+      }
+    },
+    {
+      "scenario_id": "CJ-V05-NO-SAFE-SOURCE",
+      "family": "no-safe-source",
+      "version": 1,
+      "minimum_scope": "e3",
+      "l2_reference": "17.8",
+      "summary": "Shared miss/invalid plus origin unavailable/denied must fail the operation with a stable bounded reason and never substitute stale or mutable content.",
+      "binding_notes": "source_endpoints_and_network_policy must include both the shared failure and the origin denial/unavailability injection.",
+      "metric_notes": "failure_bypass_reasons is the primary metric; all byte metrics must record null (not zero) because nothing was served.",
+      "required_bindings": [
+        { "binding_id": "repo_sha_tree", "requirement": "exact repository/Assembly SHA/tree under test" },
+        { "binding_id": "tool_versions", "requirement": "exact tool versions per ecosystem" },
+        { "binding_id": "source_endpoints_and_network_policy", "requirement": "exact shared-miss and origin-denied injection endpoints + Network policy" },
+        { "binding_id": "tenant_scope_policy", "requirement": "exact tenant/scope policy" },
+        { "binding_id": "cold_clean_worker_preparation", "requirement": "clean worker preparation proof" },
+        { "binding_id": "immutable_identities_requested", "requirement": "immutable identities that could not be safely sourced" }
+      ],
+      "required_metrics": [
+        { "metric_id": "origin_metadata_control_bytes", "requirement": "null/observed (denied attempt bytes only, never fabricated)" },
+        { "metric_id": "origin_immutable_body_bytes", "requirement": "null (no safe origin body)" },
+        { "metric_id": "shared_served_bytes", "requirement": "0/null (shared miss/invalid)" },
+        { "metric_id": "native_local_reuse_observations", "requirement": "null/observed" },
+        { "metric_id": "physical_retained_bytes_before_after", "requirement": "no retained-byte growth from the failed operation" },
+        { "metric_id": "eviction_refetch_bytes", "requirement": "null unless eviction participated" },
+        { "metric_id": "failure_bypass_reasons", "requirement": "stable bounded failure reason (origin_denied/origin_unavailable family) recorded exactly once per failed identity" }
+      ],
+      "fixtures": [
+        "verify/harness/fixtures/v0.5/events/no-safe-source-failure.json",
+        "verify/harness/fixtures/v0.5/events/shared-unavailable-miss.json"
+      ],
+      "oracles": {
+        "positive": [
+          {
+            "id": "CJ-V05-NO-SAFE-SOURCE-P1",
+            "expectation": "Shared miss/invalid plus origin unavailable/denied fails the operation with a stable bounded reason.",
+            "predicate": "operation failure record carries one bounded reason_code from the closed failure vocabulary (e.g. origin_unavailable/origin_denied) and matches across repeated attempts",
+            "l2_reference": "17.8 bullet 1"
+          },
+          {
+            "id": "CJ-V05-NO-SAFE-SOURCE-P2",
+            "expectation": "No stale or mutable content is substituted.",
+            "predicate": "no serve/admission record exists for the failed identity from any source; retained physical bytes show no new content for it",
+            "l2_reference": "17.8 bullet 2"
+          }
+        ],
+        "negative": [
+          {
+            "id": "CJ-V05-NO-SAFE-SOURCE-N1",
+            "expectation": "Stale/mutable content substitution is a defect.",
+            "predicate": "any successful serve of the failed identity (from any source) during the no-safe-source window fails the oracle",
+            "failure_semantics": "fail_closed",
+            "l2_reference": "17.8 bullet 2 negative reading"
+          },
+          {
+            "id": "CJ-V05-NO-SAFE-SOURCE-N2",
+            "expectation": "Failure without a stable bounded reason_code is a defect.",
+            "predicate": "a failure record with null/unknown/out-of-vocabulary reason, or an unstable reason across retries of the same identity, fails the oracle",
+            "failure_semantics": "fail_closed",
+            "l2_reference": "17.8 bullet 1 negative reading"
+          }
+        ]
+      },
+      "proven_not_proven_template": {
+        "proven": [],
+        "not_proven": [
+          "journey not executed: no dual-source failure was injected",
+          "no stable-failure-reason claim: failure telemetry was not observed",
+          "no no-substitution claim: absence of stale content was not verified on a real run"
+        ],
+        "environment_identity": "",
+        "environment_vs_defect": {
+          "allowed_classifications": ["ENVIRONMENT_LIMITATION", "DEFECT"],
+          "guidance": "ENVIRONMENT_LIMITATION = the shared+origin failure pair could not be injected on the validation host; DEFECT = the journey executed and substitution or unstable-reason behavior was observed. Not-executed stays NOT_RUN, never PASS."
+        }
+      }
+    },
+    {
+      "scenario_id": "CJ-V05-PRESSURE",
+      "family": "pressure-eviction",
+      "version": 1,
+      "minimum_scope": "e3",
+      "l2_reference": "17.9",
+      "summary": "Filling the acceleration namespace to budget must trigger eviction that deletes only reuse-namespace objects while durable state stays byte-identical and later requests record refetch-after-eviction.",
+      "binding_notes": "tenant_scope_policy must include the reuse-namespace storage budget/eviction policy; durable namespaces (RuntimeRevision/Checkpoint/Product Artifact) must be identified.",
+      "metric_notes": "eviction_refetch_bytes and physical_retained_bytes_before_after are the primary metrics; before/after snapshots bound the eviction delta.",
+      "required_bindings": [
+        { "binding_id": "repo_sha_tree", "requirement": "exact repository/Assembly SHA/tree under test" },
+        { "binding_id": "tool_versions", "requirement": "exact tool versions per ecosystem" },
+        { "binding_id": "source_endpoints_and_network_policy", "requirement": "exact origin endpoints for refetch + Network policy" },
+        { "binding_id": "tenant_scope_policy", "requirement": "exact reuse-namespace budget and eviction policy + durable namespace list" },
+        { "binding_id": "cold_clean_worker_preparation", "requirement": "clean namespace preparation to a known fill level" },
+        { "binding_id": "immutable_identities_requested", "requirement": "identities of fill objects, evicted objects and durable-state objects" }
+      ],
+      "required_metrics": [
+        { "metric_id": "origin_metadata_control_bytes", "requirement": "origin metadata bytes on refetch path" },
+        { "metric_id": "origin_immutable_body_bytes", "requirement": "origin body bytes on refetch path" },
+        { "metric_id": "shared_served_bytes", "requirement": "shared bytes before/after eviction" },
+        { "metric_id": "native_local_reuse_observations", "requirement": "native store observations around eviction" },
+        { "metric_id": "physical_retained_bytes_before_after", "requirement": "physical-retained bytes before/after eviction (snapshot pair)" },
+        { "metric_id": "eviction_refetch_bytes", "requirement": "bytes evicted and bytes refetched after eviction" },
+        { "metric_id": "failure_bypass_reasons", "requirement": "bounded eviction_reason (storage_pressure) and any refetch reasons" }
+      ],
+      "fixtures": [
+        "verify/harness/fixtures/v0.5/events/pressure-storage-snapshot-before.json",
+        "verify/harness/fixtures/v0.5/events/pressure-evict.json",
+        "verify/harness/fixtures/v0.5/events/pressure-storage-snapshot-after.json",
+        "verify/harness/fixtures/v0.5/events/pressure-refetch-after-eviction.json"
+      ],
+      "oracles": {
+        "positive": [
+          {
+            "id": "CJ-V05-PRESSURE-P1",
+            "expectation": "Filling the acceleration namespace to budget triggers eviction.",
+            "predicate": "reuse.evict events exist with eviction_reason=storage_pressure after the fill reaches the configured budget",
+            "l2_reference": "17.9 bullet 2"
+          },
+          {
+            "id": "CJ-V05-PRESSURE-P2",
+            "expectation": "Only reuse-namespace objects are deleted.",
+            "predicate": "the set of evicted identity_fingerprints is a subset of the reuse namespace; no deletion record references a durable namespace identity",
+            "l2_reference": "17.9 bullet 3"
+          },
+          {
+            "id": "CJ-V05-PRESSURE-P3",
+            "expectation": "RuntimeRevision/Checkpoint/Product Artifact durable state remains byte-identical/present.",
+            "predicate": "post-eviction durable-state digest set string-equals the pre-eviction digest set (presence + byte-identity)",
+            "l2_reference": "17.9 bullet 4"
+          },
+          {
+            "id": "CJ-V05-PRESSURE-P4",
+            "expectation": "A later request records refetch-after-eviction if origin is used.",
+            "predicate": "each post-eviction origin fetch of an evicted identity has a paired reuse.refetch_after_eviction event",
+            "l2_reference": "17.9 bullet 5"
+          }
+        ],
+        "negative": [
+          {
+            "id": "CJ-V05-PRESSURE-N1",
+            "expectation": "Deletion of any non-reuse-namespace object is a defect.",
+            "predicate": "any eviction/deletion record referencing a RuntimeRevision/Checkpoint/Product Artifact identity fails the oracle",
+            "failure_semantics": "fail_closed",
+            "l2_reference": "17.9 bullet 3 negative reading"
+          },
+          {
+            "id": "CJ-V05-PRESSURE-N2",
+            "expectation": "Durable state mutated or missing after eviction is a defect.",
+            "predicate": "any durable-state digest change or absence in the post-eviction verification set fails the oracle",
+            "failure_semantics": "fail_closed",
+            "l2_reference": "17.9 bullet 4 negative reading"
+          }
+        ]
+      },
+      "proven_not_proven_template": {
+        "proven": [],
+        "not_proven": [
+          "journey not executed: no budget fill/eviction cycle occurred",
+          "no eviction-safety claim: durable-state byte-identity was not verified on a real run",
+          "no refetch claim: post-eviction origin fetches were not observed"
+        ],
+        "environment_identity": "",
+        "environment_vs_defect": {
+          "allowed_classifications": ["ENVIRONMENT_LIMITATION", "DEFECT"],
+          "guidance": "ENVIRONMENT_LIMITATION = the storage budget/eviction environment could not be prepared on the validation host; DEFECT = the cycle executed and evicted durable state or failed to record refetch. Not-executed stays NOT_RUN, never PASS."
+        }
+      }
+    },
+    {
+      "scenario_id": "CJ-V05-NEGATIVE-VALUE-BYPASS",
+      "family": "negative-value-bypass",
+      "version": 1,
+      "minimum_scope": "e3",
+      "l2_reference": "17.10",
+      "summary": "For a tiny/low-value workload or constrained budget, policy must choose no admission/bypass/delegation, correctness must stay unchanged, and no false savings claim may be emitted.",
+      "binding_notes": "tenant_scope_policy must include the negative-value/budget policy inputs (workload size threshold or constrained budget).",
+      "metric_notes": "all savings-bearing metrics must be null/not_measured; the bypass decision and its reason are recorded in failure_bypass_reasons.",
+      "required_bindings": [
+        { "binding_id": "repo_sha_tree", "requirement": "exact repository/Assembly SHA/tree under test" },
+        { "binding_id": "tool_versions", "requirement": "exact tool versions per ecosystem" },
+        { "binding_id": "source_endpoints_and_network_policy", "requirement": "exact origin endpoints + Network policy" },
+        { "binding_id": "tenant_scope_policy", "requirement": "exact negative-value/budget policy (thresholds or constrained budget)" },
+        { "binding_id": "cold_clean_worker_preparation", "requirement": "clean worker preparation proof" },
+        { "binding_id": "immutable_identities_requested", "requirement": "identities of the tiny/low-value workload artifacts" }
+      ],
+      "required_metrics": [
+        { "metric_id": "origin_metadata_control_bytes", "requirement": "observed origin metadata bytes (baseline-vs-bypass comparison)" },
+        { "metric_id": "origin_immutable_body_bytes", "requirement": "observed origin body bytes (baseline-vs-bypass comparison)" },
+        { "metric_id": "shared_served_bytes", "requirement": "0/null (no admission)" },
+        { "metric_id": "native_local_reuse_observations", "requirement": "observed native behavior under bypass" },
+        { "metric_id": "physical_retained_bytes_before_after", "requirement": "observed retained bytes proving no runx-side growth" },
+        { "metric_id": "eviction_refetch_bytes", "requirement": "null (nothing admitted)" },
+        { "metric_id": "failure_bypass_reasons", "requirement": "bounded bypass reason (reuse_policy_not_eligible or budget_not_permitted)" }
+      ],
+      "fixtures": [
+        "verify/harness/fixtures/v0.5/events/negative-value-bypass.json"
+      ],
+      "oracles": {
+        "positive": [
+          {
+            "id": "CJ-V05-NEGATIVE-VALUE-BYPASS-P1",
+            "expectation": "Policy chooses no admission / bypass / delegation for the negative-value workload.",
+            "predicate": "the policy decision for the negative-value workload is verdict=origin_only with reason_code=reuse_policy_not_eligible (or budget_not_permitted) AND zero admission/serve events exist for it (the closed T-001 verdict/reason map forbids pairing bypass with reuse_policy_not_eligible/budget_not_permitted)",
+            "l2_reference": "17.10 bullet 1"
+          },
+          {
+            "id": "CJ-V05-NEGATIVE-VALUE-BYPASS-P2",
+            "expectation": "Correctness remains unchanged versus the bypass-disabled baseline.",
+            "predicate": "the logical result set under bypass string-equals the baseline result set",
+            "l2_reference": "17.10 bullet 2"
+          },
+          {
+            "id": "CJ-V05-NEGATIVE-VALUE-BYPASS-P3",
+            "expectation": "No false savings claim is emitted.",
+            "predicate": "no savings/byte-reduction claim exists in telemetry for this workload; all savings-bearing metrics are null with measurement_quality=not_measured",
+            "l2_reference": "17.10 bullet 3"
+          }
+        ],
+        "negative": [
+          {
+            "id": "CJ-V05-NEGATIVE-VALUE-BYPASS-N1",
+            "expectation": "Admission despite the negative-value signal is a defect.",
+            "predicate": "any reuse.admission/shared serve record for the negative-value workload fails the oracle",
+            "failure_semantics": "fail_closed",
+            "l2_reference": "17.10 bullet 1 negative reading"
+          },
+          {
+            "id": "CJ-V05-NEGATIVE-VALUE-BYPASS-N2",
+            "expectation": "A savings claim emitted without measured bytes is a defect.",
+            "predicate": "any non-null savings figure (or non-not_measured savings metric) for this workload fails the oracle",
+            "failure_semantics": "fail_closed",
+            "l2_reference": "17.10 bullet 3 negative reading"
+          }
+        ]
+      },
+      "proven_not_proven_template": {
+        "proven": [],
+        "not_proven": [
+          "journey not executed: no negative-value workload was run",
+          "no bypass-correctness claim: baseline equality was not compared on a real run",
+          "no no-false-savings claim: telemetry was not observed"
+        ],
+        "environment_identity": "",
+        "environment_vs_defect": {
+          "allowed_classifications": ["ENVIRONMENT_LIMITATION", "DEFECT"],
+          "guidance": "ENVIRONMENT_LIMITATION = the constrained-budget/negative-value policy could not be configured on the validation host; DEFECT = the workload executed and admission or a false savings claim was observed. Not-executed stays NOT_RUN, never PASS."
+        }
+      }
+    },
+    {
+      "scenario_id": "CJ-V05-DISABLED",
+      "family": "disabled",
+      "version": 1,
+      "minimum_scope": "e3",
+      "l2_reference": "17.11",
+      "summary": "With Resource Efficiency disabled/unconfigured, v0.4-compatible origin/native behavior must pass unchanged and shared-subsystem absence must not be a correctness dependency.",
+      "binding_notes": "tenant_scope_policy must record the disabled/unconfigured state explicitly (no partial configuration).",
+      "metric_notes": "shared_served_bytes must be 0/null; origin/native metrics are compared against the v0.4-compatible baseline.",
+      "required_bindings": [
+        { "binding_id": "repo_sha_tree", "requirement": "exact repository/Assembly SHA/tree under test" },
+        { "binding_id": "tool_versions", "requirement": "exact tool versions per ecosystem" },
+        { "binding_id": "source_endpoints_and_network_policy", "requirement": "exact origin endpoints + Network policy (unchanged from v0.4 baseline)" },
+        { "binding_id": "tenant_scope_policy", "requirement": "explicit Resource Efficiency disabled/unconfigured policy state" },
+        { "binding_id": "cold_clean_worker_preparation", "requirement": "clean worker preparation proof" },
+        { "binding_id": "immutable_identities_requested", "requirement": "identities of the baseline workload artifacts" }
+      ],
+      "required_metrics": [
+        { "metric_id": "origin_metadata_control_bytes", "requirement": "origin metadata bytes matching v0.4 baseline behavior" },
+        { "metric_id": "origin_immutable_body_bytes", "requirement": "origin body bytes matching v0.4 baseline behavior" },
+        { "metric_id": "shared_served_bytes", "requirement": "0/null (shared subsystem absent)" },
+        { "metric_id": "native_local_reuse_observations", "requirement": "native behavior matching v0.4 baseline" },
+        { "metric_id": "physical_retained_bytes_before_after", "requirement": "retained bytes matching v0.4 baseline (no runx-side growth)" },
+        { "metric_id": "eviction_refetch_bytes", "requirement": "null (nothing admitted)" },
+        { "metric_id": "failure_bypass_reasons", "requirement": "bounded reason (reuse_disabled) if any reuse-path decision is recorded" }
+      ],
+      "fixtures": [
+        "verify/harness/fixtures/v0.5/events/disabled-bypass.json",
+        "verify/harness/fixtures/v0.5/oci/oci-manifest.json",
+        "verify/harness/fixtures/v0.5/oci/oci-layer-blob.txt"
+      ],
+      "oracles": {
+        "positive": [
+          {
+            "id": "CJ-V05-DISABLED-P1",
+            "expectation": "With Resource Efficiency disabled/unconfigured, v0.4-compatible origin/native behavior passes unchanged.",
+            "predicate": "the disabled-run logical result and byte paths match the v0.4-compatible baseline run (result-set equality, no shared-path events)",
+            "l2_reference": "17.11 bullet 2"
+          },
+          {
+            "id": "CJ-V05-DISABLED-P2",
+            "expectation": "Shared subsystem absence is not a correctness dependency.",
+            "predicate": "the disabled run completes successfully with zero shared-subsystem requests and no correctness error attributable to shared absence",
+            "l2_reference": "17.11 bullet 3"
+          }
+        ],
+        "negative": [
+          {
+            "id": "CJ-V05-DISABLED-N1",
+            "expectation": "Behavior differing from the v0.4 baseline while disabled is a defect.",
+            "predicate": "any logical-result or origin/native byte-path deviation from the baseline run under disabled state fails the oracle",
+            "failure_semantics": "fail_closed",
+            "l2_reference": "17.11 bullet 2 negative reading"
+          },
+          {
+            "id": "CJ-V05-DISABLED-N2",
+            "expectation": "Any correctness dependency on the shared subsystem while disabled is a defect.",
+            "predicate": "any failure whose only cause is shared-subsystem absence during a disabled run fails the oracle",
+            "failure_semantics": "fail_closed",
+            "l2_reference": "17.11 bullet 3 negative reading"
+          }
+        ]
+      },
+      "proven_not_proven_template": {
+        "proven": [],
+        "not_proven": [
+          "journey not executed: no disabled-mode run occurred",
+          "no v0.4-equivalence claim: baseline comparison was not performed on a real run",
+          "no no-dependency claim: shared-absence behavior was not observed"
+        ],
+        "environment_identity": "",
+        "environment_vs_defect": {
+          "allowed_classifications": ["ENVIRONMENT_LIMITATION", "DEFECT"],
+          "guidance": "ENVIRONMENT_LIMITATION = the disabled-state environment could not be prepared on the validation host; DEFECT = the disabled run executed and deviated from the v0.4 baseline or depended on shared absence. Not-executed stays NOT_RUN, never PASS."
+        }
+      }
+    }
+  ]
+}

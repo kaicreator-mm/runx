@@ -1,0 +1,332 @@
+{
+  "schema_version": "1",
+  "scenario_id": "CJ-V05-SHARED-UNAVAILABLE",
+  "scenario_version": "1",
+  "component": "resource-efficiency-shared-unavailable",
+  "scope": "integration",
+  "verdict": "FAIL",
+  "source": {
+    "repository": "kaicreator-mm/runx",
+    "sha": "4a2821d7ae3042b2230ad2a1222b5bb857430c2d",
+    "tree": "f68b57678c70cc59b453b2fe0d42db6e2740d26c",
+    "candidate_sha": null
+  },
+  "profile": {
+    "id": "t011-integration-shared-unavailable-t011-2026-10-05T00-36-45-803Z",
+    "real_under_test": false,
+    "environment_id": "windows-integration-inmemory:4a2821d7ae30:node-24.21.0",
+    "component_identity": "runx composed reuse stack (composeReuseStack) at tree f68b57678c70cc59b453b2fe0d42db6e2740d26c",
+    "blocked_reason": null,
+    "integration_depth": "composed-stack: control-plane composition + in-memory storage backend + :memory: SQLite catalog + injected origin/native fakes; no real network"
+  },
+  "real_under_test": [],
+  "fakes": [
+    {
+      "kind": "in-memory-storage-backend",
+      "id": "packages/storage/src/mem.ts MemBackend"
+    },
+    {
+      "kind": "sqlite-catalog-store",
+      "id": "packages/control-plane/src/store/sqlite.ts :memory:"
+    },
+    {
+      "kind": "origin-fake",
+      "id": "verify/harness/runner/v05-integration-runner.mjs injected originFetch/origin ports"
+    },
+    {
+      "kind": "native-store-probe-fake",
+      "id": "verify/harness/runner/v05-integration-runner.mjs worker-native store model"
+    },
+    {
+      "kind": "fixture",
+      "id": "verify/harness/fixtures/v0.5"
+    }
+  ],
+  "authority": [
+    "docs/implementation/v0.5/L2-ARCHITECTURE-EVIDENCE-v0.5.md §12.3, §17",
+    "runx#179 (T-011) Execution Pack #179-comment-5985509520",
+    "runx#177 (T-009 catalog) scenario CJ-V05-SHARED-UNAVAILABLE v1"
+  ],
+  "identities": {
+    "run_state": "EXECUTED_INTEGRATION",
+    "depth": "integration",
+    "run_id": "t011-2026-10-05T00-36-45-803Z",
+    "base_sha": "4a2821d7ae3042b2230ad2a1222b5bb857430c2d",
+    "base_tree": "f68b57678c70cc59b453b2fe0d42db6e2740d26c"
+  },
+  "injected_failure": null,
+  "expected": {
+    "l2_reference": "17.7",
+    "oracle_ids": {
+      "positive": [
+        "CJ-V05-SHARED-UNAVAILABLE-P1",
+        "CJ-V05-SHARED-UNAVAILABLE-P2"
+      ],
+      "negative": [
+        "CJ-V05-SHARED-UNAVAILABLE-N1",
+        "CJ-V05-SHARED-UNAVAILABLE-N2"
+      ]
+    },
+    "required_bindings": [
+      "repo_sha_tree",
+      "tool_versions",
+      "source_endpoints_and_network_policy",
+      "tenant_scope_policy",
+      "cold_clean_worker_preparation",
+      "immutable_identities_requested"
+    ],
+    "required_metrics": [
+      "origin_metadata_control_bytes",
+      "origin_immutable_body_bytes",
+      "shared_served_bytes",
+      "native_local_reuse_observations",
+      "physical_retained_bytes_before_after",
+      "eviction_refetch_bytes",
+      "failure_bypass_reasons"
+    ],
+    "proven_not_proven": {
+      "proven": [
+        "CJ-V05-SHARED-UNAVAILABLE-P2: The resolved identity set on the outage run string-equals the baseline (origin) resolution set: exactly the pinned identity, exactly one origin call to the pinned URL on the outage run",
+        "CJ-V05-SHARED-UNAVAILABLE-N1: no resolved identity outside the baseline set and no alternate-source call during the outage",
+        "CJ-V05-SHARED-UNAVAILABLE-N2: The shared-unavailable observation is recorded before the origin success and no shared-path success is claimed during the outage"
+      ],
+      "not_proven": [
+        "CJ-V05-SHARED-UNAVAILABLE-P1-realhost: T-012 must bind: the real outage injection point on the deployed shared endpoint with the origin route permitted by the real Network policy."
+      ],
+      "environment_identity": "windows-integration-inmemory:4a2821d7ae30:node-24.21.0",
+      "environment_vs_defect": "DEFECT_CLASS_FINDINGS: 1 oracle element(s) recorded DIVERGENT/FAIL with exact expected-vs-actual (see actual.oracle_results and findings); the remaining not-proven elements are ENVIRONMENT_LIMITATION (real-host properties deferred to T-012)"
+    }
+  },
+  "actual": {
+    "oracle_results": [
+      {
+        "id": "CJ-V05-SHARED-UNAVAILABLE-P1",
+        "kind": "positive",
+        "status": "DIVERGENT",
+        "summary": "Load-bearing L2 §17.7 semantics (truthful path telemetry: the shared-unavailable observation precedes the origin success; exact result delivered) HELD. The catalog predicate's event-type spelling (reuse.shared_miss) does not match the merged relay emission (shared_lookup/shared_lookup_miss/shared_object_unavailable).",
+        "expected": "operation completion record matches the baseline logical result AND trace contains reuse.shared_miss (reason_code=shared_object_unavailable) followed by reuse.origin_fetch events carrying the actual origin bytes",
+        "actual": "completion matches the baseline (body byte-equal, served from origin, artifact_body_bytes=860); the outage observation is recorded as reuse.shared_lookup with verdict=shared_lookup_miss and reason_code=shared_object_unavailable ahead of reuse.origin_fetch. No event of the literal type reuse.shared_miss exists in the merged lanes' emissions (the T-001 vocabulary contains it; the T-006 relay records misses on the shared_lookup event).",
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-SHARED-UNAVAILABLE-P2",
+        "kind": "positive",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "The resolved identity set on the outage run string-equals the baseline (origin) resolution set: exactly the pinned identity, exactly one origin call to the pinned URL on the outage run",
+        "expected": null,
+        "actual": {
+          "unique_identity_fingerprints": 1,
+          "outage_origin_calls": [
+            "https://registry.npmjs.fixture/@runx-fixture/cold-start/-/cold-start-1.4.2.tgz"
+          ]
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-SHARED-UNAVAILABLE-N1",
+        "kind": "negative",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "no resolved identity outside the baseline set and no alternate-source call during the outage",
+        "expected": null,
+        "actual": {
+          "outside_baseline": 0
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-SHARED-UNAVAILABLE-N2",
+        "kind": "negative",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "The shared-unavailable observation is recorded before the origin success and no shared-path success is claimed during the outage",
+        "expected": null,
+        "actual": {
+          "shared_serve_events_during_outage": 0,
+          "miss_precedes_origin_fetch": true
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-SHARED-UNAVAILABLE-P1-realhost",
+        "kind": "positive",
+        "status": "NOT_PROVEN_AT_INTEGRATION",
+        "summary": "A real shared-subsystem outage on the real deployment topology (real proxy unavailability while real Network policy permits the origin) is not injectable at integration depth; the degraded composition models it.",
+        "expected": null,
+        "actual": null,
+        "t012_requirement": "T-012 must bind: the real outage injection point on the deployed shared endpoint with the origin route permitted by the real Network policy."
+      }
+    ],
+    "metrics_12_3": {
+      "origin_metadata_control_bytes": {
+        "total_bytes": 0,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "exact",
+        "contributing_event_count": 1
+      },
+      "origin_artifact_body_bytes": {
+        "total_bytes": 860,
+        "measured_contribution_bytes": 860,
+        "measurement_quality": "exact",
+        "contributing_event_count": 1
+      },
+      "shared_served_bytes": {
+        "total_bytes": 0,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "exact",
+        "contributing_event_count": 1
+      },
+      "native_observed_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "physical_retained_delta_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "current_measured_physical_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "eviction_accounting": {
+        "evicted_bytes_total": null,
+        "evicted_measurement_quality": "not_measured",
+        "evicted_contributing_event_count": 0,
+        "evicted_measured_event_count": 0,
+        "refetched_origin_bytes_total": null,
+        "refetched_measurement_quality": "not_measured",
+        "refetched_contributing_event_count": 0,
+        "refetched_measured_event_count": 0,
+        "net_eviction_savings_bytes": null
+      },
+      "failure_bypass_reasons": {
+        "verdict_tallies": {
+          "native_hit": 0,
+          "shared_lookup_hit": 0,
+          "shared_lookup_miss": 2,
+          "origin_only": 0,
+          "bypass": 0,
+          "reject": 0,
+          "failure": 1
+        },
+        "reason_code_tallies": {
+          "native_hit": 0,
+          "shared_object_available": 0,
+          "shared_object_missing": 1,
+          "shared_object_unavailable": 1,
+          "reuse_policy_not_eligible": 0,
+          "reuse_disabled": 0,
+          "no_safe_shared_source": 0,
+          "budget_not_permitted": 0,
+          "mutable_reference_requires_resolution": 0,
+          "integrity_mismatch": 0,
+          "scope_not_authorized": 0,
+          "unsafe_source": 0,
+          "origin_denied": 0,
+          "origin_unavailable": 1,
+          "auth_failure": 0,
+          "resolution_failed": 0
+        },
+        "eviction_reason_tallies": {
+          "storage_quota": 0,
+          "storage_pressure": 0,
+          "ttl_expired": 0,
+          "manual_policy": 0,
+          "tenant_policy": 0
+        }
+      },
+      "reconciliation": {
+        "status": "reconciled",
+        "expected_served_bytes": 860,
+        "observed_served_bytes": 860,
+        "delta_bytes": 0,
+        "measurement_quality": "not_measured",
+        "mismatched_journey_count": 0,
+        "not_computable_journey_count": 0,
+        "findings": [],
+        "findings_truncated": false
+      },
+      "accepted_event_count": 3,
+      "provenance": {
+        "first_event_timestamp": "2026-10-05T00:36:46Z",
+        "last_event_timestamp": "2026-10-05T00:36:46Z",
+        "operation_count": 1,
+        "event_refs": [
+          "2026-10-05T00:36:46Z/j6-outage-1",
+          "2026-10-05T00:36:46Z/j6-outage-1",
+          "2026-10-05T00:36:46Z/j6-outage-1"
+        ],
+        "event_refs_truncated": false
+      }
+    },
+    "environment_facts": {
+      "degraded_subsystem": {
+        "kind": "degraded",
+        "object_store_status": "degraded",
+        "object_store_reason": "no \"mem\" backend capability provided: shared store degraded to the v0.4 origin path (L2 §14.2)"
+      },
+      "origin_calls": [
+        "https://registry.npmjs.fixture/@runx-fixture/cold-start/-/cold-start-1.4.2.tgz",
+        "https://registry.npmjs.fixture/@runx-fixture/cold-start/-/cold-start-1.4.2.tgz"
+      ],
+      "served_body_sha256": "e62a0fa096f0fd7e49f81ea206e0a9b6e1447d4f84e373ea90fa54b72932c0a3"
+    }
+  },
+  "observations": [
+    {
+      "name": "accepted_event_count",
+      "value": 3,
+      "at": "2026-10-05T00:36:46.930Z"
+    },
+    {
+      "name": "reconciliation_status",
+      "value": "reconciled",
+      "at": "2026-10-05T00:36:46.930Z"
+    },
+    {
+      "name": "verdict",
+      "value": "FAIL",
+      "at": "2026-10-05T00:36:46.930Z"
+    }
+  ],
+  "actions": [
+    {
+      "name": "composeReuseStack",
+      "count": 1,
+      "result": "composed"
+    },
+    {
+      "name": "envelopes collected through the composed sink",
+      "count": 3,
+      "result": null
+    },
+    {
+      "name": "frozen-envelope structural validation",
+      "count": 1,
+      "result": "PASS"
+    }
+  ],
+  "timestamps": {
+    "started_at": "2026-10-05T00:36:46.924Z",
+    "finished_at": "2026-10-05T00:36:46.930Z"
+  },
+  "artifact_refs": [
+    "verify/harness/fixtures/v0.5/events/shared-unavailable-miss.json",
+    "verify/harness/fixtures/v0.5/events/shared-unavailable-origin-fallback.json",
+    "verify/harness/fixtures/v0.5/npm/npm-tarball-body.txt"
+  ],
+  "limitations": [
+    "Integration depth only: the composed stack runs on an in-memory backend, an isolated :memory: catalog and injected origin/native fakes; no real network, real registry, real package manager or real worker filesystem participated.",
+    "The v0.5 catalog scope floor (e3) is NOT claimed by this document: real-host execution remains the T-012 concern; every real-host-only oracle element is recorded NOT_PROVEN_AT_INTEGRATION with its exact T-012 binding requirement.",
+    "Event fixtures under verify/harness/fixtures/v0.5/events/ are reference samples; payload fixtures (oci/npm/pypi/tenancy bodies and identities) were bound as the actual artifact bytes served by the origin fakes.",
+    "Journey verdict FAIL: see actual.oracle_results entries with status DIVERGENT/FAIL and the run-level findings list — expected-vs-actual is recorded verbatim; this runner never repairs source or reinterprets oracles."
+  ],
+  "sanitization": {
+    "status": "PASS",
+    "notes": "no credentials, signed URLs or private keys; tenant fixture credentials used in-transit are synthetic fixture values recorded nowhere in this document"
+  }
+}

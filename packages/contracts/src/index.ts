@@ -24,3 +24,4 @@ export * from "./environment.ts";
 export * from "./environment-command.ts";
 export * from "./checkpoint.ts";
 export * from "./application-api.ts";
+export * from "./resource-reuse.ts";

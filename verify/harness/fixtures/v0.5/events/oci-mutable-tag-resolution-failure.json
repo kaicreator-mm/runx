@@ -1,0 +1,30 @@
+{
+  "contract_version": "0.5.0-resource-reuse-r1",
+  "event": "reuse.resolution_required",
+  "timestamp": "1970-01-01T00:00:00Z",
+  "operation_id": "op-fixture-oci-tag",
+  "workload_id": "workload-fixture-oci-tag",
+  "tenant_id": "tenant-alpha",
+  "ecosystem": "oci",
+  "object_kind": "oci_manifest",
+  "identity_fingerprint": null,
+  "source_authority_id": "origin-registry-fixture",
+  "sharing_scope": null,
+  "locality": {
+    "node_id": "worker-b",
+    "agent_incarnation_id": "agent-inc-0001"
+  },
+  "path": "failure",
+  "verdict": "failure",
+  "reason_code": "resolution_failed",
+  "eviction_reason": null,
+  "metadata_control_bytes": 512,
+  "artifact_body_bytes": null,
+  "shared_bytes_served": 0,
+  "native_local_bytes_observed": null,
+  "physical_retained_delta_bytes": null,
+  "current_measured_physical_bytes": null,
+  "network_destination_category": null,
+  "budget_verdict": "not_evaluated",
+  "measurement_quality": "not_measured"
+}

@@ -34,3 +34,13 @@ The v0.3 entries above are historical facts of that version and remain valid as 
 - Evidence: `verify/v0.4-<task>/<run-id>/` raw `.txt` + `SHA256SUMS` over committed blob bytes (root `.gitignore` ignores `*.log`).
 - Known Windows autocrlf side effect: `pnpm test` rewrites `packages/network/test/__snapshots__/gateway-config.test.ts.snap` EOL-only; restore before commit, never commit it.
 - Merge to `version/v0.4.0` requires review per Task Pack policy plus an explicit merge authorization recorded on #110; no worker merges.
+
+## v0.5 integration / L2 Freeze overrides
+
+- Authoritative v0.5 integration branch: `version/v0.5.0`.
+- v0.5 branch root / successor baseline: `0306ea16549ac1497969f3fcff88de885c6ffdc0`; baseline kind: `ACTIVE_INTEGRATION_HEAD` from live `version/v0.4.0` at Issue #164 execution.
+- Frozen Product blob: `43e4b685799aa2f6088101ba259c23c2562f5be9`; Product Freeze #156.
+- Frozen L2 source: PR #158 exact HEAD `479a8e8111019a51136b38185a7209580a89dbe6`, tree `71ff6093d40dcf2d2420c5864d88889e543978ec`, blob `a5d2ccff33ca15e1564b7cc42666cccb86368830`; Fresh Re-Review #163 = `PASS_FOR_L2_FREEZE`.
+- Exact repository planning checkpoint on `version/v0.5.0`: `c66578a4716367fcf2b4392daa004311891575bd`; L2 Freeze record: `docs/implementation/v0.5/L2-FREEZE-v0.5.md`.
+- Forward-sync gate: `REQUIRED_BEFORE_FIRST_V05_IMPLEMENTATION_MERGE`. Before the first v0.5 production implementation merge, reconcile later v0.4 changes into v0.5 and recheck affected Product/L2 currentness.
+- Merge authority remains Controller-governed. This L2 Freeze checkpoint authorizes only starting the separate v0.5 Task DAG stage; it does not authorize Task Packs, Builder dispatch, production implementation, production merge, Release Qualification, or FastDev archival.

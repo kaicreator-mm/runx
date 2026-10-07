@@ -1,0 +1,25 @@
+{
+  "contract_version": "0.5.0-resource-reuse-r1",
+  "ecosystem": "npm",
+  "object_kind": "npm_tarball",
+  "source_authority": {
+    "authority_id": "private-registry-fixture",
+    "canonical_origin": "https://private.registry.fixture.example",
+    "authorization_class": "tenant_private"
+  },
+  "protocol_identity": {
+    "object_kind": "npm_tarball",
+    "package_name": "@tenant-alpha/internal-lib",
+    "package_version": "3.2.1",
+    "resolved_tarball_url": "https://private.registry.fixture.example/@tenant-alpha/internal-lib/-/internal-lib-3.2.1.tgz"
+  },
+  "integrity": {
+    "algorithm": "sha256",
+    "value": "84826dac101a13ba5bbfeb080581bc2fca92733fce5f716fa0264f5d376525f0",
+    "evidence_kind": "lock_integrity"
+  },
+  "sharing_scope": "tenant_private",
+  "tenant_id": "tenant-alpha",
+  "media_type": null,
+  "size_bytes": 624
+}

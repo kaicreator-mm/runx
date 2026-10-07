@@ -1,0 +1,353 @@
+{
+  "schema_version": "1",
+  "scenario_id": "CJ-V05-NEGATIVE-VALUE-BYPASS",
+  "scenario_version": "1",
+  "component": "resource-efficiency-negative-value-bypass",
+  "scope": "integration",
+  "verdict": "PASS",
+  "source": {
+    "repository": "kaicreator-mm/runx",
+    "sha": "89b9deb89d298e2efafbc53bba4c45358461bfbe",
+    "tree": "3244e7cf6faa7869893e0a171f5f31ca881c873d",
+    "candidate_sha": null
+  },
+  "profile": {
+    "id": "t011-integration-negative-value-bypass-t011-2026-10-05T01-50-43-013Z",
+    "real_under_test": false,
+    "environment_id": "windows-integration-inmemory:89b9deb89d29:node-24.21.0",
+    "component_identity": "runx composed reuse stack (composeReuseStack) at tree 3244e7cf6faa7869893e0a171f5f31ca881c873d",
+    "blocked_reason": null,
+    "integration_depth": "composed-stack: control-plane composition + in-memory storage backend + :memory: SQLite catalog + injected origin/native fakes; no real network"
+  },
+  "real_under_test": [],
+  "fakes": [
+    {
+      "kind": "in-memory-storage-backend",
+      "id": "packages/storage/src/mem.ts MemBackend"
+    },
+    {
+      "kind": "sqlite-catalog-store",
+      "id": "packages/control-plane/src/store/sqlite.ts :memory:"
+    },
+    {
+      "kind": "origin-fake",
+      "id": "verify/harness/runner/v05-integration-runner.mjs injected originFetch/origin ports"
+    },
+    {
+      "kind": "native-store-probe-fake",
+      "id": "verify/harness/runner/v05-integration-runner.mjs worker-native store model"
+    },
+    {
+      "kind": "fixture",
+      "id": "verify/harness/fixtures/v0.5"
+    }
+  ],
+  "authority": [
+    "docs/implementation/v0.5/L2-ARCHITECTURE-EVIDENCE-v0.5.md §12.3, §17",
+    "runx#179 (T-011) Execution Pack #179-comment-5985509520",
+    "runx#177 (T-009 catalog) scenario CJ-V05-NEGATIVE-VALUE-BYPASS v1"
+  ],
+  "identities": {
+    "run_state": "EXECUTED_INTEGRATION",
+    "depth": "integration",
+    "run_id": "t011-2026-10-05T01-50-43-013Z",
+    "base_sha": "89b9deb89d298e2efafbc53bba4c45358461bfbe",
+    "base_tree": "3244e7cf6faa7869893e0a171f5f31ca881c873d"
+  },
+  "injected_failure": null,
+  "expected": {
+    "l2_reference": "17.10",
+    "oracle_ids": {
+      "positive": [
+        "CJ-V05-NEGATIVE-VALUE-BYPASS-P1",
+        "CJ-V05-NEGATIVE-VALUE-BYPASS-P2",
+        "CJ-V05-NEGATIVE-VALUE-BYPASS-P3"
+      ],
+      "negative": [
+        "CJ-V05-NEGATIVE-VALUE-BYPASS-N1",
+        "CJ-V05-NEGATIVE-VALUE-BYPASS-N2"
+      ]
+    },
+    "required_bindings": [
+      "repo_sha_tree",
+      "tool_versions",
+      "source_endpoints_and_network_policy",
+      "tenant_scope_policy",
+      "cold_clean_worker_preparation",
+      "immutable_identities_requested"
+    ],
+    "required_metrics": [
+      "origin_metadata_control_bytes",
+      "origin_immutable_body_bytes",
+      "shared_served_bytes",
+      "native_local_reuse_observations",
+      "physical_retained_bytes_before_after",
+      "eviction_refetch_bytes",
+      "failure_bypass_reasons"
+    ],
+    "proven_not_proven": {
+      "proven": [
+        "CJ-V05-NEGATIVE-VALUE-BYPASS-P1: origin_only/reuse_policy_not_eligible policy decision with zero admission/serve events (closed map forbids bypass + reuse_policy_not_eligible)",
+        "CJ-V05-NEGATIVE-VALUE-BYPASS-P2: The logical result set under the bypass policy string-equals the baseline result set (served bodies byte-identical to the admission-enabled baseline)",
+        "CJ-V05-NEGATIVE-VALUE-BYPASS-P3: No savings/byte-reduction claim exists in telemetry for this workload: shared_served_bytes totals zero with exact measurement quality and no shared_lookup_hit verdicts are claimed",
+        "CJ-V05-NEGATIVE-VALUE-BYPASS-N1: zero admission/shared-serve records for the negative-value workload",
+        "CJ-V05-NEGATIVE-VALUE-BYPASS-N2: no non-null savings figure or non-not_measured savings metric for the workload"
+      ],
+      "not_proven": [
+        "CJ-V05-NEGATIVE-VALUE-BYPASS-P2-realhost: T-012 must bind: the real negative-value/budget policy (thresholds or constrained budget) on the deployed host with the real workload mix."
+      ],
+      "environment_identity": "windows-integration-inmemory:89b9deb89d29:node-24.21.0",
+      "environment_vs_defect": "ENVIRONMENT_LIMITATION: unproven elements are real-host properties only (deferred to T-012); no defect-class finding on this journey"
+    }
+  },
+  "actual": {
+    "oracle_results": [
+      {
+        "id": "CJ-V05-NEGATIVE-VALUE-BYPASS-P1",
+        "kind": "positive",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "origin_only/reuse_policy_not_eligible policy decision with zero admission/serve events (closed map forbids bypass + reuse_policy_not_eligible)",
+        "expected": null,
+        "actual": {
+          "policy_decision": "origin_only/reuse_policy_not_eligible",
+          "admissions": 0,
+          "serves": 0
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-NEGATIVE-VALUE-BYPASS-P2",
+        "kind": "positive",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "The logical result set under the bypass policy string-equals the baseline result set (served bodies byte-identical to the admission-enabled baseline)",
+        "expected": null,
+        "actual": {
+          "bypass_body_sha256": "e62a0fa096f0fd7e49f81ea206e0a9b6e1447d4f84e373ea90fa54b72932c0a3",
+          "baseline_body_sha256": "e62a0fa096f0fd7e49f81ea206e0a9b6e1447d4f84e373ea90fa54b72932c0a3",
+          "byte_equal": true
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-NEGATIVE-VALUE-BYPASS-P3",
+        "kind": "positive",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "No savings/byte-reduction claim exists in telemetry for this workload: shared_served_bytes totals zero with exact measurement quality and no shared_lookup_hit verdicts are claimed",
+        "expected": null,
+        "actual": {
+          "shared_served_bytes_total": 0,
+          "measurement_quality": "exact",
+          "shared_lookup_hit_verdicts": 0
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-NEGATIVE-VALUE-BYPASS-N1",
+        "kind": "negative",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "zero admission/shared-serve records for the negative-value workload",
+        "expected": null,
+        "actual": {
+          "admissions": 0,
+          "serves": 0
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-NEGATIVE-VALUE-BYPASS-N2",
+        "kind": "negative",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "no non-null savings figure or non-not_measured savings metric for the workload",
+        "expected": null,
+        "actual": {
+          "savings_claims": 0
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-NEGATIVE-VALUE-BYPASS-P2-realhost",
+        "kind": "positive",
+        "status": "NOT_PROVEN_AT_INTEGRATION",
+        "summary": "The real constrained-budget/negative-value production policy inputs on the deployed host are modeled through the composition config at integration depth.",
+        "expected": null,
+        "actual": null,
+        "t012_requirement": "T-012 must bind: the real negative-value/budget policy (thresholds or constrained budget) on the deployed host with the real workload mix."
+      }
+    ],
+    "metrics_12_3": {
+      "origin_metadata_control_bytes": {
+        "total_bytes": 0,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "exact",
+        "contributing_event_count": 1
+      },
+      "origin_artifact_body_bytes": {
+        "total_bytes": 860,
+        "measured_contribution_bytes": 860,
+        "measurement_quality": "exact",
+        "contributing_event_count": 1
+      },
+      "shared_served_bytes": {
+        "total_bytes": 0,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "exact",
+        "contributing_event_count": 1
+      },
+      "native_observed_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "physical_retained_delta_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "current_measured_physical_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "eviction_accounting": {
+        "evicted_bytes_total": null,
+        "evicted_measurement_quality": "not_measured",
+        "evicted_contributing_event_count": 0,
+        "evicted_measured_event_count": 0,
+        "refetched_origin_bytes_total": null,
+        "refetched_measurement_quality": "not_measured",
+        "refetched_contributing_event_count": 0,
+        "refetched_measured_event_count": 0,
+        "net_eviction_savings_bytes": null
+      },
+      "failure_bypass_reasons": {
+        "verdict_tallies": {
+          "native_hit": 0,
+          "shared_lookup_hit": 0,
+          "shared_lookup_miss": 2,
+          "origin_only": 0,
+          "bypass": 0,
+          "reject": 0,
+          "failure": 1
+        },
+        "reason_code_tallies": {
+          "native_hit": 0,
+          "shared_object_available": 0,
+          "shared_object_missing": 2,
+          "shared_object_unavailable": 0,
+          "reuse_policy_not_eligible": 0,
+          "reuse_disabled": 0,
+          "no_safe_shared_source": 0,
+          "budget_not_permitted": 0,
+          "mutable_reference_requires_resolution": 0,
+          "integrity_mismatch": 0,
+          "scope_not_authorized": 0,
+          "unsafe_source": 0,
+          "origin_denied": 0,
+          "origin_unavailable": 1,
+          "auth_failure": 0,
+          "resolution_failed": 0
+        },
+        "eviction_reason_tallies": {
+          "storage_quota": 0,
+          "storage_pressure": 0,
+          "ttl_expired": 0,
+          "manual_policy": 0,
+          "tenant_policy": 0
+        }
+      },
+      "reconciliation": {
+        "status": "reconciled",
+        "expected_served_bytes": 860,
+        "observed_served_bytes": 860,
+        "delta_bytes": 0,
+        "measurement_quality": "not_measured",
+        "mismatched_journey_count": 0,
+        "not_computable_journey_count": 0,
+        "findings": [],
+        "findings_truncated": false
+      },
+      "accepted_event_count": 3,
+      "provenance": {
+        "first_event_timestamp": "2026-10-05T01:50:44Z",
+        "last_event_timestamp": "2026-10-05T01:50:44Z",
+        "operation_count": 1,
+        "event_refs": [
+          "2026-10-05T01:50:44Z/j9-budget-bypass-1",
+          "2026-10-05T01:50:44Z/j9-budget-bypass-1",
+          "2026-10-05T01:50:44Z/j9-budget-bypass-1"
+        ],
+        "event_refs_truncated": false
+      }
+    },
+    "environment_facts": {
+      "policy_decision": {
+        "verdict": "origin_only",
+        "reason_code": "reuse_policy_not_eligible",
+        "reuse_value_estimate": 16,
+        "threshold": 4096
+      },
+      "relay_budget_run": {
+        "outcome": "served",
+        "served_from": "origin",
+        "admissions": 0,
+        "shared_serves": 0
+      },
+      "budget_refusal_accounting_event": [
+        "reuse.origin_decision/origin_unavailable"
+      ]
+    }
+  },
+  "observations": [
+    {
+      "name": "accepted_event_count",
+      "value": 3,
+      "at": "2026-10-05T01:50:44.294Z"
+    },
+    {
+      "name": "reconciliation_status",
+      "value": "reconciled",
+      "at": "2026-10-05T01:50:44.294Z"
+    },
+    {
+      "name": "verdict",
+      "value": "PASS",
+      "at": "2026-10-05T01:50:44.294Z"
+    }
+  ],
+  "actions": [
+    {
+      "name": "composeReuseStack",
+      "count": 1,
+      "result": "composed"
+    },
+    {
+      "name": "envelopes collected through the composed sink",
+      "count": 3,
+      "result": null
+    },
+    {
+      "name": "frozen-envelope structural validation",
+      "count": 1,
+      "result": "PASS"
+    }
+  ],
+  "timestamps": {
+    "started_at": "2026-10-05T01:50:44.270Z",
+    "finished_at": "2026-10-05T01:50:44.294Z"
+  },
+  "artifact_refs": [
+    "verify/harness/fixtures/v0.5/events/negative-value-bypass.json"
+  ],
+  "limitations": [
+    "Integration depth only: the composed stack runs on an in-memory backend, an isolated :memory: catalog and injected origin/native fakes; no real network, real registry, real package manager or real worker filesystem participated.",
+    "The v0.5 catalog scope floor (e3) is NOT claimed by this document: real-host execution remains the T-012 concern; every real-host-only oracle element is recorded NOT_PROVEN_AT_INTEGRATION with its exact T-012 binding requirement.",
+    "Event fixtures under verify/harness/fixtures/v0.5/events/ are reference samples; payload fixtures (oci/npm/pypi/tenancy bodies and identities) were bound as the actual artifact bytes served by the origin fakes."
+  ],
+  "sanitization": {
+    "status": "PASS",
+    "notes": "no credentials, signed URLs or private keys; tenant fixture credentials used in-transit are synthetic fixture values recorded nowhere in this document"
+  }
+}

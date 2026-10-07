@@ -1,0 +1,30 @@
+{
+  "contract_version": "0.5.0-resource-reuse-r1",
+  "event": "reuse.evict",
+  "timestamp": "1970-01-01T00:00:00Z",
+  "operation_id": "op-fixture-press-evict",
+  "workload_id": null,
+  "tenant_id": "tenant-alpha",
+  "ecosystem": null,
+  "object_kind": null,
+  "identity_fingerprint": null,
+  "source_authority_id": null,
+  "sharing_scope": null,
+  "locality": {
+    "node_id": "worker-b",
+    "agent_incarnation_id": "agent-inc-0001"
+  },
+  "path": "failure",
+  "verdict": "reject",
+  "reason_code": null,
+  "eviction_reason": "storage_pressure",
+  "metadata_control_bytes": 512,
+  "artifact_body_bytes": null,
+  "shared_bytes_served": 0,
+  "native_local_bytes_observed": null,
+  "physical_retained_delta_bytes": -524288,
+  "current_measured_physical_bytes": 7864320,
+  "network_destination_category": null,
+  "budget_verdict": "budget_exceeded",
+  "measurement_quality": "observed"
+}

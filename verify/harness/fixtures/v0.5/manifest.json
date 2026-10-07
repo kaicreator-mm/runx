@@ -1,0 +1,283 @@
+{
+  "schema_version": "1",
+  "manifest_id": "v0.5-critical-journey-fixtures",
+  "task": "T-009 / runx#177",
+  "determinism": {
+    "rule": "fixture payloads are static text; no runtime timestamps, random ids or generated fields; regenerating from the same inputs reproduces identical sha256 values",
+    "hash_convention": "sha256 is computed over LF-normalized content (CRLF normalized to LF) so byte-stability holds across core.autocrlf checkouts; validators MUST normalize before hashing",
+    "sentinel_timestamp": "1970-01-01T00:00:00Z",
+    "contract_version": "0.5.0-resource-reuse-r1",
+    "forbidden": [
+      "wall-clock timestamps other than the sentinel",
+      "random/uuid values",
+      "credential-shaped fields or values"
+    ]
+  },
+  "files": {
+    "oci/oci-layer-blob.txt": {
+      "sha256": "8f8ce58779f4bb3e77f42e10abcefc8656c148ae67e4b94caa580c4fd192c1e6",
+      "bytes": 656,
+      "role": "deterministic OCI layer blob body (worker A/B materialization)"
+    },
+    "oci/oci-config-blob.txt": {
+      "sha256": "85ddb8d9f7e2d513411db6adb33dd9e75d757105ed0b5a28a910418dd271832d",
+      "bytes": 429,
+      "role": "deterministic OCI config blob body"
+    },
+    "oci/oci-manifest.json": {
+      "sha256": "d9228218971383e5cedf510ba6d5f25a245006f96d6b342241639c8e4496df5a",
+      "bytes": 683,
+      "role": "valid OCI manifest; digests match bodies exactly"
+    },
+    "oci/oci-manifest-corrupt.json": {
+      "sha256": "64c52514400cc89ff1b730534843ab72e5221077c5eff9dc5305b8ccc214442b",
+      "bytes": 683,
+      "role": "negative fixture: layer digest deliberately mismatches layer body"
+    },
+    "npm/npm-packument.json": {
+      "sha256": "3636150ca1ad428ccba97858e4c9ed4e097b5803d18f1281e23c159a950b1583",
+      "bytes": 527,
+      "role": "packument with integrity/shasum matching npm-tarball-body.txt"
+    },
+    "npm/npm-packument-sri-mismatch.json": {
+      "sha256": "4db17a642ffe8e4846fc83b22eec4f008dc2341158f364044a6d19c4ae93c35e",
+      "bytes": 527,
+      "role": "negative fixture: SRI deliberately mismatches tarball body"
+    },
+    "npm/npm-tarball-body.txt": {
+      "sha256": "e62a0fa096f0fd7e49f81ea206e0a9b6e1447d4f84e373ea90fa54b72932c0a3",
+      "bytes": 860,
+      "role": "deterministic npm tarball body"
+    },
+    "pypi/pypi-simple-index.html": {
+      "sha256": "7615100b319e59cb939da8799310a2e8214f1151379127dc9ba8bb093861ef70",
+      "bytes": 739,
+      "role": "PEP 503 simple index; sha256 fragments match wheel/sdist bodies"
+    },
+    "pypi/pypi-simple-index-hash-mismatch.html": {
+      "sha256": "e84c00300306609da3f8804d9c2b974613dccad39742c2325b277159a66074bb",
+      "bytes": 739,
+      "role": "negative fixture: wheel sha256 fragment deliberately wrong"
+    },
+    "pypi/pypi-simple-index-unhashed.html": {
+      "sha256": "58f8101fb55089242a02b08302c19868a1860affa6dc3053c61aee6375216ada",
+      "bytes": 667,
+      "role": "negative fixture: wheel entry has no immutable hash fragment"
+    },
+    "pypi/pypi-wheel-body.txt": {
+      "sha256": "88e3518454e43bcff841aea9d0229580760627e5caca65d15c4dfce47ceb875f",
+      "bytes": 588,
+      "role": "deterministic wheel body"
+    },
+    "pypi/pypi-sdist-body.txt": {
+      "sha256": "ec026e4c7486985db2f4b6bcad420768206c17756b11e1b34ac6fbfe9781e002",
+      "bytes": 588,
+      "role": "deterministic sdist body"
+    },
+    "tenancy/tenant-a-private-body.txt": {
+      "sha256": "84826dac101a13ba5bbfeb080581bc2fca92733fce5f716fa0264f5d376525f0",
+      "bytes": 624,
+      "role": "deterministic tenant-alpha private body"
+    },
+    "tenancy/tenant-a-private-identity.json": {
+      "sha256": "b519c79732daeab881f4b21ebfa65f9f0ef5e5b8c48097302b8cbbf6bd2c4376",
+      "bytes": 843,
+      "role": "T-001 reusable-artifact identity, tenant_private, tenant-alpha"
+    },
+    "tenancy/tenant-b-deny-identity.json": {
+      "sha256": "231d8cd008d8d524d364a728169accf4590eedc33d16d3ca139010bdd300662c",
+      "bytes": 842,
+      "role": "byte-identical candidate bound to tenant-beta (isolation negative)"
+    },
+    "events/oci-worker-a-cold-origin-fetch.json": {
+      "sha256": "33f9a110b6588394e7fa99c7ca8d17b9b108f766a21bfd1b73bcabbcf45e01d9",
+      "bytes": 999,
+      "role": "T-001 envelope event fixture (deterministic)"
+    },
+    "events/oci-worker-b-shared-serve.json": {
+      "sha256": "29575f887461248538ff2f9499ea607c197dd25dab4861a00e8fcf10df5c84b6",
+      "bytes": 1032,
+      "role": "T-001 envelope event fixture (deterministic)"
+    },
+    "events/oci-mutable-tag-resolution-failure.json": {
+      "sha256": "fceed84ba47f67d242d0785bcea8c95116830e5326316c1e74df0069d8c588fa",
+      "bytes": 947,
+      "role": "T-001 envelope event fixture (deterministic)"
+    },
+    "events/npm-cold-shared-serve.json": {
+      "sha256": "51d3c5eb1519fc33838b7d66c4343e231d5f5a0dd3a34fe644301f33eb050e7e",
+      "bytes": 1020,
+      "role": "T-001 envelope event fixture (deterministic)"
+    },
+    "events/npm-native-observed.json": {
+      "sha256": "bdf5da18395ce54b6db085bb3402d75c5f11c6de0191a2badb809ab41eacaf10",
+      "bytes": 989,
+      "role": "T-001 envelope event fixture (deterministic)"
+    },
+    "events/npm-sri-integrity-reject.json": {
+      "sha256": "316ae2ad36b5b1083ec1435811021b095c73161383a890af299d582977953d56",
+      "bytes": 1006,
+      "role": "T-001 envelope event fixture (deterministic)"
+    },
+    "events/npm-private-401-auth-reject.json": {
+      "sha256": "36ed5ab2aa6afc88b7925677e6905a6051262eadfef9cf3237ae6557fcaf250d",
+      "bytes": 957,
+      "role": "T-001 envelope event fixture (deterministic)"
+    },
+    "events/pypi-cold-shared-serve.json": {
+      "sha256": "4ee1d327cd5e03ef69667fe0aacc7c1a7ff6f8135715fdc6957a9068606936fa",
+      "bytes": 1021,
+      "role": "T-001 envelope event fixture (deterministic)"
+    },
+    "events/pypi-unhashed-policy-reject.json": {
+      "sha256": "1df9c837220dc51cdab8da9b3e6ea803d922b71a6e58a0aa795f33b7d5a2ed58",
+      "bytes": 950,
+      "role": "T-001 envelope event fixture (deterministic)"
+    },
+    "events/pypi-body-hash-integrity-reject.json": {
+      "sha256": "b3d544a0a6e0d426fbb41ae7f3f35b61d21e7e6074c0805a0b3b9f8c2597b5bc",
+      "bytes": 1008,
+      "role": "T-001 envelope event fixture (deterministic)"
+    },
+    "events/private-tenant-a-admitted.json": {
+      "sha256": "a7ef71d714b6b1b99dd3bbd34edf743f7ab3d9088b8f711d459164dd0c28921f",
+      "bytes": 1035,
+      "role": "T-001 envelope event fixture (deterministic)"
+    },
+    "events/private-tenant-b-deny.json": {
+      "sha256": "6ce56577c01a319bf4cd8993e8677be97fd48656fbd5fa7cd329e126b7f31045",
+      "bytes": 1023,
+      "role": "T-001 envelope event fixture (deterministic)"
+    },
+    "events/private-public-promotion-reject.json": {
+      "sha256": "9a89548afccdb790ef68eb5aa26835b8cd890677fc214d7f2f22b3775b37f8f9",
+      "bytes": 1022,
+      "role": "T-001 envelope event fixture (deterministic)"
+    },
+    "events/shared-unavailable-miss.json": {
+      "sha256": "0a93404f46ff606b1c60f88bc103c9bc86429ba32e5c37a77943524015099103",
+      "bytes": 1028,
+      "role": "T-001 envelope event fixture (deterministic)"
+    },
+    "events/shared-unavailable-origin-fallback.json": {
+      "sha256": "cbc2ca806e2c76026844ade6c238234d7c9f4cdf4d2cc962afda7936bfb2e6ba",
+      "bytes": 1014,
+      "role": "T-001 envelope event fixture (deterministic)"
+    },
+    "events/no-safe-source-failure.json": {
+      "sha256": "609935923480b6eb8e85af7626afc05d010b8e9d609bc4319d86c136d0bfd8b5",
+      "bytes": 952,
+      "role": "T-001 envelope event fixture (deterministic)"
+    },
+    "events/pressure-storage-snapshot-before.json": {
+      "sha256": "8dbd3270fc7b08dcb2d4b12c15fd2ee55f9a2c247de8f06103300df0bdbe7946",
+      "bytes": 887,
+      "role": "T-001 envelope event fixture (deterministic)"
+    },
+    "events/pressure-evict.json": {
+      "sha256": "779764c31f3809331e50eafdd085f107aa34db28f7671d854a7f198548d8908e",
+      "bytes": 885,
+      "role": "T-001 envelope event fixture (deterministic)"
+    },
+    "events/pressure-storage-snapshot-after.json": {
+      "sha256": "ac4b56d6cf948bdb0ca247541fa9954285379f854752871856e463ff5c8e50d0",
+      "bytes": 887,
+      "role": "T-001 envelope event fixture (deterministic)"
+    },
+    "events/pressure-refetch-after-eviction.json": {
+      "sha256": "391fdd010853bb2f494a771a4572603af7f50e5f25d084e4f264b6ec17cc7ce6",
+      "bytes": 1008,
+      "role": "T-001 envelope event fixture (deterministic)"
+    },
+    "events/negative-value-bypass.json": {
+      "sha256": "98a85f2b16373d38940405f21f397249a87f185f9e7a61d511251184fe276c72",
+      "bytes": 950,
+      "role": "T-001 envelope event fixture (deterministic)"
+    },
+    "events/disabled-bypass.json": {
+      "sha256": "9dcb9c675bfd7962f1fabe16305224c92c60d139c6244dda56870a236a24843d",
+      "bytes": 1010,
+      "role": "T-001 envelope event fixture (deterministic)"
+    }
+  },
+  "cross_checks": {
+    "event_identity_fingerprints": {
+      "events/oci-worker-a-cold-origin-fetch.json": "oci/oci-layer-blob.txt",
+      "events/oci-worker-b-shared-serve.json": "oci/oci-layer-blob.txt",
+      "events/npm-cold-shared-serve.json": "npm/npm-tarball-body.txt",
+      "events/npm-native-observed.json": "npm/npm-tarball-body.txt",
+      "events/npm-sri-integrity-reject.json": "npm/npm-tarball-body.txt",
+      "events/pypi-cold-shared-serve.json": "pypi/pypi-wheel-body.txt",
+      "events/pypi-body-hash-integrity-reject.json": "pypi/pypi-wheel-body.txt",
+      "events/private-tenant-a-admitted.json": "tenancy/tenant-a-private-body.txt",
+      "events/private-tenant-b-deny.json": "tenancy/tenant-a-private-body.txt",
+      "events/private-public-promotion-reject.json": "tenancy/tenant-a-private-body.txt",
+      "events/shared-unavailable-miss.json": "npm/npm-tarball-body.txt",
+      "events/shared-unavailable-origin-fallback.json": "npm/npm-tarball-body.txt",
+      "events/pressure-refetch-after-eviction.json": "pypi/pypi-wheel-body.txt",
+      "events/disabled-bypass.json": "oci/oci-layer-blob.txt"
+    },
+    "oci_manifests": {
+      "oci/oci-manifest.json": {
+        "config_blob": "oci/oci-config-blob.txt",
+        "layer_blobs": [
+          "oci/oci-layer-blob.txt"
+        ],
+        "expect_match": true
+      },
+      "oci/oci-manifest-corrupt.json": {
+        "config_blob": "oci/oci-config-blob.txt",
+        "layer_blobs": [
+          "oci/oci-layer-blob.txt"
+        ],
+        "expect_match": false
+      }
+    },
+    "npm_packuments": {
+      "npm/npm-packument.json": {
+        "tarball_body": "npm/npm-tarball-body.txt",
+        "expect_match": true
+      },
+      "npm/npm-packument-sri-mismatch.json": {
+        "tarball_body": "npm/npm-tarball-body.txt",
+        "expect_match": false
+      }
+    },
+    "pypi_indexes": {
+      "pypi/pypi-simple-index.html": {
+        "body_by_filename": {
+          "runx_fixture_cold_start-2.1.0-py3-none-any.whl": "pypi/pypi-wheel-body.txt",
+          "runx-fixture-cold-start-2.1.0.tar.gz": "pypi/pypi-sdist-body.txt"
+        },
+        "expect_mismatch_for": [],
+        "expect_unhashed_for": []
+      },
+      "pypi/pypi-simple-index-hash-mismatch.html": {
+        "body_by_filename": {
+          "runx_fixture_cold_start-2.1.0-py3-none-any.whl": "pypi/pypi-wheel-body.txt",
+          "runx-fixture-cold-start-2.1.0.tar.gz": "pypi/pypi-sdist-body.txt"
+        },
+        "expect_mismatch_for": [
+          "runx_fixture_cold_start-2.1.0-py3-none-any.whl"
+        ],
+        "expect_unhashed_for": []
+      },
+      "pypi/pypi-simple-index-unhashed.html": {
+        "body_by_filename": {
+          "runx_fixture_cold_start-2.1.0-py3-none-any.whl": "pypi/pypi-wheel-body.txt",
+          "runx-fixture-cold-start-2.1.0.tar.gz": "pypi/pypi-sdist-body.txt"
+        },
+        "expect_mismatch_for": [],
+        "expect_unhashed_for": [
+          "runx_fixture_cold_start-2.1.0-py3-none-any.whl"
+        ]
+      }
+    },
+    "tenant_isolation_pair": {
+      "tenant_a": "tenancy/tenant-a-private-identity.json",
+      "tenant_b": "tenancy/tenant-b-deny-identity.json",
+      "private_body": "tenancy/tenant-a-private-body.txt",
+      "expect": "same package identity/integrity/size (byte-identical candidate), different tenant_id, both tenant_private"
+    }
+  }
+}

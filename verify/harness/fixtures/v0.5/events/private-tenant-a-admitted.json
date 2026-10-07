@@ -1,0 +1,30 @@
+{
+  "contract_version": "0.5.0-resource-reuse-r1",
+  "event": "reuse.admission",
+  "timestamp": "1970-01-01T00:00:00Z",
+  "operation_id": "op-fixture-priv-a",
+  "workload_id": "workload-fixture-priv",
+  "tenant_id": "tenant-alpha",
+  "ecosystem": "npm",
+  "object_kind": "npm_tarball",
+  "identity_fingerprint": "84826dac101a13ba5bbfeb080581bc2fca92733fce5f716fa0264f5d376525f0",
+  "source_authority_id": "private-registry-fixture",
+  "sharing_scope": "tenant_private",
+  "locality": {
+    "node_id": "worker-b",
+    "agent_incarnation_id": "agent-inc-0001"
+  },
+  "path": "shared",
+  "verdict": "shared_lookup_hit",
+  "reason_code": "shared_object_available",
+  "eviction_reason": null,
+  "metadata_control_bytes": 512,
+  "artifact_body_bytes": 624,
+  "shared_bytes_served": 624,
+  "native_local_bytes_observed": null,
+  "physical_retained_delta_bytes": null,
+  "current_measured_physical_bytes": null,
+  "network_destination_category": "tenant_private_origin",
+  "budget_verdict": "within_budget",
+  "measurement_quality": "exact"
+}

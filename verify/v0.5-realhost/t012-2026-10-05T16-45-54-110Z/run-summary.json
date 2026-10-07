@@ -1,0 +1,26 @@
+{
+  "run_id": "t012-2026-10-05T16-45-54-110Z",
+  "base": {
+    "sha": "a24ee0e52c2a20467ad6a4a62a24777af4b48c93",
+    "tree": "bd460a1decb6f3ca605e8da798b049666f78ecca",
+    "branch": "task/v0.5-t012-realhost-validation"
+  },
+  "result": "PASS_CANDIDATE",
+  "journeys_total": 10,
+  "verdicts": {
+    "CJ-V05-OCI-REPLACEMENT": "PASS",
+    "CJ-V05-NPM-COLD": "PASS",
+    "CJ-V05-PYPI-COLD": "PASS",
+    "CJ-V05-NATIVE-DELEGATION": "PASS",
+    "CJ-V05-PRIVATE-ISOLATION": "PASS",
+    "CJ-V05-SHARED-UNAVAILABLE": "PASS",
+    "CJ-V05-NO-SAFE-SOURCE": "PASS",
+    "CJ-V05-PRESSURE": "PASS",
+    "CJ-V05-NEGATIVE-VALUE-BYPASS": "PASS",
+    "CJ-V05-DISABLED": "PASS"
+  },
+  "blocked_journeys": [],
+  "findings_count": 0,
+  "evidence_schema_validations_all_ok": true,
+  "generated_at": "2026-10-05T16:50:43.906Z"
+}

@@ -1,0 +1,352 @@
+{
+  "schema_version": "1",
+  "scenario_id": "CJ-V05-PRESSURE",
+  "scenario_version": "1",
+  "component": "resource-efficiency-pressure-eviction",
+  "scope": "integration",
+  "verdict": "PASS",
+  "source": {
+    "repository": "kaicreator-mm/runx",
+    "sha": "89b9deb89d298e2efafbc53bba4c45358461bfbe",
+    "tree": "3244e7cf6faa7869893e0a171f5f31ca881c873d",
+    "candidate_sha": null
+  },
+  "profile": {
+    "id": "t011-integration-pressure-eviction-t011-2026-10-05T01-50-43-013Z",
+    "real_under_test": false,
+    "environment_id": "windows-integration-inmemory:89b9deb89d29:node-24.21.0",
+    "component_identity": "runx composed reuse stack (composeReuseStack) at tree 3244e7cf6faa7869893e0a171f5f31ca881c873d",
+    "blocked_reason": null,
+    "integration_depth": "composed-stack: control-plane composition + in-memory storage backend + :memory: SQLite catalog + injected origin/native fakes; no real network"
+  },
+  "real_under_test": [],
+  "fakes": [
+    {
+      "kind": "in-memory-storage-backend",
+      "id": "packages/storage/src/mem.ts MemBackend"
+    },
+    {
+      "kind": "sqlite-catalog-store",
+      "id": "packages/control-plane/src/store/sqlite.ts :memory:"
+    },
+    {
+      "kind": "origin-fake",
+      "id": "verify/harness/runner/v05-integration-runner.mjs injected originFetch/origin ports"
+    },
+    {
+      "kind": "native-store-probe-fake",
+      "id": "verify/harness/runner/v05-integration-runner.mjs worker-native store model"
+    },
+    {
+      "kind": "fixture",
+      "id": "verify/harness/fixtures/v0.5"
+    }
+  ],
+  "authority": [
+    "docs/implementation/v0.5/L2-ARCHITECTURE-EVIDENCE-v0.5.md §12.3, §17",
+    "runx#179 (T-011) Execution Pack #179-comment-5985509520",
+    "runx#177 (T-009 catalog) scenario CJ-V05-PRESSURE v1"
+  ],
+  "identities": {
+    "run_state": "EXECUTED_INTEGRATION",
+    "depth": "integration",
+    "run_id": "t011-2026-10-05T01-50-43-013Z",
+    "base_sha": "89b9deb89d298e2efafbc53bba4c45358461bfbe",
+    "base_tree": "3244e7cf6faa7869893e0a171f5f31ca881c873d"
+  },
+  "injected_failure": null,
+  "expected": {
+    "l2_reference": "17.9",
+    "oracle_ids": {
+      "positive": [
+        "CJ-V05-PRESSURE-P1",
+        "CJ-V05-PRESSURE-P2",
+        "CJ-V05-PRESSURE-P3",
+        "CJ-V05-PRESSURE-P4"
+      ],
+      "negative": [
+        "CJ-V05-PRESSURE-N1",
+        "CJ-V05-PRESSURE-N2"
+      ]
+    },
+    "required_bindings": [
+      "repo_sha_tree",
+      "tool_versions",
+      "source_endpoints_and_network_policy",
+      "tenant_scope_policy",
+      "cold_clean_worker_preparation",
+      "immutable_identities_requested"
+    ],
+    "required_metrics": [
+      "origin_metadata_control_bytes",
+      "origin_immutable_body_bytes",
+      "shared_served_bytes",
+      "native_local_reuse_observations",
+      "physical_retained_bytes_before_after",
+      "eviction_refetch_bytes",
+      "failure_bypass_reasons"
+    ],
+    "proven_not_proven": {
+      "proven": [
+        "CJ-V05-PRESSURE-P1: reuse.evict envelopes + ledger after budget fill",
+        "CJ-V05-PRESSURE-P2: The set of evicted identity keys is a subset of the reuse namespace; no deletion record references a durable namespace identity",
+        "CJ-V05-PRESSURE-P3: Post-eviction durable-state digest set string-equals the pre-eviction set (RuntimeRevision/Checkpoint/Product Artifact byte-identity + presence)",
+        "CJ-V05-PRESSURE-P4: refetch_after_eviction envelope paired with the origin fetch"
+      ],
+      "not_proven": [
+        "CJ-V05-PRESSURE-P3-realhost: T-012 must bind: the real reuse-namespace storage budget/eviction environment and real durable-state verification across RuntimeRevision/Checkpoint/Product Artifact namespaces."
+      ],
+      "environment_identity": "windows-integration-inmemory:89b9deb89d29:node-24.21.0",
+      "environment_vs_defect": "ENVIRONMENT_LIMITATION: unproven elements are real-host properties only (deferred to T-012); no defect-class finding on this journey"
+    }
+  },
+  "actual": {
+    "oracle_results": [
+      {
+        "id": "CJ-V05-PRESSURE-P1",
+        "kind": "positive",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "reuse.evict envelopes + ledger after budget fill",
+        "expected": null,
+        "actual": {},
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-PRESSURE-P2",
+        "kind": "positive",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "The set of evicted identity keys is a subset of the reuse namespace; no deletion record references a durable namespace identity",
+        "expected": null,
+        "actual": {
+          "evicted_keys": [
+            "reuse/v1/public/oci/sha256/8f8ce58779f4bb3e77f42e10abcefc8656c148ae67e4b94caa580c4fd192c1e6"
+          ],
+          "remaining_reuse_keys": [
+            "reuse/v1/public/oci/sha256/85ddb8d9f7e2d513411db6adb33dd9e75d757105ed0b5a28a910418dd271832d"
+          ]
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-PRESSURE-P3",
+        "kind": "positive",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "Post-eviction durable-state digest set string-equals the pre-eviction set (RuntimeRevision/Checkpoint/Product Artifact byte-identity + presence)",
+        "expected": null,
+        "actual": {
+          "durable_digests_before_after_identical": true,
+          "keys": [
+            "runtime-revisions/rr-0001-deterministic.json",
+            "checkpoints/cp-0001.json",
+            "product-artifacts/pa-0001.bin"
+          ]
+        },
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-PRESSURE-P4",
+        "kind": "positive",
+        "status": "PROVEN_AT_INTEGRATION",
+        "summary": "refetch_after_eviction envelope paired with the origin fetch",
+        "expected": null,
+        "actual": {},
+        "t012_requirement": null
+      },
+      {
+        "id": "CJ-V05-PRESSURE-P3-realhost",
+        "kind": "positive",
+        "status": "NOT_PROVEN_AT_INTEGRATION",
+        "summary": "Real physical storage pressure on the deployed shared backend (real disk, real durable namespaces) is modeled with the in-memory backend at integration depth.",
+        "expected": null,
+        "actual": null,
+        "t012_requirement": "T-012 must bind: the real reuse-namespace storage budget/eviction environment and real durable-state verification across RuntimeRevision/Checkpoint/Product Artifact namespaces."
+      }
+    ],
+    "metrics_12_3": {
+      "origin_metadata_control_bytes": {
+        "total_bytes": 579,
+        "measured_contribution_bytes": 579,
+        "measurement_quality": "exact",
+        "contributing_event_count": 4
+      },
+      "origin_artifact_body_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 656,
+        "measurement_quality": "exact",
+        "contributing_event_count": 4
+      },
+      "shared_served_bytes": {
+        "total_bytes": 0,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "exact",
+        "contributing_event_count": 1
+      },
+      "native_observed_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "physical_retained_delta_bytes": {
+        "total_bytes": 429,
+        "measured_contribution_bytes": 429,
+        "measurement_quality": "exact",
+        "contributing_event_count": 3
+      },
+      "current_measured_physical_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "eviction_accounting": {
+        "evicted_bytes_total": 656,
+        "evicted_measurement_quality": "exact",
+        "evicted_contributing_event_count": 1,
+        "evicted_measured_event_count": 1,
+        "refetched_origin_bytes_total": null,
+        "refetched_measurement_quality": "exact",
+        "refetched_contributing_event_count": 1,
+        "refetched_measured_event_count": 0,
+        "net_eviction_savings_bytes": null
+      },
+      "failure_bypass_reasons": {
+        "verdict_tallies": {
+          "native_hit": 0,
+          "shared_lookup_hit": 1,
+          "shared_lookup_miss": 1,
+          "origin_only": 3,
+          "bypass": 0,
+          "reject": 0,
+          "failure": 0
+        },
+        "reason_code_tallies": {
+          "native_hit": 0,
+          "shared_object_available": 1,
+          "shared_object_missing": 1,
+          "shared_object_unavailable": 0,
+          "reuse_policy_not_eligible": 0,
+          "reuse_disabled": 0,
+          "no_safe_shared_source": 2,
+          "budget_not_permitted": 0,
+          "mutable_reference_requires_resolution": 0,
+          "integrity_mismatch": 0,
+          "scope_not_authorized": 0,
+          "unsafe_source": 0,
+          "origin_denied": 0,
+          "origin_unavailable": 0,
+          "auth_failure": 0,
+          "resolution_failed": 0
+        },
+        "eviction_reason_tallies": {
+          "storage_quota": 0,
+          "storage_pressure": 2,
+          "ttl_expired": 0,
+          "manual_policy": 0,
+          "tenant_policy": 0
+        }
+      },
+      "reconciliation": {
+        "status": "not_computable",
+        "expected_served_bytes": 656,
+        "observed_served_bytes": 656,
+        "delta_bytes": 0,
+        "measurement_quality": "not_measured",
+        "mismatched_journey_count": 0,
+        "not_computable_journey_count": 1,
+        "findings": [],
+        "findings_truncated": false
+      },
+      "accepted_event_count": 5,
+      "provenance": {
+        "first_event_timestamp": "2026-10-05T01:50:44Z",
+        "last_event_timestamp": "2026-10-05T01:50:44.266Z",
+        "operation_count": 4,
+        "event_refs": [
+          "2026-10-05T01:50:44Z/j8-fill-1",
+          "2026-10-05T01:50:44Z/j8-fill-2",
+          "2026-10-05T01:50:44Z/reuse-scope",
+          "2026-10-05T01:50:44Z/reuse-scope",
+          "2026-10-05T01:50:44.266Z/j8-refetch-1"
+        ],
+        "event_refs_truncated": false
+      }
+    },
+    "environment_facts": {
+      "configured_global_budget_bytes": 1085,
+      "fill": {
+        "layer_admitted": true,
+        "config_admitted": true,
+        "manifest_refused": true,
+        "refusal_reason": "publication failed: quota_exceeded: admission would exceed the global reuse storage budget of 1085 bytes (retained 1085, incoming 683, reserved for in-flight admissions 0)"
+      },
+      "eviction": {
+        "reason": "storage_pressure",
+        "scanned": 2,
+        "deleted": 1,
+        "freedBytes": 656
+      },
+      "evicted_keys": [
+        "reuse/v1/public/oci/sha256/8f8ce58779f4bb3e77f42e10abcefc8656c148ae67e4b94caa580c4fd192c1e6"
+      ],
+      "durable_digests_identical": true,
+      "refetch": {
+        "source": "origin",
+        "ledger_events": 1
+      }
+    }
+  },
+  "observations": [
+    {
+      "name": "accepted_event_count",
+      "value": 5,
+      "at": "2026-10-05T01:50:44.269Z"
+    },
+    {
+      "name": "reconciliation_status",
+      "value": "not_computable",
+      "at": "2026-10-05T01:50:44.269Z"
+    },
+    {
+      "name": "verdict",
+      "value": "PASS",
+      "at": "2026-10-05T01:50:44.269Z"
+    }
+  ],
+  "actions": [
+    {
+      "name": "composeReuseStack",
+      "count": 1,
+      "result": "composed"
+    },
+    {
+      "name": "envelopes collected through the composed sink",
+      "count": 5,
+      "result": null
+    },
+    {
+      "name": "frozen-envelope structural validation",
+      "count": 1,
+      "result": "PASS"
+    }
+  ],
+  "timestamps": {
+    "started_at": "2026-10-05T01:50:44.253Z",
+    "finished_at": "2026-10-05T01:50:44.269Z"
+  },
+  "artifact_refs": [
+    "verify/harness/fixtures/v0.5/events/pressure-storage-snapshot-before.json",
+    "verify/harness/fixtures/v0.5/events/pressure-evict.json",
+    "verify/harness/fixtures/v0.5/events/pressure-storage-snapshot-after.json",
+    "verify/harness/fixtures/v0.5/events/pressure-refetch-after-eviction.json"
+  ],
+  "limitations": [
+    "Integration depth only: the composed stack runs on an in-memory backend, an isolated :memory: catalog and injected origin/native fakes; no real network, real registry, real package manager or real worker filesystem participated.",
+    "The v0.5 catalog scope floor (e3) is NOT claimed by this document: real-host execution remains the T-012 concern; every real-host-only oracle element is recorded NOT_PROVEN_AT_INTEGRATION with its exact T-012 binding requirement.",
+    "Event fixtures under verify/harness/fixtures/v0.5/events/ are reference samples; payload fixtures (oci/npm/pypi/tenancy bodies and identities) were bound as the actual artifact bytes served by the origin fakes."
+  ],
+  "sanitization": {
+    "status": "PASS",
+    "notes": "no credentials, signed URLs or private keys; tenant fixture credentials used in-transit are synthetic fixture values recorded nowhere in this document"
+  }
+}
