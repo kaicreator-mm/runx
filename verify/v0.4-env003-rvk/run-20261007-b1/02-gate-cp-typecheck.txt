@@ -1,0 +1,6 @@
+== gate 02: pnpm --filter @ecf/control-plane typecheck ==
+
+> @ecf/control-plane@0.1.0 typecheck C:\xDev\kAiCreator\runx\env003-revoke\packages\control-plane
+> tsc --noEmit -p tsconfig.json
+
+EXIT=0

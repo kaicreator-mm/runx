@@ -196,14 +196,14 @@ function createFence(created: EnvironmentCreateResult): EnvironmentFence {
   };
 }
 
-async function createAllocated(f: Fixture): Promise<EnvironmentCreateResult> {
+async function createAllocated(f: Fixture, requestKey = "env003-create"): Promise<EnvironmentCreateResult> {
   const created = await f.service.create(
     principal(),
     REVISION_ID,
     WORKSPACE,
     SPEC.compute,
     SPEC.network,
-    "env003-create",
+    requestKey,
   );
   if (created.allocation?.status !== "allocated") throw new Error("fixture requires fixed allocation");
   return created;
@@ -562,6 +562,152 @@ describe("ENV003 EnvironmentAgentRegistry", () => {
       expect(f.registry.handleResult(executionResult(command), TOKEN).disposition).toBe("stale");
       expect(f.registry.listEvidence().some((entry) => entry.kind === "incarnation-revoked")).toBe(true);
       expect(f.store.findLiveAllocation("environment", command.env_id, command.generation)?.state).toBe("live");
+    } finally {
+      f.store.close();
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // #227 (v0.4-ENV003-RVK1): incarnation revoke during the PREPARE window.
+  // Authority: the ENV002 frozen state machine has exactly one durable exit
+  // from CREATING — commitEnvironmentReady under the still-active CREATE op
+  // (sqlite.ts READY-commit CAS requires state='CREATING' + the active op;
+  // advanceEnvironmentOperation performs no CREATING state transition; ENV001
+  // admits no operation kind for an existing CREATING environment) — so a
+  // typed terminal failure would seal the Environment in CREATING forever
+  // (READY commit requires the active op). The prescribed convergence is
+  // RE-QUEUE to the successor incarnation (K5: the prior command is
+  // tombstoned, never replayed; K1: the fresh command re-binds under
+  // re-verified current authority).
+  // -------------------------------------------------------------------------
+
+  it("#227 AC-RVK-1: revoke during the prepare window re-queues to the successor; the Environment converges READY, never stranded CREATING", async () => {
+    const f = fixture();
+    try {
+      const created = await createAllocated(f);
+      f.registry.queuePrepare({
+        principal: principal(), fence: createFence(created), ownerId: created.ownerId, allocation: fixedRef(created),
+      });
+      const first = await f.registry.poll({
+        agent_id: AGENT_ID, agent_incarnation_id: INCARNATION, capability: CAPABILITY,
+      }, TOKEN);
+      if (first?.command_kind !== "prepare") throw new Error("prepare command missing");
+
+      // The revoke lands mid-window: the successor incarnation of the SAME
+      // owner agent polls. Bounded convergence — the SAME poll that observes
+      // the revoke returns the re-queued FRESH prepare command.
+      const successorPoll = await f.registry.poll({
+        agent_id: AGENT_ID, agent_incarnation_id: "inc-env003-2", capability: CAPABILITY,
+      }, TOKEN);
+      if (successorPoll?.command_kind !== "prepare") {
+        throw new Error(`successor poll did not receive the re-queued prepare command: ${JSON.stringify(successorPoll)}`);
+      }
+      expect(successorPoll.command_id).not.toBe(first.command_id);
+      expect(successorPoll.agent_incarnation_id).toBe("inc-env003-2");
+      expect(successorPoll.op_id).toBe(first.op_id);
+      expect(successorPoll.execution_id).toBe(first.execution_id);
+
+      // The re-queue itself mutates no durable authority: still CREATING under
+      // the same active CREATE op with the live allocation (P3-OBS-1: the
+      // revoke frees nothing and terminalizes nothing).
+      const mid = f.store.getEnvironment(created.environment.env_id);
+      expect(mid?.state).toBe("CREATING");
+      expect(mid?.active_operation_id).toBe(created.operation.op_id);
+      expect(f.store.findLiveAllocation("environment", created.environment.env_id, created.environment.generation)?.state).toBe("live");
+      expect(f.registry.listEvidence().some((entry) =>
+        entry.kind === "incarnation-revoked" && entry.command_id === first.command_id,
+      )).toBe(true);
+
+      // The successor completes the prepare through the UNCHANGED ENV002
+      // authority: CREATING -> READY, CREATE op COMPLETED (the only durable
+      // exit from CREATING).
+      expect(f.registry.handleResult(prepareResult(successorPoll), TOKEN).disposition).toBe("accepted");
+      const env = f.store.getEnvironment(created.environment.env_id);
+      expect(env?.state).toBe("READY");
+      expect(env?.current_owner_id).toBe(created.ownerId);
+      expect(f.store.getEnvironmentOperation(created.operation.op_id)?.phase).toBe("COMPLETED");
+      expect(f.store.getEnvironmentOwner(created.ownerId)?.agent_incarnation_id).toBe("inc-env003-2");
+    } finally {
+      f.store.close();
+    }
+  });
+
+  it("#227 AC-RVK-2: the stale intent cannot double-execute — the revoked command/result stay inert and the revoked incarnation cannot reattach", async () => {
+    const f = fixture();
+    try {
+      const created = await createAllocated(f);
+      f.registry.queuePrepare({
+        principal: principal(), fence: createFence(created), ownerId: created.ownerId, allocation: fixedRef(created),
+      });
+      const first = await f.registry.poll({
+        agent_id: AGENT_ID, agent_incarnation_id: INCARNATION, capability: CAPABILITY,
+      }, TOKEN);
+      if (first?.command_kind !== "prepare") throw new Error("prepare command missing");
+      const successorPoll = await f.registry.poll({
+        agent_id: AGENT_ID, agent_incarnation_id: "inc-env003-2", capability: CAPABILITY,
+      }, TOKEN);
+      if (successorPoll?.command_kind !== "prepare") throw new Error("re-queued prepare command missing");
+
+      // A late result from the revoked incarnation is typed stale evidence
+      // with zero mutation — even before the successor completes.
+      expect(f.registry.handleResult(prepareResult(first), TOKEN)).toEqual({
+        ack: true, disposition: "stale", reason: "agent incarnation is stale",
+      });
+      expect(f.store.getEnvironment(created.environment.env_id)?.state).toBe("CREATING");
+
+      // A re-poll by the revoked incarnation can neither revoke the
+      // successor's delivery (K5 no-reattach is monotonic) nor receive any
+      // command for this intent.
+      expect(await f.registry.poll({
+        agent_id: AGENT_ID, agent_incarnation_id: INCARNATION, capability: CAPABILITY,
+      }, TOKEN)).toBeNull();
+      expect(f.registry.listEvidence().some((entry) => entry.command_id === successorPoll.command_id)).toBe(false);
+      // The successor still holds its delivery: redelivery to it is idempotent.
+      expect(await f.registry.poll({
+        agent_id: AGENT_ID, agent_incarnation_id: "inc-env003-2", capability: CAPABILITY,
+      }, TOKEN)).toEqual(successorPoll);
+
+      // Successor completes; the revoked incarnation's post-completion result
+      // stays inert — no second mutation, no double execution.
+      expect(f.registry.handleResult(prepareResult(successorPoll), TOKEN).disposition).toBe("accepted");
+      const ready = f.store.getEnvironment(created.environment.env_id);
+      expect(ready?.state).toBe("READY");
+      const versionAfterReady = ready?.state_version;
+      expect(f.registry.handleResult(prepareResult(first), TOKEN).disposition).toBe("stale");
+      expect(f.registry.handleResult(prepareResult(successorPoll), TOKEN).disposition).toBe("duplicate");
+      const after = f.store.getEnvironment(created.environment.env_id);
+      expect(after?.state).toBe("READY");
+      expect(after?.state_version).toBe(versionAfterReady);
+      expect(f.store.getEnvironmentOperation(created.operation.op_id)?.phase).toBe("COMPLETED");
+    } finally {
+      f.store.close();
+    }
+  });
+
+  it("#227 AC-RVK-2: normal (non-revoked) prepare/execute flows are unchanged — same-incarnation redelivery and completion behave exactly as before", async () => {
+    const f = fixture();
+    try {
+      const created = await makeReady(f);
+      const ready = f.store.listEnvironments(TENANT, 100)[0];
+      if (ready == null || ready.current_owner_id == null) throw new Error("READY Environment missing");
+      expect(ready.state).toBe("READY");
+      expect(ready.current_owner_id).toBe(created.ownerId);
+      // A second environment goes through the normal prepare flow while the
+      // first is already READY: no cross-intent interference from the
+      // re-queue bookkeeping.
+      const created2 = await createAllocated(f, "env003-create-2");
+      f.registry.queuePrepare({
+        principal: principal(), fence: createFence(created2), ownerId: created2.ownerId, allocation: fixedRef(created2),
+      });
+      const poll1 = await f.registry.poll({
+        agent_id: AGENT_ID, agent_incarnation_id: INCARNATION, capability: CAPABILITY,
+      }, TOKEN);
+      if (poll1?.command_kind !== "prepare") throw new Error("second prepare command missing");
+      expect(await f.registry.poll({
+        agent_id: AGENT_ID, agent_incarnation_id: INCARNATION, capability: CAPABILITY,
+      }, TOKEN)).toEqual(poll1);
+      expect(f.registry.handleResult(prepareResult(poll1), TOKEN).disposition).toBe("accepted");
+      expect(f.store.getEnvironment(created2.environment.env_id)?.state).toBe("READY");
     } finally {
       f.store.close();
     }
