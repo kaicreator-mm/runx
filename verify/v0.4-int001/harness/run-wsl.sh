@@ -256,6 +256,14 @@ up)
       node "$HARNESS/drivers/neg-wsl-drive.mjs" | tee "$EV/11-neg-wsl-drive.txt"
     NEG_RC="${PIPESTATUS[0]}"
     DRIVE_RC="$CJ_RC/$NEG_RC"
+    # R3 class (a) scheduling: signal the Windows browser legs to start only
+    # AFTER the API drivers finish — the diagnostic run found the node
+    # runner's capture/restore busy flag is runner-wide (routed defect #5),
+    # so concurrent journeys' commands collided with the negatives'
+    # release-internal captures (typed NOT_QUIESCENT refusals unrelated to
+    # the scenarios under test). The browser journey is sequenced behind the
+    # API journeys; defect #5 stays recorded with the diagnostic evidence.
+    date -u +%Y-%m-%dT%H:%M:%SZ > "$EV/api-drivers-done.marker"
   else
     ( for i in $(seq 1 120); do docker ps -a --filter "label=ecf.net001.managed" --format "{{.Names}} {{.Status}}" >> "$RUN_ROOT/p2/docker-live.txt" 2>&1; sleep 1; done ) &
     CAP=$!

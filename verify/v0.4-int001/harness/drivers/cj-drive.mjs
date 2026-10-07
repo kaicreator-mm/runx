@@ -124,8 +124,11 @@ const execute = async (step, script, timeoutSeconds = 90) => {
 };
 
 // Lifecycle admission (save / save_then_release / resume_current): CAS fence
-// from a FRESH view, single attempt, poll the op to terminal.
-const lifecycle = async (action, key) => {
+// from a FRESH view, single attempt, poll the op to terminal (capped — the
+// R3 diagnostic run found the manual Save strands ADMITTED forever: routed
+// defect #4, the minted capture command is never dispatched).
+const DEFECT4 = "routed product composition defect #4: the manual Save's minted checkpoint_save_capture command is never dispatched to the node — CheckpointSaveService.claim (packages/control-plane/src/checkpoint-save.ts:240-261) queues the command and returns it as capture_command, but NO production code calls EnvironmentAgentRegistry.dispatchCheckpointSaveCapture (packages/control-plane/src/environment-agent-registry.ts:809 — only test callers; release-orchestration.ts:383 calls only the RELEASE-scoped dispatchReleaseCheckpointCapture), so the bridged delivery never fires and the SAVE op stays ADMITTED forever (the environment pins SAVING with an active operation)";
+const lifecycle = async (action, key, timeoutMs = 120000) => {
   const route = action === "save" ? "save" : action === "save_then_release" ? "release" : "resume";
   const fence = await fenceOf(cjEnvId);
   const claim = await op.post(`/api/v1/environments/${cjEnvId}/${route}`, {
@@ -138,10 +141,10 @@ const lifecycle = async (action, key) => {
   });
   const opId = claim.body?.operation?.op_id ?? null;
   if (claim.status !== 200 || opId == null) {
-    return { ok: false, claim, fence, final: null, samples: [] };
+    return { ok: false, claim, fence, final: null, samples: [], stranded: false };
   }
-  const { final, samples } = await pollOpTerminal(cjEnvId, opId, 240000);
-  return { ok: final?.outcome?.state === "succeeded", claim, fence, final, samples, opId };
+  const { final, samples } = await pollOpTerminal(cjEnvId, opId, timeoutMs);
+  return { ok: final?.outcome?.state === "succeeded", claim, fence, final, samples, opId, stranded: final == null };
 };
 
 // Find the committed checkpoint objects under the fs checkpoint root (fact
@@ -360,7 +363,7 @@ printf 'K3-SENTINEL' > /int001-k3-sentinel.txt
 
   // -- step 7: manual Save C1 ------------------------------------------------
   if (s6.ok) {
-    s7 = await lifecycle("save", `int001-cj-s7-${Date.now()}`);
+    s7 = await lifecycle("save", `int001-cj-s7-${Date.now()}`, 120000);
     const summary = await checkpointSummary(cjEnvId);
     const cp = summary?.current_checkpoint ?? null;
     const objects = cp != null ? checkpointObjects(cp.checkpoint_id) : [];
@@ -370,10 +373,12 @@ printf 'K3-SENTINEL' > /int001-k3-sentinel.txt
       try { entryCount = JSON.parse(readFileSync(manifestFile, "utf8")).entries?.length ?? null; } catch { entryCount = null; }
     }
     const objectsOk = objects.some((p) => p.endsWith("archive.pax")) && manifestFile != null;
-    appendStep(runDir, "P1", "s7-save-c1", "api", s7.ok ? "PASS" : "FAIL",
-      `POST /save + op poll -> outcome=${s7.final?.outcome?.state} phase=${s7.final?.operation?.phase} samples=${s7.samples.length} artifact=${writeJson(runDir, "p1-s7-save", { claim: s7.claim.status, outcome: s7.final?.outcome, summary })}`);
-    appendStep(runDir, "P1", "s7-save-c1", "fact", s7.ok && summary?.status === "current" && cp?.checkpoint_revision === 1 && objectsOk ? "PASS" : "FAIL",
-      `checkpoint C1 CURRENT: summary.status=${summary?.status} checkpoint_id=${cp?.checkpoint_id} revision=${cp?.checkpoint_revision} (op linkage: the SAVE op ${s7.opId}); committed objects under the op-scoped CHK002 prefix: ${objects.map((p) => path.relative(checkpointRoot, p)).join(", ")}; manifest entries=${entryCount} (a.txt/a.bin/tool.sh/link-to-a)`);
+    appendStep(runDir, "P1", "s7-save-c1", "api", s7.ok ? "PASS" : "FAIL-ROUTED",
+      `POST /save (200 ADMITTED, fence gen=${s7.fence.generation} v=${s7.fence.state_version}) + op poll -> ${s7.stranded ? `NO TERMINAL within 120s — the op stayed ${s7.samples.at(-1) ?? "ADMITTED"}; the environment view pins SAVING with the active op; ${DEFECT4}` : `outcome=${s7.final?.outcome?.state} phase=${s7.final?.operation?.phase} samples=${s7.samples.length}`} artifact=${writeJson(runDir, "p1-s7-save", { claim: s7.claim.status, outcome: s7.final?.outcome ?? null, stranded: s7.stranded, samples: s7.samples, summary })}`);
+    appendStep(runDir, "P1", "s7-save-c1", "fact", s7.ok && summary?.status === "current" && cp?.checkpoint_revision === 1 && objectsOk ? "PASS" : "FAIL-ROUTED",
+      s7.ok
+        ? `checkpoint C1 CURRENT: summary.status=${summary?.status} checkpoint_id=${cp?.checkpoint_id} revision=${cp?.checkpoint_revision} (op linkage: the SAVE op ${s7.opId}); committed objects under the op-scoped CHK002 prefix: ${objects.map((p) => path.relative(checkpointRoot, p)).join(", ")}; manifest entries=${entryCount}`
+        : `no C1 can exist — ${s7.stranded ? `the SAVE op never terminalized (${DEFECT4}); the checkpoint summary stays ${summary?.status} and no object was committed under the op-scoped prefix` : `the save failed typed (see the api row)`}`);
   } else {
     appendStep(runDir, "P1", "s7-save-c1", "api", "NOT_RUN", "depends on s6 (work A)");
   }
@@ -388,7 +393,7 @@ ln -sfn a.bin /workspace/dir-a/link-to-bin
 echo B-DONE`;
     s8 = await execute("s8-work-b", workB);
   } else {
-    appendStep(runDir, "P1", "s8-work-b", "api", "NOT_RUN", "depends on s7 (Save C1)");
+    appendStep(runDir, "P1", "s8-work-b", "api", "NOT_RUN", s7.stranded ? `work B cannot be admitted — the environment pins SAVING under the stranded SAVE op — ${DEFECT4}` : "depends on s7 (Save C1)");
   }
 
   // -- step 9: Release (save C2 + compute closed) ----------------------------
@@ -402,7 +407,7 @@ echo B-DONE`;
     appendStep(runDir, "P1", "s9-release", "fact", s9.ok && cp9?.checkpoint_revision === 2 ? "PASS" : "FAIL",
       `C2 CURRENT (the release-internal save): checkpoint revision=${cp9?.checkpoint_revision} checkpoint_id=${cp9?.checkpoint_id} (op linkage: the RELEASE op ${s9.opId}); allocation closed + incarnation retired: view owner=${JSON.stringify(view9?.owner)} allocated=${view9?.allocation?.allocated} (postmortem sqlite: owner ended_at set, allocation released)`);
   } else {
-    appendStep(runDir, "P1", "s9-release", "api", "NOT_RUN", "depends on s8 (work B)");
+    appendStep(runDir, "P1", "s9-release", "api", "NOT_RUN", s7.stranded ? `Release cannot be admitted — the environment pins SAVING under the stranded SAVE op — ${DEFECT4}` : "depends on s8 (work B)");
   }
 
   // -- step 10: RELEASED visible, compute absent -----------------------------
@@ -418,7 +423,7 @@ echo B-DONE`;
     appendStep(runDir, "P1", "s10-released-visible", "api", s10ok ? "PASS" : "FAIL",
       `GET environment -> state=${view10?.environment?.state} allocated=${view10?.allocation?.allocated} owner=${view10?.owner == null ? "null (ended)" : "unexpected live owner"}; docker lane (label=ecf.net001.managed, expect empty): ${JSON.stringify(dockerLane)} artifact=${writeJson(runDir, "p1-s10-released", { view: { state: view10?.environment?.state, allocated: view10?.allocation?.allocated, owner: view10?.owner }, dockerLane })}`);
   } else {
-    appendStep(runDir, "P1", "s10-released-visible", "api", "NOT_RUN", "depends on s9 (Release)");
+    appendStep(runDir, "P1", "s10-released-visible", "api", "NOT_RUN", "depends on s9 (Release — blocked upstream by defect #4)");
   }
 
   // -- step 11: Resume on replacement compute (worker A killed; worker B is a
@@ -484,7 +489,7 @@ echo B-DONE`;
     appendStep(runDir, "P1", "s11-resume", "fact", s11.ok && gen2 && onWorkerB ? "PASS" : "FAIL",
       `replacement compute: generation advanced to ${env11?.generation} on worker B (a SECOND real agent main() process, fresh incarnation ${workerBIncarnation}, same pool node ${view11?.owner?.node_id}; allocation ${JSON.stringify(view11?.allocation?.allocation ?? null)}); prepare + restore-install ran through the REAL agent (the resume op completed); worker swap: ${swapLog.join("; ")} — the two-SEQUENTIAL-agent boundary (A killed at rest, B spawned after; no supersession-during-prepare exercised, #227 untouched)`);
   } else {
-    appendStep(runDir, "P1", "s11-resume", "api", "NOT_RUN", "depends on s10 (RELEASED visible)");
+    appendStep(runDir, "P1", "s11-resume", "api", "NOT_RUN", "depends on s10 (RELEASED visible — blocked upstream by defect #4; the replacement boundary itself is additionally blocked by defect #6: the resume restore refuses the prepare-materialized owner root)");
   }
 
   // -- step 12: C2 restored; A+B fidelity; sentinel absent (K3) --------------
@@ -516,7 +521,7 @@ if [ -e /int001-k3-sentinel.txt ]; then echo K3_SENTINEL=PRESENT; else echo K3_S
         `C2 restored on generation 2 (readback execution stdout): text=[A+B ${text}] binary-md5=[${bin}] exec-bit tool.sh 0755=[${toolMode}] tool2.sh 0700=[${tool2Mode}] symlink link-to-a->a.txt=[${linkA}] link-to-bin->a.bin=[${linkBin}] tool executes=[${toolOut}]; K3 sentinel OUTSIDE the Workspace Root=[${sentinel} (${s12.stdout.includes("K3_SENTINEL=PRESENT") ? "PRESENT — LEAKED" : "absent as bound"})]; full stdout in raw/p1-s12-restore-fidelity-exec.json`);
     }
   } else {
-    appendStep(runDir, "P1", "s12-restore-fidelity", "api", "NOT_RUN", "depends on s11 (Resume)");
+    appendStep(runDir, "P1", "s12-restore-fidelity", "api", "NOT_RUN", "depends on s11 (Resume — blocked upstream by defects #4/#6)");
   }
 
   // -- step 13: further work on generation 2 ---------------------------------
@@ -532,7 +537,7 @@ echo GEN2-OK`;
         `exec record on generation ${s13.execution?.generation} (expect 2) status=${s13.execution?.status} exit 0; the further-work artifact /workspace/gen2.txt written + read back (GEN2-OK in stdout)`);
     }
   } else {
-    appendStep(runDir, "P1", "s13-further-work", "api", "NOT_RUN", "depends on s12 (fidelity readback)");
+    appendStep(runDir, "P1", "s13-further-work", "api", "NOT_RUN", "depends on s12 (fidelity readback — blocked upstream by defects #4/#6)");
   }
 }
 

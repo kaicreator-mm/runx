@@ -171,17 +171,25 @@ if (published) {
         await page.waitForTimeout(1500);
       }
       // the terminal output renders on the LATEST execution's detail page
-      // ([data-output-stream="stdout"] — the bounded, escaped log lane).
-      await page.goto(`${baseUrl}${executionsUrl}`);
-      const latestId = await page.locator("tr[data-exec-row]").first().getAttribute("data-execution-id").catch(() => null);
+      // ([data-output-stream="stdout"] — the bounded, escaped log lane); the
+      // log ingestion can lag the terminal observation, so retry briefly.
       let stdoutText = "";
+      let latestId = null;
+      for (let attempt = 0; attempt < 6 && latestId == null; attempt += 1) {
+        await page.goto(`${baseUrl}${executionsUrl}`);
+        latestId = await page.locator("tr[data-exec-row]").first().getAttribute("data-execution-id").catch(() => null);
+        if (latestId == null) await page.waitForTimeout(1500);
+      }
       if (latestId != null) {
-        await page.goto(`${baseUrl}${executionsUrl}/${latestId}`);
-        stdoutText = (await page.locator('[data-output-stream="stdout"]').allInnerTexts().catch(() => [])).join("\n");
+        for (let attempt = 0; attempt < 6 && !stdoutText.includes(marker); attempt += 1) {
+          await page.goto(`${baseUrl}${executionsUrl}/${latestId}`);
+          stdoutText = (await page.locator('[data-output-stream="stdout"]').allInnerTexts().catch(() => [])).join("\n");
+          if (!stdoutText.includes(marker)) await page.waitForTimeout(2000);
+        }
       }
       return { ok: terminalState === "succeeded" && stdoutText.includes(marker), terminalState, stdoutText, states };
     };
-    const lifecycleUi = async (kind) => {
+    const lifecycleUi = async (kind, maxIterations = 150) => {
       await page.goto(`${baseUrl}/environments/${envId}`);
       const form = page.locator(`form[action='/environments/${envId}/${kind}']`);
       if ((await form.count()) !== 1) return { ok: false, reason: `${kind} form absent` };
@@ -194,7 +202,7 @@ if (published) {
       // a pill equal to it is a one-sample render LAG (the page renders the
       // last poll; the reload lands next iteration). Lag is expected; AHEAD
       // of every recent API observation is the optimism failure (N10 kernel).
-      for (let i = 0; i < 150; i += 1) {
+      for (let i = 0; i < maxIterations; i += 1) {
         const api1 = await apiEnvRaw(envId);
         const pill = await page.locator("[data-env-detail]").getAttribute("data-state").catch(() => null);
         const api2 = await apiEnvRaw(envId);
@@ -230,12 +238,26 @@ echo UI-WORK-A-DONE`);
       // N10 executing-progress-truth: pill==API during a longer execution.
       const longRun = await runExecute("UI-LONG-DONE", `sleep 8 && echo UI-LONG-DONE`, 60);
       noteN10("executing-progress-truth", longRun.ok ? "PASS" : "FAIL", `the execution page renders op progress ([data-outcome-state] nonterminal samples=${(longRun.states ?? []).filter((s) => s === "running").length}) and ONLY the terminal render shows success (terminal=${longRun.terminalState}); the environment pill stayed READY (EXECUTE never mutates the environment state)`);
-      // s7 UI: Save -> SAVING -> terminal.
-      const s7 = await lifecycleUi("save");
+      // s7 UI: Save -> SAVING -> terminal. The window is capped (~2.5 min):
+      // the R3 diagnostic run found the manual Save strands SAVING forever
+      // (routed product defect #4 — the minted capture command is never
+      // dispatched; see the cj-drive s7 row + identity.md).
+      const SAVE_DEFECT4 = "routed product composition defect #4: the manual Save's minted checkpoint_save_capture command is never dispatched to the node (checkpoint-save.ts:240-261 queues + returns it; dispatchCheckpointSaveCapture at environment-agent-registry.ts:809 has zero production callers) — the SAVE op stays ADMITTED forever and the environment pins SAVING";
+      const s7 = await lifecycleUi("save", 45);
       const cpPill = await page.locator("[data-checkpoint-status]").first().getAttribute("data-checkpoint-status").catch(() => null);
-      note("s7-save-c1", s7.ok && s7.finalPill === "READY" ? "PASS" : "FAIL", `save form -> SAVING window pills=${s7.windowPills.slice(0, 10).join(" ")} final pill=${s7.finalPill} checkpoint pill=${cpPill} ${await shot(page, "p1-09-after-save.png")}`);
+      const s7stranded = s7.finalPill === "SAVING";
+      note("s7-save-c1", s7.ok && s7.finalPill === "READY" ? "PASS" : "FAIL-ROUTED",
+        s7stranded
+          ? `save form -> the pill pinned SAVING through the capped window (${s7.windowPills.length} samples, pill==API truthful at every instant) and the checkpoint pill stayed ${cpPill} — ${SAVE_DEFECT4} ${await shot(page, "p1-09-after-save.png")}`
+          : `save form -> window pills=${s7.windowPills.slice(0, 10).join(" ")} final pill=${s7.finalPill} checkpoint pill=${cpPill} ${await shot(page, "p1-09-after-save.png")}`);
       noteN10("saving-pill-equals-api", s7.truthful ? "PASS" : "FAIL", `SAVING window: rendered pill within the API bracket at every sampled instant (${s7.windowPills.length} samples: ${[...new Set(s7.windowPills.map((s) => s.split("/")[0]))].join(",")})`);
-      // s8 UI: work B.
+      // s8 UI: work B — unreachable when s7 stranded the environment SAVING
+      // (defect #4): every later lifecycle leg records NOT_RUN on it.
+      if (s7stranded) {
+        for (const [s, l] of [["s8-work-b", "second execution"], ["s9-release", "release form"], ["s10-released-visible", "RELEASED pill"], ["s11-resume", "resume form"], ["s12-restore-fidelity", "post-resume execution view"], ["s13-further-work", "further-work execution view"]]) {
+          note(s, "NOT_RUN", `${l} — the environment pins SAVING under the stranded manual-Save op (defect #4; additionally #6 blocks the resume chain)`);
+        }
+      } else {
       const s8 = await runExecute("UI-WORK-B-DONE", `set -e
 printf 'UI-B-appended' >> /workspace/ui-dir/a.txt
 echo UI-WORK-B-DONE`);
@@ -266,6 +288,7 @@ echo UI-READBACK-DONE`);
 printf 'ui-gen2' > /workspace/ui-gen2.txt
 echo UI-GEN2-DONE`);
       note("s13-further-work", s13.ok ? "PASS" : "FAIL", `further-work execution on the resumed environment -> terminal=${s13.terminalState} marker=${s13.stdoutText.includes("UI-GEN2-DONE")} ${await shot(page, "p1-15-gen2.png")}`);
+      }
     } else {
       for (const [s, l] of [["s6-work-a", "execute form"], ["s7-save-c1", "save form"], ["s9-release", "release form"], ["s10-released-visible", "RELEASED pill"], ["s11-resume", "resume form"], ["s12-restore-fidelity", "post-resume execution view"], ["s13-further-work", "further-work execution view"]]) {
         note(s, "NOT_RUN", `${l} — the environment never reached a projectable READY view`);

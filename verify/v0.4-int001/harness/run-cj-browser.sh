@@ -17,6 +17,14 @@ for i in $(seq 1 45); do
   sleep 4
 done
 [ -f "$EV/stack-ready.json" ] || { echo "stack-ready.json never appeared"; exit 1; }
+# R3: wait for the API drivers to finish first (serialized journeys — see the
+# api-drivers-done.marker note in run-wsl.sh; the runner-wide busy collision
+# of routed defect #5 otherwise refuses the negatives' captures).
+for i in $(seq 1 240); do
+  [ -f "$EV/api-drivers-done.marker" ] && break
+  sleep 5
+done
+[ -f "$EV/api-drivers-done.marker" ] || { echo "api-drivers-done.marker never appeared"; exit 1; }
 sleep 3
 wsl -u root -- bash -c 'rm -rf /mnt/c/xDev/kAiCreator/runx/_tmp/int001-cj-creds; cp -r /root/int001-run/cj/creds /mnt/c/xDev/kAiCreator/runx/_tmp/int001-cj-creds && chmod -R 755 /mnt/c/xDev/kAiCreator/runx/_tmp/int001-cj-creds' || { echo "creds copy failed"; exit 1; }
 for i in $(seq 1 20); do
