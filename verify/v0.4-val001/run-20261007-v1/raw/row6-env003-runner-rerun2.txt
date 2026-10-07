@@ -1,0 +1,71 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90m/root/val001-run/runx[39m
+
+ [31m❯[39m [30m[43m @ecf/node-agent [49m[39m test/environment-runner.real-tuple.test.ts [2m([22m[2m4 tests[22m[2m | [22m[31m4 failed[39m[2m)[22m[33m 4283[2mms[22m[39m
+   [31m❯[39m ENV003-P5-REAL tuple (WSL Ubuntu root, docker+nft, real EnvironmentRunner × OciGatedRuntime) [2m(4)[22m
+[31m     [31m×[31m ENV003-P5-REAL prepare/execute: seeded workspace with digest-equal facts, gated netns run, counted true idle, no release capability[39m[32m 209[2mms[22m[39m
+[31m     [31m×[31m ENV003-P5-REAL execute workload carries the Environment ownership labels and runs in the holder netns with the installed gate table[39m[32m 187[2mms[22m[39m
+[31m     [31m×[31m ENV003-P5-REAL fencing: a stale-incarnation command is rejected and a foreign-owner command never executes[39m[33m 575[2mms[22m[39m
+[31m     [31m×[31m ENV003-P5-REAL ENV003-F07 no-replay: a redelivered completed command never re-executes and its result is never resubmitted[39m[32m 189[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 4 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/node-agent [49m[39m test/environment-runner.real-tuple.test.ts[2m > [22mENV003-P5-REAL tuple (WSL Ubuntu root, docker+nft, real EnvironmentRunner × OciGatedRuntime)[2m > [22mENV003-P5-REAL prepare/execute: seeded workspace with digest-equal facts, gated netns run, counted true idle, no release capability
+[31m[1mEcfError[22m: Environment command requires an unadvertised capability tuple[39m
+[36m [2m❯[22m EnvironmentRunner.runOnce src/environment-runner.ts:[2m643:15[22m[39m
+    [90m641|[39m       }
+    [90m642|[39m       if (!environmentCapabilitySatisfies(this.capability, parsed.requ…
+    [90m643|[39m         throw new EcfError("validation", "Environment command requires…
+    [90m   |[39m               [31m^[39m
+    [90m644|[39m       }
+    [90m645|[39m       // Lifecycle-Convergence #5 (#230): publish which OWNER is execu…
+[90m [2m❯[22m test/environment-runner.real-tuple.test.ts:[2m475:5[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/4]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/node-agent [49m[39m test/environment-runner.real-tuple.test.ts[2m > [22mENV003-P5-REAL tuple (WSL Ubuntu root, docker+nft, real EnvironmentRunner × OciGatedRuntime)[2m > [22mENV003-P5-REAL execute workload carries the Environment ownership labels and runs in the holder netns with the installed gate table
+[31m[1mEcfError[22m: Environment command requires an unadvertised capability tuple[39m
+[36m [2m❯[22m EnvironmentRunner.runOnce src/environment-runner.ts:[2m643:15[22m[39m
+    [90m641|[39m       }
+    [90m642|[39m       if (!environmentCapabilitySatisfies(this.capability, parsed.requ…
+    [90m643|[39m         throw new EcfError("validation", "Environment command requires…
+    [90m   |[39m               [31m^[39m
+    [90m644|[39m       }
+    [90m645|[39m       // Lifecycle-Convergence #5 (#230): publish which OWNER is execu…
+[90m [2m❯[22m test/environment-runner.real-tuple.test.ts:[2m560:5[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/4]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/node-agent [49m[39m test/environment-runner.real-tuple.test.ts[2m > [22mENV003-P5-REAL tuple (WSL Ubuntu root, docker+nft, real EnvironmentRunner × OciGatedRuntime)[2m > [22mENV003-P5-REAL fencing: a stale-incarnation command is rejected and a foreign-owner command never executes
+[31m[1mEcfError[22m: Environment command requires an unadvertised capability tuple[39m
+[36m [2m❯[22m EnvironmentRunner.runOnce src/environment-runner.ts:[2m643:15[22m[39m
+    [90m641|[39m       }
+    [90m642|[39m       if (!environmentCapabilitySatisfies(this.capability, parsed.requ…
+    [90m643|[39m         throw new EcfError("validation", "Environment command requires…
+    [90m   |[39m               [31m^[39m
+    [90m644|[39m       }
+    [90m645|[39m       // Lifecycle-Convergence #5 (#230): publish which OWNER is execu…
+[90m [2m❯[22m test/environment-runner.real-tuple.test.ts:[2m654:5[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/4]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/node-agent [49m[39m test/environment-runner.real-tuple.test.ts[2m > [22mENV003-P5-REAL tuple (WSL Ubuntu root, docker+nft, real EnvironmentRunner × OciGatedRuntime)[2m > [22mENV003-P5-REAL ENV003-F07 no-replay: a redelivered completed command never re-executes and its result is never resubmitted
+[31m[1mEcfError[22m: Environment command requires an unadvertised capability tuple[39m
+[36m [2m❯[22m EnvironmentRunner.runOnce src/environment-runner.ts:[2m643:15[22m[39m
+    [90m641|[39m       }
+    [90m642|[39m       if (!environmentCapabilitySatisfies(this.capability, parsed.requ…
+    [90m643|[39m         throw new EcfError("validation", "Environment command requires…
+    [90m   |[39m               [31m^[39m
+    [90m644|[39m       }
+    [90m645|[39m       // Lifecycle-Convergence #5 (#230): publish which OWNER is execu…
+[90m [2m❯[22m test/environment-runner.real-tuple.test.ts:[2m676:5[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m4 failed[39m[22m[90m (4)[39m
+[2m   Start at [22m 17:17:48
+[2m   Duration [22m 5.03s[2m (tests 87%, transform 9%, import 4%)[22m
+
+EXIT=1

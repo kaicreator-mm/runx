@@ -1,0 +1,5 @@
+PASS R2-s1 context upload admitted (content-addressed CP object) — context_ref=build-contexts/tenants/default/sha256/c87332 bytes=10240
+PASS R2-s2 REAL dockerfile build PUBLISHED (docker-container buildx -> throwaway registry:2) — phase=PUBLISHED digest=sha256:74ce2126881fa8e105b9c54615bcfbbda4a4d61f418e91ec666a33c057372120
+PASS R2-s3 revision READY (dockerfile source kind) — revision=runtime-runtime-build-b2e85399-69d3-4d80-8c5a-0519c5751a0a
+PASS R2-s3b revision repository is the registry-scoped op repository — repository=127.0.0.1:5000/val001/default/val001-req-1791359400043-aec9b17f6868
+VAL_BUILD_RESULT {"revision_id":"runtime-runtime-build-b2e85399-69d3-4d80-8c5a-0519c5751a0a","manifest_digest":"sha256:74ce2126881fa8e105b9c54615bcfbbda4a4d61f418e91ec666a33c057372120","build_id":"runtime-build-b2e85399-69d3-4d80-8c5a-0519c5751a0a","repository":"127.0.0.1:5000/val001/default/val001-req-1791359400043-aec9b17f6868"}

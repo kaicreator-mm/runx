@@ -1,0 +1,2 @@
+PASS R4-strand fixture: capacity-exhausting create admitted (placement intent goes pending) — env_id=env-b13e9458bc3fdbaf7e1cc071ea448cf2b3b5dab9 cpu=2
+VAL_STRAND_ENV {"env_id":"env-b13e9458bc3fdbaf7e1cc071ea448cf2b3b5dab9","op_id":"env-op-ee9708fb89b437484732c8df22aaba2a6882ee22"}

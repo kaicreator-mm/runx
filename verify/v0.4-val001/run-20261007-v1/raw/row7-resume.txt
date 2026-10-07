@@ -1,0 +1,2 @@
+FAIL R7-replacement RESUME completes on the replacement agent — READY with the pinned checkpoint tree — phase=undefined env=undefined
+FAIL R7-replacement view: generation advanced, NEW owner, further work executes — gen=1 owner=undefined work=undefined

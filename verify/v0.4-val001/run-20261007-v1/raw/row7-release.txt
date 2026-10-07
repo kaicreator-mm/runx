@@ -1,0 +1,2 @@
+FAIL R7-release terminalizes through the release-internal capture — phase=undefined env=undefined
+FAIL R7-RELEASED view: no live owner; checkpoint current — state=CREATING

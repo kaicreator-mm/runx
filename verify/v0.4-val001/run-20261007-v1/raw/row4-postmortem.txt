@@ -1,0 +1,21 @@
+env env-ad0b48db15a3e801d388aa44f6754528f4677ea4 state=DELETED gen=1 v=5 owner=env-owner-3e0cd61c21150c9a0869669c7eea2af5e4832615
+env env-d37bb45d41e1335553f26b9366cf0c5804cbe757 state=READY gen=1 v=1 owner=env-owner-fc3c3f3783bcd4b933fcce2f65dbc4323b2d733f
+env env-f83a46fe23ae23362f70bcb13095eb4ce67f80da state=READY gen=1 v=4 owner=env-owner-aefcf2f3d4a900af866944171dc0c741e7d0dfbe
+env env-4e3ef04cf4d256cffe09c53d4231cce343188d08 state=READY gen=1 v=3 owner=env-owner-a465cda6273cf476fc5df6e46dd80ec9fb2f147f
+env env-b13e9458bc3fdbaf7e1cc071ea448cf2b3b5dab9 state=CREATING gen=1 v=0 owner=null
+op env-op-8e0be316dae15f086ce env=env-ad0b48db15a3e801d388aa44f6754528f4677ea4 kind=CREATE phase=COMPLETED error=null
+op env-op-60c858a4b61dee53982 env=env-ad0b48db15a3e801d388aa44f6754528f4677ea4 kind=EXECUTE phase=COMPLETED error=null
+op env-op-2f25f9cd60c95257c7a env=env-d37bb45d41e1335553f26b9366cf0c5804cbe757 kind=CREATE phase=COMPLETED error=null
+op env-op-43e167791b4f81de875 env=env-ad0b48db15a3e801d388aa44f6754528f4677ea4 kind=DELETE phase=COMPLETED error=null
+op env-op-d2928ffb42170d21df0 env=env-f83a46fe23ae23362f70bcb13095eb4ce67f80da kind=CREATE phase=COMPLETED error=null
+op env-op-4e361befd4c93cbabfb env=env-f83a46fe23ae23362f70bcb13095eb4ce67f80da kind=EXECUTE phase=COMPLETED error=null
+op env-op-efaefad670e98f72857 env=env-f83a46fe23ae23362f70bcb13095eb4ce67f80da kind=EXECUTE phase=ADMITTED error=null
+op env-op-5d4fa309b0cfaf68e38 env=env-4e3ef04cf4d256cffe09c53d4231cce343188d08 kind=CREATE phase=COMPLETED error=null
+op env-op-559812fca7f68cf331e env=env-4e3ef04cf4d256cffe09c53d4231cce343188d08 kind=EXECUTE phase=COMPLETED error=null
+op env-op-ee9708fb89b43748473 env=env-b13e9458bc3fdbaf7e1cc071ea448cf2b3b5dab9 kind=CREATE phase=ADMITTED error=null
+alloc alloc_98579a8c6519 env=env-ad0b48db15a3e801d388aa44f6754528f4677ea4 gen=1 state=released last_error=null
+alloc alloc_5bfbc928e346 env=env-d37bb45d41e1335553f26b9366cf0c5804cbe757 gen=1 state=live last_error=null
+alloc alloc_1a1a330dc4f9 env=env-f83a46fe23ae23362f70bcb13095eb4ce67f80da gen=1 state=live last_error=null
+alloc alloc_35fe5a282963 env=env-4e3ef04cf4d256cffe09c53d4231cce343188d08 gen=1 state=live last_error=null
+alloc alloc_910b08204a3a env=env-b13e9458bc3fdbaf7e1cc071ea448cf2b3b5dab9 gen=1 state=intent last_error=placement rejected: elastic launch material is absent (pool:val001-node-crash[fixed_pool_capacity]: fully allocated: fre
+placement-rejection plr-3c4c7debddbecebb77b2c76c8350e4ec8728ec79 env=env-b13e9458bc3fdbaf7e1cc071ea448cf2b3b5dab9 status=rejected reason=elastic launch material is absent

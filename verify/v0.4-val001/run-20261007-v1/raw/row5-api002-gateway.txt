@@ -1,0 +1,16 @@
+== exact command: env /usr/local/bin/node ./node_modules/vitest/vitest.mjs run --project @ecf/control-plane test/application-gateway.test.ts test/application-gateway-subject-binding.test.ts test/application-gateway-context-upload.test.ts (timeout 600s) ==
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90m/root/val001-run/runx[39m
+
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/application-gateway-subject-binding.test.ts [2m([22m[2m16 tests[22m[2m)[22m[32m 60[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/application-gateway.test.ts [2m([22m[2m33 tests[22m[2m)[22m[32m 214[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/application-gateway-context-upload.test.ts [2m([22m[2m17 tests[22m[2m)[22m[33m 641[2mms[22m[39m
+   [32m✓[39m API002-AC-CTX-2 security_negatives [2m(9)[22m
+     [33m[2m✓[22m[39m type-rejects oversized context bytes BEFORE any storage effect (64 MiB decoded bound)[33m 551[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m3 passed[39m[22m[90m (3)[39m
+[2m      Tests [22m [1m[32m66 passed[39m[22m[90m (66)[39m
+[2m   Start at [22m 17:12:56
+[2m   Duration [22m 1.28s[2m (transform 47%, tests 36%, import 17%)[22m
+
+EXIT=0
