@@ -1,0 +1,151 @@
+# BOUND — see banner in EXECUTION_CONTRACT.md; draft wording below is superseded.
+schema: ai-dev/execution-pack-v4
+pack_id: v0.4-CHK001-2e2720ca-E1
+task_id: CHK001
+repository: kaicreator-mm/runx
+version: v0.4.0
+parent_issue: "#114"
+
+draft_dispatch_id: v0.4-CHK001-P1
+draft_preparation_base_sha: 3a1250e65aa8ef8ee1150c105306ffece7517c0e
+draft_preparation_base_tree: 373329be74439ea23277bdf613cc51c27a4d5d3b
+
+# Controller binding is intentionally deferred until ENV001 has been accepted and merged.
+# These placeholders make the DRAFT non-executable and intentionally non-conformant to the
+# final manifest SHA patterns until the Controller performs the JIT bind.
+base_sha: "2e2720caeb6832b0292382dbb2b94709490afd0c"
+base_tree: 1906315ab97db8fe20b3e0c1eb35ffbf34886578
+integration_target: version/v0.4.0
+branch: task/v0.4-CHK001-checkpoint-contract
+branch_start_rule: >-
+  Controller creates the task branch JIT from the then-current version/v0.4.0 after ENV001 is
+  accepted and merged, then binds this DRAFT by replacing every BIND_AT_ENV001_MERGE placeholder,
+  re-reading material paths and predecessor exports, and recording the exact branch start on #114.
+
+task_pack_ref: f23fdc95e3ce3887a10a1bc67c03beb832f1013f:docs/implementation/v0.4/task-packs/WAVE0-R1.md#chk001--checkpoint-contract (blob 5d780015be4026684fd1315d759fc90caf21d82e, revision W0-R1)
+frozen_authority:
+  prd: 935a57334ec3781323537b7ad16432fb50d64a5a:docs/PRD-v0.4-DRAFT.md (blob 9daa112560c7d93c8c8610a3823ce3bfa001c92c)
+  product_freeze: dcfc61b41d4c36f98926cf589b6fa0e47d9ad127:docs/implementation/v0.4/PRODUCT-FREEZE-v0.4.md (blob cb475f978110a0229879e13457d03face89a84d8)
+  l2: b099c8515af0b41c0dd4efc9d0efdf487865a017:docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md (blob d1d55d5aa5b06a1ff6226fa962ceab182af5d0b2)
+  dag: "#108 DAG-v0.4-R1 body SHA256 2b973c116a3fad674b8738ad64cccaeaf2377898054c7642177a832826ed2a3e; freeze comment 5940698815"
+  readiness: "#111 comment 5940971213 PASS; generation/freeze #110 comment 5940972145"
+  pinned_ads: 88aa35a6ac6ceec859c7c1d9114828873842c0c5
+
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+risk: high
+review: required_fresh_independent_exact_sha
+l3_required: true
+pinned_standard_revision: 88aa35a6ac6ceec859c7c1d9114828873842c0c5
+generated_by: claude-code:runx-v04-controller (bound from draft by chatgpt-web:runx-analyst, dispatch v0.4-CHK001-P1)
+generated_at: "2026-10-02"
+
+dependency_completion:
+  - RT001@72c404c2964a9c2ca486caaf80948fe81a51cfa4
+  - "ENV001@2e2720caeb6832b0292382dbb2b94709490afd0c"
+
+serialized_slot:
+  predecessor_1: RT001@72c404c2964a9c2ca486caaf80948fe81a51cfa4
+  predecessor_2: "ENV001@2e2720caeb6832b0292382dbb2b94709490afd0c"
+  shared_file: packages/contracts/src/index.ts
+  rule: >-
+    Exactly one additive export line for the CHK001 module, immediately after the merged ENV001
+    export line (slot 2). No concurrent shared-file editing and no other index.ts change.
+
+package_placement:
+  decision: existing_package_module
+  host_package: packages/contracts
+  preferred_module_path: packages/contracts/src/checkpoint.ts
+  alternate_split_path: packages/contracts/src/checkpoint/
+  new_package: false
+  package_manifest_change: forbidden
+  rationale: >-
+    CHK001 is a pure versioned contract concern owned by packages/contracts. The preparation base
+    already provides zod and shared pure helpers; no new dependency, package, lockfile or workspace
+    change is required.
+
+allowed_write_set:
+  - packages/contracts/src/checkpoint.ts
+  - packages/contracts/src/checkpoint/**
+  - packages/contracts/test/checkpoint*.test.ts
+  - packages/contracts/test/fixtures/chk001/**
+  - packages/contracts/src/index.ts
+  - docs/implementation/v0.4/l3/CHK001_checkpoint-contract.md
+  - verify/v0.4-chk001/**
+
+read_only_imports:
+  - packages/contracts/src/runtime-revision.ts
+  - packages/contracts/src/environment.ts
+  - packages/contracts/src/common.ts
+  - packages/contracts/src/index.ts
+  - packages/contracts/package.json
+  - packages/contracts/tsconfig.json
+  - packages/contracts/vitest.config.ts
+
+material_paths:
+  - packages/contracts/src/runtime-revision.ts
+  - packages/contracts/src/environment.ts
+  - packages/contracts/src/index.ts
+  - packages/contracts/src/common.ts
+  - packages/contracts/src/runtime.ts
+  - packages/contracts/src/io.ts
+  - packages/contracts/package.json
+  - packages/contracts/tsconfig.json
+  - packages/contracts/vitest.config.ts
+  - packages/contracts/test/
+  - packages/contracts/src/checkpoint.ts
+  - packages/contracts/src/checkpoint/
+  - package.json
+  - pnpm-lock.yaml
+  - pnpm-workspace.yaml
+  - tsconfig.base.json
+  - vitest.config.ts
+  - vitest.shared.ts
+  - docs/implementation/v0.4/task-packs/WAVE0-R1.md
+  - docs/PRD-v0.4-DRAFT.md
+  - docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md
+  - docs/TASK-DAG-v0.4.md
+  - docs/implementation/v0.4/l3/CHK001_checkpoint-contract.md
+
+core_artifacts:
+  - MANIFEST.yaml
+  - EXECUTION_CONTRACT.md
+  - TEST_MATRIX.yaml
+  - FAILURE_MATRIX.yaml
+  - IMPLEMENTATION_MAP.md
+  - REVIEW_CHECKLIST.md
+optional_artifacts:
+  - LOCAL_AGENT_PROMPT.md
+retention: durable
+package_excluded: true
+
+preparation_base_observations:
+  contracts_index_last_export: './runtime-revision.ts'
+  rt001_module: packages/contracts/src/runtime-revision.ts
+  rt001_contract_version: 0.4.0-rt001-r1
+  env001_on_preparation_base: false
+  env001_phase_a_reference_only: task/v0.4-ENV001-environment-contract@2ce6dbc8c03484c5a522447c0010de9ce4de524e
+  contracts_package_dependencies: [zod]
+  note: >-
+    ENV001 Phase A is informational only and must not be treated as a completion identity. Binding
+    re-reads the merged ENV001 exact SHA/tree/path/export set and the then-current contracts index.
+
+required_gates_after_binding:
+  - pnpm install --frozen-lockfile
+  - pnpm --filter @ecf/contracts typecheck
+  - pnpm exec vitest run --project @ecf/contracts
+  - pnpm typecheck
+  - pnpm test
+  - exact_head_raw_output_txt_with_counts_host_node_pnpm_identity_and_SHA256SUMS
+  - required_fresh_independent_exact_sha_review
+
+open_questions_before_binding:
+  - >-
+    W0-R1 §CHK001 contains no explicit semantic-kernel or oracle IDs. This DRAFT therefore does not
+    invent frozen IDs; TEST_MATRIX/FAILURE_MATRIX preserve and enumerate the exact Positive,
+    Negative and Failure-oracle requirements. Controller must confirm this is acceptable or issue a
+    Task Pack revision with IDs before Builder dispatch.
+  - >-
+    ENV001 merged completion identity/export names are not yet available on the preparation base.
+    Controller must replace the placeholder, re-read the merged module/index and update only factual
+    exact-base mappings without changing frozen CHK001 semantics.
+pack_state_at_generation: PACK_CURRENT

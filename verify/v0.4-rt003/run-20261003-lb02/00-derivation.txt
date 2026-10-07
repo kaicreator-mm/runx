@@ -1,0 +1,33 @@
+$ DERIVATION OF THE RT003-F4a SHA256 CONSTANT (AC1)
+$ The fixture is the exact SCHEMA_SQL template-literal body from
+$ commit 52428a2fdfac78abd11ed4f70525b49b9f71a49e:packages/control-plane/src/store/schema.ts.
+$ Nothing is recomputed from current code; both derivations below read only that commit.
+
+$ Method 1 (how the fixture was authored): node extraction of the bytes between
+$ the SCHEMA_SQL backtick pair of the git-show output; fixture written once,
+$ never regenerated.
+$ node -e "
+    const src = execFileSync('git', ['show','52428a2fdfac78abd11ed4f70525b49b9f71a49e:packages/control-plane/src/store/schema.ts'],{encoding:'utf8'});
+    const start = src.indexOf('`', src.indexOf('SCHEMA_SQL'));
+    const end = src.indexOf('`', start + 1);
+    writeFileSync('packages/control-plane/test/fixtures/rt003/v03-schema.sql', src.slice(start + 1, end));
+  "
+$ sha256sum packages/control-plane/test/fixtures/rt003/v03-schema.sql
+8e30bfa9c28d2769294299bd6ea9921206835316f767ca33e678526b674029f5 *packages/control-plane/test/fixtures/rt003/v03-schema.sql
+
+$ Method 2 (independent re-derivation, awk/sed pipeline: backtick body + the
+$ leading newline the template literal carries after its opening backtick):
+$ git show 52428a2fdfac78abd11ed4f70525b49b9f71a49e:packages/control-plane/src/store/schema.ts \
+$   | awk '/SCHEMA_SQL = `/{cap=1; next} cap && /^`;/{exit} cap' \
+$   | sed '1s/^/\n/' \
+$   | sha256sum
+8e30bfa9c28d2769294299bd6ea9921206835316f767ca33e678526b674029f5 *-
+
+$ Fresh-checkout stability (no EOL drift; fixture guarded by .gitattributes -text):
+$ rm packages/control-plane/test/fixtures/rt003/v03-schema.sql
+$ git checkout -- packages/control-plane/test/fixtures/rt003/v03-schema.sql
+$ sha256sum packages/control-plane/test/fixtures/rt003/v03-schema.sql
+8e30bfa9c28d2769294299bd6ea9921206835316f767ca33e678526b674029f5 *packages/control-plane/test/fixtures/rt003/v03-schema.sql
+
+$ All three digests equal the constant in runtime-revisions.test.ts:
+$   8e30bfa9c28d2769294299bd6ea9921206835316f767ca33e678526b674029f5

@@ -1,0 +1,15 @@
+seq	command	exit	artifact	notes
+01	pnpm install --frozen-lockfile	0	raw/01-gate-install.txt	harness code commit C gate 1 (Windows; frozen lockfile, no dependency change)
+02	pnpm --filter @ecf/control-plane typecheck	0	raw/02-gate-cp-typecheck.txt	gate 2
+03	pnpm exec vitest run --project @ecf/control-plane	0	raw/03-gate-cp-vitest.txt	gate 3 (harness adds no packages/* vitest project)
+04	pnpm typecheck	0	raw/04-gate-full-typecheck.txt	gate 4 (all workspace packages)
+05	pnpm test	0	raw/05-gate-full-test.txt	gate 5 (full suite >= baseline; snapshot EOL rewrite restored, never committed)
+06	wsl -u root -- bash verify/v0.4-int001/harness/run-wsl.sh preflight <evdir>	0	08-tuple-preflight.txt	DC-TU-1 WSL tuple preflight (kernel/docker/buildx/nft/ip/dig/holder/registry/builder/dns-fixture + host converge E3-2)
+07	Windows-side preflight (browser launch + forwarding attempts)	0	10-win-preflight.txt	DC-TU-1 Windows side (playwright chromium user-level cache; forwarding attempts recorded; mirrored-loopback direct forwarding proven live in-run)
+08	wsl -u root -- bash verify/v0.4-int001/harness/run-wsl.sh up cj <evdir>	0	11-cj-drive.txt	INT001-P1 CJ journey: assembled WSL stack (CP buildSystem + admin + REAL agent) + API driver + marker-handshake browser legs + postmortem + teardown
+09	bash verify/v0.4-int001/harness/run-cj-browser.sh <root> <evdir> 48080	0	screenshots/p1-*.png	P1 browser legs (playwright headless chromium on Windows host -> WSL admin 127.0.0.1:48080 direct mirrored-loopback)
+10	wsl -u root -- bash verify/v0.4-int001/harness/run-wsl.sh up p2 <evdir>	0	11-p2-drive.txt	INT001-P2 §7 reuse journey (job lane under the 5 BINDING retry fixes + environment leg)
+11	bash verify/v0.4-int001/harness/run-win-negatives.sh <evdir>	0	11-neg-win-drive.txt	Windows loopback negatives family (N3/N4/N5/N6/N7/N8/N9/N10 API legs + N7/N8/N10 browser legs)
+12	node verify/v0.4-int001/harness/lib/evidence.mjs sanitize <evdir> <secrets>	0	raw/14-sanitize.txt	DC-SAN-1 sanitizer gate (no credentials in committed artifacts)
+13	node verify/v0.4-int001/harness/lib/evidence.mjs np-diff <repoRoot> <C>	0	raw/15-np-diff.txt	DC-NP-1 zero product-source delta vs the candidate
+14	node verify/v0.4-int001/harness/lib/evidence.mjs sha256sums <evdir>	0	SHA256SUMS	bundle checksums over committed blob bytes

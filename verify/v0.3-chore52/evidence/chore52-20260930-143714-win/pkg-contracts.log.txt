@@ -1,0 +1,19 @@
+cmd: pnpm test
+cwd: /c/Dev/xCode/runx-chore52-wt/packages/contracts
+date_utc: 2026-09-30T14:37:41Z
+
+> @ecf/contracts@0.1.0 test C:\Dev\xCode\runx-chore52-wt\packages\contracts
+> vitest run --project @ecf/contracts
+
+
+ RUN  v5.0.1 C:/Dev/xCode/runx-chore52-wt/packages/contracts
+
+ ✓  @ecf/contracts  test/contracts.test.ts (23 tests) 36ms
+
+ Test Files  1 passed (1)
+      Tests  23 passed (23)
+   Start at  22:37:43
+   Duration  676ms (transform 50%, import 40%, tests 8%, worker 2%)
+
+
+exit: 0

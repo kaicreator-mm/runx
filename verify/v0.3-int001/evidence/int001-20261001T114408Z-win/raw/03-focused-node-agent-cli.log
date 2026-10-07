@@ -1,0 +1,60 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-int001-wt[39m
+
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/reaper.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 73[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/client.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 73[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/assignment-delivery-dedupe.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 254[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/host-provision.test.ts [2m([22m[2m16 tests[22m[2m)[22m[32m 184[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/agent.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 47[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/runner-gate.test.ts [2m([22m[2m10 tests[22m[2m)[22m[33m 347[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/ssh-keys.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 456[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/config.test.ts [2m([22m[2m13 tests[22m[2m)[22m[32m 68[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/assignment-redelivery.regression.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 45[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/accounting.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 49[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/logs.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 41[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/runtime.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 1669[2mms[22m[39m
+   [32m✓[39m ProcessRuntime [2m(6)[22m
+     [33m[2m✓[22m[39m kills on timeout (SIGTERM → timedOut)[33m 1052[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/runner.test.ts [2m([22m[2m11 tests[22m[2m)[22m[33m 2137[2mms[22m[39m
+   [32m✓[39m JobRunner failures [2m(6)[22m
+     [33m[2m✓[22m[39m timeout → Failed with message 'timeout'[33m 1042[2mms[22m[39m
+   [32m✓[39m JobRunner single concurrency (§14: one workflow per agent) [2m(2)[22m
+     [33m[2m✓[22m[39m abortCurrent kills the running job (reaper path) → Interrupted[33m 434[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/local-nodes.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 1788[2mms[22m[39m
+   [32m✓[39m createLocalNodeManager (dev) [2m(1)[22m
+     [33m[2m✓[22m[39m starts an in-process agent the CP accepts, and stops it[33m 1785[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/market-poller.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 3687[2mms[22m[39m
+   [32m✓[39m createMarketPoller [2m(4)[22m
+     [33m[2m✓[22m[39m pollNow snapshots every provider region with cheapest-first offers[33m 1544[2mms[22m[39m
+     [33m[2m✓[22m[39m start clamps the interval to [30s, 24h] and runs immediately[33m 593[2mms[22m[39m
+     [33m[2m✓[22m[39m records one history point per poll with per-region min spot price[33m 585[2mms[22m[39m
+     [33m[2m✓[22m[39m history is a ring buffer capped at MAX_HISTORY_POINTS, dropping the oldest[33m 962[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/e2e.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 4255[2mms[22m[39m
+   [32m✓[39m ecf e2e — AC1 fixed pool + AC2 elastic overflow [2m(1)[22m
+     [33m[2m✓[22m[39m completes the full local loop with all acceptance checks green[33m 4251[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/ssh-access-durable.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 5730[2mms[22m[39m
+   [32m✓[39m CLI break-glass orchestration (D001) [2m(14)[22m
+     [33m[2m✓[22m[39m D001-T02/T12: after a full restart (new provider + same store) close still releases the owned EIP[33m 469[2mms[22m[39m
+     [33m[2m✓[22m[39m P1-03: close with a mismatched region fails closed — the recorded region is the authority[33m 932[2mms[22m[39m
+     [33m[2m✓[22m[39m P1-06/D003: a second concurrent file-backed Store connection is REFUSED (single-active); same-Store racers still converge on ONE operation[33m 4214[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/cli.test.ts [2m([22m[2m24 tests[22m[2m)[22m[33m 19810[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(6)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 3118[2mms[22m[39m
+     [33m[2m✓[22m[39m S-T09 (post-D003 rebind): a second simultaneous real admin process is refused at single-active Store admission before listen/bootstrap; an orderly restart of the same deployment still succeeds without a secret[33m 9346[2mms[22m[39m
+     [33m[2m✓[22m[39m S-T10 (split-CP / shared-admin adversarial race): two real admin processes on different CP DBs share one fresh admin DB — both genuinely observe empty users, exactly one salted admin is persisted, the loser fails closed on UNIQUE(username) before listening with no secret leakage, and a later no-secret restart succeeds[33m 6438[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/critical-journeys.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 30566[2mms[22m[39m
+   [32m✓[39m INT001 Critical Journeys [2m(3)[22m
+     [33m[2m✓[22m[39m J1 (INT-U3/U4): CP start -> admin bootstrap -> gated assignment -> completion -> restart cycle; one authoritative gate path[33m 7321[2mms[22m[39m
+     [33m[2m✓[22m[39m J2 (INT-X3): CP restart with an ACTIVE assignment — outage heartbeats fail, store recovers, no duplicate enforcement[33m 22734[2mms[22m[39m
+     [33m[2m✓[22m[39m J3 (INT-X5): admin bootstrap is fail-closed — no secret, no server; secret never rendered[33m 506[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m19 passed[39m[22m[90m (19)[39m
+[2m      Tests [22m [1m[32m176 passed[39m[22m[90m (176)[39m
+[2m   Start at [22m 19:45:06
+[2m   Duration [22m 34.82s[2m (tests 68%, transform 18%, import 14%)[22m
+
+[2m  Transform [22m [30m[43m @ecf/node-agent [49m[39m [33mtransforming modules took 6.06s[39m[2m · 37% of tracked time, re-done on every run[22m
+[2m            [22m [2mpersist transforms across runs with [22m[33mfsModuleCache: true[39m
+[2m            [22m [2mlearn more: https://vitest.dev/guide/improving-performance#caching-between-reruns[22m
+
+focused_exit=0

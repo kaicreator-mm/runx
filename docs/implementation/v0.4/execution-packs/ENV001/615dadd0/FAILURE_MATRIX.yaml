@@ -1,0 +1,40 @@
+task: ENV001
+exact_base: 615dadd01895a325be2246f99c9f037e4dd8ed33
+failure_cases:
+  - case: invalid record/envelope input
+    expected_rejection: typed safe rejection; denied/conflict/unsupported/unavailable/ambiguous/terminal-error classes stay distinct
+  - case: any fencing field mismatch (env, generation, owner, incarnation, op, execution, lease epoch)
+    expected_rejection: stale/denied; no state mutation
+  - case: operation admission conflict
+    expected_rejection: conflict with authoritative active op identity preserved
+  - case: idempotency key reuse with different input hash
+    expected_rejection: conflict; never a second op
+  - case: tombstoned Environment receives anything
+    expected_rejection: denied permanently
+  - case: legacy/incompatible agent for Environment work
+    expected_rejection: unsupported for Environment; Job path unaffected
+  - case: export name collides at Phase B
+    expected_rejection: workspace typecheck fails; rename inside ENV001 module only
+  - case: Phase B attempted without Controller rebind record
+    expected_rejection: EXECUTION_PACK_INVALID for that step; stop
+  - case: claim-time base drift into material_paths (other than the Controller-classified RT001 slot delta)
+    expected_rejection: PACK_STALE_MATERIAL; stop, request Controller rebind/regeneration
+defect_routing:
+  product_defect: Builder repairs on the same task branch, new HEAD, reruns all gates; prior review/evidence does not carry
+  environment_inability: BLOCKED with command/exit/raw output; never PASS, never FAIL
+  authority_contradiction: TASK_PACK_DEFECT / ARCHITECTURE_CONTRADICTION / EXECUTION_PACK_INVALID -> stop affected path, report on #110 with #113 copy
+negative_oracle:
+  - case: fake forever-Job row or Job lifecycle reuse for Environment
+    why: frozen typed allocation consumer; no fake Job lifecycle
+  - case: second scheduler/lease state machine in contracts
+    why: existing Scheduler/LeaseManager authority preserved
+  - case: epoch-only fencing
+    why: L2 §4 all fields must match current authority
+  - case: RELEASED on owner loss or before checkpoint+ownership closure
+    why: truthful loss vs normal release
+  - case: automatic replay of ambiguous side-effect command
+    why: frozen no-replay authority
+  - case: checkpoint descriptor/manifest/publication schema defined here
+    why: CHK001 ownership
+  - case: edits to agent.ts/lease.ts/pool.ts/common.ts or ProcessRuntime/ungated fallback hooks
+    why: legacy compatibility boundary and forbidden scope

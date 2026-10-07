@@ -1,0 +1,4 @@
+
+> @ecf/network@0.1.0 typecheck /home/cc/runx-net001-b2/packages/network
+> tsc --noEmit -p tsconfig.json
+

@@ -1,0 +1,18 @@
+# focused suite (FINAL head): @ecf/contracts
+# started: 2026-10-01T16:26:54+08:00
+# head: 902911d566e77e332f74ddd24afeb906f6e8b0f6
+
+> @ecf/contracts@0.1.0 test C:\Dev\xCode\runx-n002f1-wt\packages\contracts
+> vitest run --project @ecf/contracts
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-n002f1-wt/packages/contracts[39m
+
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/contracts.test.ts [2m([22m[2m23 tests[22m[2m)[22m[32m 38[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m23 passed[39m[22m[90m (23)[39m
+[2m   Start at [22m 16:26:56
+[2m   Duration [22m 701ms[2m (transform 53%, import 38%, tests 8%, worker 1%)[22m
+
+exit=0 2026-10-01T16:26:57+08:00

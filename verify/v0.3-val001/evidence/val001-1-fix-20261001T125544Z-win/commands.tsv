@@ -1,0 +1,11 @@
+when_utc	cmd	cwd	purpose	evidence
+2026-10-01T12:55Z	git	worktree add -b task/v0.3-VAL001-1-repair C:/Dev/xCode/runx-val001fix-wt 794e6e1d5f144d30a2e0a4df1ec4159304015c49	C:/Dev/xCode/runx	worktree pinned to the validated (VAL001-FAIL) candidate	(identity recorded here)
+2026-10-01T12:56Z	pnpm	install --frozen-lockfile	C:/Dev/xCode/runx-val001fix-wt	gate 1: deps exactly per lockfile	raw/01-pnpm-install.log (exit 0)
+2026-10-01T12:57Z	pnpm	typecheck (workspace -r)	C:/Dev/xCode/runx-val001fix-wt	gate 2: tsc --noEmit all packages	raw/02-pnpm-typecheck.log (exit 0)
+2026-10-01T12:58Z	pnpm	--filter @ecf/node-agent test (vitest run)	C:/Dev/xCode/runx-val001fix-wt	gate 3 (focused): node-agent suite	raw/03-focused-node-agent.log (exit 0, 12 files/127 tests)
+2026-10-01T12:59Z	vitest	run --project @ecf/node-agent test/host-provision.test.ts --reporter=verbose	C:/Dev/xCode/runx-val001fix-wt/packages/node-agent	focused verbose: VAL001-1 regression tests named and passing	raw/03b-host-provision-verbose.log (exit 0, 19 tests)
+2026-10-01T13:00Z	git+vitest	base 794e6e1 host-provision.ts swapped in; suite re-run; fix restored	mutation check: strengthened seam FAILS on old source (vitest exit 1) — cannot recur silently	raw/03c-mutation-check-old-source.log
+2026-10-01T13:01Z	pnpm	test (vitest run, full workspace)	C:/Dev/xCode/runx-val001fix-wt	gate 4: full suite	raw/04-pnpm-test-full.log (exit 0, 81 files/1018 tests)
+2026-10-01T13:04Z	wsl	-u root -e sh …/raw/05-wsl2-real-nft-probe.sh	WSL2 Ubuntu	real-nft probe: OLD argv rc=1 'syntax error, unexpected colon' (exact FAIL signature), NEW argv rc=0, readback stores "comment": "ecf:job-nat", cleanup rc=0 (nft 1.1.6 — NOT I001's 1.1.1)	raw/05-wsl2-real-nft-probe.log (+ the probe script .sh)
+2026-10-01T13:07Z	git	diff 794e6e1..HEAD --stat	repair commit cafa062 write set (2 files, +134/-4)	raw/06-diffstat.txt
+2026-10-01T13:08Z	git	commit cafa062 (repair) then evidence-only commit (this bundle)	local commits; NO push, NO GitHub writes	(identity.md)

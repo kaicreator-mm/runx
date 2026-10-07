@@ -1,0 +1,6 @@
+544ddcf6600f58d9621d3ea75525ee0fcdc4fe01c7f08b5630aa9103a1116189  verify/v0.4-net001/run-20261002-ctl1903/01-pnpm-install.txt
+b4e6cd635edfbd018d14cf76c5d2edd3227d1880fe46da693c93bdfd122a43d9  verify/v0.4-net001/run-20261002-ctl1903/02-pkg-typecheck.txt
+93d00f6ca9eecde410f4156e81cef0a23fcab39ef84aadcd8bc7941a89aaf48a  verify/v0.4-net001/run-20261002-ctl1903/03-pkg-vitest.txt
+2e03c3d9911442c62b842288eca284dca233e647a88d59f76c597c5f83029220  verify/v0.4-net001/run-20261002-ctl1903/04-workspace-typecheck.txt
+5f6857a3c2402c710e962e9cd4cb6ad1502f1b366df8452ba78bc10702385d4d  verify/v0.4-net001/run-20261002-ctl1903/05-pnpm-test.txt
+f96be0e22587698d257eccb69dde908d633117ff2befc40cea5ed2e24abf42ae  verify/v0.4-net001/run-20261002-ctl1903/host.txt

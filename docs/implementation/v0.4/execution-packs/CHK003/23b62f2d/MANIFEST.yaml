@@ -1,0 +1,203 @@
+# DRAFT — analysis output only. Controller must bind exact RT003 merge/current target before Builder dispatch.
+schema: ai-dev/execution-pack-v4
+pack_id: v0.4-CHK003-23b62f2d-E1
+task_id: CHK003
+repository: kaicreator-mm/runx
+version: v0.4.0
+parent_issue: "#121"
+
+base_sha: "23b62f2db216286a2d49c68a1c6ab8e5da50d4ee"
+base_tree: f4abc27603ddcd53be87fa390b9b7fc1bf87cb69
+integration_target: version/v0.4.0
+branch: task/v0.4-CHK003-checkpoint-restore
+branch_start_rule: >-
+  Controller waits for RT003 merge, re-reads live version/v0.4.0 SHA/tree, verifies the RT003
+  production identifiers and S3 serialization/currentness recorded below, replaces every binding
+  placeholder, and only then creates the task branch JIT from that exact integration target.
+
+task_pack_ref: b418ca97edda627557426fefdc7db75162f69424:docs/implementation/v0.4/task-packs/WAVE1-R1.md#chk003--checkpoint-restore (blob 75326dcf0122d5b562929100955a2c6c5771b6af, revision W1-R1)
+frozen_authority:
+  prd: 935a57334ec3781323537b7ad16432fb50d64a5a:docs/PRD-v0.4-DRAFT.md
+  product_freeze: dcfc61b41d4c36f98926cf589b6fa0e47d9ad127:docs/implementation/v0.4/PRODUCT-FREEZE-v0.4.md
+  l2: b099c8515af0b41c0dd4efc9d0efdf487865a017:docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md
+  dag: "#108 DAG-v0.4-R1; repository checkpoint 615dadd01895a325be2246f99c9f037e4dd8ed33:docs/TASK-DAG-v0.4.md"
+  readiness: "#116 comment 5946921766 PASS"
+  freeze: "#110 comment 5946935349"
+  pinned_ads: 88aa35a6ac6ceec859c7c1d9114828873842c0c5
+  protocol: 2ac9aa9ad593df35fea8a735ccd5fc8acf1547c9:docs/implementation/v0.4/DISPATCH-PROTOCOL-v0.4.md
+
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+risk: high
+review: required_fresh_independent_exact_sha_archive_safety
+l3_required: true
+pinned_standard_revision: 88aa35a6ac6ceec859c7c1d9114828873842c0c5
+generated_by: claude-code:runx-v04-controller (bound from draft, dispatch v0.4-CHK003-P1)
+generated_at: "2026-10-03"
+
+dependency_completion:
+  - CHK001@855850e13cabdb495f1c6a4413bc6c6698ceb2d0
+  - RT003@23b62f2db216286a2d49c68a1c6ab8e5da50d4ee
+
+rt003_binding:
+  analysis_reference_pr: "#148"
+  analysis_reference_head: f9379de39bcba8b5a4102a0413a4e4e158ef2b34
+  observed_live_head_at_refresh: 737d31d13beb31173cf0bb00d810430bcfc0decb
+  observed_post_reference_drift: tests_fixtures_and_verify_only
+  lookup_identifiers:
+    - RuntimeRevisionService.getRevision
+    - RuntimeRevisionService.projectForEnvironment
+    - RuntimeRevisionService.projectDescription
+  store_identifier: Store.getRevision
+  rule: >-
+    Every identifier above is analysis-only until RT003 merges. Controller re-reads the exact merged
+    production files and marks each identifier 23b62f2db216286a2d49c68a1c6ab8e5da50d4ee-checked; any production rename,
+    semantic drift or visibility change invalidates this draft.
+
+s3_serialization:
+  slot: S3
+  observed_holder: NET001
+  observed_completion_on_refresh_base: 2ac9aa9ad593df35fea8a735ccd5fc8acf1547c9
+  observed_shared_paths:
+    - packages/node-agent/src/runner.ts
+    - packages/node-agent/src/main.ts
+  observed_export_path: packages/node-agent/src/index.ts
+  rule: >-
+    NET001's merged composition explicitly identifies runner/main as its S3 registration surface.
+    These paths are now concrete local-write slots, replacing P1's anonymous write-set placeholder.
+    Controller must still confirm the slot is free/current at RT003 merge time. No restore invocation
+    may be inferred from JobAssignment wire shape; absence of a typed restore caller/registry is
+    EXECUTION_PACK_INVALID rather than permission to redesign generic Job flow.
+
+implementation_placement:
+  host_package: packages/node-agent
+  preferred_module: packages/node-agent/src/checkpoint-restore.ts
+  alternate_split_path: packages/node-agent/src/checkpoint-restore/
+  storage_access: injected read-only @ecf/contracts StorageBackend subset
+  new_package: false
+  package_manifest_change: forbidden
+  storage_package_change: forbidden
+  store_schema_change: forbidden
+
+restore_limit_authority:
+  effective_limit: min(runtime_limit, policy_limit, worker_limit)
+  runtime_limit_source: "typed restore request field supplied by the caller (RES002, from the RT003 revision record); absent => fail closed"
+  policy_limit_source: "constructor-injected restore deps (composition owner WIR001); absent => fail closed"
+  worker_limit_source: "constructor-injected node worker limits (composition owner WIR001); absent => fail closed"
+  missing_or_ambiguous_authority: fail_closed
+
+allowed_write_set:
+  - packages/node-agent/src/checkpoint-restore.ts
+  - packages/node-agent/src/checkpoint-restore/
+  - packages/node-agent/test/checkpoint-restore.test.ts
+  - packages/node-agent/test/checkpoint-restore-linux.test.ts
+  - packages/node-agent/test/fixtures/chk003/
+  - packages/node-agent/src/index.ts
+  - docs/implementation/v0.4/l3/CHK003_checkpoint-restore.md
+  - verify/v0.4-chk003/
+
+write_transport:
+  packages/node-agent/src/checkpoint-restore.ts: web
+  packages/node-agent/src/checkpoint-restore/: web
+  packages/node-agent/test/checkpoint-restore.test.ts: web
+  packages/node-agent/test/checkpoint-restore-linux.test.ts: web
+  packages/node-agent/test/fixtures/chk003/: web
+  packages/node-agent/src/index.ts: web_exactly_one_added_export_line
+  docs/implementation/v0.4/l3/CHK003_checkpoint-restore.md: web
+  verify/v0.4-chk003/: local_validator_evidence
+  rule: >-
+    Web writes are new files/directories safe for whole-file creation. Existing shared composition
+    files are line-local only and must be applied by a local builder with zero unrelated deletions.
+    runner/main remain binding-gated until the Controller identifies a typed CHK003 caller/registry.
+
+read_only_imports:
+  - packages/contracts/src/checkpoint.ts
+  - packages/contracts/src/runtime-revision.ts
+  - packages/contracts/src/environment.ts
+  - packages/contracts/src/index.ts
+  - packages/node-agent/src/oci-gated-runtime.ts
+  - packages/node-agent/src/agent.ts
+  - packages/storage/src/index.ts
+  - packages/storage/src/fs.ts
+  - packages/storage/src/oss.ts
+  - packages/control-plane/src/runtime-revisions.ts
+  - packages/control-plane/src/store/sqlite.ts
+  - packages/control-plane/src/store/schema.ts
+
+material_paths:
+  - packages/contracts/src/checkpoint.ts
+  - packages/contracts/src/runtime-revision.ts
+  - packages/contracts/src/environment.ts
+  - packages/contracts/src/index.ts
+  - packages/node-agent/src/index.ts
+  - packages/node-agent/src/main.ts
+  - packages/node-agent/src/runner.ts
+  - packages/node-agent/src/oci-gated-runtime.ts
+  - packages/node-agent/src/agent.ts
+  - packages/node-agent/src/
+  - packages/node-agent/test/
+  - packages/node-agent/package.json
+  - packages/node-agent/tsconfig.json
+  - packages/node-agent/vitest.config.ts
+  - packages/storage/src/index.ts
+  - packages/storage/src/fs.ts
+  - packages/storage/src/oss.ts
+  - packages/storage/package.json
+  - packages/control-plane/src/runtime-revisions.ts
+  - packages/control-plane/src/store/sqlite.ts
+  - packages/control-plane/src/store/schema.ts
+  - package.json
+  - pnpm-lock.yaml
+  - pnpm-workspace.yaml
+  - tsconfig.base.json
+  - vitest.config.ts
+  - vitest.shared.ts
+  - docs/implementation/v0.4/task-packs/WAVE1-R1.md
+  - docs/PRD-v0.4-DRAFT.md
+  - docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md
+  - docs/TASK-DAG-v0.4.md
+
+core_artifacts:
+  - MANIFEST.yaml
+  - EXECUTION_CONTRACT.md
+  - TEST_MATRIX.yaml
+  - FAILURE_MATRIX.yaml
+  - IMPLEMENTATION_MAP.md
+  - REVIEW_CHECKLIST.md
+optional_artifacts:
+  - LOCAL_AGENT_PROMPT.md
+retention: durable
+package_excluded: true
+
+required_gates_after_binding:
+  - pnpm install --frozen-lockfile
+  - pnpm --filter @ecf/node-agent typecheck
+  - pnpm exec vitest run --project @ecf/node-agent
+  - pnpm typecheck
+  - pnpm test
+  - exact_sha_wsl_ubuntu_ext4_restore_tuple
+  - required_fresh_independent_exact_sha_review
+
+real_linux_tuple:
+  gate_env: RUNX_CHK003_REAL_LINUX=1
+  environment: WSL Ubuntu ext4
+  privileged_gate_env: RUNX_CHK003_WSL_ROOT=1
+  privileged_use: generated FIFO/special-member fixture setup only when required
+  windows_skip_allowed: false
+  generated_malicious_archive_fixtures_only: true
+  docker_required: false
+  registry_required: false
+  nested_daemon_host_network_allowed: false
+  fixture_lifecycle: each_describe_owns_mkdtemp_and_cleanup
+  required_oracles: [CHK003-P1, CHK003-P2, CHK003-N1, CHK003-N2, CHK003-N3, CHK003-N4, CHK003-N5, CHK003-N6, CHK003-N7, CHK003-N8, CHK003-F1, CHK003-F2]
+  must_record: [host, distro, kernel, filesystem, node, pnpm, git_sha, tree_sha, storage_backend, staging_target_filesystem_identity]
+  non_claims: "No Docker/registry/OSS/power-loss claim: CHK003 frozen acceptance is a Linux restore/storage tuple, not an OCI execution tuple."
+
+
+readiness: BOUND_DEPENDENCIES_COMPLETE # RT003@23b62f2d merged
+pack_state_at_generation: PACK_CURRENT
+binding_decisions:
+  - RT003 identifiers verified at 23b62f2d: RuntimeRevisionService.getRevision/projectForEnvironment/projectDescription (runtime-revisions.ts) and Store.getRevision (store/sqlite.ts).
+  - Typed caller: Task Pack W1-R1 says RES002 composes CHK003 and Resume orchestration is out of scope. CHK003 therefore exports a typed restore entry point (request/outcome types + function/class) from packages/node-agent/src/index.ts as its S3 registration surface. runner.ts/main.ts are NOT in the write set; wiring belongs to RES002/WIR001. No inference from JobAssignment.
+  - Restore limits: all three sources are typed inputs (see restore_limit_authority); tests inject them; any missing or ambiguous source fails closed.
+  - index.ts: the Web Builder may rewrite this 132-line file only to add exactly one export line; the Controller checks the diff is +1/-0 before review.
+  - A new package dependency for archive handling requires a Task Pack revision (stop with TASK_PACK_DEFECT).

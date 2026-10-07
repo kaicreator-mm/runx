@@ -1,0 +1,10 @@
+
+ RUN  v5.0.1 C:/Dev/Worktrees/runx-rt002
+
+
+ Test Files  17 passed | 1 skipped (18)
+      Tests  205 passed | 9 skipped (215)
+   Start at  00:39:58
+   Duration  24.97s (tests 65%, import 22%, transform 12%)
+
+exit: 0

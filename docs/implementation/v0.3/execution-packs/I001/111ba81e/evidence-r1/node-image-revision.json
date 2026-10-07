@@ -1,0 +1,15 @@
+{
+  "revision_id": "ni-aliyun-i001r1-3419fce6",
+  "created_at": "2026-09-30T10:35:00Z",
+  "build_source": "i001:3419fce6e0b03d07c0f652107474c289a79b0b41",
+  "kernel": "6.12.3-0-virt",
+  "container_runtime": "none",
+  "node_agent_version": "woodpecker-agent v3.18.1",
+  "system_disk_gib": 3,
+  "images": [
+    { "provider": "aliyun", "region": "ap-southeast-1", "image_id": "m-t4n1fbf8ukxfjsovcm6a" }
+  ],
+  "digest": "1c4dc32a50d9677d8eccc469c115863fff71eb8090499865ff5420a5f7708326",
+  "hot_layers": [],
+  "notes": "I001 R1 formal binding: built at 3419fce6e0b03d07c0f652107474c289a79b0b41 (pinned official Alpine SHA512 trust root, five checksum-verified tool inputs incl pnpm 10.15.1); provider image m-t4n1fbf8ukxfjsovcm6a imported from OSS spotpick-ecf-img/ecf-i001/3419fce6e0b03d07c0f652107474c289a79b0b41/ecf-alpine-local.qcow2 (UEFI). Validation revision: not activated for production placement."
+}

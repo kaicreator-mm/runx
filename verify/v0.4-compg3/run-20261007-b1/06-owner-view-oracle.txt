@@ -1,0 +1,68 @@
+== COMP3 (#228) decisive oracle — AC-CP3-3: owned-environment VIEW + ONE execute admission (CAS) on the WSL assembled stack ==
+
+Host/tuple (reuses the compg2 cc2-tuple topology; WSL2 Ubuntu root):
+  kernel 6.18.40.1-microsoft-standard-WSL2, docker 29.1.3, node v24.21.0
+  commit under test: c64ae3d0ba6b5ce1f920bf103134fade58c09b4c (C; task/v0.4-owner-projection)
+  topology: throwaway registry:2 on 127.0.0.1:5000 + digest-pinned busybox holder
+  (sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e) pushed as
+  compg3/env-busybox (digest sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4,
+  media application/vnd.oci.image.manifest.v1+json); DNS fixture 10.220.53.1:53
+  (probe.ecf.internal -> 198.51.100.10 — bind hit EADDRINUSE because the prior int001
+  fixture of the same record was still listening; identical semantics); CP = the REAL
+  cli buildSystem (gate + principal channel; registerPrebuilt through the composed
+  production verifier) with the REAL node main() polling agent
+  (ECF_RUNTIME_BACKEND=process, gated OCI lane + DNS probe).
+
+CP composition marker (raw/cp-env.err): "ownerProjectionComposed":true — the S5
+composition provides the ownerProjection key (the defect-#3 fix surface); the composed
+projection returns undefined for an unknown (env_id, owner_id) — fail-closed sample.
+
+== The oracle legs (all application traffic via POST /v1/application/invoke, signed assertion — the real API002 channel) ==
+
+PASS create admitted through the invoke route — phase=ADMITTED op=env-op-a60d27fb07350c6a4757309879c7ea6266bb8b32
+PASS READY commit landed through the REAL polling agent — outcome=succeeded env=READY
+PASS ORACLE: the READY owned-environment VIEW projects through the real API002 channel (no typed unavailable) — state=READY
+PASS ORACLE: the view projects the REAL generation/state_version — state=READY gen=1 v=1
+PASS ORACLE: the view projects the durable owner facts — owner_id=env-owner-b03611117cade3e336e62bf3701d7df35ebcb73d incarnation=env-inc-7f071a3f-aac1-434b-985b-8efdf8bf3b57 node=compg3-env-node digest=sha256:66a6306db78b…
+PASS ORACLE: the view reports the live allocation — allocation={"kind":"fixed_pool","allocation_id":"alloc_a0f7481846417048650ca27e59b3ed06"}
+PASS ORACLE: ONE execute admission (CAS fence from the view) ADMITTED — fence={"expected_generation":1,"expected_state_version":1} phase=ADMITTED op=env-op-557c0b459659d7eadb605a2ddc7fd4cb4dda5f14 err=none
+PASS execute op terminal COMPLETED through the REAL agent — outcome=succeeded phase=COMPLETED env=READY
+PASS ORACLE: the post-execution view still projects (state_version advanced, owner stable) — state=READY v=3 (was 1) owner=env-owner-b03611117cade3e336e62bf3701d7df35ebcb73d
+
+VIEW_FACTS (GET /api/v1/environments/env-d64b5afafb51b275d9020a15ba575f5e400c2937 at READY):
+{"env_id":"env-d64b5afafb51b275d9020a15ba575f5e400c2937","state":"READY","generation":1,"state_version":1,
+ "owner":{"owner_id":"env-owner-b03611117cade3e336e62bf3701d7df35ebcb73d","env_id":"env-d64b5afafb51b275d9020a15ba575f5e400c2937",
+ "generation":1,"node_id":"compg3-env-node","agent_incarnation_id":"env-inc-7f071a3f-aac1-434b-985b-8efdf8bf3b57",
+ "materialization_id":"sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4",
+ "actual_digest":"sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4",
+ "workspace_instance":"workspace-a8978eb6a81c8b950631ebfb308e02ff0bca53394c1957818380ccfa768e660a",
+ "capability_id":"envcap-d51654ca1b742135d8af1de899b5eb46","enforcer_id":"compg3-enforcer","ended_at":null},
+ "allocated":true}
+
+== Postmortem durable truth (raw/06-postmortem-sqlite.log; CP stopped) — matches the view exactly ==
+env env-d64b5afafb51b275d9020a15ba575f5e400c2937 state=READY gen=1 v=3 owner=env-owner-b03611117cade3e336e62bf3701d7df35ebcb73d
+owner env-owner-b03611117cade3e336e62bf3701d7df35ebcb73d env=env-d64b5afafb51b275d9020a15ba575f5e400c2937 gen=1 node=compg3-env-node incarnation=env-inc-7f071a3f-aac1-434b-985b-8efdf8bf3b57 digest=sha256:66a6306db78b ended=null
+op env-op-a60d27fb07350c6a4… kind=CREATE phase=COMPLETED error=null
+op env-op-557c0b459659d7ead… kind=EXECUTE phase=COMPLETED error=null
+execution env-exec-29d939ae1714d07b31e43f2c306e423c1f237579 status=TERMINAL result={"exitCode":0,…}
+
+LIVE_AGENTS (raw/cp-env.err, SIGTERM diagnostics): the REAL node agent
+(compg3-env-agent, incarnation env-inc-7f071a3f-…, capability envcap-d51654ca-…) polled
+the registry — the prepare/execute commands were taken by the real agent process, and
+the execution recorded exit code 0.
+
+== Reading (defect #3 closed) ==
+At the base (11c58e0c) the same GET view returned the typed
+{"status":503,"code":"unavailable","message":"environment owner projection is not
+configured"} (int001 run-20261007-b1r2 s5), and the compg2 oracle had to PROBE
+state_version 1..4 for its execute claim because the fence values were unobtainable
+through the channel. On C=c64ae3d the view projects the durable owner facts verbatim
+(generation=1, state_version=1, full owner identity) and ONE execute admission using
+EXACTLY those view values is ADMITTED — single attempt, no probing — then completes
+through the real agent, and the post-mutation view advances truthfully (v=3).
+
+ORACLE COMP3 OWNER-VIEW PASS
+
+Harness: harness/run-06.sh + harness/cc3-tuple/{cc3-dns.mjs,cp-env.mjs,drive-owner.mjs}
+(raw logs: raw/06-create.log, raw/06-owner-view-oracle.log, raw/06-postmortem-sqlite.log,
+raw/cp-env.err, raw/dns.log)

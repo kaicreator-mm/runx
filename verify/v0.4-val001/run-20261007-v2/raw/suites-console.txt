@@ -1,0 +1,48 @@
+== suites host: Linux 6.18.40.1-microsoft-standard-WSL2 node v24.21.0 ==
+== commit under test: 89f9331149e04836a584bbb1d52fcdbe30e05699 (89f9331 Merge pull request #235 from kaicreator-mm/task/v0.4) ==
+== git status --porcelain (must be empty): [] ==
+--- ROW 3a: NET001 real-tuple suite, run 1 of 2 ---
+ Test Files  1 passed (1)
+      Tests  15 passed (15)
+EXIT=0
+--- ROW 3a: NET001 real-tuple suite, run 2 of 2 (consecutive) ---
+ Test Files  1 passed (1)
+      Tests  15 passed (15)
+EXIT=0
+--- ROW 5: API002 application-gateway family (focused rerun at the candidate) ---
+ Test Files  3 passed (3)
+      Tests  66 passed (66)
+EXIT=0
+--- ROW 5: API002 admin cross-tenant audit suite (focused rerun) ---
+ Test Files  1 passed (1)
+      Tests  18 passed (18)
+EXIT=0
+--- ROW 6: CHK002 capture real-Linux + root-only fixtures (symlink opacity, special files, foreign device) ---
+ Test Files  1 passed (1)
+      Tests  40 passed (40)
+EXIT=0
+--- ROW 6: CHK003 restore real-Linux (fidelity + stale-proof + symlink absolutes) ---
+ Test Files  1 passed (1)
+      Tests  10 passed (10)
+EXIT=0
+--- ROW 6: ENV003 environment-runner real tuple (gated netns run, fencing, no-replay) ---
+ Test Files  1 passed (1)
+      Tests  4 passed (4)
+EXIT=0
+--- ROW 7 (storage leg): the storage package focused (fs dev backend durability suites) ---
+ Test Files  7 passed (7)
+      Tests  80 passed (80)
+EXIT=0
+--- ROW 8: inherited v0.3 regression — the network project (whole) ---
+ Test Files  12 passed (12)
+      Tests  190 passed (190)
+EXIT=0
+--- ROW 8: inherited v0.3 regression — lease/allocation/scheduler suites ---
+ Test Files  4 passed (4)
+      Tests  36 passed (36)
+EXIT=0
+--- ROW 8: inherited v0.3 regression — node-agent delivery/retry regression suites ---
+ Test Files  3 passed (3)
+      Tests  24 passed (24)
+EXIT=0
+SUITES VAL001 ROWS-3a/5/6/8 PASS

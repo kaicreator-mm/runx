@@ -1,0 +1,17 @@
+4240549aef1994d6f05331bd63bba6941b7f09dd0bf43d8e231076a123d97f9c *./commands.tsv
+61474b877b8703f18d4c8b39d93c5449f4022b8b105fd77000bdc5ad602a799f *./identity.md
+3e35cc7cb0fc9d7209758f970b7266fd06ed22cfca9007e8d01d5b015c109179 *./raw/01-pnpm-install.log
+919141775207152e29c6193eff528cc90b51863d42dde7159955a62eadb216aa *./raw/02-network-typecheck.log
+adc49bc657cbbc7e204083a25243fff84dec8c59c538a19d7cc7d7057cbc6d09 *./raw/03-network-test.log
+0267789039f5455a655197544c18224aa473cbf0a7a6b277270d862ac196e0d5 *./raw/04-e3-1-focused.log
+cc9633bd9551128429b9533adaa0e6ed9699e2118977e389ad2db75ae9ae7eee *./raw/05-full-workspace-test.log
+7b18ca957675b910b841f546ca278e2e5bcd4cfdb63eb7ec3eaf122ea3d12540 *./raw/06-workspace-typecheck.log
+d9759b1e75fedef3784845c4a0393fca6991309bf442ad039d477c16ae974b58 *./raw/07-real-resolver-wsl2-probe.log
+9fcdb90c17b6ef733a056f4e36bd46cc803f2aca43de8f7d91e911bba991154d *./raw/08-change.diff
+72fe398318e1379b91148396842a944b8e0e3788d825c2ec742e2f12ec6e0206 *./raw/40-install-binding-head.log
+919141775207152e29c6193eff528cc90b51863d42dde7159955a62eadb216aa *./raw/41-network-typecheck-binding-head.log
+1306831d8f8a19da726c5b2993bb5532f3a6ccfbf3606e7202568afaf704937d *./raw/42-workspace-typecheck-binding-head.log
+717b8dc6f2f3a3c97b1cdb3357e1ad14f4a387faa3d19c4b12f817e8d2e9491c *./raw/43-network-focused-binding-head.log
+0e3938ab81d90fe63a6f9ace3a95c4de2002553840e15c1b8ed9ac3a0b73d6d7 *./raw/44-e3-1-focused-verbose-binding-head.log
+33b728a6642ce44223bee1c8c8b3f4b833c2fff6b9dbe532c3aeed5569722d10 *./raw/45-full-workspace-test-binding-head.log
+ab20aa08ed3e3b98535cc7d552dd4a05a45e08e2d932e3af1f7dd12019dc5885 *./raw/e3-1-probe-revalidation.sh

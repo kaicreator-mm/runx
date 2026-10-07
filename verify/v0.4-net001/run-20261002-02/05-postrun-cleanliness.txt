@@ -1,0 +1,34 @@
+== docker containers owned by any NET001 job label (must be empty) ==
+exit=0 (no output above = no owned containers)
+== all docker containers (context: nothing net001-shaped left by this run) ==
+5b8a3e194f83 woodpeckerci/woodpecker-server:v3.18.1 ecf-wp-woodpecker-server-1 com.docker.compose.config-hash=c12473cb45652c884d5446ac899ec82382498b0eb88d53e1e1629a42761056f1,com.docker.compose.container-number=1,com.docker.compose.depends_on=gitea:service_started:false,com.docker.compose.image=sha256:58dafbe56bb3529d78b48ee8d56a1f4b0886748763fd04ac23c01cc06c3dd24e,com.docker.compose.oneoff=False,com.docker.compose.project.config_files=/home/cc/runx/verify/woodpecker-local/docker-compose.yml,com.docker.compose.project.working_dir=/home/cc/runx/verify/woodpecker-local,com.docker.compose.project=ecf-wp,com.docker.compose.replace=woodpecker-server-1,com.docker.compose.service=woodpecker-server,com.docker.compose.version=2.40.3,org.opencontainers.image.created=2026-09-08T23:48:02Z,org.opencontainers.image.revision=128113e5efa7272a057b41288baf1d02f11de57b,org.opencontainers.image.source=https://github.com/woodpecker-ci/woodpecker.git,org.opencontainers.image.url=https://github.com/woodpecker-ci/woodpecker,org.opencontainers.image.version=3.18.1
+7a0675973a20 gitea/gitea:1.24 ecf-wp-gitea-1 com.docker.compose.config-hash=0a65ab8b5d01c31d1579efe9870be72c7db41773a2adef3e1f82022f87565d49,com.docker.compose.container-number=1,com.docker.compose.depends_on=,com.docker.compose.image=sha256:918955f16b1e91732af6c449bb2db3a34271748dbed1ccfbae48f8a2fb5480b8,com.docker.compose.oneoff=False,com.docker.compose.project.config_files=/home/cc/runx/verify/woodpecker-local/docker-compose.yml,com.docker.compose.project.working_dir=/home/cc/runx/verify/woodpecker-local,com.docker.compose.project=ecf-wp,com.docker.compose.replace=gitea-1,com.docker.compose.service=gitea,com.docker.compose.version=2.40.3,maintainer=maintainers@gitea.io,org.opencontainers.image.created=2025-10-25T00:49:19.336Z,org.opencontainers.image.description=Git with a cup of tea! Painless self-hosted all-in-one software development service, including Git hosting, code review, team collaboration, package registry and CI/CD,org.opencontainers.image.licenses=MIT,org.opencontainers.image.revision=99053ce4fa2b45f1bca5837418c0c57f793ca824,org.opencontainers.image.source=https://github.com/go-gitea/gitea,org.opencontainers.image.title=gitea,org.opencontainers.image.url=https://github.com/go-gitea/gitea,org.opencontainers.image.version=1.24.7
+== host veth artifacts of ours (must be empty) ==
+none
+== nft tables (must contain no ecf_job) ==
+table ip filter
+table ip nat
+table ip6 filter
+table ip6 nat
+table ip raw
+== named netns (must be empty/none) ==
+== port 53 state restored ==
+udp   UNCONN 0      0          127.0.0.54:53         0.0.0.0:*    users:(("systemd-resolve",pid=240193,fd=19))
+udp   UNCONN 0      0       127.0.0.53%lo:53         0.0.0.0:*    users:(("systemd-resolve",pid=240193,fd=17))
+udp   UNCONN 0      0      10.255.255.254:53         0.0.0.0:*                                                
+tcp   LISTEN 0      4096    127.0.0.53%lo:53         0.0.0.0:*    users:(("systemd-resolve",pid=240193,fd=18))
+tcp   LISTEN 0      4096       127.0.0.54:53         0.0.0.0:*    users:(("systemd-resolve",pid=240193,fd=20))
+tcp   LISTEN 0      1000   10.255.255.254:53         0.0.0.0:*                                                
+== systemd-resolved active again ==
+active
+== stray sleep processes from any partial workload (must be none) ==
+none
+== git status (only this run's verify/ dir may appear) ==
+fatal: detected dubious ownership in repository at '/home/cc/runx-net001-val'
+To add an exception for this directory, call:
+
+	git config --global --add safe.directory /home/cc/runx-net001-val
+== git status as repo owner (cc) ==
+?? verify/v0.4-net001/run-20261002-02/
+== git HEAD ==
+3e7d04bfe4b93d7872d22dc823c53ba7ea66a0f3

@@ -1,0 +1,10 @@
+host: MINGW64_NT-10.0-26200 3.6.10-710e5275.x86_64
+os: Windows 11 Pro 10.0.26200
+node: v26.8.1
+pnpm: 10.15.1
+git: git version 2.55.0.windows.5
+core.autocrlf: true
+HEAD: ab65fdc4d949203ede208b7480d7b28f8b1feac6
+tree: 8f54f954cc3107927df1110e3399e72b16705baa
+branch: task/v0.4-RT001-runtime-revision-contract
+date: 2026-10-02T08:49:25Z

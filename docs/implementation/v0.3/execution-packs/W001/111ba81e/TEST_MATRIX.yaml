@@ -1,0 +1,48 @@
+task: W001
+base_sha: 111ba81e9a62cdf1347888fe8ce8ccab901350d7
+upstream:
+  repo: woodpecker-ci/woodpecker
+  version: v3.18.1
+  sha: 128113e5efa7272a057b41288baf1d02f11de57b
+required:
+  - id: W-T01
+    area: bootstrap
+    assertion: runtime image remains digest-pinned and shell values are safely escaped
+  - id: W-T02
+    area: bootstrap
+    assertion: exact 3.18.1-supported agent connection env is rendered and WOODPECKER_MAX_WORKFLOWS equals 1
+  - id: W-T03
+    area: credentials
+    assertion: cloud/provider long-lived credentials never enter user-data, env, logs, or fixtures
+  - id: W-T04
+    area: client
+    assertion: queue and agent wire shapes accepted by runx are explicitly normalized from sanitized 3.18.1 evidence
+  - id: W-T05
+    area: client
+    assertion: malformed or unknown successful payload fails validation and never becomes zero demand or empty success
+  - id: W-T06
+    area: retries
+    assertion: 5xx retry is bounded; 400/401 and timeout do not produce inappropriate hidden retry loops
+  - id: W-T07
+    area: agent-lifecycle
+    assertion: create/list/delete semantics are explicit and ownership-scoped
+  - id: W-T08
+    area: rollback
+    assertion: create-agent or token reservation followed by ECF acquire/bootstrap failure deterministically removes or returns only ECF-owned state
+  - id: W-T09
+    area: scaler
+    assertion: repeated tick/timeout cannot create duplicate ECF lease intent for one demand decision
+  - id: W-T10
+    area: integration
+    assertion: when a real Woodpecker 3.18.1 tuple is available, one registered agent connects and max_workflows=1 is observable
+commands:
+  focused:
+    - pnpm --filter @ecf/woodpecker typecheck
+    - pnpm --filter @ecf/woodpecker test
+  regression:
+    - pnpm typecheck
+    - pnpm test
+evidence_rules:
+  - sanitized fixtures are not real integration evidence
+  - secrets and agent tokens must never be committed
+  - any version fact must cite v3.18.1@128113e5efa7272a057b41288baf1d02f11de57b

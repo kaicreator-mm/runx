@@ -1,0 +1,28 @@
+
+> ecf@0.1.0 typecheck C:\xDev\kAiCreator\runx\int001-builder
+> pnpm -r typecheck
+
+Scope: 11 of 12 workspace projects
+packages/contracts typecheck$ tsc --noEmit -p tsconfig.json
+packages/contracts typecheck: Done
+packages/network typecheck$ tsc --noEmit -p tsconfig.json
+packages/provider-aliyun typecheck$ tsc --noEmit -p tsconfig.json
+packages/provider-tencent typecheck$ tsc --noEmit -p tsconfig.json
+packages/admin typecheck$ tsc --noEmit -p tsconfig.json
+packages/provider-tencent typecheck: Done
+packages/spotpick typecheck$ tsc --noEmit -p tsconfig.json
+packages/provider-aliyun typecheck: Done
+packages/storage typecheck$ tsc --noEmit -p tsconfig.json
+packages/network typecheck: Done
+packages/woodpecker typecheck$ tsc --noEmit -p tsconfig.json
+packages/admin typecheck: Done
+packages/spotpick typecheck: Done
+packages/storage typecheck: Done
+packages/woodpecker typecheck: Done
+packages/node-agent typecheck$ tsc --noEmit -p tsconfig.json
+packages/control-plane typecheck$ tsc --noEmit -p tsconfig.json
+packages/node-agent typecheck: Done
+packages/control-plane typecheck: Done
+packages/cli typecheck$ tsc --noEmit -p tsconfig.json
+packages/cli typecheck: Done
+EXIT=0

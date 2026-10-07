@@ -1,0 +1,29 @@
+== ENV003 real-tuple suite (WSL Ubuntu root, docker+nft) — #234 v0.4-VAL1FIX-B1 ==
+host: Linux Nilar 6.18.40.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Fri Jul 31 22:12:15 UTC 2026 x86_64 GNU/Linux
+node: v24.21.0  docker: Docker version 29.1.3, build 29.1.3-0ubuntu4.1  nft: nftables v1.1.6 (Commodore Bullmoose #7)
+uid: 0
+commit under test: dc2619611f2639c63e6aab2d091cb3dc6a0e9306 (dc26196 fix(v0.4): env003 real-tuple fixture advertises the canonical )
+git status --porcelain (must be empty): []
+TMPDIR=/root/env003fx-real-tmp FSTYPE=ext4
+== exact command: env RUNX_ENV003_WSL_ROOT=1 RUNX_ENV003_DOCKER=1 RUNX_ENV003_NFT=1 ECF_GATED_OCI_HOLDER_IMAGE=$HOLDER TMPDIR=$REALTMP node ./node_modules/vitest/vitest.mjs run --project @ecf/node-agent test/environment-runner.real-tuple.test.ts (timeout 900s) ==
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90m/root/env003fx-run/runx[39m
+
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/environment-runner.real-tuple.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 18446[2mms[22m[39m
+   [32m✓[39m ENV003-P5-REAL tuple (WSL Ubuntu root, docker+nft, real EnvironmentRunner × OciGatedRuntime) [2m(4)[22m
+     [33m[2m✓[22m[39m ENV003-P5-REAL prepare/execute: seeded workspace with digest-equal facts, gated netns run, counted true idle, no release capability[33m 2687[2mms[22m[39m
+     [33m[2m✓[22m[39m ENV003-P5-REAL execute workload carries the Environment ownership labels and runs in the holder netns with the installed gate table[33m 10354[2mms[22m[39m
+     [33m[2m✓[22m[39m ENV003-P5-REAL ENV003-F07 no-replay: a redelivered completed command never re-executes and its result is never resubmitted[33m 2497[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m4 passed[39m[22m[90m (4)[39m
+[2m   Start at [22m 17:47:57
+[2m   Duration [22m 19.41s[2m (tests 96%, transform 3%, import 1%)[22m
+
+EXIT=0
+== post-run tuple idle count (docker containers ecf.net001.managed / ecf links / ecf netns / ecf nft) ==
+containers: 0
+ecf links: 0
+ecf netns: 0
+ecf nft tables: 0
+ENV003FX REAL-TUPLE SUITE PASS

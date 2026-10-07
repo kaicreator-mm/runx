@@ -1,0 +1,94 @@
+# BOUND — see banner in EXECUTION_CONTRACT.md; draft wording below is superseded.
+task: API001
+state: BOUND
+exact_base: "855850e13cabdb495f1c6a4413bc6c6698ceb2d0"
+preparation_base: d23ae3e9b15432daf589eb778290371ea2fc8668
+
+routing:
+  invalid_input: typed_safe_rejection
+  implementation_defect: FAIL
+  required_environment_unavailable: BLOCKED
+  missing_dependency: WAITING_DEPENDENCY
+  task_pack_defect: TASK_PACK_DEFECT
+  architecture_contradiction: ARCHITECTURE_CONTRADICTION
+  execution_pack_invalid: EXECUTION_PACK_INVALID
+
+failures:
+  - failure_key: dependency:chk001-not-merged
+    class: WAITING_DEPENDENCY
+    trigger: CHK001 accepted/merged completion identity is unavailable
+    required_behavior: Keep API001 non-executable, retain placeholders and issue no Builder dispatch.
+  - failure_key: binding:placeholder-at-claim
+    class: EXECUTION_PACK_INVALID
+    trigger: any BIND_AT_CHK001_MERGE placeholder or manifest_sha PENDING remains at Builder claim
+    required_behavior: stop before code changes and route to Controller for JIT binding.
+  - failure_key: binding:material-drift
+    class: PACK_STALE_MATERIAL
+    trigger: declared material path changes after binding without authorized impact/rebind
+    required_behavior: stop; regenerate/rebind as directed by Controller.
+  - failure_key: auth:viewer-mutation
+    class: typed_safe_rejection
+    trigger: verified viewer Principal requests any mutating action
+    required_behavior: deny without domain mutation or private-object leakage.
+  - failure_key: auth:cross-tenant-nonadmin
+    class: typed_safe_rejection
+    trigger: operator/viewer/machine Principal targets another tenant
+    required_behavior: deny/not-visible; body/query/header tenant never widens authority.
+  - failure_key: auth:guessed-object
+    class: typed_safe_rejection
+    trigger: Principal guesses foreign Environment/operation/log/checkpoint/runtime/build/evidence ID
+    required_behavior: fail closed without foreign existence/private-evidence leak.
+  - failure_key: auth:assertion-mismatch
+    class: typed_safe_rejection
+    trigger: assertion method/path/body-hash/tenant/role/time/nonce/op-key binding fails
+    required_behavior: verifier denies domain entry; no header/global-token fallback.
+  - failure_key: auth:verifier-unconfigured
+    class: typed_safe_rejection
+    trigger: protected admin-to-CP assertion verifier is missing/unconfigured
+    required_behavior: fail closed; do not synthesize Principal authority.
+  - failure_key: safe-error:secret-leak
+    class: FAIL
+    trigger: public error/outcome contains credential, session/Bearer material, signed URL or foreign private evidence
+    required_behavior: test fails and implementation must use safe redacted outcome shape.
+  - failure_key: idempotency:changed-input
+    class: typed_safe_rejection
+    trigger: same idempotency key has changed immutable input
+    required_behavior: conflict; no recapture/new command replay authority.
+  - failure_key: lifecycle:save-overlap
+    class: typed_safe_rejection
+    trigger: Save requested while running or conflicting operation exists
+    required_behavior: preserve upstream conflict; do not manufacture accepted/success.
+  - failure_key: lifecycle:save-failed
+    class: typed_safe_rejection
+    trigger: Save operation fails
+    required_behavior: preserve failed operation and non-RELEASED Environment truth.
+  - failure_key: lifecycle:release-ambiguous
+    class: typed_safe_rejection
+    trigger: checkpoint committed but release effect is uncertain/ambiguous
+    required_behavior: remain nonterminal/ambiguous; never claim RELEASED.
+  - failure_key: lifecycle:resume-checkpoint-invalid
+    class: typed_safe_rejection
+    trigger: Resume sees absent, missing, corrupt or wrong checkpoint descriptor/reference
+    required_behavior: preserve distinct safe failure and never claim Environment READY.
+  - failure_key: lifecycle:tombstone
+    class: typed_safe_rejection
+    trigger: any future action targets a tombstoned Environment
+    required_behavior: deny; no resurrection or implicit replay.
+  - failure_key: scope:api002-needed
+    class: TASK_PACK_DEFECT
+    trigger: API001 implementation would require route/middleware/token/session/CSRF/Bearer/CP transport code
+    required_behavior: stop and route upward; do not widen write set.
+  - failure_key: semantics:f1-insufficient
+    class: ARCHITECTURE_CONTRADICTION
+    trigger: frozen role/tenant/domain behavior requires a new public/security semantic choice above F1
+    required_behavior: stop and route to Controller/architecture authority.
+  - failure_key: validation:host-unavailable
+    class: BLOCKED
+    trigger: separately dispatched required local gate cannot execute
+    required_behavior: record command/exit/raw output and environment fact; never infer PASS.
+
+security_nonclaims:
+  - contract verification ports do not prove deployed cryptographic/signing implementation
+  - role/action predicates do not prove adapters call them
+  - safe-error schemas do not prove deployed transport never leaks
+  - admin compatibility observations do not authorize editing packages/admin

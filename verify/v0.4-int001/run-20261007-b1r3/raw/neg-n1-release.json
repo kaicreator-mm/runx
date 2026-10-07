@@ -1,0 +1,9 @@
+{
+  "state": "READY",
+  "summary": {
+    "status": "absent",
+    "current_checkpoint": null
+  },
+  "releaseOpPrefix": null,
+  "entries": null
+}

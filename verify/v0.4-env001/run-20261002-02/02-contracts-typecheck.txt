@@ -1,0 +1,6 @@
+$ pnpm --filter @ecf/contracts typecheck
+
+> @ecf/contracts@0.1.0 typecheck C:\Dev\Worktrees\runx-env001\packages\contracts
+> tsc --noEmit -p tsconfig.json
+
+EXIT=0

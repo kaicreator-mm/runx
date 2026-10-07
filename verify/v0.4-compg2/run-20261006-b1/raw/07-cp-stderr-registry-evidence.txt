@@ -1,0 +1,31 @@
+{"role":"cp","registered":{"revision_id":"runtime-compg2-env-busybox","state":"READY","evidence_ref":"oci-registry-manifest-verification"}}
+REGISTRY_EVIDENCE [
+  {
+    "at": "2026-10-06T17:01:04Z",
+    "kind": "rejected-result",
+    "command_id": "envcmd-ab2adbf1c1d7a2b9fbb7e47396df27169e2915af",
+    "env_id": "env-e08edef751c1c4b332e57cd8b219f81ba134ebb8",
+    "reason": "full Environment result fence mismatch"
+  },
+  {
+    "at": "2026-10-06T17:01:07Z",
+    "kind": "incarnation-revoked",
+    "command_id": "envcmd-ab2adbf1c1d7a2b9fbb7e47396df27169e2915af",
+    "env_id": "env-e08edef751c1c4b332e57cd8b219f81ba134ebb8",
+    "reason": "old incarnation cc2-diag-inc revoked by env-inc-06cbcab2-43a4-430f-947b-0370d0c42ea4; command will not be replayed"
+  }
+]
+LIVE_AGENTS [
+  {
+    "agent_id": "compg2-foreign-agent",
+    "agent_incarnation_id": "inc-foreign-1",
+    "capability_id": "cap-cc2-diag",
+    "last_seen_at": "2026-10-06T17:00:41Z"
+  },
+  {
+    "agent_id": "compg2-env-agent",
+    "agent_incarnation_id": "env-inc-06cbcab2-43a4-430f-947b-0370d0c42ea4",
+    "capability_id": "envcap-d51654ca1b742135d8af1de899b5eb46",
+    "last_seen_at": "2026-10-06T17:01:32Z"
+  }
+]

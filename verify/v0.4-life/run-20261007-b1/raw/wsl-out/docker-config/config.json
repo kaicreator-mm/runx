@@ -1,0 +1,1 @@
+{"auths":{"127.0.0.1:5000":{"auth":"REDACTED-throwaway-loopback-registry-dummy"}}}(redacted: the original carried the throwaway loopback registry:2 dummy Basic entry 'life:life' — registry:2 container removed with the run; the buildkitd.toml + buildx state files were dropped as non-evidence)

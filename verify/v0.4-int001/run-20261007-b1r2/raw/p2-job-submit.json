@@ -1,0 +1,69 @@
+{
+  "status": 201,
+  "job_id": "job-236b4a98-2664-4047-b870-a5cd663f781f",
+  "body": {
+    "job": {
+      "job_id": "job-236b4a98-2664-4047-b870-a5cd663f781f",
+      "spec": {
+        "job": {
+          "idempotency_key": "int001-p2-1791319479065",
+          "tenant": "default",
+          "source": "generic",
+          "ssh_key": ""
+        },
+        "compute": {
+          "cpu": 1,
+          "memory_gib": 1,
+          "disk_gib": 5,
+          "scratch_gib": 0,
+          "gpu": 0,
+          "arch": "x86_64",
+          "interruptible": true,
+          "max_seconds": 600,
+          "isolation": "vm_or_trusted_pool",
+          "regions": [],
+          "provider": "",
+          "capabilities": [],
+          "billing": [
+            "spot",
+            "on_demand"
+          ]
+        },
+        "runtime": {
+          "image": "127.0.0.1:5000/int001/base",
+          "digest": "sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4"
+        },
+        "storage": {},
+        "network": {
+          "egress_class": "none",
+          "allowlist": [],
+          "budget_action": "deny"
+        },
+        "execution": {
+          "command": [
+            "sh",
+            "-c",
+            "mkdir -p /workspace/ecf-artifacts && printf 'INT001-P2-REVJOB-MARKER\n' > /workspace/ecf-artifacts/lane-marker.txt && echo INT001-P2-REVJOB-MARKER && uname -m && sleep 6"
+          ],
+          "timeout_seconds": 120,
+          "side_effects": "none",
+          "env": {}
+        }
+      },
+      "state": "Queued",
+      "attempt": 1,
+      "lease_id": null,
+      "placement_id": null,
+      "cancel_requested": false,
+      "created_at": "2026-10-06T20:44:39Z",
+      "updated_at": "2026-10-06T20:44:39Z",
+      "queued_at": "2026-10-06T20:44:39Z",
+      "started_at": null,
+      "finished_at": null,
+      "result": null,
+      "last_error": null,
+      "not_before": null
+    },
+    "created": true
+  }
+}

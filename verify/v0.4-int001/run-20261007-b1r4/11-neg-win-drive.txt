@@ -1,0 +1,111 @@
+{
+  "role": "neg-win-drive",
+  "finishedAt": "2026-10-07T05:52:37.474Z",
+  "results": {
+    "envA": {
+      "env_id": "env-215a2e9ea645eafc883895078860785869af49c4",
+      "op_id": "env-op-6a6932162ee1fe86d4d2cbe313859fb9781d8492",
+      "phase": "ADMITTED"
+    },
+    "N7": {
+      "create": {
+        "session": 403,
+        "bearer": 403
+      },
+      "execute": {
+        "session": 403,
+        "bearer": 403
+      },
+      "save": {
+        "session": 403,
+        "bearer": 403
+      },
+      "release": {
+        "session": 403,
+        "bearer": 403
+      },
+      "resume": {
+        "session": 403,
+        "bearer": 403
+      },
+      "delete": {
+        "session": 403,
+        "bearer": 403
+      },
+      "build": {
+        "session": 403,
+        "bearer": 403
+      },
+      "context-upload": {
+        "session": 403,
+        "bearer": 403
+      },
+      "readAllowed": true
+    },
+    "N8": {
+      "env-detail": {
+        "session": 404,
+        "bearer": 404,
+        "code": "not_visible"
+      },
+      "env-operations": {
+        "session": 404,
+        "bearer": 404,
+        "code": "not_visible"
+      },
+      "env-checkpoint": {
+        "session": 404,
+        "bearer": 404,
+        "code": "not_visible"
+      },
+      "env-checkpoint-artifact": {
+        "session": 404,
+        "bearer": 404,
+        "code": "not_visible"
+      },
+      "env-executions": {
+        "session": 404,
+        "bearer": 404,
+        "code": "not_visible"
+      },
+      "env-execution-detail": {
+        "session": 404,
+        "bearer": 404,
+        "code": "not_visible"
+      },
+      "env-execution-logs": {
+        "session": 404,
+        "bearer": 404,
+        "code": "not_visible"
+      },
+      "revision-foreign-tenant": {
+        "session": 404,
+        "bearer": 404,
+        "code": "not_visible"
+      },
+      "revision-evidence": {
+        "session": 404,
+        "bearer": 404,
+        "code": "not_visible"
+      },
+      "env-delete": {
+        "session": 404,
+        "bearer": 404,
+        "code": "not_visible"
+      },
+      "env-save": {
+        "session": 404,
+        "bearer": 404,
+        "code": "not_visible"
+      }
+    },
+    "N6": {
+      "fenceOk": true,
+      "noRegression": true
+    },
+    "N10": {
+      "state": "CREATING",
+      "state_version": 0
+    }
+  }
+}

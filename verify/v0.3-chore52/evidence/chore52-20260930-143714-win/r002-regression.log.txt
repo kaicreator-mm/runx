@@ -1,0 +1,16 @@
+cmd: pnpm exec vitest run --project @ecf/node-agent test/assignment-redelivery.regression.test.ts test/assignment-delivery-dedupe.test.ts
+cwd: /c/Dev/xCode/runx-chore52-wt/packages/node-agent
+date_utc: 2026-09-30T14:49:16Z
+
+ RUN  v5.0.1 C:/Dev/xCode/runx-chore52-wt/packages/node-agent
+
+ ✓  @ecf/node-agent  test/assignment-redelivery.regression.test.ts (2 tests) 29ms
+ ✓  @ecf/node-agent  test/assignment-delivery-dedupe.test.ts (12 tests) 223ms
+
+ Test Files  2 passed (2)
+      Tests  14 passed (14)
+   Start at  22:49:17
+   Duration  972ms (transform 46%, import 34%, tests 19%, worker 1%)
+
+
+exit: 0

@@ -141,6 +141,27 @@ describe("HttpControlPlaneClient", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it("sendLogs posts a BARE array of LogChunk — the S0 wire shape (#222)", async () => {
+    // Authority adjudication (v0.4-LOGS-1): the route parses
+    // z.array(LogChunkSchema) composed verbatim from @ecf/contracts; the old
+    // `{ chunks: [...] }` envelope existed nowhere in S0 and 400'd every batch.
+    const seen: { url: string; body: unknown } = { url: "", body: null };
+    const fetchImpl: FetchLike = async (url, init) => {
+      seen.url = url;
+      seen.body = JSON.parse(init.body);
+      return jsonResponse(200, { accepted: 1, duplicates: 0 });
+    };
+    const client = makeClient(fetchImpl);
+    const chunk = {
+      job_id: "job-1", job_attempt: 1, lease_id: "lease-1", epoch: 1,
+      seq: 0, stream: "stdout" as const, text: "hello", at: "2026-01-01T00:00:00Z",
+    };
+    await client.sendLogs([chunk]);
+    expect(seen.url).toBe(`${CP_URL}/v1/agent/logs`);
+    expect(Array.isArray(seen.body)).toBe(true); // NOT { chunks: [...] }
+    expect(seen.body).toEqual([chunk]);
+  });
+
   it("validates heartbeat responses against the contract schema", async () => {
     const fetchImpl: FetchLike = async () => jsonResponse(200, { ack: true }); // missing server_time
     const client = makeClient(fetchImpl);

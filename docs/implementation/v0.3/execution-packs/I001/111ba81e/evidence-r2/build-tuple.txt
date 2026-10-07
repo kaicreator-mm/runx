@@ -1,0 +1,36 @@
+== I001 R2 build tuple (build host, UTC) ==
+== git identity of build checkout ==
+055689cd91a9c3fb8c8ace215e70583bf0d9ebab
+(clean if nothing between HEAD and this line)
+
+== build script digest (exact committed file executed) ==
+4cbe270dd310c5b2a3a88340faeb3179dbd318799238c75bda16c0209d21adb2  /home/cc/runx-i001-r2/scripts/inject-alpine-local.sh
+
+== publisher key + sidecars ==
+1c326476c40944a5e55e1bf824f6e7cf7b3dbcb83f6b147d5104e53523aa7947  /home/cc/runx-i001-r2/scripts/image/trust/alpine-cloud-release-key.asc
+d1bb201810397768e575c61c7e928d470b137021cf36846d11ba2c3ddbc9864e  /build/nocloud_alpine-3.21.0-x86_64-uefi-cloudinit-r0.qcow2.asc
+f6607e2efa9855be343eacdb511fd0212a0e8e8e7c20c4901e2d3d5f0a723b16  /build/nocloud_alpine-3.21.0-x86_64-uefi-cloudinit-r0.qcow2.sha512
+
+== sha512sum Alpine base (pre-mutation gate) ==
+260cce52be3b9b190685f8445e390f1f30f45ed8ad5b6a49af07894807c2206947e0f8526c65f5d6abe3411adf5968b0b5bb1eef4fb52749f71b675bb5fd0c37  /build/alpine-base.qcow2
+
+== tool input digests ==
+d0f743b33e8d8945e6b1f432edd15785c70507121d6e2a723b21285eddf8b57b  /build/i001-inputs/go1.26.8.linux-amd64.tar.gz
+3798b2eb5fb2d9aadf6ffb8ee4ad9ada25e7c91adbc7aa4c05781268210153e5  /build/i001-inputs/linux-amd64_plugin-git
+34ab095af8efe9018f21489d3dc19871fb5edd4f130a71469b69c05fd4e32a5e  /build/i001-inputs/node-v24.21.0-linux-x64-musl.tar.xz
+8c53af02ae3ec1fb0ae75377f8d4d6217c2d7cbe6f03c16350cabf7493de6eff  /build/i001-inputs/pnpm-10.15.1.tgz
+c20c24fc52bee0082ae49e197ba5d9ee8f005c5eb0cffe46d7c8957cacaea191  /build/i001-inputs/woodpecker-agent_linux_amd64.tar.gz
+
+== output ==
+ff01f2a1cf17651a525ab11b394de2c8c08b8a11a6570eea4b8479b556f3587b  /build/ecf-alpine-local.qcow2
+image: /build/ecf-alpine-local.qcow2
+file format: qcow2
+virtual size: 3 GiB (3221225472 bytes)
+disk size: 393 MiB
+
+== manifests ==
+0a81080b6f1fb6ff9abf906b3a8887309a2c87fdc725031d9ce43190ade0730a  /build/ecf-alpine-local.qcow2.manifest.json
+166509b41849f78905f47be254bc083bbab3908945919ca92a645b78c5bd6c7b  /build/ecf-alpine-local.qcow2.manifest.sealed.json
+
+== CP sqlite primary store ==
+981a2f3f1d406223577e603a781bf6b0baf6925674948971335fe1dc32124f6c  /root/i001-r2-cp.sqlite

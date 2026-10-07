@@ -1,0 +1,5 @@
+command	rc	logfile
+pnpm install --frozen-lockfile	0	raw/00-pnpm-install.log
+pnpm typecheck (pre-install attempt; log overwritten by re-run)	1	(not retained; see identity.md)
+pnpm typecheck (post-install)	0	raw/01-pnpm-typecheck.log
+pnpm test (full)	0	raw/02-pnpm-test-full.log

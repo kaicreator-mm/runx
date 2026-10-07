@@ -1,0 +1,35 @@
+host: MINGW64_NT-10.0-26200 3.6.10-710e5275.x86_64 (repo gates); WSL Ubuntu (unit run R5 + real tuple)
+os: Windows 11 Pro 10.0.26200 (repo gates host); WSL Ubuntu ext4 (unit run + real tuple, df -T recorded in 06)
+node: v26.8.1 (repo gates); v24.21.0 at /usr/local/bin (WSL unit run + real tuple)
+pnpm: 10.15.1 (all hosts)
+git: git version 2.55.0.windows.5 (repo gates host)
+core.autocrlf: true (repo gates host; known EOL-only packages/network snapshot side effect restored, never committed)
+tested_sha (C): 95f2e956a6dad1e3b25bd19f8cb79b772bde89a9
+tree (C): 443a517bcac4641094662925973120401dd00261
+branch: task/v0.4-RT002-dockerfile-build-adapter (PR #143)
+date: 2026-10-02T16:35:00Z
+dispatch: v0.4-RT002-B3 (review v0.4-RT002-R2 repairs R1-R3: RT002-K5 TOCTOU — the pre-invocation probe is a gate, never post-hoc evidence; push-phase ambiguity; RT002-N9 rewrite; history: run-20261002-01..03 under v0.4-RT002-B1, run-20261002-04 under v0.4-RT002-B2)
+
+gates (Windows host, all at C):
+  01 pnpm install --frozen-lockfile -> exit 0
+  02 pnpm --filter @ecf/control-plane typecheck -> exit 0
+  03 pnpm exec vitest run --project @ecf/control-plane -> exit 0, 17 files passed + 1 skipped; 205 passed + 9 skipped (215). Skips: 2 host-symlink-gated RT002-N3 sub-cases (Windows host cannot create symlinks, EPERM — run on WSL instead, see 07) + 7 real-tuple tests (env-gated)
+  04 pnpm typecheck -> exit 0
+  05 pnpm test -> exit 0, 83 files passed + 1 skipped; 1105 passed + 9 skipped (1115). Binding-time baseline was 81 files / 1018 tests — counts are >= baseline with zero failures (run-20261002-04 under B2 recorded 1104 passed; +1 is the rewritten RT002-N9)
+
+R5 (WSL unit run at C, WSL Ubuntu ext4, Node v24.21.0 at /usr/local/bin):
+  06 checkout C + pnpm install --frozen-lockfile -> exit 0; worktree clean at 95f2e956a6dad1e3b25bd19f8cb79b772bde89a9 (tree 443a517bcac4641094662925973120401dd00261)
+  07 pnpm exec vitest run --project @ecf/control-plane -> exit 0, 17 files passed + 1 skipped; 207 passed + 7 skipped (215). The two RT002-N3 symlink sub-cases EXECUTE here; only the 7 env-gated real-tuple tests skip (B2 run-04 recorded 206 passed; +1 is the rewritten RT002-N9)
+
+real tuple (WSL Ubuntu; docker client/server 29.1.3; buildx 0.30.1 github.com/docker/buildx 0.30.1 0.30.1-0ubuntu1; docker-container builder runx-rt002-builder network=host, BuildKit v0.33.1, backend image moby/buildkit:buildx-stable-1 cec9f139f45e; Node v24.21.0 at /usr/local/bin):
+  dispatch-scoped affected-cases run: F1/F2 ambiguity paths + F3 staging oracle (-t "RT002-F"). P3/P4/N6/N7/P6 are outside the v0.4-RT002-B3 repair scope (dispatch: "the affected real-tuple cases (F1/F2 ambiguity paths)") and were skipped by the filter; their run-20261002-04 evidence stands for the code paths the R2 repairs did not touch.
+  08 setup: anonymous throwaway registry:2 on 127.0.0.1:5000 (host network, no TLS, no auth; image registry:2 sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373, probe 200) + builder runx-rt002-builder created under the operator docker config (default $HOME/.docker, no DOCKER_CONFIG override — builder instances resolve from the same operator config that would hold any credential reference; buildkitd.toml marks 127.0.0.1:5000 http). Unlogged leftovers from the interrupted prior B3 session (registry container + builder) were removed BEFORE this evidenced setup (recorded in 08: "no runx-rt002 containers / no runx-rt002 builders" after cleanup). No authenticated registry this run (the P6 htpasswd variant is untouched by the R2 repairs).
+  09 affected-cases suite at C -> exit 0, 3/3 oracles pass: RT002-F1, RT002-F2, RT002-F3 (record in real-tuple-record.json; builder/registry identity captured in record.tuple)
+  10 teardown: registry + builder removed, buildkitd.toml removed, operator config auths verified empty, residue checks clean
+
+RT002-F1 semantics verified (review v0.4-RT002-R2, RT002-K5): (a) dead registry -> typed FAILED/PUSH_FAILED BEFORE BuildKit: zero buildx invocations, per-op log records "no backend invocation" with no "$ docker" command line (logs/runx-rt002-real-f1a-logs-To6Ntv/req-real-1.txt); (b) probe passes, push completes, verification sabotaged -> PUBLICATION_AMBIGUOUS sticky with exactly 1 build invocation (never silently rebuilt), and the manifest really is published (docker buildx imagetools inspect exit 0 on the reported digest, recorded in real-tuple-record.json).
+RT002-N9 rewrite verified in unit run 07 (the +1 test) and F1 halves (a)/(b) on the real tuple; case (c) is impossible by construction because (a) stops first.
+
+credential hygiene: no credential was created, used or logged in this run (anonymous registry only); the operator docker config was verified free of auth entries after teardown (10). Adapter per-request logs (logs/) show argv + probe + buildx output only; digests in logs are redacted 64-hex blobs by design (typed record fields bind digests losslessly).
+
+notes: logs/ holds the sanitized per-request adapter logs of this run's three adapter executions (f1a, f1b, f2; directory names preserved; stored as .txt because the root .gitignore ignores *.log). The interrupted prior session had also left stale /tmp/runx-rt002-real-* log directories from an unlogged attempt; they were removed so every artifact here traces to the evidenced commands in 06-10. SHA256SUMS covers committed blob bytes with repo-relative paths. Evidence binding convention: all gates above ran on code commit C = 95f2e956a6dad1e3b25bd19f8cb79b772bde89a9; this run directory is committed in the following evidence commit E whose delta from C is only verify/v0.4-rt002/**.

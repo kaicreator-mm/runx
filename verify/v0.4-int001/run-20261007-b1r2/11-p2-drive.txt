@@ -1,0 +1,17 @@
+terminal state: Completed
+result.message: null
+result.exit_code: 0
+last_error: null
+lane marker in job logs: true
+{
+  "role": "reuse-drive",
+  "finishedAt": "2026-10-06T20:44:58.370Z",
+  "verdict": {
+    "jobLane": "PASS",
+    "environmentLeg": "PARTIAL (READY commit live via op-poll; view+execute legs routed on defect #3)",
+    "k2": "PARTIAL (job lane executed-digest chain PASS; env executed-digest NOT_RUN #3)"
+  },
+  "jobId": "job-236b4a98-2664-4047-b870-a5cd663f781f",
+  "envId": "env-01aec6b9ec67f929480394583fbe59ced389d1a1",
+  "revisionDigest": "sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4"
+}

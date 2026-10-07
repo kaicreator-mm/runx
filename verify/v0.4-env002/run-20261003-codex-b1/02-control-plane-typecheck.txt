@@ -1,0 +1,7 @@
+command=pnpm --filter @ecf/control-plane typecheck
+
+> @ecf/control-plane@0.1.0 typecheck /tmp/runx-env002-b1-20261003/packages/control-plane
+> tsc --noEmit -p tsconfig.json
+
+
+exit_code=0

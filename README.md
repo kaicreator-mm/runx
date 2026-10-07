@@ -1,12 +1,15 @@
 # ECF — Ephemeral Compute Fabric
 
-> Runtime-aware Ephemeral Job Compute Fabric（PRD v0.2 frozen，TypeScript 重写版）
+> Runtime-aware Ephemeral Job Compute Fabric（TypeScript 实现；v0.3 产品/范围权威：
+> [docs/PRD-v0.3-SCOPE-AUTHORITY.md](docs/PRD-v0.3-SCOPE-AUTHORITY.md)）
 >
 > 让应用声明"我要运行什么、需要什么资源"，由平台自动决定在哪里运行、使用什么环境、
 > 从哪里取得数据、如何联网，并在任务结束后安全回收资源。
 
 前身：[`kaicreator-mm/spotpick`](https://github.com/kaicreator-mm/spotpick)（Python，已验证 Provider 中立报价、
-阿里云/腾讯云 Spot 生命周期、最小化自定义镜像）。本仓库为按 PRD v0.2 的 TypeScript 正式实现。
+阿里云/腾讯云 Spot 生命周期、最小化自定义镜像）。本仓库为其 TypeScript 正式实现。
+注：历史文档引用的 `ephemeral-compute-fabric-prd-v0.2-frozen.md` 文件不在仓库内
+（规划权威缺口记录于 L2 §0）；v0.3 范围以上述 PRD-v0.3-SCOPE-AUTHORITY 为准。
 
 ## Monorepo 布局
 
@@ -65,8 +68,10 @@ pnpm test               # 全部单测（vitest，无真实云调用）
 node packages/cli/src/main.ts serve --dev
 node packages/cli/src/main.ts submit --file examples/job.json
 
-# 管理后台（与 serve 同机）：登录 admin/<登录页一次性显示的初始密码>
-node packages/cli/src/main.ts admin    # http://127.0.0.1:8788
+# 管理后台（与 serve 同机）：首次启动前必须显式设置非空 bootstrap secret（fail-closed）
+ECF_ADMIN_BOOTSTRAP_PASSWORD=<你的初始密码> node packages/cli/src/main.ts admin    # http://127.0.0.1:8788
+# 首个 admin 账号即以该 secret 创建（仅存 scrypt 哈希；不打印/不渲染/不生成默认值）；
+# 已初始化的库重启时无需再设该变量
 ```
 
 ## 云上验证
@@ -78,9 +83,15 @@ node packages/cli/src/main.ts admin    # http://127.0.0.1:8788
 
 - **P4 固定池优先，弹性溢出**：Scheduler 规则顺序 = capability → isolation → home region →
   fixed pool → Aliyun/Tencent Spot → On-demand fallback（§8.3）
-- **P5/§10 网络是硬 Gate**：默认 `registries` egress class，Worker 默认无公网 IP，
-  字节/带宽/成本硬预算（deny/throttle/terminate），metadata 端点永久阻断（§16.6）
+- **P5/§10 网络是硬 Gate（v0.3 起为真实执行，不再只是策略/账面）**：每个 Job 运行在
+  专用 Linux netns，nftables 默认拒绝；metadata 端点不可覆盖 DROP（先于一切放行）；
+  外部目的地唯一路径是 per-job scoped 代理（按字节计量）；admission 绑定
+  policy/enforcer 现时性，心跳过期由独立 watchdog fail-closed 断网。真实 Aliyun
+  双实例验证（N002 E3 22/22 x2 + VAL002 29/29 x2，证据 `verify/v0.3-n002/` 与
+  VAL002 包）；无 nftables 的宿主拒绝启动 agent（fail-closed，无 opt-out 开关）
 - **§17 可靠性**：write-ahead lease、确定性 ClientToken 幂等（AC8）、epoch fencing、
+  同一 immutable assignment 的重复投递在 Agent admission 去重（E001/E002：
+  redelivery ≠ retry 权威；仍是 at-least-once，非 exactly-once）、
   Provider TTL deadman（阿里云 AutoReleaseTime）+ 本地 reaper 双保险、
   独立 Sweeper（只删 managed ∧ deployment 匹配 ∧ 过期 ∧ 宽限已过；Lease DB 缺失 → report-only）
 - **P3/G3 Runtime = 不可变 OCI digest**；Node Image 固定 revision（AC5），~5 GiB 系统盘目标
@@ -88,7 +99,14 @@ node packages/cli/src/main.ts admin    # http://127.0.0.1:8788
 
 ## 状态
 
-M0 契约 ✅ · M1–M7 开发中（并行子任务）· 云上验证待集成后执行
+**v0.3 release candidate `bd4237f`**（tree `f0edcdb5`）：冻结 DAG 全部任务已接受/合并
+（S001/D001/D002/D003/W001/I001/V001/E001+E002/N001+N002/INT001 及支持泳道），
+exact-SHA 验证 PASS（VAL001 首轮 FAIL → 缺陷修复 PR #101 → VAL002 双真实实例 PASS）。
+边界保持不变：**单活控制面（无 HA）· 可信 worker（非敌对多租户沙箱）·
+at-least-once（非 exactly-once）· 无持久 Workspace/Snapshot**。
+Release Qualification 矩阵见
+[docs/implementation/v0.3/RELEASE-QUALIFICATION-v0.3.md](docs/implementation/v0.3/RELEASE-QUALIFICATION-v0.3.md)；
+Task/PR PASS ≠ Release PASS，最终 Release 判定归 Version Controller。
 
 ## 文档
 
@@ -100,6 +118,7 @@ M0 契约 ✅ · M1–M7 开发中（并行子任务）· 云上验证待集成�
 **设计与验证**
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — PRD → 代码映射
 - [docs/VERIFICATION.md](docs/VERIFICATION.md) — 双云验证计划与结果（V1/V2/AC9/管理端流程全 PASS）
+- [docs/implementation/v0.3/RELEASE-QUALIFICATION-v0.3.md](docs/implementation/v0.3/RELEASE-QUALIFICATION-v0.3.md) — v0.3 Release Qualification 矩阵（评审链/验证证据/边界/打包盘点）
 - [docs/INFRA.md](docs/INFRA.md) — 云基础设施清单（VPC/SG/子网 ID、实测 API 形状）
 - [docs/CONVENTIONS.md](docs/CONVENTIONS.md) — 编码约定（开发必读）
 - [packages/admin/README.md](packages/admin/README.md) — 管理后台说明

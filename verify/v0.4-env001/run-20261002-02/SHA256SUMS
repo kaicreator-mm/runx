@@ -1,0 +1,11 @@
+39bba32212dd5d0e55dac90e674bc5348dc65dbe6d5a32041b36b43ee4fc3f4f  verify/v0.4-env001/run-20261002-02/01-pnpm-install.txt
+936ccfecac450545ebc64d81e3537b8ce221ba2db3dd678e2740460d2cfbeeca  verify/v0.4-env001/run-20261002-02/02-contracts-typecheck.txt
+5d37b71cf130b132a254d1bf41ea8d694d98cf9c87286731a3dd5c0168f1967e  verify/v0.4-env001/run-20261002-02/03-contracts-vitest.txt
+82a2666b948232dd4a35cfc4c055590c4e68b078f812862a0a1b89253d9687b9  verify/v0.4-env001/run-20261002-02/04-workspace-typecheck.txt
+08ffb51e9d2061fe5d81a9952185989d710f94387de7e5ac47c3a60f7b7775b1  verify/v0.4-env001/run-20261002-02/05-pnpm-test.txt
+d594b5bb4294e8d0d8c056e91c9678d93bcd1238aa4663991beb1fc3f15316be  verify/v0.4-env001/run-20261002-02/baseline-01-pnpm-install.txt
+01231c4eef1686e52ecbd7bc78c337f6d36903768c9d2da08c44ace76e2e1757  verify/v0.4-env001/run-20261002-02/baseline-02-contracts-typecheck.txt
+63ba1195b8ba95286b1bfa422054cb4fa2aa3cee34b0e1038978f70845bdc891  verify/v0.4-env001/run-20261002-02/baseline-03-contracts-vitest.txt
+937026e71bbd291722e55bfee02bcf704d865fc99af71b053e2bc75266f8c144  verify/v0.4-env001/run-20261002-02/baseline-04-workspace-typecheck.txt
+7bbc5e84201f5b5975e2eac1b0c472b877402196b751f0dc394be81672abdfdd  verify/v0.4-env001/run-20261002-02/baseline-05-pnpm-test.txt
+3b633cac1a166fedf794c1424c430002421b46bb61b9a910d042e209f83fb9d3  verify/v0.4-env001/run-20261002-02/host.txt

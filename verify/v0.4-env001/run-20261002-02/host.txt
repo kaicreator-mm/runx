@@ -1,0 +1,12 @@
+host: MINGW64_NT-10.0-26200 3.6.10-710e5275.x86_64
+os: Windows 11 Pro 10.0.26200
+node: v26.8.1
+pnpm: 10.15.1
+git: git version 2.55.0.windows.5
+core.autocrlf: true
+tested_sha (C): 628125e7ba41c5505eb8d72019c38e6f9c61bc1c
+tree (C): f64df4c0b98b49ee25d87af97b9e2745925df289
+branch: task/v0.4-ENV001-environment-contract
+date: 2026-10-02T12:13:22Z
+dispatch: v0.4-ENV001-B2-PHASE-B
+baseline_sha: 92fafaacb7e469bc38508378af772f03a591c0a3 (rebound base post-RT001; baseline-*.txt measured on detached worktree)

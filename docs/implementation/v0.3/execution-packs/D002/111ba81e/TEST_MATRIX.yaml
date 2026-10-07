@@ -1,0 +1,33 @@
+task: D002
+base_sha: 111ba81e9a62cdf1347888fe8ce8ccab901350d7
+required:
+  - id: D2-T01
+    assertion: register revision A + activate A survives close/reopen of a file-backed SQLite store
+  - id: D2-T02
+    assertion: revisions A and B survive reopen and B remains active despite stale config naming A
+  - id: D2-T03
+    assertion: empty durable registry seeds validated config revisions and active id exactly once
+  - id: D2-T04
+    assertion: once durable state exists, later stale config cannot roll back revisions or active selection
+  - id: D2-T05
+    assertion: unknown/corrupt durable active revision fails closed and scheduler does not choose arbitrary newest
+  - id: D2-T06
+    assertion: same revision_id plus identical semantic payload is idempotent
+  - id: D2-T07
+    assertion: same revision_id plus different payload fails conflict without overwrite
+  - id: D2-T08
+    assertion: activation target must already exist durably and activation failure leaves previous valid active state intact
+  - id: D2-T09
+    assertion: reconstructed registry feeds scheduler placement with the same active node_image_revision/provider mapping after restart
+  - id: D2-T10
+    assertion: existing CLI/Admin register+activate mutation updates durable authority rather than process-local cache only
+commands:
+  focused:
+    - pnpm --filter @ecf/control-plane typecheck
+    - pnpm --filter @ecf/control-plane test
+  regression:
+    - pnpm typecheck
+    - pnpm test
+requirements:
+  sqlite_profile: file_backed_temp_db
+  no_memory_only_durability_claim: true

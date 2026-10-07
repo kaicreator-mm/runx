@@ -1,0 +1,24 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-chore53-evd[39m
+
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/woodpecker.test.ts[2m > [22mWoodpecker endpoints[2m > [22mpool acquire (P4): Bound fixed_pool lease + launcher job + assignment + capacity charged[32m 230[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/woodpecker.test.ts[2m > [22mWoodpecker endpoints[2m > [22mdedupes by idempotency_key: two POSTs → one lease + one job (AC8)[32m 20[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/woodpecker.test.ts[2m > [22mWoodpecker endpoints[2m > [22mrelease: frees capacity, cancels the linked job, idempotent repeats; unknown → 404 (§17.6)[32m 24[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/woodpecker.test.ts[2m > [22mWoodpecker endpoints[2m > [22mGET list: bare array parses against the AgentLeaseInfo mirror[32m 17[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/woodpecker.test.ts[2m > [22mWoodpecker endpoints[2m > [22melastic burst (AC9): write-ahead lease, woodpecker bootstrap in user_data, idle_since projection[32m 24[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/woodpecker.test.ts[2m > [22mWoodpecker endpoints[2m > [22mpool full → elastic burst (AC9 fixed pool → Aliyun burst)[32m 10[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/woodpecker.test.ts[2m > [22mWoodpecker endpoints[2m > [22misolation=vm bypasses the trusted pool (§16.5 boundary)[32m 11[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/woodpecker.test.ts[2m > [22mWoodpecker endpoints[2m > [22melastic placement failure → 409 no_capacity with no dangling live lease; retry after recovery works[32m 17[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/woodpecker.test.ts[2m > [22mWoodpecker endpoints[2m > [22mnon-interruptible: no spot stage; on-demand only when policy allows (§8.3/§8.4)[32m 23[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/woodpecker.test.ts[2m > [22mWoodpecker endpoints[2m > [22melastic burst can be disabled by config (woodpeckerElasticBurst=false)[32m 9[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/woodpecker.test.ts[2m > [22mWoodpecker endpoints[2m > [22mnetwork.publicIp=true: elastic workers get outbound-only public IPs (§10.1 no-NAT deployment)[32m 9[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/woodpecker.test.ts[2m > [22mWoodpecker endpoints[2m > [22mvalidation: unpinned digest and bad purpose are 400 (G3)[32m 9[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/woodpecker.test.ts[2m > [22mWoodpecker endpoints[2m > [22mall three endpoints are admin-token authed[32m 11[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/woodpecker.test.ts[2m > [22mWoodpecker endpoints[2m > [22mGET /v1/leases exposes purpose[32m 11[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/woodpecker.test.ts[2m > [22mWoodpecker endpoints[2m > [22mservice-level release of a generic (job) elastic lease cancels its running job[32m 19[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m15 passed[39m[22m[90m (15)[39m
+[2m   Start at [22m 23:03:03
+[2m   Duration [22m 1.53s[2m (transform 37%, tests 34%, import 28%)[22m
+

@@ -1,0 +1,6 @@
+tested_sha (C)=0947b4a74f9aec572317a5d85c15b1167169f7a7
+tree (C)=4a078c9f5025dd548bd7c670a453b33dc72e797a
+Linux Nilar 6.18.40.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Fri Jul 31 22:12:15 UTC 2026 x86_64 GNU/Linux
+node v24.21.0 pnpm 10.15.1 docker 29.1.3 nftables v1.1.6 (Commodore Bullmoose #7)
+operator: claude-code:runx-v04-controller (mechanical WSL root run, no source edits)
+checkout=/home/cc/runx-net001-v3 detached at C; status=0 dirty paths

@@ -1,0 +1,175 @@
+# BOUND — see banner in EXECUTION_CONTRACT.md; draft wording below is superseded.
+schema: runx/v0.4-execution-test-matrix-draft-v1
+task: ALLOC001
+status: BOUND
+authority: "WAVE1-R1 ALLOC001 @ b418ca97edda627557426fefdc7db75162f69424 / blob 75326dcf0122d5b562929100955a2c6c5771b6af"
+notes:
+  - "IDs and oracle wording below preserve the frozen Task Pack semantics; binding may add test names but must not drop or weaken any ID."
+  - "Existing scheduler/lease/pool/gateway regression suites are read-only sentinels."
+  - "Provider assertions use existing fakes only; no real-provider claim."
+
+semantic_kernels:
+  - id: ALLOC001-K1
+    requirement: "At most one live allocation per (consumer kind, id, generation); acquire is idempotent per effect key."
+    covered_by: [ALLOC001-P1, ALLOC001-N1, ALLOC001-N4]
+  - id: ALLOC001-K2
+    requirement: "Provider effect intent is durable before provider call with deterministic effect identity."
+    covered_by: [ALLOC001-P2, ALLOC001-F1]
+  - id: ALLOC001-K3
+    requirement: "Release requires exact recorded owner/epoch; AMBIGUOUS is never reported as released."
+    covered_by: [ALLOC001-P4, ALLOC001-N2, ALLOC001-F3]
+  - id: ALLOC001-K4
+    requirement: "Restart restores reservations from durable live allocations; aggregate capacity accounting is unchanged across restart."
+    covered_by: [ALLOC001-F1, ALLOC001-F2]
+  - id: ALLOC001-K5
+    requirement: "Generic Job placement order, evidence and terminal release behavior remain regression-identical."
+    covered_by: [ALLOC001-F4, ALLOC001-N4]
+
+positive_oracles:
+  - id: ALLOC001-P1
+    name: fixed-pool-first Environment reservation
+    setup: "Create a merged-ENV001 Environment consumer at generation G; register fitting fixed-pool capacity and also expose an eligible fake elastic offer."
+    action: "Acquire once through the shared allocation entry."
+    expect:
+      - "selected allocation is fixed_pool and consumes PoolManager capacity before any elastic provider call"
+      - "durable allocation identity records the Environment consumer generation/effect identity"
+      - "FakeLeaseEngine acquire call count remains 0"
+      - "a second observation of the same durable allocation returns the same allocation identity"
+    suggested_test: packages/control-plane/test/allocation.test.ts
+
+  - id: ALLOC001-P2
+    name: elastic acquire intent row before provider call
+    setup: "No fitting fixed-pool capacity; fake Spot offer is eligible. Attach a FakeLeaseEngine.onAcquire observer."
+    action: "Acquire through the shared allocation entry."
+    expect:
+      - "observer sees a durable allocation/effect intent already present"
+      - "observer sees the existing LeaseManager write-ahead lease in Acquiring state"
+      - "provider effect identity is stable for the allocation attempt"
+      - "placement order/evidence remains fixed-pool -> Spot"
+    suggested_test: packages/control-plane/test/allocation.test.ts
+
+  - id: ALLOC001-P3
+    name: Environment reservation survives simulated command terminal
+    setup: "Acquire an Environment fixed-pool reservation; separately exercise/represent command completion without invoking explicit Environment allocation release."
+    action: "Advance only the command-terminal fact."
+    expect:
+      - "Environment durable allocation remains live"
+      - "PoolManager capacity for the Environment remains reserved"
+      - "no LeaseManager/PoolManager release effect is attributed to the Environment"
+    suggested_test: packages/control-plane/test/allocation.test.ts
+
+  - id: ALLOC001-P4
+    name: exact release
+    setup: "Create one live fixed-pool allocation and one live elastic allocation with exact consumer/owner/generation/epoch facts."
+    action: "Release each with the exact recorded ownership fence and deterministic release effect key; then repeat the same release."
+    expect:
+      - "first verified release yields RELEASED"
+      - "repeat yields ALREADY_RELEASED (or the equivalent frozen idempotent truth) with no second capacity/provider effect"
+      - "durable allocation no longer counts live"
+    suggested_test: packages/control-plane/test/allocation.test.ts
+
+negative_oracles:
+  - id: ALLOC001-N1
+    name: duplicate acquire with same effect key
+    setup: "Same consumer kind/id/generation, requirement and effect key."
+    action: "Call acquire twice, including a reopen/retry variant."
+    expect:
+      - "same allocation identity is returned/observed"
+      - "at most one fixed reservation or provider effect exists"
+    suggested_test: packages/control-plane/test/allocation.test.ts
+
+  - id: ALLOC001-N2
+    name: wrong owner or epoch release rejected
+    setup: "Live allocation with durable exact owner/generation and, for lease-backed allocation, epoch E."
+    action: "Attempt release with wrong owner, stale generation, or epoch E-1."
+    expect:
+      - "REJECTED_NOT_OWNER"
+      - "allocation stays live"
+      - "PoolManager.release and LeaseEngine.release are not called for the rejected attempt"
+    suggested_test: packages/control-plane/test/allocation.test.ts
+
+  - id: ALLOC001-N3
+    name: unsupported capacity/capability/platform rejected before provider effect
+    setup: "Construct an Environment/RuntimeRevision requirement that cannot be satisfied by the current pool/offers or is incompatible with the selected platform/capability."
+    action: "Acquire."
+    expect:
+      - "typed rejection"
+      - "zero FakeLeaseEngine acquire calls"
+      - "no live allocation/provider-effect row is promoted as acquired"
+    suggested_test: packages/control-plane/test/allocation.test.ts
+
+  - id: ALLOC001-N4
+    name: Job and Environment cannot share one reservation
+    setup: "Environment holds a fixed-pool reservation; submit a Job whose requested capacity would fit only if that Environment reservation were incorrectly reusable."
+    action: "Run the existing Job scheduler placement path."
+    expect:
+      - "Job never receives the Environment allocation identity"
+      - "pool capacity remains correctly reduced by the Environment reservation"
+      - "Job follows the existing overflow/fallback/requeue semantics"
+    suggested_test: packages/control-plane/test/allocation.test.ts
+
+failure_oracles:
+  - id: ALLOC001-F1
+    name: crash after intent before provider response
+    setup: "Persist allocation intent plus the existing write-ahead lease/effect identity, then simulate process loss before a provider response is committed; reopen the same file-backed Store."
+    action: "Reconcile/retry the same effect key, with the fake provider returning the same-resource/already-exists truth for the same lease token where appropriate."
+    expect:
+      - "same allocation/effect identity is recovered"
+      - "existing live lease identity/epoch is reused rather than minting a second provider effect"
+      - "no second provider instance is represented"
+    suggested_test: packages/control-plane/test/allocation-restart.test.ts
+
+  - id: ALLOC001-F2
+    name: restart restores pool reservations without double count
+    setup: "File-backed Store containing live Environment fixed-pool allocation(s) plus ordinary Job pool history/accounting."
+    action: "Close and reopen Store/control-plane allocation seam and run recovery."
+    expect:
+      - "live Environment reservation remains represented exactly once"
+      - "aggregate pool allocated cpu/memory is unchanged by the restart"
+      - "historical/released Job usage is not re-added"
+    suggested_test: packages/control-plane/test/allocation-restart.test.ts
+
+  - id: ALLOC001-F3
+    name: provider release timeout is AMBIGUOUS
+    setup: "Live elastic allocation whose FakeLeaseEngine release returns/throws a timeout-shaped failure with no proven remote final state."
+    action: "Release with the correct owner/epoch/effect key."
+    expect:
+      - "allocation-level outcome is AMBIGUOUS"
+      - "durable allocation is not marked RELEASED"
+      - "retry/reconciliation remains possible with the same release effect identity"
+    suggested_test: packages/control-plane/test/allocation.test.ts
+
+  - id: ALLOC001-F4
+    name: full existing scheduler lease pool regressions unchanged
+    setup: "Use the final exact code commit; verify the legacy sentinel test files themselves have no ALLOC001 diff."
+    action: "Run affected package and workspace gates."
+    expect:
+      - "packages/control-plane/test/scheduler.test.ts passes unchanged"
+      - "packages/control-plane/test/leases.test.ts passes unchanged"
+      - "packages/control-plane/test/pool.test.ts passes unchanged"
+      - "packages/control-plane/test/gateway.test.ts passes unchanged, including pool/elastic terminal release behavior"
+      - "final workspace test count is >= bound-base baseline count"
+    suggested_test: existing read-only regression suites
+
+required_gates:
+  - id: G1
+    command: pnpm install --frozen-lockfile
+    expected: exit_0
+  - id: G2
+    command: pnpm --filter @ecf/control-plane typecheck
+    expected: exit_0
+  - id: G3
+    command: pnpm --filter @ecf/control-plane test
+    expected: exit_0
+  - id: G4
+    command: pnpm typecheck
+    expected: exit_0
+  - id: G5
+    command: pnpm test
+    expected: "exit_0_and_final_count_gte_bound_base_baseline"
+
+evidence_rules:
+  path: verify/v0.4-alloc001/<run-id>/
+  format: "raw .txt outputs plus SHA256SUMS over committed blob bytes"
+  tested_code_rule: "Evidence commit E may differ from tested code commit C only under verify/v0.4-alloc001/**."
+  provider_nonclaim: "Fake-provider evidence proves deterministic orchestration semantics only, not real cloud behavior."

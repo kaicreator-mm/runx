@@ -7,6 +7,7 @@ export {
   AGENT_ENV_MAP,
   AgentConfigSchema,
   RuntimeBackendSchema,
+  dnsProbeFromConfig,
   loadAgentConfig,
   parseAgentTokenLoose,
   type AgentConfig,
@@ -88,4 +89,76 @@ export {
   type AgentResources,
 } from "./agent.ts";
 
-export { createFsStorage, createRuntimeFor, main } from "./main.ts";
+export {
+  checkpointStorageDirFromEnv,
+  composeAgentMainPorts,
+  createAgentRuntimeRevisionLookup,
+  createFsStorage,
+  createRuntimeFor,
+  main,
+} from "./main.ts";
+
+export {
+  ProductionGateBoundary,
+  type JobGateBoundary,
+  type GatePreparation,
+  type GateRuntimeLike,
+} from "./gate.ts";
+
+export {
+  HostNetworkProvisioner,
+  ProvisionedGateBoundary,
+  JOB_PREFIX_CIDR,
+  masqueradeRulePresent,
+  NAT_CHAIN,
+  NAT_RULE_COMMENT,
+  NAT_TABLE,
+  NAT_TABLE_RULESET,
+  SYSCTL_KEY,
+  SYSCTL_PERSIST_PATH,
+  type HostProvisionReport,
+  type HostProvisionStatus,
+  type HostProvisionerOptions,
+} from "./host-provision.ts";
+
+export { NodeCheckpointCommandBridge } from "./checkpoint-bridge.ts";
+
+export {
+  buildWorkloadArgv,
+  OciGatedRuntime,
+  ociGatedContainerNames,
+  ownerLabels,
+  type GatedOciSupportVerdict,
+  type HolderTargetGateRuntime,
+  type OciGatedLaneRuntime,
+  type OciGatedLaunchPolicy,
+  type OciGatedPrepared,
+  type OciGatedPrepareRequest,
+  type OciGatedRuntimeOptions,
+  type OciGatedTeardownResult,
+  type RevisionBackedJobLane,
+  type RevisionBackedJobResolution,
+} from "./oci-gated-runtime.ts";
+/**
+ * Authorized CHK003 checkpoint-restore surface (CHK003 SEC1, #200). Only the
+ * real restorer boundary, the closed result boundary, and their pure types are
+ * public package API. The staged proof mint/install helpers
+ * (`verifyStagedCheckpointRestore`, `installValidatedCheckpointRestore`), the
+ * archive validator/extractor pair, staging cleanup, and the proof types
+ * (`ValidatedStagedRestore`, `ValidatedArchiveInventory`,
+ * `CheckpointArchiveSafetyScope`) are package-internal install-authority
+ * surfaces: no package-level route may mint install authority outside the
+ * `createCheckpointRestorer` chain (in-package direct-construction adversarial
+ * tests import them from the module file, not from here).
+ */
+export {
+  createCheckpointRestoreOutcome,
+  createCheckpointRestorer,
+  type CheckpointRestoreDeps,
+  type CheckpointRestoreInput,
+  type CheckpointRestoreLimitAuthority,
+  type CheckpointRestoreOutcome,
+  type CheckpointRestoreReadPort,
+  type CheckpointRestorer,
+  type CheckpointRestoreStatus,
+} from "./checkpoint-restore.ts";

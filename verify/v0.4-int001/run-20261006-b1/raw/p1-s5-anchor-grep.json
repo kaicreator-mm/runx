@@ -1,0 +1,9 @@
+{
+  "note": "production callers of queuePrepare/queueExecute (ENV003 intent dispatch) and verifyAndCommitReady (RT003 VERIFYING->READY) under packages/*/src at the candidate — both are defined by their owner services and called ONLY by tests; the two routed composition defects",
+  "grep": [
+    "packages/control-plane/src/runtime-revisions.ts:514:  async verifyAndCommitReady(",
+    "packages/control-plane/src/runtime-revisions.ts:552:    return this.verifyAndCommitReady(principal, verifying.operation_id);",
+    "packages/control-plane/src/environment-agent-registry.ts:295:  queuePrepare(input: QueuePrepareInput): string {",
+    "packages/control-plane/src/environment-agent-registry.ts:313:  queueExecute(input: QueueExecuteInput): string {"
+  ]
+}

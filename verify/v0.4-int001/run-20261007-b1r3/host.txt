@@ -1,0 +1,22 @@
+== INT001 R3 run host + tuple record (run-20261007-b1r3) ==
+date: 2026-10-07 (UTC timestamps in artifacts)
+
+WSL2 tuple (P1/P2/N1..N6/N9):
+  Ubuntu root, kernel 6.18.40.1-microsoft-standard-WSL2, docker 29.1.3, buildx 0.30.1
+  nft/ip/dig/nsenter present; host converge ip_forward=1 + nft MASQUERADE 10.221.0.0/16 + lo 10.220.53.1/32
+  holder busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e (frozen)
+  throwaway registry:2 on 127.0.0.1:5000 (base digest sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4 per bring-up)
+  docker-container buildx builder int001-builder + buildkitd http-registry config
+  DNS fixture 10.220.53.1:53 (probe.ecf.internal -> 198.51.100.10)
+  node v24.21.0 (WSL /usr/local/bin/node + Windows gates host)
+
+Windows gates host: Windows 10.0.26200 x64, node v24.21.0, pnpm 10.15.1
+Browser tuple: playwright 1.63.0 (inherited @ecf/admin devDependency; NO new dependency), chromium 153.0.8010.12 headless from the user-level cache; direct mirrored-loopback 127.0.0.1:<wslPort> (proven live in-run R1/R2/R3; relay machinery committed as fallback)
+
+Non-claims (unchanged from R1/R2 unless noted):
+  - No cloud/provider/OSS/production-registry/cold-pull claim (VAL001 scope, Q3)
+  - Single-instance nonce store; no cross-machine/portability claim
+  - Q7 fixture seeding (insertPrebuiltReady + requirements) used ONLY for the win_loopback negatives + the p2 registerPrebuilt lane (harness-initiated; the CJ build steps stay real-build-only)
+  - N5 wrong-environment variant NOT_EXERCISABLE (a store-row reference flip is outside the pack's bytes/paths tamper authority)
+  - N10 RELEASING/RESUMING windows: non-claims this round (unreachable behind routed defects #4/#6)
+  - R3 harness-authority notes: (a) journeys sequenced browser-after-drivers via api-drivers-done.marker (class (a) scheduling; the node runner's capture/restore busy flag is runner-wide — routed defect #5 — so concurrent journeys' commands collided with release-internal captures in the diagnostic cycle); (b) lifecycle op polls capped (120-150s) so the #4/#7 ADMITTED-forever strands record truthfully instead of hanging the journeys; (c) the two-sequential-agent worker swap (s11) never executed this round (blocked at s7 by #4); the replacement-compute claim stays a non-claim pending the fix; (d) diagnostic cycles: two full-stack runs preceded the definitive pass (workdir refusal, N5 crash, #5/#8 observations); the committed artifacts are the final pass only

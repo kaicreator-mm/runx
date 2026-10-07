@@ -1,0 +1,15 @@
+$ pnpm exec vitest run --project @ecf/contracts
+
+ RUN  v5.0.1 C:/Dev/Worktrees/runx-chk001-val
+
+
+ Test Files  4 passed (4)
+      Tests  162 passed (162)
+   Start at  22:24:06
+   Duration  2.04s (transform 49%, import 43%, tests 8%, worker 1%)
+
+  Transform  |@ecf/contracts| transforming modules took 2.14s · 49% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+EXIT=0

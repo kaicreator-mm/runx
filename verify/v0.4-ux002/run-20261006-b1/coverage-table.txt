@@ -1,0 +1,31 @@
+UX002 TEST-MATRIX COVERAGE TABLE (evidence run-20261006-b1; every row names its oracle ID in test titles)
+=======================================================================================================
+Oracle                      | Toolchain                          | Evidence (ui-execution.test.ts unless noted)
+UX002-P1                    | inject + browser pass (screenshot) | "UX002-P1 execute_command_view_output_history" + ui-browser-execution.test.ts P1 (p1-01..03.png)
+UX002-N1                    | inject                             | "UX002-N1 second_execution_while_running_rejected"
+UX002-N2                    | inject                             | "UX002-N2 viewer_read_only"
+UX002-N3                    | inject                             | "UX002-N3 foreign_tenant_history_not_visible"
+UX002-N4                    | inject + browser pass (screenshot) | "UX002-N4 output_inert_html_ansi_control" + ui-browser-execution.test.ts N4 (n4-01.png)
+UX002-N4b                   | inject                             | "UX002-N4b output_bounded_truncation_marker"
+UX002-F1                    | inject                             | "UX002-F1 ambiguous_interrupted_truth"
+UX002-DC-K1-no-optimistic-success | inject                      | "UX002-DC-K1-no_optimistic_success" (+ acceptance half inside P1)
+UX002-DC-K1b-authoritative-status-equality | inject              | paired DOM==API assertions inside P1 (result/history fetch + attr equality) and F1
+UX002-DC-K3-viewer-dom-absence       | inject                      | "UX002-DC-K3-viewer_dom_absence" (live pages + all 8 environment states via renderHistoryBody)
+UX002-DC-stale-current-binding      | inject                      | "UX002-DC-stale_current_binding" (+ live current-binding=true in P1)
+UX002-MN-no-domain-import    | static scan                        | "UX002-MN-no_domain_import" (module import scan + one-use() registration-region check)
+UX002-MN-no-client-inference | behavioral + static scan           | "UX002-MN-no_client_inference" (+ fixed-horizon probes in DC-K1/F1)
+UX002-MN-escape-everywhere   | static scan + N4 behavioral        | "UX002-MN-escape_everywhere"
+UX002-MN-transient-response-only | static scan (+ Q4 design)      | "UX002-MN-transient_response_only" (zero transient surface consumed)
+UX002-MN-legacy-regression   | inject + unmodified legacy suites  | "UX002-MN-legacy_regression" (+ gates 3/5: admin.test.ts / application-api.test.ts green unmodified)
+
+FAILURE_MATRIX rows additionally covered: UX002-CAS-STALE-STATE; UX002-EXECUTION-FAILED-RESULT (DC-K1 forced-fail +
+P1 terminal branch); UX002-EXECUTE-AMBIGUOUS-PREDECESSOR (F1 retry); UX002-SECOND-EXECUTION-CONFLICT (N1);
+UX002-EXECUTION-AMBIGUOUS-RESULT (F1); UX002-LOG-STORAGE-UNCONFIGURED; UX002-LOG-CONTENT-UNREADABLE;
+UX002-FOREIGN-ENV-404 (N3); UX002-VIEWER-DIRECT-EXECUTE (N2); UX002-OUTPUT-INJECTION-ATTEMPT (N4);
+UX002-OUTPUT-EXCEEDS-BUDGET (N4b); UX002-ASSERTION-CHANNEL-UNCONFIGURED; UX002-OUTPUT-MISSING-API-SURFACE /
+UX002-MISSING-API-SURFACE (routed observations in host.txt — Q2 truncation field + Q3 rejected-result journal;
+no client-side workaround shipped).
+
+Kernel coverage: K1 by P1, N1, F1, DC-K1, DC-K1b, MN-no-client-inference; K2 by N4 (escape) + N4b (bound) +
+MN-escape-everywhere; K3 by N2, DC-K3, N3 + the requireViewer route symbols. Stale/rejected truth by
+DC-stale-current-binding (Q3-A). Boundary discipline by MN-no-domain-import + MN-legacy-regression.

@@ -1,0 +1,4 @@
+ade954b4d1ebd6b164df44be33ae3aab7101177369444c645e1d76237d1813a7  verify/v0.4-chk003/run-20261003-ctl1058-wsl/01-pnpm-install.txt
+9529148cc4f5a35c67840c5c2e223bb7febbfd4dfaa3e5ba9bc66f48baecfea9  verify/v0.4-chk003/run-20261003-ctl1058-wsl/02-linux-chk003-real.txt
+0bd5a7b3d1d4067333313032d2ba7a841a25efc60cf833d93edfd346d325cb6b  verify/v0.4-chk003/run-20261003-ctl1058-wsl/03-tmpdir-after.txt
+f2bbcce0b68e1bc01dd6cf3c731597bac6246e5fc3b0cf0d97e357a11e06131c  verify/v0.4-chk003/run-20261003-ctl1058-wsl/host.txt

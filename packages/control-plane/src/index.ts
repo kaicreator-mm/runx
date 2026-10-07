@@ -8,15 +8,55 @@
  * Composition (CLI): createControlPlane(config, { offerEngine, leaseEngine,
  * providers, ... }) → { api, start(), stop(), tick-able services }.
  */
-export { ControlPlaneConfigSchema, NodeImageRegistry, addSeconds, defaultClock, secondsBetween, defineConfig } from "./config.ts";
-export type { Clock, ControlPlaneConfig, Intervals, NetworkTopology, StorageTopology } from "./config.ts";
+export { ControlPlaneConfigSchema, NodeImageRegistry, addSeconds, canonicalNodeImageJson, defaultClock, secondsBetween, defineConfig } from "./config.ts";
+export type { Clock, ControlPlaneConfig, Intervals, NetworkTopology, NodeImagePersistence, StorageTopology } from "./config.ts";
+export { GateConfigSchema } from "./config.ts";
+export type { GateConfig } from "./config.ts";
+export { BuildBackendConfigSchema, PrincipalChannelConfigSchema, EnvironmentsCapabilityConfigSchema } from "./config.ts";
+export type { BuildBackendConfig, PrincipalChannelConfig, EnvironmentsCapabilityConfig } from "./config.ts";
+
+// WIR001 (S5 composition, #128): migration registry + environment-domain helper.
+export { STORE_MIGRATIONS, STORE_SCHEMA_VERSION_HEAD, assertStoreMigrationRegistry } from "./store/migrations.ts";
+export type { StoreMigration } from "./store/migrations.ts";
+export {
+  composeEnvironmentDomainBase,
+  composeEnvironmentDomainServices,
+  disabledCapabilityReasons,
+  capabilityReason,
+  BUILD_BACKEND_UNCONFIGURED,
+  REGISTRY_UNCONFIGURED,
+  MANIFEST_VERIFIER_UNCONFIGURED,
+  STORAGE_UNCONFIGURED,
+  CHECKPOINT_BACKING_NOT_DURABLE,
+  GATE_INTENT_UNCONFIGURED,
+  PRINCIPAL_CHANNEL_UNCONFIGURED,
+  RESUME_WORKER_IDENTITY_UNRESOLVED,
+} from "./composition.ts";
+export type {
+  CapabilityAdmission,
+  ComposedEnvironmentDomain,
+  EnvironmentCapabilityStatus,
+  EnvironmentDomainBase,
+  EnvironmentDomainBaseDeps,
+  EnvironmentDomainServicesDeps,
+} from "./composition.ts";
+// Composition-Completion G1 (#220): the production RT003 manifest verifier,
+// composed over the merged RT002 owner verification machinery.
+export { createRegistryManifestVerifier } from "./runtime-revisions/registry-manifest-verifier.ts";
+export type { RegistryManifestVerifierDeps } from "./runtime-revisions/registry-manifest-verifier.ts";
+export { createApplicationGateway, createHmacApplicationAssertionVerifier, registerApplicationRoutes } from "./application-gateway.ts";
+export type { ApplicationGateway, ApplicationGatewayDeps } from "./application-gateway.ts";
+export { ENV002_SCHEMA_VERSION, IncompatibleStoreSchemaError } from "./store/sqlite.ts";
 
 export { SCHEMA_SQL, TABLES } from "./store/schema.ts";
-export { SqliteStore } from "./store/sqlite.ts";
+export { SqliteStore, SqliteSingleActiveError } from "./store/sqlite.ts";
 export type {
   AgentRecord,
   ArtifactRecord,
   AssignmentRecord,
+  BreakGlassObservedAllocation,
+  BreakGlassRecord,
+  BreakGlassState,
   CatalogRecord,
   EvidencePatch,
   JobFilter,
@@ -24,6 +64,7 @@ export type {
   LeaseFilter,
   LeaseRecord,
   NetworkUsageRecord,
+  NodeImageRegistrySnapshot,
   Store,
   WoodpeckerLeaseRow,
 } from "./store/sqlite.ts";

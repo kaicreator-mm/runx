@@ -5,6 +5,7 @@
 import { z } from "zod";
 import {
   CostSettingsSchema,
+  EcfError,
   FixedPoolCostPolicySchema,
   NetworkCostModelSchema,
   NodeImageRevisionSchema,
@@ -13,6 +14,7 @@ import {
   nowIso,
 } from "@ecf/contracts";
 import type { NodeImageRevision, NodeImageRevisionRef, Timestamp } from "@ecf/contracts";
+import { BuildAdapterConfigSchema } from "./build-adapter/config.ts";
 
 // ---------------------------------------------------------------------------
 // Clock + time helpers (conventions #11: ISO-8601 UTC strings everywhere)
@@ -60,6 +62,51 @@ export const NetworkTopologySchema = z.object({
 });
 export type NetworkTopology = z.infer<typeof NetworkTopologySchema>;
 
+/**
+ * N002 F1: per-deployment gate intent template delivered with every
+ * assignment so the agent's DETERMINISTIC compiler reproduces the exact
+ * policy_revision the control plane persists (spec.network comes from the
+ * job; topology + enforcer identity from here). Absent = the deployment does
+ * not gate (legacy CP); gated agents then refuse assignments fail-closed.
+ */
+export const GateConfigSchema = z.object({
+  /** Approved DNS resolvers (VPC-internal); anything else drops at the gate. */
+  resolverIps: z.array(z.string().min(1)).min(1),
+  /** Per-job scoped egress proxy endpoints (ip:port) — the only external path. */
+  proxyEndpoints: z.array(z.object({ ip: z.string().min(1), port: z.number().int().min(1).max(65535) })).default([]),
+  /** VPC/platform internal CIDRs reachable when the class allows internal. */
+  internalCidrs: z.array(z.string()).default([]),
+  /** Additional provider metadata deny endpoints (never removes the frozen set). */
+  metadataEndpoints: z.array(z.string()).default([]),
+  enforcerId: z.string().min(1),
+  enforcerRevision: z.string().min(1),
+  /** Heartbeat staleness budget the watchdog enforces (ms). */
+  heartbeatTimeoutMs: z.number().int().min(100).default(3000),
+});
+export type GateConfig = z.infer<typeof GateConfigSchema>;
+
+/** FNV-1a 32-bit — stable across processes/restarts (no crypto needed). */
+function fnv1a32(input: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+/**
+ * Deterministic per-worker topology ordinal for a job: identical on both
+ * sides of the wire, stable across CP restarts (netns names are per-job so
+ * the ordinal never aliases namespaces; the agent enforces single job
+ * concurrency, so per-job veth names of the same ordinal cannot collide on
+ * one worker — a leaked link from a crashed predecessor fails the install
+ * CLOSED instead of silently sharing).
+ */
+export function gateSeqForJob(jobId: string): number {
+  return (fnv1a32(jobId) % 250) + 1;
+}
+
 /** Persistent-layer topology (§9); passthrough settings for the storage package. */
 export const StorageTopologySchema = z.object({
   scheme: z.enum(["oss", "fs", "mem"]).default("mem"),
@@ -70,6 +117,53 @@ export const StorageTopologySchema = z.object({
   credentialTtlSeconds: z.number().int().positive().default(900),
 });
 export type StorageTopology = z.infer<typeof StorageTopologySchema>;
+
+// ---------------------------------------------------------------------------
+// WIR001 (Q3) additive capability/config groups. Every group is optional at
+// the schema level; the COMPOSITION fails each dependent admission closed with
+// a stable machine-readable reason when its required input is absent — no
+// silent default ever enables a capability (WIR001-K1 / N1 / DC-MN-CFG-1).
+// ---------------------------------------------------------------------------
+
+/**
+ * Build backend group (RT002 adapter configuration; feeds createBuildAdapter
+ * and the RT003 build capability facts). The adapter config is re-validated
+// by createBuildAdapter itself; the strict schema here rejects unknown/invalid
+ * fields at config parse time.
+ */
+export const BuildBackendConfigSchema = z
+  .object({
+    adapter: BuildAdapterConfigSchema,
+  })
+  .strict();
+export type BuildBackendConfig = z.infer<typeof BuildBackendConfigSchema>;
+
+/**
+ * API002 admin→CP assertion channel (bound Q1-A: operator-configured shared
+ * HMAC secret on both processes). Absent ⇒ the application routes fail closed
+ * with the typed unavailable outcome (API002-N6, reason
+ * `principal_channel_unconfigured`).
+ */
+export const PrincipalChannelConfigSchema = z
+  .object({
+    secret: z.string().min(16),
+    keyId: z.string().min(1).nullish(),
+  })
+  .strict();
+export type PrincipalChannelConfig = z.infer<typeof PrincipalChannelConfigSchema>;
+
+/**
+ * Environment feature flags (explicit operator opt-OUT only). Absent/null ⇒
+ * the environment domain composes with per-capability fail-closed admission;
+ * `enabled: false` composes the whole domain disabled (environmentAgents
+ * null, no application routes) while every legacy Job loop is unchanged.
+ */
+export const EnvironmentsCapabilityConfigSchema = z
+  .object({
+    enabled: z.boolean().nullish(),
+  })
+  .strict();
+export type EnvironmentsCapabilityConfig = z.infer<typeof EnvironmentsCapabilityConfigSchema>;
 
 export const ControlPlaneConfigSchema = z.object({
   deployment: z.string().min(1),
@@ -102,6 +196,14 @@ export const ControlPlaneConfigSchema = z.object({
   networkCostModel: NetworkCostModelSchema.prefault({}),
   network: NetworkTopologySchema.prefault({}),
   storage: StorageTopologySchema.prefault({}),
+  /** N002 F1 gate intent delivered with assignments (absent = ungated deployment). */
+  gate: GateConfigSchema.nullish(),
+  /** WIR001 Q3: build backend group (absent = build admission disabled, reason `build_backend_unconfigured`). */
+  build: BuildBackendConfigSchema.nullish(),
+  /** WIR001 Q3: API002 admin→CP assertion channel (absent = application routes fail closed). */
+  principalChannel: PrincipalChannelConfigSchema.nullish(),
+  /** WIR001 Q3: environment feature flags (absent = compose; false = domain disabled). */
+  environments: EnvironmentsCapabilityConfigSchema.nullish(),
   /** Published node image revisions (§12.2). */
   nodeImages: z.array(NodeImageRevisionSchema).default([]),
   /** Pin production to one revision (AC5); default: newest with a matching image. */
@@ -119,28 +221,84 @@ export function defineConfig(input: unknown): ControlPlaneConfig {
 }
 
 // ---------------------------------------------------------------------------
-// Node image registry (AC5)
+// Node image registry (AC5, D002 durable authority)
 // ---------------------------------------------------------------------------
+
+/**
+ * Canonical semantic JSON for a NodeImageRevision (D002 identity comparison):
+ * schema-parsed (defaults applied) with recursively sorted object keys, so
+ * payload equivalence never depends on caller key insertion order.
+ */
+function sortKeysDeep(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortKeysDeep);
+  if (value !== null && typeof value === "object") {
+    const src = value as Record<string, unknown>;
+    return Object.fromEntries(Object.keys(src).sort().map((k) => [k, sortKeysDeep(src[k])]));
+  }
+  return value;
+}
+
+export function canonicalNodeImageJson(revision: NodeImageRevision): string {
+  return JSON.stringify(sortKeysDeep(NodeImageRevisionSchema.parse(revision)));
+}
+
+/**
+ * Stable D002 ordering used both during construction and runtime registration.
+ * SQLite reconstruction orders the same way (`created_at DESC, revision_id ASC`),
+ * so a null-active registry cannot select a different provider image after
+ * restart merely because equal-created_at revisions were inserted differently.
+ */
+function compareNodeImageRevisions(a: NodeImageRevision, b: NodeImageRevision): number {
+  const byCreatedAt = b.created_at.localeCompare(a.created_at);
+  if (byCreatedAt !== 0) return byCreatedAt;
+  return a.revision_id.localeCompare(b.revision_id);
+}
+
+/**
+ * Durable register hook (D002): commits the revision/activation to SQLite
+ * BEFORE the shared in-memory registry mutates. A throw means the durable
+ * write failed and the in-memory registry must stay unchanged.
+ */
+export interface NodeImagePersistence {
+  register(revision: NodeImageRevision, activate: boolean): void;
+}
 
 export class NodeImageRegistry {
   private readonly revisions: NodeImageRevision[];
   private activeId: string | null;
+  private readonly persistence?: NodeImagePersistence;
 
-  constructor(revisions: NodeImageRevision[], activeId?: string | null) {
-    // Newest first; lookups are deterministic (AC5: fixed revision).
-    this.revisions = [...revisions].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  constructor(revisions: NodeImageRevision[], activeId?: string | null, persistence?: NodeImagePersistence) {
+    // Newest first with a stable revision-id tie-break matching SQLite reopen.
+    this.revisions = [...revisions].sort(compareNodeImageRevisions);
+    // D002 fail-closed: an explicit active id must reference a known revision;
+    // silently ignoring it would fall back to "newest matching", which D002
+    // forbids for corrupt/unknown explicit activation.
+    if (activeId != null && !this.revisions.some((r) => r.revision_id === activeId)) {
+      throw new EcfError("internal", `active node image revision ${activeId} is not a registered revision`);
+    }
     this.activeId = activeId ?? null;
+    this.persistence = persistence;
   }
 
   /**
    * Runtime registration for admin-initiated image builds. The registry
    * instance is shared by the scheduler, so a registered+activated revision
-   * takes effect on the next placement without a restart. In-memory only —
-   * persist to ecf.config.json's nodeImages for it to survive restarts.
+   * takes effect on the next placement without a restart (D002: with a
+   * persistence hook wired, the durable commit happens first and survives
+   * restart; same id + same payload is idempotent, same id + different
+   * payload is a conflict).
    */
   register(revision: NodeImageRevision, activate = false): void {
-    this.revisions.push(revision);
-    this.revisions.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const existing = this.revisions.find((r) => r.revision_id === revision.revision_id);
+    if (existing && canonicalNodeImageJson(existing) !== canonicalNodeImageJson(revision)) {
+      throw new EcfError("conflict", `node image revision ${revision.revision_id} is already registered with different content`);
+    }
+    this.persistence?.register(revision, activate);
+    if (!existing) {
+      this.revisions.push(revision);
+      this.revisions.sort(compareNodeImageRevisions);
+    }
     if (activate) this.activeId = revision.revision_id;
   }
 

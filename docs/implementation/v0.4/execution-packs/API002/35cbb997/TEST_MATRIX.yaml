@@ -1,0 +1,205 @@
+# API002 test matrix — PREPARATION DRAFT (NOT BOUND).
+# Copies the frozen W2-R1 §API002 oracles verbatim (P1-P4, N1-N8, F1-F3; kernels K1-K5), adds
+# pack-local narrowings (DC direct-construction cases per DISPATCH-PROTOCOL §3c; MN must-not cases).
+# The Controller may narrow, never weaken or delete, at binding. Line anchors are read at
+# analysis_base 0fd7230a unless marked RES002@ (pending merge — re-anchor at bind).
+schema: ai-dev/test-matrix-v4
+task_id: API002
+analysis_base: 0fd7230a9c3abccb044cd53cbe780adf4ad264a9
+executable_base: PENDING (RES002@PENDING_MERGE; Controller re-reads the live integration SHA/tree at bind)
+
+kernels:
+  API002-K1: domain entry => CP-verified principal assertion bound to (method, path, body hash, nonce, expiry)
+  API002-K2: tenant(effective) = tenant(principal) for non-admin, independent of request fields
+  API002-K3: mutate => role in {operator, admin} AND object visible AND (session => CSRF valid)
+  API002-K4: read(object) => visible(principal, object) for every object kind including logs/evidence/signed artifact
+  API002-K5: response(mutation) reports durable op state, never optimistic success
+
+oracles:
+  - id: API002-P1
+    layer: operator_lifecycle
+    test: operator full lifecycle via API with polling — create environment (build/revision selection), execute command, Save, poll op to terminal, Release (save-then-release), Resume from current checkpoint on the RELEASED env, Delete; every POST returns only durable nonterminal acceptance and lifecycle truth is observed via operation polling
+    symbols:
+      - authFrom/requireRole @ packages/admin/src/server.ts:465-510
+      - admin application route module (new; write set packages/admin/src/application-api.ts)
+      - CP application gateway (new; write set packages/control-plane/src/application-gateway.ts)
+      - EnvironmentService.create/get/listHistory @ packages/control-plane/src/environments.ts:198/:378/:702
+      - ReleaseOrchestrationService.release @ packages/control-plane/src/release-orchestration.ts:222
+      - CheckpointSaveService @ packages/control-plane/src/checkpoint-save.ts:168
+      - resume entry @ packages/control-plane/src/resume-orchestration.ts (RES002@PENDING_MERGE)
+      - ApplicationOperationPollResponse truthfulness @ packages/contracts/src/application-api.ts:1033-1087
+    fixtures: in-process admin Fastify app + CP services over real service instances (environment-lifecycle.test.ts / release-orchestration.test.ts wiring precedent); fake allocator/storage with counters
+    asserts: [create_pollable_op, execute_history_visible, save_terminal_observed_not_assumed, release_terminal_via_polling, resume_from_current, delete_tombstone_hidden_from_list, no_post_claims_terminal]
+  - id: API002-P2
+    layer: machine_bearer_equivalence
+    test: machine Bearer (api token) drives the same lifecycle and observes equivalent outcomes to the operator session — same role+tenant rules, no CSRF required, same DTO shapes and polling truth (PRD §3.2; PRD §6 journey 17 scope)
+    symbols:
+      - authFrom Bearer branch @ packages/admin/src/server.ts:466-477
+      - resolveApiToken @ packages/admin/src/users.ts:264-270
+      - ApplicationPrincipalSchema machine subject @ packages/contracts/src/application-api.ts:125-140
+    asserts: [same_outcomes_as_P1_for_same_role_tenant, machine_subject_kind_machine, token_role_tenant_inherited, no_csrf_challenge_for_bearer]
+  - id: API002-P3
+    layer: admin_audited_cross_tenant
+    test: admin cross-tenant read is deliberate and audited — explicit selection + audit_reason required, audit row recorded admin-side before the CP call, foreign object readable only with the audited selection
+    symbols:
+      - AdminCrossTenantSelectionSchema @ packages/contracts/src/application-api.ts:187-193
+      - authorizeApplicationAction admin branch @ packages/contracts/src/application-api.ts:228-241
+      - deriveApplicationTenant @ packages/contracts/src/application-api.ts:248-271
+      - audit() -> store.addAudit @ packages/admin/src/server.ts:535-537; packages/admin/src/users.ts:204-208
+    asserts: [audited_selection_allows_foreign_read, audit_row_with_reason_recorded, missing_selection_forbidden, missing_reason_forbidden]
+  - id: API002-P4
+    layer: real_integration_channel
+    test: admin service <-> CP service real authenticated channel — two real HTTP listeners on loopback; operator-session AND machine-Bearer variants carry a real signed assertion over the wire; CP verifies signature, binding, freshness and nonce before domain entry (topology recorded per MANIFEST Q7 / real_integration_profile)
+    symbols:
+      - AdminControlPlaneAssertionSchema @ packages/contracts/src/application-api.ts:307-314
+      - admitAdminControlPlaneAssertion @ packages/contracts/src/application-api.ts:379-419
+      - ApplicationAssertionVerifier port @ packages/contracts/src/application-api.ts:337-339
+      - legacy requireAdmin contrast @ packages/control-plane/src/api.ts:107-112
+    gates: [RUNX_API002_P4_REAL_CHANNEL=1]
+    must_record: [both_process_identities_ports, loopback_topology, secret_provenance_env_name_never_value, node_pnpm_git_identity, operator_and_machine_variants]
+    asserts: [assertion_verified_before_domain_entry, domain_call_denied_without_valid_assertion, service_token_alone_insufficient, x_tenant_x_role_headers_insufficient]
+    non_claim_rule: absent gate means P4 runs in the in-process two-app configuration if the Controller accepts it at bind (explicit downgrade record, not a silent pass)
+  - id: API002-N1
+    layer: viewer_readonly
+    test: viewer create/build/execute/save/release/resume/delete all denied (PRD §6 journey 15)
+    symbols:
+      - isApplicationMutation @ packages/contracts/src/application-api.ts:173-185
+      - authorizeApplicationAction viewer rule @ packages/contracts/src/application-api.ts:220-222
+      - requireRole ranking @ packages/admin/src/server.ts:485-510
+    asserts: [viewer_post_403_forbidden_on_every_mutation, zero_domain_calls_from_viewer_mutations, viewer_reads_still_work_within_tenant]
+  - id: API002-N2
+    layer: guessed_foreign_ids
+    test: guessed foreign IDs for environment / execution logs / checkpoint / revision / build evidence return not-visible — indistinguishable from absent for non-admin (PRD §6 journey 16)
+    symbols:
+      - notVisibleApplicationError @ packages/contracts/src/application-api.ts:532-534
+      - NotVisibleApplicationErrorSchema pinned shape @ packages/contracts/src/application-api.ts:477-484
+      - requireEnvironment not-visible discipline @ packages/control-plane/src/environments.ts:785-801
+      - getRevision tenant scope @ packages/control-plane/src/runtime-revisions.ts:624-631
+    asserts: [fixed_message_resource_not_visible, operation_id_null, http_status_indistinguishable_from_absent, no_foreign_fact_in_body_or_timing_assertions, store_op_row_never_read_before_env_visibility (polling route, bound Q4)]
+  - id: API002-N3
+    layer: machine_scope_ceiling
+    test: machine token beyond its role+tenant denied — a viewer/operator token cannot widen tenant or reach admin-only actions (PRD §6 journey 17)
+    symbols:
+      - resolveApiToken role+tenant @ packages/admin/src/users.ts:264-270
+      - deriveApplicationTenant non-admin rule @ packages/contracts/src/application-api.ts:255-262
+    asserts: [token_tenant_is_ceiling, token_role_is_ceiling, over_scope_request_not_visible_or_forbidden, no_privilege_escalation_path]
+  - id: API002-N4
+    layer: forged_scope_inputs
+    test: forged X-Tenant / X-Role headers and body/query tenant fields are ignored or rejected for non-admin (L2 §2 admin row)
+    symbols:
+      - deriveApplicationTenant @ packages/contracts/src/application-api.ts:248-271
+      - TrustedRuntimePrincipal derived only from verified payload @ packages/control-plane/src/runtime-revisions.ts:34-37
+    asserts: [headers_never_read_by_api002_code, divergent_body_tenant_forbidden_non_admin, effective_tenant_equals_principal_tenant, admin_path_still_requires_audited_selection]
+  - id: API002-N5
+    layer: assertion_integrity
+    test: assertion tampered method / path / body / expired / replayed nonce rejected at CP before domain entry
+    symbols:
+      - assertionMatchesApplicationBinding @ packages/contracts/src/application-api.ts:341-353
+      - isApplicationAssertionFresh @ packages/contracts/src/application-api.ts:355-369
+      - admitAdminControlPlaneAssertion @ packages/contracts/src/application-api.ts:379-419
+    asserts: [binding_mismatch_forbidden, outside_window_unauthenticated, replayed_nonce_unauthenticated, proof_tamper_unauthenticated, zero_domain_calls_on_every_rejection]
+  - id: API002-N6
+    layer: fail_closed_configuration
+    test: verifier/identity channel unconfigured -> new routes fail closed (legacy routes unchanged)
+    symbols:
+      - admitAdminControlPlaneAssertion verifier==null branch @ packages/contracts/src/application-api.ts:385-391
+      - legacy requireAdmin open-when-unconfigured contrast @ packages/control-plane/src/api.ts:107-112
+    asserts: [new_routes_typed_unavailable_without_verifier, zero_domain_calls, legacy_routes_behavior_identical, no_open_fallback_to_service_token]
+  - id: API002-N7
+    layer: csrf_session_mutations
+    test: session-authenticated mutation without the per-session CSRF token rejected
+    symbols:
+      - CSRF check @ packages/admin/src/server.ts:501-507
+      - createSession per-session csrf @ packages/admin/src/users.ts:219-238
+    asserts: [missing_csrf_403, wrong_csrf_403, zero_domain_calls, bearer_mutations_unaffected]
+  - id: API002-N8
+    layer: error_safety
+    test: errors leak no credentials / signed URLs / foreign-object existence (any endpoint, any failure)
+    symbols:
+      - isSafeApplicationPublicText + PUBLIC_SENSITIVE_PATTERN @ packages/contracts/src/application-api.ts:438-443
+      - safeApplicationError sanitization @ packages/contracts/src/application-api.ts:510-530
+      - DurablePrivateReferenceSchema URL rejection @ packages/contracts/src/application-api.ts:99-108
+    asserts: [no_credential_shape_in_any_error, no_url_in_any_error, signed_url_never_in_logs_or_provenance_or_durable_refs, foreign_existence_never_distinguishable]
+  - id: API002-F1
+    layer: truthful_terminal
+    test: POST then op failure surfaces truthful terminal via polling (accepted != succeeded; L2 §9 "Mutations return durable operation identity, phase and truthful terminal result")
+    symbols:
+      - ApplicationAcceptedOperation superRefine @ packages/contracts/src/application-api.ts:815-856
+      - applicationOutcomeFromOperation @ packages/contracts/src/application-api.ts:579-601
+      - ambiguousApplicationOutcome @ packages/contracts/src/application-api.ts:603-613
+    asserts: [post_returns_nonterminal_acceptance, poll_surfaces_failed_terminal_with_safe_error, ambiguous_only_within_frozen_rules, environment_state_projection_truthful]
+  - id: API002-F2
+    layer: idempotency
+    test: same idempotency key retried returns same op; same key + different input conflicts
+    symbols:
+      - resolveApplicationIdempotency @ packages/contracts/src/application-api.ts:1129-1134
+      - EnvironmentService.claimOperation key+input authority @ packages/control-plane/src/environments.ts:412-528
+      - release observe-before-claim @ packages/control-plane/src/release-orchestration.ts:222-232
+    asserts: [same_key_same_input_same_op, same_key_different_input_conflict, retry_performs_no_second_effect, effect_counters_stable]
+  - id: API002-F3
+    layer: legacy_regression
+    test: legacy route regression unchanged — admin HTML/JSON routes and CP Job API keep exact contracts/auth semantics
+    symbols:
+      - admin /jobs POST @ packages/admin/src/server.ts:920-977
+      - admin /api/v1/summary @ packages/admin/src/server.ts (tail)
+      - CP POST /v1/jobs requireAdmin @ packages/control-plane/src/api.ts:123-130
+      - agent protocol endpoints @ packages/control-plane/src/api.ts:262-295
+    asserts: [existing_admin_routes_pass_existing_tests, existing_cp_routes_pass_existing_tests, no_removed_or_reordered_legacy_registration, agent_auth_unchanged]
+
+direct_construction_oracles:
+  - id: API002-DC-K1-binding-fields
+    construct: assertion payload with each of method/path/body_sha256/tenant/role/operation_key individually diverging from the expected binding, driven through admitAdminControlPlaneAssertion
+    expect: forbidden (binding mismatch) on every divergence; verification/nonce machinery never consulted; zero domain calls
+  - id: API002-DC-K1-verifier-unconfigured
+    construct: CP application gateway constructed/exported entry invoked with verifier == undefined
+    expect: outcome "unavailable" (application-api.ts:385-391); every new route surfaces typed failure; fail-closed at the exported constructor, not a helper-only check
+  - id: API002-DC-K1-nonce-replay
+    construct: same serialized assertion presented twice through the CP gateway with a recording verifier
+    expect: first admitted, second rejected via nonce_accepted false; single-use semantics at the exported surface
+  - id: API002-DC-K1-expiry-boundary
+    construct: payloads with expires_at == issued_at, now == issued_at, now == expires_at (boundary forms per §3c-C)
+    expect: only issued_at <= now < expires_at admitted; equality edges rejected
+  - id: API002-DC-K2-tenant-invariance
+    construct: non-admin principal + each divergent carrier — X-Tenant header, body tenant, query tenant — through the exported tenant-derivation surface
+    expect: forbidden (deriveApplicationTenant); effective tenant stays principal.tenant; headers never consulted anywhere in API002 code
+  - id: API002-DC-K2-admin-unaudited
+    construct: admin cross-tenant access without selection, with selection.requested != true, and with empty/whitespace audit_reason
+    expect: forbidden on all three forms (application-api.ts:231-241, :263-271)
+  - id: API002-DC-K3-viewer-mutation-matrix
+    construct: viewer principal driven through every MUTATING_ACTIONS entry of authorizeApplicationAction
+    expect: forbidden (viewer is read-only) on each; route-level viewer POST with valid session + valid CSRF still 403 with zero domain calls
+  - id: API002-DC-K3-csrf-precondition
+    construct: session POST with _csrf omitted / stale (other session's token) against a mutating application route
+    expect: rejected at the requireRole discipline before any adapter/domain code runs (spy counters 0)
+  - id: API002-DC-K4-notvisible-shape
+    construct: every object kind (environment, execution, log, checkpoint summary, revision, build op/evidence) probed with a foreign/guessed id through the public route handlers
+    expect: the pinned not_visible shape — literal "resource not visible", operation_id null — schema-rejecting any identity-bearing variant; indistinguishable from absent
+  - id: API002-DC-K4-signed-url-after-authz
+    construct: transient-evidence access attempted (a) without per-object authorization passing, (b) after authorization on a dev fs/mem backend, (c) after authorization on an OSS-signing-capable fake
+    expect: (a) not_visible/forbidden with zero getSignedUrl calls; (b) typed unavailable — no fabricated URL (fs.ts:15-16 OSS-only); (c) short-lived signed URL returned once, never persisted anywhere (store/log/evidence spies)
+  - id: API002-DC-K5-acceptance-truth
+    construct: ApplicationAcceptedOperation built with terminal outcome / operation.phase COMPLETED or FAILED; ApplicationOperationPollResponse with ambiguous overriding a terminal phase; succeeded-with-error variants
+    expect: schema rejection on every construction (application-api.ts:815-856, :1033-1087 superRefine) — optimistic success is unrepresentable through the exported S0 types
+  - id: API002-DC-MN-no-new-iam
+    construct: diff + symbol inspection of the bound candidate
+    expect: no new user/role/token store or credential KIND beyond session + api-token + the bound-Q1 internal-channel credential; machine identity derives only from resolveApiToken (users.ts:264-270); ARCHITECTURE_CONTRADICTION routing otherwise
+  - id: API002-DC-MN-signed-url-not-persistable
+    construct: signed URL / URL-shaped strings offered to DurablePrivateReferenceSchema, ApplicationError, ApplicationOperationOutcome
+    expect: schema rejection (URL refine application-api.ts:99-108; SafeApplicationPublicText sensitive-pattern :438-461)
+  - id: API002-DC-MN-legacy-surface-untouched
+    construct: legacy route set diff + behavioral spot checks (admin /jobs POST incl. CSRF; CP POST /v1/jobs requireAdmin; agent heartbeat authenticate)
+    expect: zero legacy registration lines deleted; existing semantics byte-identical (pairs with API002-F3)
+  - id: API002-DC-MN-no-agent-channel-reuse
+    construct: attempt to satisfy the CP principal check with an agent token (signAgentToken-shaped) or the bare service token
+    expect: rejected — agent tokens authenticate agents only (agent-gateway.ts:137-141); service token is not principal proof (W2-R1; N4/N5 classes)
+
+coverage:
+  kernels:
+    API002-K1: [API002-P4, API002-N5, API002-N6, API002-DC-K1-binding-fields, API002-DC-K1-verifier-unconfigured, API002-DC-K1-nonce-replay, API002-DC-K1-expiry-boundary, API002-DC-MN-no-agent-channel-reuse]
+    API002-K2: [API002-N3, API002-N4, API002-P3, API002-DC-K2-tenant-invariance, API002-DC-K2-admin-unaudited]
+    API002-K3: [API002-N1, API002-N7, API002-DC-K3-viewer-mutation-matrix, API002-DC-K3-csrf-precondition]
+    API002-K4: [API002-N2, API002-N8, API002-DC-K4-notvisible-shape, API002-DC-K4-signed-url-after-authz]
+    API002-K5: [API002-P1, API002-F1, API002-F2, API002-DC-K5-acceptance-truth]
+  must_not: [API002-DC-MN-no-new-iam, API002-DC-MN-signed-url-not-persistable, API002-DC-MN-legacy-surface-untouched, API002-DC-MN-no-agent-channel-reuse]
+  frozen_oracle_rule: every W2-R1 §API002 oracle (P1-P4, N1-N8, F1-F3) appears above; the pack adds DC/MN narrowings only — no frozen oracle deleted or weakened
+  section_3c_rule: every DC case enters through an exported surface (S0 schema/constructor or new module boundary); happy-path fixtures alone never satisfy an invariant

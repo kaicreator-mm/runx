@@ -14,15 +14,9 @@ import {
   estimateNetworkCost,
   fixedPoolHourlyCost,
   hashJobSpec,
-  isolationSatisfies,
   newId,
-  nodeFreeCpu,
-  nodeFreeMemoryGib,
-  nodeHasCapacity,
   nodeUtilization,
-  offerSatisfies,
   parseBytes,
-  rankOffers,
   requirementHours,
   spotEligible,
   sumBreakdown,
@@ -32,7 +26,6 @@ import type {
   ComputeRequirement,
   CostBreakdown,
   CostEstimate,
-  FixedPoolNode,
   FixedPoolState,
   JobSpec,
   NetworkCostModel,
@@ -42,13 +35,14 @@ import type {
   Rejection,
   Timestamp,
 } from "@ecf/contracts";
+import { AllocationManager } from "./allocation.ts";
 import { NodeImageRegistry, defaultClock } from "./config.ts";
 import type { Clock, ControlPlaneConfig } from "./config.ts";
 import type { EvidenceService } from "./evidence.ts";
 import type { JobService } from "./jobs.ts";
 import { buildLaunchSpec, launchTtlMinutes } from "./launch.ts";
 import type { LeaseManager } from "./leases.ts";
-import { PoolManager, nodeIdFromPoolOffer } from "./pool.ts";
+import { PoolManager } from "./pool.ts";
 import type { JobRecord, Store } from "./store/sqlite.ts";
 
 export type PlacementOutcome =
@@ -86,6 +80,7 @@ export class Scheduler {
   private readonly jobs: JobService;
   private readonly leases: LeaseManager;
   private readonly pool: PoolManager;
+  private readonly allocation: AllocationManager;
   private readonly evidence: EvidenceService;
   private readonly offerEngine: OfferEngine;
   private readonly config: ControlPlaneConfig;
@@ -104,6 +99,14 @@ export class Scheduler {
     this.config = deps.config;
     this.nodeImages = deps.nodeImages ?? new NodeImageRegistry(deps.config.nodeImages, deps.config.activeNodeImageRevision);
     this.clock = deps.clock ?? defaultClock;
+    this.allocation = new AllocationManager({
+      store: deps.store,
+      leases: deps.leases,
+      pool: deps.pool,
+      offerEngine: deps.offerEngine,
+      config: deps.config,
+      clock: this.clock,
+    });
     this.agentTokenSigner = deps.agentTokenSigner;
   }
 
@@ -141,11 +144,9 @@ export class Scheduler {
       catalogFetchedAt: null,
       poolState: this.pool.stateSnapshot(start),
     };
-    const req: ComputeRequirement = {
-      ...spec.compute,
-      // §8.3 stage 3: home region filter — empty regions means home region only.
-      regions: spec.compute.regions.length > 0 ? spec.compute.regions : [this.config.homeRegion],
-    };
+    // ALLOC001: both Generic Job and Environment consume the same placement
+    // normalization/scanning authority; Job-specific lifecycle/evidence stays here.
+    const req = this.allocation.normalizeRequirement(spec.compute);
 
     this.jobs.transition(jobId, "Placing");
 
@@ -202,47 +203,11 @@ export class Scheduler {
   // ---------------------------------------------------------------------------
 
   private tryFixedPool(jobId: string, job: JobRecord, req: ComputeRequirement, ctx: PlacementContext): PlacementOutcome | null {
-    const now = ctx.start;
-    const poolOffers = this.pool.offers(now);
-    const fitting: { node: FixedPoolNode; offer: ComputeOffer }[] = [];
+    const scan = this.allocation.scanFixedPool(req, ctx.start);
+    this.mergeScan(ctx, scan.rejections, scan.candidatesConsidered, scan.catalogFetchedAt);
 
-    for (const offer of poolOffers) {
-      ctx.catalogFetchedAt = maxTs(ctx.catalogFetchedAt, offer.fetched_at);
-      ctx.candidatesConsidered += 1;
-      const nodeId = nodeIdFromPoolOffer(offer.offer_id);
-      const node = nodeId ? this.pool.get(nodeId) : undefined;
-      if (!node) continue;
-      const fail = classifyPoolRejection(offer, node, req);
-      if (fail) {
-        ctx.rejections.push({ candidate: offer.offer_id, ...fail });
-        continue;
-      }
-      fitting.push({ node, offer });
-    }
-    // Fully-allocated online nodes produce no offer; reject them explicitly so
-    // evidence answers "why not the fixed pool?" (AC2 semantics, §19).
-    for (const node of this.pool.list()) {
-      if (node.status !== "online") continue;
-      if (nodeFreeCpu(node) < 1 || nodeFreeMemoryGib(node) <= 0) {
-        ctx.rejections.push({
-          candidate: `pool:${node.node_id}`,
-          stage: "fixed_pool_capacity",
-          reason: `fully allocated: free ${nodeFreeCpu(node)}cpu/${nodeFreeMemoryGib(node)}GiB < required ${req.cpu}cpu/${req.memory_gib}GiB`,
-        });
-      }
-    }
-    if (fitting.length === 0 && !ctx.rejections.some((r) => r.stage === "fixed_pool_capacity")) {
-      ctx.rejections.push({
-        candidate: "fixed_pool",
-        stage: "fixed_pool_capacity",
-        reason: ctx.poolState.online_nodes === 0 ? "no online fixed pool nodes" : "no pool node satisfies the requirement",
-      });
-    }
-
-    // §8.3: least utilized node wins.
-    fitting.sort((a, b2) => PoolManager.byLeastUtilized(a.node, b2.node));
-    for (const { node } of fitting) {
-      if (!this.pool.allocate(node.node_id, req.cpu, req.memory_gib)) {
+    for (const { node } of scan.candidates) {
+      if (!this.allocation.reserveJobFixed(node.node_id, req.cpu, req.memory_gib)) {
         ctx.rejections.push({
           candidate: `pool:${node.node_id}`,
           stage: "fixed_pool_capacity",
@@ -291,27 +256,14 @@ export class Scheduler {
     stage: PlacementStage,
     ctx: PlacementContext,
   ): Promise<PlacementOutcome | null> {
-    let offers: ComputeOffer[];
-    try {
-      offers = await this.offerEngine.collectOffers(stageReq);
-    } catch (err) {
-      ctx.rejections.push({ candidate: stage, stage, reason: `offer collection failed: ${err instanceof Error ? err.message : String(err)}` });
-      return null;
-    }
-    for (const offer of offers) {
-      ctx.catalogFetchedAt = maxTs(ctx.catalogFetchedAt, offer.fetched_at);
-      ctx.candidatesConsidered += 1;
-      if (!offerSatisfies(offer, stageReq)) {
-        ctx.rejections.push({ candidate: offer.offer_id, ...classifyElasticRejection(offer, stageReq, stage) });
-      }
-    }
-    // §20 ranking: cheapest expected total (incl. spot rerun factor) first.
-    const estimates = rankOffers(offers, stageReq, this.config.costSettings, offerSatisfies);
-    for (const est of estimates) {
+    const scan = await this.allocation.scanElastic(stageReq, stage);
+    this.mergeScan(ctx, scan.rejections, scan.candidatesConsidered, scan.catalogFetchedAt);
+
+    for (const est of scan.estimates) {
       const offer = est.offer;
       let inStock = false;
       try {
-        inStock = await this.offerEngine.checkStock(offer);
+        inStock = await this.allocation.checkElasticStock(offer);
       } catch (err) {
         ctx.rejections.push({ candidate: offer.offer_id, stage, reason: `stock check failed: ${err instanceof Error ? err.message : String(err)}` });
         continue;
@@ -340,7 +292,7 @@ export class Scheduler {
     // §17.4 deadman TTL: job runtime + padding, ≥30min (Aliyun auto-release lead).
     const ttlMinutes = launchTtlMinutes(req, this.config);
 
-    const lease = this.leases.createWriteAhead({
+    const lease = this.allocation.createJobLease({
       provider: offer.provider,
       account: offer.account,
       resource_class: "elastic",
@@ -375,7 +327,7 @@ export class Scheduler {
       },
     );
 
-    const result = await this.leases.acquire(lease.lease_id, launch);
+    const result = await this.allocation.acquireJobLease(lease.lease_id, launch);
     if (result.status !== "acquired" && result.status !== "already_exists") {
       return { outcome: null, reason: `acquire ${result.status}: ${result.message ?? "no detail"}` };
     }
@@ -412,6 +364,17 @@ export class Scheduler {
       updated_at: finishedAt,
     });
     return { outcome: { status: "placed", via: stage, decisionId: decision.decision_id, leaseId: bound.lease_id } };
+  }
+
+  private mergeScan(
+    ctx: PlacementContext,
+    rejections: Rejection[],
+    candidatesConsidered: number,
+    catalogFetchedAt: Timestamp | null,
+  ): void {
+    ctx.rejections.push(...rejections);
+    ctx.candidatesConsidered += candidatesConsidered;
+    if (catalogFetchedAt) ctx.catalogFetchedAt = maxTs(ctx.catalogFetchedAt, catalogFetchedAt);
   }
 
   // ---------------------------------------------------------------------------
@@ -474,75 +437,6 @@ export class Scheduler {
       },
     };
   }
-}
-
-// ---------------------------------------------------------------------------
-// Rejection classification (stages 1-3 named per §8.3)
-// ---------------------------------------------------------------------------
-
-function classifyPoolRejection(
-  offer: ComputeOffer,
-  node: FixedPoolNode,
-  req: ComputeRequirement,
-): { stage: PlacementStage; reason: string } | null {
-  if (offer.arch !== req.arch) return { stage: "capability_filter", reason: `arch ${offer.arch} != required ${req.arch}` };
-  const missing = req.capabilities.filter((c) => !offer.capabilities.includes(c));
-  if (missing.length > 0) return { stage: "capability_filter", reason: `missing capabilities: ${missing.join(", ")}` };
-  if (offer.gpu < req.gpu) return { stage: "capability_filter", reason: `gpu ${offer.gpu} < required ${req.gpu}` };
-  if (!isolationSatisfies(req.isolation, offer.isolation)) {
-    return { stage: "isolation_filter", reason: `isolation ${offer.isolation} does not satisfy ${req.isolation}` };
-  }
-  if (req.regions.length > 0 && !req.regions.includes(offer.region)) {
-    return { stage: "home_region_filter", reason: `region ${offer.region} not in [${req.regions.join(", ")}]` };
-  }
-  if (!nodeHasCapacity(node, req.cpu, req.memory_gib, req.arch)) {
-    return {
-      stage: "fixed_pool_capacity",
-      reason: `insufficient capacity: free ${nodeFreeCpu(node)}cpu/${nodeFreeMemoryGib(node)}GiB < required ${req.cpu}cpu/${req.memory_gib}GiB`,
-    };
-  }
-  return null;
-}
-
-function classifyElasticRejection(
-  offer: ComputeOffer,
-  req: ComputeRequirement,
-  stage: PlacementStage,
-): { stage: PlacementStage; reason: string } {
-  if (offer.arch !== req.arch) return { stage: "capability_filter", reason: `arch ${offer.arch} != required ${req.arch}` };
-  const missing = req.capabilities.filter((c) => !offer.capabilities.includes(c));
-  if (missing.length > 0) return { stage: "capability_filter", reason: `missing capabilities: ${missing.join(", ")}` };
-  if (offer.gpu < req.gpu) return { stage: "capability_filter", reason: `gpu ${offer.gpu} < required ${req.gpu}` };
-  if (!isolationSatisfies(req.isolation, offer.isolation)) {
-    return { stage: "isolation_filter", reason: `isolation ${offer.isolation} does not satisfy ${req.isolation}` };
-  }
-  // Provider pin (compute.provider): elastic offers from other clouds are
-  // rejected under capability_filter — the stage enum is frozen (§8.3), the
-  // reason string carries the explanation. The fixed pool is unaffected.
-  if (req.provider && offer.provider !== req.provider) {
-    return { stage: "capability_filter", reason: `provider ${offer.provider} != pinned ${req.provider}` };
-  }
-  if (req.regions.length > 0 && !req.regions.includes(offer.region)) {
-    return { stage: "home_region_filter", reason: `region ${offer.region} not in [${req.regions.join(", ")}]` };
-  }
-  if (offer.billing === "spot" && !req.interruptible) {
-    return { stage, reason: "job not interruptible; spot ineligible (§8.4)" };
-  }
-  if (!req.billing.includes(offer.billing)) {
-    return { stage, reason: `billing ${offer.billing} not allowed by requirement` };
-  }
-  if (
-    req.max_interruption_rate != null &&
-    offer.billing === "spot" &&
-    offer.interruption_rate != null &&
-    offer.interruption_rate > req.max_interruption_rate
-  ) {
-    return { stage, reason: `interruption rate ${offer.interruption_rate} > max ${req.max_interruption_rate}` };
-  }
-  if (offer.vcpu < req.cpu || offer.memory_gib < req.memory_gib) {
-    return { stage, reason: `too small: ${offer.vcpu}cpu/${offer.memory_gib}GiB < required ${req.cpu}cpu/${req.memory_gib}GiB` };
-  }
-  return { stage, reason: "does not satisfy requirement" };
 }
 
 function maxTs(current: Timestamp | null, candidate: Timestamp): Timestamp {

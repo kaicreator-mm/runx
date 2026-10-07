@@ -1,6 +1,10 @@
 # ECF 架构：PRD v0.2 → 代码映射
 
 > 冻结 PRD：`ephemeral-compute-fabric-prd-v0.2-frozen.md`。本文件回答"PRD 的每一条落在哪个包"。
+>
+> 注：上述 PRD 文件不在仓库内（L2 §0 记录的规划权威缺口）。v0.3 的产品/范围权威是
+> `docs/PRD-v0.3-SCOPE-AUTHORITY.md`；v0.3 变更（真实网络硬门、投递去重、单活
+> 边界加固等）已在下文对应小节标注。
 
 ## 1. 里程碑 → 包
 
@@ -62,6 +66,10 @@ CLI/HTTP POST /v1/jobs (幂等键去重)
   enforcement 降级 local_reaper+sweeper，已记录偏差）；Pool = Agent 本地 reaper
   （心跳连续失败 ∧ 过期宽限到 → 杀 Job 清 scratch 退出）
 - **Fencing**：epoch 单调；旧 epoch 心跳 → `epoch_ok:false` → Agent 自杀；控制面拒旧 epoch 消息
+- **Assignment 投递去重（v0.3，E001/E002）**：同一 immutable assignment 的重复投递在
+  Agent admission 去重——redelivery 不是 retry 权威，新执行必须有显式 successor；
+  stale attempt/epoch 拒绝；`side_effects=external` 永不自动重放。
+  这修复的是"协议歧义导致的意外重复执行"，**不构成**一般 exactly-once 保证（§4.4 边界）
 - **Sweeper（独立）**：只删 `managed ∧ deployment 匹配 ∧ 过期 ∧ 宽限已过`；
   Lease DB 不可达 → report-only 不删；删除前核验归属标签（§17.6）
 
@@ -70,10 +78,28 @@ CLI/HTTP POST /v1/jobs (幂等键去重)
 - Worker 默认无公网 IP（Aliyun InternetMaxBandwidthOut=0 / Tencent 同），outbound-only 控制通道
 - Egress class：none/internal/registries/allowlist/internet（默认 registries）
 - 内网优先：OSS/ACR internal endpoint、provider mirrors、平台代理（npm/PyPI/Maven/Git/OS）
-- 硬预算：max_mbps（令牌桶）/max_external_bytes/max_external_cost →
-  evaluateNetworkBudget → deny/throttle/terminate（不是调度 score）
-- metadata 端点（100.100.100.200 / 169.254.169.254 / 169.254.0.23 / fd00:ec2::254）永久阻断
-- Regional Egress Gateway：`@ecf/network` 生成 squid/nftables/env/bootstrap 配置
+- **v0.3 起 per-job 硬 Gate 为真实执行**（N001 契约冻结 + N002 实现；L2 U-01/ADR-006
+  的"机制未冻结"状态已解决）：每个 Job 运行在专用 Linux netns，nftables output
+  默认拒绝，仅允许——loopback/established（conntrack）、**不可覆盖的 metadata 端点
+  DROP**（100.100.100.200 / 169.254.169.254 等；先于一切放行规则，丢弃计数可见，
+  拓扑只能扩大不能缩小该集合）、已批准 resolver 的 DNS（udp/tcp 53）、egress class
+  允许的内网 CIDR、per-job scoped 代理端点——后者是到达外部目的地的**唯一**路径，
+  direct-IP 与 DNS rebinding 无法绕过域/class 策略
+- **admission 前置（fail-closed）**：不可变 policy_revision → 安装/绑定 enforcer →
+  对 live `nft -j` readback 逐条精确校验（链挂载/顺序/comment/verdict/限速 burst，
+  同 comment 的篡改/重排/注入均不通过）+ enforcer 身份与现时性（心跳）；任一不满足
+  即拒绝进入 RUNNING。运行中由**独立 watchdog**（读 GateRuntime 心跳，与 agent 进程
+  无关）在心跳过期时将 Job 断网并验证（veth 删除或链首 kill-switch DROP）
+- **预算编译为包层规则**：`max_mbps` → drop-above-rate（先于 established accept）；
+  budget_action deny/throttle 编译为 nft 规则，terminate 由 gate 监控执行
+  （超预算 → abort Job 且 gate 已验证断网）；声明 `max_external_cost` 而部署无真实
+  硬成本机制时，Job 在资源创建前被拒绝（不静默降级）。字节计量经 scoped 代理真实进行
+- **宿主前置状态由 node-agent 启动时幂等收敛**（INT001/E3-2）：
+  `net.ipv4.ip_forward=1`（持久化）+ job 前缀 10.221.0.0/16 的 MASQUERADE；
+  无法收敛的宿主拒绝接 gate 工作（fail-closed，无 opt-out 开关）
+- Regional Egress Gateway：`@ecf/network` 生成 squid/nftables/env/bootstrap 配置；
+  真实环境证据：`verify/v0.3-n002/`（E3 22/22 x2）与 VAL002 包（29/29 x2，
+  全程产品 provisioner）
 
 ### 3.4 Woodpecker（§14, AC9）
 
@@ -103,7 +129,9 @@ woodpecker= AutoScaler(FakeWoodpeckerClient|Http..., HttpEcfLeaseClient(cpUrl))
 
 - 发行版（Alpine/Debian/Ubuntu）：Node Image 构建脚本留待 L2 实测（E1/E2），
   contracts 已固定 NodeImageRevision 数据结构
-- 控制面数据库：MVP 选 node:sqlite（零原生依赖、单文件）；Store 为接口可替换
+- 控制面数据库：MVP 选 node:sqlite（零原生依赖、单文件）；Store 为接口可替换。
+  **单活（single-active）是有意边界而非缺陷**：v0.3 D003 加固后第二个活跃写者
+  启动即被拒绝（fail-closed），运行手册见 `docs/implementation/v0.3/D003-SQLITE-OPERATIONS.md`
 - Node Agent 语言：PRD 推荐 static Go/Rust；MVP 以 TS 实现（快速纵切片），
   接口/协议已按可移植设计，后续可替换实现
 - gVisor/Kata/microVM：isolation 契约已留 `vm`/`trusted_pool` 等级，固定池对外多租户前必须补隔离 Gate（§16.5）

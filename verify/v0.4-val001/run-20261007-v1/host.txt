@@ -1,0 +1,93 @@
+== VAL001 Independent Validation (v0.4-VAL001-V1) — host + identity record ==
+run-id: run-20261007-v1 (dispatch v0.4-VAL001-V1, issue #132, dispatch comment 6032757483 + frozen W3-R1 S:VAL001)
+
+CANDIDATE (K1 — one identity per report):
+  candidate SHA : 4dc03a9855b059ec7c4027ea84804ab15dd0f4c5 (version/v0.4.0 head at dispatch)
+  candidate tree: f6c8f447723883062de6fce0e45321985f289010
+  branch        : verify/v0.4-val001 (evidence-only; worktree C:\xDev\kAiCreator\runx\val001)
+  write set     : verify/v0.4-val001/** ONLY (K3: no product-source writes, no oracle edits)
+
+VALIDATOR INDEPENDENCE (dispatch requirement):
+  validator id      : zcode-kimi-val-val001
+  context           : FRESH session dedicated to this validation; ZERO v0.4 product code authored
+  role history      : no Builder/Reviewer/Controller role on any v0.4 concern (no self-PASS)
+  product writes    : none this run (evidence files under verify/v0.4-val001/ only)
+
+Gates host (Windows): Windows 10.0.26200 x64, MINGW64/Git Bash (MSYS 3.6.10), node v24.21.0, pnpm 10.15.1
+Real-tuple host (WSL): Ubuntu root, kernel 6.18.40.1-microsoft-standard-WSL2, docker 29.1.3,
+  buildx 0.30.1, nft 1.1.6, ip/dig/nsenter present; node v24.21.0; WSL checkout via git bundle
+  transfer from the worktree at the exact candidate SHA (clean tree, porcelain empty before evidence).
+
+Five-gate command set (per prior evidence precedent, e.g. verify/v0.4-life/run-20261007-b1):
+  01 pnpm install --frozen-lockfile
+  02 pnpm --filter @ecf/control-plane typecheck
+  03 pnpm exec vitest run --project @ecf/control-plane
+  04 pnpm typecheck
+  05 pnpm test
+
+== RESULTS (rows; full detail in raw/ + harness/) ==
+Row 1 five-gate regression .............. PASS (5x exit 0; cp-vitest 492p|32s; full test 1793p|86s)
+Row 2 real build/registry + COLD pull ... PASS (R2-s1..s7 + coldproof pre/post)
+Row 3 N001 OCI gate repeated ............ PASS (3a: NET001 real-tuple suite x2 consecutive 15/15 each;
+                                              3b: gated lane create->execute->delete x2 consecutive passes)
+Row 4 currentness/crash negatives ....... PASS (C1 crash+restart+reconcile, C2 stale-fence typed refusal,
+                                              C3a re-placement recorded truthfully + C3b durable rejection
+                                              record for the still-stranded intent, C4 system usable;
+                                              O1/O2/O3 observations below)
+Row 5 auth negatives .................... PASS (viewer forbidden+read-ok, guessed-ID not_visible,
+                                              cross-tenant selection+audit, machine-scope subject swap
+                                              unauthenticated, forged-principal unauthenticated, honest
+                                              operator control) + the API002 suites focused rerun
+Row 6 workspace fidelity/exclusion ...... FAIL (CHK002 capture real-Linux + root-only device/foreign-mount/
+                                              special-file fixtures PASS; CHK003 restore real-Linux PASS;
+                                              ENV003 environment-runner REAL-TUPLE FAIL x2 deterministic —
+                                              ROUTED DEFECT VAL001-1: the suite's requirement() fixture still
+                                              pins workspace_contract_version "1" (the pre-#225 NET001-B1
+                                              placeholder) while the product advertises the CHK001 canonical
+                                              "0.4.0-workspace-r1" (contracts/src/checkpoint.ts:21; the #225
+                                              composition change f354f57) — every command is refused
+                                              "Environment command requires an unadvertised capability tuple".
+                                              The PRODUCT lane is correct (live rows 2/3b/4/7 prove the full
+                                              environment prepare/execute with the pinned canonical); the
+                                              STALE TEST FIXTURE is the defect. See raw/row6-defect.txt)
+Row 7 provider/storage WHERE CLAIMED .... PASS (fixed-pool two-agent replacement leg x2 boundaries;
+                                              single-instance CP throughout; storage project focused
+                                              (fs dev durability) + the crash-restart durable-state proof
+                                              in row 4). OSS_PRODUCTION_DURABILITY=NOT_CLAIMED (recorded,
+                                              never faked)
+Row 8 inherited v0.3 regression ......... PASS (network project whole; lease/allocation/scheduler suites;
+                                              node-agent delivery-regression/retry/dedupe suites)
+
+OVERALL: FAIL — row 6 FAIL (routed defect VAL001-1, a stale product-tree test fixture at the
+candidate on an authorized tuple). NO Candidate Freeze request. All other rows PASS on the same
+candidate identity 4dc03a9855b059ec7c4027ea84804ab15dd0f4c5 / tree f6c8f447723883062de6fce0e45321985f289010.
+
+== Row 4 OBSERVATIONS (truthful; never PASS, never masked FAIL) ==
+O1 a claimed-but-unresulted EXECUTE op orphaned by CP process death remains ADMITTED after the
+   CP restart (the environment delivery registry is in-memory and dies with the CP; the frozen
+   ENV003-F07 no-resubmit authority and the absence of a production consumer for the agent's
+   submittedResult idempotency query leave no automatic recovery). The DURABLE ops row keeps
+   the record (diagnosis surface).
+O2 the frozen P0 one-at-a-time admission consequently refuses further mutations on THAT
+   environment until its authority moves (typed conflict "operation ... is already active").
+O3 a successor agent incarnation cannot re-attach the orphan across a CP restart (no pending
+   intent survives the CP process); the successor re-attach authority is validated live in
+   rows 2/7 (agent death at rest with the CP alive: two sequential replacement boundaries).
+Non-claim: PRD v0.4 §6 bounds these checks away from exhaustive crash-timing; no frozen
+surface claims in-flight-op completion after CP process death. Recorded for the Controller.
+
+== Harness iterations disclosure ==
+The committed evidence is the final passing pass only. Four diagnostic iterations on the SAME
+candidate preceded it (harness-side wiring, zero product-source edits): (1) driver argv
+indexing; (2) registry digest/media readback from the registry's own Docker-Content-Digest +
+full-Accept content negotiation (the pushed manifest is an OCI INDEX); (3) the fixed-pool
+replacement topology (ONE node + ONE agent identity, fresh process per replacement — the
+INT001 worker-B pattern); (4) the CP storage root alignment (VAL_RUN_ROOT = the agents'
+ECF_STORAGE_DIR root; a mismatched root reproduces the lifecycle-documented "RT003 workspace
+source object is unavailable" strand) and the crash-stack CP restart re-registration guard.
+One leaked DNS fixture process from the COMPLETED int001 run (its evidence committed) held
+10.220.53.1:53 and was killed in preflight (recorded in the harness).
+
+== Gates host note ==
+The known autocrlf EOL rewrite of packages/network/test/__snapshots__/gateway-config.test.ts.snap
+during gate 05 was restored immediately after (git status clean; never committed).

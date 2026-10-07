@@ -1,0 +1,18 @@
+--- pre-state:
+net.ipv4.ip_forward = 0
+Error: No such file or directory
+list table ip ecf_nat
+              ^^^^^^^
+--- add disclosed diagnostic NAT (host provisioning, NOT gate code):
+table ip ecf_nat {
+	chain postrouting {
+		type nat hook postrouting priority srcnat; policy accept;
+		ip saddr 10.221.0.0/16 oifname != "lo" masquerade
+	}
+}
+--- fresh netns + real DNS answer test:
+DNSERR ETIMEOUT after 5988ms
+wall 6.02s
+--- second resolver:
+DNSERR ETIMEOUT after 5987ms
+--- NAT table REMAINS for the E3 matrix run (disclosed); removal after run.

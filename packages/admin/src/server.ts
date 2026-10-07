@@ -13,7 +13,17 @@ import { EcfError } from "@ecf/contracts";
 import { AdminStore } from "./users.ts";
 import type { AdminRole, AdminUser } from "./users.ts";
 import { CpClient, CpError } from "./cp-client.ts";
+import { APPLICATION_ASSERTION_KEY_ID, createApplicationAssertionTransport, registerApplicationApiRoutes } from "./application-api.ts";
+import type { ApplicationApiRouteRegistrar } from "./application-api.ts";
 import { layout, table, pill, card, flash, esc, escAttr, fmtTime, pager, paginate, refreshButton } from "./pages.ts";
+// UX001 Environment Management UI (S4 second holder, #129): shared registration
+// seam — later UI packs register through packages/admin/src/ui/ with one
+// createUiRouter().use(...) call, never a second inline region here.
+import { createUiRouter } from "./ui/menu.ts";
+import { environmentUiModule } from "./ui/environment-pages.ts";
+// UX002 Execution / History UI (S4 THIRD holder, #130): additive module import
+// for the single use() call below (one registration through the UX001 seam).
+import { executionUiModule } from "./ui/execution-pages.ts";
 
 /**
  * 把底层原始报错翻译成人话：按已知模式（前缀/包含匹配，大小写不敏感）给出
@@ -110,6 +120,11 @@ export const AdminServerConfigSchema = z.object({
   dbPath: z.string().default(".ecf/admin.sqlite"),
   controlPlaneUrl: z.string().default("http://127.0.0.1:8787"),
   controlPlaneAdminToken: z.string().default(""),
+  // API002 authenticated application API (bound Q1/Q3): operator-configured
+  // shared assertion-channel credential; unset => the application routes fail
+  // closed with typed 503 (legacy routes unchanged).
+  applicationAssertionSecret: z.string().nullish(),
+  applicationAssertionKeyId: z.string().default(APPLICATION_ASSERTION_KEY_ID),
   reportsDir: z.string().default("verify-reports"),
   bootstrapPassword: z.string().nullish(),
   autoRefreshSeconds: z.number().int().positive().default(15),
@@ -430,7 +445,15 @@ export function createAdminServer(
 } {
   const config = AdminServerConfigSchema.parse(configInput);
   const store = new AdminStore(config.dbPath);
-  const bootstrap = store.ensureBootstrapAdmin(config.bootstrapPassword ?? undefined);
+  let bootstrap: { username: string; created: boolean };
+  try {
+    // S001 fail-closed: fresh DB without an explicit non-empty secret throws
+    // here — construction fails, no listener can ever bind.
+    bootstrap = store.ensureBootstrapAdmin(config.bootstrapPassword ?? undefined);
+  } catch (err) {
+    store.close(); // fail closed without leaking the DB handle
+    throw err;
+  }
   let showBootstrapHint = bootstrap.created;
   const cp = new CpClient(config.controlPlaneUrl, { adminToken: config.controlPlaneAdminToken });
   const app = Fastify({ logger: false });
@@ -536,7 +559,7 @@ export function createAdminServer(
       layout(
         { title: "登录" },
         `<h1>ECF Admin 登录</h1>
-      ${showBootstrapHint ? `<div class="flash ok">首次启动：默认账号 <code class="k">admin</code> / <code class="k">${esc(bootstrap.password)}</code>（建议登录后修改密码）。</div>` : ""}
+      ${showBootstrapHint ? `<div class="flash ok">首次启动：已通过 <code class="k">ECF_ADMIN_BOOTSTRAP_PASSWORD</code> 创建管理员账号 <code class="k">admin</code>，请用你设置的该密码登录（建议登录后在 /account 修改）。</div>` : ""}
       <form method="post" action="/login" style="max-width:340px">
         <input type="hidden" name="next" value="${escAttr(next)}">
         <div class="form-row"><input name="username" placeholder="用户名" autofocus required style="width:100%"></div>
@@ -2502,6 +2525,77 @@ export function createAdminServer(
     return { jobs_total: jobs.length, by_state: byState, at: new Date().toISOString() };
   });
 
+  // ---- API002 authenticated application API (S4 first holder, #127) ---------
+  // Additive registration only: the existing legacy routes above are
+  // untouched. The application routes resolve principals through the same
+  // authFrom/requireRole machinery and carry a signed request-bound assertion
+  // to the control-plane application gateway (verified BEFORE domain entry).
+
+  const applicationTransport = createApplicationAssertionTransport({
+    baseUrl: config.controlPlaneUrl,
+    channel: {
+      secret: config.applicationAssertionSecret ?? null,
+      keyId: config.applicationAssertionKeyId,
+    },
+  });
+  registerApplicationApiRoutes(
+    app as unknown as ApplicationApiRouteRegistrar,
+    {
+      transport: applicationTransport,
+      audit: (auth, action, target, detail) => store.addAudit(auth.user.username, action, target, detail),
+    },
+    {
+      requireViewer: requireRole("viewer"),
+      requireOperator: requireRole("operator"),
+    },
+  );
+
+  // ---- UX001 Environment Management UI (S4 SECOND holder, #129) -----------
+  // Additive registration only, through the shared ui/ seam: the legacy routes
+  // and the API002 block above are untouched. UX002 (S4 third holder) later
+  // registers with exactly one additional createUiRouter().use(...) call here.
+  // Nav: the registered modules' entries append through the EXISTING extraNav
+  // plumbing (same mechanism as 审计/自检) so every page — legacy and UI —
+  // renders the identical nav; the shared pages.ts NAV_GROUPS stay untouched.
+  // Data path (binding Q1-A): every UI read/mutation goes through the real
+  // API002 route stack via app.inject with the page request's session cookie
+  // (and Authorization) forwarded; forwarded mutations carry the page request's
+  // _csrf. UI code never imports domain services or the CP client.
+  const uiParseJson = (raw: string | Buffer | null): unknown => {
+    if (raw == null) return undefined;
+    try {
+      return JSON.parse(typeof raw === "string" ? raw : raw.toString("utf8"));
+    } catch {
+      return undefined;
+    }
+  };
+  const uiRouter = createUiRouter();
+  uiRouter.use(environmentUiModule());
+  // UX002 (S4 third holder, #130): the ONE additive registration call through
+  // the UX001 ui/ seam — execution form, execution view (escaped + bounded
+  // output), execution history with diagnostics. Legacy routes, the API002
+  // block and the UX001 module above stay untouched.
+  uiRouter.use(executionUiModule());
+  uiRouter.registerAll({
+    app,
+    page,
+    requireRole,
+    csrfField,
+    api: (auth, pageRequest) => (method, url, body) => {
+      const headers: Record<string, string> = { "content-type": "application/json" };
+      const cookieHeader = pageRequest.headers.cookie;
+      if (typeof cookieHeader === "string" && cookieHeader !== "") headers.cookie = cookieHeader;
+      const authorizationHeader = pageRequest.headers.authorization;
+      if (typeof authorizationHeader === "string" && authorizationHeader !== "") headers.authorization = authorizationHeader;
+      const payload =
+        method === "POST" ? JSON.stringify({ ...(body ?? {}), _csrf: auth.via === "session" ? auth.csrf : "" }) : undefined;
+      return app
+        .inject({ method, url, payload, headers })
+        .then((res) => ({ status: res.statusCode, body: uiParseJson(res.body) }));
+    },
+  });
+  for (const link of uiRouter.navLinks()) extraNav.push(link);
+
   return { app, store, config };
 }
 
@@ -2512,10 +2606,20 @@ export async function main(): Promise<void> {
     dbPath: process.env.ECF_ADMIN_DB ?? undefined,
     controlPlaneUrl: process.env.ECF_CP_URL ?? undefined,
     controlPlaneAdminToken: process.env.ECF_ADMIN_TOKEN ?? process.env.ECF_CP_ADMIN_TOKEN ?? undefined,
+    applicationAssertionSecret: process.env.ECF_APPLICATION_ASSERTION_SECRET ?? undefined,
+    applicationAssertionKeyId: process.env.ECF_APPLICATION_ASSERTION_KEY_ID ?? undefined,
     reportsDir: process.env.ECF_REPORTS_DIR ?? undefined,
     bootstrapPassword: process.env.ECF_ADMIN_BOOTSTRAP_PASSWORD ?? undefined,
   });
-  const { app, store } = createAdminServer(config);
+  let app: FastifyInstance;
+  let store: AdminStore;
+  try {
+    ({ app, store } = createAdminServer(config));
+  } catch (err) {
+    // S001 fail-closed: no listener is bound when bootstrap preconditions fail.
+    console.error(`ECF Admin failed to start: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
   const addr = await app.listen({ host: config.host, port: config.port });
   console.log(`ECF Admin listening on ${addr}`);
   console.log(`  control plane: ${config.controlPlaneUrl}`);

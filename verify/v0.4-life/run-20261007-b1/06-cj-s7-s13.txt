@@ -1,0 +1,70 @@
+{"role":"cp","composition":"createControlPlane->composeEnvironmentDomainServices","bridgeArmed":true}
+6 x86_64 GNU/Linux
+node: v24.21.0  docker: Docker version 29.1.3, build 29.1.3-0ubuntu4.1  buildx: github.com/docker/buildx 0.30.1 0.30.1-0ubuntu1
+commit under test: a47f199114b6d962e679b2f97b4b034704f21f3c (a47f1991 fix(v0.4): lifecycle convergence — save/delete dispatch, pe)
+harness: /root/life-run/harness
+== preflight ==
+holder image OK (digest-pinned busybox present)
+== registry:2 + busybox push (the dockerfile FROM base) ==
+pushed base: 127.0.0.1:5000/life/base@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e
+== docker config + buildx docker-container builder (compg2 topology) ==
+Name:          life-builder
+Driver:        docker-container
+Last Activity: 2026-10-07 04:34:00 +0000 UTC
+
+== DNS fixture (dedicated /32 on lo) ==
+{"role":"dns","fatal":"Error: bind EADDRINUSE 10.220.53.1:53"}
+== CP (real buildSystem; gate + principal channel; #230 dispatch callers composed in createControlPlane) ==
+CP=http://127.0.0.1:45697 (pid 90614, db /root/life/cp-AxJcAP/cp.sqlite)
+== fixed-pool node registration ==
+{"node":{"node_id":"life-env-node","name":"life env node","arch":"x86_64","isolation":"trusted_pool","cpu_total":4,"memo
+== agent (REAL main(); gated lane + DNS probe; ECF_STORAGE_DIR = the deployment-designated shared object-storage root, ECF_CHECKPOINT_STORAGE_DIR = the CHK002 checkpoint root) ==
+== agent log tail (post-boot) ==
+== driver (CJ s1..s13 + cross-env quiescence + DELETE) ==
+PASS s1 context upload admitted (content-addressed CP object) — context_ref=build-contexts/tenants/default/sha256/3b53c4 bytes=10240
+PASS s2 REAL dockerfile build PUBLISHED (dockerfile-backed revision) — phase=PUBLISHED digest=sha256:52f4c504680a6f41683d34a9903670291da9dea6566646bb040be144bcda759f
+PASS s3 revision READY (dockerfile source kind) — revision=runtime-runtime-build-505cab4f-dc7b-40df-8695-073081cea2a9 state=READY source=dockerfile
+PASS s4 environment create admitted — env_id=env-3e16d691262357f0c2fa3afd67505ae6a117e6c5
+PASS s5 CREATE terminal through the REAL agent (dockerfile prepare; environment READY gen 1) — outcome=succeeded env=READY
+PASS s5 owned view projects (owner + live allocation) — gen=1 owner=env-owner-a27389a0… viewError=none
+PASS s6 work-A execute COMPLETED through the REAL agent — outcome=succeeded phase=COMPLETED
+PASS s7 ORACLE #4: manual SAVE op terminalizes inline (dispatched to the real agent; COMPLETED) — phase=COMPLETED env=READY op=env-op-7ace6b70a1834d3…
+PASS s7 current checkpoint C1 committed (pointer + descriptor + op-scoped objects on the designated root) — checkpoint=chk-1568d91307… objects=2 [archive.pax,manifest.json]
+PASS s8 work-B execute COMPLETED after the save (same-env sequential convergence) — outcome=succeeded
+PASS s9 RELEASE terminalizes through the release-internal capture (C2 committed) — phase=COMPLETED env=RELEASED
+PASS s10 RELEASED view: no live owner; C2 current (work B inside) — state=RELEASED checkpoint_rev=2
+PASS s11 ORACLE #6: RESUME completes — the dockerfile-revision chain reaches READY (seed replaced by the pinned tree) — phase=COMPLETED env=READY op=env-op-999eba6ed974d86…
+PASS s11 resumed view: generation 2, NEW owner, checkpoint retained — gen=2 owner=env-owner-1d30eae3… (was env-owner-a27389a0…)
+PASS s12 restore-fidelity readback (work A + work B + nested + symlink through the restored tree) — stdout="FIDELITY A=WORK-A-CONTENT B=WORK-B-CONTENT N=NESTED L=WORK-A-CONTENT M=-rwxr----x\n\n"
+PASS s13 further work COMPLETED on the resumed environment — outcome=succeeded
+PASS env-2 READY (second environment, same node/runner) — env2=env-bc22fa4537fefb08a65bd55e480512a502eb0434
+PASS ORACLE #5 cross-env: env-1's manual save CONVERGED while env-2's execute was in flight on the same runner (save COMPLETED + long execute COMPLETED) — save phase=COMPLETED; long exec outcome=succeeded
+PASS ORACLE #7: DELETE terminalizes inline (COMPLETED, DELETED) — phase=COMPLETED env=DELETED
+PASS ORACLE #7: the deleted environment is absent from the tenant list (logical deletion prevents use; purge truth in the durable row) — list=["env-3e16d691262357f0c2fa3afd67505ae6a117e6c5"]
+LIFE_ORACLE_SUMMARY {"env_id":"env-3e16d691262357f0c2fa3afd67505ae6a117e6c5","env2_id":"env-bc22fa4537fefb08a65bd55e480512a502eb0434","revision_id":"runtime-runtime-build-505cab4f-dc7b-40df-8695-073081cea2a9","manifest_digest":"sha256:52f4c504680a6f41683d34a9903670291da9dea6566646bb040be144bcda759f","save_op":"env-op-7ace6b70a1834d38be117510a6dd9baf1096d2c9","release_op":"env-op-8c693e746c82c9f6d0aa85b9f1ca2316b3ff812d","resume_op":"env-op-999eba6ed974d865ae196761445072da2ea0d48d"}
+== agent log tail (POST-run) ==
+== postmortem sqlite facts (durable truth; CP stopped) ==
+env env-3e16d691262357f0c2fa3afd67505ae6a117e6c5 state=READY gen=2 v=18 owner=env-owner-1d30eae3a5fa34e30ccb949ee7283b86b0443be7 chk=chk-852e1628d0846f2b4d16b3a51e7e55b2 deleted_at=null purge=NONE
+env env-bc22fa4537fefb08a65bd55e480512a502eb0434 state=DELETED gen=1 v=5 owner=env-owner-75bcde78e68e882d75fb03b071c44c7229558ab6 chk=null deleted_at=2026-10-07T04:35:29Z purge=PENDING
+op env-op-f7e41d4a3e6c3bae387 env=env-3e16d691262357f0c2fa3afd67505ae6a117e6c5 kind=CREATE phase=COMPLETED error=null
+op env-op-56163e3dc958b55d5e0 env=env-3e16d691262357f0c2fa3afd67505ae6a117e6c5 kind=EXECUTE phase=COMPLETED error=null
+op env-op-7ace6b70a1834d38be1 env=env-3e16d691262357f0c2fa3afd67505ae6a117e6c5 kind=SAVE phase=COMPLETED error=null
+op env-op-3d1cab10c84b53e97f6 env=env-3e16d691262357f0c2fa3afd67505ae6a117e6c5 kind=EXECUTE phase=COMPLETED error=null
+op env-op-8c693e746c82c9f6d0a env=env-3e16d691262357f0c2fa3afd67505ae6a117e6c5 kind=RELEASE phase=COMPLETED error=null
+op env-op-999eba6ed974d865ae1 env=env-3e16d691262357f0c2fa3afd67505ae6a117e6c5 kind=RESUME phase=COMPLETED error=null
+op env-op-f95c495a843f20c0ff3 env=env-3e16d691262357f0c2fa3afd67505ae6a117e6c5 kind=EXECUTE phase=COMPLETED error=null
+op env-op-b90f35cdae454afce5a env=env-3e16d691262357f0c2fa3afd67505ae6a117e6c5 kind=EXECUTE phase=COMPLETED error=null
+op env-op-a44b2ccee8ea74f8782 env=env-bc22fa4537fefb08a65bd55e480512a502eb0434 kind=CREATE phase=COMPLETED error=null
+op env-op-1f4fc083a4193f744d4 env=env-bc22fa4537fefb08a65bd55e480512a502eb0434 kind=EXECUTE phase=COMPLETED error=null
+op env-op-2d16c1782848cd1c792 env=env-3e16d691262357f0c2fa3afd67505ae6a117e6c5 kind=SAVE phase=COMPLETED error=null
+op env-op-b24821a14a4d02f0e78 env=env-bc22fa4537fefb08a65bd55e480512a502eb0434 kind=DELETE phase=COMPLETED error=null
+chk chk-1568d913070aea9926ab72ecf5821d08 env=env-3e16d691262357f0c2fa3afd67505ae6a117e6c5 rev=1 op=env-op-7ace6b70a1834d38be117510a6dd9baf1096d2c9 owner=env-owner-a27389a0e53f33297e8eee7c19d538a24ccafabb
+chk chk-665530612002b06cc4e78c3b3327e42a env=env-3e16d691262357f0c2fa3afd67505ae6a117e6c5 rev=2 op=env-op-8c693e746c82c9f6d0aa85b9f1ca2316b3ff812d owner=env-owner-a27389a0e53f33297e8eee7c19d538a24ccafabb
+chk chk-852e1628d0846f2b4d16b3a51e7e55b2 env=env-3e16d691262357f0c2fa3afd67505ae6a117e6c5 rev=3 op=env-op-2d16c1782848cd1c792d8c16f13cc4ac1af26603 owner=env-owner-1d30eae3a5fa34e30ccb949ee7283b86b0443be7
+alloc alloc_5b2c4c501d8fc290acdf77f61c06b061 env=env-3e16d691262357f0c2fa3afd67505ae6a117e6c5 gen=1 state=released rel_key=rel-4eeddcb6761761ddf842d8ef6ed376f1c39b84e9
+alloc alloc_3924b01112e80f63e9a9169791f2e7ac env=env-3e16d691262357f0c2fa3afd67505ae6a117e6c5 gen=2 state=live rel_key=null
+alloc alloc_76ff93f2602aa1ef7452636e05b9b2c1 env=env-bc22fa4537fefb08a65bd55e480512a502eb0434 gen=1 state=released rel_key=del-52e0f832bc74dab6805c7e53f34643ba4d0f1c3f
+owner env-owner-a27389a0e53f33297e8eee7c19d538a24ccafabb env=env-3e16d691262357f0c2fa3afd67505ae6a117e6c5 gen=1 ended=2026-10-07T04:34:48Z
+owner env-owner-1d30eae3a5fa34e30ccb949ee7283b86b0443be7 env=env-3e16d691262357f0c2fa3afd67505ae6a117e6c5 gen=2 ended=null
+owner env-owner-75bcde78e68e882d75fb03b071c44c7229558ab6 env=env-bc22fa4537fefb08a65bd55e480512a502eb0434 gen=1 ended=2026-10-07T04:35:29Z
+ORACLE LIFE CJ-CHAIN PASS

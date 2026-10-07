@@ -1,0 +1,4 @@
+aaaa2efb84a071564eef8e204ec281054f6d28da87f3b3b063bb10f888a7c4ca  verify/v0.4-chk003/run-20261003-ctl0745-wsl/01-pnpm-install.txt
+34cf31d685dcf7b36ff1cbd237070bc813f0351a90b203120c700202850baf7c  verify/v0.4-chk003/run-20261003-ctl0745-wsl/02-linux-chk003-real.txt
+0bd5a7b3d1d4067333313032d2ba7a841a25efc60cf833d93edfd346d325cb6b  verify/v0.4-chk003/run-20261003-ctl0745-wsl/03-tmpdir-after.txt
+0acd20c1518abbae2a6d05d0cc76f92f3d0e45bd8675cfb97c06f4810761482a  verify/v0.4-chk003/run-20261003-ctl0745-wsl/host.txt

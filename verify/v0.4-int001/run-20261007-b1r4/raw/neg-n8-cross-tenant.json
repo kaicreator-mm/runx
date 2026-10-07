@@ -1,0 +1,57 @@
+{
+  "env-detail": {
+    "session": 404,
+    "bearer": 404,
+    "code": "not_visible"
+  },
+  "env-operations": {
+    "session": 404,
+    "bearer": 404,
+    "code": "not_visible"
+  },
+  "env-checkpoint": {
+    "session": 404,
+    "bearer": 404,
+    "code": "not_visible"
+  },
+  "env-checkpoint-artifact": {
+    "session": 404,
+    "bearer": 404,
+    "code": "not_visible"
+  },
+  "env-executions": {
+    "session": 404,
+    "bearer": 404,
+    "code": "not_visible"
+  },
+  "env-execution-detail": {
+    "session": 404,
+    "bearer": 404,
+    "code": "not_visible"
+  },
+  "env-execution-logs": {
+    "session": 404,
+    "bearer": 404,
+    "code": "not_visible"
+  },
+  "revision-foreign-tenant": {
+    "session": 404,
+    "bearer": 404,
+    "code": "not_visible"
+  },
+  "revision-evidence": {
+    "session": 404,
+    "bearer": 404,
+    "code": "not_visible"
+  },
+  "env-delete": {
+    "session": 404,
+    "bearer": 404,
+    "code": "not_visible"
+  },
+  "env-save": {
+    "session": 404,
+    "bearer": 404,
+    "code": "not_visible"
+  }
+}

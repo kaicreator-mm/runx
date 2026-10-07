@@ -1,0 +1,11 @@
+$ pnpm exec vitest run --project @ecf/contracts
+
+ RUN  v5.0.1 C:/Dev/Worktrees/runx-validator2-clean
+
+
+ Test Files  6 passed (6)
+      Tests  194 passed (194)
+   Start at  00:59:26
+   Duration  1.16s (import 54%, transform 31%, tests 13%, worker 2%)
+
+exit=0

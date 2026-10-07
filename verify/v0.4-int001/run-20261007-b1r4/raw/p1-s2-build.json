@@ -1,0 +1,31 @@
+{
+  "status": 200,
+  "admittedPhase": "PUBLISHED",
+  "terminalOperation": {
+    "build_id": "runtime-build-aa03723a-25c7-4269-8424-a587e6b6c351",
+    "source_id": "int001-cj-src-1791351585954",
+    "request_id": "int001-cj-req-1791351585954",
+    "input_fingerprint": "ae7a058562036f90ef84f4df47ab2066a093408afe7c5e29aff99b6a7d976fde",
+    "target": null,
+    "args": {},
+    "platform": "linux/amd64",
+    "backend_id": "buildx-docker-container",
+    "backend_version": "0.30.1",
+    "frontend": "dockerfile.v1",
+    "operation_token": "runtime-token-37b19817-e218-43b5-90fd-7bda02ecad38",
+    "phase": "PUBLISHED",
+    "private_log_refs": [
+      "/root/int001-run/cj/cp-Ls6mGx/build-logs/int001-cj-req-1791351585954.log"
+    ],
+    "private_evidence_ref": "/root/int001-run/cj/cp-Ls6mGx/build-logs/int001-cj-req-1791351585954.log",
+    "result": {
+      "manifest_digest": "sha256:4e05f22a0aed1c785722ef3f7c9c35ed7ce9947cf38d2c320a51478d34f89c24",
+      "manifest_media_type": "application/vnd.oci.image.index.v1+json",
+      "publication": {
+        "complete": true,
+        "platform_verified": true
+      }
+    },
+    "error": null
+  }
+}

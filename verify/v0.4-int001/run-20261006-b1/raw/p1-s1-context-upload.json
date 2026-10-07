@@ -1,0 +1,7 @@
+{
+  "status": 200,
+  "context_ref": "build-contexts/tenants/default/sha256/a5a6a8cae4b3d4756fb1ddf553381a6735adfff0fe4a51a4d9b41e5965f33855/context.bin",
+  "context_hash": "a5a6a8cae4b3d4756fb1ddf553381a6735adfff0fe4a51a4d9b41e5965f33855",
+  "uploaded_by": "user:2",
+  "dockerfile_path": "Dockerfile"
+}

@@ -1,0 +1,28 @@
+# N002 production F1 — Test Matrix (exact base f00e259)
+# Every row maps to at least one committed test; raw logs in the evidence bundle.
+deterministic:
+  - id: F1-U1
+    what: compileJobGate determinism + policy_revision identity on production topology inputs
+    where: packages/network/test/job-gate.test.ts (extend)
+  - id: F1-U2
+    what: gate install/verify/admit wrapper — fail-closed refusal paths (no binding, not ready, revision/enforcer mismatch, live-readback mismatch, stale heartbeat, unsupported hard cost) BEFORE any process spawn
+    where: packages/network/test/*.test.ts (new)
+  - id: F1-U3
+    what: runner integration — executeOne refuses admission-failed assignments (job Failed, no process), admits and runs inside the netns on PASS, tears the gate down on completion/failure/abort
+    where: packages/node-agent/test/*.test.ts (new/extend)
+  - id: F1-U4
+    what: CP binding persistence — acquire/release transition the persisted enforcement binding through the D003 store; restart of CP recovers bindings; assignment delivery carries gate intent deterministically
+    where: packages/control-plane/test/*.test.ts (extend)
+  - id: F1-U5
+    what: budget action + rate cap semantics on the production wrapper mirror F3 (per-endpoint cardinality, idempotency, small-burst rate caps)
+    where: packages/network/test/*.test.ts (extend)
+  - id: F1-U6
+    what: reserved-env invariants stay intact at the provisioning seam (#97 regressions)
+    where: existing suites must stay green
+integration:
+  - id: F1-I1
+    what: real local kernel — a real job process confined to its netns; metadata/DNS/direct-IP negatives; tamper re-hook detected at admission; verified fail-close on enforcer stop
+    where: verify/v0.3-n002/evidence/f1-*/raw (disposable but real-kernel, honestly labeled TEST-NET-class)
+real_environment:
+  - id: F1-E3
+    what: repeated real R001-class E3 on real Aliyun (real metadata/VPC/SG; real worker image from I001 chain) — OWN dispatch after this build merges; NOT part of this pack's pass criteria, recorded here as the mandatory successor gate

@@ -1,0 +1,24 @@
+# F1-I1 real-kernel smoke (TEST-NET class) — BINDING run
+# started: 2026-10-01T16:28:04+08:00
+# head: 902911d566e77e332f74ddd24afeb906f6e8b0f6
+# kernel: 6.18.40.1-microsoft-standard-WSL2
+
+PASS compile deterministic
+PASS host proxy listener up :: 0.0.0.0:13128 (covers 10.221.7.1:13128)
+PASS install+verify+admit (real kernel, EXACT readback + probes) :: aff739580efc5592
+PASS job process confined: netns has ONLY lo + job veth :: lo,ecfj7
+PASS metadata endpoint DROPPED ( Aliyun+generic 169.254.169.254 ) :: fetch=ERR TimeoutError metadataDropPackets=3
+PASS direct external IP DROPPED (default-deny; no proxy bypass) :: ERR TimeoutError
+PASS scoped proxy ALLOWED (the only external path) + byte meter counts it :: fetch=OK ok externalBytes=1075
+PASS approved resolver answers from inside the netns
+PASS tamper re-hook DETECTED by the unmodified F3 verifier (admission-boundary code path) :: output chain is attached at hook forward, not its own "output" hook
+PASS restored ruleset verifies clean again
+# enforcer heartbeats stopped; waiting out the 500ms budget…
+PASS stale/missing heartbeat → watchdog VERIFIED cut (veth absence) :: triggered=true method=deleted attempts=1
+PASS veth VERIFIED ABSENT after watchdog cut (packet darkness)
+PASS confined job lost its ONLY path after the cut :: ERR TypeError
+PASS teardown verified (netns destroyed) :: {"method":"deleted","verified":true,"reason":"smoke end"}
+PASS netns absence verified
+
+SUMMARY pass=15 fail=0 (TEST-NET class: disposable WSL2 kernel, root, nftables — NOT real Aliyun; E3 owns that)
+exit=0 2026-10-01T16:28:17+08:00

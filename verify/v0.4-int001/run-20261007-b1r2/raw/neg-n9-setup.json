@@ -1,0 +1,14 @@
+{
+  "create": 200,
+  "outcome": {
+    "operation_id": "env-op-079f00308026e42fc544ab1e13f57a1902a5d527",
+    "state": "succeeded",
+    "terminal": true,
+    "error": null
+  },
+  "environment_state": "READY",
+  "view": {
+    "status": 503,
+    "code": "unavailable"
+  }
+}

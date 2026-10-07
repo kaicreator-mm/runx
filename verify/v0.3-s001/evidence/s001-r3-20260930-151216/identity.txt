@@ -1,0 +1,6 @@
+node v26.8.1
+pnpm 10.15.1
+os Microsoft Windows [版本 10.0.26200.9457] (win32 10.0.26200 x64)
+code_sha_under_test 3a17abf487c9831daaa31f0144b9f93c6f47e791
+branch task/v0.3-S001-admin-bootstrap
+integration_base 43c73eeb9d6c4985367a418b3e1820b5175d55ff (D003 merge, accepted PR #81)

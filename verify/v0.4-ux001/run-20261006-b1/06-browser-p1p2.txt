@@ -1,0 +1,17 @@
+$ UX001_BROWSER_RUN=1 PLAYWRIGHT_BROWSERS_PATH=$LOCALAPPDATA/ms-playwright UX001_SHOT_DIR=verify/v0.4-ux001/run-20261006-b1/screenshots pnpm exec vitest run --project @ecf/admin test/ui-browser-p1p2.test.ts
+playwright: 1.63.0 (devDependency, packages/admin; adjudication 6006863158 Q3-A)
+browser: chromium headless (user-level cache: C:\Users\15549\AppData\Local/ms-playwright — never the workspace/repo)
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/ux001-builder[39m
+
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/ui-browser-p1p2.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 2166[2mms[22m[39m
+   [32m✓[39m UX001 browser P1/P2 (headless chromium, Q3-A) [2m(2)[22m
+     [33m[2m✓[22m[39m UX001-P1: create form → build in progress → PUBLISHED → environment create → CREATING acceptance → terminal READY[33m 695[2mms[22m[39m
+     [33m[2m✓[22m[39m UX001-P2: Save → Save-then-Release → Resume → Delete with acceptance and terminal renders[33m 914[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m2 passed[39m[22m[90m (2)[39m
+[2m   Start at [22m 11:25:40
+[2m   Duration [22m 3.63s[2m (tests 62%, import 25%, transform 13%)[22m
+

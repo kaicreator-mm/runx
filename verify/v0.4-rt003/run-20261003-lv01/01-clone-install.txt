@@ -1,0 +1,51 @@
+=== RT003-P5 run-20261003-lv01 — clone + install (2026-10-02T20:30:24Z) ===
+Linux Nilar 6.18.40.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Fri Jul 31 22:12:15 UTC 2026 x86_64 GNU/Linux
+node=v24.21.0 pnpm=10.15.1 git=git version 2.53.0
+--- source ref in the Windows checkout (origin tracking ref) ---
+8c9e9a5363a957fdae830ed8deea69b4e99375fb
+--- clone into WSL ext4 ---
+HEAD=8c9e9a5363a957fdae830ed8deea69b4e99375fb
+HEAD tree=5275d9909e6949beae85b277e074ee3960c2cdd4
+--- tested code commit C ---
+C=9e46c0435b776d59775cb6816991e6047339ccf8
+C tree=f650d0ff12b0bd42d5ca3398209d7231fb79b010
+--- diff C..HEAD (evidence binding; expect only verify/v0.4-rt003/run-20261003-lb01/**) ---
+verify/v0.4-rt003/run-20261003-lb01/01-pnpm-install.txt
+verify/v0.4-rt003/run-20261003-lb01/02-pkg-typecheck.txt
+verify/v0.4-rt003/run-20261003-lb01/03-pkg-vitest.txt
+verify/v0.4-rt003/run-20261003-lb01/04-workspace-typecheck.txt
+verify/v0.4-rt003/run-20261003-lb01/05-pnpm-test.txt
+verify/v0.4-rt003/run-20261003-lb01/SHA256SUMS
+verify/v0.4-rt003/run-20261003-lb01/host.txt
+--- copy script/harness bundle into the run dir ---
+total 48
+drwxr-xr-x 2 root root  4096 Oct  3 04:30 .
+drwxr-xr-x 6 root root  4096 Oct  3 04:30 ..
+-rwxr-xr-x 1 root root  1943 Oct  3 04:30 01-clone-install.sh
+-rwxr-xr-x 1 root root  1808 Oct  3 04:30 02-infra.sh
+-rwxr-xr-x 1 root root  1189 Oct  3 04:30 04-teardown.sh
+-rwxr-xr-x 1 root root  2735 Oct  3 04:30 05-evidence.sh
+-rwxr-xr-x 1 root root 22518 Oct  3 04:30 p5-harness.ts
+--- pnpm install --frozen-lockfile ---
+Scope: all 12 workspace projects
+Lockfile is up to date, resolution step is skipped
+Progress: resolved 1, reused 0, downloaded 0, added 0
+Packages: +243
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+Progress: resolved 243, reused 243, downloaded 0, added 243, done
+
+devDependencies:
++ @types/node 26.6.2
++ typescript 5.9.3
++ vitest 5.0.1
+
+╭ Warning ─────────────────────────────────────────────────────────────────────╮
+│                                                                              │
+│   Ignored build scripts: @alicloud/openapi-core.                             │
+│   Run "pnpm approve-builds" to pick which dependencies should be allowed     │
+│   to run scripts.                                                            │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+Done in 2s using pnpm v10.15.1
+exit=0

@@ -1,0 +1,31 @@
+$ pnpm test
+
+> ecf@0.1.0 test C:\Dev\Worktrees\runx-api001-b3
+> vitest run
+
+
+ RUN  v5.0.1 C:/Dev/Worktrees/runx-api001-b3
+
+
+ Test Files  86 passed (86)
+      Tests  1193 passed (1193)
+   Start at  01:58:34
+   Duration  36.15s (tests 63%, import 19%, transform 18%)
+
+  Transform  |@ecf/contracts| transforming modules took 3.30s · 53% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+  Transform  |@ecf/provider-aliyun| transforming modules took 2.56s · 25% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+  Transform  |@ecf/provider-tencent| transforming modules took 2.05s · 43% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+  Transform  |@ecf/storage| transforming modules took 2.64s · 43% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+exit=0

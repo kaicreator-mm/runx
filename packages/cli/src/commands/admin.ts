@@ -57,12 +57,28 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
     return 2;
   }
 
+  // S001 fail-closed bootstrap: check BEFORE any listener (including the
+  // --dev embedded control plane) binds. Fresh admin DB requires an explicit
+  // non-empty ECF_ADMIN_BOOTSTRAP_PASSWORD; the value itself is never echoed.
+  const adminDbPath = values.db ?? ctx.env.ECF_ADMIN_DB ?? ".ecf/admin.sqlite";
+  const bootstrapPassword = ctx.env.ECF_ADMIN_BOOTSTRAP_PASSWORD ?? undefined;
+  {
+    const probe = new AdminStore(adminDbPath);
+    const fresh = !probe.hasUsers();
+    probe.close();
+    if (fresh && (bootstrapPassword ?? "").trim() === "") {
+      ctx.stderr("[ecf] admin DB has no users and ECF_ADMIN_BOOTSTRAP_PASSWORD is not set;");
+      ctx.stderr("[ecf] refusing to start with no bootstrap credential (fail-closed).");
+      ctx.stderr("[ecf] set ECF_ADMIN_BOOTSTRAP_PASSWORD=<non-empty secret> and retry — the value is never printed or stored in plaintext.");
+      return 2;
+    }
+  }
+
   let system: System | null = null;
   const runtime: AdminRuntime = {};
   let controlPlaneUrl = ctx.env.ECF_CP_URL ?? defaultControlPlaneUrl(config);
   let cpAdminToken = ctx.env.ECF_ADMIN_TOKEN ?? config.adminToken ?? "";
   // Admin-managed SSH keys (lazy closures → providers read them at acquire).
-  const adminDbPath = values.db ?? ctx.env.ECF_ADMIN_DB ?? ".ecf/admin.sqlite";
   const keyState = createSshKeyState();
   const keyRegistry = new SshKeyRegistry(new AdminStore(adminDbPath), parseEnvKeys(ctx.env));
   keyState.bind(keyRegistry);
@@ -140,8 +156,14 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
       dbPath: adminDbPath,
       controlPlaneUrl,
       controlPlaneAdminToken: cpAdminToken,
+      // WIR001 (API002 Q3-A deferral accepted at API002 bind): the assertion
+      // channel secret reaches the admin process through env; absent ⇒ the
+      // application routes fail closed with the typed 503 (legacy routes
+      // unchanged). Never logged, never echoed.
+      applicationAssertionSecret: ctx.env.ECF_APPLICATION_ASSERTION_SECRET ?? undefined,
+      applicationAssertionKeyId: ctx.env.ECF_APPLICATION_ASSERTION_KEY_ID ?? undefined,
       reportsDir: ctx.env.ECF_REPORTS_DIR ?? "verify-reports",
-      bootstrapPassword: ctx.env.ECF_ADMIN_BOOTSTRAP_PASSWORD ?? undefined,
+      bootstrapPassword,
     },
     runtime,
   );
@@ -152,7 +174,7 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
   ctx.stdout(`ECF Admin listening on ${addr}`);
   ctx.stdout(`  control plane: ${controlPlaneUrl}${values.dev ? " (embedded)" : ""}`);
   ctx.stdout(`  db: ${values.db ?? ctx.env.ECF_ADMIN_DB ?? ".ecf/admin.sqlite"}`);
-  ctx.stdout(`  first boot: admin/admin (override with ECF_ADMIN_BOOTSTRAP_PASSWORD; change it in /account)`);
+  ctx.stdout("  auth: first boot requires ECF_ADMIN_BOOTSTRAP_PASSWORD (value never printed; change it in /account)");
   if (values.dev) ctx.stdout("  next: open the UI → Nodes → 启动本机 Agent → Jobs → 提交 Job");
   await new Promise<void>((resolve) => {
     const shutdown = () => {

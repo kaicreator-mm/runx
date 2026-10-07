@@ -1,0 +1,40 @@
+# VAL002 re-validation commands — executed from the VAL002 worktree (candidate bd4237f) / ssh as recorded.
+# Format: ord	UTC-time	tool	command-summary	evidence-file
+1	2026-10-01T13:11Z	git	git status / rev-parse HEAD (detached bd4237f, tree f0edcdb5, clean)	(packet header)
+2	2026-10-01T13:11Z	pnpm	pnpm install --frozen-lockfile	raw/01-pnpm-install-frozen.log
+3	2026-10-01T13:12Z	pnpm	pnpm typecheck	raw/02-pnpm-typecheck.log
+4	2026-10-01T13:13Z	pnpm	pnpm test (full suite) → 81 files / 1018 tests PASS	raw/03-pnpm-test-full.log
+5	2026-10-01T13:14Z	vitest	npx vitest run --project @ecf/node-agent (focused; 12 files / 127 tests)	raw/04-vitest-node-agent-focused.log
+6	2026-10-01T13:15Z	vitest	npx vitest run --project @ecf/node-agent test/host-provision.test.ts --reporter=verbose (19/19 incl. 3 VAL001-1 regression guards)	raw/04b-host-provision-verbose.log
+7	2026-10-01T13:16Z	sh	sh build-bundle.sh (sources from git blobs, canonical LF; zod 4.6.5 from frozen store; 871 files)	raw/bundle-manifest.sha256
+8	2026-10-01T13:16Z	node	node val002-preflight.mjs (LOCAL, exact bundle layout via @ecf junctions)	raw/05-preflight-local.log
+9	2026-10-01T13:17Z	node	node val002-aliyun-driver.cjs image-info (I001 provenance live: Available, CreationTime 2026-09-30T14:14:37Z)	raw/06-image-info.json
+10	2026-10-01T13:17Z	node	node val002-aliyun-driver.cjs oss-check (signed ranged GET bytes=0-0 → 206, 413611008 B == I001 record; body discarded)	raw/07-oss-check.json
+11	2026-10-01T13:17Z	node	node val002-aliyun-driver.cjs sg-create val002-20261001T131114Z-r1 → sg-t4n3h509ks43wocibj7p	raw/08-sg-create-r1.json
+12	2026-10-01T13:17Z	node	node val002-aliyun-driver.cjs run … userdata=val002-userdata-r1.sh → i-t4nbj267213ijt3myr98	raw/09-runinstances-r1.json
+13	2026-10-01T13:17Z	node	node val002-aliyun-driver.cjs sg-create val002-20261001T131114Z-r2 → sg-t4ng2rhyfu0qo8cjzxcy	raw/08-sg-create-r2.json
+14	2026-10-01T13:17Z	node	node val002-aliyun-driver.cjs run … userdata=val002-userdata-r2.sh → i-t4nhnu094hopitwihyfs	raw/09-runinstances-r2.json
+15	2026-10-01T13:18Z	node	node val002-aliyun-driver.cjs wait-running i-t4nbj267213ijt3myr98 / i-t4nhnu094hopitwihyfs	raw/10-wait-running-r1.json raw/10-wait-running-r2.json
+16	2026-10-01T13:18Z	node	node val002-aliyun-driver.cjs attr (primary provider CreationTime records)	raw/11-instance-attr-r1.json raw/11-instance-attr-r2.json
+17	2026-10-01T13:18Z	node	node val002-aliyun-driver.cjs sg-rules (ingress tcp/22 from egress /32 only; egress 80/443/53)	raw/12-sg-rules-r1.json raw/12-sg-rules-r2.json
+18	2026-10-01T13:18Z	node	node val002-aliyun-driver.cjs wait-ssh 43.106.25.52 / 43.106.10.219	raw/13-wait-ssh-r1.json raw/13-wait-ssh-r2.json
+19	2026-10-01T13:19Z	ssh	r1 guest env capture (Alpine 3.21.0, kernel 6.12.3-0-virt, node v24.21.0, bare: fwd=0, no ecf_nat)	raw/14-guest-env-r1.log
+20	2026-10-01T13:19Z	ssh	r1 apk add --no-cache nftables iproute2 bind-tools → nftables 1.1.1, iproute2 6.11.0, DiG 9.18.50	raw/15-apk-toolchain-r1.log
+21	2026-10-01T13:19Z	scp+ssh	r1 bundle v1 deliver + @ecf symlinks + manifest verify (871 ALL OK, 0 non-OK) + preflight PASS	raw/16-bundle-setup-r1.log raw/17-preflight-instance-r1.log
+22	2026-10-01T13:20Z	ssh	HARNESS v1 full P+C+N on r1 → 26 PASS / 3 FAIL (P2/P3/P4)	raw/30-smoke-r1-full-harness-v1-3fail-attributed.log
+23	2026-10-01T13:21Z	ssh	r1 live nft -j state capture → rule LIVE in product-intended form, comment at RULE level; sysctl=1 → v1 FAILs attributed to harness modeling	raw/31-nft-state-after-v1-p2-r1.log
+24	2026-10-01T13:23Z	sh	harness v2 restructure (validator tooling only; production untouched; sections C+N byte-identical) + bundle rebuild	(00-bundle-tarball-sha256.txt; tarball sha 98709508…)
+25	2026-10-01T13:26Z	ssh	r1 de-provision to bare-boot state (nft delete table ip ecf_nat; sysctl -w ip_forward=0; rm persist file) — commands disclosed	raw/31-r1-deprovision-to-bare.log
+26	2026-10-01T13:26Z	scp+ssh	r1 v2 bundle deliver + @ecf symlinks + manifest verify (871 ALL OK, 0 non-OK)	raw/32-bundle-setup-v2-r1.log
+27	2026-10-01T13:27Z	ssh	VAL002_RUN_ID=…-r1 VAL002_SEQ=11 node val002-smoke.mjs (FULL v2 P+C+N, PRODUCT provisioner) → 29 PASS / 0 FAIL	raw/33-smoke-r1-full-v2.log
+28	2026-10-01T13:27Z	ssh	r2 guest env capture + apk toolchain (nftables 1.1.1; bare: fwd=0, no ecf_nat)	raw/14-guest-env-r2.log
+29	2026-10-01T13:28Z	scp+ssh	r2 v2 bundle deliver + @ecf symlinks + manifest verify (871 ALL OK, 0 non-OK) + preflight PASS	raw/32-bundle-setup-v2-r2.log
+30	2026-10-01T13:28Z	ssh	VAL002_RUN_ID=…-r2 VAL002_SEQ=12 node val002-smoke.mjs (FULL v2 P+C+N, PRODUCT provisioner, virgin bare boot) → 29 PASS / 0 FAIL	raw/33-smoke-r2-full-v2.log
+31	2026-10-01T13:29Z	node	node val002-aliyun-driver.cjs terminate i-t4nbj267213ijt3myr98 → RELEASED	raw/40-terminate-r1.json
+32	2026-10-01T13:29Z	node	node val002-aliyun-driver.cjs terminate i-t4nhnu094hopitwihyfs → RELEASED	raw/41-terminate-r2.json
+33	2026-10-01T13:29Z	node	node val002-aliyun-driver.cjs sg-delete sg-t4n3h509ks43wocibj7p → DELETED	raw/42-sg-delete-r1.json
+34	2026-10-01T13:29Z	node	node val002-aliyun-driver.cjs sg-delete sg-t4ng2rhyfu0qo8cjzxcy → DELETED	raw/43-sg-delete-r2.json
+35	2026-10-01T13:29Z	node	node val002-aliyun-driver.cjs final-state (0 val002 instances, 0 val002 SGs, I001 image Available)	raw/46-final-cloud-state.json
+36	2026-10-01T13:29Z	node	node val002-aliyun-driver.cjs image-info (retained image re-check: Available, 2026-09-30T14:14:37Z)	raw/47-retained-image-after.json
+37	2026-10-01T13:30Z	sh	sh bind-accepted-evidence.sh → blob-identity binding of ACCEPTED task evidence at bd4237f	bound-evidence.tsv
+38	2026-10-01T13:30Z	git	git ls-tree HEAD over gate-code paths (host-provision.ts now d3b5a855…, ex-defect carrier c2670fdb… superseded)	gate-code-blobs.tsv

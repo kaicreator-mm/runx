@@ -1,0 +1,19 @@
+command: pnpm test
+
+> ecf@0.1.0 test C:\Dev\Worktrees\runx-worker
+> vitest run
+
+
+ RUN  v5.0.1 C:/Dev/Worktrees/runx-worker
+
+
+ Test Files  82 passed (82)
+      Tests  1074 passed (1074)
+   Start at  18:59:31
+   Duration  42.67s (tests 52%, import 37%, transform 11%)
+
+  Transform  |@ecf/storage| transforming modules took 2.29s · 37% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+exit: 0

@@ -1,0 +1,1 @@
+[registry probe failed (unreachable pre-invocation): fetch failed] [no backend invocation: the pre-invocation registry probe failed, so BuildKit was never invoked and no buildx process started — publication is impossible for this operation]

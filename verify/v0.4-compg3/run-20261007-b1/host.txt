@@ -1,0 +1,72 @@
+== Composition-Completion-3 (#228) evidence run-20261007-b1 — host identity ==
+run-id: run-20261007-b1 (dispatch v0.4-COMP3-B1, issue #228, contract #228 + dispatch comment 6025304329)
+candidate C: c64ae3d0ba6b5ce1f920bf103134fade58c09b4c (commit 'feat(v0.4): compose ownerProjection — owned-environment views + post-READY admissions (#228, v0.4-COMP3-B1)')
+C tree: 1e4ab84df0932d9c970f7243e2d7649bd1aaaad8
+base: 11c58e0c2f97d11bcdcc9aad13eb2294e9218a56 (version/v0.4.0 integration head at dispatch = branch start)
+branch: task/v0.4-owner-projection (worktree C:\xDev\kAiCreator\runx\compg3)
+
+Gates host: Windows 10.0.26200 x64, MINGW64/Git Bash (MSYS 3.6.10), node v24.21.0, pnpm 10.15.1
+Oracle host: WSL2 Ubuntu (kernel 6.18.40.1-microsoft-standard-WSL2) as root, docker 29.1.3, node v24.21.0;
+  WSL clone at /root/compg3-run/runx (git bundle transfer from the worktree, checked out at C; harness
+  run-06.sh + cc3-tuple/ committed alongside this evidence).
+
+Five Windows gates on the exact candidate C — ALL PASS (exit 0):
+  01 pnpm install --frozen-lockfile .................. exit 0
+  02 pnpm --filter @ecf/control-plane typecheck ...... exit 0
+  03 pnpm exec vitest run --project @ecf/control-plane exit 0 (481 passed | 32 skipped, 34 files passed 1 skipped)
+  04 pnpm typecheck .................................. exit 0 (12 packages)
+  05 pnpm test ...................................... exit 0 (1780 passed | 85 skipped, 125 files passed 6 skipped)
+Network snapshot file (packages/network/test/__snapshots__/gateway-config.test.ts.snap) rewritten by gate 05
+was restored post-run; never committed.
+
+06-owner-view-oracle.txt — the decisive oracle AC-CP3-3: PASS (9 PASS checks, driver exit 0, run script
+  exit 0; "ORACLE COMP3 OWNER-VIEW PASS"). The REAL assembled stack (the compg2 cc2-tuple topology reused:
+  throwaway registry:2 + digest-pinned busybox revision verified through the composed production verifier +
+  DNS fixture + CP real buildSystem with gate + principal channel + the REAL node main() polling agent).
+  Through the PRODUCTION invoke route (signed assertion — the real API002 channel): a READY owned
+  environment's VIEW projects its real generation/state_version (gen=1 v=1 at observation) plus the full
+  durable owner facts (owner_id/env binding, incarnation, node, materialization+actual digest, workspace
+  instance, capability, enforcer, ended_at=null) and the live allocation; ONE execute admission whose CAS
+  fence is taken EXACTLY from the view (single attempt — no version probing, which the compg2 oracle needed
+  at the base) is ADMITTED and completes through the real agent (exit code 0), and the post-mutation view
+  still projects truthfully (v advanced 1->3, owner stable). The view facts match the postmortem sqlite rows
+  exactly. CP composition marker "ownerProjectionComposed":true (raw/cp-env.err).
+
+§3c negatives (AC-CP3-1/2; packages/control-plane/test/composition-owner-projection.test.ts, in gate 03/05):
+  - absent key: a directly constructed gateway WITHOUT ownerProjection keeps the exact typed `unavailable`
+    "environment owner projection is not configured" surface (the port seam stays optional; the existing
+    API002 gateway test at application-gateway.test.ts:859 covers the same surface unchanged).
+  - present: owned views project truthfully (unit: view owner deep-equals the durable store row; stack: the
+    oracle above).
+  - forged/stale inputs: the composed derivation returns undefined for a foreign env binding and an unknown
+    owner id (never a fabricated owner); the gateway's own typed fence translates refused / ended-row /
+    foreign-binding projections into the exact `unavailable` "environment owner projection is not available"
+    outcome.
+  - no caller-input derivation: the projection's only inputs SELECT the durable ENV002 owner row
+    (store.getEnvironmentOwner — additive read-only primitive); every projected fact comes from that row.
+
+Change class (AC-CP3-4): composition/registration class only —
+  - packages/control-plane/src/composition.ts: composes `ownerProjection` (derives ONLY from the durable
+    ENV002 owner store row; env+owner binding and never-ended re-checked against the row; undefined =>
+    the gateway's typed fence) and hands it to createApplicationGateway; exposed on ComposedEnvironmentDomain
+    for direct observability (the G3 resumeWorker precedent).
+  - packages/control-plane/src/store/sqlite.ts: additive method-only read primitive getEnvironmentOwner
+    (zero DDL, zero decision logic — the exact row admitEnvironmentExecution already guards against; the
+    public read primitive the application-gateway.ts:511-517 port contract names as the composition's
+    authority source).
+  - packages/control-plane/test/composition-owner-projection.test.ts: the §3c tests.
+  Zero owner-semantics edits: the gateway (:718-725 fail-closed logic), ENV002 admission/CAS fences, the
+  registry, and every owner service are byte-identical to the base.
+
+Non-claims:
+  - No claim that the CJ journey s6-s13 legs now pass end to end — INT001 R3 owns that rerun; this dispatch
+    proves only the projection composition + the view/CAS-execute leg (AC-CP3-3).
+  - The oracle's DNS fixture bind hit EADDRINUSE (the prior int001 fixture of the same record
+    probe.ecf.internal -> 198.51.100.10 was still listening on 10.220.53.1:53); the gate lane used that
+    existing fixture — identical semantics, no new DNS authority claimed.
+  - registerPrebuilt seeding (not a real build) is used ONLY for the oracle's revision fixture, mirroring
+    the compg2 oracle topology; no RT002 build-lane claim.
+  - No cloud/provider/OSS/production-registry claim; single-host WSL2 topology.
+  - The unit-level ended/stale durable-row refusal is covered through the direct-construction fence stubs
+    (an ended-row shape and a foreign-binding row); driving a full durable RELEASE/RESUME owner-end cycle in
+    the unit file is out of this seam's scope (owner-flow machinery, exercised by the RES001/RES002 owners).

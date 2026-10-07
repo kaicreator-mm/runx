@@ -1,0 +1,51 @@
+task: D001
+exact_base: 2fad5a229b4a00a2b15721845659ad8ca9fc21b1
+cases:
+  - id: D001-T01
+    name: same-process open-close regression
+    proves: ECF SG rule revoked; ECF-owned temp EIP released; foreign SG rules untouched
+  - id: D001-T02
+    name: restart after successful association
+    proves: lifecycle instance B using same durable store releases exact EIP created by A
+  - id: D001-T03
+    name: crash after allocation before local allocation-id persistence
+    proves: deterministic provider identity rediscovers owned EIP and prevents leak/duplicate allocation
+  - id: D001-T04
+    name: ambiguous allocation response
+    proves: same provider ClientToken/identity is reused and no second EIP is allocated
+  - id: D001-T05
+    name: crash after association before final acknowledgement
+    proves: restart observes expected association and cleanup is idempotent
+  - id: D001-T06
+    name: foreign pre-existing public/EIP resource
+    proves: no destructive EIP release without positive ECF ownership; ECF SG rule can still be revoked
+  - id: D001-T07
+    name: durable owned record but provider resource already gone
+    proves: cleanup converges to released/not-found and retires stale ownership safely
+  - id: D001-T08
+    name: release failure after SG revoke
+    proves: record remains retryable and a later retry does not allocate/delete unrelated resources
+  - id: D001-T09
+    name: repeated open-close
+    proves: deterministic lifecycle identity does not create unbounded duplicate ownership rows
+  - id: D001-T10
+    name: ownership conflict
+    proves: local/provider identity mismatch fails closed before destructive action
+  - id: D001-T11
+    name: Aliyun provider identity
+    proves: ClientToken + deterministic ECF name/tag rediscovery path using fakes
+  - id: D001-T12
+    name: Tencent provider identity
+    proves: ClientToken + AddressName/tags rediscovery path using fakes
+  - id: D001-T13
+    name: store reopen
+    proves: BreakGlass record survives file-backed SQLite close/reopen
+required_commands:
+  - pnpm --filter @ecf/provider-aliyun test
+  - pnpm --filter @ecf/provider-tencent test
+  - pnpm --filter @ecf/control-plane typecheck
+  - pnpm --filter @ecf/cli test
+  - pnpm typecheck
+  - pnpm test
+release_owned:
+  - one bounded real-provider break-glass lifecycle in VAL001

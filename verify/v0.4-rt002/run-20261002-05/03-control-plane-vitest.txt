@@ -1,0 +1,11 @@
+$ pnpm exec vitest run --project @ecf/control-plane
+
+ RUN  v5.0.1 C:/Dev/Worktrees/runx-rt002
+
+
+ Test Files  17 passed | 1 skipped (18)
+      Tests  205 passed | 9 skipped (215)
+   Start at  23:52:28
+   Duration  26.78s (tests 58%, import 23%, transform 18%)
+
+exit: 0

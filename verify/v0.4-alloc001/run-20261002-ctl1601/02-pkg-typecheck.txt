@@ -1,0 +1,6 @@
+$ pnpm --filter @ecf/control-plane typecheck
+
+> @ecf/control-plane@0.1.0 typecheck C:\Dev\Worktrees\runx-validator\packages\control-plane
+> tsc --noEmit -p tsconfig.json
+
+exit=0

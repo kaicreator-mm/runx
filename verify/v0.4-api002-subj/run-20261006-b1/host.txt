@@ -1,0 +1,38 @@
+tested_sha (C): 37ff389a7518026a206c2359b87051ddea6df01b
+tree (C): 492eb4499eeecf88a93a95f4702630f89ac7fda2
+base: 701efa06d81124924005af9ff71b1672d4f7f204 (integration head at dispatch; branch started at base)
+operator: zcode-kimi-bld-api002-subj (zcode CLI, dispatch v0.4-API002-SUBJ1, issue #214, dispatch comment 6007689581)
+branch: task/v0.4-API002-subject-binding
+run: run-20261006-b1
+result: five Windows gates PASS on C (install / control-plane typecheck / control-plane vitest / full typecheck / full test). AC-SUBJ-1 + AC-SUBJ-2(a-d) oracles green in gates 3/5.
+
+== Windows gates host (01-*.txt .. 05-*.txt; exit in matching .exit files) ==
+host: MINGW64_NT-10.0-26200 3.6.10-710e5275.x86_64 (Windows 10.0.26200)
+node: v24.21.0
+pnpm: 10.15.1
+git: git version 2.55.0.windows.5
+results (run on C = 37ff389a7518026a206c2359b87051ddea6df01b; exact commands and full output in each file, exits captured by redirect, never through a pipe):
+gate1 pnpm install --frozen-lockfile EXIT=0
+gate2 pnpm --filter @ecf/control-plane typecheck EXIT=0
+gate3 pnpm exec vitest run --project @ecf/control-plane EXIT=0 (32 files: 31 passed | 1 skipped; 480 tests: 447 passed | 32 skipped; includes the new application-gateway-subject-binding suite, 16 tests)
+gate4 pnpm typecheck EXIT=0
+gate5 pnpm test EXIT=0 (122 files: 118 passed | 4 skipped; 1762 tests: 1680 passed | 81 skipped; new suites: control-plane application-gateway-subject-binding 16 tests + admin application-api-subject-binding 7 tests = 23 new oracles)
+gate-5 note: the known autocrlf EOL rewrite of packages/network/test/__snapshots__/gateway-config.test.ts.snap occurred during the run and was restored immediately after (git status clean for packages/; never committed).
+
+== Binding mechanism (AC-SUBJ-1) ==
+HMAC input-domain extension, ZERO S0 schema change: the frozen ApplicationAssertionPayloadSchema is .strict() and cannot carry a subject field, so no amendment was needed. proof = HMAC-SHA256(secret, canonical payload + "\n" + canonical subject line) with applicationSubjectBindingInput (absent subject => "application-assertion-subject-v1:null"; present subject => stableStringify{credential_name,kind,subject_id,username} with nullish display fields normalized to null). The admin signer covers principal.subject (exactly the value riding the envelope); the gateway recomputes over the arriving subject via a per-request adapter into the frozen ApplicationAssertionVerifier.verify port (verifySubjectBound), so an added/removed/altered subject fails the proof check closed BEFORE domain entry, channel-wide. uploaded_by derives from the covered value only; the handler-level absent-subject fail-close (unavailable, zero puts) is retained as defense in depth.
+
+== Write set (git diff --numstat 701efa0..C) ==
+  63 10 packages/admin/src/application-api.ts
+ 152 32 packages/control-plane/src/application-gateway.ts
+   6  2 packages/control-plane/test/application-gateway-context-upload.test.ts (helper re-signed with the subject; semantics unchanged)
+ 443  0 packages/admin/test/application-api-subject-binding.test.ts (new)
+ 499  0 packages/control-plane/test/application-gateway-subject-binding.test.ts (new)
+  73  0 docs/implementation/v0.4/l3/API002_application-api-adapter.md (append only)
+packages/contracts: ZERO changes (frozen S0 untouched; empty diff verified).
+
+== Non-claims ==
+- The canonical helper remains a two-copy wire-format mirror (same discipline as applicationAssertionSigningInput): cross-package byte equality is test-pinned (admin suite imports the gateway helper), not shared-module-enforced.
+- The frozen ApplicationAssertionVerifier.verify(assertion) port in @ecf/contracts is unchanged; the subject reaches the HMAC recomputation through a gateway-internal per-request adapter, and a custom verifier that never adopted the subject-binding domain fail-closes any subject-carrying envelope (tested) rather than letting an uncovered identity ride.
+- On-path attacker models beyond subject rewriting (full envelope replay with a stolen shared secret, transport compromise) remain outside HMAC scope, as before.
+- No UX/UI work (UX001), no fresh multi-process operator-session recording (the admin suite already runs the real two-process loopback topology; API002-P4 ownership), no INT001 integration run, no S0 amendment, no merge.

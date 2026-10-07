@@ -1,0 +1,43 @@
+--- raw dgram sendto to 8.8.8.8:53 inside a fresh netns with ecf-style policy-drop output:
+8.8.8.8 sendcb EPERM
+9.9.9.9 sendcb EPERM
+1.1.1.1 sendcb EPERM
+--- c-ares repeated probes to 8.8.8.8 x3:
+[eval]:4
+r.resolve4("example.com",(e,a)=>{console.log(e?("DNSERR "+e.code+" after "+(Date.now()-t0)+"ms"):("DNSOK after "+(Date.now()-t0)+"ms")));process.exit(0);});
+                                                                                                                                       ^
+Expected ';', '}' or <eof>
+
+SyntaxError: Unexpected token ')'
+    at makeContextifyScript (node:internal/vm:194:14)
+    at compileScript (node:internal/process/execution:388:10)
+    at evalTypeScript (node:internal/process/execution:260:22)
+    at node:internal/main/eval_string:71:3
+
+Node.js v24.21.0
+[eval]:4
+r.resolve4("example.com",(e,a)=>{console.log(e?("DNSERR "+e.code+" after "+(Date.now()-t0)+"ms"):("DNSOK after "+(Date.now()-t0)+"ms")));process.exit(0);});
+                                                                                                                                       ^
+Expected ';', '}' or <eof>
+
+SyntaxError: Unexpected token ')'
+    at makeContextifyScript (node:internal/vm:194:14)
+    at compileScript (node:internal/process/execution:388:10)
+    at evalTypeScript (node:internal/process/execution:260:22)
+    at node:internal/main/eval_string:71:3
+
+Node.js v24.21.0
+[eval]:4
+r.resolve4("example.com",(e,a)=>{console.log(e?("DNSERR "+e.code+" after "+(Date.now()-t0)+"ms"):("DNSOK after "+(Date.now()-t0)+"ms")));process.exit(0);});
+                                                                                                                                       ^
+Expected ';', '}' or <eof>
+
+SyntaxError: Unexpected token ')'
+    at makeContextifyScript (node:internal/vm:194:14)
+    at compileScript (node:internal/process/execution:388:10)
+    at evalTypeScript (node:internal/process/execution:260:22)
+    at node:internal/main/eval_string:71:3
+
+Node.js v24.21.0
+--- counter evidence (drop counted?):
+{"nftables": [{"metainfo": {"version": "1.1.1", "release_name": "Commodore Bullmoose #2", "json_schema_version": 1}}, {"table": {"family": "inet", "name": "t_attr", "handle": 1}}, {"chain": {"family": "inet", "table": "t_attr", "name": "output", "handle": 1, "type": "filter", "hook": "output", "prio": 0, "policy": "drop"}}, {"chain": {"family": "inet", "table": "t_attr", "name": "input", "handle":

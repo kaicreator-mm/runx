@@ -1,0 +1,15 @@
+== browser pass (Q6 inherited): UX002_BROWSER_RUN=1 UX002_SHOT_DIR=<evidence>/screenshots pnpm exec vitest run --project @ecf/admin test/ui-browser-execution.test.ts ==
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/ux002-builder[39m
+
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/ui-browser-execution.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 1571[2mms[22m[39m
+   [32m✓[39m UX002 browser P1/N4 (headless chromium, Q6 inherited) [2m(2)[22m
+     [33m[2m✓[22m[39m UX002-P1: execute form → acceptance (nonterminal) → agent-driven terminal → output + history diagnostics[33m 527[2mms[22m[39m
+     [33m[2m✓[22m[39m UX002-N4: crafted HTML/ANSI/control output renders inert — zero dialogs, zero console errors, no injected elements[33m 484[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m2 passed[39m[22m[90m (2)[39m
+[2m   Start at [22m 12:36:37
+[2m   Duration [22m 3.05s[2m (tests 54%, import 30%, transform 16%)[22m
+
+EXIT=0

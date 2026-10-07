@@ -1,0 +1,55 @@
+== cj db: /root/int001-run/cj/cp-9NDXOk/cp.sqlite ==
+-- environments --
+env-29178c4b248d9a207cd5987216398bd474372536|READY|1|1|env-owner-1c8c25a651291dd5776ef6f3d4493eb9d92de3e7|
+env-9fb2a29c81f4dfaffe5c11eaf66c060cd2b001bc|READY|1|1|env-owner-4124d192fda3d7ded05698ef3fa20fd3c9d018bf|
+env-3147739a98fb399b5eb94fc85ea8c2c733b3da37|READY|1|1|env-owner-b56326d7a0d0bb6fd2dfacf799798a79ca1f416c|
+env-c64a43b21da77c574cdbb2c511c57b350c29d5e8|READY|1|1|env-owner-313bc73a173bd7947dd80d928e7f3f3f53f06313|
+env-75774d7a19dfe133855c657b0df5d55afc28397d|READY|1|1|env-owner-d6da658d34ed766e58aa0b459acdb87c45436c72|
+env-9f6f6f1b657cebe2fe7749adc908a3620ed52f10|READY|1|1|env-owner-224699d1e8dfbe52a3b92a6f4937c6cfabe775df|
+env-3d16ad849b859366611b6ea212641ffb91245006|READY|1|1|env-owner-24abfa401a0027f5156dae574799a6c546e8f291|
+env-300742c1f9680393f77e20af33b630ed0607141a|READY|1|1|env-owner-76e4db5359d486a546866eaf881d7c616c0fcd2b|
+-- allocations --
+env-29178c4b248d9a207cd5987216398bd474372536|int001-node-cj|live|1.0
+env-9fb2a29c81f4dfaffe5c11eaf66c060cd2b001bc|int001-node-cj|live|1.0
+env-3147739a98fb399b5eb94fc85ea8c2c733b3da37|int001-node-cj|live|1.0
+env-c64a43b21da77c574cdbb2c511c57b350c29d5e8|int001-node-cj|live|1.0
+env-75774d7a19dfe133855c657b0df5d55afc28397d|int001-node-cj|live|1.0
+env-9f6f6f1b657cebe2fe7749adc908a3620ed52f10|int001-node-cj|live|1.0
+env-3d16ad849b859366611b6ea212641ffb91245006|int001-node-cj|live|1.0
+env-300742c1f9680393f77e20af33b630ed0607141a|int001-node-cj|live|1.0
+-- environment operations --
+env-op-9aac97a046cae182702d095a68fe6d5b878e116e|CREATE|COMPLETED
+env-op-f6e77bd4ae94bfd0b70bcf760a6520faa0619b64|CREATE|COMPLETED
+env-op-5b9b29d165dd85976a2a217f4ea0c85a0304fe68|CREATE|COMPLETED
+env-op-dced7cf4dae87124bab548fb9a87839f0fe7f698|CREATE|COMPLETED
+env-op-3cef3597b3aaff82fcfd7c3d69de6ab9c659b2ca|CREATE|COMPLETED
+env-op-1ef1ee8d5ab509a913fd1a40f0b3a881f493d893|CREATE|COMPLETED
+env-op-a96f180c8efae5f66569f5cd28770c3ab23b8b16|CREATE|COMPLETED
+env-op-079f00308026e42fc544ab1e13f57a1902a5d527|CREATE|COMPLETED
+-- runtime owners --
+env-owner-1c8c25a651291dd5776ef6f3d4493eb9d92de3e7|env-29178c4b248d9a207cd5987216398bd474372536|1|env-inc-eeba355c-5214-4f1c-a23a-64fecddf363c|int001-node-cj|sha256:7373ce9d955195d3fc1d8b7f72a59b07f051475b9962f288808a9881bab511ca
+env-owner-4124d192fda3d7ded05698ef3fa20fd3c9d018bf|env-9fb2a29c81f4dfaffe5c11eaf66c060cd2b001bc|1|env-inc-eeba355c-5214-4f1c-a23a-64fecddf363c|int001-node-cj|sha256:5c37b292d2760b8352084d15f34b3ae2321fe0956e55c1c6f78085c526c15107
+env-owner-b56326d7a0d0bb6fd2dfacf799798a79ca1f416c|env-3147739a98fb399b5eb94fc85ea8c2c733b3da37|1|env-inc-eeba355c-5214-4f1c-a23a-64fecddf363c|int001-node-cj|sha256:7373ce9d955195d3fc1d8b7f72a59b07f051475b9962f288808a9881bab511ca
+env-owner-313bc73a173bd7947dd80d928e7f3f3f53f06313|env-c64a43b21da77c574cdbb2c511c57b350c29d5e8|1|env-inc-eeba355c-5214-4f1c-a23a-64fecddf363c|int001-node-cj|sha256:7373ce9d955195d3fc1d8b7f72a59b07f051475b9962f288808a9881bab511ca
+env-owner-d6da658d34ed766e58aa0b459acdb87c45436c72|env-75774d7a19dfe133855c657b0df5d55afc28397d|1|env-inc-eeba355c-5214-4f1c-a23a-64fecddf363c|int001-node-cj|sha256:7373ce9d955195d3fc1d8b7f72a59b07f051475b9962f288808a9881bab511ca
+env-owner-224699d1e8dfbe52a3b92a6f4937c6cfabe775df|env-9f6f6f1b657cebe2fe7749adc908a3620ed52f10|1|env-inc-eeba355c-5214-4f1c-a23a-64fecddf363c|int001-node-cj|sha256:7373ce9d955195d3fc1d8b7f72a59b07f051475b9962f288808a9881bab511ca
+env-owner-24abfa401a0027f5156dae574799a6c546e8f291|env-3d16ad849b859366611b6ea212641ffb91245006|1|env-inc-eeba355c-5214-4f1c-a23a-64fecddf363c|int001-node-cj|sha256:7373ce9d955195d3fc1d8b7f72a59b07f051475b9962f288808a9881bab511ca
+env-owner-76e4db5359d486a546866eaf881d7c616c0fcd2b|env-300742c1f9680393f77e20af33b630ed0607141a|1|env-inc-eeba355c-5214-4f1c-a23a-64fecddf363c|int001-node-cj|sha256:7373ce9d955195d3fc1d8b7f72a59b07f051475b9962f288808a9881bab511ca
+-- runtime revisions --
+runtime-runtime-build-b44d37d7-d8ff-4ae1-afa3-c35667cc2b65|READY|dockerfile|linux/amd64
+runtime-runtime-build-59acf84c-0287-41a3-86fe-6aebaa413dd5|READY|dockerfile|linux/amd64
+-- checkpoints x op kind --
+-- executions --
+== p2 db: /root/int001-run/p2/cp-CqCOA2/cp.sqlite ==
+-- environments --
+env-01aec6b9ec67f929480394583fbe59ced389d1a1|READY|1|1|env-owner-4a8c9c1c86a0749b6c7ee697cf51b39a2ca5a6dd|
+-- allocations --
+env-01aec6b9ec67f929480394583fbe59ced389d1a1|int001-node-p2|live|1.0
+-- environment operations --
+env-op-0978d52be7d90245a8a364d4dee02f03b2496613|CREATE|COMPLETED
+-- runtime owners --
+env-owner-4a8c9c1c86a0749b6c7ee697cf51b39a2ca5a6dd|env-01aec6b9ec67f929480394583fbe59ced389d1a1|1|env-inc-bfe0e225-2ae8-404a-af0f-e309ae363d10|int001-node-p2|sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4
+-- runtime revisions --
+runtime-int001-int001|READY|prebuilt|linux/amd64
+-- checkpoints x op kind --
+-- executions --

@@ -1,0 +1,10 @@
+{
+  "claim": 200,
+  "outcome": {
+    "operation_id": "env-op-32f830f70b0dace483cd4656561652a6a32e2b60",
+    "state": "succeeded",
+    "terminal": true,
+    "error": null
+  },
+  "owner_digest": "sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4"
+}

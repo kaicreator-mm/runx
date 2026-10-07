@@ -1,0 +1,23 @@
+== exact command (dispatch v0.4-ENV003-B2, TEST_MATRIX real_oracles ENV003-P5-REAL) ==
+cd /home/cc/runx-env003-b2 (detached checkout of 90b9fa39a4a8553f8ce38ab71cc74b1fc47d13a6 = C)
+RUNX_ENV003_WSL_ROOT=1 RUNX_ENV003_DOCKER=1 RUNX_ENV003_NFT=1 ECF_GATED_OCI_HOLDER_IMAGE=busybox@sha256:bdf5... TMPDIR=/home/cc/env003-real-tmp timeout 540 /usr/local/bin/node ./node_modules/vitest/vitest.mjs run --project @ecf/node-agent test/environment-runner.real-tuple.test.ts
+== identity ==
+uid=0(root) gid=0(root) groups=0(root)
+v24.21.0
+== run ==
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90m/home/cc/runx-env003-b2[39m
+
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/environment-runner.real-tuple.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 31873[2mms[22m[39m
+   [32m✓[39m ENV003-P5-REAL tuple (WSL Ubuntu root, docker+nft, real EnvironmentRunner × OciGatedRuntime) [2m(3)[22m
+     [33m[2m✓[22m[39m ENV003-P5-REAL prepare/execute: seeded workspace with digest-equal facts, gated netns run, counted true idle, no release capability[33m 9641[2mms[22m[39m
+     [33m[2m✓[22m[39m ENV003-P5-REAL execute workload carries the Environment ownership labels and runs in the holder netns with the installed gate table[33m 17368[2mms[22m[39m
+     [33m[2m✓[22m[39m ENV003-P5-REAL fencing: a stale-incarnation command is rejected and a foreign-owner command never executes[33m 1163[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m3 passed[39m[22m[90m (3)[39m
+[2m   Start at [22m 22:28:19
+[2m   Duration [22m 33.02s[2m (tests 97%, transform 2%, import 1%)[22m
+
+VITEST_EXIT=0
+done

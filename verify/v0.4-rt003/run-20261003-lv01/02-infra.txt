@@ -1,0 +1,73 @@
+=== RT003-P5 infra — registry + builder (2026-10-02T20:30:46Z) ===
+--- pre-existing containers (for the record; woodpecker/gitea are unrelated local services) ---
+ecf-wp-woodpecker-server-1 80/tcp, 443/tcp, 0.0.0.0:9000->9000/tcp, [::]:9000->9000/tcp, 0.0.0.0:28000->8000/tcp, [::]:28000->8000/tcp Up 2 days (healthy)
+ecf-wp-gitea-1 22/tcp, 0.0.0.0:3000->3000/tcp, [::]:3000->3000/tcp Up 2 days
+--- throwaway registry:2 on loopback 5000, no TLS, no auth ---
+2: Pulling from library/registry
+Digest: sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+Status: Image is up to date for registry:2
+docker.io/library/registry:2
+df8528faa2440ee83bc006087ca4276d4829a7b5688fde6b8f24dd18b241c60d
+{} <- registry API OK, HTTP 200
+registry image=registry:2 id=sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+--- buildx builder (docker-container, network=host, insecure loopback registry) ---
+[registry."127.0.0.1:5000"]
+  http = true
+runx-rt003-p5-builder
+#1 [internal] booting buildkit
+#1 pulling image moby/buildkit:buildx-stable-1
+#1 pulling image moby/buildkit:buildx-stable-1 2.7s done
+#1 creating container buildx_buildkit_runx-rt003-p5-builder0
+#1 creating container buildx_buildkit_runx-rt003-p5-builder0 1.5s done
+#1 DONE 4.2s
+Name:          runx-rt003-p5-builder
+Driver:        docker-container
+Last Activity: 2026-10-02 20:30:55 +0000 UTC
+
+Nodes:
+Name:                  runx-rt003-p5-builder0
+Endpoint:              unix:///var/run/docker.sock
+Driver Options:        network="host"
+Status:                running
+BuildKit daemon flags: --allow-insecure-entitlement=network.host
+BuildKit version:      v0.33.1
+Platforms:             linux/amd64, linux/amd64/v2, linux/amd64/v3, linux/amd64/v4, linux/arm64, linux/riscv64, linux/ppc64le, linux/s390x, linux/386, linux/arm/v7, linux/arm/v6
+Labels:
+ org.mobyproject.buildkit.worker.executor:         oci
+ org.mobyproject.buildkit.worker.hostname:         Nilar
+ org.mobyproject.buildkit.worker.network:          host
+ org.mobyproject.buildkit.worker.oci.process-mode: sandbox
+ org.mobyproject.buildkit.worker.selinux.enabled:  false
+ org.mobyproject.buildkit.worker.snapshotter:      overlayfs
+GC Policy rule#0:
+ All:            false
+ Filters:        type==source.local type==exec.cachemount type==source.git.checkout
+ Keep Duration:  48h0m0s
+ Max Used Space: 488.3MiB
+GC Policy rule#1:
+ All:            false
+ Keep Duration:  1440h0m0s
+ Reserved Space: 6.519GiB
+ Max Used Space: 46.57GiB
+ Min Free Space: 12.11GiB
+GC Policy rule#2:
+ All:            false
+ Reserved Space: 6.519GiB
+ Max Used Space: 46.57GiB
+ Min Free Space: 12.11GiB
+GC Policy rule#3:
+ All:            true
+ Reserved Space: 6.519GiB
+ Max Used Space: 46.57GiB
+ Min Free Space: 12.11GiB
+File#buildkitd.toml:
+ > 
+ > [registry]
+ > 
+ >   [registry."127.0.0.1:5000"]
+ >     http = true
+ > 
+--- harness module resolution: @ecf/contracts symlink (runtime-only, removed before the evidence commit) ---
+total 0
+lrwxrwxrwx 1 root root 38 Oct  3 04:31 contracts -> /root/runx-rt003-p5/packages/contracts
+exit=0

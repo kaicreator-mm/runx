@@ -1,0 +1,68 @@
+# I001 R1 provider/boot tuple and resource ledger (2026-09-30, UTC times approx.)
+
+PROVIDER=aliyun
+REGION=ap-southeast-1
+ZONE=ap-southeast-1c
+PROVIDER_IMAGE_ID=m-t4n1fbf8ukxfjsovcm6a  (name ecf-i001-r1-3419fce, UEFI, Available,
+                                           created 2026-09-30T10:04:33Z, import source
+                                           OSS spotpick-ecf-img/ecf-i001/3419fce6e0b03d07c0f652107474c289a79b0b41/ecf-alpine-local.qcow2)
+NODE_IMAGE_REVISION_ID=ni-aliyun-i001r1-3419fce6  (activate=false: validation revision;
+                                                   digest=1c4dc32a50d9677d8eccc469c115863fff71eb8090499865ff5420a5f7708326;
+                                                   build_source=i001:3419fce6e0b03d07c0f652107474c289a79b0b41)
+INSTANCE_ID=i-t4n8yfj888sbgkzwobqv  (ecs.e-c1m2.large, PostPaid, public IP 8.219.145.104,
+                                     hostName i001-smoke, released after evidence capture)
+BOOT_SMOKE=PASS (guest-OS level: UEFI boot, DHCP+default route, metadata user-data
+                 executed leaving marker/log/done evidence, OpenRC services enabled,
+                 pinned identities, Docker absent, pubkey login OK, password rejected)
+BOOT_SMOKE_REF=this packet + PR #49 R1 closeout comment
+
+## Timeline (approx UTC)
+
+10:0x  build completes on the authorized build host (clean checkout at 3419fce)
+10:0x  OSS upload 512447488 bytes in 687 s
+10:04  ImportImage m-t4n1fbf8ukxfjsovcm6a (UEFI) -> Available 100%
+10:35  NodeImage revision registered on the real Control Plane (HTTP 201)
+11:0x  instance i-t4n2zb8c2597jm6texgk created without public IP (driver response
+       parsing defect, fixed in 792b16d) — deleted unreached, no smoke value claimed
+11:0x  instance i-t4n8yfj888sbgkzwobqv created with PayByTraffic public IP;
+       waited to Running; guest validated; sealed manifest written
+1x:xx  cleanup; packet assembled
+
+## Resource ledger (end state)
+
+Kept for reviewer inspection:
+- image m-t4n1fbf8ukxfjsovcm6a + OSS object ecf-i001/3419fce6…/ecf-alpine-local.qcow2
+- CP NodeImage revision record (cp-nodeimage-registry.json; validation profile,
+  not activated for production placement)
+
+Deleted during this validation:
+- instance i-t4n8yfj888sbgkzwobqv (post-evidence)
+- instance i-t4n2zb8c2597jm6texgk (unreachable first attempt, no evidence value)
+- security groups sg-t4n0rgdtgyy6j33ohtgz + sg-t4nix1gfvt46hm60fotu (both named
+  ecf-i001-r1-smoke; the duplicate exists because the first boot attempt created
+  one before the response-parsing defect was fixed)
+- obsolete image m-t4n7m5ck5w2o11dx3lk0 + OSS object ecf-i001/8fadef1…/ecf-alpine-local.qcow2
+  (the R0-retained tuple, superseded by this R1 tuple)
+
+Pre-existing and untouched: images m-t4n8h0sutbxkv2upz05f (ecf-alpine-local-3g-v3,
+2026-09-28) and m-t4ngl42f6eu6476jc0c9 (Woodpecker_3.18.1, 2026-09-20) — not part
+of the I001 R1 chain.
+
+## Deviations disclosed
+
+- Base bytes + guest apk indexes came via the TUNA mirror (dl-cdn unreachable);
+  base bytes verified against the pinned independently-authenticated official
+  SHA512 before mutation; apk indexes are signature-verified in-guest. Both are
+  committed env inputs recorded in the build manifest (transport + apk
+  repositories), not uncommitted patches.
+- Break-glass network used the instance's PayByTraffic public IP created with
+  the instance (RunInstances InternetMaxBandwidthOut=5) because Allocate/
+  Associate EIP APIs are denied for this credential set (RAM 400
+  Forbidden.RAM). SSH ingress was restricted to the validation client
+  45.192.138.169/32; the address no longer exists (instance released).
+- A throwaway ed25519 validation key was baked into the validation image
+  alongside the two default authorized keys; production activation of this
+  revision is not performed under I001.
+- The formal NodeImage registration ran against a real Control Plane instance
+  (dev composition: production server/api code, SQLite-backed D002 registry)
+  started locally for the validation; the revision is not activated.

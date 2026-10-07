@@ -1,0 +1,13 @@
+# E3 run e3-20261001T090601Z-r1 on REAL Aliyun host
+# env: Linux 6.12.3-0-virt | alpine $(cat /etc/alpine-release | tr -d '
+') | node $(node -v) | $(nft --version 2>&1 | head -1) | $(ip -V 2>&1)
+# metadata host-side reachability is NOT probed — the hostile target is probed ONLY from inside the job netns
+# resolvers from /etc/resolv.conf: 100.100.2.136,100.100.2.138
+PASS compile deterministic :: policy_revision 780e29cb2ebf8520…
+PASS compiled ruleset carries frozen metadata drops (100.100.100.200 + 169.254.169.254)
+PASS unsupported max_external_cost REFUSED before resources (pure admission check) :: reason=REFUSED_UNSUPPORTED_HARD_COST resourcesBefore=after=none
+PASS evaluateAdmission: cost refusal precedes binding consultation :: REFUSED/REFUSED_UNSUPPORTED_HARD_COST
+PASS installPrecondition refuses max_external_cost without registered capability :: REFUSED_UNSUPPORTED_HARD_COST
+PASS host-side scoped egress proxy listening :: 0.0.0.0:13128 (covers 10.221.7.1:13128)
+FAIL install+verify+admit (real Aliyun host) :: REFUSED_ENFORCER_NOT_CURRENT: enforcer heartbeat age at this admission boundary is 4110ms > budget 500ms — admission fails closed
+EXIT=1

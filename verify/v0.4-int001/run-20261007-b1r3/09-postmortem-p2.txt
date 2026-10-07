@@ -1,0 +1,32 @@
+== postmortem captures (mode=p2) ==
+-- agent log tail (POST-submit; retry fix 4) --
+-- worker B (replacement) log tail (R3 s11 spawn) --
+(no agent-b.log — worker B not spawned)
+-- agent capability-disabled lines (expect 0 with ECF_CHECKPOINT_STORAGE_DIR set) --
+0
+-- docker lane containers (filter label=ecf.net001.managed; retry fix 5) --
+ecfn1h-env-b85d91ca8150c6e0df8eed92271730aa2722be73 Up Less than a second
+ecfn1h-job-eda0d0cf-9629-477b-bff4-2aea046ce631 Up 1 second
+ecfn1h-job-eda0d0cf-9629-477b-bff4-2aea046ce631 Up 3 seconds
+ecfn1h-job-eda0d0cf-9629-477b-bff4-2aea046ce631 Up 4 seconds
+ecfn1h-job-eda0d0cf-9629-477b-bff4-2aea046ce631 Up 5 seconds
+ecfn1h-job-eda0d0cf-9629-477b-bff4-2aea046ce631 Up 6 seconds
+ecfn1h-job-eda0d0cf-9629-477b-bff4-2aea046ce631 Up 7 seconds
+ecfn1h-job-eda0d0cf-9629-477b-bff4-2aea046ce631 Up Less than a second
+-- final docker filter (post-run; expect empty) --
+-- holder image RepoDigests (K2 independent observation) --
+["127.0.0.1:5000/compg/p3-busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e","127.0.0.1:5000/compg2/env-busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e","127.0.0.1:5000/compg3/env-busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e","127.0.0.1:5000/int001/base@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e","127.0.0.1:5000/int001/diag4-base@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e","busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e"]
+-- base image in local registry --
+registry GET status=200
+-- CP capability/warning inventory --
+{"role":"cp","pid":71758,"url":"http://127.0.0.1:46541","tmp":"/root/int001-run/p2/cp-VNpZSW","mode":"p2","seeded":{"revision_id":"runtime-int001-int001","state":"READY","evidence_ref":"oci-registry-manifest-verification","repository":"127.0.0.1:5000/int001/base","manifest_digest":"sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4","manifest_media_type":"application/vnd.oci.image.manifest.v1+json","platform":"linux/amd64"},"capabilities":{"build":"enabled","registry":"enabled","checkpointBacking":"enabled","gateIntent":"enabled","principalChannel":"enabled","resumeWorker":"enabled"},"disabledCapabilities":[],"environmentAgents":true}
+-- sqlite facts (if sqlite3 present) --
+cp db: /root/int001-run/p2/cp-VNpZSW/cp.sqlite
+-- runtime_revisions rows --
+-- build operations --
+-- environments rows --
+-- allocations --
+-- environment operations (R2) --
+-- checkpoints x op kind (R2) --
+-- executions (R2) --
+-- runtime owners (R2) --

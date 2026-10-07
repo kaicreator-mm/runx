@@ -1,0 +1,35 @@
+== uname ==
+Linux Nilar 6.18.40.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Fri Jul 31 22:12:15 UTC 2026 x86_64 GNU/Linux
+== wsl networking-mode (wslinfo) ==
+mirrored
+== .wslconfig (Windows side, relevant lines) ==
+networkingMode=mirrored
+dnsTunneling=true
+autoProxy=true
+hostAddressLoopback=true
+== node at /usr/local/bin ==
+-rwxr-xr-x 1 1001 1001 126595440 Sep  8 07:56 /usr/local/bin/node
+v24.21.0
+== pnpm at /usr/local/bin ==
+lrwxrwxrwx 1 root root 37 Sep 20 11:56 /usr/local/bin/pnpm -> ../lib/node_modules/pnpm/bin/pnpm.cjs
+10.15.1
+== docker ==
+client 29.1.3 server 29.1.3
+== nft ==
+nftables v1.1.6 (Commodore Bullmoose #7)
+== iproute2 ==
+ip utility, iproute2-6.19.0, libbpf 1.6.3
+== dig/nsenter/readlink ==
+/usr/bin/dig /usr/bin/nsenter /usr/bin/readlink 
+== repo ==
+tested_sha=425fc8a8300ece2302e6899888a58281ffe38b7a
+tested_tree=1019e9edd89b82f52862f1829686e0fb0d02d090
+checked_out_sha=425fc8a8300ece2302e6899888a58281ffe38b7a
+branch=task/v0.4-NET001-gated-oci-runtime
+code_commit_lineage: 23579e4 (branch_start) -> 8648f39 (B2 fixture: DNS responder on dedicated lo address 10.220.53.1/32) -> 425fc8a (B2 seam fix: N9 tamper extraction plain nft -a)
+run_layout: all logs in this directory produced by root at checked_out_sha in /home/cc/runx-net001-b2 (fresh clone of the task branch); evidence-only commit E on the Windows builder worktree adds only verify/v0.4-net001/run-20261003-01/
+== suite entry ==
+ Test Files  1 passed (1)
+      Tests  14 passed (14)
+== git status --porcelain at run time (clone; must be empty) ==
+(end)

@@ -1,0 +1,3 @@
+browser launch: OK (playwright chromium 153.0.8010.12 )
+render probe: ECF preflight
+transport note: direct mirrored-loopback 127.0.0.1:<wslPort> (proven live in-run R1/R2; relay machinery committed as fallback)

@@ -1,0 +1,40 @@
+== exact command (dispatch v0.4-NET001-V2 validation_profile) ==
+cd /home/cc/runx-net001-val (checkout of task/v0.4-NET001-gated-oci-runtime @ 3e7d04bfe4b93d7872d22dc823c53ba7ea66a0f3, content-identical to tested ad3a9b68a1ae32822b837463522e1e92dbcb7a99)
+ECF_NET001_REAL_TUPLE=1 /usr/local/bin/node ./node_modules/vitest/vitest.mjs run --project @ecf/node-agent test/oci-gated-runtime.real-tuple.test.ts
+== identity ==
+uid=0(root) gid=0(root) groups=0(root)
+v24.21.0
+== run (wrapped in timeout 1140s per the 20-minute per-command limit) ==
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90m/home/cc/runx-net001-val[39m
+
+ [31m❯[39m [30m[43m @ecf/node-agent [49m[39m test/oci-gated-runtime.real-tuple.test.ts [2m([22m[2m14 tests[22m[2m | [22m[33m14 skipped[39m[2m)[22m[33m 3116[2mms[22m[39m
+   [31m❯[39m NET001 REAL tuple (WSL Ubuntu root, docker+nft) [2m(14)[22m
+     [2m[90m↓[39m[22m NET001-P2 install+readback+inode then launch, owner match, verified teardown
+     [2m[90m↓[39m[22m NET001-P3 revision-backed Job end-to-end with digest equality (runner A1 lane)
+     [2m[90m↓[39m[22m NET001-N4 metadata endpoints are denied with counted drops
+     [2m[90m↓[39m[22m NET001-N5 direct external IP egress is denied (default drop)
+     [2m[90m↓[39m[22m NET001-N6 DNS controls: the approved resolver answers; an unauthorized resolver is denied
+     [2m[90m↓[39m[22m NET001-N7 class/proxy enforcement: the scoped proxy serves; a non-proxy HTTP path fails
+     [2m[90m↓[39m[22m NET001-N8 byte budget terminate: the job is Interrupted and the gate is verified dark
+     [2m[90m↓[39m[22m NET001-N9 a tampered live ruleset fails the fresh readback ⇒ refusal + verified dark
+     [2m[90m↓[39m[22m NET001-N10 watchdog heartbeat loss cuts the holder-target gate verified dark
+     [2m[90m↓[39m[22m NET001-N11 unsupported hard cost refuses before holder/veth/workload exist
+     [2m[90m↓[39m[22m NET001-N12 missing/mismatched holder refuses before workload creation (all three legs)
+     [2m[90m↓[39m[22m NET001-F1 a background grandchild is reaped with the workload (cgroup reap on rm -f)
+     [2m[90m↓[39m[22m NET001-F3 crash discoverability by exact owned identity (recovery cleanup by exact ids)
+     [2m[90m↓[39m[22m NET001-F4 aborting a revision-backed Job reaps descendants + holder + gate (runner lane)
+
+[31m⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Suites 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/node-agent [49m[39m test/oci-gated-runtime.real-tuple.test.ts[2m > [22mNET001 REAL tuple (WSL Ubuntu root, docker+nft)
+[31m[1mError[22m: bind EADDRINUSE 0.0.0.0:53[39m
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [33m14 skipped[39m[90m (14)[39m
+[2m   Start at [22m 23:20:19
+[2m   Duration [22m 4.50s[2m (tests 73%, transform 18%, import 8%)[22m
+
+suite_exit=1

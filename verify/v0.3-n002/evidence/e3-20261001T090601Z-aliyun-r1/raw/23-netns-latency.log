@@ -1,0 +1,12 @@
+--- dig in netns x3:
+run0: 2.02s (ok)
+run0: 2.02s (ok)
+run0: 2.02s (ok)
+--- node -e inside netns x3:
+run: 0.03s (ok)
+run: 0.03s (ok)
+run: 0.03s (ok)
+--- dig in host netns x3:
+run: 0.02s (ok)
+run: 0.02s (ok)
+run: 0.02s (ok)

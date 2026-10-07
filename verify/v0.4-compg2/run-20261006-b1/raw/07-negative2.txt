@@ -1,0 +1,5 @@
+PASS NEG wrong-incarnation: env2 create admitted — phase=ADMITTED
+PASS WIRE-POS: the REAL-agent-token poll receives a NON-NULL prepare command (intent queued by the composition caller) — command=prepare id=envcmd-ab2adbf1c1d7a2b9fbb7e47396df27169e2915af
+PASS NEG wrong-incarnation: the exact stale refusal (full fence mismatch), no acceptance — ack={"ack":true,"disposition":"stale","reason":"full Environment result fence mismatch"}
+PASS NEG wrong-incarnation: zero state regression (env2 still CREATING, op nonterminal) — env=CREATING terminal=false
+OBSERVATION: env2 remains CREATING after the incarnation revoke (ENV003 revoke deletes the intent with no re-queue — recorded follow-up, not an AC gate)

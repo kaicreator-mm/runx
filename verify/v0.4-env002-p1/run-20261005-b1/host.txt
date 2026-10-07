@@ -1,0 +1,29 @@
+tested_sha (C): f15a0699e2f764e8f3ab69d1422b09100687fde4
+tree (C): 0d67a69b1ca707e6357b703200303912c551405c
+operator: zcode-kimi-bld-env002-p1 (zcode CLI, dispatch v0.4-ENV002-P1, issue #196; base = RES002 merge 35cbb9970627f1bd2edda450aa9bd823b5241144)
+branch: task/v0.4-ENV002-p1-idempotency
+run: run-20261005-b1
+result: five Windows gates PASS on C (dispatch v0.4-ENV002-P1: unbounded durable idempotency resolution for writer authority, root finding #154 ENV002-R1)
+
+== Windows gates host (01-*.txt .. 05-*.txt; exit in matching .exit files) ==
+host: MINGW64_NT-10.0-26200 Nilar 3.6.10-710e5275.x86_64 (Windows 10.0.26200)
+node: v24.21.0
+pnpm: 10.15.1
+git: 2.55.0.windows.5
+results (run on C, working tree clean except this evidence dir; exact commands and full output in each file, exits captured by redirect, never through a pipe):
+gate1 pnpm install --frozen-lockfile EXIT=0
+gate2 pnpm --filter @ecf/control-plane typecheck EXIT=0
+gate3 pnpm exec vitest run --project @ecf/control-plane EXIT=0 (26 files passed | 1 skipped; 369 tests passed | 32 skipped; includes the 4 new ENV002-P1 tests in packages/control-plane/test/environment-lifecycle.test.ts under "ENV002-P1 unbounded durable idempotency resolution (#196)": AC-P1-1 aged same-key+input replay with zero effects and zero writer tokens, AC-P1-2 aged same-key+different-input conflict, AC-P1-3 fresh-key admit path unchanged, AC-P1-3 durability kill+reopen mid-sequence convergence on a real on-disk SQLite file)
+gate4 pnpm typecheck EXIT=0
+gate5 pnpm test EXIT=0 (107 files passed | 4 skipped; 1547 tests passed | 81 skipped; includes the same 4 new ENV002-P1 tests; non-regression baseline at the parent merge 35cbb99 was 1543 passed | 81 skipped — delta is exactly the 4 new tests)
+gate-5 note: the known autocrlf EOL rewrite of packages/network/test/__snapshots__/gateway-config.test.ts.snap occurred and was restored after the run (never committed; git status clean except this evidence dir).
+
+== Counterexample proof (red/green, recorded before commit C) ==
+With the pre-fix packages/control-plane/src/environments.ts (history-window scan at claimOperation) and the new tests+store method in place, the focused run `pnpm exec vitest run test/environment-lifecycle.test.ts -t "ENV002-P1"` reproduces the #154 finding: AC-P1-1 FAILS on the old code (the aged key re-admits: kind="created" and a fresh writer token is re-granted for an operation whose binding had aged out of the 100-entry window). With the fix (C), all 4 tests pass (13/13 in the file). AC-P1-2 passes on both sides because the Store's transactional key re-check already conflicts on different input at any age; it is kept as the explicit any-age acceptance guard at the service layer. The kill+reopen durability test uses 40 fills (mid-sequence, key still inside the window) and is a durability oracle, not an aging counterexample.
+
+== Write-set / edit discipline proof (git diff --numstat 35cbb99..C) ==
+2   2 docs/implementation/v0.4/l3/ENV002_environment-lifecycle.md (L3 wording only: idempotency observation is unbounded/durable; window stays display/listing + latest-execution admission)
+23  8  packages/control-plane/src/environments.ts (claimOperation resolution rewired to the unbounded durable key lookup; bounded listEnvironmentHistory retained solely for the ENV001 latest-execution admission observation)
+29  0  packages/control-plane/src/store/sqlite.ts (Q2-A additive method-only primitive getEnvironmentOperationByIdempotencyKey + interface entry; zero DDL, zero deleted lines; SELECT over the existing UNIQUE (env_id, idempotency_key) index)
+284 2  packages/control-plane/test/environment-lifecycle.test.ts (4 new tests + aged harness; the only 2 deleted lines parameterize the fixture constructor additively with defaulted store/now options — every pre-existing test is untouched and green)
+4 files changed, 338 insertions(+), 12 deletions(-); no contracts/schema/allocation/checkpoint-save/release/resume orchestration path touched; pack files untouched; no semantic change to any other claim path (CREATE claim, CHK002 claimCheckpointSave/observe, RES001/RES002 claim primitives are untouched code).

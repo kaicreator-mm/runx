@@ -1,0 +1,17 @@
+=== pre-teardown backend image identity ===
+WARNING: This output is designed for human readability. For machine-readable output, please use --format.
+moby/buildkit:buildx-stable-1                                                                                                       cec9f139f45e        365MB          114MB   U    
+registry:2                                                                                                                          a3d8aaa63ed8       37.4MB         10.3MB   U    
+=== logout throwaway credential from operator docker config ===
+Removing login credentials for 127.0.0.1:5001
+auths after logout: {}
+=== teardown ===
+runx-rt002-registry
+runx-rt002-registry-auth
+runx-rt002-builder removed
+removed /tmp/rt002-auth /tmp/rt002-docker-config /tmp/rt002-buildkitd.toml
+=== post-teardown residue check ===
+no runx-rt002 containers remain
+no runx-rt002 builders remain
+ls: cannot access '/tmp/rt002-auth': No such file or directory
+ls: cannot access '/tmp/rt002-docker-config': No such file or directory

@@ -1,0 +1,56 @@
+tested_sha (C2): 65a9edaed295761a970dfe5142506a095061a9a2
+tree (C2): 49e3beaccf19fa9d68381465e7330a63e1d1402f
+base: 8b49363aea3baa824644e9bb1f1dd826228c46ae (review round E, unchanged; one code commit C2 on top)
+operator: other:zcode-kimi-bld-chk002-utf8-r2 (zcode CLI, dispatch v0.4-CHK002-UTF8-R2, issue #199, repair of review #203 comment 5983777586 P1/P2)
+branch: task/v0.4-CHK002-utf8-codec
+run: run-20261005-utf8-r2
+result: IMPLEMENTATION_READY — five Windows gates PASS on C2; node-agent capture suite PASS on the WSL real tuple on C2 (38/38 = 35 at E + 3 new R2 dir-boundary tests); write set = checkpoint-capture.ts + checkpoint-capture.test.ts only
+
+== what C2 fixes (review #203 P1/P2; dispatch v0.4-CHK002-UTF8-R2) ==
+P1: the directory USTAR fit decision used splitUstarName's guarantee (name portion
+<= 100 bytes) but then re-appended the canonical "/" into the 100-byte name field,
+so any directory whose name portion is exactly 100 bytes produced a 101-byte field
+-> EcfError "tar field overflow" -> IO_FAILURE. Pre-C legal ASCII workspaces that
+captured via the PAX fallback regressed to deterministic capture failure.
+C2 judges directory USTAR fit as byteLength(name, "utf8") + 1 <= 100 (counting the
+re-appended slash): a directory whose split name plus the canonical slash would
+exceed the 100-byte name field takes the existing PAX `path` placeholder path
+(`runx-path/`, canonical dir slash). File/linkname/size fit logic, splitUstarName
+itself, placeholder machinery, member ordering, and manifest identity are untouched.
+P2: directory boundary tests added alongside the file-only UTF8-5 boundaries.
+
+== Windows gates host (01-*.txt .. 05-*.txt; exit in matching .exit files) ==
+host: MINGW64_NT-10.0-26200 3.6.10-710e5275.x86_64 (Windows 10.0.26200)
+node: v24.21.0
+pnpm: 10.15.1
+git: 2.55.0.windows.5
+results (run on C2, exact commands and full output in each file, exits captured by redirect, never through a pipe):
+gate1 pnpm install --frozen-lockfile EXIT=0
+gate2 pnpm --filter @ecf/control-plane typecheck EXIT=0
+gate3 pnpm exec vitest run --project @ecf/control-plane EXIT=0 (24 files passed | 1 skipped; 307 tests passed | 32 skipped — identical counts to run-20261005-utf8; control-plane untouched)
+gate4 pnpm typecheck EXIT=0
+gate5 pnpm test EXIT=0 (104 files passed | 4 skipped; 1473 tests passed | 73 skipped = 1470 at E + 3 new R2 dir-boundary tests; existing codec/oracle tests unchanged and green)
+gate-5 note: the known autocrlf EOL rewrite of packages/network/test/__snapshots__/gateway-config.test.ts.snap occurred and was restored after the run (git checkout --, never committed); no flake, zero failures on the final candidate.
+
+== WSL real-tuple host (06-wsl-capture.txt; runner script wsl-run.sh) ==
+host: Linux Nilar 6.18.40.1-microsoft-standard-WSL2 x86_64; Ubuntu 26.04.1 LTS; ext4 root fs; executed as root via "wsl -u root" (authorized tuple host)
+node: v24.21.0 (/usr/bin/node); git 2.53.0; WSL-side pnpm 10.34.5 (install ran as user cc)
+checkout: fresh Linux checkout /home/cc/runx-chk002-utf8 (--shared local clone) fetched from /mnt/c/xDev/kAiCreator/runx/main/.git (the common gitdir of the chk002-utf8 worktree, whose .git pointer is a Windows path unreadable in WSL) ref task/v0.4-CHK002-utf8-codec, detached HEAD at C2 exactly (65a9edaed295761a970dfe5142506a095061a9a2), 0 dirty entries; pnpm install --frozen-lockfile EXIT=0
+gates: RUNX_CHK002_REAL_LINUX=1 RUNX_CHK002_FS_STORAGE=1 RUNX_CHK002_EXT4=1 RUNX_CHK002_WSL_ROOT=1 TMPDIR=/home/cc/chk002-utf8-r2-tmp (private ext4 dir; findmnt -T FSTYPE=ext4; WSL /tmp is tmpfs and was NOT used)
+result on C2: node-agent checkpoint-capture.test.ts 38/38 passed EXIT=0 (real-Linux codec fidelity oracles P1/P2/N1/N2/N3, R1 capture-scope, R2 scope-bound/foreign-file/root fixtures, the 6 CHK002-UTF8 tests, plus the 3 new R2 dir-boundary tests — the same tests that pass host-safe on Windows)
+postrun cleanliness: no chk002 mounts in the mount table after the run, checkout and TMPDIR removed after evidence capture.
+
+== acceptance-case coverage (dispatch v0.4-CHK002-UTF8-R2 §AC-R2-1/2/3; all direct-construction through the exported capture/encoder surfaces) ==
+AC-R2-1 (a): UTF8-7 — directory path of exactly 100 bytes (the reviewer's counterexample, ASCII): PAX path fallback with runx-path/ placeholder, decoded path byte-identical, validateCheckpointArchive(..., "capture") passes; pre-C2 this threw "tar field overflow". UTF8-9 — end-to-end capture() of a real workspace containing that directory is CAPTURED (in-capture CHK003 self-check PASS by construction) via the PAX branch.
+AC-R2-1 (b): UTF8-7 — max-split 155/1/100 directory boundary (256-byte path): final component fits splitUstarName but not the field with the slash -> PAX fallback; 155/1/99 dir-split control unchanged (USTAR, prefix + slashed name field of exactly 100 bytes).
+AC-R2-1 (c): UTF8-7 — 99-byte directory name control: USTAR with the canonical slash, name field exactly 100 bytes, no PAX record.
+AC-R2-1 (d): UTF8-8 — multibyte directory names at the corrected boundary: 99 UTF-8 bytes -> USTAR with slash; exactly 100 -> PAX fallback (pre-C2 field overflow); 101 -> PAX (no byte-correct USTAR fit); multibyte max-split 155 + "/" + 100-byte multibyte name (256 B) -> PAX and 155/1/99 (255 B) -> USTAR split; every case asserts decoded path bytes === manifest text UTF-8 bytes, so no code point is ever split.
+AC-R2-2: the directory boundary matrix (99/100/101-byte dir names; dir-split 155/1/99 vs 155/1/100; PAX fallback + USTAR + slash-canonical cases) now sits alongside the file-only UTF8-5 boundaries; UTF8-9 closes the loop end-to-end through createCheckpointCapture.capture().
+AC-R2-3: UTF8-1..6 all green on Windows gates and in the WSL 38/38 run; pre-existing suite green (gate3 307/32 = identical counts to run-20261005-utf8; gate5 1473 = 1470 + 3 new); diff vs E touches only checkpoint-capture.ts (+10/-2: the dir-fit judgment and its comment) and checkpoint-capture.test.ts (additive tests); no oracle edits; no other fit logic changed.
+
+== non-claims ==
+Fs storage = development durability only; no power-loss durability claim from process-death/reopen evidence.
+OSS_PRODUCTION_DURABILITY=NOT_CLAIMED (RUNX_CHK002_OSS=1 tuple not run; not dispatched).
+No restore-time (install-scope) semantics changed; checkpoint-restore.ts / checkpoint-save.ts / pack files / oracles untouched by C2.
+No real-Linux-only behavior is claimed beyond the standard node-agent capture suite (the encoding algorithm is proven host-safe; WSL run is regression evidence).
+Not claimed: capture success for ALL legal manifest workspaces — only the dispatched boundary classes (file boundaries at E; directory 99/100/101 and 155/1/99 vs 155/1/100 on C2) are exercised.

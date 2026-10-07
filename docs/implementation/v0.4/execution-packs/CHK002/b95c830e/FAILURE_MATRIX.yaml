@@ -1,0 +1,123 @@
+# BOUND — see banner in EXECUTION_CONTRACT.md; draft wording below is superseded.
+# DRAFT — v0.4-CHK002-P1; not executable until ENV003 binding + Q1 resolution.
+schema: ai-dev/failure-matrix-v4
+task_id: CHK002
+analysis_base: 31cdf272737c604a31ca62eb5549483b4a41cae2
+executable_base: 'b95c830e29323ba694485b10533413d23b142483'
+
+invariants:
+  any_pre_tx2_failure:
+    current_checkpoint: unchanged
+    allocation: unchanged
+    runtime_owner_ended_at: unchanged
+    release_calls: 0
+    provider_release_calls: 0
+  bytes_without_tx2:
+    currentness: false
+    disposition: non_authoritative_orphan
+  capture_failure:
+    partial_manifest_success: forbidden
+    partial_publication: forbidden
+
+failures:
+  - id: CHK002-OVERLAP
+    trigger: active operation already exists
+    oracle: CHK002-N4
+    expected: reject before capture/storage effects
+  - id: CHK002-EXECUTION-RUNNING
+    trigger: live Environment execution exists
+    oracle: CHK002-N5
+    expected: reject before capture; storage put count 0
+  - id: CHK002-STALE-OWNER
+    trigger: generation/owner/incarnation/allocation/op fence differs at node or Tx2
+    expected: typed stale rejection; no publication or release
+  - id: CHK002-NOT-QUIESCENT
+    trigger: ENV003 true-idle proof absent/false
+    expected: capture unreachable; current/allocation unchanged
+  - id: CHK002-UNSUPPORTED-ENTRY
+    trigger: FIFO/socket/device/unsupported entry
+    oracle: CHK002-N1
+    expected: whole Save fails UNSUPPORTED_ENTRY with sanitized relative evidence
+  - id: CHK002-FOREIGN-MOUNT
+    trigger: entry directory st_dev differs from root device
+    oracle: CHK002-N2
+    expected: do not traverse/capture foreign subtree; continue only with same-device tree
+  - id: CHK002-SYMLINK
+    trigger: symlink target leaves root or is dangling
+    oracle: CHK002-P1
+    expected: record opaque link text; never dereference
+  - id: CHK002-QUOTA
+    trigger: entry/file/total limit exceeded
+    oracle: CHK002-N3
+    expected: whole capture failure; no truncated success proof
+  - id: CHK002-ARCHIVE-SELF-CHECK
+    trigger: generated PAX does not validate against generated CHK001 manifest
+    expected: implementation defect/capture failure; upload/publication forbidden
+  - id: CHK002-PUT-FAIL
+    trigger: archive or manifest put fails
+    oracle: CHK002-F1
+    expected: current/allocation retained; release 0; partial object orphan only
+  - id: CHK002-READBACK-FAIL
+    trigger: head/getBytes missing or observed size/hash differs
+    oracle: CHK002-F1
+    expected: backing not durable; Tx2 forbidden
+  - id: CHK002-KILL-BEFORE-TX2
+    trigger: process exits after verified bytes but before publication transaction
+    oracle: CHK002-F2
+    expected: reopen sees prior current; object is orphan only; no implicit recovery publish
+  - id: CHK002-STALE-TX2
+    trigger: generation/state_version/owner/active op/current revision changed
+    oracle: CHK002-N6
+    expected: atomic transaction rolls back; insert=0 pointer change=0 terminal mutation=0
+  - id: CHK002-LATE-COMPLETION
+    trigger: older completion after a newer checkpoint is current
+    oracle: CHK002-F4
+    expected: reject; current never regresses
+  - id: CHK002-RESPONSE-LOSS
+    trigger: client misses terminal response then retries same key/input
+    oracle: CHK002-F3
+    expected: observe same durable op/result; no recapture/new revision
+  - id: CHK002-IDEMPOTENCY-CONFLICT
+    trigger: same request key with different input hash
+    expected: conflict before effects
+  - id: CHK002-READY-SAVING-CONTRADICTION
+    trigger: Builder claim while CHK001 publication still requires READY and bound Tx1 requires SAVING
+    expected: EXECUTION_PACK_INVALID/TASK_PACK_DEFECT; stop and route Controller; never cast/weaken predicate
+  - id: CHK002-ENV003-SEAM-MISSING
+    trigger: merged ENV003 has no bounded typed Save-capture/quiescence extension seam without S0 contract edit
+    expected: TASK_PACK_DEFECT; stop, no generic Job-wire inference
+  - id: CHK002-REAL-TUPLE-MISSING
+    trigger: required Linux/Fs tuple unavailable
+    expected: BLOCKED with command/exit/output; unit/fake evidence is not real-tuple PASS
+  - id: CHK002-OSS-NOT-RUN
+    trigger: RUNX_CHK002_OSS not supplied
+    expected: explicit production OSS/durability NON_CLAIM; required Fs tuple remains independently testable
+
+direct_construction:
+  - { id: CHK002-DC-K1-object-only, expect: no Tx2 authority from object existence }
+  - { id: CHK002-DC-K1-backing, expect: incomplete/mismatched backing denied }
+  - { id: CHK002-DC-K1-authorization, expect: forged/mutated authorization denied }
+  - { id: CHK002-DC-K2-equal, expect: equal revision denied }
+  - { id: CHK002-DC-K2-lower, expect: lower revision denied }
+  - { id: CHK002-DC-K2-late, expect: stale completion zero mutation }
+  - { id: CHK002-DC-K3-release-capability, expect: release/provider hook rejected }
+  - { id: CHK002-DC-K4-fifo, expect: whole failure }
+  - { id: CHK002-DC-K4-socket, expect: whole failure }
+  - { id: CHK002-DC-K4-device, expect: whole failure }
+  - { id: CHK002-DC-K4-unknown, expect: no capture-success proof }
+  - { id: CHK002-DC-K5-symlink-escape, expect: target never read }
+  - { id: CHK002-DC-K5-foreign-device, expect: subtree never traversed }
+  - { id: CHK002-DC-K5-caller-root, expect: alternate root rejected }
+  - { id: CHK002-DC-K6-object-ref, expect: current unchanged }
+  - { id: CHK002-DC-K6-put-return, expect: readback still required }
+  - { id: CHK002-DC-K6-signed-url, expect: URL gives no current authority }
+  - { id: CHK002-DC-MN-restore, expect: restore/install capability rejected }
+  - { id: CHK002-DC-MN-gc, expect: delete/GC capability rejected }
+  - { id: CHK002-DC-MN-key, expect: arbitrary caller key rejected }
+  - { id: CHK002-DC-MN-public-wire, expect: no RES/API/WIR composition }
+
+defect_routing:
+  authority_or_contract: route to '#110' and copy '#124'; do not redesign locally
+  dependency_drift: Controller rebinds after ENV003 merge
+  code_defect: repair same task branch; new SHA invalidates transferred review/real-tuple evidence
+  environment_inability: BLOCKED, never substituted PASS

@@ -1,0 +1,8 @@
+tested_sha (C)=cfba3d649f0eaec527966bd5d8f66761c5db69ff
+tree (C)=279f9eb6456a81bd7d69b5d441dc99eed597f93d
+id -u: 0
+Linux
+Linux Nilar 6.18.40.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Fri Jul 31 22:12:15 UTC 2026 x86_64 GNU/Linux
+node v24.21.0 pnpm 10.15.1
+tmpfs          tmpfs   8190140 252744   7937396   4% /tmp
+operator: claude-code:runx-v04-controller (mechanical WSL root run, no source edits)

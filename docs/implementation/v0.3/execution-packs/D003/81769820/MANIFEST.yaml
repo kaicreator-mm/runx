@@ -1,0 +1,41 @@
+schema: ai-dev/execution-pack-v4
+project: kaicreator-mm/runx
+version: v0.3
+task: D003
+issue: 36
+integration_target: version/v0.3.0
+exact_base: 81769820809df99f6915a22d53a20a6f217e1340
+base_tree: 23d28d0dcd730d8dc9630e472a34d50bc3fe6a7e
+branch: task/v0.3-D003-post-D001-81769820
+pack: docs/implementation/v0.3/execution-packs/D003/81769820/
+frozen_dag: e9af5cef2677c3e9fff93610e790c2c91e9911c1
+upstream_merges:
+  D002: 2fad5a229b4a00a2b15721845659ad8ca9fc21b1
+  E002: 0f084b51c113fece8c3419a578d93793ad9ae958
+  D001: 81769820809df99f6915a22d53a20a6f217e1340
+runtime_reference: 'Issue #67 disposable Windows 11 Node 26.8.1 SQLite 3.53.4 experiment; NON-BINDING'
+review: required_fresh_independent
+risk: high
+freedom: F1_BOUNDED_IMPLEMENTATION
+frozen_authority:
+  task_pack: docs/implementation/v0.3/task-packs/D003_sqlite-single-active.md
+  l3: docs/implementation/v0.3/l3/D003_sqlite-single-active.md
+allowed_write_set:
+  - packages/control-plane/src/store/sqlite.ts
+  - packages/control-plane/test/**
+  - packages/cli/test/ssh-access-durable.test.ts # only bounded fixture compatibility if needed
+  - packages/cli/src/compose.ts # only if proven startup/readiness error mapping needs it
+  - docs/implementation/v0.3/D003-SQLITE-OPERATIONS.md
+forbidden_scope:
+  - general Store/schema redesign
+  - rewriting D001 BreakGlass authority or accepted E002 runner behavior
+  - new PID lockfile, Postgres, distributed locks or HA/NFS promises
+  - conflicting docs/OPERATIONS.md edits while S001 PR #51 owns it
+  - general admission/validation architecture
+required_gates:
+  - real_separate_process_lock_conflict
+  - clean_and_abrupt_process_handover
+  - offline_backup_restore
+  - D001_BreakGlass_and_D002_NodeImage_regression
+  - package_and_full_typecheck_and_tests
+  - required_fresh_independent_review

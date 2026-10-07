@@ -1,0 +1,7 @@
+base: version/v0.4.0@2189c48459ec954fcc11a1aea701fa0d8b20445d packages/control-plane/src/store/sqlite.ts (git blob e7c5328e7e71a189144bf63e49ae418e9c98f702)
+restored: packages/control-plane/src/store/sqlite.ts (git blob e97083af39d1619e003ce3b959401e46a116a19a)
+comment source: eea3425 packages/control-plane/src/store/sqlite.ts (pre-ALLOC001 v0.3 blob cb9b4f400ad86c6fd870f7ce7210486bd1951358)
+method: prettier 3 --print-width 120 + 3-way merge (ours=prettier(eea3425), base=prettier(strip-comments(eea3425)), theirs=prettier(2189c48)); conflicts resolved to theirs code with leading v0.3 comment blocks kept
+check: node asteq.cjs base restored (TypeScript 5.9.3 AST serialization; ignores trivia, comments/JSDoc, redundant parens, trailing commas, type-member separators)
+result: AST_IDENTICAL ab738699fbd5c0a9bbf1c413416de0345bbe68afde8aec4a97c775d6b965b975 nodes=21242
+lines: 714 -> 1951; max line: 1755 -> 538; comments: 32 -> 111

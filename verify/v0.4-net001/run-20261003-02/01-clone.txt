@@ -1,0 +1,26 @@
+Cloning into '/home/cc/runx-net001-v3'...
+done.
+Note: switching to 'd8e04b76bcf8713412686ae9e900f7eff7c1bcba'.
+
+You are in 'detached HEAD' state. You can look around, make experimental
+changes and commit them, and you can discard any commits you make in this
+state without impacting any branches by switching back to a branch.
+
+If you want to create a new branch to retain commits you create, you may
+do so (now or later) by using -c with the switch command. Example:
+
+  git switch -c <new-branch-name>
+
+Or undo this operation with:
+
+  git switch -
+
+Turn off this advice by setting config variable advice.detachedHead to false
+
+HEAD is now at d8e04b7 test(node-agent): fix NET001 B3 test harness — workdir override, closure narrowing, Windows symlink skip (#119)
+HEAD:
+d8e04b76bcf8713412686ae9e900f7eff7c1bcba
+tree:
+10a613737c150417aed1679f6b8a015cd55bad5c
+status --porcelain (must be empty):
+describe: d8e04b7 test(node-agent): fix NET001 B3 test harness — workdir override, closure narrowing, Windows symlink skip (#119)

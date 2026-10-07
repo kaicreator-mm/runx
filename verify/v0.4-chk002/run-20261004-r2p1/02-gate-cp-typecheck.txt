@@ -1,0 +1,6 @@
+== exact command: pnpm --filter @ecf/control-plane typecheck (gate 2, on C'' aa8653c8117394ec9ecce800cf3365ecce4f6c8a)
+2026-10-04T13:26:59Z
+
+> @ecf/control-plane@0.1.0 typecheck C:\xDev\kAiCreator\runx\chk002-r2-repair\packages\control-plane
+> tsc --noEmit -p tsconfig.json
+

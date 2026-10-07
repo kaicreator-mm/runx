@@ -1,0 +1,2 @@
+PASS R7-release terminalizes through the release-internal capture — phase=COMPLETED env=RELEASED
+PASS R7-RELEASED view: no live owner; checkpoint current — state=RELEASED

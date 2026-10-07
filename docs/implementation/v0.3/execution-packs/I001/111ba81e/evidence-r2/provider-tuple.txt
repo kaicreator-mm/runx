@@ -1,0 +1,106 @@
+# I001 R2 provider/boot tuple and resource ledger (2026-09-30, UTC)
+
+PROVIDER=aliyun
+REGION=ap-southeast-1
+ZONE=ap-southeast-1c
+PROVIDER_IMAGE_ID=m-t4ng42o9z10bduq9pptx  (name ecf-i001-r2-055689cd…, UEFI,
+                                            Available, CreationTime
+                                            2026-09-30T14:14:37Z, imported
+                                            from OSS spotpick-ecf-img/
+                                            ecf-i001/055689cd…/ecf-alpine-local.qcow2)
+NODE_IMAGE_REVISION_ID=ni-aliyun-i001r2-055689cd  (activate=false: validation revision;
+                                                   digest=ff01f2a1cf17651a525ab11b394de2c8c08b8a11a6570eea4b8479b556f3587b;
+                                                   build_source=i001:055689cd91a9c3fb8c8ace215e70583bf0d9ebab;
+                                                   CP registry contains this id EXACTLY ONCE)
+INSTANCE_ID=i-t4nj1bitmcz4khyr70uf  (ecs.e-c1m2.large, PostPaid, public IP
+                                     43.98.81.180, hostName i001-smoke, released
+                                     after evidence capture)
+BOOT_SMOKE=PASS (guest-OS level: UEFI boot, DHCP+default route, real Aliyun
+                 metadata user-data executed leaving the exact RunInstances
+                 marker, OpenRC services, pinned identities, Docker absent,
+                 pubkey login OK, password rejected — guest-validation.txt)
+BOOT_SMOKE_REF=this packet + PR #49 R2 closeout comment
+
+## Primary-record chronology (all UTC; source of each stamp in brackets)
+
+14:04:16Z  build completes at 055689cd clean checkout    [build manifest built_at]
+14:12:25Z  OSS object GET-verified: sha256 == output      [driver oss-digest]
+           sha256 ff01f2a1… 413611008 bytes
+14:14:37Z  ImportImage m-t4ng42o9z10bduq9pptx Available   [DescribeImages CreationTime]
+14:26:17Z  CP NodeImage revision registered (HTTP 201)    [registration wall clock;
+           unique in registry — cp-nodeimage-registry.json]
+15:03:39Z  instance i-t4nj1bitmcz4khyr70uf created        [DescribeInstanceAttribute
+                                                           CreationTime, second precision]
+15:04:35Z  guest validated over break-glass SSH           [guest clock, date -u]
+~15:0x     sealed manifest written (sealer wall clock, LAST)
+           sealed-manifest.json — strict bound-mode validation PASS
+
+Enforced by code at seal AND validation time (build → OSS digest → provider
+image → CP revision → instance → guest → seal, monotonic). The sealer refuses
+to write if any record predates another it binds.
+
+## Clock-skew disclosure (measured, bounded)
+
+The build-host clock runs ~10–20 s AHEAD of the Aliyun provider clock
+(instance #1, registered-then-launched within one minute, recorded
+revision created_at 14:26:17Z [build host] vs provider CreationTime
+14:26:07Z; a RunInstances marker set at 15:03:50Z [build host] vs instance #2
+provider CreationTime 15:03:39Z). All sealed-chain adjacencies have gaps ≥ 56 s
+— an order of magnitude beyond the skew — so the recorded ordering is
+skew-immune. The formal chain binds instance #2 for this reason; instance #1
+(i-t4n5ona8j4ndgr15lk5h, first boot attempt) is fully disclosed below with
+its own complete guest validation.
+
+## Resource ledger (end state)
+
+Kept for reviewer inspection:
+- image m-t4ng42o9z10bduq9pptx (ap-southeast-1) + OSS object
+  spotpick-ecf-img/ecf-i001/055689cd91a9c3fb8c8ace215e70583bf0d9ebab/
+  ecf-alpine-local.qcow2 — the R2 validated chain (OSS bytes GET-hash to the
+  output SHA256 ff01f2a1…; recomputable by any authorized reviewer with read
+  access to the bucket).
+- CP registration record (cp-nodeimage-registry.json, captured verbatim from
+  the live CP /v1/node-images response; sqlite primary store sha256
+  981a2f3f1d406223577e603a781bf6b0baf6925674948971335fe1dc32124f6c).
+
+Deleted during this validation (disclosed):
+- instance i-t4nj1bitmcz4khyr70uf (post-evidence, formal-chain instance)
+- instance i-t4n5ona8j4ndgr15lk5h (first boot attempt; superseded by the
+  skew-immune relaunch, see clock-skew disclosure)
+- security group sg-t4n8o4didqjo7ui2wxxf (both break-glass SSH source rules:
+  45.192.138.169/32 and the rotated 37.111.7.163/32)
+- image m-t4n1fbf8ukxfjsovcm6a + OSS object ecf-i001/3419fce6…/ecf-alpine-local.qcow2
+  (the superseded R1-retained tuple — its chain was rejected by review #74)
+
+Pre-existing and untouched: images m-t4n8h0sutbxkv2upz05f (ecf-alpine-local-3g-v3,
+2026-09-28) and m-t4ngl42f6eu6476jc0c9 (Woodpecker_3.18.1, 2026-09-20) — not
+part of the I001 R2 chain.
+
+## Deviations disclosed
+
+- Base bytes + guest apk indexes came via the TUNA mirror (dl-cdn still
+  unreachable from this network). Trust is NOT derived from the mirror: the
+  publisher's committed OpenPGP key verifies a detached signature over the
+  exact base bytes before any mutation, and the pinned SHA512 is enforced
+  against the signed bytes (checksum-authentication.md). apk repository
+  indexes remain signature-verified in-guest. Both transports are recorded
+  in the build manifest.
+- The validation egress IP rotated mid-validation (45.192.138.169 →
+  37.111.7.163); the break-glass SSH security group was extended with the
+  rotated /32 (AuthorizeSecurityGroup, priority 2) and both rules were
+  deleted with the group during cleanup.
+- A throwaway ed25519 validation key was baked into the validation image
+  alongside the two default authorized keys; production activation of this
+  revision is not performed under I001.
+- The formal NodeImage registration ran against a real Control Plane
+  instance (dev composition of the production server/api code started by the
+  committed scripts/image/cp-dev-server.mjs, SQLite store, admin-token
+  bearer auth); the revision is not activated. The committed smoke driver
+  refuses to register a revision_id already present (the R1 duplicate-registry
+  defect is structurally prevented at the driver level; registry durability
+  remains owned by D002).
+- DescribeImages does not echo the OSS import source after completion
+  (DiskDeviceMappings.ossBucket/ossObject return null); the import request's
+  bucket/object binding is evidenced by the committed driver code, its
+  captured invocation output (import-image.json), the GET-verified object
+  digest, and the guest boot proof.

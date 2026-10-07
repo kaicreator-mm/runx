@@ -1,0 +1,11 @@
+command: pnpm exec vitest run --project @ecf/contracts
+
+ RUN  v5.0.1 C:/Dev/Worktrees/runx-worker
+
+
+ Test Files  2 passed (2)
+      Tests  78 passed (78)
+   Start at  18:27:55
+   Duration  857ms (import 45%, transform 44%, tests 10%, worker 2%)
+
+exit: 0

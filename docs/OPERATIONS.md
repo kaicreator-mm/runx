@@ -77,11 +77,16 @@ pnpm install
     "vpcId": "vpc-…",
     "subnetByZone": { "cn-wulanchabu-d": "vsw-…" },
     "securityGroupByRegion": { "cn-wulanchabu": "sg-…" },
-    "egressGateway": null
+    "egressGateway": null,
+    "publicIp": false                 // 弹性 worker 出网：false=私网走 NAT 网关（§10.1）；true=outbound-only 公网 IP
   },
   "nodeImages": [],                   // NodeImageRevision[]（AC5：生产固定 revision）
   "activeNodeImageRevision": null,
-  "network": { "publicIp": false },   // 弹性 worker 出网：false=私网走 NAT 网关（§10.1）；true=outbound-only 公网 IP
+  // ↑ D002（#35）语义：这两个字段只是**首次启动**的一次性种子——数据库里
+  // 没有镜像状态时写入一次（含空列表），此后 SQLite（dbPath）是唯一运行时
+  // 权威：运行中注册/激活的镜像持久化在库里，重启后原样恢复；改配置里的
+  // 旧值不会回滚已激活的 revision。若库中 active id 指向不存在的 revision
+  // （状态损坏），启动直接失败（fail-closed），绝不静默回落"最新镜像"。
   "woodpecker": {                     // §14 autoscaler（见 §7）
     "serverUrl": null, "agentServerUrl": null, "token": null,
     "agentImage": "woodpeckerci/woodpecker-agent:vX@sha256:…",  // digest 必填（G3）
@@ -148,19 +153,31 @@ ECF_AGENT_SECRET=<同 CP 的 secret> \
 node packages/cli/src/main.ts pool register --node-id <nodeId> --cpu 8 --mem 16 --region cn-wulanchabu
 ```
 
-Agent 环境变量（`@ecf/node-agent`）：`ECF_CONTROL_PLANE_URL`*、`ECF_AGENT_TOKEN`*（agent-boot 会签）、`ECF_AGENT_ID`、`ECF_ROLE`（pool/elastic）、`ECF_EPOCH`、`ECF_RUNTIME_BACKEND`（`process|docker|containerd`，默认 process）、`ECF_WORK_DIR`、`ECF_STORAGE_DIR`、`ECF_INTERNAL_CIDRS`、`ECF_HEARTBEAT_INTERVAL_SECONDS`（默认 5）、`ECF_MISSED_HEARTBEAT_LIMIT`（默认 6）。
+Agent 环境变量（`@ecf/node-agent`）：`ECF_CONTROL_PLANE_URL`*、`ECF_AGENT_TOKEN`*（agent-boot 会签）、`ECF_AGENT_ID`、`ECF_ROLE`（pool/elastic）、`ECF_EPOCH`、`ECF_RUNTIME_BACKEND`（`process|docker|containerd`，默认 process）、`ECF_WORK_DIR`、`ECF_STORAGE_DIR`、`ECF_INTERNAL_CIDRS`、`ECF_HEARTBEAT_INTERVAL_SECONDS`（默认 5）、`ECF_MISSED_HEARTBEAT_LIMIT`（默认 6）、`ECF_GATE_DNS_PROBE_NAME` / `ECF_GATE_DNS_PROBE_EXPECT_A`（部署配置的 DNS readiness 探针；不设则带 resolver 的 gate 拓扑拒绝就绪 fail-closed，绝不猜探针）。
 
+> **v0.3 起真实 worker 宿主必须为 Linux（R001-class）**：agent 真实路径（`ecf agent` /
+> `agent-boot --run`）要求宿主具备 **nftables + iproute2**（配置了 DNS readiness 探针时
+> 另需 bind-tools/dig）并以 **root/CAP_NET_ADMIN** 运行。启动时 agent 幂等收敛宿主
+> 网络状态（`net.ipv4.ip_forward=1` 持久化到 `/etc/sysctl.d/` + job 前缀
+> `10.221.0.0/16` 的 MASQUERADE，nft 注释 `ecf:job-nat`），收敛失败即**拒绝启动**
+> （fail-closed；刻意不设 opt-out 开关——逃生口即绕过路径）。此后每个 Job 运行在专用
+> netns 内（默认拒绝 + metadata 丢弃 + scoped 代理唯一出口，见 ARCHITECTURE §3.3），
+> 心跳过期由独立 watchdog 断网。Windows/macOS 开发机请把 agent 放进 WSL2/Linux。
+> 注意区分开发自测路径：`ecf e2e` 与单测内嵌的 agent 是**无 gate** 的开发路径
+> （不经 `main.ts`），不证明任何 gate 行为；gate 的真实环境证据在
+> `verify/v0.3-n002/`（E3 22/22 x2）与 VAL002 包（29/29 x2）。
 > 生产 Worker 用 **Docker/Containerd Runtime**（`ECF_RUNTIME_BACKEND=docker|containerd`），Runtime 以 `image@digest` 物化（G3/AC6）；`process` 仅用于 dev/可信池。
 > Agent 永不持有云凭证（§16.2）；过期/失联由本地 reaper 自杀（§17.4，exit 3=旧 epoch，exit 4=deadman）。
 
 ### 4.3 管理后台
 
 ```bash
-node packages/cli/src/main.ts admin                 # :8788
-# 或独立：ECF_ADMIN_PORT=8788 node packages/admin/src/main.ts
+# 首次启动前必须显式设置非空 bootstrap secret（fail-closed）
+ECF_ADMIN_BOOTSTRAP_PASSWORD=<初始密码> node packages/cli/src/main.ts admin   # :8788
+# 或独立：ECF_ADMIN_BOOTSTRAP_PASSWORD=<初始密码> ECF_ADMIN_PORT=8788 node packages/admin/src/main.ts
 ```
 
-首个 admin 账号：密码打印在登录页一次，或用 `ECF_ADMIN_BOOTSTRAP_PASSWORD` 预设。详见 §6。
+首个 admin 账号：首次启动**前**必须显式设置非空 `ECF_ADMIN_BOOTSTRAP_PASSWORD`——库中无用户且未设置时 `ecf admin` 拒绝启动（fail-closed，exit 2）；密码不会被打印在登录页或任何输出中，也没有默认/随机生成的回退值，仅存 scrypt 哈希。已初始化的库重启时无需再设置该变量。详见 §6。
 
 ### 4.4 Woodpecker autoscaler
 
@@ -226,7 +243,7 @@ node packages/cli/src/main.ts verify lifecycle --provider tencent --region ap-ch
 
 ## 6. 管理后台（`@ecf/admin`）
 
-- 启动：`ecf admin`（:8788）；库 `.ecf/admin.sqlite`；`ECF_ADMIN_BOOTSTRAP_PASSWORD` 预设首个 admin 密码。
+- 启动：`ecf admin`（:8788）；库 `.ecf/admin.sqlite`。**首次启动前必须显式设置非空 `ECF_ADMIN_BOOTSTRAP_PASSWORD`**：库中无用户且未设置 → 拒绝启动（fail-closed，exit 2）；不存在"打印在登录页一次"或随机生成的回退密码，secret 仅存 scrypt 哈希、永不回显。已初始化的库重启时无需再设置（不重复 bootstrap）。
 - 角色：`viewer`（只读）/ `operator`（+提交/取消/释放/注册节点/签发非 admin Token）/ `admin`（+用户管理）。
 - 租户：非 admin 只见本租户 Job/Lease；CSRF 表单防护；会话 8h，禁用/改密即失效。
 - API Token：`Authorization: Bearer ecf-…`（仅创建时显示一次，库内只存 SHA-256）。
@@ -245,7 +262,7 @@ node packages/cli/src/main.ts verify lifecycle --provider tencent --region ap-ch
 | 事项 | 2.x 假设 | 3.x 实测（2026-09, v3.8.0） |
 |---|---|---|
 | Agent 控制通道 | REST :8000 | **gRPC :9000**（`WOODPECKER_GRPC_ADDR`） |
-| Agent 认证 env | `WOODPECKER_AGENT_TOKEN` | **`WOODPECKER_AGENT_SECRET`**（实现双写兼容） |
+| Agent 认证 env | `WOODPECKER_AGENT_TOKEN` | **`WOODPECKER_AGENT_SECRET`**（唯一注入的 token env；2.x `AGENT_TOKEN` 双写兼容已于 2026-10 v0.3 CHORE53 #53/#71 移除） |
 | `WOODPECKER_SERVER` | `http://host:8000` | **`host:9000`（无协议前缀）** |
 | `/api/queue/info` | `{pending: n}` | pending/running 为 **任务数组或 null** + `stats.*_count` |
 | `/api/agents` 空列表 | `[]` | **`null`** |
@@ -298,6 +315,10 @@ node packages/cli/src/main.ts verify lifecycle --provider tencent --region ap-ch
 4. **Sweeper/GC**：只删 `managed ∧ deployment 匹配 ∧ 过期 ∧ 宽限已过`；Lease DB 不可达 → **report-only 不删**；删除前核验归属标签（§17.6）。资源标签：`ecf:managed/deployment/lease/expires_at/tenant/purpose`。
 5. **cancel-reaper**：取消标志在三种情况下必然闭环——Queued/Placing 即时取消；Running 由 owner 心跳 drain；**Acquiring/Preparing 或 owner 失联时由 cancel-reaper 循环强决**（默认与 scheduler 同周期）。
 6. **释放幂等**：`not_found` 视为成功（§17.6）。
+7. **Assignment 投递去重（v0.3 E001/E002）**：同一 immutable assignment 的重复投递在
+   Agent admission 去重（redelivery ≠ retry 权威；新执行需显式 successor；stale
+   attempt/epoch 拒绝）。修复的是协议歧义导致的意外重复执行——不构成 exactly-once，
+   `side_effects=external` 仍永不自动重放。
 
 ---
 
@@ -340,7 +361,7 @@ node packages/cli/src/main.ts verify lifecycle --provider tencent --region ap-ch
 ```bash
 ecf serve [--dev]                 # 控制面
 ecf agent-boot --node-id N --run  # 池节点 agent
-ecf admin                         # 管理后台 :8788
+ecf admin                         # 管理后台 :8788（首次启动需 ECF_ADMIN_BOOTSTRAP_PASSWORD）
 ecf pool list | pool register     # 池管理
 ecf leases [--state X]            # Lease 列表
 ecf lease-release <id> --reason r # 手动释放（幂等）

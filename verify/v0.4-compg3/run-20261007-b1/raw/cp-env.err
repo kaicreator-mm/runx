@@ -1,0 +1,11 @@
+{"role":"cp","registered":{"revision_id":"runtime-compg3-env-busybox","state":"READY","evidence_ref":"oci-registry-manifest-verification"}}
+{"role":"cp","ownerProjectionComposed":true}
+REGISTRY_EVIDENCE []
+LIVE_AGENTS [
+  {
+    "agent_id": "compg3-env-agent",
+    "agent_incarnation_id": "env-inc-7f071a3f-aac1-434b-985b-8efdf8bf3b57",
+    "capability_id": "envcap-d51654ca1b742135d8af1de899b5eb46",
+    "last_seen_at": "2026-10-06T21:35:24Z"
+  }
+]

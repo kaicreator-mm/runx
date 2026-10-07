@@ -1,0 +1,8 @@
+07decca8ece2d3eecbf88a2e4a670765686e5d95e4f580784579e2fb3e4bdba9 *./commands.tsv
+580f04ab2fa947e559eb65cad7fe8a3971d3db5dc47c23e2c92e9b444625b9d0 *./identity.md
+2c7268fbb8a4ebdbe9808c9c15d57b8d8e73fa356dfdbab7f784cfda82952f20 *./raw/01-pnpm-install.log
+0674b169990e84b88ab607c7184285802702b463ddd0fc14cae0bd772e67016e *./raw/02-pnpm-typecheck.log
+96b74cf1dc64c7cc73578b585569a28398550741ea27d883cf5c3bfb1c98b44d *./raw/03-focused-node-agent-cli.log
+450fa901f6bd94d24d0dcf64a52dfb48c6433868e6b99cb78a063799865a7892 *./raw/04-pnpm-test-full.log
+daa48c15f4bd63ffed835a77dd590277efec039d224161a747e2b9c644831328 *./raw/05-int-e3r-blob-shas.txt
+9f5fdc3c0e43eeb1017e6a97e325d13e184bb323da6c8953a524281548207f70 *./raw/06-diffstat.txt

@@ -3,7 +3,37 @@
 > 对应 PRD §27 Release Qualification。所有验证产出证据文件到 `verify-reports/`（JSON 原始证据 + markdown 摘要）。
 > 成本控制：仅使用最小规格 Spot 实例、短 TTL（30–60 分钟 AutoReleaseTime 兜底）、验证结束立即 release。
 
-## 当前状态（2026-09-20 实时更新）
+## v0.3 验证状态（2026-10-01，当前权威）
+
+下文"当前状态"表与 V1/V2/V3 流程是 **v0.2 时代（2026-09-20）的历史记录**，保留不删。
+v0.3 的验证证据链如下（每条绑定 exact SHA 与评审 issue/comment，完整矩阵见
+[docs/implementation/v0.3/RELEASE-QUALIFICATION-v0.3.md](implementation/v0.3/RELEASE-QUALIFICATION-v0.3.md)）：
+
+- **冻结 DAG 全任务接受/合并**：S001/D001/D002/D003/W001/I001/V001/E001+E002/N001+N002/INT001
+  及支持泳道（CHORE52/CHORE53/#79 文档一致性/W-ENV #96），registry：
+  `docs/implementation/v0.3/TASK_PACKS.json`（含每任务评审绑定与合并 SHA）。
+- **真实网络硬门（v0.3 之前该声明为假——R001 E3 FAIL 已记录；v0.3 起为真）**：
+  N002 在真实 Aliyun 双独立实例上 22/22 x2（metadata 丢弃、默认拒绝、scoped 代理
+  字节计量、DNS 策略、篡改检测、watchdog 验证断网、teardown），证据
+  `verify/v0.3-n002/evidence/e3-20261001T090601Z-aliyun-r{1,2}/`；随后修复评审发现
+  E3-1（DNS readiness 探针假阳性，commit 7064634）与 E3-2（宿主前置 provisioning
+  归属 node-agent 启动收敛）。
+- **INT001 收敛**：产品 wiring（宿主 provisioner + DNS 探针组合 + J1–J3 关键旅程
+  测试），证据 `verify/v0.3-int001/`，评审 PR #100 评论 5930924106 PASS。
+- **exact-SHA 验证（VAL001/#45）**：首轮 `val001-20261001T121927Z` **FAIL**——
+  真实缺陷 VAL001-1（host-provision 的 nft comment 未按 nft 语法加引号，新鲜
+  worker 永远无法收敛；fail-closed 保持，无不安全 admission）→ 有界修复 PR #101
+  （cafa062 + 强化测试接缝 + 变异验证，修复评审 5932094993 PASS）→ 合并为候选
+  `bd4237f`/tree `f0edcdb5` → **VAL002 `val002-20261001T131114Z` PASS**（#45 终端
+  评论 5932589370）：双新鲜真实 Aliyun 实例 P+C+N 29/29 x2 全程产品 provisioner
+  （零 out-of-band 状态）、本地 81 文件/1018 测试、27 行历史证据 blob 重绑定、
+  云上零残留。证据分支 `val002-20261001T131114Z`。
+- **W-ENV 保留环境否定验证**：reserved Woodpecker env（SECRET/TOKEN/MAX_WORKFLOWS）
+  fail-closed 拒绝 + 池 MAX=1（#96/PR #97），证据 `verify/v0.3-w-env/`。
+
+Task/PR PASS ≠ Release PASS；Release 判定见 RELEASE-QUALIFICATION 矩阵与 Version Controller。
+
+## 历史状态（2026-09-20，v0.2 时代记录，保留）
 
 | 项目 | 状态 | 证据 |
 |---|---|---|
@@ -14,7 +44,7 @@
 | V3 本地全链路 E2E | ✅ **26/26 PASS**（AC1 固定池 + AC2 弹性溢出 + 日志/artifact/证据/零泄漏） | `ecf e2e` 命令 |
 | 管理端完整流程 | ✅ **17/17 PASS**（admin UI 驱动：提交→固定池完成→日志/artifact/证据→占满池→弹性溢出证据（含"为什么没用固定池"）→弹性完成→取消；`scripts/admin-flow.ts` 可复跑） | 会话输出（2026-09-20） |
 | AC9 Woodpecker（本地栈） | ✅ **7/7 PASS**（WSL docker 全链路：queue pending → scaler acquire（幂等）→ digest 锁定 agent 引导 → gRPC 认证 → workflow success → idle timeout release → 容量归还 → 清理） | `verify-reports/v3-woodpecker-ac9.json` |
-| AC9 Woodpecker（远程 45.192.138.83） | ⛔ BLOCKED — TCP 全端口对本机出口不可达（诊断见下） | — |
+| AC9 Woodpecker（远程 45.192.138.83） | ⛔ BLOCKED — TCP 全端口对本机出口不可达（诊断见下；**该历史地址已废弃**，生产 Woodpecker 服务器（47.79.240.83）实测兼容与接入参数见 `docs/INFRA.md`「Woodpecker 服务器」节） | — |
 
 ### 本轮（乌兰察布/成都/管理端流程）发现并修复的真实缺陷（全部带回归测试）
 
@@ -31,7 +61,7 @@
 1. **woodpecker 包**：3.8 队列形状（`pending` 可为 null/任务数组/计数 + `stats.*_count`）三态兼容解析
 2. **woodpecker 包**：`/api/agents` 无 agent 时返回 `null` 而非 `[]`
 3. **scaler**：`agentServerUrl` 分离（scaler API 地址 vs 容器内 agent 可达地址；容器里 localhost=自身）
-4. **bootstrap/CP launcher**：3.x agent 认证 env 是 `WOODPECKER_AGENT_SECRET`（gRPC token），非 2.x 的 `WOODPECKER_AGENT_TOKEN` —— 双写兼容
+4. **bootstrap/CP launcher**：3.x agent 认证 env 是 `WOODPECKER_AGENT_SECRET`（gRPC token），非 2.x 的 `WOODPECKER_AGENT_TOKEN` —— AC9 当时（2026-09）以双写兼容实现；该双写已于 2026-10 v0.3 CHORE53（#53/#71）移除，现仅注入 `WOODPECKER_AGENT_SECRET`
 5. **scaler 空闲检测重写**：`last_work`（最后工作流时间戳）+ `queue.running` 全局静默门；`last_contact` 新鲜度不是忙碌信号（健康 agent 持续轮询）；Bound 启动保护时间盒化（池式 lease 永久 Bound，超时未注册视为死重释放）
 6. **CP launcher**：docker socket 挂载（agent 以兄弟容器跑 pipeline 步骤；§16.4 边界注释）
 7. **基础设施**：woodpecker 3.x agent gRPC 端口 9000（非 REST 8000）；gitea ROOT_URL 须为容器可达地址（172.17.0.1:3000）否则 clone DNS 失败；OAuth consent 页自动授权；3.x token 端点消失 → 本地按 PostToken 算法（HS256+user.hash）自签 JWT

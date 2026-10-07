@@ -1,0 +1,12 @@
+{
+  "status": 404,
+  "body": {
+    "ok": false,
+    "error": {
+      "code": "not_visible",
+      "message": "resource not visible",
+      "operation_id": null,
+      "retryable": false
+    }
+  }
+}

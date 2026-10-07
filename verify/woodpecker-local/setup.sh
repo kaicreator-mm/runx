@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Provisions the local Woodpecker verification stack (run inside WSL as root):
+# Provisions the local Woodpecker verification stack on an authorized Docker host:
 #   gitea (forge) + woodpecker-server, OAuth wiring, admin token, demo repo
 #   with a .woodpecker.yaml pipeline, and repo activation.
 # Outputs state.json (secrets! gitignored) consumed by run-ac9.sh.
@@ -10,7 +10,7 @@ export NO_PROXY="$no_proxy"
 
 log() { echo "[setup $(date +%H:%M:%S)] $*"; }
 
-# 0. host aliases so container DNS names also resolve on the WSL host
+# 0. host aliases so container DNS names also resolve on the Docker host
 if ! grep -q "woodpecker-server" /etc/hosts; then
   echo "127.0.0.1 gitea woodpecker-server" >> /etc/hosts
   log "added /etc/hosts aliases: gitea, woodpecker-server"
@@ -55,8 +55,7 @@ else
     log "removed stale OAuth app id=$ID"
   done
   OAUTH=$(curl -sf -u "$GITEA_USER:$GITEA_PASS" -X POST http://localhost:3000/api/v1/user/applications/oauth2 \
-    -H 'Content-Type: application/json' \
-    -d '{"name":"woodpecker-ecf","redirect_uris":["http://woodpecker-server:8000/authorize"],"confidential_client":true}') \
+    -H 'Content-Type: application/json' -d '{"name":"woodpecker-ecf","redirect_uris":["http://woodpecker-server:8000/authorize"],"confidential_client":true}') \
     || { log "OAuth app creation curl failed"; exit 1; }
   WP_GITEA_CLIENT=$(echo "$OAUTH" | jq -r .client_id)
   WP_GITEA_SECRET=$(echo "$OAUTH" | jq -r .client_secret)
@@ -73,10 +72,10 @@ source .env
 docker compose up -d woodpecker-server
 log "waiting for woodpecker-server..."
 for _ in $(seq 1 90); do
-  curl -sf http://localhost:8000/healthz >/dev/null 2>&1 && break
+  curl -sf http://localhost:${WP_HTTP_PORT:-8000}/healthz >/dev/null 2>&1 && break
   sleep 1
 done
-curl -sf http://localhost:8000/healthz >/dev/null || { log "woodpecker not healthy; logs:"; docker compose logs --tail 30 woodpecker-server; exit 1; }
+curl -sf http://localhost:${WP_HTTP_PORT:-8000}/healthz >/dev/null || { log "woodpecker not healthy; logs:"; docker compose logs --tail 30 woodpecker-server; exit 1; }
 log "woodpecker-server healthy"
 
 # 6. woodpecker admin token (OAuth session + locally signed UserToken JWT)
@@ -84,8 +83,10 @@ bash ./get-wp-token.sh /tmp/wp-token || { log "token flow failed"; exit 1; }
 WP_TOKEN=$(cat /tmp/wp-token)
 log "woodpecker admin token obtained"
 
-# 7. agent image pinned by digest (G3) + pipeline base image pre-pulled
-AGENT_TAG=${WP_AGENT_TAG:-v3.8.0}
+# 7. W001 verification tuple: Woodpecker 3.18.1 agent, pinned by digest (G3).
+#    WP_AGENT_TAG remains overridable for explicit comparison runs, but 3.18.1
+#    is the default authority for this profile.
+AGENT_TAG=${WP_AGENT_TAG:-v3.18.1}
 docker pull "woodpeckerci/woodpecker-agent:$AGENT_TAG" >/dev/null
 AGENT_IMAGE=$(docker inspect --format '{{index .RepoDigests 0}}' "woodpeckerci/woodpecker-agent:$AGENT_TAG")
 docker pull alpine:3.20 >/dev/null
@@ -117,10 +118,10 @@ cd - >/dev/null
 
 # 9. activate the repo in woodpecker 3.x: POST /api/repos?forge_remote_id=<gitea id>
 GITEA_REPO_ID=$(curl -sf -u "$GITEA_USER:$GITEA_PASS" http://localhost:3000/api/v1/repos/ecf/demo | jq .id)
-ACT=$(curl -sf -X POST -H "Authorization: Bearer $WP_TOKEN" "http://localhost:8000/api/repos?forge_remote_id=$GITEA_REPO_ID" || true)
+ACT=$(curl -sf -X POST -H "Authorization: Bearer $WP_TOKEN" "http://localhost:${WP_HTTP_PORT:-8000}/api/repos?forge_remote_id=$GITEA_REPO_ID" || true)
 WP_REPO_ID=$(echo "$ACT" | jq -r '.id // empty' 2>/dev/null || true)
 if [ -z "$WP_REPO_ID" ]; then
-  WP_REPO_ID=$(curl -sf -H "Authorization: Bearer $WP_TOKEN" http://localhost:8000/api/repos | jq -r '[.[] | select(.owner=="ecf" and .name=="demo")][0].id // empty')
+  WP_REPO_ID=$(curl -sf -H "Authorization: Bearer $WP_TOKEN" http://localhost:${WP_HTTP_PORT:-8000}/api/repos | jq -r '[.[] | select(.owner=="ecf" and .name=="demo")][0].id // empty')
   log "repo already active (id=$WP_REPO_ID)"
 else
   log "repo activated in woodpecker (id=$WP_REPO_ID)"
@@ -129,11 +130,13 @@ fi
 
 # 10. state.json
 umask 077
+WP_LOCAL_URL="http://localhost:${WP_HTTP_PORT:-8000}"
 jq -n \
   --arg gitea_user "$GITEA_USER" --arg gitea_pass "$GITEA_PASS" \
   --arg client "$WP_GITEA_CLIENT" --arg client_secret "$WP_GITEA_SECRET" \
   --arg wp_token "$WP_TOKEN" --arg agent_image "$AGENT_IMAGE" --arg wp_repo_id "$WP_REPO_ID" \
-  '{gitea_user:$gitea_user, gitea_pass:$gitea_pass, gitea_client_id:$client, gitea_client_secret:$client_secret, wp_token:$wp_token, agent_image:$agent_image, repo:"ecf/demo", wp_repo_id:($wp_repo_id|tonumber), woodpecker_url:"http://localhost:8000", gitea_url:"http://localhost:3000"}' \
+  --arg wp_url "$WP_LOCAL_URL" \
+  '{gitea_user:$gitea_user, gitea_pass:$gitea_pass, gitea_client_id:$client, gitea_client_secret:$client_secret, wp_token:$wp_token, agent_image:$agent_image, repo:"ecf/demo", wp_repo_id:($wp_repo_id|tonumber), woodpecker_url:$wp_url, gitea_url:"http://localhost:3000"}' \
   > state.json
 chmod 600 state.json .env
-log "SETUP-OK — state.json written (queue: $(curl -sf -H "Authorization: Bearer $WP_TOKEN" http://localhost:8000/api/queue/info | jq -c .))"
+log "SETUP-OK — state.json written (queue: $(curl -sf -H "Authorization: Bearer $WP_TOKEN" http://localhost:${WP_HTTP_PORT:-8000}/api/queue/info | jq -c .))"

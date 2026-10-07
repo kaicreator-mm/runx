@@ -1,0 +1,17 @@
+seq	command	exit	artifact	notes
+01	pnpm install --frozen-lockfile	0	raw/01-gate-install.txt	gates rerun at the R4 harness head 71139e06 (Windows; frozen lockfile, no dependency change; packages/ tree == the #231 integration head 0e4a53c — harness-only deltas)
+02	pnpm --filter @ecf/control-plane typecheck	0	raw/02-gate-cp-typecheck.txt	gate 2
+03	pnpm exec vitest run --project @ecf/control-plane	0	raw/03-gate-cp-vitest.txt	gate 3 (489 passed | 32 skipped — the #231 lifecycle-convergence suite grew the CP suite from R3's 481)
+04	pnpm typecheck	0	raw/04-gate-full-typecheck.txt	gate 4 (all workspace packages)
+05	pnpm test	0	raw/05-gate-full-test.txt	gate 5 (1790 passed | 86 skipped; snapshot EOL rewrite restored, never committed)
+06	wsl -u root -- bash run-wsl.sh preflight (from the WSL clone /root/int001-run/runx @ 0580529ccd802173b66e511086677f26728b90ce (identical packages/ tree; gates commit 71139e0))	0	08-tuple-preflight.txt	DC-TU-1 WSL tuple preflight (kernel 6.18.40.1-microsoft-standard-WSL2, docker 29.1.3, buildx 0.30.1, nft/ip/dig/nsenter, holder frozen digest, throwaway registry:2 + pushed base digest sha256:66a6306d…, docker-container builder, DNS fixture 10.220.53.1 -> 198.51.100.10, host converge E3-2)
+07	Windows-side preflight (browser launch; forwarding note)	0	10-win-preflight.txt	DC-TU-1 Windows side (playwright chromium 153.0.8010.12 user-level cache; direct mirrored-loopback used in-run; relay machinery committed as fallback)
+08	git bundle -> WSL clone /root/int001-run/runx (detached at the R4 harness head 71139e06) + run-wsl.sh up cj <evdir> (INT001_UI_WINDOW=3600)	0	11-cj-drive.txt + 11-neg-wsl-drive.txt	INT001-P1 CJ — the FULL s1-s13 TRIPLE PASS on the #231 head (R3 defects #4/#6 FIXED: s7 save C1 terminal+succeeded, s8-s13 all live incl. the s11 generation-2 worker-B resume) + N1/N2/N3/N4/N5/N6/N9 WSL legs ALL PASS (#5/#7 FIXED: no NOT_QUIESCENT refusals; N9 delete terminalizes to DELETED+purge_pending) + postmortem + teardown (browser-after-drivers serialization via api-drivers-done.marker)
+09	bash run-cj-browser.sh <root> <evdir> 48080 (INT001_API_WAIT_ITER=720; waits for api-drivers-done.marker)	0	screenshots/p1-*.png	P1 browser legs (the full s0-s13 UI journey incl. SAVING/RELEASING/RESUMING windows; N10 pill==API on every sampled nonterminal state)
+10	wsl -u root -- bash run-wsl.sh up p2 <evdir>	0	11-p2-drive.txt	INT001-P2 §7 reuse — FULL PASS (job lane + environment leg + the digest chain closed on both lanes)
+11	bash run-win-negatives.sh <evdir>	0	11-neg-win-drive.txt + 12-neg-win-ui.txt	Windows loopback negatives (N7/N8 full PASS; N3/N4/N5/N9 win-admission PASS; N6 win wire fence PASS-partial; N10 pill truths PASS)
+12	post-teardown sqlite facts capture (the postmortem queries after CP exit; node:sqlite over the cp-*.sqlite files)	0	raw/17-postmortem-sqlite.txt	cj+p2 durable rows: ops/envs/allocations/checkpoints/runtime owners/pool ledger
+13	node lib/evidence.mjs sanitize <runDir> <secrets>	0	raw/14-sanitize.txt	DC-SAN-1 sanitizer gate (no credentials in committed artifacts)
+14	node lib/evidence.mjs np-diff <repoRoot> 0e4a53c	0	raw/15-np-diff.txt	DC-NP-1 zero product-source delta vs the #231 integration head (packages/ identical to 0e4a53c)
+15	git rev-parse HEAD^{tree} + HEAD (candidate binding)	0	raw/16-candidate-tree.txt	DC-ID-1 candidate SHA/tree binding
+16	node lib/evidence.mjs sha256sums <runDir>	0	SHA256SUMS	bundle checksums over committed blob bytes

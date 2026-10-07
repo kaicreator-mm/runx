@@ -1,0 +1,3 @@
+PASS execute claim accepted through the invoke route — phase=ADMITTED op=env-op-e089352b394e82742e190d153d505c6ac3194128
+PASS ORACLE-B: EXECUTE ran through the REAL polling agent to a terminal COMPLETED op — outcome=succeeded phase=COMPLETED env=READY
+PASS ORACLE-B: execution row terminal with exit code 0 — status=TERMINAL result={"exitCode":0,"idle":{"owned_descendants_reaped":true,"owned_container_reaped":true,"gate_torn_down":true}}

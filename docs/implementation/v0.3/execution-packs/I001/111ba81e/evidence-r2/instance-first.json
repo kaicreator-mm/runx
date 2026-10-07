@@ -1,0 +1,4 @@
+instance i-t4n5ona8j4ndgr15lk5h: Pending
+instance i-t4n5ona8j4ndgr15lk5h: Starting
+instance i-t4n5ona8j4ndgr15lk5h: Running
+{"instanceId":"i-t4n5ona8j4ndgr15lk5h","status":"Running","imageId":"m-t4ng42o9z10bduq9pptx","publicIpAddress":["43.98.81.180"],"hostName":"i001-smoke"}

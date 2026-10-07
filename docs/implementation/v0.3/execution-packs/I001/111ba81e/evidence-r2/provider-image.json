@@ -1,0 +1,15 @@
+{
+  "imageId": "m-t4ng42o9z10bduq9pptx",
+  "name": "ecf-i001-r2-055689cd91a9c3fb8c8ace215e70583bf0d9ebab",
+  "status": "Available",
+  "bootMode": "UEFI",
+  "creationTime": "2026-09-30T14:14:37Z",
+  "sizeGib": 5,
+  "diskDeviceMappings": [
+    {
+      "ossBucket": null,
+      "ossObject": null,
+      "format": "QCOW2"
+    }
+  ]
+}

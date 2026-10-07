@@ -127,6 +127,201 @@ CREATE TABLE IF NOT EXISTS assignments (
   PRIMARY KEY (lease_id, job_id)
 );
 
+-- ALLOC001: durable ownership/effect truth for long-lived Environment
+-- reservations. Generic Job durable truth remains jobs/assignments/leases so
+-- the frozen AgentGateway terminal path does not leave a parallel Job record.
+CREATE TABLE IF NOT EXISTS allocations (
+  allocation_id      TEXT PRIMARY KEY,
+  consumer_kind      TEXT NOT NULL,
+  consumer_id        TEXT NOT NULL,
+  generation         INTEGER NOT NULL,
+  owner_id           TEXT NOT NULL,
+  acquire_effect_key TEXT NOT NULL,
+  input_hash         TEXT NOT NULL,
+  resource_kind      TEXT,
+  node_id            TEXT,
+  cpu                REAL,
+  memory_gib         REAL,
+  lease_id           TEXT,
+  lease_epoch        INTEGER,
+  state              TEXT NOT NULL DEFAULT 'intent',
+  release_effect_key TEXT,
+  release_outcome    TEXT,
+  last_error         TEXT,
+  created_at         TEXT NOT NULL,
+  updated_at         TEXT NOT NULL,
+  CHECK (consumer_kind = 'environment'),
+  CHECK (generation >= 1),
+  CHECK (state IN ('intent','live','releasing','released','ambiguous')),
+  CHECK (resource_kind IS NULL OR resource_kind IN ('fixed_pool','lease'))
+);
+
+-- RT003: durable OCI revision registry. Build operation currentness and READY
+-- publication are deliberately separate from legacy NodeImage/config rows.
+CREATE TABLE IF NOT EXISTS runtime_build_sources (
+  tenant      TEXT NOT NULL,
+  source_id   TEXT NOT NULL,
+  source_json TEXT NOT NULL,
+  created_at  TEXT NOT NULL,
+  PRIMARY KEY (tenant, source_id)
+);
+
+CREATE TABLE IF NOT EXISTS runtime_build_operations (
+  operation_id         TEXT PRIMARY KEY,
+  tenant               TEXT NOT NULL,
+  request_key          TEXT NOT NULL,
+  input_hash           TEXT NOT NULL,
+  operation_token      TEXT NOT NULL,
+  state                TEXT NOT NULL,
+  source_id            TEXT NOT NULL,
+  request_json         TEXT NOT NULL,
+  backend_result_json  TEXT,
+  error                TEXT,
+  private_evidence_ref TEXT,
+  created_at           TEXT NOT NULL,
+  updated_at           TEXT NOT NULL,
+  UNIQUE (tenant, request_key),
+  CHECK (state IN ('REQUESTED','BUILDING','VERIFYING','READY','FAILED','PUBLICATION_AMBIGUOUS'))
+);
+
+CREATE TABLE IF NOT EXISTS runtime_revisions (
+  revision_id     TEXT PRIMARY KEY,
+  tenant          TEXT NOT NULL,
+  state           TEXT NOT NULL,
+  source_kind     TEXT NOT NULL,
+  source_id       TEXT,
+  build_id        TEXT,
+  prebuilt_index  TEXT,
+  repository      TEXT NOT NULL,
+  manifest_digest TEXT NOT NULL,
+  platform        TEXT NOT NULL,
+  record_json     TEXT NOT NULL,
+  created_at      TEXT NOT NULL,
+  CHECK (state = 'READY'),
+  CHECK (source_kind IN ('dockerfile','prebuilt'))
+);
+
+CREATE TABLE IF NOT EXISTS runtime_consumer_references (
+  tenant        TEXT NOT NULL,
+  revision_id   TEXT NOT NULL,
+  consumer_kind TEXT NOT NULL,
+  consumer_id   TEXT NOT NULL,
+  certainty     TEXT NOT NULL DEFAULT 'retained',
+  created_at    TEXT NOT NULL,
+  PRIMARY KEY (tenant, revision_id, consumer_kind, consumer_id),
+  CHECK (consumer_kind IN ('job','environment')),
+  CHECK (certainty IN ('retained','uncertain'))
+);
+
+-- ENV002: durable Environment authority.
+CREATE TABLE IF NOT EXISTS environments (
+  env_id                     TEXT PRIMARY KEY,
+  tenant                     TEXT NOT NULL,
+  revision_id                TEXT NOT NULL,
+  workspace_contract_json    TEXT NOT NULL,
+  compute_json               TEXT NOT NULL,
+  network_json               TEXT NOT NULL,
+  state                      TEXT NOT NULL,
+  generation                 INTEGER NOT NULL,
+  state_version              INTEGER NOT NULL,
+  current_owner_id           TEXT,
+  current_checkpoint_id      TEXT,
+  next_checkpoint_revision   INTEGER NOT NULL DEFAULT 1,
+  active_operation_id        TEXT,
+  deleted_at                 TEXT,
+  purge_status               TEXT NOT NULL DEFAULT 'NONE',
+  created_at                 TEXT NOT NULL,
+  updated_at                 TEXT NOT NULL,
+  CHECK (generation >= 1),
+  CHECK (state_version >= 0),
+  CHECK (next_checkpoint_revision >= 1),
+  CHECK (state IN ('CREATING','READY','SAVING','RELEASING','RESUMING','DELETING','RELEASED','DELETED')),
+  CHECK (purge_status IN ('NONE','PENDING','DEFERRED'))
+);
+
+CREATE TABLE IF NOT EXISTS environment_runtime_owners (
+  owner_id              TEXT PRIMARY KEY,
+  env_id                TEXT NOT NULL,
+  generation            INTEGER NOT NULL,
+  allocation_json       TEXT NOT NULL,
+  node_id               TEXT NOT NULL,
+  agent_incarnation_id  TEXT NOT NULL,
+  materialization_id    TEXT NOT NULL,
+  actual_digest         TEXT NOT NULL,
+  workspace_instance    TEXT NOT NULL,
+  capability_id         TEXT NOT NULL,
+  enforcer_id           TEXT,
+  ended_at              TEXT,
+  created_at            TEXT NOT NULL,
+  FOREIGN KEY (env_id) REFERENCES environments(env_id),
+  CHECK (generation >= 1)
+);
+
+CREATE TABLE IF NOT EXISTS environment_operations (
+  op_id                  TEXT PRIMARY KEY,
+  operation_token        TEXT NOT NULL UNIQUE,
+  env_id                 TEXT NOT NULL,
+  expected_generation    INTEGER NOT NULL,
+  expected_state_version INTEGER NOT NULL,
+  kind                   TEXT NOT NULL,
+  idempotency_key        TEXT NOT NULL,
+  input_hash             TEXT NOT NULL,
+  phase                  TEXT NOT NULL,
+  pinned_owner_id        TEXT,
+  pinned_checkpoint_id   TEXT,
+  effect_ids_json        TEXT NOT NULL DEFAULT '[]',
+  result_json            TEXT,
+  error                  TEXT,
+  requires_verification  INTEGER NOT NULL DEFAULT 0,
+  created_at             TEXT NOT NULL,
+  updated_at             TEXT NOT NULL,
+  FOREIGN KEY (env_id) REFERENCES environments(env_id),
+  UNIQUE (env_id, idempotency_key),
+  CHECK (expected_generation >= 1),
+  CHECK (expected_state_version >= 0),
+  CHECK (kind IN ('CREATE','EXECUTE','SAVE','RELEASE','RESUME','DELETE')),
+  CHECK (phase IN ('ADMITTED','RUNNING','COMPLETED','FAILED')),
+  CHECK (requires_verification IN (0,1))
+);
+
+CREATE TABLE IF NOT EXISTS environment_executions (
+  execution_id         TEXT PRIMARY KEY,
+  env_id               TEXT NOT NULL,
+  owner_id             TEXT NOT NULL,
+  generation           INTEGER NOT NULL,
+  agent_incarnation_id TEXT NOT NULL,
+  op_id                TEXT NOT NULL,
+  spec_json             TEXT NOT NULL,
+  status                TEXT NOT NULL,
+  gate_id               TEXT,
+  stdout_ref            TEXT,
+  stderr_ref            TEXT,
+  result_json           TEXT,
+  created_at            TEXT NOT NULL,
+  updated_at            TEXT NOT NULL,
+  FOREIGN KEY (env_id) REFERENCES environments(env_id),
+  CHECK (generation >= 1),
+  CHECK (status IN ('ACCEPTED','STARTED','TERMINAL','AMBIGUOUS'))
+);
+
+-- CHK002: immutable published checkpoint metadata. Object bytes are outside
+-- SQLite; this row exists only after fenced Tx2 publication.
+CREATE TABLE IF NOT EXISTS checkpoints (
+  checkpoint_id        TEXT PRIMARY KEY,
+  tenant               TEXT NOT NULL,
+  env_id               TEXT NOT NULL,
+  checkpoint_revision  INTEGER NOT NULL,
+  descriptor_json      TEXT NOT NULL,
+  op_id                 TEXT NOT NULL UNIQUE,
+  owner_id              TEXT NOT NULL,
+  generation            INTEGER NOT NULL,
+  committed_at          TEXT NOT NULL,
+  FOREIGN KEY (env_id) REFERENCES environments(env_id),
+  CHECK (checkpoint_revision >= 1),
+  CHECK (generation >= 1),
+  UNIQUE (env_id, checkpoint_revision)
+);
+
 -- Woodpecker agent-lease extras (§14, §21 M7): lease = woodpecker AGENT, not
 -- a workflow. Links the lease to its pool launcher job / node and keeps the
 -- bootstrap spec (per-lease agent token — task-scoped credential, §16.3/P9).
@@ -141,6 +336,94 @@ CREATE TABLE IF NOT EXISTS woodpecker_leases (
   created_at     TEXT NOT NULL
 );
 
+-- D002 (#35): durable NodeImage registry. node_image_registry_state is the
+-- one-time initialization marker — an intentionally empty registry is still
+-- initialized durable authority, so config can never re-seed it later.
+CREATE TABLE IF NOT EXISTS node_image_revisions (
+  revision_id  TEXT PRIMARY KEY,
+  payload_json TEXT NOT NULL,
+  created_at   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS node_image_registry_state (
+  singleton          INTEGER PRIMARY KEY CHECK(singleton = 1),
+  active_revision_id TEXT,
+  initialized_at     TEXT NOT NULL,
+  updated_at         TEXT NOT NULL
+);
+
+-- D001 (#34): durable break-glass SSH ownership. One row per break-glass
+-- operation lifecycle; allocation_id/public_ip are nullable until the provider
+-- resource is observed (write-ahead intent first, observation second). state
+-- 'released' is the ONLY terminal state — 'error' stays nonterminal so close
+-- and reconcile remain retryable.
+CREATE TABLE IF NOT EXISTS breakglass_ssh (
+  operation_id     TEXT PRIMARY KEY,
+  deployment       TEXT NOT NULL,
+  provider         TEXT NOT NULL,
+  region           TEXT NOT NULL,
+  lease_id         TEXT NOT NULL,
+  instance_id      TEXT NOT NULL,
+  ssh_port         INTEGER NOT NULL,
+  source_cidr      TEXT NOT NULL,
+  provider_identity TEXT,
+  allocation_id    TEXT,
+  public_ip        TEXT,
+  ownership_source TEXT NOT NULL DEFAULT 'ecf_allocated',
+  state            TEXT NOT NULL DEFAULT 'requested',
+  last_error       TEXT,
+  created_at       TEXT NOT NULL,
+  updated_at       TEXT NOT NULL
+);
+
+-- N002 F1: durable per-job network enforcement bindings (N001 §4), tied to
+-- lease/assignment lifecycle — NOT a parallel ad-hoc state store. The row is
+-- written ahead of assignment delivery (status 'installing') with the exact
+-- policy_revision the agent's deterministic compiler must reproduce; the
+-- worker half drives installing→ready (Running status: admission passed) and
+-- every terminal path ends stale (released after job/lease turnover) or
+-- failed. Identity is the execution tuple; at most ONE live gate per job is
+-- enforced by the partial unique index (a second live row for the same job
+-- fails closed even for writers bypassing the transition guard).
+CREATE TABLE IF NOT EXISTS enforcement_bindings (
+  job_id           TEXT NOT NULL,
+  lease_id         TEXT NOT NULL,
+  epoch            INTEGER NOT NULL,
+  policy_revision  TEXT NOT NULL,
+  enforcer_id      TEXT NOT NULL,
+  enforcer_revision TEXT NOT NULL,
+  netns_name       TEXT NOT NULL,
+  veth_host        TEXT NOT NULL,
+  veth_job         TEXT NOT NULL,
+  job_addr_cidr    TEXT NOT NULL,
+  job_gateway      TEXT NOT NULL,
+  status           TEXT NOT NULL,
+  last_reason      TEXT,
+  created_at       TEXT NOT NULL,
+  updated_at       TEXT NOT NULL,
+  PRIMARY KEY (job_id, lease_id, epoch)
+);
+
+-- Lifecycle-Convergence #8 (#230): durable placement-rejection records for
+-- Environment acquisitions. The INT001 R3 CREATE stranding was undiagnosable
+-- because ALLOC001's rejection evidence (SharedPlacementEvidence.rejections)
+-- lived only in the acquire response; these rows make every rejected/pending
+-- placement durably observable per environment (append-only diagnostics; the
+-- allocation row's last_error carries the same outcome where a row exists).
+CREATE TABLE IF NOT EXISTS environment_placement_rejections (
+  record_id       TEXT PRIMARY KEY,
+  env_id          TEXT NOT NULL,
+  op_id           TEXT,
+  allocation_id   TEXT,
+  status          TEXT NOT NULL,
+  reason          TEXT NOT NULL,
+  rejections_json TEXT NOT NULL DEFAULT '[]',
+  created_at      TEXT NOT NULL,
+  CHECK (status IN ('rejected','pending'))
+);
+CREATE INDEX IF NOT EXISTS idx_placement_rejections_env
+  ON environment_placement_rejections(env_id, created_at);
+
 CREATE INDEX IF NOT EXISTS idx_jobs_state ON jobs(state);
 CREATE INDEX IF NOT EXISTS idx_jobs_lease ON jobs(lease_id);
 CREATE INDEX IF NOT EXISTS idx_leases_state ON leases(state);
@@ -149,6 +432,52 @@ CREATE INDEX IF NOT EXISTS idx_agents_lease ON agents(lease_id);
 CREATE INDEX IF NOT EXISTS idx_evidence_job ON evidence(job_id);
 CREATE INDEX IF NOT EXISTS idx_logs_job_seq ON jobs_logs(job_id, seq);
 CREATE INDEX IF NOT EXISTS idx_artifacts_job ON artifacts(job_id);
+-- K1: same immutable acquire effect converges; a second live allocation for the
+-- same Environment generation fails at the database authority, not by timing.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_allocations_effect
+  ON allocations(consumer_kind, consumer_id, generation, acquire_effect_key);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_allocations_live_consumer
+  ON allocations(consumer_kind, consumer_id, generation)
+  WHERE state IN ('intent','live','releasing','ambiguous');
+CREATE INDEX IF NOT EXISTS idx_allocations_lease ON allocations(lease_id);
+-- RT003-K3: database authority for request-key idempotency/current input.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_runtime_build_operation_request
+  ON runtime_build_operations(tenant, request_key);
+CREATE INDEX IF NOT EXISTS idx_runtime_build_operation_state
+  ON runtime_build_operations(state);
+CREATE INDEX IF NOT EXISTS idx_runtime_revision_tenant_created
+  ON runtime_revisions(tenant, created_at, revision_id);
+CREATE INDEX IF NOT EXISTS idx_runtime_consumer_revision
+  ON runtime_consumer_references(tenant, revision_id);
+-- ENV002: database authority for one live owner / one active operation / one
+-- live execution per Environment (a second live row fails closed even for
+-- writers bypassing the Store transaction guards).
+CREATE UNIQUE INDEX IF NOT EXISTS idx_environment_live_owner
+  ON environment_runtime_owners(env_id) WHERE ended_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_environment_active_op
+  ON environment_operations(env_id) WHERE phase IN ('ADMITTED','RUNNING');
+CREATE UNIQUE INDEX IF NOT EXISTS idx_environment_live_execution
+  ON environment_executions(env_id) WHERE status IN ('ACCEPTED','STARTED');
+CREATE INDEX IF NOT EXISTS idx_environment_tenant_state ON environments(tenant, state);
+CREATE INDEX IF NOT EXISTS idx_environment_revision ON environments(revision_id);
+CREATE INDEX IF NOT EXISTS idx_environment_op_history ON environment_operations(env_id, created_at, op_id);
+CREATE INDEX IF NOT EXISTS idx_environment_exec_history ON environment_executions(env_id, created_at, execution_id);
+CREATE INDEX IF NOT EXISTS idx_checkpoints_env_revision ON checkpoints(env_id, checkpoint_revision);
+CREATE INDEX IF NOT EXISTS idx_checkpoints_tenant_env ON checkpoints(tenant, env_id, checkpoint_revision);
+CREATE INDEX IF NOT EXISTS idx_breakglass_target ON breakglass_ssh(deployment, provider, lease_id, instance_id);
+CREATE INDEX IF NOT EXISTS idx_breakglass_state ON breakglass_ssh(state);
+-- D001 review P1-06: at most ONE nonterminal (live) break-glass operation per
+-- target, enforced by the database itself — a second live insert for the same
+-- target fails with a unique-constraint error even for writers that bypass
+-- claimBreakGlassOperation. Partial index: released rows are exempt.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_breakglass_live_target
+  ON breakglass_ssh(deployment, provider, lease_id, instance_id)
+  WHERE state != 'released';
+-- N002 F1: at most ONE live enforcement gate per job (see table comment).
+CREATE UNIQUE INDEX IF NOT EXISTS idx_enforcement_live_job
+  ON enforcement_bindings(job_id)
+  WHERE status IN ('installing', 'ready');
+CREATE INDEX IF NOT EXISTS idx_enforcement_lease ON enforcement_bindings(lease_id);
 `;
 
 export const TABLES = [
@@ -162,5 +491,19 @@ export const TABLES = [
   "network_usage",
   "catalog",
   "assignments",
+  "allocations",
+  "runtime_build_sources",
+  "runtime_build_operations",
+  "runtime_revisions",
+  "runtime_consumer_references",
+  "environments",
+  "environment_runtime_owners",
+  "environment_operations",
+  "environment_executions",
   "woodpecker_leases",
+  "node_image_revisions",
+  "node_image_registry_state",
+  "breakglass_ssh",
+  "enforcement_bindings",
+  "environment_placement_rejections",
 ] as const;

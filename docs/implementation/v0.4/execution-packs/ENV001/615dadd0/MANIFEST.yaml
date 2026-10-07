@@ -1,0 +1,102 @@
+schema: ai-dev/execution-pack-v4
+pack_id: v0.4-ENV001-615dadd0-E1
+task_id: ENV001
+repository: kaicreator-mm/runx
+version: v0.4.0
+parent_issue: "#113"
+base_sha: 615dadd01895a325be2246f99c9f037e4dd8ed33
+base_tree: e9529633e5705c554e225b5a5230881951e3009f
+integration_target: version/v0.4.0
+branch: task/v0.4-ENV001-environment-contract
+branch_start_rule: >-
+  Branch is cut from the single docs-only Controller commit that adds this pack on top of base_sha.
+  That commit's delta is exactly docs/implementation/v0.4/execution-packs/** and is non-material by
+  construction (disjoint from material_paths). Branch start SHA is recorded in the #110/#113 preparation
+  checkpoint; it never replaces base_sha.
+task_pack_ref: f23fdc95e3ce3887a10a1bc67c03beb832f1013f:docs/implementation/v0.4/task-packs/WAVE0-R1.md#env001--environment-contract (blob 5d780015be4026684fd1315d759fc90caf21d82e, revision W0-R1)
+frozen_authority:
+  prd: 935a57334ec3781323537b7ad16432fb50d64a5a:docs/PRD-v0.4-DRAFT.md (blob 9daa112560c7d93c8c8610a3823ce3bfa001c92c)
+  l2: b099c8515af0b41c0dd4efc9d0efdf487865a017:docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md (blob d1d55d5aa5b06a1ff6226fa962ceab182af5d0b2)
+  dag: "#108 DAG-v0.4-R1 body SHA256 2b973c116a3fad674b8738ad64cccaeaf2377898054c7642177a832826ed2a3e; repository checkpoint 615dadd01895a325be2246f99c9f037e4dd8ed33:docs/TASK-DAG-v0.4.md (blob 31b2b97f969f8071b6b075804e63ba413f1800c1)"
+  readiness: "#111 comment 5940971213 PASS (Controller planning self-audit)"
+  freeze: "#110 comment 5940972145"
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+risk: high
+review: required_fresh_independent_exact_sha
+l3_required: true
+pinned_standard_revision: 88aa35a6ac6ceec859c7c1d9114828873842c0c5
+generated_by: claude-code:runx-v04-impl-prep-controller
+generated_at: "2026-10-02"
+dependency_completion: []
+serialized_slot:
+  shared_file: packages/contracts/src/index.ts
+  order: [RT001, ENV001, CHK001, API001]
+  env001_position: 2
+  env001_rule: >-
+    Phase A (this base): module, tests, L3 and evidence drafts WITHOUT touching index.ts. Phase B: only after
+    RT001's PR is merged into version/v0.4.0 and the Controller publishes an explicit attributable rebind record
+    (old base, RT001 merge SHA, material-delta classification) on #113, the Builder integrates that base and adds
+    exactly one additive export line after RT001's line, then reruns every gate on the final HEAD. Independent
+    review is requested only for the Phase B final HEAD. This is write serialization, not a DAG completion edge;
+    ENV001 consumes no RT001 type.
+allowed_write_set:
+  - packages/contracts/src/environment.ts
+  - packages/contracts/src/environment/**        # only if the Builder splits the module; same ownership
+  - packages/contracts/src/index.ts              # Phase B slot 2 only: one additive export line
+  - packages/contracts/test/environment*.test.ts
+  - packages/contracts/test/fixtures/env001/**
+  - docs/implementation/v0.4/l3/ENV001_environment-contract.md
+  - verify/v0.4-env001/**
+read_only_imports:
+  - packages/contracts/src/common.ts   # IdSchema/TimestampSchema/stableStringify/sha256Hex
+  - packages/contracts/src/lease.ts    # ComputeLease lease_id/epoch identity
+  - packages/contracts/src/pool.ts     # FixedPoolNode node identity
+  - packages/contracts/src/job.ts      # SideEffectsSchema / legacy Job identity for the typed consumer
+  - packages/contracts/src/network.ts  # NetworkSpecSchema defaults
+  - packages/contracts/src/compute.ts  # ComputeRequirementSchema defaults
+material_paths:
+  - packages/contracts/src/common.ts
+  - packages/contracts/src/lease.ts
+  - packages/contracts/src/pool.ts
+  - packages/contracts/src/job.ts
+  - packages/contracts/src/network.ts
+  - packages/contracts/src/compute.ts
+  - packages/contracts/src/agent.ts
+  - packages/contracts/src/index.ts
+  - packages/contracts/src/environment.ts
+  - packages/contracts/src/environment/
+  - packages/contracts/test/
+  - packages/contracts/package.json
+  - packages/contracts/tsconfig.json
+  - packages/contracts/vitest.config.ts
+  - package.json
+  - pnpm-lock.yaml
+  - pnpm-workspace.yaml
+  - tsconfig.base.json
+  - vitest.config.ts
+  - vitest.shared.ts
+  - docs/implementation/v0.4/task-packs/WAVE0-R1.md
+  - docs/PRD-v0.4-DRAFT.md
+  - docs/L2-ARCHITECTURE-EVIDENCE-v0.4.md
+  - docs/TASK-DAG-v0.4.md
+  - docs/implementation/v0.4/l3/ENV001_environment-contract.md
+core_artifacts:
+  - MANIFEST.yaml
+  - EXECUTION_CONTRACT.md
+  - TEST_MATRIX.yaml
+  - FAILURE_MATRIX.yaml
+  - IMPLEMENTATION_MAP.md
+  - REVIEW_CHECKLIST.md
+optional_artifacts:
+  - LOCAL_AGENT_PROMPT.md
+retention: durable
+package_excluded: true
+pack_state_at_generation: PACK_CURRENT
+baseline_gates_at_base:
+  host: Windows 11 Pro 10.0.26200, Node v26.8.1, pnpm 10.15.1, git 2.55.0.windows.5, core.autocrlf=true
+  install: pnpm install --frozen-lockfile -> exit 0
+  contracts_typecheck: pnpm --filter @ecf/contracts typecheck -> exit 0
+  contracts_tests: pnpm exec vitest run --project @ecf/contracts -> exit 0, 1 file / 23 tests
+  workspace_typecheck: pnpm typecheck -> exit 0
+  full_suite: pnpm test -> exit 0, 81 files / 1018 tests
+  note: Controller preparation baseline only; not Builder evidence and not a review or validation result.

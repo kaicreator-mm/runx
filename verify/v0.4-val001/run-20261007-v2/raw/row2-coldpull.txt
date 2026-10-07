@@ -1,0 +1,6 @@
+PASS R2-s4 environment create admitted (on the FRESH replacement agent) — env_id=env-36e0f426e3c6c9abfafb29904dd64a446d21117e
+PASS R2-s5 CREATE terminal through the FRESH agent — the gated prepare PULLED the built image COLD from the registry — outcome=succeeded env=READY
+R2-s5 TERMINAL BODY {"api_version":"0.4.0-api001-r1","operation":{"op_id":"env-op-60a26f941bcad58b393c122bfe2201f714f98aa9","env_id":"env-36e0f426e3c6c9abfafb29904dd64a446d21117e","expected_generation":1,"expected_state_version":0,"kind":"CREATE","idempotency_key":"val001-cold-1791368902461","input_hash":"ffadd8aa9af67cd9ff7f8d7f018f074e8e2b3e9d86fd2f7f96a9c65bbaaceb8e","phase":"COMPLETED","pinned_owner_id":null,"pinned_checkpoint_id":null,"effect_ids":["env-effect-0e2044bde503ee8ee4b50ae63b1f7dd33c512a3c"],"result":null,"error":null},"outcome":{"operation_id":"env-op-60a26f941bcad58b393c122bfe2201f714f98aa9","state":"succeeded","terminal":true,"error":null},"environment_state":"READY"}
+PASS R2-s6 workload executes INSIDE the pulled image (the build-time marker file is present and read) — stdout="val001-cj\nVAL-COLD-PULL-1791368902461\n\n"
+PASS R2-s7 owned view projects on the replacement agent — gen=1 owner=env-owner-96cc4329
+VAL_COLDPULL_ENV {"env_id":"env-36e0f426e3c6c9abfafb29904dd64a446d21117e"}

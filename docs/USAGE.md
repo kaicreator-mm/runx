@@ -10,7 +10,7 @@
 1. **你只声明"跑什么、要什么资源"**：命令、CPU/内存、Runtime（OCI digest）、存储引用、网络等级。放哪里跑由平台决定（固定池优先，不够再溢出到云 Spot）。
 2. **每个 Job 有幂等键**：`idempotency_key` 相同 = 同一个 Job，重复提交不会重复执行（AC8）。
 3. **Runtime 是不可变 OCI digest**：`image@sha256:…`，同 digest 重跑环境身份不漂移（G3/AC6）。
-4. **Worker 默认无公网 IP**：出网走统一受控通道，默认 `registries` 等级（只能访问 OSS/ACR/npm/PyPI/Maven/Git 镜像源）。
+4. **Worker 默认无公网 IP，出网被真实强制（v0.3）**：Job 运行在专用 netns 内，默认 `registries` 等级只放行内网与注册依赖源（外部目的地仅经 per-job scoped 代理）；metadata 端点等禁止目标在包层被丢弃并计数——不是仅账面声明。
 5. **机器随时会死，你的数据不会**：输入、日志、产物、证据都在独立持久层（P7）。
 6. **一切可追溯**：每个 Job 都有 Placement Evidence——为什么这台机器、为什么这个规格、估算成本、实际网络用量（§19/AC10）。
 
@@ -78,6 +78,8 @@ execution:
 | `internet` | 普通公网（**必须**同时给 max_mbps 和字节/成本上限） |
 
 超预算按 `budget_action` 执行：deny（拒连）/ throttle（限速）/ terminate（终止 Job）。云 metadata 端点（169.254.169.254 等）**永远阻断**（§16.6）。
+
+**v0.3 执行语义（真实硬门）**：上述 egress class 与预算不再只是账面策略——它们被编译为 per-job netns 的 nftables 规则真实执行：metadata 端点在**任何**等级下都先于放行规则被丢弃（计数可见，集合不可缩小）；`registries`/`allowlist` 的外部访问仅经 per-job scoped 代理并按字节计量（direct-IP/DNS rebinding 无法绕过）；`max_mbps` 编译为 drop-above-rate；deny/throttle 编译为包规则、terminate 由 gate 监控执行（超预算即终止且 gate 验证断网）；声明 `max_external_cost` 而部署无真实硬成本机制时，Job 在资源创建前被拒（不静默降级）。admission 绑定 policy/enforcer 现时性，心跳过期由独立 watchdog fail-closed 断网（真实 Aliyun 双实例验证，证据 `verify/v0.3-n002/`）。
 
 **Job 产物约定**：命令把工作区里 `ecf-artifacts/` 目录的内容写出来即成为产物（自动上传 + sha256 记录）。日志（stdout/stderr）自动回流。
 

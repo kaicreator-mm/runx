@@ -1,0 +1,13 @@
+host: WSL Ubuntu (ext4) on win32 10.0.26200; kernel 6.18.40.1-microsoft-standard-WSL2
+node: v24.21.0 at /usr/local/bin (real tuple)
+pnpm: 10.15.1
+git: git version 2.53.0
+tested_sha (C): 9e46c0435b776d59775cb6816991e6047339ccf8
+tree (C): f650d0ff12b0bd42d5ca3398209d7231fb79b010
+branch head at run start: 8c9e9a5363a957fdae830ed8deea69b4e99375fb (= requested_head_sha of v0.4-RT003-V1; C..head touches only verify/v0.4-rt003/run-20261003-lb01/**)
+branch: task/v0.4-RT003-revision-binding
+date: 2026-10-02T20:53:36Z
+dispatch: v0.4-RT003-V1 (operator other:local-validator-01, PLATFORM_VALIDATOR, oracle RT003-P5 only — the five pack gates were run by B2 on the same C)
+outcome: RT003-P5 real tuple PASS per p5-record.json (all assertions true)
+real_tuple: WSL Ubuntu; docker client/server 29.1.3; buildx 0.30.1; docker-container builder runx-rt003-p5-builder created with network=host and buildkitd [registry."127.0.0.1:5000"] http=true; throwaway loopback registry:2 on 127.0.0.1:5000, no TLS, no auth; cold runtime = fresh privileged docker:dind (own dockerd, empty image store, dedicated user-defined bridge network runx-rt003-p5-net, registry resolved by container name — see p5-record.json cold_retrieval.deviation_note); all three destroyed after the run (04-teardown.txt)
+infra_notes: validator-side infra retries only, no product/test file touched. (1) The first dind variant used --network host; its inner dockerd deleted the host docker0 bridge (twice), which the validator recovered by restarting the WSL docker daemon (shared woodpecker/gitea containers auto-restarted healthy). The final passing run uses the dedicated-bridge dind that never touches the host netns. (2) The throwaway registry was recreated twice after that collateral damage (original creation in 02-infra.txt); the final registry instance served the passing run.

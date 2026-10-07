@@ -1,0 +1,284 @@
+# UX002 test matrix — PREPARATION DRAFT (NOT BOUND).
+# Copies the frozen W2-R1 §UX002 oracles verbatim (P1, N1-N4, F1; kernels K1-K3) and maps each to a
+# concrete browser/DOM-assertion case; N4 (output inertness) gets the fullest case family per dispatch.
+# The Controller may narrow, never weaken or delete, at binding. Toolchain per the INHERITED UX001 Q3
+# adjudication (MANIFEST Q6): fastify-inject structural DOM assertions are the inner loop for EVERY row;
+# one real headless-chromium pass with screenshots covers P1 + N4; `toolchain:` fields map 1:1.
+# Line anchors are read at analysis_base 701efa06 unless marked [P] (UX001 pending merge).
+schema: ai-dev/test-matrix-v4
+task_id: UX002
+analysis_base: 701efa06d81124924005af9ff71b1672d4f7f204
+executable_base: PENDING (UX001@PENDING_MERGE; Controller re-reads the live integration SHA/tree at bind)
+
+kernels:
+  UX002-K1: displayed execution status = authoritative status; ambiguous shown as ambiguous
+  UX002-K2: output rendering is escaped (no HTML/script injection) and bounded
+  UX002-K3: 'viewer: no execute control; history tenant-scoped'
+
+stack_construction: >-
+  Precedent packages/admin/test/application-api.test.ts:282-296 buildStack (read at 701efa06):
+  in-process admin (createAdminServer) + in-process CP application gateway over real service
+  instances, admin configured with a real assertion-channel secret; sessions created through the real
+  login/session machinery per role (viewer/operator/admin). The execution is driven agent-side exactly
+  as application-api.test.ts:563-587 does: fetch the op token (cpStore.getEnvironmentOperationToken),
+  build the fence {envId, opId, operationToken, generation, ownerId, stateVersion},
+  environments.admitExecution, environments.recordExecutionOutcome({status, stdoutRef, stderrRef,
+  result:{exitCode}}), stack.storage.put(stdout/stderr refs), environments.completeOperation(...,
+  "COMPLETED", {executionId}). The UI test then drives ONLY the admin app's HTTP surface (fastify
+  inject or the headless browser against a real listener); AMBIGUOUS cases seed recordExecutionOutcome
+  with status "AMBIGUOUS" and never completeOperation.
+
+oracles:
+  - id: UX002-P1
+    layer: execute_command_view_output_history
+    test: >-
+      execute command and view output/history (frozen verbatim). From a READY seeded Environment
+      (buildStack fixture), the operator submits the execution form: argv tokens ["echo","hi"],
+      timeout_seconds, optional env entries, workdir left EMPTY (renders the Workspace Root
+      "/workspace (default)" disclosure); hidden expected_generation/expected_state_version auto-fill
+      from the last polled detail. The page submits POST /api/v1/environments/:envId/execute, renders
+      the accepted operation (nonterminal), then polls GET .../executions/:executionId (and/or the
+      nested op poll GET .../operations/:opId) until outcome.terminal === true; the terminal render
+      shows outcome.state + exitCode, fetches GET .../executions/:executionId/logs and renders the
+      stdout entries, and the history view (GET .../executions) lists the TERMINAL execution with its
+      owner/generation/incarnation/revision-digest diagnostics.
+    toolchain: browser_headless_pass_plus_dom_assertion
+    symbols:
+      - POST /api/v1/environments/:envId/execute @ packages/admin/src/application-api.ts:519-523 (requireOperator; stripS0(ApplicationExecuteRequestSchema))
+      - ApplicationExecuteRequestSchema @ packages/contracts/src/application-api.ts:805-815
+      - ApplicationAcceptedOperationSchema (never terminal) @ packages/contracts/src/application-api.ts:817-858
+      - GET .../executions/:executionId @ packages/admin/src/application-api.ts:527; ApplicationExecutionResultResponseSchema @ packages/contracts/src/application-api.ts:905-930
+      - GET .../executions/:executionId/logs @ packages/admin/src/application-api.ts:529; ApplicationExecutionLogResponseSchema @ packages/contracts/src/application-api.ts:879-887
+      - GET .../executions @ packages/admin/src/application-api.ts:525; ApplicationExecutionHistoryResponseSchema @ packages/contracts/src/application-api.ts:860-869
+      - nested poll GET .../operations/:opId @ packages/admin/src/application-api.ts:555
+      - executionOutcome exitCode mapping @ packages/control-plane/src/application-gateway.ts:951-987
+      - UX002 execution/history modules (new; write set packages/admin/src/ui/** siblings of the [P] UX001 tree)
+    fixtures: seeded READY environment + live owner (application-api.test.ts:519-560 precedent); storage refs evidence/ux002-stdout.log / ux002-stderr.log with multi-line content
+    dom_asserts:
+      - acceptance render shows accepted/running operation state and NO success marker
+      - 'after terminal: status = outcome.state; exit code = execution.result.exitCode (0)'
+      - stdout entries rendered with stream separation; text matches the fixture lines
+      - argv displayed as the clearly split token list exactly as submitted (spec.command echo)
+      - workdir default disclosure visible ("/workspace" from the Workspace Root literal, checkpoint.ts:22)
+      - history row shows owner_id/generation/agent_incarnation_id/op_id diagnostics + revision digest source
+    browser_asserts:
+      - screenshots at: form submit, accepted render, terminal render with output (Q6 inherited pass)
+
+  - id: UX002-N1
+    layer: second_execution_while_running_rejected
+    test: >-
+      second execution while running shows rejection (frozen verbatim). With a live execution in
+      STARTED/ACCEPTED (seeded via admitExecution without recordExecutionOutcome), a second execute
+      POST returns the typed admission denial — 409 conflict "a command is already active (P0: one
+      command at a time)" (admitEnvironmentOperation environment.ts:610-615; ERROR_STATUS conflict→409
+      application-api.ts:283) — and the page renders it as a conflict-class rejection, keeps the
+      running execution displayed as running, and never queues/substitutes a second execution.
+    toolchain: dom_assertion_primary_browser_optional
+    symbols:
+      - admitEnvironmentOperation EXECUTE idle check @ packages/contracts/src/environment.ts:603-616
+      - ERROR_STATUS map @ packages/admin/src/application-api.ts:278-288
+      - 'active_operation_id conflict branch @ packages/contracts/src/environment.ts:597-598 (alternative trigger: op active)'
+    dom_asserts:
+      - conflict-class error visible, distinct presentation from operation_failure/unavailable
+      - running execution still rendered as running (last polled status unchanged by the rejected POST)
+      - no second execution row appears in history (history still length N)
+      - one-running-execution display present while any execution is non-idle
+
+  - id: UX002-N2
+    layer: viewer_read_only
+    test: >-
+      viewer read-only (frozen verbatim; PRD §6 journey 15 :528). Viewer session renders the
+      execution/history surfaces: the execute form/control is ABSENT from the DOM (DOM absence, not
+      CSS/hidden); history/logs remain readable (read routes are requireViewer,
+      application-api.ts:525-529). A direct POST to .../execute with the viewer session + valid _csrf
+      returns the server's 403 and the UI surfaces that typed denial truthfully.
+    toolchain: dom_assertion_primary_browser_optional
+    symbols:
+      - requireRole rank gate @ packages/admin/src/server.ts:503-505 (viewer < operator)
+      - viewer execute denial precedent @ packages/admin/test/application-api.test.ts:852
+      - role at render time @ packages/admin/src/server.ts:472-517 + :527-532 (page())
+      - read routes requireViewer @ packages/admin/src/application-api.ts:525-529
+    dom_asserts:
+      - zero execute form/button elements in viewer-rendered execution/history HTML
+      - absence is element absence, not disabled/hidden-by-CSS-only
+      - viewer history + logs render normally (read-only truth preserved)
+      - denial surfaced after the direct attempt is the server's typed error (forbidden), not client-fabricated
+
+  - id: UX002-N3
+    layer: foreign_tenant_history_not_visible
+    test: >-
+      foreign-tenant history not visible (frozen verbatim; PRD §6 journey 16 :529). A non-admin
+      operator of tenant B requests the executions family of tenant A's environment by guessed envId
+      (list, execution detail, logs): every route resolves the environment under the verified
+      principal FIRST and returns 404 not_visible (requireVisibleEnvironment gateway :781-785,
+      :989-1012); the UI renders a plain not-found with zero foreign facts (no existence/tenant/state
+      leakage) and no tenant-widening control exists for non-admin.
+    toolchain: dom_assertion_primary_browser_optional
+    symbols:
+      - requireVisibleEnvironment @ packages/control-plane/src/application-gateway.ts:781-785
+      - executions family resolution @ packages/control-plane/src/application-gateway.ts:989-1012
+      - ERROR_STATUS not_visible→404 @ packages/admin/src/application-api.ts:282
+      - deriveApplicationTenant (non-admin tenant fixed by principal) @ packages/admin/src/application-api.ts:375-395
+    dom_asserts:
+      - plain not-found rendering for list/detail/logs variants; no execution ids, output text, owner/generation or tenant of the foreign environment anywhere in the DOM
+      - admin cross-tenant read (if exercised) goes through the audited ?tenant=&audit_reason= selection and is surfaced as an audited cross-tenant view, never as ambient tenant switching
+
+  - id: UX002-N4
+    layer: output_inert_html_ansi_control
+    test: >-
+      output with HTML/ANSI/control characters rendered inert (frozen verbatim; UX002-K2 ESCAPE half).
+      Fixture execution whose stdout/stderr objects contain: HTML tags and a full <script>alert(1)</script>
+      payload, an <img onerror=> payload, ANSI CSI escape sequences (\x1b[31m), C0 controls (NUL, BEL,
+      CR/LF mixes), quotes/attribute-breaker payloads, and over-long single lines. The rendered output
+      page contains NONE of these as live markup: tags appear as text (escaped via esc/escAttr
+      pages.ts:7-18), control characters are neutralized in display, and no script executes (browser
+      pass asserts zero dialog/error events; DOM assertion asserts the payload appears only as escaped
+      text nodes).
+    toolchain: browser_headless_pass_plus_dom_assertion
+    symbols:
+      - esc/escAttr shared escape @ packages/admin/src/pages.ts:7-18 (the mandatory boundary at EVERY interpolation)
+      - ApplicationExecutionLogEntrySchema {at, stream, text} @ packages/contracts/src/application-api.ts:871-877
+      - handleExecutionLogs line split @ packages/control-plane/src/application-gateway.ts:1017-1032
+      - CLIENT_JS <main> swap (same-origin re-render only) @ packages/admin/src/pages.ts:112-133
+    fixtures: packages/admin/test/fixtures/ux002/ crafted stdout/stderr corpora (public-safe; no credentials/signed URLs)
+    dom_asserts:
+      - '<script> payload present in the DOM ONLY as escaped text (&lt;script&gt;), never as a script element'
+      - no element attribute injection from output text (attribute-breaker payloads inert)
+      - ANSI/control characters displayed neutralized (e.g. replaced/visible-as-text), stream labels still correct
+      - error-path text (outcome.error.message) equally escaped
+    browser_asserts:
+      - zero console errors/dialogs from payload execution; screenshot of the inert render (Q6 inherited pass)
+
+  - id: UX002-N4b
+    layer: output_bounded_truncation_marker
+    test: >-
+      UX002-K2 BOUND half (folded into the N4 family; binding Q2 ownership). An execution whose output
+      exceeds the declared presentation budget: the rendered output stops at the budget and shows a
+      visible truncation marker naming the budget; the page never claims full output; per-stream bounds
+      hold independently (stdout capped, stderr capped). Below-budget output shows no marker.
+    toolchain: dom_assertion_primary_browser_optional
+    symbols:
+      - presentation budget constant + marker (UX002-owned; value is F2, presence is frozen)
+      - ApplicationExecutionLogResponseSchema (no server truncation field — the bound is presentation-owned per Q2-A) @ packages/contracts/src/application-api.ts:879-887
+    dom_asserts:
+      - truncation marker present iff rendered entries hit the budget; marker names the budget
+      - entries rendered count <= budget per stream; no hidden overflow DOM
+      - no completeness claim ("full output") while the marker is shown
+
+  - id: UX002-F1
+    layer: ambiguous_interrupted_truth
+    test: >-
+      ambiguous/interrupted execution rendered truthfully (frozen verbatim). Seed an execution whose
+      outcome is AMBIGUOUS (recordExecutionOutcome status "AMBIGUOUS", no completeOperation): the
+      result route returns outcome.state "ambiguous", terminal false (ambiguousApplicationOutcome
+      contracts :605-615; executionStatusMatchesApplicationOutcome :901-902) while the execution row
+      is AMBIGUOUS. The page renders an explicit ambiguous/uncertain presentation — NOT success, NOT
+      hard failure, NOT silently dropped; the poll loop does not spin-resolve it client-side; the
+      history row shows status AMBIGUOUS with its diagnostics; the execute control's eligibility hint
+      reports the admission denial "previous command outcome is unresolved; quiescence is not proven"
+      (environment.ts:610-613) as presentation only.
+    toolchain: dom_assertion_primary_browser_optional
+    symbols:
+      - ambiguousApplicationOutcome (terminal:false) @ packages/contracts/src/application-api.ts:605-615
+      - executionStatusMatchesApplicationOutcome AMBIGUOUS @ packages/contracts/src/application-api.ts:900-902
+      - admission ambiguous denial @ packages/contracts/src/environment.ts:610-613
+      - poll preserves authoritative phase unless explicitly ambiguous @ packages/contracts/src/application-api.ts:1049-1069
+    dom_asserts:
+      - ambiguous marker visible (uncertain wording); no success and no failed marker for that execution
+      - history row renders AMBIGUOUS status faithfully
+      - a subsequent execute attempt surfaces the typed ambiguous admission denial (conflict-class distinct rendering), server-decided
+
+  # ---- pack-local DC (direct-construction adversarial, §3c) ----
+  - id: UX002-DC-K1-no-optimistic-success
+    layer: kernel_adversarial
+    test: >-
+      Structural DOM assertion immediately after the execute POST render (before any terminal poll):
+      the acceptance DOM shows the nonterminal operation state and contains NO success/failure/exit
+      marker. Includes the stale-poll edge (poll response older than the POST — last-polled still
+      authoritative) and the never-completing edge (execution left STARTED at a fixed poll horizon:
+      page still shows running, never invents a terminal).
+    toolchain: dom_assertion
+    dom_asserts:
+      - acceptance render shows accepted/running and zero terminal-class elements (no exit code, no succeeded/failed text)
+      - fixed-horizon probe stays running; a forced failed result renders failure only after the poll observes it
+  - id: UX002-DC-K1b-authoritative-status-equality
+    layer: kernel_adversarial
+    test: >-
+      Cross-check artifact for the state-mapping note: for every rendered execution status pill in
+      P1/N1/F1 evidence, the asserted DOM value equals the recorded API field (execution.status /
+      outcome.state / outcome.terminal / execution.result.exitCode), implemented as paired assertions
+      (fetch the API response the page used; assert DOM text == field). Zero client-derived values.
+    toolchain: dom_assertion
+    dom_asserts:
+      - DOM value == authoritative field for every mapped state
+  - id: UX002-DC-K3-viewer-dom-absence
+    layer: kernel_adversarial
+    test: >-
+      For every page variant (execution surface over environments in CREATING/READY/SAVING/RELEASING/
+      RELEASED/RESUMING/DELETING/DELETED-tombstone-hidden and with running/idle/ambiguous executions),
+      the viewer-rendered HTML contains no element whose action targets the execute route.
+    toolchain: dom_assertion
+    dom_asserts:
+      - string/structural absence across all state variants, not only READY-idle
+  - id: UX002-DC-stale-current-binding
+    layer: kernel_adversarial
+    test: >-
+      Q3-A satisfaction by construction: with two history rows from DIFFERENT generations (an old
+      TERMINAL row from generation 1 and the current row from generation 2), the "current output"
+      region binds exclusively to the row matching the current detail view's owner/generation; the
+      older row renders only inside history with its own generation labels; no code path promotes a
+      row by recency alone.
+    toolchain: dom_assertion
+    dom_asserts:
+      - current-output region sources from the execution whose owner_id/generation match the current detail response
+      - every history row displays its owner/generation/incarnation labels
+
+  # ---- pack-local MN (must-not, §3c) ----
+  - id: UX002-MN-no-domain-import
+    layer: boundary_must_not
+    test: >-
+      Import-graph assertion over the UX002 module tree (and its registration region): no module
+      resolves @ecf/control-plane, packages/control-plane/*, ./cp-client.ts/CpClient, or any
+      store/service module. Execution data flows ONLY through the API002 HTTP surface.
+    toolchain: static_assertion (vitest import scan or tsc project check)
+    must_not: [import_control_plane, import_cp_client_for_execution_data, import_store_or_services]
+  - id: UX002-MN-no-client-inference
+    layer: kernel_must_not
+    test: >-
+      Static/behavioral assertion: no client script or render path derives execution terminality from
+      POST status, elapsed time, timeout_seconds expiry, or absence of error; ambiguous is never
+      resolved client-side. Negative probe: result route never returns terminal => page stays
+      running/ambiguous forever (asserted at a fixed poll horizon).
+    toolchain: dom_assertion_plus_static_scan
+    must_not: [infer_terminal_from_post_status, infer_terminal_from_timeout_expiry, infer_terminal_from_absent_error, resolve_ambiguous_client_side]
+  - id: UX002-MN-escape-everywhere
+    layer: security_must_not
+    test: >-
+      Static scan + N4 behavioral proof: every interpolation of API-derived text (log entries, error
+      messages, argv/env echo, diagnostic ids) goes through esc/escAttr; no raw template `${}` of API
+      text into HTML; no innerHTML assignment with API text; no unescaped attribute interpolation.
+    toolchain: static_scan_plus_dom_assertion
+    must_not: [raw_interpolation_of_api_text, innerhtml_with_api_text, unescaped_attribute_injection]
+  - id: UX002-MN-transient-response-only
+    layer: truth_must_not
+    test: >-
+      If Q4-A is adjudicated and any transient-evidence link is rendered (revision evidence /
+      checkpoint artifact): the signed_url is used response-only — never persisted in durable page
+      state beyond expires_at, never logged, never written into stored markup or fixtures.
+    toolchain: dom_assertion_plus_code_scan
+    must_not: [persist_signed_url, log_signed_url, embed_signed_url_in_durable_markup]
+  - id: UX002-MN-legacy-regression
+    layer: regression_must_not
+    test: >-
+      Legacy admin pages and suites behave exactly as before: admin.test.ts + application-api.test.ts
+      green unmodified; the UX002 registration is one additive call through the UX001 seam [P]; the
+      nav gains exactly one UX002 entry via the menu registry; no route collision with legacy pages
+      or UX001 routes (re-grep route namespace at bind).
+    toolchain: dom_assertion
+    must_not: [legacy_route_contract_change, api002_registration_block_edit, nav_groups_direct_edit, ux001_file_edit_without_routing_agreement]
+
+coverage_table_note: >-
+  K1 covered by P1, N1, F1, DC-K1, DC-K1b, MN-no-client-inference; K2 by N4 (escape) + N4b (bound) +
+  MN-escape-everywhere; K3 by N2, DC-K3, N3 (tenant scoping) and the requireViewer route symbols.
+  Stale/rejected truth by DC-stale-current-binding (per Q3-A). Boundary discipline by MN-no-domain-import
+  + MN-legacy-regression. Every row names its oracle ID in code/test titles (§3c).

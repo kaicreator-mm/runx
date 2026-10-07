@@ -1,0 +1,119 @@
+# BOUND — see banner in EXECUTION_CONTRACT.md; draft wording below is superseded.
+# ALLOC001 Execution Pack draft prepared by analysis dispatch v0.4-ALLOC001-P1.
+# DRAFT ONLY: the placeholders below intentionally make this non-executable and
+# non-conformant to the final manifest schema until the Controller binds it after
+# ENV001 merges. The Controller, not the Builder, replaces binding placeholders.
+schema: ai-dev/execution-pack-v4
+pack_id: v0.4-ALLOC001-2e2720ca-E1
+task_id: ALLOC001
+repository: kaicreator-mm/runx
+version: v0.4.0
+parent_issue: "#118"
+integration_target: version/v0.4.0
+base_sha: "2e2720caeb6832b0292382dbb2b94709490afd0c"
+base_tree: 1906315ab97db8fe20b3e0c1eb35ffbf34886578
+task_pack_ref: "b418ca97edda627557426fefdc7db75162f69424:docs/implementation/v0.4/task-packs/WAVE1-R1.md#alloc001--shared-allocation-adaptation (blob 75326dcf0122d5b562929100955a2c6c5771b6af, W1-R1)"
+branch: task/v0.4-ALLOC001-shared-allocation
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+pinned_standard_revision: 88aa35a6ac6ceec859c7c1d9114828873842c0c5
+generated_by: claude-code:runx-v04-controller (bound from draft by chatgpt-web:runx-analyst, dispatch v0.4-ALLOC001-P1)
+generated_at: "2026-10-02T12:03:00Z"
+draft_dispatch: v0.4-ALLOC001-P1
+draft_source_base:
+  sha: 3a1250e65aa8ef8ee1150c105306ffece7517c0e
+  tree: 373329be74439ea23277bdf613cc51c27a4d5d3b
+binding_requirements:
+  - "ENV001 must be merged and its exact completion SHA/tree recorded."
+  - "Re-read final ENV001 exports and exact version/v0.4.0 Store/scheduler seams at binding time."
+  - "Confirm ALLOC001 is the current S1 Store slot holder after any earlier S1 merge; if material paths changed, regenerate affected mappings instead of textual rebinding."
+  - "Replace base_sha/base_tree and ENV001 dependency placeholder, then validate against schemas/execution-pack-manifest.schema.json at the pinned ADS revision."
+dependency_completion:
+  - RT001@72c404c2964a9c2ca486caaf80948fe81a51cfa4
+  - "ENV001@2e2720caeb6832b0292382dbb2b94709490afd0c"
+serialized_slot:
+  id: S1
+  concern: "control-plane Store schema/migration registration and shared Store index"
+  merge_order:
+    - RT003
+    - ALLOC001
+    - ENV002
+    - CHK002
+  holder_at_binding: "2e2720caeb6832b0292382dbb2b94709490afd0c"
+core_artifacts:
+  - MANIFEST.yaml
+  - EXECUTION_CONTRACT.md
+  - TEST_MATRIX.yaml
+  - FAILURE_MATRIX.yaml
+  - IMPLEMENTATION_MAP.md
+  - REVIEW_CHECKLIST.md
+optional_artifacts:
+  - LOCAL_AGENT_PROMPT.md
+retention: full-provenance
+package_excluded: true
+review_policy: required
+risk: high
+l3_required: true
+real_provider_claim: false
+provider_validation_boundary: "Existing provider fakes only for task evidence. No real-provider/cloud behavior may be claimed; VAL001 owns real effects unless a later authorized tuple is added."
+allowed_write_set:
+  - packages/control-plane/src/allocation.ts
+  - packages/control-plane/src/scheduler.ts
+  - packages/control-plane/src/leases.ts
+  - packages/control-plane/src/pool.ts
+  - packages/control-plane/src/store/schema.ts
+  - packages/control-plane/src/store/sqlite.ts
+  - packages/control-plane/test/allocation.test.ts
+  - packages/control-plane/test/allocation-restart.test.ts
+  - docs/implementation/v0.4/l3/ALLOC001_shared-allocation.md
+  - verify/v0.4-alloc001/**
+read_only_regression_and_authority_paths:
+  - packages/control-plane/src/agent-gateway.ts
+  - packages/control-plane/src/server.ts
+  - packages/control-plane/test/scheduler.test.ts
+  - packages/control-plane/test/leases.test.ts
+  - packages/control-plane/test/pool.test.ts
+  - packages/control-plane/test/gateway.test.ts
+  - packages/control-plane/test/fakes.ts
+  - packages/contracts/src/environment.ts
+  - packages/contracts/src/runtime-revision.ts
+  - packages/contracts/src/lease.ts
+forbidden_scope:
+  - packages/contracts/**
+  - packages/control-plane/src/agent-gateway.ts
+  - packages/control-plane/src/server.ts
+  - provider SDK/lifecycle redesign
+  - Environment lifecycle/state-machine implementation
+  - gateway terminal semantics
+  - Spot interruption autosave
+  - HA/multi-active scheduling
+  - advanced placement optimization
+  - API/UI/checkpoint implementation
+  - real-provider production claims from fake/unit evidence
+material_paths:
+  - packages/control-plane/src/scheduler.ts
+  - packages/control-plane/src/leases.ts
+  - packages/control-plane/src/pool.ts
+  - packages/control-plane/src/store/schema.ts
+  - packages/control-plane/src/store/sqlite.ts
+  - packages/control-plane/src/evidence.ts
+  - packages/control-plane/src/agent-gateway.ts
+  - packages/control-plane/src/server.ts
+  - packages/control-plane/test/scheduler.test.ts
+  - packages/control-plane/test/leases.test.ts
+  - packages/control-plane/test/pool.test.ts
+  - packages/control-plane/test/gateway.test.ts
+  - packages/control-plane/test/fakes.ts
+  - packages/contracts/src/environment.ts
+  - packages/contracts/src/runtime-revision.ts
+  - packages/contracts/src/lease.ts
+  - packages/contracts/src/compute.ts
+  - packages/contracts/src/job.ts
+  - docs/implementation/v0.4/task-packs/WAVE1-R1.md
+  - docs/implementation/v0.4/DISPATCH-PROTOCOL-v0.4.md
+required_gates_after_binding:
+  - pnpm install --frozen-lockfile
+  - pnpm --filter @ecf/control-plane typecheck
+  - pnpm --filter @ecf/control-plane test
+  - pnpm typecheck
+  - pnpm test
+pack_state_at_generation: PACK_CURRENT

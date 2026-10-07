@@ -1,0 +1,13 @@
+PASS compile deterministic
+PASS ruleset drops Aliyun metadata 100.100.100.200
+PASS ruleset drops generic metadata 169.254.169.254
+PASS ruleset allows scoped proxy endpoint
+PASS netns naming :: ecf-j-e3-preflight-job
+PASS evaluateAdmission cost refusal first
+PASS installPrecondition cost refusal
+PASS GateRuntime class present
+PASS HostCommandExecutor class present
+PASS watchdogSweep fn present
+PASS verifyLiveRuleset fn present
+
+PREFLIGHT PASS (0 failing)

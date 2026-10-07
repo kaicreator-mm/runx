@@ -1,0 +1,88 @@
+task: ENV001
+exact_base: 615dadd01895a325be2246f99c9f037e4dd8ed33
+source: W0-R1 §ENV001 Tests (normative) and Contract admission matrix; ids are execution-pack mapping only
+scope_note: pure records/predicates; proves schemas and predicates only, never real Store/lease/provider/runner/network behavior
+cases:
+  # positive
+  - id: ENV001-P01
+    title: durable Environment identity survives owner replacement
+    requires: env_id unchanged across owner end + new owner with fresh generation; record validates in both states
+  - id: ENV001-P02
+    title: lifecycle admission happy paths
+    requires: Create->READY only after owner/image/root/enforcer verified; Execute admitted on READY idle; Save on READY idle current owner; Release from READY idle; Resume from RELEASED with valid pinned current checkpoint and fresh generation; Delete from idle READY or RELEASED
+  - id: ENV001-P03
+    title: opaque revision reference
+    requires: revision_id accepted as opaque id; module has no import of RT001 types
+  - id: ENV001-P04
+    title: current envelope and capability shapes
+    requires: command/result envelope with env/generation/owner/incarnation/op/execution/lease epoch validates and matches current authority; capability descriptor round-trips
+  - id: ENV001-P05
+    title: same key same input observes same operation
+    requires: idempotency predicate returns existing op for identical key + immutable input hash
+  - id: ENV001-P06
+    title: typed allocation consumer
+    requires: discriminated Job-or-Environment consumer validates; Environment consumer references env/owner identity, not a Job row
+  - id: ENV001-P07
+    title: legacy Job flow unaffected by capability negotiation
+    requires: legacy agent without Environment capability is accepted for Job work and rejected for Environment work
+  # negative
+  - id: ENV001-N01
+    title: two live owners rejected
+    requires: admission refuses a second live owner for the same Environment
+  - id: ENV001-N02
+    title: two active operations rejected
+    requires: admission refuses an operation while another is active
+  - id: ENV001-N03
+    title: two concurrent commands rejected
+    requires: P0 one command at a time
+  - id: ENV001-N04
+    title: execute while transition
+    requires: Execute refused during SAVING/RELEASING/RESUMING/DELETING/CREATING
+  - id: ENV001-N05
+    title: Save while running
+    requires: Save refused while an execution is not idle
+  - id: ENV001-N06
+    title: duplicate key changed input
+    requires: same idempotency key with different input hash -> conflict, never a new op
+  - id: ENV001-N07
+    title: stale fencing fields
+    requires: each of wrong generation, owner, agent incarnation, lease epoch, op id, execution id independently rejected (all fields must match)
+  - id: ENV001-N08
+    title: callback after Delete
+    requires: tombstoned Environment rejects every later command/result/callback/execute/save/release/resume
+  - id: ENV001-N09
+    title: unsupported Environment capability
+    requires: incompatible/legacy agent capability rejected for Environment allocation before READY
+  # failure oracle
+  - id: ENV001-F01
+    title: command terminal does not free Environment reservation
+    requires: execution terminal predicate leaves allocation attached; allocation terminal is a separate predicate
+  - id: ENV001-F02
+    title: shell parent exit is not quiescence
+    requires: idle predicate requires owned descendants/container reaped and gate teardown facts, not parent exit alone
+  - id: ENV001-F03
+    title: stale replacement result cannot mutate
+    requires: result from a previous owner/generation/incarnation rejected after replacement
+  - id: ENV001-F04
+    title: loss is not RELEASED and not replay authority
+    requires: owner/agent loss maps to unavailable/interrupted/ambiguous; never RELEASED; ambiguous side-effect command is never auto-replayed
+  - id: ENV001-F05
+    title: failed Save implies zero release effects
+    requires: in pure Release orchestration predicates, Save failure -> release-effect count 0 and owner retained
+  - id: ENV001-F06
+    title: Release uncertainty stays RELEASING
+    requires: committed checkpoint + uncertain release effect is non-terminal RELEASING; no new execution admitted
+  - id: ENV001-F07
+    title: Resume never READY before restore verification
+    requires: RESUMING->READY predicate requires verified restore + currentness/enforcer facts
+  - id: ENV001-F08
+    title: timeout never authorizes a new writer
+    requires: elapsed/timeout input alone cannot admit a concurrent operation or command replay
+validation:
+  - pnpm install --frozen-lockfile
+  - pnpm --filter @ecf/contracts typecheck
+  - pnpm exec vitest run --project @ecf/contracts
+  - pnpm typecheck
+  - pnpm test
+  - phase_b_final_head_raw_output_txt_with_counts_host_identity_and_SHA256SUMS
+  - required_fresh_independent_exact_sha_review

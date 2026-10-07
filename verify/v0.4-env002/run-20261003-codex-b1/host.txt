@@ -1,0 +1,42 @@
+repository=kaicreator-mm/runx
+dispatch_id=v0.4-ENV002-B1
+operator_kind=codex
+operator_id=codex:runx-local-builder
+profile=builder five pack gates; local S1 step only
+tested_sha=be5bd93b47867606e3fb1f6d8fa689bf3e335464
+tested_tree=379d70d8017e14ee3a65cf0151fa7027dc416fac
+branch_start_sha=876257dced1c3b7caafeda98dadd4254e256289c
+pack_base_sha=23b62f2db216286a2d49c68a1c6ab8e5da50d4ee
+clean_checkout_before_gates=true
+RUNX_ENV002_FILE_SQLITE=1
+RUNX_ENV002_WSL_ROOT=1
+RUNX_ENV002_RT003_DOCKER=unset (not requested)
+RUNX_TEST_REGISTRY_URL=unset (not requested)
+uid=0
+executor=setpriv --bounding-set=-dac_override,-dac_read_search bash env002-gates.sh
+UID remains 0; permission-bypass capabilities removed so D003 chmod READONLY test exercises POSIX permissions.
+TMPDIR=/tmp/runx-env002-b1-fixtures-xYbWzQ (private, fresh, owned by this run; avoids other users' stale fixed-name fixtures)
+CapInh:	0000000000000000
+CapPrm:	000001fffffffff9
+CapEff:	000001fffffffff9
+CapBnd:	000001fffffffff9
+CapAmb:	0000000000000000
+Linux Nilar 6.18.40.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Fri Jul 31 22:12:15 UTC 2026 x86_64 GNU/Linux
+PRETTY_NAME="Ubuntu 26.04.1 LTS"
+NAME="Ubuntu"
+VERSION_ID="26.04"
+VERSION="26.04.1 LTS (Resolute Raccoon)"
+VERSION_CODENAME=resolute
+ID=ubuntu
+ID_LIKE=debian
+HOME_URL="https://www.ubuntu.com/"
+SUPPORT_URL="https://help.ubuntu.com/"
+BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
+PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
+UBUNTU_CODENAME=resolute
+LOGO=ubuntu-logo
+v24.21.0
+10.15.1
+git version 2.53.0
+2026-10-03T06:41:48Z
+source_modifications_after_validation=false

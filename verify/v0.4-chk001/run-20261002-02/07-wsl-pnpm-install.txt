@@ -1,0 +1,45 @@
+$ pnpm install --frozen-lockfile
+Scope: all 12 workspace projects
+Lockfile is up to date, resolution step is skipped
+Progress: resolved 1, reused 0, downloaded 0, added 0
+Packages: +243
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+Progress: resolved 243, reused 0, downloaded 13, added 13
+Progress: resolved 243, reused 0, downloaded 18, added 18
+Progress: resolved 243, reused 0, downloaded 26, added 26
+Progress: resolved 243, reused 0, downloaded 32, added 32
+Progress: resolved 243, reused 0, downloaded 36, added 36
+Progress: resolved 243, reused 0, downloaded 41, added 41
+Progress: resolved 243, reused 0, downloaded 46, added 46
+Progress: resolved 243, reused 0, downloaded 51, added 51
+Progress: resolved 243, reused 0, downloaded 56, added 56
+Progress: resolved 243, reused 0, downloaded 62, added 62
+Progress: resolved 243, reused 0, downloaded 72, added 72
+Progress: resolved 243, reused 0, downloaded 88, added 88
+Progress: resolved 243, reused 0, downloaded 95, added 95
+Progress: resolved 243, reused 0, downloaded 101, added 101
+Progress: resolved 243, reused 0, downloaded 113, added 112
+Progress: resolved 243, reused 0, downloaded 123, added 123
+Progress: resolved 243, reused 0, downloaded 134, added 134
+Progress: resolved 243, reused 0, downloaded 150, added 150
+Progress: resolved 243, reused 0, downloaded 165, added 165
+Progress: resolved 243, reused 0, downloaded 181, added 181
+Progress: resolved 243, reused 0, downloaded 203, added 202
+Progress: resolved 243, reused 0, downloaded 234, added 234
+Progress: resolved 243, reused 0, downloaded 243, added 243, done
+
+devDependencies:
++ @types/node 26.6.2
++ typescript 5.9.3
++ vitest 5.0.1
+
+╭ Warning ─────────────────────────────────────────────────────────────────────╮
+│                                                                              │
+│   Ignored build scripts: @alicloud/openapi-core.                             │
+│   Run "pnpm approve-builds" to pick which dependencies should be allowed     │
+│   to run scripts.                                                            │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+Done in 23.8s using pnpm v10.15.1
+EXIT=0

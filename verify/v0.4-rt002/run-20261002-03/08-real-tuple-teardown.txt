@@ -1,0 +1,9 @@
+=== pre-teardown backend image identity ===
+moby/buildkit                                               buildx-stable-1   sha256:cec9f139f45e93c5c69c60f8b07cfad9f43f4ef6b6a6cd917527fea5ff2e3dea   cec9f139f45e   46 hours ago     365MB
+registry                                                    2                 sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373   a3d8aaa63ed8   3 years ago      37.4MB
+=== teardown ===
+runx-rt002-registry
+runx-rt002-builder removed
+=== post-teardown residue check ===
+no runx-rt002 containers remain
+no runx-rt002 builders remain

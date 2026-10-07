@@ -1,0 +1,63 @@
+{
+  "schema_version": "1",
+  "scenario_id": "SECURITY.ADMIN_BOOTSTRAP_FAIL_CLOSED",
+  "scenario_version": "1",
+  "component": "admin",
+  "scope": "local",
+  "verdict": "PASS",
+  "source": {
+    "repository": "kaicreator-mm/runx",
+    "sha": "111ba81e9a62cdf1347888fe8ce8ccab901350d7",
+    "tree": null,
+    "candidate_sha": null
+  },
+  "profile": {
+    "id": "deterministic-local-sample",
+    "real_under_test": false,
+    "environment_id": null,
+    "component_identity": null,
+    "blocked_reason": null
+  },
+  "real_under_test": [],
+  "fakes": [
+    { "kind": "fixture", "id": "admin-bootstrap-local" }
+  ],
+  "authority": ["S001"],
+  "identities": {
+    "task": "S001",
+    "fixture_revision": "1"
+  },
+  "injected_failure": null,
+  "expected": {
+    "privileged_default_created": false,
+    "bootstrap_action_count": 0
+  },
+  "actual": {
+    "privileged_default_created": false,
+    "bootstrap_action_count": 0
+  },
+  "observations": [
+    {
+      "name": "privileged_default_created",
+      "value": false,
+      "at": null
+    }
+  ],
+  "actions": [
+    {
+      "name": "bootstrap_user_create",
+      "count": 0,
+      "result": "fail_closed"
+    }
+  ],
+  "timestamps": {
+    "started_at": null,
+    "finished_at": null
+  },
+  "artifact_refs": [],
+  "limitations": ["deterministic local fixture; not integration/E2/E3/release evidence"],
+  "sanitization": {
+    "status": "PASS",
+    "notes": "No credential material is recorded."
+  }
+}

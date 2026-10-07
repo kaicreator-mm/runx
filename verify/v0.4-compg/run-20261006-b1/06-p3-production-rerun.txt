@@ -1,0 +1,49 @@
+== COMPG P3 — WIR001-P3 scenario re-run with PRODUCTION composition (Composition-Completion #220) ==
+date: 2026-10-06T10:11:14Z
+C under test: d9c6c5614d13b239b1955e82a30abf92036890a7
+
+host: Linux Nilar 6.18.40.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Fri Jul 31 22:12:15 UTC 2026 x86_64 GNU/Linux
+node: v24.21.0
+commit under test: d9c6c5614d13b239b1955e82a30abf92036890a7 (d9c6c56 feat(v0.4): composition completion — G1-G5 product)
+harness: /mnt/c/xDev/kAiCreator/runx/completion-g/verify/v0.4-compg/run-20261006-b1/harness
+== preflight ==
+holder image OK (digest-pinned busybox present)
+registry:2 OK on 127.0.0.1:5000
+== push busybox (amd64) into the local registry ==
+
+ Info -> Not all multiplatform-content is present and only the available single-platform image was pushed
+         [31msha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e[0m -> [32msha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4[0m
+pushed digest: sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4
+served media type: application/vnd.oci.image.manifest.v1+json
+== DNS fixture (dedicated /32 on lo) ==
+{"role":"dns","listening":"10.220.53.1:53","probe":{"name":"probe.ecf.internal","a":"198.51.100.10"}}
+== CP (real buildSystem; build group + gate + principal channel) ==
+{"role":"cp","registered":{"revision_id":"runtime-compg-p3-busybox","state":"READY","evidence_ref":"oci-registry-manifest-verification"}}
+CP=http://127.0.0.1:45157 (pid 1192)
+{"node":{"node_id":"compg-p3-node","name":"compg p3 node","arch":"x86_64","isolation":"trusted_pool","cpu_total":4,"memory_gib_total":8,"disk_gib_tota
+== agent (REAL main(); gated lane + DNS probe + designated checkpoint storage) ==
+== agent log tail (post-boot, PRE-submit) ==
+== driver ==
+submit: 201 job-c9614db0-5201-4ab4-8255-c33bcbab361b
+terminal state: Completed
+result.message: null
+result.exit_code: 0
+last_error: null
+logs response (first 200 chars): {"logs":[]}
+lane marker in job logs: false
+artifacts: [{"uri":"jobs/job-c9614db0-5201-4ab4-8255-c33bcbab361b/artifacts/lane-marker.txt","sha256":"2932e705968853a7","size":23}]
+marker artifact sha256 matches: true
+P3-JOB-LANE PASS
+== agent log tail (POST-submit; binding guidance) ==
+== disabled-capability lines in agent log (expect NONE) ==
+0
+== holder/workload containers (docker filter ecf.net001.managed; live capture) ==
+ecfn1h-job-c9614db0-5201-4ab4-8255-c33bcbab361b Up 1 second
+ecfn1h-job-c9614db0-5201-4ab4-8255-c33bcbab361b Up 2 seconds
+ecfn1h-job-c9614db0-5201-4ab4-8255-c33bcbab361b Up 3 seconds
+ecfn1h-job-c9614db0-5201-4ab4-8255-c33bcbab361b Up 4 seconds
+ecfn1h-job-c9614db0-5201-4ab4-8255-c33bcbab361b Up 5 seconds
+ecfn1h-job-c9614db0-5201-4ab4-8255-c33bcbab361b Up 6 seconds
+== final docker filter (post-teardown; expect empty) ==
+
+HARNESS EXIT: 0

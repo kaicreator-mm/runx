@@ -1,0 +1,20 @@
+tested_sha (C2): bb3fbaff9f76217a3935cfea93a7ed27853e477a
+tree (C2): 8c5d8c9d2073ec2a72f6aa438ddf811f8d13806f
+parent (E): 7bd9c415e0f1dfeb48e89e439c6a0faa62a96f24
+operator: zcode-kimi-bld-api002-r2 (zcode CLI, dispatch v0.4-API002-B1-R2, issue #127, PR #209; bounded repair of review finding F-1 on PR #209 comment 5999488944)
+branch: task/v0.4-API002-application-api-adapter
+run: run-20261005-b1-r2
+result: five Windows gates PASS on C2 (install / control-plane typecheck / control-plane vitest / full typecheck / full test). Repair: the admin cross-tenant audit row (packages/admin/src/application-api.ts) now records the selected target tenant (decision.tenant) in the audit target, so the persisted row answers WHICH tenant the cross-tenant access hit (F-1, bound Q8 #110/5985651646). Tests: the API002-P3 cross-tenant assertion extended to assert the target tenant, plus the truthful-field variant (a same-tenant selection never records an application.cross_tenant row).
+
+== Windows gates host (01-*.txt .. 05-*.txt; exit in matching .exit files) ==
+host: MINGW64_NT-10.0-26200 Nilar 3.6.10-710e5275.x86_64 (Windows 10.0.26200)
+node: v24.21.0
+pnpm: 10.15.1
+git: git version 2.55.0.windows.5
+results (run on C2; exact commands and full output in each file, exits captured by redirect, never through a pipe):
+gate1 pnpm install --frozen-lockfile EXIT=0
+gate2 pnpm --filter @ecf/control-plane typecheck EXIT=0
+gate3 pnpm exec vitest run --project @ecf/control-plane EXIT=0 (28 files: 27 passed | 1 skipped; 426 tests: 393 passed | 32 skipped; unchanged from R1 — no control-plane code touched)
+gate4 pnpm typecheck EXIT=0
+gate5 pnpm test EXIT=0 (113 files: 109 passed | 4 skipped; 1671 tests: 1589 passed | 81 skipped; +1 test vs R1 1588 = the new same-tenant truthful-field variant in packages/admin/test/application-api.test.ts, admin suite now 18 tests: the API002-P3 cross-tenant audit assertion now also asserts the audit row target carries tenant=<selected tenant>)
+gate-5 note: the known autocrlf EOL rewrite of packages/network/test/__snapshots__/gateway-config.test.ts.snap occurred during the run and was restored immediately after (git status clean for packages/network; never committed).

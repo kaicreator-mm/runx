@@ -1,0 +1,69 @@
+{
+ "Description": "",
+ "Memory": 4096,
+ "InstanceChargeType": "PostPaid",
+ "Cpu": 2,
+ "InstanceNetworkType": "vpc",
+ "PublicIpAddress": {
+  "IpAddress": [
+   "8.219.223.52"
+  ]
+ },
+ "InnerIpAddress": {
+  "IpAddress": []
+ },
+ "EnableJumboFrame": false,
+ "ExpiredTime": "2099-12-31T15:59Z",
+ "ImageId": "m-t4ng42o9z10bduq9pptx",
+ "EipAddress": {
+  "AllocationId": "",
+  "IpAddress": "",
+  "InternetChargeType": ""
+ },
+ "InstanceType": "ecs.e-c1m2.large",
+ "VlanId": "",
+ "HostName": "i001-smoke",
+ "Status": "Running",
+ "IoOptimized": "optimized",
+ "RequestId": "01A0F2D8-3610-36C9-AC3A-E3B943CDB5DC",
+ "ZoneId": "ap-southeast-1c",
+ "ClusterId": "",
+ "InstanceId": "i-t4nj1bitmcz4khyr70uf",
+ "StoppedMode": "Not-applicable",
+ "DedicatedHostAttribute": {
+  "DedicatedHostId": "",
+  "DedicatedHostName": ""
+ },
+ "SecurityGroupIds": {
+  "SecurityGroupId": [
+   "sg-t4n8o4didqjo7ui2wxxf"
+  ]
+ },
+ "VpcAttributes": {
+  "PrivateIpAddress": {
+   "IpAddress": [
+    "172.30.3.60"
+   ]
+  },
+  "VpcId": "vpc-t4nvz420u7y07ydewkw7w",
+  "VSwitchId": "vsw-t4n0wo1z0aak5mn176h5r",
+  "NatIpAddress": ""
+ },
+ "OperationLocks": {
+  "LockReason": []
+ },
+ "InternetChargeType": "PayByTraffic",
+ "InstanceName": "ecf-i001-r2-smoke-2",
+ "NetworkOptions": {
+  "EnableJumboFrame": false
+ },
+ "InternetMaxBandwidthOut": 5,
+ "SerialNumber": "3b2a0e93-36e9-4482-8899-6d42dacec697",
+ "InternetMaxBandwidthIn": 200,
+ "CreationTime": "2026-09-30T15:03:39Z",
+ "SecurityOptions": {
+  "EnableSecureBoot": false
+ },
+ "RegionId": "ap-southeast-1",
+ "CreditSpecification": ""
+}

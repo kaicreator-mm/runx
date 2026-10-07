@@ -1,0 +1,14 @@
+== candidate tree (the tested SHA, worktree + WSL clone identical) ==
+092ba4b061290f8c1356435903657fd17346548f
+4fce893733a4c1cd32fb4ba5d2f54963a477e765
+tree 4fce893733a4c1cd32fb4ba5d2f54963a477e765
+parent c7ed8f95739dd84164888c06f19bf882ab8ac0e3
+author zcode-kimi-bld-int001-r2 <builder@kaicreator.local> 1791319829 +0800
+committer zcode-kimi-bld-int001-r2 <builder@kaicreator.local> 1791319829 +0800
+
+ + b405a0c2...092ba4b0 task/v0.4-INT001-critical-journey -> origin/task/v0.4-INT001-critical-journey  (forced update)
+HEAD is now at 092ba4b0 feat(v0.4): int001 R2 harness — full CJ s1-s13 + WSL negatives (#131, v0.4-INT001-B1-R2)
+
+== WSL clone ==
+092ba4b061290f8c1356435903657fd17346548f
+4fce893733a4c1cd32fb4ba5d2f54963a477e765

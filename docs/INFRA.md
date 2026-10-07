@@ -97,7 +97,7 @@
 |---|---|
 | `ecf-serve` | 控制面 `127.0.0.1:8787`（Bearer `ECF_ADMIN_TOKEN`） |
 | `ecf-scale` | woodpecker autoscaler 循环（serverUrl=localhost:8000，5s tick） |
-| `ecf-admin` | 管理后台 `127.0.0.1:8788`（SSH 隧道访问：`ssh -L 8788:127.0.0.1:8788 root@47.79.240.83`；首启账号 admin/admin，**登录后立即改密**） |
+| `ecf-admin` | 管理后台 `127.0.0.1:8788`（SSH 隧道访问：`ssh -L 8788:127.0.0.1:8788 root@47.79.240.83`；首次启动必须设置非空 `ECF_ADMIN_BOOTSTRAP_PASSWORD` 创建 admin 账号，否则拒绝启动；密码值不会出现在日志/页面中，**登录后尽快改密**） |
 
 - 代码：`/opt/ecf`（tar 分发 + `pnpm install --frozen-lockfile`）；配置 `/etc/ecf/ecf.config.json`；密钥 `/etc/ecf/ecf.env`（600，含阿里云 AK、ECF_AGENT_SECRET、ECF_ADMIN_TOKEN、铸造的 woodpecker token）；状态 `/var/lib/ecf/`
 - deployment=`runx-prod`（GC 隔离键）；agent 镜像 digest 锁定 v3.18.1；node image pin 公共镜像 `ubuntu_24_04_x64_20G_alibase_20260916.vhd`（system_disk 24G ≥ 镜像 20G）；`network.publicIp=true`（无 NAT 网关部署的 outbound-only 公网 IP，worker SG 仍零入站）
@@ -152,6 +152,14 @@
 - **存储页（⑤）**：/var/lib/ecf/storage 的 jobs/evidence 目录统计（产物/日志/源码/证据大小与文件数）
 
 ## Worker 网络架构（2026-09-28，全内网化）
+
+> **v0.3 更新（2026-10-01）**：Job 级出网策略不再仅靠"共享 gost 代理 + SG 零入站"的
+> 部署约定——v0.3 为每个 Job 施加真实 netns 硬门（默认拒绝、metadata 端点不可覆盖
+> 丢弃、per-job scoped 代理为唯一外部出口、admission 现时性、watchdog fail-closed），
+> 已在真实 Aliyun worker 双实例验证（`verify/v0.3-n002/` 22/22 x2；VAL002 29/29 x2）。
+> 本节描述的 gost 共享代理是 2026-09 生产部署（47.79.240.83）的既有形态；本仓库
+> 的 v0.3 候选 `bd4237f` 的验证均在验证实例上完成，没有 v0.3 候选已部署到该生产
+> 服务器的记录。
 
 **Worker 无公网 IP**（`network.publicIp=false`），与 woodpecker 服务器同 VPC（默认 VPC `172.16.0.0/12`，服务器内网 `172.17.0.62`）：
 

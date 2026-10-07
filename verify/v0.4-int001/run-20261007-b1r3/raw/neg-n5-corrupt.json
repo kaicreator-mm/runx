@@ -1,0 +1,21 @@
+{
+  "resumeOutcome": {
+    "operation_id": "env-op-6f8c61929bd5d8758651059fb8050559785e5f7a",
+    "state": "failed",
+    "terminal": true,
+    "error": {
+      "code": "operation_failure",
+      "message": "restore install refused at the node seam: an owner command is in flight; true quiescence is unproven",
+      "operation_id": "env-op-6f8c61929bd5d8758651059fb8050559785e5f7a",
+      "retryable": false
+    }
+  },
+  "view": {
+    "state": "RELEASED"
+  },
+  "tampered": {
+    "file": "checkpoints/tenants/default/ops/env-op-945b8c4e2c9d1990ab19740d5cfe588766a15f0f/chk-1ef543e025fc981a16fe2663f96ef530/archive.pax",
+    "at": 1536,
+    "size": 3072
+  }
+}

@@ -1,0 +1,9 @@
+tested_sha (C)=f67470f744be7cb6570a84b3be75cc824a6715f2
+tree (C)=9c186a54418cd81c687e14e01e6d72a47dabfae6
+id -u: 0
+Linux
+Linux Nilar 6.18.40.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Fri Jul 31 22:12:15 UTC 2026 x86_64 GNU/Linux
+node v24.21.0 pnpm 10.15.1
+tmpfs          tmpfs   8190140 253080   7937060   4% /tmp
+operator: claude-code:runx-v04-controller (mechanical WSL root run, no source edits)
+TMPDIR=/var/tmp/chk003-tuple (ext2/ext3)

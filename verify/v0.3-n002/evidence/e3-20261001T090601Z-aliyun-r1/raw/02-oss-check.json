@@ -1,0 +1,10 @@
+{
+  "subcommand": "oss-check",
+  "result": "AVAILABLE",
+  "httpStatus": 206,
+  "totalBytes": 413611008,
+  "totalMatchesI001Record": true,
+  "contentType": "application/octet-stream",
+  "etagPresent": true,
+  "note": "ranged GET bytes=0-0; response body discarded, never recorded"
+}

@@ -13,6 +13,31 @@ import { DEFAULT_EGRESS_CLASS, EcfError, EgressClassSchema, OciDigestSchema } fr
 import type { EgressClass } from "@ecf/contracts";
 import { errorMessage } from "./http.ts";
 
+/**
+ * Reserved Woodpecker agent env keys that caller-supplied env may NEVER set
+ * or override (#80/#86 disposition, Issue #96). Admission rejects them
+ * fail-closed; both renderers sanitize defensively on top so even an
+ * unvalidated literal input cannot override the fixed values.
+ */
+export const RESERVED_WOODPECKER_ENV_KEYS = [
+  "WOODPECKER_AGENT_SECRET",
+  "WOODPECKER_AGENT_TOKEN",
+  "WOODPECKER_MAX_WORKFLOWS",
+] as const;
+
+export function isReservedWoodpeckerEnvKey(key: string): boolean {
+  return (RESERVED_WOODPECKER_ENV_KEYS as readonly string[]).includes(key);
+}
+
+/** Drop reserved keys from a caller env record (defense in depth). */
+function withoutReservedEnv(env: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(env)) {
+    if (!isReservedWoodpeckerEnvKey(k)) out[k] = v;
+  }
+  return out;
+}
+
 export const BootstrapSpecSchema = z.object({
   /** Woodpecker server URL the agent connects to (WOODPECKER_SERVER). */
   woodpecker_server: z.string().min(1),
@@ -20,7 +45,7 @@ export const BootstrapSpecSchema = z.object({
   agent_token: z.string().min(1),
   /** Agent hostname as registered in Woodpecker (WOODPECKER_HOSTNAME). */
   agent_name: z.string().min(1),
-  /** Image reference WITHOUT the digest, e.g. woodpeckerci/woodpecker-agent:v2.11.0 */
+  /** Image reference WITHOUT the digest, e.g. woodpeckerci/woodpecker-agent:v3.18.1 */
   agent_image: z.string().min(1),
   /** OCI sha256 digest pinning agent_image (G3). */
   agent_image_digest: OciDigestSchema,
@@ -30,6 +55,19 @@ export const BootstrapSpecSchema = z.object({
   ssh_port: z.number().int().min(1).max(65535).nullish(),
   /** Extra env for the agent container (egress allowlist, proxies, backend...). */
   env: z.record(z.string(), z.string()).default({}),
+}).superRefine((spec, ctx) => {
+  // RESERVED_ENV_POLICY (decided, #96): no undocumented operator override —
+  // a reserved key in caller env is a contract violation, refused at
+  // admission BEFORE any renderer runs.
+  for (const key of Object.keys(spec.env)) {
+    if (isReservedWoodpeckerEnvKey(key)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["env", key],
+        message: `env key ${key} is reserved by the agent launcher (token/one-workflow invariants) and cannot be set or overridden via bootstrap env`,
+      });
+    }
+  }
 });
 export type BootstrapSpec = z.infer<typeof BootstrapSpecSchema>;
 
@@ -58,7 +96,7 @@ export function buildBootstrap(input: BuildBootstrapInput): BootstrapSpec {
     throw new EcfError(
       "validation",
       `agentImage must be pinned by digest (G3), got: ${JSON.stringify(input.agentImage)} — ` +
-        "expected e.g. woodpeckerci/woodpecker-agent:v2.11.0@sha256:<64 hex>",
+        "expected e.g. woodpeckerci/woodpecker-agent:v3.18.1@sha256:<64 hex>",
     );
   }
   try {
@@ -94,22 +132,24 @@ function shQuote(value: string): string {
  * - `ECF_EGRESS_CLASS`: worker egress class (§10.4), default "registries";
  * - `ECF_ALLOWLIST` (via spec.env): comma-separated domains when class=allowlist.
  *
- * Woodpecker agent vars (real woodpecker-agent v2 config):
- * - WOODPECKER_SERVER, WOODPECKER_AGENT_SECRET (+2.x AGENT_TOKEN), WOODPECKER_HOSTNAME;
+ * Woodpecker v3.18.1 agent vars (pinned upstream authority):
+ * - WOODPECKER_SERVER, WOODPECKER_AGENT_SECRET, WOODPECKER_HOSTNAME;
  * - WOODPECKER_MAX_WORKFLOWS=1 encodes single-workflow concurrency per agent
  *   (§21 M7): one lease = one agent = one workflow at a time.
+ *
+ * `WOODPECKER_AGENT_TOKEN` is intentionally NOT emitted: v3.18.1 authenticates
+ * the agent through WOODPECKER_AGENT_SECRET (or its *_FILE variant).
  */
 function envAssignments(spec: BootstrapSpec): string[] {
   const env: Record<string, string> = {
     WOODPECKER_SERVER: spec.woodpecker_server,
-    // Woodpecker 3.x agents auth via WOODPECKER_AGENT_SECRET (gRPC token);
-    // 2.x used WOODPECKER_AGENT_TOKEN — set both (live-verified on v3.8.0).
     WOODPECKER_AGENT_SECRET: spec.agent_token,
-    WOODPECKER_AGENT_TOKEN: spec.agent_token,
     WOODPECKER_HOSTNAME: spec.agent_name,
     WOODPECKER_MAX_WORKFLOWS: "1",
     ECF_EGRESS_CLASS: spec.egress_class,
-    ...spec.env,
+    // reserved keys are dropped before the spread: the fixed token and
+    // one-workflow invariants win structurally even for unvalidated input
+    ...withoutReservedEnv(spec.env),
   };
   return Object.entries(env).map(([key, value]) => `-e ${key}=${shQuote(value)}`);
 }
@@ -128,12 +168,13 @@ export function renderUserData(spec: BootstrapSpec): string {
   const envFile = Object.entries({
     WOODPECKER_SERVER: spec.woodpecker_server,
     WOODPECKER_AGENT_SECRET: spec.agent_token,
-    WOODPECKER_AGENT_TOKEN: spec.agent_token,
     WOODPECKER_HOSTNAME: spec.agent_name,
     WOODPECKER_MAX_WORKFLOWS: "1",
     WOODPECKER_BACKEND: "docker",
     ECF_EGRESS_CLASS: spec.egress_class,
-    ...spec.env,
+    // reserved keys are dropped before the spread: the fixed token and
+    // one-workflow invariants win structurally even for unvalidated input
+    ...withoutReservedEnv(spec.env),
   })
     .map(([k, v]) => (/^[A-Za-z0-9_.:@\/-]*$/.test(v) ? `${k}=${v}` : `${k}="${v.replace(/"/g, '\\"')}"`))
     .join("\n");

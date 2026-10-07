@@ -1,0 +1,84 @@
+# focused suite: @ecf/control-plane
+# started: 2026-10-01T16:12:13+08:00
+# head: eea342556b961e4ec1518dd26f8c259700c86112
+
+> @ecf/control-plane@0.1.0 test C:\Dev\xCode\runx-n002f1-wt\packages\control-plane
+> vitest run --project @ecf/control-plane
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/Dev/xCode/runx-n002f1-wt/packages/control-plane[39m
+
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/jobs.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 90[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/store-breakglass.test.ts [2m([22m[2m16 tests[22m[2m)[22m[33m 978[2mms[22m[39m
+   [32m✓[39m breakglass_ssh store (D001) [2m(16)[22m
+     [33m[2m✓[22m[39m D001-T13: authority survives file-backed close/reopen[33m 801[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/store.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 111[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/leases.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 194[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/store-enforcement.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 1061[2mms[22m[39m
+   [32m✓[39m enforcement_bindings (N002 F1 store) [2m(7)[22m
+     [33m[2m✓[22m[39m F1-X6: CP restart recovers bindings from a file-backed D003 store[33m 1018[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/catalog-server.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 463[2mms[22m[39m
+   [32m✓[39m createControlPlane [2m(2)[22m
+     [33m[2m✓[22m[39m wires services, applies config defaults, and start/stop are safe[33m 417[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/sweeper.test.ts [2m([22m[2m6 tests[22m[2m)[22m[33m 563[2mms[22m[39m
+   [32m✓[39m Sweeper [2m(6)[22m
+     [33m[2m✓[22m[39m releases Bound/Active leases only after expires_at + grace (§17.5)[33m 402[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/api.test.ts [2m([22m[2m16 tests[22m[2m)[22m[33m 852[2mms[22m[39m
+   [32m✓[39m HTTP API [2m(16)[22m
+     [33m[2m✓[22m[39m GET /v1/health[33m 346[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/gateway.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 957[2mms[22m[39m
+   [32m✓[39m AgentGateway [2m(13)[22m
+     [33m[2m✓[22m[39m full pool agent flow: assignment → status phases → logs → artifact → Completed (AC1/AC10)[33m 508[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/scheduler.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 958[2mms[22m[39m
+   [32m✓[39m Scheduler [2m(12)[22m
+     [33m[2m✓[22m[39m places on the fixed pool when capacity exists; evidence selected=fixed_pool with empty rejections[33m 542[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/woodpecker.test.ts [2m([22m[2m18 tests[22m[2m)[22m[33m 1046[2mms[22m[39m
+   [32m✓[39m Woodpecker endpoints [2m(15)[22m
+     [33m[2m✓[22m[39m pool acquire (P4): Bound fixed_pool lease + launcher job + assignment + capacity charged[33m 472[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/gateway-gate.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 791[2mms[22m[39m
+   [32m✓[39m gated assignment delivery (N002 F1) [2m(7)[22m
+     [33m[2m✓[22m[39m assignment carries the gate intent; the persisted binding's policy_revision equals the agent-side deterministic compile[33m 595[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/pool.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 71[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/node-image-ordering-restart.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 1623[2mms[22m[39m
+   [32m✓[39m D002 restart-stable NodeImage ordering [2m(1)[22m
+     [33m[2m✓[22m[39m equal-created_at + null active keeps refFor and scheduler selection stable across reopen[33m 1621[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/node-image-durability.test.ts [2m([22m[2m23 tests[22m[2m)[22m[33m 9011[2mms[22m[39m
+   [32m✓[39m D002 durable NodeImage store (file-backed) [2m(13)[22m
+     [33m[2m✓[22m[39m D002-T01: first start seeds config once, including the singleton initialization marker[33m 936[2mms[22m[39m
+     [33m[2m✓[22m[39m D002-T02: empty config still becomes initialized; later config cannot seed it[33m 510[2mms[22m[39m
+     [33m[2m✓[22m[39m D002-T03: register+activate survives close/reopen of the file-backed store[33m 681[2mms[22m[39m
+     [33m[2m✓[22m[39m D002-T04: stale config cannot roll back durable activation[33m 409[2mms[22m[39m
+     [33m[2m✓[22m[39m D002-T05: same id + same payload is idempotent and key-order independent; list stays stable[33m 414[2mms[22m[39m
+     [33m[2m✓[22m[39m D002-T06: same id + different payload => conflict; no overwrite; active id unchanged[33m 382[2mms[22m[39m
+     [33m[2m✓[22m[39m D002-T07: activating a missing target fails closed; active id unchanged[33m 386[2mms[22m[39m
+     [33m[2m✓[22m[39m D002-T08: state row missing + revision rows present => corruption fails closed (incl. seed)[33m 436[2mms[22m[39m
+     [33m[2m✓[22m[39m D002-T09: durable active id referencing a missing revision => corruption fails closed[33m 425[2mms[22m[39m
+     [33m[2m✓[22m[39m failure matrix: seed with an invalid active reference rolls back transactionally[33m 385[2mms[22m[39m
+     [33m[2m✓[22m[39m failure matrix: runtime register before initialization fails closed[33m 401[2mms[22m[39m
+     [33m[2m✓[22m[39m failure matrix: config seed with conflicting duplicate ids fails closed transactionally[33m 375[2mms[22m[39m
+     [33m[2m✓[22m[39m migration: a pre-D002 database file opens deterministically, uninitialized and seedable once[33m 381[2mms[22m[39m
+   [32m✓[39m D002 control-plane reconstruction (file-backed reopen) [2m(5)[22m
+     [33m[2m✓[22m[39m D002-T10: API POST register persists; GET after CP reopen returns the same state[33m 607[2mms[22m[39m
+     [33m[2m✓[22m[39m API conflict on same id + different payload maps to 409 with the active id unchanged[33m 406[2mms[22m[39m
+     [33m[2m✓[22m[39m the shared registry mutates durable state (one authority, not a cache)[33m 539[2mms[22m[39m
+     [33m[2m✓[22m[39m D002-T11: scheduler after reopen resolves the same active revision/provider image[33m 632[2mms[22m[39m
+     [33m[2m✓[22m[39m corrupt durable active id fails CP construction closed (no newest fallback)[33m 688[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/store-single-active.test.ts [2m([22m[2m11 tests[22m[2m)[22m[33m 20967[2mms[22m[39m
+   [32m✓[39m D003 single-active SQLite boundary [2m(11)[22m
+     [33m[2m✓[22m[39m T01: file-backed startup, committed writes survive close and reopen; no probe residue[33m 1004[2mms[22m[39m
+     [33m[2m✓[22m[39m T02: a second OS process is rejected before readiness while the owner holds the lock[33m 6388[2mms[22m[39m
+     [33m[2m✓[22m[39m T03: PRAGMA alone holds no lock and a read holds only SHARED — a real exclusive transaction is required[33m 638[2mms[22m[39m
+     [33m[2m✓[22m[39m T04: orderly handover — close() releases the lock even while the former owner process stays alive[33m 3843[2mms[22m[39m
+     [33m[2m✓[22m[39m T05: abrupt owner death mid-uncommitted-transaction — SQLite auto-recovery keeps only committed data[33m 1076[2mms[22m[39m
+     [33m[2m✓[22m[39m T07: offline backup/restore — at-rest copy after shutdown reopens with representative data[33m 413[2mms[22m[39m
+     [33m[2m✓[22m[39m T08: distinct error classes — bounded busy(5/6) vs CANTOPEN(14) vs NOTADB(26) vs READONLY(8)[33m 3665[2mms[22m[39m
+     [33m[2m✓[22m[39m T09: D002 regression — NodeImage registry survives exclusive admission, close and reopen[33m 397[2mms[22m[39m
+     [33m[2m✓[22m[39m T10: D001 regression — BreakGlass intent/allocation/unique live target/CAS survive reopen after admission[33m 451[2mms[22m[39m
+     [33m[2m✓[22m[39m T12: composition startup failure — a second control plane cannot start or listen while the owner is active[33m 3084[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m16 passed[39m[22m[90m (16)[39m
+[2m      Tests [22m [1m[32m174 passed[39m[22m[90m (174)[39m
+[2m   Start at [22m 16:12:15
+[2m   Duration [22m 23.70s[2m (tests 55%, import 24%, transform 20%)[22m
+
+exit=0 2026-10-01T16:12:39+08:00

@@ -1,0 +1,31 @@
+== API002-P4 real two-process topology (local multi-process, bound Q7-A) ==
+host: MINGW64_NT-10.0-26200-3.6.10-710e5275.x86_64 / node v24.21.0
+secret provenance: env ECF_APPLICATION_ASSERTION_SECRET set by this orchestrator (value withheld; same env name read by both processes)
+
+== PHASE A: CP verifier UNCONFIGURED (started without the secret env) ==
+cp:     pid=979675 address=http://127.0.0.1:60029 verifierConfigured=false
+admin:  pid=979704 address=http://127.0.0.1:60046 controlPlaneUrl=http://127.0.0.1:60029
+PASS topology :: admin=http://127.0.0.1:60046 cp=http://127.0.0.1:60029 phase=closed
+PASS N6 closed-route-503 :: {"ok":false,"error":{"code":"unavailable","message":"application API assertion channel is not configured","operation_id":null,"retryable":false}}
+PASS N6 legacy-route-200
+phase A driver exit=0
+
+== PHASE B: real authenticated channel (shared secret via env on both processes) ==
+cp:     pid=979741 address=http://127.0.0.1:62257 verifierConfigured=true
+admin:  pid=979767 address=http://127.0.0.1:62269 controlPlaneUrl=http://127.0.0.1:62257
+PASS topology :: admin=http://127.0.0.1:62269 cp=http://127.0.0.1:62257 phase=live
+PASS P4 session-list-200 :: status=200
+PASS P4 session-create-200 :: status=200
+PASS P4 session-detail-200 :: status=200
+PASS P4 session-poll-200 :: status=200
+PASS P4 machine-list-200 :: status=200
+PASS P4 machine-create-200 :: status=200
+PASS N4 forged-headers-ignored
+PASS N2 guessed-not-visible :: status=404
+PASS N7 no-csrf-403
+PASS P4 cp-direct-bare-invalid :: {"ok":false,"error":{"code":"invalid","message":"application invoke envelope is invalid","operation_id":null,"retryable":false}}
+PASS P4 pre-tamper-ok
+PASS N2 foreign-op-not-visible
+SUMMARY passed=13 failed=0
+phase B driver exit=0
+P4-EXIT=0
