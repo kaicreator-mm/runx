@@ -20,7 +20,11 @@ done
 # R3: wait for the API drivers to finish first (serialized journeys — see the
 # api-drivers-done.marker note in run-wsl.sh; the runner-wide busy collision
 # of routed defect #5 otherwise refuses the negatives' captures).
-for i in $(seq 1 240); do
+# R4: the wait is env-parameterized (INT001_API_WAIT_ITER, default 240 = 20
+# min) — at the #231 head every lifecycle op completes for real, so the API
+# drivers legitimately run longer than the old stranded-in-120s shape.
+API_WAIT="${INT001_API_WAIT_ITER:-240}"
+for i in $(seq 1 "$API_WAIT"); do
   [ -f "$EV/api-drivers-done.marker" ] && break
   sleep 5
 done
