@@ -511,7 +511,13 @@ export async function main(
       checkpointStorageRoot != null ? createFsStorage(checkpointStorageRoot) : storage;
     for (const reason of wireEnvironmentRunnerHandlers(environmentRunner, {
       storage: checkpointStorage,
-      stagingParent: path.join(config.work_dir, "checkpoint-restore-staging"),
+      // Lifecycle-Convergence #6 (#230): the CHK003 restorer's stagingParent
+      // MUST be the owner Workspace Root's PARENT — the runner's workspaceBase
+      // (targetRoot = workspaceBase/owner-<identity> is its direct child; the
+      // RES002 IMPLEMENTATION_MAP restore-handler contract :893-895). The prior
+      // checkpoint-restore-staging path broke every RESUME install with
+      // "targetRoot must be a direct child of the configured stagingParent".
+      stagingParent: path.join(config.work_dir, "environments"),
       ...(effectivePorts.checkpointPut != null ? { checkpointPut: effectivePorts.checkpointPut } : {}),
       ...(effectivePorts.resolveRuntimeRevision != null ? { resolveRuntimeRevision: effectivePorts.resolveRuntimeRevision } : {}),
       warn: (m) => console.warn(`[ecf-agent][environment] ${m}`),

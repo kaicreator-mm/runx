@@ -67,6 +67,33 @@ export const STORE_MIGRATIONS: readonly StoreMigration[] = [
       db.exec(SCHEMA_SQL);
     },
   },
+  {
+    // Lifecycle-Convergence #8 (#230): durable placement-rejection records.
+    version: 2,
+    owner: "v0.4-life (#230, ALLOC001/ENV002 evidence)",
+    description:
+      "additive environment_placement_rejections table: one durable row per " +
+      "rejected/pending Environment placement attempt (the INT001 R3 CREATE " +
+      "stranding was undiagnosable — ALLOC001 rejection evidence lived only " +
+      "in the acquire response)",
+    up: (db: DatabaseSync): void => {
+      db.exec(`
+CREATE TABLE IF NOT EXISTS environment_placement_rejections (
+  record_id       TEXT PRIMARY KEY,
+  env_id          TEXT NOT NULL,
+  op_id           TEXT,
+  allocation_id   TEXT,
+  status          TEXT NOT NULL,
+  reason          TEXT NOT NULL,
+  rejections_json TEXT NOT NULL DEFAULT '[]',
+  created_at      TEXT NOT NULL,
+  CHECK (status IN ('rejected','pending'))
+);
+CREATE INDEX IF NOT EXISTS idx_placement_rejections_env
+  ON environment_placement_rejections(env_id, created_at);
+      `);
+    },
+  },
 ];
 
 /** Registry head (the maximum supported schema version). */

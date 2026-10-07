@@ -698,6 +698,11 @@ export interface Store {
     purgeStatus: "PENDING" | "DEFERRED";
     deletedAt: Timestamp;
   }): Environment;
+  // -- Lifecycle-Convergence #8 (#230): durable placement-rejection records.
+  // Append-only diagnostics for rejected/pending Environment placement
+  // attempts; no state-machine authority (phase/state rows are never touched).
+  recordEnvironmentPlacementRejection(input: EnvironmentPlacementRejectionInput): void;
+  listEnvironmentPlacementRejections(envId: string, limit?: number): EnvironmentPlacementRejectionRecord[];
   listEnvironmentHistory(envId: string, limit: number): {
     operations: EnvironmentOperation[];
     executions: EnvironmentExecution[];
@@ -1016,6 +1021,29 @@ export interface EnvironmentResumeFailInput {
   /** Null when the failure happened before the new-generation acquire. */
   release: EnvironmentResumeReleaseTarget | null;
   now: Timestamp;
+}
+
+// -- Lifecycle-Convergence #8 (#230): durable placement-rejection records ------
+
+export interface EnvironmentPlacementRejectionInput {
+  envId: string;
+  opId: string | null;
+  allocationId: string | null;
+  status: "rejected" | "pending";
+  reason: string;
+  rejections: ReadonlyArray<{ candidate: string; stage: string; reason: string }>;
+  createdAt: Timestamp;
+}
+
+export interface EnvironmentPlacementRejectionRecord {
+  record_id: string;
+  env_id: string;
+  op_id: string | null;
+  allocation_id: string | null;
+  status: "rejected" | "pending";
+  reason: string;
+  rejections: { candidate: string; stage: string; reason: string }[];
+  created_at: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -3872,6 +3900,66 @@ export class SqliteStore implements Store {
       );
       return this.envOf(this.envRow(input.fence.envId));
     });
+  }
+
+  /**
+   * Lifecycle-Convergence #8 (#230): append one durable placement-rejection
+   * record. Pure diagnostics — no environment/allocation/operation row is
+   * touched, so the frozen state-machine authority is unchanged. Deterministic
+   * record id (one row per attempt identity + outcome + timestamp).
+   */
+  recordEnvironmentPlacementRejection(input: EnvironmentPlacementRejectionInput): void {
+    const rejections = input.rejections.slice(0, 32).map((entry) => ({
+      candidate: String(entry.candidate).slice(0, 200),
+      stage: String(entry.stage).slice(0, 100),
+      reason: String(entry.reason).slice(0, 300),
+    }));
+    const recordId = `plr-${sha256Hex(stableStringify({
+      env_id: input.envId,
+      op_id: input.opId ?? null,
+      allocation_id: input.allocationId ?? null,
+      status: input.status,
+      reason: input.reason,
+      rejections,
+      created_at: input.createdAt,
+    })).slice(0, 40)}`;
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO environment_placement_rejections
+           (record_id, env_id, op_id, allocation_id, status, reason, rejections_json, created_at)
+         VALUES (?,?,?,?,?,?,?,?)`,
+      )
+      .run(
+        recordId,
+        input.envId,
+        input.opId ?? null,
+        input.allocationId ?? null,
+        input.status,
+        input.reason.slice(0, 600),
+        JSON.stringify(rejections),
+        input.createdAt,
+      );
+  }
+
+  /** Lifecycle-Convergence #8 (#230): the durable rejection records, newest first. */
+  listEnvironmentPlacementRejections(envId: string, limit = 100): EnvironmentPlacementRejectionRecord[] {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
+      throw new EnvironmentStoreError("validation", "placement rejection limit must be an integer in 1..1000");
+    }
+    return this.all(
+      `SELECT * FROM environment_placement_rejections WHERE env_id = ? ORDER BY created_at DESC, record_id DESC LIMIT ?`,
+      envId,
+      limit,
+    ).map((row) => ({
+      record_id: envString(row, "record_id"),
+      env_id: envString(row, "env_id"),
+      op_id: row["op_id"] == null ? null : envString(row, "op_id"),
+      allocation_id: row["allocation_id"] == null ? null : envString(row, "allocation_id"),
+      status: envString(row, "status") as "rejected" | "pending",
+      reason: envString(row, "reason"),
+      rejections: JSON.parse(envString(row, "rejections_json")) as EnvironmentPlacementRejectionRecord["rejections"],
+      created_at: envString(row, "created_at"),
+    }));
   }
 
   listEnvironmentHistory(

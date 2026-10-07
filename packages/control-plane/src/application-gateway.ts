@@ -93,6 +93,7 @@ import { EnvironmentService, EnvironmentServiceError } from "./environments.ts";
 import type { EnvironmentCreateResult } from "./environments.ts";
 import { parseReleaseC2Fact } from "./release-orchestration.ts";
 import type { CheckpointSaveService } from "./checkpoint-save.ts";
+import type { CheckpointSaveClaim } from "./checkpoint-save.ts";
 import type { ReleaseOrchestrationService } from "./release-orchestration.ts";
 import type { ResumeOrchestrationService, ResumeRequest } from "./resume-orchestration.ts";
 import type {
@@ -534,6 +535,14 @@ export interface ApplicationGateway {
  * the ENV003 fence + AllocationRef and calls the registry's
  * queuePrepare/queueExecute. A replay (no writer token) is never dispatched —
  * MUST_NOT_REPLAY_EFFECT stays the ENV002 owner authority.
+ *
+ * Lifecycle-Convergence (#230): the same pattern composes the CJ-tail
+ * production dispatch callers — the manual Save's capture dispatch + Tx2
+ * completion (CHK002 claim already mints the command; the R3 defect #4: it
+ * never reached the node) and the DELETE finalization (ENV002 finalizeDelete
+ * already exists; the R3 defect #7: no production caller ever terminalized
+ * the claimed op). The ports stay optional: absent composition keeps the
+ * pre-#230 typed surfaces verbatim.
  */
 export interface EnvironmentCommandDispatch {
   /** Queue the ENV003 prepare intent for a freshly admitted CREATE. */
@@ -549,6 +558,32 @@ export interface EnvironmentCommandDispatch {
     operationToken: string;
     spec: ExecutionSpec;
   }): void;
+  /**
+   * Lifecycle-Convergence #4 (#230): drive a freshly claimed manual SAVE's
+   * minted capture command to the node through the ENV003 registry seam and
+   * complete/fail the op on the typed outcome. Called ONLY for a
+   * `created` claim carrying a writer token (a replay never re-dispatches).
+   */
+  saveFromClaim(input: {
+    principal: TrustedRuntimePrincipal;
+    tenant: string;
+    envId: string;
+    requestKey: string;
+    input: Record<string, unknown>;
+    claimed: CheckpointSaveClaim;
+  }): Promise<void>;
+  /**
+   * Lifecycle-Convergence #7 (#230): drive a freshly claimed DELETE op to its
+   * terminal DELETED state (release the live allocation through the allocator
+   * port, then the ENV002 finalizeDelete tombstone with the purge status).
+   * Called ONLY for a `created` claim carrying a writer token.
+   */
+  deleteFromClaim(input: {
+    principal: TrustedRuntimePrincipal;
+    environment: Environment;
+    operation: EnvironmentOperation;
+    operationToken: string;
+  }): Promise<void>;
 }
 
 interface InternalGateway {
@@ -1113,7 +1148,27 @@ async function handleLifecycleMutation(gateway: InternalGateway, admitted: Admit
       expected_generation: expectedGeneration,
       expected_state_version: expectedStateVersion,
     });
-    return mutationResponse(currentEnvState(gateway, envId, environment.state), claimed.environment_operation);
+    // Lifecycle-Convergence #4 (#230): the freshly claimed manual Save's
+    // capture command is dispatched through the composed ENV003 seam and the
+    // op completes (or fails typed) before the response returns — the R3
+    // defect #4: the minted command never reached the node and the op
+    // stranded ADMITTED forever. A replay/observe carries no writer path and
+    // never re-dispatches (CHK002-F3); an absent composition keeps the exact
+    // pre-#230 surface.
+    if (claimed.kind === "created" && gateway.environmentDispatch != null) {
+      await gateway.environmentDispatch.saveFromClaim({
+        principal,
+        tenant: admitted.tenant,
+        envId,
+        requestKey: idempotencyKey,
+        input: canonicalInput,
+        claimed,
+      });
+    }
+    // The durable op row is re-read after the drive so the response reports
+    // the terminal truth (COMPLETED/FAILED), never the stale claim copy.
+    const saveOperation = gateway.store.getEnvironmentOperation(claimed.environment_operation.op_id) ?? claimed.environment_operation;
+    return mutationResponse(currentEnvState(gateway, envId, environment.state), saveOperation);
   }
 
   if (parsed.action === "save_then_release") {
@@ -1194,7 +1249,25 @@ async function handleLifecycleMutation(gateway: InternalGateway, admitted: Admit
     inputHash,
     expectedStateVersion,
   );
-  return mutationResponse(claimed.environment.state, claimed.operation);
+  // Lifecycle-Convergence #7 (#230): the freshly claimed DELETE op is driven
+  // to its terminal DELETED tombstone through the composed finalization
+  // (allocator release + ENV002 finalizeDelete with the purge status) — the
+  // R3 defect #7: the claim stranded ADMITTED forever and purge_pending never
+  // surfaced. A replay carries no writer token; an absent composition keeps
+  // the exact pre-#230 surface. The claim itself already enforces the frozen
+  // ENV001 admission matrix (DELETE only from READY/RELEASED).
+  if (claimed.kind === "created" && claimed.operationToken != null && gateway.environmentDispatch != null) {
+    await gateway.environmentDispatch.deleteFromClaim({
+      principal,
+      environment: claimed.environment,
+      operation: claimed.operation,
+      operationToken: claimed.operationToken,
+    });
+  }
+  // The durable op row is re-read after the finalization so the response
+  // reports the terminal truth (COMPLETED), never the stale claim copy.
+  const deleteOperation = gateway.store.getEnvironmentOperation(claimed.operation.op_id) ?? claimed.operation;
+  return mutationResponse(currentEnvState(gateway, envId, environment.state), deleteOperation);
 }
 
 function executionOutcome(execution: { status: string; result?: unknown; op_id: string }): ApplicationOperationOutcome {
