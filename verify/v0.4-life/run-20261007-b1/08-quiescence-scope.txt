@@ -1,0 +1,17 @@
+== 08 — quiescence-scope oracle (AC-L5; extracted from the run-20261007-b1 oracle, driver exit 0) ==
+source: raw/wsl-out/06-drive-life.log (same assembled-stack run)
+
+-- same-env sequential (execute teardown -> save convergence; s6 -> s7 -> s8 on env-1) --
+PASS s6 work-A execute COMPLETED through the REAL agent — outcome=succeeded phase=COMPLETED
+PASS s7 ORACLE #4: manual SAVE op terminalizes inline (dispatched to the real agent; COMPLETED) — phase=COMPLETED env=READY op=env-op-7ace6b70a1834d3…
+PASS s7 current checkpoint C1 committed (pointer + descriptor + op-scoped objects on the designated root) — checkpoint=chk-1568d91307… objects=2 [archive.pax,manifest.json]
+PASS s8 work-B execute COMPLETED after the save (same-env sequential convergence) — outcome=succeeded
+
+-- cross-env (env-2's execute IN FLIGHT while env-1's manual save converges on the same runner; the R3 collision class) --
+PASS ORACLE #5 cross-env: env-1's manual save CONVERGED while env-2's execute was in flight on the same runner (save COMPLETED + long execute COMPLETED) — save phase=COMPLETED; long exec outcome=succeeded
+
+-- node-side §3c unit pairs (gates 03/05; packages/node-agent/test/checkpoint-capture.test.ts + checkpoint-restore-command.test.ts) --
+CHK002-NOT-QUIESCENT (LIFE #5 rescope): capture refused while the SAME environment's owner command executes (NOT_QUIESCENT), then CAPTURED after it completes;
+LIFE #5 cross-env: a DIFFERENT environment's owner command in flight leaves this owner's quiescence provable (capture converges);
+LIFE #5 teardown convergence: after the same environment's execute terminalized locally (true idle proven), a capture converges while the result POST is still in flight;
+RES002-S3 quiescence (LIFE #5 rescope): an owner command in flight for the SAME environment refuses the restore install.

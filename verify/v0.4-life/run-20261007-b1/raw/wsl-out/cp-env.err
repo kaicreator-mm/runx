@@ -1,0 +1,10 @@
+{"role":"cp","composition":"createControlPlane->composeEnvironmentDomainServices","bridgeArmed":true}
+REGISTRY_EVIDENCE []
+LIVE_AGENTS [
+  {
+    "agent_id": "life-env-agent",
+    "agent_incarnation_id": "env-inc-eb96937c-5ffb-4eb5-b411-18cd52076fe1",
+    "capability_id": "envcap-d51654ca1b742135d8af1de899b5eb46",
+    "last_seen_at": "2026-10-07T04:35:28Z"
+  }
+]
