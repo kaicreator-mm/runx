@@ -1,0 +1,9 @@
+{
+  "outcome": null,
+  "stranded": true,
+  "view": {
+    "state": "READY",
+    "purge_pending": false,
+    "active_op": "env-op-ff53e2804d75a5049c978af127df4fb05681d22b"
+  }
+}

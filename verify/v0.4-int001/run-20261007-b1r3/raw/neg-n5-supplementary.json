@@ -1,0 +1,12 @@
+{
+  "status": 503,
+  "body": {
+    "ok": false,
+    "error": {
+      "code": "unavailable",
+      "message": "resume_worker_identity_unresolved",
+      "operation_id": null,
+      "retryable": false
+    }
+  }
+}

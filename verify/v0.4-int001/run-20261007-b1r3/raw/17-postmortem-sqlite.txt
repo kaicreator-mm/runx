@@ -1,0 +1,81 @@
+== INT001 R3 post-teardown sqlite facts (the in-journey postmortem reads were write-lock-blocked while the stacks were live — captured post-teardown; R2 precedent) ==
+== mode=cj db=cp-NlHI1X ==
+-- environment_operations --
+env-01a921ee0b CREATE COMPLETED 
+env-01a921ee0b EXECUTE COMPLETED 
+env-01a921ee0b SAVE ADMITTED 
+env-b13a9c1a34 CREATE COMPLETED 
+env-b13a9c1a34 EXECUTE COMPLETED 
+env-b13a9c1a34 RELEASE FAILED release-internal save failed after the durable claim: release-internal capture did not succeed: NOT_QUIESCENT
+env-2bcb64c27e CREATE COMPLETED 
+env-2bcb64c27e EXECUTE COMPLETED 
+env-2bcb64c27e RELEASE FAILED release-internal save failed after the durable claim: release-internal capture did not succeed: UNSUPPORTED_ENTRY
+env-f3d66898dd CREATE COMPLETED 
+env-f3d66898dd EXECUTE COMPLETED 
+env-ce362a6e30 CREATE COMPLETED 
+env-ce362a6e30 EXECUTE COMPLETED 
+env-ce362a6e30 SAVE ADMITTED 
+env-786ef5a966 CREATE COMPLETED 
+env-39b113fa50 CREATE COMPLETED 
+env-786ef5a966 EXECUTE COMPLETED 
+env-786ef5a966 RELEASE COMPLETED 
+env-786ef5a966 RESUME FAILED restore install refused at the node seam: an owner command is in flight; true quiescence is unproven
+env-39b113fa50 EXECUTE COMPLETED 
+env-39b113fa50 RELEASE FAILED release-internal save failed after the durable claim: release-internal capture did not succeed: NOT_QUIESCENT
+env-edcb650207 CREATE COMPLETED 
+env-edcb650207 EXECUTE COMPLETED 
+env-edcb650207 DELETE ADMITTED 
+env-b958210258 CREATE COMPLETED 
+env-b958210258 EXECUTE COMPLETED 
+env-b958210258 EXECUTE COMPLETED 
+env-b958210258 SAVE ADMITTED 
+-- environments --
+env-01a921ee0b SAVING g1 v4 owner=env-owner-1d activeOp=env-op-a23151
+env-b13a9c1a34 READY g1 v5 owner=env-owner-8c activeOp=null
+env-2bcb64c27e READY g1 v5 owner=env-owner-b2 activeOp=null
+env-f3d66898dd READY g1 v3 owner=env-owner-6d activeOp=null
+env-ce362a6e30 SAVING g1 v4 owner=env-owner-83 activeOp=env-op-80fe15
+env-786ef5a966 RELEASED g2 v8 owner=null activeOp=null
+env-39b113fa50 READY g1 v5 owner=env-owner-88 activeOp=null
+env-edcb650207 READY g1 v4 owner=env-owner-9f activeOp=env-op-ff53e2
+env-b958210258 SAVING g1 v6 owner=env-owner-65 activeOp=env-op-eca69b
+-- allocations --
+env-01a921ee0b live fixed_pool int001-node-cj
+env-b13a9c1a34 live fixed_pool int001-node-cj
+env-2bcb64c27e live fixed_pool int001-node-cj
+env-f3d66898dd live fixed_pool int001-node-cj
+env-ce362a6e30 live fixed_pool int001-node-cj
+env-786ef5a966 released fixed_pool int001-node-cj
+env-39b113fa50 live fixed_pool int001-node-cj
+env-786ef5a966 released fixed_pool int001-node-cj
+env-edcb650207 live fixed_pool int001-node-cj
+env-b958210258 live fixed_pool int001-node-cj
+-- checkpoints --
+env-786ef5a966 r1 env-op-945b8c4e2
+-- runtime owners --
+env-01a921ee0b g1 env-owner-1d88 LIVE
+env-b13a9c1a34 g1 env-owner-8cd4 LIVE
+env-2bcb64c27e g1 env-owner-b2e6 LIVE
+env-f3d66898dd g1 env-owner-6d21 LIVE
+env-ce362a6e30 g1 env-owner-83a2 LIVE
+env-786ef5a966 g1 env-owner-8969 ended
+env-39b113fa50 g1 env-owner-883b LIVE
+env-edcb650207 g1 env-owner-9f3e LIVE
+env-b958210258 g1 env-owner-65e5 LIVE
+-- pool node --
+{"node_id":"int001-node-cj","name":"int001 cj node","arch":"x86_64","isolation":"trusted_pool","cpu_total":16,"memory_gib_total":16,"disk_gib_total":0,"gpu":0,"capabilities":[],"region":"fake-east","status":"online","cpu_allocated":8,"memory_gib_allocated":16,"agent_id":"int001-agent-cj","last_heart
+
+== mode=p2 db=cp-VNpZSW ==
+-- environment_operations --
+env-b85d91ca81 CREATE COMPLETED 
+env-b85d91ca81 EXECUTE COMPLETED 
+-- environments --
+env-b85d91ca81 READY g1 v3 owner=env-owner-e4 activeOp=null
+-- allocations --
+env-b85d91ca81 live fixed_pool int001-node-p2
+-- checkpoints --
+-- runtime owners --
+env-b85d91ca81 g1 env-owner-e4cb LIVE
+-- pool node --
+{"node_id":"int001-node-p2","name":"int001 p2 node","arch":"x86_64","isolation":"trusted_pool","cpu_total":16,"memory_gib_total":16,"disk_gib_total":0,"gpu":0,"capabilities":[],"region":"fake-east","status":"online","cpu_allocated":1,"memory_gib_allocated":2,"agent_id":"int001-agent-p2","last_heartb
+

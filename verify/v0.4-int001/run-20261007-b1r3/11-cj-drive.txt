@@ -1,0 +1,27 @@
+{
+  "role": "cj-drive",
+  "startedAt": "2026-10-07T01:25:26.142Z",
+  "finishedAt": "2026-10-07T01:27:36.229Z",
+  "verdict": {
+    "s1": "PASS",
+    "s2": "PASS",
+    "s3": "PASS",
+    "s4": "PASS",
+    "s5": "PASS (owned view projects — #229 fix)",
+    "s6": "PASS",
+    "s7": "FAIL",
+    "s8": "FAIL",
+    "s9": "FAIL",
+    "s10": "FAIL",
+    "s11": "FAIL",
+    "s12": "FAIL",
+    "s13": "FAIL",
+    "k2": "PASS (executed legs chained)"
+  },
+  "envId": "env-01a921ee0b8d9fd66b1a1f24c993345339b1c21d",
+  "buildId": "runtime-build-7426db1e-923f-49cb-a0e3-db6ef71fa453",
+  "revisionId": "runtime-runtime-build-7426db1e-923f-49cb-a0e3-db6ef71fa453",
+  "manifestDigest": "sha256:524fda4257abc4d4251dd9c720e0164296748baffd2363402d51061212c106cc",
+  "workerAIncarnation": "env-inc-e111e005-fd38-4171-be9c-4071ec091d67",
+  "workerBIncarnation": null
+}

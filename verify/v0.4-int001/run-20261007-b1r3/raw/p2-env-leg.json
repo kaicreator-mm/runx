@@ -1,0 +1,19 @@
+{
+  "status": 200,
+  "outcome": {
+    "operation_id": "env-op-1dc4224d94a617cffb2ac63ca01c3cd0d7494e74",
+    "state": "succeeded",
+    "terminal": true,
+    "error": null
+  },
+  "samples": [
+    "2026-10-07T01:39:07.873Z accepted/CREATING",
+    "2026-10-07T01:39:10.381Z accepted/CREATING",
+    "2026-10-07T01:39:12.888Z succeeded/READY"
+  ],
+  "view": {
+    "state": "READY",
+    "generation": 1,
+    "owner": "env-owner-e4cbff9d18ea37f9dec0d6d24f76081313a11186"
+  }
+}
