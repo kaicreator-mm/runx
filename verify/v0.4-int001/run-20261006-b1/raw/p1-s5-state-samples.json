@@ -1,0 +1,12 @@
+{
+  "final": null,
+  "samples": [
+    "2026-10-06T14:36:06.983Z state=null active_op=null"
+  ],
+  "agent_poll": {
+    "status": 200,
+    "body": {
+      "command": null
+    }
+  }
+}

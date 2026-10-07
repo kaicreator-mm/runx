@@ -1,0 +1,57 @@
+{
+  "env-detail": {
+    "session": 401,
+    "bearer": 401,
+    "code": "unauthenticated"
+  },
+  "env-operations": {
+    "session": 401,
+    "bearer": 401,
+    "code": "unauthenticated"
+  },
+  "env-checkpoint": {
+    "session": 401,
+    "bearer": 401,
+    "code": "unauthenticated"
+  },
+  "env-checkpoint-artifact": {
+    "session": 401,
+    "bearer": 401,
+    "code": "unauthenticated"
+  },
+  "env-executions": {
+    "session": 401,
+    "bearer": 401,
+    "code": "unauthenticated"
+  },
+  "env-execution-detail": {
+    "session": 401,
+    "bearer": 401,
+    "code": "unauthenticated"
+  },
+  "env-execution-logs": {
+    "session": 401,
+    "bearer": 401,
+    "code": "unauthenticated"
+  },
+  "revision-foreign-tenant": {
+    "session": 401,
+    "bearer": 401,
+    "code": "unauthenticated"
+  },
+  "revision-evidence": {
+    "session": 401,
+    "bearer": 401,
+    "code": "unauthenticated"
+  },
+  "env-delete": {
+    "session": 401,
+    "bearer": 401,
+    "code": "unauthenticated"
+  },
+  "env-save": {
+    "session": 401,
+    "bearer": 401,
+    "code": "unauthenticated"
+  }
+}

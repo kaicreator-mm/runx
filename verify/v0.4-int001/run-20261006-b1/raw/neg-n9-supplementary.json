@@ -1,0 +1,12 @@
+{
+  "status": 401,
+  "body": {
+    "ok": false,
+    "error": {
+      "code": "unauthenticated",
+      "message": "assertion is outside its validity window",
+      "operation_id": null,
+      "retryable": false
+    }
+  }
+}

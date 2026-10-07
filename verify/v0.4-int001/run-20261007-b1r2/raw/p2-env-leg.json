@@ -1,0 +1,19 @@
+{
+  "status": 200,
+  "outcome": {
+    "operation_id": "env-op-0978d52be7d90245a8a364d4dee02f03b2496613",
+    "state": "succeeded",
+    "terminal": true,
+    "error": null
+  },
+  "samples": [
+    "2026-10-06T20:44:53.338Z accepted/CREATING",
+    "2026-10-06T20:44:55.847Z accepted/CREATING",
+    "2026-10-06T20:44:58.354Z succeeded/READY"
+  ],
+  "view": {
+    "status": 503,
+    "code": "unavailable",
+    "message": "environment owner projection is not configured"
+  }
+}

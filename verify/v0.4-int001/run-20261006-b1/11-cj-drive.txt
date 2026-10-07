@@ -1,0 +1,17 @@
+{
+  "role": "cj-drive",
+  "startedAt": "2026-10-06T14:33:35.513Z",
+  "finishedAt": "2026-10-06T14:36:09.020Z",
+  "verdict": {
+    "s1": "PASS",
+    "s2": "FAIL",
+    "s3": "FAIL",
+    "s4": "FAIL",
+    "s5": "FAIL-ROUTED (product composition defect: ENV003 prepare intent never queued; see raw/p1-s5-*)",
+    "s6to13": "NOT_RUN (depend on s5)"
+  },
+  "envId": null,
+  "buildId": "runtime-build-a40fe4b1-dc0f-45c2-9314-719758197832",
+  "revisionId": null,
+  "manifestDigest": "sha256:d4fd56326ea51479ae9e0760145ddc5ddb541a471b375929084e6f006b364365"
+}

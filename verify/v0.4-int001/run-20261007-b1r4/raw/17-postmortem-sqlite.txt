@@ -1,0 +1,122 @@
+== INT001 R4 post-teardown sqlite facts (in-journey postmortem reads are write-lock-blocked while the stacks are live — captured post-teardown; R2/R3 precedent) ==
+== mode=cj db=cp-Ls6mGx ==
+-- environments (state/generation/purge) --
+env-bcdef55e216c510d2e6d5c075d8f71a01660c9a8 READY gen=2 deleted_at=- purge=NONE active_op=null
+env-50b6e74a7399779d0a528e0622b9ec62d031854f READY gen=2 deleted_at=- purge=NONE active_op=null
+env-5601ac5f0b01e1bbbbc9e6a030f2dd88a3949c9d READY gen=1 deleted_at=- purge=NONE active_op=null
+env-bc6448277c658d30d8881183ed67e5018e2f65eb READY gen=1 deleted_at=- purge=NONE active_op=null
+env-9e15a6eed198237e61392dd4d5fb0aefe49439c8 READY gen=1 deleted_at=- purge=NONE active_op=null
+env-65f03fb3b79971fded01c1c9efe5f8c5d3b428fd RELEASED gen=2 deleted_at=- purge=NONE active_op=null
+env-4a6f88cdae2102e8be910e904b92e00b9dca742d RELEASED gen=2 deleted_at=- purge=NONE active_op=null
+env-f645455b4dbfbef97975d1af5324d3b34a141aec DELETED gen=1 deleted_at=2026-10-07T05:43:11Z purge=PENDING active_op=null
+env-926599aa4763450a70241c4ecabd07bd95975968 READY gen=2 deleted_at=- purge=NONE active_op=null
+-- environment_operations (kind/phase) --
+env-bcdef55e216c510d2e6d5c075d8f71a01660c9a8 CREATE COMPLETED
+env-bcdef55e216c510d2e6d5c075d8f71a01660c9a8 EXECUTE COMPLETED
+env-bcdef55e216c510d2e6d5c075d8f71a01660c9a8 SAVE COMPLETED
+env-bcdef55e216c510d2e6d5c075d8f71a01660c9a8 EXECUTE COMPLETED
+env-bcdef55e216c510d2e6d5c075d8f71a01660c9a8 RELEASE COMPLETED
+env-bcdef55e216c510d2e6d5c075d8f71a01660c9a8 RESUME COMPLETED
+env-bcdef55e216c510d2e6d5c075d8f71a01660c9a8 EXECUTE COMPLETED
+env-bcdef55e216c510d2e6d5c075d8f71a01660c9a8 EXECUTE COMPLETED
+env-50b6e74a7399779d0a528e0622b9ec62d031854f CREATE COMPLETED
+env-50b6e74a7399779d0a528e0622b9ec62d031854f EXECUTE COMPLETED
+env-50b6e74a7399779d0a528e0622b9ec62d031854f RELEASE COMPLETED
+env-50b6e74a7399779d0a528e0622b9ec62d031854f RESUME COMPLETED
+env-50b6e74a7399779d0a528e0622b9ec62d031854f EXECUTE COMPLETED
+env-5601ac5f0b01e1bbbbc9e6a030f2dd88a3949c9d CREATE COMPLETED
+env-5601ac5f0b01e1bbbbc9e6a030f2dd88a3949c9d EXECUTE COMPLETED
+env-5601ac5f0b01e1bbbbc9e6a030f2dd88a3949c9d RELEASE FAILED
+env-bc6448277c658d30d8881183ed67e5018e2f65eb CREATE COMPLETED
+env-bc6448277c658d30d8881183ed67e5018e2f65eb EXECUTE COMPLETED
+env-9e15a6eed198237e61392dd4d5fb0aefe49439c8 CREATE COMPLETED
+env-9e15a6eed198237e61392dd4d5fb0aefe49439c8 EXECUTE COMPLETED
+env-9e15a6eed198237e61392dd4d5fb0aefe49439c8 SAVE COMPLETED
+env-65f03fb3b79971fded01c1c9efe5f8c5d3b428fd CREATE COMPLETED
+env-4a6f88cdae2102e8be910e904b92e00b9dca742d CREATE COMPLETED
+env-65f03fb3b79971fded01c1c9efe5f8c5d3b428fd EXECUTE COMPLETED
+env-65f03fb3b79971fded01c1c9efe5f8c5d3b428fd RELEASE COMPLETED
+env-65f03fb3b79971fded01c1c9efe5f8c5d3b428fd RESUME FAILED
+env-4a6f88cdae2102e8be910e904b92e00b9dca742d EXECUTE COMPLETED
+env-4a6f88cdae2102e8be910e904b92e00b9dca742d RELEASE COMPLETED
+env-4a6f88cdae2102e8be910e904b92e00b9dca742d RESUME FAILED
+env-f645455b4dbfbef97975d1af5324d3b34a141aec CREATE COMPLETED
+env-f645455b4dbfbef97975d1af5324d3b34a141aec EXECUTE COMPLETED
+env-f645455b4dbfbef97975d1af5324d3b34a141aec DELETE COMPLETED
+env-926599aa4763450a70241c4ecabd07bd95975968 CREATE COMPLETED
+env-926599aa4763450a70241c4ecabd07bd95975968 EXECUTE COMPLETED
+env-926599aa4763450a70241c4ecabd07bd95975968 EXECUTE COMPLETED
+env-926599aa4763450a70241c4ecabd07bd95975968 SAVE COMPLETED
+env-926599aa4763450a70241c4ecabd07bd95975968 EXECUTE COMPLETED
+env-926599aa4763450a70241c4ecabd07bd95975968 RELEASE COMPLETED
+env-926599aa4763450a70241c4ecabd07bd95975968 RESUME COMPLETED
+env-926599aa4763450a70241c4ecabd07bd95975968 EXECUTE COMPLETED
+env-926599aa4763450a70241c4ecabd07bd95975968 EXECUTE COMPLETED
+-- allocations --
+alloc_6c48c687b554bb1c9701ec93d27ea2f1 consumer=env-bcdef55e216c510d2e6d5c075d8f71a01660c9a8 released node=int001-node-cj
+alloc_3224b7e59071ea7d76e1fccbde7b92d5 consumer=env-bcdef55e216c510d2e6d5c075d8f71a01660c9a8 live node=int001-node-cj
+alloc_2880ce77a11286c0b19df60c60541226 consumer=env-50b6e74a7399779d0a528e0622b9ec62d031854f released node=int001-node-cj
+alloc_1ade918479d58ab8a62bba2c7cdfe9d8 consumer=env-50b6e74a7399779d0a528e0622b9ec62d031854f live node=int001-node-cj
+alloc_1fa0a376bb656830637d0f507c8c11ee consumer=env-5601ac5f0b01e1bbbbc9e6a030f2dd88a3949c9d live node=int001-node-cj
+alloc_a6d188e44be0cc0421ec9005cdf70dd9 consumer=env-bc6448277c658d30d8881183ed67e5018e2f65eb live node=int001-node-cj
+alloc_e286ef4a25a6417f5184f071a53b341d consumer=env-9e15a6eed198237e61392dd4d5fb0aefe49439c8 live node=int001-node-cj
+alloc_48075692b2cb12f9aa91baac040049e6 consumer=env-65f03fb3b79971fded01c1c9efe5f8c5d3b428fd released node=int001-node-cj
+alloc_f1f24ac1e90b3cf5563d34300b958b63 consumer=env-4a6f88cdae2102e8be910e904b92e00b9dca742d released node=int001-node-cj
+alloc_4b2f921a73c66b26ba0b5e9e4c7c6c0b consumer=env-65f03fb3b79971fded01c1c9efe5f8c5d3b428fd released node=int001-node-cj
+alloc_d1ea7c6cb7ab72d49208f9c67b36dabd consumer=env-4a6f88cdae2102e8be910e904b92e00b9dca742d released node=int001-node-cj
+alloc_046f0b5dd56a62ea4a0d27780926fdac consumer=env-f645455b4dbfbef97975d1af5324d3b34a141aec released node=int001-node-cj
+alloc_b79e48f2d522db4bf4a2ef64806eedcd consumer=env-926599aa4763450a70241c4ecabd07bd95975968 released node=int001-node-cj
+alloc_fae07f542d3463fe5677c529cfa9e66f consumer=env-926599aa4763450a70241c4ecabd07bd95975968 live node=int001-node-cj
+-- checkpoints x op kind --
+chk-ffddbe8d8995bc6318d25ae5b049fd19 env=env-bcdef55e216c510d2e6d5c075d8f71a01660c9a8 rev=1 op=SAVE/COMPLETED
+chk-1515b672694e62abea46e2288a5aa510 env=env-bcdef55e216c510d2e6d5c075d8f71a01660c9a8 rev=2 op=RELEASE/COMPLETED
+chk-a853a2c8f130fb7f7f2e0378c633f4e4 env=env-50b6e74a7399779d0a528e0622b9ec62d031854f rev=1 op=RELEASE/COMPLETED
+chk-6c20b922619818dcaefb9d486319ed12 env=env-9e15a6eed198237e61392dd4d5fb0aefe49439c8 rev=1 op=SAVE/COMPLETED
+chk-3475bf97bfbf611673fec73b7873b404 env=env-65f03fb3b79971fded01c1c9efe5f8c5d3b428fd rev=1 op=RELEASE/COMPLETED
+chk-b27e7f24e9e0fa875c989ebfee3c6c2f env=env-4a6f88cdae2102e8be910e904b92e00b9dca742d rev=1 op=RELEASE/COMPLETED
+chk-234cf3df8282aacda1fbcb16c9f17ad0 env=env-926599aa4763450a70241c4ecabd07bd95975968 rev=1 op=SAVE/COMPLETED
+chk-c4573ee462f957f3a9454b9da828cb85 env=env-926599aa4763450a70241c4ecabd07bd95975968 rev=2 op=RELEASE/COMPLETED
+-- runtime owners --
+env-owner-051e29647dc91b33338978676f24a2506beda49a env=env-bcdef55e216c510d2e6d5c075d8f71a01660c9a8 gen=1 inc=env-inc-0749349b-90e2-4154-9857-cfa01a19da04 node=int001-node-cj ended=2026-10-07T05:40:08Z
+env-owner-85baa9fa9134615168ec3163e0408552371e5bea env=env-bcdef55e216c510d2e6d5c075d8f71a01660c9a8 gen=2 inc=env-inc-03d22005-7ac8-4caf-97cd-4c6834410939 node=int001-node-cj ended=live
+env-owner-13c645960836523983d38f4f48417612a3ead558 env=env-50b6e74a7399779d0a528e0622b9ec62d031854f gen=1 inc=env-inc-03d22005-7ac8-4caf-97cd-4c6834410939 node=int001-node-cj ended=2026-10-07T05:40:49Z
+env-owner-7f16ad7e80cfdb5e8256e9bad20b77e681257803 env=env-50b6e74a7399779d0a528e0622b9ec62d031854f gen=2 inc=env-inc-03d22005-7ac8-4caf-97cd-4c6834410939 node=int001-node-cj ended=live
+env-owner-8f19d539e6c981b24f535add370a42a9f211c5f2 env=env-5601ac5f0b01e1bbbbc9e6a030f2dd88a3949c9d gen=1 inc=env-inc-03d22005-7ac8-4caf-97cd-4c6834410939 node=int001-node-cj ended=live
+env-owner-0fbc441c7b047c3548875bf8022775c0d0ba54ce env=env-bc6448277c658d30d8881183ed67e5018e2f65eb gen=1 inc=env-inc-03d22005-7ac8-4caf-97cd-4c6834410939 node=int001-node-cj ended=live
+env-owner-81d9879294d632dee877c6b1d0efab9d9a2d846c env=env-9e15a6eed198237e61392dd4d5fb0aefe49439c8 gen=1 inc=env-inc-03d22005-7ac8-4caf-97cd-4c6834410939 node=int001-node-cj ended=live
+env-owner-903eda616fe7c0761730e1d7f38b3f18054bebf5 env=env-65f03fb3b79971fded01c1c9efe5f8c5d3b428fd gen=1 inc=env-inc-03d22005-7ac8-4caf-97cd-4c6834410939 node=int001-node-cj ended=2026-10-07T05:42:29Z
+env-owner-5ded18e3f515e42c75ae6763c112a24a2cf84393 env=env-4a6f88cdae2102e8be910e904b92e00b9dca742d gen=1 inc=env-inc-03d22005-7ac8-4caf-97cd-4c6834410939 node=int001-node-cj ended=2026-10-07T05:42:49Z
+env-owner-fdfeb199d325dea1a8b37b1923fe7637f0b60a0a env=env-f645455b4dbfbef97975d1af5324d3b34a141aec gen=1 inc=env-inc-03d22005-7ac8-4caf-97cd-4c6834410939 node=int001-node-cj ended=2026-10-07T05:43:11Z
+env-owner-025f914674250137953ab4a8b9107758e25caea9 env=env-926599aa4763450a70241c4ecabd07bd95975968 gen=1 inc=env-inc-03d22005-7ac8-4caf-97cd-4c6834410939 node=int001-node-cj ended=2026-10-07T05:46:04Z
+env-owner-2aed46ee72f6b1a81a417f0f6795cf4f9de8936e env=env-926599aa4763450a70241c4ecabd07bd95975968 gen=2 inc=env-inc-03d22005-7ac8-4caf-97cd-4c6834410939 node=int001-node-cj ended=live
+-- executions --
+env-exec-01b7128ae6a7cccad3a7ada16dbd46fa9034504f env=env-bcdef55e216c510d2e6d5c075d8f71a01660c9a8 gen=1 TERMINAL
+env-exec-3d164909b2fc5188d93002f1a9e7e5ca378c3c51 env=env-bcdef55e216c510d2e6d5c075d8f71a01660c9a8 gen=1 TERMINAL
+env-exec-34b1b4b63697e42f667f06f105589c4f7aa73423 env=env-bcdef55e216c510d2e6d5c075d8f71a01660c9a8 gen=2 TERMINAL
+env-exec-d3cd0efa7d6861f08234277ff66624d25b0ca1e5 env=env-bcdef55e216c510d2e6d5c075d8f71a01660c9a8 gen=2 TERMINAL
+env-exec-e0c22edccbfd866c9ccbc29d603624aa9138e0ba env=env-50b6e74a7399779d0a528e0622b9ec62d031854f gen=1 TERMINAL
+env-exec-a95f4636688dca09f0e0fc72f40f0f1e28cdc90f env=env-50b6e74a7399779d0a528e0622b9ec62d031854f gen=2 TERMINAL
+env-exec-52f33535a2ca10bec962a68749b5a8045971bab1 env=env-5601ac5f0b01e1bbbbc9e6a030f2dd88a3949c9d gen=1 TERMINAL
+env-exec-4d29959f821427a5f0e934d7ebe122d20a237911 env=env-bc6448277c658d30d8881183ed67e5018e2f65eb gen=1 TERMINAL
+env-exec-9ce05e545d78070a483f5504e58b70a89fd23f6e env=env-9e15a6eed198237e61392dd4d5fb0aefe49439c8 gen=1 TERMINAL
+env-exec-9194c6ae80ea723cf87c3d427b0e2c5522fc0055 env=env-65f03fb3b79971fded01c1c9efe5f8c5d3b428fd gen=1 TERMINAL
+env-exec-5f5b3d738b17488902ebf0402ca300c556a792dc env=env-4a6f88cdae2102e8be910e904b92e00b9dca742d gen=1 TERMINAL
+env-exec-f8efb4fddc44e58052d4587cc8fef086fad979bf env=env-f645455b4dbfbef97975d1af5324d3b34a141aec gen=1 TERMINAL
+env-exec-4fe6fb2178dc38928d8ece5676c082927ba5bbe0 env=env-926599aa4763450a70241c4ecabd07bd95975968 gen=1 TERMINAL
+env-exec-0122f1297d75c3c453522a1973797b558965d6a3 env=env-926599aa4763450a70241c4ecabd07bd95975968 gen=1 TERMINAL
+env-exec-923365681da4d81fc154a7463179bfca0f12d8b6 env=env-926599aa4763450a70241c4ecabd07bd95975968 gen=1 TERMINAL
+env-exec-ec33db4ad8e66f173fd5a59ea78f57f2910bd420 env=env-926599aa4763450a70241c4ecabd07bd95975968 gen=2 TERMINAL
+env-exec-27bd3e60a23905dc6ff0c989db2056f14bf70ad0 env=env-926599aa4763450a70241c4ecabd07bd95975968 gen=2 TERMINAL
+== mode=p2 db=cp-kmHoDv ==
+-- environments (state/generation/purge) --
+env-39cecbf7b83242c0946b608c562ebdc4aefa109a READY gen=1 deleted_at=- purge=NONE active_op=null
+-- environment_operations (kind/phase) --
+env-39cecbf7b83242c0946b608c562ebdc4aefa109a CREATE COMPLETED
+env-39cecbf7b83242c0946b608c562ebdc4aefa109a EXECUTE COMPLETED
+-- allocations --
+alloc_98bd0e85a73f67d459e03f9e1281ee7c consumer=env-39cecbf7b83242c0946b608c562ebdc4aefa109a live node=int001-node-p2
+-- checkpoints x op kind --
+-- runtime owners --
+env-owner-2d62978d1d063fb985f024bbf29b89fe63ab4321 env=env-39cecbf7b83242c0946b608c562ebdc4aefa109a gen=1 inc=env-inc-1af2475e-5028-44c8-95ce-0987ce0be6c8 node=int001-node-p2 ended=live
+-- executions --
+env-exec-c8db8e5fbf8627eb255d824992d174da8ec59f56 env=env-39cecbf7b83242c0946b608c562ebdc4aefa109a gen=1 TERMINAL

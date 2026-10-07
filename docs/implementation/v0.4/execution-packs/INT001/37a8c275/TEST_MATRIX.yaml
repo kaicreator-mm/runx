@@ -1,0 +1,210 @@
+# INT001 TEST MATRIX — PREPARATION DRAFT (oracle IDs frozen from W3-R1 §INT001 Tests line 52)
+# DRAFT_NOT_BOUND: blocked_by rows resolve when the Controller adjudicates Q1 (MANIFEST).
+# The pack may add oracles (narrowing); deleting or weakening one is forbidden.
+# Every negative oracle RECORDS ITS PRD §6 JOURNEY NUMBER in `prd_journey` (W3-R1 line 52).
+version: 1
+pack: v0.4-INT001-PREP
+base: 970cf1e411b7f788c0a308791c70a1b4d4a59c68
+conventions:
+  naming: "<ORACLE-ID> <short slug> (INT001)"
+  kernels: [INT001-K1, INT001-K2, INT001-K3, INT001-K4]
+  triple_binding: >-
+    every PASS step carries ui (screenshot + DOM/data-attribute assertion) + api (route, status,
+    DTO field) + fact (store row / digest / docker record) on the same candidate (K1); bound in
+    steps.tsv of the run directory (Q4).
+  tuples:
+    wsl_stack: >-
+      WSL2 Ubuntu root: real assembled CP (buildSystem) + admin (createAdminServer) + node-agent
+      main() processes; docker + buildx 0.30.1 + throwaway registry:2; digest-pinned holder
+      busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e; nft/ip/dig;
+      host DNS fixture at dedicated /32 on lo; durable fs storage; fixed-pool compute; host
+      provisioning converged (ip_forward + MASQUERADE 10.221.0.0/16).
+    win_loopback: >-
+      Windows multi-process loopback (API002-P4 topology): real CP + admin processes, signed
+      assertion channel, session/CSRF/Bearer; no gated execution required.
+    ui_toolchain: playwright headless chromium on the Windows host (user-level browsers); drives the WSL stack via WSL2 localhost forwarding for wsl_stack journeys, or the loopback directly for win_loopback journeys.
+
+positive_oracles:
+- id: INT001-P1
+  title: full §5 Critical Journey on one candidate through the Web UI, API-corroborated, fact-bound
+  kernel: [INT001-K1, INT001-K2, INT001-K3]
+  prd_journey: PRD §5 (release-blocking)
+  requires: wsl_stack + ui_toolchain; real build backend (buildx→registry:2); runtime replacement = two sequential agent processes (worker A → worker B)
+  blocked_by: >-
+    Q1 — G1 (no production build→READY: composed reason manifest_verifier_unconfigured also gates
+    registerPrebuilt), G2/G4 (real main() leaves checkpoint handlers unregistered:
+    checkpoint_put_authority_unavailable / runtime_revision_lookup_unavailable), G5 (no CP↔node
+    checkpoint command bridge — dispatch seams unregistered, env poll serves prepare/execute only),
+    G3 (resume_worker_identity_unresolved). Until Q1 resolves, running P1 records the typed
+    fail-closed observations honestly (FAIL-routed / BLOCKED-with-evidence), never PASS.
+  steps:
+  - preflight: converge WSL host provisioning (sysctl net.ipv4.ip_forward=1; nft MASQUERADE 10.221.0.0/16); start DNS fixture; start registry:2; pull/verify holder by digest; record tuple identity
+  - "start CP process (buildSystem config: gate with resolverIps=[DNS fixture IP], principalChannel secret, durable fs storage, fake/fixed-pool providers, tuning for fast loops); assert capability matrix warnings recorded (host.txt) and environmentAgents non-null"
+  - start admin process (ECF_APPLICATION_ASSERTION_SECRET shared; ECF_ADMIN_BOOTSTRAP_PASSWORD via env); browser login as operator → session cookie
+  - "UI /environments/new: upload Dockerfile context tar → POST /api/v1/builds/context → context_ref (step 1 triple)"
+  - "UI build submit → build status page to terminal PUBLISHED; poll GET /api/v1/builds/:operationId; fact: registry push + RT003 revision row READY with manifest_digest (steps 2-3 triple)"
+  - "UI create environment (revision pinned) → CREATING → READY; API POST/GET /api/v1/environments; fact: allocation record on worker A incarnation (steps 4-5 triple)"
+  - execute work A: "mkdir tree, text file, binary file, chmod +x file, symlink, all under /workspace; write sentinel OUTSIDE workspace root; UI execution view output; API execute+executions/logs; fact: gated-lane container exec records (step 6 triple)"
+  - "UI manual Save → SAVING → terminal; API POST .../save + op poll; fact: checkpoint C1 CURRENT row + archive/manifest objects + entry count under op-scoped prefix (step 7 triple)"
+  - execute work B (append/modify); UI + API + exec record (step 8 triple)
+  - "UI Release → RELEASING → RELEASED; API POST .../release; fact: C2 CURRENT (release-internal save), allocation closed, worker A incarnation retired, compute absent (steps 9-10 triple)"
+  - "stop agent A; start agent B (same tuple, new incarnation); UI Resume → RESUMING → READY; API POST .../resume; fact: allocation generation N+1 on worker B, prepare + restore-install records (step 11 triple)"
+  - "fidelity check (K3): read back A+B tree via a further execute — dirs, text/binary content, exec bit, symlink target preserved within the Workspace Root fidelity contract; sentinel path ABSENT; UI execution view shows the readback (step 12 triple)"
+  - further work succeeds on generation N+1; UI + API + exec record (step 13 triple)
+  - "digest chain (K2): environment digest executed == revision manifest_digest == the digest the registry served (independent docker RepoDigests observation)"
+  evidence: "verify/v0.4-int001/<run-id>/ (identity.md + commands.tsv + steps.tsv + raw/*.txt|exit + screenshots/*.png per UI step + SHA256SUMS); non-claims: no cloud/provider/OSS/production-registry claim; no cross-machine/portability claim"
+- id: INT001-P2
+  title: "PRD §7 reuse — one READY revision executed by a Generic Job (A1 lane) AND an Environment command, identical repository@manifest_digest"
+  kernel: [INT001-K2]
+  prd_journey: PRD §7
+  requires: wsl_stack; job lane under the BINDING retry guidance (#110 6006895116)
+  blocked_by: >-
+    job lane: OBS-1 (Controller confirms the gated-worker execution path; the guidance below then
+    applies unchanged). environment leg: composed today (env poll prepare/execute). Revision
+    provenance per Q7 (trusted insertPrebuiltReady fixture with requirements + recorded non-claim
+    while G1 stands).
+  steps:
+  - "seed the READY revision fixture (Q7): insertPrebuiltReady with requirements {libc: musl} matching the digest-pinned busybox holder; repository WITHOUT tag; platform linux/amd64 — RETRY FIX 1 (missing requirements is the exact WIR001-P3 legacy-path root cause)"
+  - start agent with ECF_GATED_OCI_HOLDER_IMAGE + ECF_GATE_DNS_PROBE_NAME/_EXPECT_A matching the gate intent resolverIps and the DNS fixture — RETRY FIX 2 (legacy-gate jobs refuse fail-closed without the probe env)
+  - submit the revision-backed Generic Job through the assembled CP (/v1/jobs with the repository@digest runtime ref)
+  - driver prints result.message on every terminal observation (not only last_error) — RETRY FIX 3
+  - after terminal state: tail the agent log (capture post-submit) — RETRY FIX 4; list holder/workload containers with --filter label=ecf.net001.managed — RETRY FIX 5
+  - assert: lane marker present (the job ran the A1 gated lane, NOT the legacy path); terminal Completed with exit 0; digest chain K2 (projection digest == image RepoDigests == workload ref)
+  - environment leg: create an environment pinned to the SAME revision; execute a command that prints the runtime identity; assert the executed digest equals the manifest digest
+  - record both legs' digests side by side (K2)
+  evidence: run dir + the retry-fix checklist row citing #110 6006895116 in commands.tsv; BLOCKED-with-evidence (with the same five fixes applied and re-observed) if the tuple is unavailable — never a silent skip
+
+negative_oracles:
+- id: INT001-N1
+  title: first Release without manual Save — the release-internal Save is the current checkpoint; no work lost
+  kernel: [INT001-K1]
+  prd_journey: '§6.10 (Release after unsaved work — Release saves the latest Workspace Root state before releasing compute)'
+  requires: wsl_stack
+  blocked_by: Q1 (G5 release-capture bridge; G2 node capture)
+  steps:
+  - drive CJ steps 1-6 + work A (no manual Save)
+  - UI Release directly; assert RELEASING → RELEASED
+  - "assert the CURRENT checkpoint's op is the RELEASE op (not a manual SAVE op) and its content reflects work A (fact: checkpoint row op linkage + entry presence)"
+  - Resume on worker B; assert A present with fidelity (the un-saved work survived via the release-internal save)
+  evidence: run dir steps rows for the checkpoint-op linkage
+- id: INT001-N2
+  title: Release Save failure keeps allocation; Environment does not become RELEASED
+  kernel: [INT001-K1]
+  prd_journey: '§6.11'
+  requires: wsl_stack + fault injection (Q8)
+  blocked_by: Q1 (G5/G2) + Q8 mechanism confirmation
+  steps:
+  - drive CJ steps 1-6 + work A
+  - between claim and capture, make the op-scoped checkpoint prefix unwritable/full under the durable fs backing (fixture authority, recorded)
+  - "UI Release; assert the typed save-failure outcome; environment NOT RELEASED; allocation RETAINED (fact: live allocation row unchanged)"
+  evidence: run dir + the fault-injection record (prefix, mode, timestamps)
+- id: INT001-N3
+  title: Save during execution rejected/disabled
+  kernel: [INT001-K1]
+  prd_journey: '§6.6'
+  requires: win_loopback minimum (admission precedes dispatch); full form on wsl_stack
+  blocked_by: none (the typed conflict/refusal surfaces at claim time — executable now)
+  steps:
+  - create environment (fixture revision per Q7); start a long execution
+  - while EXECUTING (execution not terminal), UI Save → assert the typed owner-fence conflict (one operation at a time / state gate) rendered non-optimistically; API POST .../save asserts the same typed error
+  - assert no SAVING state transition and no checkpoint row
+  evidence: run dir (UI error render + API error body side by side)
+- id: INT001-N4
+  title: overlapping Save cannot race publication/current pointer
+  kernel: [INT001-K1]
+  prd_journey: '§6.7'
+  requires: win_loopback minimum; full form on wsl_stack
+  blocked_by: none at admission level (second claim conflicts); publication-race leg needs Q1 (G5/G2)
+  steps:
+  - environment READY with work; issue Save #1 (acceptance phase), then immediately Save #2 with a different request_key
+  - assert Save #2 typed conflict (operation already active, P0 one-at-a-time) through UI render and API body; the current pointer ends at exactly the Save #1 checkpoint
+  evidence: run dir
+- id: INT001-N5
+  title: corrupt/missing/wrong-Environment checkpoint and no-valid-checkpoint Resume — truthful failure, no READY claim
+  kernel: [INT001-K1]
+  prd_journey: '§6.12 + §6.13'
+  requires: wsl_stack + fixture tamper authority (Q8)
+  blocked_by: full restore-refusal form needs Q1 (G4/G5); the API-level truthful no-valid-checkpoint refusal is assertable now
+  steps:
+  - produce a current checkpoint (real Save when Q1 allows; else fixture-seeded current reference with recorded non-claim)
+  - variant corrupt: tamper the committed archive bytes under the fs backing; UI Resume → assert non-READY truthful failure; API GET environment shows checkpoint status corrupt; Resume refuses
+  - variant missing: delete the object / flip the reference to a nonexistent checkpoint_id; assert status missing + refusal
+  - variant wrong-environment: point the reference at another environment's checkpoint object; assert wrong_environment refusal (never installed)
+  - variant no-valid-checkpoint: RELEASED environment with no current checkpoint; assert the typed conflict (resume requires a current checkpoint) — no READY claim anywhere
+  evidence: run dir with per-variant fact records (store row vs object bytes)
+- id: INT001-N6
+  title: stale R1 result after R2 rejected
+  kernel: [INT001-K1]
+  prd_journey: '§6.14'
+  requires: wsl_stack (two incarnations); the result channel is wire-complete today
+  blocked_by: none for the result-channel mechanics (poll/results routes exist); the full R1→R2 generation story rides P1's replacement leg (Q1)
+  steps:
+  - after Resume put generation N+1 on worker B, replay a late R1 (worker A incarnation) result to /v1/agent/environment/results
+  - "assert the typed stale rejection (revoked/retired incarnation fence) and that NO environment state regression occurred (fact: state_version/generation unchanged)"
+  evidence: run dir (request/response pair + before/after state facts)
+- id: INT001-N7
+  title: viewer cannot create/build/execute/save/release/resume/delete
+  kernel: [INT001-K1]
+  prd_journey: '§6.15'
+  requires: win_loopback + ui_toolchain (or wsl_stack)
+  blocked_by: none
+  steps:
+  - provision a viewer session (real bootstrap/user path)
+  - through the BROWSER: assert mutation affordances render-time omitted/disabled AND direct POSTs are refused (403 role rank / CSRF), across create/build/execute/save/release/resume/delete
+  - "through the MACHINE channel (Bearer token scoped viewer): assert the same refusals on /api/v1/** mutations"
+  evidence: run dir (screenshot + API status pairs per operation)
+- id: INT001-N8
+  title: cross-tenant guessed-ID access denied through UI+API
+  kernel: [INT001-K1]
+  prd_journey: '§6.16'
+  requires: win_loopback (two tenants) + ui_toolchain
+  blocked_by: none
+  steps:
+  - tenant A owns the environment (fixture revision, Q7); tenant B operator/viewer guesses the env id / checkpoint id / build evidence / execution history ids
+  - assert 404/invisible (never 200-with-data) on every guessed surface through UI navigation and API GETs, for session AND machine principals
+  evidence: run dir (the full guessed-surface list with status codes)
+- id: INT001-N9
+  title: Delete truth — logical deletion prevents use; shared revision retained; purge pending
+  kernel: [INT001-K1]
+  prd_journey: '§6.18'
+  requires: wsl_stack (real created environment)
+  blocked_by: none for the delete/admission truth (create→delete path composed); shared-revision retention fact needs a second referencing environment or fixture revision consumers recorded
+  steps:
+  - create environment on a revision referenced by (at least) the §7 reuse record or a second environment; execute once
+  - UI Delete → DELETING → DELETED; API GET shows deleted; further operations (execute/save/resume) refuse typed
+  - fact: the shared runtime_revisions row is RETAINED (still referenced); purge_pending visible in the DTO/UI (清理待执行); physical objects still present (deferred purge, truthful)
+  evidence: run dir
+- id: INT001-N10
+  title: UI truth — never optimistic
+  kernel: [INT001-K1]
+  prd_journey: '§6.19'
+  requires: wsl_stack + ui_toolchain (states must come from real op progress)
+  blocked_by: full nonterminal-state coverage rides Q1 (Save/Release/Resume progress); the render-mapping assertion pattern is executable now against reachable states
+  steps:
+  - during each CJ/nonterminal phase (CREATING/EXECUTING/SAVING/RELEASING/RESUMING/DELETING) screenshot the state pill and assert it equals the API state at that instant (data-state attribute per UX001 state-mapping note)
+  - "inject a failing operation (e.g. N2/N5 variant): assert the UI renders the authoritative failure (never a success render before terminal truth)"
+  - assert no client-side optimistic state mutation exists between polls (DOM diff evidence)
+  evidence: run dir (state-pill screenshot series + API state pairs)
+
+failure_oracles:
+- id: INT001-F1
+  title: BLOCKED classification when a tuple component is unavailable, with logs
+  kernel: [INT001-K4]
+  prd_journey: W3-R1 Tests line 52 (process oracle)
+  requires: any journey
+  steps:
+  - "for each unavailable tuple component (WSL, docker/buildx, registry, holder digest, DNS fixture, browser, forwarding): record preflight command + exit + log; classify the journey BLOCKED; never claim the unit/fake substitute as PASS"
+  evidence: run dir BLOCKED records (WIR001 08-p3-wsl-blocked.txt precedent)
+
+harness_self_check_oracles:
+- 'INT001-DC-TU-1: tuple preflight asserts every component (kernel/docker/buildx/nft/ip/dig/holder digest/registry reachability/DNS fixture answer/browser launch/forwarding) BEFORE any journey starts; a failed preflight aborts the run with INT001-F1 records, never a mid-journey mystery failure.'
+- 'INT001-DC-ID-1: identity.md binds run-id ↔ exact candidate SHA/tree ↔ process inventory (pids/ports/db paths) ↔ tuple identity ↔ journey profile; steps.tsv rows carry the K1 triple per step; SHA256SUMS covers every committed artifact.'
+- 'INT001-DC-NP-1: post-run diff proves ZERO product-source change (git diff --stat over packages/** and root manifests is empty vs the candidate; INT001-K4).'
+- 'INT001-DC-RT-1: the P2 driver implements all five BINDING retry fixes and prints a checklist row citing #110 comment 6006895116 (missing any fix = harness gap class (a), fix and re-run).'
+- 'INT001-DC-SAN-1: evidence sanitizer scan — no bootstrap passwords, assertion secrets, agent tokens or signed URLs in any committed artifact (grep-based gate in the bundle script).'
+
+coverage_note: >-
+  §3c builder coverage table maps each kernel to its oracles: K1->P1,N1..N10 (triple binding per
+  step); K2->P1 digest-chain step,P2; K3->P1 step-12 fidelity leg (sentinel absence, mode/exec-
+  bit/symlink preservation); K4->DC-NP-1,DC-TU-1,F1 (harness-only write set + honest BLOCKED).
+  Every oracle names its harness entry point at bind (IMPLEMENTATION_MAP §3).

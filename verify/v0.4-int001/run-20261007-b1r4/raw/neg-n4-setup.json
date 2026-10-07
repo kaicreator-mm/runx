@@ -1,0 +1,14 @@
+{
+  "create": 200,
+  "outcome": {
+    "operation_id": "env-op-7f81674fb8f9fa36758004b31f8b18a5cf822fad",
+    "state": "succeeded",
+    "terminal": true,
+    "error": null
+  },
+  "view": {
+    "state": "READY",
+    "generation": 1,
+    "owner": "env-owner-81d9879294d632dee877c6b1d0efab9d9a2d846c"
+  }
+}

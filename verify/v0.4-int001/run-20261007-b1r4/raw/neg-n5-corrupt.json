@@ -1,0 +1,21 @@
+{
+  "resumeOutcome": {
+    "operation_id": "env-op-f3aa6382e4697d22d7fa7a8b8d6c72a6cb936c31",
+    "state": "failed",
+    "terminal": true,
+    "error": {
+      "code": "operation_failure",
+      "message": "checkpoint restore did not install: CHECKPOINT_CORRUPT",
+      "operation_id": "env-op-f3aa6382e4697d22d7fa7a8b8d6c72a6cb936c31",
+      "retryable": false
+    }
+  },
+  "view": {
+    "state": "RELEASED"
+  },
+  "tampered": {
+    "file": "checkpoints/tenants/default/ops/env-op-acc2737d0a4abd45f8deb4342a68a23385fcd412/chk-3475bf97bfbf611673fec73b7873b404/archive.pax",
+    "at": 1536,
+    "size": 3072
+  }
+}

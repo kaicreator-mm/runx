@@ -1,0 +1,21 @@
+{
+  "claim": {
+    "status": 409,
+    "body": {
+      "ok": false,
+      "error": {
+        "code": "conflict",
+        "message": "release-internal capture did not succeed: UNSUPPORTED_ENTRY",
+        "operation_id": null,
+        "retryable": false
+      }
+    }
+  },
+  "outcome": null,
+  "view": {
+    "state": "READY",
+    "allocated": true,
+    "owner": "env-owner-b2e6c28436bafe8a03b6c4a29db780b0c8ca520c"
+  },
+  "samples": []
+}

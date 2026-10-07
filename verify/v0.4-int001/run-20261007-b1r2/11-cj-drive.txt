@@ -1,0 +1,27 @@
+{
+  "role": "cj-drive",
+  "startedAt": "2026-10-06T20:40:48.146Z",
+  "finishedAt": "2026-10-06T20:43:20.216Z",
+  "verdict": {
+    "s1": "PASS",
+    "s2": "PASS",
+    "s3": "PASS",
+    "s4": "PASS",
+    "s5": "FAIL-ROUTED (defect #3 owned-env view; op-poll supplementary READY=true)",
+    "s6to13": "NOT_RUN (defect #3: the CAS fence source is the owned-environment view)"
+  },
+  "envId": "env-29178c4b248d9a207cd5987216398bd474372536",
+  "buildId": "runtime-build-b44d37d7-d8ff-4ae1-afa3-c35667cc2b65",
+  "revisionId": "runtime-runtime-build-b44d37d7-d8ff-4ae1-afa3-c35667cc2b65",
+  "manifestDigest": "sha256:7373ce9d955195d3fc1d8b7f72a59b07f051475b9962f288808a9881bab511ca",
+  "createOperationOutcome": {
+    "outcome": {
+      "operation_id": "env-op-9aac97a046cae182702d095a68fe6d5b878e116e",
+      "state": "succeeded",
+      "terminal": true,
+      "error": null
+    },
+    "environment_state": "READY",
+    "samples": 1
+  }
+}

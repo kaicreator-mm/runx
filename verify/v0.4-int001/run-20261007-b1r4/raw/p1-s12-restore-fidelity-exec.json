@@ -1,0 +1,57 @@
+{
+  "claim": 200,
+  "outcome": {
+    "operation_id": "env-op-6671ef4e922cc286edd54164ca182c683acd70dd",
+    "state": "succeeded",
+    "terminal": true,
+    "error": null
+  },
+  "execution": {
+    "execution_id": "env-exec-34b1b4b63697e42f667f06f105589c4f7aa73423",
+    "status": "TERMINAL",
+    "result": {
+      "exitCode": 0,
+      "idle": {
+        "owned_descendants_reaped": true,
+        "owned_container_reaped": true,
+        "gate_torn_down": true
+      }
+    },
+    "agent_incarnation_id": "env-inc-03d22005-7ac8-4caf-97cd-4c6834410939",
+    "generation": 2,
+    "gate_id": null
+  },
+  "stdout": "A_TEXT=int001-A-textint001-B-appended\nA_BIN_MD5=ffadad3cdf0a0c2bea9ca412c9ebae37\nTOOL_MODE=-rwxr-xr-x\nTOOL2_MODE=-rwx------\nLINK_A=a.txt\nLINK_BIN=a.bin\nTOOL_OUT=A-tool-ran\nK3_SENTINEL=ABSENT\n",
+  "logs_first": [
+    {
+      "at": "2026-10-07T05:40:32.081Z",
+      "stream": "stdout",
+      "text": "A_TEXT=int001-A-textint001-B-appended"
+    },
+    {
+      "at": "2026-10-07T05:40:32.081Z",
+      "stream": "stdout",
+      "text": "A_BIN_MD5=ffadad3cdf0a0c2bea9ca412c9ebae37"
+    },
+    {
+      "at": "2026-10-07T05:40:32.081Z",
+      "stream": "stdout",
+      "text": "TOOL_MODE=-rwxr-xr-x"
+    },
+    {
+      "at": "2026-10-07T05:40:32.081Z",
+      "stream": "stdout",
+      "text": "TOOL2_MODE=-rwx------"
+    },
+    {
+      "at": "2026-10-07T05:40:32.081Z",
+      "stream": "stdout",
+      "text": "LINK_A=a.txt"
+    },
+    {
+      "at": "2026-10-07T05:40:32.081Z",
+      "stream": "stdout",
+      "text": "LINK_BIN=a.bin"
+    }
+  ]
+}

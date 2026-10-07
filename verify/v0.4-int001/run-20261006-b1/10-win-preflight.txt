@@ -1,0 +1,15 @@
+== INT001 DC-TU-1 preflight (Windows side) ==
+date: 2026-10-06T12:53:53Z
+os: MINGW64_NT-10.0-26200 3.6.10-710e5275.x86_64
+node: v24.21.0
+playwright: ^1.63.0
+== forwarding attempt 1: WSL listener on 0.0.0.0 -> Windows localhost ==
+browser: chromium launched headless, version=153.0.8010.12 (user-level cache %LOCALAPPDATA%ms-playwright; playwright 1.63.0 inherited from @ecf/admin devDependencies)
+browser-exit=0
+attempt localhost:39530 -> exit=7 body=
+== forwarding attempt 2: WSL listener on 127.0.0.1 -> Windows localhost: refused (Hyper-V firewall, mirrored mode; Set-NetFirewallHyperVVMSetting needs admin — access denied, evidence below)
+
+Name                                   DefaultInboundAction LoopbackEnabled
+----                                   -------------------- ---------------
+{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}        NotConfigured   NotConfigured
+== decision: browser legs ride the harness wsl.exe stdio relay (lib/relay.mjs) — same HTTP bytes, same admin process, transport recorded as a non-claim ==

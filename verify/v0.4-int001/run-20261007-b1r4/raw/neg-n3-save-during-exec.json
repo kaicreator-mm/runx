@@ -1,0 +1,16 @@
+{
+  "saveStatus": 409,
+  "saveError": {
+    "code": "conflict",
+    "message": "ENV001 admission rejected the Save claim: operation env-op-[redacted] is already active (P0: one at a time)",
+    "operation_id": null,
+    "retryable": false
+  },
+  "state": "READY",
+  "longOutcome": {
+    "operation_id": "env-op-e4235f5330e92bf764a269d76ddac734cc352b9f",
+    "state": "succeeded",
+    "terminal": true,
+    "error": null
+  }
+}

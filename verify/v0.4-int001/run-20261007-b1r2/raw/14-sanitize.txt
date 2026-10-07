@@ -1,0 +1,2 @@
+SANITIZE PASS: no credential-shaped content in committed artifacts
+sanitize-exit=0

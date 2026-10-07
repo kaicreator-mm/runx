@@ -1,0 +1,17 @@
+terminal state: Completed
+result.message: null
+result.exit_code: 0
+last_error: null
+lane marker in job logs: true
+{
+  "role": "reuse-drive",
+  "finishedAt": "2026-10-06T14:28:56.527Z",
+  "verdict": {
+    "jobLane": "PASS",
+    "environmentLeg": "FAIL-ROUTED (product composition defect: ENV003 prepare intent never queued — same as P1 s5)",
+    "k2": "PASS (job lane digest chain)"
+  },
+  "jobId": "job-bfb019b8-a58a-43ef-a10b-420715253282",
+  "envId": "env-d899f09d9c740764e8aaf1574b9e8f7f4146d6de",
+  "revisionDigest": "sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4"
+}
