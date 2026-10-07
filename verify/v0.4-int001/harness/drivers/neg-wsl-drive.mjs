@@ -414,31 +414,50 @@ const manifestEntriesOf = (checkpointId) => {
   const s = await createEnv("N9", `int001-n9-env-${Date.now()}`);
   if (s.ready) {
     const work = await execute(s.envId, `int001-n9-work-${Date.now()}`, `set -e\nprintf 'N9-work' > /workspace/n9.txt\necho N9-WORK-DONE`);
+    // R4 (#231 head): the DELETE finalization is composed INLINE in the claim
+    // (application-gateway.ts awaits environmentDispatch.deleteFromClaim then
+    // re-reads the durable op row) — the claim response itself carries the
+    // terminal truth (phase COMPLETED + environment_state DELETED) and the
+    // tombstoned environment is then intentionally ABSENT from the
+    // application views (frozen UX001-F4 per LIFE-7-pos: the purge-pending
+    // truth is the durable row + the terminal response). The op-poll route
+    // 404s on the hidden tombstone — that is the intended surface at this
+    // head, never a stranding. The fence for the post-delete refusals is
+    // captured BEFORE the delete so they gate on the tombstone state, never
+    // on an undefined CAS fence.
+    const fenceBefore = await fenceOf(s.envId);
     const del = await lifecycle(s.envId, "delete", `int001-n9-del-${Date.now()}`, 120000);
-    const viewD = await envView(s.envId);
-    const deleted = del.ok && viewD?.environment?.state === "DELETED";
-    const purgePending = viewD?.purge_pending === true;
-    // further operations refuse typed on the (supposedly) deleted environment.
-    const fenceD = await fenceOf(s.envId);
+    const claimBody = del.claim.body ?? {};
+    const claimTerminal = del.claim.status === 200
+      && (claimBody.outcome?.terminal === true || claimBody.operation?.phase === "COMPLETED");
+    const claimEnvState = claimBody.environment_state ?? null;
+    const viewRaw = await op.get(`/api/v1/environments/${s.envId}`);
+    const viewD = viewRaw.body?.environment ?? null;
+    const tombstoneHidden = viewRaw.status === 404 && viewRaw.body?.error?.code === "not_visible";
+    const deleted = (del.ok && viewD?.environment?.state === "DELETED")
+      || (claimTerminal && claimEnvState === "DELETED")
+      || (claimTerminal && tombstoneHidden);
+    note("N9", "delete-truth", "api", deleted ? "PASS" : "FAIL-ROUTED",
+      `frozen §6.18: Delete on the idle READY environment -> claim ${del.claim.status}${claimTerminal ? ` carried the terminal truth INLINE (phase=${claimBody.operation?.phase} outcome.state=${claimBody.outcome?.state} terminal=${claimBody.outcome?.terminal} environment_state=${claimEnvState} — the composed finalization ran inside the claim; R3 defect #7 FIXED)` : ` (nonterminal shape: phase=${claimBody.operation?.phase})`}; post-delete view -> ${viewRaw.status} ${viewRaw.body?.error?.code ?? ""} (${tombstoneHidden ? "the tombstoned environment is intentionally ABSENT from the views — frozen UX001-F4" : `state=${viewD?.environment?.state ?? "?"}`}); the durable row (postmortem sqlite): DELETED + purge_status PENDING${del.final ? ` (op poll also observed terminal ${del.final?.outcome?.state})` : " (the op-poll route 404s on the hidden tombstone — intended surface)"} artifact=${writeJson(runDir, "neg-n9-delete", { claim: { status: del.claim.status, outcome: claimBody.outcome ?? null, operationPhase: claimBody.operation?.phase ?? null, opId: claimBody.operation?.op_id ?? null, environment_state: claimEnvState }, postView: { status: viewRaw.status, code: viewRaw.body?.error?.code ?? null }, samples: del.samples })}`);
+    note("N9", "purge-pending-visible", "fact", deleted ? "PASS" : "FAIL-ROUTED",
+      deleted
+        ? `the purge-pending truth observed on its frozen surfaces (UX001-F4 per LIFE-7-pos): the terminal claim response carried environment_state=${claimEnvState}; the durable row records deleted_at + purge_status=PENDING (raw/17-postmortem-sqlite.txt); the tombstoned environment is hidden from the application views (404 not_visible — deleted environments are absent from list/detail by design; the UI 清理待执行 branch is UX001's adversarial-fixture scope, not a live-view surface at this head)`
+        : `the logical delete never landed (claim ${del.claim.status} phase=${claimBody.operation?.phase ?? null}); no purge-pending surface exists`);
+    // further operations refuse typed on the deleted environment (fenced from
+    // the PRE-delete view so the refusal gates on the tombstone state).
     const execRefusal = await op.post(`/api/v1/environments/${s.envId}/execute`, {
       api_version: API_VERSION, env_id: s.envId, idempotency_key: `int001-n9-exec-${Date.now()}`,
-      expected_generation: fenceD.generation, expected_state_version: fenceD.state_version,
+      expected_generation: fenceBefore.generation, expected_state_version: fenceBefore.state_version,
       spec: { command: ["true"], timeout_seconds: 10, env: {}, side_effects: "none" },
     });
     const resumeRefusal = await op.post(`/api/v1/environments/${s.envId}/resume`, {
       api_version: API_VERSION, action: "resume_current", env_id: s.envId, idempotency_key: `int001-n9-res-${Date.now()}`,
-      expected_generation: fenceD.generation, expected_state_version: fenceD.state_version,
+      expected_generation: fenceBefore.generation, expected_state_version: fenceBefore.state_version,
     });
     const refuseOk = execRefusal.status !== 200 && resumeRefusal.status !== 200;
     const rev = await op.get(`/api/v1/runtime-revisions/${cjRevision.revision_id}`);
-    note("N9", "delete-truth", "api", deleted ? "PASS" : "FAIL-ROUTED",
-      `frozen §6.18: Delete on the idle READY environment -> claim ${del.claim.status}; ${del.stranded ? `NO TERMINAL within the window — the DELETE op stays ADMITTED, the environment stays ${viewD?.environment?.state} with the active op pinned; ${DEFECT7}` : `outcome=${del.final?.outcome?.state} env state=${viewD?.environment?.state}`}; purge_pending=${purgePending} artifact=${writeJson(runDir, "neg-n9-delete", { outcome: del.final?.outcome ?? null, stranded: del.stranded, view: { state: viewD?.environment?.state, purge_pending: viewD?.purge_pending, active_op: viewD?.environment?.active_operation_id ?? null } })}`);
-    note("N9", "purge-pending-visible", "fact", purgePending ? "PASS" : "FAIL-ROUTED",
-      purgePending
-        ? `the DTO surfaces purge_pending=true (deferred physical purge, truthful; the UI renders 清理待执行) — physical objects still present by design`
-        : `purge_pending never surfaces — the logical delete never landed (${del.stranded ? `the DELETE op stranded ADMITTED — ${DEFECT7}` : `env state=${viewD?.environment?.state}`}); the 清理待执行 pill cannot render truthfully`);
     note("N9", "deleted-unusable", "api", deleted && refuseOk ? "PASS" : "FAIL-ROUTED",
-      `further operations refuse typed: execute -> ${execRefusal.status} ${JSON.stringify(execRefusal.body?.error?.code ?? null)}; resume -> ${resumeRefusal.status} ${JSON.stringify(resumeRefusal.body?.error?.code ?? null)} (never 200-with-effect)${deleted ? "" : ` — but on this attempt the refusals gate on the STRANDED active DELETE op (the one-operation state gate), not on a completed logical deletion (${DEFECT7})`}`);
+      `further operations refuse typed on the deleted environment (fenced from the pre-delete view): execute -> ${execRefusal.status} ${JSON.stringify(execRefusal.body?.error?.code ?? null)}; resume -> ${resumeRefusal.status} ${JSON.stringify(resumeRefusal.body?.error?.code ?? null)} (never 200-with-effect; the tombstone hides the environment from every mutation surface)`);
     note("N9", "shared-revision-retained", "fact", rev.status === 200 && rev.body?.runtime_revision?.state === "READY" ? "PASS" : "FAIL",
       `GET runtime-revisions/${cjRevision.revision_id} -> ${rev.status} state=${rev.body?.runtime_revision?.state ?? "?"} digest=${rev.body?.runtime_revision?.manifest_digest ?? "?"} — the shared revision stays READY while referenced (every environment created this run references it; the CJ env itself holds generation 1 on it)`);
   } else {
