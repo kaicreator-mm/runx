@@ -1,0 +1,8 @@
+PASS R5-N1 viewer mutation DENIED (viewer is read-only) — status=200 error={"code":"forbidden","message":"viewer is read-only","operation_id":null,"retryable":false}
+PASS R5-N1 viewer read still admitted (read-only role) — ok=true
+PASS R5-N2 guessed-ID foreign-existence denial (generic not-visible, no existence leak) — status=200 error={"code":"not_visible","message":"resource not visible","operation_id":null,"retryable":false}
+PASS R5-N3 cross-tenant selection DENIED (foreign tenant cannot read another tenant's env) — status=200 error={"code":"not_visible","message":"resource not visible","operation_id":null,"retryable":false}
+PASS R5-N3 cross-tenant audit view never contains the foreign env — ids=[]
+PASS R5-N4 machine-scope subject swap DENIED (wire machine identity is not the proof-covered identity) — status=200 error={"code":"unauthenticated","message":"assertion verification failed","operation_id":null,"retryable":false}
+PASS R5-N5 forged principal DENIED (assertion proof fails verification) — status=200 error={"code":"unauthenticated","message":"assertion verification failed","operation_id":null,"retryable":false}
+PASS R5-control the honest operator still mutates after the denial family — outcome=succeeded

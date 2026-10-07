@@ -1,0 +1,16 @@
+== exact command: env /usr/local/bin/node ./node_modules/vitest/vitest.mjs run --project @ecf/admin test/application-api.test.ts (timeout 600s) ==
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90m/root/val001-run-v2/runx[39m
+
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/application-api.test.ts [2m([22m[2m18 tests[22m[2m)[22m[33m 2845[2mms[22m[39m
+   [32m✓[39m API002-P1 operator_lifecycle [2m(1)[22m
+     [33m[2m✓[22m[39m drives create → poll → execute → history/logs → save terminal via polling → checkpoint truth → release terminal via polling → resume from current → delete tombstone hidden[33m 610[2mms[22m[39m
+   [32m✓[39m API002-N6 fail_closed_configuration [2m(1)[22m
+     [33m[2m✓[22m[39m unconfigured admin assertion channel fail-closes every new route with typed 503 while legacy routes behave identically[33m 357[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m18 passed[39m[22m[90m (18)[39m
+[2m   Start at [22m 18:39:54
+[2m   Duration [22m 5.05s[2m (tests 62%, transform 23%, import 14%)[22m
+
+EXIT=0

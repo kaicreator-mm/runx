@@ -1,0 +1,3 @@
+PASS R4-pending-intent OBSERVATION recorded (whichever authority-consistent outcome holds) — env_state=READY gen=1 ops=[]
+VAL_STRAND_OUTCOME {"env_id":"env-3cafc8102dbecf89dc2497ece6ef9a84a7e303a1","state":"READY","re_placed":true,"ops":[]}
+strand outcome (post-crash-restart): {"env_id":"env-3cafc8102dbecf89dc2497ece6ef9a84a7e303a1","state":"READY","re_placed":true,"ops":[]}
