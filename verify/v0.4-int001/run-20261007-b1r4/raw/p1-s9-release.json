@@ -1,0 +1,55 @@
+{
+  "claim": 200,
+  "outcome": {
+    "operation_id": "env-op-b735c3013958f848ea7d3587352611b1fa7bb7d8",
+    "state": "succeeded",
+    "terminal": true,
+    "error": null
+  },
+  "view": {
+    "state": "RELEASED",
+    "owner": null,
+    "allocation": {
+      "allocated": false,
+      "allocation": null
+    }
+  },
+  "summary": {
+    "status": "current",
+    "current_checkpoint": {
+      "contract_version": "0.4.0-chk001-r1",
+      "checkpoint_id": "chk-1515b672694e62abea46e2288a5aa510",
+      "tenant": "default",
+      "env_id": "env-bcdef55e216c510d2e6d5c075d8f71a01660c9a8",
+      "checkpoint_revision": 2,
+      "workspace_contract_version": "0.4.0-workspace-r1",
+      "runtime": {
+        "revision_id": "runtime-runtime-build-aa03723a-25c7-4269-8424-a587e6b6c351",
+        "platform": "linux/amd64",
+        "manifest_digest": "sha256:4e05f22a0aed1c785722ef3f7c9c35ed7ce9947cf38d2c320a51478d34f89c24"
+      },
+      "archive": {
+        "sha256": "6eb3c2ef081e077dedda35bcb441ed3a9ae5c85677c37ff0371b1694e106aae6",
+        "size_bytes": 7680,
+        "object_ref": {
+          "storage_key": "checkpoints/tenants/default/ops/env-op-b735c3013958f848ea7d3587352611b1fa7bb7d8/chk-1515b672694e62abea46e2288a5aa510/archive.pax"
+        }
+      },
+      "manifest": {
+        "sha256": "b1e02d27040ef2367604d15d1273b5540a3428730c32346cb27eb63fa73f4358",
+        "size_bytes": 949,
+        "entry_count": 8,
+        "object_ref": {
+          "storage_key": "checkpoints/tenants/default/ops/env-op-b735c3013958f848ea7d3587352611b1fa7bb7d8/chk-1515b672694e62abea46e2288a5aa510/manifest.json"
+        }
+      },
+      "produced_by": {
+        "op_id": "env-op-b735c3013958f848ea7d3587352611b1fa7bb7d8",
+        "owner_id": "env-owner-051e29647dc91b33338978676f24a2506beda49a",
+        "generation": 1,
+        "state_version": 8
+      },
+      "committed_at": "2026-10-07T05:40:08Z"
+    }
+  }
+}

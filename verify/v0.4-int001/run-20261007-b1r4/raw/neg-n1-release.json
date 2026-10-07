@@ -1,0 +1,53 @@
+{
+  "outcome": {
+    "operation_id": "env-op-b7d8bf07c07583b2894b478ed7839ac578e6cf86",
+    "state": "succeeded",
+    "terminal": true,
+    "error": null
+  },
+  "state": "RELEASED",
+  "summary": {
+    "status": "current",
+    "current_checkpoint": {
+      "contract_version": "0.4.0-chk001-r1",
+      "checkpoint_id": "chk-a853a2c8f130fb7f7f2e0378c633f4e4",
+      "tenant": "default",
+      "env_id": "env-50b6e74a7399779d0a528e0622b9ec62d031854f",
+      "checkpoint_revision": 1,
+      "workspace_contract_version": "0.4.0-workspace-r1",
+      "runtime": {
+        "revision_id": "runtime-runtime-build-aa03723a-25c7-4269-8424-a587e6b6c351",
+        "platform": "linux/amd64",
+        "manifest_digest": "sha256:4e05f22a0aed1c785722ef3f7c9c35ed7ce9947cf38d2c320a51478d34f89c24"
+      },
+      "archive": {
+        "sha256": "c8926e1e338e7b5244d083f290ddc41bdc5e82c2addf051b356d4e72a718a4d8",
+        "size_bytes": 3584,
+        "object_ref": {
+          "storage_key": "checkpoints/tenants/default/ops/env-op-b7d8bf07c07583b2894b478ed7839ac578e6cf86/chk-a853a2c8f130fb7f7f2e0378c633f4e4/archive.pax"
+        }
+      },
+      "manifest": {
+        "sha256": "5dfba696f742d1b6d9d4ff6b37f6cec247e2e1934775278f4268980d582dda28",
+        "size_bytes": 394,
+        "entry_count": 3,
+        "object_ref": {
+          "storage_key": "checkpoints/tenants/default/ops/env-op-b7d8bf07c07583b2894b478ed7839ac578e6cf86/chk-a853a2c8f130fb7f7f2e0378c633f4e4/manifest.json"
+        }
+      },
+      "produced_by": {
+        "op_id": "env-op-b7d8bf07c07583b2894b478ed7839ac578e6cf86",
+        "owner_id": "env-owner-13c645960836523983d38f4f48417612a3ead558",
+        "generation": 1,
+        "state_version": 4
+      },
+      "committed_at": "2026-10-07T05:40:48Z"
+    }
+  },
+  "releaseOpPrefix": "env-op-b7d8bf07c07583b2894b478ed7839ac578e6cf86",
+  "entries": [
+    "Dockerfile",
+    "n1",
+    "n1/a.txt"
+  ]
+}

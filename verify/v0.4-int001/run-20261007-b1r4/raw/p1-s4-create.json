@@ -1,0 +1,29 @@
+{
+  "status": 200,
+  "body": {
+    "api_version": "0.4.0-api001-r1",
+    "operation": {
+      "op_id": "env-op-980f1d7aa5ff5645cb7b9857c2048fedf267e289",
+      "env_id": "env-bcdef55e216c510d2e6d5c075d8f71a01660c9a8",
+      "expected_generation": 1,
+      "expected_state_version": 0,
+      "kind": "CREATE",
+      "idempotency_key": "int001-cj-env-1791351587333",
+      "input_hash": "f0a1e2383d8ab8825179d8f9d8676749b31e8c4e73f82e2b43d1a04704f72e76",
+      "phase": "ADMITTED",
+      "pinned_owner_id": null,
+      "pinned_checkpoint_id": null,
+      "effect_ids": [
+        "env-effect-054b0b62fe68b19f6e7af592a36720883de2e56e"
+      ],
+      "result": null,
+      "error": null
+    },
+    "outcome": {
+      "operation_id": "env-op-980f1d7aa5ff5645cb7b9857c2048fedf267e289",
+      "state": "accepted",
+      "terminal": false,
+      "error": null
+    }
+  }
+}

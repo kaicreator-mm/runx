@@ -1,0 +1,4 @@
+{
+  "role": "neg-wsl-drive",
+  "finishedAt": "2026-10-07T05:45:12.198Z"
+}

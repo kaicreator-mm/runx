@@ -1,0 +1,8 @@
+{
+  "finalView": "READY",
+  "viewTypedError": null,
+  "samples": [
+    "2026-10-07T05:39:47.416Z state=CREATING",
+    "2026-10-07T05:39:49.927Z state=READY"
+  ]
+}

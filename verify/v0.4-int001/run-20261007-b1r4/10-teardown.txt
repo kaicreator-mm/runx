@@ -1,0 +1,5 @@
+== teardown 2026-10-07T05:50:14Z ==
+remaining ecf.net001.managed containers: 0
+registry container: 0 (expect 0)
+builders: 0 (expect 0)
+lo 10.220.53.1/32: 0 (expect 0)

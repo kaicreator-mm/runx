@@ -1,0 +1,21 @@
+{
+  "note": "R3: s6 executed — the R1 (generation 1, worker A) command identity below is REAL; N6 replays a late R1 result after the s11 resume put generation 2 on worker B",
+  "env_id": "env-bcdef55e216c510d2e6d5c075d8f71a01660c9a8",
+  "r1": {
+    "op_id": "env-op-c5d656558a4b47db70015b4d4bf947af22369b4d",
+    "execution_id": "env-exec-01b7128ae6a7cccad3a7ada16dbd46fa9034504f",
+    "generation": 1,
+    "agent_incarnation_id": "env-inc-0749349b-90e2-4154-9857-cfa01a19da04",
+    "owner_id": "env-owner-051e29647dc91b33338978676f24a2506beda49a",
+    "allocation_id": "alloc_6c48c687b554bb1c9701ec93d27ea2f1",
+    "command_kind": "execute"
+  },
+  "r1_incarnation_from_stack": "env-inc-agent-a-cj",
+  "worker_a_incarnation": "env-inc-0749349b-90e2-4154-9857-cfa01a19da04",
+  "worker_b_incarnation": "env-inc-03d22005-7ac8-4caf-97cd-4c6834410939",
+  "resume_generation": 2,
+  "revision": {
+    "revision_id": "runtime-runtime-build-aa03723a-25c7-4269-8424-a587e6b6c351",
+    "manifest_digest": "sha256:4e05f22a0aed1c785722ef3f7c9c35ed7ce9947cf38d2c320a51478d34f89c24"
+  }
+}

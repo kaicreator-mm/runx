@@ -1,0 +1,17 @@
+{
+  "save1": 200,
+  "save2": 409,
+  "save2Error": {
+    "code": "conflict",
+    "message": "checkpoint save claim fence is stale (generation/state_version)",
+    "operation_id": null,
+    "retryable": false
+  },
+  "save1Outcome": {
+    "operation_id": "env-op-78785cf756969b5677c1165d16cdee0f61c80b06",
+    "state": "succeeded",
+    "terminal": true,
+    "error": null
+  },
+  "save1Stranded": false
+}

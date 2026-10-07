@@ -1,0 +1,42 @@
+{
+  "claim": 200,
+  "outcome": {
+    "operation_id": "env-op-f6763012d78ff461858d87968c83698dc23093f7",
+    "state": "succeeded",
+    "terminal": true,
+    "error": null
+  },
+  "view": {
+    "state": "READY",
+    "generation": 2,
+    "state_version": 12,
+    "owner": {
+      "owner_id": "env-owner-85baa9fa9134615168ec3163e0408552371e5bea",
+      "env_id": "env-bcdef55e216c510d2e6d5c075d8f71a01660c9a8",
+      "generation": 2,
+      "allocation": {
+        "kind": "fixed_pool",
+        "allocation_id": "alloc_3224b7e59071ea7d76e1fccbde7b92d5"
+      },
+      "node_id": "int001-node-cj",
+      "agent_incarnation_id": "env-inc-03d22005-7ac8-4caf-97cd-4c6834410939",
+      "materialization_id": "sha256:4e05f22a0aed1c785722ef3f7c9c35ed7ce9947cf38d2c320a51478d34f89c24",
+      "actual_digest": "sha256:4e05f22a0aed1c785722ef3f7c9c35ed7ce9947cf38d2c320a51478d34f89c24",
+      "workspace_instance": "workspace-2856db77fc2d7ccdbd4502274a4aac8b579897802dffb92edf0cd3b0635a8b17",
+      "capability_id": "envcap-d51654ca1b742135d8af1de899b5eb46",
+      "enforcer_id": "int001-enforcer",
+      "ended_at": null
+    },
+    "allocation": {
+      "allocated": true,
+      "allocation": {
+        "kind": "fixed_pool",
+        "allocation_id": "alloc_3224b7e59071ea7d76e1fccbde7b92d5"
+      }
+    }
+  },
+  "swap": [
+    "worker A (pid 108976, incarnation env-inc-0749349b-90e2-4154-9857-cfa01a19da04) killed=true",
+    "worker B (pid 110253) spawned alive=true (log agent-b.log)"
+  ]
+}

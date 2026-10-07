@@ -1,0 +1,51 @@
+{
+  "claim": 200,
+  "outcome": {
+    "operation_id": "env-op-d3ecf5f7d5e5ddca4dcc91e99c12aed9d9c40e05",
+    "state": "succeeded",
+    "terminal": true,
+    "error": null
+  },
+  "stranded": false,
+  "samples": [
+    "2026-10-07T05:39:58.035Z state=succeeded terminal=true env=READY"
+  ],
+  "summary": {
+    "status": "current",
+    "current_checkpoint": {
+      "contract_version": "0.4.0-chk001-r1",
+      "checkpoint_id": "chk-ffddbe8d8995bc6318d25ae5b049fd19",
+      "tenant": "default",
+      "env_id": "env-bcdef55e216c510d2e6d5c075d8f71a01660c9a8",
+      "checkpoint_revision": 1,
+      "workspace_contract_version": "0.4.0-workspace-r1",
+      "runtime": {
+        "revision_id": "runtime-runtime-build-aa03723a-25c7-4269-8424-a587e6b6c351",
+        "platform": "linux/amd64",
+        "manifest_digest": "sha256:4e05f22a0aed1c785722ef3f7c9c35ed7ce9947cf38d2c320a51478d34f89c24"
+      },
+      "archive": {
+        "sha256": "51482eead5ff1b7de03506dcfd28de482e6121c3280e6d18fca8de6fd264ade3",
+        "size_bytes": 6144,
+        "object_ref": {
+          "storage_key": "checkpoints/tenants/default/ops/env-op-d3ecf5f7d5e5ddca4dcc91e99c12aed9d9c40e05/chk-ffddbe8d8995bc6318d25ae5b049fd19/archive.pax"
+        }
+      },
+      "manifest": {
+        "sha256": "430aff9319b5e45d2002ab20af412ea1426098d9bec1cb7e86e3b32493a5c980",
+        "size_bytes": 743,
+        "entry_count": 6,
+        "object_ref": {
+          "storage_key": "checkpoints/tenants/default/ops/env-op-d3ecf5f7d5e5ddca4dcc91e99c12aed9d9c40e05/chk-ffddbe8d8995bc6318d25ae5b049fd19/manifest.json"
+        }
+      },
+      "produced_by": {
+        "op_id": "env-op-d3ecf5f7d5e5ddca4dcc91e99c12aed9d9c40e05",
+        "owner_id": "env-owner-051e29647dc91b33338978676f24a2506beda49a",
+        "generation": 1,
+        "state_version": 4
+      },
+      "committed_at": "2026-10-07T05:39:58Z"
+    }
+  }
+}

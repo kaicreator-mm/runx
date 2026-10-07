@@ -1,0 +1,54 @@
+{
+  "terminal": "Completed",
+  "result_message": null,
+  "exit_code": 0,
+  "last_error": null,
+  "artifacts": [
+    {
+      "uri": "jobs/job-df4f92d9-57a9-4951-bd41-5ee745a29ec2/artifacts/lane-marker.txt",
+      "sha256": "af1b50ed4be0408a85cfe00d46864fb37ff50429d4d32fc92f67d7755a757df1",
+      "size": 24
+    }
+  ],
+  "logs_first_entries": [
+    {
+      "job_id": "job-df4f92d9-57a9-4951-bd41-5ee745a29ec2",
+      "seq": 0,
+      "stream": "stdout",
+      "text": "INT001-P2-REVJOB-MARKER\n",
+      "at": "2026-10-07T05:49:53Z"
+    },
+    {
+      "job_id": "job-df4f92d9-57a9-4951-bd41-5ee745a29ec2",
+      "seq": 1,
+      "stream": "stdout",
+      "text": "x86_64\n",
+      "at": "2026-10-07T05:49:53Z"
+    }
+  ],
+  "jobSamples": [
+    "2026-10-07T05:49:48.988Z state=Acquiring",
+    "2026-10-07T05:49:49.491Z state=Acquiring",
+    "2026-10-07T05:49:49.994Z state=Acquiring",
+    "2026-10-07T05:49:50.497Z state=Acquiring",
+    "2026-10-07T05:49:50.999Z state=Acquiring",
+    "2026-10-07T05:49:51.501Z state=Acquiring",
+    "2026-10-07T05:49:52.004Z state=Preparing",
+    "2026-10-07T05:49:52.507Z state=Preparing",
+    "2026-10-07T05:49:53.009Z state=Running",
+    "2026-10-07T05:49:53.512Z state=Running",
+    "2026-10-07T05:49:54.015Z state=Running",
+    "2026-10-07T05:49:54.516Z state=Running",
+    "2026-10-07T05:49:55.018Z state=Running",
+    "2026-10-07T05:49:55.520Z state=Running",
+    "2026-10-07T05:49:56.022Z state=Running",
+    "2026-10-07T05:49:56.524Z state=Running",
+    "2026-10-07T05:49:57.026Z state=Running",
+    "2026-10-07T05:49:57.529Z state=Running",
+    "2026-10-07T05:49:58.030Z state=Running",
+    "2026-10-07T05:49:58.533Z state=Running",
+    "2026-10-07T05:49:59.035Z state=Running",
+    "2026-10-07T05:49:59.549Z state=Collecting",
+    "2026-10-07T05:50:00.050Z state=Completed"
+  ]
+}

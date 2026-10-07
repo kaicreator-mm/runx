@@ -1,0 +1,9 @@
+{
+  "status": 200,
+  "ack": {
+    "ack": true,
+    "disposition": "stale",
+    "reason": "unknown command identity"
+  },
+  "before_after_equal": true
+}

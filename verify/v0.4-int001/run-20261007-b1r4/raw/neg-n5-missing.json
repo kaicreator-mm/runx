@@ -1,0 +1,17 @@
+{
+  "resumeOutcome": {
+    "operation_id": "env-op-7d850fb0516bfad9194bdbc2e42cfeae3c1d5e71",
+    "state": "failed",
+    "terminal": true,
+    "error": {
+      "code": "operation_failure",
+      "message": "checkpoint restore did not install: CHECKPOINT_MISSING",
+      "operation_id": "env-op-7d850fb0516bfad9194bdbc2e42cfeae3c1d5e71",
+      "retryable": false
+    }
+  },
+  "view": {
+    "state": "RELEASED"
+  },
+  "deleted": "checkpoints/tenants/default/ops/env-op-9a628e2684ff2f2aa31d1d6eba4e231d9f30a5e8/chk-b27e7f24e9e0fa875c989ebfee3c6c2f/archive.pax"
+}

@@ -1,0 +1,42 @@
+{
+  "claim": 200,
+  "outcome": {
+    "operation_id": "env-op-1b476edfefd629827d26dd2d4edae6d92ba7d405",
+    "state": "succeeded",
+    "terminal": true,
+    "error": null
+  },
+  "execution": {
+    "execution_id": "env-exec-d3cd0efa7d6861f08234277ff66624d25b0ca1e5",
+    "status": "TERMINAL",
+    "result": {
+      "exitCode": 0,
+      "idle": {
+        "owned_descendants_reaped": true,
+        "owned_container_reaped": true,
+        "gate_torn_down": true
+      }
+    },
+    "agent_incarnation_id": "env-inc-03d22005-7ac8-4caf-97cd-4c6834410939",
+    "generation": 2,
+    "gate_id": null
+  },
+  "stdout": "int001-gen2-workGEN2-OK\n",
+  "logs_first": [
+    {
+      "at": "2026-10-07T05:40:36.160Z",
+      "stream": "stdout",
+      "text": "int001-gen2-workGEN2-OK"
+    },
+    {
+      "at": "2026-10-07T05:40:36.160Z",
+      "stream": "stdout",
+      "text": ""
+    },
+    {
+      "at": "2026-10-07T05:40:36.160Z",
+      "stream": "stderr",
+      "text": ""
+    }
+  ]
+}
