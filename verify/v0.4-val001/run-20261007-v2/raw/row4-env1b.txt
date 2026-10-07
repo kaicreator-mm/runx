@@ -1,0 +1,4 @@
+PASS create admitted — env_id=env-5d071b32d4f863eeba90f5150480c0be46555c62 cpu=2
+PASS CREATE terminal — READY through the real gated agent — outcome=succeeded env=READY
+PASS work executes — outcome=succeeded
+VAL_CREATE_ENV {"env_id":"env-5d071b32d4f863eeba90f5150480c0be46555c62"}

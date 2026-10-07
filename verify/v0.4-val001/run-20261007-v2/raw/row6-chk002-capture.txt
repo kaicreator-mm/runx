@@ -1,0 +1,12 @@
+== exact command: env RUNX_CHK002_REAL_LINUX=1 RUNX_CHK002_WSL_ROOT=1 RUNX_CHK002_EXT4=1 TMPDIR=/root/val001-real-tmp /usr/local/bin/node ./node_modules/vitest/vitest.mjs run --project @ecf/node-agent test/checkpoint-capture.test.ts (timeout 900s) ==
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90m/root/val001-run-v2/runx[39m
+
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/checkpoint-capture.test.ts [2m([22m[2m40 tests[22m[2m)[22m[33m 528[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m40 passed[39m[22m[90m (40)[39m
+[2m   Start at [22m 18:40:00
+[2m   Duration [22m 1.65s[2m (transform 41%, tests 37%, import 21%)[22m
+
+EXIT=0

@@ -1,0 +1,43 @@
+== VAL001-1 routed defect evidence (row 6, ENV003 real-tuple suite at the candidate) ==
+candidate: 4dc03a9855b059ec7c4027ea84804ab15dd0f4c5 (tree f6c8f447723883062de6fce0e45321985f289010)
+
+-- product advertises (packages/contracts/src/checkpoint.ts:21) --
+21:export const WORKSPACE_CONTRACT_VERSION = "0.4.0-workspace-r1" as const;
+
+-- the OCI runtime advertises the CHK001 canonical (packages/node-agent/src/oci-gated-runtime.ts, #225 f354f57) --
+279:      workspace_contract_version: WORKSPACE_CONTRACT_VERSION,
+
+-- the failing suite fixture STILL pins the pre-#225 placeholder (packages/node-agent/test/environment-runner.real-tuple.test.ts, last changed aa9203a = pre-#225) --
+211:      workspace_contract_version: "1",
+
+-- the equality predicate that refuses the mismatch (packages/contracts/src/environment-command.ts:61-66) --
+export function environmentCapabilitySatisfies(
+  advertised: EnvironmentAgentCapability,
+  required: EnvironmentCommandCapabilityRequirement,
+): boolean {
+  if (
+    advertised.protocol !== required.protocol ||
+    advertised.protocol_version !== required.protocol_version ||
+    advertised.workspace_contract_version !== required.workspace_contract_version ||
+    advertised.checkpoint_contract_version !== required.checkpoint_contract_version
+  ) return false;
+  return advertised.tuples.some((tuple) =>
+    tuple.platform === required.platform &&
+    tuple.network_enforcer === required.network_enforcer &&
+    tuple.oci_runtime === required.oci_runtime
+  );
+}
+
+-- the deterministic failure (two consecutive runs on the authorized WSL tuple) --
+ FAIL   @ecf/node-agent  test/environment-runner.real-tuple.test.ts > ENV003-P5-REAL tuple (WSL Ubuntu root, docker+nft, real EnvironmentRunner × OciGatedRuntime) > ENV003-P5-REAL prepare/execute: seeded workspace with digest-equal facts, gated netns run, counted true idle, no release capability
+EcfError: Environment command requires an unadvertised capability tuple
+    643|         throw new EcfError("validation", "Environment command requires…
+ FAIL   @ecf/node-agent  test/environment-runner.real-tuple.test.ts > ENV003-P5-REAL tuple (WSL Ubuntu root, docker+nft, real EnvironmentRunner × OciGatedRuntime) > ENV003-P5-REAL execute workload carries the Environment ownership labels and runs in the holder netns with the installed gate table
+EcfError: Environment command requires an unadvertised capability tuple
+    643|         throw new EcfError("validation", "Environment command requires…
+ FAIL   @ecf/node-agent  test/environment-runner.real-tuple.test.ts > ENV003-P5-REAL tuple (WSL Ubuntu root, docker+nft, real EnvironmentRunner × OciGatedRuntime) > ENV003-P5-REAL fencing: a stale-incarnation command is rejected and a foreign-owner command never executes
+EcfError: Environment command requires an unadvertised capability tuple
+    643|         throw new EcfError("validation", "Environment command requires…
+ FAIL   @ecf/node-agent  test/environment-runner.real-tuple.test.ts > ENV003-P5-REAL tuple (WSL Ubuntu root, docker+nft, real EnvironmentRunner × OciGatedRuntime) > ENV003-P5-REAL ENV003-F07 no-replay: a redelivered completed command never re-executes and its result is never resubmitted
+EcfError: Environment command requires an unadvertised capability tuple
+    643|         throw new EcfError("validation", "Environment command requires…

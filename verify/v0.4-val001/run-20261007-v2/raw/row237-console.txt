@@ -1,0 +1,111 @@
+== row2/3b/5/7 stack host ==
+host: Linux Nilar 6.18.40.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Fri Jul 31 22:12:15 UTC 2026 x86_64 GNU/Linux
+node: v24.21.0  docker: Docker version 29.1.3, build 29.1.3-0ubuntu4.1  buildx: github.com/docker/buildx 0.30.1 0.30.1-0ubuntu1
+commit under test: 89f9331149e04836a584bbb1d52fcdbe30e05699 (89f9331 Merge pull request #235 from kaicreator-mm/task/v0.4-ENV003-fi)
+tree: 00d7682ee66ee4b3b903208ce250e28af0d60962
+
+===== preflight: holder + registry + builder + DNS =====
+holder image OK (digest-pinned busybox present)
+pushed base: registry digest sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4 media application/vnd.oci.image.manifest.v1+json
+Name:          val001-builder
+Driver:        docker-container
+Last Activity: 2026-10-07 10:27:40 +0000 UTC
+{"role":"dns","listening":"10.220.53.1:53","probe":{"name":"probe.ecf.internal","a":"198.51.100.10"}}
+dns fixture OK
+
+===== STACK A (plain CP) — row 2 real build + cold replacement pull =====
+CP-A=http://127.0.0.1:46185 (pid 1555, db /root/val001-run-v2/live/stackA.sqlite)
+{"node":{"node_id":"val001-node","name":"val001 fixed-pool node","arch":"x86_64","isolation":"trusted_pool","cpu_total":8,"memory_gib_total":16,"disk_gib_total"
+fixed-pool node registered
+agent A (incarnation 1) pid 1590 (real main(); gated lane + DNS probe)
+-- agent A boot tail --
+PASS R2-s1 context upload admitted (content-addressed CP object) — context_ref=build-contexts/tenants/default/sha256/5bf31a bytes=10240
+PASS R2-s2 REAL dockerfile build PUBLISHED (docker-container buildx -> throwaway registry:2) — phase=PUBLISHED digest=sha256:d2e4addddce62fd8e6d8268e1ea2fe884421980a3ae40902eaae3feff6ef120e
+PASS R2-s3 revision READY (dockerfile source kind) — revision=runtime-runtime-build-382810df-0e5c-4d4e-a7ab-e32178c58ecb
+PASS R2-s3b revision repository is the registry-scoped op repository — repository=127.0.0.1:5000/val001/default/val001-req-1791368878791-bdc9c452ec80
+VAL_BUILD_RESULT {"revision_id":"runtime-runtime-build-382810df-0e5c-4d4e-a7ab-e32178c58ecb","manifest_digest":"sha256:d2e4addddce62fd8e6d8268e1ea2fe884421980a3ae40902eaae3feff6ef120e","build_id":"runtime-build-382810df-0e5c-4d4e-a7ab-e32178c58ecb","repository":"127.0.0.1:5000/val001/default/val001-req-1791368878791-bdc9c452ec80"}
+built: revision=runtime-runtime-build-382810df-0e5c-4d4e-a7ab-e32178c58ecb digest=sha256:d2e4addddce62fd8e6d8268e1ea2fe884421980a3ae40902eaae3feff6ef120e repo=127.0.0.1:5000/val001/default/val001-req-1791368878791-bdc9c452ec80
+
+===== ROW 2 COLD PROOF: the built image must be ABSENT from the host docker store (docker-container builder output goes straight to the registry) =====
+PASS: docker image inspect 127.0.0.1:5000/val001/default/val001-req-1791368878791-bdc9c452ec80@sha256:d2e4addddce62fd8e6d8268e1ea2fe884421980a3ae40902eaae3feff6ef120e -> ABSENT (host store cold; only the throwaway registry holds the image)
+registry manifest GET (all4 accepts) status=200 type=application/vnd.oci.image.index.v1+json
+
+===== ROW 2/7 replacement boundary 1: kill agent A at rest; spawn the FRESH agent B (no warm cache) =====
+agent A killed (at rest; log tail follows)
+[ecf-agent] SIGTERM received — stopping gracefully
+FRESH agent B pid 1969 (same identity, new process/incarnation)
+-- agent B boot tail --
+
+===== ROW 2 coldpull driver: create on the FRESH agent -> the gated prepare pulls COLD -> execute inside the pulled image =====
+PASS R2-s4 environment create admitted (on the FRESH replacement agent) — env_id=env-36e0f426e3c6c9abfafb29904dd64a446d21117e
+PASS R2-s5 CREATE terminal through the FRESH agent — the gated prepare PULLED the built image COLD from the registry — outcome=succeeded env=READY
+R2-s5 TERMINAL BODY {"api_version":"0.4.0-api001-r1","operation":{"op_id":"env-op-60a26f941bcad58b393c122bfe2201f714f98aa9","env_id":"env-36e0f426e3c6c9abfafb29904dd64a446d21117e","expected_generation":1,"expected_state_version":0,"kind":"CREATE","idempotency_key":"val001-cold-1791368902461","input_hash":"ffadd8aa9af67cd9ff7f8d7f018f074e8e2b3e9d86fd2f7f96a9c65bbaaceb8e","phase":"COMPLETED","pinned_owner_id":null,"pinned_checkpoint_id":null,"effect_ids":["env-effect-0e2044bde503ee8ee4b50ae63b1f7dd33c512a3c"],"result":null,"error":null},"outcome":{"operation_id":"env-op-60a26f941bcad58b393c122bfe2201f714f98aa9","state":"succeeded","terminal":true,"error":null},"environment_state":"READY"}
+PASS R2-s6 workload executes INSIDE the pulled image (the build-time marker file is present and read) — stdout="val001-cj\nVAL-COLD-PULL-1791368902461\n\n"
+PASS R2-s7 owned view projects on the replacement agent — gen=1 owner=env-owner-96cc4329
+VAL_COLDPULL_ENV {"env_id":"env-36e0f426e3c6c9abfafb29904dd64a446d21117e"}
+
+===== ROW 2 COLD PROOF (post): the image is NOW in the host store with the exact digest RepoDigest binding =====
+present: sha256:d2e4addddce62fd8e6d8268e1ea2fe884421980a3ae40902eaae3feff6ef120e
+["127.0.0.1:5000/val001/default/val001-req-1791368878791-bdc9c452ec80@sha256:d2e4addddce62fd8e6d8268e1ea2fe884421980a3ae40902eaae3feff6ef120e"]
+
+===== ROW 5 live-wire auth negatives (viewer / guessed-ID / cross-tenant / machine-scope / forged principal) =====
+PASS R5-N1 viewer mutation DENIED (viewer is read-only) — status=200 error={"code":"forbidden","message":"viewer is read-only","operation_id":null,"retryable":false}
+PASS R5-N1 viewer read still admitted (read-only role) — ok=true
+PASS R5-N2 guessed-ID foreign-existence denial (generic not-visible, no existence leak) — status=200 error={"code":"not_visible","message":"resource not visible","operation_id":null,"retryable":false}
+PASS R5-N3 cross-tenant selection DENIED (foreign tenant cannot read another tenant's env) — status=200 error={"code":"not_visible","message":"resource not visible","operation_id":null,"retryable":false}
+PASS R5-N3 cross-tenant audit view never contains the foreign env — ids=[]
+PASS R5-N4 machine-scope subject swap DENIED (wire machine identity is not the proof-covered identity) — status=200 error={"code":"unauthenticated","message":"assertion verification failed","operation_id":null,"retryable":false}
+PASS R5-N5 forged principal DENIED (assertion proof fails verification) — status=200 error={"code":"unauthenticated","message":"assertion verification failed","operation_id":null,"retryable":false}
+PASS R5-control the honest operator still mutates after the denial family — outcome=succeeded
+
+===== ROW 7 replacement leg: release (save_then_release) on agent B =====
+PASS R7-release terminalizes through the release-internal capture — phase=COMPLETED env=RELEASED
+PASS R7-RELEASED view: no live owner; checkpoint current — state=RELEASED
+
+===== ROW 7 replacement boundary 2: kill agent B at rest; spawn the FRESH agent C =====
+agent B killed (at rest; log tail follows)
+[ecf-agent] SIGTERM received — stopping gracefully
+agent B log lines mentioning pull: 1
+FRESH agent C pid 3026 (same identity, new process/incarnation)
+-- agent C boot tail --
+
+===== ROW 7 resume driver: RESUME -> READY gen 2 NEW owner on agent C -> further work =====
+PASS R7-replacement RESUME completes on the replacement agent — READY with the pinned checkpoint tree — phase=COMPLETED env=READY
+PASS R7-replacement view: generation advanced, NEW owner, further work executes — gen=2 owner=env-owner-e336c785 work=succeeded
+
+===== postmortem stack A (durable sqlite truth; CP still up for the dump route via node) =====
+env env-36e0f426e3c6c9abfafb29904dd64a446d21117e state=READY gen=2 v=12 owner=env-owner-e336c785785310368f05d04a0c0e45fb4d868a50 chk=chk-03e0d33c21141aa22c5ce1a2b4490afd
+op env-op-60a26f941bcad58b393 env=env-36e0f426e3c6c9abfafb29904dd64a446d21117e kind=CREATE phase=COMPLETED error=null
+op env-op-23d98084630232bdceb env=env-36e0f426e3c6c9abfafb29904dd64a446d21117e kind=EXECUTE phase=COMPLETED error=null
+op env-op-096e3c55b338b6acf31 env=env-36e0f426e3c6c9abfafb29904dd64a446d21117e kind=EXECUTE phase=COMPLETED error=null
+op env-op-094036decfed61ea7b0 env=env-36e0f426e3c6c9abfafb29904dd64a446d21117e kind=RELEASE phase=COMPLETED error=null
+op env-op-eff868243740a342121 env=env-36e0f426e3c6c9abfafb29904dd64a446d21117e kind=RESUME phase=COMPLETED error=null
+op env-op-5aca7bf72cd4b786d75 env=env-36e0f426e3c6c9abfafb29904dd64a446d21117e kind=EXECUTE phase=COMPLETED error=null
+rev runtime-runtime-build-382810df state=READY source=dockerfile digest=sha256:d2e4addddce62fd…
+owner env-owner-96cc4329c050 env=env-36e0f426e3c6c9abfafb29904dd64a446d21117e gen=1 ended=2026-10-07T10:28:41Z
+owner env-owner-e336c7857853 env=env-36e0f426e3c6c9abfafb29904dd64a446d21117e gen=2 ended=null
+alloc alloc_b311530f1b71 env=env-36e0f426e3c6c9abfafb29904dd64a446d21117e gen=1 state=released node=val001-node
+alloc alloc_3431f41a91a0 env=env-36e0f426e3c6c9abfafb29904dd64a446d21117e gen=2 state=live node=val001-node
+
+===== STACK B (prebuilt CP, requirements fixture) — row 3b gated lane REPEATED =====
+CP-B=http://127.0.0.1:46089 (pid 3632; prebuilt revision registered with requirements {libc: musl})
+prebuilt revision: runtime-val001-val001
+{"node":{"node_id":"val001-node-p","name":"val001 gated node","arch":"x86_64","isolation":"trusted_pool","cpu_total":8,"memory_gib_total":16,"disk_gib_total":0,
+gated agent pid 3672 (the DNS-probe env: probe.ecf.internal -> 198.51.100.10)
+-- gated agent boot tail (holder verification + DNS probe) --
+
+===== ROW 3b gated lane driver: TWO consecutive create->execute->delete passes through the complete N001 OCI gate =====
+PASS R3-gated pass 1: create admitted (prebuilt revision, requirements fixture) — env_id=env-42da4f1638d6e1f0110f51251904b6d706624c0d
+PASS R3-gated pass 1: CREATE terminal — the complete N001 OCI gate lane (holder boot verification + DNS probe + gated runtime) — outcome=succeeded env=READY
+PASS R3-gated pass 1: supported-worker execution inside the gated lane — stdout="GATED-PASS-1-1791368968244\nP1-FILE\n"
+PASS R3-gated pass 1: DELETE terminalizes; lane clean for the next pass — phase=COMPLETED absent=true
+PASS R3-gated pass 2: create admitted (prebuilt revision, requirements fixture) — env_id=env-77d8c2c4fec733f1841b353cb243026c1fd60f49
+PASS R3-gated pass 2: CREATE terminal — the complete N001 OCI gate lane (holder boot verification + DNS probe + gated runtime) — outcome=succeeded env=READY
+PASS R3-gated pass 2: supported-worker execution inside the gated lane — stdout="GATED-PASS-2-1791368978030\nP2-FILE\n"
+PASS R3-gated pass 2: DELETE terminalizes; lane clean for the next pass — phase=COMPLETED absent=true
+
+===== teardown =====
+remaining ecf-labeled containers: 0 (expect 0)
+registry container: 0 (expect 0)
+lo 10.220.53.1/32: 0 (expect 0)
+ORACLE VAL001 ROWS-2/3b/5/7 PASS
