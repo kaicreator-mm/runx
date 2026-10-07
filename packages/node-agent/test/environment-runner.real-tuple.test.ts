@@ -38,6 +38,7 @@ import {
   EnvironmentExecuteCommandSchema,
   EnvironmentPrepareCommandSchema,
   NetworkSpecSchema,
+  WORKSPACE_CONTRACT_VERSION,
 } from "@ecf/contracts";
 import { GateRuntime, HostCommandExecutor } from "@ecf/network";
 import { OciGatedRuntime, ociGatedContainerNames } from "../src/oci-gated-runtime.ts";
@@ -208,7 +209,7 @@ describe.skipIf(
     return {
       protocol: "runx-environment" as const,
       protocol_version: "1" as const,
-      workspace_contract_version: "1",
+      workspace_contract_version: WORKSPACE_CONTRACT_VERSION,
       checkpoint_contract_version: CHK001_CONTRACT_VERSION,
       platform,
       network_enforcer: "n001-netns-nft" as const,

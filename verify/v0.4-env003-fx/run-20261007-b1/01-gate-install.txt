@@ -1,0 +1,15 @@
+== gate 01: pnpm install --frozen-lockfile (worktree C:\xDev\kAiCreator\runx\val001-fix at C=dc2619611f2639c63e6aab2d091cb3dc6a0e9306) ==
+Scope: all 12 workspace projects
+Lockfile is up to date, resolution step is skipped
+Already up to date
+
+╭ Warning ─────────────────────────────────────────────────────────────────────╮
+│                                                                              │
+│   Ignored build scripts: @alicloud/openapi-core.                             │
+│   Run "pnpm approve-builds" to pick which dependencies should be allowed     │
+│   to run scripts.                                                            │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+Done in 445ms using pnpm v10.15.1
+EXIT=0

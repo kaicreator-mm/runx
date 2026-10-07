@@ -1,0 +1,6 @@
+== gate 02: pnpm --filter @ecf/node-agent typecheck (worktree C:\xDev\kAiCreator\runx\val001-fix at C=dc2619611f2639c63e6aab2d091cb3dc6a0e9306) ==
+
+> @ecf/node-agent@0.1.0 typecheck C:\xDev\kAiCreator\runx\val001-fix\packages\node-agent
+> tsc --noEmit -p tsconfig.json
+
+EXIT=0
