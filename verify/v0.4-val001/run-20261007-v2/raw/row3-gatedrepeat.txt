@@ -1,0 +1,8 @@
+PASS R3-gated pass 1: create admitted (prebuilt revision, requirements fixture) — env_id=env-42da4f1638d6e1f0110f51251904b6d706624c0d
+PASS R3-gated pass 1: CREATE terminal — the complete N001 OCI gate lane (holder boot verification + DNS probe + gated runtime) — outcome=succeeded env=READY
+PASS R3-gated pass 1: supported-worker execution inside the gated lane — stdout="GATED-PASS-1-1791368968244\nP1-FILE\n"
+PASS R3-gated pass 1: DELETE terminalizes; lane clean for the next pass — phase=COMPLETED absent=true
+PASS R3-gated pass 2: create admitted (prebuilt revision, requirements fixture) — env_id=env-77d8c2c4fec733f1841b353cb243026c1fd60f49
+PASS R3-gated pass 2: CREATE terminal — the complete N001 OCI gate lane (holder boot verification + DNS probe + gated runtime) — outcome=succeeded env=READY
+PASS R3-gated pass 2: supported-worker execution inside the gated lane — stdout="GATED-PASS-2-1791368978030\nP2-FILE\n"
+PASS R3-gated pass 2: DELETE terminalizes; lane clean for the next pass — phase=COMPLETED absent=true

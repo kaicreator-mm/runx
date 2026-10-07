@@ -1,0 +1,17 @@
+== exact command: ECF-level env RUNX_ENV003_WSL_ROOT=1 RUNX_ENV003_DOCKER=1 RUNX_ENV003_NFT=1 vitest run --project @ecf/node-agent test/environment-runner.real-tuple.test.ts (rerun 2, consecutive) ==
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90m/root/val001-run-v2/runx[39m
+
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/environment-runner.real-tuple.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 43659[2mms[22m[39m
+   [32m✓[39m ENV003-P5-REAL tuple (WSL Ubuntu root, docker+nft, real EnvironmentRunner × OciGatedRuntime) [2m(4)[22m
+     [33m[2m✓[22m[39m ENV003-P5-REAL prepare/execute: seeded workspace with digest-equal facts, gated netns run, counted true idle, no release capability[33m 7197[2mms[22m[39m
+     [33m[2m✓[22m[39m ENV003-P5-REAL execute workload carries the Environment ownership labels and runs in the holder netns with the installed gate table[33m 15278[2mms[22m[39m
+     [33m[2m✓[22m[39m ENV003-P5-REAL fencing: a stale-incarnation command is rejected and a foreign-owner command never executes[33m 1131[2mms[22m[39m
+     [33m[2m✓[22m[39m ENV003-P5-REAL ENV003-F07 no-replay: a redelivered completed command never re-executes and its result is never resubmitted[33m 15442[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m4 passed[39m[22m[90m (4)[39m
+[2m   Start at [22m 18:45:31
+[2m   Duration [22m 44.48s[2m (tests 99%, transform 1%)[22m
+
+EXIT=0

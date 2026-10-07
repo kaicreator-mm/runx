@@ -1,0 +1,3 @@
+R4-ORPHAN-PRE-REPLACEMENT {"op":"env-op-efaefad670e98f7285755213cc3dbd95a85b034f","terminal":false,"state":"accepted"}
+PASS R4-restart reconciliation converges the environment back to READY (post process-death) — state=READY gen=1 v=4
+PASS R4-currentness: the PRE-CRASH fence is refused after reconciliation (stale expected_state_version) — status=200 error={"code":"conflict","message":"expectedStateVersion is stale","operation_id":null,"retryable":false}

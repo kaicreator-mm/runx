@@ -1,0 +1,110 @@
+== row4 crash stack host ==
+host: Linux Nilar 6.18.40.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Fri Jul 31 22:12:15 UTC 2026 x86_64 GNU/Linux
+node: v24.21.0  docker: Docker version 29.1.3, build 29.1.3-0ubuntu4.1
+commit under test: 89f9331149e04836a584bbb1d52fcdbe30e05699 (89f9331 Merge pull request #235 from kaicreator-mm/task/v0.4-ENV003-fi)
+
+===== preflight: registry + base + prebuilt revision inputs =====
+base digest: sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4 media: application/vnd.oci.image.manifest.v1+json
+dns fixture OK
+
+===== stack up (prebuilt revision; node cpu_total=6 — the strand/re-placement/crash fixtures all fit) =====
+CP=http://127.0.0.1:48123 (pid 1375, db /root/val001-run-v2/crash/crash.sqlite)
+prebuilt revision: runtime-val001-val001
+{"node":{"node_id":"val001-node-crash","name":"crash node","arch":"x86_64","isolation":"trusted_pool","cpu_total":6,"memory_gib_total":8,"disk_gib_total":0,"gpu
+agent pid 1406 (persistent across the CP crash until the O3 observation)
+
+===== env-1 create (cpu 2) -> READY -> work =====
+PASS create admitted — env_id=env-9673dea59ff19412d66acfe8055a684b83a39341 cpu=2
+PASS CREATE terminal — READY through the real gated agent — outcome=succeeded env=READY
+PASS work executes — outcome=succeeded
+VAL_CREATE_ENV {"env_id":"env-9673dea59ff19412d66acfe8055a684b83a39341"}
+env1=env-9673dea59ff19412d66acfe8055a684b83a39341
+
+===== env-2 STRAND FIXTURE: create cpu 2 with the remaining capacity held by env-1 (bare placement intent + durable rejection record expected) =====
+PASS R4-strand fixture: capacity-exhausting create admitted (placement intent goes pending) — env_id=env-3cafc8102dbecf89dc2497ece6ef9a84a7e303a1 cpu=2
+VAL_STRAND_ENV {"env_id":"env-3cafc8102dbecf89dc2497ece6ef9a84a7e303a1","op_id":"env-op-e5fa7249cfcf4dd5c84fd36b9ec485590aca2de0"}
+env2=env-3cafc8102dbecf89dc2497ece6ef9a84a7e303a1 (placement intent pending: no capacity)
+
+===== CAPACITY RETURNS FIRST (C3 pre-condition): delete env-1 while the CP is healthy =====
+PASS delete terminalizes (COMPLETED, DELETED, list-absent) — phase=COMPLETED env=DELETED
+
+===== C3 pending-intent reconciliation OBSERVATION (scheduler windows pass with capacity free; the CP crash-restart lands ON TOP below) =====
+PASS R4-pending-intent OBSERVATION recorded (whichever authority-consistent outcome holds) — env_state=READY gen=1 ops=[]
+VAL_STRAND_OUTCOME {"env_id":"env-3cafc8102dbecf89dc2497ece6ef9a84a7e303a1","state":"READY","re_placed":true,"ops":[]}
+strand outcome (pre-crash): {"env_id":"env-3cafc8102dbecf89dc2497ece6ef9a84a7e303a1","state":"READY","re_placed":true,"ops":[]}
+
+===== env-1b re-create (cpu 2; also proves the system admits new environments after the strand observation) =====
+PASS create admitted — env_id=env-5d071b32d4f863eeba90f5150480c0be46555c62 cpu=2
+PASS CREATE terminal — READY through the real gated agent — outcome=succeeded env=READY
+PASS work executes — outcome=succeeded
+VAL_CREATE_ENV {"env_id":"env-5d071b32d4f863eeba90f5150480c0be46555c62"}
+env1b=env-5d071b32d4f863eeba90f5150480c0be46555c62
+
+===== C1 MID-OP CRASH: fire env-1b LONG execute; kill -9 the CP while the op is claimed/in-flight =====
+pre-crash fence: {"generation":1,"state_version":3,"state":"READY","view":{"ok":true,"environment":{"env_id":"env-5d071b32d4f863eeba90f5150480c0be46555c62","tenant":"default","revision_id":"runtime-val001-val001","workspace_contract":{"root":"/workspace","contract_version":"0.4.0-workspace-r1"},"compute":{"cpu":2,"memory_gib":2,"disk_gib":5,"scratch_gib":0,"gpu":0,"arch":"x86_64","interruptible":true,"max_seconds":600,"isolation":"vm_or_trusted_pool","regions":[],"provider":"","capabilities":[],"billing":["spot","on_demand"]},"network":{"egress_class":"none","allowlist":[],"budget_action":"deny"},"state":"READY","generation":1,"state_version":3,"current_owner_id":"env-owner-fafd91b71598ff02d5335c20e723b7bb7c09d216","current_checkpoint_id":null,"next_checkpoint_revision":1,"active_operation_id":null,"deleted_at":null},"owner":{"owner_id":"env-owner-fafd91b71598ff02d5335c20e723b7bb7c09d216","env_id":"env-5d071b32d4f863eeba90f5150480c0be46555c62","generation":1,"allocation":{"kind":"fixed_pool","allocation_id":"alloc_67d9dcf6bdc5e5fdf2e56047ae602283"},"node_id":"val001-node-crash","agent_incarnation_id":"env-inc-e0ccd48c-44bd-41e8-8784-bf6c6f4586ac","materialization_id":"sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4","actual_digest":"sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4","workspace_instance":"workspace-f38db8a00ab76aff73207487f116687a1e917a25ec2cc2fabbd26346d6518451","capability_id":"envcap-d51654ca1b742135d8af1de899b5eb46","enforcer_id":"val001-enforcer","ended_at":null},"checkpoint":{"status":"absent","current_checkpoint":null},"raw":{"status":200,"body":{"api_version":"0.4.0-api001-r1","environment":{"environment":{"env_id":"env-5d071b32d4f863eeba90f5150480c0be46555c62","tenant":"default","revision_id":"runtime-val001-val001","workspace_contract":{"root":"/workspace","contract_version":"0.4.0-workspace-r1"},"compute":{"cpu":2,"memory_gib":2,"disk_gib":5,"scratch_gib":0,"gpu":0,"arch":"x86_64","interruptible":true,"max_seconds":600,"isolation":"vm_or_trusted_pool","regions":[],"provider":"","capabilities":[],"billing":["spot","on_demand"]},"network":{"egress_class":"none","allowlist":[],"budget_action":"deny"},"state":"READY","generation":1,"state_version":3,"current_owner_id":"env-owner-fafd91b71598ff02d5335c20e723b7bb7c09d216","current_checkpoint_id":null,"next_checkpoint_revision":1,"active_operation_id":null,"deleted_at":null},"owner":{"owner_id":"env-owner-fafd91b71598ff02d5335c20e723b7bb7c09d216","env_id":"env-5d071b32d4f863eeba90f5150480c0be46555c62","generation":1,"allocation":{"kind":"fixed_pool","allocation_id":"alloc_67d9dcf6bdc5e5fdf2e56047ae602283"},"node_id":"val001-node-crash","agent_incarnation_id":"env-inc-e0ccd48c-44bd-41e8-8784-bf6c6f4586ac","materialization_id":"sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4","actual_digest":"sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4","workspace_instance":"workspace-f38db8a00ab76aff73207487f116687a1e917a25ec2cc2fabbd26346d6518451","capability_id":"envcap-d51654ca1b742135d8af1de899b5eb46","enforcer_id":"val001-enforcer","ended_at":null},"allocation":{"allocated":true,"allocation":{"kind":"fixed_pool","allocation_id":"alloc_67d9dcf6bdc5e5fdf2e56047ae602283"}},"checkpoint":{"status":"absent","current_checkpoint":null},"purge_pending":false,"workspace":{"root":"/workspace","excluded_metadata":["uid","gid","acl","xattr","timestamps","hard_link_identity","outside_root","rootfs","memory","process","foreign_mounts"]},"allocation_release_ambiguous":null}},"raw":{"ok":true,"result":{"api_version":"0.4.0-api001-r1","environment":{"environment":{"env_id":"env-5d071b32d4f863eeba90f5150480c0be46555c62","tenant":"default","revision_id":"runtime-val001-val001","workspace_contract":{"root":"/workspace","contract_version":"0.4.0-workspace-r1"},"compute":{"cpu":2,"memory_gib":2,"disk_gib":5,"scratch_gib":0,"gpu":0,"arch":"x86_64","interruptible":true,"max_seconds":600,"isolation":"vm_or_trusted_pool","regions":[],"provider":"","capabilities":[],"billing":["spot","on_demand"]},"network":{"egress_class":"none","allowlist":[],"budget_action":"deny"},"state":"READY","generation":1,"state_version":3,"current_owner_id":"env-owner-fafd91b71598ff02d5335c20e723b7bb7c09d216","current_checkpoint_id":null,"next_checkpoint_revision":1,"active_operation_id":null,"deleted_at":null},"owner":{"owner_id":"env-owner-fafd91b71598ff02d5335c20e723b7bb7c09d216","env_id":"env-5d071b32d4f863eeba90f5150480c0be46555c62","generation":1,"allocation":{"kind":"fixed_pool","allocation_id":"alloc_67d9dcf6bdc5e5fdf2e56047ae602283"},"node_id":"val001-node-crash","agent_incarnation_id":"env-inc-e0ccd48c-44bd-41e8-8784-bf6c6f4586ac","materialization_id":"sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4","actual_digest":"sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4","workspace_instance":"workspace-f38db8a00ab76aff73207487f116687a1e917a25ec2cc2fabbd26346d6518451","capability_id":"envcap-d51654ca1b742135d8af1de899b5eb46","enforcer_id":"val001-enforcer","ended_at":null},"allocation":{"allocated":true,"allocation":{"kind":"fixed_pool","allocation_id":"alloc_67d9dcf6bdc5e5fdf2e56047ae602283"}},"checkpoint":{"status":"absent","current_checkpoint":null},"purge_pending":false,"workspace":{"root":"/workspace","excluded_metadata":["uid","gid","acl","xattr","timestamps","hard_link_identity","outside_root","rootfs","memory","process","foreign_mounts"]},"allocation_release_ambiguous":null}}}}}}
+mid-op op id: env-op-9b84bd912bc90137f30ff3931b943acfdf3028c1
+killing CP pid 1375 with SIGKILL (process death mid-operation)
+CP dead (kill -9 confirmed)
+-- agent log around the crash --
+
+===== C1 CP RESTART on the SAME database (same fixed port; the agent reconnects) =====
+CP restarted (pid 3146, same db /root/val001-run-v2/crash/crash.sqlite)
+
+===== C1/C2 convergence + currentness driver (env reconciles READY; the PRE-CRASH fence is refused typed; O1 pre-replacement orphan observation) =====
+R4-ORPHAN-PRE-REPLACEMENT {"op":"env-op-9b84bd912bc90137f30ff3931b943acfdf3028c1","terminal":false,"state":"accepted"}
+PASS R4-restart reconciliation converges the environment back to READY (post process-death) — state=READY gen=1 v=4
+PASS R4-currentness: the PRE-CRASH fence is refused after reconciliation (stale expected_state_version) — status=200 error={"code":"conflict","message":"expectedStateVersion is stale","operation_id":null,"retryable":false}
+
+===== C3 (crash-restart ON TOP of the strand): the bare intent still never re-places (scheduler windows pass post-restart) =====
+PASS R4-pending-intent OBSERVATION recorded (whichever authority-consistent outcome holds) — env_state=READY gen=1 ops=[]
+VAL_STRAND_OUTCOME {"env_id":"env-3cafc8102dbecf89dc2497ece6ef9a84a7e303a1","state":"READY","re_placed":true,"ops":[]}
+strand outcome (post-crash-restart): {"env_id":"env-3cafc8102dbecf89dc2497ece6ef9a84a7e303a1","state":"READY","re_placed":true,"ops":[]}
+
+===== O3 agent replacement (observation): kill the live agent; spawn the FRESH successor incarnation; observe the orphan =====
+fresh successor agent pid 3419
+R4-ORPHAN-POST-REPLACEMENT {"op":"env-op-9b84bd912bc90137f30ff3931b943acfdf3028c1","terminal":false,"state":"accepted"}
+
+===== O2 P0 observation: a fresh-fence mutation on the orphaned environment =====
+R4-P0-OBSERVATION {"env_id":"env-5d071b32d4f863eeba90f5150480c0be46555c62","ok":false,"error":{"code":"conflict","message":"operation env-op-[redacted] is already active (P0: one at a time)","operation_id":null,"retryable":false}}
+
+===== C4 system usability: a FRESH environment (env-1c, cpu 2) creates and executes after the crash/restart =====
+PASS create admitted — env_id=env-49ba1d07b64bef18b6df4ded0035743348a9ec71 cpu=2
+PASS CREATE terminal — READY through the real gated agent — outcome=succeeded env=READY
+PASS work executes — outcome=succeeded
+VAL_CREATE_ENV {"env_id":"env-49ba1d07b64bef18b6df4ded0035743348a9ec71"}
+
+===== env-3 STRAND FIXTURE (the durable-record surface): create cpu 2 with the node now full (6/6) =====
+PASS R4-strand fixture: capacity-exhausting create admitted (placement intent goes pending) — env_id=env-af876882eeee9b9a6779bbccfe7e5bbc5833fe72 cpu=2
+VAL_STRAND_ENV {"env_id":"env-af876882eeee9b9a6779bbccfe7e5bbc5833fe72","op_id":"env-op-39f9700f0ee167a9a8aad88f2e85b3f7b2618315"}
+env3=env-af876882eeee9b9a6779bbccfe7e5bbc5833fe72 (expected to STAY stranded: no capacity, and nothing frees any from here)
+
+===== postmortem durable truth (CP + agent stopped; sqlite) =====
+env env-9673dea59ff19412d66acfe8055a684b83a39341 state=DELETED gen=1 v=5 owner=env-owner-9d870b194e23d9465ed5143c64919383cb9d74eb
+env env-3cafc8102dbecf89dc2497ece6ef9a84a7e303a1 state=READY gen=1 v=1 owner=env-owner-707bc73f915756a607b789bf5742aa0a04ef1617
+env env-5d071b32d4f863eeba90f5150480c0be46555c62 state=READY gen=1 v=4 owner=env-owner-fafd91b71598ff02d5335c20e723b7bb7c09d216
+env env-49ba1d07b64bef18b6df4ded0035743348a9ec71 state=READY gen=1 v=3 owner=env-owner-6a7a1654aa4511dc2f5fa0c7f8f36c5193d898f6
+env env-af876882eeee9b9a6779bbccfe7e5bbc5833fe72 state=CREATING gen=1 v=0 owner=null
+op env-op-f29ba40ba761884a453 env=env-9673dea59ff19412d66acfe8055a684b83a39341 kind=CREATE phase=COMPLETED error=null
+op env-op-4c169deba15a8b544e0 env=env-9673dea59ff19412d66acfe8055a684b83a39341 kind=EXECUTE phase=COMPLETED error=null
+op env-op-e5fa7249cfcf4dd5c84 env=env-3cafc8102dbecf89dc2497ece6ef9a84a7e303a1 kind=CREATE phase=COMPLETED error=null
+op env-op-13bbac78532d1ca3324 env=env-9673dea59ff19412d66acfe8055a684b83a39341 kind=DELETE phase=COMPLETED error=null
+op env-op-571b669546eff9dc731 env=env-5d071b32d4f863eeba90f5150480c0be46555c62 kind=CREATE phase=COMPLETED error=null
+op env-op-46d6c1acc8dbd8cdb25 env=env-5d071b32d4f863eeba90f5150480c0be46555c62 kind=EXECUTE phase=COMPLETED error=null
+op env-op-9b84bd912bc90137f30 env=env-5d071b32d4f863eeba90f5150480c0be46555c62 kind=EXECUTE phase=ADMITTED error=null
+op env-op-004b4f3232a67dccd48 env=env-49ba1d07b64bef18b6df4ded0035743348a9ec71 kind=CREATE phase=COMPLETED error=null
+op env-op-2175215cf6a484e1262 env=env-49ba1d07b64bef18b6df4ded0035743348a9ec71 kind=EXECUTE phase=COMPLETED error=null
+op env-op-39f9700f0ee167a9a8a env=env-af876882eeee9b9a6779bbccfe7e5bbc5833fe72 kind=CREATE phase=ADMITTED error=null
+alloc alloc_af629ccd8205 env=env-9673dea59ff19412d66acfe8055a684b83a39341 gen=1 state=released last_error=null
+alloc alloc_b20cf5a96ace env=env-3cafc8102dbecf89dc2497ece6ef9a84a7e303a1 gen=1 state=live last_error=null
+alloc alloc_67d9dcf6bdc5 env=env-5d071b32d4f863eeba90f5150480c0be46555c62 gen=1 state=live last_error=null
+alloc alloc_d9890a8eb0ba env=env-49ba1d07b64bef18b6df4ded0035743348a9ec71 gen=1 state=live last_error=null
+alloc alloc_9c6ab811783f env=env-af876882eeee9b9a6779bbccfe7e5bbc5833fe72 gen=1 state=intent last_error=placement rejected: elastic launch material is absent (pool:val001-node-crash[fixed_pool_capacity]: fully allocated: fre
+placement-rejection plr-c8c2c919c8af54f57b305a18bafed6f06822e0a1 env=env-af876882eeee9b9a6779bbccfe7e5bbc5833fe72 status=rejected reason=elastic launch material is absent
+
+===== C3 assertion (the #8 authority-consistent disposition — record WHICH, truthfully) =====
+PASS R4-C3a: the bare CREATE intent (env-3cafc8102dbecf89dc2497ece6ef9a84a7e303a1) stranded by capacity exhaustion RE-PLACED on reconciliation once capacity returned (env READY, alloc live, CREATE op COMPLETED) and the re-placement SURVIVED the CP crash-restart — the dispatch's first authority-consistent alternative, recorded truthfully (live observation; NOT the ALLOC001 unit-seam non-replacement shape)
+PASS R4-C3b: an intent that REMAINS stranded is DURABLY RECORDED (environment_placement_rejections row for env-af876882eeee9b9a6779bbccfe7e5bbc5833fe72 + allocation state=intent with the typed last_error) — the diagnosis surface of the #8 record
+
+===== teardown =====
+registry: 0 (expect 0); lo /32: 0 (expect 0)
+ORACLE VAL001 ROW-4 PASS

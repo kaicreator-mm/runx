@@ -1,0 +1,23 @@
+== exact command: env /usr/local/bin/node ./node_modules/vitest/vitest.mjs run --project @ecf/network (timeout 900s) ==
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90m/root/val001-run/runx[39m
+
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/classifier.test.ts [2m([22m[2m20 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/fetch-wrapper.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 19[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/gateway-config.test.ts [2m([22m[2m22 tests[22m[2m)[22m[32m 16[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/job-gate.test.ts [2m([22m[2m44 tests[22m[2m)[22m[32m 42[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/gate-runtime-holder-target.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 55[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/gate-runtime.test.ts [2m([22m[2m29 tests[22m[2m)[22m[32m 76[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/accountant.test.ts [2m([22m[2m13 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/namespace-target.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 12[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/rate-limit.test.ts [2m([22m[2m13 tests[22m[2m)[22m[32m 15[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/gate-watchdog-holder-target.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/policy.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/gate-watchdog.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 122[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m12 passed[39m[22m[90m (12)[39m
+[2m      Tests [22m [1m[32m190 passed[39m[22m[90m (190)[39m
+[2m   Start at [22m 17:13:06
+[2m   Duration [22m 989ms[2m (transform 49%, import 39%, tests 10%, worker 1%)[22m
+
+EXIT=0

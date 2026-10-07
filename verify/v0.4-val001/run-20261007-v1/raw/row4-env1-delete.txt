@@ -1,0 +1,1 @@
+PASS delete terminalizes (COMPLETED, DELETED, list-absent) — phase=COMPLETED env=DELETED

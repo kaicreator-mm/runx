@@ -1,0 +1,141 @@
+== VAL001 Independent Validation SUCCESSOR run (v0.4-VAL001-V2) — host + identity record ==
+run-id: run-20261007-v2 (dispatch v0.4-VAL001-V1 matrix re-run per K1 on the SUCCESSOR candidate;
+      issue #132; run-1 result comment 6035009536; run-1 FAIL row 6 routed defect VAL001-1
+      repaired by #234 (dc26196) and merged by #235)
+
+CANDIDATE (K1 — one identity per report; FULL matrix re-run, zero carry-over from run 1):
+  candidate SHA : 89f9331149e04836a584bbb1d52fcdbe30e05699 (version/v0.4.0 head; merge #235)
+  candidate tree: 00d7682ee66ee4b3b903208ce250e28af0d60962
+  delta vs run-1 candidate 4dc03a9: dc26196 (the #234 fixture repair: the ENV003 real-tuple
+      requirement() fixture now imports/pins the canonical WORKSPACE_CONTRACT_VERSION instead
+      of the stale pre-#225 "1") + e2630ea (the builder's own evidence commit) + merge 89f9331
+  branch        : verify/v0.4-val001 (evidence-only; worktree C:\xDev\kAiCreator\runx\val001-r2,
+                  detached at the candidate; evidence head is a merge of run-1's evidence
+                  b5802d0 + the candidate so BOTH run dirs stay on the branch)
+  write set     : verify/v0.4-val001/** ONLY (K3: no product-source writes, no oracle edits)
+
+VALIDATOR INDEPENDENCE (dispatch requirement):
+  validator id      : zcode-kimi-val-val001-r2
+  context           : FRESH session dedicated to this successor validation; ZERO v0.4 product
+                      code authored by this validator (independence: no Builder/Reviewer/
+                      Controller role on any v0.4 concern; the #234/#235 repair was separately
+                      authorized Builder work by zcode-kimi-bld-int001-r2, not this session)
+  product writes    : none this run (evidence files under verify/v0.4-val001/ only; the run-1
+                      harness under verify/ was reused verbatim — evidence tooling, not product)
+  session ref       : v0.4-VAL001-V2
+
+Gates host (Windows): Windows 10.0.26200 x64, MINGW64/Git Bash (MSYS 3.6.10), node v24.21.0
+  (fnm), pnpm 10.15.1
+Real-tuple host (WSL): Ubuntu root, kernel 6.18.40.1-microsoft-standard-WSL2, docker 29.1.3,
+  buildx 0.30.1, nft 1.1.6, ip/dig/nsenter present; node v24.21.0, pnpm 10.15.1; WSL checkout
+  via git bundle transfer from the validation worktree at the exact candidate SHA (clean tree,
+  porcelain empty before evidence; commit/tree re-verified inside WSL at 89f9331/00d7682e).
+
+Five-gate command set (per run-1 precedent / prior evidence precedent):
+  01 pnpm install --frozen-lockfile
+  02 pnpm --filter @ecf/control-plane typecheck
+  03 pnpm exec vitest run --project @ecf/control-plane
+  04 pnpm typecheck
+  05 pnpm test
+
+== RESULTS (rows; full detail in raw/ + harness/) ==
+Row 1 five-gate regression .............. PASS (5x exit 0; cp-vitest 492p|32s, 35 files|1 skipped;
+                                              full test 1793p|86s, 126 files|6 skipped — counts
+                                              identical to run 1)
+Row 2 real build/registry + COLD pull ... PASS (REAL dockerfile build PUBLISHED via
+                                              docker-container buildx to throwaway registry:2
+                                              (digest sha256:d2e4addddce62fd…); host store
+                                              proven COLD pre-pull (docker image inspect
+                                              ABSENT; registry manifest GET 200 type OCI
+                                              index); agent A killed at rest -> FRESH agent
+                                              process (same identity, new incarnation) ->
+                                              gated prepare pulled cold -> READY -> workload
+                                              marker executed inside the pulled image;
+                                              RepoDigests binding post-pull exact-digest)
+Row 3 N001 OCI gate repeated ............ PASS (3a: NET001 real-tuple suite x2 CONSECUTIVE
+                                              runs, 15/15 each, exit 0 both; 3b: live gated
+                                              lane (DNS-probe probe.ecf.internal->198.51.100.10
+                                              + holder busybox@sha256:bdf57e5… + prebuilt
+                                              revision requirements {libc:"musl"} fixture)
+                                              create->execute->delete x2 consecutive passes)
+Row 4 currentness/crash negatives ....... PASS (C1 kill -9 CP mid-execute; restart on SAME
+                                              sqlite; env reconciles READY (D003 committed
+                                              control state survives); C2 pre-crash fence
+                                              refused typed "conflict: expectedStateVersion is
+                                              stale"; C3a the bare CREATE intent RE-PLACED on
+                                              reconciliation once capacity returned (env READY,
+                                              alloc live, CREATE COMPLETED) and the re-placement
+                                              SURVIVED the crash-restart — same live disposition
+                                              as run 1, recorded truthfully (not the ALLOC001
+                                              unit-seam shape); C3b the still-stranded env-3
+                                              intent DURABLY recorded (placement-rejections row
+                                              + alloc state=intent typed last_error); C4 fresh
+                                              env creates+executes post-crash; O1-O3 below)
+Row 5 auth negatives .................... PASS (live wire through the production invoke route:
+                                              viewer mutation forbidden "viewer is read-only" +
+                                              viewer read ok; guessed-ID not_visible (generic);
+                                              cross-tenant selection not_visible + audit list
+                                              never contains the foreign env; machine-scope
+                                              subject swap unauthenticated; forged principal
+                                              unauthenticated; honest-operator control mutates.
+                                              Focused suites: API002 gateway 66/66 + admin
+                                              cross-tenant audit 18/18, exit 0)
+Row 6 workspace fidelity/exclusion ...... PASS (CHK002 capture real-Linux + root-only fixtures
+                                              (char device, foreign tmpfs mount excluded+never
+                                              traversed, fifo/socket UNSAFE_MEMBER, symlink
+                                              opacity) 40/40; CHK003 restore real-Linux
+                                              (fidelity + stale-proof) 10/10; ENV003
+                                              environment-runner REAL-TUPLE 4/4 — the run-1
+                                              FAIL row, DETERMINISTIC x2 consecutive at this
+                                              candidate: the #234-repaired fixture pins the
+                                              canonical WORKSPACE_CONTRACT_VERSION and the
+                                              suite passes on the authorized WSL root tuple.
+                                              Routed defect VAL001-1 from run 1 is REPAIRED
+                                              and verified live at the successor candidate)
+Row 7 provider/storage WHERE CLAIMED .... PASS (claimed scope only; fixed-pool replacement leg
+                                              x2 boundaries on ONE live stack: A->B cold pull
+                                              + B->C resume -> READY gen2 NEW owner + further
+                                              work; single-instance CP throughout (D003; the
+                                              row-4 crash-restart proves durable state);
+                                              storage project focused 80/80 (fs dev durability)
+                                              + live fs-backed contexts/logs/checkpoints.
+                                              OSS_PRODUCTION_DURABILITY=NOT_CLAIMED (recorded,
+                                              never faked); no cloud/provider claim)
+Row 8 inherited v0.3 regression ......... PASS (network project whole 190/190;
+                                              lease/allocation/allocation-restart/scheduler
+                                              36/36; node-agent delivery-regression/retry/
+                                              dedupe 24/24 — all exit 0 on the WSL tuple)
+
+OVERALL: PASS — every mandatory visible-matrix row PASS on the one candidate identity
+89f9331149e04836a584bbb1d52fcdbe30e05699 / tree 00d7682ee66ee4b3b903208ce250e28af0d60962.
+=> CANDIDATE_FREEZE_REQUEST follows in the #132 report comment (the Controller freezes;
+   Hidden Validation follows on the frozen candidate).
+
+== Row 4 OBSERVATIONS (truthful; identical shape to run 1) ==
+O1 a claimed-but-unresulted EXECUTE op orphaned by CP process death remains ADMITTED after the
+   CP restart (the environment delivery registry is in-memory and dies with the CP; the frozen
+   ENV003-F07 no-resubmit authority and the absence of a production consumer for the agent's
+   submittedResult idempotency query leave no automatic recovery). The DURABLE ops row keeps
+   the record (diagnosis surface).
+O2 the frozen P0 one-at-a-time admission consequently refuses further mutations on THAT
+   environment until its authority moves (typed conflict "operation ... is already active").
+O3 a successor agent incarnation cannot re-attach the orphan across a CP restart (no pending
+   intent survives the CP process); the successor re-attach authority is validated live in
+   rows 2/7 (agent death at rest with the CP alive: two sequential replacement boundaries).
+Non-claim: PRD v0.4 §6 bounds these checks away from exhaustive crash-timing; no frozen
+surface claims in-flight-op completion after CP process death. Recorded for the Controller.
+
+== Harness iterations disclosure ==
+The committed evidence is the final passing pass only. ONE harness-side iteration preceded it
+(zero product-source edits): the run-1 harness scripts, copied from the Windows evidence
+checkout, carried CRLF and aborted on first launch inside WSL (~15 lines of harmless partial
+preflight: registry container/DNS fixture/buildx builder brought up and torn down before any
+CP/agent started); the harness copies were normalized to LF and the FULL row re-ran clean from
+scratch (rm -rf of the run root's live dir; fresh registry/builder/DNS). The CRLF-normalized
+harness in harness/ is byte-equivalent to run-1's committed harness. No DNS fixture leaked
+(ports 5000/48123 and 10.220.53.1:53 verified free before each harness launch and clean after
+each teardown).
+
+== Gates host note ==
+The known autocrlf EOL rewrite of packages/network/test/__snapshots__/gateway-config.test.ts.snap
+during gate 05 was restored immediately after (git status clean; never committed).

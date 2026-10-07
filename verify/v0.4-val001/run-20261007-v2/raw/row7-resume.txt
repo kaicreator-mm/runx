@@ -1,0 +1,2 @@
+PASS R7-replacement RESUME completes on the replacement agent — READY with the pinned checkpoint tree — phase=COMPLETED env=READY
+PASS R7-replacement view: generation advanced, NEW owner, further work executes — gen=2 owner=env-owner-e336c785 work=succeeded

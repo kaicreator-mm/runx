@@ -1,0 +1,3 @@
+== agent B full log (flushed at exit; the cold-pull prepare) ==
+[ecf-agent] SIGTERM received — stopping gracefully
+agent B log lines mentioning pull: 1

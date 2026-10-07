@@ -1,0 +1,2 @@
+== gated agent full log (flushed at exit) ==
+[ecf-agent] SIGTERM received — stopping gracefully
