@@ -127,6 +127,14 @@ interface PendingBase {
   fence: EnvironmentFence;
   allocation: AllocationRef;
   delivery: Delivery | null;
+  /**
+   * #227 (v0.4-ENV003-RVK1): incarnations whose command for THIS intent was
+   * revoked. K5 no-reattach is monotonic — a revoked incarnation never
+   * regains the intent: its poll can neither revoke the current holder's
+   * delivery nor be re-bound (which would re-mint its tombstoned command
+   * identity — a command `handleResult` must refuse forever).
+   */
+  revokedIncarnations: Set<string>;
 }
 interface PendingPrepare extends PendingBase { kind: "prepare"; ownerId: string; }
 interface PendingExecute extends PendingBase { kind: "execute"; spec: ExecutionSpec; }
@@ -312,6 +320,7 @@ export class EnvironmentAgentRegistry {
     this.pending.set(intentId, {
       kind: "prepare", intentId, principal: input.principal, fence: input.fence,
       allocation: input.allocation, ownerId: input.ownerId, delivery: null,
+      revokedIncarnations: new Set(),
     });
     return intentId;
   }
@@ -331,6 +340,7 @@ export class EnvironmentAgentRegistry {
     this.pending.set(intentId, {
       kind: "execute", intentId, principal: input.principal, fence: input.fence,
       allocation: input.allocation, spec, delivery: null,
+      revokedIncarnations: new Set(),
     });
     return intentId;
   }
@@ -357,6 +367,11 @@ export class EnvironmentAgentRegistry {
         return delivery.command;
       }
       if (!this.tokenTargetsIntent(intent, token)) continue;
+      // #227 (v0.4-ENV003-RVK1): a previously-revoked incarnation has no
+      // authority over this intent (K5 no-reattach is monotonic) — its poll
+      // must neither revoke the current holder's delivery nor trigger a
+      // re-bind below.
+      if (intent.revokedIncarnations.has(request.agent_incarnation_id)) continue;
       await this.revokeOldIncarnation(intent, delivery, request.agent_incarnation_id);
     }
 
@@ -1303,6 +1318,11 @@ export class EnvironmentAgentRegistry {
   ): EnvironmentAgentCommand {
     this.assertQueueAuthority(intent.principal, intent.fence, intent.allocation, intent.kind,
       intent.kind === "prepare" ? intent.ownerId : null);
+    // #227 (v0.4-ENV003-RVK1): a revoked incarnation is never re-bound (K5
+    // no-reattach) — re-binding would re-mint its tombstoned command identity.
+    if (intent.revokedIncarnations.has(request.agent_incarnation_id)) {
+      throw new EnvironmentServiceError("conflict", "agent incarnation was revoked for this intent and cannot be re-bound (K5 no-reattach)");
+    }
     const projection = this.revisionProjection(environment);
     const gate = this.requireGate();
     const allocation = currentAllocation(this.store, intent.fence.envId, intent.fence.generation);
@@ -1313,8 +1333,8 @@ export class EnvironmentAgentRegistry {
       const nodeId = allocation.resource_kind === "fixed_pool" ? allocation.node_id : token.agent_id;
       if (nodeId == null || nodeId === "") throw new EnvironmentServiceError("conflict", "prepare has no durable node identity");
       const commandIdValue = commandId("prepare", intent.fence, request.agent_incarnation_id, executionId);
-      if (this.retiredCommandIds.has(commandIdValue)) {
-        throw new EnvironmentServiceError("conflict", "prepare command identity was retired and must not be redelivered");
+      if (this.retiredCommandIds.has(commandIdValue) || this.revokedCommandIds.has(commandIdValue)) {
+        throw new EnvironmentServiceError("conflict", "prepare command identity was retired/revoked and must not be redelivered");
       }
       const command: EnvironmentAgentCommand = {
         command_kind: "prepare",
@@ -1399,9 +1419,42 @@ export class EnvironmentAgentRegistry {
     return null;
   }
 
+  /**
+   * K5 incarnation revoke, observed when a successor incarnation of the SAME
+   * owner agent polls while a delivery is in flight.
+   *
+   * Execute window: the in-flight execution terminalizes AMBIGUOUS and the
+   * EXECUTE op FAILED — the Environment returns to READY (admissible; a fresh
+   * EXECUTE may be claimed) through the ENV002 outcome transaction.
+   *
+   * Prepare window (#227, v0.4-ENV003-RVK1): the intent RE-QUEUES to the
+   * successor incarnation. The ENV002 frozen authority has exactly one durable
+   * exit from CREATING — `commitEnvironmentReady` under the still-active
+   * CREATE operation (store: READY commit requires `state='CREATING'` plus an
+   * ADMITTED/RUNNING CREATE op; `advanceEnvironmentOperation` performs no
+   * CREATING state transition; ENV001 admits no operation kind for an
+   * existing CREATING environment). Terminalizing the CREATE op with a typed
+   * failure would therefore seal the Environment in CREATING forever — the
+   * #227 "typed terminal failure returning the Environment to an admissible
+   * state" branch has no transaction in the frozen state machine, and the
+   * merged-authority rule (ENV003 contract §2: only the ENV002
+   * service/store transaction mutates; no second state machine) forbids
+   * inventing one. The authority-prescribed convergence is re-queue: the
+   * revoked incarnation's command is tombstoned above (never replayed or
+   * adopted; its late result is stale evidence), the intent's immutable input
+   * (principal / fence / allocation / CREATE owner) is incarnation-independent
+   * and still current, and the successor incarnation binds a FRESH command —
+   * command identity hashes the incarnation — under re-verified current
+   * authority in bindDelivery (K1). Deleting the intent here was the #225
+   * live-observed stranding defect: no re-queue, no terminal, CREATING
+   * forever. The successor's own poll (the same one that observes the revoke)
+   * re-binds immediately, so convergence is bounded by one poll cycle of the
+   * successor incarnation.
+   */
   private async revokeOldIncarnation(intent: PendingIntent, delivery: Delivery, observedIncarnation: string): Promise<void> {
     const command = delivery.command;
     this.revokedCommandIds.add(command.command_id);
+    intent.revokedIncarnations.add(delivery.agentIncarnationId);
     if (intent.kind === "execute") {
       try {
         this.environments.recordExecutionOutcome(intent.principal, intent.fence, command.execution_id, {
@@ -1419,10 +1472,14 @@ export class EnvironmentAgentRegistry {
         this.recordEvidence("transition-race", command.command_id, command.env_id,
           `incarnation revoke raced current authority: ${boundedReason(error)}`);
       }
+      this.recordEvidence("incarnation-revoked", command.command_id, command.env_id,
+        `old incarnation ${delivery.agentIncarnationId} revoked by ${observedIncarnation}; command will not be replayed`);
+      this.pending.delete(intent.intentId);
+      return;
     }
     this.recordEvidence("incarnation-revoked", command.command_id, command.env_id,
-      `old incarnation ${delivery.agentIncarnationId} revoked by ${observedIncarnation}; command will not be replayed`);
-    this.pending.delete(intent.intentId);
+      `old incarnation ${delivery.agentIncarnationId} revoked by ${observedIncarnation}; prepare intent re-queued to the successor incarnation (prior command tombstoned, never replayed)`);
+    intent.delivery = null;
   }
 
   /**
