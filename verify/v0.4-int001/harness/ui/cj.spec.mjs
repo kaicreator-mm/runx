@@ -225,15 +225,10 @@ if (published) {
 
     if (ready) {
       // s6 UI: work A (a slower tree — the 4MiB file widens the SAVING window
-      // for the N10 sampling; content checked in the s12 readback).
-      const s6 = await runExecute("UI-WORK-A-DONE", `set -e
-mkdir -p /workspace/ui-dir
-printf 'UI-A-text' > /workspace/ui-dir/a.txt
-dd if=/dev/zero of=/workspace/ui-dir/big.bin bs=65536 count=64 2>/dev/null
-printf '#!/bin/sh\\necho UI-tool\\n' > /workspace/ui-dir/tool.sh
-chmod 0755 /workspace/ui-dir/tool.sh
-ln -sfn a.txt /workspace/ui-dir/link
-echo UI-WORK-A-DONE`);
+      // for the N10 sampling; content checked in the s12 readback). NOTE: the
+      // argv token input is a single-line HTML input — newlines cannot ride
+      // it, so the script is one line joined with '&&' (set -e semantics).
+      const s6 = await runExecute("UI-WORK-A-DONE", `set -e && mkdir -p /workspace/ui-dir && printf 'UI-A-text' > /workspace/ui-dir/a.txt && dd if=/dev/zero of=/workspace/ui-dir/big.bin bs=65536 count=64 2>/dev/null && printf '#!/bin/sh\\necho UI-tool\\n' > /workspace/ui-dir/tool.sh && chmod 0755 /workspace/ui-dir/tool.sh && ln -sfn a.txt /workspace/ui-dir/link && echo UI-WORK-A-DONE`);
       note("s6-work-a", s6.ok ? "PASS" : "FAIL", `execute form (server-rendered CAS fence from the owned view) -> op terminal=${s6.terminalState} states=${(s6.states ?? []).filter((v, i, a) => a.indexOf(v) === i).join(",")}; the execution view shows the output marker=${s6.stdoutText.includes("UI-WORK-A-DONE")} ${await shot(page, "p1-08-exec-a.png")}`);
       // N10 executing-progress-truth: pill==API during a longer execution.
       const longRun = await runExecute("UI-LONG-DONE", `sleep 8 && echo UI-LONG-DONE`, 60);
@@ -258,9 +253,7 @@ echo UI-WORK-A-DONE`);
           note(s, "NOT_RUN", `${l} — the environment pins SAVING under the stranded manual-Save op (defect #4; additionally #6 blocks the resume chain)`);
         }
       } else {
-      const s8 = await runExecute("UI-WORK-B-DONE", `set -e
-printf 'UI-B-appended' >> /workspace/ui-dir/a.txt
-echo UI-WORK-B-DONE`);
+      const s8 = await runExecute("UI-WORK-B-DONE", `set -e && printf 'UI-B-appended' >> /workspace/ui-dir/a.txt && echo UI-WORK-B-DONE`);
       note("s8-work-b", s8.ok ? "PASS" : "FAIL", `second execution through the real form -> terminal=${s8.terminalState} marker=${s8.stdoutText.includes("UI-WORK-B-DONE")} ${await shot(page, "p1-10-exec-b.png")}`);
       // s9 UI: Release -> RELEASING -> RELEASED.
       const s9 = await lifecycleUi("release");
@@ -275,18 +268,11 @@ echo UI-WORK-B-DONE`);
       note("s11-resume", s11.ok && s11.finalPill === "READY" ? "PASS" : "FAIL", `resume form -> RESUMING window pills=${s11.windowPills.slice(0, 10).join(" ")} final pill=${s11.finalPill} data-generation=${genAttr} (worker B live; the two-sequential-agent swap itself is cj-drive s11's claim) ${await shot(page, "p1-13-resumed.png")}`);
       noteN10("resuming-pill-equals-api", s11.truthful ? "PASS" : "FAIL", `RESUMING window: rendered pill within the API bracket at every sampled instant (${s11.windowPills.length} samples: ${[...new Set(s11.windowPills.map((s) => s.split("/")[0]))].join(",")})`);
       // s12 UI: fidelity readback execution view.
-      const s12 = await runExecute("UI-READBACK-DONE", `set -e
-echo "UI_A=$(cat /workspace/ui-dir/a.txt)"
-echo "UI_TOOL_MODE=$(ls -l /workspace/ui-dir/tool.sh | awk '{print $1}')"
-echo "UI_LINK=$(readlink /workspace/ui-dir/link)"
-echo "UI_BIG=$(wc -c < /workspace/ui-dir/big.bin)"
-echo UI-READBACK-DONE`);
+      const s12 = await runExecute("UI-READBACK-DONE", `set -e && echo "UI_A=$(cat /workspace/ui-dir/a.txt)" && echo "UI_TOOL_MODE=$(ls -l /workspace/ui-dir/tool.sh | awk '{print $1}')" && echo "UI_LINK=$(readlink /workspace/ui-dir/link)" && echo "UI_BIG=$(wc -c < /workspace/ui-dir/big.bin)" && echo UI-READBACK-DONE`);
       const fidOk = s12.ok && s12.stdoutText.includes("UI_A=UI-A-textUI-B-appended") && s12.stdoutText.includes("UI_TOOL_MODE=-rwxr-xr-x") && s12.stdoutText.includes("UI_LINK=a.txt") && s12.stdoutText.includes("UI_BIG=4194304");
       note("s12-restore-fidelity", fidOk ? "PASS" : "FAIL", `post-resume execution view shows the C2 readback: text=[${s12.stdoutText.includes("UI_A=UI-A-textUI-B-appended")}] exec-bit=[${s12.stdoutText.includes("UI_TOOL_MODE=-rwxr-xr-x")}] symlink=[${s12.stdoutText.includes("UI_LINK=a.txt")}] binary-size=[${s12.stdoutText.includes("UI_BIG=4194304")}] ${await shot(page, "p1-14-readback.png")}`);
       // s13 UI: further work on generation 2.
-      const s13 = await runExecute("UI-GEN2-DONE", `set -e
-printf 'ui-gen2' > /workspace/ui-gen2.txt
-echo UI-GEN2-DONE`);
+      const s13 = await runExecute("UI-GEN2-DONE", `set -e && printf 'ui-gen2' > /workspace/ui-gen2.txt && echo UI-GEN2-DONE`);
       note("s13-further-work", s13.ok ? "PASS" : "FAIL", `further-work execution on the resumed environment -> terminal=${s13.terminalState} marker=${s13.stdoutText.includes("UI-GEN2-DONE")} ${await shot(page, "p1-15-gen2.png")}`);
       }
     } else {

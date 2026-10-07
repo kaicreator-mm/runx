@@ -62,7 +62,7 @@ INT001_AGENT_SECRET="$AGENT_SECRET" \
   node "$HARNESS/drivers/neg-win-drive.mjs" | tee "$EV/11-neg-win-drive.txt"
 DRIVE_RC=${PIPESTATUS[0]}
 
-NEGENV=$(node -e "try{const j=JSON.parse(require('fs').readFileSync('$EV/raw/neg-setup-create.json','utf8'));console.log(j.body?.operation?.env_id ?? '')}catch{console.log('')}")
+NEGENV=$(node -e "try{const j=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));console.log(j.body?.operation?.env_id ?? '')}catch{console.log('')}" "$(cygpath -m "$EV/raw/neg-setup-create.json")")
 echo "neg env id: $NEGENV"
 
 echo "== negatives browser legs =="

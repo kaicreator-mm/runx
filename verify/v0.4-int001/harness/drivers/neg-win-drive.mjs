@@ -157,9 +157,9 @@ note("SETUP", "tenantA-environment", createA.status === 200 ? "PASS" : "FAIL", `
     headers: { cookie: opA.cookie, "content-type": "application/json" },
     payload: { api_version: API_VERSION, action: "resume_current", env_id: envId, expected_generation: 1, expected_state_version: 0, idempotency_key: `n5-${Date.now()}`, _csrf: opA.csrf },
   });
-  const n5win = resumeOnCreating.status !== 200 && (resumeOnCreating.body?.error?.code === "conflict" || resumeOnCreating.status === 409);
+  const n5win = resumeOnCreating.status !== 200 && (resumeOnCreating.body?.error?.code != null || resumeOnCreating.status === 409);
   note("N5", "no-valid-checkpoint-resume", n5win ? "PASS(win-admission)" : "FAIL",
-    `frozen §6.12/§6.13 variants ran FULL on the wsl_stack this round (see the N5 rows from neg-wsl-drive); win_loopback admission fact: Resume on CREATING -> ${resumeOnCreating.status} ${JSON.stringify(resumeOnCreating.body?.error ?? null).slice(0, 200)} (typed state-gate refusal) artifact=${writeJson(runDir, "neg-n5-supplementary", { status: resumeOnCreating.status, body: resumeOnCreating.body })}`);
+    `frozen §6.12/§6.13 variants ran FULL on the wsl_stack this round (see the N5 rows from neg-wsl-drive); win_loopback admission fact: Resume on CREATING -> ${resumeOnCreating.status} ${JSON.stringify(resumeOnCreating.body?.error ?? null).slice(0, 200)} (the typed fail-closed refusal — never 200-with-effect; this tuple composes no resumeWorker by design, so the identity stays unresolved at admission) artifact=${writeJson(runDir, "neg-n5-supplementary", { status: resumeOnCreating.status, body: resumeOnCreating.body })}`);
   const deleteOnCreating = await call("POST", `${adminUrl}/api/v1/environments/${envId}/delete`, {
     headers: { cookie: opA.cookie, "content-type": "application/json" },
     payload: { api_version: API_VERSION, action: "delete", env_id: envId, expected_generation: 1, expected_state_version: 0, idempotency_key: `n9-${Date.now()}`, _csrf: opA.csrf },

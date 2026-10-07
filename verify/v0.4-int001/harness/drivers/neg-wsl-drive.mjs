@@ -22,7 +22,7 @@
 //      regression.
 //   N9 §6.18 Delete truth — logical deletion prevents use; shared revision
 //      retained; purge pending visible.
-import { readFileSync, existsSync, readdirSync, statSync, unlinkSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { api, appendStep, artifactDir, call, stepsHeader, waitFor, writeJson, WORKSPACE, API_VERSION, nowIso } from "../lib/api.mjs";
 
@@ -188,7 +188,7 @@ const manifestEntriesOf = (checkpointId) => {
         const rb = await execute(s.envId, `int001-n1-readback-${Date.now()}`, `set -e\necho "N1_A=$(cat /workspace/n1/a.txt)"`);
         survived = rb.ok && rb.stdout.includes("N1_A=N1-unsaved-work");
       }
-      note("N1", "resume-unsaved-work-survived", gen2 && survived ? "PASS" : freshRootRefusal ? "FAIL-ROUTED" : "FAIL",
+      note("N1", "resume-unsaved-work-survived", "api", gen2 && survived ? "PASS" : freshRootRefusal ? "FAIL-ROUTED" : "FAIL",
         gen2 && survived
           ? `Resume on worker B (incarnation ${viewP?.owner?.agent_incarnation_id}) -> outcome=${res.final?.outcome?.state} state=${viewP?.environment?.state} generation=${viewP?.environment?.generation}; the un-saved work survived via the release-internal save (readback N1_A=N1-unsaved-work: ${survived})`
           : `Resume -> ${res.stranded ? "NO TERMINAL within the window" : `outcome=${res.final?.outcome?.state} error=${resError.slice(0, 240)}`}; env state=${viewP?.environment?.state} generation=${viewP?.environment?.generation} (truthful non-READY; no fabricated survivor claim) ${freshRootRefusal ? `— ${DEFECT6}` : ""} artifact=${writeJson(runDir, "neg-n1-resume", { outcome: res.final?.outcome ?? null, view: { state: viewP?.environment?.state, generation: viewP?.environment?.generation }, survived })}`);
@@ -214,10 +214,11 @@ const manifestEntriesOf = (checkpointId) => {
     const relError = JSON.stringify(rel.final?.outcome?.error ?? rel.final?.operation?.error ?? "");
     const fifoTyped = relError.includes("UNSUPPORTED_ENTRY") || relError.includes("FIFO") || relError.includes("unsupported");
     const busyRefusal = relError.includes("NOT_QUIESCENT") || relError.includes("quiesc");
+    const claimRefused = rel.final == null && rel.samples.length === 0;
     const failed = rel.final?.outcome?.state === "failed";
     const retained = viewR?.environment?.state !== "RELEASED" && viewR?.allocation?.allocated === true;
     note("N2", "release-save-failure", "api", failed && retained && fifoTyped ? "PASS" : "FAIL-ROUTED",
-      `frozen §6.11: the FIFO in the Workspace Root must make the release-internal save fail typed (CHK002 UNSUPPORTED_ENTRY) -> ${rel.stranded ? "NO TERMINAL within the window" : `release outcome=${rel.final?.outcome?.state} error=${relError.slice(0, 300)}`}; environment NOT RELEASED (state=${viewR?.environment?.state}); allocation RETAINED=${retained}${busyRefusal && !fifoTyped ? ` — the typed failure was the ${DEFECT5} (the FIFO's UNSUPPORTED_ENTRY surface was not the refusing check this attempt)` : ""} artifact=${writeJson(runDir, "neg-n2-release-failure", { outcome: rel.final?.outcome ?? null, view: { state: viewR?.environment?.state, allocated: viewR?.allocation?.allocated, owner: viewR?.owner?.owner_id }, samples: rel.samples })}`);
+      `frozen §6.11: the FIFO in the Workspace Root must make the release-internal save fail typed (CHK002 UNSUPPORTED_ENTRY) -> ${claimRefused ? `the claim response carried no pollable op (claim ${rel.claim.status} ${JSON.stringify(rel.claim.body?.error ?? null).slice(0, 200)}; the durable RELEASE op row is captured by the postmortem sqlite)` : rel.stranded ? "NO TERMINAL within the window" : `release outcome=${rel.final?.outcome?.state} error=${relError.slice(0, 300)}`}; environment NOT RELEASED (state=${viewR?.environment?.state}); allocation RETAINED=${retained}${busyRefusal && !fifoTyped ? ` — the typed failure was the ${DEFECT5} (the FIFO's UNSUPPORTED_ENTRY surface was not the refusing check this attempt)` : ""} artifact=${writeJson(runDir, "neg-n2-release-failure", { claim: { status: rel.claim.status, body: rel.claim.body }, outcome: rel.final?.outcome ?? null, view: { state: viewR?.environment?.state, allocated: viewR?.allocation?.allocated, owner: viewR?.owner?.owner_id }, samples: rel.samples })}`);
     note("N2", "allocation-retained", "fact", failed && retained ? "PASS" : "FAIL-ROUTED",
       `the live allocation row is unchanged (view allocated=${viewR?.allocation?.allocated} allocation=${JSON.stringify(viewR?.allocation?.allocation ?? null)}; the owner ${viewR?.owner?.owner_id} stays live) — the failed release saved nothing and released nothing (checkpoint summary status=${summary?.status}: no C2 committed for the failed op)`);
   } else {
@@ -238,7 +239,7 @@ const manifestEntriesOf = (checkpointId) => {
       idempotency_key: `int001-n3-long-${Date.now()}`,
       expected_generation: fence.generation,
       expected_state_version: fence.state_version,
-      spec: { command: ["sh", "-c", "sleep 25 && echo N3-LONG-DONE"], timeout_seconds: 60, env: {}, side_effects: "none", workdir: "/workspace" },
+      spec: { command: ["sh", "-c", "sleep 25 && echo N3-LONG-DONE"], timeout_seconds: 60, env: {}, side_effects: "none" },
     });
     const longOpId = longClaim.body?.operation?.op_id ?? null;
     await new Promise((r) => setTimeout(r, 3000)); // let the execution start running
