@@ -1,0 +1,13 @@
+== 07 — DELETE finalization oracle (AC-L7; extracted from the run-20261007-b1 oracle, driver exit 0) ==
+source: raw/wsl-out/06-drive-life.log + raw/wsl-out/06-postmortem-sqlite.log (same assembled-stack run)
+
+PASS env-2 READY (second environment, same node/runner) — env2=env-bc22fa4537fefb08a65bd55e480512a502eb0434
+PASS ORACLE #7: DELETE terminalizes inline (COMPLETED, DELETED) — phase=COMPLETED env=DELETED
+PASS ORACLE #7: the deleted environment is absent from the tenant list (logical deletion prevents use; purge truth in the durable row) — list=["env-3e16d691262357f0c2fa3afd67505ae6a117e6c5"]
+
+-- durable postmortem rows (env-2) --
+env env-bc22fa4537fefb08a65bd55e480512a502eb0434 state=DELETED gen=1 v=5 owner=env-owner-75bcde78e68e882d75fb03b071c44c7229558ab6 chk=null deleted_at=2026-10-07T04:35:29Z purge=PENDING
+alloc alloc_76ff93f2602aa1ef7452636e05b9b2c1 env=env-bc22fa4537fefb08a65bd55e480512a502eb0434 gen=1 state=released rel_key=del-52e0f832bc74dab6805c7e53f34643ba4d0f1c3f
+
+-- all DELETE ops --
+op env-op-b24821a14a4d02f0e78 env=env-bc22fa4537fefb08a65bd55e480512a502eb0434 kind=DELETE phase=COMPLETED error=null

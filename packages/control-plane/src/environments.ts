@@ -361,6 +361,37 @@ export class EnvironmentService {
         // retry the effect here; surface the fencing failure for reconciliation.
         mapStoreError(error);
       }
+      if (allocation.status === "pending") {
+        // Lifecycle-Convergence #8 (#230): a pending placement outcome carries
+        // its typed reason durably too (the bare-intent pending — "durable
+        // allocation intent has no committed resource identity" — is exactly
+        // the R3 stranding residue; the record makes it observable per env).
+        this.store.recordEnvironmentPlacementRejection({
+          envId: claim.environment.env_id,
+          opId: claim.operation.op_id,
+          allocationId: allocation.allocation.allocation_id,
+          status: "pending",
+          reason: allocation.reason,
+          rejections: allocation.placement?.rejections ?? [],
+          createdAt: this.clock(),
+        });
+      }
+    } else if (allocation.status === "rejected") {
+      // Lifecycle-Convergence #8 (#230): a rejected placement is durably
+      // recorded per environment (append-only diagnostics — the INT001 R3
+      // CREATE stranding was undiagnosable because the rejection evidence
+      // lived only in this response). No state rows are touched: the
+      // environment stays CREATING under its ADMITTED CREATE op exactly as
+      // before.
+      this.store.recordEnvironmentPlacementRejection({
+        envId: claim.environment.env_id,
+        opId: claim.operation.op_id,
+        allocationId: null,
+        status: "rejected",
+        reason: allocation.reason,
+        rejections: allocation.placement?.rejections ?? [],
+        createdAt: this.clock(),
+      });
     }
 
     return {

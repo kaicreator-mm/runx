@@ -1,0 +1,88 @@
+== Lifecycle-Convergence (#230) evidence run-20261007-b1 — host identity ==
+run-id: run-20261007-b1 (dispatch v0.4-LIFE-B1, issue #230, contract #230 + dispatch comment 6029199153)
+candidate C: a47f199114b6d962e679b2f97b4b034704f21f3c (commit 'fix(v0.4): lifecycle convergence — save/delete dispatch, per-env quiescence, resume materialization (#230, v0.4-LIFE-B1)')
+C tree: d7df10e0d434a231d1521bd39dc7fc648e8db6ab
+base: 3b4f329ce7786e156b6a645c516823044f2d46f9 (version/v0.4.0 integration head at dispatch = branch start)
+branch: task/v0.4-lifecycle-convergence (worktree C:\xDev\kAiCreator\runx\lifecycle)
+tuple identity: branch starts at the dispatch base; one amended commit (the main.ts staging-parent
+wiring fix joined C after the first oracle iteration exposed it — see below); no other commits.
+
+Gates host: Windows 10.0.26200 x64, MINGW64/Git Bash (MSYS 3.6.10), node v24.21.0, pnpm 10.15.1
+Oracle host: WSL2 Ubuntu (kernel 6.18.40.1-microsoft-standard-WSL2) as root, docker 29.1.3, buildx 0.30.1,
+  node v24.21.0; WSL clone at /root/life-run/runx (git bundle transfer from the worktree, checked out at C);
+  harness committed alongside this evidence (harness/run-06.sh + harness/life-tuple/*).
+
+Five Windows gates on the exact candidate C — ALL PASS (exit 0):
+  01 pnpm install --frozen-lockfile .................. exit 0
+  02 pnpm --filter @ecf/control-plane typecheck ...... exit 0
+  03 pnpm exec vitest run --project @ecf/control-plane exit 0 (489 passed | 32 skipped, 35 files passed 1 skipped)
+  04 pnpm typecheck .................................. exit 0
+  05 pnpm test ...................................... exit 0 (1790 passed | 86 skipped, 126 files passed 6 skipped)
+Network snapshot file (packages/network/test/__snapshots__/gateway-config.test.ts.snap) rewritten by gate 05
+was restored post-run; never committed.
+
+06-cj-s7-s13.txt — the decisive oracle AC-L9: PASS (20 PASS checks, driver exit 0, run script exit 0;
+  "ORACLE LIFE CJ-CHAIN PASS"). The REAL assembled stack (registry:2 + digest-pinned busybox base pushed
+  as life/base + docker-container buildx builder with http-registry config — the compg2 build topology,
+  because the CJ chain needs a DOCKERFILE-backed revision for the #6 seam — + DNS fixture 10.220.53.1 + CP
+  real buildSystem (gate + principal channel; the #230 dispatch callers composed inside createControlPlane)
+  + the REAL node main() polling agent; ONE deployment-designated shared object-storage root (CP storage +
+  ECF_STORAGE_DIR) + the CHK002 checkpoint root (ECF_CHECKPOINT_STORAGE_DIR)). Through the PRODUCTION
+  invoke route (signed assertions): s1 context upload -> s2 REAL dockerfile build PUBLISHED -> s3 READY
+  revision (source_kind=dockerfile) -> s4 create -> s5 READY gen 1 (dockerfile prepare through the real
+  agent; owned view projects) -> s6 work A -> s7 ORACLE #4 manual SAVE terminalizes INLINE (COMPLETED; the
+  minted capture command reached the real agent through the bridge; C1 current; archive.pax+manifest.json
+  under the op-scoped CHK002 prefix on the designated checkpoint root) -> s8 work B (same-env sequential
+  convergence) -> s9 RELEASE COMPLETED (release-internal capture C2) -> s10 RELEASED view (no owner, C2
+  rev 2) -> s11 ORACLE #6 RESUME COMPLETED -> READY generation 2 with a NEW owner (the dockerfile prepare's
+  materialized gen-2 seed root REPLACED by the pinned checkpoint tree through the CHK003 atomic install)
+  -> s12 fidelity readback A=WORK-A-CONTENT B=WORK-B-CONTENT N=NESTED L=WORK-A-CONTENT M=-rwxr----x
+  (file+nested+symlink+mode through the restored tree) -> s13 further work COMPLETED -> cross-env #5:
+  env-1's manual save CONVERGED (COMPLETED) while env-2's execute command was IN FLIGHT on the same
+  runner (the R3 collision class) -> ORACLE #7: env-2's DELETE terminalizes inline (COMPLETED/DELETED),
+  absent from the tenant list; postmortem rows: env-2 DELETED + deleted_at + purge=PENDING + allocation
+  released under the deterministic del- effect key; env-1 READY gen 2 v 18 with gen-1 alloc released
+  (rel-) and gen-2 alloc live.
+07-delete-finalize.txt — the #7 extract (driver checks + durable rows).
+08-quiescence-scope.txt — the #5 extract (same-env sequential s6->s7->s8 + cross-env convergence + the
+  node-side §3c unit pairs).
+
+Harness iterations (diagnostic, pre-PASS): the committed oracle is the final pass only. Two earlier
+iterations on the same candidate C fixed harness-side wiring (per-boot CP storage root broke the agent's
+context read -> "RT003 workspace source object is unavailable"; view parse nesting) and exposed ONE
+PRODUCT defect that joined C before the final pass: main.ts wired the CHK003 restorer's stagingParent to
+work_dir/checkpoint-restore-staging while the restore target root lives under work_dir/environments —
+the RES002 IMPLEMENTATION_MAP restore-handler contract (:893-895 targetRoot must be a direct child of
+stagingParent) was violated, so every RESUME install failed "targetRoot must be a direct child of the
+configured stagingParent". The fix (stagingParent = the runner's workspaceBase) is in C; the final oracle
+ran at the amended C (a47f199) and the five gates were re-run at exactly that C.
+
+§3c both-direction negatives (gates 03/05; packages/control-plane/test/lifecycle-convergence.test.ts,
+packages/node-agent/test/checkpoint-capture.test.ts, packages/node-agent/test/checkpoint-restore-command.test.ts):
+  - #4: a refused capture terminalizes the SAVE op FAILED typed (environment READY, nothing published,
+    typed conflict surfaced); absent composition keeps the exact pre-#230 claim-only surface (op ADMITTED).
+  - #5: the SAME environment's owner command in flight keeps the exact NOT_QUIESCENT / refusal surfaces
+    (capture + restore install); a DIFFERENT environment's command in flight leaves the target owner's
+    quiescence provable; the same-env execute-teardown -> capture sequence converges.
+  - #6: a foreign non-empty root is still refused verbatim (RESTORE_INSTALL_REFUSED, never overwritten —
+    the frozen fresh-root rule test passes unchanged); the proven own-seed root is replaced (node-side
+    posix test: seed content gone, checkpoint tree installed — replacement, never a merge).
+  - #7: DELETE on a tombstoned environment refuses through the frozen admission (typed, zero effect);
+    absent composition keeps the exact pre-#230 stranding surface (claim ADMITTED, never finalized).
+  - #8: the durable record lands for rejected AND pending placements (op-linked); the deterministic
+    reproduce test proves the ALLOC001 bare-intent strand (never re-places despite capacity returning)
+    and documents the disposition: re-placement from a bare intent is reconciliation-owned ALLOC001
+    authority, deliberately NOT changed by this dispatch (the record closes the R3 undiagnosable gap).
+
+Non-claims:
+  - No cloud/provider/OSS/production-registry/cold-pull claim (VAL001 scope).
+  - The placement-rejection durable record is exercised at the unit level (gate 03/05); the WSL stack had
+    capacity throughout, so no rejection row appears in the oracle postmortem (no rejection occurred).
+  - #8's reproduce-or-refute disposition: REPRODUCED deterministically at the ALLOC001 seam (unit oracle);
+    the R3 single observation is consistent with the capacity-race/bare-intent shape but the R3 run left
+    no durable record to confirm which (that is exactly the gap the record closes).
+  - purge_pending rendering for tombstoned rows: the frozen UX001-F4 truth (deleted envs are absent from
+    the tenant list/detail; the banner branch is proven by direct construction in the admin tests) is
+    unchanged; this dispatch's #7 oracle surfaces the purge truth through the terminal response + the
+    durable row (deleted_at + purge_status=PENDING) + list-absence.
+  - No merge, no self-review; branch push + PR + IMPLEMENTATION_READY only.

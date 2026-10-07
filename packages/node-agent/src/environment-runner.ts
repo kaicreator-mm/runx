@@ -69,6 +69,9 @@ import type { CheckpointRestoreOutcome, CheckpointRestorer } from "./checkpoint-
 
 const MAX_CAPTURE_BYTES = 1024 * 1024;
 const MAX_DUPLICATE_DELIVERY_OBSERVATIONS = 32;
+// Lifecycle-Convergence #6 (#230): bounded memory of the owner roots this
+// incarnation successfully prepared, keyed by the prepare command's op id.
+const MAX_PREPARED_OWNER_ROOTS = 64;
 const TAR_BLOCK = 512;
 
 export interface EnvironmentOciRuntime extends OciGatedLaneRuntime {
@@ -561,6 +564,24 @@ export class EnvironmentRunner {
   } | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private busy = false;
+  // Lifecycle-Convergence #5 (#230): per-owner quiescence fence. ENV003 K3/K4
+  // scope the single bounded execution lane to the runner ("permits at most
+  // one bounded Environment execution at a time"), while the checkpoint/
+  // prepare quiescence proof is per-OWNER authority — CHK002 §1.3: the node
+  // owner "closes command admission for that owner ... and proves ENV003 true
+  // quiescence before any capture read". This map therefore counts the
+  // in-flight commands per workspace identity (env_id\0generation\0owner_id)
+  // — a command in flight for a different environment never breaks the
+  // target environment's quiescence, and the same environment's execute
+  // teardown (whose owned execution already reached true idle) no longer
+  // false-flags a sequential capture/restore.
+  private readonly inFlightOwners = new Map<string, number>();
+  // Lifecycle-Convergence #6 (#230): op_id -> workspace identity of the owner
+  // root this incarnation successfully prepared (ENV003 K6 materialization
+  // ran under that op). The RES002 restore-install reconciliation uses it to
+  // prove a non-empty generation-(N+1) target root is this very op's prepared
+  // seed (never a foreign tree) before the CHK003 restorer's atomic install.
+  private readonly preparedOwnerRoots = new Map<string, string>();
 
   constructor(deps: EnvironmentRunnerDeps) {
     if (!Number.isInteger(deps.agentEpoch) || deps.agentEpoch < 1) {
@@ -621,8 +642,19 @@ export class EnvironmentRunner {
       if (!environmentCapabilitySatisfies(this.capability, parsed.required_capability)) {
         throw new EcfError("validation", "Environment command requires an unadvertised capability tuple");
       }
-      const result = parsed.command_kind === "prepare" ? await this.prepare(parsed) : await this.execute(parsed);
-      const validated = EnvironmentAgentResultSchema.parse(result);
+      // Lifecycle-Convergence #5 (#230): publish which OWNER is executing so
+      // the checkpoint/prepare quiescence gates scope to the target
+      // environment. The mark clears the moment the owned command reaches its
+      // terminal local state (execute returns only after the true-idle proof;
+      // the subsequent result POST is pure transport and holds no environment
+      // resource), so a same-environment execute-teardown -> capture sequence
+      // converges deterministically instead of racing the poll-loop unwind.
+      const validated = await this.withOwnerInFlight(
+        { env_id: parsed.env_id, generation: parsed.generation, owner_id: parsed.owner_id },
+        async () => EnvironmentAgentResultSchema.parse(
+          parsed.command_kind === "prepare" ? await this.prepare(parsed) : await this.execute(parsed),
+        ),
+      );
       this.completed.set(parsed.command_id, validated);
       return await this.transport.result(validated);
     } finally {
@@ -650,6 +682,49 @@ export class EnvironmentRunner {
       this.duplicateDeliveries.shift();
     }
     this.warn(`duplicate-delivery ignored without resubmission: ${commandIdValue}`);
+  }
+
+  // Lifecycle-Convergence #5 (#230): the per-owner quiescence gate. CHK002
+  // §1.3 closes command admission "for that owner" only — a command in flight
+  // for a DIFFERENT environment leaves the target owner's quiescence provable
+  // (the gate/workspace/allocation fences are per-environment identities:
+  // gateIdentity `environment:<env>:<execution>`, owner-local Workspace Root,
+  // exact AllocationRef). True when the TARGET owner itself still has an owner
+  // command executing on this runner.
+  private ownerCommandInFlight(target: { env_id: string; generation: number; owner_id: string }): boolean {
+    return this.inFlightOwners.has(workspaceIdentity(target));
+  }
+
+  /**
+   * Mark the target owner as executing for the duration of a command body, so
+   * genuinely concurrent same-environment commands still observe the exact
+   * NOT_QUIESCENT / refusal surfaces. Counted per owner: the bridge loop and
+   * the owner poll loop are separate single-flight lanes that can overlap for
+   * DIFFERENT owners without clobbering each other's in-flight identity; only
+   * the same-owner overlap is a quiescence violation.
+   */
+  private async withOwnerInFlight<T>(
+    target: { env_id: string; generation: number; owner_id: string },
+    body: () => Promise<T>,
+  ): Promise<T> {
+    const key = workspaceIdentity(target);
+    this.inFlightOwners.set(key, (this.inFlightOwners.get(key) ?? 0) + 1);
+    try {
+      return await body();
+    } finally {
+      const remaining = (this.inFlightOwners.get(key) ?? 1) - 1;
+      if (remaining <= 0) this.inFlightOwners.delete(key);
+      else this.inFlightOwners.set(key, remaining);
+    }
+  }
+
+  private recordPreparedOwnerRoot(opId: string, identity: string): void {
+    this.preparedOwnerRoots.set(opId, identity);
+    while (this.preparedOwnerRoots.size > MAX_PREPARED_OWNER_ROOTS) {
+      const oldest = this.preparedOwnerRoots.keys().next().value;
+      if (oldest == null) break;
+      this.preparedOwnerRoots.delete(oldest);
+    }
   }
 
   private async prepare(command: EnvironmentPrepareCommand): Promise<EnvironmentAgentResult> {
@@ -687,6 +762,12 @@ export class EnvironmentRunner {
       idle = idleObservation(teardown);
       const proof = trueIdle(teardown);
       if (proof == null) throw new EcfError("internal", "prepare enforcer verification did not reach verified true idle");
+      // Lifecycle-Convergence #6 (#230): remember that THIS incarnation
+      // successfully prepared this op's owner root (ENV003 K6 materialization
+      // completed under `command.op_id`). The RES002 restore-install seam uses
+      // this record to distinguish the op's own prepared seed root from any
+      // foreign tree before the CHK003 restorer's atomic install replaces it.
+      this.recordPreparedOwnerRoot(command.op_id, workspaceIdentity(command));
 
       return {
         command_kind: "prepare",
@@ -772,14 +853,29 @@ export class EnvironmentRunner {
     if (command.agent_incarnation_id !== this.incarnationId) {
       return { disposition: "STALE_FENCE", detail: "capture command is bound to a different agent incarnation" };
     }
-    if (this.busy) {
-      return { disposition: "NOT_QUIESCENT", detail: "an owner command is in flight; true quiescence is unproven" };
+    // Lifecycle-Convergence #5 (#230): per-OWNER quiescence (CHK002 §1.3 —
+    // command admission closes "for that owner"). A different environment's
+    // command in flight leaves this owner's quiescence provable; the target
+    // owner's own command in flight keeps the exact NOT_QUIESCENT refusal.
+    if (this.ownerCommandInFlight(command)) {
+      return { disposition: "NOT_QUIESCENT", detail: "an owner command is in flight for this environment; true quiescence is unproven" };
     }
     const workspace = ownerWorkspacePath(this.workspaceBase, {
       env_id: command.env_id,
       generation: command.generation,
       owner_id: command.owner_id,
     });
+    return await this.withOwnerInFlight(command, () => this.captureCheckpointWorkspace(workspace, command));
+  }
+
+  private async captureCheckpointWorkspace(
+    workspace: string,
+    command: CheckpointSaveCaptureCommand,
+  ): Promise<CheckpointSaveCaptureOutcome> {
+    const handler = this.checkpointSaveCapture;
+    if (handler == null) {
+      throw new EcfError("conflict", "no checkpoint save capture handler is registered");
+    }
     try {
       await this.assertWorkspaceRootCurrent(workspace);
     } catch (error) {
@@ -788,9 +884,9 @@ export class EnvironmentRunner {
         detail: `owner Workspace Root is not current: ${error instanceof Error ? error.message : String(error)}`.slice(0, 300),
       };
     }
-    const result = await this.checkpointSaveCapture.capture(workspace, command.limits);
+    const result = await handler.capture(workspace, command.limits);
     if (result.kind !== "CAPTURED") return sanitizeOutcome(result);
-    const put = await this.checkpointSaveCapture.put.putCheckpointObjects({
+    const put = await handler.put.putCheckpointObjects({
       tenant: command.tenant,
       op_id: command.op_id,
       checkpoint_id: command.checkpoint_id,
@@ -857,8 +953,11 @@ export class EnvironmentRunner {
     if (command.agent_incarnation_id !== this.incarnationId) {
       return { status: "RESTORE_INSTALL_REFUSED", reason: "restore command is bound to a different agent incarnation" };
     }
-    if (this.busy) {
-      return { status: "RESTORE_INSTALL_REFUSED", reason: "an owner command is in flight; true quiescence is unproven" };
+    // Lifecycle-Convergence #5 (#230): per-OWNER quiescence (RES002 Q3-A
+    // mirrors the CHK002 §1.3 owner-scoped admission closure; ENV003 §6 —
+    // cleanup and fences release only what "that Environment command" owns).
+    if (this.ownerCommandInFlight(command)) {
+      return { status: "RESTORE_INSTALL_REFUSED", reason: "an owner command is in flight for this environment; true quiescence is unproven" };
     }
     // RES002 never restores through a null reference: absence is detected
     // pre-claim by the control plane (Q1-A) and a null-ref command is refused
@@ -871,32 +970,104 @@ export class EnvironmentRunner {
       generation: command.generation,
       owner_id: command.owner_id,
     });
+    return await this.withOwnerInFlight(command, () => this.installCheckpointIntoFreshOwnerRoot(targetRoot, command));
+  }
+
+  /**
+   * Lifecycle-Convergence #6 (#230): the RES002/ENV003 fresh-root
+   * reconciliation. RES002 EXECUTION_CONTRACT §2.4 sequences the resume
+   * prepare ("exact revision materialization ... fresh empty/new owner
+   * Workspace Root" — ENV003 K6 materializes the dockerfile seed into the
+   * generation-(N+1) root, per the RES002 IMPLEMENTATION_MAP's unchanged
+   * prepare anchors :573-581) BEFORE §2.5's restore into "the fresh owner
+   * root", and CHK003's SEC1 restorer installs by atomic same-filesystem
+   * rename into a target that must NOT already exist. The two compose by
+   * REPLACING this op's own prepared seed root with the pinned checkpoint
+   * tree: the prepared root is deterministic revision content this
+   * incarnation materialized under the same RESUME op (recorded at prepare
+   * success), and the generation-(N+1) owner identity is unique to this op
+   * (RES002-K4: new generation > every previous generation; fresh owner), so
+   * no earlier command can have written there. A non-empty root that is NOT
+   * this incarnation's recorded prepare output for this exact op keeps the
+   * frozen typed refusal — never overwritten, never guessed.
+   */
+  private async installCheckpointIntoFreshOwnerRoot(
+    targetRoot: string,
+    command: CheckpointRestoreInstallCommand,
+  ): Promise<CheckpointRestoreInstallOutcome> {
+    const restorer = this.checkpointRestoreInstall;
+    if (restorer == null) {
+      throw new EcfError("conflict", "no checkpoint restore install handler is registered");
+    }
+    let targetState: "absent" | "empty" | "nonempty";
     try {
-      const absent = await this.assertRestoreTargetFresh(targetRoot);
-      if (!absent) {
-        // The SEC1 restorer requires a non-existing install target; the
-        // prepared EMPTY owner root (prepare's fresh-empty workspace) is
-        // removed so the checkpoint tree installs atomically into the exact
-        // owner path. A non-empty root is refused, never overwritten.
-        await rm(targetRoot, { recursive: true, force: true });
-      }
+      targetState = await this.probeRestoreTarget(targetRoot);
     } catch (error) {
       return {
         status: "RESTORE_INSTALL_REFUSED",
         reason: `restore target is not a fresh owner root: ${error instanceof Error ? error.message : String(error)}`.slice(0, 300),
       };
     }
+    if (targetState === "nonempty") {
+      // #6 reconciliation: a NON-empty root is acceptable only when it is
+      // provably this op's own prepared seed (this incarnation completed a
+      // successful prepare for the same op id AND the same owner identity).
+      // Any foreign tree keeps the frozen typed refusal — never overwritten.
+      const preparedIdentity = this.preparedOwnerRoots.get(command.op_id);
+      const ownPreparedSeed = preparedIdentity != null && preparedIdentity === workspaceIdentity({
+        env_id: command.env_id,
+        generation: command.generation,
+        owner_id: command.owner_id,
+      });
+      if (!ownPreparedSeed) {
+        return {
+          status: "RESTORE_INSTALL_REFUSED",
+          reason: "restore target is not a fresh (empty) owner root",
+        };
+      }
+    }
+    if (targetState !== "absent") {
+      // The SEC1 restorer requires a non-existing install target: the prepared
+      // owner root (prebuilt prepare's fresh-empty workspace, or the #6
+      // reconciliation's proven own seed root) is removed so the checkpoint
+      // tree installs atomically into the exact owner path.
+      try {
+        await rm(targetRoot, { recursive: true, force: true });
+      } catch (error) {
+        return {
+          status: "RESTORE_INSTALL_REFUSED",
+          reason: `prepared restore target could not be cleared for the atomic install: ${
+            error instanceof Error ? error.message : String(error)
+          }`.slice(0, 300),
+        };
+      }
+    }
     // The restorer's stagingParent must be this workspace base (targetRoot is
     // its direct child); composition (WIR001/tests) constructs
     // createCheckpointRestorer with stagingParent = workspaceBase. A
     // misconfigured staging parent surfaces as the restorer's TypeError.
-    const outcome: CheckpointRestoreOutcome = await this.checkpointRestoreInstall.restorer.restore({
+    const outcome: CheckpointRestoreOutcome = await restorer.restorer.restore({
       ...command.request,
       descriptor: command.descriptor,
       targetRoot,
       runtimeLimits: command.runtime_limits,
     });
     return outcome;
+  }
+
+  /** "absent" | "empty" | "nonempty"; throws for a non-real-directory target. */
+  private async probeRestoreTarget(targetRoot: string): Promise<"absent" | "empty" | "nonempty"> {
+    try {
+      const rootStat = await lstat(targetRoot);
+      if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) {
+        throw new EcfError("validation", "restore target exists and is not a real directory");
+      }
+      const entries = await readdir(targetRoot);
+      return entries.length === 0 ? "empty" : "nonempty";
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return "absent";
+      throw error;
+    }
   }
 
   // -- Composition-Completion R2 (#220): additive environment prepare handler ----
@@ -919,31 +1090,16 @@ export class EnvironmentRunner {
     if (command.agent_incarnation_id !== this.incarnationId) {
       return environmentPrepareRefusal(command, "prepare command is bound to a different agent incarnation");
     }
-    if (this.busy) {
-      return environmentPrepareRefusal(command, "an owner command is in flight; prepare quiescence is unproven");
+    // Lifecycle-Convergence #5 (#230): per-OWNER quiescence (the R2 mirror of
+    // the CHK002 §1.3 owner-scoped admission closure; ENV003 §6 fences own
+    // only what "that Environment command" owns).
+    if (this.ownerCommandInFlight(command)) {
+      return environmentPrepareRefusal(command, "an owner command is in flight for this environment; prepare quiescence is unproven");
     }
     if (!environmentCapabilitySatisfies(this.capability, command.required_capability)) {
       return environmentPrepareRefusal(command, "Environment command requires an unadvertised capability tuple");
     }
-    return await this.prepare(command);
-  }
-
-  /** True when absent; false when present as a real EMPTY directory; throws otherwise. */
-  private async assertRestoreTargetFresh(targetRoot: string): Promise<boolean> {
-    try {
-      const rootStat = await lstat(targetRoot);
-      if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) {
-        throw new EcfError("validation", "restore target exists and is not a real directory");
-      }
-      const entries = await readdir(targetRoot);
-      if (entries.length !== 0) {
-        throw new EcfError("validation", "restore target is not a fresh (empty) owner root");
-      }
-      return false;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
-      throw error;
-    }
+    return await this.withOwnerInFlight(command, () => this.prepare(command));
   }
 
   private async assertWorkspaceRootCurrent(workspace: string): Promise<void> {

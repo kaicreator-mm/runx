@@ -404,6 +404,26 @@ CREATE TABLE IF NOT EXISTS enforcement_bindings (
   PRIMARY KEY (job_id, lease_id, epoch)
 );
 
+-- Lifecycle-Convergence #8 (#230): durable placement-rejection records for
+-- Environment acquisitions. The INT001 R3 CREATE stranding was undiagnosable
+-- because ALLOC001's rejection evidence (SharedPlacementEvidence.rejections)
+-- lived only in the acquire response; these rows make every rejected/pending
+-- placement durably observable per environment (append-only diagnostics; the
+-- allocation row's last_error carries the same outcome where a row exists).
+CREATE TABLE IF NOT EXISTS environment_placement_rejections (
+  record_id       TEXT PRIMARY KEY,
+  env_id          TEXT NOT NULL,
+  op_id           TEXT,
+  allocation_id   TEXT,
+  status          TEXT NOT NULL,
+  reason          TEXT NOT NULL,
+  rejections_json TEXT NOT NULL DEFAULT '[]',
+  created_at      TEXT NOT NULL,
+  CHECK (status IN ('rejected','pending'))
+);
+CREATE INDEX IF NOT EXISTS idx_placement_rejections_env
+  ON environment_placement_rejections(env_id, created_at);
+
 CREATE INDEX IF NOT EXISTS idx_jobs_state ON jobs(state);
 CREATE INDEX IF NOT EXISTS idx_jobs_lease ON jobs(lease_id);
 CREATE INDEX IF NOT EXISTS idx_leases_state ON leases(state);
@@ -485,4 +505,5 @@ export const TABLES = [
   "node_image_registry_state",
   "breakglass_ssh",
   "enforcement_bindings",
+  "environment_placement_rejections",
 ] as const;

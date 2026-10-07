@@ -464,6 +464,7 @@ export class AllocationManager {
     let elastic = preparedElastic ?? await this.firstEligibleElasticScan(requirement, placement);
     while (elastic) {
       if (!input.elastic) {
+        this.recordPlacementOutcome(record, "rejected", "elastic launch material is absent", placement);
         return { status: "rejected", outcome: "unsupported", reason: "elastic launch material is absent", placement };
       }
       const result = await this.tryEnvironmentElasticStage(record, normalizedInput, elastic, placement);
@@ -480,6 +481,7 @@ export class AllocationManager {
       elastic = onDemand.estimates.length > 0 ? { stage: "elastic_on_demand", scan: onDemand } : undefined;
     }
 
+    this.recordPlacementOutcome(record, "rejected", "all ranked placement candidates were unavailable", placement);
     return {
       status: "rejected",
       outcome: "unavailable",
@@ -549,6 +551,30 @@ export class AllocationManager {
     if (scan.catalogFetchedAt) placement.catalog_fetched_at = maxTs(placement.catalog_fetched_at, scan.catalogFetchedAt);
   }
 
+  /**
+   * Lifecycle-Convergence #8 (#230): durably record a rejected/pending
+   * placement outcome on the allocation row itself (last_error), so a
+   * stranded intent is diagnosable from the durable ALLOC001 truth alone.
+   * Bounded, best-effort before the return — the typed result is unchanged.
+   */
+  private recordPlacementOutcome(
+    record: AllocationRecord,
+    status: EnvironmentAcquireResult["status"],
+    reason: string,
+    placement?: SharedPlacementEvidence,
+  ): void {
+    const rejections = (placement?.rejections ?? [])
+      .slice(0, 8)
+      .map((entry) => `${entry.candidate}[${entry.stage}]: ${entry.reason}`)
+      .join(" | ");
+    const text = `placement ${status}: ${reason}${rejections === "" ? "" : ` (${rejections})`}`.slice(0, 1000);
+    try {
+      this.store.updateAllocation(record.allocation_id, { last_error: text }, this.clock());
+    } catch {
+      // Diagnostics only; the typed acquire result is the authority.
+    }
+  }
+
   private async resumeEnvironmentAcquire(
     record: AllocationRecord,
     input: EnvironmentAcquireInput,
@@ -562,18 +588,26 @@ export class AllocationManager {
       };
     }
     if (record.state === "releasing" || record.state === "ambiguous") {
-      return { status: "pending", allocation: record, reason: `allocation is ${record.state}; reconciliation owns progress` };
+      const reason = `allocation is ${record.state}; reconciliation owns progress`;
+      this.recordPlacementOutcome(record, "pending", reason);
+      return { status: "pending", allocation: record, reason };
     }
     if (record.resource_kind === "fixed_pool") {
-      return { status: "pending", allocation: record, reason: "fixed-pool intent requires reconciliation; allocation is not replayed" };
+      const reason = "fixed-pool intent requires reconciliation; allocation is not replayed";
+      this.recordPlacementOutcome(record, "pending", reason);
+      return { status: "pending", allocation: record, reason };
     }
     if (record.lease_id) {
       const lease = this.store.getLease(record.lease_id);
       if (!lease) {
-        return { status: "pending", allocation: record, reason: "allocation references a missing lease; fail-closed reconciliation required" };
+        const reason = "allocation references a missing lease; fail-closed reconciliation required";
+        this.recordPlacementOutcome(record, "pending", reason);
+        return { status: "pending", allocation: record, reason };
       }
       if (lease.epoch !== record.lease_epoch) {
-        return { status: "pending", allocation: record, reason: "lease epoch drifted from durable allocation fence" };
+        const reason = "lease epoch drifted from durable allocation fence";
+        this.recordPlacementOutcome(record, "pending", reason);
+        return { status: "pending", allocation: record, reason };
       }
       if (lease.state === "Bound" || lease.state === "Active") {
         const live = this.store.updateAllocation(record.allocation_id, { state: "live", last_error: null }, this.clock()) ?? record;
@@ -582,7 +616,9 @@ export class AllocationManager {
       if (lease.state === "Requested" || lease.state === "Acquiring") {
         const offer = lease.offer;
         if (!offer || !input.elastic) {
-          return { status: "pending", allocation: record, reason: "elastic resume lacks the pinned offer/launch material" };
+          const reason = "elastic resume lacks the pinned offer/launch material";
+          this.recordPlacementOutcome(record, "pending", reason);
+          return { status: "pending", allocation: record, reason };
         }
         const launch = input.elastic.launchSpecFor(lease, offer);
         const result = lease.state === "Requested"
@@ -590,9 +626,13 @@ export class AllocationManager {
           : await this.leases.resumeAcquire(lease.lease_id, launch);
         return this.finishElasticAcquire(record.allocation_id, result);
       }
-      return { status: "pending", allocation: record, reason: `lease is ${lease.state}; allocation is not reminted` };
+      const reason = `lease is ${lease.state}; allocation is not reminted`;
+      this.recordPlacementOutcome(record, "pending", reason);
+      return { status: "pending", allocation: record, reason };
     }
-    return { status: "pending", allocation: record, reason: "durable allocation intent has no committed resource identity" };
+    const reason = "durable allocation intent has no committed resource identity";
+    this.recordPlacementOutcome(record, "pending", reason);
+    return { status: "pending", allocation: record, reason };
   }
 
   private async acquireEnvironmentElastic(

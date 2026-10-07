@@ -12,7 +12,7 @@
  * records RES002_REPLACEMENT_CROSS_MACHINE=NOT_CLAIMED explicitly).
  */
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -154,18 +154,6 @@ class QueueTransport implements EnvironmentAgentTransport {
   }
 }
 
-class GatedPollTransport implements EnvironmentAgentTransport {
-  release: (() => void) | null = null;
-  readonly results: EnvironmentAgentResult[] = [];
-  async poll(): Promise<EnvironmentAgentCommand | null> {
-    await new Promise<void>((resolve) => { this.release = resolve; });
-    return null;
-  }
-  async result(result: EnvironmentAgentResult): Promise<EnvironmentAgentResultAck> {
-    this.results.push(result);
-    return { ack: true, disposition: "accepted", reason: null };
-  }
-}
 
 function prepareCommand(incarnation: string, envId: string, generation: number, ownerId: string, source: { kind: "prebuilt" } | { kind: "dockerfile"; context_ref: string; context_hash: string }): EnvironmentAgentCommand {
   return {
@@ -249,6 +237,8 @@ function restoreCommand(input: {
   ownerId: string;
   descriptor: unknown;
   checkpointRevision: number;
+  /** Lifecycle-Convergence #6 (#230): override linking the restore to a specific op (the resume prepare op id). */
+  opId?: string;
 }): CheckpointRestoreInstallCommand {
   const descriptor = CheckpointRestoreInstallCommandSchema.shape.descriptor.parse(input.descriptor);
   return CheckpointRestoreInstallCommandSchema.parse({
@@ -259,7 +249,7 @@ function restoreCommand(input: {
     generation: input.generation,
     owner_id: input.ownerId,
     agent_incarnation_id: input.incarnation,
-    op_id: `op-resume-${input.ownerId}`,
+    op_id: input.opId ?? `op-resume-${input.ownerId}`,
     operation_token: "env-token-fixture",
     allocation: { kind: "fixed_pool", allocation_id: `alloc-${input.ownerId}` },
     checkpoint_id: descriptor.checkpoint_id,
@@ -407,13 +397,24 @@ describe("RES002 node restore-install handler (Q3-A S3)", () => {
     }
   });
 
-  it("RES002-S3 quiescence: an owner command in flight refuses the restore install (NOT_QUIESCENT class)", async () => {
+  it("RES002-S3 quiescence (LIFE #5 rescope): an owner command in flight for the SAME environment refuses the restore install", async () => {
     const base = await mkdtemp(path.join(os.tmpdir(), "res002-s3-busy-"));
     try {
-      const transport = new GatedPollTransport();
+      // Lifecycle-Convergence #5 (#230): the quiescence gate is scoped to the
+      // TARGET owner (CHK002 §1.3 owner-scoped admission closure). A genuine
+      // same-owner prepare command (env-res002 generation 2 owner-b) executes
+      // on the owner poll loop, blocked inside oci.prepare.
+      let release: (() => void) | undefined;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      const oci = new FakeOci();
+      const realPrepare = oci.prepare.bind(oci);
+      oci.prepare = async (req: OciGatedPrepareRequest) => { await gate; return realPrepare(req); };
+      const transport = new QueueTransport([
+        prepareCommand("inc-b", "env-res002", 2, "owner-b", { kind: "prebuilt" }),
+      ]);
       const runner = new EnvironmentRunner({
         agentId: "agent-b", agentEpoch: 1, incarnationId: "inc-b",
-        transport, oci: new FakeOci(), storage: new MemoryStorage(), workspaceBase: base,
+        transport, oci, storage: new MemoryStorage(), workspaceBase: base,
       });
       runner.registerCheckpointRestoreInstallHandler({ restorer: buildRestorer(new MemoryStorage(), base) });
       const inFlight = runner.runOnce();
@@ -437,7 +438,7 @@ describe("RES002 node restore-install handler (Q3-A S3)", () => {
       });
       const refused = await runner.handleCheckpointRestoreInstall(command);
       expect(refused).toMatchObject({ status: "RESTORE_INSTALL_REFUSED", reason: expect.stringContaining("quiescence") });
-      transport.release?.();
+      release?.();
       await inFlight;
     } finally {
       await rm(base, { recursive: true, force: true }).catch(() => undefined);
@@ -535,6 +536,80 @@ describe("RES002 node restore-install handler (Q3-A S3)", () => {
       const refused = await runner.handleCheckpointRestoreInstall(command);
       expect(refused).toMatchObject({ status: "RESTORE_INSTALL_REFUSED", reason: expect.stringContaining("fresh") });
       expect(await readFile(path.join(ownerRoot, "precious.txt"), "utf8")).toBe("keep");
+    } finally {
+      await rm(base, { recursive: true, force: true }).catch(() => undefined);
+    }
+  });
+
+  posixIt("LIFE #6: the dockerfile resume prepare's materialized seed root is REPLACED by the pinned checkpoint tree on the same RESUME op (RES002 2.4->2.5)", async () => {
+    const base = await mkdtemp(path.join(os.tmpdir(), "res002-s3-seed-"));
+    try {
+      const storage = new MemoryStorage();
+      // The RT003 dockerfile context seed the ENV003 K6 prepare materializes
+      // into the fresh generation-2 owner root (RES002 EXECUTION_CONTRACT
+      // 2.4 - exact-revision materialization first).
+      const seedTar = tar([
+        { kind: "file", path: "Dockerfile", mode: 0o644, bytes: Buffer.from("FROM busybox@sha256:fixed\n", "utf8") },
+        { kind: "file", path: "src/tool.sh", mode: 0o755, bytes: Buffer.from("#!/bin/sh\ntrue\n", "utf8") },
+      ]);
+      storage.objects.set("contexts/seed.tar", seedTar);
+      const seedDigest = `sha256:${hash(seedTar)}`;
+      // The pinned current checkpoint tree (2.5) that must REPLACE the seed.
+      const manifest = {
+        contract_version: "0.4.0-workspace-r1",
+        root: "/workspace",
+        entries: [
+          { kind: "directory", path: "bin", mode: 0o755 },
+          { kind: "file", path: "bin/tool", mode: 0o755, size_bytes: FILE_BYTES.byteLength, sha256: hash(FILE_BYTES) },
+        ],
+      };
+      const manifestBytes = Buffer.from(JSON.stringify(manifest));
+      const archive = tar([
+        { kind: "directory", path: "bin", mode: 0o755 },
+        { kind: "file", path: "bin/tool", mode: 0o755, bytes: FILE_BYTES },
+      ]);
+      storage.objects.set("checkpoints/s6/archive.pax", archive);
+      storage.objects.set("checkpoints/s6/manifest.json", manifestBytes);
+      const descriptor = {
+        contract_version: "0.4.0-chk001-r1",
+        checkpoint_id: "checkpoint-life6",
+        tenant: "tenant-res002",
+        env_id: "env-res002",
+        checkpoint_revision: 1,
+        workspace_contract_version: "0.4.0-workspace-r1",
+        runtime: { revision_id: "runtime-res002", platform: "linux/amd64", manifest_digest: DIGEST },
+        archive: { sha256: hash(archive), size_bytes: archive.byteLength, object_ref: { storage_key: "checkpoints/s6/archive.pax", version_id: null } },
+        manifest: { sha256: hash(manifestBytes), size_bytes: manifestBytes.byteLength, entry_count: 2, object_ref: { storage_key: "checkpoints/s6/manifest.json", version_id: null } },
+        produced_by: { op_id: "op-save-1", owner_id: "owner-a", generation: 1, state_version: 0 },
+        committed_at: "2026-10-05T00:00:00Z",
+      };
+      // Step 1 - the resume prepare (dockerfile revision) for the SAME op as
+      // the restore: materializes the seed into the gen-2 owner root.
+      const transport = new QueueTransport([
+        prepareCommand("inc-b", "env-res002", 2, "owner-b", { kind: "dockerfile", context_ref: "contexts/seed.tar", context_hash: seedDigest }),
+      ]);
+      const runner = new EnvironmentRunner({
+        agentId: "agent-b", agentEpoch: 1, incarnationId: "inc-b",
+        transport, oci: new FakeOci(), storage, workspaceBase: base,
+      });
+      await runner.runOnce();
+      expect(transport.results[0]?.status).toBe("TERMINAL");
+      const ownerRoot = rootOfWorkspace(base, "env-res002", 2, "owner-b");
+      expect(await readFile(path.join(ownerRoot, "Dockerfile"), "utf8")).toContain("FROM busybox");
+      expect(await readFile(path.join(ownerRoot, "src", "tool.sh"), "utf8")).toContain("true");
+      // Step 2 - the restore-install for the SAME op: the proven own seed root
+      // is cleared and the pinned checkpoint tree installs atomically.
+      runner.registerCheckpointRestoreInstallHandler({ restorer: buildRestorer(storage, base) });
+      const command = restoreCommand({
+        incarnation: "inc-b", envId: "env-res002", generation: 2, ownerId: "owner-b",
+        descriptor, checkpointRevision: 1, opId: "op-res002-owner-b",
+      });
+      const outcome = await runner.handleCheckpointRestoreInstall(command);
+      expect(outcome).toMatchObject({ status: "INSTALLED", checkpoint_id: "checkpoint-life6" });
+      expect(await readFile(path.join(ownerRoot, "bin", "tool"))).toEqual(FILE_BYTES);
+      // Replacement, never a merge: the seed content is gone.
+      await expect(access(path.join(ownerRoot, "Dockerfile"))).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(access(path.join(ownerRoot, "src"))).rejects.toMatchObject({ code: "ENOENT" });
     } finally {
       await rm(base, { recursive: true, force: true }).catch(() => undefined);
     }

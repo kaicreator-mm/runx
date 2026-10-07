@@ -129,14 +129,16 @@ function captureCommand(overrides: Partial<Record<string, unknown>> = {}) {
 function testRunner(
   workspaceBase: string,
   incarnationId = "inc-chk002",
-  poll: () => Promise<null> = async () => null,
+  poll: () => Promise<unknown> = async () => null,
+  oci: unknown = {} as ConstructorParameters<typeof EnvironmentRunner>[0]["oci"],
+  result: () => Promise<unknown> = async () => ({ ack: true, disposition: "accepted", reason: null }),
 ): EnvironmentRunner {
   return new EnvironmentRunner({
     agentId: "agent-chk002",
     agentEpoch: 1,
     incarnationId,
-    transport: { async poll() { return poll(); }, async result() { return { ack: true, disposition: "accepted", reason: null }; } },
-    oci: {} as ConstructorParameters<typeof EnvironmentRunner>[0]["oci"],
+    transport: { async poll() { return await poll(); }, async result() { return await result(); } } as never,
+    oci: oci as ConstructorParameters<typeof EnvironmentRunner>[0]["oci"],
     storage: { scheme: "mem" as const, put: async () => ({ size_bytes: 0 }), getBytes: async () => undefined, head: async () => undefined, delete: async () => undefined, list: async () => [], getSignedUrl: async () => undefined },
     workspaceBase,
     capability: EnvironmentAgentCapabilitySchema.parse({
@@ -148,6 +150,59 @@ function testRunner(
       tuples: [{ platform: "linux/amd64", network_enforcer: "n001-netns-nft", oci_runtime: "net001-gated-oci" }],
     }),
   });
+}
+
+/**
+ * A genuine ENV003 prepare command for the given owner triple (prebuilt
+ * revision; the fixture's capability tuple satisfies the runner default).
+ * Used by the Lifecycle-Convergence #5 quiescence tests to place a real
+ * owner command in flight on the owner poll loop.
+ */
+function blockingPrepareCommand(owner: { env_id: string; generation: number; owner_id: string }) {
+  return {
+    command_kind: "prepare" as const,
+    command_id: `envcmd-prep-${owner.env_id}`,
+    env_id: owner.env_id,
+    generation: owner.generation,
+    owner_id: owner.owner_id,
+    allocation: { kind: "fixed_pool" as const, allocation_id: `pool-${owner.env_id}` },
+    agent_incarnation_id: "inc-chk002",
+    op_id: `op-create-${owner.env_id}`,
+    execution_id: `execution-prep-${owner.env_id}`,
+    required_capability: {
+      protocol: "runx-environment",
+      protocol_version: "1",
+      workspace_contract_version: WORKSPACE_CONTRACT_VERSION,
+      checkpoint_contract_version: "0.4.0-chk001-r1",
+      platform: "linux/amd64",
+      network_enforcer: "n001-netns-nft",
+      oci_runtime: "net001-gated-oci",
+    },
+    revision: {
+      revision_id: "revision-chk002",
+      repository: "registry.example.test/chk002",
+      manifest_digest: `sha256:${"b".repeat(64)}`,
+      platform: "linux/amd64",
+      source: { kind: "prebuilt" as const },
+    },
+    network: {},
+    gate: {
+      topology: {
+        seq: 11,
+        resolverIps: ["10.0.0.2"],
+        proxyEndpoints: [],
+        internalCidrs: [],
+        metadataEndpoints: [],
+      },
+      enforcer: {
+        enforcerId: "chk002-enforcer",
+        enforcerRevision: "n001-r1",
+        heartbeatTimeoutMs: 3000,
+      },
+    },
+    node_id: "node-chk002",
+    enforcer_id: "chk002-enforcer",
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -305,7 +360,44 @@ describe("CHK002 runner Save-capture seam", () => {
     });
   });
 
-  it("CHK002-NOT-QUIESCENT: capture is unreachable while an owner poll is in flight", async () => {
+  it("CHK002-NOT-QUIESCENT (LIFE #5 rescope): capture is refused while the SAME environment's owner command executes", async () => {
+    await withRoot(async (root) => {
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      // Lifecycle-Convergence #5 (#230) rescope: NOT_QUIESCENT is scoped to
+      // the TARGET owner (CHK002 §1.3 "closes command admission for that
+      // owner"). A genuine same-owner prepare command is mid-execution on the
+      // owner poll loop — it created the fresh owner root and is blocked
+      // inside oci.prepare, so the owned execution is in flight.
+      const oci = {
+        capabilityDescriptor: () => ({ workspace_contract_version: "1", tuples: [{ platform: "linux/amd64" }] }),
+        supports: () => ({ supported: true }),
+        async prepare() { await gate; return { owner: null, imageId: "sha256:image" } as never; },
+        async teardown() { return { workloadAbsent: true, holderAbsent: true, gate: { verified: true }, verified: true } as never; },
+      };
+      const runner = testRunner(
+        root,
+        "inc-chk002",
+        async () => blockingPrepareCommand({ env_id: "env-chk002", generation: 1, owner_id: "own-chk002" }),
+        oci as never,
+      );
+      runner.registerCheckpointSaveCaptureHandler({ put: fsPutAuthority(root) });
+      const inFlight = runner.runOnce();
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      const outcome = await runner.handleCheckpointSaveCapture(captureCommand());
+      expect(outcome).toMatchObject({ disposition: "NOT_QUIESCENT" });
+      release();
+      await inFlight;
+      // Quiescent again: the same command now captures (the prepare's fresh
+      // owner root is the capture target — an empty root is a valid capture).
+      const captured = await runner.handleCheckpointSaveCapture(captureCommand());
+      expect(captured.disposition).toBe("CAPTURED");
+    });
+  });
+
+  it("LIFE #5 cross-env: a DIFFERENT environment's owner command in flight leaves this owner's quiescence provable (capture converges)", async () => {
     await withRoot(async (root) => {
       const workspace = ownerWorkspacePath(root, { env_id: "env-chk002", generation: 1, owner_id: "own-chk002" });
       await mkdir(workspace, { recursive: true });
@@ -314,20 +406,62 @@ describe("CHK002 runner Save-capture seam", () => {
       const gate = new Promise<void>((resolve) => {
         release = resolve;
       });
-      const runner = testRunner(root, "inc-chk002", async () => {
-        await gate;
-        return null;
-      });
+      // Another environment's prepare is mid-execution on the same runner —
+      // CHK002 §1.3 closes command admission "for that owner" only, so the
+      // target owner's quiescence stays provable and the capture converges
+      // (the R3 defect-#5 surface: runner-wide busy refused cross-env captures).
+      const oci = {
+        capabilityDescriptor: () => ({ workspace_contract_version: "1", tuples: [{ platform: "linux/amd64" }] }),
+        supports: () => ({ supported: true }),
+        async prepare() { await gate; throw new Error("blocked cross-env prepare"); },
+      };
+      const runner = testRunner(
+        root,
+        "inc-chk002",
+        async () => blockingPrepareCommand({ env_id: "env-chk003", generation: 1, owner_id: "own-chk003" }),
+        oci as never,
+      );
       runner.registerCheckpointSaveCaptureHandler({ put: fsPutAuthority(root) });
       const inFlight = runner.runOnce();
       await new Promise((resolve) => setTimeout(resolve, 25));
-      const outcome = await runner.handleCheckpointSaveCapture(captureCommand());
-      expect(outcome).toMatchObject({ disposition: "NOT_QUIESCENT" });
-      release();
-      await inFlight;
-      // Quiescent again: the same command now captures.
       const captured = await runner.handleCheckpointSaveCapture(captureCommand());
       expect(captured.disposition).toBe("CAPTURED");
+      release();
+      await inFlight;
+    });
+  });
+
+  it("LIFE #5 teardown convergence: after the same environment's execute terminalized locally (true idle proven), a capture converges while the result POST is still in flight", async () => {
+    await withRoot(async (root) => {
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      // The owned command finished (prepare terminalized with the true-idle
+      // proof; the fresh owner root exists on disk); only the RESULT
+      // SUBMISSION (pure transport) is still in flight — the old runner-wide
+      // flag refused the sequential capture in exactly this window (the R3
+      // same-env execute-teardown -> capture race).
+      const oci = {
+        capabilityDescriptor: () => ({ workspace_contract_version: "1", tuples: [{ platform: "linux/amd64" }] }),
+        supports: () => ({ supported: true }),
+        async prepare() { return { owner: null, imageId: "sha256:image" } as never; },
+        async teardown() { return { workloadAbsent: true, holderAbsent: true, gate: { verified: true }, verified: true } as never; },
+      };
+      const runner = testRunner(
+        root,
+        "inc-chk002",
+        async () => blockingPrepareCommand({ env_id: "env-chk002", generation: 1, owner_id: "own-chk002" }),
+        oci as never,
+        async () => { await gate; return { ack: true, disposition: "accepted", reason: null }; },
+      );
+      runner.registerCheckpointSaveCaptureHandler({ put: fsPutAuthority(root) });
+      const inFlight = runner.runOnce();
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      const captured = await runner.handleCheckpointSaveCapture(captureCommand());
+      expect(captured.disposition).toBe("CAPTURED");
+      release();
+      await inFlight;
     });
   });
 

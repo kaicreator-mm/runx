@@ -37,6 +37,11 @@ import { EcfError } from "@ecf/contracts";
 import type {
   BuildBackendCapability,
   BuildBackendResultPort,
+  CheckpointDescriptor,
+  CheckpointPublicationAttempt,
+  CurrentCheckpointRef,
+  DurableCheckpointBacking,
+  EnvironmentIdleFacts,
   OfferEngine,
   RuntimeOwner,
   RuntimeRef,
@@ -44,7 +49,16 @@ import type {
   StorageBackend,
   Timestamp,
 } from "@ecf/contracts";
-import { projectRuntimeRevisionDescription } from "@ecf/contracts";
+import {
+  CHK001_CONTRACT_VERSION,
+  CheckpointDescriptorSchema,
+  CheckpointPublicationAttemptSchema,
+  DurableCheckpointBackingSchema,
+  WORKSPACE_CONTRACT_VERSION,
+  projectRuntimeRevisionDescription,
+  sha256Hex,
+  stableStringify,
+} from "@ecf/contracts";
 import { createBuildAdapter } from "./build-adapter/index.ts";
 import type { BuildAdapter } from "./build-adapter/index.ts";
 import { AllocationManager } from "./allocation.ts";
@@ -60,6 +74,7 @@ import type {
 } from "./runtime-revisions.ts";
 import { createRegistryManifestVerifier } from "./runtime-revisions/registry-manifest-verifier.ts";
 import { CheckpointSaveService } from "./checkpoint-save.ts";
+import type { CheckpointSaveClaim } from "./checkpoint-save.ts";
 import { ReleaseOrchestrationService } from "./release-orchestration.ts";
 import { ResumeOrchestrationService } from "./resume-orchestration.ts";
 import { allocationRefFromRecord } from "./environment-agent-registry.ts";
@@ -241,6 +256,134 @@ export class ComposedBuildCommitRevisions extends RuntimeRevisionService {
     if (outcome.kind === "not-ready") return outcome.operation;
     return this.commitStore.getBuildOperation(record.operation_id) ?? record;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Lifecycle-Convergence (#230) — the CJ-tail production dispatch callers.
+//
+// Composition class only (the #225/#228 pattern): the owner services already
+// exist — CHK002's CheckpointSaveService.claim mints the capture command and
+// complete/fail own the Tx2/failure terminalization; ENV002's finalizeDelete
+// owns the DELETED tombstone. This seam is the missing production caller that
+// drives them:
+//
+//  - #4: the manual Save's minted checkpoint_save_capture command is
+//    dispatched through the ENV003 registry seam (dispatchCheckpointSaveCapture
+//    — zero production callers at the R3 base), then the typed outcome drives
+//    complete() (CAPTURED) or fail() (typed refusal) — the op can no longer
+//    strand ADMITTED with the environment pinned SAVING.
+//  - #7: the freshly claimed DELETE op releases the live allocation through
+//    the ALLOC001 port with a deterministic delete-scoped effect key, then
+//    finalizes through ENV002 finalizeDelete (allocation_released /
+//    confirmed_absent closure, PENDING purge) — purge_pending surfaces.
+//
+// Owner decision logic is untouched: the frozen admission/refusal authority of
+// every owner primitive runs verbatim inside these calls.
+// ---------------------------------------------------------------------------
+
+/** Deterministic delete-scoped release effect identity (RES001/RES002 key model). */
+export function environmentDeleteReleaseEffectKey(envId: string, opId: string, allocationId: string): string {
+  return `del-${sha256Hex(stableStringify({ env_id: envId, op_id: opId, allocation_id: allocationId })).slice(0, 40)}`;
+}
+
+/** The CHK002 capture-outcome idle facts (release-orchestration CAPTURED_IDLE_FACTS model). */
+const LIFE_CAPTURED_IDLE_FACTS: EnvironmentIdleFacts = Object.freeze({
+  // The CHK002 node handler returns CAPTURED only after the incarnation fence,
+  // the per-owner true-quiescence gate (#5) and the current-Workspace-Root
+  // check all held, and the put/readback verification completed.
+  shell_parent_exited: true,
+  owned_descendants_reaped: true,
+  owned_container_reaped: true,
+  gate_torn_down: true,
+});
+
+interface CapturedSaveOutcome {
+  attempt: CheckpointPublicationAttempt;
+  descriptor: CheckpointDescriptor;
+  backing: DurableCheckpointBacking;
+}
+
+/** Build the CHK002 publication attempt + descriptor from a CAPTURED outcome (SAVE-op scoped). */
+function capturedSaveFromOutcome(input: {
+  tenant: string;
+  envId: string;
+  requestKey: string;
+  inputHash: string;
+  claimed: Extract<CheckpointSaveClaim, { kind: "created" }>;
+  environmentRevisionId: string;
+  environmentPlatform: string;
+  environmentManifestDigest: string;
+  currentPublishedRevision: number;
+  committedAt: Timestamp;
+  raw: unknown;
+}): CapturedSaveOutcome {
+  const outcome = (input.raw ?? {}) as {
+    disposition?: unknown;
+    entry_count?: unknown;
+    archive_object_ref?: unknown;
+    manifest_object_ref?: unknown;
+    backing?: unknown;
+  };
+  if (outcome.disposition !== "CAPTURED") {
+    const detail = typeof outcome.disposition === "string" ? outcome.disposition : "no capture outcome";
+    throw new EcfError("conflict", `checkpoint save capture did not succeed: ${detail}`);
+  }
+  const backing = DurableCheckpointBackingSchema.parse(outcome.backing);
+  const entryCount = typeof outcome.entry_count === "number" && Number.isInteger(outcome.entry_count) && outcome.entry_count >= 0
+    ? outcome.entry_count
+    : -1;
+  if (entryCount < 0) {
+    throw new EcfError("validation", "captured save outcome carries no bounded entry count");
+  }
+  const operation = input.claimed.environment_operation;
+  const attempt = CheckpointPublicationAttemptSchema.parse({
+    tenant: input.tenant,
+    env_id: input.envId,
+    expected_generation: operation.expected_generation,
+    expected_state_version: operation.expected_state_version,
+    expected_owner_id: input.claimed.capture_command.owner_id,
+    expected_op_id: operation.op_id,
+    reserved_revision: input.claimed.reservation.checkpoint_revision,
+    current_published_revision: input.currentPublishedRevision,
+    expected_archive_sha256: backing.expected_archive_sha256,
+    expected_archive_size_bytes: backing.expected_archive_size_bytes,
+    expected_manifest_sha256: backing.expected_manifest_sha256,
+    expected_manifest_size_bytes: backing.expected_manifest_size_bytes,
+    idempotency_key: input.requestKey,
+    input_hash: input.inputHash,
+  });
+  const descriptor = CheckpointDescriptorSchema.parse({
+    contract_version: CHK001_CONTRACT_VERSION,
+    checkpoint_id: input.claimed.reservation.checkpoint_id,
+    tenant: input.tenant,
+    env_id: input.envId,
+    checkpoint_revision: input.claimed.reservation.checkpoint_revision,
+    workspace_contract_version: WORKSPACE_CONTRACT_VERSION,
+    runtime: {
+      revision_id: input.environmentRevisionId,
+      platform: input.environmentPlatform,
+      manifest_digest: input.environmentManifestDigest,
+    },
+    archive: {
+      sha256: backing.expected_archive_sha256,
+      size_bytes: backing.expected_archive_size_bytes,
+      object_ref: outcome.archive_object_ref,
+    },
+    manifest: {
+      sha256: backing.expected_manifest_sha256,
+      size_bytes: backing.expected_manifest_size_bytes,
+      entry_count: entryCount,
+      object_ref: outcome.manifest_object_ref,
+    },
+    produced_by: {
+      op_id: operation.op_id,
+      owner_id: input.claimed.capture_command.owner_id,
+      generation: operation.expected_generation,
+      state_version: operation.expected_state_version,
+    },
+    committed_at: input.committedAt,
+  });
+  return { attempt, descriptor, backing };
 }
 
 // ---------------------------------------------------------------------------
@@ -519,6 +662,136 @@ export function composeEnvironmentDomainServices(deps: EnvironmentDomainServices
         allocation: ref,
         spec,
       });
+    },
+    // Lifecycle-Convergence #4 (#230): the manual Save's capture dispatch +
+    // completion driver. The CHK002 claim already minted exactly one typed
+    // checkpoint_save_capture command (checkpoint-save.ts:240-261); this is
+    // the missing production dispatchCheckpointSaveCapture caller. On a
+    // CAPTURED outcome the Tx2 publication runs through the owner
+    // complete() primitive; every typed refusal runs the owner fail()
+    // primitive (fenced by the post-claim SAVING facts the op row carries)
+    // and surfaces as the typed conflict — the op can never strand ADMITTED.
+    async saveFromClaim({ tenant, envId, requestKey, input, claimed }) {
+      if (claimed.kind !== "created") return;
+      const operation = claimed.environment_operation;
+      const failClaimedSave = (errorText: string): void => {
+        try {
+          checkpointSave.fail({
+            env_id: envId,
+            op_id: operation.op_id,
+            operation_token: claimed.operation_token,
+            generation: operation.expected_generation,
+            state_version: operation.expected_state_version,
+            error_text: errorText.replace(/[\r\n\t]+/g, " ").slice(0, 300),
+          });
+        } catch {
+          // The fence stays durably reconstructible from the SAVE op row
+          // (phase ADMITTED, expected_state_version = post-claim SAVING
+          // version); never mask the primary cause.
+        }
+      };
+      const environment = store.getEnvironment(envId);
+      if (environment == null) {
+        throw new EcfError("conflict", `environment ${envId} is not visible`);
+      }
+      const revision = store.getRevision(environment.revision_id);
+      if (revision == null || revision.manifest_digest == null) {
+        const error = new EcfError("conflict", "manual save requires the environment's durable RT003 revision");
+        failClaimedSave(error.message);
+        throw error;
+      }
+      let raw: unknown;
+      try {
+        raw = await registry.dispatchCheckpointSaveCapture(claimed.capture_command);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        failClaimedSave(`checkpoint save dispatch failed: ${detail}`);
+        throw error;
+      }
+      const inputHash = `sha256:${sha256Hex(stableStringify(input))}`;
+      const priorCheckpointId = environment.current_checkpoint_id;
+      const prior = priorCheckpointId == null ? null : store.getCheckpoint(priorCheckpointId);
+      if (priorCheckpointId != null && prior == null) {
+        const error = new EcfError("conflict", "current checkpoint reference has no durable descriptor row");
+        failClaimedSave(error.message);
+        throw error;
+      }
+      let captured: CapturedSaveOutcome;
+      try {
+        captured = capturedSaveFromOutcome({
+          tenant,
+          envId,
+          requestKey,
+          inputHash,
+          claimed,
+          environmentRevisionId: environment.revision_id,
+          environmentPlatform: revision.platform,
+          environmentManifestDigest: revision.manifest_digest,
+          currentPublishedRevision: prior?.checkpoint_revision ?? 0,
+          committedAt: clock(),
+          raw,
+        });
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        failClaimedSave(detail);
+        throw error;
+      }
+      checkpointSave.complete({
+        attempt: captured.attempt,
+        descriptor: captured.descriptor,
+        backing: captured.backing,
+        idle: LIFE_CAPTURED_IDLE_FACTS,
+        operation_token: claimed.operation_token,
+      });
+    },
+    // Lifecycle-Convergence #7 (#230): the DELETE finalization driver. The
+    // ENV001 admission matrix (DELETE only from READY/RELEASED) was already
+    // enforced by the claim; this releases the live allocation through the
+    // ALLOC001 port under a deterministic delete-scoped effect key and then
+    // finalizes through the owner ENV002 finalizeDelete primitive with the
+    // PENDING purge status (purge_pending surfaces on the tombstoned view).
+    async deleteFromClaim({ environment, operation, operationToken }) {
+      const live = store.findLiveAllocation("environment", environment.env_id, environment.generation);
+      let closure: { kind: "allocation_released"; allocationId: string } | { kind: "confirmed_absent" };
+      if (live != null) {
+        const effectKey = environmentDeleteReleaseEffectKey(environment.env_id, operation.op_id, live.allocation_id);
+        const result = await base.allocations.releaseEnvironment({
+          consumer: {
+            consumer_kind: "environment",
+            env_id: live.consumer_id,
+            owner_id: live.owner_id,
+            generation: live.generation,
+          },
+          allocationId: live.allocation_id,
+          epoch: live.lease_epoch ?? undefined,
+          effectKey,
+        });
+        if (result.status === "AMBIGUOUS" || result.status === "REJECTED_NOT_OWNER") {
+          // Truthful non-terminal surface: the op stays ADMITTED for
+          // reconciliation through the durable allocation row; never a false
+          // DELETED from an unconfirmed ownership release.
+          throw new EcfError(
+            "conflict",
+            `delete release ${result.status}: ${result.reason} (operation remains admitted for reconciliation)`,
+          );
+        }
+        closure = { kind: "allocation_released", allocationId: live.allocation_id };
+      } else {
+        closure = { kind: "confirmed_absent" };
+      }
+      base.environments.finalizeDelete(
+        { tenant: environment.tenant, isAdmin: false },
+        {
+          envId: environment.env_id,
+          opId: operation.op_id,
+          operationToken,
+          generation: environment.generation,
+          ownerId: environment.current_owner_id ?? null,
+          stateVersion: environment.state_version,
+        },
+        closure,
+        "PENDING",
+      );
     },
   };
 
