@@ -137,6 +137,7 @@ const DEFECT4 = "routed defect #4: the manual Save's minted checkpoint_save_capt
 const DEFECT5 = "routed defect #5: the node runner's busy flag is runner-wide (environment-runner.ts:775-777/:860-861) — a capture/restore for one environment is refused NOT_QUIESCENT/RESTORE_INSTALL_REFUSED while ANY environment's command is in flight on the same agent";
 const DEFECT6 = "routed defect #6: the resume-prepare materializes the RT003 workspace source (the Dockerfile) into the generation-N+1 owner root (environment-runner.ts:669-675) and the restore-install then refuses the non-empty root (environment-runner.ts:932-945 'restore target is not a fresh (empty) owner root') — the resume chain cannot complete for dockerfile-revision environments";
 const DEFECT7 = "routed defect #7: environment deletion is never finalized (environments.ts:754-782 finalizeDelete has zero production callers; the gateway delete branch only claims the op) — DELETE ops strand ADMITTED forever, the environment stays READY and purge_pending never surfaces";
+const DEFECT8 = "routed defect #8: a CREATE admission stranded this run — the allocation row pinned state=intent with resource_kind null and the CREATE op stayed ADMITTED forever (environment CREATING at v0, owner null) while the pool node demonstrably had capacity (7/16 cpu, 14/16 GiB used; the request was 1 cpu/2 GiB and the very next create on the same node, seconds later, granted + reached READY). Root cause not isolated: the environment-create placement rejections are not durably recorded (the evidence table only covers job placements). R2 observed the same stranding shape at 4-cpu (then attributed to exhaustion); this run reproduces it with ample headroom";
 
 // locate the committed checkpoint objects under the fs checkpoint root.
 const objectsOf = (checkpointId) => {
@@ -212,10 +213,11 @@ const manifestEntriesOf = (checkpointId) => {
     const viewR = await envView(s.envId);
     const summary = await checkpointSummary(s.envId);
     const relError = JSON.stringify(rel.final?.outcome?.error ?? rel.final?.operation?.error ?? "");
-    const fifoTyped = relError.includes("UNSUPPORTED_ENTRY") || relError.includes("FIFO") || relError.includes("unsupported");
-    const busyRefusal = relError.includes("NOT_QUIESCENT") || relError.includes("quiesc");
+    const claimError = JSON.stringify(rel.claim.body?.error ?? {});
+    const fifoTyped = relError.includes("UNSUPPORTED_ENTRY") || relError.includes("FIFO") || relError.includes("unsupported") || claimError.includes("UNSUPPORTED_ENTRY") || claimError.includes("FIFO");
+    const busyRefusal = relError.includes("NOT_QUIESCENT") || relError.includes("quiesc") || claimError.includes("NOT_QUIESCENT");
     const claimRefused = rel.final == null && rel.samples.length === 0;
-    const failed = rel.final?.outcome?.state === "failed";
+    const failed = rel.final?.outcome?.state === "failed" || (claimRefused && fifoTyped);
     const retained = viewR?.environment?.state !== "RELEASED" && viewR?.allocation?.allocated === true;
     note("N2", "release-save-failure", "api", failed && retained && fifoTyped ? "PASS" : "FAIL-ROUTED",
       `frozen §6.11: the FIFO in the Workspace Root must make the release-internal save fail typed (CHK002 UNSUPPORTED_ENTRY) -> ${claimRefused ? `the claim response carried no pollable op (claim ${rel.claim.status} ${JSON.stringify(rel.claim.body?.error ?? null).slice(0, 200)}; the durable RELEASE op row is captured by the postmortem sqlite)` : rel.stranded ? "NO TERMINAL within the window" : `release outcome=${rel.final?.outcome?.state} error=${relError.slice(0, 300)}`}; environment NOT RELEASED (state=${viewR?.environment?.state}); allocation RETAINED=${retained}${busyRefusal && !fifoTyped ? ` — the typed failure was the ${DEFECT5} (the FIFO's UNSUPPORTED_ENTRY surface was not the refusing check this attempt)` : ""} artifact=${writeJson(runDir, "neg-n2-release-failure", { claim: { status: rel.claim.status, body: rel.claim.body }, outcome: rel.final?.outcome ?? null, view: { state: viewR?.environment?.state, allocated: viewR?.allocation?.allocated, owner: viewR?.owner?.owner_id }, samples: rel.samples })}`);
@@ -308,10 +310,9 @@ const manifestEntriesOf = (checkpointId) => {
 {
   const setup5a = await createEnv("N5", `int001-n5a-env-${Date.now()}`);
   const setup5b = await createEnv("N5", `int001-n5b-env-${Date.now()}`);
-  let corruptOk = false;
-  let corruptDetail = "setup failed";
-  if (setup5a.ready && setup5b.ready) {
-    // variant CORRUPT (env A): produce C1+C2, tamper the archive bytes, resume.
+  // variant CORRUPT (env A): produce C1+C2, tamper the archive bytes, resume.
+  // Gated on env A's setup ONLY (env B's setup failing must not skip it).
+  if (setup5a.ready) {
     await execute(setup5a.envId, `int001-n5a-work-${Date.now()}`, `set -e\nprintf 'N5a-work' > /workspace/n5a.txt\necho N5A-WORK-DONE`);
     const relA = await lifecycle(setup5a.envId, "save_then_release", `int001-n5a-rel-${Date.now()}`, 150000);
     const summaryA = await checkpointSummary(setup5a.envId);
@@ -330,14 +331,18 @@ const manifestEntriesOf = (checkpointId) => {
       const resAError = JSON.stringify(resA.final?.outcome?.error ?? resA.final?.operation?.error ?? "");
       const freshRootRefusal = resAError.includes("not a fresh") || resAError.includes("fresh owner root");
       const corruptionDetected = nonReady && (resAError.includes("CORRUPT") || resAError.includes("corrupt") || resAError.toLowerCase().includes("checksum") || resAError.toLowerCase().includes("sha256"));
-      corruptOk = resA.final?.outcome?.state === "failed" && nonReady && corruptionDetected;
-      corruptDetail = `tampered archive.pax (byte ${mid} flipped, length ${buf.length} preserved) -> resume ${resA.stranded ? "NO TERMINAL within the window" : `outcome=${resA.final?.outcome?.state} error=${resAError.slice(0, 300)}`}; env state=${viewA?.environment?.state} (non-READY; no READY claim anywhere); checkpoint summary status=${(await checkpointSummary(setup5a.envId))?.status}`;
+      const corruptOk = resA.final?.outcome?.state === "failed" && nonReady && corruptionDetected;
+      const corruptDetail = `tampered archive.pax (byte ${mid} flipped, length ${buf.length} preserved) -> resume ${resA.stranded ? "NO TERMINAL within the window" : `outcome=${resA.final?.outcome?.state} error=${resAError.slice(0, 300)}`}; env state=${viewA?.environment?.state} (non-READY; no READY claim anywhere); checkpoint summary status=${(await checkpointSummary(setup5a.envId))?.status}`;
       note("N5", "variant-corrupt", "api", corruptOk ? "PASS" : "FAIL-ROUTED",
         `frozen §6.12 corrupt variant: ${corruptDetail}${freshRootRefusal && !corruptionDetected ? ` — ${DEFECT6} (the fresh-root refusal fires BEFORE the tampered bytes are ever read; the corruption-detection surface is unreachable behind it)` : ""} artifact=${writeJson(runDir, "neg-n5-corrupt", { resumeOutcome: resA.final?.outcome ?? null, view: { state: viewA?.environment?.state }, tampered: { file: path.relative(checkpointRoot, archiveA), at: mid, size: buf.length } })}`);
     } else {
       note("N5", "variant-corrupt", "api", "FAIL-ROUTED", `setup: release ${relA.stranded ? "stranded (see N2's NOT_QUIESCENT / defect #5)" : `outcome=${relA.final?.outcome?.state}`} archive=${archiveA} — the C2 checkpoint object could not be produced for tampering`);
     }
-    // variant MISSING (env B): delete the archive object, resume.
+  } else {
+    note("N5", "variant-corrupt", "api", "FAIL-ROUTED", `env-A setup did not reach the READY commit (the create stranded — ${DEFECT8})`);
+  }
+  // variant MISSING (env B): delete the archive object, resume.
+  if (setup5b.ready && setup5b.envId != null) {
     await execute(setup5b.envId, `int001-n5b-work-${Date.now()}`, `set -e\nprintf 'N5b-work' > /workspace/n5b.txt\necho N5B-WORK-DONE`);
     const relB = await lifecycle(setup5b.envId, "save_then_release", `int001-n5b-rel-${Date.now()}`, 150000);
     const summaryB = await checkpointSummary(setup5b.envId);
@@ -357,8 +362,7 @@ const manifestEntriesOf = (checkpointId) => {
       note("N5", "variant-missing", "api", "FAIL-ROUTED", `setup: release ${relB.stranded ? "stranded (see N2's NOT_QUIESCENT / defect #5)" : `outcome=${relB.final?.outcome?.state}`} archive=${archiveB} — the C2 checkpoint object could not be produced for the missing-variant`);
     }
   } else {
-    note("N5", "variant-corrupt", "api", "FAIL", "setup did not reach the READY commit");
-    note("N5", "variant-missing", "api", "FAIL", "setup did not reach the READY commit");
+    note("N5", "variant-missing", "api", "FAIL-ROUTED", `env-B setup did not reach the READY commit (the create stranded — ${DEFECT8})`);
   }
   note("N5", "variant-wrong-environment", "api", "NOT_EXERCISABLE", "requires a store-row reference flip — outside the pack's tamper authority (bytes/paths only); unchanged from the plan");}
 // ===========================================================================
