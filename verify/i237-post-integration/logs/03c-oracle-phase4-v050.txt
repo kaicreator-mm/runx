@@ -1,0 +1,17 @@
+
+ RUN  v5.0.1 C:/xDev/kAiCreator/_tmp/runx-i237/v050
+
+stdout | test/i237-oracle-v050.test.ts > I237 phase 4: v0.5.0 binary vs the v0.4.0 database > refuses the v0.4.0 database exactly at the newer-schema gate (recorded observation)
+I237_PHASE4 v0.5.0 refuses v0.4 DB: persisted=2 supported=1
+
+stdout | test/i237-oracle-v050.test.ts > I237 phase 4: v0.5.0 binary vs the v0.4.0 database > still opens its own databases normally (v0.5.0 baseline)
+I237_PHASE4 v0.5.0 own-database baseline: reuse row survives restart
+
+ ✓  @ecf/control-plane  test/i237-oracle-v050.test.ts (2 tests) 35ms
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  18:36:16
+   Duration  999ms (import 58%, transform 37%, tests 4%, worker 1%)
+
+P4_EXIT=0

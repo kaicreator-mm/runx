@@ -1,0 +1,27 @@
+
+ RUN  v5.0.1 C:/xDev/kAiCreator/runx/runx-i237-validator
+
+ ↓  @ecf/admin  test/ui-browser-execution.test.ts (2 tests | 2 skipped)
+ ✓  @ecf/admin  test/ui-browser-p1p2.test.ts (2 tests) 3192ms
+   ✓ UX001 browser P1/P2 (headless chromium, Q3-A) (2)
+     ✓ UX001-P1: create form → build in progress → PUBLISHED → environment create → CREATING acceptance → terminal READY 773ms
+     ✓ UX001-P2: Save → Save-then-Release → Resume → Delete with acceptance and terminal renders 1030ms
+
+ Test Files  1 passed | 1 skipped (2)
+      Tests  2 passed | 2 skipped (4)
+   Start at  18:34:45
+   Duration  5.04s (tests 50%, import 34%, transform 17%)
+
+
+ RUN  v5.0.1 C:/xDev/kAiCreator/runx/runx-i237-validator
+
+ ✓  @ecf/admin  test/ui-browser-execution.test.ts (2 tests) 1701ms
+   ✓ UX002 browser P1/N4 (headless chromium, Q6 inherited) (2)
+     ✓ UX002-P1: execute form → acceptance (nonterminal) → agent-driven terminal → output + history diagnostics 559ms
+     ✓ UX002-N4: crafted HTML/ANSI/control output renders inert — zero dialogs, zero console errors, no injected elements 503ms
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  18:35:14
+   Duration  3.53s (tests 51%, import 32%, transform 17%)
+

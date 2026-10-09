@@ -1,0 +1,16 @@
+github.com/docker/buildx 0.30.1 0.30.1-0ubuntu1
+ede0d65c1217778fee259d6b00eef05d04d59ea2b219ac7b585b38cc68397640
+{} <- registry API OK
+runx-rt002-builder
+Name:          runx-rt002-builder
+Name:                  runx-rt002-builder0
+Status:                running
+== SUITE RT002 build-adapter-real ==
+     ✓ RT002-N7 changed context yields distinct build input and result record 3054ms
+     ✓ RT002-F1 dead registry -> pre-invocation PUSH_FAILED with zero buildx invocations; push reported but retrieval unverifiable -> PUBLICATION_AMBIGUOUS 11870ms
+
+ Test Files  1 passed (1)
+      Tests  7 passed | 1 skipped (8)
+   Start at  18:28:42
+   Duration  24.28s (tests 98%, transform 1%, import 1%)
+

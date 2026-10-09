@@ -1,0 +1,15 @@
+
+ RUN  v5.0.1 C:/xDev/kAiCreator/_tmp/runx-i237/v040
+
+stdout | test/i237-oracle-make-v04-db.test.ts > I237 phase 1: v0.4.0 database construction > seeds durable v0.4 rows, closes, and snapshots every table
+I237_PHASE1 user_version=2 tables=agents,allocations,artifacts,assignments,breakglass_ssh,catalog,checkpoints,enforcement_bindings,environment_executions,environment_operations,environment_placement_rejections,environment_runtime_owners,environments,evidence,jobs,jobs_logs,leases,network_usage,node_image_registry_state,node_image_revisions,pool_nodes,runtime_build_operations,runtime_build_sources,runtime_consumer_references,runtime_revisions,woodpecker_leases
+I237_PHASE1_ROWS agents=0 allocations=1 artifacts=0 assignments=0 breakglass_ssh=0 catalog=0 checkpoints=1 enforcement_bindings=0 environment_executions=1 environment_operations=3 environment_placement_rejections=1 environment_runtime_owners=1 environments=1 evidence=0 jobs=0 jobs_logs=0 leases=0 network_usage=0 node_image_registry_state=0 node_image_revisions=0 pool_nodes=0 runtime_build_operations=0 runtime_build_sources=0 runtime_consumer_references=1 runtime_revisions=1 woodpecker_leases=0
+
+ ✓  @ecf/control-plane  test/i237-oracle-make-v04-db.test.ts (1 test) 110ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  18:35:59
+   Duration  1.21s (import 52%, transform 37%, tests 11%)
+
+P1_EXIT=0

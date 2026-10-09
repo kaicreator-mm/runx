@@ -1,0 +1,241 @@
+{
+  "phase": "v0.4.0",
+  "tag": "v0.4.0",
+  "user_version": 2,
+  "table_names": [
+    "agents",
+    "allocations",
+    "artifacts",
+    "assignments",
+    "breakglass_ssh",
+    "catalog",
+    "checkpoints",
+    "enforcement_bindings",
+    "environment_executions",
+    "environment_operations",
+    "environment_placement_rejections",
+    "environment_runtime_owners",
+    "environments",
+    "evidence",
+    "jobs",
+    "jobs_logs",
+    "leases",
+    "network_usage",
+    "node_image_registry_state",
+    "node_image_revisions",
+    "pool_nodes",
+    "runtime_build_operations",
+    "runtime_build_sources",
+    "runtime_consumer_references",
+    "runtime_revisions",
+    "woodpecker_leases"
+  ],
+  "tables": {
+    "agents": [],
+    "allocations": [
+      {
+        "allocation_id": "pool-own-i237-0001",
+        "consumer_kind": "environment",
+        "consumer_id": "env-i237-0001",
+        "generation": 1,
+        "owner_id": "own-i237-0001",
+        "acquire_effect_key": "effect-pool-own-i237-0001",
+        "input_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+        "resource_kind": "fixed_pool",
+        "node_id": "node-i237-1",
+        "cpu": 2,
+        "memory_gib": 4,
+        "lease_id": null,
+        "lease_epoch": null,
+        "state": "live",
+        "release_effect_key": null,
+        "release_outcome": null,
+        "last_error": null,
+        "created_at": "2026-10-09T08:00:00Z",
+        "updated_at": "2026-10-09T08:00:00Z"
+      }
+    ],
+    "artifacts": [],
+    "assignments": [],
+    "breakglass_ssh": [],
+    "catalog": [],
+    "checkpoints": [
+      {
+        "checkpoint_id": "chk-4bbfca44aa3567d43a0702bc188cf4a2",
+        "tenant": "tenant-i237",
+        "env_id": "env-i237-0001",
+        "checkpoint_revision": 1,
+        "descriptor_json": "{\"contract_version\":\"0.4.0-chk001-r1\",\"checkpoint_id\":\"chk-4bbfca44aa3567d43a0702bc188cf4a2\",\"tenant\":\"tenant-i237\",\"env_id\":\"env-i237-0001\",\"checkpoint_revision\":1,\"workspace_contract_version\":\"0.4.0-workspace-r1\",\"runtime\":{\"revision_id\":\"rev-i237-0001\",\"platform\":\"linux/amd64\",\"manifest_digest\":\"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"archive\":{\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"size_bytes\":128,\"object_ref\":{\"storage_key\":\"checkpoints/tenants/tenant-i237/ops/env-op-20cf97427af313792dcf8f5d5b34f6cb64ae7f22/chk-4bbfca44aa3567d43a0702bc188cf4a2/archive.pax\"}},\"manifest\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size_bytes\":64,\"entry_count\":3,\"object_ref\":{\"storage_key\":\"checkpoints/tenants/tenant-i237/ops/env-op-20cf97427af313792dcf8f5d5b34f6cb64ae7f22/chk-4bbfca44aa3567d43a0702bc188cf4a2/manifest.json\"}},\"produced_by\":{\"op_id\":\"env-op-20cf97427af313792dcf8f5d5b34f6cb64ae7f22\",\"owner_id\":\"own-i237-0001\",\"generation\":1,\"state_version\":4},\"committed_at\":\"2026-10-09T08:00:00Z\"}",
+        "op_id": "env-op-20cf97427af313792dcf8f5d5b34f6cb64ae7f22",
+        "owner_id": "own-i237-0001",
+        "generation": 1,
+        "committed_at": "2026-10-09T08:00:00Z"
+      }
+    ],
+    "enforcement_bindings": [],
+    "environment_executions": [
+      {
+        "execution_id": "exec-i237-0001",
+        "env_id": "env-i237-0001",
+        "owner_id": "own-i237-0001",
+        "generation": 1,
+        "agent_incarnation_id": "agent-inc-i237",
+        "op_id": "op-i237-0002",
+        "spec_json": "{\"command\":[\"pnpm\",\"test\"],\"timeout_seconds\":900,\"side_effects\":\"none\",\"env\":{}}",
+        "status": "TERMINAL",
+        "gate_id": null,
+        "stdout_ref": null,
+        "stderr_ref": null,
+        "result_json": null,
+        "created_at": "2026-10-09T08:00:00Z",
+        "updated_at": "2026-10-09T08:00:00Z"
+      }
+    ],
+    "environment_operations": [
+      {
+        "op_id": "env-op-20cf97427af313792dcf8f5d5b34f6cb64ae7f22",
+        "operation_token": "env-token-91ccb586224270a65806bf450a08311d53b3dcc6",
+        "env_id": "env-i237-0001",
+        "expected_generation": 1,
+        "expected_state_version": 4,
+        "kind": "SAVE",
+        "idempotency_key": "save-i237-0001",
+        "input_hash": "sha256:99808aa9a6c65fc7b52920e74611be66e6036f5dc89dec15b8f24e3fd17643c4",
+        "phase": "COMPLETED",
+        "pinned_owner_id": "own-i237-0001",
+        "pinned_checkpoint_id": "chk-4bbfca44aa3567d43a0702bc188cf4a2",
+        "effect_ids_json": "[]",
+        "result_json": "{\"checkpoint_id\":\"chk-4bbfca44aa3567d43a0702bc188cf4a2\",\"checkpoint_revision\":1}",
+        "error": null,
+        "requires_verification": 0,
+        "created_at": "2026-10-09T08:00:00Z",
+        "updated_at": "2026-10-09T08:00:00Z"
+      },
+      {
+        "op_id": "op-i237-0001",
+        "operation_token": "tok-op-i237-0001",
+        "env_id": "env-i237-0001",
+        "expected_generation": 1,
+        "expected_state_version": 0,
+        "kind": "CREATE",
+        "idempotency_key": "create-env-i237-0001",
+        "input_hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "phase": "COMPLETED",
+        "pinned_owner_id": null,
+        "pinned_checkpoint_id": null,
+        "effect_ids_json": "[\"effect-pool-own-i237-0001\"]",
+        "result_json": null,
+        "error": null,
+        "requires_verification": 0,
+        "created_at": "2026-10-09T08:00:00Z",
+        "updated_at": "2026-10-09T08:00:00Z"
+      },
+      {
+        "op_id": "op-i237-0002",
+        "operation_token": "tok-op-i237-0002",
+        "env_id": "env-i237-0001",
+        "expected_generation": 1,
+        "expected_state_version": 1,
+        "kind": "EXECUTE",
+        "idempotency_key": "execute-i237-0002",
+        "input_hash": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+        "phase": "COMPLETED",
+        "pinned_owner_id": "own-i237-0001",
+        "pinned_checkpoint_id": null,
+        "effect_ids_json": "[]",
+        "result_json": null,
+        "error": null,
+        "requires_verification": 0,
+        "created_at": "2026-10-09T08:00:00Z",
+        "updated_at": "2026-10-09T08:00:00Z"
+      }
+    ],
+    "environment_placement_rejections": [
+      {
+        "record_id": "plr-5589a4d21975b059970c0b0040e2b7d90d17c485",
+        "env_id": "env-i237-0001",
+        "op_id": null,
+        "allocation_id": null,
+        "status": "rejected",
+        "reason": "i237-oracle-seed",
+        "rejections_json": "[{\"candidate\":\"node-x\",\"stage\":\"fit\",\"reason\":\"insufficient cpu\"}]",
+        "created_at": "2026-10-09T08:00:00Z"
+      }
+    ],
+    "environment_runtime_owners": [
+      {
+        "owner_id": "own-i237-0001",
+        "env_id": "env-i237-0001",
+        "generation": 1,
+        "allocation_json": "{\"kind\":\"fixed_pool\",\"allocation_id\":\"pool-own-i237-0001\"}",
+        "node_id": "node-i237-1",
+        "agent_incarnation_id": "agent-inc-i237",
+        "materialization_id": "mat-i237-0001",
+        "actual_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "workspace_instance": "ws-i237-0001",
+        "capability_id": "cap-i237-1",
+        "enforcer_id": "enf-i237-1",
+        "ended_at": null,
+        "created_at": "2026-10-09T08:00:00Z"
+      }
+    ],
+    "environments": [
+      {
+        "env_id": "env-i237-0001",
+        "tenant": "tenant-i237",
+        "revision_id": "rev-i237-0001",
+        "workspace_contract_json": "{\"root\":\"/workspace/env\",\"contract_version\":\"0.4.0-chk001-r1\"}",
+        "compute_json": "{\"cpu\":2,\"memory_gib\":4,\"disk_gib\":5,\"scratch_gib\":0,\"gpu\":0,\"arch\":\"x86_64\",\"interruptible\":true,\"max_seconds\":1800,\"isolation\":\"vm_or_trusted_pool\",\"regions\":[],\"provider\":\"\",\"capabilities\":[],\"billing\":[\"spot\",\"on_demand\"]}",
+        "network_json": "{\"egress_class\":\"registries\",\"allowlist\":[],\"budget_action\":\"deny\"}",
+        "state": "READY",
+        "generation": 1,
+        "state_version": 5,
+        "current_owner_id": "own-i237-0001",
+        "current_checkpoint_id": "chk-4bbfca44aa3567d43a0702bc188cf4a2",
+        "next_checkpoint_revision": 2,
+        "active_operation_id": null,
+        "deleted_at": null,
+        "purge_status": "NONE",
+        "created_at": "2026-10-09T08:00:00Z",
+        "updated_at": "2026-10-09T08:00:00Z"
+      }
+    ],
+    "evidence": [],
+    "jobs": [],
+    "jobs_logs": [],
+    "leases": [],
+    "network_usage": [],
+    "node_image_registry_state": [],
+    "node_image_revisions": [],
+    "pool_nodes": [],
+    "runtime_build_operations": [],
+    "runtime_build_sources": [],
+    "runtime_consumer_references": [
+      {
+        "tenant": "tenant-i237",
+        "revision_id": "rev-i237-0001",
+        "consumer_kind": "environment",
+        "consumer_id": "env-i237-0001",
+        "certainty": "retained",
+        "created_at": "2026-10-09T08:00:00Z"
+      }
+    ],
+    "runtime_revisions": [
+      {
+        "revision_id": "rev-i237-0001",
+        "tenant": "tenant-i237",
+        "state": "READY",
+        "source_kind": "prebuilt",
+        "source_id": null,
+        "build_id": null,
+        "prebuilt_index": "index-linux-amd64",
+        "repository": "registry.example.test/runx/runtime",
+        "manifest_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "platform": "linux/amd64",
+        "record_json": "{\"contract_version\":\"0.4.0-rt001-r1\",\"revision_id\":\"rev-i237-0001\",\"tenant\":\"tenant-i237\",\"visibility\":\"tenant\",\"source_kind\":\"prebuilt\",\"prebuilt_index\":\"index-linux-amd64\",\"platform\":\"linux/amd64\",\"repository\":\"registry.example.test/runx/runtime\",\"manifest_digest\":\"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"manifest_media_type\":\"application/vnd.oci.image.manifest.v1+json\",\"requirements\":{\"kernel_min\":null,\"libc\":null},\"created_at\":\"2026-10-09T08:00:00Z\",\"state\":\"READY\",\"publication\":{\"complete\":true,\"platform_verified\":true,\"verified_at\":\"2026-10-09T08:00:00Z\"}}",
+        "created_at": "2026-10-09T08:00:00Z"
+      }
+    ],
+    "woodpecker_leases": []
+  }
+}
