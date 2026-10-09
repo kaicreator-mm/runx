@@ -4,7 +4,7 @@
 >
 > **Authority and baseline:** Live source `main@d0e4dc6aa364b75a2ca9c87c5ec1b204a07fe2d6` (tree `34361a9d45540412fbd4e57a5b04baa01ea3acd3`), L1 Issue [#239](https://github.com/kaicreator-mm/runx/issues/239) successor comments E4–E7; Fresh L1 Review [#241](https://github.com/kaicreator-mm/runx/issues/241) pending; legacy Admin tenant security [#242](https://github.com/kaicreator-mm/runx/issues/242) independent. Demo SHA-256 `230efdda858e9b4033a9903f5b974c61e7ced86e9651d43545250b39442d6429`, locally generated conversation artifact `runx-console-ui-demo.html`; **not yet stored in the repository**.
 >
-> **Product owner decision (explicit):** Continue development planning based on the validated Demo: 6 primary menus, second-level groups and bounded UX behavior below. **Release target:** TBD; existing v0.6 [#152](https://github.com/kaicreator-mm/runx/issues/152) is separately researching Service Exposure & Ingress and is NOT commandeered here.
+> **Product owner decision (explicit):** Continue development planning based on the validated Demo: 6 primary menus, second-level groups and bounded UX behavior below. **Release target:** **runx v0.5.1 (PRODUCT_OWNER_SELECTED / SCOPE_REVIEW_PENDING)**. The version integration branch is `version/v0.5.1`, created from `main@d0e4dc6aa364b75a2ca9c87c5ec1b204a07fe2d6`. This is a v0.5.x Console productization release. Existing v0.6 [#152](https://github.com/kaicreator-mm/runx/issues/152) separately researches Service Exposure & Ingress and is NOT commandeered here.
 >
 > **Evidence types:** USER_DIRECTED = IA and demo acceptance; SOURCE_CONFIRMED = current code; DOCUMENTED_RELEASE = frozen release limitations; PRODUCT_PROPOSAL = not yet independently reviewed; UNKNOWN = must not be reported as shipped.
 
@@ -104,9 +104,11 @@ System configuration, tenant and roles, credentials/secrets/SSH keys/API tokens,
 
 ## 5. Scope cut and data-source feasibility
 
-**P0 with existing adapters where code-proven:** menu IA; Overview authorized Jobs+Environments; Job details/log/evidence, Environment list/execute/save/release/resume/delete, RuntimeRevision detail by known ID, fixed-pool/lease views, Woodpecker relationship, scoped Settings. Improve UI truth, errors, tenant and responsive presentation without new semantic engines.
+**v0.5.1 P0 with existing adapters where code-proven:** menu IA; Overview authorized Jobs+Environments; Job details/log/evidence, Environment list/execute/save/release/resume/delete, RuntimeRevision detail by known ID, fixed-pool/lease views, Woodpecker relationship, scoped Settings. Improve UI truth, errors, tenant and responsive presentation without new semantic engines.
 
 **Conditional Product/L2 data gaps, never fake P0 completions:** discover/list RuntimeRevisions (active API currently detail-by-ID); full workload relation graph and live deployment capability inventory; accurate OSS+Checkpoint+cache physical totals; persistent and authorized Reuse Telemetry HTTP/read API and host adapter composition; **Job-from-newly-built-digest integrated path (P0 target, acceptance BLOCKED until real API proof)**; dynamic gateway/topology; WSL/SSH/Termux host attachment; Maven/Gradle resolver-compatible reuse. For each approved gap, L2 must define owning read/mutation contract, tenant/role, failure/currentness, and real-host evidence. If absent and not approved, UI must honestly show NOT_SUPPORTED/UNAVAILABLE or omit operational controls.
+
+**v0.5.1 explicitly excludes implementing new Maven/Gradle reuse adapters, WSL/SSH/Termux attachment runtime backends, new cloud provider families or Service/Ingress lifecycle.** UI may show unsupported candidates with clear NOT_SUPPORTED status but must not claim their availability or create inert enabled controls. The Dockerfile→Job journey is an accepted Product target requiring real end-to-end validation; not mere UI mock data.
 
 **Explicit future scope:** long-running Service/exposure and Cloudflare Tunnel (§ v0.6 research #152), additional package ecosystems, predictive prefetch, broad enterprise cost center analytics, arbitrary full VM snapshot and HA multi-active. Product version assigned only by owner.
 
@@ -134,7 +136,7 @@ HTML mock names/statuses/counters and API placeholders are illustration only. Th
 
 ## 8. Required owner decisions
 
-D01 Which release/version receives this UI refresh, without rewriting v0.4/v0.5 freezes or silently taking over v0.6 #152? **TBD**.
+D01 **RESOLVED_BY_USER_DIRECTION:** UI refresh targets **v0.5.1**; no changes to frozen v0.4.0/v0.5.0 release scope and no import of v0.6 #152. The version number is fixed as planning identity; Product Freeze, approved issue/Task DAG, release readiness and tag are NOT implied.
 D02 Dockerfile→Job newly-built Revision: user-approved Demo requires this create-workload journey for Job **and** Environment. Treat it as a P0 target **unless Product owner formally scopes it out**. Current integrated source/API evidence is insufficient to claim CJ02 PASS; L2 must bind OCI published digest to existing JobSpec and prove submit/admission/terminal (or identify the minimal additive contract), with independent real tests.
 D03 Is full Maven/Gradle reuse part of this UI release? Not stated as delivery deadline and not shipped; **recommended NO for first release, still visible as NOT_SUPPORTED**.
 D04 Inbound WSL/SSH/Termux: navigation and ability to inspect candidates accepted, but executable adapters need independent L1/PRD scope and real-host validation.
