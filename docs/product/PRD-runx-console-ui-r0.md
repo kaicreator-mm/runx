@@ -91,7 +91,7 @@ System configuration, tenant and roles, credentials/secrets/SSH keys/API tokens,
 | ID | Scenario | Required observable outcome |
 | --- | --- | --- |
 | CJ01 | First visit/overview | The 6 menus and intended level-2 choices are reachable on desktop/mobile/keyboard; current Job+Environment + resource summaries distinguish zero, unknown, unauthorized and unreachable |
-| CJ02 | Dockerfile→one-off Job | Import authorized context+Dockerfile, verify real OCI published digest, specify Job, submit, track actual Job terminal/logs/placement or surface explicit missing contract; never claim success without owning API |
+| CJ02 | Dockerfile→one-off Job | Import authorized context+Dockerfile, verify real OCI published digest, specify Job, submit through the authoritative Job API, then track real Job state/logs/placement. **Full end-to-end success is required for CJ02 PASS; absence of a route/contract is BLOCKED, not an acceptable substitute.** |
 | CJ03 | Dockerfile/OCI→persistent Environment | Create from published RuntimeRevision or allowed prebuilt OCI identity, Execute, Save, Save-then-Release, Resume; show correct Workspace Root/Checkpoint and current operation outcomes |
 | CJ04 | Workload→resources→back | Authorized Job or Env links to known Lease/Worker/Runtime/Network/Storage facts, scoped and time-labelled; no guessed cross-tenant join or unsupported complete graph |
 | CJ05 | Storage and gateway | Show specific backend, actual inventory scope, configured gateway health and network policy; unavailable probes do not display green and local fs is not total storage |
@@ -106,7 +106,7 @@ System configuration, tenant and roles, credentials/secrets/SSH keys/API tokens,
 
 **P0 with existing adapters where code-proven:** menu IA; Overview authorized Jobs+Environments; Job details/log/evidence, Environment list/execute/save/release/resume/delete, RuntimeRevision detail by known ID, fixed-pool/lease views, Woodpecker relationship, scoped Settings. Improve UI truth, errors, tenant and responsive presentation without new semantic engines.
 
-**Conditional Product/L2 data gaps, never fake P0 completions:** discover/list RuntimeRevisions (active API currently detail-by-ID); full workload relation graph and live deployment capability inventory; accurate OSS+Checkpoint+cache physical totals; persistent and authorized Reuse Telemetry HTTP/read API and host adapter composition; Job-from-newly-built-digest integrated path; dynamic gateway/topology; WSL/SSH/Termux host attachment; Maven/Gradle resolver-compatible reuse. For each approved gap, L2 must define owning read/mutation contract, tenant/role, failure/currentness, and real-host evidence. If absent and not approved, UI must honestly show NOT_SUPPORTED/UNAVAILABLE or omit operational controls.
+**Conditional Product/L2 data gaps, never fake P0 completions:** discover/list RuntimeRevisions (active API currently detail-by-ID); full workload relation graph and live deployment capability inventory; accurate OSS+Checkpoint+cache physical totals; persistent and authorized Reuse Telemetry HTTP/read API and host adapter composition; **Job-from-newly-built-digest integrated path (P0 target, acceptance BLOCKED until real API proof)**; dynamic gateway/topology; WSL/SSH/Termux host attachment; Maven/Gradle resolver-compatible reuse. For each approved gap, L2 must define owning read/mutation contract, tenant/role, failure/currentness, and real-host evidence. If absent and not approved, UI must honestly show NOT_SUPPORTED/UNAVAILABLE or omit operational controls.
 
 **Explicit future scope:** long-running Service/exposure and Cloudflare Tunnel (§ v0.6 research #152), additional package ecosystems, predictive prefetch, broad enterprise cost center analytics, arbitrary full VM snapshot and HA multi-active. Product version assigned only by owner.
 
@@ -135,7 +135,7 @@ HTML mock names/statuses/counters and API placeholders are illustration only. Th
 ## 8. Required owner decisions
 
 D01 Which release/version receives this UI refresh, without rewriting v0.4/v0.5 freezes or silently taking over v0.6 #152? **TBD**.
-D02 Must Dockerfile→Job newly-built Revision be P0? User wants create-workload flow; **Product intent YES**, implementation route needs L2/contract evidence; first release may need scoped API gap approval.
+D02 Dockerfile→Job newly-built Revision: user-approved Demo requires this create-workload journey for Job **and** Environment. Treat it as a P0 target **unless Product owner formally scopes it out**. Current integrated source/API evidence is insufficient to claim CJ02 PASS; L2 must bind OCI published digest to existing JobSpec and prove submit/admission/terminal (or identify the minimal additive contract), with independent real tests.
 D03 Is full Maven/Gradle reuse part of this UI release? Not stated as delivery deadline and not shipped; **recommended NO for first release, still visible as NOT_SUPPORTED**.
 D04 Inbound WSL/SSH/Termux: navigation and ability to inspect candidates accepted, but executable adapters need independent L1/PRD scope and real-host validation.
 D05 Full Cache analytics and cross-backend totals: data gaps; don't block the menu architecture, but never display fabricated data.
