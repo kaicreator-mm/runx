@@ -1,0 +1,56 @@
+{
+  "assessed_at": "2026-10-09T10:31:10.672Z",
+  "environment_id": "windows-realhost:win32-10.0.26200:Nilar",
+  "journeys": [
+    {
+      "journey": "CJ-V05-OCI-REPLACEMENT",
+      "executability": "EXECUTABLE_HERE",
+      "missing_tuple": null
+    },
+    {
+      "journey": "CJ-V05-NPM-COLD",
+      "executability": "EXECUTABLE_HERE",
+      "missing_tuple": null
+    },
+    {
+      "journey": "CJ-V05-PYPI-COLD",
+      "executability": "EXECUTABLE_HERE",
+      "missing_tuple": null
+    },
+    {
+      "journey": "CJ-V05-NATIVE-DELEGATION",
+      "executability": "EXECUTABLE_HERE",
+      "missing_tuple": null
+    },
+    {
+      "journey": "CJ-V05-PRIVATE-ISOLATION",
+      "executability": "EXECUTABLE_HERE",
+      "missing_tuple": null
+    },
+    {
+      "journey": "CJ-V05-SHARED-UNAVAILABLE",
+      "executability": "EXECUTABLE_HERE",
+      "missing_tuple": null
+    },
+    {
+      "journey": "CJ-V05-NO-SAFE-SOURCE",
+      "executability": "EXECUTABLE_HERE",
+      "missing_tuple": null
+    },
+    {
+      "journey": "CJ-V05-PRESSURE",
+      "executability": "EXECUTABLE_HERE",
+      "missing_tuple": null
+    },
+    {
+      "journey": "CJ-V05-NEGATIVE-VALUE-BYPASS",
+      "executability": "EXECUTABLE_HERE",
+      "missing_tuple": null
+    },
+    {
+      "journey": "CJ-V05-DISABLED",
+      "executability": "EXECUTABLE_HERE",
+      "missing_tuple": null
+    }
+  ]
+}

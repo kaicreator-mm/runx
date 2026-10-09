@@ -1,0 +1,255 @@
+{
+  "aggregator": "packages/control-plane/src/reuse-telemetry.ts aggregateReuseEvents (T-008)",
+  "total_accepted_event_count": 60,
+  "total_rejected_events": {
+    "count": 0,
+    "reasons": {
+      "invalid_schema": 0,
+      "invalid_measurement": 0
+    }
+  },
+  "totals_12_3": {
+    "origin_metadata_control_bytes": {
+      "total_bytes": 1665,
+      "measured_contribution_bytes": 1665,
+      "measurement_quality": "observed",
+      "contributing_event_count": 23
+    },
+    "origin_artifact_body_bytes": {
+      "total_bytes": null,
+      "measured_contribution_bytes": 60376,
+      "measurement_quality": "observed",
+      "contributing_event_count": 23
+    },
+    "shared_served_bytes": {
+      "total_bytes": 21907,
+      "measured_contribution_bytes": 21907,
+      "measurement_quality": "observed",
+      "contributing_event_count": 21
+    },
+    "native_observed_bytes": {
+      "total_bytes": null,
+      "measured_contribution_bytes": 0,
+      "measurement_quality": "not_measured",
+      "contributing_event_count": 1
+    },
+    "physical_retained_delta_bytes": {
+      "total_bytes": null,
+      "measured_contribution_bytes": 1633,
+      "measurement_quality": "observed",
+      "contributing_event_count": 9
+    },
+    "current_measured_physical_bytes": {
+      "total_bytes": null,
+      "measured_contribution_bytes": 0,
+      "measurement_quality": "not_measured",
+      "contributing_event_count": 0
+    },
+    "eviction_accounting": {
+      "evicted_bytes_total": 1022,
+      "evicted_measurement_quality": "exact",
+      "evicted_contributing_event_count": 1,
+      "evicted_measured_event_count": 1,
+      "refetched_origin_bytes_total": null,
+      "refetched_measurement_quality": "exact",
+      "refetched_contributing_event_count": 1,
+      "refetched_measured_event_count": 0,
+      "net_eviction_savings_bytes": null
+    },
+    "failure_bypass_reasons": {
+      "verdict_tallies": {
+        "native_hit": 1,
+        "shared_lookup_hit": 10,
+        "shared_lookup_miss": 25,
+        "origin_only": 9,
+        "bypass": 1,
+        "reject": 3,
+        "failure": 5
+      },
+      "reason_code_tallies": {
+        "native_hit": 1,
+        "shared_object_available": 10,
+        "shared_object_missing": 25,
+        "shared_object_unavailable": 0,
+        "reuse_policy_not_eligible": 0,
+        "reuse_disabled": 1,
+        "no_safe_shared_source": 8,
+        "budget_not_permitted": 0,
+        "mutable_reference_requires_resolution": 0,
+        "integrity_mismatch": 2,
+        "scope_not_authorized": 1,
+        "unsafe_source": 0,
+        "origin_denied": 2,
+        "origin_unavailable": 3,
+        "auth_failure": 0,
+        "resolution_failed": 0
+      },
+      "eviction_reason_tallies": {
+        "storage_quota": 0,
+        "storage_pressure": 2,
+        "ttl_expired": 0,
+        "manual_policy": 0,
+        "tenant_policy": 0
+      }
+    },
+    "reconciliation": {
+      "status": "not_computable",
+      "expected_served_bytes": 56757,
+      "observed_served_bytes": 56757,
+      "delta_bytes": 0,
+      "measurement_quality": "not_measured",
+      "mismatched_journey_count": 0,
+      "not_computable_journey_count": 2,
+      "findings": [
+        {
+          "operation_id": "relay-op-1",
+          "finding": "journey_identity_conflict",
+          "expected_bytes": null,
+          "observed_bytes": null,
+          "delta_bytes": null
+        },
+        {
+          "operation_id": "relay-op-2",
+          "finding": "journey_identity_conflict",
+          "expected_bytes": null,
+          "observed_bytes": null,
+          "delta_bytes": null
+        }
+      ],
+      "findings_truncated": false
+    },
+    "accepted_event_count": 60,
+    "provenance": {
+      "first_event_timestamp": "2026-10-09T10:27:13Z",
+      "last_event_timestamp": "2026-10-09T10:28:08Z",
+      "operation_count": 24,
+      "event_refs": [
+        "2026-10-09T10:27:13Z/relay-op-1",
+        "2026-10-09T10:27:13Z/relay-op-1",
+        "2026-10-09T10:27:13Z/relay-op-1",
+        "2026-10-09T10:27:13Z/relay-op-2",
+        "2026-10-09T10:27:13Z/relay-op-2",
+        "2026-10-09T10:27:13Z/rh-npm-n1-sri-mismatch",
+        "2026-10-09T10:27:13Z/rh-npm-n1-sri-mismatch",
+        "2026-10-09T10:27:13Z/rh-npm-n1-recovery",
+        "2026-10-09T10:27:13Z/rh-npm-n1-recovery",
+        "2026-10-09T10:27:16Z/relay-op-1",
+        "2026-10-09T10:27:16Z/relay-op-2",
+        "2026-10-09T10:27:16Z/relay-op-2",
+        "2026-10-09T10:27:16Z/relay-op-2",
+        "2026-10-09T10:27:20Z/relay-op-3",
+        "2026-10-09T10:27:20Z/relay-op-4",
+        "2026-10-09T10:27:20Z/relay-op-4",
+        "2026-10-09T10:27:21Z/rh-pypi-n1-unhashed",
+        "2026-10-09T10:27:21Z/rh-pypi-n2-hash-mismatch",
+        "2026-10-09T10:27:21Z/rh-pypi-n2-hash-mismatch",
+        "2026-10-09T10:27:21Z/rh-pypi-n2-shared-corruption-observe",
+        "2026-10-09T10:27:21Z/rh-pypi-n2-shared-corruption-observe",
+        "2026-10-09T10:27:28.853Z/rh-native-cold-1",
+        "2026-10-09T10:27:29Z/rh-native-cold-1",
+        "2026-10-09T10:27:50.723Z/rh-native-warm-2",
+        "2026-10-09T10:27:55Z/relay-op-1",
+        "2026-10-09T10:27:55Z/relay-op-1",
+        "2026-10-09T10:27:55Z/relay-op-1",
+        "2026-10-09T10:27:59Z/rh-priv-tenant-a-admit",
+        "2026-10-09T10:27:59Z/rh-priv-tenant-a-admit",
+        "2026-10-09T10:27:59Z/rh-priv-tenant-a-admit",
+        "2026-10-09T10:27:59Z/rh-priv-tenant-beta-deny",
+        "2026-10-09T10:27:59Z/rh-priv-tenant-beta-deny",
+        "2026-10-09T10:27:59Z/rh-priv-tenant-beta-deny",
+        "2026-10-09T10:27:59Z/rh-priv-unbound-scope-reject",
+        "2026-10-09T10:28:00Z/rh-su-warm-1",
+        "2026-10-09T10:28:00Z/rh-su-warm-1",
+        "2026-10-09T10:28:00Z/rh-su-warm-1",
+        "2026-10-09T10:28:00Z/rh-su-outage-2",
+        "2026-10-09T10:28:00Z/rh-su-outage-2",
+        "2026-10-09T10:28:00Z/rh-su-outage-2",
+        "2026-10-09T10:28:00Z/rh-su-recovery-3",
+        "2026-10-09T10:28:00Z/rh-su-recovery-3",
+        "2026-10-09T10:28:00Z/rh-nss-warm-1",
+        "2026-10-09T10:28:00Z/rh-nss-warm-1",
+        "2026-10-09T10:28:00Z/rh-nss-warm-1",
+        "2026-10-09T10:28:00Z/rh-nss-fail-1",
+        "2026-10-09T10:28:00Z/rh-nss-fail-1",
+        "2026-10-09T10:28:00Z/rh-nss-fail-1",
+        "2026-10-09T10:28:00Z/rh-nss-fail-2",
+        "2026-10-09T10:28:01Z/rh-nss-fail-2",
+        "2026-10-09T10:28:01Z/rh-nss-fail-2",
+        "2026-10-09T10:28:04Z/rh-press-fill-1",
+        "2026-10-09T10:28:04Z/rh-press-fill-2",
+        "2026-10-09T10:28:04Z/reuse-scope",
+        "2026-10-09T10:28:04Z/reuse-scope",
+        "2026-10-09T10:28:04.818Z/rh-press-refetch-1",
+        "2026-10-09T10:28:06Z/relay-op-1",
+        "2026-10-09T10:28:06Z/relay-op-1",
+        "2026-10-09T10:28:06Z/relay-op-1",
+        "2026-10-09T10:28:08Z/relay-op-1"
+      ],
+      "event_refs_truncated": false
+    }
+  },
+  "reconciliation": {
+    "status": "not_computable",
+    "expected_served_bytes": 56757,
+    "observed_served_bytes": 56757,
+    "delta_bytes": 0,
+    "measurement_quality": "not_measured",
+    "mismatched_journey_count": 0,
+    "not_computable_journey_count": 2,
+    "findings": [
+      {
+        "operation_id": "relay-op-1",
+        "finding": "journey_identity_conflict",
+        "expected_bytes": null,
+        "observed_bytes": null,
+        "delta_bytes": null
+      },
+      {
+        "operation_id": "relay-op-2",
+        "finding": "journey_identity_conflict",
+        "expected_bytes": null,
+        "observed_bytes": null,
+        "delta_bytes": null
+      }
+    ],
+    "findings_truncated": false
+  },
+  "per_journey_reconciliation": {
+    "CJ-V05-OCI-REPLACEMENT": "no_events",
+    "CJ-V05-NPM-COLD": "reconciled",
+    "CJ-V05-PYPI-COLD": "reconciled",
+    "CJ-V05-NATIVE-DELEGATION": "not_computable",
+    "CJ-V05-PRIVATE-ISOLATION": "reconciled",
+    "CJ-V05-SHARED-UNAVAILABLE": "reconciled",
+    "CJ-V05-NO-SAFE-SOURCE": "reconciled",
+    "CJ-V05-PRESSURE": "not_computable",
+    "CJ-V05-NEGATIVE-VALUE-BYPASS": "reconciled",
+    "CJ-V05-DISABLED": "reconciled"
+  },
+  "storage_accounting_ledger": {
+    "events_total": 7,
+    "evict_events": 1,
+    "evicted_bytes_total": 1022,
+    "refetch_after_eviction_events": 1
+  },
+  "tuple_reconciliation": {
+    "status": "not_computable",
+    "envelope_stream_served_bytes": 56757,
+    "findings": [
+      {
+        "operation_id": "relay-op-1",
+        "finding": "journey_identity_conflict",
+        "expected_bytes": null,
+        "observed_bytes": null,
+        "delta_bytes": null
+      },
+      {
+        "operation_id": "relay-op-2",
+        "finding": "journey_identity_conflict",
+        "expected_bytes": null,
+        "observed_bytes": null,
+        "delta_bytes": null
+      }
+    ]
+  }
+}

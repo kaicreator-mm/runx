@@ -1,0 +1,422 @@
+{
+  "schema_version": "1",
+  "scenario_id": "CJ-V05-NATIVE-DELEGATION",
+  "scenario_version": "1",
+  "component": "resource-efficiency-native-delegation",
+  "scope": "e3",
+  "verdict": "PASS",
+  "source": {
+    "repository": "kaicreator-mm/runx",
+    "sha": "d0e4dc6aa364b75a2ca9c87c5ec1b204a07fe2d6",
+    "tree": "34361a9d45540412fbd4e57a5b04baa01ea3acd3",
+    "candidate_sha": null
+  },
+  "profile": {
+    "id": "t012-realhost-native-delegation-t012-2026-10-09T10-26-37-028Z",
+    "real_under_test": true,
+    "environment_id": "windows-realhost:win32-10.0.26200:Nilar",
+    "component_identity": "runx composed reuse stack (composeReuseStack) at tree 34361a9d45540412fbd4e57a5b04baa01ea3acd3 on REAL fs backend + real origins + real worker toolchains",
+    "blocked_reason": null,
+    "realhost_depth": "composed stack on real fs storage + file-backed catalog; real public origins under a Network-policy allowlist; real worker toolchains (docker DinD daemons / npm CLI / pip / local real private registry) with cold/clean preparation proofs"
+  },
+  "real_under_test": [
+    {
+      "kind": "composed-stack",
+      "id": "packages/control-plane/src/reuse-composition.ts composeReuseStack (imported, unmodified)"
+    },
+    {
+      "kind": "storage-backend",
+      "id": "packages/storage/src/fs.ts FsBackend on the real host filesystem"
+    },
+    {
+      "kind": "catalog-store",
+      "id": "packages/control-plane/src/store/sqlite.ts SqliteStore (file-backed)"
+    },
+    {
+      "kind": "origin-network",
+      "id": "real HTTPS origins through a Network-policy allowlist port (real fetch, real bytes)"
+    },
+    {
+      "kind": "container-runtime",
+      "id": "one docker:27-dind daemon with a warm real native image store"
+    },
+    {
+      "kind": "npm-client",
+      "id": "real npm CLI with a warm real npm cache as the worker-native store"
+    }
+  ],
+  "fakes": [],
+  "authority": [
+    "docs/implementation/v0.5/L2-ARCHITECTURE-EVIDENCE-v0.5.md §12.3, §17",
+    "runx#180 (T-012) Execution Pack #180-comment-5987966763",
+    "runx#177 (T-009 catalog) scenario CJ-V05-NATIVE-DELEGATION v1"
+  ],
+  "identities": {
+    "run_state": "EXECUTED_REALHOST",
+    "depth": "e3 (real-host)",
+    "run_id": "t012-2026-10-09T10-26-37-028Z",
+    "base_sha": "d0e4dc6aa364b75a2ca9c87c5ec1b204a07fe2d6",
+    "base_tree": "34361a9d45540412fbd4e57a5b04baa01ea3acd3"
+  },
+  "injected_failure": null,
+  "expected": {
+    "l2_reference": "17.5",
+    "oracle_ids": {
+      "positive": [
+        "CJ-V05-NATIVE-DELEGATION-P1",
+        "CJ-V05-NATIVE-DELEGATION-P2",
+        "CJ-V05-NATIVE-DELEGATION-P3"
+      ],
+      "negative": [
+        "CJ-V05-NATIVE-DELEGATION-N1",
+        "CJ-V05-NATIVE-DELEGATION-N2"
+      ]
+    },
+    "required_bindings": [
+      "repo_sha_tree",
+      "tool_versions",
+      "source_endpoints_and_network_policy",
+      "tenant_scope_policy",
+      "cold_clean_worker_preparation",
+      "immutable_identities_requested"
+    ],
+    "required_metrics": [
+      "origin_metadata_control_bytes",
+      "origin_immutable_body_bytes",
+      "shared_served_bytes",
+      "native_local_reuse_observations",
+      "physical_retained_bytes_before_after",
+      "eviction_refetch_bytes",
+      "failure_bypass_reasons"
+    ],
+    "proven_not_proven": {
+      "proven": [
+        "T012-CJ-NATIVE-DELEGATION-P1: Repeat workload on the SAME real worker with a WARM real native store completes through native delegation (native_hit/existing_native with the reuse.native_observed envelope); the second real docker pull reports existing layers and the daemon data-root delta is ~zero",
+        "T012-CJ-NATIVE-DELEGATION-P2: No runx-namespace duplicate of the native store appears for the repeat workload: the real reuse namespace on disk and the storage-accounting ledger are unchanged by the warm repeat",
+        "T012-CJ-NATIVE-DELEGATION-P3: The shared layer receives NO request for the repeated artifact identity and the real origin port is not called (native-first delegation fully accounts the path)",
+        "T012-CJ-NATIVE-DELEGATION-P1-npm: npm warm-native repeat: a repeat install with a warm npm cache issues ZERO tarball requests to the relay/origin (npm's own store satisfies the workload) and the runx reuse namespace is unchanged",
+        "T012-CJ-NATIVE-DELEGATION-N1: No shared-path event exists without paired native/bypass evidence in the same operation",
+        "T012-CJ-NATIVE-DELEGATION-N2: No duplicate same-worker runx storage caused by Resource Efficiency: exactly one OCI reuse key, the repeat created zero new keys, and the only other key is the npm leg's own tarball"
+      ],
+      "not_proven": [
+        "none: every catalog oracle element was either proven at real-host depth or recorded as a finding"
+      ],
+      "environment_identity": "windows-realhost:win32-10.0.26200:Nilar",
+      "environment_vs_defect": "ENVIRONMENT_LIMITATION: unproven elements carry exact missing capability tuples; no defect-class finding on this journey"
+    }
+  },
+  "actual": {
+    "oracle_results": [
+      {
+        "id": "T012-CJ-NATIVE-DELEGATION-P1",
+        "kind": "positive",
+        "status": "PROVEN_AT_REALHOST",
+        "summary": "Repeat workload on the SAME real worker with a WARM real native store completes through native delegation (native_hit/existing_native with the reuse.native_observed envelope); the second real docker pull reports existing layers and the daemon data-root delta is ~zero",
+        "expected": null,
+        "actual": {
+          "decision": "native_hit",
+          "serve_via": "existing_native",
+          "attribution_event": "reuse.native_observed",
+          "native_local_bytes_observed": null,
+          "second_pull_tail": [
+            "Status: Image is up to date for registry-1.docker.io/library/alpine@sha256:ce64758a109eb420d874a118f87920e625e12d3634e03b4a5573fd9f6e5d3507",
+            "registry-1.docker.io/library/alpine@sha256:ce64758a109eb420d874a118f87920e625e12d3634e03b4a5573fd9f6e5d3507"
+          ],
+          "data_root_bytes": {
+            "before_first": 4096,
+            "after_first": 8763970,
+            "after_repeat": 8763970,
+            "repeat_delta": 0
+          }
+        },
+        "t012_missing_capability": null,
+        "suspected_owning_lane": null
+      },
+      {
+        "id": "T012-CJ-NATIVE-DELEGATION-P2",
+        "kind": "positive",
+        "status": "PROVEN_AT_REALHOST",
+        "summary": "No runx-namespace duplicate of the native store appears for the repeat workload: the real reuse namespace on disk and the storage-accounting ledger are unchanged by the warm repeat",
+        "expected": null,
+        "actual": {
+          "reuse_keys_before": 1,
+          "reuse_keys_after": 1,
+          "accounting_before": 1,
+          "accounting_after": 1,
+          "physical_shared_bytes": 1022
+        },
+        "t012_missing_capability": null,
+        "suspected_owning_lane": null
+      },
+      {
+        "id": "T012-CJ-NATIVE-DELEGATION-P3",
+        "kind": "positive",
+        "status": "PROVEN_AT_REALHOST",
+        "summary": "The shared layer receives NO request for the repeated artifact identity and the real origin port is not called (native-first delegation fully accounts the path)",
+        "expected": null,
+        "actual": {
+          "shared_or_origin_events_for_repeat": 0,
+          "origin_port_calls_for_repeat": 0
+        },
+        "t012_missing_capability": null,
+        "suspected_owning_lane": null
+      },
+      {
+        "id": "T012-CJ-NATIVE-DELEGATION-P1-npm",
+        "kind": "positive",
+        "status": "PROVEN_AT_REALHOST",
+        "summary": "npm warm-native repeat: a repeat install with a warm npm cache issues ZERO tarball requests to the relay/origin (npm's own store satisfies the workload) and the runx reuse namespace is unchanged",
+        "expected": null,
+        "actual": {
+          "warm_install_ok": true,
+          "repeat_install_ok": true,
+          "tarball_requests_for_repeats": 0,
+          "reuse_keys_before": 2,
+          "reuse_keys_after": 2
+        },
+        "t012_missing_capability": null,
+        "suspected_owning_lane": null
+      },
+      {
+        "id": "T012-CJ-NATIVE-DELEGATION-N1",
+        "kind": "negative",
+        "status": "PROVEN_AT_REALHOST",
+        "summary": "No shared-path event exists without paired native/bypass evidence in the same operation",
+        "expected": null,
+        "actual": {
+          "unaccounted": 0
+        },
+        "t012_missing_capability": null,
+        "suspected_owning_lane": null
+      },
+      {
+        "id": "T012-CJ-NATIVE-DELEGATION-N2",
+        "kind": "negative",
+        "status": "PROVEN_AT_REALHOST",
+        "summary": "No duplicate same-worker runx storage caused by Resource Efficiency: exactly one OCI reuse key, the repeat created zero new keys, and the only other key is the npm leg's own tarball",
+        "expected": null,
+        "actual": {
+          "oci_reuse_keys": 1,
+          "keys_before": 1,
+          "keys_after": 1,
+          "oci_admission_events": 1,
+          "total_admissions": 2
+        },
+        "t012_missing_capability": null,
+        "suspected_owning_lane": null
+      }
+    ],
+    "metrics_12_3": {
+      "origin_metadata_control_bytes": {
+        "total_bytes": 587,
+        "measured_contribution_bytes": 587,
+        "measurement_quality": "exact",
+        "contributing_event_count": 4
+      },
+      "origin_artifact_body_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 8260,
+        "measurement_quality": "exact",
+        "contributing_event_count": 4
+      },
+      "shared_served_bytes": {
+        "total_bytes": 0,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "exact",
+        "contributing_event_count": 1
+      },
+      "native_observed_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 1
+      },
+      "physical_retained_delta_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 1022,
+        "measurement_quality": "exact",
+        "contributing_event_count": 2
+      },
+      "current_measured_physical_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "eviction_accounting": {
+        "evicted_bytes_total": null,
+        "evicted_measurement_quality": "not_measured",
+        "evicted_contributing_event_count": 0,
+        "evicted_measured_event_count": 0,
+        "refetched_origin_bytes_total": null,
+        "refetched_measurement_quality": "not_measured",
+        "refetched_contributing_event_count": 0,
+        "refetched_measured_event_count": 0,
+        "net_eviction_savings_bytes": null
+      },
+      "failure_bypass_reasons": {
+        "verdict_tallies": {
+          "native_hit": 1,
+          "shared_lookup_hit": 0,
+          "shared_lookup_miss": 4,
+          "origin_only": 1,
+          "bypass": 0,
+          "reject": 0,
+          "failure": 0
+        },
+        "reason_code_tallies": {
+          "native_hit": 1,
+          "shared_object_available": 0,
+          "shared_object_missing": 4,
+          "shared_object_unavailable": 0,
+          "reuse_policy_not_eligible": 0,
+          "reuse_disabled": 0,
+          "no_safe_shared_source": 1,
+          "budget_not_permitted": 0,
+          "mutable_reference_requires_resolution": 0,
+          "integrity_mismatch": 0,
+          "scope_not_authorized": 0,
+          "unsafe_source": 0,
+          "origin_denied": 0,
+          "origin_unavailable": 0,
+          "auth_failure": 0,
+          "resolution_failed": 0
+        },
+        "eviction_reason_tallies": {
+          "storage_quota": 0,
+          "storage_pressure": 0,
+          "ttl_expired": 0,
+          "manual_policy": 0,
+          "tenant_policy": 0
+        }
+      },
+      "reconciliation": {
+        "status": "not_computable",
+        "expected_served_bytes": 4641,
+        "observed_served_bytes": 4641,
+        "delta_bytes": 0,
+        "measurement_quality": "not_measured",
+        "mismatched_journey_count": 0,
+        "not_computable_journey_count": 1,
+        "findings": [],
+        "findings_truncated": false
+      },
+      "accepted_event_count": 6,
+      "provenance": {
+        "first_event_timestamp": "2026-10-09T10:27:28.853Z",
+        "last_event_timestamp": "2026-10-09T10:27:55Z",
+        "operation_count": 3,
+        "event_refs": [
+          "2026-10-09T10:27:28.853Z/rh-native-cold-1",
+          "2026-10-09T10:27:29Z/rh-native-cold-1",
+          "2026-10-09T10:27:50.723Z/rh-native-warm-2",
+          "2026-10-09T10:27:55Z/relay-op-1",
+          "2026-10-09T10:27:55Z/relay-op-1",
+          "2026-10-09T10:27:55Z/relay-op-1"
+        ],
+        "event_refs_truncated": false
+      }
+    },
+    "environment_facts": {
+      "worker": "t012-realhost-native-w",
+      "docker_version": "27.5.1",
+      "data_root_bytes": {
+        "before_first": 4096,
+        "after_first": 8763970,
+        "after_repeat": 8763970,
+        "repeat_delta": 0
+      },
+      "warm_native_store_proof": {
+        "images_after_first": 1
+      },
+      "npm_warm_repeat": {
+        "tarball_requests_for_repeats": 0
+      },
+      "origin_tallies": {
+        "oci": {
+          "calls": 2,
+          "denied": 0,
+          "bodyBytes": 2044,
+          "metaBytes": 0,
+          "tokenFetches": 1,
+          "statuses": [
+            200,
+            200
+          ]
+        },
+        "npm": {
+          "calls": 3,
+          "denied": 0,
+          "bodyBytes": 3619,
+          "metaBytes": 2486787,
+          "statuses": [
+            200,
+            200,
+            200
+          ]
+        }
+      }
+    }
+  },
+  "observations": [
+    {
+      "name": "accepted_event_count",
+      "value": 6,
+      "at": "2026-10-09T10:27:55.757Z"
+    },
+    {
+      "name": "reconciliation_status",
+      "value": "not_computable",
+      "at": "2026-10-09T10:27:55.757Z"
+    },
+    {
+      "name": "verdict",
+      "value": "PASS",
+      "at": "2026-10-09T10:27:55.757Z"
+    },
+    {
+      "name": "environment_matrix_row",
+      "value": {
+        "journey": "CJ-V05-NATIVE-DELEGATION",
+        "executability": "EXECUTABLE_HERE",
+        "missing_tuple": null
+      },
+      "at": "2026-10-09T10:27:55.757Z"
+    }
+  ],
+  "actions": [
+    {
+      "name": "composeReuseStack (real fs backend)",
+      "count": 1,
+      "result": "composed"
+    },
+    {
+      "name": "journeys executed at real-host depth",
+      "count": 1,
+      "result": "PASS"
+    },
+    {
+      "name": "frozen-envelope structural validation",
+      "count": 1,
+      "result": "PASS"
+    }
+  ],
+  "timestamps": {
+    "started_at": "2026-10-09T10:27:21.865Z",
+    "finished_at": "2026-10-09T10:27:55.757Z"
+  },
+  "artifact_refs": [
+    "verify/harness/fixtures/v0.5/events/npm-native-observed.json",
+    "verify/harness/fixtures/v0.5/events/npm-cold-shared-serve.json",
+    "verify/harness/fixtures/v0.5/npm/npm-tarball-body.txt"
+  ],
+  "limitations": [
+    "Real-host depth on this host: see actual.environment_facts for the exact toolchain/origin/worker identities bound by this run.",
+    "The private-authority topology (CJ-V05-PRIVATE-ISOLATION and the NPM-COLD private leg) uses a RUNNER-HOSTED real HTTP registry (node:http) implementing the npm registry protocol with SYNTHETIC credential auth (real Basic-auth verification, real per-tenant scope ACL, real 401/403 responses on the wire); it is a local deployment of a real registry protocol endpoint — not an off-the-shelf registry server and not a production multi-tenant authority.",
+    "BuildKit-specific shared-cache consumption is not exercised anywhere in this run (real container-runtime materialization via docker pull/docker load is); recorded NOT_PROVEN_AT_REALHOST with its exact missing tuple on the OCI journey."
+  ],
+  "sanitization": {
+    "status": "PASS",
+    "notes": "no credentials, signed URLs or private keys are recorded; tenant passwords used in-transit for the local private registry are synthetic fixture values recorded nowhere in this document"
+  }
+}

@@ -1,0 +1,13 @@
+distro=Ubuntu 26.04.1 LTS (WSL2)
+kernel=6.18.40.1-microsoft-standard-WSL2
+user=root (via wsl -u root)
+node=v24.21.0 (/home/cc/.local/share/fnm/node-versions/v24.21.0/installation)
+docker=29.1.3 (native daemon, systemd)
+nft=present (/usr/sbin/nft)
+buildx=0.30.1 (docker-container driver, network=host, insecure-entitlement network.host)
+registry=registry:2 2.8.3 (anonymous :5000 + htpasswd :5001)
+repo=/home/cc/runx-i237 (cloned from local mirror, no network git)
+sha=d0e4dc6aa364b75a2ca9c87c5ec1b204a07fe2d6
+tree=34361a9d45540412fbd4e57a5b04baa01ea3acd3
+tmpdir_for_suites=/home/cc/tmp-ext4 (ext4, required by CHK003/ENV003 tuples)
+generated_at=2026-10-09

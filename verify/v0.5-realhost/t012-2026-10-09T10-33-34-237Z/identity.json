@@ -1,0 +1,56 @@
+{
+  "run_id": "t012-2026-10-09T10-33-34-237Z",
+  "task": "T-012 / runx#180 (final real-host / cross-worker validation)",
+  "execution_pack": "#180-comment-5987966763",
+  "role": "Fresh Real-Host Validator (no source repair; fresh operator distinct from the T-011 executor)",
+  "repository": {
+    "repository": "kaicreator-mm/runx",
+    "sha": "d0e4dc6aa364b75a2ca9c87c5ec1b204a07fe2d6",
+    "tree": "34361a9d45540412fbd4e57a5b04baa01ea3acd3",
+    "branch": "HEAD",
+    "dirty": false
+  },
+  "environment": {
+    "environment_id": "windows-realhost:win32-10.0.26200:Nilar",
+    "platform": "Windows_NT 10.0.26200 (win32)",
+    "host": "Nilar",
+    "cpu_model": null,
+    "memory_total_bytes": 59262226432,
+    "memory_free_bytes_at_probe": 21460254720,
+    "toolchain": {
+      "docker_cli": "Docker version 29.7.2, build a7dcaa6",
+      "docker_server": "29.7.2 storage=overlayfs",
+      "node": "v24.21.0",
+      "npm": "11.19.0",
+      "pnpm": "10.15.1",
+      "python": "Python 3.14.7",
+      "uv": "uv 0.12.9 (9f9286029 2026-09-01 x86_64-pc-windows-msvc)"
+    },
+    "wsl": [
+      "  NAME              STATE           VERSION\r",
+      "* Ubuntu            Stopped         2\r",
+      "  docker-desktop    Running         2\r"
+    ],
+    "network_reachability": {
+      "registry.npmjs.org": "HTTP 200",
+      "pypi.org": "HTTP 200",
+      "auth.docker.io": "HTTP 200"
+    },
+    "probed_at": "2026-10-09T10:33:39.485Z"
+  },
+  "node_versions": {
+    "node": "24.21.0",
+    "v8": "13.6.233.17-node.53"
+  },
+  "catalog": {
+    "path": "verify/harness/scenarios/v0.5-catalog.json",
+    "scenarios": 10
+  },
+  "frozen_schema": "verify/harness/evidence.schema.json (imported read-only; never modified)",
+  "runner": "verify/harness/runner/v05-realhost-runner.mjs",
+  "shared_private_registry": {
+    "software": "runner-owned local npm-protocol registry (node:http; real Basic auth + per-tenant ACL + real 401/403)",
+    "url": "http://127.0.0.1:59795"
+  },
+  "generated_at": "2026-10-09T10:33:55.618Z"
+}

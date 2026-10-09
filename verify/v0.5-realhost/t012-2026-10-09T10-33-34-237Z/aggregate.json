@@ -1,0 +1,21 @@
+{
+  "aggregator": "packages/control-plane/src/reuse-telemetry.ts aggregateReuseEvents (T-008)",
+  "total_accepted_event_count": 0,
+  "total_rejected_events": 0,
+  "totals_12_3": null,
+  "reconciliation": null,
+  "per_journey_reconciliation": {
+    "CJ-V05-OCI-REPLACEMENT": "no_events"
+  },
+  "storage_accounting_ledger": {
+    "events_total": 0,
+    "evict_events": 0,
+    "evicted_bytes_total": 0,
+    "refetch_after_eviction_events": 0
+  },
+  "tuple_reconciliation": {
+    "status": "no_events",
+    "envelope_stream_served_bytes": null,
+    "findings": []
+  }
+}

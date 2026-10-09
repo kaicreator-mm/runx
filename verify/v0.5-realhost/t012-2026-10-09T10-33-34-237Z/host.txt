@@ -1,0 +1,14 @@
+host=Nilar
+platform=Windows_NT 10.0.26200 (win32)
+node=24.21.0
+docker_cli=Docker version 29.7.2, build a7dcaa6
+docker_server=29.7.2 storage=overlayfs
+npm=11.19.0
+python=Python 3.14.7
+pip_installed_via=python -m pip
+uv=uv 0.12.9 (9f9286029 2026-09-01 x86_64-pc-windows-msvc)
+network={"registry.npmjs.org":"HTTP 200","pypi.org":"HTTP 200","auth.docker.io":"HTTP 200"}
+repo_sha=d0e4dc6aa364b75a2ca9c87c5ec1b204a07fe2d6
+repo_tree=34361a9d45540412fbd4e57a5b04baa01ea3acd3
+run_id=t012-2026-10-09T10-33-34-237Z
+generated_at=2026-10-09T10:33:55.619Z

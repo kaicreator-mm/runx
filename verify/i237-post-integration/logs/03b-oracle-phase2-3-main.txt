@@ -4,11 +4,11 @@
 stdout | test/i237-oracle-main.test.ts > I237 phase 2: main@d0e4dc6 opens a real v0.4.0 database > preserves every v0.4 row through open → reuse lifecycle → close/reopen, with no schema downgrade
 I237_PHASE2 user_version=2 stable; reuse fingerprints: shared=e32e0fba72e5 private=30e26ba18b86
 
- ✓  @ecf/control-plane  test/i237-oracle-main.test.ts (2 tests) 158ms
+ ✓  @ecf/control-plane  test/i237-oracle-main.test.ts (2 tests) 136ms
 
  Test Files  1 passed (1)
       Tests  2 passed (2)
-   Start at  18:37:24
-   Duration  2.24s (import 56%, transform 36%, tests 8%)
+   Start at  18:58:28
+   Duration  2.10s (import 58%, transform 34%, tests 7%)
 
 P23_EXIT=0

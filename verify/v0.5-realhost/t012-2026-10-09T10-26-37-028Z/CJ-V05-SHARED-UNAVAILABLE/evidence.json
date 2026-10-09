@@ -1,0 +1,372 @@
+{
+  "schema_version": "1",
+  "scenario_id": "CJ-V05-SHARED-UNAVAILABLE",
+  "scenario_version": "1",
+  "component": "resource-efficiency-shared-unavailable",
+  "scope": "e3",
+  "verdict": "PASS",
+  "source": {
+    "repository": "kaicreator-mm/runx",
+    "sha": "d0e4dc6aa364b75a2ca9c87c5ec1b204a07fe2d6",
+    "tree": "34361a9d45540412fbd4e57a5b04baa01ea3acd3",
+    "candidate_sha": null
+  },
+  "profile": {
+    "id": "t012-realhost-shared-unavailable-t012-2026-10-09T10-26-37-028Z",
+    "real_under_test": true,
+    "environment_id": "windows-realhost:win32-10.0.26200:Nilar",
+    "component_identity": "runx composed reuse stack (composeReuseStack) at tree 34361a9d45540412fbd4e57a5b04baa01ea3acd3 on REAL fs backend + real origins + real worker toolchains",
+    "blocked_reason": null,
+    "realhost_depth": "composed stack on real fs storage + file-backed catalog; real public origins under a Network-policy allowlist; real worker toolchains (docker DinD daemons / npm CLI / pip / local real private registry) with cold/clean preparation proofs"
+  },
+  "real_under_test": [
+    {
+      "kind": "composed-stack",
+      "id": "packages/control-plane/src/reuse-composition.ts composeReuseStack (imported, unmodified)"
+    },
+    {
+      "kind": "storage-backend",
+      "id": "packages/storage/src/fs.ts FsBackend on the real host filesystem"
+    },
+    {
+      "kind": "catalog-store",
+      "id": "packages/control-plane/src/store/sqlite.ts SqliteStore (file-backed)"
+    },
+    {
+      "kind": "origin-network",
+      "id": "real HTTPS origins through a Network-policy allowlist port (real fetch, real bytes)"
+    },
+    {
+      "kind": "outage-injection",
+      "id": "real filesystem-level unavailability of the deployed shared object-store root (rename)"
+    }
+  ],
+  "fakes": [],
+  "authority": [
+    "docs/implementation/v0.5/L2-ARCHITECTURE-EVIDENCE-v0.5.md §12.3, §17",
+    "runx#180 (T-012) Execution Pack #180-comment-5987966763",
+    "runx#177 (T-009 catalog) scenario CJ-V05-SHARED-UNAVAILABLE v1"
+  ],
+  "identities": {
+    "run_state": "EXECUTED_REALHOST",
+    "depth": "e3 (real-host)",
+    "run_id": "t012-2026-10-09T10-26-37-028Z",
+    "base_sha": "d0e4dc6aa364b75a2ca9c87c5ec1b204a07fe2d6",
+    "base_tree": "34361a9d45540412fbd4e57a5b04baa01ea3acd3"
+  },
+  "injected_failure": null,
+  "expected": {
+    "l2_reference": "17.7",
+    "oracle_ids": {
+      "positive": [
+        "CJ-V05-SHARED-UNAVAILABLE-P1",
+        "CJ-V05-SHARED-UNAVAILABLE-P2"
+      ],
+      "negative": [
+        "CJ-V05-SHARED-UNAVAILABLE-N1",
+        "CJ-V05-SHARED-UNAVAILABLE-N2"
+      ]
+    },
+    "required_bindings": [
+      "repo_sha_tree",
+      "tool_versions",
+      "source_endpoints_and_network_policy",
+      "tenant_scope_policy",
+      "cold_clean_worker_preparation",
+      "immutable_identities_requested"
+    ],
+    "required_metrics": [
+      "origin_metadata_control_bytes",
+      "origin_immutable_body_bytes",
+      "shared_served_bytes",
+      "native_local_reuse_observations",
+      "physical_retained_bytes_before_after",
+      "eviction_refetch_bytes",
+      "failure_bypass_reasons"
+    ],
+    "proven_not_proven": {
+      "proven": [
+        "T012-CJ-SHARED-UNAVAILABLE-P1: With the shared endpoint REALLY unavailable (root renamed away on the real filesystem) and the origin route permitted by the Network policy, the exact logical result still succeeds through the real origin with byte-identical body and truthful path telemetry (shared-miss observation recorded BEFORE the origin success)",
+        "T012-CJ-SHARED-UNAVAILABLE-P2: The resolved identity set on the outage run is exactly the pinned lock identity; exactly one origin call to the pinned URL; zero shared serves claimed during the outage",
+        "T012-CJ-SHARED-UNAVAILABLE-N1: No alternate package/version/source was substituted to recover",
+        "T012-CJ-SHARED-UNAVAILABLE-N2: The shared-unavailable observation is recorded before the origin success and no shared-path success is claimed during the outage (observed miss reason recorded verbatim)",
+        "T012-CJ-SHARED-UNAVAILABLE-recovery: After restoring the shared endpoint, the shared serve path recovers with byte-identical body and the retained physical bytes on disk are unchanged from the pre-outage baseline (durable state preserved through the outage)"
+      ],
+      "not_proven": [
+        "none: every catalog oracle element was either proven at real-host depth or recorded as a finding"
+      ],
+      "environment_identity": "windows-realhost:win32-10.0.26200:Nilar",
+      "environment_vs_defect": "ENVIRONMENT_LIMITATION: unproven elements carry exact missing capability tuples; no defect-class finding on this journey"
+    }
+  },
+  "actual": {
+    "oracle_results": [
+      {
+        "id": "T012-CJ-SHARED-UNAVAILABLE-P1",
+        "kind": "positive",
+        "status": "PROVEN_AT_REALHOST",
+        "summary": "With the shared endpoint REALLY unavailable (root renamed away on the real filesystem) and the origin route permitted by the Network policy, the exact logical result still succeeds through the real origin with byte-identical body and truthful path telemetry (shared-miss observation recorded BEFORE the origin success)",
+        "expected": null,
+        "actual": {
+          "outage_outcome": "served",
+          "body_sha256": "870c0fe1096223a58d4f8832d08a7e651ea2fcadb8e6877b2fdc26b662d481dd",
+          "lookup_reason": "shared_object_missing",
+          "miss_precedes_origin_fetch": true,
+          "real_origin_call_for_outage": 1,
+          "shared_endpoint_state": "root renamed away (real fs unavailability)"
+        },
+        "t012_missing_capability": null,
+        "suspected_owning_lane": null
+      },
+      {
+        "id": "T012-CJ-SHARED-UNAVAILABLE-P2",
+        "kind": "positive",
+        "status": "PROVEN_AT_REALHOST",
+        "summary": "The resolved identity set on the outage run is exactly the pinned lock identity; exactly one origin call to the pinned URL; zero shared serves claimed during the outage",
+        "expected": null,
+        "actual": {
+          "unique_identity_fingerprints": 1,
+          "origin_calls": 1,
+          "shared_serve_events_during_outage": 0
+        },
+        "t012_missing_capability": null,
+        "suspected_owning_lane": null
+      },
+      {
+        "id": "T012-CJ-SHARED-UNAVAILABLE-N1",
+        "kind": "negative",
+        "status": "PROVEN_AT_REALHOST",
+        "summary": "No alternate package/version/source was substituted to recover",
+        "expected": null,
+        "actual": {
+          "substitutions": 0
+        },
+        "t012_missing_capability": null,
+        "suspected_owning_lane": null
+      },
+      {
+        "id": "T012-CJ-SHARED-UNAVAILABLE-N2",
+        "kind": "negative",
+        "status": "PROVEN_AT_REALHOST",
+        "summary": "The shared-unavailable observation is recorded before the origin success and no shared-path success is claimed during the outage (observed miss reason recorded verbatim)",
+        "expected": null,
+        "actual": {
+          "shared_success_events": 0,
+          "observed_miss_reason": "shared_object_missing"
+        },
+        "t012_missing_capability": null,
+        "suspected_owning_lane": null
+      },
+      {
+        "id": "T012-CJ-SHARED-UNAVAILABLE-recovery",
+        "kind": "positive",
+        "status": "PROVEN_AT_REALHOST",
+        "summary": "After restoring the shared endpoint, the shared serve path recovers with byte-identical body and the retained physical bytes on disk are unchanged from the pre-outage baseline (durable state preserved through the outage)",
+        "expected": null,
+        "actual": {
+          "served_from": "shared",
+          "physical_shared_bytes": {
+            "pre_outage": 3619,
+            "post_recovery": 3619
+          }
+        },
+        "t012_missing_capability": null,
+        "suspected_owning_lane": null
+      }
+    ],
+    "metrics_12_3": {
+      "origin_metadata_control_bytes": {
+        "total_bytes": 0,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "exact",
+        "contributing_event_count": 3
+      },
+      "origin_artifact_body_bytes": {
+        "total_bytes": 10857,
+        "measured_contribution_bytes": 10857,
+        "measurement_quality": "exact",
+        "contributing_event_count": 3
+      },
+      "shared_served_bytes": {
+        "total_bytes": 3619,
+        "measured_contribution_bytes": 3619,
+        "measurement_quality": "exact",
+        "contributing_event_count": 4
+      },
+      "native_observed_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "physical_retained_delta_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "exact",
+        "contributing_event_count": 1
+      },
+      "current_measured_physical_bytes": {
+        "total_bytes": null,
+        "measured_contribution_bytes": 0,
+        "measurement_quality": "not_measured",
+        "contributing_event_count": 0
+      },
+      "eviction_accounting": {
+        "evicted_bytes_total": null,
+        "evicted_measurement_quality": "not_measured",
+        "evicted_contributing_event_count": 0,
+        "evicted_measured_event_count": 0,
+        "refetched_origin_bytes_total": null,
+        "refetched_measurement_quality": "not_measured",
+        "refetched_contributing_event_count": 0,
+        "refetched_measured_event_count": 0,
+        "net_eviction_savings_bytes": null
+      },
+      "failure_bypass_reasons": {
+        "verdict_tallies": {
+          "native_hit": 0,
+          "shared_lookup_hit": 2,
+          "shared_lookup_miss": 5,
+          "origin_only": 0,
+          "bypass": 0,
+          "reject": 0,
+          "failure": 1
+        },
+        "reason_code_tallies": {
+          "native_hit": 0,
+          "shared_object_available": 2,
+          "shared_object_missing": 5,
+          "shared_object_unavailable": 0,
+          "reuse_policy_not_eligible": 0,
+          "reuse_disabled": 0,
+          "no_safe_shared_source": 0,
+          "budget_not_permitted": 0,
+          "mutable_reference_requires_resolution": 0,
+          "integrity_mismatch": 0,
+          "scope_not_authorized": 0,
+          "unsafe_source": 0,
+          "origin_denied": 0,
+          "origin_unavailable": 1,
+          "auth_failure": 0,
+          "resolution_failed": 0
+        },
+        "eviction_reason_tallies": {
+          "storage_quota": 0,
+          "storage_pressure": 0,
+          "ttl_expired": 0,
+          "manual_policy": 0,
+          "tenant_policy": 0
+        }
+      },
+      "reconciliation": {
+        "status": "reconciled",
+        "expected_served_bytes": 10857,
+        "observed_served_bytes": 10857,
+        "delta_bytes": 0,
+        "measurement_quality": "not_measured",
+        "mismatched_journey_count": 0,
+        "not_computable_journey_count": 0,
+        "findings": [],
+        "findings_truncated": false
+      },
+      "accepted_event_count": 8,
+      "provenance": {
+        "first_event_timestamp": "2026-10-09T10:28:00Z",
+        "last_event_timestamp": "2026-10-09T10:28:00Z",
+        "operation_count": 3,
+        "event_refs": [
+          "2026-10-09T10:28:00Z/rh-su-warm-1",
+          "2026-10-09T10:28:00Z/rh-su-warm-1",
+          "2026-10-09T10:28:00Z/rh-su-warm-1",
+          "2026-10-09T10:28:00Z/rh-su-outage-2",
+          "2026-10-09T10:28:00Z/rh-su-outage-2",
+          "2026-10-09T10:28:00Z/rh-su-outage-2",
+          "2026-10-09T10:28:00Z/rh-su-recovery-3",
+          "2026-10-09T10:28:00Z/rh-su-recovery-3"
+        ],
+        "event_refs_truncated": false
+      }
+    },
+    "environment_facts": {
+      "outage_injection": "rename of the shared object-store root on the real host filesystem (real endpoint unavailability; real fs errors on access)",
+      "origin_route": "Network policy allowlist {registry.npmjs.org} remained in force and permitted the origin throughout",
+      "observed_miss_reason_during_outage": "shared_object_missing",
+      "origin_tally": {
+        "calls": 2,
+        "denied": 0,
+        "bodyBytes": 7238,
+        "metaBytes": 0,
+        "statuses": [
+          200,
+          200
+        ]
+      },
+      "physical_shared_bytes": {
+        "pre_outage": 3619,
+        "post_recovery": 3619
+      },
+      "topology_note": "The catalog (SQLite) remained open on the host during the object-store outage (Windows cannot rename an open SQLite file); the injection therefore models shared OBJECT STORE unavailability with a live catalog — recorded truthfully."
+    }
+  },
+  "observations": [
+    {
+      "name": "accepted_event_count",
+      "value": 8,
+      "at": "2026-10-09T10:28:00.202Z"
+    },
+    {
+      "name": "reconciliation_status",
+      "value": "reconciled",
+      "at": "2026-10-09T10:28:00.202Z"
+    },
+    {
+      "name": "verdict",
+      "value": "PASS",
+      "at": "2026-10-09T10:28:00.202Z"
+    },
+    {
+      "name": "environment_matrix_row",
+      "value": {
+        "journey": "CJ-V05-SHARED-UNAVAILABLE",
+        "executability": "EXECUTABLE_HERE",
+        "missing_tuple": null
+      },
+      "at": "2026-10-09T10:28:00.202Z"
+    }
+  ],
+  "actions": [
+    {
+      "name": "composeReuseStack (real fs backend)",
+      "count": 1,
+      "result": "composed"
+    },
+    {
+      "name": "journeys executed at real-host depth",
+      "count": 1,
+      "result": "PASS"
+    },
+    {
+      "name": "frozen-envelope structural validation",
+      "count": 1,
+      "result": "PASS"
+    }
+  ],
+  "timestamps": {
+    "started_at": "2026-10-09T10:27:59.546Z",
+    "finished_at": "2026-10-09T10:28:00.202Z"
+  },
+  "artifact_refs": [
+    "verify/harness/fixtures/v0.5/events/shared-unavailable-miss.json",
+    "verify/harness/fixtures/v0.5/events/shared-unavailable-origin-fallback.json",
+    "verify/harness/fixtures/v0.5/npm/npm-tarball-body.txt"
+  ],
+  "limitations": [
+    "Real-host depth on this host: see actual.environment_facts for the exact toolchain/origin/worker identities bound by this run.",
+    "The private-authority topology (CJ-V05-PRIVATE-ISOLATION and the NPM-COLD private leg) uses a RUNNER-HOSTED real HTTP registry (node:http) implementing the npm registry protocol with SYNTHETIC credential auth (real Basic-auth verification, real per-tenant scope ACL, real 401/403 responses on the wire); it is a local deployment of a real registry protocol endpoint — not an off-the-shelf registry server and not a production multi-tenant authority.",
+    "BuildKit-specific shared-cache consumption is not exercised anywhere in this run (real container-runtime materialization via docker pull/docker load is); recorded NOT_PROVEN_AT_REALHOST with its exact missing tuple on the OCI journey."
+  ],
+  "sanitization": {
+    "status": "PASS",
+    "notes": "no credentials, signed URLs or private keys are recorded; tenant passwords used in-transit for the local private registry are synthetic fixture values recorded nowhere in this document"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "run_id": "t012-2026-10-09T10-31-05-933Z",
+  "base": {
+    "sha": "d0e4dc6aa364b75a2ca9c87c5ec1b204a07fe2d6",
+    "tree": "34361a9d45540412fbd4e57a5b04baa01ea3acd3",
+    "branch": "HEAD"
+  },
+  "result": "PARTIAL_EVIDENCE",
+  "journeys_total": 1,
+  "verdicts": {
+    "CJ-V05-OCI-REPLACEMENT": "BLOCKED"
+  },
+  "blocked_journeys": [
+    "CJ-V05-OCI-REPLACEMENT"
+  ],
+  "findings_count": 0,
+  "evidence_schema_validations_all_ok": true,
+  "generated_at": "2026-10-09T10:31:25.183Z"
+}

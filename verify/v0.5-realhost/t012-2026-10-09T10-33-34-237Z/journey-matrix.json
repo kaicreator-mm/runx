@@ -1,0 +1,19 @@
+{
+  "run_id": "t012-2026-10-09T10-33-34-237Z",
+  "journeys": [
+    {
+      "scenario_id": "CJ-V05-OCI-REPLACEMENT",
+      "verdict": "BLOCKED",
+      "depth_achieved": "blocked (see environment matrix)",
+      "proven": 0,
+      "not_proven": 1,
+      "divergent_or_failed": [],
+      "l2_reference": "17.2",
+      "environment_matrix": {
+        "journey": "CJ-V05-OCI-REPLACEMENT",
+        "executability": "EXECUTABLE_HERE",
+        "missing_tuple": null
+      }
+    }
+  ]
+}

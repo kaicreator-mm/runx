@@ -1,0 +1,12 @@
+72 /tmp/rt002-auth/htpasswd
+runx-rt002-registry-auth
+runx-rt002-registry
+anon5001: "000"
+Login Succeeded
+== SUITE RT002 full (anonymous + authenticated) ==
+
+ Test Files  1 passed (1)
+      Tests  8 passed (8)
+   Start at  18:55:36
+   Duration  22.88s (tests 98%, transform 1%, import 1%)
+

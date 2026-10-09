@@ -69,7 +69,12 @@ function assertOk<T extends { kind: string }>(outcome: T, what: string): T {
 }
 
 function publishAvailable(svc: ReuseCatalogService, identity: unknown, token: string): string {
-  const fp = assertOk(svc.beginPublication({ identity, stagingToken: token, now: NOW }), "beginPublication").fingerprint!;
+  const started = assertOk(svc.beginPublication({ identity, stagingToken: token, now: NOW }), "beginPublication") as {
+    kind: string;
+    fingerprint?: string;
+  };
+  const fp = started.fingerprint;
+  if (fp == null) throw new Error(`beginPublication returned no fingerprint: ${started.kind}`);
   assertOk(svc.recordStaging({ fingerprint: fp, stagingToken: token, now: NOW }), "recordStaging");
   assertOk(
     svc.recordVerification({

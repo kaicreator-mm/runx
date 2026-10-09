@@ -1,0 +1,192 @@
+{
+  "schema_version": "1",
+  "scenario_id": "CJ-V05-OCI-REPLACEMENT",
+  "scenario_version": "1",
+  "component": "resource-efficiency-oci-replacement",
+  "scope": "e3",
+  "verdict": "BLOCKED",
+  "source": {
+    "repository": "kaicreator-mm/runx",
+    "sha": "d0e4dc6aa364b75a2ca9c87c5ec1b204a07fe2d6",
+    "tree": "34361a9d45540412fbd4e57a5b04baa01ea3acd3",
+    "candidate_sha": null
+  },
+  "profile": {
+    "id": "t012-realhost-oci-replacement-t012-2026-10-09T10-28-56-543Z",
+    "real_under_test": false,
+    "environment_id": "windows-realhost:win32-10.0.26200:Nilar",
+    "component_identity": "runx composed reuse stack (composeReuseStack) at tree 34361a9d45540412fbd4e57a5b04baa01ea3acd3 on REAL fs backend + real origins + real worker toolchains",
+    "blocked_reason": "Error: command failed after 4 attempts: docker exec t012-realhost-oci-wa docker version --format \"{{.Server.Version}}\"\nstdout=\n\nstderr=Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n\n    at shRetry (file:///C:/xDev/kAiCreator/runx/runx-i237-validator/verify/harness/runner/v05-realhost-lib.mjs:127:9)\n    at async Object.version (file:///C:/xDev/kAiCreator/runx/runx-i237-validator/verify/harness/runner/v05-realhost-lib.mjs:488:31)\n    at async Object.journeyOciReplacement [as fn] (file:///C:/xDev/kAiCreator/runx/runx-i237-validator/verify/harness/runner/v05-realhost-oci.mjs:108:24)\n    at async main (file:///C:/xDev/kAiCreator/runx/runx-i237-validator/verify/harness/runner/v05-realhost-runner.mjs:231:17)",
+    "realhost_depth": "composed stack on real fs storage + file-backed catalog; real public origins under a Network-policy allowlist; real worker toolchains (docker DinD daemons / npm CLI / pip / local real private registry) with cold/clean preparation proofs"
+  },
+  "real_under_test": [
+    {
+      "kind": "composed-stack",
+      "id": "packages/control-plane/src/reuse-composition.ts composeReuseStack (imported, unmodified)"
+    },
+    {
+      "kind": "storage-backend",
+      "id": "packages/storage/src/fs.ts FsBackend on the real host filesystem"
+    },
+    {
+      "kind": "catalog-store",
+      "id": "packages/control-plane/src/store/sqlite.ts SqliteStore (file-backed)"
+    },
+    {
+      "kind": "origin-network",
+      "id": "real HTTPS origins through a Network-policy allowlist port (real fetch, real bytes)"
+    },
+    {
+      "kind": "container-runtime",
+      "id": "two fresh docker:27-dind daemons (dockerd 27.5.1, overlay2) as real workers"
+    },
+    {
+      "kind": "oci-origin",
+      "id": "auth.docker.io + registry-1.docker.io real registry API"
+    }
+  ],
+  "fakes": [],
+  "authority": [
+    "docs/implementation/v0.5/L2-ARCHITECTURE-EVIDENCE-v0.5.md §12.3, §17",
+    "runx#180 (T-012) Execution Pack #180-comment-5987966763",
+    "runx#177 (T-009 catalog) scenario CJ-V05-OCI-REPLACEMENT v1"
+  ],
+  "identities": {
+    "run_state": "BLOCKED_ON_ENVIRONMENT",
+    "depth": "e3 (real-host)",
+    "run_id": "t012-2026-10-09T10-28-56-543Z",
+    "base_sha": "d0e4dc6aa364b75a2ca9c87c5ec1b204a07fe2d6",
+    "base_tree": "34361a9d45540412fbd4e57a5b04baa01ea3acd3"
+  },
+  "injected_failure": null,
+  "expected": {
+    "l2_reference": "17.2",
+    "oracle_ids": {
+      "positive": [
+        "CJ-V05-OCI-REPLACEMENT-P1",
+        "CJ-V05-OCI-REPLACEMENT-P2",
+        "CJ-V05-OCI-REPLACEMENT-P3",
+        "CJ-V05-OCI-REPLACEMENT-P4",
+        "CJ-V05-OCI-REPLACEMENT-P5",
+        "CJ-V05-OCI-REPLACEMENT-P6"
+      ],
+      "negative": [
+        "CJ-V05-OCI-REPLACEMENT-N1",
+        "CJ-V05-OCI-REPLACEMENT-N2"
+      ]
+    },
+    "required_bindings": [
+      "repo_sha_tree",
+      "tool_versions",
+      "source_endpoints_and_network_policy",
+      "tenant_scope_policy",
+      "cold_clean_worker_preparation",
+      "immutable_identities_requested"
+    ],
+    "required_metrics": [
+      "origin_metadata_control_bytes",
+      "origin_immutable_body_bytes",
+      "shared_served_bytes",
+      "native_local_reuse_observations",
+      "physical_retained_bytes_before_after",
+      "eviction_refetch_bytes",
+      "failure_bypass_reasons"
+    ],
+    "proven_not_proven": {
+      "proven": [],
+      "not_proven": [
+        "CJ-V05-OCI-REPLACEMENT-env: execution failure: command failed after 4 attempts: docker exec t012-realhost-oci-wa docker version --format \"{{.Server.Version}}\"\nstdout=\n\nstderr=Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n"
+      ],
+      "environment_identity": "windows-realhost:win32-10.0.26200:Nilar",
+      "environment_vs_defect": "ENVIRONMENT_LIMITATION: unproven elements carry exact missing capability tuples; no defect-class finding on this journey"
+    }
+  },
+  "actual": {
+    "oracle_results": [
+      {
+        "id": "CJ-V05-OCI-REPLACEMENT-env",
+        "kind": "negative",
+        "status": "NOT_PROVEN_AT_REALHOST",
+        "summary": "Journey execution could not complete on this host; the exact error is recorded verbatim (environment inability, not a candidate defect).",
+        "expected": null,
+        "actual": null,
+        "t012_missing_capability": "execution failure: command failed after 4 attempts: docker exec t012-realhost-oci-wa docker version --format \"{{.Server.Version}}\"\nstdout=\n\nstderr=Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n",
+        "suspected_owning_lane": null
+      }
+    ],
+    "metrics_12_3": null,
+    "environment_facts": {
+      "environment_matrix": {
+        "journey": "CJ-V05-OCI-REPLACEMENT",
+        "executability": "EXECUTABLE_HERE",
+        "missing_tuple": null
+      }
+    }
+  },
+  "observations": [
+    {
+      "name": "accepted_event_count",
+      "value": 0,
+      "at": "2026-10-09T10:29:16.774Z"
+    },
+    {
+      "name": "reconciliation_status",
+      "value": "no_events",
+      "at": "2026-10-09T10:29:16.774Z"
+    },
+    {
+      "name": "verdict",
+      "value": "BLOCKED",
+      "at": "2026-10-09T10:29:16.774Z"
+    },
+    {
+      "name": "environment_matrix_row",
+      "value": {
+        "journey": "CJ-V05-OCI-REPLACEMENT",
+        "executability": "EXECUTABLE_HERE",
+        "missing_tuple": null
+      },
+      "at": "2026-10-09T10:29:16.774Z"
+    }
+  ],
+  "actions": [
+    {
+      "name": "composeReuseStack (real fs backend)",
+      "count": 1,
+      "result": "composed"
+    },
+    {
+      "name": "journeys executed at real-host depth",
+      "count": 0,
+      "result": "BLOCKED"
+    },
+    {
+      "name": "frozen-envelope structural validation",
+      "count": 1,
+      "result": "PASS"
+    }
+  ],
+  "timestamps": {
+    "started_at": "2026-10-09T10:29:16.774Z",
+    "finished_at": "2026-10-09T10:29:16.774Z"
+  },
+  "artifact_refs": [
+    "verify/harness/fixtures/v0.5/oci/oci-layer-blob.txt",
+    "verify/harness/fixtures/v0.5/oci/oci-config-blob.txt",
+    "verify/harness/fixtures/v0.5/oci/oci-manifest.json",
+    "verify/harness/fixtures/v0.5/oci/oci-manifest-corrupt.json",
+    "verify/harness/fixtures/v0.5/events/oci-worker-a-cold-origin-fetch.json",
+    "verify/harness/fixtures/v0.5/events/oci-worker-b-shared-serve.json",
+    "verify/harness/fixtures/v0.5/events/oci-mutable-tag-resolution-failure.json"
+  ],
+  "limitations": [
+    "Real-host depth on this host: see actual.environment_facts for the exact toolchain/origin/worker identities bound by this run.",
+    "The private-authority topology (CJ-V05-PRIVATE-ISOLATION and the NPM-COLD private leg) uses a RUNNER-HOSTED real HTTP registry (node:http) implementing the npm registry protocol with SYNTHETIC credential auth (real Basic-auth verification, real per-tenant scope ACL, real 401/403 responses on the wire); it is a local deployment of a real registry protocol endpoint — not an off-the-shelf registry server and not a production multi-tenant authority.",
+    "BuildKit-specific shared-cache consumption is not exercised anywhere in this run (real container-runtime materialization via docker pull/docker load is); recorded NOT_PROVEN_AT_REALHOST with its exact missing tuple on the OCI journey.",
+    "BLOCKED: Error: command failed after 4 attempts: docker exec t012-realhost-oci-wa docker version --format \"{{.Server.Version}}\"\nstdout=\n\nstderr=Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n\n    at shRetry (file:///C:/xDev/kAiCreator/runx/runx-i237-validator/verify/harness/runner/v05-realhost-lib.mjs:127:9)\n    at async Object.version (file:///C:/xDev/kAiCreator/runx/runx-i237-validator/verify/harness/runner/v05-realhost-lib.mjs:488:31)\n    at async Object.journeyOciReplacement [as fn] (file:///C:/xDev/kAiCreator/runx/runx-i237-validator/verify/harness/runner/v05-realhost-oci.mjs:108:24)\n    at async main (file:///C:/xDev/kAiCreator/runx/runx-i237-validator/verify/harness/runner/v05-realhost-runner.mjs:231:17)"
+  ],
+  "sanitization": {
+    "status": "PASS",
+    "notes": "no credentials, signed URLs or private keys are recorded; tenant passwords used in-transit for the local private registry are synthetic fixture values recorded nowhere in this document"
+  }
+}

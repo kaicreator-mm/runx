@@ -1,0 +1,10 @@
+host=Nilar
+platform=Windows_NT 10.0.26200 (win32)
+node=v24.21.0
+pnpm=10.15.1
+docker_server=29.7.2 (Docker Desktop, WSL2 backend)
+candidate_sha=d0e4dc6aa364b75a2ca9c87c5ec1b204a07fe2d6
+candidate_tree=34361a9d45540412fbd4e57a5b04baa01ea3acd3
+worktree=runx/runx-i237-validator (branch task/runx-i237-validator, based on candidate)
+realhost_runs_executed_at=detached d0e4dc6 (clean tree enforced by runner)
+generated_at=2026-10-09
