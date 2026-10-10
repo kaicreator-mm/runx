@@ -192,10 +192,13 @@ export type DeploymentTenant = z.infer<typeof DeploymentTenantSchema>;
 export const CliConfigSchema = z.object({
   deployment: z.string().min(1).default("dev"),
   /**
-   * T01: explicit deployment-effective tenant (absent = see
-   * resolveEffectiveTenant; never silently derived from `deployment`).
+   * T01: explicit deployment-effective tenant. Absent (key omitted /
+   * undefined) = see resolveEffectiveTenant; never silently derived from
+   * `deployment`. An EXPLICIT null is rejected at parse time (typed
+   * rejection): null is an erasing override on the owner identity property,
+   * not absence, and must not clear a configured tenant (#263 P2-271-03).
    */
-  tenant: DeploymentTenantSchema.nullish(),
+  tenant: DeploymentTenantSchema.optional(),
   homeRegion: z.string().min(1).default("fake-east"),
   /** HMAC secret for agent tokens; generated (with a warning) when empty. */
   agentSecret: z.string().default(""),
@@ -437,15 +440,18 @@ export const FRESH_DEPLOYMENT_TENANT = "default";
  * Result of resolving the one deployment-effective tenant from CLI config.
  * W01 binds this contract when composing the control plane / Admin:
  * - "configured": owner-specified explicit tenant; adopt verbatim.
- * - "fresh-default": no config file, built-in dev deployment, no tenant —
- *   a fresh install with no persisted state; the built-in default is safe.
+ * - "fresh-default": no config file, built-in dev deployment, no tenant, and
+ *   the configured persistence file does NOT exist on disk — a fresh install
+ *   with provably empty persisted state; the built-in default is safe.
  * - "unresolved": a deployment identity exists but no explicit tenant, so
  *   already-populated tenant identities cannot be classified from CLI-only
- *   config. FAIL CLOSED: the CP/Admin authoritative source must quarantine or
+ *   config. This includes freshness-UNPROVEN states: an existing (possibly
+ *   foreign/mixed/legacy) persistence file at dbPath proves nothing about its
+ *   rows. FAIL CLOSED: the CP/Admin authoritative source must quarantine or
  *   deny mismatched legacy rows (or migrate them through an explicit
- *   authenticated path). Never silently retag, coalesce, or resolve to a
- *   first/arbitrary historical tenant; never derive a tenant from the
- *   deployment ID.
+ *   authenticated path), pending the W01 persisted Store verification.
+ *   Never silently retag, coalesce, or resolve to a first/arbitrary
+ *   historical tenant; never derive a tenant from the deployment ID.
  */
 export type EffectiveTenantResolution =
   | { kind: "configured"; tenant: string }
@@ -454,13 +460,33 @@ export type EffectiveTenantResolution =
 
 /**
  * Resolve the deployment-effective tenant. `source` is the LoadedConfig.source
- * of the config actually loaded (null = pure built-in defaults, i.e. fresh).
- * Never logs or embeds secrets; diagnostics name only non-secret config keys.
+ * of the config actually loaded (null = no config file). Never logs or embeds
+ * secrets; diagnostics name only non-secret config keys.
+ *
+ * Freshness discipline (#263 P1-271-01): "fresh-KNOWN" requires more than an
+ * absent config file — the configured persistence file (dbPath) must NOT
+ * exist on disk, so persisted state is provably empty. A dbPath that exists
+ * (explicit or built-in default) may contain prior foreign/mixed/legacy
+ * tenant rows that CLI-only config cannot classify: freshness is UNPROVEN and
+ * the result is "unresolved" (fail closed) until the W01 persisted Store
+ * verification, never a fresh default tenant.
  */
 export function resolveEffectiveTenant(config: CliConfig, source: string | null): EffectiveTenantResolution {
   const tenant = config.tenant;
   if (tenant) return { kind: "configured", tenant };
   if (source === null && config.deployment === "dev") {
+    if (existsSync(config.dbPath)) {
+      return {
+        kind: "unresolved",
+        reason:
+          `persistence file already exists at the configured dbPath, so this deployment's persisted tenant ` +
+          `identity is UNPROVEN (existing state may be foreign, mixed, or legacy) and cannot be classified from ` +
+          `CLI-only config. No fresh default tenant is issued. Resolve via the CP/Admin authoritative source: ` +
+          `quarantine or deny mismatched legacy rows, or migrate them through an explicit authenticated path, ` +
+          `pending the W01 persisted Store verification; never silently retag, coalesce, or pick an arbitrary ` +
+          `historical tenant.`,
+      };
+    }
     return { kind: "fresh-default", tenant: FRESH_DEPLOYMENT_TENANT };
   }
   return {

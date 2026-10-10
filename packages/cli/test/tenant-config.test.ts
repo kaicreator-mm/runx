@@ -8,7 +8,7 @@
  * tenant identities cannot be classified from CLI-only config (CP/Admin
  * resolution is W01+). No cloud, no external network.
  */
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -70,6 +70,87 @@ describe("tenant config contract (T01)", () => {
       tenant: FRESH_DEPLOYMENT_TENANT,
     });
     expect(requireEffectiveTenant(config, source)).toBe(FRESH_DEPLOYMENT_TENANT);
+  });
+
+  it("does NOT promote an explicit existing dbPath to proven fresh (freshness UNPROVEN, fail-closed)", () => {
+    // Review #271 P1-271-01: no config file + deployment=dev proves nothing
+    // about persistence. An explicit dbPath pointing at an existing file may
+    // hold prior (foreign/mixed/legacy) tenant rows that CLI-only config
+    // cannot classify — never issue the fresh default; fail closed until the
+    // W01 persisted Store verification.
+    const dir = mkdtempSync(path.join(tmpdir(), "ecf-tenant-db-"));
+    const db = path.join(dir, "existing.sqlite");
+    writeFileSync(db, "legacy-persisted-state");
+    try {
+      const { config, source } = loadConfig("", {}, { deployment: "dev", dbPath: db });
+      expect(source).toBeNull();
+      expect(config.tenant ?? null).toBeNull();
+      const resolution = resolveEffectiveTenant(config, source);
+      expect(resolution.kind).toBe("unresolved");
+      expect(() => requireEffectiveTenant(config, source)).toThrowError(EcfError);
+      if (resolution.kind === "unresolved") {
+        // Diagnostic must name the persistence proof gap (W01 handoff), not
+        // silently fall back to the fresh default tenant.
+        expect(resolution.reason).toMatch(/persisted|persistence|dbPath/i);
+        expect(resolution.reason).not.toBe("");
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("treats unknown / mixed / legacy persisted DB content as freshness-UNPROVEN", () => {
+    // Any pre-existing persistence file — even content the CLI cannot
+    // recognize — is UNPROVEN, never fresh-known. Authoritative row
+    // classification is W01's persisted Store check; the CLI must not guess.
+    const dir = mkdtempSync(path.join(tmpdir(), "ecf-tenant-legacy-"));
+    try {
+      for (const content of [
+        "SQLite format 3\x00legacy-foreign-tenant-rows", // plausible legacy DB
+        "totally-unknown-binary-garbage", // unrecognized content
+      ]) {
+        const db = path.join(dir, `db-${content.length}.sqlite`);
+        writeFileSync(db, content);
+        const { config, source } = loadConfig("", {}, { deployment: "dev", dbPath: db });
+        expect(resolveEffectiveTenant(config, source).kind).toBe("unresolved");
+        expect(() => requireEffectiveTenant(config, source)).toThrowError(EcfError);
+      }
+      // The built-in default path existing on disk is equally UNPROVEN
+      // (an operator may have populated a previous zero-config dev install).
+      const defaultDb = path.join(dir, ".ecf", "ecf.sqlite");
+      mkdirSync(path.dirname(defaultDb), { recursive: true });
+      writeFileSync(defaultDb, "SQLite format 3\x00old-rows");
+      const dev = loadConfig("", {}, { dbPath: defaultDb });
+      expect(dev.source).toBeNull();
+      expect(resolveEffectiveTenant(dev.config, dev.source).kind).toBe("unresolved");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects explicit tenant:null as a typed validation error (cannot erase a configured tenant)", () => {
+    // Review #271 P2-271-03: explicit null on the owner identity property is
+    // an erasing override, not absence. Absence (undefined / key omitted)
+    // remains allowed; an explicit null is rejected at parse time.
+    expect(() => loadConfig("", {}, { tenant: null })).toThrowError(/invalid ecf config/);
+    const file = withConfigFile({ tenant: "file-tenant" });
+    try {
+      // Programmatic {tenant:null} must not clear the file-configured tenant.
+      expect(() => loadConfig(file, {}, { tenant: null })).toThrowError(/invalid ecf config/);
+      // ...and a file tenant of explicit null is itself rejected.
+      const nullFile = withConfigFile({ tenant: null });
+      try {
+        expect(() => loadConfig(nullFile, {}, {})).toThrowError(/invalid ecf config/);
+      } finally {
+        rmSync(path.dirname(nullFile), { recursive: true, force: true });
+      }
+    } finally {
+      rmSync(path.dirname(file), { recursive: true, force: true });
+    }
+    // True absence is unchanged (dev zero-config still reaches resolution).
+    const absent = loadConfig("", {}, {});
+    expect(absent.config.tenant ?? null).toBeNull();
+    expect(resolveEffectiveTenant(absent.config, absent.source).kind).toBe("fresh-default");
   });
 
   it("does NOT apply the fresh default once a deployment identity is configured without a tenant (fail-closed)", () => {
