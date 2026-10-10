@@ -400,3 +400,81 @@ describe("frozen S0 byte identity", () => {
     expect(gitBlobSha("job.ts")).toBe(FROZEN_JOB_BLOB);
   });
 });
+
+// ---------------------------------------------------------------------------
+// C01-P2-01 / #277: reserved own JSON keys must never alias another workload.
+// ---------------------------------------------------------------------------
+
+describe("C01-P2-01 reserved own-key pre-parse fingerprint guard", () => {
+  function wireWithEnv(env: object) {
+    return {
+      ...baseRequest(),
+      execution: { command: ["echo", "hi"], timeout_seconds: 300, env },
+    };
+  }
+
+  for (const key of ["__proto__", "constructor", "prototype"]) {
+    it(`denies own JSON execution.env.${key} before any accepted replay`, () => {
+      const raw = wireWithEnv(JSON.parse(`{"${key}":"pwn"}`) as object);
+      // A direct schema caller and a typed HTTP adapter must agree.
+      expect(JobFromRevisionRequestSchema.safeParse(raw).success).toBe(false);
+      const denial = parseJobFromRevisionRequest(raw);
+      expect(denial.ok).toBe(false);
+      if (!denial.ok) {
+        expect(denial.failure.code).toBe("invalid_request");
+        expect(JobFromRevisionFailureSchema.safeParse(denial.failure).success).toBe(true);
+      }
+      // Even a caller bypassing the typed request adapter must not hash it
+      // into the baseline empty-env Job binding.
+      expect(() => canonicalJobFromRevisionIntent(raw as never)).toThrow();
+      expect(() => jobFromRevisionIntentFingerprint(raw as never)).toThrow();
+    });
+  }
+
+  it("denies object-valued __proto__ without accessing or trusting its payload", () => {
+    const raw = wireWithEnv(JSON.parse('{"__proto__":{"injected":true}}') as object);
+    expect(parseJobFromRevisionRequest(raw)).toMatchObject({
+      ok: false, failure: { code: "invalid_request" },
+    });
+  });
+
+  it("never reads hostile accessor values or silently fingerprints them", () => {
+    let calls = 0;
+    const env = Object.defineProperty({}, "CUSTOM", {
+      enumerable: true,
+      get() { calls++; return "value"; },
+    });
+    expect(parseJobFromRevisionRequest(wireWithEnv(env))).toMatchObject({
+      ok: false, failure: { code: "invalid_request" },
+    });
+    expect(calls).toBe(0);
+  });
+
+  it("denies cyclic objects at the boundary with typed failure", () => {
+    const env: Record<string, unknown> = {};
+    env.loop = env;
+    expect(parseJobFromRevisionRequest(wireWithEnv(env))).toMatchObject({
+      ok: false, failure: { code: "invalid_request" },
+    });
+  });
+
+  it("does not change valid env fingerprint or empty-env idempotency replay", () => {
+    const empty = parsedRequest();
+    const valid = parsedRequest({ execution: {
+      command: ["echo", "hi"], timeout_seconds: 300, env: { CUSTOM: "1", prototype_like: "ok" },
+    } });
+    expect(jobFromRevisionIntentFingerprint(valid)).not.toBe(jobFromRevisionIntentFingerprint(empty));
+    const prior = { idempotency_key: empty.idempotency_key, fingerprint: jobFromRevisionIntentFingerprint(empty) };
+    expect(resolveJobFromRevisionIdempotency(prior, parsedRequest()).kind).toBe("replay_existing");
+    expect(resolveJobFromRevisionIdempotency(prior, valid).kind).toBe("conflict");
+  });
+
+  it("also guards direct AcceptedJobIntentSchema and fingerprint callers", () => {
+    const intent = canonicalJobFromRevisionIntent(parsedRequest());
+    const malicious = { ...intent, execution: {
+      ...intent.execution, env: JSON.parse('{"__proto__":"pwn"}'),
+    } };
+    expect(AcceptedJobIntentSchema.safeParse(malicious).success).toBe(false);
+    expect(() => acceptedJobIntentFingerprint(malicious as never)).toThrow();
+  });
+});

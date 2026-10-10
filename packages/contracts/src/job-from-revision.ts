@@ -51,7 +51,41 @@ export const JOB_FROM_REVISION_IDENTITY_VERSION = 1 as const;
 // Request — the only browser/consumer-authorable surface.
 // ---------------------------------------------------------------------------
 
-export const JobFromRevisionRequestSchema = z
+/**
+ * Pre-parse, lossless wire-shape guard. Zod's frozen nested record parser can
+ * silently omit reserved own keys before we fingerprint an accepted workload.
+ * Inspect OWN properties before any projection, including non-enumerable keys.
+ * Accessor/proxy/unsupported shapes fail closed without invoking their getters.
+ * Valid requests keep their original identity version and fingerprint.
+ */
+const RESERVED_OWN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+function hasUnsafeOwnKey(input: unknown, seen = new WeakSet<object>(), depth = 0): boolean {
+  if (input === null || typeof input !== "object") return false;
+  if (depth > 64) return true;
+  if (seen.has(input)) return false;
+  seen.add(input);
+  for (const key of Reflect.ownKeys(input)) {
+    if (typeof key !== "string" || RESERVED_OWN_KEYS.has(key)) return true;
+    const own = Object.getOwnPropertyDescriptor(input, key);
+    if (!own || !("value" in own) || hasUnsafeOwnKey(own.value, seen, depth + 1)) return true;
+  }
+  return false;
+}
+
+const rejectUnsafeOwnKeys = z.unknown().superRefine((input, ctx) => {
+  let unsafe = true;
+  try {
+    unsafe = hasUnsafeOwnKey(input);
+  } catch {
+    // A hostile Proxy or malformed non-JSON object must never bypass the guard.
+  }
+  if (unsafe) {
+    ctx.addIssue({ code: "custom", message: "reserved or unsupported own property in request" });
+  }
+});
+
+export const JobFromRevisionRequestSchema = rejectUnsafeOwnKeys.pipe(
+  z
   .object({
     api_version: z.literal(JOB_FROM_REVISION_CONTRACT_VERSION),
     /** Published, immutable RuntimeRevision identity (CP revalidates it). */
@@ -62,7 +96,8 @@ export const JobFromRevisionRequestSchema = z
     network: NetworkSpecSchema.prefault({}),
     storage: StorageRefsSchema.prefault({}),
   })
-  .strict();
+  .strict(),
+);
 export type JobFromRevisionRequest = z.infer<typeof JobFromRevisionRequestSchema>;
 
 // ---------------------------------------------------------------------------
@@ -75,7 +110,8 @@ export type JobFromRevisionRequest = z.infer<typeof JobFromRevisionRequestSchema
  * Deliberately excludes `idempotency_key`/`api_version` (lookup identity, not
  * intent) and everything the client may not assert.
  */
-export const AcceptedJobIntentSchema = z
+export const AcceptedJobIntentSchema = rejectUnsafeOwnKeys.pipe(
+  z
   .object({
     revision_id: IdSchema,
     compute: ComputeRequirementSchema,
@@ -83,7 +119,8 @@ export const AcceptedJobIntentSchema = z
     network: NetworkSpecSchema.prefault({}),
     storage: StorageRefsSchema.prefault({}),
   })
-  .strict();
+  .strict(),
+);
 export type AcceptedJobIntent = z.infer<typeof AcceptedJobIntentSchema>;
 
 /** Lowercase sha256 hex of the canonical accepted-intent projection. */
@@ -115,12 +152,15 @@ function omitNullish<T>(value: T): T {
  * accepted intent. No semantic distinction may be lost here.
  */
 export function canonicalJobFromRevisionIntent(request: JobFromRevisionRequest): AcceptedJobIntent {
+  // Validate the ORIGINAL object before nested frozen schemas can drop own keys.
+  // Direct typed callers must not be able to bypass the wire-entry guard.
+  const checked = JobFromRevisionRequestSchema.parse(request);
   return AcceptedJobIntentSchema.parse({
-    revision_id: request.revision_id,
-    compute: omitNullish(ComputeRequirementSchema.parse(request.compute)),
-    execution: omitNullish(ExecutionSpecSchema.parse(request.execution)),
-    network: omitNullish(NetworkSpecSchema.parse(request.network)),
-    storage: omitNullish(StorageRefsSchema.parse(request.storage)),
+    revision_id: checked.revision_id,
+    compute: omitNullish(ComputeRequirementSchema.parse(checked.compute)),
+    execution: omitNullish(ExecutionSpecSchema.parse(checked.execution)),
+    network: omitNullish(NetworkSpecSchema.parse(checked.network)),
+    storage: omitNullish(StorageRefsSchema.parse(checked.storage)),
   });
 }
 
