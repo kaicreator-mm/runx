@@ -258,3 +258,43 @@ CJ02_U01_U02=E2_PENDING
 L2_FREEZE=NO
 TASK_DAG=NOT_AUTHORIZED
 ```
+
+## 11. R1-D — CJ02 owner seam disposition after source/SQLite falsification (conditional, not E2)
+
+**Input evidence:** #246 [Web source/SQLite partial report](https://github.com/kaicreator-mm/runx/issues/246#issuecomment-6093685425), `RESEARCH_EVIDENCE_PARTIAL`, explicitly `BELOW_E2`. Its SQL experiment reproduced source-matched DDL and control flow but **did not import real runx services**. It cannot close #246, H1–H5, the Material Unknown or L2 Review.
+
+### One source-supported minimal owner hypothesis
+
+**Candidate B: CP/SQLite-owned Revision-to-Job admission**, subject to #246 Local E2 confirmation and independent architecture review. The invariants below are a falsifiable contract rather than a preauthorized implementation choice:
+
+1. **Boundary:** Admin handles current session/API token, role/CSRF, operator input and UI. The existing signed API002 principal transport authenticates caller identity/deployment tenant to CP (or one narrowly equivalent trusted principal delegation). A privileged legacy CP bearer token alone cannot assert the end-user role/tenant. User body has no `tenant`, `image`, `digest`, `publication`, `isAdmin` authority.
+2. **Data source:** CP rereads current immutable Revision from `RuntimeRevisionService` and SQLite; require deployment-effective tenant match, caller/role scope, `state=READY`, `publication.complete=true`, `publication.platform_verified=true`, valid source kind, allowed OCI media type/platform and immutable repository+digest. Reuse `isPublicationReady` and `projectRuntimeRevision` but **do not treat either alone as the complete admission guard**. Existing historical cross-tenant `visibility=shared` field is not a v0.5.1 authorization override.
+3. **Commit:** Under a *single SQLite ownership/transaction seam* (not a chain of independent Admin HTTP calls), resolve `(effective tenant, idempotency key)`, check a stable canonical desired request identity (including `revision_id`, complete runtime/spec/platform), create-or-return the Job and bind/repair its `consumer_kind=job` reference to the **same Revision and authoritative stored Job**. Reuse `JobService` state/scheduling semantics; no second Job orchestrator. Store currently wraps `insertJob` and `addConsumerReference` separately (`store/sqlite.ts:1879–1910,3263–3322`), so existing methods alone do **not** constitute this transaction. The specific scoped Store operation/API signature requires E2 and L2 final review.
+4. **Replay:** Identical accepted request returns exactly the same Job+reference. Same key with different Revision/digest/command/compute/network/side-effect declaration is a typed **idempotency conflict**, not successful replay. Compare the authoritative persisted `JobSpec` and Revision association before claiming acceptance. This closes the observed source counterexample rather than hiding it in a new UI.
+5. **Uncertain failure:** No side effect before caller admission. If SQL transaction rolls back, no Job/reference survives. If network ACK is lost after commit, retry/recovery by the **original** key must read the persisted Job and its link and never generate a second key. Any unproven or crash-interrupted reference state stays conservative `uncertain` (purge ineligible) until a deterministic reconciliation can prove safe release; no fabricated success or lossy retries. No external provider or registry call inside short SQLite write transactions.
+6. **Lifecycle:** Purge cannot race with a live accepted Job. Cancellation, failure and terminal status do not automatically prove the image is no longer needed for retry/forensics; release reference only at the proven safe lifecycle boundary and retain `uncertain` when durable certainty is lost. Rebuild/import/prebuilt paths must not bypass the trusted Revision identity requirement for CJ02.
+
+### Focused verification / decision table
+
+| Case | Mandatory expected result | Evidence posture |
+| --- | --- | --- |
+| READY verified owned Dockerfile Revision → valid Job | Job runtime equals **stored** repository+manifest digest, one authoritative Job/consumer ref | H1 real services **PENDING** |
+| Non-READY, incomplete, ambiguous publication, invalid platform/media type | Reject with zero Job/ref side effect | H2 **PENDING** |
+| Same key+identical spec vs changed spec/digest/Revision | First is idempotent; second is typed conflict without foreign ref | H3 **source counterexample only; E2 PENDING** |
+| Lost ACK, same-key retry, partial failure/crash, reference purge | Conservative reference and exactly-one Job; deterministic reconciliation | H3 **PENDING** |
+| Missing/guessed Revision or bare caller OCI digest | Reject; no raw JobSpec bypass via new Console contract | H4 **PENDING** |
+| Legacy foreign tenant row, viewer mutation, forged Admin/API002 identity | Deny without cross-object disclosure or CP side effect | H5 / ST-SEC01 **PENDING** |
+| Dockerfile→build→published Revision→real worker Job terminal | Actual lifecycle, digest, logs, metrics and artifact ownership | CJ02 real-host **NOT_RUN; release gate** |
+
+**Alternative A (Admin-only `getRevision/projectForJob → jobs.submit → addConsumerReference` over separate APIs) is NOT APPROVED:** there is no demonstrated atomicity under purge, same-key changed-spec replay, or ambiguous ACK. If #246 E2 proves a strictly smaller existing-owner reconciliation seam adequate, record that explicit proof and adjust B; do not force a new public platform API for aesthetics.
+
+```ini
+U01_LOCAL_H1_H5_E2=NOT_REPORTED
+WEB_SQL_EVIDENCE=PARTIAL_BELOW_E2
+CJ02_OWNER_SEAM=CP_ATOMIC_BINDING_CANDIDATE_ONLY
+D_ST_01_D_CP_01=SOURCE_REVIEW_CANDIDATES
+L2_PR_BASE_RECONCILED=YES_PRODUCT_SUCCESSOR
+INDEPENDENT_L2_REVIEW=NOT_RUN
+L2_FREEZE=NO
+TASK_DAG=NOT_AUTHORIZED
+```
