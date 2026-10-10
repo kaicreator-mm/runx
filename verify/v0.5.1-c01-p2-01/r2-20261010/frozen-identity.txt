@@ -1,0 +1,39 @@
+== r2 corrective verification battery (#277 review 5479218190) ==
+== run at: worktree <worktree>, branch task/v0.5.1-c01-p2-277, working tree with r2 fix applied ==
+
+-- base tree verification (F-03) --
+$ git rev-parse ac25a9e42e530f953806841b195e12a071fcfd0f^{tree}
+2b73d3f3e444ecf1e2970d83ca2a9b51f06bd17a
+$ git rev-parse 325ab287059d8bc1e765a84da7e25087812dff1b^{tree}
+38ef4a997ea5d0bd8223554f8f634986898f95f3
+$ git rev-parse 15ebabebc9d1d4ac7f52cc0dffece249c173b098^{tree}
+cd35fe14cbb40b2111a55b0d7ca435a99c585b1b
+
+-- frozen S0 byte identity vs base ac25a9e --
+$ git diff --exit-code ac25a9e42e530f953806841b195e12a071fcfd0f -- packages/contracts/src/application-api.ts
+exit=0
+$ git diff --exit-code ac25a9e42e530f953806841b195e12a071fcfd0f -- packages/contracts/src/job.ts
+exit=0
+
+-- frozen S0 blob ids (base vs working tree, hash-object of worktree files) --
+$ git ls-tree ac25a9e42e530f953806841b195e12a071fcfd0f -- packages/contracts/src/application-api.ts packages/contracts/src/job.ts
+100644 blob 4f3cdd39322245a659ff95179c6ea07888501884	packages/contracts/src/application-api.ts
+100644 blob dda3a087e70ecf4fdb8e42e0f382031c77150685	packages/contracts/src/job.ts
+$ git hash-object packages/contracts/src/application-api.ts packages/contracts/src/job.ts
+4f3cdd39322245a659ff95179c6ea07888501884
+dda3a087e70ecf4fdb8e42e0f382031c77150685
+(in-suite tripwires additionally assert normalized blob 4f3cdd39... / dda3a087... — passing, 306/306)
+
+-- control-plane zero diff --
+$ git diff --exit-code ac25a9e42e530f953806841b195e12a071fcfd0f -- packages/control-plane
+exit=0
+
+-- pnpm-lock.yaml untouched --
+$ git diff --exit-code ac25a9e42e530f953806841b195e12a071fcfd0f -- pnpm-lock.yaml
+exit=0
+
+-- identity constants untouched (grep) --
+41:export const JOB_FROM_REVISION_CONTRACT_VERSION = "0.5.1-jfr001-r1" as const;
+48:export const JOB_FROM_REVISION_IDENTITY_VERSION = 1 as const;
+323: * JOB_FROM_REVISION_IDENTITY_VERSION. Deterministic across processes
+329:    stableStringify({ identity_version: JOB_FROM_REVISION_IDENTITY_VERSION, intent: canonical }),

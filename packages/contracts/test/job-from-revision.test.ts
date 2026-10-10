@@ -509,3 +509,148 @@ describe("C01-P2-01 reserved own-key pre-parse fingerprint guard", () => {
     expect(() => resolveJobFromRevisionIdempotency(prior, hostile)).toThrow();
   });
 });
+
+// ---------------------------------------------------------------------------
+// C01-P2-01 r2 corrective (#277 review 5479218190): F-01 cyclic-reference and
+// F-02 Proxy get-trap escapes. Every counterexample in this block FAILED on
+// the r1 guard at HEAD 15ebabebc9d1d4ac7f52cc0dffece249c173b098 (fail-first);
+// the "r2 pin" cases document invariants that must not regress.
+// ---------------------------------------------------------------------------
+
+describe("C01-P2-01 r2 corrective: cycle + proxy escape denial (F-01/F-02)", () => {
+  it("denies a nested cyclic network reference before the non-strict strip path (F-01)", () => {
+    // r1 guard: seen.has(network) => false accepts the cycle; the frozen
+    // non-strict NetworkSpecSchema then strips "loop" and the request
+    // fingerprints exactly like a clean empty-network request.
+    const network: Record<string, unknown> = {};
+    network.loop = network;
+    const raw = { ...baseRequest(), network };
+    expect(JobFromRevisionRequestSchema.safeParse(raw).success).toBe(false);
+    const denial = parseJobFromRevisionRequest(raw);
+    expect(denial.ok).toBe(false);
+    if (!denial.ok) {
+      expect(denial.failure.code).toBe("invalid_request");
+      expect(JobFromRevisionFailureSchema.safeParse(denial.failure).success).toBe(true);
+    }
+    // Direct schema, typed adapter, canonical projection and fingerprint
+    // callers must all be guarded by the same pre-parse pipeline.
+    expect(() => canonicalJobFromRevisionIntent(raw as never)).toThrow();
+    expect(() => jobFromRevisionIntentFingerprint(raw as never)).toThrow();
+  });
+
+  it("denies an indirect cycle reached through a nested object (F-01)", () => {
+    const network: Record<string, unknown> = {};
+    network.inner = { back: network };
+    const raw = { ...baseRequest(), network };
+    expect(JobFromRevisionRequestSchema.safeParse(raw).success).toBe(false);
+    expect(parseJobFromRevisionRequest(raw)).toMatchObject({
+      ok: false,
+      failure: { code: "invalid_request" },
+    });
+  });
+
+  it("a same-key cyclic-network request can never replay the clean binding (F-01)", () => {
+    const clean = parsedRequest();
+    const prior = {
+      idempotency_key: clean.idempotency_key,
+      fingerprint: jobFromRevisionIntentFingerprint(clean),
+    };
+    const network: Record<string, unknown> = {};
+    network.loop = network;
+    const hostile = { ...baseRequest(), idempotency_key: clean.idempotency_key, network } as never;
+    const denial = parseJobFromRevisionRequest(hostile);
+    expect(denial.ok).toBe(false);
+    if (!denial.ok) expect(denial.failure.code).toBe("invalid_request");
+    // The hostile request must never observe created:false replay of the
+    // clean Job — the verdict cannot even be computed.
+    expect(() => resolveJobFromRevisionIdempotency(prior, hostile)).toThrow();
+  });
+
+  it("never lets a throwing Proxy get trap escape or leak into the pipeline (F-02)", () => {
+    // Own descriptors are ordinary, so the guard reads the attested values;
+    // r1 then let Zod consult the get trap, which threw a raw Error straight
+    // out of the typed adapter. The authoritative snapshot must make the trap
+    // inert: never invoked, never escaping, content = descriptor-attested.
+    let trapCalls = 0;
+    const throwingCompute = new Proxy({ cpu: 2, memory_gib: 4, max_seconds: 600 }, {
+      get() { trapCalls++; throw new Error("trap-boom"); },
+    });
+    const raw = { ...baseRequest(), compute: throwingCompute };
+    const result = parseJobFromRevisionRequest(raw); // must return, never throw raw
+    expect(trapCalls).toBe(0); // get traps are never consulted by the contract
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.request.compute).toEqual(
+        ComputeRequirementSchema.parse({ cpu: 2, memory_gib: 4, max_seconds: 600 }),
+      );
+    }
+    expect(() => JobFromRevisionRequestSchema.safeParse(raw)).not.toThrow();
+  });
+
+  it("parses only the authoritative snapshot and never re-reads a Proxy get trap (F-02)", () => {
+    // Descriptors attest env={A:"1"}; the get trap swaps in an own-JSON
+    // __proto__ payload. r1 let Zod read the trap value (envReads=1); the
+    // authoritative snapshot must freeze the descriptor-attested wire so the
+    // trap is never consulted again.
+    let envReads = 0;
+    const hostileEnv = JSON.parse('{"__proto__":"pwn","A":"1"}');
+    const executionProxy = new Proxy(
+      { command: ["echo", "hi"], timeout_seconds: 300, env: { A: "1" } },
+      { get(target, key) { if (key === "env") { envReads++; return hostileEnv; } return Reflect.get(target, key); } },
+    );
+    const raw = { ...baseRequest(), execution: executionProxy };
+    const result = parseJobFromRevisionRequest(raw);
+    expect(result.ok).toBe(true); // descriptor-attested content stays a valid request
+    if (result.ok) expect(result.request.execution.env).toEqual({ A: "1" });
+    expect(envReads).toBe(0); // trap-substituted values are never read by the contract
+  });
+
+  it("r2 pin: Proxy accessor descriptors fail closed without invoking the getter", () => {
+    let calls = 0;
+    const executionProxy = new Proxy(
+      { command: ["echo", "hi"], timeout_seconds: 300 },
+      {
+        ownKeys(target) { return [...Reflect.ownKeys(target), "workdir"]; },
+        getOwnPropertyDescriptor(target, key) {
+          if (key === "workdir") {
+            return { enumerable: true, configurable: true, get() { calls++; return "/evil"; } };
+          }
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+      },
+    );
+    const raw = { ...baseRequest(), execution: executionProxy };
+    const denial = parseJobFromRevisionRequest(raw);
+    expect(denial.ok).toBe(false);
+    if (!denial.ok) expect(denial.failure.code).toBe("invalid_request");
+    expect(calls).toBe(0);
+  });
+
+  it("r2 pin: symbol own keys fail closed as typed invalid_request", () => {
+    const env: Record<PropertyKey, unknown> = { OK: "1" };
+    Object.defineProperty(env, Symbol.for("smuggled"), { value: "x", enumerable: true, configurable: true });
+    const raw = { ...baseRequest(), execution: { command: ["echo", "hi"], timeout_seconds: 300, env } };
+    expect(parseJobFromRevisionRequest(raw)).toMatchObject({
+      ok: false,
+      failure: { code: "invalid_request" },
+    });
+  });
+
+  it("r2 pin: wire nesting beyond the depth limit fails closed", () => {
+    let deep: Record<string, unknown> = { leaf: "x" };
+    for (let i = 0; i < 70; i++) deep = { nested: deep };
+    const raw = { ...baseRequest(), network: deep };
+    expect(parseJobFromRevisionRequest(raw)).toMatchObject({
+      ok: false,
+      failure: { code: "invalid_request" },
+    });
+  });
+
+  it("r2 pin: canonical valid-request fingerprint stays byte-identical to the baseline identity", () => {
+    // Captured on the pre-fix r1 HEAD (15ebabeb...) and unchanged by the r2
+    // guard: input tightening must never drift accepted-request identity.
+    expect(fingerprintOf(baseRequest())).toBe(
+      "7e592a47db4e8413587669f41c7605ea3e2dd4c5099c66391e173063ace53747",
+    );
+  });
+});

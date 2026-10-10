@@ -52,39 +52,193 @@ export const JOB_FROM_REVISION_IDENTITY_VERSION = 1 as const;
 // ---------------------------------------------------------------------------
 
 /**
- * Pre-parse, lossless wire-shape guard. Zod's frozen nested record parser can
- * silently omit reserved own keys before we fingerprint an accepted workload.
- * Inspect OWN properties before any projection, including non-enumerable keys.
- * Accessor/proxy/unsupported shapes fail closed without invoking their getters.
+ * Pre-parse, lossless wire-shape guard (r2, #277 review 5479218190 F-01/F-02).
+ *
+ * Before ANY Zod normalization the untrusted wire input is projected, in one
+ * authoritative pass, into a deep-frozen plain snapshot:
+ * - values are copied from OWN data descriptors only; accessor getters are
+ *   never invoked and Proxy `get` traps are never consulted (F-02);
+ * - reserved own keys (`__proto__`/`constructor`/`prototype`), symbol keys,
+ *   accessor/vanishing descriptors, non-index array keys, sparse arrays,
+ *   functions, cycles (F-01) and nesting beyond depth 64 fail closed;
+ * - the snapshot is recursively revalidated (reserved/symbol/accessor-free,
+ *   depth-bounded) and deep-frozen, so exactly ONE authoritative immutable
+ *   plain wire snapshot feeds the Zod pipeline below — the untrusted original
+ *   is never re-read afterwards;
+ * - every anomaly inside the pipeline becomes a typed `invalid_request`
+ *   denial; nothing escapes uncaught.
  * Valid requests keep their original identity version and fingerprint.
  */
 const RESERVED_OWN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-function hasUnsafeOwnKey(input: unknown, seen = new WeakSet<object>(), depth = 0): boolean {
-  if (input === null || typeof input !== "object") return false;
-  if (depth > 64) return true;
-  if (seen.has(input)) return false;
-  seen.add(input);
-  for (const key of Reflect.ownKeys(input)) {
-    if (typeof key !== "string" || RESERVED_OWN_KEYS.has(key)) return true;
-    const own = Object.getOwnPropertyDescriptor(input, key);
-    if (!own || !("value" in own) || hasUnsafeOwnKey(own.value, seen, depth + 1)) return true;
-  }
-  return false;
+const MAX_WIRE_DEPTH = 64;
+const WIRE_GUARD_ISSUE_MESSAGE = "reserved or unsupported own property in request";
+
+/** Internal failure marker: converted to a typed Zod issue, never uncaught. */
+class WireShapeError extends Error {}
+
+function isDataValueDescriptor(
+  own: PropertyDescriptor | undefined,
+): own is PropertyDescriptor & { value: unknown } {
+  return (
+    own !== undefined &&
+    !("get" in own && typeof own.get === "function") &&
+    !("set" in own && typeof own.set === "function") &&
+    "value" in own
+  );
 }
 
-const rejectUnsafeOwnKeys = z.unknown().superRefine((input, ctx) => {
-  let unsafe = true;
-  try {
-    unsafe = hasUnsafeOwnKey(input);
-  } catch {
-    // A hostile Proxy or malformed non-JSON object must never bypass the guard.
+function ownWireEntry(input: object, key: PropertyKey, container: string): [string, unknown] {
+  if (typeof key !== "string") throw new WireShapeError("symbol own key in request wire");
+  if (RESERVED_OWN_KEYS.has(key)) {
+    throw new WireShapeError(`reserved own property "${key}" in request wire`);
   }
-  if (unsafe) {
-    ctx.addIssue({ code: "custom", message: "reserved or unsupported own property in request" });
+  const own = Object.getOwnPropertyDescriptor(input, key);
+  if (!isDataValueDescriptor(own)) {
+    throw new WireShapeError(`accessor or vanishing own property in request wire ${container}`);
   }
-});
+  return [key, own.value];
+}
 
-export const JobFromRevisionRequestSchema = rejectUnsafeOwnKeys.pipe(
+function snapshotWireObject(
+  input: object,
+  path: WeakSet<object>,
+  memo: WeakMap<object, unknown>,
+  depth: number,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of Reflect.ownKeys(input)) {
+    const [name, value] = ownWireEntry(input, key, "object");
+    out[name] = snapshotWireValue(value, path, memo, depth + 1);
+  }
+  return out;
+}
+
+function snapshotWireArray(
+  input: object,
+  path: WeakSet<object>,
+  memo: WeakMap<object, unknown>,
+  depth: number,
+): unknown[] {
+  const indexed: [number, unknown][] = [];
+  for (const key of Reflect.ownKeys(input)) {
+    if (key === "length") continue; // array bookkeeping; density is re-derived below
+    const [name, value] = ownWireEntry(input, key, "array");
+    if (!/^(0|[1-9][0-9]*)$/.test(name)) {
+      throw new WireShapeError("non-index own property in request wire array");
+    }
+    indexed.push([Number(name), value]);
+  }
+  indexed.sort((a, b) => a[0] - b[0]);
+  const out: unknown[] = [];
+  let expected = 0;
+  for (const [index, value] of indexed) {
+    if (index !== expected) throw new WireShapeError("sparse array in request wire");
+    out.push(snapshotWireValue(value, path, memo, depth + 1));
+    expected++;
+  }
+  return out;
+}
+
+function snapshotWireValue(
+  input: unknown,
+  path: WeakSet<object>,
+  memo: WeakMap<object, unknown>,
+  depth: number,
+): unknown {
+  if (input === null || typeof input !== "object") {
+    if (typeof input === "function") throw new WireShapeError("function value in request wire");
+    return input;
+  }
+  if (depth > MAX_WIRE_DEPTH) {
+    throw new WireShapeError("request wire nesting exceeds the depth limit");
+  }
+  if (path.has(input)) throw new WireShapeError("cyclic reference in request wire");
+  const cached = memo.get(input);
+  if (cached !== undefined) return cached;
+  path.add(input);
+  const snapshot = Array.isArray(input)
+    ? snapshotWireArray(input, path, memo, depth)
+    : snapshotWireObject(input, path, memo, depth);
+  path.delete(input);
+  memo.set(input, snapshot);
+  return snapshot;
+}
+
+/**
+ * Recursive revalidation of the built snapshot (defense in depth): the
+ * authoritative snapshot must be plain, reserved/symbol/accessor-free and
+ * depth-bounded before anything downstream may read it.
+ */
+function assertPlainWireSnapshot(value: unknown, depth = 0): void {
+  if (value === null || typeof value !== "object") {
+    if (typeof value === "function") throw new WireShapeError("function value in wire snapshot");
+    return;
+  }
+  if (depth > MAX_WIRE_DEPTH) throw new WireShapeError("wire snapshot exceeds the depth limit");
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key !== "string" || RESERVED_OWN_KEYS.has(key)) {
+      throw new WireShapeError("reserved or symbol key leaked into the wire snapshot");
+    }
+    const own = Object.getOwnPropertyDescriptor(value, key);
+    if (!isDataValueDescriptor(own)) {
+      throw new WireShapeError("accessor leaked into the wire snapshot");
+    }
+    assertPlainWireSnapshot(own.value, depth + 1);
+  }
+}
+
+function deepFreezeWireSnapshot(value: unknown): unknown {
+  if (value !== null && typeof value === "object") {
+    Object.freeze(value);
+    for (const key of Object.keys(value)) {
+      deepFreezeWireSnapshot((value as Record<string, unknown>)[key]);
+    }
+  }
+  return value;
+}
+
+/**
+ * The one authoritative wire projection: snapshot (own data descriptors only,
+ * cycles/depth/symbols/accessors rejected), revalidate the snapshot, then
+ * deep-freeze it. Throws WireShapeError — the pipeline below converts any
+ * such failure into a typed issue.
+ */
+function authoritativeWireSnapshot(input: unknown): unknown {
+  const snapshot = snapshotWireValue(input, new WeakSet(), new WeakMap(), 0);
+  assertPlainWireSnapshot(snapshot);
+  return deepFreezeWireSnapshot(snapshot);
+}
+
+type GuardedWire = { ok: true; value: unknown } | { ok: false };
+
+/**
+ * Composes any body schema with the pre-parse wire guard INSIDE the exported
+ * pipeline: direct `.parse()` callers are guarded exactly like the typed
+ * adapter. The untrusted input is evaluated ONCE into the guarded wrapper; a
+ * failing snapshot adds a typed issue (z.custom rejects the wrapper), and the
+ * pipe short-circuits so the body schema only ever receives the validated
+ * immutable snapshot.
+ */
+function guardedWireSchema<S extends z.ZodType>(schema: S) {
+  return z
+    .unknown()
+    .transform((input): GuardedWire => {
+      try {
+        return { ok: true, value: authoritativeWireSnapshot(input) };
+      } catch {
+        return { ok: false };
+      }
+    })
+    .pipe(
+      z.custom<Extract<GuardedWire, { ok: true }>>((guarded) => {
+        return typeof guarded === "object" && guarded !== null && (guarded as GuardedWire).ok === true;
+      }, WIRE_GUARD_ISSUE_MESSAGE),
+    )
+    .transform((accepted) => accepted.value)
+    .pipe(schema);
+}
+
+export const JobFromRevisionRequestSchema = guardedWireSchema(
   z
   .object({
     api_version: z.literal(JOB_FROM_REVISION_CONTRACT_VERSION),
@@ -110,7 +264,7 @@ export type JobFromRevisionRequest = z.infer<typeof JobFromRevisionRequestSchema
  * Deliberately excludes `idempotency_key`/`api_version` (lookup identity, not
  * intent) and everything the client may not assert.
  */
-export const AcceptedJobIntentSchema = rejectUnsafeOwnKeys.pipe(
+export const AcceptedJobIntentSchema = guardedWireSchema(
   z
   .object({
     revision_id: IdSchema,

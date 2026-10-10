@@ -10,7 +10,12 @@ below. CODE_CANDIDATE_ONLY is thereby resolved to LOCAL_VALIDATED.
 
 - Repository: `kaicreator-mm/runx`
 - Branch: `task/v0.5.1-c01-p2-277` (same PR #278 against `version/v0.5.1`)
-- JIT BASE: `ac25a9e42e530f953806841b195e12a071fcfd0f` (tree `38ef4a997ea5d0bd8223554f8f634986898f95f3`)
+- JIT BASE: `ac25a9e42e530f953806841b195e12a071fcfd0f` (tree `2b73d3f3e444ecf1e2970d83ca2a9b51f06bd17a`)
+  - CORRECTION (r2, #277 review 5479218190 F-03): this line originally stated
+    the base tree as `38ef4a997ea5d0bd8223554f8f634986898f95f3`, which is the
+    tree of the source-fix commit `325ab28`, not of the base. Live-verified in
+    r2 via `git cat-file -p ac25a9e42e530f953806841b195e12a071fcfd0f^{tree}` /
+    `git rev-parse …^{tree}` ⇒ `2b73d3f3e444ecf1e2970d83ca2a9b51f06bd17a`.
 - Validated candidate HEAD (source fix): `325ab287059d8bc1e765a84da7e25087812dff1b` (tree `38ef4a997ea5d0bd8223554f8f634986898f95f3` as of source; evidence commit extends the tree only under `packages/contracts/test/` + `verify/`)
 - Issue CONTRACT_BLOB `55b2a3a2d0713fe41f3b03d67c0e8d0a89b13fc7` ==
   `git rev-parse ac25a9e:packages/contracts/src/job-from-revision.ts` — confirmed.
