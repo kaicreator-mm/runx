@@ -147,3 +147,47 @@ TASK_DAG=NOT_AUTHORIZED
 IMPLEMENTATION=NOT_AUTHORIZED
 RELEASE_QUALIFICATION=NO
 ```
+
+
+## 7. R2-B — #251 independent-review P1 disposition (E2 verification still required)
+
+**Review provenance:** Fresh independent [#251 terminal 6094440023](https://github.com/kaicreator-mm/runx/issues/251#issuecomment-6094440023) at subject HEAD `76c3d1ecfe18e71e24cd45de1a3c61ffcbdb0e61`, R2 blob `c8150106dfb725a5c166d45e10b4feb0b527b26d`, verdict **CHANGES_REQUIRED / P0=0 / P1=3 / P2=3**. The independent reviewer did NOT approve L2 Freeze. The Controller's response is limited to design elaboration below; **#252/#253 actual E2 will override unsupported hypotheses**, and any updated HEAD requires a new independent formal exact-HEAD review.
+
+### F251-01 P1 — successor signed route without changing frozen S0: bounded design selection
+
+- **Contract boundary:** keep the frozen `APPLICATION_API_CONTRACT_VERSION`, `ApplicationActionSchema`, old `ApplicationInvokeEnvelopeSchema`, `matchApplicationRoute` behavior and every registered old API002 path unchanged for historical requests. New v0.5.1 successor operation is a **separately typed request/response and route/admission dispatcher** `JobFromRevision`, not an additional member of the frozen S0 `ApplicationActionSchema` union and not a synthetic value passed to frozen `isApplicationMutation`.
+- **Transport reuse:** source presently signs the exact method, path, body hash, effective tenant, role, operation key, nonce and canonical subject (Admin `application-api.ts`; CP `application-gateway.ts`). A narrowly separate successor dispatcher MAY reuse this signature/verifier as a stable cryptographic primitive **only after it verifies successor route identity, current principal, strict body schema, operator+ role, session CSRF before sign, effective deployment tenant, nonce/currentness and dedicated successor operation key before calling any Job owner**. The CP static service admin bearer is never end-user principal proof. The new route is neither dispatched through unmodified legacy S0 action lookup nor given unsigned raw principal fields.
+- **Wire fallback:** if the real strict S0 envelope/route matching cannot safely admit the successor route as-is, use a **dedicated versioned CP internal successor invocation endpoint and successor-only typed envelope** reusing the exact HMAC proof primitives, while leaving legacy `/v1/application/invoke` entirely unchanged. The new public Console `POST /api/v1/jobs/from-revision` remains a thin authenticated facade for this call. **#252 must decide feasibility and exact interface**, not R2 prose alone.
+- **Query/nonce:** the successor signed mutation accepts no query-controlled tenant/idempotency/spec overrides; reject unsigned query before handler. Distinguish in-process nonce replay proof from multi-process or after-restart behavior. The supported single-active CP topology/private listener must be explicit; if multiple CP verifier processes are supported then durable/shared anti-replay is a separate, bounded compatibility review item. No untested distributed uniqueness claim.
+
+### F251-02 P1 — one Job / one Revision durable authority, not just a mutable ref table
+
+- **Chosen candidate:** an **additive owner binding record** `job_revision_bindings` (or equivalent single-owner persisted typed row, final name/schema to be proven #253) with *one* `(tenant,job_id)` binding, `revision_id`, canonical accepted-input fingerprint and original `(tenant,idempotency_key)`; uniqueness across both authoritative Job and original intent. Existing `runtime_consumer_references` remains the purge-protection layer; it is **not** itself the unique Job→Revision authority. Existing frozen `jobs` and `runtime_revisions` schemas/records are not rewritten.
+- **Legacy collision:** if a legacy Job exists with the same idempotency key but **no proven binding/fingerprint**, the successor operation returns typed **conflict/unbound-existing** with zero new references; never silently bind an untrusted legacy Job or migrate foreign history. Any explicit future repair requires source-verified provenance, not a best-effort guessed digest match.
+- **Single transaction:** SQLite owner checks persisted revision/JSON READY/currentness and request identity, writes standard `Queued` Job, durable binding row and exactly one corresponding consumer ref in one `BEGIN IMMEDIATE`. An insert or uniqueness failure rolls back all three. The internal Store method must **not nest** `addConsumerReference`'s own IMMEDIATE inside it, and must **not call the pre-existing `JobService.submit` replay shortcut** to determine successor identity. Preserve Job lifecycle constructor fields, JobService transition invariants and Job runner polling. Exactly one committed `created=true` Job is eligible for scheduler work. The existing raw legacy Job API and replay semantics remain unchanged.
+- **Replay/identity:** committed successor replay compares persisted fingerprint, Revision ID and actual JobSpec runtime, plus one matching binding+ref. Any missing/multiple/contradictory rows **fail closed**, with no new side effects. A second intent with the same key must return typed conflict and cannot claim a foreign ref. Store schema, migrations and file-backed behavior are **implementation decisions requiring #253 proof**, not a request to freeze a DDL design without tests.
+
+### F251-03 P1 — bounded conservative reference release and recovery
+
+- **Owner:** CP Job/Revision lifecycle coordinator is the *only* authorized ref-reconcile/release writer for successor Job references. Exposing raw `removeConsumerReference` as a user-facing action is forbidden. Its owner-scoped preconditions and state freshness must be transaction-fenced on the authoritative Job/binding/lease/ref rows; no separate Admin/Console lifecycle authority.
+- **Retention state:** a newly committed Job carries one durable matching ref. If the outcome/replay/recovery has **unproven certainty**, mark `uncertain` and never silently downgrade through the existing sticky upsert; the binding persists. If Job remains Queued, Preparing, Running, retryable, leased, in an ambiguous ack or has unknown owner/state, **do not release or purge**. If identity is missing/corrupt/foreign, preserve reference certainty and report a typed reconciliation blocker.
+- **Safe release decision (no invented time window):** only after the CP owner can **prove** (a) the *same* Job and Revision binding, (b) a final terminal Job state under existing `JobService` policy, (c) no pending/retry-eligible attempt, no live Lease/placement/worker that may pull the image, and (d) any configured artifact/diagnostic retention dependency has completed. Confirm the read set and write the release decision **in one fenced Store operation**; repeat must be idempotent. If existing data cannot prove the retention dependency completion, **remain retained/uncertain, with explicit admin diagnostic** rather than inventing a numeric retention duration. No manual unlink by guessed Job ID.
+- **Outcome caveat:** preserving an uncertain reference indefinitely is intentionally fail-safe but may leak storage. #253 must test whether a practical **bounded evidence-based** release/reconcile path exists with real current rows; if it cannot, return FAIL/BLOCKED for this P1 and L2 does not freeze. Recovering a missed ACK is a same-idempotency-key *read* of committed binding/Job, never new admission/dispatch.
+
+### #251 P2 disposition
+
+- Unsigned/strict forwarded `query` and S0 compatibility are explicit #252 positive/negative cases, not presumed exploits.
+- Nonce Map single-process scope is documented; externally reachable or multi-process CP needs independently proven ingress and stronger nonce architecture if supported; ST-SEC01 remains unrun.
+- UI/browser 390px, no-JS logout, Woodpecker secret no-echo, resource truth, CI/Release and real Dockerfile→worker CJ02 remain unrun and belong to post-Freeze tasks/release gates.
+
+```ini
+FRESH_REVIEW_251=CHANGES_REQUIRED_P1_3_P2_3_ACCEPTED
+F251_01=DESIGN_CANDIDATE_PENDING_U02_E2
+F251_02=DESIGN_CANDIDATE_PENDING_U03_E2
+F251_03=DESIGN_CANDIDATE_PENDING_U03_E2
+U02=#252_UNCLAIMED_AT_REVIEW_ISSUE_CHECK
+U03=#253_UNCLAIMED_AT_REVIEW_ISSUE_CHECK
+L2_FREEZE=NO
+TASK_DAG=NOT_AUTHORIZED
+CODE=NOT_AUTHORIZED
+```
