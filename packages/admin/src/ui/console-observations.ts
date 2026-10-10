@@ -29,17 +29,29 @@
  *   requires a non-null observation timestamp within the declared max-age —
  *   old proof is STALE, untimestamped proof is UNKNOWN; probe 401/403 is
  *   DENIED);
- * - transport failure text is only ever surfaced as a bounded non-sensitive
- *   taxonomy code (F273-01: the raw `transport_error.message` — which can
- *   embed URLs, headers or credentials — is never echoed into any detail or
- *   provenance field, and every projected free text passes a string-level
- *   credential scrubber);
+ * - freshness evidence must be trustworthy (F284-02): a malformed,
+ *   non-finite or future timestamp — or an invalid freshness window — can
+ *   never back a KNOWN/STALE claim and fails closed to UNKNOWN on the
+ *   network-probe, provider-verification and generic read paths alike (the
+ *   frozen spec declares no clock-skew allowance, so anything after `now`
+ *   is future);
+ * - transport failure text is only ever surfaced as a strictly finite,
+ *   fixed allow-list taxonomy code (F273-01; F284-01: no wildcard arm —
+ *   unrecognized error names, including unknown `ERR_*` shapes, collapse to
+ *   the generic `transport_error` code), and ONE output boundary scrubs
+ *   every user-controllable string field: detail lines, object_id,
+ *   owner_domain, provenance source/tenant/observed_at and every string
+ *   leaf inside projected values;
  * - optional OCI/npm/PyPI reuse without live scoped owner telemetry is
  *   UNKNOWN — hits/bytes savings are never invented (absent `not_measured`
  *   telemetry is never coerced to zeros; F273-03: KNOWN additionally requires
  *   a non-null authenticated caller tenant, a matching non-null telemetry
  *   tenant stamp and `owner_api` telemetry authority — null/foreign/unproven
- *   scopes fail closed with zero metric disclosure);
+ *   scopes fail closed with zero metric disclosure; F284-04: those
+ *   caller-asserted labels are a LEAF-LEVEL WEAK criterion, not
+ *   owner-authenticity proof — binding them to a trusted authenticated
+ *   source is an explicit W01 integration gate, see
+ *   REUSE_OWNER_PROVENANCE_W01_GATE);
  * - a verified zero-job list is EMPTY with a legitimate zero count, not
  *   KNOWN (F273-04);
  * - a provider `live_verified` flag without a current non-null verification
@@ -128,6 +140,9 @@ export function redactSecretMaterial<T>(value: T): T {
 }
 
 function walkSecrets(raw: unknown, seen: WeakSet<object>): unknown {
+  // F284-01: string leaves are credential-scrubbed too — credential material
+  // can ride under a non-secret key ("description": "Authorization: Bearer …").
+  if (typeof raw === "string") return redactCredentialMaterial(raw);
   if (typeof raw !== "object" || raw === null) return raw;
   if (raw instanceof Date) return raw;
   if (seen.has(raw)) return "[circular]";
@@ -141,37 +156,60 @@ function walkSecrets(raw: unknown, seen: WeakSet<object>): unknown {
 }
 
 /**
- * F273-01: string-level credential scrubber applied to EVERY projected free
- * text (detail lines and provenance source labels). Unlike
- * `redactSecretMaterial` (object keys), this scrubs credential material
- * inside plain strings: URL query credentials, Authorization/Bearer headers,
- * `key=value`/`key: value` secret pairs and userinfo in URLs.
+ * F273-01 + F284-01: string-level credential scrubber applied to EVERY
+ * projected free text (detail lines, object_id, provenance source/tenant/
+ * observed_at and every string leaf inside projected values). Scrubs URL
+ * query credentials, Authorization/Bearer challenges, `key=value`/`key:
+ * value` secret pairs (including env-style keys like `DB_PASSWORD=`), bare
+ * credential keywords followed by a token-shaped value, and userinfo in
+ * URLs. Non-secret text is preserved.
  */
 export function redactCredentialMaterial(text: string): string {
   return text
     // URL query parameters carrying credentials: ?token=...&api_key=...
     .replace(
-      /([?&][A-Za-z0-9_.-]*(?:token|secret|password|passwd|api[-_]?key|access[-_]?key|credential|auth|signature|sid)[A-Za-z0-9_.-]*=)[^&\s]+/gi,
+      /([?&][A-Za-z0-9_.-]*(?:token|secret|password|passwd|api[-_]?key|access[-_]?key|credential|auth|signature|sid|bearer)[A-Za-z0-9_.-]*=)[^&\s]+/gi,
       "$1[REDACTED]",
     )
     // Authorization-style header/challenge: "Authorization: Bearer xxx"
     .replace(/(authorization[ \t]*[:=][ \t]*)\S+(?:[ \t]+\S+)?/gi, "$1[REDACTED]")
-    // key=value / key: value credential pairs: "token=abc", "password: xyz"
+    // F284-01: bare Bearer challenges with or without the header prefix
+    // ("...:Bearer xxx", "Bearer xxx"). The credential must be token-shaped
+    // (8+ token characters including a digit) so ordinary prose survives.
     .replace(
-      /\b(token|secret|password|passwd|api[_-]?key|access[_-]?token|credential|cookie|sid)\b([ \t]*[:=][ \t]*)\S+/gi,
+      /\b(bearer)[ \t]+(?=[A-Za-z0-9._~+/=-]{8,})(?=[A-Za-z0-9._~+/=-]*[0-9])([A-Za-z0-9._~+/=-]+)/gi,
+      "$1 [REDACTED]",
+    )
+    // key=value / key: value pairs whose KEY contains a credential keyword:
+    // "token=abc", "DB_PASSWORD: xyz", "x-api-key=...". F284-01: containment
+    // match (the r2 exact-keyword form missed env-style keys); the value must
+    // be token-shaped with a digit so uppercase diagnostic codes followed by
+    // prose ("TELEMETRY_AUTHORITY_UNPROVEN: telemetry ...") are not mangled.
+    .replace(
+      /([A-Za-z0-9_.-]*(?:token|secret|password|passwd|api[-_]?key|access[-_]?key|credential|auth|signature|sid|bearer)[A-Za-z0-9_.-]*)([ \t]*[:=][ \t]*)(?=[^\s&]{8,})(?=[^\s&]*[0-9])[^\s&]+/gi,
       "$1$2[REDACTED]",
+    )
+    // F284-01: credential keyword followed by a token-shaped value even
+    // without a separator ("token abc123...", "apikey sk-...").
+    .replace(
+      /\b(access[_-]?token|auth[_-]?token|refresh[_-]?token|session[_-]?token|api[-_]?key|apikey|token|secret|password|passwd|credential|cookie|sid)[ \t]+(?=[A-Za-z0-9._~+/=-]{8,})(?=[A-Za-z0-9._~+/=-]*[0-9])([A-Za-z0-9._~+/=-]+)/gi,
+      "$1 [REDACTED]",
     )
     // userinfo in URLs: https://user:pass@host
     .replace(/([a-z][a-z0-9+.-]*:\/\/)([^/\s:@]+):([^/\s@]+)@/gi, "$1[REDACTED]:[REDACTED]@");
 }
 
 /**
- * F273-01: bounded non-sensitive transport error taxonomy. Only a recognized
- * errno/TLS code token may surface in a projection; the raw transport
- * message (which can embed URLs, headers or credentials) is never echoed.
+ * F273-01 + F284-01: bounded non-sensitive transport error taxonomy. The
+ * allow-list is strictly FINITE — there is deliberately no wildcard arm
+ * (the former `ERR_[A-Z0-9_]{3,30}` let an attacker-controlled message mint
+ * codes like `ERR_<credential>`); an unrecognized error name, including any
+ * unknown `ERR_*` shape, falls back to the generic `transport_error` code.
+ * The raw transport message (which can embed URLs, headers or credentials)
+ * is never echoed either way.
  */
 const TRANSPORT_ERROR_CODE_PATTERN =
-  /\b(ECONNREFUSED|ECONNRESET|ECONNABORTED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|ENETRESET|EPROTO|EPIPE|EACCES|ABORT_ERR|CERT_HAS_EXPIRED|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE|ERR_TLS_CERT_ALTNAME_INVALID|ERR_[A-Z0-9_]{3,30})\b/;
+  /\b(ECONNREFUSED|ECONNRESET|ECONNABORTED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|ENETRESET|EPROTO|EPIPE|EACCES|ABORT_ERR|CERT_HAS_EXPIRED|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE|ERR_TLS_CERT_ALTNAME_INVALID)\b/;
 
 export function transportErrorCode(message: string): string {
   const match = TRANSPORT_ERROR_CODE_PATTERN.exec(String(message ?? ""));
@@ -182,12 +220,43 @@ export function transportErrorCode(message: string): string {
 // Generic outcome → observation projection
 // ---------------------------------------------------------------------------
 
-function isObservedAtStale(observedAt: string | null | undefined, freshness: ObservationFreshness | undefined): boolean {
-  if (observedAt == null || freshness == null) return false;
+/**
+ * F284-02: three-way trust verdict for a claimed observation timestamp under
+ * a declared freshness window. `untrusted` covers malformed/unparseable
+ * stamps, non-finite comparison values, invalid windows (negative or
+ * non-finite `maxAgeSeconds`) and future stamps — none of these may back a
+ * KNOWN or STALE freshness claim (they fail closed to UNKNOWN). Absent
+ * stamps are decided at the call sites (e.g. the F273-02 probe rule). The
+ * frozen spec declares no clock-skew allowance, so anything after `now` —
+ * even 1ms — is untrusted.
+ */
+type TimestampTrust = "fresh" | "stale" | "untrusted";
+
+function timestampTrust(
+  observedAt: string | null | undefined,
+  freshness: ObservationFreshness | undefined,
+): TimestampTrust {
+  if (freshness == null || observedAt == null) return "fresh";
   const at = Date.parse(observedAt);
   const now = typeof freshness.now === "string" ? Date.parse(freshness.now) : freshness.now.getTime();
-  if (Number.isNaN(at) || Number.isNaN(now)) return false;
-  return now - at > freshness.maxAgeSeconds * 1000;
+  // F284-02: malformed/unparseable stamps and non-finite comparisons never
+  // vouch for currentness.
+  if (!Number.isFinite(at) || !Number.isFinite(now)) return "untrusted";
+  // F284-02: an invalid freshness window cannot confer trust either.
+  if (!Number.isFinite(freshness.maxAgeSeconds) || freshness.maxAgeSeconds < 0) return "untrusted";
+  const ageMs = now - at;
+  // F284-02: a future stamp is not fresh evidence (no clock-skew allowance).
+  if (ageMs < 0) return "untrusted";
+  return ageMs > freshness.maxAgeSeconds * 1000 ? "stale" : "fresh";
+}
+
+/**
+ * F284-02: a timestamp that ITSELF backs a live/verification claim (network
+ * probe observation, provider live verification) must at least parse,
+ * regardless of whether a freshness window was declared.
+ */
+function isParseableTimestamp(at: string | null | undefined): boolean {
+  return at != null && Number.isFinite(Date.parse(at));
 }
 
 function provenanceOf(
@@ -208,16 +277,32 @@ function observation<V>(
   value: V | null,
   detail: string | null,
   provenance: ObservationProvenance,
+  opts?: { keepValue?: boolean },
 ): ConsoleObservation<V | null> {
+  // F284-01: THE single output boundary. Every user-controllable string
+  // field of the finished projection passes credential scrubbing exactly
+  // here: object_id, owner_domain, detail, provenance source/tenant/
+  // observed_at, and every string leaf inside value. `keepValue` is only for
+  // the UNKNOWN-with-observed-configuration-facts case (provider status),
+  // which must pass the same scrubbing.
+  const emitValue: V | null =
+    opts?.keepValue === true || (state !== "unavailable" && state !== "denied" && state !== "unknown")
+      ? value
+      : null;
   return {
-    object_id: objectId,
-    owner_domain: ownerDomain,
+    object_id: redactCredentialMaterial(objectId),
+    owner_domain: redactCredentialMaterial(ownerDomain),
     state,
-    value: state === "unavailable" || state === "denied" || state === "unknown" ? null : value,
+    value: emitValue == null ? null : redactSecretMaterial(emitValue),
     // F273-01: every human-readable detail line passes the credential
     // scrubber, so no transport/HTTP failure text can leak secret material.
     detail: detail == null ? null : redactCredentialMaterial(detail),
-    provenance,
+    provenance: {
+      source: redactCredentialMaterial(provenance.source),
+      tenant: provenance.tenant == null ? null : redactCredentialMaterial(provenance.tenant),
+      observed_at: provenance.observed_at == null ? null : redactCredentialMaterial(provenance.observed_at),
+      source_reliability: provenance.source_reliability,
+    },
   };
 }
 
@@ -267,7 +352,10 @@ export function projectReadOutcome<V>(input: ReadOutcomeProjectionInput<V>): Con
   }
   // ok: absence of a value is UNKNOWN (never an implicit zero); a complete
   // authorized empty array is EMPTY; anything else is KNOWN (or STALE).
-  const value = redactSecretMaterial(outcome.value);
+  // F284-02: an untrustworthy timestamp (malformed/non-finite/future under a
+  // declared window) fails closed to UNKNOWN — never KNOWN/STALE/EMPTY.
+  const value = outcome.value;
+  const trust = timestampTrust(outcome.observedAt, freshness);
   if (value == null) {
     return observation(
       objectId,
@@ -278,8 +366,18 @@ export function projectReadOutcome<V>(input: ReadOutcomeProjectionInput<V>): Con
       provenanceOf(source, tenant, outcome.observedAt, reliability),
     );
   }
+  if (trust === "untrusted") {
+    return observation(
+      objectId,
+      ownerDomain,
+      "unknown",
+      null,
+      "observation timestamp is malformed, non-finite or in the future; untrusted timestamps are not fresh evidence",
+      provenanceOf(source, tenant, outcome.observedAt, reliability),
+    );
+  }
   if (Array.isArray(value) && value.length === 0) {
-    if (isObservedAtStale(outcome.observedAt, freshness)) {
+    if (trust === "stale") {
       return observation(
         objectId,
         ownerDomain,
@@ -298,7 +396,7 @@ export function projectReadOutcome<V>(input: ReadOutcomeProjectionInput<V>): Con
       provenanceOf(source, tenant, outcome.observedAt, reliability),
     );
   }
-  if (isObservedAtStale(outcome.observedAt, freshness)) {
+  if (trust === "stale") {
     return observation(
       objectId,
       ownerDomain,
@@ -362,7 +460,23 @@ export function projectJobSummary(input: JobSummaryProjectionInput): ConsoleObse
   if (rows.length === 0) {
     const emptyValue: JobSummaryValue = { jobs_total: 0, by_state: {} };
     const provenance = provenanceOf(source, input.tenant, input.outcome.observedAt, "owner_api");
-    if (isObservedAtStale(input.outcome.observedAt, freshness)) {
+    // F284-02: an untrustworthy timestamp fails closed to UNKNOWN (no
+    // zero-count value is disclosed from an unverifiable read).
+    const trust = timestampTrust(input.outcome.observedAt, freshness);
+    if (trust === "untrusted") {
+      return observation(
+        "overview/jobs",
+        OWNER_DOMAIN_JOB_SUMMARY,
+        "unknown",
+        null,
+        "observation timestamp is malformed, non-finite or in the future; untrusted timestamps are not fresh evidence",
+        provenance,
+      );
+    }
+    // F273-04: a successful complete authorized empty read is EMPTY (or STALE
+    // past the freshness window), never KNOWN — with the legitimate zero count
+    // preserved as data.
+    if (trust === "stale") {
       return observation(
         "overview/jobs",
         OWNER_DOMAIN_JOB_SUMMARY,
@@ -459,7 +573,7 @@ export function projectLocalStorageWalk(input: LocalStorageProjectionInput): Con
       "storage/local-fs",
       "storage",
       "known",
-      redactSecretMaterial(value),
+      value,
       null,
       provenanceOf(`local-fs:${walk.root}`, null, walk.observedAt, "local_fs_walk"),
     );
@@ -517,13 +631,38 @@ export function projectNetworkProbe(input: NetworkProbeProjectionInput): Console
           provenanceOf(source, null, null, "live_probe"),
         );
       }
-      if (isObservedAtStale(observedAt, freshness)) {
+      // F284-02: the stamp must parse — window declared or not.
+      if (!isParseableTimestamp(observedAt)) {
+        return observation(
+          "network/egress-proxy",
+          "network",
+          "unknown",
+          null,
+          "listener observation timestamp is malformed or unparseable; untrusted timestamps are not evidence of health",
+          provenanceOf(source, null, observedAt, "live_probe"),
+        );
+      }
+      const trust = timestampTrust(observedAt, freshness);
+      if (trust === "stale") {
         return observation(
           "network/egress-proxy",
           "network",
           "stale",
           probe,
           `listener observation is older than ${freshness?.maxAgeSeconds}s; no longer current`,
+          provenanceOf(source, null, observedAt, "live_probe"),
+        );
+      }
+      // F284-02: a future stamp (no clock-skew allowance) or an invalid
+      // freshness window fails closed — absence of staleness is not proof of
+      // currentness.
+      if (trust === "untrusted") {
+        return observation(
+          "network/egress-proxy",
+          "network",
+          "unknown",
+          null,
+          "listener observation is in the future or the freshness window is invalid; untrusted timestamps are not evidence of health",
           provenanceOf(source, null, observedAt, "live_probe"),
         );
       }
@@ -578,6 +717,21 @@ export function projectNetworkProbe(input: NetworkProbeProjectionInput): Console
 export type ReuseEcosystemName = "oci" | "npm" | "pypi";
 export type ReuseMeasurementQuality = "exact" | "observed" | "estimated" | "not_measured";
 
+/**
+ * F284-04 (Controller-approved bounded transfer): the leaf reuse projector's
+ * tenant-match + `owner_api` authority gate is a WEAK, CALLER-ASSERTED
+ * criterion. The `telemetry_tenant` / `telemetry_authority` literals arrive
+ * from the caller; the strings alone do NOT prove that the numbers came from
+ * an authenticated, tenant-scoped owner port. Binding those labels to a
+ * trusted provenance source is an explicit W01 INTEGRATION GATE: W01 must
+ * validate the telemetry envelope's authenticity (authenticated, scoped
+ * owner API) before these metrics are treated as owner-proven anywhere
+ * outside this leaf projection boundary. This module intentionally does not
+ * claim that proof and W01 code is not edited from this issue (#265).
+ */
+export const REUSE_OWNER_PROVENANCE_W01_GATE =
+  "W01_INTEGRATION_GATE: telemetry_tenant/telemetry_authority are caller-asserted leaf-level weak criteria, not owner-authenticity proof; W01 must bind them to a trusted authenticated tenant-scoped owner source before KNOWN reuse metrics are treated as owner-proven";
+
 export interface ReuseTelemetryFixture {
   hits: number;
   saved_bytes: number;
@@ -591,9 +745,16 @@ export interface ReuseSourceProjectionInput {
   supported: boolean;
   /** Authenticated caller tenant scope; a non-null value is REQUIRED for KNOWN. */
   tenant?: string | null;
-  /** Tenant stamp carried by the telemetry envelope provenance (F273-03). */
+  /**
+   * Tenant stamp carried by the telemetry envelope provenance (F273-03).
+   * F284-04: caller-asserted leaf-level weak criterion, NOT owner-authenticity proof.
+   */
   telemetry_tenant?: string | null;
-  /** Authority assertion of the telemetry envelope; only "owner_api" proves scoped owner telemetry (F273-03). */
+  /**
+   * Authority assertion of the telemetry envelope; only "owner_api" passes
+   * the leaf-level weak criterion (F273-03). F284-04: caller-asserted —
+   * authenticity is a W01 integration gate (REUSE_OWNER_PROVENANCE_W01_GATE).
+   */
   telemetry_authority?: "owner_api" | "untrusted" | null;
   telemetry: ReuseTelemetryFixture | null;
 }
@@ -613,6 +774,11 @@ export interface ReuseMetricsValue {
  * matching non-null telemetry tenant stamp, and `owner_api` telemetry
  * authority; null/foreign/unproven scopes fail closed (UNKNOWN/DENIED) with
  * zero metric disclosure (no cross-tenant hits/savings leak).
+ *
+ * F284-04: that gate is a leaf-level WEAK criterion — the telemetry labels
+ * are caller-asserted and are not, by themselves, proof of owner
+ * authenticity; treating them as proved owner provenance is gated on W01
+ * integration (REUSE_OWNER_PROVENANCE_W01_GATE). No over-claim is made here.
  */
 export function projectReuseSource(input: ReuseSourceProjectionInput): ConsoleObservation<ReuseMetricsValue | null> {
   const ownerDomain = "reuse";
@@ -638,8 +804,12 @@ export function projectReuseSource(input: ReuseSourceProjectionInput): ConsoleOb
       provenanceOf(source, tenant, null, "configured_only"),
     );
   }
-  // F273-03: scoped-owner provenance gate — no metrics may be disclosed
-  // before the consumer scope is authenticated, aligned and authoritative.
+  // F273-03 + F284-04: scoped-owner provenance gate — no metrics may be
+  // disclosed before the consumer scope is authenticated, aligned and
+  // authoritative. WEAK leaf criterion only: the labels checked below are
+  // caller-asserted (see REUSE_OWNER_PROVENANCE_W01_GATE); authenticating
+  // the asserted owner source is a W01 integration responsibility, which
+  // this leaf deliberately does not claim to perform.
   if (tenant == null) {
     return observation(
       `reuse/${input.ecosystem}`,
@@ -710,7 +880,7 @@ export function projectReuseSource(input: ReuseSourceProjectionInput): ConsoleOb
     `reuse/${input.ecosystem}`,
     ownerDomain,
     "known",
-    redactSecretMaterial(value),
+    value,
     null,
     provenanceOf(source, tenant, input.telemetry.observedAt, "owner_api"),
   );
@@ -836,21 +1006,46 @@ export function projectProviderStatus(input: ProviderStatusProjectionInput): Con
         provenanceOf(source, null, null, "configured_only"),
       );
     }
-    if (isObservedAtStale(input.verified_at, freshness)) {
+    // F284-02: the verification stamp must parse even without a declared
+    // freshness window — a malformed stamp is no verification evidence.
+    if (!isParseableTimestamp(input.verified_at)) {
+      return observation(
+        `provider/${input.name}`,
+        "provider",
+        "unknown",
+        null,
+        `LIVE_VERIFICATION_UNTRUSTED: ${input.name} carries a malformed or unparseable verification timestamp; not displayed as KNOWN`,
+        provenanceOf(source, null, input.verified_at, "configured_only"),
+      );
+    }
+    const trust = timestampTrust(input.verified_at, freshness);
+    if (trust === "stale") {
       return observation(
         `provider/${input.name}`,
         "provider",
         "stale",
-        redactSecretMaterial(value),
+        value,
         `live verification is older than ${freshness?.maxAgeSeconds}s; no longer current`,
         provenanceOf(source, null, input.verified_at, "owner_api"),
+      );
+    }
+    // F284-02: a future verification stamp (no clock-skew allowance in the
+    // frozen spec) or an invalid freshness window fails closed — not KNOWN.
+    if (trust === "untrusted") {
+      return observation(
+        `provider/${input.name}`,
+        "provider",
+        "unknown",
+        null,
+        `LIVE_VERIFICATION_UNTRUSTED: ${input.name} verification is in the future or the freshness window is invalid; not displayed as KNOWN`,
+        provenanceOf(source, null, input.verified_at, "configured_only"),
       );
     }
     return observation(
       `provider/${input.name}`,
       "provider",
       "known",
-      redactSecretMaterial(value),
+      value,
       null,
       provenanceOf(source, null, input.verified_at, "owner_api"),
     );
@@ -859,15 +1054,17 @@ export function projectProviderStatus(input: ProviderStatusProjectionInput): Con
     ? `CONFIGURED_NOT_LIVE_VERIFIED: ${input.name} is configured but has no live verification`
     : `CODE_ONLY: ${input.name} provider code is installed but not configured`;
   // The configuration facts themselves are observed data; only the live
-  // dimension is unknown, so the value stays visible with live_verified:false.
-  return {
-    object_id: `provider/${input.name}`,
-    owner_domain: "provider",
-    state: "unknown",
-    value: redactSecretMaterial(value),
+  // dimension is unknown, so the value stays visible with live_verified:false
+  // (keepValue) — still passing the single output-boundary scrubbing (F284-01).
+  return observation(
+    `provider/${input.name}`,
+    "provider",
+    "unknown",
+    value,
     detail,
-    provenance: provenanceOf(source, null, null, "configured_only"),
-  };
+    provenanceOf(source, null, null, "configured_only"),
+    { keepValue: true },
+  );
 }
 
 // ---------------------------------------------------------------------------

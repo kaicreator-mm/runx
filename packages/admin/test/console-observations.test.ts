@@ -32,6 +32,16 @@
  *   U02-NEG-KINDS      NodeImage != RuntimeRevision
  *   U02-NEG-TENANT     tenant-scope provenance required before any sensitive join
  *   U02-NEG-SECRET     no secret material in projections
+ *   F284-01  strict finite diagnostic taxonomy + single-output-boundary
+ *            credential scrubbing across ALL serialized fields (unknown
+ *            ERR_* names, bare Bearer/token material, value strings,
+ *            tenant, object_id)
+ *   F284-02  malformed / non-finite / future observation timestamps never
+ *            yield KNOWN on any path (probe, provider, generic read);
+ *            invalid freshness windows fail closed
+ *   F284-04  ownerless telemetry never KNOWN; the leaf tenant/authority
+ *            gate is a WEAK caller-asserted criterion with an explicit,
+ *            machine-checkable W01 owner-provenance integration gate
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -1057,5 +1067,366 @@ describe("F273-05: provider live_verified without a current non-null timestamp i
     });
     expect(obs.state).toBe("known");
     expect(obs.value?.live_verified).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// F284-01 — strictly finite diagnostic taxonomy + single-output-boundary
+// credential scrubbing across ALL serialized fields (review #284 P1)
+// ---------------------------------------------------------------------------
+
+describe("F284-01: finite taxonomy + single-boundary credential scrubbing (all fields)", () => {
+  // Synthetic canaries only (U02_CANARY_*). Red line: no canary may appear
+  // in ANY serialized output field of the projection.
+  const R3_CANARIES = [
+    "U02_CANARY_BEARER_R3",
+    "U02_CANARY_TOK_R3",
+    "U02_CANARY_APIKEY_R3",
+    "U02_CANARY_ERR_R3",
+    "U02_CANARY_FREE_R3",
+  ];
+
+  function assertNoCanaryInAnyField(obs: unknown): void {
+    const serialized = JSON.stringify(obs);
+    for (const canary of R3_CANARIES) {
+      expect(serialized).not.toContain(canary);
+    }
+  }
+
+  it("F284-01 (review oracle): an unknown ERR_* error name is not a taxonomy code — it collapses to the generic transport_error and never echoes", () => {
+    const obs = projectReadOutcome({
+      objectId: "overview/jobs",
+      ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
+      source: "control-plane:/v1/jobs",
+      tenant: "default",
+      outcome: { kind: "transport_error", message: "connection failed: ERR_U02_CANARY_ERR_R3 (upstream closed)" },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+    });
+    expect(obs.state).toBe("unavailable");
+    expect(obs.value).toBe(null);
+    expect(obs.detail).toContain("transport_error");
+    assertNoCanaryInAnyField(obs);
+  });
+
+  it("F284-01 (review oracle): a bare Bearer challenge in `source` is scrubbed at the output boundary while non-secret data is kept", () => {
+    const obs = projectReadOutcome<{ jobs: { job_id: string; state: string }[] }>({
+      objectId: "overview/jobs",
+      ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
+      source: "control-plane:Bearer U02_CANARY_BEARER_R3",
+      tenant: "default",
+      outcome: { kind: "ok", value: { jobs: [{ job_id: "j1", state: "Succeeded" }] }, observedAt: iso(-60_000) },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+    });
+    expect(obs.state).toBe("known");
+    expect(obs.provenance.source).toContain("[REDACTED]");
+    expect(obs.value).toEqual({ jobs: [{ job_id: "j1", state: "Succeeded" }] });
+    assertNoCanaryInAnyField(obs);
+  });
+
+  it("F284-01 (review oracle): credential text inside ok payload string VALUES is scrubbed, not only secret-like KEYS", () => {
+    const obs = projectReadOutcome<Record<string, string>>({
+      objectId: "overview/jobs",
+      ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
+      source: "control-plane:/v1/jobs",
+      tenant: "default",
+      outcome: {
+        kind: "ok",
+        value: {
+          description: "Authorization: Bearer U02_CANARY_BEARER_R3",
+          note: "token U02_CANARY_TOK_R3 rejected by upstream",
+        },
+        observedAt: iso(-60_000),
+      },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+    });
+    expect(obs.state).toBe("known");
+    expect(obs.value?.description).toContain("[REDACTED]");
+    expect(obs.value?.note).toContain("[REDACTED]");
+    assertNoCanaryInAnyField(obs);
+  });
+
+  it("F284-01: caller-controlled tenant strings and api-key material never survive in any field", () => {
+    const obs = projectReadOutcome<Record<string, string>>({
+      objectId: "overview/jobs",
+      ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
+      source: "control-plane:/v1/jobs",
+      tenant: "default?api_key=U02_CANARY_APIKEY_R3",
+      outcome: {
+        kind: "ok",
+        value: { endpoint: "https://ci.example.test", hint: "apikey U02_CANARY_APIKEY_R3 quota exceeded" },
+        observedAt: iso(-60_000),
+      },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+    });
+    expect(obs.state).toBe("known");
+    expect(obs.provenance.tenant).toContain("[REDACTED]");
+    // Non-secret information survives the scrubber.
+    expect(obs.value?.endpoint).toBe("https://ci.example.test");
+    assertNoCanaryInAnyField(obs);
+  });
+
+  it("F284-01: credential material in a provider name never reaches object_id, source or detail", () => {
+    const obs = projectProviderStatus({
+      name: "aliyun?token=U02_CANARY_TOK_R3",
+      code_installed: true,
+      configured: true,
+      live_verified: false,
+      verified_at: null,
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.object_id).toContain("[REDACTED]");
+    assertNoCanaryInAnyField(obs);
+  });
+
+  it("F284-01: arbitrary credential-shaped input (URL userinfo, env-style secret) inside payload strings is scrubbed", () => {
+    const obs = projectReadOutcome<Record<string, string>>({
+      objectId: "overview/jobs",
+      ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
+      source: "control-plane:/v1/jobs",
+      tenant: "default",
+      outcome: {
+        kind: "ok",
+        value: {
+          mirror: "https://agent:U02_CANARY_FREE_R3@gw.example.test/v1",
+          env: "DB_PASSWORD=U02_CANARY_FREE_R3",
+        },
+        observedAt: iso(-60_000),
+      },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+    });
+    expect(obs.state).toBe("known");
+    expect(obs.value?.mirror).toContain("[REDACTED]");
+    expect(obs.value?.env).toContain("[REDACTED]");
+    assertNoCanaryInAnyField(obs);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// F284-02 — malformed / non-finite / future timestamps are never fresh
+// evidence on any path (fail closed; review #284 P1)
+// ---------------------------------------------------------------------------
+
+describe("F284-02: untrustworthy observation timestamps never yield KNOWN", () => {
+  it("F284-02 (review oracle): probe with a malformed observed_at is UNKNOWN, never KNOWN", () => {
+    const obs = projectNetworkProbe({
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 12 }, observedAt: "invalid-at" },
+      now: "2026-10-10T12:00:00.000Z",
+      maxAgeSeconds: 60,
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.value).toBe(null);
+    expect(JSON.stringify(obs).toLowerCase()).not.toContain("healthy");
+  });
+
+  it("F284-02 (review oracle): probe observed one day in the future is UNKNOWN, never KNOWN", () => {
+    const obs = projectNetworkProbe({
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 12 }, observedAt: "2026-10-11T12:00:00.000Z" },
+      now: "2026-10-10T12:00:00.000Z",
+      maxAgeSeconds: 60,
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.value).toBe(null);
+  });
+
+  it("F284-02 (review oracle): provider verification with a malformed verified_at is UNKNOWN, never KNOWN", () => {
+    const obs = projectProviderStatus({
+      name: "aliyun",
+      code_installed: true,
+      configured: true,
+      live_verified: true,
+      verified_at: "invalid-at",
+      now: "2026-10-10T12:00:00.000Z",
+      maxAgeSeconds: 60,
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.value).toBe(null);
+  });
+
+  it("F284-02: provider verification with a malformed verified_at is UNKNOWN even without a declared freshness window", () => {
+    const obs = projectProviderStatus({
+      name: "aliyun",
+      code_installed: true,
+      configured: true,
+      live_verified: true,
+      verified_at: "not-a-timestamp",
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.value).toBe(null);
+    // The provenance keeps the (scrubbed) raw claim; the STATE fails closed.
+    expect(obs.provenance.observed_at).toBe("not-a-timestamp");
+  });
+
+  it("F284-02: provider verified in the future is UNKNOWN (the frozen spec allows no clock skew)", () => {
+    const obs = projectProviderStatus({
+      name: "aliyun",
+      code_installed: true,
+      configured: true,
+      live_verified: true,
+      verified_at: "2026-10-11T12:00:00.000Z",
+      now: "2026-10-10T12:00:00.000Z",
+      maxAgeSeconds: 60,
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.value).toBe(null);
+  });
+
+  it("F284-02: a generic ok read with a malformed timestamp under a declared window is UNKNOWN, not KNOWN", () => {
+    const obs = projectReadOutcome<{ jobs: unknown[] }>({
+      objectId: "overview/jobs",
+      ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
+      source: "control-plane:/v1/jobs",
+      tenant: "default",
+      outcome: { kind: "ok", value: { jobs: [{}] }, observedAt: "garbage-stamp" },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.value).toBe(null);
+  });
+
+  it("F284-02: a generic ok read with a future timestamp under a declared window is UNKNOWN, not KNOWN", () => {
+    const obs = projectReadOutcome<{ jobs: unknown[] }>({
+      objectId: "overview/jobs",
+      ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
+      source: "control-plane:/v1/jobs",
+      tenant: "default",
+      outcome: { kind: "ok", value: { jobs: [{}] }, observedAt: iso(+86_400_000) },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.value).toBe(null);
+  });
+
+  it("F284-02: a verified empty read with an untrustworthy timestamp fails closed to UNKNOWN, keeping no zero-count value", () => {
+    const obs = projectJobSummary({
+      tenant: "default",
+      outcome: { kind: "ok", value: [], observedAt: "invalid-at" },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.value).toBe(null);
+  });
+
+  it("F284-02: an invalid freshness window (negative maxAgeSeconds) fails closed to UNKNOWN", () => {
+    const obs = projectNetworkProbe({
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 5 }, observedAt: iso(-1_000) },
+      now: NOW,
+      maxAgeSeconds: -1,
+    });
+    expect(obs.state).toBe("unknown");
+  });
+
+  it("F284-02: a non-finite freshness window (Infinity) fails closed to UNKNOWN", () => {
+    const obs = projectNetworkProbe({
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 5 }, observedAt: iso(-1_000) },
+      now: NOW,
+      maxAgeSeconds: Number.POSITIVE_INFINITY,
+    });
+    expect(obs.state).toBe("unknown");
+  });
+
+  it("F284-02 positive control: parseable, current timestamps still project KNOWN on all three paths", () => {
+    const probe = projectNetworkProbe({
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 7 }, observedAt: iso(-1_000) },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(probe.state).toBe("known");
+    const provider = projectProviderStatus({
+      name: "aliyun",
+      code_installed: true,
+      configured: true,
+      live_verified: true,
+      verified_at: iso(-120_000),
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(provider.state).toBe("known");
+    const generic = projectReadOutcome<{ jobs: unknown[] }>({
+      objectId: "overview/jobs",
+      ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
+      source: "control-plane:/v1/jobs",
+      tenant: "default",
+      outcome: { kind: "ok", value: { jobs: [{}] }, observedAt: iso(-60_000) },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+    });
+    expect(generic.state).toBe("known");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// F284-04 — leaf reuse provenance is a WEAK, caller-asserted criterion;
+// owner authenticity is an explicit W01 integration gate (Controller-approved
+// bounded transfer; review #284 P2)
+// ---------------------------------------------------------------------------
+
+describe("F284-04: ownerless telemetry cannot back KNOWN; the W01 gate is contract-documented", () => {
+  const LEAKY_TELEMETRY: ReuseTelemetryFixture = {
+    hits: 7,
+    saved_bytes: 999_999,
+    measurement_quality: "observed",
+    observedAt: iso(-60_000),
+  };
+
+  function assertNoMetricLeak(obs: unknown): void {
+    const serialized = JSON.stringify(obs);
+    expect(serialized).not.toContain('"hits"');
+    expect(serialized).not.toContain('"saved_bytes"');
+    expect(serialized).not.toContain("999999");
+  }
+
+  it("F284-04 (contract oracle): the leaf weak-criterion boundary is exported as a machine-checkable W01 integration gate contract", async () => {
+    // Dynamic import: the contract export must exist on the module itself.
+    const mod = (await import("../src/ui/console-observations.ts")) as Record<string, unknown>;
+    const gate: unknown = mod.REUSE_OWNER_PROVENANCE_W01_GATE;
+    expect(typeof gate).toBe("string");
+    expect(String(gate)).toMatch(/W01_INTEGRATION_GATE/);
+    expect(String(gate)).toMatch(/caller-asserted/i);
+    expect(String(gate)).toMatch(/not owner-authenticity proof/i);
+    expect(String(gate)).toMatch(/W01/);
+  });
+
+  it("F284-04: telemetry with NO owner authority at all (ownerless probe) is UNKNOWN with zero metric disclosure", () => {
+    const obs = projectReuseSource({
+      ecosystem: "oci",
+      configured: true,
+      supported: true,
+      tenant: "default",
+      telemetry: LEAKY_TELEMETRY,
+    });
+    expect(obs.state).not.toBe("known");
+    expect(obs.value).toBe(null);
+    assertNoMetricLeak(obs);
+  });
+
+  it("F284-04: an explicitly null telemetry_authority is ownerless — UNKNOWN, never KNOWN", () => {
+    const obs = projectReuseSource({
+      ecosystem: "npm",
+      configured: true,
+      supported: true,
+      tenant: "default",
+      telemetry_tenant: "default",
+      telemetry_authority: null,
+      telemetry: LEAKY_TELEMETRY,
+    });
+    expect(obs.state).not.toBe("known");
+    expect(obs.value).toBe(null);
+    assertNoMetricLeak(obs);
+  });
+
+  it("F284-04: the retained leaf KNOWN criterion stays exactly tenant-match + owner_api (weak, not owner proof)", () => {
+    const obs = projectReuseSource({
+      ecosystem: "pypi",
+      configured: true,
+      supported: true,
+      tenant: "default",
+      telemetry_tenant: "default",
+      telemetry_authority: "owner_api",
+      telemetry: LEAKY_TELEMETRY,
+    });
+    // r2 behavior intentionally retained as the leaf-level weak criterion.
+    expect(obs.state).toBe("known");
+    expect(obs.provenance.tenant).toBe("default");
+    expect(obs.provenance.source_reliability).toBe("owner_api");
   });
 });
