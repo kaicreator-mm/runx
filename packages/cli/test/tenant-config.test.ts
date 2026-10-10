@@ -8,7 +8,7 @@
  * tenant identities cannot be classified from CLI-only config (CP/Admin
  * resolution is W01+). No cloud, no external network.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -63,13 +63,23 @@ describe("tenant config contract (T01)", () => {
   });
 
   it("applies the safe fresh default only for a fresh, known (zero-config) deployment", () => {
-    const { config, source } = loadConfig("", {}, {});
-    expect(config.tenant ?? null).toBeNull();
-    expect(resolveEffectiveTenant(config, source)).toEqual({
-      kind: "fresh-default",
-      tenant: FRESH_DEPLOYMENT_TENANT,
-    });
-    expect(requireEffectiveTenant(config, source)).toBe(FRESH_DEPLOYMENT_TENANT);
+    // Review #286 P2-286-02: the fresh positive control must NOT depend on the
+    // ambient process cwd / default SQLite absence. Bind an isolated, provably
+    // empty temporary directory as the cwd for the relative default dbPath.
+    const dir = mkdtempSync(path.join(tmpdir(), "ecf-tenant-fresh-"));
+    try {
+      const { config, source } = loadConfig("", {}, {}, { cwd: dir });
+      expect(source).toBeNull();
+      expect(config.tenant ?? null).toBeNull();
+      expect(config.dbPath).toBe(".ecf/ecf.sqlite");
+      expect(resolveEffectiveTenant(config, source, { cwd: dir })).toEqual({
+        kind: "fresh-default",
+        tenant: FRESH_DEPLOYMENT_TENANT,
+      });
+      expect(requireEffectiveTenant(config, source, { cwd: dir })).toBe(FRESH_DEPLOYMENT_TENANT);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("does NOT promote an explicit existing dbPath to proven fresh (freshness UNPROVEN, fail-closed)", () => {
@@ -126,6 +136,146 @@ describe("tenant config contract (T01)", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("does NOT promote the built-in default dbPath to fresh when it exists in the bound cwd (isolated)", () => {
+    // Review #286 P2-286-02: negative oracle for the built-in default path,
+    // bound to an isolated cwd (never the ambient process cwd).
+    const dir = mkdtempSync(path.join(tmpdir(), "ecf-tenant-defaultdb-"));
+    try {
+      mkdirSync(path.join(dir, ".ecf"), { recursive: true });
+      writeFileSync(path.join(dir, ".ecf", "ecf.sqlite"), "SQLite format 3\x00published-rows");
+      const { config, source } = loadConfig("", {}, {}, { cwd: dir });
+      expect(source).toBeNull();
+      expect(config.dbPath).toBe(".ecf/ecf.sqlite");
+      expect(resolveEffectiveTenant(config, source, { cwd: dir }).kind).toBe("unresolved");
+      expect(() => requireEffectiveTenant(config, source, { cwd: dir })).toThrowError(EcfError);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("fails closed when the configured dbPath cannot be inspected (parent component is a regular file)", () => {
+    // Review #286 P1-286-01: an uninspectable path (traversal blocked by a
+    // regular file where a directory is required) is NOT proof of absence.
+    // existsSync-style checks report such paths as absent (ENOENT on Windows,
+    // ENOTDIR on POSIX) and would falsely promote the deployment to fresh.
+    const dir = mkdtempSync(path.join(tmpdir(), "ecf-tenant-blocked-"));
+    try {
+      const blocker = path.join(dir, "blocker");
+      writeFileSync(blocker, "a regular file, not a directory");
+      const db = path.join(blocker, "ecf.sqlite");
+      const { config, source } = loadConfig("", {}, { deployment: "dev", dbPath: db });
+      const resolution = resolveEffectiveTenant(config, source);
+      expect(resolution.kind).toBe("unresolved");
+      if (resolution.kind === "unresolved") {
+        expect(resolution.reason).toMatch(/UNPROVEN/i);
+        // W01 Store evidence handoff: the diagnostic must route the authority
+        // transfer to the CP/Admin authoritative source.
+        expect(resolution.reason).toMatch(/CP\/Admin/);
+        expect(resolution.reason).toMatch(/W01/);
+      }
+      expect(() => requireEffectiveTenant(config, source)).toThrowError(EcfError);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("fails closed when the dbPath parent denies access (EACCES, POSIX-only)", (ctx) => {
+    // Review #286 P1-286-01: a permission-denied parent makes dbPath
+    // uninspectable; existsSync reports false (a false negative) and must
+    // never yield a fresh default. Covered on POSIX only: Windows cannot
+    // revoke directory search permission portably, and the same fail-closed
+    // branch is exercised above via the parent-is-a-regular-file oracle.
+    if (process.platform === "win32") ctx.skip();
+    if (typeof process.getuid === "function" && process.getuid() === 0) ctx.skip();
+    const dir = mkdtempSync(path.join(tmpdir(), "ecf-tenant-eacces-"));
+    const sealed = path.join(dir, "sealed");
+    mkdirSync(sealed);
+    try {
+      chmodSync(sealed, 0o000); // no search permission on the parent
+      const db = path.join(sealed, "ecf.sqlite");
+      const { config, source } = loadConfig("", {}, { deployment: "dev", dbPath: db });
+      const resolution = resolveEffectiveTenant(config, source);
+      expect(resolution.kind).toBe("unresolved");
+      if (resolution.kind === "unresolved") {
+        expect(resolution.reason).toMatch(/UNPROVEN/i);
+        expect(resolution.reason).toMatch(/W01/);
+      }
+      expect(() => requireEffectiveTenant(config, source)).toThrowError(EcfError);
+    } finally {
+      chmodSync(sealed, 0o755);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("treats a symlinked dbPath — including a dangling link — as UNPROVEN, never fresh", () => {
+    // Review #286 P1-286-01: a symlink at dbPath is a placed artifact, not an
+    // untouched fresh install. A dangling link is reported as absent by
+    // existsSync (stat follows the link) and must not promote freshness.
+    // Junctions ("junction" type) work unprivileged on Windows and may dangle;
+    // on POSIX the type is ignored and a plain symlink is created.
+    const dir = mkdtempSync(path.join(tmpdir(), "ecf-tenant-link-"));
+    try {
+      const dangling = path.join(dir, "dangling.sqlite");
+      symlinkSync(path.join(dir, "does-not-exist.sqlite"), dangling, "junction");
+      const danglingCfg = loadConfig("", {}, { deployment: "dev", dbPath: dangling });
+      const dResolution = resolveEffectiveTenant(danglingCfg.config, danglingCfg.source);
+      expect(dResolution.kind).toBe("unresolved");
+      if (dResolution.kind === "unresolved") {
+        expect(dResolution.reason).toMatch(/symlink|symbolic link/i);
+        expect(dResolution.reason).toMatch(/W01/);
+      }
+      expect(() => requireEffectiveTenant(danglingCfg.config, danglingCfg.source)).toThrowError(EcfError);
+      // A link that resolves to an existing directory is equally UNPROVEN.
+      const realDir = path.join(dir, "real-dir");
+      mkdirSync(realDir);
+      const linked = path.join(dir, "linked.sqlite");
+      symlinkSync(realDir, linked, "junction");
+      const linkedCfg = loadConfig("", {}, { deployment: "dev", dbPath: linked });
+      expect(resolveEffectiveTenant(linkedCfg.config, linkedCfg.source).kind).toBe("unresolved");
+      expect(() => requireEffectiveTenant(linkedCfg.config, linkedCfg.source)).toThrowError(EcfError);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("binds a relative dbPath to the explicit cwd (relative-cwd misbinding is not silently fresh)", () => {
+    // Review #286 P1-286-01: a relative dbPath must be resolved (path-safe
+    // absolute normalization) against an explicit cwd binding, so a caller can
+    // pin existence checks to the deployment directory instead of the ambient
+    // process cwd. The same relative dbPath classifies differently — and
+    // deterministically — per binding.
+    const dirA = mkdtempSync(path.join(tmpdir(), "ecf-tenant-cwd-a-"));
+    const dirB = mkdtempSync(path.join(tmpdir(), "ecf-tenant-cwd-b-"));
+    try {
+      writeFileSync(path.join(dirA, "attack.sqlite"), "foreign-tenant-rows");
+      const { config, source } = loadConfig("", {}, { deployment: "dev", dbPath: "attack.sqlite" });
+      expect(source).toBeNull();
+      // Bound to the directory that actually holds the foreign DB: fail closed.
+      expect(resolveEffectiveTenant(config, source, { cwd: dirA }).kind).toBe("unresolved");
+      expect(() => requireEffectiveTenant(config, source, { cwd: dirA })).toThrowError(EcfError);
+      // Bound to a provably empty directory: fresh is admissible there.
+      expect(resolveEffectiveTenant(config, source, { cwd: dirB })).toEqual({
+        kind: "fresh-default",
+        tenant: FRESH_DEPLOYMENT_TENANT,
+      });
+    } finally {
+      rmSync(dirA, { recursive: true, force: true });
+      rmSync(dirB, { recursive: true, force: true });
+    }
+  });
+
+  it("treats an empty dbPath as uninspectable and fails closed (no silent fresh)", () => {
+    // An empty dbPath normalizes onto the cwd itself (a directory): it cannot
+    // name a persistence file, so freshness is never proven from it.
+    const { config, source } = loadConfig("", {}, { deployment: "dev", dbPath: "" });
+    const resolution = resolveEffectiveTenant(config, source);
+    expect(resolution.kind).toBe("unresolved");
+    if (resolution.kind === "unresolved") {
+      expect(resolution.reason).toMatch(/dbPath/i);
+    }
+    expect(() => requireEffectiveTenant(config, source)).toThrowError(EcfError);
   });
 
   it("rejects explicit tenant:null as a typed validation error (cannot erase a configured tenant)", () => {

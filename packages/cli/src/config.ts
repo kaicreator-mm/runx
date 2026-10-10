@@ -11,7 +11,8 @@
  * .ecf/ecf.sqlite, and an ephemeral generated agent secret (warned about).
  */
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, statSync } from "node:fs";
+import type { Stats } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { EcfError, NodeImageRevisionSchema } from "@ecf/contracts";
@@ -441,17 +442,17 @@ export const FRESH_DEPLOYMENT_TENANT = "default";
  * W01 binds this contract when composing the control plane / Admin:
  * - "configured": owner-specified explicit tenant; adopt verbatim.
  * - "fresh-default": no config file, built-in dev deployment, no tenant, and
- *   the configured persistence file does NOT exist on disk — a fresh install
- *   with provably empty persisted state; the built-in default is safe.
- * - "unresolved": a deployment identity exists but no explicit tenant, so
- *   already-populated tenant identities cannot be classified from CLI-only
- *   config. This includes freshness-UNPROVEN states: an existing (possibly
- *   foreign/mixed/legacy) persistence file at dbPath proves nothing about its
- *   rows. FAIL CLOSED: the CP/Admin authoritative source must quarantine or
- *   deny mismatched legacy rows (or migrate them through an explicit
- *   authenticated path), pending the W01 persisted Store verification.
- *   Never silently retag, coalesce, or resolve to a first/arbitrary
- *   historical tenant; never derive a tenant from the deployment ID.
+ *   the configured persistence file is PROVABLY absent (see the freshness
+ *   discipline on resolveEffectiveTenant); a fresh install with provably
+ *   empty persisted state, so the built-in default is safe.
+ * - "unresolved": a deployment identity exists but no explicit tenant, or the
+ *   persistence path is present-or-uninspectable, so already-populated tenant
+ *   identities cannot be classified from CLI-only config. FAIL CLOSED: the
+ *   CP/Admin authoritative source must quarantine or deny mismatched legacy
+ *   rows (or migrate them through an explicit authenticated path), pending
+ *   the W01 persisted Store verification. Never silently retag, coalesce, or
+ *   resolve to a first/arbitrary historical tenant; never derive a tenant
+ *   from the deployment ID.
  */
 export type EffectiveTenantResolution =
   | { kind: "configured"; tenant: string }
@@ -459,35 +460,163 @@ export type EffectiveTenantResolution =
   | { kind: "unresolved"; reason: string };
 
 /**
+ * Options for resolveEffectiveTenant / requireEffectiveTenant (#263
+ * P1-286-01). Additive and optional: two-argument calls keep their exact
+ * prior meaning.
+ */
+export interface EffectiveTenantResolutionOptions {
+  /**
+   * Base directory against which a RELATIVE dbPath is resolved for the
+   * freshness check (path-safe absolute normalization via path.resolve).
+   * Defaults to process.cwd(), matching the ambient binding of the built-in
+   * default dbPath. Callers that load config with a non-default cwd (see
+   * LoadConfigOptions.cwd) should pass the same directory here so the
+   * existence check cannot be misbound to ambient process state.
+   */
+  cwd?: string;
+}
+
+/**
+ * Shared tail of every unresolved diagnostic: the explicit authority handoff
+ * to the CP/Admin persisted Store (W01). Diagnostics name only non-secret
+ * config keys — never paths beyond the configured key name, never credentials.
+ */
+const W01_STORE_HANDOFF =
+  "Resolve via the CP/Admin authoritative source: quarantine or deny mismatched legacy rows, " +
+  "or migrate them through an explicit authenticated path, pending the W01 persisted Store " +
+  "verification; never silently retag, coalesce, or pick an arbitrary historical tenant.";
+
+/**
+ * Freshness inspection of the configured persistence path (#263 P1-286-01).
+ * - "absent": the dbPath is PROVABLY empty — a real ENOENT whose every
+ *   traversed ancestor is verifiably absent or a real, accessible directory.
+ *   Only this proves a fresh install.
+ * - "present": the dbPath exists in some form (regular file, directory, or a
+ *   symbolic link — dangling links included, which plain existence checks
+ *   misreport as absent), OR it could not be inspected at all (permission
+ *   denial, malformed path such as a regular file where a directory is
+ *   required, symlink loop, or another I/O error). Both are freshness-UNPROVEN
+ *   — an inspection failure is NOT proof of absence — and carry the fail-closed
+ *   diagnostic gap; fail closed either way.
+ */
+type DbPathInspection = { verdict: "absent" } | { verdict: "present"; gap: string };
+
+function inspectDbPath(dbPath: string, cwd: string): DbPathInspection {
+  // Path-safe absolute normalization: a relative dbPath (including the
+  // built-in default) is bound to an explicit cwd, never to ambient state;
+  // "." / ".." and traversal components are normalized before any fs check.
+  const absolute = path.resolve(cwd, dbPath);
+  let stats: Stats;
+  try {
+    // lstat does NOT follow a final symlink: a link placed at dbPath is
+    // itself the artifact under inspection (dangling links included).
+    stats = lstatSync(absolute);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | undefined)?.code;
+    if (code !== "ENOENT") {
+      return {
+        verdict: "present",
+        gap:
+          `the configured dbPath could not be inspected (${code ?? "unknown I/O error"}): an inspection ` +
+          `failure such as a permission denial, a malformed path, or another I/O error is not proof of ` +
+          `absence, so persistence freshness is UNPROVEN. No fresh default tenant is issued.`,
+      };
+    }
+    // The final component is absent. ENOENT is only a trustworthy absence
+    // when every traversed ancestor is verifiably absent or a real, accessible
+    // directory: some platforms report a masked traversal failure (e.g. a
+    // regular file where a directory is required) as ENOENT too.
+    let ancestor = path.dirname(absolute);
+    for (;;) {
+      let ancestorStats: Stats;
+      try {
+        ancestorStats = statSync(ancestor);
+      } catch (ancestorErr) {
+        const ancestorCode = (ancestorErr as NodeJS.ErrnoException | undefined)?.code;
+        if (ancestorCode === "ENOENT") {
+          const up = path.dirname(ancestor);
+          if (up === ancestor) {
+            // Reached the root with the whole chain verifiably absent.
+            return { verdict: "absent" };
+          }
+          ancestor = up;
+          continue;
+        }
+        return {
+          verdict: "present",
+          gap:
+            `an ancestor of the configured dbPath could not be inspected (${ancestorCode ?? "unknown I/O error"}), ` +
+            `so freshness cannot be proven through an uninspectable path and persistence freshness is UNPROVEN. ` +
+            `No fresh default tenant is issued.`,
+        };
+      }
+      if (!ancestorStats.isDirectory()) {
+        return {
+          verdict: "present",
+          gap:
+            `a parent component of the configured dbPath is not a directory, so the persistence path is ` +
+            `malformed and the dbPath lookup cannot be trusted: persistence freshness is UNPROVEN. ` +
+            `No fresh default tenant is issued.`,
+        };
+      }
+      // Real ENOENT: the parent directory exists and is accessible.
+      return { verdict: "absent" };
+    }
+  }
+  if (stats.isSymbolicLink()) {
+    return {
+      verdict: "present",
+      gap:
+        `the configured dbPath exists as a symbolic link (dangling links included), so the persistence ` +
+        `target cannot be classified from CLI-only config and the location is not an untouched fresh ` +
+        `install: persistence freshness is UNPROVEN. No fresh default tenant is issued.`,
+    };
+  }
+  return {
+    verdict: "present",
+    gap:
+      `persistence file already exists at the configured dbPath, so this deployment's persisted tenant ` +
+      `identity is UNPROVEN (existing state may be foreign, mixed, or legacy) and cannot be classified from ` +
+      `CLI-only config. No fresh default tenant is issued.`,
+  };
+}
+
+/**
  * Resolve the deployment-effective tenant. `source` is the LoadedConfig.source
  * of the config actually loaded (null = no config file). Never logs or embeds
  * secrets; diagnostics name only non-secret config keys.
  *
- * Freshness discipline (#263 P1-271-01): "fresh-KNOWN" requires more than an
- * absent config file — the configured persistence file (dbPath) must NOT
- * exist on disk, so persisted state is provably empty. A dbPath that exists
- * (explicit or built-in default) may contain prior foreign/mixed/legacy
- * tenant rows that CLI-only config cannot classify: freshness is UNPROVEN and
- * the result is "unresolved" (fail closed) until the W01 persisted Store
- * verification, never a fresh default tenant.
+ * Freshness discipline (#263 P1-271-01, P1-286-01): "fresh-KNOWN" requires
+ * more than an absent config file — the configured persistence file (dbPath)
+ * must be PROVABLY absent, under path-safe absolute normalization
+ * (path.resolve against `opts.cwd`, default process.cwd()) and lstat-based
+ * inspection:
+ * - an existing dbPath — explicit or built-in default, including a directory
+ *   or a symbolic link (dangling links included) — may hold prior
+ *   foreign/mixed/legacy tenant rows that CLI-only config cannot classify;
+ * - an UNINSPECTABLE dbPath (permission denial, malformed path such as a
+ *   regular file where a directory is required, symlink loop, other I/O
+ *   error) is likewise not proof of absence — existsSync-style checks
+ *   misreport both as absent;
+ * - only a real ENOENT whose every traversed ancestor is verifiably absent
+ *   or a real, accessible directory proves an empty persistence path.
+ * Anything else is freshness-UNPROVEN and yields "unresolved" (fail closed)
+ * with a W01 Store evidence handoff, until the W01 persisted Store
+ * verification — never a fresh default tenant.
  */
-export function resolveEffectiveTenant(config: CliConfig, source: string | null): EffectiveTenantResolution {
+export function resolveEffectiveTenant(
+  config: CliConfig,
+  source: string | null,
+  opts: EffectiveTenantResolutionOptions = {},
+): EffectiveTenantResolution {
   const tenant = config.tenant;
   if (tenant) return { kind: "configured", tenant };
   if (source === null && config.deployment === "dev") {
-    if (existsSync(config.dbPath)) {
-      return {
-        kind: "unresolved",
-        reason:
-          `persistence file already exists at the configured dbPath, so this deployment's persisted tenant ` +
-          `identity is UNPROVEN (existing state may be foreign, mixed, or legacy) and cannot be classified from ` +
-          `CLI-only config. No fresh default tenant is issued. Resolve via the CP/Admin authoritative source: ` +
-          `quarantine or deny mismatched legacy rows, or migrate them through an explicit authenticated path, ` +
-          `pending the W01 persisted Store verification; never silently retag, coalesce, or pick an arbitrary ` +
-          `historical tenant.`,
-      };
+    const inspection = inspectDbPath(config.dbPath, opts.cwd ?? process.cwd());
+    if (inspection.verdict === "absent") {
+      return { kind: "fresh-default", tenant: FRESH_DEPLOYMENT_TENANT };
     }
-    return { kind: "fresh-default", tenant: FRESH_DEPLOYMENT_TENANT };
+    return { kind: "unresolved", reason: `${inspection.gap} ${W01_STORE_HANDOFF}` };
   }
   return {
     kind: "unresolved",
@@ -504,8 +633,12 @@ export function resolveEffectiveTenant(config: CliConfig, source: string | null)
  * composition admission). Throws EcfError("validation") on "unresolved";
  * the message is a diagnostic only — it contains no secret material.
  */
-export function requireEffectiveTenant(config: CliConfig, source: string | null): string {
-  const resolution = resolveEffectiveTenant(config, source);
+export function requireEffectiveTenant(
+  config: CliConfig,
+  source: string | null,
+  opts: EffectiveTenantResolutionOptions = {},
+): string {
+  const resolution = resolveEffectiveTenant(config, source, opts);
   if (resolution.kind === "unresolved") throw new EcfError("validation", resolution.reason);
   return resolution.tenant;
 }
