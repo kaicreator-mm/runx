@@ -243,3 +243,48 @@ TASK_DAG=NOT_AUTHORIZED
 PRODUCTION_IMPLEMENTATION=NOT_AUTHORIZED
 RESEARCH_BRANCH_MERGE=FORBIDDEN
 ```
+
+## 9. R2-D — #255 independent P1 disposition: no unproven ref-release authority
+
+**Fresh independent exact-head #255 terminal:** [#255@6094891159](https://github.com/kaicreator-mm/runx/issues/255#issuecomment-6094891159), reviewed PR #245 HEAD `4bb3edbef3183c3819d38976a5e9f34e1d7dc4ea`, tree `cdf907441fa9453288e0155a75a697487f35d569`, R2-C blob `c147ddfab9b58000b6228192804007822a423195`; verdict `CHANGES_REQUIRED, P0=0, P1=1, P2=2`. It correctly identifies **F255-01 P1**: U03 SPIKE `safeReleaseJobReference` trusts a *caller-provided string* `retentionProof='artifacts_and_diagnostics_released'` and only checks Job terminal and `job.lease_id`, omitting authoritative current `assignments`, independent `leases`, `agents`, placement, retry/attempt and artifact/diagnostic state. Research positive tests with the literal prove a *local conditional transaction guard*, **not** proof that a runtime cannot still be consumed. No deployed exploit is asserted.
+
+### D-REF-01 — v0.5.1 release policy (binding, conservative choice)
+
+**Selected architecture: reference acquisition is enabled; automatic or user-triggered successor Job RuntimeRevision consumer-reference release is DISABLED until an independently tested CP-owned, durable evidence producer is installed and admitted.**
+
+- At successor Job admission, atomically create Job, durable `job_revision_bindings` row and **one protective retained consumer reference** in the Store-owned IMMEDIATE transaction proven feasible by U03. Legacy reference behavior remains unchanged; this rule only governs successor Job-owned refs.
+- **No evidence producer currently authorizes deletion**, and neither `Job.state` terminal nor `job.lease_id=null`, a caller-supplied `retentionProof` enum/string/boolean, elapsed wall time or a UI/admin assertion is sufficient. The experimental `safeReleaseJobReference` from #253 is **not** a production-authorized release API; do not copy its string-acceptance semantics. CP must never expose `removeConsumerReference` for successor refs through public Admin/API002/legacy routes.
+- **Fail-closed default:** any attempt to release a successor reference without an owner-minted, transaction-verifiable durable proof must return typed `reference_release_not_qualified` (or existing compatible `blocked/unavailable` category), **zero ref deletion, zero purge eligibility change**, retained binding/ref and actionable diagnostic. Unknown/unavailable Lease, assignment, worker, retry, artifact or retention evidence **does not authorize release**. This is an explicit, acceptable interim retention cost, not a claim of GC completeness; operators must see real retained/unknown capacity exposure rather than synthetic `0B` or `healthy`.
+- **Bounded post-Freeze implementation responsibility, mandatory before Release Qualification if physical reference release is enabled:** the CP Job/Revision owner must create the only release-proof producer and verifier, reading *authoritative Store rows* (`jobs` job+attempt/state/result/not_before/lease/placement, `job_revision_bindings`, `runtime_consumer_references`, `assignments`, `leases`, `agents`, and any actual scheduler/worker ownership or retry intent source) and artifact/diagnostic retention completion from the **real domain owner**. The proof must be bound to tenant, Job ID, Revision ID, binding fingerprint, relevant Lease/assignment/attempt epoch or generation, and monotonically current terminal/retry-exhausted status. A read-side snapshot without a fence is not proof: the same exclusive Store transaction (or equivalent proof-preserving guarded CAS with epoch) must recheck the dependency set and mutate only the matching reference. If some external owner cannot provide a reliable completion signal or share the fence, **keep release disabled**, not 'best effort'.
+- **Audit and recovery:** any CP-produced proof must be durable or derivable under repeat/restart, not accepted from browser, admin, signed API002 payload, raw HTTP or worker self-claim. A successful release must record who/what authority adjudicated it and the input state identifiers (not secrets). If mismatched/foreign/binding missing, retained/uncertain, live or unknown Lease/assignment/worker/retry, artifact/diagnostic still required, or ambiguous ACK, deny with no mutation. Replays idempotent; replay must never downgrade sticky `uncertain` to `retained` or silently erase it.
+- **Required executable negative oracle (release gate, not pre-Freeze imaginary evidence):** a terminal Job with `job.lease_id=null` but (i) a still-live assignment/Lease/agent/worker/placement, (ii) retry/attempt pending, (iii) incomplete or unknown artifact/diagnostic retention, (iv) a forged completion enum/string or stale owner epoch, (v) foreign/missing binding or `uncertain` ref → exactly **zero reference removals**, no new purge eligibility, typed blocked outcome. Run authorized same-owner terminal+fully released+retention-complete positive only *after* the real producer exists. Every case must exercise real Store/Job/Lease/assignment authority; a mere literal string fixture cannot count.
+- **Release-gate disposition:** a bounded Contract/Core task must implement and verify this fail-closed admission/disabled-by-default mode regardless of whether safe cleanup is enabled. If physical reference release is required in v0.5.1 packaging/operations, it is **mandatory** to implement/validate a real owner producer and its negatives before Release PASS. Otherwise ship v0.5.1 with automatic Job RuntimeRevision reference release explicitly **disabled**, with retention/capacity disclosure and no claim of complete reclamation. No invented retention period, no waiver of actual security/CJ02/hidden gates.
+
+**This closes the authority ambiguity by choosing a safe, executable default**, not by asserting U03 proves real release. Future optimizing GC does not alter job admission or frozen S0 and can be separately authorized only on exact evidence. Existing R2 §7/§8 positive safe-release prose must be read as *conditional target behavior after this gate*, not implemented or presently authorized. The chosen release default wins whenever wording conflicts.
+
+### #255 P2 disposition (no new L2 material unknown)
+
+- **F255-02 typed workload:** v0.5.1 successor typed request must enumerate the **frozen JobSpec building blocks** (required `revision_id`, `idempotency_key`, `compute`, `execution`, optional `network`, `storage`), with `compute` per existing ComputeRequirement, `execution` per existing ExecutionSpec (command, timeout, side_effects and allowed env/workdir), and existing StorageRefs/NetworkSpec. Reject `tenant`, `runtime`, `image`, `digest`, `publication`, `role`, `isAdmin` and unknown top-level keys with a strict schema; derive OCI runtime and effective tenant in CP. Canonicalize parsed/default-filled JobSpec via one owner function to compute persisted fingerprint and signed-body integrity; same key + any changed parsed execution command, env, compute/network/storage or side effects → typed conflict/no new refs; semantically equivalent defaults → same replay. #252's minimal signed envelope proved auth only; full workload semantics are future Contract/Core tests and NOT_RUN.
+- **F255-03 audit binding vs physical purge:** the chosen `job_revision_bindings` FK and historical provenance remain durable. v0.5.1 does **not** introduce a physical `runtime_revisions` row deletion API and does not assert that `getPurgeEligibility` is a physical delete operation. If physical deletion is introduced later, it must preserve or explicitly archive binding lineage before FK-safe cleanup in a separate reviewed contract, and must never delete a revision while any ref, uncertain dependency or incomplete binding history makes eligibility unknown. Future physical delete is outside v0.5.1 Console scope.
+
+### Re-review and currentness gates
+
+```ini
+REVIEW_255=CHANGES_REQUIRED_P0_0_P1_1_P2_2
+F255_01=AUTHORITY_RESOLVED_BY_FAIL_CLOSED_DEFAULT_D_REF_01
+REAL_SAFE_RELEASE_PRODUCER=NOT_IMPLEMENTED
+PRODUCTION_SUCCESSOR_REFERENCE_RELEASE=DISABLED_UNTIL_VALIDATED
+F255_02=STRICT_SUCCESSOR_REQUEST_CONTRACT_BOUNDED
+F255_03=PHYSICAL_REVISION_ROW_PURGE_OUT_OF_SCOPE
+H_U02=PASS_E2_AUTH_ONLY
+H_U03=PASS_E2_ATOMIC_BINDING_ONLY
+CROSS_COMPONENT_A02_A03_PRODUCTION=NOT_RUN
+ST_SEC01=NOT_RUN
+CJ02_REAL_HOST=NOT_RUN
+NEW_EXACT_HEAD_INDEPENDENT_L2_REVIEW=REQUIRED
+L2_FREEZE=NO
+TASK_DAG=NOT_AUTHORIZED
+IMPLEMENTATION=NOT_AUTHORIZED
+```
+
+A genuinely independent new reviewer must inspect the **new PR HEAD and R2 blob** and this explicit conservative policy. The Controller cannot self-declare #255 PASS; record a separate L2 Freeze only after a valid later reviewer terminal PASS. No research merge or early Builder dispatch.
