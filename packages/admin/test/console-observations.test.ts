@@ -410,6 +410,8 @@ describe("U02 reuse source projection (never invented hits/GB savings)", () => {
       configured: true,
       supported: true,
       tenant: "default",
+      telemetry_tenant: "default",
+      telemetry_authority: "owner_api",
       telemetry,
     });
     expect(obs.state).toBe("known");
@@ -677,5 +679,383 @@ describe("U02 secret-material hygiene", () => {
     const serialized = JSON.stringify(obs);
     expect(serialized).not.toContain("super_secret_token");
     expect(serialized).toContain("https://ci.example.test");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// F273-01 — transport/HTTP failure strings never echo credential material
+// (bounded non-sensitive error taxonomy; canaries must not reach ANY
+// projection field, including provenance.source)
+// ---------------------------------------------------------------------------
+
+describe("F273-01: failure details use a bounded sanitized taxonomy (no credential echo)", () => {
+  const CANARIES = [
+    "U02_CANARY_BEARER",
+    "U02_CANARY_TOK",
+    "U02_CANARY_PW",
+    "U02_CANARY_S",
+    "U02_CANARY_Q",
+    "U02_CANARY_X",
+  ];
+
+  function assertNoCanary(obs: unknown): void {
+    const serialized = JSON.stringify(obs);
+    for (const canary of CANARIES) {
+      expect(serialized).not.toContain(canary);
+    }
+    expect(serialized.toLowerCase()).not.toContain("bearer u02_canary");
+  }
+
+  it("F273-01 (review oracle): transport error carrying an Authorization Bearer canary never reaches any projection field", () => {
+    const obs = projectReadOutcome({
+      objectId: "overview/jobs",
+      ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
+      source: "control-plane:/v1/jobs",
+      tenant: "default",
+      outcome: { kind: "transport_error", message: "upstream failed; Authorization: Bearer U02_CANARY_BEARER" },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+    });
+    expect(obs.state).toBe("unavailable");
+    expect(obs.value).toBe(null);
+    assertNoCanary(obs);
+    expect(obs.detail).not.toMatch(/authorization/i);
+  });
+
+  it("F273-01: unknown transport text with secret key=value pairs is reduced to a generic code, no echo", () => {
+    const obs = projectReadOutcome({
+      objectId: "overview/jobs",
+      ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
+      source: "control-plane:/v1/jobs",
+      tenant: "default",
+      outcome: { kind: "transport_error", message: "upstream exploded; secret=U02_CANARY_S and token=U02_CANARY_TOK" },
+    });
+    expect(obs.state).toBe("unavailable");
+    assertNoCanary(obs);
+  });
+
+  it("F273-01: probe transport error with userinfo + query credentials echoes only the bounded code", () => {
+    const obs = projectNetworkProbe({
+      outcome: {
+        kind: "transport_error",
+        message: "connect ETIMEDOUT via https://agent:U02_CANARY_PW@gw.example.test/v1?token=U02_CANARY_TOK",
+      },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("unavailable");
+    expect(obs.detail).toMatch(/unreachable/i);
+    // The recognized non-sensitive Node error code may surface; nothing else may.
+    expect(obs.detail).toContain("ETIMEDOUT");
+    assertNoCanary(obs);
+    expect(obs.detail).not.toContain("@gw.example.test");
+    expect(JSON.stringify(obs)).not.toContain("gw.example.test");
+  });
+
+  it("F273-01: a recognizable Node errno survives while surrounding credential text is dropped", () => {
+    const obs = projectReadOutcome({
+      objectId: "overview/jobs",
+      ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
+      source: "control-plane:/v1/jobs",
+      tenant: "default",
+      outcome: { kind: "transport_error", message: "connect ECONNREFUSED 10.9.8.7:9200; Password: U02_CANARY_X" },
+    });
+    expect(obs.state).toBe("unavailable");
+    expect(obs.detail).toContain("ECONNREFUSED");
+    assertNoCanary(obs);
+  });
+
+  it("F273-01: credential-bearing query string in `source` never echoes into provenance or detail", () => {
+    const obs = projectReadOutcome<number>({
+      objectId: "overview/jobs",
+      ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
+      source: "control-plane:/v1/jobs?token=U02_CANARY_Q",
+      tenant: "default",
+      outcome: { kind: "http_error", status: 503 },
+    });
+    expect(obs.state).toBe("unavailable");
+    assertNoCanary(obs);
+  });
+
+  it("F273-01 positive control: clean failures keep their bounded taxonomy and 401/503 vocabulary", () => {
+    const denied = projectReadOutcome<unknown>({
+      objectId: "overview/jobs",
+      ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
+      source: "control-plane:/v1/jobs",
+      tenant: "default",
+      outcome: { kind: "http_error", status: 401 },
+    });
+    expect(denied.state).toBe("denied");
+    expect(denied.detail).toContain("401");
+    const down = projectReadOutcome<unknown>({
+      objectId: "overview/jobs",
+      ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
+      source: "control-plane:/v1/jobs",
+      tenant: "default",
+      outcome: { kind: "http_error", status: 503 },
+    });
+    expect(down.state).toBe("unavailable");
+    expect(down.detail).toContain("503");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// F273-02 — network probe freshness: an old successful probe is never KNOWN
+// ---------------------------------------------------------------------------
+
+describe("F273-02: probe KNOWN requires a current observed timestamp within max-age", () => {
+  it("F273-02 (review oracle): successful probe older than maxAgeSeconds is STALE, not KNOWN/healthy", () => {
+    const obs = projectNetworkProbe({
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 12 }, observedAt: "2026-10-09T12:00:00.000Z" },
+      now: "2026-10-10T12:00:00.000Z",
+      maxAgeSeconds: 60,
+    });
+    expect(obs.state).toBe("stale");
+    expect(obs.state).not.toBe("known");
+    const serialized = JSON.stringify(obs).toLowerCase();
+    expect(serialized).not.toContain("healthy");
+    expect(obs.provenance.observed_at).toBe("2026-10-09T12:00:00.000Z");
+  });
+
+  it("F273-02: listener observed but the probe carries no observation timestamp — no freshness evidence, UNKNOWN", () => {
+    const obs = projectNetworkProbe({
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 9 } },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.value).toBe(null);
+    expect(JSON.stringify(obs).toLowerCase()).not.toContain("healthy");
+  });
+
+  it("F273-02: exactly at the max-age boundary is still KNOWN, one millisecond past is STALE", () => {
+    const atBoundary = projectNetworkProbe({
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 5 }, observedAt: iso(-FRESH_WINDOW_SECONDS * 1000) },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(atBoundary.state).toBe("known");
+    const past = projectNetworkProbe({
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 5 }, observedAt: iso(-FRESH_WINDOW_SECONDS * 1000 - 1) },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(past.state).toBe("stale");
+  });
+
+  it("F273-02: degraded probe (no listener observed) stays UNKNOWN whether old or missing timestamps", () => {
+    const degraded = projectNetworkProbe({
+      outcome: { kind: "ok", value: { listener_observed: false, latency_ms: 1 }, observedAt: "2026-10-09T12:00:00.000Z" },
+      now: "2026-10-10T12:00:00.000Z",
+      maxAgeSeconds: 60,
+    });
+    expect(degraded.state).toBe("unknown");
+    const noStamp = projectNetworkProbe({
+      outcome: { kind: "ok", value: { listener_observed: false, latency_ms: 1 } },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(noStamp.state).toBe("unknown");
+  });
+
+  it("F273-02: probe 401 is DENIED (auth vocabulary), not UNAVAILABLE", () => {
+    const obs = projectNetworkProbe({
+      outcome: { kind: "http_error", status: 401 },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("denied");
+    expect(obs.detail).toContain("401");
+    expect(obs.value).toBe(null);
+  });
+
+  it("F273-02: probe 503 is UNAVAILABLE and never healthy", () => {
+    const obs = projectNetworkProbe({
+      outcome: { kind: "http_error", status: 503 },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("unavailable");
+    expect(JSON.stringify(obs).toLowerCase()).not.toContain("healthy");
+  });
+
+  it("F273-02 positive control: fresh successful probe inside the window is KNOWN", () => {
+    const obs = projectNetworkProbe({
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 7 }, observedAt: iso(-1_000) },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("known");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// F273-03 — reuse metrics require proved scoped-owner provenance
+// ---------------------------------------------------------------------------
+
+describe("F273-03: reuse KNOWN requires non-null aligned tenant + owner authority proof", () => {
+  const LEAKY_TELEMETRY: ReuseTelemetryFixture = {
+    hits: 7,
+    saved_bytes: 424_242,
+    measurement_quality: "observed",
+    observedAt: iso(-60_000),
+  };
+
+  function assertNoMetricLeak(obs: unknown): void {
+    const serialized = JSON.stringify(obs);
+    expect(serialized).not.toContain('"hits"');
+    expect(serialized).not.toContain('"saved_bytes"');
+    expect(serialized).not.toContain("424242");
+  }
+
+  it("F273-03 (review oracle): unscoped caller (tenant null) never promotes telemetry to KNOWN", () => {
+    const obs = projectReuseSource({
+      ecosystem: "oci",
+      configured: true,
+      supported: true,
+      tenant: null,
+      telemetry_tenant: "default",
+      telemetry_authority: "owner_api",
+      telemetry: LEAKY_TELEMETRY,
+    });
+    expect(obs.state).not.toBe("known");
+    expect(obs.value).toBe(null);
+    assertNoMetricLeak(obs);
+  });
+
+  it("F273-03: telemetry tenant differing from the caller scope fails closed as DENIED with zero disclosure", () => {
+    const obs = projectReuseSource({
+      ecosystem: "npm",
+      configured: true,
+      supported: true,
+      tenant: "tenant-a",
+      telemetry_tenant: "tenant-b",
+      telemetry_authority: "owner_api",
+      telemetry: LEAKY_TELEMETRY,
+    });
+    expect(obs.state).toBe("denied");
+    expect(obs.value).toBe(null);
+    assertNoMetricLeak(obs);
+    expect(obs.detail).toMatch(/tenant/i);
+  });
+
+  it("F273-03: unproven telemetry authority (not owner_api) cannot back a KNOWN projection", () => {
+    const obs = projectReuseSource({
+      ecosystem: "pypi",
+      configured: true,
+      supported: true,
+      tenant: "default",
+      telemetry_tenant: "default",
+      telemetry_authority: "untrusted",
+      telemetry: LEAKY_TELEMETRY,
+    });
+    expect(obs.state).not.toBe("known");
+    expect(obs.value).toBe(null);
+    assertNoMetricLeak(obs);
+  });
+
+  it("F273-03: telemetry envelope without any tenant stamp is unproven provenance — UNKNOWN", () => {
+    const obs = projectReuseSource({
+      ecosystem: "oci",
+      configured: true,
+      supported: true,
+      tenant: "default",
+      telemetry_tenant: null,
+      telemetry_authority: "owner_api",
+      telemetry: LEAKY_TELEMETRY,
+    });
+    expect(obs.state).not.toBe("known");
+    expect(obs.value).toBe(null);
+    assertNoMetricLeak(obs);
+  });
+
+  it("F273-03 positive control: matched tenant stamp + owner authority yields KNOWN with exact metrics", () => {
+    const obs = projectReuseSource({
+      ecosystem: "oci",
+      configured: true,
+      supported: true,
+      tenant: "default",
+      telemetry_tenant: "default",
+      telemetry_authority: "owner_api",
+      telemetry: LEAKY_TELEMETRY,
+    });
+    expect(obs.state).toBe("known");
+    expect(obs.value).toEqual({ hits: 7, saved_bytes: 424_242, measurement_quality: "observed" });
+    expect(obs.provenance.tenant).toBe("default");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// F273-04 — verified zero-job list is EMPTY, not KNOWN
+// ---------------------------------------------------------------------------
+
+describe("F273-04: verified zero jobs project EMPTY with a legitimate zero count", () => {
+  it("F273-04 (review oracle): successful complete authorized [] read is EMPTY, not KNOWN", () => {
+    const obs = projectJobSummary({
+      tenant: "default",
+      outcome: { kind: "ok", value: [], observedAt: iso(-5_000) },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("empty");
+    expect(obs.value).toEqual({ jobs_total: 0, by_state: {} });
+    expect(obs.detail).toBe(null);
+  });
+
+  it("F273-04: a stale zero-job read is STALE, not EMPTY/KNOWN", () => {
+    const obs = projectJobSummary({
+      tenant: "default",
+      outcome: { kind: "ok", value: [], observedAt: iso(-3 * 3600_000) },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("stale");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// F273-05 — provider live verification requires a real verification timestamp
+// ---------------------------------------------------------------------------
+
+describe("F273-05: provider live_verified without a current non-null timestamp is not KNOWN", () => {
+  it("F273-05 (review oracle): live_verified=true with verified_at=null is UNKNOWN, observed_at stays null", () => {
+    const obs = projectProviderStatus({
+      name: "aliyun",
+      code_installed: true,
+      configured: true,
+      live_verified: true,
+      verified_at: null,
+    });
+    expect(obs.state).not.toBe("known");
+    expect(obs.state).toBe("unknown");
+    expect(obs.value).toBe(null);
+    expect(obs.provenance.observed_at).toBe(null);
+  });
+
+  it("F273-05: live verification older than the declared freshness window is STALE, not KNOWN", () => {
+    const obs = projectProviderStatus({
+      name: "aliyun",
+      code_installed: true,
+      configured: true,
+      live_verified: true,
+      verified_at: iso(-3 * 3600_000),
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("stale");
+    expect(obs.provenance.observed_at).toBe(iso(-3 * 3600_000));
+  });
+
+  it("F273-05 positive control: live_verified with a fresh timestamp inside the window is KNOWN", () => {
+    const obs = projectProviderStatus({
+      name: "aliyun",
+      code_installed: true,
+      configured: true,
+      live_verified: true,
+      verified_at: iso(-120_000),
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("known");
+    expect(obs.value?.live_verified).toBe(true);
   });
 });
