@@ -168,8 +168,34 @@ export const CliBuildSchema = z
   .strict();
 export type CliBuild = z.infer<typeof CliBuildSchema>;
 
+// ---------------------------------------------------------------------------
+// T01 (#263): deployment-effective tenant (single-tenant Product amendment;
+// L2 §4 deployment boundary). Exactly one effective tenant per deployment,
+// owner-specified via trusted configuration ONLY. See resolveEffectiveTenant.
+// ---------------------------------------------------------------------------
+
+/**
+ * Owner-specified deployment-effective tenant value. Explicit config file /
+ * programmatic value only: no environment-variable override exists (an
+ * attempted ECF_TENANT env switch is rejected in envOverrides), and the
+ * configured `deployment` ID is never derived into a tenant.
+ */
+export const DeploymentTenantSchema = z
+  .string()
+  .trim()
+  .min(1, "tenant must be a non-empty string")
+  .max(128, "tenant must be at most 128 characters")
+  .refine((t) => !/[\x00-\x1f\x7f]/.test(t), "tenant must not contain control characters")
+  .refine((t) => !t.includes("/") && t !== "." && t !== "..", 'tenant must not contain "/" or be "." / ".."');
+export type DeploymentTenant = z.infer<typeof DeploymentTenantSchema>;
+
 export const CliConfigSchema = z.object({
   deployment: z.string().min(1).default("dev"),
+  /**
+   * T01: explicit deployment-effective tenant (absent = see
+   * resolveEffectiveTenant; never silently derived from `deployment`).
+   */
+  tenant: DeploymentTenantSchema.nullish(),
   homeRegion: z.string().min(1).default("fake-east"),
   /** HMAC secret for agent tokens; generated (with a warning) when empty. */
   agentSecret: z.string().default(""),
@@ -232,6 +258,16 @@ function envProviderFlag(v: string | undefined): Record<string, never> | null | 
 
 /** Map recognized ECF_* environment variables onto a partial config. */
 export function envOverrides(env: Record<string, string | undefined>): Record<string, unknown> {
+  // T01: no admin-supplied tenant switch via env. The deployment-effective
+  // tenant is owner-specified trusted configuration (file/programmatic); any
+  // ECF_TENANT presence — even empty — is a denied foreign override.
+  if (env.ECF_TENANT !== undefined) {
+    throw new EcfError(
+      "validation",
+      "ECF_TENANT is not supported: the deployment-effective tenant must be set in the config file " +
+        "or programmatically; environment-supplied tenant switching is denied for a single-tenant deployment.",
+    );
+  }
   const out: Record<string, unknown> = {};
   if (env.ECF_DEPLOYMENT) out.deployment = env.ECF_DEPLOYMENT;
   if (env.ECF_HOME_REGION) out.homeRegion = env.ECF_HOME_REGION;
@@ -384,4 +420,66 @@ export function loadConfig(
 export function defaultControlPlaneUrl(config: CliConfig): string {
   const host = config.listen.host === "0.0.0.0" ? "127.0.0.1" : config.listen.host;
   return `http://${host}:${config.listen.port}`;
+}
+
+// ---------------------------------------------------------------------------
+// T01 (#263): effective tenant resolution (W01 binding contract)
+// ---------------------------------------------------------------------------
+
+/**
+ * Built-in tenant for a fresh, known zero-config (dev) deployment. Matches
+ * the historical single-tenant default used by @ecf/contracts persistence
+ * schemas. Applied ONLY by resolveEffectiveTenant's fresh-default arm.
+ */
+export const FRESH_DEPLOYMENT_TENANT = "default";
+
+/**
+ * Result of resolving the one deployment-effective tenant from CLI config.
+ * W01 binds this contract when composing the control plane / Admin:
+ * - "configured": owner-specified explicit tenant; adopt verbatim.
+ * - "fresh-default": no config file, built-in dev deployment, no tenant —
+ *   a fresh install with no persisted state; the built-in default is safe.
+ * - "unresolved": a deployment identity exists but no explicit tenant, so
+ *   already-populated tenant identities cannot be classified from CLI-only
+ *   config. FAIL CLOSED: the CP/Admin authoritative source must quarantine or
+ *   deny mismatched legacy rows (or migrate them through an explicit
+ *   authenticated path). Never silently retag, coalesce, or resolve to a
+ *   first/arbitrary historical tenant; never derive a tenant from the
+ *   deployment ID.
+ */
+export type EffectiveTenantResolution =
+  | { kind: "configured"; tenant: string }
+  | { kind: "fresh-default"; tenant: string }
+  | { kind: "unresolved"; reason: string };
+
+/**
+ * Resolve the deployment-effective tenant. `source` is the LoadedConfig.source
+ * of the config actually loaded (null = pure built-in defaults, i.e. fresh).
+ * Never logs or embeds secrets; diagnostics name only non-secret config keys.
+ */
+export function resolveEffectiveTenant(config: CliConfig, source: string | null): EffectiveTenantResolution {
+  const tenant = config.tenant;
+  if (tenant) return { kind: "configured", tenant };
+  if (source === null && config.deployment === "dev") {
+    return { kind: "fresh-default", tenant: FRESH_DEPLOYMENT_TENANT };
+  }
+  return {
+    kind: "unresolved",
+    reason:
+      `deployment is configured (deployment identity present) but no explicit tenant is set, and already-populated ` +
+      `tenant identities cannot be classified from CLI-only config. Resolve via the CP/Admin authoritative source: ` +
+      `quarantine or deny mismatched legacy rows, or migrate them through an explicit authenticated path; never ` +
+      `silently retag, coalesce, or pick an arbitrary historical tenant.`,
+  };
+}
+
+/**
+ * Fail-closed variant for callers that must have a tenant string (W01
+ * composition admission). Throws EcfError("validation") on "unresolved";
+ * the message is a diagnostic only — it contains no secret material.
+ */
+export function requireEffectiveTenant(config: CliConfig, source: string | null): string {
+  const resolution = resolveEffectiveTenant(config, source);
+  if (resolution.kind === "unresolved") throw new EcfError("validation", resolution.reason);
+  return resolution.tenant;
 }
