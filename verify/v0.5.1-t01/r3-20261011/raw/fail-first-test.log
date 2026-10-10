@@ -1,0 +1,159 @@
+SOURCE_HEAD_AT_FAIL_FIRST=6cdf840cd284e5e916853920e7af8cb017262444
+SOURCE_TREE_AT_FAIL_FIRST=b475ebe7796c7d160dd40266cf49d854fa3fad7d
+
+> @ecf/cli@0.1.0 test C:\xDev\kAiCreator\runx\runx-i263-r3\packages\cli
+> vitest run --project @ecf/cli
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i263-r3/packages/cli[39m
+
+ [31m❯[39m [30m[46m @ecf/cli [49m[39m test/tenant-config.test.ts [2m([22m[2m20 tests[22m[2m | [22m[31m5 failed[39m[2m | [22m[33m1 skipped[39m[2m)[22m[32m 211[2mms[22m[39m
+   [31m❯[39m tenant config contract (T01) [2m(20)[22m
+     [32m✓[39m explicit configured effective tenant is stable across loadConfig[32m 17[2mms[22m[39m
+     [32m✓[39m explicit configured tenant survives serialize/reload unchanged[32m 2[2mms[22m[39m
+     [32m✓[39m file-supplied explicit tenant resolves as configured[32m 19[2mms[22m[39m
+     [32m✓[39m applies the safe fresh default only for a fresh, known (zero-config) deployment[32m 3[2mms[22m[39m
+     [32m✓[39m does NOT promote an explicit existing dbPath to proven fresh (freshness UNPROVEN, fail-closed)[32m 4[2mms[22m[39m
+     [32m✓[39m treats unknown / mixed / legacy persisted DB content as freshness-UNPROVEN[32m 10[2mms[22m[39m
+[31m     [31m×[31m does NOT promote the built-in default dbPath to fresh when it exists in the bound cwd (isolated)[39m[32m 14[2mms[22m[39m
+[31m     [31m×[31m fails closed when the configured dbPath cannot be inspected (parent component is a regular file)[39m[32m 5[2mms[22m[39m
+     [2m[90m↓[39m[22m fails closed when the dbPath parent denies access (EACCES, POSIX-only)[32m 1[2mms[22m[39m
+[31m     [31m×[31m treats a symlinked dbPath — including a dangling link — as UNPROVEN, never fresh[39m[32m 6[2mms[22m[39m
+[31m     [31m×[31m binds a relative dbPath to the explicit cwd (relative-cwd misbinding is not silently fresh)[39m[32m 6[2mms[22m[39m
+[31m     [31m×[31m treats an empty dbPath as uninspectable and fails closed (no silent fresh)[39m[32m 1[2mms[22m[39m
+     [32m✓[39m rejects explicit tenant:null as a typed validation error (cannot erase a configured tenant)[32m 60[2mms[22m[39m
+     [32m✓[39m does NOT apply the fresh default once a deployment identity is configured without a tenant (fail-closed)[32m 18[2mms[22m[39m
+     [32m✓[39m rejects empty, whitespace-only, control-character and path-like tenants[32m 2[2mms[22m[39m
+     [32m✓[39m denies any environment-variable tenant switch (no admin-supplied tenant via env)[32m 1[2mms[22m[39m
+     [32m✓[39m never treats the configured deployment ID as the tenant[32m 14[2mms[22m[39m
+     [32m✓[39m keeps file < programmatic precedence stable for the tenant[32m 6[2mms[22m[39m
+     [32m✓[39m fail-closed diagnostic for unclassified persisted identity: no arbitrary tenant assignment[32m 13[2mms[22m[39m
+     [32m✓[39m logs no sensitive secrets in resolutions, diagnostics or warnings[32m 1[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/ssh-keys.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 410[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/compose.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 863[2mms[22m[39m
+   [32m✓[39m WIR001 CLI composition (S5) [2m(5)[22m
+     [33m[2m✓[22m[39m WIR001-P1 wiring: buildSystem composes the environment domain and the API002 gateway on the assembled CP[33m 667[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/market-poller.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 1259[2mms[22m[39m
+   [32m✓[39m createMarketPoller [2m(4)[22m
+     [33m[2m✓[22m[39m pollNow snapshots every provider region with cheapest-first offers[33m 714[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/log-ingestion.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 1245[2mms[22m[39m
+   [32m✓[39m agent log ingestion round-trip (real HTTP, no wire workaround) [2m(1)[22m
+     [33m[2m✓[22m[39m sendLogs → route accepts → stored logs retrievable via GET /v1/jobs/:id/logs[33m 1243[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/local-nodes.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 726[2mms[22m[39m
+   [32m✓[39m createLocalNodeManager (dev) [2m(1)[22m
+     [33m[2m✓[22m[39m starts an in-process agent the CP accepts, and stops it[33m 717[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/e2e.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 4237[2mms[22m[39m
+   [32m✓[39m ecf e2e — AC1 fixed pool + AC2 elastic overflow [2m(1)[22m
+     [33m[2m✓[22m[39m completes the full local loop with all acceptance checks green[33m 4233[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/ssh-access-durable.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 4980[2mms[22m[39m
+   [32m✓[39m CLI break-glass orchestration (D001) [2m(14)[22m
+     [33m[2m✓[22m[39m P1-06/D003: a second concurrent file-backed Store connection is REFUSED (single-active); same-Store racers still converge on ONE operation[33m 4521[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/critical-journeys.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 31407[2mms[22m[39m
+   [32m✓[39m INT001 Critical Journeys [2m(3)[22m
+     [33m[2m✓[22m[39m J1 (INT-U3/U4): CP start -> admin bootstrap -> gated assignment -> completion -> restart cycle; one authoritative gate path[33m 7950[2mms[22m[39m
+     [33m[2m✓[22m[39m J2 (INT-X3): CP restart with an ACTIVE assignment — outage heartbeats fail, store recovers, no duplicate enforcement[33m 23049[2mms[22m[39m
+     [33m[2m✓[22m[39m J3 (INT-X5): admin bootstrap is fail-closed — no secret, no server; secret never rendered[33m 404[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/cli.test.ts [2m([22m[2m24 tests[22m[2m)[22m[33m 30693[2mms[22m[39m
+   [32m✓[39m job API commands (live in-process control plane) [2m(3)[22m
+     [33m[2m✓[22m[39m submits, replays idempotently, shows status/jobs, cancels, lists artifacts/evidence/logs[33m 501[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(6)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 4330[2mms[22m[39m
+     [33m[2m✓[22m[39m S-T09 (post-D003 rebind): a second simultaneous real admin process is refused at single-active Store admission before listen/bootstrap; an orderly restart of the same deployment still succeeds without a secret[33m 16687[2mms[22m[39m
+     [33m[2m✓[22m[39m S-T10 (split-CP / shared-admin adversarial race): two real admin processes on different CP DBs share one fresh admin DB — both genuinely observe empty users, exactly one salted admin is persisted, the loser fails closed on UNIQUE(username) before listening with no secret leakage, and a later no-secret restart succeeds[33m 8288[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 5 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/tenant-config.test.ts[2m > [22mtenant config contract (T01)[2m > [22mdoes NOT promote the built-in default dbPath to fresh when it exists in the bound cwd (isolated)
+[31m[1mAssertionError[22m: expected 'fresh-default' to be 'unresolved' // Object.is equality[39m
+
+Expected: [32m"[7mun[27mres[7molved[27m"[39m
+Received: [31m"[7mf[27mres[7mh-default[27m"[39m
+
+[36m [2m❯[22m test/tenant-config.test.ts:[2m151:73[22m[39m
+    [90m149|[39m       expect(source).toBeNull();
+    [90m150|[39m       expect(config.dbPath).toBe(".ecf/ecf.sqlite");
+    [90m151|[39m       expect(resolveEffectiveTenant(config, source, { cwd: dir }).kind…
+    [90m   |[39m                                                                         [31m^[39m
+    [90m152|[39m       expect(() => requireEffectiveTenant(config, source, { cwd: dir }…
+    [90m153|[39m     } finally {
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/5]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/tenant-config.test.ts[2m > [22mtenant config contract (T01)[2m > [22mfails closed when the configured dbPath cannot be inspected (parent component is a regular file)
+[31m[1mAssertionError[22m: expected 'fresh-default' to be 'unresolved' // Object.is equality[39m
+
+Expected: [32m"[7mun[27mres[7molved[27m"[39m
+Received: [31m"[7mf[27mres[7mh-default[27m"[39m
+
+[36m [2m❯[22m test/tenant-config.test.ts:[2m170:31[22m[39m
+    [90m168|[39m       const { config, source } = loadConfig("", {}, { deployment: "dev…
+    [90m169|[39m       const resolution = resolveEffectiveTenant(config, source);
+    [90m170|[39m       expect(resolution.kind).toBe("unresolved");
+    [90m   |[39m                               [31m^[39m
+    [90m171|[39m       if (resolution.kind === "unresolved") {
+    [90m172|[39m         expect(resolution.reason).toMatch(/UNPROVEN/i);
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/5]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/tenant-config.test.ts[2m > [22mtenant config contract (T01)[2m > [22mtreats a symlinked dbPath — including a dangling link — as UNPROVEN, never fresh
+[31m[1mAssertionError[22m: expected 'fresh-default' to be 'unresolved' // Object.is equality[39m
+
+Expected: [32m"[7mun[27mres[7molved[27m"[39m
+Received: [31m"[7mf[27mres[7mh-default[27m"[39m
+
+[36m [2m❯[22m test/tenant-config.test.ts:[2m224:32[22m[39m
+    [90m222|[39m       const danglingCfg = loadConfig("", {}, { deployment: "dev", dbPa…
+    [90m223|[39m       const dResolution = resolveEffectiveTenant(danglingCfg.config, d…
+    [90m224|[39m       expect(dResolution.kind).toBe("unresolved");
+    [90m   |[39m                                [31m^[39m
+    [90m225|[39m       if (dResolution.kind === "unresolved") {
+    [90m226|[39m         expect(dResolution.reason).toMatch(/symlink|symbolic link/i);
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/5]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/tenant-config.test.ts[2m > [22mtenant config contract (T01)[2m > [22mbinds a relative dbPath to the explicit cwd (relative-cwd misbinding is not silently fresh)
+[31m[1mAssertionError[22m: expected 'fresh-default' to be 'unresolved' // Object.is equality[39m
+
+Expected: [32m"[7mun[27mres[7molved[27m"[39m
+Received: [31m"[7mf[27mres[7mh-default[27m"[39m
+
+[36m [2m❯[22m test/tenant-config.test.ts:[2m256:74[22m[39m
+    [90m254|[39m       expect(source).toBeNull();
+    [90m255|[39m       // Bound to the directory that actually holds the foreign DB: fa…
+    [90m256|[39m       expect(resolveEffectiveTenant(config, source, { cwd: dirA }).kin…
+    [90m   |[39m                                                                          [31m^[39m
+    [90m257|[39m       expect(() => requireEffectiveTenant(config, source, { cwd: dirA …
+    [90m258|[39m       // Bound to a provably empty directory: fresh is admissible ther…
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/5]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/tenant-config.test.ts[2m > [22mtenant config contract (T01)[2m > [22mtreats an empty dbPath as uninspectable and fails closed (no silent fresh)
+[31m[1mAssertionError[22m: expected 'fresh-default' to be 'unresolved' // Object.is equality[39m
+
+Expected: [32m"[7mun[27mres[7molved[27m"[39m
+Received: [31m"[7mf[27mres[7mh-default[27m"[39m
+
+[36m [2m❯[22m test/tenant-config.test.ts:[2m274:29[22m[39m
+    [90m272|[39m     const { config, source } = loadConfig("", {}, { deployment: "dev",…
+    [90m273|[39m     const resolution = resolveEffectiveTenant(config, source);
+    [90m274|[39m     expect(resolution.kind).toBe("unresolved");
+    [90m   |[39m                             [31m^[39m
+    [90m275|[39m     if (resolution.kind === "unresolved") {
+    [90m276|[39m       expect(resolution.reason).toMatch(/dbPath/i);
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m9 passed[39m[22m[90m (10)[39m
+[2m      Tests [22m [1m[31m5 failed[39m[22m[2m | [22m[1m[32m72 passed[39m[22m[2m | [22m[33m1 skipped[39m[90m (78)[39m
+[2m   Start at [22m 02:21:09
+[2m   Duration [22m 40.20s[2m (tests 55%, transform 26%, import 18%)[22m
+
+[2m  Transform [22m [30m[46m @ecf/cli [49m[39m [33mtransforming modules took 36.15s[39m[2m · 26% of tracked time, re-done on every run[22m
+[2m            [22m [2mpersist transforms across runs with [22m[33mfsModuleCache: true[39m
+[2m            [22m [2mlearn more: https://vitest.dev/guide/improving-performance#caching-between-reruns[22m
+
+C:\xDev\kAiCreator\runx\runx-i263-r3\packages\cli:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @ecf/cli@0.1.0 test: `vitest run --project @ecf/cli`
+Exit status 1
+EXIT=1

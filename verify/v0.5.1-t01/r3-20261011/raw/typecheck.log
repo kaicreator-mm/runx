@@ -1,0 +1,5 @@
+
+> @ecf/cli@0.1.0 typecheck C:\xDev\kAiCreator\runx\runx-i263-r3\packages\cli
+> tsc --noEmit -p tsconfig.json
+
+EXIT=0
