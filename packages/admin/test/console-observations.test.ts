@@ -1,0 +1,681 @@
+/**
+ * U02 — Truthful Resource/Overview/Reuse read projections (v0.5.1 W0, #265).
+ *
+ * Pure fixture matrix over the leaf read projector
+ * `src/ui/console-observations.ts` (UI status vocabulary only — NOT a
+ * persistent schema, NOT an API DTO, NOT an alternate Storage/Network/Cache
+ * runtime owner; L2 R1 §10 read/owner matrix and §12 #250 advisory
+ * disposition, frozen Product Resource-truth sections).
+ *
+ * Every test names its bound U02 oracle ID. All inputs are deterministic
+ * fixtures modeled on existing service response shapes
+ * (admin `GET /api/v1/summary` + `cp.listJobs` JobLike, `GET /storage` local
+ * FS walk, `GET /network` gost probe, resource-reuse telemetry envelope,
+ * LeaseLike offer/cost, provider registry). No HTTP server, no filesystem,
+ * no network, no clocks — fail-first proven: this suite is authored before
+ * the projector module exists.
+ *
+ * Oracles:
+ *   U02-K  KNOWN (real owner data, source present)
+ *   U02-E  verified EMPTY (successful complete authorized empty response)
+ *   U02-U  UNKNOWN (unsupported / no available owner telemetry / missing backend)
+ *   U02-UA UNAVAILABLE (failed CP call: transport error / 5xx)
+ *   U02-D  DENIED (401/403 auth)
+ *   U02-S  STALE (known but older than freshness window)
+ *   U02-NEG-FLATTEN    401/503 never flattened to []/0; absence != zero
+ *   U02-NEG-LOCAL-ONLY local FS /storage bytes stay local-path scope, never global OSS
+ *   U02-NEG-PARTIAL    partial local walk error ⇒ UNKNOWN (no partial totals)
+ *   U02-NEG-PROBE      failed proxy/probe can never render healthy
+ *   U02-NEG-REUSE      optional reuse without live scoped metrics ⇒ UNKNOWN, no invented hits/GB savings
+ *   U02-NEG-COST       offered price != real spent cost
+ *   U02-NEG-PROVIDER   configured provider != live
+ *   U02-NEG-KINDS      NodeImage != RuntimeRevision
+ *   U02-NEG-TENANT     tenant-scope provenance required before any sensitive join
+ *   U02-NEG-SECRET     no secret material in projections
+ */
+import { describe, expect, it } from "vitest";
+import {
+  OWNER_DOMAIN_JOB_SUMMARY,
+  OWNER_DOMAIN_NODE_IMAGE,
+  OWNER_DOMAIN_RUNTIME_REVISION,
+  projectComputeCostObservation,
+  projectJobSummary,
+  projectLocalStorageWalk,
+  projectNetworkProbe,
+  projectNodeImages,
+  projectProviderStatus,
+  projectReuseSource,
+  projectReadOutcome,
+  projectRuntimeRevisionDetail,
+  redactSecretMaterial,
+  sensitiveJoinByTenant,
+  type LocalStorageWalkResult,
+  type NetworkProbeResult,
+  type ReadOutcome,
+  type ReuseTelemetryFixture,
+} from "../src/ui/console-observations.ts";
+
+const NOW = new Date("2026-10-10T12:00:00.000Z");
+const NOW_MS = NOW.getTime();
+const FRESH_WINDOW_SECONDS = 900; // 15 minutes
+
+function iso(offsetMs: number): string {
+  return new Date(NOW_MS + offsetMs).toISOString();
+}
+
+// ---------------------------------------------------------------------------
+// U02-K / U02-E / U02-UA / U02-D / U02-S — the six-state matrix
+// ---------------------------------------------------------------------------
+
+describe("U02 six-state read projection matrix", () => {
+  it("U02-K: successful authorized read with owner data is KNOWN with provenance", () => {
+    const outcome: ReadOutcome<{ jobs: { job_id: string; state: string }[] }> = {
+      kind: "ok",
+      value: { jobs: [{ job_id: "j1", state: "Succeeded" }] },
+      observedAt: iso(-60_000),
+    };
+    const obs = projectReadOutcome({
+      objectId: "overview/jobs",
+      ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
+      source: "control-plane:/v1/jobs",
+      tenant: "default",
+      outcome,
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+    });
+    expect(obs.state).toBe("known");
+    expect(obs.value).not.toBeNull();
+    expect(obs.provenance).toEqual({
+      source: "control-plane:/v1/jobs",
+      tenant: "default",
+      observed_at: iso(-60_000),
+      source_reliability: "owner_api",
+    });
+  });
+
+  it("U02-E: successful complete authorized empty response is EMPTY, not absence", () => {
+    const obs = projectReadOutcome<string[]>({
+      objectId: "overview/jobs",
+      ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
+      source: "control-plane:/v1/jobs",
+      tenant: "default",
+      outcome: { kind: "ok", value: [], observedAt: iso(-5_000) },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+    });
+    expect(obs.state).toBe("empty");
+    expect(obs.value).toEqual([]);
+    expect(obs.detail).toBe(null);
+  });
+
+  it("U02-UA: transport failure (CP down) is UNAVAILABLE, never zero", () => {
+    const obs = projectReadOutcome({
+      objectId: "overview/jobs",
+      ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
+      source: "control-plane:/v1/jobs",
+      tenant: "default",
+      outcome: { kind: "transport_error", message: "connect ECONNREFUSED 127.0.0.1:9200" },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+    });
+    expect(obs.state).toBe("unavailable");
+    expect(obs.value).toBe(null);
+    expect(obs.detail).toContain("ECONNREFUSED");
+  });
+
+  it("U02-UA: CP 503 is UNAVAILABLE with the status surfaced in detail", () => {
+    const obs = projectReadOutcome<number>({
+      objectId: "overview/jobs",
+      ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
+      source: "control-plane:/v1/jobs",
+      tenant: "default",
+      outcome: { kind: "http_error", status: 503 },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+    });
+    expect(obs.state).toBe("unavailable");
+    expect(obs.value).toBe(null);
+    expect(obs.detail).toContain("503");
+  });
+
+  it("U02-D: 401 is DENIED and keeps its auth reason", () => {
+    const obs = projectReadOutcome<unknown>({
+      objectId: "overview/jobs",
+      ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
+      source: "control-plane:/v1/jobs",
+      tenant: "default",
+      outcome: { kind: "http_error", status: 401 },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+    });
+    expect(obs.state).toBe("denied");
+    expect(obs.value).toBe(null);
+    expect(obs.detail).toContain("401");
+  });
+
+  it("U02-D: 403 is DENIED", () => {
+    const obs = projectReadOutcome<unknown>({
+      objectId: "overview/jobs",
+      ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
+      source: "control-plane:/v1/jobs",
+      tenant: "default",
+      outcome: { kind: "http_error", status: 403 },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+    });
+    expect(obs.state).toBe("denied");
+  });
+
+  it("U02-S: fresh observation is KNOWN, same observation past the freshness window is STALE with value retained", () => {
+    const input = {
+      objectId: "overview/jobs",
+      ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
+      source: "control-plane:/v1/jobs",
+      tenant: "default",
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+    };
+    const fresh = projectReadOutcome<{ jobs: unknown[] }>({
+      ...input,
+      outcome: { kind: "ok", value: { jobs: [{}] }, observedAt: iso(-60_000) },
+    });
+    const stale = projectReadOutcome<{ jobs: unknown[] }>({
+      ...input,
+      outcome: { kind: "ok", value: { jobs: [{}] }, observedAt: iso(-3 * 3600_000) },
+    });
+    expect(fresh.state).toBe("known");
+    expect(stale.state).toBe("stale");
+    expect(stale.value).toEqual({ jobs: [{}] });
+    expect(stale.provenance.observed_at).toBe(iso(-3 * 3600_000));
+  });
+
+  it("U02-U: an ok response with no value (absence) is UNKNOWN, never an implicit zero", () => {
+    const obs = projectReadOutcome<null>({
+      objectId: "overview/reuse",
+      ownerDomain: "reuse",
+      source: "reuse-telemetry:unscoped",
+      tenant: "default",
+      outcome: { kind: "ok", value: null, observedAt: iso(-1_000) },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.value).toBe(null);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// U02-NEG-FLATTEN — overview summary: absence/never-zero truth
+// ---------------------------------------------------------------------------
+
+describe("U02 job summary projection (absence != zero)", () => {
+  it("U02-K: real owner data yields exact counts", () => {
+    const obs = projectJobSummary({
+      tenant: "default",
+      outcome: {
+        kind: "ok",
+        value: [
+          { job_id: "j1", state: "Succeeded" },
+          { job_id: "j2", state: "Succeeded" },
+          { job_id: "j3", state: "Queued" },
+        ],
+        observedAt: iso(-30_000),
+      },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("known");
+    expect(obs.value).toEqual({ jobs_total: 3, by_state: { Succeeded: 2, Queued: 1 } });
+  });
+
+  it("U02-NEG-FLATTEN: failed CP call (503) never flattens to jobs_total=0", () => {
+    const obs = projectJobSummary({
+      tenant: "default",
+      outcome: { kind: "http_error", status: 503 },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("unavailable");
+    expect(obs.value).toBe(null);
+    expect(obs.value).not.toEqual({ jobs_total: 0, by_state: {} });
+  });
+
+  it("U02-NEG-FLATTEN: denied CP read (401) never renders an empty list", () => {
+    const obs = projectJobSummary({
+      tenant: "default",
+      outcome: { kind: "http_error", status: 401 },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("denied");
+    expect(obs.value).toBe(null);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// U02-NEG-LOCAL-ONLY / U02-NEG-PARTIAL — storage walk truth
+// ---------------------------------------------------------------------------
+
+describe("U02 local storage walk projection", () => {
+  const COMPLETE_WALK: LocalStorageWalkResult = {
+    root: "/var/lib/ecf/storage",
+    exists: true,
+    walk_completed: true,
+    total_bytes: 4096,
+    by_kind: { artifacts: { bytes: 2048, files: 2 }, logs: { bytes: 2048, files: 1 } },
+    job_dirs: 3,
+    observedAt: iso(-120_000),
+  };
+
+  it("U02-K: complete local walk is KNOWN and explicitly labeled local-path scope", () => {
+    const obs = projectLocalStorageWalk({ outcome: { kind: "ok", value: COMPLETE_WALK } });
+    expect(obs.state).toBe("known");
+    expect(obs.value).not.toBeNull();
+    expect(obs.value?.scope).toBe("local_fs_path");
+    expect(obs.provenance.source).toContain("local-fs:/var/lib/ecf/storage");
+    expect(obs.provenance.source_reliability).toBe("local_fs_walk");
+    // Never claim a global/OSS scope for a single-host directory walk.
+    expect(JSON.stringify(obs)).not.toMatch(/global|oss|object[-_ ]?storage total/i);
+  });
+
+  it("U02-NEG-LOCAL-ONLY: local bytes are never presented as a global OSS total", () => {
+    const obs = projectLocalStorageWalk({ outcome: { kind: "ok", value: COMPLETE_WALK } });
+    const value = obs.value;
+    expect(value?.scope).toBe("local_fs_path");
+    expect(value?.scope).not.toBe("global_oss");
+    expect(Object.keys(value ?? {}).some((k) => k.toLowerCase().includes("oss"))).toBe(false);
+  });
+
+  it("U02-NEG-PARTIAL: a partial walk error makes the projection UNKNOWN with no partial totals", () => {
+    const obs = projectLocalStorageWalk({
+      outcome: {
+        kind: "ok",
+        value: { ...COMPLETE_WALK, walk_completed: false, total_bytes: 512 },
+      },
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.value).toBe(null);
+    expect(obs.detail).toMatch(/partial/i);
+    // Absence of a complete walk must not equal zero bytes either.
+    expect(obs.value).not.toBe(0);
+  });
+
+  it("U02-U: missing storage backend (root absent) is UNKNOWN per L2, never 0 bytes", () => {
+    const obs = projectLocalStorageWalk({
+      outcome: {
+        kind: "ok",
+        value: { root: "/var/lib/ecf/storage", exists: false, walk_completed: true, total_bytes: 0, by_kind: {}, job_dirs: 0 },
+      },
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.value).toBe(null);
+    expect(obs.detail).toMatch(/not present|missing/i);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// U02-NEG-PROBE — network gateway probe can never render healthy on failure
+// ---------------------------------------------------------------------------
+
+describe("U02 network gateway probe projection", () => {
+  it("U02-K: an actually observed proxy listener is KNOWN and healthy", () => {
+    const result: NetworkProbeResult = { listener_observed: true, latency_ms: 12 };
+    const obs = projectNetworkProbe({
+      outcome: { kind: "ok", value: result, observedAt: iso(-2_000) },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("known");
+    expect(obs.value?.listener_observed).toBe(true);
+    expect(obs.detail).toContain("observed");
+  });
+
+  it("U02-NEG-PROBE: refused/failed probe is UNREACHABLE (unavailable), never healthy", () => {
+    const obs = projectNetworkProbe({
+      outcome: { kind: "transport_error", message: "fetch failed" },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("unavailable");
+    expect(obs.detail).toMatch(/unreachable/i);
+    expect(obs.value).toBe(null);
+    // A failed probe must never be presented as healthy.
+    expect(JSON.stringify(obs).toLowerCase()).not.toContain("healthy");
+    expect(JSON.stringify(obs)).not.toContain("在线");
+  });
+
+  it("U02-NEG-PROBE: elapsed-time-only 'success' (no observed listener) cannot render healthy", () => {
+    // Mirrors the server.ts /network hazard: timing passed but no HTTP
+    // response was actually observed — the projector must treat a missing
+    // listener observation as UNKNOWN, not healthy.
+    const obs = projectNetworkProbe({
+      outcome: {
+        kind: "ok",
+        value: { listener_observed: false, latency_ms: 30 },
+        observedAt: iso(-1_000),
+      },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("unknown");
+    expect(JSON.stringify(obs).toLowerCase()).not.toContain("healthy");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// U02-NEG-REUSE — optional OCI/npm/PyPI reuse without live scoped metrics
+// ---------------------------------------------------------------------------
+
+describe("U02 reuse source projection (never invented hits/GB savings)", () => {
+  it("U02-U: unmounted reuse source is NOT_CONFIGURED UNKNOWN, not zero hits", () => {
+    const obs = projectReuseSource({
+      ecosystem: "oci",
+      configured: false,
+      supported: true,
+      telemetry: null,
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.detail).toContain("NOT_CONFIGURED");
+    expect(obs.value).toBe(null);
+  });
+
+  it("U02-U: unsupported ecosystem (future maven/gradle class) is UNKNOWN, NOT_SUPPORTED", () => {
+    const obs = projectReuseSource({
+      ecosystem: "npm",
+      configured: true,
+      supported: false,
+      telemetry: null,
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.detail).toContain("NOT_SUPPORTED");
+    expect(obs.value).toBe(null);
+  });
+
+  it("U02-NEG-REUSE: configured reuse without live scoped telemetry is UNKNOWN with null metrics", () => {
+    const obs = projectReuseSource({
+      ecosystem: "pypi",
+      configured: true,
+      supported: true,
+      tenant: "default",
+      telemetry: null,
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.value).toBe(null);
+    const serialized = JSON.stringify(obs);
+    // No invented metrics at all: zero is also a fabrication here.
+    expect(serialized).not.toMatch(/"(hits|saved_bytes)":\s*0/);
+  });
+
+  it("U02-K: live scoped telemetry with observed quality is KNOWN and carries its measurement quality", () => {
+    const telemetry: ReuseTelemetryFixture = {
+      hits: 7,
+      saved_bytes: 1_048_576,
+      measurement_quality: "observed",
+      observedAt: iso(-60_000),
+    };
+    const obs = projectReuseSource({
+      ecosystem: "oci",
+      configured: true,
+      supported: true,
+      tenant: "default",
+      telemetry,
+    });
+    expect(obs.state).toBe("known");
+    expect(obs.value).toEqual({
+      hits: 7,
+      saved_bytes: 1_048_576,
+      measurement_quality: "observed",
+    });
+    expect(obs.provenance.tenant).toBe("default");
+  });
+
+  it("U02-U: telemetry stamped not_measured is UNKNOWN, never coerced to zeros", () => {
+    const obs = projectReuseSource({
+      ecosystem: "npm",
+      configured: true,
+      supported: true,
+      tenant: "default",
+      telemetry: { hits: 0, saved_bytes: 0, measurement_quality: "not_measured", observedAt: iso(-60_000) },
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.value).toBe(null);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// U02-NEG-COST / U02-NEG-PROVIDER — compute cost and provider truth
+// ---------------------------------------------------------------------------
+
+describe("U02 compute cost projection (offered price != real spent cost)", () => {
+  it("U02-NEG-COST: offered price alone never fills the spent-cost field", () => {
+    const obs = projectComputeCostObservation({
+      objectId: "compute/lease/l-1",
+      tenant: "default",
+      outcome: {
+        kind: "ok",
+        value: {
+          lease_id: "l-1",
+          offer: { instance_type: "ecs.c6.large", price_per_hour: 0.17, currency: "CNY" },
+          usage: null,
+        },
+        observedAt: iso(-30_000),
+      },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("known");
+    expect(obs.value?.offered_price_per_hour).toBe(0.17);
+    expect(obs.value?.spent_cost).toBe(null);
+    expect(obs.value?.spent_cost_measurement).toBe("not_measured");
+  });
+
+  it("U02-K: measured usage is kept strictly separate from the offer snapshot", () => {
+    const obs = projectComputeCostObservation({
+      objectId: "compute/lease/l-1",
+      tenant: "default",
+      outcome: {
+        kind: "ok",
+        value: {
+          lease_id: "l-1",
+          offer: { instance_type: "ecs.c6.large", price_per_hour: 0.17, currency: "CNY" },
+          usage: { measured_hours: 2.5, amount: 0.42, currency: "CNY" },
+        },
+        observedAt: iso(-30_000),
+      },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("known");
+    expect(obs.value?.spent_cost).toEqual({ amount: 0.42, currency: "CNY", measured_hours: 2.5 });
+    expect(obs.value?.spent_cost_measurement).toBe("measured");
+  });
+
+  it("U02-UA: failed cost read never fabricates a zero spent cost", () => {
+    const obs = projectComputeCostObservation({
+      objectId: "compute/lease/l-1",
+      tenant: "default",
+      outcome: { kind: "transport_error", message: "socket hang up" },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("unavailable");
+    expect(obs.value).toBe(null);
+  });
+});
+
+describe("U02 provider status projection (configured != live)", () => {
+  it("U02-NEG-PROVIDER: configured-but-never-verified provider cannot render live/online", () => {
+    const obs = projectProviderStatus({
+      name: "aliyun",
+      code_installed: true,
+      configured: true,
+      live_verified: false,
+      verified_at: null,
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.detail).toContain("CONFIGURED_NOT_LIVE_VERIFIED");
+    expect(obs.value?.live_verified).toBe(false);
+    const serialized = JSON.stringify(obs).toLowerCase();
+    expect(serialized).not.toContain("online");
+    expect(serialized).not.toContain("healthy");
+  });
+
+  it("U02-U: code-installed only provider is CODE_ONLY unknown", () => {
+    const obs = projectProviderStatus({
+      name: "tencent",
+      code_installed: true,
+      configured: false,
+      live_verified: false,
+      verified_at: null,
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.detail).toContain("CODE_ONLY");
+  });
+
+  it("U02-K: live-verified provider is KNOWN with its verification timestamp", () => {
+    const obs = projectProviderStatus({
+      name: "aliyun",
+      code_installed: true,
+      configured: true,
+      live_verified: true,
+      verified_at: iso(-120_000),
+    });
+    expect(obs.state).toBe("known");
+    expect(obs.value?.live_verified).toBe(true);
+    expect(obs.provenance.observed_at).toBe(iso(-120_000));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// U02-NEG-KINDS — NodeImage != RuntimeRevision
+// ---------------------------------------------------------------------------
+
+describe("U02 node image vs runtime revision identity separation", () => {
+  it("U02-NEG-KINDS: node image projections always carry the node_image owner domain", () => {
+    const obs = projectNodeImages({
+      outcome: {
+        kind: "ok",
+        value: {
+          revisions: [{ revision_id: "nir-1", created_at: iso(-86400_000), images: [{ provider: "aliyun", region: "cn-beijing", image_id: "m-1" }] }],
+          active_revision_id: "nir-1",
+        },
+        observedAt: iso(-60_000),
+      },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.owner_domain).toBe(OWNER_DOMAIN_NODE_IMAGE);
+    expect(obs.owner_domain).not.toBe(OWNER_DOMAIN_RUNTIME_REVISION);
+    expect(obs.state).toBe("known");
+  });
+
+  it("U02-NEG-KINDS: runtime revision detail is a distinct owner domain and rejects node-image ids", () => {
+    const byKnownId = projectRuntimeRevisionDetail({
+      revisionId: "rr-9",
+      outcome: { kind: "ok", value: { revision_id: "rr-9", repository: "registry/app", digest: "sha256:" + "a".repeat(64) }, observedAt: iso(-60_000) },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(byKnownId.owner_domain).toBe(OWNER_DOMAIN_RUNTIME_REVISION);
+    expect(byKnownId.owner_domain).not.toBe(OWNER_DOMAIN_NODE_IMAGE);
+    expect(byKnownId.state).toBe("known");
+
+    // A node-image revision id is not an addressable RuntimeRevision.
+    const crossKind = projectRuntimeRevisionDetail({
+      revisionId: "nir-1",
+      outcome: { kind: "http_error", status: 404 },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(crossKind.owner_domain).toBe(OWNER_DOMAIN_RUNTIME_REVISION);
+    expect(["unknown", "unavailable"]).toContain(crossKind.state);
+  });
+
+  it("U02-U: without a known revision id there is no RuntimeRevision inventory (no public list)", () => {
+    const obs = projectRuntimeRevisionDetail({
+      revisionId: null,
+      outcome: { kind: "ok", value: null },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.detail).toMatch(/known id|list not available/i);
+    expect(obs.value).toBe(null);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// U02-NEG-TENANT — tenant-scope provenance required before any sensitive join
+// ---------------------------------------------------------------------------
+
+describe("U02 sensitive tenant join", () => {
+  const jobObs = () =>
+    projectJobSummary({
+      tenant: "default",
+      outcome: { kind: "ok", value: [{ job_id: "j1", state: "Succeeded" }], observedAt: iso(-30_000) },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+  const leaseObs = (tenant: string | null) =>
+    projectComputeCostObservation({
+      objectId: "compute/lease/l-1",
+      tenant,
+      outcome: { kind: "ok", value: { lease_id: "l-1", offer: { price_per_hour: 0.2, currency: "CNY" }, usage: null }, observedAt: iso(-30_000) },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+
+  it("U02-NEG-TENANT: same non-null tenant on both sides may join", () => {
+    const joined = sensitiveJoinByTenant(jobObs(), leaseObs("default"));
+    expect(joined.state).toBe("known");
+    expect(joined.provenance.tenant).toBe("default");
+  });
+
+  it("U02-NEG-TENANT: mismatched tenants fail closed as DENIED with zero joined disclosure", () => {
+    const joined = sensitiveJoinByTenant(jobObs(), leaseObs("foreign"));
+    expect(joined.state).toBe("denied");
+    expect(joined.value).toBe(null);
+    expect(joined.detail).toMatch(/tenant/i);
+  });
+
+  it("U02-NEG-TENANT: missing tenant provenance on either side is DENIED, never silently joined", () => {
+    const noTenant = sensitiveJoinByTenant(jobObs(), leaseObs(null));
+    expect(noTenant.state).toBe("denied");
+    expect(noTenant.value).toBe(null);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// U02-NEG-SECRET — no secret material in projections
+// ---------------------------------------------------------------------------
+
+describe("U02 secret-material hygiene", () => {
+  it("U02-NEG-SECRET: secret-like fields are redacted from projected values", () => {
+    const projected = redactSecretMaterial({
+      name: "woodpecker",
+      apiToken: "wp_live_secret_value",
+      preProvisionedTokens: ["agent_secret_1", "agent_secret_2"],
+      ssh_private_key: "-----BEGIN OPENSSH PRIVATE KEY-----",
+      nested: { authorization: "Bearer abc", cookie: "sid=xyz", safe_field: "keep me" },
+    });
+    const serialized = JSON.stringify(projected);
+    expect(serialized).not.toContain("wp_live_secret_value");
+    expect(serialized).not.toContain("agent_secret_1");
+    expect(serialized).not.toContain("BEGIN OPENSSH");
+    expect(serialized).not.toContain("Bearer abc");
+    expect(serialized).not.toContain("sid=xyz");
+    expect((projected as Record<string, unknown>).name).toBe("woodpecker");
+    expect(((projected as Record<string, unknown>).nested as Record<string, unknown>).safe_field).toBe("keep me");
+  });
+
+  it("U02-NEG-SECRET: projectReadOutcome redacts secret-like material inside ok values", () => {
+    const obs = projectReadOutcome<Record<string, unknown>>({
+      objectId: "integration/woodpecker",
+      ownerDomain: "integration",
+      source: "admin:/woodpecker",
+      tenant: "default",
+      outcome: {
+        kind: "ok",
+        value: { configured: true, apiToken: "super_secret_token", endpoint: "https://ci.example.test" },
+        observedAt: iso(-10_000),
+      },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+    });
+    expect(obs.state).toBe("known");
+    const serialized = JSON.stringify(obs);
+    expect(serialized).not.toContain("super_secret_token");
+    expect(serialized).toContain("https://ci.example.test");
+  });
+});
