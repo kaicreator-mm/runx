@@ -27,34 +27,70 @@ export interface PageOptions {
 }
 
 interface NavItem { href: string; label: string; key: string }
-/** ⑤ Grouped navigation: 概览 / 计算 / 网络 / 存储 / 应用 / 配置。 */
-const NAV_GROUPS: { group: string; items: NavItem[] }[] = [
-  { group: "", items: [{ href: "/", label: "概览", key: "dashboard" }] },
-  { group: "计算", items: [
-    { href: "/jobs", label: "任务", key: "jobs" },
-    { href: "/nodes", label: "节点", key: "nodes" },
-    { href: "/leases", label: "云资源", key: "leases" },
-    { href: "/images", label: "镜像", key: "images" },
-    { href: "/market", label: "报价", key: "market" },
+/** Sub-destination without a dedicated SSR route yet: honest placeholder, never a dead href. */
+interface NavPending { label: string; note: string }
+/** Second-level sub-destination (e.g. 资源 → 计算/存储/网络). */
+interface NavSection { head: string; items: (NavItem | NavPending)[] }
+type NavEntry = NavItem | NavPending | NavSection;
+
+/**
+ * ⑤ Grouped navigation — frozen v0.5.1 six-menu IA (PRODUCT-FREEZE-v0.5.1 §3,
+ * L2 R1 §10 route matrix): 概览 / 负载 / 资源 / 环境 / 集成 / 设置.
+ * Old roots 计算/网络/存储/应用/配置 are gone as top-level groups; 计算/存储/网络
+ * survive only as second-level subheads under 资源, 网关 under 网络.
+ * Placeholder entries (网关 / 依赖与缓存 / 接入) mark U-gated sub-views that
+ * have no dedicated SSR route in the owning server — they render as non-link
+ * spans, never as dead hrefs.
+ */
+const NAV_GROUPS: { group: string; entries: NavEntry[] }[] = [
+  { group: "概览", entries: [{ href: "/", label: "平台总览", key: "dashboard" }] },
+  { group: "负载", entries: [
+    { href: "/jobs", label: "负载列表", key: "jobs" },
+    { href: "/jobs/new", label: "创建负载", key: "jobs" },
+    { href: "/executions", label: "执行记录", key: "executions" },
   ] },
-  { group: "网络", items: [
-    { href: "/topo", label: "拓扑", key: "topo" },
-    { href: "/network", label: "出口与链路", key: "network" },
+  { group: "资源", entries: [
+    { head: "计算", items: [
+      { href: "/nodes", label: "节点", key: "nodes" },
+      { href: "/leases", label: "云资源", key: "leases" },
+      { href: "/images", label: "镜像", key: "images" },
+      { href: "/market", label: "报价", key: "market" },
+    ] },
+    { head: "存储", items: [
+      { href: "/storage", label: "产物与日志", key: "storage" },
+    ] },
+    { head: "网络", items: [
+      { href: "/topo", label: "拓扑", key: "topo" },
+      { href: "/network", label: "出口与链路", key: "network" },
+      { label: "网关", note: "网关为网络子视图,独立视图尚未提供(U-gated)" },
+    ] },
   ] },
-  { group: "存储", items: [
-    { href: "/storage", label: "产物与日志", key: "storage" },
+  { group: "环境", entries: [
+    { href: "/environments", label: "运行环境", key: "environments" },
+    { label: "依赖与缓存", note: "依赖注册与缓存视图尚未提供(NOT_CONFIGURED,U-gated)" },
   ] },
-  { group: "应用", items: [
-    { href: "/woodpecker", label: "CI 集成", key: "woodpecker" },
+  { group: "集成", entries: [
+    { head: "接入", items: [
+      { label: "云接入 / 固定池状态", note: "接入能力状态视图尚未提供(U-gated)" },
+    ] },
+    { head: "接出", items: [
+      { href: "/woodpecker", label: "CI 集成", key: "woodpecker" },
+    ] },
   ] },
-  { group: "配置", items: [
-    { href: "/settings", label: "设置", key: "settings" },
-    { href: "/users", label: "用户", key: "users" },
-    { href: "/tokens", label: "API 令牌", key: "tokens" },
-    { href: "/reports", label: "验证报告", key: "reports" },
+  { group: "设置", entries: [
+    { head: "系统配置", items: [
+      { href: "/settings", label: "设置", key: "settings" },
+    ] },
+    { head: "用户与权限", items: [
+      { href: "/users", label: "用户", key: "users" },
+      { href: "/tokens", label: "API 令牌", key: "tokens" },
+    ] },
+    { head: "审计与诊断", items: [
+      { href: "/audit", label: "审计", key: "audit" },
+      { href: "/reports", label: "验证报告", key: "reports" },
+    ] },
   ] },
 ];
-const NAV: NavItem[] = NAV_GROUPS.flatMap((g) => g.items);
 
 /** Platform enums → human labels (the raw value still drives the CSS class). */
 const STATE_LABEL: Record<string, string> = {
@@ -267,14 +303,32 @@ const CLIENT_JS = `<script>
 </script>`;
 
 export function layout(opts: PageOptions, body: string): string {
-  const item = (n: NavItem): string =>
-    `<a href="${n.href}" class="nav-item${opts.active === n.key ? " active" : ""}">${n.label}</a>`;
+  const isLink = (e: NavEntry): e is NavItem => "href" in e;
+  const isSection = (e: NavEntry): e is NavSection => "head" in e;
+  const isPending = (e: NavEntry): e is NavPending => !isLink(e) && !isSection(e);
+  /** All real links of a group, for active-state and extraNav dedupe. */
+  const groupLinks = (entries: NavEntry[]): NavItem[] =>
+    entries.flatMap((e) => (isLink(e) ? [e] : isSection(e) ? e.items.filter(isLink) : []));
+  const navLink = (n: NavItem): string => {
+    const active = opts.active === n.key;
+    return `<a href="${n.href}" class="nav-item${active ? " active" : ""}"${active ? ' aria-current="page"' : ""}>${esc(n.label)}</a>`;
+  };
+  const navPending = (p: NavPending): string =>
+    `<span class="nav-item nav-pending" title="${escAttr(p.note)}">${esc(p.label)}</span>`;
+  const navEntry = (e: NavEntry): string =>
+    isLink(e) ? navLink(e) : isPending(e) ? navPending(e) : `<span class="nav-subhead">${esc(e.head)}</span>${e.items.map(navEntry).join("")}`;
+  const groupActive = (g: { group: string; entries: NavEntry[] }): boolean =>
+    groupLinks(g.entries).some((l) => l.key === opts.active);
+  const ownedHrefs = new Set(NAV_GROUPS.flatMap((g) => groupLinks(g.entries).map((l) => l.href)));
   const nav = [
-    ...NAV_GROUPS.map(
-      (g) =>
-        `${g.group ? `<span class="nav-group">${esc(g.group)}</span>` : ""}${g.items.map(item).join("")}`,
-    ).join(""),
-    ...(opts.extraNav ?? []).map(item).join(""),
+    ...NAV_GROUPS.map((g) => {
+      const open = groupActive(g) ? " open" : "";
+      return `<details class="nav-menu"${open}><summary class="nav-summary">${esc(g.group)}</summary><div class="nav-panel">${g.entries.map(navEntry).join("")}</div></details>`;
+    }),
+    // extraNav: seam/runtime entries whose href is already grouped render once
+    // inside their group (same key drives active state); ungrouped entries
+    // (dev selftest, future modules) keep appending flat as before.
+    ...(opts.extraNav ?? []).filter((n) => !ownedHrefs.has(n.href)).map(navLink),
   ].join("");
   const autoRefresh =
     opts.autoRefreshSeconds != null ? ` data-autorefresh="${opts.autoRefreshSeconds}"` : "";
@@ -291,12 +345,22 @@ export function layout(opts: PageOptions, body: string): string {
   header { display:flex; align-items:center; gap:16px; padding:10px 20px; background:var(--panel); border-bottom:1px solid var(--border); position:sticky; top:0; z-index:5; }
   header .brand { font-weight:700; letter-spacing:.5px; }
   header .brand span { color:var(--accent); }
-  header nav { display:flex; gap:4px; flex-wrap:wrap; }
+  header nav { display:flex; gap:4px; flex-wrap:wrap; align-items:center; }
   .nav-item { color:var(--muted); text-decoration:none; padding:5px 10px; border-radius:6px; position:relative; }
   .nav-item:hover { color:var(--text); background:#232c42; }
   .nav-item.active { color:#fff; background:var(--accent); }
-  .nav-group { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.5px; margin:0 6px 0 10px; opacity:.7; user-select:none; }
-  .nav-group:first-child { margin-left:0; }
+  /* ⑥ Six-menu SSR nav: native <details> disclosure, no JS required. */
+  .nav-menu { position:relative; }
+  .nav-summary { color:var(--muted); padding:5px 10px; border-radius:6px; cursor:pointer; user-select:none; list-style:none; }
+  .nav-summary::-webkit-details-marker { display:none; }
+  .nav-summary:hover { color:var(--text); background:#232c42; }
+  .nav-menu[open] > .nav-summary { color:var(--text); background:#232c42; }
+  .nav-panel { position:absolute; top:calc(100% + 6px); left:0; min-width:190px; display:flex; flex-direction:column; gap:2px; background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:8px; box-shadow:0 8px 24px rgba(0,0,0,.45); z-index:20; }
+  .nav-panel .nav-item { display:block; white-space:nowrap; }
+  .nav-subhead { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.5px; margin:6px 10px 2px; opacity:.75; user-select:none; }
+  .nav-subhead:first-child { margin-top:0; }
+  .nav-pending { opacity:.6; cursor:default; }
+  .nav-pending:hover { background:none; color:var(--muted); }
   .lane { border:1px solid var(--border); border-radius:12px; padding:12px 14px; margin:10px 0; background:var(--panel); }
   .lane h3 { margin:0 0 8px; font-size:13px; color:var(--accent); }
   .lane .nodes { display:flex; gap:10px; flex-wrap:wrap; }
@@ -347,6 +411,14 @@ export function layout(opts: PageOptions, body: string): string {
   .flash.err { color:var(--bad); border-color:var(--bad); }
   .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
   @media (max-width:900px){ .grid2 { grid-template-columns:1fr; } }
+  /* 窄屏(含 390px 手机):主导航整行横向滚动,菜单面板改为文档流内展开 */
+  @media (max-width:640px){
+    header { flex-wrap:wrap; padding:8px 12px; gap:8px; }
+    header nav { order:3; width:100%; flex-wrap:nowrap; overflow-x:auto; }
+    .nav-panel { position:static; box-shadow:none; margin:4px 0 8px; min-width:0; }
+    .nav-panel .nav-item { white-space:normal; }
+    main { padding:12px; }
+  }
   code.k { background:#0b0f1a; padding:1px 6px; border-radius:4px; border:1px solid var(--border); }
   .pager { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:12px 0; }
   .pager .pg { padding:3px 10px; border:1px solid var(--border); border-radius:6px; color:var(--muted); text-decoration:none; font-size:12.5px; }
@@ -372,7 +444,7 @@ export function layout(opts: PageOptions, body: string): string {
 <body>
 <header>
   <div class="brand">ECF <span>控制台</span></div>
-  <nav>${nav}</nav>
+  <nav aria-label="主导航">${nav}</nav>
   <form class="search" action="/search" method="get"><input name="q" placeholder="搜索:任务/实例/租约/镜像…" aria-label="全局搜索"></form>
   <div class="who">${opts.user ? `<a href="/account">${esc(opts.user.username)}</a> <span class="muted">(${esc(opts.user.role)})</span> <a href="/logout" onclick="event.preventDefault();document.getElementById('lo').submit()">退出</a><form id="lo" method="post" action="/logout" style="display:none"></form>` : ""}</div>
 </header>

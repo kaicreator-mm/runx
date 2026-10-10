@@ -1319,11 +1319,18 @@ describe("UX002-MN-transient_response_only", () => {
 // -- UX002-MN-legacy-regression ----------------------------------------------------------------
 
 describe("UX002-MN-legacy_regression", () => {
-  it("legacy nav/markup unchanged; the 执行历史 entry renders exactly once through the seam; no route collisions", async () => {
+  it("nav follows the frozen v0.5.1 six-menu IA; the 执行记录 entry renders exactly once through the seam; no route collisions", async () => {
     const dash = await pageGet(stack, operator, "/");
     expect(dash.statusCode).toBe(200);
-    for (const label of ["概览", "计算", "网络", "存储", "配置", "审计", "环境", "执行历史"]) {
+    // U01 (#264) replaced the historical NAV_GROUPS with the frozen six-menu
+    // IA (PRODUCT-FREEZE-v0.5.1 §3): 概览/负载/资源/环境/集成/设置; old roots
+    // 计算/网络/存储/应用/配置 are gone as top-level groups (计算/存储/网络
+    // survive only as 资源 subheads, 网关 under 网络).
+    for (const label of ["概览", "负载", "资源", "环境", "集成", "设置", "审计", "执行记录"]) {
       expect(dash.body).toContain(label);
+    }
+    for (const old of ["应用", "配置"]) {
+      expect(dash.body).not.toContain(`nav-summary">${old}<`);
     }
     expect((dash.body.match(/href="\/executions"/g) ?? []).length).toBe(1);
     expect((dash.body.match(/href="\/environments"/g) ?? []).length).toBe(1);
