@@ -3468,7 +3468,7 @@ export class SqliteStore implements Store {
       //    record_json must agree; foreign/guessed revisions are existence-
       //    hidden before any mutation).
       const row = this.get(
-        `SELECT tenant, state, repository, manifest_digest, platform, record_json FROM runtime_revisions WHERE revision_id = ?`,
+        `SELECT revision_id, tenant, state, repository, manifest_digest, platform, record_json FROM runtime_revisions WHERE revision_id = ?`,
         revisionId,
       );
       if (!row || asString(row, "tenant") !== tenant) {
@@ -3482,6 +3482,17 @@ export class SqliteStore implements Store {
         return { kind: "conflict", code: "invalid_revision", message: "revision column state is not READY" };
       }
       const record = rowToRevision(row);
+      // F280-02 (#280): the row's SQL primary key and the record_json primary
+      // identity must be the SAME revision. A READY row whose JSON asserts a
+      // different well-formed identity is a forged row/JSON boundary — deny
+      // before any admission work, with zero side effects.
+      if (asString(row, "revision_id") !== revisionId || record.revision_id !== revisionId) {
+        return {
+          kind: "conflict",
+          code: "invalid_revision",
+          message: "revision row primary key disagrees with record_json primary identity",
+        };
+      }
       if (record.tenant !== tenant) {
         return { kind: "conflict", code: "not_visible", message: "revision record tenant differs from the principal tenant" };
       }
@@ -3510,20 +3521,37 @@ export class SqliteStore implements Store {
       const requestFingerprint = acceptedJobIntentFingerprint(canonical);
 
       // 3. Idempotency resolution under the same write lock: replay never
-      //    redispatches, conflicts never create twins or references.
-      const existingRow = this.get(`SELECT * FROM jobs WHERE tenant = ? AND idempotency_key = ?`, tenant, key);
-      if (existingRow) {
-        const existingId = asString(existingRow, "id");
-        const binding = this.get(
-          `SELECT * FROM job_revision_bindings WHERE tenant = ? AND job_id = ?`,
-          tenant,
-          existingId,
-        );
-        if (!binding) {
+      //    redispatches, conflicts never create twins or references. The
+      //    binding table's UNIQUE(tenant, idempotency_key) is the durable
+      //    authority: a job row whose tenant/key columns drifted away from its
+      //    binding must NOT fall through to a twin admission (F280-01, #280).
+      const binding = this.get(
+        `SELECT * FROM job_revision_bindings WHERE tenant = ? AND idempotency_key = ?`,
+        tenant,
+        key,
+      );
+      if (binding) {
+        const existingId = asString(binding, "job_id");
+        const existingRow = this.get(`SELECT * FROM jobs WHERE id = ?`, existingId);
+        if (!existingRow) {
           return {
             kind: "conflict",
-            code: "unbound_existing",
-            message: "existing job for this idempotency key has no successor binding; legacy history is never silently bound",
+            code: "unknown_state",
+            message: "binding references a job row that no longer exists",
+          };
+        }
+        if (asString(binding, "tenant") !== tenant || asString(binding, "idempotency_key") !== key) {
+          return {
+            kind: "conflict",
+            code: "unknown_state",
+            message: "persisted binding identity drifted from the requested tenant/idempotency key",
+          };
+        }
+        if (asString(existingRow, "tenant") !== tenant || asString(existingRow, "idempotency_key") !== key) {
+          return {
+            kind: "conflict",
+            code: "unknown_state",
+            message: "persisted successor job identity drifted from the requested tenant/idempotency key",
           };
         }
         if (asString(binding, "revision_id") !== revisionId) {
@@ -3533,9 +3561,45 @@ export class SqliteStore implements Store {
             message: "same idempotency key is durably bound to a different revision",
           };
         }
+        // F280-01 (#280): the persisted spec is mutable via Store.updateJob, so
+        // replay must re-verify the immutable projection inside the lock: the
+        // spec runtime must equal the CURRENT verified Revision publication
+        // bytes, and the spec job identity must equal the requested durable
+        // identity. Any drift is a typed unknown_state with zero new rows.
+        const specJson = asString(existingRow, "spec_json");
+        let persistedSpec: JobSpec;
+        try {
+          persistedSpec = JSON.parse(specJson) as JobSpec;
+        } catch {
+          return {
+            kind: "conflict",
+            code: "unknown_state",
+            message: "persisted successor job spec is not recoverable JSON",
+          };
+        }
+        const persistedRuntime = (persistedSpec as { runtime?: { image?: unknown; digest?: unknown } }).runtime;
+        if (persistedRuntime?.image !== colRepo || persistedRuntime?.digest !== colDigest) {
+          return {
+            kind: "conflict",
+            code: "unknown_state",
+            message: "persisted successor job runtime drifted from the verified READY revision publication",
+          };
+        }
+        const persistedJobIdentity = (persistedSpec as { job?: { tenant?: unknown; idempotency_key?: unknown; source?: unknown } }).job;
+        if (
+          persistedJobIdentity?.tenant !== tenant ||
+          persistedJobIdentity?.idempotency_key !== key ||
+          persistedJobIdentity?.source !== "revision"
+        ) {
+          return {
+            kind: "conflict",
+            code: "unknown_state",
+            message: "persisted successor job spec identity drifted from the accepted durable identity",
+          };
+        }
         let storedFingerprint: JobFromRevisionFingerprint;
         try {
-          storedFingerprint = this.admittedIntentFingerprint(revisionId, asString(existingRow, "spec_json"));
+          storedFingerprint = this.admittedIntentFingerprint(revisionId, specJson);
         } catch {
           return {
             kind: "conflict",
@@ -3566,6 +3630,31 @@ export class SqliteStore implements Store {
           };
         }
         return { kind: "replay", job: rowToJob(existingRow), reference: fact, fingerprint: requestFingerprint };
+      }
+
+      // No binding for this (tenant, key): a job row here is either true legacy
+      // history (never silently bound — unbound_existing) or a bound successor
+      // whose binding identity drifted away from the job (typed unknown_state;
+      // never rebound, never a twin admission).
+      const legacyRow = this.get(`SELECT * FROM jobs WHERE tenant = ? AND idempotency_key = ?`, tenant, key);
+      if (legacyRow) {
+        const driftedBinding = this.get(
+          `SELECT job_id FROM job_revision_bindings WHERE tenant = ? AND job_id = ?`,
+          tenant,
+          asString(legacyRow, "id"),
+        );
+        if (driftedBinding) {
+          return {
+            kind: "conflict",
+            code: "unknown_state",
+            message: "persisted successor binding identity drifted from the bound job; history is never rebound",
+          };
+        }
+        return {
+          kind: "conflict",
+          code: "unbound_existing",
+          message: "existing job for this idempotency key has no successor binding; legacy history is never silently bound",
+        };
       }
 
       // 4. New admission: ordinary Queued Job with runtime derived from the

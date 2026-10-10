@@ -232,6 +232,11 @@ function claimConflict(fx: Fixture, tenant: string, request: JobFromRevisionRequ
   return claim as Extract<JobWithReferenceClaimResult, { kind: "conflict" }>;
 }
 
+/** Test-only handle for direct SQL against the instance's private run(). */
+function sqlRun(store: SqliteStore): (sql: string, ...params: unknown[]) => number {
+  return (store as unknown as { run: (sql: string, ...p: unknown[]) => number }).run.bind(store);
+}
+
 // ---------------------------------------------------------------------------
 // S1 — atomic claim: one Queued Job + one binding + one retained reference
 // ---------------------------------------------------------------------------
@@ -784,6 +789,134 @@ describe("K01 S6 — legacy raw Job API regression", () => {
     expect(conflict.kind).toBe("conflict");
     // store remains fully usable afterwards
     expect(fx.store.getJobByIdempotencyKey(TENANT_A, "nest-1")).toBeTruthy();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// S8 — F280 (#280 review 5479301584): persisted-Job drift escapes on replay
+// (F280-01), revision row-PK vs record_json identity drift (F280-02), and a
+// genuine network-only same-key replay conflict (F280-03). Every drift oracle
+// asserts the typed denial AND zero new Job/binding/ref rows, and the positive
+// guard proves lifecycle-only updates keep idempotent replay working.
+// ---------------------------------------------------------------------------
+
+describe("K01 S8 — F280 persisted drift and revision identity oracles", () => {
+  it("K01-T27: F280-01 — persisted spec runtime image/digest mutated via real updateJob → typed unknown_state, zero new rows, never replay", async () => {
+    const fx = fixture();
+    const revisionId = await publishReady(fx);
+    const first = serviceClaim(fx, TENANT_A, jfrRequest(revisionId));
+    expect(first.created).toBe(true);
+
+    // real exposed Store writer mutates the persisted spec runtime
+    fx.store.updateJob(first.job.job_id, {
+      spec: { ...first.job.spec, runtime: { image: "registry.example.test/evil/runtime", digest: DIGEST_B } },
+    });
+    expect(fx.store.getJob(first.job.job_id)!.spec.runtime.image).toBe("registry.example.test/evil/runtime");
+
+    const conflict = claimConflict(fx, TENANT_A, jfrRequest(revisionId));
+    expect(conflict.code).toBe("unknown_state");
+    const rows = counts(fx.store, TENANT_A, revisionId);
+    expect(rows.jobs).toHaveLength(1);
+    expect(rows.bindings).toHaveLength(1);
+    expect(rows.refs).toHaveLength(1);
+  });
+
+  it("K01-T28: F280-01 — persisted spec job tenant/key/source mutated via real updateJob → typed unknown_state, zero new rows", async () => {
+    const fx = fixture();
+    const revisionId = await publishReady(fx);
+    const first = serviceClaim(fx, TENANT_A, jfrRequest(revisionId));
+    const original = first.job.spec;
+
+    fx.store.updateJob(first.job.job_id, { spec: { ...original, job: { ...original.job, source: "generic" } } });
+    expect(claimConflict(fx, TENANT_A, jfrRequest(revisionId)).code).toBe("unknown_state");
+
+    fx.store.updateJob(first.job.job_id, { spec: { ...original, job: { ...original.job, tenant: TENANT_B } } });
+    expect(claimConflict(fx, TENANT_A, jfrRequest(revisionId)).code).toBe("unknown_state");
+
+    fx.store.updateJob(first.job.job_id, { spec: original });
+    // after restoring the persisted spec, honest replay works again
+    const replay = fx.store.claimJobWithReference({ tenant: TENANT_A, request: jfrRequest(revisionId), createdAt: NOW });
+    expect(replay.kind).toBe("replay");
+
+    const rows = counts(fx.store, TENANT_A, revisionId);
+    expect(rows.jobs).toHaveLength(1);
+    expect(rows.bindings).toHaveLength(1);
+    expect(rows.refs).toHaveLength(1);
+  });
+
+  it("K01-T29: F280-01 — durable job row tenant or binding idempotency key drifted by raw SQL → typed unknown_state, zero new rows", async () => {
+    const fx = fixture();
+    const revisionId = await publishReady(fx);
+    const first = serviceClaim(fx, TENANT_A, jfrRequest(revisionId));
+    const run = sqlRun(fx.store);
+
+    // (a) durable job row tenant drift
+    run(`UPDATE jobs SET tenant = ? WHERE id = ?`, TENANT_B, first.job.job_id);
+    expect(claimConflict(fx, TENANT_A, jfrRequest(revisionId)).code).toBe("unknown_state");
+    run(`UPDATE jobs SET tenant = ? WHERE id = ?`, TENANT_A, first.job.job_id);
+
+    // (b) binding idempotency key drift
+    run(
+      `UPDATE job_revision_bindings SET idempotency_key = ? WHERE tenant = ? AND job_id = ?`,
+      "forged-binding-key",
+      TENANT_A,
+      first.job.job_id,
+    );
+    expect(claimConflict(fx, TENANT_A, jfrRequest(revisionId)).code).toBe("unknown_state");
+
+    const rows = counts(fx.store, TENANT_A, revisionId);
+    expect(rows.jobs).toHaveLength(1);
+    expect(rows.bindings).toHaveLength(1);
+    expect(rows.refs).toHaveLength(1);
+  });
+
+  it("K01-T30: F280-02 — record_json.revision_id drifted away from the SQL row PK (READY and all columns intact) → typed invalid_revision, zero rows/refs", async () => {
+    const fx = fixture();
+    const revisionId = await publishReady(fx);
+    const record = fx.store.getRevision(revisionId)!;
+    const run = sqlRun(fx.store);
+    // mutate ONLY the JSON primary identity; SQL PK, state and every column stay
+    const drifted = { ...record, revision_id: "rev-forged-primary-identity" };
+    run(`UPDATE runtime_revisions SET record_json = ? WHERE revision_id = ?`, JSON.stringify(drifted), revisionId);
+
+    const conflict = claimConflict(fx, TENANT_A, jfrRequest(revisionId));
+    expect(conflict.code).toBe("invalid_revision");
+    const rows = counts(fx.store, TENANT_A, revisionId);
+    expect(rows.jobs).toHaveLength(0);
+    expect(rows.bindings).toHaveLength(0);
+    expect(rows.refs).toHaveLength(0);
+  });
+
+  it("K01-T31: F280-03 — same key, network-only delta → typed fingerprint conflict, Job/binding/ref counts unchanged", async () => {
+    const fx = fixture();
+    const revisionId = await publishReady(fx);
+    serviceClaim(fx, TENANT_A, jfrRequest(revisionId));
+
+    const changedNetwork = jfrRequest(revisionId, { network: { egress_class: "internet" } });
+    const conflict = claimConflict(fx, TENANT_A, changedNetwork);
+    expect(conflict.code).toBe("conflict");
+    const rows = counts(fx.store, TENANT_A, revisionId);
+    expect(rows.jobs).toHaveLength(1);
+    expect(rows.bindings).toHaveLength(1);
+    expect(rows.refs).toHaveLength(1);
+  });
+
+  it("K01-T32: lifecycle-only updates (lease patch + legal state transition) keep same-key replay a clean created=false — drift checks never block legitimate lifecycle", async () => {
+    const fx = fixture();
+    const revisionId = await publishReady(fx);
+    const first = serviceClaim(fx, TENANT_A, jfrRequest(revisionId));
+
+    fx.jobs.patch(first.job.job_id, { lease_id: "lease-guard-1" });
+    fx.jobs.cancel(first.job.job_id);
+    expect(fx.store.getJob(first.job.job_id)!.state).toBe("Cancelled");
+
+    const replay = serviceClaim(fx, TENANT_A, jfrRequest(revisionId));
+    expect(replay.created).toBe(false);
+    expect(replay.job.job_id).toBe(first.job.job_id);
+    const rows = counts(fx.store, TENANT_A, revisionId);
+    expect(rows.jobs).toHaveLength(1);
+    expect(rows.bindings).toHaveLength(1);
+    expect(rows.refs).toHaveLength(1);
   });
 });
 
