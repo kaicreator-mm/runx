@@ -477,4 +477,35 @@ describe("C01-P2-01 reserved own-key pre-parse fingerprint guard", () => {
     expect(AcceptedJobIntentSchema.safeParse(malicious).success).toBe(false);
     expect(() => acceptedJobIntentFingerprint(malicious as never)).toThrow();
   });
+
+  it("denies reserved own keys on the nested execution block itself (strip path)", () => {
+    // ExecutionSpecSchema is a non-strict frozen z.object: without the
+    // pre-parse guard it silently STRIPS own "constructor" the same way the
+    // env record drops "__proto__", aliasing the clean fingerprint again.
+    const raw = {
+      ...baseRequest(),
+      execution: JSON.parse('{"command":["echo","hi"],"timeout_seconds":300,"constructor":"pwn"}'),
+    };
+    expect(JobFromRevisionRequestSchema.safeParse(raw).success).toBe(false);
+    const denial = parseJobFromRevisionRequest(raw);
+    expect(denial.ok).toBe(false);
+    if (!denial.ok) {
+      expect(denial.failure.code).toBe("invalid_request");
+      expect(JobFromRevisionFailureSchema.safeParse(denial.failure).success).toBe(true);
+    }
+    expect(() => canonicalJobFromRevisionIntent(raw as never)).toThrow();
+  });
+
+  it("stored empty-env binding never replays for a same-key adversarial env request (#274)", () => {
+    const empty = parsedRequest();
+    const prior = { idempotency_key: empty.idempotency_key, fingerprint: jobFromRevisionIntentFingerprint(empty) };
+    const hostile = wireWithEnv(JSON.parse('{"__proto__":"pwn"}')) as never;
+    // Typed denial at the wire boundary...
+    const denial = parseJobFromRevisionRequest(hostile);
+    expect(denial.ok).toBe(false);
+    if (!denial.ok) expect(denial.failure.code).toBe("invalid_request");
+    // ...and even a caller that bypasses the typed adapter can never observe
+    // a replay of the empty-env Job for the adversarial same-key request.
+    expect(() => resolveJobFromRevisionIdempotency(prior, hostile)).toThrow();
+  });
 });
