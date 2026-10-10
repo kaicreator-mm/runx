@@ -1626,14 +1626,20 @@ describe("UX001-MN-purge_and_notvisible_truth", () => {
 // -- UX001-MN-legacy-regression ----------------------------------------------------
 
 describe("UX001-MN-legacy_regression", () => {
-  it("legacy nav/markup unchanged; the 环境 entry renders exactly once through the seam; API002 block untouched", async () => {
+  it("nav follows the frozen v0.5.1 six-menu IA; the 环境 entry renders exactly once through the seam; API002 block untouched", async () => {
     const dash = await pageGet(stack, operator, "/");
     expect(dash.statusCode).toBe(200);
-    // legacy nav groups render exactly as before
-    for (const label of ["概览", "计算", "网络", "存储", "配置", "审计"]) {
+    // U01 (#264) replaced the historical NAV_GROUPS with the frozen six-menu
+    // IA (PRODUCT-FREEZE-v0.5.1 §3): 概览/负载/资源/环境/集成/设置; old roots
+    // 计算/网络/存储/应用/配置 are gone as top-level groups (计算/存储/网络
+    // survive only as 资源 subheads, 网关 under 网络).
+    for (const label of ["概览", "负载", "资源", "环境", "集成", "设置", "审计"]) {
       expect(dash.body).toContain(label);
     }
-    // the UX001 seam entry: 应用 group + 环境 item, exactly once
+    for (const old of ["应用", "配置"]) {
+      expect(dash.body).not.toContain(`nav-summary">${old}<`);
+    }
+    // the UX001 seam entry: 环境 item grouped exactly once (extraNav dedupe)
     expect(dash.body.match(/href="\/environments"/g)?.length).toBe(1);
     // legacy admin page markup spot check (audit page renders from the admin
     // store only; job pages proxy the legacy CP and are covered by admin.test.ts)
