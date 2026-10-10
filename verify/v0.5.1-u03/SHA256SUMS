@@ -1,0 +1,7 @@
+fd85869b37f6ce4a7cd38a3844e6bcc0e21fb754d28c444ef95f7e7368e8d454  verify/v0.5.1-u03/README.md
+1da915685ea0daf169fa7726b357170fdca027a78b4faad3c67edfbd0b2de6d0  verify/v0.5.1-u03/REPORT-u03-atomic-job-revision-claim.md
+7c6c7e8299b9ef2a1f6fbbef41982ae64e729007a5b6191d08019abaa7a03fc5  verify/v0.5.1-u03/raw/tsc-control-plane.txt
+784737aa120d453885453ceb82a4bf9f7e95b25127c9806567075cee0363cd44  verify/v0.5.1-u03/raw/tsc-workspace-root.txt
+561d1a09786a42b8cacbef90d8ee16ff54d8cbf5570287825b0fcf867d5cd206  verify/v0.5.1-u03/raw/versions.txt
+c8ad6914faf36a1f09eb5377bd87ac716fde2b866bf288ae7edba9ed86ae1b26  verify/v0.5.1-u03/raw/vitest-cp-regression-full.txt
+62b8f9c7a6b530a07d475d81c208cf9b876df2592506f93b623352e81334321f  verify/v0.5.1-u03/raw/vitest-u03-fixture-verbose.txt

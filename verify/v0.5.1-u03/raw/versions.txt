@@ -1,0 +1,4 @@
+vitest/5.0.1 win32-x64 node-v24.21.0
+node v24.21.0
+platform win32 x64
+10.15.1

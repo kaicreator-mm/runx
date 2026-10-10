@@ -4,10 +4,17 @@
  * submission by (tenant, idempotency_key) implements AC8 at the API level.
  */
 import { EcfError, canAutoRetry, canTransitionJob, isTerminalJobState, newId } from "@ecf/contracts";
+import { JobSpecSchema, isPublicationReady, sha256Hex, stableStringify } from "@ecf/contracts";
 import type { Job, JobResult, JobSpec, JobState, Timestamp } from "@ecf/contracts";
 import { defaultClock, addSeconds } from "./config.ts";
 import type { Clock } from "./config.ts";
-import type { JobFilter, JobRecord, Store } from "./store/sqlite.ts";
+import type {
+  JobFilter,
+  JobRecord,
+  SafeReleaseJobReferenceResult,
+  SafeReleaseRetentionProof,
+  Store,
+} from "./store/sqlite.ts";
 
 export interface SubmitResult {
   job: JobRecord;
@@ -197,4 +204,141 @@ export class JobService {
     const { not_before: _notBefore, ...job } = record;
     return job;
   }
+
+  // -- SPIKE_ONLY_NOT_PRODUCTION (#253 U03 research branch) -------------------
+  // Owner-coordinated successor admission (R2 §3.2 candidate `submitJobForRevision`)
+  // and fenced safe reference release (F251-03 candidate). Research evidence
+  // only — NOT an approved production surface; this branch is forbidden to
+  // merge. Legacy `submit`, old `POST /v1/jobs` idempotency and wire shapes
+  // are untouched; this is a NEW Job construction coordination surface.
+
+  /**
+   * Submit a Job bound to a verified READY Revision with Job + owner binding
+   * + exactly one consumer reference committed in ONE store transaction.
+   * OCI identity is never accepted from the caller: the runtime is derived
+   * solely from the stored publication, re-verified inside the transaction.
+   * Idempotency: same key + identical canonical accepted input replays the
+   * committed Job (created=false); same key + changed revision/spec/limits is
+   * a typed conflict with zero new rows; a legacy Job holding the key with no
+   * binding is `unbound_existing` (never silently bound).
+   */
+  submitForRevision(input: SubmitJobForRevisionInput): SubmitResult {
+    // Service-level precheck (fast fail, no mutation): the authoritative
+    // re-read happens again inside the store transaction.
+    const revision = this.store.getRevision(input.revisionId);
+    if (!revision || revision.tenant !== input.tenant) {
+      // Existence-hiding: a foreign or unknown revision is the same outcome.
+      throw new EcfError("not_found", "runtime revision not found", {
+        revision_id: input.revisionId,
+      });
+    }
+    if (!isPublicationReady(revision)) {
+      throw new EcfError("conflict", "runtime revision is not a complete verified READY publication", {
+        revision_id: input.revisionId,
+        state: revision.state,
+      });
+    }
+    if (revision.repository == null || revision.manifest_digest == null) {
+      throw new EcfError("conflict", "READY revision lacks its immutable publication identity", {
+        revision_id: input.revisionId,
+      });
+    }
+
+    // Build the standard JobSpec from TRUSTED stored publication + normalized
+    // execution inputs; schema enforcement happens here (JobSpecSchema.parse).
+    const spec: JobSpec = JobSpecSchema.parse({
+      job: {
+        idempotency_key: input.idempotencyKey,
+        tenant: input.tenant,
+        source: input.source ?? "revision",
+      },
+      compute: input.compute,
+      runtime: { image: revision.repository, digest: revision.manifest_digest },
+      execution: {
+        command: input.command,
+        timeout_seconds: input.timeoutSeconds,
+        side_effects: input.sideEffects,
+        env: input.env ?? {},
+        workdir: input.workdir ?? null,
+      },
+    });
+
+    const now = this.clock();
+    const job: JobRecord = {
+      job_id: newId("job"),
+      spec,
+      state: "Queued",
+      attempt: 1,
+      lease_id: null,
+      placement_id: null,
+      cancel_requested: false,
+      created_at: now,
+      updated_at: now,
+      queued_at: now,
+      started_at: null,
+      finished_at: null,
+      result: null,
+      last_error: null,
+      not_before: null,
+    };
+    const fingerprint = sha256Hex(stableStringify({ revision_id: input.revisionId, spec }));
+
+    const claim = this.store.claimJobWithReference({
+      job,
+      revisionId: input.revisionId,
+      fingerprint,
+      expected: {
+        tenant: input.tenant,
+        repository: revision.repository,
+        manifestDigest: revision.manifest_digest,
+        platform: revision.platform,
+      },
+      reference: {
+        tenant: input.tenant,
+        revision_id: input.revisionId,
+        consumer_kind: "job",
+        consumer_id: job.job_id,
+      },
+      createdAt: now,
+    });
+
+    if (claim.kind === "created") return { job: claim.job, created: true };
+    if (claim.kind === "replay") return { job: claim.job, created: false };
+    throw new EcfError(
+      claim.code === "fingerprint_mismatch" || claim.code === "revision_mismatch" || claim.code === "unbound_existing"
+        ? "idempotency_conflict"
+        : "conflict",
+      `revision job claim conflict: ${claim.code}`,
+      { revision_id: input.revisionId, code: claim.code },
+    );
+  }
+
+  /**
+   * Fenced safe reference release (F251-03 candidate): the store operation
+   * re-verifies binding/revision/job/lease/reference state inside one
+   * transaction and only releases with terminal Job + free lease + proven
+   * retention completion + non-uncertain certainty. Repeat is idempotent.
+   */
+  releaseRevisionReference(input: {
+    tenant: string;
+    revisionId: string;
+    jobId: string;
+    retentionProof: SafeReleaseRetentionProof | null;
+  }): SafeReleaseJobReferenceResult {
+    return this.store.safeReleaseJobReference(input);
+  }
+}
+
+export interface SubmitJobForRevisionInput {
+  tenant: string;
+  revisionId: string;
+  idempotencyKey: string;
+  command: string[];
+  timeoutSeconds: number;
+  sideEffects: "none" | "idempotent" | "external";
+  /** Schema-enforced on construction; omitted fields take JobSpec defaults. */
+  compute: Partial<JobSpec["compute"]>;
+  env?: Record<string, string>;
+  workdir?: string | null;
+  source?: string;
 }

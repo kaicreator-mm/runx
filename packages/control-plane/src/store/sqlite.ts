@@ -32,6 +32,7 @@ import {
   RuntimeRevisionRecordSchema,
   isPublicationReady,
   isReadyMutationAllowed,
+  isTerminalJobState,
 } from "@ecf/contracts";
 import type {
   BuildRequest,
@@ -347,6 +348,112 @@ export interface RuntimeReferenceFact {
   reference: RuntimeConsumerReference;
   certainty: RuntimeReferenceCertainty;
 }
+
+// -- SPIKE_ONLY_NOT_PRODUCTION (#253 U03 research branch) ---------------------
+// Atomic Revision→Job+binding+reference owner claim (R2 §3.2 / §7 F251-02
+// candidate) and fenced conservative reference release (F251-03 candidate).
+// Research evidence ONLY: not an approved production interface, not a schema
+// freeze, and this branch is forbidden to merge. Additive DDL below appends a
+// standalone binding table via `CREATE TABLE IF NOT EXISTS`; frozen `jobs` /
+// `runtime_revisions` / `runtime_consumer_references` schemas are untouched.
+
+/**
+ * F251-02 candidate: one durable owner binding row per successor Job — the
+ * unique Job→Revision authority carrying the original intent
+ * (tenant, idempotency_key) and the canonical accepted-input fingerprint.
+ * `runtime_consumer_references` stays the purge-protection layer.
+ */
+export interface JobRevisionBindingRecord {
+  tenant: string;
+  job_id: string;
+  revision_id: string;
+  idempotency_key: string;
+  fingerprint: string;
+  created_at: Timestamp;
+}
+
+export interface ClaimJobWithReferenceInput {
+  /** Fully constructed Queued JobRecord (JobService construction semantics). */
+  job: JobRecord;
+  revisionId: string;
+  /**
+   * Canonical accepted-input fingerprint over {revision_id, spec}, computed
+   * with sha256Hex(stableStringify(...)). Re-verified inside the transaction
+   * against the actual persisted spec bytes — never trusted from the wire.
+   */
+  fingerprint: string;
+  /**
+   * Immutable publication identity the caller projected. The transaction
+   * re-reads the authoritative row and rejects any drift (TOCTOU guard).
+   */
+  expected: {
+    tenant: string;
+    repository: string;
+    manifestDigest: string;
+    platform: string;
+  };
+  /** consumer_kind 'job', consumer_id = job.job_id, same tenant/revision. */
+  reference: RuntimeConsumerReference;
+  createdAt: Timestamp;
+}
+
+export type ClaimJobWithReferenceConflictCode =
+  | "revision_missing"
+  | "revision_not_ready"
+  | "revision_not_visible"
+  | "revision_identity_mismatch"
+  | "record_column_drift"
+  | "unbound_existing"
+  | "revision_mismatch"
+  | "fingerprint_mismatch"
+  | "binding_corrupt";
+
+export type ClaimJobWithReferenceResult =
+  | { kind: "created"; job: JobRecord; fact: RuntimeReferenceFact }
+  | { kind: "replay"; job: JobRecord; fact: RuntimeReferenceFact }
+  | { kind: "conflict"; code: ClaimJobWithReferenceConflictCode; message: string };
+
+/** Explicit retention evidence required before a fenced release (F251-03). */
+export type SafeReleaseRetentionProof = "artifacts_and_diagnostics_released";
+
+export interface SafeReleaseJobReferenceInput {
+  tenant: string;
+  revisionId: string;
+  jobId: string;
+  /** Null blocks the release: without provable retention completion, stay retained. */
+  retentionProof: SafeReleaseRetentionProof | null;
+}
+
+export type SafeReleaseJobReferenceBlockedCode =
+  | "missing_binding"
+  | "revision_missing"
+  | "revision_mismatch"
+  | "job_missing"
+  | "job_not_terminal"
+  | "lease_bound"
+  | "uncertain"
+  | "retention_unproven";
+
+export type SafeReleaseJobReferenceResult =
+  | { kind: "released" }
+  | { kind: "already_absent" }
+  | { kind: "blocked"; code: SafeReleaseJobReferenceBlockedCode; message: string };
+
+/** Additive SPIKE DDL executed right after SCHEMA_SQL in the constructor. */
+export const SPIKE_ONLY_BINDING_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS job_revision_bindings (
+  tenant          TEXT NOT NULL,
+  job_id          TEXT NOT NULL,
+  revision_id     TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  fingerprint     TEXT NOT NULL,
+  created_at      TEXT NOT NULL,
+  PRIMARY KEY (tenant, job_id),
+  UNIQUE (tenant, idempotency_key),
+  FOREIGN KEY (job_id) REFERENCES jobs(id),
+  FOREIGN KEY (revision_id) REFERENCES runtime_revisions(revision_id)
+);
+`;
 
 export class RuntimeRevisionStoreError extends Error {
   readonly code: "conflict" | "not_found" | "invalid";
@@ -697,6 +804,12 @@ export interface Store {
   ): RuntimeReferenceFact;
   removeConsumerReference(reference: RuntimeConsumerReference): boolean;
   listConsumerReferences(tenant: string, revisionId: string): RuntimeReferenceFact[];
+
+  // -- SPIKE_ONLY_NOT_PRODUCTION (#253 U03 research branch) -------------------
+  // Additive method-only research primitives (F251-02/F251-03 candidates).
+  // Not an approved production surface; research branch is forbidden to merge.
+  claimJobWithReference(input: ClaimJobWithReferenceInput): ClaimJobWithReferenceResult;
+  safeReleaseJobReference(input: SafeReleaseJobReferenceInput): SafeReleaseJobReferenceResult;
 
   // -- ENV002 environment lifecycle ------------------------------------------
   claimEnvironmentCreate(input: EnvironmentCreateClaimInput): EnvironmentCreateClaimResult;
@@ -1853,6 +1966,8 @@ export class SqliteStore implements Store {
       if (path !== ":memory:") acquireSingleActiveLock(this.db, path);
       prepareCompatibleSchema(this.db);
       this.db.exec(SCHEMA_SQL);
+      // SPIKE_ONLY_NOT_PRODUCTION (#253): additive research binding table.
+      this.db.exec(SPIKE_ONLY_BINDING_SCHEMA_SQL);
     } catch (err) {
       // Fail closed without leaking the DB handle (D002 makes construction-time
       // schema/state reads part of startup; a leaked handle would also keep the
@@ -3320,6 +3435,225 @@ export class SqliteStore implements Store {
       }),
       certainty: asString(row, "certainty") as RuntimeReferenceCertainty,
     }));
+  }
+
+  // -- SPIKE_ONLY_NOT_PRODUCTION (#253 U03 research branch) -------------------
+  // F251-02 candidate primitives. Everything below runs inside ONE
+  // `immediate` (BEGIN IMMEDIATE) transaction: the Revision is re-read from
+  // the authoritative row (column + record_json cross-checked), idempotency
+  // is resolved through the persisted binding fingerprint recomputed from the
+  // actual spec bytes, and Job + binding + consumer reference commit together
+  // or not at all. No scheduler/provider effect happens inside the
+  // transaction. These methods never nest `addConsumerReference`'s own
+  // IMMEDIATE and never call `JobService.submit`'s replay shortcut.
+
+  /**
+   * Canonical fingerprint authority: recomputed from the exact persisted
+   * spec bytes so a stored binding can always be re-verified against what is
+   * actually on disk (store-side, not caller-side, trust anchor).
+   */
+  revisionJobBindingFingerprint(revisionId: string, specJson: string): string {
+    return sha256Hex(stableStringify({ revision_id: revisionId, spec: JSON.parse(specJson) }));
+  }
+
+  private spikeInsertJobRow(job: JobRecord): void {
+    this.run(
+      `INSERT INTO jobs (id, tenant, idempotency_key, state, attempt, lease_id, placement_id, cancel_requested, spec_json, result_json, created_at, updated_at, queued_at, started_at, finished_at, last_error, not_before) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      job.job_id,
+      job.spec.job.tenant,
+      job.spec.job.idempotency_key,
+      job.state,
+      job.attempt,
+      job.lease_id ?? null,
+      job.placement_id ?? null,
+      b(job.cancel_requested),
+      JSON.stringify(job.spec),
+      job.result == null ? null : JSON.stringify(job.result),
+      job.created_at,
+      job.updated_at,
+      job.queued_at ?? null,
+      job.started_at ?? null,
+      job.finished_at ?? null,
+      job.last_error ?? null,
+      job.not_before ?? null,
+    );
+  }
+
+  private spikeInsertBindingRow(row: JobRevisionBindingRecord): void {
+    this.run(
+      `INSERT INTO job_revision_bindings (tenant, job_id, revision_id, idempotency_key, fingerprint, created_at) VALUES (?,?,?,?,?,?)`,
+      row.tenant,
+      row.job_id,
+      row.revision_id,
+      row.idempotency_key,
+      row.fingerprint,
+      row.created_at,
+    );
+  }
+
+  private spikeInsertJobReferenceRow(
+    reference: RuntimeConsumerReference,
+    certainty: RuntimeReferenceCertainty,
+    createdAt: Timestamp,
+  ): void {
+    this.run(
+      `INSERT INTO runtime_consumer_references (tenant, revision_id, consumer_kind, consumer_id, certainty, created_at) VALUES (?,?,?,?,?,?)`,
+      reference.tenant,
+      reference.revision_id,
+      reference.consumer_kind,
+      reference.consumer_id,
+      certainty,
+      createdAt,
+    );
+  }
+
+  private spikeFindJobReferenceFact(tenant: string, revisionId: string, jobId: string): RuntimeReferenceFact | undefined {
+    return this.listConsumerReferences(tenant, revisionId).find(
+      (fact) => fact.reference.consumer_kind === "job" && fact.reference.consumer_id === jobId,
+    );
+  }
+
+  claimJobWithReference(input: ClaimJobWithReferenceInput): ClaimJobWithReferenceResult {
+    const reference = RuntimeConsumerReferenceSchema.parse(input.reference);
+    if (reference.consumer_kind !== "job" || reference.consumer_id !== input.job.job_id) {
+      throw new RuntimeRevisionStoreError("invalid", "job reference must bind the claimed job id");
+    }
+    const jobTenant = input.job.spec.job.tenant;
+    const jobKey = input.job.spec.job.idempotency_key;
+    if (reference.tenant !== jobTenant || reference.revision_id !== input.revisionId) {
+      throw new RuntimeRevisionStoreError("invalid", "reference tenant/revision must match the claimed job input");
+    }
+    return this.immediate(() => {
+      // 1. Authoritative Revision re-read inside the transaction (column AND
+      //    record_json must agree; READY/verified/tenant/identity all checked
+      //    before any Job/binding/reference mutation).
+      const row = this.get(
+        `SELECT tenant, state, repository, manifest_digest, platform, record_json FROM runtime_revisions WHERE revision_id = ?`,
+        input.revisionId,
+      );
+      if (!row) {
+        return { kind: "conflict", code: "revision_missing", message: `revision ${input.revisionId} does not exist` } as ClaimJobWithReferenceResult;
+      }
+      if (asString(row, "state") !== "READY") {
+        return { kind: "conflict", code: "revision_not_ready", message: "revision column state is not READY" } as ClaimJobWithReferenceResult;
+      }
+      const record = rowToRevision(row);
+      if (record.state !== "READY" || !isPublicationReady(record)) {
+        return { kind: "conflict", code: "revision_not_ready", message: "revision record_json is not a complete verified READY publication" } as ClaimJobWithReferenceResult;
+      }
+      if (record.tenant !== input.expected.tenant || asString(row, "tenant") !== input.expected.tenant) {
+        return { kind: "conflict", code: "revision_not_visible", message: "revision is not visible in the effective tenant" } as ClaimJobWithReferenceResult;
+      }
+      const colRepo = asString(row, "repository");
+      const colDigest = asString(row, "manifest_digest");
+      const colPlatform = asString(row, "platform");
+      if (
+        colRepo !== input.expected.repository ||
+        colDigest !== input.expected.manifestDigest ||
+        colPlatform !== input.expected.platform
+      ) {
+        return { kind: "conflict", code: "revision_identity_mismatch", message: "projected publication identity drifted from stored immutable columns" } as ClaimJobWithReferenceResult;
+      }
+      if (record.repository !== colRepo || record.manifest_digest !== colDigest || record.platform !== colPlatform) {
+        return { kind: "conflict", code: "record_column_drift", message: "revision record_json and immutable columns disagree" } as ClaimJobWithReferenceResult;
+      }
+
+      // 2. Idempotency resolution under the same write lock.
+      const existing = this.get(`SELECT * FROM jobs WHERE tenant = ? AND idempotency_key = ?`, jobTenant, jobKey);
+      if (existing) {
+        const existingId = asString(existing, "id");
+        const binding = this.get(
+          `SELECT * FROM job_revision_bindings WHERE tenant = ? AND job_id = ?`,
+          jobTenant,
+          existingId,
+        );
+        if (!binding) {
+          return { kind: "conflict", code: "unbound_existing", message: "existing job for this idempotency key has no successor binding; legacy history is never silently bound" } as ClaimJobWithReferenceResult;
+        }
+        if (asString(binding, "revision_id") !== input.revisionId) {
+          return { kind: "conflict", code: "revision_mismatch", message: "same idempotency key was bound to a different revision" } as ClaimJobWithReferenceResult;
+        }
+        const storedFingerprint = this.revisionJobBindingFingerprint(input.revisionId, asString(existing, "spec_json"));
+        if (asString(binding, "fingerprint") !== storedFingerprint) {
+          return { kind: "conflict", code: "binding_corrupt", message: "persisted binding fingerprint does not match the persisted job spec" } as ClaimJobWithReferenceResult;
+        }
+        if (storedFingerprint !== input.fingerprint) {
+          return { kind: "conflict", code: "fingerprint_mismatch", message: "same idempotency key with changed canonical accepted input" } as ClaimJobWithReferenceResult;
+        }
+        const fact = this.spikeFindJobReferenceFact(reference.tenant, input.revisionId, existingId);
+        if (!fact) {
+          return { kind: "conflict", code: "binding_corrupt", message: "bound job is missing its committed consumer reference" } as ClaimJobWithReferenceResult;
+        }
+        return { kind: "replay", job: rowToJob(existing), fact };
+      }
+
+      // 3. New intent: Job + binding + reference commit together. Any failure
+      //    (UNIQUE race, FK, injection) rolls the whole transaction back.
+      this.spikeInsertJobRow(input.job);
+      this.spikeInsertBindingRow({
+        tenant: jobTenant,
+        job_id: input.job.job_id,
+        revision_id: input.revisionId,
+        idempotency_key: jobKey,
+        fingerprint: input.fingerprint,
+        created_at: input.createdAt,
+      });
+      this.spikeInsertJobReferenceRow(reference, "retained", input.createdAt);
+      const fact = this.spikeFindJobReferenceFact(reference.tenant, input.revisionId, input.job.job_id);
+      if (!fact) {
+        throw new RuntimeRevisionStoreError("invalid", "committed reference was not observable inside the transaction");
+      }
+      return { kind: "created", job: input.job, fact };
+    });
+  }
+
+  safeReleaseJobReference(input: SafeReleaseJobReferenceInput): SafeReleaseJobReferenceResult {
+    return this.immediate(() => {
+      // Fenced read set: binding → revision → job → reference, all
+      // re-verified from authoritative rows inside the transaction. No
+      // release on guessed identity; idempotent repeat.
+      const binding = this.get(
+        `SELECT * FROM job_revision_bindings WHERE tenant = ? AND job_id = ?`,
+        input.tenant,
+        input.jobId,
+      );
+      if (!binding) {
+        return { kind: "blocked", code: "missing_binding", message: "no successor binding proves this job↔revision pair" } as SafeReleaseJobReferenceResult;
+      }
+      if (asString(binding, "revision_id") !== input.revisionId) {
+        return { kind: "blocked", code: "revision_mismatch", message: "named revision does not match the durable binding" } as SafeReleaseJobReferenceResult;
+      }
+      const revision = this.get(`SELECT tenant FROM runtime_revisions WHERE revision_id = ?`, input.revisionId);
+      if (!revision || asString(revision, "tenant") !== input.tenant) {
+        return { kind: "blocked", code: "revision_missing", message: "bound revision is missing or not visible in this tenant" } as SafeReleaseJobReferenceResult;
+      }
+      const jobRow = this.get(`SELECT * FROM jobs WHERE id = ?`, input.jobId);
+      if (!jobRow || asString(jobRow, "tenant") !== input.tenant) {
+        return { kind: "blocked", code: "job_missing", message: "bound job is missing or not visible in this tenant" } as SafeReleaseJobReferenceResult;
+      }
+      const job = rowToJob(jobRow);
+      if (!isTerminalJobState(job.state)) {
+        return { kind: "blocked", code: "job_not_terminal", message: `job is ${job.state}; active work never releases its reference` } as SafeReleaseJobReferenceResult;
+      }
+      if (job.lease_id != null) {
+        return { kind: "blocked", code: "lease_bound", message: "job still names a lease; worker may still need the runtime" } as SafeReleaseJobReferenceResult;
+      }
+      const fact = this.spikeFindJobReferenceFact(input.tenant, input.revisionId, input.jobId);
+      if (!fact) return { kind: "already_absent" } as SafeReleaseJobReferenceResult;
+      if (fact.certainty === "uncertain") {
+        return { kind: "blocked", code: "uncertain", message: "reference certainty is uncertain; reconciliation is required before release" } as SafeReleaseJobReferenceResult;
+      }
+      if (input.retentionProof !== "artifacts_and_diagnostics_released") {
+        return { kind: "blocked", code: "retention_unproven", message: "artifact/diagnostic retention completion is unproven; staying retained" } as SafeReleaseJobReferenceResult;
+      }
+      this.run(
+        `DELETE FROM runtime_consumer_references WHERE tenant = ? AND revision_id = ? AND consumer_kind = 'job' AND consumer_id = ?`,
+        input.tenant,
+        input.revisionId,
+        input.jobId,
+      );
+      return { kind: "released" } as SafeReleaseJobReferenceResult;
+    });
   }
 
   // -- ENV002 environment lifecycle -------------------------------------------
