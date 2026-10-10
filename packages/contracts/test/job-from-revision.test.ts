@@ -1,0 +1,402 @@
+/**
+ * C01 (#262) — Typed successor Job-from-Revision contract tests (tests-first).
+ *
+ * The successor request enumerates ONLY the frozen JobSpec building blocks
+ * (revision_id, idempotency_key, compute, execution, optional network/storage)
+ * and strictly rejects tenant/runtime/image/digest/repository/publication/
+ * role/isAdmin and any unknown top-level key (L2 §8 A02, §9 F255-02).
+ * Effective tenant, published Revision authority and OCI runtime derivation
+ * belong to the CP runtime and are NOT representable here.
+ *
+ * These tests exercise pure schemas/predicates only; they do not prove HTTP,
+ * signing/nonce transport, CP wiring, Store transactions, reference release,
+ * a scheduler or real Revision/tenant authority (still Controller/CP-owned;
+ * ST-SEC01 and CJ02 remain NOT_RUN).
+ */
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { ComputeRequirementSchema } from "../src/compute.ts";
+import { StorageRefsSchema } from "../src/io.ts";
+import { NetworkSpecSchema } from "../src/network.ts";
+import {
+  JOB_FROM_REVISION_CONTRACT_VERSION,
+  AcceptedJobIntentSchema,
+  JobFromRevisionFailureSchema,
+  JobFromRevisionRequestSchema,
+  JobFromRevisionResultSchema,
+  acceptedJobIntentFingerprint,
+  canonicalJobFromRevisionIntent,
+  jobFromRevisionAcceptedResult,
+  jobFromRevisionIntentFingerprint,
+  parseJobFromRevisionRequest,
+  resolveJobFromRevisionIdempotency,
+} from "../src/job-from-revision.ts";
+import { ExecutionSpecSchema } from "../src/job.ts";
+
+// ---------------------------------------------------------------------------
+// Fixtures
+// ---------------------------------------------------------------------------
+
+function baseRequest(): Record<string, unknown> {
+  return {
+    api_version: JOB_FROM_REVISION_CONTRACT_VERSION,
+    revision_id: "revision-0001",
+    idempotency_key: "job-key-0001",
+    compute: { cpu: 2, memory_gib: 4, max_seconds: 600 },
+    execution: { command: ["echo", "hi"], timeout_seconds: 300 },
+  };
+}
+
+function parsedRequest(overrides: Record<string, unknown> = {}) {
+  return JobFromRevisionRequestSchema.parse({ ...baseRequest(), ...overrides });
+}
+
+function fingerprintOf(raw: Record<string, unknown>): string {
+  return jobFromRevisionIntentFingerprint(JobFromRevisionRequestSchema.parse(raw));
+}
+
+/**
+ * Git blob sha1 of a worktree source file with CRLF normalized back to LF —
+ * exactly the bytes git's clean filter commits on this autocrlf checkout.
+ * A change to any frozen source byte therefore fails these tripwires.
+ */
+function gitBlobSha(fileName: string): string {
+  const bytes = readFileSync(fileURLToPath(new URL(`../src/${fileName}`, import.meta.url)));
+  const normalized = Buffer.from(bytes.toString("utf8").replace(/\r\n/g, "\n"), "utf8");
+  const hash = createHash("sha1");
+  hash.update(Buffer.concat([Buffer.from(`blob ${normalized.length}\0`, "utf8"), normalized]));
+  return hash.digest("hex");
+}
+
+// Initial version base 057aaf162389152f91f13e1a49175a979bce9025 frozen blobs.
+const FROZEN_APPLICATION_API_BLOB = "4f3cdd39322245a659ff95179c6ea07888501884";
+const FROZEN_JOB_BLOB = "dda3a087e70ecf4fdb8e42e0f382031c77150685";
+
+// ---------------------------------------------------------------------------
+// Positive parse + default fill from the frozen building-block schemas
+// ---------------------------------------------------------------------------
+
+describe("JobFromRevisionRequestSchema positive parse", () => {
+  it("parses revision_id + idempotency_key + compute + execution and fills network/storage defaults", () => {
+    const request = parsedRequest();
+
+    expect(request.revision_id).toBe("revision-0001");
+    expect(request.idempotency_key).toBe("job-key-0001");
+    // Defaults must come from the frozen building-block schemas themselves.
+    expect(request.compute).toEqual(ComputeRequirementSchema.parse({ cpu: 2, memory_gib: 4, max_seconds: 600 }));
+    expect(request.execution).toEqual(ExecutionSpecSchema.parse({ command: ["echo", "hi"], timeout_seconds: 300 }));
+    expect(request.network).toEqual(NetworkSpecSchema.parse({}));
+    expect(request.storage).toEqual(StorageRefsSchema.parse({}));
+  });
+
+  it("exposes exactly the allowed top-level keys — no tenant/runtime/principal surface", () => {
+    const request = parsedRequest();
+    expect(Object.keys(request).sort()).toEqual([
+      "api_version",
+      "compute",
+      "execution",
+      "idempotency_key",
+      "network",
+      "revision_id",
+      "storage",
+    ]);
+  });
+
+  it("parses optional network and storage through the frozen schemas", () => {
+    const request = parsedRequest({
+      network: { egress_class: "allowlist", allowlist: ["example.com"], max_mbps: 100 },
+      storage: { source_ref: "oss://bucket/key", cache_ref: "mem://cache-1" },
+    });
+    expect(request.network).toEqual(
+      NetworkSpecSchema.parse({ egress_class: "allowlist", allowlist: ["example.com"], max_mbps: 100 }),
+    );
+    expect(request.storage).toEqual(StorageRefsSchema.parse({ source_ref: "oss://bucket/key", cache_ref: "mem://cache-1" }));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Strict top-level rejection (L2 §8 A02 / §9 F255-02)
+// ---------------------------------------------------------------------------
+
+describe("JobFromRevisionRequestSchema strict top-level rejection", () => {
+  const FORBIDDEN: Record<string, unknown>[] = [
+    { tenant: "other-tenant" },
+    { runtime: { repository: "registry/repo", digest: "sha256:abc" } },
+    { image: "registry/repo:v1" },
+    { digest: "sha256:" + "a".repeat(64) },
+    { repository: "registry/repo" },
+    { publication: "published" },
+    { role: "admin" },
+    { isAdmin: true },
+    { subject: { kind: "user", subject_id: "u1" } },
+    { unknown_key: 1 },
+  ];
+
+  for (const extra of FORBIDDEN) {
+    const key = Object.keys(extra)[0] as string;
+    it(`rejects caller-asserted top-level "${key}"`, () => {
+      const result = JobFromRevisionRequestSchema.safeParse({ ...baseRequest(), ...extra });
+      expect(result.success).toBe(false);
+    });
+  }
+
+  it("rejects a wrong api_version literal", () => {
+    const result = JobFromRevisionRequestSchema.safeParse({
+      ...baseRequest(),
+      api_version: "0.4.0-api001-r1",
+    });
+    expect(result.success).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Canonical accepted-intent projection + duplicate-request equality
+// ---------------------------------------------------------------------------
+
+describe("canonical accepted-intent projection", () => {
+  it("produces equal canonical intents and fingerprints for duplicate requests", () => {
+    const first = canonicalJobFromRevisionIntent(parsedRequest());
+    const second = canonicalJobFromRevisionIntent(parsedRequest());
+    expect(second).toEqual(first);
+    expect(acceptedJobIntentFingerprint(second)).toBe(acceptedJobIntentFingerprint(first));
+    expect(fingerprintOf(baseRequest())).toBe(fingerprintOf(baseRequest()));
+  });
+
+  it("projects exactly revision_id + the four frozen workload blocks — no key/version identity leakage", () => {
+    const intent = canonicalJobFromRevisionIntent(parsedRequest());
+    expect(Object.keys(intent).sort()).toEqual(["compute", "execution", "network", "revision_id", "storage"]);
+    expect(AcceptedJobIntentSchema.parse(intent)).toEqual(intent);
+  });
+
+  it("treats semantically equivalent defaults as the same fingerprint (omitted vs {} vs explicit defaults)", () => {
+    const omitted = fingerprintOf(baseRequest());
+    const emptyBlocks = fingerprintOf({
+      ...baseRequest(),
+      network: {},
+      storage: {},
+    });
+    const explicitDefaults = fingerprintOf({
+      ...baseRequest(),
+      compute: {
+        cpu: 2,
+        memory_gib: 4,
+        disk_gib: 5,
+        scratch_gib: 0,
+        gpu: 0,
+        arch: "x86_64",
+        interruptible: true,
+        isolation: "vm_or_trusted_pool",
+        regions: [],
+        provider: "",
+        capabilities: [],
+        billing: ["spot", "on_demand"],
+        max_seconds: 600,
+      },
+      execution: { command: ["echo", "hi"], timeout_seconds: 300, side_effects: "none", env: {} },
+    });
+    expect(emptyBlocks).toBe(omitted);
+    expect(explicitDefaults).toBe(omitted);
+  });
+
+  it("treats nullish optional fields as absent for replay (workdir/env-order insensitivity)", () => {
+    const withoutWorkdir = fingerprintOf(baseRequest());
+    const withNullWorkdir = fingerprintOf({
+      ...baseRequest(),
+      execution: { command: ["echo", "hi"], timeout_seconds: 300, workdir: null },
+    });
+    const reorderedEnv = fingerprintOf({
+      ...baseRequest(),
+      execution: { command: ["echo", "hi"], timeout_seconds: 300, env: { B: "2", A: "1" } },
+    });
+    const otherOrder = fingerprintOf({
+      ...baseRequest(),
+      execution: { env: { A: "1", B: "2" }, command: ["echo", "hi"], timeout_seconds: 300 },
+    });
+    expect(withNullWorkdir).toBe(withoutWorkdir);
+    expect(reorderedEnv).toBe(otherOrder);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fingerprint mismatch ⇒ typed conflict (no collapse of distinct semantics)
+// ---------------------------------------------------------------------------
+
+describe("fingerprint mismatch ⇒ typed conflict", () => {
+  const existing = () => {
+    const request = parsedRequest();
+    return { idempotency_key: request.idempotency_key, fingerprint: jobFromRevisionIntentFingerprint(request) };
+  };
+
+  const MUTATIONS: Record<string, Record<string, unknown>> = {
+    "changed command": {
+      execution: { command: ["echo", "bye"], timeout_seconds: 300 },
+    },
+    "reordered command argv": {
+      execution: { command: ["hi", "echo"], timeout_seconds: 300 },
+    },
+    "changed env": {
+      execution: { command: ["echo", "hi"], timeout_seconds: 300, env: { FOO: "bar" } },
+    },
+    "changed side_effects": {
+      execution: { command: ["echo", "hi"], timeout_seconds: 300, side_effects: "external" },
+    },
+    "changed timeout": {
+      execution: { command: ["echo", "hi"], timeout_seconds: 301 },
+    },
+    "changed compute": {
+      compute: { cpu: 4, memory_gib: 4, max_seconds: 600 },
+    },
+    "changed network": {
+      network: { egress_class: "internet" },
+    },
+    "changed storage": {
+      storage: { source_ref: "oss://bucket/other" },
+    },
+    "changed revision_id": {
+      revision_id: "revision-0002",
+    },
+  };
+
+  for (const [name, patch] of Object.entries(MUTATIONS)) {
+    it(`same idempotency key + ${name} yields a typed conflict, not a replay`, () => {
+      const verdict = resolveJobFromRevisionIdempotency(existing(), parsedRequest(patch));
+      expect(verdict.kind).toBe("conflict");
+      if (verdict.kind !== "conflict") return;
+      expect(verdict.failure.code).toBe("fingerprint_conflict");
+      expect(verdict.existing_fingerprint).not.toBe(verdict.request_fingerprint);
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Accept / replay / conflict helpers
+// ---------------------------------------------------------------------------
+
+describe("resolveJobFromRevisionIdempotency", () => {
+  it("admits a new request when no prior binding exists", () => {
+    expect(resolveJobFromRevisionIdempotency(undefined, parsedRequest())).toEqual({ kind: "admit_new" });
+  });
+
+  it("replays the exact same canonical intent under the same key", () => {
+    const request = parsedRequest();
+    const prior = { idempotency_key: request.idempotency_key, fingerprint: jobFromRevisionIntentFingerprint(request) };
+    const replay = resolveJobFromRevisionIdempotency(prior, parsedRequest());
+    expect(replay.kind).toBe("replay_existing");
+    if (replay.kind !== "replay_existing") return;
+    expect(replay.fingerprint).toBe(prior.fingerprint);
+  });
+
+  it("fails closed with a conflict when the stored key does not match the request key", () => {
+    const request = parsedRequest();
+    const prior = { idempotency_key: "different-key", fingerprint: jobFromRevisionIntentFingerprint(request) };
+    expect(resolveJobFromRevisionIdempotency(prior, request).kind).toBe("conflict");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Typed denial for invalid / missing / extra-privilege fields
+// ---------------------------------------------------------------------------
+
+describe("parseJobFromRevisionRequest typed denial", () => {
+  const DENIALS: Record<string, unknown>[] = [
+    { ...baseRequest(), revision_id: undefined },
+    { ...baseRequest(), idempotency_key: "" },
+    { ...baseRequest(), compute: undefined },
+    { ...baseRequest(), execution: undefined },
+    { ...baseRequest(), compute: { cpu: 0, memory_gib: 4, max_seconds: 600 } },
+    { ...baseRequest(), execution: { command: [], timeout_seconds: 300 } },
+    { ...baseRequest(), execution: { command: ["echo"], timeout_seconds: 0 } },
+    { ...baseRequest(), storage: { source_ref: "https://evil.example/file" } },
+    { ...baseRequest(), tenant: "smuggled-tenant" },
+    { ...baseRequest(), isAdmin: true },
+    { api_version: JOB_FROM_REVISION_CONTRACT_VERSION },
+  ];
+
+  for (const input of DENIALS) {
+    const summary = JSON.stringify(input).slice(0, 60);
+    it(`denies ${summary}`, () => {
+      const result = parseJobFromRevisionRequest(input);
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.failure.code).toBe("invalid_request");
+      // The denial itself is a well-typed, bounded contract object.
+      expect(() => JobFromRevisionFailureSchema.parse(result.failure)).not.toThrow();
+      expect(result.failure.message.length).toBeLessThanOrEqual(300);
+    });
+  }
+
+  it("accepts a valid request and returns the fully parsed request", () => {
+    const result = parseJobFromRevisionRequest(baseRequest());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.request).toEqual(parsedRequest());
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Versioned result + accepted-result helper
+// ---------------------------------------------------------------------------
+
+describe("JobFromRevisionResultSchema", () => {
+  it("parses a CP accepted result with the persisted Job identity", () => {
+    const request = parsedRequest();
+    const result = jobFromRevisionAcceptedResult(request, {
+      job_id: "job-0001",
+      created: true,
+      accepted_at: "2026-10-10T00:00:00.000Z",
+    });
+    expect(JobFromRevisionResultSchema.parse(result)).toEqual(result);
+    expect(result.api_version).toBe(JOB_FROM_REVISION_CONTRACT_VERSION);
+    // The reported fingerprint is the canonical request intent — CP cannot
+    // claim a different workload than the request carried.
+    expect(result.fingerprint).toBe(jobFromRevisionIntentFingerprint(request));
+    expect(result.revision_id).toBe("revision-0001");
+  });
+
+  it("parses a created:false replay result", () => {
+    const request = parsedRequest();
+    const result = jobFromRevisionAcceptedResult(request, {
+      job_id: "job-0001",
+      created: false,
+      accepted_at: "2026-10-10T00:00:00.000Z",
+    });
+    expect(result.created).toBe(false);
+    expect(JobFromRevisionResultSchema.safeParse(result).success).toBe(true);
+  });
+
+  it("rejects malformed fingerprints and empty job ids", () => {
+    const base = {
+      api_version: JOB_FROM_REVISION_CONTRACT_VERSION,
+      revision_id: "revision-0001",
+      idempotency_key: "job-key-0001",
+      job_id: "job-0001",
+      fingerprint: "not-a-fingerprint",
+      created: true,
+      accepted_at: "2026-10-10T00:00:00.000Z",
+    };
+    expect(JobFromRevisionResultSchema.safeParse(base).success).toBe(false);
+    expect(
+      JobFromRevisionResultSchema.safeParse({
+        ...base,
+        fingerprint: "a".repeat(64),
+        job_id: "",
+      }).success,
+    ).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Frozen S0 byte-freeze tripwires (API001 + JobSpec module)
+// ---------------------------------------------------------------------------
+
+describe("frozen S0 byte identity", () => {
+  it("packages/contracts/src/application-api.ts bytes are exactly the frozen S0 blob", () => {
+    expect(gitBlobSha("application-api.ts")).toBe(FROZEN_APPLICATION_API_BLOB);
+  });
+
+  it("packages/contracts/src/job.ts bytes are exactly the frozen JobSpec blob", () => {
+    expect(gitBlobSha("job.ts")).toBe(FROZEN_JOB_BLOB);
+  });
+});

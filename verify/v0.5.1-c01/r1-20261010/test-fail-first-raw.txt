@@ -1,0 +1,40 @@
+
+> @ecf/contracts@0.1.0 test C:\xDev\kAiCreator\runx\runx-i262-c01\packages\contracts
+> vitest run --project @ecf/contracts
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i262-c01/packages/contracts[39m
+
+ [31m❯[39m [30m[46m @ecf/contracts [49m[39m test/job-from-revision.test.ts [2m([22m[2m0 test[22m[2m)[22m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/application-api-review-repair.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 30[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/environment.test.ts [2m([22m[2m47 tests[22m[2m)[22m[32m 59[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/checkpoint.test.ts [2m([22m[2m47 tests[22m[2m)[22m[32m 68[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/application-api.test.ts [2m([22m[2m31 tests[22m[2m)[22m[32m 61[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/resource-reuse.test.ts [2m([22m[2m17 tests[22m[2m)[22m[32m 28[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/contracts.test.ts [2m([22m[2m23 tests[22m[2m)[22m[32m 25[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/runtime-revision.test.ts [2m([22m[2m56 tests[22m[2m)[22m[32m 30[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/application-api-context-upload.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 213[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Suites 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/contracts [49m[39m test/job-from-revision.test.ts[2m [ test/job-from-revision.test.ts ][22m
+[31m[1mError[22m: Cannot find module '../src/job-from-revision.ts' imported from C:/xDev/kAiCreator/runx/runx-i262-c01/packages/contracts/test/job-from-revision.test.ts[39m
+[36m [2m❯[22m test/job-from-revision.test.ts:[2m23:1[22m[39m
+    [90m 21|[39m import { StorageRefsSchema } from "../src/io.ts";
+    [90m 22|[39m import { NetworkSpecSchema } from "../src/network.ts";
+    [90m 23|[39m import {
+    [90m   |[39m [31m^[39m
+    [90m 24|[39m   JOB_FROM_REVISION_CONTRACT_VERSION,
+    [90m 25|[39m   AcceptedJobIntentSchema,
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m8 passed[39m[22m[90m (9)[39m
+[2m      Tests [22m [1m[32m240 passed[39m[22m[90m (240)[39m
+[2m   Start at [22m 19:26:12
+[2m   Duration [22m 741ms[2m (import 56%, transform 29%, tests 14%, worker 1%)[22m
+
+C:\xDev\kAiCreator\runx\runx-i262-c01\packages\contracts:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @ecf/contracts@0.1.0 test: `vitest run --project @ecf/contracts`
+Exit status 1
