@@ -1,0 +1,11 @@
+== environment ==
+v24.21.0
+10.15.1
+vitest/5.0.1 win32-x64 node-v24.21.0
+MINGW64_NT-10.0-26300 Nilar 3.6.10-710e5275.x86_64 2026-07-28 09:32 UTC x86_64 Msys
+== git ==
+d0e4dc6aa364b75a2ca9c87c5ec1b204a07fe2d6
+34361a9d45540412fbd4e57a5b04baa01ea3acd3
+base: d0e4dc6aa364b75a2ca9c87c5ec1b204a07fe2d6
+== S0 preservation (empty diff below = frozen intact) ==
+(end)

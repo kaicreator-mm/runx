@@ -1,0 +1,25 @@
+== command: pnpm exec vitest run --project @ecf/admin packages/admin/test/application-api.test.ts (real legacy admin suite, no fixture interference) ==
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i252-spike/packages/admin[39m
+
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/application-api.test.ts [2m([22m[2m18 tests[22m[2m)[22m[33m 465[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m18 passed[39m[22m[90m (18)[39m
+[2m   Start at [22m 14:39:07
+[2m   Duration [22m 1.92s[2m (import 47%, transform 27%, tests 26%)[22m
+
+== exit: 0 ==
+== command: pnpm exec vitest run --root packages/control-plane test/application-gateway.test.ts test/application-gateway-subject-binding.test.ts ==
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i252-spike/packages/control-plane[39m
+
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/application-gateway-subject-binding.test.ts [2m([22m[2m16 tests[22m[2m)[22m[32m 47[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/application-gateway.test.ts [2m([22m[2m33 tests[22m[2m)[22m[32m 201[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m2 passed[39m[22m[90m (2)[39m
+[2m      Tests [22m [1m[32m49 passed[39m[22m[90m (49)[39m
+[2m   Start at [22m 14:39:09
+[2m   Duration [22m 1.26s[2m (import 53%, transform 35%, tests 12%)[22m
+
+== exit: 0 ==

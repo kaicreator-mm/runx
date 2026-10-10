@@ -1,0 +1,12 @@
+== command: pnpm exec vitest run --config verify/v0.5.1-u02/vitest.config.ts (cwd=repo root) ==
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i252-spike/verify/v0.5.1-u02[39m
+
+ [32m✓[39m u02-signed-job-admission.e2e.test.ts [2m([22m[2m28 tests[22m[2m)[22m[33m 457[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m28 passed[39m[22m[90m (28)[39m
+[2m   Start at [22m 14:38:47
+[2m   Duration [22m 1.86s[2m (import 47%, transform 27%, tests 26%)[22m
+
+== exit code: 0 ==

@@ -1,0 +1,5 @@
+== command: pnpm exec tsc -p verify/v0.5.1-u02/tsconfig.json --noEmit ==
+== exit: 0 ==
+== frozen S0 file: git blob at base d0e4dc6 ==
+100644 blob 4f3cdd39322245a659ff95179c6ea07888501884	packages/contracts/src/application-api.ts
+(empty status above = production tree untouched in worktree)

@@ -1,0 +1,10 @@
+{
+  "name": "research-u02-signed-job-admission",
+  "private": true,
+  "type": "module",
+  "description": "#252 H-U02 research-only E2 fixture — standalone deps pinned to the workspace versions; never part of the pnpm workspace.",
+  "dependencies": {
+    "fastify": "^5.12.5",
+    "zod": "^4.6.5"
+  }
+}
