@@ -78,6 +78,7 @@ const STATUS_TEXT: Record<string, string> = {
   not_visible: "修订不存在或不可见",
   conflict: "幂等键对应的负载内容冲突",
   unavailable: "服务暂不可用，结果未知；可以使用相同幂等键重试",
+  not_ready: "该修订尚未达到经权威验证的 READY 发布状态，禁止提交",
 };
 
 export function renderWorkloadCreate(input: {
@@ -148,22 +149,44 @@ export function renderWorkloadCreate(input: {
   </section>`;
 }
 
-/** Re-read the authoritative CP record on every GET and POST. */
+export type RevisionTruth =
+  | { kind: "ready"; revision: RuntimeRevisionRecord }
+  | { kind: "not_ready" | "not_visible" | "unavailable" };
+
+/** Distinguish inaccessible, pending and CP-unavailable without leaking owner identity. */
+export async function readWorkloadRevisionTruth(
+  api: UiApiCall,
+  revisionId: string,
+  tenant: string,
+): Promise<RevisionTruth> {
+  if (revisionId.length === 0 || revisionId.length > 256 || !/^[a-zA-Z0-9._:-]+$/.test(revisionId)) {
+    return { kind: "not_visible" };
+  }
+  let res: UiApiResponse;
+  try {
+    res = await api("GET", `/api/v1/runtime-revisions/${encodeURIComponent(revisionId)}`);
+  } catch {
+    return { kind: "unavailable" };
+  }
+  if (res.status === 404 || res.status === 403 || res.status === 401) return { kind: "not_visible" };
+  if (res.status !== 200) return { kind: "unavailable" };
+  const raw = record(res.body) && record(res.body["runtime_revision"])
+    ? res.body["runtime_revision"] : null;
+  if (!raw || raw["tenant"] !== tenant || raw["revision_id"] !== revisionId) {
+    return { kind: "not_visible" };
+  }
+  const ready = verifiedReadyRevision(res.body, tenant);
+  return ready == null ? { kind: "not_ready" } : { kind: "ready", revision: ready };
+}
+
+/** Read-only compatibility helper for callers interested only in READY. */
 export async function readVerifiedWorkloadRevision(
   api: UiApiCall,
   revisionId: string,
   tenant: string,
 ): Promise<RuntimeRevisionRecord | null> {
-  if (revisionId.length === 0 || revisionId.length > 256 || !/^[a-zA-Z0-9._:-]+$/.test(revisionId)) return null;
-  let res: UiApiResponse;
-  try {
-    res = await api("GET", `/api/v1/runtime-revisions/${encodeURIComponent(revisionId)}`);
-  } catch {
-    return null;
-  }
-  if (res.status !== 200) return null;
-  const ready = verifiedReadyRevision(res.body, tenant);
-  return ready?.revision_id === revisionId ? ready : null;
+  const result = await readWorkloadRevisionTruth(api, revisionId, tenant);
+  return result.kind === "ready" ? result.revision : null;
 }
 
 const INPUT_KEYS = new Set(["_csrf", "revision_id", "idempotency_key", "cpu", "memory_gib", "max_seconds", "timeout_seconds", "argv"]);
@@ -227,9 +250,12 @@ export function workloadCreateUiModule(): UiModule {
         const id = string(q["revision_id"]);
         const key = string(q["idempotency_key"]);
         const form = defaultForm(id, key.length > 0 ? key : undefined);
-        const rev = await readVerifiedWorkloadRevision(api(auth, req), id, auth.user.tenant);
+        const truth = id ? await readWorkloadRevisionTruth(api(auth, req), id, auth.user.tenant)
+          : { kind: "not_visible" as const };
+        const rev = truth.kind === "ready" ? truth.revision : null;
+        const errorCode = id && truth.kind !== "ready" ? truth.kind : undefined;
         return reply.type("text/html").send(page(auth, "创建负载", "jobs",
-          renderWorkloadCreate({ role: auth.user.role, csrfFieldHtml: csrfField(auth), revision: rev, form })));
+          renderWorkloadCreate({ role: auth.user.role, csrfFieldHtml: csrfField(auth), revision: rev, form, errorCode })));
       });
       app.post(WORKLOAD_CREATE_PATH, async (req, reply) => {
         const auth = requireRole("operator")(req, reply);
@@ -238,11 +264,13 @@ export function workloadCreateUiModule(): UiModule {
         const { form } = parsed;
         const call = api(auth, req);
         // A stale browser form is never sufficient: recheck READY + owner.
-        const rev = await readVerifiedWorkloadRevision(call, form.revisionId, auth.user.tenant);
+        const truth = await readWorkloadRevisionTruth(call, form.revisionId, auth.user.tenant);
+        const rev = truth.kind === "ready" ? truth.revision : null;
         let errorCode: string | undefined;
         let accepted: { jobId: string; created: boolean; idempotencyKey: string } | undefined;
-        if (!parsed.ok) errorCode = parsed.errorCode;
-        else if (!rev) errorCode = "not_visible";
+        if (req.url.includes("?")) errorCode = "forbidden";
+        else if (!parsed.ok) errorCode = parsed.errorCode;
+        else if (!rev) errorCode = truth.kind;
         else {
           try {
             const response = await call("POST", ADMIN_JFR_PATH, parsed.request);
@@ -271,7 +299,8 @@ export function workloadCreateUiModule(): UiModule {
           form, errorCode, accepted,
         });
         return reply.status(accepted ? 202 : errorCode === "invalid_request" ? 400 :
-          errorCode === "not_visible" ? 404 : errorCode === "forbidden" ? 403 : 503)
+          errorCode === "not_visible" ? 404 : errorCode === "forbidden" ? 403 :
+          errorCode === "unauthenticated" ? 401 : errorCode === "not_ready" || errorCode === "conflict" ? 409 : 503)
           .type("text/html").send(page(auth, "创建负载", "jobs", html));
       });
     },
