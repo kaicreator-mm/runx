@@ -1,0 +1,19 @@
+$ pnpm --filter @ecf/node-agent test
+
+> @ecf/node-agent@0.1.0 test C:\Dev\xCode\runx\.claude\worktrees\jovial-mahavira-696b3f\packages\node-agent
+> vitest run --project @ecf/node-agent
+
+
+ RUN  v5.0.1 C:/Dev/xCode/runx/.claude/worktrees/jovial-mahavira-696b3f/packages/node-agent
+
+
+ Test Files  15 passed | 1 skipped (16)
+      Tests  178 passed | 16 skipped (194)
+   Start at  14:25:53
+   Duration  3.73s (import 39%, transform 37%, tests 23%, worker 1%)
+
+  Transform  |@ecf/node-agent| transforming modules took 8.18s · 37% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+exit: 0

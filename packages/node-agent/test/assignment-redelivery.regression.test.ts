@@ -74,12 +74,24 @@ async function settle(): Promise<void> {
   }
 }
 
+/**
+ * Hang guard only. The drain after Preparing does real filesystem I/O (scratch
+ * mkdir, artifact readdir, scratch rm) that fake timers cannot control, so the
+ * former 1000-macrotask budget measured host I/O latency, not product behavior
+ * (idle runs used ~130–370 turns; under parallel `pnpm test` load all 1000 ran
+ * out in ~180 ms). The bound is monotonic real time (`performance` is not
+ * faked) and stays below the 30 s testTimeout so a real hang still reports
+ * this message; passing runs exit as soon as `cond()` holds.
+ */
+const DRIVE_DEADLINE_MS = 10_000;
+
 async function driveUntil(cond: () => boolean, what: string): Promise<void> {
-  for (let i = 0; i < 1000 && !cond(); i++) {
+  const deadline = performance.now() + DRIVE_DEADLINE_MS;
+  while (!cond() && performance.now() < deadline) {
     await new Promise<void>((resolve) => setImmediate(resolve));
     await vi.advanceTimersByTimeAsync(0);
   }
-  if (!cond()) throw new Error(`condition not reached within macrotask budget: ${what}`);
+  if (!cond()) throw new Error(`condition not reached within ${DRIVE_DEADLINE_MS} ms: ${what}`);
 }
 
 interface RedeliveryObservation {

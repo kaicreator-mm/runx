@@ -1,0 +1,6 @@
+a525b0e0387f2fdc989c92b384be72b7178d52da0d961dbee15053785d438447  verify/v0.4-chore-node-agent-flake/run-20261003-01/01-install.txt
+b5a28f1da396361210c9303ac50b1431d2b197cf6cbcf6d2bb9ccb40516446dd  verify/v0.4-chore-node-agent-flake/run-20261003-01/02-typecheck.txt
+eb79098208b2967a15f5d8b4d4b1d8c8ca0d444710ab720053b12c4977622fb0  verify/v0.4-chore-node-agent-flake/run-20261003-01/03-node-agent-test.txt
+45a926287c83709382857c44ac80e35eb8523f1ab9e4a46872995bc547f0e202  verify/v0.4-chore-node-agent-flake/run-20261003-01/04-pnpm-test.txt
+5fbd109fc19cb4a0cddca9b5b9f734d28242eb06f405b74ebd157c751ae0ec95  verify/v0.4-chore-node-agent-flake/run-20261003-01/05-stress-parallel-load.txt
+f68e20f1513b40298e16395136ef52b5e615d6922dc85b56cbb293f152ba0a4a  verify/v0.4-chore-node-agent-flake/run-20261003-01/host.txt
