@@ -1,0 +1,5 @@
+2cbd9dcc1f7e21c737f91f231cc8ed12de5f85dbea3874e1a88638d38b276138 *EVIDENCE.md
+c071ab90df86ff0f2afcbec769141b054fe00abfa1590854f51465e4230fcd46 *RUN-LOG.md
+6a9f37095b66e4bda84ea1450c94c2502f481e1839201e133f3d118da206e8e1 *raw/fail-first-red.out.txt
+7e1fd8bc52a6b4a9aae901002df1baf7f8167734c6e37dfff8b9f0befa3671dc *raw/test-green.out.txt
+d6cee968a9b139a36290702a5fc70fff6981ba0d26fede3fb0e2498eacd755e8 *raw/typecheck.out.txt

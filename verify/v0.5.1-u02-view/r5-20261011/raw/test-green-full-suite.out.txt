@@ -1,0 +1,27 @@
+# GREEN run — full @ecf/admin suite (after F296-P2-2 implementation)
+# source HEAD at run time: c3fa9a2ed10adf6a32abb17ed681493b1e4fa468 (fix not yet committed)
+# command: pnpm vitest run --project @ecf/admin  (worktree root)
+# expect: 234 passed / 4 skipped (238; r4 baseline was 221+4, +13 new F296-P2-2 tests), EXIT=0
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i265-r4[39m
+
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/console-observations.test.ts [2m([22m[2m108 tests[22m[2m)[22m[32m 27[2mms[22m[39m
+ [2m[90m↓[39m[22m [30m[45m @ecf/admin [49m[39m test/ui-browser-execution.test.ts [2m([22m[2m2 tests[22m[2m | [22m[33m2 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[45m @ecf/admin [49m[39m test/ui-browser-p1p2.test.ts [2m([22m[2m2 tests[22m[2m | [22m[33m2 skipped[39m[2m)[22m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/application-api-subject-binding.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 155[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/application-api-context-upload.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 552[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/application-api.test.ts [2m([22m[2m18 tests[22m[2m)[22m[33m 609[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/ui-execution.test.ts [2m([22m[2m19 tests[22m[2m)[22m[33m 951[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/ui-environments.test.ts [2m([22m[2m29 tests[22m[2m)[22m[33m 1002[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/admin.test.ts [2m([22m[2m40 tests[22m[2m)[22m[33m 5389[2mms[22m[39m
+   [32m✓[39m admin dev runtime (injected via `ecf admin --dev`) [2m(11)[22m
+     [33m[2m✓[22m[39m audit page records state-changing actions and is admin-only[33m 311[2mms[22m[39m
+   [32m✓[39m onboarding checklist [2m(2)[22m
+     [33m[2m✓[22m[39m ticks Completed-job + running-local-node rows (3/5) and hides the card once all five are done[33m 307[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m7 passed[39m[22m[2m | [22m[33m2 skipped[39m[90m (9)[39m
+[2m      Tests [22m [1m[32m234 passed[39m[22m[2m | [22m[33m4 skipped[39m[90m (238)[39m
+[2m   Start at [22m 14:17:22
+[2m   Duration [22m 6.62s[2m (tests 48%, import 32%, transform 21%)[22m
+

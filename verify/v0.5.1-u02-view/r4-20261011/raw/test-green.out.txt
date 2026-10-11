@@ -1,0 +1,31 @@
+# GREEN + FULL @ecf/admin REGRESSION run (final r4 source bytes, LF-normalized, pre-commit)
+# branch: task/v0.5.1-u02-265 (PR #267), worktree runx-i265-r4, session zcode-r4-u02-20261011-mainpar
+# expect: EXIT=0, 221 passed / 4 skipped (225); focused console-observations.test.ts 95/95 (81 r3 + 14 r4)
+# flake check: two earlier full-suite runs on the same bytes also EXIT=0 (identical tallies)
+
+> @ecf/admin@0.1.0 test C:\xDev\kAiCreator\runx\runx-i265-r4\packages\admin
+> vitest run --project @ecf/admin
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i265-r4/packages/admin[39m
+
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/console-observations.test.ts [2m([22m[2m95 tests[22m[2m)[22m[32m 32[2mms[22m[39m
+ [2m[90m↓[39m[22m [30m[45m @ecf/admin [49m[39m test/ui-browser-p1p2.test.ts [2m([22m[2m2 tests[22m[2m | [22m[33m2 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[45m @ecf/admin [49m[39m test/ui-browser-execution.test.ts [2m([22m[2m2 tests[22m[2m | [22m[33m2 skipped[39m[2m)[22m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/application-api-subject-binding.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 157[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/application-api-context-upload.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 598[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/application-api.test.ts [2m([22m[2m18 tests[22m[2m)[22m[33m 639[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/ui-execution.test.ts [2m([22m[2m19 tests[22m[2m)[22m[33m 998[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/ui-environments.test.ts [2m([22m[2m29 tests[22m[2m)[22m[33m 1037[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/admin.test.ts [2m([22m[2m40 tests[22m[2m)[22m[33m 6022[2mms[22m[39m
+   [32m✓[39m admin dev runtime (injected via `ecf admin --dev`) [2m(11)[22m
+     [33m[2m✓[22m[39m audit page records state-changing actions and is admin-only[33m 378[2mms[22m[39m
+     [33m[2m✓[22m[39m dashboard banner marks providers real vs simulated (embedded mode)[33m 336[2mms[22m[39m
+   [32m✓[39m onboarding checklist [2m(2)[22m
+     [33m[2m✓[22m[39m ticks Completed-job + running-local-node rows (3/5) and hides the card once all five are done[33m 358[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m7 passed[39m[22m[2m | [22m[33m2 skipped[39m[90m (9)[39m
+[2m      Tests [22m [1m[32m221 passed[39m[22m[2m | [22m[33m4 skipped[39m[90m (225)[39m
+[2m   Start at [22m 12:42:39
+[2m   Duration [22m 7.20s[2m (tests 52%, import 31%, transform 17%)[22m
+

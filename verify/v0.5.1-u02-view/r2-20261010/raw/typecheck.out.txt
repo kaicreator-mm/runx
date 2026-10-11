@@ -1,0 +1,4 @@
+
+> @ecf/admin@0.1.0 typecheck C:\xDev\kAiCreator\runx\runx-i265-r2\packages\admin
+> tsc --noEmit -p tsconfig.json
+

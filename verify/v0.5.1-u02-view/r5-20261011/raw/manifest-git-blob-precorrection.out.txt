@@ -1,0 +1,34 @@
+# F296-manifest pre-correction verification (manifests read from git-blob@HEAD, worktree-vs-blob transform check included)
+# source HEAD at run time: c3fa9a2ed10adf6a32abb17ed681493b1e4fa468
+# command: node verify/v0.5.1-u02-view/r5-20261011/verify-manifests.mjs --rev HEAD  (worktree root)
+# expect: 21/22 match, EXACTLY 1 git-blob-sourced failure: r1-20261010/raw/fail-first-test.out.txt (manifest d6cbd47b... vs committed blob 06234a22...); worktree==blob for every committed entry (verify/.gitattributes '* -text')
+# EXIT=1
+
+round r1-20261010: manifest source git-blob@HEAD
+round r2-20261010: manifest source git-blob@HEAD
+round r3-20261011: manifest source git-blob@HEAD
+round r4-20261011: manifest source git-blob@HEAD
+OK       | r1-20261010/EVIDENCE.md | source=git-blob | manifest=ed2019d7afb0cf8282af3228e518853168c12b36990d0ad97fd3e11cbcd34ab3 | actual=ed2019d7afb0cf8282af3228e518853168c12b36990d0ad97fd3e11cbcd34ab3 | worktree==blob
+OK       | r1-20261010/RUN-LOG.md | source=git-blob | manifest=c63576bddc148c84169fb33fdc13b3bdb969f94e60309efa1ba554aea769253e | actual=c63576bddc148c84169fb33fdc13b3bdb969f94e60309efa1ba554aea769253e | worktree==blob
+MISMATCH | r1-20261010/raw/fail-first-test.out.txt | source=git-blob | manifest=d6cbd47b32ba19e9b9cc36cf5c8f7c7fa27e7fac7ee26d87b289f8fa14548418 | actual=06234a22c331c0c18b03475fee3d042d0850de6b9132aba122fef205fdeac581 | worktree==blob
+OK       | r1-20261010/raw/test-green.out.txt | source=git-blob | manifest=77803fc616b0f7b6b5259e320d7e692e96b0ec197a4d55d186a234e89ae54a5b | actual=77803fc616b0f7b6b5259e320d7e692e96b0ec197a4d55d186a234e89ae54a5b | worktree==blob
+OK       | r1-20261010/raw/typecheck.out.txt | source=git-blob | manifest=ca53ecc75d8149489f8407bab60db56d858219139c949c70048a73a08a146630 | actual=ca53ecc75d8149489f8407bab60db56d858219139c949c70048a73a08a146630 | worktree==blob
+OK       | r2-20261010/EVIDENCE.md | source=git-blob | manifest=0080efba3bb2a9622f5d60d9cd72de6b445d299a278e83dd331267588096246c | actual=0080efba3bb2a9622f5d60d9cd72de6b445d299a278e83dd331267588096246c | worktree==blob
+OK       | r2-20261010/RUN-LOG.md | source=git-blob | manifest=931223c7aad3db45e522f8c0aa52b5dda75573971e5073660d9b1affe78e5b2e | actual=931223c7aad3db45e522f8c0aa52b5dda75573971e5073660d9b1affe78e5b2e | worktree==blob
+OK       | r2-20261010/raw/fail-first-red.out.txt | source=git-blob | manifest=e8b6c6cbab3f682089e570877912fcd160bb54bf0dbbd38c1a5d25cdcbee9083 | actual=e8b6c6cbab3f682089e570877912fcd160bb54bf0dbbd38c1a5d25cdcbee9083 | worktree==blob
+OK       | r2-20261010/raw/test-green.out.txt | source=git-blob | manifest=c495cd3073b4895367d6d62d8cb07ec2a84e7fd6c9014afd1ee913c69c671d38 | actual=c495cd3073b4895367d6d62d8cb07ec2a84e7fd6c9014afd1ee913c69c671d38 | worktree==blob
+OK       | r2-20261010/raw/typecheck.out.txt | source=git-blob | manifest=d54156a23a46f01994b9cf64ffa55ac071abee2d8aa79476b2f1802a0bea1c09 | actual=d54156a23a46f01994b9cf64ffa55ac071abee2d8aa79476b2f1802a0bea1c09 | worktree==blob
+OK       | r3-20261011/EVIDENCE.md | source=git-blob | manifest=2cbd9dcc1f7e21c737f91f231cc8ed12de5f85dbea3874e1a88638d38b276138 | actual=2cbd9dcc1f7e21c737f91f231cc8ed12de5f85dbea3874e1a88638d38b276138 | worktree==blob
+OK       | r3-20261011/RUN-LOG.md | source=git-blob | manifest=c071ab90df86ff0f2afcbec769141b054fe00abfa1590854f51465e4230fcd46 | actual=c071ab90df86ff0f2afcbec769141b054fe00abfa1590854f51465e4230fcd46 | worktree==blob
+OK       | r3-20261011/raw/fail-first-red.out.txt | source=git-blob | manifest=6a9f37095b66e4bda84ea1450c94c2502f481e1839201e133f3d118da206e8e1 | actual=6a9f37095b66e4bda84ea1450c94c2502f481e1839201e133f3d118da206e8e1 | worktree==blob
+OK       | r3-20261011/raw/test-green.out.txt | source=git-blob | manifest=7e1fd8bc52a6b4a9aae901002df1baf7f8167734c6e37dfff8b9f0befa3671dc | actual=7e1fd8bc52a6b4a9aae901002df1baf7f8167734c6e37dfff8b9f0befa3671dc | worktree==blob
+OK       | r3-20261011/raw/typecheck.out.txt | source=git-blob | manifest=d6cee968a9b139a36290702a5fc70fff6981ba0d26fede3fb0e2498eacd755e8 | actual=d6cee968a9b139a36290702a5fc70fff6981ba0d26fede3fb0e2498eacd755e8 | worktree==blob
+OK       | r4-20261011/EVIDENCE.md | source=git-blob | manifest=67ab0518861b596dff6c82283b7145e0b25c70509dc55730ba50ddf1e477d9a2 | actual=67ab0518861b596dff6c82283b7145e0b25c70509dc55730ba50ddf1e477d9a2 | worktree==blob
+OK       | r4-20261011/RUN-LOG.md | source=git-blob | manifest=61477e4497f776711dd35fca4e5d152c917e4fea42cf1e75d26cce160d1d61da | actual=61477e4497f776711dd35fca4e5d152c917e4fea42cf1e75d26cce160d1d61da | worktree==blob
+OK       | r4-20261011/F289-03-CORRECTION.md | source=git-blob | manifest=0ba48a95fd2d073fd1798a3becd2b07bbbe0994bbf6ab05166c6a8ee3f6589fa | actual=0ba48a95fd2d073fd1798a3becd2b07bbbe0994bbf6ab05166c6a8ee3f6589fa | worktree==blob
+OK       | r4-20261011/COMMITTED-BYTES-VERIFICATION.md | source=git-blob | manifest=e4fd80892968387a0d3a3b5e143fdd2069c2e212f04e85a21c94e20c69b47864 | actual=e4fd80892968387a0d3a3b5e143fdd2069c2e212f04e85a21c94e20c69b47864 | worktree==blob
+OK       | r4-20261011/raw/fail-first-red.out.txt | source=git-blob | manifest=9dd723cfe684dda5c52bca3bf604f140ab5d616f1b87da1848024645df944966 | actual=9dd723cfe684dda5c52bca3bf604f140ab5d616f1b87da1848024645df944966 | worktree==blob
+OK       | r4-20261011/raw/test-green.out.txt | source=git-blob | manifest=f21d87bc3b1615178edbb19e20fb2f5d044e28a2bb6d55bb05935b15901a2360 | actual=f21d87bc3b1615178edbb19e20fb2f5d044e28a2bb6d55bb05935b15901a2360 | worktree==blob
+OK       | r4-20261011/raw/typecheck.out.txt | source=git-blob | manifest=76fee9dddc83d12de0be62c6c3add62068092a026dc2ea9b6727778917b58be3 | actual=76fee9dddc83d12de0be62c6c3add62068092a026dc2ea9b6727778917b58be3 | worktree==blob
+SUMMARY: 21/22 entries match (git-blob first); git-blob-sourced failures: 1
+EXIT=1

@@ -1,0 +1,366 @@
+
+> @ecf/admin@0.1.0 test C:\xDev\kAiCreator\runx\runx-i265-r2\packages\admin
+> vitest run --project @ecf/admin
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i265-r2/packages/admin[39m
+
+ [31m❯[39m [30m[45m @ecf/admin [49m[39m test/console-observations.test.ts [2m([22m[2m60 tests[22m[2m | [22m[31m16 failed[39m[2m)[22m[32m 54[2mms[22m[39m
+   [32m✓[39m U02 six-state read projection matrix [2m(8)[22m
+     [32m✓[39m U02-K: successful authorized read with owner data is KNOWN with provenance[32m 5[2mms[22m[39m
+     [32m✓[39m U02-E: successful complete authorized empty response is EMPTY, not absence[32m 1[2mms[22m[39m
+     [32m✓[39m U02-UA: transport failure (CP down) is UNAVAILABLE, never zero[32m 0[2mms[22m[39m
+     [32m✓[39m U02-UA: CP 503 is UNAVAILABLE with the status surfaced in detail[32m 0[2mms[22m[39m
+     [32m✓[39m U02-D: 401 is DENIED and keeps its auth reason[32m 0[2mms[22m[39m
+     [32m✓[39m U02-D: 403 is DENIED[32m 0[2mms[22m[39m
+     [32m✓[39m U02-S: fresh observation is KNOWN, same observation past the freshness window is STALE with value retained[32m 0[2mms[22m[39m
+     [32m✓[39m U02-U: an ok response with no value (absence) is UNKNOWN, never an implicit zero[32m 0[2mms[22m[39m
+   [32m✓[39m U02 job summary projection (absence != zero) [2m(3)[22m
+     [32m✓[39m U02-K: real owner data yields exact counts[32m 1[2mms[22m[39m
+     [32m✓[39m U02-NEG-FLATTEN: failed CP call (503) never flattens to jobs_total=0[32m 0[2mms[22m[39m
+     [32m✓[39m U02-NEG-FLATTEN: denied CP read (401) never renders an empty list[32m 0[2mms[22m[39m
+   [32m✓[39m U02 local storage walk projection [2m(4)[22m
+     [32m✓[39m U02-K: complete local walk is KNOWN and explicitly labeled local-path scope[32m 1[2mms[22m[39m
+     [32m✓[39m U02-NEG-LOCAL-ONLY: local bytes are never presented as a global OSS total[32m 0[2mms[22m[39m
+     [32m✓[39m U02-NEG-PARTIAL: a partial walk error makes the projection UNKNOWN with no partial totals[32m 0[2mms[22m[39m
+     [32m✓[39m U02-U: missing storage backend (root absent) is UNKNOWN per L2, never 0 bytes[32m 0[2mms[22m[39m
+   [32m✓[39m U02 network gateway probe projection [2m(3)[22m
+     [32m✓[39m U02-K: an actually observed proxy listener is KNOWN and healthy[32m 0[2mms[22m[39m
+     [32m✓[39m U02-NEG-PROBE: refused/failed probe is UNREACHABLE (unavailable), never healthy[32m 0[2mms[22m[39m
+     [32m✓[39m U02-NEG-PROBE: elapsed-time-only 'success' (no observed listener) cannot render healthy[32m 0[2mms[22m[39m
+   [32m✓[39m U02 reuse source projection (never invented hits/GB savings) [2m(5)[22m
+     [32m✓[39m U02-U: unmounted reuse source is NOT_CONFIGURED UNKNOWN, not zero hits[32m 0[2mms[22m[39m
+     [32m✓[39m U02-U: unsupported ecosystem (future maven/gradle class) is UNKNOWN, NOT_SUPPORTED[32m 0[2mms[22m[39m
+     [32m✓[39m U02-NEG-REUSE: configured reuse without live scoped telemetry is UNKNOWN with null metrics[32m 2[2mms[22m[39m
+     [32m✓[39m U02-K: live scoped telemetry with observed quality is KNOWN and carries its measurement quality[32m 0[2mms[22m[39m
+     [32m✓[39m U02-U: telemetry stamped not_measured is UNKNOWN, never coerced to zeros[32m 0[2mms[22m[39m
+   [32m✓[39m U02 compute cost projection (offered price != real spent cost) [2m(3)[22m
+     [32m✓[39m U02-NEG-COST: offered price alone never fills the spent-cost field[32m 0[2mms[22m[39m
+     [32m✓[39m U02-K: measured usage is kept strictly separate from the offer snapshot[32m 0[2mms[22m[39m
+     [32m✓[39m U02-UA: failed cost read never fabricates a zero spent cost[32m 0[2mms[22m[39m
+   [32m✓[39m U02 provider status projection (configured != live) [2m(3)[22m
+     [32m✓[39m U02-NEG-PROVIDER: configured-but-never-verified provider cannot render live/online[32m 1[2mms[22m[39m
+     [32m✓[39m U02-U: code-installed only provider is CODE_ONLY unknown[32m 0[2mms[22m[39m
+     [32m✓[39m U02-K: live-verified provider is KNOWN with its verification timestamp[32m 0[2mms[22m[39m
+   [32m✓[39m U02 node image vs runtime revision identity separation [2m(3)[22m
+     [32m✓[39m U02-NEG-KINDS: node image projections always carry the node_image owner domain[32m 0[2mms[22m[39m
+     [32m✓[39m U02-NEG-KINDS: runtime revision detail is a distinct owner domain and rejects node-image ids[32m 1[2mms[22m[39m
+     [32m✓[39m U02-U: without a known revision id there is no RuntimeRevision inventory (no public list)[32m 0[2mms[22m[39m
+   [32m✓[39m U02 sensitive tenant join [2m(3)[22m
+     [32m✓[39m U02-NEG-TENANT: same non-null tenant on both sides may join[32m 1[2mms[22m[39m
+     [32m✓[39m U02-NEG-TENANT: mismatched tenants fail closed as DENIED with zero joined disclosure[32m 0[2mms[22m[39m
+     [32m✓[39m U02-NEG-TENANT: missing tenant provenance on either side is DENIED, never silently joined[32m 0[2mms[22m[39m
+   [32m✓[39m U02 secret-material hygiene [2m(2)[22m
+     [32m✓[39m U02-NEG-SECRET: secret-like fields are redacted from projected values[32m 0[2mms[22m[39m
+     [32m✓[39m U02-NEG-SECRET: projectReadOutcome redacts secret-like material inside ok values[32m 0[2mms[22m[39m
+   [31m❯[39m F273-01: failure details use a bounded sanitized taxonomy (no credential echo) [2m(6)[22m
+[31m     [31m×[31m F273-01 (review oracle): transport error carrying an Authorization Bearer canary never reaches any projection field[39m[32m 10[2mms[22m[39m
+[31m     [31m×[31m F273-01: unknown transport text with secret key=value pairs is reduced to a generic code, no echo[39m[32m 3[2mms[22m[39m
+[31m     [31m×[31m F273-01: probe transport error with userinfo + query credentials echoes only the bounded code[39m[32m 2[2mms[22m[39m
+[31m     [31m×[31m F273-01: a recognizable Node errno survives while surrounding credential text is dropped[39m[32m 1[2mms[22m[39m
+[31m     [31m×[31m F273-01: credential-bearing query string in `source` never echoes into provenance or detail[39m[32m 1[2mms[22m[39m
+     [32m✓[39m F273-01 positive control: clean failures keep their bounded taxonomy and 401/503 vocabulary[32m 0[2mms[22m[39m
+   [31m❯[39m F273-02: probe KNOWN requires a current observed timestamp within max-age [2m(7)[22m
+[31m     [31m×[31m F273-02 (review oracle): successful probe older than maxAgeSeconds is STALE, not KNOWN/healthy[39m[32m 1[2mms[22m[39m
+[31m     [31m×[31m F273-02: listener observed but the probe carries no observation timestamp — no freshness evidence, UNKNOWN[39m[32m 3[2mms[22m[39m
+[31m     [31m×[31m F273-02: exactly at the max-age boundary is still KNOWN, one millisecond past is STALE[39m[32m 1[2mms[22m[39m
+     [32m✓[39m F273-02: degraded probe (no listener observed) stays UNKNOWN whether old or missing timestamps[32m 0[2mms[22m[39m
+[31m     [31m×[31m F273-02: probe 401 is DENIED (auth vocabulary), not UNAVAILABLE[39m[32m 1[2mms[22m[39m
+     [32m✓[39m F273-02: probe 503 is UNAVAILABLE and never healthy[32m 0[2mms[22m[39m
+     [32m✓[39m F273-02 positive control: fresh successful probe inside the window is KNOWN[32m 0[2mms[22m[39m
+   [31m❯[39m F273-03: reuse KNOWN requires non-null aligned tenant + owner authority proof [2m(5)[22m
+[31m     [31m×[31m F273-03 (review oracle): unscoped caller (tenant null) never promotes telemetry to KNOWN[39m[32m 1[2mms[22m[39m
+[31m     [31m×[31m F273-03: telemetry tenant differing from the caller scope fails closed as DENIED with zero disclosure[39m[32m 1[2mms[22m[39m
+[31m     [31m×[31m F273-03: unproven telemetry authority (not owner_api) cannot back a KNOWN projection[39m[32m 1[2mms[22m[39m
+[31m     [31m×[31m F273-03: telemetry envelope without any tenant stamp is unproven provenance — UNKNOWN[39m[32m 1[2mms[22m[39m
+     [32m✓[39m F273-03 positive control: matched tenant stamp + owner authority yields KNOWN with exact metrics[32m 0[2mms[22m[39m
+   [31m❯[39m F273-04: verified zero jobs project EMPTY with a legitimate zero count [2m(2)[22m
+[31m     [31m×[31m F273-04 (review oracle): successful complete authorized [] read is EMPTY, not KNOWN[39m[32m 1[2mms[22m[39m
+     [32m✓[39m F273-04: a stale zero-job read is STALE, not EMPTY/KNOWN[32m 0[2mms[22m[39m
+   [31m❯[39m F273-05: provider live_verified without a current non-null timestamp is not KNOWN [2m(3)[22m
+[31m     [31m×[31m F273-05 (review oracle): live_verified=true with verified_at=null is UNKNOWN, observed_at stays null[39m[32m 0[2mms[22m[39m
+[31m     [31m×[31m F273-05: live verification older than the declared freshness window is STALE, not KNOWN[39m[32m 1[2mms[22m[39m
+     [32m✓[39m F273-05 positive control: live_verified with a fresh timestamp inside the window is KNOWN[32m 0[2mms[22m[39m
+ [2m[90m↓[39m[22m [30m[45m @ecf/admin [49m[39m test/ui-browser-p1p2.test.ts [2m([22m[2m2 tests[22m[2m | [22m[33m2 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[45m @ecf/admin [49m[39m test/ui-browser-execution.test.ts [2m([22m[2m2 tests[22m[2m | [22m[33m2 skipped[39m[2m)[22m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/application-api-subject-binding.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 436[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/application-api-context-upload.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 1176[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/application-api.test.ts [2m([22m[2m18 tests[22m[2m)[22m[33m 1218[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/ui-execution.test.ts [2m([22m[2m19 tests[22m[2m)[22m[33m 1837[2mms[22m[39m
+   [32m✓[39m UX002-P1 execute_command_view_output_history [2m(1)[22m
+     [33m[2m✓[22m[39m operator submits the form → acceptance (nonterminal) → agent-driven terminal → output + history with diagnostics[33m 351[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/ui-environments.test.ts [2m([22m[2m29 tests[22m[2m)[22m[33m 1838[2mms[22m[39m
+   [32m✓[39m UX001-P1 create_build_ready_journey [2m(1)[22m
+     [33m[2m✓[22m[39m drives Create → context upload → build PUBLISHED → environment create → poll to terminal READY (no optimistic success)[33m 343[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/admin.test.ts [2m([22m[2m40 tests[22m[2m)[22m[33m 9201[2mms[22m[39m
+   [32m✓[39m S001 fail-closed bootstrap [2m(8)[22m
+     [33m[2m✓[22m[39m S-T02: fresh DB + explicit secret creates exactly one admin that authenticates with it[33m 631[2mms[22m[39m
+     [33m[2m✓[22m[39m BOOTSTRAP_BACKSTOP (post-D003 rebind): when two connections have both observed an empty users table and the winner commits, the loser's insert fails closed on UNIQUE(username) with no partial state or fallback identity[33m 340[2mms[22m[39m
+   [32m✓[39m admin server auth + RBAC [2m(4)[22m
+     [33m[2m✓[22m[39m enforces role gates (viewer cannot submit, operator cannot manage users)[33m 419[2mms[22m[39m
+   [32m✓[39m admin pages with stubbed control plane [2m(2)[22m
+     [33m[2m✓[22m[39m job detail page shows evidence and logs sections[33m 438[2mms[22m[39m
+   [32m✓[39m admin dev runtime (injected via `ecf admin --dev`) [2m(11)[22m
+     [33m[2m✓[22m[39m audit page records state-changing actions and is admin-only[33m 592[2mms[22m[39m
+     [33m[2m✓[22m[39m dashboard banner marks providers real vs simulated (embedded mode)[33m 535[2mms[22m[39m
+     [33m[2m✓[22m[39m leases page offers one-click SSH open/close via the injected control[33m 452[2mms[22m[39m
+     [33m[2m✓[22m[39m selftest page runs injected checks and renders them[33m 305[2mms[22m[39m
+   [32m✓[39m onboarding checklist [2m(2)[22m
+     [33m[2m✓[22m[39m ticks Completed-job + running-local-node rows (3/5) and hides the card once all five are done[33m 395[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 16 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-observations.test.ts[2m > [22mF273-01: failure details use a bounded sanitized taxonomy (no credential echo)[2m > [22mF273-01 (review oracle): transport error carrying an Authorization Bearer canary never reaches any projection field
+[31m[1mAssertionError[22m: expected '{"object_id":"overview/jobs","owner_d…' not to contain 'U02_CANARY_BEARER'[39m
+
+Expected: [32m"U02_CANARY_BEARER"[39m
+Received: [31m"{"object_id":"overview/jobs","owner_domain":"job_summary","state":"unavailable","value":null,"detail":"transport failure reading control-plane:/v1/jobs: upstream failed; Authorization: Bearer U02_CANARY_BEARER","provenance":{"source":"control-plane:/v1/jobs","tenant":"default","observed_at":null,"source_reliability":"owner_api"}}"[39m
+
+[36m [2m❯[22m assertNoCanary test/console-observations.test.ts:[2m704:30[22m[39m
+    [90m702|[39m     const serialized = JSON.stringify(obs);
+    [90m703|[39m     for (const canary of CANARIES) {
+    [90m704|[39m       expect(serialized).not.toContain(canary);
+    [90m   |[39m                              [31m^[39m
+    [90m705|[39m     }
+    [90m706|[39m     expect(serialized.toLowerCase()).not.toContain("bearer u02_canary"…
+[90m [2m❯[22m test/console-observations.test.ts:[2m720:5[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/16]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-observations.test.ts[2m > [22mF273-01: failure details use a bounded sanitized taxonomy (no credential echo)[2m > [22mF273-01: unknown transport text with secret key=value pairs is reduced to a generic code, no echo
+[31m[1mAssertionError[22m: expected '{"object_id":"overview/jobs","owner_d…' not to contain 'U02_CANARY_TOK'[39m
+
+Expected: [32m"U02_CANARY_TOK"[39m
+Received: [31m"{"object_id":"overview/jobs","owner_domain":"job_summary","state":"unavailable","value":null,"detail":"transport failure reading control-plane:/v1/jobs: upstream exploded; secret=U02_CANARY_S and token=U02_CANARY_TOK","provenance":{"source":"control-plane:/v1/jobs","tenant":"default","observed_at":null,"source_reliability":"owner_api"}}"[39m
+
+[36m [2m❯[22m assertNoCanary test/console-observations.test.ts:[2m704:30[22m[39m
+    [90m702|[39m     const serialized = JSON.stringify(obs);
+    [90m703|[39m     for (const canary of CANARIES) {
+    [90m704|[39m       expect(serialized).not.toContain(canary);
+    [90m   |[39m                              [31m^[39m
+    [90m705|[39m     }
+    [90m706|[39m     expect(serialized.toLowerCase()).not.toContain("bearer u02_canary"…
+[90m [2m❯[22m test/console-observations.test.ts:[2m733:5[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/16]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-observations.test.ts[2m > [22mF273-01: failure details use a bounded sanitized taxonomy (no credential echo)[2m > [22mF273-01: probe transport error with userinfo + query credentials echoes only the bounded code
+[31m[1mAssertionError[22m: expected '{"object_id":"network/egress-proxy","…' not to contain 'U02_CANARY_TOK'[39m
+
+Expected: [32m"U02_CANARY_TOK"[39m
+Received: [31m"{"object_id":"network/egress-proxy","owner_domain":"network","state":"unavailable","value":null,"detail":"UNREACHABLE: connect ETIMEDOUT via https://agent:U02_CANARY_PW@gw.example.test/v1?token=U02_CANARY_TOK","provenance":{"source":"admin:/network egress proxy probe","tenant":null,"observed_at":null,"source_reliability":"live_probe"}}"[39m
+
+[36m [2m❯[22m assertNoCanary test/console-observations.test.ts:[2m704:30[22m[39m
+    [90m702|[39m     const serialized = JSON.stringify(obs);
+    [90m703|[39m     for (const canary of CANARIES) {
+    [90m704|[39m       expect(serialized).not.toContain(canary);
+    [90m   |[39m                              [31m^[39m
+    [90m705|[39m     }
+    [90m706|[39m     expect(serialized.toLowerCase()).not.toContain("bearer u02_canary"…
+[90m [2m❯[22m test/console-observations.test.ts:[2m749:5[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/16]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-observations.test.ts[2m > [22mF273-01: failure details use a bounded sanitized taxonomy (no credential echo)[2m > [22mF273-01: a recognizable Node errno survives while surrounding credential text is dropped
+[31m[1mAssertionError[22m: expected '{"object_id":"overview/jobs","owner_d…' not to contain 'U02_CANARY_X'[39m
+
+Expected: [32m"U02_CANARY_X"[39m
+Received: [31m"{"object_id":"overview/jobs","owner_domain":"job_summary","state":"unavailable","value":null,"detail":"transport failure reading control-plane:/v1/jobs: connect ECONNREFUSED 10.9.8.7:9200; Password: U02_CANARY_X","provenance":{"source":"control-plane:/v1/jobs","tenant":"default","observed_at":null,"source_reliability":"owner_api"}}"[39m
+
+[36m [2m❯[22m assertNoCanary test/console-observations.test.ts:[2m704:30[22m[39m
+    [90m702|[39m     const serialized = JSON.stringify(obs);
+    [90m703|[39m     for (const canary of CANARIES) {
+    [90m704|[39m       expect(serialized).not.toContain(canary);
+    [90m   |[39m                              [31m^[39m
+    [90m705|[39m     }
+    [90m706|[39m     expect(serialized.toLowerCase()).not.toContain("bearer u02_canary"…
+[90m [2m❯[22m test/console-observations.test.ts:[2m764:5[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/16]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-observations.test.ts[2m > [22mF273-01: failure details use a bounded sanitized taxonomy (no credential echo)[2m > [22mF273-01: credential-bearing query string in `source` never echoes into provenance or detail
+[31m[1mAssertionError[22m: expected '{"object_id":"overview/jobs","owner_d…' not to contain 'U02_CANARY_Q'[39m
+
+Expected: [32m"U02_CANARY_Q"[39m
+Received: [31m"{"object_id":"overview/jobs","owner_domain":"job_summary","state":"unavailable","value":null,"detail":"HTTP 503 from control-plane:/v1/jobs?token=U02_CANARY_Q","provenance":{"source":"control-plane:/v1/jobs?token=U02_CANARY_Q","tenant":"default","observed_at":null,"source_reliability":"owner_api"}}"[39m
+
+[36m [2m❯[22m assertNoCanary test/console-observations.test.ts:[2m704:30[22m[39m
+    [90m702|[39m     const serialized = JSON.stringify(obs);
+    [90m703|[39m     for (const canary of CANARIES) {
+    [90m704|[39m       expect(serialized).not.toContain(canary);
+    [90m   |[39m                              [31m^[39m
+    [90m705|[39m     }
+    [90m706|[39m     expect(serialized.toLowerCase()).not.toContain("bearer u02_canary"…
+[90m [2m❯[22m test/console-observations.test.ts:[2m776:5[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/16]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-observations.test.ts[2m > [22mF273-02: probe KNOWN requires a current observed timestamp within max-age[2m > [22mF273-02 (review oracle): successful probe older than maxAgeSeconds is STALE, not KNOWN/healthy
+[31m[1mAssertionError[22m: expected 'known' to be 'stale' // Object.is equality[39m
+
+Expected: [32m"stale"[39m
+Received: [31m"known"[39m
+
+[36m [2m❯[22m test/console-observations.test.ts:[2m812:23[22m[39m
+    [90m810|[39m       maxAgeSeconds: 60,
+    [90m811|[39m     });
+    [90m812|[39m     expect(obs.state).toBe("stale");
+    [90m   |[39m                       [31m^[39m
+    [90m813|[39m     expect(obs.state).not.toBe("known");
+    [90m814|[39m     const serialized = JSON.stringify(obs).toLowerCase();
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/16]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-observations.test.ts[2m > [22mF273-02: probe KNOWN requires a current observed timestamp within max-age[2m > [22mF273-02: listener observed but the probe carries no observation timestamp — no freshness evidence, UNKNOWN
+[31m[1mAssertionError[22m: expected 'known' to be 'unknown' // Object.is equality[39m
+
+Expected: [32m"[7mun[27mknown"[39m
+Received: [31m"known"[39m
+
+[36m [2m❯[22m test/console-observations.test.ts:[2m825:23[22m[39m
+    [90m823|[39m       maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    [90m824|[39m     });
+    [90m825|[39m     expect(obs.state).toBe("unknown");
+    [90m   |[39m                       [31m^[39m
+    [90m826|[39m     expect(obs.value).toBe(null);
+    [90m827|[39m     expect(JSON.stringify(obs).toLowerCase()).not.toContain("healthy");
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/16]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-observations.test.ts[2m > [22mF273-02: probe KNOWN requires a current observed timestamp within max-age[2m > [22mF273-02: exactly at the max-age boundary is still KNOWN, one millisecond past is STALE
+[31m[1mAssertionError[22m: expected 'known' to be 'stale' // Object.is equality[39m
+
+Expected: [32m"stale"[39m
+Received: [31m"known"[39m
+
+[36m [2m❯[22m test/console-observations.test.ts:[2m842:24[22m[39m
+    [90m840|[39m       maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    [90m841|[39m     });
+    [90m842|[39m     expect(past.state).toBe("stale");
+    [90m   |[39m                        [31m^[39m
+    [90m843|[39m   });
+    [90m844|[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/16]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-observations.test.ts[2m > [22mF273-02: probe KNOWN requires a current observed timestamp within max-age[2m > [22mF273-02: probe 401 is DENIED (auth vocabulary), not UNAVAILABLE
+[31m[1mAssertionError[22m: expected 'unavailable' to be 'denied' // Object.is equality[39m
+
+Expected: [32m"denied"[39m
+Received: [31m"unavailable"[39m
+
+[36m [2m❯[22m test/console-observations.test.ts:[2m866:23[22m[39m
+    [90m864|[39m       maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    [90m865|[39m     });
+    [90m866|[39m     expect(obs.state).toBe("denied");
+    [90m   |[39m                       [31m^[39m
+    [90m867|[39m     expect(obs.detail).toContain("401");
+    [90m868|[39m     expect(obs.value).toBe(null);
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/16]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-observations.test.ts[2m > [22mF273-03: reuse KNOWN requires non-null aligned tenant + owner authority proof[2m > [22mF273-03 (review oracle): unscoped caller (tenant null) never promotes telemetry to KNOWN
+[31m[1mAssertionError[22m: expected 'known' not to be 'known' // Object.is equality[39m
+[36m [2m❯[22m test/console-observations.test.ts:[2m920:27[22m[39m
+    [90m918|[39m       telemetry: LEAKY_TELEMETRY,
+    [90m919|[39m     });
+    [90m920|[39m     expect(obs.state).not.toBe("known");
+    [90m   |[39m                           [31m^[39m
+    [90m921|[39m     expect(obs.value).toBe(null);
+    [90m922|[39m     assertNoMetricLeak(obs);
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/16]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-observations.test.ts[2m > [22mF273-03: reuse KNOWN requires non-null aligned tenant + owner authority proof[2m > [22mF273-03: telemetry tenant differing from the caller scope fails closed as DENIED with zero disclosure
+[31m[1mAssertionError[22m: expected 'known' to be 'denied' // Object.is equality[39m
+
+Expected: [32m"denied"[39m
+Received: [31m"known"[39m
+
+[36m [2m❯[22m test/console-observations.test.ts:[2m935:23[22m[39m
+    [90m933|[39m       telemetry: LEAKY_TELEMETRY,
+    [90m934|[39m     });
+    [90m935|[39m     expect(obs.state).toBe("denied");
+    [90m   |[39m                       [31m^[39m
+    [90m936|[39m     expect(obs.value).toBe(null);
+    [90m937|[39m     assertNoMetricLeak(obs);
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/16]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-observations.test.ts[2m > [22mF273-03: reuse KNOWN requires non-null aligned tenant + owner authority proof[2m > [22mF273-03: unproven telemetry authority (not owner_api) cannot back a KNOWN projection
+[31m[1mAssertionError[22m: expected 'known' not to be 'known' // Object.is equality[39m
+[36m [2m❯[22m test/console-observations.test.ts:[2m951:27[22m[39m
+    [90m949|[39m       telemetry: LEAKY_TELEMETRY,
+    [90m950|[39m     });
+    [90m951|[39m     expect(obs.state).not.toBe("known");
+    [90m   |[39m                           [31m^[39m
+    [90m952|[39m     expect(obs.value).toBe(null);
+    [90m953|[39m     assertNoMetricLeak(obs);
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/16]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-observations.test.ts[2m > [22mF273-03: reuse KNOWN requires non-null aligned tenant + owner authority proof[2m > [22mF273-03: telemetry envelope without any tenant stamp is unproven provenance — UNKNOWN
+[31m[1mAssertionError[22m: expected 'known' not to be 'known' // Object.is equality[39m
+[36m [2m❯[22m test/console-observations.test.ts:[2m966:27[22m[39m
+    [90m964|[39m       telemetry: LEAKY_TELEMETRY,
+    [90m965|[39m     });
+    [90m966|[39m     expect(obs.state).not.toBe("known");
+    [90m   |[39m                           [31m^[39m
+    [90m967|[39m     expect(obs.value).toBe(null);
+    [90m968|[39m     assertNoMetricLeak(obs);
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/16]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-observations.test.ts[2m > [22mF273-04: verified zero jobs project EMPTY with a legitimate zero count[2m > [22mF273-04 (review oracle): successful complete authorized [] read is EMPTY, not KNOWN
+[31m[1mAssertionError[22m: expected 'known' to be 'empty' // Object.is equality[39m
+
+Expected: [32m"empty"[39m
+Received: [31m"known"[39m
+
+[36m [2m❯[22m test/console-observations.test.ts:[2m999:23[22m[39m
+    [90m997|[39m       maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    [90m998|[39m     });
+    [90m999|[39m     expect(obs.state).toBe("empty");
+    [90m   |[39m                       [31m^[39m
+    [90m1000|[39m     expect(obs.value).toEqual({ jobs_total: 0, by_state: {} });
+    [90m1001|[39m     expect(obs.detail).toBe(null);
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/16]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-observations.test.ts[2m > [22mF273-05: provider live_verified without a current non-null timestamp is not KNOWN[2m > [22mF273-05 (review oracle): live_verified=true with verified_at=null is UNKNOWN, observed_at stays null
+[31m[1mAssertionError[22m: expected 'known' not to be 'known' // Object.is equality[39m
+[36m [2m❯[22m test/console-observations.test.ts:[2m1028:27[22m[39m
+    [90m1026|[39m       verified_at: null,
+    [90m1027|[39m     });
+    [90m1028|[39m     expect(obs.state).not.toBe("known");
+    [90m   |[39m                           [31m^[39m
+    [90m1029|[39m     expect(obs.state).toBe("unknown");
+    [90m1030|[39m     expect(obs.value).toBe(null);
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[15/16]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-observations.test.ts[2m > [22mF273-05: provider live_verified without a current non-null timestamp is not KNOWN[2m > [22mF273-05: live verification older than the declared freshness window is STALE, not KNOWN
+[31m[1mAssertionError[22m: expected 'known' to be 'stale' // Object.is equality[39m
+
+Expected: [32m"stale"[39m
+Received: [31m"known"[39m
+
+[36m [2m❯[22m test/console-observations.test.ts:[2m1044:23[22m[39m
+    [90m1042|[39m       maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    [90m1043|[39m     });
+    [90m1044|[39m     expect(obs.state).toBe("stale");
+    [90m   |[39m                       [31m^[39m
+    [90m1045|[39m     expect(obs.provenance.observed_at).toBe(iso(-3 * 3600_000));
+    [90m1046|[39m   });
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[16/16]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m6 passed[39m[22m[2m | [22m[33m2 skipped[39m[90m (9)[39m
+[2m      Tests [22m [1m[31m16 failed[39m[22m[2m | [22m[1m[32m170 passed[39m[22m[2m | [22m[33m4 skipped[39m[90m (190)[39m
+[2m   Start at [22m 00:10:02
+[2m   Duration [22m 11.21s[2m (tests 49%, import 29%, transform 22%)[22m
+
+C:\xDev\kAiCreator\runx\runx-i265-r2\packages\admin:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @ecf/admin@0.1.0 test: `vitest run --project @ecf/admin`
+Exit status 1
