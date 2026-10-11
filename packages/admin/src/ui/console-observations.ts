@@ -13,8 +13,12 @@
  * - NOT an alternate Storage/Network/Cache/Reuse runtime owner — every
  *   projection names the authoritative source it observed, and W01 keeps
  *   owning the actual routes/owner services;
- * - leaf-style: zero imports, zero I/O, zero timers — W01 can import it
- *   without modifying any current route.
+ * - leaf-style: zero imports, zero I/O — W01 can import it without
+ *   modifying any current route. The module's only environment read is the
+ *   F289-01 real-wall-clock future-stamp oracle, which fires ONLY when no
+ *   caller-declared freshness reference exists and can only make a verdict
+ *   MORE fail-closed (it never confers trust); every staleness judgment
+ *   uses caller-declared references, so fixtures stay deterministic.
  *
  * Truth invariants encoded (frozen Product Resource-truth; L2 R1 §§4/10/12
  * #250 advisory disposition):
@@ -29,12 +33,22 @@
  *   requires a non-null observation timestamp within the declared max-age —
  *   old proof is STALE, untimestamped proof is UNKNOWN; probe 401/403 is
  *   DENIED);
- * - freshness evidence must be trustworthy (F284-02): a malformed,
+ * - freshness evidence must be trustworthy (F284-02, F289-01): a malformed,
  *   non-finite or future timestamp — or an invalid freshness window — can
  *   never back a KNOWN/STALE claim and fails closed to UNKNOWN on the
- *   network-probe, provider-verification and generic read paths alike (the
- *   frozen spec declares no clock-skew allowance, so anything after `now`
- *   is future);
+ *   network-probe, provider-verification and generic read paths alike. A
+ *   FUTURE stamp is untrusted even when NO freshness window is declared
+ *   (the real wall clock is then the remaining fail-closed reference);
+ *   missing timestamps keep their call-site semantics, so an authorized
+ *   no-window current observation may still be KNOWN. The frozen spec
+ *   declares no clock-skew allowance, so anything after the applicable
+ *   `now` is future;
+ * - projected map KEYS never echo secret material (F289-02): job `by_state`
+ *   keys are the bounded frozen CP state taxonomy (non-enum/missing states
+ *   fold into a fixed `other` bucket, counts preserved) and every projected
+ *   map key passes key sanitization at the single output boundary — a bare
+ *   standard field name ("api_key") survives with its value redacted, while
+ *   a key embedding a value shape ("token=…") drops to "[REDACTED_KEY]";
  * - transport failure text is only ever surfaced as a strictly finite,
  *   fixed allow-list taxonomy code (F273-01; F284-01: no wildcard arm —
  *   unrecognized error names, including unknown `ERR_*` shapes, collapse to
@@ -131,9 +145,27 @@ const SECRET_KEY_PATTERN =
   /token|secret|password|passwd|authorization|cookie|private[-_]?key|api[-_]?key|credential|signature/i;
 
 /**
+ * F289-02: a projected map KEY is an output field like any other and must
+ * never echo credential material (e.g. `by_state["token=<secret>"]` — the
+ * r1–r3 scrubbers cleaned values under secret-like keys but copied keys
+ * verbatim). A bare standard field name ("api_key", "ssh_private_key")
+ * survives as a key with its value redacted; a key that EMBEDS a value
+ * shape (separator/pair material beyond the bare identifier, e.g.
+ * "token=…", "DB_PASSWORD: …") is dropped to a fixed bucket and echoes
+ * nothing.
+ */
+const BARE_IDENTIFIER_KEY = /^[A-Za-z0-9_-]+$/;
+
+function sanitizeProjectedKey(key: string): string {
+  if (SECRET_KEY_PATTERN.test(key) && !BARE_IDENTIFIER_KEY.test(key)) return "[REDACTED_KEY]";
+  return redactCredentialMaterial(key);
+}
+
+/**
  * Deep-copy `value` replacing values under secret-like keys with
- * "[REDACTED]". Key-based, conservative, and never echoes the original
- * material anywhere in a projection.
+ * "[REDACTED]", scrubbing credential material from string leaves AND from
+ * every projected map KEY (F289-02). Key-based, conservative, and never
+ * echoes the original material anywhere in a projection.
  */
 export function redactSecretMaterial<T>(value: T): T {
   return walkSecrets(value, new WeakSet<object>()) as T;
@@ -150,7 +182,8 @@ function walkSecrets(raw: unknown, seen: WeakSet<object>): unknown {
   if (Array.isArray(raw)) return raw.map((item) => walkSecrets(item, seen));
   const out: Record<string, unknown> = {};
   for (const [key, child] of Object.entries(raw as Record<string, unknown>)) {
-    out[key] = SECRET_KEY_PATTERN.test(key) ? "[REDACTED]" : walkSecrets(child, seen);
+    // F289-02: the key path is sanitized at the same boundary as the values.
+    out[sanitizeProjectedKey(key)] = SECRET_KEY_PATTERN.test(key) ? "[REDACTED]" : walkSecrets(child, seen);
   }
   return out;
 }
@@ -221,14 +254,24 @@ export function transportErrorCode(message: string): string {
 // ---------------------------------------------------------------------------
 
 /**
- * F284-02: three-way trust verdict for a claimed observation timestamp under
- * a declared freshness window. `untrusted` covers malformed/unparseable
- * stamps, non-finite comparison values, invalid windows (negative or
- * non-finite `maxAgeSeconds`) and future stamps — none of these may back a
- * KNOWN or STALE freshness claim (they fail closed to UNKNOWN). Absent
- * stamps are decided at the call sites (e.g. the F273-02 probe rule). The
- * frozen spec declares no clock-skew allowance, so anything after `now` —
- * even 1ms — is untrusted.
+ * F284-02 + F289-01: three-way trust verdict for a claimed observation
+ * timestamp. `untrusted` covers malformed/unparseable stamps, non-finite
+ * comparison values, invalid windows (negative or non-finite
+ * `maxAgeSeconds`) and FUTURE stamps — none of these may back a KNOWN or
+ * STALE freshness claim (they fail closed to UNKNOWN). Absent stamps are
+ * decided at the call sites (e.g. the F273-02 probe rule). The frozen spec
+ * declares no clock-skew allowance, so anything after the applicable
+ * reference `now` — even 1ms — is untrusted.
+ *
+ * F289-01: the reference is the declared `freshness.now` when a window is
+ * given; with NO declared window the only remaining fail-closed oracle is
+ * the real wall clock — a PRESENT stamp that parses into the future of the
+ * real clock is untrusted even without a max-age window (review oracle:
+ * now 2026-10-11, observed 2026-10-12, no window, must not be KNOWN).
+ * Current-or-older no-window stamps keep the authorized fresh semantics,
+ * and the real-clock read can only ever make the verdict MORE fail-closed
+ * (it introduces no trust). A malformed stamp is untrusted on every path,
+ * window or not.
  */
 type TimestampTrust = "fresh" | "stale" | "untrusted";
 
@@ -236,12 +279,25 @@ function timestampTrust(
   observedAt: string | null | undefined,
   freshness: ObservationFreshness | undefined,
 ): TimestampTrust {
-  if (freshness == null || observedAt == null) return "fresh";
+  // Absence is decided at the call sites (probe/provider require a stamp;
+  // the generic read treats it as optional metadata).
+  if (observedAt == null) return "fresh";
+  // F284-02 + F289-01: a PRESENT stamp is judged on its own parseability
+  // first — malformed/unparseable stamps are untrusted even when no
+  // freshness window was declared (the former `freshness == null → fresh`
+  // short-circuit let them through).
   const at = Date.parse(observedAt);
+  if (!Number.isFinite(at)) return "untrusted";
+  if (freshness == null) {
+    // F289-01: no declared reference — the real wall clock is the remaining
+    // fail-closed oracle for future stamps. Nothing after `now` is evidence.
+    if (at > Date.now()) return "untrusted";
+    return "fresh";
+  }
   const now = typeof freshness.now === "string" ? Date.parse(freshness.now) : freshness.now.getTime();
-  // F284-02: malformed/unparseable stamps and non-finite comparisons never
-  // vouch for currentness.
-  if (!Number.isFinite(at) || !Number.isFinite(now)) return "untrusted";
+  // F284-02: malformed/unparseable reference and non-finite comparisons
+  // never vouch for currentness.
+  if (!Number.isFinite(now)) return "untrusted";
   // F284-02: an invalid freshness window cannot confer trust either.
   if (!Number.isFinite(freshness.maxAgeSeconds) || freshness.maxAgeSeconds < 0) return "untrusted";
   const ageMs = now - at;
@@ -352,8 +408,9 @@ export function projectReadOutcome<V>(input: ReadOutcomeProjectionInput<V>): Con
   }
   // ok: absence of a value is UNKNOWN (never an implicit zero); a complete
   // authorized empty array is EMPTY; anything else is KNOWN (or STALE).
-  // F284-02: an untrustworthy timestamp (malformed/non-finite/future under a
-  // declared window) fails closed to UNKNOWN — never KNOWN/STALE/EMPTY.
+  // F284-02 + F289-01: an untrustworthy timestamp (malformed/non-finite/
+  // future — declared window or not) fails closed to UNKNOWN — never
+  // KNOWN/STALE/EMPTY.
   const value = outcome.value;
   const trust = timestampTrust(outcome.observedAt, freshness);
   if (value == null) {
@@ -431,6 +488,29 @@ export interface JobSummaryValue {
   by_state: Record<string, number>;
 }
 
+/**
+ * F289-02: the ONLY job-state keys a projection may emit — the frozen CP
+ * job state machine vocabulary (contracts/src/job.ts `JobStateSchema`,
+ * mirrored here so this leaf module stays import-free). Any other reported
+ * state — including attacker-shaped strings like "token=<secret>" — folds
+ * into the fixed `other` bucket with its COUNT preserved; an arbitrary
+ * source-controlled string can never become an output key. A missing state
+ * folds the same way (it previously produced a raw "?" key).
+ */
+const FROZEN_JOB_STATES: ReadonlySet<string> = new Set([
+  "Queued",
+  "Placing",
+  "Acquiring",
+  "Preparing",
+  "Running",
+  "Collecting",
+  "Completed",
+  "Failed",
+  "Interrupted",
+  "Cancelled",
+]);
+const NON_ENUM_STATE_BUCKET = "other";
+
 export interface JobSummaryProjectionInput {
   tenant: string | null;
   outcome: ReadOutcome<JobSummaryRow[]>;
@@ -490,7 +570,10 @@ export function projectJobSummary(input: JobSummaryProjectionInput): ConsoleObse
   }
   const byState: Record<string, number> = {};
   for (const row of rows) {
-    const state = row.state ?? "?";
+    // F289-02: bounded key taxonomy — non-enum/missing states fold into the
+    // fixed `other` bucket; the row count stays truthful either way.
+    const rawState = row.state ?? "";
+    const state = FROZEN_JOB_STATES.has(rawState) ? rawState : NON_ENUM_STATE_BUCKET;
     byState[state] = (byState[state] ?? 0) + 1;
   }
   const value: JobSummaryValue = { jobs_total: rows.length, by_state: byState };

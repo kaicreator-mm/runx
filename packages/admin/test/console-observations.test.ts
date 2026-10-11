@@ -12,8 +12,10 @@
  * (admin `GET /api/v1/summary` + `cp.listJobs` JobLike, `GET /storage` local
  * FS walk, `GET /network` gost probe, resource-reuse telemetry envelope,
  * LeaseLike offer/cost, provider registry). No HTTP server, no filesystem,
- * no network, no clocks — fail-first proven: this suite is authored before
- * the projector module exists.
+ * no network; the only wall-clock reads are the F289-01 no-window boundary
+ * tests, which construct relative stamps around the real `Date.now()` once
+ * (fail-first proven: this suite is authored before the projector module
+ * exists).
  *
  * Oracles:
  *   U02-K  KNOWN (real owner data, source present)
@@ -42,6 +44,14 @@
  *   F284-04  ownerless telemetry never KNOWN; the leaf tenant/authority
  *            gate is a WEAK caller-asserted criterion with an explicit,
  *            machine-checkable W01 owner-provenance integration gate
+ *   F289-01  FUTURE observation timestamps are UNKNOWN even with NO
+ *            freshness window (probe, provider and generic read alike);
+ *            malformed stamps fail closed window or not; authorized
+ *            no-window current observations stay KNOWN
+ *   F289-02  projected map KEYS can never echo secret material: job
+ *            by_state keys are a bounded frozen-state taxonomy (+ fixed
+ *            `other` bucket), and every projected map key is sanitized at
+ *            the output boundary
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -217,8 +227,8 @@ describe("U02 job summary projection (absence != zero)", () => {
       outcome: {
         kind: "ok",
         value: [
-          { job_id: "j1", state: "Succeeded" },
-          { job_id: "j2", state: "Succeeded" },
+          { job_id: "j1", state: "Completed" },
+          { job_id: "j2", state: "Completed" },
           { job_id: "j3", state: "Queued" },
         ],
         observedAt: iso(-30_000),
@@ -227,7 +237,7 @@ describe("U02 job summary projection (absence != zero)", () => {
       maxAgeSeconds: FRESH_WINDOW_SECONDS,
     });
     expect(obs.state).toBe("known");
-    expect(obs.value).toEqual({ jobs_total: 3, by_state: { Succeeded: 2, Queued: 1 } });
+    expect(obs.value).toEqual({ jobs_total: 3, by_state: { Completed: 2, Queued: 1 } });
   });
 
   it("U02-NEG-FLATTEN: failed CP call (503) never flattens to jobs_total=0", () => {
@@ -616,7 +626,7 @@ describe("U02 sensitive tenant join", () => {
   const jobObs = () =>
     projectJobSummary({
       tenant: "default",
-      outcome: { kind: "ok", value: [{ job_id: "j1", state: "Succeeded" }], observedAt: iso(-30_000) },
+      outcome: { kind: "ok", value: [{ job_id: "j1", state: "Completed" }], observedAt: iso(-30_000) },
       now: NOW,
       maxAgeSeconds: FRESH_WINDOW_SECONDS,
     });
@@ -1428,5 +1438,228 @@ describe("F284-04: ownerless telemetry cannot back KNOWN; the W01 gate is contra
     expect(obs.state).toBe("known");
     expect(obs.provenance.tenant).toBe("default");
     expect(obs.provenance.source_reliability).toBe("owner_api");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// F289-01 — FUTURE observation timestamps are never fresh evidence, even
+// with NO declared freshness window (review #289 P1). The r1–r3
+// `timestampTrust` short-circuit (`freshness == null → fresh`) let a future
+// stamp back a KNOWN probe/provider/generic-read projection whenever the
+// caller declared no max-age window. Independent reviewer oracle: at real
+// now 2026-10-11, observed 2026-10-12, no window, produced KNOWN.
+// Fail-closed rule: a PRESENT stamp that parses into the future of the
+// available reference (declared `freshness.now`, else the real wall clock)
+// is untrusted — window or not. Missing stamps keep their call-site
+// semantics; malformed stamps are untrusted on every path.
+// ---------------------------------------------------------------------------
+
+describe("F289-01: future observation timestamps fail closed even without a freshness window", () => {
+  it("F289-01 (review oracle): probe with a future observed_at and NO window is UNKNOWN, never KNOWN/healthy", () => {
+    const obs = projectNetworkProbe({
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 12 }, observedAt: "9999-01-01T00:00:00.000Z" },
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.value).toBe(null);
+    expect(JSON.stringify(obs).toLowerCase()).not.toContain("healthy");
+  });
+
+  it("F289-01 (review oracle): provider live KNOWN promotion with a future verified_at and NO window is UNKNOWN", () => {
+    const obs = projectProviderStatus({
+      name: "aliyun",
+      code_installed: true,
+      configured: true,
+      live_verified: true,
+      verified_at: "9999-01-01T00:00:00.000Z",
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.value).toBe(null);
+    // The raw claim stays visible in provenance; only the STATE fails closed.
+    expect(obs.provenance.observed_at).toBe("9999-01-01T00:00:00.000Z");
+  });
+
+  it("F289-01 (review oracle): generic ok read with a future observed_at and NO window is UNKNOWN, not KNOWN", () => {
+    const obs = projectReadOutcome<{ jobs: unknown[] }>({
+      objectId: "overview/jobs",
+      ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
+      source: "control-plane:/v1/jobs",
+      tenant: "default",
+      outcome: { kind: "ok", value: { jobs: [{}] }, observedAt: "9999-01-01T00:00:00.000Z" },
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.value).toBe(null);
+  });
+
+  it("F289-01: job summary ok read with a future observed_at and NO window is UNKNOWN, not KNOWN", () => {
+    const obs = projectJobSummary({
+      tenant: "default",
+      outcome: { kind: "ok", value: [{ job_id: "j1", state: "Completed" }], observedAt: "9999-01-01T00:00:00.000Z" },
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.value).toBe(null);
+  });
+
+  it("F289-01 no-window boundary (relative to the real clock): observedAt = now+60s is UNKNOWN, now-60s stays KNOWN", () => {
+    const future = projectNetworkProbe({
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 5 }, observedAt: new Date(Date.now() + 60_000).toISOString() },
+    });
+    expect(future.state).toBe("unknown");
+    expect(future.value).toBe(null);
+    const current = projectNetworkProbe({
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 5 }, observedAt: new Date(Date.now() - 60_000).toISOString() },
+    });
+    // Authorized no-window CURRENT observation keeps the fresh/KNOWN semantics.
+    expect(current.state).toBe("known");
+  });
+
+  it("F289-01 no-window boundary (fixed stamps): a far-past observed_at without a window keeps KNOWN", () => {
+    const obs = projectNetworkProbe({
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 5 }, observedAt: "2020-01-01T00:00:00.000Z" },
+    });
+    expect(obs.state).toBe("known");
+  });
+
+  it("F289-01: a malformed observed_at with NO window is UNKNOWN on the generic read path too (malformed stays fail-closed)", () => {
+    const obs = projectReadOutcome<{ jobs: unknown[] }>({
+      objectId: "overview/jobs",
+      ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
+      source: "control-plane:/v1/jobs",
+      tenant: "default",
+      outcome: { kind: "ok", value: { jobs: [{}] }, observedAt: "not-a-timestamp" },
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.value).toBe(null);
+  });
+
+  it("F289-01: a malformed observed_at with NO window fails the job summary empty path closed as well", () => {
+    const obs = projectJobSummary({
+      tenant: "default",
+      outcome: { kind: "ok", value: [], observedAt: "not-a-timestamp" },
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.value).toBe(null);
+  });
+
+  it("F289-01 positive control: parseable current stamps with NO window still project KNOWN on all three paths", () => {
+    const probe = projectNetworkProbe({
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 7 }, observedAt: "2020-01-01T00:00:00.000Z" },
+    });
+    expect(probe.state).toBe("known");
+    const provider = projectProviderStatus({
+      name: "aliyun",
+      code_installed: true,
+      configured: true,
+      live_verified: true,
+      verified_at: "2020-01-01T00:00:00.000Z",
+    });
+    expect(provider.state).toBe("known");
+    const generic = projectReadOutcome<{ jobs: unknown[] }>({
+      objectId: "overview/jobs",
+      ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
+      source: "control-plane:/v1/jobs",
+      tenant: "default",
+      outcome: { kind: "ok", value: { jobs: [{}] }, observedAt: "2020-01-01T00:00:00.000Z" },
+    });
+    expect(generic.state).toBe("known");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// F289-02 — projected map KEYS can never echo secret material (review #289
+// P2). The r1–r3 scrubbers sanitized values under secret-like keys but
+// copied arbitrary keys verbatim, so a source-controlled map key such as
+// `by_state["token=U02_CANARY_key"]` echoed credential material even with a
+// redacted value. Fix: job `by_state` keys are a bounded frozen CP state
+// taxonomy (non-enum states fold into a fixed `other` bucket, counts
+// preserved) and every projected map key is sanitized at the single output
+// boundary. Red line: the U02_CANARY string may appear in NO output key or
+// value.
+// ---------------------------------------------------------------------------
+
+describe("F289-02: projected map keys can never echo secret material", () => {
+  it("F289-02 (review oracle): a non-enum by_state key 'token=U02_CANARY_key' folds away — canary appears nowhere", () => {
+    const obs = projectJobSummary({
+      tenant: "default",
+      outcome: {
+        kind: "ok",
+        value: [
+          { job_id: "j1", state: "token=U02_CANARY_key" },
+          { job_id: "j2", state: "Completed" },
+        ],
+        observedAt: iso(-30_000),
+      },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("known");
+    // The row count stays truthful; only the attacker-shaped key is gone.
+    expect(obs.value?.jobs_total).toBe(2);
+    expect(Object.keys(obs.value?.by_state ?? {}).sort()).toEqual(["Completed", "other"].sort());
+    expect(obs.value?.by_state).toMatchObject({ Completed: 1, other: 1 });
+    const serialized = JSON.stringify(obs);
+    expect(serialized).not.toContain("U02_CANARY");
+  });
+
+  it("F289-02: a missing job state folds into the same bounded bucket instead of a raw '?' key", () => {
+    const obs = projectJobSummary({
+      tenant: "default",
+      outcome: {
+        kind: "ok",
+        value: [{ job_id: "j1" }, { job_id: "j2", state: "Failed" }],
+        observedAt: iso(-30_000),
+      },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("known");
+    expect(obs.value?.jobs_total).toBe(2);
+    expect(Object.keys(obs.value?.by_state ?? {}).sort()).toEqual(["Failed", "other"].sort());
+  });
+
+  it("F289-02: by_kind map keys carrying credential-pair material are redacted at the output boundary", () => {
+    const obs = projectLocalStorageWalk({
+      outcome: {
+        kind: "ok",
+        value: {
+          root: "/var/lib/ecf/storage",
+          exists: true,
+          walk_completed: true,
+          total_bytes: 100,
+          by_kind: { artifacts: { bytes: 50, files: 1 }, "token=U02_CANARY_key": { bytes: 50, files: 1 } },
+        },
+      },
+    });
+    expect(obs.state).toBe("known");
+    const serialized = JSON.stringify(obs);
+    expect(serialized).not.toContain("U02_CANARY");
+    // Non-secret kind keys survive untouched.
+    expect(Object.keys(obs.value?.by_kind ?? {})).toContain("artifacts");
+  });
+
+  it("F289-02: redactSecretMaterial never echoes a secret-bearing KEY (values alone were scrubbed before)", () => {
+    const projected = redactSecretMaterial({ "token=U02_CANARY_key": "v", api_key: "v2", clean: "keep me" });
+    const serialized = JSON.stringify(projected);
+    expect(serialized).not.toContain("U02_CANARY");
+    // Bare standard field names survive as keys with redacted values.
+    expect((projected as Record<string, unknown>).api_key).toBe("[REDACTED]");
+    expect((projected as Record<string, unknown>).clean).toBe("keep me");
+  });
+
+  it("F289-02 positive control: every frozen job state still produces its exact by_state key", () => {
+    const states = ["Queued", "Placing", "Acquiring", "Preparing", "Running", "Collecting", "Completed", "Failed", "Interrupted", "Cancelled"];
+    const obs = projectJobSummary({
+      tenant: "default",
+      outcome: {
+        kind: "ok",
+        value: states.map((state, i) => ({ job_id: `j${i}`, state })),
+        observedAt: iso(-30_000),
+      },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("known");
+    expect(obs.value?.jobs_total).toBe(states.length);
+    expect(obs.value?.by_state).toEqual(Object.fromEntries(states.map((s) => [s, 1])));
+    expect(JSON.stringify(obs.value?.by_state ?? {})).not.toContain("other");
   });
 });
