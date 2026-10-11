@@ -44,6 +44,88 @@ function errorMessage(err: unknown): string {
   return sanitizeErrorText(err instanceof Error ? err.message : String(err));
 }
 
+/**
+ * #76 same-target effect fence.
+ *
+ * D003 guarantees one active file-backed Store owner process. Inside that
+ * admitted process, multiple SshAccess facades may still race on the same
+ * target. Opens are shared because the provider operation is deterministic by
+ * operation_id and existing D001 tests require racing opens to converge.
+ * Close is exclusive: it cannot commit RELEASED while ANY open/reconcile call
+ * for that target is still awaiting a provider outcome, and no new open can
+ * start while close owns the target.
+ *
+ * This fence deliberately does NOT replace durable ownership. It closes the
+ * only remaining intra-process window in which a released g1 could allow g2 to
+ * be minted before an older g1 provider call returns. A process crash drops
+ * the fence, but also drops the in-flight caller; the durable nonterminal g1
+ * record remains the restart/reconciliation authority.
+ */
+interface BreakGlassEffectFence {
+  openers: number;
+  closing: boolean;
+}
+
+const breakGlassEffectFences = new WeakMap<object, Map<string, BreakGlassEffectFence>>();
+
+function effectFenceMap(store: object): Map<string, BreakGlassEffectFence> {
+  let map = breakGlassEffectFences.get(store);
+  if (map == null) {
+    map = new Map();
+    breakGlassEffectFences.set(store, map);
+  }
+  return map;
+}
+
+function breakGlassTargetKey(
+  deployment: string,
+  provider: string,
+  leaseId: string,
+  instanceId: string,
+): string {
+  return JSON.stringify([deployment, provider, leaseId, instanceId]);
+}
+
+function acquireOpenEffectFence(store: object, key: string): () => void {
+  const map = effectFenceMap(store);
+  const fence = map.get(key) ?? { openers: 0, closing: false };
+  if (fence.closing) {
+    throw new EcfError(
+      "conflict",
+      "break-glass target is closing; refusing a concurrent open/reconcile effect (D001 fail-closed)",
+    );
+  }
+  fence.openers += 1;
+  map.set(key, fence);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    fence.openers -= 1;
+    if (fence.openers === 0 && !fence.closing) map.delete(key);
+  };
+}
+
+function acquireCloseEffectFence(store: object, key: string): () => void {
+  const map = effectFenceMap(store);
+  const fence = map.get(key) ?? { openers: 0, closing: false };
+  if (fence.closing || fence.openers > 0) {
+    throw new EcfError(
+      "conflict",
+      "break-glass target has an open/reconcile effect in flight; refusing concurrent close (D001 fail-closed)",
+    );
+  }
+  fence.closing = true;
+  map.set(key, fence);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    fence.closing = false;
+    if (fence.openers === 0) map.delete(key);
+  };
+}
+
 export function createSshAccess(system: System): SshAccessControl {
   const resolve = (providerName: string): { provider: SshAccessProvider; port: (leaseId: string) => number } => {
     const provider = system.registry.get(providerName);
@@ -63,6 +145,15 @@ export function createSshAccess(system: System): SshAccessControl {
       const { provider, port } = resolve(input.provider);
       const p = port(input.lease_id);
       const src = `${input.source_ip}/32`;
+      const durableStore = store();
+      const targetKey = breakGlassTargetKey(
+        system.config.deployment,
+        input.provider,
+        input.lease_id,
+        input.instance_id,
+      );
+      const releaseEffectFence = acquireOpenEffectFence(durableStore, targetKey);
+      try {
       // D001 write-ahead + P1-06 atomic claim: the single live operation for
       // this target is claimed in one IMMEDIATE transaction — a restart/failed
       // attempt resumes it, and two racing openers converge on the SAME
@@ -153,12 +244,24 @@ export function createSshAccess(system: System): SshAccessControl {
         }
         throw err;
       }
+      } finally {
+        releaseEffectFence();
+      }
     },
 
     async close(input) {
       const { provider, port } = resolve(input.provider);
       const p = port(input.lease_id);
-      const record = store().findLiveBreakGlassByTarget(
+      const durableStore = store();
+      const targetKey = breakGlassTargetKey(
+        system.config.deployment,
+        input.provider,
+        input.lease_id,
+        input.instance_id,
+      );
+      const releaseEffectFence = acquireCloseEffectFence(durableStore, targetKey);
+      try {
+      const record = durableStore.findLiveBreakGlassByTarget(
         system.config.deployment,
         input.provider,
         input.lease_id,
@@ -218,6 +321,9 @@ export function createSshAccess(system: System): SshAccessControl {
         // never claims terminal success (D001 T08).
         store().updateBreakGlassState(record.operation_id, "error", errorMessage(err));
         throw err;
+      }
+      } finally {
+        releaseEffectFence();
       }
     },
   };

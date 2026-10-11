@@ -454,7 +454,11 @@ describe("CLI break-glass orchestration (D001)", () => {
     const access = createSshAccess(makeSystem(store, provider));
     try {
       const openPromise = access.open({ ...OPEN_INPUT }); // claimed (requested), provider call pending
-      await expect(access.close({ ...CLOSE_INPUT })).rejects.toThrowError(/requested|结果未知/);
+      // #76 fence: the close is refused at the same-target effect fence, before
+      // the record is even read — same fail-closed outcome, earlier checkpoint.
+      await expect(access.close({ ...CLOSE_INPUT })).rejects.toThrowError(
+        /requested|结果未知|open\/reconcile effect in flight/,
+      );
       expect(state.closeCalls).toHaveLength(0); // no provider close was attempted
 
       releaseOpen();
@@ -465,6 +469,71 @@ describe("CLI break-glass orchestration (D001)", () => {
       expect(rows).toHaveLength(1);
       expect(rows[0]?.state).toBe("released");
     } finally {
+      store.close();
+    }
+  });
+
+  it("P3-76: retry-open fences close and prevents a third open from minting g2 before g1 settles", async () => {
+    const store = new SqliteStore(":memory:");
+    const cloud = makeCloud();
+    const first = makeFakeProvider(cloud);
+    const accessA = createSshAccess(makeSystem(store, first.provider));
+    const accessB = createSshAccess(makeSystem(store, first.provider));
+    const accessC = createSshAccess(makeSystem(store, first.provider));
+    try {
+      // Establish a normal associated g1.
+      await accessA.open({ ...OPEN_INPUT });
+      const g1 = soleRecord(store);
+      expect(g1.state).toBe("associated");
+      expect(g1.allocation_id).toBe("eip-1");
+
+      // Hold a retry/reconcile open after it has entered provider.openSsh.
+      let releaseRetry!: () => void;
+      first.state.openGate = new Promise<void>((resolve) => {
+        releaseRetry = resolve;
+      });
+      const retry = accessA.open({ ...OPEN_INPUT });
+      expect(first.state.openCalls).toHaveLength(2);
+
+      // The pre-fix triple-race prerequisite is now impossible: close cannot
+      // commit g1 RELEASED while any same-target open provider effect is live.
+      await expect(accessB.close({ ...CLOSE_INPUT })).rejects.toThrowError(/open\/reconcile effect in flight|concurrent close/);
+      expect(first.state.closeCalls).toHaveLength(0);
+      expect(store.getBreakGlassByOperation(g1.operation_id)?.state).toBe("associated");
+
+      // A third OPEN remains legal (D001 P1-06 shared-open semantics) but it
+      // must converge on the same g1, never observe a released slot and mint g2.
+      const third = accessC.open({ ...OPEN_INPUT });
+      expect(first.state.openCalls).toHaveLength(3);
+      const during = store.listBreakGlassByTarget("dep-1", "aliyun", "lease-1", "i-1");
+      expect(during).toHaveLength(1);
+      expect(during[0]?.operation_id).toBe(g1.operation_id);
+
+      releaseRetry();
+      await Promise.all([retry, third]);
+      expect(cloud.allocations.size).toBe(1);
+      expect(store.listNonterminalBreakGlass()).toHaveLength(1);
+      expect(soleRecord(store).operation_id).toBe(g1.operation_id);
+
+      // Once all opens have settled, close can own the target exclusively.
+      first.state.openGate = null;
+      await accessB.close({ ...CLOSE_INPUT });
+      expect(store.getBreakGlassByOperation(g1.operation_id)?.state).toBe("released");
+      expect(cloud.allocations.size).toBe(0);
+
+      // A genuinely new lifecycle after the fenced close gets g2 normally.
+      await accessC.open({ ...OPEN_INPUT });
+      const rows = store.listBreakGlassByTarget("dep-1", "aliyun", "lease-1", "i-1");
+      expect(rows).toHaveLength(2);
+      // Both lifecycles land in the same created_at second, so the list order
+      // degenerates to the operation_id tiebreak — match rows by identity,
+      // never by position.
+      const g1Row = rows.find((r) => r.operation_id === g1.operation_id);
+      const g2Row = rows.find((r) => r.operation_id !== g1.operation_id);
+      expect(g1Row?.state).toBe("released");
+      expect(g2Row?.state).toBe("associated");
+    } finally {
+      first.state.openGate = null;
       store.close();
     }
   });
