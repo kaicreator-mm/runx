@@ -2845,8 +2845,9 @@ export async function main(): Promise<void> {
     controlPlaneAdminToken: process.env.ECF_ADMIN_TOKEN ?? process.env.ECF_CP_ADMIN_TOKEN ?? undefined,
     applicationAssertionSecret: process.env.ECF_APPLICATION_ASSERTION_SECRET ?? undefined,
     applicationAssertionKeyId: process.env.ECF_APPLICATION_ASSERTION_KEY_ID ?? undefined,
-    // Not a tenant switch: only an explicit deployment operator config pin.
-    effectiveTenant: process.env.ECF_DEPLOYMENT_EFFECTIVE_TENANT ?? undefined,
+    // Standalone direct server() has no authorized CLI/Store tenant proof:
+    // successor writes remain fail-closed unless the operator passes a
+    // trusted effectiveTenant through createAdminServer (CLI composition).
     reportsDir: process.env.ECF_REPORTS_DIR ?? undefined,
     bootstrapPassword: process.env.ECF_ADMIN_BOOTSTRAP_PASSWORD ?? undefined,
   });
