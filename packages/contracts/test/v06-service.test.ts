@@ -36,10 +36,14 @@ describe("C05 v0.6 Service/Exposure fail-closed contracts", () => {
     receipt_nonce: "nonce-01",
   });
   const current = {
+    exposure_id: "exposure-01", service_id: "service-01",
     effective_tenant: "tenant-01", deployment_id: "deployment-01",
-    policy_revision: "policy-01", lease_id: "lease-01", epoch: 4,
+    visibility: "authenticated" as const, protocol: "https" as const,
+    public_visibility_approved: false,
+    policy_revision: "policy-01", generation: 3, lease_id: "lease-01", epoch: 4,
     owner_id: "owner-01", agent_incarnation_id: "agent-01",
-    execution_id: "exec-01", route_generation: 3,
+    execution_id: "exec-01", approved_cell_ingress_identity: "cell-guard-01",
+    private_target_ref: "cell-private:service01", route_generation: 3,
   };
   const req = {
     route, now: "2026-10-12T10:00:00Z",
@@ -65,6 +69,24 @@ describe("C05 v0.6 Service/Exposure fail-closed contracts", () => {
     expect(admitV06IngressRequest({
       ...req, current: { ...current, route_generation: 4 },
     })).toEqual({ admitted: false, reason: "STALE_ROUTE" });
+  });
+
+  it("rejects stale Service generation, private target and ingress guard identity", () => {
+    expect(admitV06IngressRequest({
+      ...req, current: { ...current, generation: 4 },
+    })).toEqual({ admitted: false, reason: "STALE_ROUTE" });
+    expect(admitV06IngressRequest({
+      ...req, current: { ...current, private_target_ref: "cell-private:service02" },
+    })).toEqual({ admitted: false, reason: "STALE_ROUTE" });
+    expect(admitV06IngressRequest({
+      ...req, current: { ...current, approved_cell_ingress_identity: "cell-guard-02" },
+    })).toEqual({ admitted: false, reason: "GUARD_UNVERIFIED" });
+    expect(admitV06IngressRequest({
+      ...req, current: { ...current, service_id: "service-02" },
+    })).toEqual({ admitted: false, reason: "POLICY_DENIED" });
+    expect(admitV06IngressRequest({
+      ...req, current: { ...current, visibility: "public" },
+    })).toEqual({ admitted: false, reason: "POLICY_DENIED" });
   });
 
   it("CP outage and missing Cell data-plane guard always deny", () => {
