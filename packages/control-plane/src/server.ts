@@ -23,7 +23,8 @@ import { EnvironmentAgentRegistry } from "./environment-agent-registry.ts";
 import type { EnvironmentService } from "./environments.ts";
 import { composeEnvironmentDomainBase, composeEnvironmentDomainServices } from "./composition.ts";
 import type { ComposedEnvironmentDomain } from "./composition.ts";
-import { registerApplicationRoutes } from "./application-gateway.ts";
+import { registerApplicationRoutes, createHmacApplicationAssertionVerifier } from "./application-gateway.ts";
+import { createJobFromRevisionEndpoint, JOB_FROM_REVISION_INVOKE_PATH } from "./job-from-revision-endpoint.ts";
 import type { StorageCredentialsFactory } from "./agent-gateway.ts";
 import { CatalogService } from "./catalog.ts";
 import type { CatalogRefresher } from "./catalog.ts";
@@ -240,6 +241,42 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     : undefined;
 
   const api = createApi({ store, jobs, leases, pool, gateway, evidence, woodpecker, config, catalog, nodeImages });
+
+  // W01: the NEW versioned successor lane is not the frozen S0 application
+  // action matcher. A missing signer/explicit tenant exposes only typed 503
+  // and can NEVER reach K01; a bare CP service token is never identity.
+  const successorVerifier = config.principalChannel != null
+    ? createHmacApplicationAssertionVerifier({
+        secret: config.principalChannel.secret,
+        ...(config.principalChannel.keyId != null ? { keyId: config.principalChannel.keyId } : {}),
+      })
+    : undefined;
+  const successorEndpoint = config.effectiveTenant != null
+    ? createJobFromRevisionEndpoint({
+        effectiveTenant: config.effectiveTenant,
+        verifier: successorVerifier,
+        jobs,
+        now: clock,
+      })
+    : null;
+  api.post(JOB_FROM_REVISION_INVOKE_PATH, async (req, reply) => {
+    if (successorEndpoint == null) {
+      return reply.status(503).send({
+        ok: false, failure: { code: "unavailable", message: "successor effective tenant is not configured" },
+      });
+    }
+    const result = await successorEndpoint.handle(req.body);
+    if (result.ok) return reply.status(202).send(result);
+    const codes = {
+      invalid_request: 400,
+      unauthenticated: 401,
+      forbidden: 403,
+      not_visible: 404,
+      conflict: 409,
+      unavailable: 503,
+    } as const;
+    return reply.status(codes[result.failure.code]).send(result);
+  });
 
   // The ENV003 registry is still constructed by the pre-existing block below
   // from the effective environment service; the registry-bound services

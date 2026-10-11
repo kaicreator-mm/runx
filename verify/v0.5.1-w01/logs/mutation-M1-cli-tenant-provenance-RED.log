@@ -1,0 +1,41 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/i304-w01val[39m
+
+ [31m❯[39m [30m[46m @ecf/cli [49m[39m test/compose.test.ts [2m([22m[2m7 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[32m 253[2mms[22m[39m
+   [31m❯[39m W01-TENANT-SOURCE: config provenance participates in effective-tenant freshness [2m(2)[22m
+[31m     [31m×[31m does not mint fresh-default for a real config-file source whose DB is merely absent[39m[32m 24[2mms[22m[39m
+     [32m✓[39m an explicit tenant remains authoritative even when config came from a file[32m 11[2mms[22m[39m
+   [32m✓[39m WIR001 CLI composition (S5) [2m(5)[22m
+     [32m✓[39m WIR001-P1 wiring: buildSystem composes the environment domain and the API002 gateway on the assembled CP[32m 176[2mms[22m[39m
+     [32m✓[39m WIR001-K1: disabled capabilities surface as composition warnings with their exact reasons[32m 30[2mms[22m[39m
+     [32m✓[39m WIR001-Q3: the new config groups map explicitly onto the control-plane config[32m 3[2mms[22m[39m
+     [32m✓[39m WIR001-Q3 env: ECF_APPLICATION_ASSERTION_SECRET maps onto the principal channel[32m 2[2mms[22m[39m
+     [32m✓[39m WIR001-Q3 gate: an explicit gate config maps through to the CP config[32m 1[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/compose.test.ts[2m > [22mW01-TENANT-SOURCE: config provenance participates in effective-tenant freshness[2m > [22mdoes not mint fresh-default for a real config-file source whose DB is merely absent
+[31m[1mAssertionError[22m: expected 'default' to be null[39m
+
+[32m- Expected:[39m
+null
+
+[31m+ Received:[39m
+"default"
+
+[36m [2m❯[22m test/compose.test.ts:[2m46:64[22m[39m
+    [90m 44|[39m     // fresh-default, a real config file may not.
+    [90m 45|[39m     expect(controlPlaneConfig(config, null).effectiveTenant).toBe("def…
+    [90m 46|[39m     expect(controlPlaneConfig(config, source).effectiveTenant).toBeNul…
+    [90m   |[39m                                                                [31m^[39m
+    [90m 47|[39m
+    [90m 48|[39m     const system = buildSystem(config, {
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m6 passed[39m[22m[90m (7)[39m
+[2m   Start at [22m 00:03:39
+[2m   Duration [22m 3.98s[2m (import 59%, transform 34%, tests 7%)[22m
+

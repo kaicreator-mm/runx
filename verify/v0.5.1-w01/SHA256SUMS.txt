@@ -1,0 +1,29 @@
+# Committed Git blob SHA256 (sha256 of git cat-file blob bytes) at validation HEAD 058200c
+#
+2108f8aad8ad6ba78f7b269e58429464f55d445b90cf5bab61c842953a985acc  packages/admin/src/server.ts (git-blob-id=d7c8b9e369ab9aa2d090abaebe7d207645efbf63)
+699cdd6c8f0a6aef17ca2455c938c7cd793aa728d569ebe3463095b150b71765  packages/admin/test/w01-successor-routing.test.ts (git-blob-id=b1daf726446fa649257fe61ddd3461c148757051)
+74dc8b08e393a751588ff63acb506f31378a5b34f082e00c36f42d7a7c4586c0  packages/cli/src/commands/admin.ts (git-blob-id=5c01dfa36482fe660f4e0ad512c76afa35a8ea34)
+6e338188f4d24bebe427ccb17822c3a413da1de07373ffdfd84198ad1421dc87  packages/cli/src/commands/serve.ts (git-blob-id=d3223584ef105272962294b7fb1674442e5a1414)
+4984c791ad370a7f5390e8b642fee83afc44f2381545c0b3c088998597c7f4bd  packages/cli/src/compose.ts (git-blob-id=ee1c6162331c030d925d175208ec6151a22f8b41)
+9464e83f33299f9b37ba2bcc86d94acb0cf8fc7a9265a7cb55148c18dc9a9dbd  packages/cli/test/compose.test.ts (git-blob-id=da50292313703afc90e2dfba41ad6f8361efdfcc)
+0c5065c55911a8d8f2bb1ad95f7add22eed8731f438c4c583d745d87a3ae0238  packages/control-plane/src/config.ts (git-blob-id=b0e3531218e62ff74a14fc79c02fa25398417688)
+9a9a131c0460f7a61ffb0e76e6e089187a425fc0d58748fb14aa3946a21b062c  packages/control-plane/src/server.ts (git-blob-id=b2689f31066709b730a859f61dbee9d5db598bc6)
+58edd1703bcbbd15564c499919be6421cb5b4b59e319b038ea3f416e417ead9a  packages/control-plane/test/w01-real-successor-route.test.ts (git-blob-id=45f4384bbf20a2446127d6ac6ebe0070ac7583d4)
+
+# Evidence file SHA256 (working tree bytes)
+045f1215a59c37cec494c7c80563d50776b1a1d61ff892caae8769f2e95c502a *SUMMARY.md
+4ee80528fd1ad6c4f979e73fd80a67734d3ab209a37625a058d11ed8bc4bc2d2 *e2e-w01.mjs
+dbed472ffd75f1ae2383a40f4a0db4f0e9657ba4e7ab7d7d6006c70a810829c9 *logs/e2e-mitm-diagnostic.log
+0cfccd112235feb4d83053214d5999c7b07e259740784ec758c8511e8f545895 *logs/e2e-real-host-FINAL.log
+1d755a4be1ac1095d63ff5f108fb72ad101889713d3ea3e4d02d0dd4fbbe5278 *logs/focused-3suites-GREEN-after-restore.log
+e0caa3e4e92590408fc28fc27689c6a6951e1e5587f7b885861035801dcc24a0 *logs/focused-admin-prefix-99140f0c-RED.log
+6236e7d29d5c17031bb60ae8cf768c981a0f477eac7e6e545e05b8a6dc73e558 *logs/full-pnpm-test.log
+a8837cf27d8f9e4f979c17ea81176fad13bd939e8792b08520586b8861c88492 *logs/mutation-M1-cli-tenant-provenance-RED.log
+9f4664cf445d745a1ab4f998c2daec0be30ae51fb71d6c476f2f0eb52e35ddb8 *logs/mutation-M2-admin-tenant-guard-RED.log
+9abfeaf85c0f1e465372457fed5b524076182ada3be4adf740b30957071d79d3 *logs/mutation-M3-compound-3-layer-csrf-RED.log
+ed3445d0019a0b335129cbb8924c2f8d6da70e79daafaf2bbcfe60f993b77355 *logs/mutation-M3-single-layer-csrf-secure-GREEN.log
+7919a731b34ac02c6cb4992d7670346290344c0fed875733f9ab7cfc7d74f650 *logs/mutation-M3p-facade-layer-csrf-secure-GREEN.log
+fbc1ccc46d42ffec1a93609e3f87742a76c40d462ca6bfa1587a9cf2fe0ad284 *logs/mutation-M4-cp-hmac-key-parity-RED.log
+069be428478599eb0bf72f6c1d9463da29467f9a48f9cb0d138ed139fc3983d0 *logs/pnpm-r-typecheck.log
+af2aaffb0e6c65eb64fbfce7462cadeec7e55a9dbb3b0047c1dfd8b5cb683eb3 *logs/SHA256SRC-after-restore.txt
+03e66f8e722d49fe16724c2ceb089dbb11baa565cd1d01caadbbcb63df1f01d2 *logs/SHA256SRC-before.txt

@@ -24,6 +24,9 @@ import { environmentUiModule } from "./ui/environment-pages.ts";
 // UX002 Execution / History UI (S4 THIRD holder, #130): additive module import
 // for the single use() call below (one registration through the UX001 seam).
 import { executionUiModule } from "./ui/execution-pages.ts";
+import { workloadCreateUiModule } from "./ui/console-workload-create.ts";
+import { ADMIN_JFR_API_PATH, createAdminJobFromRevisionFacade } from "./job-from-revision-api.ts";
+import { projectJobSummary, projectReuseSource } from "./ui/console-observations.ts";
 
 /**
  * 把底层原始报错翻译成人话：按已知模式（前缀/包含匹配，大小写不敏感）给出
@@ -125,6 +128,8 @@ export const AdminServerConfigSchema = z.object({
   // closed with typed 503 (legacy routes unchanged).
   applicationAssertionSecret: z.string().nullish(),
   applicationAssertionKeyId: z.string().default(APPLICATION_ASSERTION_KEY_ID),
+  /** T01 W01: explicit deployment-effective tenant for the successor lane. */
+  effectiveTenant: z.string().min(1).nullish(),
   reportsDir: z.string().default("verify-reports"),
   bootstrapPassword: z.string().nullish(),
   autoRefreshSeconds: z.number().int().positive().default(15),
@@ -2722,6 +2727,47 @@ export function createAdminServer(
     return { jobs_total: jobs.length, by_state: byState, at: new Date().toISOString() };
   });
 
+  // W01 U02 trusted origin: CP I/O occurs inside authenticated Admin,
+  // caller-supplied telemetry provenance labels are never accepted as proof.
+  app.get("/api/v1/console/observations", async (req, reply) => {
+    const auth = requireRole("viewer")(req, reply);
+    if (!auth) return reply;
+    // W01 security pin: even historical accounts with a valid session must
+    // never turn a foreign AdminStore tenant into a CP owner read. Neither
+    // the browser nor an old persisted user row may select a deployment.
+    if (!config.effectiveTenant) {
+      return reply.status(503).send({
+        ok: false, error: { code: "unavailable", message: "deployment-effective tenant is not configured" },
+      });
+    }
+    if (auth.user.tenant !== config.effectiveTenant) {
+      return reply.status(403).send({
+        ok: false, error: { code: "forbidden", message: "deployment tenant mismatch" },
+      });
+    }
+    const tenant = config.effectiveTenant;
+    const observedAt = new Date().toISOString();
+    let jobs;
+    try {
+      const raw = await cp.listJobs({ tenant });
+      const rows = asArray<JobLike>(raw, "jobs")
+        .filter((j) => (j.spec?.job?.tenant ?? j.tenant ?? "default") === tenant);
+      jobs = projectJobSummary({
+        tenant, outcome: { kind: "ok" as const, value: rows, observedAt },
+        now: observedAt, maxAgeSeconds: 60,
+      });
+    } catch {
+      jobs = projectJobSummary({
+        tenant, outcome: { kind: "transport_error" as const, message: "CP owner unavailable" },
+      });
+    }
+    // Reuse has no authenticated owner port yet; never promote arbitrary
+    // client-provided hits, saved_bytes, or weak telemetry labels to KNOWN.
+    const reuse = (["oci", "npm", "pypi"] as const).map((ecosystem) =>
+      projectReuseSource({ ecosystem, tenant, telemetry: null, configured: false, supported: false }),
+    );
+    return reply.send({ jobs, reuse });
+  });
   // ---- API002 authenticated application API (S4 first holder, #127) ---------
   // Additive registration only: the existing legacy routes above are
   // untouched. The application routes resolve principals through the same
@@ -2746,6 +2792,39 @@ export function createAdminServer(
       requireOperator: requireRole("operator"),
     },
   );
+
+  // W01 successor Admin route: authenticate the ACTUAL stored session or
+  // Bearer principal via legacy requireRole BEFORE calling the leaf facade.
+  // Reuse its CSRF check, no body/query-supplied tenant, role or identity.
+  const jobFromRevisionFacade = createAdminJobFromRevisionFacade({
+    effectiveTenant: config.effectiveTenant ?? "",
+    controlPlaneUrl: config.controlPlaneUrl,
+    channel: {
+      secret: config.applicationAssertionSecret ?? null,
+      keyId: config.applicationAssertionKeyId,
+    },
+  });
+  app.post(ADMIN_JFR_API_PATH, async (req, reply) => {
+    const auth = requireRole("operator")(req, reply);
+    if (!auth) return reply;
+    if (!config.effectiveTenant) {
+      return reply.status(503).send({
+        ok: false, error: { code: "unavailable", message: "deployment-effective tenant is not configured" },
+      });
+    }
+    const requestPath = req.url.split("?")[0] ?? "";
+    const answer = await jobFromRevisionFacade.handle({
+      auth,
+      method: req.method,
+      path: requestPath,
+      query: (req.query ?? {}) as Record<string, unknown>,
+      body: req.body,
+      csrfVerified: auth.via === "token" || (req.body != null &&
+        typeof req.body === "object" &&
+        (req.body as Record<string, unknown>)["_csrf"] === auth.csrf),
+    });
+    return reply.status(answer.status).send(answer.body);
+  });
 
   // ---- UX001 Environment Management UI (S4 SECOND holder, #129) -----------
   // Additive registration only, through the shared ui/ seam: the legacy routes
@@ -2773,6 +2852,9 @@ export function createAdminServer(
   // output), execution history with diagnostics. Legacy routes, the API002
   // block and the UX001 module above stay untouched.
   uiRouter.use(executionUiModule());
+  // W01 is the only production mount of the merged U03 leaf. Keep the
+  // legacy /jobs/new and /environments routes unchanged.
+  uiRouter.use(workloadCreateUiModule());
   uiRouter.registerAll({
     app,
     page,
@@ -2805,6 +2887,9 @@ export async function main(): Promise<void> {
     controlPlaneAdminToken: process.env.ECF_ADMIN_TOKEN ?? process.env.ECF_CP_ADMIN_TOKEN ?? undefined,
     applicationAssertionSecret: process.env.ECF_APPLICATION_ASSERTION_SECRET ?? undefined,
     applicationAssertionKeyId: process.env.ECF_APPLICATION_ASSERTION_KEY_ID ?? undefined,
+    // Standalone direct server() has no authorized CLI/Store tenant proof:
+    // successor writes remain fail-closed unless the operator passes a
+    // trusted effectiveTenant through createAdminServer (CLI composition).
     reportsDir: process.env.ECF_REPORTS_DIR ?? undefined,
     bootstrapPassword: process.env.ECF_ADMIN_BOOTSTRAP_PASSWORD ?? undefined,
   });

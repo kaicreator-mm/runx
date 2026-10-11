@@ -1,0 +1,20 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/i304-w01val[39m
+
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/w01-real-successor-route.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 411[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/w01-successor-routing.test.ts [2m([22m[2m12 tests[22m[2m)[22m[33m 3428[2mms[22m[39m
+   [32m✓[39m W01 registered Admin A01 route and U03 actual UiModule [2m(12)[22m
+     [33m[2m✓[22m[39m a real operator session signs subject+fixed tenant and returns 202 Queued-only[33m 413[2mms[22m[39m
+     [33m[2m✓[22m[39m unconfigured effective tenant and signer do not issue CP calls[33m 517[2mms[22m[39m
+     [33m[2m✓[22m[39m unavailable CP owner never produces false zero or KNOWN reuse metrics[33m 347[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/compose.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 388[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m3 passed[39m[22m[90m (3)[39m
+[2m      Tests [22m [1m[32m24 passed[39m[22m[90m (24)[39m
+[2m   Start at [22m 00:07:23
+[2m   Duration [22m 5.62s[2m (import 39%, tests 32%, transform 29%)[22m
+
+[2m  Transform [22m [30m[46m @ecf/cli [49m[39m [33mtransforming modules took 2.21s[39m[2m · 41% of tracked time, re-done on every run[22m
+[2m            [22m [2mpersist transforms across runs with [22m[33mfsModuleCache: true[39m
+[2m            [22m [2mlearn more: https://vitest.dev/guide/improving-performance#caching-between-reruns[22m
+

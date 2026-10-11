@@ -1,0 +1,45 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/i304-w01val[39m
+
+ [31m❯[39m [30m[45m @ecf/admin [49m[39m test/w01-successor-routing.test.ts [2m([22m[2m12 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 4663[2mms[22m[39m
+   [31m❯[39m W01 registered Admin A01 route and U03 actual UiModule [2m(12)[22m
+     [33m[2m✓[22m[39m a real operator session signs subject+fixed tenant and returns 202 Queued-only[33m 819[2mms[22m[39m
+     [33m[2m✓[22m[39m denies {"role":"viewer","expected":403} before CP effect[33m 637[2mms[22m[39m
+     [33m[2m✓[22m[39m denies {"role":"admin","tenant":"foreign-w01","expected":403} before CP effect[33m 304[2mms[22m[39m
+     [33m[2m✓[22m[39m denies {"role":"operator","query":"?tenant=foreign-w01","expected":403} before CP effect[33m 354[2mms[22m[39m
+     [32m✓[39m denies {"role":"operator","data":{"tenant":"foreign-w01"},"expected":400} before CP effect[32m 278[2mms[22m[39m
+     [32m✓[39m denies {"role":"operator","data":{"runtime":{"digest":"sha256:bad"}},"expected":400} before CP effect[32m 270[2mms[22m[39m
+     [32m✓[39m denies {"role":"operator","csrf":"forged","expected":403} before CP effect[32m 264[2mms[22m[39m
+     [33m[2m✓[22m[39m unconfigured effective tenant and signer do not issue CP calls[33m 488[2mms[22m[39m
+     [32m✓[39m unavailable CP owner never produces false zero or KNOWN reuse metrics[32m 272[2mms[22m[39m
+[31m     [31m×[31m foreign historical viewer never reads CP owner observations (no CP I/O)[39m[33m 326[2mms[22m[39m
+     [33m[2m✓[22m[39m unproven deployment tenant never promotes CP observation to KNOWN[33m 328[2mms[22m[39m
+     [33m[2m✓[22m[39m U03 module is mounted through UI seam without changing old /jobs/new[33m 321[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/w01-successor-routing.test.ts[2m > [22mW01 registered Admin A01 route and U03 actual UiModule[2m > [22mforeign historical viewer never reads CP owner observations (no CP I/O)
+[31m[1mAssertionError[22m: expected 200 to be 403 // Object.is equality[39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- 403[39m
+[31m+ 200[39m
+
+[36m [2m❯[22m test/w01-successor-routing.test.ts:[2m184:30[22m[39m
+    [90m182|[39m         headers: { cookie: actor.cookie },
+    [90m183|[39m       });
+    [90m184|[39m       expect(out.statusCode).toBe(403);
+    [90m   |[39m                              [31m^[39m
+    [90m185|[39m       expect(out.json()).toMatchObject({ ok: false, error: { code: "fo…
+    [90m186|[39m       expect(fx.calls).toHaveLength(0);
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m11 passed[39m[22m[90m (12)[39m
+[2m   Start at [22m 00:04:05
+[2m   Duration [22m 7.27s[2m (tests 67%, transform 18%, import 15%)[22m
+
