@@ -197,7 +197,12 @@ export function signApplicationAssertion(input: SignAssertionInput): AdminContro
   }
   const keyId = input.channel.keyId ?? APPLICATION_ASSERTION_KEY_ID;
   const now = input.channel.now ?? (() => new Date().toISOString());
-  const issuedAt = now();
+  // #320: the CP's trusted clock is intentionally second-granularity
+  // (nowIso()). Floor the signer to that same granularity so a legitimate
+  // low-latency same-second request cannot appear to come from the future.
+  // Flooring shortens validity by <1s; it never widens the admission window.
+  const issuedMs = Date.parse(now());
+  const issuedAt = new Date(Math.floor(issuedMs / 1000) * 1000).toISOString();
   const ttl = input.channel.ttlSeconds ?? APPLICATION_ASSERTION_TTL_SECONDS;
   const payload: ApplicationAssertionPayload = {
     method: input.method,

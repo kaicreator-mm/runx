@@ -9,9 +9,11 @@ import {
   jobFromRevisionIntentFingerprint,
   parseJobFromRevisionRequest,
   sha256Hex,
+  isApplicationAssertionFresh,
 } from "@ecf/contracts";
 import {
   applicationAssertionProof,
+  signApplicationAssertion,
   type ApplicationAuthContext,
 } from "../src/application-api.ts";
 import {
@@ -113,6 +115,34 @@ function fixture(
   });
   return { calls, facade };
 }
+
+describe("API002-P2-320 — signer/verifier clock precision", () => {
+  it("floors sub-second issued_at so the same trusted CP second is fresh without widening verifier skew", () => {
+    const principal = {
+      subject: { kind: "user" as const, subject_id: "42", username: "clock-operator" },
+      role: "operator" as const,
+      tenant: TENANT,
+    };
+    const assertion = signApplicationAssertion({
+      channel: {
+        secret: SECRET,
+        now: () => "2026-10-11T09:30:00.987Z",
+        ttlSeconds: 120,
+      },
+      principal,
+      effectiveTenant: TENANT,
+      method: "POST",
+      path: CP_JFR_INVOKE_PATH,
+      body: JSON.stringify(rawWorkload()),
+      operationKey: CP_JFR_OPERATION_KEY,
+    });
+
+    expect(assertion.payload.issued_at).toBe("2026-10-11T09:30:00.000Z");
+    expect(assertion.payload.expires_at).toBe("2026-10-11T09:32:00.000Z");
+    expect(isApplicationAssertionFresh(assertion.payload, "2026-10-11T09:30:00Z")).toBe(true);
+    expect(assertion.proof).toBe(applicationAssertionProof(SECRET, assertion.payload, principal.subject));
+  });
+});
 
 describe("A01 — genuine subject-bound Admin to C02 successor invoke", () => {
   for (const role of ["operator", "admin"] as const) {
