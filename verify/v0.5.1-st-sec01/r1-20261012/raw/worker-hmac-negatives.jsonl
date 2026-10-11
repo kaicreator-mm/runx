@@ -1,0 +1,16 @@
+401 {"error":{"code":"unauthorized","message":"invalid agent token","details":null}}
+400 {"error":{"code":"validation","message":"invalid request","details":[{"code":"invalid_value","values":["booting","idle",
+401 {"error":{"code":"unauthorized","message":"missing Bearer agent token","details":null}}
+400 {"error":{"code":"validation","message":"invalid request","details":[{"code":"invalid_value","values":["booting","idle",
+401 {"error":{"code":"unauthorized","message":"invalid agent token","details":null}}
+401 {"error":{"code":"unauthorized","message":"agent token not valid for this lease","details":null}}
+401 {"error":{"code":"unauthorized","message":"missing Bearer agent token","details":null}}
+200 {"ack":true,"epoch_ok":false,"server_time":"2026-10-11T19:14:31Z","lease_expires_at":"2026-10-11T20:12:48.257Z","assignm
+401 {"error":{"code":"unauthorized","message":"invalid agent token","details":null}}
+401 {"error":{"code":"unauthorized","message":"agent token not valid for this lease","details":null}}
+401 {"error":{"code":"unauthorized","message":"missing Bearer agent token","details":null}}
+200 {"ack":true,"epoch_ok":false,"server_time":"2026-10-11T19:19:18Z","lease_expires_at":"2026-10-11T20:17:35.115Z","assignm
+401 {"error":{"code":"unauthorized","message":"invalid agent token","details":null}}
+401 {"error":{"code":"unauthorized","message":"agent token not valid for this lease","details":null}}
+401 {"error":{"code":"unauthorized","message":"missing Bearer agent token","details":null}}
+200 {"ack":true,"epoch_ok":false,"server_time":"2026-10-11T19:21:44Z","lease_expires_at":"2026-10-11T20:20:06.771Z","assignm

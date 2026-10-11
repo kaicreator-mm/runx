@@ -1,0 +1,51 @@
+
+===== cp-serve-final-log stdout/stderr =====
+[ecf] warning: environment capability disabled: build (build_backend_unconfigured)
+[ecf] warning: environment capability disabled: registry (registry_unconfigured)
+[ecf] warning: environment capability disabled: gate_intent (gate_intent_unconfigured)
+[ecf] warning: no providers registered — elastic placement will requeue jobs (fixed pool only)
+ECF control plane listening on http://127.0.0.1:8787
+  deployment:   q01-stsec01
+  home region:  fake-east
+  config file:  C:\xDev\kAiCreator\_tmp\i308-q01\ecf.cp.json
+  db:           C:\xDev\kAiCreator\_tmp\i308-q01\cp.sqlite
+  storage:      fs (.ecf/storage)
+  providers:    (none)
+  admin token:  required (Bearer)
+  endpoints:    GET http://127.0.0.1:8787/v1/health · POST http://127.0.0.1:8787/v1/jobs · GET http://127.0.0.1:8787/v1/leases · GET http://127.0.0.1:8787/v1/pool/nodes
+Press Ctrl+C to stop.
+
+
+===== cp-serve-final-log stdout/stderr =====
+[ecf] warning: environment capability disabled: build (build_backend_unconfigured)
+[ecf] warning: environment capability disabled: registry (registry_unconfigured)
+[ecf] warning: environment capability disabled: gate_intent (gate_intent_unconfigured)
+[ecf] warning: no providers registered — elastic placement will requeue jobs (fixed pool only)
+ECF control plane listening on http://127.0.0.1:8787
+  deployment:   q01-stsec01
+  home region:  fake-east
+  config file:  C:\xDev\kAiCreator\_tmp\i308-q01\ecf.cp.json
+  db:           C:\xDev\kAiCreator\_tmp\i308-q01\cp.sqlite
+  storage:      fs (.ecf/storage)
+  providers:    (none)
+  admin token:  required (Bearer)
+  endpoints:    GET http://127.0.0.1:8787/v1/health · POST http://127.0.0.1:8787/v1/jobs · GET http://127.0.0.1:8787/v1/leases · GET http://127.0.0.1:8787/v1/pool/nodes
+Press Ctrl+C to stop.
+
+
+===== cp-serve-final-log stdout/stderr =====
+[ecf] warning: environment capability disabled: build (build_backend_unconfigured)
+[ecf] warning: environment capability disabled: registry (registry_unconfigured)
+[ecf] warning: environment capability disabled: gate_intent (gate_intent_unconfigured)
+[ecf] warning: no providers registered — elastic placement will requeue jobs (fixed pool only)
+ECF control plane listening on http://127.0.0.1:8787
+  deployment:   q01-stsec01
+  home region:  fake-east
+  config file:  C:\xDev\kAiCreator\_tmp\i308-q01\ecf.cp.json
+  db:           C:\xDev\kAiCreator\_tmp\i308-q01\cp.sqlite
+  storage:      fs (.ecf/storage)
+  providers:    (none)
+  admin token:  required (Bearer)
+  endpoints:    GET http://127.0.0.1:8787/v1/health · POST http://127.0.0.1:8787/v1/jobs · GET http://127.0.0.1:8787/v1/leases · GET http://127.0.0.1:8787/v1/pool/nodes
+Press Ctrl+C to stop.
+
