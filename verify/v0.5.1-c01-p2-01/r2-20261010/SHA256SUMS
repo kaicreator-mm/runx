@@ -1,8 +1,13 @@
-9c03133f096237e2a9a9cf35fd7b7d6b983366c8f307dd448378ddb8564c501b *EVIDENCE.md
-9c4b664c5a6440561a770d033fa6cd459218865504b2efcffdfb53cc8f1eccf3 *frozen-identity.txt
-5c523523377d2c93d054d9037d144f7aceaa043592d0e29faa22b0bf82e340ab *guard-focused-raw.txt
-7412a2e5e036817a82b09a9ac48d8fb7efde70de82f711b384323c47dee9db32 *postfix-behavior-probe.txt
-362ecdc24fcd67f0c2ee9c625c07250a690c2c5d1e215ba184c74ea7373c5754 *prefix-escape-probe.txt
-8d44756919ab60b280a1f9a934fa84e7170ec5165771667e1c688ed9b86104f5 *test-fail-first-raw.txt
-ed59f78771b622b4541ca1b28b2c16b49699b87542732c7073532890b6185313 *test-green-raw.txt
-79ccafa0f90b5a3fe01d583709ef2bd26180ea91acd714fc18f47a5b8339eaab *typecheck-raw.txt
+# SHA256 manifest — recomputed 2026-10-11 from Git COMMITTED blob bytes (R3, #277 F-05 correction).
+# cmd: git cat-file blob HEAD:verify/v0.5.1-c01-p2-01/r2-20261010/<file> | sha256sum
+# The previous manifest recorded digests of CRLF-transformed working-tree views (and two stale
+# entries in this dir), which did not match the canonical committed bytes (review #287: r1 0/10, r2 6/8).
+# Log files themselves were never regenerated — only this manifest was corrected.
+9c03133f096237e2a9a9cf35fd7b7d6b983366c8f307dd448378ddb8564c501b  *EVIDENCE.md
+7254ec5d90f6fc0fc5a1eb652012b0628bc8e6aeefa620b56ff75daa0d473343  *frozen-identity.txt
+5c523523377d2c93d054d9037d144f7aceaa043592d0e29faa22b0bf82e340ab  *guard-focused-raw.txt
+7412a2e5e036817a82b09a9ac48d8fb7efde70de82f711b384323c47dee9db32  *postfix-behavior-probe.txt
+362ecdc24fcd67f0c2ee9c625c07250a690c2c5d1e215ba184c74ea7373c5754  *prefix-escape-probe.txt
+7b6560cb8e056a5a320ccf4f35f0e0792959f5e8355cad2c3d358fc35cdb2012  *test-fail-first-raw.txt
+ed59f78771b622b4541ca1b28b2c16b49699b87542732c7073532890b6185313  *test-green-raw.txt
+79ccafa0f90b5a3fe01d583709ef2bd26180ea91acd714fc18f47a5b8339eaab  *typecheck-raw.txt
