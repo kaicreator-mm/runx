@@ -58,6 +58,9 @@ describe("C01 v0.6 bounded API contracts", () => {
     expect(V06CommandEnvelopeSchema.safeParse({ ...command, kind: "docker.host.exec" }).success).toBe(false);
     expect(V06CommandEnvelopeSchema.safeParse({ ...command, tenant: "tenant-02" }).success).toBe(false);
     expect(V06CommandEnvelopeSchema.parse(command).kind).toBe("build.submit");
+    expect(V06CommandEnvelopeSchema.safeParse({
+      kind: "build.submit", request_id: "r1", idempotency_key: "k1",
+    }).success).toBe(false);
   });
 
   it("pins immutable input fingerprint independent of object key order", () => {
@@ -78,6 +81,10 @@ describe("C01 v0.6 bounded API contracts", () => {
     expect(V06CommandOutcomeSchema.safeParse({
       operation_id: "op-01", phase: "COMPLETED", observed_at: "2026-10-12T00:00:00Z",
       error: { code: "OPERATION_FAILED", safe_message: "not ready" },
+    }).success).toBe(false);
+    expect(V06CommandOutcomeSchema.safeParse({
+      operation_id: "op-01", phase: "FAILED", observed_at: "2026-10-12T00:00:00Z",
+      error: { code: "OPERATION_FAILED", safe_message: "token=secret-credential" },
     }).success).toBe(false);
     expect(V06CommandOutcomeSchema.safeParse({
       operation_id: "op-01", phase: "AMBIGUOUS", observed_at: "2026-10-12T00:00:00Z",
