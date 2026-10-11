@@ -103,8 +103,10 @@ export function admitV06IngressRequest(input: {
   cp_currentness_available: boolean;
   cell_guard_enforcing: boolean;
   current: Pick<V06ExposureRoutePlan,
-    "effective_tenant"|"deployment_id"|"policy_revision"|"lease_id"|
-    "epoch"|"owner_id"|"agent_incarnation_id"|"execution_id"|"route_generation">;
+    "exposure_id"|"service_id"|"effective_tenant"|"deployment_id"|
+    "visibility"|"protocol"|"public_visibility_approved"|"policy_revision"|
+    "generation"|"lease_id"|"epoch"|"owner_id"|"agent_incarnation_id"|
+    "execution_id"|"approved_cell_ingress_identity"|"private_target_ref"|"route_generation">;
 }): V06IngressAdmission {
   const { route: r, current: c } = input;
   if (!input.cp_currentness_available) return { admitted: false, reason: "CP_UNAVAILABLE" };
@@ -117,13 +119,21 @@ export function admitV06IngressRequest(input: {
   if (r.visibility === "public" && !r.public_visibility_approved) {
     return { admitted: false, reason: "POLICY_DENIED" };
   }
-  if (r.effective_tenant !== c.effective_tenant || r.deployment_id !== c.deployment_id ||
+  if (r.exposure_id !== c.exposure_id || r.service_id !== c.service_id ||
+      r.effective_tenant !== c.effective_tenant || r.deployment_id !== c.deployment_id ||
+      r.visibility !== c.visibility || r.protocol !== c.protocol ||
+      r.public_visibility_approved !== c.public_visibility_approved ||
       r.policy_revision !== c.policy_revision) {
     return { admitted: false, reason: "POLICY_DENIED" };
   }
-  if (r.lease_id !== c.lease_id || r.epoch !== c.epoch || r.owner_id !== c.owner_id ||
+  if (r.approved_cell_ingress_identity !== c.approved_cell_ingress_identity) {
+    return { admitted: false, reason: "GUARD_UNVERIFIED" };
+  }
+  if (r.generation !== c.generation || r.lease_id !== c.lease_id ||
+      r.epoch !== c.epoch || r.owner_id !== c.owner_id ||
       r.agent_incarnation_id !== c.agent_incarnation_id ||
-      r.execution_id !== c.execution_id || r.route_generation !== c.route_generation) {
+      r.execution_id !== c.execution_id || r.route_generation !== c.route_generation ||
+      r.private_target_ref !== c.private_target_ref) {
     return { admitted: false, reason: "STALE_ROUTE" };
   }
   return { admitted: true, exposure_id: r.exposure_id, route_generation: r.route_generation };
