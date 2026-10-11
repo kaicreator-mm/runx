@@ -2732,7 +2732,20 @@ export function createAdminServer(
   app.get("/api/v1/console/observations", async (req, reply) => {
     const auth = requireRole("viewer")(req, reply);
     if (!auth) return reply;
-    const tenant = tenantFilter(auth);
+    // W01 security pin: even historical accounts with a valid session must
+    // never turn a foreign AdminStore tenant into a CP owner read. Neither
+    // the browser nor an old persisted user row may select a deployment.
+    if (!config.effectiveTenant) {
+      return reply.status(503).send({
+        ok: false, error: { code: "unavailable", message: "deployment-effective tenant is not configured" },
+      });
+    }
+    if (auth.user.tenant !== config.effectiveTenant) {
+      return reply.status(403).send({
+        ok: false, error: { code: "forbidden", message: "deployment tenant mismatch" },
+      });
+    }
+    const tenant = config.effectiveTenant;
     const observedAt = new Date().toISOString();
     let jobs;
     try {
