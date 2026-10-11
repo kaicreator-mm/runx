@@ -1,0 +1,30 @@
+# pnpm -r typecheck (workspace recursive) — final r4 source bytes, LF-normalized, pre-commit
+# branch: task/v0.5.1-u02-265 (PR #267), worktree runx-i265-r4, session zcode-r4-u02-20261011-mainpar
+# expect: EXIT=0, every package typecheck Done; pnpm-lock.yaml unchanged (pnpm install --frozen-lockfile)
+Scope: 13 of 14 workspace projects
+packages/contracts typecheck$ tsc --noEmit -p tsconfig.json
+packages/contracts typecheck: Done
+packages/admin typecheck$ tsc --noEmit -p tsconfig.json
+packages/network typecheck$ tsc --noEmit -p tsconfig.json
+packages/provider-aliyun typecheck$ tsc --noEmit -p tsconfig.json
+packages/provider-tencent typecheck$ tsc --noEmit -p tsconfig.json
+packages/provider-tencent typecheck: Done
+packages/relay-npm typecheck$ tsc --noEmit -p tsconfig.json
+packages/provider-aliyun typecheck: Done
+packages/relay-pypi typecheck$ tsc --noEmit -p tsconfig.json
+packages/network typecheck: Done
+packages/spotpick typecheck$ tsc --noEmit -p tsconfig.json
+packages/relay-npm typecheck: Done
+packages/storage typecheck$ tsc --noEmit -p tsconfig.json
+packages/relay-pypi typecheck: Done
+packages/woodpecker typecheck$ tsc --noEmit -p tsconfig.json
+packages/admin typecheck: Done
+packages/spotpick typecheck: Done
+packages/woodpecker typecheck: Done
+packages/storage typecheck: Done
+packages/node-agent typecheck$ tsc --noEmit -p tsconfig.json
+packages/control-plane typecheck$ tsc --noEmit -p tsconfig.json
+packages/node-agent typecheck: Done
+packages/control-plane typecheck: Done
+packages/cli typecheck$ tsc --noEmit -p tsconfig.json
+packages/cli typecheck: Done
