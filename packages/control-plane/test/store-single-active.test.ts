@@ -53,14 +53,64 @@ function claimOn(store: SqliteStore, generation: number, target = "i-1"): string
     .operation_id;
 }
 
-/** Spawn the fixture child; resolve its process handle once it signals READY. */
-function startChild(mode: string, db: string, extra: string[] = []): { child: ReturnType<typeof spawn>; ready: string } {
+/** Spawn the fixture child and retain diagnostics for deterministic failures. */
+function startChild(mode: string, db: string, extra: string[] = []): {
+  child: ReturnType<typeof spawn>;
+  ready: string;
+  stderrText: () => string;
+} {
   const ready = join(dir, `ready-${mode}-${Math.random().toString(36).slice(2, 8)}`);
   const child = spawn(process.execPath, [FIXTURE, mode, db, ready, ...extra], {
     stdio: ["ignore", "pipe", "pipe"],
   });
-  child.stderr.on("data", (c: Buffer) => process.stderr.write(`[fixture] ${c}`));
-  return { child, ready };
+  let stderr = "";
+  child.stderr.on("data", (chunk: Buffer) => {
+    stderr += chunk.toString("utf8");
+    process.stderr.write(`[fixture] ${chunk}`);
+  });
+  return { child, ready, stderrText: () => stderr };
+}
+
+/**
+ * T02 P3 (#92): asynchronous READY wait so child exit/stderr events are
+ * observable. READY alone is not liveness proof under host load.
+ */
+async function waitForReadyHolder(
+  child: ReturnType<typeof spawn>,
+  ready: string,
+  stderrText: () => string,
+  timeoutMs = 20_000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    if (existsSync(ready)) {
+      if (child.exitCode !== null || child.killed || child.pid == null) {
+        throw new Error(
+          `lock-holder became non-live after READY: exit=${String(child.exitCode)} killed=${String(child.killed)} stderr=${stderrText().slice(0, 1200)}`,
+        );
+      }
+      try {
+        // signal 0 is a non-mutating OS liveness probe.
+        process.kill(child.pid, 0);
+      } catch (err) {
+        throw new Error(
+          `lock-holder READY file exists but OS process is not live: ${String(err)} stderr=${stderrText().slice(0, 1200)}`,
+        );
+      }
+      return;
+    }
+    if (child.exitCode !== null) {
+      throw new Error(
+        `lock-holder exited before READY: exit=${String(child.exitCode)} stderr=${stderrText().slice(0, 1200)}`,
+      );
+    }
+    if (Date.now() > deadline) {
+      throw new Error(
+        `timeout waiting for lock-holder READY at ${ready}; pid=${String(child.pid)} stderr=${stderrText().slice(0, 1200)}`,
+      );
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, 25));
+  }
 }
 
 function waitForFile(file: string, timeoutMs = 20_000): void {
@@ -112,9 +162,15 @@ describe("D003 single-active SQLite boundary", () => {
 
   it("T02: a second OS process is rejected before readiness while the owner holds the lock", async () => {
     const db = join(dir, "cp.sqlite");
-    const { child, ready } = startChild("hold-forever", db);
+    const { child, ready, stderrText } = startChild("hold-forever", db);
     try {
-      waitForFile(ready);
+      await waitForReadyHolder(child, ready, stderrText);
+      // Re-probe immediately before the competing Store construction so a
+      // slow/terminated fixture cannot manufacture a false-negative pass/fail.
+      const pid = child.pid; // const binding: TS narrowing survives the expect() closure
+      expect(child.exitCode, `holder exited unexpectedly: ${stderrText()}`).toBeNull();
+      expect(pid).not.toBeUndefined();
+      if (pid != null) expect(() => process.kill(pid, 0)).not.toThrow();
       const started = Date.now();
       // This test process is a genuinely separate OS process from the child.
       expect(() => new SqliteStore(db)).toThrowError(SqliteSingleActiveError);
