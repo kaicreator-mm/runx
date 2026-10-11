@@ -19,7 +19,10 @@ describe("C03 protocol and host/build network contract", () => {
     allowed_fallback: "none",
   });
   const receipt = V06NetworkEffectReceiptSchema.parse({
-    profile_revision: "net-r1", declared_authority_id: "npm-origin-01",
+    profile_revision: "net-r1", source_policy_revision: "sources-r1",
+    effective_tenant: "tenant-01", cell_id: "cell-01",
+    endpoint_ref: "proxy:cell01-npm", source_integrity_policy: "digest-and-origin",
+    allowed_fallback: "none", declared_authority_id: "npm-origin-01",
     observed_authority_id: "npm-origin-01", network_context: "buildkit_builder",
     enforcer_id: "enforcer-01", installed: true, verified_destination_policy: true,
     observed_external_bytes: 128, observed_cell_bytes: 1024,
@@ -38,6 +41,20 @@ describe("C03 protocol and host/build network contract", () => {
     expect(admitV06NetworkEffect({
       profile, binding: { ...binding, profile_revision: "older" }, receipt,
     })).toEqual({ admitted: false, reason: "POLICY_DRIFT" });
+  });
+
+  it("rejects endpoint, source policy, integrity and effective-tenant drift", () => {
+    const drifts = [
+      { profile: { ...profile, source_policy_revision: "sources-r2" }, binding, receipt },
+      { profile, binding: { ...binding, source_integrity_policy: "digest-optional" }, receipt },
+      { profile, binding: { ...binding, endpoint_ref: "proxy:unapproved" }, receipt },
+      { profile, binding: { ...binding, allowed_fallback: "exact_authority" as const }, receipt },
+      { profile, binding, receipt: { ...receipt, effective_tenant: "tenant-foreign" } },
+      { profile, binding, receipt: { ...receipt, cell_id: "cell-other" } },
+    ];
+    for (const drift of drifts) {
+      expect(admitV06NetworkEffect(drift)).toEqual({ admitted: false, reason: "POLICY_DRIFT" });
+    }
   });
 
   it("a Job netns receipt cannot prove a BuildKit builder or host route", () => {
