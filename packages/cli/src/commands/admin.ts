@@ -162,6 +162,11 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
       // unchanged). Never logged, never echoed.
       applicationAssertionSecret: ctx.env.ECF_APPLICATION_ASSERTION_SECRET ?? undefined,
       applicationAssertionKeyId: ctx.env.ECF_APPLICATION_ASSERTION_KEY_ID ?? undefined,
+      // W01: the tenant is pinned by trusted CLI config/embedded CP, NEVER
+      // a browser request selector or ECF_TENANT environment override.
+      effectiveTenant: values.dev
+        ? (system?.cp.config.effectiveTenant ?? undefined)
+        : (config.tenant ?? undefined),
       reportsDir: ctx.env.ECF_REPORTS_DIR ?? "verify-reports",
       bootstrapPassword,
     },
