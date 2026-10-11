@@ -1,0 +1,5 @@
+
+> @ecf/control-plane@0.1.0 typecheck C:\xDev\kAiCreator\runx\runx-i281-c02\packages\control-plane
+> tsc --noEmit -p tsconfig.json
+
+EXIT_TC_CP=0
