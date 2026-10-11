@@ -295,6 +295,17 @@ export function createJobFromRevisionEndpoint(deps: JobFromRevisionEndpointDeps)
           };
         }
 
+        // F298-01: the forwarded transport path itself MUST equal the path
+        // checked in the HMAC expected binding. A valid signature for this
+        // endpoint cannot authorize a DIFFERENT envelope.request.path.
+        // Reject before verifier/nonce consumption and before Store effects.
+        if (envelope.request.path !== JOB_FROM_REVISION_INVOKE_PATH) {
+          return {
+            ok: false,
+            failure: failure("forbidden", "job-from-revision invoke path is not the signed endpoint path"),
+          };
+        }
+
         // 3. Subject gate — a bare CP service bearer token has no bound user
         //    assertion and is NOT a subject; this invoke requires an actual
         //    admin principal subject (operator+ below).
