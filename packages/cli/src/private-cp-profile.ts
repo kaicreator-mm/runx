@@ -33,6 +33,14 @@
  *   operator-declared fact, and reachability beyond loopback requires an
  *   explicit external-deny ingress fact. The CP's in-server bearer check is a
  *   weak guard on legacy routes and is never treated as an ingress control.
+ * - The declared exposure and the measured bind must agree: a NONPRIVATE bind
+ *   (public literal — including the IPv4-mapped IPv6 spelling of one) declared
+ *   as private-network exposure is a contradiction and BLOCKS, and EVERY
+ *   non-loopback bind (private, wildcard, public, hostname) requires an
+ *   external-deny ingress fact to qualify.
+ * - Hostnames are never assumed private: an unclassifiable hostname is
+ *   disqualified both as a listen bind and as a container published-port
+ *   hostIp (only loopback/private IP literals can demonstrate denial).
  * - The single-use nonce anti-replay store of this CP build is IN-PROCESS
  *   (packages/control-plane/src/server.ts composes the application gateway,
  *   whose consume-nonce closure keeps a per-process Map): more than one
@@ -98,7 +106,8 @@ export type FirewallFact = z.infer<typeof FirewallFactSchema>;
 /**
  * Container published-port fact (docker -p style): the HOST ip/port the CP
  * port is published on. A loopback or private hostIp is an external-deny
- * fact; a public hostIp is an open publication and disqualifies.
+ * fact; a public hostIp is an open publication and disqualifies; a hostname
+ * hostIp is unclassifiable (never assumed private) and disqualifies.
  */
 export const ContainerPortFactSchema = z.object({
   kind: z.literal("container-published-port"),
@@ -243,13 +252,25 @@ export type ListenHostClass = "loopback" | "wildcard" | "private" | "hostname" |
 /**
  * Classify a bind address from its declaration alone (no DNS resolution —
  * a hostname stays "hostname" and is unclassifiable without a measurement).
+ *
+ * IPv4-mapped IPv6 literals (`::ffff:a.b.c.d`) are normalized to their
+ * embedded IPv4 before classification: the mapped spelling is the SAME
+ * address, so `::ffff:10.0.0.1` is private and `::ffff:203.0.113.10` is
+ * public. A malformed mapped tail (octet > 255) is not an address this
+ * module can prove anything about and falls through to "public" (fail
+ * closed).
  */
 export function classifyListenHost(host: string): ListenHostClass {
   const h = host.trim().toLowerCase();
-  if (h === "localhost" || h === "::1" || h.startsWith("127.") || h.startsWith("::ffff:127.")) {
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(h);
+  const mappedIPv4 = mapped?.[1];
+  if (mappedIPv4 !== undefined && mappedIPv4.split(".").every((octet) => Number(octet) <= 255)) {
+    return classifyListenHost(mappedIPv4);
+  }
+  if (h === "localhost" || h === "::1" || h.startsWith("127.")) {
     return "loopback";
   }
-  if (h === "0.0.0.0" || h === "::" || h === "*" || h === "::ffff:0.0.0.0") {
+  if (h === "0.0.0.0" || h === "::" || h === "*") {
     return "wildcard";
   }
   if (/^10(\.\d{1,3}){3}$/.test(h)) return "private";
@@ -278,6 +299,7 @@ export const CpIngressFindingCodes = {
   INGRESS_DENY_DECLARED_FALSE: "INGRESS_DENY_DECLARED_FALSE",
   FIREWALL_PORT_MISMATCH: "FIREWALL_PORT_MISMATCH",
   CONTAINER_PORT_PUBLIC: "CONTAINER_PORT_PUBLIC",
+  CONTAINER_PORT_HOST_UNCLASSIFIABLE: "CONTAINER_PORT_HOST_UNCLASSIFIABLE",
   UNKNOWN_UPSTREAM_PROXY: "UNKNOWN_UPSTREAM_PROXY",
   UNKNOWN_SERVICE_TOKEN: "UNKNOWN_SERVICE_TOKEN",
   ADMIN_TOKEN_ABSENT: "ADMIN_TOKEN_ABSENT",
@@ -298,8 +320,9 @@ const MESSAGES: Record<string, string> = {
     "explicitly denied external inbound. Real public reachability could only be measured by the later " +
     "real-host check (Q01) on a supported host, never declared.",
   [CpIngressFindingCodes.EXPOSURE_CONTRADICTION]:
-    "the declared exposure contradicts the declared bind (a loopback-only claim requires a loopback bind): " +
-    "fix the exposure declaration or the listen fact so they describe the same deployment.",
+    "the declared exposure contradicts the declared bind (a loopback-only claim requires a loopback bind, and " +
+    "a private-network claim requires a private or wildcard bind — a public bind contradicts it and is never " +
+    "a private network): fix the exposure declaration or the listen fact so they describe the same deployment.",
   [CpIngressFindingCodes.LISTEN_PROVENANCE_UNMEASURED]:
     "the listen fact is derived from the CLI config default (127.0.0.1): a default is NOT evidence of the " +
     "deployment bind — ECF_LISTEN_HOST or a config file may bind the real deployment elsewhere. Declare the " +
@@ -321,6 +344,10 @@ const MESSAGES: Record<string, string> = {
   [CpIngressFindingCodes.CONTAINER_PORT_PUBLIC]:
     "a container published-port fact publishes the CP port on a public host IP: re-publish the port bound to " +
     "a loopback or private host IP only.",
+  [CpIngressFindingCodes.CONTAINER_PORT_HOST_UNCLASSIFIABLE]:
+    "a container published-port fact names its host IP as a hostname, which this passive validator can neither " +
+    "resolve nor classify (a hostname may resolve anywhere and is never assumed private): re-publish the port " +
+    "bound to a concrete loopback or private host IP measured on the host.",
   [CpIngressFindingCodes.UNKNOWN_UPSTREAM_PROXY]:
     "an unknown upstream proxy sits in front of the CP and its deny/auth posture cannot be verified: remove " +
     "the proxy or replace it with a known, authenticating edge proxy before qualifying this deployment.",
@@ -380,7 +407,13 @@ export function evaluateCpIngressProfile(input: unknown): CpIngressVerdict {
   // 2. Exposure/bind consistency (contradictions are blocked, not softened).
   //    A hostname bind is UNCLASSIFIABLE, not known-non-loopback: with it, a
   //    loopback-only claim is unproven (disqualified below), not contradicted.
+  //    A PUBLIC bind under a private-network claim is a direct contradiction:
+  //    a public bind is never a private network (fail closed — review #294 P1).
   if (profile.exposure === "loopback-only" && (bindClass === "private" || bindClass === "public" || bindClass === "wildcard")) {
+    findings.push(
+      blocker(CpIngressFindingCodes.EXPOSURE_CONTRADICTION, msg(CpIngressFindingCodes.EXPOSURE_CONTRADICTION)),
+    );
+  } else if (profile.exposure === "private-network" && bindClass === "public") {
     findings.push(
       blocker(CpIngressFindingCodes.EXPOSURE_CONTRADICTION, msg(CpIngressFindingCodes.EXPOSURE_CONTRADICTION)),
     );
@@ -412,11 +445,13 @@ export function evaluateCpIngressProfile(input: unknown): CpIngressVerdict {
     );
   }
 
-  // 4. External-deny ingress facts: mandatory whenever the bind can be
-  //    reached beyond loopback (private or wildcard bind). This is the exact
-  //    anti-assumption: no ingress fact, no inferred denial — regardless of
-  //    the optional adminToken.
-  const needsIngressFact = bindClass === "private" || bindClass === "wildcard";
+  // 4. External-deny ingress facts: mandatory for EVERY non-loopback bind —
+  //    private, wildcard, public or hostname (a public bind additionally
+  //    contradicts a private exposure claim above; a hostname bind is already
+  //    disqualified as unclassifiable). This is the exact anti-assumption: no
+  //    ingress fact, no inferred denial — regardless of the optional
+  //    adminToken (review #294 P1: public binds previously skipped this).
+  const needsIngressFact = bindClass !== "loopback";
   if (needsIngressFact) {
     let satisfied = false;
     for (const fact of profile.ingress) {
@@ -447,6 +482,17 @@ export function evaluateCpIngressProfile(input: unknown): CpIngressVerdict {
             disqualifier(
               CpIngressFindingCodes.CONTAINER_PORT_PUBLIC,
               msg(CpIngressFindingCodes.CONTAINER_PORT_PUBLIC),
+            ),
+          );
+          continue;
+        }
+        if (hostIpClass === "hostname") {
+          // A hostname is never assumed private (review #294 P2-1): it could
+          // resolve anywhere, so it cannot demonstrate external denial.
+          findings.push(
+            disqualifier(
+              CpIngressFindingCodes.CONTAINER_PORT_HOST_UNCLASSIFIABLE,
+              msg(CpIngressFindingCodes.CONTAINER_PORT_HOST_UNCLASSIFIABLE),
             ),
           );
           continue;

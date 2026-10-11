@@ -113,6 +113,16 @@ describe("private CP profile qualification (D01 #276)", () => {
       });
     });
 
+    it("an IPv4-mapped private bind with an explicit external-deny firewall fact is QUALIFIED (normalized as its embedded IPv4)", () => {
+      const verdict = evaluateCpIngressProfile(
+        qualifyingPrivateNetworkProfile({
+          listen: { host: "::ffff:10.0.0.1", port: 8787, provenance: "measured" },
+        }),
+      );
+      expect(verdict.status).toBe("QUALIFIED");
+      expect(verdict.findings.filter((f) => f.severity !== "info")).toEqual([]);
+    });
+
     it("evaluation is deterministic and pure (same input → identical verdict, no IO)", () => {
       const a = evaluateCpIngressProfile(qualifyingPrivateNetworkProfile());
       const b = evaluateCpIngressProfile(qualifyingPrivateNetworkProfile());
@@ -326,6 +336,74 @@ describe("private CP profile qualification (D01 #276)", () => {
       expect(codes(verdict)).toContain("HOSTNAME_BIND_UNCLASSIFIABLE");
     });
 
+    it("P1: a measured public bind declared as private-network exposure is a fail-closed contradiction (BLOCKED)", () => {
+      const verdict = evaluateCpIngressProfile(
+        qualifyingPrivateNetworkProfile({
+          listen: { host: "203.0.113.10", port: 8787, provenance: "measured" },
+        }),
+      );
+      expect(verdict.status).toBe("BLOCKED");
+      expect(codes(verdict)).toContain("EXPOSURE_CONTRADICTION");
+      expect(verdict.oracle).toBeUndefined();
+    });
+
+    it("P1: a public bind never qualifies even with an external-deny firewall fact", () => {
+      const verdict = evaluateCpIngressProfile(
+        qualifyingPrivateNetworkProfile({
+          listen: { host: "203.0.113.10", port: 8787, provenance: "measured" },
+          ingress: [
+            { kind: "firewall", scope: "sg-cp", deniesExternalInbound: true, coveredPorts: [8787] },
+          ],
+        }),
+      );
+      expect(verdict.status).toBe("BLOCKED");
+      expect(codes(verdict)).toContain("EXPOSURE_CONTRADICTION");
+      expect(verdict.oracle).toBeUndefined();
+    });
+
+    it("P1: an IPv4-mapped public bind fails closed exactly like its embedded IPv4", () => {
+      const verdict = evaluateCpIngressProfile(
+        qualifyingPrivateNetworkProfile({
+          listen: { host: "::ffff:203.0.113.10", port: 8787, provenance: "measured" },
+        }),
+      );
+      expect(verdict.status).toBe("BLOCKED");
+      expect(codes(verdict)).toContain("EXPOSURE_CONTRADICTION");
+      expect(verdict.oracle).toBeUndefined();
+    });
+
+    it("P1: every non-loopback bind requires an external-deny fact (mapped private bind without one is NOT_QUALIFIED)", () => {
+      const verdict = evaluateCpIngressProfile(
+        qualifyingPrivateNetworkProfile({
+          listen: { host: "::ffff:10.0.0.1", port: 8787, provenance: "measured" },
+          ingress: [],
+        }),
+      );
+      expect(verdict.status).toBe("NOT_QUALIFIED");
+      expect(codes(verdict)).toContain("INGRESS_FACTS_MISSING");
+      expect(verdict.oracle).toBeUndefined();
+    });
+
+    it("P2-1: a container published-port fact with an unclassifiable hostname hostIp never satisfies the ingress requirement", () => {
+      const verdict = evaluateCpIngressProfile(
+        qualifyingPrivateNetworkProfile({
+          ingress: [{ kind: "container-published-port", hostIp: "docker-host.example.internal", hostPort: 8787 }],
+        }),
+      );
+      expect(verdict.status).toBe("NOT_QUALIFIED");
+      expect(codes(verdict)).toContain("CONTAINER_PORT_HOST_UNCLASSIFIABLE");
+      expect(verdict.oracle).toBeUndefined();
+    });
+
+    it("a container published-port fact bound to an IPv4-mapped private host IP counts as the ingress deny fact", () => {
+      const verdict = evaluateCpIngressProfile(
+        qualifyingPrivateNetworkProfile({
+          ingress: [{ kind: "container-published-port", hostIp: "::ffff:10.0.0.1", hostPort: 8787 }],
+        }),
+      );
+      expect(verdict.status).toBe("QUALIFIED");
+    });
+
     it("malformed / non-object / empty declarations are BLOCKED, never thrown past the caller", () => {
       for (const input of [null, undefined, 42, "profile", {}, { listen: { host: "" } }]) {
         const verdict = evaluateCpIngressProfile(input);
@@ -336,6 +414,16 @@ describe("private CP profile qualification (D01 #276)", () => {
   });
 
   describe("listen host classification", () => {
+    it("classifies IPv4-mapped IPv6 literals as their embedded IPv4 (safe normalization)", () => {
+      expect(classifyListenHost("::ffff:10.0.0.1")).toBe("private");
+      expect(classifyListenHost("::ffff:192.168.1.5")).toBe("private");
+      expect(classifyListenHost("::ffff:172.16.0.1")).toBe("private");
+      expect(classifyListenHost("::ffff:127.0.0.1")).toBe("loopback");
+      expect(classifyListenHost("::ffff:0.0.0.0")).toBe("wildcard");
+      expect(classifyListenHost("::ffff:203.0.113.10")).toBe("public");
+      expect(classifyListenHost("::ffff:999.1.1.1")).toBe("public");
+    });
+
     it("classifies loopback, wildcard, private and hostname binds", () => {
       expect(classifyListenHost("127.0.0.1")).toBe("loopback");
       expect(classifyListenHost("::1")).toBe("loopback");
