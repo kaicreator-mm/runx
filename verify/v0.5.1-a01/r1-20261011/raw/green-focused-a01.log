@@ -1,0 +1,10 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i282-validator[39m
+
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/job-from-revision-api.test.ts [2m([22m[2m28 tests[22m[2m)[22m[32m 48[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m28 passed[39m[22m[90m (28)[39m
+[2m   Start at [22m 20:51:40
+[2m   Duration [22m 804ms[2m (import 58%, transform 34%, tests 7%, worker 1%)[22m
+
