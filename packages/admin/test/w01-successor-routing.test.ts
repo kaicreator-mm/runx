@@ -167,6 +167,34 @@ describe("W01 registered Admin A01 route and U03 actual UiModule", () => {
       }
     } finally { fx.restore(); fx.store.close(); await fx.app.close(); }
   });
+  it("foreign historical viewer never reads CP owner observations (no CP I/O)", async () => {
+    const fx = fixture();
+    try {
+      const actor = await session(fx.app, fx.store, "viewer", FOREIGN);
+      const out = await fx.app.inject({
+        method: "GET", url: "/api/v1/console/observations",
+        headers: { cookie: actor.cookie },
+      });
+      expect(out.statusCode).toBe(403);
+      expect(out.json()).toMatchObject({ ok: false, error: { code: "forbidden" } });
+      expect(fx.calls).toHaveLength(0);
+    } finally { fx.restore(); fx.store.close(); await fx.app.close(); }
+  });
+
+  it("unproven deployment tenant never promotes CP observation to KNOWN", async () => {
+    const fx = fixture({ tenant: null });
+    try {
+      const actor = await session(fx.app, fx.store, "viewer");
+      const out = await fx.app.inject({
+        method: "GET", url: "/api/v1/console/observations",
+        headers: { cookie: actor.cookie },
+      });
+      expect(out.statusCode).toBe(503);
+      expect(out.json()).toMatchObject({ ok: false, error: { code: "unavailable" } });
+      expect(fx.calls).toHaveLength(0);
+    } finally { fx.restore(); fx.store.close(); await fx.app.close(); }
+  });
+
   it("U03 module is mounted through UI seam without changing old /jobs/new", async () => {
     const fx = fixture();
     try {
