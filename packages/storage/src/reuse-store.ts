@@ -552,16 +552,42 @@ export class ReuseObjectStore {
       return rejected("staging_failed", backendReason("reuse key derivation failed", err));
     }
 
-    const existing = await this.headQuiet(key);
-    if (existing !== undefined) {
-      // Physical truth wins over a local evicted marker: another store
-      // instance may have re-admitted this object on the shared backend.
+    // #238: content-addressed key existence is not integrity proof. Re-read and
+    // hash the PHYSICAL existing body before returning already_present. A corrupt
+    // object is removed only under the same-key fence and only when unpinned;
+    // then the caller may stage the known-good origin body and self-heal.
+    const existingDisposition = await this.runSameKeyExclusive(key, async () => {
+      const existing = await this.headQuiet(key);
+      if (existing === undefined) return { kind: "missing" as const };
+      const checked = await this.verifyExistingBody({
+        key,
+        meta: existing,
+        algorithm: identity.integrity.algorithm,
+        expectedDigest: identity.integrity.value,
+        expectedSizeBytes: identity.size_bytes ?? null,
+      });
+      if (checked.kind === "rejected") return checked;
+      if (checked.kind === "verified") return { kind: "existing" as const, meta: existing };
+      if (this.pins.has(key)) {
+        return rejected("in_use", "corrupt reuse object is pinned by an active lease and cannot be repaired yet");
+      }
+      try {
+        await this.backend.delete(key);
+      } catch (err) {
+        return rejected("staging_failed", backendReason("corrupt existing reuse object could not be removed", err));
+      }
+      this.index.delete(key);
+      this.evictedMarkers.delete(key);
+      return { kind: "missing" as const };
+    });
+    if (existingDisposition.kind === "rejected") return existingDisposition;
+    if (existingDisposition.kind === "existing") {
       this.evictedMarkers.delete(key);
       return {
         kind: "already_present",
         fingerprint: validated.fingerprint,
         key,
-        sizeBytes: existing.size_bytes,
+        sizeBytes: existingDisposition.meta.size_bytes,
         scope: identity.sharing_scope,
         tenantId: identity.tenant_id ?? null,
       };
@@ -745,24 +771,50 @@ export class ReuseObjectStore {
     //    quota_exceeded (§9.4 budgets gate new retained bytes only).
     const existing = await self.headQuiet(session.key);
     if (existing !== undefined) {
-      await self.discardSession(internal, "deduplicated against the already-published object");
-      self.evictedMarkers.delete(session.key);
-      self.ensureIndexed(session.key, {
-        fingerprint: session.fingerprint,
-        scope: session.scope,
-        tenantId: session.tenantId,
-        sizeBytes: existing.size_bytes,
-      });
-      return {
-        kind: "published",
-        fingerprint: session.fingerprint,
+      const checked = await self.verifyExistingBody({
         key: session.key,
-        sizeBytes: existing.size_bytes,
-        scope: session.scope,
-        tenantId: session.tenantId,
-        deduplicated: true,
-        publicationSync: { ok: true, dedup: true },
-      };
+        meta: existing,
+        algorithm: session.algorithm,
+        expectedDigest: session.expectedDigest,
+        expectedSizeBytes: session.expectedSizeBytes,
+      });
+      if (checked.kind === "rejected") {
+        await self.discardSession(internal, checked.reason);
+        return checked;
+      }
+      if (checked.kind === "verified") {
+        await self.discardSession(internal, "deduplicated against the verified already-published object");
+        self.evictedMarkers.delete(session.key);
+        self.ensureIndexed(session.key, {
+          fingerprint: session.fingerprint,
+          scope: session.scope,
+          tenantId: session.tenantId,
+          sizeBytes: existing.size_bytes,
+        });
+        return {
+          kind: "published",
+          fingerprint: session.fingerprint,
+          key: session.key,
+          sizeBytes: existing.size_bytes,
+          scope: session.scope,
+          tenantId: session.tenantId,
+          deduplicated: true,
+          publicationSync: { ok: true, dedup: true },
+        };
+      }
+      if (self.pins.has(session.key)) {
+        await self.discardSession(internal, "corrupt existing object is pinned");
+        return rejected("in_use", "corrupt reuse object is pinned by an active lease and cannot be repaired yet");
+      }
+      try {
+        await self.backend.delete(session.key);
+      } catch (err) {
+        await self.discardSession(internal, "corrupt existing object removal failed");
+        return rejected("staging_failed", backendReason("corrupt existing reuse object could not be removed", err));
+      }
+      self.index.delete(session.key);
+      self.evictedMarkers.delete(session.key);
+      // Continue with budgets + verified publish from THIS staged good body.
     }
 
     // 3. Budget checks (§9.4) with in-flight reservations: concurrently staged
@@ -1581,6 +1633,56 @@ export class ReuseObjectStore {
       scope: identity.sharing_scope,
       tenantId: identity.tenant_id ?? null,
     };
+  }
+
+  /**
+   * #238 physical-integrity check for dedup/recovery. HEAD is only existence
+   * metadata; this helper hashes the bytes that would actually be served.
+   * Native stream capability avoids mandatory full-buffering, with getBytes as
+   * the explicit degraded fallback. Read errors are bounded and never trigger
+   * destructive repair because corruption was not proven.
+   */
+  private async verifyExistingBody(input: {
+    key: string;
+    meta: StorageObjectMeta;
+    algorithm: ReuseIntegrityAlgorithm;
+    expectedDigest: string;
+    expectedSizeBytes: number | null;
+  }): Promise<{ kind: "verified"; sizeBytes: number } | { kind: "corrupt"; reason: string } | ReuseStoreRejection> {
+    if (input.expectedSizeBytes != null && input.meta.size_bytes !== input.expectedSizeBytes) {
+      return { kind: "corrupt", reason: "existing reuse object size does not match declared size_bytes" };
+    }
+    const hash = createHash(input.algorithm);
+    let readBytes = 0;
+    try {
+      const native = this.streamSource?.getStream(input.key) ?? undefined;
+      if (native != null) {
+        for await (const chunk of native) {
+          hash.update(chunk);
+          readBytes += chunk.byteLength;
+        }
+      } else {
+        const body = await this.backend.getBytes(input.key);
+        if (body === undefined) {
+          return rejected("staging_failed", "existing reuse object disappeared during integrity verification");
+        }
+        hash.update(body);
+        readBytes = body.byteLength;
+      }
+    } catch (err) {
+      return rejected("staging_failed", backendReason("existing reuse object integrity read failed", err));
+    }
+    if (readBytes !== input.meta.size_bytes) {
+      return { kind: "corrupt", reason: "existing reuse object byte count changed during integrity verification" };
+    }
+    if (input.expectedSizeBytes != null && readBytes !== input.expectedSizeBytes) {
+      return { kind: "corrupt", reason: "existing reuse object size does not match declared size_bytes" };
+    }
+    const digest = hash.digest("hex");
+    if (digest !== input.expectedDigest) {
+      return { kind: "corrupt", reason: "existing reuse object digest does not match its content-addressed identity" };
+    }
+    return { kind: "verified", sizeBytes: readBytes };
   }
 
   private guardReuseBodyKey(key: string, op: string): ReuseStoreRejection | null {
