@@ -9,7 +9,7 @@
  * Do not add this file to the shared index until X01 (single registry writer).
  */
 import { z } from "zod";
-import { IdSchema, TimestampSchema, sha256Hex, stableStringify } from "./common.ts";
+import { IdSchema, TimestampSchema, sha256Hex, stableStringify, sanitizeErrorText } from "./common.ts";
 import { ApplicationRoleSchema } from "./application-api.ts";
 
 export const V06_COMMAND_CONTRACT_VERSION = "0.6.0-c01-r0" as const;
@@ -94,7 +94,7 @@ export const V06CommandEnvelopeSchema = z.object({
   request_id: IdSchema,
   idempotency_key: z.string().trim().min(1).max(256),
   expected_revision: DomainId.optional(),
-  input: z.unknown(),
+  input: z.unknown().refine((value) => value !== undefined, { message: "command input must be supplied" }),
 }).strict();
 export type V06CommandEnvelope = z.infer<typeof V06CommandEnvelopeSchema>;
 
@@ -121,7 +121,7 @@ export const V06CommandOutcomeSchema = z.object({
   error: z.object({
     code: V06OperationErrorCodeSchema,
     /** Safe summary only; credentials, shell output, URLs and paths forbidden. */
-    safe_message: z.string().trim().min(1).max(300),
+    safe_message: z.string().trim().min(1).max(300).refine((message) => sanitizeErrorText(message) === message, { message: "error text must be redacted before publication" }),
   }).strict().optional(),
 }).strict().superRefine((out, ctx) => {
   if ((out.phase === "FAILED" || out.phase === "AMBIGUOUS") && out.error == null) {
