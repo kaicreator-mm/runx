@@ -546,21 +546,17 @@ export function registerEnvironmentPages(ctx: UiPageContext): void {
   app.get("/environments", async (req, reply) => {
     const auth = requireRole("viewer")(req, reply);
     if (!auth) return reply;
-    const query = (req.query ?? {}) as Record<string, unknown>;
-    const params = new URLSearchParams();
-    if (typeof query.tenant === "string" && query.tenant !== "") params.set("tenant", query.tenant);
-    if (typeof query.audit_reason === "string" && query.audit_reason !== "") params.set("audit_reason", query.audit_reason);
-    const url = `/api/v1/environments${params.size > 0 ? `?${params.toString()}` : ""}`;
-    const res = await api(auth, req)("GET", url);
+    // S01 (#275): the tenant/audit_reason query parameters are dead — this
+    // page NEVER forwards a tenant selection (no tenant selector is rendered,
+    // for admin either). Every API002 read is pinned to the deployment
+    // tenant by the verified principal; no foreign rows can appear.
+    const res = await api(auth, req)("GET", "/api/v1/environments");
     if (res.status !== 200) {
       const error = uiTypedError(res) ?? { code: "unavailable", message: "request could not be completed" };
       return reply.type("text/html").send(page(auth, "环境管理", "environments", renderApiFailure(error)));
     }
     const views = ((res.body as { environments?: ApplicationEnvironmentView[] }).environments ?? []);
-    const adminSelection = auth.user.role === "admin"
-      ? `<form method="get" action="/environments" class="form-row"><label>租户（审计跨租户选择）</label><input name="tenant" value="${escAttr(typeof query.tenant === "string" ? query.tenant : "")}" placeholder="默认本租户"><label>审计原因</label><input name="audit_reason" value="${escAttr(typeof query.audit_reason === "string" ? query.audit_reason : "")}" placeholder="必填（跨租户读取）"><button type="submit" class="ghost">应用</button></form><p class="muted">跨租户读取需携带审计原因；服务端判定并记录审计。</p>`
-      : "";
-    const body = `${adminSelection}${renderEnvironmentList(views.map((view) => ({ view })), canMutate(auth.user.role), csrfField(auth))}`;
+    const body = renderEnvironmentList(views.map((view) => ({ view })), canMutate(auth.user.role), csrfField(auth));
     return reply.type("text/html").send(page(auth, "环境管理", "environments", body));
   });
 

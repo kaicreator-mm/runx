@@ -14,7 +14,8 @@
  * manifest change (S5/WIR001 stays untouched).
  *
  * Oracles here: API002-P1 (operator lifecycle), P2 (machine Bearer
- * equivalence), P3 (admin audited cross-tenant), N1 (viewer read-only),
+ * equivalence), P3 (cross-tenant selection denied pre-sign, S01 #275),
+ * N1 (viewer read-only),
  * N3 (machine scope ceiling), N4 (forged scope inputs), N6 (fail-closed
  * configuration), N7 (CSRF), N8 (error safety), F2 (idempotency), F3
  * (legacy regression) and the route-level DC/MN narrowings.
@@ -757,7 +758,7 @@ describe("API002-P2 machine_bearer_equivalence", () => {
 // -- API002-P3 ---------------------------------------------------------------
 
 describe("API002-P3 admin_audited_cross_tenant", () => {
-  it("foreign read without selection is not_visible; with the audited selection it reads and the audit row is recorded", async () => {
+  it("foreign read without selection is not_visible; any cross-tenant selection (even audited) is denied pre-sign with zero CP calls and no audit row", async () => {
     // Seed a tenant-beta environment through the CP services (the tenant-beta
     // principal has no admin user in this suite). The create already makes the
     // live allocation; the fixture owner must mirror the durable authority.
@@ -813,18 +814,16 @@ describe("API002-P3 admin_audited_cross_tenant", () => {
     expect(stack.adminStore.listAudit(200).length).toBe(auditsBefore);
     expect((stack.gatewayCalls.get("handle") ?? 0) - callsBefore).toBe(0);
 
-    // audited selection => readable in the target tenant + audit row with reason
+    // S01 (#275) pre-sign effective-tenant scope: even WITH an audit reason the
+    // cross-tenant selection is denied BEFORE signing — no readable row, no
+    // audit row, zero gateway calls (single-tenant deployment; the frozen S0
+    // deriveApplicationTenant cross-tenant arm is unreachable from the admin
+    // plane).
     const audited = await injectJson(stack, adminActor, "GET", `/api/v1/environments/${createdB.environment.env_id}?tenant=${TENANT_B}&audit_reason=${encodeURIComponent("API002-P3 audited inspection")}`);
-    expect(audited.statusCode).toBe(200);
-    const auditedBody = audited.json() as { environment: { environment: { tenant: string } } };
-    expect(auditedBody.environment.environment.tenant).toBe(TENANT_B);
-    const auditRow = stack.adminStore.listAudit(10).find((entry) => entry.action === "application.cross_tenant");
-    expect(auditRow).toBeDefined();
-    expect(auditRow?.detail).toBe("API002-P3 audited inspection");
-    expect(auditRow?.target).toContain("environment:read");
-    // F-1 (Q8): the persisted row must answer WHICH tenant the cross-tenant
-    // access hit — the selected target tenant is recorded, not just the reason.
-    expect(auditRow?.target).toContain(`tenant=${TENANT_B}`);
+    expect(audited.statusCode).toBe(403);
+    expect((audited.json() as { error: { code: string } }).error.code).toBe("forbidden");
+    expect((stack.gatewayCalls.get("handle") ?? 0) - callsBefore).toBe(0);
+    expect(stack.adminStore.listAudit(200).some((entry) => entry.action === "application.cross_tenant")).toBe(false);
     void envBNow;
   });
 
@@ -910,7 +909,7 @@ describe("API002-N4 forged_scope_inputs", () => {
     expect((response.json() as { error: { code: string } }).error.code).toBe("invalid");
   });
 
-  it("an operator requesting a foreign tenant is forbidden before any CP call (admin_path_still_requires_audited_selection)", async () => {
+  it("an operator requesting a foreign tenant is forbidden before any CP call (selection_denied_presign_for_every_role_s01)", async () => {
     const callsBefore = stack.gatewayCalls.get("handle") ?? 0;
     const response = await injectJson(stack, operator, "GET", `/api/v1/environments?tenant=${TENANT_B}&audit_reason=operator-attempt`);
     expect(response.statusCode).toBe(403);

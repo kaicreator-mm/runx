@@ -427,6 +427,32 @@ function authorizeAndPrepare(
 ): ForwardDecision | ForwardFailure {
   const principal = resolveApplicationPrincipal(auth);
   const selection = requestedCrossTenant(req);
+  // S01 (#275) — pre-sign effective-tenant scope (single-tenant deployment,
+  // Product Amendment §2 ST-SEC01): an admin cross-tenant selection is denied
+  // HERE, BEFORE any assertion is signed, audited or sent (zero CP effect).
+  // The frozen S0 `deriveApplicationTenant` stays untouched; the admin plane
+  // simply no longer offers or forwards a cross-tenant selection, so its
+  // audited cross-tenant arm is unreachable from this deployment.
+  if (selection.tenant != null && selection.tenant !== principal.tenant) {
+    throw new ApplicationRouteError(403, {
+      code: "forbidden",
+      message: "cross-tenant selection is not available: the deployment tenant is fixed by the verified principal",
+      operation_id: null,
+      retryable: false,
+    });
+  }
+  // S01 (#275): the same scope applies to the admin-supplied build source
+  // tenant — a foreign `build.source.tenant` never reaches signing.
+  const sourceTenant = (req.body ?? null) as { build?: { source?: { tenant?: unknown } } } | null;
+  const requestedSourceTenant = sourceTenant?.build?.source?.tenant;
+  if (typeof requestedSourceTenant === "string" && requestedSourceTenant !== "" && requestedSourceTenant !== principal.tenant) {
+    throw new ApplicationRouteError(403, {
+      code: "forbidden",
+      message: "build source tenant is fixed by the verified principal",
+      operation_id: null,
+      retryable: false,
+    });
+  }
   // Frozen tenant derivation: non-admin tenant is fixed by the principal;
   // admin cross-tenant requires the explicit audited selection.
   const decision = deriveApplicationTenant(principal, selection.tenant, selection.auditReason);
