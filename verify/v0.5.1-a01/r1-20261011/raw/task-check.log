@@ -1,0 +1,330 @@
+-- lint (仓库未定义, 跳过)
+== typecheck ==
+
+> ecf@0.1.0 typecheck
+> pnpm -r typecheck
+
+Scope: 13 of 14 workspace projects
+packages/contracts typecheck$ tsc --noEmit -p tsconfig.json
+packages/contracts typecheck: Done
+packages/admin typecheck$ tsc --noEmit -p tsconfig.json
+packages/network typecheck$ tsc --noEmit -p tsconfig.json
+packages/provider-tencent typecheck$ tsc --noEmit -p tsconfig.json
+packages/provider-aliyun typecheck$ tsc --noEmit -p tsconfig.json
+packages/provider-tencent typecheck: Done
+packages/relay-npm typecheck$ tsc --noEmit -p tsconfig.json
+packages/provider-aliyun typecheck: Done
+packages/relay-pypi typecheck$ tsc --noEmit -p tsconfig.json
+packages/network typecheck: Done
+packages/spotpick typecheck$ tsc --noEmit -p tsconfig.json
+packages/relay-npm typecheck: Done
+packages/storage typecheck$ tsc --noEmit -p tsconfig.json
+packages/relay-pypi typecheck: Done
+packages/woodpecker typecheck$ tsc --noEmit -p tsconfig.json
+packages/spotpick typecheck: Done
+packages/admin typecheck: Done
+packages/woodpecker typecheck: Done
+packages/storage typecheck: Done
+packages/control-plane typecheck$ tsc --noEmit -p tsconfig.json
+packages/node-agent typecheck$ tsc --noEmit -p tsconfig.json
+packages/node-agent typecheck: Done
+packages/control-plane typecheck: Done
+packages/cli typecheck$ tsc --noEmit -p tsconfig.json
+packages/cli typecheck: Done
+== test ==
+
+> ecf@0.1.0 test
+> vitest run
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i282-validator[39m
+
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/console-nav.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 18[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/console-observations.test.ts [2m([22m[2m108 tests[22m[2m)[22m[32m 50[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/job-from-revision-api.test.ts [2m([22m[2m28 tests[22m[2m)[22m[32m 63[2mms[22m[39m
+ [2m[90m↓[39m[22m [30m[45m @ecf/admin [49m[39m test/ui-browser-p1p2.test.ts [2m([22m[2m2 tests[22m[2m | [22m[33m2 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[45m @ecf/admin [49m[39m test/ui-browser-execution.test.ts [2m([22m[2m2 tests[22m[2m | [22m[33m2 skipped[39m[2m)[22m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/application-api-subject-binding.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 274[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/application-api-context-upload.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 935[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/application-api.test.ts [2m([22m[2m18 tests[22m[2m)[22m[33m 1218[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/ssh-keys.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 205[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/tenant-config.test.ts [2m([22m[2m20 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[32m 104[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/private-cp-profile.test.ts [2m([22m[2m37 tests[22m[2m)[22m[32m 38[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/ui-environments.test.ts [2m([22m[2m29 tests[22m[2m)[22m[33m 2069[2mms[22m[39m
+   [32m✓[39m UX001-P1 create_build_ready_journey [2m(1)[22m
+     [33m[2m✓[22m[39m drives Create → context upload → build PUBLISHED → environment create → poll to terminal READY (no optimistic success)[33m 319[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/ui-execution.test.ts [2m([22m[2m19 tests[22m[2m)[22m[33m 2153[2mms[22m[39m
+   [32m✓[39m UX002-P1 execute_command_view_output_history [2m(1)[22m
+     [33m[2m✓[22m[39m operator submits the form → acceptance (nonterminal) → agent-driven terminal → output + history with diagnostics[33m 403[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/checkpoint.test.ts [2m([22m[2m47 tests[22m[2m)[22m[32m 72[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/compose.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 286[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/job-from-revision.test.ts [2m([22m[2m74 tests[22m[2m)[22m[32m 130[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/application-api-context-upload.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 327[2mms[22m[39m
+   [32m✓[39m ApplicationContextUploadRequestSchema (S0 additive amendment) [2m(5)[22m
+     [33m[2m✓[22m[39m accepts context bytes exactly at the 64 MiB decoded bound and rejects one byte over (bound exact, no decode needed)[33m 312[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/application-api.test.ts [2m([22m[2m31 tests[22m[2m)[22m[32m 79[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/local-nodes.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 363[2mms[22m[39m
+   [32m✓[39m createLocalNodeManager (dev) [2m(1)[22m
+     [33m[2m✓[22m[39m starts an in-process agent the CP accepts, and stops it[33m 361[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/environment.test.ts [2m([22m[2m47 tests[22m[2m)[22m[32m 54[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/log-ingestion.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 562[2mms[22m[39m
+   [32m✓[39m agent log ingestion round-trip (real HTTP, no wire workaround) [2m(1)[22m
+     [33m[2m✓[22m[39m sendLogs → route accepts → stored logs retrievable via GET /v1/jobs/:id/logs[33m 559[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/market-poller.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 660[2mms[22m[39m
+   [32m✓[39m createMarketPoller [2m(4)[22m
+     [33m[2m✓[22m[39m pollNow snapshots every provider region with cheapest-first offers[32m 300[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/application-api-review-repair.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 19[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/contracts.test.ts [2m([22m[2m23 tests[22m[2m)[22m[32m 30[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/resource-reuse.test.ts [2m([22m[2m17 tests[22m[2m)[22m[32m 40[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/runtime-revision.test.ts [2m([22m[2m56 tests[22m[2m)[22m[32m 42[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/e2e.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 2628[2mms[22m[39m
+   [32m✓[39m ecf e2e — AC1 fixed pool + AC2 elastic overflow [2m(1)[22m
+     [33m[2m✓[22m[39m completes the full local loop with all acceptance checks green[33m 2626[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/ssh-access-durable.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 2879[2mms[22m[39m
+   [32m✓[39m CLI break-glass orchestration (D001) [2m(14)[22m
+     [33m[2m✓[22m[39m P1-06/D003: a second concurrent file-backed Store connection is REFUSED (single-active); same-Store racers still converge on ONE operation[33m 2545[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/checkpoint-save.test.ts [2m([22m[2m33 tests[22m[2m)[22m[33m 1011[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/jobs-revision-binding.test.ts [2m([22m[2m33 tests[22m[2m)[22m[33m 719[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/allocation-restart.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 864[2mms[22m[39m
+   [32m✓[39m ALLOC001 restart/recovery [2m(2)[22m
+     [33m[2m✓[22m[39m ALLOC001-F2/K4: restart keeps live Job + Environment pool usage exactly once and does not re-add released Job history[33m 694[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/reuse-catalog.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 785[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/migrations.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 1167[2mms[22m[39m
+   [32m✓[39m WIR001 migration registry (K2) [2m(4)[22m
+     [33m[2m✓[22m[39m WIR001-F1: startup on a constructed v0.3 DB migrates additively in one transaction and preserves every v0.3 row[33m 594[2mms[22m[39m
+     [33m[2m✓[22m[39m WIR001-F5: a migration whose up() throws mid-transaction rolls back — user_version and prior state intact[33m 451[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/runtime-revisions.test.ts [2m([22m[2m22 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[33m 1475[2mms[22m[39m
+   [32m✓[39m RT003 runtime revision binding [2m(22)[22m
+     [33m[2m✓[22m[39m RT003-F4: additive startup migrates a real v0.3 database — durable facts unchanged, RT003 tables created empty, no re-seed, reopen idempotent[33m 467[2mms[22m[39m
+     [33m[2m✓[22m[39m RT003-F4b: additive startup recreates RT003 tables without changing representative pre-existing durable facts[33m 374[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/release-orchestration.test.ts [2m([22m[2m28 tests[22m[2m)[22m[33m 2464[2mms[22m[39m
+   [32m✓[39m RES001-F4 restart oracles (real on-disk SQLite, process kill + reopen) [2m(4)[22m
+     [33m[2m✓[22m[39m RES001-F4a: kill post-claim (internal SAVING) — reopen resolves FAILED+READY per CHK002 failure rules with no second capture[33m 517[2mms[22m[39m
+     [33m[2m✓[22m[39m RES001-F4b: kill post-C2 pre-compute — reopen re-drives the SAME effect identity, no recapture, no double release, converges RELEASED[33m 737[2mms[22m[39m
+     [33m[2m✓[22m[39m RES001-F4c: kill post-release-call pre-terminal — reopen commits from the durable released allocation without a second release effect[33m 887[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/node-image-durability.test.ts [2m([22m[2m23 tests[22m[2m)[22m[33m 1721[2mms[22m[39m
+   [32m✓[39m D002 control-plane reconstruction (file-backed reopen) [2m(5)[22m
+     [33m[2m✓[22m[39m D002-T10: API POST register persists; GET after CP reopen returns the same state[33m 383[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/reuse-telemetry.test.ts [2m([22m[2m21 tests[22m[2m)[22m[33m 1135[2mms[22m[39m
+   [32m✓[39m T-008 reuse telemetry aggregation [2m(21)[22m
+     [33m[2m✓[22m[39m T008-TENANT-01: more than 10k tenants truncate deterministically with an explicit flag instead of throwing[33m 1047[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/application-gateway-context-upload.test.ts [2m([22m[2m17 tests[22m[2m)[22m[33m 594[2mms[22m[39m
+   [32m✓[39m API002-AC-CTX-2 security_negatives [2m(9)[22m
+     [33m[2m✓[22m[39m type-rejects oversized context bytes BEFORE any storage effect (64 MiB decoded bound)[33m 418[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/environment-lifecycle.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 2289[2mms[22m[39m
+   [32m✓[39m ENV002-P1 unbounded durable idempotency resolution (#196) [2m(4)[22m
+     [33m[2m✓[22m[39m AC-P1-1: same key+input aged past the 100-entry window replays with zero effects and zero writer tokens[33m 352[2mms[22m[39m
+     [33m[2m✓[22m[39m AC-P1-3: a fresh key still admits a new operation with a writer token (admit path unchanged)[33m 347[2mms[22m[39m
+     [33m[2m✓[22m[39m AC-P1-3 durability: kill+reopen mid-sequence converges the aged key identically[33m 1134[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/api.test.ts [2m([22m[2m17 tests[22m[2m)[22m[33m 619[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/composition-callers.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 419[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/woodpecker.test.ts [2m([22m[2m18 tests[22m[2m)[22m[33m 630[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/allocation.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 400[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/gateway-gate.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 362[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/reuse-composition.test.ts [2m([22m[2m32 tests[22m[2m)[22m[33m 403[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/lifecycle-convergence.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 571[2mms[22m[39m
+   [32m✓[39m Lifecycle-Convergence #4 — manual Save dispatch + completion (§3c) [2m(3)[22m
+     [33m[2m✓[22m[39m LIFE-4-pos: the minted capture command reaches the polling node through the bridge; the SAVE op COMPLETES and the current pointer advances[33m 350[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/composition-owner-projection.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 363[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/admin.test.ts [2m([22m[2m40 tests[22m[2m)[22m[33m 9302[2mms[22m[39m
+   [32m✓[39m S001 fail-closed bootstrap [2m(8)[22m
+     [33m[2m✓[22m[39m S-T02: fresh DB + explicit secret creates exactly one admin that authenticates with it[33m 454[2mms[22m[39m
+   [32m✓[39m admin server auth + RBAC [2m(4)[22m
+     [33m[2m✓[22m[39m enforces role gates (viewer cannot submit, operator cannot manage users)[33m 340[2mms[22m[39m
+     [33m[2m✓[22m[39m requires CSRF on session-authenticated POSTs[33m 340[2mms[22m[39m
+   [32m✓[39m admin dev runtime (injected via `ecf admin --dev`) [2m(11)[22m
+     [33m[2m✓[22m[39m audit page records state-changing actions and is admin-only[33m 471[2mms[22m[39m
+     [33m[2m✓[22m[39m submit form builds a full JobSpec from fields (command quoting respected)[33m 473[2mms[22m[39m
+     [33m[2m✓[22m[39m dashboard banner marks providers real vs simulated (embedded mode)[33m 449[2mms[22m[39m
+     [33m[2m✓[22m[39m images page lists revisions and starts a build from a running lease instance[33m 308[2mms[22m[39m
+     [33m[2m✓[22m[39m leases page offers one-click SSH open/close via the injected control[33m 343[2mms[22m[39m
+     [33m[2m✓[22m[39m settings page manages ssh keys and submit defaults; the form prefills them[33m 351[2mms[22m[39m
+     [33m[2m✓[22m[39m market page drives the offer poller (adjustable interval, manual refresh)[33m 393[2mms[22m[39m
+     [33m[2m✓[22m[39m selftest page runs injected checks and renders them[33m 311[2mms[22m[39m
+   [32m✓[39m onboarding checklist [2m(2)[22m
+     [33m[2m✓[22m[39m ticks Completed-job + running-local-node rows (3/5) and hides the card once all five are done[33m 511[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/application-gateway.test.ts [2m([22m[2m33 tests[22m[2m)[22m[33m 544[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/build-adapter.test.ts [2m([22m[2m33 tests[22m[2m | [22m[33m2 skipped[39m[2m)[22m[33m 423[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/job-from-revision-endpoint.test.ts [2m([22m[2m31 tests[22m[2m)[22m[33m 326[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/node-image-ordering-restart.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 314[2mms[22m[39m
+   [32m✓[39m D002 restart-stable NodeImage ordering [2m(1)[22m
+     [33m[2m✓[22m[39m equal-created_at + null active keeps refFor and scheduler selection stable across reopen[33m 312[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/environment-store.test.ts [2m([22m[2m43 tests[22m[2m | [22m[33m22 skipped[39m[2m)[22m[33m 316[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/environment-agent-registry.test.ts [2m([22m[2m13 tests[22m[2m)[22m[32m 216[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/sweeper.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 231[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/gateway.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 418[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/scheduler.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 373[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/catalog-server.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 211[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/composition.test.ts [2m([22m[2m13 tests[22m[2m)[22m[32m 300[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/composition-completion.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 302[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/store-breakglass.test.ts [2m([22m[2m16 tests[22m[2m)[22m[32m 263[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/store.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 141[2mms[22m[39m
+ [2m[90m↓[39m[22m [30m[43m @ecf/control-plane [49m[39m test/build-adapter-real.test.ts [2m([22m[2m8 tests[22m[2m | [22m[33m7 skipped[39m[2m)[22m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/application-gateway-subject-binding.test.ts [2m([22m[2m16 tests[22m[2m)[22m[32m 83[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/store-enforcement.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 92[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/leases.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 80[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/jobs.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 59[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/pool.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 35[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/resume-orchestration.test.ts [2m([22m[2m36 tests[22m[2m)[22m[33m 5441[2mms[22m[39m
+   [32m✓[39m RES002-K1 READY commit fences (DC) [2m(4)[22m
+     [33m[2m✓[22m[39m RES002-DC-K1-pinned-moved: READY commit while the current reference moved rejects and mutates zero rows[33m 318[2mms[22m[39m
+   [32m✓[39m RES002-K3/K4 cleanup scope and fencing (DC) [2m(4)[22m
+     [33m[2m✓[22m[39m RES002-DC-K4-old-alloc-release: with the old generation's allocation row still live (synthetic RES001-skip), the resume path never releases it[33m 445[2mms[22m[39m
+   [32m✓[39m RES002-F2 restart oracles (real on-disk SQLite, process kill + reopen) [2m(3)[22m
+     [33m[2m✓[22m[39m RES002-F2a: kill post-claim (RESUMING) — reopen resolves FAILED + RELEASED, no READY claim, no replay, current intact[33m 843[2mms[22m[39m
+     [33m[2m✓[22m[39m RES002-F2b: kill post-acquire pre-prepare — reopen releases the recorded new-generation identity exactly once and restores RELEASED[33m 869[2mms[22m[39m
+     [33m[2m✓[22m[39m RES002-F2c: kill after in-memory command minting (post-mint) — durable state identical to post-acquire; identical convergence[33m 1285[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/accountant.test.ts [2m([22m[2m13 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/reuse-policy.test.ts [2m([22m[2m17 tests[22m[2m)[22m[32m 26[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/policy.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/job-gate.test.ts [2m([22m[2m44 tests[22m[2m)[22m[32m 34[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/fetch-wrapper.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 20[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/rate-limit.test.ts [2m([22m[2m13 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/gateway-config.test.ts [2m([22m[2m22 tests[22m[2m)[22m[32m 15[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/gate-watchdog-holder-target.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 19[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/gate-runtime-holder-target.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 46[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/gate-runtime.test.ts [2m([22m[2m29 tests[22m[2m)[22m[32m 73[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/namespace-target.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/gate-watchdog.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 125[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/network [49m[39m test/classifier.test.ts [2m([22m[2m20 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/checkpoint-restore-command.test.ts [2m([22m[2m7 tests[22m[2m | [22m[33m3 skipped[39m[2m)[22m[32m 66[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/oci-gated-runtime-runner.test.ts [2m([22m[2m13 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[32m 100[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/environment-runner.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 89[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/checkpoint-restore.test.ts [2m([22m[2m31 tests[22m[2m | [22m[33m6 skipped[39m[2m)[22m[32m 103[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/assignment-delivery-dedupe.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 145[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/host-provision.test.ts [2m([22m[2m19 tests[22m[2m)[22m[32m 168[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/checkpoint-capture.test.ts [2m([22m[2m40 tests[22m[2m | [22m[33m11 skipped[39m[2m)[22m[32m 241[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/runner-gate.test.ts [2m([22m[2m10 tests[22m[2m)[22m[33m 305[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/reaper.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 39[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/accounting.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 24[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/client.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 65[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/agent.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 35[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/reuse-oci-seam.test.ts [2m([22m[2m17 tests[22m[2m)[22m[32m 41[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/assignment-redelivery.regression.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 19[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/oci-gated-runtime.test.ts [2m([22m[2m38 tests[22m[2m)[22m[32m 149[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/logs.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 16[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/oci-gated-runtime-owner-fence.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+ [2m[90m↓[39m[22m [30m[43m @ecf/node-agent [49m[39m test/checkpoint-restore-linux.test.ts [2m([22m[2m10 tests[22m[2m | [22m[33m10 skipped[39m[2m)[22m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/runtime.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 1573[2mms[22m[39m
+   [32m✓[39m ProcessRuntime [2m(6)[22m
+     [33m[2m✓[22m[39m kills on timeout (SIGTERM → timedOut)[33m 1092[2mms[22m[39m
+ [2m[90m↓[39m[22m [30m[43m @ecf/node-agent [49m[39m test/environment-runner.real-tuple.test.ts [2m([22m[2m4 tests[22m[2m | [22m[33m4 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[43m @ecf/node-agent [49m[39m test/oci-gated-runtime.real-tuple.test.ts [2m([22m[2m15 tests[22m[2m | [22m[33m15 skipped[39m[2m)[22m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/runner.test.ts [2m([22m[2m11 tests[22m[2m)[22m[33m 2028[2mms[22m[39m
+   [32m✓[39m JobRunner failures [2m(6)[22m
+     [33m[2m✓[22m[39m timeout → Failed with message 'timeout'[33m 1053[2mms[22m[39m
+   [32m✓[39m JobRunner single concurrency (§14: one workflow per agent) [2m(2)[22m
+     [33m[2m✓[22m[39m abortCurrent kills the running job (reaper path) → Interrupted[33m 414[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/main-wiring.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 15[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/config.test.ts [2m([22m[2m13 tests[22m[2m)[22m[32m 50[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/node-agent [49m[39m test/composition-completion.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 69[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/security-tenant-scope.test.ts [2m([22m[2m52 tests[22m[2m)[22m[33m 15611[2mms[22m[39m
+   [32m✓[39m S01 legacy jobs tenant pin [2m(6)[22m
+     [33m[2m✓[22m[39m GET /jobs?tenant=foreign (admin) performs no foreign-tenant CP lookup and renders no foreign rows[33m 375[2mms[22m[39m
+   [32m✓[39m S01 user/token foreign-tenant mutations [2m(6)[22m
+     [33m[2m✓[22m[39m user create with a foreign tenant field is rejected with zero store write[33m 449[2mms[22m[39m
+     [33m[2m✓[22m[39m disable/enable and password rotate of a foreign-tenant user are rejected[33m 406[2mms[22m[39m
+     [33m[2m✓[22m[39m same-tenant token create/revoke still works (positive)[33m 363[2mms[22m[39m
+   [32m✓[39m S01 API002 pre-sign effective-tenant scope [2m(6)[22m
+     [33m[2m✓[22m[39m admin cross-tenant selection WITH audit reason is denied BEFORE signing: zero assertion calls, no audit row, no foreign rows[33m 311[2mms[22m[39m
+     [33m[2m✓[22m[39m same-tenant API002 read still signs with the PINNED tenant (positive; envelope audited)[33m 312[2mms[22m[39m
+     [33m[2m✓[22m[39m signed build mutation with a foreign source tenant is rejected PRE-SIGN (zero assertion calls)[33m 317[2mms[22m[39m
+     [33m[2m✓[22m[39m a mutation body carrying an unknown foreign tenant field fails S0 strict validation pre-sign (400, zero CP)[33m 302[2mms[22m[39m
+     [33m[2m✓[22m[39m GET /environments page (admin) renders NO tenant selector; foreign query params never reach the API; local-owner positives work[33m 324[2mms[22m[39m
+   [32m✓[39m S01 session/bearer discipline and secrets [2m(4)[22m
+     [33m[2m✓[22m[39m session POST without CSRF is 403; viewer role cannot submit jobs; viewer bearer cannot bypass the role ceiling[33m 487[2mms[22m[39m
+     [33m[2m✓[22m[39m Woodpecker/agent secrets are never echoed back by GET /woodpecker, and blank re-saves preserve stored secrets[33m 2967[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/provider-aliyun [49m[39m test/gc.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/provider-aliyun [49m[39m test/provider.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/provider-aliyun [49m[39m test/renew.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 17[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/provider-aliyun [49m[39m test/release.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 18[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/provider-aliyun [49m[39m test/stock.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/provider-aliyun [49m[39m test/observe.test.ts [2m([22m[2m16 tests[22m[2m)[22m[32m 21[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/provider-aliyun [49m[39m test/ssh-durable.test.ts [2m([22m[2m20 tests[22m[2m)[22m[32m 26[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/provider-aliyun [49m[39m test/acquire.test.ts [2m([22m[2m24 tests[22m[2m)[22m[32m 33[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/provider-aliyun [49m[39m test/ops.test.ts [2m([22m[2m16 tests[22m[2m)[22m[32m 36[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/provider-aliyun [49m[39m test/offers.test.ts [2m([22m[2m19 tests[22m[2m)[22m[32m 33[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/provider-tencent [49m[39m test/ssh-durable.test.ts [2m([22m[2m20 tests[22m[2m)[22m[32m 20[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/provider-tencent [49m[39m test/gc.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/provider-tencent [49m[39m test/offers.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 23[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/provider-tencent [49m[39m test/lifecycle.test.ts [2m([22m[2m38 tests[22m[2m)[22m[32m 40[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/provider-tencent [49m[39m test/provider.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 32[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/provider-tencent [49m[39m test/client-factory.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 210[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/spotpick [49m[39m test/observations.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/relay-npm [49m[39m test/relay-npm.test.ts [2m([22m[2m26 tests[22m[2m)[22m[32m 51[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/spotpick [49m[39m test/lease-engine.test.ts [2m([22m[2m13 tests[22m[2m)[22m[32m 15[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/spotpick [49m[39m test/fake.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 28[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/spotpick [49m[39m test/offer-engine.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 28[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/spotpick [49m[39m test/sweeper.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 18[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/spotpick [49m[39m test/catalog.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 20[2mms[22m[39m
+ [32m✓[39m [30m[42m @ecf/relay-pypi [49m[39m test/relay-pypi.test.ts [2m([22m[2m31 tests[22m[2m)[22m[32m 44[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/cli.test.ts [2m([22m[2m24 tests[22m[2m)[22m[33m 13587[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(6)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 1893[2mms[22m[39m
+     [33m[2m✓[22m[39m S-T09 (post-D003 rebind): a second simultaneous real admin process is refused at single-active Store admission before listen/bootstrap; an orderly restart of the same deployment still succeeds without a secret[33m 7833[2mms[22m[39m
+     [33m[2m✓[22m[39m S-T10 (split-CP / shared-admin adversarial race): two real admin processes on different CP DBs share one fresh admin DB — both genuinely observe empty users, exactly one salted admin is persisted, the loser fails closed on UNIQUE(username) before listening with no secret leakage, and a later no-secret restart succeeds[33m 3240[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/provider-aliyun [49m[39m test/ssh.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 2029[2mms[22m[39m
+   [32m✓[39m aliyun break-glass SSH [2m(3)[22m
+     [33m[2m✓[22m[39m openSsh authorizes the derived port and attaches a temporary EIP[33m 1009[2mms[22m[39m
+     [33m[2m✓[22m[39m closeSsh revokes only OUR rule on that port and releases the attached EIP[33m 1016[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/storage [49m[39m test/mem.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/storage [49m[39m test/cache.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/storage [49m[39m test/credentials.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/storage [49m[39m test/fs.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 46[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/storage [49m[39m test/reuse-store-t010-deferred.test.ts [2m([22m[2m15 tests[22m[2m)[22m[32m 67[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/storage [49m[39m test/reuse-store.test.ts [2m([22m[2m47 tests[22m[2m)[22m[32m 79[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/storage [49m[39m test/oss.test.ts [2m([22m[2m20 tests[22m[2m)[22m[32m 22[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/storage [49m[39m test/artifacts.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 67[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/woodpecker [49m[39m test/bootstrap.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/woodpecker [49m[39m test/client-http.test.ts [2m([22m[2m17 tests[22m[2m)[22m[32m 35[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/storage [49m[39m test/checkpoints.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 19[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/woodpecker [49m[39m test/loop.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 16[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/woodpecker [49m[39m test/tick.test.ts [2m([22m[2m16 tests[22m[2m)[22m[32m 24[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/woodpecker [49m[39m test/ecf-http.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/woodpecker [49m[39m test/decision.test.ts [2m([22m[2m20 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/store-single-active.test.ts [2m([22m[2m11 tests[22m[2m)[22m[33m 15687[2mms[22m[39m
+   [32m✓[39m D003 single-active SQLite boundary [2m(11)[22m
+     [33m[2m✓[22m[39m T02: a second OS process is rejected before readiness while the owner holds the lock[33m 5662[2mms[22m[39m
+     [33m[2m✓[22m[39m T04: orderly handover — close() releases the lock even while the former owner process stays alive[33m 3031[2mms[22m[39m
+     [33m[2m✓[22m[39m T05: abrupt owner death mid-uncommitted-transaction — SQLite auto-recovery keeps only committed data[33m 790[2mms[22m[39m
+     [33m[2m✓[22m[39m T08: distinct error classes — bounded busy(5/6) vs CANTOPEN(14) vs NOTADB(26) vs READONLY(8)[33m 3169[2mms[22m[39m
+     [33m[2m✓[22m[39m T12: composition startup failure — a second control plane cannot start or listen while the owner is active[33m 2784[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/critical-journeys.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 26527[2mms[22m[39m
+   [32m✓[39m INT001 Critical Journeys [2m(3)[22m
+     [33m[2m✓[22m[39m J1 (INT-U3/U4): CP start -> admin bootstrap -> gated assignment -> completion -> restart cycle; one authoritative gate path[33m 4736[2mms[22m[39m
+     [33m[2m✓[22m[39m J2 (INT-X3): CP restart with an ACTIVE assignment — outage heartbeats fail, store recovers, no duplicate enforcement[33m 21588[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m145 passed[39m[22m[2m | [22m[33m6 skipped[39m[90m (151)[39m
+[2m      Tests [22m [1m[32m2428 passed[39m[22m[2m | [22m[33m87 skipped[39m[90m (2516)[39m
+[2m   Start at [22m 20:55:22
+[2m   Duration [22m 32.18s[2m (tests 47%, import 30%, transform 23%)[22m
+
+[2m  Transform [22m [30m[46m @ecf/contracts [49m[39m [33mtransforming modules took 2.03s[39m[2m · 37% of tracked time, re-done on every run[22m
+[2m            [22m [2mpersist transforms across runs with [22m[33mfsModuleCache: true[39m
+[2m            [22m [2mlearn more: https://vitest.dev/guide/improving-performance#caching-between-reruns[22m
+
+[2m  Transform [22m [30m[46m @ecf/network [49m[39m [33mtransforming modules took 4.31s[39m[2m · 45% of tracked time, re-done on every run[22m
+[2m            [22m [2mpersist transforms across runs with [22m[33mfsModuleCache: true[39m
+[2m            [22m [2mlearn more: https://vitest.dev/guide/improving-performance#caching-between-reruns[22m
+
+[2m  Transform [22m [30m[43m @ecf/node-agent [49m[39m [33mtransforming modules took 7.34s[39m[2m · 31% of tracked time, re-done on every run[22m
+[2m            [22m [2mpersist transforms across runs with [22m[33mfsModuleCache: true[39m
+[2m            [22m [2mlearn more: https://vitest.dev/guide/improving-performance#caching-between-reruns[22m
+
+[2m  Transform [22m [30m[46m @ecf/provider-aliyun [49m[39m [33mtransforming modules took 4.82s[39m[2m · 40% of tracked time, re-done on every run[22m
+[2m            [22m [2mpersist transforms across runs with [22m[33mfsModuleCache: true[39m
+[2m            [22m [2mlearn more: https://vitest.dev/guide/improving-performance#caching-between-reruns[22m
+
+[2m  Transform [22m [30m[43m @ecf/provider-tencent [49m[39m [33mtransforming modules took 2.49s[39m[2m · 48% of tracked time, re-done on every run[22m
+[2m            [22m [2mpersist transforms across runs with [22m[33mfsModuleCache: true[39m
+[2m            [22m [2mlearn more: https://vitest.dev/guide/improving-performance#caching-between-reruns[22m
+
+[2m  Transform [22m [30m[43m @ecf/spotpick [49m[39m [33mtransforming modules took 2.61s[39m[2m · 54% of tracked time, re-done on every run[22m
+[2m            [22m [2mpersist transforms across runs with [22m[33mfsModuleCache: true[39m
+[2m            [22m [2mlearn more: https://vitest.dev/guide/improving-performance#caching-between-reruns[22m
+
+[2m  Transform [22m [30m[43m @ecf/storage [49m[39m [33mtransforming modules took 3.70s[39m[2m · 43% of tracked time, re-done on every run[22m
+[2m            [22m [2mpersist transforms across runs with [22m[33mfsModuleCache: true[39m
+[2m            [22m [2mlearn more: https://vitest.dev/guide/improving-performance#caching-between-reruns[22m
+
+task-check: 全绿
