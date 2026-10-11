@@ -9,7 +9,7 @@
  * Do not add this file to the shared index until X01 (single registry writer).
  */
 import { z } from "zod";
-import { IdSchema, TimestampSchema, sha256Hex, stableStringify, sanitizeErrorText } from "./common.ts";
+import { IdSchema, TimestampSchema, sha256Hex, stableStringify } from "./common.ts";
 import { ApplicationRoleSchema } from "./application-api.ts";
 
 export const V06_COMMAND_CONTRACT_VERSION = "0.6.0-c01-r0" as const;
@@ -113,6 +113,14 @@ export const V06OperationErrorCodeSchema = z.enum([
   "INVALID", "DENIED", "NOT_VISIBLE", "UNSUPPORTED", "CONFLICT",
   "UNAVAILABLE", "AMBIGUOUS", "OPERATION_FAILED",
 ]);
+/** Only audited static client-safe templates are allowed in API/MCP outcomes.
+ * Raw provider errors, URLs, paths, secrets and shell output remain in protected
+ * server-side audit records, never user-facing operation outcomes. */
+export const V06SafeErrorMessageSchema = z.enum([
+  "invalid request", "request denied", "resource not visible",
+  "unsupported operation", "revision conflict", "resource unavailable",
+  "provider state unknown", "operation failed", "not ready",
+]);
 export const V06CommandOutcomeSchema = z.object({
   operation_id: IdSchema,
   phase: V06OperationPhaseSchema,
@@ -120,8 +128,8 @@ export const V06CommandOutcomeSchema = z.object({
   resource_ref: DomainId.optional(),
   error: z.object({
     code: V06OperationErrorCodeSchema,
-    /** Safe summary only; credentials, shell output, URLs and paths forbidden. */
-    safe_message: z.string().trim().min(1).max(300).refine((message) => sanitizeErrorText(message) === message, { message: "error text must be redacted before publication" }),
+    /** Caller must select a fixed template, never include raw exception text. */
+    safe_message: V06SafeErrorMessageSchema,
   }).strict().optional(),
 }).strict().superRefine((out, ctx) => {
   if ((out.phase === "FAILED" || out.phase === "AMBIGUOUS") && out.error == null) {
