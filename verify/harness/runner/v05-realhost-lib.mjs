@@ -485,7 +485,14 @@ export async function startDindWorker({ name, image = "docker:27-dind", network 
     async imagesCount() { return Number((await shRetry(`docker exec ${name} sh -c "docker images -q | wc -l"`)).trim()); },
     async imageId(ref) { return (await shRetry(`docker exec ${name} docker image inspect --format "{{.Id}}" ${ref}`)).trim(); },
     async dataRootBytes() { return Number((await shRetry(`docker exec ${name} sh -c "du -sb /var/lib/docker 2>/dev/null | cut -f1"`)).trim()); },
-    async version() { return (await shRetry(`docker exec ${name} docker version --format "{{.Server.Version}}"`)).trim(); },
+    // A second DinD daemon may transiently reset the first daemon's socket
+    // for 10-15s on WSL2/Docker Desktop, even after its initial ready probe.
+    // Retry only this first-use handshake longer; do not mask other harness failures.
+    async version() {
+      return (await shRetry(`docker exec ${name} docker version --format "{{.Server.Version}}"`, {
+        attempts: 12, delayMs: 3000,
+      })).trim();
+    },
     async remove() { await runAsync("docker", ["rm", "-f", name], { timeoutMs: 120_000 }); },
   };
 }
