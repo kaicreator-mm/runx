@@ -1,0 +1,86 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i281-c02[39m
+
+ [31m❯[39m [30m[43m @ecf/control-plane [49m[39m test/job-from-revision-endpoint.test.ts [2m([22m[2m31 tests[22m[2m | [22m[31m2 failed[39m[2m)[22m[32m 146[2mms[22m[39m
+   [31m❯[39m C02 S1 — signed-request tamper matrix (zero store mutations) [2m(26)[22m
+     [32m✓[39m C02-T01: admits a genuine same-repo signer+verifier request end to end (positive control before tampering)[32m 23[2mms[22m[39m
+     [32m✓[39m C02-TAMPER: rejects method swapped after signing (POST -> GET) as forbidden with zero Job/binding/ref mutations[32m 5[2mms[22m[39m
+     [32m✓[39m C02-TAMPER: rejects path swapped after signing (invoke path -> foreign path) as forbidden with zero Job/binding/ref mutations[32m 3[2mms[22m[39m
+[31m     [31m×[31m C02-TAMPER: rejects forwarded request.path swapped while signed assertion remains valid as forbidden with zero Job/binding/ref mutations[39m[32m 10[2mms[22m[39m
+     [32m✓[39m C02-TAMPER: rejects body swapped after signing (body_sha256 no longer matches) as forbidden with zero Job/binding/ref mutations[32m 4[2mms[22m[39m
+     [32m✓[39m C02-TAMPER: rejects wrong operation key signed (foreign S0 vocabulary) as forbidden with zero Job/binding/ref mutations[32m 8[2mms[22m[39m
+     [32m✓[39m C02-TAMPER: rejects nonce altered after signing (proof mismatch) as unauthenticated with zero Job/binding/ref mutations[32m 3[2mms[22m[39m
+     [32m✓[39m C02-TAMPER: rejects expired assertion window (time tamper) as unauthenticated with zero Job/binding/ref mutations[32m 3[2mms[22m[39m
+     [32m✓[39m C02-TAMPER: rejects issued in the future (time tamper) as unauthenticated with zero Job/binding/ref mutations[32m 4[2mms[22m[39m
+     [32m✓[39m C02-TAMPER: rejects role elevated after signing (operator -> admin) as unauthenticated with zero Job/binding/ref mutations[32m 4[2mms[22m[39m
+     [32m✓[39m C02-TAMPER: rejects subject swapped after signing (user:42 -> user:999) as unauthenticated with zero Job/binding/ref mutations[32m 3[2mms[22m[39m
+     [32m✓[39m C02-TAMPER: rejects subject kind swapped after signing (user -> machine) as unauthenticated with zero Job/binding/ref mutations[32m 4[2mms[22m[39m
+     [32m✓[39m C02-TAMPER: rejects subject stripped after signing (bearer-shaped envelope) as forbidden with zero Job/binding/ref mutations[32m 3[2mms[22m[39m
+     [32m✓[39m C02-TAMPER: rejects tenant swapped after signing (pinned -> foreign) as forbidden with zero Job/binding/ref mutations[32m 3[2mms[22m[39m
+     [32m✓[39m C02-TAMPER: rejects wrong channel secret (verifier holds a rotated key) as unauthenticated with zero Job/binding/ref mutations[32m 3[2mms[22m[39m
+     [32m✓[39m C02-TAMPER: rejects wrong key identity (key_id not configured) as unauthenticated with zero Job/binding/ref mutations[32m 3[2mms[22m[39m
+[31m     [31m×[31m C02-F298-01: a path-only forged transport route does not consume a valid nonce[39m[32m 5[2mms[22m[39m
+     [32m✓[39m C02-T02: rejects the exact replay of an already-used nonce (same signed bytes resent) with zero new mutations[32m 5[2mms[22m[39m
+     [32m✓[39m C02-T03: fail-closes with unavailable when the verifier is unconfigured (missing sign key), zero mutations[32m 4[2mms[22m[39m
+     [32m✓[39m C02-T04: rejects a subject-less principal (bare CP bearer token is NOT a subject) with zero mutations[32m 3[2mms[22m[39m
+     [32m✓[39m C02-T05: rejects an invoke without any signed assertion (bare bearer envelope shape) as invalid_request, zero mutations[32m 4[2mms[22m[39m
+     [32m✓[39m C02-T06: rejects a forged client-asserted tenant key in the request body as invalid_request, zero mutations[32m 4[2mms[22m[39m
+     [32m✓[39m C02-T07: rejects a forged client-asserted isAdmin privilege key in the request body as invalid_request, zero mutations[32m 3[2mms[22m[39m
+     [32m✓[39m C02-T08: rejects a query string on the invoke path (client-selected query parameters) as invalid_request, zero mutations[32m 4[2mms[22m[39m
+     [32m✓[39m C02-T09: rejects a viewer-role principal (below operator) with zero mutations[32m 3[2mms[22m[39m
+     [32m✓[39m C02-T10: rejects a request whose verified tenant is not the configured effective deployment tenant, zero mutations[32m 3[2mms[22m[39m
+   [32m✓[39m C02 S2 — verified request delegates exactly once to the K01 persisted claim [2m(5)[22m
+     [32m✓[39m C02-T11: verified READY revision -> created=true, typed accepted result, one Queued Job + one binding + one retained reference, exactly one submitForRevision call[32m 5[2mms[22m[39m
+     [32m✓[39m C02-T12: duplicate verified request (fresh nonce, same idempotency key + canonical intent) -> truthful created=false replay of the SAME job, never a second Job[32m 5[2mms[22m[39m
+     [32m✓[39m C02-T13: same key with a changed canonical intent -> typed conflict, zero new rows (K01 semantics preserved through the endpoint)[32m 5[2mms[22m[39m
+     [32m✓[39m C02-T14: foreign-tenant READY revision -> not_visible with zero rows (existence hiding preserved through the endpoint)[32m 3[2mms[22m[39m
+     [32m✓[39m C02-T15: unknown revision id -> not_visible with zero rows (no existence leak)[32m 2[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 2 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/control-plane [49m[39m test/job-from-revision-endpoint.test.ts[2m > [22mC02 S1 — signed-request tamper matrix (zero store mutations)[2m > [22mC02-TAMPER: rejects forwarded request.path swapped while signed assertion remains valid as forbidden with zero Job/binding/ref mutations
+[31m[1mAssertionError[22m: expected rejection, got: {"ok":true,"result":{"api_version":"0.5.1-jfr001-r1","revision_id":"revision-op-802284001","idempotency_key":"c02-idem-1","job_id":"job-142565f8-eabb-4d9b-be71-08dafb5c8f17","fingerprint":"883cbeacc4c56cd08a8f373dbe1e40909c9a6445b82aab351cbc145660f3719d","created":true,"accepted_at":"2026-10-11T08:00:00Z"}}: expected true to be false // Object.is equality[39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- false[39m
+[31m+ true[39m
+
+[36m [2m❯[22m failureOf test/job-from-revision-endpoint.test.ts:[2m358:75[22m[39m
+    [90m356|[39m
+    [90m357|[39m function failureOf(result: { ok: boolean; failure?: InvokeFailure; res…
+    [90m358|[39m   expect(result.ok, `expected rejection, got: ${JSON.stringify(result)…
+    [90m   |[39m                                                                           [31m^[39m
+    [90m359|[39m   return result.failure as InvokeFailure;
+    [90m360|[39m }
+[90m [2m❯[22m test/job-from-revision-endpoint.test.ts:[2m479:23[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/control-plane [49m[39m test/job-from-revision-endpoint.test.ts[2m > [22mC02 S1 — signed-request tamper matrix (zero store mutations)[2m > [22mC02-F298-01: a path-only forged transport route does not consume a valid nonce
+[31m[1mAssertionError[22m: expected rejection, got: {"ok":true,"result":{"api_version":"0.5.1-jfr001-r1","revision_id":"revision-op-661395001","idempotency_key":"c02-idem-1","job_id":"job-f46354f5-0587-41cf-9061-5bdf27904d59","fingerprint":"29929f28c11f9e0f004f66f9cc065ccc2d7ddf386e59949f10906ebe14fbba88","created":true,"accepted_at":"2026-10-11T08:00:00Z"}}: expected true to be false // Object.is equality[39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- false[39m
+[31m+ true[39m
+
+[36m [2m❯[22m failureOf test/job-from-revision-endpoint.test.ts:[2m358:75[22m[39m
+    [90m356|[39m
+    [90m357|[39m function failureOf(result: { ok: boolean; failure?: InvokeFailure; res…
+    [90m358|[39m   expect(result.ok, `expected rejection, got: ${JSON.stringify(result)…
+    [90m   |[39m                                                                           [31m^[39m
+    [90m359|[39m   return result.failure as InvokeFailure;
+    [90m360|[39m }
+[90m [2m❯[22m test/job-from-revision-endpoint.test.ts:[2m495:12[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m2 failed[39m[22m[2m | [22m[1m[32m29 passed[39m[22m[90m (31)[39m
+[2m   Start at [22m 16:32:03
+[2m   Duration [22m 1.31s[2m (import 55%, transform 32%, tests 13%)[22m
+

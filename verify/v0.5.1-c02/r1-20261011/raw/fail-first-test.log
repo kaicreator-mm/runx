@@ -1,0 +1,26 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i281-c02/packages/control-plane[39m
+
+ [31m❯[39m [30m[43m @ecf/control-plane [49m[39m test/job-from-revision-endpoint.test.ts [2m([22m[2m0 test[22m[2m)[22m
+
+[31m⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Suites 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/control-plane [49m[39m test/job-from-revision-endpoint.test.ts[2m [ test/job-from-revision-endpoint.test.ts ][22m
+[31m[1mError[22m: Cannot find module '../src/job-from-revision-endpoint.ts' imported from C:/xDev/kAiCreator/runx/runx-i281-c02/packages/control-plane/test/job-from-revision-endpoint.test.ts[39m
+[36m [2m❯[22m test/job-from-revision-endpoint.test.ts:[2m54:1[22m[39m
+    [90m 52|[39m   createHmacApplicationAssertionVerifier,
+    [90m 53|[39m } from "../src/application-gateway.ts";
+    [90m 54|[39m import {
+    [90m   |[39m [31m^[39m
+    [90m 55|[39m   JOB_FROM_REVISION_INVOKE_PATH,
+    [90m 56|[39m   JOB_FROM_REVISION_OPERATION_KEY,
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [2mno tests[22m
+[2m   Start at [22m 14:20:20
+[2m   Duration [22m 1.07s[2m (worker 96%, environment 4%)[22m
+
+EXIT_FAILFIRST=1

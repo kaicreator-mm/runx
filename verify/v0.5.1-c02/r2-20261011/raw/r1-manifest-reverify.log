@@ -1,0 +1,12 @@
+# r1 manifest re-verification from committed git blobs
+# worktree: C:\xDev\kAiCreator\runx\runx-i281-c02  branch: task/v0.5.1-c02-281
+# HEAD at verification: f7a7c4f99824004fd62d2e1e5ee188cc2cc65318  tree: c6c173f09688edb990f44a090b432265440a022e
+# method: git cat-file blob HEAD:verify/v0.5.1-c02/r1-20261011/<path> | sha256sum  compared to verify/v0.5.1-c02/r1-20261011/SHA256SUMS entries
+
+OK        a107adf98a5b670dfb40ac75d22ba5d3f5a7ecffb9babe8239a1a378431b8f3a  EVIDENCE.md
+OK        91570c19fe9e1667d762128c441d8b4eee6bbb6b847a559d6a53b6a63786b4da  raw/fail-first-test.log
+OK        7adc9e181a1e8a29e9ab1f47dd473d17dec0751532a84dee05bf0cc708ffcc5a  raw/green-focused-test.log
+OK        465c6978e09d4fc16a8dadff5c3753c29cc3097e4cc0e190eaf89f83267daa01  raw/green-full-cp-suite.log
+OK        50184dfa884f2ac6d7f8aeefd3b2262e94655642611f48c57db5349460591f3f  raw/typecheck-contracts.log
+OK        e6924c281cf203de583c660f7342a1f5835b5639abc642dbcfdfd866c72db4c9  raw/typecheck-control-plane.log
+RESULT: 6 OK, 0 MISMATCH

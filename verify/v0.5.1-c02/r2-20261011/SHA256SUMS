@@ -1,0 +1,7 @@
+5369ae48cd663eae8e7c63a0b36fa0d013890340e83c30865b31dae127e61069 *EVIDENCE.md
+b5c3ab5d9c1a6f62291e36e0b3e8c2461bad811943824a21dd9075e05a84702d *raw/red-fail-first-path-pinning.log
+463b9086efc784fe200b53a5d6185ee5459b0ae6f75694b692252463b5c3822b *raw/green-focused-path-pinning.log
+f321a097f20fd8b23f26062722b976f1da5b7e2dc73effa73433257d2342a412 *raw/green-full-cp-suite.log
+4d1955dd0cc297fc187e0d81f52381dda4e8d302244b55fbb9ea9b61cd445b95 *raw/green-contracts-suite.log
+81706c56d3adc4e20376c830e96f68b88fac16cd8a3a88f146fffecd5f33c7ef *raw/typecheck-root-all.log
+1a92590512897d33a802988d52a1d333249edc3d3ea167d150f04457669acf7f *raw/r1-manifest-reverify.log

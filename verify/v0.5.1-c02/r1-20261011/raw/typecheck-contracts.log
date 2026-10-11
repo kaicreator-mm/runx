@@ -1,0 +1,5 @@
+
+> @ecf/contracts@0.1.0 typecheck C:\xDev\kAiCreator\runx\runx-i281-c02\packages\contracts
+> tsc --noEmit -p tsconfig.json
+
+EXIT_TC_CONTRACTS=0
