@@ -1,0 +1,9 @@
+# K01 R3 frozen identity — captured before the final test/fix commit
+
+PR_HEAD_AT_START=d5dd92b1f1c8a1d6899bcce9bf47a4432914237e   (== live PR #279 head at LOCAL_R3_CLAIM)
+VERSION_BASE_MERGED=d96f40438f3ff18f3f1a5715020942a806405a34 (origin/version/v0.5.1 tip; C01 corrective #278 merged)
+MERGE_COMMIT_ON_TASK=bbbe16f8ad1376b96c3be1ad5fe5701664061b80 (append-only `git merge origin/version/v0.5.1 --no-edit`, no conflicts)
+MERGE_TREE=70205490849bc2f66cd996d6b5a89dc60003f180
+PARENTS=bbbe16f8ad1376b96c3be1ad5fe5701664061b80 -> d5dd92b1f1c8a1d6899bcce9bf47a4432914237e + d96f40438f3ff18f3f1a5715020942a806405a34
+CONTRACT_AFTER_MERGE=packages/contracts/src/job-from-revision.ts carries the pre-parse wire guard (reserved own keys / sparse arrays / symbols / accessors / functions / cycles / unknown top-level keys -> typed invalid_request)
+FINAL_NEW_HEAD_AND_TREE=posted in the #274 LOCAL R3 TERMINAL comment (computed after the fix/SHA256SUMS commit)

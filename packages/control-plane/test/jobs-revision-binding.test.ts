@@ -10,7 +10,8 @@
  * (file-backed restart proves it); successor reference release is disabled
  * until a CP-owned durable evidence producer exists. Legacy raw Job API and
  * pre-K01 reference behavior regress-checked. S7 is the executable
- * P2-C01-01 BLOCKED gate (see the report on issue #274).
+ * P2-C01-01 abuse oracle — GREEN since the C01 corrective #278 landed
+ * (version/v0.5.1@d96f404); see the report history on issue #274.
  */
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -921,67 +922,183 @@ describe("K01 S8 — F280 persisted drift and revision identity oracles", () => 
 });
 
 // ---------------------------------------------------------------------------
-// S7 — P2-C01-01 executable BLOCKED gate (inherited from reviewed PR #268).
-// The C01 canonical contract silently drops an own __proto__ env key (measured
-// at version/v0.5.1@ac25a9e, job-from-revision.ts@55b2a3a2): the proto-variant
-// request replays the empty-env Job under the same key instead of a typed
-// rejection/fingerprint conflict. Fixing this requires a small C01 contract
-// corrective PR — K01's Store write set cannot see the dropped key. This test
-// is the merge gate: `it.fails` documents the blocked state and turns RED the
-// moment C01 behavior changes, forcing this gate to be re-evaluated (then the
-// .fails marker is removed and the oracle must stay green). See the
-// P2_C01_01=BLOCKED_SOURCE_BACKED report on issue #274.
+// S7 — P2-C01-01 abuse oracle, now GREEN (C01 corrective #278 merged at
+// version/v0.5.1@d96f404). The C01 contract carries a pre-parse wire guard
+// that typed-rejects reserved own keys (__proto__/constructor/prototype),
+// sparse arrays, symbol/accessor/function/cycle values and unknown top-level
+// keys as invalid_request. History: this gate was `it.fails` (executable
+// BLOCKED marker) while the corrective was pending; it turned RED on the
+// merged contract exactly as designed and was then converted to this
+// genuinely passing negative. T26 proves the original P2-C01-01 silent-drop
+// escape stays closed END to END: under an already-admitted same-key Job,
+// every abuse variant is denied BEFORE any admission effect — no
+// Job/binding/ref row, no dispatch, never a wrong created=false replay —
+// and the store re-guard denies typed-surface bypassers before the
+// BEGIN IMMEDIATE even opens. See issue #274.
 // ---------------------------------------------------------------------------
 
-describe("K01 S7 — P2-C01-01 proto-key oracle (BLOCKED until C01 corrective PR)", () => {
-  it.fails(
-    "K01-T26: own __proto__ env key must get typed rejection or fingerprint conflict — never a silent drop (P2-C01-01)",
-    () => {
-      const requestA = requireParsed(jfrWireRequest());
-      const wireB = {
-        ...jfrWireRequest(),
-        execution: {
-          command: ["pnpm", "test"],
-          timeout_seconds: 900,
-          side_effects: "none",
-          env: JSON.parse('{"__proto__":"pwn"}'),
-          workdir: null,
-        },
-      };
-      const parsedB = parseJobFromRevisionRequest(wireB);
-      // acceptable outcome 1: typed rejection at the contract boundary
-      expect(parsedB.ok).toBe(false);
-      if (!parsedB.ok) return;
-      // acceptable outcome 2: the canonical accepted intent keeps the key
-      // (distinct fingerprint from the empty-env request) so the store can
-      // conflict it instead of replaying
-      expect(parsedB.request.execution.env).not.toEqual(requestA.execution.env);
-      expect(jobFromRevisionIntentFingerprint(parsedB.request)).not.toBe(
-        jobFromRevisionIntentFingerprint(requestA),
-      );
-    },
-  );
-});
-
-function jfrWireRequest(): Record<string, unknown> {
-  // placeholder revision id — S7 exercises the pure contract layer only
+/** Raw (untyped) wire factory for the abuse matrix — mirrors jfrRequest bytes. */
+function jfrAbuseWire(revisionId: string): Record<string, unknown> {
   return {
     api_version: "0.5.1-jfr001-r1",
-    revision_id: "rev-p2-oracle",
-    idempotency_key: "idem-p2-1",
+    revision_id: revisionId,
+    idempotency_key: "idem-key-1",
     compute: { cpu: 2, memory_gib: 4, max_seconds: 1800 },
     execution: {
       command: ["pnpm", "test"],
       timeout_seconds: 900,
       side_effects: "none",
-      env: {},
+      env: { CI: "1" },
       workdir: null,
     },
   };
 }
 
-function requireParsed(wire: Record<string, unknown>): JobFromRevisionRequest {
-  const parsed = parseJobFromRevisionRequest(wire);
-  expect(parsed.ok).toBe(true);
-  return (parsed as { ok: true; request: JobFromRevisionRequest }).request;
+/** Same shape as the clean command but with a hole: own index count 2 vs length 3. */
+function sparseCommand(): string[] {
+  const command = new Array<string>(3);
+  command[0] = "pnpm";
+  command[2] = "test";
+  return command;
 }
+
+describe("K01 S7 — P2-C01-01 abuse oracle (deny before effects on the merged C01 contract)", () => {
+  it("K01-T26: same-key reserved-key/sparse/unknown wire abuse is typed-rejected invalid_request and denied before any admission effect — never a silent drop or wrong replay", async () => {
+    const fx = fixture();
+    const revisionId = await publishReady(fx);
+
+    // Baseline: clean admission under the shared idempotency key.
+    const first = serviceClaim(fx, TENANT_A, jfrRequest(revisionId));
+    expect(first.created).toBe(true);
+
+    // The clean wire itself must keep parsing — the guard never over-rejects.
+    expect(parseJobFromRevisionRequest(jfrAbuseWire(revisionId)).ok).toBe(true);
+
+    const abuseCases: [string, Record<string, unknown>][] = [
+      [
+        "own __proto__ env key (string value — the original P2-C01-01 escape)",
+        {
+          ...jfrAbuseWire(revisionId),
+          execution: {
+            command: ["pnpm", "test"],
+            timeout_seconds: 900,
+            side_effects: "none",
+            env: JSON.parse('{"__proto__":"pwn"}'),
+            workdir: null,
+          },
+        },
+      ],
+      [
+        "own __proto__ env key (object value)",
+        {
+          ...jfrAbuseWire(revisionId),
+          execution: {
+            command: ["pnpm", "test"],
+            timeout_seconds: 900,
+            side_effects: "none",
+            env: JSON.parse('{"__proto__":{"injected":true}}'),
+            workdir: null,
+          },
+        },
+      ],
+      [
+        "own constructor env key",
+        {
+          ...jfrAbuseWire(revisionId),
+          execution: {
+            command: ["pnpm", "test"],
+            timeout_seconds: 900,
+            side_effects: "none",
+            env: JSON.parse('{"constructor":"pwn"}'),
+            workdir: null,
+          },
+        },
+      ],
+      [
+        "own prototype env key",
+        {
+          ...jfrAbuseWire(revisionId),
+          execution: {
+            command: ["pnpm", "test"],
+            timeout_seconds: 900,
+            side_effects: "none",
+            env: JSON.parse('{"prototype":"pwn"}'),
+            workdir: null,
+          },
+        },
+      ],
+      [
+        "sparse command array (hole aliases a shorter dense argv)",
+        {
+          ...jfrAbuseWire(revisionId),
+          execution: {
+            command: sparseCommand(),
+            timeout_seconds: 900,
+            side_effects: "none",
+            env: { CI: "1" },
+            workdir: null,
+          },
+        },
+      ],
+      [
+        "unknown top-level tenant key (client never asserts tenant)",
+        { ...jfrAbuseWire(revisionId), tenant: TENANT_B },
+      ],
+      [
+        "unknown top-level isAdmin key (client never asserts privilege)",
+        { ...jfrAbuseWire(revisionId), isAdmin: true },
+      ],
+    ];
+
+    for (const [name, wire] of abuseCases) {
+      const parsed = parseJobFromRevisionRequest(wire);
+      expect(parsed.ok, `${name}: abuse must be typed-rejected`).toBe(false);
+      if (!parsed.ok) {
+        expect(parsed.failure.code, name).toBe("invalid_request");
+        expect(parsed.failure.message.length, name).toBeGreaterThan(0);
+      }
+    }
+
+    // Deny before effects: zero new/changed rows and the clean Job still
+    // replays as the SAME job with created=false.
+    const rows = counts(fx.store, TENANT_A, revisionId);
+    expect(rows.jobs).toHaveLength(1);
+    expect(rows.bindings).toHaveLength(1);
+    expect(rows.refs).toHaveLength(1);
+    const replay = serviceClaim(fx, TENANT_A, jfrRequest(revisionId));
+    expect(replay.created).toBe(false);
+    expect(replay.job.job_id).toBe(first.job.job_id);
+  });
+
+  it("K01-T26b: store re-guard denies a typed-surface bypass before the transaction opens — zero rows, clean replay intact", async () => {
+    const fx = fixture();
+    const revisionId = await publishReady(fx);
+    const first = serviceClaim(fx, TENANT_A, jfrRequest(revisionId));
+    expect(first.created).toBe(true);
+
+    // Smuggle the abuse past the TS type straight into the store's single
+    // owner: the store must re-project the request and hard-fail BEFORE the
+    // BEGIN IMMEDIATE opens (deny before effects, defense in depth).
+    const smuggled = {
+      ...jfrRequest(revisionId),
+      execution: {
+        command: ["pnpm", "test"],
+        timeout_seconds: 900,
+        side_effects: "none",
+        env: JSON.parse('{"__proto__":"pwn"}'),
+        workdir: null,
+      },
+    } as unknown as JobFromRevisionRequest;
+    expect(() =>
+      fx.store.claimJobWithReference({ tenant: TENANT_A, request: smuggled, createdAt: NOW }),
+    ).toThrow();
+
+    const rows = counts(fx.store, TENANT_A, revisionId);
+    expect(rows.jobs).toHaveLength(1);
+    expect(rows.bindings).toHaveLength(1);
+    expect(rows.refs).toHaveLength(1);
+    const replay = serviceClaim(fx, TENANT_A, jfrRequest(revisionId));
+    expect(replay.created).toBe(false);
+    expect(replay.job.job_id).toBe(first.job.job_id);
+  });
+});
