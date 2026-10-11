@@ -385,6 +385,17 @@ describe("C02 S1 — signed-request tamper matrix (zero store mutations)", () =>
       build: (revisionId) => signedInvoke(revisionId, { wirePath: "/v1/other/invoke" }),
     },
     {
+      // F298-01: only the envelope transport path changes; the valid HMAC
+      // assertion payload/path/proof is left byte-identical.
+      name: "forwarded request.path swapped while signed assertion remains valid",
+      expectedCode: "forbidden",
+      build: (revisionId) => {
+        const envelope = signedInvoke(revisionId);
+        (envelope["request"] as Record<string, unknown>)["path"] = "/v1/other/invoke";
+        return envelope;
+      },
+    },
+    {
       name: "body swapped after signing (body_sha256 no longer matches)",
       expectedCode: "forbidden",
       build: (revisionId) =>
@@ -472,6 +483,25 @@ describe("C02 S1 — signed-request tamper matrix (zero store mutations)", () =>
       expectZeroMutations(fx.store, TENANT, revisionId);
     });
   }
+
+  it("C02-F298-01: a path-only forged transport route does not consume a valid nonce", async () => {
+    const fx = fixture();
+    const revisionId = await publishReady(fx);
+    const envelope = signedInvoke(revisionId, { nonce: "c02-path-only-replay-nonce" });
+    const request = envelope["request"] as Record<string, unknown>;
+    const signedPath = request["path"];
+    request["path"] = "/v1/other/invoke";
+    const denied = await fx.endpoint.handle(envelope);
+    expect(failureOf(denied).code).toBe("forbidden");
+    expect(fx.jobsCounts.get("submitForRevision") ?? 0).toBe(0);
+    expectZeroMutations(fx.store, TENANT, revisionId);
+    // Restore only the wire path; the unchanged signed assertion/nonce should
+    // still be valid because the denied request never reached the verifier.
+    request["path"] = signedPath;
+    const admitted = await fx.endpoint.handle(envelope);
+    expect(admitted.ok, JSON.stringify(admitted)).toBe(true);
+    expect(fx.jobsCounts.get("submitForRevision")).toBe(1);
+  });
 
   it("C02-T02: rejects the exact replay of an already-used nonce (same signed bytes resent) with zero new mutations", async () => {
     const fx = fixture();
