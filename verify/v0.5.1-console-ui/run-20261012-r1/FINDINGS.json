@@ -1,0 +1,17 @@
+[
+  {
+    "severity": "P2",
+    "id": "U01-P2-duplicate-aria-current",
+    "text": "/jobs aria-current=\"page\" count=3 (expected 1; nav items sharing key \"jobs\" all claim current — carried from U01 #264 review, confirmed live)"
+  },
+  {
+    "severity": "P3",
+    "id": "q02-tokens-err-flash-dropped",
+    "text": "POST /tokens typed rejection redirects to /tokens?err=... but GET /tokens never renders the err query — the operator gets no visible rejection feedback (S01-owned legacy surface; typed rejection + zero effects intact; not repaired in Q02, routed for Controller disposition)"
+  },
+  {
+    "severity": "P3",
+    "id": "q02-building-render-not-captured",
+    "text": "BUILDING nonterminal render not observed in browser (build converged before first poll); pending-never-READY remains covered by outage/unavailable and not_ready/not_visible surfaces"
+  }
+]
