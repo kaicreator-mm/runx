@@ -1,0 +1,9 @@
+repo: kaicreator-mm/runx
+branch: fix/reuse-corrupt-existing-recovery-238
+EXACT_HEAD_TESTED=a585ea57b78c597cafb5d4bffc046014767f13d9
+TREE_TESTED=c76d2881201660cc8cb0b29a6bce9200beec68a2
+BASE=50b52b1152f07c3c64d68e54c53ee14e4d1553d7
+blob packages/storage/src/reuse-store.ts = f9f1a11e539aa0d6f2198401f13d7e2e99bc83ee
+blob packages/storage/test/reuse-store.test.ts = 5ab2971bf228090e40e637f9591ee329aa066f0d
+host: Windows 10.0.26300 x64, Git Bash; node v24.21.0 (fnm); pnpm 10.15.1 (matches packageManager)
+deps: pnpm install --frozen-lockfile (lockfile unchanged)
