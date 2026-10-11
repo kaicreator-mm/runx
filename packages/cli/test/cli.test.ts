@@ -10,7 +10,7 @@ import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { connect, type AddressInfo } from "node:net";
+import { connect, createServer, type AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { EcfError, verifyAgentToken } from "@ecf/contracts";
 import { AdminStore } from "@ecf/admin";
@@ -32,6 +32,25 @@ function makeCtx(env: Record<string, string | undefined> = {}, fetchImpl?: CliFe
     out,
     err,
   };
+}
+
+// Distinct loopback ports the OS reports free right now, for tests that must
+// name a port up front (a refused child's "never listened" probe, or a child
+// that binds after spawn). All listeners are held open together so the ports
+// are pairwise distinct, then released for the child. Hard-coded ports collide
+// when two suites run on one host: another run's live child can hold the same
+// port, which makes the "nothing listens on the requested port" oracle lie.
+async function reserveLoopbackPorts(count: number): Promise<number[]> {
+  const servers = await Promise.all(
+    Array.from({ length: count }, () => new Promise<ReturnType<typeof createServer>>((resolve, reject) => {
+      const srv = createServer();
+      srv.once("error", reject);
+      srv.listen(0, "127.0.0.1", () => resolve(srv));
+    })),
+  );
+  const ports = servers.map((srv) => (srv.address() as AddressInfo).port);
+  await Promise.all(servers.map((srv) => new Promise<void>((resolve) => srv.close(() => resolve()))));
+  return ports;
 }
 
 function spec(key: string, cpu = 1): Record<string, unknown> {
@@ -577,7 +596,7 @@ describe("ecf admin bootstrap (S001)", () => {
   it("S-T06: --dev without a secret is refused before the embedded control plane can bind or announce", async () => {
     const tmp = mkdtempSync(path.join(tmpdir(), "ecf-cli-s001-dev-"));
     try {
-      const port = 18793;
+      const port = (await reserveLoopbackPorts(1))[0]!;
       const { ctx, out, err } = makeCtx({ ECF_ADMIN_DB: path.join(tmp, "admin.sqlite") });
       const code = await runCli(["admin", "--dev", "--port", String(port)], ctx);
       expect(code).toBe(2);
@@ -678,7 +697,7 @@ describe("ecf admin bootstrap (S001)", () => {
       // 2) second simultaneous real admin process on the SAME deployment:
       //    refused at D003 single-active Store admission — non-zero exit,
       //    single-active error surfaced, never reaches listen/bootstrap.
-      const secondPort = 18796;
+      const secondPort = (await reserveLoopbackPorts(1))[0]!;
       const second = spawnAdmin(["--host", "127.0.0.1", "--port", String(secondPort), "--db", dbPath], childEnv);
       const secondExit = await Promise.race([second.exited, new Promise<null>((r) => setTimeout(() => r(null), 45_000))]);
       expect(secondExit, `second child did not exit: stdout=${second.stdout.join("").slice(0, 300)}`).not.toBe(null);
@@ -833,10 +852,11 @@ describe("ecf admin bootstrap (S001)", () => {
 
     // Two real children, each with its OWN control-plane DB (ECF_DB_PATH) so
     // both pass D003 single-active admission independently, but ONE shared
-    // fresh admin DB (--db). Fixed ports so the loser's "no listener" is
-    // observable. Symmetric spawn — nothing pre-assigns the winner.
-    const portA = 18797;
-    const portB = 18799;
+    // fresh admin DB (--db). Explicit, distinct per-run ports (not port 0) so
+    // the loser's "no listener on its requested port" is observable and no
+    // concurrent suite's winner can be holding it. Symmetric spawn — nothing
+    // pre-assigns the winner.
+    const [portA, portB] = (await reserveLoopbackPorts(2)) as [number, number];
     const a = spawnAdmin(["--host", "127.0.0.1", "--port", String(portA), "--db", sharedAdminDb], {
       ...baseEnv,
       ECF_DB_PATH: path.join(tmp, "cp-a.sqlite"),
