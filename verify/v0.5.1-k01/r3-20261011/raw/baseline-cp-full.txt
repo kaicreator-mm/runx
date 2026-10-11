@@ -1,0 +1,133 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i274-r3/packages/control-plane[39m
+
+ [2m[90m↓[39m[22m [30m[43m @ecf/control-plane [49m[39m test/build-adapter-real.test.ts [2m([22m[2m8 tests[22m[2m | [22m[33m7 skipped[39m[2m)[22m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/build-adapter.test.ts [2m([22m[2m33 tests[22m[2m | [22m[33m2 skipped[39m[2m)[22m[33m 399[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/application-gateway.test.ts [2m([22m[2m33 tests[22m[2m)[22m[33m 508[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/reuse-telemetry.test.ts [2m([22m[2m21 tests[22m[2m)[22m[33m 1019[2mms[22m[39m
+   [32m✓[39m T-008 reuse telemetry aggregation [2m(21)[22m
+     [33m[2m✓[22m[39m T008-TENANT-01: more than 10k tenants truncate deterministically with an explicit flag instead of throwing[33m 943[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/reuse-composition.test.ts [2m([22m[2m32 tests[22m[2m)[22m[33m 356[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/environment-agent-registry.test.ts [2m([22m[2m13 tests[22m[2m)[22m[32m 295[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/application-gateway-context-upload.test.ts [2m([22m[2m17 tests[22m[2m)[22m[33m 551[2mms[22m[39m
+   [32m✓[39m API002-AC-CTX-2 security_negatives [2m(9)[22m
+     [33m[2m✓[22m[39m type-rejects oversized context bytes BEFORE any storage effect (64 MiB decoded bound)[33m 412[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/environment-store.test.ts [2m([22m[2m43 tests[22m[2m | [22m[33m22 skipped[39m[2m)[22m[33m 369[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/checkpoint-save.test.ts [2m([22m[2m33 tests[22m[2m)[22m[33m 1302[2mms[22m[39m
+   [32m✓[39m CHK002-R2 observe/claim idempotency alignment (P2-04) [2m(1)[22m
+     [33m[2m✓[22m[39m a request key older than the 100-entry history window resolves identically in observe and claim (no second capture)[33m 322[2mms[22m[39m
+   [32m✓[39m Composition-Completion G5 — CP↔node checkpoint dispatch bridge [2m(3)[22m
+     [33m[2m✓[22m[39m COMPG-G5-pos: a bridged dispatch delivers the minted command to the owning incarnation and resolves with the node outcome[33m 346[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/lifecycle-convergence.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 587[2mms[22m[39m
+   [32m✓[39m Lifecycle-Convergence #4 — manual Save dispatch + completion (§3c) [2m(3)[22m
+     [33m[2m✓[22m[39m LIFE-4-pos: the minted capture command reaches the polling node through the bridge; the SAVE op COMPLETES and the current pointer advances[33m 356[2mms[22m[39m
+ [31m❯[39m [30m[43m @ecf/control-plane [49m[39m test/jobs-revision-binding.test.ts [2m([22m[2m32 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 614[2mms[22m[39m
+   [32m✓[39m K01 S1 — atomic Job+binding+reference admission (L2 §8 A03) [2m(3)[22m
+     [32m✓[39m K01-T01: verified READY tenant-owned revision → exactly one Queued Job, one unique binding, one retained reference; runtime derived from stored digest[32m 43[2mms[22m[39m
+     [32m✓[39m K01-T02: persisted binding fingerprint equals the store-recomputed digest from stored spec_json + revision AND the C01 request fingerprint[32m 26[2mms[22m[39m
+     [32m✓[39m K01-T03: scheduler eligibility — exactly one scheduler-eligible Queued job per admitted key[32m 17[2mms[22m[39m
+   [32m✓[39m K01 S2 — typed zero-side-effect denials [2m(6)[22m
+     [32m✓[39m K01-T04: unknown revision → typed not_visible with zero records (existence-hiding)[32m 8[2mms[22m[39m
+     [32m✓[39m K01-T05: foreign-tenant READY revision → same not_visible denial as unknown (no leak), zero records[32m 13[2mms[22m[39m
+     [32m✓[39m K01-T06: READY column vs record_json state drift → typed invalid_revision, zero records[32m 13[2mms[22m[39m
+     [32m✓[39m K01-T07: record_json publication incomplete (complete=false) → typed invalid_revision, zero records[32m 8[2mms[22m[39m
+     [32m✓[39m K01-T08: record_json digest drift from immutable columns → typed invalid_revision, zero records[32m 10[2mms[22m[39m
+     [32m✓[39m K01-T09: unsupported platform READY revision → typed invalid_revision, zero records[32m 10[2mms[22m[39m
+   [32m✓[39m K01 S3 — idempotent replay and typed conflicts [2m(5)[22m
+     [32m✓[39m K01-T10: exact same-key replay → same canonical job, created=false, no twin, no redispatch, no new reference[32m 13[2mms[22m[39m
+     [32m✓[39m K01-T11: changed command under the same key → typed conflict, zero new job/ref/binding[32m 17[2mms[22m[39m
+     [32m✓[39m K01-T12: changed env value / side_effects / network / storage under the same key → typed conflict[32m 20[2mms[22m[39m
+     [32m✓[39m K01-T13: same key bound to a different revision → typed conflict, original binding intact[32m 24[2mms[22m[39m
+     [32m✓[39m K01-T14: legacy same-key raw Job without binding → typed unbound_existing, legacy job never rebound[32m 11[2mms[22m[39m
+   [32m✓[39m K01 S4 — atomic rollback under injected failure; restart durability [2m(5)[22m
+     [32m✓[39m K01-T15: failure between Job insert and binding insert → rollback leaves none; purge eligibility stays conservative[32m 9[2mms[22m[39m
+     [32m✓[39m K01-T16: failure between binding insert and reference insert → rollback leaves none[32m 9[2mms[22m[39m
+     [32m✓[39m K01-T17: failure at the Job insert itself → rollback leaves none[32m 8[2mms[22m[39m
+     [32m✓[39m K01-T18: file-backed restart after commit — all three records durable exactly once; same-key retry reconciles as replay (lost ACK)[32m 125[2mms[22m[39m
+     [32m✓[39m K01-T19: injected failure on a file-backed store then close+reopen → zero partial records; subsequent clean admission succeeds[32m 116[2mms[22m[39m
+   [32m✓[39m K01 S5 — successor reference release is DISABLED (D-REF-01) [2m(4)[22m
+     [32m✓[39m K01-T20: terminal Job (lease_id null) + any caller-supplied proof posture → typed reference_release_not_qualified, zero removal, purge never newly qualifies[32m 9[2mms[22m[39m
+     [32m✓[39m K01-T21: live assignment/lease footprint + forged retention strings cannot remove the reference either (no caller-provided authorization surface)[32m 8[2mms[22m[39m
+     [32m✓[39m K01-T22: sticky uncertain cannot be released nor downgraded by retained replay (conservative retain)[32m 10[2mms[22m[39m
+     [32m✓[39m K01-T23: legacy (unbound) job-kind references keep the pre-K01 removable behavior — the block is successor-scoped[32m 7[2mms[22m[39m
+   [32m✓[39m K01 S6 — legacy raw Job API regression [2m(2)[22m
+     [32m✓[39m K01-T24: legacy submit + AC8 replay are byte-for-byte unchanged; binding table presence does not affect legacy idempotency[32m 6[2mms[22m[39m
+     [32m✓[39m K01-T25: claim failure paths never leak SQLite nested-transaction errors[32m 8[2mms[22m[39m
+   [32m✓[39m K01 S8 — F280 persisted drift and revision identity oracles [2m(6)[22m
+     [32m✓[39m K01-T27: F280-01 — persisted spec runtime image/digest mutated via real updateJob → typed unknown_state, zero new rows, never replay[32m 10[2mms[22m[39m
+     [32m✓[39m K01-T28: F280-01 — persisted spec job tenant/key/source mutated via real updateJob → typed unknown_state, zero new rows[32m 11[2mms[22m[39m
+     [32m✓[39m K01-T29: F280-01 — durable job row tenant or binding idempotency key drifted by raw SQL → typed unknown_state, zero new rows[32m 11[2mms[22m[39m
+     [32m✓[39m K01-T30: F280-02 — record_json.revision_id drifted away from the SQL row PK (READY and all columns intact) → typed invalid_revision, zero rows/refs[32m 7[2mms[22m[39m
+     [32m✓[39m K01-T31: F280-03 — same key, network-only delta → typed fingerprint conflict, Job/binding/ref counts unchanged[32m 9[2mms[22m[39m
+     [32m✓[39m K01-T32: lifecycle-only updates (lease patch + legal state transition) keep same-key replay a clean created=false — drift checks never block legitimate lifecycle[32m 10[2mms[22m[39m
+   [31m❯[39m K01 S7 — P2-C01-01 proto-key oracle (BLOCKED until C01 corrective PR) [2m(1)[22m
+[31m     [31m×[31m K01-T26: own __proto__ env key must get typed rejection or fingerprint conflict — never a silent drop (P2-C01-01)[39m[32m 5[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/reuse-catalog.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 674[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/application-gateway-subject-binding.test.ts [2m([22m[2m16 tests[22m[2m)[22m[32m 109[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/composition-callers.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 388[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/woodpecker.test.ts [2m([22m[2m18 tests[22m[2m)[22m[33m 598[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/runtime-revisions.test.ts [2m([22m[2m22 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[33m 1278[2mms[22m[39m
+   [32m✓[39m RT003 runtime revision binding [2m(22)[22m
+     [33m[2m✓[22m[39m RT003-F4b: additive startup recreates RT003 tables without changing representative pre-existing durable facts[33m 388[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/gateway.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 475[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/store.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 207[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/composition-owner-projection.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 377[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/scheduler.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 431[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/release-orchestration.test.ts [2m([22m[2m28 tests[22m[2m)[22m[33m 2632[2mms[22m[39m
+   [32m✓[39m RES001-F4 restart oracles (real on-disk SQLite, process kill + reopen) [2m(4)[22m
+     [33m[2m✓[22m[39m RES001-F4a: kill post-claim (internal SAVING) — reopen resolves FAILED+READY per CHK002 failure rules with no second capture[33m 639[2mms[22m[39m
+     [33m[2m✓[22m[39m RES001-F4b: kill post-C2 pre-compute — reopen re-drives the SAME effect identity, no recapture, no double release, converges RELEASED[33m 781[2mms[22m[39m
+     [33m[2m✓[22m[39m RES001-F4c: kill post-release-call pre-terminal — reopen commits from the durable released allocation without a second release effect[33m 769[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/api.test.ts [2m([22m[2m17 tests[22m[2m)[22m[33m 604[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/store-breakglass.test.ts [2m([22m[2m16 tests[22m[2m)[22m[32m 192[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/composition.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 401[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/allocation.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 401[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/leases.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 149[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/composition-completion.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 379[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/environment-lifecycle.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 2594[2mms[22m[39m
+   [32m✓[39m ENV002-P1 unbounded durable idempotency resolution (#196) [2m(4)[22m
+     [33m[2m✓[22m[39m AC-P1-1: same key+input aged past the 100-entry window replays with zero effects and zero writer tokens[33m 370[2mms[22m[39m
+     [33m[2m✓[22m[39m AC-P1-2: same key+different input aged past the window conflicts before any effect[33m 319[2mms[22m[39m
+     [33m[2m✓[22m[39m AC-P1-3: a fresh key still admits a new operation with a writer token (admit path unchanged)[33m 336[2mms[22m[39m
+     [33m[2m✓[22m[39m AC-P1-3 durability: kill+reopen mid-sequence converges the aged key identically[33m 1388[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/store-enforcement.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 123[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/jobs.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 68[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/gateway-gate.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 333[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/migrations.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 753[2mms[22m[39m
+   [32m✓[39m WIR001 migration registry (K2) [2m(4)[22m
+     [33m[2m✓[22m[39m WIR001-F1: startup on a constructed v0.3 DB migrates additively in one transaction and preserves every v0.3 row[33m 364[2mms[22m[39m
+     [33m[2m✓[22m[39m WIR001-F5: a migration whose up() throws mid-transaction rolls back — user_version and prior state intact[33m 309[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/pool.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 43[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/sweeper.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 215[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/catalog-server.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 142[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/node-image-durability.test.ts [2m([22m[2m23 tests[22m[2m)[22m[33m 1424[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/allocation-restart.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 511[2mms[22m[39m
+   [32m✓[39m ALLOC001 restart/recovery [2m(2)[22m
+     [33m[2m✓[22m[39m ALLOC001-F2/K4: restart keeps live Job + Environment pool usage exactly once and does not re-add released Job history[33m 410[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/node-image-ordering-restart.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 257[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/resume-orchestration.test.ts [2m([22m[2m36 tests[22m[2m)[22m[33m 4026[2mms[22m[39m
+   [32m✓[39m RES002-F2 restart oracles (real on-disk SQLite, process kill + reopen) [2m(3)[22m
+     [33m[2m✓[22m[39m RES002-F2a: kill post-claim (RESUMING) — reopen resolves FAILED + RELEASED, no READY claim, no replay, current intact[33m 1005[2mms[22m[39m
+     [33m[2m✓[22m[39m RES002-F2b: kill post-acquire pre-prepare — reopen releases the recorded new-generation identity exactly once and restores RELEASED[33m 562[2mms[22m[39m
+     [33m[2m✓[22m[39m RES002-F2c: kill after in-memory command minting (post-mint) — durable state identical to post-acquire; identical convergence[33m 363[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/store-single-active.test.ts [2m([22m[2m11 tests[22m[2m)[22m[33m 17781[2mms[22m[39m
+   [32m✓[39m D003 single-active SQLite boundary [2m(11)[22m
+     [33m[2m✓[22m[39m T02: a second OS process is rejected before readiness while the owner holds the lock[33m 6972[2mms[22m[39m
+     [33m[2m✓[22m[39m T04: orderly handover — close() releases the lock even while the former owner process stays alive[33m 3247[2mms[22m[39m
+     [33m[2m✓[22m[39m T05: abrupt owner death mid-uncommitted-transaction — SQLite auto-recovery keeps only committed data[33m 597[2mms[22m[39m
+     [33m[2m✓[22m[39m T08: distinct error classes — bounded busy(5/6) vs CANTOPEN(14) vs NOTADB(26) vs READONLY(8)[33m 3325[2mms[22m[39m
+     [33m[2m✓[22m[39m T12: composition startup failure — a second control plane cannot start or listen while the owner is active[33m 3330[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/control-plane [49m[39m test/jobs-revision-binding.test.ts[2m > [22mK01 S7 — P2-C01-01 proto-key oracle (BLOCKED until C01 corrective PR)[2m > [22mK01-T26: own __proto__ env key must get typed rejection or fingerprint conflict — never a silent drop (P2-C01-01)
+[31m[1mError[22m: Expect test to fail[39m
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m38 passed[39m[22m[2m | [22m[33m1 skipped[39m[90m (40)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m592 passed[39m[22m[2m | [22m[33m32 skipped[39m[90m (626)[39m
+[2m   Start at [22m 12:31:22
+[2m   Duration [22m 21.76s[2m (tests 51%, import 32%, transform 16%)[22m
+
+EXIT=1

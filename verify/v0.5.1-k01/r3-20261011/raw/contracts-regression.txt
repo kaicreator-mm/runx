@@ -1,0 +1,27 @@
+
+> @ecf/contracts@0.1.0 test C:\xDev\kAiCreator\runx\runx-i274-r3\packages\contracts
+> vitest run --project @ecf/contracts
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i274-r3/packages/contracts[39m
+
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/environment.test.ts [2m([22m[2m47 tests[22m[2m)[22m[32m 79[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/application-api-review-repair.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 31[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/checkpoint.test.ts [2m([22m[2m47 tests[22m[2m)[22m[32m 116[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/application-api.test.ts [2m([22m[2m31 tests[22m[2m)[22m[32m 108[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/job-from-revision.test.ts [2m([22m[2m74 tests[22m[2m)[22m[32m 157[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/contracts.test.ts [2m([22m[2m23 tests[22m[2m)[22m[32m 36[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/resource-reuse.test.ts [2m([22m[2m17 tests[22m[2m)[22m[32m 41[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/runtime-revision.test.ts [2m([22m[2m56 tests[22m[2m)[22m[32m 45[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/application-api-context-upload.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 279[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m9 passed[39m[22m[90m (9)[39m
+[2m      Tests [22m [1m[32m314 passed[39m[22m[90m (314)[39m
+[2m   Start at [22m 12:34:29
+[2m   Duration [22m 1.14s[2m (import 49%, transform 35%, tests 15%, worker 1%)[22m
+
+[2m  Transform [22m [30m[46m @ecf/contracts [49m[39m [33mtransforming modules took 2.05s[39m[2m · 35% of tracked time, re-done on every run[22m
+[2m            [22m [2mpersist transforms across runs with [22m[33mfsModuleCache: true[39m
+[2m            [22m [2mlearn more: https://vitest.dev/guide/improving-performance#caching-between-reruns[22m
+
+EXIT=0

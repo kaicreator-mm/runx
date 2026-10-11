@@ -4,7 +4,15 @@
  * guards live in the service layer, not here.
  */
 import { DatabaseSync } from "node:sqlite";
-import { EcfError, NodeImageRevisionSchema } from "@ecf/contracts";
+import {
+  EcfError,
+  JobSpecSchema,
+  NodeImageRevisionSchema,
+  acceptedJobIntentFingerprint,
+  archFromPlatform,
+  canonicalJobFromRevisionIntent,
+  newId,
+} from "@ecf/contracts";
 import type {
   AcquireResult,
   AgentState,
@@ -12,6 +20,7 @@ import type {
   CostBreakdown,
   FixedPoolNode,
   Job,
+  JobSpec,
   JobState,
   LeaseState,
   LogEntry,
@@ -30,12 +39,15 @@ import {
   BuildSourceSchema,
   RuntimeConsumerReferenceSchema,
   RuntimeRevisionRecordSchema,
+  AcceptedJobIntentSchema,
   isPublicationReady,
   isReadyMutationAllowed,
 } from "@ecf/contracts";
 import type {
   BuildRequest,
   BuildSource,
+  JobFromRevisionFingerprint,
+  JobFromRevisionRequest,
   RuntimeConsumerReference,
   RuntimeRevisionRecord,
 } from "@ecf/contracts";
@@ -348,8 +360,62 @@ export interface RuntimeReferenceFact {
   certainty: RuntimeReferenceCertainty;
 }
 
+// -- K01 (#274): successor Job-from-Revision atomic binding (L2 §8 A03) -------
+//
+// Typed single-owner admission over ONE BEGIN IMMEDIATE: the store re-reads
+// and re-verifies the tenant-scoped Revision (columns + record_json, READY,
+// complete verified publication, supported platform), constructs the ordinary
+// Queued Job with runtime from the stored immutable digest, and commits
+// Job + unique binding + one protective consumer reference atomically. The
+// fingerprint is recomputed from the persisted JobSpec and the Revision — a
+// caller-supplied fingerprint is never authority.
+
+/** Typed conflict classes of the atomic successor admission (fail-closed). */
+export type JobWithReferenceClaimConflictCode =
+  /** Foreign or guessed revision: existence-hiding denial (no leak). */
+  | "not_visible"
+  /** Not READY / incomplete publication / READY column-vs-record drift / unsupported platform. */
+  | "invalid_revision"
+  /** Same-key durable Job without a successor binding: legacy history is never silently bound. */
+  | "unbound_existing"
+  /** Same idempotency key with a different canonical accepted intent (or different bound revision). */
+  | "conflict"
+  /** Durable lifecycle inconsistency (corrupt binding/reference/spec): conservative retain. */
+  | "unknown_state";
+
+export interface JobWithReferenceClaimInput {
+  /** Verified principal tenant from the authenticated adapter — never caller-asserted in the request body. */
+  tenant: string;
+  /** C01 typed accepted request (contract-parsed upstream; reprojected here from the frozen building blocks). */
+  request: JobFromRevisionRequest;
+  createdAt: Timestamp;
+}
+
+export type JobWithReferenceClaimResult =
+  | {
+      kind: "created";
+      job: JobRecord;
+      reference: RuntimeReferenceFact;
+      /** Recomputed from the persisted JobSpec + Revision inside the admission transaction. */
+      fingerprint: JobFromRevisionFingerprint;
+    }
+  | {
+      kind: "replay";
+      job: JobRecord;
+      reference: RuntimeReferenceFact;
+      fingerprint: JobFromRevisionFingerprint;
+    }
+  | { kind: "conflict"; code: JobWithReferenceClaimConflictCode; message: string };
+
 export class RuntimeRevisionStoreError extends Error {
-  readonly code: "conflict" | "not_found" | "invalid";
+  readonly code:
+    | "conflict"
+    | "not_found"
+    | "invalid"
+    // K01 (#274) L2 §9 D-REF-01: typed successor-reference release denial —
+    // no CP-owned durable retention proof exists in this version, so every
+    // release attempt on a bound successor reference fails closed.
+    | "reference_release_not_qualified";
 
   constructor(code: RuntimeRevisionStoreError["code"], message: string) {
     super(message);
@@ -689,6 +755,18 @@ export interface Store {
   getRevision(revisionId: string): RuntimeRevisionRecord | undefined;
   listRevisions(tenant?: string): RuntimeRevisionRecord[];
   replaceRevision(revision: RuntimeRevisionRecord): RuntimeRevisionRecord;
+
+  /**
+   * K01 (#274) L2 §8 A03 — atomic successor Job admission: re-verified READY
+   * Revision + Job row + unique (tenant,job_id)/(tenant,idempotency_key)
+   * binding + one `retained` protective reference in ONE BEGIN IMMEDIATE.
+   * Replay never redispatches (created=false, no twin); any changed canonical
+   * intent under the same key is a typed conflict; a same-key legacy Job
+   * without a binding is `unbound_existing`. Rollback leaves none of the three
+   * records even for injected failure between inserts. There is no release
+   * counterpart in this version (L2 §9 D-REF-01: release DISABLED).
+   */
+  claimJobWithReference(input: JobWithReferenceClaimInput): JobWithReferenceClaimResult;
 
   addConsumerReference(
     reference: RuntimeConsumerReference,
@@ -3294,16 +3372,36 @@ export class SqliteStore implements Store {
 
   removeConsumerReference(input: RuntimeConsumerReference): boolean {
     const reference = RuntimeConsumerReferenceSchema.parse(input);
-    return this.immediate(
-      () =>
+    return this.immediate(() => {
+      if (reference.consumer_kind === "job") {
+        // K01 L2 §9 D-REF-01: successor reference release is DISABLED until an
+        // independently tested CP-owned durable evidence producer exists. No
+        // Job.state, lease absence, caller-supplied proof string, wall time or
+        // UI assertion qualifies; the block is unconditional and sticky — zero
+        // deletion, zero purge-eligibility change. Legacy (unbound) job-kind
+        // references keep the pre-K01 behavior.
+        const bound = this.get(
+          `SELECT job_id FROM job_revision_bindings WHERE tenant = ? AND job_id = ?`,
+          reference.tenant,
+          reference.consumer_id,
+        );
+        if (bound) {
+          throw new RuntimeRevisionStoreError(
+            "reference_release_not_qualified",
+            "successor job reference release is disabled: no CP-owned durable retention proof exists in this version",
+          );
+        }
+      }
+      return (
         this.run(
           `DELETE FROM runtime_consumer_references WHERE tenant = ? AND revision_id = ? AND consumer_kind = ? AND consumer_id = ?`,
           reference.tenant,
           reference.revision_id,
           reference.consumer_kind,
           reference.consumer_id,
-        ) > 0,
-    );
+        ) > 0
+      );
+    });
   }
 
   listConsumerReferences(tenant: string, revisionId: string): RuntimeReferenceFact[] {
@@ -3320,6 +3418,309 @@ export class SqliteStore implements Store {
       }),
       certainty: asString(row, "certainty") as RuntimeReferenceCertainty,
     }));
+  }
+
+  // -- K01 (#274): successor Job-from-Revision atomic binding (L2 §8 A03) ------
+  //
+  // Single owner of successor admission. All verification happens inside ONE
+  // BEGIN IMMEDIATE on this handle: Revision columns AND record_json must
+  // agree, then Job + unique binding + one retained reference commit together.
+  // Injected failure between inserts (or any UNIQUE/FK rejection) rolls the
+  // whole transaction back — zero partial records, zero side effects.
+
+  /**
+   * Recomputes the canonical accepted-intent fingerprint from persisted bytes
+   * (stored revision id + spec_json). Never trusts a caller-supplied digest.
+   */
+  private admittedIntentFingerprint(revisionId: string, specJson: string): JobFromRevisionFingerprint {
+    const spec = JSON.parse(specJson) as JobSpec;
+    return acceptedJobIntentFingerprint(
+      AcceptedJobIntentSchema.parse({
+        revision_id: revisionId,
+        compute: spec.compute,
+        execution: spec.execution,
+        network: spec.network,
+        storage: spec.storage,
+      }),
+    );
+  }
+
+  private jobReferenceFact(tenant: string, revisionId: string, jobId: string): RuntimeReferenceFact | undefined {
+    return this.listConsumerReferences(tenant, revisionId).find(
+      (item) => item.reference.consumer_kind === "job" && item.reference.consumer_id === jobId,
+    );
+  }
+
+  claimJobWithReference(input: JobWithReferenceClaimInput): JobWithReferenceClaimResult {
+    const tenant = input.tenant;
+    const request = input.request;
+    if (typeof tenant !== "string" || tenant.length === 0) {
+      return { kind: "conflict", code: "conflict", message: "verified principal tenant is required" };
+    }
+    // Reproject the accepted workload through the frozen C01 building blocks
+    // (defaults filled, canonical projection). Typed drift throws zod errors
+    // here — upstream contract parsing is still re-verified, never trusted.
+    const canonical = canonicalJobFromRevisionIntent(request);
+    const revisionId = request.revision_id;
+    const key = request.idempotency_key;
+    return this.immediate(() => {
+      // 1. Authoritative Revision re-read inside the transaction (columns AND
+      //    record_json must agree; foreign/guessed revisions are existence-
+      //    hidden before any mutation).
+      const row = this.get(
+        `SELECT revision_id, tenant, state, repository, manifest_digest, platform, record_json FROM runtime_revisions WHERE revision_id = ?`,
+        revisionId,
+      );
+      if (!row || asString(row, "tenant") !== tenant) {
+        return {
+          kind: "conflict",
+          code: "not_visible",
+          message: "revision is not visible in the verified principal tenant",
+        };
+      }
+      if (asString(row, "state") !== "READY") {
+        return { kind: "conflict", code: "invalid_revision", message: "revision column state is not READY" };
+      }
+      const record = rowToRevision(row);
+      // F280-02 (#280): the row's SQL primary key and the record_json primary
+      // identity must be the SAME revision. A READY row whose JSON asserts a
+      // different well-formed identity is a forged row/JSON boundary — deny
+      // before any admission work, with zero side effects.
+      if (asString(row, "revision_id") !== revisionId || record.revision_id !== revisionId) {
+        return {
+          kind: "conflict",
+          code: "invalid_revision",
+          message: "revision row primary key disagrees with record_json primary identity",
+        };
+      }
+      if (record.tenant !== tenant) {
+        return { kind: "conflict", code: "not_visible", message: "revision record tenant differs from the principal tenant" };
+      }
+      if (record.state !== "READY" || !isPublicationReady(record)) {
+        return {
+          kind: "conflict",
+          code: "invalid_revision",
+          message: "revision record_json is not a complete verified READY publication",
+        };
+      }
+      const colRepo = asString(row, "repository");
+      const colDigest = asString(row, "manifest_digest");
+      const colPlatform = asString(row, "platform");
+      if (record.repository !== colRepo || record.manifest_digest !== colDigest || record.platform !== colPlatform) {
+        return {
+          kind: "conflict",
+          code: "invalid_revision",
+          message: "READY state-vs-JSON drift: record_json disagrees with the immutable columns",
+        };
+      }
+      if (archFromPlatform(colPlatform) === undefined) {
+        return { kind: "conflict", code: "invalid_revision", message: `unsupported revision platform ${colPlatform}` };
+      }
+
+      // 2. Canonical accepted-intent fingerprint over the reprojected request.
+      const requestFingerprint = acceptedJobIntentFingerprint(canonical);
+
+      // 3. Idempotency resolution under the same write lock: replay never
+      //    redispatches, conflicts never create twins or references. The
+      //    binding table's UNIQUE(tenant, idempotency_key) is the durable
+      //    authority: a job row whose tenant/key columns drifted away from its
+      //    binding must NOT fall through to a twin admission (F280-01, #280).
+      const binding = this.get(
+        `SELECT * FROM job_revision_bindings WHERE tenant = ? AND idempotency_key = ?`,
+        tenant,
+        key,
+      );
+      if (binding) {
+        const existingId = asString(binding, "job_id");
+        const existingRow = this.get(`SELECT * FROM jobs WHERE id = ?`, existingId);
+        if (!existingRow) {
+          return {
+            kind: "conflict",
+            code: "unknown_state",
+            message: "binding references a job row that no longer exists",
+          };
+        }
+        if (asString(binding, "tenant") !== tenant || asString(binding, "idempotency_key") !== key) {
+          return {
+            kind: "conflict",
+            code: "unknown_state",
+            message: "persisted binding identity drifted from the requested tenant/idempotency key",
+          };
+        }
+        if (asString(existingRow, "tenant") !== tenant || asString(existingRow, "idempotency_key") !== key) {
+          return {
+            kind: "conflict",
+            code: "unknown_state",
+            message: "persisted successor job identity drifted from the requested tenant/idempotency key",
+          };
+        }
+        if (asString(binding, "revision_id") !== revisionId) {
+          return {
+            kind: "conflict",
+            code: "conflict",
+            message: "same idempotency key is durably bound to a different revision",
+          };
+        }
+        // F280-01 (#280): the persisted spec is mutable via Store.updateJob, so
+        // replay must re-verify the immutable projection inside the lock: the
+        // spec runtime must equal the CURRENT verified Revision publication
+        // bytes, and the spec job identity must equal the requested durable
+        // identity. Any drift is a typed unknown_state with zero new rows.
+        const specJson = asString(existingRow, "spec_json");
+        let persistedSpec: JobSpec;
+        try {
+          persistedSpec = JSON.parse(specJson) as JobSpec;
+        } catch {
+          return {
+            kind: "conflict",
+            code: "unknown_state",
+            message: "persisted successor job spec is not recoverable JSON",
+          };
+        }
+        const persistedRuntime = (persistedSpec as { runtime?: { image?: unknown; digest?: unknown } }).runtime;
+        if (persistedRuntime?.image !== colRepo || persistedRuntime?.digest !== colDigest) {
+          return {
+            kind: "conflict",
+            code: "unknown_state",
+            message: "persisted successor job runtime drifted from the verified READY revision publication",
+          };
+        }
+        const persistedJobIdentity = (persistedSpec as { job?: { tenant?: unknown; idempotency_key?: unknown; source?: unknown } }).job;
+        if (
+          persistedJobIdentity?.tenant !== tenant ||
+          persistedJobIdentity?.idempotency_key !== key ||
+          persistedJobIdentity?.source !== "revision"
+        ) {
+          return {
+            kind: "conflict",
+            code: "unknown_state",
+            message: "persisted successor job spec identity drifted from the accepted durable identity",
+          };
+        }
+        let storedFingerprint: JobFromRevisionFingerprint;
+        try {
+          storedFingerprint = this.admittedIntentFingerprint(revisionId, specJson);
+        } catch {
+          return {
+            kind: "conflict",
+            code: "unknown_state",
+            message: "persisted successor job spec does not recover into the canonical accepted intent",
+          };
+        }
+        if (asString(binding, "fingerprint") !== storedFingerprint) {
+          return {
+            kind: "conflict",
+            code: "unknown_state",
+            message: "persisted binding fingerprint does not match the persisted job spec",
+          };
+        }
+        if (storedFingerprint !== requestFingerprint) {
+          return {
+            kind: "conflict",
+            code: "conflict",
+            message: "same idempotency key with a different canonical accepted intent",
+          };
+        }
+        const fact = this.jobReferenceFact(tenant, revisionId, existingId);
+        if (!fact) {
+          return {
+            kind: "conflict",
+            code: "unknown_state",
+            message: "bound successor job is missing its committed protective reference",
+          };
+        }
+        return { kind: "replay", job: rowToJob(existingRow), reference: fact, fingerprint: requestFingerprint };
+      }
+
+      // No binding for this (tenant, key): a job row here is either true legacy
+      // history (never silently bound — unbound_existing) or a bound successor
+      // whose binding identity drifted away from the job (typed unknown_state;
+      // never rebound, never a twin admission).
+      const legacyRow = this.get(`SELECT * FROM jobs WHERE tenant = ? AND idempotency_key = ?`, tenant, key);
+      if (legacyRow) {
+        const driftedBinding = this.get(
+          `SELECT job_id FROM job_revision_bindings WHERE tenant = ? AND job_id = ?`,
+          tenant,
+          asString(legacyRow, "id"),
+        );
+        if (driftedBinding) {
+          return {
+            kind: "conflict",
+            code: "unknown_state",
+            message: "persisted successor binding identity drifted from the bound job; history is never rebound",
+          };
+        }
+        return {
+          kind: "conflict",
+          code: "unbound_existing",
+          message: "existing job for this idempotency key has no successor binding; legacy history is never silently bound",
+        };
+      }
+
+      // 4. New admission: ordinary Queued Job with runtime derived from the
+      //    stored immutable publication, Job + binding + reference committed
+      //    atomically. Post-insert the binding fingerprint is recomputed from
+      //    the persisted spec bytes; any disagreement rolls everything back.
+      const spec = JobSpecSchema.parse({
+        job: { idempotency_key: key, tenant, source: "revision" },
+        compute: canonical.compute,
+        runtime: { image: colRepo, digest: colDigest },
+        storage: canonical.storage,
+        network: canonical.network,
+        execution: canonical.execution,
+      });
+      const now = input.createdAt;
+      const job: JobRecord = {
+        job_id: newId("job"),
+        spec,
+        state: "Queued",
+        attempt: 1,
+        lease_id: null,
+        placement_id: null,
+        cancel_requested: false,
+        created_at: now,
+        updated_at: now,
+        queued_at: now,
+        started_at: null,
+        finished_at: null,
+        result: null,
+        last_error: null,
+        not_before: null,
+      };
+      this.insertJob(job);
+      this.run(
+        `INSERT INTO job_revision_bindings (tenant, job_id, revision_id, idempotency_key, fingerprint, created_at) VALUES (?,?,?,?,?,?)`,
+        tenant,
+        job.job_id,
+        revisionId,
+        key,
+        requestFingerprint,
+        now,
+      );
+      this.run(
+        `INSERT INTO runtime_consumer_references (tenant, revision_id, consumer_kind, consumer_id, certainty, created_at) VALUES (?,?,'job',?,'retained',?)`,
+        tenant,
+        revisionId,
+        job.job_id,
+        now,
+      );
+      const fact = this.jobReferenceFact(tenant, revisionId, job.job_id);
+      if (!fact) {
+        throw new RuntimeRevisionStoreError("invalid", "committed reference was not observable inside the transaction");
+      }
+      const persistedRow = this.get(`SELECT spec_json FROM jobs WHERE id = ?`, job.job_id);
+      if (!persistedRow) {
+        throw new RuntimeRevisionStoreError("invalid", "committed job was not observable inside the transaction");
+      }
+      const committedFingerprint = this.admittedIntentFingerprint(revisionId, asString(persistedRow, "spec_json"));
+      if (committedFingerprint !== requestFingerprint) {
+        throw new RuntimeRevisionStoreError(
+          "invalid",
+          "persisted job spec does not reproduce the canonical accepted fingerprint; rolling back the admission",
+        );
+      }
+      return { kind: "created", job, reference: fact, fingerprint: committedFingerprint };
+    });
   }
 
   // -- ENV002 environment lifecycle -------------------------------------------

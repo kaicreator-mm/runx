@@ -55,12 +55,17 @@ try {
     waitFor(goFile);
     store.close(); // orderly release; lock drops while THIS process stays alive
     writeFileSync(doneFile, "DONE");
-    setInterval(() => undefined, 1000); // stay alive until parent kills us
+    // Keep-alive must capture the store: an empty callback leaves `store`
+    // unreachable after the block ends, and a GC finalizer then closes the
+    // node:sqlite handle and silently DROPS the EXCLUSIVE lock the
+    // parent-side contention tests rely on (observed as intermittent
+    // contention wins; evidence under K01 #274).
+    setInterval(() => void store, 1000); // stay alive until parent kills us
   } else if (mode === "hold-forever") {
     const store = new SqliteStore(db);
     claimCommitted(store, 1);
     writeFileSync(readyFile, "READY");
-    setInterval(() => undefined, 1000);
+    setInterval(() => void store, 1000); // keep-alive must capture the store (see hold)
   } else if (mode === "crash-mid-txn") {
     // Raw connection: an owner sitting in an UNCOMMITTED transaction dies.
     const raw = new DatabaseSync(db);

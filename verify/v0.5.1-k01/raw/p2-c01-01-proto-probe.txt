@@ -1,0 +1,44 @@
+== wire own keys ==
+proto ownKeys: [ '__proto__' ] entries: [["__proto__","pwn"]]
+proto+legit ownKeys: [ '__proto__', 'LEGIT' ] entries: [["__proto__","pwn"],["LEGIT","1"]]
+proto-obj ownKeys: [ '__proto__' ] entries: [["__proto__",{"injected":true}]]
+
+== A: empty env {} ==
+parse result: ok
+parsed execution.env ownKeys: [] JSON: {}
+canonical intent env ownKeys: [] JSON: {}
+fingerprint: 84b740a30254c79ef41acf3dcefc3ed808eaeafc35803179262347400edef363
+
+== B1: env {__proto__: 'pwn'} ==
+parse result: ok
+parsed execution.env ownKeys: [] JSON: {}
+canonical intent env ownKeys: [] JSON: {}
+fingerprint: 84b740a30254c79ef41acf3dcefc3ed808eaeafc35803179262347400edef363
+
+== B2: env {__proto__: 'pwn', LEGIT: '1'} ==
+parse result: ok
+parsed execution.env ownKeys: [ 'LEGIT' ] JSON: {"LEGIT":"1"}
+canonical intent env ownKeys: [ 'LEGIT' ] JSON: {"LEGIT":"1"}
+fingerprint: 6801c1706566b0c60c86b7b1bec7d91732a53ccc8734c28ab355fb0a5039f6f7
+
+== B3: env {__proto__: {injected: true}} ==
+parse result: ok
+parsed execution.env ownKeys: [] JSON: {}
+canonical intent env ownKeys: [] JSON: {}
+fingerprint: 84b740a30254c79ef41acf3dcefc3ed808eaeafc35803179262347400edef363
+
+== global Object.prototype pollution check ==
+({}).injected: undefined
+
+== verdict inputs ==
+A fp == B1 fp (silent drop): true
+B1 parsed env ownKeys: []
+A fp == B2 fp: false
+B2 parsed env ownKeys (LEGIT expected): ["LEGIT"]
+A fp == B3 fp: true
+
+== strict top-level request schema with __proto__ as TOP-LEVEL key (must reject) ==
+top-level __proto__ safeParse success: false
+
+== replay verdict path (resolveJobFromRevisionIdempotency equivalent) ==
+=> B1 under key idem-1 would REPLAY A's job with created=false, binding env that never contained the requested __proto__ value => SILENT DROP

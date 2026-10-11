@@ -213,6 +213,26 @@ CREATE TABLE IF NOT EXISTS runtime_consumer_references (
   CHECK (certainty IN ('retained','uncertain'))
 );
 
+-- K01 (#274): additive one-owner successor Job<->Revision binding (L2 §8 A03).
+-- One row per admitted successor Job, keyed by unique (tenant,job_id) AND
+-- unique (tenant,idempotency_key), with FK to the authoritative Job and
+-- Revision rows. The fingerprint is the canonical accepted-intent digest the
+-- store recomputes from the persisted JobSpec and Revision — a caller-supplied
+-- fingerprint is never authority. Legacy raw-Job history (no row here) is
+-- never silently bound.
+CREATE TABLE IF NOT EXISTS job_revision_bindings (
+  tenant          TEXT NOT NULL,
+  job_id          TEXT NOT NULL,
+  revision_id     TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  fingerprint     TEXT NOT NULL,
+  created_at      TEXT NOT NULL,
+  PRIMARY KEY (tenant, job_id),
+  UNIQUE (tenant, idempotency_key),
+  FOREIGN KEY (job_id) REFERENCES jobs(id),
+  FOREIGN KEY (revision_id) REFERENCES runtime_revisions(revision_id)
+);
+
 -- ENV002: durable Environment authority.
 CREATE TABLE IF NOT EXISTS environments (
   env_id                     TEXT PRIMARY KEY,
@@ -449,6 +469,9 @@ CREATE INDEX IF NOT EXISTS idx_runtime_revision_tenant_created
   ON runtime_revisions(tenant, created_at, revision_id);
 CREATE INDEX IF NOT EXISTS idx_runtime_consumer_revision
   ON runtime_consumer_references(tenant, revision_id);
+-- K01: revision-scoped binding lookups (retention/release oracles, diagnostics).
+CREATE INDEX IF NOT EXISTS idx_job_revision_bindings_revision
+  ON job_revision_bindings(tenant, revision_id);
 -- ENV002: database authority for one live owner / one active operation / one
 -- live execution per Environment (a second live row fails closed even for
 -- writers bypassing the Store transaction guards).
@@ -551,6 +574,7 @@ export const TABLES = [
   "runtime_build_operations",
   "runtime_revisions",
   "runtime_consumer_references",
+  "job_revision_bindings",
   "environments",
   "environment_runtime_owners",
   "environment_operations",
