@@ -1432,10 +1432,14 @@ export function createAdminServer(
       fmtTime(b.started_at),
       esc(b.error ?? (b.revision_id ? `已登记为 ${b.revision_id}` : "云侧构建中…")),
     ]);
-    // Build candidates: running elastic instances behind active leases.
-    const leasesRaw = (await cp.listLeases().catch(() => ({ leases: [] }))) as { leases?: LeaseLike[] } | LeaseLike[];
+    // F299-01: legacy build-candidate metadata is never visible across tenants.
+    // A CP outage is UNKNOWN, not an empty candidate list.
+    const leasesRaw = (await cp.listLeases().catch((err) => {
+      throw new EcfError("provider_error", cpError(err));
+    })) as { leases?: LeaseLike[] } | LeaseLike[];
     const leases = asArray<LeaseLike>(leasesRaw, "leases");
-    const candidates = leases.filter((l) => l.resource_id && ["Bound", "Active"].includes(l.state));
+    const candidates = leases.filter((l) =>
+      leaseTenant(l) === tenantFilter(auth) && l.resource_id && ["Bound", "Active"].includes(l.state));
     const options = candidates
       .map(
         (l) =>
@@ -1571,6 +1575,22 @@ export function createAdminServer(
     const name = (body.name ?? "").trim();
     if (!provider || !instanceId || !name) {
       return reply.redirect("/images?err=" + encodeURIComponent("请选择实例并填写镜像名"));
+    }
+    // F299-01: an attacker can POST a guessed provider|region|instance_id
+    // without using the filtered GET select. Authorize the actual active
+    // Lease BEFORE the cloud image side effect; foreign and absent targets
+    // deliberately share the same denial (no existence oracle).
+    const targetLeasesRaw = (await cp.listLeases().catch((err) => {
+      throw new EcfError("provider_error", cpError(err));
+    })) as { leases?: LeaseLike[] } | LeaseLike[];
+    const authorizedTarget = asArray<LeaseLike>(targetLeasesRaw, "leases").some((l) =>
+      leaseTenant(l) === tenantFilter(auth) &&
+      l.resource_id === instanceId &&
+      l.provider === provider &&
+      (l.region ?? "") === region &&
+      ["Bound", "Active"].includes(l.state));
+    if (!authorizedTarget) {
+      return reply.redirect("/images?err=" + encodeURIComponent("实例不存在或不可见"));
     }
     try {
       const build = await runtime.nodeImages.buildFromInstance({ provider, region, instance_id: instanceId, name });
@@ -1829,12 +1849,15 @@ export function createAdminServer(
     if (!auth) return reply;
     const [poolRaw, leasesRaw, jobsRaw] = await Promise.all([
       cp.listPoolNodes().catch(() => ({ nodes: [] })),
-      cp.listLeases().catch(() => ({ leases: [] })),
-      cp.listJobs().catch(() => ({ jobs: [] })),
+      // F299-01: foreign lease and Job rows must never affect /topo labels,
+      // counts, resource identifiers or costs. Fail closed on failed feeds.
+      cp.listLeases().catch((err) => { throw new EcfError("provider_error", cpError(err)); }),
+      cp.listJobs().catch((err) => { throw new EcfError("provider_error", cpError(err)); }),
     ]);
     const poolNodes = (asArray<{ node_id: string; status: string; cpu_total?: number; cpu_allocated?: number; memory_gib_total?: number; memory_gib_allocated?: number }>(poolRaw, "nodes")) ?? [];
-    const leases = asArray<LeaseLike>(leasesRaw, "leases");
-    const jobs = asArray<JobLike>(jobsRaw, "jobs");
+    const tenant = tenantFilter(auth);
+    const leases = asArray<LeaseLike>(leasesRaw, "leases").filter((l) => leaseTenant(l) === tenant);
+    const jobs = asArray<JobLike>(jobsRaw, "jobs").filter((j) => (j.spec?.job?.tenant ?? j.tenant ?? "default") === tenant);
     const active = leases.filter((l) => !["Released", "Failed", "Lost"].includes(l.state));
     const byState = new Map<string, number>();
     for (const j of jobs) byState.set(j.state ?? "?", (byState.get(j.state ?? "?") ?? 0) + 1);
@@ -1901,8 +1924,14 @@ export function createAdminServer(
     } catch {
       proxyOk = false;
     }
-    const leasesRaw = (await cp.listLeases().catch(() => ({ leases: [] }))) as { leases?: LeaseLike[] } | LeaseLike[];
-    const workers = asArray<LeaseLike>(leasesRaw, "leases").filter((l) => !["Released", "Failed", "Lost"].includes(l.state));
+    // F299-01: render only the authenticated deployment tenant's workers.
+    // CP outage is an error, never a false empty/zero result.
+    const leasesRaw = (await cp.listLeases().catch((err) => {
+      throw new EcfError("provider_error", cpError(err));
+    })) as { leases?: LeaseLike[] } | LeaseLike[];
+    const workers = asArray<LeaseLike>(leasesRaw, "leases")
+      .filter((l) => leaseTenant(l) === tenantFilter(auth))
+      .filter((l) => !["Released", "Failed", "Lost"].includes(l.state));
     const workerNodes = workers.slice(0, 8).map((l) => {
       const cost = leaseCost(l);
       return `<div class="node"><b>${esc(l.resource_id ?? l.lease_id.slice(0, 12))}</b><span>${esc(l.region ?? "")} · ${esc(l.offer?.instance_type ?? l.resource_class)}${cost.hourly != null ? ` · ¥${cost.hourly.toFixed(4)}/h` : ""}</span></div>`;
