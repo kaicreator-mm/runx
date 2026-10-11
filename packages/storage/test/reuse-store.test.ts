@@ -1417,3 +1417,143 @@ describe("T003-ADM-06: completion is single-flight; abort during publish is a bo
     expect(discarded().length).toBe(1); // exactly one staging_discarded emission
   });
 });
+
+
+describe("T003-RECOVERY-238: existing physical bytes are verified before dedup", () => {
+  it("same-length bitrot is removed and the correct body self-heals instead of already_present", async () => {
+    const backend = new MemBackend();
+    const store = makeStore(backend);
+    const body = bytesOf("good-reuse-body-0001");
+    const corrupt = bytesOf("evil-reuse-body-0001");
+    expect(corrupt.byteLength).toBe(body.byteLength);
+    const identity = mustValidate(publicNpmIdentity(body));
+    const first = await admit(store, identity, body);
+
+    await backend.put(first.key, corrupt);
+    const begin = await store.beginStaging({ identity, stagingToken: "repair-bitrot" });
+    expect(begin.kind).toBe("started");
+    if (begin.kind !== "started") return;
+    // Proven corrupt bytes are fenced out before the good origin body is staged.
+    expect(await backend.getBytes(first.key)).toBeUndefined();
+
+    expect(await store.writeStaging(begin.session, body)).toMatchObject({ kind: "staged" });
+    const done = await store.completeStaging(begin.session);
+    expect(done).toMatchObject({ kind: "published", deduplicated: false });
+    const repaired = await backend.getBytes(first.key);
+    expect(repaired && Buffer.from(repaired).equals(Buffer.from(body))).toBe(true);
+  });
+
+  it("a correct existing object still takes the zero-copy already_present path", async () => {
+    const backend = new MemBackend();
+    const store = makeStore(backend);
+    const body = bytesOf("known-good-dedup-body");
+    const identity = mustValidate(publicNpmIdentity(body));
+    const first = await admit(store, identity, body);
+
+    const begin = await store.beginStaging({ identity });
+    expect(begin).toMatchObject({
+      kind: "already_present",
+      key: first.key,
+      sizeBytes: body.byteLength,
+    });
+  });
+
+  it("native integrity verification does not require backend.getBytes", async () => {
+    const backend = new ReadProbeBackend();
+    const store = makeStore(backend, { streamSource: backend });
+    const body = bytesOf("stream-verified-existing-body");
+    const identity = mustValidate(publicNpmIdentity(body));
+    await admit(store, identity, body);
+
+    backend.startCounting();
+    const begin = await store.beginStaging({ identity });
+    expect(begin.kind).toBe("already_present");
+    expect(backend.getBytesCalls).toBe(0);
+  });
+
+  it("does not delete proven-corrupt bytes while the key is pinned", async () => {
+    const backend = new MemBackend();
+    const store = makeStore(backend);
+    const body = bytesOf("pinned-good-body-0001");
+    const corrupt = bytesOf("pinned-evil-body-0001");
+    expect(corrupt.byteLength).toBe(body.byteLength);
+    const identity = mustValidate(publicNpmIdentity(body));
+    const first = await admit(store, identity, body);
+    const leaseResult = await store.acquireLease({ key: first.key });
+    if (leaseResult.kind !== "acquired") throw new Error("lease acquisition failed");
+
+    await backend.put(first.key, corrupt);
+    const blocked = await store.beginStaging({ identity, stagingToken: "repair-pinned" });
+    expect(blocked).toMatchObject({ kind: "rejected", code: "in_use" });
+    expect(await backend.getBytes(first.key)).toBeDefined();
+
+    leaseResult.lease.release();
+    const retry = await store.beginStaging({ identity, stagingToken: "repair-after-release" });
+    expect(retry.kind).toBe("started");
+    if (retry.kind === "started") await store.abortStaging(retry.session);
+  });
+
+  it("serializes concurrent repair admissions; one publish wins and the other verified-dedups", async () => {
+    const backend = new MemBackend();
+    const store = makeStore(backend);
+    const body = bytesOf("concurrent-good-body");
+    const corrupt = bytesOf("concurrent-evil-body");
+    expect(corrupt.byteLength).toBe(body.byteLength);
+    const identity = mustValidate(publicNpmIdentity(body));
+    const first = await admit(store, identity, body);
+    await backend.put(first.key, corrupt);
+
+    const [a, b] = await Promise.all([
+      store.beginStaging({ identity, stagingToken: "repair-a" }),
+      store.beginStaging({ identity, stagingToken: "repair-b" }),
+    ]);
+    expect(a.kind).toBe("started");
+    expect(b.kind).toBe("started");
+    if (a.kind !== "started" || b.kind !== "started") return;
+    await Promise.all([store.writeStaging(a.session, body), store.writeStaging(b.session, body)]);
+    const [one, two] = await Promise.all([store.completeStaging(a.session), store.completeStaging(b.session)]);
+    expect([one, two].filter((x) => x.kind === "published" && x.deduplicated === false)).toHaveLength(1);
+    expect([one, two].filter((x) => x.kind === "published" && x.deduplicated === true)).toHaveLength(1);
+  });
+
+  it("a repair delete failure is bounded and preserves the existing bytes", async () => {
+    class DeleteFailBackend extends MemBackend {
+      failKey: string | null = null;
+      override async delete(key: string): Promise<void> {
+        if (key === this.failKey) throw new Error("synthetic repair delete failure");
+        return super.delete(key);
+      }
+    }
+    const backend = new DeleteFailBackend();
+    const store = new ReuseObjectStore({ backend });
+    const body = bytesOf("delete-fail-good-01");
+    const corrupt = bytesOf("delete-fail-evil-01");
+    expect(corrupt.byteLength).toBe(body.byteLength);
+    const identity = mustValidate(publicNpmIdentity(body));
+    const first = await admit(store, identity, body);
+    await backend.put(first.key, corrupt);
+    backend.failKey = first.key;
+
+    const begin = await store.beginStaging({ identity, stagingToken: "repair-delete-fails" });
+    expect(begin).toMatchObject({ kind: "rejected", code: "staging_failed" });
+    expect(await backend.getBytes(first.key)).toBeDefined();
+  });
+
+  it("tenant_private recovery keeps the tenant-derived physical key and scope", async () => {
+    const backend = new MemBackend();
+    const store = makeStore(backend);
+    const body = bytesOf("tenant-good-body");
+    const corrupt = bytesOf("tenant-evil-body");
+    expect(corrupt.byteLength).toBe(body.byteLength);
+    const identity = mustValidate(tenantOciIdentity(body, "tenant-recovery"));
+    const first = await admit(store, identity, body);
+    await backend.put(first.key, corrupt);
+
+    const begin = await store.beginStaging({ identity, stagingToken: "repair-private" });
+    expect(begin).toMatchObject({ kind: "started" });
+    if (begin.kind !== "started") return;
+    expect(begin.session.tenantId).toBe("tenant-recovery");
+    expect(begin.session.scope).toBe("tenant_private");
+    expect(begin.session.key).toBe(first.key);
+  });
+});
