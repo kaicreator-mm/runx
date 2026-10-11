@@ -1,0 +1,4 @@
+FIXED fp(empty_env) = 7e592a47db4e8413587669f41c7605ea3e2dd4c5099c66391e173063ace53747
+FIXED fp(empty_env) == BASELINE 7e592a47db4e8413587669f41c7605ea3e2dd4c5099c66391e173063ace53747 : true
+FIXED accepted hostile request: false
+FIXED hostile denial code     : invalid_request

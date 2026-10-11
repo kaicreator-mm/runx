@@ -1,0 +1,8 @@
+# typecheck raw log — C01-P2-01 r3 (post-fix)
+# source: worktree fix on top of 6ee2a9755d4cb00f33487480674145866b39eab2
+# cmd: pnpm --filter @ecf/contracts typecheck
+
+> @ecf/contracts@0.1.0 typecheck C:\xDev\kAiCreator\runx\runx-i277-r3\packages\contracts
+> tsc --noEmit -p tsconfig.json
+
+EXIT=0

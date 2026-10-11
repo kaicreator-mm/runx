@@ -1,0 +1,187 @@
+# fail-first raw log — C01-P2-01 r3 (F-04/F-06 oracles)
+# source HEAD (unfixed): 6ee2a9755d4cb00f33487480674145866b39eab2
+# cmd: pnpm --filter @ecf/contracts test -t "C01-P2-01"
+
+> @ecf/contracts@0.1.0 test C:\xDev\kAiCreator\runx\runx-i277-r3\packages\contracts
+> vitest run --project @ecf/contracts "-t" "C01-P2-01"
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i277-r3/packages/contracts[39m
+
+ [2m[90m↓[39m[22m [30m[46m @ecf/contracts [49m[39m test/environment.test.ts [2m([22m[2m47 tests[22m[2m | [22m[33m47 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[46m @ecf/contracts [49m[39m test/checkpoint.test.ts [2m([22m[2m47 tests[22m[2m | [22m[33m47 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[46m @ecf/contracts [49m[39m test/application-api-review-repair.test.ts [2m([22m[2m10 tests[22m[2m | [22m[33m10 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[46m @ecf/contracts [49m[39m test/application-api-context-upload.test.ts [2m([22m[2m9 tests[22m[2m | [22m[33m9 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[46m @ecf/contracts [49m[39m test/application-api.test.ts [2m([22m[2m31 tests[22m[2m | [22m[33m31 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[46m @ecf/contracts [49m[39m test/resource-reuse.test.ts [2m([22m[2m17 tests[22m[2m | [22m[33m17 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[46m @ecf/contracts [49m[39m test/contracts.test.ts [2m([22m[2m23 tests[22m[2m | [22m[33m23 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[46m @ecf/contracts [49m[39m test/runtime-revision.test.ts [2m([22m[2m56 tests[22m[2m | [22m[33m56 skipped[39m[2m)[22m
+ [31m❯[39m [30m[46m @ecf/contracts [49m[39m test/job-from-revision.test.ts [2m([22m[2m74 tests[22m[2m | [22m[31m4 failed[39m[2m | [22m[33m47 skipped[39m[2m)[22m[33m 2027[2mms[22m[39m
+   [2m[90m↓[39m[22m JobFromRevisionRequestSchema positive parse [2m(3)[22m
+     [2m[90m↓[39m[22m parses revision_id + idempotency_key + compute + execution and fills network/storage defaults
+     [2m[90m↓[39m[22m exposes exactly the allowed top-level keys — no tenant/runtime/principal surface
+     [2m[90m↓[39m[22m parses optional network and storage through the frozen schemas
+   [2m[90m↓[39m[22m JobFromRevisionRequestSchema strict top-level rejection [2m(11)[22m
+     [2m[90m↓[39m[22m rejects caller-asserted top-level "tenant"
+     [2m[90m↓[39m[22m rejects caller-asserted top-level "runtime"
+     [2m[90m↓[39m[22m rejects caller-asserted top-level "image"
+     [2m[90m↓[39m[22m rejects caller-asserted top-level "digest"
+     [2m[90m↓[39m[22m rejects caller-asserted top-level "repository"
+     [2m[90m↓[39m[22m rejects caller-asserted top-level "publication"
+     [2m[90m↓[39m[22m rejects caller-asserted top-level "role"
+     [2m[90m↓[39m[22m rejects caller-asserted top-level "isAdmin"
+     [2m[90m↓[39m[22m rejects caller-asserted top-level "subject"
+     [2m[90m↓[39m[22m rejects caller-asserted top-level "unknown_key"
+     [2m[90m↓[39m[22m rejects a wrong api_version literal
+   [2m[90m↓[39m[22m canonical accepted-intent projection [2m(4)[22m
+     [2m[90m↓[39m[22m produces equal canonical intents and fingerprints for duplicate requests
+     [2m[90m↓[39m[22m projects exactly revision_id + the four frozen workload blocks — no key/version identity leakage
+     [2m[90m↓[39m[22m treats semantically equivalent defaults as the same fingerprint (omitted vs {} vs explicit defaults)
+     [2m[90m↓[39m[22m treats nullish optional fields as absent for replay (workdir/env-order insensitivity)
+   [2m[90m↓[39m[22m fingerprint mismatch ⇒ typed conflict [2m(9)[22m
+     [2m[90m↓[39m[22m same idempotency key + changed command yields a typed conflict, not a replay
+     [2m[90m↓[39m[22m same idempotency key + reordered command argv yields a typed conflict, not a replay
+     [2m[90m↓[39m[22m same idempotency key + changed env yields a typed conflict, not a replay
+     [2m[90m↓[39m[22m same idempotency key + changed side_effects yields a typed conflict, not a replay
+     [2m[90m↓[39m[22m same idempotency key + changed timeout yields a typed conflict, not a replay
+     [2m[90m↓[39m[22m same idempotency key + changed compute yields a typed conflict, not a replay
+     [2m[90m↓[39m[22m same idempotency key + changed network yields a typed conflict, not a replay
+     [2m[90m↓[39m[22m same idempotency key + changed storage yields a typed conflict, not a replay
+     [2m[90m↓[39m[22m same idempotency key + changed revision_id yields a typed conflict, not a replay
+   [2m[90m↓[39m[22m resolveJobFromRevisionIdempotency [2m(3)[22m
+     [2m[90m↓[39m[22m admits a new request when no prior binding exists
+     [2m[90m↓[39m[22m replays the exact same canonical intent under the same key
+     [2m[90m↓[39m[22m fails closed with a conflict when the stored key does not match the request key
+   [2m[90m↓[39m[22m parseJobFromRevisionRequest typed denial [2m(12)[22m
+     [2m[90m↓[39m[22m denies {"api_version":"0.5.1-jfr001-r1","idempotency_key":"job-key-
+     [2m[90m↓[39m[22m denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000
+     [2m[90m↓[39m[22m denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000
+     [2m[90m↓[39m[22m denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000
+     [2m[90m↓[39m[22m denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000
+     [2m[90m↓[39m[22m denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000
+     [2m[90m↓[39m[22m denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000
+     [2m[90m↓[39m[22m denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000
+     [2m[90m↓[39m[22m denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000
+     [2m[90m↓[39m[22m denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000
+     [2m[90m↓[39m[22m denies {"api_version":"0.5.1-jfr001-r1"}
+     [2m[90m↓[39m[22m accepts a valid request and returns the fully parsed request
+   [2m[90m↓[39m[22m JobFromRevisionResultSchema [2m(3)[22m
+     [2m[90m↓[39m[22m parses a CP accepted result with the persisted Job identity
+     [2m[90m↓[39m[22m parses a created:false replay result
+     [2m[90m↓[39m[22m rejects malformed fingerprints and empty job ids
+   [2m[90m↓[39m[22m frozen S0 byte identity [2m(2)[22m
+     [2m[90m↓[39m[22m packages/contracts/src/application-api.ts bytes are exactly the frozen S0 blob
+     [2m[90m↓[39m[22m packages/contracts/src/job.ts bytes are exactly the frozen JobSpec blob
+   [32m✓[39m C01-P2-01 reserved own-key pre-parse fingerprint guard [2m(10)[22m
+     [32m✓[39m denies own JSON execution.env.__proto__ before any accepted replay[32m 9[2mms[22m[39m
+     [32m✓[39m denies own JSON execution.env.constructor before any accepted replay[32m 2[2mms[22m[39m
+     [32m✓[39m denies own JSON execution.env.prototype before any accepted replay[32m 2[2mms[22m[39m
+     [32m✓[39m denies object-valued __proto__ without accessing or trusting its payload[32m 2[2mms[22m[39m
+     [32m✓[39m never reads hostile accessor values or silently fingerprints them[32m 1[2mms[22m[39m
+     [32m✓[39m denies cyclic objects at the boundary with typed failure[32m 1[2mms[22m[39m
+     [32m✓[39m does not change valid env fingerprint or empty-env idempotency replay[32m 14[2mms[22m[39m
+     [32m✓[39m also guards direct AcceptedJobIntentSchema and fingerprint callers[32m 2[2mms[22m[39m
+     [32m✓[39m denies reserved own keys on the nested execution block itself (strip path)[32m 1[2mms[22m[39m
+     [32m✓[39m stored empty-env binding never replays for a same-key adversarial env request (#274)[32m 2[2mms[22m[39m
+   [32m✓[39m C01-P2-01 r2 corrective: cycle + proxy escape denial (F-01/F-02) [2m(9)[22m
+     [32m✓[39m denies a nested cyclic network reference before the non-strict strip path (F-01)[32m 1[2mms[22m[39m
+     [32m✓[39m denies an indirect cycle reached through a nested object (F-01)[32m 1[2mms[22m[39m
+     [32m✓[39m a same-key cyclic-network request can never replay the clean binding (F-01)[32m 2[2mms[22m[39m
+     [32m✓[39m never lets a throwing Proxy get trap escape or leak into the pipeline (F-02)[32m 2[2mms[22m[39m
+     [32m✓[39m parses only the authoritative snapshot and never re-reads a Proxy get trap (F-02)[32m 1[2mms[22m[39m
+     [32m✓[39m r2 pin: Proxy accessor descriptors fail closed without invoking the getter[32m 1[2mms[22m[39m
+     [32m✓[39m r2 pin: symbol own keys fail closed as typed invalid_request[32m 1[2mms[22m[39m
+     [32m✓[39m r2 pin: wire nesting beyond the depth limit fails closed[32m 2[2mms[22m[39m
+     [32m✓[39m r2 pin: canonical valid-request fingerprint stays byte-identical to the baseline identity[32m 2[2mms[22m[39m
+   [31m❯[39m C01-P2-01 r3 corrective: sparse-array compaction alias (F-04) [2m(3)[22m
+[31m     [31m×[31m denies a trailing sparse execution.command on every guarded path instead of aliasing the dense command[39m[32m 13[2mms[22m[39m
+[31m     [31m×[31m denies sparse holes at every position and in every array-bearing field[39m[32m 4[2mms[22m[39m
+     [32m✓[39m r3 pin: dense arrays keep their identity; explicit undefined elements fail typed at the element schema[32m 2[2mms[22m[39m
+   [31m❯[39m C01-P2-01 r3 corrective: shared-DAG guard rewalk (F-06) [2m(3)[22m
+[31m     [31m×[31m revalidates+freezes each unique snapshot node once, not once per shared occurrence[39m[32m 270[2mms[22m[39m
+[31m     [31m×[31m parses a fanout-2 depth-22 shared-DAG request within a linear resource bound[39m[33m 1686[2mms[22m[39m
+     [32m✓[39m r3 pin: shared sub-objects inside one valid request keep the exact clean identity[32m 1[2mms[22m[39m
+   [32m✓[39m C01-P2-01 r3 corrective: unknown-key strip semantics (P2) [2m(2)[22m
+     [32m✓[39m P2 pin: unknown keys inside frozen non-strict building blocks are stripped and never part of the intent[32m 1[2mms[22m[39m
+     [32m✓[39m P2 pin: the pre-parse guard still rejects hostile shapes under to-be-stripped unknown keys[32m 0[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 4 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/contracts [49m[39m test/job-from-revision.test.ts[2m > [22mC01-P2-01 r3 corrective: sparse-array compaction alias (F-04)[2m > [22mdenies a trailing sparse execution.command on every guarded path instead of aliasing the dense command
+[31m[1mAssertionError[22m: expected true to be false // Object.is equality[39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- false[39m
+[31m+ true[39m
+
+[36m [2m❯[22m test/job-from-revision.test.ts:[2m710:65[22m[39m
+    [90m708|[39m
+    [90m709|[39m     // Direct schema + typed adapter: typed invalid_request, never a p…
+    [90m710|[39m     expect(JobFromRevisionRequestSchema.safeParse(raw).success).toBe(f…
+    [90m   |[39m                                                                 [31m^[39m
+    [90m711|[39m     const denial = parseJobFromRevisionRequest(raw);
+    [90m712|[39m     expect(denial.ok).toBe(false);
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/4]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/contracts [49m[39m test/job-from-revision.test.ts[2m > [22mC01-P2-01 r3 corrective: sparse-array compaction alias (F-04)[2m > [22mdenies sparse holes at every position and in every array-bearing field
+[31m[1mAssertionError[22m: expected { ok: true, request: { …(7) } } to match object { ok: false, …(1) }
+(8 matching properties omitted from actual)[39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[2m  {[22m
+[32m-   "failure": {[39m
+[32m-     "code": "invalid_request",[39m
+[32m-   },[39m
+[32m-   "ok": false,[39m
+[31m+   "ok": true,[39m
+[2m  }[22m
+
+[36m [2m❯[22m test/job-from-revision.test.ts:[2m746:48[22m[39m
+    [90m744|[39m         execution: { command: sparseWithHole(["echo", "hi"], holeAt), …
+    [90m745|[39m       };
+    [90m746|[39m       expect(parseJobFromRevisionRequest(raw)).toMatchObject({
+    [90m   |[39m                                                [31m^[39m
+    [90m747|[39m         ok: false,
+    [90m748|[39m         failure: { code: "invalid_request" },
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/4]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/contracts [49m[39m test/job-from-revision.test.ts[2m > [22mC01-P2-01 r3 corrective: shared-DAG guard rewalk (F-06)[2m > [22mrevalidates+freezes each unique snapshot node once, not once per shared occurrence
+[31m[1mAssertionError[22m: expected 524291 to be less than 500[39m
+[36m [2m❯[22m test/job-from-revision.test.ts:[2m793:43[22m[39m
+    [90m791|[39m       expect(result.ok).toBe(false); // env record values are objects …
+    [90m792|[39m       if (!result.ok) expect(result.failure.code).toBe("invalid_reques…
+    [90m793|[39m       expect(freezeSpy.mock.calls.length).toBeLessThan(500);
+    [90m   |[39m                                           [31m^[39m
+    [90m794|[39m     } finally {
+    [90m795|[39m       freezeSpy.mockRestore();
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/4]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/contracts [49m[39m test/job-from-revision.test.ts[2m > [22mC01-P2-01 r3 corrective: shared-DAG guard rewalk (F-06)[2m > [22mparses a fanout-2 depth-22 shared-DAG request within a linear resource bound
+[31m[1mAssertionError[22m: expected 1685.0082000000002 to be less than 1500[39m
+[36m [2m❯[22m test/job-from-revision.test.ts:[2m809:23[22m[39m
+    [90m807|[39m     expect(result.ok).toBe(false);
+    [90m808|[39m     if (!result.ok) expect(result.failure.code).toBe("invalid_request"…
+    [90m809|[39m     expect(elapsedMs).toBeLessThan(1500);
+    [90m   |[39m                       [31m^[39m
+    [90m810|[39m   });
+    [90m811|[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[33m8 skipped[39m[90m (9)[39m
+[2m      Tests [22m [1m[31m4 failed[39m[22m[2m | [22m[1m[32m23 passed[39m[22m[2m | [22m[33m287 skipped[39m[90m (314)[39m
+[2m   Start at [22m 10:56:04
+[2m   Duration [22m 2.66s[2m (import 44%, tests 36%, transform 19%, worker 1%)[22m
+
+C:\xDev\kAiCreator\runx\runx-i277-r3\packages\contracts:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @ecf/contracts@0.1.0 test: `vitest run --project @ecf/contracts "-t" "C01-P2-01"`
+Exit status 1
+EXIT=1

@@ -1,0 +1,10 @@
+PRE_FIX valid_request_fingerprint = 7e592a47db4e8413587669f41c7605ea3e2dd4c5099c66391e173063ace53747
+PRE_FIX cyclic_network_parse_ok = true
+PRE_FIX cyclic_network_fingerprint = 7e592a47db4e8413587669f41c7605ea3e2dd4c5099c66391e173063ace53747
+PRE_FIX cyclic_fp_equals_clean = true
+PRE_FIX cyclic_same_key_verdict = replay_existing (WRONG: hostile request binds the clean Job)
+PRE_FIX throwing_proxy_RAW_THROW = trap-boom (UNTYPED ESCAPE)
+PRE_FIX substitution_proxy_parse_ok = true | env_reads_via_get_trap = 1
+PRE_FIX substitution_proxy_fingerprint = 590d9155d9fe8cea7eb1157f40a718c7d91a224facc07025124262e365c927c9
+PRE_FIX substitution_fp_equals_clean = false
+PRE_FIX accessor_result_ok = false | getter_invocations = 0
