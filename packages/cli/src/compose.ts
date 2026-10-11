@@ -22,7 +22,7 @@ import { createControlPlane } from "@ecf/control-plane";
 import type { ControlPlane, StorageCredentialsFactory } from "@ecf/control-plane";
 import { disabledCapabilityReasons } from "@ecf/control-plane";
 import type { CliConfig } from "./config.ts";
-import { deepMerge } from "./config.ts";
+import { deepMerge, resolveEffectiveTenant } from "./config.ts";
 
 export type WarnFn = (msg: string) => void;
 
@@ -197,8 +197,13 @@ export interface System {
 
 /** Map the CLI config (+ tuning) onto the control-plane config object. */
 export function controlPlaneConfig(config: CliConfig): Record<string, unknown> {
+  // T01/W01: promote only an explicitly configured or provably-fresh dev
+  // tenant. Existing/uncertain DBs never receive an implicit default.
+  const tenantResolution = resolveEffectiveTenant(config, null);
+  const effectiveTenant = tenantResolution.kind === "unresolved" ? null : tenantResolution.tenant;
   const raw: Record<string, unknown> = {
     deployment: config.deployment,
+    effectiveTenant,
     homeRegion: config.homeRegion,
     agentSecret: config.agentSecret,
     dbPath: config.dbPath,
