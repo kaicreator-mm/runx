@@ -1,0 +1,222 @@
+
+> @ecf/contracts@0.1.0 test C:\xDev\kAiCreator\_tmp\i277-c01-p2\baseline-witness\packages\contracts
+> vitest run --project @ecf/contracts
+
+
+ RUN  v5.0.1 <baseline-witness>/packages/contracts
+
+ ✓  @ecf/contracts  test/application-api-review-repair.test.ts (10 tests) 33ms
+ ✓  @ecf/contracts  test/environment.test.ts (47 tests) 66ms
+ ✓  @ecf/contracts  test/checkpoint.test.ts (47 tests) 79ms
+ ❯  @ecf/contracts  test/job-from-revision.test.ts (57 tests | 8 failed) 100ms
+   ✓ JobFromRevisionRequestSchema positive parse (3)
+     ✓ parses revision_id + idempotency_key + compute + execution and fills network/storage defaults 10ms
+     ✓ exposes exactly the allowed top-level keys — no tenant/runtime/principal surface 1ms
+     ✓ parses optional network and storage through the frozen schemas 1ms
+   ✓ JobFromRevisionRequestSchema strict top-level rejection (11)
+     ✓ rejects caller-asserted top-level "tenant" 1ms
+     ✓ rejects caller-asserted top-level "runtime" 0ms
+     ✓ rejects caller-asserted top-level "image" 0ms
+     ✓ rejects caller-asserted top-level "digest" 0ms
+     ✓ rejects caller-asserted top-level "repository" 0ms
+     ✓ rejects caller-asserted top-level "publication" 1ms
+     ✓ rejects caller-asserted top-level "role" 1ms
+     ✓ rejects caller-asserted top-level "isAdmin" 0ms
+     ✓ rejects caller-asserted top-level "subject" 0ms
+     ✓ rejects caller-asserted top-level "unknown_key" 0ms
+     ✓ rejects a wrong api_version literal 0ms
+   ✓ canonical accepted-intent projection (4)
+     ✓ produces equal canonical intents and fingerprints for duplicate requests 4ms
+     ✓ projects exactly revision_id + the four frozen workload blocks — no key/version identity leakage 1ms
+     ✓ treats semantically equivalent defaults as the same fingerprint (omitted vs {} vs explicit defaults) 2ms
+     ✓ treats nullish optional fields as absent for replay (workdir/env-order insensitivity) 2ms
+   ✓ fingerprint mismatch ⇒ typed conflict (9)
+     ✓ same idempotency key + changed command yields a typed conflict, not a replay 1ms
+     ✓ same idempotency key + reordered command argv yields a typed conflict, not a replay 1ms
+     ✓ same idempotency key + changed env yields a typed conflict, not a replay 1ms
+     ✓ same idempotency key + changed side_effects yields a typed conflict, not a replay 1ms
+     ✓ same idempotency key + changed timeout yields a typed conflict, not a replay 2ms
+     ✓ same idempotency key + changed compute yields a typed conflict, not a replay 2ms
+     ✓ same idempotency key + changed network yields a typed conflict, not a replay 2ms
+     ✓ same idempotency key + changed storage yields a typed conflict, not a replay 2ms
+     ✓ same idempotency key + changed revision_id yields a typed conflict, not a replay 2ms
+   ✓ resolveJobFromRevisionIdempotency (3)
+     ✓ admits a new request when no prior binding exists 1ms
+     ✓ replays the exact same canonical intent under the same key 1ms
+     ✓ fails closed with a conflict when the stored key does not match the request key 1ms
+   ✓ parseJobFromRevisionRequest typed denial (12)
+     ✓ denies {"api_version":"0.5.1-jfr001-r1","idempotency_key":"job-key- 6ms
+     ✓ denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000 1ms
+     ✓ denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000 1ms
+     ✓ denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000 1ms
+     ✓ denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000 1ms
+     ✓ denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000 1ms
+     ✓ denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000 1ms
+     ✓ denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000 1ms
+     ✓ denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000 1ms
+     ✓ denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000 0ms
+     ✓ denies {"api_version":"0.5.1-jfr001-r1"} 9ms
+     ✓ accepts a valid request and returns the fully parsed request 3ms
+   ✓ JobFromRevisionResultSchema (3)
+     ✓ parses a CP accepted result with the persisted Job identity 4ms
+     ✓ parses a created:false replay result 1ms
+     ✓ rejects malformed fingerprints and empty job ids 0ms
+   ✓ frozen S0 byte identity (2)
+     ✓ packages/contracts/src/application-api.ts bytes are exactly the frozen S0 blob 1ms
+     ✓ packages/contracts/src/job.ts bytes are exactly the frozen JobSpec blob 1ms
+   ❯ C01-P2-01 reserved own-key pre-parse fingerprint guard (10)
+     × denies own JSON execution.env.__proto__ before any accepted replay 9ms
+     × denies own JSON execution.env.constructor before any accepted replay 1ms
+     × denies own JSON execution.env.prototype before any accepted replay 1ms
+     × denies object-valued __proto__ without accessing or trusting its payload 4ms
+     × never reads hostile accessor values or silently fingerprints them 1ms
+     ✓ denies cyclic objects at the boundary with typed failure 1ms
+     ✓ does not change valid env fingerprint or empty-env idempotency replay 1ms
+     × also guards direct AcceptedJobIntentSchema and fingerprint callers 1ms
+     × denies reserved own keys on the nested execution block itself (strip path) 1ms
+     × stored empty-env binding never replays for a same-key adversarial env request (#274) 1ms
+ ✓  @ecf/contracts  test/application-api.test.ts (31 tests) 81ms
+ ✓  @ecf/contracts  test/application-api-context-upload.test.ts (9 tests) 270ms
+ ✓  @ecf/contracts  test/contracts.test.ts (23 tests) 32ms
+ ✓  @ecf/contracts  test/resource-reuse.test.ts (17 tests) 39ms
+ ✓  @ecf/contracts  test/runtime-revision.test.ts (56 tests) 43ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 8 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL   @ecf/contracts  test/job-from-revision.test.ts > C01-P2-01 reserved own-key pre-parse fingerprint guard > denies own JSON execution.env.__proto__ before any accepted replay
+ FAIL   @ecf/contracts  test/job-from-revision.test.ts > C01-P2-01 reserved own-key pre-parse fingerprint guard > denies own JSON execution.env.constructor before any accepted replay
+ FAIL   @ecf/contracts  test/job-from-revision.test.ts > C01-P2-01 reserved own-key pre-parse fingerprint guard > denies own JSON execution.env.prototype before any accepted replay
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ test/job-from-revision.test.ts:420:67
+    418|       const raw = wireWithEnv(JSON.parse(`{"${key}":"pwn"}`) as object…
+    419|       // A direct schema caller and a typed HTTP adapter must agree.
+    420|       expect(JobFromRevisionRequestSchema.safeParse(raw).success).toBe…
+       |                                                                   ^
+    421|       const denial = parseJobFromRevisionRequest(raw);
+    422|       expect(denial.ok).toBe(false);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/8]⎯
+
+ FAIL   @ecf/contracts  test/job-from-revision.test.ts > C01-P2-01 reserved own-key pre-parse fingerprint guard > denies object-valued __proto__ without accessing or trusting its payload
+AssertionError: expected { ok: true, request: { …(7) } } to match object { ok: false, …(1) }
+(8 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  {
+-   "failure": {
+-     "code": "invalid_request",
+-   },
+-   "ok": false,
++   "ok": true,
+  }
+
+ ❯ test/job-from-revision.test.ts:436:46
+    434|   it("denies object-valued __proto__ without accessing or trusting its…
+    435|     const raw = wireWithEnv(JSON.parse('{"__proto__":{"injected":true}…
+    436|     expect(parseJobFromRevisionRequest(raw)).toMatchObject({
+       |                                              ^
+    437|       ok: false, failure: { code: "invalid_request" },
+    438|     });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/8]⎯
+
+ FAIL   @ecf/contracts  test/job-from-revision.test.ts > C01-P2-01 reserved own-key pre-parse fingerprint guard > never reads hostile accessor values or silently fingerprints them
+AssertionError: expected { ok: true, request: { …(7) } } to match object { ok: false, …(1) }
+(8 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  {
+-   "failure": {
+-     "code": "invalid_request",
+-   },
+-   "ok": false,
++   "ok": true,
+  }
+
+ ❯ test/job-from-revision.test.ts:447:59
+    445|       get() { calls++; return "value"; },
+    446|     });
+    447|     expect(parseJobFromRevisionRequest(wireWithEnv(env))).toMatchObjec…
+       |                                                           ^
+    448|       ok: false, failure: { code: "invalid_request" },
+    449|     });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/8]⎯
+
+ FAIL   @ecf/contracts  test/job-from-revision.test.ts > C01-P2-01 reserved own-key pre-parse fingerprint guard > also guards direct AcceptedJobIntentSchema and fingerprint callers
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ test/job-from-revision.test.ts:477:66
+    475|       ...intent.execution, env: JSON.parse('{"__proto__":"pwn"}'),
+    476|     } };
+    477|     expect(AcceptedJobIntentSchema.safeParse(malicious).success).toBe(…
+       |                                                                  ^
+    478|     expect(() => acceptedJobIntentFingerprint(malicious as never)).toT…
+    479|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/8]⎯
+
+ FAIL   @ecf/contracts  test/job-from-revision.test.ts > C01-P2-01 reserved own-key pre-parse fingerprint guard > denies reserved own keys on the nested execution block itself (strip path)
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ test/job-from-revision.test.ts:489:65
+    487|       execution: JSON.parse('{"command":["echo","hi"],"timeout_seconds…
+    488|     };
+    489|     expect(JobFromRevisionRequestSchema.safeParse(raw).success).toBe(f…
+       |                                                                 ^
+    490|     const denial = parseJobFromRevisionRequest(raw);
+    491|     expect(denial.ok).toBe(false);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/8]⎯
+
+ FAIL   @ecf/contracts  test/job-from-revision.test.ts > C01-P2-01 reserved own-key pre-parse fingerprint guard > stored empty-env binding never replays for a same-key adversarial env request (#274)
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ test/job-from-revision.test.ts:505:23
+    503|     // Typed denial at the wire boundary...
+    504|     const denial = parseJobFromRevisionRequest(hostile);
+    505|     expect(denial.ok).toBe(false);
+       |                       ^
+    506|     if (!denial.ok) expect(denial.failure.code).toBe("invalid_request"…
+    507|     // ...and even a caller that bypasses the typed adapter can never …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/8]⎯
+
+
+ Test Files  1 failed | 8 passed (9)
+      Tests  8 failed | 289 passed (297)
+   Start at  21:48:44
+   Duration  975ms (import 52%, transform 32%, tests 14%, worker 1%)
+
+C:\xDev\kAiCreator\_tmp\i277-c01-p2\baseline-witness\packages\contracts:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @ecf/contracts@0.1.0 test: `vitest run --project @ecf/contracts`
+Exit status 1

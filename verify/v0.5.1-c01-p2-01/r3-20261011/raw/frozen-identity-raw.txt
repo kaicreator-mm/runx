@@ -1,0 +1,49 @@
+# frozen identity raw log — C01-P2-01 r3
+# source: worktree fix on top of 6ee2a9755d4cb00f33487480674145866b39eab2
+# cmd: pnpm --filter @ecf/contracts test -t "byte identity"  and  -t "r2 pin: canonical"
+
+> @ecf/contracts@0.1.0 test C:\xDev\kAiCreator\runx\runx-i277-r3\packages\contracts
+> vitest run --project @ecf/contracts "-t" "byte identity"
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i277-r3/packages/contracts[39m
+
+ [2m[90m↓[39m[22m [30m[46m @ecf/contracts [49m[39m test/environment.test.ts [2m([22m[2m47 tests[22m[2m | [22m[33m47 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[46m @ecf/contracts [49m[39m test/checkpoint.test.ts [2m([22m[2m47 tests[22m[2m | [22m[33m47 skipped[39m[2m)[22m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/job-from-revision.test.ts [2m([22m[2m74 tests[22m[2m | [22m[33m72 skipped[39m[2m)[22m[32m 7[2mms[22m[39m
+ [2m[90m↓[39m[22m [30m[46m @ecf/contracts [49m[39m test/application-api-context-upload.test.ts [2m([22m[2m9 tests[22m[2m | [22m[33m9 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[46m @ecf/contracts [49m[39m test/application-api-review-repair.test.ts [2m([22m[2m10 tests[22m[2m | [22m[33m10 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[46m @ecf/contracts [49m[39m test/application-api.test.ts [2m([22m[2m31 tests[22m[2m | [22m[33m31 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[46m @ecf/contracts [49m[39m test/resource-reuse.test.ts [2m([22m[2m17 tests[22m[2m | [22m[33m17 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[46m @ecf/contracts [49m[39m test/contracts.test.ts [2m([22m[2m23 tests[22m[2m | [22m[33m23 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[46m @ecf/contracts [49m[39m test/runtime-revision.test.ts [2m([22m[2m56 tests[22m[2m | [22m[33m56 skipped[39m[2m)[22m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[2m | [22m[33m8 skipped[39m[90m (9)[39m
+[2m      Tests [22m [1m[32m2 passed[39m[22m[2m | [22m[33m312 skipped[39m[90m (314)[39m
+[2m   Start at [22m 11:02:17
+[2m   Duration [22m 764ms[2m (import 66%, transform 32%, worker 1%)[22m
+
+EXIT_BYTE_IDENTITY=0
+
+> @ecf/contracts@0.1.0 test C:\xDev\kAiCreator\runx\runx-i277-r3\packages\contracts
+> vitest run --project @ecf/contracts "-t" "r2 pin: canonical"
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i277-r3/packages/contracts[39m
+
+ [2m[90m↓[39m[22m [30m[46m @ecf/contracts [49m[39m test/environment.test.ts [2m([22m[2m47 tests[22m[2m | [22m[33m47 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[46m @ecf/contracts [49m[39m test/checkpoint.test.ts [2m([22m[2m47 tests[22m[2m | [22m[33m47 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[46m @ecf/contracts [49m[39m test/application-api.test.ts [2m([22m[2m31 tests[22m[2m | [22m[33m31 skipped[39m[2m)[22m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/job-from-revision.test.ts [2m([22m[2m74 tests[22m[2m | [22m[33m73 skipped[39m[2m)[22m[32m 16[2mms[22m[39m
+ [2m[90m↓[39m[22m [30m[46m @ecf/contracts [49m[39m test/application-api-review-repair.test.ts [2m([22m[2m10 tests[22m[2m | [22m[33m10 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[46m @ecf/contracts [49m[39m test/application-api-context-upload.test.ts [2m([22m[2m9 tests[22m[2m | [22m[33m9 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[46m @ecf/contracts [49m[39m test/resource-reuse.test.ts [2m([22m[2m17 tests[22m[2m | [22m[33m17 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[46m @ecf/contracts [49m[39m test/contracts.test.ts [2m([22m[2m23 tests[22m[2m | [22m[33m23 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[46m @ecf/contracts [49m[39m test/runtime-revision.test.ts [2m([22m[2m56 tests[22m[2m | [22m[33m56 skipped[39m[2m)[22m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[2m | [22m[33m8 skipped[39m[90m (9)[39m
+[2m      Tests [22m [1m[32m1 passed[39m[22m[2m | [22m[33m313 skipped[39m[90m (314)[39m
+[2m   Start at [22m 11:02:18
+[2m   Duration [22m 694ms[2m (import 67%, transform 30%, worker 2%, tests 1%)[22m
+
+EXIT_PIN=0

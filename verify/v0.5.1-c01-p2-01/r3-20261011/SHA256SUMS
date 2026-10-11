@@ -1,0 +1,11 @@
+# SHA256 manifest — C01-P2-01 r3 evidence (#277 corrective round 3, review #287).
+# Digests are the exact bytes committed to Git (dir is covered by .gitattributes "* -text");
+# verified post-commit via: git cat-file blob HEAD:verify/v0.5.1-c01-p2-01/r3-20261011/<file> | sha256sum
+# Self-excluding; raw logs are preserved verbatim (Windows pnpm output keeps its native byte content).
+# Line format is canonical GNU sha256sum binary mode: <digest> *<path> (also consumable by sha256sum -c).
+bd2d51c56a192e9ab1152e263f58ac5e1f9bba8c2f0808016ce9b73496dfd1a2 *EVIDENCE.md
+1cfaf396b8c2d87f29372bfe54929c84e082bd211ebb02a36b9ac53fa0fb47f8 *raw/frozen-identity-raw.txt
+624f40ca4d18f64bdb9d82d7a382cbb2603a0f0fb3628ed563a27deb15bb08af *raw/guard-focused-raw.txt
+8f055fcbd79aa25985806d9159f016812c0117ab49ec56b82116c41c153328ca *raw/test-fail-first-raw.txt
+08ac44c8230676de2273fd6b6853ac10c17ad304a5b0fd8183de175632ad5bbe *raw/test-green-raw.txt
+22bb23a33b8d7a9951cc25f3e3e96fa2270cd875197d8a6557a41cc460753805 *raw/typecheck-raw.txt

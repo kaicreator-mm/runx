@@ -1,0 +1,9 @@
+POST_FIX valid_request_fingerprint = 7e592a47db4e8413587669f41c7605ea3e2dd4c5099c66391e173063ace53747
+POST_FIX identity_unchanged_vs_prefix = true
+POST_FIX cyclic_network_parse_ok = false
+POST_FIX cyclic_adapter_denial = ok=false code=invalid_request
+POST_FIX cyclic_fingerprint_throws = true
+POST_FIX cyclic_same_key_verdict = THREW (no verdict computable; zero wrong replay)
+POST_FIX throwing_proxy_result_ok = true | raw_throw = false | trap_invocations = 0
+POST_FIX substitution_proxy_parse_ok = true | env_reads_via_get_trap = 0
+POST_FIX accessor_result_ok = false | getter_invocations = 0
