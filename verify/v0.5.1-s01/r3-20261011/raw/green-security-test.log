@@ -1,0 +1,19 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i275-s01[39m
+
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/security-tenant-scope.test.ts [2m([22m[2m52 tests[22m[2m)[22m[33m 13976[2mms[22m[39m
+   [32m✓[39m S01 legacy jobs tenant pin [2m(6)[22m
+     [33m[2m✓[22m[39m GET /jobs?tenant=foreign (admin) performs no foreign-tenant CP lookup and renders no foreign rows[33m 473[2mms[22m[39m
+   [32m✓[39m S01 user/token foreign-tenant mutations [2m(6)[22m
+     [33m[2m✓[22m[39m disable/enable and password rotate of a foreign-tenant user are rejected[33m 336[2mms[22m[39m
+   [32m✓[39m S01 session/bearer discipline and secrets [2m(4)[22m
+     [33m[2m✓[22m[39m session POST without CSRF is 403; viewer role cannot submit jobs; viewer bearer cannot bypass the role ceiling[33m 322[2mms[22m[39m
+     [33m[2m✓[22m[39m Woodpecker/agent secrets are never echoed back by GET /woodpecker, and blank re-saves preserve stored secrets[33m 2955[2mms[22m[39m
+   [32m✓[39m S01 display feed pins — GET /users and GET /tokens listings (F293-03) [2m(4)[22m
+     [33m[2m✓[22m[39m GET /users (admin) lists only the pinned tenant's rows; foreign usernames never render[33m 301[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m52 passed[39m[22m[90m (52)[39m
+[2m   Start at [22m 16:34:14
+[2m   Duration [22m 15.89s[2m (tests 89%, import 7%, transform 4%)[22m
+

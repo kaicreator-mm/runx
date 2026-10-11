@@ -1,0 +1,6 @@
+ packages/admin/src/application-api.ts       |  26 ++++
+ packages/admin/src/server.ts                | 213 ++++++++++++++++++++++------
+ packages/admin/src/ui/environment-pages.ts  |  16 +--
+ packages/admin/test/application-api.test.ts |  27 ++--
+ packages/admin/test/ui-environments.test.ts |  20 ++-
+ 5 files changed, 227 insertions(+), 75 deletions(-)

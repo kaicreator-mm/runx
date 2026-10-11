@@ -1651,14 +1651,22 @@ describe("UX001-MN-legacy_regression", () => {
     expect(anon.headers.location).toContain("/login?next=");
   });
 
-  it("admin audited cross-tenant selection keeps its fixed semantics through the UI", async () => {
-    // admin without selection: own tenant list renders
+  it("S01 #275: the environments page renders NO tenant selector (admin included) and never forwards a foreign selection; local-owner users/operators still work", async () => {
+    // admin without selection: own tenant list renders, no tenant input
     const own = await pageGet(stack, adminSession, "/environments");
     expect(own.statusCode).toBe(200);
     expect(own.body).toContain("data-env-list");
-    // a cross-tenant selection without an audit reason is refused by the server (403) and rendered truthfully
-    const noReason = await pageGet(stack, adminSession, "/environments?tenant=tenant-beta");
-    expect(noReason.statusCode).toBe(200);
-    expect(noReason.body).toContain('data-error-code="forbidden"');
+    expect(own.body).not.toContain('name="tenant"');
+    expect(own.body).not.toContain("审计跨租户选择");
+    // a hand-crafted foreign selection in the URL is dead: the page never
+    // forwards it to API002 (which denies any cross-tenant selection pre-sign
+    // — see application-api.test.ts API002-P3), so no foreign rows can render
+    const foreign = await pageGet(stack, adminSession, "/environments?tenant=tenant-beta&audit_reason=x");
+    expect(foreign.statusCode).toBe(200);
+    expect(foreign.body).toContain("data-env-list");
+    expect(foreign.body).not.toContain("tenant-beta");
+    // the API002 surface itself refuses a foreign selection pre-sign (typed 403)
+    const apiDenied = await apiInject(stack, adminSession, "GET", "/api/v1/environments?tenant=tenant-beta&audit_reason=x");
+    expect(apiDenied.statusCode).toBe(403);
   });
 });

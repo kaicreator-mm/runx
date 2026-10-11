@@ -1,0 +1,1684 @@
+
+ RUN  v5.0.1 C:/xDev/kAiCreator/runx/runx-i275-s01/packages/admin
+
+ ❯  @ecf/admin  test/security-tenant-scope.test.ts (34 tests | 23 failed) 7937ms
+   ❯ S01 legacy jobs tenant pin (6)
+     × GET /jobs?tenant=foreign (admin) performs no foreign-tenant CP lookup and renders no foreign rows 255ms
+     × admin /jobs page no longer renders a tenant filter input, /jobs/new no tenant input 162ms
+     × POST /jobs FORM with a foreign tenant field is rejected with zero CP submit 154ms
+     × POST /jobs raw JSON with a foreign spec.job.tenant is rejected with zero CP submit 146ms
+     ✓ POST /jobs (form, no tenant field) pins the deployment-effective tenant (local-owner positive) 151ms
+     ✓ a Bearer API token is pinned to its stored tenant on /jobs too 74ms
+   ❯ S01 guessed-object effects (job detail/cancel) (4)
+     × guessed foreign job detail denies before further reads and renders no foreign facts 139ms
+     × guessed foreign job cancel has zero CP side effects 137ms
+     × CP outage during the cancel pre-check fails closed: typed error, no cancel, no fake success 145ms
+     ✓ same-tenant job detail still renders (local-owner positive) 137ms
+   ❯ S01 lease effects (release / webssh / ssh) and visibility (8)
+     × guessed foreign lease release has zero CP side effects (typed error, not a silent success) 143ms
+     ✓ same-tenant lease release still works (local-owner positive) 154ms
+     × CP outage during the release pre-check fails closed: no release, no fake success 140ms
+     × guessed foreign WebSSH open has zero worker side effects 142ms
+     ✓ same-tenant WebSSH open still works (local-owner positive) 143ms
+     × foreign WebSSH close is denied too (authorize before the effect) 145ms
+     × foreign break-glass SSH open/close is denied (admin-only effect, pinned target) 154ms
+     × GET /leases (admin) shows only pinned-tenant leases; foreign instance page renders not-found 147ms
+   ❯ S01 user/token foreign-tenant mutations (6)
+     × user create with a foreign tenant field is rejected with zero store write 176ms
+     ✓ user create pinned to the deployment-effective tenant still works (positive) 179ms
+     × disable/enable and password rotate of a foreign-tenant user are rejected 184ms
+     × token create with a foreign tenant field is rejected with zero store write 146ms
+     × token revoke of a foreign-tenant token is rejected (token stays active) 148ms
+     × same-tenant token create/revoke still works (positive) 159ms
+   ❯ S01 API002 pre-sign effective-tenant scope (6)
+     × admin cross-tenant selection WITH audit reason is denied BEFORE signing: zero assertion calls, no audit row, no foreign rows 154ms
+     ✓ same-tenant API002 read still signs with the PINNED tenant (positive; envelope audited) 167ms
+     × signed build mutation with a foreign source tenant is rejected PRE-SIGN (zero assertion calls) 152ms
+     ✓ a mutation body carrying an unknown foreign tenant field fails S0 strict validation pre-sign (400, zero CP) 220ms
+     ✓ guessed foreign environment mutation surfaces the CP typed not_visible; assertion stays pinned (never converted to 0/success) 196ms
+     × GET /environments page (admin) renders NO tenant selector; foreign query params never reach the API; local-owner positives work 149ms
+   ❯ S01 session/bearer discipline and secrets (4)
+     ✓ session POST without CSRF is 403; viewer role cannot submit jobs; viewer bearer cannot bypass the role ceiling 216ms
+     × no plaintext token in any redirect: token mint response renders inline (no Location), /tokens list never re-shows it 158ms
+     × Woodpecker/agent secrets are never echoed back by GET /woodpecker, and blank re-saves preserve stored secrets 2860ms
+     ✓ frozen S0 contract bytes: version pin unchanged and the assertion payload schema is still strict 3ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 23 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL   @ecf/admin  test/security-tenant-scope.test.ts > S01 legacy jobs tenant pin > GET /jobs?tenant=foreign (admin) performs no foreign-tenant CP lookup and renders no foreign rows
+AssertionError: expected 'http://cp-stub/v1/jobs?tenant=tenant-…' not to contain 'tenant=tenant-foreign'
+
+Expected: "tenant=tenant-foreign"
+Received: "http://cp-stub/v1/jobs?tenant=tenant-foreign"
+
+ ❯ test/security-tenant-scope.test.ts:208:30
+    206|       // No CP lookup may carry the foreign tenant — the query paramet…
+    207|       for (const call of stub.calls) {
+    208|         expect(call.url).not.toContain(`tenant=${FOREIGN}`);
+       |                              ^
+    209|       }
+    210|       // No foreign rows can render.
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/23]⎯
+
+ FAIL   @ecf/admin  test/security-tenant-scope.test.ts > S01 legacy jobs tenant pin > admin /jobs page no longer renders a tenant filter input, /jobs/new no tenant input
+AssertionError: expected '<!doctype html>\n<html lang="zh" data…' not to contain 'name="tenant"'
+
+- Expected
++ Received
+
+- name="tenant"
++ <!doctype html>
++ <html lang="zh" data-autorefresh="15">
++ <head>
++ <meta charset="utf-8">
++ <meta name="viewport" content="width=device-width, initial-scale=1">
++ <title>任务 · ECF Admin</title>
++ <style>
++   :root { --bg:#0f1420; --panel:#1a2233; --border:#2a3550; --text:#dce4f5; --muted:#8a96b3; --accent:#4f8cff; --ok:#3ecf8e; --warn:#ffb454; --bad:#ff6b6b; }
++   * { box-sizing: border-box; }
++   body { margin:0; font:14px/1.5 ui-sans-serif,system-ui,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); }
++   header { display:flex; align-items:center; gap:16px; padding:10px 20px; background:var(--panel); border-bottom:1px solid var(--border); position:sticky; top:0; z-index:5; }
++   header .brand { font-weight:700; letter-spacing:.5px; }
++   header .brand span { color:var(--accent); }
++   header nav { display:flex; gap:4px; flex-wrap:wrap; align-items:center; }
++   .nav-item { color:var(--muted); text-decoration:none; padding:5px 10px; border-radius:6px; position:relative; }
++   .nav-item:hover { color:var(--text); background:#232c42; }
++   .nav-item.active { color:#fff; background:var(--accent); }
++   /* ⑥ Six-menu SSR nav: native <details> disclosure, no JS required. */
++   .nav-menu { position:relative; }
++   .nav-summary { color:var(--muted); padding:5px 10px; border-radius:6px; cursor:pointer; user-select:none; list-style:none; }
++   .nav-summary::-webkit-details-marker { display:none; }
++   .nav-summary:hover { color:var(--text); background:#232c42; }
++   .nav-menu[open] > .nav-summary { color:var(--text); background:#232c42; }
++   .nav-panel { position:absolute; top:calc(100% + 6px); left:0; min-width:190px; display:flex; flex-direction:column; gap:2px; background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:8px; box-shadow:0 8px 24px rgba(0,0,0,.45); z-index:20; }
++   .nav-panel .nav-item { display:block; white-space:nowrap; }
++   .nav-subhead { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.5px; margin:6px 10px 2px; opacity:.75; user-select:none; }
++   .nav-subhead:first-child { margin-top:0; }
++   .nav-pending { opacity:.6; cursor:default; }
++   .nav-pending:hover { background:none; color:var(--muted); }
++   .lane { border:1px solid var(--border); border-radius:12px; padding:12px 14px; margin:10px 0; background:var(--panel); }
++   .lane h3 { margin:0 0 8px; font-size:13px; color:var(--accent); }
++   .lane .nodes { display:flex; gap:10px; flex-wrap:wrap; }
++   .node { border:1px solid var(--border); background:#0b0f1a; border-radius:8px; padding:8px 12px; min-width:130px; }
++   .node b { display:block; font-size:12.5px; }
++   .node span { color:var(--muted); font-size:11.5px; }
++   /* 任务失败红点:CLIENT_JS 轮询 /api/v1/summary 后插到「任务」链接右上角 */
++   .nav-item .dot { position:absolute; top:2px; right:2px; width:6px; height:6px; border-radius:50%; background:var(--bad); }
++   header form.search input { width:180px; border-radius:99px; padding:5px 12px; font-size:13px; transition:width .15s, border-color .15s; }
++   header form.search input:focus { width:240px; border-color:var(--accent); outline:none; }
++   header .who { margin-left:auto; color:var(--muted); font-size:13px; }
++   header .who a { color:var(--muted); margin-left:10px; }
++   main { padding:20px; max-width:1280px; margin:0 auto; }
++   h1 { font-size:20px; margin:4px 0 16px; }
++   h2 { font-size:16px; margin:22px 0 10px; color:var(--muted); }
++   .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-bottom:18px; }
++   .card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:14px 16px; }
++   .card .num { font-size:26px; font-weight:700; }
++   .card .lbl { color:var(--muted); font-size:12px; margin-top:2px; }
++   .table-wrap { overflow-x:auto; }
++   table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--border); border-radius:10px; overflow:hidden; }
++   th, td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--border); font-size:13px; vertical-align:top; }
++   th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.4px; }
++   tr:last-child td { border-bottom:none; }
++   tr:hover td { background:#202941; }
++   a { color:var(--accent); text-decoration:none; }
++   a:hover { text-decoration:underline; }
++   .pill { display:inline-block; padding:1px 9px; border-radius:99px; font-size:12px; border:1px solid var(--border); }
++   .pill.Completed, .pill.Active, .pill.online, .pill.success, .pill.Running { color:var(--ok); border-color:var(--ok); }
++   .pill.Failed, .pill.Lost, .pill.failure, .pill.offline { color:var(--bad); border-color:var(--bad); }
++   .pill.Queued, .pill.Placing, .pill.Acquiring, .pill.Preparing, .pill.Bound, .pill.pending { color:var(--warn); border-color:var(--warn); }
++   .pill.Cancelled, .pill.Released, .pill.killed { color:var(--muted); }
++   .muted { color:var(--muted); }
++   .mono { font-family:ui-monospace,Consolas,monospace; font-size:12.5px; }
++   .logs { background:#0b0f1a; border:1px solid var(--border); border-radius:10px; padding:12px; font-family:ui-monospace,Consolas,monospace; font-size:12.5px; white-space:pre-wrap; max-height:480px; overflow:auto; }
++   .logs .stderr { color:var(--warn); }
++   .logs .system { color:var(--muted); }
++   pre.evi { background:#0b0f1a; border:1px solid var(--border); border-radius:10px; padding:12px; font-size:12px; overflow:auto; max-height:420px; }
++   form.inline { display:inline; }
++   input, select, textarea { background:#0b0f1a; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:7px 10px; font:inherit; }
++   textarea { width:100%; font-family:ui-monospace,Consolas,monospace; font-size:12.5px; }
++   button, .btn { background:var(--accent); color:#fff; border:none; border-radius:6px; padding:7px 14px; font:inherit; cursor:pointer; }
++   button.danger { background:#a33; }
++   button.ghost { background:transparent; border:1px solid var(--border); color:var(--text); }
++   .form-row { display:flex; gap:10px; align-items:center; margin:8px 0; flex-wrap:wrap; }
++   .flash { padding:10px 14px; border-radius:8px; margin-bottom:14px; border:1px solid var(--border); }
++   .flash.ok { color:var(--ok); border-color:var(--ok); }
++   .flash.err { color:var(--bad); border-color:var(--bad); }
++   .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
++   @media (max-width:900px){ .grid2 { grid-template-columns:1fr; } }
++   /* 窄屏(含 390px 手机):主导航整行横向滚动,菜单面板改为文档流内展开 */
++   @media (max-width:640px){
++     header { flex-wrap:wrap; padding:8px 12px; gap:8px; }
++     header nav { order:3; width:100%; flex-wrap:nowrap; overflow-x:auto; }
++     .nav-panel { position:static; box-shadow:none; margin:4px 0 8px; min-width:0; }
++     .nav-panel .nav-item { white-space:normal; }
++     main { padding:12px; }
++   }
++   code.k { background:#0b0f1a; padding:1px 6px; border-radius:4px; border:1px solid var(--border); }
++   .pager { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:12px 0; }
++   .pager .pg { padding:3px 10px; border:1px solid var(--border); border-radius:6px; color:var(--muted); text-decoration:none; font-size:12.5px; }
++   .pager a.pg:hover { color:var(--text); border-color:var(--accent); }
++   .pager .pg.cur { color:#fff; background:var(--accent); border-color:var(--accent); }
++   details { border:1px solid var(--border); border-radius:10px; padding:10px 14px; background:var(--panel); margin:12px 0; }
++   details summary { cursor:pointer; color:var(--muted); user-select:none; }
++   [data-copy] { cursor:pointer; }
++   [data-copy]:hover { text-decoration:underline dashed; }
++   .actions { display:flex; gap:10px; margin:0 0 16px; flex-wrap:wrap; }
++   /* 任务详情状态时间线：圆点 + 连线；done/current 绿，fail 红，其余灰 */
++   .steps { display:flex; align-items:center; flex-wrap:wrap; margin:0 0 14px; }
++   .step { display:flex; align-items:center; color:var(--muted); font-size:12.5px; white-space:nowrap; }
++   .step::before { content:""; width:9px; height:9px; border-radius:50%; background:var(--border); margin-right:6px; flex:none; }
++   .step:not(:last-child)::after { content:""; width:24px; height:1px; background:var(--border); margin:0 10px; }
++   .step.done, .step.current { color:var(--text); }
++   .step.done::before, .step.current::before { background:var(--ok); }
++   .step.current { font-weight:600; }
++   .step.fail { color:var(--bad); font-weight:600; }
++   .step.fail::before { background:var(--bad); }
++ </style>
++ </head>
++ <body>
++ <header>
++   <div class="brand">ECF <span>控制台</span></div>
++   <nav aria-label="主导航"><details class="nav-menu"><summary class="nav-summary">概览</summary><div class="nav-panel"><a href="/" class="nav-item">平台总览</a></div></details><details class="nav-menu" open><summary class="nav-summary">负载</summary><div class="nav-panel"><a href="/jobs" class="nav-item active" aria-current="page">负载列表</a><a href="/jobs/new" class="nav-item active" aria-current="page">创建负载</a><a href="/executions" class="nav-item">执行记录</a></div></details><details class="nav-menu"><summary class="nav-summary">资源</summary><div class="nav-panel"><span class="nav-subhead">计算</span><a href="/nodes" class="nav-item">节点</a><a href="/leases" class="nav-item">云资源</a><a href="/images" class="nav-item">镜像</a><a href="/market" class="nav-item">报价</a><span class="nav-subhead">存储</span><a href="/storage" class="nav-item">产物与日志</a><span class="nav-subhead">网络</span><a href="/topo" class="nav-item">拓扑</a><a href="/network" class="nav-item">出口与链路</a><span class="nav-item nav-pending" title="网关为网络子视图,独立视图尚未提供(U-gated)">网关</span></div></details><details class="nav-menu"><summary class="nav-summary">环境</summary><div class="nav-panel"><a href="/environments" class="nav-item">运行环境</a><span class="nav-item nav-pending" title="依赖注册与缓存视图尚未提供(NOT_CONFIGURED,U-gated)">依赖与缓存</span></div></details><details class="nav-menu"><summary class="nav-summary">集成</summary><div class="nav-panel"><span class="nav-subhead">接入</span><span class="nav-item nav-pending" title="接入能力状态视图尚未提供(U-gated)">云接入 / 固定池状态</span><span class="nav-subhead">接出</span><a href="/woodpecker" class="nav-item">CI 集成</a></div></details><details class="nav-menu"><summary class="nav-summary">设置</summary><div class="nav-panel"><span class="nav-subhead">系统配置</span><a href="/settings" class="nav-item">设置</a><span class="nav-subhead">用户与权限</span><a href="/users" class="nav-item">用户</a><a href="/tokens" class="nav-item">API 令牌</a><span class="nav-subhead">审计与诊断</span><a href="/audit" class="nav-item">审计</a><a href="/reports" class="nav-item">验证报告</a></div></details></nav>
++   <form class="search" action="/search" method="get"><input name="q" placeholder="搜索:任务/实例/租约/镜像…" aria-label="全局搜索"></form>
++   <div class="who"><a href="/account">root</a> <span class="muted">(admin)</span> <a href="/logout" onclick="event.preventDefault();document.getElementById('lo').submit()">退出</a><form id="lo" method="post" action="/logout" style="display:none"></form></div>
++ </header>
++ <main>
++ <h1>任务</h1><form method="get" class="form-row">
++       <select name="state"><option value="">全部状态</option><option value="Queued">Queued</option><option value="Placing">Placing</option><option value="Acquiring">Acquiring</option><option value="Preparing">Preparing</option><option value="Running">Running</option><option value="Collecting">Collecting</option><option value="Completed">Completed</option><option value="Failed">Failed</option><option value="Interrupted">Interrupted</option><option value="Cancelled">Cancelled</option></select>
++       <input name="tenant" placeholder="按租户筛选" value="">
++       <button type="submit" class="ghost">筛选</button>
++       <a href="/jobs/new" class="btn">＋ 提交任务</a>
++     </form><div class="table-wrap"><table><thead><tr><th>任务</th><th>状态</th><th>提交时间</th><th>结果</th><th>操作</th></tr></thead><tbody><tr><td><a href="/jobs/job-own-1" class="mono">job-own-1</a></td><td><span class="pill Running">运行中</span></td><td>10-01 00:00:00</td><td>—</td><td><form method="post" action="/jobs/job-own-1/cancel" class="inline"><input type="hidden" name="_csrf" value="1aZg21J54rflHgvGciVkFQ"><button class="danger" type="submit">取消</button></form></td></tr></tbody></table></div>
++ </main>
++ <script>
++ (function () {
++   "use strict";
++   /* ---- 局部自动刷新:只替换 <main>,不整页 reload ---- */
++   var interval = parseInt(document.documentElement.getAttribute("data-autorefresh") || "", 10) * 1000 || 0;
++   var fetching = false;
++   function openDetailsState(root) {
++     var state = {};
++     root.querySelectorAll("details[open]").forEach(function (d, i) {
++       state[d.dataset.key || String(i)] = true;
++     });
++     return state;
++   }
++   function restoreOpenDetails(root, state) {
++     var all = root.querySelectorAll("details");
++     Object.keys(state).forEach(function (key) {
++       var el = /^[0-9]+$/.test(key)
++         ? all[Number(key)]
++         : root.querySelector("details[data-key=\"" + key.replace(/"/g, '') + "\"]");
++       if (el && !el.open) el.setAttribute("open", "");
++     });
++   }
++   async function refreshPartial(force) {
++     if (!force && (document.hidden || fetching)) return; // 后台标签页暂停;上一轮未结束则跳过
++     var ae = document.activeElement;
++     if (!force && ae && ae !== document.body && ae !== document.documentElement) return; // 任何元素持有焦点(含输入框)都跳过本轮
++     fetching = true;
++     try {
++       var resp = await fetch(location.href);
++       if (!resp.ok) return;
++       var doc = new DOMParser().parseFromString(await resp.text(), "text/html");
++       var fresh = doc.querySelector("main");
++       var main = document.querySelector("main");
++       if (!fresh || !main) return;
++       var opened = openDetailsState(main);
++       main.innerHTML = fresh.innerHTML; // 只换内容,滚动位置天然保留
++       restoreOpenDetails(main, opened);
++     } catch (_) {
++       /* 网络或解析失败静默跳过,下一轮再试 */
++     } finally {
++       fetching = false;
++     }
++   }
++   if (interval) setInterval(refreshPartial, interval);
++
++   /* ---- 日志跟随:页面存在 #logs[data-follow] 时每 3 秒拉取最新内容,仅贴底时替换 ----
++      每轮重新查询容器(而不是一次性 bind),整页局部刷新替换 main 后自动重新生效;
++      用户向上滚动(离底 > 30px)时暂停替换,重新滚到底即恢复跟随。 */
++   var followBusy = false;
++   setInterval(async function () {
++     if (document.hidden || followBusy) return;
++     var logs = document.querySelector('#logs[data-follow]');
++     if (!logs) return;
++     var atBottom = logs.scrollTop + logs.clientHeight >= logs.scrollHeight - 30;
++     followBusy = true;
++     try {
++       var resp = await fetch(location.href);
++       if (!resp.ok) return;
++       var doc = new DOMParser().parseFromString(await resp.text(), "text/html");
++       var fresh = doc.querySelector('#logs[data-follow]');
++       logs = document.querySelector('#logs[data-follow]'); // 拉取期间 main 可能已被局部刷新替换,重新取
++       if (!fresh || !logs) return;
++       if (fresh.innerHTML === logs.innerHTML) {
++         if (atBottom) logs.scrollTop = logs.scrollHeight;
++         return;
++       }
++       if (!atBottom) return; // 用户上滚中,暂停
++       logs.innerHTML = fresh.innerHTML;
++       logs.scrollTop = logs.scrollHeight; // 保持贴底
++     } catch (_) {
++       /* 网络/解析失败静默跳过,下一轮再试 */
++     } finally {
++       followBusy = false;
++     }
++   }, 3000);
++
++   /* ---- 任务失败红点:每 60 秒查一次 /api/v1/summary,Failed>0 给「任务」导航加红点 ----
++      红点挂在 header 导航上,局部自动刷新只替换 <main>,不受影响;401/网络失败静默跳过。 */
++   async function refreshFailDot() {
++     if (document.hidden) return;
++     try {
++       var resp = await fetch("/api/v1/summary");
++       if (!resp.ok) return; // 未登录(401)等静默跳过
++       var data = await resp.json();
++       var failed = data && data.by_state ? data.by_state.Failed || 0 : 0;
++       var link = document.querySelector('nav a.nav-item[href="/jobs"]');
++       if (!link) return;
++       var dot = link.querySelector("span.dot");
++       if (failed > 0 && !dot) {
++         var s = document.createElement("span");
++         s.className = "dot";
++         s.title = failed + " 个失败任务";
++         link.appendChild(s);
++       } else if (failed <= 0 && dot) {
++         dot.remove();
++       }
++     } catch (_) {
++       /* 网络/解析失败静默跳过,下一轮再试 */
++     }
++   }
++   refreshFailDot();
++   setInterval(refreshFailDot, 60000);
++
++   /* ---- 危险操作确认 + 输入记忆(同一 submit 拦截) ---- */
++   document.addEventListener("submit", function (e) {
++     var form = e.target;
++     if (!(form instanceof HTMLFormElement)) return;
++     form.querySelectorAll("[data-remember]").forEach(function (el) {
++       var key = el.name || el.id;
++       if (!key) return;
++       try { localStorage.setItem("remember:" + key, el.value); } catch (_) {}
++     });
++     if (form.querySelector("button.danger") || form.hasAttribute("data-confirm")) {
++       var msg = form.getAttribute("data-confirm") || "该操作不可逆,确定执行?";
++       if (!window.confirm(msg)) e.preventDefault();
++     }
++   });
++
++   /* ---- 手工刷新:data-refresh 按钮立即触发一轮局部刷新（与自动刷新同一通道） ---- */
++   document.addEventListener("click", function (e) {
++     var el = e.target instanceof Element ? e.target.closest("[data-refresh]") : null;
++     if (!el) return;
++     el.setAttribute("disabled", "disabled");
++     el.textContent = "刷新中…";
++     // refreshPartial 在下方定义（同一 IIFE 作用域）；手动触发不受焦点/隐藏限制
++     Promise.resolve(refreshPartial(true)).finally(function () {
++       el.removeAttribute("disabled");
++       el.textContent = el.dataset.label || "⟳ 刷新";
++     });
++   });
++
++   /* ---- 一键复制:data-copy 元素点击复制 textContent ---- */
++   function copyFallback(text) {
++     var ta = document.createElement("textarea");
++     ta.value = text;
++     ta.setAttribute("readonly", "");
++     ta.style.position = "fixed";
++     ta.style.opacity = "0";
++     document.body.appendChild(ta);
++     ta.select();
++     var ok = false;
++     try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
++     document.body.removeChild(ta);
++     return ok;
++   }
++   function copyHint(el) {
++     var old = el.getAttribute("title");
++     el.setAttribute("title", "已复制");
++     setTimeout(function () {
++       if (old === null) el.removeAttribute("title");
++       else el.setAttribute("title", old);
++     }, 1500);
++   }
++   document.addEventListener("click", function (e) {
++     var t = e.target;
++     var el = t instanceof Element ? t.closest("[data-copy]") : null;
++     if (!el) return;
++     var text = el.textContent || "";
++     var p = navigator.clipboard && navigator.clipboard.writeText
++       ? navigator.clipboard.writeText(text)
++       : Promise.reject(new Error("clipboard unavailable"));
++     p.then(
++       function () { copyHint(el); },
++       function () { if (copyFallback(text)) copyHint(el); }
++     );
++   });
++
++   /* ---- 页面加载:回填记忆的输入值(仅当输入框为空) ---- */
++   document.querySelectorAll("input[data-remember]").forEach(function (el) {
++     var key = el.name || el.id;
++     if (!key || el.value) return;
++     try {
++       var saved = localStorage.getItem("remember:" + key);
++       if (saved) el.value = saved;
++     } catch (_) {}
++   });
++ })();
++ </script>
++ </body>
++ </html>
+
+ ❯ test/security-tenant-scope.test.ts:230:29
+    228|       const list = await app.inject({ method: "GET", url: "/jobs", hea…
+    229|       expect(list.statusCode).toBe(200);
+    230|       expect(list.body).not.toContain('name="tenant"');
+       |                             ^
+    231|       const form = await app.inject({ method: "GET", url: "/jobs/new",…
+    232|       expect(form.statusCode).toBe(200);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/23]⎯
+
+ FAIL   @ecf/admin  test/security-tenant-scope.test.ts > S01 legacy jobs tenant pin > POST /jobs FORM with a foreign tenant field is rejected with zero CP submit
+AssertionError: expected '/jobs/job-should-not-exist' to contain 'err='
+
+Expected: "err="
+Received: "/jobs/job-should-not-exist"
+
+ ❯ test/security-tenant-scope.test.ts:268:63
+    266|       });
+    267|       expect(resp.statusCode).toBe(302);
+    268|       expect(decodeURIComponent(resp.headers.location ?? "")).toContai…
+       |                                                               ^
+    269|       expect(stub.calls.filter((c) => c.method === "POST" && c.url.inc…
+    270|     } finally {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/23]⎯
+
+ FAIL   @ecf/admin  test/security-tenant-scope.test.ts > S01 legacy jobs tenant pin > POST /jobs raw JSON with a foreign spec.job.tenant is rejected with zero CP submit
+AssertionError: expected '/jobs/job-should-not-exist' to contain 'err='
+
+Expected: "err="
+Received: "/jobs/job-should-not-exist"
+
+ ❯ test/security-tenant-scope.test.ts:306:63
+    304|       });
+    305|       expect(resp.statusCode).toBe(302);
+    306|       expect(decodeURIComponent(resp.headers.location ?? "")).toContai…
+       |                                                               ^
+    307|       expect(stub.calls.filter((c) => c.method === "POST" && c.url.inc…
+    308|     } finally {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/23]⎯
+
+ FAIL   @ecf/admin  test/security-tenant-scope.test.ts > S01 guessed-object effects (job detail/cancel) > guessed foreign job detail denies before further reads and renders no foreign facts
+AssertionError: expected 200 to be 403 // Object.is equality
+
+- Expected
++ Received
+
+- 403
++ 200
+
+ ❯ test/security-tenant-scope.test.ts:391:31
+    389|       const { cookie } = await login(app, store, "root", "pw-12345678"…
+    390|       const resp = await app.inject({ method: "GET", url: "/jobs/job-f…
+    391|       expect(resp.statusCode).toBe(403);
+       |                               ^
+    392|       expect(resp.body).not.toContain("foreign-job");
+    393|       expect(resp.body).not.toContain("job-fgn-9");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/23]⎯
+
+ FAIL   @ecf/admin  test/security-tenant-scope.test.ts > S01 guessed-object effects (job detail/cancel) > guessed foreign job cancel has zero CP side effects
+AssertionError: expected '/jobs/job-fgn-9' to contain 'err='
+
+Expected: "err="
+Received: "/jobs/job-fgn-9"
+
+ ❯ test/security-tenant-scope.test.ts:422:63
+    420|       const resp = await app.inject({ method: "POST", url: "/jobs/job-…
+    421|       expect(resp.statusCode).toBe(302);
+    422|       expect(decodeURIComponent(resp.headers.location ?? "")).toContai…
+       |                                                               ^
+    423|       expect(stub.calls.filter((c) => c.method === "POST" && c.url.inc…
+    424|     } finally {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/23]⎯
+
+ FAIL   @ecf/admin  test/security-tenant-scope.test.ts > S01 guessed-object effects (job detail/cancel) > CP outage during the cancel pre-check fails closed: typed error, no cancel, no fake success
+AssertionError: expected '/jobs/job-own-1' to contain 'err='
+
+Expected: "err="
+Received: "/jobs/job-own-1"
+
+ ❯ test/security-tenant-scope.test.ts:450:63
+    448|       const resp = await app.inject({ method: "POST", url: "/jobs/job-…
+    449|       expect(resp.statusCode).toBe(302);
+    450|       expect(decodeURIComponent(resp.headers.location ?? "")).toContai…
+       |                                                               ^
+    451|       expect(stub.calls.filter((c) => c.method === "POST" && c.url.inc…
+    452|     } finally {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/23]⎯
+
+ FAIL   @ecf/admin  test/security-tenant-scope.test.ts > S01 lease effects (release / webssh / ssh) and visibility > guessed foreign lease release has zero CP side effects (typed error, not a silent success)
+AssertionError: expected '/leases' to contain 'err='
+
+Expected: "err="
+Received: "/leases"
+
+ ❯ test/security-tenant-scope.test.ts:509:63
+    507|       const resp = await app.inject({ method: "POST", url: "/leases/l-…
+    508|       expect(resp.statusCode).toBe(302);
+    509|       expect(decodeURIComponent(resp.headers.location ?? "")).toContai…
+       |                                                               ^
+    510|       expect(stub.calls.filter((c) => c.method === "POST" && c.url.inc…
+    511|     } finally {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/23]⎯
+
+ FAIL   @ecf/admin  test/security-tenant-scope.test.ts > S01 lease effects (release / webssh / ssh) and visibility > CP outage during the release pre-check fails closed: no release, no fake success
+AssertionError: expected '/leases' to contain 'err='
+
+Expected: "err="
+Received: "/leases"
+
+ ❯ test/security-tenant-scope.test.ts:556:63
+    554|       const resp = await app.inject({ method: "POST", url: "/leases/l-…
+    555|       expect(resp.statusCode).toBe(302);
+    556|       expect(decodeURIComponent(resp.headers.location ?? "")).toContai…
+       |                                                               ^
+    557|       expect(stub.calls.filter((c) => c.method === "POST" && c.url.inc…
+    558|     } finally {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/23]⎯
+
+ FAIL   @ecf/admin  test/security-tenant-scope.test.ts > S01 lease effects (release / webssh / ssh) and visibility > guessed foreign WebSSH open has zero worker side effects
+AssertionError: expected 'http://127.0.0.1:7681/s01-slot' to contain 'err='
+
+Expected: "err="
+Received: "http://127.0.0.1:7681/s01-slot"
+
+ ❯ test/security-tenant-scope.test.ts:576:63
+    574|       const resp = await app.inject({ method: "POST", url: "/leases/l-…
+    575|       expect(resp.statusCode).toBe(302);
+    576|       expect(decodeURIComponent(resp.headers.location ?? "")).toContai…
+       |                                                               ^
+    577|       expect(webSsh.opened).toHaveLength(0);
+    578|     } finally {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/23]⎯
+
+ FAIL   @ecf/admin  test/security-tenant-scope.test.ts > S01 lease effects (release / webssh / ssh) and visibility > foreign WebSSH close is denied too (authorize before the effect)
+AssertionError: expected '/leases?ok=网页终端已关闭' to contain 'err='
+
+Expected: "err="
+Received: "/leases?ok=网页终端已关闭"
+
+ ❯ test/security-tenant-scope.test.ts:616:63
+    614|       const resp = await app.inject({ method: "POST", url: "/leases/l-…
+    615|       expect(resp.statusCode).toBe(302);
+    616|       expect(decodeURIComponent(resp.headers.location ?? "")).toContai…
+       |                                                               ^
+    617|       expect(webSsh.closed).toHaveLength(0);
+    618|     } finally {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/23]⎯
+
+ FAIL   @ecf/admin  test/security-tenant-scope.test.ts > S01 lease effects (release / webssh / ssh) and visibility > foreign break-glass SSH open/close is denied (admin-only effect, pinned target)
+AssertionError: expected '/leases?ok=ssh root@203.0.113.9 -p 22…' to contain 'err='
+
+Expected: "err="
+Received: "/leases?ok=ssh root@203.0.113.9 -p 2222"
+
+ ❯ test/security-tenant-scope.test.ts:635:63
+    633|       const { cookie, csrf } = await login(app, store, "root", "pw-123…
+    634|       const open = await app.inject({ method: "POST", url: "/leases/l-…
+    635|       expect(decodeURIComponent(open.headers.location ?? "")).toContai…
+       |                                                               ^
+    636|       expect(sshAccess.opened).toHaveLength(0);
+    637|       const close = await app.inject({ method: "POST", url: "/leases/l…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/23]⎯
+
+ FAIL   @ecf/admin  test/security-tenant-scope.test.ts > S01 lease effects (release / webssh / ssh) and visibility > GET /leases (admin) shows only pinned-tenant leases; foreign instance page renders not-found
+AssertionError: expected '<!doctype html>\n<html lang="zh" data…' not to contain 'l-fgn-9'
+
+- Expected
++ Received
+
+- l-fgn-9
++ <!doctype html>
++ <html lang="zh" data-autorefresh="15">
++ <head>
++ <meta charset="utf-8">
++ <meta name="viewport" content="width=device-width, initial-scale=1">
++ <title>云资源 · ECF Admin</title>
++ <style>
++   :root { --bg:#0f1420; --panel:#1a2233; --border:#2a3550; --text:#dce4f5; --muted:#8a96b3; --accent:#4f8cff; --ok:#3ecf8e; --warn:#ffb454; --bad:#ff6b6b; }
++   * { box-sizing: border-box; }
++   body { margin:0; font:14px/1.5 ui-sans-serif,system-ui,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); }
++   header { display:flex; align-items:center; gap:16px; padding:10px 20px; background:var(--panel); border-bottom:1px solid var(--border); position:sticky; top:0; z-index:5; }
++   header .brand { font-weight:700; letter-spacing:.5px; }
++   header .brand span { color:var(--accent); }
++   header nav { display:flex; gap:4px; flex-wrap:wrap; align-items:center; }
++   .nav-item { color:var(--muted); text-decoration:none; padding:5px 10px; border-radius:6px; position:relative; }
++   .nav-item:hover { color:var(--text); background:#232c42; }
++   .nav-item.active { color:#fff; background:var(--accent); }
++   /* ⑥ Six-menu SSR nav: native <details> disclosure, no JS required. */
++   .nav-menu { position:relative; }
++   .nav-summary { color:var(--muted); padding:5px 10px; border-radius:6px; cursor:pointer; user-select:none; list-style:none; }
++   .nav-summary::-webkit-details-marker { display:none; }
++   .nav-summary:hover { color:var(--text); background:#232c42; }
++   .nav-menu[open] > .nav-summary { color:var(--text); background:#232c42; }
++   .nav-panel { position:absolute; top:calc(100% + 6px); left:0; min-width:190px; display:flex; flex-direction:column; gap:2px; background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:8px; box-shadow:0 8px 24px rgba(0,0,0,.45); z-index:20; }
++   .nav-panel .nav-item { display:block; white-space:nowrap; }
++   .nav-subhead { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.5px; margin:6px 10px 2px; opacity:.75; user-select:none; }
++   .nav-subhead:first-child { margin-top:0; }
++   .nav-pending { opacity:.6; cursor:default; }
++   .nav-pending:hover { background:none; color:var(--muted); }
++   .lane { border:1px solid var(--border); border-radius:12px; padding:12px 14px; margin:10px 0; background:var(--panel); }
++   .lane h3 { margin:0 0 8px; font-size:13px; color:var(--accent); }
++   .lane .nodes { display:flex; gap:10px; flex-wrap:wrap; }
++   .node { border:1px solid var(--border); background:#0b0f1a; border-radius:8px; padding:8px 12px; min-width:130px; }
++   .node b { display:block; font-size:12.5px; }
++   .node span { color:var(--muted); font-size:11.5px; }
++   /* 任务失败红点:CLIENT_JS 轮询 /api/v1/summary 后插到「任务」链接右上角 */
++   .nav-item .dot { position:absolute; top:2px; right:2px; width:6px; height:6px; border-radius:50%; background:var(--bad); }
++   header form.search input { width:180px; border-radius:99px; padding:5px 12px; font-size:13px; transition:width .15s, border-color .15s; }
++   header form.search input:focus { width:240px; border-color:var(--accent); outline:none; }
++   header .who { margin-left:auto; color:var(--muted); font-size:13px; }
++   header .who a { color:var(--muted); margin-left:10px; }
++   main { padding:20px; max-width:1280px; margin:0 auto; }
++   h1 { font-size:20px; margin:4px 0 16px; }
++   h2 { font-size:16px; margin:22px 0 10px; color:var(--muted); }
++   .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-bottom:18px; }
++   .card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:14px 16px; }
++   .card .num { font-size:26px; font-weight:700; }
++   .card .lbl { color:var(--muted); font-size:12px; margin-top:2px; }
++   .table-wrap { overflow-x:auto; }
++   table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--border); border-radius:10px; overflow:hidden; }
++   th, td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--border); font-size:13px; vertical-align:top; }
++   th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.4px; }
++   tr:last-child td { border-bottom:none; }
++   tr:hover td { background:#202941; }
++   a { color:var(--accent); text-decoration:none; }
++   a:hover { text-decoration:underline; }
++   .pill { display:inline-block; padding:1px 9px; border-radius:99px; font-size:12px; border:1px solid var(--border); }
++   .pill.Completed, .pill.Active, .pill.online, .pill.success, .pill.Running { color:var(--ok); border-color:var(--ok); }
++   .pill.Failed, .pill.Lost, .pill.failure, .pill.offline { color:var(--bad); border-color:var(--bad); }
++   .pill.Queued, .pill.Placing, .pill.Acquiring, .pill.Preparing, .pill.Bound, .pill.pending { color:var(--warn); border-color:var(--warn); }
++   .pill.Cancelled, .pill.Released, .pill.killed { color:var(--muted); }
++   .muted { color:var(--muted); }
++   .mono { font-family:ui-monospace,Consolas,monospace; font-size:12.5px; }
++   .logs { background:#0b0f1a; border:1px solid var(--border); border-radius:10px; padding:12px; font-family:ui-monospace,Consolas,monospace; font-size:12.5px; white-space:pre-wrap; max-height:480px; overflow:auto; }
++   .logs .stderr { color:var(--warn); }
++   .logs .system { color:var(--muted); }
++   pre.evi { background:#0b0f1a; border:1px solid var(--border); border-radius:10px; padding:12px; font-size:12px; overflow:auto; max-height:420px; }
++   form.inline { display:inline; }
++   input, select, textarea { background:#0b0f1a; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:7px 10px; font:inherit; }
++   textarea { width:100%; font-family:ui-monospace,Consolas,monospace; font-size:12.5px; }
++   button, .btn { background:var(--accent); color:#fff; border:none; border-radius:6px; padding:7px 14px; font:inherit; cursor:pointer; }
++   button.danger { background:#a33; }
++   button.ghost { background:transparent; border:1px solid var(--border); color:var(--text); }
++   .form-row { display:flex; gap:10px; align-items:center; margin:8px 0; flex-wrap:wrap; }
++   .flash { padding:10px 14px; border-radius:8px; margin-bottom:14px; border:1px solid var(--border); }
++   .flash.ok { color:var(--ok); border-color:var(--ok); }
++   .flash.err { color:var(--bad); border-color:var(--bad); }
++   .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
++   @media (max-width:900px){ .grid2 { grid-template-columns:1fr; } }
++   /* 窄屏(含 390px 手机):主导航整行横向滚动,菜单面板改为文档流内展开 */
++   @media (max-width:640px){
++     header { flex-wrap:wrap; padding:8px 12px; gap:8px; }
++     header nav { order:3; width:100%; flex-wrap:nowrap; overflow-x:auto; }
++     .nav-panel { position:static; box-shadow:none; margin:4px 0 8px; min-width:0; }
++     .nav-panel .nav-item { white-space:normal; }
++     main { padding:12px; }
++   }
++   code.k { background:#0b0f1a; padding:1px 6px; border-radius:4px; border:1px solid var(--border); }
++   .pager { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:12px 0; }
++   .pager .pg { padding:3px 10px; border:1px solid var(--border); border-radius:6px; color:var(--muted); text-decoration:none; font-size:12.5px; }
++   .pager a.pg:hover { color:var(--text); border-color:var(--accent); }
++   .pager .pg.cur { color:#fff; background:var(--accent); border-color:var(--accent); }
++   details { border:1px solid var(--border); border-radius:10px; padding:10px 14px; background:var(--panel); margin:12px 0; }
++   details summary { cursor:pointer; color:var(--muted); user-select:none; }
++   [data-copy] { cursor:pointer; }
++   [data-copy]:hover { text-decoration:underline dashed; }
++   .actions { display:flex; gap:10px; margin:0 0 16px; flex-wrap:wrap; }
++   /* 任务详情状态时间线：圆点 + 连线；done/current 绿，fail 红，其余灰 */
++   .steps { display:flex; align-items:center; flex-wrap:wrap; margin:0 0 14px; }
++   .step { display:flex; align-items:center; color:var(--muted); font-size:12.5px; white-space:nowrap; }
++   .step::before { content:""; width:9px; height:9px; border-radius:50%; background:var(--border); margin-right:6px; flex:none; }
++   .step:not(:last-child)::after { content:""; width:24px; height:1px; background:var(--border); margin:0 10px; }
++   .step.done, .step.current { color:var(--text); }
++   .step.done::before, .step.current::before { background:var(--ok); }
++   .step.current { font-weight:600; }
++   .step.fail { color:var(--bad); font-weight:600; }
++   .step.fail::before { background:var(--bad); }
++ </style>
++ </head>
++ <body>
++ <header>
++   <div class="brand">ECF <span>控制台</span></div>
++   <nav aria-label="主导航"><details class="nav-menu"><summary class="nav-summary">概览</summary><div class="nav-panel"><a href="/" class="nav-item">平台总览</a></div></details><details class="nav-menu"><summary class="nav-summary">负载</summary><div class="nav-panel"><a href="/jobs" class="nav-item">负载列表</a><a href="/jobs/new" class="nav-item">创建负载</a><a href="/executions" class="nav-item">执行记录</a></div></details><details class="nav-menu" open><summary class="nav-summary">资源</summary><div class="nav-panel"><span class="nav-subhead">计算</span><a href="/nodes" class="nav-item">节点</a><a href="/leases" class="nav-item active" aria-current="page">云资源</a><a href="/images" class="nav-item">镜像</a><a href="/market" class="nav-item">报价</a><span class="nav-subhead">存储</span><a href="/storage" class="nav-item">产物与日志</a><span class="nav-subhead">网络</span><a href="/topo" class="nav-item">拓扑</a><a href="/network" class="nav-item">出口与链路</a><span class="nav-item nav-pending" title="网关为网络子视图,独立视图尚未提供(U-gated)">网关</span></div></details><details class="nav-menu"><summary class="nav-summary">环境</summary><div class="nav-panel"><a href="/environments" class="nav-item">运行环境</a><span class="nav-item nav-pending" title="依赖注册与缓存视图尚未提供(NOT_CONFIGURED,U-gated)">依赖与缓存</span></div></details><details class="nav-menu"><summary class="nav-summary">集成</summary><div class="nav-panel"><span class="nav-subhead">接入</span><span class="nav-item nav-pending" title="接入能力状态视图尚未提供(U-gated)">云接入 / 固定池状态</span><span class="nav-subhead">接出</span><a href="/woodpecker" class="nav-item">CI 集成</a></div></details><details class="nav-menu"><summary class="nav-summary">设置</summary><div class="nav-panel"><span class="nav-subhead">系统配置</span><a href="/settings" class="nav-item">设置</a><span class="nav-subhead">用户与权限</span><a href="/users" class="nav-item">用户</a><a href="/tokens" class="nav-item">API 令牌</a><span class="nav-subhead">审计与诊断</span><a href="/audit" class="nav-item">审计</a><a href="/reports" class="nav-item">验证报告</a></div></details></nav>
++   <form class="search" action="/search" method="get"><input name="q" placeholder="搜索:任务/实例/租约/镜像…" aria-label="全局搜索"></form>
++   <div class="who"><a href="/account">root</a> <span class="muted">(admin)</span> <a href="/logout" onclick="event.preventDefault();document.getElementById('lo').submit()">退出</a><form id="lo" method="post" action="/logout" style="display:none"></form></div>
++ </header>
++ <main>
++ <h1>云资源（弹性租约）</h1>
++           
++           <p class="muted">固定池不够用时，系统会在云端临时开通机器（优先 Spot），任务结束后自动释放。这里查看/管理这些租约。共 2 条（运行中 2 台，累计费用 ¥0.000），按创建时间倒序。</p>
++           
++           <button type="button" class="ghost" data-refresh data-label="⟳ 刷新" style="margin:0 0 12px">⟳ 刷新</button>
++           <div class="table-wrap"><table><thead><tr><th>租约</th><th>状态</th><th>用途</th><th>云商</th><th>规格</th><th>区域</th><th>实例</th><th>到期时间</th><th>费用</th><th>操作</th></tr></thead><tbody><tr><td><span class="mono" data-copy title="点击复制">l-own-1…</span></td><td><span class="pill Active">使用中</span></td><td>任务</td><td>aliyun</td><td>elastic</td><td>r1</td><td><a href="/instances/i-own" class="mono" title="实例详情">i-own</a></td><td>—</td><td><span class="muted">—</span></td><td><form method="post" action="/leases/l-own-1/release" class="inline"><input type="hidden" name="_csrf" value="UDKr-adlE2crzc1ISHzvdA"><input type="hidden" name="reason" value="admin manual release"><button class="danger" type="submit">释放</button></form></td></tr><tr><td><span class="mono" data-copy title="点击复制">l-fgn-9…</span></td><td><span class="pill Active">使用中</span></td><td>任务</td><td>aliyun</td><td>elastic</td><td>r1</td><td><a href="/instances/i-fgn" class="mono" title="实例详情">i-fgn</a></td><td>—</td><td><span class="muted">—</span></td><td><form method="post" action="/leases/l-fgn-9/release" class="inline"><input type="hidden" name="_csrf" value="UDKr-adlE2crzc1ISHzvdA"><input type="hidden" name="reason" value="admin manual release"><button class="danger" type="submit">释放</button></form></td></tr></tbody></table></div>
++           
++ </main>
++ <script>
++ (function () {
++   "use strict";
++   /* ---- 局部自动刷新:只替换 <main>,不整页 reload ---- */
++   var interval = parseInt(document.documentElement.getAttribute("data-autorefresh") || "", 10) * 1000 || 0;
++   var fetching = false;
++   function openDetailsState(root) {
++     var state = {};
++     root.querySelectorAll("details[open]").forEach(function (d, i) {
++       state[d.dataset.key || String(i)] = true;
++     });
++     return state;
++   }
++   function restoreOpenDetails(root, state) {
++     var all = root.querySelectorAll("details");
++     Object.keys(state).forEach(function (key) {
++       var el = /^[0-9]+$/.test(key)
++         ? all[Number(key)]
++         : root.querySelector("details[data-key=\"" + key.replace(/"/g, '') + "\"]");
++       if (el && !el.open) el.setAttribute("open", "");
++     });
++   }
++   async function refreshPartial(force) {
++     if (!force && (document.hidden || fetching)) return; // 后台标签页暂停;上一轮未结束则跳过
++     var ae = document.activeElement;
++     if (!force && ae && ae !== document.body && ae !== document.documentElement) return; // 任何元素持有焦点(含输入框)都跳过本轮
++     fetching = true;
++     try {
++       var resp = await fetch(location.href);
++       if (!resp.ok) return;
++       var doc = new DOMParser().parseFromString(await resp.text(), "text/html");
++       var fresh = doc.querySelector("main");
++       var main = document.querySelector("main");
++       if (!fresh || !main) return;
++       var opened = openDetailsState(main);
++       main.innerHTML = fresh.innerHTML; // 只换内容,滚动位置天然保留
++       restoreOpenDetails(main, opened);
++     } catch (_) {
++       /* 网络或解析失败静默跳过,下一轮再试 */
++     } finally {
++       fetching = false;
++     }
++   }
++   if (interval) setInterval(refreshPartial, interval);
++
++   /* ---- 日志跟随:页面存在 #logs[data-follow] 时每 3 秒拉取最新内容,仅贴底时替换 ----
++      每轮重新查询容器(而不是一次性 bind),整页局部刷新替换 main 后自动重新生效;
++      用户向上滚动(离底 > 30px)时暂停替换,重新滚到底即恢复跟随。 */
++   var followBusy = false;
++   setInterval(async function () {
++     if (document.hidden || followBusy) return;
++     var logs = document.querySelector('#logs[data-follow]');
++     if (!logs) return;
++     var atBottom = logs.scrollTop + logs.clientHeight >= logs.scrollHeight - 30;
++     followBusy = true;
++     try {
++       var resp = await fetch(location.href);
++       if (!resp.ok) return;
++       var doc = new DOMParser().parseFromString(await resp.text(), "text/html");
++       var fresh = doc.querySelector('#logs[data-follow]');
++       logs = document.querySelector('#logs[data-follow]'); // 拉取期间 main 可能已被局部刷新替换,重新取
++       if (!fresh || !logs) return;
++       if (fresh.innerHTML === logs.innerHTML) {
++         if (atBottom) logs.scrollTop = logs.scrollHeight;
++         return;
++       }
++       if (!atBottom) return; // 用户上滚中,暂停
++       logs.innerHTML = fresh.innerHTML;
++       logs.scrollTop = logs.scrollHeight; // 保持贴底
++     } catch (_) {
++       /* 网络/解析失败静默跳过,下一轮再试 */
++     } finally {
++       followBusy = false;
++     }
++   }, 3000);
++
++   /* ---- 任务失败红点:每 60 秒查一次 /api/v1/summary,Failed>0 给「任务」导航加红点 ----
++      红点挂在 header 导航上,局部自动刷新只替换 <main>,不受影响;401/网络失败静默跳过。 */
++   async function refreshFailDot() {
++     if (document.hidden) return;
++     try {
++       var resp = await fetch("/api/v1/summary");
++       if (!resp.ok) return; // 未登录(401)等静默跳过
++       var data = await resp.json();
++       var failed = data && data.by_state ? data.by_state.Failed || 0 : 0;
++       var link = document.querySelector('nav a.nav-item[href="/jobs"]');
++       if (!link) return;
++       var dot = link.querySelector("span.dot");
++       if (failed > 0 && !dot) {
++         var s = document.createElement("span");
++         s.className = "dot";
++         s.title = failed + " 个失败任务";
++         link.appendChild(s);
++       } else if (failed <= 0 && dot) {
++         dot.remove();
++       }
++     } catch (_) {
++       /* 网络/解析失败静默跳过,下一轮再试 */
++     }
++   }
++   refreshFailDot();
++   setInterval(refreshFailDot, 60000);
++
++   /* ---- 危险操作确认 + 输入记忆(同一 submit 拦截) ---- */
++   document.addEventListener("submit", function (e) {
++     var form = e.target;
++     if (!(form instanceof HTMLFormElement)) return;
++     form.querySelectorAll("[data-remember]").forEach(function (el) {
++       var key = el.name || el.id;
++       if (!key) return;
++       try { localStorage.setItem("remember:" + key, el.value); } catch (_) {}
++     });
++     if (form.querySelector("button.danger") || form.hasAttribute("data-confirm")) {
++       var msg = form.getAttribute("data-confirm") || "该操作不可逆,确定执行?";
++       if (!window.confirm(msg)) e.preventDefault();
++     }
++   });
++
++   /* ---- 手工刷新:data-refresh 按钮立即触发一轮局部刷新（与自动刷新同一通道） ---- */
++   document.addEventListener("click", function (e) {
++     var el = e.target instanceof Element ? e.target.closest("[data-refresh]") : null;
++     if (!el) return;
++     el.setAttribute("disabled", "disabled");
++     el.textContent = "刷新中…";
++     // refreshPartial 在下方定义（同一 IIFE 作用域）；手动触发不受焦点/隐藏限制
++     Promise.resolve(refreshPartial(true)).finally(function () {
++       el.removeAttribute("disabled");
++       el.textContent = el.dataset.label || "⟳ 刷新";
++     });
++   });
++
++   /* ---- 一键复制:data-copy 元素点击复制 textContent ---- */
++   function copyFallback(text) {
++     var ta = document.createElement("textarea");
++     ta.value = text;
++     ta.setAttribute("readonly", "");
++     ta.style.position = "fixed";
++     ta.style.opacity = "0";
++     document.body.appendChild(ta);
++     ta.select();
++     var ok = false;
++     try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
++     document.body.removeChild(ta);
++     return ok;
++   }
++   function copyHint(el) {
++     var old = el.getAttribute("title");
++     el.setAttribute("title", "已复制");
++     setTimeout(function () {
++       if (old === null) el.removeAttribute("title");
++       else el.setAttribute("title", old);
++     }, 1500);
++   }
++   document.addEventListener("click", function (e) {
++     var t = e.target;
++     var el = t instanceof Element ? t.closest("[data-copy]") : null;
++     if (!el) return;
++     var text = el.textContent || "";
++     var p = navigator.clipboard && navigator.clipboard.writeText
++       ? navigator.clipboard.writeText(text)
++       : Promise.reject(new Error("clipboard unavailable"));
++     p.then(
++       function () { copyHint(el); },
++       function () { if (copyFallback(text)) copyHint(el); }
++     );
++   });
++
++   /* ---- 页面加载:回填记忆的输入值(仅当输入框为空) ---- */
++   document.querySelectorAll("input[data-remember]").forEach(function (el) {
++     var key = el.name || el.id;
++     if (!key || el.value) return;
++     try {
++       var saved = localStorage.getItem("remember:" + key);
++       if (saved) el.value = saved;
++     } catch (_) {}
++   });
++ })();
++ </script>
++ </body>
++ </html>
+
+ ❯ test/security-tenant-scope.test.ts:658:29
+    656|       expect(list.statusCode).toBe(200);
+    657|       expect(list.body).toContain("l-own-1");
+    658|       expect(list.body).not.toContain("l-fgn-9");
+       |                             ^
+    659|       expect(list.body).not.toContain("i-fgn");
+    660|       const instance = await app.inject({ method: "GET", url: "/instan…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/23]⎯
+
+ FAIL   @ecf/admin  test/security-tenant-scope.test.ts > S01 user/token foreign-tenant mutations > user create with a foreign tenant field is rejected with zero store write
+AssertionError: expected '/users?ok=已创建 eve' to contain 'err='
+
+Expected: "err="
+Received: "/users?ok=已创建 eve"
+
+ ❯ test/security-tenant-scope.test.ts:689:63
+    687|       });
+    688|       expect(resp.statusCode).toBe(302);
+    689|       expect(decodeURIComponent(resp.headers.location ?? "")).toContai…
+       |                                                               ^
+    690|       expect(store.findUser("eve")).toBeUndefined();
+    691|     } finally {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/23]⎯
+
+ FAIL   @ecf/admin  test/security-tenant-scope.test.ts > S01 user/token foreign-tenant mutations > disable/enable and password rotate of a foreign-tenant user are rejected
+AssertionError: expected '/users' to contain 'err='
+
+Expected: "err="
+Received: "/users"
+
+ ❯ test/security-tenant-scope.test.ts:724:66
+    722|       store.createUser("mallory", "pw-12345678", "viewer", FOREIGN);
+    723|       const disable = await app.inject({ method: "POST", url: "/users/…
+    724|       expect(decodeURIComponent(disable.headers.location ?? "")).toCon…
+       |                                                                  ^
+    725|       expect(store.findUser("mallory")?.disabled).toBeFalsy();
+    726|       const rotate = await app.inject({ method: "POST", url: "/users/m…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[15/23]⎯
+
+ FAIL   @ecf/admin  test/security-tenant-scope.test.ts > S01 user/token foreign-tenant mutations > token create with a foreign tenant field is rejected with zero store write
+AssertionError: expected '/tokens?new=ecf-i2WTghG10V8oILXQBTsmK…' to contain 'err='
+
+Expected: "err="
+Received: "/tokens?new=ecf-i2WTghG10V8oILXQBTsmK8qzmk5ePOP6"
+
+ ❯ test/security-tenant-scope.test.ts:748:63
+    746|       });
+    747|       expect(resp.statusCode).toBe(302);
+    748|       expect(decodeURIComponent(resp.headers.location ?? "")).toContai…
+       |                                                               ^
+    749|       expect(store.listApiTokens().some((t) => t.tenant === FOREIGN)).…
+    750|     } finally {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[16/23]⎯
+
+ FAIL   @ecf/admin  test/security-tenant-scope.test.ts > S01 user/token foreign-tenant mutations > token revoke of a foreign-tenant token is rejected (token stays active)
+AssertionError: expected '/tokens' to contain 'err='
+
+Expected: "err="
+Received: "/tokens"
+
+ ❯ test/security-tenant-scope.test.ts:764:63
+    762|       const resp = await app.inject({ method: "POST", url: `/tokens/${…
+    763|       expect(resp.statusCode).toBe(302);
+    764|       expect(decodeURIComponent(resp.headers.location ?? "")).toContai…
+       |                                                               ^
+    765|       expect(store.resolveApiToken(token)).toBeDefined();
+    766|     } finally {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[17/23]⎯
+
+ FAIL   @ecf/admin  test/security-tenant-scope.test.ts > S01 user/token foreign-tenant mutations > same-tenant token create/revoke still works (positive)
+AssertionError: expected 302 to be 200 // Object.is equality
+
+- Expected
++ Received
+
+- 200
++ 302
+
+ ❯ test/security-tenant-scope.test.ts:785:33
+    783|       // S01: the one-time plaintext is rendered in THIS response only…
+    784|       // a redirect Location (no token material in any URL).
+    785|       expect(create.statusCode).toBe(200);
+       |                                 ^
+    786|       expect(create.headers.location).toBeUndefined();
+    787|       const minted = store.listApiTokens().find((t) => t.name === "loc…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[18/23]⎯
+
+ FAIL   @ecf/admin  test/security-tenant-scope.test.ts > S01 API002 pre-sign effective-tenant scope > admin cross-tenant selection WITH audit reason is denied BEFORE signing: zero assertion calls, no audit row, no foreign rows
+AssertionError: expected 200 to be 403 // Object.is equality
+
+- Expected
++ Received
+
+- 403
++ 200
+
+ ❯ test/security-tenant-scope.test.ts:818:31
+    816|       const { cookie, csrf } = await login(app, store, "root", "pw-123…
+    817|       const resp = await injectJson(app, { session: { cookie, csrf } }…
+    818|       expect(resp.statusCode).toBe(403);
+       |                               ^
+    819|       expect((resp.json() as { error: { code: string } }).error.code).…
+    820|       // the deny happened BEFORE any assertion was signed/sent
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[19/23]⎯
+
+ FAIL   @ecf/admin  test/security-tenant-scope.test.ts > S01 API002 pre-sign effective-tenant scope > signed build mutation with a foreign source tenant is rejected PRE-SIGN (zero assertion calls)
+AssertionError: expected 200 to be 403 // Object.is equality
+
+- Expected
++ Received
+
+- 403
++ 200
+
+ ❯ test/security-tenant-scope.test.ts:881:31
+    879|         },
+    880|       });
+    881|       expect(resp.statusCode).toBe(403);
+       |                               ^
+    882|       expect((resp.json() as { error: { code: string } }).error.code).…
+    883|       expect(stub.calls.filter((c) => c.url.includes("/v1/application/…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[20/23]⎯
+
+ FAIL   @ecf/admin  test/security-tenant-scope.test.ts > S01 API002 pre-sign effective-tenant scope > GET /environments page (admin) renders NO tenant selector; foreign query params never reach the API; local-owner positives work
+AssertionError: expected '<!doctype html>\n<html lang="zh">\n<h…' not to contain 'name="tenant"'
+
+- Expected
++ Received
+
+- name="tenant"
++ <!doctype html>
++ <html lang="zh">
++ <head>
++ <meta charset="utf-8">
++ <meta name="viewport" content="width=device-width, initial-scale=1">
++ <title>环境管理 · ECF Admin</title>
++ <style>
++   :root { --bg:#0f1420; --panel:#1a2233; --border:#2a3550; --text:#dce4f5; --muted:#8a96b3; --accent:#4f8cff; --ok:#3ecf8e; --warn:#ffb454; --bad:#ff6b6b; }
++   * { box-sizing: border-box; }
++   body { margin:0; font:14px/1.5 ui-sans-serif,system-ui,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); }
++   header { display:flex; align-items:center; gap:16px; padding:10px 20px; background:var(--panel); border-bottom:1px solid var(--border); position:sticky; top:0; z-index:5; }
++   header .brand { font-weight:700; letter-spacing:.5px; }
++   header .brand span { color:var(--accent); }
++   header nav { display:flex; gap:4px; flex-wrap:wrap; align-items:center; }
++   .nav-item { color:var(--muted); text-decoration:none; padding:5px 10px; border-radius:6px; position:relative; }
++   .nav-item:hover { color:var(--text); background:#232c42; }
++   .nav-item.active { color:#fff; background:var(--accent); }
++   /* ⑥ Six-menu SSR nav: native <details> disclosure, no JS required. */
++   .nav-menu { position:relative; }
++   .nav-summary { color:var(--muted); padding:5px 10px; border-radius:6px; cursor:pointer; user-select:none; list-style:none; }
++   .nav-summary::-webkit-details-marker { display:none; }
++   .nav-summary:hover { color:var(--text); background:#232c42; }
++   .nav-menu[open] > .nav-summary { color:var(--text); background:#232c42; }
++   .nav-panel { position:absolute; top:calc(100% + 6px); left:0; min-width:190px; display:flex; flex-direction:column; gap:2px; background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:8px; box-shadow:0 8px 24px rgba(0,0,0,.45); z-index:20; }
++   .nav-panel .nav-item { display:block; white-space:nowrap; }
++   .nav-subhead { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.5px; margin:6px 10px 2px; opacity:.75; user-select:none; }
++   .nav-subhead:first-child { margin-top:0; }
++   .nav-pending { opacity:.6; cursor:default; }
++   .nav-pending:hover { background:none; color:var(--muted); }
++   .lane { border:1px solid var(--border); border-radius:12px; padding:12px 14px; margin:10px 0; background:var(--panel); }
++   .lane h3 { margin:0 0 8px; font-size:13px; color:var(--accent); }
++   .lane .nodes { display:flex; gap:10px; flex-wrap:wrap; }
++   .node { border:1px solid var(--border); background:#0b0f1a; border-radius:8px; padding:8px 12px; min-width:130px; }
++   .node b { display:block; font-size:12.5px; }
++   .node span { color:var(--muted); font-size:11.5px; }
++   /* 任务失败红点:CLIENT_JS 轮询 /api/v1/summary 后插到「任务」链接右上角 */
++   .nav-item .dot { position:absolute; top:2px; right:2px; width:6px; height:6px; border-radius:50%; background:var(--bad); }
++   header form.search input { width:180px; border-radius:99px; padding:5px 12px; font-size:13px; transition:width .15s, border-color .15s; }
++   header form.search input:focus { width:240px; border-color:var(--accent); outline:none; }
++   header .who { margin-left:auto; color:var(--muted); font-size:13px; }
++   header .who a { color:var(--muted); margin-left:10px; }
++   main { padding:20px; max-width:1280px; margin:0 auto; }
++   h1 { font-size:20px; margin:4px 0 16px; }
++   h2 { font-size:16px; margin:22px 0 10px; color:var(--muted); }
++   .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-bottom:18px; }
++   .card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:14px 16px; }
++   .card .num { font-size:26px; font-weight:700; }
++   .card .lbl { color:var(--muted); font-size:12px; margin-top:2px; }
++   .table-wrap { overflow-x:auto; }
++   table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--border); border-radius:10px; overflow:hidden; }
++   th, td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--border); font-size:13px; vertical-align:top; }
++   th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.4px; }
++   tr:last-child td { border-bottom:none; }
++   tr:hover td { background:#202941; }
++   a { color:var(--accent); text-decoration:none; }
++   a:hover { text-decoration:underline; }
++   .pill { display:inline-block; padding:1px 9px; border-radius:99px; font-size:12px; border:1px solid var(--border); }
++   .pill.Completed, .pill.Active, .pill.online, .pill.success, .pill.Running { color:var(--ok); border-color:var(--ok); }
++   .pill.Failed, .pill.Lost, .pill.failure, .pill.offline { color:var(--bad); border-color:var(--bad); }
++   .pill.Queued, .pill.Placing, .pill.Acquiring, .pill.Preparing, .pill.Bound, .pill.pending { color:var(--warn); border-color:var(--warn); }
++   .pill.Cancelled, .pill.Released, .pill.killed { color:var(--muted); }
++   .muted { color:var(--muted); }
++   .mono { font-family:ui-monospace,Consolas,monospace; font-size:12.5px; }
++   .logs { background:#0b0f1a; border:1px solid var(--border); border-radius:10px; padding:12px; font-family:ui-monospace,Consolas,monospace; font-size:12.5px; white-space:pre-wrap; max-height:480px; overflow:auto; }
++   .logs .stderr { color:var(--warn); }
++   .logs .system { color:var(--muted); }
++   pre.evi { background:#0b0f1a; border:1px solid var(--border); border-radius:10px; padding:12px; font-size:12px; overflow:auto; max-height:420px; }
++   form.inline { display:inline; }
++   input, select, textarea { background:#0b0f1a; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:7px 10px; font:inherit; }
++   textarea { width:100%; font-family:ui-monospace,Consolas,monospace; font-size:12.5px; }
++   button, .btn { background:var(--accent); color:#fff; border:none; border-radius:6px; padding:7px 14px; font:inherit; cursor:pointer; }
++   button.danger { background:#a33; }
++   button.ghost { background:transparent; border:1px solid var(--border); color:var(--text); }
++   .form-row { display:flex; gap:10px; align-items:center; margin:8px 0; flex-wrap:wrap; }
++   .flash { padding:10px 14px; border-radius:8px; margin-bottom:14px; border:1px solid var(--border); }
++   .flash.ok { color:var(--ok); border-color:var(--ok); }
++   .flash.err { color:var(--bad); border-color:var(--bad); }
++   .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
++   @media (max-width:900px){ .grid2 { grid-template-columns:1fr; } }
++   /* 窄屏(含 390px 手机):主导航整行横向滚动,菜单面板改为文档流内展开 */
++   @media (max-width:640px){
++     header { flex-wrap:wrap; padding:8px 12px; gap:8px; }
++     header nav { order:3; width:100%; flex-wrap:nowrap; overflow-x:auto; }
++     .nav-panel { position:static; box-shadow:none; margin:4px 0 8px; min-width:0; }
++     .nav-panel .nav-item { white-space:normal; }
++     main { padding:12px; }
++   }
++   code.k { background:#0b0f1a; padding:1px 6px; border-radius:4px; border:1px solid var(--border); }
++   .pager { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:12px 0; }
++   .pager .pg { padding:3px 10px; border:1px solid var(--border); border-radius:6px; color:var(--muted); text-decoration:none; font-size:12.5px; }
++   .pager a.pg:hover { color:var(--text); border-color:var(--accent); }
++   .pager .pg.cur { color:#fff; background:var(--accent); border-color:var(--accent); }
++   details { border:1px solid var(--border); border-radius:10px; padding:10px 14px; background:var(--panel); margin:12px 0; }
++   details summary { cursor:pointer; color:var(--muted); user-select:none; }
++   [data-copy] { cursor:pointer; }
++   [data-copy]:hover { text-decoration:underline dashed; }
++   .actions { display:flex; gap:10px; margin:0 0 16px; flex-wrap:wrap; }
++   /* 任务详情状态时间线：圆点 + 连线；done/current 绿，fail 红，其余灰 */
++   .steps { display:flex; align-items:center; flex-wrap:wrap; margin:0 0 14px; }
++   .step { display:flex; align-items:center; color:var(--muted); font-size:12.5px; white-space:nowrap; }
++   .step::before { content:""; width:9px; height:9px; border-radius:50%; background:var(--border); margin-right:6px; flex:none; }
++   .step:not(:last-child)::after { content:""; width:24px; height:1px; background:var(--border); margin:0 10px; }
++   .step.done, .step.current { color:var(--text); }
++   .step.done::before, .step.current::before { background:var(--ok); }
++   .step.current { font-weight:600; }
++   .step.fail { color:var(--bad); font-weight:600; }
++   .step.fail::before { background:var(--bad); }
++ </style>
++ </head>
++ <body>
++ <header>
++   <div class="brand">ECF <span>控制台</span></div>
++   <nav aria-label="主导航"><details class="nav-menu"><summary class="nav-summary">概览</summary><div class="nav-panel"><a href="/" class="nav-item">平台总览</a></div></details><details class="nav-menu"><summary class="nav-summary">负载</summary><div class="nav-panel"><a href="/jobs" class="nav-item">负载列表</a><a href="/jobs/new" class="nav-item">创建负载</a><a href="/executions" class="nav-item">执行记录</a></div></details><details class="nav-menu"><summary class="nav-summary">资源</summary><div class="nav-panel"><span class="nav-subhead">计算</span><a href="/nodes" class="nav-item">节点</a><a href="/leases" class="nav-item">云资源</a><a href="/images" class="nav-item">镜像</a><a href="/market" class="nav-item">报价</a><span class="nav-subhead">存储</span><a href="/storage" class="nav-item">产物与日志</a><span class="nav-subhead">网络</span><a href="/topo" class="nav-item">拓扑</a><a href="/network" class="nav-item">出口与链路</a><span class="nav-item nav-pending" title="网关为网络子视图,独立视图尚未提供(U-gated)">网关</span></div></details><details class="nav-menu" open><summary class="nav-summary">环境</summary><div class="nav-panel"><a href="/environments" class="nav-item active" aria-current="page">运行环境</a><span class="nav-item nav-pending" title="依赖注册与缓存视图尚未提供(NOT_CONFIGURED,U-gated)">依赖与缓存</span></div></details><details class="nav-menu"><summary class="nav-summary">集成</summary><div class="nav-panel"><span class="nav-subhead">接入</span><span class="nav-item nav-pending" title="接入能力状态视图尚未提供(U-gated)">云接入 / 固定池状态</span><span class="nav-subhead">接出</span><a href="/woodpecker" class="nav-item">CI 集成</a></div></details><details class="nav-menu"><summary class="nav-summary">设置</summary><div class="nav-panel"><span class="nav-subhead">系统配置</span><a href="/settings" class="nav-item">设置</a><span class="nav-subhead">用户与权限</span><a href="/users" class="nav-item">用户</a><a href="/tokens" class="nav-item">API 令牌</a><span class="nav-subhead">审计与诊断</span><a href="/audit" class="nav-item">审计</a><a href="/reports" class="nav-item">验证报告</a></div></details></nav>
++   <form class="search" action="/search" method="get"><input name="q" placeholder="搜索:任务/实例/租约/镜像…" aria-label="全局搜索"></form>
++   <div class="who"><a href="/account">root</a> <span class="muted">(admin)</span> <a href="/logout" onclick="event.preventDefault();document.getElementById('lo').submit()">退出</a><form id="lo" method="post" action="/logout" style="display:none"></form></div>
++ </header>
++ <main>
++ <form method="get" action="/environments" class="form-row"><label>租户（审计跨租户选择）</label><input name="tenant" value="" placeholder="默认本租户"><label>审计原因</label><input name="audit_reason" value="" placeholder="必填（跨租户读取）"><button type="submit" class="ghost">应用</button></form><p class="muted">跨租户读取需携带审计原因；服务端判定并记录审计。</p><div class="actions"><a class="btn" href="/environments/new" data-create-entry>新建环境（上传构建上下文）</a></div>
++ <div class="table-wrap" data-env-list><table>
++ <thead><tr><th>环境</th><th>状态</th><th>计算资源</th><th>当前检查点</th><th>清理</th><th>操作</th></tr></thead>
++ <tbody><tr data-env-row data-env-id="env-own-1" data-state="READY" data-allocated="false" data-checkpoint-status="absent" data-purge-pending="false">
++ <td><a href="/environments/env-own-1" class="mono">env-own-1</a><div class="muted">default</div></td>
++ <td><span class="pill READY" data-state="READY">就绪</span></td>
++ <td data-allocated="false">未分配</td>
++ <td><span class="pill absent" data-checkpoint-status="absent">无检查点</span></td>
++ <td>—</td>
++ <td><a href="/environments/env-own-1">查看</a> <form class="inline" method="post" action="/environments/env-own-1/delete"><input type="hidden" name="_csrf" value="lcJv6__lVfStb1sDKl2ptA"><input type="hidden" name="expected_generation" value="1"><input type="hidden" name="expected_state_version" value="0"><button type="submit" class="danger">删除</button></form></td>
++ </tr></tbody>
++ </table></div>
++ <p class="muted">本页状态来自最近一次 API 读取（GET /api/v1/environments）；进行中的操作请进入详情页查看权威轮询进度。</p>
++ </main>
++ <script>
++ (function () {
++   "use strict";
++   /* ---- 局部自动刷新:只替换 <main>,不整页 reload ---- */
++   var interval = parseInt(document.documentElement.getAttribute("data-autorefresh") || "", 10) * 1000 || 0;
++   var fetching = false;
++   function openDetailsState(root) {
++     var state = {};
++     root.querySelectorAll("details[open]").forEach(function (d, i) {
++       state[d.dataset.key || String(i)] = true;
++     });
++     return state;
++   }
++   function restoreOpenDetails(root, state) {
++     var all = root.querySelectorAll("details");
++     Object.keys(state).forEach(function (key) {
++       var el = /^[0-9]+$/.test(key)
++         ? all[Number(key)]
++         : root.querySelector("details[data-key=\"" + key.replace(/"/g, '') + "\"]");
++       if (el && !el.open) el.setAttribute("open", "");
++     });
++   }
++   async function refreshPartial(force) {
++     if (!force && (document.hidden || fetching)) return; // 后台标签页暂停;上一轮未结束则跳过
++     var ae = document.activeElement;
++     if (!force && ae && ae !== document.body && ae !== document.documentElement) return; // 任何元素持有焦点(含输入框)都跳过本轮
++     fetching = true;
++     try {
++       var resp = await fetch(location.href);
++       if (!resp.ok) return;
++       var doc = new DOMParser().parseFromString(await resp.text(), "text/html");
++       var fresh = doc.querySelector("main");
++       var main = document.querySelector("main");
++       if (!fresh || !main) return;
++       var opened = openDetailsState(main);
++       main.innerHTML = fresh.innerHTML; // 只换内容,滚动位置天然保留
++       restoreOpenDetails(main, opened);
++     } catch (_) {
++       /* 网络或解析失败静默跳过,下一轮再试 */
++     } finally {
++       fetching = false;
++     }
++   }
++   if (interval) setInterval(refreshPartial, interval);
++
++   /* ---- 日志跟随:页面存在 #logs[data-follow] 时每 3 秒拉取最新内容,仅贴底时替换 ----
++      每轮重新查询容器(而不是一次性 bind),整页局部刷新替换 main 后自动重新生效;
++      用户向上滚动(离底 > 30px)时暂停替换,重新滚到底即恢复跟随。 */
++   var followBusy = false;
++   setInterval(async function () {
++     if (document.hidden || followBusy) return;
++     var logs = document.querySelector('#logs[data-follow]');
++     if (!logs) return;
++     var atBottom = logs.scrollTop + logs.clientHeight >= logs.scrollHeight - 30;
++     followBusy = true;
++     try {
++       var resp = await fetch(location.href);
++       if (!resp.ok) return;
++       var doc = new DOMParser().parseFromString(await resp.text(), "text/html");
++       var fresh = doc.querySelector('#logs[data-follow]');
++       logs = document.querySelector('#logs[data-follow]'); // 拉取期间 main 可能已被局部刷新替换,重新取
++       if (!fresh || !logs) return;
++       if (fresh.innerHTML === logs.innerHTML) {
++         if (atBottom) logs.scrollTop = logs.scrollHeight;
++         return;
++       }
++       if (!atBottom) return; // 用户上滚中,暂停
++       logs.innerHTML = fresh.innerHTML;
++       logs.scrollTop = logs.scrollHeight; // 保持贴底
++     } catch (_) {
++       /* 网络/解析失败静默跳过,下一轮再试 */
++     } finally {
++       followBusy = false;
++     }
++   }, 3000);
++
++   /* ---- 任务失败红点:每 60 秒查一次 /api/v1/summary,Failed>0 给「任务」导航加红点 ----
++      红点挂在 header 导航上,局部自动刷新只替换 <main>,不受影响;401/网络失败静默跳过。 */
++   async function refreshFailDot() {
++     if (document.hidden) return;
++     try {
++       var resp = await fetch("/api/v1/summary");
++       if (!resp.ok) return; // 未登录(401)等静默跳过
++       var data = await resp.json();
++       var failed = data && data.by_state ? data.by_state.Failed || 0 : 0;
++       var link = document.querySelector('nav a.nav-item[href="/jobs"]');
++       if (!link) return;
++       var dot = link.querySelector("span.dot");
++       if (failed > 0 && !dot) {
++         var s = document.createElement("span");
++         s.className = "dot";
++         s.title = failed + " 个失败任务";
++         link.appendChild(s);
++       } else if (failed <= 0 && dot) {
++         dot.remove();
++       }
++     } catch (_) {
++       /* 网络/解析失败静默跳过,下一轮再试 */
++     }
++   }
++   refreshFailDot();
++   setInterval(refreshFailDot, 60000);
++
++   /* ---- 危险操作确认 + 输入记忆(同一 submit 拦截) ---- */
++   document.addEventListener("submit", function (e) {
++     var form = e.target;
++     if (!(form instanceof HTMLFormElement)) return;
++     form.querySelectorAll("[data-remember]").forEach(function (el) {
++       var key = el.name || el.id;
++       if (!key) return;
++       try { localStorage.setItem("remember:" + key, el.value); } catch (_) {}
++     });
++     if (form.querySelector("button.danger") || form.hasAttribute("data-confirm")) {
++       var msg = form.getAttribute("data-confirm") || "该操作不可逆,确定执行?";
++       if (!window.confirm(msg)) e.preventDefault();
++     }
++   });
++
++   /* ---- 手工刷新:data-refresh 按钮立即触发一轮局部刷新（与自动刷新同一通道） ---- */
++   document.addEventListener("click", function (e) {
++     var el = e.target instanceof Element ? e.target.closest("[data-refresh]") : null;
++     if (!el) return;
++     el.setAttribute("disabled", "disabled");
++     el.textContent = "刷新中…";
++     // refreshPartial 在下方定义（同一 IIFE 作用域）；手动触发不受焦点/隐藏限制
++     Promise.resolve(refreshPartial(true)).finally(function () {
++       el.removeAttribute("disabled");
++       el.textContent = el.dataset.label || "⟳ 刷新";
++     });
++   });
++
++   /* ---- 一键复制:data-copy 元素点击复制 textContent ---- */
++   function copyFallback(text) {
++     var ta = document.createElement("textarea");
++     ta.value = text;
++     ta.setAttribute("readonly", "");
++     ta.style.position = "fixed";
++     ta.style.opacity = "0";
++     document.body.appendChild(ta);
++     ta.select();
++     var ok = false;
++     try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
++     document.body.removeChild(ta);
++     return ok;
++   }
++   function copyHint(el) {
++     var old = el.getAttribute("title");
++     el.setAttribute("title", "已复制");
++     setTimeout(function () {
++       if (old === null) el.removeAttribute("title");
++       else el.setAttribute("title", old);
++     }, 1500);
++   }
++   document.addEventListener("click", function (e) {
++     var t = e.target;
++     var el = t instanceof Element ? t.closest("[data-copy]") : null;
++     if (!el) return;
++     var text = el.textContent || "";
++     var p = navigator.clipboard && navigator.clipboard.writeText
++       ? navigator.clipboard.writeText(text)
++       : Promise.reject(new Error("clipboard unavailable"));
++     p.then(
++       function () { copyHint(el); },
++       function () { if (copyFallback(text)) copyHint(el); }
++     );
++   });
++
++   /* ---- 页面加载:回填记忆的输入值(仅当输入框为空) ---- */
++   document.querySelectorAll("input[data-remember]").forEach(function (el) {
++     var key = el.name || el.id;
++     if (!key || el.value) return;
++     try {
++       var saved = localStorage.getItem("remember:" + key);
++       if (saved) el.value = saved;
++     } catch (_) {}
++   });
++ })();
++ </script>
++ </body>
++ </html>
+
+ ❯ test/security-tenant-scope.test.ts:990:30
+    988|       const plain = await app.inject({ method: "GET", url: "/environme…
+    989|       expect(plain.statusCode).toBe(200);
+    990|       expect(plain.body).not.toContain('name="tenant"');
+       |                              ^
+    991|       expect(plain.body).not.toContain("审计跨租户选择");
+    992|       expect(plain.body).toContain("env-own-1");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[21/23]⎯
+
+ FAIL   @ecf/admin  test/security-tenant-scope.test.ts > S01 session/bearer discipline and secrets > no plaintext token in any redirect: token mint response renders inline (no Location), /tokens list never re-shows it
+AssertionError: expected 302 to be 200 // Object.is equality
+
+- Expected
++ Received
+
+- 200
++ 302
+
+ ❯ test/security-tenant-scope.test.ts:1077:33
+    1075|         payload: { _csrf: csrf, name: "one-time-bot", role: "viewer", …
+    1076|       });
+    1077|       expect(create.statusCode).toBe(200);
+       |                                 ^
+    1078|       expect(create.headers.location).toBeUndefined();
+    1079|       const minted = store.listApiTokens().find((t) => t.name === "one…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[22/23]⎯
+
+ FAIL   @ecf/admin  test/security-tenant-scope.test.ts > S01 session/bearer discipline and secrets > Woodpecker/agent secrets are never echoed back by GET /woodpecker, and blank re-saves preserve stored secrets
+AssertionError: expected '<!doctype html>\n<html lang="zh" data…' not to contain 'wp-secret-token-abc'
+
+- Expected
++ Received
+
+- wp-secret-token-abc
++ <!doctype html>
++ <html lang="zh" data-autorefresh="15">
++ <head>
++ <meta charset="utf-8">
++ <meta name="viewport" content="width=device-width, initial-scale=1">
++ <title>CI 集成 · ECF Admin</title>
++ <style>
++   :root { --bg:#0f1420; --panel:#1a2233; --border:#2a3550; --text:#dce4f5; --muted:#8a96b3; --accent:#4f8cff; --ok:#3ecf8e; --warn:#ffb454; --bad:#ff6b6b; }
++   * { box-sizing: border-box; }
++   body { margin:0; font:14px/1.5 ui-sans-serif,system-ui,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); }
++   header { display:flex; align-items:center; gap:16px; padding:10px 20px; background:var(--panel); border-bottom:1px solid var(--border); position:sticky; top:0; z-index:5; }
++   header .brand { font-weight:700; letter-spacing:.5px; }
++   header .brand span { color:var(--accent); }
++   header nav { display:flex; gap:4px; flex-wrap:wrap; align-items:center; }
++   .nav-item { color:var(--muted); text-decoration:none; padding:5px 10px; border-radius:6px; position:relative; }
++   .nav-item:hover { color:var(--text); background:#232c42; }
++   .nav-item.active { color:#fff; background:var(--accent); }
++   /* ⑥ Six-menu SSR nav: native <details> disclosure, no JS required. */
++   .nav-menu { position:relative; }
++   .nav-summary { color:var(--muted); padding:5px 10px; border-radius:6px; cursor:pointer; user-select:none; list-style:none; }
++   .nav-summary::-webkit-details-marker { display:none; }
++   .nav-summary:hover { color:var(--text); background:#232c42; }
++   .nav-menu[open] > .nav-summary { color:var(--text); background:#232c42; }
++   .nav-panel { position:absolute; top:calc(100% + 6px); left:0; min-width:190px; display:flex; flex-direction:column; gap:2px; background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:8px; box-shadow:0 8px 24px rgba(0,0,0,.45); z-index:20; }
++   .nav-panel .nav-item { display:block; white-space:nowrap; }
++   .nav-subhead { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.5px; margin:6px 10px 2px; opacity:.75; user-select:none; }
++   .nav-subhead:first-child { margin-top:0; }
++   .nav-pending { opacity:.6; cursor:default; }
++   .nav-pending:hover { background:none; color:var(--muted); }
++   .lane { border:1px solid var(--border); border-radius:12px; padding:12px 14px; margin:10px 0; background:var(--panel); }
++   .lane h3 { margin:0 0 8px; font-size:13px; color:var(--accent); }
++   .lane .nodes { display:flex; gap:10px; flex-wrap:wrap; }
++   .node { border:1px solid var(--border); background:#0b0f1a; border-radius:8px; padding:8px 12px; min-width:130px; }
++   .node b { display:block; font-size:12.5px; }
++   .node span { color:var(--muted); font-size:11.5px; }
++   /* 任务失败红点:CLIENT_JS 轮询 /api/v1/summary 后插到「任务」链接右上角 */
++   .nav-item .dot { position:absolute; top:2px; right:2px; width:6px; height:6px; border-radius:50%; background:var(--bad); }
++   header form.search input { width:180px; border-radius:99px; padding:5px 12px; font-size:13px; transition:width .15s, border-color .15s; }
++   header form.search input:focus { width:240px; border-color:var(--accent); outline:none; }
++   header .who { margin-left:auto; color:var(--muted); font-size:13px; }
++   header .who a { color:var(--muted); margin-left:10px; }
++   main { padding:20px; max-width:1280px; margin:0 auto; }
++   h1 { font-size:20px; margin:4px 0 16px; }
++   h2 { font-size:16px; margin:22px 0 10px; color:var(--muted); }
++   .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-bottom:18px; }
++   .card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:14px 16px; }
++   .card .num { font-size:26px; font-weight:700; }
++   .card .lbl { color:var(--muted); font-size:12px; margin-top:2px; }
++   .table-wrap { overflow-x:auto; }
++   table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--border); border-radius:10px; overflow:hidden; }
++   th, td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--border); font-size:13px; vertical-align:top; }
++   th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.4px; }
++   tr:last-child td { border-bottom:none; }
++   tr:hover td { background:#202941; }
++   a { color:var(--accent); text-decoration:none; }
++   a:hover { text-decoration:underline; }
++   .pill { display:inline-block; padding:1px 9px; border-radius:99px; font-size:12px; border:1px solid var(--border); }
++   .pill.Completed, .pill.Active, .pill.online, .pill.success, .pill.Running { color:var(--ok); border-color:var(--ok); }
++   .pill.Failed, .pill.Lost, .pill.failure, .pill.offline { color:var(--bad); border-color:var(--bad); }
++   .pill.Queued, .pill.Placing, .pill.Acquiring, .pill.Preparing, .pill.Bound, .pill.pending { color:var(--warn); border-color:var(--warn); }
++   .pill.Cancelled, .pill.Released, .pill.killed { color:var(--muted); }
++   .muted { color:var(--muted); }
++   .mono { font-family:ui-monospace,Consolas,monospace; font-size:12.5px; }
++   .logs { background:#0b0f1a; border:1px solid var(--border); border-radius:10px; padding:12px; font-family:ui-monospace,Consolas,monospace; font-size:12.5px; white-space:pre-wrap; max-height:480px; overflow:auto; }
++   .logs .stderr { color:var(--warn); }
++   .logs .system { color:var(--muted); }
++   pre.evi { background:#0b0f1a; border:1px solid var(--border); border-radius:10px; padding:12px; font-size:12px; overflow:auto; max-height:420px; }
++   form.inline { display:inline; }
++   input, select, textarea { background:#0b0f1a; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:7px 10px; font:inherit; }
++   textarea { width:100%; font-family:ui-monospace,Consolas,monospace; font-size:12.5px; }
++   button, .btn { background:var(--accent); color:#fff; border:none; border-radius:6px; padding:7px 14px; font:inherit; cursor:pointer; }
++   button.danger { background:#a33; }
++   button.ghost { background:transparent; border:1px solid var(--border); color:var(--text); }
++   .form-row { display:flex; gap:10px; align-items:center; margin:8px 0; flex-wrap:wrap; }
++   .flash { padding:10px 14px; border-radius:8px; margin-bottom:14px; border:1px solid var(--border); }
++   .flash.ok { color:var(--ok); border-color:var(--ok); }
++   .flash.err { color:var(--bad); border-color:var(--bad); }
++   .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
++   @media (max-width:900px){ .grid2 { grid-template-columns:1fr; } }
++   /* 窄屏(含 390px 手机):主导航整行横向滚动,菜单面板改为文档流内展开 */
++   @media (max-width:640px){
++     header { flex-wrap:wrap; padding:8px 12px; gap:8px; }
++     header nav { order:3; width:100%; flex-wrap:nowrap; overflow-x:auto; }
++     .nav-panel { position:static; box-shadow:none; margin:4px 0 8px; min-width:0; }
++     .nav-panel .nav-item { white-space:normal; }
++     main { padding:12px; }
++   }
++   code.k { background:#0b0f1a; padding:1px 6px; border-radius:4px; border:1px solid var(--border); }
++   .pager { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:12px 0; }
++   .pager .pg { padding:3px 10px; border:1px solid var(--border); border-radius:6px; color:var(--muted); text-decoration:none; font-size:12.5px; }
++   .pager a.pg:hover { color:var(--text); border-color:var(--accent); }
++   .pager .pg.cur { color:#fff; background:var(--accent); border-color:var(--accent); }
++   details { border:1px solid var(--border); border-radius:10px; padding:10px 14px; background:var(--panel); margin:12px 0; }
++   details summary { cursor:pointer; color:var(--muted); user-select:none; }
++   [data-copy] { cursor:pointer; }
++   [data-copy]:hover { text-decoration:underline dashed; }
++   .actions { display:flex; gap:10px; margin:0 0 16px; flex-wrap:wrap; }
++   /* 任务详情状态时间线：圆点 + 连线；done/current 绿，fail 红，其余灰 */
++   .steps { display:flex; align-items:center; flex-wrap:wrap; margin:0 0 14px; }
++   .step { display:flex; align-items:center; color:var(--muted); font-size:12.5px; white-space:nowrap; }
++   .step::before { content:""; width:9px; height:9px; border-radius:50%; background:var(--border); margin-right:6px; flex:none; }
++   .step:not(:last-child)::after { content:""; width:24px; height:1px; background:var(--border); margin:0 10px; }
++   .step.done, .step.current { color:var(--text); }
++   .step.done::before, .step.current::before { background:var(--ok); }
++   .step.current { font-weight:600; }
++   .step.fail { color:var(--bad); font-weight:600; }
++   .step.fail::before { background:var(--bad); }
++ </style>
++ </head>
++ <body>
++ <header>
++   <div class="brand">ECF <span>控制台</span></div>
++   <nav aria-label="主导航"><details class="nav-menu"><summary class="nav-summary">概览</summary><div class="nav-panel"><a href="/" class="nav-item">平台总览</a></div></details><details class="nav-menu"><summary class="nav-summary">负载</summary><div class="nav-panel"><a href="/jobs" class="nav-item">负载列表</a><a href="/jobs/new" class="nav-item">创建负载</a><a href="/executions" class="nav-item">执行记录</a></div></details><details class="nav-menu"><summary class="nav-summary">资源</summary><div class="nav-panel"><span class="nav-subhead">计算</span><a href="/nodes" class="nav-item">节点</a><a href="/leases" class="nav-item">云资源</a><a href="/images" class="nav-item">镜像</a><a href="/market" class="nav-item">报价</a><span class="nav-subhead">存储</span><a href="/storage" class="nav-item">产物与日志</a><span class="nav-subhead">网络</span><a href="/topo" class="nav-item">拓扑</a><a href="/network" class="nav-item">出口与链路</a><span class="nav-item nav-pending" title="网关为网络子视图,独立视图尚未提供(U-gated)">网关</span></div></details><details class="nav-menu"><summary class="nav-summary">环境</summary><div class="nav-panel"><a href="/environments" class="nav-item">运行环境</a><span class="nav-item nav-pending" title="依赖注册与缓存视图尚未提供(NOT_CONFIGURED,U-gated)">依赖与缓存</span></div></details><details class="nav-menu" open><summary class="nav-summary">集成</summary><div class="nav-panel"><span class="nav-subhead">接入</span><span class="nav-item nav-pending" title="接入能力状态视图尚未提供(U-gated)">云接入 / 固定池状态</span><span class="nav-subhead">接出</span><a href="/woodpecker" class="nav-item active" aria-current="page">CI 集成</a></div></details><details class="nav-menu"><summary class="nav-summary">设置</summary><div class="nav-panel"><span class="nav-subhead">系统配置</span><a href="/settings" class="nav-item">设置</a><span class="nav-subhead">用户与权限</span><a href="/users" class="nav-item">用户</a><a href="/tokens" class="nav-item">API 令牌</a><span class="nav-subhead">审计与诊断</span><a href="/audit" class="nav-item">审计</a><a href="/reports" class="nav-item">验证报告</a></div></details></nav>
++   <form class="search" action="/search" method="get"><input name="q" placeholder="搜索:任务/实例/租约/镜像…" aria-label="全局搜索"></form>
++   <div class="who"><a href="/account">root</a> <span class="muted">(admin)</span> <a href="/logout" onclick="event.preventDefault();document.getElementById('lo').submit()">退出</a><form id="lo" method="post" action="/logout" style="display:none"></form></div>
++ </header>
++ <main>
++ <h1>CI 集成（Woodpecker 执行器）</h1>
++         <p class="muted">Woodpecker CI 的流水线执行器以租约形式托管在 ECF 上：按队列积压自动扩容（每个执行器同时跑一条流水线），空闲自动缩容释放。</p>
++         
++         <details data-key="ci-settings"><summary>连接配置（已配置，点击修改）</summary><form method="post" action="/woodpecker/settings">
++           <input type="hidden" name="_csrf" value="XRG3K4QtKMYJCLaqgt56pA">
++           <div class="form-row"><input name="serverUrl" placeholder="服务器地址，如 http://wp-host:8000" value="http://wp-host:8000" required style="flex:1;min-width:260px"></div>
++           <div class="form-row"><input name="agentServerUrl" placeholder="Agent 回连地址（host:9000，不带 http://，容器内 localhost 不通时必填）" value="" style="flex:1"></div>
++           <div class="form-row"><input name="apiToken" placeholder="管理 API Token（Bearer）" value="wp-secret-token-abc" style="flex:1"></div>
++           <div class="form-row"><input name="agentImage" placeholder='Agent 镜像（必须 digest 锁定）：woodpeckerci/woodpecker-agent:vX@sha256:…' value="" style="flex:1"></div>
++           <div class="form-row"><textarea name="preProvisionedTokens" rows="4" placeholder="预置 Agent 密钥池（可选，一行一个）——当 Woodpecker 不支持创建 Agent 的 API 时必填；即在 Woodpecker 侧预先创建的 agent token（WOODPECKER_AGENT_SECRET），一个 Agent 消耗一个">agent-secret-a
++ agent-secret-b</textarea></div>
++           <div class="form-row"><button type="submit">保存配置</button></div>
++         </form></details>
++         <h2>扩缩容</h2><p class="muted">内嵌扩缩容仅在 <code class="k">ecf admin</code> 启动的管理端可用。</p>
++         <h2>执行器租约（0 条，倒序）</h2>
++         <button type="button" class="ghost" data-refresh data-label="⟳ 刷新" style="margin:0 0 12px">⟳ 刷新</button>
++         <div class="table-wrap"><table><thead><tr><th>租约</th><th>状态</th><th>执行器</th><th>规格</th><th>空闲自</th><th>创建</th><th>操作</th></tr></thead><tbody><tr><td colspan="7" class="muted">（暂无数据）</td></tr></tbody></table></div>
++         
++ </main>
++ <script>
++ (function () {
++   "use strict";
++   /* ---- 局部自动刷新:只替换 <main>,不整页 reload ---- */
++   var interval = parseInt(document.documentElement.getAttribute("data-autorefresh") || "", 10) * 1000 || 0;
++   var fetching = false;
++   function openDetailsState(root) {
++     var state = {};
++     root.querySelectorAll("details[open]").forEach(function (d, i) {
++       state[d.dataset.key || String(i)] = true;
++     });
++     return state;
++   }
++   function restoreOpenDetails(root, state) {
++     var all = root.querySelectorAll("details");
++     Object.keys(state).forEach(function (key) {
++       var el = /^[0-9]+$/.test(key)
++         ? all[Number(key)]
++         : root.querySelector("details[data-key=\"" + key.replace(/"/g, '') + "\"]");
++       if (el && !el.open) el.setAttribute("open", "");
++     });
++   }
++   async function refreshPartial(force) {
++     if (!force && (document.hidden || fetching)) return; // 后台标签页暂停;上一轮未结束则跳过
++     var ae = document.activeElement;
++     if (!force && ae && ae !== document.body && ae !== document.documentElement) return; // 任何元素持有焦点(含输入框)都跳过本轮
++     fetching = true;
++     try {
++       var resp = await fetch(location.href);
++       if (!resp.ok) return;
++       var doc = new DOMParser().parseFromString(await resp.text(), "text/html");
++       var fresh = doc.querySelector("main");
++       var main = document.querySelector("main");
++       if (!fresh || !main) return;
++       var opened = openDetailsState(main);
++       main.innerHTML = fresh.innerHTML; // 只换内容,滚动位置天然保留
++       restoreOpenDetails(main, opened);
++     } catch (_) {
++       /* 网络或解析失败静默跳过,下一轮再试 */
++     } finally {
++       fetching = false;
++     }
++   }
++   if (interval) setInterval(refreshPartial, interval);
++
++   /* ---- 日志跟随:页面存在 #logs[data-follow] 时每 3 秒拉取最新内容,仅贴底时替换 ----
++      每轮重新查询容器(而不是一次性 bind),整页局部刷新替换 main 后自动重新生效;
++      用户向上滚动(离底 > 30px)时暂停替换,重新滚到底即恢复跟随。 */
++   var followBusy = false;
++   setInterval(async function () {
++     if (document.hidden || followBusy) return;
++     var logs = document.querySelector('#logs[data-follow]');
++     if (!logs) return;
++     var atBottom = logs.scrollTop + logs.clientHeight >= logs.scrollHeight - 30;
++     followBusy = true;
++     try {
++       var resp = await fetch(location.href);
++       if (!resp.ok) return;
++       var doc = new DOMParser().parseFromString(await resp.text(), "text/html");
++       var fresh = doc.querySelector('#logs[data-follow]');
++       logs = document.querySelector('#logs[data-follow]'); // 拉取期间 main 可能已被局部刷新替换,重新取
++       if (!fresh || !logs) return;
++       if (fresh.innerHTML === logs.innerHTML) {
++         if (atBottom) logs.scrollTop = logs.scrollHeight;
++         return;
++       }
++       if (!atBottom) return; // 用户上滚中,暂停
++       logs.innerHTML = fresh.innerHTML;
++       logs.scrollTop = logs.scrollHeight; // 保持贴底
++     } catch (_) {
++       /* 网络/解析失败静默跳过,下一轮再试 */
++     } finally {
++       followBusy = false;
++     }
++   }, 3000);
++
++   /* ---- 任务失败红点:每 60 秒查一次 /api/v1/summary,Failed>0 给「任务」导航加红点 ----
++      红点挂在 header 导航上,局部自动刷新只替换 <main>,不受影响;401/网络失败静默跳过。 */
++   async function refreshFailDot() {
++     if (document.hidden) return;
++     try {
++       var resp = await fetch("/api/v1/summary");
++       if (!resp.ok) return; // 未登录(401)等静默跳过
++       var data = await resp.json();
++       var failed = data && data.by_state ? data.by_state.Failed || 0 : 0;
++       var link = document.querySelector('nav a.nav-item[href="/jobs"]');
++       if (!link) return;
++       var dot = link.querySelector("span.dot");
++       if (failed > 0 && !dot) {
++         var s = document.createElement("span");
++         s.className = "dot";
++         s.title = failed + " 个失败任务";
++         link.appendChild(s);
++       } else if (failed <= 0 && dot) {
++         dot.remove();
++       }
++     } catch (_) {
++       /* 网络/解析失败静默跳过,下一轮再试 */
++     }
++   }
++   refreshFailDot();
++   setInterval(refreshFailDot, 60000);
++
++   /* ---- 危险操作确认 + 输入记忆(同一 submit 拦截) ---- */
++   document.addEventListener("submit", function (e) {
++     var form = e.target;
++     if (!(form instanceof HTMLFormElement)) return;
++     form.querySelectorAll("[data-remember]").forEach(function (el) {
++       var key = el.name || el.id;
++       if (!key) return;
++       try { localStorage.setItem("remember:" + key, el.value); } catch (_) {}
++     });
++     if (form.querySelector("button.danger") || form.hasAttribute("data-confirm")) {
++       var msg = form.getAttribute("data-confirm") || "该操作不可逆,确定执行?";
++       if (!window.confirm(msg)) e.preventDefault();
++     }
++   });
++
++   /* ---- 手工刷新:data-refresh 按钮立即触发一轮局部刷新（与自动刷新同一通道） ---- */
++   document.addEventListener("click", function (e) {
++     var el = e.target instanceof Element ? e.target.closest("[data-refresh]") : null;
++     if (!el) return;
++     el.setAttribute("disabled", "disabled");
++     el.textContent = "刷新中…";
++     // refreshPartial 在下方定义（同一 IIFE 作用域）；手动触发不受焦点/隐藏限制
++     Promise.resolve(refreshPartial(true)).finally(function () {
++       el.removeAttribute("disabled");
++       el.textContent = el.dataset.label || "⟳ 刷新";
++     });
++   });
++
++   /* ---- 一键复制:data-copy 元素点击复制 textContent ---- */
++   function copyFallback(text) {
++     var ta = document.createElement("textarea");
++     ta.value = text;
++     ta.setAttribute("readonly", "");
++     ta.style.position = "fixed";
++     ta.style.opacity = "0";
++     document.body.appendChild(ta);
++     ta.select();
++     var ok = false;
++     try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
++     document.body.removeChild(ta);
++     return ok;
++   }
++   function copyHint(el) {
++     var old = el.getAttribute("title");
++     el.setAttribute("title", "已复制");
++     setTimeout(function () {
++       if (old === null) el.removeAttribute("title");
++       else el.setAttribute("title", old);
++     }, 1500);
++   }
++   document.addEventListener("click", function (e) {
++     var t = e.target;
++     var el = t instanceof Element ? t.closest("[data-copy]") : null;
++     if (!el) return;
++     var text = el.textContent || "";
++     var p = navigator.clipboard && navigator.clipboard.writeText
++       ? navigator.clipboard.writeText(text)
++       : Promise.reject(new Error("clipboard unavailable"));
++     p.then(
++       function () { copyHint(el); },
++       function () { if (copyFallback(text)) copyHint(el); }
++     );
++   });
++
++   /* ---- 页面加载:回填记忆的输入值(仅当输入框为空) ---- */
++   document.querySelectorAll("input[data-remember]").forEach(function (el) {
++     var key = el.name || el.id;
++     if (!key || el.value) return;
++     try {
++       var saved = localStorage.getItem("remember:" + key);
++       if (saved) el.value = saved;
++     } catch (_) {}
++   });
++ })();
++ </script>
++ </body>
++ </html>
+
+ ❯ test/security-tenant-scope.test.ts:1111:29
+    1109|       const page = await app.inject({ method: "GET", url: "/woodpecker…
+    1110|       expect(page.statusCode).toBe(200);
+    1111|       expect(page.body).not.toContain("wp-secret-token-abc");
+       |                             ^
+    1112|       expect(page.body).not.toContain("agent-secret-a");
+    1113|       expect(page.body).not.toContain("agent-secret-b");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[23/23]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  23 failed | 11 passed (34)
+   Start at  12:52:31
+   Duration  9.04s (tests 89%, import 6%, transform 4%)
+
+undefined
+C:\xDev\kAiCreator\runx\runx-i275-s01\packages\admin:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/security-tenant-scope.test.ts
+EXIT_CODE=1

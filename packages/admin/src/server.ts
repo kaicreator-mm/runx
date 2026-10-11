@@ -408,6 +408,11 @@ function leaseCost(l: LeaseLike): { hourly: number | null; total: number; curren
   return { hourly, total: hourly != null ? hourly * hours : 0, currency, hours };
 }
 
+/** S01 (#275): a lease without an explicit tenant belongs to "default". */
+function leaseTenant(l: LeaseLike): string {
+  return l.tenant ?? "default";
+}
+
 /**
  * ④ Shared "running cloud instances" block for 概览/拓扑/节点 pages: live
  * elastic leases with instance, region, age and running cost — the thing an
@@ -433,6 +438,15 @@ function activeLeaseSection(leases: LeaseLike[], limit = 10): string {
   });
   const more = active.length > limit ? `<p class="muted">…以及另外 ${active.length - limit} 台，<a href="/leases">查看全部</a></p>` : "";
   return `<h2>运行中的云实例（${active.length}）</h2>${refreshButton()}${table(["实例", "状态", "用途", "云商", "区域", "规格", "费用", "开通于"], rows)}${more}`;
+}
+
+/**
+ * S01 (#275 F293-01): fail-closed placeholder for the shared running-instances
+ * feed when the control plane is unreachable — an explicit unknown state is
+ * rendered, never a silent 0/empty success.
+ */
+function leaseFeedUnknown(): string {
+  return `<h2>运行中的云实例（未知）</h2>${flash("err", "控制面不可达，弹性实例列表暂不可用（fail-closed，不显示为 0）。")}`;
 }
 
 export function createAdminServer(
@@ -476,6 +490,18 @@ export function createAdminServer(
   );
 
   // ---- auth helpers ---------------------------------------------------------
+  // S01 (#275) RESERVATION — legacy security handler range (auth helpers +
+  // jobs/leases/users/tokens/woodpecker handlers below): task/v0.5.1-s01-275
+  // is the SOLE writer of these ranges for W1; the W01 central route writer
+  // MUST NOT edit this file until S01 review+merge (issue #275 admission,
+  // serial-merge window before W01).
+  //
+  // Effective-tenant pin (single-tenant Product Amendment §2 ST-SEC01): every
+  // principal — session user or Bearer API token, ANY role including admin —
+  // is pinned to its own stored tenant as the immutable deployment-effective
+  // tenant. Privileged effects authorize the target object AND its current
+  // state FIRST; denies are typed and leave zero CP/worker side effects; a CP
+  // outage fails closed (never a fake-empty success).
 
   function authFrom(req: FastifyRequest): AuthCtx | undefined {
     const bearer = /^Bearer\s+(.+)$/.exec(req.headers.authorization ?? "");
@@ -528,8 +554,10 @@ export function createAdminServer(
     return layout({ title: "Forbidden", user: auth.user }, `<h1>403 — 权限不足</h1><p class="muted">当前角色 <code class="k">${esc(auth.user.role)}</code> 无权执行此操作。</p>`);
   }
 
-  function tenantFilter(auth: AuthCtx): string | undefined {
-    return auth.user.role === "admin" ? undefined : auth.user.tenant;
+  // S01 (#275): the pin applies to EVERY role — admin no longer widens tenant
+  // reach at the admin plane (deployment-effective principal).
+  function tenantFilter(auth: AuthCtx): string {
+    return auth.user.tenant;
   }
 
   function page(auth: AuthCtx, title: string, active: string, body: string, refresh = false): string {
@@ -605,11 +633,26 @@ export function createAdminServer(
     let leases: LeaseLike[] = [];
     let nodes: { nodes?: { status?: string }[] } = {};
     let cpStatus = "ok";
+    // S01 (#275 F293-01): each display feed fails independently — a CP error on
+    // one feed renders an explicit unknown state, never a silent 0/empty.
+    let leaseFeedError = false;
     try {
       const jobsRaw = await cp.listJobs(tenant ? { tenant } : {});
       jobs = asArray<JobLike>(jobsRaw, "jobs");
+    } catch (err) {
+      cpStatus = cpError(err);
+    }
+    try {
       const leasesRaw = (await cp.listLeases()) as { leases?: LeaseLike[] } | LeaseLike[];
-      leases = asArray<LeaseLike>(leasesRaw, "leases");
+      // S01 (#275 F293-01): effective-tenant pin BEFORE render — the
+      // running-instances section never sees foreign-tenant rows (no foreign
+      // instance/provider/region/cost metadata, no object-existence oracle).
+      leases = asArray<LeaseLike>(leasesRaw, "leases").filter((l) => leaseTenant(l) === tenant);
+    } catch (err) {
+      cpStatus = cpError(err);
+      leaseFeedError = true;
+    }
+    try {
       nodes = (await cp.listPoolNodes()) as { nodes?: { status?: string }[] };
     } catch (err) {
       cpStatus = cpError(err);
@@ -684,7 +727,7 @@ export function createAdminServer(
         </div>
         <h2>最近任务</h2>
         ${table(["任务", "状态", "提交时间", "结果"], recent, "还没有任务，点上方「提交任务」开始")}
-        ${activeLeaseSection(leases)}`,
+        ${leaseFeedError ? leaseFeedUnknown() : activeLeaseSection(leases)}`,
         true,
       ),
     );
@@ -711,12 +754,16 @@ export function createAdminServer(
     const hit = (v: unknown): boolean => String(v ?? "").toLowerCase().includes(low);
     const cpDown = `<p class="muted">控制面不可达</p>`;
 
-    // 任务:全量拉取后按 幂等键 / job_id / 租户 过滤(不区分大小写,最多 10 条)
+    // 任务:全量拉取后按 幂等键 / job_id / 租户 过滤(不区分大小写,最多 10 条)。
+    // S01 (#275): rows are additionally pinned to the caller's deployment
+    // tenant — search never surfaces foreign-tenant jobs/leases to anyone.
+    const pinnedTenant = tenantFilter(auth);
     let jobErr = false;
     let jobRows: string[][] = [];
     try {
       const jobs = asArray<JobLike>(await cp.listJobs(), "jobs");
       jobRows = jobs
+        .filter((j) => (j.spec?.job?.tenant ?? j.tenant ?? "default") === pinnedTenant)
         .filter((j) => hit(j.spec?.job?.idempotency_key) || hit(j.job_id ?? j.id) || hit(j.tenant) || hit(j.spec?.job?.tenant))
         .slice(0, 10)
         .map((j) => [
@@ -735,6 +782,7 @@ export function createAdminServer(
     try {
       const leases = asArray<LeaseLike>(await cp.listLeases(), "leases");
       leaseRows = leases
+        .filter((l) => leaseTenant(l) === pinnedTenant)
         .filter((l) => hit(l.lease_id) || hit(l.resource_id))
         .slice(0, 10)
         .map((l) => [
@@ -779,7 +827,10 @@ export function createAdminServer(
     const auth = requireRole("viewer")(req, reply);
     if (!auth) return reply;
     const q = req.query as Record<string, string>;
-    const tenant = tenantFilter(auth) ?? q.tenant;
+    // S01 (#275): the tenant query parameter is dead — every caller (admin
+    // included) is pinned to the deployment-effective tenant; no foreign
+    // lookup is ever issued from this page.
+    const tenant = tenantFilter(auth);
     const jobsRaw = await cp.listJobs({ state: q.state || undefined, tenant }).catch((err) => {
       throw new EcfError("provider_error", cpError(err));
     });
@@ -802,7 +853,6 @@ export function createAdminServer(
     const stateLabel = (s: string): string => (s === "" ? "全部状态" : s);
     const filter = `<form method="get" class="form-row">
       <select name="state">${states.map((s) => `<option value="${s}"${q.state === s ? " selected" : ""}>${stateLabel(s)}</option>`).join("")}</select>
-      ${auth.user.role === "admin" ? `<input name="tenant" placeholder="按租户筛选" value="${escAttr(q.tenant ?? "")}">` : ""}
       <button type="submit" class="ghost">筛选</button>
       ${ROLE_RANK[auth.user.role] >= ROLE_RANK.operator ? `<a href="/jobs/new" class="btn">＋ 提交任务</a>` : ""}
     </form>`;
@@ -846,7 +896,7 @@ export function createAdminServer(
     if (q.mode === "json") {
       const sample = JSON.stringify(
         {
-          job: { idempotency_key: `admin-${Date.now()}`, tenant: tenantFilter(auth) ?? "default" },
+          job: { idempotency_key: `admin-${Date.now()}`, tenant: tenantFilter(auth) },
           compute: { cpu: 2, memory_gib: 4, max_seconds: 600, interruptible: true },
           runtime: { image: "registry.internal/example/node", digest: `sha256:${"0".repeat(64)}` },
           network: { egress_class: "registries" },
@@ -902,7 +952,6 @@ export function createAdminServer(
           <input type="hidden" name="mode" value="form">
           <div class="form-row">
             <input name="idempotency_key" placeholder="任务名（留空自动生成）" value="${escAttr(key)}" style="flex:1;min-width:240px">
-            ${auth.user.role === "admin" ? `<input name="tenant" placeholder="租户" value="default" style="width:120px">` : ""}
           </div>
           <div class="form-row"><input name="command" required placeholder='要执行的命令，如 node -e "console.log(1)"（引号可分组参数）' style="flex:1;min-width:70%"></div>
           <div class="form-row">
@@ -939,12 +988,23 @@ export function createAdminServer(
     const back = (msg: string): void => {
       void reply.redirect(`/jobs/new?err=${encodeURIComponent(msg)}`);
     };
+    // S01 (#275): the submission tenant is the deployment-effective tenant —
+    // foreign-tenant FORM/JSON bodies are rejected BEFORE any CP submit.
+    const pinnedTenant = tenantFilter(auth);
     let spec: unknown;
     if (body.mode === "json") {
       try {
         spec = JSON.parse(body.spec ?? "");
       } catch {
         return back("JobSpec 不是合法 JSON");
+      }
+      const specObj = (spec ?? null) as { job?: { tenant?: unknown } } | null;
+      if (specObj != null && typeof specObj === "object" && specObj.job != null && typeof specObj.job === "object") {
+        const requested = specObj.job.tenant;
+        if (typeof requested === "string" && requested !== "" && requested !== pinnedTenant) {
+          return back("任务租户固定为本部署租户，拒绝跨租户提交");
+        }
+        specObj.job.tenant = pinnedTenant;
       }
     } else {
       const command = splitCommand(body.command ?? "");
@@ -955,6 +1015,9 @@ export function createAdminServer(
       if (!(memoryGib > 0)) return back("内存必须是正数");
       if (!(timeout > 0)) return back("超时必须是正数");
       if (command.length === 0) return back("命令不能为空");
+      if (body.tenant != null && body.tenant !== "" && body.tenant !== pinnedTenant) {
+        return back("任务租户固定为本部署租户，拒绝跨租户提交");
+      }
       const regions = (body.regions ?? "")
         .split(/[,，\s]+/)
         .map((r) => r.trim())
@@ -962,7 +1025,7 @@ export function createAdminServer(
       spec = {
         job: {
           idempotency_key: (body.idempotency_key ?? "").trim() || `admin-${Date.now()}`,
-          tenant: tenantFilter(auth) ?? (body.tenant || "default"),
+          tenant: pinnedTenant,
           source: "admin",
           ssh_key: (body.ssh_key ?? "").trim(),
         },
@@ -1001,9 +1064,10 @@ export function createAdminServer(
       return reply.status(404).type("text/html").send(page(auth, "Not found", "jobs", `<div class="flash err">${esc(cpError(err))}</div>`));
     }
     const j = (job as { job?: JobLike }).job ?? job;
-    // Tenant isolation: non-admin roles only see their own tenant's jobs.
+    // S01 (#275): tenant isolation for EVERY role — a guessed foreign job id
+    // is denied (typed 403) before the logs/evidence/artifacts fan-out below.
     const jobTenant = j.spec?.job?.tenant ?? j.tenant ?? "default";
-    if (auth.user.role !== "admin" && jobTenant !== auth.user.tenant) {
+    if (jobTenant !== auth.user.tenant) {
       return reply.status(403).type("text/html").send(page403(auth));
     }
     const [logsRaw, evidenceRaw, artifactsRaw] = await Promise.all([
@@ -1057,6 +1121,21 @@ export function createAdminServer(
     const auth = requireRole("operator")(req, reply);
     if (!auth) return reply;
     const id = (req.params as { id: string }).id;
+    // S01 (#275): authorize the target object BEFORE the privileged effect —
+    // the job must be readable and belong to the pinned tenant. A CP outage
+    // fails closed (typed error, NO cancel call) and is never converted into
+    // a fake success.
+    let jobTenant: string;
+    try {
+      const job = (await cp.getJob(id)) as JobLike;
+      const j = (job as { job?: JobLike }).job ?? job;
+      jobTenant = j.spec?.job?.tenant ?? j.tenant ?? "default";
+    } catch (err) {
+      return reply.redirect(`/jobs?err=${encodeURIComponent(cpError(err))}`);
+    }
+    if (jobTenant !== auth.user.tenant) {
+      return reply.redirect(`/jobs?err=${encodeURIComponent("任务不存在或不可见")}`);
+    }
     try {
       await cp.cancelJob(id);
       audit(auth, "job.cancel", id, "取消任务");
@@ -1076,8 +1155,9 @@ export function createAdminServer(
       throw new EcfError("provider_error", cpError(err));
     })) as { leases?: LeaseLike[] } | LeaseLike[];
     const leases = asArray<LeaseLike>(leasesRaw, "leases");
-    // Tenant isolation for non-admin roles.
-    const scoped = auth.user.role === "admin" ? leases : leases.filter((l) => (l.tenant ?? "default") === auth.user.tenant);
+    // S01 (#275): tenant pin for EVERY role — admins see their own deployment
+    // tenant only (guessed foreign lease ids stay invisible).
+    const scoped = leases.filter((l) => leaseTenant(l) === auth.user.tenant);
     // ① newest first + paginated
     const ordered = [...scoped].sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
     const PAGE_SIZE = 20;
@@ -1143,7 +1223,9 @@ export function createAdminServer(
     const id = (req.params as { id: string }).id;
     const leasesRaw = (await cp.listLeases().catch(() => ({ leases: [] }))) as { leases?: LeaseLike[] } | LeaseLike[];
     const lease = asArray<LeaseLike>(leasesRaw, "leases").find((l) => l.lease_id === id);
-    if (!lease || !lease.resource_id || ["Released", "Failed", "Lost"].includes(lease.state)) {
+    // S01 (#275): authorize the target lease BEFORE opening the terminal — a
+    // guessed foreign lease id yields the typed not-found, zero worker effect.
+    if (!lease || leaseTenant(lease) !== auth.user.tenant || !lease.resource_id || ["Released", "Failed", "Lost"].includes(lease.state)) {
       return reply.redirect("/leases?err=" + encodeURIComponent("租约不存在、已结束或没有关联实例"));
     }
     try {
@@ -1161,8 +1243,15 @@ export function createAdminServer(
     const auth = requireRole("operator")(req, reply);
     if (!auth) return reply;
     if (!runtime.webSsh) return reply.redirect("/leases");
-    runtime.webSsh.close((req.params as { id: string }).id);
-    audit(auth, "webssh.close", (req.params as { id: string }).id, "关闭网页终端");
+    const id = (req.params as { id: string }).id;
+    // S01 (#275): authorize the lease target before the close effect.
+    const leasesRaw = (await cp.listLeases().catch(() => ({ leases: [] }))) as { leases?: LeaseLike[] } | LeaseLike[];
+    const lease = asArray<LeaseLike>(leasesRaw, "leases").find((l) => l.lease_id === id);
+    if (!lease || leaseTenant(lease) !== auth.user.tenant) {
+      return reply.redirect("/leases?err=" + encodeURIComponent("租约不存在或不可见"));
+    }
+    runtime.webSsh.close(id);
+    audit(auth, "webssh.close", id, "关闭网页终端");
     return reply.redirect("/leases?ok=" + encodeURIComponent("网页终端已关闭"));
   });
 
@@ -1175,7 +1264,9 @@ export function createAdminServer(
     const leasesRaw = (await cp.listLeases().catch(() => ({ leases: [] }))) as { leases?: LeaseLike[] } | LeaseLike[];
     const all = asArray<LeaseLike>(leasesRaw, "leases");
     const lease = all.find((l) => l.resource_id === id);
-    if (!lease) {
+    // S01 (#275): a foreign-tenant instance renders the same not-found page as
+    // an absent one — no existence confirmation, no foreign facts.
+    if (!lease || leaseTenant(lease) !== auth.user.tenant) {
       return reply.type("text/html").send(page(auth, "实例未找到", "leases", `<h1>实例未找到</h1><p class="muted">没有租约关联实例 <span class="mono">${esc(id)}</span>（可能已释放且记录滚动）。</p><p><a href="/leases">← 返回云资源</a></p>`));
     }
     const cost = leaseCost(lease);
@@ -1238,7 +1329,8 @@ export function createAdminServer(
     // Resolve the lease via the CP to get provider/region/instance.
     const leasesRaw = (await cp.listLeases().catch(() => ({ leases: [] }))) as { leases?: LeaseLike[] } | LeaseLike[];
     const lease = asArray<LeaseLike>(leasesRaw, "leases").find((l) => l.lease_id === id);
-    if (!lease || !lease.resource_id) {
+    // S01 (#275): authorize the pinned lease target BEFORE the firewall effect.
+    if (!lease || leaseTenant(lease) !== auth.user.tenant || !lease.resource_id) {
       return reply.redirect("/leases?err=" + encodeURIComponent("租约不存在或没有关联实例"));
     }
     try {
@@ -1268,7 +1360,8 @@ export function createAdminServer(
     const id = (req.params as { id: string }).id;
     const leasesRaw = (await cp.listLeases().catch(() => ({ leases: [] }))) as { leases?: LeaseLike[] } | LeaseLike[];
     const lease = asArray<LeaseLike>(leasesRaw, "leases").find((l) => l.lease_id === id);
-    if (!lease || !lease.resource_id) {
+    // S01 (#275): authorize the pinned lease target BEFORE the close effect.
+    if (!lease || leaseTenant(lease) !== auth.user.tenant || !lease.resource_id) {
       return reply.redirect("/leases?err=" + encodeURIComponent("租约不存在或没有关联实例"));
     }
     try {
@@ -1285,6 +1378,19 @@ export function createAdminServer(
     if (!auth) return reply;
     const id = (req.params as { id: string }).id;
     const reason = ((req.body ?? {}) as Record<string, string>).reason ?? "admin manual release";
+    // S01 (#275): authorize the target lease BEFORE the privileged release —
+    // a CP outage fails closed (typed error, NO release call) and is never
+    // converted into a silent success; a guessed foreign lease id is denied.
+    let lease: LeaseLike | undefined;
+    try {
+      const leasesRaw = (await cp.listLeases()) as { leases?: LeaseLike[] } | LeaseLike[];
+      lease = asArray<LeaseLike>(leasesRaw, "leases").find((l) => l.lease_id === id);
+    } catch (err) {
+      return reply.redirect("/leases?err=" + encodeURIComponent(cpError(err)));
+    }
+    if (!lease || leaseTenant(lease) !== auth.user.tenant) {
+      return reply.redirect("/leases?err=" + encodeURIComponent("租约不存在或不可见"));
+    }
     try {
       await cp.releaseLease(id, reason);
       audit(auth, "lease.release", id, `释放原因：${reason}`);
@@ -1326,10 +1432,14 @@ export function createAdminServer(
       fmtTime(b.started_at),
       esc(b.error ?? (b.revision_id ? `已登记为 ${b.revision_id}` : "云侧构建中…")),
     ]);
-    // Build candidates: running elastic instances behind active leases.
-    const leasesRaw = (await cp.listLeases().catch(() => ({ leases: [] }))) as { leases?: LeaseLike[] } | LeaseLike[];
+    // F299-01: legacy build-candidate metadata is never visible across tenants.
+    // A CP outage is UNKNOWN, not an empty candidate list.
+    const leasesRaw = (await cp.listLeases().catch((err) => {
+      throw new EcfError("provider_error", cpError(err));
+    })) as { leases?: LeaseLike[] } | LeaseLike[];
     const leases = asArray<LeaseLike>(leasesRaw, "leases");
-    const candidates = leases.filter((l) => l.resource_id && ["Bound", "Active"].includes(l.state));
+    const candidates = leases.filter((l) =>
+      leaseTenant(l) === tenantFilter(auth) && l.resource_id && ["Bound", "Active"].includes(l.state));
     const options = candidates
       .map(
         (l) =>
@@ -1466,6 +1576,22 @@ export function createAdminServer(
     if (!provider || !instanceId || !name) {
       return reply.redirect("/images?err=" + encodeURIComponent("请选择实例并填写镜像名"));
     }
+    // F299-01: an attacker can POST a guessed provider|region|instance_id
+    // without using the filtered GET select. Authorize the actual active
+    // Lease BEFORE the cloud image side effect; foreign and absent targets
+    // deliberately share the same denial (no existence oracle).
+    const targetLeasesRaw = (await cp.listLeases().catch((err) => {
+      throw new EcfError("provider_error", cpError(err));
+    })) as { leases?: LeaseLike[] } | LeaseLike[];
+    const authorizedTarget = asArray<LeaseLike>(targetLeasesRaw, "leases").some((l) =>
+      leaseTenant(l) === tenantFilter(auth) &&
+      l.resource_id === instanceId &&
+      l.provider === provider &&
+      (l.region ?? "") === region &&
+      ["Bound", "Active"].includes(l.state));
+    if (!authorizedTarget) {
+      return reply.redirect("/images?err=" + encodeURIComponent("实例不存在或不可见"));
+    }
     try {
       const build = await runtime.nodeImages.buildFromInstance({ provider, region, instance_id: instanceId, name });
       audit(auth, "image.build", name, `从 ${build.provider}/${build.region} 实例 ${instanceId} 构建开机镜像`);
@@ -1515,9 +1641,16 @@ export function createAdminServer(
     const auth = requireRole("viewer")(req, reply);
     if (!auth) return reply;
     const q = req.query as Record<string, string>;
+    const tenant = tenantFilter(auth);
+    // S01 (#275 F293-01): a CP outage on the lease feed fails closed with an
+    // explicit unknown state — never a silent empty success.
+    let leaseFeedError = false;
     const [raw, leasesRaw] = await Promise.all([
       cp.listPoolNodes().catch(() => ({ nodes: [], state: undefined })),
-      cp.listLeases().catch(() => ({ leases: [] })),
+      cp.listLeases().catch(() => {
+        leaseFeedError = true;
+        return { leases: [] };
+      }),
     ]) as [
       {
         nodes?: { node_id: string; status: string; cpu_total: number; cpu_allocated: number; memory_gib_total: number; memory_gib_allocated: number; arch?: string; region?: string | null; last_heartbeat?: string | null; agent_id?: string | null; capabilities?: string[] }[];
@@ -1525,7 +1658,9 @@ export function createAdminServer(
       },
       { leases?: LeaseLike[] },
     ];
-    const elasticLeases = asArray<LeaseLike>(leasesRaw, "leases");
+    // S01 (#275 F293-01): effective-tenant pin BEFORE render — no foreign
+    // lease/instance metadata reaches the running-instances section.
+    const elasticLeases = asArray<LeaseLike>(leasesRaw, "leases").filter((l) => leaseTenant(l) === tenant);
     const poolRows = (raw.nodes ?? []).map((n) => [
       `<span class="mono">${esc(n.node_id)}</span>`,
       pill(n.status),
@@ -1588,7 +1723,7 @@ export function createAdminServer(
         ${st ? `<div class="cards">${card("在线节点", st.online_nodes ?? 0)}${card("空闲 CPU", `${st.free_cpu ?? "?"}/${st.total_cpu ?? "?"}`)}${card("空闲内存 (GB)", `${st.free_memory_gib ?? "?"}/${st.total_memory_gib ?? "?"}`)}</div>` : ""}
         <h2>固定池节点</h2>
         ${table(["节点", "状态", "CPU（已用/总）", "内存 GB（已用/总）", "架构", "区域", "最近心跳"], poolRows)}
-        ${activeLeaseSection(elasticLeases)}
+        ${leaseFeedError ? leaseFeedUnknown() : activeLeaseSection(elasticLeases)}
         ${localSection}
         ${register}`,
         true,
@@ -1714,12 +1849,15 @@ export function createAdminServer(
     if (!auth) return reply;
     const [poolRaw, leasesRaw, jobsRaw] = await Promise.all([
       cp.listPoolNodes().catch(() => ({ nodes: [] })),
-      cp.listLeases().catch(() => ({ leases: [] })),
-      cp.listJobs().catch(() => ({ jobs: [] })),
+      // F299-01: foreign lease and Job rows must never affect /topo labels,
+      // counts, resource identifiers or costs. Fail closed on failed feeds.
+      cp.listLeases().catch((err) => { throw new EcfError("provider_error", cpError(err)); }),
+      cp.listJobs().catch((err) => { throw new EcfError("provider_error", cpError(err)); }),
     ]);
     const poolNodes = (asArray<{ node_id: string; status: string; cpu_total?: number; cpu_allocated?: number; memory_gib_total?: number; memory_gib_allocated?: number }>(poolRaw, "nodes")) ?? [];
-    const leases = asArray<LeaseLike>(leasesRaw, "leases");
-    const jobs = asArray<JobLike>(jobsRaw, "jobs");
+    const tenant = tenantFilter(auth);
+    const leases = asArray<LeaseLike>(leasesRaw, "leases").filter((l) => leaseTenant(l) === tenant);
+    const jobs = asArray<JobLike>(jobsRaw, "jobs").filter((j) => (j.spec?.job?.tenant ?? j.tenant ?? "default") === tenant);
     const active = leases.filter((l) => !["Released", "Failed", "Lost"].includes(l.state));
     const byState = new Map<string, number>();
     for (const j of jobs) byState.set(j.state ?? "?", (byState.get(j.state ?? "?") ?? 0) + 1);
@@ -1786,8 +1924,14 @@ export function createAdminServer(
     } catch {
       proxyOk = false;
     }
-    const leasesRaw = (await cp.listLeases().catch(() => ({ leases: [] }))) as { leases?: LeaseLike[] } | LeaseLike[];
-    const workers = asArray<LeaseLike>(leasesRaw, "leases").filter((l) => !["Released", "Failed", "Lost"].includes(l.state));
+    // F299-01: render only the authenticated deployment tenant's workers.
+    // CP outage is an error, never a false empty/zero result.
+    const leasesRaw = (await cp.listLeases().catch((err) => {
+      throw new EcfError("provider_error", cpError(err));
+    })) as { leases?: LeaseLike[] } | LeaseLike[];
+    const workers = asArray<LeaseLike>(leasesRaw, "leases")
+      .filter((l) => leaseTenant(l) === tenantFilter(auth))
+      .filter((l) => !["Released", "Failed", "Lost"].includes(l.state));
     const workerNodes = workers.slice(0, 8).map((l) => {
       const cost = leaseCost(l);
       return `<div class="node"><b>${esc(l.resource_id ?? l.lease_id.slice(0, 12))}</b><span>${esc(l.region ?? "")} · ${esc(l.offer?.instance_type ?? l.resource_class)}${cost.hourly != null ? ` · ¥${cost.hourly.toFixed(4)}/h` : ""}</span></div>`;
@@ -2154,13 +2298,16 @@ export function createAdminServer(
     }
     const scaler = runtime.ciScaler?.status() ?? null;
     const isAdmin = auth.user.role === "admin";
+    // S01 (#275): stored secrets are NEVER echoed back into the form (no
+    // apiToken / preProvisionedTokens values in any response). Blank secret
+    // fields on save keep the stored credentials (see POST /woodpecker/settings).
     const wpSettingsForm = `<form method="post" action="/woodpecker/settings">
           ${csrfField(auth)}
           <div class="form-row"><input name="serverUrl" placeholder="服务器地址，如 http://wp-host:8000" value="${escAttr(settings?.serverUrl ?? "")}" required style="flex:1;min-width:260px"></div>
           <div class="form-row"><input name="agentServerUrl" placeholder="Agent 回连地址（host:9000，不带 http://，容器内 localhost 不通时必填）" value="${escAttr(settings?.agentServerUrl ?? "")}" style="flex:1"></div>
-          <div class="form-row"><input name="apiToken" placeholder="管理 API Token（Bearer）" value="${escAttr(settings?.apiToken ?? "")}" style="flex:1"></div>
+          <div class="form-row"><input name="apiToken" placeholder="${settings?.apiToken ? "管理 API Token（Bearer）——已配置，留空保持不变" : "管理 API Token（Bearer）"}" value="" style="flex:1"></div>
           <div class="form-row"><input name="agentImage" placeholder='Agent 镜像（必须 digest 锁定）：woodpeckerci/woodpecker-agent:vX@sha256:…' value="${escAttr(settings?.agentImage ?? "")}" style="flex:1"></div>
-          <div class="form-row"><textarea name="preProvisionedTokens" rows="4" placeholder="预置 Agent 密钥池（可选，一行一个）——当 Woodpecker 不支持创建 Agent 的 API 时必填；即在 Woodpecker 侧预先创建的 agent token（WOODPECKER_AGENT_SECRET），一个 Agent 消耗一个">${esc((settings?.preProvisionedTokens ?? []).join("\n"))}</textarea></div>
+          <div class="form-row"><textarea name="preProvisionedTokens" rows="4" placeholder="预置 Agent 密钥池（可选，一行一个）${settings && settings.preProvisionedTokens.length > 0 ? "——已配置，留空保持不变" : ""}——当 Woodpecker 不支持创建 Agent 的 API 时必填；即在 Woodpecker 侧预先创建的 agent token（WOODPECKER_AGENT_SECRET），一个 Agent 消耗一个"></textarea></div>
           <div class="form-row"><button type="submit">保存配置</button></div>
         </form>`;
     // 已配置则收起（data-key 供局部刷新后恢复开合状态）；未配置展开引导
@@ -2206,15 +2353,28 @@ export function createAdminServer(
     const auth = requireRole("admin")(req, reply);
     if (!auth) return reply;
     const body = (req.body ?? {}) as Record<string, string>;
+    // S01 (#275): the form never carries the stored secrets back, so blank
+    // secret fields mean "keep the previous credential" — never a wipe.
+    let previous: WoodpeckerSettings | null = null;
+    try {
+      const raw = store.getSetting("woodpecker");
+      previous = raw ? WoodpeckerSettingsSchema.parse(JSON.parse(raw)) : null;
+    } catch {
+      previous = null;
+    }
+    const preProvisionedRaw = (body.preProvisionedTokens ?? "").trim();
     const parsed = WoodpeckerSettingsSchema.safeParse({
       serverUrl: (body.serverUrl ?? "").trim(),
       agentServerUrl: (body.agentServerUrl ?? "").trim(),
-      apiToken: (body.apiToken ?? "").trim(),
+      apiToken: (body.apiToken ?? "").trim() || previous?.apiToken || "",
       agentImage: (body.agentImage ?? "").trim(),
-      preProvisionedTokens: (body.preProvisionedTokens ?? "")
-        .split(/\r?\n/)
-        .map((t) => t.trim())
-        .filter(Boolean),
+      preProvisionedTokens:
+        preProvisionedRaw === "" && previous
+          ? previous.preProvisionedTokens
+          : preProvisionedRaw
+            .split(/\r?\n/)
+            .map((t) => t.trim())
+            .filter(Boolean),
     });
     if (!parsed.success) {
       return reply.redirect("/woodpecker?err=" + encodeURIComponent("服务器地址必填"));
@@ -2269,7 +2429,14 @@ export function createAdminServer(
     const auth = requireRole("admin")(req, reply);
     if (!auth) return reply;
     const q = req.query as Record<string, string>;
-    const rows = store.listUsers().map((u) => [
+    // S01 (#275 F293-03): the listing is pinned to the deployment-effective
+    // tenant — foreign-tenant user rows (usernames/roles/metadata) never render
+    // for any admin principal, and the pins for foreign users in the round-1
+    // mutation guards keep the no-existence-oracle property (one shared deny).
+    const tenant = tenantFilter(auth);
+    const rows = store.listUsers()
+      .filter((u) => u.tenant === tenant)
+      .map((u) => [
       `<span class="mono">${esc(u.username)}</span>`,
       pill(u.role),
       esc(u.tenant),
@@ -2293,7 +2460,7 @@ export function createAdminServer(
           <input name="username" placeholder="用户名" required>
           <input name="password" placeholder="初始密码" type="password" required minlength="8">
           <select name="role">${["viewer", "operator", "admin"].map((r) => `<option value="${r}">${r}</option>`).join("")}</select>
-          <input name="tenant" placeholder="租户 (default)" value="default">
+          <input name="tenant" placeholder="租户 (default)" value="${escAttr(auth.user.tenant)}">
           <button type="submit">创建</button>
         </form>`,
       ),
@@ -2305,9 +2472,14 @@ export function createAdminServer(
     if (!auth) return reply;
     const body = (req.body ?? {}) as Record<string, string>;
     try {
+      // S01 (#275): user identities are pinned to the deployment-effective
+      // tenant — a foreign-tenant creation is rejected before any store write.
+      if (body.tenant != null && body.tenant !== "" && body.tenant !== auth.user.tenant) {
+        throw new Error("用户租户固定为本部署租户，拒绝跨租户创建");
+      }
       if ((body.password ?? "").length < 8) throw new Error("密码至少 8 位");
-      store.createUser(body.username ?? "", body.password ?? "", body.role as AdminRole, body.tenant || "default");
-      audit(auth, "user.create", body.username ?? "", `创建用户（角色 ${body.role}，租户 ${body.tenant || "default"}）`);
+      store.createUser(body.username ?? "", body.password ?? "", body.role as AdminRole, body.tenant || auth.user.tenant);
+      audit(auth, "user.create", body.username ?? "", `创建用户（角色 ${body.role}，租户 ${body.tenant || auth.user.tenant}）`);
       return reply.redirect("/users?ok=" + encodeURIComponent(`已创建 ${body.username}`));
     } catch (err) {
       return reply.redirect("/users?err=" + encodeURIComponent(err instanceof Error ? err.message : String(err)));
@@ -2319,6 +2491,11 @@ export function createAdminServer(
     if (!auth) return reply;
     const { name, action } = req.params as { name: string; action: string };
     if (name === auth.user.username) return reply.redirect("/users?err=" + encodeURIComponent("不能禁用自己"));
+    // S01 (#275): authorize the target user's tenant before the mutation.
+    const target = store.findUser(name);
+    if (!target || target.tenant !== auth.user.tenant) {
+      return reply.redirect("/users?err=" + encodeURIComponent("用户不存在或不可见"));
+    }
     store.setUserDisabled(name, action === "disable");
     audit(auth, action === "disable" ? "user.disable" : "user.enable", name, action === "disable" ? "禁用账号" : "启用账号");
     return reply.redirect("/users");
@@ -2329,6 +2506,11 @@ export function createAdminServer(
     if (!auth) return reply;
     const { name } = req.params as { name: string };
     const body = (req.body ?? {}) as Record<string, string>;
+    // S01 (#275): authorize the target user's tenant before the rotation.
+    const target = store.findUser(name);
+    if (!target || target.tenant !== auth.user.tenant) {
+      return reply.redirect("/users?err=" + encodeURIComponent("用户不存在或不可见"));
+    }
     if ((body.password ?? "").length < 8) {
       return reply.redirect("/users?err=" + encodeURIComponent("密码至少 8 位"));
     }
@@ -2377,11 +2559,19 @@ export function createAdminServer(
 
   // ---- api tokens --------------------------------------------------------------
 
-  app.get("/tokens", async (req, reply) => {
-    const auth = requireRole("operator")(req, reply);
-    if (!auth) return reply;
-    const q = req.query as Record<string, string>;
-    const rows = store.listApiTokens().map((t) => [
+  // S01 (#275): the tokens page body is shared by GET and POST — a minted
+  // token's one-time plaintext renders in the POST RESPONSE ONLY, never in a
+  // redirect Location (no token material in any URL).
+  function tokensPageBody(auth: AuthCtx, minted?: string): string {
+    const qNew = minted != null
+      ? `<div class="flash ok">新令牌（仅显示一次）：<code class="k mono">${esc(minted)}</code></div>`
+      : "";
+    // S01 (#275 F293-03): pinned listing — foreign-tenant token rows (names,
+    // roles, metadata) never render, on GET and on the mint response alike.
+    const tenant = tenantFilter(auth);
+    const rows = store.listApiTokens()
+      .filter((t) => t.tenant === tenant)
+      .map((t) => [
       `<span class="mono">${esc(t.name)}</span>`,
       pill(t.role),
       esc(t.tenant),
@@ -2398,21 +2588,18 @@ export function createAdminServer(
           ${csrfField(auth)}
           <input name="name" placeholder="名称（如 ci-bot）" required>
           <select name="role">${["viewer", "operator", ...(auth.user.role === "admin" ? ["admin"] : [])].map((r) => `<option value="${r}">${r}</option>`).join("")}</select>
-          <input name="tenant" placeholder="租户" value="${escAttr(tenantFilter(auth) ?? "default")}">
+          <input name="tenant" placeholder="租户" value="${escAttr(auth.user.tenant)}">
           <button type="submit">签发</button>
         </form>
         <p class="muted">Bearer 用法：<code class="k">Authorization: Bearer ecf-...</code>（明文仅显示一次）。</p>`
         : "";
-    return reply.type("text/html").send(
-      page(
-        auth,
-        "API 令牌",
-        "tokens",
-        `<h1>API 令牌</h1>${q.new ? `<div class="flash ok">新令牌（仅显示一次）：<code class="k mono">${esc(q.new)}</code></div>` : ""}
-        ${table(["名称", "角色", "租户", "创建", "状态", "操作"], rows)}
-        ${createForm}`,
-      ),
-    );
+    return `<h1>API 令牌</h1>${qNew}${table(["名称", "角色", "租户", "创建", "状态", "操作"], rows)}${createForm}`;
+  }
+
+  app.get("/tokens", async (req, reply) => {
+    const auth = requireRole("operator")(req, reply);
+    if (!auth) return reply;
+    return reply.type("text/html").send(page(auth, "API 令牌", "tokens", tokensPageBody(auth)));
   });
 
   app.post("/tokens", async (req, reply) => {
@@ -2423,16 +2610,26 @@ export function createAdminServer(
     if (role === "admin" && auth.user.role !== "admin") {
       return reply.redirect("/tokens?err=" + encodeURIComponent("仅 admin 可签发 admin token"));
     }
-    const tenant = tenantFilter(auth) ?? (body.tenant || "default");
+    // S01 (#275): token credentials are pinned to the deployment-effective
+    // tenant — a foreign-tenant mint is rejected before any store write.
+    const tenant = tenantFilter(auth);
+    if (body.tenant != null && body.tenant !== "" && body.tenant !== tenant) {
+      return reply.redirect("/tokens?err=" + encodeURIComponent("令牌租户固定为本部署租户，拒绝跨租户签发"));
+    }
     const { token } = store.createApiToken(body.name ?? "token", role, tenant);
     audit(auth, "token.create", body.name ?? "token", `签发 API 令牌（角色 ${role}，租户 ${tenant}）`);
-    return reply.redirect("/tokens?new=" + encodeURIComponent(token));
+    return reply.type("text/html").send(page(auth, "API 令牌", "tokens", tokensPageBody(auth, token)));
   });
 
   app.post("/tokens/:id/revoke", async (req, reply) => {
     const auth = requireRole("operator")(req, reply);
     if (!auth) return reply;
     const id = (req.params as { id: string }).id;
+    // S01 (#275): a foreign-tenant token cannot be revoked through this route.
+    const target = store.listApiTokens().find((t) => t.id === Number(id));
+    if (target && target.tenant !== auth.user.tenant) {
+      return reply.redirect("/tokens?err=" + encodeURIComponent("令牌不存在或不可见"));
+    }
     store.revokeApiToken(Number(id));
     audit(auth, "token.revoke", id, "吊销 API 令牌");
     return reply.redirect("/tokens");

@@ -1,0 +1,39 @@
+
+> @ecf/cli@0.1.0 test C:\xDev\kAiCreator\runx\runx-i275-s01\packages\cli
+> vitest run --project @ecf/cli
+
+
+ RUN  v5.0.1 C:/xDev/kAiCreator/runx/runx-i275-s01/packages/cli
+
+ ✓  @ecf/cli  test/tenant-config.test.ts (20 tests | 1 skipped) 66ms
+ ✓  @ecf/cli  test/ssh-keys.test.ts (5 tests) 163ms
+ ✓  @ecf/cli  test/compose.test.ts (5 tests) 252ms
+ ✓  @ecf/cli  test/local-nodes.test.ts (1 test) 304ms
+   ✓ createLocalNodeManager (dev) (1)
+     ✓ starts an in-process agent the CP accepts, and stops it 302ms
+ ✓  @ecf/cli  test/log-ingestion.test.ts (1 test) 441ms
+   ✓ agent log ingestion round-trip (real HTTP, no wire workaround) (1)
+     ✓ sendLogs → route accepts → stored logs retrievable via GET /v1/jobs/:id/logs 439ms
+ ✓  @ecf/cli  test/market-poller.test.ts (4 tests) 489ms
+ ✓  @ecf/cli  test/e2e.test.ts (1 test) 2018ms
+   ✓ ecf e2e — AC1 fixed pool + AC2 elastic overflow (1)
+     ✓ completes the full local loop with all acceptance checks green 2016ms
+ ✓  @ecf/cli  test/ssh-access-durable.test.ts (14 tests) 3115ms
+   ✓ CLI break-glass orchestration (D001) (14)
+     ✓ P1-06/D003: a second concurrent file-backed Store connection is REFUSED (single-active); same-Store racers still converge on ONE operation 2849ms
+ ✓  @ecf/cli  test/cli.test.ts (24 tests) 10133ms
+   ✓ ecf admin bootstrap (S001) (6)
+     ✓ S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr 1218ms
+     ✓ S-T09 (post-D003 rebind): a second simultaneous real admin process is refused at single-active Store admission before listen/bootstrap; an orderly restart of the same deployment still succeeds without a secret 5701ms
+     ✓ S-T10 (split-CP / shared-admin adversarial race): two real admin processes on different CP DBs share one fresh admin DB — both genuinely observe empty users, exactly one salted admin is persisted, the loser fails closed on UNIQUE(username) before listening with no secret leakage, and a later no-secret restart succeeds 2771ms
+ ✓  @ecf/cli  test/critical-journeys.test.ts (3 tests) 26082ms
+   ✓ INT001 Critical Journeys (3)
+     ✓ J1 (INT-U3/U4): CP start -> admin bootstrap -> gated assignment -> completion -> restart cycle; one authoritative gate path 4586ms
+     ✓ J2 (INT-X3): CP restart with an ACTIVE assignment — outage heartbeats fail, store recovers, no duplicate enforcement 21237ms
+
+ Test Files  10 passed (10)
+      Tests  77 passed | 1 skipped (78)
+   Start at  12:53:34
+   Duration  29.30s (tests 65%, import 22%, transform 13%)
+
+EXIT_CODE=0

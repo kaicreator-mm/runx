@@ -1,0 +1,4 @@
+# F293-02: the root .gitignore `*.log` rule silently excluded the r1 raw
+# evidence logs from `git add`, leaving SHA256SUMS referencing absent blobs.
+# Re-include evidence logs under this tree so raw outputs always commit.
+!*.log

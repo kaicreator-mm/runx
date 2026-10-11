@@ -1,0 +1,45 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i275-s01[39m
+
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/console-nav.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 19[2mms[22m[39m
+ [2m[90m↓[39m[22m [30m[45m @ecf/admin [49m[39m test/ui-browser-p1p2.test.ts [2m([22m[2m2 tests[22m[2m | [22m[33m2 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[45m @ecf/admin [49m[39m test/ui-browser-execution.test.ts [2m([22m[2m2 tests[22m[2m | [22m[33m2 skipped[39m[2m)[22m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/application-api-subject-binding.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 214[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/application-api-context-upload.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 870[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/application-api.test.ts [2m([22m[2m18 tests[22m[2m)[22m[33m 981[2mms[22m[39m
+   [32m✓[39m API002-P1 operator_lifecycle [2m(1)[22m
+     [33m[2m✓[22m[39m drives create → poll → execute → history/logs → save terminal via polling → checkpoint truth → release terminal via polling → resume from current → delete tombstone hidden[33m 303[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/ui-environments.test.ts [2m([22m[2m29 tests[22m[2m)[22m[33m 1575[2mms[22m[39m
+   [32m✓[39m UX001-P1 create_build_ready_journey [2m(1)[22m
+     [33m[2m✓[22m[39m drives Create → context upload → build PUBLISHED → environment create → poll to terminal READY (no optimistic success)[33m 352[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/ui-execution.test.ts [2m([22m[2m19 tests[22m[2m)[22m[33m 1619[2mms[22m[39m
+   [32m✓[39m UX002-P1 execute_command_view_output_history [2m(1)[22m
+     [33m[2m✓[22m[39m operator submits the form → acceptance (nonterminal) → agent-driven terminal → output + history with diagnostics[33m 360[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/admin.test.ts [2m([22m[2m40 tests[22m[2m)[22m[33m 7572[2mms[22m[39m
+   [32m✓[39m S001 fail-closed bootstrap [2m(8)[22m
+     [33m[2m✓[22m[39m S-T02: fresh DB + explicit secret creates exactly one admin that authenticates with it[33m 444[2mms[22m[39m
+   [32m✓[39m admin server auth + RBAC [2m(4)[22m
+     [33m[2m✓[22m[39m enforces role gates (viewer cannot submit, operator cannot manage users)[33m 424[2mms[22m[39m
+   [32m✓[39m admin dev runtime (injected via `ecf admin --dev`) [2m(11)[22m
+     [33m[2m✓[22m[39m audit page records state-changing actions and is admin-only[33m 437[2mms[22m[39m
+     [33m[2m✓[22m[39m dashboard banner marks providers real vs simulated (embedded mode)[33m 425[2mms[22m[39m
+   [32m✓[39m onboarding checklist [2m(2)[22m
+     [33m[2m✓[22m[39m ticks Completed-job + running-local-node rows (3/5) and hides the card once all five are done[33m 541[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/security-tenant-scope.test.ts [2m([22m[2m52 tests[22m[2m)[22m[33m 13519[2mms[22m[39m
+   [32m✓[39m S01 legacy jobs tenant pin [2m(6)[22m
+     [33m[2m✓[22m[39m GET /jobs?tenant=foreign (admin) performs no foreign-tenant CP lookup and renders no foreign rows[33m 332[2mms[22m[39m
+   [32m✓[39m S01 lease effects (release / webssh / ssh) and visibility [2m(8)[22m
+     [33m[2m✓[22m[39m same-tenant lease release still works (local-owner positive)[33m 303[2mms[22m[39m
+   [32m✓[39m S01 user/token foreign-tenant mutations [2m(6)[22m
+     [33m[2m✓[22m[39m disable/enable and password rotate of a foreign-tenant user are rejected[33m 361[2mms[22m[39m
+   [32m✓[39m S01 session/bearer discipline and secrets [2m(4)[22m
+     [33m[2m✓[22m[39m session POST without CSRF is 403; viewer role cannot submit jobs; viewer bearer cannot bypass the role ceiling[33m 318[2mms[22m[39m
+     [33m[2m✓[22m[39m Woodpecker/agent secrets are never echoed back by GET /woodpecker, and blank re-saves preserve stored secrets[33m 2907[2mms[22m[39m
+   [32m✓[39m S01 display feed pins — GET /users and GET /tokens listings (F293-03) [2m(4)[22m
+     [33m[2m✓[22m[39m GET /users (admin) lists only the pinned tenant's rows; foreign usernames never render[33m 316[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m8 passed[39m[22m[2m | [22m[33m2 skipped[39m[90m (10)[39m
+[2m      Tests [22m [1m[32m192 passed[39m[22m[2m | [22m[33m4 skipped[39m[90m (196)[39m
+[2m   Start at [22m 16:34:39
+[2m   Duration [22m 15.05s[2m (tests 67%, import 20%, transform 13%)[22m
+
