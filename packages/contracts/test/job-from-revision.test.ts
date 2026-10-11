@@ -16,7 +16,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ComputeRequirementSchema } from "../src/compute.ts";
 import { StorageRefsSchema } from "../src/io.ts";
 import { NetworkSpecSchema } from "../src/network.ts";
@@ -652,5 +652,213 @@ describe("C01-P2-01 r2 corrective: cycle + proxy escape denial (F-01/F-02)", () 
     expect(fingerprintOf(baseRequest())).toBe(
       "7e592a47db4e8413587669f41c7605ea3e2dd4c5099c66391e173063ace53747",
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// C01-P2-01 r3 corrective (#277 review #287): F-04 sparse-array compaction
+// alias, F-06 shared-DAG exponential rewalk, P2 unknown-key-strip semantics.
+// Every F-04/F-06 behavioral test in this block FAILED on the unfixed r2 HEAD
+// 6ee2a9755d4cb00f33487480674145866b39eab2 (fail-first, see
+// verify/v0.5.1-c01-p2-01/r3-20261011/raw/); the pin tests document invariants.
+// ---------------------------------------------------------------------------
+
+/** Builds a REAL JS sparse array: `values` with one HOLE at `holeAt`
+ *  (own index keys miss exactly one position; length = values.length + 1). */
+function sparseWithHole(values: readonly string[], holeAt: number): unknown[] {
+  const arr: unknown[] = [];
+  arr.length = values.length + 1;
+  values.forEach((value, i) => {
+    arr[i < holeAt ? i : i + 1] = value;
+  });
+  return arr;
+}
+
+/** Fanout-2 shared DAG with `depth` wrapper levels over one shared leaf —
+ *  `depth + 1` unique objects but 2^depth logical occurrences of the leaf. */
+function sharedFanoutDag(depth: number): Record<string, unknown> {
+  let node: Record<string, unknown> = { leaf: "x" };
+  for (let i = 0; i < depth; i++) {
+    const parent: Record<string, unknown> = {};
+    parent.l = node;
+    parent.r = node;
+    node = parent;
+  }
+  return node;
+}
+
+function requestWithEnv(env: unknown): Record<string, unknown> {
+  return {
+    ...baseRequest(),
+    execution: { command: ["echo", "hi"], timeout_seconds: 300, env },
+  };
+}
+
+describe("C01-P2-01 r3 corrective: sparse-array compaction alias (F-04)", () => {
+  it("denies a trailing sparse execution.command on every guarded path instead of aliasing the dense command", () => {
+    const clean = { ...baseRequest(), execution: { command: ["echo"], timeout_seconds: 300 } };
+    const cleanParsed = JobFromRevisionRequestSchema.parse(clean);
+    // Wire ['echo', <hole>] (length 2): the unfixed guard silently projected
+    // it to dense ['echo'] — the exact clean command — so it parsed, hashed
+    // and replayed like the clean request.
+    const raw = {
+      ...baseRequest(),
+      execution: { command: sparseWithHole(["echo"], 1), timeout_seconds: 300 },
+    };
+
+    // Direct schema + typed adapter: typed invalid_request, never a parse.
+    expect(JobFromRevisionRequestSchema.safeParse(raw).success).toBe(false);
+    const denial = parseJobFromRevisionRequest(raw);
+    expect(denial.ok).toBe(false);
+    if (!denial.ok) {
+      expect(denial.failure.code).toBe("invalid_request");
+      expect(JobFromRevisionFailureSchema.safeParse(denial.failure).success).toBe(true);
+      expect(denial.failure.message.length).toBeLessThanOrEqual(300);
+    }
+    // Canonical projection + fingerprint callers: guarded — and the sparse
+    // wire must NEVER alias the dense one-key command fingerprint.
+    expect(() => canonicalJobFromRevisionIntent(raw as never)).toThrow();
+    let aliasProbe: string;
+    try {
+      aliasProbe = String(
+        jobFromRevisionIntentFingerprint(raw as never) ===
+          jobFromRevisionIntentFingerprint(cleanParsed),
+      );
+    } catch {
+      aliasProbe = "denied";
+    }
+    expect(aliasProbe).toBe("denied");
+
+    // Same-key denial: the sparse request can never replay the clean binding.
+    const prior = {
+      idempotency_key: cleanParsed.idempotency_key,
+      fingerprint: jobFromRevisionIntentFingerprint(cleanParsed),
+    };
+    expect(() => resolveJobFromRevisionIdempotency(prior, raw as never)).toThrow();
+  });
+
+  it("denies sparse holes at every position and in every array-bearing field", () => {
+    for (const holeAt of [0, 1, 2]) {
+      const raw = {
+        ...baseRequest(),
+        execution: { command: sparseWithHole(["echo", "hi"], holeAt), timeout_seconds: 300 },
+      };
+      expect(parseJobFromRevisionRequest(raw)).toMatchObject({
+        ok: false,
+        failure: { code: "invalid_request" },
+      });
+    }
+    expect(
+      parseJobFromRevisionRequest({
+        ...baseRequest(),
+        compute: { cpu: 2, memory_gib: 4, max_seconds: 600, regions: sparseWithHole(["eu-west-1"], 1) },
+      }),
+    ).toMatchObject({ ok: false, failure: { code: "invalid_request" } });
+    expect(
+      parseJobFromRevisionRequest({
+        ...baseRequest(),
+        network: { allowlist: sparseWithHole(["example.com"], 1) },
+      }),
+    ).toMatchObject({ ok: false, failure: { code: "invalid_request" } });
+  });
+
+  it("r3 pin: dense arrays keep their identity; explicit undefined elements fail typed at the element schema", () => {
+    // A dense array holding an explicit undefined is NOT a hole: the snapshot
+    // preserves it and the frozen element schema rejects it as a typed denial.
+    expect(
+      parseJobFromRevisionRequest({
+        ...baseRequest(),
+        execution: { command: ["echo", undefined], timeout_seconds: 300 },
+      }),
+    ).toMatchObject({ ok: false, failure: { code: "invalid_request" } });
+    // Dense arrays (including empty ones) stay valid and byte-identical.
+    expect(fingerprintOf(baseRequest())).toBe(
+      "7e592a47db4e8413587669f41c7605ea3e2dd4c5099c66391e173063ace53747",
+    );
+  });
+});
+
+describe("C01-P2-01 r3 corrective: shared-DAG guard rewalk (F-06)", () => {
+  it("revalidates+freezes each unique snapshot node once, not once per shared occurrence", () => {
+    // Fanout 2 / depth 18: ~2^19 logical occurrences of the leaf but only 19
+    // unique snapshot nodes. The unfixed guard re-froze on EVERY visit
+    // (~hundreds of thousands of Object.freeze calls); the fixed guard may
+    // only freeze each unique node once.
+    const raw = requestWithEnv(sharedFanoutDag(18));
+    const freezeSpy = vi.spyOn(Object, "freeze");
+    try {
+      const result = parseJobFromRevisionRequest(raw);
+      expect(result.ok).toBe(false); // env record values are objects ⇒ typed denial
+      if (!result.ok) expect(result.failure.code).toBe("invalid_request");
+      expect(freezeSpy.mock.calls.length).toBeLessThan(500);
+    } finally {
+      freezeSpy.mockRestore();
+    }
+  });
+
+  it("parses a fanout-2 depth-22 shared-DAG request within a linear resource bound", () => {
+    // ~2^23 logical node visits for an unfixed rewalk (review #287 measured
+    // ~577ms assert + ~110ms freeze at only 2^20); the fixed guard visits each
+    // unique node once, so the full pipeline stays in the milliseconds.
+    const raw = requestWithEnv(sharedFanoutDag(22));
+    const started = performance.now();
+    const result = parseJobFromRevisionRequest(raw);
+    const elapsedMs = performance.now() - started;
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.failure.code).toBe("invalid_request");
+    expect(elapsedMs).toBeLessThan(1500);
+  });
+
+  it("r3 pin: shared sub-objects inside one valid request keep the exact clean identity", () => {
+    // Legal sharing must stay legal (identity unchanged by the F-06 fix): the
+    // same env object referenced from two positions snapshots once and the
+    // stripped unknown-key copy never alters the accepted intent.
+    const sharedEnv: Record<string, string> = { A: "1" };
+    const raw = {
+      ...baseRequest(),
+      execution: { command: ["echo", "hi"], timeout_seconds: 300, env: sharedEnv },
+      network: { junk: sharedEnv },
+    };
+    const parsed = JobFromRevisionRequestSchema.parse(raw);
+    expect(parsed.execution.env).toEqual({ A: "1" });
+    expect(fingerprintOf(raw)).toBe(
+      fingerprintOf({
+        ...baseRequest(),
+        execution: { command: ["echo", "hi"], timeout_seconds: 300, env: { A: "1" } },
+      }),
+    );
+  });
+});
+
+describe("C01-P2-01 r3 corrective: unknown-key strip semantics (P2)", () => {
+  it("P2 pin: unknown keys inside frozen non-strict building blocks are stripped and never part of the intent", () => {
+    // The frozen building-block schemas are deliberately non-strict (S0,
+    // reused verbatim): unknown keys nested INSIDE compute/execution/network/
+    // storage are stripped after the pre-parse guard, so a junk-only block is
+    // canonically the omitted block, while a junk+known block keeps the known
+    // field's semantics. Top-level unknown keys stay strictly rejected.
+    expect(
+      fingerprintOf({ ...baseRequest(), network: { junk: { deep: [1, 2, 3] } } }),
+    ).toBe(fingerprintOf(baseRequest()));
+    const junkPlusKnown = { ...baseRequest(), network: { junk: "strip-me", egress_class: "internet" } };
+    const parsed = JobFromRevisionRequestSchema.parse(junkPlusKnown);
+    expect(Object.keys(parsed.network)).not.toContain("junk");
+    expect(parsed.network.egress_class).toBe("internet");
+    expect(fingerprintOf(junkPlusKnown)).not.toBe(fingerprintOf(baseRequest()));
+  });
+
+  it("P2 pin: the pre-parse guard still rejects hostile shapes under to-be-stripped unknown keys", () => {
+    // Stripping happens AFTER the wire guard: reserved own keys and sparse
+    // arrays under an unknown (later-stripped) key are denied pre-parse and
+    // can never ride the strip path into a clean fingerprint.
+    expect(
+      parseJobFromRevisionRequest({ ...baseRequest(), network: JSON.parse('{"junk":{"__proto__":"pwn"}}') }),
+    ).toMatchObject({ ok: false, failure: { code: "invalid_request" } });
+    expect(
+      parseJobFromRevisionRequest({
+        ...baseRequest(),
+        network: { junk: { list: sparseWithHole(["a"], 0) } },
+      }),
+    ).toMatchObject({ ok: false, failure: { code: "invalid_request" } });
   });
 });

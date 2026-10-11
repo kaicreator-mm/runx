@@ -59,12 +59,16 @@ export const JOB_FROM_REVISION_IDENTITY_VERSION = 1 as const;
  * - values are copied from OWN data descriptors only; accessor getters are
  *   never invoked and Proxy `get` traps are never consulted (F-02);
  * - reserved own keys (`__proto__`/`constructor`/`prototype`), symbol keys,
- *   accessor/vanishing descriptors, non-index array keys, sparse arrays,
+ *   accessor/vanishing descriptors, non-index array keys, sparse arrays
+ *   (density is checked against the authoritative wire `length`, so holes
+ *   like `["echo", ,]` can never compact into a shorter dense alias — F-04),
  *   functions, cycles (F-01) and nesting beyond depth 64 fail closed;
  * - the snapshot is recursively revalidated (reserved/symbol/accessor-free,
- *   depth-bounded) and deep-frozen, so exactly ONE authoritative immutable
- *   plain wire snapshot feeds the Zod pipeline below — the untrusted original
- *   is never re-read afterwards;
+ *   depth-bounded) and deep-frozen with seen-set memoized walks, so shared
+ *   input sub-objects cost one validation/freeze per UNIQUE node, not one per
+ *   logical occurrence (near-linear on shared DAGs — F-06); exactly ONE
+ *   authoritative immutable plain wire snapshot feeds the Zod pipeline below —
+ *   the untrusted original is never re-read afterwards;
  * - every anomaly inside the pipeline becomes a typed `invalid_request`
  *   denial; nothing escapes uncaught.
  * Valid requests keep their original identity version and fingerprint.
@@ -119,6 +123,23 @@ function snapshotWireArray(
   memo: WeakMap<object, unknown>,
   depth: number,
 ): unknown[] {
+  // F-04 (#287): the wire `length` is authoritative and density is checked
+  // against it. A dense array owns one index property for EVERY index below
+  // `length`, so any gap (hole, e.g. `["echo", ,]` whose own index keys are
+  // only "0" while length is 2) means ownIndexCount !== length and must fail
+  // closed BEFORE the snapshot is built — silently compacting it to a shorter
+  // dense array would alias the clean request fingerprint and let a different
+  // workload replay under the same idempotency key. The length is read from
+  // its own property descriptor, so Proxy get traps stay unconsulted (F-02).
+  const lengthOwn = Object.getOwnPropertyDescriptor(input, "length");
+  if (
+    !isDataValueDescriptor(lengthOwn) ||
+    typeof lengthOwn.value !== "number" ||
+    !Number.isSafeInteger(lengthOwn.value) ||
+    lengthOwn.value < 0
+  ) {
+    throw new WireShapeError("array without a plain numeric own length in request wire");
+  }
   const indexed: [number, unknown][] = [];
   for (const key of Reflect.ownKeys(input)) {
     if (key === "length") continue; // array bookkeeping; density is re-derived below
@@ -126,7 +147,14 @@ function snapshotWireArray(
     if (!/^(0|[1-9][0-9]*)$/.test(name)) {
       throw new WireShapeError("non-index own property in request wire array");
     }
-    indexed.push([Number(name), value]);
+    const index = Number(name);
+    if (index >= lengthOwn.value) {
+      throw new WireShapeError("own index beyond array length in request wire");
+    }
+    indexed.push([index, value]);
+  }
+  if (indexed.length !== lengthOwn.value) {
+    throw new WireShapeError("sparse array in request wire");
   }
   indexed.sort((a, b) => a[0] - b[0]);
   const out: unknown[] = [];
@@ -168,13 +196,23 @@ function snapshotWireValue(
  * Recursive revalidation of the built snapshot (defense in depth): the
  * authoritative snapshot must be plain, reserved/symbol/accessor-free and
  * depth-bounded before anything downstream may read it.
+ *
+ * F-06 (#287): the snapshot of a legitimately shared input is itself a DAG
+ * (the snapshot memo maps equal inputs to equal snapshot nodes), so a naive
+ * recursion re-walks shared subtrees once per occurrence — exponential in the
+ * sharing fanout. The `seen` set makes the walk visit each unique node once
+ * (near-linear in snapshot size). The depth check runs BEFORE the seen check,
+ * so the depth<=64 semantics are byte-for-byte preserved: any node position
+ * beyond depth 64 still fails closed exactly as before.
  */
-function assertPlainWireSnapshot(value: unknown, depth = 0): void {
+function assertPlainWireSnapshot(value: unknown, seen: WeakSet<object>, depth = 0): void {
   if (value === null || typeof value !== "object") {
     if (typeof value === "function") throw new WireShapeError("function value in wire snapshot");
     return;
   }
   if (depth > MAX_WIRE_DEPTH) throw new WireShapeError("wire snapshot exceeds the depth limit");
+  if (seen.has(value)) return; // shared-DAG node already fully validated
+  seen.add(value);
   for (const key of Reflect.ownKeys(value)) {
     if (typeof key !== "string" || RESERVED_OWN_KEYS.has(key)) {
       throw new WireShapeError("reserved or symbol key leaked into the wire snapshot");
@@ -183,15 +221,22 @@ function assertPlainWireSnapshot(value: unknown, depth = 0): void {
     if (!isDataValueDescriptor(own)) {
       throw new WireShapeError("accessor leaked into the wire snapshot");
     }
-    assertPlainWireSnapshot(own.value, depth + 1);
+    assertPlainWireSnapshot(own.value, seen, depth + 1);
   }
 }
 
-function deepFreezeWireSnapshot(value: unknown): unknown {
+/**
+ * Deep-freezes the validated snapshot. Like the assertion above, the walk is
+ * seen-set memoized (F-06): each unique node is frozen exactly once instead of
+ * once per shared occurrence, and the seen set doubles as a cycle guard.
+ */
+function deepFreezeWireSnapshot(value: unknown, seen: WeakSet<object>): unknown {
   if (value !== null && typeof value === "object") {
+    if (seen.has(value)) return value; // shared-DAG node already frozen
+    seen.add(value);
     Object.freeze(value);
     for (const key of Object.keys(value)) {
-      deepFreezeWireSnapshot((value as Record<string, unknown>)[key]);
+      deepFreezeWireSnapshot((value as Record<string, unknown>)[key], seen);
     }
   }
   return value;
@@ -205,8 +250,8 @@ function deepFreezeWireSnapshot(value: unknown): unknown {
  */
 function authoritativeWireSnapshot(input: unknown): unknown {
   const snapshot = snapshotWireValue(input, new WeakSet(), new WeakMap(), 0);
-  assertPlainWireSnapshot(snapshot);
-  return deepFreezeWireSnapshot(snapshot);
+  assertPlainWireSnapshot(snapshot, new WeakSet());
+  return deepFreezeWireSnapshot(snapshot, new WeakSet());
 }
 
 type GuardedWire = { ok: true; value: unknown } | { ok: false };
