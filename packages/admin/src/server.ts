@@ -24,6 +24,8 @@ import { environmentUiModule } from "./ui/environment-pages.ts";
 // UX002 Execution / History UI (S4 THIRD holder, #130): additive module import
 // for the single use() call below (one registration through the UX001 seam).
 import { executionUiModule } from "./ui/execution-pages.ts";
+import { workloadCreateUiModule } from "./ui/console-workload-create.ts";
+import { ADMIN_JFR_API_PATH, createAdminJobFromRevisionFacade } from "./job-from-revision-api.ts";
 
 /**
  * 把底层原始报错翻译成人话：按已知模式（前缀/包含匹配，大小写不敏感）给出
@@ -125,6 +127,8 @@ export const AdminServerConfigSchema = z.object({
   // closed with typed 503 (legacy routes unchanged).
   applicationAssertionSecret: z.string().nullish(),
   applicationAssertionKeyId: z.string().default(APPLICATION_ASSERTION_KEY_ID),
+  /** T01 W01: explicit deployment-effective tenant for the successor lane. */
+  effectiveTenant: z.string().min(1).nullish(),
   reportsDir: z.string().default("verify-reports"),
   bootstrapPassword: z.string().nullish(),
   autoRefreshSeconds: z.number().int().positive().default(15),
@@ -2747,6 +2751,39 @@ export function createAdminServer(
     },
   );
 
+  // W01 successor Admin route: authenticate the ACTUAL stored session or
+  // Bearer principal via legacy requireRole BEFORE calling the leaf facade.
+  // Reuse its CSRF check, no body/query-supplied tenant, role or identity.
+  const jobFromRevisionFacade = createAdminJobFromRevisionFacade({
+    effectiveTenant: config.effectiveTenant ?? "",
+    controlPlaneUrl: config.controlPlaneUrl,
+    channel: {
+      secret: config.applicationAssertionSecret ?? null,
+      keyId: config.applicationAssertionKeyId,
+    },
+  });
+  app.post(ADMIN_JFR_API_PATH, async (req, reply) => {
+    const auth = requireRole("operator")(req, reply);
+    if (!auth) return reply;
+    if (!config.effectiveTenant) {
+      return reply.status(503).send({
+        ok: false, error: { code: "unavailable", message: "deployment-effective tenant is not configured" },
+      });
+    }
+    const requestPath = req.url.split("?")[0] ?? "";
+    const answer = await jobFromRevisionFacade.handle({
+      auth,
+      method: req.method,
+      path: requestPath,
+      query: (req.query ?? {}) as Record<string, unknown>,
+      body: req.body,
+      csrfVerified: auth.via === "token" || (req.body != null &&
+        typeof req.body === "object" &&
+        (req.body as Record<string, unknown>)["_csrf"] === auth.csrf),
+    });
+    return reply.status(answer.status).send(answer.body);
+  });
+
   // ---- UX001 Environment Management UI (S4 SECOND holder, #129) -----------
   // Additive registration only, through the shared ui/ seam: the legacy routes
   // and the API002 block above are untouched. UX002 (S4 third holder) later
@@ -2773,6 +2810,9 @@ export function createAdminServer(
   // output), execution history with diagnostics. Legacy routes, the API002
   // block and the UX001 module above stay untouched.
   uiRouter.use(executionUiModule());
+  // W01 is the only production mount of the merged U03 leaf. Keep the
+  // legacy /jobs/new and /environments routes unchanged.
+  uiRouter.use(workloadCreateUiModule());
   uiRouter.registerAll({
     app,
     page,
@@ -2805,6 +2845,8 @@ export async function main(): Promise<void> {
     controlPlaneAdminToken: process.env.ECF_ADMIN_TOKEN ?? process.env.ECF_CP_ADMIN_TOKEN ?? undefined,
     applicationAssertionSecret: process.env.ECF_APPLICATION_ASSERTION_SECRET ?? undefined,
     applicationAssertionKeyId: process.env.ECF_APPLICATION_ASSERTION_KEY_ID ?? undefined,
+    // Not a tenant switch: only an explicit deployment operator config pin.
+    effectiveTenant: process.env.ECF_DEPLOYMENT_EFFECTIVE_TENANT ?? undefined,
     reportsDir: process.env.ECF_REPORTS_DIR ?? undefined,
     bootstrapPassword: process.env.ECF_ADMIN_BOOTSTRAP_PASSWORD ?? undefined,
   });
