@@ -1,6 +1,7 @@
 # runx v0.6 — Five-Lane Task DAG R0
 
-Status: **DRAFT / fresh independent DAG review NOT_RUN / DAG Freeze NO / Task Issues NOT_AUTHORIZED / implementation NO**  
+Status: **R1 BOUNDED REPAIR CANDIDATE / fresh successor review REQUIRED / DAG Freeze NO / Task Issues NOT_AUTHORIZED / implementation NO**
+R0 review authority: #337@6112926775 CHANGES_REQUIRED (P0=0/P1=1/P2=2). All R1 changes are DAG-only; frozen Product/L2 and existing source remain untouched.  
 Controller: Issue #335  
 Frozen L2 checkpoint: `e4dddb9bbb629d1bf7778e7e7c90297b8ef2c303`
 
@@ -34,6 +35,7 @@ Conditional mechanisms are not promoted by this DAG:
 - U-S1 NFS physical stale-writer fencing remains `E3 NOT_RUN`;
 - U-N1 BuildKit/host egress remains `E3 NOT_RUN`;
 - real provider fresh-boot, Native parity, ingress failed-withdraw/stream revocation and total cost remain `NOT_RUN`;
+- **Conditional evidence disposition is not required provider PASS**: real validators return `QUALIFIED | NOT_QUALIFIED_DISABLED | BLOCKED_MISSING_EVIDENCE` for a specific *admitted mechanism/capability tuple*, with actual observed E3 receipts when required. `NOT_QUALIFIED_DISABLED` never grants that feature, never upgrades to PASS, and never substitutes a Frozen Product P0 critical journey. The Release Controller can qualify only a declared supported capability set whose frozen P0 journeys are actually satisfied; missing P0 behavior => HOLD or explicit Product contradiction/amendment, never silent waiver.
 - containerd implementation is not a P0 node until measured parity/benefit justifies it;
 - optional rclone/L3 archive is not release-critical and is omitted from the mandatory P0 source path.
 
@@ -60,7 +62,7 @@ W0 tasks own **new dedicated contract files + focused tests only**. `packages/co
 - **A01 Integration API/MCP facade core** after C01,T01,K01.
 - **S01 WorkspaceBinding + NFS materialization core** after C02,T01,K01.
 - **N01 NetworkProfile/proxy/BuildKit-host enforcement core** after C03,T01,K01.
-- **R01 Docker/Native admitted execution core** after C04,T01,K01,B01.
+- **R01 Docker baseline and conditional Native admitted execution core** after C04,T01,K01 for Docker/core work. Native-specific adapter/admission work is internally **gated by B01 integration**, without blocking independent Docker baseline changes; no Native code can be admitted/published without B01 facts and applicable Q04 proof. X01 still depends on both R01 and B01.
 - **E01 Service long-running EXECUTE + fenced STOP core** after C05,T01,K01.
 - **G01 Cell ingress guard + IngressProvider core** after C03,C05,T01,K01,N01,E01.
 
@@ -86,13 +88,13 @@ After X01, run in parallel where host/provider prerequisites are available:
 
 ### W6 — cross-lane equivalence/cost
 
-- **Q05 Docker/Native × Local/NFS equivalence + total-cost qualification** after Q01,Q02,Q03,Q04,Q06. Compare functional outputs and separate security/fence/network/filesystem behavior. Measure image/snapshot, Worker disk, NFS/storage/network/object/compute and ingress operational cost; no assumed savings.
+- **Q05 Docker/Native × Local/NFS equivalence + total-cost qualification** after the *terminal evidence/disposition* from Q01,Q02,Q03,Q04,Q06 (dependencies do not assert success). Run all *actually qualified* tuples, maintain a four-cell declared matrix with each unsupported/unqualified cell `NOT_RUN_UNSUPPORTED` plus exact failing precondition and underlying E3 evidence, and never call a partial matrix a full equivalence PASS. Compare functional outcomes separately from security/fence/network/filesystem behavior; cost includes image/snapshot, Worker disk, NFS/storage/network/object/compute and ingress. If a Frozen Product P0 journey cannot be delivered by any qualified mechanism, Q05 reports a Product blocker rather than relabeling failure as allowed omission.
 
 ### W7 — version closure
 
-- **Q07 Full regression / Hidden Validation / packaging / Release Qualification** after Q01–Q06. PR/Task PASS is not Release PASS.
+- **Q07 Full regression / Hidden Validation / packaging / Release Qualification** after Q01–Q06 terminal evidence/dispositions. Release may consider **only** an explicitly supported/qualified capability set and verified Product P0 journeys (including CJ2 Workspace continuity and CJ7 stable ingress); rejected/conditional options remain disabled and labeled unsupported, not quietly defaulted. If P0 has no qualified implementation or evidence is missing, HOLD / Product contradiction route. PR/Task PASS is not Release PASS.
 
-Graph is acyclic. Initial post-DAG-Freeze source wave is C01/C02/C03/C04/C05 in parallel; no implementation can start until this DAG itself is independently reviewed and frozen and executable Task Packs are materialized.
+Graph is acyclic. Conditional validator DAG edges mean **terminal disposition/evidence received**, not implicit real E3 PASS. Initial post-DAG-Freeze source wave is C01/C02/C03/C04/C05 in parallel; no implementation can start until this DAG itself is independently reviewed and frozen and executable Task Packs are materialized.
 
 ## 4. Node Task-Pack requirements
 
@@ -211,20 +213,20 @@ Graph is acyclic. Initial post-DAG-Freeze source wave is C01/C02/C03/C04/C05 in 
 **Deps:** C03,T01,K01.  
 **Preferred write-set:** new network profile/effect modules, bounded existing relay/npm/PyPI and build-adapter network config hooks; no central CP server registration.
 
-**Tests:** npm/PyPI/OCI/Git authority/provenance; proxy failure no widened egress; BuildKit builder context separately configured/measured; Cell NFS host route separate from job netns; metadata denied; DNS/proxy drift invalidates readiness.  
+**Tests:** P0 npm/PyPI relays, OCI/BuildKit mirror/digest/source provenance and bounded generic HTTP(S) forwarding; proxy failure no widened egress; BuildKit builder context separately configured/measured; Cell NFS host route separate from job netns; metadata denied; DNS/proxy drift invalidates readiness. Git/Maven/Go/OS package adapter implementations are OPTIONAL only after separate demand/evidence, not assumed P0.  
 **Contract:** protocol-specific mechanisms + bounded Squid, no universal dependency authority/TLS interception.  
-**Implementation:** reuse current JobGate/reuse policy/relay modules and native OCI/BuildKit configs.  
+**Implementation:** reuse current JobGate/reuse policy/relay modules and native OCI/BuildKit configs. Squid is a bounded forwarding adapter, not a universal package cache; Git/Maven/Go/OS package backends are not implicitly in this task.  
 **Failure Handling:** POLICY_DENIED/UNAVAILABLE, never fallback-origin drift.  
 **Reference:** Frozen L2 §6, U-N1.
 
 ### R01 — admitted execution / Docker baseline / conditional Native
 
-**Deps:** C04,T01,K01,B01.  
-**Preferred write-set:** new CP execution-plan admission module and bounded node-agent runtime/native modules/tests. Service control files reserved E01.
+**Deps:** C04,T01,K01 for Docker/core admission; B01 integration is a **local stage gate** before Native-specific code/effects and prior to the final Native admission terminal.  
+**Preferred write-set:** new CP execution-plan admission module and bounded node-agent runtime/native modules/tests. Existing gated Docker remains independently valid and does not wait for image bake. Service control files reserved E01.
 
 **Tests:** Docker verified OCI/digest/gate path unchanged; Native only dedicated qualified VM with app digest/ABI/network/isolation; wrong provider/arch or missing proof zero effects; no post-effect backend switch/replay; P0 Service rejects Native/containerd.  
 **Contract:** discriminated AdmittedExecutionPlan is admission result, not a second RuntimeRevision authority.  
-**Implementation:** reuse OCI gated runtime and existing ProcessRuntime only after explicit eligibility; containerd remains unsupported unless later evidence/task amendment.  
+**Implementation:** Stage A may implement Docker/core admission after C04,T01,K01 and be reviewed/integrated independently; Stage B Native integration consumes B01's verified image contract after B01 PR merge, under the same R01 owner and a bounded follow-on concern/PR only if required by one-concern/one-PR. This internal gate does not create a new Task DAG node or a duplicate runtime identity. Native stays OFF/UNSUPPORTED until B01/Q04 proof. Reuse OCI gated runtime and existing ProcessRuntime only after explicit eligibility; containerd remains unsupported unless later evidence/task amendment.  
 **Failure Handling:** UNSUPPORTED/BLOCKED before worker/provider effect.  
 **Reference:** Frozen L2 D-08/D-08b.
 
@@ -285,45 +287,45 @@ Graph is acyclic. Initial post-DAG-Freeze source wave is C01/C02/C03/C04/C05 in 
 
 **Deps:** X01,S01. Source read-only validator.  
 **Tests:** two real hosts/owners, active writer crash/network partition/replacement, stale mount write attempt, successor RW withheld until physical fence proven; RO app and checkpoint durability.  
-**Failure:** feature remains conditional/unsupported; no waiver.  
+**Failure:** record `NOT_QUALIFIED_DISABLED` with E3 negative evidence, keep NFS RW OFF. Product CJ2 must still be actually satisfied by an admitted alternative or Q07 remains HOLD (no unconditional waiver).  
 **Reference:** U-S1/CJ2.
 
 ### Q03 — U-N1 real BuildKit/host egress qualification
 
 **Deps:** X01,N01. Source read-only validator.  
 **Tests:** BuildKit builder egress vs ordinary Job netns, NFS host route, allowed protocol proxies/origins, proxy failure, metadata deny, measured bytes/readback.  
-**Failure:** optimization remains conditional; no policy widening.  
+**Failure:** record `NOT_QUALIFIED_DISABLED` for any unproven proxy/host-binding mode and keep it OFF; missing evidence is `BLOCKED_MISSING_EVIDENCE`, never a silent allowance or policy widening.  
 **Reference:** U-N1/CJ3.
 
 ### Q04 — real Cloud image + Native qualification
 
 **Deps:** X01,B01,R01. Source read-only real-provider validator.  
 **Tests:** prepare→CreateImage→distinct fresh boot→agent/ABI/network/deps/secret cleanup; qualified Native admission and Docker baseline; provider minimum disk facts.  
-**Failure:** Native/default image remains unsupported/conditional.  
+**Failure:** record `NOT_QUALIFIED_DISABLED` for real-provider image/Native tuple that fails, preserve tested Docker baseline without false parity; required CJ4 image reuse still needs a qualified path or explicit Product disposition before release.  
 **Reference:** D-07/D-08, CJ4.
 
 ### Q06 — real Service/Ingress currentness qualification
 
 **Deps:** X01,E01,G01. Source read-only real external-route validator.  
 **Tests:** Worker has no public IP; stable endpoint through guard; forced epoch rollover + failed provider withdraw; old endpoint denies and never hits retired execution; CP outage deny; existing stream revocation; provider/tunnel false health.  
-**Failure:** Exposure remains UNAVAILABLE/conditional, never stale allow.  
+**Failure:** record `NOT_QUALIFIED_DISABLED` for failed chosen ingress provider/guard tuple; Exposure remains UNAVAILABLE, never stale allow. Frozen CJ7 must still have an actual qualified implementation or release HOLD.  
 **Reference:** D-09d/e, CJ7.
 
 ### Q05 — four-cell equivalence + total cost
 
 **Deps:** Q01,Q02,Q03,Q04,Q06. Source read-only evaluator; fixes go back to owning source task.  
-**Tests:** Docker+Local / Docker+NFS / qualified Native+Local / qualified Native+NFS on pinned app/input; compare output separately from fence/network/storage failures; end-to-end cost including image/snapshot, minimum Worker disk, shared storage, traffic/object/compute/ingress operations.  
-**Contract:** measured default qualification only, not feature implementation.  
-**Failure:** no default promotion when equivalence/security/cost negative or unknown.  
+**Tests:** record the exact four-cell Docker+Local / Docker+NFS / Native+Local / Native+NFS matrix on pinned app/input. Execute only admitted qualified cells; mark each failed prerequisite cell `NOT_RUN_UNSUPPORTED` (not PASS or equivalence) and compare remaining output/fence/network/storage failures. Record end-to-end cost including image/snapshot, minimum Worker disk, shared storage, traffic/object/compute/ingress.  
+**Contract:** measured qualified default/subset decision only, not feature implementation.  
+**Failure:** no default promotion when equivalence/security/cost negative or unknown; if CJ5 or other frozen P0 journey is uncovered, Q07 remains HOLD and routes to Product authority rather than treating a disabled feature as a PASS.  
 **Reference:** CJ5/CJ6.
 
 ### Q07 — Version Closure / Release Qualification
 
 **Deps:** Q01,Q02,Q03,Q04,Q05,Q06.  
-**Tests:** affected + full regression, CJ1–CJ8, restart/migration/outages, applicable confidential Hidden Validation, packaging/install/rollback, independent release review and baseline/tag checks.  
+**Tests:** affected + full regression, CJ1–CJ8 **over the declared supported capability set**, restart/migration/outages, applicable confidential Hidden Validation, packaging/install/rollback, independent release review and baseline/tag checks. Preserve negative evidence and explicit disabled-feature matrix.  
 **Contract:** Release Qualification is separate from all PR/Task reviews.  
 **Implementation:** evidence/closure only; source defects return to owning concerns.  
-**Failure:** HOLD on P0/P1/unknown critical journey; no fabricated validation PASS.  
+**Failure:** HOLD on uncovered Frozen Product P0/CJ, P0/P1 release defect or unverified required tuple; optional failed provider/feature remains `NOT_QUALIFIED_DISABLED` with honest disclosure, never a blanket waiver or fabricated validation PASS.  
 **Reference:** Program #318 G5 and pinned ADS.
 
 ## 5. Write-set concurrency reservations
@@ -359,10 +361,12 @@ This file is a candidate only. A **fresh independent reviewer** must bind exact 
 - five W0 tasks actually disjoint;
 - K01/T01/X01 single-writer reservations;
 - no missing Service STOP or ingress stale-route authority;
-- real U-S1/U-N1/Image/Ingress/equivalence/cost gates remain NOT_RUN until validators execute;
+- real U-S1/U-N1/Image/Ingress/equivalence/cost gates remain NOT_RUN until validators execute, with tri-state qualified/disabled/missing dispositions and NO release of uncovered Product P0 critical journeys;
 - containerd/rclone are not silently promoted;
 - Task Packs are small enough for bounded builders and contain the five required slots;
 - no implementation Issue/worker is dispatched before separate DAG Freeze.
+
+**R1 bounded repair mapping:** RUNX337-P1-01 = tri-state conditional evidence Q01–Q07 and strict P0 journey release rule; RUNX337-P2-01 = Docker/core R01 unblocked from B01 while Native stage gates B01/Q04; RUNX337-P2-02 = N01 initial ecosystem P0 narrowed to npm/PyPI/OCI/BuildKit and bounded HTTP. All require fresh independently reviewed exact R1 HEAD/blob, no author self-PASS.
 
 Verdict: `PASS_FOR_DAG_FREEZE | CHANGES_REQUIRED | BLOCKED`.
 
