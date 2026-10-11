@@ -29,7 +29,7 @@ import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { AdminStore } from "../src/users.ts";
 import { createAdminServer } from "../src/server.ts";
-import type { AdminServerConfig, SshAccessControl, WebSshHandle, WebSshSessionInfo } from "../src/server.ts";
+import type { AdminRuntime, AdminServerConfig, NodeImageAdminHandle, SshAccessControl, WebSshHandle, WebSshSessionInfo } from "../src/server.ts";
 import { APPLICATION_API_CONTRACT_VERSION, AdminControlPlaneAssertionSchema } from "@ecf/contracts";
 
 const BOOTSTRAP_PW = "s01-tenant-scope-bootstrap-pw";
@@ -90,7 +90,7 @@ const LEGACY_CP_ROUTES = (extra: Array<{ match: (method: string, url: string) =>
 
 function makeServer(
   opts: Partial<AdminServerConfig> = {},
-  runtime: { webSsh?: WebSshHandle; sshAccess?: SshAccessControl } = {},
+  runtime: AdminRuntime = {},
 ): { app: FastifyInstance; store: AdminStore } {
   const server = createAdminServer(
     {
@@ -1446,4 +1446,142 @@ describe("S01 display feed pins — GET /users and GET /tokens listings (F293-03
       await app.close();
     }
   });
+});
+
+
+// ---------------------------------------------------------------------------
+// F299-01: the remaining legacy metadata/render and image-build write guards.
+// These use a mixed historical tenant feed to ensure that S01 pins both
+// reads and effects BEFORE any cross-tenant value escapes.
+// ---------------------------------------------------------------------------
+
+function nodeImageStub() {
+  const builds: Array<{ provider: string; region: string; instance_id: string; name: string }> = [];
+  const handle: NodeImageAdminHandle = {
+    revisions: () => [],
+    activeRevisionId: () => null,
+    builds: () => [],
+    buildFromInstance: async (input) => {
+      builds.push(input);
+      return {
+        id: "b-s01", provider: input.provider, region: input.region,
+        instance_id: input.instance_id, name: input.name,
+        image_id: null, state: "creating", error: null,
+        started_at: "2026-10-11T00:00:00Z", revision_id: null,
+      };
+    },
+    bakeFull: async () => { throw new Error("unexpected bakeFull"); },
+    register: async () => { throw new Error("unexpected register"); },
+  };
+  return { handle, builds };
+}
+
+describe("S01 F299-01 — remaining legacy /topo, /network, /images tenancy", () => {
+  for (const url of ["/topo", "/network"]) {
+    it(`GET ${url} hides all foreign lease and Job metadata for viewer`, async () => {
+      const stub = recordedFetch(mixedLeaseFeedRoutes([
+        {
+          match: (method, path) => method === "GET" && path.includes("/v1/jobs") && !path.includes("/v1/jobs/"),
+          respond: () => ({ status: 200, body: { jobs: [ownJob, foreignJob] } }),
+        },
+      ]));
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = stub.fetch;
+      const { app, store } = makeServer();
+      try {
+        await app.ready();
+        const { cookie } = await login(app, store, `f299-${url.slice(1)}`, "pw-12345678", "viewer");
+        const resp = await app.inject({ method: "GET", url, headers: { cookie } });
+        expect(resp.statusCode).toBe(200);
+        expect(resp.body).not.toContain("i-feed-fgn");
+        expect(resp.body).not.toContain("cn-foreign-9");
+        expect(resp.body).not.toContain("aws-overseas");
+        expect(resp.body).not.toContain("job-fgn-9");
+        expect(resp.body).not.toContain(FOREIGN);
+        if (url === "/topo") {
+          expect(resp.body).toContain("i-feed-own");
+          expect(resp.body).toContain("运行");
+        } else {
+          expect(resp.body).toContain("i-feed-own");
+        }
+      } finally {
+        globalThis.fetch = realFetch;
+        store.close();
+        await app.close();
+      }
+    });
+  }
+
+  it("GET /images admin only offers current-tenant active lease targets", async () => {
+    const stub = recordedFetch(mixedLeaseFeedRoutes());
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = stub.fetch;
+    const images = nodeImageStub();
+    const { app, store } = makeServer({}, { nodeImages: images.handle });
+    try {
+      await app.ready();
+      const { cookie } = await login(app, store, "f299-images-root", "pw-12345678", "admin");
+      const resp = await app.inject({ method: "GET", url: "/images", headers: { cookie } });
+      expect(resp.statusCode).toBe(200);
+      expect(resp.body).toContain("i-feed-own");
+      expect(resp.body).not.toContain("i-feed-fgn");
+      expect(resp.body).not.toContain(FOREIGN);
+    } finally {
+      globalThis.fetch = realFetch;
+      store.close();
+      await app.close();
+    }
+  });
+
+  it("POST /images/build denies guessed foreign AND absent IDs before cloud mutation", async () => {
+    const stub = recordedFetch(mixedLeaseFeedRoutes());
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = stub.fetch;
+    const images = nodeImageStub();
+    const { app, store } = makeServer({}, { nodeImages: images.handle });
+    try {
+      await app.ready();
+      const session = await login(app, store, "f299-image-build", "pw-12345678", "admin");
+      for (const instanceId of ["i-feed-fgn", "i-nonexistent"]) {
+        const resp = await injectJson(app, { session }, "POST", "/images/build", {
+          instance: `aws-overseas|cn-foreign-9|${instanceId}`, name: "f299-image",
+        });
+        expect(resp.statusCode).toBe(302);
+        expect(decodeURIComponent(String(resp.headers.location ?? ""))).toContain("实例不存在或不可见");
+        expect(images.builds).toHaveLength(0);
+      }
+      const allowed = await injectJson(app, { session }, "POST", "/images/build", {
+        instance: "aliyun|cn-own-1|i-feed-own", name: "f299-owned-image",
+      });
+      expect(allowed.statusCode).toBe(302);
+      expect(images.builds).toEqual([{
+        provider: "aliyun", region: "cn-own-1", instance_id: "i-feed-own", name: "f299-owned-image",
+      }]);
+    } finally {
+      globalThis.fetch = realFetch;
+      store.close();
+      await app.close();
+    }
+  });
+
+  for (const url of ["/topo", "/network", "/images"]) {
+    it(`GET ${url} on CP lease failure does not return a false success page`, async () => {
+      const stub = recordedFetch(leaseOutageRoutes());
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = stub.fetch;
+      const images = nodeImageStub();
+      const { app, store } = makeServer({}, { nodeImages: images.handle });
+      try {
+        await app.ready();
+        const { cookie } = await login(app, store, `f299-outage-${url.slice(1)}`, "pw-12345678", "admin");
+        const resp = await app.inject({ method: "GET", url, headers: { cookie } });
+        expect(resp.statusCode).toBeGreaterThanOrEqual(400);
+        expect(resp.body).not.toContain("（弹性为 0）");
+      } finally {
+        globalThis.fetch = realFetch;
+        store.close();
+        await app.close();
+      }
+    });
+  }
 });
