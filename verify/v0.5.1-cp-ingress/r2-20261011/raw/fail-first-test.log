@@ -1,0 +1,170 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i276-d01/packages/cli[39m
+
+ [31m❯[39m [30m[46m @ecf/cli [49m[39m test/private-cp-profile.test.ts [2m([22m[2m37 tests[22m[2m | [22m[31m7 failed[39m[2m)[22m[32m 55[2mms[22m[39m
+   [31m❯[39m private CP profile qualification (D01 #276) [2m(37)[22m
+     [32m✓[39m qualifying topologies (positive oracle for Q01) [2m(7)[22m
+       [32m✓[39m measured loopback bind with complete access policy is QUALIFIED[32m 8[2mms[22m[39m
+       [32m✓[39m measured private-network bind + explicit external-deny firewall fact is QUALIFIED[32m 3[2mms[22m[39m
+       [32m✓[39m container published-port bound to loopback counts as the ingress deny fact[32m 2[2mms[22m[39m
+       [32m✓[39m known + authenticating upstream proxy counts as the ingress deny fact[32m 1[2mms[22m[39m
+       [32m✓[39m QUALIFIED verdict carries the trusted Admin/worker positive oracle for the later real-host check[32m 1[2mms[22m[39m
+       [32m✓[39m an IPv4-mapped private bind with an explicit external-deny firewall fact is QUALIFIED (normalized as its embedded IPv4)[32m 1[2mms[22m[39m
+       [32m✓[39m evaluation is deterministic and pure (same input → identical verdict, no IO)[32m 1[2mms[22m[39m
+     [32m✓[39m counter-assumptions: no deny is inferred from optional token or default loopback [2m(8)[22m
+       [32m✓[39m optional adminToken alone never implies external denial: private bind without ingress facts is NOT_QUALIFIED[32m 2[2mms[22m[39m
+       [32m✓[39m CLI-default loopback provenance is not evidence of the deployment bind[32m 7[2mms[22m[39m
+       [32m✓[39m a firewall fact that explicitly does NOT deny external inbound fails the profile[32m 1[2mms[22m[39m
+       [32m✓[39m a firewall fact that does not cover the CP port does not qualify the profile[32m 0[2mms[22m[39m
+       [32m✓[39m container published-port bound to a public host IP does not qualify[32m 1[2mms[22m[39m
+       [32m✓[39m adminToken absence disqualifies even a loopback topology[32m 1[2mms[22m[39m
+       [32m✓[39m adminToken declared present without provenance source disqualifies[32m 0[2mms[22m[39m
+       [32m✓[39m missing trusted-caller declaration disqualifies (Q01 would have no positive oracle)[32m 0[2mms[22m[39m
+     [32m✓[39m single active CP/verifier process (in-memory nonce anti-replay) [2m(3)[22m
+       [32m✓[39m two active CP processes with an in-memory nonce store is BLOCKED[32m 1[2mms[22m[39m
+       [32m✓[39m two active verifier processes with an in-memory nonce store is BLOCKED[32m 1[2mms[22m[39m
+       [32m✓[39m declaring a shared-durable nonce store is unsupported by this CP build[32m 0[2mms[22m[39m
+     [31m❯[39m fail-closed: unsafe public / unknown facts are blocked, missing facts disqualify [2m(13)[22m
+       [32m✓[39m declared public-internet exposure is BLOCKED regardless of every other fact[32m 0[2mms[22m[39m
+       [32m✓[39m wildcard bind with a loopback-only exposure claim is a BLOCKED contradiction[32m 0[2mms[22m[39m
+       [32m✓[39m wildcard bind under private-network exposure without ingress facts is NOT_QUALIFIED[32m 0[2mms[22m[39m
+       [32m✓[39m unknown upstream proxy in front of the CP is BLOCKED even with a firewall fact[32m 0[2mms[22m[39m
+       [32m✓[39m unknown service token is BLOCKED[32m 1[2mms[22m[39m
+       [32m✓[39m hostname bind cannot be classified from a declaration and is NOT_QUALIFIED[32m 0[2mms[22m[39m
+[31m       [31m×[31m P1: a measured public bind declared as private-network exposure is a fail-closed contradiction (BLOCKED)[39m[32m 9[2mms[22m[39m
+[31m       [31m×[31m P1: a public bind never qualifies even with an external-deny firewall fact[39m[32m 2[2mms[22m[39m
+[31m       [31m×[31m P1: an IPv4-mapped public bind fails closed exactly like its embedded IPv4[39m[32m 1[2mms[22m[39m
+[31m       [31m×[31m P1: every non-loopback bind requires an external-deny fact (mapped private bind without one is NOT_QUALIFIED)[39m[32m 1[2mms[22m[39m
+[31m       [31m×[31m P2-1: a container published-port fact with an unclassifiable hostname hostIp never satisfies the ingress requirement[39m[32m 1[2mms[22m[39m
+[31m       [31m×[31m a container published-port fact bound to an IPv4-mapped private host IP counts as the ingress deny fact[39m[32m 1[2mms[22m[39m
+       [32m✓[39m malformed / non-object / empty declarations are BLOCKED, never thrown past the caller[32m 2[2mms[22m[39m
+     [31m❯[39m listen host classification [2m(2)[22m
+[31m       [31m×[31m classifies IPv4-mapped IPv6 literals as their embedded IPv4 (safe normalization)[39m[32m 1[2mms[22m[39m
+       [32m✓[39m classifies loopback, wildcard, private and hostname binds[32m 0[2mms[22m[39m
+     [32m✓[39m profileFromCliConfig (read-only use of the T01 CLI config) [2m(2)[22m
+       [32m✓[39m derives listen/adminToken/deployment facts from a parsed CLI config[32m 1[2mms[22m[39m
+       [32m✓[39m CLI config without adminToken yields an absent adminToken fact[32m 0[2mms[22m[39m
+     [32m✓[39m probe/summary output safety [2m(2)[22m
+       [32m✓[39m summaries and verdict JSON never echo operator free-text fields (secrets stay out)[32m 1[2mms[22m[39m
+       [32m✓[39m summary is deterministic multiline text naming the deployment concern[32m 1[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 7 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/private-cp-profile.test.ts[2m > [22mprivate CP profile qualification (D01 #276)[2m > [22mfail-closed: unsafe public / unknown facts are blocked, missing facts disqualify[2m > [22mP1: a measured public bind declared as private-network exposure is a fail-closed contradiction (BLOCKED)
+[31m[1mAssertionError[22m: expected 'QUALIFIED' to be 'BLOCKED' // Object.is equality[39m
+
+Expected: [32m"[7mBLOCK[27mED"[39m
+Received: [31m"[7mQUALIFI[27mED"[39m
+
+[36m [2m❯[22m test/private-cp-profile.test.ts:[2m345:30[22m[39m
+    [90m343|[39m         }),
+    [90m344|[39m       );
+    [90m345|[39m       expect(verdict.status).toBe("BLOCKED");
+    [90m   |[39m                              [31m^[39m
+    [90m346|[39m       expect(codes(verdict)).toContain("EXPOSURE_CONTRADICTION");
+    [90m347|[39m       expect(verdict.oracle).toBeUndefined();
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/7]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/private-cp-profile.test.ts[2m > [22mprivate CP profile qualification (D01 #276)[2m > [22mfail-closed: unsafe public / unknown facts are blocked, missing facts disqualify[2m > [22mP1: a public bind never qualifies even with an external-deny firewall fact
+[31m[1mAssertionError[22m: expected 'QUALIFIED' to be 'BLOCKED' // Object.is equality[39m
+
+Expected: [32m"[7mBLOCK[27mED"[39m
+Received: [31m"[7mQUALIFI[27mED"[39m
+
+[36m [2m❯[22m test/private-cp-profile.test.ts:[2m359:30[22m[39m
+    [90m357|[39m         }),
+    [90m358|[39m       );
+    [90m359|[39m       expect(verdict.status).toBe("BLOCKED");
+    [90m   |[39m                              [31m^[39m
+    [90m360|[39m       expect(codes(verdict)).toContain("EXPOSURE_CONTRADICTION");
+    [90m361|[39m       expect(verdict.oracle).toBeUndefined();
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/7]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/private-cp-profile.test.ts[2m > [22mprivate CP profile qualification (D01 #276)[2m > [22mfail-closed: unsafe public / unknown facts are blocked, missing facts disqualify[2m > [22mP1: an IPv4-mapped public bind fails closed exactly like its embedded IPv4
+[31m[1mAssertionError[22m: expected 'QUALIFIED' to be 'BLOCKED' // Object.is equality[39m
+
+Expected: [32m"[7mBLOCK[27mED"[39m
+Received: [31m"[7mQUALIFI[27mED"[39m
+
+[36m [2m❯[22m test/private-cp-profile.test.ts:[2m370:30[22m[39m
+    [90m368|[39m         }),
+    [90m369|[39m       );
+    [90m370|[39m       expect(verdict.status).toBe("BLOCKED");
+    [90m   |[39m                              [31m^[39m
+    [90m371|[39m       expect(codes(verdict)).toContain("EXPOSURE_CONTRADICTION");
+    [90m372|[39m       expect(verdict.oracle).toBeUndefined();
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/7]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/private-cp-profile.test.ts[2m > [22mprivate CP profile qualification (D01 #276)[2m > [22mfail-closed: unsafe public / unknown facts are blocked, missing facts disqualify[2m > [22mP1: every non-loopback bind requires an external-deny fact (mapped private bind without one is NOT_QUALIFIED)
+[31m[1mAssertionError[22m: expected 'QUALIFIED' to be 'NOT_QUALIFIED' // Object.is equality[39m
+
+Expected: [32m"[7mNOT_[27mQUALIFIED"[39m
+Received: [31m"QUALIFIED"[39m
+
+[36m [2m❯[22m test/private-cp-profile.test.ts:[2m382:30[22m[39m
+    [90m380|[39m         }),
+    [90m381|[39m       );
+    [90m382|[39m       expect(verdict.status).toBe("NOT_QUALIFIED");
+    [90m   |[39m                              [31m^[39m
+    [90m383|[39m       expect(codes(verdict)).toContain("INGRESS_FACTS_MISSING");
+    [90m384|[39m       expect(verdict.oracle).toBeUndefined();
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/7]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/private-cp-profile.test.ts[2m > [22mprivate CP profile qualification (D01 #276)[2m > [22mfail-closed: unsafe public / unknown facts are blocked, missing facts disqualify[2m > [22mP2-1: a container published-port fact with an unclassifiable hostname hostIp never satisfies the ingress requirement
+[31m[1mAssertionError[22m: expected 'QUALIFIED' to be 'NOT_QUALIFIED' // Object.is equality[39m
+
+Expected: [32m"[7mNOT_[27mQUALIFIED"[39m
+Received: [31m"QUALIFIED"[39m
+
+[36m [2m❯[22m test/private-cp-profile.test.ts:[2m393:30[22m[39m
+    [90m391|[39m         }),
+    [90m392|[39m       );
+    [90m393|[39m       expect(verdict.status).toBe("NOT_QUALIFIED");
+    [90m   |[39m                              [31m^[39m
+    [90m394|[39m       expect(codes(verdict)).toContain("CONTAINER_PORT_HOST_UNCLASSIFI…
+    [90m395|[39m       expect(verdict.oracle).toBeUndefined();
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/7]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/private-cp-profile.test.ts[2m > [22mprivate CP profile qualification (D01 #276)[2m > [22mfail-closed: unsafe public / unknown facts are blocked, missing facts disqualify[2m > [22ma container published-port fact bound to an IPv4-mapped private host IP counts as the ingress deny fact
+[31m[1mAssertionError[22m: expected 'NOT_QUALIFIED' to be 'QUALIFIED' // Object.is equality[39m
+
+Expected: [32m"QUALIFIED"[39m
+Received: [31m"[7mNOT_[27mQUALIFIED"[39m
+
+[36m [2m❯[22m test/private-cp-profile.test.ts:[2m404:30[22m[39m
+    [90m402|[39m         }),
+    [90m403|[39m       );
+    [90m404|[39m       expect(verdict.status).toBe("QUALIFIED");
+    [90m   |[39m                              [31m^[39m
+    [90m405|[39m     });
+    [90m406|[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/7]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/private-cp-profile.test.ts[2m > [22mprivate CP profile qualification (D01 #276)[2m > [22mlisten host classification[2m > [22mclassifies IPv4-mapped IPv6 literals as their embedded IPv4 (safe normalization)
+[31m[1mAssertionError[22m: expected 'public' to be 'private' // Object.is equality[39m
+
+Expected: [32m"p[7mrivate[27m"[39m
+Received: [31m"p[7mublic[27m"[39m
+
+[36m [2m❯[22m test/private-cp-profile.test.ts:[2m418:53[22m[39m
+    [90m416|[39m   describe("listen host classification", () => {
+    [90m417|[39m     it("classifies IPv4-mapped IPv6 literals as their embedded IPv4 (s…
+    [90m418|[39m       expect(classifyListenHost("::ffff:10.0.0.1")).toBe("private");
+    [90m   |[39m                                                     [31m^[39m
+    [90m419|[39m       expect(classifyListenHost("::ffff:192.168.1.5")).toBe("private");
+    [90m420|[39m       expect(classifyListenHost("::ffff:172.16.0.1")).toBe("private");
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/7]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m7 failed[39m[22m[2m | [22m[1m[32m30 passed[39m[22m[90m (37)[39m
+[2m   Start at [22m 14:08:27
+[2m   Duration [22m 1.34s[2m (import 58%, transform 36%, tests 5%, worker 1%)[22m
+
