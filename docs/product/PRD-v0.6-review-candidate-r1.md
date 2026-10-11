@@ -5,7 +5,7 @@
 **Repository:** kaicreator-mm/runx  
 **Program controller:** Issue #318  
 **Product lanes:** #316, #305, #306, #317, #152  
-**L1 artifact:** docs/product/L1-PRODUCT-EVIDENCE-v0.6-review-candidate-r0.md (unchanged evidence)
+**L1 artifact:** docs/product/L1-PRODUCT-EVIDENCE-v0.6-review-candidate-r1.md (bounded authority repair; R0 remains historical)
 **R0 review finding authority:** Issue #324@6111828618 (P0=0 / P1=3 / P2=1; CHANGES_REQUIRED)
 **R0 Product source:** docs/product/PRD-v0.6-review-candidate-r0.md (historical, no freeze inheritance)  
 **Repository baseline:** main@6ede5192f7ed472c4c14b39f689ea736566f183f  
