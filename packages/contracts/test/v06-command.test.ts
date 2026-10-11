@@ -82,13 +82,24 @@ describe("C01 v0.6 bounded API contracts", () => {
       operation_id: "op-01", phase: "COMPLETED", observed_at: "2026-10-12T00:00:00Z",
       error: { code: "OPERATION_FAILED", safe_message: "not ready" },
     }).success).toBe(false);
-    expect(V06CommandOutcomeSchema.safeParse({
-      operation_id: "op-01", phase: "FAILED", observed_at: "2026-10-12T00:00:00Z",
-      error: { code: "OPERATION_FAILED", safe_message: "token=secret-credential" },
-    }).success).toBe(false);
+    for (const rawMessage of [
+      "token=secret-credential",
+      "failed at /home/alice/private/file",
+      "failed at https://internal.example/secret",
+      "stderr: /var/log/worker.log",
+    ]) {
+      expect(V06CommandOutcomeSchema.safeParse({
+        operation_id: "op-01", phase: "FAILED", observed_at: "2026-10-12T00:00:00Z",
+        error: { code: "OPERATION_FAILED", safe_message: rawMessage },
+      }).success).toBe(false);
+    }
     expect(V06CommandOutcomeSchema.safeParse({
       operation_id: "op-01", phase: "AMBIGUOUS", observed_at: "2026-10-12T00:00:00Z",
       error: { code: "AMBIGUOUS", safe_message: "provider state unknown" },
+    }).success).toBe(true);
+    expect(V06CommandOutcomeSchema.safeParse({
+      operation_id: "op-01", phase: "FAILED", observed_at: "2026-10-12T00:00:00Z",
+      error: { code: "UNAVAILABLE", safe_message: "resource unavailable" },
     }).success).toBe(true);
   });
 });
