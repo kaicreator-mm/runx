@@ -26,6 +26,7 @@ import { environmentUiModule } from "./ui/environment-pages.ts";
 import { executionUiModule } from "./ui/execution-pages.ts";
 import { workloadCreateUiModule } from "./ui/console-workload-create.ts";
 import { ADMIN_JFR_API_PATH, createAdminJobFromRevisionFacade } from "./job-from-revision-api.ts";
+import { projectJobSummary, projectReuseSource } from "./ui/console-observations.ts";
 
 /**
  * 把底层原始报错翻译成人话：按已知模式（前缀/包含匹配，大小写不敏感）给出
@@ -2726,6 +2727,34 @@ export function createAdminServer(
     return { jobs_total: jobs.length, by_state: byState, at: new Date().toISOString() };
   });
 
+  // W01 U02 trusted origin: CP I/O occurs inside authenticated Admin,
+  // caller-supplied telemetry provenance labels are never accepted as proof.
+  app.get("/api/v1/console/observations", async (req, reply) => {
+    const auth = requireRole("viewer")(req, reply);
+    if (!auth) return reply;
+    const tenant = tenantFilter(auth);
+    const observedAt = new Date().toISOString();
+    let jobs;
+    try {
+      const raw = await cp.listJobs({ tenant });
+      const rows = asArray<JobLike>(raw, "jobs")
+        .filter((j) => (j.spec?.job?.tenant ?? j.tenant ?? "default") === tenant);
+      jobs = projectJobSummary({
+        tenant, outcome: { kind: "ok" as const, value: rows, observedAt },
+        now: observedAt, maxAgeSeconds: 60,
+      });
+    } catch {
+      jobs = projectJobSummary({
+        tenant, outcome: { kind: "transport_error" as const, message: "CP owner unavailable" },
+      });
+    }
+    // Reuse has no authenticated owner port yet; never promote arbitrary
+    // client-provided hits, saved_bytes, or weak telemetry labels to KNOWN.
+    const reuse = (["oci", "npm", "pypi"] as const).map((ecosystem) =>
+      projectReuseSource({ ecosystem, tenant, telemetry: null, configured: false, supported: false }),
+    );
+    return reply.send({ jobs, reuse });
+  });
   // ---- API002 authenticated application API (S4 first holder, #127) ---------
   // Additive registration only: the existing legacy routes above are
   // untouched. The application routes resolve principals through the same
