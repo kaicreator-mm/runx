@@ -1,0 +1,10 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/i304-w01val[39m
+
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/w01-successor-routing.test.ts [2m([22m[2m12 tests[22m[2m)[22m[33m 1990[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m12 passed[39m[22m[90m (12)[39m
+[2m   Start at [22m 00:05:18
+[2m   Duration [22m 3.31s[2m (tests 64%, import 24%, transform 12%)[22m
+

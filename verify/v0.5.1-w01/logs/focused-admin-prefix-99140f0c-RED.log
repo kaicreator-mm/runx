@@ -1,0 +1,40 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/i304-w01val[39m
+
+ [31m❯[39m [30m[45m @ecf/admin [49m[39m test/w01-successor-routing-pre-fix-repro.test.ts [2m([22m[2m12 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 4117[2mms[22m[39m
+   [31m❯[39m W01 registered Admin A01 route and U03 actual UiModule [2m(12)[22m
+     [33m[2m✓[22m[39m a real operator session signs subject+fixed tenant and returns 202 Queued-only[33m 1453[2mms[22m[39m
+     [32m✓[39m denies {"role":"viewer","expected":403} before CP effect[32m 240[2mms[22m[39m
+     [32m✓[39m denies {"role":"admin","tenant":"foreign-w01","expected":403} before CP effect[32m 227[2mms[22m[39m
+     [32m✓[39m denies {"role":"operator","query":"?tenant=foreign-w01","expected":403} before CP effect[32m 240[2mms[22m[39m
+     [32m✓[39m denies {"role":"operator","data":{"tenant":"foreign-w01"},"expected":400} before CP effect[32m 258[2mms[22m[39m
+     [32m✓[39m denies {"role":"operator","data":{"runtime":{"digest":"sha256:bad"}},"expected":400} before CP effect[32m 235[2mms[22m[39m
+     [32m✓[39m denies {"role":"operator","csrf":"forged","expected":403} before CP effect[32m 226[2mms[22m[39m
+[31m     [31m×[31m unconfigured effective tenant and signer do not issue CP calls[39m[32m 299[2mms[22m[39m
+     [32m✓[39m unavailable CP owner never produces false zero or KNOWN reuse metrics[32m 243[2mms[22m[39m
+     [32m✓[39m foreign historical viewer never reads CP owner observations (no CP I/O)[32m 234[2mms[22m[39m
+     [32m✓[39m unproven deployment tenant never promotes CP observation to KNOWN[32m 228[2mms[22m[39m
+     [32m✓[39m U03 module is mounted through UI seam without changing old /jobs/new[32m 231[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/w01-successor-routing-pre-fix-repro.test.ts[2m > [22mW01 registered Admin A01 route and U03 actual UiModule[2m > [22munconfigured effective tenant and signer do not issue CP calls
+[31m[1mError[22m: UNIQUE constraint failed: users.username[39m
+[36m [2m❯[22m AdminStore.createUser src/users.ts:[2m128:8[22m[39m
+    [90m126|[39m     this.db
+    [90m127|[39m       .prepare("INSERT INTO users (username, pass_hash, role, tenant, …
+    [90m128|[39m       .run(username, hashPassword(password), role, tenant, now);
+    [90m   |[39m        [31m^[39m
+    [90m129|[39m     return this.findUser(username) as AdminUser;
+    [90m130|[39m   }
+[90m [2m❯[22m session test/w01-successor-routing-pre-fix-repro.test.ts:[2m74:9[22m[39m
+[90m [2m❯[22m test/w01-successor-routing-pre-fix-repro.test.ts:[2m139:29[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m11 passed[39m[22m[90m (12)[39m
+[2m   Start at [22m 01:00:15
+[2m   Duration [22m 6.27s[2m (tests 69%, import 19%, transform 12%)[22m
+

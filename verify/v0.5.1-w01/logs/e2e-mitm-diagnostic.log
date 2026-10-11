@@ -1,0 +1,60 @@
+PASS  seed: cp.sqlite opened via real SqliteStore, zero jobs
+# serve pid=4448 cp=http://127.0.0.1:51717
+# skew issued-90s-exp+300s: status=202 "job-263c1263-f5a5-4080-b4c8-b55e190bf2e6"
+# skew issued-5s-exp+180s: status=202 "job-98ac4489-8967-41d0-8fa2-5802cb2536d9"
+# skew issued-now-exp+60s: status=202 "job-c85252e3-8a2a-4fa0-b818-8955aa19bec5"
+PASS  single-active: second CP process on the same K01 sqlite refuses startup  :: exit=1
+PASS  ECF_TENANT env override: startup refused non-zero with typed validation error  :: exit=2
+# mitm proxy pid-side port=51000
+# admin pid=30836 admin=http://127.0.0.1:51001
+PASS  admin: bootstrap login (real AdminStore session)  :: csrf_len=22
+# proxy <- POST /v1/job-from-revision/invoke
+# proxy bodyLen=1312
+# proxy <- POST /v1/job-from-revision/invoke
+# proxy bodyLen=1312
+# proxy <- POST /v1/job-from-revision/invoke
+# proxy bodyLen=1312
+# admin stdout tail: [ecf] warning: no providers registered — elastic placement will requeue jobs (fixed pool only) | [ecf] control plane: http://127.0.0.1:51000 (external) | ECF Admin listening on http://127.0.0.1:51001 |   control plane: http://127.0.0.1:51000 |   db: C:\Users\15549\AppData\Local\Temp\w01-e2e-pQ2TeA\admin.sqlite |   auth: first boot requires ECF_ADMIN_BOOTSTRAP_PASSWORD (value never printed; change it in /account)
+# MITM: no envelope captured
+PASS  positive: real Admin signer -> HTTP CP -> 202  :: status=202 attempts=3 body={"ok":true,"result":{"api_version":"0.5.1-jfr001-r1","revision_id":"rev-w01-e2e-ready","idempotency_key":"w01-e2e-key-1","job_id":"job-1b3d798d-29c1-47ed-ae44-488f7e944408","fingerprint":"c598f282e7dc
+PASS  P2 freshness race observable on first attempt  :: attempts=3
+FAIL  positive: response is Queued-only, never terminal
+# proxy <- POST /v1/job-from-revision/invoke
+# proxy bodyLen=1323
+# proxy <- POST /v1/job-from-revision/invoke
+# proxy bodyLen=1323
+# proxy <- POST /v1/job-from-revision/invoke
+# proxy bodyLen=1323
+# proxy <- POST /v1/job-from-revision/invoke
+# proxy bodyLen=1323
+# proxy <- POST /v1/job-from-revision/invoke
+# proxy bodyLen=1323
+# proxy <- POST /v1/job-from-revision/invoke
+# proxy bodyLen=1323
+FAIL  mixed-tenant: legacy-owner revision -> not_visible (404), zero effect  :: status=401 attempts=6
+# proxy <- POST /v1/job-from-revision/invoke
+# proxy bodyLen=1312
+# proxy <- POST /v1/job-from-revision/invoke
+# proxy bodyLen=1312
+# proxy <- POST /v1/job-from-revision/invoke
+# proxy bodyLen=1312
+# proxy <- POST /v1/job-from-revision/invoke
+# proxy bodyLen=1312
+# proxy <- POST /v1/job-from-revision/invoke
+# proxy bodyLen=1312
+# proxy <- POST /v1/job-from-revision/invoke
+# proxy bodyLen=1312
+FAIL  replay: same intent+key -> same Job, created=false  :: status=401 attempts=6 created=undefined
+PASS  replay: exactly one job exists for the key (live CP view)  :: count=4
+PASS  wrong-secret signer: CP denies before K01 (401), zero new jobs  :: status=401 attempts=3 count=4
+PASS  nonce replay: first signed invoke admitted (202)  :: status=202
+PASS  nonce replay: identical assertion replayed -> rejected, zero effect  :: status=401 code=unauthenticated count=5
+PASS  unproven tenant CP: invoke -> typed 503 unavailable  :: status=503
+PASS  unproven tenant Admin: from-revision -> typed 503 before CP  :: status=503
+PASS  unproven tenant Admin: observations -> typed 503 (U02 fail-closed)  :: status=503
+PASS  topology: CP listener bound to 127.0.0.1 only (no 0.0.0.0, no LAN)  :: TCP    127.0.0.1:51717        0.0.0.0:0              LISTENING       4448
+PASS  K01 physical: claimed Job persisted in cp.sqlite pinned to effective tenant, Queued  :: {"id":"job-1b3d798d-29c1-47ed-ae44-488f7e944408","tenant":"tenant-w01-e2e","state":"Queued","idempotency_key":"w01-e2e-key-1"}
+FAIL  K01 physical: exactly 2 jobs total (accepted + nonce-accepted), no negative side effects  :: rows=5
+PASS  K01 physical: unproven-tenant CP has zero job rows  :: rows=0
+
+== W01 E2E summary: 16/20 passed ==
