@@ -248,7 +248,7 @@ describe("U03 UiModule route integration — W01 mount seam remains sole product
     const { app, calls } = harness({ revision: { ...ownReady, state: "BUILDING" } });
     try {
       const res = await app.inject({ method: "POST", url: WORKLOAD_CREATE_PATH, payload: goodForm() });
-      expect(res.statusCode).toBe(404);
+      expect(res.statusCode).toBe(409);
       expect(calls.filter((v) => v.method === "POST")).toHaveLength(0);
     } finally { await app.close(); }
   });
@@ -256,7 +256,7 @@ describe("U03 UiModule route integration — W01 mount seam remains sole product
     const { app, calls } = harness({ cpDown: true });
     try {
       const res = await app.inject({ method: "POST", url: WORKLOAD_CREATE_PATH, payload: goodForm() });
-      expect(res.statusCode).toBe(404);
+      expect(res.statusCode).toBe(503);
       expect(res.body).not.toContain("data-job-accepted");
       expect(calls.filter((v) => v.method === "POST")).toHaveLength(0);
     } finally { await app.close(); }
@@ -265,7 +265,7 @@ describe("U03 UiModule route integration — W01 mount seam remains sole product
     const { app } = harness({ accept: false });
     try {
       const res = await app.inject({ method: "POST", url: WORKLOAD_CREATE_PATH, payload: goodForm() });
-      expect(res.statusCode).toBe(503);
+      expect(res.statusCode).toBe(409);
       expect(res.body).toContain('value="u03-keep-key-1"');
       expect(res.body).not.toContain("data-job-accepted");
     } finally { await app.close(); }
