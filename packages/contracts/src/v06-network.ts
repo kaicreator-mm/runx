@@ -42,6 +42,12 @@ export type V06DependencyAdapterBinding = z.infer<typeof V06DependencyAdapterBin
 
 export const V06NetworkEffectReceiptSchema = z.object({
   profile_revision: Ref,
+  source_policy_revision: Ref,
+  effective_tenant: Ref,
+  cell_id: IdSchema,
+  endpoint_ref: Ref,
+  source_integrity_policy: Ref,
+  allowed_fallback: z.enum(["none", "exact_authority"]),
   declared_authority_id: Ref,
   observed_authority_id: Ref,
   network_context: V06NetworkContextSchema,
@@ -67,7 +73,12 @@ export function admitV06NetworkEffect(input: {
   receipt: V06NetworkEffectReceipt;
 }): V06NetworkAdmission {
   const { profile: p, binding: b, receipt: r } = input;
-  if (p.revision !== b.profile_revision || p.revision !== r.profile_revision) {
+  if (p.revision !== b.profile_revision || p.revision !== r.profile_revision ||
+      p.source_policy_revision !== r.source_policy_revision ||
+      p.effective_tenant !== r.effective_tenant || p.cell_id !== r.cell_id ||
+      b.endpoint_ref !== r.endpoint_ref ||
+      b.source_integrity_policy !== r.source_integrity_policy ||
+      b.allowed_fallback !== r.allowed_fallback) {
     return { admitted: false, reason: "POLICY_DRIFT" };
   }
   if (b.declared_authority_id !== r.declared_authority_id ||
