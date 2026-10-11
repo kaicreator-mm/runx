@@ -147,6 +147,26 @@ describe("W01 registered Admin A01 route and U03 actual UiModule", () => {
     }
   });
 
+  it("unavailable CP owner never produces false zero or KNOWN reuse metrics", async () => {
+    const fx = fixture();
+    try {
+      const actor = await session(fx.app, fx.store, "viewer");
+      const out = await fx.app.inject({
+        method: "GET", url: "/api/v1/console/observations",
+        headers: { cookie: actor.cookie },
+      });
+      expect(out.statusCode).toBe(200);
+      const data = out.json();
+      expect(data.jobs.state).not.toBe("known");
+      expect(data.jobs.state).not.toBe("empty");
+      expect(data.jobs.value).toBeNull();
+      expect(data.reuse).toHaveLength(3);
+      for (const source of data.reuse) {
+        expect(source.state).toBe("unknown");
+        expect(source.value).toBeNull();
+      }
+    } finally { fx.restore(); fx.store.close(); await fx.app.close(); }
+  });
   it("U03 module is mounted through UI seam without changing old /jobs/new", async () => {
     const fx = fixture();
     try {
