@@ -5,7 +5,7 @@
 **Product lanes:** #316 API/MCP · #305 Storage · #306 Network · #317 Build/Compute · #152 Service Exposure  
 **Repository baseline:** main@6ede5192f7ed472c4c14b39f689ea736566f183f  
 **Released evidence reused:** v0.4.0@89f9331149e04836a584bbb1d52fcdbe30e05699; v0.5.0@506b26ec5b93884191d6f8a0370c00b6c28d5bd7  
-**Current v0.5.1 integration evidence reused:** version/v0.5.1@6391d17a7cf0d08969c78db3285e10473506ffdb  
+**v0.5.1 successor Product authority reused:** #247 Product Amendment Freeze; current implementation evidence through version/v0.5.1@7d3e3e8fd2e632367c4ff5db7a92a576d4992c1d  
 **ADS pin:** kaicreator-mm/ai-development-standard@b9461d48d902a2c7c00adff6746afc7a02a0ac3e  
 **R0 Fresh Product Review:** Issue #324 (`CHANGES_REQUIRED`, P1×3 + P2×1)  
 **Product Freeze:** NOT GRANTED
