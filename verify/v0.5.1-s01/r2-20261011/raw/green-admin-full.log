@@ -1,0 +1,30 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i275-s01/packages/admin[39m
+
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/console-nav.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 15[2mms[22m[39m
+ [2m[90m↓[39m[22m [30m[45m @ecf/admin [49m[39m test/ui-browser-p1p2.test.ts [2m([22m[2m2 tests[22m[2m | [22m[33m2 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[45m @ecf/admin [49m[39m test/ui-browser-execution.test.ts [2m([22m[2m2 tests[22m[2m | [22m[33m2 skipped[39m[2m)[22m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/application-api-subject-binding.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 171[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/application-api-context-upload.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 599[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/application-api.test.ts [2m([22m[2m18 tests[22m[2m)[22m[33m 673[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/ui-execution.test.ts [2m([22m[2m19 tests[22m[2m)[22m[33m 1031[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/ui-environments.test.ts [2m([22m[2m29 tests[22m[2m)[22m[33m 1071[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/admin.test.ts [2m([22m[2m40 tests[22m[2m)[22m[33m 6598[2mms[22m[39m
+   [32m✓[39m admin dev runtime (injected via `ecf admin --dev`) [2m(11)[22m
+     [33m[2m✓[22m[39m audit page records state-changing actions and is admin-only[33m 424[2mms[22m[39m
+     [33m[2m✓[22m[39m dashboard banner marks providers real vs simulated (embedded mode)[33m 377[2mms[22m[39m
+   [32m✓[39m onboarding checklist [2m(2)[22m
+     [33m[2m✓[22m[39m ticks Completed-job + running-local-node rows (3/5) and hides the card once all five are done[33m 418[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/security-tenant-scope.test.ts [2m([22m[2m45 tests[22m[2m)[22m[33m 11287[2mms[22m[39m
+   [32m✓[39m S01 user/token foreign-tenant mutations [2m(6)[22m
+     [33m[2m✓[22m[39m disable/enable and password rotate of a foreign-tenant user are rejected[33m 331[2mms[22m[39m
+   [32m✓[39m S01 session/bearer discipline and secrets [2m(4)[22m
+     [33m[2m✓[22m[39m session POST without CSRF is 403; viewer role cannot submit jobs; viewer bearer cannot bypass the role ceiling[33m 324[2mms[22m[39m
+     [33m[2m✓[22m[39m Woodpecker/agent secrets are never echoed back by GET /woodpecker, and blank re-saves preserve stored secrets[33m 2953[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m8 passed[39m[22m[2m | [22m[33m2 skipped[39m[90m (10)[39m
+[2m      Tests [22m [1m[32m185 passed[39m[22m[2m | [22m[33m4 skipped[39m[90m (189)[39m
+[2m   Start at [22m 14:14:11
+[2m   Duration [22m 12.55s[2m (tests 67%, import 21%, transform 13%)[22m
+
+EXIT_CODE=0

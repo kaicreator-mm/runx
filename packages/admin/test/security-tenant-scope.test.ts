@@ -1150,3 +1150,300 @@ describe("S01 session/bearer discipline and secrets", () => {
     expect(() => AdminControlPlaneAssertionSchema.parse({ ...base, payload: { ...base.payload, extra_field: "x" } as object })).toThrow();
   });
 });
+
+// ---------------------------------------------------------------------------
+// F293-01 / F293-03 (#293 fresh review): display-feed pins.
+//
+// The dashboard `/` and `/nodes` "running cloud instances" sections consume
+// cp.listLeases() UNFILTERED, and GET /users / GET /tokens list every
+// historical store row — foreign-tenant instance/provider/region/cost
+// metadata, usernames and token names leak to any viewer. Every display feed
+// site must render ONLY the caller's deployment-effective tenant rows (any
+// role, session or Bearer), and a CP outage on a lease feed must fail closed
+// with an explicit unknown state — never a silent 0/empty success.
+// ---------------------------------------------------------------------------
+
+const feedOwnLease = {
+  lease_id: "l-feed-own",
+  state: "Active",
+  provider: "aliyun",
+  resource_class: "ecs.small",
+  resource_id: "i-feed-own",
+  region: "cn-own-1",
+  tenant: OWN,
+  purpose: "任务",
+  created_at: "2026-10-10T00:00:00Z",
+  offer: { price_per_hour: 0.12, currency: "CNY" },
+};
+const feedForeignLease = {
+  lease_id: "l-feed-fgn",
+  state: "Active",
+  provider: "aws-overseas",
+  resource_class: "ecs.big-foreign",
+  resource_id: "i-feed-fgn",
+  region: "cn-foreign-9",
+  tenant: FOREIGN,
+  purpose: "woodpecker",
+  created_at: "2026-10-10T01:00:00Z",
+  offer: { price_per_hour: 9.99, currency: "USD" },
+};
+// Legacy row predating tenant fields: leaseTenant() pins it to "default" (= OWN).
+const feedLegacyLease = {
+  lease_id: "l-feed-legacy",
+  state: "Active",
+  provider: "aliyun",
+  resource_class: "ecs.tiny",
+  resource_id: "i-feed-legacy",
+  region: "cn-own-2",
+  created_at: "2026-10-10T02:00:00Z",
+};
+
+function mixedLeaseFeedRoutes(extra: Array<{ match: (method: string, url: string) => boolean; respond: (call: RecordedCall) => { status: number; body: unknown } }> = []) {
+  return [
+    {
+      match: (_m: string, url: string) => url.includes("/v1/pool/nodes"),
+      respond: () => ({ status: 200, body: { nodes: [] } }),
+    },
+    {
+      match: (m: string, url: string) => m === "GET" && url.includes("/v1/leases") && !url.includes("/v1/leases/"),
+      respond: () => ({ status: 200, body: { leases: [feedOwnLease, feedForeignLease, feedLegacyLease] } }),
+    },
+    ...extra,
+  ];
+}
+
+function leaseOutageRoutes() {
+  return [
+    {
+      match: (_m: string, url: string) => url.includes("/v1/pool/nodes"),
+      respond: () => ({ status: 200, body: { nodes: [] } }),
+    },
+    {
+      match: (m: string, url: string) => m === "GET" && url.includes("/v1/leases") && !url.includes("/v1/leases/"),
+      respond: () => ({ status: 500, body: { error: { code: "cp_down", message: "control plane storage unavailable" } } }),
+    },
+  ];
+}
+
+async function expectNoForeignLeaseDisclosure(app: FastifyInstance, store: AdminStore, url: string, role: "admin" | "operator" | "viewer"): Promise<void> {
+  const { cookie } = await login(app, store, `feed-${role}`, "pw-12345678", role);
+  const resp = await app.inject({ method: "GET", url, headers: { cookie } });
+  expect(resp.statusCode).toBe(200);
+  // current-tenant positives still render (explicit tenant + legacy default row)
+  expect(resp.body).toContain("i-feed-own");
+  expect(resp.body).toContain("i-feed-legacy");
+  // zero foreign disclosure: instance id, lease id, provider, region, spec, cost
+  expect(resp.body).not.toContain("i-feed-fgn");
+  expect(resp.body).not.toContain("l-feed-fgn");
+  expect(resp.body).not.toContain("aws-overseas");
+  expect(resp.body).not.toContain("cn-foreign-9");
+  expect(resp.body).not.toContain("ecs.big-foreign");
+  expect(resp.body).not.toContain("9.99");
+  expect(resp.body).not.toContain(FOREIGN);
+}
+
+describe("S01 display feed pins — dashboard / lease section (F293-01)", () => {
+  it("GET / (admin) renders only pinned-tenant leases in the running-instances section", async () => {
+    const stub = recordedFetch(mixedLeaseFeedRoutes(LEGACY_CP_ROUTES()));
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = stub.fetch;
+    const { app, store } = makeServer();
+    try {
+      await app.ready();
+      await expectNoForeignLeaseDisclosure(app, store, "/", "admin");
+    } finally {
+      globalThis.fetch = realFetch;
+      store.close();
+      await app.close();
+    }
+  });
+
+  it("GET / (operator) renders only pinned-tenant leases", async () => {
+    const stub = recordedFetch(mixedLeaseFeedRoutes(LEGACY_CP_ROUTES()));
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = stub.fetch;
+    const { app, store } = makeServer();
+    try {
+      await app.ready();
+      await expectNoForeignLeaseDisclosure(app, store, "/", "operator");
+    } finally {
+      globalThis.fetch = realFetch;
+      store.close();
+      await app.close();
+    }
+  });
+
+  it("GET / (viewer) renders only pinned-tenant leases", async () => {
+    const stub = recordedFetch(mixedLeaseFeedRoutes(LEGACY_CP_ROUTES()));
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = stub.fetch;
+    const { app, store } = makeServer();
+    try {
+      await app.ready();
+      await expectNoForeignLeaseDisclosure(app, store, "/", "viewer");
+    } finally {
+      globalThis.fetch = realFetch;
+      store.close();
+      await app.close();
+    }
+  });
+
+  it("GET / fails closed on a CP lease-feed outage: explicit unknown state, never a silent 0/empty success", async () => {
+    const stub = recordedFetch(leaseOutageRoutes());
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = stub.fetch;
+    const { app, store } = makeServer();
+    try {
+      await app.ready();
+      const { cookie } = await login(app, store, "feed-root", "pw-12345678", "admin");
+      const resp = await app.inject({ method: "GET", url: "/", headers: { cookie } });
+      expect(resp.statusCode).toBe(200);
+      expect(resp.body).toContain("控制面连接异常");
+      expect(resp.body).toContain("运行中的云实例（未知）");
+      // activeLeaseSection renders "" (never "（0）") for empty input — a
+      // rendered zero-count heading would mean the outage was converted to 0.
+      expect(resp.body).not.toContain("运行中的云实例（0");
+    } finally {
+      globalThis.fetch = realFetch;
+      store.close();
+      await app.close();
+    }
+  });
+});
+
+describe("S01 display feed pins — /nodes lease section (F293-01)", () => {
+  it("GET /nodes (admin) renders only pinned-tenant leases", async () => {
+    const stub = recordedFetch(mixedLeaseFeedRoutes());
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = stub.fetch;
+    const { app, store } = makeServer();
+    try {
+      await app.ready();
+      await expectNoForeignLeaseDisclosure(app, store, "/nodes", "admin");
+    } finally {
+      globalThis.fetch = realFetch;
+      store.close();
+      await app.close();
+    }
+  });
+
+  it("GET /nodes (viewer) renders only pinned-tenant leases", async () => {
+    const stub = recordedFetch(mixedLeaseFeedRoutes());
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = stub.fetch;
+    const { app, store } = makeServer();
+    try {
+      await app.ready();
+      await expectNoForeignLeaseDisclosure(app, store, "/nodes", "viewer");
+    } finally {
+      globalThis.fetch = realFetch;
+      store.close();
+      await app.close();
+    }
+  });
+
+  it("GET /nodes fails closed on a CP lease-feed outage: explicit unknown state, never a silent 0/empty success", async () => {
+    const stub = recordedFetch(leaseOutageRoutes());
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = stub.fetch;
+    const { app, store } = makeServer();
+    try {
+      await app.ready();
+      const { cookie } = await login(app, store, "feed-root", "pw-12345678", "admin");
+      const resp = await app.inject({ method: "GET", url: "/nodes", headers: { cookie } });
+      expect(resp.statusCode).toBe(200);
+      expect(resp.body).toContain("运行中的云实例（未知）");
+      expect(resp.body).not.toContain("运行中的云实例（0");
+    } finally {
+      globalThis.fetch = realFetch;
+      store.close();
+      await app.close();
+    }
+  });
+});
+
+describe("S01 display feed pins — GET /users and GET /tokens listings (F293-03)", () => {
+  it("GET /users (admin) lists only the pinned tenant's rows; foreign usernames never render", async () => {
+    const { app, store } = makeServer();
+    try {
+      await app.ready();
+      store.createUser("feed-local-user", "pw-12345678", "viewer", OWN);
+      store.createUser("feed-foreign-user", "pw-12345678", "viewer", FOREIGN);
+      const { cookie, csrf } = await login(app, store, "feed-root", "pw-12345678", "admin");
+      const resp = await app.inject({ method: "GET", url: "/users", headers: { cookie } });
+      expect(resp.statusCode).toBe(200);
+      expect(resp.body).toContain("feed-local-user");
+      expect(resp.body).not.toContain("feed-foreign-user");
+      expect(resp.body).not.toContain(FOREIGN);
+      // no existence-oracle regression: foreign and absent users share one err message
+      const foreignDisable = await app.inject({ method: "POST", url: "/users/feed-foreign-user/disable", headers: { cookie }, payload: { _csrf: csrf } });
+      expect(foreignDisable.statusCode).toBe(302);
+      expect(decodeURIComponent(foreignDisable.headers.location ?? "")).toContain("用户不存在或不可见");
+      const absentDisable = await app.inject({ method: "POST", url: "/users/no-such-user/disable", headers: { cookie }, payload: { _csrf: csrf } });
+      expect(absentDisable.headers.location).toBe(foreignDisable.headers.location);
+    } finally {
+      store.close();
+      await app.close();
+    }
+  });
+
+  it("GET /users via a Bearer admin API token is pinned to the token's stored tenant", async () => {
+    const { app, store } = makeServer();
+    try {
+      await app.ready();
+      store.createUser("feed-local-user", "pw-12345678", "viewer", OWN);
+      store.createUser("feed-foreign-user", "pw-12345678", "viewer", FOREIGN);
+      const { token } = store.createApiToken("feed-admin-token", "admin", OWN);
+      const resp = await app.inject({ method: "GET", url: "/users", headers: { authorization: `Bearer ${token}` } });
+      expect(resp.statusCode).toBe(200);
+      expect(resp.body).toContain("feed-local-user");
+      expect(resp.body).not.toContain("feed-foreign-user");
+      expect(resp.body).not.toContain(FOREIGN);
+    } finally {
+      store.close();
+      await app.close();
+    }
+  });
+
+  it("GET /tokens (operator) lists only the pinned tenant's tokens; foreign token names never render", async () => {
+    const { app, store } = makeServer();
+    try {
+      await app.ready();
+      store.createApiToken("feed-own-bot", "operator", OWN);
+      store.createApiToken("feed-fgn-bot", "operator", FOREIGN);
+      const { cookie } = await login(app, store, "feed-operator", "pw-12345678", "operator");
+      const resp = await app.inject({ method: "GET", url: "/tokens", headers: { cookie } });
+      expect(resp.statusCode).toBe(200);
+      expect(resp.body).toContain("feed-own-bot");
+      expect(resp.body).not.toContain("feed-fgn-bot");
+      expect(resp.body).not.toContain(FOREIGN);
+    } finally {
+      store.close();
+      await app.close();
+    }
+  });
+
+  it("GET /tokens (admin session) lists only the pinned tenant's tokens; a Bearer admin token sees the same pin", async () => {
+    const { app, store } = makeServer();
+    try {
+      await app.ready();
+      store.createApiToken("feed-own-bot", "viewer", OWN);
+      store.createApiToken("feed-fgn-bot", "viewer", FOREIGN);
+      const { cookie } = await login(app, store, "feed-root", "pw-12345678", "admin");
+      const sessionResp = await app.inject({ method: "GET", url: "/tokens", headers: { cookie } });
+      expect(sessionResp.statusCode).toBe(200);
+      expect(sessionResp.body).toContain("feed-own-bot");
+      expect(sessionResp.body).not.toContain("feed-fgn-bot");
+      expect(sessionResp.body).not.toContain(FOREIGN);
+      const { token } = store.createApiToken("feed-admin-token", "admin", OWN);
+      const bearerResp = await app.inject({ method: "GET", url: "/tokens", headers: { authorization: `Bearer ${token}` } });
+      expect(bearerResp.statusCode).toBe(200);
+      expect(bearerResp.body).toContain("feed-own-bot");
+      expect(bearerResp.body).not.toContain("feed-fgn-bot");
+      expect(bearerResp.body).not.toContain(FOREIGN);
+    } finally {
+      store.close();
+      await app.close();
+    }
+  });
+});

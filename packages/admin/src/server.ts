@@ -440,6 +440,15 @@ function activeLeaseSection(leases: LeaseLike[], limit = 10): string {
   return `<h2>运行中的云实例（${active.length}）</h2>${refreshButton()}${table(["实例", "状态", "用途", "云商", "区域", "规格", "费用", "开通于"], rows)}${more}`;
 }
 
+/**
+ * S01 (#275 F293-01): fail-closed placeholder for the shared running-instances
+ * feed when the control plane is unreachable — an explicit unknown state is
+ * rendered, never a silent 0/empty success.
+ */
+function leaseFeedUnknown(): string {
+  return `<h2>运行中的云实例（未知）</h2>${flash("err", "控制面不可达，弹性实例列表暂不可用（fail-closed，不显示为 0）。")}`;
+}
+
 export function createAdminServer(
   configInput: Partial<AdminServerConfig> = {},
   runtime: AdminRuntime = {},
@@ -624,11 +633,26 @@ export function createAdminServer(
     let leases: LeaseLike[] = [];
     let nodes: { nodes?: { status?: string }[] } = {};
     let cpStatus = "ok";
+    // S01 (#275 F293-01): each display feed fails independently — a CP error on
+    // one feed renders an explicit unknown state, never a silent 0/empty.
+    let leaseFeedError = false;
     try {
       const jobsRaw = await cp.listJobs(tenant ? { tenant } : {});
       jobs = asArray<JobLike>(jobsRaw, "jobs");
+    } catch (err) {
+      cpStatus = cpError(err);
+    }
+    try {
       const leasesRaw = (await cp.listLeases()) as { leases?: LeaseLike[] } | LeaseLike[];
-      leases = asArray<LeaseLike>(leasesRaw, "leases");
+      // S01 (#275 F293-01): effective-tenant pin BEFORE render — the
+      // running-instances section never sees foreign-tenant rows (no foreign
+      // instance/provider/region/cost metadata, no object-existence oracle).
+      leases = asArray<LeaseLike>(leasesRaw, "leases").filter((l) => leaseTenant(l) === tenant);
+    } catch (err) {
+      cpStatus = cpError(err);
+      leaseFeedError = true;
+    }
+    try {
       nodes = (await cp.listPoolNodes()) as { nodes?: { status?: string }[] };
     } catch (err) {
       cpStatus = cpError(err);
@@ -703,7 +727,7 @@ export function createAdminServer(
         </div>
         <h2>最近任务</h2>
         ${table(["任务", "状态", "提交时间", "结果"], recent, "还没有任务，点上方「提交任务」开始")}
-        ${activeLeaseSection(leases)}`,
+        ${leaseFeedError ? leaseFeedUnknown() : activeLeaseSection(leases)}`,
         true,
       ),
     );
@@ -1597,9 +1621,16 @@ export function createAdminServer(
     const auth = requireRole("viewer")(req, reply);
     if (!auth) return reply;
     const q = req.query as Record<string, string>;
+    const tenant = tenantFilter(auth);
+    // S01 (#275 F293-01): a CP outage on the lease feed fails closed with an
+    // explicit unknown state — never a silent empty success.
+    let leaseFeedError = false;
     const [raw, leasesRaw] = await Promise.all([
       cp.listPoolNodes().catch(() => ({ nodes: [], state: undefined })),
-      cp.listLeases().catch(() => ({ leases: [] })),
+      cp.listLeases().catch(() => {
+        leaseFeedError = true;
+        return { leases: [] };
+      }),
     ]) as [
       {
         nodes?: { node_id: string; status: string; cpu_total: number; cpu_allocated: number; memory_gib_total: number; memory_gib_allocated: number; arch?: string; region?: string | null; last_heartbeat?: string | null; agent_id?: string | null; capabilities?: string[] }[];
@@ -1607,7 +1638,9 @@ export function createAdminServer(
       },
       { leases?: LeaseLike[] },
     ];
-    const elasticLeases = asArray<LeaseLike>(leasesRaw, "leases");
+    // S01 (#275 F293-01): effective-tenant pin BEFORE render — no foreign
+    // lease/instance metadata reaches the running-instances section.
+    const elasticLeases = asArray<LeaseLike>(leasesRaw, "leases").filter((l) => leaseTenant(l) === tenant);
     const poolRows = (raw.nodes ?? []).map((n) => [
       `<span class="mono">${esc(n.node_id)}</span>`,
       pill(n.status),
@@ -1670,7 +1703,7 @@ export function createAdminServer(
         ${st ? `<div class="cards">${card("在线节点", st.online_nodes ?? 0)}${card("空闲 CPU", `${st.free_cpu ?? "?"}/${st.total_cpu ?? "?"}`)}${card("空闲内存 (GB)", `${st.free_memory_gib ?? "?"}/${st.total_memory_gib ?? "?"}`)}</div>` : ""}
         <h2>固定池节点</h2>
         ${table(["节点", "状态", "CPU（已用/总）", "内存 GB（已用/总）", "架构", "区域", "最近心跳"], poolRows)}
-        ${activeLeaseSection(elasticLeases)}
+        ${leaseFeedError ? leaseFeedUnknown() : activeLeaseSection(elasticLeases)}
         ${localSection}
         ${register}`,
         true,
@@ -2367,7 +2400,14 @@ export function createAdminServer(
     const auth = requireRole("admin")(req, reply);
     if (!auth) return reply;
     const q = req.query as Record<string, string>;
-    const rows = store.listUsers().map((u) => [
+    // S01 (#275 F293-03): the listing is pinned to the deployment-effective
+    // tenant — foreign-tenant user rows (usernames/roles/metadata) never render
+    // for any admin principal, and the pins for foreign users in the round-1
+    // mutation guards keep the no-existence-oracle property (one shared deny).
+    const tenant = tenantFilter(auth);
+    const rows = store.listUsers()
+      .filter((u) => u.tenant === tenant)
+      .map((u) => [
       `<span class="mono">${esc(u.username)}</span>`,
       pill(u.role),
       esc(u.tenant),
@@ -2497,7 +2537,12 @@ export function createAdminServer(
     const qNew = minted != null
       ? `<div class="flash ok">新令牌（仅显示一次）：<code class="k mono">${esc(minted)}</code></div>`
       : "";
-    const rows = store.listApiTokens().map((t) => [
+    // S01 (#275 F293-03): pinned listing — foreign-tenant token rows (names,
+    // roles, metadata) never render, on GET and on the mint response alike.
+    const tenant = tenantFilter(auth);
+    const rows = store.listApiTokens()
+      .filter((t) => t.tenant === tenant)
+      .map((t) => [
       `<span class="mono">${esc(t.name)}</span>`,
       pill(t.role),
       esc(t.tenant),
