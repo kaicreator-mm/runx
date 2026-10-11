@@ -2690,6 +2690,14 @@ export class SqliteStore implements Store {
             "conflict",
             `break-glass 目标 ${input.instanceId} 的持久化记录绑定 region ${live.region}，拒绝以 ${input.region} 重开/漂移（D001 fail-closed）`,
           );
+        // #77: source CIDR is part of the durable open intent just like region.
+        // A retry/resume may reuse the same operation only when the requested
+        // network exposure is byte-for-byte identical; fail before provider I/O.
+        if (live.source_cidr !== input.sourceCidr)
+          throw new EcfError(
+            "conflict",
+            `break-glass 目标 ${input.instanceId} 的持久化记录绑定 source_cidr ${live.source_cidr}，拒绝以 ${input.sourceCidr} 重开/漂移（D001 fail-closed）`,
+          );
         this.db.exec("COMMIT");
         return live;
       }

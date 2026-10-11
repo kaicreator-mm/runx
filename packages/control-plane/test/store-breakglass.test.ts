@@ -177,6 +177,30 @@ describe("breakglass_ssh store (D001)", () => {
     expect(() => claim("cn-shanghai")).toThrowError(/region/);
   });
 
+  it("P3-77: claiming an existing live record with a DIFFERENT source CIDR fails closed", () => {
+    const claim = (sourceCidr: string) =>
+      store.claimBreakGlassOperation({
+        deployment: "dep-1",
+        provider: "aliyun",
+        leaseId: "lease-1",
+        instanceId: "i-1",
+        region: "cn-test",
+        sshPort: 35217,
+        sourceCidr,
+        operationIdForGeneration: (g) => `bg-cidr-${g}`,
+        createdAt: NOW,
+      });
+
+    const first = claim("1.2.3.4/32");
+    expect(first.source_cidr).toBe("1.2.3.4/32");
+    expect(() => claim("5.6.7.8/32")).toThrowError(/source_cidr|drift|漂移/);
+    // Drift is rejected atomically: original durable ownership remains intact.
+    const live = store.findLiveBreakGlassByTarget("dep-1", "aliyun", "lease-1", "i-1");
+    expect(live?.operation_id).toBe(first.operation_id);
+    expect(live?.source_cidr).toBe("1.2.3.4/32");
+    expect(() => claim("1.2.3.4/32")).not.toThrow();
+  });
+
   it("P1-06: after the live generation is released, the next claim mints the NEXT generation", () => {
     const claim = () =>
       store.claimBreakGlassOperation({
