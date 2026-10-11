@@ -52,6 +52,12 @@
  *            by_state keys are a bounded frozen-state taxonomy (+ fixed
  *            `other` bucket), and every projected map key is sanitized at
  *            the output boundary
+ *   F296-P2-2 a HALF-declared freshness window (maxAgeSeconds without a
+ *            trusted now, or vice versa) is INCOMPLETE: it can neither
+ *            confirm nor refute currentness, the caller-requested expiry is
+ *            never silently discarded, and every success path fails closed
+ *            to UNKNOWN instead of a half-judged KNOWN/STALE; legitimate
+ *            no-window (both absent) KNOWN positives are preserved
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -1661,5 +1667,191 @@ describe("F289-02: projected map keys can never echo secret material", () => {
     expect(obs.value?.jobs_total).toBe(states.length);
     expect(obs.value?.by_state).toEqual(Object.fromEntries(states.map((s) => [s, 1])));
     expect(JSON.stringify(obs.value?.by_state ?? {})).not.toContain("other");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// F296-P2-2 — a HALF-declared freshness window is INCOMPLETE and fails
+// closed (review #296 P2-2). The r1–r4 freshness construction only declared
+// a window when BOTH `now` and `maxAgeSeconds` were present, so a caller
+// supplying `maxAgeSeconds: 60` WITHOUT `now` silently degraded to
+// no-window semantics and a far-past observation still rendered KNOWN —
+// the caller's requested expiry was silently discarded. Fix: exactly one
+// present is an INCOMPLETE window — it can neither confirm nor refute
+// currentness, so every success path that could claim KNOWN/STALE fails
+// closed to UNKNOWN with an explicit detail; the window is never silently
+// dropped. Both-absent keeps the authorized F289-01 no-window semantics,
+// and both-present keeps the exact F273-02/F284-02 window semantics.
+// ---------------------------------------------------------------------------
+
+describe("F296-P2-2: a half-declared freshness window (maxAgeSeconds without now) fails closed", () => {
+  it("F296-P2-2 (review oracle): probe with a far-past observed_at and maxAgeSeconds but NO now is UNKNOWN, never KNOWN", () => {
+    const obs = projectNetworkProbe({
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 12 }, observedAt: "2020-01-01T00:00:00.000Z" },
+      maxAgeSeconds: 60,
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.state).not.toBe("known");
+    expect(obs.value).toBe(null);
+    expect(JSON.stringify(obs).toLowerCase()).not.toContain("healthy");
+  });
+
+  it("F296-P2-2: probe relative to the real clock — maxAgeSeconds=60 without now renders an old probe UNKNOWN, not KNOWN and not STALE (no trusted reference to judge staleness)", () => {
+    const obs = projectNetworkProbe({
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 5 }, observedAt: new Date(Date.now() - 3 * 3600_000).toISOString() },
+      maxAgeSeconds: 60,
+    });
+    expect(obs.state).toBe("unknown");
+    expect(["known", "stale"]).not.toContain(obs.state);
+  });
+
+  it("F296-P2-2: job summary with maxAgeSeconds but NO now is UNKNOWN and discloses no counts", () => {
+    const obs = projectJobSummary({
+      tenant: "default",
+      outcome: {
+        kind: "ok",
+        value: [
+          { job_id: "j1", state: "Completed" },
+          { job_id: "j2", state: "Failed" },
+        ],
+        observedAt: iso(-3 * 3600_000),
+      },
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.value).toBe(null);
+    const serialized = JSON.stringify(obs);
+    expect(serialized).not.toContain('"jobs_total"');
+  });
+
+  it("F296-P2-2: a verified empty job read with maxAgeSeconds but NO now is UNKNOWN, not EMPTY (currentness of the empty read is unverifiable)", () => {
+    const obs = projectJobSummary({
+      tenant: "default",
+      outcome: { kind: "ok", value: [], observedAt: iso(-5_000) },
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.state).not.toBe("empty");
+    expect(obs.value).toBe(null);
+  });
+
+  it("F296-P2-2: provider live verification with maxAgeSeconds but NO now is UNKNOWN, never KNOWN", () => {
+    const obs = projectProviderStatus({
+      name: "aliyun",
+      code_installed: true,
+      configured: true,
+      live_verified: true,
+      verified_at: iso(-3 * 3600_000),
+      maxAgeSeconds: 60,
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.value).toBe(null);
+  });
+
+  it("F296-P2-2: compute cost with maxAgeSeconds but NO now is UNKNOWN and discloses no price", () => {
+    const obs = projectComputeCostObservation({
+      objectId: "compute/lease/l-1",
+      tenant: "default",
+      outcome: {
+        kind: "ok",
+        value: { lease_id: "l-1", offer: { price_per_hour: 0.17, currency: "CNY" }, usage: null },
+        observedAt: iso(-30_000),
+      },
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.value).toBe(null);
+    expect(JSON.stringify(obs)).not.toContain("0.17");
+  });
+
+  it("F296-P2-2: node images with maxAgeSeconds but NO now are UNKNOWN, never KNOWN", () => {
+    const obs = projectNodeImages({
+      outcome: {
+        kind: "ok",
+        value: { revisions: [{ revision_id: "nir-1" }], active_revision_id: "nir-1" },
+        observedAt: iso(-60_000),
+      },
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.value).toBe(null);
+    expect(obs.owner_domain).toBe(OWNER_DOMAIN_NODE_IMAGE);
+  });
+
+  it("F296-P2-2: runtime revision detail with maxAgeSeconds but NO now is UNKNOWN, never KNOWN", () => {
+    const obs = projectRuntimeRevisionDetail({
+      revisionId: "rr-9",
+      outcome: { kind: "ok", value: { revision_id: "rr-9", repository: "registry/app", digest: "sha256:" + "a".repeat(64) }, observedAt: iso(-60_000) },
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.value).toBe(null);
+    expect(obs.owner_domain).toBe(OWNER_DOMAIN_RUNTIME_REVISION);
+  });
+
+  it("F296-P2-2: symmetric — `now` without maxAgeSeconds is equally an incomplete window (both-or-neither)", () => {
+    const probe = projectNetworkProbe({
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 5 }, observedAt: "2020-01-01T00:00:00.000Z" },
+      now: NOW,
+    });
+    expect(probe.state).toBe("unknown");
+    const jobs = projectJobSummary({
+      tenant: "default",
+      outcome: { kind: "ok", value: [{ job_id: "j1", state: "Completed" }], observedAt: iso(-30_000) },
+      now: NOW,
+    });
+    expect(jobs.state).toBe("unknown");
+  });
+
+  it("F296-P2-2: the caller-requested expiry is never silently discarded — the verdict names the incomplete window and the observation stays in provenance", () => {
+    const obs = projectNetworkProbe({
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 12 }, observedAt: "2020-01-01T00:00:00.000Z" },
+      maxAgeSeconds: 60,
+    });
+    expect(obs.state).toBe("unknown");
+    expect(obs.detail).toMatch(/FRESHNESS_WINDOW_INCOMPLETE|incomplete/i);
+    expect(obs.detail).toMatch(/not silently discarded/i);
+    expect(obs.provenance.observed_at).toBe("2020-01-01T00:00:00.000Z");
+  });
+
+  it("F296-P2-2 positive control: NO window at all (both absent) keeps the authorized no-window KNOWN semantics", () => {
+    const probe = projectNetworkProbe({
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 7 }, observedAt: iso(-1_000) },
+    });
+    expect(probe.state).toBe("known");
+    const jobs = projectJobSummary({
+      tenant: "default",
+      outcome: { kind: "ok", value: [{ job_id: "j1", state: "Completed" }], observedAt: iso(-1_000) },
+    });
+    expect(jobs.state).toBe("known");
+  });
+
+  it("F296-P2-2 positive control: both inputs present keeps the exact window semantics (fresh inside, STALE past the window)", () => {
+    const fresh = projectNetworkProbe({
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 7 }, observedAt: iso(-1_000) },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(fresh.state).toBe("known");
+    const stale = projectNetworkProbe({
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 7 }, observedAt: iso(-3 * 3600_000) },
+      now: NOW,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(stale.state).toBe("stale");
+  });
+
+  it("F296-P2-2: failed reads keep their preserved negatives under an incomplete window (UNAVAILABLE/DENIED are not upgraded or downgraded)", () => {
+    const down = projectJobSummary({
+      tenant: "default",
+      outcome: { kind: "http_error", status: 503 },
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(down.state).toBe("unavailable");
+    const denied = projectNetworkProbe({
+      outcome: { kind: "http_error", status: 401 },
+      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+    });
+    expect(denied.state).toBe("denied");
   });
 });

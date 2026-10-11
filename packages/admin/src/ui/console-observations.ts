@@ -42,7 +42,13 @@
  *   missing timestamps keep their call-site semantics, so an authorized
  *   no-window current observation may still be KNOWN. The frozen spec
  *   declares no clock-skew allowance, so anything after the applicable
- *   `now` is future;
+ *   `now` is future. A HALF-declared window (F296-P2-2: exactly one of
+ *   `now`/`maxAgeSeconds` present, e.g. a caller `maxAgeSeconds` without a
+ *   trusted `now`) is an INCOMPLETE window: it can neither confirm nor
+ *   refute currentness, the caller-requested expiry is never silently
+ *   discarded, and every success path fails closed to UNKNOWN instead of a
+ *   half-judged KNOWN/STALE; failed reads keep their preserved
+ *   UNAVAILABLE/DENIED negatives;
  * - projected map KEYS never echo secret material (F289-02): job `by_state`
  *   keys are the bounded frozen CP state taxonomy (non-enum/missing states
  *   fold into a fixed `other` bucket, counts preserved) and every projected
@@ -315,6 +321,50 @@ function isParseableTimestamp(at: string | null | undefined): boolean {
   return at != null && Number.isFinite(Date.parse(at));
 }
 
+/**
+ * F296-P2-2: resolve the caller-declared freshness window. The window is
+ * DECLARED only when BOTH inputs are present; BOTH absent keeps the
+ * authorized no-window semantics (F289-01). Exactly ONE present — e.g. a
+ * caller `maxAgeSeconds` without a trusted `now` — is an INCOMPLETE window:
+ * staleness can neither be confirmed nor refuted, and the caller-requested
+ * expiry is never silently discarded. Success paths that could otherwise
+ * claim KNOWN/STALE fail closed to UNKNOWN (`incomplete: true`); failed
+ * reads keep their preserved UNAVAILABLE/DENIED negatives.
+ */
+function resolveFreshness(
+  now: Date | string | null | undefined,
+  maxAgeSeconds: number | null | undefined,
+): { freshness: ObservationFreshness | undefined; incomplete: boolean } {
+  if (now != null && maxAgeSeconds != null) return { freshness: { now, maxAgeSeconds }, incomplete: false };
+  if (now == null && maxAgeSeconds == null) return { freshness: undefined, incomplete: false };
+  return { freshness: undefined, incomplete: true };
+}
+
+/**
+ * F296-P2-2: fixed bounded detail for the fail-closed incomplete-window
+ * verdict. Fixed text — caller-controlled window values are never echoed.
+ */
+const FRESHNESS_WINDOW_INCOMPLETE_DETAIL =
+  "FRESHNESS_WINDOW_INCOMPLETE: a max-age expiry was declared without its paired trusted reference time (or vice versa); the declared window is not silently discarded and currentness cannot be asserted";
+
+function incompleteWindowObservation<V>(
+  objectId: string,
+  ownerDomain: string,
+  source: string,
+  tenant: string | null,
+  observedAt: string | null | undefined,
+  reliability: SourceReliability,
+): ConsoleObservation<V | null> {
+  return observation<V | null>(
+    objectId,
+    ownerDomain,
+    "unknown",
+    null,
+    FRESHNESS_WINDOW_INCOMPLETE_DETAIL,
+    provenanceOf(source, tenant, observedAt, reliability),
+  );
+}
+
 function provenanceOf(
   source: string,
   tenant: string | null,
@@ -520,9 +570,21 @@ export interface JobSummaryProjectionInput {
 
 /** Overview Job counts: failed/denied CP reads are never `jobs_total: 0`. */
 export function projectJobSummary(input: JobSummaryProjectionInput): ConsoleObservation<JobSummaryValue | null> {
-  const freshness: ObservationFreshness | undefined =
-    input.now != null && input.maxAgeSeconds != null ? { now: input.now, maxAgeSeconds: input.maxAgeSeconds } : undefined;
   const source = "control-plane:/v1/jobs";
+  // F296-P2-2: a half-declared window (maxAgeSeconds without now, or vice
+  // versa) is incomplete — success reads fail closed to UNKNOWN with the
+  // caller expiry preserved; failed reads keep UNAVAILABLE/DENIED.
+  const { freshness, incomplete } = resolveFreshness(input.now, input.maxAgeSeconds);
+  if (incomplete && input.outcome.kind === "ok") {
+    return incompleteWindowObservation<JobSummaryValue>(
+      "overview/jobs",
+      OWNER_DOMAIN_JOB_SUMMARY,
+      source,
+      input.tenant,
+      input.outcome.observedAt,
+      "owner_api",
+    );
+  }
   if (input.outcome.kind !== "ok") {
     return projectReadOutcome<JobSummaryRow[]>({
       objectId: "overview/jobs",
@@ -696,8 +758,10 @@ export interface NetworkProbeProjectionInput {
  */
 export function projectNetworkProbe(input: NetworkProbeProjectionInput): ConsoleObservation<NetworkProbeResult | null> {
   const source = "admin:/network egress proxy probe";
-  const freshness: ObservationFreshness | undefined =
-    input.now != null && input.maxAgeSeconds != null ? { now: input.now, maxAgeSeconds: input.maxAgeSeconds } : undefined;
+  // F296-P2-2: a half-declared window (maxAgeSeconds without now, or vice
+  // versa) is incomplete — the listener claim cannot be judged current and
+  // fails closed to UNKNOWN; failed probes keep UNAVAILABLE/DENIED.
+  const { freshness, incomplete } = resolveFreshness(input.now, input.maxAgeSeconds);
   if (input.outcome.kind === "ok") {
     const probe = input.outcome.value;
     const observedAt = input.outcome.observedAt ?? null;
@@ -723,6 +787,19 @@ export function projectNetworkProbe(input: NetworkProbeProjectionInput): Console
           null,
           "listener observation timestamp is malformed or unparseable; untrusted timestamps are not evidence of health",
           provenanceOf(source, null, observedAt, "live_probe"),
+        );
+      }
+      // F296-P2-2: an incomplete freshness window can neither confirm nor
+      // refute currentness — the caller-declared expiry is not silently
+      // discarded and the probe is never rendered KNOWN from a half window.
+      if (incomplete) {
+        return incompleteWindowObservation<NetworkProbeResult>(
+          "network/egress-proxy",
+          "network",
+          source,
+          null,
+          observedAt,
+          "live_probe",
         );
       }
       const trust = timestampTrust(observedAt, freshness);
@@ -1007,8 +1084,20 @@ export function projectComputeCostObservation(
   input: ComputeCostProjectionInput,
 ): ConsoleObservation<ComputeCostValue | null> {
   const source = "control-plane:/v1/leases";
-  const freshness: ObservationFreshness | undefined =
-    input.now != null && input.maxAgeSeconds != null ? { now: input.now, maxAgeSeconds: input.maxAgeSeconds } : undefined;
+  // F296-P2-2: a half-declared window (maxAgeSeconds without now, or vice
+  // versa) is incomplete — success reads fail closed to UNKNOWN with the
+  // caller expiry preserved; failed reads keep UNAVAILABLE/DENIED.
+  const { freshness, incomplete } = resolveFreshness(input.now, input.maxAgeSeconds);
+  if (incomplete && input.outcome.kind === "ok") {
+    return incompleteWindowObservation<ComputeCostValue>(
+      input.objectId,
+      "compute",
+      source,
+      input.tenant,
+      input.outcome.observedAt,
+      "owner_api",
+    );
+  }
   if (input.outcome.kind !== "ok") {
     return projectReadOutcome<ComputeCostSource>({
       objectId: input.objectId,
@@ -1069,8 +1158,10 @@ export interface ProviderStatusValue {
  */
 export function projectProviderStatus(input: ProviderStatusProjectionInput): ConsoleObservation<ProviderStatusValue | null> {
   const source = `provider-registry:${input.name}`;
-  const freshness: ObservationFreshness | undefined =
-    input.now != null && input.maxAgeSeconds != null ? { now: input.now, maxAgeSeconds: input.maxAgeSeconds } : undefined;
+  // F296-P2-2: a half-declared window (maxAgeSeconds without now, or vice
+  // versa) is incomplete — the live verification cannot be judged current
+  // and fails closed to UNKNOWN; the config-only UNKNOWN path is unchanged.
+  const { freshness, incomplete } = resolveFreshness(input.now, input.maxAgeSeconds);
   const value: ProviderStatusValue = {
     name: input.name,
     code_installed: input.code_installed,
@@ -1099,6 +1190,20 @@ export function projectProviderStatus(input: ProviderStatusProjectionInput): Con
         null,
         `LIVE_VERIFICATION_UNTRUSTED: ${input.name} carries a malformed or unparseable verification timestamp; not displayed as KNOWN`,
         provenanceOf(source, null, input.verified_at, "configured_only"),
+      );
+    }
+    // F296-P2-2: an incomplete freshness window can neither confirm nor
+    // refute verification currency — the caller-declared expiry is not
+    // silently discarded and the provider is never rendered KNOWN from a
+    // half window.
+    if (incomplete) {
+      return incompleteWindowObservation<ProviderStatusValue>(
+        `provider/${input.name}`,
+        "provider",
+        source,
+        null,
+        input.verified_at,
+        "configured_only",
       );
     }
     const trust = timestampTrust(input.verified_at, freshness);
@@ -1162,8 +1267,20 @@ export interface NodeImageProjectionInput {
 
 /** Node-image revisions always project under the node_image owner domain. */
 export function projectNodeImages(input: NodeImageProjectionInput): ConsoleObservation<unknown> {
-  const freshness: ObservationFreshness | undefined =
-    input.now != null && input.maxAgeSeconds != null ? { now: input.now, maxAgeSeconds: input.maxAgeSeconds } : undefined;
+  // F296-P2-2: a half-declared window (maxAgeSeconds without now, or vice
+  // versa) is incomplete — success reads fail closed to UNKNOWN with the
+  // caller expiry preserved; failed reads keep UNAVAILABLE/DENIED.
+  const { freshness, incomplete } = resolveFreshness(input.now, input.maxAgeSeconds);
+  if (incomplete && input.outcome.kind === "ok") {
+    return incompleteWindowObservation(
+      "compute/node-images",
+      OWNER_DOMAIN_NODE_IMAGE,
+      "control-plane:/v1/node-images",
+      null,
+      input.outcome.observedAt,
+      "owner_api",
+    );
+  }
   return projectReadOutcome({
     objectId: "compute/node-images",
     ownerDomain: OWNER_DOMAIN_NODE_IMAGE,
@@ -1188,8 +1305,10 @@ export interface RuntimeRevisionProjectionInput {
  * address by known ID/context link only).
  */
 export function projectRuntimeRevisionDetail(input: RuntimeRevisionProjectionInput): ConsoleObservation<unknown> {
-  const freshness: ObservationFreshness | undefined =
-    input.now != null && input.maxAgeSeconds != null ? { now: input.now, maxAgeSeconds: input.maxAgeSeconds } : undefined;
+  // F296-P2-2: a half-declared window (maxAgeSeconds without now, or vice
+  // versa) is incomplete — success reads fail closed to UNKNOWN with the
+  // caller expiry preserved; failed reads keep UNAVAILABLE/DENIED.
+  const { freshness, incomplete } = resolveFreshness(input.now, input.maxAgeSeconds);
   const source = `admin:/api/v1/runtime-revisions/${input.revisionId ?? "by-known-id"}`;
   if (input.revisionId == null) {
     return observation(
@@ -1199,6 +1318,16 @@ export function projectRuntimeRevisionDetail(input: RuntimeRevisionProjectionInp
       null,
       "RuntimeRevision list not available: address by known ID/context link only",
       provenanceOf(source, null, null, "configured_only"),
+    );
+  }
+  if (incomplete && input.outcome.kind === "ok") {
+    return incompleteWindowObservation(
+      `environment/runtime-revision/${input.revisionId}`,
+      OWNER_DOMAIN_RUNTIME_REVISION,
+      source,
+      null,
+      input.outcome.observedAt,
+      "owner_api",
     );
   }
   return projectReadOutcome({
