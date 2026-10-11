@@ -1,0 +1,196 @@
+HEAD_AT_RUN=9475d28cf68d70bb78d43c3b0302a5967ff23693
+TREE_AT_RUN=1fdf97146a0e466f7e3e8454940a3c2d59b161f0
+MUTATION=verifiedReadyRevision tenant/READY guard disabled (bounded control probe, restored to byte-identical after run)
+NODE=v24.21.0 PNPM=10.15.1
+CMD=pnpm vitest run --project @ecf/admin packages/admin/test/console-workload-create.test.ts
+===
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i283-verifier[39m
+
+ [31m❯[39m [30m[45m @ecf/admin [49m[39m test/console-workload-create.test.ts [2m([22m[2m32 tests[22m[2m | [22m[31m5 failed[39m[2m)[22m[32m 130[2mms[22m[39m
+   [31m❯[39m U03 verified readiness is always CP-derived, not browser asserted [2m(10)[22m
+[31m     [31m×[31m fails closed state=BUILDING, tenant=default, publication={"complete":true,"platform_verified":true,"verified_at":"2026-10-11T10:30:00Z"}[39m[32m 5[2mms[22m[39m
+[31m     [31m×[31m fails closed state=FAILED, tenant=default, publication={"complete":true,"platform_verified":true,"verified_at":"2026-10-11T10:30:00Z"}[39m[32m 1[2mms[22m[39m
+[31m     [31m×[31m fails closed state=PUBLICATION_AMBIGUOUS, tenant=default, publication={"complete":true,"platform_verified":true,"verified_at":"2026-10-11T10:30:00Z"}[39m[32m 0[2mms[22m[39m
+     [32m✓[39m fails closed state=READY, tenant=default, publication={"complete":false,"platform_verified":true,"verified_at":"2026-10-11T10:30:00Z"}[32m 0[2mms[22m[39m
+     [32m✓[39m fails closed state=READY, tenant=default, publication={"complete":true,"platform_verified":false,"verified_at":"2026-10-11T10:30:00Z"}[32m 0[2mms[22m[39m
+     [32m✓[39m fails closed state=READY, tenant=default, publication={"complete":true,"platform_verified":true,"verified_at":"invalid"}[32m 0[2mms[22m[39m
+[31m     [31m×[31m fails closed state=READY, tenant=tenant-foreign, publication={"complete":true,"platform_verified":true,"verified_at":"2026-10-11T10:30:00Z"}[39m[32m 0[2mms[22m[39m
+     [32m✓[39m READY of correct authenticated tenant with verified published evidence is visible[32m 0[2mms[22m[39m
+     [32m✓[39m GET revision rejects untrusted revision-id paths without CP effects[32m 1[2mms[22m[39m
+     [32m✓[39m stale/unavailable CP revision is not guessed READY or false empty success[32m 0[2mms[22m[39m
+   [32m✓[39m U03 SSR form projection is escaped, bounded and role truthful [2m(5)[22m
+     [32m✓[39m operator receives server-side POST and idempotency key; 390px-safe wrapping, no mandatory JS[32m 0[2mms[22m[39m
+     [32m✓[39m viewer has zero submit control DOM (not merely hidden)[32m 0[2mms[22m[39m
+     [32m✓[39m unready revision disables all mutation controls[32m 0[2mms[22m[39m
+     [32m✓[39m does not echo revision/image/secret values as active HTML[32m 0[2mms[22m[39m
+     [32m✓[39m accepted A01 Job is Queued, never terminal or background-finished[32m 0[2mms[22m[39m
+   [32m✓[39m U03 workload input contract [2m(11)[22m
+     [32m✓[39m returns exactly strict C01 compute/execution intent with no raw OCI authority[32m 5[2mms[22m[39m
+     [32m✓[39m denies an attempted forged tenant form field[32m 0[2mms[22m[39m
+     [32m✓[39m denies an attempted forged role form field[32m 0[2mms[22m[39m
+     [32m✓[39m denies an attempted forged isAdmin form field[32m 0[2mms[22m[39m
+     [32m✓[39m denies an attempted forged image form field[32m 0[2mms[22m[39m
+     [32m✓[39m denies an attempted forged digest form field[32m 0[2mms[22m[39m
+     [32m✓[39m denies an attempted forged runtime form field[32m 0[2mms[22m[39m
+     [32m✓[39m denies an attempted forged repository form field[32m 0[2mms[22m[39m
+     [32m✓[39m denies an attempted forged publication form field[32m 0[2mms[22m[39m
+     [32m✓[39m denies an attempted forged subject form field[32m 0[2mms[22m[39m
+     [32m✓[39m rejects empty argv, unsafe numeric fractions, and excessive command count[32m 0[2mms[22m[39m
+   [31m❯[39m U03 UiModule route integration — W01 mount seam remains sole production owner [2m(6)[22m
+     [32m✓[39m registered GET links to existing build flow and reads real READY owner[32m 92[2mms[22m[39m
+     [32m✓[39m viewer never gets a submit form even if the Revision is READY[32m 2[2mms[22m[39m
+     [32m✓[39m POST rechecks current READY and sends only C01 body to A01[32m 9[2mms[22m[39m
+[31m     [31m×[31m POST with stale/unready Revision has zero A01 calls[39m[32m 4[2mms[22m[39m
+     [32m✓[39m CP unavailable is neither accepted nor quietly projected as empty[32m 3[2mms[22m[39m
+     [32m✓[39m A01 conflict shows error and preserves exact retry idempotency key[32m 2[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 5 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-workload-create.test.ts[2m > [22mU03 verified readiness is always CP-derived, not browser asserted[2m > [22mfails closed state=BUILDING, tenant=default, publication={"complete":true,"platform_verified":true,"verified_at":"2026-10-11T10:30:00Z"}
+[31m[1mAssertionError[22m: expected { revision_id: 'rev-u03-ready', …(5) } to be null[39m
+
+[32m- Expected:[39m
+null
+
+[31m+ Received:[39m
+{
+  "manifest_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "publication": {
+    "complete": true,
+    "platform_verified": true,
+    "verified_at": "2026-10-11T10:30:00Z",
+  },
+  "repository": "example.invalid/private",
+  "revision_id": "rev-u03-ready",
+  "state": "BUILDING",
+  "tenant": "default",
+}
+
+[36m [2m❯[22m test/console-workload-create.test.ts:[2m67:77[22m[39m
+    [90m 65|[39m   for (const revision of denied) {
+    [90m 66|[39m     it(`fails closed state=${revision.state}, tenant=${revision.tenant…
+    [90m 67|[39m       expect(verifiedReadyRevision({ runtime_revision: revision }, TEN…
+    [90m   |[39m                                                                             [31m^[39m
+    [90m 68|[39m     });
+    [90m 69|[39m   }
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/5]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-workload-create.test.ts[2m > [22mU03 verified readiness is always CP-derived, not browser asserted[2m > [22mfails closed state=FAILED, tenant=default, publication={"complete":true,"platform_verified":true,"verified_at":"2026-10-11T10:30:00Z"}
+[31m[1mAssertionError[22m: expected { revision_id: 'rev-u03-ready', …(5) } to be null[39m
+
+[32m- Expected:[39m
+null
+
+[31m+ Received:[39m
+{
+  "manifest_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "publication": {
+    "complete": true,
+    "platform_verified": true,
+    "verified_at": "2026-10-11T10:30:00Z",
+  },
+  "repository": "example.invalid/private",
+  "revision_id": "rev-u03-ready",
+  "state": "FAILED",
+  "tenant": "default",
+}
+
+[36m [2m❯[22m test/console-workload-create.test.ts:[2m67:77[22m[39m
+    [90m 65|[39m   for (const revision of denied) {
+    [90m 66|[39m     it(`fails closed state=${revision.state}, tenant=${revision.tenant…
+    [90m 67|[39m       expect(verifiedReadyRevision({ runtime_revision: revision }, TEN…
+    [90m   |[39m                                                                             [31m^[39m
+    [90m 68|[39m     });
+    [90m 69|[39m   }
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/5]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-workload-create.test.ts[2m > [22mU03 verified readiness is always CP-derived, not browser asserted[2m > [22mfails closed state=PUBLICATION_AMBIGUOUS, tenant=default, publication={"complete":true,"platform_verified":true,"verified_at":"2026-10-11T10:30:00Z"}
+[31m[1mAssertionError[22m: expected { revision_id: 'rev-u03-ready', …(5) } to be null[39m
+
+[32m- Expected:[39m
+null
+
+[31m+ Received:[39m
+{
+  "manifest_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "publication": {
+    "complete": true,
+    "platform_verified": true,
+    "verified_at": "2026-10-11T10:30:00Z",
+  },
+  "repository": "example.invalid/private",
+  "revision_id": "rev-u03-ready",
+  "state": "PUBLICATION_AMBIGUOUS",
+  "tenant": "default",
+}
+
+[36m [2m❯[22m test/console-workload-create.test.ts:[2m67:77[22m[39m
+    [90m 65|[39m   for (const revision of denied) {
+    [90m 66|[39m     it(`fails closed state=${revision.state}, tenant=${revision.tenant…
+    [90m 67|[39m       expect(verifiedReadyRevision({ runtime_revision: revision }, TEN…
+    [90m   |[39m                                                                             [31m^[39m
+    [90m 68|[39m     });
+    [90m 69|[39m   }
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/5]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-workload-create.test.ts[2m > [22mU03 verified readiness is always CP-derived, not browser asserted[2m > [22mfails closed state=READY, tenant=tenant-foreign, publication={"complete":true,"platform_verified":true,"verified_at":"2026-10-11T10:30:00Z"}
+[31m[1mAssertionError[22m: expected { revision_id: 'rev-u03-ready', …(5) } to be null[39m
+
+[32m- Expected:[39m
+null
+
+[31m+ Received:[39m
+{
+  "manifest_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "publication": {
+    "complete": true,
+    "platform_verified": true,
+    "verified_at": "2026-10-11T10:30:00Z",
+  },
+  "repository": "example.invalid/private",
+  "revision_id": "rev-u03-ready",
+  "state": "READY",
+  "tenant": "tenant-foreign",
+}
+
+[36m [2m❯[22m test/console-workload-create.test.ts:[2m67:77[22m[39m
+    [90m 65|[39m   for (const revision of denied) {
+    [90m 66|[39m     it(`fails closed state=${revision.state}, tenant=${revision.tenant…
+    [90m 67|[39m       expect(verifiedReadyRevision({ runtime_revision: revision }, TEN…
+    [90m   |[39m                                                                             [31m^[39m
+    [90m 68|[39m     });
+    [90m 69|[39m   }
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/5]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-workload-create.test.ts[2m > [22mU03 UiModule route integration — W01 mount seam remains sole production owner[2m > [22mPOST with stale/unready Revision has zero A01 calls
+[31m[1mAssertionError[22m: expected 202 to be 409 // Object.is equality[39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- 409[39m
+[31m+ 202[39m
+
+[36m [2m❯[22m test/console-workload-create.test.ts:[2m251:30[22m[39m
+    [90m249|[39m     try {
+    [90m250|[39m       const res = await app.inject({ method: "POST", url: WORKLOAD_CRE…
+    [90m251|[39m       expect(res.statusCode).toBe(409);
+    [90m   |[39m                              [31m^[39m
+    [90m252|[39m       expect(calls.filter((v) => v.method === "POST")).toHaveLength(0);
+    [90m253|[39m     } finally { await app.close(); }
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m5 failed[39m[22m[2m | [22m[1m[32m27 passed[39m[22m[90m (32)[39m
+[2m   Start at [22m 21:56:33
+[2m   Duration [22m 1.07s[2m (import 58%, transform 27%, tests 14%, worker 1%)[22m
+
+===
+EXIT_CODE=1
