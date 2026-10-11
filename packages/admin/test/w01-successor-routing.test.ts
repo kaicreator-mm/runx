@@ -134,6 +134,9 @@ describe("W01 registered Admin A01 route and U03 actual UiModule", () => {
 
   it("unconfigured effective tenant and signer do not issue CP calls", async () => {
     for (const opts of [{ tenant: null }, { secret: null }]) {
+      // Each case is a distinct deployment: a fresh store dir keeps the
+      // second createUser out of the first deployment's persisted sqlite.
+      dir = mkdtempSync(join(tmpdir(), "ecf-w01-admin-"));
       const fx = fixture(opts);
       try {
         const actor = await session(fx.app, fx.store, "operator");
@@ -143,7 +146,10 @@ describe("W01 registered Admin A01 route and U03 actual UiModule", () => {
         });
         expect(res.statusCode).toBe(503);
         expect(fx.calls).toHaveLength(0);
-      } finally { fx.restore(); fx.store.close(); await fx.app.close(); }
+      } finally {
+        fx.restore(); fx.store.close(); await fx.app.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
     }
   });
 
