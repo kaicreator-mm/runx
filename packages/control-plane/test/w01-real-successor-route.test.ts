@@ -55,6 +55,8 @@ describe("W01 real CP internal invoke registration", () => {
 
   it("missing verifier refuses signed C02 route, not a CP service bearer fallback", async () => {
     const h = makeHarness({ effectiveTenant: TENANT, adminToken: "bare-cp-service-token" });
+    // JIT clock agrees with the production nonce verifier wall clock.
+    h.clock.set(new Date().toISOString());
     try {
       const out = await h.api.inject({
         method: "POST", url: PATH,
@@ -69,6 +71,8 @@ describe("W01 real CP internal invoke registration", () => {
 
   it("genuinely verified subject reaches K01 and foreign/missing READY is not_visible", async () => {
     const h = makeHarness({ effectiveTenant: TENANT, principalChannel: { secret: SECRET } });
+    // JIT clock agrees with the production nonce verifier wall clock.
+    h.clock.set(new Date().toISOString());
     try {
       const out = await h.api.inject({ method: "POST", url: PATH, payload: invoke(h) });
       expect(out.statusCode).toBe(404);
@@ -79,6 +83,8 @@ describe("W01 real CP internal invoke registration", () => {
 
   it("invalid HMAC and foreign tenant cannot call K01", async () => {
     const h = makeHarness({ effectiveTenant: TENANT, principalChannel: { secret: SECRET } });
+    // JIT clock agrees with the production nonce verifier wall clock.
+    h.clock.set(new Date().toISOString());
     try {
       const forged = await h.api.inject({ method: "POST", url: PATH, payload: invoke(h, { secret: "wrong-secret-that-is-long-enough" }) });
       expect(forged.statusCode).toBeGreaterThanOrEqual(400);
@@ -92,6 +98,8 @@ describe("W01 real CP internal invoke registration", () => {
 
   it("the S0 /v1/health root remains separately registered", async () => {
     const h = makeHarness({ effectiveTenant: TENANT, principalChannel: { secret: SECRET } });
+    // JIT clock agrees with the production nonce verifier wall clock.
+    h.clock.set(new Date().toISOString());
     try {
       const out = await h.api.inject({ method: "GET", url: "/v1/health" });
       expect(out.statusCode).toBe(200);
