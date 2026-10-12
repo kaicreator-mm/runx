@@ -78,6 +78,28 @@ describe("T01 immutable v0.6 CP deployment tenant admission", () => {
     expect(effects.list).toBe(1);
   });
 
+  it("rejects HMAC-valid foreign nested tenant selection at actual CP gateway before Store effects", async () => {
+    const { gateway, effects } = fixture({ tenant: "tenant-deploy", deployment_id: "cell-deploy-1" });
+    const envelope = signedInvoke("tenant-deploy", JSON.stringify({
+      build: { source: { tenant: "tenant-foreign" } },
+      idempotency_key: "idempo-t01",
+    }));
+    const result = await gateway.handle(envelope);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe("forbidden");
+    expect(effects.list).toBe(0);
+  });
+
+  it("rejects malformed untrusted body tenant fields even when the HMAC is valid", async () => {
+    const { gateway, effects } = fixture({ tenant: "tenant-deploy", deployment_id: "cell-deploy-1" });
+    const result = await gateway.handle(signedInvoke("tenant-deploy", JSON.stringify({
+      tenant: { forged: true }, idempotency_key: "idempo-t01-2",
+    })));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe("forbidden");
+    expect(effects.list).toBe(0);
+  });
+
   it("pins primitives against mutation and denies conflicting historical tenant selectors", () => {
     const config = { tenant: "tenant-deploy", deployment_id: "cell-deploy-1" };
     const guard = createV06TenantGuard(config);
