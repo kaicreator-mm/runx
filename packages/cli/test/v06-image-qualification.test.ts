@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ImageBakingProvider } from "@ecf/contracts";
+import type { ImageBakingProvider, NodeImageRevision } from "@ecf/contracts";
 import { createNodeImageAdmin } from "../src/node-images.ts";
 import type { NodeImageRegistryClient } from "../src/node-images.ts";
 import { qualifyV06ProviderImage } from "../src/v06-image-qualification.ts";
@@ -18,7 +18,7 @@ function rig(options: {
   imageState?: "available" | "creating" | "failed";
   cleanupFails?: boolean;
 } = {}) {
-  const register = vi.fn();
+  const register = vi.fn((_revision: NodeImageRevision, _activate: boolean) => {});
   const registry: NodeImageRegistryClient = {
     list: () => [], activeRevisionId: () => null,
     register,
