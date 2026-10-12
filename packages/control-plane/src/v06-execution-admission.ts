@@ -94,8 +94,10 @@ export async function admitAndPinV06DockerExecution(
   }
   // Avoid wrapping an effect in a transaction: only immutable plan metadata
   // is stored here. Future caller MUST observe current Lease/gate at dispatch.
-  const record = store.createV06ProductRecord({
-    effective_tenant: pinned.effective_tenant,
+  let record: ReturnType<typeof store.createV06ProductRecord>;
+  try {
+    record = store.createV06ProductRecord({
+      effective_tenant: pinned.effective_tenant,
     record_kind: "effect_receipt",
     record_id: `execution-plan:${pinned.plan_id}`,
     state: "ADMITTED",
@@ -103,7 +105,13 @@ export async function admitAndPinV06DockerExecution(
     create_request_key: pinned.idempotency_key,
     created_at: result.pinned_at,
     updated_at: result.pinned_at,
-  });
+    });
+  } catch {
+    // A different pin/idempotency for the same plan ID is not an invitation
+    // to switch runtimes; never leak the prior tenant's record as an error.
+    return { admission: "BLOCKED", intent: V06BuildIntentSchema.parse(input),
+      reason: "immutable execution plan pin conflict" };
+  }
   const checked = V06AdmittedExecutionPlanSchema.safeParse(record.payload);
   if (!checked.success || record.state !== "ADMITTED" ||
       checked.data.plan_id !== pinned.plan_id ||
