@@ -90,7 +90,7 @@ function rig() {
   let currentExecution = execution;
   const getV06ProductRecord = vi.fn((input: Parameters<V06IngressCurrentnessStore["getV06ProductRecord"]>[0]) => {
     if (input.record_kind === "exposure" && input.record_id === "exp-01")
-      return rec("exposure", "exp-01", "ACTIVE", currentRoute);
+      return rec("exposure", "exp-01", "HEALTHY", currentRoute);
     if (input.record_kind === "service" && input.record_id === "svc-01")
       return rec("service", "svc-01", "READY", currentService);
     return undefined;
