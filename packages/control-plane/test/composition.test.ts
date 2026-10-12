@@ -8,7 +8,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { EcfError, RUNTIME_REVISION_CONTRACT_VERSION, RuntimeRevisionRecordSchema } from "@ecf/contracts";
-import type { StorageBackend, StorageObjectMeta } from "@ecf/contracts";
+import type { AgentTokenPayload, HeartbeatRequest, StorageBackend, StorageObjectMeta } from "@ecf/contracts";
 import { makeHarness, makeNode, makeSpec } from "./fakes.ts";
 import { capabilityReason, composeEnvironmentDomainBase } from "../src/composition.ts";
 import {
@@ -303,6 +303,77 @@ describe("WIR001 composition (K1/K3)", () => {
     expect(() => makeHarness({ principalChannel: { secret: "short" } })).toThrow();
     // A partial gate is schema-invalid (fail closed, no default gate).
     expect(() => makeHarness({ gate: { enforcerId: "e1" } as unknown as Record<string, unknown> })).toThrow();
+  });
+
+  it("Q03-P1 repair: production createControlPlane→AgentGateway assignment carries libc-free READY execution identity", async () => {
+    const h = makeHarness();
+    try {
+      const digest = `sha256:${"a".repeat(64)}`;
+      const repository = "registry.internal/example/node";
+      h.store.insertPrebuiltReady(
+        RuntimeRevisionRecordSchema.parse({
+          contract_version: RUNTIME_REVISION_CONTRACT_VERSION,
+          revision_id: "runtime-q03-gateway-null-libc",
+          tenant: "default",
+          visibility: "tenant",
+          source_kind: "prebuilt",
+          source_id: null,
+          build_id: null,
+          prebuilt_index: "q03-gateway-regression",
+          platform: "linux/amd64",
+          repository,
+          manifest_digest: digest,
+          manifest_media_type: "application/vnd.oci.image.manifest.v1+json",
+          config_image_id: null,
+          requirements: { kernel_min: null, libc: null },
+          provenance_ref: null,
+          evidence_ref: null,
+          created_at: h.clock.now,
+          state: "READY",
+          publication: { complete: true, platform_verified: true, verified_at: h.clock.now },
+          build_token: null,
+          input_fingerprint: null,
+          error: null,
+        }),
+      );
+
+      h.pool.registerNode(makeNode({ node_id: "node-q03" }));
+      const job = h.jobs.submit(
+        makeSpec({
+          runtime: { image: repository, digest },
+          job: { idempotency_key: "q03-runtime-identity" },
+        }),
+      ).job;
+      await h.scheduler.tick();
+      expect(h.jobs.get(job.job_id).state).toBe("Acquiring");
+
+      const heartbeat: HeartbeatRequest = {
+        agent_id: "agent-q03",
+        lease_id: "node-q03",
+        epoch: 1,
+        role: "pool",
+        state: "idle",
+        running_job_id: null,
+        idle_since: null,
+        node_image_revision: null,
+        resources: null,
+        observed_at: h.clock.now,
+        agent_version: "0.1.0",
+      };
+      const token: AgentTokenPayload = { agent_id: "agent-q03", lease_id: "node-q03", epoch: 1 };
+      const response = await h.gateway.heartbeat(heartbeat, token);
+
+      expect(response.assignment?.job_id).toBe(job.job_id);
+      expect(response.assignment?.runtime).toBeNull();
+      expect(response.assignment?.runtime_revision).toEqual({
+        revision_id: "runtime-q03-gateway-null-libc",
+        repository,
+        manifest_digest: digest,
+        platform: "linux/amd64",
+      });
+    } finally {
+      h.cp.store.close();
+    }
   });
 
   it("Q03-P1 repair: READY execution identity survives unknown libc while the full legacy description stays fail-closed", () => {
