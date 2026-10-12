@@ -7,7 +7,7 @@
  */
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { EcfError, RUNTIME_REVISION_CONTRACT_VERSION, RuntimeRevisionRecordSchema } from "@ecf/contracts";
+import { EcfError, JobFromRevisionRequestSchema, RUNTIME_REVISION_CONTRACT_VERSION, RuntimeRevisionRecordSchema } from "@ecf/contracts";
 import type { AgentTokenPayload, HeartbeatRequest, StorageBackend, StorageObjectMeta } from "@ecf/contracts";
 import { makeHarness, makeNode, makeSpec } from "./fakes.ts";
 import { capabilityReason, composeEnvironmentDomainBase } from "../src/composition.ts";
@@ -305,21 +305,21 @@ describe("WIR001 composition (K1/K3)", () => {
     expect(() => makeHarness({ gate: { enforcerId: "e1" } as unknown as Record<string, unknown> })).toThrow();
   });
 
-  it("Q03-P1 repair: production createControlPlane→AgentGateway assignment carries libc-free READY execution identity", async () => {
+  it("Q03-P1 repair: successor binding drives exact libc-free READY identity through createControlPlane→AgentGateway", async () => {
     const h = makeHarness();
     try {
       const digest = `sha256:${"a".repeat(64)}`;
       const repository = "registry.internal/example/node";
-      h.store.insertPrebuiltReady(
+      const record = (revisionId: string) =>
         RuntimeRevisionRecordSchema.parse({
           contract_version: RUNTIME_REVISION_CONTRACT_VERSION,
-          revision_id: "runtime-q03-gateway-null-libc",
+          revision_id: revisionId,
           tenant: "default",
           visibility: "tenant",
           source_kind: "prebuilt",
           source_id: null,
           build_id: null,
-          prebuilt_index: "q03-gateway-regression",
+          prebuilt_index: `q03-${revisionId}`,
           platform: "linux/amd64",
           repository,
           manifest_digest: digest,
@@ -334,18 +334,53 @@ describe("WIR001 composition (K1/K3)", () => {
           build_token: null,
           input_fingerprint: null,
           error: null,
+        });
+
+      // Deliberate alias: same tenant + same immutable image bytes, different
+      // revision ids. The execution identity must come from the K01 binding,
+      // never from a repository@digest reverse lookup.
+      h.store.insertPrebuiltReady(record("runtime-q03-decoy-same-digest"));
+      h.store.insertPrebuiltReady(record("runtime-q03-bound-null-libc"));
+
+      const claim = h.jobs.submitForRevision({
+        tenant: "default",
+        request: JobFromRevisionRequestSchema.parse({
+          api_version: "0.5.1-jfr001-r1",
+          revision_id: "runtime-q03-bound-null-libc",
+          idempotency_key: "q03-runtime-identity",
+          compute: { cpu: 1, memory_gib: 2, max_seconds: 600 },
+          execution: {
+            command: ["node", "--version"],
+            timeout_seconds: 600,
+            side_effects: "none",
+            env: {},
+            workdir: null,
+          },
         }),
-      );
+      });
+      expect(claim.created).toBe(true);
+
+      // R3 remains intact: unknown libc still cannot become a full legacy
+      // RuntimeRevision description.
+      const ref = claim.job.spec.runtime;
+      expect(h.cp.environmentDomain!.runtimeRegistry(ref)).toBeUndefined();
+
+      // K01 currentness: only the exact bound Job may resolve the narrow
+      // execution identity; legacy/unbound and foreign-tenant lookups fail.
+      expect(
+        h.cp.environmentDomain!.runtimeIdentityRegistry(ref, "default", claim.job.job_id),
+      ).toEqual({
+        revision_id: "runtime-q03-bound-null-libc",
+        repository,
+        manifest_digest: digest,
+        platform: "linux/amd64",
+      });
+      expect(h.cp.environmentDomain!.runtimeIdentityRegistry(ref, "foreign", claim.job.job_id)).toBeUndefined();
+      expect(h.cp.environmentDomain!.runtimeIdentityRegistry(ref, "default", "job-unbound")).toBeUndefined();
 
       h.pool.registerNode(makeNode({ node_id: "node-q03" }));
-      const job = h.jobs.submit(
-        makeSpec({
-          runtime: { image: repository, digest },
-          job: { idempotency_key: "q03-runtime-identity" },
-        }),
-      ).job;
       await h.scheduler.tick();
-      expect(h.jobs.get(job.job_id).state).toBe("Acquiring");
+      expect(h.jobs.get(claim.job.job_id).state).toBe("Acquiring");
 
       const heartbeat: HeartbeatRequest = {
         agent_id: "agent-q03",
@@ -363,66 +398,14 @@ describe("WIR001 composition (K1/K3)", () => {
       const token: AgentTokenPayload = { agent_id: "agent-q03", lease_id: "node-q03", epoch: 1 };
       const response = await h.gateway.heartbeat(heartbeat, token);
 
-      expect(response.assignment?.job_id).toBe(job.job_id);
+      expect(response.assignment?.job_id).toBe(claim.job.job_id);
       expect(response.assignment?.runtime).toBeNull();
       expect(response.assignment?.runtime_revision).toEqual({
-        revision_id: "runtime-q03-gateway-null-libc",
+        revision_id: "runtime-q03-bound-null-libc",
         repository,
         manifest_digest: digest,
         platform: "linux/amd64",
       });
-    } finally {
-      h.cp.store.close();
-    }
-  });
-
-  it("Q03-P1 repair: READY execution identity survives unknown libc while the full legacy description stays fail-closed", () => {
-    const h = makeHarness();
-    try {
-      const domain = h.cp.environmentDomain!;
-      const digest = `sha256:${"e".repeat(64)}`;
-      const repository = "registry.test/q03/build-created";
-      h.store.insertPrebuiltReady(
-        RuntimeRevisionRecordSchema.parse({
-          contract_version: RUNTIME_REVISION_CONTRACT_VERSION,
-          revision_id: "runtime-q03-null-libc",
-          tenant: "tenant-a",
-          visibility: "tenant",
-          source_kind: "prebuilt",
-          source_id: null,
-          build_id: null,
-          prebuilt_index: "q03-regression",
-          platform: "linux/amd64",
-          repository,
-          manifest_digest: digest,
-          manifest_media_type: "application/vnd.oci.image.manifest.v1+json",
-          config_image_id: null,
-          requirements: { kernel_min: null, libc: null },
-          provenance_ref: null,
-          evidence_ref: null,
-          created_at: "2026-10-12T00:00:00.000Z",
-          state: "READY",
-          publication: { complete: true, platform_verified: true, verified_at: "2026-10-12T00:00:00.000Z" },
-          build_token: null,
-          input_fingerprint: null,
-          error: null,
-        }),
-      );
-
-      const ref = { image: repository, digest };
-      // R3 remains intact: do not fabricate libc to satisfy the old full
-      // RuntimeRevision projection.
-      expect(domain.runtimeRegistry(ref)).toBeUndefined();
-      // The gated OCI lane needs only the independently verified immutable
-      // revision identity, which remains available.
-      expect(domain.runtimeIdentityRegistry(ref, "tenant-a")).toEqual({
-        revision_id: "runtime-q03-null-libc",
-        repository,
-        manifest_digest: digest,
-        platform: "linux/amd64",
-      });
-      // Same immutable bytes are not enough to cross a tenant boundary.
-      expect(domain.runtimeIdentityRegistry(ref, "tenant-b")).toBeUndefined();
     } finally {
       h.cp.store.close();
     }
