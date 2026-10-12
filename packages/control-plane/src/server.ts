@@ -8,6 +8,7 @@
  */
 import type { FastifyInstance } from "fastify";
 import { EcfError, JobSpecSchema, signAgentToken } from "@ecf/contracts";
+import { createV06CellIngressGuard } from "@ecf/network";
 import { z } from "zod";
 import type {
   LeaseEngine,
@@ -73,6 +74,8 @@ export interface ControlPlaneDeps {
   v06DeploymentDomain?: V06DeploymentDomain;
   /** X01: reviewed command/query owner ports. Missing handlers stay UNSUPPORTED. */
   v06CommandPorts?: V06CommandServicePorts;
+  /** X01/G01: operator-owned stable Cell guard identity; never a Worker target. */
+  v06CellIngressIdentity?: string;
 }
 
 export interface ControlPlane {
@@ -89,6 +92,18 @@ export interface ControlPlane {
   /** X01 v0.6 convergence surfaces; null preserves legacy-only deployments. */
   v06CommandService: ReturnType<typeof createV06CommandService> | null;
   v06IngressCurrentness: ReturnType<typeof createV06IngressCurrentnessReader> | null;
+  /**
+   * X01/G01 trusted wrappers. Security context is fixed by the selected
+   * method; callers cannot supply authenticated/private booleans.
+   */
+  v06IngressGuard: {
+    admitAuthenticated(route: unknown): ReturnType<ReturnType<typeof createV06CellIngressGuard>["admit"]>;
+    admitPrivate(route: unknown): ReturnType<ReturnType<typeof createV06CellIngressGuard>["admit"]>;
+    admitPublic(route: unknown): ReturnType<ReturnType<typeof createV06CellIngressGuard>["admit"]>;
+    revalidateAuthenticated(route: unknown): ReturnType<ReturnType<typeof createV06CellIngressGuard>["revalidateStream"]>;
+    revalidatePrivate(route: unknown): ReturnType<ReturnType<typeof createV06CellIngressGuard>["revalidateStream"]>;
+    revalidatePublic(route: unknown): ReturnType<ReturnType<typeof createV06CellIngressGuard>["revalidateStream"]>;
+  } | null;
   sweeper: Sweeper;
   evidence: EvidenceService;
   woodpecker: WoodpeckerService;
@@ -392,6 +407,34 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
           store,
           registry: environmentAgents,
         });
+  const rawV06IngressGuard =
+    v06IngressCurrentness == null || deps.v06CellIngressIdentity == null
+      ? null
+      : createV06CellIngressGuard({
+          approved_cell_ingress_identity: deps.v06CellIngressIdentity,
+          currentness: v06IngressCurrentness,
+          now: clock,
+        });
+  const v06IngressGuard = rawV06IngressGuard == null ? null : {
+    admitAuthenticated: (route: unknown) => rawV06IngressGuard.admit(route, {
+      authenticated_principal: true, private_network: false,
+    }),
+    admitPrivate: (route: unknown) => rawV06IngressGuard.admit(route, {
+      authenticated_principal: false, private_network: true,
+    }),
+    admitPublic: (route: unknown) => rawV06IngressGuard.admit(route, {
+      authenticated_principal: false, private_network: false,
+    }),
+    revalidateAuthenticated: (route: unknown) => rawV06IngressGuard.revalidateStream(route, {
+      authenticated_principal: true, private_network: false,
+    }),
+    revalidatePrivate: (route: unknown) => rawV06IngressGuard.revalidateStream(route, {
+      authenticated_principal: false, private_network: true,
+    }),
+    revalidatePublic: (route: unknown) => rawV06IngressGuard.revalidateStream(route, {
+      authenticated_principal: false, private_network: false,
+    }),
+  };
   if (v06CommandService != null && deps.v06DeploymentDomain != null) {
     registerV06CommandRoutes(api, {
       service: v06CommandService,
@@ -432,6 +475,7 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     environmentDomain,
     v06CommandService,
     v06IngressCurrentness,
+    v06IngressGuard,
     sweeper,
     evidence,
     woodpecker,
