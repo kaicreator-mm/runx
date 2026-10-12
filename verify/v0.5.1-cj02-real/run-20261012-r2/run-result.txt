@@ -1,0 +1,2 @@
+RT002_RC=0
+DRIVE_RC=1

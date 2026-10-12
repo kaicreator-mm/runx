@@ -1,0 +1,257 @@
+{
+  "tables": [
+    "agents",
+    "allocations",
+    "artifacts",
+    "assignments",
+    "breakglass_ssh",
+    "catalog",
+    "checkpoints",
+    "enforcement_bindings",
+    "environment_executions",
+    "environment_operations",
+    "environment_placement_rejections",
+    "environment_runtime_owners",
+    "environments",
+    "evidence",
+    "job_revision_bindings",
+    "jobs",
+    "jobs_logs",
+    "leases",
+    "network_usage",
+    "node_image_registry_state",
+    "node_image_revisions",
+    "pool_nodes",
+    "reuse_catalog",
+    "reuse_catalog_publications",
+    "runtime_build_operations",
+    "runtime_build_sources",
+    "runtime_consumer_references",
+    "runtime_revisions",
+    "woodpecker_leases"
+  ],
+  "jobs": [
+    {
+      "id": "job-0f1a1425-62fd-488c-a2b5-400e72e68911",
+      "tenant": "tenant-q03-t01",
+      "state": "Failed",
+      "idempotency_key": "q03-key-1-1791777266021",
+      "attempt": 1,
+      "lease_id": null,
+      "created_at": "2026-10-12T03:54:26Z",
+      "started_at": "2026-10-12T03:54:26Z",
+      "finished_at": "2026-10-12T03:54:27Z"
+    },
+    {
+      "id": "job-192097fb-553e-45cf-b6fe-e2d45aca6df0",
+      "tenant": "tenant-q03-t01",
+      "state": "Failed",
+      "idempotency_key": "q03-key-2-1791777268748",
+      "attempt": 1,
+      "lease_id": null,
+      "created_at": "2026-10-12T03:54:28Z",
+      "started_at": "2026-10-12T03:54:30Z",
+      "finished_at": "2026-10-12T03:54:32Z"
+    },
+    {
+      "id": "job-47a331e4-916e-4d93-82b3-63259d947847",
+      "tenant": "tenant-q03-t01",
+      "state": "Failed",
+      "idempotency_key": "q03-key-craft-1791777273707",
+      "attempt": 1,
+      "lease_id": null,
+      "created_at": "2026-10-12T03:54:33Z",
+      "started_at": "2026-10-12T03:54:34Z",
+      "finished_at": "2026-10-12T03:54:36Z"
+    },
+    {
+      "id": "job-3a7f1db0-9b12-4b29-8cd9-52553b8e343d",
+      "tenant": "tenant-q03-t01",
+      "state": "Failed",
+      "idempotency_key": "q03-key-4-1791777278524",
+      "attempt": 1,
+      "lease_id": null,
+      "created_at": "2026-10-12T03:54:38Z",
+      "started_at": "2026-10-12T03:55:24Z",
+      "finished_at": "2026-10-12T03:55:25Z"
+    },
+    {
+      "id": "job-a578520b-8859-4ccd-8f46-60dd82e84359",
+      "tenant": "tenant-q03-t01",
+      "state": "Failed",
+      "idempotency_key": "q03-key-5-1791777326380",
+      "attempt": 1,
+      "lease_id": null,
+      "created_at": "2026-10-12T03:55:26Z",
+      "started_at": "2026-10-12T03:55:27Z",
+      "finished_at": "2026-10-12T03:55:27Z"
+    }
+  ],
+  "job_revision_bindings": [
+    {
+      "tenant": "tenant-q03-t01",
+      "job_id": "job-0f1a1425-62fd-488c-a2b5-400e72e68911",
+      "revision_id": "runtime-runtime-build-5508c759-d9aa-438e-bdf9-a5e18f0ffc30",
+      "idempotency_key": "q03-key-1-1791777266021",
+      "fingerprint": "6b11d884d0cb94462d59cffa5050e277238f73dae17f15ebb4c1b3616ebd3af7",
+      "created_at": "2026-10-12T03:54:26Z"
+    },
+    {
+      "tenant": "tenant-q03-t01",
+      "job_id": "job-192097fb-553e-45cf-b6fe-e2d45aca6df0",
+      "revision_id": "runtime-runtime-build-5508c759-d9aa-438e-bdf9-a5e18f0ffc30",
+      "idempotency_key": "q03-key-2-1791777268748",
+      "fingerprint": "a31a3fa3ad010bce74c26db7ead0eb197a6f6bdc13a3c13a0a3839008e70034a",
+      "created_at": "2026-10-12T03:54:28Z"
+    },
+    {
+      "tenant": "tenant-q03-t01",
+      "job_id": "job-47a331e4-916e-4d93-82b3-63259d947847",
+      "revision_id": "runtime-runtime-build-5508c759-d9aa-438e-bdf9-a5e18f0ffc30",
+      "idempotency_key": "q03-key-craft-1791777273707",
+      "fingerprint": "bc31ddd727e7d620178c377546ffc075bcfe690cd4bd461142e75aab17831e40",
+      "created_at": "2026-10-12T03:54:33Z"
+    },
+    {
+      "tenant": "tenant-q03-t01",
+      "job_id": "job-3a7f1db0-9b12-4b29-8cd9-52553b8e343d",
+      "revision_id": "runtime-runtime-build-5508c759-d9aa-438e-bdf9-a5e18f0ffc30",
+      "idempotency_key": "q03-key-4-1791777278524",
+      "fingerprint": "ad0b5c00bfa14e6fc53b4bf9114fcdd32088f2b8c1d3425c8ef7611979ac6515",
+      "created_at": "2026-10-12T03:54:38Z"
+    },
+    {
+      "tenant": "tenant-q03-t01",
+      "job_id": "job-a578520b-8859-4ccd-8f46-60dd82e84359",
+      "revision_id": "runtime-runtime-build-5508c759-d9aa-438e-bdf9-a5e18f0ffc30",
+      "idempotency_key": "q03-key-5-1791777326380",
+      "fingerprint": "e9da4d82d457805b553047a4d62a97ff0294dad16b1ba2cb8ab15e10e62a4b13",
+      "created_at": "2026-10-12T03:55:26Z"
+    }
+  ],
+  "runtime_consumer_references": [
+    {
+      "tenant": "tenant-q03-t01",
+      "revision_id": "runtime-runtime-build-5508c759-d9aa-438e-bdf9-a5e18f0ffc30",
+      "consumer_kind": "job",
+      "consumer_id": "job-0f1a1425-62fd-488c-a2b5-400e72e68911",
+      "certainty": "retained",
+      "created_at": "2026-10-12T03:54:26Z"
+    },
+    {
+      "tenant": "tenant-q03-t01",
+      "revision_id": "runtime-runtime-build-5508c759-d9aa-438e-bdf9-a5e18f0ffc30",
+      "consumer_kind": "job",
+      "consumer_id": "job-192097fb-553e-45cf-b6fe-e2d45aca6df0",
+      "certainty": "retained",
+      "created_at": "2026-10-12T03:54:28Z"
+    },
+    {
+      "tenant": "tenant-q03-t01",
+      "revision_id": "runtime-runtime-build-5508c759-d9aa-438e-bdf9-a5e18f0ffc30",
+      "consumer_kind": "job",
+      "consumer_id": "job-47a331e4-916e-4d93-82b3-63259d947847",
+      "certainty": "retained",
+      "created_at": "2026-10-12T03:54:33Z"
+    },
+    {
+      "tenant": "tenant-q03-t01",
+      "revision_id": "runtime-runtime-build-5508c759-d9aa-438e-bdf9-a5e18f0ffc30",
+      "consumer_kind": "job",
+      "consumer_id": "job-3a7f1db0-9b12-4b29-8cd9-52553b8e343d",
+      "certainty": "retained",
+      "created_at": "2026-10-12T03:54:38Z"
+    },
+    {
+      "tenant": "tenant-q03-t01",
+      "revision_id": "runtime-runtime-build-5508c759-d9aa-438e-bdf9-a5e18f0ffc30",
+      "consumer_kind": "job",
+      "consumer_id": "job-a578520b-8859-4ccd-8f46-60dd82e84359",
+      "certainty": "retained",
+      "created_at": "2026-10-12T03:55:26Z"
+    }
+  ],
+  "runtime_revisions": [
+    {
+      "error": "no such column: manifest_media_type"
+    }
+  ],
+  "build_operations": [
+    {
+      "error": "no such table: build_operations"
+    }
+  ],
+  "assignments": [],
+  "enforcement_bindings": [
+    {
+      "job_id": "job-0f1a1425-62fd-488c-a2b5-400e72e68911",
+      "lease_id": "q03-node-a",
+      "epoch": 1,
+      "policy_revision": "63dd3ac563dc884db830c6d7aceb66662807130fe59aa9bd8dbbd5d4c43bd8a3",
+      "status": "failed",
+      "last_reason": "network gate requires the process backend (container netns join is not proven in this pack); refusing to launch outside the gate"
+    },
+    {
+      "job_id": "job-192097fb-553e-45cf-b6fe-e2d45aca6df0",
+      "lease_id": "q03-node-a",
+      "epoch": 1,
+      "policy_revision": "63dd3ac563dc884db830c6d7aceb66662807130fe59aa9bd8dbbd5d4c43bd8a3",
+      "status": "failed",
+      "last_reason": "network gate requires the process backend (container netns join is not proven in this pack); refusing to launch outside the gate"
+    },
+    {
+      "job_id": "job-47a331e4-916e-4d93-82b3-63259d947847",
+      "lease_id": "q03-node-a",
+      "epoch": 1,
+      "policy_revision": "63dd3ac563dc884db830c6d7aceb66662807130fe59aa9bd8dbbd5d4c43bd8a3",
+      "status": "failed",
+      "last_reason": "network gate requires the process backend (container netns join is not proven in this pack); refusing to launch outside the gate"
+    },
+    {
+      "job_id": "job-3a7f1db0-9b12-4b29-8cd9-52553b8e343d",
+      "lease_id": "q03-node-a",
+      "epoch": 1,
+      "policy_revision": "63dd3ac563dc884db830c6d7aceb66662807130fe59aa9bd8dbbd5d4c43bd8a3",
+      "status": "failed",
+      "last_reason": "network gate requires the process backend (container netns join is not proven in this pack); refusing to launch outside the gate"
+    },
+    {
+      "job_id": "job-a578520b-8859-4ccd-8f46-60dd82e84359",
+      "lease_id": "q03-node-a",
+      "epoch": 1,
+      "policy_revision": "63dd3ac563dc884db830c6d7aceb66662807130fe59aa9bd8dbbd5d4c43bd8a3",
+      "status": "failed",
+      "last_reason": "network gate requires the process backend (container netns join is not proven in this pack); refusing to launch outside the gate"
+    }
+  ],
+  "placement_decisions": [
+    {
+      "error": "no such table: placement_decisions"
+    }
+  ],
+  "leases": [],
+  "pool_nodes": [
+    {
+      "node_id": "q03-node-a",
+      "payload_json": "{\"node_id\":\"q03-node-a\",\"name\":\"q03 primary node\",\"arch\":\"x86_64\",\"isolation\":\"trusted_pool\",\"cpu_total\":16,\"memory_gib_total\":16,\"disk_gib_total\":0,\"gpu\":0,\"capabilities\":[],\"region\":\"fake-east\",\"status\":\"online\",\"cpu_allocated\":0,\"memory_gib_allocated\":0,\"agent_id\":\"q03-agent-a\",\"last_heartbeat\":\"2026-10-12T03:56:13Z\"}",
+      "updated_at": "2026-10-12T03:56:13Z"
+    }
+  ],
+  "agent_rows": [
+    {
+      "agent_id": "q03-agent-a",
+      "lease_id": "q03-node-a",
+      "epoch": 1,
+      "token_hash": null,
+      "last_seen": "2026-10-12T03:56:13Z",
+      "state": "stopping",
+      "idle_since": "2026-10-12T03:55:25.782Z"
+    }
+  ],
+  "counts": {
+    "jobs": 5,
+    "job_revision_bindings": 5,
+    "runtime_consumer_references": 5,
+    "ready_revisions": 0
+  }
+}
