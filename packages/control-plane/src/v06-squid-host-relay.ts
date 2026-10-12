@@ -24,10 +24,18 @@ export interface V06SquidHostGatewayConfig {
 }
 
 function canonicalLiveSquidConfig(raw: string): string {
-  const normalized = raw.replace(/\r\n/g, "\n").split("\n").map(s => s.trim())
+  const value = raw.replace(/\r\n/g, "\n");
+  let body = value;
+  // squidclient cache-manager may include HTTP status and headers; only a
+  // positive 200 response with an exact header/body boundary is acceptable.
+  if (value.startsWith("HTTP/")) {
+    const marker = value.indexOf("\n\n");
+    if (marker < 0 || !/^HTTP\/1\.[01] 200 (?:OK|Success)/i.test(value.slice(0, value.indexOf("\n")))) return "";
+    body = value.slice(marker + 2);
+  }
+  const normalized = body.split("\n").map(s => s.trim())
     .filter(s => s.length > 0 && !s.startsWith("#"));
-  // Strip only benign Squid manager status headers; all policy lines must
-  // match *exactly*, including ordered deny-before-allow rules.
+  // No other manager text, redirects, error pages or injected directives.
   if (normalized.some(s => /^HTTP\/|^Content-Type:|^Server:/i.test(s))) return "";
   return normalized.join("\n");
 }
