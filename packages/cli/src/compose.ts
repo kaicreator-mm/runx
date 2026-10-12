@@ -19,7 +19,7 @@ import { createAliyunProvider } from "@ecf/provider-aliyun";
 import { createTencentProvider } from "@ecf/provider-tencent";
 import { FsBackend, MemBackend, OssBackend, buildOssEndpoint, buildStorageCredentials } from "@ecf/storage";
 import { createControlPlane } from "@ecf/control-plane";
-import type { ControlPlane, StorageCredentialsFactory } from "@ecf/control-plane";
+import type { ControlPlane, StorageCredentialsFactory, V06DeploymentDomain } from "@ecf/control-plane";
 import { disabledCapabilityReasons } from "@ecf/control-plane";
 import type { CliConfig } from "./config.ts";
 import { deepMerge } from "./config.ts";
@@ -196,6 +196,18 @@ export interface System {
 }
 
 /** Map the CLI config (+ tuning) onto the control-plane config object. */
+export function v06DeploymentDomain(config: CliConfig): V06DeploymentDomain | undefined {
+  const enabled = config.v06.workspace.enabled ||
+    config.v06.network.enabled ||
+    config.v06.nativeRuntime.enabled ||
+    config.v06.ingress.enabled;
+  if (!enabled) return undefined;
+  // v0.6 is a single-effective-tenant deployment. The existing deployment
+  // identity is the immutable operator-owned security-domain key; no caller
+  // or Admin tenant selector can override it.
+  return { tenant: config.deployment, deployment_id: config.deployment };
+}
+
 export function controlPlaneConfig(config: CliConfig): Record<string, unknown> {
   const raw: Record<string, unknown> = {
     deployment: config.deployment,
@@ -273,12 +285,14 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
     });
 
   const cpRaw = deepMerge(controlPlaneConfig(config), opts.controlPlane ?? {}) as Record<string, unknown>;
+  const domain = v06DeploymentDomain(config);
   const cp = createControlPlane(cpRaw, {
     offerEngine,
     leaseEngine,
     providers,
     storage,
     storageCredentialsFactory,
+    ...(domain != null ? { v06DeploymentDomain: domain } : {}),
   });
 
   // WIR001: surface the capability fail-closed matrix as composition warnings
@@ -289,6 +303,10 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
     for (const disabled of disabledCapabilityReasons(cp.environmentDomain.capabilityStatus)) {
       note(`environment capability disabled: ${disabled.capability} (${disabled.reason})`);
     }
+  }
+
+  if (domain != null && config.principalChannel == null) {
+    note("v0.6 enabled but principalChannel is unconfigured — v0.6 authenticated command ingress remains fail-closed");
   }
 
   if (providers.length === 0) {
