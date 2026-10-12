@@ -12,16 +12,13 @@ import {
 } from "../v06-product-config.ts";
 
 export async function runV06Config(args: string[], ctx: CommandContext): Promise<number> {
-  const { values } = parseArgs({
-    args,
-    options: {
-      config: { type: "string" },
-      json: { type: "boolean", default: false },
-      visibility: { type: "string" },
-      "confirm-public": { type: "boolean", default: false },
-    },
-    allowPositionals: false,
-  });
+  const OPTIONS = {
+    config: { type: "string" },
+    json: { type: "boolean", default: false },
+    visibility: { type: "string" },
+    "confirm-public": { type: "boolean", default: false },
+  } as const;
+  const { values } = parseArgs({ args, options: OPTIONS, allowPositionals: false });
   const { config } = loadConfig(values.config, ctx.env);
   const projection = projectV06OperatorConfig(config.v06);
 
@@ -32,7 +29,7 @@ export async function runV06Config(args: string[], ctx: CommandContext): Promise
     const admission = admitV06ExposureVisibility({
       config: config.v06,
       visibility: values.visibility as "private" | "authenticated" | "public",
-      explicitPublicConfirmation: values["confirm-public"],
+      explicitPublicConfirmation: values["confirm-public"] === true,
     });
     if (!admission.admitted) {
       throw usageError(`v0.6 exposure request denied: ${admission.reason}`);
