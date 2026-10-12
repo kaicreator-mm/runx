@@ -54,7 +54,7 @@ export interface ControlPlaneDeps {
   /** Overrides the default task-scoped credential minting (§16.3). */
   storageCredentialsFactory?: StorageCredentialsFactory;
   /** Resolves runtime refs to full revisions for assignments (§7.4). */
-  runtimeRegistry?: (ref: RuntimeRef) => RuntimeRevision | undefined;
+  runtimeRegistry?: (ref: RuntimeRef, tenant: string) => RuntimeRevision | undefined;
   /** Narrow READY execution identity for the gated OCI lane. */
   runtimeIdentityRegistry?: (ref: RuntimeRef, tenant: string, jobId: string) => RuntimeRevisionExecutionIdentity | undefined;
   /** ENV003 internal lifecycle authority; API002/WIR001 may supply it later. */
