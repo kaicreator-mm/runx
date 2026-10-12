@@ -17,10 +17,12 @@ export interface V06DeploymentDomain {
 }
 
 export class V06TenantGuardError extends Error {
-  constructor(readonly code: "DEPLOYMENT_TENANT_DENIED" | "DEPLOYMENT_TENANT_UNAVAILABLE") {
+  readonly code: "DEPLOYMENT_TENANT_DENIED" | "DEPLOYMENT_TENANT_UNAVAILABLE";
+  constructor(code: "DEPLOYMENT_TENANT_DENIED" | "DEPLOYMENT_TENANT_UNAVAILABLE") {
     super(code === "DEPLOYMENT_TENANT_DENIED"
       ? "deployment security domain denied"
       : "deployment security domain unavailable");
+    this.code = code;
     this.name = "V06TenantGuardError";
   }
 }
