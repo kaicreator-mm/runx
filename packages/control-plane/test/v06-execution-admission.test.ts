@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { admitV06DockerExecution, assertV06ExecutionStillCurrent } from "../src/v06-execution-admission.ts";
+import { admitV06DockerExecution, admitAndPinV06DockerExecution, assertV06ExecutionStillCurrent } from "../src/v06-execution-admission.ts";
+import { SqliteStore } from "../src/store/sqlite.ts";
 import type { V06BuildIntent } from "../../contracts/src/v06-execution.ts";
 
 const intent: V06BuildIntent = {
@@ -78,6 +79,25 @@ describe("R01 v0.6 exact OCI execution admission", () => {
         execution_started: true, persisted_backend, attempted_backend: "docker",
       })).toBe(false);
     }
+  });
+  it("pins a Docker plan once in SQLite and blocks a differing digest/replay", async () => {
+    const store = new SqliteStore(":memory:");
+    try {
+      const deps = { lookupDocker: async () => facts, now };
+      const first = await admitAndPinV06DockerExecution(intent, deps, store);
+      expect(first.admission).toBe("ADMITTED");
+      const again = await admitAndPinV06DockerExecution(intent, deps, store);
+      expect(again.admission).toBe("ADMITTED");
+      const mismatch = await admitAndPinV06DockerExecution(intent, {
+        lookupDocker: async () => ({ ...facts, manifest_digest: `sha256:${"b".repeat(64)}` }), now,
+      }, store);
+      expect(mismatch.admission).not.toBe("ADMITTED");
+      const record = store.getV06ProductRecord({
+        effective_tenant: "tenant-deploy", record_kind: "effect_receipt",
+        record_id: "execution-plan:plan-r01-01",
+      });
+      expect(record?.revision).toBe(1);
+    } finally { store.close(); }
   });
   it("requires immutable plan, tenant and runtime revision when executing", async () => {
     const r = await admitV06DockerExecution(intent, { lookupDocker: async () => facts, now });
