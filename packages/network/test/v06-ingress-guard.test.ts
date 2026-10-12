@@ -39,6 +39,8 @@ function current(r: V06ExposureRoutePlan = route) {
   };
 }
 
+const authenticated = { authenticated_principal: true, private_network: false };
+
 describe("G01 Cell ingress guard", () => {
   it("performs a fresh CP currentness read for every admitted request", async () => {
     const readCurrent = vi.fn(async () => ({ available: true as const, current: current() }));
@@ -47,10 +49,10 @@ describe("G01 Cell ingress guard", () => {
       currentness: { readCurrent },
       now: () => "2026-10-12T11:00:00Z",
     });
-    await expect(guard.admit(route)).resolves.toEqual({
+    await expect(guard.admit(route, authenticated)).resolves.toEqual({
       admitted: true, exposure_id: "exp-01", route_generation: 7,
     });
-    await expect(guard.admit(route)).resolves.toEqual({
+    await expect(guard.admit(route, authenticated)).resolves.toEqual({
       admitted: true, exposure_id: "exp-01", route_generation: 7,
     });
     expect(readCurrent).toHaveBeenCalledTimes(2);
@@ -62,7 +64,7 @@ describe("G01 Cell ingress guard", () => {
       currentness: { readCurrent: async () => ({ available: false as const, reason: "INGRESS_UNAVAILABLE" as const }) },
       now: () => "2026-10-12T11:00:00Z",
     });
-    await expect(unavailable.admit(route)).resolves.toEqual({
+    await expect(unavailable.admit(route, authenticated)).resolves.toEqual({
       admitted: false, reason: "INGRESS_UNAVAILABLE",
     });
 
@@ -76,7 +78,7 @@ describe("G01 Cell ingress guard", () => {
       },
       now: () => "2026-10-12T11:00:00Z",
     });
-    await expect(stale.admit(route)).resolves.toEqual({
+    await expect(stale.admit(route, authenticated)).resolves.toEqual({
       admitted: false, reason: "EXPOSURE_STALE",
     });
   });
@@ -88,14 +90,30 @@ describe("G01 Cell ingress guard", () => {
       currentness: { readCurrent },
       now: () => "2026-10-12T11:00:00Z",
     });
-    await expect(guard.admit({ ...route, route_target: "worker_direct" })).resolves.toEqual({
+    await expect(guard.admit({ ...route, route_target: "worker_direct" }, authenticated)).resolves.toEqual({
       admitted: false, reason: "UNSUPPORTED_INGRESS",
     });
-    await expect(guard.admit({ ...route, private_target_ref: "https://worker.example" })).resolves.toEqual({
+    await expect(guard.admit({ ...route, private_target_ref: "https://worker.example" }, authenticated)).resolves.toEqual({
       admitted: false, reason: "UNSUPPORTED_INGRESS",
     });
     await expect(guard.admit({
       ...route, visibility: "public", public_visibility_approved: false,
+    }, authenticated)).resolves.toEqual({ admitted: false, reason: "POLICY_DENIED" });
+    expect(readCurrent).not.toHaveBeenCalled();
+  });
+
+  it("requires runx auth/private classification for non-public visibility", async () => {
+    const readCurrent = vi.fn(async () => ({ available: true as const, current: current() }));
+    const guard = createV06CellIngressGuard({
+      approved_cell_ingress_identity: "guard-a",
+      currentness: { readCurrent },
+      now: () => "2026-10-12T11:00:00Z",
+    });
+    await expect(guard.admit(route, {
+      authenticated_principal: false, private_network: false,
+    })).resolves.toEqual({ admitted: false, reason: "POLICY_DENIED" });
+    await expect(guard.admit({ ...route, visibility: "private" }, {
+      authenticated_principal: true, private_network: false,
     })).resolves.toEqual({ admitted: false, reason: "POLICY_DENIED" });
     expect(readCurrent).not.toHaveBeenCalled();
   });
@@ -109,8 +127,8 @@ describe("G01 Cell ingress guard", () => {
       currentness: { readCurrent },
       now: () => "2026-10-12T11:00:00Z",
     });
-    await expect(guard.revalidateStream(route)).resolves.toMatchObject({ keep_open: true });
-    await expect(guard.revalidateStream(route)).resolves.toEqual({
+    await expect(guard.revalidateStream(route, authenticated)).resolves.toMatchObject({ keep_open: true });
+    await expect(guard.revalidateStream(route, authenticated)).resolves.toEqual({
       keep_open: false,
       decision: { admitted: false, reason: "EXPOSURE_STALE" },
     });
