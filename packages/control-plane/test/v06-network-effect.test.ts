@@ -50,6 +50,15 @@ describe("N01 per-context verified network effect", () => {
       expect(x.installExact).not.toHaveBeenCalled();
     }
   });
+  it("rejects denied egress class even if an adapter claims installation", async () => {
+    for (const egress_class of ["none", "internal"] as const) {
+      const x = rig();
+      expect((await qualifyV06NetworkEffect({
+        ...profile, egress_class,
+      }, binding, x.ports)).state).toBe("POLICY_DENIED");
+      expect(x.installExact).not.toHaveBeenCalled();
+    }
+  });
   it("rejects builder/job/host receipt substitution and wrong origin/policy", async () => {
     const variants = [
       { network_context: "buildkit_builder" as const },
