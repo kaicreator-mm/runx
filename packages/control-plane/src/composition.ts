@@ -83,6 +83,7 @@ import { createApplicationGateway, createHmacApplicationAssertionVerifier } from
 import { ApplicationGatewayError } from "./application-gateway.ts";
 import type { ApplicationGateway, EnvironmentCommandDispatch } from "./application-gateway.ts";
 import type { Clock, ControlPlaneConfig } from "./config.ts";
+import type { V06DeploymentDomain } from "./v06-tenant-guard.ts";
 import type { Store } from "./store/sqlite.ts";
 
 // ---------------------------------------------------------------------------
@@ -143,7 +144,7 @@ export function capabilityReason(admission: CapabilityAdmission): string | null 
 // ---------------------------------------------------------------------------
 
 const BASE_DEPS_KEYS: readonly string[] = ["store", "config", "leases", "pool", "offerEngine", "storage", "clock"];
-const SERVICES_DEPS_KEYS: readonly string[] = ["base", "registry"];
+const SERVICES_DEPS_KEYS: readonly string[] = ["base", "registry", "v06DeploymentDomain"];
 
 export interface EnvironmentDomainBaseDeps {
   store: Store;
@@ -550,6 +551,8 @@ export function composeEnvironmentDomainBase(deps: EnvironmentDomainBaseDeps): E
 export interface EnvironmentDomainServicesDeps {
   base: EnvironmentDomainBase;
   registry: EnvironmentAgentRegistry;
+  /** X01 opt-in: immutable v0.6 deployment security domain. */
+  v06DeploymentDomain?: V06DeploymentDomain;
 }
 
 export function composeEnvironmentDomainServices(deps: EnvironmentDomainServicesDeps): ComposedEnvironmentDomain {
@@ -830,6 +833,7 @@ export function composeEnvironmentDomainServices(deps: EnvironmentDomainServices
     ownerProjection,
     ...(config.build != null ? { buildCapability: config.build.adapter.capability } : {}),
     ...(base.storage != null ? { storage: base.storage } : {}),
+    ...(deps.v06DeploymentDomain != null ? { v06DeploymentDomain: deps.v06DeploymentDomain } : {}),
     // `now` is deliberately NOT overridden here: the API002 admission clock
     // must stay in the SAME time domain as the admin-side signer (the gateway
     // default keeps millisecond ISO precision; the CP loop clock truncates
