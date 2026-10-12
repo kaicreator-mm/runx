@@ -1870,6 +1870,39 @@ function v06RecordKey(value: string, name: string): string {
   }
   return value;
 }
+/** v0.6 K01 never persists raw auth material. Actual secret resolution stays
+ * behind the CP secret owner; this is a defense-in-depth storage boundary, not
+ * a credential vault or a replacement for domain-specific DTO validation. */
+function assertV06OpaqueSecrets(value: unknown): void {
+  const stack: unknown[] = [value];
+  const visited = new WeakSet<object>();
+  let count = 0;
+  while (stack.length > 0) {
+    if (++count > 4096) throw new EcfError("validation", "v0.6 record payload too complex");
+    const current = stack.pop();
+    if (typeof current === "string") {
+      if (/\b(?:Bearer|Basic)\s+\S+|\b(?:AKID|LTAI)[A-Za-z0-9]{8,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i.test(current)) {
+        throw new EcfError("validation", "v0.6 record includes inline credential material");
+      }
+      continue;
+    }
+    if (current == null || typeof current !== "object") continue;
+    if (visited.has(current)) throw new EcfError("validation", "v0.6 record payload cannot contain shared/cyclic object state");
+    visited.add(current);
+    if (Array.isArray(current)) {
+      for (const item of current) stack.push(item);
+      continue;
+    }
+    for (const [key, part] of Object.entries(current)) {
+      if (/(?:secret|password|passwd|credential|api.?key|access.?key|private.?key|auth.?token|bearer)/i.test(key) &&
+          !/(?:_ref|Ref|_id|Id)$/.test(key)) {
+        throw new EcfError("validation", "v0.6 record requires an opaque secret reference");
+      }
+      stack.push(part);
+    }
+  }
+}
+
 function v06RecordFromRow(row: Row): V06ProductRecord {
   return {
     effective_tenant: String(row["effective_tenant"]),
@@ -1945,6 +1978,7 @@ export class SqliteStore implements Store {
     };
     // Calls the same scoped selector as reads: no global/foreign tenant scan.
     this.getV06ProductRecord(selector);
+    assertV06OpaqueSecrets(input.payload);
     const payloadJson = stableStringify(input.payload);
     const createInputHash = sha256Hex(stableStringify({
       kind: input.record_kind, record_id: input.record_id,
@@ -1985,6 +2019,7 @@ export class SqliteStore implements Store {
     }
     v06RecordKey(input.next_state, "state");
     v06RecordKey(input.updated_at, "updated time");
+    assertV06OpaqueSecrets(input.next_payload);
     const changed = this.run(
       `UPDATE v06_product_records SET revision=revision+1,state=?,payload_json=?,updated_at=?
        WHERE effective_tenant=? AND record_kind=? AND record_id=? AND revision=?`,
