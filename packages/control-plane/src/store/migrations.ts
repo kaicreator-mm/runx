@@ -33,7 +33,7 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import { EcfError } from "@ecf/contracts";
-import { SCHEMA_SQL } from "./schema.ts";
+import { SCHEMA_SQL, V06_PRODUCT_RECORDS_SQL } from "./schema.ts";
 
 /** One owner-supplied additive migration. */
 export interface StoreMigration {
@@ -93,6 +93,12 @@ CREATE INDEX IF NOT EXISTS idx_placement_rejections_env
   ON environment_placement_rejections(env_id, created_at);
       `);
     },
+  },
+  {
+    version: 3,
+    owner: "runx v0.6 K01 (#346), Product projection persistence",
+    description: "Additive bounded records for Workspace/Network/Image/App/Service/Exposure/effect receipts without replacing existing Runtime, Environment or Lease authority",
+    up: (db: DatabaseSync): void => { db.exec(V06_PRODUCT_RECORDS_SQL); },
   },
 ];
 
