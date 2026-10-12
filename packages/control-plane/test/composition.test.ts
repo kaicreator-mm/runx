@@ -371,8 +371,6 @@ describe("WIR001 composition (K1/K3)", () => {
         manifest_digest: digest,
         platform: "linux/amd64",
       });
-      // Same immutable bytes are not enough to cross a tenant boundary.
-      expect(domain.runtimeIdentityRegistry(ref, "tenant-b")).toBeUndefined();
     } finally {
       h.cp.store.close();
     }
@@ -423,6 +421,8 @@ describe("WIR001 composition (K1/K3)", () => {
         manifest_digest: digest,
         platform: "linux/amd64",
       });
+      // Same immutable bytes are not enough to cross a tenant boundary.
+      expect(domain.runtimeIdentityRegistry(ref, "tenant-b")).toBeUndefined();
     } finally {
       h.cp.store.close();
     }
