@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildSystem, v06DeploymentDomain } from "../src/compose.ts";
-import { loadConfig } from "../src/config.ts";
+import { loadConfig, resolveEffectiveTenant } from "../src/config.ts";
 import { runCli } from "../src/main.ts";
 import type { CommandContext } from "../src/context.ts";
 
@@ -16,29 +16,54 @@ function ctx() {
 }
 
 describe("X01 CLI v0.6 convergence", () => {
-  it("keeps legacy config out of v0.6 domain and derives one immutable domain only after opt-in", () => {
+  it("keeps legacy config out of v0.6 domain and never derives tenant from deployment id", () => {
     const legacy = loadConfig("", {}, {
       deployment: "dep-a",
       agentSecret: "agent-secret",
     }).config;
-    expect(v06DeploymentDomain(legacy)).toBeUndefined();
+    expect(v06DeploymentDomain(legacy, null)).toBeUndefined();
 
     const enabled = loadConfig("", {}, {
-      deployment: "tenant-a-cell",
+      deployment: "dep-a",
+      tenant: "tenant-a",
       agentSecret: "agent-secret",
       v06: {
         workspace: { enabled: true, profileRef: "workspace-profile-01" },
       },
     }).config;
-    expect(v06DeploymentDomain(enabled)).toEqual({
-      tenant: "tenant-a-cell",
-      deployment_id: "tenant-a-cell",
+    const resolution = resolveEffectiveTenant(enabled, null);
+    expect(resolution).toEqual({ kind: "configured", tenant: "tenant-a" });
+    expect(v06DeploymentDomain(enabled, "tenant-a")).toEqual({
+      tenant: "tenant-a",
+      deployment_id: "dep-a",
     });
   });
 
-  it("buildSystem wires v0.6 once and reports missing assertion channel fail-closed", async () => {
+  it("rejects ambient tenant switching and unresolved v0.6 tenant before system composition", () => {
+    expect(() => loadConfig("", { ECF_TENANT: "foreign" }, {
+      deployment: "dep-a",
+      agentSecret: "agent-secret",
+    })).toThrow(/ECF_TENANT is not supported/);
+
+    const unresolved = loadConfig("", {}, {
+      deployment: "dep-a",
+      agentSecret: "agent-secret",
+      dbPath: ":memory:",
+      providers: { fake: true },
+      storage: { scheme: "mem" },
+      v06: {
+        workspace: { enabled: true, profileRef: "workspace-profile-01" },
+      },
+    }).config;
+    expect(resolveEffectiveTenant(unresolved, null).kind).toBe("unresolved");
+    expect(() => buildSystem(unresolved, { dev: true, env: {} }))
+      .toThrow(/v0\.6 requires a proven deployment-effective tenant/);
+  });
+
+  it("buildSystem wires v0.6 once with the explicit tenant and reports missing assertion channel fail-closed", async () => {
     const config = loadConfig("", {}, {
-      deployment: "tenant-a-cell",
+      deployment: "dep-a",
+      tenant: "tenant-a",
       homeRegion: "fake-east",
       agentSecret: "agent-secret",
       dbPath: ":memory:",
@@ -48,8 +73,9 @@ describe("X01 CLI v0.6 convergence", () => {
         workspace: { enabled: true, profileRef: "workspace-profile-01" },
       },
     }).config;
-    const system = buildSystem(config, { dev: true, env: {} });
+    const system = buildSystem(config, { dev: true, env: {}, configSource: null });
     try {
+      expect(system.cp.config.effectiveTenant).toBe("tenant-a");
       expect(system.cp.v06CommandService).not.toBeNull();
       expect(system.warnings.some((x) => x.includes("principalChannel") && x.includes("fail-closed"))).toBe(true);
     } finally {
