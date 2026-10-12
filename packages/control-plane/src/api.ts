@@ -5,7 +5,7 @@
  * unauthorized 401, validation 400.
  */
 import Fastify from "fastify";
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import {
   AdminControlPlaneAssertionSchema,
   ApplicationPrincipalSubjectSchema,
@@ -411,7 +411,7 @@ export function registerV06CommandRoutes(app: FastifyInstance, input: {
   now?: () => string;
 }): void {
   const now = input.now ?? (() => new Date().toISOString());
-  const deny = (reply: Parameters<Parameters<FastifyInstance["post"]>[1]>[1], admission: Exclude<V06RouteAdmission, { admitted: true }>) =>
+  const deny = (reply: FastifyReply, admission: Exclude<V06RouteAdmission, { admitted: true }>) =>
     reply.status(admission.status).send({
       error: { code: admission.code, message: "v0.6 admission denied", details: null },
     });
