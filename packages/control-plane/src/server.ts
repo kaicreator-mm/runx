@@ -36,6 +36,10 @@ import { PoolManager } from "./pool.ts";
 import { Scheduler } from "./scheduler.ts";
 import { SqliteStore } from "./store/sqlite.ts";
 import type { Store } from "./store/sqlite.ts";
+import type { V06DeploymentDomain } from "./v06-tenant-guard.ts";
+import { createV06CommandService } from "./v06-command-service.ts";
+import type { V06CommandServicePorts } from "./v06-command-service.ts";
+import { createV06IngressCurrentnessReader } from "./v06-ingress-currentness.ts";
 import { Sweeper } from "./sweeper.ts";
 import { WoodpeckerService } from "./woodpecker.ts";
 
@@ -64,6 +68,10 @@ export interface ControlPlaneDeps {
    * inputs (store/leases/pool/offerEngine/storage/clock).
    */
   environmentDomain?: ComposedEnvironmentDomain;
+  /** X01: opt-in immutable deployment security domain for v0.6 only. */
+  v06DeploymentDomain?: V06DeploymentDomain;
+  /** X01: reviewed command/query owner ports. Missing handlers stay UNSUPPORTED. */
+  v06CommandPorts?: V06CommandServicePorts;
 }
 
 export interface ControlPlane {
@@ -77,6 +85,9 @@ export interface ControlPlane {
   environmentAgents: EnvironmentAgentRegistry | null;
   /** WIR001: composed environment domain (null when disabled/uncomposed). */
   environmentDomain: ComposedEnvironmentDomain | null;
+  /** X01 v0.6 convergence surfaces; null preserves legacy-only deployments. */
+  v06CommandService: ReturnType<typeof createV06CommandService> | null;
+  v06IngressCurrentness: ReturnType<typeof createV06IngressCurrentnessReader> | null;
   sweeper: Sweeper;
   evidence: EvidenceService;
   woodpecker: WoodpeckerService;
@@ -268,10 +279,29 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
   // composed here; an injected environmentDomain supplies its own gateway.
   const environmentDomain: ComposedEnvironmentDomain | null =
     deps.environmentDomain ??
-    (domainBase != null && environmentAgents != null ? composeEnvironmentDomainServices({ base: domainBase, registry: environmentAgents }) : null);
+    (domainBase != null && environmentAgents != null ? composeEnvironmentDomainServices({
+      base: domainBase,
+      registry: environmentAgents,
+      ...(deps.v06DeploymentDomain != null ? { v06DeploymentDomain: deps.v06DeploymentDomain } : {}),
+    }) : null);
   if (environmentDomain != null) {
     registerApplicationRoutes(api, environmentDomain.applicationGateway);
   }
+
+  const v06CommandService = deps.v06DeploymentDomain == null
+    ? null
+    : createV06CommandService({
+        deployment: deps.v06DeploymentDomain,
+        ports: deps.v06CommandPorts ?? { commands: {}, queries: {} },
+      });
+  const v06IngressCurrentness =
+    deps.v06DeploymentDomain == null || environmentAgents == null
+      ? null
+      : createV06IngressCurrentnessReader({
+          domain: deps.v06DeploymentDomain,
+          store,
+          registry: environmentAgents,
+        });
 
   const timers: ReturnType<typeof setInterval>[] = [];
   const errors: { loop: string; error: unknown; at: string }[] = [];
@@ -303,6 +333,8 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     gateway,
     environmentAgents,
     environmentDomain,
+    v06CommandService,
+    v06IngressCurrentness,
     sweeper,
     evidence,
     woodpecker,
