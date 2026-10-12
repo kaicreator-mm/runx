@@ -48,7 +48,7 @@ describe("X01 Admin v0.6 convergence", () => {
       });
       expect(page.statusCode).toBe(200);
       expect(page.body).toContain("BLOCKED_MISSING_EVIDENCE");
-      expect(page.body).toContain("状态未知");
+      expect(page.body).toContain("缺少验证证据");
       expect(page.body).toContain("cf-profile-01");
       expect(page.body).not.toContain(password);
     } finally {
