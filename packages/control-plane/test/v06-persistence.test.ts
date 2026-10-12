@@ -83,6 +83,25 @@ describe("v0.6 K01 additive and bounded SQLite projections", () => {
     s.close();
   });
 
+  it("refuses raw secrets or credentials in bounded product records", () => {
+    const s = new SqliteStore(":memory:");
+    for (const payload of [
+      { password: "plaintext-password" },
+      { nested: { apiKey: "plaintext-value" } },
+      { authorization: "Bearer long-credential-token" },
+      { credential_ref: "secret-ref:opaque", private_key: "plaintext" },
+    ]) {
+      expect(() => s.createV06ProductRecord({
+        ...initial, record_id: "sensitive-resource", create_request_key: "sensitive-request", payload,
+      })).toThrow();
+    }
+    expect(s.createV06ProductRecord({
+      ...initial, record_id: "reference-resource", create_request_key: "reference-request",
+      payload: { credential_ref: "secret-ref:opaque" },
+    }).revision).toBe(1);
+    s.close();
+  });
+
   it("rejects invalid record kinds rather than creating generic Job or Lease ownership", () => {
     const s = new SqliteStore(":memory:");
     expect(() => s.createV06ProductRecord({
