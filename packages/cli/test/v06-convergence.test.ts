@@ -1,3 +1,6 @@
+import { closeSync, mkdtempSync, openSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildSystem, v06DeploymentDomain } from "../src/compose.ts";
 import { loadConfig, resolveEffectiveTenant } from "../src/config.ts";
@@ -58,6 +61,34 @@ describe("X01 CLI v0.6 convergence", () => {
     expect(resolveEffectiveTenant(unresolved, null).kind).toBe("unresolved");
     expect(() => buildSystem(unresolved, { dev: true, env: {} }))
       .toThrow(/v0\.6 requires a proven deployment-effective tenant/);
+  });
+
+  it("preserves v0.5.1 freshness provenance: only provably fresh source-less dev may use default tenant", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "runx-x01-tenant-"));
+    try {
+      const dbPath = path.join(dir, "fresh.sqlite");
+      const fresh = loadConfig("", {}, {
+        deployment: "dev",
+        agentSecret: "agent-secret",
+        dbPath,
+      }).config;
+      expect(resolveEffectiveTenant(fresh, null, { cwd: dir }))
+        .toEqual({ kind: "fresh-default", tenant: "default" });
+
+      expect(resolveEffectiveTenant(fresh, path.join(dir, "ecf.config.json"), { cwd: dir }).kind)
+        .toBe("unresolved");
+
+      closeSync(openSync(dbPath, "w"));
+      expect(resolveEffectiveTenant(fresh, null, { cwd: dir }).kind).toBe("unresolved");
+
+      expect(() => loadConfig("", {}, {
+        deployment: "dev",
+        tenant: null,
+        agentSecret: "agent-secret",
+      })).toThrow(/invalid ecf config/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("buildSystem wires v0.6 once with the explicit tenant and reports missing assertion channel fail-closed", async () => {
