@@ -7,10 +7,19 @@
  */
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { EcfError, JobFromRevisionRequestSchema, RUNTIME_REVISION_CONTRACT_VERSION, RuntimeRevisionRecordSchema } from "@ecf/contracts";
-import type { AgentTokenPayload, HeartbeatRequest, StorageBackend, StorageObjectMeta } from "@ecf/contracts";
+import { EcfError, JobFromRevisionRequestSchema, buildInputFingerprint } from "@ecf/contracts";
+import type {
+  AgentTokenPayload,
+  BuildBackendCapability,
+  BuildBackendResultPort,
+  HeartbeatRequest,
+  StorageBackend,
+  StorageObjectMeta,
+} from "@ecf/contracts";
 import { makeHarness, makeNode, makeSpec } from "./fakes.ts";
 import { capabilityReason, composeEnvironmentDomainBase } from "../src/composition.ts";
+import { RuntimeRevisionService } from "../src/runtime-revisions.ts";
+import type { RuntimeManifestVerifier } from "../src/runtime-revisions.ts";
 import {
   BUILD_BACKEND_UNCONFIGURED,
   CHECKPOINT_BACKING_NOT_DURABLE,
@@ -305,42 +314,95 @@ describe("WIR001 composition (K1/K3)", () => {
     expect(() => makeHarness({ gate: { enforcerId: "e1" } as unknown as Record<string, unknown> })).toThrow();
   });
 
-  it("Q03-P1 repair: successor binding drives exact libc-free READY identity through createControlPlane→AgentGateway", async () => {
+  it("Q03-P1 repair: real RT003 build + exact K01 binding drives libc-free execution identity to AgentGateway", async () => {
     const h = makeHarness();
     try {
       const digest = `sha256:${"a".repeat(64)}`;
       const repository = "registry.internal/example/node";
-      const record = (revisionId: string) =>
-        RuntimeRevisionRecordSchema.parse({
-          contract_version: RUNTIME_REVISION_CONTRACT_VERSION,
-          revision_id: revisionId,
-          tenant: "default",
-          visibility: "tenant",
-          source_kind: "prebuilt",
-          source_id: null,
-          build_id: null,
-          prebuilt_index: `q03-${revisionId}`,
-          platform: "linux/amd64",
-          repository,
-          manifest_digest: digest,
-          manifest_media_type: "application/vnd.oci.image.manifest.v1+json",
-          config_image_id: null,
-          requirements: { kernel_min: null, libc: null },
-          provenance_ref: null,
-          evidence_ref: null,
-          created_at: h.clock.now,
-          state: "READY",
-          publication: { complete: true, platform_verified: true, verified_at: h.clock.now },
-          build_token: null,
-          input_fingerprint: null,
-          error: null,
+      const capability: BuildBackendCapability = {
+        backend_id: "q03-buildkit",
+        backend_version: "0.26.0",
+        frontend: "dockerfile.v1",
+        secret_references: false,
+        supported_platforms: ["linux/amd64"],
+      };
+      const backend: BuildBackendResultPort = {
+        async execute(request, backendCapability) {
+          return {
+            kind: "SUCCEEDED_PUBLISHED",
+            repository,
+            manifest_digest: digest,
+            manifest_media_type: "application/vnd.oci.image.manifest.v1+json",
+            platform: request.platform,
+            input_fingerprint: buildInputFingerprint({
+              context_hash: request.source.context_hash,
+              dockerfile_path: request.source.dockerfile_path,
+              target: request.target ?? null,
+              args: request.args,
+              platform: request.platform,
+              backend_id: backendCapability.backend_id,
+              frontend: backendCapability.frontend,
+            }),
+            provenance_ref: "provenance/q03-build.json",
+            log_ref: "logs/q03-build.txt",
+          };
+        },
+      };
+      const verifier: RuntimeManifestVerifier = {
+        async verify(input) {
+          return {
+            verified: true,
+            repository: input.repository,
+            manifest_digest: input.manifest_digest,
+            manifest_media_type: input.manifest_media_type,
+            platform: input.platform,
+            evidence_ref: "verify/q03-ok.txt",
+          };
+        },
+      };
+      const buildReady = async (revisionId: string, key: string): Promise<void> => {
+        const service = new RuntimeRevisionService({
+          store: h.store,
+          backend,
+          capability,
+          verifier,
+          now: () => h.clock.now,
+          operationId: () => `op-${key}`,
+          operationToken: () => `token-${key}`,
+          revisionId: () => revisionId,
         });
+        const operation = await service.requestBuild({
+          principal: { tenant: "default", isAdmin: true },
+          requestKey: key,
+          request: {
+            request_id: `req-${key}`,
+            source: {
+              source_id: `src-${key}`,
+              tenant: "default",
+              context_ref: `tenants/default/contexts/${key}.tar`,
+              context_hash: `sha256:${"7".repeat(64)}`,
+              dockerfile_path: "Dockerfile",
+              uploaded_by: "q03",
+            },
+            target: null,
+            args: {},
+            platform: "linux/amd64",
+            secrets: [],
+          },
+        });
+        const outcome = await service.verifyAndCommitReady(
+          { tenant: "default", isAdmin: true },
+          operation.operation_id,
+        );
+        expect(outcome.kind).toBe("ready");
+        expect(h.store.getRevision(revisionId)?.requirements.libc).toBeNull();
+      };
 
-      // Deliberate alias: same tenant + same immutable image bytes, different
-      // revision ids. The execution identity must come from the K01 binding,
-      // never from a repository@digest reverse lookup.
-      h.store.insertPrebuiltReady(record("runtime-q03-decoy-same-digest"));
-      h.store.insertPrebuiltReady(record("runtime-q03-bound-null-libc"));
+      // Two real owner-path READY revisions deliberately alias the same
+      // repository@digest. The worker identity must follow K01's exact durable
+      // Job↔Revision binding, never a reverse lookup by image bytes.
+      await buildReady("runtime-q03-decoy-same-digest", "q03-decoy");
+      await buildReady("runtime-q03-bound-null-libc", "q03-bound");
 
       const claim = h.jobs.submitForRevision({
         tenant: "default",
@@ -360,13 +422,11 @@ describe("WIR001 composition (K1/K3)", () => {
       });
       expect(claim.created).toBe(true);
 
-      // R3 remains intact: unknown libc still cannot become a full legacy
-      // RuntimeRevision description.
       const ref = claim.job.spec.runtime;
+      // R3 remains untouched: unknown libc still cannot become the legacy full
+      // RuntimeRevision description.
       expect(h.cp.environmentDomain!.runtimeRegistry(ref)).toBeUndefined();
 
-      // K01 currentness: only the exact bound Job may resolve the narrow
-      // execution identity; legacy/unbound and foreign-tenant lookups fail.
       expect(
         h.cp.environmentDomain!.runtimeIdentityRegistry(ref, "default", claim.job.job_id),
       ).toEqual({
