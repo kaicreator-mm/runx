@@ -57,6 +57,7 @@ import {
   DurableCheckpointBackingSchema,
   WORKSPACE_CONTRACT_VERSION,
   canConsumeRuntimeRevision,
+  isPublicationReady,
   projectRuntimeRevisionDescription,
   sha256Hex,
   stableStringify,
@@ -171,7 +172,7 @@ export interface EnvironmentDomainBase {
   runtimeRegistry: (ref: RuntimeRef) => RuntimeRevision | undefined;
   /** Narrow execution-identity projection for the revision-backed OCI lane.
    * READY identity is sufficient here; no libc/kernel facts are fabricated. */
-  runtimeIdentityRegistry: (ref: RuntimeRef, tenant: string) => RuntimeRevisionExecutionIdentity | undefined;
+  runtimeIdentityRegistry: (ref: RuntimeRef, tenant: string, jobId: string) => RuntimeRevisionExecutionIdentity | undefined;
   /** The composed RT002 adapter (owner surface, held for the verifier follow-up). */
   buildAdapter: BuildAdapter | null;
   capabilityStatus: EnvironmentCapabilityStatus;
@@ -532,20 +533,24 @@ export function composeEnvironmentDomainBase(deps: EnvironmentDomainBaseDeps): E
     return undefined;
   };
 
-  const runtimeIdentityRegistry = (ref: RuntimeRef, tenant: string): RuntimeRevisionExecutionIdentity | undefined => {
-    for (const record of store.listRevisions()) {
-      if (record.state !== "READY") continue;
-      if (!canConsumeRuntimeRevision(record, tenant)) continue;
-      if (record.repository !== ref.image || record.manifest_digest !== ref.digest) continue;
-      if (record.repository == null || record.manifest_digest == null) continue;
-      return {
-        revision_id: record.revision_id,
-        repository: record.repository,
-        manifest_digest: record.manifest_digest,
-        platform: record.platform,
-      };
-    }
-    return undefined;
+  const runtimeIdentityRegistry = (
+    ref: RuntimeRef,
+    tenant: string,
+    jobId: string,
+  ): RuntimeRevisionExecutionIdentity | undefined => {
+    const binding = store.getJobRevisionBinding(tenant, jobId);
+    if (binding == null) return undefined;
+    const record = store.getRevision(binding.revision_id);
+    if (record == null || record.state !== "READY" || !isPublicationReady(record)) return undefined;
+    if (!canConsumeRuntimeRevision(record, tenant)) return undefined;
+    if (record.repository !== ref.image || record.manifest_digest !== ref.digest) return undefined;
+    if (record.repository == null || record.manifest_digest == null) return undefined;
+    return {
+      revision_id: binding.revision_id,
+      repository: record.repository,
+      manifest_digest: record.manifest_digest,
+      platform: record.platform,
+    };
   };
 
   return {
