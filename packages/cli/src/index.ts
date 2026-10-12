@@ -35,6 +35,7 @@ export {
   hasAliyunCredentials,
   hasTencentCredentials,
   resolveStorageEndpoint,
+  v06DeploymentDomain,
 } from "./compose.ts";
 export type { System, BuildSystemOptions, BuildRegistryOptions, BuiltRegistry } from "./compose.ts";
 
