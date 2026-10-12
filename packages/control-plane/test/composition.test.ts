@@ -371,6 +371,8 @@ describe("WIR001 composition (K1/K3)", () => {
         manifest_digest: digest,
         platform: "linux/amd64",
       });
+      // Same immutable bytes are not enough to cross a tenant boundary.
+      expect(domain.runtimeIdentityRegistry(ref, "tenant-b")).toBeUndefined();
     } finally {
       h.cp.store.close();
     }
@@ -415,7 +417,7 @@ describe("WIR001 composition (K1/K3)", () => {
       expect(domain.runtimeRegistry(ref)).toBeUndefined();
       // The gated OCI lane needs only the independently verified immutable
       // revision identity, which remains available.
-      expect(domain.runtimeIdentityRegistry(ref)).toEqual({
+      expect(domain.runtimeIdentityRegistry(ref, "tenant-a")).toEqual({
         revision_id: "runtime-q03-null-libc",
         repository,
         manifest_digest: digest,
