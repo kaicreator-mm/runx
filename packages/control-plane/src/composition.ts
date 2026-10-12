@@ -46,6 +46,7 @@ import type {
   RuntimeOwner,
   RuntimeRef,
   RuntimeRevision,
+  RuntimeRevisionExecutionIdentity,
   StorageBackend,
   Timestamp,
 } from "@ecf/contracts";
@@ -165,8 +166,11 @@ export interface EnvironmentDomainBase {
   runtimeRevisions: RuntimeRevisionService;
   allocations: AllocationManager;
   environments: EnvironmentService;
-  /** Legacy gateway lookup projection (agent-gateway.ts:490 semantics). */
+  /** Legacy full-description projection. Missing libc remains fail-closed. */
   runtimeRegistry: (ref: RuntimeRef) => RuntimeRevision | undefined;
+  /** Narrow execution-identity projection for the revision-backed OCI lane.
+   * READY identity is sufficient here; no libc/kernel facts are fabricated. */
+  runtimeIdentityRegistry: (ref: RuntimeRef) => RuntimeRevisionExecutionIdentity | undefined;
   /** The composed RT002 adapter (owner surface, held for the verifier follow-up). */
   buildAdapter: BuildAdapter | null;
   capabilityStatus: EnvironmentCapabilityStatus;
@@ -527,6 +531,21 @@ export function composeEnvironmentDomainBase(deps: EnvironmentDomainBaseDeps): E
     return undefined;
   };
 
+  const runtimeIdentityRegistry = (ref: RuntimeRef): RuntimeRevisionExecutionIdentity | undefined => {
+    for (const record of store.listRevisions()) {
+      if (record.state !== "READY") continue;
+      if (record.repository !== ref.image || record.manifest_digest !== ref.digest) continue;
+      if (record.repository == null || record.manifest_digest == null) continue;
+      return {
+        revision_id: record.revision_id,
+        repository: record.repository,
+        manifest_digest: record.manifest_digest,
+        platform: record.platform,
+      };
+    }
+    return undefined;
+  };
+
   return {
     store,
     config,
@@ -536,6 +555,7 @@ export function composeEnvironmentDomainBase(deps: EnvironmentDomainBaseDeps): E
     allocations,
     environments,
     runtimeRegistry,
+    runtimeIdentityRegistry,
     buildAdapter,
     capabilityStatus,
   };
