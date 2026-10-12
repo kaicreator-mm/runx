@@ -114,6 +114,38 @@ describe("X01 CLI v0.6 convergence", () => {
     }
   });
 
+  it("composes G01 with trusted security-context wrappers only when ingress is configured", async () => {
+    const config = loadConfig("", {}, {
+      deployment: "dep-a",
+      tenant: "tenant-a",
+      homeRegion: "fake-east",
+      agentSecret: "agent-secret",
+      dbPath: ":memory:",
+      providers: { fake: true },
+      storage: { scheme: "mem" },
+      principalChannel: { secret: "x01-shared-principal-secret" },
+      v06: {
+        ingress: {
+          enabled: true,
+          provider: "cloudflare",
+          providerProfileRef: "cf-profile-01",
+          approvedCellIngressIdentityRef: "guard-a",
+        },
+      },
+    }).config;
+    const system = buildSystem(config, { dev: true, env: {}, configSource: null });
+    try {
+      expect(system.cp.v06IngressGuard).not.toBeNull();
+      expect(system.cp.v06IngressGuard).not.toHaveProperty("admit");
+      expect(Object.keys(system.cp.v06IngressGuard ?? {}).sort()).toEqual([
+        "admitAuthenticated", "admitPrivate", "admitPublic",
+        "revalidateAuthenticated", "revalidatePrivate", "revalidatePublic",
+      ].sort());
+    } finally {
+      await system.dispose();
+    }
+  });
+
   it("registers the central ecf v06 command and help", async () => {
     const a = ctx();
     expect(await runCli(["v06", "--config", ""], a.context)).toBe(0);
