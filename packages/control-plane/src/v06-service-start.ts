@@ -107,7 +107,7 @@ export async function startV06ExistingEnvironmentService(input: {
     });
     const nextState = dispatch === "STARTED" ? "STARTED" : "AMBIGUOUS";
     deps.store.compareAndSwapV06ProductRecord({
-      ...selector, expected_revision: 2, next_state,
+      ...selector, expected_revision: 2, next_state: nextState,
       next_payload: { ...payload, execution_id: execution.execution_id },
       updated_at: input.now(),
     });
