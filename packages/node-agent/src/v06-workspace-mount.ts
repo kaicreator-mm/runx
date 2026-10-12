@@ -11,6 +11,8 @@ import type { V06StorageMountPlan } from "../../contracts/src/v06-workspace.ts";
 
 export interface V06TrustedMountObservation {
   binding_id: string;
+  effective_tenant: string;
+  lease_id: string;
   lease_epoch: number;
   cell_network_revision: string;
   old_writer_may_write: boolean;
@@ -25,11 +27,15 @@ export interface V06NodeMountPorts {
 }
 export async function applyV06WorkspaceMount(
   proposed: unknown, ports: V06NodeMountPorts,
+  /** Effective scope comes from trusted CP-owner channel, never the caller DTO. */
+  expectedOwner: { effective_tenant: string; lease_id: string },
 ): Promise<"MOUNTED" | "STALE_OWNER" | "UNAVAILABLE" | "AMBIGUOUS"> {
   const plan = V06StorageMountPlanSchema.parse(proposed);
   const observed = await ports.observe(plan.binding_id);
   if (observed == null) return "UNAVAILABLE";
   if (!observed.current_owner || observed.binding_id !== plan.binding_id ||
+      observed.effective_tenant !== expectedOwner.effective_tenant ||
+      observed.lease_id !== expectedOwner.lease_id ||
       observed.lease_epoch !== plan.owner_epoch) return "STALE_OWNER";
   if (observed.cell_network_revision !== plan.allowed_cell_network_revision ||
       observed.approved_export_ref !== plan.server_owned_export_ref ||
