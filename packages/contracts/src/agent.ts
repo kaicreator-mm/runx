@@ -10,7 +10,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { TimestampSchema } from "./common.ts";
 import { JobSpecSchema, JobStateSchema } from "./job.ts";
 import { NetworkSpecSchema } from "./network.ts";
-import { RuntimeRevisionSchema } from "./runtime.ts";
+import { OciDigestSchema, RuntimeRevisionSchema } from "./runtime.ts";
 import { StorageCredentialsSchema } from "./io.ts";
 
 export const AgentRoleSchema = z.enum(["pool", "elastic"]);
@@ -43,6 +43,19 @@ export type HeartbeatRequest = z.infer<typeof HeartbeatRequestSchema>;
 export const AgentDirectiveSchema = z.enum(["continue", "drain", "release", "shutdown"]);
 export type AgentDirective = z.infer<typeof AgentDirectiveSchema>;
 
+/** Immutable READY-revision identity needed by the gated OCI execution lane.
+ * This is deliberately narrower than RuntimeRevisionSchema: libc/kernel
+ * compatibility facts are NOT required to materialize an already verified
+ * repository@manifest_digest. Never fabricate missing libc merely to classify
+ * a revision-backed assignment. */
+export const RuntimeRevisionExecutionIdentitySchema = z.object({
+  revision_id: z.string().min(1),
+  repository: z.string().min(1),
+  manifest_digest: OciDigestSchema,
+  platform: z.string().min(1),
+});
+export type RuntimeRevisionExecutionIdentity = z.infer<typeof RuntimeRevisionExecutionIdentitySchema>;
+
 export const JobAssignmentSchema = z.object({
   assignment_id: z.string(),
   job_id: z.string(),
@@ -52,6 +65,10 @@ export const JobAssignmentSchema = z.object({
   issued_at: TimestampSchema,
   spec: JobSpecSchema,
   runtime: RuntimeRevisionSchema.nullish(),
+  /** Additive RT003 execution identity. Unlike runtime, this never requires
+   * fabricated libc/kernel facts; it is derived only from a durable READY
+   * revision matching the immutable JobSpec RuntimeRef. */
+  runtime_revision: RuntimeRevisionExecutionIdentitySchema.nullish(),
   /** Task-scoped, short-lived storage access (§16.3). */
   storage_credentials: StorageCredentialsSchema.nullish(),
   /** Where logs/artifacts go; keys are relative to this prefix. */
