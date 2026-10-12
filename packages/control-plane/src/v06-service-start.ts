@@ -45,7 +45,7 @@ export function createV06StoreServiceStartPorts(
           owner.env_id !== env.env_id || owner.generation !== env.generation ||
           owner.allocation.kind !== "lease") return null;
       const history = store.listEnvironmentHistory(envId, 100);
-      const active = history.executions.some(e => e.status === "ACCEPTED" || e.status === "STARTED");
+      const active = history.executions.some(e => e.status !== "TERMINAL");
       const otherOperation = env.active_operation_id != null &&
         history.operations.some(op => op.op_id === env.active_operation_id && op.kind !== "EXECUTE");
       return {
@@ -173,7 +173,7 @@ export function admitV06ServiceRunningEvidence(input: {
   agent_evidence_current: boolean;
 }): boolean {
   const s = input.service;
-  return s.desired_state === "RUNNING" && s.observed_health !== "STOPPED" &&
+  return s.desired_state === "RUNNING" && s.observed_health === "READY" &&
     s.execution_id != null && s.execution_id === input.observed_execution_id &&
     s.owner_id === input.observed_owner_id &&
     s.generation === input.observed_generation &&
