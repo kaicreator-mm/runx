@@ -1,0 +1,182 @@
+/**
+ * E01 — actual Service state bridge for the existing ENV003 authenticated
+ * command channel and RES001 Release owner. No new scheduler or allocator.
+ *
+ * Caller MUST be existing agent-token-verifying ENV003 ingress, not HTTP/MCP
+ * request JSON. X01 must register that ingress/route. The evidence is still
+ * checked against current Store/Lease/agent-incarnation at time of receipt.
+ */
+import { V06ServiceSchema } from "../../contracts/src/v06-service.ts";
+import type { V06Service } from "../../contracts/src/v06-service.ts";
+import type { AgentTokenPayload } from "@ecf/contracts";
+import type { Store, SqliteStore } from "./store/sqlite.ts";
+import type { EnvironmentAgentRegistry } from "./environment-agent-registry.ts";
+import type { ReleaseOrchestrationService, ReleaseRequest, ReleaseOutcome } from "./release-orchestration.ts";
+import { admitV06ServiceRunningEvidence, admitV06ServiceSaveOrRelease } from "./v06-service-start.ts";
+
+export interface V06RunningEvidence {
+  service_id: string; env_id: string; execution_id: string;
+  owner_id: string; generation: number; lease_id: string; epoch: number;
+  agent_incarnation_id: string; workload_container_id: string;
+  enforcer_id: string; checked_at: string;
+  live_container_and_gate_verified: true;
+}
+type StoreRead = Pick<Store,
+  "getEnvironment" | "getEnvironmentOwner" | "listEnvironmentHistory">;
+type ProductStore = Pick<SqliteStore,
+  "getV06ProductRecord" | "compareAndSwapV06ProductRecord">;
+
+/** A positive Agent report only marks READY after exact currentness proof.
+ * No publication if Service is STOPPING, no active ENV003 execution, or an
+ * agent token with a different lease/epoch/incarnation.
+ */
+export function acceptV06AuthenticatedServiceRunning(input: {
+  proof: V06RunningEvidence;
+  token: AgentTokenPayload;
+  tenant: string;
+  now: () => string;
+}, deps: {
+  store: StoreRead & ProductStore;
+  registry: Pick<EnvironmentAgentRegistry, "listLiveEnvironmentAgents">;
+}): { state: "READY"; revision: number } | { state: "DENIED"; reason: string } {
+  const p = input.proof;
+  const nowMs = Date.parse(input.now()), proofMs = Date.parse(p.checked_at);
+  if (!Number.isFinite(proofMs) || !Number.isFinite(nowMs) ||
+      Math.abs(nowMs-proofMs) > 15_000 || p.live_container_and_gate_verified !== true ||
+      input.token.lease_id !== p.lease_id || input.token.epoch !== p.epoch) {
+    return { state: "DENIED", reason: "authenticated recent Agent proof unavailable" };
+  }
+  const env = deps.store.getEnvironment(p.env_id);
+  if (env == null || env.tenant !== input.tenant || env.state !== "READY" ||
+      env.current_owner_id !== p.owner_id || env.generation !== p.generation) {
+    return { state: "DENIED", reason: "Environment stale or foreign" };
+  }
+  const owner = deps.store.getEnvironmentOwner(p.owner_id);
+  if (owner == null || owner.ended_at != null ||
+      owner.agent_incarnation_id !== p.agent_incarnation_id ||
+      owner.env_id !== p.env_id || owner.generation !== p.generation ||
+      owner.node_id !== input.token.agent_id ||
+      owner.allocation.kind !== "lease" ||
+      owner.allocation.lease_id !== p.lease_id ||
+      owner.allocation.epoch !== p.epoch ||
+      owner.enforcer_id !== p.enforcer_id) {
+    return { state: "DENIED", reason: "Lease, incumbent Agent or enforcer stale" };
+  }
+  if (!deps.registry.listLiveEnvironmentAgents().some(a =>
+    a.agent_id === input.token.agent_id && a.agent_incarnation_id === p.agent_incarnation_id)) {
+    return { state: "DENIED", reason: "agent incarnation not authenticated as live" };
+  }
+  const active = deps.store.listEnvironmentHistory(p.env_id, 100).executions
+    .find(e => e.execution_id === p.execution_id &&
+      (e.status === "ACCEPTED" || e.status === "STARTED") &&
+      e.owner_id === p.owner_id && e.generation === p.generation &&
+      e.agent_incarnation_id === p.agent_incarnation_id);
+  if (active == null) return { state: "DENIED", reason: "no active ENV003 EXECUTE" };
+  const selector = { effective_tenant: input.tenant, record_kind: "service" as const, record_id: p.service_id };
+  const prior = deps.store.getV06ProductRecord(selector);
+  if (prior == null || prior.state !== "QUEUED") {
+    return { state: "DENIED", reason: "Service not awaiting authenticated running evidence" };
+  }
+  const parsed = V06ServiceSchema.safeParse(prior.payload);
+  if (!parsed.success || parsed.data.service_id !== p.service_id ||
+      parsed.data.environment_id !== p.env_id ||
+      parsed.data.desired_state !== "RUNNING" || parsed.data.execution_id != null) {
+    return { state: "DENIED", reason: "Service projection no longer matches" };
+  }
+  const ready: V06Service = {
+    ...parsed.data, observed_health: "READY",
+    execution_id: p.execution_id, owner_id: p.owner_id, generation: p.generation,
+    admitted_owner_lease_id: p.lease_id, admitted_owner_epoch: p.epoch,
+    agent_incarnation_id: p.agent_incarnation_id,
+  };
+  if (!admitV06ServiceRunningEvidence({
+    service: ready, observed_execution_id: p.execution_id,
+    observed_owner_id: p.owner_id, observed_generation: p.generation,
+    observed_lease_id: p.lease_id, observed_epoch: p.epoch,
+    observed_agent_incarnation_id: p.agent_incarnation_id,
+    live_container_and_gate_verified: true, agent_evidence_current: true,
+  })) return { state: "DENIED", reason: "running evidence is inconsistent" };
+  try {
+    const saved = deps.store.compareAndSwapV06ProductRecord({
+      ...selector, expected_revision: prior.revision,
+      next_state: "READY", next_payload: ready, updated_at: input.now(),
+    });
+    return { state: "READY", revision: saved.revision };
+  } catch {
+    return { state: "DENIED", reason: "concurrent Service transition" };
+  }
+}
+
+/** Bridge to actual existing RES001 release (Save Tx1/Tx2 + exact allocator
+ * release). Requires Store-owned latest true-idle ENV003 proof; no caller may
+ * substitute arbitrary idle booleans or invoke Release merely from STOP ack.
+ */
+export async function releaseV06StoppedService(input: {
+  service_id: string; tenant: string;
+  request: ReleaseRequest;
+  stop_control_key: string;
+}, deps: {
+  store: StoreRead & ProductStore;
+  release: Pick<ReleaseOrchestrationService, "release">;
+}): Promise<
+  | { state: "BLOCKED"; reason: string }
+  | { state: "RELEASE_ATTEMPTED"; result: ReleaseOutcome }
+> {
+  const selector = { effective_tenant: input.tenant, record_kind: "service" as const, record_id: input.service_id };
+  const rec = deps.store.getV06ProductRecord(selector);
+  const svc = rec == null ? null : V06ServiceSchema.safeParse(rec.payload);
+  if (rec == null || svc == null || !svc.success ||
+      svc.data.service_id !== input.service_id ||
+      svc.data.environment_id !== input.request.env_id ||
+      input.request.tenant !== input.tenant ||
+      input.request.principal.tenant !== input.tenant ||
+      svc.data.execution_id == null || svc.data.owner_id == null ||
+      rec.state !== "STOPPED" || svc.data.observed_health !== "STOPPED") {
+    return { state: "BLOCKED", reason: "Service not verified stopped/current" };
+  }
+  const stop = deps.store.getV06ProductRecord({
+    effective_tenant: input.tenant, record_kind: "effect_receipt",
+    record_id: `service-stop:${input.stop_control_key}`,
+  });
+  const stopData = stop?.payload;
+  if (stop?.state !== "STOPPED" || stopData == null ||
+      typeof stopData !== "object" ||
+      (stopData as Record<string, unknown>).service_id !== svc.data.service_id ||
+      (stopData as Record<string, unknown>).execution_id !== svc.data.execution_id) {
+    return { state: "BLOCKED", reason: "no durable exact Service STOP receipt" };
+  }
+  const env = deps.store.getEnvironment(svc.data.environment_id);
+  const owner = deps.store.getEnvironmentOwner(svc.data.owner_id);
+  if (env == null || owner == null || env.tenant !== input.tenant ||
+      env.state !== "READY" || env.current_owner_id !== svc.data.owner_id ||
+      env.generation !== svc.data.generation ||
+      owner.ended_at != null || owner.owner_id !== svc.data.owner_id ||
+      owner.agent_incarnation_id !== svc.data.agent_incarnation_id ||
+      owner.allocation.kind !== "lease" ||
+      owner.allocation.lease_id !== svc.data.admitted_owner_lease_id ||
+      owner.allocation.epoch !== svc.data.admitted_owner_epoch ||
+      env.generation !== input.request.expected_generation ||
+      env.state_version !== input.request.expected_state_version) {
+    return { state: "BLOCKED", reason: "release owner/Lease/current state drift" };
+  }
+  const exact = deps.store.listEnvironmentHistory(env.env_id, 100).executions
+    .find(e => e.execution_id === svc.data.execution_id &&
+      e.owner_id === owner.owner_id && e.generation === env.generation &&
+      e.agent_incarnation_id === owner.agent_incarnation_id);
+  const output = exact?.result;
+  const idle = output != null && typeof output === "object"
+    ? (output as Record<string, unknown>).idle : null;
+  const facts = idle != null && typeof idle === "object"
+    ? idle as Record<string, unknown> : {};
+  if (exact == null || !admitV06ServiceSaveOrRelease({
+    service: svc.data,
+    execution_status: exact.status === "TERMINAL" ? "TERMINAL"
+      : exact.status === "AMBIGUOUS" ? "AMBIGUOUS" : "STARTED",
+    owned_descendants_reaped: facts.owned_descendants_reaped === true,
+    owned_container_reaped: facts.owned_container_reaped === true,
+    gate_torn_down: facts.gate_torn_down === true,
+    exact_current_owner: true,
+  })) return { state: "BLOCKED", reason: "ENV003 exact true-idle teardown unavailable" };
+  // Only this already-audited RES001 service may perform Save + Release.
+  return { state: "RELEASE_ATTEMPTED", result: await deps.release.release(input.request) };
+}
