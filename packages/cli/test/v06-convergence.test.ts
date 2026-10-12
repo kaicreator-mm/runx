@@ -60,7 +60,7 @@ describe("X01 CLI v0.6 convergence", () => {
   it("registers the central ecf v06 command and help", async () => {
     const a = ctx();
     expect(await runCli(["v06", "--config", ""], a.context)).toBe(0);
-    expect(a.out.join("\n")).toContain("BLOCKED_MISSING_EVIDENCE");
+    expect(a.out.join("\n")).toContain("NOT_QUALIFIED_DISABLED");
 
     const b = ctx();
     expect(await runCli(["help", "v06"], b.context)).toBe(0);
