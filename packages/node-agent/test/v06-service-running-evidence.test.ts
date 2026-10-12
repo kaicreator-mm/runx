@@ -9,6 +9,7 @@ const labels = {
 };
 const proofContainer = {
   Id: "container-exact-01", State: { Running: true }, Config: { Labels: labels },
+  HostConfig: { NetworkMode: "container:holder-exact" },
 };
 function rig() {
   const monitorTick = vi.fn(async () => ({
@@ -59,6 +60,7 @@ describe("E01 real Agent post-launch OCI running evidence", () => {
   it("forbids stale namespace or fake/stopped container without producing running proof", async () => {
     for (const drift of [
       { Id: "other-container" },
+      { HostConfig: { NetworkMode: "bridge" } },
       { State: { Running: false } },
       { Config: { Labels: { ...labels, "ecf.net001.owner-id": "foreign" } } },
     ]) {
