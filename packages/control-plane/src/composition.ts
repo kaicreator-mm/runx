@@ -170,7 +170,7 @@ export interface EnvironmentDomainBase {
   runtimeRegistry: (ref: RuntimeRef) => RuntimeRevision | undefined;
   /** Narrow execution-identity projection for the revision-backed OCI lane.
    * READY identity is sufficient here; no libc/kernel facts are fabricated. */
-  runtimeIdentityRegistry: (ref: RuntimeRef) => RuntimeRevisionExecutionIdentity | undefined;
+  runtimeIdentityRegistry: (ref: RuntimeRef, tenant: string) => RuntimeRevisionExecutionIdentity | undefined;
   /** The composed RT002 adapter (owner surface, held for the verifier follow-up). */
   buildAdapter: BuildAdapter | null;
   capabilityStatus: EnvironmentCapabilityStatus;
@@ -531,9 +531,10 @@ export function composeEnvironmentDomainBase(deps: EnvironmentDomainBaseDeps): E
     return undefined;
   };
 
-  const runtimeIdentityRegistry = (ref: RuntimeRef): RuntimeRevisionExecutionIdentity | undefined => {
+  const runtimeIdentityRegistry = (ref: RuntimeRef, tenant: string): RuntimeRevisionExecutionIdentity | undefined => {
     for (const record of store.listRevisions()) {
       if (record.state !== "READY") continue;
+      if (record.tenant !== tenant && record.visibility !== "shared") continue;
       if (record.repository !== ref.image || record.manifest_digest !== ref.digest) continue;
       if (record.repository == null || record.manifest_digest == null) continue;
       return {
