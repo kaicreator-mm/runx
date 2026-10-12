@@ -56,6 +56,28 @@ export function createV06BuildKitLinuxInstallPorts(config: V06BuildKitLinuxGateH
   let qualifiedProfile: V06NetworkProfile | null = null;
   let qualifiedBinding: V06DependencyAdapterBinding | null = null;
 
+  async function holderCurrent(): Promise<boolean> {
+    const holder = config.target;
+    if (holder.owner.kind !== "job") return false;
+    // The builder namespace must belong to the exact privileged dedicated
+    // holder, not an arbitrary PID whose inode happens to be readable.
+    const inspect = await exec.exec([
+      "docker", "inspect", "--format", "{{json .Config.Labels}}",
+      holder.holderContainerId,
+    ], { timeoutMs: 10_000 });
+    if (inspect.code !== 0) return false;
+    let labels: unknown;
+    try { labels = JSON.parse(inspect.stdout); } catch { return false; }
+    if (labels == null || typeof labels !== "object" || Array.isArray(labels)) return false;
+    const known = labels as Record<string, unknown>;
+    return known["ecf.net001.managed"] === "true" &&
+      known["ecf.net001.role"] === "holder" &&
+      known["ecf.net001.owner-kind"] === "job" &&
+      known["ecf.net001.job-id"] === config.owner.jobId &&
+      known["ecf.net001.lease-id"] === config.owner.leaseId &&
+      known["ecf.net001.epoch"] === String(config.owner.epoch);
+  }
+
   async function observe(): Promise<V06NetworkEffectReceipt | null> {
     const current = gate;
     const p = qualifiedProfile;
@@ -63,7 +85,7 @@ export function createV06BuildKitLinuxInstallPorts(config: V06BuildKitLinuxGateH
     if (current == null || p == null || b == null || current.binding.status !== "ready" ||
         p.network_context !== "buildkit_builder") return null;
     const holder = await verifyNamespaceTargetCurrent(exec, config.target);
-    if (!holder.ok) return null;
+    if (!holder.ok || !await holderCurrent()) return null;
     // An nft counter read alone is NOT a live ordered-policy verification.
     // Recompile authoritative expected nft model from the pinned host intent,
     // then compare exact live rules (hooks, order, drop-before-allow, no widen).
@@ -120,6 +142,8 @@ export function createV06BuildKitLinuxInstallPorts(config: V06BuildKitLinuxGateH
           config.target.owner.leaseId !== config.owner.leaseId ||
           config.target.owner.epoch !== config.owner.epoch ||
           config.owner.jobId === "" || config.owner.leaseId === "") return null;
+      // Never qualify a changed builder identity, even with a valid netns PID.
+      if (!await holderCurrent()) return null;
       // Never qualify a second BuildKit or changed profile on this host gate.
       if (qualifiedProfile != null || gate != null) return null;
       const result = await runtime.prepareNamespaceTarget({
