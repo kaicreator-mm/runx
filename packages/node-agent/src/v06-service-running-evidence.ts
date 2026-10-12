@@ -55,8 +55,10 @@ export async function observeV06AgentServiceRunning(input: {
   } catch { return null; }
   const state = doc.State as { Running?: unknown } | undefined;
   const config = doc.Config as { Labels?: Record<string,string> } | undefined;
+  const host = doc.HostConfig as { NetworkMode?: unknown } | undefined;
   const labels = config?.Labels;
   if (doc.Id !== p.workloadContainerId || state?.Running !== true || labels == null ||
+      host?.NetworkMode !== `container:${p.target.holderContainerId}` ||
       labels["ecf.net001.managed"] !== "true" ||
       labels["ecf.net001.role"] !== "workload" ||
       labels["ecf.net001.owner-kind"] !== "environment" ||
