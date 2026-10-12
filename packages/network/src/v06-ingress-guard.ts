@@ -31,6 +31,13 @@ export type V06CellIngressDecision =
       "INGRESS_UNAVAILABLE" | "EXPOSURE_STALE" |
       "POLICY_DENIED" | "UNSUPPORTED_INGRESS" };
 
+export interface V06IngressRequestSecurityContext {
+  /** Must be derived from the trusted runx authentication boundary, not headers supplied by the workload. */
+  authenticated_principal: boolean;
+  /** True only for a request positively classified inside the approved private Cell/network boundary. */
+  private_network: boolean;
+}
+
 function invalidRouteReason(input: unknown): V06CellIngressDecision {
   const raw = input != null && typeof input === "object"
     ? input as Record<string, unknown> : {};
@@ -69,12 +76,19 @@ export function createV06CellIngressGuard(input: {
     throw new Error("approved Cell ingress identity is required");
   }
 
-  const admit = async (routeInput: unknown): Promise<V06CellIngressDecision> => {
+  const admit = async (
+    routeInput: unknown,
+    security: V06IngressRequestSecurityContext,
+  ): Promise<V06CellIngressDecision> => {
     const parsed = V06ExposureRoutePlanSchema.safeParse(routeInput);
     if (!parsed.success) return invalidRouteReason(routeInput);
     const route = parsed.data;
     if (route.approved_cell_ingress_identity !== guardIdentity) {
       return { admitted: false, reason: "UNSUPPORTED_INGRESS" };
+    }
+    if ((route.visibility === "authenticated" && !security.authenticated_principal) ||
+        (route.visibility === "private" && !security.private_network)) {
+      return { admitted: false, reason: "POLICY_DENIED" };
     }
 
     let observed: V06IngressCurrentnessResult;
@@ -98,11 +112,14 @@ export function createV06CellIngressGuard(input: {
   return {
     admit,
     /** Existing long-lived streams must be cut when fresh currentness is lost. */
-    async revalidateStream(routeInput: unknown): Promise<{
+    async revalidateStream(
+      routeInput: unknown,
+      security: V06IngressRequestSecurityContext,
+    ): Promise<{
       keep_open: boolean;
       decision: V06CellIngressDecision;
     }> {
-      const decision = await admit(routeInput);
+      const decision = await admit(routeInput, security);
       return { keep_open: decision.admitted, decision };
     },
   };
