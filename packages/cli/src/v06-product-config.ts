@@ -58,7 +58,7 @@ export const V06QualificationSchema = z.enum([
 ]);
 export type V06Qualification = z.infer<typeof V06QualificationSchema>;
 
-export const V06HealthSchema = z.enum(["UNKNOWN", "AVAILABLE", "UNAVAILABLE"]);
+export const V06HealthSchema = z.enum(["UNKNOWN", "HEALTHY", "UNAVAILABLE"]);
 export type V06Health = z.infer<typeof V06HealthSchema>;
 
 export interface V06CapabilityEvidence {
@@ -112,7 +112,7 @@ function projectFeature(
     qualification: evidence.qualification,
     health: evidence.health,
     evidenceRef: evidence.evidenceRef ?? null,
-    conditional: evidence.qualification !== "QUALIFIED" || evidence.health !== "AVAILABLE",
+    conditional: evidence.qualification !== "QUALIFIED" || evidence.health !== "HEALTHY",
   };
 }
 
