@@ -28,7 +28,7 @@ function rig() {
   const events: string[] = [];
   const getCurrentOwner = vi.fn(async () => observed);
   const revokeIngress = vi.fn(async () => { events.push("revoke"); return true; });
-  const drainAndStop = vi.fn(async () => { events.push("drain"); return "TERMINATED" as const; });
+  const drainAndStop = vi.fn(async (): Promise<"TERMINATED" | "DRAINING" | "AMBIGUOUS"> => { events.push("drain"); return "TERMINATED"; });
   const verifyTerminated = vi.fn(async () => { events.push("verify"); return true; });
   const ports: V06ServiceControlPorts = { getCurrentOwner, revokeIngress, drainAndStop, verifyTerminated };
   return { ports, events, getCurrentOwner, revokeIngress, drainAndStop, verifyTerminated };
