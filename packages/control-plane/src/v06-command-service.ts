@@ -54,7 +54,7 @@ function assertV06RequestAuthority(input: unknown, tenant: string): void {
     if (++visited > 4096) throw new Error("v0.6 request exceeds bounded policy inspection");
     const item = stack.pop();
     if (typeof item === "string") {
-      if (/\\/var\\/run\\/docker\\.sock|\\b(?:Bearer|Basic)\\s+\\S+|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i.test(item)) {
+      if (item.includes("/var/run/docker.sock") || /\b(?:Bearer|Basic)\s+\S+|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i.test(item)) {
         throw new Error("v0.6 request may not supply provider or host authority");
       }
       continue;
