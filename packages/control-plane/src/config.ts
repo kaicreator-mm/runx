@@ -167,6 +167,8 @@ export type EnvironmentsCapabilityConfig = z.infer<typeof EnvironmentsCapability
 
 export const ControlPlaneConfigSchema = z.object({
   deployment: z.string().min(1),
+  /** v0.5.1 security successor: explicit resolved tenant; never deployment fallback. */
+  effectiveTenant: z.string().min(1).nullish(),
   homeRegion: z.string().min(1),
   /** SQLite path or ":memory:". */
   dbPath: z.string().default(":memory:"),
