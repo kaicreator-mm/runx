@@ -96,8 +96,8 @@ export type {
   StorageCredentialsFactory,
 } from "./agent-gateway.ts";
 
-export { createApi } from "./api.ts";
-export type { ApiDeps } from "./api.ts";
+export { createApi, registerV06CommandRoutes, V06_ROUTE_PATHS } from "./api.ts";
+export type { ApiDeps, V06BoundAssertionVerifier, V06RouteCommandService } from "./api.ts";
 
 export { Sweeper } from "./sweeper.ts";
 export type { SweepReport, SweeperConfig, SweeperDeps } from "./sweeper.ts";
