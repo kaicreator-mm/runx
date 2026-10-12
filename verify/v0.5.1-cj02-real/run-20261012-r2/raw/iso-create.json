@@ -1,0 +1,15 @@
+{
+  "status": 202,
+  "body": {
+    "ok": true,
+    "result": {
+      "api_version": "0.5.1-jfr001-r1",
+      "revision_id": "runtime-q03-prebuilt-musl",
+      "idempotency_key": "q03-iso-key-1791776652894",
+      "job_id": "job-32e7c7ec-5e25-4fa1-a6a5-ebfb202685e4",
+      "fingerprint": "b1b8b5de70afd5930ce32742061dee86db74d2d5badfa62449887cb72e5c7b75",
+      "created": true,
+      "accepted_at": "2026-10-12T03:44:12Z"
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "logs": [
+    {
+      "job_id": "job-32e7c7ec-5e25-4fa1-a6a5-ebfb202685e4",
+      "seq": 0,
+      "stream": "stdout",
+      "text": "CJ02_ISOLATION_TERMINAL_OK\nCJ02_ISOLATION_DONE\n",
+      "at": "2026-10-12T03:44:14Z"
+    }
+  ]
+}

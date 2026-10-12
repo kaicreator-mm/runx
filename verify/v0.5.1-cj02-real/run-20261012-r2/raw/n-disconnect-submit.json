@@ -1,0 +1,15 @@
+{
+  "status": 202,
+  "body": {
+    "ok": true,
+    "result": {
+      "api_version": "0.5.1-jfr001-r1",
+      "revision_id": "runtime-runtime-build-5508c759-d9aa-438e-bdf9-a5e18f0ffc30",
+      "idempotency_key": "q03-key-4-1791777278524",
+      "job_id": "job-3a7f1db0-9b12-4b29-8cd9-52553b8e343d",
+      "fingerprint": "ad0b5c00bfa14e6fc53b4bf9114fcdd32088f2b8c1d3425c8ef7611979ac6515",
+      "created": true,
+      "accepted_at": "2026-10-12T03:54:38Z"
+    }
+  }
+}
