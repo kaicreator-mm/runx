@@ -23,6 +23,7 @@ const owner = {
   ready: true, env_id: "env-01", owner_id: "owner-01",
   generation: 2, lease_id: "lease-01", epoch: 3,
   agent_incarnation_id: "agent-inc-01", existing_active_execution: false,
+  stop_in_progress: false,
 };
 const expected = { service, tenant: "tenant-a",
   principal: { tenant: "tenant-a", isAdmin: false },
@@ -69,6 +70,7 @@ describe("E01 READY Environment -> one STARTED Service EXECUTE", () => {
   it("rejects READY/owner/Lease/incarnation drift before any write or Agent effect", async () => {
     for (const drift of [
       { ready: false }, { existing_active_execution: true },
+      { stop_in_progress: true },
       { owner_id: "foreign-owner" }, { generation: 5 },
       { lease_id: "stale-lease" }, { epoch: 4 }, { agent_incarnation_id: "" },
     ]) {
@@ -80,6 +82,17 @@ describe("E01 READY Environment -> one STARTED Service EXECUTE", () => {
         expect(x.dispatchExistingExecute).not.toHaveBeenCalled();
       } finally { x.store.close(); }
     }
+  });
+  it("returns typed BLOCKED for a new control key attempting the same Service owner", async () => {
+    const x = rig();
+    try {
+      expect((await startV06ExistingEnvironmentService(expected, x.deps)).state).toBe("STARTED");
+      const conflict = await startV06ExistingEnvironmentService({
+        ...expected, control_key: "control-key-different",
+      }, x.deps);
+      expect(conflict.state).toBe("BLOCKED");
+      expect(x.dispatchExistingExecute).toHaveBeenCalledTimes(1);
+    } finally { x.store.close(); }
   });
   it("does not treat STARTED, AMBIGUOUS, or not-verified-idle as Save/Release eligibility", () => {
     const stopped: V06Service = {
