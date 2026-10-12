@@ -56,7 +56,7 @@ export interface ControlPlaneDeps {
   /** Resolves runtime refs to full revisions for assignments (§7.4). */
   runtimeRegistry?: (ref: RuntimeRef) => RuntimeRevision | undefined;
   /** Narrow READY execution identity for the gated OCI lane. */
-  runtimeIdentityRegistry?: (ref: RuntimeRef, tenant: string) => RuntimeRevisionExecutionIdentity | undefined;
+  runtimeIdentityRegistry?: (ref: RuntimeRef, tenant: string, jobId: string) => RuntimeRevisionExecutionIdentity | undefined;
   /** ENV003 internal lifecycle authority; API002/WIR001 may supply it later. */
   environmentService?: EnvironmentService;
   /** Market-data snapshot source for the catalog loop (§18). */
