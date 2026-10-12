@@ -100,7 +100,7 @@ export function createV06IngressCurrentnessReader(input: {
           record_id: route.exposure_id,
         });
         // Only an explicit ACTIVE CP projection can admit external traffic.
-        if (exposureRecord == null || exposureRecord.state !== "ACTIVE") return stale();
+        if (exposureRecord == null || exposureRecord.state !== "HEALTHY") return stale();
         const exposure = V06ExposureRoutePlanSchema.safeParse(exposureRecord.payload);
         if (!exposure.success) return stale();
         const currentRoute = exposure.data;
