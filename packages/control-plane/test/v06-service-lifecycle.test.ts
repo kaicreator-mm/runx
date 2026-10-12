@@ -15,8 +15,21 @@ const queued: V06Service = {
   agent_incarnation_id: null, observed_health: "UNKNOWN",
 };
 const env = {
-  env_id: "env-01", tenant: "tenant-a", state: "READY",
-  current_owner_id: "owner-01", generation: 2, state_version: 4,
+  env_id: "env-01", tenant: "tenant-a", revision_id: "revision-01",
+  workspace_contract: { root: "/workspace", contract_version: "1" },
+  compute: {
+    cpu: 1, memory_gib: 1, disk_gib: 5, scratch_gib: 0, gpu: 0,
+    arch: "x86_64" as const, interruptible: true, max_seconds: 3600,
+    isolation: "vm_or_trusted_pool" as const, regions: [], provider: "",
+    capabilities: [], billing: ["spot", "on_demand"] as const,
+  },
+  network: {
+    egress_class: "registries" as const, max_mbps: null,
+    max_external_bytes: null, max_external_cost: null, allowlist: [],
+    budget_action: "deny" as const,
+  },
+  state: "READY" as const, current_owner_id: "owner-01",
+  generation: 2, state_version: 4, next_checkpoint_revision: 1,
 };
 const owner = {
   owner_id: "owner-01", env_id: "env-01", generation: 2,
