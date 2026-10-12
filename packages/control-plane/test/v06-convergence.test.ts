@@ -60,8 +60,21 @@ describe("X01 v0.6 central convergence", () => {
     expect(res.statusCode).toBe(404);
   });
 
+  it("rejects a direct CP v0.6 domain that is missing or mismatched from configured effective tenant", () => {
+    expect(() => makeHarness({}, { v06DeploymentDomain: DOMAIN }))
+      .toThrow(/must exactly match configured effective tenant/);
+    expect(() => makeHarness(
+      { effectiveTenant: "other-tenant" },
+      { v06DeploymentDomain: DOMAIN },
+    )).toThrow(/must exactly match configured effective tenant/);
+    expect(() => makeHarness(
+      { deployment: "other-deployment", effectiveTenant: DOMAIN.tenant },
+      { v06DeploymentDomain: DOMAIN },
+    )).toThrow(/must exactly match configured effective tenant/);
+  });
+
   it("fails closed when v0.6 is enabled without the shared assertion channel", async () => {
-    h = makeHarness({}, { v06DeploymentDomain: DOMAIN });
+    h = makeHarness({ effectiveTenant: DOMAIN.tenant }, { v06DeploymentDomain: DOMAIN });
     expect(h.cp.v06CommandService).not.toBeNull();
     const command = {
       kind: "job.submit" as const,
@@ -86,7 +99,7 @@ describe("X01 v0.6 central convergence", () => {
 
   it("HTTP and MCP share one command owner and preserve Job idempotency", async () => {
     h = makeHarness(
-      { principalChannel: { secret: SECRET } },
+      { effectiveTenant: DOMAIN.tenant, principalChannel: { secret: SECRET } },
       { v06DeploymentDomain: DOMAIN },
     );
     const command = {
@@ -146,7 +159,7 @@ describe("X01 v0.6 central convergence", () => {
 
   it("rejects signed foreign tenant, tampered body and replay before a second effect", async () => {
     h = makeHarness(
-      { principalChannel: { secret: SECRET } },
+      { effectiveTenant: DOMAIN.tenant, principalChannel: { secret: SECRET } },
       { v06DeploymentDomain: DOMAIN },
     );
     const command = {
@@ -205,7 +218,7 @@ describe("X01 v0.6 central convergence", () => {
 
   it("returns explicit UNSUPPORTED for an unwired high-level command instead of inventing authority", async () => {
     h = makeHarness(
-      { principalChannel: { secret: SECRET } },
+      { effectiveTenant: DOMAIN.tenant, principalChannel: { secret: SECRET } },
       { v06DeploymentDomain: DOMAIN },
     );
     const command = {
