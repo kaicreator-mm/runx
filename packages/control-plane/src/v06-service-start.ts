@@ -1,70 +1,100 @@
 /**
- * v0.6 E01 follow-on — start one long-running Service on an existing READY
- * Environment EXECUTE owner. Does NOT allocate/schedule/launch a new runtime.
+ * v0.6 E01 — one Service START intent on the EXISTING ENV003 Environment
+ * EXECUTE channel. Never create another scheduler, execution id or launcher.
  *
- * STARTED is an accepted active command, not terminal health or true idle.
- * A durable K01 claim stops retries from causing a second process on
- * uncertain agent acknowledgment. Save/Release remains fenced until proven
- * exact execution teardown and true idle.
+ * ENV003 queueExecute is only QUEUED, never proof that the agent started.
+ * ENV003 binds the actual execution ID at authenticated agent poll and
+ * only emits command results after true-idle/terminal. Until a separate,
+ * authenticated running/health proof is present, Service is NOT READY.
  */
-import type { ExecutionSpec } from "@ecf/contracts";
+import type { AllocationRef, ExecutionSpec } from "@ecf/contracts";
 import type { TrustedRuntimePrincipal } from "./runtime-revisions.ts";
 import { V06ServiceSchema } from "../../contracts/src/v06-service.ts";
 import type { V06Service } from "../../contracts/src/v06-service.ts";
-import type { EnvironmentFence, SqliteStore } from "./store/sqlite.ts";
-import type { EnvironmentService } from "./environments.ts";
+import type { EnvironmentFence, SqliteStore, Store } from "./store/sqlite.ts";
+import type { EnvironmentAgentRegistry } from "./environment-agent-registry.ts";
 
 export interface V06ServiceStartOwner {
-  ready: boolean;
-  env_id: string;
-  owner_id: string;
-  generation: number;
-  lease_id: string;
-  epoch: number;
-  agent_incarnation_id: string;
+  ready: boolean; env_id: string; owner_id: string; generation: number;
+  lease_id: string; epoch: number; agent_incarnation_id: string;
   existing_active_execution: boolean;
   stop_in_progress: boolean;
 }
 export interface V06ServiceStartPorts {
+  /** Authoritative CP Store owner/Lease view, not an app-supplied identity. */
   observeReadyOwner: (envId: string) => Promise<V06ServiceStartOwner | null>;
-  dispatchExistingExecute: (input: {
-    execution_id: string; env_id: string; owner_id: string; generation: number;
-    agent_incarnation_id: string; lease_id: string; epoch: number;
-  }) => Promise<"STARTED" | "AMBIGUOUS" | "UNAVAILABLE">;
 }
 export type V06ServiceStartDisposition =
-  | { state: "STARTED"; execution_id: string }
+  | { state: "QUEUED"; intent_id: string }
   | { state: "BLOCKED" | "AMBIGUOUS"; reason: string };
+
+/** Production read-side adapter: queries actual ENV002/Store rows and rejects
+ * fixed pool/unknown Lease until the Service's required Lease+epoch is known.
+ */
+export function createV06StoreServiceStartPorts(
+  store: Pick<Store, "getEnvironment" | "getEnvironmentOwner" | "listEnvironmentHistory">,
+  principal: TrustedRuntimePrincipal,
+): V06ServiceStartPorts {
+  return {
+    async observeReadyOwner(envId) {
+      const env = store.getEnvironment(envId);
+      if (env == null || env.tenant !== principal.tenant || env.state !== "READY" ||
+          env.current_owner_id == null) return null;
+      const owner = store.getEnvironmentOwner(env.current_owner_id);
+      if (owner == null || owner.ended_at != null ||
+          owner.env_id !== env.env_id || owner.generation !== env.generation ||
+          owner.allocation.kind !== "lease") return null;
+      const history = store.listEnvironmentHistory(envId, 100);
+      const active = history.executions.some(e => e.status === "ACCEPTED" || e.status === "STARTED");
+      const otherOperation = env.active_operation_id != null &&
+        history.operations.some(op => op.op_id === env.active_operation_id && op.kind !== "EXECUTE");
+      return {
+        ready: true, env_id: env.env_id, owner_id: owner.owner_id,
+        generation: owner.generation,
+        lease_id: owner.allocation.lease_id, epoch: owner.allocation.epoch,
+        agent_incarnation_id: owner.agent_incarnation_id,
+        existing_active_execution: active,
+        stop_in_progress: otherOperation,
+      };
+    },
+  };
+}
 
 export async function startV06ExistingEnvironmentService(input: {
   service: V06Service;
   tenant: string;
   principal: TrustedRuntimePrincipal;
+  /** ENV002 already claimed this exact EXECUTE op. The registry validates it. */
   fence: EnvironmentFence;
+  allocation: AllocationRef;
   execution_spec: ExecutionSpec;
   expected_lease_id: string;
   expected_epoch: number;
   control_key: string;
   now: () => string;
 }, deps: {
-  environments: Pick<EnvironmentService, "admitExecution">;
+  registry: Pick<EnvironmentAgentRegistry, "queueExecute">;
   store: Pick<SqliteStore, "createV06ProductRecord" | "compareAndSwapV06ProductRecord">;
   ports: V06ServiceStartPorts;
 }): Promise<V06ServiceStartDisposition> {
   const s = V06ServiceSchema.parse(input.service);
   if (s.desired_state !== "RUNNING" || s.execution_id != null ||
       s.observed_health !== "UNKNOWN" || s.environment_id !== input.fence.envId ||
-      input.tenant !== input.principal.tenant || input.fence.ownerId == null) {
-    return { state: "BLOCKED", reason: "service is not eligible for one fresh EXECUTE" };
+      input.tenant !== input.principal.tenant || input.fence.ownerId == null ||
+      input.allocation.kind !== "lease" ||
+      input.allocation.lease_id !== input.expected_lease_id ||
+      input.allocation.epoch !== input.expected_epoch) {
+    return { state: "BLOCKED", reason: "Service is not eligible for existing EXECUTE admission" };
   }
   const owner = await deps.ports.observeReadyOwner(s.environment_id);
-  if (owner == null || !owner.ready || owner.existing_active_execution || owner.stop_in_progress !== false ||
+  if (owner == null || !owner.ready || owner.existing_active_execution ||
+      owner.stop_in_progress !== false ||
       owner.env_id !== s.environment_id || owner.owner_id !== input.fence.ownerId ||
       owner.generation !== input.fence.generation ||
       owner.lease_id !== input.expected_lease_id ||
       owner.epoch !== input.expected_epoch ||
       owner.agent_incarnation_id.length === 0) {
-    return { state: "BLOCKED", reason: "READY Environment current owner unavailable or busy" };
+    return { state: "BLOCKED", reason: "READY Environment owner, Lease, or idle status unavailable" };
   }
   const selector = {
     effective_tenant: input.tenant,
@@ -78,7 +108,6 @@ export async function startV06ExistingEnvironmentService(input: {
     agent_incarnation_id: owner.agent_incarnation_id,
     control_key: input.control_key, oci_runtime_revision_ref: s.oci_runtime_revision_ref,
   };
-  // The K01 record pins exact owner and request before any agent effect.
   let record: ReturnType<typeof deps.store.createV06ProductRecord>;
   try {
     record = deps.store.createV06ProductRecord({
@@ -86,7 +115,7 @@ export async function startV06ExistingEnvironmentService(input: {
       created_at: input.now(), updated_at: input.now(),
     });
   } catch {
-    return { state: "BLOCKED", reason: "service start key or owner conflict" };
+    return { state: "BLOCKED", reason: "Service start key or owner conflict" };
   }
   if (record.revision !== 1 || record.state !== "ADMITTED") {
     return { state: "AMBIGUOUS", reason: "prior start requires currentness reconciliation" };
@@ -97,37 +126,57 @@ export async function startV06ExistingEnvironmentService(input: {
       next_payload: payload, updated_at: input.now(),
     });
   } catch {
-    return { state: "AMBIGUOUS", reason: "another owner has claimed execution" };
+    return { state: "AMBIGUOUS", reason: "concurrent Service start already claimed" };
   }
   try {
-    // ENV002 is the sole durable EXECUTE identity. STARTED is nonterminal.
-    const execution = deps.environments.admitExecution(input.principal, input.fence, {
-      agentIncarnationId: owner.agent_incarnation_id,
-      spec: input.execution_spec, status: "STARTED",
+    // ENV003 is the sole execution-ID and agent delivery authority.
+    // DO NOT call EnvironmentService.admitExecution here: ENV003.bindDelivery
+    // does so at agent poll, with status ACCEPTED, after strong owner checks.
+    const intentId = deps.registry.queueExecute({
+      principal: input.principal, fence: input.fence,
+      allocation: input.allocation, spec: input.execution_spec,
     });
-    const dispatch = await deps.ports.dispatchExistingExecute({
-      execution_id: execution.execution_id, env_id: s.environment_id,
-      owner_id: owner.owner_id, generation: owner.generation,
-      agent_incarnation_id: owner.agent_incarnation_id,
-      lease_id: owner.lease_id, epoch: owner.epoch,
-    });
-    const nextState = dispatch === "STARTED" ? "STARTED" : "AMBIGUOUS";
     deps.store.compareAndSwapV06ProductRecord({
-      ...selector, expected_revision: 2, next_state: nextState,
-      next_payload: { ...payload, execution_id: execution.execution_id },
-      updated_at: input.now(),
+      ...selector, expected_revision: 2, next_state: "QUEUED",
+      next_payload: { ...payload, intent_id: intentId }, updated_at: input.now(),
     });
-    return dispatch === "STARTED"
-      ? { state: "STARTED", execution_id: execution.execution_id }
-      : { state: "AMBIGUOUS", reason: "existing agent EXECUTE outcome not proven" };
+    // QUEUED ≠ STARTED ≠ Service health/route readiness.
+    return { state: "QUEUED", intent_id: intentId };
   } catch {
-    // External EXECUTE may have started. Do not resubmit the command or
-    // free/save an Environment without exact teardown + idle proof.
-    return { state: "AMBIGUOUS", reason: "execution outcome after durable claim uncertain" };
+    // The node may already have picked up the intent or the queue may have
+    // survived an interrupted outcome. Never auto-submit a second EXECUTE.
+    return { state: "AMBIGUOUS", reason: "existing ENV003 queue outcome uncertain after durable claim" };
   }
 }
 
-/** Existing Save/Release owner must consume these facts, not just STOP ack. */
+/** Separate positive Agent RUNNING evidence required; queue delivery and
+ * ENV002 ACCEPTED are never enough to make a Service externally READY.
+ */
+export function admitV06ServiceRunningEvidence(input: {
+  service: V06Service;
+  observed_execution_id: string;
+  observed_owner_id: string;
+  observed_generation: number;
+  observed_lease_id: string;
+  observed_epoch: number;
+  observed_agent_incarnation_id: string;
+  live_container_and_gate_verified: boolean;
+  agent_evidence_current: boolean;
+}): boolean {
+  const s = input.service;
+  return s.desired_state === "RUNNING" && s.observed_health !== "STOPPED" &&
+    s.execution_id != null && s.execution_id === input.observed_execution_id &&
+    s.owner_id === input.observed_owner_id &&
+    s.generation === input.observed_generation &&
+    s.admitted_owner_lease_id === input.observed_lease_id &&
+    s.admitted_owner_epoch === input.observed_epoch &&
+    s.agent_incarnation_id === input.observed_agent_incarnation_id &&
+    input.live_container_and_gate_verified && input.agent_evidence_current;
+}
+
+/** Release owner must consume this alongside actual ENV002/CHK002 idle facts.
+ * Pure predicate by itself does NOT publish or release any allocation.
+ */
 export function admitV06ServiceSaveOrRelease(input: {
   service: V06Service;
   execution_status: "STARTED" | "TERMINAL" | "AMBIGUOUS";
