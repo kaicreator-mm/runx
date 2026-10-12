@@ -13,6 +13,9 @@ import type { Store, SqliteStore } from "./store/sqlite.ts";
 import type { EnvironmentAgentRegistry } from "./environment-agent-registry.ts";
 import type { ReleaseOrchestrationService, ReleaseRequest, ReleaseOutcome } from "./release-orchestration.ts";
 import { admitV06ServiceRunningEvidence, admitV06ServiceSaveOrRelease } from "./v06-service-start.ts";
+import { stopV06ServiceOnce } from "./v06-service-control.ts";
+import type { V06ServiceControlPorts, V06StopDisposition } from "./v06-service-control.ts";
+import type { V06ServiceExecutionControl } from "../../contracts/src/v06-service.ts";
 
 export interface V06RunningEvidence {
   service_id: string; env_id: string; execution_id: string;
@@ -179,4 +182,50 @@ export async function releaseV06StoppedService(input: {
   })) return { state: "BLOCKED", reason: "ENV003 exact true-idle teardown unavailable" };
   // Only this already-audited RES001 service may perform Save + Release.
   return { state: "RELEASE_ATTEMPTED", result: await deps.release.release(input.request) };
+}
+
+/** Publish STOPPED only after exact ingress revocation, agent teardown and
+ * durable existing STOP receipt. Unknown remains AMBIGUOUS, not idle.
+ */
+export async function stopAndPersistV06Service(input: {
+  service: V06Service;
+  control: V06ServiceExecutionControl;
+  tenant: string; now: () => string;
+}, deps: {
+  store: ProductStore & Pick<SqliteStore, "createV06ProductRecord">;
+  ports: V06ServiceControlPorts;
+}): Promise<V06StopDisposition> {
+  const selector = {
+    effective_tenant: input.tenant,
+    record_kind: "service" as const,
+    record_id: input.service.service_id,
+  };
+  const prior = deps.store.getV06ProductRecord(selector);
+  const parsed = prior == null ? null : V06ServiceSchema.safeParse(prior.payload);
+  if (prior == null || parsed == null || !parsed.success ||
+      prior.state !== "READY" ||
+      parsed.data.execution_id !== input.control.execution_id ||
+      parsed.data.owner_id !== input.control.owner_id ||
+      parsed.data.generation !== input.control.generation ||
+      parsed.data.admitted_owner_lease_id !== input.control.lease_id ||
+      parsed.data.admitted_owner_epoch !== input.control.epoch ||
+      parsed.data.agent_incarnation_id !== input.control.agent_incarnation_id) {
+    return { state: "BLOCKED", reason: "Service not current for exact stop" };
+  }
+  const result = await stopV06ServiceOnce({
+    service: parsed.data, control: input.control,
+    effective_tenant: input.tenant, now: input.now,
+  }, deps.ports, deps.store);
+  if (result.state !== "STOPPED") return result;
+  try {
+    deps.store.compareAndSwapV06ProductRecord({
+      ...selector, expected_revision: prior.revision,
+      next_state: "STOPPED",
+      next_payload: { ...parsed.data, desired_state: "STOPPED", observed_health: "STOPPED" },
+      updated_at: input.now(),
+    });
+  } catch {
+    return { state: "AMBIGUOUS", reason: "STOP confirmed but Service status CAS ambiguous" };
+  }
+  return result;
 }
