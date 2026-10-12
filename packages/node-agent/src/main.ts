@@ -196,6 +196,28 @@ export interface AgentMainPorts {
 export function revisionBackedJobLane(): RevisionBackedJobLane {
   return {
     resolve(assignment: JobAssignment) {
+      const identity = assignment.runtime_revision;
+      if (identity != null) {
+        return {
+          consumer: {
+            consumer_kind: "job" as const,
+            job_id: assignment.job_id,
+            lease_id: assignment.lease_id,
+            epoch: assignment.epoch,
+          },
+          revision: {
+            revision_id: identity.revision_id,
+            repository: identity.repository,
+            manifest_digest: identity.manifest_digest,
+          },
+          platform: identity.platform,
+        };
+      }
+
+      // Backward-compatible fallback for assignments produced before the
+      // additive execution-identity projection existed. This still requires
+      // the full RuntimeRevision (and therefore established libc); no missing
+      // compatibility fact is fabricated.
       const runtime = assignment.runtime;
       if (runtime == null) return null;
       return {
@@ -205,8 +227,6 @@ export function revisionBackedJobLane(): RevisionBackedJobLane {
           lease_id: assignment.lease_id,
           epoch: assignment.epoch,
         },
-        // RT003 projection identity (projectRuntimeRevisionDescription):
-        // name = revision_id, image = repository, digest = manifest digest.
         revision: {
           revision_id: runtime.name,
           repository: runtime.image,
