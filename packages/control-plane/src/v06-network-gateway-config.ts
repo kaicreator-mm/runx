@@ -16,6 +16,10 @@ export function compileV06GatewayConfig(input: {
   platform: PlatformNetworkConfigInput;
 }): { profile_revision: string; config: string } {
   const profile = V06NetworkProfileSchema.parse(input.profile);
+  // v0.6 P0 only: unrestricted Internet class is not a qualified dependency gateway.
+  if (profile.egress_class !== "registries" && profile.egress_class !== "allowlist") {
+    throw new Error("v0.6 network gateway class is not qualified");
+  }
   const spec = NetworkSpecSchema.parse(input.network_spec);
   if (spec.egress_class !== profile.egress_class) {
     throw new Error("v0.6 egress policy revision/class mismatch");
@@ -24,16 +28,17 @@ export function compileV06GatewayConfig(input: {
     // Cell NFS host routing is not equivalent to a Job Squid/gate profile.
     throw new Error("v0.6 Cell-host network requires separate trusted host route");
   }
-  const resolved = resolvePolicy(spec, input.platform);
+  const platform = input.platform ?? {};
+  const resolved = resolvePolicy(spec, platform);
   const parsed = {
-    npmProxy: input.platform.proxyEndpoints?.npm ?? [],
-    pypiProxy: input.platform.proxyEndpoints?.pypi ?? [],
-    acrEndpoints: input.platform.acrEndpoints ?? [],
-    ossEndpoints: input.platform.ossEndpoints ?? [],
-    platformEndpoints: input.platform.platformEndpoints ?? [],
-    registeredSources: input.platform.registeredSources ?? [],
-    blockedHighRisk: input.platform.blockedHighRisk ?? [],
-    internalCidrs: input.platform.internalCidrs ?? [],
+    npmProxy: platform.proxyEndpoints?.npm ?? [],
+    pypiProxy: platform.proxyEndpoints?.pypi ?? [],
+    acrEndpoints: platform.acrEndpoints ?? [],
+    ossEndpoints: platform.ossEndpoints ?? [],
+    platformEndpoints: platform.platformEndpoints ?? [],
+    registeredSources: platform.registeredSources ?? [],
+    blockedHighRisk: platform.blockedHighRisk ?? [],
+    internalCidrs: platform.internalCidrs ?? [],
     allowlist: spec.allowlist,
   };
   const config = generateSquidConf(resolved.policy, parsed);
