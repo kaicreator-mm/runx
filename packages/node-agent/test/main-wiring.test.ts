@@ -57,7 +57,10 @@ function memStorage(): StorageBackend {
   };
 }
 
-function assignment(runtime: JobAssignment["runtime"]): JobAssignment {
+function assignment(
+  runtime: JobAssignment["runtime"],
+  executionIdentity: JobAssignment["execution_identity"] = null,
+): JobAssignment {
   return {
     assignment_id: "job-1:a1",
     job_id: "job-1",
@@ -67,6 +70,7 @@ function assignment(runtime: JobAssignment["runtime"]): JobAssignment {
     issued_at: "2026-10-05T00:00:00Z",
     spec: {} as JobAssignment["spec"],
     runtime,
+    execution_identity: executionIdentity,
     storage_credentials: null,
     artifact_prefix: "jobs/job-1/",
     network: {} as JobAssignment["network"],
@@ -143,6 +147,69 @@ describe("WIR001 node wiring (K5/K6, A1 §B)", () => {
       consumer: { consumer_kind: "job", job_id: "job-1", lease_id: "node-1", epoch: 1 },
       revision: { revision_id: "runtime-rev-1", repository: "registry.test/ns/rev-1", manifest_digest: `sha256:${"a".repeat(64)}` },
     });
+  });
+
+  // -------------------------------------------------------------------------
+  // Q03 repair (#375): the assignment's execution-identity projection is the
+  // PRIMARY lane input. The frozen failing subject (#310): a real Dockerfile
+  // build's READY revision truthfully carries requirements.libc=null, the CP
+  // legacy projector refuses it (R3), so assignment.runtime was null and the
+  // revision-backed job starved on the legacy lane under the gated worker.
+  // -------------------------------------------------------------------------
+
+  it("Q03: an identity-only assignment (runtime null, libc-less READY revision) resolves the revision lane with its platform", () => {
+    const lane = revisionBackedJobLane();
+    const digest = `sha256:${"b".repeat(64)}`;
+    const resolution = lane.resolve(
+      assignment(null, {
+        revision_id: "rev-q03-1",
+        repository: "registry.test/ns/q03",
+        manifest_digest: digest,
+        platform: "linux/amd64",
+      }),
+    );
+    expect(resolution).toEqual({
+      consumer: { consumer_kind: "job", job_id: "job-1", lease_id: "node-1", epoch: 1 },
+      revision: { revision_id: "rev-q03-1", repository: "registry.test/ns/q03", manifest_digest: digest },
+      platform: "linux/amd64",
+    });
+  });
+
+  it("Q03: the execution identity is consumed BEFORE the legacy full-runtime projection when both are present", () => {
+    const lane = revisionBackedJobLane();
+    const resolution = lane.resolve(
+      assignment(
+        {
+          name: "runtime-rev-legacy",
+          digest: `sha256:${"c".repeat(64)}`,
+          image: "registry.test/ns/legacy",
+          arch: "x86_64",
+          libc: "glibc",
+          requirements: { kernel_min: null, kvm: false },
+          size_bytes: null,
+          description: "",
+          registered_at: "2026-10-05T00:00:00Z",
+        },
+        {
+          revision_id: "rev-q03-2",
+          repository: "registry.test/ns/q03",
+          manifest_digest: `sha256:${"b".repeat(64)}`,
+          platform: "linux/amd64",
+        },
+      ),
+    );
+    // The identity triple (and platform) come from execution_identity, not
+    // from the legacy projection's name/image/digest.
+    expect(resolution).toEqual({
+      consumer: { consumer_kind: "job", job_id: "job-1", lease_id: "node-1", epoch: 1 },
+      revision: { revision_id: "rev-q03-2", repository: "registry.test/ns/q03", manifest_digest: `sha256:${"b".repeat(64)}` },
+      platform: "linux/amd64",
+    });
+  });
+
+  it("Q03: an assignment with neither identity nor full runtime stays on the legacy lane (fail-closed, byte-identical)", () => {
+    const lane = revisionBackedJobLane();
+    expect(lane.resolve(assignment(null, null))).toBeNull();
   });
 
   it("WIR001-DC-MN-NODE-1: both handlers register exactly once when the ports are supplied; a second registration is refused by the owner method", () => {

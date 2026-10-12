@@ -7,9 +7,17 @@
  */
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { EcfError } from "@ecf/contracts";
-import type { StorageBackend, StorageObjectMeta } from "@ecf/contracts";
+import { EcfError, buildInputFingerprint } from "@ecf/contracts";
+import type {
+  BuildBackendCapability,
+  BuildBackendResultPort,
+  HeartbeatRequest,
+  StorageBackend,
+  StorageObjectMeta,
+} from "@ecf/contracts";
 import { makeHarness, makeNode, makeSpec } from "./fakes.ts";
+import { RuntimeRevisionService } from "../src/runtime-revisions.ts";
+import type { RuntimeManifestVerifier } from "../src/runtime-revisions.ts";
 import { capabilityReason, composeEnvironmentDomainBase } from "../src/composition.ts";
 import {
   BUILD_BACKEND_UNCONFIGURED,
@@ -311,6 +319,216 @@ describe("WIR001 composition (K1/K3)", () => {
     const digest = `sha256:${"b".repeat(64)}`;
     expect(domain.runtimeRegistry({ image: "registry.test/ns/rev-1", digest })).toBeUndefined();
     expect(domain.runtimeRegistry({ image: "busybox", digest: `sha256:${"d".repeat(64)}` })).toBeUndefined();
+    h.cp.store.close();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Q03 repair (#375): the execution-identity projection decoupled from the
+// full libc runtime description. The frozen failing subject (#310 terminal):
+// a real Dockerfile build commits a READY RuntimeRevision with
+// requirements.libc=null (truthful — the build DTO carries no requirements;
+// runtime-revisions.ts verifyAndCommitReady), projectRuntimeRevisionDescription
+// refuses it (R3 — correctly), so assignment.runtime was null and the job
+// starved on the legacy lane under the gated worker. These tests drive the
+// REAL RT003 owner service (fake backend/verifier ports only) against the
+// composed domain's store, so every revision row is produced by the
+// production build/commit path — never store surgery.
+// ---------------------------------------------------------------------------
+
+const Q03_PLATFORM = "linux/amd64";
+
+/** Minimal RT002 backend port: a successful digest-pinned publication. */
+function q03Backend(repository: string, digest: string): BuildBackendResultPort {
+  return {
+    async execute(request, capability) {
+      return {
+        kind: "SUCCEEDED_PUBLISHED",
+        repository,
+        manifest_digest: digest,
+        manifest_media_type: "application/vnd.oci.image.manifest.v1+json",
+        platform: request.platform,
+        input_fingerprint: buildInputFingerprint({
+          context_hash: request.source.context_hash,
+          dockerfile_path: request.source.dockerfile_path,
+          target: request.target ?? null,
+          args: request.args,
+          platform: request.platform,
+          backend_id: capability.backend_id,
+          frontend: capability.frontend,
+        }),
+        provenance_ref: "provenance/q03-build.json",
+        log_ref: "logs/q03-build.txt",
+      };
+    },
+  };
+}
+
+/** Minimal RT003 verifier port: independently confirms the exact facts. */
+const q03Verifier: RuntimeManifestVerifier = {
+  async verify(input) {
+    return {
+      verified: true,
+      repository: input.repository,
+      manifest_digest: input.manifest_digest,
+      manifest_media_type: input.manifest_media_type,
+      platform: input.platform,
+      evidence_ref: "verify/q03-ok.txt",
+    };
+  },
+};
+
+const Q03_CAPABILITY: BuildBackendCapability = {
+  backend_id: "q03-buildkit",
+  backend_version: "0.26.0",
+  frontend: "dockerfile.v1",
+  secret_references: false,
+  supported_platforms: [Q03_PLATFORM],
+};
+
+/** A real owner-path Dockerfile build → VERIFYING → verified READY commit. */
+async function q03BuildReady(
+  h: ReturnType<typeof makeHarness>,
+  input: { repository: string; digest: string; requestKey: string },
+): Promise<string> {
+  const service = new RuntimeRevisionService({
+    store: h.store,
+    backend: q03Backend(input.repository, input.digest),
+    capability: Q03_CAPABILITY,
+    verifier: q03Verifier,
+    now: () => "2026-10-12T00:00:00Z",
+  });
+  const principal = { tenant: "default", isAdmin: true };
+  const operation = await service.requestBuild({
+    principal,
+    requestKey: input.requestKey,
+    request: {
+      request_id: `req-${input.requestKey}`,
+      source: {
+        source_id: `src-${input.requestKey}`,
+        tenant: "default",
+        context_ref: `tenants/default/contexts/${input.requestKey}.tar`,
+        context_hash: `sha256:${"7".repeat(64)}`,
+        dockerfile_path: "Dockerfile",
+        uploaded_by: "q03",
+      },
+      target: null,
+      args: {},
+      platform: Q03_PLATFORM,
+      secrets: [],
+    },
+  });
+  const outcome = await service.verifyAndCommitReady(principal, operation.operation_id);
+  if (outcome.kind !== "ready") {
+    throw new Error(`q03 build did not reach a verified READY commit: ${outcome.operation.state}`);
+  }
+  return outcome.revision.revision_id;
+}
+
+function hbPool(overrides: Partial<HeartbeatRequest> = {}): HeartbeatRequest {
+  return {
+    agent_id: "agent-q03",
+    lease_id: "node-1",
+    epoch: 1,
+    role: "pool",
+    state: "idle",
+    running_job_id: null,
+    idle_since: null,
+    node_image_revision: null,
+    resources: null,
+    observed_at: "2026-09-20T00:00:00Z",
+    agent_version: "0.1.0",
+    ...overrides,
+  };
+}
+
+describe("Q03 repair (#375): execution identity decoupled from the libc description", () => {
+  it("Q03-1: a real build's READY revision (libc=null) projects its immutable execution identity; the full legacy description stays undefined (R3 untouched)", async () => {
+    const h = makeHarness();
+    const domain = h.cp.environmentDomain!;
+    const digest = `sha256:${"e".repeat(64)}`;
+    const revisionId = await q03BuildReady(h, { repository: "registry.test/ns/q03", digest, requestKey: "q03-1" });
+    const ref = { image: "registry.test/ns/q03", digest };
+    // Identity: the four durable READY revision bytes, verbatim.
+    expect(domain.runtimeIdentityRegistry(ref)).toEqual({
+      revision_id: revisionId,
+      repository: "registry.test/ns/q03",
+      manifest_digest: digest,
+      platform: Q03_PLATFORM,
+    });
+    // Full description: still refused (libc not established — never fabricated).
+    expect(domain.runtimeRegistry(ref)).toBeUndefined();
+    h.cp.store.close();
+  });
+
+  it("Q03-2: absent/unmatched revisions project NO identity (fail-closed)", async () => {
+    const h = makeHarness();
+    const domain = h.cp.environmentDomain!;
+    const digest = `sha256:${"e".repeat(64)}`;
+    await q03BuildReady(h, { repository: "registry.test/ns/q03", digest, requestKey: "q03-2" });
+    // Unmatched digest ⇒ undefined.
+    expect(domain.runtimeIdentityRegistry({ image: "registry.test/ns/q03", digest: `sha256:${"f".repeat(64)}` })).toBeUndefined();
+    // Unmatched repository ⇒ undefined.
+    expect(domain.runtimeIdentityRegistry({ image: "registry.test/ns/other", digest })).toBeUndefined();
+    // Absent store ⇒ undefined.
+    const empty = makeHarness();
+    expect(empty.cp.environmentDomain!.runtimeIdentityRegistry({ image: "registry.test/ns/q03", digest })).toBeUndefined();
+    empty.cp.store.close();
+    h.cp.store.close();
+  });
+
+  it("Q03-3: a libc-established prebuilt revision projects BOTH identity and legacy description (compat)", async () => {
+    const h = makeHarness();
+    const domain = h.cp.environmentDomain!;
+    const digest = `sha256:${"2".repeat(64)}`;
+    const service = new RuntimeRevisionService({
+      store: h.store,
+      backend: q03Backend("registry.test/ns/q03c", digest),
+      capability: Q03_CAPABILITY,
+      verifier: q03Verifier,
+      now: () => "2026-10-12T00:00:00Z",
+    });
+    const revision = await service.registerPrebuilt({
+      principal: { tenant: "default", isAdmin: true },
+      revisionId: "rev-q03-3",
+      repository: "registry.test/ns/q03c",
+      manifestDigest: digest,
+      manifestMediaType: "application/vnd.oci.image.manifest.v1+json",
+      platform: Q03_PLATFORM,
+      prebuiltIndex: "index/runx.json",
+      requirements: { kernel_min: null, libc: "glibc" },
+    });
+    expect(revision.state).toBe("READY");
+    const ref = { image: "registry.test/ns/q03c", digest };
+    expect(domain.runtimeIdentityRegistry(ref)).toEqual({
+      revision_id: "rev-q03-3",
+      repository: "registry.test/ns/q03c",
+      manifest_digest: digest,
+      platform: Q03_PLATFORM,
+    });
+    expect(domain.runtimeRegistry(ref)?.digest).toBe(digest);
+    h.cp.store.close();
+  });
+
+  it("Q03-4: the delivered assignment carries execution_identity while runtime stays null for the libc-less READY revision (gateway additive carry)", async () => {
+    const h = makeHarness();
+    const digest = `sha256:${"3".repeat(64)}`;
+    const revisionId = await q03BuildReady(h, { repository: "registry.test/ns/q03d", digest, requestKey: "q03-4" });
+    h.pool.registerNode(makeNode({ node_id: "node-1" }));
+    const job = h.jobs.submit(makeSpec({ runtime: { image: "registry.test/ns/q03d", digest } })).job;
+    await h.scheduler.tick();
+    expect(h.jobs.get(job.job_id).state).toBe("Acquiring");
+    const res = await h.gateway.heartbeat(hbPool(), { agent_id: "agent-q03", lease_id: "node-1", epoch: 1 });
+    expect(res.assignment).not.toBeNull();
+    expect(res.assignment!.execution_identity).toEqual({
+      revision_id: revisionId,
+      repository: "registry.test/ns/q03d",
+      manifest_digest: digest,
+      platform: Q03_PLATFORM,
+    });
+    // The legacy full-runtime projection stays null — exactly the #310 defect
+    // shape, now harmless: the node lane consumes execution_identity first.
+    expect(res.assignment!.runtime).toBeNull();
     h.cp.store.close();
   });
 });

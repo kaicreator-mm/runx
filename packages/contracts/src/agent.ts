@@ -10,7 +10,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { TimestampSchema } from "./common.ts";
 import { JobSpecSchema, JobStateSchema } from "./job.ts";
 import { NetworkSpecSchema } from "./network.ts";
-import { RuntimeRevisionSchema } from "./runtime.ts";
+import { OciDigestSchema, RuntimeRevisionSchema } from "./runtime.ts";
 import { StorageCredentialsSchema } from "./io.ts";
 
 export const AgentRoleSchema = z.enum(["pool", "elastic"]);
@@ -43,6 +43,24 @@ export type HeartbeatRequest = z.infer<typeof HeartbeatRequestSchema>;
 export const AgentDirectiveSchema = z.enum(["continue", "drain", "release", "shutdown"]);
 export type AgentDirective = z.infer<typeof AgentDirectiveSchema>;
 
+/**
+ * Q03 repair (#375): the immutable revision-backed execution identity — the
+ * four durable READY revision bytes an assignment needs to execute
+ * digest-pinned. Deliberately carries NO libc and NO arch (R3 forbids
+ * fabricating them for a record that honestly established neither) and no
+ * mutable tag; it decouples "which immutable bytes run" from the full legacy
+ * RuntimeRevision description, whose projector intentionally refuses a
+ * libc-less revision. Job/K01 identity authority is untouched: the spec
+ * runtime ref stays the sole job-side identity source.
+ */
+export const RuntimeExecutionIdentitySchema = z.object({
+  revision_id: z.string().min(1),
+  repository: z.string().min(1),
+  manifest_digest: OciDigestSchema,
+  platform: z.string().min(1),
+});
+export type RuntimeExecutionIdentity = z.infer<typeof RuntimeExecutionIdentitySchema>;
+
 export const JobAssignmentSchema = z.object({
   assignment_id: z.string(),
   job_id: z.string(),
@@ -52,6 +70,16 @@ export const JobAssignmentSchema = z.object({
   issued_at: TimestampSchema,
   spec: JobSpecSchema,
   runtime: RuntimeRevisionSchema.nullish(),
+  /**
+   * Q03 repair (#375): immutable execution identity derived ONLY from durable
+   * READY revision bytes matching the immutable spec.runtime ref. Additive to
+   * `runtime`: the node revision lane consumes this BEFORE the legacy
+   * full-runtime projection, so a truthful build-created revision with
+   * requirements.libc=null still executes digest-pinned instead of starving
+   * on the legacy lane. Null/absent when no READY revision matches the ref
+   * (fail-closed) — never a mutable tag, never a fabricated libc.
+   */
+  execution_identity: RuntimeExecutionIdentitySchema.nullish(),
   /** Task-scoped, short-lived storage access (§16.3). */
   storage_credentials: StorageCredentialsSchema.nullish(),
   /** Where logs/artifacts go; keys are relative to this prefix. */

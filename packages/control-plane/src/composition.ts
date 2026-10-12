@@ -43,6 +43,7 @@ import type {
   DurableCheckpointBacking,
   EnvironmentIdleFacts,
   OfferEngine,
+  RuntimeExecutionIdentity,
   RuntimeOwner,
   RuntimeRef,
   RuntimeRevision,
@@ -54,6 +55,7 @@ import {
   CheckpointDescriptorSchema,
   CheckpointPublicationAttemptSchema,
   DurableCheckpointBackingSchema,
+  RuntimeExecutionIdentitySchema,
   WORKSPACE_CONTRACT_VERSION,
   projectRuntimeRevisionDescription,
   sha256Hex,
@@ -167,6 +169,17 @@ export interface EnvironmentDomainBase {
   environments: EnvironmentService;
   /** Legacy gateway lookup projection (agent-gateway.ts:490 semantics). */
   runtimeRegistry: (ref: RuntimeRef) => RuntimeRevision | undefined;
+  /**
+   * Q03 repair (#375): the revision-backed execution-identity projection.
+   * Derived only from durable READY revision bytes matching the immutable
+   * RuntimeRef — deliberately WITHOUT the legacy description's arch/libc
+   * establishment, so a truthful build-created revision with
+   * requirements.libc=null still yields its immutable identity. Absent or
+   * unmatched ref stays undefined (fail-closed); no mutable tag, no libc
+   * fabrication (R3 untouched — the legacy runtimeRegistry above still
+   * refuses such records).
+   */
+  runtimeIdentityRegistry: (ref: RuntimeRef) => RuntimeExecutionIdentity | undefined;
   /** The composed RT002 adapter (owner surface, held for the verifier follow-up). */
   buildAdapter: BuildAdapter | null;
   capabilityStatus: EnvironmentCapabilityStatus;
@@ -527,6 +540,32 @@ export function composeEnvironmentDomainBase(deps: EnvironmentDomainBaseDeps): E
     return undefined;
   };
 
+  // -- Q03 repair (#375): the execution-identity lookup. Same durable READY
+  // match key as the legacy registry (exact repository + manifest digest),
+  // but the projection is ONLY the four immutable identity bytes — no arch
+  // mapping, no libc establishment. A real Dockerfile build commits its READY
+  // revision with requirements.libc=null (truthful; runtime-revisions.ts
+  // verifyAndCommitReady carries no requirements through the build DTO), which
+  // the legacy projector must keep refusing (R3) — this lookup lets that
+  // revision's immutable identity reach the assignment anyway, so the node
+  // revision lane can execute it digest-pinned instead of starving on the
+  // legacy path under the network gate. Fail-closed: no READY match, or a
+  // record whose identity fields will not parse, projects nothing.
+  const runtimeIdentityRegistry = (ref: RuntimeRef): RuntimeExecutionIdentity | undefined => {
+    for (const record of store.listRevisions()) {
+      if (record.state !== "READY") continue;
+      if (record.repository !== ref.image || record.manifest_digest !== ref.digest) continue;
+      const projected = RuntimeExecutionIdentitySchema.safeParse({
+        revision_id: record.revision_id,
+        repository: record.repository,
+        manifest_digest: record.manifest_digest,
+        platform: record.platform,
+      });
+      if (projected.success) return projected.data;
+    }
+    return undefined;
+  };
+
   return {
     store,
     config,
@@ -536,6 +575,7 @@ export function composeEnvironmentDomainBase(deps: EnvironmentDomainBaseDeps): E
     allocations,
     environments,
     runtimeRegistry,
+    runtimeIdentityRegistry,
     buildAdapter,
     capabilityStatus,
   };

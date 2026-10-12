@@ -185,26 +185,44 @@ export interface AgentMainPorts {
 }
 
 /**
- * WIR001 (AMENDMENT-A1 §B): the NET001 revision-backed Job discriminator.
- * An assignment is revision-backed IFF the control plane attached the RT003
- * projection (assignment.runtime != null; the WIR001 CP composition supplies
- * the registry lookup with legacy projection semantics). A null projection
- * keeps the legacy prebuilt-Job path byte-identical (WIR001-K6/F4). Executor
- * semantics stay NET001's: without the gated-OCI runtime the lane refuses the
- * Job typed BEFORE Running (NET001-K7, WIR001-N2b).
+ * WIR001 (AMENDMENT-A1 §B) + Q03 repair (#375): the NET001 revision-backed Job
+ * discriminator. PRIMARY input is the assignment's immutable execution-identity
+ * projection (assignment.execution_identity — READY revision bytes only); it
+ * resolves the lane even when the legacy full `runtime` projection is absent
+ * because the revision truthfully established no libc (a real Dockerfile
+ * build). The legacy projection (assignment.runtime != null, the WIR001 CP
+ * composition's registry lookup) remains the compatible fallback; with
+ * neither, the assignment keeps the legacy prebuilt-Job path byte-identical
+ * (WIR001-K6/F4). Executor semantics stay NET001's: without the gated-OCI
+ * runtime the lane refuses the Job typed BEFORE Running (NET001-K7, WIR001-N2b).
  */
 export function revisionBackedJobLane(): RevisionBackedJobLane {
   return {
     resolve(assignment: JobAssignment) {
+      const consumer = {
+        consumer_kind: "job" as const,
+        job_id: assignment.job_id,
+        lease_id: assignment.lease_id,
+        epoch: assignment.epoch,
+      };
+      const identity = assignment.execution_identity;
+      if (identity != null) {
+        return {
+          consumer,
+          // The four durable READY revision bytes, verbatim — no libc to
+          // fabricate, no mutable tag.
+          revision: {
+            revision_id: identity.revision_id,
+            repository: identity.repository,
+            manifest_digest: identity.manifest_digest,
+          },
+          platform: identity.platform,
+        };
+      }
       const runtime = assignment.runtime;
       if (runtime == null) return null;
       return {
-        consumer: {
-          consumer_kind: "job" as const,
-          job_id: assignment.job_id,
-          lease_id: assignment.lease_id,
-          epoch: assignment.epoch,
-        },
+        consumer,
         // RT003 projection identity (projectRuntimeRevisionDescription):
         // name = revision_id, image = repository, digest = manifest digest.
         revision: {

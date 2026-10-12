@@ -12,6 +12,7 @@ import type {
   LeaseEngine,
   OfferEngine,
   Provider,
+  RuntimeExecutionIdentity,
   RuntimeRef,
   RuntimeRevision,
   StorageBackend,
@@ -53,6 +54,11 @@ export interface ControlPlaneDeps {
   storageCredentialsFactory?: StorageCredentialsFactory;
   /** Resolves runtime refs to full revisions for assignments (§7.4). */
   runtimeRegistry?: (ref: RuntimeRef) => RuntimeRevision | undefined;
+  /**
+   * Q03 repair (#375): resolves runtime refs to immutable execution identities
+   * (READY revision bytes only) for assignments — the additive lane input.
+   */
+  runtimeIdentityRegistry?: (ref: RuntimeRef) => RuntimeExecutionIdentity | undefined;
   /** ENV003 internal lifecycle authority; API002/WIR001 may supply it later. */
   environmentService?: EnvironmentService;
   /** Market-data snapshot source for the catalog loop (§18). */
@@ -199,6 +205,9 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     },
     storageCredentialsFactory: deps.storageCredentialsFactory ?? defaultStorageCredentialsFactory(config, clock),
     runtimeRegistry: deps.runtimeRegistry ?? domainBase?.runtimeRegistry,
+    // Q03 (#375): the composed identity lookup rides the gateway additively;
+    // an uncomposed domain keeps assignments identity-null (fail-closed).
+    runtimeIdentityRegistry: deps.runtimeIdentityRegistry ?? domainBase?.runtimeIdentityRegistry,
   });
   // Elastic workers bootstrap with a lease-bound agent token (§16); the
   // agent_id slot carries the lease id — real agent ids appear at heartbeat.

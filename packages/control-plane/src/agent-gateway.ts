@@ -34,6 +34,7 @@ import type {
   NetworkCostModel,
   NetworkReport,
   NetworkUsage,
+  RuntimeExecutionIdentity,
   RuntimeRef,
   RuntimeRevision,
   StorageCredentials,
@@ -84,6 +85,12 @@ export interface AgentGatewayDeps {
   storageCredentialsFactory?: StorageCredentialsFactory;
   /** Resolves a JobSpec runtime ref to its full immutable revision (§7.4). */
   runtimeRegistry?: (ref: RuntimeRef) => RuntimeRevision | undefined;
+  /**
+   * Q03 repair (#375): resolves a JobSpec runtime ref to its immutable
+   * execution identity (READY revision bytes only — no libc establishment).
+   * Carried additively on the assignment next to `runtimeRegistry`.
+   */
+  runtimeIdentityRegistry?: (ref: RuntimeRef) => RuntimeExecutionIdentity | undefined;
 }
 
 export interface StatusAck {
@@ -115,6 +122,7 @@ export class AgentGateway {
   private readonly clock: Clock;
   private readonly storageCredentialsFactory: StorageCredentialsFactory | undefined;
   private readonly runtimeRegistry: ((ref: RuntimeRef) => RuntimeRevision | undefined) | undefined;
+  private readonly runtimeIdentityRegistry: ((ref: RuntimeRef) => RuntimeExecutionIdentity | undefined) | undefined;
 
   constructor(deps: AgentGatewayDeps) {
     this.store = deps.store;
@@ -126,6 +134,7 @@ export class AgentGateway {
     this.clock = deps.clock ?? defaultClock;
     this.storageCredentialsFactory = deps.storageCredentialsFactory;
     this.runtimeRegistry = deps.runtimeRegistry;
+    this.runtimeIdentityRegistry = deps.runtimeIdentityRegistry;
   }
 
   /** Issue a bootstrap token (pool nodes at registration; elastic via user_data). */
@@ -488,6 +497,14 @@ export class AgentGateway {
     const artifactPrefix = `jobs/${job.job_id}/`;
     const creds = (await this.storageCredentialsFactory?.(job, artifactPrefix)) ?? null;
     const runtime = this.runtimeRegistry ? (this.runtimeRegistry(job.spec.runtime) ?? null) : null;
+    // Q03 repair (#375): the immutable execution identity rides additively —
+    // derived from the same durable READY revision bytes as `runtime` but
+    // without the libc/arch establishment, so a truthful libc=null build
+    // revision still reaches the node's revision-backed lane. Fail-closed:
+    // no READY match ⇒ null (the node then falls back to `runtime`/legacy).
+    const executionIdentity = this.runtimeIdentityRegistry
+      ? (this.runtimeIdentityRegistry(job.spec.runtime) ?? null)
+      : null;
     // N002 F1: deterministic gate intent + WRITE-AHEAD enforcement binding.
     // The intent (spec.network + topology + enforcer identity) is exactly what
     // the agent's deterministic compiler consumes, so both sides reproduce the
@@ -505,6 +522,7 @@ export class AgentGateway {
       issued_at: row.issued_at,
       spec: job.spec,
       runtime,
+      execution_identity: executionIdentity,
       storage_credentials: creds,
       artifact_prefix: artifactPrefix,
       network: job.spec.network,
