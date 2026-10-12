@@ -30,9 +30,9 @@ export interface V06ProductPageInput {
 }
 
 function statusText(item: V06UiCapability): string {
+  if (item.qualification === "NOT_QUALIFIED_DISABLED") return "未资格化 / 已禁用";
   if (!item.configured) return "未启用";
   if (item.qualification === "BLOCKED_MISSING_EVIDENCE") return "缺少验证证据";
-  if (item.qualification === "NOT_QUALIFIED_DISABLED") return "未资格化 / 已禁用";
   if (item.health === "UNAVAILABLE") return "不可用";
   if (item.health === "UNKNOWN") return "状态未知";
   return "已资格化 / 可用";
