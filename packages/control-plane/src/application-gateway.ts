@@ -69,6 +69,8 @@ import {
   stableStringify,
 } from "@ecf/contracts";
 import { EcfError } from "@ecf/contracts";
+import { createV06TenantGuard, V06TenantGuardError } from "./v06-tenant-guard.ts";
+import type { V06DeploymentDomain } from "./v06-tenant-guard.ts";
 import type {
   AdminControlPlaneAssertion,
   ApplicationAction,
@@ -522,6 +524,8 @@ export interface ApplicationGatewayDeps {
   /** Build backend capability facts for the build DTO projection. */
   buildCapability?: BuildBackendCapability;
   now?: () => Timestamp;
+  /** v0.6 opt-in: server-owned immutable deployment domain. Undefined retains v0.5.1 legacy routes. */
+  v06DeploymentDomain?: V06DeploymentDomain;
 }
 
 export interface ApplicationGateway {
@@ -600,6 +604,8 @@ interface InternalGateway {
   storage?: StorageBackend;
   buildCapability?: BuildBackendCapability;
   now: () => Timestamp;
+  /** Call before any v0.6 Store/secret/provider effect after authenticating assertion. */
+  v06TenantGuard?: ReturnType<typeof createV06TenantGuard>;
 }
 
 function trustedPrincipal(admitted: AdmittedRequest): TrustedRuntimePrincipal {
@@ -985,6 +991,33 @@ function assertionSubjectBoundVerifier(
   return { verify: (assertion) => verifySubjectBound(assertion, subject) };
 }
 
+/** Historical inputs are not permitted to select another deployment tenant.
+ * This bounded extraction is not a substitute for route-specific DTO validation.
+ * It catches old admin/body tenant selectors before any v0.6 effects. */
+function requestedTenantSelector(body: unknown): string | null {
+  if (body == null || typeof body !== "object" || Array.isArray(body)) return null;
+  const object = body as Record<string, unknown>;
+  const source = object["build"] != null && typeof object["build"] === "object" && !Array.isArray(object["build"])
+    ? (object["build"] as Record<string, unknown>)["source"]
+    : undefined;
+  const selectors = [
+    object["tenant"], object["tenant_id"], object["selected_tenant"],
+    source != null && typeof source === "object" && !Array.isArray(source)
+      ? (source as Record<string, unknown>)["tenant"] : undefined,
+  ];
+  const explicit = selectors.filter((value) => value !== undefined && value !== null);
+  if (explicit.length === 0) return null;
+  // A malformed selector must fail closed, never silently act as no selector.
+  if (explicit.some((value) => typeof value !== "string" || value.length === 0)) {
+    throw new ApplicationGatewayError("forbidden", "deployment security domain denied");
+  }
+  const first = explicit[0] as string;
+  if (explicit.some((value) => value !== first)) {
+    throw new ApplicationGatewayError("forbidden", "deployment security domain denied");
+  }
+  return first;
+}
+
 async function admit(gateway: InternalGateway, envelope: ApplicationInvokeEnvelope): Promise<AdmittedRequest> {
   const match = matchApplicationRoute(envelope.request.method, envelope.request.path);
   if (match == null) {
@@ -1013,6 +1046,27 @@ async function admit(gateway: InternalGateway, envelope: ApplicationInvokeEnvelo
       admission.outcome === "forbidden" ? "forbidden" : admission.outcome === "unavailable" ? "unavailable" : "unauthorized",
       admission.reason,
     );
+  }
+  // v0.6 T01: the verified HMAC principal is NOT deployment tenant authority.
+  // Run the immutable CP-side domain check before reading even a tenant-scoped
+  // Store row or resolving secrets. Legacy v0.5.1 modes are unchanged when
+  // composition has not opted into the v0.6 security domain.
+  if (gateway.v06TenantGuard != null) {
+    try {
+      gateway.v06TenantGuard({
+        authenticated_principal_tenant: envelope.principal.tenant,
+        signed_assertion_tenant: admission.payload.tenant,
+        requested_tenant: requestedTenantSelector(readJsonBody(envelope.request.body)),
+      });
+    } catch (error) {
+      if (error instanceof V06TenantGuardError) {
+        throw new ApplicationGatewayError(
+          error.code === "DEPLOYMENT_TENANT_DENIED" ? "forbidden" : "unavailable",
+          error.message,
+        );
+      }
+      throw error;
+    }
   }
   return {
     tenant: admission.payload.tenant,
@@ -1614,6 +1668,7 @@ export function createApplicationGateway(deps: ApplicationGatewayDeps): Applicat
     ownerProjection: deps.ownerProjection,
     storage: deps.storage,
     buildCapability: deps.buildCapability,
+    v06TenantGuard: deps.v06DeploymentDomain == null ? undefined : createV06TenantGuard(deps.v06DeploymentDomain),
     now: deps.now ?? (() => new Date().toISOString() as Timestamp),
   };
   return {
