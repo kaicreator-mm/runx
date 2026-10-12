@@ -51,7 +51,7 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
     if (hasTencentCredentials(ctx.env)) providerOverrides.tencent = {};
     if (Object.keys(providerOverrides).length === 0) providerOverrides.fake = true;
   }
-  const { config } = loadConfig(values.config, ctx.env, values.dev ? { providers: providerOverrides } : {});
+  const { config, source } = loadConfig(values.config, ctx.env, values.dev ? { providers: providerOverrides } : {});
   const port = values.port ? Number(values.port) : Number(ctx.env.ECF_ADMIN_PORT ?? 8788);
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     ctx.stderr(`[ecf] invalid --port: ${values.port}`);
@@ -87,7 +87,7 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
   }));
   runtime.v06Projection = () => ({
     deployment_id: config.deployment,
-    effective_tenant: config.deployment,
+    effective_tenant: system?.cp.config.effectiveTenant ?? "UNRESOLVED",
     capabilities: v06Capabilities,
     public_exposure_enabled: config.v06.ingress.publicExposureEnabled,
     ingress_provider: config.v06.ingress.provider ?? null,
@@ -104,6 +104,7 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
     system = buildSystem(config, {
       dev: false,
       env: ctx.env,
+      configSource: source,
       warn: (msg) => ctx.stderr(`[ecf] warning: ${msg}`),
       sshKeyState: keyState,
     });
@@ -148,6 +149,7 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
     // inject those handles so 镜像/报价 pages work outside --dev too.
     system = buildSystem(config, {
       env: ctx.env,
+      configSource: source,
       warn: (msg) => ctx.stderr(`[ecf] warning: ${msg}`),
       sshKeyState: keyState,
     });
