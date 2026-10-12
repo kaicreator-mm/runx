@@ -25,6 +25,13 @@ describe("N01 reuse existing bounded regional Squid configuration", () => {
     expect(a.config.indexOf("http_access deny ecf_metadata"))
       .toBeLessThan(a.config.indexOf("http_access deny all"));
   });
+  it("refuses unrestricted Internet-class Squid configuration regardless of nominal matching profile", () => {
+    expect(() => compileV06GatewayConfig({
+      profile: { ...profile, egress_class: "internet" },
+      network_spec: { egress_class: "internet", max_mbps: 5, max_external_bytes: "1GiB" },
+      platform,
+    })).toThrow();
+  });
   it("rejects profile/spec class drift, and never treats Cell NFS network as Job proxy", () => {
     expect(() => compileV06GatewayConfig({
       profile: { ...profile, egress_class: "internet" },
