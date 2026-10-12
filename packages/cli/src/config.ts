@@ -15,6 +15,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { EcfError, NodeImageRevisionSchema } from "@ecf/contracts";
+import { CliV06OperatorConfigSchema } from "./v06-product-config.ts";
 
 // ---------------------------------------------------------------------------
 // Schema
@@ -195,6 +196,11 @@ export const CliConfigSchema = z.object({
   principalChannel: CliPrincipalChannelSchema.nullish(),
   /** WIR001 Q3: environment feature flags (absent = compose with fail-closed admission). */
   environments: CliEnvironmentsSchema.nullish(),
+  /**
+   * v0.6 U01 operator-facing safe references only. No tenant selector,
+   * filesystem path, provider secret, raw proxy command or Worker endpoint.
+   */
+  v06: CliV06OperatorConfigSchema.prefault({}),
 });
 export type CliConfig = z.infer<typeof CliConfigSchema>;
 
