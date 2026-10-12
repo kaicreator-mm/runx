@@ -30,12 +30,12 @@ describe("R01 v0.6 exact OCI execution admission", () => {
     expect(assertV06ExecutionStillCurrent({
       admitted: r.selected, active_plan_id: intent.plan_id,
       active_tenant: intent.effective_tenant, active_runtime_revision: "rev-oci-1",
-      execution_started: true, attempted_backend: "docker",
+      execution_started: true, persisted_backend: "docker", attempted_backend: "docker",
     })).toBe(true);
     expect(assertV06ExecutionStillCurrent({
       admitted: r.selected, active_plan_id: intent.plan_id,
       active_tenant: intent.effective_tenant, active_runtime_revision: "rev-oci-1",
-      execution_started: true, attempted_backend: "native",
+      execution_started: true, persisted_backend: "docker", attempted_backend: "native",
     })).toBe(false);
   });
 
@@ -61,6 +61,24 @@ describe("R01 v0.6 exact OCI execution admission", () => {
     }
   });
 
+  it("returns BLOCKED for malformed trusted manifest and never admits a typed invalid plan", async () => {
+    const r = await admitV06DockerExecution(intent, {
+      lookupDocker: async () => ({ ...facts, manifest_digest: "sha256:invalid" }),
+      now,
+    });
+    expect(r.admission).toBe("BLOCKED");
+  });
+  it("requires persisted selected backend before permitting an already-started effect", async () => {
+    const r = await admitV06DockerExecution(intent, { lookupDocker: async () => facts, now });
+    if (r.admission !== "ADMITTED") throw new Error("expected admission");
+    for (const persisted_backend of [null, "native" as const, "containerd" as const]) {
+      expect(assertV06ExecutionStillCurrent({
+        admitted: r.selected, active_plan_id: intent.plan_id,
+        active_tenant: intent.effective_tenant, active_runtime_revision: facts.runtime_revision,
+        execution_started: true, persisted_backend, attempted_backend: "docker",
+      })).toBe(false);
+    }
+  });
   it("requires immutable plan, tenant and runtime revision when executing", async () => {
     const r = await admitV06DockerExecution(intent, { lookupDocker: async () => facts, now });
     if (r.admission !== "ADMITTED") throw new Error("expected admission");
@@ -72,7 +90,7 @@ describe("R01 v0.6 exact OCI execution admission", () => {
       expect(assertV06ExecutionStillCurrent({
         admitted: r.selected, active_plan_id: intent.plan_id,
         active_tenant: intent.effective_tenant, active_runtime_revision: "rev-oci-1",
-        execution_started: true, attempted_backend: "docker", ...update,
+        execution_started: true, persisted_backend: "docker", attempted_backend: "docker", ...update,
       })).toBe(false);
     }
   });
