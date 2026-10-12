@@ -8,6 +8,7 @@
  */
 import { V06BuildIntentSchema, V06AdmittedExecutionPlanSchema } from "../../contracts/src/v06-execution.ts";
 import type { V06BuildIntent, V06AdmittedExecutionPlan, V06BuildPlanResult } from "../../contracts/src/v06-execution.ts";
+import type { SqliteStore } from "./store/sqlite.ts";
 
 export interface V06DockerRuntimeFacts {
   runtime_revision: string;
@@ -73,4 +74,43 @@ export function assertV06ExecutionStillCurrent(input: {
   // After any effect, a durable K01 receipt must pin the same backend.
   // Missing/unverified durable state blocks replay rather than allowing a switch.
   return !input.execution_started || input.persisted_backend === p.selected_backend;
+}
+
+/**
+ * Persist the selected backend in K01's immutable tenant-scoped projection,
+ * before the first node/provider effect. This is a pin, NOT another runtime
+ * authority. A retry with a changed backend/digest/network plan conflicts.
+ */
+export async function admitAndPinV06DockerExecution(
+  input: unknown,
+  deps: V06ExecutionAdmissionDependencies,
+  store: Pick<SqliteStore, "createV06ProductRecord">,
+): Promise<V06BuildPlanResult> {
+  const result = await admitV06DockerExecution(input, deps);
+  if (result.admission !== "ADMITTED") return result;
+  const pinned = result.selected;
+  // Avoid wrapping an effect in a transaction: only immutable plan metadata
+  // is stored here. Future caller MUST observe current Lease/gate at dispatch.
+  const record = store.createV06ProductRecord({
+    effective_tenant: pinned.effective_tenant,
+    record_kind: "effect_receipt",
+    record_id: `execution-plan:${pinned.plan_id}`,
+    state: "ADMITTED",
+    payload: pinned,
+    create_request_key: pinned.idempotency_key,
+    created_at: result.pinned_at,
+    updated_at: result.pinned_at,
+  });
+  const checked = V06AdmittedExecutionPlanSchema.safeParse(record.payload);
+  if (!checked.success || record.state !== "ADMITTED" ||
+      checked.data.plan_id !== pinned.plan_id ||
+      checked.data.selected_backend !== pinned.selected_backend ||
+      checked.data.verified_oci_manifest_digest !==
+        (pinned.selected_backend === "docker" ? pinned.verified_oci_manifest_digest : "") ||
+      checked.data.build_input_fingerprint !== pinned.build_input_fingerprint ||
+      checked.data.network_profile_revision !== pinned.network_profile_revision) {
+    return { admission: "BLOCKED", intent: V06BuildIntentSchema.parse(input),
+      reason: "existing immutable plan conflicts with requested execution" };
+  }
+  return { admission: "ADMITTED", selected: checked.data, pinned_at: record.created_at };
 }
