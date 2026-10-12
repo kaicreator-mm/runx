@@ -1,0 +1,12 @@
+p1=201 created=true
+p2=200 created=false
+job={"job_id":"job-209726b2-288c-45bc-929c-88d1b7980b57","spec":{"job":{"idempotency_key":"q01-pos-bearer-1","tenant":"tenant-q01-stsec01","source":"generic","ssh_key":""},"compute":{"cpu":1,"memory_gib":1,"disk_gib":5,"scratch_gib":0,"gpu":0,"arch":"x86_64","interruptible":true,"max_seconds":600,"isola
+p1=201 created=true
+p2=200 created=false
+job={"job_id":"job-3328f4bc-0b74-4575-a2c8-8d99fcbb2106","spec":{"job":{"idempotency_key":"q01-pos-bearer-1","tenant":"tenant-q01-stsec01","source":"generic","ssh_key":""},"compute":{"cpu":1,"memory_gib":1,"disk_gib":5,"scratch_gib":0,"gpu":0,"arch":"x86_64","interruptible":true,"max_seconds":600,"isola
+p1=201 created=true
+p2=200 created=false
+job={"job_id":"job-c21da6ee-244a-464b-a3a0-ba8fb350cbc9","spec":{"job":{"idempotency_key":"q01-pos-bearer-1","tenant":"tenant-q01-stsec01","source":"generic","ssh_key":""},"compute":{"cpu":1,"memory_gib":1,"disk_gib":5,"scratch_gib":0,"gpu":0,"arch":"x86_64","interruptible":true,"max_seconds":600,"isola
+p1=201 created=true
+p2=200 created=false
+job={"job_id":"job-0cfc3180-365f-4e77-8222-f9f76059a359","spec":{"job":{"idempotency_key":"q01-pos-bearer-1","tenant":"tenant-q01-stsec01","source":"generic","ssh_key":""},"compute":{"cpu":1,"memory_gib":1,"disk_gib":5,"scratch_gib":0,"gpu":0,"arch":"x86_64","interruptible":true,"max_seconds":600,"isola

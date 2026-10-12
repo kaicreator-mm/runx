@@ -1,0 +1,36 @@
+
+===== admin-final-log stdout/stderr =====
+[ecf] warning: environment capability disabled: build (build_backend_unconfigured)
+[ecf] warning: environment capability disabled: registry (registry_unconfigured)
+[ecf] warning: environment capability disabled: gate_intent (gate_intent_unconfigured)
+[ecf] warning: no providers registered — elastic placement will requeue jobs (fixed pool only)
+[ecf] control plane: http://127.0.0.1:8787 (external)
+ECF Admin listening on http://127.0.0.1:8788
+  control plane: http://127.0.0.1:8787
+  db: C:\xDev\kAiCreator\_tmp\i308-q01\admin.sqlite
+  auth: first boot requires ECF_ADMIN_BOOTSTRAP_PASSWORD (value never printed; change it in /account)
+
+
+===== admin-final-log stdout/stderr =====
+[ecf] warning: environment capability disabled: build (build_backend_unconfigured)
+[ecf] warning: environment capability disabled: registry (registry_unconfigured)
+[ecf] warning: environment capability disabled: gate_intent (gate_intent_unconfigured)
+[ecf] warning: no providers registered — elastic placement will requeue jobs (fixed pool only)
+[ecf] control plane: http://127.0.0.1:8787 (external)
+ECF Admin listening on http://127.0.0.1:8788
+  control plane: http://127.0.0.1:8787
+  db: C:\xDev\kAiCreator\_tmp\i308-q01\admin.sqlite
+  auth: first boot requires ECF_ADMIN_BOOTSTRAP_PASSWORD (value never printed; change it in /account)
+
+
+===== admin-final-log stdout/stderr =====
+[ecf] warning: environment capability disabled: build (build_backend_unconfigured)
+[ecf] warning: environment capability disabled: registry (registry_unconfigured)
+[ecf] warning: environment capability disabled: gate_intent (gate_intent_unconfigured)
+[ecf] warning: no providers registered — elastic placement will requeue jobs (fixed pool only)
+[ecf] control plane: http://127.0.0.1:8787 (external)
+ECF Admin listening on http://127.0.0.1:8788
+  control plane: http://127.0.0.1:8787
+  db: C:\xDev\kAiCreator\_tmp\i308-q01\admin.sqlite
+  auth: first boot requires ECF_ADMIN_BOOTSTRAP_PASSWORD (value never printed; change it in /account)
+

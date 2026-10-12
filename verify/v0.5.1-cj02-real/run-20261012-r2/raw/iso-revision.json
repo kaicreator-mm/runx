@@ -1,0 +1,41 @@
+{
+  "status": 200,
+  "body": {
+    "api_version": "0.4.0-api001-r1",
+    "runtime_revision": {
+      "contract_version": "0.4.0-rt001-r1",
+      "revision_id": "runtime-q03-prebuilt-musl",
+      "tenant": "tenant-q03-t01",
+      "visibility": "tenant",
+      "source_kind": "prebuilt",
+      "source_id": null,
+      "build_id": null,
+      "prebuilt_index": "q03-isolation-seed",
+      "platform": "linux/amd64",
+      "repository": "127.0.0.1:5000/q03/base",
+      "manifest_digest": "sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4",
+      "manifest_media_type": "application/vnd.oci.image.manifest.v1+json",
+      "config_image_id": null,
+      "requirements": {
+        "kernel_min": null,
+        "libc": "musl"
+      },
+      "provenance_ref": null,
+      "evidence_ref": "oci-registry-manifest-verification",
+      "created_at": "2026-10-12T03:43:39Z",
+      "state": "READY",
+      "publication": {
+        "complete": true,
+        "platform_verified": true,
+        "verified_at": "2026-10-12T03:43:39Z"
+      },
+      "build_token": null,
+      "input_fingerprint": null,
+      "error": null
+    },
+    "private_evidence": {
+      "log_refs": [],
+      "evidence_ref": "oci-registry-manifest-verification"
+    }
+  }
+}

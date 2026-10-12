@@ -1,0 +1,133 @@
+lane	step	kind	status	detail
+CJ02	p-context-upload	api	PASS	POST /api/v1/builds/context -> 200 context_hash=fd886841b8c7423c6c3 tarBytes=10240 artifact=raw/p-context-upload.json
+CJ02	registry-reachable-at-build	fact	PASS	node fetch http://127.0.0.1:5000/v2/ -> OK before POST /api/v1/builds
+CJ02	p-build	api	PASS	POST /api/v1/builds admitted; polled GET /api/v1/builds/runtime-build-c20fadb0-2773-49ae-92ca-76b4214d38ea: phase=PUBLISHED digest=sha256:3b7de79d6f0144a01d66127d742afe8e403d06cd0f6ad90efa1157c362947614 tookMs=2362 artifact=raw/p-build.json
+CJ02	p-revision	api	PASS	GET /api/v1/runtime-revisions/runtime-runtime-build-c20fadb0-2773-49ae-92ca-76b4214d38ea -> 200 state=READY publication={"complete":true,"platform_verified":true,"verified_at":"2026-10-12T03:13:09Z"} artifact=raw/p-revision.json
+CJ02	p-registry-fact	fact	PASS	registry GET q03/tenant-q03-t01/q03-req-1791774787255-356b5ecc99b3@sha256:3b7de79d6f01.. -> 200 docker-content-digest=sha256:3b7de79d6f0144a01d66127d742afe8e403d06cd0f6ad90efa1157c362947614 match=true
+CJ02	p-u03-view	ssr	PASS	GET /workloads/new?revision_id=runtime-runtime-build-c20fadb0-2773-49ae-92ca-76b4214d38ea -> 200 html has data-verified-ready="true"=true artifact=raw/p-u03-view.json
+CJ02	p-u03-submit	ssr	PASS	POST /workloads/new (session+CSRF) -> 202 job_id=job-b6dc8460-dfc2-4985-9b22-7f883018660e created=true queued_flash=true artifact=raw/p-u03-submit.json
+CJ02	p-worker-journey	worker	FAIL	job job-b6dc8460-dfc2-4985-9b22-7f883018660e -> Failed; states=2026-10-12T03:13:10.134Z Acquiring | 2026-10-12T03:13:11.139Z Preparing | 2026-10-12T03:13:12.142Z Failed tookMs=2083 artifact=raw/job-job-b6dc8460-dfc2-4985-9b22-7f883018660e-timeline.json
+CJ02	p-worker-logs	evidence	FAIL	GET /v1/jobs/job-b6dc8460-dfc2-4985-9b22-7f883018660e/logs -> 200 markers found=false artifact=raw/p-worker-logs.json
+CJ02	p-worker-artifacts	evidence	FAIL	GET /v1/jobs/job-b6dc8460-dfc2-4985-9b22-7f883018660e/artifacts -> 200 artifact=raw/p-worker-artifacts.json
+CJ02	p-u03-replay	ssr	PASS	POST /workloads/new same key -> 202 same-job-flash=true artifact=raw/p-u03-replay.json
+CJ02	p-a01-create	api	PASS	POST /api/v1/jobs/from-revision -> 202 attempts=[202] job=job-3334be18-069e-4d21-9d68-659e20bdc672 artifact=raw/p-a01-create.json
+CJ02	p-a01-replay	api	PASS	POST /api/v1/jobs/from-revision identical -> 202 created=false job=job-3334be18-069e-4d21-9d68-659e20bdc672 (expect job-3334be18-069e-4d21-9d68-659e20bdc672) artifact=raw/p-a01-replay.json
+CJ02	p-worker-journey-2	worker	FAIL	job job-3334be18-069e-4d21-9d68-659e20bdc672 -> Failed artifact=raw/job-job-3334be18-069e-4d21-9d68-659e20bdc672-timeline.json
+CJ02	p-conflict	api	PASS	POST changed intent same key -> 409 (expect 409) artifact=raw/p-conflict.json
+CJ02	n-foreign	api	PASS	POST foreign revision -> 404 (expect 404) artifact=raw/n-foreign.json
+CJ02	n-wrong-secret	api	PASS	POST via wrong-secret admin -> 401 (expect 401) artifact=raw/n-wrong-secret.json
+CJ02	n-viewer	api	PASS	POST as viewer -> 403 (expect 403) artifact=raw/n-viewer.json
+CJ02	n-digest-field	api	PASS	POST with digest field -> 400 (expect 400) artifact=raw/n-digest-field.json
+CJ02	n-expired	api	PASS	POST expired assertion -> 401 artifact=raw/n-expired.json
+CJ02	p-craft	api	PASS	POST /v1/job-from-revision/invoke direct craft -> 202 job=job-4d27a795-e01a-4574-9a6b-51828b596725 artifact=raw/p-craft.json
+CJ02	n-nonce-replay	api	PASS	POST identical assertion -> 401 (expect 401 used-nonce) artifact=raw/n-nonce-replay.json
+CJ02	p-worker-journey-3	worker	FAIL	job job-4d27a795-e01a-4574-9a6b-51828b596725 -> Failed artifact=raw/job-job-4d27a795-e01a-4574-9a6b-51828b596725-timeline.json
+CJ02	n-disconnect	worker	PASS	kill -9 worker A pid=2036: killed=true gone=true
+CJ02	n-disconnect	api	PASS	POST with dead worker -> 202 job=job-7307ea75-ab12-4f1c-b103-27dce9dbdfdc artifact=raw/n-disconnect-submit.json
+CJ02	n-disconnect	fact	PASS	30s with no live worker: state=Acquiring (NON-terminal=true; never fabricated Completed/Failed); lease row: state=null expires_at=null samples=30
+CJ02	p-context-upload	api	PASS	POST /api/v1/builds/context -> 200 context_hash=2818f1e0b6d9eb5d79c tarBytes=10240 artifact=raw/p-context-upload.json
+CJ02	registry-reachable-at-build	fact	PASS	node fetch http://127.0.0.1:5000/v2/ -> OK before POST /api/v1/builds
+CJ02	p-build	api	PASS	POST /api/v1/builds admitted; polled GET /api/v1/builds/runtime-build-120e9901-2e8d-4b21-8935-b03ff4472593: phase=PUBLISHED digest=sha256:660a7b6ef6c2f09250aab60d915c67bf9cacd4f01245f073dbbdfe83ed6ad0ba tookMs=1760 artifact=raw/p-build.json
+CJ02	p-revision	api	PASS	GET /api/v1/runtime-revisions/runtime-runtime-build-120e9901-2e8d-4b21-8935-b03ff4472593 -> 200 state=READY publication={"complete":true,"platform_verified":true,"verified_at":"2026-10-12T03:30:27Z"} artifact=raw/p-revision.json
+CJ02	p-registry-fact	fact	PASS	registry GET q03/tenant-q03-t01/q03-req-1791775826228-64e9df0ceca5@sha256:660a7b6ef6c2.. -> 200 docker-content-digest=sha256:660a7b6ef6c2f09250aab60d915c67bf9cacd4f01245f073dbbdfe83ed6ad0ba match=true
+CJ02	p-u03-view	ssr	PASS	GET /workloads/new?revision_id=runtime-runtime-build-120e9901-2e8d-4b21-8935-b03ff4472593 -> 200 html has data-verified-ready="true"=true artifact=raw/p-u03-view.json
+CJ02	p-u03-submit	ssr	PASS	POST /workloads/new (session+CSRF) -> 202 job_id=job-b2c51adc-10ec-4202-8b5e-ea8d40b40198 created=true queued_flash=true artifact=raw/p-u03-submit.json
+CJ02	p-worker-journey	worker	FAIL	job job-b2c51adc-10ec-4202-8b5e-ea8d40b40198 -> Failed; states=2026-10-12T03:30:28.398Z Queued | 2026-10-12T03:30:29.402Z Preparing | 2026-10-12T03:30:30.405Z Failed tookMs=2015 artifact=raw/job-job-b2c51adc-10ec-4202-8b5e-ea8d40b40198-timeline.json
+CJ02	p-worker-logs	evidence	FAIL	GET /v1/jobs/job-b2c51adc-10ec-4202-8b5e-ea8d40b40198/logs -> 200 markers found=false artifact=raw/p-worker-logs.json
+CJ02	p-worker-artifacts	evidence	FAIL	GET /v1/jobs/job-b2c51adc-10ec-4202-8b5e-ea8d40b40198/artifacts -> 200 artifact=raw/p-worker-artifacts.json
+CJ02	p-u03-replay	ssr	PASS	POST /workloads/new same key -> 202 same-job-flash=true artifact=raw/p-u03-replay.json
+CJ02	p-a01-create	api	PASS	POST /api/v1/jobs/from-revision -> 202 attempts=[202] job=job-03703680-52a9-47fd-8c52-391da4b4f87e artifact=raw/p-a01-create.json
+CJ02	p-a01-replay	api	PASS	POST /api/v1/jobs/from-revision identical -> 202 created=false job=job-03703680-52a9-47fd-8c52-391da4b4f87e (expect job-03703680-52a9-47fd-8c52-391da4b4f87e) artifact=raw/p-a01-replay.json
+CJ02	p-worker-journey-2	worker	FAIL	job job-03703680-52a9-47fd-8c52-391da4b4f87e -> Failed artifact=raw/job-job-03703680-52a9-47fd-8c52-391da4b4f87e-timeline.json
+CJ02	p-conflict	api	PASS	POST changed intent same key -> 409 (expect 409) artifact=raw/p-conflict.json
+CJ02	n-foreign	api	PASS	POST foreign revision -> 404 (expect 404) artifact=raw/n-foreign.json
+CJ02	n-wrong-secret	api	PASS	POST via wrong-secret admin -> 401 (expect 401) artifact=raw/n-wrong-secret.json
+CJ02	n-viewer	api	PASS	POST as viewer -> 403 (expect 403) artifact=raw/n-viewer.json
+CJ02	n-digest-field	api	PASS	POST with digest field -> 400 (expect 400) artifact=raw/n-digest-field.json
+CJ02	n-expired	api	PASS	POST expired assertion -> 401 artifact=raw/n-expired.json
+CJ02	p-craft	api	PASS	POST /v1/job-from-revision/invoke direct craft -> 202 job=job-f87670b2-8ac1-4388-b12e-29a4abf1cf72 artifact=raw/p-craft.json
+CJ02	n-nonce-replay	api	PASS	POST identical assertion -> 401 (expect 401 used-nonce) artifact=raw/n-nonce-replay.json
+CJ02	p-worker-journey-3	worker	FAIL	job job-f87670b2-8ac1-4388-b12e-29a4abf1cf72 -> Failed artifact=raw/job-job-f87670b2-8ac1-4388-b12e-29a4abf1cf72-timeline.json
+CJ02	n-disconnect	worker	PASS	kill -9 worker A pid=4741: killed=true gone=true
+CJ02	n-disconnect	api	PASS	POST with dead worker -> 202 job=job-b00032e3-936e-4d4b-beb2-e1cd2ea91c19 artifact=raw/n-disconnect-submit.json
+CJ02	n-disconnect	fact	PASS	30s with no live worker: state=Acquiring (NON-terminal=true; never fabricated Completed/Failed); lease row: state=null expires_at=null samples=30
+CJ02	n-disconnect	worker	PASS	replacement worker (SAME lease identity q03-node-a) pid=5263 alive=true; lease row after cleanup: state=null (Released=persisted cleanup, no fabricated terminal)
+CJ02	n-disconnect	worker	FAIL	job job-b00032e3-936e-4d4b-beb2-e1cd2ea91c19 -> Failed after worker replacement; state transitions=5 artifact=raw/job-job-b00032e3-936e-4d4b-beb2-e1cd2ea91c19-timeline.json
+CJ02	n-net-refused	worker	FAIL	job job-63af89ce-4785-4a15-ae00-d8d8965b75df (wget http://192.168.100.245:8099/ from the job netns; host probe=status=200 body=EGRESS_PROBE_OK) -> Failed (expect Failed, gate-denied); logs artifact=raw/n-net-refused-logs.json
+CJ02	n-no-registry	api	FAIL	registry stopped (was up=true); POST /api/v1/builds -> operation phase=undefined runtime_revision=none error= artifact=raw/n-no-registry.json
+CJ02	n-boundary	process	PASS	second serve on same dbPath exit=1 out=at ModuleJob.run (node:internal/modules/esm/module_job:561:25)     at async node:internal/modules/esm/loader:647:26     at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) 
+CJ02	n-boundary	process	PASS	ECF_TENANT poison serve exit=2 err=tion]: ECF_TENANT is not supported: the deployment-effective tenant must be set in the config file or programmatically; environment-supplied tenant switching is denied for a single-tenant deployment. 
+CJ02	n-boundary	fact	PASS	ss -ltnp for :46307: LISTEN 0      511         127.0.0.1:46307      0.0.0.0:*    users:(("MainThread",pid=4624,fd=23))
+CJ02	p-context-upload	api	PASS	POST /api/v1/builds/context -> 200 context_hash=8d5ad49b7bac8b0ef77 tarBytes=10240 artifact=raw/p-context-upload.json
+CJ02	registry-reachable-at-build	fact	PASS	node fetch http://127.0.0.1:5000/v2/ -> OK before POST /api/v1/builds
+CJ02	p-build	api	PASS	POST /api/v1/builds admitted; polled GET /api/v1/builds/runtime-build-29c503a3-b35b-4640-8990-6157b815fefe: phase=PUBLISHED digest=sha256:34b2419e1f39b7d9ed626a1eb163fba863a60e1d3298e2c1858f3ea704af5a06 tookMs=1611 artifact=raw/p-build.json
+CJ02	p-revision	api	PASS	GET /api/v1/runtime-revisions/runtime-runtime-build-29c503a3-b35b-4640-8990-6157b815fefe -> 200 state=READY publication={"complete":true,"platform_verified":true,"verified_at":"2026-10-12T03:41:43Z"} artifact=raw/p-revision.json
+CJ02	p-registry-fact	fact	PASS	registry GET q03/tenant-q03-t01/q03-req-1791776501683-b961d449201f@sha256:34b2419e1f39.. -> 200 docker-content-digest=sha256:34b2419e1f39b7d9ed626a1eb163fba863a60e1d3298e2c1858f3ea704af5a06 match=true
+CJ02	p-u03-view	ssr	PASS	GET /workloads/new?revision_id=runtime-runtime-build-29c503a3-b35b-4640-8990-6157b815fefe -> 200 html has data-verified-ready="true"=true artifact=raw/p-u03-view.json
+CJ02	p-u03-submit	ssr	PASS	POST /workloads/new (session+CSRF) -> 202 job_id=job-85069d49-2af6-48b9-9b11-082ed613bfc8 created=true queued_flash=true artifact=raw/p-u03-submit.json
+CJ02	p-worker-journey	worker	FAIL	job job-85069d49-2af6-48b9-9b11-082ed613bfc8 -> Failed; states=2026-10-12T03:41:43.655Z Queued | 2026-10-12T03:41:44.657Z Preparing | 2026-10-12T03:41:45.660Z Failed tookMs=2013 artifact=raw/job-job-85069d49-2af6-48b9-9b11-082ed613bfc8-timeline.json
+CJ02	p-worker-logs	evidence	FAIL	GET /v1/jobs/job-85069d49-2af6-48b9-9b11-082ed613bfc8/logs -> 200 markers found=false artifact=raw/p-worker-logs.json
+CJ02	p-worker-artifacts	evidence	FAIL	GET /v1/jobs/job-85069d49-2af6-48b9-9b11-082ed613bfc8/artifacts -> 200 artifact=raw/p-worker-artifacts.json
+CJ02	p-u03-replay	ssr	PASS	POST /workloads/new same key -> 202 same-job-flash=true artifact=raw/p-u03-replay.json
+CJ02	p-a01-create	api	PASS	POST /api/v1/jobs/from-revision -> 202 attempts=[202] job=job-a59a5acc-77bc-483e-93af-ede9a9d2226c artifact=raw/p-a01-create.json
+CJ02	p-a01-replay	api	PASS	POST /api/v1/jobs/from-revision identical -> 202 created=false job=job-a59a5acc-77bc-483e-93af-ede9a9d2226c (expect job-a59a5acc-77bc-483e-93af-ede9a9d2226c) artifact=raw/p-a01-replay.json
+CJ02	p-worker-journey-2	worker	FAIL	job job-a59a5acc-77bc-483e-93af-ede9a9d2226c -> Failed artifact=raw/job-job-a59a5acc-77bc-483e-93af-ede9a9d2226c-timeline.json
+CJ02	p-conflict	api	PASS	POST changed intent same key -> 409 (expect 409) artifact=raw/p-conflict.json
+CJ02	n-foreign	api	PASS	POST foreign revision -> 404 (expect 404) artifact=raw/n-foreign.json
+CJ02	n-wrong-secret	api	PASS	POST via wrong-secret admin -> 401 (expect 401) artifact=raw/n-wrong-secret.json
+CJ02	n-viewer	api	PASS	POST as viewer -> 403 (expect 403) artifact=raw/n-viewer.json
+CJ02	n-digest-field	api	PASS	POST with digest field -> 400 (expect 400) artifact=raw/n-digest-field.json
+CJ02	n-expired	api	PASS	POST expired assertion -> 401 artifact=raw/n-expired.json
+CJ02	p-craft	api	PASS	POST /v1/job-from-revision/invoke direct craft -> 202 job=job-5d556f7d-210c-49e6-ad41-22db0dba5008 artifact=raw/p-craft.json
+CJ02	n-nonce-replay	api	PASS	POST identical assertion -> 401 (expect 401 used-nonce) artifact=raw/n-nonce-replay.json
+CJ02	p-worker-journey-3	worker	FAIL	job job-5d556f7d-210c-49e6-ad41-22db0dba5008 -> Failed artifact=raw/job-job-5d556f7d-210c-49e6-ad41-22db0dba5008-timeline.json
+CJ02	n-disconnect	worker	PASS	kill -9 worker A pid=2040: killed=true gone=true
+CJ02	n-disconnect	api	PASS	POST with dead worker -> 202 job=job-cc864f6a-c33d-4f81-a3ca-c2a4370a7e7c artifact=raw/n-disconnect-submit.json
+CJ02	n-disconnect	fact	PASS	30s with no live worker: state=Acquiring (NON-terminal=true; never fabricated Completed/Failed); lease row: state=null expires_at=null samples=30
+CJ02	n-disconnect	worker	PASS	replacement worker (SAME lease identity q03-node-a) pid=2572 alive=true; lease row after cleanup: state=null (Released=persisted cleanup, no fabricated terminal)
+CJ02	n-disconnect	worker	FAIL	job job-cc864f6a-c33d-4f81-a3ca-c2a4370a7e7c -> Failed after worker replacement; state transitions=5 artifact=raw/job-job-cc864f6a-c33d-4f81-a3ca-c2a4370a7e7c-timeline.json
+CJ02	n-net-refused	worker	FAIL	job job-da35a43a-ec4d-4013-a7d2-ee32131fb1db (wget http://192.168.100.245:8099/ from the job netns; host probe=status=200 body=EGRESS_PROBE_OK) -> Failed (expect Failed, gate-denied); logs artifact=raw/n-net-refused-logs.json
+CJ02	n-no-registry	api	FAIL	registry stopped (was up=true); POST /api/v1/builds -> operation phase=undefined runtime_revision=none error= artifact=raw/n-no-registry.json
+CJ02	n-boundary	process	PASS	second serve on same dbPath exit=1 out=at ModuleJob.run (node:internal/modules/esm/module_job:561:25)     at async node:internal/modules/esm/loader:647:26     at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) 
+CJ02	n-boundary	process	PASS	ECF_TENANT poison serve exit=2 err=tion]: ECF_TENANT is not supported: the deployment-effective tenant must be set in the config file or programmatically; environment-supplied tenant switching is denied for a single-tenant deployment. 
+CJ02	n-boundary	fact	PASS	ss -ltnp for :44947: LISTEN 0      511         127.0.0.1:44947      0.0.0.0:*    users:(("MainThread",pid=1921,fd=23))
+ISOLATE	iso-legA-build	api	PASS	POST /api/v1/builds -> phase=PUBLISHED revision=runtime-runtime-build-7afc08be-4d17-459b-8ba6-06845991c4bc requirements={"kernel_min":null,"libc":null} artifact=undefined
+ISOLATE	iso-legA-job	worker	PASS	job job-2210052d-cc70-4089-b87c-849148db3e9c (build-created revision) -> Failed (expect Failed: legacy lane + gated docker refusal); artifact=raw/iso-legA-job.json
+ISOLATE	iso-revision	api	PASS	GET /api/v1/runtime-revisions/runtime-q03-prebuilt-musl -> 200 state=READY requirements={"kernel_min":null,"libc":"musl"} artifact=undefined
+ISOLATE	iso-create	api	PASS	POST /api/v1/jobs/from-revision -> 202 job=job-32e7c7ec-5e25-4fa1-a6a5-ebfb202685e4 artifact=undefined
+ISOLATE	iso-worker	worker	PASS	job job-32e7c7ec-5e25-4fa1-a6a5-ebfb202685e4 -> Completed; spec.runtime={"image":"127.0.0.1:5000/q03/base","digest":"sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4"} artifact=raw/iso-job-timeline.json
+ISOLATE	iso-logs	evidence	PASS	GET /v1/jobs/job-32e7c7ec-5e25-4fa1-a6a5-ebfb202685e4/logs -> 200 artifact=undefined
+ISOLATE	iso-artifacts	evidence	PASS	GET /v1/jobs/job-32e7c7ec-5e25-4fa1-a6a5-ebfb202685e4/artifacts -> 200 artifact=undefined
+CJ02	p-context-upload	api	PASS	POST /api/v1/builds/context -> 200 context_hash=2829ce286cf45b3da17 tarBytes=10240 artifact=raw/p-context-upload.json
+CJ02	registry-reachable-at-build	fact	PASS	node fetch http://127.0.0.1:5000/v2/ -> OK before POST /api/v1/builds
+CJ02	p-build	api	PASS	POST /api/v1/builds admitted; polled GET /api/v1/builds/runtime-build-5508c759-d9aa-438e-bdf9-a5e18f0ffc30: phase=PUBLISHED digest=sha256:ea43dbd595680cf314a58edbae563c2c551059fe991b3130c5b70bab2c4f765c tookMs=1819 artifact=raw/p-build.json
+CJ02	p-revision	api	PASS	GET /api/v1/runtime-revisions/runtime-runtime-build-5508c759-d9aa-438e-bdf9-a5e18f0ffc30 -> 200 state=READY publication={"complete":true,"platform_verified":true,"verified_at":"2026-10-12T03:54:25Z"} artifact=raw/p-revision.json
+CJ02	p-registry-fact	fact	PASS	registry GET q03/tenant-q03-t01/q03-req-1791777263757-323cc50beab2@sha256:ea43dbd59568.. -> 200 docker-content-digest=sha256:ea43dbd595680cf314a58edbae563c2c551059fe991b3130c5b70bab2c4f765c match=true
+CJ02	p-u03-view	ssr	PASS	GET /workloads/new?revision_id=runtime-runtime-build-5508c759-d9aa-438e-bdf9-a5e18f0ffc30 -> 200 html has data-verified-ready="true"=true artifact=raw/p-u03-view.json
+CJ02	p-u03-submit	ssr	PASS	POST /workloads/new (session+CSRF) -> 202 job_id=job-0f1a1425-62fd-488c-a2b5-400e72e68911 created=true queued_flash=true artifact=raw/p-u03-submit.json
+CJ02	p-worker-journey	worker	FAIL	job job-0f1a1425-62fd-488c-a2b5-400e72e68911 -> Failed; states=2026-10-12T03:54:26.068Z Queued | 2026-10-12T03:54:27.072Z Preparing | 2026-10-12T03:54:28.479Z Failed tookMs=2437 artifact=raw/job-job-0f1a1425-62fd-488c-a2b5-400e72e68911-timeline.json
+CJ02	p-worker-logs	evidence	FAIL	GET /v1/jobs/job-0f1a1425-62fd-488c-a2b5-400e72e68911/logs -> 200 markers found=false artifact=raw/p-worker-logs.json
+CJ02	p-worker-artifacts	evidence	FAIL	GET /v1/jobs/job-0f1a1425-62fd-488c-a2b5-400e72e68911/artifacts -> 200 artifact=raw/p-worker-artifacts.json
+CJ02	p-u03-replay	ssr	PASS	POST /workloads/new same key -> 202 same-job-flash=true artifact=raw/p-u03-replay.json
+CJ02	p-a01-create	api	PASS	POST /api/v1/jobs/from-revision -> 202 attempts=[202] job=job-192097fb-553e-45cf-b6fe-e2d45aca6df0 artifact=raw/p-a01-create.json
+CJ02	p-a01-replay	api	PASS	POST /api/v1/jobs/from-revision identical -> 202 created=false job=job-192097fb-553e-45cf-b6fe-e2d45aca6df0 (expect job-192097fb-553e-45cf-b6fe-e2d45aca6df0) artifact=raw/p-a01-replay.json
+CJ02	p-worker-journey-2	worker	FAIL	job job-192097fb-553e-45cf-b6fe-e2d45aca6df0 -> Failed artifact=raw/job-job-192097fb-553e-45cf-b6fe-e2d45aca6df0-timeline.json
+CJ02	p-conflict	api	PASS	POST changed intent same key -> 409 (expect 409) artifact=raw/p-conflict.json
+CJ02	n-foreign	api	PASS	POST foreign revision -> 404 (expect 404) artifact=raw/n-foreign.json
+CJ02	n-wrong-secret	api	PASS	POST via wrong-secret admin -> 401 (expect 401) artifact=raw/n-wrong-secret.json
+CJ02	n-viewer	api	PASS	POST as viewer -> 403 (expect 403) artifact=raw/n-viewer.json
+CJ02	n-digest-field	api	PASS	POST with digest field -> 400 (expect 400) artifact=raw/n-digest-field.json
+CJ02	n-expired	api	PASS	POST expired assertion -> 401 artifact=raw/n-expired.json
+CJ02	p-craft	api	PASS	POST /v1/job-from-revision/invoke direct craft -> 202 job=job-47a331e4-916e-4d93-82b3-63259d947847 artifact=raw/p-craft.json
+CJ02	n-nonce-replay	api	PASS	POST identical assertion -> 401 (expect 401 used-nonce) artifact=raw/n-nonce-replay.json
+CJ02	p-worker-journey-3	worker	FAIL	job job-47a331e4-916e-4d93-82b3-63259d947847 -> Failed artifact=raw/job-job-47a331e4-916e-4d93-82b3-63259d947847-timeline.json
+CJ02	n-disconnect	worker	PASS	kill -9 worker A pid=2089: killed=true gone=true
+CJ02	n-disconnect	api	PASS	POST with dead worker -> 202 job=job-3a7f1db0-9b12-4b29-8cd9-52553b8e343d artifact=raw/n-disconnect-submit.json
+CJ02	n-disconnect	fact	PASS	30s with no live worker: state=Acquiring (NON-terminal=true; never fabricated Completed/Failed); lease row: state=null expires_at=null samples=30
+CJ02	n-disconnect	worker	PASS	replacement worker (SAME lease identity q03-node-a) pid=2657 alive=true; lease row after cleanup: state=null (Released=persisted cleanup, no fabricated terminal)
+CJ02	n-disconnect	worker	FAIL	job job-3a7f1db0-9b12-4b29-8cd9-52553b8e343d -> Failed after worker replacement; state transitions=10 artifact=raw/job-job-3a7f1db0-9b12-4b29-8cd9-52553b8e343d-timeline.json
+CJ02	n-net-refused	worker	FAIL	job job-a578520b-8859-4ccd-8f46-60dd82e84359 (wget http://192.168.100.245:8099/ from the job netns; host probe=status=200 body=EGRESS_PROBE_OK) -> Failed (expect Failed, gate-denied); logs artifact=raw/n-net-refused-logs.json
+CJ02	n-no-registry	api	PASS	registry stopped (was up=true); POST /api/v1/builds -> operation phase=FAILED runtime_revision=none error=pre-invocation connectivity probe to the configured registry failed; BuildKit was never invoked (zero backend invocations) — publication impossible for this ope artifact=raw/n-no-registry.json
+CJ02	n-boundary	process	PASS	second serve on same dbPath exit=1 out=at ModuleJob.run (node:internal/modules/esm/module_job:561:25)     at async node:internal/modules/esm/loader:647:26     at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) 
+CJ02	n-boundary	process	PASS	ECF_TENANT poison serve exit=null err=
+CJ02	n-boundary	fact	PASS	ss -ltnp for :45933: LISTEN 0      511         127.0.0.1:45933      0.0.0.0:*    users:(("MainThread",pid=1962,fd=23))

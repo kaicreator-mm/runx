@@ -1,0 +1,20 @@
+403 {"ok":false,"failure":{"code":"forbidden","message":"request tenant is not the configured effective 
+401 {"ok":false,"failure":{"code":"unauthenticated","message":"assertion verification failed"}}
+403 {"ok":false,"failure":{"code":"forbidden","message":"viewer role is read-only; job-from-revision req
+401 {"ok":false,"failure":{"code":"unauthenticated","message":"assertion verification failed"}}
+403 {"ok":false,"failure":{"code":"forbidden","message":"job-from-revision invoke path is not the signed
+403 {"ok":false,"failure":{"code":"forbidden","message":"request tenant is not the configured effective 
+401 {"ok":false,"failure":{"code":"unauthenticated","message":"assertion verification failed"}}
+403 {"ok":false,"failure":{"code":"forbidden","message":"viewer role is read-only; job-from-revision req
+401 {"ok":false,"failure":{"code":"unauthenticated","message":"assertion verification failed"}}
+403 {"ok":false,"failure":{"code":"forbidden","message":"job-from-revision invoke path is not the signed
+403 {"ok":false,"failure":{"code":"forbidden","message":"request tenant is not the configured effective 
+401 {"ok":false,"failure":{"code":"unauthenticated","message":"assertion verification failed"}}
+403 {"ok":false,"failure":{"code":"forbidden","message":"viewer role is read-only; job-from-revision req
+401 {"ok":false,"failure":{"code":"unauthenticated","message":"assertion verification failed"}}
+403 {"ok":false,"failure":{"code":"forbidden","message":"job-from-revision invoke path is not the signed
+403 {"ok":false,"failure":{"code":"forbidden","message":"request tenant is not the configured effective 
+401 {"ok":false,"failure":{"code":"unauthenticated","message":"assertion verification failed"}}
+403 {"ok":false,"failure":{"code":"forbidden","message":"viewer role is read-only; job-from-revision req
+401 {"ok":false,"failure":{"code":"unauthenticated","message":"assertion verification failed"}}
+403 {"ok":false,"failure":{"code":"forbidden","message":"job-from-revision invoke path is not the signed

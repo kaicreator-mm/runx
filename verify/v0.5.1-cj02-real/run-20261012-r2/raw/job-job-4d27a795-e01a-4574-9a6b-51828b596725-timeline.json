@@ -1,0 +1,86 @@
+{
+  "job_id": "job-4d27a795-e01a-4574-9a6b-51828b596725",
+  "samples": [
+    "2026-10-12T03:13:14.398Z Acquiring",
+    "2026-10-12T03:13:15.401Z Acquiring",
+    "2026-10-12T03:13:16.404Z Failed"
+  ],
+  "final": {
+    "job": {
+      "job_id": "job-4d27a795-e01a-4574-9a6b-51828b596725",
+      "spec": {
+        "job": {
+          "idempotency_key": "q03-key-craft-1791774794309",
+          "tenant": "tenant-q03-t01",
+          "source": "revision",
+          "ssh_key": ""
+        },
+        "compute": {
+          "cpu": 1,
+          "memory_gib": 2,
+          "disk_gib": 5,
+          "scratch_gib": 0,
+          "gpu": 0,
+          "arch": "x86_64",
+          "interruptible": true,
+          "max_seconds": 600,
+          "isolation": "vm_or_trusted_pool",
+          "regions": [],
+          "provider": "",
+          "capabilities": [],
+          "billing": [
+            "spot",
+            "on_demand"
+          ]
+        },
+        "runtime": {
+          "image": "127.0.0.1:5000/q03/tenant-q03-t01/q03-req-1791774787255-356b5ecc99b3",
+          "digest": "sha256:3b7de79d6f0144a01d66127d742afe8e403d06cd0f6ad90efa1157c362947614"
+        },
+        "storage": {},
+        "network": {
+          "egress_class": "registries",
+          "allowlist": [],
+          "budget_action": "deny"
+        },
+        "execution": {
+          "command": [
+            "/bin/sh",
+            "-c",
+            "echo CJ02_CRAFT_OK; echo CJ02_CRAFT_DONE"
+          ],
+          "timeout_seconds": 120,
+          "side_effects": "none",
+          "env": {}
+        }
+      },
+      "state": "Failed",
+      "attempt": 1,
+      "lease_id": null,
+      "placement_id": "pdc-f4abe363-dec8-4204-a827-81c51bdab18d",
+      "cancel_requested": false,
+      "created_at": "2026-10-12T03:13:14Z",
+      "updated_at": "2026-10-12T03:13:16Z",
+      "queued_at": "2026-10-12T03:13:14Z",
+      "started_at": "2026-10-12T03:13:15Z",
+      "finished_at": "2026-10-12T03:13:16Z",
+      "result": {
+        "state": "Failed",
+        "exit_code": null,
+        "message": "network gate requires the process backend (container netns join is not proven in this pack); refusing to launch outside the gate",
+        "artifacts": [],
+        "network_usage": null,
+        "cost": null,
+        "attempts": 1,
+        "started_at": "2026-10-12T03:13:15Z",
+        "finished_at": "2026-10-12T03:13:16Z"
+      },
+      "last_error": null,
+      "not_before": null
+    },
+    "lease": null,
+    "evidence_ids": [
+      "pdc-f4abe363-dec8-4204-a827-81c51bdab18d"
+    ]
+  }
+}

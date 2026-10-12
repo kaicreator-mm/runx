@@ -1,0 +1,20 @@
+wsl-own-loopback-health GET http://127.0.0.1:8787/v1/health rc=0 http=200 body={"ok":true,"deployment":"q01-stsec01"}
+wsl-own-loopback-jobs GET http://127.0.0.1:8787/v1/jobs rc=0 http=200 body={"jobs":[]}
+wsl-own-loopback-leases GET http://127.0.0.1:8787/v1/leases rc=0 http=200 body={"leases":[{"lease_id":"lease-q01-foreign","tenant":"legacy-foreign-q01","epoch"
+wsl-own-loopback-post-jobs POST http://127.0.0.1:8787/v1/jobs rc=0 http=401 body={"error":{"code":"unauthorized","message":"admin token required","details":null}
+wsl-own-loopback-post-jobs-junkbearer POST http://127.0.0.1:8787/v1/jobs rc=0 http=401 body={"error":{"code":"unauthorized","message":"admin token required","details":null}
+wsl-own-loopback-health GET http://127.0.0.1:8787/v1/health rc=0 http=200 body={"ok":true,"deployment":"q01-stsec01"}
+wsl-own-loopback-jobs GET http://127.0.0.1:8787/v1/jobs rc=0 http=200 body={"jobs":[]}
+wsl-own-loopback-leases GET http://127.0.0.1:8787/v1/leases rc=0 http=200 body={"leases":[{"lease_id":"lease-q01-foreign","tenant":"legacy-foreign-q01","epoch"
+wsl-own-loopback-post-jobs POST http://127.0.0.1:8787/v1/jobs rc=0 http=401 body={"error":{"code":"unauthorized","message":"admin token required","details":null}
+wsl-own-loopback-post-jobs-junkbearer POST http://127.0.0.1:8787/v1/jobs rc=0 http=401 body={"error":{"code":"unauthorized","message":"admin token required","details":null}
+wsl-own-loopback-health GET http://127.0.0.1:8787/v1/health rc=0 http=200 body={"ok":true,"deployment":"q01-stsec01"}
+wsl-own-loopback-jobs GET http://127.0.0.1:8787/v1/jobs rc=0 http=200 body={"jobs":[]}
+wsl-own-loopback-leases GET http://127.0.0.1:8787/v1/leases rc=0 http=200 body={"leases":[{"lease_id":"lease-q01-foreign","tenant":"legacy-foreign-q01","epoch"
+wsl-own-loopback-post-jobs POST http://127.0.0.1:8787/v1/jobs rc=0 http=401 body={"error":{"code":"unauthorized","message":"admin token required","details":null}
+wsl-own-loopback-post-jobs-junkbearer POST http://127.0.0.1:8787/v1/jobs rc=0 http=401 body={"error":{"code":"unauthorized","message":"admin token required","details":null}
+wsl-own-loopback-health GET http://127.0.0.1:8787/v1/health rc=0 http=200 body={"ok":true,"deployment":"q01-stsec01"}
+wsl-own-loopback-jobs GET http://127.0.0.1:8787/v1/jobs rc=0 http=200 body={"jobs":[]}
+wsl-own-loopback-leases GET http://127.0.0.1:8787/v1/leases rc=0 http=200 body={"leases":[{"lease_id":"lease-q01-foreign","tenant":"legacy-foreign-q01","epoch"
+wsl-own-loopback-post-jobs POST http://127.0.0.1:8787/v1/jobs rc=0 http=401 body={"error":{"code":"unauthorized","message":"admin token required","details":null}
+wsl-own-loopback-post-jobs-junkbearer POST http://127.0.0.1:8787/v1/jobs rc=0 http=401 body={"error":{"code":"unauthorized","message":"admin token required","details":null}

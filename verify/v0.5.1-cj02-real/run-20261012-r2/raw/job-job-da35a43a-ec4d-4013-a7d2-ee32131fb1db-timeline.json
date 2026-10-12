@@ -1,0 +1,85 @@
+{
+  "job_id": "job-da35a43a-ec4d-4013-a7d2-ee32131fb1db",
+  "samples": [
+    "2026-10-12T03:42:34.217Z Acquiring",
+    "2026-10-12T03:42:35.219Z Failed"
+  ],
+  "final": {
+    "job": {
+      "job_id": "job-da35a43a-ec4d-4013-a7d2-ee32131fb1db",
+      "spec": {
+        "job": {
+          "idempotency_key": "q03-key-5-1791776554133",
+          "tenant": "tenant-q03-t01",
+          "source": "revision",
+          "ssh_key": ""
+        },
+        "compute": {
+          "cpu": 1,
+          "memory_gib": 2,
+          "disk_gib": 5,
+          "scratch_gib": 0,
+          "gpu": 0,
+          "arch": "x86_64",
+          "interruptible": true,
+          "max_seconds": 600,
+          "isolation": "vm_or_trusted_pool",
+          "regions": [],
+          "provider": "",
+          "capabilities": [],
+          "billing": [
+            "spot",
+            "on_demand"
+          ]
+        },
+        "runtime": {
+          "image": "127.0.0.1:5000/q03/tenant-q03-t01/q03-req-1791776501683-b961d449201f",
+          "digest": "sha256:34b2419e1f39b7d9ed626a1eb163fba863a60e1d3298e2c1858f3ea704af5a06"
+        },
+        "storage": {},
+        "network": {
+          "egress_class": "registries",
+          "allowlist": [],
+          "budget_action": "deny"
+        },
+        "execution": {
+          "command": [
+            "/bin/sh",
+            "-c",
+            "if wget -T 3 -q -O - http://192.168.100.245:8099/ ; then echo NETWORK_LEAK_WGET_SUCCEEDED; exit 7; else echo NETWORK_REFUSED_WGET_FAILED; exit 9; fi"
+          ],
+          "timeout_seconds": 120,
+          "side_effects": "none",
+          "env": {}
+        }
+      },
+      "state": "Failed",
+      "attempt": 1,
+      "lease_id": null,
+      "placement_id": "pdc-c594d007-5215-4224-8421-23000e7b9d6d",
+      "cancel_requested": false,
+      "created_at": "2026-10-12T03:42:34Z",
+      "updated_at": "2026-10-12T03:42:35Z",
+      "queued_at": "2026-10-12T03:42:34Z",
+      "started_at": "2026-10-12T03:42:34Z",
+      "finished_at": "2026-10-12T03:42:35Z",
+      "result": {
+        "state": "Failed",
+        "exit_code": null,
+        "message": "network gate requires the process backend (container netns join is not proven in this pack); refusing to launch outside the gate",
+        "artifacts": [],
+        "network_usage": null,
+        "cost": null,
+        "attempts": 1,
+        "started_at": "2026-10-12T03:42:34Z",
+        "finished_at": "2026-10-12T03:42:35Z"
+      },
+      "last_error": null,
+      "not_before": null
+    },
+    "lease": null,
+    "evidence_ids": [
+      "pdc-c594d007-5215-4224-8421-23000e7b9d6d"
+    ]
+  }
+}

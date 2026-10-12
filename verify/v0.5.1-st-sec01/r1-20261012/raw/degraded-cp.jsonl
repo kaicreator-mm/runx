@@ -1,0 +1,9 @@
+jobs=500 len=99
+jfr=503 {"ok":false,"error":{"code":"unavailable","message":"job-from-revision service unavailable"}}
+obs=200 {"jobs":{"object_id":"overview/jobs","owner_domain":"job_summary","state":"unavailable","value":null,"detail":"transport failure reading control-plane
+jobs=500 len=99 body={"statusCode":500,"code":"provider_error","error":"Internal Server Error","message":"fetch failed"}
+jfr=503 {"ok":false,"error":{"code":"unavailable","message":"job-from-revision service unavailable"}}
+obs=200 {"jobs":{"object_id":"overview/jobs","owner_domain":"job_summary","state":"unavailable","value":null,"detail":"transport failure reading control-plane:/v1/jobs: transport_error","provenance":{"source":"control-plane:/v1/jobs","tenant":"tenant-q01-sts
+jobs=500 len=99 body={"statusCode":500,"code":"provider_error","error":"Internal Server Error","message":"fetch failed"}
+jfr=503 {"ok":false,"error":{"code":"unavailable","message":"job-from-revision service unavailable"}}
+obs=200 {"jobs":{"object_id":"overview/jobs","owner_domain":"job_summary","state":"unavailable","value":null,"detail":"transport failure reading control-plane:/v1/jobs: transport_error","provenance":{"source":"control-plane:/v1/jobs","tenant":"tenant-q01-sts
