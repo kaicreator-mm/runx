@@ -40,14 +40,17 @@ export async function admitV06DockerExecution(
       runtime.network_profile_revision !== intent.network_profile_revision) {
     return { admission: "BLOCKED", intent, reason: "existing OCI runtime proof unavailable or stale" };
   }
-  const selected: V06AdmittedExecutionPlan = V06AdmittedExecutionPlanSchema.parse({
+  const verified = V06AdmittedExecutionPlanSchema.safeParse({
     ...intent,
     selected_backend: "docker",
     oci_runtime_revision: runtime.runtime_revision,
     verified_oci_manifest_digest: runtime.manifest_digest,
     docker_gate_capability_proof_ref: runtime.gate_capability_proof_ref,
   });
-  return { admission: "ADMITTED", selected, pinned_at: deps.now() };
+  if (!verified.success) {
+    return { admission: "BLOCKED", intent, reason: "invalid OCI runtime/gate proof" };
+  }
+  return { admission: "ADMITTED", selected: verified.data, pinned_at: deps.now() };
 }
 
 /** Bound control-plane intent cannot be rerouted to another backend after
@@ -59,6 +62,7 @@ export function assertV06ExecutionStillCurrent(input: {
   active_tenant: string;
   active_runtime_revision: string | null;
   execution_started: boolean;
+  persisted_backend: V06AdmittedExecutionPlan["selected_backend"] | null;
   attempted_backend: V06AdmittedExecutionPlan["selected_backend"];
 }): boolean {
   const p = input.admitted;
@@ -66,5 +70,7 @@ export function assertV06ExecutionStillCurrent(input: {
   if (p.selected_backend !== input.attempted_backend) return false;
   if (p.selected_backend !== "docker") return false;
   if (p.oci_runtime_revision !== input.active_runtime_revision) return false;
-  return !input.execution_started || p.selected_backend === input.attempted_backend;
+  // After any effect, a durable K01 receipt must pin the same backend.
+  // Missing/unverified durable state blocks replay rather than allowing a switch.
+  return !input.execution_started || input.persisted_backend === p.selected_backend;
 }
