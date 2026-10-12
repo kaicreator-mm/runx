@@ -51,6 +51,8 @@ import {
   type TeardownResult,
 } from "@ecf/network";
 import type { RunResult, SpawnFn } from "./runtime.ts";
+import { observeV06AgentServiceRunning } from "./v06-service-running-evidence.ts";
+import type { V06AgentRunningProof } from "./v06-service-running-evidence.ts";
 
 export interface RevisionBackedJobResolution {
   consumer: {
@@ -465,6 +467,27 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
       cacheHit,
       gate: prepared,
     };
+  }
+
+  /** E01: inspect the SAME prepared live OCI execution after launch through
+   * the trusted node runtime. Never equate launch intent or queue ACK with
+   * running health; external callers only see a positive physical snapshot.
+   */
+  async observeV06ServiceRunning(
+    prepared: OciGatedPrepared,
+    input: {
+      service_id: string;
+      execution_id: string;
+      lease_id: string;
+      epoch: number;
+      agent_incarnation_id: string;
+      now?: () => string;
+    },
+  ): Promise<V06AgentRunningProof | null> {
+    return observeV06AgentServiceRunning({
+      ...input, prepared, executor: this.executor,
+      now: input.now ?? (() => new Date().toISOString()),
+    });
   }
 
   async launch(prepared: OciGatedPrepared, policy: OciGatedLaunchPolicy): Promise<RunResult> {
