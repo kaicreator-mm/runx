@@ -1,0 +1,45 @@
+{
+  "task": "Q04_VERSION_CLOSURE",
+  "issue": 311,
+  "controller": 258,
+  "runtag": "r1-20261012",
+  "exact_subject": "version/v0.5.1@f37de9a1b202f5f486ac3e419b59eec7bd4f8720",
+  "exact_tree": "c4bd1cce57bc373219d26948f7caeace0b9d0022",
+  "claim_comment": "issuecomment-6121076651",
+  "validator_run_id": "localval-q04-311-20261012-zcode-win32-wsl",
+  "worktree": "runx/runx-i311-q04val (branch task/runx-i311-q04val, created from the raw SHA)",
+  "hosts": {
+    "windows": { "os": "Windows 11 x64 (MINGW64_NT-10.0-26300)", "node": "v24.21.0", "pnpm": "10.15.1" },
+    "ubuntu": { "os": "WSL2 Ubuntu 26.04.1 LTS (kernel 6.18.40.1-microsoft-standard-WSL2)", "node": "v24.21.0", "pnpm": "10.15.1" }
+  },
+  "gates": {
+    "install_frozen": { "verdict": "PASS", "exit": 0, "both_hosts": true },
+    "typecheck_all": { "verdict": "PASS", "exit": 0, "packages": 13 },
+    "test_full": { "verdict": "PASS", "run1_exit": 1, "run1_detail": "2 load-timing flakes (assignment-redelivery.regression.test.ts) — isolated rerun 2/2 PASS, product defect NOT indicated", "run2_exit": 0, "counts": { "files_passed": 148, "files_skipped": 6, "files_total": 154, "tests_passed": 2481, "tests_skipped": 87, "tests_total": 2569, "tests_failed": 0 } },
+    "ubuntu_source_package_smoke": { "verdict": "PASS", "steps": ["pnpm install --frozen-lockfile", "cli --help", "cli e2e --json", "serve/health/pool/submit/replay/status/logs/artifacts/evidence"], "all_exit_0": true },
+    "ubuntu_admin_surface": { "verdict": "PASS", "fail_closed_no_bootstrap": "exit 1, correct message, no listener", "boot": "root=302 login=200 badlogin=401" },
+    "windows_cli_key_paths": { "verdict": "PASS", "e2e": "26/26", "serve_loop": "pool/submit(created)/submit(replay AC8)/status/logs/artifacts/evidence all exit 0" },
+    "sqlite_upgrade_refusal_recovery": { "verdict": "PASS", "checks": "13/13", "matrix": ["v0.3.0 uv0(+hot journal)→2 additive, rows preserved", "v0.5.0 uv1→2, rows preserved", "uv3 refusal typed error + file byte-identical", "post-SIGKILL reopen integrity ok, rows survive"] },
+    "delta_376_regression": { "verdict": "PASS", "composition": "14/14 (named Q03-P1: exact K01 revision identity, same-digest decoy denied, foreign-tenant legacy-runtime denied, R3 preserved)", "main_wiring": "3/3 (named WIR001-K5/K6)", "note": "candidate product bytes identical to Q03 run2 PASS subject 332b577" },
+    "a01_revalidation_q04_dispatch": { "verdict": "PASS", "checks": "20/20 real-HTTP", "covered": ["effective-tenant binding", "session/CSRF/role deny-before-signing with zero CP effects", "signed C02 invocation (session + bearer)", "idempotent same-intent created=false", "unsafe/foreign zero-effect", "disabled-user session invalidation"], "no_282_backfill": true },
+    "q02_residuals": { "verdict": "VERIFIED_AS_DOCUMENTED", "aria_current_count": 3, "token_err_flash_rendered": false, "building_capture": "not fabricated (observation gap)" },
+    "hidden_validation": { "verdict": "PASS", "counts": { "pass": 15, "fail": 0, "not_run": 0 }, "pack": "runx/v0.5.1", "repo": "kaicreator-mm/hidden-validation (private)", "branch": "runx-v0.5.1-hidden-pack-r1", "pack_revision": "b26600577471c3b43f5da534c1b364f8ccb4b85b", "pack_dir_checksum_git_archive": "c331771ed78fd9236b7ab9c1acdf1a884e14921a95a54ed57441241aca2b8b0d", "identity_gate": "PASS (HEAD==candidate verified before probes)" },
+    "packaging_installability": { "verdict": "PASS_FOR_DOCUMENTED_MODEL", "distribution_model": "Node>=24 direct-TS source, no build step", "exercised": ["Windows worktree frozen install + full run", "Ubuntu clean tarball extraction + frozen install + runtime smoke"], "lint_build_package_scripts": "NOT_CONFIGURED (recorded, no PASS invented)", "binary_installer": "NOT_INVENTED" },
+    "ci_woodpecker": { "verdict": "NOT_RUN", "reason": "remote CI executor unavailable to this validator; both-platform local typecheck/test executed instead; waiver is a Controller/ADS decision" }
+  },
+  "journey_attribution": {
+    "q01_subject": "7d3e3e8fd2e632367c4ff5db7a92a576d4992c1d (ancestor of candidate: YES)",
+    "q02_subject": "7d3e3e8fd2e632367c4ff5db7a92a576d4992c1d (ancestor: YES)",
+    "q03_run2_subject": "332b5777103e25e90bd88885d808ae9fa062f67f (ancestor: YES; product bytes identical to candidate)",
+    "q03_evidence_pr": "#388 merged AT f37de9a1 == candidate"
+  },
+  "findings_routed_no_product_edits": [
+    "Q04-OBS-01 P3 test-infra: assignment-redelivery timing-budget flake under full-suite parallel load (run1 fail → isolated PASS → run2 clean)",
+    "Q04-OBS-02 P3 doc: admin README says bootstrap failure exit 2; implementation exits 1 (measured)",
+    "Q04-OBS-03 P3 UX: standalone packages/admin/src/main.ts parses no args (--port silently ignored; env path documented)",
+    "U01-P2-duplicate-aria-current P2 carried deferred (release notes must carry it)",
+    "q02-tokens-err-flash-dropped P3 carried deferred",
+    "A01 #282 historical claim provenance gap P2 preserved (no backfill; revalidated under Q04 dispatch)"
+  ],
+  "not_claimed": ["Release PASS", "merge to main", "tag", "#282 backfill", "CJ02/real-Docker re-run (Q03 run2 PASS attributable via identical product bytes)"]
+}

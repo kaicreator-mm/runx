@@ -1,0 +1,102 @@
+[
+ {
+  "name": "fixtures: READY revisions via real SqliteStore; users+tokens via real AdminStore",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "boot: real CP + real admin processes up (health 200)",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "sessions: operator/viewer/foreign-operator login (302 + cookie)",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "sessions: wrong password rejected 401",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "csrf: session CSRF tokens materialize in the admin DB",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "baseline: operator sees the seeded jobs page (count 0)",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "deny-before-signing: unauth/viewer/no-CSRF/wrong-CSRF/foreign-CSRF all rejected 401/403",
+  "ok": true,
+  "detail": "401,403,403,403,403"
+ },
+ {
+  "name": "deny-before-signing: ZERO CP effects (jobs count unchanged 0→0)",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "unsafe/foreign zero-effect: array body, forged tenant/role/image/digest, raw digest, bogus api_version all rejected",
+  "ok": true,
+  "detail": "403,400,404,400"
+ },
+ {
+  "name": "tenant binding: foreign-tenant revision not_visible to this tenant session; foreign-tenant session denied against effective tenant",
+  "ok": true,
+  "detail": "404/403 (no existence-oracle echo expected in bodies)"
+ },
+ {
+  "name": "unsafe/foreign zero-effect: jobs count still unchanged (0)",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "signed C02 invocation (operator session + valid CSRF): job accepted through the signed channel",
+  "ok": true,
+  "detail": "status=202 job=job-808a0649-7998-4875-9c87-30c3ee5b23df created=true"
+ },
+ {
+  "name": "signed C02 positive: exactly one new job visible (0→1)",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "idempotent same-intent: same (revision,idempotency_key) returns the SAME job with created=false",
+  "ok": true,
+  "detail": "status=202 job=job-808a0649-7998-4875-9c87-30c3ee5b23df created=false"
+ },
+ {
+  "name": "idempotent same-intent: no additional job (1)",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "signed C02 invocation via bearer token (no CSRF required for machine subject): accepted",
+  "ok": true,
+  "detail": "status=202 job=job-cdbe1e43-bb0b-46e0-8693-5a90ec4bfd04"
+ },
+ {
+  "name": "bearer negatives: viewer/foreign/guessed tokens all denied",
+  "ok": true,
+  "detail": "403,403,401"
+ },
+ {
+  "name": "session invalidation: disabled user's live session is refused (redirect to login)",
+  "ok": true,
+  "detail": "status=302 loc=/login?next=%2Fjobs"
+ },
+ {
+  "name": "Q02 residual U01-P2 (documented deferral): /jobs aria-current count still 3 (expected residual 3; becomes blocker only if critical journey breaks)",
+  "ok": true,
+  "detail": "count=3"
+ },
+ {
+  "name": "Q02 residual q02-tokens-err-flash-dropped (documented P3 deferral): typed rejection still redirects with err= but flash is not rendered",
+  "ok": true,
+  "detail": "redirect=true rendered=false"
+ }
+]

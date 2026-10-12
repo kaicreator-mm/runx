@@ -1,0 +1,1 @@
+status=202 body={"ok":true,"result":{"api_version":"0.5.1-jfr001-r1","revision_id":"rev-q04-ready","idempotency_key":"q04-k-pos-1","job_id":"job-808a0649-7998-4875-9c87-30c3ee5b23df","fingerprint":"16b6f860184bd6ecb2a315ebcaff29c92ae8eee78e58757dc9fe7da0586a8f3e","created":true,"accepted_at":"2026-10-12T09:30:00Z"}

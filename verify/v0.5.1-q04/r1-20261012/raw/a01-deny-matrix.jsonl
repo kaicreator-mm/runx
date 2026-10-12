@@ -1,0 +1,10 @@
+case1 status=401 body={"error":{"code":"unauthorized","message":"login required"}}
+case2 status=403 body=<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>F
+case3 status=403 body={"error":{"code":"forbidden","message":"bad csrf token"}}
+case4 status=403 body={"error":{"code":"forbidden","message":"bad csrf token"}}
+case5 status=403 body={"error":{"code":"forbidden","message":"bad csrf token"}}

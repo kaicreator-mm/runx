@@ -1,0 +1,288 @@
+[2026-10-12T09:18:25Z] UNAME: Linux Nilar 6.18.40.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Fri Jul 31 22:12:15 UTC 2026 x86_64 GNU/Linux
+[2026-10-12T09:18:26Z] NODE: v24.21.0  PNPM: 10.15.1
+Scope: all 14 workspace projects
+Lockfile is up to date, resolution step is skipped
+Already up to date
+
+╭ Warning ─────────────────────────────────────────────────────────────────────╮
+│                                                                              │
+│   Ignored build scripts: @alicloud/openapi-core.                             │
+│   Run "pnpm approve-builds" to pick which dependencies should be allowed     │
+│   to run scripts.                                                            │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+Done in 910ms using pnpm v10.15.1
+EXIT_INSTALL=0
+ecf — Ephemeral Compute Fabric
+
+A control plane schedules short-lived jobs onto fixed-pool or spot compute;
+node agents run them; jobs, logs, artifacts and evidence survive machine death.
+
+Usage: ecf <command> [options]
+
+Quickstart — one command, then do everything in the browser:
+  ecf admin --dev        embedded control plane + web console → http://127.0.0.1:8788
+                         first boot: set ECF_ADMIN_BOOTSTRAP_PASSWORD → login as admin
+                         → Nodes: start agent → Jobs: submit & watch
+  CLI path: ecf serve --dev · ecf submit · ecf logs · ecf status · self-test: ecf e2e
+
+Commands — `ecf <command> --help` for options:
+  serve                       control plane (--dev = fake provider + local storage)
+  agent / agent-boot          run a worker node · mint its token
+  submit status jobs logs     generic job API (idempotent submit, logs, artifacts,
+  cancel artifacts evidence   placement evidence)
+  offers                      spot market data — no control plane needed
+  leases lease-release pool   compute inventory (leases & fixed-pool nodes)
+  woodpecker scale            queue-driven CI autoscaler loop
+  admin                       management web console (http://127.0.0.1:8788)
+  verify offers / verify lifecycle / verify cleanup   live cloud checks (REAL cost!)
+  e2e                         local end-to-end self-test (fixed pool + spot overflow)
+
+Global: --config <file> · --cp <url> · --token <t> · --json
+More:   docs/USAGE.md (jobs & JobSpec) · docs/OPERATIONS.md (deploy, config, env vars)
+
+EXIT_HELP=0
+control plane up at http://127.0.0.1:46559 (tmp /tmp/ecf-e2e-WulwUm)
+✓ control_plane_health — deployment=e2e
+✓ pool_node_registered
+✓ pool_agent_heartbeat_ack — first heartbeat accepted
+✓ job1_submitted — job_id=job-8580fada-1c2c-4767-a40a-eff9fb7dfd72
+✓ AC1 job1 Completed — state=Completed last_error=-
+✓ AC1 job1 exit_code 0 — exit_code=0
+✓ AC1 logs contain stdout marker — 1 log lines
+✓ AC1 artifact in storage (jobs/{id}/artifacts/) — content="e2e-ok"
+✓ AC10 artifact sha256 + size correct — sha256=676b1f201a3c… size=6
+✓ AC1 evidence recorded — 1 decision(s)
+✓ AC1 evidence selected fixed_pool node — fixed_pool
+✓ AC1 evidence spec_hash matches stored spec
+✓ AC1 evidence fallback_chain includes fixed_pool_capacity — fixed_pool_capacity
+✓ AC1 evidence estimated_cost non-null (§20 congestion-priced)
+✓ AC1 evidence runtime digest matches (AC6)
+✓ pool artificially occupied — allocated 3cpu/7GiB of 4/8
+✓ AC2 job2 placed on an elastic lease — state=Acquiring lease=lease-a4778739-39af-4cc6-af68-cfcec55b52ad
+✓ AC2 evidence selected elastic + provider fake — elastic/fake
+✓ AC2 fallback_chain shows fixed_pool_capacity stage — fixed_pool_capacity→elastic_spot
+✓ AC2 rejections explain why not the fixed pool (§19) — insufficient capacity: free 1cpu/1GiB < required 2cpu/2GiB
+✓ AC2 job2 Completed on elastic worker — state=Completed last_error=-
+✓ AC2 job2 exit_code 0 — exit_code=0
+✓ AC2 logs contain elastic marker
+✓ AC2 artifact uploaded by elastic worker
+✓ AC2 lease released after job completion — state=Released
+✓ AC2 fake instance gone (no resource leak) — resource_id=fake-i-dd33455c85a5
+{
+  "pass": true,
+  "checks": [
+    {
+      "name": "control_plane_health",
+      "pass": true,
+      "detail": "deployment=e2e"
+    },
+    {
+      "name": "pool_node_registered",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "pool_agent_heartbeat_ack",
+      "pass": true,
+      "detail": "first heartbeat accepted"
+    },
+    {
+      "name": "job1_submitted",
+      "pass": true,
+      "detail": "job_id=job-8580fada-1c2c-4767-a40a-eff9fb7dfd72"
+    },
+    {
+      "name": "AC1 job1 Completed",
+      "pass": true,
+      "detail": "state=Completed last_error=-"
+    },
+    {
+      "name": "AC1 job1 exit_code 0",
+      "pass": true,
+      "detail": "exit_code=0"
+    },
+    {
+      "name": "AC1 logs contain stdout marker",
+      "pass": true,
+      "detail": "1 log lines"
+    },
+    {
+      "name": "AC1 artifact in storage (jobs/{id}/artifacts/)",
+      "pass": true,
+      "detail": "content=\"e2e-ok\""
+    },
+    {
+      "name": "AC10 artifact sha256 + size correct",
+      "pass": true,
+      "detail": "sha256=676b1f201a3c… size=6"
+    },
+    {
+      "name": "AC1 evidence recorded",
+      "pass": true,
+      "detail": "1 decision(s)"
+    },
+    {
+      "name": "AC1 evidence selected fixed_pool node",
+      "pass": true,
+      "detail": "fixed_pool"
+    },
+    {
+      "name": "AC1 evidence spec_hash matches stored spec",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "AC1 evidence fallback_chain includes fixed_pool_capacity",
+      "pass": true,
+      "detail": "fixed_pool_capacity"
+    },
+    {
+      "name": "AC1 evidence estimated_cost non-null (§20 congestion-priced)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "AC1 evidence runtime digest matches (AC6)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "pool artificially occupied",
+      "pass": true,
+      "detail": "allocated 3cpu/7GiB of 4/8"
+    },
+    {
+      "name": "AC2 job2 placed on an elastic lease",
+      "pass": true,
+      "detail": "state=Acquiring lease=lease-a4778739-39af-4cc6-af68-cfcec55b52ad"
+    },
+    {
+      "name": "AC2 evidence selected elastic + provider fake",
+      "pass": true,
+      "detail": "elastic/fake"
+    },
+    {
+      "name": "AC2 fallback_chain shows fixed_pool_capacity stage",
+      "pass": true,
+      "detail": "fixed_pool_capacity→elastic_spot"
+    },
+    {
+      "name": "AC2 rejections explain why not the fixed pool (§19)",
+      "pass": true,
+      "detail": "insufficient capacity: free 1cpu/1GiB < required 2cpu/2GiB"
+    },
+    {
+      "name": "AC2 job2 Completed on elastic worker",
+      "pass": true,
+      "detail": "state=Completed last_error=-"
+    },
+    {
+      "name": "AC2 job2 exit_code 0",
+      "pass": true,
+      "detail": "exit_code=0"
+    },
+    {
+      "name": "AC2 logs contain elastic marker",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "AC2 artifact uploaded by elastic worker",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "AC2 lease released after job completion",
+      "pass": true,
+      "detail": "state=Released"
+    },
+    {
+      "name": "AC2 fake instance gone (no resource leak)",
+      "pass": true,
+      "detail": "resource_id=fake-i-dd33455c85a5"
+    }
+  ],
+  "cpUrl": "http://127.0.0.1:46559",
+  "tmpDir": "/tmp/ecf-e2e-WulwUm",
+  "job1Id": "job-8580fada-1c2c-4767-a40a-eff9fb7dfd72",
+  "job2Id": "job-0d79c7cd-5b0b-4633-9218-41aca4089318",
+  "leaseId": "lease-a4778739-39af-4cc6-af68-cfcec55b52ad"
+}
+EXIT_E2E=0
+[ecf] warning: environment capability disabled: build (build_backend_unconfigured)
+[ecf] warning: environment capability disabled: registry (registry_unconfigured)
+[ecf] warning: environment capability disabled: gate_intent (gate_intent_unconfigured)
+[ecf] warning: environment capability disabled: principal_channel (principal_channel_unconfigured)
+ECF control plane listening on http://127.0.0.1:18787
+  deployment:   dev  (dev mode)
+  home region:  fake-east
+  config file:  (none — defaults + env)
+  db:           .ecf/ecf.sqlite
+  storage:      fs (.ecf/storage)
+  providers:    fake
+  admin token:  required (Bearer)
+  endpoints:    GET http://127.0.0.1:18787/v1/health · POST http://127.0.0.1:18787/v1/jobs · GET http://127.0.0.1:18787/v1/leases · GET http://127.0.0.1:18787/v1/pool/nodes
+Press Ctrl+C to stop.
+[2026-10-12T09:18:34Z] SERVE_READY=1
+{"ok":true,"deployment":"dev"}
+EXIT_HEALTH=0
+registered pool node wsl-q04 (4cpu/8GiB x86_64 fake-east)
+EXIT_POOL=0
+job_id:  job-ebc58a2e-fd2a-48ce-ab60-f6ef96b7bb6f
+state:   Queued
+attempt: 1
+(replay of existing job — idempotency key matched, AC8)
+EXIT_SUBMIT1=0
+job_id:  job-ebc58a2e-fd2a-48ce-ab60-f6ef96b7bb6f
+state:   Queued
+attempt: 1
+(replay of existing job — idempotency key matched, AC8)
+EXIT_SUBMIT2_REPLAY=0
+[2026-10-12T09:18:36Z] JOB_ID=job-ebc58a2e-fd2a-48ce-ab60-f6ef96b7bb6f
+job_id            job-ebc58a2e-fd2a-48ce-ab60-f6ef96b7bb6f
+state             Queued
+attempt           1
+lease_id          -
+placement_id      -
+cancel_requested  false
+created_at        2026-10-12T09:15:36Z
+queued_at         2026-10-12T09:15:36Z
+started_at        -
+finished_at       -
+last_error        -
+EXIT_STATUS=0
+EXIT_LOGS=0
+(no rows)
+EXIT_ARTIFACTS=0
+── decision 1/1  pdc-bbe5ccae-cff3-4642-85d6-01b950e88e42  (attempt 1, 2026-10-12T09:18:37Z) ──
+selected    fixed_pool node wsl-q04
+  capacity  4 cpu / 8 GiB
+  region    fake-east
+fallback_chain: fixed_pool_capacity
+candidates_considered: 1   spec_hash: 074e89b1486e1f0e0d82c96397c53098f3dc446621a991f61afa890fb341deb1
+rejections: (none)
+fixed_pool_state: online=1 free_cpu=4/4 free_mem=8/8GiB
+storage_locality: storage=fake-east compute=fake-east same_region=true internal_endpoints=true
+network: egress_class=registries max_external_bytes=209715200 est_external_bytes=209715200
+estimated_cost: total=0.1963 CNY (compute=0.04 network=0.1563 retry=0)
+runtime: registry.internal/example/node@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  cache_hit_expected=unknown
+node_image_revision: (unpinned)
+lease_id           -
+runtime_cache_hit  -
+outcome_state      Acquiring
+actual_cost.total  -
+
+EXIT_EVIDENCE=0
+ECF Admin failed to start: admin DB has no users and no bootstrap password was provided; set ECF_ADMIN_BOOTSTRAP_PASSWORD to a non-empty secret and start again (the value is never logged, rendered or stored in plaintext)
+EXIT_ADMIN_NOBOOTSTRAP=1
+admin_nobootstrap_probe_http=503
+ECF Admin listening on http://127.0.0.1:8788
+  control plane: http://127.0.0.1:18787
+  db: /home/cc/q04-v051/.ecf-admin-q04/admin.sqlite
+[2026-10-12T09:19:42Z] ADMIN_READY=
+[2026-10-12T09:19:42Z] ADMIN_STOPPED
+[ecf] SIGTERM received — shutting down
+[2026-10-12T09:19:42Z] SERVE_STOPPED
+[2026-10-12T09:19:42Z] WSL_RUN2_COMPLETE

@@ -1,0 +1,6 @@
+case1 status=403 body={"error":{"code":"forbidden","message":"bad csrf token"}}
+case2 status=400 body={"ok":false,"error":{"code":"invalid_request","message":"invalid Job-from-Revision request"}}
+case3 status=404 body={"ok":false,"error":{"code":"not_visible","message":"runtime revision not found or not visible"}}
+case4 status=400 body={"ok":false,"error":{"code":"invalid_request","message":"invalid Job-from-Revision request"}}
+case5 status=404 body={"ok":false,"error":{"code":"not_visible","message":"runtime revision not found or not visible"}}
+case6 status=403 body={"ok":false,"error":{"code":"forbidden","message":"operation is not authorized"}}

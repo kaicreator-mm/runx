@@ -1,0 +1,26 @@
+{
+ "pack": "runx/v0.5.1",
+ "repository": "kaicreator-mm/hidden-validation (private)",
+ "branch": "runx-v0.5.1-hidden-pack-r1",
+ "pack_revision": "b26600577471c3b43f5da534c1b364f8ccb4b85b",
+ "pack_dir_checksum_git_archive": "c331771ed78fd9236b7ab9c1acdf1a884e14921a95a54ed57441241aca2b8b0d",
+ "candidate": "f37de9a1b202f5f486ac3e419b59eec7bd4f8720",
+ "tree": "c4bd1cce57bc373219d26948f7caeace0b9d0022",
+ "identity_gate": "PASS (HEAD==candidate verified by runner before probes)",
+ "verdict": "PASS",
+ "counts": {
+  "pass": 15,
+  "fail": 0,
+  "not_run": 0,
+  "total": 15
+ },
+ "family_rollup": {
+  "SOURCE_IDENTITY": 2,
+  "DISTRIBUTION_MODEL": 1,
+  "JFR_CONTRACT_DRIFT": 5,
+  "IDEMPOTENCY_INTENT_CONFLICT": 3,
+  "SQLITE_FORWARD_GUARD": 3,
+  "PROBE_NONMUTATION": 1
+ },
+ "note": "private fixture contents withheld; only pack identity/revision/checksum + verdict published"
+}

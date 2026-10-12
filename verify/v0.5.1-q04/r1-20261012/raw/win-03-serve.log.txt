@@ -1,0 +1,14 @@
+[ecf] warning: environment capability disabled: build (build_backend_unconfigured)
+[ecf] warning: environment capability disabled: registry (registry_unconfigured)
+[ecf] warning: environment capability disabled: gate_intent (gate_intent_unconfigured)
+[ecf] warning: environment capability disabled: principal_channel (principal_channel_unconfigured)
+ECF control plane listening on http://127.0.0.1:18790
+  deployment:   dev  (dev mode)
+  home region:  fake-east
+  config file:  (none — defaults + env)
+  db:           .ecf/ecf.sqlite
+  storage:      fs (.ecf/storage)
+  providers:    fake
+  admin token:  required (Bearer)
+  endpoints:    GET http://127.0.0.1:18790/v1/health · POST http://127.0.0.1:18790/v1/jobs · GET http://127.0.0.1:18790/v1/leases · GET http://127.0.0.1:18790/v1/pool/nodes
+Press Ctrl+C to stop.

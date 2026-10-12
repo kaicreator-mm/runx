@@ -1,0 +1,12 @@
+== Q04 identity + host facts (measured 2026-10-12T09:41:11Z) ==
+worktree HEAD: f37de9a1b202f5f486ac3e419b59eec7bd4f8720
+worktree TREE: c4bd1cce57bc373219d26948f7caeace0b9d0022
+branch: task/runx-i311-q04val
+status-at-start: clean except evidence dir (untracked verify/v0.5.1-q04/)
+node: v24.21.0  pnpm: 10.15.1  shell: MINGW64_NT-10.0-26300 Windows 11 x64
+re-pin delta non-verify paths: [] (empty == evidence-only)
+product-bytes equality 332b577 vs f37de9a (packages/+lockfiles): 0 diff lines (0 == identical)
+ancestor-check 7d3e3e8fd2e632367c4ff5db7a92a576d4992c1d: YES
+ancestor-check 332b5777103e25e90bd88885d808ae9fa062f67f: YES
+Q02 subject: 7d3e3e8fd2e632367c4ff5db7a92a576d4992c1d
+source tarball sha256 (WSL leg): fe9d66f4ed8636d79caab1f5bca02f4ad7c818fcbe6bd8147d7890d86ad541fd

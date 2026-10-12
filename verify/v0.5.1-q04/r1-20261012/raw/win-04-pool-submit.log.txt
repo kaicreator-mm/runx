@@ -1,0 +1,12 @@
+registered pool node win-q04 (4cpu/8GiB x86_64 fake-east)
+EXIT_POOL=0
+job_id:  job-3a4d70e7-2e51-4957-984f-34f021e66e8d
+state:   Queued
+attempt: 1
+(created)
+EXIT_SUBMIT1=0
+job_id:  job-3a4d70e7-2e51-4957-984f-34f021e66e8d
+state:   Queued
+attempt: 1
+(replay of existing job — idempotency key matched, AC8)
+EXIT_SUBMIT2_REPLAY=0

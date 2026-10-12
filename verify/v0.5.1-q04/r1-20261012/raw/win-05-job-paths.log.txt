@@ -1,0 +1,36 @@
+job_id            job-3a4d70e7-2e51-4957-984f-34f021e66e8d
+state             Acquiring
+attempt           1
+lease_id          -
+placement_id      pdc-cf8a204d-5476-49e4-83fa-dd90125bd2e0
+cancel_requested  false
+created_at        2026-10-12T09:19:06Z
+queued_at         2026-10-12T09:19:06Z
+started_at        -
+finished_at       -
+last_error        -
+
+evidence: pdc-cf8a204d-5476-49e4-83fa-dd90125bd2e0  (ecf evidence job-3a4d70e7-2e51-4957-984f-34f021e66e8d)
+EXIT_STATUS=0
+EXIT_LOGS=0
+(no rows)
+EXIT_ARTIFACTS=0
+── decision 1/1  pdc-cf8a204d-5476-49e4-83fa-dd90125bd2e0  (attempt 1, 2026-10-12T09:19:08Z) ──
+selected    fixed_pool node win-q04
+  capacity  4 cpu / 8 GiB
+  region    fake-east
+fallback_chain: fixed_pool_capacity
+candidates_considered: 1   spec_hash: 074e89b1486e1f0e0d82c96397c53098f3dc446621a991f61afa890fb341deb1
+rejections: (none)
+fixed_pool_state: online=1 free_cpu=4/4 free_mem=8/8GiB
+storage_locality: storage=fake-east compute=fake-east same_region=true internal_endpoints=true
+network: egress_class=registries max_external_bytes=209715200 est_external_bytes=209715200
+estimated_cost: total=0.1963 CNY (compute=0.04 network=0.1563 retry=0)
+runtime: registry.internal/example/node@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  cache_hit_expected=unknown
+node_image_revision: (unpinned)
+lease_id           -
+runtime_cache_hit  -
+outcome_state      Acquiring
+actual_cost.total  -
+
+EXIT_EVIDENCE=0

@@ -1,0 +1,67 @@
+[
+ {
+  "name": "v030: real prior-release DB present with expected user_version=0 (hot journal carried: yes)",
+  "ok": true,
+  "detail": "uv=0 integrity=ok"
+ },
+ {
+  "name": "v030: candidate open upgrades/keeps schema at head 2 with integrity ok",
+  "ok": true,
+  "detail": "uv=2 integrity=ok"
+ },
+ {
+  "name": "v030: prior real job rows preserved byte-for-business (ids+states unchanged)",
+  "ok": true,
+  "detail": "1→1 job-872a820a-e880-4317-bd21-fff0e68dac45:Acquiring"
+ },
+ {
+  "name": "v030: second open is a no-op (no double migration, state stable)",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "v050: real prior-release DB present with expected user_version=1 (hot journal carried: yes)",
+  "ok": true,
+  "detail": "uv=1 integrity=ok"
+ },
+ {
+  "name": "v050: candidate open upgrades/keeps schema at head 2 with integrity ok",
+  "ok": true,
+  "detail": "uv=2 integrity=ok"
+ },
+ {
+  "name": "v050: prior real job rows preserved byte-for-business (ids+states unchanged)",
+  "ok": true,
+  "detail": "1→1 job-ec5d6ed8-73a2-4798-9238-399e79eae655:Acquiring"
+ },
+ {
+  "name": "v050: second open is a no-op (no double migration, state stable)",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "refusal: user_version=3 > head=2 rejected with IncompatibleStoreSchemaError (older binary refuses newer schema)",
+  "ok": true,
+  "detail": "IncompatibleStoreSchemaError: control-plane schema 3 is newer than supported 2"
+ },
+ {
+  "name": "refusal: rejected open leaves the DB file byte-identical (sha256 before==after)",
+  "ok": true,
+  "detail": "8e6ff172f5f2==8e6ff172f5f2"
+ },
+ {
+  "name": "recovery: candidate serve boots on migrated old DB and accepts a new job submit",
+  "ok": true,
+  "detail": "job=job-4518f494-001f-475e-a3d6-4ed80f4d0473"
+ },
+ {
+  "name": "recovery: post-crash reopen passes integrity_check with schema head intact",
+  "ok": true,
+  "detail": "integrity=ok uv=2"
+ },
+ {
+  "name": "recovery: both jobs (migrated old + new) survive the crash",
+  "ok": true,
+  "detail": "job-4518f494-001f-475e-a3d6-4ed80f4d0473:Queued,job-872a820a-e880-4317-bd21-fff0e68dac45:Acquiring"
+ }
+]

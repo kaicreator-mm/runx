@@ -1,0 +1,59 @@
+control plane up at http://127.0.0.1:51884 (tmp C:\Users\15549\AppData\Local\Temp\ecf-e2e-q6NWaC)
+✓ control_plane_health — deployment=e2e
+✓ pool_node_registered
+✓ pool_agent_heartbeat_ack — first heartbeat accepted
+✓ job1_submitted — job_id=job-694d32e1-bf06-49f1-ae58-e694f9d3ad40
+✓ AC1 job1 Completed — state=Completed last_error=-
+✓ AC1 job1 exit_code 0 — exit_code=0
+✓ AC1 logs contain stdout marker — 1 log lines
+✓ AC1 artifact in storage (jobs/{id}/artifacts/) — content="e2e-ok"
+✓ AC10 artifact sha256 + size correct — sha256=676b1f201a3c… size=6
+✓ AC1 evidence recorded — 1 decision(s)
+✓ AC1 evidence selected fixed_pool node — fixed_pool
+✓ AC1 evidence spec_hash matches stored spec
+✓ AC1 evidence fallback_chain includes fixed_pool_capacity — fixed_pool_capacity
+✓ AC1 evidence estimated_cost non-null (§20 congestion-priced)
+✓ AC1 evidence runtime digest matches (AC6)
+✓ pool artificially occupied — allocated 3cpu/7GiB of 4/8
+✓ AC2 job2 placed on an elastic lease — state=Acquiring lease=lease-01b3c397-9c01-474a-8f97-c24f67fada5a
+✓ AC2 evidence selected elastic + provider fake — elastic/fake
+✓ AC2 fallback_chain shows fixed_pool_capacity stage — fixed_pool_capacity→elastic_spot
+✓ AC2 rejections explain why not the fixed pool (§19) — insufficient capacity: free 1cpu/1GiB < required 2cpu/2GiB
+✓ AC2 job2 Completed on elastic worker — state=Completed last_error=-
+✓ AC2 job2 exit_code 0 — exit_code=0
+✓ AC2 logs contain elastic marker
+✓ AC2 artifact uploaded by elastic worker
+✓ AC2 lease released after job completion — state=Released
+✓ AC2 fake instance gone (no resource leak) — resource_id=fake-i-8dfd9e7cc13d
+
+CHECK                                                         PASS  DETAIL
+------------------------------------------------------------  ----  ----------------------------------------------------------------
+control_plane_health                                          yes   deployment=e2e
+pool_node_registered                                          yes   -
+pool_agent_heartbeat_ack                                      yes   first heartbeat accepted
+job1_submitted                                                yes   job_id=job-694d32e1-bf06-49f1-ae58-e694f9d3ad40
+AC1 job1 Completed                                            yes   state=Completed last_error=-
+AC1 job1 exit_code 0                                          yes   exit_code=0
+AC1 logs contain stdout marker                                yes   1 log lines
+AC1 artifact in storage (jobs/{id}/artifacts/)                yes   content="e2e-ok"
+AC10 artifact sha256 + size correct                           yes   sha256=676b1f201a3c… size=6
+AC1 evidence recorded                                         yes   1 decision(s)
+AC1 evidence selected fixed_pool node                         yes   fixed_pool
+AC1 evidence spec_hash matches stored spec                    yes   -
+AC1 evidence fallback_chain includes fixed_pool_capacity      yes   fixed_pool_capacity
+AC1 evidence estimated_cost non-null (§20 congestion-priced)  yes   -
+AC1 evidence runtime digest matches (AC6)                     yes   -
+pool artificially occupied                                    yes   allocated 3cpu/7GiB of 4/8
+AC2 job2 placed on an elastic lease                           yes   state=Acquiring lease=lease-01b3c397-9c01-474a-8f97-c24f67fada5a
+AC2 evidence selected elastic + provider fake                 yes   elastic/fake
+AC2 fallback_chain shows fixed_pool_capacity stage            yes   fixed_pool_capacity→elastic_spot
+AC2 rejections explain why not the fixed pool (§19)           yes   insufficient capacity: free 1cpu/1GiB < required 2cpu/2GiB
+AC2 job2 Completed on elastic worker                          yes   state=Completed last_error=-
+AC2 job2 exit_code 0                                          yes   exit_code=0
+AC2 logs contain elastic marker                               yes   -
+AC2 artifact uploaded by elastic worker                       yes   -
+AC2 lease released after job completion                       yes   state=Released
+AC2 fake instance gone (no resource leak)                     yes   resource_id=fake-i-8dfd9e7cc13d
+
+e2e: PASS — 26/26 checks (job1=job-694d32e1-bf06-49f1-ae58-e694f9d3ad40 job2=job-473319b4-f083-475d-8e57-2e6c2a8b8c2c lease=lease-01b3c397-9c01-474a-8f97-c24f67fada5a)
+EXIT_E2E=0

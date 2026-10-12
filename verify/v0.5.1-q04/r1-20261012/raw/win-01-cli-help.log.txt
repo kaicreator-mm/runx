@@ -1,0 +1,29 @@
+ecf — Ephemeral Compute Fabric
+
+A control plane schedules short-lived jobs onto fixed-pool or spot compute;
+node agents run them; jobs, logs, artifacts and evidence survive machine death.
+
+Usage: ecf <command> [options]
+
+Quickstart — one command, then do everything in the browser:
+  ecf admin --dev        embedded control plane + web console → http://127.0.0.1:8788
+                         first boot: set ECF_ADMIN_BOOTSTRAP_PASSWORD → login as admin
+                         → Nodes: start agent → Jobs: submit & watch
+  CLI path: ecf serve --dev · ecf submit · ecf logs · ecf status · self-test: ecf e2e
+
+Commands — `ecf <command> --help` for options:
+  serve                       control plane (--dev = fake provider + local storage)
+  agent / agent-boot          run a worker node · mint its token
+  submit status jobs logs     generic job API (idempotent submit, logs, artifacts,
+  cancel artifacts evidence   placement evidence)
+  offers                      spot market data — no control plane needed
+  leases lease-release pool   compute inventory (leases & fixed-pool nodes)
+  woodpecker scale            queue-driven CI autoscaler loop
+  admin                       management web console (http://127.0.0.1:8788)
+  verify offers / verify lifecycle / verify cleanup   live cloud checks (REAL cost!)
+  e2e                         local end-to-end self-test (fixed pool + spot overflow)
+
+Global: --config <file> · --cp <url> · --token <t> · --json
+More:   docs/USAGE.md (jobs & JobSpec) · docs/OPERATIONS.md (deploy, config, env vars)
+
+EXIT_HELP=0

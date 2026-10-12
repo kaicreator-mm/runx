@@ -1,0 +1,7 @@
+v030: BEFORE user_version=0 integrity=ok jobs=job-872a820a-e880-4317-bd21-fff0e68dac45:Acquiring
+v030: AFTER user_version=2 integrity=ok jobs=job-872a820a-e880-4317-bd21-fff0e68dac45:Acquiring
+v050: BEFORE user_version=1 integrity=ok jobs=job-ec5d6ed8-73a2-4798-9238-399e79eae655:Acquiring
+v050: AFTER user_version=2 integrity=ok jobs=job-ec5d6ed8-73a2-4798-9238-399e79eae655:Acquiring
+refusal: err=IncompatibleStoreSchemaError:control-plane schema 3 is newer than supported 2 sha_before=8e6ff172f5f22f95 sha_after=8e6ff172f5f22f95
+recovery: submit exit=0 job=job-4518f494-001f-475e-a3d6-4ed80f4d0473
+recovery: after SIGKILL user_version=2 integrity=ok jobs=job-4518f494-001f-475e-a3d6-4ed80f4d0473:Queued,job-872a820a-e880-4317-bd21-fff0e68dac45:Acquiring

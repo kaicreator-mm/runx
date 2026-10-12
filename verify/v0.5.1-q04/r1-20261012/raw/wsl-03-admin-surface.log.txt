@@ -1,0 +1,8 @@
+ECF Admin listening on http://127.0.0.1:18788
+  control plane: http://127.0.0.1:9999
+  db: /home/cc/q04-v051/.ecf-admin-q04/admin.sqlite
+ADMIN_READY=1
+admin_root_http=302
+admin_login_page_http=200
+admin_badlogin_http=401
+ADMIN_STOPPED

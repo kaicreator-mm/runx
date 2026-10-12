@@ -1,0 +1,2 @@
+POST /tokens status=302 location=/tokens?err=%E4%BB%85%20admin%20%E5%8F%AF%E7%AD%BE%E5%8F%91%20admin%20token
+GET /tokens?err=%E4%BB%85%20admin%20%E5%8F%A… status=200 errRendered=false

@@ -1,0 +1,10 @@
+ECF control plane listening on http://127.0.0.1:18795
+  deployment:   q04-v050  (dev mode)
+  home region:  fake-east
+  config file:  C:\xDev\kAiCreator\_tmp\q04-sqlite\v050\run\cfg.json
+  db:           C:/xDev/kAiCreator/_tmp/q04-sqlite/v050/run/ecf.sqlite
+  storage:      fs (.ecf/storage)
+  providers:    fake
+  admin token:  required (Bearer)
+  endpoints:    GET http://127.0.0.1:18795/v1/health · POST http://127.0.0.1:18795/v1/jobs · GET http://127.0.0.1:18795/v1/leases · GET http://127.0.0.1:18795/v1/pool/nodes
+Press Ctrl+C to stop.
