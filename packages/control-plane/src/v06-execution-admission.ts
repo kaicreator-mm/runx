@@ -89,6 +89,9 @@ export async function admitAndPinV06DockerExecution(
   const result = await admitV06DockerExecution(input, deps);
   if (result.admission !== "ADMITTED") return result;
   const pinned = result.selected;
+  if (pinned.selected_backend !== "docker") {
+    return { admission: "UNSUPPORTED", intent: V06BuildIntentSchema.parse(input), reason: "unqualified backend" };
+  }
   // Avoid wrapping an effect in a transaction: only immutable plan metadata
   // is stored here. Future caller MUST observe current Lease/gate at dispatch.
   const record = store.createV06ProductRecord({
@@ -104,9 +107,8 @@ export async function admitAndPinV06DockerExecution(
   const checked = V06AdmittedExecutionPlanSchema.safeParse(record.payload);
   if (!checked.success || record.state !== "ADMITTED" ||
       checked.data.plan_id !== pinned.plan_id ||
-      checked.data.selected_backend !== pinned.selected_backend ||
-      checked.data.verified_oci_manifest_digest !==
-        (pinned.selected_backend === "docker" ? pinned.verified_oci_manifest_digest : "") ||
+      checked.data.selected_backend !== "docker" ||
+      checked.data.verified_oci_manifest_digest !== pinned.verified_oci_manifest_digest ||
       checked.data.build_input_fingerprint !== pinned.build_input_fingerprint ||
       checked.data.network_profile_revision !== pinned.network_profile_revision) {
     return { admission: "BLOCKED", intent: V06BuildIntentSchema.parse(input),
