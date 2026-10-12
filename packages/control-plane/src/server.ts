@@ -14,6 +14,7 @@ import type {
   Provider,
   RuntimeRef,
   RuntimeRevision,
+  RuntimeRevisionExecutionIdentity,
   StorageBackend,
   StorageCredentials,
 } from "@ecf/contracts";
@@ -54,6 +55,8 @@ export interface ControlPlaneDeps {
   storageCredentialsFactory?: StorageCredentialsFactory;
   /** Resolves runtime refs to full revisions for assignments (§7.4). */
   runtimeRegistry?: (ref: RuntimeRef) => RuntimeRevision | undefined;
+  /** Narrow READY execution identity for the gated OCI lane. */
+  runtimeIdentityRegistry?: (ref: RuntimeRef) => RuntimeRevisionExecutionIdentity | undefined;
   /** ENV003 internal lifecycle authority; API002/WIR001 may supply it later. */
   environmentService?: EnvironmentService;
   /** Market-data snapshot source for the catalog loop (§18). */
@@ -200,6 +203,7 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     },
     storageCredentialsFactory: deps.storageCredentialsFactory ?? defaultStorageCredentialsFactory(config, clock),
     runtimeRegistry: deps.runtimeRegistry ?? domainBase?.runtimeRegistry,
+    runtimeIdentityRegistry: deps.runtimeIdentityRegistry ?? domainBase?.runtimeIdentityRegistry,
   });
   // Elastic workers bootstrap with a lease-bound agent token (§16); the
   // agent_id slot carries the lease id — real agent ids appear at heartbeat.
