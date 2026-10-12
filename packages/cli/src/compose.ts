@@ -319,6 +319,9 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
     storage,
     storageCredentialsFactory,
     ...(domain != null ? { v06DeploymentDomain: domain } : {}),
+    ...(config.v06.ingress.enabled && config.v06.ingress.approvedCellIngressIdentityRef != null
+      ? { v06CellIngressIdentity: config.v06.ingress.approvedCellIngressIdentityRef }
+      : {}),
   });
 
   // WIR001: surface the capability fail-closed matrix as composition warnings
