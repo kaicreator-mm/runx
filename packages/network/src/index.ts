@@ -166,3 +166,8 @@ export type {
   NamespaceTargetVerification,
   NetworkNamespaceTarget,
 } from "./namespace-target.ts";
+
+// v0.6 G01 ingress surfaces — X01 single export convergence.
+export * from "./v06-ingress-guard.ts";
+export * from "./v06-ingress-provider.ts";
+export * from "./v06-cloudflare-tunnel-adapter.ts";
