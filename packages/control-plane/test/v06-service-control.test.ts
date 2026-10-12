@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { stopV06Service } from "../src/v06-service-control.ts";
+import { stopV06Service, stopV06ServiceOnce } from "../src/v06-service-control.ts";
+import { SqliteStore } from "../src/store/sqlite.ts";
 import type { V06Service, V06ServiceExecutionControl } from "../../contracts/src/v06-service.ts";
 import type { V06ServiceControlPorts } from "../src/v06-service-control.ts";
 
@@ -90,5 +91,83 @@ describe("E01 exact Environment-owner Service stop admission", () => {
     x.getCurrentOwner.mockResolvedValueOnce(observed).mockResolvedValueOnce({ ...observed, epoch: 4 });
     expect((await stopV06Service({ service, control }, x.ports)).state).toBe("AMBIGUOUS");
     expect(x.verifyTerminated).not.toHaveBeenCalled();
+  });
+});
+
+describe("E01 durable Service stop journal / no effect replay", () => {
+  it("executes once and returns STOPPED idempotently for the exact same control key", async () => {
+    const store = new SqliteStore(":memory:");
+    try {
+      const x = rig();
+      const input = {
+        service, control, effective_tenant: "tenant-a",
+        now: () => "2026-10-12T08:00:00Z",
+      };
+      const a = await stopV06ServiceOnce(input, x.ports, store);
+      const b = await stopV06ServiceOnce(input, x.ports, store);
+      expect(a.state).toBe("STOPPED");
+      expect(b).toEqual(a);
+      expect(x.drainAndStop).toHaveBeenCalledTimes(1);
+      expect(x.revokeIngress).toHaveBeenCalledTimes(1);
+      expect(store.getV06ProductRecord({
+        effective_tenant: "tenant-a",
+        record_kind: "effect_receipt",
+        record_id: "service-stop:ctl-01",
+      })?.revision).toBe(3);
+    } finally { store.close(); }
+  });
+
+  it("does not replay a pending claimed stop after a crashed handler", async () => {
+    const store = new SqliteStore(":memory:");
+    try {
+      store.createV06ProductRecord({
+        effective_tenant: "tenant-a", record_kind: "effect_receipt",
+        record_id: "service-stop:ctl-01",
+        create_request_key: "service-stop:ctl-01",
+        state: "ADMITTED",
+        payload: {
+          service_id: service.service_id, env_id: control.env_id,
+          execution_id: control.execution_id, owner_id: control.owner_id,
+          generation: control.generation, lease_id: control.lease_id, epoch: control.epoch,
+          agent_incarnation_id: control.agent_incarnation_id,
+          operation: control.operation, desired_revision: control.desired_revision,
+        },
+        created_at: "2026-10-12T08:00:00Z", updated_at: "2026-10-12T08:00:00Z",
+      });
+      store.compareAndSwapV06ProductRecord({
+        effective_tenant: "tenant-a", record_kind: "effect_receipt",
+        record_id: "service-stop:ctl-01", expected_revision: 1,
+        next_state: "CLAIMED",
+        next_payload: {
+          service_id: service.service_id, env_id: control.env_id,
+          execution_id: control.execution_id, owner_id: control.owner_id,
+          generation: control.generation, lease_id: control.lease_id, epoch: control.epoch,
+          agent_incarnation_id: control.agent_incarnation_id,
+          operation: control.operation, desired_revision: control.desired_revision,
+        },
+        updated_at: "2026-10-12T08:01:00Z",
+      });
+      const x = rig();
+      const result = await stopV06ServiceOnce({
+        service, control, effective_tenant: "tenant-a",
+        now: () => "2026-10-12T08:02:00Z",
+      }, x.ports, store);
+      expect(result.state).toBe("AMBIGUOUS");
+      expect(x.drainAndStop).not.toHaveBeenCalled();
+    } finally { store.close(); }
+  });
+
+  it("rejects reuse of exact control key for different execution/epoch without effect", async () => {
+    const store = new SqliteStore(":memory:");
+    try {
+      const x = rig();
+      const now = () => "2026-10-12T08:00:00Z";
+      await stopV06ServiceOnce({ service, control, effective_tenant: "tenant-a", now }, x.ports, store);
+      await expect(stopV06ServiceOnce({
+        service, control: { ...control, epoch: 4 },
+        effective_tenant: "tenant-a", now,
+      }, x.ports, store)).rejects.toThrow();
+      expect(x.drainAndStop).toHaveBeenCalledTimes(1);
+    } finally { store.close(); }
   });
 });
