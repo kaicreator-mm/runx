@@ -1,0 +1,228 @@
+{
+ "measuredProfile": {
+  "deployment": "tenant-q01-stsec01",
+  "listen": {
+   "host": "127.0.0.1",
+   "port": 8787,
+   "provenance": "measured"
+  },
+  "exposure": "loopback-only",
+  "ingress": [],
+  "accessPolicy": {
+   "adminToken": {
+    "present": true,
+    "source": "env"
+   },
+   "serviceTokens": [],
+   "trustedCallers": [
+    {
+     "role": "admin",
+     "authenticatedVia": "bearer-admin-token"
+    },
+    {
+     "role": "worker",
+     "authenticatedVia": "signed-agent-token"
+    },
+    {
+     "role": "service",
+     "authenticatedVia": "assertion-channel"
+    }
+   ]
+  },
+  "processes": {
+   "controlPlaneInstances": 1,
+   "verifierInstances": 1,
+   "nonceStore": "in-memory"
+  }
+ },
+ "measuredVerdict": {
+  "status": "QUALIFIED",
+  "findings": [],
+  "oracle": {
+   "trustedCallers": [
+    {
+     "role": "admin",
+     "authenticatedVia": "bearer-admin-token"
+    },
+    {
+     "role": "worker",
+     "authenticatedVia": "signed-agent-token"
+    },
+    {
+     "role": "service",
+     "authenticatedVia": "assertion-channel"
+    }
+   ]
+  }
+ },
+ "falseQualificationMatrix": [
+  {
+   "label": "cli-config-default provenance (loopback from config is NOT evidence)",
+   "status": "NOT_QUALIFIED",
+   "codes": [
+    "LISTEN_PROVENANCE_UNMEASURED"
+   ]
+  },
+  {
+   "label": "hostname bind (never classifiable)",
+   "status": "NOT_QUALIFIED",
+   "codes": [
+    "HOSTNAME_BIND_UNCLASSIFIABLE",
+    "INGRESS_FACTS_MISSING"
+   ]
+  },
+  {
+   "label": "public exposure claim",
+   "status": "BLOCKED",
+   "codes": [
+    "EXPOSURE_PUBLIC"
+   ]
+  },
+  {
+   "label": "public bind under private-network claim",
+   "status": "BLOCKED",
+   "codes": [
+    "EXPOSURE_CONTRADICTION",
+    "INGRESS_FACTS_MISSING"
+   ]
+  },
+  {
+   "label": "two CP instances (in-memory nonce defeated)",
+   "status": "BLOCKED",
+   "codes": [
+    "SINGLE_INSTANCE_REQUIRED"
+   ]
+  },
+  {
+   "label": "shared-durable nonce claim (unsupported by this build)",
+   "status": "NOT_QUALIFIED",
+   "codes": [
+    "NONCE_SCOPE_UNSUPPORTED"
+   ]
+  },
+  {
+   "label": "admin token absent",
+   "status": "NOT_QUALIFIED",
+   "codes": [
+    "ADMIN_TOKEN_ABSENT"
+   ]
+  },
+  {
+   "label": "no trusted callers declared (no positive oracle)",
+   "status": "NOT_QUALIFIED",
+   "codes": [
+    "TRUSTED_CALLERS_UNDECLARED"
+   ]
+  },
+  {
+   "label": "unknown upstream proxy in path",
+   "status": "BLOCKED",
+   "codes": [
+    "UNKNOWN_UPSTREAM_PROXY"
+   ]
+  },
+  {
+   "label": "unknown service token declared",
+   "status": "BLOCKED",
+   "codes": [
+    "UNKNOWN_SERVICE_TOKEN"
+   ]
+  },
+  {
+   "label": "private bind WITHOUT any external-deny ingress fact (no inferred denial)",
+   "status": "NOT_QUALIFIED",
+   "codes": [
+    "INGRESS_FACTS_MISSING"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "name": "D01 measured profile: verdict QUALIFIED from measured bind/exposure/process/token facts",
+   "ok": true,
+   "detail": "QUALIFIED"
+  },
+  {
+   "name": "oracle reconciliation: admin/bearer-admin-token — reproduced on the real host",
+   "ok": true,
+   "detail": "trusted Admin bearer: POST /v1/jobs -> 201 created; idempotent replay -> 200 same job created=false (exactly-once)"
+  },
+  {
+   "name": "oracle reconciliation: worker/signed-agent-token — reproduced on the real host",
+   "ok": true,
+   "detail": "trusted worker (signed agent token HMAC): heartbeat on real lease -> ack epoch_ok=true"
+  },
+  {
+   "name": "oracle reconciliation: service/assertion-channel — reproduced on the real host",
+   "ok": true,
+   "detail": "trusted service (HMAC assertion): signed JFR on same-tenant READY revision -> 202 created (positive oracle)"
+  },
+  {
+   "name": "oracle reconciliation: measured exposure matches real external probes (Docker netns all denied; WSL mirrored loopback bridge recorded)",
+   "ok": true,
+   "detail": "docker={\"probes\":28,\"allDenied\":true} wsl={\"loopbackBridged\":true,\"lanDenied\":true}"
+  },
+  {
+   "name": "false-qualification matrix: cli-config-default provenance (loopback from config is NOT evidence) -> NOT_QUALIFIED (never QUALIFIED)",
+   "ok": true,
+   "detail": "LISTEN_PROVENANCE_UNMEASURED"
+  },
+  {
+   "name": "false-qualification matrix: hostname bind (never classifiable) -> NOT_QUALIFIED (never QUALIFIED)",
+   "ok": true,
+   "detail": "HOSTNAME_BIND_UNCLASSIFIABLE,INGRESS_FACTS_MISSING"
+  },
+  {
+   "name": "false-qualification matrix: public exposure claim -> BLOCKED (never QUALIFIED)",
+   "ok": true,
+   "detail": "EXPOSURE_PUBLIC"
+  },
+  {
+   "name": "false-qualification matrix: public bind under private-network claim -> BLOCKED (never QUALIFIED)",
+   "ok": true,
+   "detail": "EXPOSURE_CONTRADICTION,INGRESS_FACTS_MISSING"
+  },
+  {
+   "name": "false-qualification matrix: two CP instances (in-memory nonce defeated) -> BLOCKED (never QUALIFIED)",
+   "ok": true,
+   "detail": "SINGLE_INSTANCE_REQUIRED"
+  },
+  {
+   "name": "false-qualification matrix: shared-durable nonce claim (unsupported by this build) -> NOT_QUALIFIED (never QUALIFIED)",
+   "ok": true,
+   "detail": "NONCE_SCOPE_UNSUPPORTED"
+  },
+  {
+   "name": "false-qualification matrix: admin token absent -> NOT_QUALIFIED (never QUALIFIED)",
+   "ok": true,
+   "detail": "ADMIN_TOKEN_ABSENT"
+  },
+  {
+   "name": "false-qualification matrix: no trusted callers declared (no positive oracle) -> NOT_QUALIFIED (never QUALIFIED)",
+   "ok": true,
+   "detail": "TRUSTED_CALLERS_UNDECLARED"
+  },
+  {
+   "name": "false-qualification matrix: unknown upstream proxy in path -> BLOCKED (never QUALIFIED)",
+   "ok": true,
+   "detail": "UNKNOWN_UPSTREAM_PROXY"
+  },
+  {
+   "name": "false-qualification matrix: unknown service token declared -> BLOCKED (never QUALIFIED)",
+   "ok": true,
+   "detail": "UNKNOWN_SERVICE_TOKEN"
+  },
+  {
+   "name": "false-qualification matrix: private bind WITHOUT any external-deny ingress fact (no inferred denial) -> NOT_QUALIFIED (never QUALIFIED)",
+   "ok": true,
+   "detail": "INGRESS_FACTS_MISSING"
+  },
+  {
+   "name": "false-qualification matrix: NONE of the unsafe declarations ever yield QUALIFIED",
+   "ok": true,
+   "detail": "11 rows"
+  }
+ ],
+ "passed": 17,
+ "failed": 0
+}

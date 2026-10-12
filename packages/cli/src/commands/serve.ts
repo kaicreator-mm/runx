@@ -41,6 +41,7 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
   const system = buildSystem(config, {
     dev: values.dev,
     env: ctx.env,
+    configSource: source,
     warn: (msg) => ctx.stderr(`[ecf] warning: ${msg}`),
   });
 

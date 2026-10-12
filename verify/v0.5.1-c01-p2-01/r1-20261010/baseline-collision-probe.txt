@@ -1,0 +1,4 @@
+BASELINE accepted hostile request: true
+BASELINE fp(empty_env)   = 7e592a47db4e8413587669f41c7605ea3e2dd4c5099c66391e173063ace53747
+BASELINE fp(hostile_env) = 7e592a47db4e8413587669f41c7605ea3e2dd4c5099c66391e173063ace53747
+WRONG SAME-KEY REPLAY (collide): true

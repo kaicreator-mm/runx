@@ -1,0 +1,257 @@
+{
+  "tables": [
+    "agents",
+    "allocations",
+    "artifacts",
+    "assignments",
+    "breakglass_ssh",
+    "catalog",
+    "checkpoints",
+    "enforcement_bindings",
+    "environment_executions",
+    "environment_operations",
+    "environment_placement_rejections",
+    "environment_runtime_owners",
+    "environments",
+    "evidence",
+    "job_revision_bindings",
+    "jobs",
+    "jobs_logs",
+    "leases",
+    "network_usage",
+    "node_image_registry_state",
+    "node_image_revisions",
+    "pool_nodes",
+    "reuse_catalog",
+    "reuse_catalog_publications",
+    "runtime_build_operations",
+    "runtime_build_sources",
+    "runtime_consumer_references",
+    "runtime_revisions",
+    "woodpecker_leases"
+  ],
+  "jobs": [
+    {
+      "id": "job-46e1f547-3c62-44c2-ad1d-c8da7e9fa918",
+      "tenant": "tenant-q03-t01",
+      "state": "Completed",
+      "idempotency_key": "q03-key-1-1791791642498",
+      "attempt": 1,
+      "lease_id": null,
+      "created_at": "2026-10-12T07:54:02Z",
+      "started_at": "2026-10-12T07:54:03Z",
+      "finished_at": "2026-10-12T07:54:05Z"
+    },
+    {
+      "id": "job-7138f398-ffd1-4711-a1a1-b58248ea66cf",
+      "tenant": "tenant-q03-t01",
+      "state": "Completed",
+      "idempotency_key": "q03-key-2-1791791645600",
+      "attempt": 1,
+      "lease_id": null,
+      "created_at": "2026-10-12T07:54:05Z",
+      "started_at": "2026-10-12T07:54:05Z",
+      "finished_at": "2026-10-12T07:54:07Z"
+    },
+    {
+      "id": "job-9e9c6aaa-a2c1-44e0-af8b-5e3e83ecedf6",
+      "tenant": "tenant-q03-t01",
+      "state": "Completed",
+      "idempotency_key": "q03-key-craft-1791791647749",
+      "attempt": 1,
+      "lease_id": null,
+      "created_at": "2026-10-12T07:54:07Z",
+      "started_at": "2026-10-12T07:54:08Z",
+      "finished_at": "2026-10-12T07:54:09Z"
+    },
+    {
+      "id": "job-aaf344ca-dd26-47e7-82bc-2b9aadda2234",
+      "tenant": "tenant-q03-t01",
+      "state": "Completed",
+      "idempotency_key": "q03-key-4-1791791652297",
+      "attempt": 1,
+      "lease_id": null,
+      "created_at": "2026-10-12T07:54:12Z",
+      "started_at": "2026-10-12T07:54:52Z",
+      "finished_at": "2026-10-12T07:54:53Z"
+    },
+    {
+      "id": "job-d068c15c-280f-4c58-bd96-b7bfa27d762e",
+      "tenant": "tenant-q03-t01",
+      "state": "Failed",
+      "idempotency_key": "q03-key-5-1791791694437",
+      "attempt": 1,
+      "lease_id": null,
+      "created_at": "2026-10-12T07:54:54Z",
+      "started_at": "2026-10-12T07:54:55Z",
+      "finished_at": "2026-10-12T07:55:00Z"
+    }
+  ],
+  "job_revision_bindings": [
+    {
+      "tenant": "tenant-q03-t01",
+      "job_id": "job-46e1f547-3c62-44c2-ad1d-c8da7e9fa918",
+      "revision_id": "runtime-runtime-build-8d7b3fdc-7299-4a02-a586-664b09b30bc1",
+      "idempotency_key": "q03-key-1-1791791642498",
+      "fingerprint": "1515a6ba20ba45810daec1faaa927a4b66f299ebd2bd12139c86a41d76f1574f",
+      "created_at": "2026-10-12T07:54:02Z"
+    },
+    {
+      "tenant": "tenant-q03-t01",
+      "job_id": "job-7138f398-ffd1-4711-a1a1-b58248ea66cf",
+      "revision_id": "runtime-runtime-build-8d7b3fdc-7299-4a02-a586-664b09b30bc1",
+      "idempotency_key": "q03-key-2-1791791645600",
+      "fingerprint": "c86e376c5bbe687916cdb1ab7fa65e32bcfc4b452a7457f2b4ebac357a43b83c",
+      "created_at": "2026-10-12T07:54:05Z"
+    },
+    {
+      "tenant": "tenant-q03-t01",
+      "job_id": "job-9e9c6aaa-a2c1-44e0-af8b-5e3e83ecedf6",
+      "revision_id": "runtime-runtime-build-8d7b3fdc-7299-4a02-a586-664b09b30bc1",
+      "idempotency_key": "q03-key-craft-1791791647749",
+      "fingerprint": "791673c2a05c266eab0cb23e159806683279e5b0525ca9d3bd7dc19d66fdfd17",
+      "created_at": "2026-10-12T07:54:07Z"
+    },
+    {
+      "tenant": "tenant-q03-t01",
+      "job_id": "job-aaf344ca-dd26-47e7-82bc-2b9aadda2234",
+      "revision_id": "runtime-runtime-build-8d7b3fdc-7299-4a02-a586-664b09b30bc1",
+      "idempotency_key": "q03-key-4-1791791652297",
+      "fingerprint": "e83e636f3a7f073951c70dfbd18cd6f0a8bc008363160de74cd1133fa100e179",
+      "created_at": "2026-10-12T07:54:12Z"
+    },
+    {
+      "tenant": "tenant-q03-t01",
+      "job_id": "job-d068c15c-280f-4c58-bd96-b7bfa27d762e",
+      "revision_id": "runtime-runtime-build-8d7b3fdc-7299-4a02-a586-664b09b30bc1",
+      "idempotency_key": "q03-key-5-1791791694437",
+      "fingerprint": "34d816a138d14341cf121d531beefa4ae04ebddfa3d00b6dd5a7aa0d676855e5",
+      "created_at": "2026-10-12T07:54:54Z"
+    }
+  ],
+  "runtime_consumer_references": [
+    {
+      "tenant": "tenant-q03-t01",
+      "revision_id": "runtime-runtime-build-8d7b3fdc-7299-4a02-a586-664b09b30bc1",
+      "consumer_kind": "job",
+      "consumer_id": "job-46e1f547-3c62-44c2-ad1d-c8da7e9fa918",
+      "certainty": "retained",
+      "created_at": "2026-10-12T07:54:02Z"
+    },
+    {
+      "tenant": "tenant-q03-t01",
+      "revision_id": "runtime-runtime-build-8d7b3fdc-7299-4a02-a586-664b09b30bc1",
+      "consumer_kind": "job",
+      "consumer_id": "job-7138f398-ffd1-4711-a1a1-b58248ea66cf",
+      "certainty": "retained",
+      "created_at": "2026-10-12T07:54:05Z"
+    },
+    {
+      "tenant": "tenant-q03-t01",
+      "revision_id": "runtime-runtime-build-8d7b3fdc-7299-4a02-a586-664b09b30bc1",
+      "consumer_kind": "job",
+      "consumer_id": "job-9e9c6aaa-a2c1-44e0-af8b-5e3e83ecedf6",
+      "certainty": "retained",
+      "created_at": "2026-10-12T07:54:07Z"
+    },
+    {
+      "tenant": "tenant-q03-t01",
+      "revision_id": "runtime-runtime-build-8d7b3fdc-7299-4a02-a586-664b09b30bc1",
+      "consumer_kind": "job",
+      "consumer_id": "job-aaf344ca-dd26-47e7-82bc-2b9aadda2234",
+      "certainty": "retained",
+      "created_at": "2026-10-12T07:54:12Z"
+    },
+    {
+      "tenant": "tenant-q03-t01",
+      "revision_id": "runtime-runtime-build-8d7b3fdc-7299-4a02-a586-664b09b30bc1",
+      "consumer_kind": "job",
+      "consumer_id": "job-d068c15c-280f-4c58-bd96-b7bfa27d762e",
+      "certainty": "retained",
+      "created_at": "2026-10-12T07:54:54Z"
+    }
+  ],
+  "runtime_revisions": [
+    {
+      "error": "no such column: manifest_media_type"
+    }
+  ],
+  "build_operations": [
+    {
+      "error": "no such table: build_operations"
+    }
+  ],
+  "assignments": [],
+  "enforcement_bindings": [
+    {
+      "job_id": "job-46e1f547-3c62-44c2-ad1d-c8da7e9fa918",
+      "lease_id": "q03-node-a",
+      "epoch": 1,
+      "policy_revision": "63dd3ac563dc884db830c6d7aceb66662807130fe59aa9bd8dbbd5d4c43bd8a3",
+      "status": "stale",
+      "last_reason": "job terminal; gate released"
+    },
+    {
+      "job_id": "job-7138f398-ffd1-4711-a1a1-b58248ea66cf",
+      "lease_id": "q03-node-a",
+      "epoch": 1,
+      "policy_revision": "63dd3ac563dc884db830c6d7aceb66662807130fe59aa9bd8dbbd5d4c43bd8a3",
+      "status": "stale",
+      "last_reason": "job terminal; gate released"
+    },
+    {
+      "job_id": "job-9e9c6aaa-a2c1-44e0-af8b-5e3e83ecedf6",
+      "lease_id": "q03-node-a",
+      "epoch": 1,
+      "policy_revision": "63dd3ac563dc884db830c6d7aceb66662807130fe59aa9bd8dbbd5d4c43bd8a3",
+      "status": "stale",
+      "last_reason": "job terminal; gate released"
+    },
+    {
+      "job_id": "job-aaf344ca-dd26-47e7-82bc-2b9aadda2234",
+      "lease_id": "q03-node-a",
+      "epoch": 1,
+      "policy_revision": "63dd3ac563dc884db830c6d7aceb66662807130fe59aa9bd8dbbd5d4c43bd8a3",
+      "status": "stale",
+      "last_reason": "job terminal; gate released"
+    },
+    {
+      "job_id": "job-d068c15c-280f-4c58-bd96-b7bfa27d762e",
+      "lease_id": "q03-node-a",
+      "epoch": 1,
+      "policy_revision": "63dd3ac563dc884db830c6d7aceb66662807130fe59aa9bd8dbbd5d4c43bd8a3",
+      "status": "stale",
+      "last_reason": "job terminal; gate released"
+    }
+  ],
+  "placement_decisions": [
+    {
+      "error": "no such table: placement_decisions"
+    }
+  ],
+  "leases": [],
+  "pool_nodes": [
+    {
+      "node_id": "q03-node-a",
+      "payload_json": "{\"node_id\":\"q03-node-a\",\"name\":\"q03 primary node\",\"arch\":\"x86_64\",\"isolation\":\"trusted_pool\",\"cpu_total\":16,\"memory_gib_total\":16,\"disk_gib_total\":0,\"gpu\":0,\"capabilities\":[],\"region\":\"fake-east\",\"status\":\"online\",\"cpu_allocated\":0,\"memory_gib_allocated\":0,\"agent_id\":\"q03-agent-a\",\"last_heartbeat\":\"2026-10-12T07:55:37Z\"}",
+      "updated_at": "2026-10-12T07:55:37Z"
+    }
+  ],
+  "agent_rows": [
+    {
+      "agent_id": "q03-agent-a",
+      "lease_id": "q03-node-a",
+      "epoch": 1,
+      "token_hash": null,
+      "last_seen": "2026-10-12T07:55:37Z",
+      "state": "stopping",
+      "idle_since": "2026-10-12T07:55:00.431Z"
+    }
+  ],
+  "counts": {
+    "jobs": 5,
+    "job_revision_bindings": 5,
+    "runtime_consumer_references": 5,
+    "ready_revisions": 0
+  }
+}

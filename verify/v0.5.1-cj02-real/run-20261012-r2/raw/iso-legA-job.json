@@ -1,0 +1,81 @@
+{
+  "job_id": "job-2210052d-cc70-4089-b87c-849148db3e9c",
+  "final": {
+    "job": {
+      "job_id": "job-2210052d-cc70-4089-b87c-849148db3e9c",
+      "spec": {
+        "job": {
+          "idempotency_key": "q03-iso-legA-1791776649837",
+          "tenant": "tenant-q03-t01",
+          "source": "revision",
+          "ssh_key": ""
+        },
+        "compute": {
+          "cpu": 1,
+          "memory_gib": 2,
+          "disk_gib": 5,
+          "scratch_gib": 0,
+          "gpu": 0,
+          "arch": "x86_64",
+          "interruptible": true,
+          "max_seconds": 600,
+          "isolation": "vm_or_trusted_pool",
+          "regions": [],
+          "provider": "",
+          "capabilities": [],
+          "billing": [
+            "spot",
+            "on_demand"
+          ]
+        },
+        "runtime": {
+          "image": "127.0.0.1:5000/q03/tenant-q03-t01/q03-iso-req-1791776648235-dae03463d2bb",
+          "digest": "sha256:ec4f10b20862a1f94fdccc0a37ecd9349a10a14bf0c7d942d690e492ed448ed2"
+        },
+        "storage": {},
+        "network": {
+          "egress_class": "registries",
+          "allowlist": [],
+          "budget_action": "deny"
+        },
+        "execution": {
+          "command": [
+            "/bin/sh",
+            "-c",
+            "echo SHOULD_NOT_RUN"
+          ],
+          "timeout_seconds": 60,
+          "side_effects": "none",
+          "env": {}
+        }
+      },
+      "state": "Failed",
+      "attempt": 1,
+      "lease_id": null,
+      "placement_id": "pdc-f3ac840d-9ffa-4685-989b-0cb50f488dd9",
+      "cancel_requested": false,
+      "created_at": "2026-10-12T03:44:09Z",
+      "updated_at": "2026-10-12T03:44:12Z",
+      "queued_at": "2026-10-12T03:44:09Z",
+      "started_at": "2026-10-12T03:44:11Z",
+      "finished_at": "2026-10-12T03:44:12Z",
+      "result": {
+        "state": "Failed",
+        "exit_code": null,
+        "message": "network gate requires the process backend (container netns join is not proven in this pack); refusing to launch outside the gate",
+        "artifacts": [],
+        "network_usage": null,
+        "cost": null,
+        "attempts": 1,
+        "started_at": "2026-10-12T03:44:11Z",
+        "finished_at": "2026-10-12T03:44:12Z"
+      },
+      "last_error": null,
+      "not_before": null
+    },
+    "lease": null,
+    "evidence_ids": [
+      "pdc-f3ac840d-9ffa-4685-989b-0cb50f488dd9"
+    ]
+  }
+}

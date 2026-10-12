@@ -1,0 +1,228 @@
+
+> @ecf/cli@0.1.0 test C:\xDev\kAiCreator\runx\runx-i263-t01\packages\cli
+> vitest run --project @ecf/cli
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i263-t01/packages/cli[39m
+
+ [31m❯[39m [30m[46m @ecf/cli [49m[39m test/tenant-config.test.ts [2m([22m[2m11 tests[22m[2m | [22m[31m11 failed[39m[2m)[22m[32m 61[2mms[22m[39m
+   [31m❯[39m tenant config contract (T01) [2m(11)[22m
+[31m     [31m×[31m explicit configured effective tenant is stable across loadConfig[39m[32m 11[2mms[22m[39m
+[31m     [31m×[31m explicit configured tenant survives serialize/reload unchanged[39m[32m 3[2mms[22m[39m
+[31m     [31m×[31m file-supplied explicit tenant resolves as configured[39m[32m 10[2mms[22m[39m
+[31m     [31m×[31m applies the safe fresh default only for a fresh, known (zero-config) deployment[39m[32m 1[2mms[22m[39m
+[31m     [31m×[31m does NOT apply the fresh default once a deployment identity is configured without a tenant (fail-closed)[39m[32m 8[2mms[22m[39m
+[31m     [31m×[31m rejects empty, whitespace-only, control-character and path-like tenants[39m[32m 2[2mms[22m[39m
+[31m     [31m×[31m denies any environment-variable tenant switch (no admin-supplied tenant via env)[39m[32m 1[2mms[22m[39m
+[31m     [31m×[31m never treats the configured deployment ID as the tenant[39m[32m 9[2mms[22m[39m
+[31m     [31m×[31m keeps file < programmatic precedence stable for the tenant[39m[32m 11[2mms[22m[39m
+[31m     [31m×[31m fail-closed diagnostic for unclassified persisted identity: no arbitrary tenant assignment[39m[32m 4[2mms[22m[39m
+[31m     [31m×[31m logs no sensitive secrets in resolutions, diagnostics or warnings[39m[32m 1[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/ssh-keys.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 144[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/compose.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 188[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/local-nodes.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 257[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/log-ingestion.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 342[2mms[22m[39m
+   [32m✓[39m agent log ingestion round-trip (real HTTP, no wire workaround) [2m(1)[22m
+     [33m[2m✓[22m[39m sendLogs → route accepts → stored logs retrievable via GET /v1/jobs/:id/logs[33m 340[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/market-poller.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 366[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/e2e.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 2197[2mms[22m[39m
+   [32m✓[39m ecf e2e — AC1 fixed pool + AC2 elastic overflow [2m(1)[22m
+     [33m[2m✓[22m[39m completes the full local loop with all acceptance checks green[33m 2196[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/ssh-access-durable.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 3479[2mms[22m[39m
+   [32m✓[39m CLI break-glass orchestration (D001) [2m(14)[22m
+     [33m[2m✓[22m[39m P1-06/D003: a second concurrent file-backed Store connection is REFUSED (single-active); same-Store racers still converge on ONE operation[33m 3270[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/cli.test.ts [2m([22m[2m24 tests[22m[2m)[22m[33m 8900[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(6)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 1013[2mms[22m[39m
+     [33m[2m✓[22m[39m S-T09 (post-D003 rebind): a second simultaneous real admin process is refused at single-active Store admission before listen/bootstrap; an orderly restart of the same deployment still succeeds without a secret[33m 5527[2mms[22m[39m
+     [33m[2m✓[22m[39m S-T10 (split-CP / shared-admin adversarial race): two real admin processes on different CP DBs share one fresh admin DB — both genuinely observe empty users, exactly one salted admin is persisted, the loser fails closed on UNIQUE(username) before listening with no secret leakage, and a later no-secret restart succeeds[33m 2026[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/critical-journeys.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 27012[2mms[22m[39m
+   [32m✓[39m INT001 Critical Journeys [2m(3)[22m
+     [33m[2m✓[22m[39m J1 (INT-U3/U4): CP start -> admin bootstrap -> gated assignment -> completion -> restart cycle; one authoritative gate path[33m 5029[2mms[22m[39m
+     [33m[2m✓[22m[39m J2 (INT-X3): CP restart with an ACTIVE assignment — outage heartbeats fail, store recovers, no duplicate enforcement[33m 21764[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 11 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/tenant-config.test.ts[2m > [22mtenant config contract (T01)[2m > [22mexplicit configured effective tenant is stable across loadConfig
+[31m[1mAssertionError[22m: expected undefined to be 'acme' // Object.is equality[39m
+
+[32m- Expected:[39m
+"acme"
+
+[31m+ Received:[39m
+undefined
+
+[36m [2m❯[22m test/tenant-config.test.ts:[2m33:27[22m[39m
+    [90m 31|[39m   it("explicit configured effective tenant is stable across loadConfig…
+    [90m 32|[39m     const { config, source } = loadConfig("", {}, { tenant: "acme" });
+    [90m 33|[39m     expect(config.tenant).toBe("acme");
+    [90m   |[39m                           [31m^[39m
+    [90m 34|[39m     expect(source).toBeNull();
+    [90m 35|[39m     expect(resolveEffectiveTenant(config, source)).toEqual({ kind: "co…
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/11]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/tenant-config.test.ts[2m > [22mtenant config contract (T01)[2m > [22mexplicit configured tenant survives serialize/reload unchanged
+[31m[1mAssertionError[22m: expected undefined to be 'acme' // Object.is equality[39m
+
+[32m- Expected:[39m
+"acme"
+
+[31m+ Received:[39m
+undefined
+
+[36m [2m❯[22m test/tenant-config.test.ts:[2m43:34[22m[39m
+    [90m 41|[39m     const serialized = JSON.stringify(first.config);
+    [90m 42|[39m     const second = loadConfig("", {}, JSON.parse(serialized));
+    [90m 43|[39m     expect(second.config.tenant).toBe("acme");
+    [90m   |[39m                                  [31m^[39m
+    [90m 44|[39m     expect(resolveEffectiveTenant(second.config, second.source)).toEqu…
+    [90m 45|[39m       kind: "configured",
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/11]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/tenant-config.test.ts[2m > [22mtenant config contract (T01)[2m > [22mfile-supplied explicit tenant resolves as configured
+[31m[1mAssertionError[22m: expected undefined to be 'file-tenant' // Object.is equality[39m
+
+[32m- Expected:[39m
+"file-tenant"
+
+[31m+ Received:[39m
+undefined
+
+[36m [2m❯[22m test/tenant-config.test.ts:[2m58:29[22m[39m
+    [90m 56|[39m     try {
+    [90m 57|[39m       const { config, source } = loadConfig(file, {}, {});
+    [90m 58|[39m       expect(config.tenant).toBe("file-tenant");
+    [90m   |[39m                             [31m^[39m
+    [90m 59|[39m       expect(resolveEffectiveTenant(config, source)).toEqual({ kind: "…
+    [90m 60|[39m     } finally {
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/11]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/tenant-config.test.ts[2m > [22mtenant config contract (T01)[2m > [22mapplies the safe fresh default only for a fresh, known (zero-config) deployment
+[31m[1mAssertionError[22m: expected undefined to be null[39m
+
+[32m- Expected:[39m
+null
+
+[31m+ Received:[39m
+undefined
+
+[36m [2m❯[22m test/tenant-config.test.ts:[2m67:27[22m[39m
+    [90m 65|[39m   it("applies the safe fresh default only for a fresh, known (zero-con…
+    [90m 66|[39m     const { config, source } = loadConfig("", {}, {});
+    [90m 67|[39m     expect(config.tenant).toBeNull();
+    [90m   |[39m                           [31m^[39m
+    [90m 68|[39m     expect(resolveEffectiveTenant(config, source)).toEqual({
+    [90m 69|[39m       kind: "fresh-default",
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/11]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/tenant-config.test.ts[2m > [22mtenant config contract (T01)[2m > [22mdoes NOT apply the fresh default once a deployment identity is configured without a tenant (fail-closed)
+[31m[1mAssertionError[22m: expected undefined to be null[39m
+
+[32m- Expected:[39m
+null
+
+[31m+ Received:[39m
+undefined
+
+[36m [2m❯[22m test/tenant-config.test.ts:[2m81:29[22m[39m
+    [90m 79|[39m     try {
+    [90m 80|[39m       const { config, source } = loadConfig(file, {}, {});
+    [90m 81|[39m       expect(config.tenant).toBeNull();
+    [90m   |[39m                             [31m^[39m
+    [90m 82|[39m       expect(resolveEffectiveTenant(config, source).kind).toBe("unreso…
+    [90m 83|[39m       expect(() => requireEffectiveTenant(config, source)).toThrowErro…
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/11]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/tenant-config.test.ts[2m > [22mtenant config contract (T01)[2m > [22mrejects empty, whitespace-only, control-character and path-like tenants
+[31m[1mAssertionError[22m: expected [Function] to throw an error[39m
+
+[32m- Expected:[39m
+null
+
+[31m+ Received:[39m
+undefined
+
+[36m [2m❯[22m test/tenant-config.test.ts:[2m93:54[22m[39m
+    [90m 91|[39m
+    [90m 92|[39m   it("rejects empty, whitespace-only, control-character and path-like …
+    [90m 93|[39m     expect(() => loadConfig("", {}, { tenant: "" })).toThrowError(/inv…
+    [90m   |[39m                                                      [31m^[39m
+    [90m 94|[39m     expect(() => loadConfig("", {}, { tenant: "   " })).toThrowError(/…
+    [90m 95|[39m     expect(() => loadConfig("", {}, { tenant: "bad\ttenant" })).toThro…
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/11]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/tenant-config.test.ts[2m > [22mtenant config contract (T01)[2m > [22mdenies any environment-variable tenant switch (no admin-supplied tenant via env)
+[31m[1mAssertionError[22m: expected function to throw an error, but it didn't[39m
+[36m [2m❯[22m test/tenant-config.test.ts:[2m101:63[22m[39m
+    [90m 99|[39m
+    [90m100|[39m   it("denies any environment-variable tenant switch (no admin-supplied…
+    [90m101|[39m     expect(() => loadConfig("", { ECF_TENANT: "other" }, {})).toThrowE…
+    [90m   |[39m                                                               [31m^[39m
+    [90m102|[39m     expect(() => loadConfig("", { ECF_TENANT: "other" }, {})).toThrowE…
+    [90m103|[39m     // Even an empty env value is a denied switch attempt, not a no-op.
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/11]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/tenant-config.test.ts[2m > [22mtenant config contract (T01)[2m > [22mnever treats the configured deployment ID as the tenant
+[31m[1mTypeError[22m: resolveEffectiveTenant is not a function[39m
+[36m [2m❯[22m test/tenant-config.test.ts:[2m114:26[22m[39m
+    [90m112|[39m     try {
+    [90m113|[39m       const { config, source } = loadConfig(file, {}, {});
+    [90m114|[39m       const resolution = resolveEffectiveTenant(config, source);
+    [90m   |[39m                          [31m^[39m
+    [90m115|[39m       expect(resolution.kind).not.toBe("configured");
+    [90m116|[39m       if (resolution.kind === "unresolved") {
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/11]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/tenant-config.test.ts[2m > [22mtenant config contract (T01)[2m > [22mkeeps file < programmatic precedence stable for the tenant
+[31m[1mTypeError[22m: requireEffectiveTenant is not a function[39m
+[36m [2m❯[22m test/tenant-config.test.ts:[2m130:14[22m[39m
+    [90m128|[39m     try {
+    [90m129|[39m       const fromFile = loadConfig(file, {}, {});
+    [90m130|[39m       expect(requireEffectiveTenant(fromFile.config, fromFile.source))…
+    [90m   |[39m              [31m^[39m
+    [90m131|[39m       const overridden = loadConfig(file, {}, { tenant: "prog-tenant" …
+    [90m132|[39m       expect(requireEffectiveTenant(overridden.config, overridden.sour…
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/11]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/tenant-config.test.ts[2m > [22mtenant config contract (T01)[2m > [22mfail-closed diagnostic for unclassified persisted identity: no arbitrary tenant assignment
+[31m[1mTypeError[22m: resolveEffectiveTenant is not a function[39m
+[36m [2m❯[22m test/tenant-config.test.ts:[2m142:26[22m[39m
+    [90m140|[39m     try {
+    [90m141|[39m       const { config, source } = loadConfig(file, {}, {});
+    [90m142|[39m       const resolution = resolveEffectiveTenant(config, source);
+    [90m   |[39m                          [31m^[39m
+    [90m143|[39m       expect(resolution.kind).toBe("unresolved");
+    [90m144|[39m       let message = "";
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/11]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/tenant-config.test.ts[2m > [22mtenant config contract (T01)[2m > [22mlogs no sensitive secrets in resolutions, diagnostics or warnings
+[31m[1mTypeError[22m: resolveEffectiveTenant is not a function[39m
+[36m [2m❯[22m test/tenant-config.test.ts:[2m170:24[22m[39m
+    [90m168|[39m       adminToken: ADMIN_TOKEN,
+    [90m169|[39m     });
+    [90m170|[39m     const resolution = resolveEffectiveTenant(config, source);
+    [90m   |[39m                        [31m^[39m
+    [90m171|[39m     let diagnostic = "";
+    [90m172|[39m     try {
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/11]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m9 passed[39m[22m[90m (10)[39m
+[2m      Tests [22m [1m[31m11 failed[39m[22m[2m | [22m[1m[32m58 passed[39m[22m[90m (69)[39m
+[2m   Start at [22m 19:07:41
+[2m   Duration [22m 29.82s[2m (tests 67%, import 21%, transform 12%)[22m
+
+C:\xDev\kAiCreator\runx\runx-i263-t01\packages\cli:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @ecf/cli@0.1.0 test: `vitest run --project @ecf/cli`
+Exit status 1

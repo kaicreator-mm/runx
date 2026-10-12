@@ -1,0 +1,44 @@
+[
+    {
+        "ProcessId":  27756,
+        "CommandLine":  "C:\\Users\\15549\\AppData\\Local\\fnm_multishells\\19812_1791745588044\\node.exe C:\\xDev\\kAiCreator\\runx\\runx-i308-q01\\packages\\cli\\src\\main.ts serve --config C:\\xDev\\kAiCreator\\_tmp\\i308-q01\\ecf.cp.json --host 127.0.0.1 --port 8787"
+    },
+    {
+        "ProcessId":  36796,
+        "CommandLine":  "C:\\Users\\15549\\AppData\\Local\\fnm_multishells\\19812_1791745588044\\node.exe C:\\xDev\\kAiCreator\\runx\\runx-i308-q01\\packages\\cli\\src\\main.ts admin --config C:\\xDev\\kAiCreator\\_tmp\\i308-q01\\ecf.admin.json --db C:\\xDev\\kAiCreator\\_tmp\\i308-q01\\admin.sqlite --host 127.0.0.1 --port 8788"
+    }
+]
+
+[
+    {
+        "ProcessId":  5756,
+        "CommandLine":  "C:\\Users\\15549\\AppData\\Local\\fnm_multishells\\9920_1791745966721\\node.exe C:\\xDev\\kAiCreator\\runx\\runx-i308-q01\\packages\\cli\\src\\main.ts serve --config C:\\xDev\\kAiCreator\\_tmp\\i308-q01\\ecf.cp.json --host 127.0.0.1 --port 8787"
+    },
+    {
+        "ProcessId":  25912,
+        "CommandLine":  "C:\\Users\\15549\\AppData\\Local\\fnm_multishells\\9920_1791745966721\\node.exe C:\\xDev\\kAiCreator\\runx\\runx-i308-q01\\packages\\cli\\src\\main.ts admin --config C:\\xDev\\kAiCreator\\_tmp\\i308-q01\\ecf.admin.json --db C:\\xDev\\kAiCreator\\_tmp\\i308-q01\\admin.sqlite --host 127.0.0.1 --port 8788"
+    }
+]
+
+[
+    {
+        "ProcessId":  21784,
+        "CommandLine":  "C:\\Users\\15549\\AppData\\Local\\fnm_multishells\\40024_1791746254013\\node.exe C:\\xDev\\kAiCreator\\runx\\runx-i308-q01\\packages\\cli\\src\\main.ts serve --config C:\\xDev\\kAiCreator\\_tmp\\i308-q01\\ecf.cp.json --host 127.0.0.1 --port 8787"
+    },
+    {
+        "ProcessId":  34360,
+        "CommandLine":  "C:\\Users\\15549\\AppData\\Local\\fnm_multishells\\40024_1791746254013\\node.exe C:\\xDev\\kAiCreator\\runx\\runx-i308-q01\\packages\\cli\\src\\main.ts admin --config C:\\xDev\\kAiCreator\\_tmp\\i308-q01\\ecf.admin.json --db C:\\xDev\\kAiCreator\\_tmp\\i308-q01\\admin.sqlite --host 127.0.0.1 --port 8788"
+    }
+]
+
+[
+    {
+        "ProcessId":  484,
+        "CommandLine":  "C:\\Users\\15549\\AppData\\Local\\fnm_multishells\\9260_1791746405917\\node.exe C:\\xDev\\kAiCreator\\runx\\runx-i308-q01\\packages\\cli\\src\\main.ts serve --config C:\\xDev\\kAiCreator\\_tmp\\i308-q01\\ecf.cp.json --host 127.0.0.1 --port 8787"
+    },
+    {
+        "ProcessId":  31200,
+        "CommandLine":  "C:\\Users\\15549\\AppData\\Local\\fnm_multishells\\9260_1791746405917\\node.exe C:\\xDev\\kAiCreator\\runx\\runx-i308-q01\\packages\\cli\\src\\main.ts admin --config C:\\xDev\\kAiCreator\\_tmp\\i308-q01\\ecf.admin.json --db C:\\xDev\\kAiCreator\\_tmp\\i308-q01\\admin.sqlite --host 127.0.0.1 --port 8788"
+    }
+]
+

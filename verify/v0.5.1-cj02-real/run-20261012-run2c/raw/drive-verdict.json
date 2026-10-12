@@ -1,0 +1,163 @@
+{
+  "startedAt": "2026-10-12T08:15:19.956Z",
+  "finishedAt": "2026-10-12T08:17:26.031Z",
+  "passed": 30,
+  "failed": 1,
+  "results": [
+    {
+      "name": "p-context-upload: real tar context uploaded (sha256 readback discipline)",
+      "ok": true,
+      "detail": "status=200 ref=build-contexts/tenants/tenant-q03-t01/sh hash=cde14c20714de395"
+    },
+    {
+      "name": "p-build: real buildx build -> push -> PUBLISHED with immutable digest",
+      "ok": true,
+      "detail": "phase=PUBLISHED digest=sha256:df76ae4883fe5 tookMs=2285"
+    },
+    {
+      "name": "p-revision: CP-persisted READY RuntimeRevision (publication verified, digest chain start)",
+      "ok": true,
+      "detail": "state=READY digest=sha256:df76ae4883fe5 publication={\"complete\":true,\"platform_verified\":true,\"verified_at\":\"2026-10-12T08:15:22Z\"}"
+    },
+    {
+      "name": "p-registry-fact: manifest independently retrievable from the live registry BY DIGEST",
+      "ok": true,
+      "detail": "registry GET q03/tenant-q03-t01/q03-req-1791792920032-ca5040d907c6@sha256:df76ae4883fe.. -> 200 docker-content-digest=sha256:df76ae4883fe57878de10dc16188732197df5405643b00461d16f84bee2db81d match=true"
+    },
+    {
+      "name": "p-u03-view: U03 SSR renders the verified-READY gate for the real revision",
+      "ok": true,
+      "detail": "status=200 verified-ready=true"
+    },
+    {
+      "name": "p-u03-submit: SSR form -> signed A01 -> C02 -> K01 claim 202, job Queued (no terminal claim)",
+      "ok": true,
+      "detail": "status=202 job=job-764b04c4-272f-457d-a509-1046fa2d963b created=true attempts=1"
+    },
+    {
+      "name": "p-worker-journey: registered worker received and executed job to Completed (real process)",
+      "ok": true,
+      "detail": "state=Completed samples=5 tookMs=4018 facts={\"lease_id\":null,\"attempt\":null,\"placement_id\":null,\"runtime\":null}"
+    },
+    {
+      "name": "p-worker-logs: streamed job logs persisted and readable (stdout truth)",
+      "ok": true,
+      "detail": "status=200 has_markers=true/true"
+    },
+    {
+      "name": "p-worker-artifacts: job artifact (proof.txt) collected and listed",
+      "ok": true,
+      "detail": "status=200 mentions=true"
+    },
+    {
+      "name": "p-u03-replay: unchanged intent re-submit -> same Job, created=false (U03 surface)",
+      "ok": true,
+      "detail": "status=202 flash=true"
+    },
+    {
+      "name": "p-a01-create: A01 signed facade -> C02 -> K01 202 created",
+      "ok": true,
+      "detail": "status=202 attempts=[202] job=job-0e62e6fc-92d7-4186-90cf-40e8dc18b021"
+    },
+    {
+      "name": "p-a01-replay: unchanged retry through A01 returns the SAME Job, created=false",
+      "ok": true,
+      "detail": "status=202 attempts=[202] same=true"
+    },
+    {
+      "name": "p-worker-journey-2: second real worker journey (A01-created job) Completed",
+      "ok": true,
+      "detail": "state=Completed samples=3"
+    },
+    {
+      "name": "p-conflict: changed intent under the same key -> typed 409, no new Job",
+      "ok": true,
+      "detail": "status=409 attempts=[409] code=conflict"
+    },
+    {
+      "name": "n-foreign: foreign-tenant revision -> 404 not_visible (existence hiding)",
+      "ok": true,
+      "detail": "status=404 attempts=[404]"
+    },
+    {
+      "name": "n-wrong-secret: wrong-signature admin -> 401 at the CP verifier, zero effect",
+      "ok": true,
+      "detail": "status=401 attempts=[401]"
+    },
+    {
+      "name": "n-viewer: viewer role -> 403 forbidden before any signing/effect",
+      "ok": true,
+      "detail": "status=403"
+    },
+    {
+      "name": "n-digest-field: caller-supplied digest field -> typed 400 invalid_request",
+      "ok": true,
+      "detail": "status=400 attempts=[400] code=invalid_request"
+    },
+    {
+      "name": "n-expired: expired assertion -> 401 unauthenticated, zero effect",
+      "ok": true,
+      "detail": "status=401 code=unauthenticated"
+    },
+    {
+      "name": "p-craft: direct subject-signed C02 invoke admitted (202) — third real job",
+      "ok": true,
+      "detail": "status=202 job=job-a9df699b-ee31-40d1-8b23-40d6a08c9460"
+    },
+    {
+      "name": "n-nonce-replay: identical assertion replayed -> rejected, zero new Job",
+      "ok": true,
+      "detail": "status=401 reason=assertion verification failed"
+    },
+    {
+      "name": "p-worker-journey-3: crafted C02 job executed by the real worker, Completed",
+      "ok": true,
+      "detail": "state=Completed samples=4"
+    },
+    {
+      "name": "n-disconnect: worker A process killed (SIGKILL)",
+      "ok": true,
+      "detail": "pid=4388 killed=true gone=true"
+    },
+    {
+      "name": "n-disconnect: job accepted while NO live worker exists (202 Queued, not fabricated)",
+      "ok": true,
+      "detail": "status=202 job=job-6a840fa1-1d19-42d5-99c6-72e596ae23a8"
+    },
+    {
+      "name": "n-disconnect: no fabricated terminal while the worker is gone",
+      "ok": true,
+      "detail": "state after 30s=Acquiring"
+    },
+    {
+      "name": "n-disconnect: cleanup persisted, job delivered after reconnect (never fabricated, never reset), replacement worker completed it",
+      "ok": true,
+      "detail": "final=Completed delivery_observed=true outage_was_nonterminal=true samples=2026-10-12T08:16:16.614Z Preparing | 2026-10-12T08:16:17.618Z Running | 2026-10-12T08:16:18.620Z Completed"
+    },
+    {
+      "name": "n-net-refused: default-deny gate — a demonstrably-live host endpoint is UNREACHABLE from the job netns; honest Failed terminal",
+      "ok": true,
+      "detail": "state=Failed (expect Failed) host_probe=status=200 body=EGRESS_PROBE_OK refused_marker=true leak_marker=false"
+    },
+    {
+      "name": "n-no-registry: registry down -> build FAILED before any READY revision",
+      "ok": true,
+      "detail": "phase=FAILED error=pre-invocation connectivity probe to the configured registry failed; BuildKit was never invoked (zero backend invocation"
+    },
+    {
+      "name": "n-boundary: second CP process on the same K01 sqlite refuses startup",
+      "ok": true,
+      "detail": "exit=1"
+    },
+    {
+      "name": "n-boundary: ECF_TENANT env override refuses startup (fail-closed T01)",
+      "ok": false,
+      "detail": "exit=null"
+    },
+    {
+      "name": "n-boundary: CP listener bound to 127.0.0.1 only (D01 private topology)",
+      "ok": true,
+      "detail": "LISTEN 0      511         127.0.0.1:44745      0.0.0.0:*    users:((\"MainThread\",pid=4302,fd=24))"
+    }
+  ]
+}

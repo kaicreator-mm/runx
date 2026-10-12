@@ -1,0 +1,22 @@
+
+> @ecf/contracts@0.1.0 test C:\xDev\kAiCreator\runx\runx-i277-builder\packages\contracts
+> vitest run --project @ecf/contracts
+
+
+ RUN  v5.0.1 <worktree>/packages/contracts
+
+ ✓  @ecf/contracts  test/application-api-review-repair.test.ts (10 tests) 35ms
+ ✓  @ecf/contracts  test/environment.test.ts (47 tests) 74ms
+ ✓  @ecf/contracts  test/checkpoint.test.ts (47 tests) 74ms
+ ✓  @ecf/contracts  test/job-from-revision.test.ts (57 tests) 84ms
+ ✓  @ecf/contracts  test/application-api.test.ts (31 tests) 74ms
+ ✓  @ecf/contracts  test/resource-reuse.test.ts (17 tests) 35ms
+ ✓  @ecf/contracts  test/contracts.test.ts (23 tests) 33ms
+ ✓  @ecf/contracts  test/runtime-revision.test.ts (56 tests) 41ms
+ ✓  @ecf/contracts  test/application-api-context-upload.test.ts (9 tests) 248ms
+
+ Test Files  9 passed (9)
+      Tests  297 passed (297)
+   Start at  21:47:34
+   Duration  906ms (import 52%, transform 32%, tests 15%, worker 1%)
+

@@ -1,0 +1,22 @@
+{
+  "jobs_total_expected": 5,
+  "job_ids": {
+    "u03_job": "job-193ff9b0-c912-4b2c-bd94-ee3f45b38dc3",
+    "a01_job": "job-4d568378-e34e-4482-97ef-f15333cdb42d",
+    "craft_job": "job-2a05f65b-6bd1-4bcd-b912-d57304a318ef",
+    "requeue_job": "job-9195afeb-d3d2-412a-ae7e-4f7ec97b8317",
+    "netrefused_job": "job-85e25bd9-e3aa-405f-b6bf-7eabacc54c0e"
+  },
+  "ready_revisions_expected": 1,
+  "revision_id": "runtime-runtime-build-3e1a3a77-918b-461d-9c32-e3f85e8a2438",
+  "manifest_digest": "sha256:35b9d2428b6cd44026aaa29445ee63bb774b216574eb6626af053472838bd9e7",
+  "repository": "127.0.0.1:5000/q03/tenant-q03-t01/q03-req-1791792488762-f76ba055ad9f",
+  "negatives_zero_new_jobs": [
+    "n-foreign",
+    "n-wrong-secret",
+    "n-viewer",
+    "n-digest-field",
+    "n-expired",
+    "n-nonce-replay"
+  ]
+}

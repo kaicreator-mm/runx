@@ -1626,14 +1626,20 @@ describe("UX001-MN-purge_and_notvisible_truth", () => {
 // -- UX001-MN-legacy-regression ----------------------------------------------------
 
 describe("UX001-MN-legacy_regression", () => {
-  it("legacy nav/markup unchanged; the 环境 entry renders exactly once through the seam; API002 block untouched", async () => {
+  it("nav follows the frozen v0.5.1 six-menu IA; the 环境 entry renders exactly once through the seam; API002 block untouched", async () => {
     const dash = await pageGet(stack, operator, "/");
     expect(dash.statusCode).toBe(200);
-    // legacy nav groups render exactly as before
-    for (const label of ["概览", "计算", "网络", "存储", "配置", "审计"]) {
+    // U01 (#264) replaced the historical NAV_GROUPS with the frozen six-menu
+    // IA (PRODUCT-FREEZE-v0.5.1 §3): 概览/负载/资源/环境/集成/设置; old roots
+    // 计算/网络/存储/应用/配置 are gone as top-level groups (计算/存储/网络
+    // survive only as 资源 subheads, 网关 under 网络).
+    for (const label of ["概览", "负载", "资源", "环境", "集成", "设置", "审计"]) {
       expect(dash.body).toContain(label);
     }
-    // the UX001 seam entry: 应用 group + 环境 item, exactly once
+    for (const old of ["应用", "配置"]) {
+      expect(dash.body).not.toContain(`nav-summary">${old}<`);
+    }
+    // the UX001 seam entry: 环境 item grouped exactly once (extraNav dedupe)
     expect(dash.body.match(/href="\/environments"/g)?.length).toBe(1);
     // legacy admin page markup spot check (audit page renders from the admin
     // store only; job pages proxy the legacy CP and are covered by admin.test.ts)
@@ -1645,14 +1651,22 @@ describe("UX001-MN-legacy_regression", () => {
     expect(anon.headers.location).toContain("/login?next=");
   });
 
-  it("admin audited cross-tenant selection keeps its fixed semantics through the UI", async () => {
-    // admin without selection: own tenant list renders
+  it("S01 #275: the environments page renders NO tenant selector (admin included) and never forwards a foreign selection; local-owner users/operators still work", async () => {
+    // admin without selection: own tenant list renders, no tenant input
     const own = await pageGet(stack, adminSession, "/environments");
     expect(own.statusCode).toBe(200);
     expect(own.body).toContain("data-env-list");
-    // a cross-tenant selection without an audit reason is refused by the server (403) and rendered truthfully
-    const noReason = await pageGet(stack, adminSession, "/environments?tenant=tenant-beta");
-    expect(noReason.statusCode).toBe(200);
-    expect(noReason.body).toContain('data-error-code="forbidden"');
+    expect(own.body).not.toContain('name="tenant"');
+    expect(own.body).not.toContain("审计跨租户选择");
+    // a hand-crafted foreign selection in the URL is dead: the page never
+    // forwards it to API002 (which denies any cross-tenant selection pre-sign
+    // — see application-api.test.ts API002-P3), so no foreign rows can render
+    const foreign = await pageGet(stack, adminSession, "/environments?tenant=tenant-beta&audit_reason=x");
+    expect(foreign.statusCode).toBe(200);
+    expect(foreign.body).toContain("data-env-list");
+    expect(foreign.body).not.toContain("tenant-beta");
+    // the API002 surface itself refuses a foreign selection pre-sign (typed 403)
+    const apiDenied = await apiInject(stack, adminSession, "GET", "/api/v1/environments?tenant=tenant-beta&audit_reason=x");
+    expect(apiDenied.statusCode).toBe(403);
   });
 });

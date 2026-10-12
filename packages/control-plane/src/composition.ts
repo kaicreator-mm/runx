@@ -46,6 +46,7 @@ import type {
   RuntimeOwner,
   RuntimeRef,
   RuntimeRevision,
+  RuntimeRevisionExecutionIdentity,
   StorageBackend,
   Timestamp,
 } from "@ecf/contracts";
@@ -55,6 +56,8 @@ import {
   CheckpointPublicationAttemptSchema,
   DurableCheckpointBackingSchema,
   WORKSPACE_CONTRACT_VERSION,
+  canConsumeRuntimeRevision,
+  isPublicationReady,
   projectRuntimeRevisionDescription,
   sha256Hex,
   stableStringify,
@@ -165,8 +168,11 @@ export interface EnvironmentDomainBase {
   runtimeRevisions: RuntimeRevisionService;
   allocations: AllocationManager;
   environments: EnvironmentService;
-  /** Legacy gateway lookup projection (agent-gateway.ts:490 semantics). */
-  runtimeRegistry: (ref: RuntimeRef) => RuntimeRevision | undefined;
+  /** Legacy full-description projection. Missing libc remains fail-closed. */
+  runtimeRegistry: (ref: RuntimeRef, tenant: string) => RuntimeRevision | undefined;
+  /** Narrow execution-identity projection for the revision-backed OCI lane.
+   * READY identity is sufficient here; no libc/kernel facts are fabricated. */
+  runtimeIdentityRegistry: (ref: RuntimeRef, tenant: string, jobId: string) => RuntimeRevisionExecutionIdentity | undefined;
   /** The composed RT002 adapter (owner surface, held for the verifier follow-up). */
   buildAdapter: BuildAdapter | null;
   capabilityStatus: EnvironmentCapabilityStatus;
@@ -513,18 +519,38 @@ export function composeEnvironmentDomainBase(deps: EnvironmentDomainBaseDeps): E
     now: clock,
   });
 
-  // -- gateway runtime lookup (legacy semantics: RuntimeRef → RuntimeRevision
-  // projection, agent-gateway.ts:490 shape; READY revisions matched by exact
-  // repository + manifest digest, projected with their own tenant as the
-  // authorized consumer — canConsumeRuntimeRevision holds by construction) --
-  const runtimeRegistry = (ref: RuntimeRef): RuntimeRevision | undefined => {
+  // -- gateway legacy full-description lookup. Authorization is bound to
+  // the delivered Job tenant; a matching repository@digest from another tenant
+  // must never leak a revision id/description into the assignment. Shared
+  // revisions remain consumable through the existing RT003 predicate.
+  const runtimeRegistry = (ref: RuntimeRef, tenant: string): RuntimeRevision | undefined => {
     for (const record of store.listRevisions()) {
       if (record.state !== "READY") continue;
       if (record.repository !== ref.image || record.manifest_digest !== ref.digest) continue;
-      const projected = projectRuntimeRevisionDescription(record, record.tenant);
+      const projected = projectRuntimeRevisionDescription(record, tenant);
       if (projected != null) return projected;
     }
     return undefined;
+  };
+
+  const runtimeIdentityRegistry = (
+    ref: RuntimeRef,
+    tenant: string,
+    jobId: string,
+  ): RuntimeRevisionExecutionIdentity | undefined => {
+    const binding = store.getJobRevisionBinding(tenant, jobId);
+    if (binding == null) return undefined;
+    const record = store.getRevision(binding.revision_id);
+    if (record == null || record.state !== "READY" || !isPublicationReady(record)) return undefined;
+    if (!canConsumeRuntimeRevision(record, tenant)) return undefined;
+    if (record.repository !== ref.image || record.manifest_digest !== ref.digest) return undefined;
+    if (record.repository == null || record.manifest_digest == null) return undefined;
+    return {
+      revision_id: binding.revision_id,
+      repository: record.repository,
+      manifest_digest: record.manifest_digest,
+      platform: record.platform,
+    };
   };
 
   return {
@@ -536,6 +562,7 @@ export function composeEnvironmentDomainBase(deps: EnvironmentDomainBaseDeps): E
     allocations,
     environments,
     runtimeRegistry,
+    runtimeIdentityRegistry,
     buildAdapter,
     capabilityStatus,
   };

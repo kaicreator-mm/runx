@@ -6,7 +6,7 @@
  * assembled system (F3/F4 companion at the unit level; the full end-to-end
  * regression is the evidence smoke).
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -29,6 +29,46 @@ function testConfig(overrides: Record<string, unknown> = {}) {
   const { config } = loadConfig("", { ECF_DB_PATH: path.join(dir, "ecf.sqlite") }, overrides);
   return config;
 }
+
+describe("W01-TENANT-SOURCE: config provenance participates in effective-tenant freshness", () => {
+  it("does not mint fresh-default for a real config-file source whose DB is merely absent", async () => {
+    const dir = tempDir();
+    const configPath = path.join(dir, "ecf.config.json");
+    const dbPath = path.join(dir, "not-created-yet.sqlite");
+    writeFileSync(configPath, JSON.stringify({ deployment: "dev", dbPath }));
+
+    const { config, source } = loadConfig(configPath, {}, {});
+    expect(source).toBe(configPath);
+
+    // Same values, different trusted provenance: source-less can qualify as
+    // fresh-default, a real config file may not.
+    expect(controlPlaneConfig(config, null).effectiveTenant).toBe("default");
+    expect(controlPlaneConfig(config, source).effectiveTenant).toBeNull();
+
+    const system = buildSystem(config, {
+      dev: true,
+      env: {},
+      configSource: source,
+    });
+    try {
+      expect(system.cp.config.effectiveTenant).toBeNull();
+    } finally {
+      await system.dispose();
+    }
+  });
+
+  it("an explicit tenant remains authoritative even when config came from a file", () => {
+    const dir = tempDir();
+    const configPath = path.join(dir, "ecf.config.json");
+    writeFileSync(configPath, JSON.stringify({
+      deployment: "dev",
+      tenant: "tenant-from-config",
+      dbPath: path.join(dir, "db.sqlite"),
+    }));
+    const { config, source } = loadConfig(configPath, {}, {});
+    expect(controlPlaneConfig(config, source).effectiveTenant).toBe("tenant-from-config");
+  });
+});
 
 describe("WIR001 CLI composition (S5)", () => {
   it("WIR001-P1 wiring: buildSystem composes the environment domain and the API002 gateway on the assembled CP", async () => {

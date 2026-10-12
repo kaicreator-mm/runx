@@ -2,9 +2,19 @@
  * JobService — Job API domain logic (§15 lifecycle, §21 M6).
  * State-transition guards use canTransitionJob from contracts; idempotent
  * submission by (tenant, idempotency_key) implements AC8 at the API level.
+ * K01 (#274) adds the successor Job-from-Revision admission: typed C01
+ * request, atomic Job+binding+reference commit owned by the SqliteStore
+ * (L2 §8 A03), replay without redispatch, typed conflicts otherwise.
  */
 import { EcfError, canAutoRetry, canTransitionJob, isTerminalJobState, newId } from "@ecf/contracts";
-import type { Job, JobResult, JobSpec, JobState, Timestamp } from "@ecf/contracts";
+import type {
+  Job,
+  JobFromRevisionRequest,
+  JobResult,
+  JobSpec,
+  JobState,
+  Timestamp,
+} from "@ecf/contracts";
 import { defaultClock, addSeconds } from "./config.ts";
 import type { Clock } from "./config.ts";
 import type { JobFilter, JobRecord, Store } from "./store/sqlite.ts";
@@ -13,6 +23,13 @@ export interface SubmitResult {
   job: JobRecord;
   /** False when an existing job with the same (tenant, idempotency_key) was replayed (AC8). */
   created: boolean;
+}
+
+export interface SubmitJobForRevisionInput {
+  /** Verified principal tenant from the authenticated adapter (never body-asserted). */
+  tenant: string;
+  /** C01 typed accepted request (parseJobFromRevisionRequest output). */
+  request: JobFromRevisionRequest;
 }
 
 export interface JobServiceDeps {
@@ -75,6 +92,57 @@ export class JobService {
     const job = this.store.getJob(jobId);
     if (!job) throw new EcfError("not_found", `job not found: ${jobId}`);
     return job;
+  }
+
+  /**
+   * K01 (#274) successor Job-from-Revision admission — thin delegation to the
+   * SqliteStore atomic claim (L2 §8 A03): the store re-verifies the READY
+   * publication, derives the runtime from stored immutable bytes, recomputes
+   * the fingerprint from persisted JobSpec + Revision, and commits Job +
+   * binding + one retained reference in a single transaction. Replay returns
+   * the SAME Job with created=false and never redispatches; a changed
+   * canonical intent under the same key is a typed conflict; a same-key
+   * legacy Job without a binding is `unbound_existing`. Reference release has
+   * no path here (L2 §9 D-REF-01: disabled in this version).
+   */
+  submitForRevision(input: SubmitJobForRevisionInput): SubmitResult {
+    // Fast-fail existence precheck (no mutation): the authoritative re-read
+    // happens again inside the store transaction. A foreign or guessed
+    // revision gets the same not-found response (existence hiding).
+    const revision = this.store.getRevision(input.request.revision_id);
+    if (!revision || revision.tenant !== input.tenant) {
+      throw new EcfError("not_found", "runtime revision not found", { revision_id: input.request.revision_id });
+    }
+    const claim = this.store.claimJobWithReference({
+      tenant: input.tenant,
+      request: input.request,
+      createdAt: this.clock(),
+    });
+    if (claim.kind === "created") return { job: claim.job, created: true };
+    if (claim.kind === "replay") return { job: claim.job, created: false };
+    switch (claim.code) {
+      case "not_visible":
+        throw new EcfError("not_found", "runtime revision not found", {
+          revision_id: input.request.revision_id,
+          code: claim.code,
+        });
+      case "unbound_existing":
+      case "conflict":
+        throw new EcfError("idempotency_conflict", `revision job claim conflict: ${claim.code}`, {
+          revision_id: input.request.revision_id,
+          code: claim.code,
+        });
+      case "invalid_revision":
+        throw new EcfError("conflict", `revision job claim conflict: ${claim.code}`, {
+          revision_id: input.request.revision_id,
+          code: claim.code,
+        });
+      case "unknown_state":
+        throw new EcfError("internal", `revision job claim blocked: ${claim.code}`, {
+          revision_id: input.request.revision_id,
+          code: claim.code,
+        });
+    }
   }
 
   maybeGet(jobId: string): JobRecord | undefined {

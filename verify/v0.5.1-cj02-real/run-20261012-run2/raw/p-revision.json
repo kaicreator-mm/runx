@@ -1,0 +1,41 @@
+{
+  "status": 200,
+  "body": {
+    "api_version": "0.4.0-api001-r1",
+    "runtime_revision": {
+      "contract_version": "0.4.0-rt001-r1",
+      "revision_id": "runtime-runtime-build-8d7b3fdc-7299-4a02-a586-664b09b30bc1",
+      "tenant": "tenant-q03-t01",
+      "visibility": "tenant",
+      "source_kind": "dockerfile",
+      "source_id": "q03-src-1791791640849",
+      "build_id": "runtime-build-8d7b3fdc-7299-4a02-a586-664b09b30bc1",
+      "prebuilt_index": null,
+      "platform": "linux/amd64",
+      "repository": "127.0.0.1:5000/q03/tenant-q03-t01/q03-req-1791791640849-483536620914",
+      "manifest_digest": "sha256:f39f2f19d6e3d4da986679c0153779a199b15a757de2e4501cff4a792dcc4cb2",
+      "manifest_media_type": "application/vnd.oci.image.index.v1+json",
+      "config_image_id": null,
+      "requirements": {
+        "kernel_min": null,
+        "libc": null
+      },
+      "provenance_ref": null,
+      "evidence_ref": "oci-registry-manifest-verification",
+      "created_at": "2026-10-12T07:54:02Z",
+      "state": "READY",
+      "publication": {
+        "complete": true,
+        "platform_verified": true,
+        "verified_at": "2026-10-12T07:54:02Z"
+      },
+      "build_token": "runtime-token-20635aa1-c2b4-4667-a84a-bb57aa71e8c4",
+      "input_fingerprint": "418c1481f6ef522d320a31bc85fcadb7e66434c7cfe2e186c4fa84b5ddeca2c8",
+      "error": null
+    },
+    "private_evidence": {
+      "log_refs": [],
+      "evidence_ref": "oci-registry-manifest-verification"
+    }
+  }
+}

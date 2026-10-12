@@ -1,0 +1,46 @@
+
+> @ecf/admin@0.1.0 test C:\xDev\kAiCreator\runx\runx-i265-u02\packages\admin
+> vitest run --project @ecf/admin
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i265-u02/packages/admin[39m
+
+ [31m❯[39m [30m[45m @ecf/admin [49m[39m test/console-observations.test.ts [2m([22m[2m0 test[22m[2m)[22m
+ [2m[90m↓[39m[22m [30m[45m @ecf/admin [49m[39m test/ui-browser-p1p2.test.ts [2m([22m[2m2 tests[22m[2m | [22m[33m2 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[45m @ecf/admin [49m[39m test/ui-browser-execution.test.ts [2m([22m[2m2 tests[22m[2m | [22m[33m2 skipped[39m[2m)[22m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/application-api-subject-binding.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 163[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/application-api-context-upload.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 609[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/application-api.test.ts [2m([22m[2m18 tests[22m[2m)[22m[33m 679[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/ui-execution.test.ts [2m([22m[2m19 tests[22m[2m)[22m[33m 1048[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/ui-environments.test.ts [2m([22m[2m29 tests[22m[2m)[22m[33m 1071[2mms[22m[39m
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/admin.test.ts [2m([22m[2m40 tests[22m[2m)[22m[33m 5950[2mms[22m[39m
+   [32m✓[39m admin dev runtime (injected via `ecf admin --dev`) [2m(11)[22m
+     [33m[2m✓[22m[39m audit page records state-changing actions and is admin-only[33m 328[2mms[22m[39m
+     [33m[2m✓[22m[39m dashboard banner marks providers real vs simulated (embedded mode)[33m 345[2mms[22m[39m
+   [32m✓[39m onboarding checklist [2m(2)[22m
+     [33m[2m✓[22m[39m ticks Completed-job + running-local-node rows (3/5) and hides the card once all five are done[33m 317[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Suites 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-observations.test.ts[2m [ test/console-observations.test.ts ][22m
+[31m[1mError[22m: Cannot find module '../src/ui/console-observations.ts' imported from C:/xDev/kAiCreator/runx/runx-i265-u02/packages/admin/test/console-observations.test.ts[39m
+[36m [2m❯[22m test/console-observations.test.ts:[2m37:1[22m[39m
+    [90m 35|[39m  */
+    [90m 36|[39m import { describe, expect, it } from "vitest";
+    [90m 37|[39m import {
+    [90m   |[39m [31m^[39m
+    [90m 38|[39m   OWNER_DOMAIN_JOB_SUMMARY,
+    [90m 39|[39m   OWNER_DOMAIN_NODE_IMAGE,
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m6 passed[39m[22m[2m | [22m[33m2 skipped[39m[90m (9)[39m
+[2m      Tests [22m [1m[32m126 passed[39m[22m[2m | [22m[33m4 skipped[39m[90m (130)[39m
+[2m   Start at [22m 19:08:49
+[2m   Duration [22m 7.12s[2m (tests 51%, import 30%, transform 18%)[22m
+
+C:\xDev\kAiCreator\runx\runx-i265-u02\packages\admin:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @ecf/admin@0.1.0 test: `vitest run --project @ecf/admin`
+Exit status 1
+EXIT_CODE=1

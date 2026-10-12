@@ -1,0 +1,43 @@
+{
+  "finishedAt": "2026-10-12T03:44:14.944Z",
+  "note": "ISOLATION ONLY: the pristine build-created-revision journey (03-drive.log) FAILS because verifyAndCommitReady hardcodes requirements {libc:null} and projectRuntimeRevisionDescription refuses libc==null, starving assignment.runtime; this run proves the identical production chain reaches a real terminal when libc is provisioned. NOT a substitute PASS.",
+  "passed": 7,
+  "failed": 0,
+  "results": [
+    {
+      "name": "iso-legA-build: real buildx build -> READY revision with libc=null (the production hardcode)",
+      "ok": true,
+      "detail": "phase=PUBLISHED state=READY requirements={\"kernel_min\":null,\"libc\":null} digest=sha256:ec4f10b20862a"
+    },
+    {
+      "name": "iso-legA-job: libc-starved projection -> assignment.runtime null -> worker refuses -> honest Failed",
+      "ok": true,
+      "detail": "status=202 job=job-2210052d-cc70-4089-b87c-849148db3e9c state=Failed (expect Failed, never ran)"
+    },
+    {
+      "name": "iso-revision: production-registered READY revision with libc=musl (verifier re-observed)",
+      "ok": true,
+      "detail": "state=READY libc=musl digest=sha256:66a6306db78bf publication={\"complete\":true,\"platform_verified\":true,\"verified_at\":\"2026-10-12T03:43:39Z\"}"
+    },
+    {
+      "name": "iso-create: A01 -> C02 -> K01 202 created (identical chain)",
+      "ok": true,
+      "detail": "status=202 job=job-32e7c7ec-5e25-4fa1-a6a5-ebfb202685e4"
+    },
+    {
+      "name": "iso-worker: REAL worker executed the revision-backed job to Completed (gated OCI lane)",
+      "ok": true,
+      "detail": "state=Completed samples=3 spec_runtime={\"image\":\"127.0.0.1:5000/q03/base\",\"digest\":\"sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4\"}"
+    },
+    {
+      "name": "iso-logs: streamed stdout persisted (terminal truth)",
+      "ok": true,
+      "detail": "status=200 markers=true/true"
+    },
+    {
+      "name": "iso-artifacts: workload artifact collected and listed",
+      "ok": true,
+      "detail": "status=200"
+    }
+  ]
+}

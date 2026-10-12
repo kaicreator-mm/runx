@@ -1,0 +1,4 @@
+heartbeat=400 body={"error":{"code":"validation","message":"invalid request","details":[{"code":"invalid_value","values":["booting","idle","busy","draining","stopping","lost"],"path":["state"],"message":"Invalid option:
+heartbeat=200 body={"ack":true,"epoch_ok":true,"server_time":"2026-10-11T19:14:31Z","lease_expires_at":"2026-10-11T20:12:48.257Z","assignment":null,"directives":[]}
+heartbeat=200 body={"ack":true,"epoch_ok":true,"server_time":"2026-10-11T19:19:18Z","lease_expires_at":"2026-10-11T20:17:35.115Z","assignment":null,"directives":[]}
+heartbeat=200 body={"ack":true,"epoch_ok":true,"server_time":"2026-10-11T19:21:44Z","lease_expires_at":"2026-10-11T20:20:06.771Z","assignment":null,"directives":[]}

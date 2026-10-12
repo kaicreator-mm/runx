@@ -1,0 +1,17 @@
+HEAD_AT_RUN=9475d28cf68d70bb78d43c3b0302a5967ff23693
+SOURCE_BLOB=packages/admin/src/ui/console-workload-create.ts 49e22c5d49642e2d947cdd154bf7f9a520f5eaa1 (worktree byte-identical after RED restore)
+NODE=v24.21.0 PNPM=10.15.1
+CMD=pnpm vitest run --project @ecf/admin packages/admin/test/console-workload-create.test.ts
+===
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i283-verifier[39m
+
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/console-workload-create.test.ts [2m([22m[2m32 tests[22m[2m)[22m[32m 128[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m32 passed[39m[22m[90m (32)[39m
+[2m   Start at [22m 21:56:49
+[2m   Duration [22m 1.15s[2m (import 61%, transform 26%, tests 13%)[22m
+
+===
+EXIT_CODE=0

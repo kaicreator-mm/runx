@@ -22,7 +22,7 @@ import { createControlPlane } from "@ecf/control-plane";
 import type { ControlPlane, StorageCredentialsFactory } from "@ecf/control-plane";
 import { disabledCapabilityReasons } from "@ecf/control-plane";
 import type { CliConfig } from "./config.ts";
-import { deepMerge } from "./config.ts";
+import { deepMerge, resolveEffectiveTenant } from "./config.ts";
 
 export type WarnFn = (msg: string) => void;
 
@@ -169,6 +169,10 @@ export interface BuildSystemOptions {
   dev?: boolean;
   env?: Record<string, string | undefined>;
   warn?: WarnFn;
+  /** loadConfig() source path; null means genuinely source-less/programmatic. */
+  configSource?: string | null;
+  /** Base directory paired with loadConfig() when callers use a non-default cwd. */
+  configCwd?: string;
   /** Extra control-plane config, deep-merged last (tests: short intervals). */
   controlPlane?: Record<string, unknown>;
   /** Lazy break-glass SSH key state (admin-managed; see ssh-keys.ts). */
@@ -196,9 +200,23 @@ export interface System {
 }
 
 /** Map the CLI config (+ tuning) onto the control-plane config object. */
-export function controlPlaneConfig(config: CliConfig): Record<string, unknown> {
+export function controlPlaneConfig(
+  config: CliConfig,
+  configSource: string | null = null,
+  configCwd?: string,
+): Record<string, unknown> {
+  // T01/W01: source provenance is part of the freshness proof. A config-file
+  // deployment without an explicit tenant is never reclassified as source-less
+  // merely because its dbPath does not exist yet.
+  const tenantResolution = resolveEffectiveTenant(
+    config,
+    configSource,
+    configCwd === undefined ? {} : { cwd: configCwd },
+  );
+  const effectiveTenant = tenantResolution.kind === "unresolved" ? null : tenantResolution.tenant;
   const raw: Record<string, unknown> = {
     deployment: config.deployment,
+    effectiveTenant,
     homeRegion: config.homeRegion,
     agentSecret: config.agentSecret,
     dbPath: config.dbPath,
@@ -272,7 +290,10 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
       ttlSeconds: config.storage.credentialTtlSeconds,
     });
 
-  const cpRaw = deepMerge(controlPlaneConfig(config), opts.controlPlane ?? {}) as Record<string, unknown>;
+  const cpRaw = deepMerge(
+    controlPlaneConfig(config, opts.configSource ?? null, opts.configCwd),
+    opts.controlPlane ?? {},
+  ) as Record<string, unknown>;
   const cp = createControlPlane(cpRaw, {
     offerEngine,
     leaseEngine,

@@ -1,0 +1,24 @@
+
+> @ecf/contracts@0.1.0 test C:\xDev\kAiCreator\runx\runx-i274-glm\packages\contracts
+> vitest run --project @ecf/contracts
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.3 [39m[90mC:/xDev/kAiCreator/runx/runx-i274-glm/packages/contracts[39m
+
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/application-api-review-repair.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 42[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/environment.test.ts [2m([22m[2m47 tests[22m[2m)[22m[32m 93[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/checkpoint.test.ts [2m([22m[2m47 tests[22m[2m)[22m[32m 99[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/job-from-revision.test.ts [2m([22m[2m47 tests[22m[2m)[22m[32m 57[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/application-api.test.ts [2m([22m[2m31 tests[22m[2m)[22m[32m 94[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/resource-reuse.test.ts [2m([22m[2m17 tests[22m[2m)[22m[32m 42[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/contracts.test.ts [2m([22m[2m23 tests[22m[2m)[22m[32m 37[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/application-api-context-upload.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 346[2mms[22m[39m
+   [32m✓[39m ApplicationContextUploadRequestSchema (S0 additive amendment) [2m(5)[22m
+     [33m[2m✓[22m[39m accepts context bytes exactly at the 64 MiB decoded bound and rejects one byte over (bound exact, no decode needed)[33m 325[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/contracts [49m[39m test/runtime-revision.test.ts [2m([22m[2m56 tests[22m[2m)[22m[32m 54[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m9 passed[39m[22m[90m (9)[39m
+[2m      Tests [22m [1m[32m287 passed[39m[22m[90m (287)[39m
+[2m   Start at [22m 21:36:58
+[2m   Duration [22m 1.01s[2m (import 53%, transform 29%, tests 16%, worker 1%)[22m
+

@@ -1,0 +1,29 @@
+PASS  seed: cp.sqlite opened via real SqliteStore, zero jobs
+# serve pid=34552 cp=http://127.0.0.1:58105
+# window issued-90s-exp+300s: status=202 "job-0e8db427-4722-4201-bcab-6e402bb9c286"
+# window issued-5s-exp+180s: status=202 "job-c60326e5-a44a-476d-a432-afec9a648f40"
+# window issued-now0ms-exp+300s: status=202 "job-9d9fb439-dfe4-42ae-a973-4ac0d2492cba"
+# P2 ms-precision same-second repro: status=401 {"code":"unauthenticated","message":"assertion is outside its validity window"} (fail-closed direction)
+PASS  window semantics: second-precision client assertions admitted (3/3)  :: ok=3/3
+PASS  single-active: second CP process on the same K01 sqlite refuses startup  :: exit=1
+PASS  ECF_TENANT env override: startup refused non-zero with typed validation error  :: exit=2
+# admin pid=28988 admin=http://127.0.0.1:63580
+PASS  admin: bootstrap login (real AdminStore session)  :: csrf_len=22
+PASS  positive: real Admin signer -> HTTP CP -> 202  :: status=202 attempts=2 body={"ok":true,"result":{"api_version":"0.5.1-jfr001-r1","revision_id":"rev-w01-e2e-ready","idempotency_key":"w01-e2e-key-1","job_id":"job-beb5110a-9785-474e-8bbc-71c23bffd313","fingerprint":"c598f282e7dc
+PASS  P2: facade same-second race requires boundary-aligned retry  :: attempts=2 (202 reached)
+PASS  positive: response never claims terminal state  :: {"ok":true,"result":{"api_version":"0.5.1-jfr001-r1","revision_id":"rev-w01-e2e-ready","idempotency_key":"w01-e2e-key-1","job_id":"job-beb5110a-9785-474e-8bbc-7
+PASS  mixed-tenant: legacy-owner revision -> not_visible (404), zero effect  :: status=404 attempts=5
+PASS  replay: same intent+key -> same Job, created=false  :: status=202 attempts=2 created=false
+PASS  replay: exactly one job exists for the key (live CP view)  :: count=4
+PASS  wrong-secret signer: CP denies before K01 (401), zero new jobs  :: status=401 attempts=3 count=4
+PASS  nonce replay: first signed invoke admitted (202)  :: status=202
+PASS  nonce replay: identical assertion replayed -> rejected, zero effect  :: status=401 code=unauthenticated count=5
+PASS  unproven tenant CP: invoke -> typed 503 unavailable  :: status=503
+PASS  unproven tenant Admin: from-revision -> typed 503 before CP  :: status=503
+PASS  unproven tenant Admin: observations -> typed 503 (U02 fail-closed)  :: status=503
+PASS  topology: CP listener bound to 127.0.0.1 only (no 0.0.0.0, no LAN)  :: TCP    127.0.0.1:58105        0.0.0.0:0              LISTENING       34552
+PASS  K01 physical: claimed Job persisted in cp.sqlite pinned to effective tenant, Queued  :: {"id":"job-beb5110a-9785-474e-8bbc-71c23bffd313","tenant":"tenant-w01-e2e","state":"Queued","idempotency_key":"w01-e2e-key-1"}
+PASS  K01 physical: exactly 5 jobs total (3 window + admin positive + nonce), no negative side effects  :: rows=5
+PASS  K01 physical: unproven-tenant CP has zero job rows  :: rows=0
+
+== W01 E2E summary: 21/21 passed ==

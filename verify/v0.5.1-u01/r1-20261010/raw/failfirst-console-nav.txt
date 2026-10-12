@@ -1,0 +1,287 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i264-u01[39m
+
+ [31m❯[39m [30m[45m @ecf/admin [49m[39m test/console-nav.test.ts [2m([22m[2m14 tests[22m[2m | [22m[31m14 failed[39m[2m)[22m[32m 18[2mms[22m[39m
+   [31m❯[39m U01 six-menu SSR nav — frozen Product IA [2m(9)[22m
+[31m     [31m×[31m renders exactly the six frozen top-level groups in order[39m[32m 6[2mms[22m[39m
+[31m     [31m×[31m old roots 计算/网络/存储/应用/配置 are gone as top-level groups[39m[32m 3[2mms[22m[39m
+[31m     [31m×[31m 概览 offers the 平台总览 destination at /[39m[32m 1[2mms[22m[39m
+[31m     [31m×[31m 负载 nests 负载列表 / 创建负载 / 执行记录 with real GET links[39m[32m 1[2mms[22m[39m
+[31m     [31m×[31m 资源 nests 计算 / 存储 / 网络 with 网关 under 网络[39m[32m 0[2mms[22m[39m
+[31m     [31m×[31m 环境 nests 运行环境 (link) and 依赖与缓存 (placeholder, not a dead link)[39m[32m 0[2mms[22m[39m
+[31m     [31m×[31m 集成 nests 接入 (placeholder) and 接出 with the Woodpecker link[39m[32m 0[2mms[22m[39m
+[31m     [31m×[31m 设置 nests 系统配置 / 用户与权限 / 审计与诊断 with all preserved links[39m[32m 0[2mms[22m[39m
+[31m     [31m×[31m preserves every existing legacy GET link exactly once[39m[32m 1[2mms[22m[39m
+   [31m❯[39m U01 six-menu SSR nav — no-JS / safety / accessibility contract [2m(5)[22m
+[31m     [31m×[31m nav works without JS: native disclosure, plain GET anchors, no POST, no scripts[39m[32m 1[2mms[22m[39m
+[31m     [31m×[31m escapes labels and attributes everywhere (extraNav untrusted label)[39m[32m 1[2mms[22m[39m
+[31m     [31m×[31m active mapping: active link gets aria-current and its group renders open[39m[32m 0[2mms[22m[39m
+[31m     [31m×[31m extraNav integration: seam entries for grouped links dedupe, ungrouped entries survive[39m[32m 1[2mms[22m[39m
+[31m     [31m×[31m 390px responsive basics: a small-viewport media query adjusts the nav in CSS[39m[32m 1[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 14 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-nav.test.ts[2m > [22mU01 six-menu SSR nav — frozen Product IA[2m > [22mrenders exactly the six frozen top-level groups in order
+[31m[1mAssertionError[22m: expected [] to deeply equal [ '概览', '负载', '资源', '环境', '集成', '设置' ][39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- [[39m
+[32m-   "概览",[39m
+[32m-   "负载",[39m
+[32m-   "资源",[39m
+[32m-   "环境",[39m
+[32m-   "集成",[39m
+[32m-   "设置",[39m
+[32m- ][39m
+[31m+ [][39m
+
+[36m [2m❯[22m test/console-nav.test.ts:[2m44:23[22m[39m
+    [90m 42|[39m     const nav = navBlock();
+    [90m 43|[39m     const summaries = [...nav.matchAll(/<summary[^>]*>([^<]*)<\/summar…
+    [90m 44|[39m     expect(summaries).toEqual(SIX_GROUPS);
+    [90m   |[39m                       [31m^[39m
+    [90m 45|[39m   });
+    [90m 46|[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/14]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-nav.test.ts[2m > [22mU01 six-menu SSR nav — frozen Product IA[2m > [22mold roots 计算/网络/存储/应用/配置 are gone as top-level groups
+[31m[1mAssertionError[22m: expected '<a href="/" class="nav-item">概览</a><s…' not to contain 'class="nav-group"'[39m
+
+Expected: [32m"class="nav-group""[39m
+Received: [31m"<a href="/" class="nav-item">概览</a><span class="nav-group">计算</span><a href="/jobs" class="nav-item">任务</a><a href="/nodes" class="nav-item">节点</a><a href="/leases" class="nav-item">云资源</a><a href="/images" class="nav-item">镜像</a><a href="/market" class="nav-item">报价</a><span class="nav-group">网络</span><a href="/topo" class="nav-item">拓扑</a><a href="/network" class="nav-item">出口与链路</a><span class="nav-group">存储</span><a href="/storage" class="nav-item">产物与日志</a><span class="nav-group">应用</span><a href="/woodpecker" class="nav-item">CI 集成</a><span class="nav-group">配置</span><a href="/settings" class="nav-item">设置</a><a href="/users" class="nav-item">用户</a><a href="/tokens" class="nav-item">API 令牌</a><a href="/reports" class="nav-item">验证报告</a>"[39m
+
+[36m [2m❯[22m test/console-nav.test.ts:[2m54:21[22m[39m
+    [90m 52|[39m     }
+    [90m 53|[39m     // no legacy flat nav-group spans remain at all
+    [90m 54|[39m     expect(nav).not.toContain('class="nav-group"');
+    [90m   |[39m                     [31m^[39m
+    [90m 55|[39m   });
+    [90m 56|[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/14]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-nav.test.ts[2m > [22mU01 six-menu SSR nav — frozen Product IA[2m > [22m概览 offers the 平台总览 destination at /
+[31m[1mAssertionError[22m: nav group 概览 must exist as a <details> disclosure: expected null to be truthy[39m
+
+[32m- Expected:[39m
+true
+
+[31m+ Received:[39m
+null
+
+[36m [2m❯[22m groupPanel test/console-nav.test.ts:[2m33:72[22m[39m
+    [90m 31|[39m function groupPanel(nav: string, group: string): string {
+    [90m 32|[39m   const m = new RegExp(`<details[^>]*>\\s*<summary[^>]*>${group}</summ…
+    [90m 33|[39m   expect(m, `nav group ${group} must exist as a <details> disclosure`)…
+    [90m   |[39m                                                                        [31m^[39m
+    [90m 34|[39m   return m?.[1] ?? "";
+    [90m 35|[39m }
+[90m [2m❯[22m test/console-nav.test.ts:[2m59:19[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/14]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-nav.test.ts[2m > [22mU01 six-menu SSR nav — frozen Product IA[2m > [22m负载 nests 负载列表 / 创建负载 / 执行记录 with real GET links
+[31m[1mAssertionError[22m: nav group 负载 must exist as a <details> disclosure: expected null to be truthy[39m
+
+[32m- Expected:[39m
+true
+
+[31m+ Received:[39m
+null
+
+[36m [2m❯[22m groupPanel test/console-nav.test.ts:[2m33:72[22m[39m
+    [90m 31|[39m function groupPanel(nav: string, group: string): string {
+    [90m 32|[39m   const m = new RegExp(`<details[^>]*>\\s*<summary[^>]*>${group}</summ…
+    [90m 33|[39m   expect(m, `nav group ${group} must exist as a <details> disclosure`)…
+    [90m   |[39m                                                                        [31m^[39m
+    [90m 34|[39m   return m?.[1] ?? "";
+    [90m 35|[39m }
+[90m [2m❯[22m test/console-nav.test.ts:[2m65:19[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/14]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-nav.test.ts[2m > [22mU01 six-menu SSR nav — frozen Product IA[2m > [22m资源 nests 计算 / 存储 / 网络 with 网关 under 网络
+[31m[1mAssertionError[22m: nav group 资源 must exist as a <details> disclosure: expected null to be truthy[39m
+
+[32m- Expected:[39m
+true
+
+[31m+ Received:[39m
+null
+
+[36m [2m❯[22m groupPanel test/console-nav.test.ts:[2m33:72[22m[39m
+    [90m 31|[39m function groupPanel(nav: string, group: string): string {
+    [90m 32|[39m   const m = new RegExp(`<details[^>]*>\\s*<summary[^>]*>${group}</summ…
+    [90m 33|[39m   expect(m, `nav group ${group} must exist as a <details> disclosure`)…
+    [90m   |[39m                                                                        [31m^[39m
+    [90m 34|[39m   return m?.[1] ?? "";
+    [90m 35|[39m }
+[90m [2m❯[22m test/console-nav.test.ts:[2m75:19[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/14]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-nav.test.ts[2m > [22mU01 six-menu SSR nav — frozen Product IA[2m > [22m环境 nests 运行环境 (link) and 依赖与缓存 (placeholder, not a dead link)
+[31m[1mAssertionError[22m: nav group 环境 must exist as a <details> disclosure: expected null to be truthy[39m
+
+[32m- Expected:[39m
+true
+
+[31m+ Received:[39m
+null
+
+[36m [2m❯[22m groupPanel test/console-nav.test.ts:[2m33:72[22m[39m
+    [90m 31|[39m function groupPanel(nav: string, group: string): string {
+    [90m 32|[39m   const m = new RegExp(`<details[^>]*>\\s*<summary[^>]*>${group}</summ…
+    [90m 33|[39m   expect(m, `nav group ${group} must exist as a <details> disclosure`)…
+    [90m   |[39m                                                                        [31m^[39m
+    [90m 34|[39m   return m?.[1] ?? "";
+    [90m 35|[39m }
+[90m [2m❯[22m test/console-nav.test.ts:[2m97:19[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/14]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-nav.test.ts[2m > [22mU01 six-menu SSR nav — frozen Product IA[2m > [22m集成 nests 接入 (placeholder) and 接出 with the Woodpecker link
+[31m[1mAssertionError[22m: nav group 集成 must exist as a <details> disclosure: expected null to be truthy[39m
+
+[32m- Expected:[39m
+true
+
+[31m+ Received:[39m
+null
+
+[36m [2m❯[22m groupPanel test/console-nav.test.ts:[2m33:72[22m[39m
+    [90m 31|[39m function groupPanel(nav: string, group: string): string {
+    [90m 32|[39m   const m = new RegExp(`<details[^>]*>\\s*<summary[^>]*>${group}</summ…
+    [90m 33|[39m   expect(m, `nav group ${group} must exist as a <details> disclosure`)…
+    [90m   |[39m                                                                        [31m^[39m
+    [90m 34|[39m   return m?.[1] ?? "";
+    [90m 35|[39m }
+[90m [2m❯[22m test/console-nav.test.ts:[2m104:19[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/14]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-nav.test.ts[2m > [22mU01 six-menu SSR nav — frozen Product IA[2m > [22m设置 nests 系统配置 / 用户与权限 / 审计与诊断 with all preserved links
+[31m[1mAssertionError[22m: nav group 设置 must exist as a <details> disclosure: expected null to be truthy[39m
+
+[32m- Expected:[39m
+true
+
+[31m+ Received:[39m
+null
+
+[36m [2m❯[22m groupPanel test/console-nav.test.ts:[2m33:72[22m[39m
+    [90m 31|[39m function groupPanel(nav: string, group: string): string {
+    [90m 32|[39m   const m = new RegExp(`<details[^>]*>\\s*<summary[^>]*>${group}</summ…
+    [90m 33|[39m   expect(m, `nav group ${group} must exist as a <details> disclosure`)…
+    [90m   |[39m                                                                        [31m^[39m
+    [90m 34|[39m   return m?.[1] ?? "";
+    [90m 35|[39m }
+[90m [2m❯[22m test/console-nav.test.ts:[2m112:19[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/14]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-nav.test.ts[2m > [22mU01 six-menu SSR nav — frozen Product IA[2m > [22mpreserves every existing legacy GET link exactly once
+[31m[1mAssertionError[22m: legacy GET link /environments must be preserved: expected '<a href="/" class="nav-item">概览</a><s…' to contain 'href="/environments"'[39m
+
+Expected: [32m"href="/environments""[39m
+Received: [31m"<a href="/" class="nav-item">概览</a><span class="nav-group">计算</span><a href="/jobs" class="nav-item">任务</a><a href="/nodes" class="nav-item">节点</a><a href="/leases" class="nav-item">云资源</a><a href="/images" class="nav-item">镜像</a><a href="/market" class="nav-item">报价</a><span class="nav-group">网络</span><a href="/topo" class="nav-item">拓扑</a><a href="/network" class="nav-item">出口与链路</a><span class="nav-group">存储</span><a href="/storage" class="nav-item">产物与日志</a><span class="nav-group">应用</span><a href="/woodpecker" class="nav-item">CI 集成</a><span class="nav-group">配置</span><a href="/settings" class="nav-item">设置</a><a href="/users" class="nav-item">用户</a><a href="/tokens" class="nav-item">API 令牌</a><a href="/reports" class="nav-item">验证报告</a>"[39m
+
+[36m [2m❯[22m test/console-nav.test.ts:[2m125:64[22m[39m
+    [90m123|[39m     const nav = navBlock();
+    [90m124|[39m     for (const href of LEGACY_GET_LINKS) {
+    [90m125|[39m       expect(nav, `legacy GET link ${href} must be preserved`).toConta…
+    [90m   |[39m                                                                [31m^[39m
+    [90m126|[39m       expect((nav.match(new RegExp(`href="${href.replace("/", "\\/")}"…
+    [90m127|[39m     }
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/14]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-nav.test.ts[2m > [22mU01 six-menu SSR nav — no-JS / safety / accessibility contract[2m > [22mnav works without JS: native disclosure, plain GET anchors, no POST, no scripts
+[31m[1mAssertionError[22m: expected '<a href="/" class="nav-item">概览</a><s…' to contain '<summary'[39m
+
+Expected: [32m"<[7msummary[27m"[39m
+Received: [31m"<[7ma href="/" class="nav-item">概览</a><span class="nav-group">计算</span><a href="/jobs" class="nav-item">任务</a><a href="/nodes" class="nav-item">节点</a><a href="/leases" class="nav-item">云资源</a><a href="/images" class="nav-item">镜像</a><a href="/market" class="nav-item">报价</a><span class="nav-group">网络</span><a href="/topo" class="nav-item">拓扑</a><a href="/network" class="nav-item">出口与链路</a><span class="nav-group">存储</span><a href="/storage" class="nav-item">产物与日志</a><span class="nav-group">应用</span><a href="/woodpecker" class="nav-item">CI 集成</a><span class="nav-group">配置</span><a href="/settings" class="nav-item">设置</a><a href="/users" class="nav-item">用户</a><a href="/tokens" class="nav-item">API 令牌</a><a href="/reports" class="nav-item">验证报告</a>[27m"[39m
+
+[36m [2m❯[22m test/console-nav.test.ts:[2m136:17[22m[39m
+    [90m134|[39m     // disclosure is native <details>/<summary> — toggleable and keybo…
+    [90m135|[39m     // operable without any script
+    [90m136|[39m     expect(nav).toContain("<summary");
+    [90m   |[39m                 [31m^[39m
+    [90m137|[39m     expect((nav.match(/<details/g) ?? []).length).toBe(6);
+    [90m138|[39m     // no forms / POST / inline handlers / script inside the nav region
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/14]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-nav.test.ts[2m > [22mU01 six-menu SSR nav — no-JS / safety / accessibility contract[2m > [22mescapes labels and attributes everywhere (extraNav untrusted label)
+[31m[1mAssertionError[22m: expected '<a href="/" class="nav-item">概览</a><s…' not to contain '<script>alert'[39m
+
+Expected: [32m"<[7mscript>alert[27m"[39m
+Received: [31m"<[7ma href="/" class="nav-item">概览</a><span class="nav-group">计算</span><a href="/jobs" class="nav-item">任务</a><a href="/nodes" class="nav-item">节点</a><a href="/leases" class="nav-item">云资源</a><a href="/images" class="nav-item">镜像</a><a href="/market" class="nav-item">报价</a><span class="nav-group">网络</span><a href="/topo" class="nav-item">拓扑</a><a href="/network" class="nav-item">出口与链路</a><span class="nav-group">存储</span><a href="/storage" class="nav-item">产物与日志</a><span class="nav-group">应用</span><a href="/woodpecker" class="nav-item">CI 集成</a><span class="nav-group">配置</span><a href="/settings" class="nav-item">设置</a><a href="/users" class="nav-item">用户</a><a href="/tokens" class="nav-item">API 令牌</a><a href="/reports" class="nav-item">验证报告</a><a href="/selftest" class="nav-item"><script>alert("x")</script></a>[27m"[39m
+
+[36m [2m❯[22m test/console-nav.test.ts:[2m155:21[22m[39m
+    [90m153|[39m       extraNav: [{ href: "/selftest", label: '<script>alert("x")</scri…
+    [90m154|[39m     });
+    [90m155|[39m     expect(nav).not.toContain("<script>alert");
+    [90m   |[39m                     [31m^[39m
+    [90m156|[39m     expect(nav).toContain("&lt;script&gt;alert(&quot;x&quot;)&lt;/scri…
+    [90m157|[39m     // title attribute of the pending placeholders must be attribute-e…
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/14]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-nav.test.ts[2m > [22mU01 six-menu SSR nav — no-JS / safety / accessibility contract[2m > [22mactive mapping: active link gets aria-current and its group renders open
+[31m[1mAssertionError[22m: expected null to be truthy[39m
+
+[32m- Expected:[39m
+true
+
+[31m+ Received:[39m
+null
+
+[36m [2m❯[22m test/console-nav.test.ts:[2m165:15[22m[39m
+    [90m163|[39m     const nav = navBlock({ title: "任务", active: "jobs" });
+    [90m164|[39m     const m = /<details([^>]*)>\s*<summary[^>]*>负载<\/summary>([\s\S]*?…
+    [90m165|[39m     expect(m).toBeTruthy();
+    [90m   |[39m               [31m^[39m
+    [90m166|[39m     expect(m?.[1]).toContain("open");
+    [90m167|[39m     expect(m?.[2]).toContain('href="/jobs"');
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/14]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-nav.test.ts[2m > [22mU01 six-menu SSR nav — no-JS / safety / accessibility contract[2m > [22mextraNav integration: seam entries for grouped links dedupe, ungrouped entries survive
+[31m[1mAssertionError[22m: expected '<a href="/" class="nav-item">概览</a><s…' to contain 'aria-current="page"'[39m
+
+Expected: [32m"aria-current="page""[39m
+Received: [31m"<a href="/" class="nav-item">概览</a><span class="nav-group">计算</span><a href="/jobs" class="nav-item">任务</a><a href="/nodes" class="nav-item">节点</a><a href="/leases" class="nav-item">云资源</a><a href="/images" class="nav-item">镜像</a><a href="/market" class="nav-item">报价</a><span class="nav-group">网络</span><a href="/topo" class="nav-item">拓扑</a><a href="/network" class="nav-item">出口与链路</a><span class="nav-group">存储</span><a href="/storage" class="nav-item">产物与日志</a><span class="nav-group">应用</span><a href="/woodpecker" class="nav-item">CI 集成</a><span class="nav-group">配置</span><a href="/settings" class="nav-item">设置</a><a href="/users" class="nav-item">用户</a><a href="/tokens" class="nav-item">API 令牌</a><a href="/reports" class="nav-item">验证报告</a>"[39m
+
+[36m [2m❯[22m test/console-nav.test.ts:[2m191:18[22m[39m
+    [90m189|[39m     // the seam keys still drive active state inside their groups
+    [90m190|[39m     const jobs = navBlock({ title: "x", active: "executions" });
+    [90m191|[39m     expect(jobs).toContain('aria-current="page"');
+    [90m   |[39m                  [31m^[39m
+    [90m192|[39m   });
+    [90m193|[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/14]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m @ecf/admin [49m[39m test/console-nav.test.ts[2m > [22mU01 six-menu SSR nav — no-JS / safety / accessibility contract[2m > [22m390px responsive basics: a small-viewport media query adjusts the nav in CSS
+[31m[1mAssertionError[22m: expected 900 to be less than or equal to 768[39m
+[36m [2m❯[22m test/console-nav.test.ts:[2m201:29[22m[39m
+    [90m199|[39m     expect(mq).toBeTruthy();
+    [90m200|[39m     expect(Number(mq?.[1])).toBeGreaterThanOrEqual(390);
+    [90m201|[39m     expect(Number(mq?.[1])).toBeLessThanOrEqual(768);
+    [90m   |[39m                             [31m^[39m
+    [90m202|[39m     const mqBlock = style.slice(style.indexOf(mq?.[0] ?? ""));
+    [90m203|[39m     expect(mqBlock).toContain("nav");
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/14]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m14 failed[39m[22m[90m (14)[39m
+[2m   Start at [22m 19:26:43
+[2m   Duration [22m 256ms[2m (import 40%, transform 38%, tests 18%, worker 4%)[22m
+
+EXIT=1

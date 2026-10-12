@@ -1,0 +1,306 @@
+
+ RUN  v5.0.1 <worktree>/packages/contracts
+
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-P01 durable identity survives owner replacement > env_id is unchanged across owner end + new owner with fresh generation
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-P02 lifecycle admission happy paths > Create is admitted with no existing environment
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-P02 lifecycle admission happy paths > Execute is admitted on READY idle with a live owner
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-P02 lifecycle admission happy paths > Save is admitted on READY idle for the current owner
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-P02 lifecycle admission happy paths > Release is admitted from READY idle
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-P02 lifecycle admission happy paths > Resume is admitted from RELEASED with a pinned current checkpoint
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-P02 lifecycle admission happy paths > Delete is admitted from idle READY or RELEASED
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-P02 lifecycle admission happy paths > Create reaches READY only after owner/image/root/enforcer verification
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-P03 opaque revision reference > revision_id is accepted as an opaque id
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-P03 opaque revision reference > module has no import of RT001/runtime-revision types
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-P04 current envelope and capability shapes > command envelope validates and matches current authority
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-P04 current envelope and capability shapes > result envelope validates and matches current authority
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-P04 current envelope and capability shapes > capability descriptor round-trips
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-P05 same key same input observes same operation > idempotency predicate returns the existing op for identical key + hash
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-P05 same key same input observes same operation > input hash is deterministic for identical input
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-P06 typed allocation consumer > validates the Job and Environment discriminated union
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-P06 typed allocation consumer > Environment consumer references env/owner identity, not a Job row
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-P07 legacy Job flow unaffected by capability negotiation > legacy agent without descriptor is rejected for Environment work, accepted for Job work
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-P07 legacy Job flow unaffected by capability negotiation > capable agent is accepted for both
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-N01 two live owners rejected > refuses a second live owner for the same environment
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-N01 two live owners rejected > admits replacement only after the previous owner ended
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-N02 two active operations rejected > refuses every operation kind while another operation is active
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-N03 two concurrent commands rejected > P0: one command at a time
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-N04 execute while transition > Execute is refused during SAVING/RELEASING/RESUMING/DELETING/CREATING
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-N05 save while running > Save is refused while an execution is not idle
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-N06 duplicate key changed input > same idempotency key with a different input hash conflicts, never a new op
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-N07 stale fencing fields > each wrong field is independently rejected (all fields must match)
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-N07 stale fencing fields > lease presence must match the authority (pool owner rejects lease envelopes)
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-N08 callback after Delete > tombstoned environment rejects every later command/result/execute/save/release/resume
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-N09 unsupported Environment capability > incompatible protocol version is rejected before allocation/READY
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-N09 unsupported Environment capability > missing tuple / wrong contract version is rejected
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-N09 unsupported Environment capability > legacy agent is rejected for Environment allocation before READY
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-F01 command terminal does not free Environment reservation > execution-terminal is distinct from allocation-terminal
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-F02 shell parent exit is not quiescence > idle requires reaped descendants, reaped container and gate teardown
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-F03 stale replacement result cannot mutate > result from a previous owner/generation/incarnation is rejected
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-F04 loss is not RELEASED and not replay authority > owner loss maps to unavailable, never RELEASED
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-F04 loss is not RELEASED and not replay authority > agent incarnation loss maps to interrupted
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-F04 loss is not RELEASED and not replay authority > ambiguous side-effect command is never auto-replayed
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-F05 failed Save implies zero release effects > release effects are invocable only after a committed Save
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-F05 failed Save implies zero release effects > failed Save returns to READY with the owner retained
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-F06 release uncertainty stays RELEASING > committed checkpoint + uncertain release effect is non-terminal
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-F06 release uncertainty stays RELEASING > no new execution is admitted while RELEASING
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-F06 release uncertainty stays RELEASING > verified closure reaches RELEASED
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-F07 resume never READY before restore verification > stays RESUMING until restore + currentness + enforcer facts hold
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-F08 timeout never authorizes a new writer > elapsed/timeout input alone cannot admit a concurrent operation or replay
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001-F08 timeout never authorizes a new writer > an ambiguous previous command still blocks a new Execute
+ ↓  @ecf/contracts  test/environment.test.ts > ENV001 typed safe rejection > invalid records/envelopes fail schema validation
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Positive > [positive:nested-tree] canonical identity is deterministic for equivalent nested trees
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Positive > [positive:text-binary] file identity is bytes/hash based, not text encoding based
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Positive > [positive:executable-mode] ordinary POSIX executable mode is represented
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Positive > [positive:symlink-target] symlink target remains opaque even when it points outside
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Positive > [positive:compatible-current-descriptor] exact pinned descriptor is restore-compatible
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Positive > [positive:publication-commit] durable backing plus exact current fence permits pointer commit
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Negative > [negative:ready-not-saving] a READY environment denies Save publication with environment_not_saving
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Negative > [negative:other-transitional-states] CREATING/RELEASING/RESUMING/DELETING deny Save publication
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Negative > [negative:saving-non-save-op] SAVING with a non-SAVE active operation denies publication
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Negative > [negative:special-entry] unsupported special kind rejects the whole manifest
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Negative > [negative:absolute-path] absolute, drive-like and backslash paths reject
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Negative > [negative:parent-traversal] parent traversal is never normalized into the root
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Negative > [negative:duplicate-path] duplicate canonical member rejects the complete manifest and cannot yield identity
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Negative > [negative:link-ancestor-write] descendant below a symlink is rejected regardless of entry order and cannot yield identity
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Negative > [negative:wrong-tenant] another tenant is incompatible
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Negative > [negative:wrong-environment] another Environment is incompatible
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Negative > [negative:wrong-revision] unexpected pinned checkpoint revision is incompatible
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Negative > [negative:wrong-platform] runtime platform mismatch rejects restore
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Negative > [negative:unsupported-workspace-version] unknown workspace version rejects the manifest
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Negative > [negative:corrupt-archive] archive hash mismatch rejects restore
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Negative > [negative:corrupt-manifest] manifest hash mismatch rejects restore
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Negative > [negative:size-mismatch] backing size mismatch rejects restore
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Negative > [negative:quota-overflow] count/file/total limits reject rather than truncate and cannot yield identity
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Negative > [negative:rejected-descriptor-no-install] incompatible descriptor never authorizes install
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Negative > [negative:outside-root] outside-root sentinel cannot become a workspace member
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Failure oracles > [failure:failed-upload-keeps-c1] failed upload cannot advance current
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Failure oracles > [failure:crash-before-pointer-keeps-c1] object presence alone is not currentness
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Failure oracles > [failure:stale-cas-keeps-c1] stale state_version fence cannot publish
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Failure oracles > [failure:response-loss-same-key-same-op] same key/input observes the existing durable operation
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Failure oracles > [failure:revision-never-regresses] equal/regressing revision is denied while gaps remain legal
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Failure oracles > [failure:no-pointer-before-durable-backing] incomplete readback/hash facts deny pointer advance
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 Failure oracles > [failure:partial-restore-no-install-or-ready] partial staging stays private and cannot install
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 bounded failure distinctions > distinguishes absent current from missing descriptor/backing
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 bounded failure distinctions > persisted descriptor rejects signed URLs/transient transport fields
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 bounded failure distinctions > source seeding uses the same safe layout and rejects hook/ENTRYPOINT fields
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 bounded failure distinctions > review:R2 descriptor revision/membership/producer/integrity substitutions are denied
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 bounded failure distinctions > review:R2 verified backing expectations must match the reserved descriptor facts
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 bounded failure distinctions > review:R2 manifest-size mismatch denies publication
+ ↓  @ecf/contracts  test/checkpoint.test.ts > CHK001 bounded failure distinctions > review:R2 authorization detects descriptor substitution before atomic publish
+ ↓  @ecf/contracts  test/checkpoint.test.ts > RES001 release-internal publication scope (Q1-A) > [res001-positive:releasing-release-bound-fact] RELEASING + active RELEASE op + same-token internal-save fact admits publication
+ ↓  @ecf/contracts  test/checkpoint.test.ts > RES001 release-internal publication scope (Q1-A) > [res001-negative:ready-with-release-fact] READY with a release-internal fact denies with environment_not_releasing
+ ↓  @ecf/contracts  test/checkpoint.test.ts > RES001 release-internal publication scope (Q1-A) > [res001-negative:saving-with-release-fact] SAVING with a release-internal fact denies (never admits a SAVING release)
+ ↓  @ecf/contracts  test/checkpoint.test.ts > RES001 release-internal publication scope (Q1-A) > [res001-negative:releasing-public-save-no-fact] RELEASING + public SAVE without the fact denies with environment_not_saving (historical authority byte-identical)
+ ↓  @ecf/contracts  test/checkpoint.test.ts > RES001 release-internal publication scope (Q1-A) > [res001-negative:releasing-release-without-fact] RELEASING + RELEASE op without the bound internal-save fact denies
+ ↓  @ecf/contracts  test/checkpoint.test.ts > RES001 release-internal publication scope (Q1-A) > [res001-negative:releasing-save-with-fact] RELEASING + public SAVE with a release fact denies with operation_not_release
+ ↓  @ecf/contracts  test/checkpoint.test.ts > RES001 release-internal publication scope (Q1-A) > [res001-negative:foreign-release-token] the internal-save fact must bind the same RELEASE op token as the attempt
+ ↓  @ecf/contracts  test/checkpoint.test.ts > RES001 release-internal publication scope (Q1-A) > [res001-negative:release-fact-does-not-relax-shared-fences] the release scope keeps generation/state_version/owner/idle/monotonic checks
+ ↓  @ecf/contracts  test/application-api-context-upload.test.ts > ApplicationContextUploadRequestSchema (S0 additive amendment) > parses a valid upload request with optional source_revision
+ ↓  @ecf/contracts  test/application-api-context-upload.test.ts > ApplicationContextUploadRequestSchema (S0 additive amendment) > accepts context bytes exactly at the 64 MiB decoded bound and rejects one byte over (bound exact, no decode needed)
+ ↓  @ecf/contracts  test/application-api-context-upload.test.ts > ApplicationContextUploadRequestSchema (S0 additive amendment) > rejects malformed base64 carriers before any transport consideration
+ ↓  @ecf/contracts  test/application-api-context-upload.test.ts > ApplicationContextUploadRequestSchema (S0 additive amendment) > validates dockerfile_path with the existing RT001 DockerfilePathSchema semantics
+ ↓  @ecf/contracts  test/application-api-context-upload.test.ts > ApplicationContextUploadRequestSchema (S0 additive amendment) > is strict: no caller-chosen key/tenant/uploader field can enter the DTO
+ ↓  @ecf/contracts  test/application-api-context-upload.test.ts > ApplicationContextUploadResponseSchema (S0 additive amendment) > parses the CP-derived response shape and feeds BuildSource fields verbatim
+ ↓  @ecf/contracts  test/application-api-context-upload.test.ts > ApplicationContextUploadResponseSchema (S0 additive amendment) > requires a lowercase sha256 hex context_hash and rejects extra fields
+ ↓  @ecf/contracts  test/application-api-context-upload.test.ts > context-upload action vocabulary (S0 additive amendment) > registers build:context-upload as a mutation (viewer is read-only) without touching existing members
+ ↓  @ecf/contracts  test/application-api-context-upload.test.ts > applicationPrincipalSubjectRef > derives a canonical uploader reference from the principal subject only
+ ↓  @ecf/contracts  test/application-api-review-repair.test.ts > API001 R1 P1-1 lifecycle projection repair > rejects FAILED SAVE projected as RELEASED
+ ↓  @ecf/contracts  test/application-api-review-repair.test.ts > API001 R1 P1-1 lifecycle projection repair > rejects RUNNING ambiguous RELEASE projected as RELEASED
+ ↓  @ecf/contracts  test/application-api-review-repair.test.ts > API001 R1 P1-1 lifecycle projection repair > rejects nonterminal and failed RESUME projected as READY
+ ↓  @ecf/contracts  test/application-api-review-repair.test.ts > API001 R1 P1-2 identity-hiding errors > makes the forbidden schema unable to encode an operation identity
+ ↓  @ecf/contracts  test/application-api-review-repair.test.ts > API001 R1 P1-2 identity-hiding errors > rejects direct not_visible construction with identity or existence-bearing messages
+ ↓  @ecf/contracts  test/application-api-review-repair.test.ts > API001 R1 P1-2 identity-hiding errors > accepts exactly the fixed not_visible literal shape
+ ↓  @ecf/contracts  test/application-api-review-repair.test.ts > API001 R1 P1-2 identity-hiding errors > normalizes generic-constructor not_visible calls to the fixed shape
+ ↓  @ecf/contracts  test/application-api-review-repair.test.ts > API001 R1 P1-2 identity-hiding errors > narrows the exported not_visible message type to the fixed literal
+ ↓  @ecf/contracts  test/application-api-review-repair.test.ts > API001 R1 P2-1 execution/outcome truth > rejects premature terminal success and preserves AMBIGUOUS truth
+ ↓  @ecf/contracts  test/application-api-review-repair.test.ts > API001 R1 P2-2 fixed workspace exclusion projection > accepts exactly the frozen exclusion projection and rejects subsets/duplicates
+ ↓  @ecf/contracts  test/application-api.test.ts > positive:dto-round-trip > round-trips every frozen application family over upstream domain records
+ ↓  @ecf/contracts  test/application-api.test.ts > positive:ui-machine-equivalent-outcome > has one client-neutral strict outcome schema for user and machine principals
+ ↓  @ecf/contracts  test/application-api.test.ts > positive:allowed-role-action-matrix > permits viewer reads, own-tenant operator mutation and explicit audited admin cross-tenant access
+ ↓  @ecf/contracts  test/application-api.test.ts > positive:accepted-poll-terminal-truth > keeps POST acceptance nonterminal and permits terminal truth only through poll/result shapes
+ ↓  @ecf/contracts  test/application-api.test.ts > positive:authorized-transient-evidence > separates transient signed access from durable evidence identity
+ ↓  @ecf/contracts  test/application-api.test.ts > negative:viewer-mutation-matrix > denies every frozen mutation for a viewer
+ ↓  @ecf/contracts  test/application-api.test.ts > negative:operator-cross-tenant > denies/not-visible operator reads and mutations outside the verified tenant
+ ↓  @ecf/contracts  test/application-api.test.ts > negative:machine-cross-tenant > applies the same tenant boundary to machine credentials
+ ↓  @ecf/contracts  test/application-api.test.ts > negative:guessed-object-id > fails closed before revealing any guessed foreign object identity
+ ↓  @ecf/contracts  test/application-api.test.ts > negative:cross-tenant-private-read > keeps logs/history/revision/checkpoint evidence behind object visibility and tenant scope
+ ↓  @ecf/contracts  test/application-api.test.ts > negative:request-tenant-override > never accepts a body/query/header tenant as non-admin authority
+ ↓  @ecf/contracts  test/application-api.test.ts > negative:forged-tenant > rejects assertion tenant tampering before invoking domain authority
+ ↓  @ecf/contracts  test/application-api.test.ts > negative:forged-role > rejects assertion role tampering
+ ↓  @ecf/contracts  test/application-api.test.ts > negative:forged-method-path-body > rejects every protected request-binding mismatch
+ ↓  @ecf/contracts  test/application-api.test.ts > negative:expired-assertion > rejects an assertion outside its issuance/expiry window
+ ↓  @ecf/contracts  test/application-api.test.ts > negative:replayed-nonce > fails closed when verifier policy rejects the nonce
+ ↓  @ecf/contracts  test/application-api.test.ts > negative:missing-verifier > does not synthesize authority from headers or a global token
+ ↓  @ecf/contracts  test/application-api.test.ts > negative:unsafe-error-secret > rejects unsafe public error text and sanitizes credential-shaped input
+ ↓  @ecf/contracts  test/application-api.test.ts > negative:unsafe-signed-url > rejects signed URLs in durable errors/references
+ ↓  @ecf/contracts  test/application-api.test.ts > negative:unsafe-foreign-existence > uses a stable not-visible shape without foreign identifiers
+ ↓  @ecf/contracts  test/application-api.test.ts > failure:same-key-different-input > observes same input and conflicts changed immutable input without recapture authority
+ ↓  @ecf/contracts  test/application-api.test.ts > failure:save-running-overlap > preserves ENV001 conflict instead of manufacturing Save acceptance
+ ↓  @ecf/contracts  test/application-api.test.ts > failure:save-failure-not-released > does not allow a failed Save outcome to imply RELEASED
+ ↓  @ecf/contracts  test/application-api.test.ts > failure:ambiguous-release-nonterminal > represents uncertain release as ambiguous and nonterminal, never RELEASED success
+ ↓  @ecf/contracts  test/application-api.test.ts > failure:resume-absent-or-corrupt-no-ready > distinguishes invalid current-checkpoint states and grants none of them Resume authority
+ ↓  @ecf/contracts  test/application-api.test.ts > failure:tombstone-denies-future-actions > denies future application authority for a logically deleted Environment
+ ↓  @ecf/contracts  test/application-api.test.ts > s0-additive:allocation-release-ambiguity (#217) > accepts the observation exactly in the ambiguous window (RELEASING + allocated + the active RELEASE op)
+ ↓  @ecf/contracts  test/application-api.test.ts > s0-additive:allocation-release-ambiguity (#217) > every pre-amendment view stays valid without the field (zero deletions, backward compatible)
+ ↓  @ecf/contracts  test/application-api.test.ts > s0-additive:allocation-release-ambiguity (#217) > rejects the observation in non-ambiguous states (adversarial negative: they carry nothing)
+ ↓  @ecf/contracts  test/application-api.test.ts > s0-additive:allocation-release-ambiguity (#217) > rejects the observation beside a freed allocation fact or a non-active release operation reference
+ ↓  @ecf/contracts  test/application-api.test.ts > s0-additive:allocation-release-ambiguity (#217) > the observation schema itself is strict: unknown fields are invalid
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > JobFromRevisionRequestSchema positive parse > parses revision_id + idempotency_key + compute + execution and fills network/storage defaults
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > JobFromRevisionRequestSchema positive parse > exposes exactly the allowed top-level keys — no tenant/runtime/principal surface
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > JobFromRevisionRequestSchema positive parse > parses optional network and storage through the frozen schemas
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > JobFromRevisionRequestSchema strict top-level rejection > rejects caller-asserted top-level "tenant"
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > JobFromRevisionRequestSchema strict top-level rejection > rejects caller-asserted top-level "runtime"
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > JobFromRevisionRequestSchema strict top-level rejection > rejects caller-asserted top-level "image"
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > JobFromRevisionRequestSchema strict top-level rejection > rejects caller-asserted top-level "digest"
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > JobFromRevisionRequestSchema strict top-level rejection > rejects caller-asserted top-level "repository"
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > JobFromRevisionRequestSchema strict top-level rejection > rejects caller-asserted top-level "publication"
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > JobFromRevisionRequestSchema strict top-level rejection > rejects caller-asserted top-level "role"
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > JobFromRevisionRequestSchema strict top-level rejection > rejects caller-asserted top-level "isAdmin"
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > JobFromRevisionRequestSchema strict top-level rejection > rejects caller-asserted top-level "subject"
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > JobFromRevisionRequestSchema strict top-level rejection > rejects caller-asserted top-level "unknown_key"
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > JobFromRevisionRequestSchema strict top-level rejection > rejects a wrong api_version literal
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > canonical accepted-intent projection > produces equal canonical intents and fingerprints for duplicate requests
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > canonical accepted-intent projection > projects exactly revision_id + the four frozen workload blocks — no key/version identity leakage
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > canonical accepted-intent projection > treats semantically equivalent defaults as the same fingerprint (omitted vs {} vs explicit defaults)
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > canonical accepted-intent projection > treats nullish optional fields as absent for replay (workdir/env-order insensitivity)
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > fingerprint mismatch ⇒ typed conflict > same idempotency key + changed command yields a typed conflict, not a replay
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > fingerprint mismatch ⇒ typed conflict > same idempotency key + reordered command argv yields a typed conflict, not a replay
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > fingerprint mismatch ⇒ typed conflict > same idempotency key + changed env yields a typed conflict, not a replay
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > fingerprint mismatch ⇒ typed conflict > same idempotency key + changed side_effects yields a typed conflict, not a replay
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > fingerprint mismatch ⇒ typed conflict > same idempotency key + changed timeout yields a typed conflict, not a replay
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > fingerprint mismatch ⇒ typed conflict > same idempotency key + changed compute yields a typed conflict, not a replay
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > fingerprint mismatch ⇒ typed conflict > same idempotency key + changed network yields a typed conflict, not a replay
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > fingerprint mismatch ⇒ typed conflict > same idempotency key + changed storage yields a typed conflict, not a replay
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > fingerprint mismatch ⇒ typed conflict > same idempotency key + changed revision_id yields a typed conflict, not a replay
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > resolveJobFromRevisionIdempotency > admits a new request when no prior binding exists
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > resolveJobFromRevisionIdempotency > replays the exact same canonical intent under the same key
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > resolveJobFromRevisionIdempotency > fails closed with a conflict when the stored key does not match the request key
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > parseJobFromRevisionRequest typed denial > denies {"api_version":"0.5.1-jfr001-r1","idempotency_key":"job-key-
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > parseJobFromRevisionRequest typed denial > denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > parseJobFromRevisionRequest typed denial > denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > parseJobFromRevisionRequest typed denial > denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > parseJobFromRevisionRequest typed denial > denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > parseJobFromRevisionRequest typed denial > denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > parseJobFromRevisionRequest typed denial > denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > parseJobFromRevisionRequest typed denial > denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > parseJobFromRevisionRequest typed denial > denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > parseJobFromRevisionRequest typed denial > denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > parseJobFromRevisionRequest typed denial > denies {"api_version":"0.5.1-jfr001-r1"}
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > parseJobFromRevisionRequest typed denial > accepts a valid request and returns the fully parsed request
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > JobFromRevisionResultSchema > parses a CP accepted result with the persisted Job identity
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > JobFromRevisionResultSchema > parses a created:false replay result
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > JobFromRevisionResultSchema > rejects malformed fingerprints and empty job ids
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > frozen S0 byte identity > packages/contracts/src/application-api.ts bytes are exactly the frozen S0 blob
+ ↓  @ecf/contracts  test/job-from-revision.test.ts > frozen S0 byte identity > packages/contracts/src/job.ts bytes are exactly the frozen JobSpec blob
+ ✓  @ecf/contracts  test/job-from-revision.test.ts > C01-P2-01 reserved own-key pre-parse fingerprint guard > denies own JSON execution.env.__proto__ before any accepted replay 12ms
+ ✓  @ecf/contracts  test/job-from-revision.test.ts > C01-P2-01 reserved own-key pre-parse fingerprint guard > denies own JSON execution.env.constructor before any accepted replay 2ms
+ ✓  @ecf/contracts  test/job-from-revision.test.ts > C01-P2-01 reserved own-key pre-parse fingerprint guard > denies own JSON execution.env.prototype before any accepted replay 1ms
+ ✓  @ecf/contracts  test/job-from-revision.test.ts > C01-P2-01 reserved own-key pre-parse fingerprint guard > denies object-valued __proto__ without accessing or trusting its payload 2ms
+ ✓  @ecf/contracts  test/job-from-revision.test.ts > C01-P2-01 reserved own-key pre-parse fingerprint guard > never reads hostile accessor values or silently fingerprints them 1ms
+ ✓  @ecf/contracts  test/job-from-revision.test.ts > C01-P2-01 reserved own-key pre-parse fingerprint guard > denies cyclic objects at the boundary with typed failure 6ms
+ ✓  @ecf/contracts  test/job-from-revision.test.ts > C01-P2-01 reserved own-key pre-parse fingerprint guard > does not change valid env fingerprint or empty-env idempotency replay 6ms
+ ✓  @ecf/contracts  test/job-from-revision.test.ts > C01-P2-01 reserved own-key pre-parse fingerprint guard > also guards direct AcceptedJobIntentSchema and fingerprint callers 2ms
+ ✓  @ecf/contracts  test/job-from-revision.test.ts > C01-P2-01 reserved own-key pre-parse fingerprint guard > denies reserved own keys on the nested execution block itself (strip path) 1ms
+ ✓  @ecf/contracts  test/job-from-revision.test.ts > C01-P2-01 reserved own-key pre-parse fingerprint guard > stored empty-env binding never replays for a same-key adversarial env request (#274) 1ms
+ ↓  @ecf/contracts  test/resource-reuse.test.ts > T001-ID reusable artifact identity > T001-ID-01: valid shared_public OCI identity parses and fingerprints deterministically
+ ↓  @ecf/contracts  test/resource-reuse.test.ts > T001-ID reusable artifact identity > T001-ID-02: same body integrity under two different source authorities yields distinct fingerprints
+ ↓  @ecf/contracts  test/resource-reuse.test.ts > T001-ID reusable artifact identity > T001-ID-03: same digest in tenant_private scopes for different tenants yields distinct fingerprints
+ ↓  @ecf/contracts  test/resource-reuse.test.ts > T001-ID reusable artifact identity > T001-ID-04: tenant_private without tenant_id rejects with tenant_required
+ ↓  @ecf/contracts  test/resource-reuse.test.ts > T001-ID reusable artifact identity > T001-ID-05: shared_public with a tenant_private source authorization class rejects
+ ↓  @ecf/contracts  test/resource-reuse.test.ts > T001-ID reusable artifact identity > T001-ID-06: credentials and query-secret authorities reject; valid canonical authority stays sanitized
+ ↓  @ecf/contracts  test/resource-reuse.test.ts > T001-ID reusable artifact identity > T001-ID-07: ecosystem/protocol identity mismatch rejects
+ ↓  @ecf/contracts  test/resource-reuse.test.ts > T001-ID reusable artifact identity > T001-ID-08: name/version, OCI digest or filename alone cannot form a validated identity without integrity evidence
+ ↓  @ecf/contracts  test/resource-reuse.test.ts > T001-ID reusable artifact identity > T001-ID-09: npm identity preserves registry authority + exact tarball identity + integrity through canonicalization
+ ↓  @ecf/contracts  test/resource-reuse.test.ts > T001-ID reusable artifact identity > T001-ID-10: PyPI identity preserves index authority + normalized project/file identity; npm assumptions absent
+ ↓  @ecf/contracts  test/resource-reuse.test.ts > T001-ID reusable artifact identity > T001-ID-11: OCI mutable tag is not accepted as immutable protocol identity
+ ↓  @ecf/contracts  test/resource-reuse.test.ts > T001-CANON canonicalization > T001-CANON-01: fingerprint is stable under property insertion order and sensitive to authority/scope/tenant/protocol/integrity
+ ↓  @ecf/contracts  test/resource-reuse.test.ts > T001-VERDICT bounded verdict/reason contract > T001-VERDICT-01: verdict/reason families are closed, cover shared lookup/origin-only/bypass/reject/failure, and invent no source authority
+ ↓  @ecf/contracts  test/resource-reuse.test.ts > T001-EVENT telemetry / accounting envelope > T001-EVENT-01: envelope accepts exactly the Frozen L2 §12.1 event family and safe accounting fields
+ ↓  @ecf/contracts  test/resource-reuse.test.ts > T001-EVENT telemetry / accounting envelope > T001-EVENT-02: envelope schemas are strict with no credential/auth-header/raw-body escape hatch
+ ↓  @ecf/contracts  test/resource-reuse.test.ts > T001-EVENT telemetry / accounting envelope > T001-EVENT-03: unavailable measurements stay not_measured/null and never coerce to zero
+ ↓  @ecf/contracts  test/resource-reuse.test.ts > T001-COMPAT v0.4 additive-only compatibility > T001-COMPAT-01: existing v0.4 exports (including environment-command.ts) remain importable and unchanged
+ ↓  @ecf/contracts  test/contracts.test.ts > common > parses and formats byte sizes
+ ↓  @ecf/contracts  test/contracts.test.ts > common > produces stable deterministic acquire tokens (§17.1, AC8)
+ ↓  @ecf/contracts  test/contracts.test.ts > common > manages resource labels (§17.2, §17.5)
+ ↓  @ecf/contracts  test/contracts.test.ts > common > hashes specs canonically
+ ↓  @ecf/contracts  test/contracts.test.ts > compute > matches offers to requirements
+ ↓  @ecf/contracts  test/contracts.test.ts > compute > enforces isolation matching (§7.1, §16.5)
+ ↓  @ecf/contracts  test/contracts.test.ts > cost model (§20) > computes rerun factor from protection + interruption rate
+ ↓  @ecf/contracts  test/contracts.test.ts > cost model (§20) > ranks by expected total, ties to smaller machines
+ ↓  @ecf/contracts  test/contracts.test.ts > cost model (§20) > prices the fixed pool by congestion, not zero (§20)
+ ↓  @ecf/contracts  test/contracts.test.ts > cost model (§20) > meters network cost independently
+ ↓  @ecf/contracts  test/contracts.test.ts > state machines > lease transitions (§7.3)
+ ↓  @ecf/contracts  test/contracts.test.ts > state machines > job transitions (§15)
+ ↓  @ecf/contracts  test/contracts.test.ts > state machines > spot retry policy (§8.4)
+ ↓  @ecf/contracts  test/contracts.test.ts > network (§10) > applies egress class policy
+ ↓  @ecf/contracts  test/contracts.test.ts > network (§10) > enforces hard budget
+ ↓  @ecf/contracts  test/contracts.test.ts > fixed pool (§8.1) > tracks capacity and offers it congestion-priced
+ ↓  @ecf/contracts  test/contracts.test.ts > agent protocol (§11, §17.3) > fences stale epochs
+ ↓  @ecf/contracts  test/contracts.test.ts > agent protocol (§11, §17.3) > signs and verifies agent tokens
+ ↓  @ecf/contracts  test/contracts.test.ts > sshPortFor (break-glass SSH, §10.1) > is deterministic and inside [20000, 40000)
+ ↓  @ecf/contracts  test/contracts.test.ts > sshPortFor (break-glass SSH, §10.1) > differs across leases (hash-spread)
+ ↓  @ecf/contracts  test/contracts.test.ts > sanitizeErrorText (D001 review P2-02) > redacts env-var style secret assignments even without a word boundary (ACCESS_KEY_SECRET=…)
+ ↓  @ecf/contracts  test/contracts.test.ts > sanitizeErrorText (D001 review P2-02) > redacts Tencent/Aliyun key ids, bearer tokens and long base64 blobs
+ ↓  @ecf/contracts  test/contracts.test.ts > sanitizeErrorText (D001 review P2-02) > keeps safe operational context (ids, actions) and bounds length
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-P01 dockerfile-source revision record shape > parses with source/build identity, platform, repository+digest, tenant, provenance, created time, contract version
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-P01 dockerfile-source revision record shape > rejects a record with a foreign contract version
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-P02 prebuilt revision record shape > parses with explicit platform/index resolution and no build identity requirement
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-P02 prebuilt revision record shape > source_kind identity invariants are enforced (R2)
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-P03 stable normalized same-input identity > identical inputs yield identical fingerprint regardless of object key order
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-P04 legacy prebuilt Job projection > projection parses under existing RuntimeRefSchema unchanged
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-P04 legacy prebuilt Job projection > full description projection parses under RuntimeRevisionSchema unchanged
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-P04 legacy prebuilt Job projection > existing JobSpec accepts an old prebuilt job without any revision id
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-P05 same revision signature for Job and Environment consumers > one consumer-neutral projection function; equal repository@digest for both kinds
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-P05 same revision signature for Job and Environment consumers > compile-time: Job and Environment consumers accept the same projection type (R6)
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-P06 retained consumer reference > reference parses with tenant, revision_id, consumer kind and id
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N01 materially changed input distinguishes identity > changing context hash changes the fingerprint
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N01 materially changed input distinguishes identity > changing dockerfile path changes the fingerprint
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N01 materially changed input distinguishes identity > changing target changes the fingerprint
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N01 materially changed input distinguishes identity > changing an arg changes the fingerprint
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N01 materially changed input distinguishes identity > changing platform changes the fingerprint
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N01 materially changed input distinguishes identity > changing backend identity changes the fingerprint
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N01 materially changed input distinguishes identity > changing frontend changes the fingerprint
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N01 materially changed input distinguishes identity > changing the ignore definition inside the submitted context changes the context hash and the fingerprint
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N02 mutable tag only rejected > repository:tag without immutable digest cannot be a materialization identity
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N02 mutable tag only rejected > tag string cannot be recorded as the manifest digest
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N03 config image id rejected as manifest digest > a config/image ID value cannot be recorded as the manifest digest
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N03 config image id rejected as manifest digest > type level: config ID and manifest digest are distinct branded kinds in both directions (R4b)
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N03 config image id rejected as manifest digest > record level: config_image_id must never equal manifest_digest
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N03 config image id rejected as manifest digest > dispatched counterexample (R4b): a config ID value supplied as manifest digest is rejected via the descriptor-kind boundary
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N03 config image id rejected as manifest digest > manifest media type accepts only OCI/Docker manifest or index types
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N04 incomplete or malformed digest rejected > short digest is rejected
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N04 incomplete or malformed digest rejected > missing algorithm is rejected
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N04 incomplete or malformed digest rejected > uppercase hex is rejected
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N04 incomplete or malformed digest rejected > non-sha256 algorithm is rejected
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N04 incomplete or malformed digest rejected > empty is rejected
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N05 unsupported platform rejected > platform outside the declared supported set is rejected before any READY predicate
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N06 wrong tenant / private evidence leakage rejected > projection refuses a revision of another tenant
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N06 wrong tenant / private evidence leakage rejected > private evidence/provenance refs are not part of the consumer projection
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N07 unsupported secret capability fails closed > request with a secret reference is rejected when the capability is unsupported
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N07 unsupported secret capability fails closed > schema has no field that can hold a secret value
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N08 unsafe dockerfile path rejected > absolute posix is rejected
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N08 unsafe dockerfile path rejected > parent traversal is rejected
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N08 unsafe dockerfile path rejected > nested traversal is rejected
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N08 unsafe dockerfile path rejected > absolute windows is rejected
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N08 unsafe dockerfile path rejected > empty is rejected
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N08 unsafe dockerfile path rejected > relative contained path is accepted
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N09 kernel/libc not inferred from hash > requirements are absent unless explicitly declared
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N09 kernel/libc not inferred from hash > the module derives nothing from the digest
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-N09 kernel/libc not inferred from hash > description projection fails closed when arch or libc is not established (R3)
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-F01 build success plus push timeout is not READY > READY is false when publication is incomplete, ambiguous, or platform verification missing
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-F01 build success plus push timeout is not READY > BUILDING + complete + verified + current is NOT ready (R1)
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-F02 stale token or wrong immutable input cannot publish > rejects mismatched build token, input fingerprint, or tenant
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-F02 stale token or wrong immutable input cannot publish > a prebuilt record without token/fingerprint is never READY via build currentness
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-F03 READY digest immutable > update predicate refuses any change of repository/digest/platform on a READY record
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-F04 retained reference forbids purge > purge-eligibility is false when any reference exists or reference state is unknown
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-F05 failed/ambiguous build facts preserved > failed revision record carries no fabricated digest/provenance (built without success defaults)
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-F05 failed/ambiguous build facts preserved > BuildOperation failure phases preserve sanitized error with no fabricated result
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-F05 failed/ambiguous build facts preserved > FAILED record carrying success facts is rejected by the schema (R5b)
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-F05 failed/ambiguous build facts preserved > FAILED/AMBIGUOUS BuildOperation with a success-shaped result or without error is rejected (R5b)
+ ↓  @ecf/contracts  test/runtime-revision.test.ts > RT001-F05 failed/ambiguous build facts preserved > FAILED BuildOperation requires literal result: null — omitted result is rejected (R5c)
+
+ Test Files  1 passed | 8 skipped (9)
+      Tests  10 passed | 287 skipped (297)
+   Start at  21:48:01
+   Duration  757ms (import 62%, transform 35%, worker 1%, tests 1%)
+

@@ -1,0 +1,42 @@
+
+> @ecf/admin@0.1.0 test C:\xDev\kAiCreator\runx\runx-i275-s01\packages\admin
+> vitest run --project @ecf/admin
+
+
+ RUN  v5.0.1 C:/xDev/kAiCreator/runx/runx-i275-s01/packages/admin
+
+ ✓  @ecf/admin  test/console-nav.test.ts (14 tests) 20ms
+ ↓  @ecf/admin  test/ui-browser-p1p2.test.ts (2 tests | 2 skipped)
+ ↓  @ecf/admin  test/ui-browser-execution.test.ts (2 tests | 2 skipped)
+ ✓  @ecf/admin  test/application-api-subject-binding.test.ts (7 tests) 223ms
+ ✓  @ecf/admin  test/application-api-context-upload.test.ts (13 tests) 760ms
+ ✓  @ecf/admin  test/application-api.test.ts (18 tests) 951ms
+ ✓  @ecf/admin  test/ui-environments.test.ts (29 tests) 1502ms
+ ✓  @ecf/admin  test/ui-execution.test.ts (19 tests) 1534ms
+ ✓  @ecf/admin  test/admin.test.ts (40 tests) 7384ms
+   ✓ S001 fail-closed bootstrap (8)
+     ✓ S-T02: fresh DB + explicit secret creates exactly one admin that authenticates with it 463ms
+   ✓ admin server auth + RBAC (4)
+     ✓ enforces role gates (viewer cannot submit, operator cannot manage users) 327ms
+   ✓ admin dev runtime (injected via `ecf admin --dev`) (11)
+     ✓ audit page records state-changing actions and is admin-only 434ms
+     ✓ dashboard banner marks providers real vs simulated (embedded mode) 414ms
+     ✓ ci settings persist and drive the injected scaler (manual WOODPECKER_AGENT_SECRET pool) 315ms
+   ✓ onboarding checklist (2)
+     ✓ ticks Completed-job + running-local-node rows (3/5) and hides the card once all five are done 372ms
+ ✓  @ecf/admin  test/security-tenant-scope.test.ts (34 tests) 9983ms
+   ✓ S01 legacy jobs tenant pin (6)
+     ✓ GET /jobs?tenant=foreign (admin) performs no foreign-tenant CP lookup and renders no foreign rows 338ms
+   ✓ S01 user/token foreign-tenant mutations (6)
+     ✓ user create pinned to the deployment-effective tenant still works (positive) 359ms
+     ✓ disable/enable and password rotate of a foreign-tenant user are rejected 364ms
+   ✓ S01 session/bearer discipline and secrets (4)
+     ✓ session POST without CSRF is 403; viewer role cannot submit jobs; viewer bearer cannot bypass the role ceiling 309ms
+     ✓ Woodpecker/agent secrets are never echoed back by GET /woodpecker, and blank re-saves preserve stored secrets 2929ms
+
+ Test Files  8 passed | 2 skipped (10)
+      Tests  174 passed | 4 skipped (178)
+   Start at  12:53:21
+   Duration  11.47s (tests 64%, import 23%, transform 13%)
+
+EXIT_CODE=0

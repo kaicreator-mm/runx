@@ -1,0 +1,27 @@
+{
+  "job": [
+    {
+      "error": "database is locked"
+    }
+  ],
+  "leases": [
+    {
+      "error": "database is locked"
+    }
+  ],
+  "agents": [
+    {
+      "error": "database is locked"
+    }
+  ],
+  "pool_nodes": [
+    {
+      "error": "database is locked"
+    }
+  ],
+  "enforcement": [
+    {
+      "error": "database is locked"
+    }
+  ]
+}

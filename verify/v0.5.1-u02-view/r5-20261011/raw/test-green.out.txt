@@ -1,0 +1,15 @@
+# GREEN run — focused U02 test file (after F296-P2-2 implementation)
+# source HEAD at run time: c3fa9a2ed10adf6a32abb17ed681493b1e4fa468 (fix not yet committed)
+# command: pnpm exec vitest run --project @ecf/admin packages/admin/test/console-observations.test.ts  (worktree root)
+# expect: 108 passed / 0 failed / 0 skipped, EXIT=0 (10 fail-first RED now green)
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i265-r4[39m
+
+ [32m✓[39m [30m[45m @ecf/admin [49m[39m test/console-observations.test.ts [2m([22m[2m108 tests[22m[2m)[22m[32m 19[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m108 passed[39m[22m[90m (108)[39m
+[2m   Start at [22m 14:17:16
+[2m   Duration [22m 250ms[2m (transform 48%, import 35%, tests 14%, worker 2%)[22m
+

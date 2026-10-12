@@ -1,0 +1,58 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/runx-i274-r3/packages/control-plane[39m
+
+ [31m❯[39m [30m[43m @ecf/control-plane [49m[39m test/jobs-revision-binding.test.ts [2m([22m[2m32 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[32m 271[2mms[22m[39m
+   [32m✓[39m K01 S1 — atomic Job+binding+reference admission (L2 §8 A03) [2m(3)[22m
+     [32m✓[39m K01-T01: verified READY tenant-owned revision → exactly one Queued Job, one unique binding, one retained reference; runtime derived from stored digest[32m 16[2mms[22m[39m
+     [32m✓[39m K01-T02: persisted binding fingerprint equals the store-recomputed digest from stored spec_json + revision AND the C01 request fingerprint[32m 4[2mms[22m[39m
+     [32m✓[39m K01-T03: scheduler eligibility — exactly one scheduler-eligible Queued job per admitted key[32m 5[2mms[22m[39m
+   [32m✓[39m K01 S2 — typed zero-side-effect denials [2m(6)[22m
+     [32m✓[39m K01-T04: unknown revision → typed not_visible with zero records (existence-hiding)[32m 3[2mms[22m[39m
+     [32m✓[39m K01-T05: foreign-tenant READY revision → same not_visible denial as unknown (no leak), zero records[32m 3[2mms[22m[39m
+     [32m✓[39m K01-T06: READY column vs record_json state drift → typed invalid_revision, zero records[32m 3[2mms[22m[39m
+     [32m✓[39m K01-T07: record_json publication incomplete (complete=false) → typed invalid_revision, zero records[32m 3[2mms[22m[39m
+     [32m✓[39m K01-T08: record_json digest drift from immutable columns → typed invalid_revision, zero records[32m 3[2mms[22m[39m
+     [32m✓[39m K01-T09: unsupported platform READY revision → typed invalid_revision, zero records[32m 3[2mms[22m[39m
+   [32m✓[39m K01 S3 — idempotent replay and typed conflicts [2m(5)[22m
+     [32m✓[39m K01-T10: exact same-key replay → same canonical job, created=false, no twin, no redispatch, no new reference[32m 5[2mms[22m[39m
+     [32m✓[39m K01-T11: changed command under the same key → typed conflict, zero new job/ref/binding[32m 6[2mms[22m[39m
+     [32m✓[39m K01-T12: changed env value / side_effects / network / storage under the same key → typed conflict[32m 5[2mms[22m[39m
+     [32m✓[39m K01-T13: same key bound to a different revision → typed conflict, original binding intact[32m 5[2mms[22m[39m
+     [32m✓[39m K01-T14: legacy same-key raw Job without binding → typed unbound_existing, legacy job never rebound[32m 4[2mms[22m[39m
+   [32m✓[39m K01 S4 — atomic rollback under injected failure; restart durability [2m(5)[22m
+     [32m✓[39m K01-T15: failure between Job insert and binding insert → rollback leaves none; purge eligibility stays conservative[32m 4[2mms[22m[39m
+     [32m✓[39m K01-T16: failure between binding insert and reference insert → rollback leaves none[32m 6[2mms[22m[39m
+     [32m✓[39m K01-T17: failure at the Job insert itself → rollback leaves none[32m 3[2mms[22m[39m
+     [32m✓[39m K01-T18: file-backed restart after commit — all three records durable exactly once; same-key retry reconciles as replay (lost ACK)[32m 73[2mms[22m[39m
+     [32m✓[39m K01-T19: injected failure on a file-backed store then close+reopen → zero partial records; subsequent clean admission succeeds[32m 69[2mms[22m[39m
+   [32m✓[39m K01 S5 — successor reference release is DISABLED (D-REF-01) [2m(4)[22m
+     [32m✓[39m K01-T20: terminal Job (lease_id null) + any caller-supplied proof posture → typed reference_release_not_qualified, zero removal, purge never newly qualifies[32m 4[2mms[22m[39m
+     [32m✓[39m K01-T21: live assignment/lease footprint + forged retention strings cannot remove the reference either (no caller-provided authorization surface)[32m 3[2mms[22m[39m
+     [32m✓[39m K01-T22: sticky uncertain cannot be released nor downgraded by retained replay (conservative retain)[32m 4[2mms[22m[39m
+     [32m✓[39m K01-T23: legacy (unbound) job-kind references keep the pre-K01 removable behavior — the block is successor-scoped[32m 3[2mms[22m[39m
+   [32m✓[39m K01 S6 — legacy raw Job API regression [2m(2)[22m
+     [32m✓[39m K01-T24: legacy submit + AC8 replay are byte-for-byte unchanged; binding table presence does not affect legacy idempotency[32m 2[2mms[22m[39m
+     [32m✓[39m K01-T25: claim failure paths never leak SQLite nested-transaction errors[32m 3[2mms[22m[39m
+   [32m✓[39m K01 S8 — F280 persisted drift and revision identity oracles [2m(6)[22m
+     [32m✓[39m K01-T27: F280-01 — persisted spec runtime image/digest mutated via real updateJob → typed unknown_state, zero new rows, never replay[32m 4[2mms[22m[39m
+     [32m✓[39m K01-T28: F280-01 — persisted spec job tenant/key/source mutated via real updateJob → typed unknown_state, zero new rows[32m 5[2mms[22m[39m
+     [32m✓[39m K01-T29: F280-01 — durable job row tenant or binding idempotency key drifted by raw SQL → typed unknown_state, zero new rows[32m 4[2mms[22m[39m
+     [32m✓[39m K01-T30: F280-02 — record_json.revision_id drifted away from the SQL row PK (READY and all columns intact) → typed invalid_revision, zero rows/refs[32m 3[2mms[22m[39m
+     [32m✓[39m K01-T31: F280-03 — same key, network-only delta → typed fingerprint conflict, Job/binding/ref counts unchanged[32m 4[2mms[22m[39m
+     [32m✓[39m K01-T32: lifecycle-only updates (lease patch + legal state transition) keep same-key replay a clean created=false — drift checks never block legitimate lifecycle[32m 4[2mms[22m[39m
+   [31m❯[39m K01 S7 — P2-C01-01 proto-key oracle (BLOCKED until C01 corrective PR) [2m(1)[22m
+[31m     [31m×[31m K01-T26: own __proto__ env key must get typed rejection or fingerprint conflict — never a silent drop (P2-C01-01)[39m[32m 2[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/control-plane [49m[39m test/jobs-revision-binding.test.ts[2m > [22mK01 S7 — P2-C01-01 proto-key oracle (BLOCKED until C01 corrective PR)[2m > [22mK01-T26: own __proto__ env key must get typed rejection or fingerprint conflict — never a silent drop (P2-C01-01)
+[31m[1mError[22m: Expect test to fail[39m
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m31 passed[39m[22m[90m (32)[39m
+[2m   Start at [22m 12:31:13
+[2m   Duration [22m 2.56s[2m (import 47%, transform 41%, tests 11%)[22m
+
+EXIT=1

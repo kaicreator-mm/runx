@@ -57,7 +57,10 @@ function memStorage(): StorageBackend {
   };
 }
 
-function assignment(runtime: JobAssignment["runtime"]): JobAssignment {
+function assignment(
+  runtime: JobAssignment["runtime"],
+  runtimeRevision: JobAssignment["runtime_revision"] = null,
+): JobAssignment {
   return {
     assignment_id: "job-1:a1",
     job_id: "job-1",
@@ -67,6 +70,7 @@ function assignment(runtime: JobAssignment["runtime"]): JobAssignment {
     issued_at: "2026-10-05T00:00:00Z",
     spec: {} as JobAssignment["spec"],
     runtime,
+    runtime_revision: runtimeRevision,
     storage_credentials: null,
     artifact_prefix: "jobs/job-1/",
     network: {} as JobAssignment["network"],
@@ -119,18 +123,34 @@ function makeRunner(): EnvironmentRunner {
 const STAGING = path.join(tmpdir(), "wir001-checkpoint-restore-staging");
 
 describe("WIR001 node wiring (K5/K6, A1 §B)", () => {
-  it("WIR001-K5/K6: the revision lane resolves ONLY assignments carrying the RT003 projection; prebuilt assignments stay legacy (null)", () => {
+  it("WIR001-K5/K6: the revision lane prefers the narrow execution identity and keeps legacy full-runtime fallback", () => {
     const lane = revisionBackedJobLane();
     // No projection ⇒ legacy prebuilt path (byte-identical, F4).
     expect(lane.resolve(assignment(null))).toBeNull();
-    // With the projection: the resolution carries the RT003 identity triple
-    // (name=revision_id, image=repository, digest=manifest digest) and the
-    // exact job consumer identity.
-    const resolution = lane.resolve(
+
+    // Q03/P1 repair: a READY build may truthfully have unknown libc. The
+    // additive identity still selects the revision-backed gated OCI lane
+    // without fabricating a full RuntimeRevision.
+    const identityResolution = lane.resolve(
+      assignment(null, {
+        revision_id: "runtime-build-rev-1",
+        repository: "registry.test/ns/rev-1",
+        manifest_digest: `sha256:${"a".repeat(64)}`,
+        platform: "linux/amd64",
+      }),
+    );
+    expect(identityResolution).toEqual({
+      consumer: { consumer_kind: "job", job_id: "job-1", lease_id: "node-1", epoch: 1 },
+      revision: { revision_id: "runtime-build-rev-1", repository: "registry.test/ns/rev-1", manifest_digest: `sha256:${"a".repeat(64)}` },
+      platform: "linux/amd64",
+    });
+
+    // Backward-compatible old assignment: full RuntimeRevision still resolves.
+    const legacyResolution = lane.resolve(
       assignment({
-        name: "runtime-rev-1",
-        digest: `sha256:${"a".repeat(64)}`,
-        image: "registry.test/ns/rev-1",
+        name: "runtime-rev-legacy",
+        digest: `sha256:${"b".repeat(64)}`,
+        image: "registry.test/ns/legacy",
         arch: "x86_64",
         libc: "glibc",
         requirements: { kernel_min: null, kvm: false },
@@ -139,9 +159,9 @@ describe("WIR001 node wiring (K5/K6, A1 §B)", () => {
         registered_at: "2026-10-05T00:00:00Z",
       }),
     );
-    expect(resolution).toEqual({
+    expect(legacyResolution).toEqual({
       consumer: { consumer_kind: "job", job_id: "job-1", lease_id: "node-1", epoch: 1 },
-      revision: { revision_id: "runtime-rev-1", repository: "registry.test/ns/rev-1", manifest_digest: `sha256:${"a".repeat(64)}` },
+      revision: { revision_id: "runtime-rev-legacy", repository: "registry.test/ns/legacy", manifest_digest: `sha256:${"b".repeat(64)}` },
     });
   });
 

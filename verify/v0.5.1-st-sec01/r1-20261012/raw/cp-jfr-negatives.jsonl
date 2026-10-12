@@ -1,0 +1,16 @@
+empty: 400 {"ok":false,"failure":{"code":"invalid_request","message":"invalid job-from-revision invoke: asserti
+garbage: 400 {"ok":false,"failure":{"code":"invalid_request","message":"invalid job-from-revision invoke: asserti
+wrongsecret: 401 {"ok":false,"failure":{"code":"unauthenticated","message":"assertion verification failed"}}
+expired: 401 {"ok":false,"failure":{"code":"unauthenticated","message":"assertion is outside its validity window"
+empty: 400 {"ok":false,"failure":{"code":"invalid_request","message":"invalid job-from-revision invoke: asserti
+garbage: 400 {"ok":false,"failure":{"code":"invalid_request","message":"invalid job-from-revision invoke: asserti
+wrongsecret: 401 {"ok":false,"failure":{"code":"unauthenticated","message":"assertion verification failed"}}
+expired: 401 {"ok":false,"failure":{"code":"unauthenticated","message":"assertion is outside its validity window"
+empty: 400 {"ok":false,"failure":{"code":"invalid_request","message":"invalid job-from-revision invoke: asserti
+garbage: 400 {"ok":false,"failure":{"code":"invalid_request","message":"invalid job-from-revision invoke: asserti
+wrongsecret: 401 {"ok":false,"failure":{"code":"unauthenticated","message":"assertion verification failed"}}
+expired: 401 {"ok":false,"failure":{"code":"unauthenticated","message":"assertion is outside its validity window"
+empty: 400 {"ok":false,"failure":{"code":"invalid_request","message":"invalid job-from-revision invoke: asserti
+garbage: 400 {"ok":false,"failure":{"code":"invalid_request","message":"invalid job-from-revision invoke: asserti
+wrongsecret: 401 {"ok":false,"failure":{"code":"unauthenticated","message":"assertion verification failed"}}
+expired: 401 {"ok":false,"failure":{"code":"unauthenticated","message":"assertion is outside its validity window"

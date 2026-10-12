@@ -1,0 +1,4 @@
+== teardown 2026-10-12T07:55:41Z ==
+registry containers left: 0 (expect 0)
+builders left: 0 (expect 0)
+managed lane containers left: 0 (expect 0)

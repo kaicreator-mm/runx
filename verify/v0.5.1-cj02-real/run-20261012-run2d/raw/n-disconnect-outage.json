@@ -1,0 +1,64 @@
+{
+  "after_seconds": 30,
+  "api_state": "Acquiring",
+  "samples": [
+    "2026-10-12T08:24:50.352Z Queued",
+    "2026-10-12T08:24:51.355Z Acquiring",
+    "2026-10-12T08:24:52.357Z Acquiring",
+    "2026-10-12T08:24:53.359Z Acquiring",
+    "2026-10-12T08:24:54.364Z Acquiring",
+    "2026-10-12T08:24:55.367Z Acquiring",
+    "2026-10-12T08:24:56.369Z Acquiring",
+    "2026-10-12T08:24:57.372Z Acquiring",
+    "2026-10-12T08:24:58.377Z Acquiring",
+    "2026-10-12T08:24:59.380Z Acquiring",
+    "2026-10-12T08:25:00.382Z Acquiring",
+    "2026-10-12T08:25:01.387Z Acquiring",
+    "2026-10-12T08:25:02.390Z Acquiring",
+    "2026-10-12T08:25:03.393Z Acquiring",
+    "2026-10-12T08:25:04.396Z Acquiring",
+    "2026-10-12T08:25:05.400Z Acquiring",
+    "2026-10-12T08:25:06.402Z Acquiring",
+    "2026-10-12T08:25:07.404Z Acquiring",
+    "2026-10-12T08:25:08.406Z Acquiring",
+    "2026-10-12T08:25:09.409Z Acquiring",
+    "2026-10-12T08:25:10.411Z Acquiring",
+    "2026-10-12T08:25:11.415Z Acquiring",
+    "2026-10-12T08:25:12.417Z Acquiring",
+    "2026-10-12T08:25:13.420Z Acquiring",
+    "2026-10-12T08:25:14.423Z Acquiring",
+    "2026-10-12T08:25:15.426Z Acquiring",
+    "2026-10-12T08:25:16.428Z Acquiring",
+    "2026-10-12T08:25:17.431Z Acquiring",
+    "2026-10-12T08:25:18.433Z Acquiring",
+    "2026-10-12T08:25:19.438Z Acquiring"
+  ],
+  "sqlite": {
+    "job": [
+      {
+        "id": "job-5b2fc12e-dfae-45c6-bb0a-2c268d28a419",
+        "tenant": "tenant-q03-t01",
+        "state": "Acquiring",
+        "lease_id": null,
+        "attempt": 1
+      }
+    ],
+    "leases": [],
+    "agents": [
+      {
+        "agent_id": "q03-agent-a",
+        "lease_id": "q03-node-a",
+        "epoch": 1,
+        "state": "idle",
+        "last_seen": "2026-10-12T08:24:46Z"
+      }
+    ],
+    "pool_nodes": [
+      {
+        "node_id": "q03-node-a",
+        "payload_json": "{\"node_id\":\"q03-node-a\",\"name\":\"q03 primary node\",\"arch\":\"x86_64\",\"isolation\":\"trusted_pool\",\"cpu_total\":16,\"memory_gib_total\":16,\"disk_gib_total\":0,\"gpu\":0,\"ca"
+      }
+    ],
+    "enforcement": []
+  }
+}

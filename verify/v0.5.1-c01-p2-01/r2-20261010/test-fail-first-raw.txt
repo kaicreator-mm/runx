@@ -1,0 +1,201 @@
+
+> @ecf/contracts@0.1.0 test C:\xDev\kAiCreator\runx\runx-i277-r2\packages\contracts
+> vitest run --project @ecf/contracts
+
+
+ RUN  v5.0.1 <worktree>/packages/contracts
+
+ ✓  @ecf/contracts  test/application-api-review-repair.test.ts (10 tests) 40ms
+ ✓  @ecf/contracts  test/environment.test.ts (47 tests) 75ms
+ ✓  @ecf/contracts  test/checkpoint.test.ts (47 tests) 86ms
+ ❯  @ecf/contracts  test/job-from-revision.test.ts (66 tests | 5 failed) 109ms
+   ✓ JobFromRevisionRequestSchema positive parse (3)
+     ✓ parses revision_id + idempotency_key + compute + execution and fills network/storage defaults 11ms
+     ✓ exposes exactly the allowed top-level keys — no tenant/runtime/principal surface 1ms
+     ✓ parses optional network and storage through the frozen schemas 2ms
+   ✓ JobFromRevisionRequestSchema strict top-level rejection (11)
+     ✓ rejects caller-asserted top-level "tenant" 1ms
+     ✓ rejects caller-asserted top-level "runtime" 1ms
+     ✓ rejects caller-asserted top-level "image" 1ms
+     ✓ rejects caller-asserted top-level "digest" 1ms
+     ✓ rejects caller-asserted top-level "repository" 1ms
+     ✓ rejects caller-asserted top-level "publication" 1ms
+     ✓ rejects caller-asserted top-level "role" 1ms
+     ✓ rejects caller-asserted top-level "isAdmin" 0ms
+     ✓ rejects caller-asserted top-level "subject" 0ms
+     ✓ rejects caller-asserted top-level "unknown_key" 1ms
+     ✓ rejects a wrong api_version literal 1ms
+   ✓ canonical accepted-intent projection (4)
+     ✓ produces equal canonical intents and fingerprints for duplicate requests 9ms
+     ✓ projects exactly revision_id + the four frozen workload blocks — no key/version identity leakage 2ms
+     ✓ treats semantically equivalent defaults as the same fingerprint (omitted vs {} vs explicit defaults) 4ms
+     ✓ treats nullish optional fields as absent for replay (workdir/env-order insensitivity) 6ms
+   ✓ fingerprint mismatch ⇒ typed conflict (9)
+     ✓ same idempotency key + changed command yields a typed conflict, not a replay 4ms
+     ✓ same idempotency key + reordered command argv yields a typed conflict, not a replay 10ms
+     ✓ same idempotency key + changed env yields a typed conflict, not a replay 2ms
+     ✓ same idempotency key + changed side_effects yields a typed conflict, not a replay 2ms
+     ✓ same idempotency key + changed timeout yields a typed conflict, not a replay 2ms
+     ✓ same idempotency key + changed compute yields a typed conflict, not a replay 1ms
+     ✓ same idempotency key + changed network yields a typed conflict, not a replay 1ms
+     ✓ same idempotency key + changed storage yields a typed conflict, not a replay 1ms
+     ✓ same idempotency key + changed revision_id yields a typed conflict, not a replay 1ms
+   ✓ resolveJobFromRevisionIdempotency (3)
+     ✓ admits a new request when no prior binding exists 1ms
+     ✓ replays the exact same canonical intent under the same key 1ms
+     ✓ fails closed with a conflict when the stored key does not match the request key 1ms
+   ✓ parseJobFromRevisionRequest typed denial (12)
+     ✓ denies {"api_version":"0.5.1-jfr001-r1","idempotency_key":"job-key- 3ms
+     ✓ denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000 1ms
+     ✓ denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000 0ms
+     ✓ denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000 0ms
+     ✓ denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000 0ms
+     ✓ denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000 0ms
+     ✓ denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000 0ms
+     ✓ denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000 0ms
+     ✓ denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000 1ms
+     ✓ denies {"api_version":"0.5.1-jfr001-r1","revision_id":"revision-000 0ms
+     ✓ denies {"api_version":"0.5.1-jfr001-r1"} 0ms
+     ✓ accepts a valid request and returns the fully parsed request 0ms
+   ✓ JobFromRevisionResultSchema (3)
+     ✓ parses a CP accepted result with the persisted Job identity 2ms
+     ✓ parses a created:false replay result 1ms
+     ✓ rejects malformed fingerprints and empty job ids 0ms
+   ✓ frozen S0 byte identity (2)
+     ✓ packages/contracts/src/application-api.ts bytes are exactly the frozen S0 blob 1ms
+     ✓ packages/contracts/src/job.ts bytes are exactly the frozen JobSpec blob 0ms
+   ✓ C01-P2-01 reserved own-key pre-parse fingerprint guard (10)
+     ✓ denies own JSON execution.env.__proto__ before any accepted replay 1ms
+     ✓ denies own JSON execution.env.constructor before any accepted replay 1ms
+     ✓ denies own JSON execution.env.prototype before any accepted replay 1ms
+     ✓ denies object-valued __proto__ without accessing or trusting its payload 1ms
+     ✓ never reads hostile accessor values or silently fingerprints them 0ms
+     ✓ denies cyclic objects at the boundary with typed failure 0ms
+     ✓ does not change valid env fingerprint or empty-env idempotency replay 2ms
+     ✓ also guards direct AcceptedJobIntentSchema and fingerprint callers 1ms
+     ✓ denies reserved own keys on the nested execution block itself (strip path) 1ms
+     ✓ stored empty-env binding never replays for a same-key adversarial env request (#274) 1ms
+   ❯ C01-P2-01 r2 corrective: cycle + proxy escape denial (F-01/F-02) (9)
+     × denies a nested cyclic network reference before the non-strict strip path (F-01) 8ms
+     × denies an indirect cycle reached through a nested object (F-01) 2ms
+     × a same-key cyclic-network request can never replay the clean binding (F-01) 1ms
+     × never lets a throwing Proxy get trap escape or leak into the pipeline (F-02) 2ms
+     × parses only the authoritative snapshot and never re-reads a Proxy get trap (F-02) 1ms
+     ✓ r2 pin: Proxy accessor descriptors fail closed without invoking the getter 0ms
+     ✓ r2 pin: symbol own keys fail closed as typed invalid_request 0ms
+     ✓ r2 pin: wire nesting beyond the depth limit fails closed 0ms
+     ✓ r2 pin: canonical valid-request fingerprint stays byte-identical to the baseline identity 0ms
+ ✓  @ecf/contracts  test/application-api.test.ts (31 tests) 74ms
+ ✓  @ecf/contracts  test/resource-reuse.test.ts (17 tests) 27ms
+ ✓  @ecf/contracts  test/contracts.test.ts (23 tests) 24ms
+ ✓  @ecf/contracts  test/runtime-revision.test.ts (56 tests) 34ms
+ ✓  @ecf/contracts  test/application-api-context-upload.test.ts (9 tests) 251ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL   @ecf/contracts  test/job-from-revision.test.ts > C01-P2-01 r2 corrective: cycle + proxy escape denial (F-01/F-02) > denies a nested cyclic network reference before the non-strict strip path (F-01)
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ test/job-from-revision.test.ts:528:65
+    526|     network.loop = network;
+    527|     const raw = { ...baseRequest(), network };
+    528|     expect(JobFromRevisionRequestSchema.safeParse(raw).success).toBe(f…
+       |                                                                 ^
+    529|     const denial = parseJobFromRevisionRequest(raw);
+    530|     expect(denial.ok).toBe(false);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/5]⎯
+
+ FAIL   @ecf/contracts  test/job-from-revision.test.ts > C01-P2-01 r2 corrective: cycle + proxy escape denial (F-01/F-02) > denies an indirect cycle reached through a nested object (F-01)
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ test/job-from-revision.test.ts:545:65
+    543|     network.inner = { back: network };
+    544|     const raw = { ...baseRequest(), network };
+    545|     expect(JobFromRevisionRequestSchema.safeParse(raw).success).toBe(f…
+       |                                                                 ^
+    546|     expect(parseJobFromRevisionRequest(raw)).toMatchObject({
+    547|       ok: false,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/5]⎯
+
+ FAIL   @ecf/contracts  test/job-from-revision.test.ts > C01-P2-01 r2 corrective: cycle + proxy escape denial (F-01/F-02) > a same-key cyclic-network request can never replay the clean binding (F-01)
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ test/job-from-revision.test.ts:562:23
+    560|     const hostile = { ...baseRequest(), idempotency_key: clean.idempot…
+    561|     const denial = parseJobFromRevisionRequest(hostile);
+    562|     expect(denial.ok).toBe(false);
+       |                       ^
+    563|     if (!denial.ok) expect(denial.failure.code).toBe("invalid_request"…
+    564|     // The hostile request must never observe created:false replay of …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/5]⎯
+
+ FAIL   @ecf/contracts  test/job-from-revision.test.ts > C01-P2-01 r2 corrective: cycle + proxy escape denial (F-01/F-02) > never lets a throwing Proxy get trap escape or leak into the pipeline (F-02)
+Error: trap-boom
+ ❯ Object.get test/job-from-revision.test.ts:576:34
+    574|     let trapCalls = 0;
+    575|     const throwingCompute = new Proxy({ cpu: 2, memory_gib: 4, max_sec…
+    576|       get() { trapCalls++; throw new Error("trap-boom"); },
+       |                                  ^
+    577|     });
+    578|     const raw = { ...baseRequest(), compute: throwingCompute };
+ ❯ eval ../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/doc.js:35:25
+ ❯ Internals.inst._zod.parse ../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/schemas.js:1187:23
+ ❯ eval ../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/doc.js:35:25
+ ❯ Internals.inst._zod.parse ../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/schemas.js:1187:23
+ ❯ handlePipeResult ../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/schemas.js:2295:22
+ ❯ Internals.inst._zod.parse ../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/schemas.js:2285:16
+ ❯ Module.<anonymous> ../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/parse.js:43:32
+ ❯ _.safeParse ../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/classic/schemas.js:141:22
+ ❯ parseJobFromRevisionRequest src/job-from-revision.ts:212:47
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/5]⎯
+
+ FAIL   @ecf/contracts  test/job-from-revision.test.ts > C01-P2-01 r2 corrective: cycle + proxy escape denial (F-01/F-02) > parses only the authoritative snapshot and never re-reads a Proxy get trap (F-02)
+AssertionError: expected 1 to be +0 // Object.is equality
+
+- Expected
++ Received
+
+- 0
++ 1
+
+ ❯ test/job-from-revision.test.ts:605:22
+    603|     expect(result.ok).toBe(true); // descriptor-attested content stays…
+    604|     if (result.ok) expect(result.request.execution.env).toEqual({ A: "…
+    605|     expect(envReads).toBe(0); // trap-substituted values are never rea…
+       |                      ^
+    606|   });
+    607|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯
+
+
+ Test Files  1 failed | 8 passed (9)
+      Tests  5 failed | 301 passed (306)
+   Start at  00:37:15
+   Duration  840ms (import 53%, transform 29%, tests 16%, worker 1%)
+
+C:\xDev\kAiCreator\runx\runx-i277-r2\packages\contracts:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @ecf/contracts@0.1.0 test: `vitest run --project @ecf/contracts`
+Exit status 1

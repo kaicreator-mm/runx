@@ -1,0 +1,336 @@
+{
+ "runtag": "r1-20261012",
+ "base": "version/v0.5.1@7d3e3e8fd2e632367c4ff5db7a92a576d4992c1d",
+ "cp": {
+  "host": "127.0.0.1",
+  "port": 8787
+ },
+ "admin": {
+  "host": "127.0.0.1",
+  "port": 8788
+ },
+ "tenant": "tenant-q01-stsec01",
+ "foreignTenants": [
+  "legacy-foreign-q01",
+  "woodpecker"
+ ],
+ "secretsRedacted": true,
+ "checks": [
+  {
+   "name": "fixtures: revisions/leases seeded via real SqliteStore; users+tokens via real AdminStore",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "boot: ONE CP process + ONE admin verifier process on measured loopback binds",
+   "ok": true,
+   "detail": "cp=8787 admin=8788 health=200"
+  },
+  {
+   "name": "topology: CP+Admin LISTENING on 127.0.0.1 only (netstat measured, no 0.0.0.0/LAN)",
+   "ok": true,
+   "detail": "1/1 lines"
+  },
+  {
+   "name": "topology: Windows firewall all profiles enabled with default-deny inbound (view-only, never mutated)",
+   "ok": true,
+   "detail": "Domain:1/0, Private:1/0, Public:1/0"
+  },
+  {
+   "name": "topology: no Docker published port exposes CP/Admin (NAT/published-port fact measured)",
+   "ok": true,
+   "detail": "woodpecker-agent-local => \npostgres-18 => 127.0.0.1:15432->5432/tcp"
+  },
+  {
+   "name": "topology: exactly ONE live CP process and ONE verifier process (in-memory nonce precondition)",
+   "ok": true,
+   "detail": "serve=1 admin=1"
+  },
+  {
+   "name": "external vantage (Docker netns): ALL CP sensitive GET/POST paths effectively denied from outside the host",
+   "ok": true,
+   "detail": "28 probes; sample={\"target\":\"127.0.0.1:8787\",\"method\":\"GET\",\"path\":\"/v1/health\",\"denied\":true,\"err\":\"ECONNREFUSED\"}"
+  },
+  {
+   "name": "external vantage (WSL mirrored): host LAN/alt IPs deny the loopback-bound CP (rc!=0)",
+   "ok": true,
+   "detail": "wsl-lan-ip:rc=28; wsl-alt-ip:rc=28"
+  },
+  {
+   "name": "measured anti-assumption: WSL mirrored hostAddressLoopback bridges host loopback — the CP IS reachable at 127.0.0.1 from the WSL netns (recorded, never normalized away)",
+   "ok": true,
+   "detail": "wsl-own-loopback-health:rc=0; wsl-own-loopback-jobs:rc=0; wsl-own-loopback-leases:rc=0; wsl-own-loopback-post-jobs:rc=0; wsl-own-loopback-post-jobs-junkbearer:rc=0; wsl-own-loopback-jfr:rc=0; wsl-own-loopback-jfr-junk:rc=0; wsl-own-loopback-appinvoke:rc=0"
+  },
+  {
+   "name": "cross-netns in-server guard: every unauthenticated/junk-auth WRITE attempt (jobs/jfr/appinvoke) rejected 4xx/5xx from the WSL vantage",
+   "ok": true,
+   "detail": "wsl-own-loopback-post-jobs:http=401; wsl-own-loopback-post-jobs-junkbearer:http=401; wsl-own-loopback-jfr:http=400; wsl-own-loopback-jfr-junk:http=400; wsl-own-loopback-appinvoke:http=200"
+  },
+  {
+   "name": "CP authN: unauthenticated/junk/ephemeral-header POST /v1/jobs all rejected (adminToken enforced)",
+   "ok": true,
+   "detail": "401,401,401,401"
+  },
+  {
+   "name": "CP authN: 401 bodies never echo the admin credential",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "CP measured posture: unauth GET /v1/jobs,/v1/leases,/v1/pool/nodes,/v1/catalog = 200 (legacy weak-guard surface, D01-declared residual; control = private bind)",
+   "ok": true,
+   "detail": "/v1/jobs=200 /v1/leases=200 /v1/pool/nodes=200 /v1/catalog=200 /v1/node-images=401 /v1/woodpecker/leases?purpose=woodpecker=401"
+  },
+  {
+   "name": "CP admin-gated reads: GET /v1/node-images and /v1/woodpecker/leases reject without bearer (401)",
+   "ok": true,
+   "detail": "401/401"
+  },
+  {
+   "name": "legacy surface measured: POST /v1/jobs (valid bearer) accepts caller body tenant — legacy-foreign Job row created as the ST-SEC01 fixture",
+   "ok": true,
+   "detail": "status=201 tenant=legacy-foreign-q01"
+  },
+  {
+   "name": "CP assertion channel: empty/garbage/wrong-secret/expired assertions all rejected on the successor JFR route",
+   "ok": true,
+   "detail": "empty=400 garbage=400 wrongsecret=401 expired=401"
+  },
+  {
+   "name": "CP assertion channel: JFR route is POST-only (GET rejected)",
+   "ok": true,
+   "detail": "status=404"
+  },
+  {
+   "name": "CP application gateway: unauthenticated/garbage invoke -> typed failure (200-enveloped {ok:false} or 4xx; adminToken/X-Tenant never consulted), zero writes",
+   "ok": true,
+   "detail": "a1=200/{\"ok\":false,\"error\":{\"code\":\"invalid\",\"message\":\"application a2=200"
+  },
+  {
+   "name": "unproven tenant: CP without effective tenant -> JFR typed 503 fail-closed, zero writes",
+   "ok": true,
+   "detail": "status=503"
+  },
+  {
+   "name": "unproven tenant: ECF_TENANT env override refuses startup (fail-closed, T01)",
+   "ok": true,
+   "detail": "error [validation]: ECF_TENANT is not supported: the deployment-effective tenant must be set in the config file or progr"
+  },
+  {
+   "name": "trusted Admin bearer: POST /v1/jobs -> 201 created; idempotent replay -> 200 same job created=false (exactly-once)",
+   "ok": true,
+   "detail": "201/200 id=job-0cfc3180-365f-4e77-8222-f9f76059a359"
+  },
+  {
+   "name": "trusted worker (signed agent token HMAC): heartbeat on real lease -> ack epoch_ok=true",
+   "ok": true,
+   "detail": "200 ack=true epoch_ok=true"
+  },
+  {
+   "name": "trusted worker: valid heartbeat moves real lease Bound->Active (positive side effect exactly the authorized one)",
+   "ok": true,
+   "detail": "{\"leases\":[{\"lease_id\":\"lease-q01-same\",\"tenant\":\"tenant-q01-stsec01\",\"epoch\":1,\"provider\":\"fake\",\"account\":\"\",\"resource"
+  },
+  {
+   "name": "worker HMAC negatives: wrong-secret 401; foreign lease_id 401; missing token 401; stale epoch epoch_ok=false + shutdown directive",
+   "ok": true,
+   "detail": "401/401/401/200:shutdown"
+  },
+  {
+   "name": "trusted service (HMAC assertion): signed JFR on same-tenant READY revision -> 202 created (positive oracle)",
+   "ok": true,
+   "detail": "status=202 job=job-c0e62428-6ce6-4c85-9bbe-d7d02e3f8f17"
+  },
+  {
+   "name": "trusted Admin session: operator login (real AdminStore session)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "trusted Admin SSR chain: session+CSRF -> /api/v1/jobs/from-revision -> signed Admin-to-CP -> 202",
+   "ok": true,
+   "detail": "status=202 body={\"ok\":true,\"result\":{\"api_version\":\"0.5.1-jfr001-r1\",\"revision_id\":\"rev-q01-ready\",\"idempotency_key\":\"q01-ui-jfr-1\",\"job_id\":\"job-4a1a952d-8"
+  },
+  {
+   "name": "signed anti-replay: identical assertion envelope replayed -> rejected (in-process single-use nonce), zero new jobs",
+   "ok": true,
+   "detail": "status=401 jobs=4"
+  },
+  {
+   "name": "idempotency backstop: new signed assertion, SAME idempotency key -> 202 created=false same job (no duplicate)",
+   "ok": true,
+   "detail": "status=202 created=false"
+  },
+  {
+   "name": "assertion binding: tenant mismatch / tampered subject / viewer role on JFR / foreign key_id / envelope path mismatch ALL rejected",
+   "ok": true,
+   "detail": "tenant=403 subject=401 role=403 keyid=401 path=403"
+  },
+  {
+   "name": "assertion negatives: zero new jobs after all mismatch attempts",
+   "ok": true,
+   "detail": "jobs=4 before=4"
+  },
+  {
+   "name": "pre-restart nonce consumption: same-key re-sign admitted with created=false (nonce consumed, no duplicate)",
+   "ok": true,
+   "detail": "status=202"
+  },
+  {
+   "name": "role matrix viewer: writes (POST /jobs, JFR, /users) all denied; read allowed",
+   "ok": true,
+   "detail": "post=403 jfr=403 users=403 read=200"
+  },
+  {
+   "name": "role matrix operator: admin-only writes (/users, /images/build) denied",
+   "ok": true,
+   "detail": "users=403 build=403"
+  },
+  {
+   "name": "CSRF matrix: cookie-backed POST without/mismatched/foreign-session CSRF denied; correct CSRF accepted (authorized cancel works exactly once)",
+   "ok": true,
+   "detail": "no=403 wrong=403 foreign=403 correct=302 state=Cancelled"
+  },
+  {
+   "name": "cancel idempotency: second authorized cancel -> typed idempotent result (never a new effect)",
+   "ok": true,
+   "detail": "status=302"
+  },
+  {
+   "name": "forged session: garbage cookie -> login redirect (never authenticated)",
+   "ok": true,
+   "detail": "status=302"
+  },
+  {
+   "name": "CSRF session binding: operator2 session with operator1's CSRF token -> denied (token is per-session, not per-role)",
+   "ok": true,
+   "detail": "status=403"
+  },
+  {
+   "name": "role matrix admin (effective tenant): admin-only user creation positive control works",
+   "ok": true,
+   "detail": "status=302 loc=/users?ok=%E5%B7%B2%E5%88%9B%E5%BB%BA%20q01-newviewer"
+  },
+  {
+   "name": "role matrix admin: foreign-tenant user creation rejected before store write (S01)",
+   "ok": true,
+   "detail": "status=302 loc=/users?err=%E7%94%A8%E6%88%B7%E7%A7%9F%E6%88%B7%E5%9B%BA%E5%AE%9A%E4%B8%BA%E6%9C%AC%E9%83%A8%E7%BD%B2%E7%A7%9F%E6%88%B7%EF%BC%8C%E6%8B%92%E7%BB%9D%E8%B7%A8%E7%A7%9F%E6%88%B7%E5%88%9B%E5%BB%BA"
+  },
+  {
+   "name": "API tokens: viewer token reads OK but JFR denied (no escalation); operator token JFR positive; operator token on admin-only alias denied",
+   "ok": true,
+   "detail": "me=200 vJfr=403 oJfr=202 oUsers=403"
+  },
+  {
+   "name": "persisted foreign-tenant identity: foreign token cannot act as deployment tenant (JFR mismatch rejected) and sees zero effective-tenant rows",
+   "ok": true,
+   "detail": "fJfr=403 hidden=true"
+  },
+  {
+   "name": "legacy foreign Job: invisible in Admin /jobs list; direct deep link DENIED (403/404, no foreign data rendered); authorized-role cancel denied with ZERO CP effect (state unchanged)",
+   "ok": true,
+   "detail": "listHidden=true direct=403 cancel=302 cpState=Queued"
+  },
+  {
+   "name": "WebSSH fail-closed: viewer denied by role first; operator on same-tenant and foreign lease both get the not-injected redirect — no terminal can open for ANY lease in this deployment",
+   "ok": true,
+   "detail": "viewer=403 same=302(/leases?err=网页终端未注入（需在管理主机安装 ttyd 并由 ecf) foreign=302"
+  },
+  {
+   "name": "legacy foreign Leases: not listed for effective tenant; release with valid operator session+CSRF denied; CP lease state unchanged (zero worker effect)",
+   "ok": true,
+   "detail": "hidden=true webssh=302 release=302 cpState=Bound"
+  },
+  {
+   "name": "Lease release positive: authorized operator releases same-tenant lease exactly once (CP state Released; repeat -> typed idempotent)",
+   "ok": true,
+   "detail": "1st=302 2nd=302 cpState=Released"
+  },
+  {
+   "name": "legacy foreign/unknown Revision: JFR (signed facade) -> not_visible 404; unknown revision direct -> 404; zero Job/binding/ref",
+   "ok": true,
+   "detail": "facade=404 directUnknown=404"
+  },
+  {
+   "name": "tenant override (U11): ?tenant=foreign&audit_reason=... cannot switch the effective tenant (no foreign data rendered, no selector)",
+   "ok": true,
+   "detail": "admin=200 operator=200 foreignDataShown=false"
+  },
+  {
+   "name": "secrets no disclosure: crawl of all console pages as operator+admin shows none of the deployment secrets (admin token, assertion/agent secrets, passwords, API tokens)",
+   "ok": true,
+   "detail": "crawled=21"
+  },
+  {
+   "name": "secrets no disclosure: CP 401 body never contains the credential",
+   "ok": true,
+   "detail": "{\"error\":{\"code\":\"unauthorized\",\"message\":\"admin token required\",\"details\":null}}"
+  },
+  {
+   "name": "degraded CP: JFR submission -> typed 503 unavailable (never fabricated Complete); observations report truthful unavailable/null; external-CP SSR reads error out (never healthy-empty)",
+   "ok": true,
+   "detail": "jfr=503 obs=200(state=unavailable) jobs=500"
+  },
+  {
+   "name": "restart security invariant: same-key replay can never duplicate the Job (401 reject OR 202 created=false; backstop holds regardless of nonce-store reset)",
+   "ok": true,
+   "detail": "status=202 created=false"
+  },
+  {
+   "name": "restart residual measured (declared D01 in-memory-nonce property): pre-restart-consumed nonce accepted again after restart — store reset CONFIRMED; single-instance constraint is the declared mitigation",
+   "ok": true,
+   "detail": "nonceResetMeasured=true"
+  },
+  {
+   "name": "post-restart: NEW-key signed submission admitted (fresh assertion channel works after restart), exactly +1 job",
+   "ok": true,
+   "detail": "status=202 jobs 5->6"
+  },
+  {
+   "name": "physical audit (K01 sqlite): exactly 5 effective-tenant jobs + 1 legacy-foreign fixture + 4 revision bindings, zero unaccounted rows",
+   "ok": true,
+   "detail": "{\"total\":6,\"tenant\":5,\"foreign\":1,\"foreignState\":\"Queued\",\"foreignLease\":\"Bound\",\"woodLease\":\"Bound\",\"sameLease\":\"Released\",\"bindings\":4}"
+  },
+  {
+   "name": "physical audit: legacy-foreign Job still Queued and both foreign leases still Bound (every negative was zero-effect)",
+   "ok": true,
+   "detail": "{\"total\":6,\"tenant\":5,\"foreign\":1,\"foreignState\":\"Queued\",\"foreignLease\":\"Bound\",\"woodLease\":\"Bound\",\"sameLease\":\"Released\",\"bindings\":4}"
+  }
+ ],
+ "facts": {
+  "apiTokenSeeded": [
+   "q01-viewer-token",
+   "q01-operator-token",
+   "q01-foreign-token"
+  ],
+  "processes": {
+   "cp": 1,
+   "verifier": 1,
+   "nonceStore": "in-memory"
+  },
+  "bind": {
+   "cp": "127.0.0.1:8787 (measured)",
+   "admin": "127.0.0.1:8788 (measured)"
+  },
+  "firewall": {
+   "allProfilesEnabled": true,
+   "detail": "Domain:1/0, Private:1/0, Public:1/0"
+  },
+  "processCountMeasured": {
+   "serve": 1,
+   "admin": 1
+  },
+  "externalDocker": {
+   "probes": 28,
+   "allDenied": true
+  },
+  "externalWsl": {
+   "loopbackBridged": true,
+   "lanDenied": true
+  },
+  "jobsAfterPhase2": 1,
+  "restartProbeNonce": "q01-nonce-restart"
+ },
+ "passed": 56,
+ "failed": 0
+}

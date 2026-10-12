@@ -1,0 +1,30 @@
+{
+  "admitted": 200,
+  "operation": {
+    "build_id": "runtime-build-8d7b3fdc-7299-4a02-a586-664b09b30bc1",
+    "source_id": "q03-src-1791791640849",
+    "request_id": "q03-req-1791791640849",
+    "input_fingerprint": "418c1481f6ef522d320a31bc85fcadb7e66434c7cfe2e186c4fa84b5ddeca2c8",
+    "target": null,
+    "args": {},
+    "platform": "linux/amd64",
+    "backend_id": "buildx-docker-container",
+    "backend_version": "0.30.1",
+    "frontend": "dockerfile.v1",
+    "operation_token": "runtime-token-20635aa1-c2b4-4667-a84a-bb57aa71e8c4",
+    "phase": "PUBLISHED",
+    "private_log_refs": [
+      "/root/q03-run/cp-kx6aCH/build-logs/q03-req-1791791640849.log"
+    ],
+    "private_evidence_ref": "/root/q03-run/cp-kx6aCH/build-logs/q03-req-1791791640849.log",
+    "result": {
+      "manifest_digest": "sha256:f39f2f19d6e3d4da986679c0153779a199b15a757de2e4501cff4a792dcc4cb2",
+      "manifest_media_type": "application/vnd.oci.image.index.v1+json",
+      "publication": {
+        "complete": true,
+        "platform_verified": true
+      }
+    },
+    "error": null
+  }
+}

@@ -1,0 +1,16 @@
+1190890e2f0bfbba1284ab052d32b970d18116d2
+ed100029c3d0359481566577e56ef03de7fab716
+mergeBase:
+c6973917057d655d5543b8e6d1fa790fca9cd2e5
+base-is-ancestor: YES
+--- diff --stat vs base:
+ packages/admin/src/job-from-revision-api.ts       | 210 ++++++++++++++++++++
+ packages/admin/test/job-from-revision-api.test.ts | 229 ++++++++++++++++++++++
+ 2 files changed, 439 insertions(+)
+--- files changed:
+A	packages/admin/src/job-from-revision-api.ts
+A	packages/admin/test/job-from-revision-api.test.ts
+--- env:
+v24.21.0
+10.15.1
+MINGW64_NT-10.0-26300 Nilar 3.6.10-710e5275.x86_64 2026-07-28 09:32 UTC x86_64 Msys

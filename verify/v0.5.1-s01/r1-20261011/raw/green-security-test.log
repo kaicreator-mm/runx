@@ -1,0 +1,15 @@
+
+ RUN  v5.0.1 C:/xDev/kAiCreator/runx/runx-i275-s01/packages/admin
+
+ ✓  @ecf/admin  test/security-tenant-scope.test.ts (34 tests) 8829ms
+   ✓ S01 user/token foreign-tenant mutations (6)
+     ✓ disable/enable and password rotate of a foreign-tenant user are rejected 357ms
+   ✓ S01 session/bearer discipline and secrets (4)
+     ✓ Woodpecker/agent secrets are never echoed back by GET /woodpecker, and blank re-saves preserve stored secrets 2912ms
+
+ Test Files  1 passed (1)
+      Tests  34 passed (34)
+   Start at  12:52:53
+   Duration  9.95s (tests 90%, import 6%, transform 4%)
+
+EXIT_CODE=0

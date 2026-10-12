@@ -1,0 +1,9 @@
+EVIDENCE.md: OK
+raw/head-pin.txt: OK
+raw/green-focused-a01.log: OK
+raw/green-full-suite.log: OK
+raw/typecheck-root-all.log: OK
+raw/task-check.log: OK
+raw/red-fail-first-csrf.log: OK
+raw/mutation-before.sha: OK
+raw/restore-verify.txt: OK
