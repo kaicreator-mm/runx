@@ -136,6 +136,15 @@ export async function startV06ExistingEnvironmentService(input: {
       principal: input.principal, fence: input.fence,
       allocation: input.allocation, spec: input.execution_spec,
     });
+    // Persist the actual Service read model, never a second execution ID.
+    // Authenticated Agent running evidence may only transition this exact
+    // QUEUED Service; missing/journal-only state is never ingress-ready.
+    deps.store.createV06ProductRecord({
+      effective_tenant: input.tenant, record_kind: "service",
+      record_id: s.service_id, state: "QUEUED", payload: s,
+      create_request_key: input.control_key,
+      created_at: input.now(), updated_at: input.now(),
+    });
     deps.store.compareAndSwapV06ProductRecord({
       ...selector, expected_revision: 2, next_state: "QUEUED",
       next_payload: { ...payload, intent_id: intentId }, updated_at: input.now(),
