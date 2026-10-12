@@ -32,6 +32,19 @@ function canonicalLiveSquidConfig(raw: string): string {
   return normalized.join("\n");
 }
 
+/** Compare observed *effective running daemon* policy, not a config-file name. */
+export function verifyV06SquidLiveReadback(expectedText: string, observedText: string): boolean {
+  const expected = canonicalLiveSquidConfig(expectedText);
+  const observed = canonicalLiveSquidConfig(observedText);
+  if (expected.length < 64 || observed.length === 0 || expected !== observed) return false;
+  const metadata = expected.indexOf("http_access deny ecf_metadata");
+  const denyAll = expected.lastIndexOf("http_access deny all");
+  const firstAllow = expected.indexOf("http_access allow ");
+  return metadata >= 0 && denyAll > metadata &&
+    (firstAllow < 0 || metadata < firstAllow) &&
+    !expected.includes("http_access allow all");
+}
+
 export function createV06SquidGatewayRelayObserver(config: V06SquidHostGatewayConfig): {
   observeRelay: () => Promise<V06BuildKitRelayReadback | null>;
 } {
@@ -60,7 +73,7 @@ export function createV06SquidGatewayRelayObserver(config: V06SquidHostGatewayCo
   return {
     async observeRelay() {
       const live = await queryLive();
-      if (live == null || canonicalLiveSquidConfig(live) !== expected) return null;
+      if (live == null || !verifyV06SquidLiveReadback(expected, live)) return null;
       return {
         observed_authority_id: config.declaredAuthorityId,
         endpoint_ref: config.endpointRef,
