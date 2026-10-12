@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { startV06ExistingEnvironmentService, admitV06ServiceSaveOrRelease } from "../src/v06-service-start.ts";
-import type { EnvironmentService } from "../src/environments.ts";
+import type { EnvironmentService, EnvironmentExecutionAdmissionInput } from "../src/environments.ts";
+import type { EnvironmentFence } from "../src/store/sqlite.ts";
+import type { TrustedRuntimePrincipal } from "../src/runtime-revisions.ts";
 import { SqliteStore } from "../src/store/sqlite.ts";
 import type { V06Service } from "../../contracts/src/v06-service.ts";
 import type { ExecutionSpec } from "@ecf/contracts";
@@ -30,7 +32,7 @@ const expected = { service, tenant: "tenant-a",
 };
 function rig() {
   const store = new SqliteStore(":memory:");
-  const admitExecution = vi.fn(() => ({ execution_id: "exec-long-01", status: "STARTED" }));
+  const admitExecution = vi.fn((_principal: TrustedRuntimePrincipal, _fence: EnvironmentFence, _input: EnvironmentExecutionAdmissionInput) => ({ execution_id: "exec-long-01", status: "STARTED" }));
   const observeReadyOwner = vi.fn(async () => owner);
   const dispatchExistingExecute = vi.fn(async (): Promise<"STARTED" | "AMBIGUOUS" | "UNAVAILABLE"> => "STARTED");
   const deps = {
