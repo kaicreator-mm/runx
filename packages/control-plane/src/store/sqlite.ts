@@ -383,6 +383,14 @@ export type JobWithReferenceClaimConflictCode =
   /** Durable lifecycle inconsistency (corrupt binding/reference/spec): conservative retain. */
   | "unknown_state";
 
+/** Read-only exact identity of the K01 durable Job↔Revision binding. */
+export interface JobRevisionBindingIdentity {
+  tenant: string;
+  job_id: string;
+  revision_id: string;
+  idempotency_key: string;
+}
+
 export interface JobWithReferenceClaimInput {
   /** Verified principal tenant from the authenticated adapter — never caller-asserted in the request body. */
   tenant: string;
@@ -766,6 +774,8 @@ export interface Store {
    * records even for injected failure between inserts. There is no release
    * counterpart in this version (L2 §9 D-REF-01: release DISABLED).
    */
+  /** Read-only K01 binding lookup used by assignment currentness projection. */
+  getJobRevisionBinding(tenant: string, jobId: string): JobRevisionBindingIdentity | undefined;
   claimJobWithReference(input: JobWithReferenceClaimInput): JobWithReferenceClaimResult;
 
   addConsumerReference(
@@ -3449,6 +3459,21 @@ export class SqliteStore implements Store {
     return this.listConsumerReferences(tenant, revisionId).find(
       (item) => item.reference.consumer_kind === "job" && item.reference.consumer_id === jobId,
     );
+  }
+
+  getJobRevisionBinding(tenant: string, jobId: string): JobRevisionBindingIdentity | undefined {
+    const row = this.get(
+      `SELECT tenant, job_id, revision_id, idempotency_key FROM job_revision_bindings WHERE tenant = ? AND job_id = ?`,
+      tenant,
+      jobId,
+    );
+    if (!row) return undefined;
+    return {
+      tenant: asString(row, "tenant"),
+      job_id: asString(row, "job_id"),
+      revision_id: asString(row, "revision_id"),
+      idempotency_key: asString(row, "idempotency_key"),
+    };
   }
 
   claimJobWithReference(input: JobWithReferenceClaimInput): JobWithReferenceClaimResult {

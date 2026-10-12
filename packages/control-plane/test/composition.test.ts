@@ -7,10 +7,19 @@
  */
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { EcfError } from "@ecf/contracts";
-import type { StorageBackend, StorageObjectMeta } from "@ecf/contracts";
+import { EcfError, JobFromRevisionRequestSchema, buildInputFingerprint } from "@ecf/contracts";
+import type {
+  AgentTokenPayload,
+  BuildBackendCapability,
+  BuildBackendResultPort,
+  HeartbeatRequest,
+  StorageBackend,
+  StorageObjectMeta,
+} from "@ecf/contracts";
 import { makeHarness, makeNode, makeSpec } from "./fakes.ts";
 import { capabilityReason, composeEnvironmentDomainBase } from "../src/composition.ts";
+import { RuntimeRevisionService } from "../src/runtime-revisions.ts";
+import type { RuntimeManifestVerifier } from "../src/runtime-revisions.ts";
 import {
   BUILD_BACKEND_UNCONFIGURED,
   CHECKPOINT_BACKING_NOT_DURABLE,
@@ -305,12 +314,191 @@ describe("WIR001 composition (K1/K3)", () => {
     expect(() => makeHarness({ gate: { enforcerId: "e1" } as unknown as Record<string, unknown> })).toThrow();
   });
 
+  it("Q03-P1 repair: real RT003 build + exact K01 binding drives libc-free execution identity to AgentGateway", async () => {
+    const h = makeHarness();
+    try {
+      const digest = `sha256:${"a".repeat(64)}`;
+      const repository = "registry.internal/example/node";
+      const capability: BuildBackendCapability = {
+        backend_id: "q03-buildkit",
+        backend_version: "0.26.0",
+        frontend: "dockerfile.v1",
+        secret_references: false,
+        supported_platforms: ["linux/amd64"],
+      };
+      const backend: BuildBackendResultPort = {
+        async execute(request, backendCapability) {
+          return {
+            kind: "SUCCEEDED_PUBLISHED",
+            repository,
+            manifest_digest: digest,
+            manifest_media_type: "application/vnd.oci.image.manifest.v1+json",
+            platform: request.platform,
+            input_fingerprint: buildInputFingerprint({
+              context_hash: request.source.context_hash,
+              dockerfile_path: request.source.dockerfile_path,
+              target: request.target ?? null,
+              args: request.args,
+              platform: request.platform,
+              backend_id: backendCapability.backend_id,
+              frontend: backendCapability.frontend,
+            }),
+            provenance_ref: "provenance/q03-build.json",
+            log_ref: "logs/q03-build.txt",
+          };
+        },
+      };
+      const verifier: RuntimeManifestVerifier = {
+        async verify(input) {
+          return {
+            verified: true,
+            repository: input.repository,
+            manifest_digest: input.manifest_digest,
+            manifest_media_type: input.manifest_media_type,
+            platform: input.platform,
+            evidence_ref: "verify/q03-ok.txt",
+          };
+        },
+      };
+      const buildReady = async (revisionId: string, key: string): Promise<void> => {
+        const service = new RuntimeRevisionService({
+          store: h.store,
+          backend,
+          capability,
+          verifier,
+          now: () => h.clock.now,
+          operationId: () => `op-${key}`,
+          operationToken: () => `token-${key}`,
+          revisionId: () => revisionId,
+        });
+        const operation = await service.requestBuild({
+          principal: { tenant: "default", isAdmin: true },
+          requestKey: key,
+          request: {
+            request_id: `req-${key}`,
+            source: {
+              source_id: `src-${key}`,
+              tenant: "default",
+              context_ref: `tenants/default/contexts/${key}.tar`,
+              context_hash: `sha256:${"7".repeat(64)}`,
+              dockerfile_path: "Dockerfile",
+              uploaded_by: "q03",
+            },
+            target: null,
+            args: {},
+            platform: "linux/amd64",
+            secrets: [],
+          },
+        });
+        const outcome = await service.verifyAndCommitReady(
+          { tenant: "default", isAdmin: true },
+          operation.operation_id,
+        );
+        expect(outcome.kind).toBe("ready");
+        expect(h.store.getRevision(revisionId)?.requirements.libc).toBeNull();
+      };
+
+      // Two real owner-path READY revisions deliberately alias the same
+      // repository@digest. The worker identity must follow K01's exact durable
+      // Job↔Revision binding, never a reverse lookup by image bytes.
+      await buildReady("runtime-q03-decoy-same-digest", "q03-decoy");
+      await buildReady("runtime-q03-bound-null-libc", "q03-bound");
+
+      // A foreign-tenant full legacy description on the same immutable bytes
+      // must not leak into the default-tenant assignment merely because its
+      // libc is established.
+      const foreignService = new RuntimeRevisionService({
+        store: h.store,
+        backend,
+        capability,
+        verifier,
+        now: () => h.clock.now,
+      });
+      await foreignService.registerPrebuilt({
+        principal: { tenant: "foreign", isAdmin: true },
+        revisionId: "runtime-q03-foreign-full",
+        repository,
+        manifestDigest: digest,
+        manifestMediaType: "application/vnd.oci.image.manifest.v1+json",
+        platform: "linux/amd64",
+        prebuiltIndex: "q03-foreign",
+        requirements: { kernel_min: null, libc: "glibc" },
+      });
+
+      const claim = h.jobs.submitForRevision({
+        tenant: "default",
+        request: JobFromRevisionRequestSchema.parse({
+          api_version: "0.5.1-jfr001-r1",
+          revision_id: "runtime-q03-bound-null-libc",
+          idempotency_key: "q03-runtime-identity",
+          compute: { cpu: 1, memory_gib: 2, max_seconds: 600 },
+          execution: {
+            command: ["node", "--version"],
+            timeout_seconds: 600,
+            side_effects: "none",
+            env: {},
+            workdir: null,
+          },
+        }),
+      });
+      expect(claim.created).toBe(true);
+
+      const ref = claim.job.spec.runtime;
+      // R3 remains untouched: unknown libc still cannot become the legacy full
+      // RuntimeRevision description.
+      expect(h.cp.environmentDomain!.runtimeRegistry(ref, "default")).toBeUndefined();
+      expect(h.cp.environmentDomain!.runtimeRegistry(ref, "foreign")?.name).toBe("runtime-q03-foreign-full");
+
+      expect(
+        h.cp.environmentDomain!.runtimeIdentityRegistry(ref, "default", claim.job.job_id),
+      ).toEqual({
+        revision_id: "runtime-q03-bound-null-libc",
+        repository,
+        manifest_digest: digest,
+        platform: "linux/amd64",
+      });
+      expect(h.cp.environmentDomain!.runtimeIdentityRegistry(ref, "foreign", claim.job.job_id)).toBeUndefined();
+      expect(h.cp.environmentDomain!.runtimeIdentityRegistry(ref, "default", "job-unbound")).toBeUndefined();
+
+      h.pool.registerNode(makeNode({ node_id: "node-q03" }));
+      await h.scheduler.tick();
+      expect(h.jobs.get(claim.job.job_id).state).toBe("Acquiring");
+
+      const heartbeat: HeartbeatRequest = {
+        agent_id: "agent-q03",
+        lease_id: "node-q03",
+        epoch: 1,
+        role: "pool",
+        state: "idle",
+        running_job_id: null,
+        idle_since: null,
+        node_image_revision: null,
+        resources: null,
+        observed_at: h.clock.now,
+        agent_version: "0.1.0",
+      };
+      const token: AgentTokenPayload = { agent_id: "agent-q03", lease_id: "node-q03", epoch: 1 };
+      const response = await h.gateway.heartbeat(heartbeat, token);
+
+      expect(response.assignment?.job_id).toBe(claim.job.job_id);
+      expect(response.assignment?.runtime).toBeNull();
+      expect(response.assignment?.runtime_revision).toEqual({
+        revision_id: "runtime-q03-bound-null-libc",
+        repository,
+        manifest_digest: digest,
+        platform: "linux/amd64",
+      });
+    } finally {
+      h.cp.store.close();
+    }
+  });
+
   it("WIR001-K5 lookup semantics: the composed runtimeRegistry projects only exact READY matches (legacy projection shape)", () => {
     const h = makeHarness();
     const domain = h.cp.environmentDomain!;
     const digest = `sha256:${"b".repeat(64)}`;
-    expect(domain.runtimeRegistry({ image: "registry.test/ns/rev-1", digest })).toBeUndefined();
-    expect(domain.runtimeRegistry({ image: "busybox", digest: `sha256:${"d".repeat(64)}` })).toBeUndefined();
+    expect(domain.runtimeRegistry({ image: "registry.test/ns/rev-1", digest }, "default")).toBeUndefined();
+    expect(domain.runtimeRegistry({ image: "busybox", digest: `sha256:${"d".repeat(64)}` }, "default")).toBeUndefined();
     h.cp.store.close();
   });
 });
