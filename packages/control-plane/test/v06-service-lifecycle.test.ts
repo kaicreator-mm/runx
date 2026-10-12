@@ -34,8 +34,10 @@ const env = {
 const owner = {
   owner_id: "owner-01", env_id: "env-01", generation: 2,
   node_id: "agent-01", ended_at: null, agent_incarnation_id: "inc-01",
+  materialization_id: "materialization-01", actual_digest: "sha256:test-digest",
+  workspace_instance: "workspace-01", capability_id: "cap-01",
   enforcer_id: "nft-01",
-  allocation: { kind: "lease", lease_id: "lease-01", epoch: 3 },
+  allocation: { kind: "lease" as const, lease_id: "lease-01", epoch: 3 },
 };
 const running = {
   service_id: "svc-01", env_id: "env-01", execution_id: "execute-01",
