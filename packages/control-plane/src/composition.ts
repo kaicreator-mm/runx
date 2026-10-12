@@ -144,7 +144,7 @@ export function capabilityReason(admission: CapabilityAdmission): string | null 
 // ---------------------------------------------------------------------------
 
 const BASE_DEPS_KEYS: readonly string[] = ["store", "config", "leases", "pool", "offerEngine", "storage", "clock"];
-const SERVICES_DEPS_KEYS: readonly string[] = ["base", "registry", "v06DeploymentDomain"];
+const SERVICES_DEPS_KEYS: readonly string[] = ["base", "registry", "v06DeploymentDomain", "assertionVerifier"];
 
 export interface EnvironmentDomainBaseDeps {
   store: Store;
@@ -553,6 +553,8 @@ export interface EnvironmentDomainServicesDeps {
   registry: EnvironmentAgentRegistry;
   /** X01 opt-in: immutable v0.6 deployment security domain. */
   v06DeploymentDomain?: V06DeploymentDomain;
+  /** X01: one process-wide assertion verifier/nonce authority shared with v0.6 routes. */
+  assertionVerifier?: ReturnType<typeof createHmacApplicationAssertionVerifier>;
 }
 
 export function composeEnvironmentDomainServices(deps: EnvironmentDomainServicesDeps): ComposedEnvironmentDomain {
@@ -800,12 +802,13 @@ export function composeEnvironmentDomainServices(deps: EnvironmentDomainServices
 
   const applicationGateway = createApplicationGateway({
     verifier:
-      config.principalChannel != null && config.principalChannel.secret.length >= 16
+      deps.assertionVerifier ??
+      (config.principalChannel != null && config.principalChannel.secret.length >= 16
         ? createHmacApplicationAssertionVerifier({
             secret: config.principalChannel.secret,
             ...(config.principalChannel.keyId != null ? { keyId: config.principalChannel.keyId } : {}),
           })
-        : undefined,
+        : undefined),
     store,
     environments: base.environments,
     revisions: base.runtimeRevisions,
