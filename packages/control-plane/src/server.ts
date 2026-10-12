@@ -7,7 +7,9 @@
  * for production/CLI use.
  */
 import type { FastifyInstance } from "fastify";
-import { signAgentToken } from "@ecf/contracts";
+import { EcfError, JobSpecSchema, signAgentToken } from "@ecf/contracts";
+import { createV06CellIngressGuard } from "@ecf/network";
+import { z } from "zod";
 import type {
   LeaseEngine,
   OfferEngine,
@@ -17,13 +19,13 @@ import type {
   StorageBackend,
   StorageCredentials,
 } from "@ecf/contracts";
-import { createApi } from "./api.ts";
+import { createApi, registerV06CommandRoutes } from "./api.ts";
 import { AgentGateway } from "./agent-gateway.ts";
 import { EnvironmentAgentRegistry } from "./environment-agent-registry.ts";
 import type { EnvironmentService } from "./environments.ts";
 import { composeEnvironmentDomainBase, composeEnvironmentDomainServices } from "./composition.ts";
 import type { ComposedEnvironmentDomain } from "./composition.ts";
-import { registerApplicationRoutes } from "./application-gateway.ts";
+import { createHmacApplicationAssertionVerifier, registerApplicationRoutes } from "./application-gateway.ts";
 import type { StorageCredentialsFactory } from "./agent-gateway.ts";
 import { CatalogService } from "./catalog.ts";
 import type { CatalogRefresher } from "./catalog.ts";
@@ -36,6 +38,10 @@ import { PoolManager } from "./pool.ts";
 import { Scheduler } from "./scheduler.ts";
 import { SqliteStore } from "./store/sqlite.ts";
 import type { Store } from "./store/sqlite.ts";
+import type { V06DeploymentDomain } from "./v06-tenant-guard.ts";
+import { createV06CommandService } from "./v06-command-service.ts";
+import type { V06CommandServicePorts } from "./v06-command-service.ts";
+import { createV06IngressCurrentnessReader } from "./v06-ingress-currentness.ts";
 import { Sweeper } from "./sweeper.ts";
 import { WoodpeckerService } from "./woodpecker.ts";
 
@@ -64,6 +70,12 @@ export interface ControlPlaneDeps {
    * inputs (store/leases/pool/offerEngine/storage/clock).
    */
   environmentDomain?: ComposedEnvironmentDomain;
+  /** X01: opt-in immutable deployment security domain for v0.6 only. */
+  v06DeploymentDomain?: V06DeploymentDomain;
+  /** X01: reviewed command/query owner ports. Missing handlers stay UNSUPPORTED. */
+  v06CommandPorts?: V06CommandServicePorts;
+  /** X01/G01: operator-owned stable Cell guard identity; never a Worker target. */
+  v06CellIngressIdentity?: string;
 }
 
 export interface ControlPlane {
@@ -77,6 +89,21 @@ export interface ControlPlane {
   environmentAgents: EnvironmentAgentRegistry | null;
   /** WIR001: composed environment domain (null when disabled/uncomposed). */
   environmentDomain: ComposedEnvironmentDomain | null;
+  /** X01 v0.6 convergence surfaces; null preserves legacy-only deployments. */
+  v06CommandService: ReturnType<typeof createV06CommandService> | null;
+  v06IngressCurrentness: ReturnType<typeof createV06IngressCurrentnessReader> | null;
+  /**
+   * X01/G01 trusted wrappers. Security context is fixed by the selected
+   * method; callers cannot supply authenticated/private booleans.
+   */
+  v06IngressGuard: {
+    admitAuthenticated(route: unknown): ReturnType<ReturnType<typeof createV06CellIngressGuard>["admit"]>;
+    admitPrivate(route: unknown): ReturnType<ReturnType<typeof createV06CellIngressGuard>["admit"]>;
+    admitPublic(route: unknown): ReturnType<ReturnType<typeof createV06CellIngressGuard>["admit"]>;
+    revalidateAuthenticated(route: unknown): ReturnType<ReturnType<typeof createV06CellIngressGuard>["revalidateStream"]>;
+    revalidatePrivate(route: unknown): ReturnType<ReturnType<typeof createV06CellIngressGuard>["revalidateStream"]>;
+    revalidatePublic(route: unknown): ReturnType<ReturnType<typeof createV06CellIngressGuard>["revalidateStream"]>;
+  } | null;
   sweeper: Sweeper;
   evidence: EvidenceService;
   woodpecker: WoodpeckerService;
@@ -114,7 +141,24 @@ function defaultStorageCredentialsFactory(
 
 export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): ControlPlane {
   const config = ControlPlaneConfigSchema.parse(rawConfig);
+  if (deps.v06DeploymentDomain != null) {
+    if (config.effectiveTenant == null ||
+        config.effectiveTenant !== deps.v06DeploymentDomain.tenant ||
+        config.deployment !== deps.v06DeploymentDomain.deployment_id) {
+      throw new EcfError(
+        "validation",
+        "v0.6 deployment domain must exactly match configured effective tenant and deployment identity",
+      );
+    }
+  }
   const clock = deps.clock ?? defaultClock;
+  const assertionVerifier =
+    config.principalChannel != null && config.principalChannel.secret.length >= 16
+      ? createHmacApplicationAssertionVerifier({
+          secret: config.principalChannel.secret,
+          ...(config.principalChannel.keyId != null ? { keyId: config.principalChannel.keyId } : {}),
+        })
+      : undefined;
 
   const store = new SqliteStore(config.dbPath);
   let nodeImages: NodeImageRegistry;
@@ -268,9 +312,135 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
   // composed here; an injected environmentDomain supplies its own gateway.
   const environmentDomain: ComposedEnvironmentDomain | null =
     deps.environmentDomain ??
-    (domainBase != null && environmentAgents != null ? composeEnvironmentDomainServices({ base: domainBase, registry: environmentAgents }) : null);
+    (domainBase != null && environmentAgents != null ? composeEnvironmentDomainServices({
+      base: domainBase,
+      registry: environmentAgents,
+      ...(deps.v06DeploymentDomain != null ? { v06DeploymentDomain: deps.v06DeploymentDomain } : {}),
+      ...(assertionVerifier != null ? { assertionVerifier } : {}),
+    }) : null);
   if (environmentDomain != null) {
     registerApplicationRoutes(api, environmentDomain.applicationGateway);
+  }
+
+  const defaultV06Ports: V06CommandServicePorts = {
+    commands: {
+      "job.submit": async ({ input, context }) => {
+        const spec = JobSpecSchema.parse(input);
+        if (spec.job.tenant !== context.effective_tenant) {
+          throw new Error("job tenant does not match effective deployment tenant");
+        }
+        const { job } = jobs.submit(spec);
+        return {
+          operation_id: job.job_id,
+          phase: "ADMITTED",
+          resource_ref: job.job_id,
+          observed_at: clock(),
+        };
+      },
+      "job.cancel": async ({ input, context }) => {
+        const parsed = z.object({ job_id: z.string().min(1).max(128) }).strict().parse(input);
+        const prior = jobs.get(parsed.job_id);
+        if (prior.spec.job.tenant !== context.effective_tenant) {
+          throw new Error("job is not visible in effective deployment tenant");
+        }
+        const job = jobs.cancel(parsed.job_id);
+        return {
+          operation_id: job.job_id,
+          phase: "ADMITTED",
+          resource_ref: job.job_id,
+          observed_at: clock(),
+        };
+      },
+    },
+    queries: {
+      "job.status": async ({ resource_ref, context }) => {
+        if (resource_ref == null) throw new Error("job.status requires resource_ref");
+        const job = jobs.get(resource_ref);
+        if (job.spec.job.tenant !== context.effective_tenant) throw new Error("job not visible");
+        return { job };
+      },
+      "job.logs": async ({ resource_ref, context }) => {
+        if (resource_ref == null) throw new Error("job.logs requires resource_ref");
+        const job = jobs.get(resource_ref);
+        if (job.spec.job.tenant !== context.effective_tenant) throw new Error("job not visible");
+        return { logs: store.listLogs(resource_ref) };
+      },
+      "environment.status": async ({ resource_ref, context }) => {
+        if (resource_ref == null || environmentDomain == null) return null;
+        return environmentDomain.environments.get(
+          { tenant: context.effective_tenant, isAdmin: false },
+          resource_ref,
+        ) ?? null;
+      },
+      "service.status": async ({ resource_ref, context }) => {
+        if (resource_ref == null) return null;
+        return store.getV06ProductRecord({
+          effective_tenant: context.effective_tenant,
+          record_kind: "service",
+          record_id: resource_ref,
+        }) ?? null;
+      },
+      "exposure.status": async ({ resource_ref, context }) => {
+        if (resource_ref == null) return null;
+        return store.getV06ProductRecord({
+          effective_tenant: context.effective_tenant,
+          record_kind: "exposure",
+          record_id: resource_ref,
+        }) ?? null;
+      },
+    },
+  };
+  const v06CommandService = deps.v06DeploymentDomain == null
+    ? null
+    : createV06CommandService({
+        deployment: deps.v06DeploymentDomain,
+        ports: {
+          commands: { ...defaultV06Ports.commands, ...deps.v06CommandPorts?.commands },
+          queries: { ...defaultV06Ports.queries, ...deps.v06CommandPorts?.queries },
+        },
+      });
+  const v06IngressCurrentness =
+    deps.v06DeploymentDomain == null || environmentAgents == null
+      ? null
+      : createV06IngressCurrentnessReader({
+          domain: deps.v06DeploymentDomain,
+          store,
+          registry: environmentAgents,
+        });
+  const rawV06IngressGuard =
+    v06IngressCurrentness == null || deps.v06CellIngressIdentity == null
+      ? null
+      : createV06CellIngressGuard({
+          approved_cell_ingress_identity: deps.v06CellIngressIdentity,
+          currentness: v06IngressCurrentness,
+          now: clock,
+        });
+  const v06IngressGuard = rawV06IngressGuard == null ? null : {
+    admitAuthenticated: (route: unknown) => rawV06IngressGuard.admit(route, {
+      authenticated_principal: true, private_network: false,
+    }),
+    admitPrivate: (route: unknown) => rawV06IngressGuard.admit(route, {
+      authenticated_principal: false, private_network: true,
+    }),
+    admitPublic: (route: unknown) => rawV06IngressGuard.admit(route, {
+      authenticated_principal: false, private_network: false,
+    }),
+    revalidateAuthenticated: (route: unknown) => rawV06IngressGuard.revalidateStream(route, {
+      authenticated_principal: true, private_network: false,
+    }),
+    revalidatePrivate: (route: unknown) => rawV06IngressGuard.revalidateStream(route, {
+      authenticated_principal: false, private_network: true,
+    }),
+    revalidatePublic: (route: unknown) => rawV06IngressGuard.revalidateStream(route, {
+      authenticated_principal: false, private_network: false,
+    }),
+  };
+  if (v06CommandService != null && deps.v06DeploymentDomain != null) {
+    registerV06CommandRoutes(api, {
+      service: v06CommandService,
+      domain: deps.v06DeploymentDomain,
+      verifier: assertionVerifier,
+    });
   }
 
   const timers: ReturnType<typeof setInterval>[] = [];
@@ -303,6 +473,9 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     gateway,
     environmentAgents,
     environmentDomain,
+    v06CommandService,
+    v06IngressCurrentness,
+    v06IngressGuard,
     sweeper,
     evidence,
     woodpecker,

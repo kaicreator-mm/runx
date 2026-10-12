@@ -15,6 +15,7 @@ import type { AddressInfo } from "node:net";
 import { createAdminServer, AdminStore } from "@ecf/admin";
 import type { AdminRuntime } from "@ecf/admin";
 import { defaultControlPlaneUrl, loadConfig } from "../config.ts";
+import { projectV06OperatorConfig } from "../v06-product-config.ts";
 import { buildSystem, hasAliyunCredentials, hasTencentCredentials } from "../compose.ts";
 import type { System } from "../compose.ts";
 import { createLocalNodeManager } from "../local-nodes.ts";
@@ -50,7 +51,7 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
     if (hasTencentCredentials(ctx.env)) providerOverrides.tencent = {};
     if (Object.keys(providerOverrides).length === 0) providerOverrides.fake = true;
   }
-  const { config } = loadConfig(values.config, ctx.env, values.dev ? { providers: providerOverrides } : {});
+  const { config, source } = loadConfig(values.config, ctx.env, values.dev ? { providers: providerOverrides } : {});
   const port = values.port ? Number(values.port) : Number(ctx.env.ECF_ADMIN_PORT ?? 8788);
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     ctx.stderr(`[ecf] invalid --port: ${values.port}`);
@@ -76,6 +77,22 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
 
   let system: System | null = null;
   const runtime: AdminRuntime = {};
+  const v06Capabilities = projectV06OperatorConfig(config.v06).map((item) => ({
+    label: item.capability,
+    configured: item.configured,
+    qualification: item.qualification,
+    health: item.health,
+    profile_ref: item.profileRef,
+    evidence_ref: item.evidenceRef,
+  }));
+  runtime.v06Projection = () => ({
+    deployment_id: config.deployment,
+    effective_tenant: system?.cp.config.effectiveTenant ?? "UNRESOLVED",
+    capabilities: v06Capabilities,
+    public_exposure_enabled: config.v06.ingress.publicExposureEnabled,
+    ingress_provider: config.v06.ingress.provider ?? null,
+    approved_cell_ingress_identity_ref: config.v06.ingress.approvedCellIngressIdentityRef ?? null,
+  });
   let controlPlaneUrl = ctx.env.ECF_CP_URL ?? defaultControlPlaneUrl(config);
   let cpAdminToken = ctx.env.ECF_ADMIN_TOKEN ?? config.adminToken ?? "";
   // Admin-managed SSH keys (lazy closures → providers read them at acquire).
@@ -87,6 +104,7 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
     system = buildSystem(config, {
       dev: false,
       env: ctx.env,
+      configSource: source,
       warn: (msg) => ctx.stderr(`[ecf] warning: ${msg}`),
       sshKeyState: keyState,
     });
@@ -131,6 +149,7 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
     // inject those handles so 镜像/报价 pages work outside --dev too.
     system = buildSystem(config, {
       env: ctx.env,
+      configSource: source,
       warn: (msg) => ctx.stderr(`[ecf] warning: ${msg}`),
       sshKeyState: keyState,
     });

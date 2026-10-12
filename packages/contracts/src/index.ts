@@ -25,3 +25,10 @@ export * from "./environment-command.ts";
 export * from "./checkpoint.ts";
 export * from "./application-api.ts";
 export * from "./resource-reuse.ts";
+
+// v0.6 frozen lane contracts — X01 single export convergence.
+export * from "./v06-command.ts";
+export * from "./v06-workspace.ts";
+export * from "./v06-network.ts";
+export * from "./v06-execution.ts";
+export * from "./v06-service.ts";

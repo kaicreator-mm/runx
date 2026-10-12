@@ -34,10 +34,10 @@ export interface V06IngressCurrentnessStore {
 }
 
 export interface V06IngressCurrentnessRegistry {
-  listLiveEnvironmentAgents(): Array<{
+  listLiveEnvironmentAgents(): readonly {
     agent_id: string;
     agent_incarnation_id: string;
-  }>;
+  }[];
 }
 
 type Current = Pick<V06ExposureRoutePlan,

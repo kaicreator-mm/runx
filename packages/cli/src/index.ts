@@ -35,6 +35,7 @@ export {
   hasAliyunCredentials,
   hasTencentCredentials,
   resolveStorageEndpoint,
+  v06DeploymentDomain,
 } from "./compose.ts";
 export type { System, BuildSystemOptions, BuildRegistryOptions, BuiltRegistry } from "./compose.ts";
 
@@ -57,3 +58,7 @@ export type { CommandContext } from "./context.ts";
 
 export { runE2e } from "./e2e.ts";
 export type { E2eCheck, E2eResult, RunE2eOptions } from "./e2e.ts";
+
+// v0.6 U01/X01 operator config + projection surface.
+export * from "./v06-product-config.ts";
+export { runV06Config } from "./commands/v06-config.ts";

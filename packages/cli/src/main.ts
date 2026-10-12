@@ -26,6 +26,7 @@ import { run as woodpeckerCmd } from "./commands/woodpecker.ts";
 import { run as verifyCmd } from "./commands/verify.ts";
 import { run as e2eCmd } from "./commands/e2e.ts";
 import { run as adminCmd } from "./commands/admin.ts";
+import { runV06Config } from "./commands/v06-config.ts";
 
 type CommandFn = (args: string[], ctx: CommandContext) => Promise<number>;
 
@@ -48,6 +49,7 @@ const COMMANDS: Record<string, CommandFn> = {
   verify: verifyCmd,
   e2e: e2eCmd,
   admin: adminCmd,
+  v06: runV06Config,
 };
 
 export const USAGE = `ecf — Ephemeral Compute Fabric
@@ -74,6 +76,7 @@ Commands — \`ecf <command> --help\` for options:
   admin                       management web console (http://127.0.0.1:8788)
   verify offers / verify lifecycle / verify cleanup   live cloud checks (REAL cost!)
   e2e                         local end-to-end self-test (fixed pool + spot overflow)
+  v06                         v0.6 truthful operator config/capability projection
 
 Global: --config <file> · --cp <url> · --token <t> · --json
 More:   docs/USAGE.md (jobs & JobSpec) · docs/OPERATIONS.md (deploy, config, env vars)
@@ -139,6 +142,7 @@ Checklist and report format: docs/VERIFICATION.md.`,
   e2e: `ecf e2e — local end-to-end self-test (fixed pool + elastic overflow, AC1+AC2)
 
   ecf e2e [--keep] [--json]      # --keep preserves workdirs for debugging`,
+  v06: `ecf v06 — v0.6 operator config and truthful capability projection\n\n  ecf v06 [--config f] [--json] [--visibility private|authenticated|public] [--confirm-public]\n\nConfiguration never implies qualification; missing evidence remains BLOCKED_MISSING_EVIDENCE/UNKNOWN.`,
   admin: `ecf admin — management web console
 
   ecf admin [--dev] [--config f] [--host h] [--port p] [--db path]

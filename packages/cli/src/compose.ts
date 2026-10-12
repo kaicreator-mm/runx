@@ -19,10 +19,10 @@ import { createAliyunProvider } from "@ecf/provider-aliyun";
 import { createTencentProvider } from "@ecf/provider-tencent";
 import { FsBackend, MemBackend, OssBackend, buildOssEndpoint, buildStorageCredentials } from "@ecf/storage";
 import { createControlPlane } from "@ecf/control-plane";
-import type { ControlPlane, StorageCredentialsFactory } from "@ecf/control-plane";
+import type { ControlPlane, StorageCredentialsFactory, V06DeploymentDomain } from "@ecf/control-plane";
 import { disabledCapabilityReasons } from "@ecf/control-plane";
 import type { CliConfig } from "./config.ts";
-import { deepMerge } from "./config.ts";
+import { deepMerge, resolveEffectiveTenant } from "./config.ts";
 
 export type WarnFn = (msg: string) => void;
 
@@ -169,6 +169,10 @@ export interface BuildSystemOptions {
   dev?: boolean;
   env?: Record<string, string | undefined>;
   warn?: WarnFn;
+  /** loadConfig() source path; null means genuinely source-less/programmatic. */
+  configSource?: string | null;
+  /** Base directory paired with loadConfig() for freshness proof. */
+  configCwd?: string;
   /** Extra control-plane config, deep-merged last (tests: short intervals). */
   controlPlane?: Record<string, unknown>;
   /** Lazy break-glass SSH key state (admin-managed; see ssh-keys.ts). */
@@ -196,9 +200,38 @@ export interface System {
 }
 
 /** Map the CLI config (+ tuning) onto the control-plane config object. */
-export function controlPlaneConfig(config: CliConfig): Record<string, unknown> {
+export function v06DeploymentDomain(
+  config: CliConfig,
+  effectiveTenant: string | null,
+): V06DeploymentDomain | undefined {
+  const enabled = config.v06.workspace.enabled ||
+    config.v06.network.enabled ||
+    config.v06.nativeRuntime.enabled ||
+    config.v06.ingress.enabled;
+  if (!enabled) return undefined;
+  if (effectiveTenant == null) {
+    throw new EcfError(
+      "validation",
+      "v0.6 requires a proven deployment-effective tenant; deployment id is never a tenant fallback",
+    );
+  }
+  return { tenant: effectiveTenant, deployment_id: config.deployment };
+}
+
+export function controlPlaneConfig(
+  config: CliConfig,
+  configSource: string | null = null,
+  configCwd?: string,
+): Record<string, unknown> {
+  const tenantResolution = resolveEffectiveTenant(
+    config,
+    configSource,
+    configCwd === undefined ? {} : { cwd: configCwd },
+  );
+  const effectiveTenant = tenantResolution.kind === "unresolved" ? null : tenantResolution.tenant;
   const raw: Record<string, unknown> = {
     deployment: config.deployment,
+    effectiveTenant,
     homeRegion: config.homeRegion,
     agentSecret: config.agentSecret,
     dbPath: config.dbPath,
@@ -213,12 +246,8 @@ export function controlPlaneConfig(config: CliConfig): Record<string, unknown> {
     },
     nodeImages: config.nodeImages,
     activeNodeImageRevision: config.activeNodeImageRevision ?? null,
-    network: {
-      publicIp: config.network.publicIp,
-    },
+    network: { publicIp: config.network.publicIp },
   };
-  // WIR001 Q3: explicit capability/config groups (pass-through only; a
-  // missing group composes the dependent capability disabled with a reason).
   if (config.gate != null) raw.gate = config.gate;
   if (config.build != null) raw.build = config.build;
   if (config.principalChannel != null) raw.principalChannel = config.principalChannel;
@@ -236,6 +265,14 @@ export function controlPlaneConfig(config: CliConfig): Record<string, unknown> {
  * not listening — the serve command owns the lifecycle).
  */
 export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): System {
+  // Resolve the v0.5.1 security successor BEFORE provider/storage composition.
+  const trustedCpConfig = controlPlaneConfig(config, opts.configSource ?? null, opts.configCwd);
+  const trustedEffectiveTenant =
+    typeof trustedCpConfig["effectiveTenant"] === "string"
+      ? trustedCpConfig["effectiveTenant"] as string
+      : null;
+  const domain = v06DeploymentDomain(config, trustedEffectiveTenant);
+
   const warnings: string[] = [];
   const warn = opts.warn ?? (() => undefined);
   const note = (msg: string): void => {
@@ -272,13 +309,19 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
       ttlSeconds: config.storage.credentialTtlSeconds,
     });
 
-  const cpRaw = deepMerge(controlPlaneConfig(config), opts.controlPlane ?? {}) as Record<string, unknown>;
+  const cpRaw = deepMerge(trustedCpConfig, opts.controlPlane ?? {}) as Record<string, unknown>;
+  // Tenant authority cannot be changed by generic CP tuning overrides.
+  cpRaw["effectiveTenant"] = trustedEffectiveTenant;
   const cp = createControlPlane(cpRaw, {
     offerEngine,
     leaseEngine,
     providers,
     storage,
     storageCredentialsFactory,
+    ...(domain != null ? { v06DeploymentDomain: domain } : {}),
+    ...(config.v06.ingress.enabled && config.v06.ingress.approvedCellIngressIdentityRef != null
+      ? { v06CellIngressIdentity: config.v06.ingress.approvedCellIngressIdentityRef }
+      : {}),
   });
 
   // WIR001: surface the capability fail-closed matrix as composition warnings
@@ -289,6 +332,10 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
     for (const disabled of disabledCapabilityReasons(cp.environmentDomain.capabilityStatus)) {
       note(`environment capability disabled: ${disabled.capability} (${disabled.reason})`);
     }
+  }
+
+  if (domain != null && config.principalChannel == null) {
+    note("v0.6 enabled but principalChannel is unconfigured — v0.6 authenticated command ingress remains fail-closed");
   }
 
   if (providers.length === 0) {

@@ -96,8 +96,8 @@ export type {
   StorageCredentialsFactory,
 } from "./agent-gateway.ts";
 
-export { createApi } from "./api.ts";
-export type { ApiDeps } from "./api.ts";
+export { createApi, registerV06CommandRoutes, V06_ROUTE_PATHS } from "./api.ts";
+export type { ApiDeps, V06BoundAssertionVerifier, V06RouteCommandService } from "./api.ts";
 
 export { Sweeper } from "./sweeper.ts";
 export type { SweepReport, SweeperConfig, SweeperDeps } from "./sweeper.ts";
@@ -157,3 +157,18 @@ export type {
   ReuseCompositionSubsystem,
   ReuseCompositionSubsystemReport,
 } from "./reuse-composition.ts";
+
+// v0.6 reviewed lane surfaces — X01 central export convergence.
+export * from "./v06-tenant-guard.ts";
+export * from "./v06-command-service.ts";
+export * from "./v06-transport-facades.ts";
+export * from "./v06-workspace-binding.ts";
+export * from "./v06-network-effect.ts";
+export * from "./v06-network-gateway-config.ts";
+export * from "./v06-buildkit-host-gate.ts";
+export * from "./v06-buildkit-qualified-build.ts";
+export * from "./v06-execution-admission.ts";
+export * from "./v06-service-start.ts";
+export * from "./v06-service-control.ts";
+export * from "./v06-service-lifecycle.ts";
+export * from "./v06-ingress-currentness.ts";
