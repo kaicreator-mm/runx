@@ -7,7 +7,8 @@
  * uncertain agent acknowledgment. Save/Release remains fenced until proven
  * exact execution teardown and true idle.
  */
-import type { ExecutionSpec, TrustedRuntimePrincipal } from "@ecf/contracts";
+import type { ExecutionSpec } from "@ecf/contracts";
+import type { TrustedRuntimePrincipal } from "./runtime-revisions.ts";
 import { V06ServiceSchema } from "../../contracts/src/v06-service.ts";
 import type { V06Service } from "../../contracts/src/v06-service.ts";
 import type { EnvironmentFence, SqliteStore } from "./store/sqlite.ts";
