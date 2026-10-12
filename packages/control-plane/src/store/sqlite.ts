@@ -1854,6 +1854,7 @@ export interface V06ProductRecord {
   state: string;
   payload: unknown;
   create_request_key: string;
+  create_input_hash: string;
   created_at: string;
   updated_at: string;
 }
@@ -1878,6 +1879,7 @@ function v06RecordFromRow(row: Row): V06ProductRecord {
     state: String(row["state"]),
     payload: JSON.parse(String(row["payload_json"])) as unknown,
     create_request_key: String(row["create_request_key"]),
+    create_input_hash: String(row["create_input_hash"]),
     created_at: String(row["created_at"]),
     updated_at: String(row["updated_at"]),
   };
@@ -1931,7 +1933,7 @@ export class SqliteStore implements Store {
   }
 
   /** Idempotent insert. A replay with different key/body is a conflict, not a write. */
-  createV06ProductRecord(input: Omit<V06ProductRecord, "revision">): V06ProductRecord {
+  createV06ProductRecord(input: Omit<V06ProductRecord, "revision" | "create_input_hash">): V06ProductRecord {
     v06RecordKey(input.create_request_key, "request key");
     v06RecordKey(input.state, "state");
     v06RecordKey(input.created_at, "created time");
@@ -1944,19 +1946,22 @@ export class SqliteStore implements Store {
     // Calls the same scoped selector as reads: no global/foreign tenant scan.
     this.getV06ProductRecord(selector);
     const payloadJson = stableStringify(input.payload);
+    const createInputHash = sha256Hex(stableStringify({
+      kind: input.record_kind, record_id: input.record_id,
+      state: input.state, payload: input.payload,
+    }));
     const changed = this.run(
       `INSERT INTO v06_product_records
         (effective_tenant,record_kind,record_id,revision,state,payload_json,
-         create_request_key,created_at,updated_at)
-       VALUES (?,?,?,1,?,?,?,?,?) ON CONFLICT DO NOTHING`,
+         create_request_key,create_input_hash,created_at,updated_at)
+       VALUES (?,?,?,1,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
       input.effective_tenant, input.record_kind, input.record_id, input.state,
-      payloadJson, input.create_request_key, input.created_at, input.updated_at,
+      payloadJson, input.create_request_key, createInputHash, input.created_at, input.updated_at,
     );
     const actual = this.getV06ProductRecord(selector);
     if (actual == null) throw new EcfError("conflict", "v0.6 request key already belongs to another record");
     if (changed === 0 && (actual.create_request_key !== input.create_request_key ||
-        stableStringify(actual.payload) !== payloadJson || actual.state !== input.state ||
-        actual.revision !== 1)) {
+        actual.create_input_hash !== createInputHash)) {
       throw new EcfError("conflict", "v0.6 record idempotency conflict");
     }
     return actual;
