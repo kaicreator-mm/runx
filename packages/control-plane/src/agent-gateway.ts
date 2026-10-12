@@ -87,7 +87,7 @@ export interface AgentGatewayDeps {
   runtimeRegistry?: (ref: RuntimeRef) => RuntimeRevision | undefined;
   /** Resolves the narrower READY revision execution identity used by the
    * revision-backed gated OCI lane. This projection must never invent libc. */
-  runtimeIdentityRegistry?: (ref: RuntimeRef, tenant: string) => RuntimeRevisionExecutionIdentity | undefined;
+  runtimeIdentityRegistry?: (ref: RuntimeRef, tenant: string, jobId: string) => RuntimeRevisionExecutionIdentity | undefined;
 }
 
 export interface StatusAck {
@@ -120,7 +120,7 @@ export class AgentGateway {
   private readonly storageCredentialsFactory: StorageCredentialsFactory | undefined;
   private readonly runtimeRegistry: ((ref: RuntimeRef) => RuntimeRevision | undefined) | undefined;
   private readonly runtimeIdentityRegistry:
-    | ((ref: RuntimeRef, tenant: string) => RuntimeRevisionExecutionIdentity | undefined)
+    | ((ref: RuntimeRef, tenant: string, jobId: string) => RuntimeRevisionExecutionIdentity | undefined)
     | undefined;
 
   constructor(deps: AgentGatewayDeps) {
@@ -497,7 +497,7 @@ export class AgentGateway {
     const creds = (await this.storageCredentialsFactory?.(job, artifactPrefix)) ?? null;
     const runtime = this.runtimeRegistry ? (this.runtimeRegistry(job.spec.runtime) ?? null) : null;
     const runtimeRevision = this.runtimeIdentityRegistry
-      ? (this.runtimeIdentityRegistry(job.spec.runtime, job.spec.job.tenant) ?? null)
+      ? (this.runtimeIdentityRegistry(job.spec.runtime, job.spec.job.tenant, job.job_id) ?? null)
       : null;
     // N002 F1: deterministic gate intent + WRITE-AHEAD enforcement binding.
     // The intent (spec.network + topology + enforcer identity) is exactly what
