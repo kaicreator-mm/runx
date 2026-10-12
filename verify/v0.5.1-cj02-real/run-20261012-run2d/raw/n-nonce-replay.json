@@ -1,0 +1,10 @@
+{
+  "status": 401,
+  "body": {
+    "ok": false,
+    "failure": {
+      "code": "unauthenticated",
+      "message": "assertion verification failed"
+    }
+  }
+}

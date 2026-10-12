@@ -1,0 +1,64 @@
+{
+  "after_seconds": 30,
+  "api_state": "Acquiring",
+  "samples": [
+    "2026-10-12T08:15:33.690Z Queued",
+    "2026-10-12T08:15:34.694Z Acquiring",
+    "2026-10-12T08:15:35.696Z Acquiring",
+    "2026-10-12T08:15:36.698Z Acquiring",
+    "2026-10-12T08:15:37.701Z Acquiring",
+    "2026-10-12T08:15:38.703Z Acquiring",
+    "2026-10-12T08:15:39.706Z Acquiring",
+    "2026-10-12T08:15:40.710Z Acquiring",
+    "2026-10-12T08:15:41.713Z Acquiring",
+    "2026-10-12T08:15:42.716Z Acquiring",
+    "2026-10-12T08:15:43.719Z Acquiring",
+    "2026-10-12T08:15:44.723Z Acquiring",
+    "2026-10-12T08:15:45.727Z Acquiring",
+    "2026-10-12T08:15:46.731Z Acquiring",
+    "2026-10-12T08:15:47.733Z Acquiring",
+    "2026-10-12T08:15:48.736Z Acquiring",
+    "2026-10-12T08:15:49.739Z Acquiring",
+    "2026-10-12T08:15:50.742Z Acquiring",
+    "2026-10-12T08:15:51.745Z Acquiring",
+    "2026-10-12T08:15:52.747Z Acquiring",
+    "2026-10-12T08:15:53.751Z Acquiring",
+    "2026-10-12T08:15:54.754Z Acquiring",
+    "2026-10-12T08:15:55.758Z Acquiring",
+    "2026-10-12T08:15:56.762Z Acquiring",
+    "2026-10-12T08:15:57.764Z Acquiring",
+    "2026-10-12T08:15:58.767Z Acquiring",
+    "2026-10-12T08:15:59.770Z Acquiring",
+    "2026-10-12T08:16:00.773Z Acquiring",
+    "2026-10-12T08:16:01.776Z Acquiring",
+    "2026-10-12T08:16:02.778Z Acquiring"
+  ],
+  "sqlite": {
+    "job": [
+      {
+        "error": "database is locked"
+      }
+    ],
+    "leases": [
+      {
+        "error": "database is locked"
+      }
+    ],
+    "agents": [
+      {
+        "error": "database is locked"
+      }
+    ],
+    "pool_nodes": [
+      {
+        "error": "database is locked"
+      }
+    ],
+    "enforcement": [
+      {
+        "error": "database is locked"
+      }
+    ],
+    "snapshot_retries_exhausted": true
+  }
+}

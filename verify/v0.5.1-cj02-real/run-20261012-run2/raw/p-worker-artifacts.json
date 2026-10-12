@@ -1,0 +1,14 @@
+{
+  "artifacts": [
+    {
+      "id": "job-46e1f547-3c62-44c2-ad1d-c8da7e9fa918:proof.txt",
+      "job_id": "job-46e1f547-3c62-44c2-ad1d-c8da7e9fa918",
+      "kind": "artifact",
+      "uri": "jobs/job-46e1f547-3c62-44c2-ad1d-c8da7e9fa918/artifacts/proof.txt",
+      "size_bytes": 22,
+      "sha256": "54cb1a33f4ba20fccb7f71b622f75bef31cb62225ffc8d22e791a1f7022d05f0",
+      "content_type": null,
+      "created_at": "2026-10-12T07:54:05Z"
+    }
+  ]
+}

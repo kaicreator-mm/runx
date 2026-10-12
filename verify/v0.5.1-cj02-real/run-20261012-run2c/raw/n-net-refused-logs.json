@@ -1,0 +1,18 @@
+{
+  "logs": [
+    {
+      "job_id": "job-707706af-eac8-4d85-bae6-30865613d071",
+      "seq": 0,
+      "stream": "stderr",
+      "text": "wget: download timed out\n",
+      "at": "2026-10-12T08:16:23Z"
+    },
+    {
+      "job_id": "job-707706af-eac8-4d85-bae6-30865613d071",
+      "seq": 1,
+      "stream": "stdout",
+      "text": "NETWORK_REFUSED_WGET_FAILED\n",
+      "at": "2026-10-12T08:16:23Z"
+    }
+  ]
+}

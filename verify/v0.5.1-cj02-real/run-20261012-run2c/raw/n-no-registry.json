@@ -1,0 +1,23 @@
+{
+  "status": 200,
+  "operation": {
+    "build_id": "runtime-build-3030777c-aa24-4893-9e9f-09ab7ba86b73",
+    "source_id": "q03-src-down-1791792986232",
+    "request_id": "q03-req-down-1791792986232",
+    "input_fingerprint": "44d18bfdc3c28518734d71eb560767f854b93414afc2e8dd14a3161c75e252b0",
+    "target": null,
+    "args": {},
+    "platform": "linux/amd64",
+    "backend_id": "buildx-docker-container",
+    "backend_version": "0.30.1",
+    "frontend": "dockerfile.v1",
+    "operation_token": "runtime-token-e1a3433e-0319-41c2-9612-149c08a897d0",
+    "phase": "FAILED",
+    "private_log_refs": [
+      "/root/q03-run/cp-bdjAnv/build-logs/q03-req-down-1791792986232.log"
+    ],
+    "private_evidence_ref": "/root/q03-run/cp-bdjAnv/build-logs/q03-req-down-1791792986232.log",
+    "result": null,
+    "error": "pre-invocation connectivity probe to the configured registry failed; BuildKit was never invoked (zero backend invocations) — publication impossible for this operation (registry probe failed (unreachable pre-invocation): fetch failed)"
+  }
+}

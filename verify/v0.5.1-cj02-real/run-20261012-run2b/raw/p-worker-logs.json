@@ -1,0 +1,11 @@
+{
+  "logs": [
+    {
+      "job_id": "job-193ff9b0-c912-4b2c-bd94-ee3f45b38dc3",
+      "seq": 0,
+      "stream": "stdout",
+      "text": "CJ02_REAL_TERMINAL_OK\nCJ02_JOB_DONE\n",
+      "at": "2026-10-12T08:08:13Z"
+    }
+  ]
+}

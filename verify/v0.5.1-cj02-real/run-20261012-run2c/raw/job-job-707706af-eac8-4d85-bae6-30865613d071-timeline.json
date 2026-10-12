@@ -1,0 +1,90 @@
+{
+  "job_id": "job-707706af-eac8-4d85-bae6-30865613d071",
+  "samples": [
+    "2026-10-12T08:16:18.663Z Queued",
+    "2026-10-12T08:16:19.666Z Preparing",
+    "2026-10-12T08:16:20.669Z Running",
+    "2026-10-12T08:16:21.671Z Running",
+    "2026-10-12T08:16:22.674Z Running",
+    "2026-10-12T08:16:23.677Z Running",
+    "2026-10-12T08:16:24.680Z Failed"
+  ],
+  "final": {
+    "job": {
+      "job_id": "job-707706af-eac8-4d85-bae6-30865613d071",
+      "spec": {
+        "job": {
+          "idempotency_key": "q03-key-5-1791792978624",
+          "tenant": "tenant-q03-t01",
+          "source": "revision",
+          "ssh_key": ""
+        },
+        "compute": {
+          "cpu": 1,
+          "memory_gib": 2,
+          "disk_gib": 5,
+          "scratch_gib": 0,
+          "gpu": 0,
+          "arch": "x86_64",
+          "interruptible": true,
+          "max_seconds": 600,
+          "isolation": "vm_or_trusted_pool",
+          "regions": [],
+          "provider": "",
+          "capabilities": [],
+          "billing": [
+            "spot",
+            "on_demand"
+          ]
+        },
+        "runtime": {
+          "image": "127.0.0.1:5000/q03/tenant-q03-t01/q03-req-1791792920032-ca5040d907c6",
+          "digest": "sha256:df76ae4883fe57878de10dc16188732197df5405643b00461d16f84bee2db81d"
+        },
+        "storage": {},
+        "network": {
+          "egress_class": "registries",
+          "allowlist": [],
+          "budget_action": "deny"
+        },
+        "execution": {
+          "command": [
+            "/bin/sh",
+            "-c",
+            "if wget -T 3 -q -O - http://192.168.100.245:8099/ ; then echo NETWORK_LEAK_WGET_SUCCEEDED; exit 7; else echo NETWORK_REFUSED_WGET_FAILED; exit 9; fi"
+          ],
+          "timeout_seconds": 120,
+          "side_effects": "none",
+          "env": {}
+        }
+      },
+      "state": "Failed",
+      "attempt": 1,
+      "lease_id": null,
+      "placement_id": "pdc-694255fc-5d81-4fc5-b99f-6e473ea49f8d",
+      "cancel_requested": false,
+      "created_at": "2026-10-12T08:16:18Z",
+      "updated_at": "2026-10-12T08:16:24Z",
+      "queued_at": "2026-10-12T08:16:18Z",
+      "started_at": "2026-10-12T08:16:19Z",
+      "finished_at": "2026-10-12T08:16:24Z",
+      "result": {
+        "state": "Failed",
+        "exit_code": 9,
+        "message": "command exited with code 9",
+        "artifacts": [],
+        "network_usage": null,
+        "cost": null,
+        "attempts": 1,
+        "started_at": "2026-10-12T08:16:19Z",
+        "finished_at": "2026-10-12T08:16:24Z"
+      },
+      "last_error": null,
+      "not_before": null
+    },
+    "lease": null,
+    "evidence_ids": [
+      "pdc-694255fc-5d81-4fc5-b99f-6e473ea49f8d"
+    ]
+  }
+}

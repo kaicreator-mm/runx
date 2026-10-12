@@ -1,0 +1,276 @@
+{
+  "tables": [
+    "agents",
+    "allocations",
+    "artifacts",
+    "assignments",
+    "breakglass_ssh",
+    "catalog",
+    "checkpoints",
+    "enforcement_bindings",
+    "environment_executions",
+    "environment_operations",
+    "environment_placement_rejections",
+    "environment_runtime_owners",
+    "environments",
+    "evidence",
+    "job_revision_bindings",
+    "jobs",
+    "jobs_logs",
+    "leases",
+    "network_usage",
+    "node_image_registry_state",
+    "node_image_revisions",
+    "pool_nodes",
+    "reuse_catalog",
+    "reuse_catalog_publications",
+    "runtime_build_operations",
+    "runtime_build_sources",
+    "runtime_consumer_references",
+    "runtime_revisions",
+    "woodpecker_leases"
+  ],
+  "jobs": [
+    {
+      "id": "job-99be93fd-9d78-42c0-a5c8-fa6f0a1145d5",
+      "tenant": "tenant-q03-t01",
+      "state": "Completed",
+      "idempotency_key": "q03-key-1-1791793481525",
+      "attempt": 1,
+      "lease_id": null,
+      "created_at": "2026-10-12T08:24:41Z",
+      "started_at": "2026-10-12T08:24:41Z",
+      "finished_at": "2026-10-12T08:24:44Z"
+    },
+    {
+      "id": "job-8ce9852f-1dce-4336-a7f8-0e589f8d0b72",
+      "tenant": "tenant-q03-t01",
+      "state": "Completed",
+      "idempotency_key": "q03-key-2-1791793484678",
+      "attempt": 1,
+      "lease_id": null,
+      "created_at": "2026-10-12T08:24:44Z",
+      "started_at": "2026-10-12T08:24:45Z",
+      "finished_at": "2026-10-12T08:24:46Z"
+    },
+    {
+      "id": "job-130b927f-6253-4c92-9c03-7557f0018329",
+      "tenant": "tenant-q03-t01",
+      "state": "Completed",
+      "idempotency_key": "q03-key-craft-1791793486779",
+      "attempt": 1,
+      "lease_id": null,
+      "created_at": "2026-10-12T08:24:46Z",
+      "started_at": "2026-10-12T08:24:46Z",
+      "finished_at": "2026-10-12T08:24:48Z"
+    },
+    {
+      "id": "job-5b2fc12e-dfae-45c6-bb0a-2c268d28a419",
+      "tenant": "tenant-q03-t01",
+      "state": "Completed",
+      "idempotency_key": "q03-key-4-1791793490326",
+      "attempt": 1,
+      "lease_id": null,
+      "created_at": "2026-10-12T08:24:50Z",
+      "started_at": "2026-10-12T08:25:31Z",
+      "finished_at": "2026-10-12T08:25:32Z"
+    },
+    {
+      "id": "job-1d0f28ec-201f-4ef9-b950-8976a88c1189",
+      "tenant": "tenant-q03-t01",
+      "state": "Failed",
+      "idempotency_key": "q03-key-5-1791793533480",
+      "attempt": 1,
+      "lease_id": null,
+      "created_at": "2026-10-12T08:25:33Z",
+      "started_at": "2026-10-12T08:25:34Z",
+      "finished_at": "2026-10-12T08:25:38Z"
+    }
+  ],
+  "job_revision_bindings": [
+    {
+      "tenant": "tenant-q03-t01",
+      "job_id": "job-99be93fd-9d78-42c0-a5c8-fa6f0a1145d5",
+      "revision_id": "runtime-runtime-build-bf208c41-1353-460e-81c2-d0efc9f86137",
+      "idempotency_key": "q03-key-1-1791793481525",
+      "fingerprint": "65e280532fc619777d001ce7e1143408230480852ba37a7c3217bcc6faa5fe30",
+      "created_at": "2026-10-12T08:24:41Z"
+    },
+    {
+      "tenant": "tenant-q03-t01",
+      "job_id": "job-8ce9852f-1dce-4336-a7f8-0e589f8d0b72",
+      "revision_id": "runtime-runtime-build-bf208c41-1353-460e-81c2-d0efc9f86137",
+      "idempotency_key": "q03-key-2-1791793484678",
+      "fingerprint": "1a54c553e91657585e57ebdfad9adc70cdfad54c35c9d9608f9d7ebbf667017d",
+      "created_at": "2026-10-12T08:24:44Z"
+    },
+    {
+      "tenant": "tenant-q03-t01",
+      "job_id": "job-130b927f-6253-4c92-9c03-7557f0018329",
+      "revision_id": "runtime-runtime-build-bf208c41-1353-460e-81c2-d0efc9f86137",
+      "idempotency_key": "q03-key-craft-1791793486779",
+      "fingerprint": "5b1845356379355594f067391b3e886fac8a7dbd4da4a83aff90bcafa4cf3802",
+      "created_at": "2026-10-12T08:24:46Z"
+    },
+    {
+      "tenant": "tenant-q03-t01",
+      "job_id": "job-5b2fc12e-dfae-45c6-bb0a-2c268d28a419",
+      "revision_id": "runtime-runtime-build-bf208c41-1353-460e-81c2-d0efc9f86137",
+      "idempotency_key": "q03-key-4-1791793490326",
+      "fingerprint": "8be8d7d4a0961666d7f2e3a1b56f45614461ca25a36fb5b6b02b971e3b834319",
+      "created_at": "2026-10-12T08:24:50Z"
+    },
+    {
+      "tenant": "tenant-q03-t01",
+      "job_id": "job-1d0f28ec-201f-4ef9-b950-8976a88c1189",
+      "revision_id": "runtime-runtime-build-bf208c41-1353-460e-81c2-d0efc9f86137",
+      "idempotency_key": "q03-key-5-1791793533480",
+      "fingerprint": "61cd0fd3616934b943fb772fff900f72b5afac7390c9aff4ac0793d787f23c31",
+      "created_at": "2026-10-12T08:25:33Z"
+    }
+  ],
+  "runtime_consumer_references": [
+    {
+      "tenant": "tenant-q03-t01",
+      "revision_id": "runtime-runtime-build-bf208c41-1353-460e-81c2-d0efc9f86137",
+      "consumer_kind": "job",
+      "consumer_id": "job-99be93fd-9d78-42c0-a5c8-fa6f0a1145d5",
+      "certainty": "retained",
+      "created_at": "2026-10-12T08:24:41Z"
+    },
+    {
+      "tenant": "tenant-q03-t01",
+      "revision_id": "runtime-runtime-build-bf208c41-1353-460e-81c2-d0efc9f86137",
+      "consumer_kind": "job",
+      "consumer_id": "job-8ce9852f-1dce-4336-a7f8-0e589f8d0b72",
+      "certainty": "retained",
+      "created_at": "2026-10-12T08:24:44Z"
+    },
+    {
+      "tenant": "tenant-q03-t01",
+      "revision_id": "runtime-runtime-build-bf208c41-1353-460e-81c2-d0efc9f86137",
+      "consumer_kind": "job",
+      "consumer_id": "job-130b927f-6253-4c92-9c03-7557f0018329",
+      "certainty": "retained",
+      "created_at": "2026-10-12T08:24:46Z"
+    },
+    {
+      "tenant": "tenant-q03-t01",
+      "revision_id": "runtime-runtime-build-bf208c41-1353-460e-81c2-d0efc9f86137",
+      "consumer_kind": "job",
+      "consumer_id": "job-5b2fc12e-dfae-45c6-bb0a-2c268d28a419",
+      "certainty": "retained",
+      "created_at": "2026-10-12T08:24:50Z"
+    },
+    {
+      "tenant": "tenant-q03-t01",
+      "revision_id": "runtime-runtime-build-bf208c41-1353-460e-81c2-d0efc9f86137",
+      "consumer_kind": "job",
+      "consumer_id": "job-1d0f28ec-201f-4ef9-b950-8976a88c1189",
+      "certainty": "retained",
+      "created_at": "2026-10-12T08:25:33Z"
+    }
+  ],
+  "runtime_revisions": [
+    {
+      "revision_id": "rev-q03-foreign-legacy-only",
+      "tenant": "tenant-q03-foreign-legacy",
+      "state": "READY",
+      "repository": "127.0.0.1:5000/q03/foreign",
+      "manifest_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "platform": "linux/amd64",
+      "created_at": "2026-10-12T08:23:49.886Z"
+    },
+    {
+      "revision_id": "runtime-runtime-build-bf208c41-1353-460e-81c2-d0efc9f86137",
+      "tenant": "tenant-q03-t01",
+      "state": "READY",
+      "repository": "127.0.0.1:5000/q03/tenant-q03-t01/q03-req-1791793479612-26af57f87a90",
+      "manifest_digest": "sha256:ea83fc6b83abff2fa2a22317c69770a0990c85a20533b56de4924bca23759a6c",
+      "platform": "linux/amd64",
+      "created_at": "2026-10-12T08:24:41Z"
+    }
+  ],
+  "build_operations": [
+    {
+      "operation_id": "runtime-build-bf208c41-1353-460e-81c2-d0efc9f86137",
+      "tenant": "tenant-q03-t01",
+      "state": "READY",
+      "error": null
+    },
+    {
+      "operation_id": "runtime-build-d387d931-1e6c-4fb9-b2b2-8daedc75ad8b",
+      "tenant": "tenant-q03-t01",
+      "state": "FAILED",
+      "error": "pre-invocation connectivity probe to the configured registry failed; BuildKit was never invoked (zero backend invocations) — publication impossible for this operation (registry probe failed (unreachable pre-invocation): fetch failed)"
+    }
+  ],
+  "assignments": [],
+  "enforcement_bindings": [
+    {
+      "job_id": "job-99be93fd-9d78-42c0-a5c8-fa6f0a1145d5",
+      "lease_id": "q03-node-a",
+      "epoch": 1,
+      "policy_revision": "63dd3ac563dc884db830c6d7aceb66662807130fe59aa9bd8dbbd5d4c43bd8a3",
+      "status": "stale",
+      "last_reason": "job terminal; gate released"
+    },
+    {
+      "job_id": "job-8ce9852f-1dce-4336-a7f8-0e589f8d0b72",
+      "lease_id": "q03-node-a",
+      "epoch": 1,
+      "policy_revision": "63dd3ac563dc884db830c6d7aceb66662807130fe59aa9bd8dbbd5d4c43bd8a3",
+      "status": "stale",
+      "last_reason": "job terminal; gate released"
+    },
+    {
+      "job_id": "job-130b927f-6253-4c92-9c03-7557f0018329",
+      "lease_id": "q03-node-a",
+      "epoch": 1,
+      "policy_revision": "63dd3ac563dc884db830c6d7aceb66662807130fe59aa9bd8dbbd5d4c43bd8a3",
+      "status": "stale",
+      "last_reason": "job terminal; gate released"
+    },
+    {
+      "job_id": "job-5b2fc12e-dfae-45c6-bb0a-2c268d28a419",
+      "lease_id": "q03-node-a",
+      "epoch": 1,
+      "policy_revision": "63dd3ac563dc884db830c6d7aceb66662807130fe59aa9bd8dbbd5d4c43bd8a3",
+      "status": "stale",
+      "last_reason": "job terminal; gate released"
+    },
+    {
+      "job_id": "job-1d0f28ec-201f-4ef9-b950-8976a88c1189",
+      "lease_id": "q03-node-a",
+      "epoch": 1,
+      "policy_revision": "63dd3ac563dc884db830c6d7aceb66662807130fe59aa9bd8dbbd5d4c43bd8a3",
+      "status": "stale",
+      "last_reason": "job terminal; gate released"
+    }
+  ],
+  "leases": [],
+  "pool_nodes": [
+    {
+      "node_id": "q03-node-a",
+      "payload_json": "{\"node_id\":\"q03-node-a\",\"name\":\"q03 primary node\",\"arch\":\"x86_64\",\"isolation\":\"trusted_pool\",\"cpu_total\":16,\"memory_gib_total\":16,\"disk_gib_total\":0,\"gpu\":0,\"capabilities\":[],\"region\":\"fake-east\",\"status\":\"online\",\"cpu_allocated\":0,\"memory_gib_allocated\":0,\"agent_id\":\"q03-agent-a\",\"last_heartbeat\":\"2026-10-12T08:26:17Z\"}",
+      "updated_at": "2026-10-12T08:26:17Z"
+    }
+  ],
+  "agent_rows": [
+    {
+      "agent_id": "q03-agent-a",
+      "lease_id": "q03-node-a",
+      "epoch": 1,
+      "token_hash": null,
+      "last_seen": "2026-10-12T08:26:17Z",
+      "state": "stopping",
+      "idle_since": "2026-10-12T08:25:39.245Z"
+    }
+  ],
+  "counts": {
+    "jobs": 5,
+    "job_revision_bindings": 5,
+    "runtime_consumer_references": 5,
+    "ready_revisions": 2
+  }
+}

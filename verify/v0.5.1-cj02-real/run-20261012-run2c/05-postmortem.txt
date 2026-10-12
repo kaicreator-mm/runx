@@ -1,0 +1,13 @@
+== Q03 postmortem ==
+-- worker A log tail --
+[ecf-agent][environment] checkpoint save capture handler not registered (checkpoint_put_authority_unavailable)
+[ecf-agent][environment] capability disabled (checkpoint_put_authority_unavailable) — legacy Job path unaffected
+-- worker B log tail --
+(no worker B log)
+-- registry catalog --
+{"repositories":["q03/base","q03/tenant-q03-t01/q03-req-1791792920032-ca5040d907c6","runx-rt002-e2e/e2e/req-real-1-14207ccc6bed","runx-rt002-e2e/e2e/req-real-2-2f1caa7878a7","runx-rt002-e2e/e2e/req-real-4-ff18d2c0f532","runx-rt002-e2e/e2e/req-real-5-92143062c545","runx-rt002-e2e/e2e/req-real-7-d1de277b0682"]}
+
+-- holder RepoDigests (independent digest identity observation) --
+["127.0.0.1:5000/compg/p3-busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e","127.0.0.1:5000/compg2/env-busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e","127.0.0.1:5000/compg3/env-busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e","127.0.0.1:5000/hd/base@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e","127.0.0.1:5000/int001/base@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e","127.0.0.1:5000/int001/diag4-base@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e","127.0.0.1:5000/life/base@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e","127.0.0.1:5000/q03/base@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e","127.0.0.1:5000/rvk/base@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e","127.0.0.1:5000/val001/base@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e","busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e"]
+-- managed lane containers after the run (expect none) --
+(end)
