@@ -1,0 +1,356 @@
+{
+  "generated_at": "2026-10-11T19:24:01.076Z",
+  "subject": "7d3e3e8fd2e632367c4ff5db7a92a576d4992c1d",
+  "results": [
+    {
+      "name": "S0 subject HEAD == 7d3e3e8f (controller-released exact base)",
+      "ok": true,
+      "detail": "7d3e3e8fd2e632367c4ff5db7a92a576d4992c1d"
+    },
+    {
+      "name": "S0 worktree tracked-source clean at start",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "S0 authenticated registry:2 up (401 anonymous / 200 with credentials)",
+      "ok": true,
+      "detail": "anon=401 authed=200"
+    },
+    {
+      "name": "S1 config+seeds written (explicit tenant, principalChannel, buildx adapter)",
+      "ok": true,
+      "detail": "C:\\Users\\15549\\AppData\\Local\\Temp\\q02-console-BKAS8O"
+    },
+    {
+      "name": "S2 real `ecf admin --dev` listening (127.0.0.1)",
+      "ok": true,
+      "detail": "port=53381"
+    },
+    {
+      "name": "S2 real standalone admin with DEAD CP (127.0.0.1:9) listening",
+      "ok": true,
+      "detail": "port=53382"
+    },
+    {
+      "name": "S3 real session logins operator/admin/viewer (live) + op2 (outage)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "S5 six-menu IA exactly 概览/负载/资源/环境/集成/设置",
+      "ok": true,
+      "detail": "概览,负载,资源,环境,集成,设置"
+    },
+    {
+      "name": "S5 nav has no dead anchors (all nav-item hrefs non-404/405)",
+      "ok": true,
+      "detail": "20 hrefs checked"
+    },
+    {
+      "name": "S5 aria-current appears exactly once on /",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "S5 extraNav /workloads/new rendered exactly once in nav",
+      "ok": true,
+      "detail": "count=1"
+    },
+    {
+      "name": "S5 no unescaped extraNav href observed in real DOM (P2 not reproduced)",
+      "ok": true,
+      "detail": "all mounted module hrefs are static constants; escAttr gap is latent only — left for Controller disposition"
+    },
+    {
+      "name": "S5 legacy deep link GET /jobs/new renders form",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "S5 legacy deep link GET /jobs/new?mode=json renders advanced form",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "S5 GET /environments renders (no tenant selector forwarded)",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "S6 viewer GET /workloads/new: no submit form (data-submit-blocked)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "S6 viewer POST /workloads/new rejected 403 (zero effects)",
+      "ok": true,
+      "detail": "status=403"
+    },
+    {
+      "name": "S6 operator GET with seeded READY: data-verified-ready=true + form",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "S6 operator POST positive -> 202 accepted, Queued, non-terminal",
+      "ok": true,
+      "detail": "status=202 job=job-81507ecd-5d84-4073-bd11-87709e9873d5"
+    },
+    {
+      "name": "S6 idempotent retry same key -> same job, created=false (no second job)",
+      "ok": true,
+      "detail": "job1=job-81507ecd-5d84-4073-bd11-87709e9873d5 job2=job-81507ecd-5d84-4073-bd11-87709e9873d5"
+    },
+    {
+      "name": "S6 POST with query string -> typed forbidden, no job",
+      "ok": true,
+      "detail": "status=403"
+    },
+    {
+      "name": "S6 invalid compute -> 400 invalid_request, zero jobs",
+      "ok": true,
+      "detail": "status=400"
+    },
+    {
+      "name": "S6 session POST without CSRF -> 403 (bad csrf), zero jobs",
+      "ok": true,
+      "detail": "status=403"
+    },
+    {
+      "name": "S6 foreign READY revision -> not_visible (existence hiding), never READY",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "S6 nonexistent revision -> not_visible, submit blocked",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "S6 reflected revision_id XSS payload fully escaped in source",
+      "ok": true,
+      "detail": "escaped"
+    },
+    {
+      "name": "S6 argv XSS payload escaped on accepted page (no executable injection)",
+      "ok": true,
+      "detail": "escaped"
+    },
+    {
+      "name": "S6 argv XSS payload escaped on job detail page",
+      "ok": true,
+      "detail": "escaped"
+    },
+    {
+      "name": "S6 job detail shows Queued with no terminal success claim",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "S7 operator-issued API token plaintext shown once at create",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "S7 token plaintext never echoed on later GET /tokens",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "S7 foreign-tenant token mint rejected typed (err redirect), zero mint, no plaintext on landing",
+      "ok": true,
+      "detail": "status=200 url=http://127.0.0.1:53381/tokens?err=%E4%BB%A4%E7%89%8C%E7%A7%9F%E6%88%B7%E5%9B%BA%E5%AE%9A%E4%B8%BA%E6%9C%AC%E9%83%A8%E7%BD%B2%E7%A7%9F%E6%88%B7%EF%BC%8C%E6%8B%92%E7%BB%9D%E8%B7%A8%E7%A7%9F%E6%88%B7%E7%AD%BE%E5%8F%91"
+    },
+    {
+      "name": "S7 Bearer operator token routes to W01 facade -> 202 (no CSRF needed via token)",
+      "ok": true,
+      "detail": "status=202"
+    },
+    {
+      "name": "S7 forged Bearer token -> 401/403 zero effects",
+      "ok": true,
+      "detail": "status=401"
+    },
+    {
+      "name": "S7 unauthenticated facade POST -> 401",
+      "ok": true,
+      "detail": "status=401"
+    },
+    {
+      "name": "S8 viewer GET /environments/new: 只读视图, no create form",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "S8 operator GET /environments/new renders upload form (file input + base64 textarea)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "S8 POST without context -> typed invalid re-render, no build started",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "S8 poll page for unknown build op -> 404 (never success)",
+      "ok": true,
+      "detail": "status=404"
+    },
+    {
+      "name": "S9 keyboard: focus reaches page chrome; Enter toggles native details nav",
+      "ok": true,
+      "detail": "firstFocus=SUMMARY:nav-summary open true->false"
+    },
+    {
+      "name": "S8 real context upload + real buildx build accepted -> redirect to poll page",
+      "ok": true,
+      "detail": "http://127.0.0.1:53381/environments/builds/runtime-build-80688de7-085f-4d6f-9ad5-680028f30a74"
+    },
+    {
+      "name": "S8 real build converged PUBLISHED with authoritative poll",
+      "ok": true,
+      "detail": "op=runtime-build-80688de7-085f-4d6f-9ad5-680028f30a74"
+    },
+    {
+      "name": "S8 PUBLISHED build projects READY runtime revision on page",
+      "ok": true,
+      "detail": "revision=runtime-runtime-build-80688de7-085f-4d6f-9ad5-680028f30a74"
+    },
+    {
+      "name": "S8 projected revision state is READY",
+      "ok": true,
+      "detail": "state=READY"
+    },
+    {
+      "name": "S8 local authenticated registry holds the real pushed repositories",
+      "ok": true,
+      "detail": "[\"q02val/tenant-q02-console/ui-req-ced9a804-0bae-43a8-8187-0d4762b33749-d13296ada303\"]"
+    },
+    {
+      "name": "S8 /workloads/new accepts REAL built revision as verified READY",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "S8 real end-to-end UI submit -> 202 accepted flash Queued non-terminal",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "S9 browser idempotent retry: same hidden key preserved, same job returned",
+      "ok": true,
+      "detail": "key_stable=true job_stable=true"
+    },
+    {
+      "name": "S9 JS file-input enhancement fills base64 textarea (progressive enhancement only)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "S8 real buildx failure (bad base image) -> terminal failure-family render, never success, no env-create form",
+      "ok": true,
+      "detail": "phase=PUBLICATION_AMBIGUOUS"
+    },
+    {
+      "name": "S10 390px: every nav page renders (no 404)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "S10 390px: no horizontal document overflow on any nav page",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "S10 390px: all forms/controls within viewport or reachable scroll rail (no clipping)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "S10 390px: nav rail exists as designed horizontal scroll container",
+      "ok": true,
+      "detail": "max rail entries beyond viewport=1 (640px media query: nav is overflow-x:auto rail)"
+    },
+    {
+      "name": "S10 390px mobile: workload form accessible and submit succeeds",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "S10 390px: last nav group reachable by scrolling the rail",
+      "ok": true,
+      "detail": "last=基于修订创建负载 left=344 right=378 rail=[12,378] scrollLeft=132"
+    },
+    {
+      "name": "S10 390px: native disclosure nav usable by tap",
+      "ok": true,
+      "detail": "open true->false"
+    },
+    {
+      "name": "S10 390px session video captured",
+      "ok": true,
+      "detail": "mobile-390-session.webm"
+    },
+    {
+      "name": "S11 JS-off: real form login works (pure HTML POST)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "S11 JS-off: workload POST mutation available and accepted (Queued, non-terminal)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "S11 JS-off: native disclosure nav opens/closes by click (UA behavior, no JS)",
+      "ok": true,
+      "detail": "open attr \"\"->null"
+    },
+    {
+      "name": "S11 JS-off: environment create (upload+build) works end-to-end",
+      "ok": true,
+      "detail": "http://127.0.0.1:53381/environments/builds/runtime-build-d88b7eb1-e2b0-4f3f-ac33-7ca676e31956"
+    },
+    {
+      "name": "S12 CP outage: /workloads/new never renders READY",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "S12 CP outage: typed unavailable (retryable) surfaced, not zero/success",
+      "ok": true,
+      "detail": "code=unavailable"
+    },
+    {
+      "name": "S12 CP outage: submit form withheld while revision unreachable (data-submit-blocked, no csrf field)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "S12 CP outage: POST -> 503 unavailable with retry guidance, zero jobs",
+      "ok": true,
+      "detail": "status=503"
+    },
+    {
+      "name": "S12 CP outage: /environments/new upload fails typed, no build started",
+      "ok": true,
+      "detail": "status=200 loc=null"
+    },
+    {
+      "name": "S12 CP outage: dashboard renders unavailable/unknown honestly (network inaccessible not healthy)",
+      "ok": true,
+      "detail": "unknown_honest=true false_zero=false"
+    },
+    {
+      "name": "S13 physical cp.sqlite: accepted jobs present, tenant-pinned, still Queued (never terminal without worker)",
+      "ok": true,
+      "detail": "jobs=6 queued=6 wrongTenant=0"
+    },
+    {
+      "name": "S13 physical: idempotent retries created exactly one job per key (no duplicates)",
+      "ok": true,
+      "detail": "distinct_keys=6 rows=6"
+    }
+  ]
+}
