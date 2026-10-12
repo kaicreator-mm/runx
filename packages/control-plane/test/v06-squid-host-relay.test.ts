@@ -28,6 +28,8 @@ describe("N01 concrete Squid daemon readback policies", () => {
     expect(verifyV06SquidLiveReadback(movedDeny, movedDeny)).toBe(false);
   });
   it("does not accept a manager HTTP status/header as policy readback", () => {
+    expect(verifyV06SquidLiveReadback(good, "HTTP/1.1 200 OK\nContent-Type: text/plain\n\n" + good)).toBe(true);
+    expect(verifyV06SquidLiveReadback(good, "HTTP/1.1 401 Unauthorized\n\n" + good)).toBe(false);
     expect(verifyV06SquidLiveReadback(good, "HTTP/1.1 200 OK\n" + good)).toBe(false);
   });
   it("rejects untrusted binary, broad allow-all or malformed privileged observer config", () => {
