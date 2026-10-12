@@ -56,6 +56,7 @@ import {
   CheckpointPublicationAttemptSchema,
   DurableCheckpointBackingSchema,
   WORKSPACE_CONTRACT_VERSION,
+  canConsumeRuntimeRevision,
   projectRuntimeRevisionDescription,
   sha256Hex,
   stableStringify,
@@ -534,7 +535,7 @@ export function composeEnvironmentDomainBase(deps: EnvironmentDomainBaseDeps): E
   const runtimeIdentityRegistry = (ref: RuntimeRef, tenant: string): RuntimeRevisionExecutionIdentity | undefined => {
     for (const record of store.listRevisions()) {
       if (record.state !== "READY") continue;
-      if (record.tenant !== tenant && record.visibility !== "shared") continue;
+      if (!canConsumeRuntimeRevision(record, tenant)) continue;
       if (record.repository !== ref.image || record.manifest_digest !== ref.digest) continue;
       if (record.repository == null || record.manifest_digest == null) continue;
       return {
