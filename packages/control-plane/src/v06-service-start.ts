@@ -23,6 +23,7 @@ export interface V06ServiceStartOwner {
   epoch: number;
   agent_incarnation_id: string;
   existing_active_execution: boolean;
+  stop_in_progress: boolean;
 }
 export interface V06ServiceStartPorts {
   observeReadyOwner: (envId: string) => Promise<V06ServiceStartOwner | null>;
@@ -57,7 +58,7 @@ export async function startV06ExistingEnvironmentService(input: {
     return { state: "BLOCKED", reason: "service is not eligible for one fresh EXECUTE" };
   }
   const owner = await deps.ports.observeReadyOwner(s.environment_id);
-  if (owner == null || !owner.ready || owner.existing_active_execution ||
+  if (owner == null || !owner.ready || owner.existing_active_execution || owner.stop_in_progress !== false ||
       owner.env_id !== s.environment_id || owner.owner_id !== input.fence.ownerId ||
       owner.generation !== input.fence.generation ||
       owner.lease_id !== input.expected_lease_id ||
@@ -78,10 +79,15 @@ export async function startV06ExistingEnvironmentService(input: {
     control_key: input.control_key, oci_runtime_revision_ref: s.oci_runtime_revision_ref,
   };
   // The K01 record pins exact owner and request before any agent effect.
-  const record = deps.store.createV06ProductRecord({
-    ...selector, state: "ADMITTED", payload, create_request_key: input.control_key,
-    created_at: input.now(), updated_at: input.now(),
-  });
+  let record: ReturnType<typeof deps.store.createV06ProductRecord>;
+  try {
+    record = deps.store.createV06ProductRecord({
+      ...selector, state: "ADMITTED", payload, create_request_key: input.control_key,
+      created_at: input.now(), updated_at: input.now(),
+    });
+  } catch {
+    return { state: "BLOCKED", reason: "service start key or owner conflict" };
+  }
   if (record.revision !== 1 || record.state !== "ADMITTED") {
     return { state: "AMBIGUOUS", reason: "prior start requires currentness reconciliation" };
   }
