@@ -107,7 +107,7 @@ describe("X01 v0.6 central convergence", () => {
       }),
     });
     expect(http.statusCode).toBe(200);
-    expect(http.json().phase).toBe("ADMITTED");
+    expect(http.json()).toMatchObject({ status: "OK", outcome: { phase: "ADMITTED" } });
 
     const mcp = await h.api.inject({
       method: "POST",
@@ -121,12 +121,12 @@ describe("X01 v0.6 central convergence", () => {
       }),
     });
     expect(mcp.statusCode).toBe(200);
-    expect(mcp.json().resource_ref).toBe(http.json().resource_ref);
+    expect(mcp.json().outcome.resource_ref).toBe(http.json().outcome.resource_ref);
     expect(h.jobs.list()).toHaveLength(1);
 
     const query = {
       kind: "job.status" as const,
-      resource_ref: http.json().resource_ref as string,
+      resource_ref: http.json().outcome.resource_ref as string,
       limit: 50,
     };
     const queried = await h.api.inject({
@@ -141,7 +141,7 @@ describe("X01 v0.6 central convergence", () => {
       }),
     });
     expect(queried.statusCode).toBe(200);
-    expect(queried.json().job.job_id).toBe(http.json().resource_ref);
+    expect(queried.json().result.job.job_id).toBe(http.json().outcome.resource_ref);
   });
 
   it("rejects signed foreign tenant, tampered body and replay before a second effect", async () => {
@@ -177,8 +177,7 @@ describe("X01 v0.6 central convergence", () => {
       field: "command",
       nonce: "nonce-tamper",
     });
-    const tampered = structuredClone(signed);
-    (tampered.command as typeof command).request_id = "req-tampered";
+    const tampered = { ...signed, command: { ...command, request_id: "req-tampered" } };
     const tamperRes = await h.api.inject({
       method: "POST", url: V06_ROUTE_PATHS.httpCommand, payload: tampered,
     });
@@ -227,9 +226,6 @@ describe("X01 v0.6 central convergence", () => {
       }),
     });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toMatchObject({
-      phase: "FAILED",
-      error: { code: "UNSUPPORTED", safe_message: "unsupported operation" },
-    });
+    expect(res.json()).toEqual({ status: "UNSUPPORTED" });
   });
 });
