@@ -404,6 +404,27 @@ describe("WIR001 composition (K1/K3)", () => {
       await buildReady("runtime-q03-decoy-same-digest", "q03-decoy");
       await buildReady("runtime-q03-bound-null-libc", "q03-bound");
 
+      // A foreign-tenant full legacy description on the same immutable bytes
+      // must not leak into the default-tenant assignment merely because its
+      // libc is established.
+      const foreignService = new RuntimeRevisionService({
+        store: h.store,
+        backend,
+        capability,
+        verifier,
+        now: () => h.clock.now,
+      });
+      await foreignService.registerPrebuilt({
+        principal: { tenant: "foreign", isAdmin: true },
+        revisionId: "runtime-q03-foreign-full",
+        repository,
+        manifestDigest: digest,
+        manifestMediaType: "application/vnd.oci.image.manifest.v1+json",
+        platform: "linux/amd64",
+        prebuiltIndex: "q03-foreign",
+        requirements: { kernel_min: null, libc: "glibc" },
+      });
+
       const claim = h.jobs.submitForRevision({
         tenant: "default",
         request: JobFromRevisionRequestSchema.parse({
@@ -425,7 +446,8 @@ describe("WIR001 composition (K1/K3)", () => {
       const ref = claim.job.spec.runtime;
       // R3 remains untouched: unknown libc still cannot become the legacy full
       // RuntimeRevision description.
-      expect(h.cp.environmentDomain!.runtimeRegistry(ref)).toBeUndefined();
+      expect(h.cp.environmentDomain!.runtimeRegistry(ref, "default")).toBeUndefined();
+      expect(h.cp.environmentDomain!.runtimeRegistry(ref, "foreign")?.name).toBe("runtime-q03-foreign-full");
 
       expect(
         h.cp.environmentDomain!.runtimeIdentityRegistry(ref, "default", claim.job.job_id),
@@ -475,8 +497,8 @@ describe("WIR001 composition (K1/K3)", () => {
     const h = makeHarness();
     const domain = h.cp.environmentDomain!;
     const digest = `sha256:${"b".repeat(64)}`;
-    expect(domain.runtimeRegistry({ image: "registry.test/ns/rev-1", digest })).toBeUndefined();
-    expect(domain.runtimeRegistry({ image: "busybox", digest: `sha256:${"d".repeat(64)}` })).toBeUndefined();
+    expect(domain.runtimeRegistry({ image: "registry.test/ns/rev-1", digest }, "default")).toBeUndefined();
+    expect(domain.runtimeRegistry({ image: "busybox", digest: `sha256:${"d".repeat(64)}` }, "default")).toBeUndefined();
     h.cp.store.close();
   });
 });
