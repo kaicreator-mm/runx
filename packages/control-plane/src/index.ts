@@ -157,3 +157,18 @@ export type {
   ReuseCompositionSubsystem,
   ReuseCompositionSubsystemReport,
 } from "./reuse-composition.ts";
+
+// v0.6 reviewed lane surfaces — X01 central export convergence.
+export * from "./v06-tenant-guard.ts";
+export * from "./v06-command-service.ts";
+export * from "./v06-transport-facades.ts";
+export * from "./v06-workspace-binding.ts";
+export * from "./v06-network-effect.ts";
+export * from "./v06-network-gateway-config.ts";
+export * from "./v06-buildkit-host-gate.ts";
+export * from "./v06-buildkit-qualified-build.ts";
+export * from "./v06-execution-admission.ts";
+export * from "./v06-service-start.ts";
+export * from "./v06-service-control.ts";
+export * from "./v06-service-lifecycle.ts";
+export * from "./v06-ingress-currentness.ts";
