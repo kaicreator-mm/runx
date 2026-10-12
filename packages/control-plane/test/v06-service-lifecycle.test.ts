@@ -4,6 +4,7 @@ import {
   releaseV06StoppedService,
 } from "../src/v06-service-lifecycle.ts";
 import type { V06Service } from "../../contracts/src/v06-service.ts";
+import type { EnvironmentExecution } from "../../contracts/src/environment.ts";
 import { SqliteStore } from "../src/store/sqlite.ts";
 
 const now = () => "2026-10-12T09:00:00Z";
@@ -61,10 +62,15 @@ function rig() {
     state: "QUEUED", payload: queued, create_request_key: "start-01",
     created_at: now(), updated_at: now(),
   });
-  let execution = {
+  let execution: EnvironmentExecution = {
     execution_id: "execute-01", status: "ACCEPTED",
     env_id: "env-01", owner_id: "owner-01", generation: 2,
-    agent_incarnation_id: "inc-01", result: null as unknown,
+    agent_incarnation_id: "inc-01", op_id: "op-execute-01",
+    spec: {
+      command: ["service"], timeout_seconds: 3600,
+      side_effects: "none", env: {}, workdir: null,
+    },
+    result: null,
   };
   const store = {
     getV06ProductRecord: db.getV06ProductRecord.bind(db),
