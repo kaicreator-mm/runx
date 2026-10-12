@@ -56,6 +56,34 @@ describe("A01 bounded CP-owned command/query facade", () => {
     })).rejects.toThrow();
     expect(handler).not.toHaveBeenCalled();
   });
+  it("rejects foreign tenant nested in request, raw socket/secret, and unsigned assertion", async () => {
+    const { service, handler } = rig();
+    for (const input of [
+      { build: { source: { tenant: "tenant-foreign" } } },
+      { source: { tenant_id: "tenant-foreign" } },
+      { socket: "/var/run/docker.sock" },
+      { provider_secret: "inline-value" },
+      { credentials: { apiKey: "inline-provider-secret" } },
+    ]) {
+      await expect(service.command("mcp", principal, {
+        ...envelope, input,
+      })).rejects.toThrow();
+    }
+    await expect(service.command("http", {
+      ...principal, signed_assertion_tenant: null,
+    }, envelope)).rejects.toThrow();
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("permits an exactly matching nested tenant and an opaque credential reference", async () => {
+    const { service, handler } = rig();
+    const result = await service.command("http", principal, {
+      ...envelope, input: { source: { tenant: "tenant-a" }, credential_ref: "secret-ref:opaque" },
+    });
+    expect(result.status).toBe("OK");
+    expect(handler).toHaveBeenCalledOnce();
+  });
+
   it("Docker-style facade exposes only bounded supported Job commands", async () => {
     const { service, handler } = rig();
     const unsupported = await service.command("docker", principal, {
