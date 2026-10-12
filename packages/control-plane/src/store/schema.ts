@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS v06_product_records (
   state            TEXT NOT NULL,
   payload_json     TEXT NOT NULL,
   create_request_key TEXT NOT NULL,
+  create_input_hash TEXT NOT NULL,
   created_at       TEXT NOT NULL,
   updated_at       TEXT NOT NULL,
   PRIMARY KEY (effective_tenant, record_kind, record_id),
