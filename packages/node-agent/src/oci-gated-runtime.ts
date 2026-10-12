@@ -51,6 +51,8 @@ import {
   type TeardownResult,
 } from "@ecf/network";
 import type { RunResult, SpawnFn } from "./runtime.ts";
+import { observeV06AgentServiceRunning } from "./v06-service-running-evidence.ts";
+import type { V06AgentRunningProof } from "./v06-service-running-evidence.ts";
 import type { V06NetworkProfile, V06DependencyAdapterBinding } from "../../contracts/src/v06-network.ts";
 import { observeV06InstalledJobNetwork } from "./v06-installed-network.ts";
 import type { V06ObservedRelay } from "./v06-installed-network.ts";
@@ -151,6 +153,17 @@ export interface OciGatedLaunchPolicy {
   abortSignal?: AbortSignal;
   onStdout(chunk: string): void;
   onStderr(chunk: string): void;
+  /** E01 optional trusted post-launch observer, configured only by the
+   * existing ENV003 Service owner. Never accepts app-supplied proof or a
+   * second scheduler. No acknowledgement is a health/READY declaration. */
+  v06ServiceRunning?: {
+    service_id: string;
+    execution_id: string;
+    lease_id: string;
+    epoch: number;
+    agent_incarnation_id: string;
+    publishVerified: (proof: V06AgentRunningProof) => Promise<void>;
+  };
 }
 
 const DEFAULT_LABEL_PREFIX = "ecf.net001";
@@ -482,6 +495,27 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
     };
   }
 
+  /** E01: inspect the SAME prepared live OCI execution after launch through
+   * the trusted node runtime. Never equate launch intent or queue ACK with
+   * running health; external callers only see a positive physical snapshot.
+   */
+  async observeV06ServiceRunning(
+    prepared: OciGatedPrepared,
+    input: {
+      service_id: string;
+      execution_id: string;
+      lease_id: string;
+      epoch: number;
+      agent_incarnation_id: string;
+      now?: () => string;
+    },
+  ): Promise<V06AgentRunningProof | null> {
+    return observeV06AgentServiceRunning({
+      ...input, prepared, executor: this.executor,
+      now: input.now ?? (() => new Date().toISOString()),
+    });
+  }
+
   async launch(prepared: OciGatedPrepared, policy: OciGatedLaunchPolicy): Promise<RunResult> {
     const current = await verifyNamespaceTargetCurrent(this.executor, prepared.target);
     if (!current.ok) {
@@ -599,6 +633,31 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
       if (policy.abortSignal) {
         if (policy.abortSignal.aborted) onAbort();
         else policy.abortSignal.addEventListener("abort", onAbort, { once: true });
+      }
+      if (policy.v06ServiceRunning != null) {
+        const report = policy.v06ServiceRunning;
+        // Docker CLI process spawn is NOT proof the container is running.
+        // Inspect actual live container, holder netns and nft gate before
+        // publishing a bounded, exact-owner Agent proof.
+        child.once("spawn", () => {
+          void (async () => {
+            for (let attempt = 0; attempt < 5 && !settled && !killing; attempt++) {
+              try {
+                const proof = await this.observeV06ServiceRunning(prepared, report);
+                if (proof != null && !settled && !killing) {
+                  await report.publishVerified(proof);
+                  return;
+                }
+              } catch {
+                // A lost report is NOT an admission. No public Service route
+                // can become READY without CP's independent CAS/currentness.
+              }
+              if (attempt < 4 && !settled) {
+                await new Promise<void>(done => setTimeout(done, 200));
+              }
+            }
+          })();
+        });
       }
       child.stdout?.setEncoding("utf8");
       child.stderr?.setEncoding("utf8");

@@ -304,6 +304,39 @@ export class EnvironmentAgentRegistry {
     this.evidenceLimit = deps.evidenceLimit ?? 100;
   }
 
+  /**
+   * E01 bounded authenticated Service RUNNING evidence ingress seam.
+   * X01 binds the actual transport and one publisher callback to the already
+   * token-verifying ENV003 registry. There is deliberately NO independent
+   * HTTP handler or fallback that accepts caller-provided Agent identity.
+   */
+  private v06ServiceRunningPublisher:
+    | ((proof: unknown, token: AgentTokenPayload) => { state: "READY" | "DENIED"; revision?: number })
+    | null = null;
+
+  registerV06ServiceRunningPublisher(
+    publisher: (proof: unknown, token: AgentTokenPayload) =>
+      { state: "READY" | "DENIED"; revision?: number },
+  ): void {
+    if (this.v06ServiceRunningPublisher !== null) {
+      throw new EcfError("conflict", "v0.6 Service running publisher registered twice");
+    }
+    this.v06ServiceRunningPublisher = publisher;
+  }
+
+  publishV06ServiceRunning(
+    proof: unknown,
+    token: AgentTokenPayload,
+  ): { state: "READY" | "DENIED"; revision?: number } {
+    if (this.v06ServiceRunningPublisher == null) return { state: "DENIED" };
+    // Prior authenticated poll must have established a live current Agent.
+    // K01/ENV002 exact Lease and Service tuple is separately checked by the
+    // publisher's acceptV06AuthenticatedServiceRunning implementation.
+    if (!this.listLiveEnvironmentAgents().some(agent =>
+      agent.agent_id === token.agent_id)) return { state: "DENIED" };
+    return this.v06ServiceRunningPublisher(proof, token);
+  }
+
   listEvidence(): readonly EnvironmentRegistryEvidence[] { return [...this.evidence]; }
 
   queuePrepare(input: QueuePrepareInput): string {
