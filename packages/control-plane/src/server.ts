@@ -7,7 +7,7 @@
  * for production/CLI use.
  */
 import type { FastifyInstance } from "fastify";
-import { JobSpecSchema, signAgentToken } from "@ecf/contracts";
+import { EcfError, JobSpecSchema, signAgentToken } from "@ecf/contracts";
 import { z } from "zod";
 import type {
   LeaseEngine,
@@ -126,6 +126,16 @@ function defaultStorageCredentialsFactory(
 
 export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): ControlPlane {
   const config = ControlPlaneConfigSchema.parse(rawConfig);
+  if (deps.v06DeploymentDomain != null) {
+    if (config.effectiveTenant == null ||
+        config.effectiveTenant !== deps.v06DeploymentDomain.tenant ||
+        config.deployment !== deps.v06DeploymentDomain.deployment_id) {
+      throw new EcfError(
+        "validation",
+        "v0.6 deployment domain must exactly match configured effective tenant and deployment identity",
+      );
+    }
+  }
   const clock = deps.clock ?? defaultClock;
   const assertionVerifier =
     config.principalChannel != null && config.principalChannel.secret.length >= 16
