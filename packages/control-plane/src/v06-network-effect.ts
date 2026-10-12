@@ -40,6 +40,15 @@ export async function qualifyV06NetworkEffect(
   if (profile.revision !== binding.profile_revision || binding.allowed_fallback !== "none") {
     return { state: "POLICY_DENIED", reason: "network policy or fallback authority drift" };
   }
+  // A verified relay cannot upgrade a network class that denies all external
+  // dependency egress; specific package bindings still require this cap.
+  if (profile.egress_class === "none" || profile.egress_class === "internal") {
+    return { state: "POLICY_DENIED", reason: "dependency egress forbidden by profile class" };
+  }
+  if (profile.network_context === "buildkit_builder" &&
+      binding.ecosystem !== "oci" && binding.ecosystem !== "http") {
+    return { state: "POLICY_DENIED", reason: "builder requires dedicated OCI/HTTP authority" };
+  }
   if (profile.network_context === "cell_host" && binding.ecosystem !== "http") {
     return { state: "POLICY_DENIED", reason: "Cell storage host is not a Job dependency relay" };
   }
