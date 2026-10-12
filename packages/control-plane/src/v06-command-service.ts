@@ -68,13 +68,13 @@ export function createV06CommandService(deps: {
   return {
     async command(transport: "http" | "mcp" | "docker", principal: V06AuthenticatedIngress, raw: unknown) {
       const envelope = V06CommandEnvelopeSchema.parse(raw);
-      // Transport is only an audit field; execution depends solely on the
-      // same CP-owned method and canonical request/idempotency identity.
+      // No fast-path (including UNSUPPORTED) may bypass the server-owned
+      // immutable tenant/principal check.
+      const context = scope(principal, envelope.request_id, envelope.idempotency_key);
+      if (context.role === "viewer") return { status: "DENIED" as const };
       if (transport === "docker" && !["job.submit", "job.cancel"].includes(envelope.kind)) {
         return { status: "UNSUPPORTED" as const };
       }
-      const context = scope(principal, envelope.request_id, envelope.idempotency_key);
-      if (context.role === "viewer") return { status: "DENIED" as const };
       const handler = deps.ports.commands[envelope.kind];
       if (handler == null) return { status: "UNSUPPORTED" as const };
       const outcome = await handler({
