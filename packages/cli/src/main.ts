@@ -142,7 +142,8 @@ Checklist and report format: docs/VERIFICATION.md.`,
   e2e: `ecf e2e — local end-to-end self-test (fixed pool + elastic overflow, AC1+AC2)
 
   ecf e2e [--keep] [--json]      # --keep preserves workdirs for debugging`,
-  v06: `ecf v06 — v0.6 operator config and truthful capability projection\n\n  ecf v06 [--config f] [--json] [--visibility private|authenticated|public] [--confirm-public]\n\nConfiguration never implies qualification; missing evidence remains BLOCKED_MISSING_EVIDENCE/UNKNOWN.`,\n  admin: `ecf admin — management web console
+  v06: `ecf v06 — v0.6 operator config and truthful capability projection\n\n  ecf v06 [--config f] [--json] [--visibility private|authenticated|public] [--confirm-public]\n\nConfiguration never implies qualification; missing evidence remains BLOCKED_MISSING_EVIDENCE/UNKNOWN.`,
+  admin: `ecf admin — management web console
 
   ecf admin [--dev] [--config f] [--host h] [--port p] [--db path]
 
