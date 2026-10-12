@@ -26,8 +26,8 @@ const receipt: V06NetworkEffectReceipt = {
   observed_external_bytes: 2048, observed_cell_bytes: 1024,
 };
 function rig() {
-  const installExact = vi.fn(async () => receipt);
-  const observeInstalled = vi.fn(async () => receipt);
+  const installExact = vi.fn(async (): Promise<V06NetworkEffectReceipt | null> => receipt);
+  const observeInstalled = vi.fn(async (): Promise<V06NetworkEffectReceipt | null> => receipt);
   const ports: V06NetworkInstallPorts = { installExact, observeInstalled };
   return { ports, installExact, observeInstalled };
 }
