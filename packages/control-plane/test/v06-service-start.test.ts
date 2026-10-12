@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  startV06ExistingEnvironmentService, admitV06ServiceSaveOrRelease,
+  startV06ExistingEnvironmentService, createV06StoreServiceStartPorts, admitV06ServiceSaveOrRelease,
   admitV06ServiceRunningEvidence,
 } from "../src/v06-service-start.ts";
 import type { EnvironmentAgentRegistry, QueueExecuteInput } from "../src/environment-agent-registry.ts";
@@ -88,6 +88,29 @@ describe("E01 READY Environment -> ENV003 queued Service EXECUTE", () => {
       }, x.deps)).state).toBe("BLOCKED");
       expect(x.queueExecute).not.toHaveBeenCalled();
     } finally { x.store.close(); }
+  });
+  it("store-backed READY observer treats unresolved AMBIGUOUS and non-EXECUTE ops as busy", async () => {
+    const store = {
+      getEnvironment: () => ({
+        env_id: "env-01", tenant: "tenant-a", state: "READY",
+        current_owner_id: "owner-01", generation: 2, active_operation_id: "stop-op",
+      }),
+      getEnvironmentOwner: () => ({
+        owner_id: "owner-01", env_id: "env-01", generation: 2,
+        ended_at: null, agent_incarnation_id: "agent-inc-01",
+        allocation: { kind: "lease", lease_id: "lease-01", epoch: 3 },
+      }),
+      listEnvironmentHistory: () => ({
+        executions: [{ status: "AMBIGUOUS" }],
+        operations: [{ op_id: "stop-op", kind: "RELEASE" }],
+      }),
+    };
+    const observed = await createV06StoreServiceStartPorts(store as never, expected.principal)
+      .observeReadyOwner("env-01");
+    expect(observed).toMatchObject({
+      existing_active_execution: true, stop_in_progress: true,
+      lease_id: "lease-01", epoch: 3,
+    });
   });
   it("rejects conflicting idempotency control key with a typed BLOCKED result", async () => {
     const x = rig();
