@@ -9,7 +9,7 @@ export type V06UiQualification =
   | "QUALIFIED"
   | "NOT_QUALIFIED_DISABLED"
   | "BLOCKED_MISSING_EVIDENCE";
-export type V06UiHealth = "UNKNOWN" | "AVAILABLE" | "UNAVAILABLE";
+export type V06UiHealth = "UNKNOWN" | "HEALTHY" | "UNAVAILABLE";
 
 export interface V06UiCapability {
   label: string;
