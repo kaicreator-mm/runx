@@ -36,6 +36,7 @@ import type {
   NetworkUsage,
   RuntimeRef,
   RuntimeRevision,
+  RuntimeRevisionExecutionIdentity,
   StorageCredentials,
   Timestamp,
 } from "@ecf/contracts";
@@ -84,6 +85,9 @@ export interface AgentGatewayDeps {
   storageCredentialsFactory?: StorageCredentialsFactory;
   /** Resolves a JobSpec runtime ref to its full immutable revision (§7.4). */
   runtimeRegistry?: (ref: RuntimeRef) => RuntimeRevision | undefined;
+  /** Resolves the narrower READY revision execution identity used by the
+   * revision-backed gated OCI lane. This projection must never invent libc. */
+  runtimeIdentityRegistry?: (ref: RuntimeRef) => RuntimeRevisionExecutionIdentity | undefined;
 }
 
 export interface StatusAck {
@@ -115,6 +119,9 @@ export class AgentGateway {
   private readonly clock: Clock;
   private readonly storageCredentialsFactory: StorageCredentialsFactory | undefined;
   private readonly runtimeRegistry: ((ref: RuntimeRef) => RuntimeRevision | undefined) | undefined;
+  private readonly runtimeIdentityRegistry:
+    | ((ref: RuntimeRef) => RuntimeRevisionExecutionIdentity | undefined)
+    | undefined;
 
   constructor(deps: AgentGatewayDeps) {
     this.store = deps.store;
@@ -126,6 +133,7 @@ export class AgentGateway {
     this.clock = deps.clock ?? defaultClock;
     this.storageCredentialsFactory = deps.storageCredentialsFactory;
     this.runtimeRegistry = deps.runtimeRegistry;
+    this.runtimeIdentityRegistry = deps.runtimeIdentityRegistry;
   }
 
   /** Issue a bootstrap token (pool nodes at registration; elastic via user_data). */
@@ -488,6 +496,9 @@ export class AgentGateway {
     const artifactPrefix = `jobs/${job.job_id}/`;
     const creds = (await this.storageCredentialsFactory?.(job, artifactPrefix)) ?? null;
     const runtime = this.runtimeRegistry ? (this.runtimeRegistry(job.spec.runtime) ?? null) : null;
+    const runtimeRevision = this.runtimeIdentityRegistry
+      ? (this.runtimeIdentityRegistry(job.spec.runtime) ?? null)
+      : null;
     // N002 F1: deterministic gate intent + WRITE-AHEAD enforcement binding.
     // The intent (spec.network + topology + enforcer identity) is exactly what
     // the agent's deterministic compiler consumes, so both sides reproduce the
@@ -505,6 +516,7 @@ export class AgentGateway {
       issued_at: row.issued_at,
       spec: job.spec,
       runtime,
+      runtime_revision: runtimeRevision,
       storage_credentials: creds,
       artifact_prefix: artifactPrefix,
       network: job.spec.network,
