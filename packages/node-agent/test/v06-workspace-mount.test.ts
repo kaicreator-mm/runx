@@ -1,0 +1,46 @@
+import { describe, expect, it, vi } from "vitest";
+import { applyV06WorkspaceMount } from "../src/v06-workspace-mount.ts";
+const plan = {
+  binding_id: "binding-01", nonce: "nonce-01", target: "/workspace" as const,
+  server_owned_export_ref: "nfs-export:workspace-a", mode: "rw" as const,
+  allowed_cell_network_revision: "network-01", owner_epoch: 4,
+};
+const observed = {
+  binding_id: "binding-01", lease_epoch: 4,
+  cell_network_revision: "network-01", old_writer_may_write: true,
+  old_writer_physically_fenced: true, approved_export_ref: "nfs-export:workspace-a",
+  approved_target: "/workspace" as const, current_owner: true,
+};
+describe("S01 agent mount requires physical fencing and exact server export", () => {
+  it("issues mount only after current lease/physical fence proof", async () => {
+    const mountServerOwnedExport = vi.fn(async () => "MOUNTED" as const);
+    expect(await applyV06WorkspaceMount(plan, {
+      observe: async () => observed, mountServerOwnedExport,
+    })).toBe("MOUNTED");
+    expect(mountServerOwnedExport).toHaveBeenCalledTimes(1);
+  });
+  it("physically unfenced zombie writer blocks successor RW mount", async () => {
+    for (const drift of [
+      { old_writer_physically_fenced: false }, { lease_epoch: 3 },
+      { current_owner: false }, { approved_export_ref: "nfs-export:foreign" },
+      { cell_network_revision: "other-network" },
+    ]) {
+      const mountServerOwnedExport = vi.fn(async () => "MOUNTED" as const);
+      expect(await applyV06WorkspaceMount(plan, {
+        observe: async () => ({ ...observed, ...drift }), mountServerOwnedExport,
+      })).not.toBe("MOUNTED");
+      expect(mountServerOwnedExport).not.toHaveBeenCalled();
+    }
+  });
+  it("rejects path injection, RW app mount and unknown mount outcome", async () => {
+    await expect(applyV06WorkspaceMount({
+      ...plan, server_owned_export_ref: "/etc/passwd",
+    }, { observe: async () => observed, mountServerOwnedExport: async () => "MOUNTED" })).rejects.toThrow();
+    await expect(applyV06WorkspaceMount({
+      ...plan, target: "/app", mode: "rw",
+    }, { observe: async () => observed, mountServerOwnedExport: async () => "MOUNTED" })).rejects.toThrow();
+    expect(await applyV06WorkspaceMount(plan, {
+      observe: async () => observed, mountServerOwnedExport: async () => "UNKNOWN",
+    })).toBe("AMBIGUOUS");
+  });
+});
