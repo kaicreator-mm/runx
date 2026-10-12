@@ -50,6 +50,9 @@ import {
 } from "./staging.ts";
 import { probeRegistry, verifyPublishedManifest } from "./verify.ts";
 import type { RegistryFetch } from "./verify.ts";
+import { qualifyV06NetworkEffect } from "../v06-network-effect.ts";
+import type { V06NetworkInstallPorts } from "../v06-network-effect.ts";
+import type { V06NetworkProfile, V06DependencyAdapterBinding } from "../../../contracts/src/v06-network.ts";
 
 // ---------------------------------------------------------------------------
 // Process boundary (injected; execFile array argv — no shell string)
@@ -168,6 +171,13 @@ export interface BuildAdapterDeps {
   runner: ProcessRunner;
   fetchFn: RegistryFetch;
   now: () => Date;
+  /** v0.6 opt-in; X01 must provide real builder-specific install + readback.
+   * Undefined is legacy v0.5.1 ONLY, never qualified v0.6 readiness. */
+  v06Network?: {
+    profile: V06NetworkProfile;
+    binding: V06DependencyAdapterBinding;
+    ports: V06NetworkInstallPorts;
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -242,6 +252,20 @@ export async function executeBuild(
 ): Promise<BuildAdapterResult> {
   const { config, storage, runner, fetchFn, now } = deps;
   try {
+    // v0.6 N01 effect entrance: BuildKit builder context is NOT a job netns.
+    // The installed gate and independent fresh readback must qualify before
+    // context storage access, registry probe, credentials or buildx effects.
+    if (deps.v06Network != null) {
+      const n = deps.v06Network;
+      if (n.profile.network_context !== "buildkit_builder" ||
+          (n.binding.ecosystem !== "oci" && n.binding.ecosystem !== "http")) {
+        return failed("ADMISSION_REJECTED", "v0.6 builder network context unavailable");
+      }
+      const v = await qualifyV06NetworkEffect(n.profile, n.binding, n.ports);
+      if (v.state !== "QUALIFIED") {
+        return failed("ADMISSION_REJECTED", "v0.6 builder network not qualified");
+      }
+    }
     // 1. typed request validation (smuggled fields are stripped by the schema
     //    and can never reach argv — RT002-N1)
     const parsed = BuildRequestSchema.safeParse(requestRaw);

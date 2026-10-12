@@ -53,6 +53,9 @@ import {
 import type { RunResult, SpawnFn } from "./runtime.ts";
 import { observeV06AgentServiceRunning } from "./v06-service-running-evidence.ts";
 import type { V06AgentRunningProof } from "./v06-service-running-evidence.ts";
+import type { V06NetworkProfile, V06DependencyAdapterBinding } from "../../contracts/src/v06-network.ts";
+import { observeV06InstalledJobNetwork } from "./v06-installed-network.ts";
+import type { V06ObservedRelay } from "./v06-installed-network.ts";
 
 export interface RevisionBackedJobResolution {
   consumer: {
@@ -90,6 +93,9 @@ export interface OciGatedRuntimeOptions {
   holderImage: string;
   holderCommand?: string[];
   gateRuntimeFactory: () => HolderTargetGateRuntime;
+  /** Actual Agent-local Cell identity + live relay readback, not caller-supplied. */
+  v06NetworkCellId?: string;
+  observeV06Relay?: () => Promise<V06ObservedRelay | null>;
   warn?: (message: string) => void;
   killGraceMs?: number;
   deleteAttempts?: number;
@@ -105,6 +111,9 @@ export interface OciGatedPrepareRequest {
   resolution: RevisionBackedJobResolution;
   workspace: string;
   hardCostCapability?: { registered: boolean; capabilityId: string | null };
+  /** v0.6 opt-in requires the existing physical gate + live relay readback.
+   * No new network authority; X01 must supply CP-authenticated binding. */
+  v06Network?: { profile: V06NetworkProfile; binding: V06DependencyAdapterBinding };
 }
 
 export interface OciGatedPrepared {
@@ -119,6 +128,7 @@ export interface OciGatedPrepared {
   imageId: string;
   cacheHit: boolean;
   gate: AdmittedGate;
+  v06Network?: { profile: V06NetworkProfile; binding: V06DependencyAdapterBinding };
 }
 
 export interface OciGatedTeardownResult {
@@ -256,6 +266,8 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
   private readonly holderImage: string;
   private readonly holderCommand: string[];
   private readonly gateRuntimeFactory: () => HolderTargetGateRuntime;
+  private readonly v06NetworkCellId: string | undefined;
+  private readonly observeV06Relay: (() => Promise<V06ObservedRelay | null>) | undefined;
   private readonly warn: (message: string) => void;
   private readonly killGraceMs: number;
   private readonly deleteAttempts: number;
@@ -268,6 +280,8 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
     this.holderImage = opts.holderImage;
     this.holderCommand = opts.holderCommand ?? ["sleep", "1000000"];
     this.gateRuntimeFactory = opts.gateRuntimeFactory;
+    this.v06NetworkCellId = opts.v06NetworkCellId;
+    this.observeV06Relay = opts.observeV06Relay;
     this.warn = opts.warn ?? (() => {});
     this.killGraceMs = opts.killGraceMs ?? 5000;
     this.deleteAttempts = opts.deleteAttempts ?? 3;
@@ -477,6 +491,7 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
       imageId,
       cacheHit,
       gate: prepared,
+      ...(req.v06Network != null ? { v06Network: req.v06Network } : {}),
     };
   }
 
@@ -512,6 +527,21 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
     const holderOwnership = await this.verifyHolderOwnership(prepared.target);
     if (!holderOwnership.ok) throw new EcfError("validation", `REFUSED_GATED_OCI_OWNER_MISMATCH: ${holderOwnership.detail}`);
 
+    if (prepared.v06Network != null) {
+      if (this.v06NetworkCellId == null || this.observeV06Relay == null) {
+        await prepared.gate.failClose("v0.6 installed network verifier missing");
+        throw new EcfError("validation", "REFUSED_V06_NETWORK_UNAVAILABLE");
+      }
+      const receipt = await observeV06InstalledJobNetwork({
+        profile: prepared.v06Network.profile, binding: prepared.v06Network.binding,
+        admitted_gate: prepared.gate, cell_id: this.v06NetworkCellId,
+        observeRelay: this.observeV06Relay,
+      });
+      if (receipt == null) {
+        await prepared.gate.failClose("v0.6 installed network or live relay drift");
+        throw new EcfError("validation", "REFUSED_V06_NETWORK_POLICY_DRIFT");
+      }
+    }
     const argv = buildWorkloadArgv({
       workloadName: prepared.workloadName,
       holderContainerId: prepared.target.holderContainerId,
