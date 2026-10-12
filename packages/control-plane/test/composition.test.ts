@@ -7,7 +7,7 @@
  */
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { EcfError } from "@ecf/contracts";
+import { EcfError, RUNTIME_REVISION_CONTRACT_VERSION, RuntimeRevisionRecordSchema } from "@ecf/contracts";
 import type { StorageBackend, StorageObjectMeta } from "@ecf/contracts";
 import { makeHarness, makeNode, makeSpec } from "./fakes.ts";
 import { capabilityReason, composeEnvironmentDomainBase } from "../src/composition.ts";
@@ -303,6 +303,56 @@ describe("WIR001 composition (K1/K3)", () => {
     expect(() => makeHarness({ principalChannel: { secret: "short" } })).toThrow();
     // A partial gate is schema-invalid (fail closed, no default gate).
     expect(() => makeHarness({ gate: { enforcerId: "e1" } as unknown as Record<string, unknown> })).toThrow();
+  });
+
+  it("Q03-P1 repair: READY execution identity survives unknown libc while the full legacy description stays fail-closed", () => {
+    const h = makeHarness();
+    try {
+      const domain = h.cp.environmentDomain!;
+      const digest = `sha256:${"e".repeat(64)}`;
+      const repository = "registry.test/q03/build-created";
+      h.store.insertPrebuiltReady(
+        RuntimeRevisionRecordSchema.parse({
+          contract_version: RUNTIME_REVISION_CONTRACT_VERSION,
+          revision_id: "runtime-q03-null-libc",
+          tenant: "tenant-a",
+          visibility: "tenant",
+          source_kind: "prebuilt",
+          source_id: null,
+          build_id: null,
+          prebuilt_index: "q03-regression",
+          platform: "linux/amd64",
+          repository,
+          manifest_digest: digest,
+          manifest_media_type: "application/vnd.oci.image.manifest.v1+json",
+          config_image_id: null,
+          requirements: { kernel_min: null, libc: null },
+          provenance_ref: null,
+          evidence_ref: null,
+          created_at: "2026-10-12T00:00:00.000Z",
+          state: "READY",
+          publication: { complete: true, platform_verified: true, verified_at: "2026-10-12T00:00:00.000Z" },
+          build_token: null,
+          input_fingerprint: null,
+          error: null,
+        }),
+      );
+
+      const ref = { image: repository, digest };
+      // R3 remains intact: do not fabricate libc to satisfy the old full
+      // RuntimeRevision projection.
+      expect(domain.runtimeRegistry(ref)).toBeUndefined();
+      // The gated OCI lane needs only the independently verified immutable
+      // revision identity, which remains available.
+      expect(domain.runtimeIdentityRegistry(ref)).toEqual({
+        revision_id: "runtime-q03-null-libc",
+        repository,
+        manifest_digest: digest,
+        platform: "linux/amd64",
+      });
+    } finally {
+      h.cp.store.close();
+    }
   });
 
   it("WIR001-K5 lookup semantics: the composed runtimeRegistry projects only exact READY matches (legacy projection shape)", () => {
