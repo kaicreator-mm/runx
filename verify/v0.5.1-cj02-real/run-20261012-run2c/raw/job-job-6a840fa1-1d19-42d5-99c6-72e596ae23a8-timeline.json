@@ -1,0 +1,86 @@
+{
+  "job_id": "job-6a840fa1-1d19-42d5-99c6-72e596ae23a8",
+  "samples": [
+    "2026-10-12T08:16:16.614Z Preparing",
+    "2026-10-12T08:16:17.618Z Running",
+    "2026-10-12T08:16:18.620Z Completed"
+  ],
+  "final": {
+    "job": {
+      "job_id": "job-6a840fa1-1d19-42d5-99c6-72e596ae23a8",
+      "spec": {
+        "job": {
+          "idempotency_key": "q03-key-4-1791792933650",
+          "tenant": "tenant-q03-t01",
+          "source": "revision",
+          "ssh_key": ""
+        },
+        "compute": {
+          "cpu": 1,
+          "memory_gib": 2,
+          "disk_gib": 5,
+          "scratch_gib": 0,
+          "gpu": 0,
+          "arch": "x86_64",
+          "interruptible": true,
+          "max_seconds": 600,
+          "isolation": "vm_or_trusted_pool",
+          "regions": [],
+          "provider": "",
+          "capabilities": [],
+          "billing": [
+            "spot",
+            "on_demand"
+          ]
+        },
+        "runtime": {
+          "image": "127.0.0.1:5000/q03/tenant-q03-t01/q03-req-1791792920032-ca5040d907c6",
+          "digest": "sha256:df76ae4883fe57878de10dc16188732197df5405643b00461d16f84bee2db81d"
+        },
+        "storage": {},
+        "network": {
+          "egress_class": "registries",
+          "allowlist": [],
+          "budget_action": "deny"
+        },
+        "execution": {
+          "command": [
+            "/bin/sh",
+            "-c",
+            "echo CJ02_REQUEUED_JOB_OK; echo CJ02_REQUEUE_DONE"
+          ],
+          "timeout_seconds": 120,
+          "side_effects": "none",
+          "env": {}
+        }
+      },
+      "state": "Completed",
+      "attempt": 1,
+      "lease_id": null,
+      "placement_id": "pdc-b838e213-01f9-4bc5-96be-3b43d4ace51c",
+      "cancel_requested": false,
+      "created_at": "2026-10-12T08:15:33Z",
+      "updated_at": "2026-10-12T08:16:18Z",
+      "queued_at": "2026-10-12T08:15:33Z",
+      "started_at": "2026-10-12T08:16:16Z",
+      "finished_at": "2026-10-12T08:16:18Z",
+      "result": {
+        "state": "Completed",
+        "exit_code": 0,
+        "message": null,
+        "artifacts": [],
+        "network_usage": null,
+        "cost": null,
+        "attempts": 1,
+        "started_at": "2026-10-12T08:16:16Z",
+        "finished_at": "2026-10-12T08:16:18Z"
+      },
+      "last_error": null,
+      "not_before": null
+    },
+    "lease": null,
+    "evidence_ids": [
+      "pdc-b838e213-01f9-4bc5-96be-3b43d4ace51c"
+    ]
+  }
+}

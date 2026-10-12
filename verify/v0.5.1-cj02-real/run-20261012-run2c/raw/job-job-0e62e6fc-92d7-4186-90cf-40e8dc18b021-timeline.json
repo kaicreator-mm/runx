@@ -1,0 +1,86 @@
+{
+  "job_id": "job-0e62e6fc-92d7-4186-90cf-40e8dc18b021",
+  "samples": [
+    "2026-10-12T08:15:26.864Z Acquiring",
+    "2026-10-12T08:15:27.901Z Running",
+    "2026-10-12T08:15:28.903Z Completed"
+  ],
+  "final": {
+    "job": {
+      "job_id": "job-0e62e6fc-92d7-4186-90cf-40e8dc18b021",
+      "spec": {
+        "job": {
+          "idempotency_key": "q03-key-2-1791792926720",
+          "tenant": "tenant-q03-t01",
+          "source": "revision",
+          "ssh_key": ""
+        },
+        "compute": {
+          "cpu": 1,
+          "memory_gib": 2,
+          "disk_gib": 5,
+          "scratch_gib": 0,
+          "gpu": 0,
+          "arch": "x86_64",
+          "interruptible": true,
+          "max_seconds": 600,
+          "isolation": "vm_or_trusted_pool",
+          "regions": [],
+          "provider": "",
+          "capabilities": [],
+          "billing": [
+            "spot",
+            "on_demand"
+          ]
+        },
+        "runtime": {
+          "image": "127.0.0.1:5000/q03/tenant-q03-t01/q03-req-1791792920032-ca5040d907c6",
+          "digest": "sha256:df76ae4883fe57878de10dc16188732197df5405643b00461d16f84bee2db81d"
+        },
+        "storage": {},
+        "network": {
+          "egress_class": "registries",
+          "allowlist": [],
+          "budget_action": "deny"
+        },
+        "execution": {
+          "command": [
+            "/bin/sh",
+            "-c",
+            "echo CJ02_A01_JOB_OK; echo CJ02_A01_DONE"
+          ],
+          "timeout_seconds": 120,
+          "side_effects": "none",
+          "env": {}
+        }
+      },
+      "state": "Completed",
+      "attempt": 1,
+      "lease_id": null,
+      "placement_id": "pdc-2537d4b8-c66b-40ed-b968-54306c7db439",
+      "cancel_requested": false,
+      "created_at": "2026-10-12T08:15:26Z",
+      "updated_at": "2026-10-12T08:15:28Z",
+      "queued_at": "2026-10-12T08:15:26Z",
+      "started_at": "2026-10-12T08:15:27Z",
+      "finished_at": "2026-10-12T08:15:28Z",
+      "result": {
+        "state": "Completed",
+        "exit_code": 0,
+        "message": null,
+        "artifacts": [],
+        "network_usage": null,
+        "cost": null,
+        "attempts": 1,
+        "started_at": "2026-10-12T08:15:27Z",
+        "finished_at": "2026-10-12T08:15:28Z"
+      },
+      "last_error": null,
+      "not_before": null
+    },
+    "lease": null,
+    "evidence_ids": [
+      "pdc-2537d4b8-c66b-40ed-b968-54306c7db439"
+    ]
+  }
+}

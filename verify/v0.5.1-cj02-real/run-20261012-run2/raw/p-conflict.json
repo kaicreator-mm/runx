@@ -1,0 +1,10 @@
+{
+  "status": 409,
+  "body": {
+    "ok": false,
+    "error": {
+      "code": "conflict",
+      "message": "job-from-revision idempotency conflict"
+    }
+  }
+}

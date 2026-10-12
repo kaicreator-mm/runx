@@ -1,0 +1,28 @@
+{
+  "job": [
+    {
+      "id": "job-5b2fc12e-dfae-45c6-bb0a-2c268d28a419",
+      "tenant": "tenant-q03-t01",
+      "state": "Acquiring",
+      "lease_id": null,
+      "attempt": 1
+    }
+  ],
+  "leases": [],
+  "agents": [
+    {
+      "agent_id": "q03-agent-a",
+      "lease_id": "q03-node-a",
+      "epoch": 1,
+      "state": "idle",
+      "last_seen": "2026-10-12T08:24:46Z"
+    }
+  ],
+  "pool_nodes": [
+    {
+      "node_id": "q03-node-a",
+      "payload_json": "{\"node_id\":\"q03-node-a\",\"name\":\"q03 primary node\",\"arch\":\"x86_64\",\"isolation\":\"trusted_pool\",\"cpu_total\":16,\"memory_gib_total\":16,\"disk_gib_total\":0,\"gpu\":0,\"ca"
+    }
+  ],
+  "enforcement": []
+}

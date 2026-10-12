@@ -133,9 +133,14 @@ log "preflight (phase=$PHASE)"
 grep -E "subject|node:|docker:|buildx:" "$EV/01-preflight.txt" || true
 
 if [ "${Q03_PHASE:-all}" != "2" ]; then :; fi
-SUBJECT="${Q03_SUBJECT:-$(git -C "$RUNX" rev-parse HEAD 2>/dev/null)}"
-if [ "$SUBJECT" != "7d3e3e8fd2e632367c4ff5db7a92a576d4992c1d" ]; then
-  log "FATAL: worktree HEAD '$SUBJECT' is not the frozen subject"; exit 3
+# Rerun-only fix (#310 Controller, 2026-10-12): the run1 harness hardcoded the
+# run1 subject; it is replaced by fail-closed controller pinning. Nothing else
+# in this harness changed vs the run1 bytes (sha256 recorded in the evidence).
+SUBJECT="${Q03_SUBJECT:?Controller must supply exact merged version SHA}"
+ACTUAL="$(git -C "$RUNX" rev-parse --verify 'HEAD^{commit}')" || exit 3
+if [ "$ACTUAL" != "$SUBJECT" ]; then
+  log "FATAL: Q03 worktree HEAD $ACTUAL != controller-pinned subject $SUBJECT"
+  exit 3
 fi
 
 if [ "$PHASE" != "2" ]; then
@@ -326,11 +331,10 @@ out.tables = q("select name from sqlite_master where type='table' order by name"
 out.jobs = q("select id, tenant, state, idempotency_key, attempt, lease_id, created_at, started_at, finished_at from jobs order by created_at");
 out.job_revision_bindings = q("select * from job_revision_bindings order by created_at");
 out.runtime_consumer_references = q("select * from runtime_consumer_references");
-out.runtime_revisions = q("select revision_id, tenant, state, repository, manifest_digest, manifest_media_type, platform, created_at from runtime_revisions");
-out.build_operations = q("select operation_id, tenant, state, error from build_operations order by rowid");
+out.runtime_revisions = q("select revision_id, tenant, state, repository, manifest_digest, platform, created_at from runtime_revisions");
+out.build_operations = q("select operation_id, tenant, state, error from runtime_build_operations order by rowid");
 out.assignments = q("select * from assignments order by rowid");
 out.enforcement_bindings = q("select job_id, lease_id, epoch, policy_revision, status, last_reason from enforcement_bindings order by rowid");
-out.placement_decisions = q("select * from placement_decisions order by rowid");
 out.leases = q("select * from leases");
 out.pool_nodes = q("select * from pool_nodes");
 out.agent_rows = q("select * from agents");

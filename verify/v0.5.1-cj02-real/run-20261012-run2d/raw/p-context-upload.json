@@ -1,0 +1,10 @@
+{
+  "status": 200,
+  "body": {
+    "api_version": "0.4.0-api001-r1",
+    "context_ref": "build-contexts/tenants/tenant-q03-t01/sha256/ac12e6385ca66f5ed2a38f1b94800f3a6c62cd34f06366a01fa12c41e909b54d/context.bin",
+    "context_hash": "ac12e6385ca66f5ed2a38f1b94800f3a6c62cd34f06366a01fa12c41e909b54d",
+    "uploaded_by": "user:2",
+    "dockerfile_path": "Dockerfile"
+  }
+}

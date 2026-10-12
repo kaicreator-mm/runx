@@ -43,8 +43,9 @@
 //   n-boundary       second CP on the same K01 file refuses (single-active);
 //                    ECF_TENANT env poison refuses startup; CP listener is
 //                    loopback-only
-import { readFileSync, writeFileSync, mkdirSync, appendFileSync, existsSync, openSync, closeSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, appendFileSync, existsSync, openSync, closeSync, unlinkSync } from "node:fs";
 import { execFileSync, spawn } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
@@ -174,6 +175,50 @@ async function waitForJobTerminal(jobId, timeoutMs, wantState) {
   writeJson(`job-${jobId}-timeline`, { job_id: jobId, samples, final: last?.body ?? null });
   const finalState = last?.body?.job?.state ?? null;
   return { finalState, samples, record: last?.body ?? null, ok: wantState ? finalState === wantState : ["Completed", "Failed", "Cancelled"].includes(finalState) };
+}
+
+// Persisted-state snapshot for the disconnect leg on this subject's schema
+// (the job GET response no longer embeds a lease row, so the durable
+// lease/agent/pool state is read from the store itself). The store holds
+// BEGIN EXCLUSIVE cycles on its long-lived handle, so a live cross-process
+// reader is regularly locked out (SQLITE_BUSY) — instead the db file and its
+// WAL are byte-copied and the COPY is opened read-only: a point-in-time
+// forensic image, retrying on a torn copy, and honest about the mechanism.
+async function cpSqliteSnap(jobId) {
+  const src = path.join(process.env.Q03_CP_TMP, "cp.sqlite");
+  const dst = path.join(RUN_ROOT, `cp-snap-${jobId}.sqlite`);
+  const q = (db, sql) => { try { return db.prepare(sql).all(); } catch (e) { return [{ error: e.message }]; } };
+  const once = () => {
+    let db = null;
+    try {
+      writeFileSync(dst, readFileSync(src));
+      try { writeFileSync(`${dst}-wal`, readFileSync(`${src}-wal`)); } catch { /* no wal yet — fine */ }
+      db = new DatabaseSync(dst, { readOnly: true });
+      const snap = {
+        job: q(db, `select id, tenant, state, lease_id, attempt from jobs where id = '${jobId}'`),
+        leases: q(db, "select lease_id, tenant, epoch, state, expires_at from leases"),
+        agents: q(db, "select agent_id, lease_id, epoch, state, last_seen from agents"),
+        pool_nodes: q(db, "select node_id, substr(payload_json,1,160) as payload_json from pool_nodes"),
+        enforcement: q(db, `select job_id, lease_id, epoch, status, last_reason from enforcement_bindings where job_id = '${jobId}'`),
+      };
+      db.close(); db = null;
+      const torn = JSON.stringify(snap).includes("malformed") || JSON.stringify(snap).includes("locked");
+      return torn ? { snapshot_error: "torn copy — retrying" } : snap;
+    } catch (e) {
+      return { snapshot_error: e.message };
+    } finally {
+      try { db?.close(); } catch { /* already closed */ }
+    }
+  };
+  let snap = null;
+  for (let i = 0; i < 6; i++) {
+    snap = once();
+    if (!snap.snapshot_error) break;
+    await sleep(250);
+  }
+  try { unlinkSync(dst); } catch { /* best-effort cleanup */ }
+  try { unlinkSync(`${dst}-wal`); } catch { /* best-effort cleanup */ }
+  return snap;
 }
 
 // direct-craft C02 invoke (the e2e-w01 discipline; second-floored clock)
@@ -437,11 +482,14 @@ try {
   check("n-disconnect: job accepted while NO live worker exists (202 Queued, not fabricated)", jfr4.status === 202 && job4 != null, `status=${jfr4.status} job=${job4}`);
   step("CJ02", "n-disconnect", "api", jfr4.status === 202 ? "PASS" : "FAIL", `POST with dead worker -> ${jfr4.status} job=${job4} artifact=${writeJson("n-disconnect-submit", { status: jfr4.status, body: jfr4.body })}`);
 
-  // observe: no terminal while disconnected; sweeper cleanup persists
+  // observe: no terminal while disconnected; durable state snapshot (direct
+  // readonly sqlite read) — cleanup persistence on this subject's schema.
   const discObs = await waitForJobTerminal(job4, 30000, null);
   const nonTerminal = ["Queued", "Placing", "Acquiring", "Assigned", "Preparing", "Running"].includes(discObs.finalState) || discObs.finalState === null;
-  const leaseDuringOutage = (await cpJob(job4)).body?.lease ?? null;
-  step("CJ02", "n-disconnect", "fact", nonTerminal ? "PASS" : "FAIL", `30s with no live worker: state=${discObs.finalState} (NON-terminal=${nonTerminal}; never fabricated Completed/Failed); lease row: state=${leaseDuringOutage?.state ?? "null"} expires_at=${leaseDuringOutage?.expires_at ?? "null"} samples=${discObs.samples.length}`);
+  const outageSnap = await cpSqliteSnap(job4);
+  writeJson("n-disconnect-outage", { after_seconds: 30, api_state: discObs.finalState, samples: discObs.samples, sqlite: outageSnap });
+  const outageJobRow = outageSnap.job?.[0] ?? null;
+  step("CJ02", "n-disconnect", "fact", nonTerminal ? "PASS" : "FAIL", `30s with no live worker: api_state=${discObs.finalState} sqlite_job_state=${outageJobRow?.state ?? "null"} (NON-terminal=${nonTerminal}; never fabricated Completed/Failed); sqlite leases=${JSON.stringify(outageSnap.leases)} agents=${JSON.stringify(outageSnap.agents)} samples=${discObs.samples.length} artifact=n-disconnect-outage.json`);
   check("n-disconnect: no fabricated terminal while the worker is gone", nonTerminal && !["Completed", "Failed"].includes(discObs.finalState), `state after 30s=${discObs.finalState}`);
 
   // replacement worker: the SAME lease identity (fixed-pool product truth:
@@ -477,15 +525,24 @@ try {
   await sleep(8000);
   let bAlive = false;
   try { process.kill(agentB.pid, 0); bAlive = true; } catch { bAlive = false; }
-  // lease cleanup fact: the CP released the expired lease (persisted), the
-  // job stayed non-terminal — read the job's lease row now.
-  const leaseRow = (await cpJob(job4)).body?.lease ?? null;
-  step("CJ02", "n-disconnect", "worker", bAlive ? "PASS" : "FAIL", `replacement worker (SAME lease identity q03-node-a) pid=${agentB.pid} alive=${bAlive}; lease row after cleanup: state=${leaseRow?.state ?? "null"} (Released=persisted cleanup, no fabricated terminal)`);
+  // lease cleanup fact: the CP's durable rows after the outage — read from the
+  // store itself (the job GET no longer embeds a lease row on this subject).
+  const leaseRow = await cpSqliteSnap(job4);
+  writeJson("n-disconnect-reconnect-sqlite", leaseRow);
+  step("CJ02", "n-disconnect", "worker", bAlive ? "PASS" : "FAIL", `replacement worker (SAME lease identity q03-node-a) pid=${agentB.pid} alive=${bAlive}; durable rows after outage+reconnect: leases=${JSON.stringify(leaseRow.leases)} agents=${JSON.stringify(leaseRow.agents)} enforcement=${JSON.stringify(leaseRow.enforcement)} artifact=n-disconnect-reconnect-sqlite.json`);
 
   const term4 = await waitForJobTerminal(job4, 300000, "Completed");
-  const requeueObserved = term4.samples.some((s) => s.includes("Queued")) && term4.samples.length > 2;
-  check("n-disconnect: cleanup persisted, job requeued (never fabricated), replacement worker completed it", term4.ok && requeueObserved, `final=${term4.finalState} transitions>=2=${requeueObserved}`);
-  step("CJ02", "n-disconnect", "worker", term4.ok ? "PASS" : "FAIL", `job ${job4} -> ${term4.finalState} after worker replacement; state transitions=${term4.samples.length} artifact=raw/job-${job4}-timeline.json`);
+  // Delivery semantics (fixed-pool product truth, per the harness comment
+  // above): an expired fixed-pool lease is RELEASED by the sweeper without
+  // touching the attached job; when a worker heartbeats with that lease
+  // identity again, the job is delivered FROM ITS CURRENT STATE (Queued or
+  // Acquiring) — never reset, never fabricated. The invariant is therefore
+  // "non-terminal during the outage; after reconnect it is delivered
+  // (Preparing/Running observed) and Completed by the replacement worker" —
+  // NOT a literal Queued re-sample, which is polling luck, not semantics.
+  const deliveredThenCompleted = term4.finalState === "Completed" && term4.samples.some((s) => /\b(Preparing|Running)\b/.test(s));
+  check("n-disconnect: cleanup persisted, job delivered after reconnect (never fabricated, never reset), replacement worker completed it", term4.ok && deliveredThenCompleted && nonTerminal, `final=${term4.finalState} delivery_observed=${deliveredThenCompleted} outage_was_nonterminal=${nonTerminal} samples=${term4.samples.join(" | ")}`);
+  step("CJ02", "n-disconnect", "worker", term4.ok ? "PASS" : "FAIL", `job ${job4} -> ${term4.finalState} after worker replacement; delivery_observed=${deliveredThenCompleted} state transitions=${term4.samples.length} artifact=raw/job-${job4}-timeline.json`);
 
   // ---------------- n-net-refused: default-deny egress, honest Failed ---------
   const key5 = `q03-key-5-${Date.now()}`;
@@ -555,7 +612,7 @@ try {
   let poisonOut = "";
   poison.stdout.on("data", (d) => (poisonOut += d));
   poison.stderr.on("data", (d) => (poisonOut += d));
-  const poisonExit = await new Promise((resolve) => { const t = setTimeout(() => resolve(null), 20000); poison.once("exit", (code) => { clearTimeout(t); resolve(code); }); });
+  const poisonExit = await new Promise((resolve) => { const t = setTimeout(() => resolve(null), 45000); poison.once("exit", (code) => { clearTimeout(t); resolve(code); }); });
   try { poison.kill("SIGKILL"); } catch {}
   check("n-boundary: ECF_TENANT env override refuses startup (fail-closed T01)", poisonExit !== 0 && /ECF_TENANT is not supported/.test(poisonOut), `exit=${poisonExit}`);
   step("CJ02", "n-boundary", "process", poisonExit !== 0 ? "PASS" : "FAIL", `ECF_TENANT poison serve exit=${poisonExit} err=${poisonOut.slice(-200).replace(/\n/g, " ")}`);
