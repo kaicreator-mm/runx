@@ -4,7 +4,7 @@ import type { StorageBackend, StorageObjectMeta } from "@ecf/contracts";
 import { EnforcerIdentitySchema, JobGateTopologySchema } from "@ecf/network";
 import { makeHarness } from "./fakes.ts";
 import { isV06BuilderLeaseCurrent } from "../src/v06-qualified-build-owner.ts";
-import type { LeaseRecord, Store } from "../src/store/sqlite.ts";
+import type { JobRecord, LeaseRecord, Store } from "../src/store/sqlite.ts";
 import type { Harness } from "./fakes.ts";
 
 const DOMAIN = { tenant: "test-deploy", deployment_id: "test-deploy" } as const;
@@ -119,19 +119,39 @@ describe("CJ1 authoritative CP builder lease currentness", () => {
   const valid = {
     lease_id: OWNER.leaseId, epoch: OWNER.epoch,
     tenant: DOMAIN.tenant, deployment: DOMAIN.deployment_id,
-    state: "Active", expires_at: "2026-10-14T00:01:00.000Z",
+    state: "Active", purpose: "job", expires_at: "2026-10-14T00:01:00.000Z",
   } as LeaseRecord;
-  const check = (lease: LeaseRecord | undefined) =>
+  const boundJob = {
+    job_id: OWNER.jobId,
+    lease_id: OWNER.leaseId,
+    state: "Running",
+    cancel_requested: false,
+    spec: { job: { tenant: DOMAIN.tenant } },
+  } as JobRecord;
+  const check = (lease: LeaseRecord | undefined, job: JobRecord | undefined = boundJob) =>
     isV06BuilderLeaseCurrent({
-      store: { getLease: () => lease } as Pick<Store, "getLease">,
+      store: {
+        getLease: () => lease,
+        getJob: () => job,
+      } as Pick<Store, "getLease" | "getJob">,
       owner: OWNER, tenant: DOMAIN.tenant, deployment: DOMAIN.deployment_id, at,
     });
 
-  it("requires the exact Active unexpired lease from durable CP", () => {
+  it("requires the exact Active unexpired lease and running holder job from durable CP", () => {
     expect(check(valid)).toBe(true);
     expect(check(undefined)).toBe(false);
+    expect(check(valid, undefined)).toBe(false);
+    for (const mismatch of [
+      { job_id: "wrong-builder-job" }, { lease_id: "wrong-lease" },
+      { state: "Completed" }, { state: "Preparing" }, { state: "Cancelled" },
+      { cancel_requested: true },
+      { spec: { job: { tenant: "foreign-tenant" } } },
+    ]) {
+      expect(check(valid, { ...boundJob, ...mismatch } as JobRecord)).toBe(false);
+    }
     for (const invalid of [
       { lease_id: "other-lease" }, { epoch: OWNER.epoch + 1 },
+      { purpose: "unrelated" },
       { tenant: "foreign" }, { deployment: "other-deploy" },
       { state: "Releasing" }, { state: "Released" },
       { state: "Interrupted" }, { state: "Lost" },
@@ -141,7 +161,7 @@ describe("CJ1 authoritative CP builder lease currentness", () => {
       expect(check({ ...valid, ...invalid } as LeaseRecord)).toBe(false);
     }
     expect(isV06BuilderLeaseCurrent({
-      store: { getLease: () => { throw Error("Store unavailable"); } } as Pick<Store, "getLease">,
+      store: { getLease: () => { throw Error("Store unavailable"); }, getJob: () => boundJob } as Pick<Store, "getLease" | "getJob">,
       owner: OWNER, tenant: DOMAIN.tenant, deployment: DOMAIN.deployment_id, at,
     })).toBe(false);
   });
