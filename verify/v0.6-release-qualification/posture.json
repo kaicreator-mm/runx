@@ -1,0 +1,44 @@
+{
+  "schema": "runx.v06.release-posture.v1",
+  "program": "#318",
+  "task": "#362",
+  "base_head": "ca4d2ebcd5052fb77f9ea9e2fef8bba601729890",
+  "base_tree": "977e61ebfa38e5421b543f72684db181976d0c17",
+  "verdict": "RELEASE_HOLD",
+  "release_qualified": false,
+  "tag_authorized": false,
+  "frozen": {
+    "prd": "c389060c964b038c63281e7621a1badefbefe9b9",
+    "l1": "c613ac8e03e56b873caeb0a947471b72092b34d8",
+    "l2": "b614628c4c2f5bc336fab13283d439fe98bc5fdb",
+    "dag": "f7b9b417b46a13d9f417351b4bcc7281f75ef9e1"
+  },
+  "q": {
+    "Q01": "QUALIFIED_BOUNDED",
+    "Q02": "BLOCKED_MISSING_EVIDENCE",
+    "Q03": "BLOCKED_MISSING_EVIDENCE",
+    "Q04": "QUALIFIED_IMAGE_TUPLE_ONLY",
+    "Q05": "PARTIAL_DIAGNOSTIC_NO_FOUR_CELL_PASS",
+    "Q06": "BLOCKED_MISSING_EVIDENCE"
+  },
+  "journeys": {
+    "CJ1": "PARTIAL_HOLD",
+    "CJ2": "HOLD",
+    "CJ3": "HOLD",
+    "CJ4": "QUALIFIED_PINNED_TUPLE_ONLY",
+    "CJ5": "HOLD",
+    "CJ6": "HOLD",
+    "CJ7": "PARTIAL_HOLD",
+    "CJ8": "PARTIAL_HOLD"
+  },
+  "full_regression": {
+    "status": "NOT_PASS",
+    "reported_pass": 2196,
+    "reported_fail": 1,
+    "known_issue": "store-single-active T08 root READONLY"
+  },
+  "hidden_validation": "NOT_OBSERVED",
+  "packaging": "NOT_OBSERVED",
+  "independent_release_review": "NOT_RUN",
+  "release_ci": "NOT_PASS"
+}
