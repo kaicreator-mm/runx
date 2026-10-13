@@ -12,16 +12,18 @@
 | Server plane | NFS-Ganesha **V4.3** container (ubuntu:24.04 + `nfs-ganesha`+`nfs-ganesha-vfs`+`rpcbind`) on `q05net` 172.31.202.0/24, sec=sys, root_squash, Lease/Grace 15s — same server release and lease model as Q02's qualified fence evidence |
 | Date | 2026-10-13T05:59–06:01Z (final clean run; iterations disclosed below) |
 
-Predecessor admission at this SHA: Q01 #404 QUALIFIED, Q02 #405 QUALIFIED (trusted
-single-active-writer scope), Q03 #406 QUALIFIED, Q04 #408 QUALIFIED (image chain —
-explicitly does NOT admit Native execution), Q06 #407 guard core proven.
+Predecessor evidence at this SHA: Q01 #404 QUALIFIED. Q02 #405 is BLOCKED_MISSING_EVIDENCE for two independent real hosts (the local single-active-writer subprobe passed); Q03 #406 is BLOCKED_MISSING_EVIDENCE for the separate Cell/NFS host-route (the builder/job proxy subprobes passed). Q04 #408 QUALIFIED for the image chain only (does NOT admit Native execution). Q06 #407 guard core passed but external provider/domain remains BLOCKED_MISSING_EVIDENCE.
+
+## Controller qualification scope / disposition (post-run independent review)
+
+The recorded `EXECUTED` statuses, output hashes, and `ALL_ORACLES_PASS` are **raw local-reality observations**, NOT complete v0.6 qualification. The run took place on one WSL2 kernel and did not independently close Q02 two-real-host or Q03 NFS host-route qualification. The formal admitted subset is **A Docker+Local only**; B Docker+NFS is a useful *diagnostic executed but formally NOT_RUN_UNSUPPORTED*, C/D Native remain NOT_RUN_UNSUPPORTED. No A/B release-equivalence or Docker+NFS default/opt-in promotion is authorized. Q06's external ingress is still BLOCKED_MISSING_EVIDENCE; CJ2/CJ3/CJ5/CJ7 remain HOLD where they require absent proof. The complete local suite also had a reproducible root/READONLY failure (2196 pass / 1 fail), so the full-regression release gate is NOT PASS. This correction does not alter source, harness, raw events, measured outcomes, or cost observations; it corrects only the qualification interpretation.
 
 ## Declared four-cell matrix (D-08 / CJ5 / Issue #361)
 
 | cell | status | basis |
 |---|---|---|
 | A Docker+Local | **EXECUTED** | R01 Docker lane + Q01/Q03 qualified preconditions |
-| B Docker+NFS | **EXECUTED** | Q02's qualified single-active-writer fence scope, same engine/kernel/lease model |
+| B Docker+NFS | **EXECUTED LOCAL-REAL DIAGNOSTIC ONLY; NOT_RUN_UNSUPPORTED FOR FORMAL QUALIFICATION** | Same WSL2-kernel host local NFSv4.1 subprobe; Q02 two-real-host and Q03 NFS host-route gates are not closed |
 | C Native+Local | **NOT_RUN_UNSUPPORTED** | live negative oracle N1/N2 + preconditions below |
 | D Native+NFS | **NOT_RUN_UNSUPPORTED** | all C preconditions; NFS cell qualified only in the Docker-backed scope |
 
@@ -98,7 +100,7 @@ through the REAL S01 chain (`admitV06WorkspaceMount` CP-side →
 ## Measured qualified default/subset decision (Q05 contract)
 
 - **Docker+Local stays the qualified default** (baseline; separately usable).
-- **Docker+NFS is a qualified opt-in subset** in Q02's trusted single-active-writer fence scope: functional parity proven on this pinned app/input; storage behavior (ownership/latency/fence/outage) verified as a SEPARATE axis with typed failures and no false READY.
+- **Docker+NFS is NOT QUALIFIED for a supported opt-in or default.** A local-real diagnostic executed and showed functional A/B parity on the pinned input, plus typed storage/fence failure observations, but Q02's independent-two-host requirement and Q03's separate Cell/NFS host-route requirement are not satisfied. Its formal Q05 qualification cell is **NOT_RUN_UNSUPPORTED** until both predecessor gates receive independent real evidence; no RW production admission/promotion is authorized.
 - **Native remains disabled** — no default promotion from a partial matrix; cells C/D are `NOT_RUN_UNSUPPORTED` with live fail-closed product evidence.
 - CJ5 Native coverage is **uncovered** by any qualified mechanism at this tree → per the DAG, Q07 must keep Native journeys HOLDed and route to Product authority (a disabled feature is not a PASS).
 
