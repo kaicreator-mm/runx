@@ -1,0 +1,35 @@
+{
+  "t": "2026-10-13T13:02:18.427Z",
+  "released": [
+    "instance i-0jl3a4wvpy4an4awj33n",
+    "sg sg-0jlcbe056keux8f60zaa",
+    "vswitch vsw-0jl22f4i24a74621d9ryj"
+  ],
+  "notes": [
+    "keypair: DeleteKeyPairs HTTP 400 MissingParameter The input parameter \"KeyPairNames\" that is mandatory for pr",
+    "vpc: DeleteVpc HTTP 400 DependencyViolation.VSwitch Specified object has dependent resources"
+  ],
+  "zeroResidual": false,
+  "regionVpcCount": 2,
+  "tag": "q02ph-mv6j89t0",
+  "finalState": {
+    "t": "2026-10-13T13:04:02.122Z",
+    "releasedAfterStateMachineRetry": [
+      "vpc vpc-0jl3437oj5g7qtirpv65x (DependencyViolation race on first pass)",
+      "keypair q02ph-mv6j89t0 (DeleteKeyPairs needs KeyPairNames JSON array form)"
+    ],
+    "run1OrphansReleased": [
+      "vswitch vsw-0jlmdd6fxub0j9k190udl",
+      "sg sg-0jleiyy1ga3lio32xcpp",
+      "vpc vpc-0jl61iarrrjbknm6hhwzj"
+    ],
+    "zeroMyResidual": true,
+    "remainingInRegionArePreExistingECF": [
+      "vpc-0jllpd61rsyl562rrvm02 (ecf-vpc)",
+      "sg-0jlgbf0ckapyp33it08v",
+      "keypair spotpick"
+    ],
+    "instances": "[]",
+    "publicIpReleasedWithInstance": "8.130.176.84 (AllocatePublicIpAddress form follows the instance)"
+  }
+}
