@@ -1,0 +1,71 @@
+{
+  "oracles": {
+    "O1": "PASS",
+    "O2": "PASS",
+    "O3": "PASS",
+    "O4": "PASS",
+    "O5": "PASS",
+    "O6": "PASS",
+    "O7": "PASS"
+  },
+  "env": {
+    "engine1": {
+      "name": "Docker Desktop",
+      "version": "29.7.2",
+      "workerAImage": "002b77f5928f"
+    },
+    "engine2": {
+      "name": "WSL Ubuntu native dockerd",
+      "version": "29.1.3",
+      "workerBImage": "791b29ec66a9",
+      "serverImage": "8f69301279d7"
+    },
+    "kernelA": "Linux c6b8da6d98a8 6.18.54.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct  6 19:13:07 UTC 2026 x86_64 Linux",
+    "kernelB": "Linux 1911e9de29e3 6.18.54.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct  6 19:13:07 UTC 2026 x86_64 GNU/Linux",
+    "netnsA": "cat: read error: Invalid argument",
+    "netnsB": "cat: /proc/self/ns/net: Invalid argument",
+    "netnsServer": "cat: /proc/self/ns/net: Invalid argument",
+    "ganeshaVersion": "NFS-Ganesha Release = V4.3",
+    "ganeshaConf": "# q02f-ganesha initial configuration — pre-fence state.\n# Two exports: /ws (RW workspace) and /app (RO application bundle).\n# Pre-fence ACL covers the q02fnet subnet (172.31.203.0/24), which includes\n# BOTH workers' server-observed source IPs: Worker B connects directly from\n# 172.31.203.22, Worker A arrives cross-engine through the published port\n# docker-proxy backend from 172.31.203.1 (measured via VM ss, see events).\n# So BOTH workers could physically write /ws before the fence; the product\n# admission layer is what withholds Worker B (BLOCKED_STALE_OWNER), and the\n# physical fence act narrows /ws to Worker B's IP only (O4) + server\n# crash-restart state revocation. EXPORT_DEFAULTS Access_Type=NONE means any\n# client not matching a CLIENT block has no access at all.\nNFS_Core_Param {\n  Protocols = 4;\n  NFS_Port = 2049;\n}\nEXPORT_DEFAULTS { Access_Type = NONE; }\nEXPORT {\n  Export_Id = 77;\n  Path = /exports/ws;\n  Pseudo = /ws;\n  Access_Type = NONE;\n  Squash = Root;\n  SecType = sys;\n  FSAL { Name = VFS; }\n  CLIENT { Clients = 172.31.203.0/24; Access_Type = RW; }\n}\nEXPORT {\n  Export_Id = 78;\n  Path = /exports/app;\n  Pseudo = /app;\n  Access_Type = NONE;\n  Squash = Root;\n  SecType = sys;\n  FSAL { Name = VFS; }\n  CLIENT { Clients = 172.31.203.0/24; Access_Type = RO; }\n}\nNFSv4 {\n  Lease_Lifetime = 15;\n  Grace_Period = 15;\n}\nLOG { Default_Log_Level = EVENT; Facility { name = FILE; destination = \"/tmp/ganesha.log\"; enable = active; } }\n",
+    "crossEngineRoute": "host.docker.internal:32050 (192.168.65.254) -> Windows host -> WSL VM loopback -> docker-proxy -> 172.31.203.1:2049 (source-IP measured in probing events)",
+    "host": {
+      "node": "v24.21.0",
+      "platform": "win32"
+    },
+    "imageStoresIndependent": true
+  },
+  "o1": {
+    "blobMd5": "fcd6bcb56c1689fcef28b57c22475bad"
+  },
+  "oracleVerdict": "ALL_ORACLES_PASS",
+  "cleanup": {
+    "engine1": {
+      "rmHostA": 0,
+      "rmNet": 0
+    },
+    "engine2": {
+      "rmWorkers": 0,
+      "rmNet": 0,
+      "rmVolume": 0
+    },
+    "keepalive": 21784
+  },
+  "disposition": "LOCAL_TWO_ENGINE_SHARED_KERNEL_DIAGNOSTIC",
+  "independence": {
+    "level": "B",
+    "independent": [
+      "container engines",
+      "image stores",
+      "container stores",
+      "bridge networks",
+      "per-container network namespaces",
+      "A->server data path crosses engines via published port"
+    ],
+    "shared": [
+      "single WSL2 utility VM Linux kernel for A, B and server",
+      "same physical machine"
+    ],
+    "notClaimed": "two independent physical hosts; release qualification"
+  },
+  "finishedAt": "2026-10-13T08:38:04.729Z"
+}

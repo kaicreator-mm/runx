@@ -1,0 +1,11 @@
+# q02f-host — NFS client worker image for the Docker Desktop engine (Worker A).
+# Recipe from the proven previous-Q02 image q02-alpine-nfs (docker history,
+# built 2026-10-12): alpine:3.20, aliyun apk mirror, nfs-utils (+tcpdump, iptables
+# for connectivity probes). Kernel NFS client module (nfs/nfsv4) is loaded VM-wide
+# in the WSL2 utility VM kernel shared by both engines.
+FROM alpine:3.20
+RUN echo "https://mirrors.aliyun.com/alpine/v3.20/main" > /etc/apk/repositories && \
+    echo "https://mirrors.aliyun.com/alpine/v3.20/community" >> /etc/apk/repositories && \
+    apk add --no-cache nfs-utils tcpdump iptables && \
+    mkdir -p /exports/ws /exports/app /mnt/ws /mnt/app /mnt/probe
+CMD ["sleep", "3600"]

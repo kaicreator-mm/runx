@@ -1,0 +1,13 @@
+# q02f-host-wsl — NFS client worker image for the WSL-native dockerd engine
+# (Worker B). Built separately on the second engine to prove the two engine
+# image stores are independent (different base/digest than the Docker Desktop
+# worker image). debian:bookworm base because the WSL-native engine has the
+# debian base already proven pullable (q05-ganesha); alpine base pull on this
+# engine is untested and not required.
+FROM debian:bookworm
+RUN sed -i 's#deb.debian.org#mirrors.aliyun.com#g' /etc/apt/sources.list.d/debian.sources 2>/dev/null; \
+    sed -i 's#deb.debian.org#mirrors.aliyun.com#g' /etc/apt/sources.list 2>/dev/null; \
+    apt-get update && apt-get install -y --no-install-recommends nfs-common tcpdump iptables && \
+    rm -rf /var/lib/apt/lists/* && \
+    mkdir -p /mnt/ws /mnt/app /mnt/probe
+CMD ["sleep", "3600"]
