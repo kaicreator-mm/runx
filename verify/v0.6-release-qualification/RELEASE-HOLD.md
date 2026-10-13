@@ -1,6 +1,6 @@
 # runx v0.6 Q07 — Release Qualification evidence audit / HOLD
 
-**Status: RELEASE_HOLD — NOT a release, tag, full-regression PASS or grant of qualification.**
+**Status: RELEASE_HOLD — NOT a release, tag or grant of qualification.**
 
 ```ini
 PROGRAM=#318
@@ -17,6 +17,20 @@ TAG_AUTHORIZED=NO
 ```
 
 The one newer PR #410 is **evidence only**; it did not change product source. The qualified capability set is bounded; a local-real test is not a cross-host/provider qualification. The Q05 raw `ALL_ORACLES_PASS` means the *selected diagnostic harness assertions* passed, not that the frozen four-cell Product matrix passed.
+
+## Q07 successor evidence — 2026-10-13 (current integrated checkpoint)
+
+Evidence-only PRs #413/#414/#415/#416 are integrated after the original negative audit; PR #417 reconciles the Q05 reproducibility lessons. No product source or frozen PRD/L1/L2/DAG artifact was changed in this successor series. Current reviewed reporting base: `planning/v0.6-task-dag@60b77eaeea213152ce739eeb0ab190b9ddfd5e28` (tree `de60dd6bc4b10a96597df33fc86a1d00d00e3c5c`). The earlier BASE_HEAD above identifies the *historical original audit*, not the current source head.
+
+| Gate | Successor evidence | Qualification consequence |
+|---|---|---|
+| Q02 / CJ2 | #413: 7/7 two-engine cross-engine NFS diagnostics, same WSL2 utility VM kernel | **BLOCKED_MISSING_EVIDENCE** for independent booted physical/VM Workers; no release RW promotion |
+| Q03 / CJ3 | #414: 6/6 separately policy-pinned local Cell/NFS host route, source integrity/metadata/proxy fail-closed/bytes | **QUALIFIED_LOCAL_NFS_HOST_ROUTE**, *not* a complete multi-protocol/cross-host/default assertion; operator enforcer glue not a built-in generic factory |
+| Q06 / CJ6 | #415: 8/8 Windows-host→WSL guard TCP diagnostics, truthful credential/domain inventory | **BLOCKED_MISSING_EVIDENCE**; external provider tunnel/domain + provider withdraw/outage cleanup not tested |
+| Release regression | #416: clean Linux uid1001 frozen install + full 168-file suite, **2208 passed / 0 failed**; uid0 T08 reproduced separately | **PASS for supported Linux nonroot posture**. Root/Windows permission-dependent T08/T02 remains an explicit test-design concern, *not* a blanket release CI pass |
+| Packaging | #416: signed Alpine local build + pinned digest checks, manifest build mode, rollback/cleanup PASS | **LOCAL PACKAGING PARTIAL**. Cloud injection/fresh cloud boot packaging, installable CLI distribution, Hidden Validation and independent Release Review still missing |
+
+The earlier row `Full regression = NOT PASS / 2196+1` below is the **original Q05 root-posture observation**; it is superseded for the supported **Linux nonroot** posture by #416's exact-source 2208/0 PASS, not by an invented CI or release waiver. Likewise `Packaging = NOT OBSERVED` in the original table is superseded only for the proven local Alpine-image build/rollback segment. Historical evidence is preserved for provenance; the current qualified release posture remains **RELEASE_HOLD** due CJ1/CJ2/CJ3/CJ5/CJ6/CJ7/CJ8 and closure dependencies.
 
 ## Frozen PRD critical journeys: exact normative numbering
 
