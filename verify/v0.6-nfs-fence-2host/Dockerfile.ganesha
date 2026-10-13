@@ -1,0 +1,16 @@
+# q02f-ganesha — NFS-Ganesha server fixture (NFSv4.1, sec=sys, root squash).
+# Recipe reconstructed verbatim from the proven previous-Q02 image (docker history
+# of q02-ganesha, built 2026-10-12): debian:bookworm, aliyun apt mirror,
+# nfs-ganesha + nfs-ganesha-vfs (VFS FSAL needs open_by_handle_at => container
+# must run with --cap-add DAC_READ_SEARCH; SYS_ADMIN kept as in previous harness).
+# Hidden init prerequisites from the previous harness chain (e3-nfs-fence.mts):
+#   rpcbind not required for Protocols=4 (v4.1 single port 2049);
+#   /var/run/ganesha pid dir must exist; stale pidfile must be removed before
+#   each restart; config path /ganesha/ganesha.conf; log /tmp/ganesha.log.
+FROM debian:bookworm
+RUN sed -i 's#deb.debian.org#mirrors.aliyun.com#g' /etc/apt/sources.list.d/debian.sources 2>/dev/null; \
+    sed -i 's#deb.debian.org#mirrors.aliyun.com#g' /etc/apt/sources.list 2>/dev/null; \
+    apt-get update && apt-get install -y --no-install-recommends nfs-ganesha nfs-ganesha-vfs && \
+    rm -rf /var/lib/apt/lists/* && \
+    mkdir -p /exports/ws /exports/app /ganesha /var/run/ganesha
+CMD ["sleep", "3600"]
