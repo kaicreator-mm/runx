@@ -44,6 +44,9 @@ export interface V06BuildKitLinuxGateHost {
   intent: GateIntent;
   /** Observes actual regional proxy effective ACL, not just parsed config. */
   observeRelay: () => Promise<V06BuildKitRelayReadback | null>;
+  /** Optional N01 diagnostic hook. Production v0.6 CP ALWAYS overrides this
+   * with a durable CP Store lease reader; no caller-supplied lease token. */
+  observeLeaseCurrent?: () => Promise<boolean>;
   executor?: GateExecutor;
   runtime?: Pick<GateRuntime, "prepareNamespaceTarget">;
   now?: () => string;
@@ -59,6 +62,13 @@ export function createV06BuildKitLinuxInstallPorts(config: V06BuildKitLinuxGateH
   async function holderCurrent(): Promise<boolean> {
     const holder = config.target;
     if (holder.owner.kind !== "job") return false;
+    if (config.observeLeaseCurrent != null) {
+      try {
+        if (!await config.observeLeaseCurrent()) return false;
+      } catch {
+        return false;
+      }
+    }
     // The builder namespace must belong to the exact privileged dedicated
     // holder, not an arbitrary PID whose inode happens to be readable.
     const inspect = await exec.exec([
@@ -114,6 +124,15 @@ export function createV06BuildKitLinuxInstallPorts(config: V06BuildKitLinuxGateH
         relay.observed_authority_id !== b.declared_authority_id ||
         relay.endpoint_ref !== b.endpoint_ref ||
         relay.source_integrity_policy !== b.source_integrity_policy) return null;
+    // Prevent promoting a receipt based only on pre-relay lease liveness.
+    // The authoritative CP lease must still be current at final admission.
+    if (config.observeLeaseCurrent != null) {
+      try {
+        if (!await config.observeLeaseCurrent()) return null;
+      } catch {
+        return null;
+      }
+    }
     return V06NetworkEffectReceiptSchema.parse({
       profile_revision: p.revision, source_policy_revision: p.source_policy_revision,
       effective_tenant: p.effective_tenant, cell_id: p.cell_id,
