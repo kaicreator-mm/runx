@@ -432,6 +432,7 @@ export function composeEnvironmentDomainBase(deps: EnvironmentDomainBaseDeps): E
       : !registryConfigured
         ? REGISTRY_UNCONFIGURED
         : deps.v06DeploymentDomain != null && (
+            deps.v06DeploymentDomain.tenant == null ||
             deps.v06QualifiedBuildHost == null ||
             deps.v06QualifiedBuildHost.profile.effective_tenant !== deps.v06DeploymentDomain.tenant ||
             deps.v06QualifiedBuildHost.profile.cell_id !== deps.v06QualifiedBuildHost.linux_builder_host.trusted_cell_id ||
@@ -511,7 +512,7 @@ export function composeEnvironmentDomainBase(deps: EnvironmentDomainBaseDeps): E
   // v0.6 MUST use the concrete N01 gate for every BuildKit invocation.
   // The legacy RT002 BuildAdapter is retained ONLY for v0.5.1 deployments.
   const qualifiedBackend =
-    buildReason == null && deps.v06DeploymentDomain != null &&
+    buildReason == null && deps.v06DeploymentDomain?.tenant != null &&
     deps.v06QualifiedBuildHost != null && buildGroup != null && deps.storage != null
       ? createV06QualifiedBuildBackend({
           adapterConfig: buildGroup.adapter,
