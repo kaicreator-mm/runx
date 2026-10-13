@@ -416,11 +416,28 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
         if (resource_ref == null) throw new Error("build.status requires resource_ref");
         const operation = store.getBuildOperation(resource_ref);
         if (operation == null || operation.tenant !== context.effective_tenant) return null;
+        // Only independently-verified, durable RT003 READY publication may
+        // become a JobSpec.runtime {image,digest}; never the raw BuildKit
+        // backend result, an unverified registry push or a private build token.
+        const revisions = operation.state === "READY"
+          ? store.listRevisions(context.effective_tenant).filter((revision) =>
+              revision.tenant === context.effective_tenant &&
+              revision.build_id === operation.operation_id &&
+              revision.state === "READY" &&
+              revision.publication.complete === true &&
+              revision.publication.platform_verified === true &&
+              revision.repository != null && revision.manifest_digest != null)
+          : [];
+        const ready = revisions.length === 1 ? revisions[0] : undefined;
         return {
           operation_id: operation.operation_id,
           phase: operation.state,
           created_at: operation.created_at,
           updated_at: operation.updated_at,
+          ...(ready != null ? {
+            revision_id: ready.revision_id,
+            runtime_ref: { image: ready.repository, digest: ready.manifest_digest },
+          } : {}),
         };
       },
       "job.status": async ({ resource_ref, context }) => {
