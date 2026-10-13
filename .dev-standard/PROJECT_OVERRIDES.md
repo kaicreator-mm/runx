@@ -44,3 +44,43 @@ The v0.3 entries above are historical facts of that version and remain valid as 
 - Exact repository planning checkpoint on `version/v0.5.0`: `c66578a4716367fcf2b4392daa004311891575bd`; L2 Freeze record: `docs/implementation/v0.5/L2-FREEZE-v0.5.md`.
 - Forward-sync gate: `REQUIRED_BEFORE_FIRST_V05_IMPLEMENTATION_MERGE`. Before the first v0.5 production implementation merge, reconcile later v0.4 changes into v0.5 and recheck affected Product/L2 currentness.
 - Merge authority remains Controller-governed. This L2 Freeze checkpoint authorizes only starting the separate v0.5 Task DAG stage; it does not authorize Task Packs, Builder dispatch, production implementation, production merge, Release Qualification, or FastDev archival.
+
+## v0.6 W5 real-environment validation overrides (from Q01–Q06 E3, 2026-10-12)
+
+Source baseline for all facts below: `planning/v0.6-task-dag@676fbc1` (tree `bccda13`).
+General container/cloud/harness rules live in the workspace AGENTS.md
+(真实环境 E3 执行经验) and kaicreator-mm/ai-development-standard#1087;
+only runx-product-specific facts are recorded here.
+
+### Real-composition entry points proven in real E3
+
+- CP real deployment: `makeHarness({ effectiveTenant, principalChannel: { secret } }, { v06DeploymentDomain })` + `cp.api.listen()` on a real TCP socket; v0.6 command/query routes via `V06_ROUTE_PATHS` (`control-plane/src/api.ts`); Admin signed transport goes through `/v1/application/invoke` registered on the same app.
+- JobSpec inputs are zod default-strip: negative probes smuggling forbidden strings through `makeSpec` overrides are silently stripped — feed raw command `input` instead (the authority scan runs before any handler schema).
+- nft gate install (`createV06BuildKitLinuxInstallPorts`): the profile's `source_policy_revision` MUST be the real digest `policyRevisionDigest(compileEgressPolicy(spec), topology, enforcer)` — a hand-written string installs the gate but makes `observe()` return a silent null receipt. `topology.seq` schema cap is 250. Holder containers need the exact `ecf.net001.*` labels; GateRuntime wants an injected `dnsProbe` when `resolverIps` is set.
+- v0.6 product records: `createV06ProductRecord` is create-only (same id with a changed payload conflicts); state rollover (e.g. ingress epoch) must go through `compareAndSwapV06ProductRecord`.
+- Guard currentness: the route plan pinned at the guard must equal the CP record field-by-field including `expires_at`/`receipt_nonce` — pin constants on both ends, never `Date.now()` on each side. `createAdminServer` runtime handles (e.g. `sshKeys`) are injectable and the settings page calls `list` too.
+- S01 fence E3 topology: Ganesha with `Access_Type = NONE` at export level + a CLIENT block granting RW (narrowing = change the CLIENT list only); `Lease_Lifetime/Grace_Period = 15s` makes crash-restart revocation demonstrable in bounded time.
+
+### Aliyun provider facts (validated tuple on the provided test account)
+
+- Working combo (Q04, 2026-10): region `cn-wulanchabu`, zone `cn-wulanchabu-d`, `ecs.e-c1m2.large` spot (SpotAsPriceGo), image `ubuntu_24_04_x64_20G_alibase_*.vhd`, system disk `cloud_essd_entry` 20G (resulting image 40GB). Classic types (c5/c6/g6) reject all four disk categories in this zone; c7a/g7a are RAM-denied.
+- This account's RAM denies `AllocateEipAddress` and `DeleteBucket`; spot instances have no public egress. Artifact transport that works: OSS bucket + presigned GET over the `*-internal` endpoint, sha256 verified on the VM (same shape as the I001 chain).
+- Cloud Assistant specifics (RunCommand/DescribeInvocationResults/`Success`/`InstanceId.1`) are in the workspace AGENTS.md cloud section.
+
+### Qualification scope (do not promote local proofs to release PASS)
+
+- Q01 #356 and Q04 #359 have a bounded `QUALIFIED` terminal for the recorded security/API and Aliyun image chain respectively. Q02 #357 is `BLOCKED_MISSING_EVIDENCE` for **two independent real hosts** (the local NFS fence uses two containers on one WSL2 kernel). Q03 #358 is `BLOCKED_MISSING_EVIDENCE` for the separate **Cell/NFS host-route** (the BuildKit/job namespace proxy probes passed). Q06 #360 is `BLOCKED_MISSING_EVIDENCE` for the real **external ingress provider + domain** (local guard probes passed). Treat all gaps as restricted modes and Q07 HOLD where frozen P0 journeys depend on them; do not infer a complete four-cell equivalence or release PASS.
+- For OSS presigned download probes, never log raw query-string credentials (including `OSSAccessKeyId` and `Signature`) or include them in tracked events/README/terminal comments. Evidence PR #408 required redaction of a historical logged URL; committed sanitized successor protects future runs. Avoid `set -x` for any command containing temporary signed URLs, and apply redaction **before** durable logging.
+
+### v0.6 W5 E3 operational notes
+
+- `test/store-single-active.test.ts`(D003 域,T02/T08)对机器负载敏感:全量并行下偶发
+  1F(真实多进程 SQLite 锁定时),隔离重跑该文件 + 全量重跑即可恢复;X01 R1 与 Q01 E3
+  两轮均遇此形态,已两次作为负载 flake 披露。判定要点:失败用例在 T02/T08 间漂移、
+  涉事文件是 base 既有且 v0.6 未触碰的 D003 域。
+- 在工位运行 v0.6 E3 harness(相对路径 import 产品 TS)前需 `pnpm install`:产品包
+  内部 bare import(@ecf/contracts 等)靠各包 node_modules 解析;validator 虽是只读
+  角色,凡执行代码(含 harness)即属"要跑测试"情形,允许安装(热店 ~10s)。
+- v0.6 Q 任务证据目录形态(经 #356–#360 终态采纳):`verify/v0.6-<domain>/` 下
+  `events.ndjson`(逐步流水)+ `e3-result.json`(汇总)+ `README.md`(绑定/拓扑/oracle
+  表/披露)+ 命名套件日志;驱动脚本(.mts)随证据入库以便复跑。
