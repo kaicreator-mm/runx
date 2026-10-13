@@ -66,3 +66,16 @@ only runx-product-specific facts are recorded here.
 - Working combo (Q04, 2026-10): region `cn-wulanchabu`, zone `cn-wulanchabu-d`, `ecs.e-c1m2.large` spot (SpotAsPriceGo), image `ubuntu_24_04_x64_20G_alibase_*.vhd`, system disk `cloud_essd_entry` 20G (resulting image 40GB). Classic types (c5/c6/g6) reject all four disk categories in this zone; c7a/g7a are RAM-denied.
 - This account's RAM denies `AllocateEipAddress` and `DeleteBucket`; spot instances have no public egress. Artifact transport that works: OSS bucket + presigned GET over the `*-internal` endpoint, sha256 verified on the VM (same shape as the I001 chain).
 - Cloud Assistant specifics (RunCommand/DescribeInvocationResults/`Success`/`InstanceId.1`) are in the workspace AGENTS.md cloud section.
+
+### v0.6 W5 E3 operational notes
+
+- `test/store-single-active.test.ts`(D003 域,T02/T08)对机器负载敏感:全量并行下偶发
+  1F(真实多进程 SQLite 锁定时),隔离重跑该文件 + 全量重跑即可恢复;X01 R1 与 Q01 E3
+  两轮均遇此形态,已两次作为负载 flake 披露。判定要点:失败用例在 T02/T08 间漂移、
+  涉事文件是 base 既有且 v0.6 未触碰的 D003 域。
+- 在工位运行 v0.6 E3 harness(相对路径 import 产品 TS)前需 `pnpm install`:产品包
+  内部 bare import(@ecf/contracts 等)靠各包 node_modules 解析;validator 虽是只读
+  角色,凡执行代码(含 harness)即属"要跑测试"情形,允许安装(热店 ~10s)。
+- v0.6 Q 任务证据目录形态(经 #356–#360 终态采纳):`verify/v0.6-<domain>/` 下
+  `events.ndjson`(逐步流水)+ `e3-result.json`(汇总)+ `README.md`(绑定/拓扑/oracle
+  表/披露)+ 命名套件日志;驱动脚本(.mts)随证据入库以便复跑。
