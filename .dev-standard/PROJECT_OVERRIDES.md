@@ -67,6 +67,11 @@ only runx-product-specific facts are recorded here.
 - This account's RAM denies `AllocateEipAddress` and `DeleteBucket`; spot instances have no public egress. Artifact transport that works: OSS bucket + presigned GET over the `*-internal` endpoint, sha256 verified on the VM (same shape as the I001 chain).
 - Cloud Assistant specifics (RunCommand/DescribeInvocationResults/`Success`/`InstanceId.1`) are in the workspace AGENTS.md cloud section.
 
+### Qualification scope (do not promote local proofs to release PASS)
+
+- Q01 #356 and Q04 #359 have a bounded `QUALIFIED` terminal for the recorded security/API and Aliyun image chain respectively. Q02 #357 is `BLOCKED_MISSING_EVIDENCE` for **two independent real hosts** (the local NFS fence uses two containers on one WSL2 kernel). Q03 #358 is `BLOCKED_MISSING_EVIDENCE` for the separate **Cell/NFS host-route** (the BuildKit/job namespace proxy probes passed). Q06 #360 is `BLOCKED_MISSING_EVIDENCE` for the real **external ingress provider + domain** (local guard probes passed). Treat all gaps as restricted modes and Q07 HOLD where frozen P0 journeys depend on them; do not infer a complete four-cell equivalence or release PASS.
+- For OSS presigned download probes, never log raw query-string credentials (including `OSSAccessKeyId` and `Signature`) or include them in tracked events/README/terminal comments. Evidence PR #408 required redaction of a historical logged URL; committed sanitized successor protects future runs. Avoid `set -x` for any command containing temporary signed URLs, and apply redaction **before** durable logging.
+
 ### v0.6 W5 E3 operational notes
 
 - `test/store-single-active.test.ts`(D003 域,T02/T08)对机器负载敏感:全量并行下偶发
