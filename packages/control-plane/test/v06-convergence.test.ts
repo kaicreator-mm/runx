@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { BuildRequestSchema, sha256Hex, stableStringify } from "@ecf/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { BuildRequestSchema, RuntimeRefSchema, sha256Hex, stableStringify } from "@ecf/contracts";
 import type { ApplicationPrincipalSubject } from "@ecf/contracts";
 import { applicationAssertionProof } from "../src/application-gateway.ts";
 import { V06_ROUTE_PATHS } from "../src/api.ts";
@@ -245,6 +245,84 @@ describe("X01 v0.6 central convergence", () => {
     expect(foreign.statusCode).toBe(200);
     expect(foreign.json()).toEqual({ status: "OK", result: null });
     // A read projection must not enqueue privileged Job, runtime or provider work.
+    expect(h.jobs.list()).toHaveLength(0);
+  });
+
+  it("CJ1 READY projection exposes only verified same-tenant JobSpec.runtime digest", async () => {
+    h = makeHarness(
+      { effectiveTenant: DOMAIN.tenant, principalChannel: { secret: SECRET } },
+      { v06DeploymentDomain: DOMAIN },
+    );
+    const request = BuildRequestSchema.parse({
+      request_id: "req-ready",
+      source: {
+        source_id: "src-ready", tenant: DOMAIN.tenant,
+        context_ref: "private/context-ready.tar",
+        context_hash: "sha256:" + "b".repeat(64),
+        dockerfile_path: "Dockerfile", uploaded_by: "operator",
+      },
+      target: null, args: {}, platform: "linux/amd64", secrets: [],
+    });
+    h.store.claimBuildOperation({
+      operationId: "build-ready", tenant: DOMAIN.tenant,
+      requestKey: "key-ready", inputHash: "fingerprint-ready",
+      operationToken: "PRIVATE_BUILD_TOKEN",
+      source: request.source, request, createdAt: "2026-10-13T00:00:00.000Z",
+    });
+    const originalRead = h.store.getBuildOperation.bind(h.store);
+    vi.spyOn(h.store, "getBuildOperation").mockImplementation((id) => {
+      const found = originalRead(id);
+      return id === "build-ready" && found != null
+        ? { ...found, state: "READY" as const } : found;
+    });
+    const revision = {
+      tenant: DOMAIN.tenant, build_id: "build-ready",
+      state: "READY", revision_id: "ready-revision-1",
+      publication: { complete: true, platform_verified: true, verified_at: "2026-10-13T00:00:00.000Z" },
+      repository: "registry.example/tenant/runtime",
+      manifest_digest: "sha256:" + "a".repeat(64),
+      build_token: "SECRET_REVISION_BUILD_TOKEN",
+      provenance_ref: "private/provenance/source",
+      evidence_ref: "private/evidence/receipt",
+    } as unknown as ReturnType<typeof h.store.listRevisions>[number];
+    const list = vi.spyOn(h.store, "listRevisions").mockReturnValue([revision]);
+    const query = async (resource_ref: string, nonce: string) => {
+      const q = { kind: "build.status", resource_ref };
+      const response = await h!.api.inject({
+        method: "POST", url: V06_ROUTE_PATHS.mcpQuery,
+        payload: envelope({
+          path: V06_ROUTE_PATHS.mcpQuery,
+          operationKey: "v06:mcp:query",
+          request: q, field: "query", nonce,
+        }),
+      });
+      expect(response.statusCode).toBe(200);
+      return response.json();
+    };
+    const ready = await query("build-ready", "ready-digest-good");
+    const ref = ready.result.runtime_ref;
+    expect(RuntimeRefSchema.parse(ref)).toEqual({
+      image: "registry.example/tenant/runtime", digest: "sha256:" + "a".repeat(64),
+    });
+    expect(ready.result.revision_id).toBe("ready-revision-1");
+    for (const forbidden of [
+      "PRIVATE_BUILD_TOKEN", "SECRET_REVISION_BUILD_TOKEN",
+      "private/context", "private/provenance", "private/evidence",
+      "backend_result", "operation_token",
+    ]) expect(JSON.stringify(ready)).not.toContain(forbidden);
+    list.mockReturnValue([{
+      ...revision, publication: { complete: false, platform_verified: false },
+    }]);
+    const unverified = await query("build-ready", "ready-digest-unverified");
+    expect(unverified.result).not.toHaveProperty("runtime_ref");
+    list.mockReturnValue([{
+      ...revision, tenant: "foreign-tenant",
+    }]);
+    const foreign = await query("build-ready", "ready-digest-foreign");
+    expect(foreign.result).not.toHaveProperty("runtime_ref");
+    list.mockReturnValue([revision, revision]);
+    const ambiguous = await query("build-ready", "ready-digest-duplicate");
+    expect(ambiguous.result).not.toHaveProperty("runtime_ref");
     expect(h.jobs.list()).toHaveLength(0);
   });
 
