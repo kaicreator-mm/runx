@@ -60,6 +60,8 @@ import {
   stableStringify,
 } from "@ecf/contracts";
 import { createBuildAdapter } from "./build-adapter/index.ts";
+import { createV06QualifiedBuildBackend } from "./v06-qualified-build-owner.ts";
+import type { V06TrustedBuildHostBinding } from "./v06-qualified-build-owner.ts";
 import type { BuildAdapter } from "./build-adapter/index.ts";
 import { AllocationManager } from "./allocation.ts";
 import type { LeaseManager } from "./leases.ts";
@@ -91,6 +93,7 @@ import type { Store } from "./store/sqlite.ts";
 // ---------------------------------------------------------------------------
 
 export const BUILD_BACKEND_UNCONFIGURED = "build_backend_unconfigured";
+export const V06_BUILDER_HOST_UNQUALIFIED = "v06_builder_host_unqualified";
 export const REGISTRY_UNCONFIGURED = "registry_unconfigured";
 export const MANIFEST_VERIFIER_UNCONFIGURED = "manifest_verifier_unconfigured";
 export const STORAGE_UNCONFIGURED = "storage_unconfigured";
@@ -143,7 +146,7 @@ export function capabilityReason(admission: CapabilityAdmission): string | null 
 // Strict deps admission (WIR001-DC-MN-COMP-1; RES001/CHK002 precedent).
 // ---------------------------------------------------------------------------
 
-const BASE_DEPS_KEYS: readonly string[] = ["store", "config", "leases", "pool", "offerEngine", "storage", "clock"];
+const BASE_DEPS_KEYS: readonly string[] = ["store", "config", "leases", "pool", "offerEngine", "storage", "clock", "v06DeploymentDomain", "v06QualifiedBuildHost"];
 const SERVICES_DEPS_KEYS: readonly string[] = ["base", "registry", "v06DeploymentDomain", "assertionVerifier"];
 
 export interface EnvironmentDomainBaseDeps {
@@ -155,6 +158,10 @@ export interface EnvironmentDomainBaseDeps {
   /** Persistent layer; required to compose the RT002 build adapter and the API002 gateway storage seams. */
   storage?: StorageBackend;
   clock?: Clock;
+  /** Privileged composition only, never a request/body/config-file override. */
+  v06DeploymentDomain?: V06DeploymentDomain;
+  /** Concrete N01 host gate, must be derived on the real Build Host. */
+  v06QualifiedBuildHost?: V06TrustedBuildHostBinding;
 }
 
 export interface EnvironmentDomainBase {
@@ -424,7 +431,15 @@ export function composeEnvironmentDomainBase(deps: EnvironmentDomainBaseDeps): E
       ? STORAGE_UNCONFIGURED
       : !registryConfigured
         ? REGISTRY_UNCONFIGURED
-        : null;
+        : deps.v06DeploymentDomain != null && (
+            deps.v06QualifiedBuildHost == null ||
+            deps.v06QualifiedBuildHost.profile.effective_tenant !== deps.v06DeploymentDomain.tenant ||
+            deps.v06QualifiedBuildHost.profile.cell_id !== deps.v06QualifiedBuildHost.linux_builder_host.trusted_cell_id ||
+            deps.v06QualifiedBuildHost.profile.network_context !== "buildkit_builder" ||
+            deps.v06QualifiedBuildHost.adapter.profile_revision !== deps.v06QualifiedBuildHost.profile.revision
+          )
+          ? V06_BUILDER_HOST_UNQUALIFIED
+          : null;
   const capabilityStatus: EnvironmentCapabilityStatus = {
     build:
       buildReason == null
@@ -485,12 +500,26 @@ export function composeEnvironmentDomainBase(deps: EnvironmentDomainBaseDeps): E
   // driven through the composed verifier to the READY revision row before the
   // admission response returns (the INT001 defect: real builds previously
   // stopped at VERIFYING with an empty runtime_revisions table).
+  // v0.6 MUST use the concrete N01 gate for every BuildKit invocation.
+  // The legacy RT002 BuildAdapter is retained ONLY for v0.5.1 deployments.
+  const qualifiedBackend =
+    buildReason == null && deps.v06DeploymentDomain != null &&
+    deps.v06QualifiedBuildHost != null && buildGroup != null && deps.storage != null
+      ? createV06QualifiedBuildBackend({
+          adapterConfig: buildGroup.adapter,
+          storage: deps.storage,
+          deploymentTenant: deps.v06DeploymentDomain.tenant,
+          host: deps.v06QualifiedBuildHost,
+        })
+      : null;
   const runtimeRevisions = new ComposedBuildCommitRevisions({
     store,
     backend:
-      buildReason == null && buildAdapter != null
+      buildReason == null && deps.v06DeploymentDomain == null && buildAdapter != null
         ? buildAdapter
-        : disabledBuildBackend(buildReason ?? MANIFEST_VERIFIER_UNCONFIGURED),
+        : buildReason == null && qualifiedBackend != null
+          ? qualifiedBackend
+          : disabledBuildBackend(buildReason ?? V06_BUILDER_HOST_UNQUALIFIED),
     capability: buildGroup != null ? buildGroup.adapter.capability : DISABLED_BUILD_CAPABILITY,
     verifier: manifestVerifier,
     now: clock,
