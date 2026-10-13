@@ -287,7 +287,7 @@ describe("X01 v0.6 central convergence", () => {
     } as unknown as ReturnType<typeof h.store.listRevisions>[number];
     const list = vi.spyOn(h.store, "listRevisions").mockReturnValue([revision]);
     const query = async (resource_ref: string, nonce: string) => {
-      const q = { kind: "build.status", resource_ref };
+      const q = { kind: "build.status", resource_ref, limit: 50 };
       const response = await h!.api.inject({
         method: "POST", url: V06_ROUTE_PATHS.mcpQuery,
         payload: envelope({
