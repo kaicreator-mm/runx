@@ -1,0 +1,59 @@
+{
+  "oracles": {
+    "H1": "PASS",
+    "H2": "PASS",
+    "H8": "PASS",
+    "H5": "PASS",
+    "H7": "PASS",
+    "H3": "PASS",
+    "H1r": "PASS",
+    "H4": "PASS",
+    "H9": "PASS",
+    "H6": "PASS"
+  },
+  "env": {
+    "provider": {
+      "kind": "operator-managed frp 0.61.2 (stable lifecycle managed tunnel)",
+      "frpsHost": "8.130.176.84",
+      "instanceId": "(env)",
+      "region": "cn-wulanchabu",
+      "control": "7000 (SG workstation-only)",
+      "adminApi": "7555 (SG workstation-only)",
+      "routes": "g7->7501 public, g8->7502 public"
+    },
+    "hostname": "8-130-176-84.sslip.io",
+    "workerCompartment": "WSL2 host processes bound 127.0.0.1:18081/18082 only (loopback; zero externally addressable surface); host->bridge TCP broken this VM boot, disclosed in ENV",
+    "guard": "REAL product guard x2 (g7 pinned / g8 rolled), loopback-only inside WSL",
+    "cp": "REAL product currentness reader over SqliteStore",
+    "vantage": "HOST_B curl over public internet to 8-130-176-84.sslip.io",
+    "driver": {
+      "node": "v24.21.0",
+      "platform": "win32"
+    }
+  },
+  "oracleVerdict": "ALL_ORACLES_PASS",
+  "cleanup": {
+    "wsl": {
+      "rc": "1253  1254  1321  1624  1283WSL_CLEAN_RC=0",
+      "listenersLeft": "NONE"
+    },
+    "hostB": {
+      "rc": "HOST_B_CLEAN_RC=0",
+      "frps": "NO_FRPS"
+    },
+    "note": "SG rules for 7000/7501/7502/7555 are released with the security group at host-b.mjs teardown (instance kept from Q02 run)"
+  },
+  "disposition": "REAL_MANAGED_TUNNEL_EXTERNAL_VANTAGE_EXECUTED",
+  "providerIdentity": {
+    "kind": "operator-managed stable managed tunnel (frp 0.61.2) on independently booted Aliyun Ubuntu Build Host",
+    "frps": {
+      "host": "8.130.176.84",
+      "instanceId": "(env)",
+      "region": "cn-wulanchabu"
+    },
+    "hostname": "8-130-176-84.sslip.io",
+    "dnsControl": "public magic DNS (sslip.io) resolving the program-owned EIP; no account-based DNS zone existed (disclosed in #415); record CRUD control not exercised",
+    "disclosed": "frp is an operator-managed equivalent provider per controller instruction; Cloudflare Quick Tunnels NOT used (cannot close stable CJ6)"
+  },
+  "finishedAt": "2026-10-13T13:00:37.366Z"
+}
