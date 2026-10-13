@@ -1,0 +1,38 @@
+# WSL-side identity
+cc
+# date: 2026-10-13T07:28:51Z
+=== credentials (exact names, values never printed) ===
+ABSENT CLOUDFLARE_API_TOKEN
+ABSENT CLOUDFLARE_API_KEY
+ABSENT CLOUDFLARE_ACCOUNT_ID
+ABSENT CLOUDFLARE_EMAIL
+ABSENT CLOUDFLARE_TUNNEL_TOKEN
+ABSENT CF_API_TOKEN
+ABSENT CF_API_KEY
+ABSENT CF_ACCOUNT_ID
+ABSENT CF_TUNNEL_TOKEN
+ABSENT NGROK_AUTHTOKEN
+ABSENT NGROK_API_KEY
+ABSENT NGROK_TOKEN
+ABSENT TUNNEL_TOKEN
+ABSENT TUNNEL_AUTHTOKEN
+ABSENT TAILSCALE_AUTHKEY
+ABSENT FRP_TOKEN
+ABSENT FRPS_TOKEN
+ABSENT CLOUDFLARE_ORIGIN_CERT
+--- any env var whose NAME matches provider pattern (names only):
+(none)
+--- rc/profile files mentioning provider tokens (file names only):
+(none)
+=== tunnel tools on PATH ===
+ABSENT cloudflared (not on PATH)
+ABSENT ngrok (not on PATH)
+ABSENT frpc (not on PATH)
+ABSENT frps (not on PATH)
+ABSENT tailscaled (not on PATH)
+ABSENT tailscale (not on PATH)
+=== common tunnel config locations ===
+(none of the standard config dirs exist)
+=== tunnel-related processes (names only) ===
+=== systemd units for tunnels (names only) ===
+(no tunnel units)

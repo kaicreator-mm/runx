@@ -1,0 +1,4 @@
+# locate ecf-wp compose project (how gitea/woodpecker are exposed)
+# date: 2026-10-13T07:29:55Z
+
+error: no such object: ecf-wp-gitea-1

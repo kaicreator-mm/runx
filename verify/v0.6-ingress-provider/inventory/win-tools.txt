@@ -1,0 +1,12 @@
+# Windows-side tunnel tool availability probe
+# date: 2026-10-13T07:27:53Z
+ABSENT cloudflared (not on PATH)
+ABSENT ngrok (not on PATH)
+ABSENT frpc (not on PATH)
+ABSENT frps (not on PATH)
+ABSENT tailscaled (not on PATH)
+ABSENT tailscale (not on PATH)
+--- common install locations:
+(no cloudflared dirs)
+(no ngrok dir)
+(no tailscale dir)
