@@ -1,0 +1,87 @@
+# runx v0.6 Q07 — Release Qualification evidence audit / HOLD
+
+**Status: RELEASE_HOLD — NOT a release, tag, full-regression PASS or grant of qualification.**
+
+```ini
+PROGRAM=#318
+GATE=#362
+BASE_HEAD=ca4d2ebcd5052fb77f9ea9e2fef8bba601729890
+BASE_TREE=977e61ebfa38e5421b543f72684db181976d0c17
+FROZEN_PRD_BLOB=c389060c964b038c63281e7621a1badefbefe9b9
+FROZEN_L1_BLOB=c613ac8e03e56b873caeb0a947471b72092b34d8
+FROZEN_L2_BLOB=b614628c4c2f5bc336fab13283d439fe98bc5fdb
+FROZEN_DAG_BLOB=f7b9b417b46a13d9f417351b4bcc7281f75ef9e1
+Q_PREDECESSORS=#356;#357;#358;#359;#360;#361_ALL_TERMINAL_AND_CLOSED
+RELEASE_QUALIFIED=NO
+TAG_AUTHORIZED=NO
+```
+
+The one newer PR #410 is **evidence only**; it did not change product source. The qualified capability set is bounded; a local-real test is not a cross-host/provider qualification. The Q05 raw `ALL_ORACLES_PASS` means the *selected diagnostic harness assertions* passed, not that the frozen four-cell Product matrix passed.
+
+## Frozen PRD critical journeys: exact normative numbering
+
+**Frozen Product authority** is `docs/product/PRD-v0.6-review-candidate-r1.md` (blob above). Program/DAG comments sometimes use older numbers; below is the binding mapping.
+
+| Frozen PRD journey | Evidence received | Release assessment |
+|---|---|---|
+| **CJ1** MCP/HTTP build→run→logs→terminate, same principal/tenant | #356 real CP/Admin security/HTTP/MCP checks plus X01 source review | **PARTIAL / HOLD** — source owner-safe unimplemented high-level build/service actions remain `UNSUPPORTED`; no end-to-end complete CJ1 proof |
+| **CJ2** Workspace survives replacing Worker with correct writer fence | #357 real NFS within one WSL2 kernel using separated client containers; #361 local NFS diagnostic | **HOLD** — independent physical Worker A/B host replacement and fenced stale writer proof missing |
+| **CJ3** npm/PyPI/OCI/BuildKit locality, distinct routes, integrity | #358 real builder/job namespaces + bounded proxy/metadata deny/bytes | **HOLD** — separate Cell/NFS host-route E3 and full protocol/origin proof not qualified |
+| **CJ4** prepared Cloud Runtime Image, distinct fresh boot | #359 Aliyun `cn-wulanchabu` Q04 observed image, boot, ABI, deps, secret absence | **QUALIFIED for pinned image production tuple only** — not a claim about Native execution parity or future image defaults |
+| **CJ5** Docker/Native × Local/NFS equivalence | #361 Docker+Local executed; Docker+NFS raw local diagnostic; Native C/D typed unsupported | **HOLD** — formal B=NFS unsupported due Q02/Q03; Native C/D `NOT_RUN_UNSUPPORTED`; no four-cell PASS |
+| **CJ6** stable private-Worker authorized Service HTTP(S) through IngressProvider | #360 guard/currentness local E3, no real external provider/domain | **HOLD** — real tunnel/provider, DNS/domain control, public/auth policy, epoch replacement and outage external requests missing |
+| **CJ7** total cost of proposed defaults | #361 local workload bytes/latency and referenced #359 cloud image cost | **PARTIAL / HOLD for optimization-default promotion** — NFS cross-host, provider ingress, measured external origin and full operational spend not comparable; no default promotion |
+| **CJ8** disabled/provider-failure isolation | Source tests, #358 relay-off and #360 CP/route fail-closed subset | **PARTIAL / HOLD** — real provider outage/host recovery + release-level restart/upgrade/migration not exercised |
+
+### Conditional status register
+
+- Docker+Local: **QUALIFIED within the pinned local tested tuple**, not a full v0.6 release claim.
+- Docker+NFS: **local-real A/B diagnostics executed**, but **NOT_RUN_UNSUPPORTED for formal qualification** pending Q02 independent hosts + Q03 Cell/NFS host path. No prod opt-in/default.
+- Native+Local / Native+NFS: **NOT_RUN_UNSUPPORTED**, runtime admission/dispatch rejects as designed; Q04 image-only proof does not override this.
+- External Service exposure: **BLOCKED_MISSING_EVIDENCE**; never infer HEALTHY from provider config or local guard.
+- Squid/BuildKit bounded egress: qualified only for verified builder/job-netns isolated route, not for a distinct NFS/Cell-host route.
+- Cloud provider image: qualified for recorded Q04 tuple only, NOT generalized to an arbitrary provider account/VM.
+
+## Version release gates — factual status
+
+| Release gate | Present evidence | Q07 disposition |
+|---|---|---|
+| Exact Product/L2/DAG source currentness | Frozen blob identities pinned above | **PRESERVED** at this integration HEAD |
+| Independent source reviews | Predecessor scoped PASS and exact-head merge/waiver records | **SOURCE PASS only** — not Release PASS |
+| Affected suites | X01 R1 @#403 all selected suites passed; Q05 named 19/19 passed | **Scoped PASS**, not a full release test |
+| Full regression | Q05 reports **2196 passed, 1 failed** `store-single-active T08 READONLY` in Linux-root posture, non-root positive only | **NOT PASS**; must reproduce/repair or establish independent exact-host gate posture per ADS |
+| Real NFS two-host/physical fence | One-kernel container topology only | **BLOCKED_MISSING_EVIDENCE** |
+| Host/Builder/NFS network policy | Builder+Job isolation, no separate NFS host path | **BLOCKED_MISSING_EVIDENCE** |
+| Real IngressProvider external path | None; guard-only E3 | **BLOCKED_MISSING_EVIDENCE** |
+| Full four-cell equivalence | Only Docker+Local formally admitted | **NOT QUALIFIED** |
+| Confidential Hidden Validation | No current version-closure result supplied | **NOT RUN / NOT OBSERVED** |
+| Complete packaging/install/upgrade/rollback | No exact version-closure evidence supplied | **NOT RUN / NOT OBSERVED** |
+| Provider/host restart, migration, outage journeys | Only some bounded negative probes | **PARTIAL, not Release PASS** |
+| CI | Development-only CI-unavailable waivers at predecessor exact SHAs | **NOT RELEASE CI PASS**; release waiver ungranted |
+| Independent Release Qualification review | Not yet performed on a closing exact SHA | **NOT RUN** |
+| Tag/baseline | Not authorized | **NO RELEASE TAG** |
+
+## Minimum remediation / admission order
+
+1. **Q02 real two independent hosts:** prove A is physically fenced, B does not gain RW before fence, old A stays unable to write across partition/rejoin, checkpoint and RO app readback. Attach original provider/host IDs, exact commands, negative outputs and cleanup; do not copy local container PASS.
+2. **Q03 separate Cell/NFS host route:** real host-path enforcement, source integrity, metadata deny, bounded origin/proxy, proxy-down no direct fallback, bytes; distinct from BuildKit/Job netns.
+3. **Q06 real ingress-provider/domain:** provide approved temporary domain/provider profile; Worker has no public IP, stable Cell guard endpoint, authenticated/public policy, old-route denial after epoch/replacement when provider withdraw fails, CP outage, live-stream revalidation, cleanup. Without provider/domain credentials no external E3 can be executed by GitHub/Web.
+4. **CJ1/CJ5 product scope decision:** complete owner-safe build/service positive path and qualified Native if part of frozen P0, OR obtain a formal Product/L2/DAG amendment narrowing P0 (not an implicit Q waiver). Docker+NFS cannot be default in the present qualification state.
+5. **Full release validation:** clean Node24/pnpm install and full regression in supported user/permissions posture; handle `store-single-active T08` READONLY failure; full critical journeys, confidential Hidden Validation, packaging/install/upgrade/rollback and independent Release Review.
+6. **Only after all blockers close:** new exact integration SHA/tree and qualification PASS, separate release CI/waiver determination, tag/baseline. Never reuse development PR waivers as Release PASS.
+
+## Controller disposition
+
+```ini
+DECISION=RELEASE_HOLD
+FROZEN_P0_GAPS=CJ1;CJ2;CJ3;CJ5;CJ6;CJ7;CJ8
+CI=NOT_RELEASE_PASS
+FULL_REGRESSION=NOT_PASS
+HIDDEN_VALIDATION=NOT_OBSERVED
+PACKAGING=NOT_OBSERVED
+INDEPENDENT_RELEASE_REVIEW=NOT_RUN
+Q07_TASK_STATE=OPEN_PENDING_REMEDIATION
+RELEASE_TAG=FORBIDDEN
+```
+
+This report is a **negative qualification evidence checkpoint** only, meant to avoid spending on a false-positive release. It is NOT a reviewed successful closure. Q07 stays open until missing real evidence and release-level gates are resolved or an authorized Product amendment changes the frozen promise.
