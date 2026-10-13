@@ -1,0 +1,25 @@
+{"t":"2026-10-12T19:24:59.968Z","oracle":"ENV","step":"identity","note":"real Linux host facts","detail":{"uname":"Linux Nilar 6.18.40.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Fri Jul 31 22:12:15 UTC 2026 x86_64 GNU/Linux","docker":"29.1.3","nft":"nftables v1.1.6 (Commodore Bullmoose #7)","squid":"Squid Cache: Version 7.2","commit":"676fbc1bf8c38c13c0e96ef8582e0c9a267eb4d6\nbccda136fe16f56e284929e3ae0a9d683aad9bd1","uid":"0"}}
+{"t":"2026-10-12T19:25:00.006Z","oracle":"ENV","step":"origin_lo_alias","note":"PASS 1"}
+{"t":"2026-10-12T19:25:00.025Z","oracle":"ENV","step":"origin_server","note":"fixture origin listening on 10.220.53.1:8080","detail":{"pid":8687}}
+{"t":"2026-10-12T19:25:00.066Z","oracle":"ENV","step":"dns_lo_alias","note":"PASS 1"}
+{"t":"2026-10-12T19:25:00.076Z","oracle":"ENV","step":"dns_fixture","note":"DNS responder on 10.220.53.53:53 answering probe.ecf.internal -> 198.51.100.10"}
+{"t":"2026-10-12T19:25:03.201Z","oracle":"ENV","step":"squid_up","note":"PASS native squid listening on 13128: sockets=1"}
+{"t":"2026-10-12T19:25:03.227Z","oracle":"ENV","step":"squid_effective_policy","note":"PASS manager dump canonical len=6574 metadata_deny@745 deny_all@851"}
+{"t":"2026-10-12T19:25:03.567Z","oracle":"ENV","step":"holder_q03-holder-builder","note":"PASS pid=8821 inode=4026532924 id=d468d98e76c9"}
+{"t":"2026-10-12T19:25:03.949Z","oracle":"ENV","step":"holder_q03-holder-job","note":"PASS pid=8911 inode=4026533026 id=e604df746d46"}
+{"t":"2026-10-12T19:25:03.949Z","oracle":"ENV","step":"distinct_namespaces","note":"PASS builder inode=4026532924 job inode=4026533026"}
+{"t":"2026-10-12T19:25:04.584Z","oracle":"O1_builder_gate","step":"install_receipt","note":"PASS receipt={\"profile_revision\":\"q03-prof-1\",\"source_policy_revision\":\"2c12ab09afae9aec47f3541b81ab0e60a4c49ea2bc37b34509269828d3c4dda8\",\"effective_tenant\":\"q03-tenant\",\"cell_id\":\"cell-q03\",\"endpoint_ref\":\"squid://127.0.0.1:13128\",\""}
+{"t":"2026-10-12T19:25:04.594Z","oracle":"O1_builder_gate","step":"live_ruleset_head","note":"{\"nftables\": [{\"metainfo\": {\"version\": \"1.1.6\", \"release_name\": \"Commodore Bullmoose #7\", \"json_schema_version\": 1}}, {\"table\": {\"family\": \"inet\", \"name\": \"ecf_job\", \"handle\": 1}}, {\"chain\": {\"family\""}
+{"t":"2026-10-12T19:25:04.977Z","oracle":"O3_bounded_proxy","step":"allowed_origin_via_proxy","note":"PASS origin-content /npm/express bytes-0123456789\nRC=0"}
+{"t":"2026-10-12T19:25:05.299Z","oracle":"O3_bounded_proxy","step":"denied_dst_via_proxy","note":"PASS wget: server returned error: HTTP/1.1 403 Forbidden\nRC=1"}
+{"t":"2026-10-12T19:25:11.619Z","oracle":"O3_bounded_proxy","step":"direct_origin_dropped","note":"PASS wget: download timed out\nRC=1"}
+{"t":"2026-10-12T19:25:16.927Z","oracle":"O5_metadata_deny","step":"gate_level","note":"PASS wget: download timed out\nRC=1"}
+{"t":"2026-10-12T19:25:17.297Z","oracle":"O5_metadata_deny","step":"proxy_level","note":"PASS wget: server returned error: HTTP/1.1 403 Forbidden\nRC=1"}
+{"t":"2026-10-12T19:25:17.304Z","oracle":"O5_metadata_deny","step":"squid_denials","note":"squid access log metadata lines=3"}
+{"t":"2026-10-12T19:25:17.741Z","oracle":"O6_measured_bytes","step":"origin served delta=43B squid_access_lines=9","note":"PASS [object Object]"}
+{"t":"2026-10-12T19:25:23.816Z","oracle":"O4_proxy_failure","step":"squid_stopped","note":"PASS port listeners after shutdown=0"}
+{"t":"2026-10-12T19:25:24.123Z","oracle":"O4_proxy_failure","step":"proxied_request_fails","note":"PASS wget: can't connect to remote host (10.221.233.1): Connection refused\nRC=1"}
+{"t":"2026-10-12T19:25:30.427Z","oracle":"O4_proxy_failure","step":"no_direct_fallback","note":"PASS wget: download timed out\nRC=1"}
+{"t":"2026-10-12T19:25:31.498Z","oracle":"O4_proxy_failure","step":"product_receipt_null_when_relay_down","note":"PASS observeInstalled=null"}
+{"t":"2026-10-12T19:25:31.520Z","oracle":"O2_netns_separation","step":"independent_namespaces","note":"PASS job ns ecf_job chains=0 (builder ns has gate); distinct inodes verified earlier"}
+{"t":"2026-10-12T19:25:31.791Z","oracle":"CLEANUP","step":"teardown","note":"holders removed, squid stopped, lo alias removed","detail":{"rcs":[0,0,0],"leftoverQ03Containers":"0"}}
