@@ -517,7 +517,9 @@ export function composeEnvironmentDomainBase(deps: EnvironmentDomainBaseDeps): E
       ? createV06QualifiedBuildBackend({
           adapterConfig: buildGroup.adapter,
           storage: deps.storage,
+          store,
           deploymentTenant: deps.v06DeploymentDomain.tenant,
+          deploymentId: deps.v06DeploymentDomain.deployment_id,
           host: deps.v06QualifiedBuildHost,
         })
       : null;
