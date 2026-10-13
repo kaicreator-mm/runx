@@ -3,6 +3,8 @@ import { BuildRequestSchema, NetworkSpecSchema } from "@ecf/contracts";
 import type { StorageBackend, StorageObjectMeta } from "@ecf/contracts";
 import { EnforcerIdentitySchema, JobGateTopologySchema } from "@ecf/network";
 import { makeHarness } from "./fakes.ts";
+import { isV06BuilderLeaseCurrent } from "../src/v06-qualified-build-owner.ts";
+import type { LeaseRecord, Store } from "../src/store/sqlite.ts";
 import type { Harness } from "./fakes.ts";
 
 const DOMAIN = { tenant: "test-deploy", deployment_id: "test-deploy" } as const;
@@ -112,6 +114,39 @@ const principal = {
   deployment_id: DOMAIN.deployment_id, request_id: "transport-request-01",
 };
 
+describe("CJ1 authoritative CP builder lease currentness", () => {
+  const at = new Date("2026-10-14T00:00:00.000Z");
+  const valid = {
+    lease_id: OWNER.leaseId, epoch: OWNER.epoch,
+    tenant: DOMAIN.tenant, deployment: DOMAIN.deployment_id,
+    state: "Active", expires_at: "2026-10-14T00:01:00.000Z",
+  } as LeaseRecord;
+  const check = (lease: LeaseRecord | undefined) =>
+    isV06BuilderLeaseCurrent({
+      store: { getLease: () => lease } as Pick<Store, "getLease">,
+      owner: OWNER, tenant: DOMAIN.tenant, deployment: DOMAIN.deployment_id, at,
+    });
+
+  it("requires the exact Active unexpired lease from durable CP", () => {
+    expect(check(valid)).toBe(true);
+    expect(check(undefined)).toBe(false);
+    for (const invalid of [
+      { lease_id: "other-lease" }, { epoch: OWNER.epoch + 1 },
+      { tenant: "foreign" }, { deployment: "other-deploy" },
+      { state: "Releasing" }, { state: "Released" },
+      { state: "Interrupted" }, { state: "Lost" },
+      { expires_at: "2026-10-14T00:00:00.000Z" },
+      { expires_at: "not-a-time" },
+    ]) {
+      expect(check({ ...valid, ...invalid } as LeaseRecord)).toBe(false);
+    }
+    expect(isV06BuilderLeaseCurrent({
+      store: { getLease: () => { throw Error("Store unavailable"); } } as Pick<Store, "getLease">,
+      owner: OWNER, tenant: DOMAIN.tenant, deployment: DOMAIN.deployment_id, at,
+    })).toBe(false);
+  });
+});
+
 describe("CJ1 v0.6 qualified BuildKit owner composition", () => {
   let h: Harness | null = null;
   afterEach(async () => { if (h != null) await h.cp.close(); h = null; });
@@ -164,7 +199,8 @@ describe("CJ1 v0.6 qualified BuildKit owner composition", () => {
     const record = h.store.getBuildOperation(first.outcome.operation_id);
     expect(record?.state).toBe("FAILED");
     expect(record?.tenant).toBe(DOMAIN.tenant);
-    expect(binding.linux_builder_host.executor.exec).toHaveBeenCalled();
+    // No CP Active lease row exists: deny BEFORE Docker holder inspection.
+    expect(binding.linux_builder_host.executor.exec).not.toHaveBeenCalled();
     expect(binding.linux_builder_host.runtime.prepareNamespaceTarget).not.toHaveBeenCalled();
     expect(store.getBytes).not.toHaveBeenCalled();
 
