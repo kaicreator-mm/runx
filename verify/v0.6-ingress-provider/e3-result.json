@@ -1,0 +1,60 @@
+{
+  "task": "#362 Q06-E3-SUCCESSOR (RELEASE-HOLD remediation #3: real ingress-provider/domain)",
+  "claim": "Q06P-20261013T072510Z-A3DA876",
+  "inventory_verdict": "NO_REAL_PROVIDER_OR_DOMAIN_CREDENTIALS_ON_HOST (see inventory/)",
+  "external_provider_e3": "NOT_RUN_NO_CREDENTIALS",
+  "local_external_path_diagnostic": {
+    "note": "Windows host client (separate OS kernel + TCP stack) -> guard bound inside WSL over real TCP (WSL2 mirrored networking). DIAGNOSTIC ONLY — not a cross-host/provider qualification; never cite as release evidence for an external provider.",
+    "client_verdict": "LOCAL_EXTERNAL_PATH_DIAGNOSTIC_PASS"
+  },
+  "disposition": "BLOCKED_MISSING_EVIDENCE",
+  "release_qualified": false,
+  "exposure_state": "UNAVAILABLE",
+  "phase": "done",
+  "env": {
+    "network": "q06pnet 172.31.204.0/24",
+    "worker_running": true,
+    "worker_published_ports": ""
+  },
+  "ready": {
+    "probe_body": "\"worker-response-v1\\n\"",
+    "cp_reads": 1,
+    "worker_req_lines": 1
+  },
+  "worker_hits": {
+    "after_ready": 1,
+    "final": 5,
+    "expected_final": 5,
+    "retired_execution_never_invoked": true
+  },
+  "cleanup": {
+    "worker_rm_rc": 0,
+    "network_rm_rc": 0
+  },
+  "client": {
+    "oracles": {
+      "H1": "PASS",
+      "H2": "PASS",
+      "H8": "PASS",
+      "H5": "PASS",
+      "H3": "PASS",
+      "H7": "PASS",
+      "H4": "PASS",
+      "H6": "PASS"
+    },
+    "latencies": {
+      "H1": [
+        7,
+        10
+      ]
+    },
+    "chosen": {
+      "guard_base": "http://192.168.100.245:18091",
+      "cp_base": "http://192.168.100.245:18092",
+      "guard_probe_ms": 53
+    },
+    "verdict": "LOCAL_EXTERNAL_PATH_DIAGNOSTIC_PASS",
+    "finishedAt": "2026-10-13T07:45:02.441Z"
+  },
+  "finishedAt": "2026-10-13T07:45:04.440Z"
+}

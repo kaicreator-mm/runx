@@ -1,0 +1,20 @@
+# DNS domain-control probe: is there ANY managed domain / hosted zone on this host?
+# date: 2026-10-13T07:33:30Z
+## registrar/h hosted-zone credential env names (values never printed):
+ABSENT AWS_ACCESS_KEY_ID
+ABSENT AWS_SECRET_ACCESS_KEY
+ABSENT AWS_DEFAULT_REGION
+ABSENT DNSIMPLE_TOKEN
+ABSENT DIGITALOCEAN_ACCESS_TOKEN
+ABSENT DO_API_TOKEN
+ABSENT HETZNER_DNS_API_TOKEN
+ABSENT GO
+ABSENT daddy_API_KEY
+ABSENT GODADDY_API_KEY
+ABSENT NAMECOM_TOKEN
+ABSENT VERCEL_TOKEN
+ABSENT NETLIFY_AUTH_TOKEN
+## windows dns client config (context only):
+## conclusion inputs: no hosted-zone tooling (aws CLI?):
+aws ABSENT
+wrangler ABSENT

@@ -1,0 +1,18 @@
+# Docker Desktop (Windows engine) containers with port exposure
+# date: 2026-10-13T07:29:20Z
+## docker ps (all)
+verdaccio-npm-cache	Up 2 hours	0.0.0.0:14873->4873/tcp, [::]:14873->4873/tcp
+woodpecker-agent-local	Up 2 hours	
+ecf-n002-egress	Exited (255) 9 days ago	
+ecf-n002-worker	Exited (255) 9 days ago	
+iso196-eval-2	Exited (137) 12 days ago	
+iso196-eval-1	Exited (137) 12 days ago	
+uxh185c4ca1-postgis	Exited (255) 13 days ago	127.0.0.1:15436->5432/tcp
+uxh-r3c4erd1-postgis	Exited (255) 13 days ago	0.0.0.0:15435->5432/tcp
+uxh-r3c4h1-postgis	Exited (255) 13 days ago	127.0.0.1:15434->5432/tcp
+uxh24c4-postgis	Exited (255) 13 days ago	127.0.0.1:15433->5432/tcp
+seaweedfs	Exited (255) 2 weeks ago	7333/tcp, 0.0.0.0:8333->8333/tcp, 0.0.0.0:8888->8888/tcp, 8080/tcp, 18080/tcp, 18888/tcp, 19333/tcp, 0.0.0.0:9333->9333/tcp
+postgres-18	Up 2 hours (healthy)	127.0.0.1:15432->5432/tcp
+## any published ports on running containers:
+verdaccio-npm-cache	0.0.0.0:14873->4873/tcp, [::]:14873->4873/tcp
+postgres-18	127.0.0.1:15432->5432/tcp
