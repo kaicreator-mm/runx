@@ -128,11 +128,11 @@ describe("CJ1 authoritative CP builder lease currentness", () => {
     cancel_requested: false,
     spec: { job: { tenant: DOMAIN.tenant } },
   } as JobRecord;
-  const check = (lease: LeaseRecord | undefined, job: JobRecord | undefined = boundJob) =>
+  const check = (lease: LeaseRecord | undefined, job: JobRecord | null = boundJob) =>
     isV06BuilderLeaseCurrent({
       store: {
         getLease: () => lease,
-        getJob: () => job,
+        getJob: () => job ?? undefined,
       } as Pick<Store, "getLease" | "getJob">,
       owner: OWNER, tenant: DOMAIN.tenant, deployment: DOMAIN.deployment_id, at,
     });
@@ -140,7 +140,7 @@ describe("CJ1 authoritative CP builder lease currentness", () => {
   it("requires the exact Active unexpired lease and running holder job from durable CP", () => {
     expect(check(valid)).toBe(true);
     expect(check(undefined)).toBe(false);
-    expect(check(valid, undefined)).toBe(false);
+    expect(check(valid, null)).toBe(false);
     for (const mismatch of [
       { job_id: "wrong-builder-job" }, { lease_id: "wrong-lease" },
       { state: "Completed" }, { state: "Preparing" }, { state: "Cancelled" },
