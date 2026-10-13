@@ -1,0 +1,120 @@
+{
+  "base_image": {
+    "checksum_source": "https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/cloud/nocloud_alpine-3.21.0-x86_64-uefi-cloudinit-r0.qcow2.sha512",
+    "declared_version": "3.21.0-x86_64-uefi-cloudinit-r0",
+    "publisher_verification": {
+      "key_file": "scripts/image/trust/alpine-cloud-release-key.asc",
+      "key_file_sha256": "1c326476c40944a5e55e1bf824f6e7cf7b3dbcb83f6b147d5104e53523aa7947",
+      "key_fingerprint": "F26ADFADBAE702EF7AF637459DA7EF23BFFCDF22",
+      "method": "gpgv-detached-openpgp-over-artifact-bytes",
+      "publisher": "Alpine Linux cloud images (alpinelinux.org)",
+      "signature_url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/cloud/nocloud_alpine-3.21.0-x86_64-uefi-cloudinit-r0.qcow2.asc",
+      "signature_verified": true
+    },
+    "sha256": "0561acd9fd5fbd871b7aea88a23861ee5ae192760070e6ea350f0a467c075ead",
+    "transport": {
+      "mirror": true,
+      "sidecar_status": "publisher_signature_verified_sidecar_agrees",
+      "source_url": "https://mirrors.tuna.tsinghua.edu.cn/alpine/v3.21/releases/cloud/nocloud_alpine-3.21.0-x86_64-uefi-cloudinit-r0.qcow2"
+    },
+    "trust_model": "publisher_signed_sha512_verified_before_mutation",
+    "trusted_sha512": "260cce52be3b9b190685f8445e390f1f30f45ed8ad5b6a49af07894807c2206947e0f8526c65f5d6abe3411adf5968b0b5bb1eef4fb52749f71b675bb5fd0c37",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/cloud/nocloud_alpine-3.21.0-x86_64-uefi-cloudinit-r0.qcow2"
+  },
+  "build_host": {
+    "arch": "x86_64",
+    "os": "ubuntu 26.04",
+    "qemu_img_version": "qemu-img version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.2)"
+  },
+  "build_script": {
+    "path": "scripts/inject-alpine-local.sh",
+    "sha256": "4cbe270dd310c5b2a3a88340faeb3179dbd318799238c75bda16c0209d21adb2"
+  },
+  "built_at": "2026-10-13T08:05:11Z",
+  "inputs": {
+    "agent_version": "v3.18.1",
+    "alpine_apk_repositories": [
+      "https://mirrors.tuna.tsinghua.edu.cn/alpine/v3.21/main",
+      "https://mirrors.tuna.tsinghua.edu.cn/alpine/v3.21/community"
+    ],
+    "artifacts": [
+      {
+        "checksum_source": "https://nodejs.org/dist/v24.21.0/SHASUMS256.txt",
+        "name": "node",
+        "sha256": "34ab095af8efe9018f21489d3dc19871fb5edd4f130a71469b69c05fd4e32a5e",
+        "url": "https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64-musl.tar.xz",
+        "verification": "sha256",
+        "version": "24.21.0"
+      },
+      {
+        "checksum_source": "https://go.dev/dl/",
+        "name": "go",
+        "sha256": "d0f743b33e8d8945e6b1f432edd15785c70507121d6e2a723b21285eddf8b57b",
+        "url": "https://go.dev/dl/go1.26.8.linux-amd64.tar.gz",
+        "verification": "sha256",
+        "version": "1.26.8"
+      },
+      {
+        "checksum_source": "https://github.com/woodpecker-ci/plugin-git/releases/download/2.10.1/checksums.txt",
+        "name": "plugin-git",
+        "sha256": "3798b2eb5fb2d9aadf6ffb8ee4ad9ada25e7c91adbc7aa4c05781268210153e5",
+        "url": "https://github.com/woodpecker-ci/plugin-git/releases/download/2.10.1/linux-amd64_plugin-git",
+        "verification": "sha256",
+        "version": "2.10.1"
+      },
+      {
+        "checksum_source": "https://github.com/woodpecker-ci/woodpecker/releases/download/v3.18.1/checksums.txt",
+        "name": "woodpecker-agent",
+        "sha256": "c20c24fc52bee0082ae49e197ba5d9ee8f005c5eb0cffe46d7c8957cacaea191",
+        "url": "https://github.com/woodpecker-ci/woodpecker/releases/download/v3.18.1/woodpecker-agent_linux_amd64.tar.gz",
+        "verification": "sha256",
+        "version": "v3.18.1"
+      },
+      {
+        "checksum_source": "https://registry.npmjs.org/pnpm/10.15.1 dist.shasum 8e9a3dab77f9a4336289d2488d2d31f69e88ebea (cross-confirmed by registry.npmmirror.com)",
+        "name": "pnpm",
+        "sha256": "8c53af02ae3ec1fb0ae75377f8d4d6217c2d7cbe6f03c16350cabf7493de6eff",
+        "url": "https://registry.npmjs.org/pnpm/-/pnpm-10.15.1.tgz",
+        "verification": "sha256",
+        "version": "10.15.1"
+      }
+    ],
+    "disk_gib": 3,
+    "go_version": "1.26.8",
+    "node_version": "24.21.0",
+    "plugin_git_version": "2.10.1",
+    "pnpm_version": "10.15.1",
+    "public_key_input_digest": "804606bda8c74d7a5b0a6044c627106d6d25891ba64b3c7aa940afdb67c0b63e"
+  },
+  "manifest_version": "1",
+  "output": {
+    "format": "qcow2",
+    "local_file": "/build/ecf-alpine-local.qcow2",
+    "sha256": "d498bac01ed73c47ea1ec2c38ca6ff69de9b7c77513dd9f5c8f62205d9258318",
+    "virtual_size": 3221225472
+  },
+  "provider_import": {
+    "node_image_revision_id": null,
+    "provider": null,
+    "provider_image_id": null,
+    "region": null,
+    "status": "pending"
+  },
+  "source_repo_sha": "a3da87687ceb7cde2ccbe88b2c3515e0c3b86825",
+  "validation": {
+    "boot_smoke_ref": null,
+    "static_checks": [
+      "publisher_signature_base_verified",
+      "all_external_tool_sha256_verified",
+      "generated_shell_syntax",
+      "authorized_keys_structure",
+      "root_pubkey_unlocked",
+      "password_auth_disabled",
+      "dhcp",
+      "openrc_services",
+      "pinned_binary_versions",
+      "no_docker",
+      "qcow2_format_and_size"
+    ]
+  }
+}
