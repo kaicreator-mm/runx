@@ -1,0 +1,33 @@
+{"t":"2026-10-12T16:52:38.057Z","step":"boot","note":"host facts","detail":{"node":"v24.21.0","platform":"win32","arch":"x64","pid":23592}}
+{"t":"2026-10-12T16:52:38.207Z","step":"boot","note":"real CP listening on http://127.0.0.1:51662 (Fastify bound TCP socket)","detail":{"cpUrl":"http://127.0.0.1:51662"}}
+{"t":"2026-10-12T16:52:38.296Z","oracle":"O1_signed_foreign_tenant","step":"deny","note":"PASS HTTP 403 forbidden, effects before=0 after=0","detail":{"body":{"error":{"code":"forbidden","message":"v0.6 admission denied","details":null}}}}
+{"t":"2026-10-12T16:52:38.297Z","oracle":"O1_signed_foreign_tenant","step":"zero_effect","note":"PASS jobs=0"}
+{"t":"2026-10-12T16:52:38.306Z","oracle":"O2_same_tenant_positive","step":"admit","note":"PASS HTTP 200 status=OK phase=ADMITTED ref=job-19e1a012-52da-48ed-89ec-8f54e02a6306","detail":{"body":{"status":"OK","outcome":{"operation_id":"job-19e1a012-52da-48ed-89ec-8f54e02a6306","phase":"ADMITTED","observed_at":"2026-09-20T00:00:00Z","resource_ref":"job-19e1a012-52da-48ed-89ec-8f54e02a6306"}}}}
+{"t":"2026-10-12T16:52:38.308Z","oracle":"O2_same_tenant_positive","step":"one_job","note":"PASS jobs=1"}
+{"t":"2026-10-12T16:52:38.317Z","oracle":"O3_http_mcp_equivalence","step":"same_resource","note":"PASS http ref=job-1924e151-6b40-4975-9a3f-fff236a3b549 mcp ref=job-1924e151-6b40-4975-9a3f-fff236a3b549","detail":{"http":{"status":"OK","outcome":{"operation_id":"job-1924e151-6b40-4975-9a3f-fff236a3b549","phase":"ADMITTED","observed_at":"2026-09-20T00:00:00Z","resource_ref":"job-1924e151-6b40-4975-9a3f-fff236a3b549"}},"mcp":{"status":"OK","outcome":{"operation_id":"job-1924e151-6b40-4975-9a3f-fff236a3b549","phase":"ADMITTED","observed_at":"2026-09-20T00:00:00Z","resource_ref":"job-1924e151-6b40-4975-9a3f-fff236a3b549"}}}}
+{"t":"2026-10-12T16:52:38.318Z","oracle":"O3_http_mcp_equivalence","step":"one_new_job","note":"PASS jobs=2 (was 1)"}
+{"t":"2026-10-12T16:52:38.325Z","oracle":"O4_idempotency","step":"dedupe","note":"PASS ref=job-1924e151-6b40-4975-9a3f-fff236a3b549 expected=job-1924e151-6b40-4975-9a3f-fff236a3b549 jobs=2","detail":{"body":{"status":"OK","outcome":{"operation_id":"job-1924e151-6b40-4975-9a3f-fff236a3b549","phase":"ADMITTED","observed_at":"2026-09-20T00:00:00Z","resource_ref":"job-1924e151-6b40-4975-9a3f-fff236a3b549"}}}}
+{"t":"2026-10-12T16:52:38.326Z","oracle":"O4_idempotency","step":"no_second_job","note":"PASS jobs=2"}
+{"t":"2026-10-12T16:52:38.331Z","oracle":"O5_viewer_role","step":"denied","note":"PASS HTTP 200 status=DENIED","detail":{"body":{"status":"DENIED"}}}
+{"t":"2026-10-12T16:52:38.332Z","oracle":"O5_viewer_role","step":"zero_effect","note":"PASS jobs=2"}
+{"t":"2026-10-12T16:52:38.337Z","oracle":"O6_nonce_replay","step":"first_ok","note":"PASS HTTP 200 jobs=3"}
+{"t":"2026-10-12T16:52:38.340Z","oracle":"O6_nonce_replay","step":"replay_denied","note":"PASS HTTP 401 unauthenticated","detail":{"body":{"error":{"code":"unauthenticated","message":"v0.6 admission denied","details":null}}}}
+{"t":"2026-10-12T16:52:38.341Z","oracle":"O6_nonce_replay","step":"single_effect","note":"PASS jobs=3"}
+{"t":"2026-10-12T16:52:38.344Z","oracle":"O7_body_tamper","step":"deny","note":"PASS HTTP 403 forbidden","detail":{"body":{"error":{"code":"forbidden","message":"v0.6 admission denied","details":null}}}}
+{"t":"2026-10-12T16:52:38.344Z","oracle":"O7_body_tamper","step":"zero_effect","note":"PASS jobs=3"}
+{"t":"2026-10-12T16:52:38.348Z","oracle":"O8_forbidden_authority","step":"docker_sock_string","note":"PASS HTTP 403 forbidden","detail":{"body":{"error":{"code":"forbidden","message":"v0.6 command denied","details":null}}}}
+{"t":"2026-10-12T16:52:38.350Z","oracle":"O8_forbidden_authority","step":"bearer_credential_string","note":"PASS HTTP 403 forbidden","detail":{"body":{"error":{"code":"forbidden","message":"v0.6 command denied","details":null}}}}
+{"t":"2026-10-12T16:52:38.353Z","oracle":"O8_forbidden_authority","step":"private_key_string","note":"PASS HTTP 403 forbidden","detail":{"body":{"error":{"code":"forbidden","message":"v0.6 command denied","details":null}}}}
+{"t":"2026-10-12T16:52:38.355Z","oracle":"O8_forbidden_authority","step":"provider_secret_key","note":"PASS HTTP 403 forbidden","detail":{"body":{"error":{"code":"forbidden","message":"v0.6 command denied","details":null}}}}
+{"t":"2026-10-12T16:52:38.357Z","oracle":"O8_forbidden_authority","step":"nested_foreign_tenant","note":"PASS HTTP 403 forbidden","detail":{"body":{"error":{"code":"forbidden","message":"v0.6 command denied","details":null}}}}
+{"t":"2026-10-12T16:52:38.357Z","oracle":"O8_forbidden_authority","step":"zero_effect","note":"PASS jobs=3"}
+{"t":"2026-10-12T16:52:38.363Z","oracle":"O9_admin_transport","step":"admitted","note":"PASS HTTP 200 ok=true","detail":{"body":{"ok":true,"result":{"api_version":"0.4.0-api001-r1","environments":[]}}}}
+{"t":"2026-10-12T16:52:38.368Z","oracle":"O9_admin_transport","step":"subject_swap_rejected","note":"PASS HTTP 200 ok=false error=unauthenticated","detail":{"body":{"ok":false,"error":{"code":"unauthenticated","message":"assertion verification failed","operation_id":null,"retryable":false}}}}
+{"t":"2026-10-12T16:52:38.387Z","oracle":"O11_missing_channel","step":"fail_closed","note":"PASS HTTP 503 unavailable jobs=0","detail":{"body":{"error":{"code":"unavailable","message":"v0.6 admission denied","details":null}}}}
+{"t":"2026-10-12T16:52:38.387Z","oracle":"O11_missing_channel","step":"zero_effect","note":"PASS jobs=0"}
+{"t":"2026-10-12T16:52:38.471Z","step":"boot","note":"real admin server listening on http://127.0.0.1:51667"}
+{"t":"2026-10-12T16:52:38.518Z","oracle":"O10_admin_csrf","step":"login","note":"PASS HTTP 302 cookie=ecf_session=o78l5gZfgXp_..."}
+{"t":"2026-10-12T16:52:38.523Z","oracle":"O10_admin_csrf","step":"wrong_csrf_denied","note":"PASS HTTP 403 added=0"}
+{"t":"2026-10-12T16:52:38.525Z","oracle":"O10_admin_csrf","step":"missing_csrf_denied","note":"PASS HTTP 403 added=0"}
+{"t":"2026-10-12T16:52:38.529Z","oracle":"O10_admin_csrf","step":"csrf_extracted","note":"PASS token len=22 pageStatus=200 htmlLen=16328 hasForm=true","detail":{"head":"<!doctype html>\n<html lang=\"zh\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>设置 · ECF Admin</title>\n<style>\n  :root { --bg:#0f1420; --panel:#1a2233; --border:#2a3550; --text:#dce4f5; --muted:#8a96b3; --accent:#4f8cff; --ok:#3ecf8e; --warn"}}
+{"t":"2026-10-12T16:52:38.536Z","oracle":"O10_admin_csrf","step":"valid_csrf_effect_once","note":"PASS HTTP 302 added=[{\"name\":\"q01-key\",\"key\":\"ssh-ed25519 AAAAC3Nza\"}]"}
