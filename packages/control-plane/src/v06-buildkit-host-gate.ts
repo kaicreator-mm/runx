@@ -124,6 +124,15 @@ export function createV06BuildKitLinuxInstallPorts(config: V06BuildKitLinuxGateH
         relay.observed_authority_id !== b.declared_authority_id ||
         relay.endpoint_ref !== b.endpoint_ref ||
         relay.source_integrity_policy !== b.source_integrity_policy) return null;
+    // Prevent promoting a receipt based only on pre-relay lease liveness.
+    // The authoritative CP lease must still be current at final admission.
+    if (config.observeLeaseCurrent != null) {
+      try {
+        if (!await config.observeLeaseCurrent()) return null;
+      } catch {
+        return null;
+      }
+    }
     return V06NetworkEffectReceiptSchema.parse({
       profile_revision: p.revision, source_policy_revision: p.source_policy_revision,
       effective_tenant: p.effective_tenant, cell_id: p.cell_id,
