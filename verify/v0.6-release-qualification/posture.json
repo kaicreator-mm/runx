@@ -16,7 +16,7 @@
   "q": {
     "Q01": "QUALIFIED_BOUNDED",
     "Q02": "BLOCKED_MISSING_EVIDENCE",
-    "Q03": "BLOCKED_MISSING_EVIDENCE",
+    "Q03": "QUALIFIED_LOCAL_NFS_HOST_ROUTE_ONLY_GLOBAL_SCOPE_HOLD",
     "Q04": "QUALIFIED_IMAGE_TUPLE_ONLY",
     "Q05": "PARTIAL_DIAGNOSTIC_NO_FOUR_CELL_PASS",
     "Q06": "BLOCKED_MISSING_EVIDENCE"
@@ -32,13 +32,39 @@
     "CJ8": "PARTIAL_HOLD"
   },
   "full_regression": {
-    "status": "NOT_PASS",
-    "reported_pass": 2196,
-    "reported_fail": 1,
-    "known_issue": "store-single-active T08 root READONLY"
+    "status": "PASS_SUPPORTED_LINUX_NONROOT_ONLY",
+    "tested_head": "a3da87687ceb7cde2ccbe88b2c3515e0c3b86825",
+    "passed": 2208,
+    "failed": 0,
+    "test_files_passed": 168,
+    "test_files_skipped": 6,
+    "root_uid0_t08": "REPRODUCED_PERMISSION_POSTURE_TEST_DESIGN_FAILURE",
+    "windows_local_task_check": "FAILED_T02_T08",
+    "release_gate": "PARTIAL_HOLD_HIDDEN_VALIDATION_AND_RELEASE_CI_NOT_OBSERVED",
+    "evidence_pr": 416
   },
   "hidden_validation": "NOT_OBSERVED",
-  "packaging": "NOT_OBSERVED",
+  "packaging": {
+    "status": "LOCAL_SIGNED_ALPINE_BUILD_AND_ROLLBACK_PASS_CLOUD_AND_CLI_INSTALL_UNQUALIFIED",
+    "evidence_pr": 416,
+    "cloud_steps": "NOT_RUN_LOCAL_UNAVAILABLE",
+    "hidden_validation": "NOT_OBSERVED"
+  },
   "independent_release_review": "NOT_RUN",
-  "release_ci": "NOT_PASS"
+  "release_ci": "NOT_PASS",
+  "successor_audit": {
+    "integrated_base_head": "60b77eaeea213152ce739eeb0ab190b9ddfd5e28",
+    "integrated_base_tree": "de60dd6bc4b10a96597df33fc86a1d00d00e3c5c",
+    "evidence_prs": [
+      413,
+      414,
+      415,
+      416
+    ],
+    "practice_pr": 417,
+    "Q02": "LOCAL_TWO_ENGINE_SHARED_KERNEL_DIAGNOSTIC;CJ2_BLOCKED_MISSING_EVIDENCE",
+    "Q03": "QUALIFIED_LOCAL_NFS_HOST_ROUTE_ONLY;CJ3_OVERALL_PARTIAL",
+    "Q06": "BLOCKED_MISSING_EVIDENCE_EXTERNAL_PROVIDER;LOCAL_EXTERNAL_PATH_DIAGNOSTIC_PASS",
+    "release": "HOLD"
+  }
 }
