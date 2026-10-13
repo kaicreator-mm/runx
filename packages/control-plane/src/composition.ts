@@ -436,7 +436,14 @@ export function composeEnvironmentDomainBase(deps: EnvironmentDomainBaseDeps): E
             deps.v06QualifiedBuildHost.profile.effective_tenant !== deps.v06DeploymentDomain.tenant ||
             deps.v06QualifiedBuildHost.profile.cell_id !== deps.v06QualifiedBuildHost.linux_builder_host.trusted_cell_id ||
             deps.v06QualifiedBuildHost.profile.network_context !== "buildkit_builder" ||
-            deps.v06QualifiedBuildHost.adapter.profile_revision !== deps.v06QualifiedBuildHost.profile.revision
+            !["registries", "allowlist"].includes(deps.v06QualifiedBuildHost.profile.egress_class) ||
+            deps.v06QualifiedBuildHost.adapter.profile_revision !== deps.v06QualifiedBuildHost.profile.revision ||
+            deps.v06QualifiedBuildHost.adapter.allowed_fallback !== "none" ||
+            !["oci", "http"].includes(deps.v06QualifiedBuildHost.adapter.ecosystem) ||
+            deps.v06QualifiedBuildHost.linux_builder_host.target.owner.kind !== "job" ||
+            deps.v06QualifiedBuildHost.linux_builder_host.target.owner.jobId !== deps.v06QualifiedBuildHost.linux_builder_host.owner.jobId ||
+            deps.v06QualifiedBuildHost.linux_builder_host.target.owner.leaseId !== deps.v06QualifiedBuildHost.linux_builder_host.owner.leaseId ||
+            deps.v06QualifiedBuildHost.linux_builder_host.target.owner.epoch !== deps.v06QualifiedBuildHost.linux_builder_host.owner.epoch
           )
           ? V06_BUILDER_HOST_UNQUALIFIED
           : null;
@@ -477,7 +484,8 @@ export function composeEnvironmentDomainBase(deps: EnvironmentDomainBaseDeps): E
   // RT003; while admission is disabled the typed disabled backend must refuse
   // admission BEFORE any backend side effect (staging, buildx, push) can run.
   let buildAdapter: BuildAdapter | null = null;
-  if (buildGroup != null && deps.storage != null) {
+  if (buildGroup != null && deps.storage != null && deps.v06DeploymentDomain == null) {
+    // No exposed legacy buildx bypass in a v0.6 Control Plane.
     buildAdapter = createBuildAdapter({ config: buildGroup.adapter, storage: deps.storage });
   }
 
