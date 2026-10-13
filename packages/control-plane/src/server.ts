@@ -353,6 +353,20 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
       },
     },
     queries: {
+      // CJ1 read-only step: the same RT003 Store owner serves HTTP and MCP.
+      // Never expose operation_token, request/source, backend_result, raw
+      // error, private log/evidence refs or caller-supplied tenant selection.
+      "build.status": async ({ resource_ref, context }) => {
+        if (resource_ref == null) throw new Error("build.status requires resource_ref");
+        const operation = store.getBuildOperation(resource_ref);
+        if (operation == null || operation.tenant !== context.effective_tenant) return null;
+        return {
+          operation_id: operation.operation_id,
+          phase: operation.state,
+          created_at: operation.created_at,
+          updated_at: operation.updated_at,
+        };
+      },
       "job.status": async ({ resource_ref, context }) => {
         if (resource_ref == null) throw new Error("job.status requires resource_ref");
         const job = jobs.get(resource_ref);

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { sha256Hex, stableStringify } from "@ecf/contracts";
+import { BuildRequestSchema, sha256Hex, stableStringify } from "@ecf/contracts";
 import type { ApplicationPrincipalSubject } from "@ecf/contracts";
 import { applicationAssertionProof } from "../src/application-gateway.ts";
 import { V06_ROUTE_PATHS } from "../src/api.ts";
@@ -155,6 +155,97 @@ describe("X01 v0.6 central convergence", () => {
     });
     expect(queried.statusCode).toBe(200);
     expect(queried.json().result.job.job_id).toBe(http.json().outcome.resource_ref);
+  });
+
+  it("CJ1 build.status uses one tenant-scoped Store owner across HTTP/MCP without leaking private build authority", async () => {
+    h = makeHarness(
+      { effectiveTenant: DOMAIN.tenant, principalChannel: { secret: SECRET } },
+      { v06DeploymentDomain: DOMAIN },
+    );
+    const createOperation = (id: string, tenant: string) => {
+      const request = BuildRequestSchema.parse({
+        request_id: `req-${id}`,
+        source: {
+          source_id: `src-${id}`,
+          tenant,
+          context_ref: `private/contexts/${id}.tar`,
+          context_hash: "context-hash-a",
+          dockerfile_path: "Dockerfile",
+          uploaded_by: "operator",
+          source_revision: "git-abc",
+        },
+        target: null,
+        args: { NODE_ENV: "production" },
+        platform: "linux/amd64",
+        secrets: [],
+      });
+      h!.store.claimBuildOperation({
+        operationId: id,
+        tenant,
+        requestKey: `key-${id}`,
+        inputHash: `hash-${id}`,
+        operationToken: `SECRET-OPERATION-TOKEN-${id}`,
+        source: request.source,
+        request,
+        createdAt: "2026-10-13T00:00:00.000Z",
+      });
+    };
+    createOperation("build-owned", DOMAIN.tenant);
+    createOperation("build-foreign", "other-tenant");
+
+    const query = { kind: "build.status", resource_ref: "build-owned", limit: 50 };
+    const http = await h.api.inject({
+      method: "POST",
+      url: V06_ROUTE_PATHS.httpQuery,
+      payload: envelope({
+        path: V06_ROUTE_PATHS.httpQuery,
+        operationKey: "v06:http:query",
+        request: query,
+        field: "query",
+        nonce: "cj1-http-build-read",
+      }),
+    });
+    const mcp = await h.api.inject({
+      method: "POST",
+      url: V06_ROUTE_PATHS.mcpQuery,
+      payload: envelope({
+        path: V06_ROUTE_PATHS.mcpQuery,
+        operationKey: "v06:mcp:query",
+        request: query,
+        field: "query",
+        nonce: "cj1-mcp-build-read",
+      }),
+    });
+    expect(http.statusCode).toBe(200);
+    expect(mcp.statusCode).toBe(200);
+    const visible = {
+      operation_id: "build-owned",
+      phase: "REQUESTED",
+      created_at: "2026-10-13T00:00:00.000Z",
+      updated_at: "2026-10-13T00:00:00.000Z",
+    };
+    expect(http.json()).toEqual({ status: "OK", result: visible });
+    expect(mcp.json()).toEqual({ status: "OK", result: visible });
+    const json = JSON.stringify(http.json()) + JSON.stringify(mcp.json());
+    for (const forbidden of ["SECRET-OPERATION-TOKEN", "private/contexts/", "context_hash", "request_key", "backend_result", "private_evidence_ref"]) {
+      expect(json).not.toContain(forbidden);
+    }
+
+    const foreign = await h.api.inject({
+      method: "POST",
+      url: V06_ROUTE_PATHS.mcpQuery,
+      payload: envelope({
+        path: V06_ROUTE_PATHS.mcpQuery,
+        operationKey: "v06:mcp:query",
+        request: { ...query, resource_ref: "build-foreign" },
+        field: "query",
+        nonce: "cj1-mcp-foreign-read",
+      }),
+    });
+    expect(foreign.statusCode).toBe(200);
+    expect(foreign.json()).toEqual({ status: "OK", result: null });
+    // A read projection must not enqueue privileged Job, runtime or provider work.
+    expect(h.jobs.list()).toHaveLength(0);
   });
 
   it("rejects signed foreign tenant, tampered body and replay before a second effect", async () => {
