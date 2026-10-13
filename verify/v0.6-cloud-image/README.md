@@ -61,6 +61,7 @@ comparison matrix with Q05).
 
 ## Truthful disclosures
 
+- Committed command output redacts ephemeral OSS presigned query credentials (`OSSAccessKeyId` value and `Signature`); the digest/transport/result facts remain intact.
 - The key's RAM policy denies `AllocateEipAddress`, and this spot instance
   type has no public egress; the node artifact therefore rode OSS intranet
   with a presigned URL (digest-verified on the VM) instead of a public
