@@ -34,6 +34,12 @@ const ZONE = "cn-wulanchabu-d";
 const TYPE = "ecs.e-c1m2.large";
 const TAG = `q04e3-${Date.now().toString(36)}`;
 
+function redactEphemeralCredentials(value) {
+  return String(value)
+    .replace(/OSSAccessKeyId=[^&\s'"]+/g, "OSSAccessKeyId=<redacted>")
+    .replace(/Signature=[^&\s'"]+/g, "Signature=<redacted>");
+}
+
 const events = [];
 function log(oracle, step, note, detail) {
   const e = { t: new Date().toISOString(), oracle, step, note, detail };
@@ -315,11 +321,11 @@ try {
       "exit $?",
     ].join("\n");
     const prep = await runCommand(builderId, "prepare", PREPARE, 780_000);
-    log("O1_prepare", "full_output", Buffer.from(String(prep.output ?? "")).toString("utf8").slice(0, 2400));
+    log("O1_prepare", "full_output", redactEphemeralCredentials(Buffer.from(String(prep.output ?? "")).toString("utf8")).slice(0, 2400));
     expectOk(prep.exitCode === 0 && /v24\./.test(prep.output), "O1_prepare", "bounded_prepare",
       `exit=${prep.exitCode} out=${prep.output.trim().slice(0, 160)}`);
     results.oracles.O1 = "PASS";
-    results.prepareOutput = prep.output.trim().slice(0, 400);
+    results.prepareOutput = redactEphemeralCredentials(prep.output).trim().slice(0, 400);
   }
 
   // ---- O2: secret hygiene ----------------------------------------------------
