@@ -327,14 +327,18 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     registerApplicationRoutes(api, environmentDomain.applicationGateway);
   }
 
+  const qualifiedBuildOwner =
+    domainBase != null && deps.v06DeploymentDomain != null &&
+    deps.v06QualifiedBuildHost != null &&
+    environmentDomain?.capabilityStatus.build.enabled === true
+      ? domainBase.runtimeRevisions
+      : null;
   const defaultV06Ports: V06CommandServicePorts = {
     commands: {
       // Source-backed v0.6 Build only: RT003 owns Store/idempotency/READY,
       // N01's concrete Linux BuildKit holder gate is the ONLY build backend.
       // No N01 trusted host => no command handler => UNSUPPORTED/zero effects.
-      ...(domainBase != null && deps.v06DeploymentDomain != null &&
-          deps.v06QualifiedBuildHost != null &&
-          environmentDomain?.capabilityStatus.build.enabled === true
+      ...(qualifiedBuildOwner != null
         ? {
             "build.submit": async ({ input, expected_revision, context }: {
               input: unknown;
@@ -346,7 +350,8 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
               if (request.source.tenant !== context.effective_tenant || context.idempotency_key == null) {
                 throw new Error("build principal/idempotency not qualified");
               }
-              const record = await environmentDomain.runtimeRevisions.requestBuild({
+              if (qualifiedBuildOwner == null) throw new Error("v0.6 qualified Build owner unavailable");
+              const record = await qualifiedBuildOwner.requestBuild({
                 principal: { tenant: context.effective_tenant, isAdmin: false },
                 requestKey: context.idempotency_key,
                 request,
