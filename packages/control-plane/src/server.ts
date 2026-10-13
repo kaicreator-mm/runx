@@ -7,7 +7,7 @@
  * for production/CLI use.
  */
 import type { FastifyInstance } from "fastify";
-import { EcfError, JobSpecSchema, signAgentToken } from "@ecf/contracts";
+import { BuildRequestSchema, EcfError, JobSpecSchema, signAgentToken } from "@ecf/contracts";
 import { createV06CellIngressGuard } from "@ecf/network";
 import { z } from "zod";
 import type {
@@ -25,6 +25,7 @@ import { EnvironmentAgentRegistry } from "./environment-agent-registry.ts";
 import type { EnvironmentService } from "./environments.ts";
 import { composeEnvironmentDomainBase, composeEnvironmentDomainServices } from "./composition.ts";
 import type { ComposedEnvironmentDomain } from "./composition.ts";
+import type { V06TrustedBuildHostBinding } from "./v06-qualified-build-owner.ts";
 import { createHmacApplicationAssertionVerifier, registerApplicationRoutes } from "./application-gateway.ts";
 import type { StorageCredentialsFactory } from "./agent-gateway.ts";
 import { CatalogService } from "./catalog.ts";
@@ -76,6 +77,8 @@ export interface ControlPlaneDeps {
   v06CommandPorts?: V06CommandServicePorts;
   /** X01/G01: operator-owned stable Cell guard identity; never a Worker target. */
   v06CellIngressIdentity?: string;
+  /** Privileged in-process Build Host binding, never HTTP/MCP/tenant config. */
+  v06QualifiedBuildHost?: V06TrustedBuildHostBinding;
 }
 
 export interface ControlPlane {
@@ -224,6 +227,8 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
         pool,
         offerEngine: deps.offerEngine,
         ...(deps.storage != null ? { storage: deps.storage } : {}),
+        ...(deps.v06DeploymentDomain != null ? { v06DeploymentDomain: deps.v06DeploymentDomain } : {}),
+        ...(deps.v06QualifiedBuildHost != null ? { v06QualifiedBuildHost: deps.v06QualifiedBuildHost } : {}),
         clock,
       })
     : null;
@@ -322,8 +327,59 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     registerApplicationRoutes(api, environmentDomain.applicationGateway);
   }
 
+  const qualifiedBuildOwner =
+    domainBase != null && deps.v06DeploymentDomain != null &&
+    deps.v06QualifiedBuildHost != null &&
+    environmentDomain?.capabilityStatus.build.enabled === true
+      ? domainBase.runtimeRevisions
+      : null;
   const defaultV06Ports: V06CommandServicePorts = {
     commands: {
+      // Source-backed v0.6 Build only: RT003 owns Store/idempotency/READY,
+      // N01's concrete Linux BuildKit holder gate is the ONLY build backend.
+      // No N01 trusted host => no command handler => UNSUPPORTED/zero effects.
+      ...(qualifiedBuildOwner != null
+        ? {
+            "build.submit": async ({ input, expected_revision, context }: {
+              input: unknown;
+              expected_revision: string | undefined;
+              context: { effective_tenant: string; idempotency_key?: string };
+            }) => {
+              if (expected_revision != null) throw new Error("build.submit does not accept caller revision");
+              const request = BuildRequestSchema.parse(input);
+              if (request.source.tenant !== context.effective_tenant || context.idempotency_key == null) {
+                throw new Error("build principal/idempotency not qualified");
+              }
+              if (qualifiedBuildOwner == null) throw new Error("v0.6 qualified Build owner unavailable");
+              const record = await qualifiedBuildOwner.requestBuild({
+                principal: { tenant: context.effective_tenant, isAdmin: false },
+                requestKey: context.idempotency_key,
+                request,
+              });
+              const result = {
+                operation_id: record.operation_id,
+                resource_ref: record.operation_id,
+                observed_at: clock(),
+              };
+              switch (record.state) {
+                case "READY":
+                  return { ...result, phase: "COMPLETED" as const };
+                case "FAILED":
+                  return {
+                    ...result, phase: "FAILED" as const,
+                    error: { code: "OPERATION_FAILED" as const, safe_message: "operation failed" as const },
+                  };
+                case "PUBLICATION_AMBIGUOUS":
+                  return {
+                    ...result, phase: "AMBIGUOUS" as const,
+                    error: { code: "AMBIGUOUS" as const, safe_message: "provider state unknown" as const },
+                  };
+                default:
+                  return { ...result, phase: "RUNNING" as const };
+              }
+            },
+          }
+        : {}),
       "job.submit": async ({ input, context }) => {
         const spec = JobSpecSchema.parse(input);
         if (spec.job.tenant !== context.effective_tenant) {

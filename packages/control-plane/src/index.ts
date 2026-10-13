@@ -98,6 +98,7 @@ export type {
 
 export { createApi, registerV06CommandRoutes, V06_ROUTE_PATHS } from "./api.ts";
 export type { ApiDeps, V06BoundAssertionVerifier, V06RouteCommandService } from "./api.ts";
+export type { V06TrustedBuildHostBinding } from "./v06-qualified-build-owner.ts";
 
 export { Sweeper } from "./sweeper.ts";
 export type { SweepReport, SweeperConfig, SweeperDeps } from "./sweeper.ts";

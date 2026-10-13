@@ -19,7 +19,7 @@ import { createAliyunProvider } from "@ecf/provider-aliyun";
 import { createTencentProvider } from "@ecf/provider-tencent";
 import { FsBackend, MemBackend, OssBackend, buildOssEndpoint, buildStorageCredentials } from "@ecf/storage";
 import { createControlPlane } from "@ecf/control-plane";
-import type { ControlPlane, StorageCredentialsFactory, V06DeploymentDomain } from "@ecf/control-plane";
+import type { ControlPlane, StorageCredentialsFactory, V06DeploymentDomain, V06TrustedBuildHostBinding } from "@ecf/control-plane";
 import { disabledCapabilityReasons } from "@ecf/control-plane";
 import type { CliConfig } from "./config.ts";
 import { deepMerge, resolveEffectiveTenant } from "./config.ts";
@@ -173,6 +173,8 @@ export interface BuildSystemOptions {
   configSource?: string | null;
   /** Base directory paired with loadConfig() for freshness proof. */
   configCwd?: string;
+  /** Operator Build Host only; NOT accepted from ecf.config.json or client input. */
+  v06QualifiedBuildHost?: V06TrustedBuildHostBinding;
   /** Extra control-plane config, deep-merged last (tests: short intervals). */
   controlPlane?: Record<string, unknown>;
   /** Lazy break-glass SSH key state (admin-managed; see ssh-keys.ts). */
@@ -319,6 +321,7 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
     storage,
     storageCredentialsFactory,
     ...(domain != null ? { v06DeploymentDomain: domain } : {}),
+    ...(domain != null && opts.v06QualifiedBuildHost != null ? { v06QualifiedBuildHost: opts.v06QualifiedBuildHost } : {}),
     ...(config.v06.ingress.enabled && config.v06.ingress.approvedCellIngressIdentityRef != null
       ? { v06CellIngressIdentity: config.v06.ingress.approvedCellIngressIdentityRef }
       : {}),
