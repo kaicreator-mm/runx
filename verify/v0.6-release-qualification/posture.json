@@ -15,19 +15,19 @@
   },
   "q": {
     "Q01": "QUALIFIED_BOUNDED",
-    "Q02": "BLOCKED_MISSING_EVIDENCE",
+    "Q02": "REAL_TWO_PHYSICAL_HOST_NFS_E3_BOUNDED_PASS",
     "Q03": "QUALIFIED_LOCAL_NFS_HOST_ROUTE_ONLY_GLOBAL_SCOPE_HOLD",
     "Q04": "QUALIFIED_IMAGE_TUPLE_ONLY",
     "Q05": "PARTIAL_DIAGNOSTIC_NO_FOUR_CELL_PASS",
-    "Q06": "BLOCKED_MISSING_EVIDENCE"
+    "Q06": "REAL_FRP_MANAGED_PROVIDER_EXTERNAL_ROUTE_E3_BOUNDED_PASS"
   },
   "journeys": {
     "CJ1": "PARTIAL_HOLD",
-    "CJ2": "HOLD",
+    "CJ2": "PHYSICAL_FENCE_E3_PASS_RELEASE_HOLD",
     "CJ3": "HOLD",
     "CJ4": "QUALIFIED_PINNED_TUPLE_ONLY",
     "CJ5": "HOLD",
-    "CJ6": "HOLD",
+    "CJ6": "PROVIDER_EXTERNAL_ROUTE_E3_PASS_PRODUCTION_SEAM_HOLD",
     "CJ7": "PARTIAL_HOLD",
     "CJ8": "PARTIAL_HOLD"
   },
@@ -66,5 +66,24 @@
     "Q03": "QUALIFIED_LOCAL_NFS_HOST_ROUTE_ONLY;CJ3_OVERALL_PARTIAL",
     "Q06": "BLOCKED_MISSING_EVIDENCE_EXTERNAL_PROVIDER;LOCAL_EXTERNAL_PATH_DIAGNOSTIC_PASS",
     "release": "HOLD"
+  },
+  "successor_physical_provider": {
+    "integrated_head": "ea8a27924580500bb58549c0ee9f1c7d7616d882",
+    "integrated_tree": "117a57141b41093d5e0781adf465e4e851deba94",
+    "merged_evidence_prs": [
+      419,
+      420
+    ],
+    "cj2": {
+      "status": "PHYSICAL_TWO_HOST_FENCE_E3_PASS_BOUNDED",
+      "note": "Not production sec=sys/public NFS default approval"
+    },
+    "cj6": {
+      "status": "REAL_OPERATOR_MANAGED_FRP_EXTERNAL_ROUTE_E3_PASS_BOUNDED",
+      "note": "sslip.io magic DNS, no owned zone/TLS proof or general production frp adapter"
+    },
+    "cj1_source_issue": "#421",
+    "frozen_scope_change": false,
+    "release_decision": "HOLD"
   }
 }
