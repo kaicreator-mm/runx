@@ -18,6 +18,39 @@ TAG_AUTHORIZED=NO
 
 The one newer PR #410 is **evidence only**; it did not change product source. The qualified capability set is bounded; a local-real test is not a cross-host/provider qualification. The Q05 raw `ALL_ORACLES_PASS` means the *selected diagnostic harness assertions* passed, not that the frozen four-cell Product matrix passed.
 
+## Latest Q07 successor — real physical NFS and managed ingress provider (ea8a27924580)
+
+**Authoritative latest evidence-only integration**: `planning/v0.6-task-dag@ea8a27924580500bb58549c0ee9f1c7d7616d882` (tree `117a57141b41093d5e0781adf465e4e851deba94`). Two newly reviewed and merged source-read-only E3 PRs add real external topology. This section supersedes *earlier descriptions of these exact two evidence gaps*, not the frozen PRD or all release gates.
+
+| Frozen PRD journey | New actual real-environment proof | Qualification limit after independent evidence review |
+|---|---|---|
+| **CJ2** Workspace replacement/physical fence | #419: two independently booted kernels (WSL2 + Aliyun KVM) with NFSv4.1 across the real network; seven positive/negative oracle groups PASS, server-side stale-writer fence, checkpoint/RO/rejoin and cleanup | **PHYSICAL_TWO_HOST_FENCE_E3_PASS_BOUNDED**. This closes the former "both Workers share WSL2 kernel" test gap for its declared disposable tuple. The test's public NFS `sec=sys` + NAT-/24 SG is *not* a production security-default qualification. Full cross-host service/product rollout and release remain separately gated |
+| **CJ6** Stable private-worker authorized Service exposure | #420: real operator-managed frp 0.61.2 on independent cloud host, public `sslip.io` hostname and external client, fresh guard/CP, epoch rollover, real provider-side withdraw/outage/restore and stream closure; 10/10 oracle groups PASS | **REAL_PROVIDER_EXTERNAL_ROUTE_E3_PASS_BOUNDED**. The E3 uses magic DNS and IP-lifecycle control, not a program-owned DNS zone CRUD or verified TLS/custom domain; provider frp client is harness-injected through a Cloudflare-named seam, not a shipped general frp adapter. Final CJ6 Product endpoint/production integration still requires source/qualification review |
+
+Both PRs reported a Windows-local posture regression failure in a known SQLite T02 family; this is not represented as CI PASS. Cloud VM/keypair/VPC/SG teardown evidence in #419 `teardown.json.finalState.zeroMyResidual=true` supersedes its earlier intermediate `zeroResidual=false`. No real provider credential/token has been deliberately deposited in the evidence artifacts, but secrets must still be independently controlled outside the repo.
+
+### Remaining release closure requirements
+
+- **CJ1 #421**: authoritative MCP/HTTP build→run→logs→terminate remains **UNSUPPORTED/PARTIAL** for high-level build and execution; implement an owner-safe positive path using existing Build/Runtime/Lease owners; no mock/facade-only promotion.
+- **CJ3/CJ5**: Q03 local host-route is positive; Q05 matrix still has only Docker+Local formally admitted. Docker+NFS/Native require an explicit declared compatibility + current physical gate and end-to-end equivalence before opt-in, or remain `NOT_QUALIFIED_DISABLED` in release's supported-capability matrix; do not silently reinterpret all four cells as tested.
+- **CJ6**: Verify whether the frozen stable HTTP(S) Service endpoint can accept the frp/magic-DNS tuple as a supported production provider; if managed DNS ownership/TLS are required, obtain the tuple and retest. Do not call #420 Cloudflare/owned-zone evidence.
+- **Release**: Hidden Validation, install/upgrade/rollback (beyond local signed Alpine build), cloud-side packaging, release CI/authorized waiver, critical journeys on the declared supported set, and independent exact-SHA Release Qualification have **NOT PASSED**.
+- **Security**: `sec=sys` NFS over a public subnet was a disposable test path with teardown, not approval to enable public NFS production traffic.
+
+```ini
+LATEST_SOURCE_HEAD=ea8a27924580500bb58549c0ee9f1c7d7616d882
+LATEST_SOURCE_TREE=117a57141b41093d5e0781adf465e4e851deba94
+CJ2_PHYSICAL_HOST_FENCE_E3=BOUNDED_PASS
+CJ6_EXTERNAL_FRP_PROVIDER_E3=BOUNDED_PASS
+CJ1_POSITIVE_BUILD_RUN=UNSUPPORTED_SOURCE_BLOCKER_#421
+CJ5_FOUR_CELL_PARITY=NOT_QUALIFIED
+HIDDEN_VALIDATION=NOT_OBSERVED
+RELEASE_CI=NOT_PASS
+INDEPENDENT_RELEASE_REVIEW=NOT_RUN
+RELEASE_VERDICT=HOLD
+RELEASE_TAG=FORBIDDEN
+```
+
 ## Q07 successor evidence — 2026-10-13 (current integrated checkpoint)
 
 Evidence-only PRs #413/#414/#415/#416 are integrated after the original negative audit; PR #417 reconciles the Q05 reproducibility lessons. No product source or frozen PRD/L1/L2/DAG artifact was changed in this successor series. Current reviewed reporting base: `planning/v0.6-task-dag@60b77eaeea213152ce739eeb0ab190b9ddfd5e28` (tree `de60dd6bc4b10a96597df33fc86a1d00d00e3c5c`). The earlier BASE_HEAD above identifies the *historical original audit*, not the current source head.
