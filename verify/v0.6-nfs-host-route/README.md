@@ -77,3 +77,7 @@ DNS fixture      UDP responder on lo alias 10.220.79.53:53 (probe.q03r.ecf.inter
 ## Cleanup (verified after the run)
 
 `cleanup.rcs=[0,0,0,0,0]`, `leftoverQ03rContainers=0`; lo aliases removed; raw/DOCKER-USER provision rules removed (`raw_rules=0`, DOCKER-USER empty); `/root/q03r` + shim removed. Shared services verified intact AFTER the run on both engines: Windows `postgres-18 (healthy)`, `verdaccio-npm-cache`, `woodpecker-agent-local` (seaweedfs stopped-by-design, untouched); WSL `ecf-wp-*`, buildx builders, and sibling `q02f-*` containers untouched.
+
+## Local gate
+
+`tools/task-check.sh <worktree>` after commit: **全绿, exit 0** — lint+typecheck+test (`Test Files 168 passed | 6 skipped (174)`, `Tests 2197 passed | 86 skipped (2284)`); the raw log is gitignored (`.log`) and kept only in the local evidence directory. Worktree pushed nowhere; no task-done performed.
