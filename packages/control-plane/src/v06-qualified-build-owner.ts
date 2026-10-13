@@ -30,7 +30,7 @@ export interface V06TrustedBuildHostBinding {
  * establish that owner before qualifying a real build.
  */
 export function isV06BuilderLeaseCurrent(input: {
-  store: Pick<Store, "getLease">;
+  store: Pick<Store, "getLease" | "getJob">;
   owner: V06BuildKitLinuxGateHost["owner"];
   tenant: string;
   deployment: string;
@@ -38,9 +38,16 @@ export function isV06BuilderLeaseCurrent(input: {
 }): boolean {
   try {
     const lease = input.store.getLease(input.owner.leaseId);
-    if (lease == null) return false;
+    const job = input.store.getJob(input.owner.jobId);
+    if (lease == null || job == null) return false;
     const expiry = Date.parse(lease.expires_at);
-    return lease.lease_id === input.owner.leaseId &&
+    return job.job_id === input.owner.jobId &&
+      job.lease_id === input.owner.leaseId &&
+      job.spec.job.tenant === input.tenant &&
+      job.state === "Running" &&
+      job.cancel_requested === false &&
+      lease.purpose === "job" &&
+      lease.lease_id === input.owner.leaseId &&
       lease.epoch === input.owner.epoch &&
       lease.tenant === input.tenant &&
       lease.deployment === input.deployment &&
@@ -56,7 +63,7 @@ export function isV06BuilderLeaseCurrent(input: {
 export function createV06QualifiedBuildBackend(input: {
   adapterConfig: unknown;
   storage: StorageBackend;
-  store: Pick<Store, "getLease">;
+  store: Pick<Store, "getLease" | "getJob">;
   deploymentTenant: string;
   deploymentId: string;
   host: V06TrustedBuildHostBinding;
