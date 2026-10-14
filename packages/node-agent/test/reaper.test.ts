@@ -68,6 +68,9 @@ describe("LocalReaper — epoch fencing (§17.3)", () => {
       warn: (message) => warnings.push(message),
     });
     reaper.recordHeartbeatResponse({ epoch_ok: false });
+    // cleanup is an async rejection: Promise adoption and onRejected run
+    // on a fourth microtask. Three ticks read the warning too early.
+    await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
