@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createServer } from "node:http";
+import type { RequestListener } from "node:http";
 import type { V06ExposureRoutePlan } from "../../contracts/src/v06-service.ts";
 import { createV06CellIngressGuard } from "../src/v06-ingress-guard.ts";
 import { createV06OperatorProxyServer } from "../src/v06-operator-proxy.ts";
@@ -27,7 +28,7 @@ function snapshot(r = route) {
     private_target_ref: r.private_target_ref, route_generation: r.route_generation,
   };
 }
-async function serve(handler: Parameters<typeof createServer>[0]) {
+async function serve(handler: RequestListener) {
   const server = createServer(handler);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
