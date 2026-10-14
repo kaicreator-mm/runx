@@ -575,7 +575,15 @@ export async function main(
     console.warn(`[ecf-agent] ${signal} received — stopping gracefully`);
     checkpointBridge?.stop();
     environmentRunner?.stop();
-    void loop.stop().then(() => process.exit(0));
+    void loop.stop()
+      .then(() => process.exit(0))
+      .catch((err: unknown) => {
+        // Do not report a clean exit while a Job/OCI holder teardown has
+        // failed or is unverified. With heartbeat withdrawn the independent
+        // gate watchdog will fail closed; preserve the process for operator
+        // diagnosis rather than silently orphaning a workload.
+        console.error(`[ecf-agent] shutdown cleanup unverified: ${err instanceof Error ? err.message : String(err)}`);
+      });
   };
   process.on("SIGTERM", () => onSignal("SIGTERM"));
   process.on("SIGINT", () => onSignal("SIGINT"));
