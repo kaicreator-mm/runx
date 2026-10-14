@@ -108,6 +108,13 @@ export function createV06OperatorProxyServer(ports: V06OperatorProxyPorts) {
         !Number.isSafeInteger(backend.port) || backend.port < 1 || backend.port > 65535) {
       deny(res, 503, "ingress unavailable"); return;
     }
+    // The trusted target resolver may block while an owner is replaced.
+    // Reobserve the SAME CP authority immediately before the first dial.
+    let fresh: Awaited<ReturnType<Guard["admit"]>>;
+    try { fresh = await ports.guard.admit(admittedRoute, security); }
+    catch { deny(res, 503, "ingress unavailable"); return; }
+    if (res.destroyed || res.writableEnded) return;
+    if (!fresh.admitted) { deny(res, 503, "ingress unavailable"); return; }
 
     const headers: Record<string, string | string[]> = {};
     for (const [name, value] of Object.entries(req.headers)) {
