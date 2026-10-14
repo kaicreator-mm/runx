@@ -11,6 +11,7 @@ import { TimestampSchema } from "./common.ts";
 import { JobSpecSchema, JobStateSchema } from "./job.ts";
 import { NetworkSpecSchema } from "./network.ts";
 import { RuntimeRevisionSchema } from "./runtime.ts";
+import { QualifiedOciRuntimeAssignmentSchema } from "./runtime-revision.ts";
 import { StorageCredentialsSchema } from "./io.ts";
 
 export const AgentRoleSchema = z.enum(["pool", "elastic"]);
@@ -52,6 +53,10 @@ export const JobAssignmentSchema = z.object({
   issued_at: TimestampSchema,
   spec: JobSpecSchema,
   runtime: RuntimeRevisionSchema.nullish(),
+  /** v0.6 CJ1 Docker-only, verified RT003 identity. No fabricated native libc.
+   *  Job/Lease/epoch and gate remain assigned by the existing CP authority.
+   *  Absence preserves legacy prebuilt compatibility; never a bypass signal. */
+  oci_runtime: QualifiedOciRuntimeAssignmentSchema.nullish(),
   /** Task-scoped, short-lived storage access (§16.3). */
   storage_credentials: StorageCredentialsSchema.nullish(),
   /** Where logs/artifacts go; keys are relative to this prefix. */
