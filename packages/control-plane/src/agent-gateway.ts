@@ -36,6 +36,7 @@ import type {
   NetworkUsage,
   RuntimeRef,
   RuntimeRevision,
+  QualifiedOciRuntimeAssignment,
   StorageCredentials,
   Timestamp,
 } from "@ecf/contracts";
@@ -57,6 +58,7 @@ import type { JobService } from "./jobs.ts";
 import type { LeaseManager } from "./leases.ts";
 import type { PoolManager } from "./pool.ts";
 import type { AssignmentRecord, JobRecord, LeaseRecord, Store } from "./store/sqlite.ts";
+import type { V06OciAssignmentDecision } from "./v06-oci-assignment-owner.ts";
 
 /** Task-scoped, short-lived storage credentials factory (§16.3). */
 export type StorageCredentialsFactory = (
@@ -84,6 +86,8 @@ export interface AgentGatewayDeps {
   storageCredentialsFactory?: StorageCredentialsFactory;
   /** Resolves a JobSpec runtime ref to its full immutable revision (§7.4). */
   runtimeRegistry?: (ref: RuntimeRef) => RuntimeRevision | undefined;
+  /** v0.6 Store-backed OCI ticket lookup; disabled outside explicit deployment. */
+  ociRuntimeRegistry?: (ref: RuntimeRef, jobTenant: string) => V06OciAssignmentDecision;
 }
 
 export interface StatusAck {
@@ -115,6 +119,7 @@ export class AgentGateway {
   private readonly clock: Clock;
   private readonly storageCredentialsFactory: StorageCredentialsFactory | undefined;
   private readonly runtimeRegistry: ((ref: RuntimeRef) => RuntimeRevision | undefined) | undefined;
+  private readonly ociRuntimeRegistry: ((ref: RuntimeRef, tenant: string) => V06OciAssignmentDecision) | undefined;
 
   constructor(deps: AgentGatewayDeps) {
     this.store = deps.store;
@@ -126,6 +131,7 @@ export class AgentGateway {
     this.clock = deps.clock ?? defaultClock;
     this.storageCredentialsFactory = deps.storageCredentialsFactory;
     this.runtimeRegistry = deps.runtimeRegistry;
+    this.ociRuntimeRegistry = deps.ociRuntimeRegistry;
   }
 
   /** Issue a bootstrap token (pool nodes at registration; elastic via user_data). */
@@ -221,8 +227,23 @@ export class AgentGateway {
         if (!job || isTerminalJobState(job.state)) {
           this.store.deleteAssignmentsForJob(row.job_id);
         } else {
-          assignment = await this.buildAssignment(job, row, assignmentKey, currentEpoch);
-          this.store.markAssignmentDelivered(assignmentKey, row.job_id);
+          const oci = this.ociRuntimeRegistry?.(job.spec.runtime, job.spec.job.tenant)
+            ?? { kind: "not-managed" as const };
+          if (oci.kind === "blocked" ||
+              (oci.kind === "qualified" &&
+               req.oci_runtime_protocol !== "rt003_dockerfile_oci_v1")) {
+            // Never deliver an RT003 OCI job to a legacy/unsupported worker:
+            // it would strip the new field and silently run a host process.
+            // No assignment is marked delivered. Release this incompatible
+            // worker through the existing lease lifecycle for re-placement.
+            directives.push("drain", "release");
+          } else {
+            assignment = await this.buildAssignment(
+              job, row, assignmentKey, currentEpoch,
+              oci.kind === "qualified" ? oci.ticket : null,
+            );
+            this.store.markAssignmentDelivered(assignmentKey, row.job_id);
+          }
         }
       }
     }
@@ -483,6 +504,7 @@ export class AgentGateway {
     row: AssignmentRecord,
     leaseKey: string,
     epoch: number,
+    ociTicket: QualifiedOciRuntimeAssignment | null = null,
   ): Promise<JobAssignment> {
     // §16.3: task-scoped, short-lived storage credentials per job.
     const artifactPrefix = `jobs/${job.job_id}/`;
@@ -505,6 +527,7 @@ export class AgentGateway {
       issued_at: row.issued_at,
       spec: job.spec,
       runtime,
+      ...(ociTicket != null ? { oci_runtime: ociTicket } : {}),
       storage_credentials: creds,
       artifact_prefix: artifactPrefix,
       network: job.spec.network,
