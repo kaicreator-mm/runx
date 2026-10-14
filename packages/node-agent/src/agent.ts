@@ -132,9 +132,18 @@ export class AgentLoop {
   /** Graceful stop: final "stopping" heartbeat, cancel timers (§11). */
   async stop(): Promise<void> {
     if (this.stopped) return;
-    this.stopped = true;
     this.stopping = true;
     this.clearTimer();
+    // SIGTERM/SIGINT is the same exit boundary as CP release: a live
+    // container cannot survive a successful normal Agent shutdown.
+    if (this.runner.busy) {
+      if (this.runner.abortAndDrain == null) {
+        this.runner.abortCurrent("agent graceful shutdown");
+        throw new Error("REFUSED_AGENT_SHUTDOWN_ABORT_COMPLETION_UNAVAILABLE");
+      }
+      await this.runner.abortAndDrain("agent graceful shutdown");
+    }
+    this.stopped = true;
     this.reaper.stop();
     try {
       await this.client.heartbeat(await this.buildHeartbeat("stopping"));
