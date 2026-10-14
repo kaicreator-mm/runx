@@ -5,8 +5,8 @@
 ## Scope: the high-ROI delivery lane
 
 - **Deliverable:** one verified Git commit SHA plus a source-only Git archive, `pnpm-lock.yaml` and an SHA-256 artifact digest. No binary, DEB/RPM/MSI, runtime OCI product image or automatic updater is promised by v0.6.
-- **Host:** supported Linux with Node >=24 (native TS stripping; use the specifically validated Node 24 release), Corepack/pnpm **10.15.1**, existing Docker/netns/nftables and bounded registry/proxy when those capabilities are opted into; CP always retains one configured effective tenant.
-- **Installation:** operator-controlled **versioned immutable directory**. Persistent SQLite files, artifacts, credentials and privileged builder/gate configuration MUST be outside this directory. No auto public Service/Exposure, provider or NFS enablement.
+- **Host:** supported Linux with Node >=24 (native TS stripping; the currently **validated** host uses Node **24.21.0**, but the install gate below only enforces major >=24 and does not claim all later minors independently tested), Corepack/pnpm **10.15.1**, existing Docker/netns/nftables and bounded registry/proxy when those capabilities are opted into; CP always retains one configured effective tenant.
+- **Installation:** operator-controlled **versioned immutable directory**. Persistent SQLite files, artifacts, credentials and privileged builder/gate configuration MUST be outside this directory. Set `ECF_DB_PATH` to an **absolute path outside** `$PREFIX/releases` (the default `.ecf/ecf.sqlite` is relative to cwd); configure the storage root explicitly outside releases, using the supported operator config. Boot/run the CP only after verifying the resolved DB and storage paths. No auto public Service/Exposure, provider or NFS enablement.
 - **Rollback:** stop effects and restore the previous exact source pointer **only if** Store schema/runtime compatibility is verified; otherwise restore a consistent pre-upgrade **offline backup**. No SQL downgrade, delete or external infrastructure changes are implicit.
 
 Native/cloud/Ingress/NFS opt-in tuples not qualified at the selected source stay **NOT_QUALIFIED_DISABLED**. This source-delivery route is deliberately not a turnkey cloud installation.
@@ -71,8 +71,12 @@ test -d "$PREFIX/releases/$REV"
 if test -L "$PREFIX/current"; then
   readlink -f "$PREFIX/current" > "$PREFIX/previous-target.txt"
 fi
-ln -s "releases/$REV" "$PREFIX/current.next"
+# -nT prevents GNU ln following a stale current.next directory symlink.
+# Replace the *link itself*, never write inside an old immutable release.
+ln -sfnT "releases/$REV" "$PREFIX/current.next"
+test "$(readlink -f "$PREFIX/current.next")" = "$PREFIX/releases/$REV"
 mv -Tf "$PREFIX/current.next" "$PREFIX/current"
+test "$(readlink -f "$PREFIX/current")" = "$PREFIX/releases/$REV"
 # Run the existing product start/health/readback sequence from current;
 # DO NOT enable optional exposure/Native/NFS/Ingress by default.
 ```
