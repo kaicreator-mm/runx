@@ -66,7 +66,7 @@ describe("CJ6 bounded operator proxy Cell HTTP lane", () => {
         expect(response.status).toBe(200);
         expect(await response.text()).toBe("approved private app");
       }
-      expect(readCurrent).toHaveBeenCalledTimes(2);
+      expect(readCurrent).toHaveBeenCalledTimes(4); // initial + pre-dial, twice
       expect(seen).toEqual([
         { path: "/path?q=1", auth: undefined }, { path: "/path?q=1", auth: undefined },
       ]);
@@ -94,6 +94,28 @@ describe("CJ6 bounded operator proxy Cell HTTP lane", () => {
       const h = { authorization: "Bearer " + TOKEN };
       expect((await fetch(base + "/e/unknown/", { headers: h })).status).toBe(503);
       expect((await fetch(base + "/e/exp-test/", { headers: h })).status).toBe(503);
+      expect(effects).toBe(0);
+    } finally { await proxy.close(); await backend.close(); }
+  });
+
+  it("fails closed if CP owner is revoked while the trusted target resolver is running", async () => {
+    let effects = 0;
+    const backend = await serve((_req, res) => { effects++; res.end("unsafe"); });
+    let reads = 0;
+    const readCurrent = vi.fn(async () => (++reads === 1
+      ? { available: true as const, current: snapshot() }
+      : { available: false as const, reason: "EXPOSURE_STALE" as const }));
+    const proxy = createV06OperatorProxyServer({
+      token: TOKEN, readRoute: async () => route, guard: guard(readCurrent),
+      resolveApprovedPrivateTarget: async () => ({ address: "127.0.0.1", port: backend.port }),
+    });
+    try {
+      const port = await proxy.listenLoopback(0);
+      const response = await fetch("http://127.0.0.1:" + port + "/e/exp-test/", {
+        headers: { authorization: "Bearer " + TOKEN },
+      });
+      expect(response.status).toBe(503);
+      expect(reads).toBe(2);
       expect(effects).toBe(0);
     } finally { await proxy.close(); await backend.close(); }
   });
