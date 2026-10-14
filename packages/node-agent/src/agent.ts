@@ -228,9 +228,25 @@ export class AgentLoop {
   private async releaseAndExit(): Promise<void> {
     this.clearTimer();
     try {
-      this.runner.abortCurrent("control-plane directive (release/shutdown)");
+      const reason = "control-plane directive (release/shutdown)";
+      if (this.runner.abortAndDrain != null) {
+        // abortCurrent only requests cancellation; real Docker signal and
+        // holder+workload teardown are asynchronous. Do not exit the agent
+        // while those effects are still running (CJ1 E3 #448).
+        await this.runner.abortAndDrain(reason);
+      } else {
+        this.runner.abortCurrent(reason);
+        if (this.runner.busy) {
+          throw new Error("REFUSED_AGENT_RELEASE_ABORT_COMPLETION_UNAVAILABLE");
+        }
+      }
     } catch (err) {
-      this.warn(`abort on directive failed: ${describeErr(err)}`);
+      // Safety: never report successful agent release if workload/holder
+      // absence could not be verified. The independent watchdog stops
+      // refreshing once this loop is stopped, darkening the network.
+      this.warn(`release cleanup not verified; refusing normal exit: ${describeErr(err)}`);
+      this.reaper.stop();
+      return;
     }
     this.reaper.stop();
     if (!this.stopped) {
