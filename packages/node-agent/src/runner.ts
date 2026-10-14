@@ -359,6 +359,9 @@ export class JobRunner implements JobExecutor {
         gate = prep;
       }
 
+      if (this.releaseRequested) {
+        throw new EcfError("validation", "REFUSED_AGENT_RELEASE_BEFORE_LAUNCH");
+      }
       await mkdir(scratch, { recursive: true });
       if (spec.storage?.source_ref) {
         const ref = spec.storage.source_ref;
@@ -420,6 +423,9 @@ export class JobRunner implements JobExecutor {
         // spawns outside the gate once the boundary is configured.
         const command =
           gate !== null ? [...gate.processPrefix, ...spec.execution.command] : spec.execution.command;
+        if (this.releaseRequested) {
+          throw new EcfError("validation", "REFUSED_AGENT_RELEASE_BEFORE_LEGACY_LAUNCH");
+        }
         result = await this.runtime.run({
           command,
           env,
@@ -552,6 +558,9 @@ export class JobRunner implements JobExecutor {
       await assertRevisionBackedWorkdirConfined(scratch, relWorkdir);
 
       // 2. scratch + storage source fetch (same helpers as the legacy path).
+      if (this.releaseRequested) {
+        throw new EcfError("validation", "REFUSED_AGENT_RELEASE_BEFORE_LAUNCH");
+      }
       await mkdir(scratch, { recursive: true });
       if (spec.storage?.source_ref) {
         const ref = spec.storage.source_ref;
@@ -576,6 +585,9 @@ export class JobRunner implements JobExecutor {
         workspace: scratch,
       });
 
+      if (this.releaseRequested) {
+        throw new EcfError("validation", "REFUSED_AGENT_RELEASE_BEFORE_OCI_LAUNCH");
+      }
       // 4. Running — same status/log/accountant/monitor ownership as legacy.
       await this.sendStatus(a, "Running", { runtime_cache_hit: prepared.cacheHit });
       logStreamer = new LogStreamer(
@@ -616,6 +628,9 @@ export class JobRunner implements JobExecutor {
       let result: RunResult;
       try {
         // Workload process creation happens ONLY here (K1 preceded it).
+        if (this.releaseRequested) {
+          throw new EcfError("validation", "REFUSED_AGENT_RELEASE_BEFORE_OCI_LAUNCH");
+        }
         result = await oci.launch(prepared, {
           command: spec.execution.command,
           env,
