@@ -26,6 +26,7 @@ import type { EnvironmentService } from "./environments.ts";
 import { composeEnvironmentDomainBase, composeEnvironmentDomainServices } from "./composition.ts";
 import type { ComposedEnvironmentDomain } from "./composition.ts";
 import type { V06TrustedBuildHostBinding } from "./v06-qualified-build-owner.ts";
+import { resolveV06OciAssignment } from "./v06-oci-assignment-owner.ts";
 import { createHmacApplicationAssertionVerifier, registerApplicationRoutes } from "./application-gateway.ts";
 import type { StorageCredentialsFactory } from "./agent-gateway.ts";
 import { CatalogService } from "./catalog.ts";
@@ -248,11 +249,13 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     },
     storageCredentialsFactory: deps.storageCredentialsFactory ?? defaultStorageCredentialsFactory(config, clock),
     runtimeRegistry: deps.runtimeRegistry ?? domainBase?.runtimeRegistry,
-    // Never enable this path in v0.5.1. Qualified built OCI tickets come
-    // only from the composed durable CP domain under its immutable v0.6
-    // effective tenant, not from HTTP DTOs or the legacy override port.
+    // V0.6 admission always reads this exact durable CP Store, even when a
+    // custom EnvironmentDomain is injected. No missing-port/process fallback
+    // and no authority from caller DTO or legacy runtimeRegistry override.
     ...(deps.v06DeploymentDomain != null ? {
-      ociRuntimeRegistry: domainBase?.ociRuntimeRegistry ?? deps.environmentDomain?.ociRuntimeRegistry,
+      ociRuntimeRegistry: (ref: RuntimeRef, jobTenant: string) => resolveV06OciAssignment({
+        store, ref, jobTenant, deploymentTenant: deps.v06DeploymentDomain!.tenant,
+      }),
     } : {}),
   });
   // Elastic workers bootstrap with a lease-bound agent token (§16); the
