@@ -62,8 +62,6 @@ import {
 import { createBuildAdapter } from "./build-adapter/index.ts";
 import { createV06QualifiedBuildBackend } from "./v06-qualified-build-owner.ts";
 import type { V06TrustedBuildHostBinding } from "./v06-qualified-build-owner.ts";
-import { resolveV06OciAssignment } from "./v06-oci-assignment-owner.ts";
-import type { V06OciAssignmentDecision } from "./v06-oci-assignment-owner.ts";
 import type { BuildAdapter } from "./build-adapter/index.ts";
 import { AllocationManager } from "./allocation.ts";
 import type { LeaseManager } from "./leases.ts";
@@ -177,8 +175,6 @@ export interface EnvironmentDomainBase {
   environments: EnvironmentService;
   /** Legacy gateway lookup projection (agent-gateway.ts:490 semantics). */
   runtimeRegistry: (ref: RuntimeRef) => RuntimeRevision | undefined;
-  /** v0.6 effective-tenant-pinned Dockerfile OCI ticket authority (opt-in). */
-  ociRuntimeRegistry?: (ref: RuntimeRef, jobTenant: string) => V06OciAssignmentDecision;
   /** The composed RT002 adapter (owner surface, held for the verifier follow-up). */
   buildAdapter: BuildAdapter | null;
   capabilityStatus: EnvironmentCapabilityStatus;
@@ -581,11 +577,6 @@ export function composeEnvironmentDomainBase(deps: EnvironmentDomainBaseDeps): E
     allocations,
     environments,
     runtimeRegistry,
-    ...(deps.v06DeploymentDomain != null ? {
-      ociRuntimeRegistry: (ref: RuntimeRef, jobTenant: string) => resolveV06OciAssignment({
-        store, ref, jobTenant, deploymentTenant: deps.v06DeploymentDomain!.tenant,
-      }),
-    } : {}),
     buildAdapter,
     capabilityStatus,
   };
