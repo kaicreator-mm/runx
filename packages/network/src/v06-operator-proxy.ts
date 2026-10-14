@@ -47,7 +47,7 @@ export interface V06OperatorProxyPorts {
   resolveApprovedPrivateTarget: (ref: string) => Promise<Backend | null>;
   /** G01 readCurrent() must perform a strongly current CP/Agent check. */
   guard: Pick<Guard, "admit" | "revalidateStream">;
-  /** 0 disables stream lifetime rechecks only for test; never production. */
+  /** Bounded freshness interval in milliseconds; disabled rechecks forbidden. */
   streamRecheckMs?: number;
   maxBodyBytes?: number;
 }
@@ -172,7 +172,8 @@ export function createV06OperatorProxyServer(ports: V06OperatorProxyPorts) {
   server.requestTimeout = 30_000;
   server.on("upgrade", (_req, socket) => socket.destroy());
   return {
-    server,
+    /** Expose only read-only address; never the raw server.listen() API. */
+    address: () => server.address(),
     async listenLoopback(port: number): Promise<number> {
       if (!Number.isSafeInteger(port) || port < 0 || port > 65535) {
         throw new Error("invalid loopback listen port");
