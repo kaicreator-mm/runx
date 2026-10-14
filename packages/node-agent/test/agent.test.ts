@@ -281,6 +281,43 @@ describe("AgentLoop directives", () => {
 });
 
 describe("AgentLoop stop()", () => {
+  it("CJ1 SIGTERM graceful stop waits for OCI teardown before reporting stopped", async () => {
+    const { client, runner, loop } = makeRig({}, false);
+    let finishTeardown!: () => void;
+    const teardownGate = new Promise<void>((resolve) => { finishTeardown = resolve; });
+    runner.abortAndDrain = async (reason) => {
+      runner.abortCurrent(reason);
+      await teardownGate;
+    };
+    client.script.push(makeResponse({ assignment: makeAssignment({ job_id: "signal-oci" }) }));
+    await loop.start();
+    await flush();
+    let done = false;
+    const stopping = loop.stop().then(() => { done = true; });
+    await flush();
+    expect(runner.aborts).toHaveLength(1);
+    expect(done).toBe(false);
+    expect(client.heartbeats.at(-1)?.state).not.toBe("stopping");
+    finishTeardown();
+    await stopping;
+    expect(done).toBe(true);
+    expect(client.heartbeats.at(-1)?.state).toBe("stopping");
+  });
+
+  it("CJ1 SIGTERM cleanup failure rejects stop rather than claiming success", async () => {
+    const { client, runner, loop } = makeRig({}, false);
+    runner.abortAndDrain = async (reason) => {
+      runner.abortCurrent(reason);
+      throw new Error("REFUSED_AGENT_RELEASE_UNVERIFIED_TEARDOWN");
+    };
+    client.script.push(makeResponse({ assignment: makeAssignment({ job_id: "signal-unsafe" }) }));
+    await loop.start();
+    await flush();
+    await expect(loop.stop()).rejects.toThrow("REFUSED_AGENT_RELEASE_UNVERIFIED_TEARDOWN");
+    expect(client.heartbeats.at(-1)?.state).not.toBe("stopping");
+  });
+
+
   it("sends a final stopping heartbeat and cancels timers", async () => {
     const { client, loop } = makeRig();
     await loop.start();
