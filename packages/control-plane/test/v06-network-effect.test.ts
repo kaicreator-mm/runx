@@ -110,7 +110,7 @@ describe("CJ1 post-receipt owner/network re-observation", () => {
 
   it("rejects expired lease/foreign context/relay drift and observer failure", async () => {
     for (const drift of [
-      { lease_epoch: 3 }, { network_context: "job" as const }, { observed_authority_id: "rogue" },
+      { lease_epoch: 3 }, { network_context: "cell_host" as const }, { observed_authority_id: "rogue" },
       { verified_destination_policy: false }, { enforcer_id: "substituted" },
     ]) {
       const x = rig();
