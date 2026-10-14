@@ -50,7 +50,7 @@ import {
 } from "./staging.ts";
 import { probeRegistry, verifyPublishedManifest } from "./verify.ts";
 import type { RegistryFetch } from "./verify.ts";
-import { qualifyV06NetworkEffect } from "../v06-network-effect.ts";
+import { qualifyV06NetworkEffect, reobserveV06NetworkEffect } from "../v06-network-effect.ts";
 import type { V06NetworkInstallPorts } from "../v06-network-effect.ts";
 import type { V06NetworkProfile, V06DependencyAdapterBinding } from "../../../contracts/src/v06-network.ts";
 
@@ -251,6 +251,12 @@ export async function executeBuild(
   capability: BuildBackendCapability,
 ): Promise<BuildAdapterResult> {
   const { config, storage, runner, fetchFn, now } = deps;
+  let installedEnforcerId: string | null = null;
+  const ownerCurrent = async (): Promise<boolean> => {
+    const n = deps.v06Network;
+    return n == null || (installedEnforcerId != null &&
+      await reobserveV06NetworkEffect(n.profile, n.binding, n.ports, installedEnforcerId));
+  };
   try {
     // v0.6 N01 effect entrance: BuildKit builder context is NOT a job netns.
     // The installed gate and independent fresh readback must qualify before
@@ -265,6 +271,7 @@ export async function executeBuild(
       if (v.state !== "QUALIFIED") {
         return failed("ADMISSION_REJECTED", "v0.6 builder network not qualified");
       }
+      installedEnforcerId = v.enforcer_id;
     }
     // 1. typed request validation (smuggled fields are stripped by the schema
     //    and can never reach argv — RT002-N1)
@@ -393,6 +400,12 @@ export async function executeBuild(
         metadata_file: join(staging, "metadata.json"),
       });
       const dockerConfig = dockerConfigEnv(config.registry.credentials_ref);
+      // Staging, credential resolution and registry probe may outlive a CP
+      // Active Lease. Deny BEFORE buildx side effects if the exact trusted
+      // installed holder/owner/gate has changed since its first receipt.
+      if (!await ownerCurrent()) {
+        return failed("ADMISSION_REJECTED", "v0.6 builder owner/network revoked before BuildKit invocation");
+      }
       const run = await runner.run("docker", argv, {
         timeout_ms: config.timeouts.build_ms,
         ...(dockerConfig != null ? { env: { ...process.env, DOCKER_CONFIG: dockerConfig } } : {}),
@@ -470,6 +483,17 @@ export async function executeBuild(
           `push reported (digest ${metadata.digest}) but retrieval/platform verification failed: ${
             verification.reason ?? "unknown"
           }`,
+          logRef,
+          metadata.digest,
+        );
+      }
+
+      // A push may already have reached the registry. If the durable owner
+      // or network enforcer was revoked while BuildKit was running, never
+      // return SUCCEEDED_PUBLISHED and never claim safe terminal FAILED.
+      if (!await ownerCurrent()) {
+        return ambiguous(
+          "v0.6 builder owner/network no longer current after potential publication; publication authority unknown",
           logRef,
           metadata.digest,
         );

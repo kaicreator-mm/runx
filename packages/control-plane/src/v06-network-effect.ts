@@ -77,3 +77,34 @@ export async function qualifyV06NetworkEffect(
     enforcer_id: decision.enforcer_id, receipt: parsed.data,
   };
 }
+
+/**
+ * Re-read the SAME installed context/enforcer after time-consuming builder
+ * work. Never install a second gate: installExact is one-time per builder
+ * owner. The concrete holder observer rechecks CP Job/Active Lease, labels,
+ * namespace inode, nft rules, watchdog heartbeat and relay on every call.
+ *
+ * A missing/drifted receipt is NOT proof that a previously invoked BuildKit
+ * did not publish, so callers must classify a post-invocation failure as
+ * PUBLICATION_AMBIGUOUS, not as a safe FAILED retry.
+ */
+export async function reobserveV06NetworkEffect(
+  profile: V06NetworkProfile,
+  binding: V06DependencyAdapterBinding,
+  ports: Pick<V06NetworkInstallPorts, "observeInstalled">,
+  enforcerId: string,
+): Promise<boolean> {
+  try {
+    const observed = await ports.observeInstalled({
+      profile_revision: profile.revision,
+      context: profile.network_context,
+      enforcer_id: enforcerId,
+    });
+    const parsed = V06NetworkEffectReceiptSchema.safeParse(observed);
+    return parsed.success &&
+      parsed.data.enforcer_id === enforcerId &&
+      admitV06NetworkEffect({ profile, binding, receipt: parsed.data }).admitted;
+  } catch {
+    return false;
+  }
+}
