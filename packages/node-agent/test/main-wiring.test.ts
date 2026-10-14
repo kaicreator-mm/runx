@@ -145,6 +145,37 @@ describe("WIR001 node wiring (K5/K6, A1 §B)", () => {
     });
   });
 
+  it("CJ1 selects a verified libc-less Dockerfile OCI ticket into NET001 without legacy ProcessRuntime fallback", () => {
+    const digest = `sha256:${"a".repeat(64)}`;
+    const image = "registry.test/tenant/op1";
+    const ticket = {
+      kind: "rt003_dockerfile_oci" as const,
+      revision_id: "rt003-op1", repository: image,
+      manifest_digest: digest,
+      platform: "linux/amd64" as const, arch: "x86_64" as const,
+    };
+    const input: JobAssignment = {
+      ...assignment(null), spec: { runtime: { image, digest } } as JobAssignment["spec"],
+      oci_runtime: ticket as JobAssignment["oci_runtime"],
+    };
+    const lane = revisionBackedJobLane();
+    expect(lane.resolve(input)).toEqual({
+      consumer: { consumer_kind: "job", job_id: "job-1", lease_id: "node-1", epoch: 1 },
+      revision: { revision_id: "rt003-op1", repository: image, manifest_digest: digest },
+    });
+    expect(() => lane.resolve({
+      ...input, spec: { runtime: { image: "foreign/other", digest } } as JobAssignment["spec"],
+    })).toThrow(/qualified OCI assignment identity mismatch/);
+    expect(() => lane.resolve({
+      ...input, runtime: {
+        name: "foreign-legacy", image, digest, arch: "x86_64", libc: "glibc",
+        requirements: { kernel_min: null, kvm: false },
+        size_bytes: null, description: "", registered_at: "2026-10-05T00:00:00Z",
+      },
+    })).toThrow(/qualified OCI assignment identity mismatch/);
+    expect(lane.resolve(assignment(null))).toBeNull();
+  });
+
   it("WIR001-DC-MN-NODE-1: both handlers register exactly once when the ports are supplied; a second registration is refused by the owner method", () => {
     const runner = makeRunner();
     const disabled = wireEnvironmentRunnerHandlers(runner, {

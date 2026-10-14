@@ -45,6 +45,8 @@ export interface AgentLoopOptions {
   exitFn?: ExitFn;
   warn?: (msg: string) => void;
   agentVersion?: string;
+  /** Advertised only after production composition installs the gated OCI runtime. */
+  ociRuntimeProtocol?: "rt003_dockerfile_oci_v1";
   setTimeoutFn?: (cb: () => void, ms: number) => ReturnType<typeof setTimeout>;
   clearTimeoutFn?: (h: ReturnType<typeof setTimeout>) => void;
 }
@@ -84,6 +86,7 @@ export class AgentLoop {
   private readonly exitFn: ExitFn;
   private readonly warn: (msg: string) => void;
   private readonly agentVersion: string;
+  private readonly ociRuntimeProtocol: HeartbeatRequest["oci_runtime_protocol"];
   private readonly setTimeoutFn: (cb: () => void, ms: number) => ReturnType<typeof setTimeout>;
   private readonly clearTimeoutFn: (h: ReturnType<typeof setTimeout>) => void;
 
@@ -113,6 +116,7 @@ export class AgentLoop {
     this.exitFn = opts.exitFn ?? ((code) => process.exit(code));
     this.warn = opts.warn ?? ((msg) => console.warn(`[ecf-agent] ${msg}`));
     this.agentVersion = opts.agentVersion ?? "0.1.0";
+    this.ociRuntimeProtocol = opts.ociRuntimeProtocol;
     this.setTimeoutFn = opts.setTimeoutFn ?? ((cb, ms) => setTimeout(cb, ms));
     this.clearTimeoutFn = opts.clearTimeoutFn ?? ((h) => clearTimeout(h));
   }
@@ -274,6 +278,7 @@ export class AgentLoop {
       resources,
       observed_at: this.isoNow(),
       agent_version: this.agentVersion,
+      ...(this.ociRuntimeProtocol != null ? { oci_runtime_protocol: this.ociRuntimeProtocol } : {}),
     };
   }
 

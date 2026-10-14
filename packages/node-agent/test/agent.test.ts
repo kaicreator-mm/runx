@@ -26,7 +26,8 @@ interface Rig {
   config: AgentConfig;
 }
 
-function makeRig(configOverrides: Partial<AgentConfig> = {}, runnerAutoComplete = true): Rig {
+function makeRig(configOverrides: Partial<AgentConfig> = {}, runnerAutoComplete = true,
+  ociRuntimeProtocol?: "rt003_dockerfile_oci_v1"): Rig {
   const client = new FakeControlPlaneClient();
   const runner = new FakeRunner();
   runner.autoComplete = runnerAutoComplete;
@@ -50,6 +51,7 @@ function makeRig(configOverrides: Partial<AgentConfig> = {}, runnerAutoComplete 
     exitFn,
     resources: () => RESOURCES,
     warn: () => {},
+    ...(ociRuntimeProtocol ? { ociRuntimeProtocol } : {}),
   });
   return { client, runner, reaper, loop, exitFn, config };
 }
@@ -69,6 +71,19 @@ afterEach(() => {
 });
 
 describe("AgentLoop heartbeat cadence", () => {
+  it("CJ1 does not advertise OCI protocol on legacy Agent, and explicitly capable Agent does", async () => {
+    const old = makeRig();
+    await old.loop.start();
+    expect(old.client.heartbeats[0]?.oci_runtime_protocol).toBeUndefined();
+    await old.loop.stop();
+
+    const qualified = makeRig({}, true, "rt003_dockerfile_oci_v1");
+    await qualified.loop.start();
+    expect(qualified.client.heartbeats[0]?.oci_runtime_protocol).toBe("rt003_dockerfile_oci_v1");
+    await qualified.loop.stop();
+  });
+
+
   it("beats immediately, then on interval+jitter, with booting→idle states", async () => {
     const { client, loop } = makeRig();
     await loop.start();
