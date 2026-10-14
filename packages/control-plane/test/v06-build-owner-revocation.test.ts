@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import { executeBuild } from "../src/build-adapter/run.ts";
 import type { ProcessRunner } from "../src/build-adapter/run.ts";
 import { buildTar, textBytes } from "./fixtures/rt002/tar-writer.ts";
+import { V06NetworkEffectReceiptSchema } from "@ecf/contracts";
 import type { StorageBackend } from "@ecf/contracts";
 
 const DIGEST = `sha256:${"a".repeat(64)}`;
@@ -27,7 +28,7 @@ const binding = {
   declared_authority_id: "relay-1", endpoint_ref: "relay-1:5000",
   source_integrity_policy: "digest-only", allowed_fallback: "none" as const,
 };
-const receipt = {
+const receipt = V06NetworkEffectReceiptSchema.parse({
   // Strict V06NetworkEffectReceipt: never spread V06NetworkProfile
   // (revision/egress_class are not receipt fields and would make ALL
   // observations fail before the actual lease-revocation boundaries).
@@ -45,7 +46,7 @@ const receipt = {
   observed_authority_id: binding.declared_authority_id,
   enforcer_id: "nft-1", installed: true, verified_destination_policy: true,
   observed_external_bytes: 0, observed_cell_bytes: 0,
-};
+});
 function makeConfig(root: string) {
   return {
     capability: CAPABILITY, builder_name: "test-builder",
