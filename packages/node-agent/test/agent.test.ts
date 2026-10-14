@@ -226,6 +226,50 @@ describe("AgentLoop directives", () => {
     expect(client.heartbeats).toHaveLength(beats); // loop stopped
   });
 
+  it("CJ1 release waits for asynchronous OCI teardown before exit and final heartbeat", async () => {
+    const { client, runner, loop, exitFn } = makeRig({}, false);
+    let finishTeardown!: () => void;
+    const teardownGate = new Promise<void>((resolve) => { finishTeardown = resolve; });
+    runner.abortAndDrain = async (reason) => {
+      runner.abortCurrent(reason);
+      await teardownGate;
+    };
+    client.script.push(
+      makeResponse({ assignment: makeAssignment({ job_id: "cancelled-oci" }) }),
+      makeResponse({ directives: ["release"] }),
+    );
+    await loop.start();
+    await flush();
+    await vi.advanceTimersByTimeAsync(5000);
+    await flush();
+    expect(runner.aborts).toHaveLength(1);
+    expect(exitFn).not.toHaveBeenCalled();
+    expect(client.heartbeats.at(-1)?.state).not.toBe("stopping");
+    finishTeardown();
+    await flush();
+    expect(exitFn).toHaveBeenCalledWith(0);
+    expect(client.heartbeats.at(-1)?.state).toBe("stopping");
+  });
+
+  it("CJ1 unverified cleanup refuses successful release/exit", async () => {
+    const { client, runner, loop, exitFn } = makeRig({}, false);
+    runner.abortAndDrain = async (reason) => {
+      runner.abortCurrent(reason);
+      throw new Error("REFUSED_AGENT_RELEASE_UNVERIFIED_TEARDOWN");
+    };
+    client.script.push(
+      makeResponse({ assignment: makeAssignment({ job_id: "cancelled-unsafe" }) }),
+      makeResponse({ directives: ["release"] }),
+    );
+    await loop.start();
+    await flush();
+    await vi.advanceTimersByTimeAsync(5000);
+    await flush();
+    expect(runner.aborts).toHaveLength(1);
+    expect(exitFn).not.toHaveBeenCalled();
+    expect(client.heartbeats.at(-1)?.state).not.toBe("stopping");
+  });
+
   it("shutdown behaves like release (cleanup + exit 0)", async () => {
     const { client, loop, exitFn } = makeRig();
     client.script.push(makeResponse({ directives: ["shutdown"] }));
