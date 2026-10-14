@@ -248,6 +248,12 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     },
     storageCredentialsFactory: deps.storageCredentialsFactory ?? defaultStorageCredentialsFactory(config, clock),
     runtimeRegistry: deps.runtimeRegistry ?? domainBase?.runtimeRegistry,
+    // Never enable this path in v0.5.1. Qualified built OCI tickets come
+    // only from the composed durable CP domain under its immutable v0.6
+    // effective tenant, not from HTTP DTOs or the legacy override port.
+    ...(deps.v06DeploymentDomain != null ? {
+      ociRuntimeRegistry: domainBase?.ociRuntimeRegistry ?? deps.environmentDomain?.ociRuntimeRegistry,
+    } : {}),
   });
   // Elastic workers bootstrap with a lease-bound agent token (§16); the
   // agent_id slot carries the lease id — real agent ids appear at heartbeat.
