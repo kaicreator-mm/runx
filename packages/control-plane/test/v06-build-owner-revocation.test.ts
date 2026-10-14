@@ -28,9 +28,19 @@ const binding = {
   source_integrity_policy: "digest-only", allowed_fallback: "none" as const,
 };
 const receipt = {
-  ...profile, profile_revision: profile.revision,
+  // Strict V06NetworkEffectReceipt: never spread V06NetworkProfile
+  // (revision/egress_class are not receipt fields and would make ALL
+  // observations fail before the actual lease-revocation boundaries).
+  profile_revision: profile.revision,
+  source_policy_revision: profile.source_policy_revision,
+  effective_tenant: profile.effective_tenant,
+  cell_id: profile.cell_id,
+  network_context: profile.network_context,
+  lease_id: profile.lease_id,
+  lease_epoch: profile.lease_epoch,
   endpoint_ref: binding.endpoint_ref,
-  source_integrity_policy: binding.source_integrity_policy, allowed_fallback: "none" as const,
+  source_integrity_policy: binding.source_integrity_policy,
+  allowed_fallback: "none" as const,
   declared_authority_id: binding.declared_authority_id,
   observed_authority_id: binding.declared_authority_id,
   enforcer_id: "nft-1", installed: true, verified_destination_policy: true,
@@ -118,13 +128,22 @@ describe("CJ1 leased builder re-observation", () => {
     expect(x.result.kind).toBe("FAILED");
     if (x.result.kind === "FAILED") expect(x.result.error_class).toBe("ADMISSION_REJECTED");
     expect(x.builds).toBe(0);
+    expect(x.observations).toBe(2); // first qualify + pre-buildx re-observation
+    if (x.result.kind === "FAILED") {
+      expect(x.result.message).toContain("revoked before BuildKit invocation");
+    }
     expect(x.installCalls).toBe(1);
   });
 
   it("after successful push/verification revoked owner is AMBIGUOUS, never READY or safe FAILED", async () => {
     const x = await runScenario(3); // post-publish re-read
     expect(x.result.kind).toBe("PUBLICATION_AMBIGUOUS");
+    if (x.result.kind === "PUBLICATION_AMBIGUOUS") {
+      expect(x.result.observed).toContain("no longer current after potential publication");
+      expect(x.result.reported_digest).toBe(DIGEST);
+    }
     expect(x.builds).toBe(1);
+    expect(x.observations).toBe(3); // first qualify + pre-buildx + post-publish
     expect(x.installCalls).toBe(1);
   });
 
