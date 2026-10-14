@@ -134,14 +134,14 @@ export class AgentLoop {
     if (this.stopped) return;
     this.stopping = true;
     this.clearTimer();
-    // SIGTERM/SIGINT is the same exit boundary as CP release: a live
-    // container cannot survive a successful normal Agent shutdown.
-    if (this.runner.busy) {
-      if (this.runner.abortAndDrain == null) {
-        this.runner.abortCurrent("agent graceful shutdown");
-        throw new Error("REFUSED_AGENT_SHUTDOWN_ABORT_COMPLETION_UNAVAILABLE");
-      }
+    // Even when idle, fence any in-flight heartbeat response or queued
+    // dispatch: shutdown cannot race a newly assigned workload into Running.
+    // On an active job this also awaits the full OCI cleanup before exit.
+    if (this.runner.abortAndDrain != null) {
       await this.runner.abortAndDrain("agent graceful shutdown");
+    } else if (this.runner.busy) {
+      this.runner.abortCurrent("agent graceful shutdown");
+      throw new Error("REFUSED_AGENT_SHUTDOWN_ABORT_COMPLETION_UNAVAILABLE");
     }
     this.stopped = true;
     this.reaper.stop();
@@ -189,6 +189,9 @@ export class AgentLoop {
         return;
       }
       this.acked = true;
+      // A graceful signal may have arrived while this HTTP heartbeat was
+      // in-flight. Never dispatch its stale assignment after stop() began.
+      if (this.stopping || this.stopped) return;
       for (const directive of res.directives ?? []) {
         this.handleDirective(directive);
         if (this.stopping) return;
