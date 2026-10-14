@@ -561,6 +561,10 @@ export async function main(
     missedHeartbeatLimit: config.missed_heartbeat_limit,
     killJob: (reason) => runner.abortCurrent(`local reaper: ${reason}`),
     cleanup: async () => {
+      // Reaper's killJob is only a synchronous abort request. On NET001 the
+      // Docker signal, gate teardown and holder removal complete later; no
+      // stale-epoch/deadman exit can precede those owned async effects.
+      await runner.abortAndDrain("local reaper cleanup");
       await runtime.cleanup();
     },
   });
@@ -575,7 +579,15 @@ export async function main(
     console.warn(`[ecf-agent] ${signal} received — stopping gracefully`);
     checkpointBridge?.stop();
     environmentRunner?.stop();
-    void loop.stop().then(() => process.exit(0));
+    void loop.stop()
+      .then(() => process.exit(0))
+      .catch((err: unknown) => {
+        // Do not report a clean exit while a Job/OCI holder teardown has
+        // failed or is unverified. With heartbeat withdrawn the independent
+        // gate watchdog will fail closed; preserve the process for operator
+        // diagnosis rather than silently orphaning a workload.
+        console.error(`[ecf-agent] shutdown cleanup unverified: ${err instanceof Error ? err.message : String(err)}`);
+      });
   };
   process.on("SIGTERM", () => onSignal("SIGTERM"));
   process.on("SIGINT", () => onSignal("SIGINT"));

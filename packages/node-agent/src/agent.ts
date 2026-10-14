@@ -132,9 +132,18 @@ export class AgentLoop {
   /** Graceful stop: final "stopping" heartbeat, cancel timers (§11). */
   async stop(): Promise<void> {
     if (this.stopped) return;
-    this.stopped = true;
     this.stopping = true;
     this.clearTimer();
+    // Even when idle, fence any in-flight heartbeat response or queued
+    // dispatch: shutdown cannot race a newly assigned workload into Running.
+    // On an active job this also awaits the full OCI cleanup before exit.
+    if (this.runner.abortAndDrain != null) {
+      await this.runner.abortAndDrain("agent graceful shutdown");
+    } else if (this.runner.busy) {
+      this.runner.abortCurrent("agent graceful shutdown");
+      throw new Error("REFUSED_AGENT_SHUTDOWN_ABORT_COMPLETION_UNAVAILABLE");
+    }
+    this.stopped = true;
     this.reaper.stop();
     try {
       await this.client.heartbeat(await this.buildHeartbeat("stopping"));
@@ -180,6 +189,9 @@ export class AgentLoop {
         return;
       }
       this.acked = true;
+      // A graceful signal may have arrived while this HTTP heartbeat was
+      // in-flight. Never dispatch its stale assignment after stop() began.
+      if (this.stopping || this.stopped) return;
       for (const directive of res.directives ?? []) {
         this.handleDirective(directive);
         if (this.stopping) return;
@@ -228,9 +240,25 @@ export class AgentLoop {
   private async releaseAndExit(): Promise<void> {
     this.clearTimer();
     try {
-      this.runner.abortCurrent("control-plane directive (release/shutdown)");
+      const reason = "control-plane directive (release/shutdown)";
+      if (this.runner.abortAndDrain != null) {
+        // abortCurrent only requests cancellation; real Docker signal and
+        // holder+workload teardown are asynchronous. Do not exit the agent
+        // while those effects are still running (CJ1 E3 #448).
+        await this.runner.abortAndDrain(reason);
+      } else {
+        this.runner.abortCurrent(reason);
+        if (this.runner.busy) {
+          throw new Error("REFUSED_AGENT_RELEASE_ABORT_COMPLETION_UNAVAILABLE");
+        }
+      }
     } catch (err) {
-      this.warn(`abort on directive failed: ${describeErr(err)}`);
+      // Safety: never report successful agent release if workload/holder
+      // absence could not be verified. The independent watchdog stops
+      // refreshing once this loop is stopped, darkening the network.
+      this.warn(`release cleanup not verified; refusing normal exit: ${describeErr(err)}`);
+      this.reaper.stop();
+      return;
     }
     this.reaper.stop();
     if (!this.stopped) {

@@ -268,6 +268,66 @@ describe("NET001-N14 on the lane the legacy runtime+gate are never touched", () 
     expect(lane.teardownReasons.length).toBeGreaterThanOrEqual(1);
   });
 
+  it("CJ1 abortAndDrain waits for asynchronous holder/workload teardown and discards queued assignments", async () => {
+    const lane = new FakeLane();
+    lane.holdUntilAbort = true;
+    let markEntered!: () => void;
+    let finishTeardown!: () => void;
+    const teardownEntered = new Promise<void>((resolve) => { markEntered = resolve; });
+    const teardownGate = new Promise<void>((resolve) => { finishTeardown = resolve; });
+    const originalTeardown = lane.teardown.bind(lane);
+    lane.teardown = async (prepared, reason) => {
+      markEntered();
+      await teardownGate;
+      return originalTeardown(prepared, reason);
+    };
+    const { runner, client, rt } = setup({ lane: laneOf((a) => resolutionFor(a)), ociGated: lane });
+    const first = runner.execute(makeAssignment({ assignment_id: "c1", job_id: "cancelled-oci" }));
+    // Wait until this is genuinely running, not just queued in Preparing.
+    for (let i = 0; i < 50 && lane.launchCalls.length === 0; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    expect(lane.launchCalls).toHaveLength(1);
+    const second = runner.execute(makeAssignment({ assignment_id: "c2", job_id: "queued-later" }));
+    expect(runner.queuedCount).toBe(1);
+    let drained = false;
+    const drain = runner.abortAndDrain("control-plane cancel").then(() => { drained = true; });
+    await teardownEntered;
+    expect(drained).toBe(false);
+    expect(runner.busy).toBe(true);
+    expect(runner.queuedCount).toBe(0);
+    expect(lane.teardownReasons).toHaveLength(0);
+    finishTeardown();
+    await Promise.all([first, second, drain]);
+    expect(drained).toBe(true);
+    expect(runner.busy).toBe(false);
+    expect(lane.teardownReasons.length).toBeGreaterThan(0);
+    expect(lane.launchCalls).toHaveLength(1);
+    expect(rt.calls).toEqual([]); // no ProcessRuntime fallback
+    expect(client.phases).not.toContain("Completed");
+    await runner.execute(makeAssignment({ assignment_id: "c3", job_id: "after-release" }));
+    expect(lane.launchCalls).toHaveLength(1); // no new job admitted
+  });
+
+  it("CJ1 refuses to report drained when OCI teardown cannot verify absence", async () => {
+    const lane = new FakeLane();
+    lane.holdUntilAbort = true;
+    lane.teardownResult = {
+      workloadAbsent: false,
+      gate: { method: "failed", verified: false, reason: "" },
+      holderAbsent: false,
+      verified: false,
+    };
+    const { runner } = setup({ lane: laneOf((a) => resolutionFor(a)), ociGated: lane });
+    const execution = runner.execute(makeAssignment());
+    for (let i = 0; i < 50 && lane.launchCalls.length === 0; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    expect(lane.launchCalls).toHaveLength(1);
+    await expect(runner.abortAndDrain("control-plane cancel")).rejects.toThrow("REFUSED_AGENT_RELEASE_UNVERIFIED_TEARDOWN");
+    await execution;
+  });
+
   it("lane resolver returning null falls through to the legacy path", async () => {
     const { client, runner, rt, gate } = setup({ lane: laneOf(() => null), ociGated: new FakeLane() });
     await runner.execute(makeAssignment());
