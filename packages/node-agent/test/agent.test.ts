@@ -281,6 +281,22 @@ describe("AgentLoop directives", () => {
 });
 
 describe("AgentLoop stop()", () => {
+  it("CJ1 shutdown rejects an assignment from a heartbeat finishing after SIGTERM", async () => {
+    const { client, runner, loop } = makeRig();
+    const realHeartbeat = client.heartbeat.bind(client);
+    let deliver!: (res: HeartbeatResponse) => void;
+    const held = new Promise<HeartbeatResponse>((resolve) => { deliver = resolve; });
+    client.heartbeat = async (req) => req.state === "booting"
+      ? held
+      : realHeartbeat(req);
+    const starting = loop.start();
+    await Promise.resolve();
+    await loop.stop();
+    deliver(makeResponse({ assignment: makeAssignment({ job_id: "late-assignment" }) }));
+    await starting;
+    expect(runner.received).toHaveLength(0);
+  });
+
   it("CJ1 SIGTERM graceful stop waits for OCI teardown before reporting stopped", async () => {
     const { client, runner, loop } = makeRig({}, false);
     let finishTeardown!: () => void;
