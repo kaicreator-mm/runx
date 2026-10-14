@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import type { RequestListener } from "node:http";
 import type { V06ExposureRoutePlan } from "../../contracts/src/v06-service.ts";
 import { createV06CellIngressGuard } from "../src/v06-ingress-guard.ts";
+import type { V06IngressCurrentnessResult } from "../src/v06-ingress-guard.ts";
 import { createV06OperatorProxyServer } from "../src/v06-operator-proxy.ts";
 
 const TOKEN = "operator-private-example-opaque-secret-token-01";
@@ -38,7 +39,7 @@ async function serve(handler: RequestListener) {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   } };
 }
-function guard(readCurrent: ReturnType<typeof vi.fn>) {
+function guard(readCurrent: (route: V06ExposureRoutePlan) => Promise<V06IngressCurrentnessResult>) {
   return createV06CellIngressGuard({
     approved_cell_ingress_identity: "cell-guard-one", currentness: { readCurrent },
     now: () => "2026-10-15T00:00:00Z",
