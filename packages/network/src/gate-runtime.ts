@@ -380,8 +380,13 @@ export class GateRuntime {
    */
   async heartbeat(): Promise<boolean> {
     const up = await this.readUptime();
-    if (up === "STALE") return false;
-    this.lastHeartbeatUptimeMs = up;
+    if (up === "STALE") {
+      this.lastHeartbeatUptimeMs = null;
+      return false;
+    }
+    // The in-memory heartbeat is NOT proof of watchdog liveness. When the
+    // external heartbeat file is configured, publish freshness only after
+    // the write succeeds; a failed refresh invalidates any previous age.
     if (this.heartbeatPath !== null) {
       const seconds = (up / 1000).toFixed(2);
       const w = await this.executor.exec(
@@ -389,10 +394,12 @@ export class GateRuntime {
         { timeoutMs: this.execTimeoutMs },
       );
       if (w.code !== 0) {
+        this.lastHeartbeatUptimeMs = null;
         this.warn(`heartbeat write failed: ${w.stderr.trim()}`);
         return false;
       }
     }
+    this.lastHeartbeatUptimeMs = up;
     return true;
   }
 
@@ -514,8 +521,16 @@ export class GateRuntime {
       }
     }
 
-    // 4) heartbeat starts BEFORE verify: the readiness gate demands a current one.
-    await this.heartbeat();
+    // 4) A missing watchdog heartbeat is an immediate refused installation,
+    // not an in-memory readiness success followed by a late build failure.
+    const heartbeatReady = await this.heartbeat();
+    if (!heartbeatReady && this.heartbeatPath !== null) {
+      binding.status = "unavailable";
+      const cut = await this.failClose("independent watchdog heartbeat unavailable during prepare");
+      return await this.refusal(
+        "REFUSED_VERIFY_FAILED", "enforcer heartbeat not persisted for independent watchdog", cut,
+      );
+    }
 
     // ---- verify (ordered readiness gate) -----------------------------------
     const checks = await this.verifyReadiness(gate);
@@ -710,8 +725,16 @@ export class GateRuntime {
       }
     }
 
-    // 3) heartbeat starts BEFORE verify: the readiness gate demands a current one.
-    await this.heartbeat();
+    // 3) Holder-target BuildKit gates must refuse before READY if the
+    // independent watchdog cannot observe a durable heartbeat.
+    const heartbeatReady = await this.heartbeat();
+    if (!heartbeatReady && this.heartbeatPath !== null) {
+      binding.status = "unavailable";
+      const cut = await this.failClose("independent watchdog heartbeat unavailable during holder prepare");
+      return await this.refusal(
+        "REFUSED_VERIFY_FAILED", "enforcer heartbeat not persisted for independent watchdog", cut,
+      );
+    }
 
     // ---- verify (ordered readiness gate; namespace leg = target-current) ---
     const checks = await this.verifyReadiness(gate);
