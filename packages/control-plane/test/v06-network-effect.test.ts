@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { qualifyV06NetworkEffect } from "../src/v06-network-effect.ts";
+import { qualifyV06NetworkEffect, reobserveV06NetworkEffect } from "../src/v06-network-effect.ts";
 import type { V06NetworkInstallPorts } from "../src/v06-network-effect.ts";
 import type {
   V06NetworkProfile, V06DependencyAdapterBinding, V06NetworkEffectReceipt,
@@ -95,5 +95,34 @@ describe("N01 per-context verified network effect", () => {
     const y = rig();
     y.observeInstalled.mockResolvedValue(null);
     expect((await qualifyV06NetworkEffect(profile, binding, y.ports)).state).toBe("UNAVAILABLE");
+  });
+});
+
+describe("CJ1 post-receipt owner/network re-observation", () => {
+  it("re-reads the existing installed enforcer without reinstallation", async () => {
+    const x = rig();
+    expect(await reobserveV06NetworkEffect(profile, binding, x.ports, receipt.enforcer_id)).toBe(true);
+    expect(x.observeInstalled).toHaveBeenCalledWith({
+      profile_revision: profile.revision, context: profile.network_context, enforcer_id: receipt.enforcer_id,
+    });
+    expect(x.installExact).not.toHaveBeenCalled();
+  });
+
+  it("rejects expired lease/foreign context/relay drift and observer failure", async () => {
+    for (const drift of [
+      { lease_epoch: 3 }, { network_context: "job" as const }, { observed_authority_id: "rogue" },
+      { verified_destination_policy: false }, { enforcer_id: "substituted" },
+    ]) {
+      const x = rig();
+      x.observeInstalled.mockResolvedValue({ ...receipt, ...drift });
+      expect(await reobserveV06NetworkEffect(profile, binding, x.ports, receipt.enforcer_id)).toBe(false);
+      expect(x.installExact).not.toHaveBeenCalled();
+    }
+    const unavailable = rig();
+    unavailable.observeInstalled.mockResolvedValue(null);
+    expect(await reobserveV06NetworkEffect(profile, binding, unavailable.ports, receipt.enforcer_id)).toBe(false);
+    const broken = rig();
+    broken.observeInstalled.mockRejectedValue(new Error("CP Store unavailable"));
+    expect(await reobserveV06NetworkEffect(profile, binding, broken.ports, receipt.enforcer_id)).toBe(false);
   });
 });
