@@ -38,6 +38,10 @@ export const HeartbeatRequestSchema = z.object({
     .nullish(),
   observed_at: TimestampSchema,
   agent_version: z.string().default("0.1.0"),
+  /** Protocol negotiation only. Absent on legacy agents: never dispatch a
+   *  qualified RT003 OCI ticket to a worker that would drop the new field
+   *  and execute via the legacy host-process lane. */
+  oci_runtime_protocol: z.literal("rt003_dockerfile_oci_v1").optional(),
 });
 export type HeartbeatRequest = z.infer<typeof HeartbeatRequestSchema>;
 
