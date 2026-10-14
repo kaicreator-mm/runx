@@ -82,6 +82,9 @@ export function createV06OperatorProxyServer(ports: V06OperatorProxyPorts) {
     let route: V06ExposureRoutePlan | null;
     try { route = await ports.readRoute(exposureId); }
     catch { deny(res, 503, "ingress unavailable"); return; }
+    // A client may have disappeared during any CP/guard/backend await.
+    // Never launch a new private workload effect after the ingress is gone.
+    if (res.destroyed || res.writableEnded) return;
     const checked = route == null ? null : V06ExposureRoutePlanSchema.safeParse(route);
     if (!checked?.success || checked.data.exposure_id !== exposureId ||
         checked.data.route_target !== "cell_ingress_guard") {
@@ -93,12 +96,14 @@ export function createV06OperatorProxyServer(ports: V06OperatorProxyPorts) {
     let admission: Awaited<ReturnType<Guard["admit"]>>;
     try { admission = await ports.guard.admit(admittedRoute, security); }
     catch { deny(res, 503, "ingress unavailable"); return; }
+    if (res.destroyed || res.writableEnded) return;
     if (!admission.admitted) {
       deny(res, admission.reason === "POLICY_DENIED" ? 403 : 503, "ingress unavailable"); return;
     }
     let backend: Backend | null;
     try { backend = await ports.resolveApprovedPrivateTarget(admittedRoute.private_target_ref); }
     catch { deny(res, 503, "ingress unavailable"); return; }
+    if (res.destroyed || res.writableEnded) return;
     if (backend == null || !privateIpv4(backend.address) ||
         !Number.isSafeInteger(backend.port) || backend.port < 1 || backend.port > 65535) {
       deny(res, 503, "ingress unavailable"); return;
