@@ -561,6 +561,10 @@ export async function main(
     missedHeartbeatLimit: config.missed_heartbeat_limit,
     killJob: (reason) => runner.abortCurrent(`local reaper: ${reason}`),
     cleanup: async () => {
+      // Reaper's killJob is only a synchronous abort request. On NET001 the
+      // Docker signal, gate teardown and holder removal complete later; no
+      // stale-epoch/deadman exit can precede those owned async effects.
+      await runner.abortAndDrain("local reaper cleanup");
       await runtime.cleanup();
     },
   });
