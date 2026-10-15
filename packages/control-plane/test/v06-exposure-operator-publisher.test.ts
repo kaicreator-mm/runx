@@ -109,7 +109,7 @@ describe("CJ7 bounded operator-owned Exposure publication", () => {
   });
 
   it("blocks missing/foreign/stale Service owner or an expired route before any external call", async () => {
-    for (const invalid of ["owner", "lease", "tenant", "expiry"]) {
+    for (const invalid of ["owner", "lease", "allocation-owner", "tenant", "expiry"]) {
       const x = rig();
       try {
         if (invalid === "owner") x.getOwner.mockReturnValueOnce({
@@ -117,6 +117,9 @@ describe("CJ7 bounded operator-owned Exposure publication", () => {
         } as never);
         if (invalid === "lease") x.findLiveAllocation.mockReturnValueOnce({
           ...allocation, lease_epoch: 4,
+        } as never);
+        if (invalid === "allocation-owner") x.findLiveAllocation.mockReturnValueOnce({
+          ...allocation, owner_id: "owner-foreign",
         } as never);
         if (invalid === "tenant") x.getEnv.mockReturnValueOnce({
           ...env, tenant: "foreign",
