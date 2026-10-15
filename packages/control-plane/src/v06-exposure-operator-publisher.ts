@@ -171,8 +171,11 @@ export function createV06OperatorExposurePublisher(ports: Ports) {
       let after: ReturnType<typeof observeCurrent>;
       try { after = observeCurrent(); }
       catch { return ambiguous("post-install CP currentness unavailable"); }
-      if (after == null || Object.keys(initial).some(key =>
-        after![key as keyof typeof after] !== initial![key as keyof typeof initial])) {
+      if (after == null || after.generation !== initial.generation ||
+          after.lease_id !== initial.lease_id || after.epoch !== initial.epoch ||
+          after.owner_id !== initial.owner_id ||
+          after.agent_incarnation_id !== initial.agent_incarnation_id ||
+          after.execution_id !== initial.execution_id) {
         return ambiguous("owner changed after external install");
       }
       if (Date.parse(ports.now()) >= Date.parse(a.expires_at)) {
