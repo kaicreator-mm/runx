@@ -118,7 +118,7 @@ function admittedHarness() {
   const read = () => store.getV06ProductRecord({
     effective_tenant: "default", record_kind: "service", record_id: "svc-one",
   });
-  const send = async (proof: unknown = VALID_SHAPE) => {
+  const send = async (proof: Record<string, unknown> = VALID_SHAPE) => {
     const token = h.gateway.issueToken("agent-one", "lease-one", 3);
     const result = await h.api.inject({
       method: "POST", url: ENDPOINT, headers: { authorization: "Bearer " + token },
