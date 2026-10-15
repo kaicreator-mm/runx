@@ -96,7 +96,8 @@ export function createV06OperatorExposurePublisher(ports: Ports) {
         owner.allocation.epoch !== svc.admitted_owner_epoch) return null;
     const lease = ports.store.findLiveAllocation("environment", env.env_id, env.generation);
     const ref = lease == null ? null : allocationRefFromRecord(lease);
-    if (ref?.kind !== "lease" || ref.lease_id !== owner.allocation.lease_id ||
+    if (ref?.kind !== "lease" || lease?.owner_id !== owner.owner_id ||
+        ref.lease_id !== owner.allocation.lease_id ||
         ref.epoch !== owner.allocation.epoch) return null;
     if (!ports.registry.listLiveEnvironmentAgents().some(agent =>
       agent.agent_id === owner.node_id &&
