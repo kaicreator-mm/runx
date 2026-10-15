@@ -17,7 +17,7 @@ import type {
   RuntimeOwner,
   EnvironmentExecution,
 } from "../../contracts/src/environment.ts";
-import type { V06ProductRecord, V06ProductKind } from "./store/sqlite.ts";
+import type { V06ProductRecord, V06ProductKind, AllocationRecord } from "./store/sqlite.ts";
 
 export interface V06IngressCurrentnessStore {
   getV06ProductRecord(input: {
@@ -27,6 +27,8 @@ export interface V06IngressCurrentnessStore {
   }): V06ProductRecord | undefined;
   getEnvironment(envId: string): Environment | undefined;
   getEnvironmentOwner(ownerId: string): RuntimeOwner | undefined;
+  /** Must query current single active ENV003 allocation on every request. */
+  findLiveAllocation(consumerKind: "environment", consumerId: string, generation: number): AllocationRecord | undefined;
   listEnvironmentHistory(envId: string, limit: number): {
     executions: EnvironmentExecution[];
     operations: unknown[];
@@ -148,6 +150,16 @@ export function createV06IngressCurrentnessReader(input: {
             owner.allocation.kind !== "lease" ||
             owner.allocation.lease_id !== currentRoute.lease_id ||
             owner.allocation.epoch !== currentRoute.epoch) return stale();
+
+        // An owner row may outlive lease expiry/reallocation. The ingress
+        // decision must read the *live* ENV003 AllocationRef for EACH request
+        // or stream tick, not just compare persisted old owner fields.
+        const live = input.store.findLiveAllocation("environment", env.env_id, env.generation);
+        if (live == null || live.state !== "live" ||
+            live.resource_kind !== "lease" ||
+            live.lease_id !== currentRoute.lease_id ||
+            live.lease_epoch !== currentRoute.epoch ||
+            live.owner_id !== owner.owner_id) return stale();
 
         const active = input.store.listEnvironmentHistory(env.env_id, 100).executions.find(execution =>
           execution.execution_id === currentRoute.execution_id &&
