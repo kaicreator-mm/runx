@@ -8,7 +8,7 @@ import type { ExecutionSpec } from "@ecf/contracts";
 import type { V06CommandOutcome, V06EffectiveContext } from "../../contracts/src/v06-command.ts";
 import type { EnvironmentService } from "./environments.ts";
 import type { EnvironmentAgentRegistry } from "./environment-agent-registry.ts";
-import type { Store } from "./store/sqlite.ts";
+import type { SqliteStore } from "./store/sqlite.ts";
 import { allocationRefFromRecord } from "./environment-agent-registry.ts";
 import { createV06StoreServiceStartPorts, startV06ExistingEnvironmentService } from "./v06-service-start.ts";
 
@@ -20,7 +20,7 @@ const Input = z.object({
 }).strict();
 
 export function createV06ServiceStartCommand(deps: {
-  store: Store;
+  store: SqliteStore;
   environments: Pick<EnvironmentService, "get" | "claimOperation">;
   registry: Pick<EnvironmentAgentRegistry, "queueExecute">;
   approvedProfile: (ref: string, revision: string) => Promise<ExecutionSpec | null>;
