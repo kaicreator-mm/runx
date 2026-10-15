@@ -13,7 +13,7 @@ const evidence: V06AgentRunningProof = {
 };
 describe("CJ6 transport sends inspected OCI evidence over same ENV003 Agent token", () => {
   it("posts immutable proof on the signed Agent transport and accepts only typed READY", async () => {
-    const send = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
+    const send = vi.fn(async (_url: Parameters<typeof fetch>[0], _init?: RequestInit) =>
       new Response(JSON.stringify({ state: "READY", revision: 2 }), { status: 200 }));
     const transport = new EnvironmentHttpTransport({
       controlPlaneUrl: "http://127.0.0.1:8787/",
