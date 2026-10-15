@@ -341,10 +341,11 @@ describe("CJ6 Service command ID is immutable server-issued ENV003 metadata", ()
       const claimed = f.service.claimOperation(
         principal(), env.env_id, "EXECUTE", "v06-service-op", "v06-fingerprint", env.state_version,
       );
-      if (claimed.operationToken == null) throw new Error("claim unavailable");
+      const operationToken = claimed.operationToken;
+      if (operationToken == null) throw new Error("claim unavailable");
       const fence: EnvironmentFence = {
         envId: claimed.environment.env_id, opId: claimed.operation.op_id,
-        operationToken: claimed.operationToken, generation: claimed.environment.generation,
+        operationToken, generation: claimed.environment.generation,
         ownerId: claimed.environment.current_owner_id,
         stateVersion: claimed.environment.state_version,
       };
