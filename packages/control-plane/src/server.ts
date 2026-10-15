@@ -16,6 +16,7 @@ import type {
   Provider,
   RuntimeRef,
   RuntimeRevision,
+  ExecutionSpec,
   StorageBackend,
   StorageCredentials,
 } from "@ecf/contracts";
@@ -44,6 +45,7 @@ import type { V06DeploymentDomain } from "./v06-tenant-guard.ts";
 import { createV06CommandService } from "./v06-command-service.ts";
 import type { V06CommandServicePorts } from "./v06-command-service.ts";
 import { createV06IngressCurrentnessReader } from "./v06-ingress-currentness.ts";
+import { createV06ServiceStartCommand } from "./v06-service-command-owner.ts";
 import { Sweeper } from "./sweeper.ts";
 import { WoodpeckerService } from "./woodpecker.ts";
 
@@ -76,6 +78,13 @@ export interface ControlPlaneDeps {
   v06DeploymentDomain?: V06DeploymentDomain;
   /** X01: reviewed command/query owner ports. Missing handlers stay UNSUPPORTED. */
   v06CommandPorts?: V06CommandServicePorts;
+  /**
+   * CJ6 B1d: trusted OPERATOR-owned immutable profile registry. Absent
+   * means service.setDesired remains UNSUPPORTED, never a caller JSON command.
+   * The resolved spec must be bound to the exact READY OCI revision.
+   */
+  v06ApprovedServiceProfile?: (profileRef: string, revisionId: string) =>
+    Promise<ExecutionSpec | null>;
   /** X01/G01: operator-owned stable Cell guard identity; never a Worker target. */
   v06CellIngressIdentity?: string;
   /** Privileged in-process Build Host binding, never HTTP/MCP/tenant config. */
@@ -342,8 +351,22 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     environmentDomain?.capabilityStatus.build.enabled === true
       ? domainBase.runtimeRevisions
       : null;
+  const serviceStartHandler =
+    deps.v06DeploymentDomain != null && environmentAgents != null &&
+    effectiveEnvironmentService != null && deps.v06ApprovedServiceProfile != null
+      ? createV06ServiceStartCommand({
+          store,
+          environments: effectiveEnvironmentService,
+          registry: environmentAgents,
+          approvedProfile: deps.v06ApprovedServiceProfile,
+          now: clock,
+        })
+      : null;
   const defaultV06Ports: V06CommandServicePorts = {
     commands: {
+      // No operator-pinned profile registry / no ENV003 registry => no
+      // executable Service command. Explicitly UNSUPPORTED, zero effects.
+      ...(serviceStartHandler == null ? {} : { "service.setDesired": serviceStartHandler }),
       // Source-backed v0.6 Build only: RT003 owns Store/idempotency/READY,
       // N01's concrete Linux BuildKit holder gate is the ONLY build backend.
       // No N01 trusted host => no command handler => UNSUPPORTED/zero effects.
