@@ -90,6 +90,8 @@ export interface EnvironmentAgentTransport {
    */
   checkpointPoll?(request: EnvironmentAgentPollRequest): Promise<BridgedCheckpointCommand | null>;
   checkpointResult?(result: BridgedCheckpointCommandResult): Promise<EnvironmentAgentResultAck>;
+  /** Trusted ENV003 Agent bridge; optional for legacy non-Service runners. */
+  publishV06ServiceRunning?(proof: V06AgentRunningProof): Promise<void>;
 }
 
 /**
