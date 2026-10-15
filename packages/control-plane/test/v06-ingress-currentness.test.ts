@@ -5,7 +5,7 @@ import type {
   EnvironmentExecution,
 } from "../../contracts/src/environment.ts";
 import type { V06ExposureRoutePlan, V06Service } from "../../contracts/src/v06-service.ts";
-import type { V06ProductRecord } from "../src/store/sqlite.ts";
+import type { V06ProductRecord, AllocationRecord } from "../src/store/sqlite.ts";
 import {
   createV06IngressCurrentnessReader,
   type V06IngressCurrentnessStore,
@@ -88,6 +88,12 @@ function rig() {
   let currentEnv = env;
   let currentOwner = owner;
   let currentExecution = execution;
+  let currentAllocation: AllocationRecord | undefined = {
+    allocation_id: "alloc-01", state: "live",
+    resource_kind: "lease", lease_id: "lease-01",
+    lease_epoch: 3, owner_id: "owner-01",
+  } as AllocationRecord;
+  const findLiveAllocation = vi.fn(() => currentAllocation);
   const getV06ProductRecord = vi.fn((input: Parameters<V06IngressCurrentnessStore["getV06ProductRecord"]>[0]) => {
     if (input.record_kind === "exposure" && input.record_id === "exp-01")
       return rec("exposure", "exp-01", "HEALTHY", currentRoute);
@@ -99,6 +105,7 @@ function rig() {
     getV06ProductRecord,
     getEnvironment: () => currentEnv,
     getEnvironmentOwner: () => currentOwner,
+    findLiveAllocation,
     listEnvironmentHistory: () => ({ executions: [currentExecution], operations: [] }),
   };
   let live = true;
@@ -108,7 +115,8 @@ function rig() {
     }] : [],
   };
   return {
-    store, registry, getV06ProductRecord,
+    store, registry, getV06ProductRecord, findLiveAllocation,
+    setAllocation: (x: AllocationRecord | undefined) => { currentAllocation = x; },
     setRoute: (x: V06ExposureRoutePlan) => { currentRoute = x; },
     setService: (x: V06Service) => { currentService = x; },
     setEnv: (x: Environment) => { currentEnv = x; },
@@ -163,6 +171,60 @@ describe("G01 CP ingress currentness reader", () => {
       await expect(reader.readCurrent(route))
         .resolves.toEqual({ available: false, reason: "EXPOSURE_STALE" });
     }
+  });
+
+  it("fences lease disappearance/reallocation before a new request even with old owner row", async () => {
+    const cases: Array<(x: ReturnType<typeof rig>) => void> = [
+      x => x.setAllocation(undefined),
+      x => x.setAllocation({ allocation_id: "alloc-01", resource_kind: "lease",
+        state: "releasing", lease_id: "lease-01", lease_epoch: 3,
+        owner_id: "owner-01" } as AllocationRecord),
+      x => x.setAllocation({ allocation_id: "alloc-01", resource_kind: "lease",
+        state: "live", lease_id: "lease-01", lease_epoch: 4,
+        owner_id: "owner-01" } as AllocationRecord),
+      x => x.setAllocation({ allocation_id: "alloc-01", resource_kind: "lease",
+        state: "live", lease_id: "lease-foreign", lease_epoch: 3,
+        owner_id: "owner-01" } as AllocationRecord),
+      x => x.setAllocation({ allocation_id: "alloc-01", resource_kind: "lease",
+        state: "live", lease_id: "lease-01", lease_epoch: 3,
+        owner_id: "owner-foreign" } as AllocationRecord),
+    ];
+    for (const mutate of cases) {
+      const x = rig();
+      mutate(x);
+      const reader = createV06IngressCurrentnessReader({
+        domain: { tenant: "tenant-a", deployment_id: "dep-a" },
+        store: x.store, registry: x.registry,
+      });
+      expect(await reader.readCurrent(route)).toEqual({
+        available: false, reason: "EXPOSURE_STALE",
+      });
+      expect(x.findLiveAllocation).toHaveBeenCalledWith("environment", "env-01", 2);
+    }
+  });
+  it("reobserves the exact active lease for every request and cuts stale streams", async () => {
+    const x = rig();
+    const reader = createV06IngressCurrentnessReader({
+      domain: { tenant: "tenant-a", deployment_id: "dep-a" },
+      store: x.store, registry: x.registry,
+    });
+    expect((await reader.readCurrent(route)).available).toBe(true);
+    x.setAllocation(undefined);
+    expect(await reader.readCurrent(route)).toEqual({
+      available: false, reason: "EXPOSURE_STALE",
+    });
+    expect(x.findLiveAllocation).toHaveBeenCalledTimes(2);
+  });
+  it("fails closed on allocation Store read outage, not cached HEALTHY", async () => {
+    const x = rig();
+    x.store.findLiveAllocation = () => { throw new Error("store unavailable"); };
+    const reader = createV06IngressCurrentnessReader({
+      domain: { tenant: "tenant-a", deployment_id: "dep-a" },
+      store: x.store, registry: x.registry,
+    });
+    expect(await reader.readCurrent(route)).toEqual({
+      available: false, reason: "INGRESS_UNAVAILABLE",
+    });
   });
 
   it("surfaces CP/Store failure as INGRESS_UNAVAILABLE and never stale-allows", async () => {
