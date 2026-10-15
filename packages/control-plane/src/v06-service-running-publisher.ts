@@ -92,9 +92,12 @@ export function createV06ServiceRunningPublisher(deps: {
     let agent: VerifiedAgentRunning | null;
     try { agent = await deps.readVerifiedAgentRunning(expected); }
     catch { return { state: "NOT_READY", reason: "authenticated Agent evidence unavailable" }; }
+    const observedAt = agent == null ? NaN : Date.parse(agent.observed_at);
+    const nowAt = Date.parse(deps.now());
     if (agent == null || agent.workload_container_running !== true || agent.gate_enforcing !== true ||
         agent.actual_manifest_digest !== expected.actual_manifest_digest ||
-        !Number.isFinite(Date.parse(agent.observed_at))) {
+        !Number.isFinite(observedAt) || !Number.isFinite(nowAt) ||
+        observedAt > nowAt || nowAt - observedAt > 15_000) {
       return { state: "NOT_READY", reason: "qualified runtime running proof missing" };
     }
     for (const key of ["service_id","env_id","execution_id","owner_id","generation",
