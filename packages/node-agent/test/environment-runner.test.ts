@@ -105,6 +105,7 @@ class QueueTransport implements EnvironmentAgentTransport {
 class FakeOci implements EnvironmentOciRuntime {
   prepareCalls: OciGatedPrepareRequest[] = [];
   launchCalls = 0;
+  lastPolicy: OciGatedLaunchPolicy | null = null;
   teardownCalls = 0;
   teardownState = { workloadAbsent: true, holderAbsent: true, gateVerified: true, verified: true };
 
@@ -138,6 +139,7 @@ class FakeOci implements EnvironmentOciRuntime {
     };
   }
   async launch(_prepared: OciGatedPrepared, policy: OciGatedLaunchPolicy): Promise<RunResult> {
+    this.lastPolicy = policy;
     this.launchCalls += 1;
     policy.onStdout("hello-env003\n");
     policy.onStderr("warn-env003\n");
