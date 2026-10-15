@@ -22,7 +22,7 @@ import type {
 } from "@ecf/contracts";
 import { createApi, registerV06CommandRoutes } from "./api.ts";
 import { AgentGateway } from "./agent-gateway.ts";
-import { EnvironmentAgentRegistry } from "./environment-agent-registry.ts";
+import { EnvironmentAgentRegistry, allocationRefFromRecord } from "./environment-agent-registry.ts";
 import type { EnvironmentService } from "./environments.ts";
 import { composeEnvironmentDomainBase, composeEnvironmentDomainServices } from "./composition.ts";
 import type { ComposedEnvironmentDomain } from "./composition.ts";
@@ -46,6 +46,10 @@ import { createV06CommandService } from "./v06-command-service.ts";
 import type { V06CommandServicePorts } from "./v06-command-service.ts";
 import { createV06IngressCurrentnessReader } from "./v06-ingress-currentness.ts";
 import { createV06ServiceStartCommand } from "./v06-service-command-owner.ts";
+import {
+  acceptV06AuthenticatedServiceRunning,
+  V06RunningEvidenceSchema,
+} from "./v06-service-lifecycle.ts";
 import { Sweeper } from "./sweeper.ts";
 import { WoodpeckerService } from "./woodpecker.ts";
 
@@ -328,6 +332,38 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
   // claims the command. Armed before registerRoutes so the bridge routes are
   // part of the same registration surface.
   environmentAgents?.bridgeNodeCheckpointDispatch();
+  if (deps.v06DeploymentDomain != null && environmentAgents != null) {
+    // Strictly opt-in only for a pinned v0.6 deployment; other deployments
+    // must not expose the Service RUNNING evidence ingestion endpoint.
+    const v06Tenant = config.effectiveTenant!;
+    environmentAgents.registerV06ServiceRunningPublisher((rawProof, token) => {
+      const proof = V06RunningEvidenceSchema.safeParse(rawProof);
+      if (!proof.success) return { state: "DENIED" as const };
+      // A durable Environment owner row can lag a lease-expiry/reallocation.
+      // Require the current *live* AllocationRef in CP Store as well, using
+      // exactly the same lease/epoch identity that ENV003 uses for dispatch.
+      try {
+        const current = store.findLiveAllocation(
+          "environment", proof.data.env_id, proof.data.generation,
+        );
+        const ref = current == null ? null : allocationRefFromRecord(current);
+        if (ref?.kind !== "lease" || ref.lease_id !== proof.data.lease_id ||
+            ref.epoch !== proof.data.epoch) return { state: "DENIED" as const };
+      } catch { return { state: "DENIED" as const }; }
+      try {
+        const result = acceptV06AuthenticatedServiceRunning({
+          proof: proof.data, token, tenant: v06Tenant, now: clock,
+        }, { store, registry: environmentAgents });
+        return result.state === "READY"
+          ? { state: "READY", revision: result.revision }
+          : { state: "DENIED" };
+      } catch {
+        // Store read outages are NOT a Service-health proof. Do not return
+        // private SQLite/owner errors through the Agent HTTP response.
+        return { state: "DENIED" as const };
+      }
+    });
+  }
   environmentAgents?.registerRoutes(api, (authorization) => gateway.authenticate(authorization));
 
   // WIR001 phase 2: registry-bound owner services + the API002 application

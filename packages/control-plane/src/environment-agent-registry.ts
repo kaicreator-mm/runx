@@ -50,6 +50,7 @@ import type { CheckpointSaveCaptureCommand, CheckpointSaveCaptureOrder } from ".
 import { CheckpointRestoreInstallCommandSchema, CheckpointRestoreInstallOrderSchema, ResumePrepareOrderSchema } from "./resume-orchestration.ts";
 import type { CheckpointRestoreInstallCommand, CheckpointRestoreInstallOrder, ResumePrepareOrder } from "./resume-orchestration.ts";
 import { gateSeqForJob } from "./config.ts";
+import { V06RunningEvidenceSchema } from "./v06-service-lifecycle.ts";
 import type { GateConfig } from "./config.ts";
 import type { AllocationRecord, EnvironmentFence, Store } from "./store/sqlite.ts";
 import type { TrustedRuntimePrincipal } from "./runtime-revisions.ts";
@@ -558,6 +559,17 @@ export class EnvironmentAgentRegistry {
       const token = authenticate(req.headers.authorization);
       return this.handleResult(req.body, token);
     });
+    // v0.6 Service health is admitted only from the SAME authenticated ENV003
+    // Agent token. Disabled deployments do not expose this ingest endpoint.
+    // Invalid proof shapes fail closed without leaking private owner fields.
+    if (this.v06ServiceRunningPublisher != null) {
+      app.post("/v1/agent/environment/service-running", async (req) => {
+        const token = authenticate(req.headers.authorization);
+        const parsed = V06RunningEvidenceSchema.safeParse(req.body);
+        if (!parsed.success) return { state: "DENIED" as const };
+        return this.publishV06ServiceRunning(parsed.data, token);
+      });
+    }
     // Composition-Completion G4 (#220): the node-facing RT003 revision read.
     // Agent-token authenticated (the same ENV003 authenticator), read-only,
     // returns the durable revision record or a typed not-found — the exact

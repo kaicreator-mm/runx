@@ -6,6 +6,7 @@
  * request JSON. X01 must register that ingress/route. The evidence is still
  * checked against current Store/Lease/agent-incarnation at time of receipt.
  */
+import { z } from "zod";
 import { V06ServiceSchema } from "../../contracts/src/v06-service.ts";
 import type { V06Service } from "../../contracts/src/v06-service.ts";
 import type { AgentTokenPayload } from "@ecf/contracts";
@@ -16,6 +17,22 @@ import { admitV06ServiceRunningEvidence, admitV06ServiceSaveOrRelease } from "./
 import { stopV06ServiceOnce } from "./v06-service-control.ts";
 import type { V06ServiceControlPorts, V06StopDisposition } from "./v06-service-control.ts";
 import type { V06ServiceExecutionControl } from "../../contracts/src/v06-service.ts";
+
+/** Authenticated ENV003 wire payload; no caller-supplied extra authority. */
+export const V06RunningEvidenceSchema = z.object({
+  service_id: z.string().min(1).max(128),
+  env_id: z.string().min(1).max(128),
+  execution_id: z.string().min(1).max(128),
+  owner_id: z.string().min(1).max(128),
+  generation: z.number().int().positive(),
+  lease_id: z.string().min(1).max(128),
+  epoch: z.number().int().positive(),
+  agent_incarnation_id: z.string().min(1).max(128),
+  workload_container_id: z.string().min(1).max(256),
+  enforcer_id: z.string().min(1).max(128),
+  checked_at: z.string().datetime({ offset: true }),
+  live_container_and_gate_verified: z.literal(true),
+}).strict();
 
 export interface V06RunningEvidence {
   service_id: string; env_id: string; execution_id: string;
