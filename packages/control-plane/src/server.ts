@@ -22,7 +22,7 @@ import type {
 } from "@ecf/contracts";
 import { createApi, registerV06CommandRoutes } from "./api.ts";
 import { AgentGateway } from "./agent-gateway.ts";
-import { EnvironmentAgentRegistry } from "./environment-agent-registry.ts";
+import { EnvironmentAgentRegistry, allocationRefFromRecord } from "./environment-agent-registry.ts";
 import type { EnvironmentService } from "./environments.ts";
 import { composeEnvironmentDomainBase, composeEnvironmentDomainServices } from "./composition.ts";
 import type { ComposedEnvironmentDomain } from "./composition.ts";
@@ -339,6 +339,17 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     environmentAgents.registerV06ServiceRunningPublisher((rawProof, token) => {
       const proof = V06RunningEvidenceSchema.safeParse(rawProof);
       if (!proof.success) return { state: "DENIED" as const };
+      // A durable Environment owner row can lag a lease-expiry/reallocation.
+      // Require the current *live* AllocationRef in CP Store as well, using
+      // exactly the same lease/epoch identity that ENV003 uses for dispatch.
+      try {
+        const current = store.findLiveAllocation(
+          "environment", proof.data.env_id, proof.data.generation,
+        );
+        const ref = current == null ? null : allocationRefFromRecord(current);
+        if (ref?.kind !== "lease" || ref.lease_id !== proof.data.lease_id ||
+            ref.epoch !== proof.data.epoch) return { state: "DENIED" as const };
+      } catch { return { state: "DENIED" as const }; }
       const result = acceptV06AuthenticatedServiceRunning({
         proof: proof.data, token, tenant: v06Tenant, now: clock,
       }, { store, registry: environmentAgents });
