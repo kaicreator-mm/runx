@@ -46,6 +46,10 @@ import { createV06CommandService } from "./v06-command-service.ts";
 import type { V06CommandServicePorts } from "./v06-command-service.ts";
 import { createV06IngressCurrentnessReader } from "./v06-ingress-currentness.ts";
 import { createV06ServiceStartCommand } from "./v06-service-command-owner.ts";
+import {
+  acceptV06AuthenticatedServiceRunning,
+  V06RunningEvidenceSchema,
+} from "./v06-service-lifecycle.ts";
 import { Sweeper } from "./sweeper.ts";
 import { WoodpeckerService } from "./woodpecker.ts";
 
@@ -328,6 +332,21 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
   // claims the command. Armed before registerRoutes so the bridge routes are
   // part of the same registration surface.
   environmentAgents?.bridgeNodeCheckpointDispatch();
+  if (deps.v06DeploymentDomain != null && environmentAgents != null) {
+    // Strictly opt-in only for a pinned v0.6 deployment; other deployments
+    // must not expose the Service RUNNING evidence ingestion endpoint.
+    const v06Tenant = config.effectiveTenant!;
+    environmentAgents.registerV06ServiceRunningPublisher((rawProof, token) => {
+      const proof = V06RunningEvidenceSchema.safeParse(rawProof);
+      if (!proof.success) return { state: "DENIED" as const };
+      const result = acceptV06AuthenticatedServiceRunning({
+        proof: proof.data, token, tenant: v06Tenant, now: clock,
+      }, { store, registry: environmentAgents });
+      return result.state === "READY"
+        ? { state: "READY", revision: result.revision }
+        : { state: "DENIED" };
+    });
+  }
   environmentAgents?.registerRoutes(api, (authorization) => gateway.authenticate(authorization));
 
   // WIR001 phase 2: registry-bound owner services + the API002 application
