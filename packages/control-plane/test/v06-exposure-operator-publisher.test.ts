@@ -32,7 +32,7 @@ const owner = {
 };
 const allocation = {
   allocation_id: "allocation-one", state: "live", resource_kind: "lease",
-  lease_id: "lease-one", lease_epoch: 3,
+  owner_id: "owner-one", lease_id: "lease-one", lease_epoch: 3,
 };
 function receipt(route: V06ExposureRoutePlan) {
   return {
