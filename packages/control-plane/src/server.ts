@@ -350,12 +350,18 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
         if (ref?.kind !== "lease" || ref.lease_id !== proof.data.lease_id ||
             ref.epoch !== proof.data.epoch) return { state: "DENIED" as const };
       } catch { return { state: "DENIED" as const }; }
-      const result = acceptV06AuthenticatedServiceRunning({
-        proof: proof.data, token, tenant: v06Tenant, now: clock,
-      }, { store, registry: environmentAgents });
-      return result.state === "READY"
-        ? { state: "READY", revision: result.revision }
-        : { state: "DENIED" };
+      try {
+        const result = acceptV06AuthenticatedServiceRunning({
+          proof: proof.data, token, tenant: v06Tenant, now: clock,
+        }, { store, registry: environmentAgents });
+        return result.state === "READY"
+          ? { state: "READY", revision: result.revision }
+          : { state: "DENIED" };
+      } catch {
+        // Store read outages are NOT a Service-health proof. Do not return
+        // private SQLite/owner errors through the Agent HTTP response.
+        return { state: "DENIED" as const };
+      }
     });
   }
   environmentAgents?.registerRoutes(api, (authorization) => gateway.authenticate(authorization));
