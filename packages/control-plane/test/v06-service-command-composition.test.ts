@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { makeHarness, TEST_DEPLOYMENT } from "./fakes.ts";
+import type { SqliteStore } from "../src/store/sqlite.ts";
 
 const principal = {
   principal_id: "cj6-operator", role: "operator" as const,
@@ -35,7 +36,7 @@ describe("CJ6 source-composed Service START admission (no unqualified effects)",
       const b = await h.cp.v06CommandService!.command("mcp", principal, intent);
       expect(a).toEqual({ status: "UNSUPPORTED" });
       expect(b).toEqual({ status: "UNSUPPORTED" });
-      expect(h.store.getV06ProductRecord({
+      expect((h.store as SqliteStore).getV06ProductRecord({
         effective_tenant: "default", record_kind: "service", record_id: "svc-operator",
       })).toBeUndefined();
     } finally { await h.cp.close(); }
@@ -47,7 +48,7 @@ describe("CJ6 source-composed Service START admission (no unqualified effects)",
       expect(result.status).toBe("OK");
       if (result.status === "OK") expect(result.outcome.phase).toBe("FAILED");
       expect(resolve).not.toHaveBeenCalled();
-      expect(h.store.getV06ProductRecord({
+      expect((h.store as SqliteStore).getV06ProductRecord({
         effective_tenant: "default", record_kind: "service", record_id: "svc-operator",
       })).toBeUndefined();
     } finally { await h.cp.close(); }
