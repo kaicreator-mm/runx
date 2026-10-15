@@ -21,6 +21,7 @@ import { SqliteStore } from "../src/store/sqlite.ts";
 import type { EnvironmentFence, Store } from "../src/store/sqlite.ts";
 import {
   EnvironmentAgentCapabilitySchema,
+  EnvironmentAgentCommandSchema,
   EnvironmentAgentResultSchema,
 } from "../../contracts/src/environment-command.ts";
 import type {
@@ -329,6 +330,40 @@ function executionResult(
     outcome: { exit_code: 0, stdout_ref: "env/out", stderr_ref: "env/err" },
   });
 }
+
+describe("CJ6 Service command ID is immutable server-issued ENV003 metadata", () => {
+  it("preserves Service ID on the exact current command and rejects a different ID on replay", async () => {
+    const f = fixture();
+    try {
+      await makeReady(f);
+      const env = f.store.listEnvironments(TENANT, 100)[0];
+      if (env == null || env.current_owner_id == null) throw new Error("no owner");
+      const claimed = f.service.claimOperation(
+        principal(), env.env_id, "EXECUTE", "v06-service-op", "v06-fingerprint", env.state_version,
+      );
+      if (claimed.operationToken == null) throw new Error("claim unavailable");
+      const fence: EnvironmentFence = {
+        envId: claimed.environment.env_id, opId: claimed.operation.op_id,
+        operationToken: claimed.operationToken, generation: claimed.environment.generation,
+        ownerId: claimed.environment.current_owner_id,
+        stateVersion: claimed.environment.state_version,
+      };
+      const allocation = liveFixedRef(f, fence.envId, fence.generation);
+      const args = { principal: principal(), fence, allocation, spec: SPEC.execution };
+      f.registry.queueExecute({ ...args, v06ServiceId: "svc-exact" });
+      expect(() => f.registry.queueExecute({
+        ...args, v06ServiceId: "svc-foreign",
+      })).toThrow();
+      const command = await f.registry.poll({
+        agent_id: AGENT_ID, agent_incarnation_id: INCARNATION, capability: CAPABILITY,
+      }, TOKEN);
+      if (command?.command_kind !== "execute") throw new Error("execute missing");
+      expect(command.v06_service_id).toBe("svc-exact");
+      expect(EnvironmentAgentCommandSchema.parse(command)).toEqual(command);
+      // A normal ENV003 execution without service provenance has no Service ID.
+    } finally { f.store.close(); }
+  });
+});
 
 describe("ENV003 EnvironmentAgentRegistry", () => {
   it("ENV003-P1 ENV003-P2 ENV003-K1 ENV003-K2 ENV003-K4: exact fixed-pool fence prepares and executes without releasing allocation", async () => {
