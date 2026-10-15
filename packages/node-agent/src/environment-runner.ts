@@ -1157,6 +1157,19 @@ export class EnvironmentRunner {
         timeoutSeconds: command.execution.timeout_seconds,
         onStdout: (chunk) => stdout.append(chunk),
         onStderr: (chunk) => stderr.append(chunk),
+        ...(command.v06_service_id != null &&
+            command.allocation.kind === "lease" &&
+            this.transport.publishV06ServiceRunning != null ? {
+          v06ServiceRunning: {
+            service_id: command.v06_service_id,
+            execution_id: command.execution_id,
+            lease_id: command.allocation.lease_id,
+            epoch: command.allocation.epoch,
+            agent_incarnation_id: command.agent_incarnation_id,
+            publishVerified: (proof: V06AgentRunningProof) =>
+              this.transport.publishV06ServiceRunning!(proof),
+          },
+        } : {}),
       });
     } catch (error) {
       executionError = error;
