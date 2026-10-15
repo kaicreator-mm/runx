@@ -186,7 +186,7 @@ export class EnvironmentHttpTransport implements EnvironmentAgentTransport {
       revision: z.number().int().positive().optional(),
     }).strict().parse(ack);
     if (result.state !== "READY") {
-      throw new EcfError("unavailable", "Service proof was not admitted");
+      throw new EcfError("validation", "Service proof was not admitted");
     }
   }
 
@@ -1141,7 +1141,7 @@ export class EnvironmentRunner {
       if (command.v06_service_id != null &&
           (command.allocation.kind !== "lease" ||
            this.transport.publishV06ServiceRunning == null)) {
-        throw new EcfError("unavailable", "Service execution requires a supported Agent transport");
+        throw new EcfError("validation", "Service execution requires a supported Agent transport");
       }
       await this.assertWorkspaceRootCurrent(workspace);
       const resolution = ociResolution(command, this.agentEpoch);
