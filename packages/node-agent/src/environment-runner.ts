@@ -49,6 +49,7 @@ import type {
   RevisionBackedJobResolution,
 } from "./oci-gated-runtime.ts";
 import type { RunResult } from "./runtime.ts";
+import type { V06AgentRunningProof } from "./v06-service-running-evidence.ts";
 import {
   CheckpointSaveCaptureCommandSchema,
   createCheckpointCapture,
