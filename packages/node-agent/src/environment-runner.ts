@@ -178,6 +178,18 @@ export class EnvironmentHttpTransport implements EnvironmentAgentTransport {
     return EnvironmentAgentResultAckSchema.parse(response);
   }
 
+  /** Reuse the same authenticated ENV003 HTTP transport as poll/result. */
+  async publishV06ServiceRunning(proof: V06AgentRunningProof): Promise<void> {
+    const ack = await this.post("/v1/agent/environment/service-running", proof);
+    const result = z.object({
+      state: z.enum(["READY", "DENIED"]),
+      revision: z.number().int().positive().optional(),
+    }).strict().parse(ack);
+    if (result.state !== "READY") {
+      throw new EcfError("unavailable", "Service proof was not admitted");
+    }
+  }
+
   private async post(route: string, body: unknown): Promise<unknown> {
     const response = await this.fetchFn(`${this.baseUrl}${route}`, {
       method: "POST",
