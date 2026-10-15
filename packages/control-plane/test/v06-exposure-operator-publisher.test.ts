@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { SqliteStore } from "../src/store/sqlite.ts";
 import { createV06OperatorExposurePublisher } from "../src/v06-exposure-operator-publisher.ts";
-import type { V06ExposureRoutePlan } from "../../contracts/src/v06-service.ts";
+import type { V06ExposureRoutePlan, V06ExposureRouteReceipt } from "../../contracts/src/v06-service.ts";
 
 const now = "2026-10-15T12:00:00Z";
 const approval = {
@@ -66,7 +66,7 @@ function rig() {
       agent_id: "agent-one", agent_incarnation_id: "inc-one",
     }]),
   };
-  const ensureVerifiedOperatorIngress = vi.fn(async (route: V06ExposureRoutePlan) => receipt(route));
+  const ensureVerifiedOperatorIngress = vi.fn(async (route: V06ExposureRoutePlan): Promise<V06ExposureRouteReceipt | null> => receipt(route));
   const publisher = createV06OperatorExposurePublisher({
     store, registry: registry as never, approval,
     ensureVerifiedOperatorIngress, now: () => now,
