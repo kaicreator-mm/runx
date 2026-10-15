@@ -343,10 +343,12 @@ describe("CJ6 Service command ID is immutable server-issued ENV003 metadata", ()
       );
       const operationToken = claimed.operationToken;
       if (operationToken == null) throw new Error("claim unavailable");
+      const ownerId = claimed.environment.current_owner_id;
+      if (ownerId == null) throw new Error("claimed owner unavailable");
       const fence: EnvironmentFence = {
         envId: claimed.environment.env_id, opId: claimed.operation.op_id,
         operationToken, generation: claimed.environment.generation,
-        ownerId: claimed.environment.current_owner_id,
+        ownerId,
         stateVersion: claimed.environment.state_version,
       };
       const allocation = liveFixedRef(f, fence.envId, fence.generation);
