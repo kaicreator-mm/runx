@@ -53,6 +53,7 @@ describe("E01 READY Environment -> ENV003 queued Service EXECUTE", () => {
       expect(x.queueExecute.mock.calls[0]?.[0]).toEqual({
         principal: expected.principal, fence,
         allocation: expected.allocation, spec: expected.execution_spec,
+        v06ServiceId: "svc-01",
       });
       expect(x.store.getV06ProductRecord({
         effective_tenant: "tenant-a", record_kind: "effect_receipt",
