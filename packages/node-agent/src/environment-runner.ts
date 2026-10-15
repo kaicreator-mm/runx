@@ -1138,6 +1138,11 @@ export class EnvironmentRunner {
     let executionError: unknown = null;
 
     try {
+      if (command.v06_service_id != null &&
+          (command.allocation.kind !== "lease" ||
+           this.transport.publishV06ServiceRunning == null)) {
+        throw new EcfError("unavailable", "Service execution requires a supported Agent transport");
+      }
       await this.assertWorkspaceRootCurrent(workspace);
       const resolution = ociResolution(command, this.agentEpoch);
       const support = this.oci.supports(resolution);
