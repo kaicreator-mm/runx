@@ -8,6 +8,7 @@ import { parseArgs } from "node:util";
 import type { AddressInfo } from "node:net";
 import { loadConfig } from "../config.ts";
 import { buildSystem } from "../compose.ts";
+import { resolveV06OperatorBootstrap } from "../v06-operator-loopback-env.ts";
 import type { CommandContext } from "../context.ts";
 
 export async function run(args: string[], ctx: CommandContext): Promise<number> {
@@ -38,15 +39,30 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
   const { config, warnings, source } = loadConfig(values.config, ctx.env, overrides);
   for (const w of warnings) ctx.stderr(`[ecf] warning: ${w}`);
 
+  // No ingress starts on normal serve. Only complete operator-owned env
+  // metadata enables the private loopback adapter, never a public Worker bind.
+  const operatorIngress = resolveV06OperatorBootstrap(config, ctx.env);
   const system = buildSystem(config, {
+    ...(operatorIngress == null ? {} : { v06OperatorLoopback: operatorIngress.binding }),
     dev: values.dev,
     env: ctx.env,
     configSource: source,
     warn: (msg) => ctx.stderr(`[ecf] warning: ${msg}`),
   });
 
-  await system.cp.api.listen({ host: config.listen.host, port: config.listen.port });
-  system.cp.start();
+  try {
+    await system.cp.api.listen({ host: config.listen.host, port: config.listen.port });
+    if (operatorIngress != null) {
+      if (system.cp.v06OperatorIngress == null) {
+        throw new Error("operator ingress unavailable in unqualified CP deployment");
+      }
+      await system.cp.v06OperatorIngress.listenLoopback(operatorIngress.port);
+    }
+    system.cp.start();
+  } catch (err) {
+    await system.cp.close();
+    throw err;
+  }
 
   const addr = system.cp.api.server.address();
   const actualPort = typeof addr === "object" && addr !== null ? (addr as AddressInfo).port : config.listen.port;
@@ -54,6 +70,9 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
   const url = `http://${displayHost}:${actualPort}`;
 
   ctx.stdout(`ECF control plane listening on ${url}`);
+  if (operatorIngress != null) {
+    ctx.stdout(`  operator ingress: loopback 127.0.0.1:${operatorIngress.port} (external TLS/tunnel NOT verified)`);
+  }
   ctx.stdout(`  deployment:   ${config.deployment}${values.dev ? "  (dev mode)" : ""}`);
   ctx.stdout(`  home region:  ${config.homeRegion}`);
   ctx.stdout(`  config file:  ${source ?? "(none — defaults + env)"}`);
