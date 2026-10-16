@@ -46,6 +46,7 @@ import { createV06CommandService } from "./v06-command-service.ts";
 import type { V06CommandServicePorts } from "./v06-command-service.ts";
 import { createV06IngressCurrentnessReader } from "./v06-ingress-currentness.ts";
 import { createV06ServiceStartCommand } from "./v06-service-command-owner.ts";
+import { createV06OperatorExposurePublisher } from "./v06-exposure-operator-publisher.ts";
 import {
   acceptV06AuthenticatedServiceRunning,
   V06RunningEvidenceSchema,
@@ -91,6 +92,13 @@ export interface ControlPlaneDeps {
     Promise<ExecutionSpec | null>;
   /** X01/G01: operator-owned stable Cell guard identity; never a Worker target. */
   v06CellIngressIdentity?: string;
+  /** Trusted operator-only capability; NEVER decoded from HTTP/MCP, persisted
+   * user config or caller-supplied Service arguments. The callback must inspect
+   * the REAL external ingress and return a verified receipt. */
+  v06OperatorExposure?: Pick<
+    Parameters<typeof createV06OperatorExposurePublisher>[0],
+    "approval" | "ensureVerifiedOperatorIngress"
+  >;
   /** Privileged in-process Build Host binding, never HTTP/MCP/tenant config. */
   v06QualifiedBuildHost?: V06TrustedBuildHostBinding;
 }
@@ -109,6 +117,9 @@ export interface ControlPlane {
   /** X01 v0.6 convergence surfaces; null preserves legacy-only deployments. */
   v06CommandService: ReturnType<typeof createV06CommandService> | null;
   v06IngressCurrentness: ReturnType<typeof createV06IngressCurrentnessReader> | null;
+  /** In-process operator-only explicit publish(), never an HTTP/MCP route.
+   * Null unless a trusted exact-domain approval and callback are supplied. */
+  v06OperatorExposure: ReturnType<typeof createV06OperatorExposurePublisher> | null;
   /**
    * X01/G01 trusted wrappers. Security context is fixed by the selected
    * method; callers cannot supply authenticated/private booleans.
@@ -590,6 +601,27 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
       authenticated_principal: false, private_network: false,
     }),
   };
+  // CJ7: a qualified trusted operator can EXPLICITLY invoke publish() through
+  // the existing CP Store/ENV003 authority; no automatic tunnel/provider
+  // side effects at boot and no command surface offered to application clients.
+  let v06OperatorExposure: ReturnType<typeof createV06OperatorExposurePublisher> | null = null;
+  if (deps.v06OperatorExposure != null) {
+    const trusted = deps.v06OperatorExposure;
+    if (deps.v06DeploymentDomain == null || environmentAgents == null ||
+        config.effectiveTenant == null || deps.v06CellIngressIdentity == null ||
+        trusted.approval.effective_tenant !== config.effectiveTenant ||
+        trusted.approval.effective_tenant !== deps.v06DeploymentDomain.tenant ||
+        trusted.approval.deployment_id !== deps.v06DeploymentDomain.deployment_id ||
+        trusted.approval.approved_cell_ingress_identity !== deps.v06CellIngressIdentity) {
+      throw new EcfError("validation", "operator Exposure approval is not bound to trusted CP identity");
+    }
+    v06OperatorExposure = createV06OperatorExposurePublisher({
+      store, registry: environmentAgents,
+      approval: trusted.approval,
+      ensureVerifiedOperatorIngress: trusted.ensureVerifiedOperatorIngress,
+      now: clock,
+    });
+  }
   if (v06CommandService != null && deps.v06DeploymentDomain != null) {
     registerV06CommandRoutes(api, {
       service: v06CommandService,
@@ -630,6 +662,7 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     environmentDomain,
     v06CommandService,
     v06IngressCurrentness,
+    v06OperatorExposure,
     v06IngressGuard,
     sweeper,
     evidence,
