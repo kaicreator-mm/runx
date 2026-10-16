@@ -767,6 +767,5 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
         finally { store.close(); }
       }
     },
-
   };
 }
