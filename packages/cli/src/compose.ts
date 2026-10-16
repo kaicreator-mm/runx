@@ -22,6 +22,7 @@ import { createControlPlane } from "@ecf/control-plane";
 import type { ControlPlane, StorageCredentialsFactory, V06DeploymentDomain, V06TrustedBuildHostBinding } from "@ecf/control-plane";
 import { disabledCapabilityReasons } from "@ecf/control-plane";
 import type { CliConfig } from "./config.ts";
+import type { V06OperatorBootstrap } from "./v06-operator-loopback-env.ts";
 import { deepMerge, resolveEffectiveTenant } from "./config.ts";
 
 export type WarnFn = (msg: string) => void;
@@ -175,6 +176,8 @@ export interface BuildSystemOptions {
   configCwd?: string;
   /** Operator Build Host only; NOT accepted from ecf.config.json or client input. */
   v06QualifiedBuildHost?: V06TrustedBuildHostBinding;
+  /** Operator-only in-memory ingress secret/private ref; NEVER config/HTTP. */
+  v06OperatorLoopback?: V06OperatorBootstrap["binding"];
   /** Extra control-plane config, deep-merged last (tests: short intervals). */
   controlPlane?: Record<string, unknown>;
   /** Lazy break-glass SSH key state (admin-managed; see ssh-keys.ts). */
@@ -274,6 +277,12 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
       ? trustedCpConfig["effectiveTenant"] as string
       : null;
   const domain = v06DeploymentDomain(config, trustedEffectiveTenant);
+  if (opts.v06OperatorLoopback != null && (
+      domain == null || !config.v06.ingress.enabled ||
+      config.v06.ingress.provider !== "operator_proxy" ||
+      config.v06.ingress.approvedCellIngressIdentityRef == null)) {
+    throw new EcfError("validation", "unqualified operator loopback bootstrap");
+  }
 
   const warnings: string[] = [];
   const warn = opts.warn ?? (() => undefined);
@@ -325,6 +334,8 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
     ...(config.v06.ingress.enabled && config.v06.ingress.approvedCellIngressIdentityRef != null
       ? { v06CellIngressIdentity: config.v06.ingress.approvedCellIngressIdentityRef }
       : {}),
+    ...(domain != null && opts.v06OperatorLoopback != null
+      ? { v06OperatorLoopback: opts.v06OperatorLoopback } : {}),
   });
 
   // WIR001: surface the capability fail-closed matrix as composition warnings
