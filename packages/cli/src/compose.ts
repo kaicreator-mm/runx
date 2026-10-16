@@ -387,7 +387,7 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
       const ingress = cp.v06OperatorIngress;
       const exposure = cp.v06OperatorExposure;
       const listening = ingress?.address();
-      if (exposure == null || listening == null ||
+      if (exposure == null || listening == null || typeof listening === "string" ||
           listening.address !== "127.0.0.1" || listening.port <= 0) {
         throw new EcfError("validation", "operator Exposure publication requires a live approved loopback");
       }
