@@ -17,6 +17,7 @@ import type {
   RevisionBackedJobResolution,
 } from "../src/oci-gated-runtime.ts";
 import type { RunResult } from "../src/runtime.ts";
+import type { V06AgentRunningProof } from "../src/v06-service-running-evidence.ts";
 import {
   EnvironmentRunner,
   decodeWorkspaceTar,
@@ -105,6 +106,7 @@ class QueueTransport implements EnvironmentAgentTransport {
 class FakeOci implements EnvironmentOciRuntime {
   prepareCalls: OciGatedPrepareRequest[] = [];
   launchCalls = 0;
+  lastPolicy: OciGatedLaunchPolicy | null = null;
   teardownCalls = 0;
   teardownState = { workloadAbsent: true, holderAbsent: true, gateVerified: true, verified: true };
 
@@ -138,6 +140,7 @@ class FakeOci implements EnvironmentOciRuntime {
     };
   }
   async launch(_prepared: OciGatedPrepared, policy: OciGatedLaunchPolicy): Promise<RunResult> {
+    this.lastPolicy = policy;
     this.launchCalls += 1;
     policy.onStdout("hello-env003\n");
     policy.onStderr("warn-env003\n");
@@ -336,6 +339,73 @@ describe("ENV003 EnvironmentRunner workspace", () => {
       expect(transport.results[0]?.status).toBe("AMBIGUOUS");
       expect(oci.prepareCalls).toHaveLength(0);
       await expect(stat(ownerWorkspacePath(root, command))).rejects.toMatchObject({ code: "ENOENT" });
+    });
+  });
+});
+
+describe("CJ6 signed ENV003 Service proof delivery from OCI launch policy", () => {
+  it("never launches a Service if no authenticated Service proof sender is available", async () => {
+    await withRoot(async (root) => {
+      const cmd = {
+        ...executeCommand("inc-svc-no-proof"),
+        v06_service_id: "svc-one",
+        allocation: { kind: "lease" as const, lease_id: "lease-one", epoch: 9 },
+      };
+      const transport = new QueueTransport([cmd]);
+      const oci = new FakeOci();
+      const runner = new EnvironmentRunner({
+        agentId: "agent-node-env003", agentEpoch: 9,
+        incarnationId: "inc-svc-no-proof", transport, oci,
+        storage: new MemoryStorage(), workspaceBase: root,
+      });
+      await runner.runOnce();
+      expect(oci.prepareCalls).toHaveLength(0);
+      expect(oci.launchCalls).toBe(0);
+      expect(transport.results[0]?.status).toBe("AMBIGUOUS");
+    });
+  });
+
+  it("binds exactly server-minted Service/Execution/Lease identity to gated OCI observer", async () => {
+    await withRoot(async (root) => {
+      class ServiceTransport extends QueueTransport {
+        readonly proofs: V06AgentRunningProof[] = [];
+        async publishV06ServiceRunning(proof: V06AgentRunningProof): Promise<void> {
+          this.proofs.push(proof);
+        }
+      }
+      const allocation = { kind: "lease" as const, lease_id: "lease-current", epoch: 9 };
+      const prepare = { ...prepareCommand("inc-svc-run"), allocation };
+      const execute = {
+        ...executeCommand("inc-svc-run"), allocation, v06_service_id: "svc-current",
+      };
+      const transport = new ServiceTransport([prepare, execute]);
+      const oci = new FakeOci();
+      const runner = new EnvironmentRunner({
+        agentId: "agent-node-env003", agentEpoch: 9,
+        incarnationId: "inc-svc-run", transport, oci,
+        storage: new MemoryStorage(), workspaceBase: root,
+      });
+      await runner.runOnce();
+      await runner.runOnce();
+      const signed = oci.lastPolicy?.v06ServiceRunning;
+      expect(signed).toMatchObject({
+        service_id: "svc-current",
+        execution_id: execute.execution_id,
+        lease_id: "lease-current",
+        epoch: 9, agent_incarnation_id: "inc-svc-run",
+      });
+      if (signed == null) throw new Error("verified Service publisher missing");
+      const observed: V06AgentRunningProof = {
+        service_id: "svc-current", env_id: execute.env_id,
+        execution_id: execute.execution_id, owner_id: execute.owner_id,
+        generation: execute.generation, lease_id: "lease-current",
+        epoch: 9, agent_incarnation_id: "inc-svc-run",
+        workload_container_id: "workload-current",
+        enforcer_id: "nft-current", checked_at: "2026-10-15T12:00:00Z",
+        live_container_and_gate_verified: true,
+      };
+      await signed.publishVerified(observed);
+      expect(transport.proofs).toEqual([observed]);
     });
   });
 });

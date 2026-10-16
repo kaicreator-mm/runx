@@ -120,6 +120,8 @@ export interface QueueExecuteInput {
   fence: EnvironmentFence;
   allocation: AllocationRef;
   spec: ExecutionSpec;
+  /** Only the trusted Service START source may assign an owned Service ID. */
+  v06ServiceId?: string;
 }
 
 interface PendingBase {
@@ -138,7 +140,7 @@ interface PendingBase {
   revokedIncarnations: Set<string>;
 }
 interface PendingPrepare extends PendingBase { kind: "prepare"; ownerId: string; }
-interface PendingExecute extends PendingBase { kind: "execute"; spec: ExecutionSpec; }
+interface PendingExecute extends PendingBase { kind: "execute"; spec: ExecutionSpec; v06ServiceId?: string; }
 type PendingIntent = PendingPrepare | PendingExecute;
 interface Delivery {
   command: EnvironmentAgentCommand;
@@ -366,6 +368,7 @@ export class EnvironmentAgentRegistry {
     const prior = this.pending.get(intentId);
     if (prior != null) {
       if (prior.kind !== "execute" || stableStringify(prior.spec) !== stableStringify(spec) ||
+          prior.v06ServiceId !== input.v06ServiceId ||
           !allocationRefEquals(prior.allocation, input.allocation)) {
         throw new EnvironmentServiceError("conflict", "execute intent is already bound to different immutable input");
       }
@@ -374,6 +377,7 @@ export class EnvironmentAgentRegistry {
     this.pending.set(intentId, {
       kind: "execute", intentId, principal: input.principal, fence: input.fence,
       allocation: input.allocation, spec, delivery: null,
+      ...(input.v06ServiceId == null ? {} : { v06ServiceId: IdSchema.parse(input.v06ServiceId) }),
       revokedIncarnations: new Set(),
     });
     return intentId;
@@ -1431,6 +1435,7 @@ export class EnvironmentAgentRegistry {
       network: environment.network,
       gate: this.gateIntent(environment.env_id, execution.execution_id),
       execution: execution.spec,
+      ...(intent.v06ServiceId == null ? {} : { v06_service_id: intent.v06ServiceId }),
     };
     intent.delivery = {
       command,

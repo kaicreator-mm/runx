@@ -135,6 +135,7 @@ export async function startV06ExistingEnvironmentService(input: {
     const intentId = deps.registry.queueExecute({
       principal: input.principal, fence: input.fence,
       allocation: input.allocation, spec: input.execution_spec,
+      v06ServiceId: s.service_id,
     });
     // Persist the actual Service read model, never a second execution ID.
     // Authenticated Agent running evidence may only transition this exact
