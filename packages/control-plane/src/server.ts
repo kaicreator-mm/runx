@@ -47,6 +47,7 @@ import type { V06CommandServicePorts } from "./v06-command-service.ts";
 import { createV06IngressCurrentnessReader } from "./v06-ingress-currentness.ts";
 import { createV06ServiceStartCommand } from "./v06-service-command-owner.ts";
 import { createV06OperatorExposurePublisher } from "./v06-exposure-operator-publisher.ts";
+import { createV06OperatorIngressRuntime } from "./v06-operator-ingress-runtime.ts";
 import {
   acceptV06AuthenticatedServiceRunning,
   V06RunningEvidenceSchema,
@@ -99,6 +100,14 @@ export interface ControlPlaneDeps {
     Parameters<typeof createV06OperatorExposurePublisher>[0],
     "approval" | "ensureVerifiedOperatorIngress"
   >;
+  /** Explicit trusted operator startup; bearer/target map never come from a
+   * command or Service K01 payload. The bridge is loopback-only. */
+  v06OperatorLoopback?: {
+    operator_bearer_secret: string;
+    resolveApprovedPrivateTarget: (ref: string) =>
+      Promise<{ address: string; port: number } | null>;
+    streamRecheckMs?: number;
+  };
   /** Privileged in-process Build Host binding, never HTTP/MCP/tenant config. */
   v06QualifiedBuildHost?: V06TrustedBuildHostBinding;
 }
@@ -120,6 +129,12 @@ export interface ControlPlane {
   /** In-process operator-only explicit publish(), never an HTTP/MCP route.
    * Null unless a trusted exact-domain approval and callback are supplied. */
   v06OperatorExposure: ReturnType<typeof createV06OperatorExposurePublisher> | null;
+  /** NULL unless trusted v0.6 domain + live ENV003 + approved ingress exist.
+   * A caller must explicitly start the loopback listener. */
+  v06OperatorIngress: {
+    listenLoopback(port: number): Promise<number>;
+    address(): ReturnType<ReturnType<typeof createV06OperatorIngressRuntime>["address"]>;
+  } | null;
   /**
    * X01/G01 trusted wrappers. Security context is fixed by the selected
    * method; callers cannot supply authenticated/private booleans.
@@ -622,6 +637,53 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
       now: clock,
     });
   }
+  // CJ7: only an explicitly trusted operator can bind the private
+  // loopback adapter. No public/Worker port, no ingress on legacy deployments.
+  // Bind the nullable domain exactly once so TS narrows the tenant property
+  // at the composition site, not only the optional deps access.
+  const operatorDomain = deps.v06DeploymentDomain;
+  const operatorRuntime =
+    operatorDomain?.tenant != null && environmentAgents != null &&
+    deps.v06CellIngressIdentity != null && deps.v06OperatorLoopback != null
+      ? createV06OperatorIngressRuntime({
+          deployment: {
+            tenant: operatorDomain.tenant,
+            deployment_id: operatorDomain.deployment_id,
+          },
+          approved_cell_ingress_identity: deps.v06CellIngressIdentity,
+          operator_bearer_secret: deps.v06OperatorLoopback.operator_bearer_secret,
+          resolveApprovedPrivateTarget: deps.v06OperatorLoopback.resolveApprovedPrivateTarget,
+          store, registry: environmentAgents, now: clock,
+          ...(deps.v06OperatorLoopback.streamRecheckMs != null
+            ? { streamRecheckMs: deps.v06OperatorLoopback.streamRecheckMs } : {}),
+        })
+      : null;
+  let operatorLoopbackListening = false;
+  let operatorLoopbackClosing = false;
+  let operatorBindPending: Promise<number> | null = null;
+  const v06OperatorIngress = operatorRuntime == null ? null : {
+    async listenLoopback(port: number): Promise<number> {
+      if (operatorLoopbackClosing || operatorLoopbackListening ||
+          operatorBindPending != null) {
+        throw new EcfError("conflict", "operator loopback already bound or shutting down");
+      }
+      // A concurrent CP close must await this exact async bind before store
+      // teardown. No orphaned loopback sockets on shutdown races.
+      const pending = operatorRuntime.listenLoopback(port);
+      operatorBindPending = pending;
+      try {
+        const bound = await pending;
+        operatorLoopbackListening = true;
+        if (operatorLoopbackClosing) {
+          throw new EcfError("conflict", "operator loopback shutting down");
+        }
+        return bound;
+      } finally {
+        if (operatorBindPending === pending) operatorBindPending = null;
+      }
+    },
+    address: () => operatorRuntime.address(),
+  };
   if (v06CommandService != null && deps.v06DeploymentDomain != null) {
     registerV06CommandRoutes(api, {
       service: v06CommandService,
@@ -663,6 +725,7 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     v06CommandService,
     v06IngressCurrentness,
     v06OperatorExposure,
+    v06OperatorIngress,
     v06IngressGuard,
     sweeper,
     evidence,
@@ -686,8 +749,23 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     stop,
     async close(): Promise<void> {
       stop();
-      await api.close();
-      store.close();
+      operatorLoopbackClosing = true;
+      // Wait for any in-flight asynchronous bind before tearing down the
+      // G01 backing Store. A concurrent listener cannot be orphaned.
+      try {
+        const pending = operatorBindPending;
+        if (pending != null) {
+          try { await pending; }
+          catch { /* A failed bind has no listening socket to drain. */ }
+        }
+        if (operatorRuntime != null && operatorLoopbackListening) {
+          operatorLoopbackListening = false;
+          await operatorRuntime.close();
+        }
+      } finally {
+        try { await api.close(); }
+        finally { store.close(); }
+      }
     },
   };
 }
