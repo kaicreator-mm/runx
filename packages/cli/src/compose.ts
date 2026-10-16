@@ -19,7 +19,7 @@ import { createAliyunProvider } from "@ecf/provider-aliyun";
 import { createTencentProvider } from "@ecf/provider-tencent";
 import { FsBackend, MemBackend, OssBackend, buildOssEndpoint, buildStorageCredentials } from "@ecf/storage";
 import { createControlPlane } from "@ecf/control-plane";
-import type { ControlPlane, StorageCredentialsFactory, V06DeploymentDomain, V06TrustedBuildHostBinding } from "@ecf/control-plane";
+import type { ControlPlane, ControlPlaneDeps, StorageCredentialsFactory, V06DeploymentDomain, V06TrustedBuildHostBinding } from "@ecf/control-plane";
 import { disabledCapabilityReasons } from "@ecf/control-plane";
 import type { CliConfig } from "./config.ts";
 import type { V06OperatorBootstrap } from "./v06-operator-loopback-env.ts";
@@ -178,6 +178,9 @@ export interface BuildSystemOptions {
   v06QualifiedBuildHost?: V06TrustedBuildHostBinding;
   /** Operator-only in-memory ingress secret/private ref; NEVER config/HTTP. */
   v06OperatorLoopback?: V06OperatorBootstrap["binding"];
+  /** Trusted in-process provider callback + immutable route approval. NOT a
+   * JSON/env command or proof that any external tunnel was installed. */
+  v06OperatorExposure?: NonNullable<ControlPlaneDeps["v06OperatorExposure"]>;
   /** Extra control-plane config, deep-merged last (tests: short intervals). */
   controlPlane?: Record<string, unknown>;
   /** Lazy break-glass SSH key state (admin-managed; see ssh-keys.ts). */
@@ -201,6 +204,9 @@ export interface System {
   /** Effective agent secret (config value, or generated) for token signing. */
   agentSecret: string;
   warnings: string[];
+  /** Explicit trusted operator action only. Requires an already-bound
+   * loopback; never triggered by serve/start, HTTP, MCP or tenant input. */
+  publishApprovedV06Exposure(): ReturnType<NonNullable<ControlPlane["v06OperatorExposure"]>["publish"]>;
   dispose(): Promise<void>;
 }
 
@@ -283,6 +289,15 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
       config.v06.ingress.approvedCellIngressIdentityRef == null)) {
     throw new EcfError("validation", "unqualified operator loopback bootstrap");
   }
+  if (opts.v06OperatorExposure != null && (
+      opts.v06OperatorLoopback == null || domain == null ||
+      !config.v06.ingress.enabled ||
+      config.v06.ingress.provider !== "operator_proxy" ||
+      config.v06.ingress.approvedCellIngressIdentityRef == null ||
+      (opts.v06OperatorExposure.approval.visibility === "public" &&
+       !config.v06.ingress.publicExposureEnabled))) {
+    throw new EcfError("validation", "operator Exposure requires an approved live-loopback deployment");
+  }
 
   const warnings: string[] = [];
   const warn = opts.warn ?? (() => undefined);
@@ -336,6 +351,8 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
       : {}),
     ...(domain != null && opts.v06OperatorLoopback != null
       ? { v06OperatorLoopback: opts.v06OperatorLoopback } : {}),
+    ...(domain != null && opts.v06OperatorExposure != null
+      ? { v06OperatorExposure: opts.v06OperatorExposure } : {}),
   });
 
   // WIR001: surface the capability fail-closed matrix as composition warnings
@@ -366,6 +383,18 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
     cp,
     agentSecret: cp.config.agentSecret,
     warnings,
+    publishApprovedV06Exposure() {
+      const ingress = cp.v06OperatorIngress;
+      const exposure = cp.v06OperatorExposure;
+      const listening = ingress?.address();
+      if (exposure == null || listening == null ||
+          listening.address !== "127.0.0.1" || listening.port <= 0) {
+        throw new EcfError("validation", "operator Exposure publication requires a live approved loopback");
+      }
+      // The publisher independently checks exact READY Service, current live
+      // owner/Lease/Agent, physical operator receipt and post-install fencing.
+      return exposure.publish();
+    },
     async dispose(): Promise<void> {
       await cp.close();
     },
