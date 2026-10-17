@@ -49,6 +49,9 @@ export function createV06SshGrantService(ports: V06SshGrantServicePorts) {
   if (tenant == null) throw new Error("SSH Grant requires pinned deployment tenant");
   function validated(principal: V06AuthenticatedIngress) {
     if (principal.role !== "operator" && principal.role !== "admin") return null;
+    // Same rule as v06-command-service: a nullable historical assertion is
+    // never authority; SSH grant issuance requires a bound assertion subject.
+    if (principal.signed_assertion_tenant == null) return null;
     try {
       const domain = scope({
         authenticated_principal_tenant: principal.authenticated_principal_tenant,
