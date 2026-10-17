@@ -87,7 +87,7 @@ export function createV06OperatorProxyServer(ports: V06OperatorProxyPorts) {
     // A one-time public preflight must work BEFORE K01 is HEALTHY: it proves
     // a real public edge routes to this Guard without opening a Worker path.
     // It cannot authorize or return any private Service data.
-    const preflight = /^\/__runx\/v06\/guard-probe\/([a-f0-9]{32})$/.exec(req.url ?? "");
+    const preflight = /^\/e\/([A-Za-z0-9._-]{1,128})\/__runx\/guard-probe\/([a-f0-9]{32})$/.exec(req.url ?? "");
     if (preflight && req.method === "GET" &&
         ports.preflightGuardIdentity != null &&
         /^[A-Za-z0-9._-]{1,128}$/.test(ports.preflightGuardIdentity)) {
