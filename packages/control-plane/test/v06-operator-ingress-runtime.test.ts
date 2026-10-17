@@ -70,6 +70,9 @@ async function rig() {
   const runtime = createV06OperatorIngressRuntime({
     deployment: { tenant: "tenant-a", deployment_id: "deployment-a" },
     approved_cell_ingress_identity: "guard-one", operator_bearer_secret: TOKEN,
+    // Trusted auth injected explicitly by a qualified operator, NOT inferred
+    // from the bearer used to authenticate the bridge.
+    verifiedCaller: async () => ({ authenticated_principal: true, private_network: false }),
     store, registry, resolveApprovedPrivateTarget, now: () => NOW,
     streamRecheckMs: 50,
   });

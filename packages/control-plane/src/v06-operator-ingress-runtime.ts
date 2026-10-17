@@ -30,6 +30,8 @@ export interface V06OperatorIngressRuntimePorts {
     Promise<{ address: string; port: number } | null>;
   now: () => string;
   streamRecheckMs?: number;
+  /** Independently verified real caller; bridge bearer alone is insufficient. */
+  verifiedCaller?: NonNullable<Parameters<typeof createV06OperatorProxyServer>[0]["verifiedCaller"]>;
 }
 
 /**
@@ -54,6 +56,7 @@ export function createV06OperatorIngressRuntime(ports: V06OperatorIngressRuntime
   const proxy = createV06OperatorProxyServer({
     token: ports.operator_bearer_secret,
     guard,
+    ...(ports.verifiedCaller == null ? {} : { verifiedCaller: ports.verifiedCaller }),
     streamRecheckMs: ports.streamRecheckMs,
     async readRoute(exposureId): Promise<V06ExposureRoutePlan | null> {
       try {

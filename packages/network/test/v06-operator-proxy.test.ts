@@ -55,7 +55,9 @@ describe("CJ6 bounded operator proxy Cell HTTP lane", () => {
     });
     const readCurrent = vi.fn(async () => ({ available: true as const, current: snapshot() }));
     const proxy = createV06OperatorProxyServer({
-      token: TOKEN, readRoute: async () => route, guard: guard(readCurrent),
+      token: TOKEN,
+      verifiedCaller: async () => ({ authenticated_principal: true, private_network: false }),
+      readRoute: async () => route, guard: guard(readCurrent),
       resolveApprovedPrivateTarget: async () => ({ address: "127.0.0.1", port: backend.port }),
     });
     try {
@@ -74,6 +76,52 @@ describe("CJ6 bounded operator proxy Cell HTTP lane", () => {
     } finally { await proxy.close(); await backend.close(); }
   });
 
+  it("does not treat the bridge bearer or forged headers as authenticated clients", async () => {
+    let privateEffects = 0;
+    const backend = await serve((_req, res) => { privateEffects++; res.end("unexpected"); });
+    const proxy = createV06OperatorProxyServer({
+      token: TOKEN, readRoute: async () => route,
+      guard: guard(async () => ({ available: true, current: snapshot() })),
+      resolveApprovedPrivateTarget: async () => ({ address: "127.0.0.1", port: backend.port }),
+      // No trusted client verifier: authenticated/private policy MUST deny.
+    });
+    try {
+      const port = await proxy.listenLoopback(0);
+      const response = await fetch("http://127.0.0.1:" + port + "/e/exp-test/", {
+        headers: {
+          authorization: "Bearer " + TOKEN,
+          "x-runx-authenticated": "true",
+          "x-forwarded-user": "admin",
+        },
+      });
+      expect(response.status).toBe(403);
+      expect(privateEffects).toBe(0);
+    } finally { await proxy.close(); await backend.close(); }
+  });
+
+  it("revalidates trusted caller proof before dialing, not just the CP Lease", async () => {
+    let effects = 0;
+    let calls = 0;
+    const backend = await serve((_req, res) => { effects++; res.end("unsafe"); });
+    const proxy = createV06OperatorProxyServer({
+      token: TOKEN, readRoute: async () => route,
+      guard: guard(async () => ({ available: true, current: snapshot() })),
+      verifiedCaller: async () => ({
+        authenticated_principal: ++calls === 1, private_network: false,
+      }),
+      resolveApprovedPrivateTarget: async () => ({ address: "127.0.0.1", port: backend.port }),
+    });
+    try {
+      const port = await proxy.listenLoopback(0);
+      const res = await fetch("http://127.0.0.1:" + port + "/e/exp-test/", {
+        headers: { authorization: "Bearer " + TOKEN },
+      });
+      expect(res.status).toBe(503);
+      expect(calls).toBe(2);
+      expect(effects).toBe(0);
+    } finally { await proxy.close(); await backend.close(); }
+  });
+
   it("denies bad/missing token, unknown route, and unavailable CP before backend effect", async () => {
     let effects = 0;
     const backend = await serve((_req, res) => { effects++; res.end("unexpected"); });
@@ -81,7 +129,9 @@ describe("CJ6 bounded operator proxy Cell HTTP lane", () => {
       available: false as const, reason: "INGRESS_UNAVAILABLE" as const,
     }));
     const proxy = createV06OperatorProxyServer({
-      token: TOKEN, readRoute: async (id) => id === "exp-test" ? route : null,
+      token: TOKEN,
+      verifiedCaller: async () => ({ authenticated_principal: true, private_network: false }),
+      readRoute: async (id) => id === "exp-test" ? route : null,
       guard: guard(readCurrent),
       resolveApprovedPrivateTarget: async () => ({ address: "127.0.0.1", port: backend.port }),
     });
@@ -107,7 +157,9 @@ describe("CJ6 bounded operator proxy Cell HTTP lane", () => {
       ? { available: true as const, current: snapshot() }
       : { available: false as const, reason: "EXPOSURE_STALE" as const }));
     const proxy = createV06OperatorProxyServer({
-      token: TOKEN, readRoute: async () => route, guard: guard(readCurrent),
+      token: TOKEN,
+      verifiedCaller: async () => ({ authenticated_principal: true, private_network: false }),
+      readRoute: async () => route, guard: guard(readCurrent),
       resolveApprovedPrivateTarget: async () => ({ address: "127.0.0.1", port: backend.port }),
     });
     try {
@@ -124,7 +176,9 @@ describe("CJ6 bounded operator proxy Cell HTTP lane", () => {
   it("never dials public-IP backend and does not expose unsafe mutation methods", async () => {
     const readCurrent = vi.fn(async () => ({ available: true as const, current: snapshot() }));
     const proxy = createV06OperatorProxyServer({
-      token: TOKEN, readRoute: async () => route, guard: guard(readCurrent),
+      token: TOKEN,
+      verifiedCaller: async () => ({ authenticated_principal: true, private_network: false }),
+      readRoute: async () => route, guard: guard(readCurrent),
       resolveApprovedPrivateTarget: async () => ({ address: "8.8.8.8", port: 80 }),
     });
     try {
@@ -147,7 +201,9 @@ describe("CJ6 bounded operator proxy Cell HTTP lane", () => {
       ? { available: true as const, current: snapshot() }
       : { available: false as const, reason: "EXPOSURE_STALE" as const });
     const proxy = createV06OperatorProxyServer({
-      token: TOKEN, readRoute: async () => route, guard: guard(readCurrent),
+      token: TOKEN,
+      verifiedCaller: async () => ({ authenticated_principal: true, private_network: false }),
+      readRoute: async () => route, guard: guard(readCurrent),
       resolveApprovedPrivateTarget: async () => ({ address: "127.0.0.1", port: backend.port }),
       streamRecheckMs: 50,
     });

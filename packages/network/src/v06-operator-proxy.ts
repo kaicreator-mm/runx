@@ -13,11 +13,11 @@ import { timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import { V06ExposureRoutePlanSchema } from "../../contracts/src/v06-service.ts";
 import type { V06ExposureRoutePlan } from "../../contracts/src/v06-service.ts";
-import type { createV06CellIngressGuard } from "./v06-ingress-guard.ts";
+import type { createV06CellIngressGuard, V06IngressRequestSecurityContext } from "./v06-ingress-guard.ts";
 
 type Guard = ReturnType<typeof createV06CellIngressGuard>;
 type Backend = { address: string; port: number };
-const BAD_HEADER = /^(?:host|authorization|proxy-authorization|connection|upgrade|keep-alive|te|trailer|transfer-encoding|forwarded|x-forwarded-.*)$/i;
+const BAD_HEADER = /^(?:host|authorization|proxy-authorization|connection|upgrade|keep-alive|te|trailer|transfer-encoding|forwarded|x-forwarded-.*|x-runx-.*)$/i;
 
 function privateIpv4(address: string): boolean {
   if (isIP(address) !== 4) return false;
@@ -47,6 +47,10 @@ export interface V06OperatorProxyPorts {
   resolveApprovedPrivateTarget: (ref: string) => Promise<Backend | null>;
   /** G01 readCurrent() must perform a strongly current CP/Agent check. */
   guard: Pick<Guard, "admit" | "revalidateStream">;
+  /** Trusted operator-injected proof of the ACTUAL client, not an incoming
+   * x-forwarded-* header or the operator bridge bearer. Absent => untrusted. */
+  verifiedCaller?: (req: IncomingMessage, route: V06ExposureRoutePlan) =>
+    Promise<V06IngressRequestSecurityContext | null>;
   /** Bounded freshness interval in milliseconds; disabled rechecks forbidden. */
   streamRecheckMs?: number;
   maxBodyBytes?: number;
@@ -62,6 +66,18 @@ export function createV06OperatorProxyServer(ports: V06OperatorProxyPorts) {
   const maxBody = ports.maxBodyBytes ?? 8 * 1024 * 1024;
   if (!Number.isSafeInteger(maxBody) || maxBody < 1 || maxBody > 64 * 1024 * 1024) {
     throw new Error("bounded proxy request-body limit required");
+  }
+
+  async function verifiedCaller(
+    req: IncomingMessage, route: V06ExposureRoutePlan,
+  ): Promise<V06IngressRequestSecurityContext | null> {
+    if (ports.verifiedCaller == null) {
+      return { authenticated_principal: false, private_network: false };
+    }
+    // No caller-supplied boolean becomes authentication or Cell provenance.
+    const proof = await ports.verifiedCaller(req, route);
+    return proof != null && typeof proof.authenticated_principal === "boolean" &&
+      typeof proof.private_network === "boolean" ? proof : null;
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -91,8 +107,13 @@ export function createV06OperatorProxyServer(ports: V06OperatorProxyPorts) {
       deny(res, 503, "ingress unavailable"); return;
     }
     const admittedRoute = checked.data;
-    // An external operator proxy is NEVER classified as a private Cell caller.
-    const security = { authenticated_principal: true, private_network: false };
+    // Operator bearer authenticates the bridge ONLY, not the end user.
+    // Without an independently configured trusted proof, only explicitly
+    // authorized PUBLIC policy may pass; private/authenticated fail closed.
+    let security: V06IngressRequestSecurityContext | null;
+    try { security = await verifiedCaller(req, admittedRoute); }
+    catch { deny(res, 503, "client admission unavailable"); return; }
+    if (security == null) { deny(res, 403, "client admission denied"); return; }
     let admission: Awaited<ReturnType<Guard["admit"]>>;
     try { admission = await ports.guard.admit(admittedRoute, security); }
     catch { deny(res, 503, "ingress unavailable"); return; }
@@ -111,8 +132,13 @@ export function createV06OperatorProxyServer(ports: V06OperatorProxyPorts) {
     // The trusted target resolver may block while an owner is replaced.
     // Reobserve the SAME CP authority immediately before the first dial.
     let fresh: Awaited<ReturnType<Guard["admit"]>>;
-    try { fresh = await ports.guard.admit(admittedRoute, security); }
-    catch { deny(res, 503, "ingress unavailable"); return; }
+    try {
+      // Authentication may be revoked while target lookup awaits.
+      const renewed = await verifiedCaller(req, admittedRoute);
+      fresh = renewed == null
+        ? { admitted: false, reason: "POLICY_DENIED" }
+        : await ports.guard.admit(admittedRoute, renewed);
+    } catch { deny(res, 503, "ingress unavailable"); return; }
     if (res.destroyed || res.writableEnded) return;
     if (!fresh.admitted) { deny(res, 503, "ingress unavailable"); return; }
 
@@ -134,7 +160,10 @@ export function createV06OperatorProxyServer(ports: V06OperatorProxyPorts) {
       if (finished || checking) return;
       checking = true;
       try {
-        const check = await ports.guard.revalidateStream(admittedRoute, security);
+        const renewed = await verifiedCaller(req, admittedRoute);
+        const check = renewed == null
+          ? { keep_open: false }
+          : await ports.guard.revalidateStream(admittedRoute, renewed);
         if (!check.keep_open) {
           finished = true;
           upstream.destroy();
