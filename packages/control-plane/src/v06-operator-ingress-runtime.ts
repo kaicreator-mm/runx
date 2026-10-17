@@ -55,6 +55,7 @@ export function createV06OperatorIngressRuntime(ports: V06OperatorIngressRuntime
   });
   const proxy = createV06OperatorProxyServer({
     token: ports.operator_bearer_secret,
+    preflightGuardIdentity: ports.approved_cell_ingress_identity,
     guard,
     ...(ports.verifiedCaller == null ? {} : { verifiedCaller: ports.verifiedCaller }),
     streamRecheckMs: ports.streamRecheckMs,
