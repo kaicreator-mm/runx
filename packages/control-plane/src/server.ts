@@ -107,6 +107,8 @@ export interface ControlPlaneDeps {
     resolveApprovedPrivateTarget: (ref: string) =>
       Promise<{ address: string; port: number } | null>;
     streamRecheckMs?: number;
+    /** Trusted end-user/private Cell authentication, never the operator bearer. */
+    verifiedCaller?: NonNullable<Parameters<typeof createV06OperatorIngressRuntime>[0]["verifiedCaller"]>;
   };
   /** Privileged in-process Build Host binding, never HTTP/MCP/tenant config. */
   v06QualifiedBuildHost?: V06TrustedBuildHostBinding;
@@ -653,6 +655,8 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
           approved_cell_ingress_identity: deps.v06CellIngressIdentity,
           operator_bearer_secret: deps.v06OperatorLoopback.operator_bearer_secret,
           resolveApprovedPrivateTarget: deps.v06OperatorLoopback.resolveApprovedPrivateTarget,
+          ...(deps.v06OperatorLoopback.verifiedCaller == null
+            ? {} : { verifiedCaller: deps.v06OperatorLoopback.verifiedCaller }),
           store, registry: environmentAgents, now: clock,
           ...(deps.v06OperatorLoopback.streamRecheckMs != null
             ? { streamRecheckMs: deps.v06OperatorLoopback.streamRecheckMs } : {}),
