@@ -62,7 +62,7 @@ export function createV06SshCurrentnessReader(input: {
           return { available: false, reason: "TARGET_STALE" };
         }
         const owner = input.store.getEnvironmentOwner(target.owner_id);
-        if (owner == null || owner.ended_at != null || owner.env_id !== env.env_id ||
+        if (owner == null || owner.owner_id !== target.owner_id || owner.ended_at != null || owner.env_id !== env.env_id ||
             owner.generation !== target.generation ||
             owner.agent_incarnation_id !== target.agent_incarnation_id ||
             owner.allocation.kind !== "lease" ||
