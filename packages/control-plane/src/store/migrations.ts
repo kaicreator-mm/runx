@@ -33,7 +33,7 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import { EcfError } from "@ecf/contracts";
-import { SCHEMA_SQL, V06_PRODUCT_RECORDS_SQL } from "./schema.ts";
+import { SCHEMA_SQL, V06_PRODUCT_RECORDS_SQL, V06_SSH_ACCESS_GRANTS_SQL } from "./schema.ts";
 
 /** One owner-supplied additive migration. */
 export interface StoreMigration {
@@ -99,6 +99,12 @@ CREATE INDEX IF NOT EXISTS idx_placement_rejections_env
     owner: "runx v0.6 K01 (#346), Product projection persistence",
     description: "Additive bounded records for Workspace/Network/Image/App/Service/Exposure/effect receipts without replacing existing Runtime, Environment or Lease authority",
     up: (db: DatabaseSync): void => { db.exec(V06_PRODUCT_RECORDS_SQL); },
+  },
+  {
+    version: 4,
+    owner: "runx v0.6 Gateway SSH S1 (#501), durable access grants",
+    description: "Additive CP SSH access grant CAS and unique active Gateway public key; private keys never persisted",
+    up: (db: DatabaseSync): void => { db.exec(V06_SSH_ACCESS_GRANTS_SQL); },
   },
 ];
 
