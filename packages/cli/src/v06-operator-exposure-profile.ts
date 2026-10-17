@@ -6,8 +6,8 @@
  * HTTP, or a second scheduler. Ordinary serve leaves this entire path OFF.
  * External HTTPS/DNS/TLS remains provisioned by the operator.
  */
-import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
-import { isAbsolute } from "node:path";
+import { closeSync, constants, fstatSync, openSync, readFileSync, statSync } from "node:fs";
+import { dirname, isAbsolute } from "node:path";
 import { z } from "zod";
 import { EcfError } from "@ecf/contracts";
 import type { ControlPlaneDeps } from "@ecf/control-plane";
@@ -48,6 +48,11 @@ function protectedOperatorProfile(file: string): unknown {
   }
   let fd: number | null = null;
   try {
+    const parent = statSync(dirname(file));
+    if (!parent.isDirectory() || parent.uid !== process.getuid() ||
+        (parent.mode & 0o022) !== 0) {
+      throw new Error("operator approval directory is not protected");
+    }
     fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
     const stat = fstatSync(fd);
     if (!stat.isFile() || stat.size > 8192 ||
@@ -85,9 +90,21 @@ export function resolveV06OperatorExposureProfile(input: {
       !input.config.v06.ingress.publicExposureEnabled ||
       approval.effective_tenant !== input.pinned.effective_tenant ||
       approval.deployment_id !== input.pinned.deployment_id ||
+      approval.private_target_ref !== input.bootstrap.approvedPrivateTargetRef ||
       approval.approved_cell_ingress_identity !==
         input.config.v06.ingress.approvedCellIngressIdentityRef) {
     throw new EcfError("validation", "operator public Exposure is not allowed by pinned CP deployment");
+  }
+  let origin: URL;
+  try { origin = new URL(profile.publicOrigin); }
+  catch { throw new EcfError("validation", "invalid trusted HTTPS Gateway origin"); }
+  if (origin.protocol !== "https:" || origin.port !== "" ||
+      origin.pathname !== "/" || origin.search !== "" || origin.hash !== "" ||
+      origin.username !== "" || origin.password !== "" ||
+      origin.hostname.endsWith(".local") || origin.hostname === "localhost" ||
+      /^\d+\.\d+\.\d+\.\d+$/.test(origin.hostname) ||
+      !origin.hostname.includes(".")) {
+    throw new EcfError("validation", "trusted Gateway must use an exact public HTTPS origin");
   }
   const permittedRef = input.bootstrap.binding.resolveApprovedPrivateTarget;
   // We cannot permit user-specified HTTP policy for this entrypoint:
