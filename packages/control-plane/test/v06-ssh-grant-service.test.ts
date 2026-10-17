@@ -24,6 +24,7 @@ function rig() {
   let calls = 0;
   let fail = false;
   let canAccess = true;
+  let approvedKey = true;
   let isCurrent = true;
   const reader = {
     readTarget: vi.fn(async () => {
@@ -33,19 +34,22 @@ function rig() {
     }),
   };
   const acl = vi.fn(async () => canAccess);
+  const keyApproved = vi.fn(async () => approvedKey);
   const present = vi.fn(async () => isCurrent);
   let id = 0;
   const service = createV06SshGrantService({
     deployment: { tenant: "tenant-a", deployment_id: "deployment-a" },
     gateway: { id: "gateway-a", host_key_fingerprint: fp("a") },
-    store, reader, canAccessInstance: acl, isPrincipalCurrent: present,
+    store, reader, canAccessInstance: acl,
+    isClientGatewayKeyApproved: keyApproved, isPrincipalCurrent: present,
     now: () => "2026-10-17T12:01:00Z",
     newGrantId: () => "grant-" + ++id,
   });
-  return { store, service, reader, acl, present, get calls() { return calls; },
+  return { store, service, reader, acl, keyApproved, present, get calls() { return calls; },
     setCurrent(next: typeof target) { current = next; },
     setDown(value: boolean) { fail = value; },
     setAccess(value: boolean) { canAccess = value; },
+    setKeyApproved(value: boolean) { approvedKey = value; },
     setPrincipalCurrent(value: boolean) { isCurrent = value; },
     close() { store.close(); },
   };
@@ -87,6 +91,21 @@ describe("SSH S1 CP Grant issuer and Gateway currentness", () => {
     }
   });
 
+  it("requires an approved user-bound client Gateway key before reading any instance", async () => {
+    const x = rig();
+    try {
+      x.setKeyApproved(false);
+      expect((await x.service.issue(principal, input)).state).toBe("DENIED");
+      expect(x.calls).toBe(0);
+      expect(x.keyApproved).toHaveBeenCalledExactlyOnceWith({
+        principal_ref: "user-a", effective_tenant: "tenant-a",
+        deployment_id: "deployment-a", client_gateway_key_fingerprint: fp("b"),
+      });
+      x.keyApproved.mockRejectedValueOnce(new Error("credential registry unavailable"));
+      expect((await x.service.issue(principal, input)).state).toBe("UNAVAILABLE");
+      expect(x.calls).toBe(0);
+    } finally { x.close(); }
+  });
   it("requires the explicit trusted instance ACL; CP unavailable never issues", async () => {
     const x = rig();
     try {
