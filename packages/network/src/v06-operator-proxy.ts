@@ -9,7 +9,7 @@
  */
 import { createServer, request as httpRequest } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import { V06ExposureRoutePlanSchema } from "../../contracts/src/v06-service.ts";
 import type { V06ExposureRoutePlan } from "../../contracts/src/v06-service.ts";
@@ -41,6 +41,9 @@ function deny(res: ServerResponse, status: number, reason: string): void {
 export interface V06OperatorProxyPorts {
   /** Immutable, operator-owned secret resolved outside HTTP inputs/logging. */
   token: string;
+  /** Operator-pinned Guard identity. Optional only for older deployments,
+   * in which case public preflight remains disabled and fails closed. */
+  preflightGuardIdentity?: string;
   /** Exact exposure ID only; must query the authoritative CP Store. */
   readRoute: (exposureId: string) => Promise<V06ExposureRoutePlan | null>;
   /** Operator-configured Cell backend mapping, never user/route URL parsing. */
@@ -81,6 +84,22 @@ export function createV06OperatorProxyServer(ports: V06OperatorProxyPorts) {
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    // A one-time public preflight must work BEFORE K01 is HEALTHY: it proves
+    // a real public edge routes to this Guard without opening a Worker path.
+    // It cannot authorize or return any private Service data.
+    const preflight = /^\/__runx\/v06\/guard-probe\/([a-f0-9]{32})$/.exec(req.url ?? "");
+    if (preflight && req.method === "GET" &&
+        ports.preflightGuardIdentity != null &&
+        /^[A-Za-z0-9._-]{1,128}$/.test(ports.preflightGuardIdentity)) {
+      const digest = createHmac("sha256", ports.token).update(
+        "runx-v06-guard-preflight:" + ports.preflightGuardIdentity + ":" + preflight[1]!,
+      ).digest("hex");
+      res.writeHead(200, {
+        "cache-control": "no-store", "content-length": "0",
+        "x-runx-guard-preflight": digest,
+      });
+      res.end(); return;
+    }
     if (!safeToken(req.headers.authorization, ports.token)) {
       deny(res, 403, "request denied"); return;
     }
