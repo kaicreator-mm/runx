@@ -12,7 +12,7 @@ when:
 # never propagate clone credentials into test containers.
 clone:
   git:
-    image: docker.io/woodpeckerci/plugin-git:latest
+    image: docker.io/woodpeckerci/plugin-git
     settings:
       partial: false
       depth: 0
