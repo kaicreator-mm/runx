@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -74,6 +74,41 @@ describe("SSH S2 sshd helper unix-socket transport", () => {
       expect(await queryV06SshAuthorizedKeys({ socketPath: x.socketPath, ...command })).toBe("");
     } finally { await x.stop(); }
   });
+  it("refuses group-writable UNIX socket parents before any sshd authorization socket is created", () => {
+    const dir = mkdtempSync(join(tmpdir(), "runx-ssh-auth-dir-"));
+    try {
+      const socketPath = join(dir, "auth.sock");
+      const create = () => createV06SshGatewayAuthSocket({
+        socketPath, authorizedKeys: async () => "",
+      });
+      chmodSync(dir, 0o770);
+      expect(create).toThrow(/directory not protected/);
+      chmodSync(dir, 0o777);
+      expect(create).toThrow(/directory not protected/);
+      // A private 0700 CP-owned leaf in the root-owned sticky /tmp ancestor
+      // remains a valid selected Linux test configuration.
+      chmodSync(dir, 0o700);
+      const unused = create();
+      expect(unused).toBeDefined();
+    } finally {
+      chmodSync(dir, 0o700);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it("refuses symlinked ancestor even if the final socket parent is mode 0700", () => {
+    const root = mkdtempSync(join(tmpdir(), "runx-ssh-symlink-"));
+    try {
+      const real = join(root, "real");
+      mkdirSync(real, { mode: 0o700 });
+      mkdirSync(join(real, "child"), { mode: 0o700 });
+      symlinkSync(real, join(root, "alias"), "dir");
+      expect(() => createV06SshGatewayAuthSocket({
+        socketPath: join(root, "alias", "child", "auth.sock"),
+        authorizedKeys: async () => "",
+      })).toThrow(/directory not protected/);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
   it("denies absent/unreachable socket and does not replace an existing path", async () => {
     const dir = mkdtempSync(join(tmpdir(), "runx-ssh-absent-"));
     try {
