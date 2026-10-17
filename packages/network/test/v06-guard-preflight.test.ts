@@ -29,6 +29,7 @@ async function rig() {
 const fixed = {
   publicOrigin: "https://gateway.example.com/",
   approvedGuardIdentity: identity,
+  exposureId: "exp-a",
   operatorSecret: secret,
   nonce: "a".repeat(32),
 };
