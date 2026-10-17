@@ -6,7 +6,7 @@
  * a UNIX socket. This is NOT a remote CP protocol or a general tunnel.
  * No secret/private key is serialized, and every request rechecks the CP.
  */
-import { chmodSync, lstatSync, statSync } from "node:fs";
+import { chmodSync, lstatSync } from "node:fs";
 import { dirname, isAbsolute } from "node:path";
 import { createConnection, createServer } from "node:net";
 import type { Server, Socket } from "node:net";
