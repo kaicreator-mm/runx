@@ -78,7 +78,7 @@ describe("CJ6 operator-provisioned ingress real-observation seam", () => {
     try {
       const reserved = x.provider({ approvedEdgeLeaseUntil: route.expires_at });
       const proof = await reserved.observeRoute(route);
-      expect(proof?.active_until).toBe(route.expires_at);
+      expect(proof?.active_until).toBe(new Date(route.expires_at).toISOString());
       expect(await x.provider({
         approvedEdgeLeaseUntil: "2026-10-18T09:30:00Z",
       }).observeRoute(route)).toBeNull();
