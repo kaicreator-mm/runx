@@ -12,10 +12,10 @@ function rig() {
   const store = {
     getEnvironment: vi.fn(() => ({
       env_id: "env-a", tenant: "tenant-a", state: "READY",
-      current_owner_id: "owner-a", generation: 2, deleted_at: null,
+      current_owner_id: "owner-a", generation: 2, deleted_at: null as string | null,
     })),
     getEnvironmentOwner: vi.fn(() => ({
-      owner_id: "owner-a", env_id: "env-a", ended_at: null,
+      owner_id: "owner-a", env_id: "env-a", ended_at: null as string | null,
       node_id: "agent-a", generation: 2, agent_incarnation_id: "inc-a",
       allocation: { kind: "lease", lease_id: "lease-a", epoch: 4 },
     })),
