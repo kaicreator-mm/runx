@@ -180,6 +180,8 @@ export interface BuildSystemOptions {
   /** Trusted in-process provider callback + immutable route approval. NOT a
    * JSON/env command or proof that any external tunnel was installed. */
   v06OperatorExposure?: NonNullable<ControlPlaneDeps["v06OperatorExposure"]>;
+  /** Trust-pinned CP SSH Gateway grant capability, NOT arbitrary JSON/env config. */
+  v06SshGateway?: NonNullable<ControlPlaneDeps["v06SshGateway"]>;
   /** Extra control-plane config, deep-merged last (tests: short intervals). */
   controlPlane?: Record<string, unknown>;
   /** Lazy break-glass SSH key state (admin-managed; see ssh-keys.ts). */
@@ -288,6 +290,9 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
       config.v06.ingress.approvedCellIngressIdentityRef == null)) {
     throw new EcfError("validation", "unqualified operator loopback bootstrap");
   }
+  if (opts.v06SshGateway != null && domain == null) {
+    throw new EcfError("validation", "SSH Gateway requires proven deployment tenant and v0.6 capability");
+  }
   if (opts.v06OperatorExposure != null && (
       opts.v06OperatorLoopback == null || domain == null ||
       !config.v06.ingress.enabled ||
@@ -352,6 +357,8 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
       ? { v06OperatorLoopback: opts.v06OperatorLoopback } : {}),
     ...(domain != null && opts.v06OperatorExposure != null
       ? { v06OperatorExposure: opts.v06OperatorExposure } : {}),
+    ...(domain != null && opts.v06SshGateway != null
+      ? { v06SshGateway: opts.v06SshGateway } : {}),
   });
 
   // WIR001: surface the capability fail-closed matrix as composition warnings
