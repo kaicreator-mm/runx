@@ -127,29 +127,63 @@ export function createV06OperatorExposurePublisher(ports: Ports) {
       const route = V06ExposureRoutePlanSchema.parse({
         ...a, ...initial, route_target: "cell_ingress_guard",
       });
-      // An interrupted/in-flight prior attempt is NEVER blindly retried.
-      // Operator must reconcile physical route before minting a new generation.
+      // Fresh publication inserts revision 1. A replacement/renewal MUST
+      // preserve the stable Exposure ID and atomically revoke its old HEALTHY
+      // projection *before* installing the new owner route. INSTALLING or
+      // PREPARING may have had external effects: never replay them blindly.
       let record: ReturnType<typeof ports.store.createV06ProductRecord>;
       try {
-        record = ports.store.createV06ProductRecord({
-          ...selector, state: "PREPARING", payload: route,
-          create_request_key: `exposure:${a.exposure_id}:${a.route_generation}:${a.receipt_nonce}`,
-          created_at: ports.now(), updated_at: ports.now(),
-        });
-      } catch { return ambiguous("route approval conflicts with durable state"); }
-      if (record.state !== "PREPARING" || record.revision !== 1) {
+        const prior = ports.store.getV06ProductRecord(selector);
+        if (prior == null) {
+          record = ports.store.createV06ProductRecord({
+            ...selector, state: "PREPARING", payload: route,
+            create_request_key: `exposure:${a.exposure_id}:${a.route_generation}:${a.receipt_nonce}`,
+            created_at: ports.now(), updated_at: ports.now(),
+          });
+        } else {
+          if (prior.state !== "HEALTHY") {
+            return ambiguous("prior route has unknown external effect");
+          }
+          const parsedPrior = V06ExposureRoutePlanSchema.safeParse(prior.payload);
+          if (!parsedPrior.success) return ambiguous("prior route identity unverified");
+          const previous = parsedPrior.data;
+          // A repeated call is not a second external effect. A fresh operator
+          // approval must advance exactly one route generation + fresh nonce.
+          if (a.route_generation === previous.route_generation &&
+              a.receipt_nonce === previous.receipt_nonce) {
+            return ambiguous("route already published; no external replay");
+          }
+          if (a.route_generation !== previous.route_generation + 1 ||
+              a.receipt_nonce === previous.receipt_nonce ||
+              previous.exposure_id !== a.exposure_id ||
+              previous.service_id !== a.service_id ||
+              previous.effective_tenant !== a.effective_tenant ||
+              previous.deployment_id !== a.deployment_id ||
+              previous.approved_cell_ingress_identity !== a.approved_cell_ingress_identity) {
+            return blocked("replacement route approval or stable identity invalid");
+          }
+          // Atomic CAS invalidates the former HEALTHY route for both new
+          // requests and stream revalidations, even if provider withdraw fails.
+          record = ports.store.compareAndSwapV06ProductRecord({
+            ...selector, expected_revision: prior.revision,
+            next_state: "PREPARING", next_payload: route,
+            updated_at: ports.now(),
+          });
+        }
+      } catch { return ambiguous("route publication conflicts with durable state"); }
+      if (record.state !== "PREPARING") {
         return ambiguous("prior route has unknown external effect");
       }
-      // A duplicate identical PREPARING creation returns revision 1. Claim it
-      // by a CAS before invoking external ensure to fence concurrent writers.
+      // Claim the exact revision; concurrent writers cannot both install.
+      // A crashed INSTALLING attempt remains ambiguous until reconciliation.
       let claimed;
       try {
         claimed = ports.store.compareAndSwapV06ProductRecord({
-          ...selector, expected_revision: 1, next_state: "INSTALLING",
+          ...selector, expected_revision: record.revision, next_state: "INSTALLING",
           next_payload: route, updated_at: ports.now(),
         });
       } catch { return ambiguous("route publisher already claimed"); }
-      if (claimed.state !== "INSTALLING" || claimed.revision !== 2) {
+      if (claimed.state !== "INSTALLING" || claimed.revision !== record.revision + 1) {
         return ambiguous("route claim not confirmed");
       }
       let receipt: V06ExposureRouteReceipt | null;
@@ -184,10 +218,10 @@ export function createV06OperatorExposurePublisher(ports: Ports) {
       }
       try {
         const written = ports.store.compareAndSwapV06ProductRecord({
-          ...selector, expected_revision: 2, next_state: "HEALTHY",
+          ...selector, expected_revision: claimed.revision, next_state: "HEALTHY",
           next_payload: route, updated_at: ports.now(),
         });
-        return written.revision === 3 && written.state === "HEALTHY"
+        return written.revision === claimed.revision + 1 && written.state === "HEALTHY"
           ? { state: "HEALTHY", exposure_id: a.exposure_id,
               route_generation: a.route_generation }
           : ambiguous("route healthy CAS not confirmed");
