@@ -39,6 +39,7 @@ export async function observeV06PublicGuardPreflight(input: {
   const origin = allowedPublicOrigin(input.publicOrigin);
   if (origin == null ||
       !/^[A-Za-z0-9._-]{1,128}$/.test(input.approvedGuardIdentity) ||
+      !/^[A-Za-z0-9._-]{1,128}$/.test(input.exposureId) ||
       input.operatorSecret.length < 32)
     return { state: "UNAVAILABLE", reason: "invalid trusted Gateway identity" };
   const nonce = input.nonce ?? randomBytes(16).toString("hex");
