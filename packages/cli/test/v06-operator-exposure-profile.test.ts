@@ -20,7 +20,7 @@ const approval = {
   visibility: "public", protocol: "https", public_visibility_approved: true,
   policy_revision: "policy-a", approved_cell_ingress_identity: "guard-a",
   private_target_ref: "cell-private:approved-service",
-  route_generation: 1, expires_at: "2030-10-18T12:05:00Z", receipt_nonce: "nonce-a",
+  route_generation: 1, expires_at: "2026-10-18T10:30:00Z", receipt_nonce: "nonce-a",
 };
 function config() {
   return loadConfig("", {}, {
@@ -38,6 +38,7 @@ function fixture() {
   const file = join(dir, "approval.json");
   const profile = {
     approval, publicOrigin: "https://gateway.example.com/",
+    approvedEdgeLeaseUntil: "2026-10-18T10:30:00Z",
     explicitPublicConfirmation: true,
   };
   writeFileSync(file, JSON.stringify(profile), { mode: 0o600 });
@@ -99,6 +100,8 @@ describe("CJ6 explicit protected operator-only publication profile", () => {
         { approval: { ...approval, private_target_ref: "https://evil.invalid" } },
         { approval: { ...approval, approved_cell_ingress_identity: "another-guard" } },
         { publicOrigin: "http://gateway.example.com/" },
+        { approvedEdgeLeaseUntil: "2026-10-18T10:15:00Z" },
+        { approvedEdgeLeaseUntil: "2026-10-18T14:00:00Z" },
         { explicitPublicConfirmation: false },
       ]) {
         writeFileSync(x.file, JSON.stringify({ ...x.profile, ...patch }), { mode: 0o600 });
