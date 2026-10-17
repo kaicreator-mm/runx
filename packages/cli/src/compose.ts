@@ -22,7 +22,6 @@ import { createControlPlane } from "@ecf/control-plane";
 import type { ControlPlane, ControlPlaneDeps, StorageCredentialsFactory, V06DeploymentDomain, V06TrustedBuildHostBinding } from "@ecf/control-plane";
 import { disabledCapabilityReasons } from "@ecf/control-plane";
 import type { CliConfig } from "./config.ts";
-import type { V06OperatorBootstrap } from "./v06-operator-loopback-env.ts";
 import { deepMerge, resolveEffectiveTenant } from "./config.ts";
 
 export type WarnFn = (msg: string) => void;
@@ -177,7 +176,7 @@ export interface BuildSystemOptions {
   /** Operator Build Host only; NOT accepted from ecf.config.json or client input. */
   v06QualifiedBuildHost?: V06TrustedBuildHostBinding;
   /** Operator-only in-memory ingress secret/private ref; NEVER config/HTTP. */
-  v06OperatorLoopback?: V06OperatorBootstrap["binding"];
+  v06OperatorLoopback?: NonNullable<ControlPlaneDeps["v06OperatorLoopback"]>;
   /** Trusted in-process provider callback + immutable route approval. NOT a
    * JSON/env command or proof that any external tunnel was installed. */
   v06OperatorExposure?: NonNullable<ControlPlaneDeps["v06OperatorExposure"]>;
