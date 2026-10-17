@@ -173,6 +173,127 @@ describe("CJ7 bounded operator-owned Exposure publication", () => {
     }
   });
 
+  it("rotates A→B under the SAME Exposure identity and revokes the old route before provider install", async () => {
+    const x = rig();
+    try {
+      expect((await x.publisher.publish()).state).toBe("HEALTHY");
+      const oldRoute = x.exposed()!.payload as V06ExposureRoutePlan;
+      const nextService = {
+        ...service, execution_id: "execution-b", owner_id: "owner-b",
+        generation: 3, admitted_owner_lease_id: "lease-b",
+        admitted_owner_epoch: 4, agent_incarnation_id: "inc-b",
+      };
+      x.store.compareAndSwapV06ProductRecord({
+        effective_tenant: "tenant-one", record_kind: "service",
+        record_id: "service-one", expected_revision: 1,
+        next_state: "READY", next_payload: nextService, updated_at: now,
+      });
+      x.getEnv.mockReturnValue({ ...env, current_owner_id: "owner-b", generation: 3 } as never);
+      x.getOwner.mockReturnValue({
+        ...owner, owner_id: "owner-b", generation: 3,
+        agent_incarnation_id: "inc-b",
+        allocation: { kind: "lease", lease_id: "lease-b", epoch: 4 },
+      } as never);
+      x.findLiveAllocation.mockReturnValue({
+        ...allocation, owner_id: "owner-b", lease_id: "lease-b", lease_epoch: 4,
+      } as never);
+      x.history.mockReturnValue({
+        executions: [{
+          execution_id: "execution-b", status: "STARTED", owner_id: "owner-b",
+          generation: 3, agent_incarnation_id: "inc-b",
+        }], operations: [],
+      } as never);
+      x.registry.listLiveEnvironmentAgents.mockReturnValue([
+        { agent_id: "agent-one", agent_incarnation_id: "inc-b" },
+      ]);
+      const nextPublisher = createV06OperatorExposurePublisher({
+        store: x.store, registry: x.registry as never,
+        approval: {
+          ...approval, route_generation: 2, receipt_nonce: "nonce-b",
+          private_target_ref: "cell-private:app-b",
+          expires_at: "2026-10-18T12:00:00Z",
+        },
+        ensureVerifiedOperatorIngress: x.ensureVerifiedOperatorIngress,
+        now: () => now,
+      });
+      x.ensureVerifiedOperatorIngress.mockImplementationOnce(async route => {
+        // A is no longer HEALTHY while external installation for B occurs.
+        expect(x.exposed()).toMatchObject({ revision: 5, state: "INSTALLING" });
+        expect(route).toMatchObject({
+          exposure_id: oldRoute.exposure_id, owner_id: "owner-b",
+          lease_id: "lease-b", epoch: 4, route_generation: 2,
+          private_target_ref: "cell-private:app-b",
+        });
+        return receipt(route);
+      });
+      expect(await nextPublisher.publish()).toEqual({
+        state: "HEALTHY", exposure_id: "exposure-one", route_generation: 2,
+      });
+      expect(x.exposed()).toMatchObject({
+        revision: 6, state: "HEALTHY", payload: {
+          exposure_id: oldRoute.exposure_id, owner_id: "owner-b",
+          route_generation: 2, receipt_nonce: "nonce-b",
+        },
+      });
+      expect((await x.publisher.publish()).state).toBe("BLOCKED");
+      expect(x.ensureVerifiedOperatorIngress).toHaveBeenCalledTimes(2);
+    } finally { x.store.close(); }
+  });
+
+  it("rejects skipped generations and duplicated nonces without mutating a healthy route", async () => {
+    const x = rig();
+    try {
+      expect((await x.publisher.publish()).state).toBe("HEALTHY");
+      for (const change of [
+        { route_generation: 3, receipt_nonce: "new-nonce" },
+        { route_generation: 2, receipt_nonce: approval.receipt_nonce },
+        { route_generation: 2, receipt_nonce: "new-nonce", service_id: "other-service" },
+        { route_generation: 2, receipt_nonce: "new-nonce", approved_cell_ingress_identity: "other-guard" },
+      ]) {
+        const different = createV06OperatorExposurePublisher({
+          store: x.store, registry: x.registry as never,
+          approval: { ...approval, ...change },
+          ensureVerifiedOperatorIngress: x.ensureVerifiedOperatorIngress,
+          now: () => now,
+        });
+        expect((await different.publish()).state).toBe("BLOCKED");
+        expect(x.exposed()).toMatchObject({ state: "HEALTHY", revision: 3 });
+      }
+      expect(x.ensureVerifiedOperatorIngress).toHaveBeenCalledOnce();
+    } finally { x.store.close(); }
+  });
+
+  it("leaves ambiguous external replacement effects fenced, never retries them", async () => {
+    const x = rig();
+    try {
+      expect((await x.publisher.publish()).state).toBe("HEALTHY");
+      const second = createV06OperatorExposurePublisher({
+        store: x.store, registry: x.registry as never,
+        approval: {
+          ...approval, route_generation: 2, receipt_nonce: "nonce-b",
+          expires_at: "2026-10-18T12:00:00Z",
+        },
+        ensureVerifiedOperatorIngress: x.ensureVerifiedOperatorIngress,
+        now: () => now,
+      });
+      x.ensureVerifiedOperatorIngress.mockImplementationOnce(async () => null);
+      expect((await second.publish()).state).toBe("AMBIGUOUS");
+      expect(x.exposed()).toMatchObject({ revision: 5, state: "INSTALLING" });
+      expect((await second.publish()).state).toBe("AMBIGUOUS");
+      const next = createV06OperatorExposurePublisher({
+        store: x.store, registry: x.registry as never,
+        approval: {
+          ...approval, route_generation: 3, receipt_nonce: "nonce-c",
+          expires_at: "2026-10-19T12:00:00Z",
+        },
+        ensureVerifiedOperatorIngress: x.ensureVerifiedOperatorIngress,
+        now: () => now,
+      });
+      expect((await next.publish()).state).toBe("AMBIGUOUS");
+      expect(x.ensureVerifiedOperatorIngress).toHaveBeenCalledTimes(2);
+    } finally { x.store.close(); }
+  });
+
   it("rejects unauthorized public visibility at composition, before Store or side effects", () => {
     const x = rig();
     try {
