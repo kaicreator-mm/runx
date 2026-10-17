@@ -29,7 +29,7 @@ describe("CJ6 F04 truth of externally observed operator-approved HTTPS", () => {
     expect(await observeV06ApprovedPublicEndpoint({ ...good, fetcher }))
       .toEqual({ state: "OBSERVED", endpoint, route_generation: 1 });
     expect(fetcher).toHaveBeenCalledOnce();
-    expect(fetcher.mock.calls[0]?.[0]).toBeUndefined();
+    expect(fetcher).toHaveBeenCalledWith(endpoint, expect.objectContaining({ method: "GET", redirect: "manual", credentials: "omit" }));
   });
   it("rejects private/internal/plaintext endpoint before any fetch", async () => {
     const fetcher = vi.fn(async () => new Response(body));
