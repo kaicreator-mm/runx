@@ -147,6 +147,23 @@ describe("SSH S1 CP Grant issuer and Gateway currentness", () => {
     } finally { x.close(); }
   });
 
+  it("denies a grant revoked while asynchronous principal-currentness is checked", async () => {
+    const x = rig();
+    try {
+      expect((await x.service.issue(principal, input)).state).toBe("ISSUED");
+      x.present.mockImplementationOnce(async () => {
+        x.store.transitionV06SshAccessGrant({
+          grant_id: "grant-1", expected_revision: 1,
+          terminal_state: "REVOKED", updated_at: "2026-10-17T12:02:00Z",
+        });
+        return true;
+      });
+      expect((await x.service.admitGatewayKey(fp("b")))).toEqual({
+        state: "DENIED", reason: "grant revoked during admission",
+      });
+    } finally { x.close(); }
+  });
+
   it("only bound principal or verified admin can revoke; revoked cannot be admitted", async () => {
     const x = rig();
     try {
