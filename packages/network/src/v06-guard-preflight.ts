@@ -49,7 +49,7 @@ export async function observeV06PublicGuardPreflight(input: {
     "runx-v06-guard-preflight:" + input.approvedGuardIdentity + ":" + input.exposureId + ":" + nonce,
   ).digest();
   try {
-    const target = new URL("/__runx/v06/guard-probe/" + nonce, origin);
+    const target = new URL("/e/" + input.exposureId + "/__runx/guard-probe/" + nonce, origin);
     const response = await (input.fetcher ?? fetch)(target.toString(), {
       method: "GET", redirect: "manual", cache: "no-store",
       credentials: "omit", signal: AbortSignal.timeout(3000),
