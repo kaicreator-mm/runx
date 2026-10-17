@@ -41,7 +41,7 @@ export function renderV06SshdAuthorizedKey(input: {
       at >= Date.parse(grant.expires_at) ||
       grant.client_gateway_key_fingerprint !== input.fingerprint) return null;
   const expiry = new Date(grant.expires_at).toISOString()
-    .replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+    .replace(/[-:T]/g, "").replace(/\.\d{3}Z$/, "Z");
   return [
     "restrict",
     "port-forwarding",
