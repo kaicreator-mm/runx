@@ -21,10 +21,29 @@ function safeSocketPath(socketPath: string): string {
   if (!isAbsolute(socketPath) || socketPath.includes("..") ||
       /[\r\n\x00]/.test(socketPath) || socketPath.length > 160)
     throw new Error("unsafe Gateway UNIX socket path");
-  const parent = lstatSync(dirname(socketPath));
-  if (!parent.isDirectory() || parent.isSymbolicLink() ||
-      (parent.mode & 0o002) !== 0)
-    throw new Error("Gateway UNIX socket directory not protected");
+  // UNIX socket authorization is security-critical: an attacker able to
+  // rename/unlink its parent can substitute a fake CP responder that prints
+  // an otherwise valid-looking authorized_keys line. Reject group-writable
+  // parents (not only world-writable ones), untrusted directory owners, and
+  // symlinked/replaceable ancestors. A root-owned sticky /tmp ancestor is
+  // allowed only ABOVE a non-writable private socket parent.
+  const serviceUid = process.getuid?.();
+  if (serviceUid == null) throw new Error("Gateway IPC needs a Linux process UID");
+  const socketParent = dirname(socketPath);
+  let current = socketParent;
+  while (true) {
+    const stat = lstatSync(current);
+    const isProtectedOwner = stat.uid === 0 || stat.uid === serviceUid;
+    const writableByGroupOrOther = (stat.mode & 0o022) !== 0;
+    const trustedStickyRootAncestor = current !== socketParent &&
+      stat.uid === 0 && (stat.mode & 0o1000) !== 0;
+    if (!stat.isDirectory() || stat.isSymbolicLink() || !isProtectedOwner ||
+        (writableByGroupOrOther && !trustedStickyRootAncestor))
+      throw new Error("Gateway UNIX socket directory not protected");
+    const upper = dirname(current);
+    if (upper === current) break;
+    current = upper;
+  }
   try {
     lstatSync(socketPath);
     throw new Error("existing socket path cannot be overwritten");
