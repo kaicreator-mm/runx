@@ -118,7 +118,7 @@ export interface ControlPlaneDeps {
    * verified operator composition, NEVER ecf.config.json or caller HTTP/MCP.
    * Absent => SSH access stays disabled, with no EIP fallback. */
   v06SshGateway?: Pick<V06SshGrantServicePorts,
-    "gateway" | "canAccessInstance" | "isPrincipalCurrent" | "newGrantId"> & {
+    "gateway" | "canAccessInstance" | "isClientGatewayKeyApproved" | "isPrincipalCurrent" | "newGrantId"> & {
     resolver: V06TrustedSshTargetResolver;
   };
   /** Privileged in-process Build Host binding, never HTTP/MCP/tenant config. */
@@ -652,6 +652,7 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     v06SshGrantService = createV06SshGrantService({
       deployment: securityDomain, gateway: trusted.gateway,
       store, reader, canAccessInstance: trusted.canAccessInstance,
+      isClientGatewayKeyApproved: trusted.isClientGatewayKeyApproved,
       isPrincipalCurrent: trusted.isPrincipalCurrent, now: clock,
       ...(trusted.newGrantId == null ? {} : { newGrantId: trusted.newGrantId }),
     });
