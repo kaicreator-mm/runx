@@ -27,6 +27,8 @@ export async function observeV06PublicGuardPreflight(input: {
   /** Trusted operator-owned public TLS front, NOT an HTTP caller field. */
   publicOrigin: string;
   approvedGuardIdentity: string;
+  /** The exact operator-approved Exposure ID, not caller-provided routing. */
+  exposureId: string;
   /** Same operator-only 32+ character token held by the guarded loopback. */
   operatorSecret: string;
   /** Test-only transport substitute; production use standard fetch. */
