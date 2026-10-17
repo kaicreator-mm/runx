@@ -37,6 +37,8 @@ const ProfileSchema = z.object({
   approval: ApprovalSchema,
   /** The operator guarantees this public TLS edge fronts the approved Guard. */
   publicOrigin: z.url(),
+  /** Explicit operator reservation of the external TLS ingress until this time. */
+  approvedEdgeLeaseUntil: z.string().datetime({ offset: true }),
   /** The operator must confirm public access for THIS route revision. */
   explicitPublicConfirmation: z.literal(true),
 }).strict();
@@ -111,7 +113,15 @@ export function resolveV06OperatorExposureProfile(input: {
   // the default loopback has NO verifiedCaller and can only expose PUBLIC
   // after an explicit operator confirmation. Authenticated/private fail closed.
   const now = input.now ?? (() => new Date().toISOString());
-  if (Date.parse(approval.expires_at) <= Date.parse(now())) {
+  const nowMs = Date.parse(now());
+  const expiryMs = Date.parse(approval.expires_at);
+  const edgeUntilMs = Date.parse(profile.approvedEdgeLeaseUntil);
+  if (!Number.isFinite(nowMs) || !Number.isFinite(expiryMs) ||
+      !Number.isFinite(edgeUntilMs) || edgeUntilMs < expiryMs ||
+      edgeUntilMs - nowMs > 3_600_000 || edgeUntilMs <= nowMs) {
+    throw new EcfError("validation", "operator external edge lease is absent/expired/unbounded");
+  }
+  if (expiryMs <= nowMs) {
     throw new EcfError("validation", "operator route approval expired");
   }
   const provider = createV06OperatorObservedIngressProvider({
@@ -119,6 +129,7 @@ export function resolveV06OperatorExposureProfile(input: {
     approvedGuardIdentity: approval.approved_cell_ingress_identity,
     operatorSecret: input.bootstrap.binding.operator_bearer_secret,
     resolveApprovedPrivateTarget: permittedRef,
+    approvedEdgeLeaseUntil: profile.approvedEdgeLeaseUntil,
     now,
   });
   return {
