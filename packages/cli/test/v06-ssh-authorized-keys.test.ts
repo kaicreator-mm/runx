@@ -39,7 +39,7 @@ describe("SSH S2 bounded OpenSSH keyline", () => {
   it("emits one bounded local forwarding authorization for the authenticating key", async () => {
     const x = rig();
     const result = await x.adapter.authorizedKeys(request);
-    expect(result).toBe('restrict,port-forwarding,permitopen="10.20.0.15:22",expiry-time="20261017T120500Z" ssh-ed25519 ' + sshKey.encoded + "\n");
+    expect(result).toBe('restrict,port-forwarding,permitopen="10.20.0.15:22",expiry-time="20261017120500Z" ssh-ed25519 ' + sshKey.encoded + "\n");
     expect(x.admitGatewayKey).toHaveBeenCalledExactlyOnceWith(sshKey.fingerprint);
   });
   it("rejects unknown accounts, malformed public keys, wrong key type before CP", async () => {
