@@ -178,6 +178,18 @@ export function createV06SshGrantService(ports: V06SshGrantServicePorts) {
           target: result.target,
         }))) return { state: "DENIED", reason: "principal no longer authorized" };
       } catch { return { state: "UNAVAILABLE", reason: "principal currentness unavailable" }; }
+      // Delegated client keys are independently revocable while a 5-minute
+      // durable grant remains ACTIVE. Recheck the exact principal/key binding
+      // on every *new* sshd authorization, not just at grant issuance.
+      try {
+        if (!(await ports.isClientGatewayKeyApproved({
+          principal_ref: grant.principal_ref,
+          effective_tenant: tenant, deployment_id: deploymentId,
+          client_gateway_key_fingerprint: clientGatewayFingerprint,
+        }))) return { state: "DENIED", reason: "Gateway key approval withdrawn" };
+      } catch { return { state: "UNAVAILABLE", reason: "Gateway key approval unavailable" }; }
+      // #512's post-await durable grant revision read below is still required:
+      // key-delegation checks themselves may race with grant revocation.
       const verdict = admitV06SshGrant({
         grant, current: result.target, now: ports.now(),
         cp_currentness_available: true,
