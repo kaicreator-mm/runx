@@ -46,7 +46,7 @@ export async function observeV06PublicGuardPreflight(input: {
   if (!/^[0-9a-f]{32}$/.test(nonce))
     return { state: "UNAVAILABLE", reason: "invalid challenge" };
   const expected = createHmac("sha256", input.operatorSecret).update(
-    "runx-v06-guard-preflight:" + input.approvedGuardIdentity + ":" + nonce,
+    "runx-v06-guard-preflight:" + input.approvedGuardIdentity + ":" + input.exposureId + ":" + nonce,
   ).digest();
   try {
     const target = new URL("/__runx/v06/guard-probe/" + nonce, origin);
