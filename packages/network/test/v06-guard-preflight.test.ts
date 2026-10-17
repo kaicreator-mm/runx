@@ -8,8 +8,8 @@ async function rig() {
   const readRoute = vi.fn(async () => null);
   const resolveApprovedPrivateTarget = vi.fn(async () => null);
   const guard = {
-    admit: vi.fn(async () => ({ admitted: false as const, reason: "STALE_ROUTE" as const })),
-    revalidateStream: vi.fn(async () => ({ keep_open: false as const })),
+    admit: vi.fn(async () => ({ admitted: false as const, reason: "EXPOSURE_STALE" as const })),
+    revalidateStream: vi.fn(async () => ({ keep_open: false as const, decision: { admitted: false as const, reason: "EXPOSURE_STALE" as const } })),
   };
   const proxy = createV06OperatorProxyServer({
     token: secret, preflightGuardIdentity: identity,
