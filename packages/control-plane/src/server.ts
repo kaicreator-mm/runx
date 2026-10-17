@@ -48,6 +48,10 @@ import { createV06IngressCurrentnessReader } from "./v06-ingress-currentness.ts"
 import { createV06ServiceStartCommand } from "./v06-service-command-owner.ts";
 import { createV06OperatorExposurePublisher } from "./v06-exposure-operator-publisher.ts";
 import { createV06OperatorIngressRuntime } from "./v06-operator-ingress-runtime.ts";
+import { createV06SshCurrentnessReader } from "./v06-ssh-currentness.ts";
+import type { V06TrustedSshTargetResolver } from "./v06-ssh-currentness.ts";
+import { createV06SshGrantService } from "./v06-ssh-grant-service.ts";
+import type { V06SshGrantServicePorts } from "./v06-ssh-grant-service.ts";
 import {
   acceptV06AuthenticatedServiceRunning,
   V06RunningEvidenceSchema,
@@ -110,6 +114,13 @@ export interface ControlPlaneDeps {
     /** Trusted end-user/private Cell authentication, never the operator bearer. */
     verifiedCaller?: NonNullable<Parameters<typeof createV06OperatorIngressRuntime>[0]["verifiedCaller"]>;
   };
+  /** Operator-only SSH Gateway CP capability. All callbacks must be bound by
+   * verified operator composition, NEVER ecf.config.json or caller HTTP/MCP.
+   * Absent => SSH access stays disabled, with no EIP fallback. */
+  v06SshGateway?: Pick<V06SshGrantServicePorts,
+    "gateway" | "canAccessInstance" | "isPrincipalCurrent" | "newGrantId"> & {
+    resolver: V06TrustedSshTargetResolver;
+  };
   /** Privileged in-process Build Host binding, never HTTP/MCP/tenant config. */
   v06QualifiedBuildHost?: V06TrustedBuildHostBinding;
 }
@@ -128,6 +139,8 @@ export interface ControlPlane {
   /** X01 v0.6 convergence surfaces; null preserves legacy-only deployments. */
   v06CommandService: ReturnType<typeof createV06CommandService> | null;
   v06IngressCurrentness: ReturnType<typeof createV06IngressCurrentnessReader> | null;
+  /** Trusted in-process CP grant API; not auto-exposed via HTTP or MCP. */
+  v06SshGrantService: ReturnType<typeof createV06SshGrantService> | null;
   /** In-process operator-only explicit publish(), never an HTTP/MCP route.
    * Null unless a trusted exact-domain approval and callback are supplied. */
   v06OperatorExposure: ReturnType<typeof createV06OperatorExposurePublisher> | null;
@@ -618,6 +631,31 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
       authenticated_principal: false, private_network: false,
     }),
   };
+  // SSH S1: only fully qualified trusted operator composition enables
+  // issuance. No user-provided target, public listener or SSH side-effect.
+  let v06SshGrantService: ReturnType<typeof createV06SshGrantService> | null = null;
+  if (deps.v06SshGateway != null) {
+    const trusted = deps.v06SshGateway;
+    const securityDomain = deps.v06DeploymentDomain;
+    if (securityDomain == null || environmentAgents == null ||
+        config.effectiveTenant == null ||
+        securityDomain.tenant !== config.effectiveTenant) {
+      throw new EcfError("validation", "SSH Gateway requires current trusted CP deployment/ENV003 authority");
+    }
+    const reader = createV06SshCurrentnessReader({
+      domain: {
+        effective_tenant: config.effectiveTenant,
+        deployment_id: securityDomain.deployment_id,
+      },
+      store, registry: environmentAgents, resolver: trusted.resolver,
+    });
+    v06SshGrantService = createV06SshGrantService({
+      deployment: securityDomain, gateway: trusted.gateway,
+      store, reader, canAccessInstance: trusted.canAccessInstance,
+      isPrincipalCurrent: trusted.isPrincipalCurrent, now: clock,
+      ...(trusted.newGrantId == null ? {} : { newGrantId: trusted.newGrantId }),
+    });
+  }
   // CJ7: a qualified trusted operator can EXPLICITLY invoke publish() through
   // the existing CP Store/ENV003 authority; no automatic tunnel/provider
   // side effects at boot and no command surface offered to application clients.
@@ -728,6 +766,7 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     environmentDomain,
     v06CommandService,
     v06IngressCurrentness,
+    v06SshGrantService,
     v06OperatorExposure,
     v06OperatorIngress,
     v06IngressGuard,
