@@ -173,9 +173,19 @@ export function createV06SshGrantService(ports: V06SshGrantServicePorts) {
         gateway_id: trusted.id, gateway_key_fingerprint: trusted.host_key_fingerprint,
         client_gateway_key_fingerprint: clientGatewayFingerprint,
       });
-      return verdict.admitted
-        ? { state: "ADMITTED", grant }
-        : { state: "DENIED", reason: verdict.reason };
+      if (!verdict.admitted) return { state: "DENIED", reason: verdict.reason };
+      // The principal-currentness callback and resolver are asynchronous.
+      // A grant can be revoked while either awaited call is in flight. Do
+      // not issue a stale AUTHORIZED response from the earlier row snapshot.
+      try {
+        const latest = ports.store.getV06SshAccessGrant(grant.grant_id);
+        if (latest == null || latest.revision !== grant.revision ||
+            latest.state !== "ACTIVE" ||
+            latest.client_gateway_key_fingerprint !== clientGatewayFingerprint) {
+          return { state: "DENIED", reason: "grant revoked during admission" };
+        }
+      } catch { return { state: "UNAVAILABLE", reason: "CP grant Store unavailable" }; }
+      return { state: "ADMITTED", grant };
     },
     async revoke(principal: V06AuthenticatedIngress, grantId: string): Promise<
       { state: "REVOKED" } | { state: "DENIED" | "UNAVAILABLE" }
