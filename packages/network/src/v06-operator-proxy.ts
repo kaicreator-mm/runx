@@ -17,7 +17,7 @@ import type { createV06CellIngressGuard, V06IngressRequestSecurityContext } from
 
 type Guard = ReturnType<typeof createV06CellIngressGuard>;
 type Backend = { address: string; port: number };
-const BAD_HEADER = /^(?:host|authorization|proxy-authorization|connection|upgrade|keep-alive|te|trailer|transfer-encoding|forwarded|x-forwarded-.*)$/i;
+const BAD_HEADER = /^(?:host|authorization|proxy-authorization|connection|upgrade|keep-alive|te|trailer|transfer-encoding|forwarded|x-forwarded-.*|x-runx-.*)$/i;
 
 function privateIpv4(address: string): boolean {
   if (isIP(address) !== 4) return false;
