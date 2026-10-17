@@ -20,6 +20,8 @@ export function renderV06SshGatewaySshdProfile(input: {
   pidFilePath: string;
   /** Runx authorization binary installed root-owned, non-writable by others. */
   authorizedKeysCommandPath: string;
+  /** Trusted local CP-Gateway UNIX socket path, not an HTTP/remote endpoint. */
+  authSocketPath?: string;
   /** User for the keys lookup helper, never the gateway login user. */
   authorizedKeysCommandUser: string;
   gatewayLoginUser: string;
@@ -29,6 +31,7 @@ export function renderV06SshGatewaySshdProfile(input: {
   const hostKey = absoluteFile(input.hostKeyPath);
   const pidFile = absoluteFile(input.pidFilePath);
   const cmd = absoluteFile(input.authorizedKeysCommandPath);
+  const sock = absoluteFile(input.authSocketPath ?? "/run/runx/ssh_auth.sock");
   const commandUser = account(input.authorizedKeysCommandUser);
   const loginUser = account(input.gatewayLoginUser);
   if (commandUser === loginUser || loginUser === "root" || commandUser === "root")
@@ -48,7 +51,7 @@ export function renderV06SshGatewaySshdProfile(input: {
     "AuthenticationMethods publickey",
     "PubkeyAuthentication yes",
     "AuthorizedKeysFile none",
-    "AuthorizedKeysCommand " + cmd + " %u %t %k",
+    "AuthorizedKeysCommand " + cmd + " " + sock + " %u %t %k",
     "AuthorizedKeysCommandUser " + commandUser,
     "AllowTcpForwarding local",
     // Do not add global PermitOpen: the per-key permitopen=IP:22 is dynamic.
