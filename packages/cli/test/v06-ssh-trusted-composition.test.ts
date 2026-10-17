@@ -27,6 +27,7 @@ describe("SSH S1 trusted composition (no user-config fallback)", () => {
           gateway: { id: "gateway-a", host_key_fingerprint: "SHA256:" + "a".repeat(43) },
           resolver: { resolveTarget: resolver },
           canAccessInstance: async () => true,
+          isClientGatewayKeyApproved: async () => true,
           isPrincipalCurrent: async () => true,
         },
       })).toThrow(/SSH Gateway requires proven deployment tenant/);

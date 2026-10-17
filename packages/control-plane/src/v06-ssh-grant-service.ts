@@ -33,6 +33,12 @@ export interface V06SshGrantServicePorts {
     principal_ref: string; effective_tenant: string; deployment_id: string;
     target: V06SshTargetSnapshot;
   }): Promise<boolean>;
+  /** Explicit trust-sourced client public key registration / delegation proof.
+   * The ability to access an instance alone must NOT imply arbitrary key ownership. */
+  isClientGatewayKeyApproved(input: {
+    principal_ref: string; effective_tenant: string; deployment_id: string;
+    client_gateway_key_fingerprint: string;
+  }): Promise<boolean>;
   /** Authenticated-principal currentness on Gateway admission. */
   isPrincipalCurrent(input: {
     principal_ref: string; effective_tenant: string; deployment_id: string;
@@ -73,6 +79,13 @@ export function createV06SshGrantService(ports: V06SshGrantServicePorts) {
     }): Promise<V06SshGrantOutcome> {
       const domain = validated(principal);
       if (domain == null) return denied("principal/deployment admission failed");
+      try {
+        if (!(await ports.isClientGatewayKeyApproved({
+          principal_ref: principal.principal_id,
+          effective_tenant: tenant, deployment_id: deploymentId,
+          client_gateway_key_fingerprint: input.client_gateway_key_fingerprint,
+        }))) return denied("Gateway key is not approved for principal");
+      } catch { return unavailable("Gateway key approval unavailable"); }
       let result: Awaited<ReturnType<typeof resolve>>;
       try { result = await resolve(input.instance_id); }
       catch { return unavailable("CP target unavailable"); }
