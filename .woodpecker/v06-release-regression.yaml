@@ -20,6 +20,10 @@ clone:
 steps:
   - name: node24-source-regression
     image: docker.io/library/node:24.21.0-bookworm
+    # Docker --user changes UID, not necessarily HOME. Pin the built-in node
+    # account's writable home for Git config, Corepack and pnpm caches.
+    environment:
+      HOME: /home/node
     # Non-root is required for permission-sensitive ENV002 SQLite T08:
     # chmod 0444 does not deny opens to UID 0. Woodpecker v3.18 Docker
     # backend sets the user on this step only, not on the clone plugin.
@@ -28,6 +32,7 @@ steps:
         user: "1000:1000"
     commands:
       - test "$(id -u)" = "1000"
+      - test -w "$HOME"
       # Builtin clone can be root-owned; allow only the checked-out workspace.
       - git config --global --add safe.directory "$(pwd)"
       - test "$CI_REPO" = "kaicreator-mm/runx"
