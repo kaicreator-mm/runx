@@ -14,7 +14,7 @@ describe("S2 dedicated OpenSSH Gateway hardening", () => {
     const config = renderV06SshGatewaySshdProfile(good);
     for (const line of [
       "Port 2222", "AllowTcpForwarding local", "AllowUsers runx_access",
-      "AuthorizedKeysCommand /usr/local/libexec/runx_ssh_authorized_keys %u %t %k",
+      "AuthorizedKeysCommand /usr/local/libexec/runx_ssh_authorized_keys /run/runx/ssh_auth.sock %u %t %k",
       "AuthorizedKeysCommandUser runx_lookup", "AuthorizedKeysFile none",
       "AuthenticationMethods publickey", "PasswordAuthentication no",
       "KbdInteractiveAuthentication no", "PermitRootLogin no",
