@@ -22,6 +22,36 @@ SSH and HTTP(S) do **not** share admission protocols or listener. Control Plane�
 
 The operator, not runx, supplies/maintains public Gateway reachability. Without it, report `PUBLIC_GATEWAY_UNAVAILABLE`; don't provision frp, Cloudflare Tunnel or ZeroTier. A ZeroTier overlay may be an operator-supplied private segment but does not by itself provide Internet reachability.
 
+## 1A. Shared external-access boundary: public Cell Gateway, private delivered instances
+
+**User-approved deployment baseline (inbound access, NOT Worker outbound egress):** One or more operator-designated Cell Gateway host(s) provide **Internet-reachable** SSH and HTTP(S) entry for a Cell. An ordinary delivered Worker / VM has ONLY an admitted private address, with **no instance-level public IP, EIP, public SSH port, or direct published Service port**. Gateway may have a real public IP or an operator-supplied functionally equivalent reachable front door. A `127.0.0.1` Ingress Guard on the **same Gateway host** is permitted behind that host's approved public HTTP(S) listener; the Guard itself must not bind a public interface. External edge in a distinct operator-managed host is allowed only when its authenticated private hop to the approved Cell Guard is positively verified; no direct routing to Worker.
+
+```text
+Internet SSH client -- public IP/approved entry --> Gateway restricted sshd
+                                      -- authorized direct-tcpip --> private instance:sshd
+Internet HTTP(S) client -- public IP/approved entry --> Gateway HTTP(S) listener
+                                      --> loopback Cell Ingress Guard --> private Worker:Service
+Control Plane authority <--> Node Agent (existing authenticated control channel)
+```
+
+| Boundary | runx responsibility | Operator/user responsibility |
+|---|---|---|
+| Internet reachability | Validate bound public endpoint identity, actual reachable listener/route, applicable auth/transport health before claiming qualified Service or SSH access; report typed unavailable | Provide Gateway public IP or equivalent public entry; DNS, edge routing, certificates when HTTPS is claimed; firewall/security group and any optional frp/Cloudflare/ZeroTier infrastructure |
+| SSH listener | Ship auditable OpenSSH admission integration/config, one-target grant, CP currentness, session supervision/revocation, and standard client config; do not implement SSH protocol | Install and operate approved OpenSSH daemon on Gateway, keep its host keys and network policy, allow designated TCP port |
+| HTTP(S) listener | Ship integrated Gateway→Ingress Guard route authority and currentness, stable Exposure identity across Worker replacement, truthful external reachability/health result | Supply necessary external listener/TLS termination/cert and any reverse-proxy/tunnel arrangement; **do not** directly proxy to Worker or bypass Guard |
+| Delivered instance | Keep public IP allocation OFF for ordinary user access; pin current private IP and SSH host key; no direct public SSH/Service port | Allow only controlled Gateway/Agent private traffic and approved internal routes |
+| Control APIs and internal services | Preserve existing authenticated Control Plane/Agent authority; never treat Gateway SSH as CP control channel | Do not expose SQLite, CP management-only listeners, Agent control, NFS/BuildKit/registry/private backend ports as new public endpoints |
+
+**Public listener scope.** Dedicated hardened SSH Gateway listener (e.g. operator-approved TCP/22 or /2222) and explicitly admitted HTTP(S) Exposure listener (normally TCP/443) are independent. HTTP API/Admin/MCP management listeners must not be made Internet-public merely by opening a Service Exposure; any intentional external management access requires their pre-existing independent authentication and exposure policy. Gateway SSH account has **no shell** and allows **only** one authorized direct-tcpip target per admitted grant; HTTP Guard never interprets SSH data, and SSH admission never bypasses the Guard's HTTP policy.
+
+**Security and health contract.** For Internet-facing authenticated HTTP(S) with user credentials, deploy HTTPS with a valid hostname/trust chain at the operator edge; plain HTTP is not an acceptable credential-bearing public-production posture. The frozen Product's HTTP(S) grammar still permits an explicitly scoped, non-credentialed HTTP-only development/test profile; never silently upgrade it to qualified production HTTPS. SSH transport has its own cryptographic security and host-key checks, not a TLS requirement. Runx must distinguish an externally verified endpoint from a local bound socket or a tunnel process being alive. Failure to reach the user-provided public endpoint returns `PUBLIC_GATEWAY_UNAVAILABLE` / `EXPOSURE_UNAVAILABLE` for that access method; it cannot trigger automatic EIP allocation, a new tunnel installer or a fake `HEALTHY` receipt.
+
+**Identity across replacement.** A Service keeps the same logical `Exposure ID` and its operator-approved advertised endpoint identity while a private Worker A→B backend changes; provider physical route, instance private IP and SSH host key MAY change. A newly delivered/replaced SSH instance requires current owner/Lease/epoch admission and fresh host-key validation; an old SSH grant does **not** silently follow a replaced VM to a new physical target. Gateway and external edge must never grant a stale Worker authority merely because the public socket remains open.
+
+**Independent qualification.** Product CI uses simulated provider seams for repeatable authorization/route tests; one bounded final E3 must use an actual externally reachable public Gateway and a separate external client to observe SSH authorization and HTTP(S) 200/403/503, A→B switching, stale/foreign access denial, owner/CP outage, streaming revocation and no Worker public endpoint. Runx qualifies **its** end-to-end behavior under the **operator-provided** network: it does not certify frp/Cloudflare/ZeroTier infrastructure or require building those platforms. If public Gateway environment is unavailable, report `BLOCKED_PUBLIC_GATEWAY_ENV` with exact missing prerequisite and do not claim external E3 PASS or ship a claimed P0 journey without proper qualification.
+
+**Change-control boundary.** This shared contract interprets the user's Gateway deployment requirement and the frozen HTTP(S) CJ6; it does NOT silently modify frozen Product/L2, create a general public TCP Exposure product, or merge SSH protocol into CJ6. New Gateway SSH delivery requires focused Product/L2/DAG admission under #496. Current CJ6 source gaps remain handled in #460, and existing release qualification stays in #362.
+
 ## 2. In-scope P0 product outcomes
 
 **P0-SSH-01 — Private delivery.** New normally delivered instances keep `public_ip=false`; SSH provisioning must not silently invoke provider EIP allocation. An operator-restricted legacy Break-glass action with temporary EIP is a **separate compatibility exception** with auditable warning, not an ordinary user route. No downgrade to Worker-public inbound when Gateway is unhealthy.
@@ -64,6 +94,10 @@ Runx remains the authority for the mapping logical instance → current owner �
 | Change of owner | Old grant + already-connected channel are rejected/terminated within documented deadline; new owner requires a new grant and host-key validation |
 | Identity and health | Expired, foreign, wrong epoch/Lease, wrong target host key, unavailable CP/Gateway fail closed |
 | Deployment dependency | Missing public Gateway gives `PUBLIC_GATEWAY_UNAVAILABLE`; no tunnel provisioning, EIP fallback or fictional PASS |
+| Public entry policy | Only Gateway's explicitly admitted SSH/HTTP(S) listeners are public; no CP/Agent/Worker/NFS/BuildKit private control interface exposed |
+| External HTTP(S) CJ6 boundary | Public client hits declared Gateway endpoint, Guard enforces current owner on every admitted request; 200/403/503 and A→B while same logical Exposure endpoint stays stable |
+| Operator-supplied network | Reachability/certificate/proxy provided externally; runx validates actual endpoint but does not install or certify tunnel software |
+| HTTPS scope | Public credential-bearing HTTPS validates cert/hostname and trust; any HTTP-only test profile is explicitly NOT public-production qualified |
 | Isolation | Disabling SSH Gateway leaves HTTP(S) CJ6 and current Environment/Agent/Job execution unaffected |
 
 Tests → Contract → Implementation → Failure Handling → Reference:
