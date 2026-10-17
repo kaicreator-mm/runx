@@ -4,7 +4,8 @@
  * guards live in the service layer, not here.
  */
 import { DatabaseSync } from "node:sqlite";
-import { EcfError, NodeImageRevisionSchema } from "@ecf/contracts";
+import { EcfError, NodeImageRevisionSchema, V06SshAccessGrantSchema } from "@ecf/contracts";
+import type { V06SshAccessGrant } from "@ecf/contracts";
 import type {
   AcquireResult,
   AgentState,
@@ -2030,6 +2031,86 @@ export class SqliteStore implements Store {
     const updated = this.getV06ProductRecord(selector);
     if (updated == null) throw new EcfError("internal", "v0.6 record disappeared after CAS");
     return updated;
+  }
+
+  // -- SSH S1: durable, one-target Gateway access grants (no private keys) --
+  getV06SshAccessGrant(grantId: string): V06SshAccessGrant | undefined {
+    v06RecordKey(grantId, "SSH grant id");
+    const row = this.get(
+      "SELECT * FROM v06_ssh_access_grants WHERE grant_id=?", grantId,
+    );
+    if (row == null) return undefined;
+    try {
+      const grant = V06SshAccessGrantSchema.parse(JSON.parse(String(row["payload_json"])));
+      if (grant.grant_id !== grantId ||
+          grant.effective_tenant !== row["effective_tenant"] ||
+          grant.deployment_id !== row["deployment_id"] ||
+          grant.gateway_id !== row["gateway_id"] ||
+          grant.client_gateway_key_fingerprint !== row["client_gateway_key_fingerprint"] ||
+          grant.state !== row["state"] || grant.revision !== row["revision"]) {
+        throw new Error("SSH grant projection metadata does not match");
+      }
+      return grant;
+    } catch { throw new EcfError("internal", "durable SSH grant is invalid"); }
+  }
+
+  /** The SSH daemon may look up only its exact authenticated Gateway key. */
+  getActiveV06SshAccessGrantByGatewayKey(input: {
+    gateway_id: string; client_gateway_key_fingerprint: string;
+  }): V06SshAccessGrant | undefined {
+    v06RecordKey(input.gateway_id, "SSH Gateway id");
+    v06RecordKey(input.client_gateway_key_fingerprint, "SSH key fingerprint");
+    const row = this.get(
+      "SELECT grant_id FROM v06_ssh_access_grants WHERE gateway_id=? AND client_gateway_key_fingerprint=? AND state='ACTIVE'",
+      input.gateway_id, input.client_gateway_key_fingerprint,
+    );
+    return row == null ? undefined : this.getV06SshAccessGrant(String(row["grant_id"]));
+  }
+
+  /** Exact replay is idempotent; another active grant for same Gateway key conflicts. */
+  createV06SshAccessGrant(raw: V06SshAccessGrant): V06SshAccessGrant {
+    const grant = V06SshAccessGrantSchema.parse(raw);
+    if (grant.state !== "ACTIVE" || grant.revision !== 1) {
+      throw new EcfError("validation", "SSH grant creation must be ACTIVE revision 1");
+    }
+    const payload = stableStringify(grant);
+    this.run(
+      "INSERT INTO v06_ssh_access_grants (grant_id,effective_tenant,deployment_id,gateway_id,client_gateway_key_fingerprint,state,revision,payload_json,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+      grant.grant_id, grant.effective_tenant, grant.deployment_id,
+      grant.gateway_id, grant.client_gateway_key_fingerprint, grant.state,
+      grant.revision, payload, grant.issued_at, grant.issued_at,
+    );
+    const existing = this.getV06SshAccessGrant(grant.grant_id);
+    if (existing == null || stableStringify(existing) !== payload) {
+      throw new EcfError("conflict", "SSH grant id/key already in use");
+    }
+    return existing;
+  }
+
+  /** Monotonic terminal CAS; old/parallel mutation can never reopen a grant. */
+  transitionV06SshAccessGrant(input: {
+    grant_id: string; expected_revision: number;
+    terminal_state: "REVOKED" | "EXPIRED"; updated_at: string;
+  }): V06SshAccessGrant {
+    if (!Number.isSafeInteger(input.expected_revision) || input.expected_revision < 1 ||
+        !Number.isFinite(Date.parse(input.updated_at))) {
+      throw new EcfError("validation", "invalid SSH grant CAS metadata");
+    }
+    const current = this.getV06SshAccessGrant(input.grant_id);
+    if (current == null || current.state !== "ACTIVE" ||
+        current.revision !== input.expected_revision) {
+      throw new EcfError("conflict", "SSH grant is not current/ACTIVE");
+    }
+    const next = V06SshAccessGrantSchema.parse({
+      ...current, state: input.terminal_state, revision: current.revision + 1,
+    });
+    const changed = this.run(
+      "UPDATE v06_ssh_access_grants SET state=?,revision=?,payload_json=?,updated_at=? WHERE grant_id=? AND state='ACTIVE' AND revision=?",
+      next.state, next.revision, stableStringify(next), input.updated_at,
+      input.grant_id, input.expected_revision,
+    );
+    if (changed !== 1) throw new EcfError("conflict", "SSH grant CAS failed");
+    return next;
   }
 
   // -- jobs -----------------------------------------------------------------
