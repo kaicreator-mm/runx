@@ -2037,11 +2037,20 @@ export class SqliteStore implements Store {
   getV06SshAccessGrant(grantId: string): V06SshAccessGrant | undefined {
     v06RecordKey(grantId, "SSH grant id");
     const row = this.get(
-      "SELECT payload_json FROM v06_ssh_access_grants WHERE grant_id=?", grantId,
+      "SELECT * FROM v06_ssh_access_grants WHERE grant_id=?", grantId,
     );
     if (row == null) return undefined;
     try {
-      return V06SshAccessGrantSchema.parse(JSON.parse(String(row["payload_json"])));
+      const grant = V06SshAccessGrantSchema.parse(JSON.parse(String(row["payload_json"])));
+      if (grant.grant_id !== grantId ||
+          grant.effective_tenant !== row["effective_tenant"] ||
+          grant.deployment_id !== row["deployment_id"] ||
+          grant.gateway_id !== row["gateway_id"] ||
+          grant.client_gateway_key_fingerprint !== row["client_gateway_key_fingerprint"] ||
+          grant.state !== row["state"] || grant.revision !== row["revision"]) {
+        throw new Error("SSH grant projection metadata does not match");
+      }
+      return grant;
     } catch { throw new EcfError("internal", "durable SSH grant is invalid"); }
   }
 
