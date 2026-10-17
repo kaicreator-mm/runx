@@ -147,6 +147,43 @@ describe("SSH S1 CP Grant issuer and Gateway currentness", () => {
     } finally { x.close(); }
   });
 
+  it("denies new Gateway admission after previously approved client SSH key is withdrawn", async () => {
+    const x = rig();
+    try {
+      expect((await x.service.issue(principal, input)).state).toBe("ISSUED");
+      x.setKeyApproved(false);
+      expect(await x.service.admitGatewayKey(fp("b"))).toEqual({
+        state: "DENIED", reason: "Gateway key approval withdrawn",
+      });
+      // Durable Grant remains ACTIVE, but a revoked delegated key never gets
+      // a new OpenSSH AuthorizedKeysCommand line until explicitly reapproved.
+      expect(x.store.getV06SshAccessGrant("grant-1")?.state).toBe("ACTIVE");
+      x.setKeyApproved(true);
+      expect((await x.service.admitGatewayKey(fp("b"))).state).toBe("ADMITTED");
+    } finally { x.close(); }
+  });
+
+  it("fails closed when client-key registry is unavailable or Grant revokes during key lookup", async () => {
+    const x = rig();
+    try {
+      expect((await x.service.issue(principal, input)).state).toBe("ISSUED");
+      x.keyApproved.mockRejectedValueOnce(new Error("secret registry outage"));
+      expect(await x.service.admitGatewayKey(fp("b"))).toEqual({
+        state: "UNAVAILABLE", reason: "Gateway key approval unavailable",
+      });
+      x.keyApproved.mockImplementationOnce(async () => {
+        x.store.transitionV06SshAccessGrant({
+          grant_id: "grant-1", expected_revision: 1,
+          terminal_state: "REVOKED", updated_at: "2026-10-17T12:02:00Z",
+        });
+        return true;
+      });
+      expect(await x.service.admitGatewayKey(fp("b"))).toEqual({
+        state: "DENIED", reason: "grant revoked during admission",
+      });
+    } finally { x.close(); }
+  });
+
   it("denies a grant revoked while asynchronous principal-currentness is checked", async () => {
     const x = rig();
     try {
