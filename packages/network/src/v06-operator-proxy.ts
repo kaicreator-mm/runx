@@ -92,7 +92,7 @@ export function createV06OperatorProxyServer(ports: V06OperatorProxyPorts) {
         ports.preflightGuardIdentity != null &&
         /^[A-Za-z0-9._-]{1,128}$/.test(ports.preflightGuardIdentity)) {
       const digest = createHmac("sha256", ports.token).update(
-        "runx-v06-guard-preflight:" + ports.preflightGuardIdentity + ":" + preflight[1]!,
+        "runx-v06-guard-preflight:" + ports.preflightGuardIdentity + ":" + preflight[1]! + ":" + preflight[2]!,
       ).digest("hex");
       res.writeHead(200, {
         "cache-control": "no-store", "content-length": "0",
