@@ -4,6 +4,7 @@ import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import type { V06SshAccessGrant } from "@ecf/contracts";
 import { createV06PeerBoundSshAuthorizedKeys } from "../src/v06-ssh-bound-authorized-keys.ts";
 import { createV06SshGatewayAuthSocket, queryV06SshAuthorizedKeys } from "../src/v06-ssh-gateway-ipc.ts";
 
@@ -47,7 +48,7 @@ async function fixture() {
   const verifyUnixPeer = vi.fn(async (_peer: Socket): Promise<typeof session | null> => session);
   const admitGatewayKey = vi.fn(async (_key: string) =>
     ({ state: "ADMITTED" as const, grant }));
-  const bindSession = vi.fn(async (_grant: typeof grant, _session: typeof session) =>
+  const bindSession = vi.fn(async (_grant: V06SshAccessGrant, _session: typeof session) =>
     ({ state: "BOUND" as const, grant_id: grant.grant_id, unit: session.unit }));
   const adapter = createV06PeerBoundSshAuthorizedKeys({
     gatewayAccount: "runx_access", verifyUnixPeer,
