@@ -38,16 +38,24 @@ describe("S3 Linux kernel peer credentials (native helper required)", () => {
           "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", source, "-o", helper,
         ], { encoding: "utf8", timeout: 5000 });
         expect(build.status, build.stderr).toBe(0);
-        const accepted = new Promise<Awaited<ReturnType<typeof getV06LinuxPeerCredentials>>>(
-          (resolve, reject) => {
-            server = createServer(peer => {
-              void getV06LinuxPeerCredentials(peer, helper, helper)
-                .then(resolve, reject)
-                .finally(() => peer.destroy());
-            });
-            server.once("error", reject);
-          },
-        );
+        const verify = createV06LinuxUnixPeerVerifier({
+          nativeHelperPath: helper, allowedTestHelperPath: helper,
+          lookupUid: process.getuid!() === 0 ? 1 : process.getuid!(),
+          expectedNodeExecutable: process.execPath,
+          expectedAuthorizedKeysEntrypoint: "/nonexistent-root-owned-ssh-helper.ts",
+        });
+        const accepted = new Promise<{
+          credentials: Awaited<ReturnType<typeof getV06LinuxPeerCredentials>>;
+          admitted: Awaited<ReturnType<typeof verify>>;
+        }>((resolve, reject) => {
+          server = createServer(peer => {
+            void (async () => ({
+              credentials: await getV06LinuxPeerCredentials(peer, helper, helper),
+              admitted: await verify(peer),
+            }))().then(resolve, reject).finally(() => peer.destroy());
+          });
+          server.once("error", reject);
+        });
         await new Promise<void>((resolve, reject) => {
           server!.once("error", reject);
           server!.listen(socket, resolve);
@@ -57,20 +65,13 @@ describe("S3 Linux kernel peer credentials (native helper required)", () => {
           client!.once("connect", resolve);
           client!.once("error", reject);
         });
-        const credentials = await accepted;
-        expect(credentials).toEqual({
+        const result = await accepted;
+        expect(result.credentials).toEqual({
           pid: process.pid, uid: process.getuid!(), gid: process.getgid!(),
         });
-        const verify = createV06LinuxUnixPeerVerifier({
-          nativeHelperPath: helper, allowedTestHelperPath: helper,
-          lookupUid: process.getuid!() === 0 ? 1 : process.getuid!(),
-          expectedNodeExecutable: process.execPath,
-          expectedAuthorizedKeysEntrypoint: "/nonexistent-root-owned-ssh-helper.ts",
-        });
-        // This test process is not a runx systemd sshd lookup helper.
-        // Even a real kernel PID and UID MUST NOT authorize it.
-        // A second real UNIX socket is needed because the first was destroyed.
-        expect(typeof verify).toBe("function");
+        // A genuine kernel PID alone never proves the caller is running
+        // under a dedicated runx sshd systemd unit; reject the test process.
+        expect(result.admitted).toBeNull();
       } finally {
         client?.destroy();
         if (server != null) await new Promise<void>(resolve => server!.close(() => resolve()));
