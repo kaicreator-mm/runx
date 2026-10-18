@@ -5,8 +5,8 @@ import {
 
 function rig() {
   const units = new Map([
-    ["runx-ssh@one.service", { active: "active", cgroup: "/system.slice/runx-ssh@one.service" }],
-    ["runx-ssh@two.service", { active: "active", cgroup: "/system.slice/runx-ssh@two.service" }],
+    ["runx-ssh@one.service", { active: "active", cgroup: "/system.slice/runx-ssh@one.service", invocation: "a".repeat(32) }],
+    ["runx-ssh@two.service", { active: "active", cgroup: "/system.slice/runx-ssh@two.service", invocation: "b".repeat(32) }],
   ]);
   const runner = vi.fn(async (args: readonly string[]) => {
     const [action, arg] = args;
@@ -15,6 +15,7 @@ function rig() {
     if (state == null) throw new Error("unit missing");
     if (action === "show" && arg === "--value") {
       if (args[2] === "--property=ControlGroup") return state.cgroup + "\n";
+      if (args[2] === "--property=InvocationID") return state.invocation + "\n";
       if (args[2] === "--property=ActiveState") return state.active + "\n";
     }
     if (action === "stop") {
@@ -44,10 +45,14 @@ describe("SSH S3 real systemctl per-service operator", () => {
     const session = {
       unit: "runx-ssh@one.service",
       cgroup: "/system.slice/runx-ssh@one.service",
+      invocation_id: "a".repeat(32),
     };
     expect(await x.operator.attestUnit(session)).toBe(true);
     expect(await x.operator.attestUnit({
       ...session, cgroup: "/system.slice/runx-ssh@two.service",
+    })).toBe(false);
+    expect(await x.operator.attestUnit({
+      ...session, invocation_id: "b".repeat(32),
     })).toBe(false);
     expect(await x.operator.terminateUnit(session.unit)).toBe("TERMINATED");
     expect(x.units.get("runx-ssh@two.service")?.active).toBe("active");
