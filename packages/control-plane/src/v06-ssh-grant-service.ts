@@ -212,6 +212,64 @@ export function createV06SshGrantService(ports: V06SshGrantServicePorts) {
       } catch { return { state: "UNAVAILABLE", reason: "CP grant Store unavailable" }; }
       return { state: "ADMITTED", grant };
     },
+    /** Read only the requesting verified principal's own still-current
+     * Grant. This is a CP authority query, NOT a public SSH admission token.
+     * Caller must never cache the result across owner/Lease or key changes.
+     */
+    async currentGrant(principal: V06AuthenticatedIngress, grantId: string): Promise<
+      { state: "CURRENT"; grant: V06SshAccessGrant } |
+      { state: "DENIED" | "UNAVAILABLE"; reason: string }
+    > {
+      if (validated(principal) == null) return {
+        state: "DENIED", reason: "principal/deployment admission failed",
+      };
+      let grant: V06SshAccessGrant | undefined;
+      try { grant = ports.store.getV06SshAccessGrant(grantId); }
+      catch { return { state: "UNAVAILABLE", reason: "Grant Store unavailable" }; }
+      // No cross-principal/tenant lookup, even for an admin. An admin can
+      // revoke through the separate explicit admin operation.
+      if (grant == null || grant.principal_ref !== principal.principal_id ||
+          grant.effective_tenant !== tenant || grant.deployment_id !== deploymentId ||
+          grant.gateway_id !== trusted.id || grant.state !== "ACTIVE") {
+        return { state: "DENIED", reason: "Grant not current or not owned" };
+      }
+      let target: Awaited<ReturnType<typeof resolve>>;
+      try { target = await resolve(grant.instance_id); }
+      catch { return { state: "UNAVAILABLE", reason: "current target unavailable" }; }
+      if (!target.available) return {
+        state: target.reason === "CP_UNAVAILABLE" ? "UNAVAILABLE" : "DENIED",
+        reason: "owner/Lease is not current",
+      };
+      try {
+        if (!(await ports.isPrincipalCurrent({
+          principal_ref: grant.principal_ref, effective_tenant: tenant,
+          deployment_id: deploymentId, target: target.target,
+        }))) return { state: "DENIED", reason: "principal permission withdrawn" };
+        if (!(await ports.isClientGatewayKeyApproved({
+          principal_ref: grant.principal_ref, effective_tenant: tenant,
+          deployment_id: deploymentId,
+          client_gateway_key_fingerprint: grant.client_gateway_key_fingerprint,
+        }))) return { state: "DENIED", reason: "Gateway key approval withdrawn" };
+      } catch { return { state: "UNAVAILABLE", reason: "principal/key authority unavailable" }; }
+      const verdict = admitV06SshGrant({
+        grant, current: target.target, now: ports.now(),
+        cp_currentness_available: true,
+        authenticated_principal_ref: principal.principal_id,
+        effective_tenant: tenant, deployment_id: deploymentId,
+        gateway_id: trusted.id, gateway_key_fingerprint: trusted.host_key_fingerprint,
+        client_gateway_key_fingerprint: grant.client_gateway_key_fingerprint,
+      });
+      if (!verdict.admitted) return { state: "DENIED", reason: verdict.reason };
+      // The async permissions lookup may race with terminal CAS.
+      try {
+        const latest = ports.store.getV06SshAccessGrant(grant.grant_id);
+        if (latest == null || latest.state !== "ACTIVE" ||
+            latest.revision !== grant.revision ||
+            latest.client_gateway_key_fingerprint !== grant.client_gateway_key_fingerprint)
+          return { state: "DENIED", reason: "Grant changed during currentness read" };
+      } catch { return { state: "UNAVAILABLE", reason: "Grant Store unavailable" }; }
+      return { state: "CURRENT", grant };
+    },
     async revoke(principal: V06AuthenticatedIngress, grantId: string): Promise<
       { state: "REVOKED" } | { state: "DENIED" | "UNAVAILABLE" }
     > {
