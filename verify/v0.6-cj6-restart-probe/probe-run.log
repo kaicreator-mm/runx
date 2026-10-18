@@ -1,0 +1,26 @@
+(node:29720) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[2026-10-18T21:00:17.564Z] P1/boot: composition 1 up (gen1 approval -> worker A)
+[2026-10-18T21:00:17.663Z] setup/environment a READY committed: [object Object]
+[2026-10-18T21:00:17.705Z] setup/service service-cj6final start on env a: [object Object]
+[2026-10-18T21:00:17.787Z] agent/service-running reported: [object Object]
+[2026-10-18T21:00:17.806Z] receipt/provider-path probe: [object Object]
+[2026-10-18T21:00:17.816Z] P1/publish: gen1 result
+[2026-10-18T21:00:17.842Z] P1/oracle: baseline A 200 via product proxy
+[2026-10-18T21:00:17.868Z] P2/oracle: post-revoke proxy status
+[2026-10-18T21:00:17.869Z] P3/state: post-revoke durable state
+[2026-10-18T21:00:17.946Z] setup/environment b READY committed: [object Object]
+[2026-10-18T21:00:17.978Z] setup/service service-cj6final-b-scratch start on env b: [object Object]
+[2026-10-18T21:00:17.979Z] P4/setup: env-b READY with owner B (fresh allocation)
+[2026-10-18T21:00:17.993Z] P4/agent: worker-B agent live + execution bound on env-b
+[2026-10-18T21:00:17.995Z] P5/gate: authenticated running evidence with exact live B tuple on pinned service
+[2026-10-18T21:00:18.003Z] P5/gate: pinned-service re-admission attempts on env-b
+[2026-10-18T21:00:18.817Z] P6/restart: composition 1 disposed; composing gen2 on the same DB
+[2026-10-18T21:00:19.467Z] P6/agent: worker-B agent live on restarted CP
+[2026-10-18T21:00:19.469Z] P6/publish: gen2 after restart — exact result
+[2026-10-18T21:00:19.476Z] P6/state: post-restart durable state + proxy status
+[2026-10-18T21:00:20.310Z] P7/fence: replayGen1
+[2026-10-18T21:00:20.648Z] P7/fence: skippedGen3
+[2026-10-18T21:00:20.986Z] P7/fence: foreignService
+[2026-10-18T21:00:21.012Z] P7/fences: replay/skipped/foreign publish attempts; record immutability
+[2026-10-18T21:00:21.014Z] DONE/verdict: RESTART_PATH_BLOCKED

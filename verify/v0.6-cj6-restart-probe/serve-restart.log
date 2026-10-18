@@ -1,0 +1,30 @@
+BOOT_TS=2026-10-18T21:05:36Z
+SERVE_PID=1257
+[ecf] warning: ECF_AGENT_SECRET not set — generated an EPHEMERAL dev agent secret. Agent tokens will NOT survive a control-plane restart; set ECF_AGENT_SECRET for any real deployment.
+[ecf] warning: environment capability disabled: build (build_backend_unconfigured)
+[ecf] warning: environment capability disabled: registry (registry_unconfigured)
+[ecf] warning: environment capability disabled: gate_intent (gate_intent_unconfigured)
+[ecf] warning: environment capability disabled: principal_channel (principal_channel_unconfigured)
+[ecf] warning: v0.6 enabled but principalChannel is unconfigured — v0.6 authenticated command ingress remains fail-closed
+[ecf] warning: no providers registered — elastic placement will requeue jobs (fixed pool only)
+(node:1257) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ECF control plane listening on http://127.0.0.1:38190
+  operator ingress: loopback 127.0.0.1:38100 (external TLS/tunnel NOT verified)
+  deployment:   dev
+  home region:  fake-east
+  config file:  /home/cc/cj6final/ecf.config.json
+  db:           /home/cc/cj6final/cp.sqlite
+  storage:      fs (.ecf/storage)
+  providers:    (none)
+  admin token:  not set (open API)
+  endpoints:    GET http://127.0.0.1:38190/v1/health · POST http://127.0.0.1:38190/v1/jobs · GET http://127.0.0.1:38190/v1/leases · GET http://127.0.0.1:38190/v1/pool/nodes
+Press Ctrl+C to stop.
+--- proxy probe (public visibility route, no verifiedCaller on stock CLI) ---
+HTTP=403
+HTTP=403
+[ecf] operator Exposure publication not qualified: bounded readiness deadline exceeded
+DEADLINE_SEEN_AT_CHECK=59
+[ecf] SIGTERM received — shutting down
+SERVE_EXIT=0
+DONE_TS=2026-10-18T21:10:42Z
