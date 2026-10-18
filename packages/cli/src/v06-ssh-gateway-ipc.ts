@@ -52,9 +52,19 @@ function decodeRequest(raw: string): Request | null {
  */
 export function createV06SshGatewayAuthSocket(input: {
   socketPath: string;
-  authorizedKeys: AuthAdapter["authorizedKeys"];
+  /** Legacy admission only: no S3 active-session protection, not release qualified. */
+  authorizedKeys?: AuthAdapter["authorizedKeys"];
+  /** S3 mode: derive authenticated peer OS identity from the LIVE UDS Socket
+   * through a protected native SO_PEERCRED binding; never JSON session fields. */
+  authorizedKeysForPeer?: (
+    peer: Socket,
+    request: { requestedAccount: string; keyType: string; keyBlobBase64: string },
+  ) => Promise<string>;
   timeoutMs?: number;
 }) {
+  if ((input.authorizedKeys == null) === (input.authorizedKeysForPeer == null)) {
+    throw new Error("exactly one Gateway key authorization mode is required");
+  }
   const socketPath = safeSocketPath(input.socketPath);
   const timeout = Math.min(Math.max(input.timeoutMs ?? DEADLINE_MS, 100), 5000);
   let listening = false;
@@ -76,10 +86,14 @@ export function createV06SshGatewayAuthSocket(input: {
       if (raw.indexOf("\n") !== raw.length - 1) { reply(""); return; }
       const parsed = decodeRequest(raw.slice(0, -1));
       if (parsed == null) { reply(""); return; }
-      void input.authorizedKeys({
+      const request = {
         requestedAccount: parsed.account, keyType: parsed.keyType,
         keyBlobBase64: parsed.keyBlob,
-      }).then(result => reply(result), () => reply(""));
+      };
+      const result = input.authorizedKeysForPeer != null
+        ? input.authorizedKeysForPeer(peer, request)
+        : input.authorizedKeys!(request);
+      void result.then(value => reply(value), () => reply(""));
     });
   });
   return {
