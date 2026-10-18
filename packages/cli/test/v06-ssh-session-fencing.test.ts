@@ -107,6 +107,17 @@ describe("SSH S3 narrow per-grant OS/systemd session fencing", () => {
     expect(x.fencer.knownUnitCount()).toBe(1);
     expect(x.terminateUnit).not.toHaveBeenCalled();
   });
+  it("never kills a reused systemd unit whose InvocationID changed", async () => {
+    const x = rig();
+    expect((await x.fencer.bind(grant, session("one"))).state).toBe("BOUND");
+    x.attestUnit.mockResolvedValueOnce(false);
+    const outcome = await x.fencer.fenceGrant("grant-a");
+    expect(outcome).toMatchObject([{ state: "UNKNOWN",
+      reason: "bound OS invocation lost or replaced; cannot terminate safely" }]);
+    expect(x.terminateUnit).not.toHaveBeenCalled();
+    expect(x.active.has("runx-ssh@one.service")).toBe(true);
+    expect(x.fencer.knownUnitCount()).toBe(1);
+  });
   it("fails closed on CP owner drift during bind; unknown termination is NOT success", async () => {
     const x = rig();
     x.isStillAdmitted.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
