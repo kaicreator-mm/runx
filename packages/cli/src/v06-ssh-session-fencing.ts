@@ -28,7 +28,9 @@ export type V06SshSessionBindingOutcome =
 
 export function parseV06SystemdSshUnit(raw: string): string | null {
   // No arbitrary systemd units, shells, dot segments, PID, slash or wildcard.
-  return /^runx-ssh@[A-Za-z0-9_][A-Za-z0-9_.\\-]{0,128}\.service$/.test(raw) &&
+  // Real systemd socket activation (Accept=yes) embeds the connection tuple
+  // with literal colons: runx-ssh@0-10.0.0.1:2222-192.0.2.8:51000.service
+  return /^runx-ssh@[A-Za-z0-9_][A-Za-z0-9_.:\\-]{0,128}\.service$/.test(raw) &&
       !raw.includes("..") ? raw : null;
 }
 export function parseV06SshdCgroup(raw: string): Pick<V06SshSystemdSession, "unit" | "cgroup"> | null {

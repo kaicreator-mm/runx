@@ -61,6 +61,10 @@ describe("SSH S3 narrow per-grant OS/systemd session fencing", () => {
       "0::/system.slice/runx-ssh@one.service\n0::/system.slice/runx-ssh@two.service",
     ]) expect(parseV06SshdCgroup(raw)).toBeNull();
     expect(parseV06SystemdSshUnit("runx-ssh@one.service")).toBe("runx-ssh@one.service");
+    // Real systemd socket activation (Accept=yes) embeds the connection tuple
+    // with literal colons — these units must parse or live sessions look foreign.
+    expect(parseV06SystemdSshUnit("runx-ssh@0-10.0.0.1:2222-192.0.2.8:51000.service"))
+      .toBe("runx-ssh@0-10.0.0.1:2222-192.0.2.8:51000.service");
     for (const bad of ["ssh.service", "runx-ssh@../../foo.service", "runx-ssh@one.service;rm", "runx-ssh@*.service"])
       expect(parseV06SystemdSshUnit(bad)).toBeNull();
   });
