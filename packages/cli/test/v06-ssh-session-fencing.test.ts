@@ -22,6 +22,7 @@ const grant = {
 const session = (instance: string) => ({
   unit: "runx-ssh@" + instance + ".service",
   cgroup: "/system.slice/runx-ssh@" + instance + ".service",
+  invocation_id: (instance === "one" ? "a" : "b").repeat(32),
 });
 function rig() {
   const active = new Set(["runx-ssh@one.service", "runx-ssh@two.service"]);
@@ -49,7 +50,9 @@ function rig() {
 }
 describe("SSH S3 narrow per-grant OS/systemd session fencing", () => {
   it("extracts only OS systemd per-connection service identities", () => {
-    expect(parseV06SshdCgroup("0::/system.slice/runx-ssh@one.service\n")).toEqual(session("one"));
+    expect(parseV06SshdCgroup("0::/system.slice/runx-ssh@one.service\n")).toEqual({
+      unit: "runx-ssh@one.service", cgroup: "/system.slice/runx-ssh@one.service",
+    });
     for (const raw of [
       "0::/system.slice/sshd.service",
       "0::/system.slice/runx-ssh@one.service/malicious.service",
