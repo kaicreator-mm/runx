@@ -29,6 +29,7 @@ function validPort(value: string | undefined): number | null {
 }
 export interface V06OperatorBootstrap {
   port: number;
+  approvedPrivateTargetRef: string;
   binding: {
     operator_bearer_secret: string;
     resolveApprovedPrivateTarget: (ref: string) =>
@@ -63,6 +64,7 @@ export function resolveV06OperatorBootstrap(
   const backend = Object.freeze({ address, port: backendPort });
   return {
     port,
+    approvedPrivateTargetRef: privateRef,
     binding: {
       operator_bearer_secret: secret,
       resolveApprovedPrivateTarget: async ref => ref === privateRef ? backend : null,

@@ -73,6 +73,20 @@ describe("CJ6 operator-provisioned ingress real-observation seam", () => {
       expect(x.resolver).toHaveBeenCalledTimes(2);
     } finally { await x.close(); }
   });
+  it("requires explicit operator edge reservation to cover the entire approved route", async () => {
+    const x = await fixture();
+    try {
+      const reserved = x.provider({ approvedEdgeLeaseUntil: route.expires_at });
+      const proof = await reserved.observeRoute(route);
+      expect(proof?.active_until).toBe(new Date(route.expires_at).toISOString());
+      expect(await x.provider({
+        approvedEdgeLeaseUntil: "2026-10-18T09:30:00Z",
+      }).observeRoute(route)).toBeNull();
+      expect(await x.provider({
+        approvedEdgeLeaseUntil: "2026-10-19T09:30:00Z",
+      }).observeRoute(route)).toBeNull();
+    } finally { await x.close(); }
+  });
   it("never issues a receipt for forged public Guard or unknown private ref", async () => {
     const x = await fixture();
     try {

@@ -44,6 +44,9 @@ export function createV06OperatorObservedIngressProvider(options: {
   resolveApprovedPrivateTarget(ref: string):
     Promise<{ address: string; port: number } | null>;
   now: () => string;
+  /** Explicit operator-controlled public edge route reservation. Not inferred
+   * from a TCP success; must bound the full approved Exposure lifetime. */
+  approvedEdgeLeaseUntil?: string;
   /** Operator's physical public transport is external and already provisioned. */
   fetcher?: typeof fetch;
   /** Only test seam, never allowed for normal delivered Workers. */
@@ -56,7 +59,15 @@ export function createV06OperatorObservedIngressProvider(options: {
       return null;
     const at = Date.parse(options.now());
     const expiration = Date.parse(parsed.data.expires_at);
-    if (!Number.isFinite(at) || !Number.isFinite(expiration) || at >= expiration)
+    const physicalLease = options.approvedEdgeLeaseUntil == null
+      ? NaN : Date.parse(options.approvedEdgeLeaseUntil);
+    // Production observation requires independently operator-attested edge
+    // lease covering the approval. An unleased provider can only report 30s
+    // instantaneous health and is not eligible for a longer publication.
+    if (!Number.isFinite(at) || !Number.isFinite(expiration) || at >= expiration ||
+        (options.approvedEdgeLeaseUntil != null &&
+         (!Number.isFinite(physicalLease) || physicalLease < expiration ||
+          physicalLease <= at || physicalLease - at > 3_600_000)))
       return null;
     const edge = await observeV06PublicGuardPreflight({
       publicOrigin: options.publicOrigin,
@@ -85,7 +96,9 @@ export function createV06OperatorObservedIngressProvider(options: {
       agent_incarnation_id: parsed.data.agent_incarnation_id,
       observed_cell_ingress_identity: parsed.data.approved_cell_ingress_identity,
       verified_target_ref: parsed.data.private_target_ref,
-      active_until: new Date(Math.min(expiration, fresh + 30_000)).toISOString(),
+      active_until: new Date(options.approvedEdgeLeaseUntil == null
+        ? Math.min(expiration, fresh + 30_000)
+        : Math.min(expiration, physicalLease)).toISOString(),
       observed_health: "healthy",
     };
   }

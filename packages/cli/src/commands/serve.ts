@@ -7,7 +7,8 @@
 import { parseArgs } from "node:util";
 import type { AddressInfo } from "node:net";
 import { loadConfig } from "../config.ts";
-import { buildSystem } from "../compose.ts";
+import { buildSystem, controlPlaneConfig } from "../compose.ts";
+import { resolveV06OperatorExposureProfile } from "../v06-operator-exposure-profile.ts";
 import { resolveV06OperatorBootstrap } from "../v06-operator-loopback-env.ts";
 import type { CommandContext } from "../context.ts";
 
@@ -19,6 +20,7 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
       config: { type: "string" },
       host: { type: "string" },
       port: { type: "string" },
+      "operator-exposure-profile": { type: "string" },
     },
     allowPositionals: false,
   });
@@ -42,7 +44,17 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
   // No ingress starts on normal serve. Only complete operator-owned env
   // metadata enables the private loopback adapter, never a public Worker bind.
   const operatorIngress = resolveV06OperatorBootstrap(config, ctx.env);
+  const configDomain = controlPlaneConfig(config, source ?? null);
+  const tenant = configDomain["effectiveTenant"];
+  const operatorExposure = resolveV06OperatorExposureProfile({
+    file: values["operator-exposure-profile"],
+    config, bootstrap: operatorIngress,
+    pinned: typeof tenant === "string"
+      ? { effective_tenant: tenant, deployment_id: config.deployment }
+      : null,
+  });
   const system = buildSystem(config, {
+    ...(operatorExposure == null ? {} : { v06OperatorExposure: operatorExposure }),
     ...(operatorIngress == null ? {} : { v06OperatorLoopback: operatorIngress.binding }),
     dev: values.dev,
     env: ctx.env,
@@ -50,6 +62,7 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
     warn: (msg) => ctx.stderr(`[ecf] warning: ${msg}`),
   });
 
+  let exposureTimer: ReturnType<typeof setInterval> | null = null;
   try {
     await system.cp.api.listen({ host: config.listen.host, port: config.listen.port });
     if (operatorIngress != null) {
@@ -59,6 +72,38 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
       await system.cp.v06OperatorIngress.listenLoopback(operatorIngress.port);
     }
     system.cp.start();
+    if (operatorExposure != null) {
+      // Operator opt-in only: wait for the genuinely READY Service/ENV003
+      // live Agent state; pre-admission BLOCKED has zero provider effect.
+      // An ambiguous external install is NEVER blindly replayed.
+      const deadline = Date.now() + 5 * 60_000;
+      let running = false;
+      const tick = async () => {
+        if (running) return;
+        running = true;
+        try {
+          const result = await system.publishApprovedV06Exposure();
+          if (result.state === "HEALTHY") {
+            ctx.stdout("[ecf] approved operator Exposure published (not external E3)");
+            if (exposureTimer != null) clearInterval(exposureTimer);
+            exposureTimer = null;
+          } else if (result.state === "AMBIGUOUS" || Date.now() >= deadline) {
+            ctx.stderr("[ecf] operator Exposure publication not qualified: " +
+              (result.state === "AMBIGUOUS" ? result.reason : "bounded readiness deadline exceeded"));
+            if (exposureTimer != null) clearInterval(exposureTimer);
+            exposureTimer = null;
+          }
+        } catch {
+          // A thrown uncertain provider effect MUST NOT be replayed.
+          ctx.stderr("[ecf] operator Exposure publication outcome unknown; manual reconciliation required");
+          if (exposureTimer != null) clearInterval(exposureTimer);
+          exposureTimer = null;
+        } finally { running = false; }
+      };
+      exposureTimer = setInterval(() => { void tick(); }, 2_000);
+      exposureTimer.unref();
+      void tick();
+    }
   } catch (err) {
     await system.cp.close();
     throw err;
@@ -89,6 +134,7 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
       if (closing) return;
       closing = true;
       ctx.stderr(`[ecf] ${signal} received — shutting down`);
+      if (exposureTimer != null) clearInterval(exposureTimer);
       system.cp.stop();
       void system.cp.close().then(
         () => resolve(),
