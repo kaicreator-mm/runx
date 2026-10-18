@@ -10,9 +10,7 @@ import { promisify } from "node:util";
 import {
   parseV06SshdCgroup, parseV06SystemdSshUnit,
 } from "./v06-ssh-session-fencing.ts";
-import type {
-  V06SshSessionFencingPorts, V06SshSystemdSession,
-} from "./v06-ssh-session-fencing.ts";
+import type { V06SshSessionFencingPorts, V06SshSystemdSession } from "./v06-ssh-session-fencing.ts";
 
 const exec = promisify(execFile);
 type Runner = (args: readonly string[]) => Promise<string>;
@@ -22,7 +20,7 @@ function commandPath(raw: string): string {
   return raw;
 }
 export function readOwnV06SystemdSshSession(read: () => string =
-  () => readFileSync("/proc/self/cgroup", "utf8")): V06SshSystemdSession | null {
+  () => readFileSync("/proc/self/cgroup", "utf8")): Pick<V06SshSystemdSession, "unit" | "cgroup"> | null {
   try { return parseV06SshdCgroup(read()); }
   catch { return null; }
 }
@@ -43,7 +41,7 @@ export function createV06LinuxSshSystemdOperator(options: {
     if (parseV06SystemdSshUnit(unit) !== unit) throw new Error("untrusted sshd systemd unit");
     return unit;
   }
-  async function show(unit: string, property: "ActiveState" | "ControlGroup") {
+  async function show(unit: string, property: "ActiveState" | "ControlGroup" | "InvocationID") {
     return (await run(["show", "--value", "--property=" + property, checked(unit)])).trim();
   }
   async function live(unit: string): Promise<boolean> {
@@ -60,10 +58,12 @@ export function createV06LinuxSshSystemdOperator(options: {
         if (parseV06SystemdSshUnit(session.unit) !== session.unit ||
             !session.cgroup.startsWith("/") ||
             !session.cgroup.endsWith("/" + session.unit)) return false;
-        const [group, active] = await Promise.all([
+        const [group, active, invocation] = await Promise.all([
           show(session.unit, "ControlGroup"), show(session.unit, "ActiveState"),
+          show(session.unit, "InvocationID"),
         ]);
-        return group === session.cgroup && active === "active";
+        return group === session.cgroup && active === "active" &&
+          /^[0-9a-f]{32}$/.test(invocation) && invocation === session.invocation_id;
       } catch { return false; }
     },
     async unitAlive(unit) {
