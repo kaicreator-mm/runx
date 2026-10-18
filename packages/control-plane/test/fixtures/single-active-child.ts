@@ -60,7 +60,17 @@ try {
     const store = new SqliteStore(db);
     claimCommitted(store, 1);
     writeFileSync(readyFile, "READY");
-    setInterval(() => undefined, 1000);
+    // Keep a real strong reference to the EXCLUSIVE-lock owner. Merely
+    // leaving a repeating timer alive does not retain a block-scoped
+    // DatabaseSync handle: V8 GC can finalize it and release the lock,
+    // making the contender test timing-dependent on Linux.
+    setInterval(() => {
+      // Same-handle read also proves the fixture owner is still usable.
+      if (store.getBreakGlassByOperation("bg-child-g1")?.operation_id !== "bg-child-g1") {
+        console.error("fixture lost live SQLite lock owner");
+        process.exit(71);
+      }
+    }, 1000);
   } else if (mode === "crash-mid-txn") {
     // Raw connection: an owner sitting in an UNCOMMITTED transaction dies.
     const raw = new DatabaseSync(db);
