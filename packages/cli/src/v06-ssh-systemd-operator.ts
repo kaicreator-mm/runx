@@ -1,0 +1,83 @@
+/**
+ * S3 Linux operator backend for per-connection systemd OpenSSH session units.
+ * All effects use execFile/argv (never shell). The trusted lookup process
+ * obtains its OWN cgroup from /proc/self/cgroup; user-supplied unit/PID is
+ * not an authorization source. Caller must gate live Grant/currentness first.
+ */
+import { execFile } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { promisify } from "node:util";
+import {
+  parseV06SshdCgroup, parseV06SystemdSshUnit,
+} from "./v06-ssh-session-fencing.ts";
+import type {
+  V06SshSessionFencingPorts, V06SshSystemdSession,
+} from "./v06-ssh-session-fencing.ts";
+
+const exec = promisify(execFile);
+type Runner = (args: readonly string[]) => Promise<string>;
+function commandPath(raw: string): string {
+  if (!/^\/(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+$/.test(raw) ||
+      raw.includes("..")) throw new Error("unsafe operator systemctl binary");
+  return raw;
+}
+export function readOwnV06SystemdSshSession(read: () => string =
+  () => readFileSync("/proc/self/cgroup", "utf8")): V06SshSystemdSession | null {
+  try { return parseV06SshdCgroup(read()); }
+  catch { return null; }
+}
+export function createV06LinuxSshSystemdOperator(options: {
+  systemctlExecutable?: string;
+  /** Injection only for deterministic test; real operator execs fixed systemctl. */
+  runner?: Runner;
+} = {}): Pick<V06SshSessionFencingPorts,
+  "attestUnit" | "unitAlive" | "terminateUnit"> {
+  const executable = commandPath(options.systemctlExecutable ?? "/usr/bin/systemctl");
+  const run: Runner = options.runner ?? (async args => {
+    const result = await exec(executable, [...args], {
+      encoding: "utf8", timeout: 4000, maxBuffer: 8192,
+    });
+    return result.stdout;
+  });
+  function checked(unit: string): string {
+    if (parseV06SystemdSshUnit(unit) !== unit) throw new Error("untrusted sshd systemd unit");
+    return unit;
+  }
+  async function show(unit: string, property: "ActiveState" | "ControlGroup") {
+    return (await run(["show", "--value", "--property=" + property, checked(unit)])).trim();
+  }
+  async function live(unit: string): Promise<boolean> {
+    const [active, group] = await Promise.all([
+      show(unit, "ActiveState"), show(unit, "ControlGroup"),
+    ]);
+    // Fail closed: malformed/unknown outcomes mean "possibly alive".
+    // Only an inactive service with NO cgroup is positively gone.
+    return !(active === "inactive" && group === "");
+  }
+  return {
+    async attestUnit(session) {
+      try {
+        if (parseV06SystemdSshUnit(session.unit) !== session.unit ||
+            !session.cgroup.startsWith("/") ||
+            !session.cgroup.endsWith("/" + session.unit)) return false;
+        const [group, active] = await Promise.all([
+          show(session.unit, "ControlGroup"), show(session.unit, "ActiveState"),
+        ]);
+        return group === session.cgroup && active === "active";
+      } catch { return false; }
+    },
+    async unitAlive(unit) {
+      return live(checked(unit));
+    },
+    async terminateUnit(unit) {
+      checked(unit);
+      try {
+        if (!(await live(unit))) return "ALREADY_GONE";
+        // systemctl stop applies dedicated KillMode=control-group;
+        // it does NOT touch admin sshd or other runx-ssh@ instances.
+        await run(["stop", unit]);
+        return (await live(unit)) ? "UNKNOWN" : "TERMINATED";
+      } catch { return "UNKNOWN"; }
+    },
+  };
+}
