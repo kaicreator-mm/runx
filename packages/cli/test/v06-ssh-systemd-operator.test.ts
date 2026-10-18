@@ -9,8 +9,8 @@ function rig() {
     ["runx-ssh@two.service", { active: "active", cgroup: "/system.slice/runx-ssh@two.service" }],
   ]);
   const runner = vi.fn(async (args: readonly string[]) => {
-    const [action, arg, third] = args;
-    const unit = action === "stop" ? arg : third;
+    const [action, arg] = args;
+    const unit = action === "stop" ? arg : args[3];
     const state = unit == null ? undefined : units.get(unit);
     if (state == null) throw new Error("unit missing");
     if (action === "show" && arg === "--value") {
