@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { V06SshAccessGrant } from "@ecf/contracts";
 import {
   createV06SshSessionFencer, parseV06SshdCgroup, parseV06SystemdSshUnit,
 } from "../src/v06-ssh-session-fencing.ts";
@@ -24,12 +25,12 @@ const session = (instance: string) => ({
 });
 function rig() {
   const active = new Set(["runx-ssh@one.service", "runx-ssh@two.service"]);
-  const grants = new Map([["grant-a", grant], ["grant-b", {
+  const grants: Map<string, V06SshAccessGrant> = new Map([["grant-a", grant], ["grant-b", {
     ...grant, grant_id: "grant-b", instance_id: "instance-b",
     client_gateway_key_fingerprint: fp("d"),
   }]]);
   let ownerHealthy = true;
-  const terminateUnit = vi.fn(async (unit: string) => {
+  const terminateUnit = vi.fn(async (unit: string): Promise<"TERMINATED" | "ALREADY_GONE" | "UNKNOWN"> => {
     const had = active.delete(unit);
     return had ? "TERMINATED" as const : "ALREADY_GONE" as const;
   });
