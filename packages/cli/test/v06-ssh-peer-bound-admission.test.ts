@@ -44,10 +44,10 @@ const request = {
 async function fixture() {
   const dir = mkdtempSync(join(tmpdir(), "runx-bound-peer-"));
   const socketPath = join(dir, "lookup.sock");
-  const verifyUnixPeer = vi.fn(async (_peer: Socket) => session);
+  const verifyUnixPeer = vi.fn(async (_peer: Socket): Promise<typeof session | null> => session);
   const admitGatewayKey = vi.fn(async (_key: string) =>
     ({ state: "ADMITTED" as const, grant }));
-  const bindSession = vi.fn(async () =>
+  const bindSession = vi.fn(async (_grant: typeof grant, _session: typeof session) =>
     ({ state: "BOUND" as const, grant_id: grant.grant_id, unit: session.unit }));
   const adapter = createV06PeerBoundSshAuthorizedKeys({
     gatewayAccount: "runx_access", verifyUnixPeer,
@@ -83,7 +83,7 @@ describe("S3 UNIX peer-bound SSH authorization", () => {
   it("denies when native kernel peer attestation is absent, without CP access", async () => {
     const x = await fixture();
     try {
-      x.verifyUnixPeer.mockResolvedValueOnce(null as never);
+      x.verifyUnixPeer.mockResolvedValueOnce(null);
       expect(await queryV06SshAuthorizedKeys({
         socketPath: x.socketPath, ...request,
       })).toBe("");
