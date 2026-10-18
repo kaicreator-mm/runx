@@ -28,7 +28,7 @@ export type V06SshSessionBindingOutcome =
 
 export function parseV06SystemdSshUnit(raw: string): string | null {
   // No arbitrary systemd units, shells, dot segments, PID, slash or wildcard.
-  return /^runx-ssh@[A-Za-z0-9_][A-Za-z0-9_.\\-]{0,128}\.service$/.test(raw) &&
+  return /^runx-ssh@[A-Za-z0-9_][A-Za-z0-9_.:-]{0,128}\.service$/.test(raw) &&
       !raw.includes("..") ? raw : null;
 }
 export function parseV06SshdCgroup(raw: string): Pick<V06SshSystemdSession, "unit" | "cgroup"> | null {
