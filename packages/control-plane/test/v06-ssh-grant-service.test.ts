@@ -201,6 +201,72 @@ describe("SSH S1 CP Grant issuer and Gateway currentness", () => {
     } finally { x.close(); }
   });
 
+  it("returns only the caller-owned CURRENT grant after live CP/Lease/key checks", async () => {
+    const x = rig();
+    try {
+      const issued = await x.service.issue(principal, input);
+      expect(issued.state).toBe("ISSUED");
+      if (issued.state !== "ISSUED") throw Error("not issued");
+      expect(await x.service.currentGrant(principal, issued.grant.grant_id))
+        .toEqual({ state: "CURRENT", grant: issued.grant });
+      expect(x.present).toHaveBeenCalled();
+      expect(x.keyApproved).toHaveBeenCalled();
+    } finally { x.close(); }
+  });
+
+  it("never returns foreign principal, missing signed assertion or unknown grant", async () => {
+    const x = rig();
+    try {
+      expect((await x.service.issue(principal, input)).state).toBe("ISSUED");
+      const before = x.calls;
+      for (const p of [
+        { ...principal, principal_id: "other" },
+        { ...principal, role: "admin" as const, principal_id: "other" },
+        { ...principal, signed_assertion_tenant: null },
+        { ...principal, authenticated_principal_tenant: "another-tenant" },
+        { ...principal, deployment_id: "other-deployment" },
+      ]) {
+        expect((await x.service.currentGrant(p, "grant-1")).state).toBe("DENIED");
+      }
+      expect((await x.service.currentGrant(principal, "missing-grant")).state).toBe("DENIED");
+      expect(x.calls).toBe(before);
+    } finally { x.close(); }
+  });
+
+  it("refuses stale owner, revoked key, CP outage and revoked durable Grant", async () => {
+    const x = rig();
+    try {
+      expect((await x.service.issue(principal, input)).state).toBe("ISSUED");
+      x.setCurrent({ ...target, epoch: 5 });
+      expect((await x.service.currentGrant(principal, "grant-1")).state).toBe("DENIED");
+      x.setCurrent(target);
+      x.setKeyApproved(false);
+      expect((await x.service.currentGrant(principal, "grant-1")).state).toBe("DENIED");
+      x.setKeyApproved(true);
+      x.setDown(true);
+      expect((await x.service.currentGrant(principal, "grant-1")).state).toBe("UNAVAILABLE");
+      x.setDown(false);
+      expect((await x.service.revoke(principal, "grant-1")).state).toBe("REVOKED");
+      expect((await x.service.currentGrant(principal, "grant-1")).state).toBe("DENIED");
+    } finally { x.close(); }
+  });
+
+  it("rechecks terminal CAS after a concurrent revoke during key policy await", async () => {
+    const x = rig();
+    try {
+      expect((await x.service.issue(principal, input)).state).toBe("ISSUED");
+      x.keyApproved.mockImplementationOnce(async () => {
+        x.store.transitionV06SshAccessGrant({
+          grant_id: "grant-1", expected_revision: 1,
+          terminal_state: "REVOKED", updated_at: "2026-10-17T12:02:00Z",
+        });
+        return true;
+      });
+      expect(await x.service.currentGrant(principal, "grant-1"))
+        .toEqual({ state: "DENIED", reason: "Grant changed during currentness read" });
+    } finally { x.close(); }
+  });
+
   it("only bound principal or verified admin can revoke; revoked cannot be admitted", async () => {
     const x = rig();
     try {
