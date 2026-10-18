@@ -101,6 +101,7 @@ describe("SSH S3 narrow per-grant OS/systemd session fencing", () => {
     expect((await x.fencer.bind(grant, {
       unit: "runx-ssh@one.service",
       cgroup: "/system.slice/runx-ssh@two.service",
+      invocation_id: "a".repeat(32),
     })).state).toBe("DENIED");
     expect((await x.fencer.bind(grant, session("one"))).state).toBe("BOUND");
     expect((await x.fencer.bind(b, session("one"))).state).toBe("DENIED");
