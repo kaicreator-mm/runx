@@ -61,6 +61,20 @@ describe("SSH S3 narrow per-grant OS/systemd session fencing", () => {
       "0::/system.slice/runx-ssh@one.service\n0::/system.slice/runx-ssh@two.service",
     ]) expect(parseV06SshdCgroup(raw)).toBeNull();
     expect(parseV06SystemdSshUnit("runx-ssh@one.service")).toBe("runx-ssh@one.service");
+    // Actual systemd Accept=yes TCP stream instance names encode both
+    // remote and local address:port. The colon is a trusted unit character,
+    // never a reason to refuse all real sshd authentications.
+    const liveUnit = "runx-ssh@0-172.16.48.4:2222-45.23.10.9:54321.service";
+    expect(parseV06SystemdSshUnit(liveUnit)).toBe(liveUnit);
+    expect(parseV06SshdCgroup("0::/system.slice/" + liveUnit + "\n")).toEqual({
+      unit: liveUnit, cgroup: "/system.slice/" + liveUnit,
+    });
+    for (const hostile of [
+      "runx-ssh@0-172.16.48.4:2222/ssh.service",
+      "runx-ssh@0-172.16.48.4:2222;rm.service",
+      "runx-ssh@0-172.16.48.4:2222..service",
+    ]) expect(parseV06SystemdSshUnit(hostile)).toBeNull();
+
     for (const bad of ["ssh.service", "runx-ssh@../../foo.service", "runx-ssh@one.service;rm", "runx-ssh@*.service"])
       expect(parseV06SystemdSshUnit(bad)).toBeNull();
   });
