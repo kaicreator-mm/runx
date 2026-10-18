@@ -1,0 +1,152 @@
+{
+  "at": "2026-10-18T21:00:17.344Z",
+  "source": "7f38e7825aca2e3bf462f93bf48d42d7d96d0755",
+  "steps": {
+    "setupA": {
+      "facts": {
+        "env_id": "env-d40dffb485879fac48c8935a6405b9c83f5fcc6e",
+        "owner_id": "env-owner-f97307400353975457824c54ab9d8609cda48320",
+        "generation": 1,
+        "lease_id": "lease-9505ba4a-097f-4f3f-8a28-ccdaf4260d8b",
+        "epoch": 1,
+        "allocation_id": "alloc_8b48115768d4f87c29a7b05a5ff83a91"
+      },
+      "running": {
+        "state": "READY",
+        "revision": 2
+      }
+    },
+    "publishGen1": {
+      "state": "HEALTHY",
+      "exposure_id": "exposure-cj6final",
+      "route_generation": 1
+    },
+    "baselineA": {
+      "g1": {
+        "status": 200,
+        "body": "worker-response-A hits=1"
+      },
+      "g1b": {
+        "status": 200,
+        "body": "worker-response-A hits=2"
+      },
+      "hitsA": 2,
+      "hitsB": 0
+    },
+    "revokeA": {
+      "release": "RELEASED",
+      "after": {
+        "status": 503,
+        "body": "ingress unavailable"
+      },
+      "hitsA": 2,
+      "hitsB": 0
+    },
+    "postRevokeState": {
+      "exposure": {
+        "state": "HEALTHY",
+        "revision": 3
+      },
+      "envA": {
+        "state": "READY",
+        "current_owner_id": "env-owner-f97307400353975457824c54ab9d8609cda48320"
+      }
+    },
+    "setupB": {
+      "facts": {
+        "env_id": "env-8c35f87baabcf4646def15ac8da45e9876226bf3",
+        "owner_id": "env-owner-a31572e54f0045c6010071f4792fedb18d623550",
+        "generation": 1,
+        "lease_id": "lease-0be06bba-7d24-457b-84b8-2da5f786e912",
+        "epoch": 1,
+        "allocation_id": "alloc_de80c12ff25d996e595123942fdf0565"
+      },
+      "outcome": {
+        "state": "QUEUED",
+        "intent_id": "execute:env-op-d969d4b5ced0380b51791e0c4a622fc8900285f7"
+      }
+    },
+    "readmitPinnedServiceOnB": {
+      "runningEvidence": {
+        "state": "DENIED",
+        "reason": "Service not awaiting authenticated running evidence"
+      },
+      "startApi": {
+        "stage": "claimOperation",
+        "result": {
+          "thrown": "a command is already active (P0: one command at a time)"
+        }
+      }
+    },
+    "restartPublishGen2": {
+      "state": "BLOCKED",
+      "reason": "Service/lease not current and READY"
+    },
+    "postRestart": {
+      "publish": {
+        "state": "BLOCKED",
+        "reason": "Service/lease not current and READY"
+      },
+      "exposure": {
+        "state": "HEALTHY",
+        "revision": 3,
+        "route_generation": 1
+      },
+      "service": {
+        "state": "READY",
+        "revision": 2,
+        "owner_id": "env-owner-f97307400353975457824c54ab9d8609cda48320",
+        "env_id": "env-d40dffb485879fac48c8935a6405b9c83f5fcc6e"
+      },
+      "proxyAfter": {
+        "status": 503,
+        "body": "ingress unavailable"
+      },
+      "hitsA": 2,
+      "hitsB": 0
+    },
+    "fences": {
+      "replayGen1": {
+        "state": "BLOCKED",
+        "reason": "Service/lease not current and READY"
+      },
+      "skippedGen3": {
+        "state": "BLOCKED",
+        "reason": "Service/lease not current and READY"
+      },
+      "foreignService": {
+        "state": "BLOCKED",
+        "reason": "Service/lease not current and READY"
+      },
+      "exposureAfter": {
+        "state": "HEALTHY",
+        "revision": 3
+      },
+      "proxyAfter": {
+        "status": 503,
+        "body": "ingress unavailable"
+      }
+    }
+  },
+  "verdict": "RESTART_PATH_BLOCKED",
+  "verdictDetail": {
+    "gate": "gen2 publish after restart",
+    "result": {
+      "state": "BLOCKED",
+      "reason": "Service/lease not current and READY"
+    },
+    "readmitAttempts": {
+      "runningEvidence": {
+        "state": "DENIED",
+        "reason": "Service not awaiting authenticated running evidence"
+      },
+      "startApi": {
+        "stage": "claimOperation",
+        "result": {
+          "thrown": "a command is already active (P0: one command at a time)"
+        }
+      }
+    },
+    "note": "same service_id cannot reach READY on the replacement owner via shipped product APIs"
+  }
+}
