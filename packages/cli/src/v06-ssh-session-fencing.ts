@@ -15,6 +15,8 @@ export type V06SshSystemdSession = {
   unit: string;
   /** Verified kernel cgroup path for the same sshd connection. */
   cgroup: string;
+  /** systemd InvocationID pins one activation; unit names can be reused. */
+  invocation_id: string;
 };
 export type V06SshSessionFencingOutcome =
   | { state: "FENCED"; unit: string; grant_id: string }
@@ -29,7 +31,7 @@ export function parseV06SystemdSshUnit(raw: string): string | null {
   return /^runx-ssh@[A-Za-z0-9_][A-Za-z0-9_.\\-]{0,128}\.service$/.test(raw) &&
       !raw.includes("..") ? raw : null;
 }
-export function parseV06SshdCgroup(raw: string): V06SshSystemdSession | null {
+export function parseV06SshdCgroup(raw: string): Pick<V06SshSystemdSession, "unit" | "cgroup"> | null {
   // cgroup v2: "0::/system.slice/runx-ssh@...service" (or nested slice).
   // An operator may choose another slice but must still prove exact unit.
   const lines = raw.split("\n").filter(Boolean);
@@ -77,6 +79,18 @@ export function createV06SshSessionFencer(ports: V06SshSessionFencingPorts) {
   }
   async function kill(unit: string, grant_id: string): Promise<V06SshSessionFencingOutcome> {
     try {
+      const bound = units.get(unit);
+      if (bound == null) return { state: "ALREADY_GONE", unit, grant_id };
+      // systemd reuses instance names after reconnect. Never kill a *new*
+      // invocation that replaced an old, now-dead SSH connection.
+      if (!(await ports.attestUnit(bound.session))) {
+        if (!(await ports.unitAlive(unit))) {
+          units.delete(unit);
+          return { state: "ALREADY_GONE", unit, grant_id };
+        }
+        return { state: "UNKNOWN", unit, grant_id,
+          reason: "bound OS invocation lost or replaced; cannot terminate safely" };
+      }
       const status = await ports.terminateUnit(unit);
       if (status === "UNKNOWN") {
         return { state: "UNKNOWN", unit, grant_id, reason: "OS session termination unconfirmed" };
@@ -99,13 +113,15 @@ export function createV06SshSessionFencer(ports: V06SshSessionFencingPorts) {
       const g = parsed.data;
       if (parseV06SystemdSshUnit(session.unit) !== session.unit ||
           !session.cgroup.endsWith("/" + session.unit) ||
-          session.cgroup.includes("..") || !session.cgroup.startsWith("/")) {
+          session.cgroup.includes("..") || !session.cgroup.startsWith("/") ||
+          !/^[0-9a-f]{32}$/.test(session.invocation_id)) {
         return { state: "DENIED", reason: "untrusted sshd unit identity" };
       }
       const existing = units.get(session.unit);
       if (existing != null && (existing.grant_id !== g.grant_id ||
           existing.grant_revision !== g.revision ||
-          existing.session.cgroup !== session.cgroup)) {
+          existing.session.cgroup !== session.cgroup ||
+          existing.session.invocation_id !== session.invocation_id)) {
         return { state: "DENIED", reason: "systemd unit already bound to different grant" };
       }
       try {
