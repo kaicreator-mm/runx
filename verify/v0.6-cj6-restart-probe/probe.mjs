@@ -12,12 +12,14 @@
  *   P2  real ALLOC001 releaseEnvironment (revoke A owner/lease) -> proxy 503
  *   P3  exposure record must be UNTOUCHED (lease-level revoke)
  *   P4  fresh env-b / owner B / lease B fully READY via real APIs (Worker B)
- *   P5  attempt to re-admit the PINNED service id onto env-b via every shipped
- *       product path (start API, authenticated running evidence)
+ *   P5  re-admit the PINNED service id onto env-b through the shipped
+ *       service.setDesired command (bounded replacement-owner re-admission),
+ *       then the authenticated running-evidence bridge marks READY(B);
+ *       fence: the OLD owner's evidence must never re-mark the Service
  *   P6  "restart": NEW composition on the SAME DB with a gen+1 profile (fresh
  *       nonce, target worker B) -> publishApprovedV06Exposure() -> exact result
- *   P7  fences: gen1 replay (same nonce), gen3 skipped generation; record must
- *       stay unmutated; proxy must stay 503.
+ *   P7  fences: gen1 replay, next-generation with reused nonce, skipped
+ *       generation, foreign service; record must stay unmutated; route stays B
  *
  * Exit 0 = probe executed; verdict in probe-result.json.
  */
@@ -35,8 +37,8 @@ const { buildSystem } = await import(P("packages/cli/src/compose.ts"));
 const { resolveV06OperatorBootstrap } = await import(P("packages/cli/src/v06-operator-loopback-env.ts"));
 const { startV06ExistingEnvironmentService, createV06StoreServiceStartPorts } =
   await import(P("packages/control-plane/src/v06-service-start.ts"));
-const { acceptV06AuthenticatedServiceRunning } =
-  await import(P("packages/control-plane/src/v06-service-lifecycle.ts"));
+const { createV06ServiceStartCommand } =
+  await import(P("packages/control-plane/src/v06-service-command-owner.ts"));
 const { RuntimeRevisionRecordSchema } = await import(P("packages/contracts/src/runtime-revision.ts"));
 
 const TENANT = "tenant-cj6f";
@@ -208,7 +210,7 @@ function makeAgent(cp, incarnation) {
 }
 
 // ---- real setup path (RT003 prebuilt + ENV002 + ALLOC001 + EXECUTE) ----------
-async function setupEnv(cp, tag, serviceId) {
+async function setupEnv(cp, tag, serviceId, { startService = true } = {}) {
   const store = cp.store;
   const envs = cp.environmentDomain.environments;
   const manifest = { tag, oci: { image: "runx.io/cj6f-worker", tag: "v1" }, entry: "worker.js", at: new Date().toISOString() };
@@ -257,6 +259,13 @@ async function setupEnv(cp, tag, serviceId) {
   });
   ev("setup", `environment ${tag} READY committed`, { env_id: ready.env_id, owner_id: created.ownerId });
   const after = store.getEnvironment(env.env_id);
+  if (!startService) {
+    const alloc = store.findLiveAllocation("environment", env.env_id, env.generation);
+    return { outcome: null, env, created, revisionId, principal,
+      facts: { env_id: env.env_id, owner_id: created.ownerId, generation: env.generation,
+        lease_id: alloc.lease_id, epoch: alloc.lease_epoch,
+        allocation_id: alloc.allocation_id } };
+  }
   const execClaim = envs.claimOperation(principal, env.env_id, "EXECUTE", `cj6f-exec-${tag}-${serviceId}`,
     createHash("sha256").update(`cj6f-exec-${tag}-${serviceId}`).digest("hex"), after.state_version);
   if (execClaim.kind !== "created" || execClaim.operationToken == null) throw new Error("EXECUTE claim failed");
@@ -354,92 +363,47 @@ result.steps.postRevokeState = {
 ev("P3", "state", "post-revoke durable state", result.steps.postRevokeState);
 
 // P4: fresh env-b / owner B READY via real APIs (replacement Worker B env
-// plane). The scratch EXECUTE intent on env-b is bound by agent-b's poll so
-// env-b has a genuine ACCEPTED execution (deepest-gate evidence below).
-const sB = await setupEnv(cp1, "b", SCRATCH_SERVICE_ID);
-result.steps.setupB = { facts: sB.facts, outcome: sB.outcome };
-ev("P4", "setup", "env-b READY with owner B (fresh allocation)", { env_id: sB.facts.env_id, owner: sB.facts.owner_id, outcome: sB.outcome });
+// plane). No Service occupies env-b: the bounded re-admission command below
+// is what claims EXECUTE and queues the one intent.
+const sB = await setupEnv(cp1, "b", SERVICE_ID, { startService: false });
+result.steps.setupB = { facts: sB.facts };
+ev("P4", "setup", "env-b READY with owner B (fresh allocation, idle)", { env_id: sB.facts.env_id, owner: sB.facts.owner_id });
 const agentB1 = makeAgent(cp1, "inc-cj6f-b");
-agentB1.token = cp1.gateway.issueToken(agentB1.id, sB.facts.lease_id, sB.facts.epoch);
-let boundExecB = null;
-for (let i = 0; i < 60 && boundExecB == null; i++) {
-  const r = await agentB1.pollOnce();
-  if (r?.command) boundExecB = r.command;
-  if (boundExecB == null) await sleep(250);
-}
-ev("P4", "agent", "worker-B agent live + execution bound on env-b", { execution_id: boundExecB?.execution_id ?? null });
 
-// P5: re-admit the PINNED service id onto env-b — every shipped product path.
-// (b) authenticated running evidence with the exact B tuple first, while the
-// env-b execution is genuinely live, so the deepest gate reason shows.
-const attempts = {};
-try {
-  attempts.runningEvidence = acceptV06AuthenticatedServiceRunning({
-    proof: { service_id: SERVICE_ID, env_id: sB.facts.env_id,
-      execution_id: boundExecB?.execution_id ?? "exec-b-probe",
-      owner_id: sB.facts.owner_id, generation: sB.facts.generation, lease_id: sB.facts.lease_id,
-      epoch: sB.facts.epoch, agent_incarnation_id: "inc-cj6f-b",
-      workload_container_id: "ctr-b", enforcer_id: "nft-cj6f",
-      checked_at: new Date().toISOString(), live_container_and_gate_verified: true },
-    token: { agent_id: "agent-cj6f", lease_id: sB.facts.lease_id, epoch: sB.facts.epoch },
-    tenant: TENANT, now: () => new Date().toISOString(),
-  }, { store: cp1.store, registry: cp1.environmentAgents });
-} catch (e) { attempts.runningEvidence = { thrown: String(e?.message ?? e) }; }
-ev("P5", "gate", "authenticated running evidence with exact live B tuple on pinned service", attempts.runningEvidence);
+// P5: re-admit the PINNED service id onto env-b through the shipped
+// service.setDesired command surface (the exact handler server.ts wires),
+// then the real authenticated running-evidence bridge marks READY(B).
+const envBNow = cp1.store.getEnvironment(sB.facts.env_id);
+const readmitHandler = createV06ServiceStartCommand({
+  store: cp1.store, environments: cp1.environmentDomain.environments,
+  registry: cp1.environmentAgents,
+  approvedProfile: async () => ({ command: ["node", "worker.js"], timeout_seconds: 7200, side_effects: "none", env: {}, workdir: null }),
+  now: () => new Date().toISOString(),
+});
+const readmitKey = `cj6f-rebind-${randomBytes(4).toString("hex")}`;
+const readmit = await readmitHandler({
+  input: { service_id: SERVICE_ID, environment_id: sB.facts.env_id,
+    revision_id: sB.revisionId, profile_ref: "approved-service-command" },
+  expected_revision: String(envBNow.state_version),
+  context: { principal_id: "operator-cj6f", role: "operator", deployment_id: DEPLOYMENT,
+    effective_tenant: TENANT, tenant_source: "deployment",
+    request_id: `req-${readmitKey}`, idempotency_key: readmitKey },
+  input_fingerprint: createHash("sha256").update(readmitKey).digest("hex"),
+});
+result.steps.readmitPinnedServiceOnB = readmit;
+ev("P5", "gate", "bounded re-admission of pinned service onto env-b via shipped command", readmit);
+if (readmit.phase !== "ADMITTED") throw new Error("re-admission not ADMITTED: " + JSON.stringify(readmit));
+const repB = await agentBindAndReport(cp1, agentB1, sB.facts, SERVICE_ID);
+result.steps.runningB = repB.running;
+ev("P5", "agent", "worker-B authenticated running evidence on pinned service", repB.running);
+if (repB.running?.state !== "READY") throw new Error("service not READY on B: " + JSON.stringify(repB.running));
 
-// (a) the sole admission path: close env-b's scratch EXECUTE op, then a real
-// EXECUTE claim + startV06ExistingEnvironmentService for the pinned service.
-{
-  const principal = sB.principal;
-  const envs = cp1.environmentDomain.environments;
-  const cur0 = cp1.store.getEnvironment(sB.facts.env_id);
-  if (cur0.active_operation_id != null) {
-    envs.completeOperation(principal,
-      { envId: sB.facts.env_id, opId: sB.execOpId, operationToken: sB.execToken,
-        generation: cur0.generation, stateVersion: cur0.state_version, ownerId: cur0.current_owner_id },
-      "FAILED", null, "scratch start superseded by pinned-service admission attempt");
-  }
-  const after = cp1.store.getEnvironment(sB.facts.env_id);
-  let execClaim;
-  try {
-    execClaim = envs.claimOperation(principal, sB.facts.env_id, "EXECUTE", "cj6f-exec-b-pinned",
-      createHash("sha256").update("cj6f-exec-b-pinned").digest("hex"), after.state_version);
-  } catch (e) { execClaim = { thrown: String(e?.message ?? e) }; }
-  if (execClaim.kind !== "created" || execClaim.operationToken == null) {
-    attempts.startApi = { stage: "claimOperation", result: execClaim };
-  } else {
-    const liveAllocB = cp1.store.findLiveAllocation("environment", sB.facts.env_id, sB.facts.generation);
-    const execEnvB = cp1.store.getEnvironment(sB.facts.env_id);
-    try {
-      attempts.startApi = { stage: "startV06ExistingEnvironmentService", result: await startV06ExistingEnvironmentService({
-        service: { service_id: SERVICE_ID, environment_id: sB.facts.env_id,
-          oci_runtime_revision_ref: sB.revisionId, desired_state: "RUNNING",
-          execution_id: null, owner_id: null, generation: null,
-          admitted_owner_lease_id: null, admitted_owner_epoch: null,
-          agent_incarnation_id: null, observed_health: "UNKNOWN" },
-        tenant: TENANT, principal,
-        fence: { envId: sB.facts.env_id, opId: execClaim.operation.op_id, operationToken: execClaim.operationToken,
-          generation: execEnvB.generation, stateVersion: execEnvB.state_version, ownerId: execEnvB.current_owner_id },
-        allocation: { kind: "lease", lease_id: liveAllocB.lease_id, epoch: liveAllocB.lease_epoch },
-        execution_spec: { command: ["node", "worker.js"], timeout_seconds: 7200, side_effects: "none", env: {}, workdir: null },
-        expected_lease_id: liveAllocB.lease_id, expected_epoch: liveAllocB.lease_epoch,
-        control_key: "cj6f-exec-b-pinned", now: () => new Date().toISOString(),
-      }, { registry: cp1.environmentAgents, store: cp1.store, ports: createV06StoreServiceStartPorts(cp1.store, principal) }) };
-    } catch (e) { attempts.startApi = { stage: "startV06ExistingEnvironmentService", thrown: String(e?.message ?? e) }; }
-    // close the dangling EXECUTE op regardless of the admission outcome
-    try {
-      const cur = cp1.store.getEnvironment(sB.facts.env_id);
-      if (cur.active_operation_id != null) {
-        envs.completeOperation(principal,
-          { envId: sB.facts.env_id, opId: execClaim.operation.op_id, operationToken: execClaim.operationToken,
-            generation: cur.generation, stateVersion: cur.state_version, ownerId: cur.current_owner_id },
-          "FAILED", null, "pinned-service admission attempt concluded");
-      }
-    } catch (e) { ev("P5", "cleanup", "completeOperation failed", String(e?.message ?? e)); }
-  }
-}
-result.steps.readmitPinnedServiceOnB = attempts;
-ev("P5", "gate", "pinned-service re-admission attempts on env-b", attempts);
+// P5 fence: the OLD owner's evidence must never re-mark the Service.
+const agentAstale = makeAgent(cp1, "inc-cj6f-a");
+agentAstale.token = cp1.gateway.issueToken(agentAstale.id, sA.facts.lease_id, sA.facts.epoch);
+const stale = await agentAstale.reportRunning({ ...sA.facts, execution_id: repA.execution_id }, SERVICE_ID);
+result.steps.staleOwnerEvidence = stale;
+ev("P5", "fence", "old owner A running evidence replay", stale);
 
 // ============================== PHASE 2: "restart" ============================
 // Dispose composition 1 entirely, then compose fresh on the SAME DB file with
@@ -448,6 +412,11 @@ ev("P5", "gate", "pinned-service re-admission attempts on env-b", attempts);
 cp1.stop();
 await sys1.dispose?.();
 await sleep(800); // let old listeners/sockets fully drain before re-binding
+// Durable snapshot for the stock-CLI restart verification: Service READY(B),
+// Exposure still HEALTHY gen1 — the exact disk state an `ecf serve` restart
+// re-reads when the operator brings it back with a gen+1 profile.
+const { copyFileSync } = await import("node:fs");
+copyFileSync(DB_PATH, join(OUT, "cp-after-rebind.sqlite"));
 ev("P6", "restart", "composition 1 disposed; composing gen2 on the same DB", { db: DB_PATH });
 
 backendPort = WB_PORT; // operator re-aim: approved private target -> worker B
@@ -495,32 +464,52 @@ const fences = {};
 async function fenceAttempt(name, approval) {
   const sys = compose(approval);
   try {
+    await sys.cp.api.listen({ host: "127.0.0.1", port: API_PORT });
     await sys.cp.v06OperatorIngress.listenLoopback(OP_PORT);
     sys.cp.start();
+    // Worker-B agent re-observed live, so each fence reaches the publisher's
+    // replacement-branch guards instead of failing earlier on currentness.
+    const agent = makeAgent(sys.cp, "inc-cj6f-b");
+    agent.token = sys.cp.gateway.issueToken(agent.id, sB.facts.lease_id, sB.facts.epoch);
+    await agent.pollOnce();
     fences[name] = await sys.publishApprovedV06Exposure();
   } finally { try { sys.cp.stop(); await sys.dispose?.(); } catch {} await sleep(300); }
   ev("P7", "fence", name, fences[name]);
 }
-await fenceAttempt("replayGen1", makeApproval(1, NONCE_G1)); // exact gen1 replay
-await fenceAttempt("skippedGen3", makeApproval(3, `nonce-g3-${randomBytes(6).toString("hex")}`));
-await fenceAttempt("foreignService", { ...makeApproval(2, `nonce-g2f-${randomBytes(6).toString("hex")}`), service_id: SCRATCH_SERVICE_ID });
+await fenceAttempt("replayGen1", makeApproval(1, NONCE_G1)); // old generation replay
+await fenceAttempt("dupNonceGen3", makeApproval(3, NONCE_G2)); // next generation, reused nonce
+await fenceAttempt("skippedGen4", makeApproval(4, `nonce-g4-${randomBytes(6).toString("hex")}`)); // generation skip
+await fenceAttempt("foreignService", { ...makeApproval(3, `nonce-g3f-${randomBytes(6).toString("hex")}`), service_id: SCRATCH_SERVICE_ID });
 
 // final immutability + route check on a fresh composition
 const sysF = compose(makeApproval(2, NONCE_G2));
+await sysF.cp.api.listen({ host: "127.0.0.1", port: API_PORT });
 await sysF.cp.v06OperatorIngress.listenLoopback(OP_PORT);
 sysF.cp.start();
+// Per-request ingress admission revalidates CP currentness; a live worker-B
+// agent observation is part of that currentness, so re-observe it here too.
+const agentBF = makeAgent(sysF.cp, "inc-cj6f-b");
+agentBF.token = sysF.cp.gateway.issueToken(agentBF.id, sB.facts.lease_id, sB.facts.epoch);
+await agentBF.pollOnce();
 const exposureRec3 = sysF.cp.store.getV06ProductRecord({ effective_tenant: TENANT, record_kind: "exposure", record_id: EXPOSURE_ID });
 const g4 = await proxyGet(OP_BEARER);
 result.steps.fences = { ...fences, exposureAfter: { state: exposureRec3?.state, revision: exposureRec3?.revision }, proxyAfter: g4 };
 ev("P7", "fences", "replay/skipped/foreign publish attempts; record immutability", result.steps.fences);
 
 // verdict
-const worked = pub2.state === "HEALTHY" && g3.status === 200 && /worker-response-B/.test(g3.body);
+const fenceStates = Object.fromEntries(Object.entries(fences).map(([k, v]) => [k, v?.state ?? "error"]));
+const fencesHeld = Object.values(fenceStates).every((s) => s !== "HEALTHY") &&
+  result.steps.staleOwnerEvidence?.state === "DENIED" &&
+  exposureRec3?.state === "HEALTHY" && exposureRec3?.payload?.route_generation === 2;
+const worked = pub2.state === "HEALTHY" && g3.status === 200 && /worker-response-B/.test(g3.body) &&
+  g4.status === 200 && /worker-response-B/.test(g4.body) && fencesHeld;
 result.verdict = worked ? "RESTART_PATH_WORKS" : "RESTART_PATH_BLOCKED";
 result.verdictDetail = worked
-  ? { note: "gen2 publish HEALTHY after restart; proxy 200 on worker B", hitsB: hits.B }
+  ? { note: "bounded re-admission READY(B) + gen2 publish HEALTHY after restart; proxy 200 on worker B; all fences held",
+      hitsA: hits.A, hitsB: hits.B, fenceStates, staleOwnerEvidence: result.steps.staleOwnerEvidence }
   : { gate: "gen2 publish after restart", result: pub2,
-      readmitAttempts: attempts, note: "same service_id cannot reach READY on the replacement owner via shipped product APIs" };
+      readmit: result.steps.readmitPinnedServiceOnB, runningB: result.steps.runningB,
+      fenceStates, note: "restart path did not recover 200 on worker B" };
 writeFileSync(join(OUT, "probe-result.json"), JSON.stringify(result, null, 2));
 ev("DONE", "verdict", result.verdict, result.verdictDetail);
 

@@ -1,5 +1,5 @@
 {
-  "at": "2026-10-18T21:00:17.344Z",
+  "at": "2026-10-19T02:32:16.066Z",
   "source": "7f38e7825aca2e3bf462f93bf48d42d7d96d0755",
   "steps": {
     "setupA": {
@@ -7,7 +7,7 @@
         "env_id": "env-d40dffb485879fac48c8935a6405b9c83f5fcc6e",
         "owner_id": "env-owner-f97307400353975457824c54ab9d8609cda48320",
         "generation": 1,
-        "lease_id": "lease-9505ba4a-097f-4f3f-8a28-ccdaf4260d8b",
+        "lease_id": "lease-3e12740a-9407-4c66-9fd5-0dbdfeae9577",
         "epoch": 1,
         "allocation_id": "alloc_8b48115768d4f87c29a7b05a5ff83a91"
       },
@@ -57,62 +57,65 @@
         "env_id": "env-8c35f87baabcf4646def15ac8da45e9876226bf3",
         "owner_id": "env-owner-a31572e54f0045c6010071f4792fedb18d623550",
         "generation": 1,
-        "lease_id": "lease-0be06bba-7d24-457b-84b8-2da5f786e912",
+        "lease_id": "lease-3184d182-76ad-4042-aae0-15c2610402c9",
         "epoch": 1,
         "allocation_id": "alloc_de80c12ff25d996e595123942fdf0565"
-      },
-      "outcome": {
-        "state": "QUEUED",
-        "intent_id": "execute:env-op-d969d4b5ced0380b51791e0c4a622fc8900285f7"
       }
     },
     "readmitPinnedServiceOnB": {
-      "runningEvidence": {
-        "state": "DENIED",
-        "reason": "Service not awaiting authenticated running evidence"
-      },
-      "startApi": {
-        "stage": "claimOperation",
-        "result": {
-          "thrown": "a command is already active (P0: one command at a time)"
-        }
-      }
+      "operation_id": "env-op-82e339ebbb03e651e3c03c9df97c5855ac2930f6",
+      "resource_ref": "service-cj6final",
+      "phase": "ADMITTED",
+      "observed_at": "2026-10-19T02:32:16.818Z"
+    },
+    "runningB": {
+      "state": "READY",
+      "revision": 4
+    },
+    "staleOwnerEvidence": {
+      "state": "DENIED"
     },
     "restartPublishGen2": {
-      "state": "BLOCKED",
-      "reason": "Service/lease not current and READY"
+      "state": "HEALTHY",
+      "exposure_id": "exposure-cj6final",
+      "route_generation": 2
     },
     "postRestart": {
       "publish": {
-        "state": "BLOCKED",
-        "reason": "Service/lease not current and READY"
+        "state": "HEALTHY",
+        "exposure_id": "exposure-cj6final",
+        "route_generation": 2
       },
       "exposure": {
         "state": "HEALTHY",
-        "revision": 3,
-        "route_generation": 1
+        "revision": 6,
+        "route_generation": 2
       },
       "service": {
         "state": "READY",
-        "revision": 2,
-        "owner_id": "env-owner-f97307400353975457824c54ab9d8609cda48320",
-        "env_id": "env-d40dffb485879fac48c8935a6405b9c83f5fcc6e"
+        "revision": 4,
+        "owner_id": "env-owner-a31572e54f0045c6010071f4792fedb18d623550",
+        "env_id": "env-8c35f87baabcf4646def15ac8da45e9876226bf3"
       },
       "proxyAfter": {
-        "status": 503,
-        "body": "ingress unavailable"
+        "status": 200,
+        "body": "worker-response-B hits=1"
       },
       "hitsA": 2,
-      "hitsB": 0
+      "hitsB": 1
     },
     "fences": {
       "replayGen1": {
         "state": "BLOCKED",
-        "reason": "Service/lease not current and READY"
+        "reason": "replacement route approval or stable identity invalid"
       },
-      "skippedGen3": {
+      "dupNonceGen3": {
         "state": "BLOCKED",
-        "reason": "Service/lease not current and READY"
+        "reason": "replacement route approval or stable identity invalid"
+      },
+      "skippedGen4": {
+        "state": "BLOCKED",
+        "reason": "replacement route approval or stable identity invalid"
       },
       "foreignService": {
         "state": "BLOCKED",
@@ -120,33 +123,27 @@
       },
       "exposureAfter": {
         "state": "HEALTHY",
-        "revision": 3
+        "revision": 6
       },
       "proxyAfter": {
-        "status": 503,
-        "body": "ingress unavailable"
+        "status": 200,
+        "body": "worker-response-B hits=2"
       }
     }
   },
-  "verdict": "RESTART_PATH_BLOCKED",
+  "verdict": "RESTART_PATH_WORKS",
   "verdictDetail": {
-    "gate": "gen2 publish after restart",
-    "result": {
-      "state": "BLOCKED",
-      "reason": "Service/lease not current and READY"
+    "note": "bounded re-admission READY(B) + gen2 publish HEALTHY after restart; proxy 200 on worker B; all fences held",
+    "hitsA": 2,
+    "hitsB": 2,
+    "fenceStates": {
+      "replayGen1": "BLOCKED",
+      "dupNonceGen3": "BLOCKED",
+      "skippedGen4": "BLOCKED",
+      "foreignService": "BLOCKED"
     },
-    "readmitAttempts": {
-      "runningEvidence": {
-        "state": "DENIED",
-        "reason": "Service not awaiting authenticated running evidence"
-      },
-      "startApi": {
-        "stage": "claimOperation",
-        "result": {
-          "thrown": "a command is already active (P0: one command at a time)"
-        }
-      }
-    },
-    "note": "same service_id cannot reach READY on the replacement owner via shipped product APIs"
+    "staleOwnerEvidence": {
+      "state": "DENIED"
+    }
   }
 }

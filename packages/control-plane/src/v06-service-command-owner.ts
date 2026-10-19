@@ -10,7 +10,7 @@ import type { EnvironmentService } from "./environments.ts";
 import type { EnvironmentAgentRegistry } from "./environment-agent-registry.ts";
 import type { SqliteStore } from "./store/sqlite.ts";
 import { allocationRefFromRecord } from "./environment-agent-registry.ts";
-import { createV06StoreServiceStartPorts, startV06ExistingEnvironmentService } from "./v06-service-start.ts";
+import { createV06StoreServiceStartPorts, preflightV06ServiceReadmission, readmitV06ServiceOnReplacementOwner, startV06ExistingEnvironmentService } from "./v06-service-start.ts";
 
 const Input = z.object({
   service_id: z.string().min(1).max(128),
@@ -45,9 +45,12 @@ export function createV06ServiceStartCommand(deps: {
     if (env == null || env.state !== "READY" || env.tenant !== principal.tenant ||
         env.revision_id !== x.revision_id || env.state_version !== version ||
         env.current_owner_id == null) return unavailable();
-    if (deps.store.getV06ProductRecord({
+    // An existing Service record is not an automatic refusal: the bounded
+    // re-admission path decides whether the admitted owner is verifiably
+    // ended and this request names a current replacement owner.
+    const existingService = deps.store.getV06ProductRecord({
       effective_tenant: principal.tenant, record_kind: "service", record_id: x.service_id,
-    }) != null) return unavailable();
+    }) ?? null;
     const owner = deps.store.getEnvironmentOwner(env.current_owner_id);
     const allocation = deps.store.findLiveAllocation("environment", env.env_id, env.generation);
     const allocRef = allocation == null ? null : allocationRefFromRecord(allocation);
@@ -56,19 +59,30 @@ export function createV06ServiceStartCommand(deps: {
         owner.allocation.kind !== "lease" || allocation?.owner_id !== owner.owner_id ||
         allocRef?.kind !== "lease" || allocRef.lease_id !== owner.allocation.lease_id ||
         allocRef.epoch !== owner.allocation.epoch) return unavailable();
+    // Re-admission preflight runs BEFORE any claim/profile effect: a Service
+    // whose admitted Lease is still live (or that is not in a replaceable
+    // READY state) is refused here, so a hijack/replay attempt leaves zero
+    // Environment operation residue. The post-claim effect re-checks the same
+    // gate against concurrent drift.
+    if (existingService != null &&
+        preflightV06ServiceReadmission({
+          service_id: x.service_id, tenant: principal.tenant,
+          replacement_owner_id: owner.owner_id,
+          replacement_lease_id: allocRef.lease_id, replacement_epoch: allocRef.epoch,
+        }, { store: deps.store }).state === "BLOCKED") return unavailable();
     const execution = await deps.approvedProfile(x.profile_ref, env.revision_id);
     if (execution == null) return unavailable();
     const claim = deps.environments.claimOperation(
       principal, env.env_id, "EXECUTE", key, req.input_fingerprint, version,
     );
     if (claim.kind !== "created" || claim.operationToken == null) return unavailable();
-    const outcome = await startV06ExistingEnvironmentService({
+    const startInput = {
       service: {
         service_id: x.service_id, environment_id: x.environment_id,
-        oci_runtime_revision_ref: x.revision_id, desired_state: "RUNNING",
+        oci_runtime_revision_ref: x.revision_id, desired_state: "RUNNING" as const,
         execution_id: null, owner_id: null, generation: null,
         admitted_owner_lease_id: null, admitted_owner_epoch: null,
-        agent_incarnation_id: null, observed_health: "UNKNOWN",
+        agent_incarnation_id: null, observed_health: "UNKNOWN" as const,
       },
       tenant: principal.tenant, principal,
       fence: {
@@ -81,10 +95,14 @@ export function createV06ServiceStartCommand(deps: {
       allocation: allocRef, execution_spec: execution,
       expected_lease_id: allocRef.lease_id, expected_epoch: allocRef.epoch,
       control_key: key, now: deps.now,
-    }, {
+    };
+    const startDeps = {
       registry: deps.registry, store: deps.store,
       ports: createV06StoreServiceStartPorts(deps.store, principal),
-    });
+    };
+    const outcome = existingService == null
+      ? await startV06ExistingEnvironmentService(startInput, startDeps)
+      : await readmitV06ServiceOnReplacementOwner(startInput, startDeps);
     return outcome.state === "QUEUED"
       ? { operation_id: claim.operation.op_id, resource_ref: x.service_id,
           phase: "ADMITTED", observed_at: deps.now() }

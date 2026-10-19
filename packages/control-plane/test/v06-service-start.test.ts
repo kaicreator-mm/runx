@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   startV06ExistingEnvironmentService, createV06StoreServiceStartPorts, admitV06ServiceSaveOrRelease,
-  admitV06ServiceRunningEvidence,
+  admitV06ServiceRunningEvidence, preflightV06ServiceReadmission, readmitV06ServiceOnReplacementOwner,
 } from "../src/v06-service-start.ts";
 import type { EnvironmentAgentRegistry, QueueExecuteInput } from "../src/environment-agent-registry.ts";
 import { SqliteStore } from "../src/store/sqlite.ts";
@@ -164,6 +164,133 @@ describe("E01 READY Environment -> ENV003 queued Service EXECUTE", () => {
       expect((await startV06ExistingEnvironmentService(expected, x.deps)).state).toBe("AMBIGUOUS");
       expect((await startV06ExistingEnvironmentService(expected, x.deps)).state).toBe("AMBIGUOUS");
       expect(x.queueExecute).toHaveBeenCalledTimes(1);
+    } finally { x.store.close(); }
+  });
+});
+
+describe("CJ6 restart recovery: bounded Service re-admission on a replacement owner", () => {
+  const admittedReady: V06Service = {
+    service_id: "svc-01", desired_state: "RUNNING", environment_id: "env-old",
+    oci_runtime_revision_ref: "runtime-oci-0",
+    execution_id: "exec-old-01", owner_id: "owner-old", generation: 7,
+    admitted_owner_lease_id: "lease-old", admitted_owner_epoch: 1,
+    agent_incarnation_id: "agent-inc-old", observed_health: "READY",
+  };
+  const rebindInput = {
+    ...expected, control_key: "ctl-rebind-01",
+  };
+  function rebindRig(priorState: string, priorPayload: unknown = admittedReady) {
+    const x = rig();
+    if (priorPayload != null) {
+      x.store.createV06ProductRecord({
+        effective_tenant: "tenant-a", record_kind: "service", record_id: "svc-01",
+        state: priorState, payload: priorPayload, create_request_key: "ctl-start-original",
+        created_at: "2026-10-12T07:00:00Z", updated_at: "2026-10-12T07:00:00Z",
+      });
+    }
+    return x;
+  }
+  it("re-queues the pinned Service on the replacement owner exactly once after the admitted Lease ended", async () => {
+    const x = rebindRig("READY");
+    vi.spyOn(x.store, "findLiveAllocation").mockImplementation((() => undefined) as never);
+    try {
+      expect(await readmitV06ServiceOnReplacementOwner(rebindInput, x.deps))
+        .toEqual({ state: "QUEUED", intent_id: "execute:existing-env-execute-op-01" });
+      expect(x.queueExecute).toHaveBeenCalledOnce();
+      const record = x.store.getV06ProductRecord({
+        effective_tenant: "tenant-a", record_kind: "service", record_id: "svc-01",
+      });
+      expect(record?.state).toBe("QUEUED");
+      expect(record?.payload).toMatchObject({
+        environment_id: "env-01", execution_id: null, observed_health: "UNKNOWN",
+      });
+      const receipt = x.store.getV06ProductRecord({
+        effective_tenant: "tenant-a", record_kind: "effect_receipt",
+        record_id: "service-start:svc-01:lease-01",
+      });
+      expect(receipt?.state).toBe("QUEUED");
+      expect(receipt?.payload).toMatchObject({
+        owner_id: "owner-01", lease_id: "lease-01",
+        replaces: { owner_id: "owner-old", lease_id: "lease-old", execution_id: "exec-old-01" },
+      });
+      // a retry of the same round reconciles as AMBIGUOUS, never a second intent
+      expect((await readmitV06ServiceOnReplacementOwner(rebindInput, x.deps)).state).not.toBe("QUEUED");
+      expect(x.queueExecute).toHaveBeenCalledTimes(1);
+    } finally { x.store.close(); }
+  });
+  it("refuses to rebind while the admitted owner Lease is still live (no hijack)", async () => {
+    const x = rebindRig("READY");
+    vi.spyOn(x.store, "findLiveAllocation").mockImplementation((() => ({
+      owner_id: "owner-old", state: "live", resource_kind: "lease",
+      lease_id: "lease-old", lease_epoch: 1,
+    })) as never);
+    try {
+      const outcome = await readmitV06ServiceOnReplacementOwner(rebindInput, x.deps);
+      expect(outcome).toEqual({ state: "BLOCKED", reason: "admitted owner Lease still live; replacement refused" });
+      expect(x.queueExecute).not.toHaveBeenCalled();
+      expect(x.store.getV06ProductRecord({
+        effective_tenant: "tenant-a", record_kind: "service", record_id: "svc-01",
+      })?.state).toBe("READY");
+    } finally { x.store.close(); }
+  });
+  it("refuses when the replacement tuple is the admitted owner itself", async () => {
+    const x = rebindRig("READY", {
+      ...admittedReady, environment_id: "env-01", owner_id: "owner-01",
+      admitted_owner_lease_id: "lease-01", admitted_owner_epoch: 3,
+    });
+    vi.spyOn(x.store, "findLiveAllocation").mockImplementation((() => undefined) as never);
+    try {
+      const outcome = await readmitV06ServiceOnReplacementOwner(rebindInput, x.deps);
+      expect(outcome).toEqual({ state: "BLOCKED", reason: "replacement owner is the admitted owner" });
+      expect(x.queueExecute).not.toHaveBeenCalled();
+    } finally { x.store.close(); }
+  });
+  it("refuses when there is no replaceable READY admission (missing, in-flight, stopped, or foreign)", async () => {
+    for (const prior of [
+      null,
+      { state: "QUEUED", payload: { ...service } },
+      { state: "STOPPED", payload: { ...admittedReady, desired_state: "STOPPED", observed_health: "STOPPED" } },
+      { state: "READY", payload: { ...admittedReady, service_id: "svc-other" } },
+      { state: "READY", payload: { ...admittedReady, execution_id: null } },
+    ]) {
+      const x = rebindRig(prior?.state ?? "READY", prior == null ? null : prior.payload);
+      vi.spyOn(x.store, "findLiveAllocation").mockImplementation((() => undefined) as never);
+      try {
+        expect((await readmitV06ServiceOnReplacementOwner(rebindInput, x.deps)).state).toBe("BLOCKED");
+        expect(x.queueExecute).not.toHaveBeenCalled();
+      } finally { x.store.close(); }
+    }
+  });
+  it("re-checks replacement owner currentness before any queue effect", async () => {
+    const x = rebindRig("READY");
+    vi.spyOn(x.store, "findLiveAllocation").mockImplementation((() => undefined) as never);
+    x.observeReadyOwner.mockResolvedValue({ ...owner, lease_id: "stale-lease" });
+    try {
+      expect((await readmitV06ServiceOnReplacementOwner(rebindInput, x.deps)).state).toBe("BLOCKED");
+      expect(x.queueExecute).not.toHaveBeenCalled();
+    } finally { x.store.close(); }
+  });
+  it("preflight shares the exact gate so callers can refuse before any Environment claim", () => {
+    const x = rebindRig("READY");
+    const live = vi.spyOn(x.store, "findLiveAllocation");
+    try {
+      const call = () => preflightV06ServiceReadmission({
+        service_id: "svc-01", tenant: "tenant-a",
+        replacement_owner_id: "owner-01", replacement_lease_id: "lease-01", replacement_epoch: 3,
+      }, { store: x.store });
+      live.mockImplementation((() => undefined) as never);
+      expect(call().state).toBe("ELIGIBLE");
+      live.mockImplementation((() => ({
+        owner_id: "owner-old", state: "live", resource_kind: "lease",
+        lease_id: "lease-old", lease_epoch: 1,
+      })) as never);
+      expect(call()).toEqual({ state: "BLOCKED", reason: "admitted owner Lease still live; replacement refused" });
+      // an allocation reallocated to a DIFFERENT owner also proves the admitted owner ended
+      live.mockImplementation((() => ({
+        owner_id: "owner-someone-else", state: "live", resource_kind: "lease",
+        lease_id: "lease-new", lease_epoch: 9,
+      })) as never);
+      expect(call().state).toBe("ELIGIBLE");
     } finally { x.store.close(); }
   });
 });
