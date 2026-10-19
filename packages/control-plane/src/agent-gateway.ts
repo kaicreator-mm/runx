@@ -74,6 +74,8 @@ export interface GatewayConfig {
   networkCostModel: NetworkCostModel;
   /** N002 F1: gate intent template (absent = ungated deployment). */
   gate?: GateConfig | null;
+  /** Upper bound on v0.6 OCI pending/unavailable admission, from Job creation. */
+  v06OciPendingMaxSeconds?: number;
 }
 
 export interface AgentGatewayDeps {
@@ -696,6 +698,68 @@ export class AgentGateway {
       },
     });
     await this.handleTerminal(job.job_id, now);
+  }
+
+  /**
+   * v0.6-only reconciliation of OCI assignments after capacity loss or timeout.
+   * A release by the generic lease sweeper does not reconcile its attached
+   * Acquiring jobs; never let those reference a Released elastic lease.
+   *
+   * The global Job age (not each lease attempt's age) bounds repeat placement
+   * of still-BUILDING images and paid elastic capacity. A delivered or
+   * multiple/ambiguous assignment is never automatically retried here.
+   * Existing §8.4 side-effect restrictions remain authoritative.
+   */
+  async reapUndeliveredOci(now: Timestamp): Promise<number> {
+    if (!this.ociRuntimeRegistry) return 0; // v0.5.1 is untouched
+    const maxMs = (this.config.v06OciPendingMaxSeconds ?? 900) * 1_000;
+    let count = 0;
+    for (const job of this.store.listJobs({ state: "Acquiring" })) {
+      if (job.cancel_requested) continue; // existing cancellation reaper owns it
+      const assignments = this.store.findAssignmentsForJob(job.job_id);
+      const provenUndelivered = assignments.length === 1 && !assignments[0]!.delivered;
+      const oci = this.ociRuntimeRegistry(job.spec.runtime, job.spec.job.tenant);
+      if (oci.kind === "not-managed") continue;
+      const lease = job.lease_id ? this.leases.maybeGet(job.lease_id) : undefined;
+      const releasedElastic = lease?.resource_class === "elastic" && lease.state === "Released";
+      const pending = oci.kind === "pending" || oci.kind === "unavailable";
+      const elapsed = Date.parse(now) - Date.parse(job.created_at);
+      // A delivered assignment can have an effect in flight. Never terminate
+      // or replay it solely because OCI admission is reported unavailable.
+      const timedOut = pending && (provenUndelivered || assignments.length === 0) &&
+        Number.isFinite(elapsed) && elapsed >= maxMs;
+      if (!releasedElastic && !timedOut) continue;
+
+      if (releasedElastic && !provenUndelivered && !timedOut) {
+        // No assignment row (worker never booted) OR delivered/ambiguous row:
+        // terminalize the lost-owner job but never infer that retry is safe.
+        this.jobs.transition(job.job_id, "Interrupted", {
+          result: {
+            state: "Interrupted", exit_code: null,
+            message: "v0.6 OCI elastic lease released without proven-undelivered assignment",
+            artifacts: [], attempts: job.attempt, started_at: job.started_at, finished_at: now,
+          },
+        });
+        await this.handleTerminal(job.job_id, now);
+      } else if (releasedElastic && !timedOut && provenUndelivered && canAutoRetry(job.spec)) {
+        // One PROVEN undelivered assignment: no effect has been dispatched.
+        // A fresh attempt obtains a new lease, epoch and assignment identity.
+        this.jobs.requeueForRetry(job.job_id, {
+          notBefore: addSeconds(now, this.config.requeueBackoffSeconds * (job.attempt + 1)),
+          reason: `v0.6 OCI undelivered assignment lost elastic lease ${job.lease_id}`,
+        });
+        if (job.placement_id) {
+          this.evidence.update(job.placement_id, { outcome_state: "Queued", updated_at: now });
+        }
+      } else {
+        // Timeout or external-side-effect policy: final admission failure.
+        await this.failBlockedJob(job, timedOut
+          ? "OCI_PENDING_ADMISSION_TIMEOUT"
+          : "OCI_UNDELIVERED_ELASTIC_LEASE_RELEASED", now);
+      }
+      count++;
+    }
+    return count;
   }
 
   /**

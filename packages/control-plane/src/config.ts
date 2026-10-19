@@ -189,6 +189,9 @@ export const ControlPlaneConfigSchema = z.object({
   ttlPadMinutes: z.number().int().nonnegative().default(15),
   /** Grace after expiry before the sweeper releases (§17.5). */
   graceSeconds: z.number().int().nonnegative().default(120),
+  /** v0.6 OCI admission: maximum age of an undelivered pending assignment's
+   * Job. Bound time also limits paid elastic capacity while an image builds. */
+  v06OciPendingMaxSeconds: z.number().int().min(60).default(900),
   /** Pool node heartbeat cadence; 3× missed → offline (§8.1). */
   heartbeatIntervalSeconds: z.number().int().positive().default(30),
   poolStalenessMultiplier: z.number().int().positive().default(3),

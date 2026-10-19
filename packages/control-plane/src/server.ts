@@ -304,6 +304,7 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
       requeueBackoffSeconds: config.requeueBackoffSeconds,
       networkCostModel: config.networkCostModel,
       gate: config.gate ?? null,
+      v06OciPendingMaxSeconds: config.v06OciPendingMaxSeconds,
     },
     storageCredentialsFactory: deps.storageCredentialsFactory ?? defaultStorageCredentialsFactory(config, clock),
     runtimeRegistry: deps.runtimeRegistry ?? domainBase?.runtimeRegistry,
@@ -828,6 +829,9 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
       // §15: cancel flags whose owning agent isn't consuming them (pending
       // assignment behind a busy/absent agent, dead owner) — see gateway.
       loop("cancel-reaper", config.intervals.schedulerMs, () => gateway.reapCancellations(clock()));
+      // v0.6: bound unadmitted OCI wait and reconcile undelivered jobs whose
+      // elastic lease was released by the sweeper. No legacy lane is affected.
+      loop("oci-pending-reaper", config.intervals.schedulerMs, () => gateway.reapUndeliveredOci(clock()));
       loop("pool", config.intervals.poolMs, () => pool.checkStaleness());
       if (catalog) loop("catalog", config.intervals.catalogMs, () => catalog.refreshIfDue());
     },
