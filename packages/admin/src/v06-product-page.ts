@@ -38,7 +38,17 @@ function statusText(item: V06UiCapability): string {
   return "已资格化 / 可用";
 }
 
+export const V06_PAGE_TITLE = "v0.6 能力与配置";
+/** Nav key of the runtime `/v06` entry (server extraNav). */
+export const V06_NAV_KEY = "v06";
+
+/** Standalone page (no session chrome). The Admin server renders the body via
+ * its authenticated page() wrapper so the user/logout header and nav match. */
 export function renderV06ProductPage(input: V06ProductPageInput): string {
+  return layout({ title: V06_PAGE_TITLE, active: V06_NAV_KEY }, renderV06ProductBody(input));
+}
+
+export function renderV06ProductBody(input: V06ProductPageInput): string {
   const rows = input.capabilities.map((item) => `
     <tr>
       <td>${esc(item.label)}</td>
@@ -54,9 +64,7 @@ export function renderV06ProductPage(input: V06ProductPageInput): string {
     ? "未配置"
     : `${esc(input.ingress_provider)} → ${esc(input.approved_cell_ingress_identity_ref ?? "未绑定 guard")}`;
 
-  return layout(
-    { title: "v0.6 能力与配置", active: "settings" },
-    `<h1>v0.6 能力与配置</h1>
+  return `<h1>${esc(V06_PAGE_TITLE)}</h1>
       <div class="cards">
         <div class="card"><div class="lbl">Deployment</div><div>${esc(input.deployment_id)}</div></div>
         <div class="card"><div class="lbl">Effective tenant</div><div>${esc(input.effective_tenant)}</div></div>
@@ -70,6 +78,5 @@ export function renderV06ProductPage(input: V06ProductPageInput): string {
       <h2>Service 公网暴露</h2>
       <p>${input.public_exposure_enabled
         ? "允许请求 public Exposure，但每次发布仍必须进行显式确认。"
-        : "Public Exposure 已禁用；private / authenticated 仍受运行时策略与证据门禁约束。"}</p>`,
-  );
+        : "Public Exposure 已禁用；private / authenticated 仍受运行时策略与证据门禁约束。"}</p>`;
 }
