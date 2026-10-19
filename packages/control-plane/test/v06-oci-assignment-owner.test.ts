@@ -73,7 +73,7 @@ describe("CJ1 CP RT003 Dockerfile OCI ticket admission", () => {
       ready({ build_token: null }),
       ready({ platform: "linux/riscv64" }),
     ]) {
-      expect(select(store(candidate))).toEqual({ kind: "blocked", reason: "BUILD_NOT_QUALIFIED" });
+      expect(select(store(candidate))).toEqual({ kind: "pending", reason: "BUILD_NOT_QUALIFIED" });
     }
   });
 
@@ -85,6 +85,6 @@ describe("CJ1 CP RT003 Dockerfile OCI ticket admission", () => {
     expect(select(store(prebuilt))).toEqual({ kind: "not-managed" });
     expect(select(store())).toEqual({ kind: "not-managed" });
     const broken = { listRevisions: () => { throw Error("sqlite unavailable"); } } as Pick<Store, "listRevisions">;
-    expect(select(broken)).toEqual({ kind: "blocked", reason: "BUILD_NOT_QUALIFIED" });
+    expect(select(broken)).toEqual({ kind: "unavailable", reason: "OCI_STORE_UNAVAILABLE" });
   });
 });

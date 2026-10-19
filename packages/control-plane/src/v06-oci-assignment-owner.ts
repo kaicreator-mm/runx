@@ -11,7 +11,9 @@ import type { Store } from "./store/sqlite.ts";
 
 export type V06OciAssignmentDecision =
   | { kind: "not-managed" }
-  | { kind: "blocked"; reason: "DEPLOYMENT_TENANT_MISMATCH" | "AMBIGUOUS_BUILD_IDENTITY" | "BUILD_NOT_QUALIFIED" }
+  | { kind: "blocked"; reason: "DEPLOYMENT_TENANT_MISMATCH" | "AMBIGUOUS_BUILD_IDENTITY" }
+  | { kind: "pending"; reason: "BUILD_NOT_QUALIFIED" }
+  | { kind: "unavailable"; reason: "OCI_STORE_UNAVAILABLE" }
   | { kind: "qualified"; ticket: QualifiedOciRuntimeAssignment };
 
 export function resolveV06OciAssignment(input: {
@@ -39,9 +41,9 @@ export function resolveV06OciAssignment(input: {
     const ticket = projectQualifiedOciRuntimeAssignment(candidates[0], input.jobTenant);
     return ticket != null
       ? { kind: "qualified", ticket }
-      : { kind: "blocked", reason: "BUILD_NOT_QUALIFIED" };
+      : { kind: "pending", reason: "BUILD_NOT_QUALIFIED" };
   } catch {
-    // An unreadable/corrupt CP truth source is never an admission success.
-    return { kind: "blocked", reason: "BUILD_NOT_QUALIFIED" };
+    // CP Store outages are not permanent job failures; recheck on heartbeat.
+    return { kind: "unavailable", reason: "OCI_STORE_UNAVAILABLE" };
   }
 }

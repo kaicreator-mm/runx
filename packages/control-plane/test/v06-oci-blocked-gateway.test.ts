@@ -3,7 +3,8 @@
  * terminally at assignment pickup, never drain/release the worker for
  * re-placement (which re-blocks on every worker forever).
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { RuntimeRevisionRecordSchema } from "@ecf/contracts";
 import type { AgentTokenPayload, HeartbeatRequest } from "@ecf/contracts";
 import { TEST_DEPLOYMENT, makeHarness, makeNode, makeOffer, makeSpec } from "./fakes.ts";
 import type { Harness } from "./fakes.ts";
@@ -73,4 +74,55 @@ describe("v0.6 blocked OCI assignment fails the job instead of churning workers"
     await h.scheduler.tick();
     expect(h.jobs.get(jobId).state).toBe("Failed");
   });
+  it("pool: BUILDING revision keeps the same undelivered assignment until READY", async () => {
+    h = v06Harness();
+    h.pool.registerNode(makeNode({ node_id: "node-1" }));
+    const spec = makeSpec({ job: { tenant: "tenant-a" } });
+    const candidate = {
+      contract_version: "0.4.0-rt001-r1", revision_id: "revision-oci",
+      tenant: "tenant-a", visibility: "tenant", source_kind: "dockerfile",
+      source_id: "source-1", build_id: "build-1", prebuilt_index: null,
+      platform: "linux/amd64", repository: spec.runtime.image,
+      manifest_digest: spec.runtime.digest,
+      manifest_media_type: "application/vnd.oci.image.manifest.v1+json",
+      config_image_id: null, requirements: { kernel_min: null, libc: null },
+      provenance_ref: null, evidence_ref: null,
+      created_at: "2026-10-14T00:00:00Z", state: "BUILDING",
+      publication: { complete: false, platform_verified: false, verified_at: null },
+      build_token: "token-1", input_fingerprint: "fingerprint-1", error: null,
+    };
+    const revisions = vi.spyOn(h.store, "listRevisions")
+      .mockReturnValue([RuntimeRevisionRecordSchema.parse(candidate)]);
+    const jobId = h.jobs.submit(spec).job.job_id;
+    await h.scheduler.tick();
+    const before = await h.gateway.heartbeat(hb({ observed_at: h.clock.now }), token("agent-1", "node-1", 1));
+    expect(before.assignment).toBeNull();
+    expect(before.directives).toEqual([]);
+    expect(h.jobs.get(jobId).state).toBe("Acquiring");
+    expect(h.store.findAssignmentsForJob(jobId)).toHaveLength(1);
+    revisions.mockReturnValue([RuntimeRevisionRecordSchema.parse({
+      ...candidate, state: "READY",
+      publication: { complete: true, platform_verified: true, verified_at: "2026-10-14T01:00:00Z" },
+    })]);
+    const after = await h.gateway.heartbeat(hb({ observed_at: h.clock.now }), token("agent-1", "node-1", 1));
+    expect(after.assignment?.job_id).toBe(jobId);
+    expect(after.assignment?.oci_runtime?.revision_id).toBe("revision-oci");
+  });
+
+  it("pool: transient Store failure does not fail or release a pending job", async () => {
+    h = v06Harness();
+    h.pool.registerNode(makeNode({ node_id: "node-1" }));
+    const spec = makeSpec({ job: { tenant: "tenant-a" } });
+    const revisions = vi.spyOn(h.store, "listRevisions")
+      .mockImplementationOnce(() => { throw new Error("sqlite unavailable"); });
+    const jobId = h.jobs.submit(spec).job.job_id;
+    await h.scheduler.tick();
+    const first = await h.gateway.heartbeat(hb({ observed_at: h.clock.now }), token("agent-1", "node-1", 1));
+    expect(first.assignment).toBeNull();
+    expect(first.directives).toEqual([]);
+    expect(h.jobs.get(jobId).state).toBe("Acquiring");
+    expect(h.store.findAssignmentsForJob(jobId)).toHaveLength(1);
+    revisions.mockRestore();
+  });
+
 });

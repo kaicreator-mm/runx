@@ -50,12 +50,21 @@ describe("Admin /v06 live projection", () => {
       .ingress?.health).toBe("UNAVAILABLE");
     // No in-process CP (admin against a remote CP): nothing observed, stays UNKNOWN.
     expect(v06LiveEvidence(config(), null)).toEqual({});
+    expect(v06LiveEvidence(config(), system({ address: { address: "0.0.0.0", port: 8443 } })).ingress?.health)
+      .toBe("UNAVAILABLE");
   });
 
   it("is recomputed per call and never claims QUALIFIED", () => {
     const sys = { cp: { config: { effectiveTenant: "tenant-a" }, v06OperatorIngress: null, v06IngressGuard: {} } };
     const before = buildV06AdminProjection({ config: config(), configSource: "/etc/ecf.json", system: sys as never });
     expect(before.effective_tenant).toBe("tenant-a");
+    // The production standalone Admin has no running in-process CP: passing
+    // null must keep remote health UNKNOWN rather than falsely UNAVAILABLE.
+    const remote = buildV06AdminProjection({
+      config: config({ tenant: "configured-tenant" }), configSource: "/etc/ecf.json", system: null,
+    });
+    expect(remote.effective_tenant).toBe("configured-tenant");
+    expect(remote.capabilities.find((c) => c.label === "ingress")?.health).toBe("UNKNOWN");
     expect(before.capabilities.find((c) => c.label === "ingress")?.health).toBe("UNAVAILABLE");
 
     (sys.cp as Record<string, unknown>).v06OperatorIngress = { address: () => ({ address: "127.0.0.1", port: 9000 }) };

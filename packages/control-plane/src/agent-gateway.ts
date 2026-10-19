@@ -243,6 +243,10 @@ export class AgentGateway {
             // another worker can never admit it. Fail the job terminally:
             // drain/release here would re-place it and churn workers forever.
             await this.failBlockedJob(job, oci.reason, now);
+          } else if (oci.kind === "pending" || oci.kind === "unavailable") {
+            // Keep this exact assignment undelivered; BUILDING revisions and
+            // CP Store faults may recover. Never churn leases or run without
+            // a qualified OCI ticket. Recheck on a later heartbeat.
           } else if (oci.kind === "qualified" &&
               req.oci_runtime_protocol !== "rt003_dockerfile_oci_v1") {
             // Never deliver an RT003 OCI job to a legacy/unsupported worker:

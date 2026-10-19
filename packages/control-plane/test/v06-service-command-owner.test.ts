@@ -161,6 +161,41 @@ describe("Service start BLOCKED after claim releases the claimed EXECUTE operati
       expect(x.queueExecute).not.toHaveBeenCalled();
     } finally { x.store.close(); }
   });
+  it("releases the claimed EXECUTE if the pre-queue Store read throws", async () => {
+    const x = rig();
+    vi.mocked(x.store.listEnvironmentHistory).mockImplementation(() => {
+      throw new Error("sqlite read unavailable");
+    });
+    try {
+      expect(await x.call()).toMatchObject({ phase: "FAILED", operation_id: "execute-op" });
+      expect(x.completeOperation).toHaveBeenCalledOnce();
+      expect(x.queueExecute).not.toHaveBeenCalled();
+    } finally { x.store.close(); }
+  });
+
+  it("releases this claim but preserves AMBIGUOUS for a preexisting effect receipt", async () => {
+    const x = rig();
+    try {
+      x.store.createV06ProductRecord({
+        effective_tenant: "tenant-a", record_kind: "effect_receipt",
+        record_id: "service-start:svc-one", state: "CLAIMED",
+        payload: { service_id: "svc-one", historical_queue_outcome: "unknown" },
+        create_request_key: "previous-control-key",
+        created_at: "2026-10-14T00:00:00Z", updated_at: "2026-10-14T00:00:00Z",
+      });
+      expect(await x.call()).toMatchObject({ phase: "AMBIGUOUS", operation_id: "execute-op" });
+      expect(x.completeOperation).toHaveBeenCalledExactlyOnceWith(
+        { tenant: "tenant-a", isAdmin: false },
+        expect.objectContaining({ opId: "execute-op", stateVersion: 5 }),
+        "FAILED", undefined, expect.any(String),
+      );
+      expect(x.queueExecute).not.toHaveBeenCalled();
+      expect(x.store.getV06ProductRecord({
+        effective_tenant: "tenant-a", record_kind: "effect_receipt", record_id: "service-start:svc-one",
+      })?.state).toBe("CLAIMED");
+    } finally { x.store.close(); }
+  });
+
   it("does not release the op once the ENV003 intent was queued", async () => {
     const x = rig();
     try {

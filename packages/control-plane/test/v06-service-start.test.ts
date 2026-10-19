@@ -65,7 +65,7 @@ describe("E01 READY Environment -> ENV003 queued Service EXECUTE", () => {
     const x = rig();
     try {
       await startV06ExistingEnvironmentService(expected, x.deps);
-      expect((await startV06ExistingEnvironmentService(expected, x.deps)).state).toBe("AMBIGUOUS");
+      expect((await startV06ExistingEnvironmentService(expected, x.deps)).state).toBe("RECONCILE");
       expect(x.queueExecute).toHaveBeenCalledTimes(1);
     } finally { x.store.close(); }
   });
@@ -113,14 +113,14 @@ describe("E01 READY Environment -> ENV003 queued Service EXECUTE", () => {
       lease_id: "lease-01", epoch: 3,
     });
   });
-  it("rejects conflicting idempotency control key with a typed BLOCKED result", async () => {
+  it("preserves uncertain prior receipt on conflicting idempotency key", async () => {
     const x = rig();
     try {
       await startV06ExistingEnvironmentService(expected, x.deps);
       const conflict = await startV06ExistingEnvironmentService({
         ...expected, control_key: "control-key-different",
       }, x.deps);
-      expect(conflict.state).toBe("BLOCKED");
+      expect(conflict.state).toBe("RECONCILE");
       expect(x.queueExecute).toHaveBeenCalledTimes(1);
     } finally { x.store.close(); }
   });
@@ -162,7 +162,7 @@ describe("E01 READY Environment -> ENV003 queued Service EXECUTE", () => {
     try {
       x.queueExecute.mockImplementation(() => { throw new Error("lost queue ACK"); });
       expect((await startV06ExistingEnvironmentService(expected, x.deps)).state).toBe("AMBIGUOUS");
-      expect((await startV06ExistingEnvironmentService(expected, x.deps)).state).toBe("AMBIGUOUS");
+      expect((await startV06ExistingEnvironmentService(expected, x.deps)).state).toBe("RECONCILE");
       expect(x.queueExecute).toHaveBeenCalledTimes(1);
     } finally { x.store.close(); }
   });

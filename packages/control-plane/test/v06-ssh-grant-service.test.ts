@@ -310,6 +310,17 @@ describe("SSH grant expiry frees the unique ACTIVE Gateway-key slot", () => {
     } finally { x.close(); }
   });
 
+  it("does not mask a Store read fault as a live-key conflict", async () => {
+    const x = rig();
+    try {
+      const read = vi.spyOn(x.store, "getActiveV06SshAccessGrantByGatewayKey")
+        .mockImplementationOnce(() => { throw new Error("invalid durable grant"); });
+      expect(await x.service.issue(principal, input)).toMatchObject({ state: "UNAVAILABLE" });
+      expect(read).toHaveBeenCalledOnce();
+      expect(x.store.getV06SshAccessGrant("grant-1")).toBeUndefined();
+    } finally { x.close(); }
+  });
+
   it("does not expire anything when issuance is refused before the Store write", async () => {
     const x = rig();
     try {

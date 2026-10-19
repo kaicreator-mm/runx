@@ -78,7 +78,12 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
   let system: System | null = null;
   const runtime: AdminRuntime = {};
   // Recomputed per request: tenant and live health follow the in-process CP.
-  runtime.v06Projection = () => buildV06AdminProjection({ config, configSource: source ?? null, system });
+  runtime.v06Projection = () => buildV06AdminProjection({
+    config, configSource: source ?? null,
+    // Standalone admin only composes providers. Its CP was not started and
+    // cannot represent the external CP's live ingress health.
+    system: values.dev ? system : null,
+  });
   let controlPlaneUrl = ctx.env.ECF_CP_URL ?? defaultControlPlaneUrl(config);
   let cpAdminToken = ctx.env.ECF_ADMIN_TOKEN ?? config.adminToken ?? "";
   // Admin-managed SSH keys (lazy closures → providers read them at acquire).

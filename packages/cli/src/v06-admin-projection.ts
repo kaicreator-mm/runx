@@ -20,7 +20,8 @@ export function v06LiveEvidence(config: CliConfig, system: Pick<System, "cp"> | 
   const ingress = config.v06.ingress;
   if (system != null && ingress.enabled && ingress.provider === "operator_proxy") {
     const address = system.cp.v06OperatorIngress?.address();
-    const listening = address != null && typeof address === "object" && address.port > 0;
+    const listening = address != null && typeof address === "object" &&
+      address.address === "127.0.0.1" && Number.isSafeInteger(address.port) && address.port > 0;
     evidence.ingress = {
       qualification: "BLOCKED_MISSING_EVIDENCE",
       health: listening && system.cp.v06IngressGuard != null ? "HEALTHY" : "UNAVAILABLE",
