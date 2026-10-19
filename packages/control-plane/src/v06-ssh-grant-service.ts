@@ -4,6 +4,7 @@
  * trusted permission port may authorize issuance; no client target IP/port.
  */
 import { randomUUID } from "node:crypto";
+import { EcfError } from "@ecf/contracts";
 import { admitV06SshGrant, V06SshAccessGrantSchema } from "../../contracts/src/v06-ssh-access.ts";
 import type { V06SshAccessGrant, V06SshTargetSnapshot } from "../../contracts/src/v06-ssh-access.ts";
 import { createV06TenantGuard } from "./v06-tenant-guard.ts";
@@ -122,8 +123,35 @@ export function createV06SshGrantService(ports: V06SshGrantServicePorts) {
           state: "ACTIVE", revision: 1,
         });
       } catch { return denied("invalid Gateway key/grant fields"); }
+      // A lapsed grant keeps state ACTIVE until a terminal CAS, and the unique
+      // ACTIVE (gateway, key) slot would otherwise lock this key out forever.
+      // Only a grant already past expires_at is retired; a live one still conflicts.
+      let prior: V06SshAccessGrant | undefined;
+      try {
+        prior = ports.store.getActiveV06SshAccessGrantByGatewayKey({
+          gateway_id: trusted.id,
+          client_gateway_key_fingerprint: input.client_gateway_key_fingerprint,
+        });
+      } catch { return unavailable("SSH grant Store unavailable during renewal"); }
+      if (prior != null && issued >= Date.parse(prior.expires_at)) {
+        try {
+          ports.store.transitionV06SshAccessGrant({
+            grant_id: prior.grant_id, expected_revision: prior.revision,
+            terminal_state: "EXPIRED", updated_at: grant.issued_at,
+          });
+        } catch (error) {
+          // Only a real CAS conflict may be reconciled by the unique-index
+          // insert below. Never mask Store faults as an occupied key.
+          if (!(error instanceof EcfError && error.code === "conflict"))
+            return unavailable("SSH grant Store unavailable during expiry");
+        }
+      }
       try { ports.store.createV06SshAccessGrant(grant); }
-      catch { return denied("SSH key already assigned or grant identity conflict"); }
+      catch (error) {
+        return error instanceof EcfError && error.code === "conflict"
+          ? denied("SSH key already assigned or grant identity conflict")
+          : unavailable("SSH grant Store unavailable during issuance");
+      }
       // A concurrent owner rollover MUST NOT return a valid-looking grant.
       let after: Awaited<ReturnType<typeof resolve>>;
       try { after = await resolve(input.instance_id); }

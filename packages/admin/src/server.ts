@@ -3,7 +3,7 @@
  * (admin/operator/viewer), tenant scoping, server-rendered pages for
  * jobs/leases/pool/woodpecker/users/tokens/verification-reports.
  */
-import { renderV06ProductPage } from "./v06-product-page.ts";
+import { renderV06ProductBody, V06_NAV_KEY, V06_PAGE_TITLE } from "./v06-product-page.ts";
 import type { V06ProductPageInput } from "./v06-product-page.ts";
 import Fastify from "fastify";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -483,7 +483,7 @@ export function createAdminServer(
   // 审计页固定在导航里（pages.ts 的 NAV 为只读共享层，经 extraNav 追加到末尾）。
   const extraNav: { href: string; label: string; key: string }[] = [{ href: "/audit", label: "审计", key: "audit" }];
   if (runtime.selfTest) extraNav.push({ href: "/selftest", label: "自检", key: "selftest" });
-  if (runtime.v06Projection) extraNav.push({ href: "/v06", label: "v0.6", key: "v06" });
+  if (runtime.v06Projection) extraNav.push({ href: "/v06", label: "v0.6", key: V06_NAV_KEY });
 
   // HTML forms post application/x-www-form-urlencoded; Fastify doesn't parse it
   // out of the box (would 415 without this).
@@ -638,7 +638,9 @@ export function createAdminServer(
     app.get("/v06", async (req, reply) => {
       const auth = requireRole("viewer")(req, reply);
       if (!auth) return reply;
-      return reply.type("text/html").send(renderV06ProductPage(runtime.v06Projection!()));
+      return reply.type("text/html").send(
+        page(auth, V06_PAGE_TITLE, V06_NAV_KEY, renderV06ProductBody(runtime.v06Projection!())),
+      );
     });
   }
 

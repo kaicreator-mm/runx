@@ -51,6 +51,13 @@ describe("X01 Admin v0.6 convergence", () => {
       expect(page.body).toContain("缺少验证证据");
       expect(page.body).toContain("cf-profile-01");
       expect(page.body).not.toContain(password);
+      // Rendered inside the authenticated chrome: user, logout, active v0.6 nav.
+      expect(page.body).toContain('<a href="/account">admin</a>');
+      expect(page.body).toContain('action="/logout"');
+      expect(page.body).toMatch(/<a href="\/v06" class="nav-item active" aria-current="page">v0\.6<\/a>/);
+      // No nav group is force-opened over the page body.
+      expect(page.body).not.toMatch(/<details class="nav-menu[^"]*" open/);
+      expect(page.body).not.toContain('class="nav-menu active"');
     } finally {
       store.close();
       await app.close();

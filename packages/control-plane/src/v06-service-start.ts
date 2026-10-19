@@ -27,7 +27,7 @@ export interface V06ServiceStartPorts {
 }
 export type V06ServiceStartDisposition =
   | { state: "QUEUED"; intent_id: string }
-  | { state: "BLOCKED" | "AMBIGUOUS"; reason: string };
+  | { state: "BLOCKED" | "RECONCILE" | "AMBIGUOUS"; reason: string };
 
 /** Production read-side adapter: queries actual ENV002/Store rows and rejects
  * fixed pool/unknown Lease until the Service's required Lease+epoch is known.
@@ -116,10 +116,12 @@ export async function startV06ExistingEnvironmentService(input: {
       created_at: input.now(), updated_at: input.now(),
     });
   } catch {
-    return { state: "BLOCKED", reason: "Service start key or owner conflict" };
+    // This invocation did not queue an effect. A prior receipt may still
+    // describe a queued effect, so the caller must reconcile that history.
+    return { state: "RECONCILE", reason: "Service start receipt conflict or Store unavailable" };
   }
   if (record.revision !== 1 || record.state !== "ADMITTED") {
-    return { state: "AMBIGUOUS", reason: "prior start requires currentness reconciliation" };
+    return { state: "RECONCILE", reason: "prior start requires currentness reconciliation" };
   }
   try {
     deps.store.compareAndSwapV06ProductRecord({
@@ -127,7 +129,8 @@ export async function startV06ExistingEnvironmentService(input: {
       next_payload: payload, updated_at: input.now(),
     });
   } catch {
-    return { state: "AMBIGUOUS", reason: "concurrent Service start already claimed" };
+    // Our attempt has not reached ENV003, but an existing receipt may have.
+    return { state: "RECONCILE", reason: "concurrent Service start receipt claim" };
   }
   try {
     // ENV003 is the sole execution-ID and agent delivery authority.
@@ -307,10 +310,12 @@ export async function readmitV06ServiceOnReplacementOwner(input: {
       created_at: input.now(), updated_at: input.now(),
     });
   } catch {
-    return { state: "BLOCKED", reason: "Service start key or owner conflict" };
+    // This invocation did not queue an effect. A prior receipt may still
+    // describe a queued effect, so the caller must reconcile that history.
+    return { state: "RECONCILE", reason: "Service start receipt conflict or Store unavailable" };
   }
   if (record.revision !== 1 || record.state !== "ADMITTED") {
-    return { state: "AMBIGUOUS", reason: "prior start requires currentness reconciliation" };
+    return { state: "RECONCILE", reason: "prior start requires currentness reconciliation" };
   }
   try {
     deps.store.compareAndSwapV06ProductRecord({
@@ -318,7 +323,8 @@ export async function readmitV06ServiceOnReplacementOwner(input: {
       next_payload: payload, updated_at: input.now(),
     });
   } catch {
-    return { state: "AMBIGUOUS", reason: "concurrent Service start already claimed" };
+    // Our attempt has not reached ENV003, but an existing receipt may have.
+    return { state: "RECONCILE", reason: "concurrent Service start receipt claim" };
   }
   try {
     // ENV003 is the sole execution-ID and agent delivery authority. The

@@ -26,6 +26,7 @@ function rig() {
   let canAccess = true;
   let approvedKey = true;
   let isCurrent = true;
+  let clock = "2026-10-17T12:01:00Z";
   const reader = {
     readTarget: vi.fn(async () => {
       calls++;
@@ -42,7 +43,7 @@ function rig() {
     gateway: { id: "gateway-a", host_key_fingerprint: fp("a") },
     store, reader, canAccessInstance: acl,
     isClientGatewayKeyApproved: keyApproved, isPrincipalCurrent: present,
-    now: () => "2026-10-17T12:01:00Z",
+    now: () => clock,
     newGrantId: () => "grant-" + ++id,
   });
   return { store, service, reader, acl, keyApproved, present, get calls() { return calls; },
@@ -51,6 +52,7 @@ function rig() {
     setAccess(value: boolean) { canAccess = value; },
     setKeyApproved(value: boolean) { approvedKey = value; },
     setPrincipalCurrent(value: boolean) { isCurrent = value; },
+    setNow(value: string) { clock = value; },
     close() { store.close(); },
   };
 }
@@ -278,6 +280,55 @@ describe("SSH S1 CP Grant issuer and Gateway currentness", () => {
       expect((await x.service.revoke(principal, "grant-1")).state).toBe("REVOKED");
       expect((await x.service.revoke(principal, "grant-1")).state).toBe("REVOKED");
       expect((await x.service.admitGatewayKey(fp("b"))).state).toBe("DENIED");
+    } finally { x.close(); }
+  });
+});
+
+describe("SSH grant expiry frees the unique ACTIVE Gateway-key slot", () => {
+  it("retires a lapsed ACTIVE grant as EXPIRED and re-issues for the same key", async () => {
+    const x = rig();
+    try {
+      const first = await x.service.issue(principal, input);
+      expect(first.state).toBe("ISSUED");
+      // Still inside the 5-minute window: the live grant keeps the slot.
+      x.setNow("2026-10-17T12:05:59Z");
+      expect((await x.service.issue(principal, input)).state).toBe("DENIED");
+      expect(x.store.getV06SshAccessGrant("grant-1")?.state).toBe("ACTIVE");
+      // Exactly at expires_at the old grant is lapsed and must not lock the key.
+      x.setNow("2026-10-17T12:06:00Z");
+      const second = await x.service.issue(principal, input);
+      expect(second.state).toBe("ISSUED");
+      if (second.state !== "ISSUED") throw new Error("not issued");
+      expect(second.grant.grant_id).not.toBe("grant-1");
+      expect(x.store.getV06SshAccessGrant("grant-1")).toMatchObject({
+        state: "EXPIRED", revision: 2,
+      });
+      expect(x.store.getActiveV06SshAccessGrantByGatewayKey({
+        gateway_id: "gateway-a", client_gateway_key_fingerprint: fp("b"),
+      })?.grant_id).toBe(second.grant.grant_id);
+      expect((await x.service.admitGatewayKey(fp("b"))).state).toBe("ADMITTED");
+    } finally { x.close(); }
+  });
+
+  it("does not mask a Store read fault as a live-key conflict", async () => {
+    const x = rig();
+    try {
+      const read = vi.spyOn(x.store, "getActiveV06SshAccessGrantByGatewayKey")
+        .mockImplementationOnce(() => { throw new Error("invalid durable grant"); });
+      expect(await x.service.issue(principal, input)).toMatchObject({ state: "UNAVAILABLE" });
+      expect(read).toHaveBeenCalledOnce();
+      expect(x.store.getV06SshAccessGrant("grant-1")).toBeUndefined();
+    } finally { x.close(); }
+  });
+
+  it("does not expire anything when issuance is refused before the Store write", async () => {
+    const x = rig();
+    try {
+      expect((await x.service.issue(principal, input)).state).toBe("ISSUED");
+      x.setNow("2026-10-17T12:10:00Z");
+      x.setAccess(false);
+      expect((await x.service.issue(principal, input)).state).toBe("DENIED");
+      expect(x.store.getV06SshAccessGrant("grant-1")?.state).toBe("ACTIVE");
     } finally { x.close(); }
   });
 });

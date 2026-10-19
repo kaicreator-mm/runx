@@ -21,7 +21,7 @@ const Input = z.object({
 
 export function createV06ServiceStartCommand(deps: {
   store: SqliteStore;
-  environments: Pick<EnvironmentService, "get" | "claimOperation">;
+  environments: Pick<EnvironmentService, "get" | "claimOperation" | "completeOperation">;
   registry: Pick<EnvironmentAgentRegistry, "queueExecute">;
   approvedProfile: (ref: string, revision: string) => Promise<ExecutionSpec | null>;
   now: () => string;
@@ -100,13 +100,42 @@ export function createV06ServiceStartCommand(deps: {
       registry: deps.registry, store: deps.store,
       ports: createV06StoreServiceStartPorts(deps.store, principal),
     };
-    const outcome = existingService == null
-      ? await startV06ExistingEnvironmentService(startInput, startDeps)
-      : await readmitV06ServiceOnReplacementOwner(startInput, startDeps);
+    const ambiguous = (): V06CommandOutcome => ({
+      operation_id: claim.operation.op_id, phase: "AMBIGUOUS", observed_at: deps.now(),
+      error: { code: "AMBIGUOUS", safe_message: "provider state unknown" },
+    });
+    const releaseBeforeQueue = (reason: string): boolean => {
+      try {
+        deps.environments.completeOperation(
+          principal, startInput.fence, "FAILED", undefined, reason,
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    let outcome: Awaited<ReturnType<typeof startV06ExistingEnvironmentService>>;
+    try {
+      // Both start functions catch all errors after queueExecute is attempted.
+      // An escaping exception therefore predates this attempt's ENV003 effect.
+      outcome = existingService == null
+        ? await startV06ExistingEnvironmentService(startInput, startDeps)
+        : await readmitV06ServiceOnReplacementOwner(startInput, startDeps);
+    } catch {
+      if (!releaseBeforeQueue("pre-queue Service admission unavailable")) return ambiguous();
+      return { ...unavailable(), operation_id: claim.operation.op_id };
+    }
+    if (outcome.state === "BLOCKED" || outcome.state === "RECONCILE") {
+      if (!releaseBeforeQueue(outcome.reason)) return ambiguous();
+      // Completing this unqueued operation cannot erase a prior ambiguous
+      // effect receipt: report reconciliation rather than a definitive FAIL.
+      return outcome.state === "RECONCILE"
+        ? ambiguous()
+        : { ...unavailable(), operation_id: claim.operation.op_id };
+    }
     return outcome.state === "QUEUED"
       ? { operation_id: claim.operation.op_id, resource_ref: x.service_id,
           phase: "ADMITTED", observed_at: deps.now() }
-      : { operation_id: claim.operation.op_id, phase: "AMBIGUOUS", observed_at: deps.now(),
-          error: { code: "AMBIGUOUS", safe_message: "provider state unknown" } };
+      : ambiguous();
   };
 }

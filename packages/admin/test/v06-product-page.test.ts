@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderV06ProductPage } from "../src/v06-product-page.ts";
+import { renderV06ProductBody, renderV06ProductPage, V06_NAV_KEY } from "../src/v06-product-page.ts";
 
 describe("U01 v0.6 Admin truthful projection", () => {
   it("renders configured-but-unqualified capability truthfully and escapes refs", () => {
@@ -62,5 +62,18 @@ describe("U01 v0.6 Admin truthful projection", () => {
       capabilities: [],
     });
     expect(html).not.toMatch(/api.?token|password|nfs.?path|proxy.?command/i);
+  });
+
+  it("body is a fragment for the authenticated page() wrapper; standalone page marks v06 active", () => {
+    const input = {
+      deployment_id: "dep-a", effective_tenant: "tenant-a",
+      public_exposure_enabled: false, capabilities: [],
+    };
+    const body = renderV06ProductBody(input);
+    expect(body).not.toContain("<html");
+    expect(body).toContain("<h1>v0.6 能力与配置</h1>");
+    expect(V06_NAV_KEY).toBe("v06");
+    // Standalone page no longer pretends to be the Settings page.
+    expect(renderV06ProductPage(input)).not.toContain('class="nav-menu active"><summary class="nav-summary">设置');
   });
 });

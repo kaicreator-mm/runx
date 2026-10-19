@@ -322,8 +322,10 @@ export function layout(opts: PageOptions, body: string): string {
   const ownedHrefs = new Set(NAV_GROUPS.flatMap((g) => groupLinks(g.entries).map((l) => l.href)));
   const nav = [
     ...NAV_GROUPS.map((g) => {
-      const open = groupActive(g) ? " open" : "";
-      return `<details class="nav-menu"${open}><summary class="nav-summary">${esc(g.group)}</summary><div class="nav-panel">${g.entries.map(navEntry).join("")}</div></details>`;
+      // The panel is an absolute overlay: opening the active group on load
+      // would cover the page body, so it only gets an active marker.
+      const active = groupActive(g) ? " active" : "";
+      return `<details class="nav-menu${active}"><summary class="nav-summary">${esc(g.group)}</summary><div class="nav-panel">${g.entries.map(navEntry).join("")}</div></details>`;
     }),
     // extraNav: seam/runtime entries whose href is already grouped render once
     // inside their group (same key drives active state); ungrouped entries
@@ -355,6 +357,7 @@ export function layout(opts: PageOptions, body: string): string {
   .nav-summary::-webkit-details-marker { display:none; }
   .nav-summary:hover { color:var(--text); background:#232c42; }
   .nav-menu[open] > .nav-summary { color:var(--text); background:#232c42; }
+  .nav-menu.active > .nav-summary { color:#fff; box-shadow:inset 0 -2px 0 var(--accent); }
   .nav-panel { position:absolute; top:calc(100% + 6px); left:0; min-width:190px; display:flex; flex-direction:column; gap:2px; background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:8px; box-shadow:0 8px 24px rgba(0,0,0,.45); z-index:20; }
   .nav-panel .nav-item { display:block; white-space:nowrap; }
   .nav-subhead { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.5px; margin:6px 10px 2px; opacity:.75; user-select:none; }
