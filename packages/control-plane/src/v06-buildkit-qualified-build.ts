@@ -9,7 +9,7 @@
 import type { BuildBackendCapability } from "@ecf/contracts";
 import { executeBuild } from "./build-adapter/run.ts";
 import type { BuildAdapterDeps, BuildAdapterResult } from "./build-adapter/run.ts";
-import type { V06NetworkProfile, V06DependencyAdapterBinding } from "../../contracts/src/v06-network.ts";
+import type { V06NetworkProfile, V06DependencyAdapterBinding } from "@ecf/contracts";
 import { createV06BuildKitLinuxInstallPorts } from "./v06-buildkit-host-gate.ts";
 import type { V06BuildKitLinuxGateHost } from "./v06-buildkit-host-gate.ts";
 

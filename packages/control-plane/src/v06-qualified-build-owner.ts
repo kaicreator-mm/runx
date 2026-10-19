@@ -7,7 +7,7 @@
  * Its inputs are privileged Control Plane composition facts, never HTTP/MCP DTO.
  */
 import type { BuildBackendResultPort, StorageBackend } from "@ecf/contracts";
-import type { V06NetworkProfile, V06DependencyAdapterBinding } from "../../contracts/src/v06-network.ts";
+import type { V06NetworkProfile, V06DependencyAdapterBinding } from "@ecf/contracts";
 import { BuildAdapterConfigSchema } from "./build-adapter/config.ts";
 import { execFileRunner } from "./build-adapter/run.ts";
 import type { ProcessRunner } from "./build-adapter/run.ts";

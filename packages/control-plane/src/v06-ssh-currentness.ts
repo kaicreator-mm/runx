@@ -6,8 +6,8 @@
  * current Environment owner, live AllocationRef, and Agent incarnation.
  * It cannot issue Grants and performs no SSH networking effects.
  */
-import { V06SshTargetSnapshotSchema } from "../../contracts/src/v06-ssh-access.ts";
-import type { V06SshTargetSnapshot } from "../../contracts/src/v06-ssh-access.ts";
+import { V06SshTargetSnapshotSchema } from "@ecf/contracts";
+import type { V06SshTargetSnapshot } from "@ecf/contracts";
 import type { V06IngressCurrentnessStore, V06IngressCurrentnessRegistry } from "./v06-ingress-currentness.ts";
 
 export interface V06TrustedSshTargetResolver {

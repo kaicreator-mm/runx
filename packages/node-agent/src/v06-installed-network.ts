@@ -8,9 +8,9 @@
  * An injected CP receipt without this agent path is NOT qualification.
  */
 import { V06NetworkProfileSchema, V06DependencyAdapterBindingSchema,
-  V06NetworkEffectReceiptSchema, admitV06NetworkEffect } from "../../contracts/src/v06-network.ts";
+  V06NetworkEffectReceiptSchema, admitV06NetworkEffect } from "@ecf/contracts";
 import type { V06NetworkProfile, V06DependencyAdapterBinding,
-  V06NetworkEffectReceipt } from "../../contracts/src/v06-network.ts";
+  V06NetworkEffectReceipt } from "@ecf/contracts";
 import type { AdmittedGate } from "@ecf/network";
 
 export interface V06ObservedRelay {

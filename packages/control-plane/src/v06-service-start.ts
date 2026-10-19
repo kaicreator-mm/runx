@@ -9,8 +9,8 @@
  */
 import type { AllocationRef, ExecutionSpec } from "@ecf/contracts";
 import type { TrustedRuntimePrincipal } from "./runtime-revisions.ts";
-import { V06ServiceSchema } from "../../contracts/src/v06-service.ts";
-import type { V06Service } from "../../contracts/src/v06-service.ts";
+import { V06ServiceSchema } from "@ecf/contracts";
+import type { V06Service } from "@ecf/contracts";
 import type { EnvironmentFence, SqliteStore, Store } from "./store/sqlite.ts";
 import type { EnvironmentAgentRegistry } from "./environment-agent-registry.ts";
 import { allocationRefFromRecord } from "./environment-agent-registry.ts";

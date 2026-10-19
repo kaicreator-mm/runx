@@ -22,10 +22,10 @@ import type {
 import {
   V06NetworkEffectReceiptSchema,
   V06NetworkProfileSchema, V06DependencyAdapterBindingSchema,
-} from "../../contracts/src/v06-network.ts";
+} from "@ecf/contracts";
 import type {
   V06NetworkProfile, V06DependencyAdapterBinding, V06NetworkEffectReceipt,
-} from "../../contracts/src/v06-network.ts";
+} from "@ecf/contracts";
 import type { V06NetworkInstallPorts } from "./v06-network-effect.ts";
 
 export interface V06BuildKitRelayReadback {

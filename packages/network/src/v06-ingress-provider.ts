@@ -7,11 +7,11 @@
 import {
   V06ExposureRoutePlanSchema,
   V06ExposureRouteReceiptSchema,
-} from "../../contracts/src/v06-service.ts";
+} from "@ecf/contracts";
 import type {
   V06ExposureRoutePlan,
   V06ExposureRouteReceipt,
-} from "../../contracts/src/v06-service.ts";
+} from "@ecf/contracts";
 
 export interface V06IngressProvider {
   ensureRoute(route: V06ExposureRoutePlan): Promise<V06ExposureRouteReceipt | null>;

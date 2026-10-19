@@ -5,7 +5,7 @@
  */
 import { z } from "zod";
 import type { ExecutionSpec } from "@ecf/contracts";
-import type { V06CommandOutcome, V06EffectiveContext } from "../../contracts/src/v06-command.ts";
+import type { V06CommandOutcome, V06EffectiveContext } from "@ecf/contracts";
 import type { EnvironmentService } from "./environments.ts";
 import type { EnvironmentAgentRegistry } from "./environment-agent-registry.ts";
 import type { SqliteStore } from "./store/sqlite.ts";

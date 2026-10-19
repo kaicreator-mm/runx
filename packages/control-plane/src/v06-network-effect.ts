@@ -9,10 +9,10 @@
 import {
   V06NetworkProfileSchema, V06DependencyAdapterBindingSchema,
   V06NetworkEffectReceiptSchema, admitV06NetworkEffect,
-} from "../../contracts/src/v06-network.ts";
+} from "@ecf/contracts";
 import type {
   V06NetworkProfile, V06DependencyAdapterBinding, V06NetworkEffectReceipt,
-} from "../../contracts/src/v06-network.ts";
+} from "@ecf/contracts";
 
 export interface V06NetworkInstallPorts {
   /** Trusted enforcer is responsible for its actual OS/netns/BuildKit boundary. */

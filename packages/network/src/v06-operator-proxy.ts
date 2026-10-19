@@ -11,8 +11,8 @@ import { createServer, request as httpRequest } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
-import { V06ExposureRoutePlanSchema } from "../../contracts/src/v06-service.ts";
-import type { V06ExposureRoutePlan } from "../../contracts/src/v06-service.ts";
+import { V06ExposureRoutePlanSchema } from "@ecf/contracts";
+import type { V06ExposureRoutePlan } from "@ecf/contracts";
 import type { createV06CellIngressGuard, V06IngressRequestSecurityContext } from "./v06-ingress-guard.ts";
 
 type Guard = ReturnType<typeof createV06CellIngressGuard>;
