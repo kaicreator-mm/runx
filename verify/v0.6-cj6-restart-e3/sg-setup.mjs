@@ -381,13 +381,27 @@ try {
     { encoding: "utf8", timeout: 60_000 });
   log("deploy", "patched build rsynced to /opt/runx");
 
+  // The WSL copy was pnpm-installed from a sibling worktree: 28 absolute
+  // symlinks point into /mnt/c/.../runx-i362-final (valid on WSL, dangling on
+  // the gateway). Rewrite that prefix to /opt/runx; everything else is
+  // relative and survives rsync untouched.
+  const FIX = await tat([
+    "set -x",
+    "cd /opt/runx",
+    'find . -type l -lname "/mnt/c/*" | while read -r l; do t=$(readlink "$l"); ln -sfn "$(echo "$t" | sed "s|^/mnt/c/xDev/kAiCreator/runx/runx-i362-final|/opt/runx|")" "$l"; done',
+    'echo "REMAINING_FOREIGN=$(find . -type l -lname "/mnt/c/*" | wc -l)"',
+    "test -f packages/cli/node_modules/zod/package.json && test -f packages/cli/node_modules/@ecf/contracts/package.json && echo DEPS_OK",
+  ].join("\n"), 300);
+  log("deploy", "symlink rewrite", FIX.slice(-400));
+  if (!/REMAINING_FOREIGN=0/.test(FIX) || !/DEPS_OK/.test(FIX)) throw new Error("gateway node_modules not self-consistent after rewrite");
+
   // ---- worker VM: node + worker units over the private fabric ----------------
   const WORKER_SETUP = [
     "set -ex",
-    "mkdir -p /opt/i460 && chown ubuntu:ubuntu /opt/i460",
-    `scp -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 /opt/node-${NODE_VER}-linux-x64.tar.xz ubuntu@${state.workerPriv}:/opt/i460/ 2>/dev/null || scp -o StrictHostKeyChecking=accept-new /opt/node-${NODE_VER}-linux-x64.tar.xz ubuntu@${state.workerPriv}:/tmp/`,
+    `ssh -o StrictHostKeyChecking=accept-new ubuntu@${state.workerPriv} 'sudo mkdir -p /opt/i460 && sudo chown ubuntu:ubuntu /opt/i460'`,
+    `scp -o StrictHostKeyChecking=accept-new /opt/node-${NODE_VER}-linux-x64.tar.xz ubuntu@${state.workerPriv}:/opt/i460/`,
     `ssh -o StrictHostKeyChecking=accept-new ubuntu@${state.workerPriv} 'set -ex; ` +
-      `if [ ! -x /usr/local/bin/node ]; then sudo mkdir -p /opt && sudo cp /opt/i460/${NODE_TAR} /opt/ 2>/dev/null || sudo cp /tmp/${NODE_TAR} /opt/; cd /opt && sudo tar xJf ${NODE_TAR} && sudo ln -sfn /opt/node-${NODE_VER}-linux-x64/bin/node /usr/local/bin/node; fi; ` +
+      `if [ ! -x /usr/local/bin/node ]; then sudo cp /opt/i460/${NODE_TAR} /opt/ && cd /opt && sudo tar xJf ${NODE_TAR} && sudo ln -sfn /opt/node-${NODE_VER}-linux-x64/bin/node /usr/local/bin/node; fi; ` +
       "/usr/local/bin/node -v'",
     `scp -o StrictHostKeyChecking=accept-new /opt/runx/verify/v0.6-cj6-restart-e3/worker.js ubuntu@${state.workerPriv}:/opt/i460/worker.js`,
     `ssh -o StrictHostKeyChecking=accept-new ubuntu@${state.workerPriv} 'set -ex; ` +

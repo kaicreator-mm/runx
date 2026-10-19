@@ -29,7 +29,7 @@
  *
  * All commands/outputs append to events.ndjson; e3-result.json only at end.
  */
-import { appendFileSync, writeFileSync, readFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, writeFileSync, readFileSync, mkdirSync, unlinkSync } from "node:fs";
 import { spawn, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
@@ -67,38 +67,62 @@ function verdict(oracle, status, note, detail) {
 const SSH_KEY = join(homedir(), ".ssh", "ops_key_v06");
 const SSH_BASE = ["-i", SSH_KEY, "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=20",
   "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=3", `ubuntu@${CLOUD.eip}`];
+// Tencent edge throttles NEW tcp connections to port 22 per source IP (bursts
+// of "Connection timed out" while 443 stays up). Multiplex every command/scp
+// over ONE persistent master connection; the long-lived ctl tunnel stays on
+// its own independent connection so killing it never kills the command path.
+const MUX_PATH = `/home/cc/.ssh/cj6cm-${CLOUD.eip}`;
+const SSH_MUX = ["-o", "ControlMaster=auto", "-o", `ControlPath=${MUX_PATH}`, "-o", "ControlPersist=600"];
+const SSH_CMD = [...SSH_BASE.slice(0, -1), ...SSH_MUX, SSH_BASE[SSH_BASE.length - 1]];
 const GW_HERE = "/opt/runx/verify/v0.6-cj6-restart-e3";
 function sshOnce(script, timeoutMs = 45_000) {
-  return execFileSync("ssh", [...SSH_BASE, script], { encoding: "utf8", timeout: timeoutMs });
+  return execFileSync("ssh", [...SSH_CMD, script], { encoding: "utf8", timeout: timeoutMs });
 }
 function sshRemote(script, timeoutMs = 45_000) {
+  // Tencent edge blacklists port-22 connection bursts from one source IP for
+  // MINUTES. Retry deep (12 x ~35s worst case ~= 7min budget) and clear a
+  // wedged mux master between tries so a retry dials a fresh connection.
   let last = null;
-  for (let t = 0; t < 4; t++) {
-    try { return sshOnce(script, timeoutMs); } catch (e) { last = e; execFileSync("sleep", ["10"]); }
+  for (let t = 0; t < 12; t++) {
+    try { return sshOnce(script, timeoutMs); } catch (e) {
+      last = e;
+      try { execFileSync("ssh", ["-o", `ControlPath=${MUX_PATH}`, "-O", "exit", `ubuntu@${CLOUD.eip}`], { stdio: "ignore", timeout: 8_000 }); } catch {}
+      try { unlinkSync(MUX_PATH); } catch {}
+      execFileSync("sleep", ["20"]);
+    }
   }
   throw last;
 }
 async function sshFireUntilReady(startScript, readyPath, nonce, deadlineMs = 8 * 60_000) {
   const deadline = Date.now() + deadlineMs;
   while (Date.now() < deadline) {
+    // Check BEFORE firing: a previous iteration's instance may just have
+    // become ready; firing again would kill it mid-initialization (thrash).
+    try { if (sshOnce(`grep -l '"boot_nonce": *"${nonce}"' ${readyPath} 2>/dev/null && echo YES`, 25_000).includes("YES")) return true; } catch {}
     try { sshOnce(startScript, 45_000); } catch {}
-    execFileSync("sleep", ["6"]);
-    let ready = false;
-    try { ready = sshOnce(`grep -l '"boot_nonce": *"${nonce}"' ${readyPath} 2>/dev/null && echo YES`, 25_000).includes("YES"); } catch {}
-    if (ready) return true;
+    execFileSync("sleep", ["10"]);
   }
   return false;
 }
 let ctlTunnel = null;
 function startCtlTunnel() {
+  // ExitOnForwardFailure: a failed local bind (stale holder from a previous
+  // run) must kill this ssh so the respawn loop retries — otherwise the
+  // tunnel stays ESTABLISHED with NO forwarding and every ctl call hangs.
   ctlTunnel = spawn("bash", ["-lc",
-    `while true; do ssh ${SSH_BASE.map((s) => (s.includes(" ") ? `'${s}'` : s)).join(" ")} -N -L 18199:127.0.0.1:18199; sleep 5; done`],
+    // Respawn gently: a 5s respawn storm during a port-22 blacklist window is
+    // precisely what keeps the source IP blacklisted (run6 evidence).
+    `while true; do ssh -o ExitOnForwardFailure=yes ${SSH_BASE.map((s) => (s.includes(" ") ? `'${s}'` : s)).join(" ")} -N -L 18199:127.0.0.1:18199; sleep 30; done`],
     { stdio: "ignore", detached: true });
   ctlTunnel.unref();
 }
-function stopCtlTunnel() { try { ctlTunnel?.kill("SIGTERM"); } catch {} }
+function stopCtlTunnel() {
+  try { ctlTunnel?.kill("SIGTERM"); } catch {}
+  // The tunnel's ssh child survives a killed bash (detached): kill by match.
+  try { execFileSync("pkill", ["-f", "ssh.*-L 18199:127.0.0.1:18199"], { stdio: "ignore" }); } catch {}
+}
 function gwAdmin(script, timeoutMs = 60_000) {
-  for (let t = 0; t < 3; t++) {
+  for (let t = 0; t < 5; t++) {
     try { return { output: sshRemote(script, timeoutMs) }; } catch {}
   }
   return { output: "[GWADMIN-ERR] ssh unreachable" };
@@ -106,8 +130,11 @@ function gwAdmin(script, timeoutMs = 60_000) {
 
 // ---- public vantage (workstation = independent public client; gateway =
 // hairpin corroboration) -------------------------------------------------------
-function localCurl(path, { timeout = 20 } = {}) {
-  const r = spawn("curl", ["-sS", "-o", "/tmp/cj6e3.body", "-w", "HTTP=%{http_code}\n", "--max-time", String(timeout),
+function localCurl(path, { timeout = 20, token = null } = {}) {
+  // --noproxy '*': the WSL shell exports http_proxy 127.0.0.1:10808 and curl
+  // honors it, silently routing the "public client" through a local proxy.
+  const r = spawn("curl", ["-sS", "--noproxy", "*", "-o", "/tmp/cj6e3.body", "-w", "HTTP=%{http_code}\n", "--max-time", String(timeout),
+    ...(token == null ? [] : ["-H", `Authorization: Bearer ${token}`]),
     `${PUBLIC_URL}${path}`], { encoding: "utf8" });
   return new Promise((resolve) => {
     let out = "";
@@ -128,7 +155,8 @@ async function curlPublic(path, opts = {}) {
 }
 async function curlVantage(path, opts = {}) {
   for (let t = 0; t < 3; t++) {
-    const r = gwAdmin(`curl -sS -o /tmp/cj6v.body -w "HTTP=%{http_code}" --max-time ${opts.timeout ?? 20} ${PUBLIC_URL}${path}; echo; echo "BODY=$(head -c 200 /tmp/cj6v.body 2>/dev/null)"`);
+    const auth = opts.token == null ? "" : `-H "Authorization: Bearer ${opts.token}"`;
+    const r = gwAdmin(`curl -sS --noproxy '*' -o /tmp/cj6v.body -w "HTTP=%{http_code}" --max-time ${opts.timeout ?? 20} ${auth} ${PUBLIC_URL}${path}; echo; echo "BODY=$(head -c 200 /tmp/cj6v.body 2>/dev/null)"`);
     const m = /HTTP=(\d{3})/.exec(r.output);
     const status = m ? Number(m[1]) : 0;
     if (status !== 0) return { status, body: /BODY=(.*)/.exec(r.output)?.[1] ?? "", raw: r.output.slice(0, 300) };
@@ -158,7 +186,7 @@ async function startCell(mode) {
   const nonce = randomBytes(8).toString("hex");
   const rmDb = mode === "full" ? `rm -f ${DB_GW} ${DB_GW}-wal ${DB_GW}-shm;` : "";
   const fired = await sshFireUntilReady(
-    `fuser -k 18190/tcp 18100/tcp 18199/tcp 2>/dev/null; sleep 1; rm -f ${GW_HERE}/var/cell-plane-${RUN}.ready; ${rmDb} cd /opt/runx && nohup env ${cellEnv(mode, nonce)} /usr/local/bin/node --experimental-transform-types ${GW_HERE}/cell-plane.mjs >> /home/ubuntu/cell-${RUN}-${mode}.log 2>&1 < /dev/null & echo "PID=$!"`,
+    `fuser -k 18190/tcp 18100/tcp 18199/tcp 2>/dev/null; sleep 1; rm -f ${GW_HERE}/var/cell-plane-${RUN}.ready; ${rmDb} cd /opt/runx; nohup env ${cellEnv(mode, nonce)} /usr/local/bin/node --experimental-transform-types ${GW_HERE}/cell-plane.mjs >> /home/ubuntu/cell-${RUN}-${mode}.log 2>&1 < /dev/null & echo "PID=$!"`,
     `${GW_HERE}/var/cell-plane-${RUN}.ready`, nonce);
   if (!fired) {
     let tail = "";
@@ -268,7 +296,12 @@ async function startAgentB() {
     `I460_WORKER_HOST=${CLOUD.workerPriv}`,
     `I460_AGENT_SECRET=${AGENT_SECRET}`,
   ].join(" ");
-  await sshRemote(`fuser -k 28199/tcp 2>/dev/null; pkill -f 'restart-e3/agent.mjs' 2>/dev/null; sleep 1; cd /opt/runx && nohup env ${env} /usr/local/bin/node --experimental-transform-types ${GW_HERE}/agent.mjs >> /home/ubuntu/agent-b-${RUN}.log 2>&1 < /dev/null & echo "AGENT_PID=$!"`);
+  // "cd X && nohup ... &" is poison over ssh: && groups into a subshell that
+  // keeps the session's stdout open while it waits on the daemon, so the ssh
+  // session never closes and every execFileSync hits its timeout (the daemon
+  // DID start remotely). With ";" the backgrounded job is a single fully-
+  // redirected command — the channel closes immediately. (run9/10 root cause)
+  await sshRemote(`fuser -k 28199/tcp 2>/dev/null; [ -f /tmp/i460-agent-b.pid ] && kill $(cat /tmp/i460-agent-b.pid) 2>/dev/null; sleep 1; cd /opt/runx; nohup env ${env} /usr/local/bin/node --experimental-transform-types ${GW_HERE}/agent.mjs >> /home/ubuntu/agent-b-${RUN}.log 2>&1 < /dev/null & echo $! > /tmp/i460-agent-b.pid; echo "AGENT_PID=$(cat /tmp/i460-agent-b.pid)"`);
 }
 async function startServe() {
   const env = [
@@ -279,10 +312,10 @@ async function startServe() {
     `ECF_V06_APPROVED_TARGET_IPV4=${CLOUD.workerPriv}`,
     `ECF_V06_APPROVED_TARGET_PORT=18102`,
   ].join(" ");
-  await sshRemote(`fuser -k 18190/tcp 18100/tcp 2>/dev/null; sleep 1; cd /opt/runx && nohup env ${env} /usr/local/bin/node --experimental-transform-types packages/cli/src/main.ts serve --dev --config ${SERVE_CONFIG} --operator-exposure-profile ${PROFILE_PATH} >> ${SERVE_LOG} 2>&1 < /dev/null & echo "SERVE_PID=$!"`);
+  await sshRemote(`fuser -k 18190/tcp 18100/tcp 2>/dev/null; sleep 1; cd /opt/runx; nohup env ${env} /usr/local/bin/node --experimental-transform-types packages/cli/src/main.ts serve --dev --config ${SERVE_CONFIG} --operator-exposure-profile ${PROFILE_PATH} >> ${SERVE_LOG} 2>&1 < /dev/null & echo "SERVE_PID=$!"`);
 }
 async function stopServe() {
-  const r = gwAdmin(`pkill -TERM -f 'packages/cli/src/main.ts serve' 2>/dev/null; sleep 2; fuser -k 18190/tcp 18100/tcp 2>/dev/null; sleep 1; echo stopped; tail -c 900 ${SERVE_LOG}`);
+  const r = gwAdmin(`pkill -TERM -f 'packages/cli/src/main.ts [s]erve' 2>/dev/null; sleep 2; fuser -k 18190/tcp 18100/tcp 2>/dev/null; sleep 1; echo stopped; tail -c 900 ${SERVE_LOG}`);
   return r.output;
 }
 /** Wait until the serve log reports the publish outcome; returns the log tail. */
@@ -307,22 +340,29 @@ async function main() {
 
   // ---------- R1: gen1 publish, same FQDN 200 worker A
   const st0 = await startCell("full");
+  // The product loopback proxy fails CLOSED on tokenless requests (403
+  // "request denied"). The public client authenticates end-to-end with the
+  // per-compose operator bearer surfaced by ctl /state (run9 contract).
+  const BEARER1 = st0.operator_bearer;
   const h0 = await hits();
-  const r1a = await curlPublic("/e/exposure-cj6e3/");
-  const r1b = await curlPublic("/e/exposure-cj6e3/");
+  const r1a = await curlPublic("/e/exposure-cj6e3/", { token: BEARER1 });
+  const r1b = await curlPublic("/e/exposure-cj6e3/", { token: BEARER1 });
+  const r1anon = await curlPublic("/e/exposure-cj6e3/");
   const h1 = await hits();
-  const rv1 = await curlVantage("/e/exposure-cj6e3/");
-  const r1ok = r1a.status === 200 && /worker-response-A/.test(r1a.body) && r1b.status === 200 &&
-    /worker-response-A/.test(r1b.body) && h1?.a?.hits === h0?.a?.hits + 2 && rv1.status === 200 && /worker-response-A/.test(rv1.body);
-  log("R1", "requests", "gen1 public publish; same FQDN 200 worker-response-A x2 + vantage", {
-    r1a: r1a.status, r1b: r1b.status, vantage: rv1.status, hitsBefore: h0?.a?.hits, hitsAfter: h1?.a?.hits,
+  const rv1 = await curlVantage("/e/exposure-cj6e3/", { token: BEARER1 });
+  const r1ok = BEARER1 != null && BEARER1.length >= 32 &&
+    r1a.status === 200 && /worker-response-A/.test(r1a.body) && r1b.status === 200 &&
+    /worker-response-A/.test(r1b.body) && r1anon.status === 403 &&
+    h1?.a?.hits === h0?.a?.hits + 2 && rv1.status === 200 && /worker-response-A/.test(rv1.body);
+  log("R1", "requests", "gen1 public publish; same FQDN 200 worker-response-A x2 + vantage; tokenless fenced 403", {
+    r1a: r1a.status, r1b: r1b.status, anon: r1anon.status, vantage: rv1.status, hitsBefore: h0?.a?.hits, hitsAfter: h1?.a?.hits,
     exposure: st0.exposure, factsA: st0.factsA });
-  verdict("R1", r1ok ? "PASS" : "FAIL", "same FQDN served worker A 200 x2 through the real public https path (gen1 public route); worker counter +2; gateway hairpin corroborated", { r1a: r1a.status, r1b: r1b.status, vantage: rv1.status });
+  verdict("R1", r1ok ? "PASS" : "FAIL", "same FQDN served worker A 200 x2 through the real public https path (gen1 public route, operator bearer); worker counter +2; tokenless request fail-closed 403; gateway hairpin corroborated", { r1a: r1a.status, r1b: r1b.status, anon: r1anon.status, vantage: rv1.status });
 
   // ---------- R2: revoke A owner/lease -> 503, exposure record untouched
   const rel = await ctl("release-allocation", "POST");
-  const r2a = await curlPublic("/e/exposure-cj6e3/");
-  const r2b = await curlPublic("/e/exposure-cj6e3/");
+  const r2a = await curlPublic("/e/exposure-cj6e3/", { token: BEARER1 });
+  const r2b = await curlPublic("/e/exposure-cj6e3/", { token: BEARER1 });
   const st2 = await ctl("state");
   const r2ok = (rel.status === "RELEASED" || rel.status === "ALREADY_RELEASED") &&
     r2a.status === 503 && r2b.status === 503 &&
@@ -344,6 +384,9 @@ async function main() {
   verdict("R3", r3ok ? "PASS" : "FAIL", "shipped service.setDesired re-admitted the pinned service onto replacement owner B (ADMITTED), worker-B authenticated evidence marked READY(B); old owner-A evidence replay DENIED", { readmit: rebind.readmit?.phase, runningB: rebind.runningB?.state, stale: stale.stale?.state });
 
   // ---------- R4: kill cell-plane; stock ecf serve restart with gen2 profile
+  // Anchor worker-A's counter AFTER all R1 A-traffic (incl. the vantage hit):
+  // h1 was captured before rv1, so anchoring "A frozen" on h1 is off-by-one.
+  const hA1 = await gwHits();
   await stopCell();
   let r4down = await curlPublic("/e/exposure-cj6e3/", { timeout: 15 });
   log("R4", "outage", "cell-plane killed; public path before restart", { status: r4down.status });
@@ -357,16 +400,18 @@ async function main() {
   await sleep(1_500);
   await startServe();
   const so = await awaitServeOutcome();
-  const g4a = await curlPublic("/e/exposure-cj6e3/");
-  const g4b = await curlPublic("/e/exposure-cj6e3/");
-  const hB4 = gwHits();
-  const rv4 = await curlVantage("/e/exposure-cj6e3/");
+  const g4a = await curlPublic("/e/exposure-cj6e3/", { token: OP_BEARER });
+  const g4b = await curlPublic("/e/exposure-cj6e3/", { token: OP_BEARER });
+  let hB4 = await gwHits();
+  if (hB4 == null) { await sleep(3_000); hB4 = await gwHits(); }
+  const rv4 = await curlVantage("/e/exposure-cj6e3/", { token: OP_BEARER });
   const r4ok = so.outcome === "HEALTHY" && (r4down.status === 503 || r4down.status === 0) &&
     g4a.status === 200 && /worker-response-B/.test(g4a.body) && g4b.status === 200 && /worker-response-B/.test(g4b.body) &&
-    rv4.status === 200 && /worker-response-B/.test(rv4.body) && hB4 != null && hB4.b?.hits >= 2 && hB4.a?.hits === h1?.a?.hits;
+    rv4.status === 200 && /worker-response-B/.test(rv4.body) && hB4 != null && hA1 != null &&
+    hB4.b?.hits >= 2 && hB4.a?.hits === hA1.a?.hits;
   log("R4", "restart", "stock ecf serve + gen2 protected profile -> publish outcome; same FQDN 200 worker-response-B", {
     downBefore: r4down.status, serveOutcome: so.outcome, serveLog: so.log.slice(0, 400),
-    g4a: g4a.status, g4b: g4b.status, vantage: rv4.status, hitsA: hB4?.a?.hits, hitsB: hB4?.b?.hits });
+    g4a: g4a.status, g4b: g4b.status, vantage: rv4.status, hitsA_anchor: hA1?.a?.hits, hitsA: hB4?.a?.hits, hitsB: hB4?.b?.hits });
   verdict("R4", r4ok ? "PASS" : "FAIL", "STOCK `ecf serve` restart with a new-generation protected Operator Profile (gen2, fresh nonce, worker-B private target) on the SAME durable store published HEALTHY; the same FQDN recovered 200 and traffic verifiably reached worker B (worker A frozen)", { serveOutcome: so.outcome, g4a: g4a.status, g4b: g4b.status, vantage: rv4.status });
   if (so.outcome !== "HEALTHY") {
     const tail = gwAdmin(`tail -c 2000 ${SERVE_LOG}`).output;
@@ -398,8 +443,8 @@ async function main() {
   await sshRemote(`rm -f ${SERVE_LOG}`);
   await startServe();
   const so2 = await awaitServeOutcome(3 * 60_000);
-  const g6 = await curlPublic("/e/exposure-cj6e3/");
-  const rv6 = await curlVantage("/e/exposure-cj6e3/");
+  const g6 = await curlPublic("/e/exposure-cj6e3/", { token: OP_BEARER });
+  const rv6 = await curlVantage("/e/exposure-cj6e3/", { token: OP_BEARER });
   const replayRefused = so2.outcome === "REFUSED" && /route already published/.test(so2.log);
   const r6ok = replayRefused && g6.status === 200 && /worker-response-B/.test(g6.body) && rv6.status === 200;
   log("R6", "idempotent-restart", "same profile restart -> publisher replay refusal; route keeps serving B", {
@@ -408,17 +453,17 @@ async function main() {
 
   // ---------- evidence capture (before teardown)
   const stopOut = await stopServe();
-  gwAdmin(`pkill -f 'restart-e3/agent.mjs' 2>/dev/null; true`);
+  gwAdmin(`[ -f /tmp/i460-agent-b.pid ] && kill $(cat /tmp/i460-agent-b.pid) 2>/dev/null; true`);
   await sleep(1_000);
   const dbSnap = gwAdmin(`cp ${DB_GW} /home/ubuntu/cp-cj6e3-final.sqlite && ls -la /home/ubuntu/cp-cj6e3-final.sqlite`);
   log("EVIDENCE", "capture", "serve stopped; DB snapshot taken", { stop: stopOut.slice(-400), db: dbSnap.output.slice(0, 200) });
   try {
-    execFileSync("scp", ["-i", SSH_KEY, "-o", "StrictHostKeyChecking=accept-new",
+    execFileSync("scp", ["-i", SSH_KEY, "-o", "StrictHostKeyChecking=accept-new", ...SSH_MUX,
       `ubuntu@${CLOUD.eip}:/home/ubuntu/cp-cj6e3-final.sqlite`, join(HERE, "cp-cj6e3-final.sqlite")], { timeout: 120_000 });
-    execFileSync("scp", ["-i", SSH_KEY, "-o", "StrictHostKeyChecking=accept-new",
+    execFileSync("scp", ["-i", SSH_KEY, "-o", "StrictHostKeyChecking=accept-new", ...SSH_MUX,
       `ubuntu@${CLOUD.eip}:${GW_HERE}/events-remote.ndjson`, join(HERE, "events-remote.ndjson")], { timeout: 120_000 });
     for (const f of [`cell-${RUN}-full.log`, `cell-${RUN}-fence.log`, `agent-b-${RUN}.log`, `serve-cj6e3.log`]) {
-      try { execFileSync("scp", ["-i", SSH_KEY, "-o", "StrictHostKeyChecking=accept-new", `ubuntu@${CLOUD.eip}:/home/ubuntu/${f}`, join(HERE, f)], { timeout: 60_000 }); } catch {}
+      try { execFileSync("scp", ["-i", SSH_KEY, "-o", "StrictHostKeyChecking=accept-new", ...SSH_MUX, `ubuntu@${CLOUD.eip}:/home/ubuntu/${f}`, join(HERE, f)], { timeout: 60_000 }); } catch {}
     }
     log("EVIDENCE", "capture", "remote evidence pulled to WSL harness dir", {});
   } catch (e) { log("EVIDENCE", "capture-failed", String(e).slice(0, 300), {}); }
@@ -434,9 +479,13 @@ async function main() {
   log("DONE", "summary", "driver complete", { results: Object.fromEntries(Object.entries(results).map(([k, v]) => [k, v.status])) });
   stopCtlTunnel();
 }
+// Keep-alive: every long-lived child here is detached+unref'd, so a drained
+// event loop would exit(0) silently mid-oracle (observed twice on WSL). A
+// ref'd idle timer makes an early exit impossible; a real end clears it.
+const keepAlive = setInterval(() => {}, 60_000);
 main().catch((e) => {
   log("FATAL", "driver", String(e?.stack ?? e).slice(0, 1200));
   try { writeFileSync(join(HERE, "e3-result.json"), JSON.stringify({ at: new Date().toISOString(), fatal: String(e).slice(0, 500), results }, null, 2)); } catch {}
   stopCtlTunnel();
   process.exit(1);
-});
+}).finally(() => clearInterval(keepAlive));

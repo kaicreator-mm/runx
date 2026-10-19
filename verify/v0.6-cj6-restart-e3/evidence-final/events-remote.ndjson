@@ -1,0 +1,604 @@
+{"t":"2026-10-19T03:49:58.164Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"CP api listening (real createControlPlane)","detail":{"port":18190}}
+{"t":"2026-10-19T03:49:58.165Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"product operator proxy bound loopback-only","detail":{"requested":18100,"bound":18100}}
+{"t":"2026-10-19T03:49:58.824Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"A restarted on private worker VM","detail":{"host":"10.60.1.7","port":18101}}
+{"t":"2026-10-19T03:49:59.066Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"B restarted on private worker VM","detail":{"host":"10.60.1.7","port":18102}}
+{"t":"2026-10-19T03:49:59.067Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"control surface listening (harness-owned)","detail":{"port":18199,"mode":"full"}}
+{"t":"2026-10-19T03:49:59.233Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"environment a READY committed","detail":{"env_id":"env-5e18d3686e66f0b3431638f958735e4368e2e3b9","owner_id":"env-owner-b3940b6f62d65ea5a1ffdce03cf4d4d34903a232"}}
+{"t":"2026-10-19T03:49:59.317Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"service start on env a","detail":{"outcome":{"state":"QUEUED","intent_id":"execute:env-op-573c8e1b5a9440d932354c1d10d9d6287204efdd"}}}
+{"t":"2026-10-19T03:49:59.645Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"a restarted on private worker VM","detail":{"host":"10.60.1.7","port":18101}}
+{"t":"2026-10-19T03:49:59.669Z","run":"e3","proc":"cell-plane","mode":"full","step":"agent","note":"service-running reported (a)","detail":{"result":{"state":"READY","revision":2}}}
+{"t":"2026-10-19T03:49:59.669Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"service READY(A) via authenticated running evidence","detail":{"facts":{"env_id":"env-5e18d3686e66f0b3431638f958735e4368e2e3b9","owner_id":"env-owner-b3940b6f62d65ea5a1ffdce03cf4d4d34903a232","generation":1,"lease_id":"lease-0cb9aefb-1245-4b1f-b95d-473549a84130","epoch":1,"allocation_id":"alloc_a41a2de060f11a84616e94a41ed0cf98","side":"a","revision_id":"revision-cj6e3-a"}}}
+{"t":"2026-10-19T03:49:59.731Z","run":"e3","proc":"cell-plane","mode":"full","step":"receipt","note":"provider-owned evidence gathered","detail":{"checks":{"nginx":"active","listen443":true,"public_probe":{"http_status":403,"reached":true},"pinned_eip":"43.156.48.148"},"exposure_id":"exposure-cj6e3","route_generation":1}}
+{"t":"2026-10-19T03:49:59.748Z","run":"e3","proc":"cell-plane","mode":"full","step":"publish","note":"gen1 publishApprovedV06Exposure() result","detail":{"state":"HEALTHY","exposure_id":"exposure-cj6e3","route_generation":1}}
+{"t":"2026-10-19T03:49:59.748Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"ready","detail":{"mode":"full"}}
+{"t":"2026-10-19T04:08:40.290Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"CP api listening (real createControlPlane)","detail":{"port":18190}}
+{"t":"2026-10-19T04:08:40.292Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"product operator proxy bound loopback-only","detail":{"requested":18100,"bound":18100}}
+{"t":"2026-10-19T04:08:40.954Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"A restarted on private worker VM","detail":{"host":"10.60.1.7","port":18101}}
+{"t":"2026-10-19T04:08:41.236Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"B restarted on private worker VM","detail":{"host":"10.60.1.7","port":18102}}
+{"t":"2026-10-19T04:08:41.236Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"control surface listening (harness-owned)","detail":{"port":18199,"mode":"full"}}
+{"t":"2026-10-19T04:08:41.324Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"environment a READY committed","detail":{"env_id":"env-5e18d3686e66f0b3431638f958735e4368e2e3b9","owner_id":"env-owner-b3940b6f62d65ea5a1ffdce03cf4d4d34903a232"}}
+{"t":"2026-10-19T04:08:41.369Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"service start on env a","detail":{"outcome":{"state":"QUEUED","intent_id":"execute:env-op-573c8e1b5a9440d932354c1d10d9d6287204efdd"}}}
+{"t":"2026-10-19T04:08:41.681Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"a restarted on private worker VM","detail":{"host":"10.60.1.7","port":18101}}
+{"t":"2026-10-19T04:08:41.696Z","run":"e3","proc":"cell-plane","mode":"full","step":"agent","note":"service-running reported (a)","detail":{"result":{"state":"READY","revision":2}}}
+{"t":"2026-10-19T04:08:41.696Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"service READY(A) via authenticated running evidence","detail":{"facts":{"env_id":"env-5e18d3686e66f0b3431638f958735e4368e2e3b9","owner_id":"env-owner-b3940b6f62d65ea5a1ffdce03cf4d4d34903a232","generation":1,"lease_id":"lease-3e1f32a6-1d05-4d49-9e38-fe007f8dcac6","epoch":1,"allocation_id":"alloc_a41a2de060f11a84616e94a41ed0cf98","side":"a","revision_id":"revision-cj6e3-a"}}}
+{"t":"2026-10-19T04:08:41.740Z","run":"e3","proc":"cell-plane","mode":"full","step":"receipt","note":"provider-owned evidence gathered","detail":{"checks":{"nginx":"active","listen443":true,"public_probe":{"http_status":403,"reached":true},"pinned_eip":"43.156.48.148"},"exposure_id":"exposure-cj6e3","route_generation":1}}
+{"t":"2026-10-19T04:08:41.749Z","run":"e3","proc":"cell-plane","mode":"full","step":"publish","note":"gen1 publishApprovedV06Exposure() result","detail":{"state":"HEALTHY","exposure_id":"exposure-cj6e3","route_generation":1}}
+{"t":"2026-10-19T04:08:41.750Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"ready","detail":{"mode":"full"}}
+{"t":"2026-10-19T04:09:38.354Z","run":"e3","proc":"cell-plane","mode":"full","step":"release","note":"allocation releaseEnvironment (real ALLOC001 revoke of owner A)","detail":{"status":"RELEASED"}}
+{"t":"2026-10-19T04:09:38.873Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"environment b READY committed","detail":{"env_id":"env-b58f40c2b7713aa7e9c5e6c6cc2f258231285004","owner_id":"env-owner-7ae00ad3080b5e2eac25e74dc20a89b5b1b90ca6"}}
+{"t":"2026-10-19T04:09:38.873Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"env-b READY with owner B (fresh allocation, idle)","detail":{"env_id":"env-b58f40c2b7713aa7e9c5e6c6cc2f258231285004","owner":"env-owner-7ae00ad3080b5e2eac25e74dc20a89b5b1b90ca6"}}
+{"t":"2026-10-19T04:09:38.953Z","run":"e3","proc":"cell-plane","mode":"full","step":"rebind","note":"bounded re-admission via shipped service.setDesired command","detail":{"operation_id":"env-op-1d12d905cf68c5b8d9d60347c9254f0fe7253f9f","resource_ref":"service-cj6e3","phase":"ADMITTED","observed_at":"2026-10-19T04:09:38.953Z"}}
+{"t":"2026-10-19T04:09:39.385Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"b restarted on private worker VM","detail":{"host":"10.60.1.7","port":18102}}
+{"t":"2026-10-19T04:09:39.396Z","run":"e3","proc":"cell-plane","mode":"full","step":"agent","note":"service-running reported (b)","detail":{"result":{"state":"READY","revision":4}}}
+{"t":"2026-10-19T04:09:39.396Z","run":"e3","proc":"cell-plane","mode":"full","step":"rebind","note":"worker-B authenticated running evidence","detail":{"state":"READY","revision":4}}
+{"t":"2026-10-19T04:09:39.443Z","run":"e3","proc":"cell-plane","mode":"full","step":"fence","note":"old owner A running evidence replay","detail":{"state":"DENIED"}}
+{"t":"2026-10-19T04:32:21.677Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"CP api listening (real createControlPlane)","detail":{"port":18190}}
+{"t":"2026-10-19T04:32:21.679Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"product operator proxy bound loopback-only","detail":{"requested":18100,"bound":18100}}
+{"t":"2026-10-19T04:32:22.341Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"A restarted on private worker VM","detail":{"host":"10.60.1.7","port":18101}}
+{"t":"2026-10-19T04:32:22.618Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"B restarted on private worker VM","detail":{"host":"10.60.1.7","port":18102}}
+{"t":"2026-10-19T04:32:22.619Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"control surface listening (harness-owned)","detail":{"port":18199,"mode":"full"}}
+{"t":"2026-10-19T04:32:22.712Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"environment a READY committed","detail":{"env_id":"env-5e18d3686e66f0b3431638f958735e4368e2e3b9","owner_id":"env-owner-b3940b6f62d65ea5a1ffdce03cf4d4d34903a232"}}
+{"t":"2026-10-19T04:32:22.747Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"service start on env a","detail":{"outcome":{"state":"QUEUED","intent_id":"execute:env-op-573c8e1b5a9440d932354c1d10d9d6287204efdd"}}}
+{"t":"2026-10-19T04:32:23.081Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"a restarted on private worker VM","detail":{"host":"10.60.1.7","port":18101}}
+{"t":"2026-10-19T04:32:23.095Z","run":"e3","proc":"cell-plane","mode":"full","step":"agent","note":"service-running reported (a)","detail":{"result":{"state":"READY","revision":2}}}
+{"t":"2026-10-19T04:32:23.095Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"service READY(A) via authenticated running evidence","detail":{"facts":{"env_id":"env-5e18d3686e66f0b3431638f958735e4368e2e3b9","owner_id":"env-owner-b3940b6f62d65ea5a1ffdce03cf4d4d34903a232","generation":1,"lease_id":"lease-91004061-64c9-4dcf-beaf-7e28a9ebe1d6","epoch":1,"allocation_id":"alloc_a41a2de060f11a84616e94a41ed0cf98","side":"a","revision_id":"revision-cj6e3-a"}}}
+{"t":"2026-10-19T04:32:23.142Z","run":"e3","proc":"cell-plane","mode":"full","step":"receipt","note":"provider-owned evidence gathered","detail":{"checks":{"nginx":"active","listen443":true,"public_probe":{"http_status":403,"reached":true},"pinned_eip":"43.156.48.148"},"exposure_id":"exposure-cj6e3","route_generation":1}}
+{"t":"2026-10-19T04:32:23.151Z","run":"e3","proc":"cell-plane","mode":"full","step":"publish","note":"gen1 publishApprovedV06Exposure() result","detail":{"state":"HEALTHY","exposure_id":"exposure-cj6e3","route_generation":1}}
+{"t":"2026-10-19T04:32:23.151Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"ready","detail":{"mode":"full"}}
+{"t":"2026-10-19T04:34:49.156Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"CP api listening (real createControlPlane)","detail":{"port":18190}}
+{"t":"2026-10-19T04:34:49.158Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"product operator proxy bound loopback-only","detail":{"requested":18100,"bound":18100}}
+{"t":"2026-10-19T04:34:49.817Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"A restarted on private worker VM","detail":{"host":"10.60.1.7","port":18101}}
+{"t":"2026-10-19T04:34:50.106Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"B restarted on private worker VM","detail":{"host":"10.60.1.7","port":18102}}
+{"t":"2026-10-19T04:34:50.107Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"control surface listening (harness-owned)","detail":{"port":18199,"mode":"full"}}
+{"t":"2026-10-19T04:34:50.191Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"environment a READY committed","detail":{"env_id":"env-5e18d3686e66f0b3431638f958735e4368e2e3b9","owner_id":"env-owner-b3940b6f62d65ea5a1ffdce03cf4d4d34903a232"}}
+{"t":"2026-10-19T04:34:50.227Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"service start on env a","detail":{"outcome":{"state":"QUEUED","intent_id":"execute:env-op-573c8e1b5a9440d932354c1d10d9d6287204efdd"}}}
+{"t":"2026-10-19T04:34:50.550Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"a restarted on private worker VM","detail":{"host":"10.60.1.7","port":18101}}
+{"t":"2026-10-19T04:34:50.564Z","run":"e3","proc":"cell-plane","mode":"full","step":"agent","note":"service-running reported (a)","detail":{"result":{"state":"READY","revision":2}}}
+{"t":"2026-10-19T04:34:50.564Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"service READY(A) via authenticated running evidence","detail":{"facts":{"env_id":"env-5e18d3686e66f0b3431638f958735e4368e2e3b9","owner_id":"env-owner-b3940b6f62d65ea5a1ffdce03cf4d4d34903a232","generation":1,"lease_id":"lease-d2aaec48-fef7-485f-932d-e4e41e33a159","epoch":1,"allocation_id":"alloc_a41a2de060f11a84616e94a41ed0cf98","side":"a","revision_id":"revision-cj6e3-a"}}}
+{"t":"2026-10-19T04:34:50.608Z","run":"e3","proc":"cell-plane","mode":"full","step":"receipt","note":"provider-owned evidence gathered","detail":{"checks":{"nginx":"active","listen443":true,"public_probe":{"http_status":403,"reached":true},"pinned_eip":"43.156.48.148"},"exposure_id":"exposure-cj6e3","route_generation":1}}
+{"t":"2026-10-19T04:34:50.617Z","run":"e3","proc":"cell-plane","mode":"full","step":"publish","note":"gen1 publishApprovedV06Exposure() result","detail":{"state":"HEALTHY","exposure_id":"exposure-cj6e3","route_generation":1}}
+{"t":"2026-10-19T04:34:50.617Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"ready","detail":{"mode":"full"}}
+{"t":"2026-10-19T04:36:04.124Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"CP api listening (real createControlPlane)","detail":{"port":18190}}
+{"t":"2026-10-19T04:36:04.125Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"product operator proxy bound loopback-only","detail":{"requested":18100,"bound":18100}}
+{"t":"2026-10-19T04:36:04.794Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"A restarted on private worker VM","detail":{"host":"10.60.1.7","port":18101}}
+{"t":"2026-10-19T04:36:05.088Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"B restarted on private worker VM","detail":{"host":"10.60.1.7","port":18102}}
+{"t":"2026-10-19T04:36:05.089Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"control surface listening (harness-owned)","detail":{"port":18199,"mode":"full"}}
+{"t":"2026-10-19T04:36:05.173Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"environment a READY committed","detail":{"env_id":"env-5e18d3686e66f0b3431638f958735e4368e2e3b9","owner_id":"env-owner-b3940b6f62d65ea5a1ffdce03cf4d4d34903a232"}}
+{"t":"2026-10-19T04:36:05.209Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"service start on env a","detail":{"outcome":{"state":"QUEUED","intent_id":"execute:env-op-573c8e1b5a9440d932354c1d10d9d6287204efdd"}}}
+{"t":"2026-10-19T04:36:05.536Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"a restarted on private worker VM","detail":{"host":"10.60.1.7","port":18101}}
+{"t":"2026-10-19T04:36:05.549Z","run":"e3","proc":"cell-plane","mode":"full","step":"agent","note":"service-running reported (a)","detail":{"result":{"state":"READY","revision":2}}}
+{"t":"2026-10-19T04:36:05.550Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"service READY(A) via authenticated running evidence","detail":{"facts":{"env_id":"env-5e18d3686e66f0b3431638f958735e4368e2e3b9","owner_id":"env-owner-b3940b6f62d65ea5a1ffdce03cf4d4d34903a232","generation":1,"lease_id":"lease-74935a26-8919-442f-8479-d7024b5ac499","epoch":1,"allocation_id":"alloc_a41a2de060f11a84616e94a41ed0cf98","side":"a","revision_id":"revision-cj6e3-a"}}}
+{"t":"2026-10-19T04:36:05.611Z","run":"e3","proc":"cell-plane","mode":"full","step":"receipt","note":"provider-owned evidence gathered","detail":{"checks":{"nginx":"active","listen443":true,"public_probe":{"http_status":403,"reached":true},"pinned_eip":"43.156.48.148"},"exposure_id":"exposure-cj6e3","route_generation":1}}
+{"t":"2026-10-19T04:36:05.619Z","run":"e3","proc":"cell-plane","mode":"full","step":"publish","note":"gen1 publishApprovedV06Exposure() result","detail":{"state":"HEALTHY","exposure_id":"exposure-cj6e3","route_generation":1}}
+{"t":"2026-10-19T04:36:05.620Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"ready","detail":{"mode":"full"}}
+{"t":"2026-10-19T04:40:16.519Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"CP api listening (real createControlPlane)","detail":{"port":18190}}
+{"t":"2026-10-19T04:40:16.521Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"product operator proxy bound loopback-only","detail":{"requested":18100,"bound":18100}}
+{"t":"2026-10-19T04:40:17.192Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"A restarted on private worker VM","detail":{"host":"10.60.1.7","port":18101}}
+{"t":"2026-10-19T04:40:17.483Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"B restarted on private worker VM","detail":{"host":"10.60.1.7","port":18102}}
+{"t":"2026-10-19T04:40:17.483Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"control surface listening (harness-owned)","detail":{"port":18199,"mode":"full"}}
+{"t":"2026-10-19T04:40:17.578Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"environment a READY committed","detail":{"env_id":"env-5e18d3686e66f0b3431638f958735e4368e2e3b9","owner_id":"env-owner-b3940b6f62d65ea5a1ffdce03cf4d4d34903a232"}}
+{"t":"2026-10-19T04:40:17.621Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"service start on env a","detail":{"outcome":{"state":"QUEUED","intent_id":"execute:env-op-573c8e1b5a9440d932354c1d10d9d6287204efdd"}}}
+{"t":"2026-10-19T04:40:17.951Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"a restarted on private worker VM","detail":{"host":"10.60.1.7","port":18101}}
+{"t":"2026-10-19T04:40:17.972Z","run":"e3","proc":"cell-plane","mode":"full","step":"agent","note":"service-running reported (a)","detail":{"result":{"state":"READY","revision":2}}}
+{"t":"2026-10-19T04:40:17.975Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"service READY(A) via authenticated running evidence","detail":{"facts":{"env_id":"env-5e18d3686e66f0b3431638f958735e4368e2e3b9","owner_id":"env-owner-b3940b6f62d65ea5a1ffdce03cf4d4d34903a232","generation":1,"lease_id":"lease-e61ca045-1aff-42c7-8148-ea2662ab26fe","epoch":1,"allocation_id":"alloc_a41a2de060f11a84616e94a41ed0cf98","side":"a","revision_id":"revision-cj6e3-a"}}}
+{"t":"2026-10-19T04:40:18.029Z","run":"e3","proc":"cell-plane","mode":"full","step":"receipt","note":"provider-owned evidence gathered","detail":{"checks":{"nginx":"active","listen443":true,"public_probe":{"http_status":403,"reached":true},"pinned_eip":"43.156.48.148"},"exposure_id":"exposure-cj6e3","route_generation":1}}
+{"t":"2026-10-19T04:40:18.043Z","run":"e3","proc":"cell-plane","mode":"full","step":"publish","note":"gen1 publishApprovedV06Exposure() result","detail":{"state":"HEALTHY","exposure_id":"exposure-cj6e3","route_generation":1}}
+{"t":"2026-10-19T04:40:18.043Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"ready","detail":{"mode":"full"}}
+{"t":"2026-10-19T04:50:14.475Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"CP api listening (real createControlPlane)","detail":{"port":18190}}
+{"t":"2026-10-19T04:50:14.477Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"product operator proxy bound loopback-only","detail":{"requested":18100,"bound":18100}}
+{"t":"2026-10-19T04:50:15.169Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"A restarted on private worker VM","detail":{"host":"10.60.1.7","port":18101}}
+{"t":"2026-10-19T04:50:15.456Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"B restarted on private worker VM","detail":{"host":"10.60.1.7","port":18102}}
+{"t":"2026-10-19T04:50:15.456Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"control surface listening (harness-owned)","detail":{"port":18199,"mode":"full"}}
+{"t":"2026-10-19T04:50:15.540Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"environment a READY committed","detail":{"env_id":"env-5e18d3686e66f0b3431638f958735e4368e2e3b9","owner_id":"env-owner-b3940b6f62d65ea5a1ffdce03cf4d4d34903a232"}}
+{"t":"2026-10-19T04:50:15.578Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"service start on env a","detail":{"outcome":{"state":"QUEUED","intent_id":"execute:env-op-573c8e1b5a9440d932354c1d10d9d6287204efdd"}}}
+{"t":"2026-10-19T04:50:15.926Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"a restarted on private worker VM","detail":{"host":"10.60.1.7","port":18101}}
+{"t":"2026-10-19T04:50:15.939Z","run":"e3","proc":"cell-plane","mode":"full","step":"agent","note":"service-running reported (a)","detail":{"result":{"state":"READY","revision":2}}}
+{"t":"2026-10-19T04:50:15.939Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"service READY(A) via authenticated running evidence","detail":{"facts":{"env_id":"env-5e18d3686e66f0b3431638f958735e4368e2e3b9","owner_id":"env-owner-b3940b6f62d65ea5a1ffdce03cf4d4d34903a232","generation":1,"lease_id":"lease-0404c1b9-065b-4281-a63c-6f832f325023","epoch":1,"allocation_id":"alloc_a41a2de060f11a84616e94a41ed0cf98","side":"a","revision_id":"revision-cj6e3-a"}}}
+{"t":"2026-10-19T04:50:15.987Z","run":"e3","proc":"cell-plane","mode":"full","step":"receipt","note":"provider-owned evidence gathered","detail":{"checks":{"nginx":"active","listen443":true,"public_probe":{"http_status":403,"reached":true},"pinned_eip":"43.156.48.148"},"exposure_id":"exposure-cj6e3","route_generation":1}}
+{"t":"2026-10-19T04:50:15.994Z","run":"e3","proc":"cell-plane","mode":"full","step":"publish","note":"gen1 publishApprovedV06Exposure() result","detail":{"state":"HEALTHY","exposure_id":"exposure-cj6e3","route_generation":1}}
+{"t":"2026-10-19T04:50:15.995Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"ready","detail":{"mode":"full"}}
+{"t":"2026-10-19T04:51:08.936Z","run":"e3","proc":"cell-plane","mode":"full","step":"release","note":"allocation releaseEnvironment (real ALLOC001 revoke of owner A)","detail":{"status":"RELEASED"}}
+{"t":"2026-10-19T04:51:09.574Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"environment b READY committed","detail":{"env_id":"env-b58f40c2b7713aa7e9c5e6c6cc2f258231285004","owner_id":"env-owner-7ae00ad3080b5e2eac25e74dc20a89b5b1b90ca6"}}
+{"t":"2026-10-19T04:51:09.575Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"env-b READY with owner B (fresh allocation, idle)","detail":{"env_id":"env-b58f40c2b7713aa7e9c5e6c6cc2f258231285004","owner":"env-owner-7ae00ad3080b5e2eac25e74dc20a89b5b1b90ca6"}}
+{"t":"2026-10-19T04:51:09.664Z","run":"e3","proc":"cell-plane","mode":"full","step":"rebind","note":"bounded re-admission via shipped service.setDesired command","detail":{"operation_id":"env-op-ebc6cb339602c83dae54242c110f5c0dcb1e65f1","resource_ref":"service-cj6e3","phase":"ADMITTED","observed_at":"2026-10-19T04:51:09.664Z"}}
+{"t":"2026-10-19T04:51:10.098Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"b restarted on private worker VM","detail":{"host":"10.60.1.7","port":18102}}
+{"t":"2026-10-19T04:51:10.111Z","run":"e3","proc":"cell-plane","mode":"full","step":"agent","note":"service-running reported (b)","detail":{"result":{"state":"READY","revision":4}}}
+{"t":"2026-10-19T04:51:10.111Z","run":"e3","proc":"cell-plane","mode":"full","step":"rebind","note":"worker-B authenticated running evidence","detail":{"state":"READY","revision":4}}
+{"t":"2026-10-19T04:51:10.164Z","run":"e3","proc":"cell-plane","mode":"full","step":"fence","note":"old owner A running evidence replay","detail":{"state":"DENIED"}}
+{"t":"2026-10-19T04:56:05.449Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"CP api listening (real createControlPlane)","detail":{"port":18190}}
+{"t":"2026-10-19T04:56:05.450Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"product operator proxy bound loopback-only","detail":{"requested":18100,"bound":18100}}
+{"t":"2026-10-19T04:56:06.114Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"A restarted on private worker VM","detail":{"host":"10.60.1.7","port":18101}}
+{"t":"2026-10-19T04:56:06.402Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"B restarted on private worker VM","detail":{"host":"10.60.1.7","port":18102}}
+{"t":"2026-10-19T04:56:06.402Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"control surface listening (harness-owned)","detail":{"port":18199,"mode":"full"}}
+{"t":"2026-10-19T04:56:06.494Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"environment a READY committed","detail":{"env_id":"env-5e18d3686e66f0b3431638f958735e4368e2e3b9","owner_id":"env-owner-b3940b6f62d65ea5a1ffdce03cf4d4d34903a232"}}
+{"t":"2026-10-19T04:56:06.533Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"service start on env a","detail":{"outcome":{"state":"QUEUED","intent_id":"execute:env-op-573c8e1b5a9440d932354c1d10d9d6287204efdd"}}}
+{"t":"2026-10-19T04:56:06.853Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"a restarted on private worker VM","detail":{"host":"10.60.1.7","port":18101}}
+{"t":"2026-10-19T04:56:06.867Z","run":"e3","proc":"cell-plane","mode":"full","step":"agent","note":"service-running reported (a)","detail":{"result":{"state":"READY","revision":2}}}
+{"t":"2026-10-19T04:56:06.867Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"service READY(A) via authenticated running evidence","detail":{"facts":{"env_id":"env-5e18d3686e66f0b3431638f958735e4368e2e3b9","owner_id":"env-owner-b3940b6f62d65ea5a1ffdce03cf4d4d34903a232","generation":1,"lease_id":"lease-e5c0a784-7cb8-43b2-8e5a-10891dc7c553","epoch":1,"allocation_id":"alloc_a41a2de060f11a84616e94a41ed0cf98","side":"a","revision_id":"revision-cj6e3-a"}}}
+{"t":"2026-10-19T04:56:06.913Z","run":"e3","proc":"cell-plane","mode":"full","step":"receipt","note":"provider-owned evidence gathered","detail":{"checks":{"nginx":"active","listen443":true,"public_probe":{"http_status":403,"reached":true},"pinned_eip":"43.156.48.148"},"exposure_id":"exposure-cj6e3","route_generation":1}}
+{"t":"2026-10-19T04:56:06.922Z","run":"e3","proc":"cell-plane","mode":"full","step":"publish","note":"gen1 publishApprovedV06Exposure() result","detail":{"state":"HEALTHY","exposure_id":"exposure-cj6e3","route_generation":1}}
+{"t":"2026-10-19T04:56:06.922Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"ready","detail":{"mode":"full"}}
+{"t":"2026-10-19T05:00:58.388Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"CP api listening (real createControlPlane)","detail":{"port":18190}}
+{"t":"2026-10-19T05:00:58.390Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"product operator proxy bound loopback-only","detail":{"requested":18100,"bound":18100}}
+{"t":"2026-10-19T05:00:59.060Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"A restarted on private worker VM","detail":{"host":"10.60.1.7","port":18101}}
+{"t":"2026-10-19T05:00:59.356Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"B restarted on private worker VM","detail":{"host":"10.60.1.7","port":18102}}
+{"t":"2026-10-19T05:00:59.357Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"control surface listening (harness-owned)","detail":{"port":18199,"mode":"full"}}
+{"t":"2026-10-19T05:00:59.445Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"environment a READY committed","detail":{"env_id":"env-5e18d3686e66f0b3431638f958735e4368e2e3b9","owner_id":"env-owner-b3940b6f62d65ea5a1ffdce03cf4d4d34903a232"}}
+{"t":"2026-10-19T05:00:59.482Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"service start on env a","detail":{"outcome":{"state":"QUEUED","intent_id":"execute:env-op-573c8e1b5a9440d932354c1d10d9d6287204efdd"}}}
+{"t":"2026-10-19T05:00:59.804Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"a restarted on private worker VM","detail":{"host":"10.60.1.7","port":18101}}
+{"t":"2026-10-19T05:00:59.822Z","run":"e3","proc":"cell-plane","mode":"full","step":"agent","note":"service-running reported (a)","detail":{"result":{"state":"READY","revision":2}}}
+{"t":"2026-10-19T05:00:59.822Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"service READY(A) via authenticated running evidence","detail":{"facts":{"env_id":"env-5e18d3686e66f0b3431638f958735e4368e2e3b9","owner_id":"env-owner-b3940b6f62d65ea5a1ffdce03cf4d4d34903a232","generation":1,"lease_id":"lease-ecb6453b-4492-415e-ae7a-6b3cca66d5e7","epoch":1,"allocation_id":"alloc_a41a2de060f11a84616e94a41ed0cf98","side":"a","revision_id":"revision-cj6e3-a"}}}
+{"t":"2026-10-19T05:00:59.867Z","run":"e3","proc":"cell-plane","mode":"full","step":"receipt","note":"provider-owned evidence gathered","detail":{"checks":{"nginx":"active","listen443":true,"public_probe":{"http_status":403,"reached":true},"pinned_eip":"43.156.48.148"},"exposure_id":"exposure-cj6e3","route_generation":1}}
+{"t":"2026-10-19T05:00:59.876Z","run":"e3","proc":"cell-plane","mode":"full","step":"publish","note":"gen1 publishApprovedV06Exposure() result","detail":{"state":"HEALTHY","exposure_id":"exposure-cj6e3","route_generation":1}}
+{"t":"2026-10-19T05:00:59.876Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"ready","detail":{"mode":"full"}}
+{"t":"2026-10-19T05:01:52.714Z","run":"e3","proc":"cell-plane","mode":"full","step":"release","note":"allocation releaseEnvironment (real ALLOC001 revoke of owner A)","detail":{"status":"RELEASED"}}
+{"t":"2026-10-19T05:01:53.287Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"environment b READY committed","detail":{"env_id":"env-b58f40c2b7713aa7e9c5e6c6cc2f258231285004","owner_id":"env-owner-7ae00ad3080b5e2eac25e74dc20a89b5b1b90ca6"}}
+{"t":"2026-10-19T05:01:53.288Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"env-b READY with owner B (fresh allocation, idle)","detail":{"env_id":"env-b58f40c2b7713aa7e9c5e6c6cc2f258231285004","owner":"env-owner-7ae00ad3080b5e2eac25e74dc20a89b5b1b90ca6"}}
+{"t":"2026-10-19T05:01:53.364Z","run":"e3","proc":"cell-plane","mode":"full","step":"rebind","note":"bounded re-admission via shipped service.setDesired command","detail":{"operation_id":"env-op-05881869f84ef313e1da622101625c686e248425","resource_ref":"service-cj6e3","phase":"ADMITTED","observed_at":"2026-10-19T05:01:53.364Z"}}
+{"t":"2026-10-19T05:01:53.799Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"b restarted on private worker VM","detail":{"host":"10.60.1.7","port":18102}}
+{"t":"2026-10-19T05:01:53.810Z","run":"e3","proc":"cell-plane","mode":"full","step":"agent","note":"service-running reported (b)","detail":{"result":{"state":"READY","revision":4}}}
+{"t":"2026-10-19T05:01:53.810Z","run":"e3","proc":"cell-plane","mode":"full","step":"rebind","note":"worker-B authenticated running evidence","detail":{"state":"READY","revision":4}}
+{"t":"2026-10-19T05:01:53.854Z","run":"e3","proc":"cell-plane","mode":"full","step":"fence","note":"old owner A running evidence replay","detail":{"state":"DENIED"}}
+{"t":"2026-10-19T05:14:56.849Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"CP api listening (real createControlPlane)","detail":{"port":18190}}
+{"t":"2026-10-19T05:14:56.851Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"product operator proxy bound loopback-only","detail":{"requested":18100,"bound":18100}}
+{"t":"2026-10-19T05:14:57.527Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"A restarted on private worker VM","detail":{"host":"10.60.1.7","port":18101}}
+{"t":"2026-10-19T05:14:57.814Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"B restarted on private worker VM","detail":{"host":"10.60.1.7","port":18102}}
+{"t":"2026-10-19T05:14:57.815Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"control surface listening (harness-owned)","detail":{"port":18199,"mode":"full"}}
+{"t":"2026-10-19T05:14:57.901Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"environment a READY committed","detail":{"env_id":"env-5e18d3686e66f0b3431638f958735e4368e2e3b9","owner_id":"env-owner-b3940b6f62d65ea5a1ffdce03cf4d4d34903a232"}}
+{"t":"2026-10-19T05:14:57.942Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"service start on env a","detail":{"outcome":{"state":"QUEUED","intent_id":"execute:env-op-573c8e1b5a9440d932354c1d10d9d6287204efdd"}}}
+{"t":"2026-10-19T05:14:58.264Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"a restarted on private worker VM","detail":{"host":"10.60.1.7","port":18101}}
+{"t":"2026-10-19T05:14:58.278Z","run":"e3","proc":"cell-plane","mode":"full","step":"agent","note":"service-running reported (a)","detail":{"result":{"state":"READY","revision":2}}}
+{"t":"2026-10-19T05:14:58.278Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"service READY(A) via authenticated running evidence","detail":{"facts":{"env_id":"env-5e18d3686e66f0b3431638f958735e4368e2e3b9","owner_id":"env-owner-b3940b6f62d65ea5a1ffdce03cf4d4d34903a232","generation":1,"lease_id":"lease-2067ded4-c20c-48cc-8208-6b813e8647a1","epoch":1,"allocation_id":"alloc_a41a2de060f11a84616e94a41ed0cf98","side":"a","revision_id":"revision-cj6e3-a"}}}
+{"t":"2026-10-19T05:14:58.325Z","run":"e3","proc":"cell-plane","mode":"full","step":"receipt","note":"provider-owned evidence gathered","detail":{"checks":{"nginx":"active","listen443":true,"public_probe":{"http_status":403,"reached":true},"pinned_eip":"43.156.48.148"},"exposure_id":"exposure-cj6e3","route_generation":1}}
+{"t":"2026-10-19T05:14:58.334Z","run":"e3","proc":"cell-plane","mode":"full","step":"publish","note":"gen1 publishApprovedV06Exposure() result","detail":{"state":"HEALTHY","exposure_id":"exposure-cj6e3","route_generation":1}}
+{"t":"2026-10-19T05:14:58.335Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"ready","detail":{"mode":"full"}}
+{"t":"2026-10-19T05:15:51.156Z","run":"e3","proc":"cell-plane","mode":"full","step":"release","note":"allocation releaseEnvironment (real ALLOC001 revoke of owner A)","detail":{"status":"RELEASED"}}
+{"t":"2026-10-19T05:16:51.858Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"environment b READY committed","detail":{"env_id":"env-b58f40c2b7713aa7e9c5e6c6cc2f258231285004","owner_id":"env-owner-7ae00ad3080b5e2eac25e74dc20a89b5b1b90ca6"}}
+{"t":"2026-10-19T05:16:51.859Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"env-b READY with owner B (fresh allocation, idle)","detail":{"env_id":"env-b58f40c2b7713aa7e9c5e6c6cc2f258231285004","owner":"env-owner-7ae00ad3080b5e2eac25e74dc20a89b5b1b90ca6"}}
+{"t":"2026-10-19T05:16:51.939Z","run":"e3","proc":"cell-plane","mode":"full","step":"rebind","note":"bounded re-admission via shipped service.setDesired command","detail":{"operation_id":"env-op-959e09b0b4ea0b19f440d1411efe24cc82c6a07d","resource_ref":"service-cj6e3","phase":"ADMITTED","observed_at":"2026-10-19T05:16:51.939Z"}}
+{"t":"2026-10-19T05:16:52.624Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"b restarted on private worker VM","detail":{"host":"10.60.1.7","port":18102}}
+{"t":"2026-10-19T05:16:52.636Z","run":"e3","proc":"cell-plane","mode":"full","step":"agent","note":"service-running reported (b)","detail":{"result":{"state":"READY","revision":4}}}
+{"t":"2026-10-19T05:16:52.636Z","run":"e3","proc":"cell-plane","mode":"full","step":"rebind","note":"worker-B authenticated running evidence","detail":{"state":"READY","revision":4}}
+{"t":"2026-10-19T05:16:52.694Z","run":"e3","proc":"cell-plane","mode":"full","step":"fence","note":"old owner A running evidence replay","detail":{"state":"DENIED"}}
+{"t":"2026-10-19T05:28:39.419Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"CP api listening (real createControlPlane)","detail":{"port":18190}}
+{"t":"2026-10-19T05:28:39.420Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"product operator proxy bound loopback-only","detail":{"requested":18100,"bound":18100}}
+{"t":"2026-10-19T05:28:40.098Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"A restarted on private worker VM","detail":{"host":"10.60.1.7","port":18101}}
+{"t":"2026-10-19T05:28:40.386Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"B restarted on private worker VM","detail":{"host":"10.60.1.7","port":18102}}
+{"t":"2026-10-19T05:28:40.387Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"control surface listening (harness-owned)","detail":{"port":18199,"mode":"full"}}
+{"t":"2026-10-19T05:28:40.472Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"environment a READY committed","detail":{"env_id":"env-5e18d3686e66f0b3431638f958735e4368e2e3b9","owner_id":"env-owner-b3940b6f62d65ea5a1ffdce03cf4d4d34903a232"}}
+{"t":"2026-10-19T05:28:40.511Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"service start on env a","detail":{"outcome":{"state":"QUEUED","intent_id":"execute:env-op-573c8e1b5a9440d932354c1d10d9d6287204efdd"}}}
+{"t":"2026-10-19T05:28:40.841Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"a restarted on private worker VM","detail":{"host":"10.60.1.7","port":18101}}
+{"t":"2026-10-19T05:28:40.854Z","run":"e3","proc":"cell-plane","mode":"full","step":"agent","note":"service-running reported (a)","detail":{"result":{"state":"READY","revision":2}}}
+{"t":"2026-10-19T05:28:40.855Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"service READY(A) via authenticated running evidence","detail":{"facts":{"env_id":"env-5e18d3686e66f0b3431638f958735e4368e2e3b9","owner_id":"env-owner-b3940b6f62d65ea5a1ffdce03cf4d4d34903a232","generation":1,"lease_id":"lease-6a8e1d68-8a2b-446e-b618-b3e956e7b025","epoch":1,"allocation_id":"alloc_a41a2de060f11a84616e94a41ed0cf98","side":"a","revision_id":"revision-cj6e3-a"}}}
+{"t":"2026-10-19T05:28:40.901Z","run":"e3","proc":"cell-plane","mode":"full","step":"receipt","note":"provider-owned evidence gathered","detail":{"checks":{"nginx":"active","listen443":true,"public_probe":{"http_status":403,"reached":true},"pinned_eip":"43.156.48.148"},"exposure_id":"exposure-cj6e3","route_generation":1}}
+{"t":"2026-10-19T05:28:40.910Z","run":"e3","proc":"cell-plane","mode":"full","step":"publish","note":"gen1 publishApprovedV06Exposure() result","detail":{"state":"HEALTHY","exposure_id":"exposure-cj6e3","route_generation":1}}
+{"t":"2026-10-19T05:28:40.910Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"ready","detail":{"mode":"full"}}
+{"t":"2026-10-19T05:29:33.442Z","run":"e3","proc":"cell-plane","mode":"full","step":"release","note":"allocation releaseEnvironment (real ALLOC001 revoke of owner A)","detail":{"status":"RELEASED"}}
+{"t":"2026-10-19T05:29:34.134Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"environment b READY committed","detail":{"env_id":"env-b58f40c2b7713aa7e9c5e6c6cc2f258231285004","owner_id":"env-owner-7ae00ad3080b5e2eac25e74dc20a89b5b1b90ca6"}}
+{"t":"2026-10-19T05:29:34.134Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"env-b READY with owner B (fresh allocation, idle)","detail":{"env_id":"env-b58f40c2b7713aa7e9c5e6c6cc2f258231285004","owner":"env-owner-7ae00ad3080b5e2eac25e74dc20a89b5b1b90ca6"}}
+{"t":"2026-10-19T05:29:34.225Z","run":"e3","proc":"cell-plane","mode":"full","step":"rebind","note":"bounded re-admission via shipped service.setDesired command","detail":{"operation_id":"env-op-bd41a88c8f82efc2b554d51ce2de03289d7e0c96","resource_ref":"service-cj6e3","phase":"ADMITTED","observed_at":"2026-10-19T05:29:34.225Z"}}
+{"t":"2026-10-19T05:29:34.661Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"b restarted on private worker VM","detail":{"host":"10.60.1.7","port":18102}}
+{"t":"2026-10-19T05:29:34.671Z","run":"e3","proc":"cell-plane","mode":"full","step":"agent","note":"service-running reported (b)","detail":{"result":{"state":"READY","revision":4}}}
+{"t":"2026-10-19T05:29:34.671Z","run":"e3","proc":"cell-plane","mode":"full","step":"rebind","note":"worker-B authenticated running evidence","detail":{"state":"READY","revision":4}}
+{"t":"2026-10-19T05:29:34.730Z","run":"e3","proc":"cell-plane","mode":"full","step":"fence","note":"old owner A running evidence replay","detail":{"state":"DENIED"}}
+{"t":"2026-10-19T05:30:02.569Z","run":"e3","proc":"agent-b","step":"boot","note":"standalone agent up (token minted from stable operator secret)","detail":{"agent_id":"agent-cj6e3-b","incarnation":"inc-cj6e3-b","lease_id":"lease-9c747e50-2ad6-4f58-95a2-01177db34f84","epoch":1}}
+{"t":"2026-10-19T05:30:02.610Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:30:22.269Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:30:42.311Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:31:02.345Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:31:08.355Z","run":"e3","proc":"agent-b","step":"boot","note":"standalone agent up (token minted from stable operator secret)","detail":{"agent_id":"agent-cj6e3-b","incarnation":"inc-cj6e3-b","lease_id":"lease-9c747e50-2ad6-4f58-95a2-01177db34f84","epoch":1}}
+{"t":"2026-10-19T05:31:08.391Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:31:22.383Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:31:28.031Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:31:42.419Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:31:48.061Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:32:02.463Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:32:08.107Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:32:22.510Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:32:28.150Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:32:42.556Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:32:48.189Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:32:53.419Z","run":"e3","proc":"agent-b","step":"boot","note":"standalone agent up (token minted from stable operator secret)","detail":{"agent_id":"agent-cj6e3-b","incarnation":"inc-cj6e3-b","lease_id":"lease-9c747e50-2ad6-4f58-95a2-01177db34f84","epoch":1}}
+{"t":"2026-10-19T05:32:53.458Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:33:02.592Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:33:08.229Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:33:13.111Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:33:22.628Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:33:28.259Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:33:33.150Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:33:42.665Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:33:48.291Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:33:53.187Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:33:58.469Z","run":"e3","proc":"agent-b","step":"boot","note":"standalone agent up (token minted from stable operator secret)","detail":{"agent_id":"agent-cj6e3-b","incarnation":"inc-cj6e3-b","lease_id":"lease-9c747e50-2ad6-4f58-95a2-01177db34f84","epoch":1}}
+{"t":"2026-10-19T05:33:58.509Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:34:02.700Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:34:08.330Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:34:13.213Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:34:18.160Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:34:22.726Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:34:28.355Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:34:33.238Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:34:38.198Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:34:42.762Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:34:48.392Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:34:53.286Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:34:58.245Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:35:02.803Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:35:03.669Z","run":"e3","proc":"agent-b","step":"boot","note":"standalone agent up (token minted from stable operator secret)","detail":{"agent_id":"agent-cj6e3-b","incarnation":"inc-cj6e3-b","lease_id":"lease-9c747e50-2ad6-4f58-95a2-01177db34f84","epoch":1}}
+{"t":"2026-10-19T05:35:03.705Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:35:08.428Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:35:13.336Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:35:18.291Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:35:22.838Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:35:23.364Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:35:28.460Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:35:33.382Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:35:38.329Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:35:42.872Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:35:43.409Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:35:48.495Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:35:53.425Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:35:58.367Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:36:02.908Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:36:03.453Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:36:08.528Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:36:08.740Z","run":"e3","proc":"agent-b","step":"boot","note":"standalone agent up (token minted from stable operator secret)","detail":{"agent_id":"agent-cj6e3-b","incarnation":"inc-cj6e3-b","lease_id":"lease-9c747e50-2ad6-4f58-95a2-01177db34f84","epoch":1}}
+{"t":"2026-10-19T05:36:08.777Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:36:13.464Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:36:18.403Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:36:22.939Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:36:23.490Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:36:28.426Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:36:28.555Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:36:33.496Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:36:38.438Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:36:42.971Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:36:43.525Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:36:48.464Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:36:48.587Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:36:53.533Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:36:58.464Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:37:03.001Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:37:03.553Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:37:08.504Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:37:08.619Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:37:13.558Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:37:18.495Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:37:23.031Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:37:23.586Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:37:28.545Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:37:28.653Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:37:33.595Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:37:38.544Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:37:43.071Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:37:43.628Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:37:48.586Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:37:48.693Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:37:53.640Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:37:53.741Z","run":"e3","proc":"agent-b","step":"boot","note":"standalone agent up (token minted from stable operator secret)","detail":{"agent_id":"agent-cj6e3-b","incarnation":"inc-cj6e3-b","lease_id":"lease-9c747e50-2ad6-4f58-95a2-01177db34f84","epoch":1}}
+{"t":"2026-10-19T05:37:53.777Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:37:58.591Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:38:03.110Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:38:03.667Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:38:08.629Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:38:08.735Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:38:13.433Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:38:13.688Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:38:18.628Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:38:23.145Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:38:23.707Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:38:28.662Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:38:28.770Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:38:33.476Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:38:33.732Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:38:38.666Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:38:43.178Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:38:43.749Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:38:48.698Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:38:48.793Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:38:53.512Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:38:53.767Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:38:58.703Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:38:58.769Z","run":"e3","proc":"agent-b","step":"boot","note":"standalone agent up (token minted from stable operator secret)","detail":{"agent_id":"agent-cj6e3-b","incarnation":"inc-cj6e3-b","lease_id":"lease-9c747e50-2ad6-4f58-95a2-01177db34f84","epoch":1}}
+{"t":"2026-10-19T05:38:58.812Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:39:03.210Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:39:03.782Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:39:08.735Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:39:08.826Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:39:13.552Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:39:13.793Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:39:18.461Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:39:18.732Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:39:23.239Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:39:23.809Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:39:28.766Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:39:28.854Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:39:33.586Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:39:33.820Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:39:38.499Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:39:38.754Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:39:43.268Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:39:43.843Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:39:48.795Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:39:48.878Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:39:53.610Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:39:53.848Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:39:58.532Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:39:58.786Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:03.303Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:03.778Z","run":"e3","proc":"agent-b","step":"boot","note":"standalone agent up (token minted from stable operator secret)","detail":{"agent_id":"agent-cj6e3-b","incarnation":"inc-cj6e3-b","lease_id":"lease-9c747e50-2ad6-4f58-95a2-01177db34f84","epoch":1}}
+{"t":"2026-10-19T05:40:03.815Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:03.877Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:08.833Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:08.915Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:13.656Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:13.884Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:18.580Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:18.829Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:23.343Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:23.476Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:23.913Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:28.865Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:28.953Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:33.694Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:33.913Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:38.620Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:38.866Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:43.374Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:43.525Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:43.941Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:48.898Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:48.983Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:53.729Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:53.947Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:58.665Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:40:58.905Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:03.408Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:03.571Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:03.973Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:08.888Z","run":"e3","proc":"agent-b","step":"boot","note":"standalone agent up (token minted from stable operator secret)","detail":{"agent_id":"agent-cj6e3-b","incarnation":"inc-cj6e3-b","lease_id":"lease-9c747e50-2ad6-4f58-95a2-01177db34f84","epoch":1}}
+{"t":"2026-10-19T05:41:08.930Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:08.932Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:09.021Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:13.763Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:13.980Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:18.706Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:18.935Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:23.446Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:23.615Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:24.006Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:28.587Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:28.959Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:29.058Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:33.790Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:34.008Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:38.737Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:38.969Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:43.480Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:43.647Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:44.031Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:48.621Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:48.987Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:49.092Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:53.816Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:54.037Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:58.759Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:41:58.992Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:03.515Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:03.694Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:04.060Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:08.658Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:09.019Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:09.120Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:13.845Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:14.066Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:18.792Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:19.022Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:23.542Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:23.718Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:24.092Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:28.703Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:29.045Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:29.148Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:33.880Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:34.102Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:38.824Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:39.054Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:43.572Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:43.749Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:44.125Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:48.746Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:49.081Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:49.180Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:53.918Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:54.146Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:58.863Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:42:59.090Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:03.601Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:03.787Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:04.164Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:08.789Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:09.113Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:09.213Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:13.952Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:14.182Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:18.897Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:19.131Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:23.630Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:23.818Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:24.201Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:28.828Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:29.145Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:29.232Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:33.990Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:34.220Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:38.936Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:39.166Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:43.658Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:43.864Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:44.237Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:48.869Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:49.177Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:49.261Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:54.020Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:54.257Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:58.972Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:43:59.194Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:03.693Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:03.904Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:04.275Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:08.903Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:09.206Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:09.291Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:14.043Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:14.291Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:19.001Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:19.223Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:23.720Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:23.926Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:24.308Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:28.942Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:29.240Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:29.322Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:34.069Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:34.311Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:39.024Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:39.243Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:43.747Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:43.961Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:44.336Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:48.982Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:49.269Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:49.344Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:54.096Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:54.344Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:59.051Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:44:59.275Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:03.777Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:03.994Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:04.363Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:09.009Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:09.299Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:09.374Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:14.139Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:14.367Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:19.084Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:19.310Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:23.811Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:24.031Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:24.395Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:29.041Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:29.334Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:29.408Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:34.176Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:34.407Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:39.118Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:39.352Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:43.848Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:44.069Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:44.426Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:49.069Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:49.372Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:49.445Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:54.216Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:54.443Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:59.155Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:45:59.389Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:03.878Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:04.100Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:04.462Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:09.098Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:09.407Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:09.477Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:14.248Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:14.476Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:19.187Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:19.424Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:23.901Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:24.125Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:24.498Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:29.131Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:29.440Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:29.505Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:34.274Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:34.510Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:39.224Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:39.451Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:43.927Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:44.150Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:44.530Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:49.159Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:49.468Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:49.526Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:54.295Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:54.538Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:59.257Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:46:59.484Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:47:03.951Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:47:04.179Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:47:25.165Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"CP api listening (real createControlPlane)","detail":{"port":18190}}
+{"t":"2026-10-19T05:47:25.167Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"product operator proxy bound loopback-only","detail":{"requested":18100,"bound":18100}}
+{"t":"2026-10-19T05:47:25.837Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"A restarted on private worker VM","detail":{"host":"10.60.1.7","port":18101}}
+{"t":"2026-10-19T05:47:26.130Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"B restarted on private worker VM","detail":{"host":"10.60.1.7","port":18102}}
+{"t":"2026-10-19T05:47:26.130Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"control surface listening (harness-owned)","detail":{"port":18199,"mode":"full"}}
+{"t":"2026-10-19T05:47:26.213Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"environment a READY committed","detail":{"env_id":"env-5e18d3686e66f0b3431638f958735e4368e2e3b9","owner_id":"env-owner-b3940b6f62d65ea5a1ffdce03cf4d4d34903a232"}}
+{"t":"2026-10-19T05:47:26.250Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"service start on env a","detail":{"outcome":{"state":"QUEUED","intent_id":"execute:env-op-573c8e1b5a9440d932354c1d10d9d6287204efdd"}}}
+{"t":"2026-10-19T05:47:26.574Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"a restarted on private worker VM","detail":{"host":"10.60.1.7","port":18101}}
+{"t":"2026-10-19T05:47:26.588Z","run":"e3","proc":"cell-plane","mode":"full","step":"agent","note":"service-running reported (a)","detail":{"result":{"state":"READY","revision":2}}}
+{"t":"2026-10-19T05:47:26.588Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"service READY(A) via authenticated running evidence","detail":{"facts":{"env_id":"env-5e18d3686e66f0b3431638f958735e4368e2e3b9","owner_id":"env-owner-b3940b6f62d65ea5a1ffdce03cf4d4d34903a232","generation":1,"lease_id":"lease-df89e733-5875-46ee-8ae3-f765a5f91254","epoch":1,"allocation_id":"alloc_a41a2de060f11a84616e94a41ed0cf98","side":"a","revision_id":"revision-cj6e3-a"}}}
+{"t":"2026-10-19T05:47:26.634Z","run":"e3","proc":"cell-plane","mode":"full","step":"receipt","note":"provider-owned evidence gathered","detail":{"checks":{"nginx":"active","listen443":true,"public_probe":{"http_status":403,"reached":true},"pinned_eip":"43.156.48.148"},"exposure_id":"exposure-cj6e3","route_generation":1}}
+{"t":"2026-10-19T05:47:26.642Z","run":"e3","proc":"cell-plane","mode":"full","step":"publish","note":"gen1 publishApprovedV06Exposure() result","detail":{"state":"HEALTHY","exposure_id":"exposure-cj6e3","route_generation":1}}
+{"t":"2026-10-19T05:47:26.643Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"ready","detail":{"mode":"full"}}
+{"t":"2026-10-19T05:48:12.095Z","run":"e3","proc":"cell-plane","mode":"full","step":"release","note":"allocation releaseEnvironment (real ALLOC001 revoke of owner A)","detail":{"status":"RELEASED"}}
+{"t":"2026-10-19T05:48:12.659Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"environment b READY committed","detail":{"env_id":"env-b58f40c2b7713aa7e9c5e6c6cc2f258231285004","owner_id":"env-owner-7ae00ad3080b5e2eac25e74dc20a89b5b1b90ca6"}}
+{"t":"2026-10-19T05:48:12.659Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"env-b READY with owner B (fresh allocation, idle)","detail":{"env_id":"env-b58f40c2b7713aa7e9c5e6c6cc2f258231285004","owner":"env-owner-7ae00ad3080b5e2eac25e74dc20a89b5b1b90ca6"}}
+{"t":"2026-10-19T05:48:12.743Z","run":"e3","proc":"cell-plane","mode":"full","step":"rebind","note":"bounded re-admission via shipped service.setDesired command","detail":{"operation_id":"env-op-36e7550b782a9e2eab0cac395ead101f7903d14b","resource_ref":"service-cj6e3","phase":"ADMITTED","observed_at":"2026-10-19T05:48:12.743Z"}}
+{"t":"2026-10-19T05:48:13.169Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"b restarted on private worker VM","detail":{"host":"10.60.1.7","port":18102}}
+{"t":"2026-10-19T05:48:13.181Z","run":"e3","proc":"cell-plane","mode":"full","step":"agent","note":"service-running reported (b)","detail":{"result":{"state":"READY","revision":4}}}
+{"t":"2026-10-19T05:48:13.181Z","run":"e3","proc":"cell-plane","mode":"full","step":"rebind","note":"worker-B authenticated running evidence","detail":{"state":"READY","revision":4}}
+{"t":"2026-10-19T05:48:13.236Z","run":"e3","proc":"cell-plane","mode":"full","step":"fence","note":"old owner A running evidence replay","detail":{"state":"DENIED"}}
+{"t":"2026-10-19T05:48:15.843Z","run":"e3","proc":"agent-b","step":"boot","note":"standalone agent up (token minted from stable operator secret)","detail":{"agent_id":"agent-cj6e3-b","incarnation":"inc-cj6e3-b","lease_id":"lease-93135005-ab89-4be7-998d-72d0cf801be4","epoch":1}}
+{"t":"2026-10-19T05:48:15.878Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:48:19.922Z","run":"e3","proc":"agent-b","step":"poll","note":"poll recovered","detail":{"afterFails":10}}
+{"t":"2026-10-19T05:48:45.274Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:48:50.294Z","run":"e3","proc":"cell-plane","mode":"fence","step":"boot","note":"control surface listening (harness-owned)","detail":{"port":18199,"mode":"fence"}}
+{"t":"2026-10-19T05:48:50.295Z","run":"e3","proc":"cell-plane","mode":"fence","step":"boot","note":"ready","detail":{"mode":"fence"}}
+{"t":"2026-10-19T05:48:59.896Z","run":"e3","proc":"cell-plane","mode":"fence","step":"fence","note":"publish attempt gen=1 nonce=nonce-g1-4fb0edff90a6 service=service-cj6e3","detail":{"result":{"state":"BLOCKED","reason":"replacement route approval or stable identity invalid"},"before":{"state":"HEALTHY","revision":6,"route_generation":2},"after":{"state":"HEALTHY","revision":6,"route_generation":2}}}
+{"t":"2026-10-19T05:49:00.312Z","run":"e3","proc":"cell-plane","mode":"fence","step":"fence","note":"publish attempt gen=3 nonce=nonce-g2-b3a34f1113f7 service=service-cj6e3","detail":{"result":{"state":"BLOCKED","reason":"replacement route approval or stable identity invalid"},"before":{"state":"HEALTHY","revision":6,"route_generation":2},"after":{"state":"HEALTHY","revision":6,"route_generation":2}}}
+{"t":"2026-10-19T05:49:00.680Z","run":"e3","proc":"cell-plane","mode":"fence","step":"fence","note":"publish attempt gen=4 nonce=nonce-g4-ee26d0edfa00 service=service-cj6e3","detail":{"result":{"state":"BLOCKED","reason":"replacement route approval or stable identity invalid"},"before":{"state":"HEALTHY","revision":6,"route_generation":2},"after":{"state":"HEALTHY","revision":6,"route_generation":2}}}
+{"t":"2026-10-19T05:49:01.049Z","run":"e3","proc":"cell-plane","mode":"fence","step":"fence","note":"publish attempt gen=3 nonce=nonce-g3f-3fa7bccdcc0f service=service-cj6e3-scratch","detail":{"result":{"state":"BLOCKED","reason":"Service/lease not current and READY"},"before":{"state":"HEALTHY","revision":6,"route_generation":2},"after":{"state":"HEALTHY","revision":6,"route_generation":2}}}
+{"t":"2026-10-19T05:49:04.540Z","run":"e3","proc":"agent-b","step":"poll","note":"poll recovered","detail":{"afterFails":48}}
+{"t":"2026-10-19T05:49:08.964Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:56:26.972Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"CP api listening (real createControlPlane)","detail":{"port":18190}}
+{"t":"2026-10-19T05:56:26.973Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"product operator proxy bound loopback-only","detail":{"requested":18100,"bound":18100}}
+{"t":"2026-10-19T05:56:27.668Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"A restarted on private worker VM","detail":{"host":"10.60.1.7","port":18101}}
+{"t":"2026-10-19T05:56:27.954Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"B restarted on private worker VM","detail":{"host":"10.60.1.7","port":18102}}
+{"t":"2026-10-19T05:56:27.954Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"control surface listening (harness-owned)","detail":{"port":18199,"mode":"full"}}
+{"t":"2026-10-19T05:56:28.040Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"environment a READY committed","detail":{"env_id":"env-5e18d3686e66f0b3431638f958735e4368e2e3b9","owner_id":"env-owner-b3940b6f62d65ea5a1ffdce03cf4d4d34903a232"}}
+{"t":"2026-10-19T05:56:28.073Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"service start on env a","detail":{"outcome":{"state":"QUEUED","intent_id":"execute:env-op-573c8e1b5a9440d932354c1d10d9d6287204efdd"}}}
+{"t":"2026-10-19T05:56:28.392Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"a restarted on private worker VM","detail":{"host":"10.60.1.7","port":18101}}
+{"t":"2026-10-19T05:56:28.406Z","run":"e3","proc":"cell-plane","mode":"full","step":"agent","note":"service-running reported (a)","detail":{"result":{"state":"READY","revision":2}}}
+{"t":"2026-10-19T05:56:28.406Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"service READY(A) via authenticated running evidence","detail":{"facts":{"env_id":"env-5e18d3686e66f0b3431638f958735e4368e2e3b9","owner_id":"env-owner-b3940b6f62d65ea5a1ffdce03cf4d4d34903a232","generation":1,"lease_id":"lease-9cf03cf8-72b9-467b-9e60-e039bae9646a","epoch":1,"allocation_id":"alloc_a41a2de060f11a84616e94a41ed0cf98","side":"a","revision_id":"revision-cj6e3-a"}}}
+{"t":"2026-10-19T05:56:28.459Z","run":"e3","proc":"cell-plane","mode":"full","step":"receipt","note":"provider-owned evidence gathered","detail":{"checks":{"nginx":"active","listen443":true,"public_probe":{"http_status":403,"reached":true},"pinned_eip":"43.156.48.148"},"exposure_id":"exposure-cj6e3","route_generation":1}}
+{"t":"2026-10-19T05:56:28.467Z","run":"e3","proc":"cell-plane","mode":"full","step":"publish","note":"gen1 publishApprovedV06Exposure() result","detail":{"state":"HEALTHY","exposure_id":"exposure-cj6e3","route_generation":1}}
+{"t":"2026-10-19T05:56:28.467Z","run":"e3","proc":"cell-plane","mode":"full","step":"boot","note":"ready","detail":{"mode":"full"}}
+{"t":"2026-10-19T05:56:37.315Z","run":"e3","proc":"cell-plane","mode":"full","step":"release","note":"allocation releaseEnvironment (real ALLOC001 revoke of owner A)","detail":{"status":"RELEASED"}}
+{"t":"2026-10-19T05:56:37.888Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"environment b READY committed","detail":{"env_id":"env-b58f40c2b7713aa7e9c5e6c6cc2f258231285004","owner_id":"env-owner-7ae00ad3080b5e2eac25e74dc20a89b5b1b90ca6"}}
+{"t":"2026-10-19T05:56:37.888Z","run":"e3","proc":"cell-plane","mode":"full","step":"setup","note":"env-b READY with owner B (fresh allocation, idle)","detail":{"env_id":"env-b58f40c2b7713aa7e9c5e6c6cc2f258231285004","owner":"env-owner-7ae00ad3080b5e2eac25e74dc20a89b5b1b90ca6"}}
+{"t":"2026-10-19T05:56:37.961Z","run":"e3","proc":"cell-plane","mode":"full","step":"rebind","note":"bounded re-admission via shipped service.setDesired command","detail":{"operation_id":"env-op-4b03214bee15f31fca6ed6b4da0ef8e5d1f735e8","resource_ref":"service-cj6e3","phase":"ADMITTED","observed_at":"2026-10-19T05:56:37.961Z"}}
+{"t":"2026-10-19T05:56:38.256Z","run":"e3","proc":"cell-plane","mode":"full","step":"worker","note":"b restarted on private worker VM","detail":{"host":"10.60.1.7","port":18102}}
+{"t":"2026-10-19T05:56:38.267Z","run":"e3","proc":"cell-plane","mode":"full","step":"agent","note":"service-running reported (b)","detail":{"result":{"state":"READY","revision":4}}}
+{"t":"2026-10-19T05:56:38.267Z","run":"e3","proc":"cell-plane","mode":"full","step":"rebind","note":"worker-B authenticated running evidence","detail":{"state":"READY","revision":4}}
+{"t":"2026-10-19T05:56:38.314Z","run":"e3","proc":"cell-plane","mode":"full","step":"fence","note":"old owner A running evidence replay","detail":{"state":"DENIED"}}
+{"t":"2026-10-19T05:56:40.965Z","run":"e3","proc":"agent-b","step":"boot","note":"standalone agent up (token minted from stable operator secret)","detail":{"agent_id":"agent-cj6e3-b","incarnation":"inc-cj6e3-b","lease_id":"lease-5775f97f-94f6-4a7d-81fc-5f49b30a047b","epoch":1}}
+{"t":"2026-10-19T05:56:41.006Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:56:44.663Z","run":"e3","proc":"agent-b","step":"poll","note":"poll recovered","detail":{"afterFails":9}}
+{"t":"2026-10-19T05:57:19.622Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}
+{"t":"2026-10-19T05:57:24.468Z","run":"e3","proc":"cell-plane","mode":"fence","step":"boot","note":"control surface listening (harness-owned)","detail":{"port":18199,"mode":"fence"}}
+{"t":"2026-10-19T05:57:24.468Z","run":"e3","proc":"cell-plane","mode":"fence","step":"boot","note":"ready","detail":{"mode":"fence"}}
+{"t":"2026-10-19T05:57:34.066Z","run":"e3","proc":"cell-plane","mode":"fence","step":"fence","note":"publish attempt gen=1 nonce=nonce-g1-06523a3ac9c0 service=service-cj6e3","detail":{"result":{"state":"BLOCKED","reason":"replacement route approval or stable identity invalid"},"before":{"state":"HEALTHY","revision":6,"route_generation":2},"after":{"state":"HEALTHY","revision":6,"route_generation":2}}}
+{"t":"2026-10-19T05:57:34.477Z","run":"e3","proc":"cell-plane","mode":"fence","step":"fence","note":"publish attempt gen=3 nonce=nonce-g2-d3ac486e89f4 service=service-cj6e3","detail":{"result":{"state":"BLOCKED","reason":"replacement route approval or stable identity invalid"},"before":{"state":"HEALTHY","revision":6,"route_generation":2},"after":{"state":"HEALTHY","revision":6,"route_generation":2}}}
+{"t":"2026-10-19T05:57:34.837Z","run":"e3","proc":"cell-plane","mode":"fence","step":"fence","note":"publish attempt gen=4 nonce=nonce-g4-f1d2c8cf8209 service=service-cj6e3","detail":{"result":{"state":"BLOCKED","reason":"replacement route approval or stable identity invalid"},"before":{"state":"HEALTHY","revision":6,"route_generation":2},"after":{"state":"HEALTHY","revision":6,"route_generation":2}}}
+{"t":"2026-10-19T05:57:35.215Z","run":"e3","proc":"cell-plane","mode":"fence","step":"fence","note":"publish attempt gen=3 nonce=nonce-g3f-4c991dab8fd2 service=service-cj6e3-scratch","detail":{"result":{"state":"BLOCKED","reason":"Service/lease not current and READY"},"before":{"state":"HEALTHY","revision":6,"route_generation":2},"after":{"state":"HEALTHY","revision":6,"route_generation":2}}}
+{"t":"2026-10-19T05:57:38.489Z","run":"e3","proc":"agent-b","step":"poll","note":"poll recovered","detail":{"afterFails":47}}
+{"t":"2026-10-19T05:58:13.008Z","run":"e3","proc":"agent-b","step":"poll","note":"poll error","detail":"TypeError: fetch failed"}

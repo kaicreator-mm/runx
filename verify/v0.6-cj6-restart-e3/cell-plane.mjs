@@ -153,9 +153,14 @@ async function ensureVerifiedOperatorIngress(route) {
 }
 
 function compose(approval) {
+  const loopback = makeLoopbackBinding();
+  // The public client carries this operator bearer end-to-end through nginx to
+  // the product loopback proxy (tokenless public requests MUST 403 — that is
+  // the product's fail-closed admission, verified as a fence in the driver).
+  state.operatorBearer = loopback.operator_bearer_secret;
   return buildSystem(config, {
     dev: true, env: {},
-    v06OperatorLoopback: makeLoopbackBinding(),
+    v06OperatorLoopback: loopback,
     v06OperatorExposure: { approval, ensureVerifiedOperatorIngress },
   });
 }
@@ -328,6 +333,7 @@ const ctl = createHttpServer(async (req, res) => {
         ok: true, mode: MODE, factsA: state.factsA, factsB: state.factsB,
         deployment: DEPLOYMENT, tenant: TENANT, exposure_id: EXPOSURE_ID, service_id: SERVICE_ID,
         nonce_g1: NONCE_G1,
+        operator_bearer: state.operatorBearer ?? null,
         exposure: exposure == null ? null : { state: exposure.state, revision: exposure.revision,
           route_generation: exposure.payload?.route_generation ?? null },
         service: service == null ? null : { state: service.state, revision: service.revision,

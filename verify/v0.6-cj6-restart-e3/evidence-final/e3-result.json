@@ -1,0 +1,71 @@
+{
+  "at": "2026-10-19T05:58:32.915Z",
+  "host": "43-156-48-148.sslip.io",
+  "public_url": "https://43-156-48-148.sslip.io",
+  "eip": "43.156.48.148",
+  "gateway": "ins-b7ue37b6",
+  "worker": "ins-9gyrg36u",
+  "worker_priv": "10.60.1.7",
+  "source": "7f38e7825aca2e3bf462f93bf48d42d7d96d0755 + bounded Service re-admission repair (task/runx-i460-cj6final)",
+  "topology": "sg-cell: nginx TLS edge (real LE cert) -> product operator proxy 18100 -> worker private VPC IP",
+  "results": {
+    "R1": {
+      "status": "PASS",
+      "note": "same FQDN served worker A 200 x2 through the real public https path (gen1 public route, operator bearer); worker counter +2; tokenless request fail-closed 403; gateway hairpin corroborated",
+      "detail": {
+        "r1a": 200,
+        "r1b": 200,
+        "anon": 403,
+        "vantage": 200
+      }
+    },
+    "R2": {
+      "status": "PASS",
+      "note": "lease-level revocation immediately 503s the public route while the exposure record stays HEALTHY gen1 (revocation is CP-currentness, not route mutation)",
+      "detail": {
+        "release": "RELEASED",
+        "r2a": 503,
+        "r2b": 503
+      }
+    },
+    "R3": {
+      "status": "PASS",
+      "note": "shipped service.setDesired re-admitted the pinned service onto replacement owner B (ADMITTED), worker-B authenticated evidence marked READY(B); old owner-A evidence replay DENIED",
+      "detail": {
+        "readmit": "ADMITTED",
+        "runningB": "READY",
+        "stale": "DENIED"
+      }
+    },
+    "R4": {
+      "status": "PASS",
+      "note": "STOCK `ecf serve` restart with a new-generation protected Operator Profile (gen2, fresh nonce, worker-B private target) on the SAME durable store published HEALTHY; the same FQDN recovered 200 and traffic verifiably reached worker B (worker A frozen)",
+      "detail": {
+        "serveOutcome": "HEALTHY",
+        "g4a": 200,
+        "g4b": 200,
+        "vantage": 200
+      }
+    },
+    "R5": {
+      "status": "PASS",
+      "note": "old Owner route replay, duplicate nonce, skipped generation and foreign service all refused non-HEALTHY; the durable exposure record stayed HEALTHY gen2 with an UNCHANGED revision across every attempt",
+      "detail": {
+        "states": {
+          "replayGen1": "BLOCKED",
+          "dupNonceGen3": "BLOCKED",
+          "skippedGen4": "BLOCKED",
+          "foreignService": "BLOCKED"
+        }
+      }
+    },
+    "R6": {
+      "status": "PASS",
+      "note": "restarting stock `ecf serve` with the exact same profile hit the publisher idempotency wall (route already published; no external replay) and KEPT SERVING worker B 200 — a restart is safe and non-mutating",
+      "detail": {
+        "serveOutcome": "REFUSED",
+        "g6": 200
+      }
+    }
+  }
+}

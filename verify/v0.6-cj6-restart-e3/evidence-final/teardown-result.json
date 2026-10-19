@@ -1,0 +1,17 @@
+{
+  "at": "2026-10-19T06:04:12.619Z",
+  "residue": [],
+  "zeroResidue": true,
+  "cost": {
+    "gateway": {
+      "id": "ins-b7ue37b6",
+      "shape": "SA2.MEDIUM2/CLOUD_BSSD/SPOTPAID"
+    },
+    "worker": {
+      "id": "ins-9gyrg36u",
+      "shape": "SA2.MEDIUM2/CLOUD_BSSD/SPOTPAID"
+    },
+    "wall_hours": 2.295,
+    "note": "charge types as actually created (SPOTPAID preferred, POSTPAID fallback); see inst steps in events.ndjson"
+  }
+}
