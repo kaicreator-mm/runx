@@ -112,6 +112,19 @@ describe("SSH S3 narrow per-grant OS/systemd session fencing", () => {
     expect(x.fencer.knownUnitCount()).toBe(1);
     expect(x.terminateUnit).not.toHaveBeenCalled();
   });
+  it("reads a grant once at bind and once per sweep tick, preserving live owner checks", async () => {
+    const x = rig();
+    expect((await x.fencer.bind(grant, session("one"))).state).toBe("BOUND");
+    expect(x.readGrant).toHaveBeenCalledTimes(1);
+    expect(x.isStillAdmitted).toHaveBeenCalledTimes(1);
+    expect(await x.fencer.sweep()).toEqual([]);
+    expect(x.readGrant).toHaveBeenCalledTimes(2);
+    expect(x.isStillAdmitted).toHaveBeenCalledTimes(2);
+    x.grants.set("grant-a", { ...grant, revision: 2, state: "REVOKED" });
+    expect((await x.fencer.sweep()).map(outcome => outcome.state)).toEqual(["FENCED"]);
+    expect(x.readGrant).toHaveBeenCalledTimes(3);
+  });
+
   it("never kills a reused systemd unit whose InvocationID changed", async () => {
     const x = rig();
     expect((await x.fencer.bind(grant, session("one"))).state).toBe("BOUND");
@@ -125,7 +138,7 @@ describe("SSH S3 narrow per-grant OS/systemd session fencing", () => {
   });
   it("fails closed on CP owner drift during bind; unknown termination is NOT success", async () => {
     const x = rig();
-    x.isStillAdmitted.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    x.isStillAdmitted.mockResolvedValueOnce(false);
     expect((await x.fencer.bind(grant, session("one"))).state).toBe("DENIED");
     expect(x.fencer.knownUnitCount()).toBe(0);
     x.isStillAdmitted.mockResolvedValue(true);

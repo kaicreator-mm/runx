@@ -69,10 +69,12 @@ export function createV06SshSessionFencer(ports: V06SshSessionFencingPorts) {
     session: V06SshSystemdSession; grant_id: string;
     grant_revision: number; grant_key: string;
   }>();
-  async function stillCurrent(grant: V06SshAccessGrant): Promise<boolean> {
+  async function stillCurrent(grant: V06SshAccessGrant, alreadyFresh = false): Promise<boolean> {
     if (grant.state !== "ACTIVE" || !Number.isFinite(Date.parse(ports.now())) ||
         Date.parse(ports.now()) >= Date.parse(grant.expires_at)) return false;
-    const fresh = await ports.readGrant(grant.grant_id);
+    // The sweep already fetched this exact durable revision; don't repeat
+    // the CP read before the independent live owner/Lease policy check.
+    const fresh = alreadyFresh ? grant : await ports.readGrant(grant.grant_id);
     if (fresh == null || fresh.state !== "ACTIVE" ||
         fresh.revision !== grant.revision ||
         fresh.client_gateway_key_fingerprint !== grant.client_gateway_key_fingerprint)
@@ -133,10 +135,9 @@ export function createV06SshSessionFencer(ports: V06SshSessionFencingPorts) {
         if (!(await stillCurrent(g))) {
           return { state: "DENIED", reason: "grant or owner already stale" };
         }
-        // Recheck after async OS/CP effects to narrow the revoke race.
-        if (!(await stillCurrent(g))) {
-          return { state: "DENIED", reason: "grant revoked during OS admission" };
-        }
+        // No intervening admission effect or await after the first fresh CP
+        // read; a second identical read adds latency but cannot fence a
+        // revoke that races the subsequent synchronous map binding.
       } catch {
         return { state: "UNAVAILABLE", reason: "OS or CP authority unavailable" };
       }
@@ -163,7 +164,7 @@ export function createV06SshSessionFencer(ports: V06SshSessionFencingPorts) {
           if (fresh != null &&
               fresh.revision === binding.grant_revision &&
               fresh.client_gateway_key_fingerprint === binding.grant_key &&
-              await stillCurrent(fresh)) continue;
+              await stillCurrent(fresh, true)) continue;
         } catch { /* CP outage: do not leave existing sessions authorized. */ }
         results.push(await kill(unit, binding.grant_id));
       }
