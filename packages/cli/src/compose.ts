@@ -19,7 +19,7 @@ import { createAliyunProvider } from "@ecf/provider-aliyun";
 import { createTencentProvider } from "@ecf/provider-tencent";
 import { FsBackend, MemBackend, OssBackend, buildOssEndpoint, buildStorageCredentials } from "@ecf/storage";
 import { createControlPlane } from "@ecf/control-plane";
-import type { ControlPlane, StorageCredentialsFactory } from "@ecf/control-plane";
+import type { ControlPlane, ControlPlaneDeps, StorageCredentialsFactory, V06DeploymentDomain, V06TrustedBuildHostBinding } from "@ecf/control-plane";
 import { disabledCapabilityReasons } from "@ecf/control-plane";
 import type { CliConfig } from "./config.ts";
 import { deepMerge, resolveEffectiveTenant } from "./config.ts";
@@ -171,8 +171,17 @@ export interface BuildSystemOptions {
   warn?: WarnFn;
   /** loadConfig() source path; null means genuinely source-less/programmatic. */
   configSource?: string | null;
-  /** Base directory paired with loadConfig() when callers use a non-default cwd. */
+  /** Base directory paired with loadConfig() for freshness proof. */
   configCwd?: string;
+  /** Operator Build Host only; NOT accepted from ecf.config.json or client input. */
+  v06QualifiedBuildHost?: V06TrustedBuildHostBinding;
+  /** Operator-only in-memory ingress secret/private ref; NEVER config/HTTP. */
+  v06OperatorLoopback?: NonNullable<ControlPlaneDeps["v06OperatorLoopback"]>;
+  /** Trusted in-process provider callback + immutable route approval. NOT a
+   * JSON/env command or proof that any external tunnel was installed. */
+  v06OperatorExposure?: NonNullable<ControlPlaneDeps["v06OperatorExposure"]>;
+  /** Trust-pinned CP SSH Gateway grant capability, NOT arbitrary JSON/env config. */
+  v06SshGateway?: NonNullable<ControlPlaneDeps["v06SshGateway"]>;
   /** Extra control-plane config, deep-merged last (tests: short intervals). */
   controlPlane?: Record<string, unknown>;
   /** Lazy break-glass SSH key state (admin-managed; see ssh-keys.ts). */
@@ -196,10 +205,31 @@ export interface System {
   /** Effective agent secret (config value, or generated) for token signing. */
   agentSecret: string;
   warnings: string[];
+  /** Explicit trusted operator action only. Requires an already-bound
+   * loopback; never triggered by serve/start, HTTP, MCP or tenant input. */
+  publishApprovedV06Exposure(): ReturnType<NonNullable<ControlPlane["v06OperatorExposure"]>["publish"]>;
   dispose(): Promise<void>;
 }
 
 /** Map the CLI config (+ tuning) onto the control-plane config object. */
+export function v06DeploymentDomain(
+  config: CliConfig,
+  effectiveTenant: string | null,
+): V06DeploymentDomain | undefined {
+  const enabled = config.v06.workspace.enabled ||
+    config.v06.network.enabled ||
+    config.v06.nativeRuntime.enabled ||
+    config.v06.ingress.enabled;
+  if (!enabled) return undefined;
+  if (effectiveTenant == null) {
+    throw new EcfError(
+      "validation",
+      "v0.6 requires a proven deployment-effective tenant; deployment id is never a tenant fallback",
+    );
+  }
+  return { tenant: effectiveTenant, deployment_id: config.deployment };
+}
+
 export function controlPlaneConfig(
   config: CliConfig,
   configSource: string | null = null,
@@ -231,12 +261,8 @@ export function controlPlaneConfig(
     },
     nodeImages: config.nodeImages,
     activeNodeImageRevision: config.activeNodeImageRevision ?? null,
-    network: {
-      publicIp: config.network.publicIp,
-    },
+    network: { publicIp: config.network.publicIp },
   };
-  // WIR001 Q3: explicit capability/config groups (pass-through only; a
-  // missing group composes the dependent capability disabled with a reason).
   if (config.gate != null) raw.gate = config.gate;
   if (config.build != null) raw.build = config.build;
   if (config.principalChannel != null) raw.principalChannel = config.principalChannel;
@@ -254,6 +280,32 @@ export function controlPlaneConfig(
  * not listening — the serve command owns the lifecycle).
  */
 export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): System {
+  // Resolve the v0.5.1 security successor BEFORE provider/storage composition.
+  const trustedCpConfig = controlPlaneConfig(config, opts.configSource ?? null, opts.configCwd);
+  const trustedEffectiveTenant =
+    typeof trustedCpConfig["effectiveTenant"] === "string"
+      ? trustedCpConfig["effectiveTenant"] as string
+      : null;
+  const domain = v06DeploymentDomain(config, trustedEffectiveTenant);
+  if (opts.v06OperatorLoopback != null && (
+      domain == null || !config.v06.ingress.enabled ||
+      config.v06.ingress.provider !== "operator_proxy" ||
+      config.v06.ingress.approvedCellIngressIdentityRef == null)) {
+    throw new EcfError("validation", "unqualified operator loopback bootstrap");
+  }
+  if (opts.v06SshGateway != null && domain == null) {
+    throw new EcfError("validation", "SSH Gateway requires proven deployment tenant and v0.6 capability");
+  }
+  if (opts.v06OperatorExposure != null && (
+      opts.v06OperatorLoopback == null || domain == null ||
+      !config.v06.ingress.enabled ||
+      config.v06.ingress.provider !== "operator_proxy" ||
+      config.v06.ingress.approvedCellIngressIdentityRef == null ||
+      (opts.v06OperatorExposure.approval.visibility === "public" &&
+       !config.v06.ingress.publicExposureEnabled))) {
+    throw new EcfError("validation", "operator Exposure requires an approved live-loopback deployment");
+  }
+
   const warnings: string[] = [];
   const warn = opts.warn ?? (() => undefined);
   const note = (msg: string): void => {
@@ -290,16 +342,26 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
       ttlSeconds: config.storage.credentialTtlSeconds,
     });
 
-  const cpRaw = deepMerge(
-    controlPlaneConfig(config, opts.configSource ?? null, opts.configCwd),
-    opts.controlPlane ?? {},
-  ) as Record<string, unknown>;
+  const cpRaw = deepMerge(trustedCpConfig, opts.controlPlane ?? {}) as Record<string, unknown>;
+  // Tenant authority cannot be changed by generic CP tuning overrides.
+  cpRaw["effectiveTenant"] = trustedEffectiveTenant;
   const cp = createControlPlane(cpRaw, {
     offerEngine,
     leaseEngine,
     providers,
     storage,
     storageCredentialsFactory,
+    ...(domain != null ? { v06DeploymentDomain: domain } : {}),
+    ...(domain != null && opts.v06QualifiedBuildHost != null ? { v06QualifiedBuildHost: opts.v06QualifiedBuildHost } : {}),
+    ...(config.v06.ingress.enabled && config.v06.ingress.approvedCellIngressIdentityRef != null
+      ? { v06CellIngressIdentity: config.v06.ingress.approvedCellIngressIdentityRef }
+      : {}),
+    ...(domain != null && opts.v06OperatorLoopback != null
+      ? { v06OperatorLoopback: opts.v06OperatorLoopback } : {}),
+    ...(domain != null && opts.v06OperatorExposure != null
+      ? { v06OperatorExposure: opts.v06OperatorExposure } : {}),
+    ...(domain != null && opts.v06SshGateway != null
+      ? { v06SshGateway: opts.v06SshGateway } : {}),
   });
 
   // WIR001: surface the capability fail-closed matrix as composition warnings
@@ -310,6 +372,10 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
     for (const disabled of disabledCapabilityReasons(cp.environmentDomain.capabilityStatus)) {
       note(`environment capability disabled: ${disabled.capability} (${disabled.reason})`);
     }
+  }
+
+  if (domain != null && config.principalChannel == null) {
+    note("v0.6 enabled but principalChannel is unconfigured — v0.6 authenticated command ingress remains fail-closed");
   }
 
   if (providers.length === 0) {
@@ -326,6 +392,18 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
     cp,
     agentSecret: cp.config.agentSecret,
     warnings,
+    publishApprovedV06Exposure() {
+      const ingress = cp.v06OperatorIngress;
+      const exposure = cp.v06OperatorExposure;
+      const listening = ingress?.address();
+      if (exposure == null || listening == null || typeof listening === "string" ||
+          listening.address !== "127.0.0.1" || listening.port <= 0) {
+        throw new EcfError("validation", "operator Exposure publication requires a live approved loopback");
+      }
+      // The publisher independently checks exact READY Service, current live
+      // owner/Lease/Agent, physical operator receipt and post-install fencing.
+      return exposure.publish();
+    },
     async dispose(): Promise<void> {
       await cp.close();
     },

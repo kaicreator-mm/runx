@@ -1,0 +1,62 @@
+{
+  "oracles": {
+    "O1": "PASS",
+    "O2": "PASS",
+    "O4": "PASS",
+    "O3": "PASS",
+    "O6": "PASS",
+    "O5": "PASS"
+  },
+  "receipt0": {
+    "profile_revision": "q03r-prof-1",
+    "source_policy_revision": "1bbbd10b0b94808df6dfb9a6213784da910d0e78fac4a8ec65287bae5eed2adc",
+    "effective_tenant": "q03r-tenant",
+    "cell_id": "cell-q03r",
+    "endpoint_ref": "squid://127.0.0.1:13138",
+    "source_integrity_policy": "q03r-policy-v1-cellhost-dst-allowlist",
+    "allowed_fallback": "none",
+    "declared_authority_id": "q03r-squid-authority",
+    "observed_authority_id": "q03r-squid-authority",
+    "network_context": "cell_host",
+    "enforcer_id": "ecf-enf-q03r",
+    "installed": true,
+    "verified_destination_policy": true,
+    "observed_external_bytes": 328,
+    "observed_cell_bytes": 0
+  },
+  "qualifyDisposition": {
+    "state": "QUALIFIED",
+    "profile_revision": "q03r-prof-1",
+    "enforcer_id": "ecf-enf-q03r"
+  },
+  "receiptAfter": {
+    "profile_revision": "q03r-prof-1",
+    "source_policy_revision": "1bbbd10b0b94808df6dfb9a6213784da910d0e78fac4a8ec65287bae5eed2adc",
+    "effective_tenant": "q03r-tenant",
+    "cell_id": "cell-q03r",
+    "endpoint_ref": "squid://127.0.0.1:13138",
+    "source_integrity_policy": "q03r-policy-v1-cellhost-dst-allowlist",
+    "allowed_fallback": "none",
+    "declared_authority_id": "q03r-squid-authority",
+    "observed_authority_id": "q03r-squid-authority",
+    "network_context": "cell_host",
+    "enforcer_id": "ecf-enf-q03r",
+    "installed": true,
+    "verified_destination_policy": true,
+    "observed_external_bytes": 11595,
+    "observed_cell_bytes": 23436
+  },
+  "verdict": "QUALIFIED_LOCAL_NFS_HOST_ROUTE",
+  "cleanup": {
+    "rcs": [
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "leftoverQ03rContainers": "0",
+    "sharedContainersAfter": "buildx_buildkit_compg2-builder0\nbuildx_buildkit_int001-builder0\necf-wp-gitea-1\necf-wp-woodpecker-server-1\nq02f-ganesha"
+  },
+  "finishedAt": "2026-10-13T08:26:05.425Z"
+}

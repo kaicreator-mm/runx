@@ -556,6 +556,64 @@ export function projectRuntimeRevision(
   return RuntimeRefSchema.parse({ image: record.repository, digest: record.manifest_digest });
 }
 
+/**
+ * CJ1 Docker P0: OCI-only RT003 assignment projection. The legacy full
+ * RuntimeRevision compatibility type REQUIRES a known libc; an isolated OCI
+ * workload is not a native process ABI requirement and may not invent one.
+ *
+ * This value is evidence-backed by a single completed, platform-verified
+ * Dockerfile publication. Job/Lease/epoch authority stays in JobAssignment,
+ * not in the projection; callers MUST bind tenant to the Job's effective
+ * tenant, never the record's tenant chosen by repository/digest alone.
+ */
+export const QualifiedOciRuntimeAssignmentSchema = z.object({
+  kind: z.literal("rt003_dockerfile_oci"),
+  revision_id: IdSchema,
+  repository: z.string().min(1),
+  manifest_digest: ManifestDigestSchema,
+  platform: z.enum(["linux/amd64", "linux/arm64"]),
+  arch: ArchSchema,
+}).strict().superRefine((candidate, ctx) => {
+  const expected = archFromPlatform(candidate.platform);
+  if (expected == null || candidate.arch !== expected) {
+    ctx.addIssue({ code: "custom", message: "OCI platform architecture mismatch", path: ["arch"] });
+  }
+});
+export type QualifiedOciRuntimeAssignment = z.infer<typeof QualifiedOciRuntimeAssignmentSchema>;
+
+/**
+ * Projection is deliberately source_kind=dockerfile ONLY; prebuilt and native
+ * retain the old explicit-libc rules. Never treats a merely present digest,
+ * incomplete publication, unknown platform or foreign tenant as an OCI ticket.
+ */
+export function projectQualifiedOciRuntimeAssignment(
+  record: Pick<
+    RuntimeRevisionRecord,
+    "tenant" | "visibility" | "source_kind" | "revision_id" | "state" |
+    "publication" | "repository" | "manifest_digest" | "manifest_media_type" |
+    "platform" | "source_id" | "build_id" | "build_token" | "input_fingerprint"
+  >,
+  requester_tenant: string,
+): QualifiedOciRuntimeAssignment | undefined {
+  if (!canConsumeRuntimeRevision(record, requester_tenant)) return undefined;
+  if (record.source_kind !== "dockerfile" || !isPublicationReady(record) ||
+      record.publication.verified_at == null || record.source_id == null ||
+      record.build_id == null || record.build_token == null || record.input_fingerprint == null ||
+      record.manifest_media_type == null || record.repository == null ||
+      record.manifest_digest == null ||
+      (record.platform !== "linux/amd64" && record.platform !== "linux/arm64")) {
+    return undefined;
+  }
+  return QualifiedOciRuntimeAssignmentSchema.parse({
+    kind: "rt003_dockerfile_oci",
+    revision_id: record.revision_id,
+    repository: record.repository,
+    manifest_digest: record.manifest_digest,
+    platform: record.platform,
+    arch: archFromPlatform(record.platform),
+  });
+}
+
 /** Full legacy description projection (where a caller needs RuntimeRevision).
  *  Fails closed: refuses when the identity digest is absent, when the platform
  *  arch is unknown, or when libc is not established by the record — never

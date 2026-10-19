@@ -136,6 +136,8 @@ export const EnvironmentExecuteCommandSchema = z.object({
   network: NetworkSpecSchema,
   gate: EnvironmentGateIntentSchema,
   execution: ExecutionSpecSchema,
+  /** Server-minted only by the existing Service K01/ENV002 owner, never caller input. */
+  v06_service_id: IdSchema.optional(),
 }).strict();
 export type EnvironmentExecuteCommand = z.infer<typeof EnvironmentExecuteCommandSchema>;
 

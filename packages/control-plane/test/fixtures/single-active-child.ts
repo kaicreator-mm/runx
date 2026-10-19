@@ -51,6 +51,11 @@ try {
   if (mode === "hold") {
     const store = new SqliteStore(db); // full single-active admission
     claimCommitted(store, 1);
+    // The block-scoped handle becomes unreachable when this branch exits and
+    // V8 GC then closes the DatabaseSync, silently dropping the exclusive
+    // lock (observed on Linux/WSL: T02/T08 probed an unlocked database).
+    // Anchor it for the process lifetime — the fence under test IS this lock.
+    (globalThis as { __d003HoldStore?: unknown }).__d003HoldStore = store;
     writeFileSync(readyFile, "READY");
     waitFor(goFile);
     store.close(); // orderly release; lock drops while THIS process stays alive
@@ -64,6 +69,7 @@ try {
   } else if (mode === "hold-forever") {
     const store = new SqliteStore(db);
     claimCommitted(store, 1);
+    (globalThis as { __d003HoldStore?: unknown }).__d003HoldStore = store;
     writeFileSync(readyFile, "READY");
     setInterval(() => void store, 1000); // keep-alive must capture the store (see hold)
   } else if (mode === "crash-mid-txn") {

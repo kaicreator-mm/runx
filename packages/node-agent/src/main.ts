@@ -196,6 +196,36 @@ export interface AgentMainPorts {
 export function revisionBackedJobLane(): RevisionBackedJobLane {
   return {
     resolve(assignment: JobAssignment) {
+      // Qualified Dockerfile OCI publication takes precedence over the
+      // libc-constrained legacy description. It is NOT an invitation to
+      // fallback: inconsistent image/digest/legacy description is refused
+      // before the runner can enter the gated ProcessRuntime path.
+      const oci = assignment.oci_runtime;
+      if (oci != null) {
+        const expected = assignment.spec.runtime;
+        const legacy = assignment.runtime;
+        if (oci.kind !== "rt003_dockerfile_oci" ||
+            expected.image !== oci.repository ||
+            expected.digest !== oci.manifest_digest ||
+            (legacy != null &&
+              (legacy.image !== oci.repository ||
+               legacy.digest !== oci.manifest_digest ||
+               legacy.name !== oci.revision_id))) {
+          throw new EcfError("validation", "qualified OCI assignment identity mismatch");
+        }
+        return {
+          consumer: {
+            consumer_kind: "job" as const,
+            job_id: assignment.job_id, lease_id: assignment.lease_id,
+            epoch: assignment.epoch,
+          },
+          revision: {
+            revision_id: oci.revision_id,
+            repository: oci.repository,
+            manifest_digest: oci.manifest_digest,
+          },
+        };
+      }
       const identity = assignment.runtime_revision;
       if (identity != null) {
         return {
@@ -551,16 +581,33 @@ export async function main(
     missedHeartbeatLimit: config.missed_heartbeat_limit,
     killJob: (reason) => runner.abortCurrent(`local reaper: ${reason}`),
     cleanup: async () => {
+      // Reaper's killJob is only a synchronous abort request. On NET001 the
+      // Docker signal, gate teardown and holder removal complete later; no
+      // stale-epoch/deadman exit can precede those owned async effects.
+      await runner.abortAndDrain("local reaper cleanup");
       await runtime.cleanup();
     },
   });
-  const loop = new AgentLoop(client, runner, reaper, config);
+  // Explicit capability negotiation: a legacy Agent without the trusted
+  // gated OCI holder is never offered a libc-less RT003 ticket by CP.
+  const loop = new AgentLoop(client, runner, reaper, config,
+    env.ECF_GATED_OCI_HOLDER_IMAGE
+      ? { ociRuntimeProtocol: "rt003_dockerfile_oci_v1" }
+      : {});
 
   const onSignal = (signal: string): void => {
     console.warn(`[ecf-agent] ${signal} received — stopping gracefully`);
     checkpointBridge?.stop();
     environmentRunner?.stop();
-    void loop.stop().then(() => process.exit(0));
+    void loop.stop()
+      .then(() => process.exit(0))
+      .catch((err: unknown) => {
+        // Do not report a clean exit while a Job/OCI holder teardown has
+        // failed or is unverified. With heartbeat withdrawn the independent
+        // gate watchdog will fail closed; preserve the process for operator
+        // diagnosis rather than silently orphaning a workload.
+        console.error(`[ecf-agent] shutdown cleanup unverified: ${err instanceof Error ? err.message : String(err)}`);
+      });
   };
   process.on("SIGTERM", () => onSignal("SIGTERM"));
   process.on("SIGINT", () => onSignal("SIGINT"));

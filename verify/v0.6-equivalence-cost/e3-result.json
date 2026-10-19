@@ -1,0 +1,175 @@
+{
+  "claim": "Q05VAL-20261013T023000Z-FA4C2FA",
+  "matrix": {
+    "docker+local": {
+      "status": "EXECUTED",
+      "storage": "host local dir bind",
+      "admission": "ADMITTED",
+      "dispatch": "DISPATCHED",
+      "exit": 0
+    },
+    "docker+nfs": {
+      "status": "EXECUTED",
+      "storage": "kernel nfs4.1 mount via REAL S01 chain",
+      "admission": "ADMITTED",
+      "dispatch": "DISPATCHED",
+      "exit": 0
+    },
+    "native+local": {
+      "status": "NOT_RUN_UNSUPPORTED",
+      "negative_evidence": {
+        "admission": "UNSUPPORTED",
+        "dispatch": "UNSUPPORTED"
+      }
+    },
+    "native+nfs": {
+      "status": "NOT_RUN_UNSUPPORTED",
+      "negative_evidence": {
+        "admission": "UNSUPPORTED",
+        "dispatch": "UNSUPPORTED"
+      }
+    }
+  },
+  "equivalence": {
+    "functional_parity": {
+      "exit_code": {
+        "A": 0,
+        "B": 0,
+        "equal": true
+      },
+      "stdout": {
+        "equal": true,
+        "sha_A": "31533509be33b649f66969c41e64f0cab64ea0217c580f13d16337226fdb8f5e",
+        "sha_B": "31533509be33b649f66969c41e64f0cab64ea0217c580f13d16337226fdb8f5e"
+      },
+      "stderr": {
+        "equal": true,
+        "sha_A": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sha_B": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "workspace_files": {
+        "A": {
+          "out/dataset.sha256": "3d08c58a4b571a679a3da96d4c6cabfb59730e0f16c4c9855699a450a9f0ca28",
+          "out/final.sha256": "796a3a895270d8e39e9836bc6a3b651e682893a06f545a356f4877c2afb29e84",
+          "out/health.txt": "2689367b205c16ce32ed4200942b8b8b1e262dfc70d9bc9fbc77c49699a4f1df",
+          "out/input.txt": "17e53bd93b3a587fb466d5faba594d82dae72479be11ebffbe7c590fda16066f",
+          "out/stage1.txt": "6f78283ab685744e73bd35a034d0d5f1102cba56689f80b86ef7cc7e1a7361c8"
+        },
+        "B": {
+          "out/dataset.sha256": "3d08c58a4b571a679a3da96d4c6cabfb59730e0f16c4c9855699a450a9f0ca28",
+          "out/final.sha256": "796a3a895270d8e39e9836bc6a3b651e682893a06f545a356f4877c2afb29e84",
+          "out/health.txt": "2689367b205c16ce32ed4200942b8b8b1e262dfc70d9bc9fbc77c49699a4f1df",
+          "out/input.txt": "17e53bd93b3a587fb466d5faba594d82dae72479be11ebffbe7c590fda16066f",
+          "out/stage1.txt": "6f78283ab685744e73bd35a034d0d5f1102cba56689f80b86ef7cc7e1a7361c8"
+        },
+        "equal": true
+      },
+      "failure_run": {
+        "exit_code": {
+          "A": 1,
+          "B": 1,
+          "equal": true
+        },
+        "files": {
+          "A": [
+            "out/partial.txt"
+          ],
+          "B": [
+            "out/partial.txt"
+          ],
+          "equal": true
+        }
+      }
+    },
+    "storage_behavior_separate": {
+      "owner_uid": {
+        "local": "0",
+        "nfs": "4294967294",
+        "note": "root_squash: NFS files owned by anon uid — expected storage delta, not a parity defect"
+      },
+      "nfs_failure_behavior": "mid-run outage -> typed failure, committed survives, completion absent (B5)",
+      "fence_behavior": "unproven-fence successor re-admission BLOCKED_STALE_OWNER, zero host mounts (B4)",
+      "storage_op_latency_ms": {
+        "local": 39,
+        "nfs": 63
+      },
+      "job_wall_ms": {
+        "A": {
+          "prepare_ms": 634,
+          "admission_ms": 2,
+          "launch_ms": 380,
+          "teardown_ms": 345
+        },
+        "B": {
+          "prepare_ms": 558,
+          "admission_ms": 0,
+          "launch_ms": 399,
+          "teardown_ms": 338
+        }
+      }
+    }
+  },
+  "cost": {
+    "pinned_image_bytes": 2222118,
+    "engine_df_before": "Images 2.911GB\nContainers 113.5MB\nLocal Volumes 421.5MB\nBuild Cache 742.9MB",
+    "engine_df_after": "Images 2.911GB\nContainers 113.6MB\nLocal Volumes 429.9MB\nBuild Cache 742.9MB",
+    "cells": {
+      "docker+local": {
+        "workspace_bytes": 8388783,
+        "container_disk": "ecfn1w-q05-a-success 8.19kB (virtual 4.59MB)\necfn1h-q05-a-success 4.1kB (virtual 4.59MB)",
+        "timings_ms": {
+          "prepare_ms": 634,
+          "admission_ms": 2,
+          "launch_ms": 380,
+          "teardown_ms": 345
+        },
+        "storage_op_8mib_ms": 39,
+        "proxy_hits": 2
+      },
+      "docker+nfs": {
+        "workspace_bytes": 8388783,
+        "container_disk": "ecfn1w-q05-b-success 8.19kB (virtual 4.59MB)\necfn1h-q05-b-success 4.1kB (virtual 4.59MB)",
+        "timings_ms": {
+          "prepare_ms": 558,
+          "admission_ms": 0,
+          "launch_ms": 399,
+          "teardown_ms": 338
+        },
+        "storage_op_8mib_ms": 63,
+        "nfs_server_export_bytes": "8388783",
+        "nfs_mountstats": "device 172.31.202.11:/wsa mounted on /tmp/q05-b-ws with fstype nfs4 statvers=1.1\n\topts:\trw,vers=4.1,rsize=1048576,wsize=1048576,namlen=255,acregmin=3,acregmax=60,acdirmin=30,acdirmax=60,hard,fatal_neterrors=none,proto=tcp,timeo=600,retrans=2,sec=sys,clientaddr=172.31.202.1,local_lock=none\n\tage:\t2\n\timpl_id:\tname='',domain='',date='0,0'\n\tcaps:\tcaps=0xc003c0b7,wtmult=512,dtsize=1048576,bsize=0,namlen=255\n\tnfsv4:\tbm0=0xfdffafff,bm1=0x40f9be3e,bm2=0x802,acl=0x1,sessions,pnfs=not configured,lease_time=15,lease_expired=0\n\tsec:\tflavor=1,pseudoflavor=1\n\tevents:\t16 39 2 2 4 3 106 14 0 66 0 14 8 3 21 0 0 16 0 0 14 0 0 0 0 0 0 \n\tbytes:\t8388891 8388803 0 0 8388610 8388803 2049 14 \n\tRPC iostats version: 1.1  p/v: 100003/4 (nfs)\n\txprt:\ttcp 0 0 2 0 0 192 192 0 220 0 8 34 22\n\tper-op statistics\n\t        NULL: 1 1 0 44 24 0 0 0 0\n\t        READ: 66 66 0 12408 8395476 2 12 16 0\n\t       WRITE: 14 14 0 8391744 2576 18 74 93 0\n\t      COMMIT: 1 1 0 172 104 0 6 6 0\n\t        OPEN: 7 7 0 2092 2604 0 2 2 0\n\tOPEN_CONFIRM: 0 0 0 0 0 0 0 0 0\n\t OPEN_NOATTR: 9 9 0 2204 2952 0 1 1 0\n\tOPEN_DOWNGRADE: 0 0 0 0 0 0 0 0 0\n\t       CLOSE: 16 16 0 3168 2840 0 2 3 0\n\t     SETATTR: 3 3 0 640 828 0 0 1 0\n\t      FSINFO: 1 1 0 1",
+        "proxy_hits": 2
+      }
+    },
+    "referenced_cloud_facts": {
+      "source": "verify/v0.6-cloud-image (Q04 #408) — not re-run here",
+      "provider_disk_minimum": "40GB image / ~39.9GB root fs for ecs.e-c1m2.large",
+      "image_cycle_cost": "< ¥0.1 (two spot instances ~13+3min, 40GB image ~3min, OSS intranet ~32MB free)"
+    },
+    "ingress": "not applicable for job cells (no Exposure exercised) — see Q06 #407"
+  },
+  "oracles": {
+    "ENV": "PASS",
+    "GATE": "PASS",
+    "ADMIT": "PASS",
+    "DISPATCH": "PASS",
+    "TEARDOWN": "PASS",
+    "A2": "PASS",
+    "A1": "PASS",
+    "A3": "PASS",
+    "B1": "PASS",
+    "B2": "PASS",
+    "B3": "PASS",
+    "B4": "PASS",
+    "B5": "PASS",
+    "N1": "PASS",
+    "N2": "PASS",
+    "N3": "PASS",
+    "EQ": "PASS",
+    "C1": "PASS",
+    "E1": "PASS"
+  },
+  "verdict": "ALL_ORACLES_PASS",
+  "finishedAt": "2026-10-13T06:01:22.945Z",
+  "startedAt": "2026-10-13T05:59:07.225Z"
+}

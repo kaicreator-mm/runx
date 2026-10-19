@@ -50,6 +50,7 @@ import type { CheckpointSaveCaptureCommand, CheckpointSaveCaptureOrder } from ".
 import { CheckpointRestoreInstallCommandSchema, CheckpointRestoreInstallOrderSchema, ResumePrepareOrderSchema } from "./resume-orchestration.ts";
 import type { CheckpointRestoreInstallCommand, CheckpointRestoreInstallOrder, ResumePrepareOrder } from "./resume-orchestration.ts";
 import { gateSeqForJob } from "./config.ts";
+import { V06RunningEvidenceSchema } from "./v06-service-lifecycle.ts";
 import type { GateConfig } from "./config.ts";
 import type { AllocationRecord, EnvironmentFence, Store } from "./store/sqlite.ts";
 import type { TrustedRuntimePrincipal } from "./runtime-revisions.ts";
@@ -119,6 +120,8 @@ export interface QueueExecuteInput {
   fence: EnvironmentFence;
   allocation: AllocationRef;
   spec: ExecutionSpec;
+  /** Only the trusted Service START source may assign an owned Service ID. */
+  v06ServiceId?: string;
 }
 
 interface PendingBase {
@@ -137,7 +140,7 @@ interface PendingBase {
   revokedIncarnations: Set<string>;
 }
 interface PendingPrepare extends PendingBase { kind: "prepare"; ownerId: string; }
-interface PendingExecute extends PendingBase { kind: "execute"; spec: ExecutionSpec; }
+interface PendingExecute extends PendingBase { kind: "execute"; spec: ExecutionSpec; v06ServiceId?: string; }
 type PendingIntent = PendingPrepare | PendingExecute;
 interface Delivery {
   command: EnvironmentAgentCommand;
@@ -304,6 +307,39 @@ export class EnvironmentAgentRegistry {
     this.evidenceLimit = deps.evidenceLimit ?? 100;
   }
 
+  /**
+   * E01 bounded authenticated Service RUNNING evidence ingress seam.
+   * X01 binds the actual transport and one publisher callback to the already
+   * token-verifying ENV003 registry. There is deliberately NO independent
+   * HTTP handler or fallback that accepts caller-provided Agent identity.
+   */
+  private v06ServiceRunningPublisher:
+    | ((proof: unknown, token: AgentTokenPayload) => { state: "READY" | "DENIED"; revision?: number })
+    | null = null;
+
+  registerV06ServiceRunningPublisher(
+    publisher: (proof: unknown, token: AgentTokenPayload) =>
+      { state: "READY" | "DENIED"; revision?: number },
+  ): void {
+    if (this.v06ServiceRunningPublisher !== null) {
+      throw new EcfError("conflict", "v0.6 Service running publisher registered twice");
+    }
+    this.v06ServiceRunningPublisher = publisher;
+  }
+
+  publishV06ServiceRunning(
+    proof: unknown,
+    token: AgentTokenPayload,
+  ): { state: "READY" | "DENIED"; revision?: number } {
+    if (this.v06ServiceRunningPublisher == null) return { state: "DENIED" };
+    // Prior authenticated poll must have established a live current Agent.
+    // K01/ENV002 exact Lease and Service tuple is separately checked by the
+    // publisher's acceptV06AuthenticatedServiceRunning implementation.
+    if (!this.listLiveEnvironmentAgents().some(agent =>
+      agent.agent_id === token.agent_id)) return { state: "DENIED" };
+    return this.v06ServiceRunningPublisher(proof, token);
+  }
+
   listEvidence(): readonly EnvironmentRegistryEvidence[] { return [...this.evidence]; }
 
   queuePrepare(input: QueuePrepareInput): string {
@@ -332,6 +368,7 @@ export class EnvironmentAgentRegistry {
     const prior = this.pending.get(intentId);
     if (prior != null) {
       if (prior.kind !== "execute" || stableStringify(prior.spec) !== stableStringify(spec) ||
+          prior.v06ServiceId !== input.v06ServiceId ||
           !allocationRefEquals(prior.allocation, input.allocation)) {
         throw new EnvironmentServiceError("conflict", "execute intent is already bound to different immutable input");
       }
@@ -340,6 +377,7 @@ export class EnvironmentAgentRegistry {
     this.pending.set(intentId, {
       kind: "execute", intentId, principal: input.principal, fence: input.fence,
       allocation: input.allocation, spec, delivery: null,
+      ...(input.v06ServiceId == null ? {} : { v06ServiceId: IdSchema.parse(input.v06ServiceId) }),
       revokedIncarnations: new Set(),
     });
     return intentId;
@@ -525,6 +563,17 @@ export class EnvironmentAgentRegistry {
       const token = authenticate(req.headers.authorization);
       return this.handleResult(req.body, token);
     });
+    // v0.6 Service health is admitted only from the SAME authenticated ENV003
+    // Agent token. Disabled deployments do not expose this ingest endpoint.
+    // Invalid proof shapes fail closed without leaking private owner fields.
+    if (this.v06ServiceRunningPublisher != null) {
+      app.post("/v1/agent/environment/service-running", async (req) => {
+        const token = authenticate(req.headers.authorization);
+        const parsed = V06RunningEvidenceSchema.safeParse(req.body);
+        if (!parsed.success) return { state: "DENIED" as const };
+        return this.publishV06ServiceRunning(parsed.data, token);
+      });
+    }
     // Composition-Completion G4 (#220): the node-facing RT003 revision read.
     // Agent-token authenticated (the same ENV003 authenticator), read-only,
     // returns the durable revision record or a typed not-found — the exact
@@ -1386,6 +1435,7 @@ export class EnvironmentAgentRegistry {
       network: environment.network,
       gate: this.gateIntent(environment.env_id, execution.execution_id),
       execution: execution.spec,
+      ...(intent.v06ServiceId == null ? {} : { v06_service_id: intent.v06ServiceId }),
     };
     intent.delivery = {
       command,

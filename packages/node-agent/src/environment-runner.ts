@@ -49,6 +49,7 @@ import type {
   RevisionBackedJobResolution,
 } from "./oci-gated-runtime.ts";
 import type { RunResult } from "./runtime.ts";
+import type { V06AgentRunningProof } from "./v06-service-running-evidence.ts";
 import {
   CheckpointSaveCaptureCommandSchema,
   createCheckpointCapture,
@@ -89,6 +90,8 @@ export interface EnvironmentAgentTransport {
    */
   checkpointPoll?(request: EnvironmentAgentPollRequest): Promise<BridgedCheckpointCommand | null>;
   checkpointResult?(result: BridgedCheckpointCommandResult): Promise<EnvironmentAgentResultAck>;
+  /** Trusted ENV003 Agent bridge; optional for legacy non-Service runners. */
+  publishV06ServiceRunning?(proof: V06AgentRunningProof): Promise<void>;
 }
 
 /**
@@ -173,6 +176,18 @@ export class EnvironmentHttpTransport implements EnvironmentAgentTransport {
   async checkpointResult(result: BridgedCheckpointCommandResult): Promise<EnvironmentAgentResultAck> {
     const response = await this.post("/v1/agent/environment/checkpoint-commands/results", result);
     return EnvironmentAgentResultAckSchema.parse(response);
+  }
+
+  /** Reuse the same authenticated ENV003 HTTP transport as poll/result. */
+  async publishV06ServiceRunning(proof: V06AgentRunningProof): Promise<void> {
+    const ack = await this.post("/v1/agent/environment/service-running", proof);
+    const result = z.object({
+      state: z.enum(["READY", "DENIED"]),
+      revision: z.number().int().positive().optional(),
+    }).strict().parse(ack);
+    if (result.state !== "READY") {
+      throw new EcfError("validation", "Service proof was not admitted");
+    }
   }
 
   private async post(route: string, body: unknown): Promise<unknown> {
@@ -1123,6 +1138,11 @@ export class EnvironmentRunner {
     let executionError: unknown = null;
 
     try {
+      if (command.v06_service_id != null &&
+          (command.allocation.kind !== "lease" ||
+           this.transport.publishV06ServiceRunning == null)) {
+        throw new EcfError("validation", "Service execution requires a supported Agent transport");
+      }
       await this.assertWorkspaceRootCurrent(workspace);
       const resolution = ociResolution(command, this.agentEpoch);
       const support = this.oci.supports(resolution);
@@ -1142,6 +1162,19 @@ export class EnvironmentRunner {
         timeoutSeconds: command.execution.timeout_seconds,
         onStdout: (chunk) => stdout.append(chunk),
         onStderr: (chunk) => stderr.append(chunk),
+        ...(command.v06_service_id != null &&
+            command.allocation.kind === "lease" &&
+            this.transport.publishV06ServiceRunning != null ? {
+          v06ServiceRunning: {
+            service_id: command.v06_service_id,
+            execution_id: command.execution_id,
+            lease_id: command.allocation.lease_id,
+            epoch: command.allocation.epoch,
+            agent_incarnation_id: command.agent_incarnation_id,
+            publishVerified: (proof: V06AgentRunningProof) =>
+              this.transport.publishV06ServiceRunning!(proof),
+          },
+        } : {}),
       });
     } catch (error) {
       executionError = error;

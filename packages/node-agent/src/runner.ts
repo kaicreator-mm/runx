@@ -44,6 +44,10 @@ export interface JobExecutor {
   execute(assignment: JobAssignment): Promise<void>;
   /** Abort the running job (reaper / release directive, §17.3/§17.4). */
   abortCurrent(reason?: string): void;
+  /** Release fence: finish asynchronous kill + verified teardown before exit.
+   * Optional only for older structural test adapters; an active adapter that
+   * cannot provide it MUST NOT be treated as safely stopped. */
+  abortAndDrain?(reason?: string): Promise<void>;
 }
 
 export interface JobRunnerOptions {
@@ -160,6 +164,11 @@ export class JobRunner implements JobExecutor {
 
   private queue: QueueItem[] = [];
   private pumping = false;
+  /** A release is terminal for this agent incarnation: never run queued work. */
+  private releaseRequested = false;
+  private readonly pumpDrained: Array<() => void> = [];
+  /** Latches an unverified teardown instead of reporting safe release. */
+  private teardownUnverified = false;
   private jobId: string | null = null;
   private currentAbort: AbortController | null = null;
   /** E001-C03: same-incarnation delivery admission ledger keyed by assignment_id. */
@@ -218,6 +227,11 @@ export class JobRunner implements JobExecutor {
    */
   execute(assignment: JobAssignment): Promise<void> {
     return new Promise<void>((resolve) => {
+      if (this.releaseRequested) {
+        this.warn(`assignment ${assignment.assignment_id} refused: agent release already requested`);
+        resolve();
+        return;
+      }
       const admitted = this.admitted.get(assignment.assignment_id);
       if (admitted !== undefined) {
         if (admitted.fingerprint === assignmentFingerprint(assignment)) {
@@ -242,6 +256,27 @@ export class JobRunner implements JobExecutor {
       this.queue.push({ assignment, resolve });
       void this.pump();
     });
+  }
+
+  /**
+   * CJ1 cancel safety: unlike abortCurrent() (a synchronous *request*),
+   * this returns only once the current executeOne has awaited its full OCI
+   * holder/workload + gate teardown and scratch cleanup.
+   *
+   * Pending, unstarted assignments are discarded; release may not start a
+   * queued Job while waiting for the previous one to die.
+   */
+  async abortAndDrain(reason = "control-plane release"): Promise<void> {
+    this.releaseRequested = true;
+    for (const item of this.queue.splice(0)) item.resolve();
+    const drained = this.pumping
+      ? new Promise<void>((resolve) => this.pumpDrained.push(resolve))
+      : Promise.resolve();
+    this.abortCurrent(reason);
+    await drained;
+    if (this.teardownUnverified) {
+      throw new EcfError("internal", "REFUSED_AGENT_RELEASE_UNVERIFIED_TEARDOWN");
+    }
   }
 
   /** Reaper/release kill path (§17.3, §17.4). */
@@ -270,6 +305,7 @@ export class JobRunner implements JobExecutor {
       }
     } finally {
       this.pumping = false;
+      for (const done of this.pumpDrained.splice(0)) done();
     }
   }
 
@@ -323,6 +359,9 @@ export class JobRunner implements JobExecutor {
         gate = prep;
       }
 
+      if (this.releaseRequested) {
+        throw new EcfError("validation", "REFUSED_AGENT_RELEASE_BEFORE_LAUNCH");
+      }
       await mkdir(scratch, { recursive: true });
       if (spec.storage?.source_ref) {
         const ref = spec.storage.source_ref;
@@ -384,6 +423,9 @@ export class JobRunner implements JobExecutor {
         // spawns outside the gate once the boundary is configured.
         const command =
           gate !== null ? [...gate.processPrefix, ...spec.execution.command] : spec.execution.command;
+        if (this.releaseRequested) {
+          throw new EcfError("validation", "REFUSED_AGENT_RELEASE_BEFORE_LEGACY_LAUNCH");
+        }
         result = await this.runtime.run({
           command,
           env,
@@ -458,9 +500,11 @@ export class JobRunner implements JobExecutor {
         try {
           const td = await gate.teardown("runner finally (abort/error path)");
           if (!td.verified) {
+            this.teardownUnverified = true;
             this.warn(`job ${job_id}: gate teardown in finally NOT verified (method=${td.method}) — heartbeat withdrawn for watchdog`);
           }
         } catch (err) {
+          this.teardownUnverified = true;
           this.warn(`job ${job_id}: gate teardown in finally failed: ${describeErr(err)}`);
         }
       }
@@ -514,6 +558,9 @@ export class JobRunner implements JobExecutor {
       await assertRevisionBackedWorkdirConfined(scratch, relWorkdir);
 
       // 2. scratch + storage source fetch (same helpers as the legacy path).
+      if (this.releaseRequested) {
+        throw new EcfError("validation", "REFUSED_AGENT_RELEASE_BEFORE_LAUNCH");
+      }
       await mkdir(scratch, { recursive: true });
       if (spec.storage?.source_ref) {
         const ref = spec.storage.source_ref;
@@ -538,6 +585,9 @@ export class JobRunner implements JobExecutor {
         workspace: scratch,
       });
 
+      if (this.releaseRequested) {
+        throw new EcfError("validation", "REFUSED_AGENT_RELEASE_BEFORE_OCI_LAUNCH");
+      }
       // 4. Running — same status/log/accountant/monitor ownership as legacy.
       await this.sendStatus(a, "Running", { runtime_cache_hit: prepared.cacheHit });
       logStreamer = new LogStreamer(
@@ -578,6 +628,9 @@ export class JobRunner implements JobExecutor {
       let result: RunResult;
       try {
         // Workload process creation happens ONLY here (K1 preceded it).
+        if (this.releaseRequested) {
+          throw new EcfError("validation", "REFUSED_AGENT_RELEASE_BEFORE_OCI_LAUNCH");
+        }
         result = await oci.launch(prepared, {
           command: spec.execution.command,
           env,
@@ -650,11 +703,13 @@ export class JobRunner implements JobExecutor {
         try {
           const td = await this.ociGated.teardown(prepared, "runner finally (abort/error path)");
           if (!td.verified) {
+            this.teardownUnverified = true;
             this.warn(
               `job ${job_id}: gated OCI teardown in finally NOT verified (workloadAbsent=${td.workloadAbsent}, gate=${td.gate.method}/verified=${td.gate.verified}, holderAbsent=${td.holderAbsent}) — heartbeat withdrawn for watchdog`,
             );
           }
         } catch (err) {
+          this.teardownUnverified = true;
           this.warn(`job ${job_id}: gated OCI teardown in finally failed: ${describeErr(err)}`);
         }
       }

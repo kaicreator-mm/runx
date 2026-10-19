@@ -1,0 +1,7 @@
+mirrored
+ports 18080-18100 free
+127.0.0.1:5000/compg2/env-busybox:latest
+busybox:1.37
+127.0.0.1:5000/compg/p3-busybox:latest
+127.0.0.1:5000/compg3/env-busybox:latest
+node:24-alpine PULL_OK

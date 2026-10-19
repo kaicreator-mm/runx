@@ -1,0 +1,9 @@
+# public egress IP probe (direct, then via local proxy), 8s timeout each
+# date: 2026-10-13T07:30:31Z
+## direct:
+ (rc=35)
+## via 127.0.0.1:10808:
+ (rc=35)
+## windows host adapters (LAN context, no external claim):
+   IPv4 µÿ÷∑ . . . . . . . . . . . . : 192.168.16.1
+   IPv4 µÿ÷∑ . . . . . . . . . . . . : 192.168.100.245

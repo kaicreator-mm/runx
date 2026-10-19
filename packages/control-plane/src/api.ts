@@ -5,8 +5,10 @@
  * unauthorized 401, validation 400.
  */
 import Fastify from "fastify";
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import {
+  AdminControlPlaneAssertionSchema,
+  ApplicationPrincipalSubjectSchema,
   AgentStatusEventSchema,
   ArtifactReadyEventSchema,
   EcfError,
@@ -14,12 +16,20 @@ import {
   HeartbeatRequestSchema,
   JobSpecSchema,
   JobStateSchema,
+  V06CommandEnvelopeSchema,
+  V06QueryEnvelopeSchema,
+  assertionMatchesApplicationBinding,
+  isApplicationAssertionFresh,
+  sha256Hex,
+  stableStringify,
   LeaseStateSchema,
   LogChunkSchema,
   NetworkReportSchema,
   NodeImageRevisionSchema,
 } from "@ecf/contracts";
-import type { ErrorCode } from "@ecf/contracts";
+import type { AdminControlPlaneAssertion, ApplicationPrincipalSubject, ErrorCode } from "@ecf/contracts";
+import type { V06AuthenticatedIngress } from "./v06-command-service.ts";
+import type { V06DeploymentDomain } from "./v06-tenant-guard.ts";
 import { z } from "zod";
 import type { ControlPlaneConfig } from "./config.ts";
 import type { NodeImageRegistry } from "./config.ts";
@@ -295,4 +305,169 @@ export function createApi(deps: ApiDeps): FastifyInstance {
   });
 
   return app;
+}
+
+
+// ---------------------------------------------------------------------------
+// v0.6 X01 authenticated HTTP/MCP convergence.
+// ---------------------------------------------------------------------------
+
+export interface V06BoundAssertionVerifier {
+  verifySubjectBound(
+    assertion: AdminControlPlaneAssertion,
+    subject: ApplicationPrincipalSubject | null | undefined,
+  ): Promise<{ verified: true; nonce_accepted: true } | { verified: false; reason: string }>;
+}
+
+export interface V06RouteCommandService {
+  command(
+    transport: "http" | "mcp" | "docker",
+    principal: V06AuthenticatedIngress,
+    raw: unknown,
+  ): Promise<unknown>;
+  query(
+    transport: "http" | "mcp" | "docker",
+    principal: V06AuthenticatedIngress,
+    raw: unknown,
+  ): Promise<unknown>;
+}
+
+const V06CommandTransportSchema = z.object({
+  assertion: AdminControlPlaneAssertionSchema,
+  subject: ApplicationPrincipalSubjectSchema,
+  command: V06CommandEnvelopeSchema,
+}).strict();
+
+const V06QueryTransportSchema = z.object({
+  assertion: AdminControlPlaneAssertionSchema,
+  subject: ApplicationPrincipalSubjectSchema,
+  query: V06QueryEnvelopeSchema,
+}).strict();
+
+export const V06_ROUTE_PATHS = Object.freeze({
+  httpCommand: "/v1/v06/http/command",
+  httpQuery: "/v1/v06/http/query",
+  mcpCommand: "/v1/v06/mcp/command",
+  mcpQuery: "/v1/v06/mcp/query",
+});
+
+type V06RouteAdmission =
+  | { admitted: true; principal: V06AuthenticatedIngress }
+  | { admitted: false; status: 401 | 403 | 503; code: "unauthenticated" | "forbidden" | "unavailable" };
+
+async function admitV06RouteAssertion(input: {
+  assertion: AdminControlPlaneAssertion;
+  subject: ApplicationPrincipalSubject;
+  request: unknown;
+  path: string;
+  operationKey: string;
+  requestId: string;
+  domain: V06DeploymentDomain;
+  verifier: V06BoundAssertionVerifier | undefined;
+  now: () => string;
+}): Promise<V06RouteAdmission> {
+  if (input.domain.tenant == null || input.domain.tenant.trim() === "" ||
+      input.domain.deployment_id.trim() === "") {
+    return { admitted: false, status: 503, code: "unavailable" };
+  }
+  if (input.verifier == null) {
+    return { admitted: false, status: 503, code: "unavailable" };
+  }
+  const expected = {
+    method: "POST",
+    path: input.path,
+    body_sha256: sha256Hex(stableStringify(input.request)),
+    tenant: input.domain.tenant,
+    role: input.assertion.payload.role,
+    operation_key: input.operationKey,
+  };
+  if (!assertionMatchesApplicationBinding(input.assertion.payload, expected)) {
+    return { admitted: false, status: 403, code: "forbidden" };
+  }
+  if (!isApplicationAssertionFresh(input.assertion.payload, input.now())) {
+    return { admitted: false, status: 401, code: "unauthenticated" };
+  }
+  const verified = await input.verifier.verifySubjectBound(input.assertion, input.subject);
+  if (!verified.verified || verified.nonce_accepted !== true) {
+    return { admitted: false, status: 401, code: "unauthenticated" };
+  }
+  return {
+    admitted: true,
+    principal: {
+      principal_id: input.subject.subject_id,
+      role: input.assertion.payload.role,
+      authenticated_principal_tenant: input.assertion.payload.tenant,
+      signed_assertion_tenant: input.assertion.payload.tenant,
+      deployment_id: input.domain.deployment_id,
+      request_id: input.requestId,
+    },
+  };
+}
+
+export function registerV06CommandRoutes(app: FastifyInstance, input: {
+  service: V06RouteCommandService;
+  domain: V06DeploymentDomain;
+  verifier: V06BoundAssertionVerifier | undefined;
+  now?: () => string;
+}): void {
+  const now = input.now ?? (() => new Date().toISOString());
+  const deny = (reply: FastifyReply, admission: Exclude<V06RouteAdmission, { admitted: true }>) =>
+    reply.status(admission.status).send({
+      error: { code: admission.code, message: "v0.6 admission denied", details: null },
+    });
+
+  const registerCommand = (path: string, transport: "http" | "mcp", operationKey: string): void => {
+    app.post(path, async (req, reply) => {
+      const parsed = V06CommandTransportSchema.parse(req.body);
+      const admission = await admitV06RouteAssertion({
+        assertion: parsed.assertion,
+        subject: parsed.subject,
+        request: parsed.command,
+        path,
+        operationKey,
+        requestId: parsed.command.request_id,
+        domain: input.domain,
+        verifier: input.verifier,
+        now,
+      });
+      if (!admission.admitted) return deny(reply, admission);
+      try {
+        return await input.service.command(transport, admission.principal, parsed.command);
+      } catch {
+        return reply.status(403).send({
+          error: { code: "forbidden", message: "v0.6 command denied", details: null },
+        });
+      }
+    });
+  };
+
+  const registerQuery = (path: string, transport: "http" | "mcp", operationKey: string): void => {
+    app.post(path, async (req, reply) => {
+      const parsed = V06QueryTransportSchema.parse(req.body);
+      const admission = await admitV06RouteAssertion({
+        assertion: parsed.assertion,
+        subject: parsed.subject,
+        request: parsed.query,
+        path,
+        operationKey,
+        requestId: parsed.assertion.payload.nonce,
+        domain: input.domain,
+        verifier: input.verifier,
+        now,
+      });
+      if (!admission.admitted) return deny(reply, admission);
+      try {
+        return await input.service.query(transport, admission.principal, parsed.query);
+      } catch {
+        return reply.status(403).send({
+          error: { code: "forbidden", message: "v0.6 query denied", details: null },
+        });
+      }
+    });
+  };
+
+  registerCommand(V06_ROUTE_PATHS.httpCommand, "http", "v06:http:command");
+  registerQuery(V06_ROUTE_PATHS.httpQuery, "http", "v06:http:query");
+  registerCommand(V06_ROUTE_PATHS.mcpCommand, "mcp", "v06:mcp:command");
+  registerQuery(V06_ROUTE_PATHS.mcpQuery, "mcp", "v06:mcp:query");
 }

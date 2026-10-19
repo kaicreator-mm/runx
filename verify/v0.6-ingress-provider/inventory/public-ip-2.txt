@@ -1,0 +1,19 @@
+# public egress IP probe, multiple endpoints, 6s timeouts (values recorded - egress IP is not a secret for this purpose but masked in summary)
+# date: 2026-10-13T07:31:33Z
+## https://api.ipify.org
+45.192.138.104 (rc=0)
+## https://ip.sb
+ (rc=0)
+## http://members.3322.org/dyndns/getip
+45.192.138.104
+ (rc=0)
+## https://www.cloudflare.com/cdn-cgi/trace
+fl=965f40
+h=www.cloudflare.com
+ip=45.192.138.104
+ts=1791876653.000
+visit_scheme=https
+uag=curl/8.21.0
+ (rc=0)
+## WSL-side direct:
+(see wsl-public-ip.txt)

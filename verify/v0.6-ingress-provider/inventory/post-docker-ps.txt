@@ -1,0 +1,38 @@
+# POST-RUN docker ps (shared services must be preserved; q06p_* must be gone)
+# date: 2026-10-13T07:45:58Z
+## Docker Desktop (Windows engine):
+verdaccio-npm-cache	Up 2 hours
+woodpecker-agent-local	Up 2 hours
+ecf-n002-egress	Exited (255) 9 days ago
+ecf-n002-worker	Exited (255) 9 days ago
+iso196-eval-2	Exited (137) 12 days ago
+iso196-eval-1	Exited (137) 12 days ago
+uxh185c4ca1-postgis	Exited (255) 13 days ago
+uxh-r3c4erd1-postgis	Exited (255) 13 days ago
+uxh-r3c4h1-postgis	Exited (255) 13 days ago
+uxh24c4-postgis	Exited (255) 13 days ago
+seaweedfs	Exited (255) 2 weeks ago
+postgres-18	Up 2 hours (healthy)
+## WSL native engine:
+## WSL native engine (continued):
+q03s8	Exited (255) 13 hours ago
+q03s7	Exited (255) 13 hours ago
+q03s6	Exited (255) 13 hours ago
+q03s5	Exited (255) 13 hours ago
+q03s4	Exited (255) 13 hours ago
+q03s3	Exited (255) 13 hours ago
+q03s2	Exited (139) 13 hours ago
+buildx_buildkit_int001-builder0	Up 2 minutes
+buildx_buildkit_compg2-builder0	Up 2 minutes
+ecf-wp-woodpecker-server-1	Up 2 minutes (healthy)
+ecf-wp-gitea-1	Up 2 minutes
+## q06p_ leftovers (containers+networks):
+containers: none
+networks: none
+## ports 18080-18100 listening:
+none listening
+## shared services up:
+buildx_buildkit_int001-builder0	Up 2 minutes
+buildx_buildkit_compg2-builder0	Up 2 minutes
+ecf-wp-woodpecker-server-1	Up 2 minutes (healthy)
+ecf-wp-gitea-1	Up 2 minutes

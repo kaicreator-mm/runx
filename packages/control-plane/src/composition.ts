@@ -63,6 +63,8 @@ import {
   stableStringify,
 } from "@ecf/contracts";
 import { createBuildAdapter } from "./build-adapter/index.ts";
+import { createV06QualifiedBuildBackend } from "./v06-qualified-build-owner.ts";
+import type { V06TrustedBuildHostBinding } from "./v06-qualified-build-owner.ts";
 import type { BuildAdapter } from "./build-adapter/index.ts";
 import { AllocationManager } from "./allocation.ts";
 import type { LeaseManager } from "./leases.ts";
@@ -86,6 +88,7 @@ import { createApplicationGateway, createHmacApplicationAssertionVerifier } from
 import { ApplicationGatewayError } from "./application-gateway.ts";
 import type { ApplicationGateway, EnvironmentCommandDispatch } from "./application-gateway.ts";
 import type { Clock, ControlPlaneConfig } from "./config.ts";
+import type { V06DeploymentDomain } from "./v06-tenant-guard.ts";
 import type { Store } from "./store/sqlite.ts";
 
 // ---------------------------------------------------------------------------
@@ -93,6 +96,7 @@ import type { Store } from "./store/sqlite.ts";
 // ---------------------------------------------------------------------------
 
 export const BUILD_BACKEND_UNCONFIGURED = "build_backend_unconfigured";
+export const V06_BUILDER_HOST_UNQUALIFIED = "v06_builder_host_unqualified";
 export const REGISTRY_UNCONFIGURED = "registry_unconfigured";
 export const MANIFEST_VERIFIER_UNCONFIGURED = "manifest_verifier_unconfigured";
 export const STORAGE_UNCONFIGURED = "storage_unconfigured";
@@ -145,8 +149,8 @@ export function capabilityReason(admission: CapabilityAdmission): string | null 
 // Strict deps admission (WIR001-DC-MN-COMP-1; RES001/CHK002 precedent).
 // ---------------------------------------------------------------------------
 
-const BASE_DEPS_KEYS: readonly string[] = ["store", "config", "leases", "pool", "offerEngine", "storage", "clock"];
-const SERVICES_DEPS_KEYS: readonly string[] = ["base", "registry"];
+const BASE_DEPS_KEYS: readonly string[] = ["store", "config", "leases", "pool", "offerEngine", "storage", "clock", "v06DeploymentDomain", "v06QualifiedBuildHost"];
+const SERVICES_DEPS_KEYS: readonly string[] = ["base", "registry", "v06DeploymentDomain", "assertionVerifier"];
 
 export interface EnvironmentDomainBaseDeps {
   store: Store;
@@ -157,6 +161,10 @@ export interface EnvironmentDomainBaseDeps {
   /** Persistent layer; required to compose the RT002 build adapter and the API002 gateway storage seams. */
   storage?: StorageBackend;
   clock?: Clock;
+  /** Privileged composition only, never a request/body/config-file override. */
+  v06DeploymentDomain?: V06DeploymentDomain;
+  /** Concrete N01 host gate, must be derived on the real Build Host. */
+  v06QualifiedBuildHost?: V06TrustedBuildHostBinding;
 }
 
 export interface EnvironmentDomainBase {
@@ -429,7 +437,23 @@ export function composeEnvironmentDomainBase(deps: EnvironmentDomainBaseDeps): E
       ? STORAGE_UNCONFIGURED
       : !registryConfigured
         ? REGISTRY_UNCONFIGURED
-        : null;
+        : deps.v06DeploymentDomain != null && (
+            deps.v06DeploymentDomain.tenant == null ||
+            deps.v06QualifiedBuildHost == null ||
+            deps.v06QualifiedBuildHost.profile.effective_tenant !== deps.v06DeploymentDomain.tenant ||
+            deps.v06QualifiedBuildHost.profile.cell_id !== deps.v06QualifiedBuildHost.linux_builder_host.trusted_cell_id ||
+            deps.v06QualifiedBuildHost.profile.network_context !== "buildkit_builder" ||
+            !["registries", "allowlist"].includes(deps.v06QualifiedBuildHost.profile.egress_class) ||
+            deps.v06QualifiedBuildHost.adapter.profile_revision !== deps.v06QualifiedBuildHost.profile.revision ||
+            deps.v06QualifiedBuildHost.adapter.allowed_fallback !== "none" ||
+            !["oci", "http"].includes(deps.v06QualifiedBuildHost.adapter.ecosystem) ||
+            deps.v06QualifiedBuildHost.linux_builder_host.target.owner.kind !== "job" ||
+            deps.v06QualifiedBuildHost.linux_builder_host.target.owner.jobId !== deps.v06QualifiedBuildHost.linux_builder_host.owner.jobId ||
+            deps.v06QualifiedBuildHost.linux_builder_host.target.owner.leaseId !== deps.v06QualifiedBuildHost.linux_builder_host.owner.leaseId ||
+            deps.v06QualifiedBuildHost.linux_builder_host.target.owner.epoch !== deps.v06QualifiedBuildHost.linux_builder_host.owner.epoch
+          )
+          ? V06_BUILDER_HOST_UNQUALIFIED
+          : null;
   const capabilityStatus: EnvironmentCapabilityStatus = {
     build:
       buildReason == null
@@ -467,7 +491,8 @@ export function composeEnvironmentDomainBase(deps: EnvironmentDomainBaseDeps): E
   // RT003; while admission is disabled the typed disabled backend must refuse
   // admission BEFORE any backend side effect (staging, buildx, push) can run.
   let buildAdapter: BuildAdapter | null = null;
-  if (buildGroup != null && deps.storage != null) {
+  if (buildGroup != null && deps.storage != null && deps.v06DeploymentDomain == null) {
+    // No exposed legacy buildx bypass in a v0.6 Control Plane.
     buildAdapter = createBuildAdapter({ config: buildGroup.adapter, storage: deps.storage });
   }
 
@@ -490,12 +515,28 @@ export function composeEnvironmentDomainBase(deps: EnvironmentDomainBaseDeps): E
   // driven through the composed verifier to the READY revision row before the
   // admission response returns (the INT001 defect: real builds previously
   // stopped at VERIFYING with an empty runtime_revisions table).
+  // v0.6 MUST use the concrete N01 gate for every BuildKit invocation.
+  // The legacy RT002 BuildAdapter is retained ONLY for v0.5.1 deployments.
+  const qualifiedBackend =
+    buildReason == null && deps.v06DeploymentDomain?.tenant != null &&
+    deps.v06QualifiedBuildHost != null && buildGroup != null && deps.storage != null
+      ? createV06QualifiedBuildBackend({
+          adapterConfig: buildGroup.adapter,
+          storage: deps.storage,
+          store,
+          deploymentTenant: deps.v06DeploymentDomain.tenant,
+          deploymentId: deps.v06DeploymentDomain.deployment_id,
+          host: deps.v06QualifiedBuildHost,
+        })
+      : null;
   const runtimeRevisions = new ComposedBuildCommitRevisions({
     store,
     backend:
-      buildReason == null && buildAdapter != null
+      buildReason == null && deps.v06DeploymentDomain == null && buildAdapter != null
         ? buildAdapter
-        : disabledBuildBackend(buildReason ?? MANIFEST_VERIFIER_UNCONFIGURED),
+        : buildReason == null && qualifiedBackend != null
+          ? qualifiedBackend
+          : disabledBuildBackend(buildReason ?? V06_BUILDER_HOST_UNQUALIFIED),
     capability: buildGroup != null ? buildGroup.adapter.capability : DISABLED_BUILD_CAPABILITY,
     verifier: manifestVerifier,
     now: clock,
@@ -577,6 +618,10 @@ export function composeEnvironmentDomainBase(deps: EnvironmentDomainBaseDeps): E
 export interface EnvironmentDomainServicesDeps {
   base: EnvironmentDomainBase;
   registry: EnvironmentAgentRegistry;
+  /** X01 opt-in: immutable v0.6 deployment security domain. */
+  v06DeploymentDomain?: V06DeploymentDomain;
+  /** X01: one process-wide assertion verifier/nonce authority shared with v0.6 routes. */
+  assertionVerifier?: ReturnType<typeof createHmacApplicationAssertionVerifier>;
 }
 
 export function composeEnvironmentDomainServices(deps: EnvironmentDomainServicesDeps): ComposedEnvironmentDomain {
@@ -824,12 +869,13 @@ export function composeEnvironmentDomainServices(deps: EnvironmentDomainServices
 
   const applicationGateway = createApplicationGateway({
     verifier:
-      config.principalChannel != null && config.principalChannel.secret.length >= 16
+      deps.assertionVerifier ??
+      (config.principalChannel != null && config.principalChannel.secret.length >= 16
         ? createHmacApplicationAssertionVerifier({
             secret: config.principalChannel.secret,
             ...(config.principalChannel.keyId != null ? { keyId: config.principalChannel.keyId } : {}),
           })
-        : undefined,
+        : undefined),
     store,
     environments: base.environments,
     revisions: base.runtimeRevisions,
@@ -857,6 +903,7 @@ export function composeEnvironmentDomainServices(deps: EnvironmentDomainServices
     ownerProjection,
     ...(config.build != null ? { buildCapability: config.build.adapter.capability } : {}),
     ...(base.storage != null ? { storage: base.storage } : {}),
+    ...(deps.v06DeploymentDomain != null ? { v06DeploymentDomain: deps.v06DeploymentDomain } : {}),
     // `now` is deliberately NOT overridden here: the API002 admission clock
     // must stay in the SAME time domain as the admin-side signer (the gateway
     // default keeps millisecond ISO precision; the CP loop clock truncates

@@ -1,0 +1,24 @@
+# runx v0.6 — scoped, nonprivileged Linux regression pipeline.
+# Do NOT use this job as a replacement for real NFS/OCI E3,
+# private Hidden Validation or an independent Release Qualification.
+when:
+  - event: push
+    branch: planning/v0.6-task-dag
+  - event: manual
+    branch: planning/v0.6-task-dag
+
+steps:
+  - name: node24-source-regression
+    image: docker.io/library/node:24.21.0-bookworm
+    commands:
+      - test "$CI_REPO" = "kaicreator-mm/runx"
+      - test "$CI_COMMIT_BRANCH" = "planning/v0.6-task-dag"
+      - test "$(node -v)" = "v24.21.0"
+      - test "$(git rev-parse HEAD)" = "$CI_COMMIT_SHA"
+      - corepack enable
+      - corepack pnpm --version
+      - test "$(corepack pnpm --version)" = "10.15.1"
+      - corepack pnpm install --frozen-lockfile
+      - corepack pnpm -r typecheck
+      - corepack pnpm test
+      - RUNX_ENV002_FILE_SQLITE=1 corepack pnpm --filter @ecf/control-plane exec vitest run test/environment-store.test.ts

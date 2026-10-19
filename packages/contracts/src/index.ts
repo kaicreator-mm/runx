@@ -26,3 +26,13 @@ export * from "./checkpoint.ts";
 export * from "./application-api.ts";
 export * from "./resource-reuse.ts";
 export * from "./job-from-revision.ts";
+
+// v0.6 frozen lane contracts — X01 single export convergence.
+export * from "./v06-command.ts";
+export * from "./v06-workspace.ts";
+export * from "./v06-network.ts";
+export * from "./v06-execution.ts";
+export * from "./v06-service.ts";
+
+// v0.6 Gateway SSH successor S1 (additive to frozen lanes).
+export * from "./v06-ssh-access.ts";

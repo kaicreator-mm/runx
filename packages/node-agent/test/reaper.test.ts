@@ -61,6 +61,25 @@ describe("LocalReaper — epoch fencing (§17.3)", () => {
     expect(ctx.exitFn).toHaveBeenCalledTimes(1);
   });
 
+  it("CJ1 refuses stale-epoch/deadman exit if async OCI teardown is unverified", async () => {
+    const warnings: string[] = [];
+    const { reaper, ctx } = makeReaper({
+      cleanup: async () => { throw new Error("REFUSED_AGENT_RELEASE_UNVERIFIED_TEARDOWN"); },
+      warn: (message) => warnings.push(message),
+    });
+    reaper.recordHeartbeatResponse({ epoch_ok: false });
+    // cleanup is an async rejection: Promise adoption and onRejected run
+    // on a fourth microtask. Three ticks read the warning too early.
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(ctx.killJob).toHaveBeenCalledWith("stale_epoch");
+    expect(ctx.exitFn).not.toHaveBeenCalled();
+    expect(warnings.some((x) => x.includes("cleanup unverified; refusing exit"))).toBe(true);
+    expect(reaper.isTripped).toBe(true);
+  });
+
   it("awaits async cleanup before exit", async () => {
     const { reaper, ctx } = makeReaper({
       cleanup: async () => {

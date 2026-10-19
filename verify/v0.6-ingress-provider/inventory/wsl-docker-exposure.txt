@@ -1,0 +1,17 @@
+# WSL native docker engine containers with port exposure
+# date: 2026-10-13T07:29:25Z
+## docker ps (all)
+q03s8	Exited (255) 12 hours ago	
+q03s7	Exited (255) 12 hours ago	
+q03s6	Exited (255) 12 hours ago	
+q03s5	Exited (255) 12 hours ago	
+q03s4	Exited (255) 12 hours ago	0.0.0.0:13128->13128/tcp, [::]:13128->13128/tcp
+q03s3	Exited (255) 12 hours ago	0.0.0.0:13128->13128/tcp, [::]:13128->13128/tcp
+q03s2	Exited (139) 13 hours ago	
+buildx_buildkit_int001-builder0	Up 5 seconds	
+buildx_buildkit_compg2-builder0	Up 5 seconds	
+ecf-wp-woodpecker-server-1	Up 5 seconds (health: starting)	80/tcp, 443/tcp, 0.0.0.0:9000->9000/tcp, [::]:9000->9000/tcp, 0.0.0.0:28000->8000/tcp, [::]:28000->8000/tcp
+ecf-wp-gitea-1	Up 5 seconds	22/tcp, 0.0.0.0:3000->3000/tcp, [::]:3000->3000/tcp
+## any published ports on running containers:
+ecf-wp-woodpecker-server-1	80/tcp, 443/tcp, 0.0.0.0:9000->9000/tcp, [::]:9000->9000/tcp, 0.0.0.0:28000->8000/tcp, [::]:28000->8000/tcp
+ecf-wp-gitea-1	22/tcp, 0.0.0.0:3000->3000/tcp, [::]:3000->3000/tcp

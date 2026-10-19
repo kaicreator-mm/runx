@@ -1,0 +1,62 @@
+{
+  "oracles": {
+    "O1": "PASS",
+    "O2": "PASS",
+    "O3": "PASS",
+    "O4": "PASS",
+    "O5": "PASS",
+    "O6": "PASS",
+    "O7": "PASS"
+  },
+  "env": {
+    "hostA_workstation": {
+      "kernel": "Linux d30c1a83d113 6.18.54.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct  6 19:13:07 UTC 2026 x86_64 GNU/Linux",
+      "netns": "cat: /proc/self/ns/net: Invalid argument",
+      "engine": "29.1.3",
+      "workerImage": "791b29ec66a9",
+      "egressIp": "45.192.138.104"
+    },
+    "hostB_buildhost": {
+      "kernel": "Linux q02phb 6.8.0-139-generic #139-Ubuntu SMP PREEMPT_DYNAMIC Sat Aug  1 03:52:05 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+      "bootId": "fa9b7fdb-60fd-4951-b2a0-8475de379d3a",
+      "machineId": "610dd1edfef1459a822551053a36e3a3",
+      "virt": "kvm",
+      "cloudInstanceId": "i-0jl3a4wvpy4an4awj33n",
+      "region": "cn-wulanchabu",
+      "zone": "cn-wulanchabu-d",
+      "publicIp": "8.130.176.84",
+      "instanceId": "i-0jl3a4wvpy4an4awj33n",
+      "ganeshaVersion": "NFS-Ganesha Release = V4.3",
+      "filesystem": "/dev/vda3      ext4  40901312 2718252  36292692   7% /"
+    },
+    "driver": {
+      "node": "v24.21.0",
+      "platform": "win32"
+    }
+  },
+  "o1": {
+    "blobMd5": "fcd6bcb56c1689fcef28b57c22475bad"
+  },
+  "oracleVerdict": "ALL_ORACLES_PASS",
+  "cleanup": {
+    "hostA_wsl_engine": {
+      "rmHostA": 0,
+      "rmNet": 0,
+      "verify": "(none)"
+    },
+    "hostB": {
+      "ganesha": "inactive",
+      "exports": "ls: cannot access '/srv/q02ph': No such file or directory",
+      "mounts": "0"
+    },
+    "keepalive": 15132
+  },
+  "disposition": "REAL_TWO_PHYSICAL_HOST_FENCE_EXECUTED",
+  "independence": {
+    "hostA": "Windows/WSL2 workstation — worker container on WSL-native docker engine, kernel 6.18.x microsoft-standard-WSL2, egress 45.192.138.104",
+    "hostB": "independently booted Aliyun ECS i-0jl3a4wvpy4an4awj33n (cn-wulanchabu, spot ecs.e-c1m2.large), kernel 6.8.0-139-generic KVM — different physical machine, different kernel, separate boot identity",
+    "dataPath": "real public internet NFSv4.1: 45.192.138.104 -> 8.130.176.84:2049 (SG source-restricted to workstation egress)",
+    "productCode": "admitV06WorkspaceMount / applyV06WorkspaceMount / admitV06WorkspaceWriter — imported read-only, injected ports perform the REAL mounts"
+  },
+  "finishedAt": "2026-10-13T11:15:15.735Z"
+}

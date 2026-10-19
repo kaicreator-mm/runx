@@ -170,9 +170,15 @@ export class LocalReaper {
     }
     void Promise.resolve()
       .then(() => this.cleanupFn?.())
-      .catch((err: unknown) => {
-        this.warn(`reaper cleanup failed: ${err instanceof Error ? err.message : String(err)}`);
-      })
-      .then(finish);
+      .then(
+        finish,
+        (err: unknown) => {
+          // Never report a successfully fenced/clean exit if the active
+          // NET001 holder+workload teardown failed. The trip stops future
+          // heartbeats, allowing the independent network watchdog to cut
+          // egress. Do not conceal the unverified leftover behind exit 3/4.
+          this.warn(`reaper cleanup unverified; refusing exit: ${err instanceof Error ? err.message : String(err)}`);
+        },
+      );
   }
 }
