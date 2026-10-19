@@ -86,6 +86,19 @@ function admittedHarness() {
     state: "QUEUED", payload: service, create_request_key: "service-start-key",
     created_at: h.clock.now, updated_at: h.clock.now,
   });
+  // Mirror the durable receipt actually persisted by Service START after
+  // ENV003 queueExecute; op_id is the only valid bridge from the Agent's
+  // execution_id to the Service intent.
+  store.createV06ProductRecord({
+    effective_tenant: "default", record_kind: "effect_receipt",
+    record_id: "service-start:svc-one", state: "QUEUED",
+    payload: {
+      service_id: "svc-one", environment_id: "env-one", intent_id: "execute:op-one",
+      owner_id: "owner-one", generation: 2, lease_id: "lease-one",
+      epoch: 3, agent_incarnation_id: "inc-one",
+    },
+    create_request_key: "receipt-key", created_at: h.clock.now, updated_at: h.clock.now,
+  });
   vi.spyOn(store, "getEnvironment").mockReturnValue({
     env_id: "env-one", tenant: "default", state: "READY",
     revision_id: "revision-one", current_owner_id: "owner-one", generation: 2,
@@ -99,7 +112,7 @@ function admittedHarness() {
   vi.spyOn(store, "listEnvironmentHistory").mockReturnValue({
     operations: [],
     executions: [{
-      execution_id: "execution-one", status: "STARTED",
+      execution_id: "execution-one", op_id: "op-one", status: "STARTED",
       owner_id: "owner-one", generation: 2, agent_incarnation_id: "inc-one",
     }],
   } as never);
@@ -147,6 +160,21 @@ describe("CJ6 live durable AllocationRef end-to-end Agent route evidence", () =>
       expect(x.readAllocation).toHaveBeenCalledWith("environment", "env-one", 2);
       expect(await x.send()).toEqual({ state: "DENIED" });
       expect(x.read()?.revision).toBe(2);
+    } finally { await x.h.cp.close(); }
+  });
+
+  it("does not promote a Service using a real but unrelated ENV003 execution", async () => {
+    const x = admittedHarness();
+    try {
+      vi.mocked(x.h.store.listEnvironmentHistory).mockReturnValue({
+        operations: [],
+        executions: [{
+          execution_id: "execution-one", op_id: "op-foreign", status: "STARTED",
+          owner_id: "owner-one", generation: 2, agent_incarnation_id: "inc-one",
+        }],
+      } as never);
+      expect(await x.send()).toEqual({ state: "DENIED" });
+      expect(x.read()).toMatchObject({ state: "QUEUED", revision: 1 });
     } finally { await x.h.cp.close(); }
   });
 
