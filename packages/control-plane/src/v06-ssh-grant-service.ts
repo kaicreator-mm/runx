@@ -122,6 +122,21 @@ export function createV06SshGrantService(ports: V06SshGrantServicePorts) {
           state: "ACTIVE", revision: 1,
         });
       } catch { return denied("invalid Gateway key/grant fields"); }
+      // A lapsed grant keeps state ACTIVE until a terminal CAS, and the unique
+      // ACTIVE (gateway, key) slot would otherwise lock this key out forever.
+      // Only a grant already past expires_at is retired; a live one still conflicts.
+      try {
+        const prior = ports.store.getActiveV06SshAccessGrantByGatewayKey({
+          gateway_id: trusted.id,
+          client_gateway_key_fingerprint: input.client_gateway_key_fingerprint,
+        });
+        if (prior != null && issued >= Date.parse(prior.expires_at)) {
+          ports.store.transitionV06SshAccessGrant({
+            grant_id: prior.grant_id, expected_revision: prior.revision,
+            terminal_state: "EXPIRED", updated_at: grant.issued_at,
+          });
+        }
+      } catch { /* concurrent CAS or Store fault: the create below fails closed */ }
       try { ports.store.createV06SshAccessGrant(grant); }
       catch { return denied("SSH key already assigned or grant identity conflict"); }
       // A concurrent owner rollover MUST NOT return a valid-looking grant.

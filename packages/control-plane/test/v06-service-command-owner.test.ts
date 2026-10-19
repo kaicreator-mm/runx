@@ -40,11 +40,12 @@ function rig() {
     operationToken: "trusted-opaque-token",
     environment: { ...env, state_version: 5 },
   }) as never);
+  const completeOperation = vi.fn(() => ({ op_id: "execute-op", phase: "FAILED" }) as never);
   const queueExecute = vi.fn(() => "execute-intent-one");
   const approvedProfile = vi.fn(async () => command);
   const handler = createV06ServiceStartCommand({
     store,
-    environments: { get, claimOperation } as never,
+    environments: { get, claimOperation, completeOperation } as never,
     registry: { queueExecute } as never,
     approvedProfile, now: () => "2026-10-15T00:00:00Z",
   });
@@ -52,7 +53,7 @@ function rig() {
     input, expected_revision: "4", context: ctx, input_fingerprint: "verified-fingerprint",
     ...overrides,
   } as never);
-  return { store, get, claimOperation, queueExecute, approvedProfile, call };
+  return { store, get, claimOperation, completeOperation, queueExecute, approvedProfile, call };
 }
 
 describe("CJ6 B1a Service start command uses existing ENV002/ENV003 owner", () => {
@@ -121,6 +122,50 @@ describe("CJ6 B1a Service start command uses existing ENV002/ENV003 owner", () =
       expect((await x.call()).phase).toBe("FAILED");
       expect(x.claimOperation).not.toHaveBeenCalled();
       expect(x.queueExecute).not.toHaveBeenCalled();
+    } finally { x.store.close(); }
+  });
+});
+
+describe("Service start BLOCKED after claim releases the claimed EXECUTE operation", () => {
+  it("fails the claimed op (no queue effect) and reports FAILED, not AMBIGUOUS", async () => {
+    const x = rig();
+    // A still non-TERMINAL execution makes the post-claim owner gate BLOCK.
+    vi.mocked(x.store.listEnvironmentHistory).mockImplementation(() => ({
+      executions: [{ execution_id: "exec-prior", status: "STARTED" }],
+      operations: [{ op_id: "execute-op", kind: "EXECUTE" }],
+    }) as never);
+    try {
+      const outcome = await x.call();
+      expect(outcome).toMatchObject({ phase: "FAILED", operation_id: "execute-op" });
+      expect(x.claimOperation).toHaveBeenCalledTimes(1);
+      expect(x.queueExecute).not.toHaveBeenCalled();
+      expect(x.completeOperation).toHaveBeenCalledExactlyOnceWith(
+        { tenant: "tenant-a", isAdmin: false },
+        expect.objectContaining({
+          envId: "env-one", opId: "execute-op",
+          operationToken: "trusted-opaque-token", stateVersion: 5,
+        }),
+        "FAILED", undefined, expect.any(String),
+      );
+    } finally { x.store.close(); }
+  });
+  it("reports AMBIGUOUS when the claimed op cannot be released", async () => {
+    const x = rig();
+    vi.mocked(x.store.listEnvironmentHistory).mockImplementation(() => ({
+      executions: [{ execution_id: "exec-prior", status: "STARTED" }],
+      operations: [{ op_id: "execute-op", kind: "EXECUTE" }],
+    }) as never);
+    x.completeOperation.mockImplementationOnce(() => { throw new Error("fence CAS lost"); });
+    try {
+      expect((await x.call()).phase).toBe("AMBIGUOUS");
+      expect(x.queueExecute).not.toHaveBeenCalled();
+    } finally { x.store.close(); }
+  });
+  it("does not release the op once the ENV003 intent was queued", async () => {
+    const x = rig();
+    try {
+      expect((await x.call()).phase).toBe("ADMITTED");
+      expect(x.completeOperation).not.toHaveBeenCalled();
     } finally { x.store.close(); }
   });
 });

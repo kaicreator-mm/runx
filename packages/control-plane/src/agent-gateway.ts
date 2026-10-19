@@ -237,9 +237,14 @@ export class AgentGateway {
         } else {
           const oci = this.ociRuntimeRegistry?.(job.spec.runtime, job.spec.job.tenant)
             ?? { kind: "not-managed" as const };
-          if (oci.kind === "blocked" ||
-              (oci.kind === "qualified" &&
-               req.oci_runtime_protocol !== "rt003_dockerfile_oci_v1")) {
+          if (oci.kind === "blocked") {
+            // Every blocked reason is intrinsic to the job (foreign tenant,
+            // ambiguous/unqualified build identity), so re-placement onto
+            // another worker can never admit it. Fail the job terminally:
+            // drain/release here would re-place it and churn workers forever.
+            await this.failBlockedJob(job, oci.reason, now);
+          } else if (oci.kind === "qualified" &&
+              req.oci_runtime_protocol !== "rt003_dockerfile_oci_v1") {
             // Never deliver an RT003 OCI job to a legacy/unsupported worker:
             // it would strip the new field and silently run a host process.
             // No assignment is marked delivered. Release this incompatible
@@ -660,6 +665,24 @@ export class AgentGateway {
         state: "Cancelled",
         exit_code: null,
         message: "cancelled by request",
+        artifacts: [],
+        network_usage: null,
+        cost: null,
+        attempts: job.attempt,
+        started_at: job.started_at,
+        finished_at: now,
+      },
+    });
+    await this.handleTerminal(job.job_id, now);
+  }
+
+  private async failBlockedJob(job: JobRecord, reason: string, now: Timestamp): Promise<void> {
+    if (!canTransitionJob(job.state, "Failed")) return;
+    this.jobs.transition(job.job_id, "Failed", {
+      result: {
+        state: "Failed",
+        exit_code: null,
+        message: `v0.6 OCI runtime admission blocked: ${reason}`,
         artifacts: [],
         network_usage: null,
         cost: null,

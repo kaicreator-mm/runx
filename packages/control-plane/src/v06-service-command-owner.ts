@@ -21,7 +21,7 @@ const Input = z.object({
 
 export function createV06ServiceStartCommand(deps: {
   store: SqliteStore;
-  environments: Pick<EnvironmentService, "get" | "claimOperation">;
+  environments: Pick<EnvironmentService, "get" | "claimOperation" | "completeOperation">;
   registry: Pick<EnvironmentAgentRegistry, "queueExecute">;
   approvedProfile: (ref: string, revision: string) => Promise<ExecutionSpec | null>;
   now: () => string;
@@ -103,6 +103,20 @@ export function createV06ServiceStartCommand(deps: {
     const outcome = existingService == null
       ? await startV06ExistingEnvironmentService(startInput, startDeps)
       : await readmitV06ServiceOnReplacementOwner(startInput, startDeps);
+    if (outcome.state === "BLOCKED") {
+      // BLOCKED is only returned before any ENV003 queue effect, so the claimed
+      // EXECUTE op is released here instead of holding the Environment's
+      // active slot forever. A clean refusal is not AMBIGUOUS.
+      try {
+        deps.environments.completeOperation(
+          principal, startInput.fence, "FAILED", undefined, outcome.reason,
+        );
+      } catch {
+        return { operation_id: claim.operation.op_id, phase: "AMBIGUOUS", observed_at: deps.now(),
+          error: { code: "AMBIGUOUS", safe_message: "provider state unknown" } };
+      }
+      return { ...unavailable(), operation_id: claim.operation.op_id };
+    }
     return outcome.state === "QUEUED"
       ? { operation_id: claim.operation.op_id, resource_ref: x.service_id,
           phase: "ADMITTED", observed_at: deps.now() }
