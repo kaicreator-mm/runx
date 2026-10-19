@@ -520,6 +520,9 @@ CREATE INDEX IF NOT EXISTS idx_runtime_build_operation_state
   ON runtime_build_operations(state);
 CREATE INDEX IF NOT EXISTS idx_runtime_revision_tenant_created
   ON runtime_revisions(tenant, created_at, revision_id);
+-- #539: OCI admission must not decode every other tenant's revisions on heartbeat.
+CREATE INDEX IF NOT EXISTS idx_runtime_revision_oci_identity
+  ON runtime_revisions(repository, manifest_digest, source_kind);
 CREATE INDEX IF NOT EXISTS idx_runtime_consumer_revision
   ON runtime_consumer_references(tenant, revision_id);
 -- K01: revision-scoped binding lookups (retention/release oracles, diagnostics).

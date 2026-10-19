@@ -61,7 +61,7 @@ describe("#542 undelivered OCI assignment bounded convergence", () => {
     h = rig({ v06OciPendingMaxSeconds: 7200 });
     h.offerEngine.offers.push(makeOffer({ offer_id: "offer-1", billing: "spot" }));
     const spec = makeSpec({ job: { tenant: "tenant-a" } });
-    const reads = vi.spyOn(h.store, "listRevisions").mockReturnValue([revision(spec)]);
+    const reads = vi.spyOn(h.store, "findOciRevisions").mockReturnValue([revision(spec)]);
     const jobId = h.jobs.submit(spec).job.job_id;
     await h.scheduler.tick();
     const firstLease = h.jobs.get(jobId).lease_id!;
@@ -104,7 +104,7 @@ describe("#542 undelivered OCI assignment bounded convergence", () => {
     h = rig({ v06OciPendingMaxSeconds: 900 });
     h.pool.registerNode(makeNode({ node_id: "node-1" }));
     const spec = makeSpec({ job: { tenant: "tenant-a" } });
-    vi.spyOn(h.store, "listRevisions").mockReturnValue([revision(spec)]);
+    vi.spyOn(h.store, "findOciRevisions").mockReturnValue([revision(spec)]);
     const jobId = h.jobs.submit(spec).job.job_id;
     await h.scheduler.tick();
     const pending = await h.gateway.heartbeat(hb("pool", "node-1"), token("agent-1", "node-1"));
@@ -125,7 +125,7 @@ describe("#542 undelivered OCI assignment bounded convergence", () => {
     h = rig({ v06OciPendingMaxSeconds: 900 });
     h.pool.registerNode(makeNode({ node_id: "node-1" }));
     const spec = makeSpec({ job: { tenant: "tenant-a" } });
-    const reads = vi.spyOn(h.store, "listRevisions").mockImplementation(() => {
+    const reads = vi.spyOn(h.store, "findOciRevisions").mockImplementation(() => {
       throw new Error("SQLite transient read error");
     });
     const jobId = h.jobs.submit(spec).job.job_id;
@@ -152,7 +152,7 @@ describe("#542 undelivered OCI assignment bounded convergence", () => {
       compute: { interruptible: false, billing: ["on_demand"] },
       execution: { side_effects: "external" },
     });
-    vi.spyOn(h.store, "listRevisions").mockReturnValue([revision(spec)]);
+    vi.spyOn(h.store, "findOciRevisions").mockReturnValue([revision(spec)]);
     const jobId = h.jobs.submit(spec).job.job_id;
     await h.scheduler.tick();
     const leaseId = h.jobs.get(jobId).lease_id!;
@@ -173,7 +173,7 @@ describe("#542 undelivered OCI assignment bounded convergence", () => {
     h = rig({ v06OciPendingMaxSeconds: 7200 });
     h.offerEngine.offers.push(makeOffer({ offer_id: "offer-no-worker", billing: "spot" }));
     const spec = makeSpec({ job: { tenant: "tenant-a" } });
-    vi.spyOn(h.store, "listRevisions").mockReturnValue([revision(spec)]);
+    vi.spyOn(h.store, "findOciRevisions").mockReturnValue([revision(spec)]);
     const jobId = h.jobs.submit(spec).job.job_id;
     await h.scheduler.tick();
     const leaseId = h.jobs.get(jobId).lease_id!;
@@ -192,7 +192,7 @@ describe("#542 undelivered OCI assignment bounded convergence", () => {
     h = rig({ v06OciPendingMaxSeconds: 7200 });
     h.offerEngine.offers.push(makeOffer({ offer_id: "offer-delivered", billing: "spot" }));
     const spec = makeSpec({ job: { tenant: "tenant-a" } });
-    vi.spyOn(h.store, "listRevisions").mockReturnValue([revision(spec, true)]);
+    vi.spyOn(h.store, "findOciRevisions").mockReturnValue([revision(spec, true)]);
     const jobId = h.jobs.submit(spec).job.job_id;
     await h.scheduler.tick();
     const leaseId = h.jobs.get(jobId).lease_id!;

@@ -764,6 +764,8 @@ export interface Store {
   insertPrebuiltReady(revision: RuntimeRevisionRecord): RuntimeRevisionRecord;
   getRevision(revisionId: string): RuntimeRevisionRecord | undefined;
   listRevisions(tenant?: string): RuntimeRevisionRecord[];
+  /** OCI admission lookup: index-backed, includes foreign tenants for collision detection. */
+  findOciRevisions(repository: string, manifestDigest: string): RuntimeRevisionRecord[];
   replaceRevision(revision: RuntimeRevisionRecord): RuntimeRevisionRecord;
 
   /**
@@ -3576,6 +3578,13 @@ export class SqliteStore implements Store {
           tenant,
         );
     return rows.map(rowToRevision);
+  }
+
+  findOciRevisions(repository: string, manifestDigest: string): RuntimeRevisionRecord[] {
+    return this.all(
+      `SELECT record_json FROM runtime_revisions WHERE source_kind = 'dockerfile' AND repository = ? AND manifest_digest = ? ORDER BY created_at ASC, revision_id ASC`,
+      repository, manifestDigest,
+    ).map(rowToRevision);
   }
 
   replaceRevision(input: RuntimeRevisionRecord): RuntimeRevisionRecord {
