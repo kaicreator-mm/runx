@@ -117,6 +117,48 @@ describe("E01 durable Service stop journal / no effect replay", () => {
     } finally { store.close(); }
   });
 
+  it("DRAINING same-key retry verifies termination without resending stop", async () => {
+    const store = new SqliteStore(":memory:");
+    try {
+      const x = rig();
+      x.drainAndStop.mockResolvedValueOnce("DRAINING");
+      x.verifyTerminated.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      const input = { service, control, effective_tenant: "tenant-a", now: () => "2026-10-12T08:00:00Z" };
+      expect((await stopV06ServiceOnce(input, x.ports, store)).state).toBe("DRAINING");
+      expect((await stopV06ServiceOnce(input, x.ports, store)).state).toBe("DRAINING");
+      expect((await stopV06ServiceOnce(input, x.ports, store)).state).toBe("STOPPED");
+      expect((await stopV06ServiceOnce(input, x.ports, store)).state).toBe("STOPPED");
+      expect(x.drainAndStop).toHaveBeenCalledTimes(1);
+      expect(x.revokeIngress).toHaveBeenCalledTimes(1);
+      expect(store.getV06ProductRecord({
+        effective_tenant: "tenant-a", record_kind: "effect_receipt", record_id: "service-stop:ctl-01",
+      })).toMatchObject({ state: "STOPPED", revision: 4 });
+    } finally { store.close(); }
+  });
+
+  it("pre-effect BLOCKED permits recheck with same key but ambiguous stop never does", async () => {
+    const store = new SqliteStore(":memory:");
+    try {
+      const x = rig();
+      x.revokeIngress.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      const input = { service, control, effective_tenant: "tenant-a", now: () => "2026-10-12T08:00:00Z" };
+      expect((await stopV06ServiceOnce(input, x.ports, store)).state).toBe("BLOCKED");
+      expect(x.drainAndStop).not.toHaveBeenCalled();
+      expect((await stopV06ServiceOnce(input, x.ports, store)).state).toBe("STOPPED");
+      expect(x.drainAndStop).toHaveBeenCalledTimes(1);
+    } finally { store.close(); }
+
+    const ambiguous = new SqliteStore(":memory:");
+    try {
+      const x = rig();
+      x.drainAndStop.mockResolvedValueOnce("AMBIGUOUS");
+      const input = { service, control, effective_tenant: "tenant-a", now: () => "2026-10-12T08:00:00Z" };
+      expect((await stopV06ServiceOnce(input, x.ports, ambiguous)).state).toBe("AMBIGUOUS");
+      expect((await stopV06ServiceOnce(input, x.ports, ambiguous)).state).toBe("AMBIGUOUS");
+      expect(x.drainAndStop).toHaveBeenCalledTimes(1);
+    } finally { ambiguous.close(); }
+  });
+
   it("does not replay a pending claimed stop after a crashed handler", async () => {
     const store = new SqliteStore(":memory:");
     try {
