@@ -124,3 +124,52 @@ describe("CJ6 B1a Service start command uses existing ENV002/ENV003 owner", () =
     } finally { x.store.close(); }
   });
 });
+
+describe("CJ6 restart recovery: service.setDesired on an existing Service record", () => {
+  const admittedReady = {
+    service_id: "svc-one", desired_state: "RUNNING", environment_id: "env-old",
+    oci_runtime_revision_ref: "oci-revision-zero",
+    execution_id: "exec-old", owner_id: "owner-old", generation: 9,
+    admitted_owner_lease_id: "lease-old", admitted_owner_epoch: 1,
+    agent_incarnation_id: "agent-inc-old", observed_health: "READY",
+  };
+  function seedAdmitted(store: InstanceType<typeof SqliteStore>) {
+    store.createV06ProductRecord({
+      effective_tenant: "tenant-a", record_kind: "service", record_id: "svc-one",
+      state: "READY", payload: admittedReady, create_request_key: "control-key-original",
+      created_at: "2026-10-14T00:00:00Z", updated_at: "2026-10-14T00:00:00Z",
+    });
+  }
+  it("re-admits onto the replacement owner when the admitted Lease is verifiably ended", async () => {
+    const x = rig();
+    seedAdmitted(x.store);
+    vi.mocked(x.store.findLiveAllocation).mockImplementation(((_kind: string, consumerId: string) =>
+      consumerId === "env-old" ? undefined : allocation) as never);
+    try {
+      expect(await x.call()).toMatchObject({ phase: "ADMITTED", resource_ref: "svc-one" });
+      expect(x.queueExecute).toHaveBeenCalledTimes(1);
+      const record = x.store.getV06ProductRecord({
+        effective_tenant: "tenant-a", record_kind: "service", record_id: "svc-one",
+      });
+      expect(record?.state).toBe("QUEUED");
+      expect(record?.payload).toMatchObject({ environment_id: "env-one", execution_id: null });
+    } finally { x.store.close(); }
+  });
+  it("refuses a hijack while the admitted Lease is live, before any claim or queue effect", async () => {
+    const x = rig();
+    seedAdmitted(x.store);
+    vi.mocked(x.store.findLiveAllocation).mockImplementation(((_kind: string, consumerId: string) =>
+      consumerId === "env-old"
+        ? { owner_id: "owner-old", state: "live", resource_kind: "lease",
+            lease_id: "lease-old", lease_epoch: 1 }
+        : allocation) as never);
+    try {
+      expect((await x.call()).phase).toBe("FAILED");
+      expect(x.claimOperation).not.toHaveBeenCalled();
+      expect(x.queueExecute).not.toHaveBeenCalled();
+      expect(x.store.getV06ProductRecord({
+        effective_tenant: "tenant-a", record_kind: "service", record_id: "svc-one",
+      })?.state).toBe("READY");
+    } finally { x.store.close(); }
+  });
+});
