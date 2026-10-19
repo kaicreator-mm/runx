@@ -271,6 +271,12 @@ export class FakeRunner implements JobExecutor {
     this.aborts.push(reason ?? "");
     this.finishNext();
   }
+
+  async abortAndDrain(reason?: string): Promise<void> {
+    this.abortCurrent(reason);
+    // Fake completion is synchronous; real JobRunner waits for all async
+    // teardown in executeOne/finally before resolving this handshake.
+  }
 }
 
 // ---------------------------------------------------------------------------

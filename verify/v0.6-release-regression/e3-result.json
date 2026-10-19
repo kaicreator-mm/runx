@@ -1,0 +1,128 @@
+{
+  "schema": "runx.v06.release-regression-e3.v1",
+  "program": "#318",
+  "task": "#362",
+  "role": "LOCAL_Q07_FULL_REGRESSION_AND_PACKAGING_EVIDENCE",
+  "claim": "REL7-20261013T072535Z-A3DA876",
+  "claim_url": "https://github.com/kaicreator-mm/runx/issues/362#issuecomment-6140517238",
+  "base_head": "a3da87687ceb7cde2ccbe88b2c3515e0c3b86825",
+  "base_tree": "542c20ccdc9f5f153fb1ada003a33d79ebb2eb31",
+  "source_writes": "none — evidence only under verify/v0.6-release-regression/",
+  "host": {
+    "os": "Windows 10.0.26300 x64 / WSL2 Ubuntu (mirrored networking)",
+    "node": "v24.21.0",
+    "pnpm": "10.15.1",
+    "vitest": "5.0.1"
+  },
+  "date": "2026-10-13T07:25Z-08:10Z",
+  "verdict": "FULL_REGRESSION_NONROOT_PASS_ROOT_T08_DEFECT_PACKAGING_I001_LOCAL_BUILT",
+  "install": {
+    "status": "PASS",
+    "method": "WSL cold clone of runx/main + git checkout a3da876, pnpm install --frozen-lockfile (npm_config_registry=https://registry.npmmirror.com) as uid-1001 non-root user q07rel",
+    "clone_head": "a3da87687ceb7cde2ccbe88b2c3515e0c3b86825",
+    "clone_tree": "542c20ccdc9f5f153fb1ada003a33d79ebb2eb31",
+    "exit": 0,
+    "duration_s": 31,
+    "packages": 245,
+    "known_issues": [
+      "pnpm ignored build scripts of @alicloud/openapi-core (pnpm default policy; same as any frozen-lockfile CI install)"
+    ]
+  },
+  "regression_nonroot": {
+    "status": "PASS",
+    "posture": "uid 1001 q07rel (non-root), WSL2 Ubuntu, exact baseline clone",
+    "command": "node node_modules/vitest/vitest.mjs run",
+    "test_files": "168 passed / 6 skipped (174)",
+    "tests": "2208 passed / 0 failed / 75 skipped (2284)",
+    "exit": 0,
+    "duration_s": 32,
+    "t08_in_this_posture": "PASSED",
+    "skips_note": "env-gated real-tuple/linux-only/browser oracles (oci-gated-runtime.real-tuple 15, checkpoint-restore-linux 10, checkpoint-capture 11, environment-store 22, build-adapter-real 7, environment-runner.real-tuple 4, ui-browser 2+2, runtime-revisions 1, checkpoint-restore-command 1)",
+    "known_issues": []
+  },
+  "regression_root_t08": {
+    "status": "REPRODUCED_KNOWN_FAILURE",
+    "command": "node node_modules/vitest/vitest.mjs run packages/control-plane/test/store-single-active.test.ts (uid 0)",
+    "tests": "10 passed / 1 failed (T08)",
+    "exit": 1,
+    "assertion": "AssertionError: expected NaN to be 8 at test line 280",
+    "root_cause": "uid 0 (CAP_DAC_OVERRIDE) bypasses the chmod-0444 precondition; SqliteStore's real main-DB write-admission probe legitimately succeeds so READONLY(8) never fires; probe q07r-t08probe.mjs shows NO_THROW as root; the test's own expect.unreachable AssertionError is swallowed by its catch and Number(undefined.errcode) yields NaN != 8",
+    "classification": "posture-dependent test design, NOT a product defect — the admission probe is correct in both postures (root really can write)",
+    "routed_to": "owning concern K01 / SQLite single-active store (packages/control-plane): skip-or-adapt the READONLY leg under uid 0",
+    "source_change_made": false
+  },
+  "packaging": {
+    "i001_static_suite": {
+      "status": "PASS",
+      "command": "bash scripts/image/test-i001-static.sh",
+      "exit": 0
+    },
+    "i001_local_build": {
+      "status": "BUILT",
+      "command": "bash scripts/inject-alpine-local.sh (BASE_SOURCE_URL=TUNA mirror, APK_REPOSITORIES=TUNA, node/go/github via local proxy, pnpm via ephemeral local TLS bridge from npmmirror)",
+      "exit": 0,
+      "duration_s": 277,
+      "source_repo_sha": "a3da87687ceb7cde2ccbe88b2c3515e0c3b86825",
+      "porcelain_lines": 0,
+      "build_script_sha256": "4cbe270dd310c5b2a3a88340faeb3179dbd318799238c75bda16c0209d21adb2",
+      "trust_gates_verified_by_script": {
+        "alpine_base": "publisher signature gpgv GOOD (FPR F26ADFADBAE702EF7AF637459DA7EF23BFFCDF22) + pinned SHA512, transport=TUNA mirror",
+        "node": "34ab095a...e32a5e",
+        "go": "d0f743b3...8b57b (go1.26.8 linux/amd64 in guest)",
+        "plugin_git": "3798b2eb...0153e5",
+        "woodpecker_agent": "c20c24fc...caca191",
+        "pnpm": "8c53af02...de6eff (via local TLS bridge from registry.npmmirror.com)"
+      },
+      "artifacts": {
+        "qcow2_sha256": "d498bac01ed73c47ea1ec2c38ca6ff69de9b7c77513dd9f5c8f62205d9258318",
+        "qcow2_size": "484M compressed, 3G virtual",
+        "build_manifest_sha256": "da35205a3a36222e56e05dc4f96dacd4e751b4727c4c7ca35d284a5f1b2a9f32",
+        "build_manifest_validation": "manifest: PASS (mode=build)",
+        "manifest_copied_to": "verify/v0.6-release-regression/ecf-alpine-local.qcow2.manifest.json"
+      },
+      "rollback": "PASS — ROLLBACK_OK /build removed (qcow2 was: present); bridge keys deleted; hosts restored",
+      "attempt_history": "attempt 1 aborted at pnpm input (bridge v1 bug + IPv6-first DNS race); attempt 2 complete; full logs in logs/"
+    },
+    "cli_pack": {
+      "status": "PRODUCED_NOT_A_DISTRIBUTION_FORM",
+      "command": "pnpm pack (packages/cli, clean clone)",
+      "artifact": "ecf-cli-0.1.0.tgz",
+      "sha256": "b79ab1e46e0300f7cdae4f38484c42fabaffca36a7066d40910cc38175159142",
+      "bytes": 117570,
+      "finding": "private:true, no bin, exports ./src/index.ts (raw TS), workspace:* deps — workspace-only composition root; install/--help smoke NOT_RUN_UNSUPPORTED (no installable CLI form exists in v0.6)"
+    },
+    "not_run_local_unavailable": [
+      "inject-alpine-cloud.sh — cloud-side by design (Aliyun image import), no local run attempted, not simulated",
+      "bake-builder-image.sh — designed to run once inside a fresh cloud instance (mutates host OS)",
+      "prepare-woodpecker-image.sh — designed to run once inside a fresh cloud instance (installs docker on host)",
+      "sealed (BOUND) worker manifest — requires provider import/NodeImage registration; build-time manifest is intentionally pending per script contract",
+      "image boot smoke — requires qemu-system boot; out of scope for this task"
+    ],
+    "transport_disclosure": "dl-cdn.alpinelinux.org and registry.npmjs.org unreachable on every transport from this network; mirrors/bridge substitutions are reachability-only — every trust gate (publisher signature, pinned SHA256/SHA512) was verified by the build script itself on the exact bytes used"
+  },
+  "task_check": {
+    "command": "bash tools/task-check.sh C:/xDev/kAiCreator/runx/runx-i362-relbase",
+    "status": "FAILED",
+    "exit": 1,
+    "detail": "typecheck green; test step 2195 passed / 2 failed / 86 skipped — failures T02+T08 in packages/control-plane/test/store-single-active.test.ts under Windows-local posture (SQLite byte-range locking vs POSIX advisory locks); same known-issue file passes 11/11 in the WSL non-root clean-room regression",
+    "disposition": "pre-existing Windows-posture sensitivity routed to K01/store owner with T08; per 未绿不推送 nothing pushed and task-done not performed",
+    "side_effect_restored": "vitest auto-updated gateway-config snapshot restored via git checkout; worktree clean",
+    "false_pass_disregarded": "an earlier two-arg invocation used a stale script signature and hit a directory without package.json"
+  },
+  "known_issues": [
+    "store-single-active T08 READONLY fails under uid 0 (known RELEASE-HOLD issue, root-caused here as posture-dependent test design; routed to K01/control-plane owner)"
+  ],
+  "shared_services": {
+    "windows": "verdaccio-npm-cache / woodpecker-agent-local / postgres-18 up; seaweedfs Exited (pre-existing, untouched)",
+    "wsl_docker": "no q07r_ docker resources created; sibling agents' containers untouched"
+  },
+  "not_covered_here": [
+    "confidential Hidden Validation",
+    "independent Release Qualification review",
+    "real two-host NFS fence (Q02)",
+    "separate Cell/NFS host route (Q03)",
+    "real IngressProvider external path (Q06)",
+    "release CI / waiver determination",
+    "cloud-side packaging legs (inject-alpine-cloud / bake-builder / prepare-woodpecker, sealed manifest binding)"
+  ]
+}

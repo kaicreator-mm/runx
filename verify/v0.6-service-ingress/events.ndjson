@@ -1,0 +1,18 @@
+{"t":"2026-10-12T19:43:19.611Z","oracle":"ENV","step":"networks","note":"PASS q06net rc=0 q06ext rc=0"}
+{"t":"2026-10-12T19:43:20.172Z","oracle":"ENV","step":"worker_private","note":"PASS worker up on q06net with zero published ports"}
+{"t":"2026-10-12T19:43:20.734Z","oracle":"ENV","step":"external_client","note":"PASS client on isolated q06ext"}
+{"t":"2026-10-12T19:43:20.750Z","oracle":"ENV","step":"worker_zero_publish","note":"PASS docker port output=''"}
+{"t":"2026-10-12T19:43:24.796Z","oracle":"ENV","step":"cp_up","note":"PASS CP source reads=0"}
+{"t":"2026-10-12T19:43:24.961Z","oracle":"G1_stable_endpoint","step":"through_guard","note":"PASS worker-response-v1\nRC=0"}
+{"t":"2026-10-12T19:43:24.962Z","oracle":"G1_stable_endpoint","step":"second_request","note":"PASS requests served"}
+{"t":"2026-10-12T19:43:24.962Z","oracle":"G2_per_request_currentness","step":"fresh_read_each_request","note":"PASS CP reads before=0 after=2"}
+{"t":"2026-10-12T19:43:26.567Z","oracle":"G5_stream_revocation","step":"rollover_sent","note":"PASS epoch->4 rg->8"}
+{"t":"2026-10-12T19:43:27.029Z","oracle":"G5_stream_revocation","step":"stream_cut","note":"PASS chunks=4 revoked=false (stream cut long before its natural end)","detail":{"tail":"data: chunk-1\n\ndata: chunk-2\n\ndata: chunk-3\n\ndata: chunk-4\n\nwget: error getting response\n"}}
+{"t":"2026-10-12T19:43:27.029Z","oracle":"G3_epoch_rollover","step":"provider_withdraw_failed","note":"withdrawRoute=false (tunnel stays \"up\" — irrelevant to guard authority)"}
+{"t":"2026-10-12T19:43:27.081Z","oracle":"G3_epoch_rollover","step":"old_endpoint_denied","note":"PASS guard response: wget: server returned error: HTTP/1.1 503 Service Unavailable\nRC=1"}
+{"t":"2026-10-12T19:43:27.197Z","oracle":"G3_epoch_rollover","step":"reason_stale","note":"PASS {\"denied\":true,\"reason\":\"EXPOSURE_STALE\"}"}
+{"t":"2026-10-12T19:43:27.252Z","oracle":"G4_cp_outage","step":"deny_not_stale_allow","note":"PASS {\"denied\":true,\"reason\":\"INGRESS_UNAVAILABLE\"}"}
+{"t":"2026-10-12T19:43:31.301Z","oracle":"G6_no_bypass","step":"worker_ip_unreachable_from_external_net","note":"PASS wget: download timed out\nRC=1"}
+{"t":"2026-10-12T19:43:31.319Z","oracle":"G6_no_bypass","step":"worker_has_no_published_ports","note":"PASS docker port=''"}
+{"t":"2026-10-12T19:43:31.325Z","oracle":"G7_receipt_not_health","step":"denied_despite_healthy_receipt_claim","note":"PASS stub receipt observed_health=healthy ignored; guard still denies: {\"denied\":true,\"reason\":\"INGRESS_UNAVAILABLE\"}"}
+{"t":"2026-10-12T19:43:32.399Z","oracle":"CLEANUP","step":"teardown","note":"processes killed, containers/networks removed","detail":{"rcs":[0]}}

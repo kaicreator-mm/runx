@@ -11,6 +11,7 @@ import { TimestampSchema } from "./common.ts";
 import { JobSpecSchema, JobStateSchema } from "./job.ts";
 import { NetworkSpecSchema } from "./network.ts";
 import { OciDigestSchema, RuntimeRevisionSchema } from "./runtime.ts";
+import { QualifiedOciRuntimeAssignmentSchema } from "./runtime-revision.ts";
 import { StorageCredentialsSchema } from "./io.ts";
 
 export const AgentRoleSchema = z.enum(["pool", "elastic"]);
@@ -37,6 +38,10 @@ export const HeartbeatRequestSchema = z.object({
     .nullish(),
   observed_at: TimestampSchema,
   agent_version: z.string().default("0.1.0"),
+  /** Protocol negotiation only. Absent on legacy agents: never dispatch a
+   *  qualified RT003 OCI ticket to a worker that would drop the new field
+   *  and execute via the legacy host-process lane. */
+  oci_runtime_protocol: z.literal("rt003_dockerfile_oci_v1").optional(),
 });
 export type HeartbeatRequest = z.infer<typeof HeartbeatRequestSchema>;
 
@@ -69,6 +74,10 @@ export const JobAssignmentSchema = z.object({
    * fabricated libc/kernel facts; it is derived only from a durable READY
    * revision matching the immutable JobSpec RuntimeRef. */
   runtime_revision: RuntimeRevisionExecutionIdentitySchema.nullish(),
+  /** v0.6 CJ1 Docker-only, verified RT003 identity. No fabricated native libc.
+   *  Job/Lease/epoch and gate remain assigned by the existing CP authority.
+   *  Absence preserves legacy prebuilt compatibility; never a bypass signal. */
+  oci_runtime: QualifiedOciRuntimeAssignmentSchema.nullish(),
   /** Task-scoped, short-lived storage access (§16.3). */
   storage_credentials: StorageCredentialsSchema.nullish(),
   /** Where logs/artifacts go; keys are relative to this prefix. */

@@ -1,0 +1,89 @@
+{
+  "schema": "runx.v06.release-posture.v1",
+  "program": "#318",
+  "task": "#362",
+  "base_head": "ca4d2ebcd5052fb77f9ea9e2fef8bba601729890",
+  "base_tree": "977e61ebfa38e5421b543f72684db181976d0c17",
+  "verdict": "RELEASE_HOLD",
+  "release_qualified": false,
+  "tag_authorized": false,
+  "frozen": {
+    "prd": "c389060c964b038c63281e7621a1badefbefe9b9",
+    "l1": "c613ac8e03e56b873caeb0a947471b72092b34d8",
+    "l2": "b614628c4c2f5bc336fab13283d439fe98bc5fdb",
+    "dag": "f7b9b417b46a13d9f417351b4bcc7281f75ef9e1"
+  },
+  "q": {
+    "Q01": "QUALIFIED_BOUNDED",
+    "Q02": "REAL_TWO_PHYSICAL_HOST_NFS_E3_BOUNDED_PASS",
+    "Q03": "QUALIFIED_LOCAL_NFS_HOST_ROUTE_ONLY_GLOBAL_SCOPE_HOLD",
+    "Q04": "QUALIFIED_IMAGE_TUPLE_ONLY",
+    "Q05": "PARTIAL_DIAGNOSTIC_NO_FOUR_CELL_PASS",
+    "Q06": "REAL_FRP_MANAGED_PROVIDER_EXTERNAL_ROUTE_E3_BOUNDED_PASS"
+  },
+  "journeys": {
+    "CJ1": "PARTIAL_HOLD",
+    "CJ2": "PHYSICAL_FENCE_E3_PASS_RELEASE_HOLD",
+    "CJ3": "HOLD",
+    "CJ4": "QUALIFIED_PINNED_TUPLE_ONLY",
+    "CJ5": "HOLD",
+    "CJ6": "PROVIDER_EXTERNAL_ROUTE_E3_PASS_PRODUCTION_SEAM_HOLD",
+    "CJ7": "PARTIAL_HOLD",
+    "CJ8": "PARTIAL_HOLD"
+  },
+  "full_regression": {
+    "status": "PASS_SUPPORTED_LINUX_NONROOT_ONLY",
+    "tested_head": "a3da87687ceb7cde2ccbe88b2c3515e0c3b86825",
+    "passed": 2208,
+    "failed": 0,
+    "test_files_passed": 168,
+    "test_files_skipped": 6,
+    "root_uid0_t08": "REPRODUCED_PERMISSION_POSTURE_TEST_DESIGN_FAILURE",
+    "windows_local_task_check": "FAILED_T02_T08",
+    "release_gate": "PARTIAL_HOLD_HIDDEN_VALIDATION_AND_RELEASE_CI_NOT_OBSERVED",
+    "evidence_pr": 416
+  },
+  "hidden_validation": "NOT_OBSERVED",
+  "packaging": {
+    "status": "LOCAL_SIGNED_ALPINE_BUILD_AND_ROLLBACK_PASS_CLOUD_AND_CLI_INSTALL_UNQUALIFIED",
+    "evidence_pr": 416,
+    "cloud_steps": "NOT_RUN_LOCAL_UNAVAILABLE",
+    "hidden_validation": "NOT_OBSERVED"
+  },
+  "independent_release_review": "NOT_RUN",
+  "release_ci": "NOT_PASS",
+  "successor_audit": {
+    "integrated_base_head": "60b77eaeea213152ce739eeb0ab190b9ddfd5e28",
+    "integrated_base_tree": "de60dd6bc4b10a96597df33fc86a1d00d00e3c5c",
+    "evidence_prs": [
+      413,
+      414,
+      415,
+      416
+    ],
+    "practice_pr": 417,
+    "Q02": "LOCAL_TWO_ENGINE_SHARED_KERNEL_DIAGNOSTIC;CJ2_BLOCKED_MISSING_EVIDENCE",
+    "Q03": "QUALIFIED_LOCAL_NFS_HOST_ROUTE_ONLY;CJ3_OVERALL_PARTIAL",
+    "Q06": "BLOCKED_MISSING_EVIDENCE_EXTERNAL_PROVIDER;LOCAL_EXTERNAL_PATH_DIAGNOSTIC_PASS",
+    "release": "HOLD"
+  },
+  "successor_physical_provider": {
+    "integrated_head": "ea8a27924580500bb58549c0ee9f1c7d7616d882",
+    "integrated_tree": "117a57141b41093d5e0781adf465e4e851deba94",
+    "merged_evidence_prs": [
+      419,
+      420
+    ],
+    "cj2": {
+      "status": "PHYSICAL_TWO_HOST_FENCE_E3_PASS_BOUNDED",
+      "note": "Not production sec=sys/public NFS default approval"
+    },
+    "cj6": {
+      "status": "REAL_OPERATOR_MANAGED_FRP_EXTERNAL_ROUTE_E3_PASS_BOUNDED",
+      "note": "sslip.io magic DNS, no owned zone/TLS proof or general production frp adapter"
+    },
+    "cj1_source_issue": "#421",
+    "frozen_scope_change": false,
+    "release_decision": "HOLD"
+  }
+}

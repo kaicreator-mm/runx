@@ -1,0 +1,9 @@
+{"t":"2026-10-13T07:26:15Z","phase":"INVENTORY","step":"start","note":"credential/path inventory begin, claim Q06P-20261013T072510Z-A3DA876"}
+{"t":"2026-10-13T07:44:02.812Z","side":"wsl","step":"E3_START","note":"claim Q06P-20261013T072510Z-A3DA876 expires_at=2026-10-13T09:44:02.798Z"}
+{"t":"2026-10-13T07:44:04.486Z","side":"wsl","step":"ENV","note":"worker container up, State.Running=true, published ports=''","detail":{"network":"q06pnet 172.31.204.0/24","worker_running":true,"worker_published_ports":""}}
+{"t":"2026-10-13T07:44:06.794Z","side":"wsl","step":"READY","note":"three-element probe PASS: strict body form + CP reads=1 + worker req lines=1","detail":{"probe_body":"\"worker-response-v1\\n\"","cp_reads":1,"worker_req_lines":1}}
+{"t":"2026-10-13T07:45:03.060Z","side":"wsl","step":"CLIENT","note":"client verdict=LOCAL_EXTERNAL_PATH_DIAGNOSTIC_PASS oracles={\"H1\":\"PASS\",\"H2\":\"PASS\",\"H8\":\"PASS\",\"H5\":\"PASS\",\"H3\":\"PASS\",\"H7\":\"PASS\",\"H4\":\"PASS\",\"H6\":\"PASS\"}","detail":null}
+{"t":"2026-10-13T07:45:03.315Z","side":"wsl","step":"H3","note":"worker hit count after_ready=1 final=5 (expected 5) retired_execution_never_invoked=true","detail":null}
+{"t":"2026-10-13T07:45:04.151Z","side":"wsl","step":"CLEANUP","note":"worker rm rc=0, network rm rc=0 (guard/cp killed)","detail":{"worker_rm_rc":0,"network_rm_rc":0}}
+{"t":"2026-10-13T07:45:04.438Z","side":"wsl","step":"CLEANUP","note":"remaining q06p_ containers: 0","detail":null}
+{"t":"2026-10-13T07:46:59Z","phase":"INVENTORY","step":"end","note":"verdict: no real provider/domain credentials or any executable external ingress path on this host; branch (b) BLOCKED_MISSING_EVIDENCE + local external-path diagnostic"}

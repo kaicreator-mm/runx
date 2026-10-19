@@ -1,0 +1,19 @@
+{
+  "tag": "q02ph-mv6j89t0",
+  "workstationEgressIp": "45.192.138.104",
+  "vpcId": "vpc-0jl3437oj5g7qtirpv65x",
+  "vswId": "vsw-0jl22f4i24a74621d9ryj",
+  "sgId": "sg-0jlcbe056keux8f60zaa",
+  "keyPair": "q02ph-mv6j89t0",
+  "imageId": "ubuntu_24_04_x64_20G_alibase_20260916.vhd",
+  "instanceId": "i-0jl3a4wvpy4an4awj33n",
+  "extraCleanup": [
+    {
+      "vpcId": "vpc-0jl61iarrrjbknm6hhwzj",
+      "vswId": "vsw-0jlmdd6fxub0j9k190udl",
+      "note": "run-1 orphan before state file existed"
+    }
+  ],
+  "publicIp": "8.130.176.84",
+  "innerIp": "192.168.0.36"
+}

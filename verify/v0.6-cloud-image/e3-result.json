@@ -1,0 +1,33 @@
+{
+  "oracles": {
+    "O1": "PASS",
+    "O2": "PASS",
+    "O3": "PASS",
+    "O4": "PASS",
+    "O5": "PASS"
+  },
+  "prepareOutput": "+ echo CHECKPOINT-1-net\nCHECKPOINT-1-net\n+ timeout 25 wget -q -T 20 -O /tmp/m.txt http://mirrors.cloud.aliyuncs.com/alpine/MIRRORS.txt\n+ head -c 60 /tmp/m.txt\nhttp://dl-cdn.alpinelinux.org/alpine/\nhttp://mirror.yandex.r+ echo CHECKPOINT-1b-metadata\nCHECKPOINT-1b-metadata\n+ timeout 10 wget -q -T 8 -O /tmp/meta http://100.100.100.200/latest/meta-data/instance-id\n+ cat /tmp/meta\ni-0jl1om05ks0oylnavho",
+  "imageFacts": {
+    "imageId": "m-0jlj276ytf6lwl0duvk1",
+    "sizeGB": 40,
+    "createdAt": "2026-10-12T23:21:25Z"
+  },
+  "verifyOutput": "agent-probe:\nagent=runx-node-probe\nv24.21.0\nx86_64\nabi=x86_64\nnet=intranet-ok\ndeps=2026-10-12T23:20:31Z\nSECRET_ABSENT\n/dev/vda3         39943M 2457M    35640M   7% /",
+  "freshInstance": "i-0jlghkhb71guzve390jz",
+  "verdict": "ALL_ORACLES_PASS",
+  "cleanup": {
+    "instancesDeleted": [
+      "i-0jl1om05ks0oylnavho4",
+      "i-0jlghkhb71guzve390jz"
+    ],
+    "imageDeleted": "m-0jlj276ytf6lwl0duvk1",
+    "snapshots": [
+      "s-0jlj276ytf6lwl0c47x8",
+      "s-0jldbkonrvtzin06fu3b",
+      "s-0jl2srahfayplxk983ig"
+    ],
+    "vpcDeleted": "vpc-0jlmnjhdiu0pjrfphqavn",
+    "sgDeleted": "sg-0jl57huhgzdd3k1o5wcq"
+  },
+  "finishedAt": "2026-10-12T23:25:39.130Z"
+}

@@ -1,0 +1,7 @@
+# WSL-side public egress IP probe
+# date: 2026-10-13T07:46:56Z
+## api.ipify.org:
+45.192.138.104 (rc=0)
+## members.3322.org:
+45.192.138.104
+ (rc=0)

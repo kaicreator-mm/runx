@@ -26,7 +26,8 @@ interface Rig {
   config: AgentConfig;
 }
 
-function makeRig(configOverrides: Partial<AgentConfig> = {}, runnerAutoComplete = true): Rig {
+function makeRig(configOverrides: Partial<AgentConfig> = {}, runnerAutoComplete = true,
+  ociRuntimeProtocol?: "rt003_dockerfile_oci_v1"): Rig {
   const client = new FakeControlPlaneClient();
   const runner = new FakeRunner();
   runner.autoComplete = runnerAutoComplete;
@@ -50,6 +51,7 @@ function makeRig(configOverrides: Partial<AgentConfig> = {}, runnerAutoComplete 
     exitFn,
     resources: () => RESOURCES,
     warn: () => {},
+    ...(ociRuntimeProtocol ? { ociRuntimeProtocol } : {}),
   });
   return { client, runner, reaper, loop, exitFn, config };
 }
@@ -69,6 +71,19 @@ afterEach(() => {
 });
 
 describe("AgentLoop heartbeat cadence", () => {
+  it("CJ1 does not advertise OCI protocol on legacy Agent, and explicitly capable Agent does", async () => {
+    const old = makeRig();
+    await old.loop.start();
+    expect(old.client.heartbeats[0]?.oci_runtime_protocol).toBeUndefined();
+    await old.loop.stop();
+
+    const qualified = makeRig({}, true, "rt003_dockerfile_oci_v1");
+    await qualified.loop.start();
+    expect(qualified.client.heartbeats[0]?.oci_runtime_protocol).toBe("rt003_dockerfile_oci_v1");
+    await qualified.loop.stop();
+  });
+
+
   it("beats immediately, then on interval+jitter, with booting→idle states", async () => {
     const { client, loop } = makeRig();
     await loop.start();
@@ -211,6 +226,50 @@ describe("AgentLoop directives", () => {
     expect(client.heartbeats).toHaveLength(beats); // loop stopped
   });
 
+  it("CJ1 release waits for asynchronous OCI teardown before exit and final heartbeat", async () => {
+    const { client, runner, loop, exitFn } = makeRig({}, false);
+    let finishTeardown!: () => void;
+    const teardownGate = new Promise<void>((resolve) => { finishTeardown = resolve; });
+    runner.abortAndDrain = async (reason) => {
+      runner.abortCurrent(reason);
+      await teardownGate;
+    };
+    client.script.push(
+      makeResponse({ assignment: makeAssignment({ job_id: "cancelled-oci" }) }),
+      makeResponse({ directives: ["release"] }),
+    );
+    await loop.start();
+    await flush();
+    await vi.advanceTimersByTimeAsync(5000);
+    await flush();
+    expect(runner.aborts).toHaveLength(1);
+    expect(exitFn).not.toHaveBeenCalled();
+    expect(client.heartbeats.at(-1)?.state).not.toBe("stopping");
+    finishTeardown();
+    await flush();
+    expect(exitFn).toHaveBeenCalledWith(0);
+    expect(client.heartbeats.at(-1)?.state).toBe("stopping");
+  });
+
+  it("CJ1 unverified cleanup refuses successful release/exit", async () => {
+    const { client, runner, loop, exitFn } = makeRig({}, false);
+    runner.abortAndDrain = async (reason) => {
+      runner.abortCurrent(reason);
+      throw new Error("REFUSED_AGENT_RELEASE_UNVERIFIED_TEARDOWN");
+    };
+    client.script.push(
+      makeResponse({ assignment: makeAssignment({ job_id: "cancelled-unsafe" }) }),
+      makeResponse({ directives: ["release"] }),
+    );
+    await loop.start();
+    await flush();
+    await vi.advanceTimersByTimeAsync(5000);
+    await flush();
+    expect(runner.aborts).toHaveLength(1);
+    expect(exitFn).not.toHaveBeenCalled();
+    expect(client.heartbeats.at(-1)?.state).not.toBe("stopping");
+  });
+
   it("shutdown behaves like release (cleanup + exit 0)", async () => {
     const { client, loop, exitFn } = makeRig();
     client.script.push(makeResponse({ directives: ["shutdown"] }));
@@ -222,6 +281,59 @@ describe("AgentLoop directives", () => {
 });
 
 describe("AgentLoop stop()", () => {
+  it("CJ1 shutdown rejects an assignment from a heartbeat finishing after SIGTERM", async () => {
+    const { client, runner, loop } = makeRig();
+    const realHeartbeat = client.heartbeat.bind(client);
+    let deliver!: (res: HeartbeatResponse) => void;
+    const held = new Promise<HeartbeatResponse>((resolve) => { deliver = resolve; });
+    client.heartbeat = async (req) => req.state === "booting"
+      ? held
+      : realHeartbeat(req);
+    const starting = loop.start();
+    await Promise.resolve();
+    await loop.stop();
+    deliver(makeResponse({ assignment: makeAssignment({ job_id: "late-assignment" }) }));
+    await starting;
+    expect(runner.received).toHaveLength(0);
+  });
+
+  it("CJ1 SIGTERM graceful stop waits for OCI teardown before reporting stopped", async () => {
+    const { client, runner, loop } = makeRig({}, false);
+    let finishTeardown!: () => void;
+    const teardownGate = new Promise<void>((resolve) => { finishTeardown = resolve; });
+    runner.abortAndDrain = async (reason) => {
+      runner.abortCurrent(reason);
+      await teardownGate;
+    };
+    client.script.push(makeResponse({ assignment: makeAssignment({ job_id: "signal-oci" }) }));
+    await loop.start();
+    await flush();
+    let done = false;
+    const stopping = loop.stop().then(() => { done = true; });
+    await flush();
+    expect(runner.aborts).toHaveLength(1);
+    expect(done).toBe(false);
+    expect(client.heartbeats.at(-1)?.state).not.toBe("stopping");
+    finishTeardown();
+    await stopping;
+    expect(done).toBe(true);
+    expect(client.heartbeats.at(-1)?.state).toBe("stopping");
+  });
+
+  it("CJ1 SIGTERM cleanup failure rejects stop rather than claiming success", async () => {
+    const { client, runner, loop } = makeRig({}, false);
+    runner.abortAndDrain = async (reason) => {
+      runner.abortCurrent(reason);
+      throw new Error("REFUSED_AGENT_RELEASE_UNVERIFIED_TEARDOWN");
+    };
+    client.script.push(makeResponse({ assignment: makeAssignment({ job_id: "signal-unsafe" }) }));
+    await loop.start();
+    await flush();
+    await expect(loop.stop()).rejects.toThrow("REFUSED_AGENT_RELEASE_UNVERIFIED_TEARDOWN");
+    expect(client.heartbeats.at(-1)?.state).not.toBe("stopping");
+  });
+
+
   it("sends a final stopping heartbeat and cancels timers", async () => {
     const { client, loop } = makeRig();
     await loop.start();

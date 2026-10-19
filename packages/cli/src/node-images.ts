@@ -103,7 +103,7 @@ function isImageBakingProvider(p: unknown): p is ImageBakingProvider {
 }
 
 export function createNodeImageAdmin(
-  deps: { registry: NodeImageRegistryClient; getProvider: (name: string) => Provider | undefined },
+  deps: { registry: NodeImageRegistryClient; getProvider: (name: string) => Provider | undefined; imagePolicy?: "legacy" | "v06_qualified" },
   log: (msg: string) => void,
 ): NodeImageAdminHandle {
   const builds = new Map<string, NodeImageBuild>();
@@ -129,6 +129,9 @@ export function createNodeImageAdmin(
     },
 
     async register(input: { provider: string; region: string; image_id: string; notes?: string; activate?: boolean }): Promise<ReturnType<NodeImageAdminHandle["revisions"]>[number]> {
+      if (deps.imagePolicy === "v06_qualified" && input.activate !== false) {
+        throw new EcfError("validation", "v0.6 forbids manual or unqualified global image activation");
+      }
       if (!deps.getProvider(input.provider)) throw new EcfError("not_found", `provider ${input.provider} 未注册`);
       const revision = NodeImageRevisionSchema.parse({
         revision_id: `ni-${input.provider}-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${input.image_id.slice(-6).replace(/[^a-zA-Z0-9]/g, "")}`,
@@ -151,6 +154,9 @@ export function createNodeImageAdmin(
       script?: string;
       waitSeconds?: number;
     }): Promise<NodeImageBuild> {
+      if (deps.imagePolicy === "v06_qualified") {
+        throw new EcfError("validation", "v0.6 requires the verified qualification pipeline; timer-based bake is disabled");
+      }
       const provider = deps.getProvider(input.provider);
       if (!provider) throw new EcfError("not_found", `provider ${input.provider} 未注册`);
       // Base image: the active revision's image in this region (the only sane default).
@@ -269,6 +275,9 @@ export function createNodeImageAdmin(
     },
 
     async buildFromInstance(input: { provider: string; region: string; instance_id: string; name: string; notes?: string }): Promise<NodeImageBuild> {
+      if (deps.imagePolicy === "v06_qualified") {
+        throw new EcfError("validation", "v0.6 forbids AVAILABLE-only image publication; fresh-boot proof is required");
+      }
       const provider = deps.getProvider(input.provider);
       if (!provider) throw new EcfError("not_found", `provider ${input.provider} 未注册`);
       if (!isImageBakingProvider(provider)) {

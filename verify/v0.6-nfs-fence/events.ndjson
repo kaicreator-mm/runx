@@ -1,0 +1,33 @@
+{"t":"2026-10-12T18:17:50.068Z","oracle":"ENV","step":"network","note":"PASS q02net created rc=0"}
+{"t":"2026-10-12T18:17:50.127Z","oracle":"ENV","step":"volume","note":"PASS q02data created rc=0"}
+{"t":"2026-10-12T18:17:50.701Z","oracle":"ENV","step":"server_container","note":"PASS 82dc1485dc7de15dea3052eb8fd39c3a2325965dfbe7d6f65519c3ef3ad8106d\n"}
+{"t":"2026-10-12T18:17:51.864Z","oracle":"ENV","step":"host_containers","note":"PASS A=0 B=0"}
+{"t":"2026-10-12T18:17:51.932Z","oracle":"ENV","step":"server_config","note":"PASS conf copied rc=0"}
+{"t":"2026-10-12T18:17:53.055Z","oracle":"ENV","step":"server_fs","note":"PASS INIT_RC=0"}
+{"t":"2026-10-12T18:17:53.166Z","oracle":"ENV","step":"ganesha_start","note":"PASS detached rc=0"}
+{"t":"2026-10-12T18:18:15.278Z","oracle":"ENV","step":"ganesha_ready","note":"PASS INITIALIZED count=1"}
+{"t":"2026-10-12T18:18:15.666Z","oracle":"ENV","step":"facts","note":"real environment identity recorded","detail":{"kernel":"Linux b931c7605db9 6.18.40.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Fri Jul 31 22:12:15 UTC 2026 x86_64 Linux","serverVersion":"NFS-Ganesha Release = V4.3","ganeshaConf":"NFS_Core_Param {\n  Protocols = 4;\n  NFS_Port = 2049;\n}\nEXPORT_DEFAULTS { Access_Type = NONE; }\nEXPORT {\n  Export_Id = 77;\n  Path = /exports/ws;\n  Pseudo = /ws;\n  Access_Type = NONE;\n  Squash = Root;\n  SecType = sys;\n  FSAL { Name = VFS; }\n  CLIENT { Clients = 172.31.201.0/24; Access_Type = RW; }\n}\nEXPORT {\n  Export_Id = 78;\n  Path = /exports/app;\n  Pseudo = /app;\n  Access_Type = NONE;\n  Squash = Root;\n  SecType = sys;\n  FSAL { Name = VFS; }\n  CLIENT { Clients = 172.31.201.0/24; Access_Type = RO; }\n}\nNFSv4 {\n  Lease_Lifetime = 15;\n  Grace_Period = 15;\n}\nLOG { Default_Log_Level = EVENT; Facility { name = FILE; destination = \"/tmp/ganesha.log\"; enable = active; } }\n","serverContainers":"q02-hostB q02-alpine-nfs Up 24 seconds\nq02-hostA q02-alpine-nfs Up 24 seconds\nq02-ganesha q02-ganesha Up 25 seconds","host":{"node":"v24.21.0","platform":"win32"}}}
+{"t":"2026-10-12T18:18:15.786Z","oracle":"O1_owner_a_rw","step":"product_agent_mount","note":"PASS agent verdict=MOUNTED"}
+{"t":"2026-10-12T18:18:15.901Z","oracle":"O1_owner_a_rw","step":"committed_write_readback","note":"PASS rc=0 out=64+0 records in\n64+0 records out\n65536 bytes (64.0KB) copied, 0.005163 seconds, 12.1MB/s\n{\"checkpoint\":\"v1\",\"owner\":\"A\","}
+{"t":"2026-10-12T18:18:16.198Z","oracle":"O2_partition","step":"network_cut","note":"PASS disconnect rc=0 probe=PARTITIONED"}
+{"t":"2026-10-12T18:18:16.200Z","oracle":"O3_successor_blocked","step":"cp_blocks","note":"PASS CP verdict={\"state\":\"BLOCKED_STALE_OWNER\",\"reason\":\"BLOCKED_STALE_OWNER\"}"}
+{"t":"2026-10-12T18:18:16.201Z","oracle":"O3_successor_blocked","step":"agent_refuses","note":"PASS agent verdict=UNAVAILABLE"}
+{"t":"2026-10-12T18:18:16.341Z","oracle":"O3_successor_blocked","step":"no_physical_mount","note":"PASS B /mnt/ws mounts=0"}
+{"t":"2026-10-12T18:18:16.447Z","oracle":"O4_physical_fence","step":"export_narrowed","note":"PASS EXPORT_DEFAULTS { Access_Type = NONE; }\nEXPORT {\n  Export_Id = 77;\n  Path = /exports/ws;\n  Pseudo = /ws;\n  Access_Type = NONE;\n  Squash = Root;\n  SecType = sys;\n  FSAL { Name = VFS; }\n  CLIENT { Clients = 172.31.201.22; Access_Type = RW; }"}
+{"t":"2026-10-12T18:18:43.759Z","oracle":"O4_physical_fence","step":"server_restarted","note":"PASS fresh init count=1 tail=12/10/2026 18:18:39 : epoch 6acd246a : 82dc1485dc7d : ganesha.nfsd-84[reaper] nfs_lift_grace_locked :STATE :EVENT :NFS S"}
+{"t":"2026-10-12T18:18:43.873Z","oracle":"O4_physical_fence","step":"a_reconnected","note":"PASS rc=0"}
+{"t":"2026-10-12T18:18:43.960Z","oracle":"O4_physical_fence","step":"stale_write_fails","note":"PASS WRITE_RC=1\nls: /mnt/ws/a-stale.txt: I/O error\nsh: can't create /mnt/ws/a-stale.txt: I/O error"}
+{"t":"2026-10-12T18:18:44.051Z","oracle":"O4_physical_fence","step":"stale_dd_fails","note":"PASS dd: can't open '/mnt/ws/a-stale.bin': I/O error\nDD_RC=1"}
+{"t":"2026-10-12T18:18:44.207Z","oracle":"O4_physical_fence","step":"a_remount_denied","note":"PASS mount.nfs4: mounting 172.31.201.11:/ws failed, reason given by server: No such file or directory\nmount: mounting 172.31.201.11:/ws on /mnt/ws2 failed: No such file or directory\nREMOUNT_RC=32"}
+{"t":"2026-10-12T18:18:44.302Z","oracle":"O4_physical_fence","step":"zero_server_side_effect","note":"PASS stale files on server: 0 | blob.bin | checkpoint.json | partial.txt | seed.txt"}
+{"t":"2026-10-12T18:18:44.410Z","oracle":"O5_successor_rw","step":"cp_ready","note":"PASS CP verdict={\"state\":\"READY\",\"binding_id\":\"wsb-q02-1\",\"epoch\":2}"}
+{"t":"2026-10-12T18:18:44.501Z","oracle":"O5_successor_rw","step":"checkpoint_durable","note":"PASS {\"checkpoint\":\"v1\",\"owner\":\"A\",\"data\":\"committed-before-partition\"}\n\nfcd6bcb56c1689fcef28b57c22475bad  /mnt/ws/blob.bin\ntotal 84\ndrwxrwxrwx    2 42949672 42949672      4096 Oct 12 18:18 .\ndrwxr-xr-x  "}
+{"t":"2026-10-12T18:18:44.593Z","oracle":"O5_successor_rw","step":"uncommitted_tail_truthful","note":"partial.txt state observed truthfully: partial-tail-not-committedPARTIAL_RC=0"}
+{"t":"2026-10-12T18:18:44.682Z","oracle":"O5_successor_rw","step":"b_writes_rw","note":"PASS successor-write-ok"}
+{"t":"2026-10-12T18:18:44.797Z","oracle":"O6_ro_app","step":"ro_content_hash","note":"app-bundle-v1"}
+{"t":"2026-10-12T18:18:44.797Z","oracle":"O6_ro_app","step":"agent_ro_mount","note":"PASS verdict=MOUNTED"}
+{"t":"2026-10-12T18:18:44.878Z","oracle":"O6_ro_app","step":"ro_write_denied","note":"PASS RC=1\nsh: can't create /mnt/app/evil.txt: Read-only file system"}
+{"t":"2026-10-12T18:18:44.879Z","oracle":"O7_negatives","step":"stale_epoch","note":"PASS {\"state\":\"STALE_OWNER\",\"reason\":\"STALE_OWNER\"}"}
+{"t":"2026-10-12T18:18:44.879Z","oracle":"O7_negatives","step":"foreign_owner","note":"PASS {\"state\":\"STALE_OWNER\",\"reason\":\"FOREIGN_OWNER\"}"}
+{"t":"2026-10-12T18:18:44.879Z","oracle":"O7_negatives","step":"agent_wrong_lease","note":"PASS verdict=STALE_OWNER"}
+{"t":"2026-10-12T18:18:46.230Z","oracle":"CLEANUP","step":"teardown","note":"containers/network/volume removed; zombie container recorded","detail":{"rcs":[0,0,0,0,0],"zombie":{"rc":0,"out":""}}}

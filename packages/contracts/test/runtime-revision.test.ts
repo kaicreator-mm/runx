@@ -27,6 +27,8 @@ import {
   ManifestMediaTypeSchema,
   projectRuntimeRevision,
   projectRuntimeRevisionDescription,
+  projectQualifiedOciRuntimeAssignment,
+  QualifiedOciRuntimeAssignmentSchema,
   RUNTIME_REVISION_CONTRACT_VERSION,
   RuntimeConsumerReferenceSchema,
   RuntimeRevisionRecordSchema,
@@ -36,7 +38,7 @@ import {
   type ManifestDigest,
   type RuntimeRevisionRecord,
 } from "../src/runtime-revision.ts";
-import { JobSpecSchema, RuntimeRefSchema, RuntimeRevisionSchema } from "../src/index.ts";
+import { JobAssignmentSchema, JobSpecSchema, RuntimeRefSchema, RuntimeRevisionSchema } from "../src/index.ts";
 import type { RuntimeRef } from "../src/index.ts";
 
 const DIGEST_A = ManifestDigestSchema.parse(`sha256:${"a".repeat(64)}`);
@@ -793,3 +795,51 @@ describe("RT001-F05 failed/ambiguous build facts preserved", () => {
     expect(ambiguous.result ?? null).toBeNull();
   });
 });
+
+describe("v0.6 CJ1 qualified OCI-only RT003 assignment (not native libc)", () => {
+  it("projects one fully verified Dockerfile READY digest without inventing libc", () => {
+    const record = makeReadyRecord({ requirements: { kernel_min: null, libc: null } });
+    const projected = projectQualifiedOciRuntimeAssignment(record, "tenant-a");
+    expect(projected).toEqual({
+      kind: "rt003_dockerfile_oci", revision_id: "rev-1",
+      repository: "registry.internal/tenant-a/app",
+      manifest_digest: DIGEST_A, platform: "linux/amd64", arch: "x86_64",
+    });
+    expect(QualifiedOciRuntimeAssignmentSchema.parse(projected)).toEqual(projected);
+    expect(projectRuntimeRevisionDescription(record, "tenant-a")).toBeUndefined();
+    expect(Object.keys(projected!)).not.toContain("libc");
+    expect(Object.keys(projected!)).not.toContain("evidence_ref");
+    expect(Object.keys(projected!)).not.toContain("provenance_ref");
+    const jobWire = JobAssignmentSchema.shape.oci_runtime.parse(projected);
+    expect(jobWire?.revision_id).toBe("rev-1");
+  });
+
+  it("refuses foreign tenant, prebuilt, incomplete/unsigned publication and unknown platform", () => {
+    const record = makeReadyRecord();
+    expect(projectQualifiedOciRuntimeAssignment(record, "foreign")).toBeUndefined();
+    expect(projectQualifiedOciRuntimeAssignment(makeReadyRecord({
+      source_kind: "prebuilt", source_id: null, build_id: null, prebuilt_index: "vendor-index",
+    }), "tenant-a")).toBeUndefined();
+    expect(projectQualifiedOciRuntimeAssignment(makeRecord(), "tenant-a")).toBeUndefined();
+    expect(projectQualifiedOciRuntimeAssignment(makeReadyRecord({
+      publication: { complete: false, platform_verified: true, verified_at: null },
+    }), "tenant-a")).toBeUndefined();
+    expect(projectQualifiedOciRuntimeAssignment(makeReadyRecord({
+      publication: { complete: true, platform_verified: false, verified_at: null },
+    }), "tenant-a")).toBeUndefined();
+    expect(projectQualifiedOciRuntimeAssignment(makeReadyRecord({ build_token: null }), "tenant-a")).toBeUndefined();
+    expect(projectQualifiedOciRuntimeAssignment(makeReadyRecord({ platform: "windows/amd64" }), "tenant-a")).toBeUndefined();
+    expect(projectQualifiedOciRuntimeAssignment(makeReadyRecord({ platform: "linux/riscv64" }), "tenant-a")).toBeUndefined();
+  });
+
+  it("rejects architecture/platform mismatch and smuggled authority fields", () => {
+    const valid = projectQualifiedOciRuntimeAssignment(makeReadyRecord(), "tenant-a");
+    expect(valid).toBeDefined();
+    expect(QualifiedOciRuntimeAssignmentSchema.safeParse({ ...valid, arch: "arm64" }).success).toBe(false);
+    expect(QualifiedOciRuntimeAssignmentSchema.safeParse({ ...valid, libc: "glibc" }).success).toBe(false);
+    expect(QualifiedOciRuntimeAssignmentSchema.safeParse({ ...valid, tenant: "foreign" }).success).toBe(false);
+    expect(QualifiedOciRuntimeAssignmentSchema.safeParse({ ...valid, job_id: "forged" }).success).toBe(false);
+    expect(QualifiedOciRuntimeAssignmentSchema.safeParse({ ...valid, manifest_digest: "latest" }).success).toBe(false);
+  });
+});
+

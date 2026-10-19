@@ -1,0 +1,47 @@
+{"t":"2026-10-12T23:20:19.847Z","oracle":"ENV","step":"provider_identity","note":"Aliyun cn-wulanchabu account attrs=32","detail":{"provider":"aliyun","region":"cn-wulanchabu","zone":"cn-wulanchabu-d","type":"ecs.e-c1m2.large","creds":"ALIBABA_CLOUD_ACCESS_KEY_ID/SECRET from env (values never recorded)"}}
+{"t":"2026-10-12T23:20:25.602Z","oracle":"ENV","step":"vpc_available","note":"PASS vpc vpc-0jlmnjhdiu0pjrfphqavn Available"}
+{"t":"2026-10-12T23:20:29.977Z","oracle":"ENV","step":"vswitch_available","note":"PASS vsw vsw-0jl4sp70roogn2un3fog6 Available"}
+{"t":"2026-10-12T23:20:30.435Z","oracle":"ENV","step":"network_created","note":"vpc=vpc-0jlmnjhdiu0pjrfphqavn vsw=vsw-0jl4sp70roogn2un3fog6 sg=sg-0jl57huhgzdd3k1o5wcq (zero ingress rules)"}
+{"t":"2026-10-12T23:20:31.262Z","oracle":"ENV","step":"base_image","note":"PASS base=ubuntu_24_04_x64_20G_alibase_20260916.vhd Ubuntu  24.04 64位 arch=x86_64"}
+{"t":"2026-10-12T23:20:32.344Z","oracle":"ENV","step":"oss_bucket","note":"CreateBucket 403 (200 or 409 both fine)"}
+{"t":"2026-10-12T23:20:53.363Z","oracle":"ENV","step":"oss_upload","note":"node.tar.xz 31890184 bytes sha256=fd8e59d5a511510f..."}
+{"t":"2026-10-12T23:20:55.655Z","oracle":"ENV","step":"instance_type","note":"builder -> ecs.e-c1m2.large/cloud_essd_entry"}
+{"t":"2026-10-12T23:20:56.769Z","oracle":"ENV","step":"created_builder","note":"i-0jl1om05ks0oylnavho4 settled=Stopped"}
+{"t":"2026-10-12T23:21:07.910Z","oracle":"ENV","step":"boot_builder","note":"PASS i-0jl1om05ks0oylnavho4 Running"}
+{"t":"2026-10-12T23:21:08.736Z","oracle":"CMD","step":"canary","note":"poll#1 status=Pending exit=-"}
+{"t":"2026-10-12T23:21:19.074Z","oracle":"ENV","step":"assistant_ready","note":"i-0jl1om05ks0oylnavho4 after 1 canary rounds"}
+{"t":"2026-10-12T23:21:19.075Z","oracle":"ENV","step":"assistant_ready_builder","note":"PASS cloud assistant canary OK"}
+{"t":"2026-10-12T23:21:19.075Z","oracle":"ENV","step":"eip_skipped","note":"RAM-forbidden on this key; OSS intranet transport used instead (I001 chain shape)"}
+{"t":"2026-10-12T23:21:19.854Z","oracle":"CMD","step":"prepare","note":"poll#1 status=Pending exit=-"}
+{"t":"2026-10-12T23:21:30.196Z","oracle":"O1_prepare","step":"full_output","note":"+ echo CHECKPOINT-1-net\nCHECKPOINT-1-net\n+ timeout 25 wget -q -T 20 -O /tmp/m.txt http://mirrors.cloud.aliyuncs.com/alpine/MIRRORS.txt\n+ head -c 60 /tmp/m.txt\nhttp://dl-cdn.alpinelinux.org/alpine/\nhttp://mirror.yandex.r+ echo CHECKPOINT-1b-metadata\nCHECKPOINT-1b-metadata\n+ timeout 10 wget -q -T 8 -O /tmp/meta http://100.100.100.200/latest/meta-data/instance-id\n+ cat /tmp/meta\ni-0jl1om05ks0oylnavho4+ echo CHECKPOINT-2-download-node\nCHECKPOINT-2-download-node\n+ timeout 420 wget -q -T 60 -O /tmp/node.tar.xz http://q04-e3-assets.oss-cn-wulanchabu-internal.aliyuncs.com/node.tar.xz?OSSAccessKeyId=<redacted>&Expires=1791849079&Signature=<redacted>sZeToQ7W9l0InuQug%3D\n+ ls -la /tmp/node.tar.xz\n-rw-r--r-- 1 root root 31890184 Oct 13 07:20 /tmp/node.tar.xz\n+ sha256sum /tmp/node.tar.xz\n+ cut -d  -f1\n+ echo sha256=fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6\nsha256=fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6\n+ sha256sum /tmp/node.tar.xz\n+ cut -d  -f1\n+ test fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6 = fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6\n+ echo DIGEST_OK\nDIGEST_OK\n+ mkdir -p /opt/runx\n+ tar -xJf /tmp/node.tar.xz -C /opt/runx --strip-components=1\n+ echo UNTAR_OK\nUNTAR_OK\n+ rm -f /tmp/node.tar.xz\n+ ln -sf /opt/runx/bin/node /usr/local/bin/node\n+ ln -sf /opt/runx/bin/npm /usr/local/bin/npm\n+ printf #!/bin/sh\necho agent=runx-node-probe;node -v;uname -m;test -f /opt/runx/.deps-marker\n\n+ chmod +x /opt/runx/agent-probe.sh\n+ date -u +%FT%TZ\n+ cat /opt/runx/.deps-marker\n+ echo deps-marked-2026-10-12T23:20:31Z\ndeps-marked-2026-10-12T23:20:31Z\n+ node -v\nv24.21.0\n+ /opt/runx/agent-probe.sh\nagent=runx-node-probe\nv24.21.0\nx86_64\n+ exit 0\n"}
+{"t":"2026-10-12T23:21:30.196Z","oracle":"O1_prepare","step":"bounded_prepare","note":"PASS exit=0 out=+ echo CHECKPOINT-1-net\nCHECKPOINT-1-net\n+ timeout 25 wget -q -T 20 -O /tmp/m.txt http://mirrors.cloud.aliyuncs.com/alpine/MIRRORS.txt\n+ head -c 60 /tmp/m.txt\nh"}
+{"t":"2026-10-12T23:21:31.022Z","oracle":"CMD","step":"plant","note":"poll#1 status=Success exit=0"}
+{"t":"2026-10-12T23:21:31.022Z","oracle":"O2_secret_scrub","step":"planted","note":"PASS -rw------- 1 root root 41 Oct 13 07:20 /root/.q04-temp-cred"}
+{"t":"2026-10-12T23:21:31.811Z","oracle":"CMD","step":"scrub","note":"poll#1 status=Success exit=0"}
+{"t":"2026-10-12T23:21:31.812Z","oracle":"O2_secret_scrub","step":"scrubbed","note":"PASS SCRUBBED"}
+{"t":"2026-10-12T23:22:13.750Z","oracle":"O3_create_image","step":"quiesced","note":"PASS builder Stopped"}
+{"t":"2026-10-12T23:23:32.229Z","oracle":"O3_create_image","step":"image_available","note":"PASS image=m-0jlj276ytf6lwl0duvk1 size=40GB status=Available (provider AVAILABLE — not yet QUALIFIED)"}
+{"t":"2026-10-12T23:23:35.061Z","oracle":"ENV","step":"instance_type","note":"fresh -> ecs.e-c1m2.large/cloud_essd_entry"}
+{"t":"2026-10-12T23:23:40.608Z","oracle":"ENV","step":"created_fresh","note":"i-0jlghkhb71guzve390jz settled=Stopped"}
+{"t":"2026-10-12T23:23:51.735Z","oracle":"ENV","step":"boot_fresh","note":"PASS i-0jlghkhb71guzve390jz Running"}
+{"t":"2026-10-12T23:23:52.432Z","oracle":"CMD","step":"canary","note":"poll#1 status=Pending exit=-"}
+{"t":"2026-10-12T23:24:02.769Z","oracle":"ENV","step":"assistant_ready","note":"i-0jlghkhb71guzve390jz after 1 canary rounds"}
+{"t":"2026-10-12T23:24:02.769Z","oracle":"ENV","step":"assistant_ready_fresh","note":"PASS cloud assistant canary OK"}
+{"t":"2026-10-12T23:24:03.462Z","oracle":"CMD","step":"verify","note":"poll#1 status=Pending exit=-"}
+{"t":"2026-10-12T23:24:13.828Z","oracle":"O5_fresh_verify","step":"agent_ready","note":"PASS agent-probe:\nagent=runx-node-probe\nv24.21.0\nx86_64\nabi=x86_64\nnet=intranet-ok\ndeps=2026-10-12T23:20:31Z\nSECRET_ABSENT\n/dev/vda3         39943M 2457M    35640M   7% /"}
+{"t":"2026-10-12T23:24:13.829Z","oracle":"O5_fresh_verify","step":"abi_compatible","note":"PASS abi=x86_64"}
+{"t":"2026-10-12T23:24:13.830Z","oracle":"O5_fresh_verify","step":"network_egress","note":"PASS net=intranet-ok"}
+{"t":"2026-10-12T23:24:13.830Z","oracle":"O5_fresh_verify","step":"deps_present","note":"PASS ?"}
+{"t":"2026-10-12T23:24:13.830Z","oracle":"O5_fresh_verify","step":"secret_absent_in_image","note":"PASS image carries no planted credential"}
+{"t":"2026-10-12T23:24:13.830Z","oracle":"O5_fresh_verify","step":"disk_minimum","note":"PASS root fs 39943M 2457M    35640M   7% / (>= ~20GB system disk)"}
+{"t":"2026-10-12T23:24:25.476Z","oracle":"CLEANUP","step":"instance","note":"try 0 delete i-0jlghkhb71guzve390jz: Error: ecs.cn-wulanchabu.aliyuncs.com DeleteInstance failed: HTTP 403 IncorrectInstanceStatus.Initializing The"}
+{"t":"2026-10-12T23:24:38.556Z","oracle":"CLEANUP","step":"sg","note":"Error: ecs.cn-wulanchabu.aliyuncs.com DeleteSecurityGroup failed: HTTP 403 DependencyViolation There is still instance(s"}
+{"t":"2026-10-12T23:24:39.789Z","oracle":"CLEANUP","step":"vsw","note":"try 0: Error: vpc.cn-wulanchabu.aliyuncs.com DeleteVSwitch failed: HTTP 400 DependencyViolation.NetworkInte"}
+{"t":"2026-10-12T23:24:49.455Z","oracle":"CLEANUP","step":"vpc","note":"try 0: Error: vpc.cn-wulanchabu.aliyuncs.com DeleteVpc failed: HTTP 400 DependencyViolation.VSwitch Specifi"}
+{"t":"2026-10-12T23:24:58.049Z","oracle":"CLEANUP","step":"vpc","note":"try 1: Error: vpc.cn-wulanchabu.aliyuncs.com DeleteVpc failed: HTTP 400 DependencyViolation.SecurityGroup S"}
+{"t":"2026-10-12T23:25:10.072Z","oracle":"CLEANUP","step":"vpc","note":"try 2: Error: vpc.cn-wulanchabu.aliyuncs.com DeleteVpc failed: HTTP 400 DependencyViolation.SecurityGroup S"}
+{"t":"2026-10-12T23:25:18.644Z","oracle":"CLEANUP","step":"vpc","note":"try 3: Error: vpc.cn-wulanchabu.aliyuncs.com DeleteVpc failed: HTTP 400 DependencyViolation.SecurityGroup S"}
+{"t":"2026-10-12T23:25:27.211Z","oracle":"CLEANUP","step":"vpc","note":"try 4: Error: vpc.cn-wulanchabu.aliyuncs.com DeleteVpc failed: HTTP 400 DependencyViolation.SecurityGroup S"}
+{"t":"2026-10-12T23:25:36.361Z","oracle":"CLEANUP","step":"oss_object","note":"delete status=204"}
+{"t":"2026-10-12T23:25:37.806Z","oracle":"CLEANUP","step":"oss_bucket","note":"delete status=403"}
+{"t":"2026-10-12T23:25:39.129Z","oracle":"CLEANUP","step":"teardown","note":"{\"instancesDeleted\":[\"i-0jl1om05ks0oylnavho4\",\"i-0jlghkhb71guzve390jz\"],\"imageDeleted\":\"m-0jlj276ytf6lwl0duvk1\",\"snapshots\":[\"s-0jlj276ytf6lwl0c47x8\",\"s-0jldbkonrvtzin06fu3b\",\"s-0jl2srahfayplxk983ig\"],\"vpcDeleted\":\"vpc-0jlmnjhdiu0pjrfphqavn\",\"sgDeleted\":\"sg-0jl57huhgzdd3k1o5wcq\"}"}

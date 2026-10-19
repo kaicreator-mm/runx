@@ -16,6 +16,7 @@ import type { Stats } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { EcfError, NodeImageRevisionSchema } from "@ecf/contracts";
+import { CliV06OperatorConfigSchema } from "./v06-product-config.ts";
 
 // ---------------------------------------------------------------------------
 // Schema
@@ -193,11 +194,12 @@ export type DeploymentTenant = z.infer<typeof DeploymentTenantSchema>;
 export const CliConfigSchema = z.object({
   deployment: z.string().min(1).default("dev"),
   /**
-   * T01: explicit deployment-effective tenant. Absent (key omitted /
-   * undefined) = see resolveEffectiveTenant; never silently derived from
-   * `deployment`. An EXPLICIT null is rejected at parse time (typed
-   * rejection): null is an erasing override on the owner identity property,
-   * not absence, and must not clear a configured tenant (#263 P2-271-03).
+   * T01 / v0.5.1 security successor: explicit deployment-effective tenant.
+   * Absent (key omitted / undefined) = see resolveEffectiveTenant; never
+   * silently derived from `deployment`. An EXPLICIT null is rejected at parse
+   * time (typed rejection): null is an erasing override on the owner identity
+   * property, not absence, and must not clear a configured tenant
+   * (#263 P2-271-03).
    */
   tenant: DeploymentTenantSchema.optional(),
   homeRegion: z.string().min(1).default("fake-east"),
@@ -225,6 +227,11 @@ export const CliConfigSchema = z.object({
   principalChannel: CliPrincipalChannelSchema.nullish(),
   /** WIR001 Q3: environment feature flags (absent = compose with fail-closed admission). */
   environments: CliEnvironmentsSchema.nullish(),
+  /**
+   * v0.6 U01 operator-facing safe references only. No tenant selector,
+   * filesystem path, provider secret, raw proxy command or Worker endpoint.
+   */
+  v06: CliV06OperatorConfigSchema.prefault({}),
 });
 export type CliConfig = z.infer<typeof CliConfigSchema>;
 

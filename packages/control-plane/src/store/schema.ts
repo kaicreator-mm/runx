@@ -5,6 +5,59 @@
  * used for atomic pool-capacity math); all timestamps are ISO-8601 UTC strings
  * (lexicographically comparable); booleans are 0/1 integers.
  */
+/** v0.6 K01: bounded five-lane product projections only.
+ * Job/Environment/Lease/RuntimeRevision remain owned by their old tables.
+ * Effect operations MUST use the existing owner and verify external outcome;
+ * these projections alone confer no execution, provider or mount authority. */
+export const V06_PRODUCT_RECORDS_SQL = `
+CREATE TABLE IF NOT EXISTS v06_product_records (
+  effective_tenant TEXT NOT NULL,
+  record_kind      TEXT NOT NULL,
+  record_id        TEXT NOT NULL,
+  revision         INTEGER NOT NULL DEFAULT 1,
+  state            TEXT NOT NULL,
+  payload_json     TEXT NOT NULL,
+  create_request_key TEXT NOT NULL,
+  create_input_hash TEXT NOT NULL,
+  created_at       TEXT NOT NULL,
+  updated_at       TEXT NOT NULL,
+  PRIMARY KEY (effective_tenant, record_kind, record_id),
+  UNIQUE (effective_tenant, record_kind, create_request_key),
+  CHECK (length(effective_tenant) > 0),
+  CHECK (length(record_id) > 0),
+  CHECK (length(create_request_key) > 0),
+  CHECK (revision >= 1),
+  CHECK (record_kind IN (
+    'workspace_binding','network_profile','image_qualification',
+    'application_revision','service','exposure','effect_receipt'
+  ))
+);
+CREATE INDEX IF NOT EXISTS idx_v06_product_records_tenant_kind
+  ON v06_product_records(effective_tenant, record_kind, updated_at);
+`;
+
+/** S1: one-time per-gateway-key CP SSH access grants, never private keys. */
+export const V06_SSH_ACCESS_GRANTS_SQL = `
+CREATE TABLE IF NOT EXISTS v06_ssh_access_grants (
+  grant_id TEXT PRIMARY KEY,
+  effective_tenant TEXT NOT NULL,
+  deployment_id TEXT NOT NULL,
+  gateway_id TEXT NOT NULL,
+  client_gateway_key_fingerprint TEXT NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('ACTIVE','REVOKED','EXPIRED')),
+  revision INTEGER NOT NULL CHECK(revision >= 1),
+  payload_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+-- One gateway client key cannot authorize two live private targets.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_v06_ssh_active_gateway_key
+  ON v06_ssh_access_grants(gateway_id, client_gateway_key_fingerprint)
+  WHERE state='ACTIVE';
+CREATE INDEX IF NOT EXISTS idx_v06_ssh_grants_tenant_state
+  ON v06_ssh_access_grants(effective_tenant, state, updated_at);
+`;
+
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS jobs (
   id              TEXT PRIMARY KEY,
@@ -556,6 +609,8 @@ CREATE TABLE IF NOT EXISTS reuse_catalog_publications (
 
 CREATE INDEX IF NOT EXISTS idx_reuse_catalog_state ON reuse_catalog(state);
 CREATE INDEX IF NOT EXISTS idx_reuse_catalog_scope ON reuse_catalog(sharing_scope, tenant_id);
+${V06_PRODUCT_RECORDS_SQL}
+${V06_SSH_ACCESS_GRANTS_SQL}
 `;
 
 export const TABLES = [
@@ -587,4 +642,6 @@ export const TABLES = [
   "environment_placement_rejections",
   "reuse_catalog",
   "reuse_catalog_publications",
+  "v06_product_records",
+  "v06_ssh_access_grants",
 ] as const;

@@ -572,6 +572,51 @@ describe("heartbeat clock", () => {
     expect(r.checks.find((c) => c.id === "enforcer-current")?.result).toBe("FAIL");
   });
 
+  it("refuses a gate at prepare when watchdog heartbeat file cannot be written", async () => {
+    const kernel = wiredKernel();
+    const origExec = kernel.exec.bind(kernel);
+    kernel.exec = async (argv, opts) => {
+      if (argv[0] === "sh" && argv[1] === "-c" &&
+          argv[2]?.includes("printf %s") && argv[2]?.includes("/run/ecf/heartbeat")) {
+        return { code: 1, stdout: "", stderr: "/run/ecf: no such directory" };
+      }
+      return origExec(argv, opts);
+    };
+    const warnings: string[] = [];
+    const gate = runtime(kernel, { heartbeatPath: "/run/ecf/heartbeat", warn: (m) => warnings.push(m) });
+    const result = await gate.prepare({
+      identity: IDENTITY, spec: registriesSpec(), intent: { topology: TOPOLOGY, enforcer: ENFORCER },
+    });
+    expectRefusal(result);
+    expect(result.reason).toBe("REFUSED_VERIFY_FAILED");
+    expect(result.detail).toContain("heartbeat not persisted");
+    expect(result.failClose?.verified).toBe(true);
+    expect(kernel.netns.get(netns())?.exists ?? false).toBe(false);
+    expect(await gate.heartbeatAge()).toBe("STALE");
+    expect(warnings.some((w) => w.includes("heartbeat write failed"))).toBe(true);
+  });
+
+  it("a failed watchdog refresh revokes previously valid in-memory heartbeat freshness", async () => {
+    const kernel = wiredKernel();
+    const gate = runtime(kernel, { heartbeatPath: "/run/ecf/heartbeat" });
+    const ready = await gate.prepare({
+      identity: IDENTITY, spec: registriesSpec(), intent: { topology: TOPOLOGY, enforcer: ENFORCER },
+    });
+    expectAdmit(ready);
+    const origExec = kernel.exec.bind(kernel);
+    kernel.exec = async (argv, opts) => {
+      if (argv[0] === "sh" && argv[1] === "-c" &&
+          argv[2]?.includes("printf %s") && argv[2]?.includes("/run/ecf/heartbeat")) {
+        return { code: 1, stdout: "", stderr: "disk unavailable" };
+      }
+      return origExec(argv, opts);
+    };
+    expect(await ready.heartbeat()).toBe(false);
+    expect(await gate.heartbeatAge()).toBe("STALE");
+    const cut = await ready.failClose("heartbeat write failed after admission");
+    expect(cut.verified).toBe(true);
+  });
+
   it("heartbeatPath writes the uptime seconds for the independent watchdog; an UNVERIFIED cut withdraws it (watchdog cuts everything)", async () => {
     const kernel = wiredKernel();
     const rt = new GateRuntime({ executor: kernel, heartbeatPath: "/run/ecf/heartbeat", dnsProbe: { name: "x" } });

@@ -1,0 +1,6 @@
+{"t":"2026-10-18T02:59:29.454Z","step":"preflight.begin"}
+{"t":"2026-10-18T02:59:29.472Z","step":"preflight.ok","user_manager":"running"}
+{"t":"2026-10-18T02:59:29.481Z","step":"server.listening","socketPath":"/tmp/runx-peer-binding-e3-Ij4HEA/lookup.sock"}
+{"t":"2026-10-18T02:59:29.709Z","step":"positive.reply","pid":237495,"reply":"restrict,port-forwarding,permitopen=\"10.20.0.15:22\",expiry-time=\"20261018030429Z\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJ\n"}
+{"t":"2026-10-18T02:59:29.799Z","step":"negative.reply","pid":237507,"reply":""}
+{"t":"2026-10-18T02:59:29.829Z","step":"fence","outcomes":[{"state":"ALREADY_GONE","unit":"runx-ssh@e3mvd8ln43.service","grant_id":"grant-e3-peer"}]}

@@ -1,0 +1,75 @@
+/**
+ * U01 — truthful v0.6 Admin projection.
+ * This page takes already-authorized projection facts only. X01 owns server
+ * route/auth wiring and must never pass provider credentials or raw host paths.
+ */
+import { esc, layout } from "./pages.ts";
+
+export type V06UiQualification =
+  | "QUALIFIED"
+  | "NOT_QUALIFIED_DISABLED"
+  | "BLOCKED_MISSING_EVIDENCE";
+export type V06UiHealth = "UNKNOWN" | "HEALTHY" | "UNAVAILABLE";
+
+export interface V06UiCapability {
+  label: string;
+  configured: boolean;
+  qualification: V06UiQualification;
+  health: V06UiHealth;
+  profile_ref?: string | null;
+  evidence_ref?: string | null;
+}
+
+export interface V06ProductPageInput {
+  deployment_id: string;
+  effective_tenant: string;
+  capabilities: V06UiCapability[];
+  public_exposure_enabled: boolean;
+  ingress_provider?: "cloudflare" | "operator_proxy" | null;
+  approved_cell_ingress_identity_ref?: string | null;
+}
+
+function statusText(item: V06UiCapability): string {
+  if (item.qualification === "NOT_QUALIFIED_DISABLED") return "未资格化 / 已禁用";
+  if (!item.configured) return "未启用";
+  if (item.qualification === "BLOCKED_MISSING_EVIDENCE") return "缺少验证证据";
+  if (item.health === "UNAVAILABLE") return "不可用";
+  if (item.health === "UNKNOWN") return "状态未知";
+  return "已资格化 / 可用";
+}
+
+export function renderV06ProductPage(input: V06ProductPageInput): string {
+  const rows = input.capabilities.map((item) => `
+    <tr>
+      <td>${esc(item.label)}</td>
+      <td>${item.configured ? "已配置" : "未配置"}</td>
+      <td>${esc(item.qualification)}</td>
+      <td>${esc(item.health)}</td>
+      <td>${esc(statusText(item))}</td>
+      <td>${esc(item.profile_ref ?? "—")}</td>
+      <td>${esc(item.evidence_ref ?? "—")}</td>
+    </tr>`).join("");
+
+  const ingress = input.ingress_provider == null
+    ? "未配置"
+    : `${esc(input.ingress_provider)} → ${esc(input.approved_cell_ingress_identity_ref ?? "未绑定 guard")}`;
+
+  return layout(
+    { title: "v0.6 能力与配置", active: "settings" },
+    `<h1>v0.6 能力与配置</h1>
+      <div class="cards">
+        <div class="card"><div class="lbl">Deployment</div><div>${esc(input.deployment_id)}</div></div>
+        <div class="card"><div class="lbl">Effective tenant</div><div>${esc(input.effective_tenant)}</div></div>
+        <div class="card"><div class="lbl">Ingress</div><div>${ingress}</div></div>
+      </div>
+      <p>配置存在不代表能力已资格化；UNKNOWN / UNAVAILABLE / NOT_QUALIFIED_DISABLED 会如实展示。</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>能力</th><th>配置</th><th>资格</th><th>健康</th><th>结论</th><th>Profile</th><th>Evidence</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+      <h2>Service 公网暴露</h2>
+      <p>${input.public_exposure_enabled
+        ? "允许请求 public Exposure，但每次发布仍必须进行显式确认。"
+        : "Public Exposure 已禁用；private / authenticated 仍受运行时策略与证据门禁约束。"}</p>`,
+  );
+}

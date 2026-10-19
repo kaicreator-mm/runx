@@ -1,0 +1,26 @@
+{
+  "oracles": {
+    "O1": "PASS",
+    "O2": "PASS",
+    "O3": "PASS",
+    "O4": "PASS",
+    "O5": "PASS",
+    "O6": "PASS",
+    "O7": "PASS"
+  },
+  "verdict": "ALL_ORACLES_PASS",
+  "cleanup": {
+    "steps": [
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "zombie_q02_nfs": {
+      "rc": 0,
+      "out": ""
+    }
+  },
+  "finishedAt": "2026-10-12T18:18:46.231Z"
+}

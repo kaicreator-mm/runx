@@ -1,0 +1,23 @@
+{
+  "scenario": "v06-ssh-peer-binding",
+  "started_at": "2026-10-18T02:59:29.453Z",
+  "positive": {
+    "kernel_pid": 237495,
+    "unit": "runx-ssh@e3mvd8ln43.service",
+    "keyline_issued": true,
+    "bound_units": 1
+  },
+  "negative": {
+    "refused": true,
+    "bound_units": 1
+  },
+  "fence": [
+    {
+      "state": "ALREADY_GONE",
+      "unit": "runx-ssh@e3mvd8ln43.service",
+      "grant_id": "grant-e3-peer"
+    }
+  ],
+  "verdict": "PASS",
+  "finished_at": "2026-10-18T02:59:29.842Z"
+}
