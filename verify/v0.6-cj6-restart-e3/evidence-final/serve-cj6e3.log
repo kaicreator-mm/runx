@@ -1,0 +1,19 @@
+(node:50698) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[ecf] warning: environment capability disabled: build (build_backend_unconfigured)
+[ecf] warning: environment capability disabled: registry (registry_unconfigured)
+[ecf] warning: environment capability disabled: principal_channel (principal_channel_unconfigured)
+[ecf] warning: v0.6 enabled but principalChannel is unconfigured — v0.6 authenticated command ingress remains fail-closed
+ECF control plane listening on http://127.0.0.1:18190
+  operator ingress: loopback 127.0.0.1:18100 (external TLS/tunnel NOT verified)
+  deployment:   deployment-cj6e3  (dev mode)
+  home region:  fake-east
+  config file:  /opt/runx/ecf-cj6e3.json
+  db:           /opt/runx/verify/v0.6-cj6-restart-e3/var/cp-e3.sqlite
+  storage:      fs (.ecf/storage)
+  providers:    fake
+  admin token:  not set (open API)
+  endpoints:    GET http://127.0.0.1:18190/v1/health · POST http://127.0.0.1:18190/v1/jobs · GET http://127.0.0.1:18190/v1/leases · GET http://127.0.0.1:18190/v1/pool/nodes
+Press Ctrl+C to stop.
+[ecf] operator Exposure publication not qualified: route already published; no external replay
+[ecf] SIGTERM received — shutting down

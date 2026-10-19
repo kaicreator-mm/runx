@@ -1,0 +1,16 @@
+(node:48404) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[2026-10-19T05:48:50.294Z] e3 boot: control surface listening (harness-owned)
+[2026-10-19T05:48:50.295Z] e3 boot: ready
+[2026-10-19T05:48:59.896Z] e3 fence: publish attempt gen=1 nonce=nonce-g1-4fb0edff90a6 service=service-cj6e3
+[2026-10-19T05:49:00.312Z] e3 fence: publish attempt gen=3 nonce=nonce-g2-b3a34f1113f7 service=service-cj6e3
+[2026-10-19T05:49:00.680Z] e3 fence: publish attempt gen=4 nonce=nonce-g4-ee26d0edfa00 service=service-cj6e3
+[2026-10-19T05:49:01.049Z] e3 fence: publish attempt gen=3 nonce=nonce-g3f-3fa7bccdcc0f service=service-cj6e3-scratch
+(node:50642) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[2026-10-19T05:57:24.468Z] e3 boot: control surface listening (harness-owned)
+[2026-10-19T05:57:24.468Z] e3 boot: ready
+[2026-10-19T05:57:34.066Z] e3 fence: publish attempt gen=1 nonce=nonce-g1-06523a3ac9c0 service=service-cj6e3
+[2026-10-19T05:57:34.477Z] e3 fence: publish attempt gen=3 nonce=nonce-g2-d3ac486e89f4 service=service-cj6e3
+[2026-10-19T05:57:34.837Z] e3 fence: publish attempt gen=4 nonce=nonce-g4-f1d2c8cf8209 service=service-cj6e3
+[2026-10-19T05:57:35.215Z] e3 fence: publish attempt gen=3 nonce=nonce-g3f-4c991dab8fd2 service=service-cj6e3-scratch

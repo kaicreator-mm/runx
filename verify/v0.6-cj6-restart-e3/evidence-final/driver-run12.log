@@ -1,0 +1,21 @@
+[2026-10-19T05:56:34.496Z] ENV/start: CJ6 final restart oracle begin (REAL external https, SG cell)
+[2026-10-19T05:56:50.200Z] R1/requests: gen1 public publish; same FQDN 200 worker-response-A x2 + vantage; tokenless fenced 403
+[2026-10-19T05:56:50.201Z] R1/VERDICT: PASS: same FQDN served worker A 200 x2 through the real public https path (gen1 public route, operator bearer); worker counter +2; tokenless request fail-closed 403; gateway hairpin corroborated
+[2026-10-19T05:56:50.773Z] R2/revoke: real ALLOC001 release of owner A lease -> public 503 x2; exposure record untouched
+[2026-10-19T05:56:50.774Z] R2/VERDICT: PASS: lease-level revocation immediately 503s the public route while the exposure record stays HEALTHY gen1 (revocation is CP-currentness, not route mutation)
+[2026-10-19T05:56:51.350Z] R3/rebind: bounded re-admission ADMITTED -> READY(B); stale owner-A evidence fence
+[2026-10-19T05:56:51.350Z] R3/VERDICT: PASS: shipped service.setDesired re-admitted the pinned service onto replacement owner B (ADMITTED), worker-B authenticated evidence marked READY(B); old owner-A evidence replay DENIED
+[2026-10-19T05:56:52.317Z] R4/outage: cell-plane killed; public path before restart
+[2026-10-19T05:56:52.504Z] R4/profile: protected operator profile written (0600, uid-owned dir 0700)
+[2026-10-19T05:57:32.172Z] R4/restart: stock ecf serve + gen2 protected profile -> publish outcome; same FQDN 200 worker-response-B
+[2026-10-19T05:57:32.172Z] R4/VERDICT: PASS: STOCK `ecf serve` restart with a new-generation protected Operator Profile (gen2, fresh nonce, worker-B private target) on the SAME durable store published HEALTHY; the same FQDN recovered 200 and traffic verifiably reached worker B (worker A frozen)
+[2026-10-19T05:57:47.073Z] R5/fence: replayGen1 (old generation replay)
+[2026-10-19T05:57:47.479Z] R5/fence: dupNonceGen3 (next generation, reused nonce)
+[2026-10-19T05:57:47.844Z] R5/fence: skippedGen4 (generation skip)
+[2026-10-19T05:57:48.217Z] R5/fence: foreignService (foreign service id)
+[2026-10-19T05:57:48.217Z] R5/VERDICT: PASS: old Owner route replay, duplicate nonce, skipped generation and foreign service all refused non-HEALTHY; the durable exposure record stayed HEALTHY gen2 with an UNCHANGED revision across every attempt
+[2026-10-19T05:58:25.687Z] R6/idempotent-restart: same profile restart -> publisher replay refusal; route keeps serving B
+[2026-10-19T05:58:25.687Z] R6/VERDICT: PASS: restarting stock `ecf serve` with the exact same profile hit the publisher idempotency wall (route already published; no external replay) and KEPT SERVING worker B 200 — a restart is safe and non-mutating
+[2026-10-19T05:58:29.981Z] EVIDENCE/capture: serve stopped; DB snapshot taken
+[2026-10-19T05:58:32.915Z] EVIDENCE/capture: remote evidence pulled to WSL harness dir
+[2026-10-19T05:58:32.916Z] DONE/summary: driver complete

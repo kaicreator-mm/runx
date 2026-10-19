@@ -1,0 +1,251 @@
+(node:9582) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[2026-10-19T03:49:58.164Z] e3 boot: CP api listening (real createControlPlane)
+[2026-10-19T03:49:58.165Z] e3 boot: product operator proxy bound loopback-only
+[2026-10-19T03:49:58.824Z] e3 worker: A restarted on private worker VM
+[2026-10-19T03:49:59.066Z] e3 worker: B restarted on private worker VM
+[2026-10-19T03:49:59.067Z] e3 boot: control surface listening (harness-owned)
+[2026-10-19T03:49:59.233Z] e3 setup: environment a READY committed
+[2026-10-19T03:49:59.317Z] e3 setup: service start on env a
+[2026-10-19T03:49:59.645Z] e3 worker: a restarted on private worker VM
+[2026-10-19T03:49:59.669Z] e3 agent: service-running reported (a)
+[2026-10-19T03:49:59.669Z] e3 setup: service READY(A) via authenticated running evidence
+[2026-10-19T03:49:59.731Z] e3 receipt: provider-owned evidence gathered
+[2026-10-19T03:49:59.748Z] e3 publish: gen1 publishApprovedV06Exposure() result
+[2026-10-19T03:49:59.748Z] e3 boot: ready
+(node:14901) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[2026-10-19T04:08:40.290Z] e3 boot: CP api listening (real createControlPlane)
+[2026-10-19T04:08:40.292Z] e3 boot: product operator proxy bound loopback-only
+[2026-10-19T04:08:40.954Z] e3 worker: A restarted on private worker VM
+[2026-10-19T04:08:41.236Z] e3 worker: B restarted on private worker VM
+[2026-10-19T04:08:41.236Z] e3 boot: control surface listening (harness-owned)
+[2026-10-19T04:08:41.324Z] e3 setup: environment a READY committed
+[2026-10-19T04:08:41.369Z] e3 setup: service start on env a
+[2026-10-19T04:08:41.681Z] e3 worker: a restarted on private worker VM
+[2026-10-19T04:08:41.696Z] e3 agent: service-running reported (a)
+[2026-10-19T04:08:41.696Z] e3 setup: service READY(A) via authenticated running evidence
+[2026-10-19T04:08:41.740Z] e3 receipt: provider-owned evidence gathered
+[2026-10-19T04:08:41.749Z] e3 publish: gen1 publishApprovedV06Exposure() result
+[2026-10-19T04:08:41.750Z] e3 boot: ready
+[2026-10-19T04:09:38.354Z] e3 release: allocation releaseEnvironment (real ALLOC001 revoke of owner A)
+[2026-10-19T04:09:38.873Z] e3 setup: environment b READY committed
+[2026-10-19T04:09:38.873Z] e3 setup: env-b READY with owner B (fresh allocation, idle)
+[2026-10-19T04:09:38.953Z] e3 rebind: bounded re-admission via shipped service.setDesired command
+[2026-10-19T04:09:39.385Z] e3 worker: b restarted on private worker VM
+[2026-10-19T04:09:39.396Z] e3 agent: service-running reported (b)
+[2026-10-19T04:09:39.396Z] e3 rebind: worker-B authenticated running evidence
+[2026-10-19T04:09:39.443Z] e3 fence: old owner A running evidence replay
+(node:21345) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[2026-10-19T04:32:21.677Z] e3 boot: CP api listening (real createControlPlane)
+[2026-10-19T04:32:21.679Z] e3 boot: product operator proxy bound loopback-only
+[2026-10-19T04:32:22.341Z] e3 worker: A restarted on private worker VM
+[2026-10-19T04:32:22.618Z] e3 worker: B restarted on private worker VM
+[2026-10-19T04:32:22.619Z] e3 boot: control surface listening (harness-owned)
+[2026-10-19T04:32:22.712Z] e3 setup: environment a READY committed
+[2026-10-19T04:32:22.747Z] e3 setup: service start on env a
+[2026-10-19T04:32:23.081Z] e3 worker: a restarted on private worker VM
+[2026-10-19T04:32:23.095Z] e3 agent: service-running reported (a)
+[2026-10-19T04:32:23.095Z] e3 setup: service READY(A) via authenticated running evidence
+[2026-10-19T04:32:23.142Z] e3 receipt: provider-owned evidence gathered
+[2026-10-19T04:32:23.151Z] e3 publish: gen1 publishApprovedV06Exposure() result
+[2026-10-19T04:32:23.151Z] e3 boot: ready
+(node:22666) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[2026-10-19T04:34:49.156Z] e3 boot: CP api listening (real createControlPlane)
+[2026-10-19T04:34:49.158Z] e3 boot: product operator proxy bound loopback-only
+[2026-10-19T04:34:49.817Z] e3 worker: A restarted on private worker VM
+[2026-10-19T04:34:50.106Z] e3 worker: B restarted on private worker VM
+[2026-10-19T04:34:50.107Z] e3 boot: control surface listening (harness-owned)
+[2026-10-19T04:34:50.191Z] e3 setup: environment a READY committed
+[2026-10-19T04:34:50.227Z] e3 setup: service start on env a
+[2026-10-19T04:34:50.550Z] e3 worker: a restarted on private worker VM
+[2026-10-19T04:34:50.564Z] e3 agent: service-running reported (a)
+[2026-10-19T04:34:50.564Z] e3 setup: service READY(A) via authenticated running evidence
+[2026-10-19T04:34:50.608Z] e3 receipt: provider-owned evidence gathered
+[2026-10-19T04:34:50.617Z] e3 publish: gen1 publishApprovedV06Exposure() result
+[2026-10-19T04:34:50.617Z] e3 boot: ready
+(node:24003) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[2026-10-19T04:36:04.124Z] e3 boot: CP api listening (real createControlPlane)
+[2026-10-19T04:36:04.125Z] e3 boot: product operator proxy bound loopback-only
+[2026-10-19T04:36:04.794Z] e3 worker: A restarted on private worker VM
+[2026-10-19T04:36:05.088Z] e3 worker: B restarted on private worker VM
+[2026-10-19T04:36:05.089Z] e3 boot: control surface listening (harness-owned)
+[2026-10-19T04:36:05.173Z] e3 setup: environment a READY committed
+[2026-10-19T04:36:05.209Z] e3 setup: service start on env a
+[2026-10-19T04:36:05.536Z] e3 worker: a restarted on private worker VM
+[2026-10-19T04:36:05.549Z] e3 agent: service-running reported (a)
+[2026-10-19T04:36:05.550Z] e3 setup: service READY(A) via authenticated running evidence
+[2026-10-19T04:36:05.611Z] e3 receipt: provider-owned evidence gathered
+[2026-10-19T04:36:05.619Z] e3 publish: gen1 publishApprovedV06Exposure() result
+[2026-10-19T04:36:05.620Z] e3 boot: ready
+(node:28121) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[2026-10-19T04:40:16.519Z] e3 boot: CP api listening (real createControlPlane)
+[2026-10-19T04:40:16.521Z] e3 boot: product operator proxy bound loopback-only
+[2026-10-19T04:40:17.192Z] e3 worker: A restarted on private worker VM
+[2026-10-19T04:40:17.483Z] e3 worker: B restarted on private worker VM
+[2026-10-19T04:40:17.483Z] e3 boot: control surface listening (harness-owned)
+[2026-10-19T04:40:17.578Z] e3 setup: environment a READY committed
+[2026-10-19T04:40:17.621Z] e3 setup: service start on env a
+[2026-10-19T04:40:17.951Z] e3 worker: a restarted on private worker VM
+[2026-10-19T04:40:17.972Z] e3 agent: service-running reported (a)
+[2026-10-19T04:40:17.975Z] e3 setup: service READY(A) via authenticated running evidence
+[2026-10-19T04:40:18.029Z] e3 receipt: provider-owned evidence gathered
+[2026-10-19T04:40:18.043Z] e3 publish: gen1 publishApprovedV06Exposure() result
+[2026-10-19T04:40:18.043Z] e3 boot: ready
+(node:30636) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[2026-10-19T04:50:14.475Z] e3 boot: CP api listening (real createControlPlane)
+[2026-10-19T04:50:14.477Z] e3 boot: product operator proxy bound loopback-only
+[2026-10-19T04:50:15.169Z] e3 worker: A restarted on private worker VM
+[2026-10-19T04:50:15.456Z] e3 worker: B restarted on private worker VM
+[2026-10-19T04:50:15.456Z] e3 boot: control surface listening (harness-owned)
+[2026-10-19T04:50:15.540Z] e3 setup: environment a READY committed
+[2026-10-19T04:50:15.578Z] e3 setup: service start on env a
+[2026-10-19T04:50:15.926Z] e3 worker: a restarted on private worker VM
+[2026-10-19T04:50:15.939Z] e3 agent: service-running reported (a)
+[2026-10-19T04:50:15.939Z] e3 setup: service READY(A) via authenticated running evidence
+[2026-10-19T04:50:15.987Z] e3 receipt: provider-owned evidence gathered
+[2026-10-19T04:50:15.994Z] e3 publish: gen1 publishApprovedV06Exposure() result
+[2026-10-19T04:50:15.995Z] e3 boot: ready
+[2026-10-19T04:51:08.936Z] e3 release: allocation releaseEnvironment (real ALLOC001 revoke of owner A)
+[2026-10-19T04:51:09.574Z] e3 setup: environment b READY committed
+[2026-10-19T04:51:09.575Z] e3 setup: env-b READY with owner B (fresh allocation, idle)
+[2026-10-19T04:51:09.664Z] e3 rebind: bounded re-admission via shipped service.setDesired command
+[2026-10-19T04:51:10.098Z] e3 worker: b restarted on private worker VM
+[2026-10-19T04:51:10.111Z] e3 agent: service-running reported (b)
+[2026-10-19T04:51:10.111Z] e3 rebind: worker-B authenticated running evidence
+[2026-10-19T04:51:10.164Z] e3 fence: old owner A running evidence replay
+(node:32837) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[2026-10-19T04:56:05.449Z] e3 boot: CP api listening (real createControlPlane)
+[2026-10-19T04:56:05.450Z] e3 boot: product operator proxy bound loopback-only
+[2026-10-19T04:56:06.114Z] e3 worker: A restarted on private worker VM
+[2026-10-19T04:56:06.402Z] e3 worker: B restarted on private worker VM
+[2026-10-19T04:56:06.402Z] e3 boot: control surface listening (harness-owned)
+[2026-10-19T04:56:06.494Z] e3 setup: environment a READY committed
+[2026-10-19T04:56:06.533Z] e3 setup: service start on env a
+[2026-10-19T04:56:06.853Z] e3 worker: a restarted on private worker VM
+[2026-10-19T04:56:06.867Z] e3 agent: service-running reported (a)
+[2026-10-19T04:56:06.867Z] e3 setup: service READY(A) via authenticated running evidence
+[2026-10-19T04:56:06.913Z] e3 receipt: provider-owned evidence gathered
+[2026-10-19T04:56:06.922Z] e3 publish: gen1 publishApprovedV06Exposure() result
+[2026-10-19T04:56:06.922Z] e3 boot: ready
+(node:34023) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[2026-10-19T05:00:58.388Z] e3 boot: CP api listening (real createControlPlane)
+[2026-10-19T05:00:58.390Z] e3 boot: product operator proxy bound loopback-only
+[2026-10-19T05:00:59.060Z] e3 worker: A restarted on private worker VM
+[2026-10-19T05:00:59.356Z] e3 worker: B restarted on private worker VM
+[2026-10-19T05:00:59.357Z] e3 boot: control surface listening (harness-owned)
+[2026-10-19T05:00:59.445Z] e3 setup: environment a READY committed
+[2026-10-19T05:00:59.482Z] e3 setup: service start on env a
+[2026-10-19T05:00:59.804Z] e3 worker: a restarted on private worker VM
+[2026-10-19T05:00:59.822Z] e3 agent: service-running reported (a)
+[2026-10-19T05:00:59.822Z] e3 setup: service READY(A) via authenticated running evidence
+[2026-10-19T05:00:59.867Z] e3 receipt: provider-owned evidence gathered
+[2026-10-19T05:00:59.876Z] e3 publish: gen1 publishApprovedV06Exposure() result
+[2026-10-19T05:00:59.876Z] e3 boot: ready
+[2026-10-19T05:01:52.714Z] e3 release: allocation releaseEnvironment (real ALLOC001 revoke of owner A)
+[2026-10-19T05:01:53.287Z] e3 setup: environment b READY committed
+[2026-10-19T05:01:53.288Z] e3 setup: env-b READY with owner B (fresh allocation, idle)
+[2026-10-19T05:01:53.364Z] e3 rebind: bounded re-admission via shipped service.setDesired command
+[2026-10-19T05:01:53.799Z] e3 worker: b restarted on private worker VM
+[2026-10-19T05:01:53.810Z] e3 agent: service-running reported (b)
+[2026-10-19T05:01:53.810Z] e3 rebind: worker-B authenticated running evidence
+[2026-10-19T05:01:53.854Z] e3 fence: old owner A running evidence replay
+(node:38575) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[2026-10-19T05:14:56.849Z] e3 boot: CP api listening (real createControlPlane)
+[2026-10-19T05:14:56.851Z] e3 boot: product operator proxy bound loopback-only
+[2026-10-19T05:14:57.527Z] e3 worker: A restarted on private worker VM
+[2026-10-19T05:14:57.814Z] e3 worker: B restarted on private worker VM
+[2026-10-19T05:14:57.815Z] e3 boot: control surface listening (harness-owned)
+[2026-10-19T05:14:57.901Z] e3 setup: environment a READY committed
+[2026-10-19T05:14:57.942Z] e3 setup: service start on env a
+[2026-10-19T05:14:58.264Z] e3 worker: a restarted on private worker VM
+[2026-10-19T05:14:58.278Z] e3 agent: service-running reported (a)
+[2026-10-19T05:14:58.278Z] e3 setup: service READY(A) via authenticated running evidence
+[2026-10-19T05:14:58.325Z] e3 receipt: provider-owned evidence gathered
+[2026-10-19T05:14:58.334Z] e3 publish: gen1 publishApprovedV06Exposure() result
+[2026-10-19T05:14:58.335Z] e3 boot: ready
+[2026-10-19T05:15:51.156Z] e3 release: allocation releaseEnvironment (real ALLOC001 revoke of owner A)
+[2026-10-19T05:16:51.858Z] e3 setup: environment b READY committed
+[2026-10-19T05:16:51.859Z] e3 setup: env-b READY with owner B (fresh allocation, idle)
+[2026-10-19T05:16:51.939Z] e3 rebind: bounded re-admission via shipped service.setDesired command
+[2026-10-19T05:16:52.624Z] e3 worker: b restarted on private worker VM
+[2026-10-19T05:16:52.636Z] e3 agent: service-running reported (b)
+[2026-10-19T05:16:52.636Z] e3 rebind: worker-B authenticated running evidence
+[2026-10-19T05:16:52.694Z] e3 fence: old owner A running evidence replay
+(node:42586) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[2026-10-19T05:28:39.419Z] e3 boot: CP api listening (real createControlPlane)
+[2026-10-19T05:28:39.420Z] e3 boot: product operator proxy bound loopback-only
+[2026-10-19T05:28:40.098Z] e3 worker: A restarted on private worker VM
+[2026-10-19T05:28:40.386Z] e3 worker: B restarted on private worker VM
+[2026-10-19T05:28:40.387Z] e3 boot: control surface listening (harness-owned)
+[2026-10-19T05:28:40.472Z] e3 setup: environment a READY committed
+[2026-10-19T05:28:40.511Z] e3 setup: service start on env a
+[2026-10-19T05:28:40.841Z] e3 worker: a restarted on private worker VM
+[2026-10-19T05:28:40.854Z] e3 agent: service-running reported (a)
+[2026-10-19T05:28:40.855Z] e3 setup: service READY(A) via authenticated running evidence
+[2026-10-19T05:28:40.901Z] e3 receipt: provider-owned evidence gathered
+[2026-10-19T05:28:40.910Z] e3 publish: gen1 publishApprovedV06Exposure() result
+[2026-10-19T05:28:40.910Z] e3 boot: ready
+[2026-10-19T05:29:33.442Z] e3 release: allocation releaseEnvironment (real ALLOC001 revoke of owner A)
+[2026-10-19T05:29:34.134Z] e3 setup: environment b READY committed
+[2026-10-19T05:29:34.134Z] e3 setup: env-b READY with owner B (fresh allocation, idle)
+[2026-10-19T05:29:34.225Z] e3 rebind: bounded re-admission via shipped service.setDesired command
+[2026-10-19T05:29:34.661Z] e3 worker: b restarted on private worker VM
+[2026-10-19T05:29:34.671Z] e3 agent: service-running reported (b)
+[2026-10-19T05:29:34.671Z] e3 rebind: worker-B authenticated running evidence
+[2026-10-19T05:29:34.730Z] e3 fence: old owner A running evidence replay
+(node:47911) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[2026-10-19T05:47:25.165Z] e3 boot: CP api listening (real createControlPlane)
+[2026-10-19T05:47:25.167Z] e3 boot: product operator proxy bound loopback-only
+[2026-10-19T05:47:25.837Z] e3 worker: A restarted on private worker VM
+[2026-10-19T05:47:26.130Z] e3 worker: B restarted on private worker VM
+[2026-10-19T05:47:26.130Z] e3 boot: control surface listening (harness-owned)
+[2026-10-19T05:47:26.213Z] e3 setup: environment a READY committed
+[2026-10-19T05:47:26.250Z] e3 setup: service start on env a
+[2026-10-19T05:47:26.574Z] e3 worker: a restarted on private worker VM
+[2026-10-19T05:47:26.588Z] e3 agent: service-running reported (a)
+[2026-10-19T05:47:26.588Z] e3 setup: service READY(A) via authenticated running evidence
+[2026-10-19T05:47:26.634Z] e3 receipt: provider-owned evidence gathered
+[2026-10-19T05:47:26.642Z] e3 publish: gen1 publishApprovedV06Exposure() result
+[2026-10-19T05:47:26.643Z] e3 boot: ready
+[2026-10-19T05:48:12.095Z] e3 release: allocation releaseEnvironment (real ALLOC001 revoke of owner A)
+[2026-10-19T05:48:12.659Z] e3 setup: environment b READY committed
+[2026-10-19T05:48:12.659Z] e3 setup: env-b READY with owner B (fresh allocation, idle)
+[2026-10-19T05:48:12.743Z] e3 rebind: bounded re-admission via shipped service.setDesired command
+[2026-10-19T05:48:13.169Z] e3 worker: b restarted on private worker VM
+[2026-10-19T05:48:13.181Z] e3 agent: service-running reported (b)
+[2026-10-19T05:48:13.181Z] e3 rebind: worker-B authenticated running evidence
+[2026-10-19T05:48:13.236Z] e3 fence: old owner A running evidence replay
+(node:50326) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[2026-10-19T05:56:26.972Z] e3 boot: CP api listening (real createControlPlane)
+[2026-10-19T05:56:26.973Z] e3 boot: product operator proxy bound loopback-only
+[2026-10-19T05:56:27.668Z] e3 worker: A restarted on private worker VM
+[2026-10-19T05:56:27.954Z] e3 worker: B restarted on private worker VM
+[2026-10-19T05:56:27.954Z] e3 boot: control surface listening (harness-owned)
+[2026-10-19T05:56:28.040Z] e3 setup: environment a READY committed
+[2026-10-19T05:56:28.073Z] e3 setup: service start on env a
+[2026-10-19T05:56:28.392Z] e3 worker: a restarted on private worker VM
+[2026-10-19T05:56:28.406Z] e3 agent: service-running reported (a)
+[2026-10-19T05:56:28.406Z] e3 setup: service READY(A) via authenticated running evidence
+[2026-10-19T05:56:28.459Z] e3 receipt: provider-owned evidence gathered
+[2026-10-19T05:56:28.467Z] e3 publish: gen1 publishApprovedV06Exposure() result
+[2026-10-19T05:56:28.467Z] e3 boot: ready
+[2026-10-19T05:56:37.315Z] e3 release: allocation releaseEnvironment (real ALLOC001 revoke of owner A)
+[2026-10-19T05:56:37.888Z] e3 setup: environment b READY committed
+[2026-10-19T05:56:37.888Z] e3 setup: env-b READY with owner B (fresh allocation, idle)
+[2026-10-19T05:56:37.961Z] e3 rebind: bounded re-admission via shipped service.setDesired command
+[2026-10-19T05:56:38.256Z] e3 worker: b restarted on private worker VM
+[2026-10-19T05:56:38.267Z] e3 agent: service-running reported (b)
+[2026-10-19T05:56:38.267Z] e3 rebind: worker-B authenticated running evidence
+[2026-10-19T05:56:38.314Z] e3 fence: old owner A running evidence replay

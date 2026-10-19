@@ -1,0 +1,12 @@
+[2026-10-19T06:03:47.590Z] instances: TerminateInstances ins-9gyrg36u,ins-b7ue37b6
+[2026-10-19T06:03:55.985Z] instances: all cj6e3 instances released
+[2026-10-19T06:03:57.267Z] sg: deleted sg-6i20xlp4 cj6e3-mvepp159
+[2026-10-19T06:03:57.768Z] sg: deleted sg-lr161psi cj6e3-mveomxgr
+[2026-10-19T06:03:58.394Z] retry: DeleteSubnet: Error: vpc/DeleteSubnet: HTTP 200 ResourceInUse 指定资源 `subnet-6ns511s0` 已经在使用中。
+[2026-10-19T06:04:07.252Z] subnet: deleted subnet-6ns511s0 cj6e3-mvepp159
+[2026-10-19T06:04:08.610Z] vpc: deleted vpc-0q2z15jl cj6e3-mvepp159
+[2026-10-19T06:04:09.529Z] subnet: deleted subnet-gn3edb9q cj6e3-mveomxgr
+[2026-10-19T06:04:10.661Z] vpc: deleted vpc-peg40bav cj6e3-mveomxgr
+[2026-10-19T06:04:11.695Z] key: deleted skey-ahf8bhkv cj6e3kmvepp159
+[2026-10-19T06:04:11.994Z] key: deleted skey-k9thz2a9 cj6e3kmveomxgr
+[2026-10-19T06:04:12.619Z] census: ZERO RESIDUE confirmed
