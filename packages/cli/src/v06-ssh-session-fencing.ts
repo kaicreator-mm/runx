@@ -68,18 +68,21 @@ export function createV06SshSessionFencer(ports: V06SshSessionFencingPorts) {
   const units = new Map<string, {
     session: V06SshSystemdSession; grant_id: string;
     grant_revision: number; grant_key: string;
+    grant: V06SshAccessGrant;
   }>();
-  async function stillCurrent(grant: V06SshAccessGrant, alreadyFresh = false): Promise<boolean> {
+  async function stillCurrent(grant: V06SshAccessGrant): Promise<boolean> {
     if (grant.state !== "ACTIVE" || !Number.isFinite(Date.parse(ports.now())) ||
         Date.parse(ports.now()) >= Date.parse(grant.expires_at)) return false;
-    // The sweep already fetched this exact durable revision; don't repeat
-    // the CP read before the independent live owner/Lease policy check.
-    const fresh = alreadyFresh ? grant : await ports.readGrant(grant.grant_id);
-    if (fresh == null || fresh.state !== "ACTIVE" ||
-        fresh.revision !== grant.revision ||
-        fresh.client_gateway_key_fingerprint !== grant.client_gateway_key_fingerprint)
-      return false;
-    return ports.isStillAdmitted(fresh);
+    // First await the live owner/Lease/principal policy. Re-read CP grant
+    // *after* those asynchronous checks to fence a revoke that races them.
+    // One final CP read, no duplicate fetch on either bind or sweep.
+    if (!(await ports.isStillAdmitted(grant))) return false;
+    const fresh = await ports.readGrant(grant.grant_id);
+    return fresh != null && fresh.state === "ACTIVE" &&
+      fresh.revision === grant.revision &&
+      fresh.client_gateway_key_fingerprint === grant.client_gateway_key_fingerprint &&
+      Number.isFinite(Date.parse(ports.now())) &&
+      Date.parse(ports.now()) < Date.parse(fresh.expires_at);
   }
   async function kill(unit: string, grant_id: string): Promise<V06SshSessionFencingOutcome> {
     try {
@@ -143,7 +146,7 @@ export function createV06SshSessionFencer(ports: V06SshSessionFencingPorts) {
       }
       units.set(session.unit, {
         session, grant_id: g.grant_id, grant_revision: g.revision,
-        grant_key: g.client_gateway_key_fingerprint,
+        grant_key: g.client_gateway_key_fingerprint, grant: g,
       });
       return { state: "BOUND", unit: session.unit, grant_id: g.grant_id };
     },
@@ -160,11 +163,9 @@ export function createV06SshSessionFencer(ports: V06SshSessionFencingPorts) {
       const results: V06SshSessionFencingOutcome[] = [];
       for (const [unit, binding] of units) {
         try {
-          const fresh = await ports.readGrant(binding.grant_id);
-          if (fresh != null &&
-              fresh.revision === binding.grant_revision &&
-              fresh.client_gateway_key_fingerprint === binding.grant_key &&
-              await stillCurrent(fresh, true)) continue;
+          // Retained Grant is only a comparison snapshot, never an authority.
+          // Recheck live policy then one final durable CP grant revision.
+          if (await stillCurrent(binding.grant)) continue;
         } catch { /* CP outage: do not leave existing sessions authorized. */ }
         results.push(await kill(unit, binding.grant_id));
       }

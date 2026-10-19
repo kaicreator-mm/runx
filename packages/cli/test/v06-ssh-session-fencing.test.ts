@@ -125,6 +125,17 @@ describe("SSH S3 narrow per-grant OS/systemd session fencing", () => {
     expect(x.readGrant).toHaveBeenCalledTimes(3);
   });
 
+  it("final CP revision read fences a revoke racing asynchronous owner check", async () => {
+    const x = rig();
+    x.isStillAdmitted.mockImplementationOnce(async () => {
+      x.grants.set("grant-a", { ...grant, revision: 2, state: "REVOKED" });
+      return true;
+    });
+    expect((await x.fencer.bind(grant, session("one"))).state).toBe("DENIED");
+    expect(x.readGrant).toHaveBeenCalledOnce();
+    expect(x.fencer.knownUnitCount()).toBe(0);
+  });
+
   it("never kills a reused systemd unit whose InvocationID changed", async () => {
     const x = rig();
     expect((await x.fencer.bind(grant, session("one"))).state).toBe("BOUND");
