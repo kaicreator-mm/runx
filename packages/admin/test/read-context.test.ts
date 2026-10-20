@@ -238,18 +238,18 @@ describe("CQ05A server wiring: routes/auth untouched, context on composition roo
       const { app, store, readContext } = createAdminServer({
         bootstrapPassword: BOOTSTRAP_PW, dbPath: join(dir, "ctx.sqlite"), controlPlaneUrl: "http://cp-stub",
       });
-      app.get("/__cq05a_read_context_test", async (request, reply) => {
+      app.get("/api/__cq05a_read_context_test", async (request, reply) => {
         const principal = readContext.authorizeRequest(request, reply, "viewer");
         if (principal === undefined) return reply;
         return reply.send(await readContext.reads.listJobs(principal));
       });
-      const denied = await app.inject({method:"GET",url:"/__cq05a_read_context_test"});
+      const denied = await app.inject({method:"GET",url:"/api/__cq05a_read_context_test"});
       expect(denied.statusCode).toBe(401);
       expect(seen).toEqual([]);
       const login = await app.inject({method:"POST",url:"/login",payload:{username:"admin",password:BOOTSTRAP_PW}});
       expect(login.statusCode).toBe(302);
       const cookie=(login.headers["set-cookie"] as string).split(";")[0] as string;
-      const allowed = await app.inject({method:"GET",url:"/__cq05a_read_context_test",headers:{cookie}});
+      const allowed = await app.inject({method:"GET",url:"/api/__cq05a_read_context_test",headers:{cookie}});
       expect(allowed.statusCode).toBe(200);
       expect((allowed.json() as {job_id:string}[]).map(r=>r.job_id)).toEqual(["j-own"]);
       expect(seen.some(u=>u.includes("tenant=default"))).toBe(true);
