@@ -1,5 +1,7 @@
 import { defineConfig } from "vitest/config";
 import { fileURLToPath } from "node:url";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { packageTestDefaults } from "../../vitest.shared.ts";
 
 // Root scripts are outside individual packages and have no @ecf/* dependency
@@ -12,6 +14,7 @@ const source = (name: string) =>
 /** Opt-in CQ00 tool tests, independent of root package-project discovery. */
 export default defineConfig({
   root: fileURLToPath(new URL("../../", import.meta.url)),
+  cacheDir: join(tmpdir(),"runx-cq00-vite-cache"),
   resolve: {
     alias: [
       { find: /^@ecf\/contracts$/, replacement: source("contracts") },
