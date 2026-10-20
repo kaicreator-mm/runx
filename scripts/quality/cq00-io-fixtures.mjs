@@ -166,9 +166,9 @@ export const CQ00_MAX_RESPONSE_BYTES = 64 * 1024;
 export async function externallyBoundedFetch(input, opts={}) {
   const parsed=new URL(input);
   if (parsed.protocol !== "http:" ||
-      !["localhost","127.0.0.1","::1","[::1]"].includes(parsed.hostname) ||
+      !["127.0.0.1","[::1]"].includes(parsed.hostname) ||
       parsed.username || parsed.password || parsed.hash)
-    throw Error("CQ00 only permits unauthenticated HTTP loopback destinations");
+    throw Error("CQ00 only permits literal HTTP loopback IPs, no userinfo or fragments");
   const milliseconds=opts.timeoutMs ?? 200;
   if (!Number.isInteger(milliseconds)||milliseconds<10||milliseconds>5000) throw Error("invalid driver deadline");
   if (!["GET","POST"].includes(opts.method??"GET")) throw Error("invalid CQ00 method");
