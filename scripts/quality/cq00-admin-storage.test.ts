@@ -52,11 +52,45 @@ describe("CQ00 actual Admin hardcoded storage root (isolated container only)", (
       expect(data.schema).toBe("runx/cq00/admin-read-only-observation-v1");
       expect(data.me_path).toBe("/api/v1/me");
       expect(data.storage_path).toBe("/storage");
-      // Never claim baseline performance/security PASS from this harness.
+      expect(data.fixture_validation, "INVALID_FIXTURE: real Admin authentication or route failed")
+        .toMatchObject({valid:true});
+      for(const profile of [data.before,data.during,data.after]){
+        expect(profile.n).toBe(profile.raw.length);
+        expect(profile.raw.length).toBeGreaterThan(0);
+        expect(typeof profile.p50_ms).toBe("number");
+        expect(typeof profile.p95_ms).toBe("number");
+      }
+      // Before and after MUST prove authenticated access; during may time out
+      // if the existing Admin synchronously blocks, which is a CQ07 baseline.
+      for(const control of [...data.before.raw,...data.after.raw])
+        expect(control).toMatchObject({kind:"response",status:200,
+          body_truncated:false,me_identity_valid:true});
+      expect(["OBSERVED_UNFIXED_BASELINE",
+        "BASELINE_EXPECTED_KNOWN_FAIL_TIMEOUT_NO_AGGREGATE"])
+        .toContain(data.fixture_validation.status);
+      const manifest=JSON.parse(readFileSync("/var/lib/ecf/storage/.cq00-fixture.json","utf8"));
+      expect(manifest).toMatchObject({kind:"cq00-isolated-storage-v1",depth:33,
+        permission_test:"chmod-000",symlink_test:"within-mount"});
+      // Do NOT pretend a product scan exercised a denied directory merely
+      // because the fixture created it. Compare visible aggregate vs manifest
+      // but leave mismatches as CQ07 evidence, not an automatic harness failure.
+      const observed=data.storage.storage_aggregate?.cards ?? null;
+      const actualArtifacts=observed ? Number((observed["产物文件"]??"").replaceAll(",","")) : null;
+      const expected=manifest.expected_artifact_files;
+      // Publication is intentionally sanitized: only bounded timings/counts
+      // and whitelisted storage card values, never auth/session/private HTML.
       console.log("CQ00_REAL_ADMIN_STORAGE "+JSON.stringify({
-        schema:data.schema,isolated_bind:true,storage:data.storage,
-        during_p95_ms:data.during?.p95_ms,overlap:data.overlapped_me_attempts,
-        observations:"BASELINE_ONLY_CQ07",
+        schema:data.schema,isolated_bind:true,
+        fixture:{entries:manifest.entries,depth:manifest.depth,
+          permission_case:"FIXTURE_CREATED_NOT_EACCES_PROVEN",
+          symlink_case:"FIXTURE_CREATED_NOT_TRAVERSAL_PROVEN"},
+        storage:data.storage,aggregate_artifacts_expected:expected,
+        aggregate_artifacts_observed:actualArtifacts,
+        aggregate_difference:actualArtifacts==null?null:actualArtifacts-expected,
+        before:data.before,during:data.during,after:data.after,
+        overlap:data.overlapped_me_attempts,
+        fixture_validation:data.fixture_validation,
+        observations:"UNFIXED_BASELINE_ONLY_CQ07",
       }));
     } finally {
       if(composition){await composition.app.close();composition.store.close();}
