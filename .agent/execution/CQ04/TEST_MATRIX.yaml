@@ -1,0 +1,11 @@
+version: v0.6.1
+task: CQ04
+source_base: 752912801fc96353f057afd7c90b209921ca6b55
+status: NOT_RUN
+profiles:
+  - { id: CQ04-T01, check: predecessor-currentness-pr549-disposition, status: PASS_SOURCE }
+  - { id: CQ04-T02, check: typecheck-and-current-suite, status: NOT_RUN }
+  - { id: CQ04-T03, check: zero-one-two-foreign-pending-malformed, status: NOT_RUN }
+  - { id: CQ04-T04, check: real-SQLite-10k-expression-index-limit2-plan, status: NOT_RUN }
+  - { id: CQ04-T05, check: old-source-open-rollback-schema-head, status: NOT_RUN }
+  - { id: CQ04-T06, check: independent-Store-security-review, status: NOT_RUN }
