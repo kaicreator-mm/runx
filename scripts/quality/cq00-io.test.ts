@@ -41,9 +41,9 @@ describe("CQ00 AST metric and baseline drivers", () => {
   });
   it("captures real isolated HTTP response/refusal/delayed body and real CpClient mutations", async () => {
     const socket=await makeLoopbackFixture({delayMs:250});
+    const client=new CpClient(socket.url);
     const observed=[];
     try {
-      const client=new CpClient(socket.url);
       expect(await client.health()).toMatchObject({status:"fixture-ok"});
       expect(await client.submitJob({kind:"synthetic-no-side-effects"}))
         .toMatchObject({job_id:"cq00-synthetic"});
@@ -67,6 +67,9 @@ describe("CQ00 AST metric and baseline drivers", () => {
       await socket.cleanup();
       const refused=await externallyBoundedFetch(url+"/v1/health",{timeoutMs:100});
       expect(refused.kind).toBe("error");
+      // Actual CpClient has to surface a refused listener. This is a client
+      // observation, NOT the Admin UI's as-yet-unfixed listener projection.
+      await expect(client.health()).rejects.toThrow();
     }
     expect(percentile([1,2,3,4],0.95)).toBe(4);
   });
