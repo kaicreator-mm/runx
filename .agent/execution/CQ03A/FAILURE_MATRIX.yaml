@@ -1,37 +1,10 @@
 version: v0.6.1
 task: CQ03A
-source_base: 60c442f9cf4e897e16965ba867303ea2f1cae42c
+source_base: 801c1b53473428ebef9e30d054ba52281c075d9b
 default_gate: NOT_RUN
 failures:
-  - id: PRE0
-    trigger: "Candidate is mistaken for READY implementation dispatch or CQ00 assumed completed"
-    classification: BLOCKED
-    action: "Refuse claim/product writes; controller authorizes actual JIT only after native predecessor and currentness checks."
-  - id: F01
-    trigger: "Distinct error constructors introduced by duplicate class definitions"
-    classification: FAIL
-    action: "Single errors.ts value definition, import/re-export unchanged and add identity oracle"
-  - id: F02
-    trigger: "Constructor, locking, transaction, CAS or SQL moved/modified"
-    classification: FAIL
-    action: "Restore exact sqlite.ts owner behavior; split only declarations"
-  - id: F03
-    trigger: "Runtime import cycle or generic Store adapter added"
-    classification: FAIL
-    action: "Keep records/contract using import type, no DB dependency"
-  - id: F04
-    trigger: "Unknown old direct importer or public export regressions"
-    classification: FAIL
-    action: "Compile transitive consumers, retain sqlite.ts/index.ts compatibility facades"
-  - id: F05
-    trigger: "Nonroot SQLite/single-active tests unavailable"
-    classification: BLOCKED
-    action: "Keep validation NOT_RUN; report exact environment tuple, never claim PASS"
-  - id: F06
-    trigger: "CQ00 not accepted or JIT material changed"
-    classification: PACK_STALE_MATERIAL
-    action: "Controller makes explicit new binding and independent R-ARCH-STORE decision"
-  - id: PRELAST
-    trigger: "Integration HEAD moves while metadata proposal is open or after CQ00 merge"
-    classification: PACK_STALE_MATERIAL
-    action: "Do not silently edit candidate base_sha; controller compares material_paths and explicitly rebinds/regenerates at admission time."
+  - { id: PRE, trigger: "Native predecessor incomplete or changed material source", classification: PACK_STALE_MATERIAL, action: "Controller rebind; never silently READY" }
+  - { id: F01, trigger: "Legacy public API/constructor identity changed", classification: FAIL, action: "Restore export and compile consumers" }
+  - { id: F02, trigger: "Authority or SQL/auth behavior changed", classification: FAIL, action: "Revert out-of-scope runtime behavior" }
+  - { id: F03, trigger: "Required independent negative or host tests unavailable", classification: NOT_RUN, action: "Record true tuple and request validator" }
+  - { id: F04, trigger: "CQ01 AGENTS/overrides merged before this review", classification: PACK_STALE_MATERIAL, action: "Rebind and reevaluate affected gates" }
