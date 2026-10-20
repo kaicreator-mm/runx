@@ -1,0 +1,21 @@
+version: v0.6.1
+task: CQ03B
+source_base: eaab8464d2179305c556797793f10c44656637d2
+status: NOT_RUN
+profiles:
+  - id: CQ03B-T01
+    check: frozen-write-set-and-exact-SHA
+    status: NOT_RUN
+  - id: CQ03B-T02
+    check: pnpm-recursive-typecheck
+    status: NOT_RUN
+  - id: CQ03B-T03
+    check: targeted-unit-and-security-negative
+    status: NOT_RUN
+  - id: CQ03B-T04
+    check: Linux-nonroot-real-regression
+    status: NOT_RUN
+  - id: CQ03B-T05
+    check: independent-exact-HEAD-review
+    status: NOT_RUN
+notes: "pnpm -r typecheck; packages/control-plane store, environment-store, runtime-revisions, single-active, store-breakglass, store-enforcement; direct malformed/null/NaN/JSON/error identity tests; Linux nonroot cross-domain SQLite; review required."

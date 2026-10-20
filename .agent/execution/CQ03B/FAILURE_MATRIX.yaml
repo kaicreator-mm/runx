@@ -1,0 +1,21 @@
+version: v0.6.1
+task: CQ03B
+source_base: eaab8464d2179305c556797793f10c44656637d2
+default_gate: NOT_RUN
+failures:
+  - id: F01
+    trigger: stale material input or native predecessor reopened
+    classification: BLOCKED
+    action: stop and rebind JIT from current version HEAD, preserve prior SHA
+  - id: F02
+    trigger: changed auth, tenant, SQL, CAS, schema, errors or wire behavior
+    classification: FAIL
+    action: restore previous behavior, add negative test, request architecture gate if necessary
+  - id: F03
+    trigger: missing Linux runtime or independent review
+    classification: NOT_RUN
+    action: hold merge and dispatch isolated validator
+  - id: F04
+    trigger: integration source drifts during PR review
+    classification: BLOCKED
+    action: compare exact changed blobs and perform necessary combined-target regressions
