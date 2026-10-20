@@ -132,3 +132,14 @@ cleanup census:
 ```
 
 报告里的Gate值使用PASS/FAIL/BLOCKED/NOT_RUN/NOT_APPLICABLE。所有PASS绑定tuple；任何版本tag和发布行为均属于后续控制者动作。
+
+
+## CQ07 权限、安全与错误披露增补（规划 R1）
+
+Issue #556 已批准与旧行为不同的唯一存储广域诊断可见性：在没有可信 tenant 隔离证明时，deployment-wide storage aggregate 只允许经过认证的 deployment admin 查看；viewer 和 operator 从 API/HTML/关联 JSON 中均不得接收该广域数值或路径。报告列表/内容沿用现有角色权限，不得因 storage 检查权限变化而一起扩大或收窄。必要的正反矩阵：管理员获准；viewer/operator 被拒且无字段泄漏；未登录被拒；报告既有同角色规则仍成立；tenant-scoped view 不被错误合并为广域统计。
+
+异步扫描的测试应包含 trusted configured root、符号链接/路径跳出、同时替换、EACCES、文件消失、超时、巨大目录与大报告；结果必须能区分 complete / partial / unavailable / unknown，不能把异常变成健康的 0。若无法证明不可信进程同时替换路径时的边界安全，禁用该诊断是符合安全约束的负例结果，但不能宣称扫描通过。CQ07A 管全盘只读统计与新的鉴权边界；CQ07B 管报告 I/O 与既有权限，两个叶子分别验证。相同权限边界还需 CQ11 集成复核，Review Policy required。
+
+CQ09 额外固定 mutation transport 结果未知的测试断言：在慢 response headers、慢 response body 或 response/read deadline race 后，只能报告 timeout/outcome-unknown（不能断言 CP 未执行），并验证调用方无自动二次 mutation 提交。配置或认证机制的变化不在本版本授权范围。
+
+**阶段事实：** 本文是尚未执行的测试方案；未在本规划 PR 上执行 Linux nonroot、产品回归、负载基准或真实交付演练。v0.6 旧证据不能迁移为 v0.6.1 PASS。
