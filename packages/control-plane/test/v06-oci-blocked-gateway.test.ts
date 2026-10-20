@@ -91,7 +91,7 @@ describe("v0.6 blocked OCI assignment fails the job instead of churning workers"
       publication: { complete: false, platform_verified: false, verified_at: null },
       build_token: "token-1", input_fingerprint: "fingerprint-1", error: null,
     };
-    const revisions = vi.spyOn(h.store, "listRevisions")
+    const revisions = vi.spyOn(h.store, "findOciRevisions")
       .mockReturnValue([RuntimeRevisionRecordSchema.parse(candidate)]);
     const jobId = h.jobs.submit(spec).job.job_id;
     await h.scheduler.tick();
@@ -113,7 +113,7 @@ describe("v0.6 blocked OCI assignment fails the job instead of churning workers"
     h = v06Harness();
     h.pool.registerNode(makeNode({ node_id: "node-1" }));
     const spec = makeSpec({ job: { tenant: "tenant-a" } });
-    const revisions = vi.spyOn(h.store, "listRevisions")
+    const revisions = vi.spyOn(h.store, "findOciRevisions")
       .mockImplementationOnce(() => { throw new Error("sqlite unavailable"); });
     const jobId = h.jobs.submit(spec).job.job_id;
     await h.scheduler.tick();
