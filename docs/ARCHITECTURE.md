@@ -1,4 +1,6 @@
-# ECF 架构：PRD v0.2 → 代码映射
+# ECF 架构：历史 PRD v0.2/v0.3 → 代码映射
+
+> Current v0.6.1 source / Task DAG and capability support status: [docs/README.md](README.md). This file retains historical architectural mapping, **not** current Release PASS or complete current API inventory. `packages/control-plane` is SQLite single-active CP; `packages/node-agent` is the outbound worker; `packages/admin` owns identity, routes and read projections; `packages/cli` is the composition root. v0.6.1 work may refactor these implementation modules but must preserve frozen runtime/auth authority.
 
 > 冻结 PRD：`ephemeral-compute-fabric-prd-v0.2-frozen.md`。本文件回答"PRD 的每一条落在哪个包"。
 >

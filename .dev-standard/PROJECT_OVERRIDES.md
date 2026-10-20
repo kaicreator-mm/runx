@@ -2,7 +2,15 @@
 
 This file records project-local execution facts under the pinned AI Development Standard.
 
-## Repository / integration
+## Current branch override — v0.6.1 (2026-10-20)
+
+- Integration: `version/v0.6.1`, Issue #559; 17 leaf tasks and 23 native dependency edges. The immutable planning source is `08d23d732db490fb3e9dd5682059803237be20ca`. Every JIT pack binds to a *later actual integration SHA*. On changed material paths, stop and regenerate/review the pack.
+- Toolchain: Node >=24, pnpm@10.15.1, `packages/*`; use frozen-lockfile installs on isolated worktrees; no secrets/cloud calls unless validated via actual environment tuple.
+- Version work: small independent PRs targeting the integration branch; per-leaf review/targeted checks; CQ11 full release qualification only after all leaves. Do not merge version to `main` before explicit release verdict.
+- Current v0.6 capability qualifications retain their *separate exact tuples*: Q02 NFS two-independent-host and Q03 Cell/NFS host-route missing, Q06 real external ingress missing, no production equivalence inference. The v0.6.1 CQ07/CQ08/CQ09 changes are future work until merged.
+- Historical v0.3/0.4/0.5 entries below are version-scoped and must not be read as currently active integration instructions.
+
+## Repository / integration (historical v0.3 base)
 
 - Repository: `kaicreator-mm/runx`
 - Default stable branch: `main`
@@ -26,7 +34,7 @@ This file records project-local execution facts under the pinned AI Development 
 
 The v0.3 entries above are historical facts of that version and remain valid as history.
 
-## v0.4 execution overrides (current)
+## v0.4 execution overrides (historical)
 
 - v0.4 integration/merge target: `version/v0.4.0`; version tracker Issue #110; v0.3 baseline tag `v0.3.0` → `52428a2fdfac78abd11ed4f70525b49b9f71a49e`.
 - Task DAG #108 (repository copy `docs/TASK-DAG-v0.4.md`); Task Packs `docs/implementation/v0.4/task-packs/WAVE{0,1,2,3}-R1.md`; JIT Execution Packs `docs/implementation/v0.4/execution-packs/<TASK>/<base8>/` (repository-retained, `package_excluded: true`; this project keeps them under `docs/` instead of `.agent/execution/`).
