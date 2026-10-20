@@ -1,0 +1,12 @@
+task: CQ05C
+version: v0.6.1
+baseline: d56bbd59e9b6d3d53c6de9803d388d93929fc7fe
+state: NOT_RUN
+checks:
+ - {id: C05C-01, objective: full-Admin-TypeScript, status: NOT_RUN}
+ - {id: C05C-02, objective: 135-Fastify-route-fingerprint-exact-baseline, status: NOT_RUN}
+ - {id: C05C-03, objective: seven-existing-GET-auth-and-tenant-HTML-JSON-parity, status: NOT_RUN}
+ - {id: C05C-04, objective: audit-admin-403-report-viewer+CSRF-mutation-invariance, status: NOT_RUN}
+ - {id: C05C-05, objective: foreign-effective-tenant-503-or-403-pre-CP-no-observations, status: NOT_RUN}
+ - {id: C05C-06, objective: network-storage-reports-legacy-read-preserved-no-Q07/Q08-behavior-claim, status: NOT_RUN}
+ - {id: C05C-07, objective: independent-exact-SHA-Admin-authority-review, status: NOT_RUN}

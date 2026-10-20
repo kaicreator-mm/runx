@@ -1,0 +1,14 @@
+pack_id: runx-v0.6.1-CQ05C-jit-d56bbd59-r1
+task_id: CQ05C
+parent_issue: '#568'
+repo: kaicreator-mm/runx
+version: v0.6.1
+branch: task/runx-i568-cq05c
+base_sha: d56bbd59e9b6d3d53c6de9803d388d93929fc7fe
+standard_revision: 584512e8566408bed479192753c12a036309d277
+agent_freedom: F0_BEHAVIOR_PRESERVATION
+native_predecessor: { issue: '#567', state: closed, merge_sha: 'd56bbd59e9b6d3d53c6de9803d388d93929fc7fe' }
+allowed_paths: ['.agent/execution/CQ05C/**', 'packages/admin/src/server.ts', 'packages/admin/src/routes/read-operations.ts', 'packages/admin/test/**']
+state_at_generation: PACK_CURRENT
+validation_status: NOT_RUN
+review_policy: required
