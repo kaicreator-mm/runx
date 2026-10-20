@@ -1,0 +1,12 @@
+# CQ06A independent review
+- [ ] 4 allowed source modules + six JIT and direct tests only
+- [ ] Exact SHA/current base and #568 native CLOSED
+- [ ] Single definition for redaction helper/observation output boundary
+- [ ] URL credentials/headers/userinfo and projected map KEYS not echoed
+- [ ] timestamp unknown, expired, future, malformed, half-window => no healthy claim
+- [ ] Read errors only DENIED/UNAVAILABLE, unknown code finite allowlist
+- [ ] Sensitive joins equal non-null tenant else DENIED/null, zero data leakage
+- [ ] Existing facade exports/JSON and domain projection signatures unchanged
+- [ ] Directed import graph, no runtime CP/Store/node import
+- [ ] Linux Node24 typecheck and existing full Admin + independent P0/P1/P2
+- [ ] CQ06B and main/CQ11 not prematurely claimed

@@ -1,0 +1,9 @@
+task: CQ06A
+fail_closed: true
+scenarios:
+  - {id: F01, condition: native-dependency-open-or-base-drift, action: STOP_REBIND}
+  - {id: F02, condition: sensitive-field-or-credential-map-key-echo, action: BLOCK_AND_REPAIR}
+  - {id: F03, condition: stale-untrusted-future-promoted-known-or-empty, action: BLOCK_AND_REPAIR}
+  - {id: F04, condition: cross-tenant-or-missing-tenant-join-leaks, action: BLOCK_AND_REPAIR}
+  - {id: F05, condition: circular-import-or-facade-export-loss, action: BLOCK_AND_REPAIR}
+  - {id: F06, condition: real-Node24-or-independent-review-absent, action: NOT_RUN_HOLD}
