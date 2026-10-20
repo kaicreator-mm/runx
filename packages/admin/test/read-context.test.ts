@@ -29,11 +29,21 @@ import {
   ReadContextError as IndexReadContextError,
 } from "../src/index.ts";
 import type { AdminReadSource } from "../src/routes/read-context.ts";
+import type { AdminRole } from "../src/users.ts";
 import type { AdminRuntime, AdminServerConfig } from "../src/server.ts";
 
 const BOOTSTRAP_PW = "cq05a-read-context-bootstrap-pw";
 const OWN = "tenant-own";
 const FOREIGN = "tenant-foreign";
+// Explicit test-only authenticated-request seam; production uses requireRole.
+function testContext(source: AdminReadSource) {
+  return createAdminReadContext(source, (request) =>
+    (request as unknown as { checkedAuth?: { role: AdminRole; tenant: string } }).checkedAuth);
+}
+function mint(ctx: ReturnType<typeof testContext>, input: { role: AdminRole; tenant: string }) {
+  return ctx.authorizeRequest({ checkedAuth: input } as never, {} as never, "viewer")!;
+}
+
 
 let dir: string;
 beforeEach(() => {
@@ -92,12 +102,12 @@ describe("CQ05A public export oracles", () => {
 
 describe("CQ05A mint trustee boundary", () => {
   it("rejects unknown roles and empty tenants at mint time", () => {
-    const ctx = createAdminReadContext(makeSource({}));
-    expect(() => ctx.mintAuthorizedReadPrincipal({ role: "superadmin" as never, tenant: OWN })).toThrowError(ReadContextError);
-    expect(() => ctx.mintAuthorizedReadPrincipal({ role: "viewer", tenant: "" })).toThrowError(ReadContextError);
-    expect(() => ctx.mintAuthorizedReadPrincipal({ role: "viewer", tenant: "  " })).toThrowError(ReadContextError);
+    const ctx = testContext(makeSource({}));
+    expect(() => mint(ctx, { role: "superadmin" as never, tenant: OWN })).toThrowError(ReadContextError);
+    expect(() => mint(ctx, { role: "viewer", tenant: "" })).toThrowError(ReadContextError);
+    expect(() => mint(ctx, { role: "viewer", tenant: "  " })).toThrowError(ReadContextError);
     try {
-      ctx.mintAuthorizedReadPrincipal({ role: "root" as never, tenant: OWN });
+      mint(ctx, { role: "root" as never, tenant: OWN });
       expect.unreachable();
     } catch (err) {
       expect((err as ReadContextError).code).toBe("invalid_principal");
@@ -105,8 +115,8 @@ describe("CQ05A mint trustee boundary", () => {
   });
 
   it("mints a genuine opaque principal usable by reads", () => {
-    const ctx = createAdminReadContext(makeSource({}));
-    const p = ctx.mintAuthorizedReadPrincipal({ role: "viewer", tenant: OWN });
+    const ctx = testContext(makeSource({}));
+    const p = mint(ctx, { role: "viewer", tenant: OWN });
     expect(p).toBeInstanceOf(AuthorizedReadPrincipal);
     expect(p.role).toBe("viewer");
     expect(p.tenant).toBe(OWN);
@@ -116,7 +126,7 @@ describe("CQ05A mint trustee boundary", () => {
 describe("CQ05A forged principals fail closed before any upstream call", () => {
   it("plain cast object is refused with zero source calls", async () => {
     const source = makeSource({ jobs: [{ job_id: "j1", tenant: OWN }] });
-    const ctx = createAdminReadContext(source);
+    const ctx = testContext(source);
     const forged = { role: "admin", tenant: OWN } as AuthorizedReadPrincipal;
     await expect(ctx.reads.listJobs(forged)).rejects.toMatchObject({ code: "forged_principal" });
     await expect(ctx.reads.listLeases(forged)).rejects.toMatchObject({ code: "forged_principal" });
@@ -127,7 +137,7 @@ describe("CQ05A forged principals fail closed before any upstream call", () => {
 
   it("prototype-crafted instance without mint registry entry is refused", async () => {
     const source = makeSource({});
-    const ctx = createAdminReadContext(source);
+    const ctx = testContext(source);
     const crafted = Object.create(AuthorizedReadPrincipal.prototype) as AuthorizedReadPrincipal;
     expect(crafted).toBeInstanceOf(AuthorizedReadPrincipal);
     await expect(ctx.reads.listJobs(crafted)).rejects.toMatchObject({ code: "forged_principal" });
@@ -149,8 +159,8 @@ describe("CQ05A tenant ownership is fail-closed", () => {
       { job_id: "j-spec-foreign", tenant: OWN, spec: { job: { tenant: FOREIGN } } }, // inconsistent: spec wins
       { job_id: "j-unowned" }, // no tenant at all: omitted, never defaulted
     ];
-    const ctx = createAdminReadContext(makeSource({ jobs }));
-    const p = ctx.mintAuthorizedReadPrincipal({ role: "viewer", tenant: OWN });
+    const ctx = testContext(makeSource({ jobs }));
+    const p = mint(ctx, { role: "viewer", tenant: OWN });
     const rows = (await ctx.reads.listJobs(p)) as { job_id: string }[];
     expect(rows.map((r) => r.job_id).sort()).toEqual(["j-own-1", "j-own-2"]);
   });
@@ -162,8 +172,8 @@ describe("CQ05A tenant ownership is fail-closed", () => {
       { lease_id: "l-unowned" },
     ];
     const source = makeSource({ leases });
-    const ctx = createAdminReadContext(source);
-    const p = ctx.mintAuthorizedReadPrincipal({ role: "operator", tenant: OWN });
+    const ctx = testContext(source);
+    const p = mint(ctx, { role: "operator", tenant: OWN });
     const rows = (await ctx.reads.listLeases(p)) as { lease_id: string }[];
     expect(rows.map((r) => r.lease_id)).toEqual(["l-own"]);
     const leaseCall = source.calls.find((c) => c.method === "listLeases");
@@ -176,8 +186,8 @@ describe("CQ05A tenant ownership is fail-closed", () => {
       { job_id: "j-foreign", tenant: FOREIGN },
       { job_id: "j-unowned" },
     ];
-    const ctx = createAdminReadContext(makeSource({ jobs }));
-    const p = ctx.mintAuthorizedReadPrincipal({ role: "viewer", tenant: OWN });
+    const ctx = testContext(makeSource({ jobs }));
+    const p = mint(ctx, { role: "viewer", tenant: OWN });
     expect((await ctx.reads.getJob(p, "j-own")) as Record<string, unknown>).toMatchObject({ job_id: "j-own" });
     await expect(ctx.reads.getJob(p, "j-foreign")).resolves.toBeNull();
     await expect(ctx.reads.getJob(p, "j-unowned")).resolves.toBeNull();
@@ -189,8 +199,8 @@ describe("CQ05A tenant ownership is fail-closed", () => {
       { job_id: "j-foreign", tenant: FOREIGN },
     ];
     const source = makeSource({ jobs, evidence: { evidence: ["e1"] } });
-    const ctx = createAdminReadContext(source);
-    const p = ctx.mintAuthorizedReadPrincipal({ role: "viewer", tenant: OWN });
+    const ctx = testContext(source);
+    const p = mint(ctx, { role: "viewer", tenant: OWN });
     await expect(ctx.reads.getJobEvidence(p, "j-own")).resolves.toEqual({ evidence: ["e1"] });
     await expect(ctx.reads.getJobEvidence(p, "j-foreign")).resolves.toBeNull();
     const evidenceCalls = source.calls.filter((c) => c.method === "getJobEvidence");
@@ -213,36 +223,76 @@ describe("CQ05A server wiring: routes/auth untouched, context on composition roo
     store.close();
   });
 
-  it("createAdminServer returns a working readContext; reads go through the tenant pin end to end", async () => {
+  it("real server rejects anonymous authority, and allows only session-authenticated tenant", async () => {
     const realFetch = globalThis.fetch;
     const seen: string[] = [];
     globalThis.fetch = (async (url: string | URL | Request) => {
-      const u = String(url);
-      seen.push(u);
-      if (u.includes("/v1/jobs")) {
-        return new Response(
-          JSON.stringify({ jobs: [{ job_id: "j-own", tenant: OWN }, { job_id: "j-foreign", tenant: FOREIGN }] }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        );
-      }
-      return new Response(JSON.stringify({ error: { code: "not_found", message: "miss" } }), {
-        status: 404,
-        headers: { "content-type": "application/json" },
-      });
+      const u = String(url); seen.push(u);
+      if (u.includes("/v1/jobs")) return new Response(
+        JSON.stringify({ jobs: [{ job_id: "j-own", tenant: "default" }, { job_id: "j-foreign", tenant: FOREIGN }] }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+      return new Response(JSON.stringify({error:{code:"not_found",message:"miss"}}),{status:404,headers:{"content-type":"application/json"}});
     }) as typeof fetch;
     try {
-      const { store, readContext } = createAdminServer({
-        bootstrapPassword: BOOTSTRAP_PW,
-        dbPath: join(dir, "ctx.sqlite"),
-        controlPlaneUrl: "http://cp-stub",
+      const { app, store, readContext } = createAdminServer({
+        bootstrapPassword: BOOTSTRAP_PW, dbPath: join(dir, "ctx.sqlite"), controlPlaneUrl: "http://cp-stub",
       });
-      const p = readContext.mintAuthorizedReadPrincipal({ role: "viewer", tenant: OWN });
-      const rows = (await readContext.reads.listJobs(p)) as { job_id: string }[];
-      expect(rows.map((r) => r.job_id)).toEqual(["j-own"]);
-      expect(seen.some((u) => u.includes(`tenant=${OWN}`))).toBe(true);
-      store.close();
-    } finally {
-      globalThis.fetch = realFetch;
+      app.get("/__cq05a_read_context_test", async (request, reply) => {
+        const principal = readContext.authorizeRequest(request, reply, "viewer");
+        if (principal === undefined) return reply;
+        return reply.send(await readContext.reads.listJobs(principal));
+      });
+      const denied = await app.inject({method:"GET",url:"/__cq05a_read_context_test"});
+      expect(denied.statusCode).toBe(401);
+      expect(seen).toEqual([]);
+      const login = await app.inject({method:"POST",url:"/login",payload:{username:"admin",password:BOOTSTRAP_PW}});
+      expect(login.statusCode).toBe(302);
+      const cookie=(login.headers["set-cookie"] as string).split(";")[0] as string;
+      const allowed = await app.inject({method:"GET",url:"/__cq05a_read_context_test",headers:{cookie}});
+      expect(allowed.statusCode).toBe(200);
+      expect((allowed.json() as {job_id:string}[]).map(r=>r.job_id)).toEqual(["j-own"]);
+      expect(seen.some(u=>u.includes("tenant=default"))).toBe(true);
+      await app.close(); store.close();
+    } finally { globalThis.fetch = realFetch; }
+  });
+});
+
+describe("CQ05A R1 security repair negative oracles", () => {
+  it("anonymous principal mint denies before any upstream CP call, unknown required role fails closed", () => {
+    const source=makeSource({}); const ctx=testContext(source);
+    expect(ctx.authorizeRequest({} as never, {} as never, "viewer")).toBeUndefined();
+    expect(() => ctx.authorizeRequest({checkedAuth:{role:"admin",tenant:OWN}} as never,{} as never,"superadmin" as never)).toThrowError(ReadContextError);
+    expect(source.calls).toEqual([]);
+  });
+  it("valid principal is runtime-frozen and cannot be retargeted after mint", async () => {
+    const source=makeSource({jobs:[{job_id:"foreign",tenant:FOREIGN}]});
+    const ctx=testContext(source), p=mint(ctx,{role:"viewer",tenant:OWN});
+    expect(Object.isFrozen(p)).toBe(true);
+    expect(Reflect.set(p,"tenant",FOREIGN)).toBe(false);
+    expect(Reflect.set(p,"role","admin")).toBe(false);
+    await expect(ctx.reads.getJob(p,"foreign")).resolves.toBeNull();
+    expect(source.calls.filter(c=>c.method==="getJobEvidence")).toEqual([]);
+  });
+  it("principal from another read context cannot authorize this read context", async () => {
+    const a=mint(testContext(makeSource({})),{role:"viewer",tenant:OWN});
+    const source=makeSource({}); const b=testContext(source);
+    await expect(b.reads.listJobs(a)).rejects.toMatchObject({code:"forged_principal"});
+    expect(source.calls).toEqual([]);
+  });
+  it("conflicting row and spec tenant in either direction fail closed on list/get/evidence", async () => {
+    const jobs=[
+      {job_id:"a",tenant:FOREIGN,spec:{job:{tenant:OWN}}},
+      {job_id:"b",tenant:OWN,spec:{job:{tenant:FOREIGN}}},
+      {job_id:"c",tenant:OWN,spec:{job:{tenant:null}}},
+    ];
+    const source=makeSource({jobs,evidence:{privateData:true}});
+    const ctx=testContext(source),p=mint(ctx,{role:"viewer",tenant:OWN});
+    await expect(ctx.reads.listJobs(p)).resolves.toEqual([]);
+    for(const job of jobs) {
+      await expect(ctx.reads.getJob(p,job.job_id)).resolves.toBeNull();
+      await expect(ctx.reads.getJobEvidence(p,job.job_id)).resolves.toBeNull();
     }
+    expect(source.calls.filter(c=>c.method==="getJobEvidence")).toEqual([]);
   });
 });
