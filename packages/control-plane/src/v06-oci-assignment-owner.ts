@@ -17,7 +17,7 @@ export type V06OciAssignmentDecision =
   | { kind: "qualified"; ticket: QualifiedOciRuntimeAssignment };
 
 export function resolveV06OciAssignment(input: {
-  store: Pick<Store, "listRevisions">;
+  store: Pick<Store, "findOciRevisions">;
   ref: RuntimeRef;
   jobTenant: string;
   deploymentTenant: string | null;
@@ -28,10 +28,7 @@ export function resolveV06OciAssignment(input: {
     return { kind: "blocked", reason: "DEPLOYMENT_TENANT_MISMATCH" };
   }
   try {
-    const candidates = input.store.listRevisions().filter((r) =>
-      r.source_kind === "dockerfile" &&
-      r.repository === input.ref.image &&
-      r.manifest_digest === input.ref.digest);
+    const candidates = input.store.findOciRevisions(input.ref.image, input.ref.digest);
     if (candidates.length === 0) return { kind: "not-managed" };
     // Do not guess which build produced a deduplicated digest or use a
     // shared/foreign record to grant this deployment an OCI execution ticket.
