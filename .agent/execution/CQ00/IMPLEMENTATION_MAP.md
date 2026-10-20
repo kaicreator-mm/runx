@@ -25,3 +25,6 @@
 - **Stage 5** review as recommended, and scoped PR to version branch. No product refactor in CQ00.
 
 The `#549` OCI index PR and `#553` contract imports PR remain open; CQ00 measures the **current approved base only**. CQ04/CQ02 must do new delta checks at their own admission time. Do not edit those PR branches under CQ00.
+
+## R2 controller source check
+Current binding: 60c442f9cf4e897e16965ba867303ea2f1cae42c. Activation delta changed only the six CQ00 pack files and two activation metadata documents. All product, lock/toolchain, AGENTS, overrides and durable Task Pack source anchors remain identical to 08d23d732db490fb3e9dd5682059803237be20ca. Historical audit coordinates must still be resolved by symbol. Controller regenerated material binding rather than claiming nonmaterial drift.

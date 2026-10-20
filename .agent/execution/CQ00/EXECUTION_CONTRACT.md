@@ -1,11 +1,11 @@
-# CQ00 — JIT Execution Contract (candidate; NOT ADMITTED)
+# CQ00 — JIT Execution Contract (R2; controller admitted)
 
 ## Authority and exact binding
 - Task: [#560](https://github.com/kaicreator-mm/runx/issues/560); version [#559](https://github.com/kaicreator-mm/runx/issues/559); preparation [#558](https://github.com/kaicreator-mm/runx/issues/558).
 - Durable WHAT: [Task Pack CQ00](https://github.com/kaicreator-mm/runx/blob/08d23d732db490fb3e9dd5682059803237be20ca/docs/implementation/v0.6.1/TASK-PACKS.md?plain=1#L40-L47), approved planning DAG and validation plan at `08d23d732db490fb3e9dd5682059803237be20ca`.
 - Frozen planning admission: [controller #557@6284697741](https://github.com/kaicreator-mm/runx/pull/557#issuecomment-6284697741). This does not admit CQ00 implementation.
-- Binding: `version/v0.6.1@08d23d732db490fb3e9dd5682059803237be20ca`; ADS `584512e8566408bed479192753c12a036309d277`, A1 manual. Implementation branch `task/runx-i560-cq00` is a **future JIT proposal**, not an existing branch. Never cherry-pick onto main or edit a historical v0.6 branch.
-- This candidate six-file pack currently exists only on activation PR and is **not a live integration artifact**. Until controller reviews pack/currentness and dependency readback, status is `QUEUED / NOT READY`.
+- Binding: `version/v0.6.1@60c442f9cf4e897e16965ba867303ea2f1cae42c`; ADS `584512e8566408bed479192753c12a036309d277`, A1 manual. Implementation branch `task/runx-i560-cq00` is created JIT from this exact integration base with this metadata-only pack commit before Web implementation. Never cherry-pick onto main or edit a historical v0.6 branch.
+- Controller admission: PR #577 R1 exact-HEAD review PASS and merge 60c442f9cf4e897e16965ba867303ea2f1cae42c. Original 08d23d732db490fb3e9dd5682059803237be20ca binding is historical; declared activation material changed, so this R2 pack was regenerated after review. Read the canonical READY dispatch on Issue #560; the repository QUEUED intent remains historical and is not claimable. If integration moves again, stop and reclassify.
 
 ## Outcome
 Prepare repeatable baseline source tools and an evidence format for the current real runx product, before refactoring CQ01–CQ11; **no product logic repair**. **CQ00 succeeds by reliably measuring and preserving the current behavior (including known defects), not by making any downstream CQ07/08/09 bug disappear.** Baseline expected-known-fail observations must remain visible, reproducible, and owned by their downstream task; they are not converted to security qualification PASS. Web Builder authors portable AST inventory, SQLite-aware real-product oracle/benchmark runner, disk-scanning load fixture and local HTTP deadline/probe test tooling, plus direct source tests. Local Codex/Validator alone collects real Linux nonroot / Node24 / pnpm10.15.1 baseline, SQLite and disk/socket samples, and command exits.
@@ -28,3 +28,9 @@ If current source or pack inputs materially differ, native Issue Dependencies ca
 
 ## Completion boundary
 Complete only when source harness is actually implemented and narrowly tested, real Validator evidence exists on exact tested SHA or declared environment blocker accepted by controller, applicable Review Policy resolved and task PR merged to version integration. This preparation task #558 has not executed any of those steps.
+
+## R2 scheduling clarification
+- Only CQ00 Web source-authoring is admitted. Actual local baseline measurements remain local-validator work, NOT_RUN until executed.
+- Existing builder authority profile LOCAL_BUILDER + execution_environment WEB follows the explicit controller disposition; no local capability is implied.
+- scripts/quality/** and verify/v0.6.1-baseline/** are the implementation write set. No package.json wiring is needed or authorized initially. No product/lock/CI changes. This controller metadata commit changes only six .agent/execution/CQ00 artifacts.
+- All harness source/unit tests may be authored by Web; unavailable host checks are handed off with exact candidate SHA. CQ11 final closure remains a later version obligation, not a cyclic prerequisite for CQ00.

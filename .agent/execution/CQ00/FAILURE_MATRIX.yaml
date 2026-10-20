@@ -1,6 +1,6 @@
 version: v0.6.1
 task: CQ00
-source_base: 08d23d732db490fb3e9dd5682059803237be20ca
+source_base: 60c442f9cf4e897e16965ba867303ea2f1cae42c
 default_gate: NOT_RUN
 failures:
   - id: F01
