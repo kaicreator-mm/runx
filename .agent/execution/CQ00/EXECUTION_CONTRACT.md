@@ -2,7 +2,7 @@
 
 ## Authority and exact binding
 - Task: [#560](https://github.com/kaicreator-mm/runx/issues/560); version [#559](https://github.com/kaicreator-mm/runx/issues/559); preparation [#558](https://github.com/kaicreator-mm/runx/issues/558).
-- Durable WHAT: [Task Pack CQ00](https://github.com/kaicreator-mm/runx/blob/08d23d732db490fb3e9dd5682059803237be20ca/docs/implementation/v0.6.1/TASK-PACKS.md), approved planning DAG and validation plan at `08d23d732db490fb3e9dd5682059803237be20ca`.
+- Durable WHAT: [Task Pack CQ00](https://github.com/kaicreator-mm/runx/blob/08d23d732db490fb3e9dd5682059803237be20ca/docs/implementation/v0.6.1/TASK-PACKS.md?plain=1#L40-L47), approved planning DAG and validation plan at `08d23d732db490fb3e9dd5682059803237be20ca`.
 - Frozen planning admission: [controller #557@6284697741](https://github.com/kaicreator-mm/runx/pull/557#issuecomment-6284697741). This does not admit CQ00 implementation.
 - Binding: `version/v0.6.1@08d23d732db490fb3e9dd5682059803237be20ca`; ADS `584512e8566408bed479192753c12a036309d277`, A1 manual. Implementation branch `task/runx-i560-cq00` is a **future JIT proposal**, not an existing branch. Never cherry-pick onto main or edit a historical v0.6 branch.
 - This candidate six-file pack currently exists only on activation PR and is **not a live integration artifact**. Until controller reviews pack/currentness and dependency readback, status is `QUEUED / NOT READY`.
