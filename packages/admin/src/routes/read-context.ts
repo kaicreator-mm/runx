@@ -25,6 +25,7 @@
  * ownership, every route and every mutation stay in server.ts — this module
  * registers nothing.
  */
+import type { FastifyRequest, FastifyReply } from "fastify";
 import { ADMIN_ROLES } from "../users.ts";
 import type { AdminRole } from "../users.ts";
 
@@ -57,12 +58,12 @@ export class AuthorizedReadPrincipal {
     }
     this.role = role;
     this.tenant = tenant;
-    mintedPrincipals.add(this);
+    Object.freeze(this); // Runtime immutability, not merely TS readonly
   }
 }
 
 const mintToken: unique symbol = Symbol("ecf.admin.AuthorizedReadPrincipal.mint");
-const mintedPrincipals = new WeakSet<AuthorizedReadPrincipal>();
+
 
 /**
  * Finite read-only data source: exactly the bound CP read methods the context
@@ -94,12 +95,12 @@ export interface AdminReadCapabilities {
  * `reads` is the finite read-only capability set handed to registrars.
  */
 export interface AdminReadContext {
-  mintAuthorizedReadPrincipal(input: { role: AdminRole; tenant: string }): AuthorizedReadPrincipal;
+  authorizeRequest(request: FastifyRequest, reply: FastifyReply, minRole: AdminRole): AuthorizedReadPrincipal | undefined;
   readonly reads: AdminReadCapabilities;
 }
 
-function requireGenuinePrincipal(principal: AuthorizedReadPrincipal): void {
-  if (!(principal instanceof AuthorizedReadPrincipal) || !mintedPrincipals.has(principal)) {
+function requireGenuinePrincipal(principal: AuthorizedReadPrincipal, minted: WeakSet<AuthorizedReadPrincipal>): void {
+  if (!(principal instanceof AuthorizedReadPrincipal) || !minted.has(principal) || !Object.isFrozen(principal)) {
     throw new ReadContextError(
       "forged_principal",
       "read capability requires a server-minted AuthorizedReadPrincipal",
@@ -133,38 +134,38 @@ function rowTenant(row: unknown): string | undefined {
     typeof specJob === "object" && specJob !== null
       ? (specJob as Record<string, unknown>)["tenant"]
       : undefined;
-  const tenant = specTenant ?? record["tenant"];
+  const recordTenant = record["tenant"];
+  if (specTenant !== undefined && (typeof specTenant !== "string" || specTenant.trim() === "")) return undefined;
+  if (recordTenant !== undefined && (typeof recordTenant !== "string" || recordTenant.trim() === "")) return undefined;
+  if (specTenant !== undefined && recordTenant !== undefined && specTenant !== recordTenant) return undefined;
+  const tenant = specTenant ?? recordTenant;
   return typeof tenant === "string" && tenant !== "" ? tenant : undefined;
 }
 
 /** Create the read-only context over finite bound CP reads (server composition root only). */
-export function createAdminReadContext(source: AdminReadSource): AdminReadContext {
+export function createAdminReadContext(
+  source: AdminReadSource,
+  serverAuthorize: (request: FastifyRequest, reply: FastifyReply, minRole: AdminRole) => {role: AdminRole; tenant: string} | undefined,
+): AdminReadContext {
   if (
     typeof source !== "object" || source === null ||
     typeof source.listJobs !== "function" || typeof source.listLeases !== "function" ||
-    typeof source.getJob !== "function" || typeof source.getJobEvidence !== "function"
-  ) {
-    throw new ReadContextError(
-      "invalid_principal",
-      "createAdminReadContext requires exactly the finite read source (listJobs/listLeases/getJob/getJobEvidence)",
-    );
-  }
-
-  const mintAuthorizedReadPrincipal = (input: { role: AdminRole; tenant: string }): AuthorizedReadPrincipal => {
-    if (typeof input !== "object" || input === null) {
-      throw new ReadContextError("invalid_principal", "principal input must be an object");
-    }
-    // Role validation delegates to the canonical ADMIN_ROLES owner (users.ts);
-    // this module performs no role inference of its own.
-    if (!(ADMIN_ROLES as readonly string[]).includes(input.role as string)) {
-      throw new ReadContextError("invalid_principal", `unknown admin role: ${String(input.role)}`);
-    }
-    if (typeof input.tenant !== "string" || input.tenant.trim() === "") {
-      throw new ReadContextError("invalid_principal", "principal tenant must be a non-empty string");
-    }
-    return new AuthorizedReadPrincipal(mintToken, input.role, input.tenant);
+    typeof source.getJob !== "function" || typeof source.getJobEvidence !== "function" ||
+    typeof serverAuthorize !== "function"
+  ) throw new ReadContextError("invalid_principal", "finite read source and authenticated server authorizer required");
+  const contextMints = new WeakSet<AuthorizedReadPrincipal>();
+  const authorizeRequest = (request: FastifyRequest, reply: FastifyReply, minRole: AdminRole): AuthorizedReadPrincipal | undefined => {
+    if (!(ADMIN_ROLES as readonly string[]).includes(minRole as string)) throw new ReadContextError("invalid_principal", "unknown required role");
+    const actor = serverAuthorize(request, reply, minRole);
+    if (actor === undefined) return undefined;
+    if (typeof actor !== "object" || actor === null ||
+        !(ADMIN_ROLES as readonly string[]).includes(actor.role as string) ||
+        typeof actor.tenant !== "string" || actor.tenant.trim() === "")
+      throw new ReadContextError("invalid_principal", "invalid authenticated principal");
+    const principal = new AuthorizedReadPrincipal(mintToken, actor.role, actor.tenant);
+    contextMints.add(principal);
+    return principal;
   };
-
   const ownedRow = async (principal: AuthorizedReadPrincipal, jobId: string): Promise<unknown | null> => {
     const job = await source.getJob(jobId);
     if (job == null) return null;
@@ -175,7 +176,7 @@ export function createAdminReadContext(source: AdminReadSource): AdminReadContex
 
   const reads: AdminReadCapabilities = {
     async listJobs(principal, filter = {}) {
-      requireGenuinePrincipal(principal);
+      requireGenuinePrincipal(principal, contextMints);
       const raw = await source.listJobs({
         tenant: principal.tenant,
         ...(filter.state !== undefined ? { state: filter.state } : {}),
@@ -183,18 +184,18 @@ export function createAdminReadContext(source: AdminReadSource): AdminReadContex
       return asRows(raw, "jobs").filter((row) => rowTenant(row) === principal.tenant);
     },
     async listLeases(principal, filter = {}) {
-      requireGenuinePrincipal(principal);
+      requireGenuinePrincipal(principal, contextMints);
       // CpClient.listLeases has no tenant parameter: strict post-filter, and
       // ownership-unresolved rows are omitted rather than defaulted.
       const raw = await source.listLeases(filter.purpose !== undefined ? { purpose: filter.purpose } : {});
       return asRows(raw, "leases").filter((row) => rowTenant(row) === principal.tenant);
     },
     async getJob(principal, jobId) {
-      requireGenuinePrincipal(principal);
+      requireGenuinePrincipal(principal, contextMints);
       return ownedRow(principal, jobId);
     },
     async getJobEvidence(principal, jobId) {
-      requireGenuinePrincipal(principal);
+      requireGenuinePrincipal(principal, contextMints);
       // Ownership proof BEFORE the evidence read: an unresolved or foreign
       // job never triggers the second upstream call.
       const job = await ownedRow(principal, jobId);
@@ -203,5 +204,5 @@ export function createAdminReadContext(source: AdminReadSource): AdminReadContex
     },
   };
 
-  return { mintAuthorizedReadPrincipal, reads };
+  return { authorizeRequest, reads };
 }
