@@ -1,0 +1,10 @@
+pack_id: runx-v0.6.1-CQ06B-fe0ea2af-r1
+task: CQ06B
+issue: '#570'
+base_sha: fe0ea2af57a6c1921203c53f616dc5f18cd408c2
+branch: task/runx-i570-cq06b
+standard_revision: 584512e8566408bed479192753c12a036309d277
+predecessor: {issue: '#569', status: CLOSED, integration_sha: 'fe0ea2af57a6c1921203c53f616dc5f18cd408c2'}
+freedom: F0_MECHANICAL_MAX_F1_BOUNDED
+allowed_paths: ['.agent/execution/CQ06B/**', 'packages/admin/src/ui/console-observations.ts', 'packages/admin/src/ui/observations/domain-*.ts', 'packages/admin/test/console-observations-domain.test.ts']
+validation_status: NOT_RUN

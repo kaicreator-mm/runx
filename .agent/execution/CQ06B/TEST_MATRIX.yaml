@@ -1,0 +1,10 @@
+task: CQ06B
+status: NOT_RUN
+base: fe0ea2af57a6c1921203c53f616dc5f18cd408c2
+checks:
+  - {id: B01, goal: linux-node24-frozen-install-recursive-typecheck, status: NOT_RUN}
+  - {id: B02, goal: full-admin-regression-and-existing-114-observation-suite, status: NOT_RUN}
+  - {id: B03, goal: public-export-and-identity-facade-comparison, status: NOT_RUN}
+  - {id: B04, goal: all-seven-domain-source-body-parity-and-json-fixture-parity, status: NOT_RUN}
+  - {id: B05, goal: secret-map-keys-error-negative-freshness-tenant-reuse-identity, status: NOT_RUN}
+  - {id: B06, goal: runtime-acyclic-import-graph-security-review-P0P1P2, status: NOT_RUN}
