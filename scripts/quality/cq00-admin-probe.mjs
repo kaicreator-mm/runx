@@ -27,8 +27,8 @@ if(!Number.isSafeInteger(count)||count<1||count>200||
   throw Error("CQ00 count/driver timeout out of permitted bounds");
 const storagePath=get("storage-path","/storage");
 const mePath=get("me-path","/api/v1/me");
-if (![storagePath,mePath].every(s=>s.startsWith("/")&&!s.startsWith("//")&&!s.includes("://")))
-  throw Error("only local absolute route paths are permitted");
+if (![storagePath,mePath].every(s=>s.startsWith("/")&&!s.startsWith("//")&&!s.includes("\\")&&!s.includes("://")&&!s.includes("?")&&!s.includes("#")&&new URL(s,parsed).origin===parsed.origin))
+  throw Error("only loopback absolute route paths are permitted; no query or redirect escape");
 const headers={};
 if(process.env.CQ00_TEST_ADMIN_TOKEN)
   headers.authorization="Bearer " + process.env.CQ00_TEST_ADMIN_TOKEN;
@@ -44,9 +44,20 @@ async function request(path) {
   try {
     // No redirect to a non-local public URL, even if the Admin route sends one.
     const resp=await fetch(new URL(path,parsed),{method:"GET",headers,signal:ac.signal,redirect:"manual"});
-    const bytes=Buffer.byteLength(await resp.text());
+    let bytes=0, truncated=false;
+    if(resp.body){
+      const reader=resp.body.getReader();
+      try {
+        for (;;) {
+          const result=await reader.read();
+          if(result.done)break;
+          bytes+=result.value.byteLength;
+          if(bytes>2*1024*1024){truncated=true;await reader.cancel();break;}
+        }
+      } finally {reader.releaseLock();}
+    }
     return {elapsed_ms:Number((performance.now()-start).toFixed(3)),kind:"response",
-      status:resp.status,bytes};
+      status:resp.status,body_bytes:bytes,body_truncated:truncated};
   }catch(e) {
     return {elapsed_ms:Number((performance.now()-start).toFixed(3)),kind:"error",
       error_name:e?.name||"Error"};
