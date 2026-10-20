@@ -40,3 +40,49 @@ Existing synchronous unbounded disk inspection / wrong partial-zero results are 
 Performance is observation only. Record comparable cold/warm p50 and p95, query and parsing counts, heapUsed/RSS and raw samples; recommend three interleaved runs, five warmups and 30 measurements per dataset. No timing PASS before real nonroot Linux, product baseline and comparable final run. Do not expose credentials, signed URLs, private payloads or user storage.
 
 Source-level checks performed by Web must be distinguished from the local Validator's exact-SHA test/benchmark evidence. Review is recommended, not automatically mandatory; controller owns merge authorization. No results in this README imply the commands were run.
+
+
+## CQ00 R1 repair — reproducible, executable matrix and safety model
+
+R0 review: PR #579 comment-6286035754. Do not modify product/package/lock/CI to make tests pass.
+
+1. CQ00-01 / T02 collection: scripts/quality/vitest.config.ts explicitly aliases source @ecf/contracts and @ecf/network; root workspace need not declare the dependency. Run the real Node24 frozen-pnpm Vitest command below; only a passing real command can close this regression.
+2. CQ00-02 / T05 driver integrity: scripts/quality/cq00-io.test.ts now tests malicious 302 to off-origin without following, oversize body returning body-limit, rejects https/credentials/nonlocal URLs and asserts zero off-origin fetch attempts. Driver uses manual redirects, abort and a 64KiB streaming cap.
+3. CQ00-03 / T02–T03: real SQLite test now includes Dockerfile BUILDING/pending after guarded Store revision transition, matching prebuilt that stays unmanaged, and bounded injected Store unavailable. First-call before five warmups recorded separately from 30 warm-only samples; first-call does NOT prove OS-cache cold. Run scale 100, 1000, 10000 separately and retain raw output. Compare independent runs only with exact equivalent runtime and datasets.
+4. CQ00-04 / T04–T05: actual Admin auth + configured reportsDir is covered by cq00-admin-product.test.ts using disposable SQLite/reports paths. Actual CpClient health, refused listener, POST slow-headers/slow-body external-abort and one mutation each are in cq00-io.test.ts. Actual fixed-root /storage integration is ONLY in cq00-admin-storage.test.ts, gated by an isolated container mount; ordinary tests skip it. The external-process Admin watchdog observes actual same-process /storage vs /api/v1/me, not toy fetch. R0 product defects may be baseline expected-known-fail; driver safety failures never become expected-known-fail.
+
+### Repeatable source test and real-product execution table
+
+Profile | Runnable command / driver | Actual runtime evidence
+--- | --- | ---
+T00 AST | node scripts/quality/cq00-ast.mjs --output verify/v0.6.1-baseline/cq00-source-inventory.json | local Validator captures exact SHA and command exit
+T01 node/host | git rev-parse HEAD; git rev-parse HEAD^{tree}; git status --porcelain; id -u; uname -a; node -v; pnpm -v | local nonroot Linux, exact child PATH, Node24 and pnpm10.15.1
+T02 Store 100 | CQ00_SCALE=100 node node_modules/vitest/vitest.mjs run --config scripts/quality/vitest.config.ts scripts/quality/cq00-sqlite.test.ts | real Store/Service, schema-valid READY+BUILDING+prebuilt, 0/1/2/3 match, foreign guard, read failure
+T02 Store 1k | CQ00_SCALE=1000 CQ00_ACQUIRING=100 node node_modules/vitest/vitest.mjs run --config scripts/quality/vitest.config.ts scripts/quality/cq00-sqlite.test.ts | actual schema/index EXPLAIN, A=100 resolver calls (NOT full 100-job gateway)
+T02 Store 10k | CQ00_SCALE=10000 CQ00_ACQUIRING=100 node node_modules/vitest/vitest.mjs run --config scripts/quality/vitest.config.ts scripts/quality/cq00-sqlite.test.ts | actual 10k Store + exact sample/timeout result
+T03 first/warm | 3 separate equivalent T02 process invocations with 5 warmups/30 samples, preserve full CQ00_SQLITE_BASELINE and QUERY_PLAN lines | first-call after load and warm calls, never OS-cold unless proved
+T04 reports and Admin auth | node node_modules/vitest/vitest.mjs run --config scripts/quality/vitest.config.ts scripts/quality/cq00-admin-product.test.ts | real createAdminServer + AdminStore/SQLite, authenticated /reports, >1MiB synthetic report and /api/v1/me
+T04 storage scan | CQ00_STORAGE_ISOLATED=1, rootless/isolated container recipe below; run cq00-admin-storage.test.ts under external process timeout | real fixed-root /storage, bound disposable jobs/evidence fixture, same-process /api/v1/me concurrently, no host storage
+T05 transport + CpClient | node node_modules/vitest/vitest.mjs run --config scripts/quality/vitest.config.ts scripts/quality/cq00-io.test.ts | actual CpClient and synthetic local server under controlled slow header/body/refused/mutation count; NOT whole-product deadline acceptance
+T05 actual Admin | cq00-admin-probe.mjs invoked by cq00-admin-storage.test.ts in isolated container | real same-process Admin responsiveness with per-request external wall-clock deadlines
+T06 toolkit checks | targeted Vitest commands; node --check scripts/quality/cq00-*.mjs; pinned project typecheck (when applicable) | local actual exits, no fake PASS from GitHub source readback
+T07 closure reuse | CQ11 future candidate repeats the same inputs and tooling, including actual gateway/heartbeat/reaper and Admin/CP as applicable | NOT_RUN in CQ00; no cyclic gate
+
+### Hardcoded /var/lib/ecf/storage — isolated container, never host remap
+
+The current product hardcodes /var/lib/ecf/storage. Mounting that directory directly on a host is forbidden; DO NOT mkdir, chown, bind-mount, overwrite, chmod or scan a real host /var/lib/ecf/storage. If a rootless or dedicated disposable container with a *distinct read-only* fixture volume is not available, mark the storage E2E profile BLOCKED, not PASS. No product source may be edited to add a test-only path.
+
+On a **nonroot Linux** Build Host with an already-pulled Node24 image selected by CQ00_NODE24_IMAGE (no automatic pull), and frozen dependencies already installed in a disposable checkout, an isolated container recipe is:
+
+    test -n "$CQ00_NODE24_IMAGE" || exit 1
+    ROOT=$(node scripts/quality/cq00-product-storage-fixture.mjs 10000) || exit 1
+    trap 'chmod 0700 "$ROOT/jobs/cq00-job/logs-permission-denied" 2>/dev/null || :; rm -rf -- "$ROOT"' EXIT
+    timeout 150s docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --mount "type=bind,src=$PWD,dst=/work,readonly" --mount "type=bind,src=$ROOT,dst=/var/lib/ecf/storage,readonly" --tmpfs /tmp:rw,nosuid,nodev,size=512m --workdir /work --env CQ00_STORAGE_ISOLATED=1 --entrypoint node "$CQ00_NODE24_IMAGE" node_modules/vitest/vitest.mjs run --config scripts/quality/vitest.config.ts scripts/quality/cq00-admin-storage.test.ts
+
+Use an approved equivalent rootless Podman configuration where Docker isn't supported. Run in an external 150-second watchdog; an in-process Node timer cannot interrupt a synchronous scan. Before executing, ensure the image is locally available, versioned and has Node 24, frozen dependencies are available inside /work, the container has its *own* mount namespace and no network, and the fixture root is a newly generated OS tmp path. The test itself verifies container marker and /proc/self/mountinfo for the distinct bind. For EACCES, run nonroot; a root container invalidates the permission negative case. The fixture generator creates jobs/{id}/artifacts, evidence, a read-only link inside the root and chmod-000 directory, plus the sentinel. Clean up the fixture in the shell trap even on failure.
+
+**Security gates:** Never expose Admin session secrets in logs; the product storage test supplies generated bootstrap/session only to the child process environment. Do not run this suite on a production Admin/CP or shared /var/lib/ecf/storage. Any unexpected path/tenant/secret leakage is security-escalation, not an expected CQ07 known-fail.
+
+**Cold/warm meaning:** T03 first_call_ms is just the first resolver call on the already-filled open Store; warm raw_ms follow 5 warmups. No numeric performance threshold or final OS-cold assertion is encoded. If using a new process/dataset for an independent cold profile, capture its true runtime, cached-state caveats and comparable raw records. Product reaper/actual 100 concurrent Acquiring Jobs are not implied by the resolver-amplification test; Local Validator must independently run/instrument that profile or explicitly report BLOCKED.
+
+All commands above are required *execution instructions*, not claims they passed. This Web repair has no nonroot Linux/Vitest/SQLite timing evidence. Independent exact-HEAD R1 reviewer and local Validator determine final verdict. Existing CQ07/08/09 broken behavior is recorded truthfully and not fixed in this Task.
