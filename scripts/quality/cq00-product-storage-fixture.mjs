@@ -19,7 +19,7 @@ for(let i=0;i<100;i++)await writeFile(join(reports,"report-"+i+".json"),
 await writeFile(join(reports,"oversize-report.json"),
   JSON.stringify({verification:"CQ00",padding:"X".repeat(1024*1024+1)}));
 await writeFile(join(root,".cq00-isolated-fixture"),"CQ00_ISOLATED_DATA_ONLY\n");
-await symlink(artifacts,join(job,"source-symlink-inside-root"));
+await symlink("artifacts",join(job,"source-symlink-inside-root"));
 const denied=join(job,"logs-permission-denied");
 await mkdir(denied);
 await chmod(denied,0);
