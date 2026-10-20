@@ -9,6 +9,7 @@
  * process only. Use a disposable authenticated local Admin instance.
  */
 import { performance } from "node:perf_hooks";
+import { summarizeStorageHtml, validateProbeObservations } from "./cq00-admin-probe-integrity.mjs";
 const args = process.argv.slice(2);
 const get = (name, fallback) => {
   const index=args.indexOf("--" + name);
@@ -42,25 +43,53 @@ async function request(path) {
   const timer=setTimeout(()=>ac.abort("CQ00_EXTERNAL_TIMEOUT"),timeout);
   const start=performance.now();
   try {
-    // No redirect to a non-local public URL, even if the Admin route sends one.
-    const resp=await fetch(new URL(path,parsed),{method:"GET",headers,signal:ac.signal,redirect:"manual"});
+    const resp=await fetch(new URL(path,parsed),{
+      method:"GET",headers,signal:ac.signal,redirect:"manual",
+    });
+    const limit=path===mePath ? 16*1024 : 2*1024*1024;
     let bytes=0, truncated=false;
+    const chunks=[];
     if(resp.body){
       const reader=resp.body.getReader();
       try {
         for (;;) {
           const result=await reader.read();
           if(result.done)break;
-          bytes+=result.value.byteLength;
-          if(bytes>2*1024*1024){truncated=true;await reader.cancel();break;}
+          const chunk=result.value;
+          const remaining=limit-bytes;
+          if(chunk.byteLength>remaining){
+            chunks.push(Buffer.from(chunk.subarray(0,Math.max(0,remaining))));
+            bytes+=Math.max(0,remaining);
+            truncated=true;
+            ac.abort("CQ00_EXTERNAL_BODY_CAP");
+            break;
+          }
+          bytes+=chunk.byteLength;
+          chunks.push(Buffer.from(chunk));
         }
-      } finally {reader.releaseLock();}
+      } finally { reader.releaseLock(); }
     }
+    // Deliberately discard ALL raw body bytes before constructing publication.
+    const raw=Buffer.concat(chunks).toString("utf8");
+    let me_identity_valid;
+    if(path===mePath&&!truncated&&resp.status===200){
+      try {
+        const obj=JSON.parse(raw);
+        me_identity_valid=typeof obj.username==="string" && obj.username.length>0 &&
+          typeof obj.tenant==="string" && obj.tenant.length>0 &&
+          ["admin","operator","viewer"].includes(obj.role);
+      } catch {me_identity_valid=false;}
+    }
+    const storage_aggregate=path===storagePath&&!truncated&&resp.status===200
+      ? summarizeStorageHtml(raw) : undefined;
     return {elapsed_ms:Number((performance.now()-start).toFixed(3)),kind:"response",
-      status:resp.status,body_bytes:bytes,body_truncated:truncated};
-  }catch(e) {
+      status:resp.status,body_bytes:bytes,body_truncated:truncated,
+      ...(path===mePath?{me_identity_valid:me_identity_valid===true}:{}),
+      ...(storage_aggregate?{storage_aggregate}:{})};
+  }catch(e){
     return {elapsed_ms:Number((performance.now()-start).toFixed(3)),kind:"error",
-      error_name:e?.name||"Error"};
+      error_name:e?.name||"Error",external_timeout:ac.signal.aborted &&
+        ac.signal.reason==="CQ00_EXTERNAL_TIMEOUT"};
   }finally{clearTimeout(timer);}
 }
 async function sample(n) {
@@ -82,10 +111,12 @@ const summarize=(records)=>({n:records.length,
   p50_ms:pct(records.map(x=>x.elapsed_ms),0.50),
   p95_ms:pct(records.map(x=>x.elapsed_ms),0.95),
   errors:records.filter(x=>x.kind==="error").length,
+  external_timeouts:records.filter(x=>x.external_timeout===true).length,
+  invalid_identity:records.filter(x=>x.kind==="response"&&x.me_identity_valid!==true).length,
   statuses:[...new Set(records.map(x=>x.status).filter(x=>x!=null))].sort(),
   raw:records,
 });
-process.stdout.write(JSON.stringify({
+const output={
   schema:"runx/cq00/admin-read-only-observation-v1",
   target:"loopback-only",storage_path:storagePath,me_path:mePath,
   external_driver_timeout_ms:timeout,overlapped_me_attempts:overlapped,
@@ -93,4 +124,7 @@ process.stdout.write(JSON.stringify({
   after:summarize(after),
   interpretation:"UNFIXED_PRODUCT_OBSERVATION_NOT_CQ07_PASS",
   local_test_auth_only:true,
-})+"\n");
+};
+const fixture_validation=validateProbeObservations(output);
+process.stdout.write(JSON.stringify({...output,fixture_validation})+"\n");
+if(!fixture_validation.valid)process.exitCode=2; // INVALID_FIXTURE / BLOCKED, not perf evidence
