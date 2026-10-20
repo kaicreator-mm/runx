@@ -1,0 +1,37 @@
+version: v0.6.1
+task: CQ05A
+source_base: 60c442f9cf4e897e16965ba867303ea2f1cae42c
+default_gate: NOT_RUN
+failures:
+  - id: PRE0
+    trigger: "Candidate is mistaken for READY implementation dispatch or CQ00 assumed completed"
+    classification: BLOCKED
+    action: "Refuse claim/product writes; controller authorizes actual JIT only after native predecessor and currentness checks."
+  - id: F01
+    trigger: "Read context exposes mutable AdminStore, full CpClient, or AdminRuntime"
+    classification: FAIL
+    action: "Replace with explicit allowed readonly closure methods bound by server owner"
+  - id: F02
+    trigger: "Read helper accepts body/query tenant or self-inferred role"
+    classification: FAIL
+    action: "Only AuthCtx-derived server-issued principal, tenant enforced in server"
+  - id: F03
+    trigger: "Session/CSRF/role or signed mutation route registration moved"
+    classification: FAIL
+    action: "Keep all original server.ts authority and routing"
+  - id: F04
+    trigger: "server.ts/index.ts public types or runtime symbols regress"
+    classification: FAIL
+    action: "Provide explicit re-export and compile CLI consumers"
+  - id: F05
+    trigger: "CQ00 predecessor or architecture review incomplete"
+    classification: BLOCKED
+    action: "NOT_ADMITTED until independent review and JIT binding"
+  - id: F06
+    trigger: "Admin negative test environment unavailable"
+    classification: NOT_RUN
+    action: "Do not claim implied auth/security PASS"
+  - id: PRELAST
+    trigger: "Integration HEAD moves while metadata proposal is open or after CQ00 merge"
+    classification: PACK_STALE_MATERIAL
+    action: "Do not silently edit candidate base_sha; controller compares material_paths and explicitly rebinds/regenerates at admission time."

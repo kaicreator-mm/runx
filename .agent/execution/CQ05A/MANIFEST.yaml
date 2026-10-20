@@ -1,0 +1,43 @@
+# #580 planning-only candidate; generated against current exact integration HEAD.
+# NOT_ADMITTED / NOT_RUN. NO READY dispatch, product branch, product execution, or gate PASS.
+pack_id: runx-v0.6.1-CQ05A-prep-60c442f9
+task_id: CQ05A
+parent_issue: "#566"
+repository: kaicreator-mm/runx
+version: v0.6.1
+base_sha: 60c442f9cf4e897e16965ba867303ea2f1cae42c
+task_pack_ref: "https://github.com/kaicreator-mm/runx/blob/08d23d732db490fb3e9dd5682059803237be20ca/docs/implementation/v0.6.1/TASK-PACKS.md?plain=1#L80-L85"
+branch: "task/runx-i566-cq05a" # PROPOSED only; do not create before controller JIT admission
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+pinned_standard_revision: 584512e8566408bed479192753c12a036309d277
+generated_by: "chatgpt-web:runx-i580-preflight"
+generated_at: "2026-10-20"
+dependency_completion: []
+material_paths:
+  - AGENTS.md
+  - .dev-standard/
+  - docs/implementation/v0.6.1/TASK-PACKS.md
+  - docs/implementation/v0.6.1/TASK-DAG.md
+  - packages/admin/src/server.ts
+  - packages/admin/src/index.ts
+  - packages/admin/src/users.ts
+  - packages/admin/src/cp-client.ts
+  - packages/admin/src/ui/
+  - packages/admin/src/application-api.ts
+  - packages/admin/src/job-from-revision-api.ts
+  - packages/admin/test/
+  - packages/cli/src/
+  - docs/implementation/v0.6.1/
+core_artifacts:
+  - MANIFEST.yaml
+  - EXECUTION_CONTRACT.md
+  - TEST_MATRIX.yaml
+  - FAILURE_MATRIX.yaml
+  - IMPLEMENTATION_MAP.md
+  - REVIEW_CHECKLIST.md
+retention: full-provenance
+package_excluded: true
+pack_state_at_generation: PACK_CURRENT
+# PACK_CURRENT applies only to known generation base, NOT future claim-time JIT currentness.
+# Admission status: NOT_ADMITTED. Execution and local evidence: NOT_RUN.
+# Rebind/regenerate ONLY after controller classification of material diff and completed predecessor.
