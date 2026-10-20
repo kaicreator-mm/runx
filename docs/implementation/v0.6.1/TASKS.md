@@ -1,6 +1,6 @@
 # v0.6.1 实施任务包
 
-状态：DRAFT，所有任务 NOT_RUN。本文是可供控制者物化为 Task Issues 的契约草案，尚未发布 dispatch。审计与边界以 [README](README.md)、[AUDIT](AUDIT.md) 为准。
+状态：DRAFT / 原始 CQ00–CQ11 父 concern 种子，所有任务 NOT_RUN，尚未发布 dispatch。本文件保留原方案供审计；2026-10-20 R1 执行规划应读取 [PLANNING-GATE](PLANNING-GATE.md)、[TASK-DAG](TASK-DAG.md) 与 [17 个叶子 Task Packs](TASK-PACKS.md)。叶子契约优先解释 CQ03/CQ05/CQ06/CQ07 的拆分，不得把本表 12 行重复物化为实施 Issues。审计与边界仍以 [README](README.md)、[AUDIT](AUDIT.md) 为准。
 
 ## 1. 共同行为与模型分工
 
