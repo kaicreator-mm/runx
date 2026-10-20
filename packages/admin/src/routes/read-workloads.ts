@@ -92,7 +92,8 @@ export interface WorkloadReadContext extends JobsReadAuthorization, JobsReadPres
   leaseCost(lease: LeaseLike): {hourly:number|null;total:number;currency:string;hours:number};
   sshAccessAvailable(): boolean;
   webSshAvailable(): boolean;
-  sshKeys?: NonNullable<AdminRuntime["sshKeys"]>["list"];
+  /** Read current capability presence per request; absence is explicit. */
+  sshKeys(): ReturnType<NonNullable<AdminRuntime["sshKeys"]>["list"]> | undefined;
   providers(): AdminRuntime["providers"];
   submitDefaults(): {provider:string;regions:string[]};
   errFlash(error?: string): string;
