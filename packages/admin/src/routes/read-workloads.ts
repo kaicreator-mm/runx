@@ -93,7 +93,7 @@ export interface WorkloadReadContext extends JobsReadAuthorization, JobsReadPres
   sshAccessAvailable(): boolean;
   webSshAvailable(): boolean;
   /** Read current capability presence per request; absence is explicit. */
-  sshKeys(): ReturnType<NonNullable<AdminRuntime["sshKeys"]>["list"]> | undefined;
+  sshKeys?: () => ReturnType<NonNullable<AdminRuntime["sshKeys"]>["list"]> | undefined;
   providers(): AdminRuntime["providers"];
   submitDefaults(): {provider:string;regions:string[]};
   errFlash(error?: string): string;
