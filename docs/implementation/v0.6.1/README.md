@@ -1,6 +1,6 @@
 # v0.6.1 — 工程质量与运行收敛
 
-状态：**DRAFT / 可评审实施方案**。日期：2026-10-20。
+状态：**DRAFT / v0.6.1 Planning R1 / Independent Review pending**。日期：2026-10-20。此版本规划仍未通过审核，没有 Product/L2 Freeze、Builder READY 或 Release PASS。
 
 本目录定义一次以行为兼容为前提的维护版本，供架构负责人拆分、审查，由低成本模型分任务实现。它不是已有 Product/L2 Freeze、Builder dispatch、Release PASS 或发版授权。未创建 GitHub Issue，不虚构 issue id、执行状态或依赖完成情况。
 
@@ -11,13 +11,13 @@
 | 提议版本 | **v0.6.1**，工程质量与运行收敛（Engineering Hardening） |
 | 审计源码 | `main@ab0ba86941f3ecd98a129a4e78fe1f193733cc54` |
 | 源码确认 | 本次 `task-new.sh` 刷新镜像后，`origin/main` 与该 SHA 相同 |
-| 规范 | `.dev-standard/VERSION`：ADS 4.0.0，`88aa35a6ac6ceec859c7c1d9114828873842c0c5` |
+| 规范 | 审计时是 ADS 4.0.0 / 88aa35a6；本规划 PR **拟**升级至 ADS 4.14.0 / 584512e8566408bed479192753c12a036309d277，A1_MANUAL_PROTOCOL，合并/源验证前不视为 main 已激活 |
 | 当前规划分支 | `codex/v0.6.1-quality-plan`，仅文档 |
 | 提议集成方式 | Version Branch Mode；控制者在正式执行时建立 `version/v0.6.1`，叶子 Task PR 合入该分支 |
 | 支持边界 | 保持所选基线的单活控制面、单 effective tenant、可信 Worker、at-least-once 及条件能力准入 |
 | 包版本 | 根及包内 `0.1.0` 不在本次规划提交中机械修改；仓库版本与发布包版本映射由交付清单明确 |
 
-本地 refs 未发现 `v0.6.1` tag/同名远端分支。GitHub REST 查询发生 TLS 超时，因此 milestone、未合并 PR 和实时 Issue 状态为 **NOT VERIFIED**；正式执行前重新查询，避免重复版本或冲突任务。
+2026-10-20 GitHub 重新核对：main 与审计基线 ab0ba869 相同，v0.6.1 规划分支只包含文档草案（在本次 R1 追加采纳与 Task Packs）；未发现其他 v0.6.1 Issue。同日有未合并的 v0.6 PR #545/#547/#548/#549/#550/#551/#553，特别是 #549 OCI 查询实现与 CQ04 的 record_json/LIMIT2 约束存在实质差异。正式执行前重新读取它们的当前状态并完成架构处分；本次不自动合并。
 
 v0.6 的发布资格不能由本版本“顺带补签”。本次质量收敛可以形成独立结果；若上游发布 blocker 仍适用，v0.6.1 也不得宣称完整产品 Release PASS。仓库保留的 `verify/v0.6-release-qualification/` 是历史证据入口，必须核对其绑定 SHA 和后续事实。
 
@@ -43,7 +43,7 @@ v0.6 的发布资格不能由本版本“顺带补签”。本次质量收敛可
 - 正确、可配置的网络监听探针，以及有截止时间、无自动重试的 Admin CP 传输。
 - 当前集成 SHA 的回归、性能比较和隔离 Linux 源码交付演练记录。
 
-实现任务为 **CQ00–CQ11 共 12 项**，其中 CQ00 是基线任务、CQ11 是集成与验证任务，CQ01–CQ10 是文档/代码实施任务。每项允许拆成连续小 PR；总范围不因拆 PR 而扩大。
+原草案以 **CQ00–CQ11 共 12 个父 concern** 表示版本范围；R1 把过大的 CQ03/CQ05/CQ06/CQ07 拆为 **17 个叶子 Task Packs、23 条依赖**，仍在原范围内。CQ00 是基线工具与本地测量分工，CQ11 是集成/交付验证。参见 [Planning Gate](PLANNING-GATE.md)、[Task DAG](TASK-DAG.md)、[Task Packs](TASK-PACKS.md)。所有叶子状态为 planned，不存在可执行 dispatch。
 
 ## 4. 不纳入本版本
 
@@ -97,7 +97,7 @@ admin/
 
 ## 7. 执行与责任
 
-完整任务契约、依赖、write set、反例与审查政策在 [TASKS.md](TASKS.md)，验证方案在 [VALIDATION.md](VALIDATION.md)。
+原 12 项分析与工作种子在 [TASKS.md](TASKS.md)；R1 拟采用的叶子契约、依赖、write set、反例与审核政策在 [TASK-PACKS.md](TASK-PACKS.md) 和 [TASK-DAG.md](TASK-DAG.md)，审核与标准采纳入口在 [PLANNING-GATE.md](PLANNING-GATE.md)，验证方案在 [VALIDATION.md](VALIDATION.md)。
 
 架构负责人负责确认版本范围、冻结语义、处理 F3 问题；低成本模型负责已限定的实现、局部测试与报告；敏感任务由独立上下文审查。该分工不要求调用多个模型并行，默认逐项完成，避免低成本模型同时修改共享大文件。
 
