@@ -1,6 +1,6 @@
 # Queued *intent*, not a canonical admitted dispatch.
-# ADS schema dispatch_state enum cannot represent QUEUED directly;
-# readiness/claim requires controller-admitted native DAG and a valid execution profile.
+# ADS dispatch.schema.json dispatch_state enum cannot represent QUEUED directly;
+# readiness/claim requires current controller admission; approved profile=LOCAL_BUILDER plus environment=WEB.
 intent_schema: runx/v0.6.1/queued-builder-intent-v1
 dispatch_id: runx-v0.6.1-CQ00-web-builder-queued-1
 repository: kaicreator-mm/runx
@@ -9,20 +9,28 @@ task: CQ00
 issue: "#560"
 role: builder
 requested_execution_environment: WEB
-requested_execution_profile: WEB_BUILDER  # NOT supported by pinned dispatch.schema.json; pending controller disposition
+execution_profile: LOCAL_BUILDER  # pinned authority enum, not proof of local execution; #558@6285273523
+execution_environment: WEB  # actual requested Web source-authoring environment
+scheduler_origin: LOCAL  # local controller admits, not Web self-dispatch
+operator_kind: chatgpt-web
+operator_id: "chatgpt-web:runx-cq00-web-builder"  # prospective worker attribution; no claim yet
+session_ref: null  # populated by actual claiming operator; cannot assume a session exists
 queue_state: QUEUED
 canonical_dispatch_state: null  # no READY/CLAIMABLE dispatch exists
 admission: PENDING_CONTROLLER_REVIEW
 branch: task/runx-i560-cq00  # NOT CREATED; JIT after admission only
 expected_base_sha: 08d23d732db490fb3e9dd5682059803237be20ca
 requested_head_sha: null
-task_pack_ref: "docs/implementation/v0.6.1/TASK-PACKS.md#CQ00@08d23d732db490fb3e9dd5682059803237be20ca"
+task_pack_ref: "https://github.com/kaicreator-mm/runx/blob/08d23d732db490fb3e9dd5682059803237be20ca/docs/implementation/v0.6.1/TASK-PACKS.md?plain=1#L40-L47"
 execution_pack_ref: ".agent/execution/CQ00/MANIFEST.yaml"
 pinned_standard_revision: 584512e8566408bed479192753c12a036309d277
 agent_freedom: F1_BOUNDED_IMPLEMENTATION
 generated_by: "chatgpt-web:runx-i558-activation"
-issue_dependency_gate: BLOCKED
+issue_dependency_gate: PASS  # controller native readback: #558@6285282093; revalidate at admission
 pack_admission_gate: NOT_RUN
 review_gate: NOT_RUN
 builder_permission: NOT_GRANTED
-next_action: "Controller must verify native 23 edges, correct execution profile and pack currentness, then author a canonical dispatch and explicitly grant READY; not an executor self-claim."
+next_action: "Controller reconfirms 23 native edges (#558@6285282093), reviews ACT-01/02/03 repair, validates profile/env and pack currentness after activation merge, and only then authors admitted canonical READY dispatch. This queued intent cannot be claimed."
+# Do NOT serialize this as a canonical dispatch before controller admission:
+# it intentionally lacks dispatch_state=READY and has no claimed_by/session or live JIT task branch.
+# Control-plane profile (LOCAL_BUILDER) is the allowed authority enum; physical platform remains WEB.
