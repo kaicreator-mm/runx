@@ -85,6 +85,7 @@ export type {
 import { createAdminReadContext } from "./routes/read-context.ts";
 import type { AdminReadContext } from "./routes/read-context.ts";
 import { createReadJobsHandler } from "./routes/read-workloads.ts";
+import { createReadOverviewHandler, createReadSearchHandler } from "./routes/read-overview.ts";
 export { AuthorizedReadPrincipal, ReadContextError, createAdminReadContext } from "./routes/read-context.ts";
 export type {
   AdminReadCapabilities,
@@ -255,7 +256,7 @@ export interface JobLike {
   result?: { state?: string; exit_code?: number | null; message?: string | null } | null;
 }
 
-interface LeaseLike {
+export interface LeaseLike {
   lease_id: string;
   state: string;
   provider: string;
@@ -530,203 +531,32 @@ export function createAdminServer(
 
   // ---- dashboard -------------------------------------------------------------
 
-  app.get("/", async (req, reply) => {
-    const auth = requireRole("viewer")(req, reply);
-    if (!auth) return reply;
-    const tenant = tenantFilter(auth);
-    let jobs: JobLike[] = [];
-    let leases: LeaseLike[] = [];
-    let nodes: { nodes?: { status?: string }[] } = {};
-    let cpStatus = "ok";
-    // S01 (#275 F293-01): each display feed fails independently — a CP error on
-    // one feed renders an explicit unknown state, never a silent 0/empty.
-    let leaseFeedError = false;
-    try {
-      const jobsRaw = await cp.listJobs(tenant ? { tenant } : {});
-      jobs = asArray<JobLike>(jobsRaw, "jobs");
-    } catch (err) {
-      cpStatus = cpError(err);
-    }
-    try {
-      const leasesRaw = (await cp.listLeases()) as { leases?: LeaseLike[] } | LeaseLike[];
-      // S01 (#275 F293-01): effective-tenant pin BEFORE render — the
-      // running-instances section never sees foreign-tenant rows (no foreign
-      // instance/provider/region/cost metadata, no object-existence oracle).
-      leases = asArray<LeaseLike>(leasesRaw, "leases").filter((l) => leaseTenant(l) === tenant);
-    } catch (err) {
-      cpStatus = cpError(err);
-      leaseFeedError = true;
-    }
-    try {
-      nodes = (await cp.listPoolNodes()) as { nodes?: { status?: string }[] };
-    } catch (err) {
-      cpStatus = cpError(err);
-    }
-    const byState = new Map<string, number>();
-    for (const j of jobs) byState.set(j.state ?? "?", (byState.get(j.state ?? "?") ?? 0) + 1);
-    const active = leases.filter((l) => !["Released", "Failed", "Lost"].includes(l.state));
-    const online = (nodes.nodes ?? []).filter((n) => n.status === "online").length;
-    // 新手引导:五项全完成则整卡不渲染。数据全部来自本路由已拉取的 jobs/nodes 与
-    // 本地 runtime/store,不新增 CP 往返。
-    const checklist: { done: boolean; label: string; href: string }[] = [
-      { done: (runtime.localNodes?.list() ?? []).some((n) => n.running) || online > 0, label: "启动一个节点", href: "/nodes" },
-      { done: jobs.length > 0, label: "提交第一个任务", href: "/jobs/new" },
-      { done: jobs.some((j) => j.state === "Completed"), label: "查看调度依据(跑完一个任务)", href: "/jobs" },
-      { done: Boolean(store.getSetting("woodpecker")), label: "配置 CI 集成(Woodpecker)", href: "/woodpecker" },
-      { done: (runtime.sshKeys?.list() ?? []).length > 0, label: "登记 SSH 公钥", href: "/settings" },
-    ];
-    const onboarding = checklist.every((c) => c.done)
-      ? ""
-      : `<div class="card" style="margin:0 0 18px"><b>新手引导</b> <span class="muted">${checklist.filter((c) => c.done).length}/${checklist.length} 已完成:</span>${checklist
-          .map(
-            (c) =>
-              `<div style="display:flex;gap:8px;align-items:center;padding:2px 0${c.done ? ";color:var(--muted)" : ""}"><span style="width:14px;text-align:center">${c.done ? "✓" : "○"}</span><span>${esc(c.label)}</span><a href="${c.href}">${c.done ? "查看" : "前往"} →</a></div>`,
-          )
-          .join("")}</div>`;
-    const providers = runtime.providers ?? [];
-    const allSimulated = providers.length > 0 && providers.every((p) => !p.real);
-    const providerNote = providers.length > 0 ? ` · Provider：${providers.map((p) => `${esc(p.name)}（${p.real ? "真实云" : "模拟"}）`).join("、")}` : "";
-    const embeddedBanner = runtime.embedded
-      ? flash(
-          "ok",
-          `内嵌控制面运行中（单进程模式，无需单独 ecf serve）${providerNote}` +
-            (allSimulated ? "——本机节点上的任务是真实执行，仅弹性云溢出为模拟（配置云凭证后启用真实云）" : ""),
-        )
-      : "";
-    const jobName = (j: JobLike): string => j.spec?.job?.idempotency_key ?? (j.job_id ?? j.id ?? "").slice(0, 12);
-    const resultCell = (j: JobLike): string => {
-      if (j.result?.exit_code != null) return `${(j.result.exit_code as number) === 0 ? "✓" : "✗"} 退出码 ${esc(j.result.exit_code)}`;
-      if (j.state === "Failed") return esc(String(j.result?.message ?? "失败").slice(0, 60));
-      return "—";
-    };
-    const recent = [...jobs]
-      .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")))
-      .slice(0, 12)
-      .map((j) => [
-        `<a href="/jobs/${escAttr(j.job_id ?? j.id)}" class="mono">${esc(jobName(j))}</a>`,
-        pill(j.state),
-        fmtTime(j.created_at),
-        resultCell(j),
-      ]);
-    const quickActions = `<div class="actions">
-      ${ROLE_RANK[auth.user.role] >= ROLE_RANK.operator ? `<a class="btn" href="/jobs/new">＋ 提交任务</a>` : ""}
-      ${runtime.localNodes ? `<a class="btn ghost" href="/nodes">▶ 启动本机节点</a>` : ""}
-      <a class="btn ghost" href="/jobs">查看全部任务</a>
-    </div>${refreshButton()}`;
-    return reply.type("text/html").send(
-      page(
-        auth,
-        "概览",
-        "dashboard",
-        `${embeddedBanner}
-        ${cpStatus !== "ok" ? flash("err", `控制面连接异常：${cpStatus}`) : ""}
-        ${onboarding}
-        ${quickActions}
-        <div class="cards">
-          ${card("运行中", byState.get("Running") ?? 0)}
-          ${card("排队 / 调度中", (byState.get("Queued") ?? 0) + (byState.get("Placing") ?? 0) + (byState.get("Acquiring") ?? 0))}
-          ${card("已完成", byState.get("Completed") ?? 0)}
-          ${card("失败", byState.get("Failed") ?? 0)}
-          ${card("在线节点", `${online}/${(nodes.nodes ?? []).length}`)}
-          ${card("使用中的云资源", active.length)}
-        </div>
-        <h2>最近任务</h2>
-        ${table(["任务", "状态", "提交时间", "结果"], recent, "还没有任务，点上方「提交任务」开始")}
-        ${leaseFeedError ? leaseFeedUnknown() : activeLeaseSection(leases)}`,
-        true,
-      ),
-    );
-  });
-
-  // ---- 全局搜索 -----------------------------------------------------------------
-
-  app.get("/search", async (req, reply) => {
-    const auth = requireRole("viewer")(req, reply);
-    if (!auth) return reply;
-    const q = String((req.query as Record<string, string>).q ?? "").trim();
-    if (q === "") return reply.redirect("/");
-    // 前缀快捷跳转:输入已知 ID 形态直接落到对应页面,不做文本匹配
-    const prefixHops: [RegExp, string][] = [
-      [/^job-/i, "/jobs"],
-      [/^(ni-|m-|img-)/i, "/images"],
-      [/^(l-|i-|ins-|skey-)/i, "/leases"],
-      [/^(local-|node)/i, "/nodes"],
-    ];
-    for (const [re, target] of prefixHops) {
-      if (re.test(q)) return reply.redirect(target);
-    }
-    const low = q.toLowerCase();
-    const hit = (v: unknown): boolean => String(v ?? "").toLowerCase().includes(low);
-    const cpDown = `<p class="muted">控制面不可达</p>`;
-
-    // 任务:全量拉取后按 幂等键 / job_id / 租户 过滤(不区分大小写,最多 10 条)。
-    // S01 (#275): rows are additionally pinned to the caller's deployment
-    // tenant — search never surfaces foreign-tenant jobs/leases to anyone.
-    const pinnedTenant = tenantFilter(auth);
-    let jobErr = false;
-    let jobRows: string[][] = [];
-    try {
-      const jobs = asArray<JobLike>(await cp.listJobs(), "jobs");
-      jobRows = jobs
-        .filter((j) => (j.spec?.job?.tenant ?? j.tenant ?? "default") === pinnedTenant)
-        .filter((j) => hit(j.spec?.job?.idempotency_key) || hit(j.job_id ?? j.id) || hit(j.tenant) || hit(j.spec?.job?.tenant))
-        .slice(0, 10)
-        .map((j) => [
-          `<a href="/jobs/${escAttr(j.job_id ?? j.id)}" class="mono">${esc(j.spec?.job?.idempotency_key ?? (j.job_id ?? j.id ?? "").slice(0, 12))}</a>`,
-          pill(j.state),
-          esc(j.spec?.job?.tenant ?? j.tenant ?? ""),
-          fmtTime(j.created_at),
-        ]);
-    } catch {
-      jobErr = true;
-    }
-
-    // 租约:lease_id / resource_id 包含
-    let leaseErr = false;
-    let leaseRows: string[][] = [];
-    try {
-      const leases = asArray<LeaseLike>(await cp.listLeases(), "leases");
-      leaseRows = leases
-        .filter((l) => leaseTenant(l) === pinnedTenant)
-        .filter((l) => hit(l.lease_id) || hit(l.resource_id))
-        .slice(0, 10)
-        .map((l) => [
-          `<a href="/leases" class="mono">${esc(l.lease_id)}</a>`,
-          pill(l.state),
-          esc(l.provider),
-          l.resource_id ? `<a href="/instances/${escAttr(l.resource_id)}" class="mono">${esc(l.resource_id)}</a>` : `<span class="muted">—</span>`,
-          esc(l.region ?? ""),
-        ]);
-    } catch {
-      leaseErr = true;
-    }
-
-    // 本机节点 / 镜像 / SSH 公钥:来自本地 dev runtime,按名称包含过滤
-    const nodeRows = (runtime.localNodes?.list() ?? [])
-      .filter((n) => hit(n.node_id))
-      .slice(0, 10)
-      .map((n) => [`<a href="/nodes" class="mono">${esc(n.node_id)}</a>`, pill(n.running ? "online" : "offline"), `${esc(n.cpu)}核 / ${esc(n.memory_gib)}GB`]);
-    const imageRows = (runtime.nodeImages?.revisions() ?? [])
-      .filter((r) => hit(r.revision_id) || hit(r.notes))
-      .slice(0, 10)
-      .map((r) => [`<a href="/images" class="mono">${esc(r.revision_id)}</a>`, fmtTime(r.created_at), esc(r.notes || "")]);
-    const keyRows = (runtime.sshKeys?.list() ?? [])
-      .filter((k) => hit(k.name))
-      .slice(0, 10)
-      .map((k) => [`<a href="/settings" class="mono">${esc(k.name)}</a>`, k.source === "env" ? "环境变量" : "手工添加"]);
-
-    const nothing = !jobErr && !leaseErr && jobRows.length + leaseRows.length + nodeRows.length + imageRows.length + keyRows.length === 0;
-    const body = `<h1>搜索 “${esc(q)}”</h1>
-      ${nothing ? `<div class="flash">没有匹配——试试 <code class="k">job-</code> / <code class="k">i-</code> / <code class="k">ni-</code> 等前缀,直接跳转任务/租约/镜像页。</div>` : ""}
-      <h2>任务</h2>${jobErr ? cpDown : table(["任务", "状态", "租户", "提交时间"], jobRows, "没有匹配的任务")}
-      <h2>租约</h2>${leaseErr ? cpDown : table(["租约", "状态", "云商", "实例", "区域"], leaseRows, "没有匹配的租约")}
-      ${runtime.localNodes ? `<h2>本机节点</h2>${table(["节点", "状态", "容量"], nodeRows, "没有匹配的节点")}` : ""}
-      ${runtime.nodeImages ? `<h2>镜像</h2>${table(["Revision", "创建于", "备注"], imageRows, "没有匹配的镜像")}` : ""}
-      ${runtime.sshKeys ? `<h2>SSH 公钥</h2>${table(["名称", "来源"], keyRows, "没有匹配的公钥")}` : ""}`;
-    return reply.type("text/html").send(page(auth, `搜索 ${q}`, "", body));
-  });
+  // CQ05B: read overview/search are separately registered at original order,
+  // with finite tenant-scoped CP reads and server-owned auth/page renderers.
+  const overviewReads = {
+    requireViewer: (req: FastifyRequest, reply: FastifyReply) => requireRole("viewer")(req, reply),
+    tenantFilter: (auth: AuthCtx) => tenantFilter(auth),
+    canOperate: (auth: AuthCtx) => ROLE_RANK[auth.user.role] >= ROLE_RANK.operator,
+    listJobs: (params?: {tenant?: string}) => cp.listJobs(params),
+    listLeases: () => cp.listLeases(),
+    listPoolNodes: () => cp.listPoolNodes(),
+    cpError: (error: unknown) => cpError(error),
+    leaseTenant: (lease: LeaseLike) => leaseTenant(lease),
+    activeLeaseSection: (leases: LeaseLike[]) => activeLeaseSection(leases),
+    leaseFeedUnknown: () => leaseFeedUnknown(),
+    hasWoodpeckerSetting: () => Boolean(store.getSetting("woodpecker")),
+    localNodes: runtime.localNodes ? () => runtime.localNodes!.list() : undefined,
+    nodeImages: runtime.nodeImages ? () => runtime.nodeImages!.revisions() : undefined,
+    sshKeys: runtime.sshKeys ? () => runtime.sshKeys!.list() : undefined,
+    providers: runtime.providers ?? [],
+    embedded: Boolean(runtime.embedded),
+    page: (auth: AuthCtx, title: string, active: string, body: string, refresh?: boolean) => page(auth, title, active, body, refresh),
+  };
+  app.get("/", createReadOverviewHandler(overviewReads));
+  app.get("/search", createReadSearchHandler(overviewReads));
 
   // ---- jobs ------------------------------------------------------------------
+
 
   // CQ05B: GET /jobs read logic lives in the bounded workloads registrar.
   app.get("/jobs", createReadJobsHandler(
