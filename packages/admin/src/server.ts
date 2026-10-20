@@ -549,8 +549,8 @@ export function createAdminServer(
     localNodes: runtime.localNodes ? () => runtime.localNodes!.list() : undefined,
     nodeImages: runtime.nodeImages ? () => runtime.nodeImages!.revisions() : undefined,
     sshKeys: runtime.sshKeys ? () => runtime.sshKeys!.list() : undefined,
-    providers: runtime.providers ?? [],
-    embedded: Boolean(runtime.embedded),
+    providers: () => runtime.providers ?? [],
+    embedded: () => Boolean(runtime.embedded),
     page: (auth: AuthCtx, title: string, active: string, body: string, refresh?: boolean) => page(auth, title, active, body, refresh),
   };
   app.get("/", createReadOverviewHandler(overviewReads));
@@ -574,8 +574,8 @@ export function createAdminServer(
     listLeases: () => cp.listLeases(),
     leaseTenant: (lease) => leaseTenant(lease),
     leaseCost: (lease) => leaseCost(lease),
-    sshAccessAvailable: Boolean(runtime.sshAccess),
-    webSshAvailable: Boolean(runtime.webSsh),
+    sshAccessAvailable: () => Boolean(runtime.sshAccess),
+    webSshAvailable: () => Boolean(runtime.webSsh),
     sshKeys: runtime.sshKeys ? () => runtime.sshKeys!.list() : undefined,
     providers: runtime.providers,
     submitDefaults: () => submitDefaults(),

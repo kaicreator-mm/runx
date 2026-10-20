@@ -20,8 +20,8 @@ export interface OverviewReadPorts {
   localNodes?: NonNullable<AdminRuntime["localNodes"]>["list"];
   nodeImages?: NonNullable<AdminRuntime["nodeImages"]>["revisions"];
   sshKeys?: NonNullable<AdminRuntime["sshKeys"]>["list"];
-  providers: NonNullable<AdminRuntime["providers"]>;
-  embedded: boolean;
+  providers(): NonNullable<AdminRuntime["providers"]>;
+  embedded(): boolean;
   page(auth: AuthCtx, title: string, active: string, body: string, refresh?: boolean): string;
 }
 
@@ -87,10 +87,10 @@ export function createReadOverviewHandler(ctx: OverviewReadPorts) {
               `<div style="display:flex;gap:8px;align-items:center;padding:2px 0${c.done ? ";color:var(--muted)" : ""}"><span style="width:14px;text-align:center">${c.done ? "✓" : "○"}</span><span>${esc(c.label)}</span><a href="${c.href}">${c.done ? "查看" : "前往"} →</a></div>`,
           )
           .join("")}</div>`;
-    const providers = ctx.providers ?? [];
+    const providers = ctx.providers() ?? [];
     const allSimulated = providers.length > 0 && providers.every((p) => !p.real);
     const providerNote = providers.length > 0 ? ` · Provider：${providers.map((p) => `${esc(p.name)}（${p.real ? "真实云" : "模拟"}）`).join("、")}` : "";
-    const embeddedBanner = ctx.embedded
+    const embeddedBanner = ctx.embedded()
       ? flash(
           "ok",
           `内嵌控制面运行中（单进程模式，无需单独 ecf serve）${providerNote}` +

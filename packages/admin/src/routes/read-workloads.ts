@@ -90,8 +90,8 @@ export interface WorkloadReadContext extends JobsReadAuthorization, JobsReadPres
   listLeases(): Promise<unknown>;
   leaseTenant(lease: LeaseLike): string;
   leaseCost(lease: LeaseLike): {hourly:number|null;total:number;currency:string;hours:number};
-  sshAccessAvailable: boolean;
-  webSshAvailable: boolean;
+  sshAccessAvailable(): boolean;
+  webSshAvailable(): boolean;
   sshKeys?: NonNullable<AdminRuntime["sshKeys"]>["list"];
   providers: AdminRuntime["providers"];
   submitDefaults(): {provider:string;regions:string[]};
@@ -300,11 +300,11 @@ export function createReadLeasesHandler(ctx: WorkloadReadContext) {
           ctx.canOperate(auth) && !["Released", "Failed", "Lost"].includes(l.state)
             ? `<form method="post" action="/leases/${escAttr(l.lease_id)}/release" class="inline">${ctx.csrfField(auth)}<input type="hidden" name="reason" value="admin manual release"><button class="danger" type="submit">释放</button></form>`
             : "",
-          ctx.sshAccessAvailable && auth.user.role === "admin" && l.resource_id && !["Released", "Failed", "Lost"].includes(l.state)
+          ctx.sshAccessAvailable() && auth.user.role === "admin" && l.resource_id && !["Released", "Failed", "Lost"].includes(l.state)
             ? `<form method="post" action="/leases/${escAttr(l.lease_id)}/ssh-open" class="inline">${ctx.csrfField(auth)}<input name="source_ip" placeholder="你的出口 IP" required size="12" style="width:130px;padding:4px 6px" data-remember><button type="submit" title="临时放行 SSH（随机高端口 + 临时公网 IP）">SSH ▸</button></form>` +
               `<form method="post" action="/leases/${escAttr(l.lease_id)}/ssh-close" class="inline">${ctx.csrfField(auth)}<button class="ghost" type="submit" title="撤销放行并释放临时 EIP">关闭</button></form>`
             : "",
-          ctx.webSshAvailable && ctx.canOperate(auth) && l.resource_id && !["Released", "Failed", "Lost"].includes(l.state)
+          ctx.webSshAvailable() && ctx.canOperate(auth) && l.resource_id && !["Released", "Failed", "Lost"].includes(l.state)
             ? `<form method="post" action="/leases/${escAttr(l.lease_id)}/webssh" class="inline" target="_blank">${ctx.csrfField(auth)}<button type="submit" title="浏览器终端（经管理主机内网中转，15 分钟空闲自动断开）">⌨ 终端</button></form>` +
               `<form method="post" action="/leases/${escAttr(l.lease_id)}/webssh-close" class="inline">${ctx.csrfField(auth)}<button class="ghost" type="submit" title="立即关闭网页终端">断开</button></form>`
             : "",
@@ -321,7 +321,7 @@ export function createReadLeasesHandler(ctx: WorkloadReadContext) {
           `<h1>云资源（弹性租约）</h1>
           ${ctx.errFlash(q.err)}${flash("ok", q.ok)}
           <p class="muted">固定池不够用时，系统会在云端临时开通机器（优先 Spot），任务结束后自动释放。这里查看/管理这些租约。共 ${total} 条（运行中 ${liveCount} 台，累计费用 ¥${liveSpend.toFixed(3)}），按创建时间倒序。</p>
-          ${ctx.sshAccessAvailable ? `<p class="muted">SSH ▸：临时放行 SSH——随机高端口只对你的出口 IP 开放，实例无公网 IP 时自动临时绑定 EIP（关闭时释放）。需要在配置里设置 SSH 公钥（<code class="k">ssh.publicKey</code>）并在镜像内应用端口（scripts/node-image-prepare.sh）。</p>` : ""}
+          ${ctx.sshAccessAvailable() ? `<p class="muted">SSH ▸：临时放行 SSH——随机高端口只对你的出口 IP 开放，实例无公网 IP 时自动临时绑定 EIP（关闭时释放）。需要在配置里设置 SSH 公钥（<code class="k">ssh.publicKey</code>）并在镜像内应用端口（scripts/node-image-prepare.sh）。</p>` : ""}
           ${refreshButton()}
           ${table(["租约", "状态", "用途", "云商", "规格", "区域", "实例", "到期时间", "费用", "操作"], rows)}
           ${pager("/leases", pageNum, PAGE_SIZE, total)}`,

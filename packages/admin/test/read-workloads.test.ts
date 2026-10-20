@@ -41,4 +41,30 @@ describe("CQ05B workload read handler", () => {
     expect(rendered).not.toContain('method="post"');
     expect(reply.type).toHaveBeenCalledWith("text/html");
   });
+
+  it("rejects foreign job detail before logs, evidence and artifacts fan-out", async () => {
+    const { createReadJobDetailHandler }=await import("../src/routes/read-workloads.ts");
+    const getJob=vi.fn(async()=>({job:{job_id:"job-foreign",state:"Running",spec:{job:{tenant:"foreign"}}}}));
+    const getJobLogs=vi.fn(async()=>({logs:[]}));
+    const getJobEvidence=vi.fn(async()=>({decision:{}}));
+    const getJobArtifacts=vi.fn(async()=>({artifacts:[]}));
+    const handler=createReadJobDetailHandler({
+      requireViewer:()=>own,requireOperator:()=>own,tenantFilter:()=>own.user.tenant,canOperate:()=>false,
+      page:()=>"",csrfField:()=>"",cpError:String,getJob,getJobLogs,getJobEvidence,getJobArtifacts,
+      listLeases:async()=>[],leaseTenant:()=>own.user.tenant,
+      leaseCost:()=>({hourly:null,total:0,currency:"CNY",hours:0}),
+      sshAccessAvailable:()=>false,webSshAvailable:()=>false,
+      providers:[],submitDefaults:()=>({provider:"",regions:[]}),errFlash:()=>"",
+      page403:()=>"<forbidden>",estimatedCost:()=>null,jobSteps:()=>"",
+    });
+    const reply={status:vi.fn().mockReturnThis(),type:vi.fn().mockReturnThis(),send:vi.fn().mockReturnThis()};
+    await handler({params:{id:"job-foreign"}} as never,reply as never);
+    expect(reply.status).toHaveBeenCalledWith(403);
+    expect(reply.send).toHaveBeenCalledWith("<forbidden>");
+    expect(getJob).toHaveBeenCalledOnce();
+    expect(getJobLogs).not.toHaveBeenCalled();
+    expect(getJobEvidence).not.toHaveBeenCalled();
+    expect(getJobArtifacts).not.toHaveBeenCalled();
+  });
+
 });
