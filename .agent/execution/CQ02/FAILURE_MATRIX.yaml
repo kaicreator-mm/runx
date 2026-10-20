@@ -1,0 +1,25 @@
+version: v0.6.1
+task: CQ02
+source_base: 801c1b53473428ebef9e30d054ba52281c075d9b
+default_gate: NOT_RUN
+failures:
+  - id: F01
+    trigger: Any historical literal signing byte or proof hex drift
+    classification: FAIL
+    action: Restore exact single shared byte codec
+  - id: F02
+    trigger: Legacy Admin or CP exported helper missing or not identical by reference
+    classification: FAIL
+    action: Restore explicit compatibility re-exports
+  - id: F03
+    trigger: Validator, nonce, clock, constant-time compare, role, tenant or auth authority moves into contracts
+    classification: FAIL
+    action: Reject architecture expansion
+  - id: F04
+    trigger: Missing or forged Linux Node24 test evidence
+    classification: NOT_RUN
+    action: Request separate local validator without PASS inference
+  - id: F05
+    trigger: Material version head or contract/AGENTS drift before integration
+    classification: PACK_STALE_MATERIAL
+    action: Controller compare and rebind before merge
