@@ -11,6 +11,12 @@
 注：历史文档引用的 `ephemeral-compute-fabric-prd-v0.2-frozen.md` 文件不在仓库内
 （规划权威缺口记录于 L2 §0）；v0.3 范围以上述 PRD-v0.3-SCOPE-AUTHORITY 为准。
 
+## Current development and qualification status (2026-10-20)
+
+**Source of truth:** [Current documentation and support matrix](docs/README.md), [v0.6.1 version Issue #559](https://github.com/kaicreator-mm/runx/issues/559) and [frozen Task DAG](docs/implementation/v0.6.1/TASK-DAG.md). `version/v0.6.1` is an **in-progress engineering-hardening branch**, not a released/qualified replacement for v0.6. Individual task tests and historical v0.3/v0.6 real-environment tuples do not imply v0.6.1 Release PASS; final qualification is CQ11 (#576).
+
+**Toolchain from package.json:** Node >=24 (Node 24 tested for CQ00), pnpm 10.15.1, pnpm-workspace `packages/*`; `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test`. Real cloud credentials are **not** required for offline unit tests. For actual runtime/deployment, check current supported capability/health/qualification separately.
+
 ## Monorepo 布局
 
 ```text
@@ -60,7 +66,7 @@ Woodpecker / Generic Job API
 ## 快速开始
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile
 pnpm typecheck          # 全仓类型检查
 pnpm test               # 全部单测（vitest，无真实云调用）
 
@@ -97,7 +103,7 @@ ECF_ADMIN_BOOTSTRAP_PASSWORD=<你的初始密码> node packages/cli/src/main.ts 
 - **P3/G3 Runtime = 不可变 OCI digest**；Node Image 固定 revision（AC5），~5 GiB 系统盘目标
 - **P9 凭据不进镜像**：Worker 无云控制凭证，存储走任务级短期凭证（§16.3）
 
-## 状态
+## v0.3 historical release-candidate record
 
 **v0.3 release candidate `bd4237f`**（tree `f0edcdb5`）：冻结 DAG 全部任务已接受/合并
 （S001/D001/D002/D003/W001/I001/V001/E001+E002/N001+N002/INT001 及支持泳道），
@@ -109,6 +115,9 @@ Release Qualification 矩阵见
 Task/PR PASS ≠ Release PASS，最终 Release 判定归 Version Controller。
 
 ## 文档
+
+**当前索引**
+- [docs/README.md](docs/README.md) — 版本与支持状态（配置/健康/资格/支持分别陈述）
 
 **上手与使用**
 - [docs/GUIDE-quickstart.md](docs/GUIDE-quickstart.md) — 5 分钟跑通最小闭环（dev 全链路）
