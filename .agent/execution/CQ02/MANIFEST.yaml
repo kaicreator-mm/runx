@@ -1,0 +1,40 @@
+pack_id: runx-v0.6.1-CQ02-jit-801c1b53-r1
+task_id: CQ02
+parent_issue: '#562'
+repository: kaicreator-mm/runx
+version: v0.6.1
+base_sha: 801c1b53473428ebef9e30d054ba52281c075d9b
+task_pack_ref: https://github.com/kaicreator-mm/runx/blob/08d23d732db490fb3e9dd5682059803237be20ca/docs/implementation/v0.6.1/TASK-PACKS.md#pack-cq02--canonical-assertion-bytes
+branch: task/runx-i562-cq02
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+pinned_standard_revision: 584512e8566408bed479192753c12a036309d277
+generated_by: chatgpt-web:runx-v061-controller
+generated_at: '2026-10-20'
+dependency_completion:
+  - issue: '#560'
+    state: closed
+    integration_commit: 801c1b53473428ebef9e30d054ba52281c075d9b
+    source: native_issue_blocked_by_readback
+material_paths:
+  - AGENTS.md
+  - .dev-standard/
+  - docs/implementation/v0.6.1/TASK-PACKS.md
+  - docs/implementation/v0.6.1/TASK-DAG.md
+  - packages/contracts/src/
+  - packages/contracts/test/
+  - packages/admin/src/application-api.ts
+  - packages/control-plane/src/application-gateway.ts
+  - packages/admin/test/
+  - packages/control-plane/test/
+  - package.json
+  - pnpm-lock.yaml
+core_artifacts:
+  - MANIFEST.yaml
+  - EXECUTION_CONTRACT.md
+  - TEST_MATRIX.yaml
+  - FAILURE_MATRIX.yaml
+  - IMPLEMENTATION_MAP.md
+  - REVIEW_CHECKLIST.md
+retention: full-provenance
+package_excluded: true
+pack_state_at_generation: PACK_CURRENT
