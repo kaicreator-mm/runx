@@ -22,7 +22,6 @@ import {
   buildInputFingerprint,
 } from "@ecf/contracts";
 import { SqliteStore } from "../../packages/control-plane/src/store/sqlite.ts";
-import { SCHEMA_SQL } from "../../packages/control-plane/src/store/schema.ts";
 import { RuntimeRevisionService } from "../../packages/control-plane/src/runtime-revisions.ts";
 import { resolveV06OciAssignment } from "../../packages/control-plane/src/v06-oci-assignment-owner.ts";
 
@@ -215,14 +214,49 @@ describe("CQ00 real SQLite / OCI baseline (not a CI performance threshold)", () 
         });
       }
       expect(observations).toHaveLength(5);
+      // A=100 repeats the exact product resolver against one real populated
+      // SqliteStore. It is NOT a real CP heartbeat/reaper integration probe.
+      const aCount = Number(process.env["CQ00_ACQUIRING"] ?? 1);
+      if (aCount !== 1 && aCount !== 100) throw Error("CQ00_ACQUIRING must be 1 or 100");
+      let scanned=0;
+      const cadenceStart=performance.now();
+      for(let a=0;a<aCount;a++){
+        const result=resolveV06OciAssignment({
+          store: { listRevisions: () => { const all=store!.listRevisions();scanned+=all.length;return all; } },
+          ref:{image:repo,digest:digest("b")},jobTenant:"tenant-a",deploymentTenant:"tenant-a",
+        });
+        expect(result.kind).toBe("qualified");
+      }
+      const cadenceMs=performance.now()-cadenceStart;
       // Numeric results intentionally do not assert a performance threshold.
       // The final CQ11 comparison must use identical runtime, fixture and profile.
       console.log("CQ00_SQLITE_BASELINE " + JSON.stringify({
         schema: "runx/cq00/sqlite-baseline-v1", product_path: "real-SqliteStore",
         load_path: "SqliteStore.insertPrebuiltReady+RuntimeRevisionService",
         scale, sample_count: 30, warmups: 5, observations,
+        repeated_oci_resolver_calls:aCount,repeated_parsed_rows:scanned,
+        repeated_elapsed_ms:Number(cadenceMs.toFixed(3)),
+        real_heartbeat_reaper:"NOT_RUN_UNTIL_LOCAL_VALIDATOR",
         qualification: "OBSERVATION_ONLY_NOT_REAL_HOST_QUALIFICATION",
       }));
+      // The actual SqliteStore already wrote this file-backed database.
+      // Close its single-active connection BEFORE a separate read-only
+      // EXPLAIN; do not create a second Store owner.
+      store.close(); store=undefined;
+      const inspect=new DatabaseSync(dbPath,{readOnly:true});
+      try {
+        const indexes=inspect.prepare(
+          "SELECT name, sql FROM sqlite_master WHERE type='index' AND tbl_name='runtime_revisions' ORDER BY name",
+        ).all();
+        const plan=inspect.prepare(
+          "EXPLAIN QUERY PLAN SELECT record_json FROM runtime_revisions ORDER BY created_at ASC, revision_id ASC",
+        ).all();
+        console.log("CQ00_SQLITE_QUERY_PLAN " + JSON.stringify({
+          schema:"runx/cq00/query-plan-v1",
+          actual_database:true, scale, indexes, query_plan:plan,
+          optimization_verdict:"NOT_CLAIMED_BASELINE_ONLY",
+        }));
+      } finally {inspect.close();}
     } finally {
       store?.close();
       rmSync(dir, { recursive: true, force: true });
