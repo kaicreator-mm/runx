@@ -41,11 +41,14 @@ export function classifyMeResponse(input) {
 export function validateProbeObservations(data) {
   if (!data || data.schema !== "runx/cq00/admin-read-only-observation-v1")
     return { valid: false, reason: "PROBE_SCHEMA_INVALID" };
-  const controls = [...(data.before?.raw ?? []), ...(data.after?.raw ?? [])];
-  if (controls.length === 0 || !controls.every(x => classifyMeResponse(x).valid))
+  const before=data.before?.raw ?? [];
+  const after=data.after?.raw ?? [];
+  if (before.length === 0 || after.length === 0 ||
+      ![...before,...after].every(x => classifyMeResponse(x).valid))
     return { valid: false, reason: "AUTH_CONTROL_INVALID" };
   const during = data.during?.raw ?? [];
-  if (during.some(x => x.kind === "response" && !classifyMeResponse(x).valid))
+  if (during.length === 0 ||
+      during.some(x => x.kind === "response" && !classifyMeResponse(x).valid))
     return { valid: false, reason: "DURING_AUTH_OR_ROUTE_INVALID" };
   const storage = data.storage;
   if (!storage) return { valid:false, reason:"STORAGE_OBSERVATION_MISSING" };
