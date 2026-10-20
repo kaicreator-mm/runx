@@ -96,7 +96,7 @@ import type { ConsoleObservation, ReadOutcome } from "./observations/types.ts";
 import { transportErrorCode } from "./observations/redaction.ts";
 import {
   projectReadOutcome, observation, provenanceOf, timestampTrust,
-  isParseableTimestamp, resolveFreshness, incompleteWindowObservation,
+  isParseableTimestamp, resolveFreshness, incompleteWindowObservation, httpDetail,
 } from "./observations/core.ts";
 export {
   OWNER_DOMAIN_JOB_SUMMARY, OWNER_DOMAIN_NODE_IMAGE, OWNER_DOMAIN_RUNTIME_REVISION,

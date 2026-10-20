@@ -159,7 +159,7 @@ export function observation<V>(
   };
 }
 
-function httpDetail(source: string, status: number): string {
+export function httpDetail(source: string, status: number): string {
   return `HTTP ${status} from ${source}`;
 }
 
