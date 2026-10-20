@@ -19,6 +19,12 @@ Run on clean nonroot Linux using the actual child Node 24 and pnpm 10.15.1 with 
 
 Use a disposable source worktree and test root. Report any timeouts and unsupported platform cases as BLOCKED or NOT_RUN, never inferred PASS.
 
+After the local Validator has started an isolated real Admin with a disposable authenticated test identity, the external-process same-Admin scan/responsiveness driver is:
+
+    CQ00_TEST_ADMIN_TOKEN=<test-only-token-in-local-env> node scripts/quality/cq00-admin-probe.mjs --base http://127.0.0.1:<local-port> --count 30 --timeout-ms 2500
+
+Do not place real tokens in chat, command transcripts, GitHub files or raw stdout; set CQ00_TEST_ADMIN_TOKEN or CQ00_TEST_ADMIN_COOKIE through the local validator's secret-safe environment injection. No Admin server is started by this driver. The external driver bounds response body reads (2 MiB), each request wall-clock timeout, loopback endpoint and prohibits redirects; it measures the same Admin process /storage call while /api/v1/me is polled. Unauthorized status, unsupported /storage route or missing test identity must be reported as invalid fixture/BLOCKED, not a performance PASS.
+
 ## Probe truth boundaries
 
 - cq00-ast.mjs: deterministic TypeScript AST inventory, direct function branchSites excluding nested functions, import graph; NOT cyclomatic complexity, code coverage or correctness.
