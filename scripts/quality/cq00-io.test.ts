@@ -70,6 +70,35 @@ describe("CQ00 AST metric and baseline drivers", () => {
     }
     expect(percentile([1,2,3,4],0.95)).toBe(4);
   });
+  it("observes actual CpClient mutation timeout at slow headers/body without replay", async () => {
+    const socket=await makeLoopbackFixture({delayMs:250});
+    try {
+      for(const mode of ["slow-mutate-headers","slow-mutate-body"]){
+        let transportCalls=0;
+        const client=new CpClient(socket.url,{
+          fetchImpl:(input, opts) => {
+            transportCalls++;
+            expect(opts?.method).toBe("POST");
+            const requested=String(input);
+            expect(requested).toContain("/v1/jobs");
+            return fetch(socket.url+"/"+mode,{...opts,signal:AbortSignal.timeout(70),redirect:"manual"});
+          },
+        });
+        const before=socket.counts.mutates;
+        // The current product CpClient has no own deadline; injected external
+        // fetch timeout is a test harness capability, not CQ09 acceptance.
+        await expect(client.submitJob({kind:"cq00-synthetic"})).rejects.toThrow();
+        expect(transportCalls).toBe(1);
+        expect(socket.counts.mutates-before).toBe(1);
+      }
+      expect(socket.counts.delayedMutations).toBe(2);
+      console.log("CQ00_CPCLIENT_TIMEOUT "+JSON.stringify({
+        source:"packages/admin/src/cp-client.ts",slow_mutations:socket.counts.delayedMutations,
+        calls:socket.counts.mutates,external_abort_only:true,
+        product_deadline:"NOT_CLAIMED_CQ09",
+      }));
+    } finally {await socket.cleanup();}
+  });
   it("never follows off-origin redirects or reads response bodies without a cap", async () => {
     const socket=await makeLoopbackFixture({delayMs:50});
     const fetchBase=globalThis.fetch;
