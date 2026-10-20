@@ -79,10 +79,22 @@ export function percentile(numbers, fraction) {
 export async function makeLoopbackFixture({ delayMs = 250 } = {}) {
   if (!Number.isSafeInteger(delayMs) || delayMs < 1 || delayMs > 5000) throw Error("invalid delay");
   const timers = new Set();
-  const counts = { mutates: 0, health: 0 };
+  const counts = { mutates: 0, health: 0, redirectRequests: 0, oversizedRequests: 0, delayedMutations: 0 };
   const server = createServer((req,res)=>{
     const path = new URL(req.url ?? "/", "http://localhost").pathname;
-    if (path === "/v1/jobs") {
+    if (path === "/redirect-off-origin") {
+      counts.redirectRequests++;
+      res.writeHead(302, { location: "https://example.invalid/cq00-forbidden-redirect" });
+      res.end();
+      return;
+    }
+    if (path === "/oversize") {
+      counts.oversizedRequests++;
+      res.writeHead(200, { "content-type":"application/octet-stream" });
+      res.end(Buffer.alloc(512 * 1024, 65));
+      return;
+    }
+    if (path === "/v1/jobs" && req.method === "POST") {
       counts.mutates++;
       res.writeHead(200, {"content-type":"application/json"});
       res.end('{"job_id":"cq00-synthetic"}');
@@ -130,19 +142,48 @@ export async function makeLoopbackFixture({ delayMs = 250 } = {}) {
   };
 }
 /** External driver timeout: NOT a claim that product has a deadline. */
+export const CQ00_MAX_RESPONSE_BYTES = 64 * 1024;
+
+/** Bounded external harness fetch, never follow redirects or make a remote request. */
 export async function externallyBoundedFetch(input, opts={}) {
   const parsed=new URL(input);
-  if (!["localhost","127.0.0.1","::1","[::1]"].includes(parsed.hostname))
-    throw Error("CQ00 only permits loopback destinations");
+  if (parsed.protocol !== "http:" ||
+      !["localhost","127.0.0.1","::1","[::1]"].includes(parsed.hostname) ||
+      parsed.username || parsed.password || parsed.hash)
+    throw Error("CQ00 only permits unauthenticated HTTP loopback destinations");
   const milliseconds=opts.timeoutMs ?? 200;
   if (!Number.isInteger(milliseconds)||milliseconds<10||milliseconds>5000) throw Error("invalid driver deadline");
+  if (!["GET","POST"].includes(opts.method??"GET")) throw Error("invalid CQ00 method");
   const controller=new AbortController();
-  const timer=setTimeout(()=>controller.abort("CQ00_EXTERNAL_DRIVER_TIMEOUT"), milliseconds);
+  const timer=setTimeout(()=>controller.abort("CQ00_EXTERNAL_DRIVER_TIMEOUT"),milliseconds);
   const start=performance.now();
+  let response;
   try {
-    const response=await fetch(input,{method:opts.method??"GET",signal:controller.signal});
-    const text=await response.text(); // Abort still covers slow BODY
-    return {kind:"response",status:response.status,elapsed_ms:performance.now()-start,body_bytes:Buffer.byteLength(text)};
+    response=await fetch(parsed,{method:opts.method??"GET",signal:controller.signal,redirect:"manual",
+      headers:{"accept":"application/json"}});
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel();
+      return {kind:"redirect-refused",status:response.status,
+        elapsed_ms:performance.now()-start,body_bytes:0};
+    }
+    let bytes=0;
+    if(response.body){
+      const reader=response.body.getReader();
+      try {
+        for (;;) {
+          const chunk=await reader.read();
+          if(chunk.done)break;
+          bytes+=chunk.value.byteLength;
+          if(bytes>CQ00_MAX_RESPONSE_BYTES){
+            // Aborting independently bounds a malicious/oversized stream.
+            controller.abort("CQ00_BODY_LIMIT");
+            return {kind:"body-limit",status:response.status,body_bytes:bytes,
+              elapsed_ms:performance.now()-start};
+          }
+        }
+      } finally {reader.releaseLock();}
+    }
+    return {kind:"response",status:response.status,elapsed_ms:performance.now()-start,body_bytes:bytes};
   } catch(e) {
     return {kind:"error",error_name:e?.name??"Error",elapsed_ms:performance.now()-start};
   } finally {clearTimeout(timer);}
