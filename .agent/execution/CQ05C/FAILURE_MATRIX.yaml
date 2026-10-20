@@ -1,0 +1,9 @@
+task: CQ05C
+fail_closed: true
+cases:
+ - {id: F01, issue: native-predecessor-open-or-sha-drift, resolution: block-and-rebind-JIT}
+ - {id: F02, issue: audit-admin-authorization-drift, resolution: block-security-fix}
+ - {id: F03, issue: foreign-observations-CP-leak-or-summary-tenant-drift, resolution: block-security-fix}
+ - {id: F04, issue: sync-storage-report-behavior-or-network-probe-changed-unintentionally, resolution: restore-F0-parity}
+ - {id: F05, issue: route-fingerprint-or-status-mismatch, resolution: fix-extraction-and-retest}
+ - {id: F06, issue: Node24-or-independent-review-absent, resolution: NOT_RUN-hold-merge}
