@@ -357,6 +357,10 @@ export function createAdminServer(
     listLeases: (params) => cp.listLeases(params),
     getJob: (id) => cp.getJob(id),
     getJobEvidence: (id) => cp.getJobEvidence(id),
+  }, (request, reply, minRole) => {
+    // Bound to existing request authentication, tenant pin and CSRF policy.
+    const auth = requireRole(minRole)(request, reply);
+    return auth === undefined ? undefined : { role: auth.user.role, tenant: auth.user.tenant };
   });
   const app = Fastify({ logger: false });
   // 审计页固定在导航里（pages.ts 的 NAV 为只读共享层，经 extraNav 追加到末尾）。
