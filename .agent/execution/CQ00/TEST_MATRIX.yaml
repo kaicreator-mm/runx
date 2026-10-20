@@ -1,0 +1,54 @@
+version: v0.6.1
+task: CQ00
+source_base: 08d23d732db490fb3e9dd5682059803237be20ca
+status: NOT_RUN
+authority: "docs/implementation/v0.6.1/VALIDATION.md@08d23d732db490fb3e9dd5682059803237be20ca"
+profiles:
+  - id: CQ00-T00
+    owner: web-builder
+    layer: source
+    expected: "Portable AST function/branchSites count and import graph, exclusive nested functions; deterministic report"
+    assertions: ["branchSites definition matches audit", "no new dependencies", "stable source inventory", "not cyclomatic complexity"]
+    evidence: "scripts/quality + direct source tests"
+    gate: NOT_RUN
+  - id: CQ00-T01
+    owner: local-validator
+    layer: linux-nonroot
+    expected: "Real runx checkout, actual node v24 / pnpm 10.15.1, uid != 0, child PATH, clean tree, commands/exits"
+    assertions: ["exact commit and tree", "kernel and uid", "run product tests with correct opt-in profile", "disclose READONLY/root posture"]
+    gate: NOT_RUN
+  - id: CQ00-T02
+    owner: local-validator
+    layer: sqlite
+    expected: "Real product SqliteStore and OCI owner, R=100/1000/10000, A=1/100, matches=0/1/2/3"
+    assertions: ["valid production schema records, not toy arrays", "foreign tenant & platform ambiguity", "prebuilt and pending", "Store failure", "EXPLAIN schema and index", "decode/list query count"]
+    gate: NOT_RUN
+  - id: CQ00-T03
+    owner: local-validator
+    layer: performance
+    expected: "Cold/warm repeatable p50,p95, RSS, heap, read/decode counts with raw samples"
+    assertions: ["identical env and dataset", "5 warmups 30 samples per measurement", "three interleaved rounds when baseline/final exist", "no fabricated speedups"]
+    gate: NOT_RUN
+  - id: CQ00-T04
+    owner: local-validator
+    layer: filesystem
+    expected: "Empty, 1k/10k/>10k entries, depth33, symlink/race/EACCES, 100 and >1MiB reports"
+    assertions: ["trusted root and traversal limits", "partial/unavailable not zero", "event loop liveness while same-process /api/v1/me executes", "I/O limits and auth negatives"]
+    gate: NOT_RUN
+  - id: CQ00-T05
+    owner: local-validator
+    layer: http
+    expected: "Real local socket 200,400,refused,slow headers,slow body, timeout, mutation unknown"
+    assertions: ["real Response proves listener only", "no false health on refused", "body+headers deadline", "no retry/double mutation", "timers cleaned"]
+    gate: NOT_RUN
+  - id: CQ00-T06
+    owner: web-builder
+    layer: direct
+    expected: "CQ00 source scripts/tests only; targeted syntax/typecheck/docs link; no product behavior change"
+    gate: NOT_RUN
+  - id: CQ00-T07
+    owner: local-validator
+    layer: version-closure
+    expected: "CQ11 uses same schemas and comparable raw data on final candidate"
+    gate: NOT_RUN
+privacy: "Redact tokens, private keys, signed URLs and raw tenant secrets. No cloud API or paid resources."
