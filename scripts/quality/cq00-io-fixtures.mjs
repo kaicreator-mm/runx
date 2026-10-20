@@ -94,6 +94,24 @@ export async function makeLoopbackFixture({ delayMs = 250 } = {}) {
       res.end(Buffer.alloc(512 * 1024, 65));
       return;
     }
+    if ((path === "/slow-mutate-headers" || path === "/slow-mutate-body") && req.method === "POST") {
+      counts.mutates++;
+      counts.delayedMutations++;
+      if (path === "/slow-mutate-body") {
+        res.writeHead(200, {"content-type":"application/json"});
+        res.write('{"job_id":"');
+      }
+      const t=setTimeout(()=>{
+        timers.delete(t);
+        if(res.destroyed)return;
+        if(path === "/slow-mutate-headers"){
+          res.writeHead(200, {"content-type":"application/json"});
+          res.end('{"job_id":"cq00-slow-headers"}');
+        } else res.end('cq00-slow-body"}');
+      },delayMs);
+      timers.add(t);
+      return;
+    }
     if (path === "/v1/jobs" && req.method === "POST") {
       counts.mutates++;
       res.writeHead(200, {"content-type":"application/json"});
