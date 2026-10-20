@@ -50,8 +50,8 @@ function insertRaw(db: DatabaseSync, data: RuntimeRevisionRecord,
   ).run(
     data.revision_id,columns.tenant ?? data.tenant,data.state,
     columns.source_kind ?? data.source_kind,data.source_id ?? null,data.build_id ?? null,
-    data.prebuilt_index ?? null,columns.repository ?? data.repository,
-    columns.manifest_digest ?? data.manifest_digest,data.platform,jsonValue,data.created_at,
+    data.prebuilt_index ?? null,columns.repository ?? data.repository ?? null,
+    columns.manifest_digest ?? data.manifest_digest ?? null,data.platform,jsonValue,data.created_at,
   );
 }
 function decision(store: SqliteStore, tenant=TENANT, deployment: string|null=TENANT) {
