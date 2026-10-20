@@ -2411,6 +2411,21 @@ export class SqliteStore implements Store {
     return rows.map(rowToRevision);
   }
 
+  /** CQ04: inspect at most two canonical dockerfile OCI identities across ALL tenants/states. */
+  findOciRevisions(repository: string, manifestDigest: string): RuntimeRevisionRecord[] {
+    // Never trust redundant source_kind/repository/manifest_digest columns: replaceRevision
+    // updates record_json only. Matching 2 is already ambiguous, so ORDER BY is unnecessary.
+    const rows = this.all(
+      `SELECT record_json FROM runtime_revisions
+       WHERE json_extract(record_json, '$.source_kind') = 'dockerfile'
+         AND json_extract(record_json, '$.repository') = ?
+         AND json_extract(record_json, '$.manifest_digest') = ?
+       LIMIT 2`,
+      repository, manifestDigest,
+    );
+    return rows.map(rowToRevision);
+  }
+
   replaceRevision(input: RuntimeRevisionRecord): RuntimeRevisionRecord {
     const next = RuntimeRevisionRecordSchema.parse(input);
     return this.immediate(() => {

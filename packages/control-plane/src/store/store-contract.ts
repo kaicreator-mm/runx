@@ -492,6 +492,8 @@ export interface Store {
   insertPrebuiltReady(revision: RuntimeRevisionRecord): RuntimeRevisionRecord;
   getRevision(revisionId: string): RuntimeRevisionRecord | undefined;
   listRevisions(tenant?: string): RuntimeRevisionRecord[];
+  /** CQ04: all-tenant/all-state OCI identity candidates from canonical record_json, bounded at 2. */
+  findOciRevisions(repository: string, manifestDigest: string): RuntimeRevisionRecord[];
   replaceRevision(revision: RuntimeRevisionRecord): RuntimeRevisionRecord;
 
   /**

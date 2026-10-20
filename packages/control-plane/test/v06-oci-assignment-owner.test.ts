@@ -24,10 +24,11 @@ function ready(overrides: Partial<RuntimeRevisionRecord> = {}): RuntimeRevisionR
   });
 }
 function store(...records: RuntimeRevisionRecord[]) {
-  const listRevisions = vi.fn(() => records);
-  return { listRevisions } as unknown as Pick<Store, "listRevisions">;
+  const findOciRevisions = vi.fn((_repository: string, _digest: string) =>
+    records.filter((r) => r.source_kind === "dockerfile" && r.repository === REF.image && r.manifest_digest === REF.digest).slice(0,2));
+  return { findOciRevisions } as unknown as Pick<Store, "findOciRevisions">;
 }
-function select(s: Pick<Store, "listRevisions">, tenant = DOMAIN, deployment: string | null = DOMAIN) {
+function select(s: Pick<Store, "findOciRevisions">, tenant = DOMAIN, deployment: string | null = DOMAIN) {
   return resolveV06OciAssignment({
     store: s, ref: REF, jobTenant: tenant, deploymentTenant: deployment,
   });
@@ -51,7 +52,7 @@ describe("CJ1 CP RT003 Dockerfile OCI ticket admission", () => {
     const s = store(ready());
     expect(select(s, "foreign")).toEqual({ kind: "blocked", reason: "DEPLOYMENT_TENANT_MISMATCH" });
     expect(select(s, DOMAIN, null)).toEqual({ kind: "blocked", reason: "DEPLOYMENT_TENANT_MISMATCH" });
-    expect(s.listRevisions).not.toHaveBeenCalled();
+    expect(s.findOciRevisions).not.toHaveBeenCalled();
   });
 
   it("never chooses a foreign or ambiguous build with same repository@digest", () => {
@@ -84,7 +85,7 @@ describe("CJ1 CP RT003 Dockerfile OCI ticket admission", () => {
     });
     expect(select(store(prebuilt))).toEqual({ kind: "not-managed" });
     expect(select(store())).toEqual({ kind: "not-managed" });
-    const broken = { listRevisions: () => { throw Error("sqlite unavailable"); } } as Pick<Store, "listRevisions">;
+    const broken = { findOciRevisions: () => { throw Error("sqlite unavailable"); } } as Pick<Store, "findOciRevisions">;
     expect(select(broken)).toEqual({ kind: "unavailable", reason: "OCI_STORE_UNAVAILABLE" });
   });
 });
