@@ -1,6 +1,6 @@
 # CQ00 — baseline harness and local-validation handoff
 
-Status: SOURCE TOOLING CANDIDATE, NOT VALIDATED. Issue #560. Current READY dispatch: runx-v0.6.1-CQ00-web-builder-r2.
+Status: SOURCE TOOLING R2 REPAIR CANDIDATE, NOT LINUX VALIDATED. Issue #560. Current READY dispatch: runx-v0.6.1-CQ00-web-repair-r2 (generation 3); older builder/repair commands are historical.
 Initial integration SHA: 60c442f9cf4e897e16965ba867303ea2f1cae42c.
 R2 Execution Pack commit: 55cb1372b125b907744f9875d288a059eb2a7647.
 ADS v4.14 pin: 584512e8566408bed479192753c12a036309d277.
@@ -42,7 +42,7 @@ Performance is observation only. Record comparable cold/warm p50 and p95, query 
 Source-level checks performed by Web must be distinguished from the local Validator's exact-SHA test/benchmark evidence. Review is recommended, not automatically mandatory; controller owns merge authorization. No results in this README imply the commands were run.
 
 
-## CQ00 R1 repair — reproducible, executable matrix and safety model
+## CQ00 R1/R2 repair — reproducible, executable matrix and safety model
 
 R0 review: PR #579 comment-6286035754. Do not modify product/package/lock/CI to make tests pass.
 
@@ -75,9 +75,12 @@ The current product hardcodes /var/lib/ecf/storage. Mounting that directory dire
 On a **nonroot Linux** Build Host with an already-pulled Node24 image selected by CQ00_NODE24_IMAGE (no automatic pull), and frozen dependencies already installed in a disposable checkout, an isolated container recipe is:
 
     test -n "$CQ00_NODE24_IMAGE" || exit 1
+    test "$(id -u)" -ne 0 || { echo CQ00_NONROOT_REQUIRED >&2; exit 1; }
     ROOT=$(node scripts/quality/cq00-product-storage-fixture.mjs 10000) || exit 1
-    trap 'chmod 0700 "$ROOT/jobs/cq00-job/logs-permission-denied" 2>/dev/null || :; rm -rf -- "$ROOT"' EXIT
-    timeout 150s docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --mount "type=bind,src=$PWD,dst=/work,readonly" --mount "type=bind,src=$ROOT,dst=/var/lib/ecf/storage,readonly" --tmpfs /tmp:rw,nosuid,nodev,size=512m --workdir /work --env CQ00_STORAGE_ISOLATED=1 --entrypoint node "$CQ00_NODE24_IMAGE" node_modules/vitest/vitest.mjs run --config scripts/quality/vitest.config.ts scripts/quality/cq00-admin-storage.test.ts
+    trap 'chmod 0700 "$ROOT/jobs/cq00-job/logs" 2>/dev/null || :; rm -rf -- "$ROOT"' EXIT
+    timeout 150s docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --mount "type=bind,src=$PWD,dst=/work,readonly" --mount "type=bind,src=$ROOT,dst=/var/lib/ecf/storage,readonly" --tmpfs /tmp:rw,nosuid,nodev,size=512m --workdir /work --env CQ00_STORAGE_ISOLATED=1 --env HOME=/tmp --env XDG_CACHE_HOME=/tmp/cq00-cache --env TMPDIR=/tmp --entrypoint sh "$CQ00_NODE24_IMAGE" -c 'node scripts/quality/cq00-runner-preflight.mjs && node node_modules/vitest/vitest.mjs run --configLoader runner --config scripts/quality/vitest.config.ts scripts/quality/cq00-admin-storage.test.ts'
+
+**Preflight/loader note:** Pinned Vite 8's default bundled TypeScript-config loader writes `node_modules/.vite-temp` before `cacheDir` is read; making `cacheDir` a /tmp path alone is insufficient on readonly source. The Docker command therefore uses the supported Vitest/Vite `--configLoader runner` loader, which processes config on the fly rather than writing a bundled config beside node_modules. This is a required runnable-path preflight, **not an observed container PASS**. `cq00-runner-preflight.mjs` checks nonroot Linux Node24, both readonly mounts, the disposable sentinel, frozen Vitest installed, and CLI `configLoader` availability before any test. HOME, TMPDIR and cache are writable only on the bounded /tmp tmpfs; source and product storage stay readonly. If `runner` is missing or any dependency still attempts a readonly source write, report `ENVIRONMENT_BLOCKED` with real command/exit and do not change package/lock or weaken mounts. The separate WSL dependency-install EACCES remains controller-owned, not fixed by this config option.
 
 Use an approved equivalent rootless Podman configuration where Docker isn't supported. Run in an external 150-second watchdog; an in-process Node timer cannot interrupt a synchronous scan. Before executing, ensure the image is locally available, versioned and has Node 24, frozen dependencies are available inside /work, the container has its *own* mount namespace and no network, and the fixture root is a newly generated OS tmp path. The test itself verifies container marker and /proc/self/mountinfo for the distinct bind. For EACCES, run nonroot; a root container invalidates the permission negative case. The fixture generator creates jobs/{id}/artifacts, evidence, a read-only link inside the root and chmod-000 directory, plus the sentinel. Clean up the fixture in the shell trap even on failure.
 
@@ -86,3 +89,12 @@ Use an approved equivalent rootless Podman configuration where Docker isn't supp
 **Cold/warm meaning:** T03 first_call_ms is just the first resolver call on the already-filled open Store; warm raw_ms follow 5 warmups. No numeric performance threshold or final OS-cold assertion is encoded. If using a new process/dataset for an independent cold profile, capture its true runtime, cached-state caveats and comparable raw records. Product reaper/actual 100 concurrent Acquiring Jobs are not implied by the resolver-amplification test; Local Validator must independently run/instrument that profile or explicitly report BLOCKED.
 
 All commands above are required *execution instructions*, not claims they passed. This Web repair has no nonroot Linux/Vitest/SQLite timing evidence. Independent exact-HEAD R1 reviewer and local Validator determine final verdict. Existing CQ07/08/09 broken behavior is recorded truthfully and not fixed in this Task.
+
+## R2 review repairs — storage evidence protocol
+
+- CQ00-R1-01: the child Admin probe now retains **bounded and secret-free** before/during/after raw timing/status, p50/p95, timeouts and errors; parses only whitelisted real product card labels/values from the authenticated /storage HTML, never raw HTML/cookies/tenant IDs. `fixture_validation` fails closed for 401/403/404, redirects, missing /api/v1/me identity, truncated responses, wrong route or unavailable synthetic storage root. An **externally timed-out actual storage scan** is classified `BASELINE_EXPECTED_KNOWN_FAIL_TIMEOUT_NO_AGGREGATE` only if before/after authentication/route checks succeed. Run negative tests in `scripts/quality/cq00-admin-probe-integrity.test.ts` before claiming an interpreted aggregate; unexpected security/data loss is not an expected failure.
+- The product storage fixture now contains depth=33 under counted artifacts, an inner symlink, chmod-000 `jobs/cq00-job/logs` with one file, and `.cq00-fixture.json` enumerating expected counts/cases. Capturing visible cards and differences with the fixture inventory is **not evidence** of chmod/EACCES actually firing or a complete scan: keep permission/symlink claims `FIXTURE_CREATED_NOT_BEHAVIOR_PROVEN` unless the Local Validator separately establishes their actual runtime effect.
+- CQ00-R1-02: readonly-source run uses `--configLoader runner` and an explicit shell/container preflight; the old bundled loader was non-runnable under readonly /work despite a temporary cacheDir. No writable source, package/lock or CI edits.
+- CQ00-R1-03: ADS `ai-dev/event-v2` IMPLEMENTATION_READY needs `data.validation` and `next_state`; this repair's successor event supersedes the earlier incomplete handoff without deleting evidence, and **distinguishes the independently observed R1 Windows Node24 exit0 from the Web-author's NOT_RUN**. R2 candidate must be retested by independent Reviewer/Validator at its exact new SHA.
+
+Existing local environment failures (Linux frozen dependencies EACCES on Windows-backed FS) are `ENVIRONMENT/toolchain BLOCKED`. No repeated unchanged install attempts, no relaxation of mount safety, and no product CQ07/08/09 behavior changes.
