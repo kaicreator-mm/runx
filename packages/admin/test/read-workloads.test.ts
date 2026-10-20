@@ -67,4 +67,58 @@ describe("CQ05B workload read handler", () => {
     expect(getJobArtifacts).not.toHaveBeenCalled();
   });
 
+
+  it("reads provider and SSH capability live on successive GET requests", async () => {
+    const { createReadNewJobHandler, createReadLeasesHandler } = await import("../src/routes/read-workloads.ts");
+    const admin: AuthCtx = { ...own, user: { ...own.user, role: "admin" } };
+    let providers = [{ name: "provider-old", real: true }];
+    let sshEnabled = false;
+    const ctx = {
+      requireViewer: () => admin,
+      requireOperator: () => admin,
+      tenantFilter: () => admin.user.tenant,
+      canOperate: () => true,
+      page: (_auth: AuthCtx, _title: string, _active: string, body: string) => body,
+      csrfField: () => '<input name="_csrf">',
+      cpError: String,
+      getJob: async () => undefined,
+      getJobLogs: async () => [],
+      getJobEvidence: async () => null,
+      getJobArtifacts: async () => [],
+      listLeases: async () => ({leases:[]}),
+      leaseTenant: () => admin.user.tenant,
+      leaseCost: () => ({hourly:null,total:0,currency:"CNY",hours:0}),
+      sshAccessAvailable: () => sshEnabled,
+      webSshAvailable: () => false,
+      sshKeys: () => undefined,
+      providers: () => providers,
+      submitDefaults: () => ({provider:"",regions:[]}),
+      errFlash: () => "",
+      page403: () => "forbidden",
+      estimatedCost: () => null,
+      jobSteps: () => "",
+    };
+    const newJob = createReadNewJobHandler(ctx);
+    const leases = createReadLeasesHandler(ctx);
+    const response = () => ({type:vi.fn().mockReturnThis(),send:vi.fn().mockReturnThis()});
+    const req = {query:{}} as never;
+    const first = response();
+    await newJob(req,first as never);
+    expect(String(first.send.mock.calls[0]?.[0])).toContain('value="provider-old"');
+    const firstLeases = response();
+    await leases(req,firstLeases as never);
+    expect(String(firstLeases.send.mock.calls[0]?.[0])).not.toContain("SSH ▸：临时放行 SSH");
+
+    providers = [{name:"provider-new",real:true}];
+    sshEnabled = true;
+    const second = response();
+    await newJob(req,second as never);
+    const html = String(second.send.mock.calls[0]?.[0]);
+    expect(html).toContain('value="provider-new"');
+    expect(html).not.toContain('value="provider-old"');
+    const secondLeases = response();
+    await leases(req,secondLeases as never);
+    expect(String(secondLeases.send.mock.calls[0]?.[0])).toContain("SSH ▸：临时放行 SSH");
+  });
+
 });
