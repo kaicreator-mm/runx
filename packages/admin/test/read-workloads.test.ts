@@ -54,7 +54,7 @@ describe("CQ05B workload read handler", () => {
       listLeases:async()=>[],leaseTenant:()=>own.user.tenant,
       leaseCost:()=>({hourly:null,total:0,currency:"CNY",hours:0}),
       sshAccessAvailable:()=>false,webSshAvailable:()=>false,
-      providers:[],submitDefaults:()=>({provider:"",regions:[]}),errFlash:()=>"",
+      providers:()=>[],submitDefaults:()=>({provider:"",regions:[]}),errFlash:()=>"",
       page403:()=>"<forbidden>",estimatedCost:()=>null,jobSteps:()=>"",
     });
     const reply={status:vi.fn().mockReturnThis(),type:vi.fn().mockReturnThis(),send:vi.fn().mockReturnThis()};
