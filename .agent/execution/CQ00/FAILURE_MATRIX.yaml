@@ -1,0 +1,73 @@
+version: v0.6.1
+task: CQ00
+source_base: 08d23d732db490fb3e9dd5682059803237be20ca
+default_gate: NOT_RUN
+failures:
+  - id: F01
+    trigger: "branch/integration exact SHA changed or Task Pack/currentness unknown"
+    classification: PACK_STALE_MATERIAL
+    action: "Stop; positive material-path diff check only by controller; regenerate/rebind explicitly; never alter base_sha silently."
+  - id: F02
+    trigger: "missing/duplicate one of six required artifacts, unsupported dispatch identity or wrong standard pin"
+    classification: EXECUTION_PACK_INVALID
+    action: "No admission, no code; reconstruct and validate complete manifest/dispatch before READY."
+  - id: F03
+    trigger: "native predecessors not materialized or no authoritative readback"
+    classification: BLOCKED
+    action: "No READY/CLAIM; controller or authorized local GitHub API writes and verifies native Issue Dependencies."
+  - id: F04
+    trigger: "toy SQLite/array filter substituted for real Store, or schema-invalid record fixture"
+    classification: FAIL
+    action: "Reject timing and decision evidence; correct harness, not acceptance or product semantics."
+  - id: F05
+    trigger: "Linux nonroot / real SQLite / real local socket cannot run"
+    classification: BLOCKED
+    action: "Report exact unavailable environment and affected tuple; do not inherit v0.6 historical PASS."
+  - id: F06
+    trigger: "root/Windows chmod bypass produces READONLY false failure"
+    classification: BLOCKED
+    action: "Disclose privilege and child runtime; rerun on nonroot Linux; do not modify Store/test assertions to force green."
+  - id: F07
+    trigger: "OCI candidate malformed, foreign conflict silently filtered or ambiguous case accepted"
+    classification: FAIL
+    action: "Keep fail-closed test oracle, report changed behavior to #560/#559; do not rewrite CQ04 implementation scope."
+  - id: F08
+    trigger: "CQ00 external filesystem fixture/driver escapes its isolated root, fails to enforce external wall-clock/process cleanup, loses raw outcome or touches real user data"
+    classification: FAIL
+    action: "Stop unsafe harness and repair only CQ00 fixture/driver. An unfixed product's unbounded synchronous scan or EACCES-as-zero is instead a documented BASELINE_EXPECTED_KNOWN_FAIL observation owned by CQ07, not a harness failure. Unexpected security breakout/data loss by the product requires immediate separate escalation."
+  - id: F09
+    trigger: "CQ00 external HTTP driver times out without process cleanup, performs unapproved cloud mutation/replay, or misrecords original raw response/dispatch count"
+    classification: FAIL
+    action: "Repair CQ00 driver only. A pre-existing product fast-refused-as-healthy or missing body deadline/UNKNOWN projection is recorded as BASELINE_EXPECTED_KNOWN_FAIL for CQ08/CQ09; not converted to CQ00 PASS of those future behavior gates. Unexpected real double effect/security violation is separately escalated to controller."
+  - id: F10
+    trigger: "unexpected package files/lockfile/CI/cloud credentials or unrelated product changes"
+    classification: FAIL
+    action: "Drop out-of-scope changes and send for explicit separate authorization; never commit credentials."
+  - id: F11
+    trigger: "baseline/final comparisons have incompatible data/runtime/sample profile"
+    classification: BLOCKED
+    action: "Report uncomparable tuples and raw samples; repeat comparable local runs, no invented ratio."
+
+# Product baseline findings are NOT this matrix's harness failure classifications.
+# Always preserve raw data, real product defect identity and downstream owner.
+baseline_observation_classes:
+  - id: B-CQ07
+    owner: CQ07A/CQ07B
+    category: BASELINE_EXPECTED_KNOWN_FAIL
+    symptom: "Existing synchronous/unbounded disk/report read, partial/EACCES as healthy zero, same-process Admin response delay"
+    response: "Record exact current baseline, raw evidence and isolation safety; CQ11 validates the repaired bound, auth and truth after CQ07"
+  - id: B-CQ08
+    owner: CQ08
+    category: BASELINE_EXPECTED_KNOWN_FAIL
+    symptom: "Fast refused fetch incorrectly reported as reachable"
+    response: "Capture network/socket and rendered health outcome; CQ11 validates corrected listener reachability"
+  - id: B-CQ09
+    owner: CQ09
+    category: BASELINE_EXPECTED_KNOWN_FAIL
+    symptom: "No existing whole-response deadline, wrong timeout/unknown projection"
+    response: "Capture bounded external timeouts and dispatch evidence; CQ11 validates no-replay/outcome-unknown future acceptance"
+  - id: B-ESCALATE
+    owner: controller
+    category: UNEXPECTED_SECURITY_OR_DATA_INTEGRITY
+    symptom: "New unauthorized tenant/path/secret exposure, unexpected duplicated external effect or broken data integrity"
+    response: "Escalate immediately with redacted evidence; do not waive as known defect or claim product security PASS"

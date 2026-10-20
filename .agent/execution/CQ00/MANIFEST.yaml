@@ -1,0 +1,43 @@
+# JIT candidate: generated on existing version/v0.6.1 HEAD; not admitted/activated.
+pack_id: runx-v0.6.1-CQ00-base-08d23d7
+task_id: CQ00
+parent_issue: "#560"
+repository: kaicreator-mm/runx
+version: v0.6.1
+base_sha: 08d23d732db490fb3e9dd5682059803237be20ca
+task_pack_ref: "https://github.com/kaicreator-mm/runx/blob/08d23d732db490fb3e9dd5682059803237be20ca/docs/implementation/v0.6.1/TASK-PACKS.md?plain=1#L40-L47"
+branch: "task/runx-i560-cq00"  # JIT suggested ref, NOT CREATED
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+pinned_standard_revision: 584512e8566408bed479192753c12a036309d277
+generated_by: "chatgpt-web:runx-i558-activation"
+generated_at: "2026-10-20"
+dependency_completion: []
+material_paths:
+  - AGENTS.md
+  - .dev-standard/
+  - docs/implementation/v0.6.1/TASK-PACKS.md
+  - docs/implementation/v0.6.1/TASK-DAG.md
+  - docs/implementation/v0.6.1/PLANNING-GATE.md
+  - docs/implementation/v0.6.1/VALIDATION.md
+  - docs/implementation/v0.6.1/AUDIT.md
+  - docs/implementation/v0.6.1/ACTIVATION-CHECKPOINT.md
+  - docs/implementation/v0.6.1/CQ00-QUEUED-DISPATCH.yaml
+  - package.json
+  - pnpm-lock.yaml
+  - pnpm-workspace.yaml
+  - packages/
+  - scripts/quality/
+  - verify/v0.6.1-baseline/
+core_artifacts:
+  - MANIFEST.yaml
+  - EXECUTION_CONTRACT.md
+  - TEST_MATRIX.yaml
+  - FAILURE_MATRIX.yaml
+  - IMPLEMENTATION_MAP.md
+  - REVIEW_CHECKLIST.md
+retention: full-provenance
+package_excluded: true
+pack_state_at_generation: PACK_CURRENT
+# The above states generation was against the existing exact base; not a claim-time PASS.
+# On merge of this activation PR, base advances and pack currentness must be recomputed.
+# No automatic PACK_STALE_NONMATERIAL; verify positive material_paths diff or regenerate.
