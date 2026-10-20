@@ -1,6 +1,6 @@
 # v0.6.1 — activation checkpoint / controller review entry (Issue #558)
 
-**Activation preparation state: PENDING_CONTROLLER_REVIEW (not frozen execution READY).** Created against the existing `version/v0.6.1@08d23d732db490fb3e9dd5682059803237be20ca` fork of accepted `main@08d23d732db490fb3e9dd5682059803237be20ca`. This is a **new successor checkpoint**, not a rewrite of the historical PROPOSED / NOT_RUN paragraphs in the #557 planning sources.
+**Activation preparation state: CHANGES_SUBMITTED_FOR_INDEPENDENT_DELTA_REVIEW (not execution READY).** Created against the existing `version/v0.6.1@08d23d732db490fb3e9dd5682059803237be20ca` fork of accepted `main@08d23d732db490fb3e9dd5682059803237be20ca`. This is a **new successor checkpoint**, not a rewrite of the historical PROPOSED / NOT_RUN paragraphs in the #557 planning sources.
 
 ## Authority / decisions
 - #556 [R-PLAN](https://github.com/kaicreator-mm/runx/pull/557#issuecomment-6284467612): P0=0/P1=0, P2 advisory at reviewed HEAD `fc3a26904c33bfc91bf8e0e6790c896e278a00f5`.
@@ -31,7 +31,7 @@ Materialized `state:planned` Issues (one per accepted leaf; IDs must always be r
 | CQ10 | #575 | CQ01, CQ02, CQ04, CQ06B, CQ07B, CQ08, CQ09 |
 | CQ11 | #576 | CQ10 |
 
-Graph size: **17 nodes / 23 directed predecessors**, acyclic in #557 planning review. **DO NOT mistake the table or this document for native GitHub Issue Dependencies**. The connected GitHub plugin provides Issue/PR/branch operations, but neither write nor read of blocked-by Issue Dependencies or creation/list of Milestones. Native dependency materialization/readback remains **BLOCKED**, not PASS; local controller must complete with supported GitHub REST/GraphQL or UI and write its exact results. Sub-Issues/PR links/comments cannot substitute.
+Graph size: **17 nodes / 23 directed predecessors**. **NATIVE DEPENDENCY GATE: PASS per local controller evidence** [#558@6285282093](https://github.com/kaicreator-mm/runx/issues/558#issuecomment-6285282093). Controller used authenticated gh to write and independently read back exactly 23 canonical blocked_by relations on #560–#576, with no dangling/duplicate/cycle; CQ00 has zero predecessors. Native milestone **v0.6.1 #2** [GitHub Milestone](https://github.com/kaicreator-mm/runx/milestone/2) linked and read back for version #559 and all 17 leaves. The previous Web connector capability BLOCKED was a **historical snapshot only**, superseded by this controller event. Currentness still must be rechecked at dispatch time. This table remains a non-authoritative recovery index; native GitHub facts are authoritative.
 
 ### Exact native dependency import checklist (source→blocked-by)
 ```text
@@ -60,7 +60,7 @@ Graph size: **17 nodes / 23 directed predecessors**, acyclic in #557 planning re
 #576 <- #575
 ```
 
-Requested mutation rule for an authorized native-GitHub controller: each dependent Issue has one `blocked_by` relation to each source; idempotently add missing ones, never duplicate, then read back exact 23 edges and verify no cycle/dangling refs. If API action is unavailable, record `BLOCKED` and do not emit a READY dispatch. If native Milestone creation is unavailable, maintain only the version tracker #559 fallback; do not claim a Milestone exists.
+**Readback completed:** exact 23 relations and native milestone #2 are confirmed by controller #558@6285282093 (mutation/readback exit 0). The list above remains a durable comparison/repair inventory, **not** an instruction to recreate completed edges. Subsequent controller scheduling should re-read native dependencies and milestone, update only demonstrated drift, and never infer READY from edges alone.
 
 ## Security/architecture/currentness gate ledger
 - **CQ07 security exception approved and carried forward**: deployment-wide storage summary deployment-admin only; viewer/operator/anonymous denied in API+HTML+JSON. Reports authorization remains untouched. Root path must be trusted; bounded async, symlink/rename/EACCES errors fail truthfully. CQ07A/B still require local tests and independent security review before implementation admission.
@@ -74,12 +74,12 @@ Requested mutation rule for an authorized native-GitHub controller: each depende
 - CQ00 = [#560](https://github.com/kaicreator-mm/runx/issues/560); durable Task Pack at `08d23d732db490fb3e9dd5682059803237be20ca`.
 - Candidate six-file JIT pack: `.agent/execution/CQ00/{MANIFEST.yaml,EXECUTION_CONTRACT.md,TEST_MATRIX.yaml,FAILURE_MATRIX.yaml,IMPLEMENTATION_MAP.md,REVIEW_CHECKLIST.md}`.
 - Initial base pin: `08d23d732db490fb3e9dd5682059803237be20ca`, which **really exists** in version branch as of generation. This activation PR changes branch once merged; a future caller must classify pack currentness and explicitly rebind or regenerate if required. Until then: `PENDING_CONTROLLER_REVIEW`.
-- QUEUED Web Builder dispatch *proposal*, not canonical READY: `docs/implementation/v0.6.1/CQ00-QUEUED-DISPATCH.yaml`. Schema currently lacks a WEB_BUILDER execution_profile; controller must resolve exact profile without asserting false LOCAL environment or forged READY.
+- QUEUED Web Builder dispatch *proposal*, not canonical READY: `docs/implementation/v0.6.1/CQ00-QUEUED-DISPATCH.yaml`. [Controller disposition](https://github.com/kaicreator-mm/runx/pull/577#issuecomment-6285273206): use existing `execution_profile=LOCAL_BUILDER` **solely for bounded builder authority** with `role=builder`, `execution_environment=WEB`, `scheduler_origin=LOCAL` and distinct actual Web operator attribution. The profile name is not evidence that code/tests ran locally. No enum extension, READY or worker claim has occurred.
 - No JIT implementation branch exists; no source changes, lockfile/CI edits, real probes, local tests, cloud calls, implementation Issue READY, main merge, tag or release.
 
 ## Local controller preflight (handoff)
-1. Inspect activation PR at actual HEAD and read back 17 planned Issues, source branch and exact merge. Check v3 work-item contracts and allowed labels; verify no version change/other PR merge after base.
-2. Use native GitHub dependency-capable API to import and read back exact 23 blocked_by relations and optionally create/use v0.6.1 milestone. If unsupported, keep activation `BLOCKED`, never pretend native completion.
-3. Check six files/manifest against pinned execution-pack-manifest schema; check dispatch queue intent for currentness and field compatibility (Web Builder vs present schema enum), Controller must create admitted canonical dispatch after it resolves the profile.
+1. Independently delta-review repaired activation PR at its **new exact HEAD** against review FAIL at `c974ef83fd062f8d33ceee4d88c77abce511a1a6`. **ACT-01:** every #560–#576 work item now has `task_id/integration_target/baseline_sha/review_policy/required_gates` in `data.contract` plus other exact-linked routing and current v3 wrapper; controller must validate all 17 full v3 envelopes with pinned schema and confirm labels/milestone. Do not treat our author-side field check as full Draft202012 validation.
+2. Reconfirm the completed native 23 blocked_by relations and [v0.6.1 milestone #2](https://github.com/kaicreator-mm/runx/milestone/2) per [controller #558@6285282093](https://github.com/kaicreator-mm/runx/issues/558#issuecomment-6285282093); **do not recreate** existing edges. Check current source branch HEAD/version integration exact base and 17 planned states.
+3. Check six files/manifest against pinned execution-pack-manifest schema, immutable Task Pack [CQ00 permalink](https://github.com/kaicreator-mm/runx/blob/08d23d732db490fb3e9dd5682059803237be20ca/docs/implementation/v0.6.1/TASK-PACKS.md?plain=1#L40-L47) and positive `material_paths`. **ACT-02:** CQ00 records unfixed baseline CQ07/08/09 known-fail observations; harness driver safety/measurement gate separate from final CQ11 fixed-product oracle. **ACT-03:** confirm `LOCAL_BUILDER` authority with `execution_environment=WEB`, never imply local measurement or invent `WEB_BUILDER`.
 4. If activation PR is approved and merged into version, recompute JIT pack staleness against actual new integration HEAD and record material_paths impact; never auto rebind. Only then may controller admit CQ00, set READY and dispatch Builder.
-5. Independently review this planning activation exact HEAD. Required review P0/P1/P2 + gate; this PR must NOT be auto-merged into main. No implementation on #558.
+5. Bind a genuine required independent delta-review PASS (P0/P1/P2 at current PR HEAD) after ACT-01/02/03. Earlier #577 R0 FAIL is historical and not an approval. This PR must NOT be self-merged to main. No implementation on #558.
