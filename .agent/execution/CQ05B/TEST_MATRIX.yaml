@@ -1,0 +1,21 @@
+version: v0.6.1
+task: CQ05B
+source_base: eaab8464d2179305c556797793f10c44656637d2
+status: NOT_RUN
+profiles:
+  - id: CQ05B-T01
+    check: frozen-write-set-and-exact-SHA
+    status: NOT_RUN
+  - id: CQ05B-T02
+    check: pnpm-recursive-typecheck
+    status: NOT_RUN
+  - id: CQ05B-T03
+    check: targeted-unit-and-security-negative
+    status: NOT_RUN
+  - id: CQ05B-T04
+    check: Linux-nonroot-real-regression
+    status: NOT_RUN
+  - id: CQ05B-T05
+    check: independent-exact-HEAD-review
+    status: NOT_RUN
+notes: "pnpm -r typecheck; admin auth, tenant-scope, job workflow, route table + HTML escaping + 401/403/CSRF negatives; Linux nonroot direct tests; independent required auth/tenant review."
