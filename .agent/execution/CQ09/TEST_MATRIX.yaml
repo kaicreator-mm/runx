@@ -1,0 +1,9 @@
+task: CQ09
+status: NOT_RUN
+gates:
+ - headers+body bounded both transports
+ - timeouts+timer cleanup+abort
+ - mutation OUTCOME_UNKNOWN no retries
+ - auth/error/nonce/status parity
+ - full Node24 typecheck/Admin suite
+ - independent R-ARCH-DEADLINE review P0/P1/P2
