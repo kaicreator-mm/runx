@@ -32,13 +32,13 @@ failures:
     classification: FAIL
     action: "Keep fail-closed test oracle, report changed behavior to #560/#559; do not rewrite CQ04 implementation scope."
   - id: F08
-    trigger: "unauthorized filesystem root/symlink breakout, EACCES treated as zero, unbounded workload"
+    trigger: "CQ00 external filesystem fixture/driver escapes its isolated root, fails to enforce external wall-clock/process cleanup, loses raw outcome or touches real user data"
     classification: FAIL
-    action: "Stop affected scan, preserve truthful error/partial, redact logs, escalate security issue; no permission weakening."
+    action: "Stop unsafe harness and repair only CQ00 fixture/driver. An unfixed product's unbounded synchronous scan or EACCES-as-zero is instead a documented BASELINE_EXPECTED_KNOWN_FAIL observation owned by CQ07, not a harness failure. Unexpected security breakout/data loss by the product requires immediate separate escalation."
   - id: F09
-    trigger: "HTTP connection error reported healthy, mutation deadline auto-replayed or claimed no remote effect"
+    trigger: "CQ00 external HTTP driver times out without process cleanup, performs unapproved cloud mutation/replay, or misrecords original raw response/dispatch count"
     classification: FAIL
-    action: "Record truthful unknown/refused negative; no replay; diagnose separately in downstream CQ08/CQ09."
+    action: "Repair CQ00 driver only. A pre-existing product fast-refused-as-healthy or missing body deadline/UNKNOWN projection is recorded as BASELINE_EXPECTED_KNOWN_FAIL for CQ08/CQ09; not converted to CQ00 PASS of those future behavior gates. Unexpected real double effect/security violation is separately escalated to controller."
   - id: F10
     trigger: "unexpected package files/lockfile/CI/cloud credentials or unrelated product changes"
     classification: FAIL
@@ -47,3 +47,27 @@ failures:
     trigger: "baseline/final comparisons have incompatible data/runtime/sample profile"
     classification: BLOCKED
     action: "Report uncomparable tuples and raw samples; repeat comparable local runs, no invented ratio."
+
+# Product baseline findings are NOT this matrix's harness failure classifications.
+# Always preserve raw data, real product defect identity and downstream owner.
+baseline_observation_classes:
+  - id: B-CQ07
+    owner: CQ07A/CQ07B
+    category: BASELINE_EXPECTED_KNOWN_FAIL
+    symptom: "Existing synchronous/unbounded disk/report read, partial/EACCES as healthy zero, same-process Admin response delay"
+    response: "Record exact current baseline, raw evidence and isolation safety; CQ11 validates the repaired bound, auth and truth after CQ07"
+  - id: B-CQ08
+    owner: CQ08
+    category: BASELINE_EXPECTED_KNOWN_FAIL
+    symptom: "Fast refused fetch incorrectly reported as reachable"
+    response: "Capture network/socket and rendered health outcome; CQ11 validates corrected listener reachability"
+  - id: B-CQ09
+    owner: CQ09
+    category: BASELINE_EXPECTED_KNOWN_FAIL
+    symptom: "No existing whole-response deadline, wrong timeout/unknown projection"
+    response: "Capture bounded external timeouts and dispatch evidence; CQ11 validates no-replay/outcome-unknown future acceptance"
+  - id: B-ESCALATE
+    owner: controller
+    category: UNEXPECTED_SECURITY_OR_DATA_INTEGRITY
+    symptom: "New unauthorized tenant/path/secret exposure, unexpected duplicated external effect or broken data integrity"
+    response: "Escalate immediately with redacted evidence; do not waive as known defect or claim product security PASS"
