@@ -1,0 +1,12 @@
+task: CQ06A
+version: v0.6.1
+base_sha: 25c2d255336fa045682101615089b8f9e670d0f3
+status: NOT_RUN
+checks:
+  - {id: CQ06A-T01, target: full-workspace-Node24-typecheck, status: NOT_RUN}
+  - {id: CQ06A-T02, target: Admin-observation-focused-and-full-Admin-test-suite, status: NOT_RUN}
+  - {id: CQ06A-T03, target: fixed-redaction-secret-bearing-key-value-transport-negative, status: NOT_RUN}
+  - {id: CQ06A-T04, target: malformed-future-half-declared-stamp-fail-closed, status: NOT_RUN}
+  - {id: CQ06A-T05, target: cross-tenant-or-null-tenant-join-zero-disclosure, status: NOT_RUN}
+  - {id: CQ06A-T06, target: frozen-facade-exports-no-runtime-cycle-JSON-parity, status: NOT_RUN}
+  - {id: CQ06A-T07, target: independent-exact-SHA-R-ARCH-ADMIN-security-review, status: NOT_RUN}
