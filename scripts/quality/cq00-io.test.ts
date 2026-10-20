@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { performance } from "node:perf_hooks";
 import ts from "typescript";
 import { inventory, measureBranches } from "./cq00-ast.mjs";
-import { makeIsolatedFsFixture, makeLoopbackFixture, externallyBoundedFetch, percentile } from "./cq00-io-fixtures.mjs";
+import { makeIsolatedFsFixture, makeLoopbackFixture, externallyBoundedFetch, percentile, CQ00_MAX_RESPONSE_BYTES } from "./cq00-io-fixtures.mjs";
 import { CpClient } from "../../packages/admin/src/cp-client.ts";
 
 describe("CQ00 AST metric and baseline drivers", () => {
@@ -69,5 +69,37 @@ describe("CQ00 AST metric and baseline drivers", () => {
       expect(refused.kind).toBe("error");
     }
     expect(percentile([1,2,3,4],0.95)).toBe(4);
+  });
+  it("never follows off-origin redirects or reads response bodies without a cap", async () => {
+    const socket=await makeLoopbackFixture({delayMs:50});
+    const fetchBase=globalThis.fetch;
+    let remoteRequests=0;
+    const mocked=vi.spyOn(globalThis,"fetch").mockImplementation((input, init) => {
+      const target=new URL(String(input));
+      if (target.hostname !== "127.0.0.1") {
+        remoteRequests++;
+        throw Error("CQ00 attempted an off-origin network request");
+      }
+      expect(init?.redirect).toBe("manual");
+      return fetchBase(input,init);
+    });
+    try {
+      const redirect=await externallyBoundedFetch(socket.url+"/redirect-off-origin",{timeoutMs:500});
+      expect(redirect).toMatchObject({kind:"redirect-refused",status:302,body_bytes:0});
+      expect(remoteRequests).toBe(0);
+      expect(socket.counts.redirectRequests).toBe(1);
+      const large=await externallyBoundedFetch(socket.url+"/oversize",{timeoutMs:500});
+      expect(large.kind).toBe("body-limit");
+      expect(large.body_bytes).toBeGreaterThan(CQ00_MAX_RESPONSE_BYTES);
+      expect(socket.counts.oversizedRequests).toBe(1);
+      await expect(externallyBoundedFetch("https://127.0.0.1:1234/")).rejects.toThrow();
+      await expect(externallyBoundedFetch("http://user:secret@127.0.0.1:1234/")).rejects.toThrow();
+      await expect(externallyBoundedFetch("http://example.invalid/")).rejects.toThrow();
+      expect(remoteRequests).toBe(0);
+    } finally {
+      mocked.mockRestore();
+      await socket.cleanup();
+    }
+
   });
 });
