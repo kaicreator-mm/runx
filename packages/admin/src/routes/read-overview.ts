@@ -17,9 +17,12 @@ export interface OverviewReadPorts {
   activeLeaseSection(leases: LeaseLike[]): string;
   leaseFeedUnknown(): string;
   hasWoodpeckerSetting(): boolean;
-  localNodes?: NonNullable<AdminRuntime["localNodes"]>["list"];
-  nodeImages?: NonNullable<AdminRuntime["nodeImages"]>["revisions"];
-  sshKeys?: NonNullable<AdminRuntime["sshKeys"]>["list"];
+  hasLocalNodes(): boolean;
+  hasNodeImages(): boolean;
+  hasSshKeys(): boolean;
+  localNodes(): ReturnType<NonNullable<AdminRuntime["localNodes"]>["list"]> | undefined;
+  nodeImages(): ReturnType<NonNullable<AdminRuntime["nodeImages"]>["revisions"]> | undefined;
+  sshKeys(): ReturnType<NonNullable<AdminRuntime["sshKeys"]>["list"]> | undefined;
   providers(): NonNullable<AdminRuntime["providers"]>;
   embedded(): boolean;
   page(auth: AuthCtx, title: string, active: string, body: string, refresh?: boolean): string;
@@ -73,11 +76,11 @@ export function createReadOverviewHandler(ctx: OverviewReadPorts) {
     // 新手引导:五项全完成则整卡不渲染。数据全部来自本路由已拉取的 jobs/nodes 与
     // 本地 runtime/store,不新增 CP 往返。
     const checklist: { done: boolean; label: string; href: string }[] = [
-      { done: (ctx.localNodes?.() ?? []).some((n) => n.running) || online > 0, label: "启动一个节点", href: "/nodes" },
+      { done: (ctx.localNodes() ?? []).some((n) => n.running) || online > 0, label: "启动一个节点", href: "/nodes" },
       { done: jobs.length > 0, label: "提交第一个任务", href: "/jobs/new" },
       { done: jobs.some((j) => j.state === "Completed"), label: "查看调度依据(跑完一个任务)", href: "/jobs" },
       { done: Boolean(ctx.hasWoodpeckerSetting()), label: "配置 CI 集成(Woodpecker)", href: "/woodpecker" },
-      { done: (ctx.sshKeys?.() ?? []).length > 0, label: "登记 SSH 公钥", href: "/settings" },
+      { done: (ctx.sshKeys() ?? []).length > 0, label: "登记 SSH 公钥", href: "/settings" },
     ];
     const onboarding = checklist.every((c) => c.done)
       ? ""
@@ -114,7 +117,7 @@ export function createReadOverviewHandler(ctx: OverviewReadPorts) {
       ]);
     const quickActions = `<div class="actions">
       ${ctx.canOperate(auth) ? `<a class="btn" href="/jobs/new">＋ 提交任务</a>` : ""}
-      ${ctx.localNodes ? `<a class="btn ghost" href="/nodes">▶ 启动本机节点</a>` : ""}
+      ${ctx.hasLocalNodes() ? `<a class="btn ghost" href="/nodes">▶ 启动本机节点</a>` : ""}
       <a class="btn ghost" href="/jobs">查看全部任务</a>
     </div>${refreshButton()}`;
     return reply.type("text/html").send(
@@ -206,15 +209,15 @@ export function createReadSearchHandler(ctx: OverviewReadPorts) {
     }
 
     // 本机节点 / 镜像 / SSH 公钥:来自本地 dev runtime,按名称包含过滤
-    const nodeRows = (ctx.localNodes?.() ?? [])
+    const nodeRows = (ctx.localNodes() ?? [])
       .filter((n) => hit(n.node_id))
       .slice(0, 10)
       .map((n) => [`<a href="/nodes" class="mono">${esc(n.node_id)}</a>`, pill(n.running ? "online" : "offline"), `${esc(n.cpu)}核 / ${esc(n.memory_gib)}GB`]);
-    const imageRows = (ctx.nodeImages?.() ?? [])
+    const imageRows = (ctx.nodeImages() ?? [])
       .filter((r) => hit(r.revision_id) || hit(r.notes))
       .slice(0, 10)
       .map((r) => [`<a href="/images" class="mono">${esc(r.revision_id)}</a>`, fmtTime(r.created_at), esc(r.notes || "")]);
-    const keyRows = (ctx.sshKeys?.() ?? [])
+    const keyRows = (ctx.sshKeys() ?? [])
       .filter((k) => hit(k.name))
       .slice(0, 10)
       .map((k) => [`<a href="/settings" class="mono">${esc(k.name)}</a>`, k.source === "env" ? "环境变量" : "手工添加"]);
@@ -224,9 +227,9 @@ export function createReadSearchHandler(ctx: OverviewReadPorts) {
       ${nothing ? `<div class="flash">没有匹配——试试 <code class="k">job-</code> / <code class="k">i-</code> / <code class="k">ni-</code> 等前缀,直接跳转任务/租约/镜像页。</div>` : ""}
       <h2>任务</h2>${jobErr ? cpDown : table(["任务", "状态", "租户", "提交时间"], jobRows, "没有匹配的任务")}
       <h2>租约</h2>${leaseErr ? cpDown : table(["租约", "状态", "云商", "实例", "区域"], leaseRows, "没有匹配的租约")}
-      ${ctx.localNodes ? `<h2>本机节点</h2>${table(["节点", "状态", "容量"], nodeRows, "没有匹配的节点")}` : ""}
-      ${ctx.nodeImages ? `<h2>镜像</h2>${table(["Revision", "创建于", "备注"], imageRows, "没有匹配的镜像")}` : ""}
-      ${ctx.sshKeys ? `<h2>SSH 公钥</h2>${table(["名称", "来源"], keyRows, "没有匹配的公钥")}` : ""}`;
+      ${ctx.hasLocalNodes() ? `<h2>本机节点</h2>${table(["节点", "状态", "容量"], nodeRows, "没有匹配的节点")}` : ""}
+      ${ctx.hasNodeImages() ? `<h2>镜像</h2>${table(["Revision", "创建于", "备注"], imageRows, "没有匹配的镜像")}` : ""}
+      ${ctx.hasSshKeys() ? `<h2>SSH 公钥</h2>${table(["名称", "来源"], keyRows, "没有匹配的公钥")}` : ""}`;
     return reply.type("text/html").send(ctx.page(auth, `搜索 ${q}`, "", body));
   };
 }

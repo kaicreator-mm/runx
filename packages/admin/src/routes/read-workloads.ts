@@ -93,7 +93,7 @@ export interface WorkloadReadContext extends JobsReadAuthorization, JobsReadPres
   sshAccessAvailable(): boolean;
   webSshAvailable(): boolean;
   sshKeys?: NonNullable<AdminRuntime["sshKeys"]>["list"];
-  providers: AdminRuntime["providers"];
+  providers(): AdminRuntime["providers"];
   submitDefaults(): {provider:string;regions:string[]};
   errFlash(error?: string): string;
   page403(auth: AuthCtx): string;
@@ -179,7 +179,7 @@ export function createReadNewJobHandler(ctx: WorkloadReadContext) {
               云厂商
               <select name="provider">
                 <option value="">不限（固定池优先，溢出选最优）</option>
-                ${(ctx.providers?.length ? ctx.providers : [{ name: "aliyun" }, { name: "tencent" }]).map((p) => `<option value="${escAttr(p.name)}"${(q.provider || d.provider) === p.name ? " selected" : ""}>${esc(p.name)}</option>`).join("")}
+                ${(ctx.providers()?.length ? ctx.providers()! : [{ name: "aliyun" }, { name: "tencent" }]).map((p) => `<option value="${escAttr(p.name)}"${(q.provider || d.provider) === p.name ? " selected" : ""}>${esc(p.name)}</option>`).join("")}
               </select>
               区域 <input name="regions" placeholder="留空=主地域；多个用逗号分隔" value="${escAttr(q.regions || d.regions.join(", "))}" style="flex:1;min-width:200px">
             </div>
