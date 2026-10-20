@@ -162,6 +162,9 @@ describe("CQ00 real SQLite / OCI baseline (not a CI performance threshold)", () 
           [{ id: 4, tenant: "tenant-a" }, { id: 5, tenant: "tenant-a", platform: "linux/arm64" }, { id: 6, tenant: "tenant-a" }]],
         ["foreign-only", digest("e"), "blocked:AMBIGUOUS_BUILD_IDENTITY",
           [{ id: 7, tenant: "tenant-b" }]],
+        ["managed-building", digest("f"), "pending:BUILD_NOT_QUALIFIED", []],
+        // Prebuilt matching 'a' is not a Dockerfile-managed workload.
+        ["matching-prebuilt", digest("a"), "not-managed", []],
       ] as const;
       for (const [, d, , records] of targets) {
         for (const item of records) {
@@ -169,8 +172,21 @@ describe("CQ00 real SQLite / OCI baseline (not a CI performance threshold)", () 
             ("platform" in item ? item.platform : "linux/amd64") as string);
         }
       }
+      // A real persisted Dockerfile revision in a legal BUILDING state: the
+      // Store's guarded replaceRevision validates both schema and immutable
+      // publication identity, and the actual resolver must report pending.
+      const pendingReady = await persistManaged(store, 8, "tenant-a", digest("f"));
+      store.replaceRevision(RuntimeRevisionRecordSchema.parse({
+        ...pendingReady, state: "BUILDING",
+        publication: { complete:false, platform_verified:false, verified_at:null },
+      }));
+      // A real matching prebuilt READY row must stay NOT_MANAGED.
+      const matchingPrebuilt = RuntimeRevisionRecordSchema.parse({
+        ...prebuilt(scale + 1, digest("a")), repository: repo,
+      });
+      store.insertPrebuiltReady(matchingPrebuilt);
       const recordCount = store.listRevisions().length;
-      expect(recordCount).toBe(scale + 7);
+      expect(recordCount).toBe(scale + 9);
       const loading_ms = performance.now() - loadStart;
       const observations = [];
       for (const [name, target, expected] of targets) {
@@ -198,6 +214,12 @@ describe("CQ00 real SQLite / OCI baseline (not a CI performance threshold)", () 
         });
         expect(decision(forbidden)).toBe("blocked:DEPLOYMENT_TENANT_MISMATCH");
         expect(calls).toBe(0); // No Store read before deployment guard.
+        // First-call is only "first invocation on this open process/Store"
+        // (cold at this call site), NOT OS page-cache or fresh-process cold.
+        const firstStart=performance.now();
+        const first=invoke();
+        const first_call_ms=performance.now()-firstStart;
+        expect(decision(first)).toBe(expected);
         for (let warm = 0; warm < 5; warm++) invoke();
         const raw: number[] = [];
         for (let k = 0; k < 30; k++) {
@@ -210,10 +232,25 @@ describe("CQ00 real SQLite / OCI baseline (not a CI performance threshold)", () 
         observations.push({
           scenario: name, expected_decision: expected, records: recordCount,
           calls, parsed_records: parsed, load_ms: Number(loading_ms.toFixed(3)),
+          first_call_ms:Number(first_call_ms.toFixed(4)),
+          first_call_kind:"PROCESS_FIRST_INVOCATION_AFTER_DB_LOAD_NOT_OS_COLD",
+          warmup_count:5, warm_sample_count:30,
           heap_used_bytes: mem.heapUsed, rss_bytes: mem.rss, ...samples(raw),
         });
       }
-      expect(observations).toHaveLength(5);
+      expect(observations).toHaveLength(7);
+      // Bounded Store failure injection is applied only to the actual resolver,
+      // not substituted for SqliteStore performance samples.
+      let failures=0;
+      const unavailable = resolveV06OciAssignment({
+        store: {listRevisions: () => {failures++; throw new Error("CQ00 injected SQLite read failure");}},
+        ref: {image:repo,digest:digest("b")},
+        jobTenant:"tenant-a", deploymentTenant:"tenant-a",
+      });
+      expect(decision(unavailable)).toBe("unavailable:OCI_STORE_UNAVAILABLE");
+      expect(failures).toBe(1);
+      observations.push({scenario:"store-read-failure",expected_decision:decision(unavailable),
+        injection:"BOUNDED_READ_FAILURE_NOT_TIMED_PRODUCT_STORE",calls:failures});
       // A=100 repeats the exact product resolver against one real populated
       // SqliteStore. It is NOT a real CP heartbeat/reaper integration probe.
       const aCount = Number(process.env["CQ00_ACQUIRING"] ?? 1);
@@ -233,7 +270,9 @@ describe("CQ00 real SQLite / OCI baseline (not a CI performance threshold)", () 
       console.log("CQ00_SQLITE_BASELINE " + JSON.stringify({
         schema: "runx/cq00/sqlite-baseline-v1", product_path: "real-SqliteStore",
         load_path: "SqliteStore.insertPrebuiltReady+RuntimeRevisionService",
-        scale, sample_count: 30, warmups: 5, observations,
+        scale, warm_samples_per_scenario:30, warmups:5,
+        first_call_profile:"FIRST_INVOCATION_AFTER_LOAD_NOT_OS_COLD",
+        observations,
         repeated_oci_resolver_calls:aCount,repeated_parsed_rows:scanned,
         repeated_elapsed_ms:Number(cadenceMs.toFixed(3)),
         real_heartbeat_reaper:"NOT_RUN_UNTIL_LOCAL_VALIDATOR",
