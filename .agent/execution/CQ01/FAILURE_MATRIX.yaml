@@ -1,0 +1,33 @@
+version: v0.6.1
+task: CQ01
+source_base: 60c442f9cf4e897e16965ba867303ea2f1cae42c
+default_gate: NOT_RUN
+failures:
+  - id: PRE0
+    trigger: "Candidate is mistaken for READY implementation dispatch or CQ00 assumed completed"
+    classification: BLOCKED
+    action: "Refuse claim/product writes; controller authorizes actual JIT only after native predecessor and currentness checks."
+  - id: F01
+    trigger: "Docs describe intended CQ07/CQ09 as shipped or v0.6.1 as released"
+    classification: FAIL
+    action: "Correct statements from source and qualification records; no fabricated runtime proof"
+  - id: F02
+    trigger: "Node/pnpm scripts, entrypoint or link nonexistent at current pinned tree"
+    classification: FAIL
+    action: "Repair docs only, cite actual manifests and links"
+  - id: F03
+    trigger: "AGENTS/overrides materially changed during sibling implementation"
+    classification: PACK_STALE_MATERIAL
+    action: "Controller classifies affected sibling binding and explicitly revalidates/regenerates before merge"
+  - id: F04
+    trigger: "Current source drift or CQ00 predecessor not complete"
+    classification: BLOCKED
+    action: "Do not admit CQ01; rebind at actual JIT integration HEAD"
+  - id: F05
+    trigger: "Local runtime/proof for support matrix unexecuted"
+    classification: NOT_RUN
+    action: "Do not replace with historical deployment/CI PASS"
+  - id: PRELAST
+    trigger: "Integration HEAD moves while metadata proposal is open or after CQ00 merge"
+    classification: PACK_STALE_MATERIAL
+    action: "Do not silently edit candidate base_sha; controller compares material_paths and explicitly rebinds/regenerates at admission time."

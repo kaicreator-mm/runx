@@ -1,0 +1,43 @@
+version: v0.6.1
+task: CQ01
+source_base: 60c442f9cf4e897e16965ba867303ea2f1cae42c
+status: NOT_RUN
+authority: "https://github.com/kaicreator-mm/runx/blob/08d23d732db490fb3e9dd5682059803237be20ca/docs/implementation/v0.6.1/VALIDATION.md"
+profiles:
+  - id: CQ01-T01
+    owner: web-builder
+    layer: source-doc
+    expected: "Read root package.json and pnpm-workspace.yaml; every documented runtime/package-manager command resolves to an existing script/path"
+    assertions: ["Node >=24, pnpm 10.15.1 and packages/* are represented without assumed install results"]
+    gate: NOT_RUN
+  - id: CQ01-T02
+    owner: web-builder
+    layer: links
+    expected: "Check all relative links and every referenced version file exists at exact candidate source"
+    assertions: ["No obsolete absent PRD/Task prompts presented as current truth"]
+    gate: NOT_RUN
+  - id: CQ01-T03
+    owner: web-builder
+    layer: matrix
+    expected: "Review config, health, qualification, support in four separate columns"
+    assertions: ["An unhealthy/unconfigured capability is not reclassified as qualified; Native/NFS/ingress remain restricted"]
+    gate: NOT_RUN
+  - id: CQ01-T04
+    owner: web-builder
+    layer: security-doc
+    expected: "Check CQ07/CQ09 text against frozen Pack and current-vs-future labels"
+    assertions: ["Admin-only storage-wide summary, original report authorization, mutation UNKNOWN/no auto retry"]
+    gate: NOT_RUN
+  - id: CQ01-T05
+    owner: web-builder
+    layer: material
+    expected: "Compare AGENTS/PROJECT_OVERRIDES changes to sibling candidate material_paths"
+    assertions: ["Controller rebinds affected active packs or merges CQ01 last; no silent stale acceptance"]
+    gate: NOT_RUN
+  - id: CQ01-V
+    owner: controller
+    layer: admission-review-integration
+    expected: "CQ00 integrated, native dependency readback, controller currentness, applicable architecture and independent code review; CQ11 owns release"
+    assertions: ["Not implied by this proposal; exact implementation PR HEAD required"]
+    gate: NOT_RUN
+privacy: "No credentials, signed URLs, tokens, production/real host access from preflight. All runtime tests NOT_RUN."
