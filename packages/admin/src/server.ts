@@ -8,9 +8,7 @@ import type { V06ProductPageInput } from "./v06-product-page.ts";
 import Fastify from "fastify";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
-import type { Dirent } from "node:fs";
-import { join, basename } from "node:path";
+import { join } from "node:path";
 import { EcfError } from "@ecf/contracts";
 import { AdminStore } from "./users.ts";
 import type { AdminRole, AdminUser } from "./users.ts";
@@ -28,7 +26,6 @@ import { environmentUiModule } from "./ui/environment-pages.ts";
 import { executionUiModule } from "./ui/execution-pages.ts";
 import { workloadCreateUiModule } from "./ui/console-workload-create.ts";
 import { ADMIN_JFR_API_PATH, createAdminJobFromRevisionFacade } from "./job-from-revision-api.ts";
-import { projectJobSummary, projectReuseSource } from "./ui/console-observations.ts";
 // CQ05A (#566): public type declarations live in ./server-types.ts (single
 // definition site); this facade keeps every legacy re-export identical.
 // The Zod runtime schema values stay below with unchanged identity.
@@ -1439,7 +1436,7 @@ export function createAdminServer(
     leaseTenant: (lease) => leaseTenant(lease),
     leaseCost: (lease) => leaseCost(lease),
     reportsDir: () => config.reportsDir,
-    effectiveTenant: () => config.effectiveTenant,
+    effectiveTenant: () => config.effectiveTenant ?? null,
     listAudit: () => store.listAudit(),
     page: (auth, title, active, body, refresh) => page(auth, title, active, body, refresh),
   };
