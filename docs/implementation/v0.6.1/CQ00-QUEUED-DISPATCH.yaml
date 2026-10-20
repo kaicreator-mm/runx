@@ -1,0 +1,28 @@
+# Queued *intent*, not a canonical admitted dispatch.
+# ADS schema dispatch_state enum cannot represent QUEUED directly;
+# readiness/claim requires controller-admitted native DAG and a valid execution profile.
+intent_schema: runx/v0.6.1/queued-builder-intent-v1
+dispatch_id: runx-v0.6.1-CQ00-web-builder-queued-1
+repository: kaicreator-mm/runx
+version: v0.6.1
+task: CQ00
+issue: "#560"
+role: builder
+requested_execution_environment: WEB
+requested_execution_profile: WEB_BUILDER  # NOT supported by pinned dispatch.schema.json; pending controller disposition
+queue_state: QUEUED
+canonical_dispatch_state: null  # no READY/CLAIMABLE dispatch exists
+admission: PENDING_CONTROLLER_REVIEW
+branch: task/runx-i560-cq00  # NOT CREATED; JIT after admission only
+expected_base_sha: 08d23d732db490fb3e9dd5682059803237be20ca
+requested_head_sha: null
+task_pack_ref: "docs/implementation/v0.6.1/TASK-PACKS.md#CQ00@08d23d732db490fb3e9dd5682059803237be20ca"
+execution_pack_ref: ".agent/execution/CQ00/MANIFEST.yaml"
+pinned_standard_revision: 584512e8566408bed479192753c12a036309d277
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+generated_by: "chatgpt-web:runx-i558-activation"
+issue_dependency_gate: BLOCKED
+pack_admission_gate: NOT_RUN
+review_gate: NOT_RUN
+builder_permission: NOT_GRANTED
+next_action: "Controller must verify native 23 edges, correct execution profile and pack currentness, then author a canonical dispatch and explicitly grant READY; not an executor self-claim."
