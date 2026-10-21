@@ -3,6 +3,7 @@ import { describe, expect, it, vi, afterEach } from "vitest";
 import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, chmodSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
 import { listLocalReports, readLocalReport } from "../src/inspection/local-reports.ts";
 import { createReadReportsHandler, createReadReportFileHandler } from "../src/routes/read-operations.ts";
 import type { OperationsReadPorts } from "../src/routes/read-operations.ts";
@@ -102,6 +103,21 @@ describe("CQ07B bounded async report inspection", () => {
     const detail = await readLocalReport(dir,"linked.json");
     expect(detail.state).toBe("unavailable");
     expect(detail.content).toBeNull();
+  });
+
+  it.skipIf(!isLinux)("rejects FIFO report opens without waiting for a writer", async () => {
+    const dir = fixture();
+    const fifo = join(dir, "untrusted.json");
+    const created = spawnSync("mkfifo", [fifo], { encoding: "utf8" });
+    expect(created.status, created.stderr || "mkfifo failed").toBe(0);
+    const started = Date.now();
+    const detail = await readLocalReport(dir, "untrusted.json", { deadlineMs: 250 });
+    expect(Date.now() - started).toBeLessThan(1_500);
+    expect(detail.state).toBe("unavailable");
+    expect(detail.content).toBeNull();
+    const listed = await listLocalReports(dir, { deadlineMs: 250 });
+    expect(listed.state).toBe("truncated");
+    expect(listed.reports).toEqual([]);
   });
 
   it.skipIf(!isLinux)("enforces finite entry budget and marks partial list explicitly", async () => {
