@@ -9,3 +9,6 @@
 - [ ] CQ07A admin storage and CQ08 listener still function
 - [ ] Linux Node24 full tests and independent R-ARCH-ADMIN review P0/P1/P2
 - [ ] CQ10/CQ11/main HOLD until native closeout
+- [ ] R4 F4: token=helloworld.json / secret=alphabetic.json never shown in report list, URL, or detail heading
+- [ ] R4 F4: AWS_ACCESS_KEY_ID / access_key_id / auth / secret-shaped nested keys redact values without echo; benign report names retain viewability
+- [ ] R4 independent fresh exact-head R-ARCH-ADMIN verdict after scoped security repair; R3 physical evidence historical only
