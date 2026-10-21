@@ -51,10 +51,16 @@ function limitsOf(input: ReportLimits): Effective | null {
       result.deadlineMs < 1 || result.deadlineMs > 60_000) return null;
   return result;
 }
+// CQ07B F4: report filenames and JSON keys need stronger confidentiality
+// classification than the shared value scrubber's digit-bearing-token heuristic.
+// Local to the report inspector: shared CQ06A semantics/write set stay frozen.
+const REPORT_SENSITIVE_KEY = /token|secret|password|passwd|authorization|cookie|private[-_]?key|api[-_]?key|access[-_]?key(?:[-_]?id)?|credential|signature|(?:^|[-_])auth(?:$|[-_:=.])/i;
+const BARE_REPORT_KEY = /^[A-Za-z0-9_-]+$/;
+
 function safeName(name: string): boolean {
   return name.length > 0 && name.length <= 255 &&
     name !== "." && name !== ".." && name.endsWith(".json") &&
-    !/[/\\\0\r\n]/.test(name) && redactCredentialMaterial(name) === name;
+    !/[/\\\0\r\n]/.test(name) && !REPORT_SENSITIVE_KEY.test(name) && redactCredentialMaterial(name) === name;
 }
 async function pinnedRoot(path: string | null | undefined): Promise<FileHandle> {
   if (!path || path.trim() === "") throw new Error("root-unavailable");
@@ -114,8 +120,14 @@ function redactBoundedReport(
     // A one-key probe preserves CQ06A's *exact* secret-key classification
     // without running the sanitizer on the potentially large child tree.
     const sanitized = redactSecretMaterial({ [key]: null } as Record<string, unknown>);
-    const [safeKey, marker] = Object.entries(sanitized)[0]!;
-    out[safeKey] = marker === "[REDACTED]"
+    const [cq06aKey, marker] = Object.entries(sanitized)[0]!;
+    // A sensitive bare identifier keeps its name but never its value.
+    // A name embedding credential-shaped material is replaced altogether,
+    // even when the material has no digits (e.g. "token=helloworld").
+    const reportSensitive = REPORT_SENSITIVE_KEY.test(key);
+    const safeKey = reportSensitive && !BARE_REPORT_KEY.test(key)
+      ? "[REDACTED_KEY]" : cq06aKey;
+    out[safeKey] = reportSensitive || marker === "[REDACTED]"
       ? "[REDACTED]" : redactBoundedReport(child, deadlineAt, budget, depth + 1);
   }
   return out;
