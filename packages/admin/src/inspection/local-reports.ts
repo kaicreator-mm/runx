@@ -70,10 +70,58 @@ async function pinnedRoot(path: string | null | undefined): Promise<FileHandle> 
     throw error;
   }
 }
+// CQ07B owns finite *per-field* work, keeping the shared CQ06A scrubber unchanged.
+// The existing credential regex is quadratic for a separator-free long string;
+// calling it on a whole 256KiB JSON leaf defeats a wall-clock check made later.
+// Scrub one bounded key/leaf at a time, checking the request deadline between
+// units. Refuse excessive value/key complexity instead of showing raw content.
+const MAX_SCRUB_SCALAR_CHARS = 512;
+const MAX_SCRUB_DEPTH = 48;
+const MAX_SCRUB_NODES = 10_000;
+
+class ReportProcessingLimit extends Error {
+  constructor(readonly kind: "too_large" | "unavailable") { super("report-processing-limit"); }
+}
+
+function redactBoundedReport(
+  value: unknown,
+  deadlineAt: number,
+  budget: { nodes: number },
+  depth = 0,
+): unknown {
+  if (Date.now() >= deadlineAt) throw new ReportProcessingLimit("unavailable");
+  if (++budget.nodes > MAX_SCRUB_NODES || depth > MAX_SCRUB_DEPTH) {
+    throw new ReportProcessingLimit("too_large");
+  }
+  if (typeof value === "string") {
+    if (value.length > MAX_SCRUB_SCALAR_CHARS) throw new ReportProcessingLimit("too_large");
+    return redactSecretMaterial(value);
+  }
+  if (value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) {
+    const out: unknown[] = [];
+    for (const item of value) out.push(redactBoundedReport(item, deadlineAt, budget, depth + 1));
+    return out;
+  }
+  const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+    if (Date.now() >= deadlineAt) throw new ReportProcessingLimit("unavailable");
+    if (key.length > MAX_SCRUB_SCALAR_CHARS) throw new ReportProcessingLimit("too_large");
+    // A one-key probe preserves CQ06A's *exact* secret-key classification
+    // without running the sanitizer on the potentially large child tree.
+    const sanitized = redactSecretMaterial({ [key]: null });
+    const [safeKey, marker] = Object.entries(sanitized)[0]!;
+    out[safeKey] = marker === "[REDACTED]"
+      ? "[REDACTED]" : redactBoundedReport(child, deadlineAt, budget, depth + 1);
+  }
+  return out;
+}
+
 async function readPinnedJson(
   root: FileHandle,
   name: string,
   maxFileBytes: number,
+  deadlineAt: number,
 ): Promise<{ kind: "valid"; value: unknown; bytes: number } |
             { kind: "invalid" | "too_large" | "unavailable" | "not_found"; bytes: number }> {
   if (!safeName(name)) return { kind: "unavailable", bytes: 0 };
@@ -86,6 +134,7 @@ async function readPinnedJson(
     const bytes = Buffer.alloc(stat.size);
     let position = 0;
     while (position < stat.size) {
+      if (Date.now() >= deadlineAt) return { kind: "unavailable", bytes: position };
       const read = await file.read(bytes, position, stat.size - position, position);
       if (read.bytesRead === 0) return { kind: "unavailable", bytes: position };
       position += read.bytesRead;
@@ -96,11 +145,17 @@ async function readPinnedJson(
     if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs) {
       return { kind: "unavailable", bytes: position };
     }
+    let parsed: unknown;
     try {
-      const value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
-      return { kind: "valid", value: redactSecretMaterial(value), bytes: position };
+      parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
     } catch {
       return { kind: "invalid", bytes: position };
+    }
+    try {
+      const value = redactBoundedReport(parsed, deadlineAt, { nodes: 0 });
+      return { kind: "valid", value, bytes: position };
+    } catch (error) {
+      return { kind: error instanceof ReportProcessingLimit ? error.kind : "unavailable", bytes: position };
     }
   } catch (error) {
     return { kind: ((error as NodeJS.ErrnoException).code === "ENOENT" ? "not_found" : "unavailable"), bytes: 0 };
@@ -141,7 +196,7 @@ export async function listLocalReports(
       }
       const remaining = limits.maxTotalBytes - totalBytes;
       if (remaining <= 0) { reason = "report total byte limit exhausted"; break; }
-      const read = await readPinnedJson(root, entry.name, Math.min(limits.maxFileBytes, remaining));
+      const read = await readPinnedJson(root, entry.name, Math.min(limits.maxFileBytes, remaining), started + limits.deadlineMs);
       if (read.kind !== "valid") {
         reason = read.kind === "too_large" ? "report byte limit exhausted"
           : read.kind === "invalid" ? "invalid report JSON" : "report file unavailable or changed";
@@ -186,15 +241,13 @@ export async function readLocalReport(
   catch { return failure("unavailable", "report directory is unavailable or unsafe"); }
   const start = Date.now();
   try {
-    const result = await readPinnedJson(root, name, limits.maxFileBytes);
+    const result = await readPinnedJson(root, name, limits.maxFileBytes, start + limits.deadlineMs);
     if (Date.now() - start >= limits.deadlineMs) return failure("unavailable", "report deadline exhausted");
     if (result.kind === "not_found") return failure("not_found", "report does not exist");
     if (result.kind === "too_large") return failure("too_large", "report file exceeds byte limit");
     if (result.kind === "invalid") return failure("invalid", "report JSON invalid or unreadable");
-    if (result.kind === "unavailable") {
-      // Distinguish truly missing file from symlink/race/permission refusal.
-      // An O_NOFOLLOW error is conservatively unavailable, never silently
-      // read outside the configured root.
+    if (result.kind !== "valid") {
+      // Explicit valid discriminant also satisfies the TypeScript 5.9 union gate.
       return failure("unavailable", "report file unavailable or unsafe");
     }
     return { state: "complete", name, content: JSON.stringify(result.value, null, 1), reason: null };
