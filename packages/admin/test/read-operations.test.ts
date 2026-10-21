@@ -66,6 +66,23 @@ describe("CQ05C narrow operational/status GET handlers", () => {
     expect(listAudit).not.toHaveBeenCalled();
   });
 
+  it("shows configured listener as UNKNOWN by default, without leaking foreign worker records", async () => {
+    const listLeases = vi.fn(async()=>({leases:[
+      {lease_id:"own-lease",state:"Active",provider:"local",resource_class:"small",resource_id:"OWN_WORKER",tenant:"tenant-a"},
+      {lease_id:"other-lease",state:"Active",provider:"local",resource_class:"small",resource_id:"FOREIGN_WORKER",tenant:"tenant-b"},
+    ]}));
+    const reply = response();
+    await createReadNetworkHandler(ports({listLeases,listenerProbeUrl:()=>null}))({} as never,reply as never);
+    const html = body(reply);
+    expect(reply.type).toHaveBeenCalledWith("text/html");
+    expect(html).toContain("未配置（未知）");
+    expect(html).toContain("OWN_WORKER");
+    expect(html).not.toContain("FOREIGN_WORKER");
+    expect(html).not.toContain("47.79.240.83");
+    expect(html).not.toContain("172.17.0.62");
+    expect(listLeases).toHaveBeenCalledOnce();
+  });
+
   it("keeps the observations deployment-effective tenant guard before CP calls", async () => {
     const listJobs=vi.fn(async()=>({jobs:[]}));
     const missing=ports({effectiveTenant:()=>null,listJobs});
