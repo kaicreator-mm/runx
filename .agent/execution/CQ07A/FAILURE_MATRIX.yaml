@@ -1,0 +1,9 @@
+task: CQ07A
+policy: fail_closed
+cases:
+ - {fault: viewer-gets-storage-aggregate, action: BLOCK}
+ - {fault: symlink-race-escape, action: DISABLE_SCAN_AND_REPORT_UNAVAILABLE}
+ - {fault: unsafe-root-permission-or-open-failure, action: UNAVAILABLE_NO_TOTALS}
+ - {fault: partial-IO-or-bound-exhaustion, action: TRUNCATED_NO_AUTHORITATIVE_TOTAL}
+ - {fault: stale-HEAD-or-CQ08-conflict, action: REBASE_REVALIDATE}
+ - {fault: independent-Linux-FS-negative-tests-missing, action: HOLD}

@@ -32,6 +32,7 @@ function ports(overrides: Partial<OperationsReadPorts> = {}): OperationsReadPort
     leaseCost:()=>({hourly:null,total:0,currency:"CNY",hours:0}),
     reportsDir:()=>"/tmp/does-not-exist-cq05c",
     listenerProbeUrl:()=>null,
+    storageRoot:()=>"/does-not-exist-cq07a",
     effectiveTenant:()=>viewer.user.tenant,
     listAudit:()=>[],
     page:(_auth,_title,_active,body)=>body,

@@ -199,6 +199,8 @@ export const AdminServerConfigSchema = z.object({
   reportsDir: z.string().default("verify-reports"),
   /** Optional operator-owned probe target: missing means UNKNOWN, not healthy. */
   listenerProbeUrl: z.string().url().nullish(),
+  /** Trusted host-owned storage root, never selected by a request. */
+  storageRoot: z.string().default("/var/lib/ecf/storage"),
   bootstrapPassword: z.string().nullish(),
   autoRefreshSeconds: z.number().int().positive().default(15),
 });
@@ -1439,6 +1441,7 @@ export function createAdminServer(
     leaseCost: (lease) => leaseCost(lease),
     reportsDir: () => config.reportsDir,
     listenerProbeUrl: () => config.listenerProbeUrl ?? null,
+    storageRoot: () => config.storageRoot,
     effectiveTenant: () => config.effectiveTenant ?? null,
     listAudit: () => store.listAudit(),
     page: (auth, title, active, body, refresh) => page(auth, title, active, body, refresh),

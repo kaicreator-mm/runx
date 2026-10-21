@@ -1,0 +1,9 @@
+task: CQ07A
+issue: '#571'
+branch: task/runx-i571-cq07a
+version_base: 448e2e973dfc7122b9ba6106d7f0ff5dcfaea78f
+ads: 584512e8566408bed479192753c12a036309d277
+native_predecessor: '#570 CLOSED'
+freedom: F1_BOUNDED
+allowed: ['.agent/execution/CQ07A/**','packages/admin/src/inspection/local-storage.ts','packages/admin/src/server.ts','packages/admin/src/routes/read-operations.ts','packages/admin/test/*storage*.test.ts','docs/operations/**']
+validation: NOT_RUN

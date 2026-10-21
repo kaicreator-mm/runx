@@ -1,0 +1,12 @@
+task: CQ07A
+status: NOT_RUN
+checks:
+ - admin-only-and-viewer-operator-anonymous-no-file-IO
+ - trusted-config-root-and-unset-missing-EACCES-unknown-no-false-zero
+ - real-fd-pinned-Linux-no-symlink-outside-root
+ - concurrent-directory-replacement-and-parent-symlink-swap
+ - no-cross-device-or-nonregular-follow
+ - 10000-entries-max-entries-depth-deadline-concurrency-bound
+ - truncated-errors-vs-complete-truthfulness
+ - no-tenant-inference-from-directory-name
+ - Admin-full-Node24-and-independent-security-review
