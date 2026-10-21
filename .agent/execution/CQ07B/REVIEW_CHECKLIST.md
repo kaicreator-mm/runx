@@ -1,7 +1,7 @@
 # CQ07B R-ARCH-ADMIN
 - [ ] Native predecessor #571 closed, current version source pin exact
 - [ ] Only finite bounded async report scan, same reports viewer/CSRF/tenant role
-- [ ] fd-pinned dir + nofollow opens; no symlink/mount escape or traversal names
+- [ ] fd-pinned dir + nofollow + nonblocking file opens; FIFO cannot stall a request; no symlink/mount escape or traversal names
 - [ ] Finite #entries, bytes/file/total, time, concurrency; no catch-to-empty
 - [ ] Distinct complete/truncated/unavailable, null partial totals
 - [ ] Invalid/secret-bearing JSON redacted, no raw error echo
