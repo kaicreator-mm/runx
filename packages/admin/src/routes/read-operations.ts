@@ -3,12 +3,12 @@
  * CQ07/CQ08 later own bounded inspection/probe changes. This registrar does not alter them.
  */
 import type { FastifyRequest, FastifyReply } from "fastify";
-import type { Dirent } from "node:fs";
-import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join, basename } from "node:path";
 import { EcfError } from "@ecf/contracts";
 import { card, esc, escAttr, fmtTime, pill, refreshButton, table } from "../pages.ts";
 import { projectJobSummary, projectReuseSource } from "../ui/console-observations.ts";
+import { inspectLocalStorage } from "../inspection/local-storage.ts";
 import type { AuthCtx, JobLike, LeaseLike } from "../server.ts";
 
 /** Named finite read ports; no raw CpClient/AdminStore/runtime or mutation handle. */
@@ -22,6 +22,7 @@ export interface OperationsReadPorts {
   leaseTenant(lease: LeaseLike): string;
   leaseCost(lease: LeaseLike): {hourly:number|null;total:number;currency:string;hours:number};
   reportsDir(): string;
+  storageRoot(): string;
   effectiveTenant(): string | null;
   listAudit(): {at:string;actor:string;action:string;target:string;detail:string}[];
   page(auth: AuthCtx, title: string, active: string, body: string, refresh?: boolean): string;
@@ -91,59 +92,34 @@ export function createReadNetworkHandler(ctx: OperationsReadPorts) {
 }
 
 /** Existing GET /storage — previous Fastify status/body ordering retained. */
+/** CQ07A: Admin-only storage-wide inspection; deny before ANY filesystem IO. */
 export function createReadStorageHandler(ctx: OperationsReadPorts) {
   return async (req: FastifyRequest, reply: FastifyReply) => {
-    const auth = ctx.requireViewer(req, reply);
+    const auth = ctx.requireAdmin(req, reply);
     if (!auth) return reply;
-    // Storage root layout is the CP's contract: jobs/{id}/artifacts|logs|source
-    // plus evidence/. Admin runs on the same host — a directory walk is cheap.
-    const root = "/var/lib/ecf/storage";
-    let exists = true;
-    try { statSync(root); } catch { exists = false; }
-    let total = 0;
-    const byKind = { artifacts: { bytes: 0, files: 0 }, logs: { bytes: 0, files: 0 }, source: { bytes: 0, files: 0 }, evidence: { bytes: 0, files: 0 } };
-    let jobDirs = 0;
-    if (exists) {
-      const walk = (dir: string, kind: keyof typeof byKind | null, depth: number): void => {
-        let entries: Dirent[] = [];
-        try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
-        for (const e of entries) {
-          const p = join(dir, e.name);
-          if (e.isDirectory()) {
-            const asKind = (n: string): keyof typeof byKind | null => (n === "artifacts" || n === "logs" || n === "source" || n === "evidence" ? n : null);
-            if (depth === 1 && asKind(e.name)) { walk(p, asKind(e.name), depth + 1); continue; }
-            if (depth === 0 && e.name === "jobs") { jobDirs = 0; walk(p, null, 1); continue; }
-            if (depth === 0 && e.name === "evidence") { walk(p, "evidence", 1); continue; }
-            if (depth === 1) jobDirs++;
-            walk(p, kind, depth + 1);
-          } else if (kind) {
-            try { const b = statSync(p).size; const acc = byKind[kind]; if (acc) { acc.bytes += b; acc.files++; total += b; } } catch { /* raced */ }
-          }
-        }
-      };
-      walk(root, null, 0);
-    }
-    const mb = (b: number): string => (b >= 1024 * 1024 * 1024 ? (b / 1024 ** 3).toFixed(2) + " GB" : (b / 1024 ** 2).toFixed(1) + " MB");
-    return reply.type("text/html").send(
-      ctx.page(
-        auth,
-        "产物与日志",
-        "storage",
-        `<h1>存储（产物与日志）</h1>${refreshButton()}
-        <p class="muted">fs 后端：<code class="k">${esc(root)}</code>${exists ? "" : "（目录不存在——控制面尚未产生数据）"} · 布局 jobs/{id}/artifacts|logs|source 与 evidence/，随租约/任务销毁不丢失（P7）。</p>
-        <div class="cards">${card("总占用", exists ? mb(total) : "—")}${card("任务目录", jobDirs)}${card("产物文件", byKind.artifacts.files)}${card("日志文件", byKind.logs.files)}</div>
-        ${table(["类别", "文件数", "大小"], [
-          ["产物 artifacts", String(byKind.artifacts.files), mb(byKind.artifacts.bytes)],
-          ["日志 logs", String(byKind.logs.files), mb(byKind.logs.bytes)],
-          ["源码 source", String(byKind.source.files), mb(byKind.source.bytes)],
-          ["证据 evidence", String(byKind.evidence.files), mb(byKind.evidence.bytes)],
-        ])}`,
-        true,
-      ),
-    );
+    const root = ctx.storageRoot();
+    const result = await inspectLocalStorage(root);
+    const mb = (bytes: number): string => bytes >= 1024 ** 3
+      ? (bytes / 1024 ** 3).toFixed(2) + " GB"
+      : (bytes / 1024 ** 2).toFixed(1) + " MB";
+    const state = result.state === "complete" ? "完整"
+      : result.state === "truncated" ? "不完整（截断）" : "不可用（未知）";
+    // A partial/failed inspection can NEVER be reported as a zero total.
+    const totals = result.state === "complete" ? result.totals : null;
+    const details = totals == null
+      ? `<p class="muted">未获得可信总量：${esc(result.reason ?? "检查不完整")}。已检查条目数 ${result.scannedEntries}，错误 ${result.errors}；请勿将未知解读为零。</p>`
+      : `<div class="cards">${card("总占用", mb(totals.totalBytes))}${card("任务目录", totals.jobDirs)}${card("产物文件", totals.byKind.artifacts.files)}${card("日志文件", totals.byKind.logs.files)}</div>`
+        + table(["类别", "文件数", "大小"], (["artifacts", "logs", "source", "evidence"] as const).map((kind) => [
+          esc(kind), String(totals.byKind[kind].files), mb(totals.byKind[kind].bytes),
+        ]));
+    return reply.type("text/html").send(ctx.page(
+      auth, "产物与日志", "storage",
+      `<h1>存储（管理员范围内的本地检查）</h1>${refreshButton()}
+       <p class="muted">检查状态：${esc(state)}。文件路径范围：${esc(root)}。此处不按目录名推断租户归属。</p>${details}`,
+      true,
+    ));
   };
 }
-
 /** Existing GET /reports — previous Fastify status/body ordering retained. */
 export function createReadReportsHandler(ctx: OperationsReadPorts) {
   return async (req: FastifyRequest, reply: FastifyReply) => {
