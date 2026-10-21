@@ -1,0 +1,11 @@
+# CQ07B R-ARCH-ADMIN
+- [ ] Native predecessor #571 closed, current version source pin exact
+- [ ] Only finite bounded async report scan, same reports viewer/CSRF/tenant role
+- [ ] fd-pinned dir + nofollow opens; no symlink/mount escape or traversal names
+- [ ] Finite #entries, bytes/file/total, time, concurrency; no catch-to-empty
+- [ ] Distinct complete/truncated/unavailable, null partial totals
+- [ ] Invalid/secret-bearing JSON redacted, no raw error echo
+- [ ] 404 missing report, explicit unsafe/too large/parse error behavior
+- [ ] CQ07A admin storage and CQ08 listener still function
+- [ ] Linux Node24 full tests and independent R-ARCH-ADMIN review P0/P1/P2
+- [ ] CQ10/CQ11/main HOLD until native closeout

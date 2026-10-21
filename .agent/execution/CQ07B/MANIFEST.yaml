@@ -1,0 +1,9 @@
+task: CQ07B
+issue: '#572'
+branch: task/runx-i572-cq07b
+version_base: f3a91344620d49c0e70cbf83add1c044c1454d97
+ads_revision: 584512e8566408bed479192753c12a036309d277
+predecessor: '#571 CLOSED'
+freedom: F1_BOUNDED
+allowed_paths: ['.agent/execution/CQ07B/**','packages/admin/src/inspection/local-reports.ts','packages/admin/src/routes/read-operations.ts','packages/admin/src/server.ts','packages/admin/test/*reports*.test.ts','packages/admin/test/read-operations.test.ts']
+validation_status: NOT_RUN
