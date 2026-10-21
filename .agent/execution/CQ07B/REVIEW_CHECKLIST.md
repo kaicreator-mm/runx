@@ -15,3 +15,6 @@
 - [ ] R5 F4: sid=onlyletters.json / bearer=onlyletters.json rejected from list, encoded href, detail and errors
 - [ ] R5 F4: bare sid, bearer, session_id JSON fields and digitless auth/sid/bearer free-text/URL pairs hide values without removing benign prose
 - [ ] R5: focused Node24 physical evidence at exact new SHA + independent R-ARCH-ADMIN F4 closure, no old-SHA PASS promotion
+- [ ] R6 F4: labeled credential free-text with double/single quotes, escaped quotes, brackets and newlines never echoes values
+- [ ] R6 F4: benign prose and verification summary remain visible; report-local regex bounded at ≤512 scalar
+- [ ] R6 exact HEAD Node24 targeted suite and independent R-ARCH-ADMIN security review; old R5 PASS stays historical
