@@ -9,6 +9,7 @@ import { join, basename } from "node:path";
 import { EcfError } from "@ecf/contracts";
 import { card, esc, escAttr, fmtTime, pill, refreshButton, table } from "../pages.ts";
 import { projectJobSummary, projectReuseSource } from "../ui/console-observations.ts";
+import { probeHttpListener } from "../inspection/listener-probe.ts";
 import type { AuthCtx, JobLike, LeaseLike } from "../server.ts";
 
 /** Named finite read ports; no raw CpClient/AdminStore/runtime or mutation handle. */
@@ -22,6 +23,7 @@ export interface OperationsReadPorts {
   leaseTenant(lease: LeaseLike): string;
   leaseCost(lease: LeaseLike): {hourly:number|null;total:number;currency:string;hours:number};
   reportsDir(): string;
+  listenerProbeUrl(): string | null;
   effectiveTenant(): string | null;
   listAudit(): {at:string;actor:string;action:string;target:string;detail:string}[];
   page(auth: AuthCtx, title: string, active: string, body: string, refresh?: boolean): string;
@@ -39,21 +41,13 @@ export function createReadNetworkHandler(ctx: OperationsReadPorts) {
   return async (req: FastifyRequest, reply: FastifyReply) => {
     const auth = ctx.requireViewer(req, reply);
     if (!auth) return reply;
-    // The admin process runs ON the egress host: probe the local gost proxy
-    // and report the shared-VPC wiring as seen from here.
-    let proxyOk = false;
-    let proxyLatencyMs: number | null = null;
-    const t0 = Date.now();
-    try {
-      const controller = new AbortController();
-      setTimeout(() => controller.abort(), 2500);
-      await fetch("http://172.17.0.62:3128/", { signal: controller.signal }).catch(() => undefined);
-      // Any HTTP response (even 400) proves the listener is alive.
-      proxyOk = Date.now() - t0 < 2500;
-      proxyLatencyMs = Date.now() - t0;
-    } catch {
-      proxyOk = false;
-    }
+    // CQ08: only a real HTTP Response establishes listener reachability.
+    const configuredTarget = ctx.listenerProbeUrl();
+    const listener = await probeHttpListener(configuredTarget);
+    const listenerStatus = listener.state === "unknown" ? "未配置（未知）"
+      : listener.state === "reachable"
+        ? `已响应 HTTP ${listener.httpStatus ?? "?"}（仅证明监听器可达）`
+        : "不可达（不能证明监听器健康）";
     // F299-01: render only the authenticated deployment tenant's workers.
     // CP outage is an error, never a false empty/zero result.
     const leasesRaw = (await ctx.listLeases().catch((err) => {
@@ -72,17 +66,13 @@ export function createReadNetworkHandler(ctx: OperationsReadPorts) {
         "出口与链路",
         "network",
         `<h1>网络（出口与链路）</h1>${refreshButton()}
-        <div class="lane"><h3>公网出口（管理主机，全平台共用）</h3><div class="nodes">
-          <div class="node"><b>47.79.240.83</b><span>公网入口（CI/API/控制台/终端）</span></div>
-          <div class="node"><b>172.17.0.62</b><span>VPC 内网地址（同 VPC 172.16/12）</span></div>
-          <div class="node"><b>gost 正向代理 :3128</b><span>${proxyOk ? `✓ 在线（${proxyLatencyMs ?? "?"}ms）` : "✗ 不可达"} · 仅内网监听</span></div>
-          <div class="node"><b>流量账</b><span>下载走出口入向（免费）；上行极小</span></div>
+        <div class="lane"><h3>HTTP 监听器可达性</h3><div class="nodes">
+          <div class="node"><b>${configuredTarget ? esc(configuredTarget) : "未配置监听器"}</b>
+            <span>${esc(listenerStatus)}${listener.latencyMs != null ? ` · ${listener.latencyMs}ms` : ""}</span></div>
         </div></div>
         <div class="lane"><h3>弹性 Worker（无公网 IP，VPC 内网）</h3><div class="nodes">${workerNodes}</div></div>
-        <div class="lane"><h3>链路说明</h3>
-          <p class="muted" style="margin:4px 0">Worker → 控制面 gRPC：<code class="k">172.17.0.62:9000</code>（内网直连）</p>
-          <p class="muted" style="margin:4px 0">Worker → 公网（git/npm/pypi）：<code class="k">http://172.17.0.62:3128</code>（经出口主机代理，no_proxy=172.16.0.0/12）</p>
-          <p class="muted" style="margin:4px 0">浏览器 → Worker 网页终端：ttyd 槽位 <code class="k">/ws0-9</code>（出口主机内网中转 SSH，break-glass 高位端口）</p>
+        <div class="lane"><h3>探测边界</h3>
+          <p class="muted">HTTP 监听端点响应只代表监听器可达，不代表公网出口、DNS、SSH、云环境或端到端部署合格。</p>
         </div>`,
         true,
       ),

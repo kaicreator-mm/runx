@@ -197,6 +197,8 @@ export const AdminServerConfigSchema = z.object({
   /** T01 W01: explicit deployment-effective tenant for the successor lane. */
   effectiveTenant: z.string().min(1).nullish(),
   reportsDir: z.string().default("verify-reports"),
+  /** Optional operator-owned probe target: missing means UNKNOWN, not healthy. */
+  listenerProbeUrl: z.string().url().nullish(),
   bootstrapPassword: z.string().nullish(),
   autoRefreshSeconds: z.number().int().positive().default(15),
 });
@@ -1436,6 +1438,7 @@ export function createAdminServer(
     leaseTenant: (lease) => leaseTenant(lease),
     leaseCost: (lease) => leaseCost(lease),
     reportsDir: () => config.reportsDir,
+    listenerProbeUrl: () => config.listenerProbeUrl ?? null,
     effectiveTenant: () => config.effectiveTenant ?? null,
     listAudit: () => store.listAudit(),
     page: (auth, title, active, body, refresh) => page(auth, title, active, body, refresh),
