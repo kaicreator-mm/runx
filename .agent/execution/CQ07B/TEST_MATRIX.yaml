@@ -8,5 +8,6 @@ checks:
  - deep-JSON-secret-key-and-string-scrub
  - bounded-500-entries-256KiB-per-file-4MiB-total-and-deadline
  - Linux-no-symlink-directory-escape-concurrent-swap
+ - Linux-mkfifo-report-nonblocking-open-and-unavailable
  - invalid-JSON-too-large-404-and-dangerous-file-names
  - independent-R-ARCH-ADMIN-P0P1P2-and-exact-SHA
