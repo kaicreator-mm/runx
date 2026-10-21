@@ -19,3 +19,6 @@ checks:
  - r5-sid-bearer-alphabetic-credential-filenames-refused-before-io
  - r5-sid-bearer-session-id-and-auth-free-text-leaves-redacted
  - r5-new-head-native-Node24-focused-route-and-cli-checks-and-independent-f4-review
+ - r6-quoted-and-escaped-alphabetic-auth-sid-bearer-values-fail-closed
+ - r6-multiline-labeled-values-with-benign-free-text-and-summary-positive
+ - r6-exact-head-focused-Node24-validation-and-independent-security-review
