@@ -2,7 +2,7 @@
 - [ ] Native predecessor #571 closed, current version source pin exact
 - [ ] Only finite bounded async report scan, same reports viewer/CSRF/tenant role
 - [ ] fd-pinned dir + nofollow + nonblocking file opens; FIFO cannot stall a request; no symlink/mount escape or traversal names
-- [ ] Finite #entries, bytes/file/total, time, concurrency; no catch-to-empty
+- [ ] Finite #entries, bytes/file/total, time, concurrency; per-field 512-char regex bound and deadline checks, no catch-to-empty
 - [ ] Distinct complete/truncated/unavailable, null partial totals
 - [ ] Invalid/secret-bearing JSON redacted, no raw error echo
 - [ ] 404 missing report, explicit unsafe/too large/parse error behavior
