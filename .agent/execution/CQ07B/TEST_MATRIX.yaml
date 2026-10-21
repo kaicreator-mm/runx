@@ -13,3 +13,6 @@ checks:
  - Linux-mkfifo-report-nonblocking-open-and-unavailable
  - invalid-JSON-too-large-404-and-dangerous-file-names
  - independent-R-ARCH-ADMIN-P0P1P2-and-exact-SHA
+ - alphabetic-token-secret-filenames-refused-in-list-and-detail-route
+ - aws-access-key-id-access-key-id-auth-and-embedded-key-redacted
+ - original-report-and-cli-native-gates-targeted-after-F4-security-fix
