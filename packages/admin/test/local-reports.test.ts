@@ -28,7 +28,7 @@ function reader(dir: string, role: "viewer" | "operator" | "admin" = "viewer"): 
   return {
     requireViewer: () => ({ user: {role, tenant:"default", username:"tester"} } as never),
     reportsDir: () => dir,
-    page: (_auth,_title,_active,html) => html,
+    page: (_auth: unknown, _title: string, _active: string, html: string) => html,
   } as unknown as OperationsReadPorts;
 }
 
@@ -91,6 +91,47 @@ describe("CQ07B bounded async report inspection", () => {
     expect(oversized.state).toBe("too_large");
     expect(oversized.content).toBeNull();
     expect((await listLocalReports(dir,{maxFileBytes:100})).state).toBe("truncated");
+  });
+
+  it.skipIf(!isLinux)("refuses quadratic redact inputs promptly, without publishing raw credentials", async () => {
+    const dir = fixture();
+    const longToken = "a".repeat(64_000) + "token=abc123456789";
+    writeFileSync(join(dir, "long.json"), JSON.stringify({ verification: "PASS", body: longToken }));
+    const started = Date.now();
+    const detail = await readLocalReport(dir, "long.json", { deadlineMs: 800 });
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(detail).toMatchObject({ state: "too_large", content: null });
+    expect(JSON.stringify(detail)).not.toContain("abc123456789");
+    const listed = await listLocalReports(dir, { deadlineMs: 800 });
+    expect(listed.state).toBe("truncated");
+    expect(JSON.stringify(listed)).not.toContain("abc123456789");
+    const reply = response();
+    await createReadReportFileHandler(reader(dir))({params:{file:"long.json"}} as never, reply as never);
+    expect(reply.status).toHaveBeenCalledWith(413);
+    expect(String(reply.send.mock.calls[0]?.[0])).not.toContain(longToken);
+  });
+
+  it.skipIf(!isLinux)("bounds nested report shape, long keys and structured summary values", async () => {
+    const dir = fixture();
+    writeFileSync(join(dir, "key.json"), JSON.stringify({ ["k".repeat(2048)]: "Bearer abc123456789" }));
+    expect((await readLocalReport(dir, "key.json")).state).toBe("too_large");
+    writeFileSync(join(dir, "structured.json"), JSON.stringify({
+      verification: ["safe", "array"], details: { authorization: "secret12345678" },
+    }));
+    const detail = await readLocalReport(dir, "structured.json");
+    expect(detail.state).toBe("complete");
+    expect(detail.content).not.toContain("secret12345678");
+    const list = await listLocalReports(dir, { deadlineMs: 5_000 });
+    expect(list.state).toBe("truncated");
+    // A known-complete directory containing only a structured summary does not
+    // flatten and reprocess arrays as a new arbitrary-length regexp input.
+    const onlyStructured = fixture();
+    writeFileSync(join(onlyStructured, "structured.json"), JSON.stringify({
+      verification: Array.from({length: 200}, (_, i) => "safe" + i),
+    }));
+    const safeList = await listLocalReports(onlyStructured, { deadlineMs: 5_000 });
+    expect(safeList.state).toBe("complete");
+    expect(safeList.reports[0]?.summary).toBe("");
   });
 
   it.skipIf(!isLinux)("symlinks cannot escape pinned report root", async () => {
