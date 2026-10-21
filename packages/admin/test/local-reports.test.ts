@@ -186,6 +186,60 @@ describe("CQ07B bounded async report inspection", () => {
     expect(JSON.stringify(listed)).not.toContain("abc123456789");
   });
 
+  it.skipIf(!isLinux)("refuses alphabetic credential filenames before reports list and detail output", async () => {
+    const dir = fixture();
+    const names = ["token=helloworld.json", "secret=alphabetic.json", "api_key=onlyletters.json"];
+    for (const name of names) {
+      writeFileSync(join(dir, name), JSON.stringify({ verification: "PASS" }));
+      expect(await readLocalReport(dir, name)).toMatchObject({ state: "not_found", content: null });
+      const detailReply = response();
+      await createReadReportFileHandler(reader(dir))({params: {file: name}} as never, detailReply as never);
+      expect(detailReply.status).toHaveBeenCalledWith(404);
+      expect(String(detailReply.send.mock.calls[0]?.[0])).not.toContain(name);
+    }
+    const list = await listLocalReports(dir);
+    expect(list.state).toBe("truncated");
+    expect(list.reports).toEqual([]);
+    const listReply = response();
+    await createReadReportsHandler(reader(dir))({} as never, listReply as never);
+    const html = String(listReply.send.mock.calls[0]?.[0]);
+    for (const name of names) {
+      expect(JSON.stringify(list)).not.toContain(name);
+      expect(html).not.toContain(name);
+      expect(html).not.toContain(encodeURIComponent(name));
+    }
+    expect(html).toContain("不代表全部报告");
+  });
+
+  it.skipIf(!isLinux)("redacts AWS access-key and auth fields missed by generic CQ06A keys", async () => {
+    const dir = fixture();
+    const sensitive = {
+      AWS_ACCESS_KEY_ID: "AKIAIOSFODNN7EXAMPLE",
+      access_key_id: "ONLYALPHABETICVALUE",
+      auth: "ANOTHERALPHABETICVALUE",
+      nested: { "auth=helloworld": "EXTRAKEYVALUE" },
+    };
+    writeFileSync(join(dir, "credentials.json"), JSON.stringify({
+      verification: "PASS", details: sensitive, description: "safe diagnostic prose",
+    }));
+    const result = await readLocalReport(dir, "credentials.json");
+    expect(result.state).toBe("complete");
+    expect(result.content).toContain("safe diagnostic prose");
+    expect(result.content).toContain("[REDACTED]");
+    for (const secret of [...Object.values(sensitive).filter((x): x is string => typeof x === "string"), "EXTRAKEYVALUE", "auth=helloworld"]) {
+      expect(result.content).not.toContain(secret);
+    }
+    const detailReply = response();
+    await createReadReportFileHandler(reader(dir))({params:{file:"credentials.json"}} as never, detailReply as never);
+    const html = String(detailReply.send.mock.calls[0]?.[0]);
+    expect(detailReply.type).toHaveBeenCalledWith("text/html");
+    for (const secret of ["AKIAIOSFODNN7EXAMPLE", "ONLYALPHABETICVALUE", "ANOTHERALPHABETICVALUE", "EXTRAKEYVALUE", "auth=helloworld"]) {
+      expect(html).not.toContain(secret);
+    }
+    const list = await listLocalReports(dir);
+    expect(list).toMatchObject({state:"complete",reports:[{name:"credentials.json",summary:"PASS"}]});
+  });
+
   it.skipIf(!isLinux || process.getuid?.() === 0)("EACCES is unavailable, not empty-success", async () => {
     const dir = fixture();
     chmodSync(dir, 0o000);
