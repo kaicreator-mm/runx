@@ -54,7 +54,7 @@ function limitsOf(input: ReportLimits): Effective | null {
 // CQ07B F4: report filenames and JSON keys need stronger confidentiality
 // classification than the shared value scrubber's digit-bearing-token heuristic.
 // Local to the report inspector: shared CQ06A semantics/write set stay frozen.
-const REPORT_SENSITIVE_KEY = /token|secret|password|passwd|authorization|cookie|private[-_]?key|api[-_]?key|access[-_]?key(?:[-_]?id)?|credential|signature|(?:^|[-_])auth(?:$|[-_:=.])/i;
+const REPORT_SENSITIVE_KEY = /token|secret|password|passwd|authorization|authentication|cookie|private[-_]?key|api[-_]?key|access[-_]?key(?:[-_]?id)?|credential|signature|session[-_]?id|sid|bearer|(?:^|[-_])auth(?:$|[-_:=.])/i;
 const BARE_REPORT_KEY = /^[A-Za-z0-9_-]+$/;
 
 function safeName(name: string): boolean {
@@ -85,6 +85,18 @@ const MAX_SCRUB_SCALAR_CHARS = 512;
 const MAX_SCRUB_DEPTH = 48;
 const MAX_SCRUB_NODES = 10_000;
 
+// CQ07B F4: CQ06A's string scrub intentionally requires digit-bearing tokens
+// for some key=value shapes. Report JSON is untrusted: even all-letter
+// session/bearer/auth values must not appear in viewer-readable details.
+// The input to this additional report-only matcher is always <=512 UTF-16
+// units (enforced by redactBoundedReport), never an entire JSON document.
+const REPORT_LABELED_CREDENTIAL =
+  /(^|[^A-Za-z0-9_.-])([A-Za-z0-9_.-]*(?:token|secret|password|passwd|authorization|authentication|cookie|private[-_]?key|api[-_]?key|access[-_]?key(?:[-_]?id)?|credential|signature|session[-_]?id|sid|bearer|auth)[A-Za-z0-9_.-]*)([ \\t]*[:=][ \\t]*|[ \\t]+)([^\\s&;,}\\]<>"']+)/gi;
+
+function redactReportText(value: string): string {
+  return redactCredentialMaterial(value).replace(REPORT_LABELED_CREDENTIAL, "$1$2$3[REDACTED]");
+}
+
 class ReportProcessingLimit extends Error {
   readonly kind: "too_large" | "unavailable";
   constructor(kind: "too_large" | "unavailable") {
@@ -105,7 +117,7 @@ function redactBoundedReport(
   }
   if (typeof value === "string") {
     if (value.length > MAX_SCRUB_SCALAR_CHARS) throw new ReportProcessingLimit("too_large");
-    return redactSecretMaterial(value);
+    return redactReportText(value);
   }
   if (value === null || typeof value !== "object") return value;
   if (Array.isArray(value)) {
