@@ -293,6 +293,37 @@ describe("CQ07B bounded async report inspection", () => {
     expect(list).toMatchObject({state:"complete",reports:[{name:"inspection.json",summary:"PASS"}]});
   });
 
+  it.skipIf(!isLinux)("refuses quoted and escaped credential labels in report free text", async () => {
+    const dir = fixture();
+    writeFileSync(join(dir,"inspection.json"),JSON.stringify({
+      verification:"PASS",
+      description:"safe diagnostic prose",
+      notes: [
+        'auth="ALPHABETICONLY"',
+        "sid='OTHERALPHABETICONLY'",
+        'Bearer: "BEARERONLY"',
+        'auth = \"ESCAPEDVALUE\"',
+        "password = [SECRETBRACKET]",
+        "auth:\nMULTILINEONLY",
+        "status unchanged",
+      ],
+    }));
+    const detail=await readLocalReport(dir,"inspection.json");
+    expect(detail.state).toBe("complete");
+    expect(detail.content).toContain("safe diagnostic prose");
+    expect(detail.content).toContain("status unchanged");
+    const responseBody=response();
+    await createReadReportFileHandler(reader(dir))({params:{file:"inspection.json"}} as never,responseBody as never);
+    const html=String(responseBody.send.mock.calls[0]?.[0]);
+    for(const value of ["ALPHABETICONLY","OTHERALPHABETICONLY","BEARERONLY","ESCAPEDVALUE","SECRETBRACKET","MULTILINEONLY"]){
+      expect(detail.content).not.toContain(value);
+      expect(html).not.toContain(value);
+    }
+    expect(detail.content).toContain("[REDACTED]");
+    const list=await listLocalReports(dir);
+    expect(list).toMatchObject({state:"complete",reports:[{name:"inspection.json",summary:"PASS"}]});
+  });
+
   it.skipIf(!isLinux || process.getuid?.() === 0)("EACCES is unavailable, not empty-success", async () => {
     const dir = fixture();
     chmodSync(dir, 0o000);
