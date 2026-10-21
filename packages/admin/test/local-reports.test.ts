@@ -219,10 +219,10 @@ describe("CQ07B bounded async report inspection", () => {
       auth: "ANOTHERALPHABETICVALUE",
       nested: { "auth=helloworld": "EXTRAKEYVALUE" },
     };
-    writeFileSync(join(dir, "credentials.json"), JSON.stringify({
+    writeFileSync(join(dir, "inspection.json"), JSON.stringify({
       verification: "PASS", details: sensitive, description: "safe diagnostic prose",
     }));
-    const result = await readLocalReport(dir, "credentials.json");
+    const result = await readLocalReport(dir, "inspection.json");
     expect(result.state).toBe("complete");
     expect(result.content).toContain("safe diagnostic prose");
     expect(result.content).toContain("[REDACTED]");
@@ -230,14 +230,14 @@ describe("CQ07B bounded async report inspection", () => {
       expect(result.content).not.toContain(secret);
     }
     const detailReply = response();
-    await createReadReportFileHandler(reader(dir))({params:{file:"credentials.json"}} as never, detailReply as never);
+    await createReadReportFileHandler(reader(dir))({params:{file:"inspection.json"}} as never, detailReply as never);
     const html = String(detailReply.send.mock.calls[0]?.[0]);
     expect(detailReply.type).toHaveBeenCalledWith("text/html");
     for (const secret of ["AKIAIOSFODNN7EXAMPLE", "ONLYALPHABETICVALUE", "ANOTHERALPHABETICVALUE", "EXTRAKEYVALUE", "auth=helloworld"]) {
       expect(html).not.toContain(secret);
     }
     const list = await listLocalReports(dir);
-    expect(list).toMatchObject({state:"complete",reports:[{name:"credentials.json",summary:"PASS"}]});
+    expect(list).toMatchObject({state:"complete",reports:[{name:"inspection.json",summary:"PASS"}]});
   });
 
   it.skipIf(!isLinux || process.getuid?.() === 0)("EACCES is unavailable, not empty-success", async () => {
