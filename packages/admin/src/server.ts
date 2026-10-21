@@ -727,8 +727,11 @@ export function createAdminServer(
     try {
       await cp.cancelJob(id);
       audit(auth, "job.cancel", id, "取消任务");
-    } catch {
-      /* surface via job page state */
+    } catch (err) {
+      if (err instanceof CpError && err.code === "OUTCOME_UNKNOWN") {
+        return reply.redirect(`/jobs?err=${encodeURIComponent("OUTCOME_UNKNOWN：操作结果未知。请先核查最新状态，勿直接重复提交")}`);
+      }
+      /* Preserve prior handling of non-deadline errors via the job page. */
     }
     return reply.redirect(`/jobs/${encodeURIComponent(id)}`);
   });
@@ -916,8 +919,11 @@ export function createAdminServer(
     try {
       await cp.releaseLease(id, reason);
       audit(auth, "lease.release", id, `释放原因：${reason}`);
-    } catch {
-      /* idempotent by design */
+    } catch (err) {
+      if (err instanceof CpError && err.code === "OUTCOME_UNKNOWN") {
+        return reply.redirect("/leases?err=" + encodeURIComponent("OUTCOME_UNKNOWN：操作结果未知。请先核查最新状态，勿直接重复提交"));
+      }
+      /* Preserve prior handling of other legacy release failures. */
     }
     return reply.redirect("/leases");
   });
