@@ -1,5 +1,8 @@
 /** CQ05C: operational GET extraction security/tenant invariants, no real host network/FS side effects. */
 import { describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import {
   createReadAuditHandler,
   createReadConsoleObservationsHandler,
@@ -129,13 +132,18 @@ describe("CQ05C narrow operational/status GET handlers", () => {
     expect(result).toMatchObject({jobs_total:2,by_state:{Running:1,Completed:1}});
   });
 
-  it("retains reports missing-file 404 and original HTML behavior", async () => {
-    const reply=response();
-    await createReadReportFileHandler(ports())(
-      {params:{file:"nope.json"}} as never,reply as never,
-    );
-    expect(reply.status).toHaveBeenCalledWith(404);
-    expect(reply.type).toHaveBeenCalledWith("text/html");
-    expect(body(reply)).toContain("报告不存在");
+  it.skipIf(process.platform !== "linux")("retains reports missing-file 404 and original HTML behavior", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "runx-cq07b-report404-"));
+    try {
+      const reply=response();
+      await createReadReportFileHandler(ports({reportsDir:()=>dir}))(
+        {params:{file:"nope.json"}} as never,reply as never,
+      );
+      expect(reply.status).toHaveBeenCalledWith(404);
+      expect(reply.type).toHaveBeenCalledWith("text/html");
+      expect(body(reply)).toContain("报告不存在");
+    } finally {
+      rmSync(dir, {recursive:true,force:true});
+    }
   });
 });

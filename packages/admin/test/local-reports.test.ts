@@ -129,7 +129,7 @@ describe("CQ07B bounded async report inspection", () => {
     expect(JSON.stringify(listed)).not.toContain("abc123456789");
   });
 
-  it.skipIf(!isLinux && process.getuid?.() !== 0)("EACCES is unavailable, not empty-success", async () => {
+  it.skipIf(!isLinux || process.getuid?.() === 0)("EACCES is unavailable, not empty-success", async () => {
     const dir = fixture();
     chmodSync(dir, 0o000);
     const result=await listLocalReports(dir);
