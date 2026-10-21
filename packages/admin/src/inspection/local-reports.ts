@@ -80,7 +80,11 @@ const MAX_SCRUB_DEPTH = 48;
 const MAX_SCRUB_NODES = 10_000;
 
 class ReportProcessingLimit extends Error {
-  constructor(readonly kind: "too_large" | "unavailable") { super("report-processing-limit"); }
+  readonly kind: "too_large" | "unavailable";
+  constructor(kind: "too_large" | "unavailable") {
+    super("report-processing-limit");
+    this.kind = kind;
+  }
 }
 
 function redactBoundedReport(
