@@ -109,7 +109,7 @@ function redactBoundedReport(
     if (key.length > MAX_SCRUB_SCALAR_CHARS) throw new ReportProcessingLimit("too_large");
     // A one-key probe preserves CQ06A's *exact* secret-key classification
     // without running the sanitizer on the potentially large child tree.
-    const sanitized = redactSecretMaterial({ [key]: null });
+    const sanitized = redactSecretMaterial({ [key]: null } as Record<string, unknown>);
     const [safeKey, marker] = Object.entries(sanitized)[0]!;
     out[safeKey] = marker === "[REDACTED]"
       ? "[REDACTED]" : redactBoundedReport(child, deadlineAt, budget, depth + 1);
