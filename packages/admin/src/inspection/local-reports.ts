@@ -206,7 +206,10 @@ export async function listLocalReports(
       const record = read.value != null && typeof read.value === "object"
         ? read.value as Record<string, unknown> : {};
       const raw = record["verification"] ?? record["RESULT"] ?? "";
-      const summary = redactCredentialMaterial(String(raw)).slice(0, 80);
+      // Values already pass CQ06A scrubbing under per-field limits.
+      // Never stringify an unbounded array/object back into a regex input.
+      const summary = typeof raw === "string" ? raw.slice(0, 80)
+        : typeof raw === "boolean" || typeof raw === "number" ? String(raw).slice(0, 80) : "";
       reports.push({ name: entry.name, summary });
     }
     if (Date.now() - started >= limits.deadlineMs && reason === null) {
