@@ -26,9 +26,9 @@ describe("CQ09 full-request deadlines",()=>{
     const signals:AbortSignal[]=[];
     const fetchStub=vi.fn(neverResponse(signals)) as unknown as typeof fetch;
     const cp=new CpClient("http://cp.internal",{fetchImpl:fetchStub,adminToken:"admin-secret",deadlineMs:10});
-    const req=cp.listJobs({tenant:"tenant-a"});
+    const req=cp.listJobs({tenant:"tenant-a"}).catch(e=>e);
     await vi.advanceTimersByTimeAsync(11);
-    const error=await req.catch(e=>e);
+    const error=await req;
     expect(error).toBeInstanceOf(CpError);
     expect((error as CpError).code).toBe("unavailable");
     expect(signals[0]?.aborted).toBe(true);
@@ -40,9 +40,9 @@ describe("CQ09 full-request deadlines",()=>{
     const calls:AbortSignal[]=[];
     const fetchStub=vi.fn(neverResponse(calls)) as unknown as typeof fetch;
     const cp=new CpClient("http://cp.internal",{fetchImpl:fetchStub,deadlineMs:10});
-    const req=cp.submitJob({idempotency_key:"job-1"});
+    const req=cp.submitJob({idempotency_key:"job-1"}).catch(e=>e);
     await vi.advanceTimersByTimeAsync(11);
-    const error=await req.catch(e=>e);
+    const error=await req;
     expect(error).toBeInstanceOf(CpError);
     expect((error as CpError).code).toBe("OUTCOME_UNKNOWN");
     expect((error as CpError).message).toContain("do not blindly retry");
@@ -59,9 +59,9 @@ describe("CQ09 full-request deadlines",()=>{
       return {ok:true,status:200,json:()=>bodyNever} as Response;
     }) as unknown as typeof fetch;
     const cp=new CpClient("http://cp.internal",{fetchImpl:stub,deadlineMs:10});
-    const req=cp.getJob("job-1");
+    const req=cp.getJob("job-1").catch(e=>e);
     await vi.advanceTimersByTimeAsync(11);
-    expect((await req.catch(e=>e) as CpError).code).toBe("unavailable");
+    expect((await req as CpError).code).toBe("unavailable");
     expect(signals[0]?.aborted).toBe(true);
     expect(stub).toHaveBeenCalledTimes(1);
   });
@@ -70,9 +70,9 @@ describe("CQ09 full-request deadlines",()=>{
     vi.useFakeTimers();
     const stub=vi.fn(async()=>({ok:false,status:409,json:()=>new Promise(()=>{})} as unknown as Response)) as unknown as typeof fetch;
     const cp=new CpClient("http://cp.internal",{fetchImpl:stub,deadlineMs:10});
-    const req=cp.registerPoolNode({});
+    const req=cp.registerPoolNode({}).catch(e=>e);
     await vi.advanceTimersByTimeAsync(11);
-    const error=await req.catch(e=>e) as CpError;
+    const error=await req as CpError;
     expect(error.code).toBe("OUTCOME_UNKNOWN");
     expect(error.status).toBe(504);
     expect(stub).toHaveBeenCalledTimes(1);
@@ -130,8 +130,8 @@ describe("CQ09 full-request deadlines",()=>{
 
   it("bounds work that ignores AbortSignal while returning a typed deadline error",async()=>{
     vi.useFakeTimers();
-    const task=withWholeRequestDeadline(async()=>new Promise<never>(()=>{}),10);
+    const task=withWholeRequestDeadline(async()=>new Promise<never>(()=>{}),10).catch(e=>e);
     await vi.advanceTimersByTimeAsync(11);
-    expect(await task.catch(e=>e)).toBeInstanceOf(RequestDeadlineExceeded);
+    expect(await task).toBeInstanceOf(RequestDeadlineExceeded);
   });
 });
