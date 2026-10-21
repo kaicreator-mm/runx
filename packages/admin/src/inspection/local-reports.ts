@@ -73,7 +73,7 @@ async function readPinnedJson(
   name: string,
   maxFileBytes: number,
 ): Promise<{ kind: "valid"; value: unknown; bytes: number } |
-            { kind: "invalid" | "too_large" | "unavailable"; bytes: number }> {
+            { kind: "invalid" | "too_large" | "unavailable" | "not_found"; bytes: number }> {
   if (!safeName(name)) return { kind: "unavailable", bytes: 0 };
   let file: FileHandle | undefined;
   try {
@@ -100,8 +100,8 @@ async function readPinnedJson(
     } catch {
       return { kind: "invalid", bytes: position };
     }
-  } catch {
-    return { kind: "unavailable", bytes: 0 };
+  } catch (error) {
+    return { kind: ((error as NodeJS.ErrnoException).code === "ENOENT" ? "not_found" : "unavailable"), bytes: 0 };
   } finally {
     if (file) await file.close();
   }
@@ -186,6 +186,7 @@ export async function readLocalReport(
   try {
     const result = await readPinnedJson(root, name, limits.maxFileBytes);
     if (Date.now() - start >= limits.deadlineMs) return failure("unavailable", "report deadline exhausted");
+    if (result.kind === "not_found") return failure("not_found", "report does not exist");
     if (result.kind === "too_large") return failure("too_large", "report file exceeds byte limit");
     if (result.kind === "invalid") return failure("invalid", "report JSON invalid or unreadable");
     if (result.kind === "unavailable") {
