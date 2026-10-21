@@ -1,0 +1,203 @@
+/** CQ07B — finite, async, fd-pinned and secret-scrubbed report inspection.
+ * No request authority or tenant context enters here. Caller authenticates first.
+ * Linux /proc/self/fd + O_NOFOLLOW pins the trusted configured root.
+ */
+import { open, opendir } from "node:fs/promises";
+import type { FileHandle } from "node:fs/promises";
+import { constants } from "node:fs";
+import { resolve } from "node:path";
+import { redactCredentialMaterial, redactSecretMaterial } from "../ui/observations/redaction.ts";
+
+export interface ReportLimits {
+  maxEntries?: number;
+  maxFileBytes?: number;
+  maxTotalBytes?: number;
+  deadlineMs?: number;
+}
+export interface ReportEntry {
+  name: string;
+  summary: string;
+}
+export interface ReportListResult {
+  state: "complete" | "truncated" | "unavailable";
+  reports: ReportEntry[];
+  examined: number;
+  reason: string | null;
+}
+export interface ReportDetailResult {
+  state: "complete" | "not_found" | "invalid" | "too_large" | "unavailable";
+  name: string | null;
+  content: string | null;
+  reason: string | null;
+}
+const DIR_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
+const FILE_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW;
+const DEFAULT = { maxEntries: 500, maxFileBytes: 262_144, maxTotalBytes: 4_194_304, deadlineMs: 800 };
+type Effective = typeof DEFAULT;
+
+function limitsOf(input: ReportLimits): Effective | null {
+  const result = {
+    maxEntries: input.maxEntries ?? DEFAULT.maxEntries,
+    maxFileBytes: input.maxFileBytes ?? DEFAULT.maxFileBytes,
+    maxTotalBytes: input.maxTotalBytes ?? DEFAULT.maxTotalBytes,
+    deadlineMs: input.deadlineMs ?? DEFAULT.deadlineMs,
+  };
+  if (!Object.values(result).every(Number.isSafeInteger) ||
+      result.maxEntries < 1 || result.maxEntries > 10_000 ||
+      result.maxFileBytes < 1 || result.maxFileBytes > 1_048_576 ||
+      result.maxTotalBytes < 1 || result.maxTotalBytes > 16_777_216 ||
+      result.deadlineMs < 1 || result.deadlineMs > 60_000) return null;
+  return result;
+}
+function safeName(name: string): boolean {
+  return name.length > 0 && name.length <= 255 &&
+    name !== "." && name !== ".." && name.endsWith(".json") &&
+    !/[/\\\0\r\n]/.test(name) && redactCredentialMaterial(name) === name;
+}
+async function pinnedRoot(path: string | null | undefined): Promise<FileHandle> {
+  if (!path || path.trim() === "") throw new Error("root-unavailable");
+  // Relative configured paths are resolved once from the trusted composition
+  // root, never from a browser-controlled parameter.
+  if (process.platform !== "linux") throw new Error("safe-report-scanning-requires-linux");
+  const dir = await open(resolve(path), DIR_FLAGS);
+  try {
+    if (!(await dir.stat()).isDirectory()) throw new Error("not-directory");
+    return dir;
+  } catch (error) {
+    await dir.close();
+    throw error;
+  }
+}
+async function readPinnedJson(
+  root: FileHandle,
+  name: string,
+  maxFileBytes: number,
+): Promise<{ kind: "valid"; value: unknown; bytes: number } |
+            { kind: "invalid" | "too_large" | "unavailable"; bytes: number }> {
+  if (!safeName(name)) return { kind: "unavailable", bytes: 0 };
+  let file: FileHandle | undefined;
+  try {
+    file = await open("/proc/self/fd/" + root.fd + "/" + name, FILE_FLAGS);
+    const [rs, stat] = await Promise.all([root.stat(), file.stat()]);
+    if (!stat.isFile() || rs.dev !== stat.dev) return { kind: "unavailable", bytes: 0 };
+    if (stat.size > maxFileBytes) return { kind: "too_large", bytes: stat.size };
+    const bytes = Buffer.alloc(stat.size);
+    let position = 0;
+    while (position < stat.size) {
+      const read = await file.read(bytes, position, stat.size - position, position);
+      if (read.bytesRead === 0) return { kind: "unavailable", bytes: position };
+      position += read.bytesRead;
+    }
+    // If an adversary rewrote the file during the read, refuse to
+    // present the snapshot as complete; no unbounded retry.
+    const after = await file.stat();
+    if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs) {
+      return { kind: "unavailable", bytes: position };
+    }
+    try {
+      const value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
+      return { kind: "valid", value: redactSecretMaterial(value), bytes: position };
+    } catch {
+      return { kind: "invalid", bytes: position };
+    }
+  } catch {
+    return { kind: "unavailable", bytes: 0 };
+  } finally {
+    if (file) await file.close();
+  }
+}
+
+export async function listLocalReports(
+  path: string | null | undefined,
+  configured: ReportLimits = {},
+): Promise<ReportListResult> {
+  const absent = (reason: string): ReportListResult =>
+    ({ state: "unavailable", reports: [], examined: 0, reason });
+  const limits = limitsOf(configured);
+  if (!limits) return absent("invalid report inspection bounds");
+  let root: FileHandle;
+  try { root = await pinnedRoot(path); }
+  catch { return absent("report directory is unavailable or unsafe"); }
+  const started = Date.now();
+  const reports: ReportEntry[] = [];
+  let examined = 0;
+  let totalBytes = 0;
+  let reason: string | null = null;
+  try {
+    const directory = await opendir("/proc/self/fd/" + root.fd);
+    for await (const entry of directory) {
+      if (Date.now() - started >= limits.deadlineMs) {
+        reason = "report scan deadline exhausted"; break;
+      }
+      if (examined >= limits.maxEntries) {
+        reason = "report entry limit exhausted"; break;
+      }
+      examined += 1;
+      if (!entry.name.endsWith(".json")) continue;
+      if (!safeName(entry.name) || entry.isSymbolicLink() || !entry.isFile()) {
+        reason = "unsafe report entry encountered"; break;
+      }
+      const remaining = limits.maxTotalBytes - totalBytes;
+      if (remaining <= 0) { reason = "report total byte limit exhausted"; break; }
+      const read = await readPinnedJson(root, entry.name, Math.min(limits.maxFileBytes, remaining));
+      if (read.kind !== "valid") {
+        reason = read.kind === "too_large" ? "report byte limit exhausted"
+          : read.kind === "invalid" ? "invalid report JSON" : "report file unavailable or changed";
+        break;
+      }
+      totalBytes += read.bytes;
+      const record = read.value != null && typeof read.value === "object"
+        ? read.value as Record<string, unknown> : {};
+      const raw = record["verification"] ?? record["RESULT"] ?? "";
+      const summary = redactCredentialMaterial(String(raw)).slice(0, 80);
+      reports.push({ name: entry.name, summary });
+    }
+    if (Date.now() - started >= limits.deadlineMs && reason === null) {
+      reason = "report scan deadline exhausted";
+    }
+  } catch {
+    reason = "report directory changed or became unreadable";
+  } finally {
+    await root.close();
+  }
+  // Partial results may aid diagnostics, but MUST carry explicit truncated
+  // status; the caller may not label their count an authoritative total.
+  reports.sort((a, b) => b.name.localeCompare(a.name));
+  return {
+    state: reason == null ? "complete" : "truncated",
+    reports, examined, reason,
+  };
+}
+
+export async function readLocalReport(
+  path: string | null | undefined,
+  name: string,
+  configured: ReportLimits = {},
+): Promise<ReportDetailResult> {
+  const failure = (state: Exclude<ReportDetailResult["state"], "complete">, reason: string): ReportDetailResult =>
+    ({ state, name: null, content: null, reason });
+  if (!safeName(name)) return failure("not_found", "report name rejected");
+  const limits = limitsOf(configured);
+  if (!limits) return failure("unavailable", "invalid report bounds");
+  let root: FileHandle;
+  try { root = await pinnedRoot(path); }
+  catch { return failure("unavailable", "report directory is unavailable or unsafe"); }
+  const start = Date.now();
+  try {
+    const result = await readPinnedJson(root, name, limits.maxFileBytes);
+    if (Date.now() - start >= limits.deadlineMs) return failure("unavailable", "report deadline exhausted");
+    if (result.kind === "too_large") return failure("too_large", "report file exceeds byte limit");
+    if (result.kind === "invalid") return failure("invalid", "report JSON invalid or unreadable");
+    if (result.kind === "unavailable") {
+      // Distinguish truly missing file from symlink/race/permission refusal.
+      // An O_NOFOLLOW error is conservatively unavailable, never silently
+      // read outside the configured root.
+      return failure("unavailable", "report file unavailable or unsafe");
+    }
+    return { state: "complete", name, content: JSON.stringify(result.value, null, 1), reason: null };
+  } catch {
+    return failure("unavailable", "report read unavailable");
+  } finally {
+    await root.close();
+  }
+}
