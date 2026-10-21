@@ -1,0 +1,8 @@
+task: CQ09
+fail_closed: true
+cases:
+ - timeout returned as completed/no-op mutation => BLOCK
+ - timeout neither aborts nor bounds body => BLOCK
+ - retries duplicate non-idempotent effects => BLOCK
+ - Bearer/assertion identity or nonce drift => BLOCK
+ - Node24 tests or independent review missing => HOLD

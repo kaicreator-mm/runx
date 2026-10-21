@@ -1,0 +1,9 @@
+task: CQ09
+issue: '#574'
+branch: task/runx-i574-cq09
+base_sha: fe0ea2af57a6c1921203c53f616dc5f18cd408c2
+standard: 584512e8566408bed479192753c12a036309d277
+native_predecessors: ['#562 CLOSED','#568 CLOSED']
+freedom: F1_BOUNDED
+allowed: ['.agent/execution/CQ09/**', 'packages/admin/src/transport/deadline.ts', 'packages/admin/src/cp-client.ts', 'packages/admin/src/application-api.ts', 'packages/admin/test/*deadline*.test.ts']
+validation_status: NOT_RUN

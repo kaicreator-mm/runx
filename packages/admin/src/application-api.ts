@@ -1,3 +1,4 @@
+import { isRequestDeadlineExceeded, withWholeRequestDeadline, DEFAULT_CP_DEADLINE_MS } from "./transport/deadline.ts";
 /**
  * API002 — Authenticated Application API (admin side, #127).
  *
@@ -178,6 +179,7 @@ export interface ApplicationTransportOptions {
   baseUrl: string;
   channel: ApplicationAssertionChannelConfig;
   fetchImpl?: typeof fetch;
+  deadlineMs?: number;
 }
 
 /**
@@ -225,26 +227,48 @@ export function createApplicationAssertionTransport(options: ApplicationTranspor
         request: { method: request.method, path: request.path, body: body === "" ? undefined : body },
         query: request.query ?? undefined,
       };
-      let response: Response;
+      let responseStatus: number;
+      let parsed: ApplicationInvokeResponse["body"] | null;
       try {
-        response = await fetchImpl(`${base}/v1/application/invoke`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(envelope),
-        });
-      } catch {
+        const result = await withWholeRequestDeadline(async (signal) => {
+          const response = await fetchImpl(`${base}/v1/application/invoke`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(envelope),
+            signal,
+          });
+          let body: ApplicationInvokeResponse["body"] | null = null;
+          try {
+            body = (await response.json()) as ApplicationInvokeResponse["body"];
+          } catch {
+            // Existing invalid response fallback retained, including body errors.
+          }
+          return { status: response.status, body };
+        }, options.deadlineMs ?? DEFAULT_CP_DEADLINE_MS);
+        responseStatus = result.status;
+        parsed = result.body;
+      } catch (error) {
+        if (isRequestDeadlineExceeded(error)) {
+          // Signed invoke wraps a caller GET or POST. A POST is NOT safely
+          // replayable when its response is lost after remote commitment.
+          const mutation = request.method === "POST";
+          return {
+            status: 503,
+            body: {
+              ok: false,
+              error: mutation
+                ? { code: "OUTCOME_UNKNOWN", message: "OUTCOME_UNKNOWN: mutation completion cannot be determined; do not blindly retry", operation_id: null, retryable: false }
+                : { code: "unavailable", message: "control plane application read deadline exceeded", operation_id: null, retryable: true },
+            },
+          };
+        }
         return {
           status: 503,
           body: { ok: false, error: { code: "unavailable", message: "control plane application endpoint is unreachable", operation_id: null, retryable: true } },
         };
       }
-      try {
-        const parsed = (await response.json()) as ApplicationInvokeResponse["body"];
-        if (parsed != null && typeof parsed === "object" && ("ok" in parsed)) {
-          return { status: response.status === 200 ? 200 : response.status, body: parsed };
-        }
-      } catch {
-        /* fall through to typed unavailable */
+      if (parsed != null && typeof parsed === "object" && ("ok" in parsed)) {
+        return { status: responseStatus === 200 ? 200 : responseStatus, body: parsed };
       }
       return {
         status: 503,
