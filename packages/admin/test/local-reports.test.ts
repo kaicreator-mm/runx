@@ -1,0 +1,152 @@
+/** CQ07B: real nonroot Linux report IO, bounds, secret sanitization and role parity. */
+import { describe, expect, it, vi, afterEach } from "vitest";
+import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, chmodSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { listLocalReports, readLocalReport } from "../src/inspection/local-reports.ts";
+import { createReadReportsHandler, createReadReportFileHandler } from "../src/routes/read-operations.ts";
+import type { OperationsReadPorts } from "../src/routes/read-operations.ts";
+
+const isLinux = process.platform === "linux";
+const directories: string[] = [];
+function fixture() {
+  const base = mkdtempSync(join(tmpdir(), "runx-cq07b-"));
+  directories.push(base);
+  return base;
+}
+afterEach(() => {
+  for (const dir of directories.splice(0)) {
+    try { chmodSync(dir, 0o700); } catch { /* safe fixture cleanup */ }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+function response() {
+  return { status: vi.fn().mockReturnThis(), type: vi.fn().mockReturnThis(), send: vi.fn().mockReturnThis() };
+}
+function reader(dir: string, role: "viewer" | "operator" | "admin" = "viewer"): OperationsReadPorts {
+  return {
+    requireViewer: () => ({ user: {role, tenant:"default", username:"tester"} } as never),
+    reportsDir: () => dir,
+    page: (_auth,_title,_active,html) => html,
+  } as unknown as OperationsReadPorts;
+}
+
+describe("CQ07B bounded async report inspection", () => {
+  it.skipIf(!isLinux)("preserves valid reports and readable viewer policy with escaped/redacted output", async () => {
+    const dir = fixture();
+    writeFileSync(join(dir, "report.json"), JSON.stringify({
+      verification: "PASS",
+      details: { "token=abc123456789": "password=secret987654321",
+        authorization: "Bearer abc123456789",
+        uri: "https://user:pass@example.com/?api_key=secret987654321",
+        nested: { count: 2 } },
+    }));
+    const listed = await listLocalReports(dir);
+    expect(listed.state).toBe("complete");
+    expect(listed.reports).toEqual([{ name:"report.json",summary:"PASS" }]);
+    const detail = await readLocalReport(dir,"report.json");
+    expect(detail.state).toBe("complete");
+    expect(detail.content).toContain("PASS");
+    for (const secret of ["abc123456789","secret987654321","user:pass","token=abc123456789"]) {
+      expect(detail.content).not.toContain(secret);
+    }
+    const reply = response();
+    await createReadReportsHandler(reader(dir,"viewer"))({} as never,reply as never);
+    expect(String(reply.send.mock.calls[0]?.[0])).toContain("report.json");
+    const reportReply = response();
+    await createReadReportFileHandler(reader(dir,"operator"))({params:{file:"report.json"}} as never,reportReply as never);
+    expect(reportReply.type).toHaveBeenCalledWith("text/html");
+    expect(String(reportReply.send.mock.calls[0]?.[0])).toContain("PASS");
+  });
+
+  it.skipIf(!isLinux)("missing root never appears as empty valid list; nonexistent file stays 404", async () => {
+    const dir = fixture();
+    const missing = join(dir,"nonexistent");
+    const listed = await listLocalReports(missing);
+    expect(listed).toMatchObject({ state:"unavailable", reports:[], reason:expect.any(String) });
+    const listReply = response();
+    await createReadReportsHandler(reader(missing))({} as never,listReply as never);
+    expect(String(listReply.send.mock.calls[0]?.[0])).toContain("不可用（未知）");
+    expect(String(listReply.send.mock.calls[0]?.[0])).not.toContain("暂无报告");
+    expect((await readLocalReport(dir,"none.json")).state).toBe("not_found");
+    const detailReply = response();
+    await createReadReportFileHandler(reader(dir))({params:{file:"none.json"}} as never,detailReply as never);
+    expect(detailReply.status).toHaveBeenCalledWith(404);
+    expect(String(detailReply.send.mock.calls[0]?.[0])).toContain("报告不存在");
+  });
+
+  it.skipIf(!isLinux)("invalid JSON and excessive size cannot expose raw text or silently become healthy", async () => {
+    const dir = fixture();
+    writeFileSync(join(dir,"bad.json"), '{"verification":"Bearer abc123456789"');
+    expect((await listLocalReports(dir)).state).toBe("truncated");
+    expect((await readLocalReport(dir,"bad.json")).state).toBe("invalid");
+    const detailReply=response();
+    await createReadReportFileHandler(reader(dir))({params:{file:"bad.json"}} as never,detailReply as never);
+    expect(detailReply.status).toHaveBeenCalledWith(422);
+    expect(String(detailReply.send.mock.calls[0]?.[0])).not.toContain("abc123456789");
+
+    writeFileSync(join(dir,"big.json"), JSON.stringify({payload:"x".repeat(4096)}));
+    const oversized = await readLocalReport(dir,"big.json",{maxFileBytes:100});
+    expect(oversized.state).toBe("too_large");
+    expect(oversized.content).toBeNull();
+    expect((await listLocalReports(dir,{maxFileBytes:100})).state).toBe("truncated");
+  });
+
+  it.skipIf(!isLinux)("symlinks cannot escape pinned report root", async () => {
+    const dir = fixture(), outside = fixture();
+    writeFileSync(join(outside,"outside.json"), '{"verification":"EXTERNAL_SECRET"}');
+    symlinkSync(join(outside,"outside.json"),join(dir,"linked.json"));
+    const listed = await listLocalReports(dir);
+    expect(listed.state).toBe("truncated");
+    expect(JSON.stringify(listed)).not.toContain("EXTERNAL_SECRET");
+    const detail = await readLocalReport(dir,"linked.json");
+    expect(detail.state).toBe("unavailable");
+    expect(detail.content).toBeNull();
+  });
+
+  it.skipIf(!isLinux)("enforces finite entry budget and marks partial list explicitly", async () => {
+    const dir=fixture();
+    for(let i=0;i<40;i++) writeFileSync(join(dir,"report-"+String(i)+".json"),JSON.stringify({verification:"PASS"}));
+    const listed = await listLocalReports(dir,{maxEntries:5,deadlineMs:10_000});
+    expect(listed.state).toBe("truncated");
+    expect(listed.examined).toBe(5);
+    expect(listed.reports.length).toBeLessThanOrEqual(5);
+    const complete=await listLocalReports(dir,{maxEntries:100,deadlineMs:10_000});
+    expect(complete.state).toBe("complete");
+    expect(complete.reports).toHaveLength(40);
+  });
+
+  it.skipIf(!isLinux)("rejects path traversal and secret-bearing filenames", async () => {
+    const dir = fixture();
+    for (const name of ["../outside.json","/etc/passwd","nested/bad.json","token=abc123456789.json","a\\b.json"]) {
+      const result = await readLocalReport(dir,name);
+      expect(result.state).toBe("not_found");
+      expect(result.content).toBeNull();
+    }
+    writeFileSync(join(dir,"token=abc123456789.json"),"{}");
+    const listed=await listLocalReports(dir);
+    expect(listed.state).toBe("truncated");
+    expect(JSON.stringify(listed)).not.toContain("abc123456789");
+  });
+
+  it.skipIf(!isLinux && process.getuid?.() !== 0)("EACCES is unavailable, not empty-success", async () => {
+    const dir = fixture();
+    chmodSync(dir, 0o000);
+    const result=await listLocalReports(dir);
+    expect(result.state).toBe("unavailable");
+  });
+
+  it("returns before reportsDir / any IO when viewer authorization rejects", async () => {
+    const reportsDir=vi.fn(() => {throw new Error("unauthorized local IO");});
+    const ports={
+      requireViewer: () => undefined,
+      reportsDir,
+    } as unknown as OperationsReadPorts;
+    const listReply=response(),detailReply=response();
+    await createReadReportsHandler(ports)({} as never,listReply as never);
+    await createReadReportFileHandler(ports)({params:{file:"report.json"}} as never,detailReply as never);
+    expect(reportsDir).not.toHaveBeenCalled();
+    expect(listReply.send).not.toHaveBeenCalled();
+    expect(detailReply.send).not.toHaveBeenCalled();
+  });
+});
