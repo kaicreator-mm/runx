@@ -91,7 +91,7 @@ const MAX_SCRUB_NODES = 10_000;
 // The input to this additional report-only matcher is always <=512 UTF-16
 // units (enforced by redactBoundedReport), never an entire JSON document.
 const REPORT_LABELED_CREDENTIAL =
-  /(^|[^A-Za-z0-9_.-])([A-Za-z0-9_.-]*(?:token|secret|password|passwd|authorization|authentication|cookie|private[-_]?key|api[-_]?key|access[-_]?key(?:[-_]?id)?|credential|signature|session[-_]?id|sid|bearer|auth)[A-Za-z0-9_.-]*)([ \\t]*[:=][ \\t]*|[ \\t]+)([^\\s&;,}\\]<>"']+)/gi;
+  /(^|[^A-Za-z0-9_.-])([A-Za-z0-9_.-]*(?:token|secret|password|passwd|authorization|authentication|cookie|private[-_]?key|api[-_]?key|access[-_]?key(?:[-_]?id)?|credential|signature|session[-_]?id|sid|bearer|auth)[A-Za-z0-9_.-]*)([ \t]*[:=][ \t]*|[ \t]+)([^\s&;,\]<>"'}]+)/gi;
 
 function redactReportText(value: string): string {
   return redactCredentialMaterial(value).replace(REPORT_LABELED_CREDENTIAL, "$1$2$3[REDACTED]");
