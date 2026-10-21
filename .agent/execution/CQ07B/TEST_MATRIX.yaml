@@ -16,3 +16,6 @@ checks:
  - alphabetic-token-secret-filenames-refused-in-list-and-detail-route
  - aws-access-key-id-access-key-id-auth-and-embedded-key-redacted
  - original-report-and-cli-native-gates-targeted-after-F4-security-fix
+ - r5-sid-bearer-alphabetic-credential-filenames-refused-before-io
+ - r5-sid-bearer-session-id-and-auth-free-text-leaves-redacted
+ - r5-new-head-native-Node24-focused-route-and-cli-checks-and-independent-f4-review
