@@ -240,6 +240,59 @@ describe("CQ07B bounded async report inspection", () => {
     expect(list).toMatchObject({state:"complete",reports:[{name:"inspection.json",summary:"PASS"}]});
   });
 
+  it.skipIf(!isLinux)("rejects alphabetic sid and bearer report filenames before list and detail rendering", async () => {
+    const dir = fixture();
+    const names = ["sid=onlyletters.json", "bearer=onlyletters.json", "session_id=onlyletters.json"];
+    for (const name of names) {
+      writeFileSync(join(dir, name), JSON.stringify({ verification: "PASS" }));
+      expect(await readLocalReport(dir, name)).toMatchObject({state:"not_found",content:null});
+      const reply = response();
+      await createReadReportFileHandler(reader(dir))({params:{file:name}} as never,reply as never);
+      expect(reply.status).toHaveBeenCalledWith(404);
+      expect(JSON.stringify(reply.send.mock.calls)).not.toContain(name);
+    }
+    const list = await listLocalReports(dir);
+    expect(list.state).toBe("truncated");
+    expect(list.reports).toEqual([]);
+    const reply = response();
+    await createReadReportsHandler(reader(dir))({} as never,reply as never);
+    const html = String(reply.send.mock.calls[0]?.[0]);
+    expect(html).toContain("不代表全部报告");
+    for (const name of names) {
+      expect(JSON.stringify(list)).not.toContain(name);
+      expect(html).not.toContain(name);
+      expect(html).not.toContain(encodeURIComponent(name));
+    }
+  });
+
+  it.skipIf(!isLinux)("redacts alphabetic sid bearer and free-text auth pairs in reports and routes", async () => {
+    const dir = fixture();
+    writeFileSync(join(dir,"inspection.json"),JSON.stringify({
+      verification:"PASS",
+      fields:{ sid:"ONLYALPHABETICVALUE", bearer:"ALPHABETICBEARER",
+        session_id:"ANOTHERPLAINVALUE" },
+      description:"safe diagnostic prose",
+      info:"auth=AUTHONLYLETTERS; sid=SIDONLYLETTERS bearer=BEARERONLYLETTERS",
+      url:"https://example.invalid/?sid=URLONLYLETTERS",
+    }));
+    const detail = await readLocalReport(dir,"inspection.json");
+    expect(detail.state).toBe("complete");
+    expect(detail.content).toContain("safe diagnostic prose");
+    expect(detail.content).toContain("[REDACTED]");
+    const responseBody = response();
+    await createReadReportFileHandler(reader(dir))({params:{file:"inspection.json"}} as never,responseBody as never);
+    expect(responseBody.type).toHaveBeenCalledWith("text/html");
+    const html = String(responseBody.send.mock.calls[0]?.[0]);
+    const secrets = ["ONLYALPHABETICVALUE","ALPHABETICBEARER","ANOTHERPLAINVALUE",
+      "AUTHONLYLETTERS","SIDONLYLETTERS","BEARERONLYLETTERS","URLONLYLETTERS"];
+    for (const secret of secrets) {
+      expect(detail.content).not.toContain(secret);
+      expect(html).not.toContain(secret);
+    }
+    const list = await listLocalReports(dir);
+    expect(list).toMatchObject({state:"complete",reports:[{name:"inspection.json",summary:"PASS"}]});
+  });
+
   it.skipIf(!isLinux || process.getuid?.() === 0)("EACCES is unavailable, not empty-success", async () => {
     const dir = fixture();
     chmodSync(dir, 0o000);
