@@ -85,16 +85,17 @@ const MAX_SCRUB_SCALAR_CHARS = 512;
 const MAX_SCRUB_DEPTH = 48;
 const MAX_SCRUB_NODES = 10_000;
 
-// CQ07B F4: CQ06A's string scrub intentionally requires digit-bearing tokens
-// for some key=value shapes. Report JSON is untrusted: even all-letter
-// session/bearer/auth values must not appear in viewer-readable details.
-// The input to this additional report-only matcher is always <=512 UTF-16
-// units (enforced by redactBoundedReport), never an entire JSON document.
-const REPORT_LABELED_CREDENTIAL =
-  /(^|[^A-Za-z0-9_.-])([A-Za-z0-9_.-]*(?:token|secret|password|passwd|authorization|authentication|cookie|private[-_]?key|api[-_]?key|access[-_]?key(?:[-_]?id)?|credential|signature|session[-_]?id|sid|bearer|auth)[A-Za-z0-9_.-]*)([ \t]*[:=][ \t]*|[ \t]+)([^\s&;,\]<>"'}]+)/gi;
+// CQ07B F4: treat a labeled credential in ANY bounded report text as
+// sensitive, including quoted, escaped, digitless or malformed values.
+// Refuse to publish the entire leaf instead of trying to parse untrusted
+// quotes/separators. Input length is capped at 512 code units before matching.
+// This is report-local; CQ06A shared redaction behavior is unchanged.
+const REPORT_LABELED_TEXT =
+  /(?:^|[^A-Za-z0-9_.-])[A-Za-z0-9_.-]*(?:token|secret|password|passwd|authorization|authentication|cookie|private[-_]?key|api[-_]?key|access[-_]?key(?:[-_]?id)?|credential|signature|session[-_]?id|sid|bearer|auth)[A-Za-z0-9_.-]*[ \t\r\n]*(?:[:=][ \t\r\n]*|[ \t\r\n]+)\S/i;
 
 function redactReportText(value: string): string {
-  return redactCredentialMaterial(value).replace(REPORT_LABELED_CREDENTIAL, "$1$2$3[REDACTED]");
+  if (REPORT_LABELED_TEXT.test(value)) return "[REDACTED]";
+  return redactCredentialMaterial(value);
 }
 
 class ReportProcessingLimit extends Error {
