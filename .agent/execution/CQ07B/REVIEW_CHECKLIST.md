@@ -12,3 +12,6 @@
 - [ ] R4 F4: token=helloworld.json / secret=alphabetic.json never shown in report list, URL, or detail heading
 - [ ] R4 F4: AWS_ACCESS_KEY_ID / access_key_id / auth / secret-shaped nested keys redact values without echo; benign report names retain viewability
 - [ ] R4 independent fresh exact-head R-ARCH-ADMIN verdict after scoped security repair; R3 physical evidence historical only
+- [ ] R5 F4: sid=onlyletters.json / bearer=onlyletters.json rejected from list, encoded href, detail and errors
+- [ ] R5 F4: bare sid, bearer, session_id JSON fields and digitless auth/sid/bearer free-text/URL pairs hide values without removing benign prose
+- [ ] R5: focused Node24 physical evidence at exact new SHA + independent R-ARCH-ADMIN F4 closure, no old-SHA PASS promotion
