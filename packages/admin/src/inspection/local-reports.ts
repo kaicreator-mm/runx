@@ -31,7 +31,9 @@ export interface ReportDetailResult {
   reason: string | null;
 }
 const DIR_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
-const FILE_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW;
+// O_NONBLOCK is essential: an attacker-controlled *.json may be a FIFO.
+// Opening O_RDONLY first would hang indefinitely before fstat/deadline checks.
+const FILE_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 const DEFAULT = { maxEntries: 500, maxFileBytes: 262_144, maxTotalBytes: 4_194_304, deadlineMs: 800 };
 type Effective = typeof DEFAULT;
 
