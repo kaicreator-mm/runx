@@ -1,0 +1,9 @@
+task: CQ08
+issue: '#573'
+branch: task/runx-i573-cq08
+integration_base: 448e2e973dfc7122b9ba6106d7f0ff5dcfaea78f
+ads_sha: 584512e8566408bed479192753c12a036309d277
+predecessor: '#570 CLOSED'
+freedom: F1_BOUNDED
+allowed_paths: ['.agent/execution/CQ08/**','packages/admin/src/inspection/listener-probe.ts','packages/admin/src/server.ts','packages/admin/src/routes/read-operations.ts','packages/admin/test/listener-probe.test.ts']
+validation: NOT_RUN

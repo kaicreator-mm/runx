@@ -31,6 +31,7 @@ function ports(overrides: Partial<OperationsReadPorts> = {}): OperationsReadPort
     leaseTenant: l => l.tenant ?? "default",
     leaseCost:()=>({hourly:null,total:0,currency:"CNY",hours:0}),
     reportsDir:()=>"/tmp/does-not-exist-cq05c",
+    listenerProbeUrl:()=>null,
     storageRoot:()=>"/does-not-exist-cq07a",
     effectiveTenant:()=>viewer.user.tenant,
     listAudit:()=>[],
@@ -64,6 +65,23 @@ describe("CQ05C narrow operational/status GET handlers", () => {
     expect(listJobs).not.toHaveBeenCalled();
     expect(listLeases).not.toHaveBeenCalled();
     expect(listAudit).not.toHaveBeenCalled();
+  });
+
+  it("shows configured listener as UNKNOWN by default, without leaking foreign worker records", async () => {
+    const listLeases = vi.fn(async()=>({leases:[
+      {lease_id:"own-lease",state:"Active",provider:"local",resource_class:"small",resource_id:"OWN_WORKER",tenant:"tenant-a"},
+      {lease_id:"other-lease",state:"Active",provider:"local",resource_class:"small",resource_id:"FOREIGN_WORKER",tenant:"tenant-b"},
+    ]}));
+    const reply = response();
+    await createReadNetworkHandler(ports({listLeases,listenerProbeUrl:()=>null}))({} as never,reply as never);
+    const html = body(reply);
+    expect(reply.type).toHaveBeenCalledWith("text/html");
+    expect(html).toContain("未配置（未知）");
+    expect(html).toContain("OWN_WORKER");
+    expect(html).not.toContain("FOREIGN_WORKER");
+    expect(html).not.toContain("47.79.240.83");
+    expect(html).not.toContain("172.17.0.62");
+    expect(listLeases).toHaveBeenCalledOnce();
   });
 
   it("keeps the observations deployment-effective tenant guard before CP calls", async () => {

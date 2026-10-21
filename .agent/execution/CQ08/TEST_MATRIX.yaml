@@ -1,0 +1,10 @@
+task: CQ08
+state: NOT_RUN
+checks:
+ - config-absent-unknown-and-zero-network
+ - actual-400-and-500-response-reachable-only
+ - fast-rejected-fetch-unavailable-not-healthy
+ - hung-fetch-deadline-bounded-abort-and-timer-cleanup
+ - response-body-cancel-with-no-dangling-reader
+ - role-tenant-CP-outage-network-page-negative
+ - Linux-Node24-Admin-suite-and-independent-review
