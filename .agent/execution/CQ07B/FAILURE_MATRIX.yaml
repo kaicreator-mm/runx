@@ -1,0 +1,9 @@
+task: CQ07B
+policy: fail_closed
+cases:
+ - {id: F1, failure: missing-root-renders-empty-success, outcome: BLOCK}
+ - {id: F2, failure: symlink-traversal-or-name-with-slash, outcome: BLOCK}
+ - {id: F3, failure: unbounded-FS-JSON-or-deadline-work, outcome: BLOCK}
+ - {id: F4, failure: credentials-leak-via-field-name-or-value, outcome: BLOCK}
+ - {id: F5, failure: changed-report-viewer-permission-or-storage-admin-policy, outcome: BLOCK}
+ - {id: F6, failure: absent-native-Linux-execution-or-independent-review, outcome: HOLD}

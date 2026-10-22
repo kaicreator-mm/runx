@@ -1,0 +1,29 @@
+task: CQ07B
+status: NOT_RUN
+checks:
+ - full-recursive-typecheck-Node24
+ - full-Admin-and-Fastify-route-fingerprint
+ - viewer-operator-admin-can-read-reports-and-anonymous-zero-IO
+ - missing-or-EACCES-root-unavailable-not-fake-empty
+ - deep-JSON-secret-key-and-string-scrub
+ - Node24-typecheck-explicit-valid-guard-and-typed-Fastify-mock
+ - large-single-leaf-regex-CPU-refusal-and-structured-summary-bounds
+ - bounded-500-entries-256KiB-per-file-4MiB-total-and-deadline
+ - Linux-no-symlink-directory-escape-concurrent-swap
+ - Linux-mkfifo-report-nonblocking-open-and-unavailable
+ - invalid-JSON-too-large-404-and-dangerous-file-names
+ - independent-R-ARCH-ADMIN-P0P1P2-and-exact-SHA
+ - alphabetic-token-secret-filenames-refused-in-list-and-detail-route
+ - aws-access-key-id-access-key-id-auth-and-embedded-key-redacted
+ - original-report-and-cli-native-gates-targeted-after-F4-security-fix
+ - r5-sid-bearer-alphabetic-credential-filenames-refused-before-io
+ - r5-sid-bearer-session-id-and-auth-free-text-leaves-redacted
+ - r5-new-head-native-Node24-focused-route-and-cli-checks-and-independent-f4-review
+ - r6-quoted-and-escaped-alphabetic-auth-sid-bearer-values-fail-closed
+ - r6-multiline-labeled-values-with-benign-free-text-and-summary-positive
+ - r6-exact-head-focused-Node24-validation-and-independent-security-review
+ - r7-safe-status-allowlist-and-bounded-count-projection
+ - r7-unknown-string-and-unknown-field-values-including-dotted-credential-labels-redacted
+ - r7-single-basename-json-grammar-no-extra-dot-equals-quotes
+ - r7-benign-status-listing-detail-and-masked-prose-regression
+ - r7-nonroot-Node24-exact-head-focused-F4-and-independent-R-ARCH-review

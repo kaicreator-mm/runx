@@ -1,0 +1,5 @@
+# CQ07B precise source map
+- `inspection/local-reports.ts`: pure API listLocalReports(root,limits), readLocalReport(root,name,limits), Linux /proc/self/fd pinned root with O_NOFOLLOW; explicit complete/truncated/unavailable/not_found/invalid status. Entry count budget, per-file 256KiB, total 4MiB, max500 entries and 800ms default, concurrency 1; never read whole file without size bounds. JSON must parse and be deeply sanitized before rendering.
+- `routes/read-operations.ts`: same /reports and /reports/:file GET verbs and requireViewer checks BEFORE any FS read, call helper and render escaped summary/detail/errors, no silent fake-empty or raw invalid JSON; do not change /storage permission or /network probe.
+- `server.ts`: existing reportsDir() callback reused, no changes necessary unless bounded explicit config fields added.
+- tests: real files, malicious filename, symlinks, EACCES, oversized JSON, invalid/secret JSON keys/values, partial list, role unchanged, no use of raw CP/read mutation.

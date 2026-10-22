@@ -1,0 +1,24 @@
+# CQ07B R-ARCH-ADMIN
+- [ ] Native predecessor #571 closed, current version source pin exact
+- [ ] Only finite bounded async report scan, same reports viewer/CSRF/tenant role
+- [ ] fd-pinned dir + nofollow + nonblocking file opens; FIFO cannot stall a request; no symlink/mount escape or traversal names
+- [ ] Finite #entries, bytes/file/total, time, concurrency; per-field 512-char regex bound and deadline checks, no catch-to-empty
+- [ ] Distinct complete/truncated/unavailable, null partial totals
+- [ ] Invalid/secret-bearing JSON redacted, no raw error echo
+- [ ] 404 missing report, explicit unsafe/too large/parse error behavior
+- [ ] CQ07A admin storage and CQ08 listener still function
+- [ ] Linux Node24 full tests and independent R-ARCH-ADMIN review P0/P1/P2
+- [ ] CQ10/CQ11/main HOLD until native closeout
+- [ ] R4 F4: token=helloworld.json / secret=alphabetic.json never shown in report list, URL, or detail heading
+- [ ] R4 F4: AWS_ACCESS_KEY_ID / access_key_id / auth / secret-shaped nested keys redact values without echo; benign report names retain viewability
+- [ ] R4 independent fresh exact-head R-ARCH-ADMIN verdict after scoped security repair; R3 physical evidence historical only
+- [ ] R5 F4: sid=onlyletters.json / bearer=onlyletters.json rejected from list, encoded href, detail and errors
+- [ ] R5 F4: bare sid, bearer, session_id JSON fields and digitless auth/sid/bearer free-text/URL pairs hide values without removing benign prose
+- [ ] R5: focused Node24 physical evidence at exact new SHA + independent R-ARCH-ADMIN F4 closure, no old-SHA PASS promotion
+- [ ] R6 F4: labeled credential free-text with double/single quotes, escaped quotes, brackets and newlines never echoes values
+- [ ] R6 F4: benign prose and verification summary remain visible; report-local regex bounded at ≤512 scalar
+- [ ] R6 exact HEAD Node24 targeted suite and independent R-ARCH-ADMIN security review; old R5 PASS stays historical
+- [ ] R7 grouped security-policy convergence: safe finite verification/RESULT/state tokens + bounded counts only; all arbitrary free text and unknown JSON fields hidden
+- [ ] R7 strict single basename `.json` grammar denies dotted credential labels, '=' and quote names from both list/detail/links
+- [ ] R7 confirms changed product-visible detail semantics: benign arbitrary prose is intentionally redacted (P2 usability trade-off), no unapproved auth/schema/role changes
+- [ ] R7 exact-head Node24 focused tests, actual HTML/FS/limits, and independent R-ARCH confidentiality + P2 severity review; old SHA evidence historical only

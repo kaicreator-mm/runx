@@ -3,13 +3,12 @@
  * CQ07/CQ08 later own bounded inspection/probe changes. This registrar does not alter them.
  */
 import type { FastifyRequest, FastifyReply } from "fastify";
-import { readFileSync, readdirSync, existsSync } from "node:fs";
-import { join, basename } from "node:path";
 import { EcfError } from "@ecf/contracts";
 import { card, esc, escAttr, fmtTime, pill, refreshButton, table } from "../pages.ts";
 import { projectJobSummary, projectReuseSource } from "../ui/console-observations.ts";
 import { probeHttpListener } from "../inspection/listener-probe.ts";
 import { inspectLocalStorage } from "../inspection/local-storage.ts";
+import { listLocalReports, readLocalReport } from "../inspection/local-reports.ts";
 import type { AuthCtx, JobLike, LeaseLike } from "../server.ts";
 
 /** Named finite read ports; no raw CpClient/AdminStore/runtime or mutation handle. */
@@ -111,50 +110,52 @@ export function createReadStorageHandler(ctx: OperationsReadPorts) {
   };
 }
 /** Existing GET /reports — previous Fastify status/body ordering retained. */
+/** CQ07B — reports retain existing VIEWER authorization but no sync IO. */
 export function createReadReportsHandler(ctx: OperationsReadPorts) {
   return async (req: FastifyRequest, reply: FastifyReply) => {
     const auth = ctx.requireViewer(req, reply);
     if (!auth) return reply;
-    const dir = ctx.reportsDir();
-    const files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".json")).sort().reverse() : [];
-    const rows = files.map((f) => {
-      let summary = "";
-      try {
-        const j = JSON.parse(readFileSync(join(dir, f), "utf8")) as Record<string, unknown>;
-        summary = String(j["verification"] ?? j["RESULT"] ?? "").slice(0, 80);
-      } catch {
-        summary = "（解析失败）";
-      }
-      return [`<a href="/reports/${escAttr(f)}" class="mono">${esc(f)}</a>`, esc(summary)];
-    });
-    return reply
-      .type("text/html")
-      .send(ctx.page(auth, "验证报告", "reports", `<h1>验证证据（verify-reports/）</h1>${table(["文件", "验证项"], rows)}`));
+    const result = await listLocalReports(ctx.reportsDir());
+    const state = result.state === "complete" ? "完整"
+      : result.state === "truncated" ? "不完整（部分报告未检查）" : "不可用（未知）";
+    const rows = result.reports.map(({ name, summary }) => [
+      `<a href="/reports/${encodeURIComponent(name)}" class="mono">${esc(name)}</a>`,
+      esc(summary),
+    ]);
+    const warning = result.state === "complete" ? "" :
+      `<p class="flash err">报告检查${esc(state)}：${esc(result.reason ?? "读取不完整")}；` +
+      "显示的报告仅为已验证的部分结果，不代表全部报告，更不代表没有报告。</p>";
+    return reply.type("text/html").send(ctx.page(
+      auth, "验证报告", "reports",
+      `<h1>验证证据（reports）</h1><p class="muted">检查状态：${esc(state)}；已检查 ${result.examined} 个目录项。</p>` +
+      warning + table(["文件", "验证项"], rows, result.state === "complete" ? "暂无报告" : "未能完整读取报告"),
+    ));
   };
 }
 
-/** Existing GET /reports/:file — previous Fastify status/body ordering retained. */
+/** CQ07B — finite pinned open, JSON-only redacted details, no path traversal. */
 export function createReadReportFileHandler(ctx: OperationsReadPorts) {
   return async (req: FastifyRequest, reply: FastifyReply) => {
     const auth = ctx.requireViewer(req, reply);
     if (!auth) return reply;
-    const file = basename((req.params as { file: string }).file);
-    const path = join(ctx.reportsDir(), file);
-    if (!existsSync(path) || !file.endsWith(".json")) {
-      return reply.status(404).type("text/html").send(ctx.page(auth, "Not found", "reports", `<div class="flash err">报告不存在</div>`));
+    const file = (req.params as { file: string }).file ?? "";
+    const report = await readLocalReport(ctx.reportsDir(), file);
+    if (report.state !== "complete" || report.content === null || report.name === null) {
+      const status = report.state === "not_found" ? 404
+        : report.state === "too_large" ? 413 : report.state === "invalid" ? 422 : 503;
+      const title = status === 404 ? "报告不存在" :
+        status === 413 ? "报告超过安全大小限制" :
+        status === 422 ? "报告 JSON 解析失败" : "报告暂不可用（未知）";
+      return reply.status(status).type("text/html").send(
+        ctx.page(auth, "Not found", "reports", `<div class="flash err">${esc(title)}</div>`),
+      );
     }
-    let content = "";
-    try {
-      content = JSON.stringify(JSON.parse(readFileSync(path, "utf8")), null, 1);
-    } catch {
-      content = readFileSync(path, "utf8");
-    }
-    return reply
-      .type("text/html")
-      .send(ctx.page(auth, file, "reports", `<h1>${esc(file)}</h1><pre class="evi">${esc(content)}</pre>`));
+    return reply.type("text/html").send(ctx.page(
+      auth, report.name, "reports",
+      `<h1>${esc(report.name)}</h1><pre class="evi">${esc(report.content)}</pre>`,
+    ));
   };
 }
-
 /** Existing GET /audit — previous Fastify status/body ordering retained. */
 export function createReadAuditHandler(ctx: OperationsReadPorts) {
   return async (req: FastifyRequest, reply: FastifyReply) => {
