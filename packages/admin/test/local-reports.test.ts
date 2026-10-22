@@ -224,7 +224,7 @@ describe("CQ07B bounded async report inspection", () => {
     }));
     const result = await readLocalReport(dir, "inspection.json");
     expect(result.state).toBe("complete");
-    expect(result.content).toContain("safe diagnostic prose");
+    expect(result.content).not.toContain("safe diagnostic prose");
     expect(result.content).toContain("[REDACTED]");
     for (const secret of [...Object.values(sensitive).filter((x): x is string => typeof x === "string"), "EXTRAKEYVALUE", "auth=helloworld"]) {
       expect(result.content).not.toContain(secret);
@@ -277,7 +277,7 @@ describe("CQ07B bounded async report inspection", () => {
     }));
     const detail = await readLocalReport(dir,"inspection.json");
     expect(detail.state).toBe("complete");
-    expect(detail.content).toContain("safe diagnostic prose");
+    expect(detail.content).not.toContain("safe diagnostic prose");
     expect(detail.content).toContain("[REDACTED]");
     const responseBody = response();
     await createReadReportFileHandler(reader(dir))({params:{file:"inspection.json"}} as never,responseBody as never);
@@ -310,8 +310,8 @@ describe("CQ07B bounded async report inspection", () => {
     }));
     const detail=await readLocalReport(dir,"inspection.json");
     expect(detail.state).toBe("complete");
-    expect(detail.content).toContain("safe diagnostic prose");
-    expect(detail.content).toContain("status unchanged");
+    expect(detail.content).not.toContain("safe diagnostic prose");
+    expect(detail.content).not.toContain("status unchanged");
     const responseBody=response();
     await createReadReportFileHandler(reader(dir))({params:{file:"inspection.json"}} as never,responseBody as never);
     const html=String(responseBody.send.mock.calls[0]?.[0]);
@@ -322,6 +322,58 @@ describe("CQ07B bounded async report inspection", () => {
     expect(detail.content).toContain("[REDACTED]");
     const list=await listLocalReports(dir);
     expect(list).toMatchObject({state:"complete",reports:[{name:"inspection.json",summary:"PASS"}]});
+  });
+
+  it.skipIf(!isLinux)("projects only safe status/count fields and refuses dotted credential names", async () => {
+    const dir = fixture();
+    for (const name of [
+      "api.key=ONLYLETTERS.json", "access.key.id=LETTERS.json",
+      "session.id=LETTERS.json", "audit.events.json",
+    ]) {
+      writeFileSync(join(dir, name), JSON.stringify({verification:"PASS"}));
+      expect(await readLocalReport(dir, name)).toMatchObject({state:"not_found",content:null});
+      const blocked = response();
+      await createReadReportFileHandler(reader(dir))({params:{file:name}} as never,blocked as never);
+      expect(blocked.status).toHaveBeenCalledWith(404);
+      expect(JSON.stringify(blocked.send.mock.calls)).not.toContain(name);
+    }
+    const unsafe = await listLocalReports(dir);
+    expect(unsafe.state).toBe("truncated");
+    expect(JSON.stringify(unsafe)).not.toContain("ONLYLETTERS");
+    const listing=response();
+    await createReadReportsHandler(reader(dir))({} as never,listing as never);
+    expect(String(listing.send.mock.calls[0]?.[0])).not.toContain("access.key");
+    const valid = fixture();
+    writeFileSync(join(valid, "inspection.json"), JSON.stringify({
+      verification:"PASS", RESULT:"FAIL", count:2,
+      description:"ENTIRELYUNLABELEDSECRET",
+      details: {
+        nested:{count:3, "api.key":"DOTTEDSTRUCTUREDSECRET"},
+        fields:{"access.key.id":"DOTTEDFIELDSECRET"},
+        notes:["safe diagnostic prose", "auth=\"QUOTEDSECRET\""],
+      },
+      "session.id":"SECRETINKEY", mystery:"UNLABELEDSECRET",
+    }));
+    const detail=await readLocalReport(valid,"inspection.json");
+    expect(detail.state).toBe("complete");
+    const body=detail.content ?? "";
+    expect(body).toContain('"verification": "PASS"');
+    expect(body).toContain('"RESULT": "FAIL"');
+    expect(body).toContain('"count": 3');
+    for (const secret of [
+      "ENTIRELYUNLABELEDSECRET", "DOTTEDSTRUCTUREDSECRET", "DOTTEDFIELDSECRET",
+      "QUOTEDSECRET", "SECRETINKEY", "UNLABELEDSECRET",
+      "session.id", "api.key", "access.key.id", "mystery", "safe diagnostic prose",
+    ]) expect(body).not.toContain(secret);
+    expect(body).toContain("[REDACTED]");
+    const detailReply=response();
+    await createReadReportFileHandler(reader(valid))({params:{file:"inspection.json"}} as never,detailReply as never);
+    const html=String(detailReply.send.mock.calls[0]?.[0]);
+    expect(detailReply.type).toHaveBeenCalledWith("text/html");
+    expect(html).not.toContain("ENTIRELYUNLABELEDSECRET");
+    expect(html).not.toContain("DOTTEDFIELDSECRET");
+    const goodList=await listLocalReports(valid);
+    expect(goodList).toMatchObject({state:"complete",reports:[{name:"inspection.json",summary:"PASS"}]});
   });
 
   it.skipIf(!isLinux || process.getuid?.() === 0)("EACCES is unavailable, not empty-success", async () => {
