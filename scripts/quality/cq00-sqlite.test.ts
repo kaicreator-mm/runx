@@ -193,9 +193,11 @@ describe("CQ00 real SQLite / OCI baseline (not a CI performance threshold)", () 
         let calls = 0;
         let parsed = 0;
         const tracked = {
-          listRevisions: () => {
+          findOciRevisions: (image: string, manifestDigest: string) => {
             calls++;
-            const records = store!.listRevisions();
+            // Actual CQ04 indexed identity lookup. Do not benchmark legacy
+            // full-scan listRevisions as if the resolver still invoked it.
+            const records = store!.findOciRevisions(image, manifestDigest);
             parsed += records.length;
             return records;
           },
@@ -243,7 +245,7 @@ describe("CQ00 real SQLite / OCI baseline (not a CI performance threshold)", () 
       // not substituted for SqliteStore performance samples.
       let failures=0;
       const unavailable = resolveV06OciAssignment({
-        store: {listRevisions: () => {failures++; throw new Error("CQ00 injected SQLite read failure");}},
+        store: {findOciRevisions: () => {failures++; throw new Error("CQ00 injected SQLite read failure");}},
         ref: {image:repo,digest:digest("b")},
         jobTenant:"tenant-a", deploymentTenant:"tenant-a",
       });
@@ -251,24 +253,32 @@ describe("CQ00 real SQLite / OCI baseline (not a CI performance threshold)", () 
       expect(failures).toBe(1);
       observations.push({scenario:"store-read-failure",expected_decision:decision(unavailable),
         injection:"BOUNDED_READ_FAILURE_NOT_TIMED_PRODUCT_STORE",calls:failures});
-      // A=100 repeats the exact product resolver against one real populated
-      // SqliteStore. It is NOT a real CP heartbeat/reaper integration probe.
+      // A=100 repeats the current *indexed* product resolver against a real
+      // populated SqliteStore; repeated_parsed_rows counts matched limited
+      // identity candidates, NOT all stored rows or heartbeat/reaper work.
       const aCount = Number(process.env["CQ00_ACQUIRING"] ?? 1);
       if (aCount !== 1 && aCount !== 100) throw Error("CQ00_ACQUIRING must be 1 or 100");
       let scanned=0;
       const cadenceStart=performance.now();
       for(let a=0;a<aCount;a++){
         const result=resolveV06OciAssignment({
-          store: { listRevisions: () => { const all=store!.listRevisions();scanned+=all.length;return all; } },
+          store: { findOciRevisions: (image: string, manifestDigest: string) => {
+            const matched=store!.findOciRevisions(image,manifestDigest);
+            scanned+=matched.length;
+            return matched;
+          } },
           ref:{image:repo,digest:digest("b")},jobTenant:"tenant-a",deploymentTenant:"tenant-a",
         });
         expect(result.kind).toBe("qualified");
       }
       const cadenceMs=performance.now()-cadenceStart;
       // Numeric results intentionally do not assert a performance threshold.
-      // The final CQ11 comparison must use identical runtime, fixture and profile.
+      // The final CQ11 comparison must use identical source contract,
+      // runtime, fixture and profile; old CQ00 listRevisions runs are stale.
       console.log("CQ00_SQLITE_BASELINE " + JSON.stringify({
         schema: "runx/cq00/sqlite-baseline-v1", product_path: "real-SqliteStore",
+        measured_resolver_read:"findOciRevisions(repository, manifestDigest) indexed LIMIT 2",
+        legacy_listRevisions_samples:"NOT_COMPARABLE_DIFFERENT_CODE_PATH",
         load_path: "SqliteStore.insertPrebuiltReady+RuntimeRevisionService",
         scale, warm_samples_per_scenario:30, warmups:5,
         first_call_profile:"FIRST_INVOCATION_AFTER_LOAD_NOT_OS_COLD",
@@ -288,8 +298,13 @@ describe("CQ00 real SQLite / OCI baseline (not a CI performance threshold)", () 
           "SELECT name, sql FROM sqlite_master WHERE type='index' AND tbl_name='runtime_revisions' ORDER BY name",
         ).all();
         const plan=inspect.prepare(
-          "EXPLAIN QUERY PLAN SELECT record_json FROM runtime_revisions ORDER BY created_at ASC, revision_id ASC",
-        ).all();
+          "EXPLAIN QUERY PLAN SELECT record_json FROM runtime_revisions WHERE json_extract(record_json, '$.source_kind') = 'dockerfile' AND json_extract(record_json, '$.repository') = ? AND json_extract(record_json, '$.manifest_digest') = ? LIMIT 2",
+        ).all(repo, digest("b"));
+        // Deterministic EXPLAIN oracle for the ACTUAL product identity lookup.
+        // No CI timing threshold: index presence is a structural contract.
+        expect(plan.some((row) =>
+          String(row.detail).includes("idx_runtime_revision_oci_record_identity"),
+        )).toBe(true);
         console.log("CQ00_SQLITE_QUERY_PLAN " + JSON.stringify({
           schema:"runx/cq00/query-plan-v1",
           actual_database:true, scale, indexes, query_plan:plan,
