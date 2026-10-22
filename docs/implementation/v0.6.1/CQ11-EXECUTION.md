@@ -47,6 +47,40 @@ Run reference docs/implementation/v0.6/SOURCE-DEPLOY-RUNBOOK-v0.6.md as candidat
 - Verify old-source reopen using the same DB only if schema compatible; on mismatch refuse downgrade and restore consistent offline backup, never delete/migrate backward. Inject failed-new-source health, stop effects and restore the old symlink; check single-active owner and no automatic repeated external effect. Source pointer rollback does NOT roll back infrastructure/provider effects.
 - Scan archive for forbidden sensitive paths/material, capture SHA256 of two archives and lockfile, complete cleanup census before/after (disposable dirs/processes/ports only), no changes to users' shared production or Windows machine.
 
+## 4A. Source archive shell preflight — WEB-observed runbook hazards (CQ11 R1)
+
+Treat the v0.6 SOURCE-DEPLOY-RUNBOOK as a candidate reference, **not** a verbatim safety-certified shell script. Two demonstrated issues need a harmless local procedure correction before any host rehearsal:
+
+1. Under `set -euo pipefail`, `tar -tzf "$ARCHIVE" | head -30` can exit **141/SIGPIPE** whenever `head` exits before `tar` finishes enumerating many entries. This is a presentation-only pipeline failure, not proof the package is corrupt. WEB Linux shell reproduction with a temporary tar containing 1,500 entries exited 141. **Never ignore pipeline failures blanketly**; instead complete the whole archive listing to a bounded disposable evidence file, then preview it in a separate command.
+2. `mkdir -p out` inside an audited source worktree writes **untracked `out/` artifacts** (the current .gitignore does NOT ignore `out/`). It breaks the contract that the exact candidate stays clean before AND after qualification and may contaminate subsequent observations. Keep staging/output entirely outside the source checkout, in a newly created temporary directory, with a cleanup census.
+
+Safe local-source-only substitute (use disposable isolated prefix, no prod data, and quote variables):
+
+```bash
+set -euo pipefail
+REV='<EXACT_CURRENT_40_HEX_PR_SHA>'
+test "$(git rev-parse HEAD)" = "$REV"
+test -z "$(git status --porcelain)"
+STAGE=$(mktemp -d "${TMPDIR:-/tmp}/runx-cq11-archive.XXXXXXXX")
+# STAGE is outside the version-controlled checkout; record it for cleanup.
+for sample in 1 2; do
+  git archive --format=tar --prefix='runx/' "$REV" -- \
+    package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json \
+    vitest.config.ts vitest.shared.ts packages README.md |
+    gzip -n > "$STAGE/runx-source-$sample.tar.gz"
+  tar -tzf "$STAGE/runx-source-$sample.tar.gz" > "$STAGE/entries-$sample.txt"
+  sha256sum "$STAGE/runx-source-$sample.tar.gz"
+done
+cmp -s "$STAGE/runx-source-1.tar.gz" "$STAGE/runx-source-2.tar.gz"
+cmp -s "$STAGE/entries-1.txt" "$STAGE/entries-2.txt"
+head -n 30 "$STAGE/entries-1.txt"   # no tar|head SIGPIPE
+test -z "$(git status --porcelain)"
+# Archive/lock digests and entry manifest must be captured before deleting STAGE.
+# Remove only that dedicated STAGE after evidence transfer, then record clean census.
+```
+
+This is a rehearsal-only wrapper; it does NOT change the frozen source-archive allowlist, approve a new installer, or authorize deletion of any shared files. Verify all required runtime/config dependencies are present and no sensitive fixture is embedded before a PACKAGE PASS. Failed archive digest, install, old-source reopen or rollback must remain BLOCKED and stop release.
+
 ## 5. Evidence writeback and adjudication
 
 Post to #576: source full SHA/tree, exact commands/exits, full test and skip counts, raw measurement links/summary, host/FS/uid, archive digests/contents, package/rollback tuple, critical journeys, P0/P1/P2, unknown/NOT_RUN and cleanup evidence. Any unresolved actual P1/P0 makes QUALITY_CLOSURE BLOCK; source fix requires separately scoped Builder write authority, new SHA and affected retest/review, never a Validator stealth edit.
