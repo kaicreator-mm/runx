@@ -6,7 +6,7 @@ import { open, opendir } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import { constants } from "node:fs";
 import { resolve } from "node:path";
-import { redactCredentialMaterial, redactSecretMaterial } from "../ui/observations/redaction.ts";
+import { redactCredentialMaterial } from "../ui/observations/redaction.ts";
 
 export interface ReportLimits {
   maxEntries?: number;
@@ -59,9 +59,11 @@ const BARE_REPORT_KEY = /^[A-Za-z0-9_-]+$/;
 
 function safeName(name: string): boolean {
   return name.length > 0 && name.length <= 255 &&
-    name !== "." && name !== ".." && name.endsWith(".json") &&
-    !/[/\\\0\r\n]/.test(name) && !REPORT_SENSITIVE_KEY.test(name) && redactCredentialMaterial(name) === name;
+    // Reject any dots beyond .json, '=' / quotes and whitespace by grammar.
+    /^[A-Za-z0-9][A-Za-z0-9_-]*\.json$/.test(name) &&
+    !REPORT_SENSITIVE_KEY.test(name) && redactCredentialMaterial(name) === name;
 }
+
 async function pinnedRoot(path: string | null | undefined): Promise<FileHandle> {
   if (!path || path.trim() === "") throw new Error("root-unavailable");
   // Relative configured paths are resolved once from the trusted composition
@@ -85,18 +87,20 @@ const MAX_SCRUB_SCALAR_CHARS = 512;
 const MAX_SCRUB_DEPTH = 48;
 const MAX_SCRUB_NODES = 10_000;
 
-// CQ07B F4: treat a labeled credential in ANY bounded report text as
-// sensitive, including quoted, escaped, digitless or malformed values.
-// Refuse to publish the entire leaf instead of trying to parse untrusted
-// quotes/separators. Input length is capped at 512 code units before matching.
-// This is report-local; CQ06A shared redaction behavior is unchanged.
-const REPORT_LABELED_TEXT =
-  /(?:^|[^A-Za-z0-9_.-])[A-Za-z0-9_.-]*(?:token|secret|password|passwd|authorization|authentication|cookie|private[-_]?key|api[-_]?key|access[-_]?key(?:[-_]?id)?|credential|signature|session[-_]?id|sid|bearer|auth)[A-Za-z0-9_.-]*[ \t\r\n]*(?:[:=][ \t\r\n]*|[ \t\r\n]+)\S/i;
-
-function redactReportText(value: string): string {
-  if (REPORT_LABELED_TEXT.test(value)) return "[REDACTED]";
-  return redactCredentialMaterial(value);
-}
+// CQ07B F4 policy: regex-denylist cannot certify arbitrary JSON secrets.
+// Publish only finite known-state tokens and bounded counters. Unknown text,
+// key names and values remain hidden under stable placeholders.
+const SAFE_REPORT_KEYS = new Set([
+  "verification", "RESULT", "status", "state", "count", "examined",
+  "errors", "details", "nested", "fields", "notes", "description",
+  "info", "uri", "url", "payload",
+]);
+const SAFE_REPORT_STATES = new Set([
+  "PASS", "FAIL", "WARN", "WARNING", "UNKNOWN", "BLOCK", "BLOCKED",
+  "NOT_RUN", "PENDING", "SKIPPED", "ERROR",
+]);
+const SAFE_REPORT_STATE_KEYS = new Set(["verification", "RESULT", "status", "state"]);
+const SAFE_REPORT_COUNTER_KEYS = new Set(["count", "examined", "errors"]);
 
 class ReportProcessingLimit extends Error {
   readonly kind: "too_large" | "unavailable";
@@ -111,6 +115,7 @@ function redactBoundedReport(
   deadlineAt: number,
   budget: { nodes: number },
   depth = 0,
+  field: string | null = null,
 ): unknown {
   if (Date.now() >= deadlineAt) throw new ReportProcessingLimit("unavailable");
   if (++budget.nodes > MAX_SCRUB_NODES || depth > MAX_SCRUB_DEPTH) {
@@ -118,30 +123,32 @@ function redactBoundedReport(
   }
   if (typeof value === "string") {
     if (value.length > MAX_SCRUB_SCALAR_CHARS) throw new ReportProcessingLimit("too_large");
-    return redactReportText(value);
+    return field && SAFE_REPORT_STATE_KEYS.has(field) && SAFE_REPORT_STATES.has(value)
+      ? value : "[REDACTED]";
   }
-  if (value === null || typeof value !== "object") return value;
+  if (value === null) return null;
+  if (typeof value === "number") {
+    return field && SAFE_REPORT_COUNTER_KEYS.has(field) &&
+      Number.isSafeInteger(value) && value >= 0 && value <= 1_000_000_000
+      ? value : "[REDACTED]";
+  }
+  if (typeof value !== "object") return "[REDACTED]";
   if (Array.isArray(value)) {
     const out: unknown[] = [];
-    for (const item of value) out.push(redactBoundedReport(item, deadlineAt, budget, depth + 1));
+    for (const item of value) out.push(redactBoundedReport(item, deadlineAt, budget, depth + 1, null));
     return out;
   }
   const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
   for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
     if (Date.now() >= deadlineAt) throw new ReportProcessingLimit("unavailable");
     if (key.length > MAX_SCRUB_SCALAR_CHARS) throw new ReportProcessingLimit("too_large");
-    // A one-key probe preserves CQ06A's *exact* secret-key classification
-    // without running the sanitizer on the potentially large child tree.
-    const sanitized = redactSecretMaterial({ [key]: null } as Record<string, unknown>);
-    const [cq06aKey, marker] = Object.entries(sanitized)[0]!;
-    // A sensitive bare identifier keeps its name but never its value.
-    // A name embedding credential-shaped material is replaced altogether,
-    // even when the material has no digits (e.g. "token=helloworld").
-    const reportSensitive = REPORT_SENSITIVE_KEY.test(key);
-    const safeKey = reportSensitive && !BARE_REPORT_KEY.test(key)
-      ? "[REDACTED_KEY]" : cq06aKey;
-    out[safeKey] = reportSensitive || marker === "[REDACTED]"
-      ? "[REDACTED]" : redactBoundedReport(child, deadlineAt, budget, depth + 1);
+    // Traverse before replacing unknowns: existing depth, work and scalar
+    // limits still apply to the original untrusted JSON structure.
+    const allowed = SAFE_REPORT_KEYS.has(key);
+    const transformed = redactBoundedReport(
+      child, deadlineAt, budget, depth + 1, allowed ? key : null,
+    );
+    out[allowed ? key : "[REDACTED_KEY]"] = allowed ? transformed : "[REDACTED]";
   }
   return out;
 }
