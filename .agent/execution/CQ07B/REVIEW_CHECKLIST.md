@@ -18,3 +18,7 @@
 - [ ] R6 F4: labeled credential free-text with double/single quotes, escaped quotes, brackets and newlines never echoes values
 - [ ] R6 F4: benign prose and verification summary remain visible; report-local regex bounded at ≤512 scalar
 - [ ] R6 exact HEAD Node24 targeted suite and independent R-ARCH-ADMIN security review; old R5 PASS stays historical
+- [ ] R7 grouped security-policy convergence: safe finite verification/RESULT/state tokens + bounded counts only; all arbitrary free text and unknown JSON fields hidden
+- [ ] R7 strict single basename `.json` grammar denies dotted credential labels, '=' and quote names from both list/detail/links
+- [ ] R7 confirms changed product-visible detail semantics: benign arbitrary prose is intentionally redacted (P2 usability trade-off), no unapproved auth/schema/role changes
+- [ ] R7 exact-head Node24 focused tests, actual HTML/FS/limits, and independent R-ARCH confidentiality + P2 severity review; old SHA evidence historical only
