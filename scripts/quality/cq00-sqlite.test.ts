@@ -300,6 +300,11 @@ describe("CQ00 real SQLite / OCI baseline (not a CI performance threshold)", () 
         const plan=inspect.prepare(
           "EXPLAIN QUERY PLAN SELECT record_json FROM runtime_revisions WHERE json_extract(record_json, '$.source_kind') = 'dockerfile' AND json_extract(record_json, '$.repository') = ? AND json_extract(record_json, '$.manifest_digest') = ? LIMIT 2",
         ).all(repo, digest("b"));
+        // Deterministic EXPLAIN oracle for the ACTUAL product identity lookup.
+        // No CI timing threshold: index presence is a structural contract.
+        expect(plan.some((row) =>
+          String(row.detail).includes("idx_runtime_revision_oci_record_identity"),
+        )).toBe(true);
         console.log("CQ00_SQLITE_QUERY_PLAN " + JSON.stringify({
           schema:"runx/cq00/query-plan-v1",
           actual_database:true, scale, indexes, query_plan:plan,
