@@ -35,3 +35,12 @@ Run from a clean pinned Node24.21.0/pnpm10.15.1 source checkout after frozen ins
 ## Closure
 
 One CQ10 concern PR to version/v0.6.1 only. Review recommended, not automatically a new mandatory gate. Only close #575 after actual scoped script checks + nonroot physical benchmark evidence are qualified; then admit #576 CQ11 from new exact version SHA. Main/tag/Release HOLD.
+
+## Scoped repair R1 — current Store API fixture reconciliation
+
+- Physical Node24 evidence: Issue #575 comment 6336213020, exact PR candidate a7895c49d52eb9f38a49c517329e45de55a4eead. Cheap Node suites 13/13 and real FS/Admin/CP HTTP PASS.
+- Source-only diagnosis confirmed old cq00-sqlite.test.ts tracked/injection/cadence wrappers used only listRevisions, but current product resolver calls findOciRevisions(repository, manifestDigest). Frozen CQ00 benchmark failed at all three scales on BOTH old version base and PR head. Do not classify it as product regression or conceal FAIL.
+- Bounded R1 changes the quality-only fixture wrappers to call actual indexed Store.findOciRevisions with two identity arguments and LIMIT 2, preserving real schema-validated SqliteStore population, real resolver, error-injection semantics, warm sample loop, and EXPLAIN against that same product indexed query. The query-plan assertion confirms idx_runtime_revision_oci_record_identity is used. Product files/CI/dependency/lock unchanged.
+- HISTORICAL SOURCE IMMUTABILITY: original baseline Git SHA remains unchanged and its frozen cq00-sqlite.test.ts still FAILS. CQ10 repair produces a new compatible candidate oracle, NOT a rewrite of the historical before-number or a claim that original frozen CQ00 test passed. Existing validator-adapted base/final probes from #575 are separately labeled source-contract-aligned evidence and showed no meaningful product source/performance difference.
+- New-head R1 exact-SHA targeted Local replay only: frozen install and the repaired CQ00 SQLite test for CQ00_SCALE=100,1000,10000 (one process each first; if successful rerun three processes only if needed to confirm sample variance), capture actual typecheck/test exits plus CQ00_SQLITE_BASELINE and CQ00_SQLITE_QUERY_PLAN and index assertion. Verify no source drift. Node built-in 13 tests, 10k FS and real process Admin/CP HTTP at old head already PASS and those sources unchanged; do NOT rerun unless impact evidence. If failure, stop and return precise command/assertion. Whole version regression, source install and rollback remain CQ11.
+
