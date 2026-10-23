@@ -127,6 +127,14 @@ export async function runRestrictedLauncher() {
   const state = createStateDirectory(profile);
   const configPath = join(profile, "locked-config.json");
   writeLockedConfig(configPath, makeLockedConfig(tenant, state));
+  // Standalone Admin currently composes an inert CP instance for optional
+  // provider handles even when providers are disabled. Its SqliteStore MUST
+  // never contend with the real CP's single-active ecf.sqlite fence.
+  // The Admin UI talks to the real CP over the pinned loopback HTTP URL.
+  const adminConfigPath = join(profile, "locked-admin-config.json");
+  const adminConfig = makeLockedConfig(tenant, state);
+  adminConfig.dbPath = join(state, "admin-inert-cp.sqlite");
+  writeLockedConfig(adminConfigPath, adminConfig);
 
   const cli = join(dirname(fileURLToPath(import.meta.url)), "src", "main.ts");
   if (!existsSync(cli)) throw admissionError("source-only CLI is missing");
@@ -139,7 +147,7 @@ export async function runRestrictedLauncher() {
   // No --dev, cloud credentials, public bind, custom exposure profile or ssh daemon.
   const cp = spawnFixed(["serve", "--config", configPath,
     "--host", LOOPBACK, "--port", String(CP_PORT)]);
-  const admin = spawnFixed(["admin", "--config", configPath,
+  const admin = spawnFixed(["admin", "--config", adminConfigPath,
     "--host", LOOPBACK, "--port", String(ADMIN_PORT),
     "--db", join(state, "admin.sqlite")]);
   const children = [cp, admin];
