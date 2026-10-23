@@ -169,7 +169,7 @@ export async function runRestrictedLauncher() {
       failed = true;
       stop();
     });
-    child.once("exit", (code, signal) => {
+    child.once("close", (code, signal) => {
       exited += 1;
       if (!stopping) {
         failed = true; // early CP/Admin exit invalidates the whole deployment
