@@ -4,7 +4,7 @@
  * This executable is intentionally not a general-purpose ecf CLI wrapper.
  *
  * Run with: node packages/cli/restricted-source-only.mjs
- * Arguments and untrusted parent ECF_*/cloud/proxy environment are NEVER forwarded.
+ * Arguments and untrusted parent ECF-prefixed, cloud and proxy environment are NEVER forwarded.
  * Operator-owned files (0600) under ~/.config/runx-v061-limited:
  *   tenant, cp-token, admin-bootstrap-password
  * All runtime state stays under that protected directory's state/ child.
