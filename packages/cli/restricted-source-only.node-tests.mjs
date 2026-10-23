@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   ADMIN_PORT, CP_PORT, LOOPBACK, assertProtected,
-  makeCleanChildEnv, makeLockedConfig, readProtectedText,
+  makeCleanChildEnv, makeLockedConfig, makeInertAdminConfig, readProtectedText,
 } from "./restricted-source-only.mjs";
 
 test("restricted product config forces trusted nonroot source-only capability set", () => {
@@ -24,7 +24,13 @@ test("restricted product config forces trusted nonroot source-only capability se
   assert.equal(config.v06.nativeRuntime.enabled, false);
   assert.equal(config.v06.ingress.enabled, false);
   assert.equal(config.v06.ingress.publicExposureEnabled, false);
-  assert.equal(config.ssh.publicKey, "");
+  const adminConfig = makeInertAdminConfig("tenant_one", "/private/state");
+  assert.equal(config.dbPath, "/private/state/ecf.sqlite");
+  assert.equal(adminConfig.dbPath, "/private/state/admin-inert-cp.sqlite");
+  assert.notEqual(adminConfig.dbPath, config.dbPath, "Admin's inert CP must never contend for live CP SQLite lock");
+  assert.deepEqual(adminConfig.listen, config.listen);
+  assert.deepEqual(adminConfig.providers, config.providers);
+    assert.equal(config.ssh.publicKey, "");
   assert.equal(config.adminToken, undefined); // injected only through protected child environment
   assert.throws(() => makeLockedConfig("../bad", "/private/state"), /ADMISSION_DENIED/);
   assert.throws(() => makeLockedConfig("a/b", "/private/state"), /ADMISSION_DENIED/);
