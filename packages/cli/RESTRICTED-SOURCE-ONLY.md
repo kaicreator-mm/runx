@@ -26,17 +26,17 @@ Launch **only** using the controlled operator's process supervisor (for example 
 
 Launcher behavior:
 - Rejects root/non-Linux, extra flags, missing/insecure/symlink secret files, weak/newline credentials, malformed tenant and protected directory permission drift **before listening**.
-- Generates an atomically replaced 0600 fixed config under the protected profile with loopback CP :8787, Admin :8788, isolated SQLite and local FS; all 4 v06 conditional capabilities disabled, no providers, no SSH public key, no external exposure, no `--dev`.
+- Generates two atomically replaced 0600 fixed configs under the protected profile: the real CP owns `state/ecf.sqlite` at loopback :8787; the standalone Admin's otherwise-inert provider-composition CP gets a distinct `state/admin-inert-cp.sqlite`, never contending for the real CP single-active lock. The Admin UI owns `state/admin.sqlite` at :8788 and calls the real CP using the pinned loopback URL. Both configs retain isolated SQLite and local FS; all 4 v06 conditional capabilities disabled, no providers, no SSH public key, no external exposure, no `--dev`.
 - Spawns **two** fixed CLI entrypoints with `shell:false`, only six allowlisted child environment keys (including strong CP token and Admin bootstrap secret); inherited cloud, `ECF_LISTEN_HOST`, `NODE_OPTIONS`, proxy and provider overrides never reach children.
-- Stops the other child if one exits and signals both isolated process groups on shutdown. A 10-second hard deadline kills child groups if graceful drain fails. Check sockets/PIDs and SQLite single-active fence before any operator restart. Does not modify product source files.
+- Stops the other child if one exits and signals both isolated process groups on shutdown. A 10-second hard deadline kills child groups if graceful drain fails. Check sockets/PIDs and all three SQLite single-active fences before any operator restart. Does not modify product source files.
 - Unsupported legacy direct `ecf serve --host 0.0.0.0`, `admin --dev`, public Exposure, Service/SSH active E3, cloud provider, remote registry, Docker/nft/CRIU/browser modes **still exist in the full source tree**; this launcher qualifies only a non-public startup tuple. Source-level global denial is **not claimed**.
 
 ## Minimal verification before eligible version/main merge
 
-Run in an **isolated nonroot Ubuntu Node24.21/pnpm10.15.1** build environment, no real cloud keys/production data:
+Run in an **isolated nonroot Ubuntu Node24.21/pnpm10.15.1** build environment, no real cloud keys/production data. The Node built-in tests deliberately use a `.node-tests.mjs` suffix to prevent Vitest treating them as a test suite:
 
 ```sh
-node --test packages/cli/restricted-source-only.test.mjs
+node --test packages/cli/restricted-source-only.node-tests.mjs
 node --check packages/cli/restricted-source-only.mjs
 ```
 
