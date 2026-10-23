@@ -75,6 +75,17 @@ export function makeLockedConfig(tenant, stateDir) {
   };
 }
 
+/**
+ * Standalone admin builds a provider-composition CP even if providers are
+ * disabled. Keep its inert store strictly separate from the LIVE CP store.
+ * Never attempt to bypass the product's SQLite single-active CAS guard.
+ */
+export function makeInertAdminConfig(tenant, stateDir) {
+  const config = makeLockedConfig(tenant, stateDir);
+  config.dbPath = join(stateDir, "admin-inert-cp.sqlite");
+  return config;
+}
+
 export function makeCleanChildEnv(cpToken, bootstrapPassword, trustedHome) {
   if (cpToken.length < 32 || bootstrapPassword.length < 32) {
     throw admissionError("strong CP and Admin secrets required");
@@ -132,8 +143,7 @@ export async function runRestrictedLauncher() {
   // never contend with the real CP's single-active ecf.sqlite fence.
   // The Admin UI talks to the real CP over the pinned loopback HTTP URL.
   const adminConfigPath = join(profile, "locked-admin-config.json");
-  const adminConfig = makeLockedConfig(tenant, state);
-  adminConfig.dbPath = join(state, "admin-inert-cp.sqlite");
+  const adminConfig = makeInertAdminConfig(tenant, state);
   writeLockedConfig(adminConfigPath, adminConfig);
 
   const cli = join(dirname(fileURLToPath(import.meta.url)), "src", "main.ts");
