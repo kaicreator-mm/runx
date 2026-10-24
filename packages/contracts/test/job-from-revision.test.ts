@@ -71,7 +71,12 @@ function gitBlobSha(fileName: string): string {
 }
 
 // Initial version base 057aaf162389152f91f13e1a49175a979bce9025 frozen blobs.
-const FROZEN_APPLICATION_API_BLOB = "4f3cdd39322245a659ff95179c6ea07888501884";
+// T02 (#605) intentionally amended application-api.ts (authenticated canonical
+// query + shared invoke envelope + bounded assertion window); the tripwire pin
+// moved to the amended blob — the wire-level freeze floor (no-query assertion
+// byte vectors) is pinned independently by application-assertion-codec.test.ts
+// and application-assertion-codec-query.test.ts.
+const FROZEN_APPLICATION_API_BLOB = "1f26b76fe359f1abb3910f3fc72ab7e9a3ffa1f2";
 const FROZEN_JOB_BLOB = "dda3a087e70ecf4fdb8e42e0f382031c77150685";
 
 // ---------------------------------------------------------------------------

@@ -307,7 +307,8 @@ const ASSERTION_PAYLOAD = ApplicationAssertionPayloadSchema.parse({
   tenant: "tenant-a",
   role: "operator",
   issued_at: "2026-10-02T00:00:00Z",
-  expires_at: "2026-10-02T00:05:00Z",
+  // T02 (#605): exactly the bounded maximum assertion window (120s).
+  expires_at: "2026-10-02T00:02:00Z",
   nonce: "nonce-1",
   operation_key: "idempotency-1",
 });
