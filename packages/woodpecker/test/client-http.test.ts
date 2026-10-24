@@ -199,25 +199,31 @@ describe("HttpWoodpeckerClient", () => {
   });
 
   it("POSTs {name} to /api/agents and returns the created agent token", async () => {
-    const { fetchImpl, calls } = stubFetch(() => res(200, { id: 9, token: "tok-new", name: "ecf-wp-abc123" }));
+    const { fetchImpl, calls } = stubFetch((call) =>
+      call.init?.method === "POST" ? res(200, { id: 9, token: "tok-new", name: "ecf-wp-abc123" }) : res(200, []),
+    );
     const client = new HttpWoodpeckerClient("https://wp.example.com", "t", fetchImpl);
 
     const created = await client.createAgent("ecf-wp-abc123");
 
     expect(created).toEqual({ id: 9, token: "tok-new" });
-    expect(calls[0]?.init?.method).toBe("POST");
-    expect(calls[0]?.init?.headers?.["Content-Type"]).toBe("application/json");
-    expect(JSON.parse(calls[0]?.init?.body ?? "{}")).toEqual({ name: "ecf-wp-abc123" });
+    const post = calls.find((c) => c.init?.method === "POST");
+    expect(post?.init?.headers?.["Content-Type"]).toBe("application/json");
+    expect(JSON.parse(post?.init?.body ?? "{}")).toEqual({ name: "ecf-wp-abc123" });
   });
 
   it("signals unsupported agent creation as not_found (404/405) for the fallback", async () => {
-    const notFound = stubFetch(() => res(404, "no route"));
+    const notFound = stubFetch((call) =>
+      call.init?.method === "POST" ? res(404, "no route") : res(200, []),
+    );
     await expectEcfError(
       new HttpWoodpeckerClient("https://wp.example.com", "t", notFound.fetchImpl).createAgent("a"),
       "not_found",
     );
 
-    const notAllowed = stubFetch(() => res(405, "method not allowed"));
+    const notAllowed = stubFetch((call) =>
+      call.init?.method === "POST" ? res(405, "method not allowed") : res(200, []),
+    );
     await expectEcfError(
       new HttpWoodpeckerClient("https://wp.example.com", "t", notAllowed.fetchImpl).createAgent("a"),
       "not_found",
@@ -237,5 +243,128 @@ describe("HttpWoodpeckerClient", () => {
     const client = new HttpWoodpeckerClient("https://wp.example.com", "t", fetchImpl);
 
     await expectEcfError(client.getQueueInfo(), "provider_error", /queue info/);
+  });
+
+  // -------------------------------------------------------------------------
+  // F-E01: the whole-request deadline covers response headers AND body.
+  // -------------------------------------------------------------------------
+
+  it("applies the whole-request deadline to a stalled response body (F-E01)", async () => {
+    let attempts = 0;
+    const fetchImpl: FetchLike = () => {
+      attempts++;
+      return Promise.resolve({ status: 200, ok: true, text: () => new Promise<string>(() => {}) });
+    };
+    const client = new HttpWoodpeckerClient("https://wp.example.com", "t", fetchImpl, {
+      timeoutMs: 30,
+      maxRetries: 3,
+      sleeper: async () => {},
+    });
+
+    await expectEcfError(client.getQueueInfo(), "provider_error", /timed out after 30ms reading response body/);
+    expect(attempts).toBe(1); // body-phase timeouts are not retried either
+  });
+
+  it("a body arriving after the deadline is never served (late chunks)", async () => {
+    let resolveText: (text: string) => void = () => {};
+    const fetchImpl: FetchLike = async () => ({
+      status: 200,
+      ok: true,
+      text: () =>
+        new Promise<string>((resolve) => {
+          resolveText = resolve;
+        }),
+    });
+    const client = new HttpWoodpeckerClient("https://wp.example.com", "t", fetchImpl, { timeoutMs: 30 });
+
+    const pending = client.getQueueInfo();
+    await expectEcfError(pending, "provider_error", /timed out after 30ms/);
+    // Chunks that arrive after the deadline must not retroactively satisfy the
+    // request — and must not surface an unhandled rejection/fulfilment.
+    resolveText(JSON.stringify({ pending: 9, running: 9, waiting_on_deps: 9 }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await expect(pending).rejects.toThrowError(/timed out after 30ms/);
+  });
+
+  // -------------------------------------------------------------------------
+  // F-E02: createAgent is a non-idempotent mutation — no blind POST retries,
+  // deterministic-name reconciliation, truthful token-unavailable outcome.
+  // -------------------------------------------------------------------------
+
+  it("never blind-retries the createAgent POST on a 5xx (F-E02)", async () => {
+    const { fetchImpl, calls } = stubFetch((call) =>
+      call.init?.method === "POST" ? res(503, "proxy blip") : res(200, []),
+    );
+    const client = new HttpWoodpeckerClient("https://wp.example.com", "t", fetchImpl, {
+      maxRetries: 3,
+      retryBaseMs: 1,
+      sleeper: async () => {},
+    });
+
+    // The POST may have committed server-side even on 5xx — a retry could mint
+    // a twin, so the mutation fails immediately instead.
+    await expectEcfError(client.createAgent("ecf-wp-a"), "provider_error", /server error 503/);
+    expect(calls.filter((c) => c.init?.method === "POST")).toHaveLength(1);
+    expect(calls.filter((c) => c.init?.method === "POST").length).toBe(1);
+  });
+
+  it("reconciles a committed-but-lost createAgent outcome by deterministic name instead of minting a twin (F-E02)", async () => {
+    const agents: { id: number; name: string }[] = [];
+    let nextId = 1;
+    let posts = 0;
+    const fetchImpl: FetchLike = async (_url, init) => {
+      const method = init?.method ?? "GET";
+      if (method === "POST") {
+        posts++;
+        // Server commits the create, then the proxy loses the response (502).
+        agents.push({ id: nextId++, name: (JSON.parse(init?.body ?? "{}") as { name: string }).name });
+        return res(502, "bad gateway");
+      }
+      return res(200, agents.map((a) => ({ id: a.id, name: a.name })));
+    };
+    const client = new HttpWoodpeckerClient("https://wp.example.com", "t", fetchImpl, {
+      maxRetries: 3,
+      sleeper: async () => {},
+    });
+
+    const err = await expectEcfError(client.createAgent("ecf-wp-dup"), "conflict", /token is unavailable/);
+    expect(posts).toBe(1); // duplicate agents are impossible through blind retries
+    expect(agents).toHaveLength(1);
+    expect(err.details).toMatchObject({ agent_id: agents[0]?.id, agent_name: "ecf-wp-dup", reconciliation: "token_unavailable" });
+  });
+
+  it("list-before-create: an existing same-named record is a conflict without any POST (F-E02)", async () => {
+    const { fetchImpl, calls } = stubFetch((call) => {
+      if (call.init?.method === "POST") return res(200, { id: 99, token: "should-not-happen" });
+      return res(200, [{ id: 7, name: "ecf-wp-pre" }]);
+    });
+    const client = new HttpWoodpeckerClient("https://wp.example.com", "t", fetchImpl);
+
+    const err = await expectEcfError(client.createAgent("ecf-wp-pre"), "conflict", /reconciliation required/);
+    expect(calls.some((c) => c.init?.method === "POST")).toBe(false);
+    expect(err.details).toMatchObject({ agent_id: 7, reconciliation: "token_unavailable" });
+  });
+
+  it("reconciliation listing failure after an ambiguous create surfaces the original error truthfully (F-E02)", async () => {
+    let posts = 0;
+    let gets = 0;
+    const fetchImpl: FetchLike = async (_url, init) => {
+      if ((init?.method ?? "GET") === "POST") {
+        posts++;
+        return res(502, "bad gateway");
+      }
+      gets++;
+      // First GET = list-before-create (empty); the reconciliation GET fails.
+      return gets === 1 ? res(200, []) : res(503, "listing also failing");
+    };
+    const client = new HttpWoodpeckerClient("https://wp.example.com", "t", fetchImpl, {
+      maxRetries: 0,
+      sleeper: async () => {},
+    });
+
+    // Outcome is ambiguous AND reconciliation cannot list: fail closed on the
+    // ambiguous outcome instead of assuming the create did not happen.
+    await expectEcfError(client.createAgent("ecf-wp-x"), "provider_error", /outcome ambiguous/);
+    expect(posts).toBe(1);
   });
 });

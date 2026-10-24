@@ -225,6 +225,42 @@ function bodyHashMatches(body: Uint8Array, expected: { algorithm: "sha256" | "sh
   return hex === expected.value.toLowerCase();
 }
 
+/** Any dot-segment occurrence inside a decoded path segment (`..`, `../x`, `a/../b`, ...). */
+const DOT_SEGMENT_RE = /(?:^|\/)\.{1,2}(?:\/|$)/;
+const CONTROL_RE = /[\u0000-\u001f\u007f]/;
+
+/**
+ * F-E04 path normalization gate: literal or percent-encoded dot-segments,
+ * backslashes and control/whitespace characters are ambiguous on the upstream
+ * origin (its decoder, not ours, gives them meaning) — such paths are refused
+ * before anything is proxied. The %-encoded scoped-name convention
+ * (`/@acme%2Ftiny`) stays proxyable: an encoded `/` inside a segment is not a
+ * dot-segment.
+ */
+export function npmUrlPathProblem(urlPath: string): string | null {
+  if (urlPath.length === 0 || urlPath.length > 2048) return "path length out of bounds";
+  if (/[\\\s]/.test(urlPath) || CONTROL_RE.test(urlPath)) return "path contains a backslash, whitespace or control character";
+  const pathOnly = urlPath.split("?")[0] ?? urlPath;
+  for (const segment of pathOnly.split("/")) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch {
+      return `path segment ${JSON.stringify(segment)} is not valid percent-encoding`;
+    }
+    if (decoded === "." || decoded === ".." || DOT_SEGMENT_RE.test(decoded)) {
+      return `path segment ${JSON.stringify(segment)} decodes to a dot-segment (path traversal)`;
+    }
+    if (decoded.includes("\\")) {
+      return `path segment ${JSON.stringify(segment)} decodes to a backslash (path traversal)`;
+    }
+    if (CONTROL_RE.test(decoded)) {
+      return `path segment ${JSON.stringify(segment)} decodes to a control character`;
+    }
+  }
+  return null;
+}
+
 function destinationCategory(authority: NpmRegistryAuthorityConfig): ReuseNetworkDestinationCategory {
   return authority.authorization_class === "public" ? "public_origin" : "tenant_private_origin";
 }
@@ -633,6 +669,10 @@ async function tarballFlow(
 
   // Shared lookup, scope-bound by the validated identity.
   let didSharedLookup = false;
+  // F-E04: a degraded episode (thrown or structured shared-store outage) is
+  // neither a healthy miss nor a refusal: fall back to the configured
+  // authority origin below, but never admit into the degraded store.
+  let sharedDegraded = false;
   const lookupPort = config.shared_store_endpoint_id == null ? undefined : ports.sharedLookup;
   if (lookupPort != null) {
     didSharedLookup = true;
@@ -643,10 +683,7 @@ async function tarballFlow(
         tenant_id: scope.tenant_id,
       }),
     );
-    if (lookup == null) {
-      return originUnavailableRefusal(ctx, events, envelopeCore);
-    }
-    if (lookup.ok) {
+    if (lookup != null && lookup.ok) {
       // Re-verify shared bytes against expected integrity before serving (§11.3).
       if (!bodyHashMatches(lookup.body, evidence.integrity)) {
         events.push(
@@ -705,13 +742,16 @@ async function tarballFlow(
         events,
       };
     }
+    const missReason: "shared_object_missing" | "shared_object_unavailable" =
+      lookup == null || lookup.reason === "shared_object_unavailable" ? "shared_object_unavailable" : "shared_object_missing";
+    sharedDegraded = missReason === "shared_object_unavailable";
     events.push(
       buildEnvelope(ctx, {
         ...envelopeCore,
         event: "reuse.shared_lookup",
         path: "shared",
         verdict: "shared_lookup_miss",
-        reasonCode: lookup.reason,
+        reasonCode: missReason,
         artifactBodyBytes: null,
         sharedBytesServed: 0,
         nativeLocalBytesObserved: null,
@@ -817,15 +857,30 @@ async function tarballFlow(
   const decision = buildDecision(
     didSharedLookup ? "shared_lookup_miss" : "origin_only",
     "origin",
-    didSharedLookup ? "shared_object_missing" : "no_safe_shared_source",
+    didSharedLookup ? (sharedDegraded ? "shared_object_unavailable" : "shared_object_missing") : "no_safe_shared_source",
   );
 
   // Policy-gated atomic admission of the verified bytes only (requires a configured shared endpoint
-  // and actual body bytes — a HEAD 2xx empty response has nothing to admit). An admission that
-  // reports failure or throws (§14.2) never fails an already-verified serve: it emits a bounded
-  // failure accounting event instead of reuse.admission (review findings 1 and 4).
+  // and actual body bytes — a HEAD 2xx empty response has nothing to admit). A degraded
+  // (outage/fallback) episode is NEVER cached (F-E04): the degraded store receives no admission,
+  // only a truthful bypass accounting event. An admission that reports failure or throws (§14.2)
+  // never fails an already-verified serve: it emits a bounded failure accounting event instead of
+  // reuse.admission (review findings 1 and 4).
   const admissionPort = ports.sharedAdmission;
-  if (
+  if (!headEmptyResponse && sharedDegraded && config.shared_store_endpoint_id != null) {
+    events.push(
+      buildEnvelope(ctx, {
+        ...envelopeCore,
+        event: "reuse.admission",
+        path: "origin",
+        verdict: "bypass",
+        reasonCode: "shared_object_unavailable",
+        artifactBodyBytes: body.length,
+        sharedBytesServed: 0,
+        nativeLocalBytesObserved: null,
+      }),
+    );
+  } else if (
     !headEmptyResponse &&
     admissionPort != null &&
     config.shared_store_endpoint_id != null &&
@@ -880,12 +935,46 @@ async function tarballFlow(
  * Handle one npm registry request. Metadata is byte-preserving passthrough
  * (never admitted, never rewritten); tarballs follow the §6.2 reuse flow;
  * disabled config degrades to v0.4-equivalent passthrough.
+ *
+ * F-E04: ambiguous or traversal-shaped request paths (literal or encoded
+ * dot-segments, backslashes, control characters) are refused fail-closed
+ * BEFORE any proxying — regardless of the reuse feature flag.
  */
 export async function handleNpmRequest(
   ctx: NpmRequestContext,
   config: RelayNpmConfig,
   ports: NpmRelayPorts,
 ): Promise<NpmRelayResult> {
+  const pathProblem = npmUrlPathProblem(ctx.request.url_path);
+  if (pathProblem != null) {
+    const objectKind = ctx.request.kind === "tarball" ? ("npm_tarball" as const) : null;
+    return refusedResult(
+      ctx,
+      [
+        buildEnvelope(ctx, {
+          event: "reuse.policy_reject",
+          operationId: ctx.operation_id,
+          workloadId: ctx.workload_id,
+          tenantId: ctx.tenant_id,
+          objectKind,
+          identityFingerprint: null,
+          sourceAuthorityId: null,
+          sharingScope: null,
+          path: "failure",
+          verdict: "reject",
+          reasonCode: "unsafe_source",
+          metadataControlBytes: 0,
+          artifactBodyBytes: null,
+          sharedBytesServed: 0,
+          nativeLocalBytesObserved: null,
+          destinationCategory: null,
+        }),
+      ],
+      "reject",
+      "unsafe_source",
+      null,
+    );
+  }
   if (!config.enabled) {
     return passthroughProxy(
       ctx,

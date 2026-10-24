@@ -266,6 +266,69 @@ describe("Woodpecker endpoints", () => {
     expect(retry.statusCode).toBe(201);
   });
 
+  // -----------------------------------------------------------------------
+  // F-C08: indeterminate (retry_later) acquires must not mint a second
+  // provider effect — candidate expansion stops on the same-key lease.
+  // -----------------------------------------------------------------------
+
+  it("retry_later (indeterminate) stops candidate expansion and returns the same-key lease without a second provider effect (F-C08)", async () => {
+    h.offerEngine.offers.push(
+      makeOffer({ offer_id: "off-spot-1", billing: "spot" }),
+      makeOffer({ offer_id: "off-spot-2", billing: "spot", price_per_hour: 2 }),
+    );
+    h.engine.onAcquire.push(() => ({ status: "retry_later", message: "provider asked to retry later" }));
+
+    const res = await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: acquireReq({ idempotency_key: "wp-indet" }) });
+    expect(res.statusCode).toBe(201);
+    const leaseId = res.json().lease_id as string;
+
+    // Exactly ONE provider acquire and NO second write-ahead lease for the key.
+    const acquires = h.engine.callsOf("acquire");
+    expect(acquires).toHaveLength(1);
+    const leases = h.store.listLeases({ purpose: "woodpecker" });
+    expect(leases).toHaveLength(1);
+    expect(leases[0]?.lease_id).toBe(leaseId);
+    expect(leases[0]?.idempotency_key).toBe("wp-indet");
+
+    // The unconfirmed effect stays durable Acquiring for the resume path —
+    // it is NOT released and NOT advanced past.
+    expect(h.leases.get(leaseId).state).toBe("Acquiring");
+    expect(h.engine.callsOf("release")).toHaveLength(0);
+
+    // The side table records the agent binding for later reconciliation.
+    expect(h.store.getWoodpeckerLease(leaseId)?.agent_name).toBe("wp-agent-1");
+
+    // A scaler retry with the same key dedupes onto the SAME lease: no new
+    // provider call, no twin effect.
+    const retry = await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: acquireReq({ idempotency_key: "wp-indet" }) });
+    expect(retry.statusCode).toBe(200);
+    expect(retry.json().deduped).toBe(true);
+    expect(retry.json().lease_id).toBe(leaseId);
+    expect(h.engine.callsOf("acquire")).toHaveLength(1);
+    expect(h.store.listLeases({ purpose: "woodpecker" })).toHaveLength(1);
+  });
+
+  it("definitive failures still fall through to the next candidate (F-C08 contrast)", async () => {
+    h.offerEngine.offers.push(
+      makeOffer({ offer_id: "off-bad", billing: "spot" }),
+      makeOffer({ offer_id: "off-good", billing: "spot", price_per_hour: 2 }),
+    );
+    let calls = 0;
+    h.engine.onAcquire.push(() => {
+      calls += 1;
+      return calls === 1 ? { status: "failed", message: "out of stock" } : { status: "acquired", resource_id: "i-good" };
+    });
+
+    const res = await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: acquireReq({ idempotency_key: "wp-fb" }) });
+    expect(res.statusCode).toBe(201);
+    expect(calls).toBe(2); // the definitive failure advanced to the next candidate
+    const boundId = res.json().lease_id as string;
+    expect(h.leases.get(boundId).state).toBe("Bound");
+    // The failed candidate's lease row was released (not live), leaving one live lease.
+    const live = h.store.listLeases({ purpose: "woodpecker" }).filter((l) => l.state === "Bound" || l.state === "Acquiring" || l.state === "Active");
+    expect(live).toHaveLength(1);
+  });
+
   it("non-interruptible: no spot stage; on-demand only when policy allows (§8.3/§8.4)", async () => {
     h.offerEngine.offers.push(makeOffer({ billing: "spot" }), makeOffer({ offer_id: "off-od", billing: "on_demand", price_per_hour: 1 }));
     const blocked = await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: acquireReq({ interruptible: false, idempotency_key: "wp-ni" }) });

@@ -10,6 +10,7 @@
  */
 import { z } from "zod";
 import { DEFAULT_EGRESS_CLASS, EcfError, EgressClassSchema, IsolationSchema, sha256Hex } from "@ecf/contracts";
+import { isAgentTokenUnavailableDetails, type AgentTokenUnavailableDetails } from "./client.ts";
 import type { QueueInfo, WpAgent, WoodpeckerClient } from "./client.ts";
 import { buildBootstrap } from "./bootstrap.ts";
 import { COUNTED_LEASE_STATES, type AcquireAgentLeaseRequest, type AgentLeaseInfo, type EcfLeaseClient } from "./types.ts";
@@ -440,6 +441,15 @@ export class AutoScaler {
         token = created.token;
         createdAgentId = created.id;
       } catch (err) {
+        // F-E02: deterministic-name conflict — a same-named record exists but
+        // its one-time token is lost. Reconcile (never create a twin, never
+        // invent a token): drop the orphan when no live lease carries the
+        // name, so the next tick can create fresh.
+        if (err instanceof EcfError && err.code === "conflict" && isAgentTokenUnavailableDetails(err.details)) {
+          const reason = await this.reconcileTokenlessAgent(agentName, err.details);
+          skipped.push({ idempotency_key: key, agent_name: agentName, reason });
+          continue;
+        }
         if (!(err instanceof EcfError) || err.code !== "not_found") {
           skipped.push({ idempotency_key: key, agent_name: agentName, reason: `createAgent failed: ${errorMessage(err)}` });
           continue;
@@ -493,10 +503,12 @@ export class AutoScaler {
         // Roll the just-created agent record back so retry loops (one fresh
         // agent per failed acquire attempt) do not accumulate never-contacted
         // orphans in the Woodpecker agent list — BUT only when no live lease
-        // carries this agent. A client timeout does not mean the CP failed:
-        // the acquire can complete server-side, and deleting the token would
-        // orphan the booted VM (live-observed: agent auth "individual agent
-        // not found by token" → restart loop → stuck pending workflow).
+        // carries this agent, AND only when the record at that id still names
+        // this agent (F-E02: never delete the wrong same-named record). A
+        // client timeout does not mean the CP failed: the acquire can complete
+        // server-side, and deleting the token would orphan the booted VM
+        // (live-observed: agent auth "individual agent not found by token" →
+        // restart loop → stuck pending workflow).
         if (createdAgentId !== undefined) {
           let liveLease = false;
           try {
@@ -508,14 +520,23 @@ export class AutoScaler {
             liveLease = true;
           }
           if (!liveLease) {
-            const rolled = await this.woodpecker
-              .deleteAgent(createdAgentId)
-              .then(() => true)
+            const stillOurs = await this.woodpecker
+              .listAgents()
+              .then((agents) => agents.some((a) => a.id === createdAgentId && a.name === agentName))
               .catch(() => false);
+            const rolled =
+              stillOurs !== true
+                ? false
+                : await this.woodpecker
+                    .deleteAgent(createdAgentId)
+                    .then(() => true)
+                    .catch(() => false);
             reasons.push(
               rolled
                 ? `rolled back woodpecker agent record ${agentName} (#${createdAgentId}) after failed acquire`
-                : `WARNING: could not roll back woodpecker agent record ${agentName} (#${createdAgentId})`,
+                : stillOurs !== true
+                  ? `WARNING: could not roll back woodpecker agent record ${agentName} (#${createdAgentId}) — record absent or renamed, not deleting by id alone`
+                  : `WARNING: could not roll back woodpecker agent record ${agentName} (#${createdAgentId})`,
             );
           } else {
             reasons.push(`kept woodpecker agent record ${agentName} (#${createdAgentId}) — live lease exists despite acquire error`);
@@ -536,18 +557,28 @@ export class AutoScaler {
         // The lease is gone — the server-side agent record for it is now an
         // orphan (the VM is terminating); delete it so the agent list reflects
         // only live leases. Matched by name, so this also works after a scaler
-        // restart. Best-effort.
+        // restart — but ONLY when exactly one record carries the name (F-E02:
+        // with same-named duplicates the owner is ambiguous and deleting the
+        // first match could remove the wrong agent). Best-effort.
         const agentName = leases.find((l) => l.lease_id === leaseId)?.agent_name ?? null;
-        const wpAgent = agentName != null ? wpAgents.find((a) => a.name === agentName) : undefined;
-        if (wpAgent) {
-          const deleted = await this.woodpecker
-            .deleteAgent(wpAgent.id)
-            .then(() => true)
-            .catch(() => false);
+        const nameMatches = agentName != null ? wpAgents.filter((a) => a.name === agentName) : [];
+        if (agentName != null && nameMatches.length === 1) {
+          const wpAgent = nameMatches[0];
+          if (wpAgent != null) {
+            const deleted = await this.woodpecker
+              .deleteAgent(wpAgent.id)
+              .then(() => true)
+              .catch(() => false);
+            reasons.push(
+              deleted
+                ? `deleted woodpecker agent record ${wpAgent.name} (#${wpAgent.id}) with lease ${leaseId}`
+                : `WARNING: could not delete woodpecker agent record ${wpAgent.name} (#${wpAgent.id})`,
+            );
+          }
+        } else if (agentName != null && nameMatches.length > 1) {
+          const ids = nameMatches.map((m) => `#${m.id}`).join(", #");
           reasons.push(
-            deleted
-              ? `deleted woodpecker agent record ${wpAgent.name} (#${wpAgent.id}) with lease ${leaseId}`
-              : `WARNING: could not delete woodpecker agent record ${wpAgent.name} (#${wpAgent.id})`,
+            `WARNING: ${nameMatches.length} same-named woodpecker agent records for ${agentName} (${ids}) — owner ambiguous, none deleted; reconciliation required`,
           );
         }
       } catch (err) {
@@ -571,6 +602,55 @@ export class AutoScaler {
     };
     this.pushAudit(entry);
     return entry;
+  }
+
+  /**
+   * F-E02 reconciliation for a deterministic-name conflict (record exists,
+   * one-time token unavailable): delete the stale record ONLY when no live
+   * lease carries the name and exactly one same-named record exists at the
+   * hinted id. Otherwise keep it and say so truthfully — the autoscaler never
+   * deletes a possibly-live agent, never invents a token, never creates a twin.
+   * Returns the audit reason.
+   */
+  private async reconcileTokenlessAgent(agentName: string, details: AgentTokenUnavailableDetails): Promise<string> {
+    let liveLease: boolean;
+    try {
+      const leases = await this.leases.listAgentLeases("woodpecker");
+      liveLease = leases.some(
+        (l) => l.agent_name === agentName && l.state !== "Released" && l.state !== "Failed" && l.state !== "Lost",
+      );
+    } catch {
+      liveLease = true; // listing failed: prefer NOT deleting (safer for live VMs)
+    }
+    if (liveLease) {
+      return (
+        `createAgent conflict: agent ${agentName} (#${details.agent_id}) exists without a retrievable token and ` +
+        "a live lease carries the name — record kept, slot skipped (reconciliation required)"
+      );
+    }
+    const sameNamed = await this.woodpecker
+      .listAgents()
+      .then((agents) => agents.filter((a) => a.name === agentName))
+      .catch(() => null);
+    if (sameNamed == null) {
+      return (
+        `createAgent conflict: agent ${agentName} (#${details.agent_id}) kept — reconciliation listing failed ` +
+        "(no token available, no twin created)"
+      );
+    }
+    if (sameNamed.length !== 1 || sameNamed[0]?.id !== details.agent_id) {
+      return (
+        `createAgent conflict: ${agentName} has ${sameNamed.length} same-named record(s), expected exactly #${details.agent_id} — ` +
+        "owner ambiguous, nothing deleted; reconciliation required"
+      );
+    }
+    const deleted = await this.woodpecker
+      .deleteAgent(details.agent_id)
+      .then(() => true)
+      .catch(() => false);
+    return deleted
+      ? `reconciled: deleted stale same-named agent record ${agentName} (#${details.agent_id}) — no live lease carries the name; the next tick retries the create`
+      : `createAgent conflict: could not delete stale record ${agentName} (#${details.agent_id}) — kept, reconciliation still required`;
   }
 
   /** Drop in-flight entries whose lease has materialized in the listing. */

@@ -712,7 +712,9 @@ describe("T007-OUTAGE-BOUND-01: shared/origin outages degrade bounded, never unh
     expect(response.status).toBe(200);
     expect(decoder.decode(response.body ?? new Uint8Array())).toBe("wheel-bytes-for-numpy-1.26.4");
     expect(originCalls).toHaveLength(1);
-    expect(admissionCalls).toHaveLength(1);
+    // F-E04 corrected contract: an exception is not a healthy cached result —
+    // the degraded episode must never admit into the store.
+    expect(admissionCalls).toHaveLength(0);
     const decision = await handlePyPiRequest({ ...fileRequest(), headers: {} }, makeConfig(), outage);
     expect(decision.events[0]).toMatchObject({
       event: "reuse.shared_lookup",
@@ -735,10 +737,30 @@ describe("T007-OUTAGE-BOUND-01: shared/origin outages degrade bounded, never unh
     const response = await handler(fileRequest());
     expect(response.status).toBe(200);
     expect(originCalls).toHaveLength(1);
-    expect(admissionCalls).toHaveLength(1);
+    expect(admissionCalls).toHaveLength(0);
     const decision = await handlePyPiRequest({ ...fileRequest(), headers: {} }, makeConfig(), degraded);
     expect(decision.events[0]?.event).toBe("reuse.shared_lookup");
     expect(decision.events[0]?.reason_code).toBe("shared_object_unavailable");
+  });
+
+  it("degraded episode + corrupted origin bytes => integrity refusal, nothing served or admitted", async () => {
+    const corrupt = encoder.encode("corrupted-fallback-bytes");
+    const { ports, admissionCalls, lookupCalls } = makePorts({ originOutcome: originServes(corrupt) });
+    const outage: RelayPypiPorts = {
+      shared: {
+        async lookup() {
+          throw new Error("shared store outage");
+        },
+      },
+      admission: ports.admission,
+      origin: ports.origin,
+    };
+    const handler = makeHandler(makeConfig(), outage);
+    const response = await handler(fileRequest());
+    expect(response.status).toBe(409);
+    expect(jsonError(response.body).error).toBe("integrity_mismatch");
+    expect(admissionCalls).toHaveLength(0);
+    expect(lookupCalls).toHaveLength(0);
   });
 
   it("throwing OriginFetchPort => truthful origin_unavailable failure response", async () => {
@@ -867,5 +889,80 @@ describe("T007-METHOD-01: non-GET/HEAD methods get a bounded 405, never a silent
     expect(originCalls).toHaveLength(0);
     expect(lookupCalls).toHaveLength(0);
     expect(admissionCalls).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// F-E04: degraded shared-store episodes and path/tenant boundaries
+// ---------------------------------------------------------------------------
+
+describe("T007-TENANT-02: shared lookups carry the identity's tenant binding (F-E04 alignment)", () => {
+  it("a tenant-bound request against a shared_public authority looks up under the shared scope, not the raw request tenant", async () => {
+    const { ports, lookupCalls, admissionCalls } = makePorts({ originOutcome: originServes(WHEEL_BODY) });
+    const handler = makeHandler(makeConfig(), ports);
+    const first = await handler(fileRequest({ tenant_id: "tenant-a" }));
+    expect(first.status).toBe(200);
+    // Identity was validated with tenant null (shared_public): the lookup must
+    // query exactly that binding, or admitted shared objects are unfindable.
+    expect(lookupCalls[0]?.sharing_scope).toBe("shared_public");
+    expect(lookupCalls[0]?.tenant_id).toBeNull();
+    expect(admissionCalls[0]?.tenant_id).toBeNull();
+
+    // Primed shared hit must be found by a DIFFERENT tenant too (shared is shared).
+    const second = await makeHandler(makeConfig(), ports)(
+      fileRequest({ tenant_id: "tenant-b", operation_id: "op-tenant-b" }),
+    );
+    expect(second.status).toBe(200);
+    expect(lookupCalls[1]?.tenant_id).toBeNull();
+  });
+});
+
+describe("T007-PATH-01: ambiguous encoded/literal traversal paths are refused (F-E04)", () => {
+  const traversal: string[] = [
+    "/packages/..%2f..%2fetc%2fpasswd.whl",
+    "/packages/%2e%2e/numpy-1.26.4-cp312-cp312-manylinux1_x86_64.whl",
+    "/packages/%252e%252e/x.whl".replace("%252e%252e", "%2e%2e%2f"), // decodes to "../"
+    "/packages/a%5cb-1.0.0-py3-none-any.whl", // backslash separator smuggling
+    "/packages/numpy-1.26.4-cp312-cp312-manylinux1_x86_64.whl%00",
+    "/packages/seg%2f..%2f..%2fetc.whl",
+  ];
+
+  it("file requests with traversal-shaped paths fail closed before any fetch or reuse", async () => {
+    for (const url of traversal) {
+      const { ports, originCalls, lookupCalls, admissionCalls } = makePorts({ originOutcome: originServes(WHEEL_BODY) });
+      const handler = makeHandler(makeConfig(), ports);
+      const response = await handler(fileRequest({ url, operation_id: `op-path-${url}` }));
+      expect(response.status, url).toBe(400);
+      expect(jsonError(response.body).error, url).toBe("unsafe_source");
+      expect(originCalls, url).toHaveLength(0);
+      expect(lookupCalls, url).toHaveLength(0);
+      expect(admissionCalls, url).toHaveLength(0);
+    }
+  });
+
+  it("control (Simple API) traffic with traversal-shaped paths is refused too", async () => {
+    const { ports, originCalls } = makePorts({ originOutcome: originServes(WHEEL_BODY) });
+    const handler = makeHandler(makeConfig(), ports);
+    const response = await handler(fileRequest({ url: "/simple/%2e%2e%2fetc/", integrity_evidence: null }));
+    expect(response.status).toBe(400);
+    expect(jsonError(response.body).error).toBe("unsafe_source");
+    expect(originCalls).toHaveLength(0);
+  });
+
+  it("traversal is refused even when the reuse feature is disabled (fail-closed passthrough)", async () => {
+    const { ports, originCalls } = makePorts({ originOutcome: originServes(WHEEL_BODY) });
+    const handler = makeHandler(makeConfig({ enabled: false }), ports);
+    const response = await handler(fileRequest({ url: "/packages/..%2f..%2fetc.whl", integrity_evidence: null }));
+    expect(response.status).toBe(400);
+    expect(jsonError(response.body).error).toBe("unsafe_source");
+    expect(originCalls).toHaveLength(0);
+  });
+
+  it("legitimate package paths stay proxyable (no false positive)", async () => {
+    const { ports, originCalls } = makePorts({ originOutcome: originServes(WHEEL_BODY) });
+    const handler = makeHandler(makeConfig(), ports);
+    const response = await handler(fileRequest());
+    expect(response.status).toBe(200);
+    expect(originCalls[0]?.url).toBe(`https://files.pythonhosted.example${WHEEL_PATH}`);
   });
 });

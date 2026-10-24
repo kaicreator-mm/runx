@@ -4,10 +4,17 @@
  * exponential backoff on 5xx / network errors (injectable sleeper), and
  * uniform EcfError mapping.
  *
- * Retry policy:
- * - 5xx and connection-level failures are retryable (exponential backoff);
+ * Retry policy (F-E02):
+ * - only calls marked `idempotent` (default true) retry on 5xx and
+ *   connection-level failures (exponential backoff); a non-idempotent
+ *   mutation (POST /api/agents) fails on its first ambiguous outcome — the
+ *   caller reconciles by deterministic identity instead of blind-retrying;
  * - timeouts are NOT retried (the caller's tick loop provides the next try);
  * - 4xx are NOT retried (401 -> unauthorized, 404/405 -> not_found, ...).
+ *
+ * Deadline policy (F-E01): one whole-request deadline covers the response
+ * headers AND the body read; a stalled body terminates with the same typed
+ * timeout error instead of hanging the scaler tick forever.
  */
 import { z } from "zod";
 import { EcfError } from "@ecf/contracts";
@@ -63,6 +70,15 @@ export interface RequestOptions {
   sleeper?: Sleeper;
   /** API name used in error messages, e.g. "woodpecker". */
   api?: string;
+  /**
+   * Whether the call is safe to retry on 5xx / connection-level failure
+   * (F-E02 retry policy). Defaults to true (reads, known-idempotent
+   * mutations like lease acquire with its §17.1 idempotency key). Callers
+   * issuing a NON-idempotent mutation (e.g. POST /api/agents) must pass
+   * false: a 5xx or dropped response after the request was sent is outcome-
+   * ambiguous and a blind retry could mint a second provider effect.
+   */
+  idempotent?: boolean;
 }
 
 function mapHttpStatus(api: string, method: string, path: string, status: number, body: string): EcfError {
@@ -92,6 +108,10 @@ export async function requestJson<T>(
   const retryBaseMs = opts.retryBaseMs ?? 200;
   const sleeper = opts.sleeper ?? defaultSleeper;
   const api = opts.api ?? "http";
+  // F-E02 retry policy: only explicitly idempotent calls are retried on
+  // 5xx / connection-level failure. A non-idempotent mutation fails on its
+  // first ambiguous outcome; reconciliation happens above this layer.
+  const retryable = opts.idempotent ?? true;
   const url = `${baseUrl.replace(/\/+$/, "")}${path}`;
   const adminToken = typeof token === "function" ? await token() : token;
 
@@ -102,9 +122,10 @@ export async function requestJson<T>(
     let res: FetchResponseLike;
     let timedOut = false;
     const controller = new AbortController();
-    // Race the fetch against the timeout so the request fails even when the
-    // fetch implementation ignores the abort signal; controller.abort() still
-    // cancels real fetches.
+    // ONE whole-request deadline (F-E01): it covers the response headers AND
+    // the body read/parse below. The timer is only cleared after the body has
+    // been read (or the deadline has fired), so a stalled body cannot hang a
+    // scaler tick forever.
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeoutPromise = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
@@ -134,16 +155,34 @@ export async function requestJson<T>(
         throw new EcfError("provider_error", `${api} request timed out after ${timeoutMs}ms: ${method} ${path}`);
       }
       lastError = new EcfError("provider_error", `${api} request failed: ${method} ${path}: ${errorMessage(err)}`);
+      if (!retryable) throw lastError; // non-idempotent mutation: never a blind retry
       continue; // connection-level failure: retryable
+    }
+
+    let text = "";
+    try {
+      text = await Promise.race([res.text(), timeoutPromise]);
+    } catch {
+      clearTimeout(timer);
+      if (timedOut) {
+        // Stalled body / late chunks: same whole-request deadline, typed error.
+        throw new EcfError(
+          "provider_error",
+          `${api} request timed out after ${timeoutMs}ms reading response body: ${method} ${path}`,
+        );
+      }
+      // Body read failed without a deadline fire (connection reset mid-body):
+      // keep the historical bounded semantics — proceed as if the body were
+      // empty so the status mapping still classifies the response.
     }
     clearTimeout(timer);
 
-    const text = await res.text().catch(() => "");
     if (res.status >= 500) {
       lastError = new EcfError("provider_error", `${api} server error ${res.status}: ${method} ${path}`, {
         status: res.status,
         body: text.slice(0, 2000),
       });
+      if (!retryable) throw lastError; // non-idempotent mutation: outcome ambiguous
       continue; // 5xx: retry with exponential backoff
     }
     if (!res.ok) throw mapHttpStatus(api, method, path, res.status, text);

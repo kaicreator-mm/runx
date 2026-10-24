@@ -613,7 +613,13 @@ export class WoodpeckerService {
         // it near-instant; a public base image self-installs docker).
         spec.user_data = renderElasticAgentUserData(req.bootstrap, lease.lease_id);
         const result = await this.leases.acquire(lease.lease_id, spec);
-        if (result.status === "acquired" || result.status === "already_exists") {
+        // F-C08: "retry_later" is an INDETERMINATE outcome — the first effect
+        // may still materialize. The durable Acquiring lease stays for the
+        // resume/sweeper path (never released here, never re-minted under a
+        // new lease id), candidate expansion stops entirely, and the same key
+        // is reused: a retry dedupes onto this exact lease (§17.1/AC8).
+        // Only a DEFINITIVE failure falls through to the next candidate.
+        if (result.status === "acquired" || result.status === "already_exists" || result.status === "retry_later") {
           this.store.insertWoodpeckerLease({
             lease_id: lease.lease_id,
             agent_name: req.agent_name,

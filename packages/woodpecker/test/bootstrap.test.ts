@@ -184,3 +184,105 @@ describe("reserved woodpecker env invariants (#96: #80/#86 disposition)", () => 
     expect(ud).toContain("WOODPECKER_BACKEND='docker'");
   });
 });
+
+describe("portable env grammar (F-E03: newline/shell/EnvironmentFile injection)", () => {
+  it("rejects keys outside the portable env-name grammar (newline, KEY=... smuggling, shell metacharacters, whitespace, quotes)", () => {
+    const badKeys = [
+      "ECF_ALLOWLIST=ghcr.io", // KEY=VALUE smuggling through the key
+      "ECF_ALLOW\nLIST", // newline in key
+      "ECF_ALLOWLIST\n", // trailing newline
+      "with space",
+      "semi;colon",
+      "pipe|cmd",
+      "dollar$var",
+      "back`tick",
+      "sub$(whoami)",
+      "quote\"key",
+      "single'quote",
+      "back\\slash",
+      "-leading-dash",
+      "1leading-digit",
+      "",
+    ];
+    for (const key of badKeys) {
+      try {
+        buildBootstrap({
+          woodpeckerServer: SERVER,
+          agentImage: IMAGE,
+          agentName: "ecf-wp-deadbeef",
+          token: "agent-token-xyz",
+          env: { [key]: "value" },
+        });
+        expect.unreachable(`key ${JSON.stringify(key)} must be rejected`);
+      } catch (err) {
+        expect(err).toBeInstanceOf(EcfError);
+        expect((err as EcfError).code).toBe("validation");
+        expect((err as EcfError).message).toMatch(/env-key grammar|reserved/);
+      }
+    }
+  });
+
+  it("rejects reserved-key variants (case-insensitive), not just exact reserved names", () => {
+    const variants = [
+      "woodpecker_agent_secret",
+      "Woodpecker_Agent_Token",
+      "WOODPECKER_max_workflows",
+      "woodpecker_MAX_WORKFLOWS",
+    ];
+    for (const key of variants) {
+      expect(() =>
+        buildBootstrap({
+          woodpeckerServer: SERVER,
+          agentImage: IMAGE,
+          agentName: "ecf-wp-deadbeef",
+          token: "agent-token-xyz",
+          env: { [key]: "attacker-value" },
+        }),
+      ).toThrow(EcfError);
+    }
+  });
+
+  it("rejects values that could inject newline/KEY=VALUE lines or break EnvironmentFile quoting", () => {
+    const badValues = [
+      "benign\nWOODPECKER_MAX_WORKFLOWS=8", // EnvironmentFile line injection
+      'x"\nWOODPECKER_AGENT_SECRET=evil', // quote escape + line injection
+      "line1\r\ninjected=1", // CRLF smuggling
+      "tab\tvalue", // control character
+      "null\0byte",
+      "back\\slash-value", // escape smuggling in double-quoted env files
+      'already"quoted',
+    ];
+    for (const value of badValues) {
+      expect(() =>
+        buildBootstrap({
+          woodpeckerServer: SERVER,
+          agentImage: IMAGE,
+          agentName: "ecf-wp-deadbeef",
+          token: "agent-token-xyz",
+          env: { ECF_EXTRA: value },
+        }),
+      ).toThrow(EcfError);
+    }
+  });
+
+  it("keeps portable values working: hosts, URLs, comma lists, spaces (still correctly quoted)", () => {
+    const spec = buildBootstrap({
+      woodpeckerServer: SERVER,
+      agentImage: IMAGE,
+      agentName: "ecf-wp-deadbeef",
+      token: "agent-token-xyz",
+      env: {
+        ECF_ALLOWLIST: "ghcr.io,example.com",
+        ECF_PROXY: "http://10.0.0.1:3128",
+        WOODPECKER_LABELS: "repo:ecf,queue:elastic",
+      },
+    });
+    const ud = renderUserData(spec);
+    expect(ud).toContain("ECF_ALLOWLIST='ghcr.io,example.com'");
+    expect(ud).toContain("ECF_PROXY='http://10.0.0.1:3128'");
+    expect(ud).toContain("WOODPECKER_LABELS='repo:ecf,queue:elastic'");
+    // digest/single-workflow invariants unchanged
+    expect(ud).toContain("WOODPECKER_MAX_WORKFLOWS='1'");
+    expect(ud).toContain(`@sha256:${DIGEST}`);
+  });
+});

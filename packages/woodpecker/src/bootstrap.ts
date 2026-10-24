@@ -29,11 +29,55 @@ export function isReservedWoodpeckerEnvKey(key: string): boolean {
   return (RESERVED_WOODPECKER_ENV_KEYS as readonly string[]).includes(key);
 }
 
-/** Drop reserved keys from a caller env record (defense in depth). */
+/**
+ * F-E03: strict portable env-key grammar, enforced at admission BEFORE both
+ * renderers. Keys outside `^[A-Za-z_][A-Za-z0-9_]*$` can smuggle newlines,
+ * `KEY=VALUE` assignments, shell metacharacters, whitespace or quotes through
+ * the docker `-e` argv path and the systemd EnvironmentFile path alike.
+ */
+export const PORTABLE_ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** Reserved-key variants: case-insensitive collisions with a reserved name. */
+export function isReservedWoodpeckerEnvKeyVariant(key: string): boolean {
+  const upper = key.toUpperCase();
+  return (RESERVED_WOODPECKER_ENV_KEYS as readonly string[]).some((reserved) => reserved.toUpperCase() === upper);
+}
+
+/**
+ * Value grammar: control characters (newline/CR/tabs/NUL/...) would inject
+ * whole `KEY=VALUE` lines into the systemd EnvironmentFile, and `"`/`\` can
+ * break its double-quoting — all rejected fail-closed. Everything else stays
+ * value-legal and is still correctly quoted by the renderers.
+ */
+const ENV_VALUE_FORBIDDEN = /[\u0000-\u001f\u007f"\\]/;
+
+/** Typed problem for a caller-supplied env key, or null when portable. */
+export function envKeyProblem(key: string): string | null {
+  if (!PORTABLE_ENV_KEY_PATTERN.test(key)) {
+    return (
+      `env key ${JSON.stringify(key)} violates the portable env-key grammar ^[A-Za-z_][A-Za-z0-9_]*$ ` +
+      "(rejects newline, KEY=... smuggling, shell metacharacters, whitespace and quotes)"
+    );
+  }
+  return null;
+}
+
+/** Typed problem for a caller-supplied env value, or null when safe. */
+export function envValueProblem(key: string, value: string): string | null {
+  if (ENV_VALUE_FORBIDDEN.test(value)) {
+    return (
+      `env value for ${JSON.stringify(key)} must not contain control characters, double quotes or backslashes ` +
+      "(newline/KEY=VALUE smuggling and EnvironmentFile quote-escape injection)"
+    );
+  }
+  return null;
+}
+
+/** Drop reserved keys and reserved-key variants from a caller env record (defense in depth). */
 function withoutReservedEnv(env: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(env)) {
-    if (!isReservedWoodpeckerEnvKey(k)) out[k] = v;
+    if (!isReservedWoodpeckerEnvKey(k) && !isReservedWoodpeckerEnvKeyVariant(k)) out[k] = v;
   }
   return out;
 }
@@ -59,13 +103,34 @@ export const BootstrapSpecSchema = z.object({
   // RESERVED_ENV_POLICY (decided, #96): no undocumented operator override —
   // a reserved key in caller env is a contract violation, refused at
   // admission BEFORE any renderer runs.
-  for (const key of Object.keys(spec.env)) {
+  // F-E03: the strict portable env-key/value grammar is enforced here too, so
+  // neither renderer can be reached by newline/shell/EnvironmentFile injection
+  // shapes or reserved-key variants.
+  for (const [key, value] of Object.entries(spec.env)) {
     if (isReservedWoodpeckerEnvKey(key)) {
       ctx.addIssue({
         code: "custom",
         path: ["env", key],
         message: `env key ${key} is reserved by the agent launcher (token/one-workflow invariants) and cannot be set or overridden via bootstrap env`,
       });
+      continue;
+    }
+    if (isReservedWoodpeckerEnvKeyVariant(key)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["env", key],
+        message: `env key ${key} is a reserved-key variant (case-insensitive match of a key reserved by the agent launcher) and cannot be set via bootstrap env`,
+      });
+      continue;
+    }
+    const keyProblem = envKeyProblem(key);
+    if (keyProblem != null) {
+      ctx.addIssue({ code: "custom", path: ["env", key], message: keyProblem });
+      continue;
+    }
+    const valueProblem = envValueProblem(key, value);
+    if (valueProblem != null) {
+      ctx.addIssue({ code: "custom", path: ["env", key], message: valueProblem });
     }
   }
 });
