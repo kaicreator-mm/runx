@@ -79,6 +79,8 @@ export interface WatchdogCutReceipt {
 
 const HEALTH_STALE_MS = 30_000;
 const STOP_GRACE_MS = 3_000;
+/** Same-host clock tolerance for "ack health written at/after the publish". */
+const ACK_CLOCK_SKEW_MS = 2_000;
 
 export class GateWatchdogService implements SupervisedWatchdogPort {
   private readonly runDir: string;
@@ -95,6 +97,8 @@ export class GateWatchdogService implements SupervisedWatchdogPort {
 
   private readonly bindings = new Map<string, SupervisedWatchdogBinding>();
   private generation = 0;
+  /** Wall-clock floor for ack health records (set at every publish). */
+  private lastPublishAtMs = 0;
   private child: ChildProcess | null = null;
   private childPid: number | null = null;
 
@@ -126,18 +130,41 @@ export class GateWatchdogService implements SupervisedWatchdogPort {
    * Spawning uses `detached: true` (its own process group on POSIX) so the
    * watchdog survives agent death up to SIGKILL, and `unref()` so the agent's
    * event loop does not wait on it.
+   *
+   * Generation continuity (review fix): the service's generation floor is
+   * restored from the adopted child's acked health record AND the published
+   * bindings file, so the next publish is strictly GREATER than any
+   * generation the child may already have adopted. Without this, a restarted
+   * agent would publish generation 1 against a child sitting at generation N;
+   * the child would ignore it while a stale ack masqueraded as adoption.
+   * A child whose health says "stopping" is draining to exit — never adopted.
    */
   async start(): Promise<void> {
     await mkdir(path.join(this.runDir, "receipts"), { recursive: true });
-    const healthPath = path.join(this.runDir, "health.json");
+    const diskGeneration = (await this.readBindingsFile())?.generation ?? 0;
     const existing = await this.readHealth();
-    if (existing != null && this.pidAlive(existing.pid)) {
+    if (existing != null && existing.state !== "stopping" && this.pidAlive(existing.pid)) {
       // Adopt: exactly one watchdog per node state, even across agent restarts.
       this.childPid = existing.pid;
       this.child = null;
-      this.warn(`adopted live watchdog child pid=${existing.pid} (generation ${existing.generation})`);
+      this.generation = Math.max(
+        this.generation,
+        diskGeneration,
+        Number.isFinite(existing.generation) ? existing.generation : 0,
+      );
+      this.warn(`adopted live watchdog child pid=${existing.pid} (generation floor ${this.generation})`);
       return;
     }
+    if (existing != null && existing.state === "stopping" && this.pidAlive(existing.pid)) {
+      // Give the draining child a bounded window to exit so we never run two
+      // live children for the same node state; then spawn fresh regardless
+      // (two children, if it never exits, are both dark-safe).
+      const drainDeadline = Date.now() + 2_000;
+      while (Date.now() < drainDeadline && this.pidAlive(existing.pid)) await sleep(50);
+    }
+    // Fresh spawn: a new child re-adopts the on-disk bindings generation on
+    // its first load, so the first publish must be strictly greater than it.
+    this.generation = Math.max(this.generation, diskGeneration);
     const entry = this.entryPath;
     const args = [
       entry,
@@ -194,13 +221,17 @@ export class GateWatchdogService implements SupervisedWatchdogPort {
   }
 
   /**
-   * The watchdog must be alive, recent, and acked up to the current
-   * generation — a gated execution is refused otherwise (fail-closed).
+   * The watchdog must be alive, recent, from the EXACT supervised child pid,
+   * and acked up to the current generation — a gated execution is refused
+   * otherwise (fail-closed).
    */
   async checkHealth(): Promise<void> {
     const health = await this.readHealth();
     if (health == null) {
       throw new EcfError("internal", `GATE_WATCHDOG_UNHEALTHY: no health record in ${this.runDir}`);
+    }
+    if (this.childPid != null && health.pid !== this.childPid) {
+      throw new EcfError("internal", `GATE_WATCHDOG_UNHEALTHY: health record is from pid ${health.pid}, not the supervised child ${this.childPid}`);
     }
     if (!this.pidAlive(health.pid)) {
       throw new EcfError("internal", `GATE_WATCHDOG_UNHEALTHY: child pid ${health.pid} is not alive`);
@@ -265,7 +296,19 @@ export class GateWatchdogService implements SupervisedWatchdogPort {
     }
   }
 
+  private async readBindingsFile(): Promise<BindingsFile | null> {
+    try {
+      const text = await readFile(path.join(this.runDir, "bindings.json"), "utf8");
+      return JSON.parse(text) as BindingsFile;
+    } catch {
+      return null;
+    }
+  }
+
   private async publishBindings(): Promise<void> {
+    // The ack clock floor: a handoff may only be acknowledged by a health
+    // record written at/after THIS publish (small skew tolerance below).
+    this.lastPublishAtMs = Date.now();
     this.generation += 1;
     const file: BindingsFile = { generation: this.generation, jobs: [...this.bindings.values()] };
     const finalPath = path.join(this.runDir, "bindings.json");
@@ -274,11 +317,36 @@ export class GateWatchdogService implements SupervisedWatchdogPort {
     await rename(tmpPath, finalPath);
   }
 
+  /**
+   * A handoff is acknowledged ONLY by a health record that is
+   *   - from the EXACT supervised child pid (never a stale or unrelated
+   *     process's record),
+   *   - written at/after THIS publish (small clock-skew tolerance) and still
+   *     fresh — a record that predates the publish or went silent never
+   *     masquerades as adoption,
+   *   - not draining ("stopping"), and
+   *   - at a generation >= the published one.
+   * Anything else keeps the handoff unacked → typed failure (fail-closed).
+   */
   private async awaitAck(what: string): Promise<void> {
+    if (this.childPid == null) {
+      throw new EcfError("internal", `GATE_WATCHDOG_HANDOFF_UNACKED: no supervised child pid (${what})`);
+    }
     const deadline = Date.now() + this.ackTimeoutMs;
     for (;;) {
       const health = await this.readHealth();
-      if (health != null && health.generation >= this.generation && this.pidAlive(health.pid)) return;
+      const at = health != null ? Date.parse(health.at) : Number.NaN;
+      if (
+        health != null &&
+        health.pid === this.childPid &&
+        health.state !== "stopping" &&
+        health.generation >= this.generation &&
+        Number.isFinite(at) &&
+        at >= this.lastPublishAtMs - ACK_CLOCK_SKEW_MS &&
+        Date.now() - at <= HEALTH_STALE_MS
+      ) {
+        return;
+      }
       if (Date.now() > deadline) {
         throw new EcfError(
           "internal",

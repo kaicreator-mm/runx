@@ -17,6 +17,7 @@ import { EcfError } from "@ecf/contracts";
 import { GateWatchdogService } from "../src/supervisor/index.ts";
 
 interface Fixture {
+  root: string;
   runDir: string;
   heartbeatPath: string;
   uptimeFile: string;
@@ -35,6 +36,7 @@ async function makeFixture(): Promise<Fixture> {
   await writeFile(heartbeatPath, "1000.00");
   await writeFile(uptimeFile, "1000.00");
   return {
+    root,
     runDir,
     heartbeatPath,
     uptimeFile,
@@ -180,6 +182,145 @@ describe("GateWatchdogService (independent OS process)", () => {
       await expect(readFile(path.join(fx.linksDir, "veth-x"))).resolves.toBeTruthy();
     } finally {
       await svc.stop().catch(() => undefined);
+      await fx.cleanup();
+    }
+  }, 30_000);
+});
+
+// ---------------------------------------------------------------------------
+// Review-fix regressions: generation continuity on adopt, and ack records
+// that can NEVER falsely acknowledge a handoff (exact pid + fresh + written
+// at/after the publish + not stopping).
+// ---------------------------------------------------------------------------
+
+describe("watchdog restart/ack correctness (review fix)", () => {
+  it("an adopted child at generation N receives generation N+1 and ACTUALLY adopts the new binding", async () => {
+    const fx = await makeFixture();
+    try {
+      await writeFile(path.join(fx.linksDir, "veth-y"), "link");
+      // First incarnation: handoff job-x → generation 1, child acks.
+      const first = makeService(fx);
+      await first.start();
+      const childPid = first.pid!;
+      await first.handoff({ jobId: "job-x", netnsName: "ns-x", vethHost: "veth-x" });
+      const health1 = JSON.parse(await readFile(path.join(fx.runDir, "health.json"), "utf8")) as { generation: number };
+      expect(health1.generation).toBe(1);
+
+      // Second incarnation (agent restart): adopts the SAME live child —
+      // and its next publish must be generation 2 (never reset to 1).
+      const second = makeService(fx);
+      await second.start();
+      expect(second.pid).toBe(childPid);
+      await second.handoff({ jobId: "job-y", netnsName: "ns-y", vethHost: "veth-y" });
+      const bindings = JSON.parse(await readFile(path.join(fx.runDir, "bindings.json"), "utf8")) as { generation: number; jobs: Array<{ jobId: string }> };
+      expect(bindings.generation).toBe(2);
+      const ack = JSON.parse(await readFile(path.join(fx.runDir, "ack.json"), "utf8")) as { generation: number };
+      expect(ack.generation).toBe(2);
+
+      // Actual adoption proof: with the heartbeat stale, the adopted child
+      // cuts the NEW binding (job-y) by itself — a falsely-acked handoff
+      // would leave no receipt.
+      await writeFile(fx.uptimeFile, "1002.00");
+      const receipt = await waitUntil(async () => {
+        try {
+          return JSON.parse(await readFile(path.join(fx.runDir, "receipts", "job-y.json"), "utf8")) as { method: string; verified: boolean };
+        } catch {
+          return null;
+        }
+      }, 6_000, "post-adopt verified cut receipt for job-y");
+      expect(receipt.method).toBe("deleted");
+      expect(receipt.verified).toBe(true);
+      await expect(readFile(path.join(fx.linksDir, "veth-y"))).rejects.toThrow();
+
+      await second.stop();
+      await first.stop().catch(() => undefined);
+    } finally {
+      await fx.cleanup();
+    }
+  }, 40_000);
+
+  it("a forged FRESH health record from the WRONG PID can never acknowledge a handoff", async () => {
+    const fx = await makeFixture();
+    const svc = makeService(fx, { ackTimeoutMs: 1_500 });
+    try {
+      await svc.start();
+      const childPid = svc.pid!;
+      await svc.handoff({ jobId: "job-x", netnsName: "ns-x", vethHost: "veth-x" });
+      killPid(childPid);
+      await new Promise((r) => setTimeout(r, 300));
+      // Forged: fresh `at`, generation equal to the NEXT publish — but from
+      // an unrelated live process. It must never satisfy awaitAck.
+      await writeFile(
+        path.join(fx.runDir, "health.json"),
+        JSON.stringify({ pid: process.pid, generation: 2, at: new Date().toISOString() }),
+      );
+      await expect(svc.handoff({ jobId: "job-y", netnsName: "ns-y", vethHost: "veth-y" })).rejects.toThrow(/GATE_WATCHDOG_HANDOFF_UNACKED/);
+    } finally {
+      await svc.stop().catch(() => undefined);
+      await fx.cleanup();
+    }
+  }, 30_000);
+
+  it("a STALE health record (predating the publish) can never acknowledge a handoff", async () => {
+    const fx = await makeFixture();
+    const svc = makeService(fx, { ackTimeoutMs: 1_500 });
+    try {
+      await svc.start();
+      const childPid = svc.pid!;
+      await svc.handoff({ jobId: "job-x", netnsName: "ns-x", vethHost: "veth-x" });
+      killPid(childPid);
+      await new Promise((r) => setTimeout(r, 300));
+      // Forged: exact child pid and an (absurdly) high generation, but `at`
+      // sits two minutes in the past — before any future publish. It must
+      // never satisfy awaitAck.
+      await writeFile(
+        path.join(fx.runDir, "health.json"),
+        JSON.stringify({ pid: childPid, generation: 99, at: new Date(Date.now() - 120_000).toISOString() }),
+      );
+      await expect(svc.handoff({ jobId: "job-z", netnsName: "ns-z", vethHost: "veth-z" })).rejects.toThrow(/GATE_WATCHDOG_HANDOFF_UNACKED/);
+    } finally {
+      await svc.stop().catch(() => undefined);
+      await fx.cleanup();
+    }
+  }, 30_000);
+
+  it("checkHealth fails closed when the health record is from another process", async () => {
+    const fx = await makeFixture();
+    // Slow poll so the real child does not immediately overwrite the forged record.
+    const svc = makeService(fx, { pollMs: 5_000 });
+    try {
+      await svc.start();
+      await writeFile(
+        path.join(fx.runDir, "health.json"),
+        JSON.stringify({ pid: process.pid, generation: 9, at: new Date().toISOString() }),
+      );
+      await expect(svc.checkHealth()).rejects.toThrow(/not the supervised child/);
+    } finally {
+      await svc.stop().catch(() => undefined);
+      await fx.cleanup();
+    }
+  }, 30_000);
+
+  it("never adopts a child whose health says stopping (spawns a fresh one)", async () => {
+    const fx = await makeFixture();
+    // Slow poll so the stopping marker survives until the second start().
+    const first = makeService(fx, { pollMs: 5_000 });
+    try {
+      await first.start();
+      const oldPid = first.pid!;
+      const health = JSON.parse(await readFile(path.join(fx.runDir, "health.json"), "utf8")) as Record<string, unknown>;
+      await writeFile(path.join(fx.runDir, "health.json"), JSON.stringify({ ...health, state: "stopping" }));
+      const second = makeService(fx, { pollMs: 5_000 });
+      try {
+        await second.start();
+        expect(second.pid).toBeGreaterThan(0);
+        expect(second.pid).not.toBe(oldPid);
+        expect(alive(oldPid)).toBe(true); // the draining child was left alone
+      } finally {
+        await second.stop().catch(() => undefined);
+        killPid(oldPid); // the draining child is intentionally left unadopted — reap it
+      }
+    } finally {
       await fx.cleanup();
     }
   }, 30_000);
