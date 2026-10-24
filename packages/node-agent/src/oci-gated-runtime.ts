@@ -166,6 +166,37 @@ export interface OciGatedLaunchPolicy {
   };
 }
 
+/**
+ * #538 Service proof retries: Docker spawn is not readiness. Transient CP
+ * DENIED/transport failures and initially stopped containers can converge
+ * only after another fresh Docker+gate observation. The retry budget is
+ * bounded by both caller liveness and 30 attempts; no stale proof is reused.
+ */
+export async function retryV06ServiceRunning(input: {
+  observe: () => Promise<V06AgentRunningProof | null>;
+  publish: (proof: V06AgentRunningProof) => Promise<void>;
+  shouldContinue: () => boolean;
+  sleep?: (ms: number) => Promise<void>;
+}): Promise<boolean> {
+  const sleep = input.sleep ?? ((ms: number) => new Promise<void>(done => setTimeout(done, ms)));
+  for (let attempt = 0; attempt < 30 && input.shouldContinue(); attempt++) {
+    try {
+      const proof = await input.observe();
+      if (proof != null && input.shouldContinue()) {
+        await input.publish(proof);
+        return true;
+      }
+    } catch {
+      // The caller still must remain alive; a transient failure is not an
+      // admission, nor permission to publish without a new exact proof.
+    }
+    if (attempt < 29 && input.shouldContinue()) {
+      await sleep(Math.min(200 * 2 ** Math.min(attempt, 4), 3000));
+    }
+  }
+  return false;
+}
+
 const DEFAULT_LABEL_PREFIX = "ecf.net001";
 
 export function ownerLabels(
@@ -636,27 +667,16 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
       }
       if (policy.v06ServiceRunning != null) {
         const report = policy.v06ServiceRunning;
-        // Docker CLI process spawn is NOT proof the container is running.
-        // Inspect actual live container, holder netns and nft gate before
-        // publishing a bounded, exact-owner Agent proof.
+        // Every attempt requires fresh Docker, namespace and gate proof.
+        // CP may temporarily DENY while the receipt/owner is converging;
+        // retries stop on authenticated READY, process exit/abort or budget.
         child.once("spawn", () => {
-          void (async () => {
-            for (let attempt = 0; attempt < 5 && !settled && !killing; attempt++) {
-              try {
-                const proof = await this.observeV06ServiceRunning(prepared, report);
-                if (proof != null && !settled && !killing) {
-                  await report.publishVerified(proof);
-                  return;
-                }
-              } catch {
-                // A lost report is NOT an admission. No public Service route
-                // can become READY without CP's independent CAS/currentness.
-              }
-              if (attempt < 4 && !settled) {
-                await new Promise<void>(done => setTimeout(done, 200));
-              }
-            }
-          })();
+          const began = Date.now();
+          void retryV06ServiceRunning({
+            observe: () => this.observeV06ServiceRunning(prepared, report),
+            publish: proof => report.publishVerified(proof),
+            shouldContinue: () => !settled && !killing && Date.now() - began < 60_000,
+          });
         });
       }
       child.stdout?.setEncoding("utf8");
