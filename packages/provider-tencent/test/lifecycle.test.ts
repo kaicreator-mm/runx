@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { EcfError, leaseAcquireToken } from "@ecf/contracts";
-import { ACTION_TIMER_MIN_LEAD_SECONDS, TencentLifecycle, TIMER_ACTION_TERMINATE } from "../src/lifecycle.ts";
+import { ACTION_TIMER_MIN_LEAD_SECONDS, DUPLICATE_RECOVERY_DESCRIBE_ATTEMPTS, TencentLifecycle, TIMER_ACTION_TERMINATE } from "../src/lifecycle.ts";
 import type { LifecycleOptions } from "../src/lifecycle.ts";
 import type { CvmRunInstancesParams, CvmTag } from "../src/client.ts";
 import { FIXED_NOW, MANAGED_TAGS, makeLease, makeMockClient, makeOffer, makeSpec, sdkError } from "./helpers.ts";
@@ -169,21 +169,55 @@ describe("acquire", () => {
     });
   });
 
-  it("refuses to bind an unowned instance found under a duplicate token (foreign → failed, never deleted)", async () => {
+  // F-C03 (controller remediation): MISSING ownership tags can be cloud
+  // tag-lag — the instance may still be ours, so this is INDETERMINATE
+  // (retry_later), never a definitive failure (which would settle the lease
+  // and allow a second provider effect under a new token).
+  it("missing ownership tags (possible tag lag) → retry_later, never failed and never bound", async () => {
+    const client = makeMockClient();
+    const sleeps: number[] = [];
+    const { lc, warnings } = makeLifecycle(client, sleeps);
+    client.RunInstances.mockRejectedValueOnce(sdkError("InvalidClientToken.Duplicate", "dup"));
+    client.DescribeInstances.mockResolvedValue({
+      TotalCount: 1,
+      InstanceSet: [{ InstanceId: "ins-untagged", InstanceState: "PENDING", InstanceName: "ecf-job-lease-1" }],
+    });
+    const r = await lc.acquire(makeLease({ offer: makeOffer() }), makeSpec());
+    expect(r.status).toBe("retry_later");
+    expect(r.resource_id).toBeUndefined();
+    expect(r.message).toContain("tag lag");
+    // bounded re-observation ran (attempts-1 sleeps), then gave up honestly
+    expect(sleeps).toHaveLength(DUPLICATE_RECOVERY_DESCRIBE_ATTEMPTS - 1);
+    // never bound, never deleted, no deadman on an unproven resource
+    expect(client.TerminateInstances).not.toHaveBeenCalled();
+    expect(client.ImportInstancesActionTimer).not.toHaveBeenCalled();
+    expect(warnings).toEqual([]);
+  });
+
+  it("tag-lag converging inside the bounded re-observation → already_exists with the deadman repaired", async () => {
     const client = makeMockClient();
     const { lc } = makeLifecycle(client);
     client.RunInstances.mockRejectedValueOnce(sdkError("InvalidClientToken.Duplicate", "dup"));
-    client.DescribeInstances.mockResolvedValueOnce({
+    const untagged = {
       TotalCount: 1,
-      InstanceSet: [{ InstanceId: "ins-foreign", InstanceState: "RUNNING", InstanceName: "someone-elses" }],
-    });
+      InstanceSet: [{ InstanceId: "ins-lag", InstanceState: "PENDING" }],
+    };
+    const tagged = {
+      TotalCount: 1,
+      InstanceSet: [{ InstanceId: "ins-lag", InstanceState: "PENDING", Tags: MANAGED_TAGS }],
+    };
+    client.DescribeInstances.mockResolvedValueOnce(untagged).mockResolvedValueOnce(tagged);
     const r = await lc.acquire(makeLease({ offer: makeOffer() }), makeSpec());
-    expect(r.status).toBe("failed");
-    expect(r.message).toContain("foreign");
+    expect(r.status).toBe("already_exists");
+    expect(r.resource_id).toBe("ins-lag");
+    expect(client.ImportInstancesActionTimer).toHaveBeenCalledWith({
+      InstanceIds: ["ins-lag"],
+      ActionTimer: { TimerAction: TIMER_ACTION_TERMINATE, ActionTime: "2026-09-20T12:00:00Z" },
+    });
     expect(client.TerminateInstances).not.toHaveBeenCalled();
-    expect(client.ImportInstancesActionTimer).not.toHaveBeenCalled();
   });
 
+  // CONFLICTING ownership is positive evidence against us → definitive refusal.
   it("refuses to bind an instance whose ecf:lease tag names a DIFFERENT lease", async () => {
     const client = makeMockClient();
     const { lc } = makeLifecycle(client);
@@ -198,6 +232,39 @@ describe("acquire", () => {
     });
     const r = await lc.acquire(makeLease({ offer: makeOffer() }), makeSpec());
     expect(r.status).toBe("failed");
+    expect(r.message).toContain("CONFLICTING");
+    expect(r.message).toContain("lease-OTHER");
+    expect(client.TerminateInstances).not.toHaveBeenCalled();
+    expect(client.ImportInstancesActionTimer).not.toHaveBeenCalled();
+  });
+
+  it("refuses to bind an instance tagged for a DIFFERENT deployment or explicitly unmanaged", async () => {
+    const client = makeMockClient();
+    const { lc } = makeLifecycle(client);
+    client.RunInstances.mockRejectedValueOnce(sdkError("InvalidClientToken.Duplicate", "dup"));
+    client.DescribeInstances.mockResolvedValueOnce({
+      TotalCount: 1,
+      InstanceSet: [{
+        InstanceId: "ins-other-deploy",
+        InstanceState: "RUNNING",
+        Tags: MANAGED_TAGS.map((t) => (t.Key === "ecf:deployment" ? { Key: "ecf:deployment", Value: "other-deployment" } : t)),
+      }],
+    });
+    const r1 = await lc.acquire(makeLease({ offer: makeOffer() }), makeSpec());
+    expect(r1.status).toBe("failed");
+    expect(r1.message).toContain("other-deployment");
+
+    client.RunInstances.mockRejectedValueOnce(sdkError("InvalidClientToken.Duplicate", "dup"));
+    client.DescribeInstances.mockResolvedValueOnce({
+      TotalCount: 1,
+      InstanceSet: [{
+        InstanceId: "ins-unmanaged",
+        InstanceState: "RUNNING",
+        Tags: MANAGED_TAGS.map((t) => (t.Key === "ecf:managed" ? { Key: "ecf:managed", Value: "false" } : t)),
+      }],
+    });
+    const r2 = await lc.acquire(makeLease({ offer: makeOffer() }), makeSpec());
+    expect(r2.status).toBe("failed");
     expect(client.TerminateInstances).not.toHaveBeenCalled();
   });
 
