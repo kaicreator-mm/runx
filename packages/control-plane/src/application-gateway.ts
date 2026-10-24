@@ -28,8 +28,9 @@
  * no capture/restore/orchestration internals: domain logic stays with its
  * owners (ENV002/ENV003, CHK002, RES001, RES002, RT003, ALLOC001).
  */
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+import { applicationAssertionProof } from "@ecf/contracts";
 import {
   APPLICATION_API_CONTRACT_VERSION,
   APPLICATION_CONTEXT_UPLOAD_MAX_B64_CHARS,
@@ -321,81 +322,7 @@ export interface HmacAssertionVerifierOptions {
   now?: () => Timestamp;
 }
 
-/**
- * Canonical serialization of the frozen payload. Wire-format mirror of the
- * admin signer's `applicationAssertionSigningInput` (single deployment, one
- * shared secret); any divergence fails the proof check closed.
- */
-export function applicationAssertionSigningInput(payload: {
-  method: string;
-  path: string;
-  body_sha256: string;
-  tenant: string;
-  role: string;
-  issued_at: string;
-  expires_at: string;
-  nonce: string;
-  operation_key: string;
-}): string {
-  return stableStringify({
-    body_sha256: payload.body_sha256,
-    expires_at: payload.expires_at,
-    issued_at: payload.issued_at,
-    method: payload.method,
-    nonce: payload.nonce,
-    operation_key: payload.operation_key,
-    path: payload.path,
-    role: payload.role,
-    tenant: payload.tenant,
-  });
-}
-
-/**
- * Domain-separation tag for the principal-subject binding (#214, PR #213
- * review F1). The frozen S0 `ApplicationAssertionPayload` schema is
- * `.strict()` and cannot carry a subject field, so the subject is covered by
- * extending the HMAC input domain instead: proof = HMAC over the canonical
- * payload serialization + `\n` + the canonical subject line below. Exact
- * wire-format mirror of the admin signer's helper.
- */
-export const APPLICATION_SUBJECT_BINDING_DOMAIN = "application-assertion-subject-v1";
-
-/**
- * Canonical serialization of the principal subject for HMAC coverage. Absent
- * subject ⇒ the fixed `:null` line; a present subject ⇒ its full canonical
- * identity (kind + subject_id + username/credential_name, nullish display
- * fields normalized to null). Any on-the-wire alteration of any subject field
- * produces a different line and therefore fails the proof check closed.
- */
-export function applicationSubjectBindingInput(subject: ApplicationPrincipalSubject | null | undefined): string {
-  if (subject == null) {
-    return `${APPLICATION_SUBJECT_BINDING_DOMAIN}:null`;
-  }
-  return `${APPLICATION_SUBJECT_BINDING_DOMAIN}:${stableStringify({
-    credential_name: subject.kind === "machine" ? (subject.credential_name ?? null) : null,
-    kind: subject.kind,
-    subject_id: subject.subject_id,
-    username: subject.kind === "user" ? (subject.username ?? null) : null,
-  })}`;
-}
-
-/**
- * HMAC-SHA256 proof over the canonical payload PLUS the canonical principal
- * subject (#214 subject binding). The gateway recomputes this over the
- * envelope's actual subject, so a subject that was added, removed or altered
- * after signing fails the proof check closed.
- */
-export function applicationAssertionProof(
-  secret: string,
-  payload: Parameters<typeof applicationAssertionSigningInput>[0],
-  subject?: ApplicationPrincipalSubject | null,
-): string {
-  return createHmac("sha256", secret)
-    .update(applicationAssertionSigningInput(payload))
-    .update("\n")
-    .update(applicationSubjectBindingInput(subject ?? null))
-    .digest("hex");
-}
+export { applicationAssertionSigningInput, APPLICATION_SUBJECT_BINDING_DOMAIN, applicationSubjectBindingInput, applicationAssertionProof } from "@ecf/contracts";
 
 function constantTimeEquals(left: string, right: string): boolean {
   const leftBuf = Buffer.from(left);

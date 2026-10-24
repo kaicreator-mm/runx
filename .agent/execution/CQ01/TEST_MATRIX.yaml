@@ -1,0 +1,10 @@
+version: v0.6.1
+task: CQ01
+source_base: 801c1b53473428ebef9e30d054ba52281c075d9b
+status: NOT_RUN
+profiles:
+  - { id: T01, assertion: package.json/pnpm-workspace commands and runtime are copied from exact source, gate: NOT_RUN }
+  - { id: T02, assertion: README/docs relative links valid on exact PR HEAD, gate: NOT_RUN }
+  - { id: T03, assertion: four independently truthful columns config/observed/qualification/support, gate: NOT_RUN }
+  - { id: T04, assertion: CQ07 admin-only storage vs unchanged report roles and CQ09 mutation UNKNOWN documented, gate: NOT_RUN }
+  - { id: T05, assertion: CQ01 AGENTS/overrides materiality handled before integration, gate: NOT_RUN }

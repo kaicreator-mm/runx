@@ -1,5 +1,7 @@
 # ECF 部署与运维手册
 
+> **Current qualification gate:** [docs/README.md](README.md) separates configured, observed health, real-environment qualification and supported modes. v0.6.1 is not released: do not use the legacy manual below as proof of Native/NFS/external-ingress production qualification. CQ07A/B asynchronous inspection, CQ08 listener observation and CQ09 whole-response deadline are **planned until their exact implementation PRs pass**. A timed-out mutation is `OUTCOME_UNKNOWN` and must never be blindly replayed.
+
 > 面向平台运维：安装、配置、组件启停、云服务商接入、可靠性机制、监控证据、故障排查。
 > 使用方（提交 Job 的人）请看 [USAGE.md](USAGE.md)；5 分钟跑通看 [GUIDE-quickstart.md](GUIDE-quickstart.md)。
 

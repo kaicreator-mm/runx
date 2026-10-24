@@ -1,0 +1,58 @@
+version: v0.6.1
+task: CQ00
+source_base: 60c442f9cf4e897e16965ba867303ea2f1cae42c
+status: NOT_RUN
+authority: "https://github.com/kaicreator-mm/runx/blob/08d23d732db490fb3e9dd5682059803237be20ca/docs/implementation/v0.6.1/VALIDATION.md"
+profiles:
+  - id: CQ00-T00
+    owner: web-builder
+    layer: source
+    expected: "Portable AST function/branchSites count and import graph, exclusive nested functions; deterministic report"
+    assertions: ["branchSites definition matches audit", "no new dependencies", "stable source inventory", "not cyclomatic complexity"]
+    evidence: "scripts/quality + direct source tests"
+    gate: NOT_RUN
+  - id: CQ00-T01
+    owner: local-validator
+    layer: linux-nonroot
+    expected: "Real runx checkout, actual node v24 / pnpm 10.15.1, uid != 0, child PATH, clean tree, commands/exits"
+    assertions: ["exact commit and tree", "kernel and uid", "run product tests with correct opt-in profile", "disclose READONLY/root posture"]
+    gate: NOT_RUN
+  - id: CQ00-T02
+    owner: local-validator
+    layer: sqlite
+    expected: "Real product SqliteStore and OCI owner, R=100/1000/10000, A=1/100, matches=0/1/2/3"
+    assertions: ["valid production schema records, not toy arrays", "foreign tenant & platform ambiguity", "prebuilt and pending", "Store failure", "EXPLAIN schema and index", "decode/list query count"]
+    gate: NOT_RUN
+  - id: CQ00-T03
+    owner: local-validator
+    layer: performance
+    expected: "Cold/warm repeatable p50,p95, RSS, heap, read/decode counts with raw samples"
+    assertions: ["identical env and dataset", "5 warmups 30 samples per measurement", "three interleaved rounds when baseline/final exist", "no fabricated speedups"]
+    gate: NOT_RUN
+  - id: CQ00-T04
+    owner: local-validator
+    layer: filesystem
+    expected: "Characterize actual unfixed Admin storage/report behavior with isolated 0/1k/10k/>10k entries, depth33, symlink/race/EACCES, 100 and >1MiB reports"
+    harness_assertions: ["external driver enforces maximum wall-clock/runtime and cleans isolated fixtures", "record raw result/zero/partial/errors and latency without rewriting outcome", "record same-process /api/v1/me responsiveness and auth response", "no live user data, no unauthorized root or symlink traversal by fixture driver"]
+    baseline_product_observations: ["unbounded synchronous scan, partial/errors presented as healthy zero, or blocked event loop MAY be reproducible expected-known-fail under CQ07", "Record reproduction and raw observations; these known defects do not make CQ00 harness fail", "unexpected security/data-integrity boundary failure escalates to controller; no qualification PASS"]
+    future_cq11_oracle: "After CQ07A/B, assert admin-only broad visibility, bounded async scans, truthful partial/unavailable and preserved reports authorization"
+    gate: NOT_RUN
+  - id: CQ00-T05
+    owner: local-validator
+    layer: http
+    expected: "Characterize real unfixed local listener and CP transports using 200/400/refused/slow headers/slow body and mutation count"
+    harness_assertions: ["external driver imposes safe wall-clock timeout, abort and process cleanup regardless of product behavior", "record real Response/connection error/health projection, slow-header/body elapsed and actual observed mutation count", "separate raw baseline behavior from interpreted expected CQ08/CQ09 failures", "no real cloud endpoints/side effects"]
+    baseline_product_observations: ["fast connection refused incorrectly healthy MAY be expected-known-fail under CQ08", "missing headers+body deadline or UNKNOWN on mutation timeout MAY be expected-known-fail under CQ09", "capture evidence and never claim baseline defect passes later security/behavior gates", "unexpected duplicate side effects/security violation escalates to controller"]
+    future_cq11_oracle: "After CQ08/CQ09 assert real Response proves listener only, refused unavailable, whole-request deadline, mutation outcome UNKNOWN and no auto retry"
+    gate: NOT_RUN
+  - id: CQ00-T06
+    owner: web-builder
+    layer: direct
+    expected: "CQ00 source scripts/tests only; targeted syntax/typecheck/docs link; no product behavior change"
+    gate: NOT_RUN
+  - id: CQ00-T07
+    owner: local-validator
+    layer: version-closure
+    expected: "CQ11 uses same schemas and comparable raw data on final candidate"
+    gate: NOT_RUN
+privacy: "Redact tokens, private keys, signed URLs and raw tenant secrets. No cloud API or paid resources."

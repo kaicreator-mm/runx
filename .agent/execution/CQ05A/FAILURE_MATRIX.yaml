@@ -1,0 +1,10 @@
+version: v0.6.1
+task: CQ05A
+source_base: 801c1b53473428ebef9e30d054ba52281c075d9b
+default_gate: NOT_RUN
+failures:
+  - { id: PRE, trigger: "Native predecessor incomplete or changed material source", classification: PACK_STALE_MATERIAL, action: "Controller rebind; never silently READY" }
+  - { id: F01, trigger: "Legacy public API/constructor identity changed", classification: FAIL, action: "Restore export and compile consumers" }
+  - { id: F02, trigger: "Authority or SQL/auth behavior changed", classification: FAIL, action: "Revert out-of-scope runtime behavior" }
+  - { id: F03, trigger: "Required independent negative or host tests unavailable", classification: NOT_RUN, action: "Record true tuple and request validator" }
+  - { id: F04, trigger: "CQ01 AGENTS/overrides merged before this review", classification: PACK_STALE_MATERIAL, action: "Rebind and reevaluate affected gates" }

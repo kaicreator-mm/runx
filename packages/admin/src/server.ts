@@ -8,9 +8,7 @@ import type { V06ProductPageInput } from "./v06-product-page.ts";
 import Fastify from "fastify";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
-import type { Dirent } from "node:fs";
-import { join, basename } from "node:path";
+import { join } from "node:path";
 import { EcfError } from "@ecf/contracts";
 import { AdminStore } from "./users.ts";
 import type { AdminRole, AdminUser } from "./users.ts";
@@ -28,7 +26,73 @@ import { environmentUiModule } from "./ui/environment-pages.ts";
 import { executionUiModule } from "./ui/execution-pages.ts";
 import { workloadCreateUiModule } from "./ui/console-workload-create.ts";
 import { ADMIN_JFR_API_PATH, createAdminJobFromRevisionFacade } from "./job-from-revision-api.ts";
-import { projectJobSummary, projectReuseSource } from "./ui/console-observations.ts";
+// CQ05A (#566): public type declarations live in ./server-types.ts (single
+// definition site); this facade keeps every legacy re-export identical.
+// The Zod runtime schema values stay below with unchanged identity.
+import type {
+  AdminServerConfig,
+  AdminRuntime,
+  CiScalerHandle,
+  CiScalerStatus,
+  InstanceProbeHandle,
+  LocalNodeManager,
+  LocalNodeStatus,
+  MarketHistoryPoint,
+  MarketOfferInfo,
+  MarketPollerHandle,
+  MarketPollerStatus,
+  MarketRegionSnapshot,
+  NodeImageAdminHandle,
+  NodeImageBuild,
+  NodeImageRevisionInfo,
+  SelfTestCheck,
+  SelfTestFn,
+  SshAccessControl,
+  SshKeyHandle,
+  WebSshHandle,
+  WebSshSessionInfo,
+  WoodpeckerSettings,
+} from "./server-types.ts";
+export type {
+  AdminServerConfig,
+  AdminRuntime,
+  CiScalerHandle,
+  CiScalerStatus,
+  InstanceProbeHandle,
+  LocalNodeManager,
+  LocalNodeStatus,
+  MarketHistoryPoint,
+  MarketOfferInfo,
+  MarketPollerHandle,
+  MarketPollerStatus,
+  MarketRegionSnapshot,
+  NodeImageAdminHandle,
+  NodeImageBuild,
+  NodeImageRevisionInfo,
+  SelfTestCheck,
+  SelfTestFn,
+  SshAccessControl,
+  SshKeyHandle,
+  WebSshHandle,
+  WebSshSessionInfo,
+  WoodpeckerSettings,
+} from "./server-types.ts";
+// CQ05A (#566): least-authority read-only registrar context (finite bound
+// CP reads, server-minted opaque principal, fail-closed ownership).
+import { createAdminReadContext } from "./routes/read-context.ts";
+import type { AdminReadContext } from "./routes/read-context.ts";
+import { createReadJobsHandler, createReadNewJobHandler, createReadJobDetailHandler, createReadLeasesHandler } from "./routes/read-workloads.ts";
+import type { WorkloadReadContext } from "./routes/read-workloads.ts";
+import { createReadOverviewHandler, createReadSearchHandler } from "./routes/read-overview.ts";
+import { createReadNetworkHandler, createReadStorageHandler, createReadReportsHandler, createReadReportFileHandler, createReadAuditHandler, createReadSummaryHandler, createReadConsoleObservationsHandler } from "./routes/read-operations.ts";
+import type { OperationsReadPorts } from "./routes/read-operations.ts";
+export { AuthorizedReadPrincipal, ReadContextError, createAdminReadContext } from "./routes/read-context.ts";
+export type {
+  AdminReadCapabilities,
+  AdminReadContext,
+  AdminReadSource,
+  ReadContextErrorCode,
+} from "./routes/read-context.ts";
 
 /**
  * 把底层原始报错翻译成人话：按已知模式（前缀/包含匹配，大小写不敏感）给出
@@ -133,40 +197,14 @@ export const AdminServerConfigSchema = z.object({
   /** T01 W01: explicit deployment-effective tenant for the successor lane. */
   effectiveTenant: z.string().min(1).nullish(),
   reportsDir: z.string().default("verify-reports"),
+  /** Optional operator-owned probe target: missing means UNKNOWN, not healthy. */
+  listenerProbeUrl: z.string().url().nullish(),
+  /** Trusted host-owned storage root, never selected by a request. */
+  storageRoot: z.string().default("/var/lib/ecf/storage"),
   bootstrapPassword: z.string().nullish(),
   autoRefreshSeconds: z.number().int().positive().default(15),
 });
-export type AdminServerConfig = z.infer<typeof AdminServerConfigSchema>;
 
-/**
- * Runtime capabilities injected by the composition root (`ecf admin --dev`).
- * Keeping them as interfaces keeps @ecf/admin free of heavy workspace deps —
- * the CLI owns process/embedded-control-plane management and hands it in.
- */
-export interface LocalNodeStatus {
-  node_id: string;
-  cpu: number;
-  memory_gib: number;
-  arch: string;
-  running: boolean;
-  started_at: string | null;
-}
-
-/** Starts/stops in-process worker agents on this machine (dev mode). */
-export interface LocalNodeManager {
-  list(): LocalNodeStatus[];
-  start(input: { node_id: string; cpu: number; memory_gib: number; arch?: string }): Promise<LocalNodeStatus>;
-  stop(node_id: string): Promise<void>;
-}
-
-export interface SelfTestCheck {
-  name: string;
-  pass: boolean;
-  detail: string;
-}
-
-/** Runs the local end-to-end self-test and resolves with its checks. */
-export type SelfTestFn = () => Promise<{ pass: boolean; checks: SelfTestCheck[] }>;
 
 /** Woodpecker connection config, persisted in the admin store (settings table). */
 export const WoodpeckerSettingsSchema = z.object({
@@ -181,174 +219,9 @@ export const WoodpeckerSettingsSchema = z.object({
   /** Fallback per-agent tokens (WOODPECKER_AGENT_SECRET) for servers without POST /api/agents; one per agent. */
   preProvisionedTokens: z.array(z.string()).default([]),
 });
-export type WoodpeckerSettings = z.infer<typeof WoodpeckerSettingsSchema>;
 
-export interface CiScalerStatus {
-  running: boolean;
-  started_at: string | null;
-  last_error: string | null;
-  audit: string[];
-}
 
-/** Embedded CI autoscaler control (implemented by the CLI composition root). */
-export interface CiScalerHandle {
-  status(): CiScalerStatus;
-  start(cfg: WoodpeckerSettings): Promise<void>;
-  stop(): Promise<void>;
-}
-
-export interface NodeImageRevisionInfo {
-  revision_id: string;
-  created_at: string;
-  build_source: string;
-  notes: string;
-  images: { provider: string; region: string; image_id: string }[];
-}
-
-export interface NodeImageBuild {
-  id: string;
-  provider: string;
-  region: string;
-  instance_id: string;
-  name: string;
-  image_id: string | null;
-  state: "creating" | "available" | "failed";
-  error: string | null;
-  started_at: string;
-  revision_id: string | null;
-}
-
-/** Node-image baking from running instances (implemented by the CLI root). */
-export interface NodeImageAdminHandle {
-  revisions(): NodeImageRevisionInfo[];
-  activeRevisionId(): string | null;
-  builds(): NodeImageBuild[];
-  buildFromInstance(input: { provider: string; region: string; instance_id: string; name: string; notes?: string }): Promise<NodeImageBuild>;
-  /**
-   * ⑥ One-click full bake: launch a THROWAWAY instance from the active
-   * revision (or a given base image), let its user-data customization run,
-   * snapshot it into a new image, register + activate the revision, and
-   * release the instance. Entirely from the admin UI.
-   */
-  bakeFull(input: {
-    provider: string;
-    region: string;
-    zone?: string;
-    name: string;
-    notes?: string;
-    /** Extra cloud-init shell appended to the instance user-data (e.g. install agents). */
-    script?: string;
-    /** How long to wait for the script before snapshotting (default 5 min). */
-    waitSeconds?: number;
-  }): Promise<NodeImageBuild>;
-  /** Register an existing cloud image id (public or baked) for elastic launches. */
-  register(input: { provider: string; region: string; image_id: string; notes?: string; activate?: boolean }): Promise<NodeImageRevisionInfo>;
-}
-
-export interface MarketOfferInfo {
-  instance_type: string;
-  vcpu: number;
-  memory_gib: number;
-  billing: string;
-  price_per_hour: number;
-  currency: string;
-  interruption_rate: number | null;
-}
-
-export interface MarketRegionSnapshot {
-  provider: string;
-  region: string;
-  offers: number;
-  top: MarketOfferInfo[];
-  error: string | null;
-}
-
-/** One history point per completed poll round: cheapest spot price per provider×region. */
-export interface MarketHistoryPoint {
-  at: string;
-  regions: { provider: string; region: string; min_spot: number | null }[];
-}
-
-export interface MarketPollerStatus {
-  running: boolean;
-  intervalMs: number;
-  runs: number;
-  lastRunAt: string | null;
-  lastError: string | null;
-  durationMs: number | null;
-  regions: MarketRegionSnapshot[];
-  /** 每轮一条,环形缓冲,最多 200 条。 */
-  history?: MarketHistoryPoint[];
-}
-
-/** Periodic provider×region offer polling (报价 page, implemented by the CLI root). */
-export interface MarketPollerHandle {
-  status(): MarketPollerStatus;
-  start(intervalMs: number): void;
-  stop(): void;
-  pollNow(): Promise<void>;
-}
-
-/** Live cloud state of one instance (② detail page). */
-export interface InstanceProbeHandle {
-  observe(input: { provider: string; region: string; lease_id: string; instance_id: string }): Promise<{
-    status: string;
-    private_ip: string | null;
-    public_ip: string | null;
-    interrupt_at: string | null;
-    message: string | null;
-  }>;
-}
-
-/** Browser terminal into a worker, relayed by the admin host (① web SSH). */
-export interface WebSshSessionInfo {
-  slot: number;
-  url: string;
-  user: string;
-  pass: string;
-  expiresAt: string;
-}
-
-export interface WebSshHandle {
-  open(input: { provider: string; region: string; lease_id: string; instance_id: string }): Promise<WebSshSessionInfo>;
-  list(): { slot: number; lease_id: string; instance_id: string; idleSeconds: number }[];
-  close(leaseId: string): void;
-}
-
-/** Temporary break-glass SSH to a running elastic instance (§10.1). */
-export interface SshAccessControl {
-  open(input: { provider: string; region: string; lease_id: string; instance_id: string; source_ip: string }): Promise<{ publicIp: string | null; port: number; eipAttached: boolean }>;
-  close(input: { provider: string; region: string; lease_id: string; instance_id: string }): Promise<void>;
-}
-
-/** Multiple break-glass SSH keys, one default (implemented by the CLI root). */
-export interface SshKeyHandle {
-  list(): { name: string; publicKey: string; source: "manual" | "env"; isDefault: boolean }[];
-  add(name: string, publicKey: string): Promise<void>;
-  remove(name: string): Promise<void>;
-  setDefault(name: string | null): Promise<void>;
-  resolvePublicKey(name?: string): string | undefined;
-}
-
-export interface AdminRuntime {
-  /** Control plane runs embedded in the same process (dev). */
-  embedded?: boolean;
-  /** Active elastic providers, marked real cloud vs simulated. */
-  providers?: { name: string; real: boolean }[];
-  localNodes?: LocalNodeManager;
-  selfTest?: SelfTestFn;
-  ciScaler?: CiScalerHandle;
-  nodeImages?: NodeImageAdminHandle;
-  sshAccess?: SshAccessControl;
-  sshKeys?: SshKeyHandle;
-  marketPoller?: MarketPollerHandle;
-  webSsh?: WebSshHandle;
-  instanceProbe?: InstanceProbeHandle;
-  /** X01: already-authorized, secret-free v0.6 projection facts. */
-  v06Projection?: () => V06ProductPageInput;
-}
-
-interface AuthCtx {
+export interface AuthCtx {
   user: AdminUser;
   csrf: string;
   via: "session" | "token";
@@ -374,7 +247,7 @@ function asArray<T>(value: unknown, key?: string): T[] {
   return [];
 }
 
-interface JobLike {
+export interface JobLike {
   job_id?: string;
   id?: string;
   state?: string;
@@ -387,7 +260,7 @@ interface JobLike {
   result?: { state?: string; exit_code?: number | null; message?: string | null } | null;
 }
 
-interface LeaseLike {
+export interface LeaseLike {
   lease_id: string;
   state: string;
   provider: string;
@@ -465,6 +338,8 @@ export function createAdminServer(
   app: FastifyInstance;
   store: AdminStore;
   config: AdminServerConfig;
+  /** CQ05A (#566): least-authority read-only registrar context (composition-root surface, same trust level as the returned `store`/`app`). */
+  readContext: AdminReadContext;
 } {
   const config = AdminServerConfigSchema.parse(configInput);
   const store = new AdminStore(config.dbPath);
@@ -479,6 +354,20 @@ export function createAdminServer(
   }
   let showBootstrapHint = bootstrap.created;
   const cp = new CpClient(config.controlPlaneUrl, { adminToken: config.controlPlaneAdminToken });
+  // CQ05A (#566): least-authority read-only registrar context over finite
+  // bound CP reads — the raw CpClient/AdminStore/runtime and every mutation
+  // handle are never injected. Composition-root surface only (alongside
+  // `store`/`app`); no route is registered or changed in this leaf.
+  const readContext = createAdminReadContext({
+    listJobs: (params) => cp.listJobs(params),
+    listLeases: (params) => cp.listLeases(params),
+    getJob: (id) => cp.getJob(id),
+    getJobEvidence: (id) => cp.getJobEvidence(id),
+  }, (request, reply, minRole) => {
+    // Bound to existing request authentication, tenant pin and CSRF policy.
+    const auth = requireRole(minRole)(request, reply);
+    return auth === undefined ? undefined : { role: auth.user.role, tenant: auth.user.tenant };
+  });
   const app = Fastify({ logger: false });
   // 审计页固定在导航里（pages.ts 的 NAV 为只读共享层，经 extraNav 追加到末尾）。
   const extraNav: { href: string; label: string; key: string }[] = [{ href: "/audit", label: "审计", key: "audit" }];
@@ -646,247 +535,75 @@ export function createAdminServer(
 
   // ---- dashboard -------------------------------------------------------------
 
-  app.get("/", async (req, reply) => {
-    const auth = requireRole("viewer")(req, reply);
-    if (!auth) return reply;
-    const tenant = tenantFilter(auth);
-    let jobs: JobLike[] = [];
-    let leases: LeaseLike[] = [];
-    let nodes: { nodes?: { status?: string }[] } = {};
-    let cpStatus = "ok";
-    // S01 (#275 F293-01): each display feed fails independently — a CP error on
-    // one feed renders an explicit unknown state, never a silent 0/empty.
-    let leaseFeedError = false;
-    try {
-      const jobsRaw = await cp.listJobs(tenant ? { tenant } : {});
-      jobs = asArray<JobLike>(jobsRaw, "jobs");
-    } catch (err) {
-      cpStatus = cpError(err);
-    }
-    try {
-      const leasesRaw = (await cp.listLeases()) as { leases?: LeaseLike[] } | LeaseLike[];
-      // S01 (#275 F293-01): effective-tenant pin BEFORE render — the
-      // running-instances section never sees foreign-tenant rows (no foreign
-      // instance/provider/region/cost metadata, no object-existence oracle).
-      leases = asArray<LeaseLike>(leasesRaw, "leases").filter((l) => leaseTenant(l) === tenant);
-    } catch (err) {
-      cpStatus = cpError(err);
-      leaseFeedError = true;
-    }
-    try {
-      nodes = (await cp.listPoolNodes()) as { nodes?: { status?: string }[] };
-    } catch (err) {
-      cpStatus = cpError(err);
-    }
-    const byState = new Map<string, number>();
-    for (const j of jobs) byState.set(j.state ?? "?", (byState.get(j.state ?? "?") ?? 0) + 1);
-    const active = leases.filter((l) => !["Released", "Failed", "Lost"].includes(l.state));
-    const online = (nodes.nodes ?? []).filter((n) => n.status === "online").length;
-    // 新手引导:五项全完成则整卡不渲染。数据全部来自本路由已拉取的 jobs/nodes 与
-    // 本地 runtime/store,不新增 CP 往返。
-    const checklist: { done: boolean; label: string; href: string }[] = [
-      { done: (runtime.localNodes?.list() ?? []).some((n) => n.running) || online > 0, label: "启动一个节点", href: "/nodes" },
-      { done: jobs.length > 0, label: "提交第一个任务", href: "/jobs/new" },
-      { done: jobs.some((j) => j.state === "Completed"), label: "查看调度依据(跑完一个任务)", href: "/jobs" },
-      { done: Boolean(store.getSetting("woodpecker")), label: "配置 CI 集成(Woodpecker)", href: "/woodpecker" },
-      { done: (runtime.sshKeys?.list() ?? []).length > 0, label: "登记 SSH 公钥", href: "/settings" },
-    ];
-    const onboarding = checklist.every((c) => c.done)
-      ? ""
-      : `<div class="card" style="margin:0 0 18px"><b>新手引导</b> <span class="muted">${checklist.filter((c) => c.done).length}/${checklist.length} 已完成:</span>${checklist
-          .map(
-            (c) =>
-              `<div style="display:flex;gap:8px;align-items:center;padding:2px 0${c.done ? ";color:var(--muted)" : ""}"><span style="width:14px;text-align:center">${c.done ? "✓" : "○"}</span><span>${esc(c.label)}</span><a href="${c.href}">${c.done ? "查看" : "前往"} →</a></div>`,
-          )
-          .join("")}</div>`;
-    const providers = runtime.providers ?? [];
-    const allSimulated = providers.length > 0 && providers.every((p) => !p.real);
-    const providerNote = providers.length > 0 ? ` · Provider：${providers.map((p) => `${esc(p.name)}（${p.real ? "真实云" : "模拟"}）`).join("、")}` : "";
-    const embeddedBanner = runtime.embedded
-      ? flash(
-          "ok",
-          `内嵌控制面运行中（单进程模式，无需单独 ecf serve）${providerNote}` +
-            (allSimulated ? "——本机节点上的任务是真实执行，仅弹性云溢出为模拟（配置云凭证后启用真实云）" : ""),
-        )
-      : "";
-    const jobName = (j: JobLike): string => j.spec?.job?.idempotency_key ?? (j.job_id ?? j.id ?? "").slice(0, 12);
-    const resultCell = (j: JobLike): string => {
-      if (j.result?.exit_code != null) return `${(j.result.exit_code as number) === 0 ? "✓" : "✗"} 退出码 ${esc(j.result.exit_code)}`;
-      if (j.state === "Failed") return esc(String(j.result?.message ?? "失败").slice(0, 60));
-      return "—";
-    };
-    const recent = [...jobs]
-      .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")))
-      .slice(0, 12)
-      .map((j) => [
-        `<a href="/jobs/${escAttr(j.job_id ?? j.id)}" class="mono">${esc(jobName(j))}</a>`,
-        pill(j.state),
-        fmtTime(j.created_at),
-        resultCell(j),
-      ]);
-    const quickActions = `<div class="actions">
-      ${ROLE_RANK[auth.user.role] >= ROLE_RANK.operator ? `<a class="btn" href="/jobs/new">＋ 提交任务</a>` : ""}
-      ${runtime.localNodes ? `<a class="btn ghost" href="/nodes">▶ 启动本机节点</a>` : ""}
-      <a class="btn ghost" href="/jobs">查看全部任务</a>
-    </div>${refreshButton()}`;
-    return reply.type("text/html").send(
-      page(
-        auth,
-        "概览",
-        "dashboard",
-        `${embeddedBanner}
-        ${cpStatus !== "ok" ? flash("err", `控制面连接异常：${cpStatus}`) : ""}
-        ${onboarding}
-        ${quickActions}
-        <div class="cards">
-          ${card("运行中", byState.get("Running") ?? 0)}
-          ${card("排队 / 调度中", (byState.get("Queued") ?? 0) + (byState.get("Placing") ?? 0) + (byState.get("Acquiring") ?? 0))}
-          ${card("已完成", byState.get("Completed") ?? 0)}
-          ${card("失败", byState.get("Failed") ?? 0)}
-          ${card("在线节点", `${online}/${(nodes.nodes ?? []).length}`)}
-          ${card("使用中的云资源", active.length)}
-        </div>
-        <h2>最近任务</h2>
-        ${table(["任务", "状态", "提交时间", "结果"], recent, "还没有任务，点上方「提交任务」开始")}
-        ${leaseFeedError ? leaseFeedUnknown() : activeLeaseSection(leases)}`,
-        true,
-      ),
-    );
-  });
-
-  // ---- 全局搜索 -----------------------------------------------------------------
-
-  app.get("/search", async (req, reply) => {
-    const auth = requireRole("viewer")(req, reply);
-    if (!auth) return reply;
-    const q = String((req.query as Record<string, string>).q ?? "").trim();
-    if (q === "") return reply.redirect("/");
-    // 前缀快捷跳转:输入已知 ID 形态直接落到对应页面,不做文本匹配
-    const prefixHops: [RegExp, string][] = [
-      [/^job-/i, "/jobs"],
-      [/^(ni-|m-|img-)/i, "/images"],
-      [/^(l-|i-|ins-|skey-)/i, "/leases"],
-      [/^(local-|node)/i, "/nodes"],
-    ];
-    for (const [re, target] of prefixHops) {
-      if (re.test(q)) return reply.redirect(target);
-    }
-    const low = q.toLowerCase();
-    const hit = (v: unknown): boolean => String(v ?? "").toLowerCase().includes(low);
-    const cpDown = `<p class="muted">控制面不可达</p>`;
-
-    // 任务:全量拉取后按 幂等键 / job_id / 租户 过滤(不区分大小写,最多 10 条)。
-    // S01 (#275): rows are additionally pinned to the caller's deployment
-    // tenant — search never surfaces foreign-tenant jobs/leases to anyone.
-    const pinnedTenant = tenantFilter(auth);
-    let jobErr = false;
-    let jobRows: string[][] = [];
-    try {
-      const jobs = asArray<JobLike>(await cp.listJobs(), "jobs");
-      jobRows = jobs
-        .filter((j) => (j.spec?.job?.tenant ?? j.tenant ?? "default") === pinnedTenant)
-        .filter((j) => hit(j.spec?.job?.idempotency_key) || hit(j.job_id ?? j.id) || hit(j.tenant) || hit(j.spec?.job?.tenant))
-        .slice(0, 10)
-        .map((j) => [
-          `<a href="/jobs/${escAttr(j.job_id ?? j.id)}" class="mono">${esc(j.spec?.job?.idempotency_key ?? (j.job_id ?? j.id ?? "").slice(0, 12))}</a>`,
-          pill(j.state),
-          esc(j.spec?.job?.tenant ?? j.tenant ?? ""),
-          fmtTime(j.created_at),
-        ]);
-    } catch {
-      jobErr = true;
-    }
-
-    // 租约:lease_id / resource_id 包含
-    let leaseErr = false;
-    let leaseRows: string[][] = [];
-    try {
-      const leases = asArray<LeaseLike>(await cp.listLeases(), "leases");
-      leaseRows = leases
-        .filter((l) => leaseTenant(l) === pinnedTenant)
-        .filter((l) => hit(l.lease_id) || hit(l.resource_id))
-        .slice(0, 10)
-        .map((l) => [
-          `<a href="/leases" class="mono">${esc(l.lease_id)}</a>`,
-          pill(l.state),
-          esc(l.provider),
-          l.resource_id ? `<a href="/instances/${escAttr(l.resource_id)}" class="mono">${esc(l.resource_id)}</a>` : `<span class="muted">—</span>`,
-          esc(l.region ?? ""),
-        ]);
-    } catch {
-      leaseErr = true;
-    }
-
-    // 本机节点 / 镜像 / SSH 公钥:来自本地 dev runtime,按名称包含过滤
-    const nodeRows = (runtime.localNodes?.list() ?? [])
-      .filter((n) => hit(n.node_id))
-      .slice(0, 10)
-      .map((n) => [`<a href="/nodes" class="mono">${esc(n.node_id)}</a>`, pill(n.running ? "online" : "offline"), `${esc(n.cpu)}核 / ${esc(n.memory_gib)}GB`]);
-    const imageRows = (runtime.nodeImages?.revisions() ?? [])
-      .filter((r) => hit(r.revision_id) || hit(r.notes))
-      .slice(0, 10)
-      .map((r) => [`<a href="/images" class="mono">${esc(r.revision_id)}</a>`, fmtTime(r.created_at), esc(r.notes || "")]);
-    const keyRows = (runtime.sshKeys?.list() ?? [])
-      .filter((k) => hit(k.name))
-      .slice(0, 10)
-      .map((k) => [`<a href="/settings" class="mono">${esc(k.name)}</a>`, k.source === "env" ? "环境变量" : "手工添加"]);
-
-    const nothing = !jobErr && !leaseErr && jobRows.length + leaseRows.length + nodeRows.length + imageRows.length + keyRows.length === 0;
-    const body = `<h1>搜索 “${esc(q)}”</h1>
-      ${nothing ? `<div class="flash">没有匹配——试试 <code class="k">job-</code> / <code class="k">i-</code> / <code class="k">ni-</code> 等前缀,直接跳转任务/租约/镜像页。</div>` : ""}
-      <h2>任务</h2>${jobErr ? cpDown : table(["任务", "状态", "租户", "提交时间"], jobRows, "没有匹配的任务")}
-      <h2>租约</h2>${leaseErr ? cpDown : table(["租约", "状态", "云商", "实例", "区域"], leaseRows, "没有匹配的租约")}
-      ${runtime.localNodes ? `<h2>本机节点</h2>${table(["节点", "状态", "容量"], nodeRows, "没有匹配的节点")}` : ""}
-      ${runtime.nodeImages ? `<h2>镜像</h2>${table(["Revision", "创建于", "备注"], imageRows, "没有匹配的镜像")}` : ""}
-      ${runtime.sshKeys ? `<h2>SSH 公钥</h2>${table(["名称", "来源"], keyRows, "没有匹配的公钥")}` : ""}`;
-    return reply.type("text/html").send(page(auth, `搜索 ${q}`, "", body));
-  });
+  // CQ05B: read overview/search are separately registered at original order,
+  // with finite tenant-scoped CP reads and server-owned auth/page renderers.
+  const overviewReads = {
+    requireViewer: (req: FastifyRequest, reply: FastifyReply) => requireRole("viewer")(req, reply),
+    tenantFilter: (auth: AuthCtx) => tenantFilter(auth),
+    canOperate: (auth: AuthCtx) => ROLE_RANK[auth.user.role] >= ROLE_RANK.operator,
+    listJobs: (params?: {tenant?: string}) => cp.listJobs(params),
+    listLeases: () => cp.listLeases(),
+    listPoolNodes: () => cp.listPoolNodes(),
+    cpError: (error: unknown) => cpError(error),
+    leaseTenant: (lease: LeaseLike) => leaseTenant(lease),
+    activeLeaseSection: (leases: LeaseLike[]) => activeLeaseSection(leases),
+    leaseFeedUnknown: () => leaseFeedUnknown(),
+    hasWoodpeckerSetting: () => Boolean(store.getSetting("woodpecker")),
+    hasLocalNodes: () => Boolean(runtime.localNodes),
+    hasNodeImages: () => Boolean(runtime.nodeImages),
+    hasSshKeys: () => Boolean(runtime.sshKeys),
+    localNodes: () => runtime.localNodes?.list(),
+    nodeImages: () => runtime.nodeImages?.revisions(),
+    sshKeys: () => runtime.sshKeys?.list(),
+    providers: () => runtime.providers ?? [],
+    embedded: () => Boolean(runtime.embedded),
+    page: (auth: AuthCtx, title: string, active: string, body: string, refresh?: boolean) => page(auth, title, active, body, refresh),
+  };
+  app.get("/", createReadOverviewHandler(overviewReads));
+  app.get("/search", createReadSearchHandler(overviewReads));
 
   // ---- jobs ------------------------------------------------------------------
 
-  app.get("/jobs", async (req, reply) => {
-    const auth = requireRole("viewer")(req, reply);
-    if (!auth) return reply;
-    const q = req.query as Record<string, string>;
-    // S01 (#275): the tenant query parameter is dead — every caller (admin
-    // included) is pinned to the deployment-effective tenant; no foreign
-    // lookup is ever issued from this page.
-    const tenant = tenantFilter(auth);
-    const jobsRaw = await cp.listJobs({ state: q.state || undefined, tenant }).catch((err) => {
-      throw new EcfError("provider_error", cpError(err));
-    });
-    const jobs = asArray<JobLike>(jobsRaw, "jobs");
-    const resultCell = (j: JobLike): string => {
-      if (j.result?.exit_code != null) return `${(j.result.exit_code as number) === 0 ? "✓" : "✗"} 退出码 ${esc(j.result.exit_code)}`;
-      if (j.state === "Failed") return esc(String(j.result?.message ?? "失败").slice(0, 60));
-      return "—";
-    };
-    const rows = jobs.map((j) => [
-      `<a href="/jobs/${escAttr(j.job_id ?? j.id)}" class="mono">${esc(j.spec?.job?.idempotency_key ?? (j.job_id ?? j.id ?? "").slice(0, 12))}</a>`,
-      pill(j.state),
-      fmtTime(j.created_at),
-      resultCell(j),
-      ROLE_RANK[auth.user.role] >= ROLE_RANK.operator && !["Completed", "Failed", "Interrupted", "Cancelled"].includes(j.state ?? "")
-        ? `<form method="post" action="/jobs/${escAttr(j.job_id ?? j.id ?? "")}/cancel" class="inline">${csrfField(auth)}<button class="danger" type="submit">取消</button></form>`
-        : "",
-    ]);
-    const states = ["", "Queued", "Placing", "Acquiring", "Preparing", "Running", "Collecting", "Completed", "Failed", "Interrupted", "Cancelled"];
-    const stateLabel = (s: string): string => (s === "" ? "全部状态" : s);
-    const filter = `<form method="get" class="form-row">
-      <select name="state">${states.map((s) => `<option value="${s}"${q.state === s ? " selected" : ""}>${stateLabel(s)}</option>`).join("")}</select>
-      <button type="submit" class="ghost">筛选</button>
-      ${ROLE_RANK[auth.user.role] >= ROLE_RANK.operator ? `<a href="/jobs/new" class="btn">＋ 提交任务</a>` : ""}
-    </form>`;
-    return reply.type("text/html").send(
-      page(
-        auth,
-        "任务",
-        "jobs",
-        `<h1>任务</h1>${filter}${flash("err", q.err)}${flash("ok", q.ok)}${table(["任务", "状态", "提交时间", "结果", "操作"], rows, "还没有任务，点「＋ 提交任务」开始")}`,
-        true,
-      ),
-    );
-  });
+
+  const workloadReads: WorkloadReadContext = {
+    requireViewer: (req, reply) => requireRole("viewer")(req, reply),
+    requireOperator: (req, reply) => requireRole("operator")(req, reply),
+    tenantFilter: (auth) => tenantFilter(auth),
+    canOperate: (auth) => ROLE_RANK[auth.user.role] >= ROLE_RANK.operator,
+    page: (auth, title, active, body, refresh) => page(auth, title, active, body, refresh),
+    csrfField: (auth) => csrfField(auth),
+    cpError: (error) => cpError(error),
+    getJob: (id) => cp.getJob(id),
+    getJobLogs: (id) => cp.getJobLogs(id),
+    getJobEvidence: (id) => cp.getJobEvidence(id),
+    getJobArtifacts: (id) => cp.getJobArtifacts(id),
+    listLeases: () => cp.listLeases(),
+    leaseTenant: (lease) => leaseTenant(lease),
+    leaseCost: (lease) => leaseCost(lease),
+    sshAccessAvailable: () => Boolean(runtime.sshAccess),
+    webSshAvailable: () => Boolean(runtime.webSsh),
+    sshKeys: () => runtime.sshKeys?.list(),
+    providers: () => runtime.providers,
+    submitDefaults: () => submitDefaults(),
+    errFlash: (error) => errFlash(error),
+    page403: (auth) => page403(auth),
+    estimatedCost: (evidence) => estimatedCost(evidence),
+    jobSteps: (state) => jobSteps(state),
+  };
+  // CQ05B: GET /jobs read logic lives in the bounded workloads registrar.
+  app.get("/jobs", createReadJobsHandler(
+    { listJobs: (params) => cp.listJobs(params) },
+    {
+      requireViewer: (req, reply) => requireRole("viewer")(req, reply),
+      tenantFilter: (auth) => tenantFilter(auth),
+      canOperate: (auth) => ROLE_RANK[auth.user.role] >= ROLE_RANK.operator,
+    },
+    {
+      page: (auth, title, active, body, refresh) => page(auth, title, active, body, refresh),
+      csrfField: (auth) => csrfField(auth),
+      cpError: (error) => cpError(error),
+    },
+  ));
 
   /** Minimal shell-like splitter: whitespace-separated, "…" / '…' group args. */
   function splitCommand(input: string): string[] {
@@ -910,97 +627,8 @@ export function createAdminServer(
     return out;
   }
 
-  app.get("/jobs/new", async (req, reply) => {
-    const auth = requireRole("operator")(req, reply);
-    if (!auth) return reply;
-    const q = req.query as Record<string, string>;
-    if (q.mode === "json") {
-      const sample = JSON.stringify(
-        {
-          job: { idempotency_key: `admin-${Date.now()}`, tenant: tenantFilter(auth) },
-          compute: { cpu: 2, memory_gib: 4, max_seconds: 600, interruptible: true },
-          runtime: { image: "registry.internal/example/node", digest: `sha256:${"0".repeat(64)}` },
-          network: { egress_class: "registries" },
-          execution: { command: ["node", "-e", "console.log('hello')"], timeout_seconds: 300, side_effects: "none" },
-        },
-        null,
-        1,
-      );
-      return reply.type("text/html").send(
-        page(
-          auth,
-          "提交 Job",
-          "jobs",
-          `<h1>提交 Job（JSON）</h1>${errFlash(q.err)}${flash("ok", q.ok)}
-          <p class="muted"><a href="/jobs/new">← 返回简易表单</a> · JobSpec 全字段见 docs/USAGE.md</p>
-          <form method="post" action="/jobs">
-            ${csrfField(auth)}
-            <input type="hidden" name="mode" value="json">
-            <textarea name="spec" rows="18" required>${esc(sample)}</textarea>
-            <div class="form-row"><button type="submit">提交（幂等键去重, AC8）</button></div>
-          </form>`,
-        ),
-      );
-    }
-    const key = `admin-${Date.now()}`;
-    const d = submitDefaults();
-    // 报价页「用此规格」带 cpu/mem/regions 查询参数进来，回填资源输入框（非法值回落默认）
-    const qCpu = Number(q.cpu);
-    const qMem = Number(q.mem);
-    const cpuVal = Number.isFinite(qCpu) && qCpu > 0 ? String(qCpu) : "2";
-    const memVal = Number.isFinite(qMem) && qMem > 0 ? String(qMem) : "4";
-    const sshKeys = runtime.sshKeys?.list() ?? [];
-    const sshSelect =
-      sshKeys.length > 0
-        ? `<div class="form-row">
-            SSH 公钥
-            <select name="ssh_key">
-              <option value="">默认（平台默认公钥）</option>
-              ${sshKeys.map((k) => `<option value="${escAttr(k.name)}"${q.ssh_key === k.name ? " selected" : ""}>${esc(k.name)}${k.isDefault ? "（默认）" : ""}</option>`).join("")}
-            </select>
-            <span class="muted">创建弹性实例时绑定该密钥（云资源页可临时放行 SSH 登录）</span>
-          </div>`
-        : "";
-    return reply.type("text/html").send(
-      page(
-        auth,
-        "提交任务",
-        "jobs",
-        `<h1>提交任务</h1>${errFlash(q.err)}${flash("ok", q.ok)}
-        <p class="muted">填「要执行的命令」和所需资源即可，其余保持默认。任务会优先调度到固定池节点，不够时溢出到云。</p>
-        <form method="post" action="/jobs">
-          ${csrfField(auth)}
-          <input type="hidden" name="mode" value="form">
-          <div class="form-row">
-            <input name="idempotency_key" placeholder="任务名（留空自动生成）" value="${escAttr(key)}" style="flex:1;min-width:240px">
-          </div>
-          <div class="form-row"><input name="command" required placeholder='要执行的命令，如 node -e "console.log(1)"（引号可分组参数）' style="flex:1;min-width:70%"></div>
-          <div class="form-row">
-            <input name="cpu" type="number" min="1" value="${escAttr(cpuVal)}" required style="width:80px"> 核 CPU
-            <input name="memory_gib" type="number" min="0.5" step="0.5" value="${escAttr(memVal)}" required style="width:80px"> GB 内存
-            <input name="timeout_seconds" type="number" min="1" value="600" required style="width:90px"> 秒最长运行
-          </div>
-          <details><summary>高级选项</summary>
-            <div class="form-row" style="margin-top:10px">
-              <label style="color:var(--muted)"><input type="checkbox" name="interruptible" checked> 允许被中断（可用更便宜的云 Spot 机器）</label>
-            </div>
-            <div class="form-row">
-              云厂商
-              <select name="provider">
-                <option value="">不限（固定池优先，溢出选最优）</option>
-                ${(runtime.providers?.length ? runtime.providers : [{ name: "aliyun" }, { name: "tencent" }]).map((p) => `<option value="${escAttr(p.name)}"${(q.provider || d.provider) === p.name ? " selected" : ""}>${esc(p.name)}</option>`).join("")}
-              </select>
-              区域 <input name="regions" placeholder="留空=主地域；多个用逗号分隔" value="${escAttr(q.regions || d.regions.join(", "))}" style="flex:1;min-width:200px">
-            </div>
-            ${sshSelect}
-            <p class="muted">指定云厂商后，固定池（本机/常驻节点）不受影响，仅云上弹性机器限定为该厂商。</p>
-            <div class="form-row"><input name="image" value="registry.internal/example/node" placeholder="容器镜像（本地进程运行时仅记录身份）" style="flex:1"></div>
-          </details>
-          <div class="form-row"><button type="submit">提交任务</button>　<a href="/jobs/new?mode=json">JSON 高级模式 →</a>（全部字段）</div>
-        </form>`,
-      ),
-    );
-  });
+  // CQ05B: exact GET-only handler relocated; adjacent POST mutations remain server-owned.
+  app.get("/jobs/new", createReadNewJobHandler(workloadReads));
 
   app.post("/jobs", async (req, reply) => {
     const auth = requireRole("operator")(req, reply);
@@ -1074,69 +702,8 @@ export function createAdminServer(
     }
   });
 
-  app.get("/jobs/:id", async (req, reply) => {
-    const auth = requireRole("viewer")(req, reply);
-    if (!auth) return reply;
-    const id = (req.params as { id: string }).id;
-    let job: JobLike & { lease?: unknown; placement?: unknown };
-    try {
-      job = (await cp.getJob(id)) as typeof job;
-    } catch (err) {
-      return reply.status(404).type("text/html").send(page(auth, "Not found", "jobs", `<div class="flash err">${esc(cpError(err))}</div>`));
-    }
-    const j = (job as { job?: JobLike }).job ?? job;
-    // S01 (#275): tenant isolation for EVERY role — a guessed foreign job id
-    // is denied (typed 403) before the logs/evidence/artifacts fan-out below.
-    const jobTenant = j.spec?.job?.tenant ?? j.tenant ?? "default";
-    if (jobTenant !== auth.user.tenant) {
-      return reply.status(403).type("text/html").send(page403(auth));
-    }
-    const [logsRaw, evidenceRaw, artifactsRaw] = await Promise.all([
-      cp.getJobLogs(id).catch(() => undefined),
-      cp.getJobEvidence(id).catch(() => undefined),
-      cp.getJobArtifacts(id).catch(() => undefined),
-    ]);
-    const logs = asArray<{ seq?: number; stream?: string; text?: string; at?: string }>(logsRaw, "logs")
-      .map((l) => `<div class="${escAttr(l.stream ?? "")}"><span class="muted">${esc(String(l.at ?? "").slice(11, 19))}</span> ${esc(l.text)}</div>`)
-      .join("");
-    const artifacts = asArray<{ id?: string; kind?: string; uri?: string; size_bytes?: number | null; sha256?: string | null }>(artifactsRaw, "artifacts").map((a) => [
-      esc(a.kind ?? ""),
-      `<span class="mono">${esc(a.uri ?? "")}</span>`,
-      esc(a.size_bytes ?? ""),
-      `<span class="mono">${esc((a.sha256 ?? "").slice(0, 16))}…</span>`,
-    ]);
-    const spec = j.spec;
-    const cost = estimatedCost(evidenceRaw);
-    const costCards = cost
-      ? `<div class="cards">${card("估算成本", `${cost.total} ${cost.currency}`.trim())}${card("计费", cost.elastic ? "弹性云（Spot 优先）" : "固定池")}</div>`
-      : "";
-    const cancelBtn =
-      ROLE_RANK[auth.user.role] >= ROLE_RANK.operator && !["Completed", "Failed", "Interrupted", "Cancelled"].includes(j.state ?? "")
-        ? `<form method="post" action="/jobs/${escAttr(id)}/cancel" class="inline">${csrfField(auth)}<button class="danger" type="submit">取消任务</button></form>`
-        : "";
-    const bodyHtml = `
-      <h1>任务 <span class="mono" data-copy title="点击复制">${esc(j.spec?.job?.idempotency_key ?? id.slice(0, 12))}</span> ${pill(j.state)}</h1>
-      ${jobSteps(j.state)}
-      <p class="muted">提交于 ${fmtTime(j.created_at)}${j.updated_at ? ` · 更新于 ${fmtTime(j.updated_at)}` : ""} · 第 ${esc(j.attempt ?? 1)} 次尝试 · 租户 <code class="k">${esc(j.spec?.job?.tenant ?? j.tenant ?? "")}</code>${j.lease_id ? ` · 运行在租约 <a href="/leases" title="前往云资源页"><span class="mono" data-copy title="点击复制">${esc(j.lease_id.slice(0, 14))}…</span></a>` : ""}</p>
-      <div class="form-row">${cancelBtn}</div>
-      <h2>运行输出</h2>
-      <p class="muted">日志 3 秒自动跟随（上滚暂停）</p>
-      <div class="logs" id="logs" data-follow="1">${logs || '<span class="muted">（暂无输出）</span>'}</div>
-      ${costCards}
-      <h2>结果</h2>
-      <pre class="evi">${esc(JSON.stringify(j.result ?? { state: j.state, attempt: j.attempt, lease_id: j.lease_id }, null, 1))}</pre>
-      <h2>产物</h2>
-      ${table(["类型", "位置", "大小", "校验 (sha256)"], artifacts, "该任务没有产物")}
-      <details>
-        <summary>调度依据（Placement Evidence）——为什么用这台机器</summary>
-        <pre class="evi">${esc(evidenceRaw ? JSON.stringify(evidenceRaw, null, 1) : "（暂无）")}</pre>
-      </details>
-      <details>
-        <summary>任务规格（JobSpec 原始 JSON）</summary>
-        <pre class="evi">${esc(JSON.stringify(spec, null, 1))}</pre>
-      </details>`;
-    return reply.type("text/html").send(page(auth, `任务 ${id.slice(0, 12)}`, "jobs", bodyHtml, !["Completed", "Failed", "Interrupted", "Cancelled"].includes(j.state ?? "")));
-  });
+  // CQ05B: exact GET-only handler relocated; adjacent POST mutations remain server-owned.
+  app.get("/jobs/:id", createReadJobDetailHandler(workloadReads));
 
   app.post("/jobs/:id/cancel", async (req, reply) => {
     const auth = requireRole("operator")(req, reply);
@@ -1160,82 +727,19 @@ export function createAdminServer(
     try {
       await cp.cancelJob(id);
       audit(auth, "job.cancel", id, "取消任务");
-    } catch {
-      /* surface via job page state */
+    } catch (err) {
+      if (err instanceof CpError && err.code === "OUTCOME_UNKNOWN") {
+        return reply.redirect(`/jobs?err=${encodeURIComponent("OUTCOME_UNKNOWN：操作结果未知。请先核查最新状态，勿直接重复提交")}`);
+      }
+      /* Preserve prior handling of non-deadline errors via the job page. */
     }
     return reply.redirect(`/jobs/${encodeURIComponent(id)}`);
   });
 
   // ---- leases ------------------------------------------------------------------
 
-  app.get("/leases", async (req, reply) => {
-    const auth = requireRole("viewer")(req, reply);
-    if (!auth) return reply;
-    const q = req.query as Record<string, string>;
-    const leasesRaw = (await cp.listLeases().catch((err) => {
-      throw new EcfError("provider_error", cpError(err));
-    })) as { leases?: LeaseLike[] } | LeaseLike[];
-    const leases = asArray<LeaseLike>(leasesRaw, "leases");
-    // S01 (#275): tenant pin for EVERY role — admins see their own deployment
-    // tenant only (guessed foreign lease ids stay invisible).
-    const scoped = leases.filter((l) => leaseTenant(l) === auth.user.tenant);
-    // ① newest first + paginated
-    const ordered = [...scoped].sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
-    const PAGE_SIZE = 20;
-    const { slice, page: pageNum, total } = paginate(ordered, q.page, PAGE_SIZE);
-    const liveCount = ordered.filter((l) => !["Released", "Failed", "Lost"].includes(l.state)).length;
-    const liveSpend = ordered
-      .filter((l) => !["Released", "Failed", "Lost"].includes(l.state))
-      .reduce((acc, l) => acc + leaseCost(l).total, 0);
-    const rows = slice.map((l) => {
-      const cost = leaseCost(l);
-      const costCell =
-        cost.hourly != null
-          ? `<div>¥${cost.hourly.toFixed(4)}/h</div><div class="muted">累计 ¥${cost.total.toFixed(3)} · ${cost.hours.toFixed(1)}h</div>`
-          : `<span class="muted">—</span>`;
-      return [
-        `<span class="mono" data-copy title="点击复制">${esc(l.lease_id.slice(0, 14))}…</span>`,
-        pill(l.state),
-        esc(l.purpose === "woodpecker" ? "CI 执行器" : (l.purpose ?? "任务")),
-        esc(l.provider),
-        esc(l.resource_class),
-        esc(l.region ?? ""),
-        l.resource_id ? `<a href="/instances/${escAttr(l.resource_id)}" class="mono" title="实例详情">${esc(l.resource_id)}</a>` : `<span class="muted">—</span>`,
-        fmtTime(l.expires_at),
-        costCell,
-        [
-          ROLE_RANK[auth.user.role] >= ROLE_RANK.operator && !["Released", "Failed", "Lost"].includes(l.state)
-            ? `<form method="post" action="/leases/${escAttr(l.lease_id)}/release" class="inline">${csrfField(auth)}<input type="hidden" name="reason" value="admin manual release"><button class="danger" type="submit">释放</button></form>`
-            : "",
-          runtime.sshAccess && auth.user.role === "admin" && l.resource_id && !["Released", "Failed", "Lost"].includes(l.state)
-            ? `<form method="post" action="/leases/${escAttr(l.lease_id)}/ssh-open" class="inline">${csrfField(auth)}<input name="source_ip" placeholder="你的出口 IP" required size="12" style="width:130px;padding:4px 6px" data-remember><button type="submit" title="临时放行 SSH（随机高端口 + 临时公网 IP）">SSH ▸</button></form>` +
-              `<form method="post" action="/leases/${escAttr(l.lease_id)}/ssh-close" class="inline">${csrfField(auth)}<button class="ghost" type="submit" title="撤销放行并释放临时 EIP">关闭</button></form>`
-            : "",
-          runtime.webSsh && ROLE_RANK[auth.user.role] >= ROLE_RANK.operator && l.resource_id && !["Released", "Failed", "Lost"].includes(l.state)
-            ? `<form method="post" action="/leases/${escAttr(l.lease_id)}/webssh" class="inline" target="_blank">${csrfField(auth)}<button type="submit" title="浏览器终端（经管理主机内网中转，15 分钟空闲自动断开）">⌨ 终端</button></form>` +
-              `<form method="post" action="/leases/${escAttr(l.lease_id)}/webssh-close" class="inline">${csrfField(auth)}<button class="ghost" type="submit" title="立即关闭网页终端">断开</button></form>`
-            : "",
-        ].filter(Boolean).join(" "),
-      ];
-    });
-    return reply
-      .type("text/html")
-      .send(
-        page(
-          auth,
-          "云资源",
-          "leases",
-          `<h1>云资源（弹性租约）</h1>
-          ${errFlash(q.err)}${flash("ok", q.ok)}
-          <p class="muted">固定池不够用时，系统会在云端临时开通机器（优先 Spot），任务结束后自动释放。这里查看/管理这些租约。共 ${total} 条（运行中 ${liveCount} 台，累计费用 ¥${liveSpend.toFixed(3)}），按创建时间倒序。</p>
-          ${runtime.sshAccess ? `<p class="muted">SSH ▸：临时放行 SSH——随机高端口只对你的出口 IP 开放，实例无公网 IP 时自动临时绑定 EIP（关闭时释放）。需要在配置里设置 SSH 公钥（<code class="k">ssh.publicKey</code>）并在镜像内应用端口（scripts/node-image-prepare.sh）。</p>` : ""}
-          ${refreshButton()}
-          ${table(["租约", "状态", "用途", "云商", "规格", "区域", "实例", "到期时间", "费用", "操作"], rows)}
-          ${pager("/leases", pageNum, PAGE_SIZE, total)}`,
-          true,
-        ),
-      );
-  });
+  // CQ05B: exact GET-only handler relocated; adjacent POST mutations remain server-owned.
+  app.get("/leases", createReadLeasesHandler(workloadReads));
 
   app.post("/leases/:id/webssh", async (req, reply) => {
     const auth = requireRole("operator")(req, reply);
@@ -1415,8 +919,11 @@ export function createAdminServer(
     try {
       await cp.releaseLease(id, reason);
       audit(auth, "lease.release", id, `释放原因：${reason}`);
-    } catch {
-      /* idempotent by design */
+    } catch (err) {
+      if (err instanceof CpError && err.code === "OUTCOME_UNKNOWN") {
+        return reply.redirect("/leases?err=" + encodeURIComponent("OUTCOME_UNKNOWN：操作结果未知。请先核查最新状态，勿直接重复提交"));
+      }
+      /* Preserve prior handling of other legacy release failures. */
     }
     return reply.redirect("/leases");
   });
@@ -1927,111 +1434,29 @@ export function createAdminServer(
 
   // ---- 网络页（② 出口与链路）------------------------------------------------------
 
-  app.get("/network", async (req, reply) => {
-    const auth = requireRole("viewer")(req, reply);
-    if (!auth) return reply;
-    // The admin process runs ON the egress host: probe the local gost proxy
-    // and report the shared-VPC wiring as seen from here.
-    let proxyOk = false;
-    let proxyLatencyMs: number | null = null;
-    const t0 = Date.now();
-    try {
-      const controller = new AbortController();
-      setTimeout(() => controller.abort(), 2500);
-      await fetch("http://172.17.0.62:3128/", { signal: controller.signal }).catch(() => undefined);
-      // Any HTTP response (even 400) proves the listener is alive.
-      proxyOk = Date.now() - t0 < 2500;
-      proxyLatencyMs = Date.now() - t0;
-    } catch {
-      proxyOk = false;
-    }
-    // F299-01: render only the authenticated deployment tenant's workers.
-    // CP outage is an error, never a false empty/zero result.
-    const leasesRaw = (await cp.listLeases().catch((err) => {
-      throw new EcfError("provider_error", cpError(err));
-    })) as { leases?: LeaseLike[] } | LeaseLike[];
-    const workers = asArray<LeaseLike>(leasesRaw, "leases")
-      .filter((l) => leaseTenant(l) === tenantFilter(auth))
-      .filter((l) => !["Released", "Failed", "Lost"].includes(l.state));
-    const workerNodes = workers.slice(0, 8).map((l) => {
-      const cost = leaseCost(l);
-      return `<div class="node"><b>${esc(l.resource_id ?? l.lease_id.slice(0, 12))}</b><span>${esc(l.region ?? "")} · ${esc(l.offer?.instance_type ?? l.resource_class)}${cost.hourly != null ? ` · ¥${cost.hourly.toFixed(4)}/h` : ""}</span></div>`;
-    }).join("") || `<div class="node"><b>（无运行中 worker）</b><span>队列空闲时自动缩容到 0</span></div>`;
-    return reply.type("text/html").send(
-      page(
-        auth,
-        "出口与链路",
-        "network",
-        `<h1>网络（出口与链路）</h1>${refreshButton()}
-        <div class="lane"><h3>公网出口（管理主机，全平台共用）</h3><div class="nodes">
-          <div class="node"><b>47.79.240.83</b><span>公网入口（CI/API/控制台/终端）</span></div>
-          <div class="node"><b>172.17.0.62</b><span>VPC 内网地址（同 VPC 172.16/12）</span></div>
-          <div class="node"><b>gost 正向代理 :3128</b><span>${proxyOk ? `✓ 在线（${proxyLatencyMs ?? "?"}ms）` : "✗ 不可达"} · 仅内网监听</span></div>
-          <div class="node"><b>流量账</b><span>下载走出口入向（免费）；上行极小</span></div>
-        </div></div>
-        <div class="lane"><h3>弹性 Worker（无公网 IP，VPC 内网）</h3><div class="nodes">${workerNodes}</div></div>
-        <div class="lane"><h3>链路说明</h3>
-          <p class="muted" style="margin:4px 0">Worker → 控制面 gRPC：<code class="k">172.17.0.62:9000</code>（内网直连）</p>
-          <p class="muted" style="margin:4px 0">Worker → 公网（git/npm/pypi）：<code class="k">http://172.17.0.62:3128</code>（经出口主机代理，no_proxy=172.16.0.0/12）</p>
-          <p class="muted" style="margin:4px 0">浏览器 → Worker 网页终端：ttyd 槽位 <code class="k">/ws0-9</code>（出口主机内网中转 SSH，break-glass 高位端口）</p>
-        </div>`,
-        true,
-      ),
-    );
-  });
+  // CQ05C: bounded operational GET read ports. Each callback reads live server state;
+  // no raw CP/Store/runtime or mutation handle escapes to the registrar.
+  const operationReads: OperationsReadPorts = {
+    requireViewer: (req, reply) => requireRole("viewer")(req, reply),
+    requireAdmin: (req, reply) => requireRole("admin")(req, reply),
+    tenantFilter: (auth) => tenantFilter(auth),
+    cpError: (err) => cpError(err),
+    listLeases: () => cp.listLeases(),
+    listJobs: (params) => cp.listJobs(params),
+    leaseTenant: (lease) => leaseTenant(lease),
+    leaseCost: (lease) => leaseCost(lease),
+    reportsDir: () => config.reportsDir,
+    listenerProbeUrl: () => config.listenerProbeUrl ?? null,
+    storageRoot: () => config.storageRoot,
+    effectiveTenant: () => config.effectiveTenant ?? null,
+    listAudit: () => store.listAudit(),
+    page: (auth, title, active, body, refresh) => page(auth, title, active, body, refresh),
+  };
+  app.get("/network", createReadNetworkHandler(operationReads));
 
   // ---- 存储页（⑤）：产物/日志统计 -------------------------------------------------
 
-  app.get("/storage", async (req, reply) => {
-    const auth = requireRole("viewer")(req, reply);
-    if (!auth) return reply;
-    // Storage root layout is the CP's contract: jobs/{id}/artifacts|logs|source
-    // plus evidence/. Admin runs on the same host — a directory walk is cheap.
-    const root = "/var/lib/ecf/storage";
-    let exists = true;
-    try { statSync(root); } catch { exists = false; }
-    let total = 0;
-    const byKind = { artifacts: { bytes: 0, files: 0 }, logs: { bytes: 0, files: 0 }, source: { bytes: 0, files: 0 }, evidence: { bytes: 0, files: 0 } };
-    let jobDirs = 0;
-    if (exists) {
-      const walk = (dir: string, kind: keyof typeof byKind | null, depth: number): void => {
-        let entries: Dirent[] = [];
-        try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
-        for (const e of entries) {
-          const p = join(dir, e.name);
-          if (e.isDirectory()) {
-            const asKind = (n: string): keyof typeof byKind | null => (n === "artifacts" || n === "logs" || n === "source" || n === "evidence" ? n : null);
-            if (depth === 1 && asKind(e.name)) { walk(p, asKind(e.name), depth + 1); continue; }
-            if (depth === 0 && e.name === "jobs") { jobDirs = 0; walk(p, null, 1); continue; }
-            if (depth === 0 && e.name === "evidence") { walk(p, "evidence", 1); continue; }
-            if (depth === 1) jobDirs++;
-            walk(p, kind, depth + 1);
-          } else if (kind) {
-            try { const b = statSync(p).size; const acc = byKind[kind]; if (acc) { acc.bytes += b; acc.files++; total += b; } } catch { /* raced */ }
-          }
-        }
-      };
-      walk(root, null, 0);
-    }
-    const mb = (b: number): string => (b >= 1024 * 1024 * 1024 ? (b / 1024 ** 3).toFixed(2) + " GB" : (b / 1024 ** 2).toFixed(1) + " MB");
-    return reply.type("text/html").send(
-      page(
-        auth,
-        "产物与日志",
-        "storage",
-        `<h1>存储（产物与日志）</h1>${refreshButton()}
-        <p class="muted">fs 后端：<code class="k">${esc(root)}</code>${exists ? "" : "（目录不存在——控制面尚未产生数据）"} · 布局 jobs/{id}/artifacts|logs|source 与 evidence/，随租约/任务销毁不丢失（P7）。</p>
-        <div class="cards">${card("总占用", exists ? mb(total) : "—")}${card("任务目录", jobDirs)}${card("产物文件", byKind.artifacts.files)}${card("日志文件", byKind.logs.files)}</div>
-        ${table(["类别", "文件数", "大小"], [
-          ["产物 artifacts", String(byKind.artifacts.files), mb(byKind.artifacts.bytes)],
-          ["日志 logs", String(byKind.logs.files), mb(byKind.logs.bytes)],
-          ["源码 source", String(byKind.source.files), mb(byKind.source.bytes)],
-          ["证据 evidence", String(byKind.evidence.files), mb(byKind.evidence.bytes)],
-        ])}`,
-        true,
-      ),
-    );
-  });
+  app.get("/storage", createReadStorageHandler(operationReads));
 
   // ---- 设置：SSH 公钥 + 提交默认值 ----------------------------------------------
 
@@ -2658,71 +2083,13 @@ export function createAdminServer(
 
   // ---- verification reports -----------------------------------------------------
 
-  app.get("/reports", async (req, reply) => {
-    const auth = requireRole("viewer")(req, reply);
-    if (!auth) return reply;
-    const dir = config.reportsDir;
-    const files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".json")).sort().reverse() : [];
-    const rows = files.map((f) => {
-      let summary = "";
-      try {
-        const j = JSON.parse(readFileSync(join(dir, f), "utf8")) as Record<string, unknown>;
-        summary = String(j["verification"] ?? j["RESULT"] ?? "").slice(0, 80);
-      } catch {
-        summary = "（解析失败）";
-      }
-      return [`<a href="/reports/${escAttr(f)}" class="mono">${esc(f)}</a>`, esc(summary)];
-    });
-    return reply
-      .type("text/html")
-      .send(page(auth, "验证报告", "reports", `<h1>验证证据（verify-reports/）</h1>${table(["文件", "验证项"], rows)}`));
-  });
+  app.get("/reports", createReadReportsHandler(operationReads));
 
-  app.get("/reports/:file", async (req, reply) => {
-    const auth = requireRole("viewer")(req, reply);
-    if (!auth) return reply;
-    const file = basename((req.params as { file: string }).file);
-    const path = join(config.reportsDir, file);
-    if (!existsSync(path) || !file.endsWith(".json")) {
-      return reply.status(404).type("text/html").send(page(auth, "Not found", "reports", `<div class="flash err">报告不存在</div>`));
-    }
-    let content = "";
-    try {
-      content = JSON.stringify(JSON.parse(readFileSync(path, "utf8")), null, 1);
-    } catch {
-      content = readFileSync(path, "utf8");
-    }
-    return reply
-      .type("text/html")
-      .send(page(auth, file, "reports", `<h1>${esc(file)}</h1><pre class="evi">${esc(content)}</pre>`));
-  });
+  app.get("/reports/:file", createReadReportFileHandler(operationReads));
 
   // ---- 审计日志 -----------------------------------------------------------------
 
-  app.get("/audit", async (req, reply) => {
-    const auth = requireRole("admin")(req, reply);
-    if (!auth) return reply;
-    const rows = store.listAudit().map((e) => [
-      fmtTime(e.at),
-      esc(e.actor),
-      pill(e.action),
-      `<span class="mono" data-copy>${esc(e.target)}</span>`,
-      esc(e.detail),
-    ]);
-    return reply
-      .type("text/html")
-      .send(
-        page(
-          auth,
-          "审计日志",
-          "audit",
-          `<h1>审计日志</h1>
-        <p class="muted">管理端所有改变状态的操作都会记录在案（最近 200 条，新的在前）。点击「对象」可复制，15 秒自动刷新。</p>
-        ${table(["时间", "操作者", "动作", "对象", "说明"], rows, "暂无记录")}`,
-          true,
-        ),
-      );
-  });
+  app.get("/audit", createReadAuditHandler(operationReads));
 
   // ---- JSON API (token/session authed, for integrations + auto-refresh) ----------
 
@@ -2732,58 +2099,11 @@ export function createAdminServer(
     return { username: auth.user.username, role: auth.user.role, tenant: auth.user.tenant };
   });
 
-  app.get("/api/v1/summary", async (req, reply) => {
-    const auth = requireRole("viewer")(req, reply);
-    if (!auth) return reply;
-    const tenant = tenantFilter(auth);
-    const jobsRaw = await cp.listJobs(tenant ? { tenant } : {}).catch(() => []);
-    const jobs = asArray<JobLike>(jobsRaw, "jobs");
-    const byState: Record<string, number> = {};
-    for (const j of jobs) byState[j.state ?? "?"] = (byState[j.state ?? "?"] ?? 0) + 1;
-    return { jobs_total: jobs.length, by_state: byState, at: new Date().toISOString() };
-  });
+  app.get("/api/v1/summary", createReadSummaryHandler(operationReads));
 
   // W01 U02 trusted origin: CP I/O occurs inside authenticated Admin,
   // caller-supplied telemetry provenance labels are never accepted as proof.
-  app.get("/api/v1/console/observations", async (req, reply) => {
-    const auth = requireRole("viewer")(req, reply);
-    if (!auth) return reply;
-    // W01 security pin: even historical accounts with a valid session must
-    // never turn a foreign AdminStore tenant into a CP owner read. Neither
-    // the browser nor an old persisted user row may select a deployment.
-    if (!config.effectiveTenant) {
-      return reply.status(503).send({
-        ok: false, error: { code: "unavailable", message: "deployment-effective tenant is not configured" },
-      });
-    }
-    if (auth.user.tenant !== config.effectiveTenant) {
-      return reply.status(403).send({
-        ok: false, error: { code: "forbidden", message: "deployment tenant mismatch" },
-      });
-    }
-    const tenant = config.effectiveTenant;
-    const observedAt = new Date().toISOString();
-    let jobs;
-    try {
-      const raw = await cp.listJobs({ tenant });
-      const rows = asArray<JobLike>(raw, "jobs")
-        .filter((j) => (j.spec?.job?.tenant ?? j.tenant ?? "default") === tenant);
-      jobs = projectJobSummary({
-        tenant, outcome: { kind: "ok" as const, value: rows, observedAt },
-        now: observedAt, maxAgeSeconds: 60,
-      });
-    } catch {
-      jobs = projectJobSummary({
-        tenant, outcome: { kind: "transport_error" as const, message: "CP owner unavailable" },
-      });
-    }
-    // Reuse has no authenticated owner port yet; never promote arbitrary
-    // client-provided hits, saved_bytes, or weak telemetry labels to KNOWN.
-    const reuse = (["oci", "npm", "pypi"] as const).map((ecosystem) =>
-      projectReuseSource({ ecosystem, tenant, telemetry: null, configured: false, supported: false }),
-    );
-    return reply.send({ jobs, reuse });
-  });
+  app.get("/api/v1/console/observations", createReadConsoleObservationsHandler(operationReads));
   // ---- API002 authenticated application API (S4 first holder, #127) ---------
   // Additive registration only: the existing legacy routes above are
   // untouched. The application routes resolve principals through the same
@@ -2891,7 +2211,7 @@ export function createAdminServer(
   });
   for (const link of uiRouter.navLinks()) extraNav.push(link);
 
-  return { app, store, config };
+  return { app, store, config, readContext };
 }
 
 export async function main(): Promise<void> {

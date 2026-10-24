@@ -1,0 +1,10 @@
+pack_id: runx-v0.6.1-CQ06A-jit-25c2d255-r1
+task_id: CQ06A
+issue: '#569'
+branch: task/runx-i569-cq06a
+source_base: 25c2d255336fa045682101615089b8f9e670d0f3
+standard_revision: 584512e8566408bed479192753c12a036309d277
+dependency_completed: { issue: '#568', status: closed, version_commit: '25c2d255336fa045682101615089b8f9e670d0f3' }
+freedom: F0_MECHANICAL_MAX_F1_BOUNDED
+allowed_paths: ['.agent/execution/CQ06A/**', 'packages/admin/src/ui/console-observations.ts', 'packages/admin/src/ui/observations/{types,redaction,core}.ts', 'packages/admin/test/console-observations.test.ts']
+gate: NOT_RUN

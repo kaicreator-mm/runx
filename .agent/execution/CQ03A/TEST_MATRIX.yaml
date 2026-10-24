@@ -1,0 +1,10 @@
+version: v0.6.1
+task: CQ03A
+source_base: 801c1b53473428ebef9e30d054ba52281c075d9b
+status: NOT_RUN
+profiles:
+  - { id: 01, expectation: "Preserve exact named public legacy symbols and ownership; no behavior drift", gate: NOT_RUN }
+  - { id: 02, expectation: "No forbidden authority / runtime side effect / broader access", gate: NOT_RUN }
+  - { id: 03, expectation: "Typecheck source and all affected imports incl consumers", gate: NOT_RUN }
+  - { id: 04, expectation: "Run targeted invariants and negative tests: control-plane tsc; Store + single-active + environment + runtime revisions; error identity and direct import oracles; nonroot real SQLite; reject cycles", gate: NOT_RUN }
+  - { id: 05, expectation: "Required independent exact-head review and Linux nonroot environment when relevant", gate: NOT_RUN }

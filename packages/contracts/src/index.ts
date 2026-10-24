@@ -36,3 +36,6 @@ export * from "./v06-service.ts";
 
 // v0.6 Gateway SSH successor S1 (additive to frozen lanes).
 export * from "./v06-ssh-access.ts";
+
+// v0.6.1 CQ02 shared historical assertion-byte codec; legacy module re-exports remain.
+export * from "./application-assertion-codec.ts";

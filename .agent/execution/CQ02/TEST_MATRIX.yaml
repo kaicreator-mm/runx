@@ -1,0 +1,23 @@
+version: v0.6.1
+task: CQ02
+source_base: 801c1b53473428ebef9e30d054ba52281c075d9b
+status: NOT_RUN
+profiles:
+  - id: CQ02-T01
+    target: frozen literal canonical UTF8 and hex vectors for payload, absent/user/machine subject
+    gate: NOT_RUN
+  - id: CQ02-T02
+    target: original Admin/CP public exports reference equality with shared contracts exports
+    gate: NOT_RUN
+  - id: CQ02-T03
+    target: tamper tenant role path body_sha256 nonce and subject, HMAC fail-closed; null vs undefined
+    gate: NOT_RUN
+  - id: CQ02-T04
+    target: direct contracts, Admin signer and CP verifier existing tests; nonce one-use and clock semantics
+    gate: NOT_RUN
+  - id: CQ02-T05
+    target: contracts/admin/control-plane typecheck and real Node24 Linux direct regression
+    gate: NOT_RUN
+  - id: CQ02-R
+    target: independent crypto-contract exact-SHA source review
+    gate: NOT_RUN

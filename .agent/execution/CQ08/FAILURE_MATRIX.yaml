@@ -1,0 +1,9 @@
+task: CQ08
+policy: fail_closed
+cases:
+ - {fault: reject-fast-promoted-healthy, action: BLOCK}
+ - {fault: absent-config-reaches-hardcoded-host, action: BLOCK}
+ - {fault: http-response-used-as-egress-proof, action: BLOCK}
+ - {fault: timer-leak-or-unbounded-hung-fetch, action: BLOCK}
+ - {fault: unauthorized-data-disclosure-or-tenant-drift, action: BLOCK}
+ - {fault: native-tests-or-review-absent, action: HOLD}

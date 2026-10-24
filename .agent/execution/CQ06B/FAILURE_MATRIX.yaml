@@ -1,0 +1,9 @@
+task: CQ06B
+failure_policy: fail-closed
+cases:
+  - {id: F1, failure: missing-or-renamed-public-export, reaction: reject-and-repair}
+  - {id: F2, failure: job-or-provider-observation-false-health-or-hidden-success, reaction: reject-and-repair}
+  - {id: F3, failure: weak-reuse-provenance-promoted-to-known, reaction: reject-and-repair}
+  - {id: F4, failure: cross-tenant-or-map-key-secret-leak, reaction: reject-and-repair}
+  - {id: F5, failure: runtime-cycle-or-domain-to-facade-import, reaction: reject-and-repair}
+  - {id: F6, failure: nonzero-typecheck-or-admin-tests-or-missing-independent-review, reaction: NOT_RUN-HOLD}

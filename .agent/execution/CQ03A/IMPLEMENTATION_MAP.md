@@ -1,0 +1,4 @@
+# CQ03A implementation source map
+Base source: `801c1b53473428ebef9e30d054ba52281c075d9b` (first CQ00 integrated; baseline untouched product modules).
+Store source sqlite.ts blob 03fec50ade7c7f4d5ddf243f2de5f43b1ba92ce3; CP index.ts blob a993e9e14cd6bb829879fd899941e2513c4def62. Direct Store and package re-exports must share error constructors/record types; sqlite remains sole DatabaseSync owner. No new row codecs in this leaf.
+Architecture: R-ARCH-STORE #563@6287849484 P0/P1/P2=0/0/0. Verify old source anchors against actual JIT HEAD before editing; no sibling PR as an implicit input. Write boundaries: packages/control-plane/src/store/sqlite.ts, packages/control-plane/src/store/records.ts, packages/control-plane/src/store/store-contract.ts, packages/control-plane/src/store/errors.ts, packages/control-plane/src/index.ts, related Store tests.

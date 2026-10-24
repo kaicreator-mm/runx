@@ -1,3 +1,4 @@
+import { isRequestDeadlineExceeded, withWholeRequestDeadline, DEFAULT_CP_DEADLINE_MS } from "./transport/deadline.ts";
 /**
  * Thin control-plane HTTP client for the admin backend (jobs, leases, pool,
  * woodpecker, evidence). Errors surface as CpError with the CP's error code.
@@ -15,12 +16,15 @@ export class CpError extends Error {
 export interface CpClientOptions {
   fetchImpl?: typeof fetch;
   adminToken?: string;
+  /** Whole fetch+body deadline, default 30 seconds; test override only. */
+  deadlineMs?: number;
 }
 
 export class CpClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
   private readonly adminToken: string;
+  private readonly deadlineMs: number;
 
   constructor(baseUrl: string, opts: CpClientOptions = {}) {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
@@ -28,32 +32,51 @@ export class CpClient {
     // after server construction (and runtimes can patch it).
     this.fetchImpl = opts.fetchImpl ?? ((...args: Parameters<typeof fetch>) => globalThis.fetch(...args));
     this.adminToken = opts.adminToken ?? "";
+    this.deadlineMs = opts.deadlineMs ?? DEFAULT_CP_DEADLINE_MS;
   }
 
   private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const resp = await this.fetchImpl(this.baseUrl + path, {
-      method,
-      headers: {
-        // Only declare JSON when there IS a body — Fastify 400s on
-        // content-type: application/json with an empty body (cancel etc.).
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
-        ...(this.adminToken ? { authorization: `Bearer ${this.adminToken}` } : {}),
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    if (!resp.ok) {
-      let code = `http_${resp.status}`;
-      let message = `control plane ${resp.status} for ${method} ${path}`;
-      try {
-        const err = (await resp.json()) as { error?: { code?: string; message?: string } };
-        if (err.error?.code) code = err.error.code;
-        if (err.error?.message) message = err.error.message;
-      } catch {
-        /* keep defaults */
+    try {
+      return await withWholeRequestDeadline(async (signal) => {
+        const resp = await this.fetchImpl(this.baseUrl + path, {
+          method,
+          headers: {
+            // Preserve original per-request Bearer and conditional content-type.
+            ...(body === undefined ? {} : { "content-type": "application/json" }),
+            ...(this.adminToken ? { authorization: `Bearer ${this.adminToken}` } : {}),
+          },
+          body: body === undefined ? undefined : JSON.stringify(body),
+          signal,
+        });
+        if (!resp.ok) {
+          let code = `http_${resp.status}`;
+          let message = `control plane ${resp.status} for ${method} ${path}`;
+          try {
+            const err = (await resp.json()) as { error?: { code?: string; message?: string } };
+            if (err.error?.code) code = err.error.code;
+            if (err.error?.message) message = err.error.message;
+          } catch {
+            /* keep defaults on invalid error bodies, as before */
+          }
+          throw new CpError(resp.status, code, message);
+        }
+        return (await resp.json()) as T;
+      }, this.deadlineMs);
+    } catch (error) {
+      if (isRequestDeadlineExceeded(error)) {
+        // A mutation may already have committed remotely; never suggest an
+        // automatic replay or claim a deterministic failure/no-op.
+        const mutation = method !== "GET" && method !== "HEAD";
+        throw new CpError(
+          504,
+          mutation ? "OUTCOME_UNKNOWN" : "unavailable",
+          mutation
+            ? "OUTCOME_UNKNOWN: control plane mutation completion cannot be determined; do not blindly retry"
+            : "control plane read deadline exceeded",
+        );
       }
-      throw new CpError(resp.status, code, message);
+      throw error;
     }
-    return (await resp.json()) as T;
   }
 
   health(): Promise<unknown> {

@@ -1,0 +1,7 @@
+# CQ05C F0 exact-source read registrar extraction
+
+Source: `version/v0.6.1@d56bbd59e9b6d3d53c6de9803d388d93929fc7fe`; frozen `docs/implementation/v0.6.1/TASK-PACKS.md` CQ05C and prior [Issue #568 R-ARCH preflight](https://github.com/kaicreator-mm/runx/issues/568#issuecomment-6296984409). Native predecessor #567 CLOSED. ADS fixed `584512e8566408bed479192753c12a036309d277`.
+
+Move only the existing GET handlers `/network`, `/storage`, `/reports`, `/reports/:file`, `/audit`, `/api/v1/summary`, `/api/v1/console/observations` to a finite typed injected read registrar; preserve Fastify verb/URL/register order, role/tenant/CSRF, raw response/status/HTML/JSON, SSR errors and synchronous legacy disk reads **as is**. Auth on `/audit` remains admin-only; observations require configured effective tenant, mismatch returns 403 before CP calls. No raw CPClient/AdminStore/AdminRuntime, mutable Store handles, arbitrary tools. Read authority remains with server.ts owner closures.
+
+CQ07A owns later safe async storage scan and explicit admin-only scope. CQ07B owns async reports; CQ08 owns network probe. Do not implement these concerns in CQ05C. Current legacy report viewer authorization is preserved by F0, not a security exception waiver for CQ07. No environment-execution UI duplication. Code+tests only in allowed paths. Node24 Linux real Admin regressions and independent R-ARCH-ADMIN review required; no main until CQ11.

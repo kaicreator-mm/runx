@@ -1,0 +1,10 @@
+version: v0.6.1
+task: CQ01
+source_base: 801c1b53473428ebef9e30d054ba52281c075d9b
+default_gate: NOT_RUN
+failures:
+  - { id: F01, trigger: nonexistent source command or broken link, classification: FAIL, action: correct truthful source references }
+  - { id: F02, trigger: support promoted from config or local health without qualification, classification: FAIL, action: keep four verdict columns separate }
+  - { id: F03, trigger: v0.6.1 called released before CQ11, classification: FAIL, action: mark active development }
+  - { id: F04, trigger: AGENTS/override changed before active sibling pack rebind, classification: PACK_STALE_MATERIAL, action: merge CQ01 last or controller rebind }
+  - { id: F05, trigger: unavailable test not honestly disclosed, classification: NOT_RUN, action: report exact check/not-run evidence }

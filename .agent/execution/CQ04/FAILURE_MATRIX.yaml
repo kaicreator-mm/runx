@@ -1,0 +1,9 @@
+version: v0.6.1
+task: CQ04
+default_gate: NOT_RUN
+failures:
+  - { id: F01, trigger: stale-version-or-predecessor-open, classification: BLOCKED, action: rebind-JIT }
+  - { id: F02, trigger: returned-or-decoded-more-than-two-candidates, classification: FAIL, action: restore-LIMIT2 }
+  - { id: F03, trigger: guessed-tenant-or-foreign-READY-admitted, classification: FAIL, action: stop-and-independent-security-review }
+  - { id: F04, trigger: index-malformed-reopen-or-query-rollback-regression, classification: FAIL, action: preserve-old-database-compatibility }
+  - { id: F05, trigger: local-Node24-Linux-or-independent-review-missing, classification: NOT_RUN, action: do-not-merge }

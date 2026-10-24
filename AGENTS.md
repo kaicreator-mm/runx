@@ -20,7 +20,13 @@ GitHub repository state, Issues/PRs, exact commits and Validation Evidence are e
 - Do not commit cloud credentials, API tokens, SSH private keys, signed URLs or other secrets.
 - Do not reinterpret a Task-level PASS as version Release PASS.
 
-## v0.4 execution (current)
+## Current v0.6.1 engineering-hardening integration
+
+Integration: `version/v0.6.1`. Version controller: [#559](https://github.com/kaicreator-mm/runx/issues/559). Frozen source Task Packs/DAG: `docs/implementation/v0.6.1/` at `08d23d732db490fb3e9dd5682059803237be20ca`; actual execution truth is the live native Issue dependency/readback, issue status and exact branch SHA. `.agent/execution/<TASK>/` JIT packs are branch/HEAD-bound and can become stale. Follow latest controller admission; planned Issue is not a READY dispatch. **CQ00 #560 is completed on the version branch; all other leaf qualification stays independent.** Do not infer version release qualification before CQ11 #576.
+
+`main` remains the stable baseline; task PRs target the version branch and cannot be promoted to main by a local builder. Provider/remote side effects require explicit real-environment authority.
+
+## v0.4 execution (historical; not the active v0.6.1 dispatch)
 
 Integration branch: `version/v0.4.0`. Version tracker: Issue #110.
 

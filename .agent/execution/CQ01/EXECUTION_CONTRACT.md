@@ -1,0 +1,5 @@
+# CQ01 JIT documentation execution
+Authorized on live closed native predecessor #560; exact integration base 801c1b53473428ebef9e30d054ba52281c075d9b, frozen Task Pack 08d23d732db490fb3e9dd5682059803237be20ca, standard ADS v4.14.0; Issue #561 and current GitHub branch state prevail.
+Scope: truthful README/docs current entrypoint, Node/pnpm/workspace commands, config/health/qualification/support in distinct columns; v0.6.1 planned until CQ11; CQ07 storage admin-only, existing report roles, CQ09 UNKNOWN/no blind replay, Native/NFS/Ingress restricted. Preserve historical documents without fabricating absent PRD.
+Write only root README/AGENTS, allowed docs, project overrides and this pack; no runtime code, package, lock, CI or cloud.
+Shared AGENTS/overrides are MATERIAL to other active leaves. CQ01 may be authored now but must merge **last** among current Store/Admin/Signing branches or trigger explicit affected-pack rebind and tests. Evidence and docs link/source-command checks required; no version Release PASS.

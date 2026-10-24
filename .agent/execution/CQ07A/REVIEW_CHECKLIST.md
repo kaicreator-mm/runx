@@ -1,0 +1,11 @@
+# CQ07A independent review checklist
+- [ ] Current exact SHA, native #570 CLOSED, approved files only
+- [ ] GET /storage role requires admin before any IO, no fallback leak to API/HTML
+- [ ] Root trusted config, not request-selected or derived tenant
+- [ ] FD containment or explicitly disabled unsafe traversal, symlinks/races/EACCES
+- [ ] Serial finite work: entries, depth, time, fd close; no sync traversal
+- [ ] COMPLETE vs TRUNCATED vs UNAVAILABLE and null (not false zeros)
+- [ ] Real 10k dir, symlink/outside, replacement race, EACCES, missing root
+- [ ] Existing /reports* viewer policy unchanged, CQ08 ownership respected
+- [ ] Linux Node24 full tests and independent R-ARCH-ADMIN P0/P1/P2
+- [ ] CQ11/main/tag HOLD
