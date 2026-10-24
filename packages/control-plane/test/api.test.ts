@@ -162,6 +162,36 @@ describe("HTTP API", () => {
     }
   });
 
+  it("GET /v1/jobs/:id/logs multi-page walk: every seq exactly once, no gap/overlap at boundaries (T06 F-G02)", async () => {
+    const job = await h.api.inject({ method: "POST", url: "/v1/jobs", payload: makeSpec() });
+    const jobId = job.json().job.job_id as string;
+    const TOTAL = 450;
+    const PAGE = 200; // → windows [0..199][200..399][400..449]
+    for (let seq = 0; seq < TOTAL; seq++) {
+      h.store.insertLog({ job_id: jobId, seq, stream: "stdout", text: `line-${seq}`, at: h.clock.now });
+    }
+
+    // Walk exactly like the Admin does: continuation cursor = last seq of the
+    // previous page (NOT last+1 — the store predicate is `seq > after_seq`).
+    const seen: number[] = [];
+    let cursor: number | undefined;
+    let pages = 0;
+    for (;;) {
+      const suffix = cursor === undefined ? "" : `&after_seq=${cursor}`;
+      const res = await h.api.inject({ method: "GET", url: `/v1/jobs/${jobId}/logs?limit=${PAGE}${suffix}` });
+      expect(res.statusCode).toBe(200);
+      const logs = res.json().logs as { seq: number }[];
+      pages++;
+      for (const l of logs) seen.push(l.seq);
+      if (logs.length < PAGE) break;
+      cursor = logs[logs.length - 1]!.seq;
+      expect(pages).toBeLessThan(10);
+    }
+    // Exact, ordered, gap-free, duplicate-free coverage of the whole history.
+    expect(seen).toEqual(Array.from({ length: TOTAL }, (_, i) => i));
+    expect(pages).toBe(3);
+  });
+
   it("GET /v1/jobs/:id/artifacts lists stored artifacts", async () => {
     const created = await h.api.inject({ method: "POST", url: "/v1/jobs", payload: makeSpec() });
     const jobId = created.json().job.job_id as string;

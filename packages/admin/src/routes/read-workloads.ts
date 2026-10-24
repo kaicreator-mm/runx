@@ -30,10 +30,17 @@ export interface JobsReadPresentation {
  */
 export const JOB_LOG_PAGE_LIMIT = 200;
 
-/** Bounded continuation cursor: garbage/hostile `after_seq` values fall back to 0. */
-function normalizeAfterSeq(raw: unknown): number {
-  const n = typeof raw === "number" ? raw : Number.parseInt(String(raw ?? ""), 10);
-  return Number.isSafeInteger(n) && n > 0 ? n : 0;
+/**
+ * T06 F-G02 continuation cursor. The CP/store predicate is `seq > after_seq`
+ * (log seqs are 0-based), so the FIRST window must omit the cursor entirely —
+ * a literal 0 would silently skip seq 0. Garbage/hostile values fall back to
+ * the beginning; a present value is a real boundary (0 included, e.g. the
+ * second window after seq 0).
+ */
+function parseAfterSeq(raw: unknown): number | undefined {
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  const n = typeof raw === "number" ? raw : Number.parseInt(String(raw), 10);
+  return Number.isSafeInteger(n) && n >= 0 ? n : undefined;
 }
 
 function asArray<T>(value: unknown, key?: string): T[] {
@@ -229,29 +236,42 @@ export function createReadJobDetailHandler(ctx: WorkloadReadContext) {
       return reply.status(403).type("text/html").send(ctx.page403(auth));
     }
     // T06 F-G02: bounded incremental log window — `?after_seq` is the
-    // continuation cursor (validated, capped), the page size is server-fixed.
-    const afterSeq = normalizeAfterSeq((req.query as Record<string, unknown>).after_seq);
+    // continuation cursor (validated; absent/garbage = first window from the
+    // very beginning), the page size is server-fixed.
+    const afterSeq = parseAfterSeq((req.query as Record<string, unknown>).after_seq);
     const [logsRaw, evidenceRaw, artifactsRaw] = await Promise.all([
       ctx.getJobLogs(id, afterSeq, JOB_LOG_PAGE_LIMIT).catch(() => undefined),
       ctx.getJobEvidence(id).catch(() => undefined),
       ctx.getJobArtifacts(id).catch(() => undefined),
     ]);
     const logEntries = asArray<{ seq?: number; stream?: string; text?: string; at?: string }>(logsRaw, "logs");
-    const lastSeq = logEntries.length > 0 && Number.isSafeInteger(logEntries[logEntries.length - 1]?.seq)
-      ? (logEntries[logEntries.length - 1] as { seq: number }).seq
-      : afterSeq;
+    const lastLog = logEntries.length > 0 ? logEntries[logEntries.length - 1] : undefined;
+    const lastSeq = lastLog && Number.isSafeInteger(lastLog.seq) ? (lastLog as { seq: number }).seq : undefined;
+    const firstSeq = logEntries.length > 0 && Number.isSafeInteger(logEntries[0]?.seq)
+      ? (logEntries[0] as { seq: number }).seq
+      : undefined;
+    // Follow-loop cursor rendered back to the browser: the last seq seen, or
+    // "" for "beginning" when the first window was empty (never a literal 0 —
+    // that would skip seq 0 once logs appear).
+    const cursorAttr = lastSeq !== undefined ? String(lastSeq) : afterSeq !== undefined ? String(afterSeq) : "";
     const logs = logEntries
       .map((l) => `<div class="${escAttr(l.stream ?? "")}"><span class="muted">${esc(String(l.at ?? "").slice(11, 19))}</span> ${esc(l.text)}</div>`)
       .join("");
-    // History pager: bounded windows only, anchored on the continuation cursor.
+    // History pager: bounded windows only, anchored on the continuation
+    // cursor. Under `seq > after_seq` the correct next-window cursor is the
+    // LAST SEQ of this window (after_seq=lastSeq+1 would skip that entry).
     const jobBase = `/jobs/${escAttr(id)}`;
-    const olderLink = afterSeq > 0
-      ? `<a class="pg" href="${jobBase}?after_seq=${Math.max(0, afterSeq - JOB_LOG_PAGE_LIMIT)}">‹ 更早</a>`
+    const olderLink = typeof afterSeq === "number" && afterSeq > 0
+      ? (afterSeq - JOB_LOG_PAGE_LIMIT > 0
+          ? `<a class="pg" href="${jobBase}?after_seq=${afterSeq - JOB_LOG_PAGE_LIMIT}">‹ 更早</a>`
+          : `<a class="pg" href="${jobBase}">‹ 更早</a>`)
       : `<span class="pg muted">‹ 更早</span>`;
-    const newerLink = logEntries.length === JOB_LOG_PAGE_LIMIT && lastSeq > afterSeq
-      ? `<a class="pg" href="${jobBase}?after_seq=${lastSeq + 1}">更新 ›</a>`
+    const newerLink = logEntries.length === JOB_LOG_PAGE_LIMIT && lastSeq !== undefined
+      ? `<a class="pg" href="${jobBase}?after_seq=${lastSeq}">更新 ›</a>`
       : `<span class="pg muted">更新 ›</span>`;
-    const rangeLabel = logEntries.length > 0 ? `<span class="pg muted">第 ${afterSeq + 1}–${lastSeq} 条</span>` : "";
+    const rangeLabel = firstSeq !== undefined && lastSeq !== undefined
+      ? `<span class="pg muted">seq ${firstSeq}–${lastSeq}${afterSeq === undefined ? "（最早）" : ""}</span>`
+      : "";
     const artifacts = asArray<{ id?: string; kind?: string; uri?: string; size_bytes?: number | null; sha256?: string | null }>(artifactsRaw, "artifacts").map((a) => [
       esc(a.kind ?? ""),
       `<span class="mono">${esc(a.uri ?? "")}</span>`,
@@ -275,7 +295,7 @@ export function createReadJobDetailHandler(ctx: WorkloadReadContext) {
       <h2>运行输出</h2>
       <p class="muted">日志 3 秒自动跟随（上滚暂停；分页加载，每次最多 ${JOB_LOG_PAGE_LIMIT} 条）</p>
       <div class="pager">${olderLink}${newerLink}${rangeLabel}</div>
-      <div class="logs" id="logs" data-follow="1" data-last-seq="${escAttr(String(lastSeq))}">${logs || '<span class="muted">（暂无输出）</span>'}</div>
+      <div class="logs" id="logs" data-follow="1" data-last-seq="${escAttr(cursorAttr)}">${logs || '<span class="muted">（暂无输出）</span>'}</div>
       ${costCards}
       <h2>结果</h2>
       <pre class="evi">${esc(JSON.stringify(j.result ?? { state: j.state, attempt: j.attempt, lease_id: j.lease_id }, null, 1))}</pre>

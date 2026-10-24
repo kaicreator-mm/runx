@@ -101,20 +101,25 @@ export class CpClient {
     return this.call("GET", `/v1/jobs/${encodeURIComponent(id)}`);
   }
   /**
-   * Bounded incremental log page (T06 F-G02): fetch entries with
-   * seq > afterSeq, capped at an explicit `limit` (clamped to
+   * Bounded incremental log page (T06 F-G02): fetch entries after the
+   * continuation cursor, capped at an explicit `limit` (clamped to
    * CP_LOG_LIST_MAX_LIMIT; an invalid limit is omitted so the CP applies its
-   * own bounded default). The CP enforces the same bounds server-side.
+   * own bounded default). Cursor semantics match the CP/store predicate
+   * `seq > after_seq`: an absent/invalid cursor omits the param entirely so
+   * the read starts at the beginning (seq 0); a present cursor — 0 included —
+   * is a real boundary (seq 0 itself is then excluded, e.g. the follow poll
+   * after a window that already rendered seq 0).
    */
-  getJobLogs(id: string, afterSeq = 0, limit?: number): Promise<unknown> {
-    const seq = Number.isInteger(afterSeq) && afterSeq > 0 ? afterSeq : 0;
-    const qs = new URLSearchParams({ after_seq: String(seq) });
-    if (limit !== undefined) {
-      if (Number.isInteger(limit) && limit >= 1) {
-        qs.set("limit", String(Math.min(limit, CP_LOG_LIST_MAX_LIMIT)));
-      }
+  getJobLogs(id: string, afterSeq?: number, limit?: number): Promise<unknown> {
+    const qs = new URLSearchParams();
+    if (typeof afterSeq === "number" && Number.isSafeInteger(afterSeq) && afterSeq >= 0) {
+      qs.set("after_seq", String(afterSeq));
     }
-    return this.call("GET", `/v1/jobs/${encodeURIComponent(id)}/logs?${qs.toString()}`);
+    if (typeof limit === "number" && Number.isInteger(limit) && limit >= 1) {
+      qs.set("limit", String(Math.min(limit, CP_LOG_LIST_MAX_LIMIT)));
+    }
+    const suffix = qs.size > 0 ? `?${qs.toString()}` : "";
+    return this.call("GET", `/v1/jobs/${encodeURIComponent(id)}/logs${suffix}`);
   }
   getJobEvidence(id: string): Promise<unknown> {
     return this.call("GET", `/v1/jobs/${encodeURIComponent(id)}/evidence`);

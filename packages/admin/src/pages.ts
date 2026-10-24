@@ -211,7 +211,11 @@ const CLIENT_JS = `<script>
     followBusy = true;
     try {
       var url = new URL(location.href);
-      url.searchParams.set("after_seq", cursor);
+      if (cursor !== "") {
+        url.searchParams.set("after_seq", cursor); // 真实游标:取 seq > cursor 的一页
+      } else {
+        url.searchParams.delete("after_seq"); // 空游标=从头取第一页(谓词是 seq > after_seq,字面 0 会漏掉 seq 0)
+      }
       var resp = await fetch(url);
       if (!resp.ok) return;
       var doc = new DOMParser().parseFromString(await resp.text(), "text/html");
