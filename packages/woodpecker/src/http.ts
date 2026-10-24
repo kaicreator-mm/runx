@@ -13,8 +13,12 @@
  * - 4xx are NOT retried (401 -> unauthorized, 404/405 -> not_found, ...).
  *
  * Deadline policy (F-E01): one whole-request deadline covers the response
- * headers AND the body read; a stalled body terminates with the same typed
- * timeout error instead of hanging the scaler tick forever.
+ * headers, the body read AND the parse stage — the timer is cleared in a
+ * per-attempt `finally` (no path leaks it), and a parse that finishes after
+ * the deadline elapses is discarded in favor of the typed timeout. JSON.parse
+ * and schema parse are synchronous and cannot be preempted mid-flight; the
+ * parse input is therefore size-bounded (`maxResponseBytes`) instead, which
+ * keeps the unpreemptable stage bounded.
  */
 import { z } from "zod";
 import { EcfError } from "@ecf/contracts";
@@ -79,6 +83,13 @@ export interface RequestOptions {
    * ambiguous and a blind retry could mint a second provider effect.
    */
   idempotent?: boolean;
+  /**
+   * Upper bound for a successful response body before it is parsed
+   * (code-unit approximation of the UTF-8 size). The JSON/schema parse stage
+   * is synchronous and cannot be interrupted, so the parse INPUT is bounded
+   * instead; oversized responses fail with a typed provider_error.
+   */
+  maxResponseBytes?: number;
 }
 
 function mapHttpStatus(api: string, method: string, path: string, status: number, body: string): EcfError {
@@ -94,6 +105,8 @@ function mapHttpStatus(api: string, method: string, path: string, status: number
   return new EcfError("provider_error", `${where}: request failed`, details);
 }
 
+export const DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+
 export async function requestJson<T>(
   fetchImpl: FetchLike,
   baseUrl: string,
@@ -108,6 +121,7 @@ export async function requestJson<T>(
   const retryBaseMs = opts.retryBaseMs ?? 200;
   const sleeper = opts.sleeper ?? defaultSleeper;
   const api = opts.api ?? "http";
+  const maxResponseBytes = opts.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
   // F-E02 retry policy: only explicitly idempotent calls are retried on
   // 5xx / connection-level failure. A non-idempotent mutation fails on its
   // first ambiguous outcome; reconciliation happens above this layer.
@@ -122,11 +136,18 @@ export async function requestJson<T>(
     let res: FetchResponseLike;
     let timedOut = false;
     const controller = new AbortController();
-    // ONE whole-request deadline (F-E01): it covers the response headers AND
-    // the body read/parse below. The timer is only cleared after the body has
-    // been read (or the deadline has fired), so a stalled body cannot hang a
-    // scaler tick forever.
+    // ONE whole-request deadline (F-E01): it covers the response headers, the
+    // body read AND the JSON/schema parse stage. The timer is cleared ONLY in
+    // the per-attempt `finally`, so no path (return, retry, typed throw) can
+    // leak it. JSON.parse and the schema parse are synchronous and cannot be
+    // preempted mid-flight; deadline ownership over that stage means (a) the
+    // timer stays armed while it runs, (b) a result produced after the
+    // deadline elapsed is DISCARDED in favor of the typed timeout (clock
+    // check, since the blocked event loop defers the timer callback), and
+    // (c) the parse input is size-bounded so the unpreemptable stage stays
+    // bounded. A stalled body cannot hang a scaler tick forever.
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadlineAt = Date.now() + timeoutMs;
     const timeoutPromise = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
         timedOut = true;
@@ -134,78 +155,104 @@ export async function requestJson<T>(
         reject(new Error("__ecf_request_timeout__"));
       }, timeoutMs);
     });
+    // A deadline firing while the synchronous parse stage blocks the event
+    // loop must never surface as an unhandled rejection.
+    timeoutPromise.catch(() => {});
+    // Per-stage typed timeout messages (headers / body / parse) — same
+    // deadline, same non-retry policy.
+    const deadlineError = (stage: "request" | "reading response body" | "parsing response"): EcfError =>
+      new EcfError("provider_error", `${api} request timed out after ${timeoutMs}ms ${stage}: ${method} ${path}`);
+    const deadlineExceeded = (): boolean => timedOut || Date.now() > deadlineAt;
     try {
-      res = await Promise.race([
-        fetchImpl(url, {
-          method,
-          headers: {
-            Authorization: `Bearer ${adminToken}`,
-            Accept: "application/json",
-            ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}),
-          },
-          ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
-          signal: controller.signal,
-        }),
-        timeoutPromise,
-      ]);
-    } catch (err) {
-      clearTimeout(timer);
-      if (timedOut) {
-        // Timeouts are not retried: the scaler tick loop is the retry budget.
-        throw new EcfError("provider_error", `${api} request timed out after ${timeoutMs}ms: ${method} ${path}`);
+      try {
+        res = await Promise.race([
+          fetchImpl(url, {
+            method,
+            headers: {
+              Authorization: `Bearer ${adminToken}`,
+              Accept: "application/json",
+              ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}),
+            },
+            ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
+            signal: controller.signal,
+          }),
+          timeoutPromise,
+        ]);
+      } catch (err) {
+        if (timedOut) {
+          // Timeouts are not retried: the scaler tick loop is the retry budget.
+          throw deadlineError("request");
+        }
+        lastError = new EcfError("provider_error", `${api} request failed: ${method} ${path}: ${errorMessage(err)}`);
+        if (!retryable) throw lastError; // non-idempotent mutation: never a blind retry
+        continue; // connection-level failure: retryable
       }
-      lastError = new EcfError("provider_error", `${api} request failed: ${method} ${path}: ${errorMessage(err)}`);
-      if (!retryable) throw lastError; // non-idempotent mutation: never a blind retry
-      continue; // connection-level failure: retryable
-    }
 
-    let text = "";
-    try {
-      text = await Promise.race([res.text(), timeoutPromise]);
-    } catch {
-      clearTimeout(timer);
-      if (timedOut) {
-        // Stalled body / late chunks: same whole-request deadline, typed error.
+      let text = "";
+      try {
+        text = await Promise.race([res.text(), timeoutPromise]);
+      } catch {
+        if (timedOut) {
+          // Stalled body / late chunks: same whole-request deadline, typed error.
+          throw deadlineError("reading response body");
+        }
+        // Body read failed without a deadline fire (connection reset mid-body):
+        // keep the historical bounded semantics — proceed as if the body were
+        // empty so the status mapping still classifies the response.
+      }
+
+      if (res.status >= 500) {
+        lastError = new EcfError("provider_error", `${api} server error ${res.status}: ${method} ${path}`, {
+          status: res.status,
+          body: text.slice(0, 2000),
+        });
+        if (!retryable) throw lastError; // non-idempotent mutation: outcome ambiguous
+        continue; // 5xx: retry with exponential backoff
+      }
+      if (!res.ok) throw mapHttpStatus(api, method, path, res.status, text);
+
+      // Response-size bound (F-E01): the parse stage is synchronous and cannot
+      // be interrupted, so the parse INPUT is bounded instead. text.length is
+      // a code-unit approximation (a lower bound of the UTF-8 byte size), and
+      // the read itself is already capped by the deadline above.
+      if (text.length > maxResponseBytes) {
         throw new EcfError(
           "provider_error",
-          `${api} request timed out after ${timeoutMs}ms reading response body: ${method} ${path}`,
+          `${api} response too large (${text.length} chars > ${maxResponseBytes} limit): ${method} ${path}`,
+          { status: res.status },
         );
       }
-      // Body read failed without a deadline fire (connection reset mid-body):
-      // keep the historical bounded semantics — proceed as if the body were
-      // empty so the status mapping still classifies the response.
-    }
-    clearTimeout(timer);
 
-    if (res.status >= 500) {
-      lastError = new EcfError("provider_error", `${api} server error ${res.status}: ${method} ${path}`, {
-        status: res.status,
-        body: text.slice(0, 2000),
-      });
-      if (!retryable) throw lastError; // non-idempotent mutation: outcome ambiguous
-      continue; // 5xx: retry with exponential backoff
-    }
-    if (!res.ok) throw mapHttpStatus(api, method, path, res.status, text);
-
-    let raw: unknown;
-    if (text.trim().length === 0) {
-      raw = undefined; // e.g. 204 responses
-    } else {
+      let raw: unknown;
+      if (text.trim().length === 0) {
+        raw = undefined; // e.g. 204 responses
+      } else {
+        try {
+          raw = JSON.parse(text);
+        } catch {
+          if (deadlineExceeded()) throw deadlineError("parsing response");
+          throw new EcfError("provider_error", `${api} returned invalid JSON: ${method} ${path}`, {
+            status: res.status,
+          });
+        }
+      }
+      let parsed: T;
       try {
-        raw = JSON.parse(text);
-      } catch {
-        throw new EcfError("provider_error", `${api} returned invalid JSON: ${method} ${path}`, {
-          status: res.status,
+        parsed = parse(raw);
+      } catch (err) {
+        if (deadlineExceeded()) throw deadlineError("parsing response");
+        if (err instanceof EcfError) throw err;
+        throw new EcfError("provider_error", `${api} response failed schema validation: ${method} ${path}`, {
+          error: errorMessage(err),
         });
       }
-    }
-    try {
-      return parse(raw);
-    } catch (err) {
-      if (err instanceof EcfError) throw err;
-      throw new EcfError("provider_error", `${api} response failed schema validation: ${method} ${path}`, {
-        error: errorMessage(err),
-      });
+      // The schema parse finished INSIDE the deadline — otherwise the outcome
+      // is a deadline violation, not a result (late parse results are never
+      // served; see the parse-stage ownership note above).
+      if (deadlineExceeded()) throw deadlineError("parsing response");
+      return parsed;
+    } finally {
+      clearTimeout(timer);
     }
   }
   throw lastError ?? new EcfError("internal", `${api}: request loop ended without result: ${method} ${path}`);

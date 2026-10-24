@@ -37,20 +37,6 @@ export function isReservedWoodpeckerEnvKey(key: string): boolean {
  */
 export const PORTABLE_ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-/** Reserved-key variants: case-insensitive collisions with a reserved name. */
-export function isReservedWoodpeckerEnvKeyVariant(key: string): boolean {
-  const upper = key.toUpperCase();
-  return (RESERVED_WOODPECKER_ENV_KEYS as readonly string[]).some((reserved) => reserved.toUpperCase() === upper);
-}
-
-/**
- * Value grammar: control characters (newline/CR/tabs/NUL/...) would inject
- * whole `KEY=VALUE` lines into the systemd EnvironmentFile, and `"`/`\` can
- * break its double-quoting — all rejected fail-closed. Everything else stays
- * value-legal and is still correctly quoted by the renderers.
- */
-const ENV_VALUE_FORBIDDEN = /[\u0000-\u001f\u007f"\\]/;
-
 /** Typed problem for a caller-supplied env key, or null when portable. */
 export function envKeyProblem(key: string): string | null {
   if (!PORTABLE_ENV_KEY_PATTERN.test(key)) {
@@ -62,12 +48,28 @@ export function envKeyProblem(key: string): string | null {
   return null;
 }
 
+/** Reserved-key variants: case-insensitive collisions with a reserved name. */
+export function isReservedWoodpeckerEnvKeyVariant(key: string): boolean {
+  const upper = key.toUpperCase();
+  return (RESERVED_WOODPECKER_ENV_KEYS as readonly string[]).some((reserved) => reserved.toUpperCase() === upper);
+}
+
+/**
+ * Value grammar: only control characters that can INJECT lines/headers are
+ * refused (CR/LF, NUL and the rest of C0 except the horizontal tab, plus
+ * DEL). Double quotes and backslashes are LEGAL values: the renderers escape
+ * them correctly (systemd double-quoted `\\`/`\"`, POSIX single quoting), so
+ * newline/KEY=... injection stays impossible without banning legitimate
+ * configuration.
+ */
+const ENV_VALUE_FORBIDDEN = /[\u0000-\u0008\u000A-\u001F\u007F]/;
+
 /** Typed problem for a caller-supplied env value, or null when safe. */
 export function envValueProblem(key: string, value: string): string | null {
   if (ENV_VALUE_FORBIDDEN.test(value)) {
     return (
-      `env value for ${JSON.stringify(key)} must not contain control characters, double quotes or backslashes ` +
-      "(newline/KEY=VALUE smuggling and EnvironmentFile quote-escape injection)"
+      `env value for ${JSON.stringify(key)} must not contain line-injecting control characters ` +
+      "(CR/LF/NUL/... — newline and KEY=VALUE smuggling); quotes and backslashes are accepted and escaped by the renderers"
     );
   }
   return null;
@@ -229,7 +231,12 @@ export function renderUserData(spec: BootstrapSpec): string {
   const envFlags = envAssignments(spec)
     .map((flag) => `  ${flag}`)
     .join(" \\\n");
-  // systemd EnvironmentFile form (host-agent path on baked images).
+  // systemd EnvironmentFile form (host-agent path on baked images). Values
+  // outside the plain-token set are DOUBLE-QUOTED, and because systemd
+  // processes backslash escapes inside double quotes, `\` and `"` are escaped
+  // (`\\`, `\"`) — a caller value can never terminate the quoting or inject a
+  // new `KEY=VALUE` line (line-injecting control characters are refused at
+  // admission; F-E03).
   const envFile = Object.entries({
     WOODPECKER_SERVER: spec.woodpecker_server,
     WOODPECKER_AGENT_SECRET: spec.agent_token,
@@ -241,7 +248,11 @@ export function renderUserData(spec: BootstrapSpec): string {
     // one-workflow invariants win structurally even for unvalidated input
     ...withoutReservedEnv(spec.env),
   })
-    .map(([k, v]) => (/^[A-Za-z0-9_.:@\/-]*$/.test(v) ? `${k}=${v}` : `${k}="${v.replace(/"/g, '\\"')}"`))
+    .map(([k, v]) =>
+      /^[A-Za-z0-9_.:@\/-]*$/.test(v)
+        ? `${k}=${v}`
+        : `${k}="${v.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`,
+    )
     .join("\n");
   const lines: string[] = [
     "#!/bin/bash",

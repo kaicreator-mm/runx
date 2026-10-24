@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { EcfError } from "@ecf/contracts";
 import { HttpWoodpeckerClient } from "../src/client.ts";
+import { requestJson } from "../src/http.ts";
 import type { FetchInitLike, FetchLike, FetchResponseLike } from "../src/http.ts";
 
 function res(status: number, body?: unknown): FetchResponseLike {
@@ -284,6 +285,57 @@ describe("HttpWoodpeckerClient", () => {
     resolveText(JSON.stringify({ pending: 9, running: 9, waiting_on_deps: 9 }));
     await new Promise((resolve) => setTimeout(resolve, 20));
     await expect(pending).rejects.toThrowError(/timed out after 30ms/);
+  });
+
+  it("keeps deadline ownership through the parse stage: a parse finishing after the deadline is discarded (F-E01)", async () => {
+    const fetchImpl: FetchLike = async () => ({
+      status: 200,
+      ok: true,
+      // Headers + body arrive quickly, but well inside the deadline.
+      text: async () => JSON.stringify({ pending: 1, running: 0, waiting_on_deps: 0 }),
+    });
+    // Synchronous schema parse that blocks PAST the deadline: the timer cannot
+    // preempt it, but deadline ownership means the late result is discarded.
+    const spinParse = (raw: unknown): unknown => {
+      const start = Date.now();
+      while (Date.now() - start < 120) {
+        /* busy-wait past the 40ms deadline */
+      }
+      return raw;
+    };
+    const pending = requestJson(fetchImpl, "https://wp.example.com", "/api/queue/info", "t", spinParse, {
+      timeoutMs: 40,
+      api: "woodpecker",
+    });
+    await expectEcfError(pending, "provider_error", /timed out after 40ms parsing response/);
+  });
+
+  it("clears the attempt timer on every path — a fast parse inside the deadline still succeeds (F-E01)", async () => {
+    const fetchImpl: FetchLike = async () => ({
+      status: 200,
+      ok: true,
+      text: async () => JSON.stringify({ pending: 1, running: 0, waiting_on_deps: 0 }),
+    });
+    const parsed = await requestJson(fetchImpl, "https://wp.example.com", "/api/queue/info", "t", (raw) => raw, {
+      timeoutMs: 5_000,
+      api: "woodpecker",
+    });
+    expect(parsed).toEqual({ pending: 1, running: 0, waiting_on_deps: 0 });
+  });
+
+  it("bounds the parse input: an oversized successful response is a typed error and never parsed (F-E01)", async () => {
+    let parseCalls = 0;
+    const bigBody = "x".repeat(1000);
+    const fetchImpl: FetchLike = async () => ({ status: 200, ok: true, text: async () => bigBody });
+    await expectEcfError(
+      requestJson(fetchImpl, "https://wp.example.com", "/api/queue/info", "t", () => {
+        parseCalls++;
+        return null;
+      }, { timeoutMs: 1_000, maxResponseBytes: 64, api: "woodpecker" }),
+      "provider_error",
+      /response too large \(1000 chars > 64 limit\)/,
+    );
+    expect(parseCalls).toBe(0);
   });
 
   // -------------------------------------------------------------------------
