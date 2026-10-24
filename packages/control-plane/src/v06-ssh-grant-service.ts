@@ -45,6 +45,11 @@ export interface V06SshGrantServicePorts {
     principal_ref: string; effective_tenant: string; deployment_id: string;
     target: V06SshTargetSnapshot;
   }): Promise<boolean>;
+  /** Trusted operator OS S3 fencer callback, not HTTP/client-provided.
+   * Return false/throw unless every previously-bound live SSH session is
+   * verified terminated. Absent is the legacy S1 grant-only capability, not
+   * a claim that S3 live revocation has been qualified. */
+  fenceGrantSessions?: (grantId: string) => Promise<boolean>;
   now: () => string;
   newGrantId?: () => string;
 }
@@ -310,15 +315,24 @@ export function createV06SshGrantService(ports: V06SshGrantServicePorts) {
           (grant.principal_ref !== principal.principal_id && principal.role !== "admin")) {
         return { state: "DENIED" };
       }
-      if (grant.state === "REVOKED") return { state: "REVOKED" };
-      if (grant.state !== "ACTIVE") return { state: "DENIED" };
-      try {
-        ports.store.transitionV06SshAccessGrant({
-          grant_id: grantId, expected_revision: grant.revision,
-          terminal_state: "REVOKED", updated_at: ports.now(),
-        });
-        return { state: "REVOKED" };
-      } catch { return { state: "UNAVAILABLE" }; }
+      if (grant.state !== "REVOKED" && grant.state !== "ACTIVE") return { state: "DENIED" };
+      // First close durable authorization so all NEW SSH admissions refuse.
+      // S3 callers also need proof that *existing* tunnels were fenced.
+      // A retry of an already-REVOKED row must retry a failed OS fence.
+      if (grant.state === "ACTIVE") {
+        try {
+          ports.store.transitionV06SshAccessGrant({
+            grant_id: grantId, expected_revision: grant.revision,
+            terminal_state: "REVOKED", updated_at: ports.now(),
+          });
+        } catch { return { state: "UNAVAILABLE" }; }
+      }
+      if (ports.fenceGrantSessions != null) {
+        try {
+          if (!(await ports.fenceGrantSessions(grantId))) return { state: "UNAVAILABLE" };
+        } catch { return { state: "UNAVAILABLE" }; }
+      }
+      return { state: "REVOKED" };
     },
   };
 }

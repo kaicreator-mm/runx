@@ -122,7 +122,7 @@ export interface ControlPlaneDeps {
    * verified operator composition, NEVER ecf.config.json or caller HTTP/MCP.
    * Absent => SSH access stays disabled, with no EIP fallback. */
   v06SshGateway?: Pick<V06SshGrantServicePorts,
-    "gateway" | "canAccessInstance" | "isClientGatewayKeyApproved" | "isPrincipalCurrent" | "newGrantId"> & {
+    "gateway" | "canAccessInstance" | "isClientGatewayKeyApproved" | "isPrincipalCurrent" | "newGrantId" | "fenceGrantSessions"> & {
     resolver: V06TrustedSshTargetResolver;
   };
   /** Privileged in-process Build Host binding, never HTTP/MCP/tenant config. */
@@ -697,6 +697,7 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
       isClientGatewayKeyApproved: trusted.isClientGatewayKeyApproved,
       isPrincipalCurrent: trusted.isPrincipalCurrent, now: clock,
       ...(trusted.newGrantId == null ? {} : { newGrantId: trusted.newGrantId }),
+      ...(trusted.fenceGrantSessions == null ? {} : { fenceGrantSessions: trusted.fenceGrantSessions }),
     });
   }
   // CJ7: a qualified trusted operator can EXPLICITLY invoke publish() through

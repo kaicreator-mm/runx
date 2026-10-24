@@ -18,7 +18,7 @@ const principal = {
 };
 const input = { instance_id: "instance-a", client_gateway_key_fingerprint: fp("b") };
 
-function rig() {
+function rig(fenceGrantSessions?: (grantId: string) => Promise<boolean>) {
   const store = new SqliteStore(":memory:");
   let current = target;
   let calls = 0;
@@ -43,6 +43,7 @@ function rig() {
     gateway: { id: "gateway-a", host_key_fingerprint: fp("a") },
     store, reader, canAccessInstance: acl,
     isClientGatewayKeyApproved: keyApproved, isPrincipalCurrent: present,
+    ...(fenceGrantSessions == null ? {} : { fenceGrantSessions }),
     now: () => clock,
     newGrantId: () => "grant-" + ++id,
   });
@@ -266,6 +267,22 @@ describe("SSH S1 CP Grant issuer and Gateway currentness", () => {
       });
       expect(await x.service.currentGrant(principal, "grant-1"))
         .toEqual({ state: "DENIED", reason: "Grant changed during currentness read" });
+    } finally { x.close(); }
+  });
+
+  it("S3 revocation reports UNAVAILABLE until exact live sessions are fenced, including same-key retry", async () => {
+    const fencer = vi.fn(async () => false).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const x = rig(fencer);
+    try {
+      const issued = await x.service.issue(principal, input);
+      expect(issued.state).toBe("ISSUED");
+      expect((await x.service.revoke(principal, "grant-1")).state).toBe("UNAVAILABLE");
+      expect(x.store.getV06SshAccessGrant("grant-1")?.state).toBe("REVOKED");
+      // Authorization is already durably gone while the OS session fence is uncertain.
+      expect((await x.service.admitGatewayKey(fp("b"))).state).toBe("DENIED");
+      expect((await x.service.revoke(principal, "grant-1")).state).toBe("REVOKED");
+      expect(fencer).toHaveBeenCalledTimes(2);
+      expect(fencer).toHaveBeenCalledWith("grant-1");
     } finally { x.close(); }
   });
 
