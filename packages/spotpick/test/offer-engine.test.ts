@@ -161,3 +161,100 @@ describe("SpotpickOfferEngine", () => {
     expect(east?.offer.startup_observation?.p50_seconds).toBeGreaterThan(0);
   });
 });
+
+// ---------------------------------------------------------------------------
+// F-C06: outage results are never cached as healthy capacity; cached degraded
+// facts stay visible; cache growth is bounded with deterministic eviction.
+// ---------------------------------------------------------------------------
+
+describe("SpotpickOfferEngine outage/degradation cache semantics (F-C06)", () => {
+  const req2: ComputeRequirement = ComputeRequirementSchema.parse({ cpu: 2, memory_gib: 4, max_seconds: 3600 });
+
+  class OutageFake extends FakeProvider {
+    listCalls = 0;
+    down = true;
+    override async listOffers(r: ComputeRequirement) {
+      this.listCalls++;
+      if (this.down) throw new Error("provider API down");
+      return FakeProvider.prototype.listOffers.call(this, r);
+    }
+  }
+
+  it("a total-provider outage is NOT cached as healthy: every collect re-queries and keeps the warnings", async () => {
+    let now = Date.parse("2026-01-01T00:00:00Z");
+    const reg = new InMemoryProviderRegistry();
+    const provider = new OutageFake({ name: "fake" });
+    reg.register(provider);
+    const engine = new SpotpickOfferEngine(reg, { cacheTtlMs: 60_000, clock: () => now });
+
+    const first = await engine.collect(req2);
+    expect(first.offers).toEqual([]);
+    expect(first.warnings).toHaveLength(1);
+    expect(first.fromCache).toBe(false);
+
+    now += 10_000; // well within TTL — an outage must not be served as capacity
+    const second = await engine.collect(req2);
+    expect(second.fromCache).toBe(false);
+    expect(second.offers).toEqual([]);
+    expect(second.warnings).toHaveLength(1); // degraded state stays visible
+    expect(provider.listCalls).toBe(2); // pre-fix: served from cache with warnings dropped
+  });
+
+  it("a partial degradation caches the offers but preserves the warnings on cache hits", async () => {
+    let now = Date.parse("2026-01-01T00:00:00Z");
+    const reg = new InMemoryProviderRegistry();
+    reg.register(new CountingFake({ name: "healthy" }));
+    reg.register(stubProvider("broken", { listOffers: async () => { throw new Error("boom"); } }));
+    const engine = new SpotpickOfferEngine(reg, { cacheTtlMs: 60_000, clock: () => now });
+
+    const first = await engine.collect(req2);
+    expect(first.offers.length).toBeGreaterThan(0);
+    expect(first.warnings).toHaveLength(1);
+
+    now += 10_000;
+    const cached = await engine.collect(req2);
+    expect(cached.fromCache).toBe(true);
+    expect(cached.offers).toEqual(first.offers);
+    expect(cached.warnings).toHaveLength(1); // pre-fix: warnings silently dropped
+    expect(cached.warnings[0]?.provider).toBe("broken");
+  });
+
+  it("recovery from a total outage replaces the stale outage state with fresh capacity", async () => {
+    let now = Date.parse("2026-01-01T00:00:00Z");
+    const reg = new InMemoryProviderRegistry();
+    const provider = new OutageFake({ name: "fake" });
+    reg.register(provider);
+    const engine = new SpotpickOfferEngine(reg, { cacheTtlMs: 60_000, clock: () => now });
+    expect((await engine.collect(req2)).warnings).toHaveLength(1);
+
+    provider.down = false;
+    now += 10_000;
+    const recovered = await engine.collect(req2);
+    expect(recovered.fromCache).toBe(false);
+    expect(recovered.warnings).toEqual([]);
+    expect(recovered.offers.length).toBeGreaterThan(0);
+  });
+
+  it("cache growth is bounded with deterministic oldest-entry eviction", async () => {
+    const now = Date.parse("2026-01-01T00:00:00Z");
+    const reg = new InMemoryProviderRegistry();
+    reg.register(new CountingFake({ name: "fake" }));
+    const engine = new SpotpickOfferEngine(reg, { clock: () => now, cacheTtlMs: 60_000 });
+    // default bound sanity: the engine exposes its configured bound
+    expect(engine.maxCacheEntries).toBeGreaterThan(0);
+
+    const bounded = new SpotpickOfferEngine(reg, { clock: () => now, cacheTtlMs: 60_000, maxCacheEntries: 2 });
+    const r1 = ComputeRequirementSchema.parse({ cpu: 1, memory_gib: 1, max_seconds: 60 });
+    const r2 = ComputeRequirementSchema.parse({ cpu: 2, memory_gib: 2, max_seconds: 60 });
+    const r3 = ComputeRequirementSchema.parse({ cpu: 3, memory_gib: 3, max_seconds: 60 });
+    await bounded.collectOffers(r1);
+    await bounded.collectOffers(r2);
+    await bounded.collectOffers(r3); // evicts r1 (oldest), keeps r2, r3
+    expect(bounded.cacheSize).toBe(2);
+    // r1 was evicted → re-collected from the provider; r2/r3 still cached
+    const p = reg.get("fake") as CountingFake;
+    expect(p.listCalls).toBe(3);
+    await bounded.collectOffers(r2);
+    expect(p.listCalls).toBe(3); // r2 survived
+  });
+});

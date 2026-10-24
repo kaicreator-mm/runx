@@ -86,6 +86,28 @@ export const ACTION_TIMER_MIN_LEAD_SECONDS = 300;
 export const TIMER_ACTION_TERMINATE = "TerminateInstances";
 
 /**
+ * F-C04: API error codes whose acquire outcome is effect-ambiguous (the
+ * instance may exist despite the error) — recoverable/indeterminate, never a
+ * definitive failure. Empty code (transport/SDK layer) is handled separately.
+ */
+export const INDETERMINATE_ACQUIRE_CODE =
+  /timeout|network|throttl|requestlimit|limitexceeded|internalerror|unavailable|slowdown/i;
+
+/**
+ * Bounded re-observation budget for duplicate-token ownership recovery
+ * (F-C03): a missing ownership tag can be cloud tag-lag, so the describe is
+ * retried this many times before reporting an indeterminate outcome.
+ */
+export const DUPLICATE_RECOVERY_DESCRIBE_ATTEMPTS = 3;
+
+/** One DescribeInstances observation, classified for duplicate recovery. */
+type DuplicateObservation =
+  | { kind: "owned"; instance: CvmInstance }
+  | { kind: "conflict"; instanceId: string; reason: string }
+  | { kind: "unconfirmable"; instanceId: string }
+  | { kind: "absent" };
+
+/**
  * Bounded re-observation budget for break-glass EIP describes (D001 review
  * P1-02): a transiently empty/stale DescribeAddresses on a recorded
  * allocation — or a release whose effect has not converged yet — is retried
@@ -336,7 +358,9 @@ export class TencentLifecycle implements ProviderLifecycle {
       const resp = await client.RunInstances(params);
       const id = resp.InstanceIdSet?.[0];
       if (!id) {
-        return { status: "failed", message: "RunInstances returned no instance id" };
+        // No instance id in the response: the effect is unproven — the launch
+        // may still have landed (F-C04: ID-less success is unrepresentable).
+        return { status: "retry_later", message: "RunInstances returned no instance id; outcome indeterminate" };
       }
       // §17.4 provider-side deadman at lease expiry (best-effort, G4/AC7).
       await this.scheduleDeadman(client, id, lease.expires_at);
@@ -346,6 +370,7 @@ export class TencentLifecycle implements ProviderLifecycle {
       const message = sdkErrorMessage(err);
       if (code.includes("ResourceInsufficient") || code.startsWith("OperationDenied")) {
         // Capacity/operation pressure → engine retries later (§17.1).
+        // These codes prove no instance was created.
         return { status: "retry_later", message: `${code}: ${message}` };
       }
       if (code.toLowerCase().includes("clienttoken")) {
@@ -353,10 +378,65 @@ export class TencentLifecycle implements ProviderLifecycle {
         // Recover its id via DescribeInstances (AC8: no duplicates, no losses).
         return this.recoverDuplicate(client, lease, params, `${code}: ${message}`);
       }
-      return { status: "failed", message: `${code || "unknown error"}: ${message}` };
+      // F-C04: transport faults and effect-ambiguous API errors (empty code =
+      // network/SDK layer; timeouts/throttling/internal/unavailable) are
+      // INDETERMINATE — the instance may exist. The lease stays recoverable
+      // and the same ClientToken dedupes on resume; classifying these as a
+      // definitive failure would re-mint a second instance.
+      if (!code || INDETERMINATE_ACQUIRE_CODE.test(code)) {
+        return { status: "retry_later", message: `indeterminate acquire outcome (${code || "transport"}): ${message}` };
+      }
+      return { status: "failed", message: `${code}: ${message}` };
     }
   }
 
+  /**
+   * Three-way ownership classification of one recovered instance:
+   * conflicting tag values are definitive evidence against us (failed);
+   * missing/unconfirmable tags are indeterminate (tag-lag → reconcile);
+   * exact ownership binds after deadman repair.
+   */
+  private classifyDuplicateObservation(found: CvmInstance | undefined, lease: ComputeLease): DuplicateObservation {
+    if (!found?.InstanceId) return { kind: "absent" };
+    const labels = instanceLabels(found);
+    const managed = labels[EcfLabel.managed];
+    const deployment = labels[EcfLabel.deployment];
+    const leaseTag = labels[EcfLabel.lease];
+    if (managed !== undefined && managed !== "true") {
+      return { kind: "conflict", instanceId: found.InstanceId, reason: `${EcfLabel.managed}=${managed}` };
+    }
+    if (deployment !== undefined && deployment !== this.deployment) {
+      return { kind: "conflict", instanceId: found.InstanceId, reason: `${EcfLabel.deployment}=${deployment} (expected ${this.deployment})` };
+    }
+    if (leaseTag !== undefined && leaseTag !== lease.lease_id) {
+      return { kind: "conflict", instanceId: found.InstanceId, reason: `${EcfLabel.lease}=${leaseTag} (expected ${lease.lease_id})` };
+    }
+    if (managed !== "true" || deployment !== this.deployment || leaseTag !== lease.lease_id) {
+      // Tags MISSING (cloud tag-lag) — ownership unproven either way.
+      return { kind: "unconfirmable", instanceId: found.InstanceId };
+    }
+    return { kind: "owned", instance: found };
+  }
+
+  /**
+   * F-C03 duplicate-token recovery with a THREE-WAY ownership classification:
+   *
+   * - EXACT ownership (managed=true + deployment=this + ecf:lease=THIS lease):
+   *   repair the provider deadman, then `already_exists` with the resource id.
+   * - CONFLICTING ownership (a tag is PRESENT with the WRONG value — another
+   *   lease, another deployment, or managed=false): definitive `failed`
+   *   refusal — never bound, never deleted.
+   * - MISSING tags / otherwise unconfirmable (e.g. cloud tag-lag right after
+   *   creation): `retry_later` INDETERMINATE — the instance may still be ours,
+   *   so a definitive failure here would settle the lease and allow a second
+   *   provider effect (the exact duplicate risk F-C01 forbids). A bounded
+   *   re-observation window absorbs transient tag lag; DescribeInstances
+   *   errors are indeterminate too.
+   *
+   * A resource-ID-less `already_exists` is never returned (the CP would bind a
+   * null id). The lease stays recoverable (Acquiring) until ownership is
+   * positively confirmed; the same ClientToken dedupes on every resume.
+   */
   private async recoverDuplicate(
     client: Awaited<ReturnType<CvmClientFactory>>,
     lease: ComputeLease,
@@ -370,27 +450,72 @@ export class TencentLifecycle implements ProviderLifecycle {
       [{ Name: "client-token", Values: [token] }],
       ...(params.InstanceName ? [[{ Name: "instance-name", Values: [params.InstanceName] }]] : []),
     ];
+    const observe = async (filters: CvmFilter[]): Promise<CvmInstance | undefined> => {
+      const resp = await client.DescribeInstances({ Filters: filters, Limit: 10 });
+      return (resp.InstanceSet ?? []).find(
+        (i) => i.InstanceState !== "TERMINATED" && i.InstanceId,
+      );
+    };
+
+    let owned: CvmInstance | undefined;
+    let conflict: { instanceId: string; reason: string } | undefined;
+    let unconfirmableId: string | undefined;
     for (const filters of filterAttempts) {
       try {
-        const resp = await client.DescribeInstances({ Filters: filters, Limit: 10 });
-        const found = (resp.InstanceSet ?? []).find(
-          (i) => i.InstanceState !== "TERMINATED" && i.InstanceId,
-        );
-        if (found?.InstanceId) {
-          return {
-            status: "already_exists",
-            resource_id: found.InstanceId,
-            private_ip: found.PrivateIpAddresses?.[0],
-            message: `duplicate ClientToken; recovered instance via DescribeInstances (${message})`,
-          };
+        let cls = this.classifyDuplicateObservation(await observe(filters), lease);
+        if (cls.kind === "unconfirmable") {
+          // Bounded re-observation for tag-lag (same pattern as the D001
+          // P1-02 break-glass describe retry): tags converge in seconds.
+          unconfirmableId = cls.instanceId;
+          for (let attempt = 1; attempt < DUPLICATE_RECOVERY_DESCRIBE_ATTEMPTS && cls.kind === "unconfirmable"; attempt++) {
+            await this.sleeper(this.describeRetryDelayMs);
+            cls = this.classifyDuplicateObservation(await observe(filters), lease);
+          }
         }
+        if (cls.kind === "owned") {
+          owned = cls.instance;
+          break;
+        }
+        if (cls.kind === "conflict") {
+          conflict = cls;
+          break;
+        }
+        if (cls.kind === "unconfirmable") {
+          unconfirmableId = cls.instanceId;
+          break;
+        }
+        // absent: try the next filter strategy
       } catch {
-        // filter unsupported or API error — fall through to next strategy
+        // filter unsupported or API error — Describe loss is INDETERMINATE,
+        // never a bind; fall through to the next strategy (if any).
       }
     }
+    if (owned) {
+      const id = owned.InstanceId;
+      if (!id) {
+        // Unreachable (observe() filters truthy InstanceId) — stay honest.
+        return { status: "retry_later", message: `duplicate ClientToken recovery observed an instance without an id (${message}); indeterminate` };
+      }
+      // Install/repair the provider-side deadman before success (F-C03).
+      await this.scheduleDeadman(client, id, lease.expires_at);
+      return {
+        status: "already_exists",
+        resource_id: id,
+        private_ip: owned.PrivateIpAddresses?.[0],
+        message: `duplicate ClientToken; recovered owned instance via DescribeInstances (${message})`,
+      };
+    }
+    if (conflict) {
+      return {
+        status: "failed",
+        message: `duplicate ClientToken matched instance ${conflict.instanceId} with CONFLICTING ownership (${conflict.reason}) — refusing to bind a foreign resource (§17.6)`,
+      };
+    }
     return {
-      status: "already_exists",
-      message: `duplicate ClientToken but instance not recoverable yet (${message}); engine should observe/retry`,
+      status: "retry_later",
+      message: unconfirmableId
+        ? `duplicate ClientToken matched instance ${unconfirmableId} whose ECF ownership tags are missing or not yet visible (possible tag lag) — indeterminate; lease stays recoverable until DescribeInstances confirms exact ownership (${message})`
+        : `duplicate ClientToken but the exact owned instance is not confirmable yet (${message}); lease stays recoverable — DescribeInstances must confirm ownership before bind (F-C03)`,
     };
   }
 

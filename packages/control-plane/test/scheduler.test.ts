@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { hashJobSpec, parseBytes, verifyAgentToken } from "@ecf/contracts";
 import type { LaunchSpec } from "@ecf/contracts";
 import type { PlacementOutcome } from "../src/scheduler.ts";
+import { Scheduler } from "../src/scheduler.ts";
 import { NodeImageRegistry } from "../src/config.ts";
 import { HOME_REGION, TEST_DEPLOYMENT, TEST_DIGEST, TEST_SECRET, makeHarness, makeNode, makeNodeImage, makeOffer, makeSpec } from "./fakes.ts";
 import type { Harness } from "./fakes.ts";
@@ -360,5 +361,110 @@ describe("Scheduler", () => {
     const ev = h.evidence.requireLatestForJob(job.job_id);
     expect(ev.decision.rejections.some((r) => r.reason.includes("catalog unavailable"))).toBe(true);
     expect(h.jobs.get(job.job_id).state).toBe("Queued");
+  });
+
+  // F-C01: a transient retry_later is indeterminate — the scheduler must stop
+  // the candidate loop instead of minting more leases for the same attempt.
+  it("retry_later stops placement: exactly one lease for the attempt, no second candidate acquired", async () => {
+    h.offerEngine.offers.push(
+      makeOffer({ offer_id: "off-a", price_per_hour: 0.2 }),
+      makeOffer({ offer_id: "off-b", price_per_hour: 0.8 }),
+    );
+    h.engine.onAcquire.push(() => ({ status: "retry_later" as const, message: "throttled" }));
+
+    const job = h.jobs.submit(makeSpec()).job;
+    const outcomes = await h.scheduler.tick();
+    expect(outcomes[0]?.status).toBe("recovering");
+    expect(h.jobs.get(job.job_id).state).toBe("Acquiring");
+
+    const jobLeases = h.store.listLeases({ purpose: "job" });
+    expect(jobLeases).toHaveLength(1); // pre-fix: a second candidate lease was minted
+    expect(jobLeases[0]!.state).toBe("Acquiring");
+    expect(h.engine.callsOf("acquire")).toHaveLength(1); // pre-fix: two acquire attempts
+    expect(h.jobs.get(job.job_id).lease_id).toBe(jobLeases[0]!.lease_id);
+  });
+
+  // F-C01: recovery resumes the SAME durable lease/token through admission —
+  // including after a process restart (a fresh Scheduler over the same store).
+  it("Acquiring job recovery resumes the same lease and token; no second effect (restart-safe)", async () => {
+    h.offerEngine.offers.push(makeOffer({ offer_id: "off-a" }));
+    h.engine.onAcquire.push(() => ({ status: "retry_later" as const, message: "throttled" }));
+    const job = h.jobs.submit(makeSpec()).job;
+    await h.scheduler.tick();
+    const stuckLeaseId = h.jobs.get(job.job_id).lease_id!;
+    expect(h.store.getLease(stuckLeaseId)?.state).toBe("Acquiring");
+    const firstToken = h.leases.acquireToken(stuckLeaseId);
+    const firstCall = h.engine.callsOf("acquire")[0]!;
+
+    // simulate a restart: a brand-new Scheduler instance over the SAME store
+    const restarted = new Scheduler({
+      store: h.store,
+      jobs: h.jobs,
+      leases: h.leases,
+      pool: h.pool,
+      evidence: h.evidence,
+      offerEngine: h.offerEngine,
+      config: h.config,
+      nodeImages: new NodeImageRegistry([NODE_IMAGE], "ni-2026.09"),
+      clock: h.clock.fn,
+      agentTokenSigner: (leaseId, epoch) => `sig:${leaseId}:${epoch}`,
+    });
+
+    h.engine.onAcquire.length = 0; // next attempt succeeds (fake default)
+    await restarted.tick();
+
+    const calls = h.engine.callsOf("acquire");
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.leaseId).toBe(firstCall.leaseId); // SAME durable lease
+    expect(h.leases.acquireToken(stuckLeaseId)).toBe(firstToken); // same token
+    expect(h.store.listLeases({ purpose: "job" })).toHaveLength(1); // never a second lease
+    expect(h.store.getLease(stuckLeaseId)?.state).toBe("Bound");
+    expect(h.jobs.get(job.job_id).state).toBe("Acquiring"); // waits for the agent as usual
+  });
+
+  // F-C01 upgrade path: a job requeued while its attempt lease is still live
+  // must re-converge on that SAME lease, never mint a second one.
+  it("same-attempt re-placement reuses the live lease with the same idempotency key", async () => {
+    h.offerEngine.offers.push(makeOffer({ offer_id: "off-a" }));
+    h.engine.onAcquire.push(() => ({ status: "retry_later" as const, message: "throttled" }));
+    const job = h.jobs.submit(makeSpec()).job;
+    await h.scheduler.tick();
+    const orphanedLeaseId = h.jobs.get(job.job_id).lease_id!;
+    // pre-fix residue: the job was requeued while its lease stayed Acquiring
+    h.jobs.requeueNoCapacity(job.job_id, "legacy residue", 0);
+    expect(h.jobs.get(job.job_id).state).toBe("Queued");
+
+    h.engine.onAcquire.length = 0;
+    await h.scheduler.tick();
+    expect(h.store.listLeases({ purpose: "job" })).toHaveLength(1);
+    expect(h.jobs.get(job.job_id).lease_id).toBe(orphanedLeaseId);
+    expect(h.store.getLease(orphanedLeaseId)?.state).toBe("Bound");
+  });
+
+  // Recovery of a definitively failed lease: §8.4 policy decides the new attempt.
+  it("recovery requeues a job whose Acquiring lease definitively failed (auto-retry) and interrupts external jobs", async () => {
+    h.offerEngine.offers.push(makeOffer({ offer_id: "off-a" }));
+    h.engine.onAcquire.push(() => ({ status: "retry_later" as const, message: "throttled" }));
+    const job = h.jobs.submit(makeSpec()).job;
+    await h.scheduler.tick();
+    const leaseId = h.jobs.get(job.job_id).lease_id!;
+    h.store.updateLease(leaseId, { state: "Failed", last_error: "definitive provider refusal" }, h.clock.fn());
+
+    const outcomes = await h.scheduler.tick();
+    expect(outcomes.some((o) => o.status === "requeued")).toBe(true);
+    const requeued = h.jobs.get(job.job_id);
+    expect(requeued.state).toBe("Queued");
+    expect(requeued.attempt).toBe(2);
+    expect(requeued.lease_id).toBeNull();
+
+    const ext = h.jobs.submit(
+      makeSpec({ job: { idempotency_key: "ext-1" }, execution: { command: ["publish"], timeout_seconds: 60, side_effects: "external" } }),
+    );
+    h.jobs.transition(ext.job.job_id, "Placing");
+    h.jobs.transition(ext.job.job_id, "Acquiring", { lease_id: h.leases.createWriteAhead({ provider: "aliyun", idempotency_key: "ext-lease" }).lease_id });
+    const extLeaseId = h.jobs.get(ext.job.job_id).lease_id!;
+    h.store.updateLease(extLeaseId, { state: "Failed", last_error: "definitive" }, h.clock.fn());
+    await h.scheduler.tick();
+    expect(h.jobs.get(ext.job.job_id).state).toBe("Interrupted");
   });
 });

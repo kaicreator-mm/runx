@@ -33,6 +33,7 @@ import type {
 } from "@ecf/contracts";
 import { addSeconds, defaultClock, secondsBetween } from "./config.ts";
 import type { Clock } from "./config.ts";
+import { committedAcquireResourceId, isDefinitiveAcquireError } from "./acquire-recovery.ts";
 import type { JobService } from "./jobs.ts";
 import type { LeaseFilter, LeaseRecord, Store } from "./store/sqlite.ts";
 
@@ -197,35 +198,52 @@ export class LeaseManager {
       result = await this.engine.acquire(acquiring, spec);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      this.store.updateLease(leaseId, { state: "Failed", last_error: message }, this.clock());
-      return { status: "failed", message };
+      if (isDefinitiveAcquireError(err)) {
+        // Caller/config validation — no provider call was attempted: definitive.
+        this.patchLeaseIfState(leaseId, ["Acquiring"], { state: "Failed", last_error: message });
+        return { status: "failed", message };
+      }
+      // F-C04: transport/response loss is INDETERMINATE — the provider effect
+      // may exist. The lease stays Acquiring (recoverable); resumeAcquire
+      // retries the SAME durable token, so no second effect is possible.
+      this.patchLeaseIfState(leaseId, ["Acquiring"], { last_error: `indeterminate acquire outcome: ${message}` });
+      return { status: "retry_later", message };
     }
 
     const now = this.clock();
+    const committedId = committedAcquireResourceId(result);
+    if (committedId !== null) {
+      // acquired/already_exists WITH the exact owned resource id (AC8: the
+      // provider deduped via the deterministic token). Expected-state guard:
+      // a lease that left Acquiring mid-flight is never overwritten.
+      this.patchLeaseIfState(
+        leaseId,
+        ["Acquiring"],
+        {
+          state: "Bound",
+          resource_id: committedId,
+          region: spec.region,
+          zone: spec.zone ?? acquiring.zone,
+          expires_at: result.expires_at ?? addSeconds(now, acquiring.ttl_seconds),
+          last_error: null,
+        },
+      );
+      return result;
+    }
+    if (result.status === "acquired" || result.status === "already_exists") {
+      // F-C03/F-C04: resource-ID-less success is unrepresentable — never bind.
+      // Indeterminate: the effect may exist; stay Acquiring and recoverable.
+      const message = result.message ?? "provider reported acquire success without a resource id";
+      this.patchLeaseIfState(leaseId, ["Acquiring"], { last_error: `indeterminate acquire outcome: ${message}` });
+      return { status: "retry_later", message };
+    }
     switch (result.status) {
-      case "acquired":
-      case "already_exists": {
-        // already_exists = provider deduped via the deterministic token (AC8).
-        this.store.updateLease(
-          leaseId,
-          {
-            state: "Bound",
-            resource_id: result.resource_id ?? null,
-            region: spec.region,
-            zone: spec.zone ?? acquiring.zone,
-            expires_at: result.expires_at ?? addSeconds(now, acquiring.ttl_seconds),
-            last_error: null,
-          },
-          now,
-        );
-        break;
-      }
       case "retry_later":
         // Stay Acquiring and surface the reason; a later tick can retry.
-        this.store.updateLease(leaseId, { last_error: result.message ?? "provider asked to retry later" }, now);
+        this.patchLeaseIfState(leaseId, ["Acquiring"], { last_error: result.message ?? "provider asked to retry later" });
         break;
       case "failed":
-        this.store.updateLease(leaseId, { state: "Failed", last_error: result.message ?? "acquire failed" }, now);
+        this.patchLeaseIfState(leaseId, ["Acquiring"], { state: "Failed", last_error: result.message ?? "acquire failed" });
         break;
     }
     return result;
@@ -314,30 +332,32 @@ export class LeaseManager {
       try {
         result = await this.engine.renew(lease, newExpiry);
       } catch (err) {
-        this.store.updateLease(lease.lease_id, { last_error: err instanceof Error ? err.message : String(err) }, at);
+        this.patchLeaseIfState(lease.lease_id, ["Bound", "Active"], { last_error: err instanceof Error ? err.message : String(err) });
         summary.failed.push(lease.lease_id);
         continue;
       }
+      // F-C07: the state may have moved while renew was in flight — only a
+      // still-live lease bookkeeping-writes, never a terminal one.
+      if (!LeaseManager.isLiveState(this.maybeGet(lease.lease_id)?.state ?? "Released")) continue;
       switch (result.status) {
         case "renewed":
-          this.store.updateLease(lease.lease_id, { expires_at: result.expires_at ?? newExpiry, last_error: null }, at);
+          this.patchLeaseIfState(lease.lease_id, ["Bound", "Active"], { expires_at: result.expires_at ?? newExpiry, last_error: null });
           summary.renewed.push(lease.lease_id);
           break;
         case "unsupported":
           // §17.4: provider has no TTL — sweeper/local reaper takes over.
-          this.store.updateLease(
+          this.patchLeaseIfState(
             lease.lease_id,
+            ["Bound", "Active"],
             { enforcement: "local_reaper", expires_at: newExpiry, last_error: result.message ?? "renew unsupported; local_reaper owns expiry" },
-            at,
           );
           summary.unsupported.push(lease.lease_id);
           break;
         case "not_found":
-          this.markGone(lease, "resource not found at renew", at);
-          summary.lost.push(lease.lease_id);
+          if (this.markGone(lease, "resource not found at renew", at)) summary.lost.push(lease.lease_id);
           break;
         case "failed":
-          this.store.updateLease(lease.lease_id, { last_error: result.message ?? "renew failed" }, at);
+          this.patchLeaseIfState(lease.lease_id, ["Bound", "Active"], { last_error: result.message ?? "renew failed" });
           summary.failed.push(lease.lease_id);
           break;
       }
@@ -367,21 +387,26 @@ export class LeaseManager {
       switch (result.status) {
         case "not_found":
         case "stopped":
-          this.markGone(lease, `observed ${result.status}${result.message ? `: ${result.message}` : ""}`, at);
-          summary.lost.push(lease.lease_id);
+          if (this.markGone(lease, `observed ${result.status}${result.message ? `: ${result.message}` : ""}`, at)) {
+            summary.lost.push(lease.lease_id);
+          }
           break;
         case "interrupt_scheduled":
         case "interrupted": {
-          const wasActive = lease.state === "Active";
-          if (wasActive && canTransitionLease(lease.state, "Interrupted")) {
-            this.store.updateLease(
+          // F-C07: re-read before writing — a lease released while the observe
+          // was in flight stays Released (terminal invariants hold).
+          const current = this.store.getLease(lease.lease_id);
+          if (!current || current.state === "Released") break;
+          const wasActive = current.state === "Active";
+          if (wasActive && canTransitionLease(current.state, "Interrupted")) {
+            this.patchLeaseIfState(
               lease.lease_id,
+              ["Active"],
               { state: "Interrupted", last_error: result.message ?? result.status, idle_until: null },
-              at,
             );
           } else {
             // Contracts have no Bound→Interrupted edge; park as Failed with reason.
-            this.store.updateLease(lease.lease_id, { state: "Failed", last_error: `${result.status}: ${result.message ?? ""}` }, at);
+            this.patchLeaseIfState(lease.lease_id, ["Bound", "Active"], { state: "Failed", last_error: `${result.status}: ${result.message ?? ""}` });
           }
           this.handleAttachedJobs(lease.lease_id, result.status === "interrupt_scheduled" ? "interrupt scheduled" : "interrupted", at);
           summary.interrupted.push(lease.lease_id);
@@ -400,26 +425,46 @@ export class LeaseManager {
   /**
    * Release a lease (§17.6). Idempotent: already-Released leases report
    * not_found-as-success; provider not_found counts as released (AC8).
-   * Fixed-pool leases have no provider resource and finalize locally.
+   * Fixed-pool leases have no provider resource and finalize locally, as do
+   * leases with no bound resource id (F-C04: nothing addressable to delete).
+   * An elastic `Acquiring` lease is REFUSED (F-C07): a provider effect may
+   * exist — reconcile the acquire (same token) before releasing.
    */
   async release(leaseId: string): Promise<ReleaseResult> {
     const lease = this.get(leaseId);
     if (lease.state === "Released") {
       return { status: "not_found", message: "lease already released" };
     }
+    if (lease.state === "Acquiring" && lease.resource_class !== "fixed_pool") {
+      return {
+        status: "failed",
+        message: `lease ${leaseId} is Acquiring: a provider effect may exist — resume/reconcile the acquire (same lease/token) before release (§17.1/§17.6)`,
+      };
+    }
     const now = this.clock();
     if (lease.state !== "Releasing") {
       if (!canTransitionLease(lease.state, "Releasing")) {
         // Requested/Acquiring cannot go Releasing directly (§7.3): park as Failed first.
-        this.store.updateLease(leaseId, { state: "Failed", last_error: "released before binding" }, now);
+        this.patchLeaseIfState(leaseId, [lease.state], { state: "Failed", last_error: "released before binding" });
       }
-      this.store.updateLease(leaseId, { state: "Releasing" }, now);
+      this.patchLeaseIfState(leaseId, ["Requested", "Bound", "Active", "Interrupted", "Lost", "Failed", "Releasing"], { state: "Releasing" });
     }
     if (lease.resource_class === "fixed_pool") {
-      this.store.updateLease(leaseId, { state: "Released", last_error: null }, now);
-      // N002 F1: released lease → no live gate bindings may survive it.
-      this.store.markLeaseEnforcementBindingsStale(leaseId, "lease released", now);
+      const done = this.patchLeaseIfState(leaseId, ["Releasing"], { state: "Released", last_error: null });
+      if (done) {
+        // N002 F1: released lease → no live gate bindings may survive it.
+        this.store.markLeaseEnforcementBindingsStale(leaseId, "lease released", this.clock());
+      }
       return { status: "released", message: "fixed pool lease closed" };
+    }
+    if (!lease.resource_id) {
+      // F-C04: no provider resource was ever addressable under this lease —
+      // finalize locally instead of pretending a provider deletion happened.
+      const done = this.patchLeaseIfState(leaseId, ["Releasing"], { state: "Released", last_error: null });
+      if (done) {
+        this.store.markLeaseEnforcementBindingsStale(leaseId, "lease released (no bound resource)", this.clock());
+      }
+      return { status: "released", message: "lease finalized locally (no provider resource was ever bound)" };
     }
     const releasing = this.get(leaseId);
     let result: ReleaseResult;
@@ -429,13 +474,41 @@ export class LeaseManager {
       result = { status: "failed", message: err instanceof Error ? err.message : String(err) };
     }
     if (releaseSucceeded(result)) {
-      this.store.updateLease(leaseId, { state: "Released", last_error: null }, this.clock());
-      // N002 F1: released lease → no live gate bindings may survive it.
-      this.store.markLeaseEnforcementBindingsStale(leaseId, "lease released", this.clock());
+      // F-C07: only the Releasing owner finalizes — a raced terminal write wins.
+      const done = this.patchLeaseIfState(leaseId, ["Releasing"], { state: "Released", last_error: null });
+      if (done) {
+        // N002 F1: released lease → no live gate bindings may survive it.
+        this.store.markLeaseEnforcementBindingsStale(leaseId, "lease released", this.clock());
+      }
     } else {
-      this.store.updateLease(leaseId, { last_error: result.message ?? "release failed" }, this.clock());
+      this.patchLeaseIfState(leaseId, ["Releasing"], { last_error: result.message ?? "release failed" });
     }
     return result;
+  }
+
+  /**
+   * F-C02 sweeper GC (§17.5): finalize an expired lease that has no bound
+   * provider resource (Requested/Acquiring/Failed — nothing addressable to
+   * delete) by walking the §7.3 edges to Released locally. A `Requested`
+   * lease provably has no provider effect (write-ahead §17.1); an
+   * `Acquiring` lease is only finalized once its expiry + grace have elapsed,
+   * so any unconfirmed effect is bounded by its own provider-side labels and
+   * remains orphan-GC-eligible. Returns false when the lease is not
+   * finalizable in this state (live job ownership, addressable resource, or a
+   * racing terminal write).
+   */
+  finalizeExpiredWithoutResource(leaseId: string): boolean {
+    const lease = this.maybeGet(leaseId);
+    if (!lease || lease.resource_id) return false;
+    if (lease.state !== "Requested" && lease.state !== "Acquiring" && lease.state !== "Failed") return false;
+    const now = this.clock();
+    this.patchLeaseIfState(leaseId, [lease.state], { state: "Failed", last_error: "expired without a bound resource (sweeper GC)" });
+    if (!this.patchLeaseIfState(leaseId, ["Failed"], { state: "Releasing" })) return false;
+    const done = this.patchLeaseIfState(leaseId, ["Releasing"], { state: "Released", last_error: null });
+    if (done) {
+      this.store.markLeaseEnforcementBindingsStale(leaseId, "lease finalized by sweeper GC (expired, no bound resource)", now);
+    }
+    return done !== undefined;
   }
 
   /** §17.3 fencing: bumping the epoch invalidates every older agent token. */
@@ -454,11 +527,35 @@ export class LeaseManager {
 
   // -- internals ---------------------------------------------------------------
 
-  private markGone(lease: LeaseRecord, reason: string, at: Timestamp): void {
+  /**
+   * F-C07 expected-state guard: re-read the CURRENT durable state and apply
+   * the patch only when the lease is still in one of `expected`. Store writes
+   * are synchronous, so the read-check-write pair is atomic in-process — an
+   * async operation that raced us (observe/release/renew/cancel) can never be
+   * overwritten by a stale snapshot.
+   */
+  private patchLeaseIfState(leaseId: string, expected: readonly LeaseState[], patch: Partial<LeaseRecord>): LeaseRecord | undefined {
+    const current = this.store.getLease(leaseId);
+    if (!current || !expected.includes(current.state)) return undefined;
+    return this.store.updateLease(leaseId, patch, this.clock());
+  }
+
+  /** The lease is still in one of the live, non-terminal states. */
+  private static isLiveState(state: LeaseState): boolean {
+    return state === "Bound" || state === "Active";
+  }
+
+  private markGone(lease: LeaseRecord, reason: string, at: Timestamp): boolean {
+    // F-C07: re-read the current state — a release that completed while the
+    // observe/renew result was in flight already proved success; a Released
+    // lease is terminal and must never be resurrected into Lost/Failed.
+    const current = this.store.getLease(lease.lease_id);
+    if (!current || current.state === "Released") return false;
     // Active→Lost is legal; Bound→Lost is not (contracts) → park as Failed.
-    const toState: LeaseState = canTransitionLease(lease.state, "Lost") ? "Lost" : "Failed";
-    this.store.updateLease(lease.lease_id, { state: toState, last_error: reason }, at);
+    const toState: LeaseState = canTransitionLease(current.state, "Lost") ? "Lost" : "Failed";
+    this.patchLeaseIfState(lease.lease_id, [current.state], { state: toState, last_error: reason });
     this.handleAttachedJobs(lease.lease_id, reason, at);
+    return true;
   }
 
   /**

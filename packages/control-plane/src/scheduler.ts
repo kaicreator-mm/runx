@@ -28,6 +28,7 @@ import type {
   CostEstimate,
   FixedPoolState,
   JobSpec,
+  LaunchSpec,
   NetworkCostModel,
   OfferEngine,
   PlacementDecision,
@@ -36,6 +37,8 @@ import type {
   Timestamp,
 } from "@ecf/contracts";
 import { AllocationManager } from "./allocation.ts";
+import { AcquireCoordinator } from "./acquire-recovery.ts";
+import type { RecoveryOutcome } from "./acquire-recovery.ts";
 import { NodeImageRegistry, defaultClock } from "./config.ts";
 import type { Clock, ControlPlaneConfig } from "./config.ts";
 import type { EvidenceService } from "./evidence.ts";
@@ -43,11 +46,13 @@ import type { JobService } from "./jobs.ts";
 import { buildLaunchSpec, launchTtlMinutes } from "./launch.ts";
 import type { LeaseManager } from "./leases.ts";
 import { PoolManager } from "./pool.ts";
-import type { JobRecord, Store } from "./store/sqlite.ts";
+import type { JobRecord, LeaseRecord, Store } from "./store/sqlite.ts";
 
 export type PlacementOutcome =
   | { status: "placed"; via: PlacementStage; decisionId: string; leaseId?: string; nodeId?: string }
   | { status: "requeued"; decisionId: string; reason: string }
+  /** F-C01: an indeterminate acquire left the job attached to a recoverable lease. */
+  | { status: "recovering"; decisionId: string; leaseId: string; reason: string }
   | { status: "skipped"; reason: string };
 
 export interface SchedulerDeps {
@@ -73,6 +78,8 @@ interface PlacementContext {
   candidatesConsidered: number;
   catalogFetchedAt: Timestamp | null;
   poolState: FixedPoolState;
+  /** F-C01: set when an indeterminate acquire stopped placement for this job. */
+  recoveringLeaseId: string | null;
 }
 
 export class Scheduler {
@@ -87,6 +94,7 @@ export class Scheduler {
   private readonly nodeImages: NodeImageRegistry;
   private readonly clock: Clock;
   private readonly agentTokenSigner: ((leaseId: string, epoch: number) => string) | undefined;
+  private readonly coordinator: AcquireCoordinator;
   private running = false;
 
   constructor(deps: SchedulerDeps) {
@@ -108,18 +116,84 @@ export class Scheduler {
       clock: this.clock,
     });
     this.agentTokenSigner = deps.agentTokenSigner;
+    this.coordinator = new AcquireCoordinator({
+      store: deps.store,
+      jobs: deps.jobs,
+      leases: deps.leases,
+      clock: this.clock,
+      launchMaterial: (job, lease) => this.rebuildLaunchMaterial(job, lease),
+    });
   }
 
-  /** Place every Queued job whose backoff has elapsed (FIFO by created_at). */
+  /**
+   * F-C01: deterministic launch-material rebuild from the durable Job + Lease
+   * (its PINNED offer — never a fresh scan result) so a resumed acquire sends
+   * the identical provider request under the identical deterministic token.
+   */
+  private rebuildLaunchMaterial(job: JobRecord, lease: LeaseRecord): LaunchSpec | null {
+    const offer = lease.offer;
+    if (!offer) return null;
+    return buildLaunchSpec(
+      { config: this.config, nodeImages: this.nodeImages, clock: this.clock, agentTokenSigner: this.agentTokenSigner },
+      {
+        leaseId: lease.lease_id,
+        epoch: lease.epoch,
+        offer,
+        req: this.allocation.normalizeRequirement(job.spec.compute),
+        egressClass: job.spec.network.egress_class,
+        tenant: job.spec.job.tenant,
+        purpose: "job",
+        sshKey: job.spec.job.ssh_key || undefined,
+      },
+    );
+  }
+
+  /** Maps AcquireCoordinator recovery outcomes onto the placement union. */
+  private toPlacementOutcome(outcome: RecoveryOutcome): PlacementOutcome {
+    switch (outcome.result) {
+      case "resumed": {
+        const billing = this.store.getLease(outcome.lease_id)?.offer?.billing;
+        return {
+          status: "placed",
+          via: billing === "on_demand" ? "elastic_on_demand" : "elastic_spot",
+          decisionId: `rec:${outcome.lease_id}`,
+          leaseId: outcome.lease_id,
+        };
+      }
+      case "requeued":
+      case "interrupted":
+        return {
+          status: "requeued",
+          decisionId: `rec:${outcome.lease_id}`,
+          reason: outcome.reason ?? `lease ${outcome.lease_id} settled (${outcome.result})`,
+        };
+      default:
+        return {
+          status: "recovering",
+          decisionId: `rec:${outcome.lease_id}`,
+          leaseId: outcome.lease_id,
+          reason: outcome.reason ?? "recoverable",
+        };
+    }
+  }
+
+  /**
+   * Place every Queued job whose backoff has elapsed (FIFO by created_at),
+   * after recovering jobs left in Acquiring (F-C01: restarts and transient
+   * unknown outcomes resume the SAME durable lease/token through admission).
+   */
   async tick(now?: Timestamp): Promise<PlacementOutcome[]> {
     if (this.running) return [];
     this.running = true;
     try {
       const at = now ?? this.clock();
+      const outcomes: PlacementOutcome[] = [];
+      for (const recovered of await this.coordinator.recoverAcquiringJobs(at)) {
+        outcomes.push(this.toPlacementOutcome(recovered));
+      }
       const queued = this.store
         .listJobs({ state: "Queued" })
         .filter((j) => j.not_before === null || j.not_before <= at);
-      const outcomes: PlacementOutcome[] = [];
       for (const job of queued) {
         outcomes.push(await this.placeJob(job.job_id, at));
       }
@@ -143,6 +217,7 @@ export class Scheduler {
       candidatesConsidered: 0,
       catalogFetchedAt: null,
       poolState: this.pool.stateSnapshot(start),
+      recoveringLeaseId: null,
     };
     // ALLOC001: both Generic Job and Environment consume the same placement
     // normalization/scanning authority; Job-specific lifecycle/evidence stays here.
@@ -160,6 +235,7 @@ export class Scheduler {
       ctx.fallbackChain.push("elastic_spot");
       const spotOutcome = await this.tryElasticStage(jobId, req, { ...req, billing: ["spot"] }, "elastic_spot", ctx);
       if (spotOutcome) return spotOutcome;
+      if (ctx.recoveringLeaseId) return this.recordRecovering(jobId, req, ctx); // F-C01: stop, keep the lease recoverable
     } else {
       ctx.rejections.push({
         candidate: "elastic_spot",
@@ -173,6 +249,7 @@ export class Scheduler {
       ctx.fallbackChain.push("elastic_on_demand");
       const odOutcome = await this.tryElasticStage(jobId, req, { ...req, billing: ["on_demand"] }, "elastic_on_demand", ctx);
       if (odOutcome) return odOutcome;
+      if (ctx.recoveringLeaseId) return this.recordRecovering(jobId, req, ctx); // F-C01
     } else {
       ctx.rejections.push({
         candidate: "elastic_on_demand",
@@ -249,6 +326,23 @@ export class Scheduler {
   // Stages 5/6: elastic
   // ---------------------------------------------------------------------------
 
+  /** F-C01: durably record the indeterminate stop; job stays attached to the lease. */
+  private recordRecovering(jobId: string, req: ComputeRequirement, ctx: PlacementContext): PlacementOutcome {
+    const leaseId = ctx.recoveringLeaseId!;
+    const reason = "acquire outcome indeterminate (retry_later); lease stays recoverable and is resumed by recovery";
+    ctx.rejections.push({ candidate: leaseId, stage: "elastic_spot", reason });
+    const decision = this.buildDecision(this.jobs.get(jobId), req, ctx, {
+      selected: null,
+      computeRegion: null,
+      nodeImageRevision: null,
+      estimatedCost: null,
+      cacheHitExpected: null,
+    });
+    this.evidence.record(decision);
+    this.evidence.update(decision.decision_id, { outcome_state: "Acquiring", updated_at: this.clock() });
+    return { status: "recovering", decisionId: decision.decision_id, leaseId, reason };
+  }
+
   private async tryElasticStage(
     jobId: string,
     req: ComputeRequirement,
@@ -274,6 +368,9 @@ export class Scheduler {
       }
       const attempt = await this.tryAcquireElastic(jobId, req, offer, est, stage, ctx);
       if (attempt.outcome) return attempt.outcome;
+      // F-C01: an indeterminate outcome stops the whole candidate loop —
+      // every further candidate would mint another lease for the same attempt.
+      if (ctx.recoveringLeaseId) return null;
       ctx.rejections.push({ candidate: offer.offer_id, stage, reason: attempt.reason ?? "acquire failed" });
     }
     return null;
@@ -292,23 +389,32 @@ export class Scheduler {
     // §17.4 deadman TTL: job runtime + padding, ≥30min (Aliyun auto-release lead).
     const ttlMinutes = launchTtlMinutes(req, this.config);
 
-    const lease = this.allocation.createJobLease({
-      provider: offer.provider,
-      account: offer.account,
-      resource_class: "elastic",
-      isolation: "vm",
-      enforcement: "both",
-      billing: offer.billing,
-      interruptible: req.interruptible,
-      ttl_seconds: ttlMinutes * 60,
-      tenant: job.spec.job.tenant,
-      offer,
-      node_image: nodeImage,
-      // Deterministic per job attempt (AC8: retried acquires never duplicate).
-      idempotency_key: `job:${job.job_id}:attempt:${job.attempt}`,
-      region: offer.region,
-      zone: offer.zone === "" ? null : offer.zone,
-    });
+    // F-C01: a live lease for THIS job attempt (same idempotency key) is
+    // resumed — never a second lease row under the same key. Same lease id +
+    // epoch ⇒ same deterministic acquire token ⇒ the provider dedupes.
+    const idempotencyKey = `job:${job.job_id}:attempt:${job.attempt}`;
+    let lease = this.store.findLiveLeaseByIdempotencyKey(idempotencyKey, "job");
+    if (!lease) {
+      lease = this.allocation.createJobLease({
+        provider: offer.provider,
+        account: offer.account,
+        resource_class: "elastic",
+        isolation: "vm",
+        enforcement: "both",
+        billing: offer.billing,
+        interruptible: req.interruptible,
+        ttl_seconds: ttlMinutes * 60,
+        tenant: job.spec.job.tenant,
+        offer,
+        node_image: nodeImage,
+        // Deterministic per job attempt (AC8: retried acquires never duplicate).
+        idempotency_key: idempotencyKey,
+        region: offer.region,
+        zone: offer.zone === "" ? null : offer.zone,
+      });
+    }
+    // Launch material always rebuilds from the LEASE's pinned offer.
+    const launchOffer = lease.offer ?? offer;
 
     // Job enters Acquiring BEFORE the provider call (§17.1 write-ahead).
     this.jobs.transition(jobId, "Acquiring", { lease_id: lease.lease_id, placement_id: ctx.decisionId });
@@ -318,7 +424,7 @@ export class Scheduler {
       {
         leaseId: lease.lease_id,
         epoch: lease.epoch,
-        offer,
+        offer: launchOffer,
         req,
         egressClass: job.spec.network.egress_class,
         tenant: job.spec.job.tenant,
@@ -327,8 +433,16 @@ export class Scheduler {
       },
     );
 
-    const result = await this.allocation.acquireJobLease(lease.lease_id, launch);
+    const result = lease.state === "Acquiring"
+      ? await this.allocation.resumeJobLease(lease.lease_id, launch)
+      : await this.allocation.acquireJobLease(lease.lease_id, launch);
     if (result.status !== "acquired" && result.status !== "already_exists") {
+      if (result.status === "retry_later") {
+        // F-C01/F-C04: indeterminate — the provider effect may exist. No
+        // further candidate may run for this attempt; recovery owns the lease.
+        ctx.recoveringLeaseId = lease.lease_id;
+        return { outcome: null, reason: `acquire retry_later: ${result.message ?? "no detail"}` };
+      }
       return { outcome: null, reason: `acquire ${result.status}: ${result.message ?? "no detail"}` };
     }
 
@@ -345,10 +459,10 @@ export class Scheduler {
       runtime_materialization: 0,
       retry: Math.max(0, est.total - compute), // spot rerun exposure (§20)
     });
-    const revisionId = nodeImage?.revision_id ?? offer.node_image_revision ?? null;
+    const revisionId = nodeImage?.revision_id ?? launchOffer.node_image_revision ?? null;
     const decision = this.buildDecision(this.jobs.get(jobId), req, ctx, {
-      selected: { kind: "elastic", offer_id: offer.offer_id, offer },
-      computeRegion: offer.region,
+      selected: { kind: "elastic", offer_id: launchOffer.offer_id, offer: launchOffer },
+      computeRegion: launchOffer.region,
       nodeImageRevision: revisionId,
       estimatedCost: cost,
       cacheHitExpected: this.nodeImages.expectsCacheHit(revisionId, job.spec.runtime.digest),

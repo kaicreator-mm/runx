@@ -22,6 +22,24 @@ export interface ListManagedOptions {
 }
 
 /**
+ * Region coverage (F-C05): an explicit region scopes the sweep to that region;
+ * otherwise the CONFIGURED regions list is covered in full — GC must never
+ * silently collapse to defaultRegion alone. defaultRegion (which still guides
+ * acquire for leases without a region) is unioned in so instances launched
+ * through that fallback stay visible to the sweeper. Per-region failures are
+ * isolated into `warnings` and never blind the other regions.
+ */
+function gcRegions(opts: ListManagedOptions, region?: string): string[] {
+  if (region) return [region];
+  const configured = [...(opts.regions ?? [])];
+  if (configured.length === 0) return opts.defaultRegion ? [opts.defaultRegion] : [...DEFAULT_REGIONS];
+  if (opts.defaultRegion && !configured.includes(opts.defaultRegion)) {
+    return [opts.defaultRegion, ...configured];
+  }
+  return configured;
+}
+
+/**
  * DescribeInstances filtered by Tag (ecf:managed=true + ecf:deployment=X),
  * paged via NextToken. AutoReleaseTime gives the sweeper an expiry hint
  * (§17.4) — DescribeInstances returns it among the full instance attributes.
@@ -31,11 +49,7 @@ export async function listManagedResources(
   deployment: string,
   region?: string,
 ): Promise<ManagedResource[]> {
-  const regions = region
-    ? [region]
-    : opts.defaultRegion
-      ? [opts.defaultRegion]
-      : [...(opts.regions ?? DEFAULT_REGIONS)];
+  const regions = gcRegions(opts, region);
   const warnings = opts.warnings ?? [];
 
   const perRegion = await mapLimit(regions, opts.workers ?? DEFAULT_WORKERS, async (r): Promise<ManagedResource[]> => {

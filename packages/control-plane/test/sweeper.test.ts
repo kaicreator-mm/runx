@@ -7,7 +7,7 @@ import { EcfLabel, LaunchSpecSchema, managedLabels } from "@ecf/contracts";
 import type { ManagedResource } from "@ecf/contracts";
 import { Sweeper } from "../src/sweeper.ts";
 import type { Store } from "../src/store/sqlite.ts";
-import { TEST_DEPLOYMENT, makeHarness } from "./fakes.ts";
+import { TEST_DEPLOYMENT, makeHarness, makeSpec } from "./fakes.ts";
 import type { Harness } from "./fakes.ts";
 
 function resource(overrides: Partial<ManagedResource> & { resource_id: string }): ManagedResource {
@@ -175,5 +175,110 @@ describe("Sweeper", () => {
     const report = await h.sweeper.tick();
     expect(report.deleted).toEqual(["i-orphan"]);
     expect(releasedLeaseId).toBe("lease-xyz");
+  });
+
+  // F-C02: abandoned resource-less lease states (Requested/Acquiring/Failed)
+  // get explicit GC semantics — finalized locally (no pretend provider call)
+  // once past grace, reported in the sweep report.
+  it("expired resource-less Requested/Acquiring/Failed leases are finalized without a provider release call", async () => {
+    const requested = h.leases.createWriteAhead({ provider: "aliyun", ttl_seconds: 600 });
+    h.engine.onAcquire.push(() => ({ status: "retry_later", message: "throttled" }));
+    const acquiring = h.leases.createWriteAhead({ provider: "aliyun", ttl_seconds: 600 });
+    await h.leases.acquire(
+      acquiring.lease_id,
+      LaunchSpecSchema.parse({ region: "cn-home", instance_type: "ecs.g7.large", billing: "spot" }),
+    );
+    const acquiring2 = h.leases.createWriteAhead({ provider: "aliyun", ttl_seconds: 600 });
+    await h.leases.acquire(acquiring2.lease_id, LaunchSpecSchema.parse({ region: "cn-home", instance_type: "ecs.g7.large", billing: "spot" }));
+    h.engine.onAcquire.length = 0;
+    // a DEFINITIVE failure that never bound a resource (no provider call)
+    const failed = h.leases.createWriteAhead({ provider: "aliyun", ttl_seconds: 600 });
+    h.store.updateLease(failed.lease_id, { state: "Failed", last_error: "definitive" }, h.clock.fn());
+
+    expect(h.leases.get(requested.lease_id).state).toBe("Requested");
+    expect(h.leases.get(acquiring.lease_id).state).toBe("Acquiring");
+
+    const engineCallsBefore = h.engine.callsOf("release").length;
+    h.clock.advance(600 + 120 + 1); // past expires_at + grace
+    const report = await h.sweeper.tick();
+    expect(report.finalizedAbandoned.sort()).toEqual([acquiring.lease_id, acquiring2.lease_id, failed.lease_id, requested.lease_id].sort());
+    for (const id of [requested.lease_id, acquiring.lease_id, acquiring2.lease_id, failed.lease_id]) {
+      expect(h.leases.get(id).state).toBe("Released");
+    }
+    // no provider release was pretended for unaddressable leases
+    expect(h.engine.callsOf("release")).toHaveLength(engineCallsBefore);
+  });
+
+  it("an expired Acquiring lease with a live attached job is left to recovery, not GC-finalized", async () => {
+    h.engine.onAcquire.push(() => ({ status: "retry_later", message: "throttled" }));
+    const lease = h.leases.createWriteAhead({ provider: "aliyun", ttl_seconds: 600, idempotency_key: "job:j1:attempt:1" });
+    await h.leases.acquire(
+      lease.lease_id,
+      LaunchSpecSchema.parse({ region: "cn-home", instance_type: "ecs.g7.large", billing: "spot" }),
+    );
+    const second = h.leases.createWriteAhead({ provider: "aliyun", ttl_seconds: 600, idempotency_key: "job:j2:attempt:1" });
+    await h.leases.acquire(second.lease_id, LaunchSpecSchema.parse({ region: "cn-home", instance_type: "ecs.g7.large", billing: "spot" }));
+    h.engine.onAcquire.length = 0;
+
+    const spec = makeSpec({ job: { idempotency_key: "j1" } });
+    const job = h.jobs.submit(spec).job;
+    h.jobs.transition(job.job_id, "Placing");
+    h.jobs.transition(job.job_id, "Acquiring", { lease_id: lease.lease_id });
+
+    h.clock.advance(600 + 120 + 1);
+    const report = await h.sweeper.tick();
+    // the recovery-owned lease survives; the unattached one is finalized
+    expect(report.finalizedAbandoned).toEqual([second.lease_id]);
+    expect(h.leases.get(lease.lease_id).state).toBe("Acquiring");
+  });
+
+  it("expired Releasing leases re-run the idempotent release to convergence", async () => {
+    const lease = h.leases.createWriteAhead({ provider: "aliyun", ttl_seconds: 600 });
+    await h.leases.acquire(
+      lease.lease_id,
+      LaunchSpecSchema.parse({ region: "cn-home", instance_type: "ecs.g7.large", billing: "spot" }),
+    );
+    h.engine.releaseResults.push({ status: "failed", message: "api down" });
+    await h.leases.release(lease.lease_id);
+    expect(h.leases.get(lease.lease_id).state).toBe("Releasing");
+
+    h.clock.advance(600 + 120 + 1);
+    h.engine.releaseResults.length = 0; // next attempt succeeds (fake default)
+    const report = await h.sweeper.tick();
+    expect(report.expiredReleased).toContain(lease.lease_id);
+    expect(h.leases.get(lease.lease_id).state).toBe("Released");
+  });
+
+  // F-C02: provider resources whose lease row reached a terminal/parked state
+  // (Released/Failed/Lost) are now orphan-GC candidates once their own expiry
+  // label + grace elapsed — unproven resources stay report-only.
+  it("terminal-state lease rows no longer shield their expired labeled resources from orphan GC", async () => {
+    const failed = h.leases.createWriteAhead({ provider: "aliyun", ttl_seconds: 600 });
+    await h.leases.acquire(
+      failed.lease_id,
+      LaunchSpecSchema.parse({ region: "cn-home", instance_type: "ecs.g7.large", billing: "spot" }),
+    );
+    h.store.updateLease(failed.lease_id, { state: "Failed", last_error: "parked" }, h.clock.fn());
+    const released = await boundLease(600);
+    await h.leases.release(released);
+
+    h.provider.managed = [
+      resource({
+        resource_id: "i-from-failed",
+        labels: managedLabels({ deployment: TEST_DEPLOYMENT, leaseId: failed.lease_id, expiresAt: "2026-09-20T00:00:00Z" }),
+      }),
+      resource({
+        resource_id: "i-from-released",
+        labels: managedLabels({ deployment: TEST_DEPLOYMENT, leaseId: released, expiresAt: "2026-09-20T00:00:00Z" }),
+      }),
+      resource({
+        resource_id: "i-terminal-no-expiry",
+        labels: managedLabels({ deployment: TEST_DEPLOYMENT, leaseId: failed.lease_id }),
+      }),
+    ];
+    h.clock.advance(500); // orphan expiry 00:00 + 120s grace elapsed (now 00:08:20)
+    const report = await h.sweeper.tick();
+    expect(report.deleted.sort()).toEqual(["i-from-failed", "i-from-released"].sort());
+    expect(report.reportedOnly.map((r) => r.resource_id)).toContain("i-terminal-no-expiry");
   });
 });

@@ -4,7 +4,7 @@
  * epoch fencing bookkeeping.
  */
 import { beforeEach, describe, expect, it } from "vitest";
-import { LaunchSpecSchema, isStaleEpoch, leaseAcquireToken } from "@ecf/contracts";
+import { EcfError, LaunchSpecSchema, isStaleEpoch, leaseAcquireToken } from "@ecf/contracts";
 import type { ComputeLease, LeaseState } from "@ecf/contracts";
 import { JobService } from "../src/jobs.ts";
 import { LeaseManager } from "../src/leases.ts";
@@ -108,19 +108,62 @@ describe("LeaseManager", () => {
     expect(leases.get(b.lease_id).last_error).toContain("throttled");
   });
 
-  it("acquire refuses non-Requested leases; engine throws → Failed", async () => {
+  it("acquire refuses non-Requested leases; definitive engine validation errors → Failed", async () => {
     const lease = leases.createWriteAhead({ provider: "aliyun" });
     await leases.acquire(lease.lease_id, launchSpec());
     await expect(leases.acquire(lease.lease_id, launchSpec())).rejects.toThrow(/Requested/);
 
     const b = leases.createWriteAhead({ provider: "aliyun" });
     engine.onAcquire.push(() => {
-      throw new Error("provider API exploded");
+      throw new EcfError("validation", "launch spec invalid (no provider call was made)");
     });
     const result = await leases.acquire(b.lease_id, launchSpec());
     expect(result.status).toBe("failed");
     expect(leases.get(b.lease_id).state).toBe("Failed");
-    expect(leases.get(b.lease_id).last_error).toContain("exploded");
+    expect(leases.get(b.lease_id).last_error).toContain("invalid");
+  });
+
+  // F-C01/F-C04: a transport-level throw (response loss) is INDETERMINATE —
+  // the provider effect may exist, so the lease stays Acquiring and recoverable.
+  it("acquire engine transport throw → indeterminate: lease stays Acquiring, result retry_later", async () => {
+    const b = leases.createWriteAhead({ provider: "aliyun" });
+    engine.onAcquire.push(() => {
+      throw new Error("socket hang up (response lost)");
+    });
+    const result = await leases.acquire(b.lease_id, launchSpec());
+    expect(result.status).toBe("retry_later");
+    expect(leases.get(b.lease_id).state).toBe("Acquiring");
+    expect(leases.get(b.lease_id).last_error).toContain("socket hang up");
+    // the SAME lease resumes (resumeAcquire) with the same token — no remint
+    engine.onAcquire.length = 0;
+    const resumed = await leases.resumeAcquire(b.lease_id, launchSpec());
+    expect(resumed.status).toBe("acquired");
+    expect(leases.get(b.lease_id).state).toBe("Bound");
+    expect(engine.callsOf("acquire")).toHaveLength(2); // same durable lease retried
+    expect(engine.callsOf("acquire")![0]!.leaseId).toBe(engine.callsOf("acquire")![1]!.leaseId);
+  });
+
+  // F-C03/F-C04: resource-ID-less success is unrepresentable — never Bound.
+  it("acquire committed result without resource_id never binds; lease stays Acquiring (indeterminate)", async () => {
+    const a = leases.createWriteAhead({ provider: "aliyun" });
+    engine.acquireResults.push({ status: "already_exists", message: "duplicate token but instance not recoverable yet" });
+    const r1 = await leases.acquire(a.lease_id, launchSpec());
+    expect(r1.status).toBe("retry_later");
+    expect(leases.get(a.lease_id).state).toBe("Acquiring");
+    expect(leases.get(a.lease_id).resource_id).toBeNull();
+
+    const b = leases.createWriteAhead({ provider: "aliyun" });
+    engine.acquireResults.push({ status: "acquired" }); // no resource_id either
+    const r2 = await leases.acquire(b.lease_id, launchSpec());
+    expect(r2.status).toBe("retry_later");
+    expect(leases.get(b.lease_id).state).toBe("Acquiring");
+    expect(leases.get(b.lease_id).resource_id).toBeNull();
+
+    // recovery converges once the provider confirms the exact owned resource
+    engine.acquireResults.push({ status: "already_exists", resource_id: "i-confirmed" });
+    await leases.resumeAcquire(b.lease_id, launchSpec());
+    expect(leases.get(b.lease_id).state).toBe("Bound");
+    expect(leases.get(b.lease_id).resource_id).toBe("i-confirmed");
   });
 
   it("markActive: first heartbeat Bound→Active and registers the agent", async () => {
@@ -240,17 +283,111 @@ describe("LeaseManager", () => {
     expect(leases.get(b.lease_id).state).toBe("Released");
   });
 
-  it("release walks Requested/Acquiring through Failed (no direct edge) and fixed_pool leases finalize locally", async () => {
+  it("release walks Requested through Failed (no direct edge) and resource-less leases finalize locally without a provider call", async () => {
     const requested = leases.createWriteAhead({ provider: "aliyun" });
+    const engineCallsBefore = engine.callsOf("release").length;
     await leases.release(requested.lease_id);
     expect(leases.get(requested.lease_id).state).toBe("Released");
+    // F-C04: a Requested lease provably has no provider effect (write-ahead
+    // §17.1) — cancelling it must not pretend to delete a provider resource.
+    expect(engine.callsOf("release")).toHaveLength(engineCallsBefore);
 
     const poolLease = leases.createWriteAhead({ provider: "fixed_pool", resource_class: "fixed_pool", resource_id: "node-1" });
     await leases.acquire(poolLease.lease_id, launchSpec());
-    const engineCallsBefore = engine.callsOf("release").length;
+    const engineCallsBeforePool = engine.callsOf("release").length;
     const result = await leases.release(poolLease.lease_id);
     expect(result.status).toBe("released");
     expect(leases.get(poolLease.lease_id).state).toBe("Released");
-    expect(engine.callsOf("release")).toHaveLength(engineCallsBefore); // no provider resource to delete
+    expect(engine.callsOf("release")).toHaveLength(engineCallsBeforePool); // no provider resource to delete
+  });
+
+  // F-C07: Acquiring requires reconciliation, not a pretend local release.
+  it("release of an elastic Acquiring lease refuses the pretend release and keeps the lease recoverable", async () => {
+    const lease = leases.createWriteAhead({ provider: "aliyun" });
+    await leases.acquire(lease.lease_id, launchSpec());
+    engine.acquireResults.length = 0;
+    engine.onAcquire.push(() => ({ status: "retry_later", message: "throttled" }));
+    const second = leases.createWriteAhead({ provider: "aliyun" });
+    await leases.acquire(second.lease_id, launchSpec());
+
+    const engineCallsBefore = engine.callsOf("release").length;
+    const result = await leases.release(second.lease_id);
+    expect(result.status).toBe("failed");
+    expect(result.message).toContain("Acquiring");
+    // still recoverable: a later resumeAcquire converges the same effect
+    expect(leases.get(second.lease_id).state).toBe("Acquiring");
+    expect(engine.callsOf("release")).toHaveLength(engineCallsBefore);
+
+    // and the recovery path does converge it afterwards
+    engine.onAcquire.length = 0;
+    await leases.resumeAcquire(second.lease_id, launchSpec());
+    expect(leases.get(second.lease_id).state).toBe("Bound");
+    const afterBind = await leases.release(second.lease_id);
+    expect(afterBind.status).toBe("released");
+    expect(leases.get(second.lease_id).state).toBe("Released");
+  });
+
+  // F-C07: terminal invariants under observe/release races — no Released→Failed
+  // resurrection from a stale observe snapshot.
+  it("observeAll: a lease released mid-observe is never demoted by the stale observe result", async () => {
+    const lease = leases.createWriteAhead({ provider: "aliyun" });
+    engine.acquireResults.push({ status: "acquired", resource_id: "i-race" });
+    await leases.acquire(lease.lease_id, launchSpec());
+    const origObserve = engine.observe.bind(engine);
+    engine.observe = async (l: ComputeLease) => {
+      // release() wins the race while observe is in flight
+      await leases.release(l.lease_id);
+      return origObserve(l);
+    };
+    engine.observeResults.push({ status: "not_found", observed_at: clock.fn() });
+    const summary = await leases.observeAll();
+    expect(summary.lost).toEqual([]); // the stale not_found must not apply
+    expect(leases.get(lease.lease_id).state).toBe("Released");
+  });
+
+  it("observeAll: an interrupt observed on an Active lease keeps terminal states terminal (no Failed park over Released)", async () => {
+    const lease = leases.createWriteAhead({ provider: "aliyun" });
+    engine.acquireResults.push({ status: "acquired", resource_id: "i-race-2" });
+    await leases.acquire(lease.lease_id, launchSpec());
+    const origObserve = engine.observe.bind(engine);
+    engine.observe = async (l: ComputeLease) => {
+      await leases.release(l.lease_id);
+      return { status: "interrupt_scheduled" as const, observed_at: clock.fn() };
+    };
+    const summary = await leases.observeAll();
+    expect(summary.interrupted).toEqual([]);
+    expect(leases.get(lease.lease_id).state).toBe("Released");
+  });
+
+  // F-C07: a committed acquire whose lease was concurrently parked must not
+  // resurrect the lease from a stale in-flight result.
+  it("acquire: a Bound write never lands on a lease that left Acquiring mid-flight", async () => {
+    const lease = leases.createWriteAhead({ provider: "aliyun" });
+    engine.onAcquire.push((l) => {
+      // another authority definitively fails the lease while acquire is in flight
+      store.updateLease(l.lease_id, { state: "Failed", last_error: "definitively failed elsewhere" }, clock.fn());
+      return undefined; // fall through to the default acquired result
+    });
+    await leases.acquire(lease.lease_id, launchSpec());
+    expect(leases.get(lease.lease_id).state).toBe("Failed");
+    expect(leases.get(lease.lease_id).resource_id).toBeNull();
+  });
+
+  // F-C07: renew must not write over a lease whose state moved mid-flight.
+  it("renewDue: a lease released mid-renew keeps its terminal state and expiry", async () => {
+    const lease = leases.createWriteAhead({ provider: "aliyun", ttl_seconds: 1800 });
+    engine.acquireResults.push({ status: "acquired", resource_id: "i-r", expires_at: "2026-09-20T00:30:00Z" });
+    await leases.acquire(lease.lease_id, launchSpec());
+    clock.advance(60 * 25);
+    const origRenew = engine.renew.bind(engine);
+    engine.renew = async (l: ComputeLease, expiresAt: string) => {
+      await leases.release(l.lease_id);
+      return origRenew(l, expiresAt);
+    };
+    const summary = await leases.renewDue();
+    expect(summary.renewed).toEqual([]);
+    const after = leases.get(lease.lease_id);
+    expect(after.state).toBe("Released");
+    expect(after.expires_at).toBe("2026-09-20T00:30:00Z"); // not extended over the release
   });
 });

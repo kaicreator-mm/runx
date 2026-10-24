@@ -120,9 +120,10 @@ export class SpotpickLeaseEngine implements LeaseEngine {
   async release(lease: ComputeLease): Promise<ReleaseResult> {
     const provider = this.resolve(lease.provider);
     if (!provider) {
-      // Nothing to release against; report not_found so callers treat it as
-      // done (releaseSucceeded) rather than leaking a retry forever.
-      return { status: "not_found", message: `unknown provider: ${lease.provider}` };
+      // F-C04: an unknown provider means the resource deletion CANNOT be
+      // proven — never report the releaseSucceeded(not_found) success shape,
+      // which callers would read as "resource deleted".
+      return { status: "failed", message: `unknown provider: ${lease.provider} — resource deletion cannot be proven` };
     }
     try {
       const result = await provider.release(lease);
