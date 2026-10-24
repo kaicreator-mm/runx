@@ -24,6 +24,13 @@ export type V06SshGrantOutcome =
 const denied = (reason: string): V06SshGrantOutcome => ({ state: "DENIED", reason });
 const unavailable = (reason: string): V06SshGrantOutcome => ({ state: "UNAVAILABLE", reason });
 
+/** Physical Gateway-side fencing verdict for a revoked Grant. "UNKNOWN" is a
+ * truthful, non-success outcome: the OS session kill could not be confirmed. */
+export type V06SshGrantFenceOutcome = "FENCED" | "ALREADY_GONE" | "UNKNOWN" | "NOT_COMPOSED";
+export type V06SshGrantRevokeOutcome =
+  | { state: "REVOKED"; fence: V06SshGrantFenceOutcome; fence_reason?: string }
+  | { state: "DENIED" | "UNAVAILABLE" };
+
 export interface V06SshGrantServicePorts {
   deployment: V06DeploymentDomain;
   gateway: { id: string; host_key_fingerprint: string };
@@ -45,6 +52,12 @@ export interface V06SshGrantServicePorts {
     principal_ref: string; effective_tenant: string; deployment_id: string;
     target: V06SshTargetSnapshot;
   }): Promise<boolean>;
+  /** Trusted Gateway-side physical fencing callback for a revoked Grant.
+   * Always invoked AFTER the durable CAS to REVOKED; an UNKNOWN/failing
+   * outcome never rolls the CAS back — the durable revoke intent stands and
+   * a same-key retry reattempts the physical fencing. */
+  fenceRevokedGrant?: (grant: V06SshAccessGrant) =>
+    Promise<"FENCED" | "ALREADY_GONE" | "UNKNOWN">;
   now: () => string;
   newGrantId?: () => string;
 }
@@ -298,9 +311,14 @@ export function createV06SshGrantService(ports: V06SshGrantServicePorts) {
       } catch { return { state: "UNAVAILABLE", reason: "Grant Store unavailable" }; }
       return { state: "CURRENT", grant };
     },
-    async revoke(principal: V06AuthenticatedIngress, grantId: string): Promise<
-      { state: "REVOKED" } | { state: "DENIED" | "UNAVAILABLE" }
-    > {
+    /** Read-only by-id Grant read for the trusted Gateway-side session
+     * fencer composition. Never an admission decision by itself; a Store
+     * fault reads as "no current grant" so every consumer fails closed. */
+    readGrant(grantId: string): V06SshAccessGrant | null {
+      try { return ports.store.getV06SshAccessGrant(grantId) ?? null; }
+      catch { return null; }
+    },
+    async revoke(principal: V06AuthenticatedIngress, grantId: string): Promise<V06SshGrantRevokeOutcome> {
       if (validated(principal) == null) return { state: "DENIED" };
       let grant: V06SshAccessGrant | undefined;
       try { grant = ports.store.getV06SshAccessGrant(grantId); }
@@ -310,15 +328,36 @@ export function createV06SshGrantService(ports: V06SshGrantServicePorts) {
           (grant.principal_ref !== principal.principal_id && principal.role !== "admin")) {
         return { state: "DENIED" };
       }
-      if (grant.state === "REVOKED") return { state: "REVOKED" };
+      // Same-key retry on an already-revoked grant: the durable CAS is a
+      // no-op but the physical fencing IS reattempted (a prior UNKNOWN must
+      // not strand a live OS session behind a revoked grant).
+      if (grant.state === "REVOKED") {
+        return { state: "REVOKED", ...(await attemptFence(grant)) };
+      }
       if (grant.state !== "ACTIVE") return { state: "DENIED" };
       try {
         ports.store.transitionV06SshAccessGrant({
           grant_id: grantId, expected_revision: grant.revision,
           terminal_state: "REVOKED", updated_at: ports.now(),
         });
-        return { state: "REVOKED" };
       } catch { return { state: "UNAVAILABLE" }; }
+      // CAS revoke precedes physical fencing; the truthful fence verdict is
+      // part of the reply (UNKNOWN is reported, never swallowed as success).
+      return { state: "REVOKED", ...(await attemptFence(grant)) };
     },
   };
+
+  async function attemptFence(grant: V06SshAccessGrant): Promise<{
+    fence: V06SshGrantFenceOutcome; fence_reason?: string;
+  }> {
+    if (ports.fenceRevokedGrant == null) return { fence: "NOT_COMPOSED" };
+    try {
+      const outcome = await ports.fenceRevokedGrant(grant);
+      return outcome === "UNKNOWN"
+        ? { fence: "UNKNOWN", fence_reason: "physical session fencing unconfirmed" }
+        : { fence: outcome };
+    } catch {
+      return { fence: "UNKNOWN", fence_reason: "fence callback unavailable" };
+    }
+  }
 }

@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import type { V06SshAccessGrant } from "@ecf/contracts";
 import {
   createV06SshSessionFencer, parseV06SshdCgroup, parseV06SystemdSshUnit,
+  startV06SshSweepWatchdog,
 } from "../src/v06-ssh-session-fencing.ts";
+import type { V06SshSweepTickEvent } from "../src/v06-ssh-session-fencing.ts";
 
 const fp = (c: string) => "SHA256:" + c.repeat(43);
 const now = "2026-10-18T09:00:00Z";
@@ -135,5 +137,147 @@ describe("SSH S3 narrow per-grant OS/systemd session fencing", () => {
       state: "UNKNOWN", reason: "OS session termination unconfirmed",
     }]);
     expect(x.fencer.knownUnitCount()).toBe(1);
+  });
+});
+
+describe("SSH S3 sweep freshness economics (T07 #539 re-derivation)", () => {
+  it("performs exactly ONE fresh CP read per bound unit per sweep and preserves verdicts", async () => {
+    const x = rig();
+    const b = x.grants.get("grant-b");
+    if (!b) throw Error("missing grant B");
+    await x.fencer.bind(grant, session("one"));
+    await x.fencer.bind(b, session("two"));
+    x.readGrant.mockClear();
+    // Both grants healthy: both stay bound (reply correctness preserved).
+    expect(await x.fencer.sweep()).toEqual([]);
+    // Old behavior read each grant TWICE per sweep (direct read + the
+    // re-read inside stillCurrent): 4 calls for 2 units.
+    expect(x.readGrant).toHaveBeenCalledTimes(2);
+    // A revoked grant is still fenced through the single-read checkpoint.
+    x.grants.set("grant-a", { ...grant, state: "REVOKED", revision: 2 });
+    expect((await x.fencer.sweep()).map(o => o.unit)).toEqual(["runx-ssh@one.service"]);
+    expect(x.active.has("runx-ssh@two.service")).toBe(true);
+  });
+
+  it("bounds each sweep to the given batch and resumes the remainder on the next call", async () => {
+    const x = rig();
+    const b = x.grants.get("grant-b");
+    if (!b) throw Error("missing grant B");
+    x.grants.set("grant-c", { ...grant, grant_id: "grant-c", instance_id: "instance-c" });
+    const c = x.grants.get("grant-c");
+    if (!c) throw Error("missing grant C");
+    x.active.add("runx-ssh@three.service");
+    await x.fencer.bind(grant, session("one"));
+    await x.fencer.bind(b, session("two"));
+    await x.fencer.bind(c, session("three"));
+    // Revoke all three so every sweep batch has fencing work.
+    for (const id of ["grant-a", "grant-b", "grant-c"]) {
+      const g = x.grants.get(id);
+      if (g == null) throw Error("missing " + id);
+      x.grants.set(id, { ...g, state: "REVOKED", revision: g.revision + 1 });
+    }
+    expect((await x.fencer.sweep(2)).map(o => o.grant_id).sort())
+      .toEqual(["grant-a", "grant-b"]);
+    expect(x.fencer.knownUnitCount()).toBe(1);
+    expect(x.active.size).toBe(1);
+    expect((await x.fencer.sweep(2)).map(o => o.grant_id)).toEqual(["grant-c"]);
+    expect(x.fencer.knownUnitCount()).toBe(0);
+    expect(x.active.size).toBe(0);
+  });
+});
+
+describe("bounded independent SSH sweep watchdog", () => {
+  function manualScheduler() {
+    const pending: Array<{ fn: () => void | Promise<void>; ms: number }> = [];
+    return {
+      pending,
+      schedule(fn: () => void | Promise<void>, ms: number): unknown {
+        const entry = { fn, ms };
+        pending.push(entry);
+        return entry;
+      },
+      cancel(handle: unknown): void {
+        const i = pending.indexOf(handle as { fn: () => void | Promise<void>; ms: number });
+        if (i >= 0) pending.splice(i, 1);
+      },
+      async fire(): Promise<void> {
+        const next = pending.shift();
+        if (next == null) throw Error("nothing scheduled");
+        await next.fn();
+      },
+    };
+  }
+  it("sweeps on a fixed interval with the bounded batch and keeps running across CP outages", async () => {
+    const x = rig();
+    const b = x.grants.get("grant-b");
+    if (!b) throw Error("missing grant B");
+    await x.fencer.bind(grant, session("one"));
+    await x.fencer.bind(b, session("two"));
+    const sched = manualScheduler();
+    const ticks: V06SshSweepTickEvent[] = [];
+    const wd = startV06SshSweepWatchdog({
+      fencer: x.fencer, intervalMs: 5000, batchLimit: 8,
+      onTick: (e) => ticks.push(e), schedule: sched.schedule, cancel: sched.cancel,
+    });
+    try {
+      expect(wd.running()).toBe(true);
+      expect(wd.ticks()).toBe(0);
+      expect(sched.pending).toHaveLength(1);
+      expect(sched.pending[0]?.ms).toBe(5000);
+      // First tick: CP outage must NOT stop the watchdog; the session whose
+      // read fails is fenced (fail closed), the healthy one stays.
+      x.readGrant.mockRejectedValueOnce(new Error("CP offline"));
+      await sched.fire();
+      expect(wd.ticks()).toBe(1);
+      expect(wd.running()).toBe(true);
+      expect(sched.pending).toHaveLength(1);
+      expect(x.active.has("runx-ssh@one.service")).toBe(false);
+      expect(x.active.has("runx-ssh@two.service")).toBe(true);
+      // Second tick: healthy unit survives (fresh checks, no collateral kill).
+      await sched.fire();
+      expect(wd.ticks()).toBe(2);
+      expect(x.active.has("runx-ssh@two.service")).toBe(true);
+      expect(ticks.filter(t => t.state === "SWEPT")).toHaveLength(2);
+    } finally { await wd.stop(); }
+    expect(wd.running()).toBe(false);
+    expect(sched.pending).toHaveLength(0);
+  });
+  it("survives sweep errors, clamps interval and batch, and never runs after stop()", async () => {
+    const sched = manualScheduler();
+    const sweeps = vi.fn(async () => { throw new Error("sweeper exploded"); });
+    const ticks: V06SshSweepTickEvent[] = [];
+    const wd = startV06SshSweepWatchdog({
+      fencer: { sweep: sweeps, knownUnitCount: () => 0 },
+      intervalMs: 0, batchLimit: 100000,
+      onTick: (e) => ticks.push(e), schedule: sched.schedule, cancel: sched.cancel,
+    });
+    try {
+      expect(sched.pending[0]?.ms).toBeGreaterThanOrEqual(200);
+      await sched.fire();
+      expect(wd.running()).toBe(true);
+      expect(wd.ticks()).toBe(1);
+      expect(ticks[0]).toMatchObject({ state: "ERROR" });
+      expect(sched.pending).toHaveLength(1);
+    } finally { await wd.stop(); }
+    expect(wd.running()).toBe(false);
+    // Bounded batch actually reaches the sweeper (clamped to <= 256).
+    const bounded = manualScheduler();
+    const seen: Array<number | undefined> = [];
+    const wd2 = startV06SshSweepWatchdog({
+      fencer: { sweep: async (limit) => { seen.push(limit); return []; }, knownUnitCount: () => 0 },
+      batchLimit: 100000, schedule: bounded.schedule, cancel: bounded.cancel,
+    });
+    try {
+      await bounded.fire();
+      expect(seen[0]).toBeLessThanOrEqual(256);
+      expect(seen[0]).toBeGreaterThanOrEqual(1);
+    } finally { await wd2.stop(); }
+    const late = manualScheduler();
+    const wd3 = startV06SshSweepWatchdog({
+      fencer: { sweep: sweeps, knownUnitCount: () => 0 },
+      schedule: late.schedule, cancel: late.cancel,
+    });
+    await wd3.stop();
+    expect(late.pending).toHaveLength(0);
   });
 });

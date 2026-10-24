@@ -125,6 +125,13 @@ export interface ControlPlaneDeps {
     "gateway" | "canAccessInstance" | "isClientGatewayKeyApproved" | "isPrincipalCurrent" | "newGrantId"> & {
     resolver: V06TrustedSshTargetResolver;
   };
+  /** T07 fence-callback surface: the trusted Gateway-side physical session
+   * fencer, invoked by the grant service AFTER a durable CAS revoke. Same
+   * composition rules as v06SshGateway; absent => revocation reports the
+   * truthful NOT_COMPOSED fence verdict. */
+  v06SshGrantFence?: NonNullable<
+    Parameters<typeof createV06SshGrantService>[0]["fenceRevokedGrant"]
+  >;
   /** Privileged in-process Build Host binding, never HTTP/MCP/tenant config. */
   v06QualifiedBuildHost?: V06TrustedBuildHostBinding;
 }
@@ -697,6 +704,7 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
       isClientGatewayKeyApproved: trusted.isClientGatewayKeyApproved,
       isPrincipalCurrent: trusted.isPrincipalCurrent, now: clock,
       ...(trusted.newGrantId == null ? {} : { newGrantId: trusted.newGrantId }),
+      ...(deps.v06SshGrantFence == null ? {} : { fenceRevokedGrant: deps.v06SshGrantFence }),
     });
   }
   // CJ7: a qualified trusted operator can EXPLICITLY invoke publish() through

@@ -69,15 +69,23 @@ export function createV06SshSessionFencer(ports: V06SshSessionFencingPorts) {
     session: V06SshSystemdSession; grant_id: string;
     grant_revision: number; grant_key: string;
   }>();
+  const fresh = (): number => Date.parse(ports.now());
+  /** Policy currentness for an ALREADY-FRESH grant row: expiry, state and
+   * the owner/Lease/principal/key admission verdict — no second read. */
+  async function freshGrantCurrent(freshGrant: V06SshAccessGrant): Promise<boolean> {
+    if (freshGrant.state !== "ACTIVE" || !Number.isFinite(fresh()) ||
+        fresh() >= Date.parse(freshGrant.expires_at)) return false;
+    return ports.isStillAdmitted(freshGrant);
+  }
+  /** One fresh authoritative read per currentness checkpoint. */
   async function stillCurrent(grant: V06SshAccessGrant): Promise<boolean> {
-    if (grant.state !== "ACTIVE" || !Number.isFinite(Date.parse(ports.now())) ||
-        Date.parse(ports.now()) >= Date.parse(grant.expires_at)) return false;
-    const fresh = await ports.readGrant(grant.grant_id);
-    if (fresh == null || fresh.state !== "ACTIVE" ||
-        fresh.revision !== grant.revision ||
-        fresh.client_gateway_key_fingerprint !== grant.client_gateway_key_fingerprint)
+    if (grant.state !== "ACTIVE" || !Number.isFinite(fresh()) ||
+        fresh() >= Date.parse(grant.expires_at)) return false;
+    const freshGrant = await ports.readGrant(grant.grant_id);
+    if (freshGrant == null || freshGrant.revision !== grant.revision ||
+        freshGrant.client_gateway_key_fingerprint !== grant.client_gateway_key_fingerprint)
       return false;
-    return ports.isStillAdmitted(fresh);
+    return freshGrantCurrent(freshGrant);
   }
   async function kill(unit: string, grant_id: string): Promise<V06SshSessionFencingOutcome> {
     try {
@@ -154,16 +162,24 @@ export function createV06SshSessionFencer(ports: V06SshSessionFencingPorts) {
       }
       return results;
     },
-    /** Periodic fail-closed watchdog: CP outage makes every bound grant stale. */
-    async sweep(): Promise<V06SshSessionFencingOutcome[]> {
+    /** Periodic fail-closed watchdog sweep: CP outage makes every bound
+     * grant stale. Bounded: at most `batchLimit` bound units are examined
+     * per call, each with exactly ONE fresh authoritative read. */
+    async sweep(batchLimit?: number): Promise<V06SshSessionFencingOutcome[]> {
       const results: V06SshSessionFencingOutcome[] = [];
+      const limit = batchLimit == null
+        ? Number.POSITIVE_INFINITY
+        : Math.max(0, Math.floor(batchLimit));
+      let examined = 0;
       for (const [unit, binding] of units) {
+        if (examined >= limit) break;
+        examined += 1;
         try {
-          const fresh = await ports.readGrant(binding.grant_id);
-          if (fresh != null &&
-              fresh.revision === binding.grant_revision &&
-              fresh.client_gateway_key_fingerprint === binding.grant_key &&
-              await stillCurrent(fresh)) continue;
+          const freshGrant = await ports.readGrant(binding.grant_id);
+          if (freshGrant != null &&
+              freshGrant.revision === binding.grant_revision &&
+              freshGrant.client_gateway_key_fingerprint === binding.grant_key &&
+              await freshGrantCurrent(freshGrant)) continue;
         } catch { /* CP outage: do not leave existing sessions authorized. */ }
         results.push(await kill(unit, binding.grant_id));
       }
@@ -172,5 +188,111 @@ export function createV06SshSessionFencer(ports: V06SshSessionFencingPorts) {
     /** Restart without a persistent mapping is NOT success: caller must
      * enumerate and kill unmanaged runx-ssh@*.service instances first. */
     knownUnitCount(): number { return units.size; },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Bounded independent sweep watchdog (T07).
+//
+// The watchdog OWNS its own timer chain: it keeps firing on a fixed clamped
+// interval even while the Control Plane is crashing, restarting or refusing
+// reads (every tick fails closed through fencer.sweep), and it is never
+// driven by request traffic or callbacks. Interval and batch are clamped so
+// a misbehaving operator value can neither spin the loop nor starve it.
+// ---------------------------------------------------------------------------
+
+export const V06_SSH_SWEEP_MIN_INTERVAL_MS = 200;
+export const V06_SSH_SWEEP_MAX_INTERVAL_MS = 3_600_000;
+export const V06_SSH_SWEEP_MIN_BATCH = 1;
+export const V06_SSH_SWEEP_MAX_BATCH = 256;
+export const V06_SSH_SWEEP_DEFAULT_INTERVAL_MS = 30_000;
+export const V06_SSH_SWEEP_DEFAULT_BATCH = 64;
+
+export type V06SshSweepTickEvent =
+  | { state: "SWEPT"; fenced: number; units_examined_bounded: number }
+  | { state: "ERROR"; reason: string };
+
+export interface V06SshSweepWatchdogHandle {
+  /** True from start until stop(); a CP outage never flips it. */
+  running(): boolean;
+  ticks(): number;
+  stop(): Promise<void>;
+}
+
+export function startV06SshSweepWatchdog(input: {
+  fencer: Pick<ReturnType<typeof createV06SshSessionFencer>, "sweep"> & {
+    knownUnitCount?: () => number;
+  };
+  intervalMs?: number;
+  batchLimit?: number;
+  onTick?: (event: V06SshSweepTickEvent) => void;
+  /** Injectable timer seam for deterministic tests; production uses the
+   * real event loop with an unref'd timer so the watchdog never wedges
+   * process shutdown by itself. */
+  schedule?: (fn: () => void | Promise<void>, ms: number) => unknown;
+  cancel?: (timer: unknown) => void;
+}): V06SshSweepWatchdogHandle {
+  const interval = Math.floor(Math.min(
+    Math.max(input.intervalMs ?? V06_SSH_SWEEP_DEFAULT_INTERVAL_MS, V06_SSH_SWEEP_MIN_INTERVAL_MS),
+    V06_SSH_SWEEP_MAX_INTERVAL_MS,
+  ));
+  const batch = Math.floor(Math.min(
+    Math.max(input.batchLimit ?? V06_SSH_SWEEP_DEFAULT_BATCH, V06_SSH_SWEEP_MIN_BATCH),
+    V06_SSH_SWEEP_MAX_BATCH,
+  ));
+  const schedule = input.schedule ?? ((fn, ms) => {
+    const timer = setTimeout(() => { void fn(); }, ms);
+    timer.unref?.();
+    return timer;
+  });
+  const cancel = input.cancel ?? ((timer) => clearTimeout(timer as ReturnType<typeof setTimeout>));
+  let stopped = false;
+  let timer: unknown = null;
+  let inFlight: Promise<void> | null = null;
+  let ticks = 0;
+
+  function arm(): void {
+    if (stopped) return;
+    timer = schedule(tick, interval);
+  }
+  async function tick(): Promise<void> {
+    timer = null;
+    if (stopped) return;
+    const run = (async () => {
+      try {
+        const outcomes = await input.fencer.sweep(batch);
+        ticks += 1;
+        input.onTick?.({
+          state: "SWEPT", fenced: outcomes.length,
+          units_examined_bounded: input.fencer.knownUnitCount?.() ?? outcomes.length,
+        });
+      } catch (error) {
+        // An exploding tick must not silence the watchdog: report, rearm.
+        ticks += 1;
+        input.onTick?.({
+          state: "ERROR",
+          reason: error instanceof Error ? error.message : String(error),
+        });
+      } finally {
+        inFlight = null;
+      }
+      arm();
+    })();
+    inFlight = run;
+    await run;
+  }
+  arm();
+  return {
+    running(): boolean { return !stopped; },
+    ticks(): number { return ticks; },
+    async stop(): Promise<void> {
+      stopped = true;
+      if (timer != null) { cancel(timer); timer = null; }
+      while (inFlight != null) {
+        const wait = inFlight;
+        try { await wait; } catch { /* surfaced via onTick already */ }
+        if (inFlight === wait) break;
+      }
+    },
   };
 }

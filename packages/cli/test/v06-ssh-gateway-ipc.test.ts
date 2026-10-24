@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createV06SshAuthorizedKeysAdapter } from "../src/v06-ssh-authorized-keys.ts";
-import { createV06SshGatewayAuthSocket, queryV06SshAuthorizedKeys } from "../src/v06-ssh-gateway-ipc.ts";
+import {
+  createV06SshGatewayAuthSocket, queryV06SshAuthorizedKeys, removeStaleV06GatewayAuthSocket,
+} from "../src/v06-ssh-gateway-ipc.ts";
 
 function key(value: number) {
   const blob = Buffer.concat([
@@ -85,6 +87,44 @@ describe("SSH S2 sshd helper unix-socket transport", () => {
       expect(() => createV06SshGatewayAuthSocket({
         socketPath: x.socketPath, authorizedKeys: async () => "",
       })).toThrow(/existing socket/);
+    } finally { await x.stop(); }
+  });
+});
+
+describe("stale Gateway auth socket cleanup on restart (T07)", () => {
+  it("removes nothing when the path is missing and never deletes a non-socket path", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "runx-ssh-stale-"));
+    try {
+      expect(await removeStaleV06GatewayAuthSocket({ socketPath: join(dir, "absent.sock") }))
+        .toBe(true);
+      const regular = join(dir, "regular.txt");
+      writeFileSync(regular, "not a socket");
+      await expect(removeStaleV06GatewayAuthSocket({ socketPath: regular }))
+        .rejects.toThrow(/non-socket/);
+      expect(existsSync(regular)).toBe(true);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  // Real AF_UNIX socket files cannot be created on this Windows profile
+  // (same platform gate as the Linux peer-credentials suite).
+  it.skipIf(process.platform !== "linux")("removes only an exact, provably dead socket file so a restart converges", async () => {
+    const x = await fixture();
+    try {
+      // Simulate an unclean predecessor exit: the socket FILE remains after
+      // close() (listener gone), which wedges createV06SshGatewayAuthSocket.
+      await x.server.close();
+      expect(existsSync(x.socketPath)).toBe(true);
+      expect(await removeStaleV06GatewayAuthSocket({ socketPath: x.socketPath })).toBe(true);
+      expect(existsSync(x.socketPath)).toBe(false);
+    } finally { rmSync(x.dir, { recursive: true, force: true }); }
+  });
+  it.skipIf(process.platform !== "linux")("never touches a live listener", async () => {
+    const x = await fixture();
+    try {
+      expect(await removeStaleV06GatewayAuthSocket({ socketPath: x.socketPath })).toBe(false);
+      // The live listener is untouched and still answers.
+      expect(await queryV06SshAuthorizedKeys({ socketPath: x.socketPath, ...command }))
+        .toContain("permitopen");
     } finally { await x.stop(); }
   });
 });

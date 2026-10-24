@@ -11,6 +11,7 @@
  * one-line change here once STS permissions exist.
  */
 import { mkdirSync } from "node:fs";
+import type { Socket } from "node:net";
 import path from "node:path";
 import { EcfError } from "@ecf/contracts";
 import type { Provider, StorageBackend } from "@ecf/contracts";
@@ -23,6 +24,12 @@ import type { ControlPlane, ControlPlaneDeps, StorageCredentialsFactory, V06Depl
 import { disabledCapabilityReasons } from "@ecf/control-plane";
 import type { CliConfig } from "./config.ts";
 import { deepMerge, resolveEffectiveTenant } from "./config.ts";
+import { createV06SshSessionFencer, startV06SshSweepWatchdog } from "./v06-ssh-session-fencing.ts";
+import type { V06SshSystemdSession, V06SshSweepWatchdogHandle } from "./v06-ssh-session-fencing.ts";
+import { reconcileV06SshSessionsAfterRestart } from "./v06-ssh-startup-reconcile.ts";
+import type { V06SshRestartResult } from "./v06-ssh-startup-reconcile.ts";
+import { createV06PeerBoundSshAuthorizedKeys } from "./v06-ssh-bound-authorized-keys.ts";
+import { createV06SshGatewayAuthSocket, removeStaleV06GatewayAuthSocket } from "./v06-ssh-gateway-ipc.ts";
 
 export type WarnFn = (msg: string) => void;
 
@@ -182,6 +189,31 @@ export interface BuildSystemOptions {
   v06OperatorExposure?: NonNullable<ControlPlaneDeps["v06OperatorExposure"]>;
   /** Trust-pinned CP SSH Gateway grant capability, NOT arbitrary JSON/env config. */
   v06SshGateway?: NonNullable<ControlPlaneDeps["v06SshGateway"]>;
+  /** T07 trusted in-process SSH Gateway session composition (S3): session
+   * fencer, startup reconcile barrier, bounded sweep watchdog and the
+   * peer-bound authorization UDS intake. Privileged operator ports only —
+   * NEVER ecf.config.json, env JSON or client input. Requires v06SshGateway.
+   * Absent => SSH session admission stays disabled with no public endpoint. */
+  v06SshSessions?: {
+    /** Dedicated local login account admitted by the Gateway sshd. */
+    gatewayAccount: string;
+    /** Absolute protected-directory path of the authorization UDS intake. */
+    socketPath: string;
+    /** Privileged Linux systemd session control ports. */
+    control: {
+      attestUnit(session: V06SshSystemdSession): Promise<boolean>;
+      unitAlive(unit: string): Promise<boolean>;
+      terminateUnit(unit: string): Promise<"TERMINATED" | "ALREADY_GONE" | "UNKNOWN">;
+      listLiveDedicatedUnits(): Promise<readonly V06SshSystemdSession[]>;
+      pauseAndVerifySshIntake(): Promise<boolean>;
+      resumeSshIntake(): Promise<boolean>;
+      /** Kernel-attested UNIX peer → sshd session identity (SO_PEERCRED). */
+      verifyUnixPeer(peer: Socket): Promise<V06SshSystemdSession | null>;
+    };
+    /** Clamped by the watchdog into [200ms, 1h] / [1, 256]. */
+    sweepIntervalMs?: number;
+    sweepBatchLimit?: number;
+  };
   /** Extra control-plane config, deep-merged last (tests: short intervals). */
   controlPlane?: Record<string, unknown>;
   /** Lazy break-glass SSH key state (admin-managed; see ssh-keys.ts). */
@@ -208,6 +240,17 @@ export interface System {
   /** Explicit trusted operator action only. Requires an already-bound
    * loopback; never triggered by serve/start, HTTP, MCP or tenant input. */
   publishApprovedV06Exposure(): ReturnType<NonNullable<ControlPlane["v06OperatorExposure"]>["publish"]>;
+  /** T07 SSH Gateway session access surface. Present only under the trusted
+   * operator composition (opts.v06SshSessions + v06SshGateway); start() is
+   * the fail-closed startup barrier (reconcile orphans, prove zero, then
+   * open the authorization intake behind the running sweep watchdog). */
+  v06SshSessions?: {
+    start(): Promise<V06SshRestartResult>;
+    stop(): Promise<void>;
+    /** Armed from composition; independent of CP crash/restart. */
+    watchdog: { running(): boolean; ticks(): number };
+    knownUnitCount(): number;
+  };
   dispose(): Promise<void>;
 }
 
@@ -296,6 +339,10 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
   if (opts.v06SshGateway != null && domain == null) {
     throw new EcfError("validation", "SSH Gateway requires proven deployment tenant and v0.6 capability");
   }
+  if (opts.v06SshSessions != null && (domain == null || opts.v06SshGateway == null)) {
+    throw new EcfError("validation",
+      "SSH session fencing requires the trusted CP SSH Gateway composition");
+  }
   if (opts.v06OperatorExposure != null && (
       opts.v06OperatorLoopback == null || domain == null ||
       !config.v06.ingress.enabled ||
@@ -345,6 +392,10 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
   const cpRaw = deepMerge(trustedCpConfig, opts.controlPlane ?? {}) as Record<string, unknown>;
   // Tenant authority cannot be changed by generic CP tuning overrides.
   cpRaw["effectiveTenant"] = trustedEffectiveTenant;
+  // T07: the physical session fencer is composed here but only ASSIGNED after
+  // the CP exists (it reads the CP store through the grant service). A revoke
+  // racing that window reports the truthful UNKNOWN fence verdict.
+  let sessionFencer: ReturnType<typeof createV06SshSessionFencer> | null = null;
   const cp = createControlPlane(cpRaw, {
     offerEngine,
     leaseEngine,
@@ -362,6 +413,21 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
       ? { v06OperatorExposure: opts.v06OperatorExposure } : {}),
     ...(domain != null && opts.v06SshGateway != null
       ? { v06SshGateway: opts.v06SshGateway } : {}),
+    ...(domain != null && opts.v06SshSessions != null
+      ? {
+          v06SshGrantFence: async (grant: {
+            grant_id: string;
+          }) => {
+            if (sessionFencer == null) return "UNKNOWN" as const;
+            const outcomes = await sessionFencer.fenceGrant(grant.grant_id);
+            // Truthful aggregate: any unconfirmed OS kill is UNKNOWN; no
+            // bound session means ALREADY_GONE.
+            if (outcomes.some((o) => o.state === "UNKNOWN")) return "UNKNOWN" as const;
+            if (outcomes.some((o) => o.state === "FENCED")) return "FENCED" as const;
+            return "ALREADY_GONE" as const;
+          },
+        }
+      : {}),
   });
 
   // WIR001: surface the capability fail-closed matrix as composition warnings
@@ -378,6 +444,118 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
     note("v0.6 enabled but principalChannel is unconfigured — v0.6 authenticated command ingress remains fail-closed");
   }
 
+  // T07 S3 trusted session composition: fencer + fence callback + startup
+  // reconcile barrier + bounded independent sweep watchdog + peer-bound
+  // authorization intake. Intake is CLOSED until the operator-facing
+  // start() proves zero surviving orphan sessions behind a running watchdog.
+  let v06SshSessions: System["v06SshSessions"] | undefined;
+  if (opts.v06SshSessions != null && domain != null &&
+      cp.v06SshGrantService != null && opts.v06SshGateway != null) {
+    const sessions = opts.v06SshSessions;
+    sessionFencer = createV06SshSessionFencer({
+      // Fresh by-id grant reads straight from the authoritative Store.
+      readGrant: async (id) => cp.v06SshGrantService!.readGrant(id),
+      // Full grant/owner/Lease/principal/key currentness recheck per
+      // checkpoint through the real CP admission path.
+      isStillAdmitted: async (grant) =>
+        (await cp.v06SshGrantService!.admitGatewayKey(
+          grant.client_gateway_key_fingerprint,
+        )).state === "ADMITTED",
+      attestUnit: sessions.control.attestUnit,
+      unitAlive: sessions.control.unitAlive,
+      terminateUnit: sessions.control.terminateUnit,
+      now: () => new Date().toISOString(),
+    });
+    const watchdog: V06SshSweepWatchdogHandle = startV06SshSweepWatchdog({
+      fencer: sessionFencer,
+      ...(sessions.sweepIntervalMs == null ? {} : { intervalMs: sessions.sweepIntervalMs }),
+      ...(sessions.sweepBatchLimit == null ? {} : { batchLimit: sessions.sweepBatchLimit }),
+      onTick: (event) => {
+        if (event.state === "ERROR") {
+          note(`ssh session sweep tick failed: ${event.reason}`);
+        }
+      },
+    });
+    const peerBoundKeys = createV06PeerBoundSshAuthorizedKeys({
+      gatewayAccount: sessions.gatewayAccount,
+      verifyUnixPeer: sessions.control.verifyUnixPeer,
+      admitGatewayKey: async (fingerprint) =>
+        cp.v06SshGrantService!.admitGatewayKey(fingerprint),
+      bindSession: async (grant, session) => sessionFencer!.bind(grant, session),
+      now: () => new Date().toISOString(),
+    });
+    let authSocket: ReturnType<typeof createV06SshGatewayAuthSocket> | null = null;
+    async function openIntake(): Promise<boolean> {
+      if (authSocket != null) return true;
+      try {
+        const socket = createV06SshGatewayAuthSocket({
+          socketPath: sessions.socketPath,
+          authorizedKeysForPeer: peerBoundKeys.authorizedKeysForPeer,
+        });
+        await socket.listen();
+        authSocket = socket;
+        return true;
+      } catch {
+        authSocket = null;
+        return false;
+      }
+    }
+    async function closeIntake(): Promise<void> {
+      const socket = authSocket;
+      authSocket = null;
+      if (socket != null) await socket.close();
+    }
+    v06SshSessions = {
+      async start(): Promise<V06SshRestartResult> {
+        try {
+          // 1. Exact stale-socket cleanup: a dead predecessor's socket file
+          //    must not wedge restart; a live one is never touched.
+          if (!(await removeStaleV06GatewayAuthSocket({ socketPath: sessions.socketPath }))) {
+            return {
+              state: "BLOCKED", terminated_units: [],
+              reason: "previous gateway authorization socket not proven dead",
+            };
+          }
+          // 2+3. OS orphan reconciliation; intake reopens only inside the
+          // resume step, after the watchdog proved itself running.
+          return await reconcileV06SshSessionsAfterRestart({
+            pauseAndVerifySshIntake: sessions.control.pauseAndVerifySshIntake,
+            listLiveDedicatedUnits: sessions.control.listLiveDedicatedUnits,
+            attestUnit: sessions.control.attestUnit,
+            terminateExactInvocation: async (session) =>
+              // Re-attest the exact invocation immediately before the
+              // destructive stop, narrowing the unit-reuse race.
+              !(await sessions.control.attestUnit(session))
+                ? "UNKNOWN"
+                : sessions.control.terminateUnit(session.unit),
+            resumeSshIntakeAfterWatchdogReady: async () => {
+              if (!watchdog.running()) return false;
+              if (!(await openIntake())) return false;
+              if (!(await sessions.control.resumeSshIntake())) {
+                await closeIntake();
+                return false;
+              }
+              return true;
+            },
+          });
+        } catch (error) {
+          await closeIntake();
+          return {
+            state: "BLOCKED", terminated_units: [],
+            reason: "session reconciliation unavailable: " +
+              (error instanceof Error ? error.message : String(error)),
+          };
+        }
+      },
+      async stop(): Promise<void> {
+        await closeIntake();
+        await watchdog.stop();
+      },
+      watchdog: { running: () => watchdog.running(), ticks: () => watchdog.ticks() },
+      knownUnitCount: () => sessionFencer?.knownUnitCount() ?? 0,
+    };
+  }
+
   if (providers.length === 0) {
     note("no providers registered — elastic placement will requeue jobs (fixed pool only)");
   }
@@ -392,6 +570,7 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
     cp,
     agentSecret: cp.config.agentSecret,
     warnings,
+    ...(v06SshSessions == null ? {} : { v06SshSessions }),
     publishApprovedV06Exposure() {
       const ingress = cp.v06OperatorIngress;
       const exposure = cp.v06OperatorExposure;
@@ -405,6 +584,7 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
       return exposure.publish();
     },
     async dispose(): Promise<void> {
+      await v06SshSessions?.stop();
       await cp.close();
     },
   };

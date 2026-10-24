@@ -72,6 +72,18 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
       await system.cp.v06OperatorIngress.listenLoopback(operatorIngress.port);
     }
     system.cp.start();
+    if (system.v06SshSessions != null) {
+      // T07 startup barrier: reconcile/terminate orphaned dedicated SSH
+      // sessions, prove zero survivors, then open the authorization intake
+      // behind the running bounded sweep watchdog. BLOCKED keeps intake
+      // closed (fail-closed) while the CP itself keeps serving.
+      const sessions = await system.v06SshSessions.start();
+      if (sessions.state === "READY") {
+        ctx.stdout("  ssh gateway: dedicated session admission open (sweep watchdog armed)");
+      } else {
+        ctx.stderr(`[ecf] ssh gateway session admission BLOCKED: ${sessions.reason} — intake stays closed`);
+      }
+    }
     if (operatorExposure != null) {
       // Operator opt-in only: wait for the genuinely READY Service/ENV003
       // live Agent state; pre-admission BLOCKED has zero provider effect.
@@ -135,6 +147,13 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
       closing = true;
       ctx.stderr(`[ecf] ${signal} received — shutting down`);
       if (exposureTimer != null) clearInterval(exposureTimer);
+      // Close the SSH authorization intake and stop the sweep watchdog
+      // before the CP; leftover OS sessions are reconciled at next start.
+      void system.v06SshSessions?.stop().catch(
+        (err: unknown) => ctx.stderr(
+          `[ecf] ssh session intake stop error: ${err instanceof Error ? err.message : String(err)}`,
+        ),
+      );
       system.cp.stop();
       void system.cp.close().then(
         () => resolve(),
