@@ -1,0 +1,479 @@
+{
+  "schema": "runx/v0.6.2/tasks-v1",
+  "version": "v0.6.2",
+  "baseline_sha": "9b4328d76751d56bf54dc964034b34f816bd61a8",
+  "integration_target": "version/v0.6.2",
+  "scope_authority": "docs/implementation/v0.6.2/SCOPE.md",
+  "task_packs": "docs/implementation/v0.6.2/TASK-PACKS.md",
+  "dag": "docs/implementation/v0.6.2/TASK-DAG.md",
+  "validation_plan": "docs/implementation/v0.6.2/VALIDATION.md",
+  "review_findings": "docs/implementation/v0.6.2/REVIEW-FINDINGS.md",
+  "note": "Stable machine-readable Task contract input for native Issue materialization only. Carries no execution status; every gate starts NOT_RUN. Paths and stable symbols only; no line anchors. risk values restricted to low|medium|high|critical; agent_freedom restricted to F1_BOUNDED_IMPLEMENTATION.",
+  "tasks": [
+    {
+      "id": "T01",
+      "goal": "Admin security fail-closed: runtime role validation at mint/readback/authorization (invalid legacy tokens refused); login redirect restricted to local absolute paths; /api/v1/summary distinguishes CP failure from empty job set and UI cannot clear failure indicators on unknown data; bounded login abuse protection with no unbounded synchronous password-hash work in the event loop, preserving auth success/failure semantics. Agent-facing revision tenant read may be left to T02.",
+      "risk": "high",
+      "review_policy": "required",
+      "validation_scope": "concern",
+      "validation_owner": "builder_windows_targeted; local_validator_linux_nonroot",
+      "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
+      "jit_branch": true,
+      "dependencies": [],
+      "allowed_changes": [
+        "packages/admin/src/server.ts",
+        "packages/admin/src/users.ts",
+        "packages/admin/src/pages.ts",
+        "packages/admin/src/routes/read-operations.ts",
+        "new bounded internal modules under packages/admin/src/",
+        "direct tests under packages/admin/test/"
+      ],
+      "forbidden_changes": [
+        "CP application-gateway/agent-gateway protocol changes (T02)",
+        "store schema changes",
+        "admin server structural split (T09)",
+        "new dependencies",
+        "weakening existing negative tests"
+      ],
+      "required_gates": [
+        "pnpm --filter @ecf/admin typecheck",
+        "packages/admin/test/admin.test.ts + read-operations.test.ts + security-tenant-scope.test.ts + new regression tests"
+      ],
+      "acceptance": [
+        "unknown role fails closed at mint + readback + authorization with typed error; legacy invalid role token refused",
+        "next accepts only local absolute paths; protocol-relative/external/encoded bypasses rejected",
+        "summary returns explicit failure/unknown marker on CP error; UI cannot clear failure indicators on unknown data",
+        "bounded login failure counter/backoff; async or otherwise bounded hashing; existing auth contract preserved",
+        "regression test per defect"
+      ]
+    },
+    {
+      "id": "T02",
+      "goal": "Shared canonical Admin->CP invoke envelope schema in contracts incl. bounded canonical query representation; query authenticated by the same assertion via domain-separated canonical signing (no unsigned query side channel; existing no-query assertion vectors stay byte-identical); malformed/oversized/ambiguous queries fail closed, valid list/filter/pagination work e2e; bounded max assertion window and nonce retention not extendable by caller expiry; agent-facing runtime-revision reads enforce lease/tenant/visibility/READY authority in the environment agent registry.",
+      "risk": "high",
+      "review_policy": "required",
+      "validation_scope": "concern",
+      "validation_owner": "builder_windows_targeted; local_validator_linux_nonroot",
+      "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
+      "jit_branch": true,
+      "dependencies": [],
+      "allowed_changes": [
+        "packages/contracts/src/application-api.ts",
+        "packages/contracts/src/application-assertion-codec.ts (query/signing-domain representation only; existing no-query codec bytes unchanged)",
+        "packages/admin/src/application-api.ts",
+        "packages/control-plane/src/application-gateway.ts",
+        "packages/control-plane/src/environment-agent-registry.ts (revision-read authority)",
+        "packages/control-plane/src/agent-gateway.ts (registry wiring/token context only)",
+        "direct tests in packages/contracts/test/, packages/admin/test/application-api*.test.ts, packages/control-plane/test/application-gateway*.test.ts, environment-agent-registry adjacent tests"
+      ],
+      "forbidden_changes": [
+        "moving verification authority out of CP",
+        "weakening nonce/currentness/constant-time comparison",
+        "any byte change to existing no-query assertion vectors",
+        "unsigned or non-domain-separated query signing",
+        "wire format changes beyond shared envelope additions",
+        "unrelated agent-token issuance semantics"
+      ],
+      "required_gates": [
+        "pnpm --filter @ecf/contracts typecheck && pnpm --filter @ecf/admin typecheck && pnpm --filter @ecf/control-plane typecheck",
+        "application-gateway*.test.ts + environment-agent-registry.test.ts + application-api*.test.ts + new regressions"
+      ],
+      "acceptance": [
+        "both sides consume one contracts schema; query signed in its own assertion domain; modified query rejected; unsigned query channel absent; domain confusion rejected",
+        "existing no-query vectors byte-identical",
+        "valid pagination/filter e2e; oversized/malformed/ambiguous queries fail closed typed",
+        "caller far-future expiry cannot extend nonce retention; max window bounded and documented",
+        "registry revision read requires lease/tenant/visibility/READY with foreign/denied negatives",
+        "regression test per defect"
+      ]
+    },
+    {
+      "id": "T03",
+      "goal": "Generic acquire/recovery: restarts and transient unknown outcomes resume the same durable effect/lease/token, never a second effect; Requested/Acquiring leases get explicit recovery and GC semantics with sweeper coverage of abandoned states; Tencent duplicate-token recovery never binds a missing resource ID and reconciles ownership/currentness + deadman before success; response-loss classified indeterminate; resource-ID-less success unrepresentable at adapter boundary; Aliyun GC follows configured regions; spotpick never caches total-outage empty result as healthy, cache bounded; lease terminal/cancellation invariants under races; environment leases keep real tenant.",
+      "risk": "high",
+      "review_policy": "required",
+      "validation_scope": "concern",
+      "validation_owner": "builder_windows_targeted; local_validator_linux_nonroot",
+      "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
+      "jit_branch": true,
+      "dependencies": [],
+      "allowed_changes": [
+        "packages/control-plane/src/leases.ts",
+        "packages/control-plane/src/sweeper.ts (+ bounded coordinator module, AD-2)",
+        "packages/control-plane/src/scheduler.ts",
+        "packages/control-plane/src/allocation.ts",
+        "packages/control-plane/src/jobs.ts",
+        "packages/control-plane/src/resume-orchestration.ts / release-orchestration.ts (only where recovery reruns flow through)",
+        "packages/provider-tencent/src/lifecycle.ts, client.ts",
+        "packages/provider-aliyun/src/gc.ts, lifecycle.ts",
+        "packages/spotpick/src/offer-engine.ts, lease-engine.ts, sweeper.ts, internal.ts",
+        "direct tests: control-plane leases/sweeper/scheduler/allocation/allocation-restart/jobs/jobs-revision-binding/resume-orchestration/release-orchestration suites as touched; provider-*/test; spotpick/test"
+      ],
+      "forbidden_changes": [
+        "lease state-machine edge changes beyond recovery additions",
+        "duplicating the idempotency mechanism",
+        "scheduler/admission semantic changes beyond what Acquiring recovery requires",
+        "provider behavior changes outside recovery paths",
+        "real cloud calls in tests",
+        "sweeping other tenants' resources"
+      ],
+      "required_gates": [
+        "control-plane/provider-*/spotpick typechecks",
+        "leases.test.ts + sweeper.test.ts + scheduler.test.ts + allocation.test.ts + allocation-restart.test.ts + jobs.test.ts as touched + provider + spotpick targeted suites"
+      ],
+      "acceptance": [
+        "restart/unknown-outcome replay proves single effect through the scheduler/allocation admission path",
+        "abandoned Requested/Acquiring states recovered or GC'd per declared semantics",
+        "Tencent recovery refuses without confirmed ownership (no ID-less bind)",
+        "Aliyun GC covers all configured regions with per-region failure isolation",
+        "spotpick outage result not served as healthy capacity; cache bounded; warnings/degraded state visible",
+        "observe/release/cancel races keep terminal invariants; environment leases keep real tenant",
+        "regression test per defect"
+      ]
+    },
+    {
+      "id": "T04",
+      "goal": "Service corrections from review PRs #536/#537/#538 re-derived on the v0.6.2 baseline (never merged from old SHAs): RUNNING intent-binding, bounded truthful STOP retry, bounded RUNNING proof retry including the node-agent gated runtime evidence side (oci-gated-runtime).",
+      "risk": "medium",
+      "review_policy": "required",
+      "validation_scope": "concern",
+      "validation_owner": "builder_windows_targeted; local_validator_linux_nonroot",
+      "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
+      "jit_branch": true,
+      "dependencies": [],
+      "allowed_changes": [
+        "packages/control-plane/src/v06-service-lifecycle.ts",
+        "packages/control-plane/src/v06-service-start.ts",
+        "packages/control-plane/src/v06-service-stop.ts",
+        "packages/control-plane/src/v06-service-running-publisher.ts",
+        "packages/control-plane/src/v06-service-command-owner.ts",
+        "packages/control-plane/src/v06-service-control.ts",
+        "packages/node-agent/src/oci-gated-runtime.ts (proof-retry/bounded-evidence path)",
+        "direct tests: packages/control-plane/test v06-service-*; packages/node-agent/test oci-gated-runtime*.test.ts as touched"
+      ],
+      "forbidden_changes": [
+        "merging/cherry-picking old PR SHAs",
+        "Environment-facing registry contract changes (T08/T11 boundary)",
+        "deleting or weakening existing service negative tests",
+        "broad service command surface refactors",
+        "pre-empting supervisor restructuring (T08)"
+      ],
+      "required_gates": [
+        "control-plane + node-agent typechecks",
+        "targeted v06-service-*.test.ts + touched oci-gated-runtime*.test.ts"
+      ],
+      "acceptance": [
+        "RUNNING claims must bind to actual accepted intent; unbound claims rejected",
+        "STOP retry bounded with truthful terminal state",
+        "RUNNING proof retry bounded on both CP acceptance and node-agent gated runtime evidence sides",
+        "existing v06-service-* and oci-gated-runtime behaviors preserved except corrected defects",
+        "regression test per defect"
+      ]
+    },
+    {
+      "id": "T05",
+      "goal": "Woodpecker whole-request deadlines cover headers and body (stalled body cannot stop the scaler loop); retry policy separates idempotent reads from non-idempotent mutations with deterministic createAgent identity/reconciliation (no duplicate agents from blind POST retries); bootstrap env keys validated against newline/shell/EnvironmentFile injection of reserved values; relay policy fixed: shared-store outage may access only the configured authority's origin, fallback served only after integrity re-verification passes; integrity mismatch/untrusted source refused; outage never cached or surfaced as healthy.",
+      "risk": "high",
+      "review_policy": "required",
+      "validation_scope": "concern",
+      "validation_owner": "builder_windows_targeted; local_validator_linux_nonroot",
+      "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
+      "jit_branch": true,
+      "dependencies": [],
+      "allowed_changes": [
+        "packages/woodpecker/src/http.ts, scaler.ts, client.ts, bootstrap.ts, loop.ts, types.ts",
+        "packages/relay-npm/src/**",
+        "packages/relay-pypi/src/**",
+        "direct tests under packages/woodpecker/test/, packages/relay-*/test/"
+      ],
+      "forbidden_changes": [
+        "scaler lease/idempotency key scheme changes beyond mutation-retry reconciliation",
+        "CI pipeline files (T12)",
+        "real Woodpecker/registry network calls in tests",
+        "weakening fail-closed relay policy (no unverified fallback, no healthy-cache on outage)"
+      ],
+      "required_gates": [
+        "woodpecker + relay typechecks",
+        "targeted packages/woodpecker/test/* and packages/relay-*/test/* suites"
+      ],
+      "acceptance": [
+        "stalled-body terminates within deadline; scaler loop survives and proceeds next tick",
+        "mutation retries reconcile; duplicate agents impossible in fake-server tests",
+        "bootstrap env injection negatives rejected (newline, KEY=VALUE smuggling, EnvironmentFile metacharacters)",
+        "relay fallback reaches only the configured authority origin; served only after verified integrity; mismatch/untrusted refused; outage never marked healthy/cached",
+        "tenant binding and path normalization negatives covered",
+        "regression test per defect"
+      ]
+    },
+    {
+      "id": "T06",
+      "goal": "Storage/admin read-side bounds: CacheManager tenant-scoped eviction cannot erase all tenants (shared immutable entries preserved); Admin log/read endpoints use bounded incremental reads/pagination through cp-client and page/view rendering instead of repeated whole-history transfer; signed URL TTL and storage read/write modes have bounded contracts. Starts from the merged T01 HEAD (shared pages.ts/read-operations.ts/server.ts corrections).",
+      "risk": "medium",
+      "review_policy": "required",
+      "validation_scope": "concern",
+      "validation_owner": "builder_windows_targeted; local_validator_linux_nonroot",
+      "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
+      "jit_branch": true,
+      "dependencies": ["T01"],
+      "allowed_changes": [
+        "packages/storage/src/cache.ts, oss.ts, keys.ts, bytes.ts (bounds/contracts only)",
+        "packages/admin/src/routes/read-operations.ts",
+        "packages/admin/src/routes/read-workloads.ts",
+        "packages/admin/src/cp-client.ts (bounded/incremental CP read fetches)",
+        "packages/admin/src/pages.ts (log/workload view rendering only)",
+        "packages/admin/src/server.ts RESTRICTED to function-signature wiring only (expose pagination/bounds parameters; no logic moves; T09 owns the structural split)",
+        "direct tests: packages/storage/test cache*/oss*; packages/admin/test local-reports/local-storage/read-operations/read-workloads/console-workload-create"
+      ],
+      "forbidden_changes": [
+        "node-agent runner/artifact-collection changes (T08)",
+        "storage backend algorithm rewrites",
+        "admin structural split or logic relocation inside server.ts (T09)",
+        "eviction scope default-wildcard semantics"
+      ],
+      "required_gates": [
+        "storage + admin typechecks",
+        "packages/storage/test cache*/oss* + admin local-reports/local-storage/read-operations/read-workloads/console-workload-create suites"
+      ],
+      "acceptance": [
+        "evict-one-tenant leaves other tenants intact; shared immutable entries preserved unless explicitly targeted",
+        "admin log/workload reads bounded (page/limit caps, incremental reads via cp-client, no whole-history re-render)",
+        "TTL bounds enforced with typed errors at both write and sign time",
+        "T01 failure-vs-empty, role and redirect corrections are explicitly re-verified on the T06 HEAD",
+        "regression test per defect"
+      ]
+    },
+    {
+      "id": "T07",
+      "goal": "SSH revoke-fence callback + duplicate-read reduction from review PRs #535/#539 re-derived (never merged from old SHAs), then complete trusted composition in the production path: auth socket, peer verification, startup reconciliation, bounded periodic sweep, independent watchdog. No public SSH/EIP exposure; real systemd/live-session evidence remains a separate environment gate.",
+      "risk": "high",
+      "review_policy": "required",
+      "validation_scope": "concern",
+      "validation_owner": "builder_windows_targeted; local_validator_linux_nonroot",
+      "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
+      "jit_branch": true,
+      "dependencies": [],
+      "allowed_changes": [
+        "packages/cli/src/v06-ssh-session-fencing.ts",
+        "packages/cli/src/v06-ssh-startup-reconcile.ts",
+        "packages/cli/src/v06-ssh-systemd-operator.ts",
+        "packages/cli/src/v06-ssh-peer-credentials-linux.ts",
+        "packages/cli/src/v06-ssh-authorized-keys.ts",
+        "packages/cli/src/v06-ssh-authorized-keys-command.ts",
+        "packages/cli/src/v06-ssh-bound-authorized-keys.ts",
+        "packages/cli/src/v06-ssh-gateway-ipc.ts",
+        "packages/cli/src/v06-ssh-gateway-systemd.ts",
+        "packages/cli/src/v06-ssh-gateway-sshd-profile.ts",
+        "packages/cli/src/v06-ssh-client-config.ts",
+        "packages/cli/src/ssh-access.ts",
+        "packages/cli/src/ssh-keys.ts",
+        "packages/cli/src/web-ssh.ts",
+        "packages/cli/src/compose.ts (composition wiring)",
+        "packages/cli/src/commands/serve.ts (serve-path composition)",
+        "packages/control-plane/src/v06-ssh-grant-service.ts",
+        "packages/control-plane/src/v06-ssh-currentness.ts (+ adjacent fence-callback surfaces)",
+        "bounded sweep/watchdog port modules in packages/network/src as needed",
+        "direct tests: packages/cli/test v06-ssh-*.test.ts + composition/serve tests as touched; adjacent CP tests"
+      ],
+      "forbidden_changes": [
+        "enabling any public endpoint/EIP path",
+        "merging old PR SHAs",
+        "authorized-keys wire format change without explicit compatibility note",
+        "claiming systemd/live-session qualification from unit tests",
+        "broad rewrites of unrelated cli command surfaces"
+      ],
+      "required_gates": [
+        "cli + CP typechecks",
+        "targeted v06-ssh-*.test.ts suites (incl. peer-bound-admission, gateway-ipc, systemd/sshd-profile, session-fencing, startup-reconcile, systemd-operator, peer-credentials-linux, authorized-keys, trusted-composition) + compose.test.ts as touched"
+      ],
+      "acceptance": [
+        "composition test proves revoke callback -> startup reconcile -> sweep -> watchdog run through the production serve/compose wiring",
+        "peer/socket verification negatives hold incl. Linux peer-credentials path",
+        "startup reconciliation converges after restart; sweep bounded (interval + batch)",
+        "duplicate-read reduction preserves reply correctness",
+        "existing v06-ssh-* suites stay green; regression test per defect"
+      ]
+    },
+    {
+      "id": "T08",
+      "goal": "One shared ExecutionSupervisor for Job and Environment execution (prepare/launch/monitor/abort-drain/verified-teardown/collection/terminal reporting); gated Environment executions get Job-equivalent budget/counter/heartbeat monitoring with fail-closed failures; independent gate watchdog runs as an independent OS process / independent system service (no same-process alternative, no 'equivalently isolated context' substitute): the supervisor composes and supervises that service but must not share the agent process, so killing the agent process (up to SIGKILL) leaves the watchdog alive to perform a verified cut once the heartbeat goes stale (verified cut = confirmed teardown of the gated workload, not a fire-and-forget signal); descendant-process timeout/abort; environment drain/abort; restart cleanup scoped to owned leftovers; artifact object/count/total-byte limits with streaming where supported (oversize -> typed error); docker cleanup scoped to current execution identity.",
+      "risk": "high",
+      "review_policy": "required",
+      "validation_scope": "concern",
+      "validation_owner": "builder_windows_targeted; local_validator_linux_nonroot (incl. intrinsic real-tuple suites with actually-enabled env gates)",
+      "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
+      "jit_branch": true,
+      "dependencies": ["T04"],
+      "allowed_changes": [
+        "packages/node-agent/src/runner.ts, environment-runner.ts, reaper.ts, runtime.ts, logs.ts, main.ts",
+        "packages/node-agent/src/oci-gated-runtime.ts (supervisor integration on T04's merged corrections)",
+        "new packages/node-agent/src/supervisor/ (or equivalent bounded) module incl. gate/supervisor port interfaces",
+        "packages/network/src/gate-watchdog.ts (supervision/composition ports only)",
+        "packages/storage/src/artifacts.ts (bounds used by collection)",
+        "direct tests: packages/node-agent/test (incl. main-wiring.test.ts, oci-gated-runtime*.test.ts as touched); packages/network/test watchdog; packages/storage/test artifacts*"
+      ],
+      "forbidden_changes": [
+        "node-agent changes belonging to T06 read-bounds concern",
+        "GateRuntime algorithm semantics changes (T11)",
+        "running the watchdog inside the agent process or substituting an in-monitor/'isolated context' approximation for the independent process/service requirement",
+        "deleting Linux-only coverage (checkpoint-restore-linux, real-tuple suites stay)",
+        "unscoped docker cleanup"
+      ],
+      "required_gates": [
+        "node-agent + network typechecks",
+        "runner/environment-runner/reaper/runner-gate/main-wiring tests + supervisor/watchdog-independence/artifact-bounds/docker-scope regressions + packages/network/test watchdog suites"
+      ],
+      "acceptance": [
+        "both lanes run through the supervisor; no parallel lifecycle copy remains for covered phases",
+        "environment monitoring negatives fail closed",
+        "watchdog composed in production wiring AND proven process-independent by a real process-kill test: agent process actually killed (SIGKILL-class, not a simulated monitor-function failure) while the test observes the watchdog process still alive, heartbeat going stale, and the verified cut completing on the gated workload; monitor-function-failure simulations only as additional negatives, never as the independence proof",
+        "descendant-process abort covered by process-tree test; oversize artifact -> typed error",
+        "docker cleanup negative: foreign container survives",
+        "existing runner/environment-runner/reaper contracts preserved; regression test per defect"
+      ]
+    },
+    {
+      "id": "T09",
+      "goal": "Split createAdminServer into composition, authentication/policy, domain routes and views behind the preserved public facade (app/store/config/readContext); no behavior change beyond merged T01/T06 corrections; auth/CSRF/session/role policy owner-held in one module.",
+      "risk": "medium",
+      "review_policy": "required",
+      "validation_scope": "concern",
+      "validation_owner": "builder_windows_targeted; local_validator_linux_nonroot",
+      "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
+      "jit_branch": true,
+      "dependencies": ["T01", "T06"],
+      "allowed_changes": [
+        "packages/admin/src/server.ts",
+        "new internal modules under packages/admin/src/ (composition/auth/routes/views)",
+        "re-exports for facade stability",
+        "packages/admin/test/ identity/behavior-preservation tests"
+      ],
+      "forbidden_changes": [
+        "route semantics changes not already owned by T01/T06",
+        "new public API surface",
+        "scattering auth/CSRF policy across routes",
+        "moving code into other packages"
+      ],
+      "required_gates": [
+        "admin typecheck",
+        "packages/admin/test admin.test.ts + read-context/read-operations/read-overview/read-workloads + console-nav + ui smoke subset + route-inventory identity test"
+      ],
+      "acceptance": [
+        "prior public imports re-export identically",
+        "route inventory identical (verb/URL/schema/status/escaping/tenant matrix pre vs post)",
+        "auth/CSRF/session ownership single-module; F0 extraction identity tests; admin targeted suite green"
+      ]
+    },
+    {
+      "id": "T10",
+      "goal": "Split SqliteStore by aggregate repositories behind the compatibility facade with one database handle and one Unit of Work/transaction authority; cross-aggregate atomic operations move whole; no schema-head bump; no behavior change beyond merged T02/T03/T04/T07 corrections. T11 owns cycle-breaking leaf-type movements only.",
+      "risk": "high",
+      "review_policy": "required",
+      "validation_scope": "concern",
+      "validation_owner": "builder_windows_targeted; local_validator_linux_nonroot owns live SQLite behavior (load-sensitive single-active suite: disclose flakes, no silent reroll, no validator source patches)",
+      "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
+      "jit_branch": true,
+      "dependencies": ["T02", "T03", "T04", "T07"],
+      "allowed_changes": [
+        "packages/control-plane/src/store/** (sqlite.ts + new repository/unit-of-work modules; store-contract/records/row-codecs/errors/schema/migrations as needed)",
+        "packages/control-plane/src/index.ts exports",
+        "direct tests under packages/control-plane/test/ store suites"
+      ],
+      "forbidden_changes": [
+        "second DB connection or per-repository transactions for cross-aggregate operations",
+        "schema migration edits",
+        "error class identity or CAS semantics changes",
+        "splitting an atomic operation across connections"
+      ],
+      "required_gates": [
+        "control-plane typecheck",
+        "store.test.ts + store-single-active.test.ts + store-enforcement.test.ts + store-breakglass.test.ts + store-extraction-identity.test.ts + environment-store.test.ts (RUNX_ENV002_FILE_SQLITE=1 where declared, recorded as actually enabled)"
+      ],
+      "acceptance": [
+        "compatibility facade preserves existing consumers/imports",
+        "store suites pass with unchanged semantics; one transaction owner provable via shared handle/UoW routing",
+        "rollback/CAS-loser zero-mutation negatives hold"
+      ]
+    },
+    {
+      "id": "T11",
+      "goal": "Bounded internal extraction for ReuseObjectStore and GateRuntime (lifecycle ownership only, proven algorithms and public contracts unchanged); EnvironmentAgentRegistry reduced to coherent command/presence/bridge responsibilities; BOTH known runtime import cycles eliminated via neutral types/ports (contracts or dedicated neutral leaf modules), including neutral leaf-type movements from reuse-catalog.ts, necessary store/ files, and v06-service-lifecycle.ts/v06-service-start.ts. T10 owns store semantics; T11's store-adjacent edits are strictly neutral type/module movement (F0).",
+      "risk": "medium",
+      "review_policy": "required",
+      "validation_scope": "concern",
+      "validation_owner": "builder_windows_targeted; local_validator_linux_nonroot",
+      "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
+      "jit_branch": true,
+      "dependencies": ["T08", "T10"],
+      "allowed_changes": [
+        "packages/storage/src/reuse-store.ts (+ internal extraction modules)",
+        "packages/network/src/gate-runtime.ts (+ internal modules)",
+        "packages/control-plane/src/environment-agent-registry.ts (responsibility split; serialized after T02 via T02->T10->T11)",
+        "packages/control-plane/src/reuse-catalog.ts",
+        "packages/control-plane/src/v06-service-lifecycle.ts (cycle-breaking import/type movement only)",
+        "packages/control-plane/src/v06-service-start.ts (cycle-breaking import/type movement only)",
+        "necessary packages/control-plane/src/store/ files strictly for neutral leaf-type extraction (F0, no semantics/schema/transaction changes)",
+        "contracts or package-leaf neutral type modules",
+        "direct tests in affected packages + new module-cycle guard test"
+      ],
+      "forbidden_changes": [
+        "reuse-store algorithm/measurement behavior changes",
+        "gate lifecycle decision changes",
+        "BaseRuntime/BaseProvider hierarchies",
+        "catch-all modules",
+        "agent registry command semantics or service-lifecycle semantics changes",
+        "store re-splits or transaction changes (T10's authority)"
+      ],
+      "required_gates": [
+        "storage/network/CP typechecks",
+        "targeted reuse-store + gate-runtime suites + environment-agent-registry.test.ts + reuse-catalog.test.ts (reuse-composition/reuse-telemetry as touched) + new module-cycle guard test + T04/T10 merged suites green on T11 HEAD"
+      ],
+      "acceptance": [
+        "both known cycles eliminated and locked by the acyclic-graph guard test",
+        "public contracts unchanged; extraction identity tests (F0) for moved code",
+        "registry responsibilities documented and separated"
+      ]
+    },
+    {
+      "id": "T12",
+      "goal": "Central wiring and quality closure: main + version/v0.6.2 Woodpecker profiles with real exit codes and explicit platform matching; default test profiles include quality scripts and restricted launcher tests; .test.mjs blind spots removed; Linux-only suites (restricted launcher etc.) run fully in the Linux profile and Windows runs exactly its platform-matching set with visible declared platform gates (no meaningless skips hiding failures); import guard replacing ALL ../../contracts/src/ deep imports across every packages/*/src tree; risk-focused contract/fault-injection regression coverage confirmed for every finding in REVIEW-FINDINGS.md (mandatory input of the defect->regression table); current README/support matrix separating source completion / qualification / full-capability release; this planning directory kept current.",
+      "risk": "medium",
+      "review_policy": "required",
+      "validation_scope": "concern",
+      "validation_owner": "builder_windows (dev profile + docs checks); local_validator_linux_nonroot (Linux profile evidence); integration/closure full regression is controller-owned",
+      "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
+      "jit_branch": true,
+      "dependencies": ["T01", "T02", "T03", "T04", "T05", "T06", "T07", "T08", "T09", "T10", "T11"],
+      "allowed_changes": [
+        ".woodpecker/*.yaml",
+        "root package.json scripts (profiles only; no dependency/lockfile changes without controller authorization)",
+        "per-package package.json scripts blocks (test profile wiring)",
+        "new import-guard test (root-level or packages/contracts/test/)",
+        "README.md, docs/README.md, docs/CONVENTIONS.md, docs/implementation/v0.6.2/ current docs",
+        "mechanical deep-import replacement in ALL packages/*/src files containing ../../contracts/src imports (import specifiers only)"
+      ],
+      "forbidden_changes": [
+        "historical frozen document rewrites (PRD/L2/DAG/frozen packs)",
+        "deleting or weakening any required test",
+        "converting Linux-only coverage into silent Windows-side skips",
+        "lockfile/dependency changes",
+        "claiming release qualification in docs",
+        "semantic edits in the mechanical import rewrite"
+      ],
+      "required_gates": [
+        "root pnpm typecheck",
+        "root default test profile on Windows (post-T12 definition)",
+        "planted-deep-import guard negative sweeping all packages/*/src",
+        "docs-link/command sanity",
+        "CI yaml structural check"
+      ],
+      "acceptance": [
+        "CI profiles for main and version branch, pinned Node 24.21.0/pnpm 10.15.1, real exit codes, declared platform match per profile",
+        "Linux profile runs restricted launcher + all Linux-only suites fully; Windows profile visibly platform-gated",
+        "default profile includes quality + restricted launcher tests per platform",
+        "import guard fails on planted deep import anywhere under packages/*/src; deep-import diff is import-specifier-only",
+        "support matrix separates source completion/qualification/release truthfully",
+        "every REVIEW-FINDINGS.md finding ID maps to a named regression test or an explicitly documented environment blocker (table committed in the pack)"
+      ]
+    }
+  ]
+}

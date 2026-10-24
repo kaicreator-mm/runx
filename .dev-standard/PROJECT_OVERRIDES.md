@@ -104,6 +104,12 @@ only runx-product-specific facts are recorded here.
 - WSL non-install-user `pnpm exec` self-bootstraps pnpm from registry.npmjs.org (unreachable from WSL) and fails; run `node node_modules/vitest/vitest.mjs <paths>` directly or `export npm_config_registry=https://registry.npmmirror.com` first.
 
 
+## Current branch override — v0.6.2 (2026-10-25, frozen planning)
+
+- Integration: `version/v0.6.2` from baseline `main@9b4328d76751d56bf54dc964034b34f816bd61a8`. Version tracker: Issue #603 (milestone 3). Sole product scope: `docs/implementation/v0.6.2/SCOPE.md` (v0.6.1 review findings driven to completion; no scope growth). Standard: ADS 4.14.0 at `584512e8566408bed479192753c12a036309d277`.
+- Planning set: `docs/implementation/v0.6.2/{ARCHITECTURE,TASK-PACKS,TASK-DAG,VALIDATION}.md` — FROZEN, dispatchable only after native Issue dependency materialization/readback and exact-base execution handoff. 12 tasks (T01–T12); T01–T07 parallel from the same baseline except T06←T01; T08←T04, T09←T01+T06, T10←T02+T03+T04+T07, T11←T08+T10, T12←all. All source tasks and T12 are review:required, validation scope=concern; integration/closure is controller-owned. Merge target for every task: `version/v0.6.2`; no worker merges, no local main promotion.
+- Reusable review PRs #535–#539 are content input only — old SHAs are never merged or cited as new-SHA PASS. Real cloud/systemd/public-exposure gates stay NOT_RUN/BLOCKED without actual authorized execution; never default-skipped. Final gates: Windows dev profile + Linux nonroot × Node 24.21.0/pnpm 10.15.1; exact-SHA/exit-code evidence rules per VALIDATION.md. No execution is claimed by this planning.
+
 ## v0.6.1 planning — ADS v4.14.0 adoption (pending review and activation)
 
 - v4.adoption_level: A1_MANUAL_PROTOCOL
