@@ -405,6 +405,31 @@ describe("Woodpecker endpoints", () => {
     expect(h.jobs.get(job.job_id).state).toBe("Cancelled");
     expect(h.leases.get(leaseId).state).toBe("Released");
   });
+
+  it("elastic acquire over HTTP accepts a grammar-clean quote/backslash env and stores it verbatim (F-E03)", async () => {
+    h.offerEngine.offers.push(makeOffer({ offer_id: "off-env-1", billing: "spot" }));
+    const req = acquireReq(
+      { idempotency_key: "wp-env-grammar" },
+      { env: { ECF_PATH: "C:\\Program Files\\ecf", ECF_GREET: 'say "hello"' } },
+    );
+    const res = await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: req });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().via).toBe("elastic");
+    const stored = h.store.getWoodpeckerLease(res.json().lease_id as string)?.bootstrap as BootstrapSpec | undefined;
+    expect(stored?.env.ECF_PATH).toBe("C:\\Program Files\\ecf");
+    expect(stored?.env.ECF_GREET).toBe('say "hello"');
+  });
+
+  it("elastic acquire over HTTP rejects a newline-injected env value at admission (400 validation, F-E03)", async () => {
+    h.offerEngine.offers.push(makeOffer({ billing: "spot" }));
+    const good = acquireReq({ idempotency_key: "wp-env-inject" });
+    const bad = { ...good, bootstrap: { ...good.bootstrap, env: { ECF_EXTRA: "benign\nWOODPECKER_MAX_WORKFLOWS=8" } } };
+    const res = await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: bad });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.code).toBe("validation");
+    expect(JSON.stringify(res.json())).toContain("line-injecting");
+    expect(h.engine.callsOf("acquire")).toHaveLength(0);
+  });
 });
 
 describe("reserved woodpecker env invariants (#96: #80/#86 disposition)", () => {
@@ -452,6 +477,7 @@ describe("reserved woodpecker env invariants (#96: #80/#86 disposition)", () => 
         WOODPECKER_AGENT_SECRET: "attacker-secret",
         WOODPECKER_AGENT_TOKEN: "attacker-token",
         WOODPECKER_MAX_WORKFLOWS: "99",
+        woodpecker_max_workflows: "variant-also-dropped",
         WOODPECKER_BACKEND: "sqlite",
       },
     } as BootstrapSpec; // deliberately bypassing schema admission
@@ -463,6 +489,7 @@ describe("reserved woodpecker env invariants (#96: #80/#86 disposition)", () => 
     expect(pool.match(/WOODPECKER_MAX_WORKFLOWS=[^ ]*/g)).toEqual(["WOODPECKER_MAX_WORKFLOWS=1"]);
     expect(pool).not.toContain("attacker-secret");
     expect(pool).not.toContain("attacker-token");
+    expect(pool).not.toContain("variant-also-dropped");
     expect(pool).not.toContain("WOODPECKER_AGENT_TOKEN=");
     // non-reserved caller env still passes through
     expect(pool).toContain("-e WOODPECKER_BACKEND='sqlite'");
@@ -472,7 +499,126 @@ describe("reserved woodpecker env invariants (#96: #80/#86 disposition)", () => 
     expect(ud).toContain("WOODPECKER_MAX_WORKFLOWS='1'");
     expect(ud).not.toContain("attacker-secret");
     expect(ud).not.toContain("attacker-token");
+    expect(ud).not.toContain("variant-also-dropped");
     expect(ud).not.toContain("WOODPECKER_AGENT_TOKEN=");
     expect(ud).toContain("WOODPECKER_BACKEND='sqlite'");
+  });
+});
+
+describe("shared woodpecker env grammar at CP admission and renderers (F-E03, 6b09a62)", () => {
+  /** Extract the EnvironmentFile body lines from a rendered elastic user-data script. */
+  function envFileLines(userData: string): string[] {
+    const start = userData.indexOf("<<'ECF_ENV_EOF'");
+    const begin = userData.indexOf("\n", start) + 1;
+    const end = userData.indexOf("\nECF_ENV_EOF", begin);
+    return userData.slice(begin, end).split("\n");
+  }
+
+  /** Parse one KEY=VALUE line, undoing the shared systemd double-quote escapes. */
+  function parseSystemdEnvLine(line: string): [string, string] {
+    const eq = line.indexOf("=");
+    const key = line.slice(0, eq);
+    let value = line.slice(eq + 1);
+    if (value.startsWith('"') && value.endsWith('"')) {
+      value = value.slice(1, -1);
+      let out = "";
+      for (let i = 0; i < value.length; i++) {
+        if (value[i] === "\\" && i + 1 < value.length) {
+          i++;
+          out += value[i] === "n" ? "\n" : value[i];
+        } else {
+          out += value[i];
+        }
+      }
+      value = out;
+    }
+    return [key, value];
+  }
+
+  it("ADMISSION rejects reserved-key variants case-insensitively (shared policy, not just exact names)", () => {
+    for (const key of ["woodpecker_agent_secret", "Woodpecker_Agent_Token", "WOODPECKER_max_workflows"]) {
+      const res = AcquireAgentLeaseRequestSchema.safeParse({
+        ...acquireReq(),
+        bootstrap: { ...acquireReq().bootstrap, env: { [key]: "attacker-value" } },
+      });
+      expect(res.success, key).toBe(false);
+      expect(res.success === false && JSON.stringify(res.error.issues)).toContain(key);
+      expect(res.success === false && res.error.issues.some((i) => i.message.includes("reserved"))).toBe(true);
+    }
+  });
+
+  it("ADMISSION rejects keys outside the portable env-key grammar (newline, KEY=... smuggling, metacharacters)", () => {
+    const badKeys = ["ECF_X=1", "with space", "semi;colon", "dollar$var", "-leading", "1digit", "back\\slash"];
+    for (const key of badKeys) {
+      const res = AcquireAgentLeaseRequestSchema.safeParse({
+        ...acquireReq(),
+        bootstrap: { ...acquireReq().bootstrap, env: { [key]: "value" } },
+      });
+      expect(res.success, JSON.stringify(key)).toBe(false);
+      expect(res.success === false && res.error.issues.some((i) => i.message.includes("portable env-key grammar"))).toBe(
+        true,
+      );
+    }
+  });
+
+  it("ADMISSION rejects line-injecting control-character values but keeps quotes/backslashes/tabs legal", () => {
+    const base = acquireReq().bootstrap;
+    for (const value of ["benign\nWOODPECKER_MAX_WORKFLOWS=8", "line1\r\ninjected=1", "null\0byte", "del\u007F"]) {
+      const res = AcquireAgentLeaseRequestSchema.safeParse({
+        ...acquireReq(),
+        bootstrap: { ...base, env: { ECF_EXTRA: value } },
+      });
+      expect(res.success, JSON.stringify(value)).toBe(false);
+      expect(res.success === false && res.error.issues.some((i) => i.message.includes("line-injecting"))).toBe(true);
+    }
+    // Quotes, backslashes and tabs are LEGAL values (renderer-escaped, not banned).
+    const ok = AcquireAgentLeaseRequestSchema.safeParse({
+      ...acquireReq(),
+      bootstrap: {
+        ...base,
+        env: { ECF_PATH: "C:\\Program Files\\ecf", ECF_GREET: 'say "hello"', ECF_LABEL: "col1\tcol2" },
+      },
+    });
+    expect(ok.success).toBe(true);
+  });
+
+  it("elastic renderer escapes quote/backslash values for systemd and they round-trip exactly", () => {
+    const ud = renderElasticAgentUserData(
+      {
+        woodpecker_server: "https://wp.internal",
+        agent_token: "wp-token-abc",
+        agent_name: "wp-agent-1",
+        agent_image: "woodpeckerci/woodpecker-agent:v3.18.1",
+        agent_image_digest: DIGEST,
+        egress_class: "registries",
+        env: { ECF_PATH: "C:\\Program Files\\ecf", ECF_GREET: 'say "hello" now', ECF_LABEL: "col1\tcol2" },
+      },
+      "lease-1",
+    );
+    expect(ud).toContain(`-e ECF_PATH='C:\\Program Files\\ecf'`); // POSIX single quoting: literal
+    expect(ud).toContain('ECF_PATH="C:\\\\Program Files\\\\ecf"'); // systemd: escaped
+    expect(ud).toContain('ECF_GREET="say \\"hello\\" now"');
+    const seen = new Map(envFileLines(ud).map((l) => parseSystemdEnvLine(l)));
+    expect(seen.get("ECF_PATH")).toBe("C:\\Program Files\\ecf");
+    expect(seen.get("ECF_GREET")).toBe('say "hello" now');
+    expect(seen.get("ECF_LABEL")).toBe("col1\tcol2");
+    // fixed invariants intact
+    expect(ud).toContain("WOODPECKER_MAX_WORKFLOWS='1'");
+    expect(ud).toContain(`woodpeckerci/woodpecker-agent:v3.18.1@${DIGEST}`);
+  });
+
+  it("pool renderer keeps quote/backslash values literal inside POSIX single quotes", () => {
+    const cmd = renderWoodpeckerPoolCommand({
+      woodpecker_server: "https://wp.internal",
+      agent_token: "wp-token-abc",
+      agent_name: "wp-agent-1",
+      agent_image: "woodpeckerci/woodpecker-agent:v3.18.1",
+      agent_image_digest: DIGEST,
+      egress_class: "registries",
+      env: { ECF_PATH: "C:\\Program Files\\ecf", ECF_GREET: 'say "hello"' },
+    });
+    expect(cmd).toContain(`-e ECF_PATH='C:\\Program Files\\ecf'`);
+    expect(cmd).toContain(`-e ECF_GREET='say "hello"'`);
+    expect(cmd).toContain("-e WOODPECKER_MAX_WORKFLOWS=1");
   });
 });
