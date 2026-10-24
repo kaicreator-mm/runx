@@ -224,6 +224,10 @@
         "packages/admin/src/cp-client.ts (bounded/incremental CP read fetches)",
         "packages/admin/src/pages.ts (log/workload view rendering only)",
         "packages/admin/src/server.ts RESTRICTED to function-signature wiring only (expose pagination/bounds parameters; no logic moves; T09 owns the structural split)",
+        "packages/control-plane/src/api.ts (bounded LogsQuerySchema and listLogs limit only)",
+        "packages/control-plane/src/store/sqlite.ts (listLogs SQL LIMIT only)",
+        "packages/control-plane/src/store/store-contract.ts (listLogs limit signature only)",
+        "packages/control-plane/test/api.test.ts and adjacent store/log tests",
         "direct tests: packages/storage/test cache*/oss*; packages/admin/test local-reports/local-storage/read-operations/read-workloads/console-workload-create"
       ],
       "forbidden_changes": [
@@ -233,12 +237,13 @@
         "eviction scope default-wildcard semantics"
       ],
       "required_gates": [
-        "storage + admin typechecks",
-        "packages/storage/test cache*/oss* + admin local-reports/local-storage/read-operations/read-workloads/console-workload-create suites"
+        "storage + admin + control-plane typechecks",
+        "packages/storage/test cache*/oss* + admin local-reports/local-storage/read-operations/read-workloads/console-workload-create suites + control-plane API/log bound suites"
       ],
       "acceptance": [
         "evict-one-tenant leaves other tenants intact; shared immutable entries preserved unless explicitly targeted",
         "admin log/workload reads bounded (page/limit caps, incremental reads via cp-client, no whole-history re-render)",
+        "CP /v1/jobs/:id/logs and Store listLogs enforce a bounded LIMIT so Admin pagination does not fetch full history",
         "TTL bounds enforced with typed errors at both write and sign time",
         "T01 failure-vs-empty, role and redirect corrections are explicitly re-verified on the T06 HEAD",
         "regression test per defect"
@@ -367,14 +372,14 @@
     },
     {
       "id": "T10",
-      "goal": "Split SqliteStore by aggregate repositories behind the compatibility facade with one database handle and one Unit of Work/transaction authority; cross-aggregate atomic operations move whole; no schema-head bump; no behavior change beyond merged T02/T03/T04/T07 corrections. T11 owns cycle-breaking leaf-type movements only.",
+      "goal": "Split SqliteStore by aggregate repositories behind the compatibility facade with one database handle and one Unit of Work/transaction authority; cross-aggregate atomic operations move whole; no schema-head bump; no behavior change beyond merged T02/T03/T04/T06/T07 corrections. T11 owns cycle-breaking leaf-type movements only.",
       "risk": "high",
       "review_policy": "required",
       "validation_scope": "concern",
       "validation_owner": "builder_windows_targeted; local_validator_linux_nonroot owns live SQLite behavior (load-sensitive single-active suite: disclose flakes, no silent reroll, no validator source patches)",
       "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
       "jit_branch": true,
-      "dependencies": ["T02", "T03", "T04", "T07"],
+      "dependencies": ["T02", "T03", "T04", "T06", "T07"],
       "allowed_changes": [
         "packages/control-plane/src/store/** (sqlite.ts + new repository/unit-of-work modules; store-contract/records/row-codecs/errors/schema/migrations as needed)",
         "packages/control-plane/src/index.ts exports",

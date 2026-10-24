@@ -28,6 +28,7 @@ T01 ─┬─→ T06 ─┐
 T02 ─┬─→ T10
 T03 ─┤
 T04 ─┤
+T06 ─┤
 T07 ─┘
 T04 ───→ T08
 T08 ─┬─→ T11
@@ -35,13 +36,14 @@ T10 ─┘
 T01,T02,T03,T04,T05,T06,T07,T08,T09,T10,T11 ───→ T12
 ```
 
-Total: **21 native dependency edges** (T08←T04; T06←T01; T09←T01, T06; T10←T02, T03, T04, T07; T11←T08, T10; T12←each of T01–T11). Acyclic: T01 is a root; every edge points from an earlier wave to a later wave.
+Total: **22 native dependency edges** (T08←T04; T06←T01; T09←T01, T06; T10←T02, T03, T04, T06, T07; T11←T08, T10; T12←each of T01–T11). Acyclic: T01 is a root; every edge points from an earlier wave to a later wave.
 
 | Edge | Why it is real (code-baseline dependency, not conceptual ordering) |
 | --- | --- |
 | T06 ← T01 | T01 and T06 both correct `packages/admin/src/pages.ts` and `packages/admin/src/routes/read-operations.ts` (plus `server.ts` wiring); T06's bounded reads ride on T01's already-merged failure-vs-empty and route corrections in the same files. Parallel ownership of these files would silently overwrite T01's semantics — real dependency, not convenience ordering. |
 | T09 ← T01, T06 | T09's mechanical split rides on T01/T06's already-merged corrections inside the same `server.ts`/routes files; splitting before those merge would force re-base or semantic conflicts inside one file. |
-| T10 ← T02, T03, T04, T07 | The store split must preserve, not shuffle, the behavior fixes that land in store-touching code paths (envelope authority, lease recovery states, service lifecycle persistence, SSH fence callbacks); repository extraction after those merge avoids rebasing structural work under moving behavior. |
+| T10 ← T02, T03, T04, T06, T07 | The store split must preserve, not shuffle, the behavior fixes that land in store-touching code paths (envelope authority, lease recovery states, service lifecycle persistence, SSH fence callbacks, and T06's bounded `listLogs` SQL/API contract); repository extraction after those merge avoids rebasing structural work under moving behavior. |
+| T06 → T10 (same edge) | T06 adds a bounded `listLogs` SQL/API contract inside the same Store surface T10 splits. Without this edge the two tasks could rewrite the same contract concurrently. |
 | T08 ← T04 | The shared ExecutionSupervisor absorbs service-lifecycle terminal semantics that T04 defines (including #538's node-agent `oci-gated-runtime` proof-retry correction); T08's environment lane must monitor against T04's merged RUNNING/STOP contract, and the shared `oci-gated-runtime.ts` surface is serialized by this edge. |
 | T11 ← T08, T10 | Registry/GateRuntime/ReuseObjectStore extraction must not freeze pre-supervisor or pre-UoW shapes; neutral ports depend on the supervisor and store facades as merged. The edge also transitively serializes T11's registry edits after T02 (T02 → T10 → T11). |
 | T12 ← T01…T11 | Central wiring (CI profiles, import-guard deep-import replacement overlapping the `v06-*` files owned earlier by T03/T04/T07/T08, docs truth) happens only after all source concerns are merged. |
@@ -51,13 +53,14 @@ Non-edges (deliberate): T01/T02/T03/T04/T05/T07 share no required unmerged basel
 ## 3. Parallelism
 
 - **Wave 1:** T01, T02, T03, T04, T05, T07 may each start from the **same baseline** (`main@9b4328d` → first integration HEAD) and proceed as independent branches/PRs (independent branches, not stacked PRs — none is only correct with an unmerged sibling present). The **maximum concurrent in-flight tasks is controller-controlled** at dispatch time (host capacity, review bandwidth, and shared-runner load); this document deliberately does not fix a number.
-- **Wave 2:** T06 (after T01), T08 (after T04), T09 (after T01+T06), T10 (after T02+T03+T04+T07). These four may run concurrently with each other once their own prerequisites are merged; each starts from an integration HEAD containing its prerequisites.
+- **Wave 2:** T06 (after T01), T08 (after T04), T09 (after T01+T06), T10 (after T02+T03+T04+T06+T07). These four may run concurrently with each other once their own prerequisites are merged; each starts from an integration HEAD containing its prerequisites.
 - **Wave 3:** T11 (after T08+T10).
 - **Wave 4:** T12 (after all).
 - **Write-conflict controls (controller enforces at merge review):**
   - `packages/admin/src/server.ts`/`pages.ts`/`routes/read-operations.ts`: serialized by **T06 ← T01 ← T09** (T06 restricted to function-signature wiring; T09 owns the structural split). The controller confirms at each merge that the predecessor's corrections survive (T06 rebases on T01's HEAD; T09's route-inventory identity test must show T01's failure-vs-empty and T06's bounded-read behavior intact).
   - `packages/control-plane/src/environment-agent-registry.ts` is touched by T02 (revision-read authority) and T11 (responsibility split). This is serialized **transitively by the DAG** (T02 → T10 → T11), so no extra edge is needed; T11 starts from a HEAD containing T02's registry changes.
   - `packages/node-agent/src/oci-gated-runtime.ts` is touched by T04 (#538 proof-retry correction) and T08 (supervisor integration). Serialized by the **T08 ← T04** edge; T08 starts from the merged T04 HEAD.
+  - `packages/control-plane/src/api.ts` and `store/{sqlite,store-contract}.ts` log-read surfaces are touched by T06 (bounded `listLogs`) and T10 (repository extraction). Serialized by the **T10 ← T06** edge; T10 preserves the bounded contract instead of forking it.
   - T04 and T07 both touch `packages/control-plane/src/v06-*` files but mostly disjoint sets (`v06-service-*` vs `v06-ssh-*`); controller watches the merge order and any fence-callback adjacency.
 
 ## 4. Critical path
