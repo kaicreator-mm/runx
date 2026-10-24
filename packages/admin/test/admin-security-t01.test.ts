@@ -251,18 +251,23 @@ describe("T01 F-A04 bounded login abuse protection", () => {
     await app.close();
   });
 
-  it("wrong password fails 401; after threshold failures the next attempt is refused without verification", async () => {
+  it("same-client failures back off, but another client's valid login is never blocked", async () => {
     const { app, store } = makeServer();
     await app.ready();
     store.createUser("b1", "pw-12345678", "viewer");
+    const attacker = "10.99.0.1";
+    const other = "10.99.0.2";
     for (let i = 0; i < 5; i++) {
-      const bad = await app.inject({ method: "POST", url: "/login", payload: { username: "b1", password: "wrong" } });
+      const bad = await app.inject({ method: "POST", url: "/login", payload: { username: "b1", password: "wrong" }, remoteAddress: attacker });
       expect(bad.statusCode).toBe(401);
     }
-    // Sixth attempt WITH the correct password is still refused (backoff) and
-    // must not even reach the hash verification (bounded work).
-    const good = await app.inject({ method: "POST", url: "/login", payload: { username: "b1", password: "pw-12345678" } });
-    expect(good.statusCode).toBe(401);
+    // The SAME client is refused even with the correct password (backoff,
+    // zero hash work) — but this is NOT a global account lockout.
+    const fromAttacker = await app.inject({ method: "POST", url: "/login", payload: { username: "b1", password: "pw-12345678" }, remoteAddress: attacker });
+    expect(fromAttacker.statusCode).toBe(401);
+    // Another client logs in fine with the same account.
+    const fromOther = await app.inject({ method: "POST", url: "/login", payload: { username: "b1", password: "pw-12345678" }, remoteAddress: other });
+    expect(fromOther.statusCode).toBe(302);
     store.close();
     await app.close();
   });

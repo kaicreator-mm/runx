@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { EcfError } from "@ecf/contracts";
 import { AdminStore, InvalidAdminRoleError, isAdminRole } from "./users.ts";
 import type { AdminRole, AdminUser } from "./users.ts";
-import { LoginGuard } from "./login-guard.ts";
+import { LoginGuard, LoginQueueSaturatedError } from "./login-guard.ts";
 import { CpClient, CpError } from "./cp-client.ts";
 import { APPLICATION_ASSERTION_KEY_ID, createApplicationAssertionTransport, registerApplicationApiRoutes } from "./application-api.ts";
 import type { ApplicationApiRouteRegistrar } from "./application-api.ts";
@@ -494,8 +494,17 @@ export function createAdminServer(
   // ---- auth routes ----------------------------------------------------------
 
   // T01 (#604) F-A04: bounded login-abuse guard (async hashing cap + bounded
-  // per-username failure backoff). One guard per server instance.
+  // wait queue + per-client+username failure backoff + bounded per-IP spray
+  // backoff). One guard per server instance.
   const loginGuard = new LoginGuard();
+
+  /** Identical failure page for bad credentials, backoff refusal and queue
+   * saturation — never reveals WHICH condition applied (no enumeration). */
+  const loginFailurePage = () =>
+    layout(
+      { title: "登录失败" },
+      `<div class="flash err">用户名或密码错误（或账号已禁用）。</div><p><a href="/login">返回登录</a></p>`,
+    );
 
   /** T01 (#604) F-A02: only local absolute paths are a valid redirect target.
    * Protocol-relative (//host), backslash, control-character and percent-
@@ -541,29 +550,32 @@ export function createAdminServer(
   app.post("/login", async (req, reply) => {
     const body = (req.body ?? {}) as Record<string, string>;
     const username = body.username ?? "";
-    // F-A04: during backoff the request is refused with the SAME failure page
-    // as bad credentials (no user-enumeration shortcut) and zero hash work.
-    if (!loginGuard.isAllowed(username)) {
-      return reply.status(401).type("text/html").send(
-        layout(
-          { title: "登录失败" },
-          `<div class="flash err">用户名或密码错误（或账号已禁用）。</div><p><a href="/login">返回登录</a></p>`,
-        ),
-      );
+    // F-A04: the backoff key is (client, username) — one client cannot lock
+    // out another client's valid login — plus a per-IP spray bound. During
+    // backoff the request is refused with the SAME failure page as bad
+    // credentials (no user-enumeration shortcut) and zero hash work.
+    const clientId = req.ip ?? "";
+    if (!loginGuard.isAllowed(clientId, username)) {
+      return reply.status(401).type("text/html").send(loginFailurePage());
     }
-    // F-A04: async scrypt verification under a bounded in-flight cap — no
-    // unbounded synchronous hashing work on the event loop.
-    const user = await loginGuard.runBounded(() => store.authenticateAsync(username, body.password ?? ""));
+    // F-A04: async scrypt verification under a bounded in-flight cap and a
+    // bounded wait queue — no unbounded synchronous or queued hashing work
+    // on the event loop. Queue saturation keeps the same 401 shape and is
+    // NOT a credential failure (no backoff is recorded for it).
+    let user: AdminUser | undefined;
+    try {
+      user = await loginGuard.runBounded(() => store.authenticateAsync(username, body.password ?? ""));
+    } catch (err) {
+      if (err instanceof LoginQueueSaturatedError) {
+        return reply.status(401).type("text/html").send(loginFailurePage());
+      }
+      throw err;
+    }
     if (!user) {
-      loginGuard.recordFailure(username);
-      return reply.status(401).type("text/html").send(
-        layout(
-          { title: "登录失败" },
-          `<div class="flash err">用户名或密码错误（或账号已禁用）。</div><p><a href="/login">返回登录</a></p>`,
-        ),
-      );
+      loginGuard.recordFailure(clientId, username);
+      return reply.status(401).type("text/html").send(loginFailurePage());
     }
-    loginGuard.recordSuccess(username);
+    loginGuard.recordSuccess(clientId, username);
     const session = store.createSession(user.id);
     showBootstrapHint = false; // never show the bootstrap password again
     void reply.header("set-cookie", `ecf_session=${encodeURIComponent(session.token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${8 * 3600}`);
