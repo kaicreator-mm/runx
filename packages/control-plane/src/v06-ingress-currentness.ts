@@ -8,10 +8,10 @@
 import {
   V06ExposureRoutePlanSchema,
   V06ServiceSchema,
-} from "../../contracts/src/v06-service.ts";
+} from "@ecf/contracts";
 import type {
   V06ExposureRoutePlan,
-} from "../../contracts/src/v06-service.ts";
+} from "@ecf/contracts";
 import type {
   Environment,
   RuntimeOwner,

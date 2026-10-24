@@ -9,8 +9,8 @@
  */
 import {
   V06ServiceSchema, V06ExposureRoutePlanSchema, V06ExposureRouteReceiptSchema,
-} from "../../contracts/src/v06-service.ts";
-import type { V06ExposureRoutePlan, V06ExposureRouteReceipt } from "../../contracts/src/v06-service.ts";
+} from "@ecf/contracts";
+import type { V06ExposureRoutePlan, V06ExposureRouteReceipt } from "@ecf/contracts";
 import type { SqliteStore } from "./store/sqlite.ts";
 import type { EnvironmentAgentRegistry } from "./environment-agent-registry.ts";
 import { allocationRefFromRecord } from "./environment-agent-registry.ts";

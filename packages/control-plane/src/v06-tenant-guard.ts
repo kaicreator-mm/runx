@@ -8,7 +8,7 @@
  * This function does not trust the verified HMAC tenant as deployment tenant
  * authority: the immutable server config is the only effective domain.
  */
-import { admitV06DeploymentTenant } from "../../contracts/src/v06-command.ts";
+import { admitV06DeploymentTenant } from "@ecf/contracts";
 
 export interface V06DeploymentDomain {
   /** Immutable deployment configuration. Missing tenant means fail closed. */

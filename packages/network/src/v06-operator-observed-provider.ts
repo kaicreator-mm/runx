@@ -8,8 +8,8 @@
  * Neither is a public-client end-to-end application E3.
  */
 import { createConnection, isIP } from "node:net";
-import type { V06ExposureRoutePlan, V06ExposureRouteReceipt } from "../../contracts/src/v06-service.ts";
-import { V06ExposureRoutePlanSchema } from "../../contracts/src/v06-service.ts";
+import type { V06ExposureRoutePlan, V06ExposureRouteReceipt } from "@ecf/contracts";
+import { V06ExposureRoutePlanSchema } from "@ecf/contracts";
 import { observeV06PublicGuardPreflight } from "./v06-guard-preflight.ts";
 import type { V06IngressProvider } from "./v06-ingress-provider.ts";
 

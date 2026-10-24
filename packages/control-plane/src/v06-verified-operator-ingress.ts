@@ -11,7 +11,7 @@
  */
 import type {
   V06ExposureRoutePlan, V06ExposureRouteReceipt,
-} from "../../contracts/src/v06-service.ts";
+} from "@ecf/contracts";
 import {
   ensureV06IngressProviderRoute,
 } from "../../network/src/v06-ingress-provider.ts";

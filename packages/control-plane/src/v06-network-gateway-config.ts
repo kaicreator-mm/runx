@@ -8,7 +8,7 @@
 import { NetworkSpecSchema } from "@ecf/contracts";
 import { resolvePolicy, generateSquidConf } from "@ecf/network";
 import type { PlatformNetworkConfigInput } from "@ecf/network";
-import { V06NetworkProfileSchema } from "../../contracts/src/v06-network.ts";
+import { V06NetworkProfileSchema } from "@ecf/contracts";
 
 export function compileV06GatewayConfig(input: {
   profile: unknown;
