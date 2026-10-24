@@ -6,10 +6,33 @@
  * stored as SHA-256 hashes only (the plaintext is shown once at creation).
  */
 import { DatabaseSync } from "node:sqlite";
-import { randomBytes, scryptSync, timingSafeEqual, createHash } from "node:crypto";
+import { randomBytes, scrypt, scryptSync, timingSafeEqual, createHash } from "node:crypto";
+import { promisify } from "node:util";
 
 export const ADMIN_ROLES = ["admin", "operator", "viewer"] as const;
 export type AdminRole = (typeof ADMIN_ROLES)[number];
+
+/** T01 (#604) F-A01: typed error for any role outside the ADMIN_ROLES vocabulary. */
+export class InvalidAdminRoleError extends Error {
+  readonly code = "invalid_admin_role" as const;
+  constructor(role: string) {
+    super(`invalid admin role: ${role}`);
+    this.name = "InvalidAdminRoleError";
+  }
+}
+
+/** Runtime role validation against the real ADMIN_ROLES vocabulary (fail closed). */
+export function isAdminRole(role: string): role is AdminRole {
+  return (ADMIN_ROLES as readonly string[]).includes(role);
+}
+
+/** Returns role when valid, throws InvalidAdminRoleError otherwise. */
+export function assertAdminRole(role: string): AdminRole {
+  if (!isAdminRole(role)) throw new InvalidAdminRoleError(role);
+  return role;
+}
+
+const scryptAsync = promisify(scrypt);
 
 export interface AdminUser {
   id: number;
@@ -101,6 +124,14 @@ export function verifyPassword(password: string, stored: string): boolean {
   return candidate.length === expected.length && timingSafeEqual(candidate, expected);
 }
 
+export async function verifyPasswordAsync(password: string, stored: string): Promise<boolean> {
+  const [algo, salt, hash] = stored.split(":");
+  if (algo !== "scrypt" || !salt || !hash) return false;
+  const candidate = (await scryptAsync(password, salt, 32)) as Buffer;
+  const expected = Buffer.from(hash, "hex");
+  return candidate.length === expected.length && timingSafeEqual(candidate, expected);
+}
+
 export function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
@@ -162,6 +193,33 @@ export class AdminStore {
     if (!row || row.disabled) return undefined;
     if (!verifyPassword(password, row.pass_hash)) return undefined;
     return { id: row.id, username: row.username, role: row.role, tenant: row.tenant, created_at: row.created_at, disabled: row.disabled };
+  }
+
+  /**
+   * T01 (#604) F-A04: async variant of authenticate for the login path — the
+   * scrypt work leaves the event loop. Unknown or disabled usernames verify
+   * against a lazily computed dummy hash (constant work) so response shape
+   * and effort do not reveal account existence.
+   */
+  async authenticateAsync(username: string, password: string): Promise<AdminUser | undefined> {
+    const row = this.db.prepare("SELECT id, username, pass_hash, role, tenant, created_at, disabled FROM users WHERE username = ?").get(username) as
+      | (AdminUser & { pass_hash: string })
+      | undefined;
+    const stored = row && !row.disabled ? row.pass_hash : await this.dummyHashAsync();
+    const ok = await verifyPasswordAsync(password, stored);
+    if (!row || row.disabled || !ok) return undefined;
+    return { id: row.id, username: row.username, role: row.role, tenant: row.tenant, created_at: row.created_at, disabled: row.disabled };
+  }
+
+  private dummyHash: string | null = null;
+
+  private async dummyHashAsync(): Promise<string> {
+    if (this.dummyHash === null) {
+      const salt = randomBytes(16).toString("hex");
+      const hash = ((await scryptAsync("ecf-login-dummy-password", salt, 32)) as Buffer).toString("hex");
+      this.dummyHash = `scrypt:${salt}:${hash}`;
+    }
+    return this.dummyHash;
   }
 
   /** Non-secret bootstrap precondition: does any user exist yet? (S001) */
@@ -243,8 +301,11 @@ export class AdminStore {
 
   // ---- API tokens ----
 
-  /** Creates a token; returns the plaintext ONCE (only the hash is persisted). */
+  /** Creates a token; returns the plaintext ONCE (only the hash is persisted).
+   * T01 (#604) F-A01: the role is runtime-validated against ADMIN_ROLES —
+   * minting an unknown role fails closed with a typed error. */
   createApiToken(name: string, role: AdminRole, tenant = "default"): { token: string; info: ApiTokenInfo } {
+    assertAdminRole(role);
     const token = TOKEN_PREFIX + randomBytes(24).toString("base64url");
     const now = new Date().toISOString();
     this.db.prepare("INSERT INTO api_tokens (token_hash, name, role, tenant, created_at) VALUES (?, ?, ?, ?, ?)").run(hashToken(token), name, role, tenant, now);
@@ -260,12 +321,15 @@ export class AdminStore {
     this.db.prepare("UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").run(new Date().toISOString(), id);
   }
 
-  /** Resolve a bearer API token to its owner (role+tenant), or undefined. */
+  /** Resolve a bearer API token to its owner (role+tenant), or undefined.
+   * T01 (#604) F-A01: a persisted row whose role is outside ADMIN_ROLES
+   * (legacy DB) fails closed with the typed InvalidAdminRoleError at readback
+   * instead of handing an unknown role to authorization. */
   resolveApiToken(token: string): { role: AdminRole; tenant: string; name: string } | undefined {
     const row = this.db
       .prepare("SELECT name, role, tenant, revoked_at FROM api_tokens WHERE token_hash = ?")
       .get(hashToken(token)) as (ApiTokenInfo & { name: string }) | undefined;
     if (!row || row.revoked_at) return undefined;
-    return { role: row.role, tenant: row.tenant, name: row.name };
+    return { role: assertAdminRole(row.role), tenant: row.tenant, name: row.name };
   }
 }

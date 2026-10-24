@@ -10,8 +10,9 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { join } from "node:path";
 import { EcfError } from "@ecf/contracts";
-import { AdminStore } from "./users.ts";
+import { AdminStore, InvalidAdminRoleError, isAdminRole } from "./users.ts";
 import type { AdminRole, AdminUser } from "./users.ts";
+import { LoginGuard, LoginQueueSaturatedError } from "./login-guard.ts";
 import { CpClient, CpError } from "./cp-client.ts";
 import { APPLICATION_ASSERTION_KEY_ID, createApplicationAssertionTransport, registerApplicationApiRoutes } from "./application-api.ts";
 import type { ApplicationApiRouteRegistrar } from "./application-api.ts";
@@ -405,7 +406,16 @@ export function createAdminServer(
   function authFrom(req: FastifyRequest): AuthCtx | undefined {
     const bearer = /^Bearer\s+(.+)$/.exec(req.headers.authorization ?? "");
     if (bearer) {
-      const owner = store.resolveApiToken(bearer[1] as string);
+      let owner: { role: AdminRole; tenant: string; name: string } | undefined;
+      try {
+        owner = store.resolveApiToken(bearer[1] as string);
+      } catch (err) {
+        // T01 (#604) F-A01: a legacy token row with an unknown role fails
+        // closed at the trust boundary — it authenticates as nobody (401),
+        // it never reaches authorization with an invalid role.
+        if (err instanceof InvalidAdminRoleError) return undefined;
+        throw err;
+      }
       if (owner) {
         return {
           user: { id: -1, username: `token:${owner.name}`, role: owner.role, tenant: owner.tenant, created_at: "", disabled: false },
@@ -433,7 +443,10 @@ export function createAdminServer(
         }
         return undefined;
       }
-      if (ROLE_RANK[auth.user.role] < ROLE_RANK[min]) {
+      // T01 (#604) F-A01: a principal whose role is outside the ADMIN_ROLES
+      // vocabulary is refused here too — unknown roles can never satisfy (or
+      // bypass) the rank comparison.
+      if (!isAdminRole(auth.user.role) || ROLE_RANK[auth.user.role] < ROLE_RANK[min]) {
         void reply.status(403).type("text/html").send(page403(auth));
         return undefined;
       }
@@ -480,6 +493,43 @@ export function createAdminServer(
 
   // ---- auth routes ----------------------------------------------------------
 
+  // T01 (#604) F-A04: bounded login-abuse guard (async hashing cap + bounded
+  // wait queue + per-client+username failure backoff + bounded per-IP spray
+  // backoff). One guard per server instance.
+  const loginGuard = new LoginGuard();
+
+  /** Identical failure page for bad credentials, backoff refusal and queue
+   * saturation — never reveals WHICH condition applied (no enumeration). */
+  const loginFailurePage = () =>
+    layout(
+      { title: "登录失败" },
+      `<div class="flash err">用户名或密码错误（或账号已禁用）。</div><p><a href="/login">返回登录</a></p>`,
+    );
+
+  /** T01 (#604) F-A02: only local absolute paths are a valid redirect target.
+   * Protocol-relative (//host), backslash, control-character and percent-
+   * encoded variants that decode into an external target all fall back to "/". */
+  function safeLocalNextPath(next: unknown): string {
+    if (typeof next !== "string" || next.length === 0 || next.length > 2048) return "/";
+    if (!next.startsWith("/") || next.startsWith("//")) return "/";
+    if (next.includes("\\") || /[\x00-\x1f\x7f]/.test(next)) return "/";
+    // Re-validate the fully percent-decoded form: browsers navigate to the
+    // decoded target, so encoded external/bypass forms must be caught here.
+    let current = next;
+    for (let round = 0; current.includes("%") && round < 3; round += 1) {
+      let decoded: string;
+      try {
+        decoded = decodeURIComponent(current);
+      } catch {
+        return "/";
+      }
+      if (decoded === current) break;
+      current = decoded;
+    }
+    if (!current.startsWith("/") || current.startsWith("//") || current.includes("\\") || /[\x00-\x1f\x7f]/.test(current)) return "/";
+    return next;
+  }
+
   app.get("/login", async (req, reply) => {
     const next = (req.query as Record<string, string>).next ?? "/";
     return reply.type("text/html").send(
@@ -499,19 +549,37 @@ export function createAdminServer(
 
   app.post("/login", async (req, reply) => {
     const body = (req.body ?? {}) as Record<string, string>;
-    const user = store.authenticate(body.username ?? "", body.password ?? "");
-    if (!user) {
-      return reply.status(401).type("text/html").send(
-        layout(
-          { title: "登录失败" },
-          `<div class="flash err">用户名或密码错误（或账号已禁用）。</div><p><a href="/login">返回登录</a></p>`,
-        ),
-      );
+    const username = body.username ?? "";
+    // F-A04: the backoff key is (client, username) — one client cannot lock
+    // out another client's valid login — plus a per-IP spray bound. During
+    // backoff the request is refused with the SAME failure page as bad
+    // credentials (no user-enumeration shortcut) and zero hash work.
+    const clientId = req.ip ?? "";
+    if (!loginGuard.isAllowed(clientId, username)) {
+      return reply.status(401).type("text/html").send(loginFailurePage());
     }
+    // F-A04: async scrypt verification under a bounded in-flight cap and a
+    // bounded wait queue — no unbounded synchronous or queued hashing work
+    // on the event loop. Queue saturation keeps the same 401 shape and is
+    // NOT a credential failure (no backoff is recorded for it).
+    let user: AdminUser | undefined;
+    try {
+      user = await loginGuard.runBounded(() => store.authenticateAsync(username, body.password ?? ""));
+    } catch (err) {
+      if (err instanceof LoginQueueSaturatedError) {
+        return reply.status(401).type("text/html").send(loginFailurePage());
+      }
+      throw err;
+    }
+    if (!user) {
+      loginGuard.recordFailure(clientId, username);
+      return reply.status(401).type("text/html").send(loginFailurePage());
+    }
+    loginGuard.recordSuccess(clientId, username);
     const session = store.createSession(user.id);
     showBootstrapHint = false; // never show the bootstrap password again
     void reply.header("set-cookie", `ecf_session=${encodeURIComponent(session.token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${8 * 3600}`);
-    const next = typeof body.next === "string" && body.next.startsWith("/") ? body.next : "/";
+    const next = safeLocalNextPath(body.next);
     return reply.redirect(next);
   });
 
@@ -2052,6 +2120,13 @@ export function createAdminServer(
     const auth = requireRole("operator")(req, reply);
     if (!auth) return reply;
     const body = (req.body ?? {}) as Record<string, string>;
+    // T01 (#604) F-A01: mint fails closed on any role outside the real
+    // ADMIN_ROLES vocabulary, before any store write.
+    if (typeof body.role !== "string" || !isAdminRole(body.role)) {
+      return reply.status(400).send({
+        error: { code: "validation", message: `unknown role: ${String(body.role ?? "").slice(0, 32)}` },
+      });
+    }
     const role = body.role as AdminRole;
     if (role === "admin" && auth.user.role !== "admin") {
       return reply.redirect("/tokens?err=" + encodeURIComponent("仅 admin 可签发 admin token"));
