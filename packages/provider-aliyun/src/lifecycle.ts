@@ -123,6 +123,19 @@ export const BREAK_GLASS_DESCRIBE_ATTEMPTS = 3;
 /** Delay between bounded break-glass EIP re-observations (tests inject a zero sleeper). */
 export const DEFAULT_EIP_DESCRIBE_RETRY_DELAY_MS = 500;
 
+/**
+ * F-C04 (aliyun lane, mirroring the Tencent semantics): API codes that
+ * PROVABLY rejected the launch BEFORE any instance could be created —
+ * validation/parameter/quota/pre-flight/auth refusals — are definitive
+ * `failed`. Every other outcome is effect-ambiguous: an empty code
+ * (transport/SDK layer or response loss), InternalError, ServiceUnavailable,
+ * timeout families and anything unrecognized → `retry_later` indeterminate,
+ * so the SAME deterministic ClientToken resumes and Aliyun's idempotency
+ * dedupes; a definitive failure here would allow a second provider effect.
+ */
+export const DEFINITIVE_NO_EFFECT_ACQUIRE_CODE =
+  /^(Invalid|MissingParameter|QuotaExceed|OperationDenied|RiskControl|Signature|InsufficientBalance|Arrearage|Unsupported)/i;
+
 export function breakGlassEipIdentity(operationId: string): { name: string; clientToken: string } {
   const clean = operationId.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 100);
   const hex = sha256Hex(`ecf-ssh-eip-v1:${operationId}`).slice(0, 32);
@@ -321,7 +334,24 @@ export class AliyunLifecycle {
       const result = await clients.ecs.runInstances(base);
       const resourceId = result.instanceIds[0];
       if (!resourceId) {
-        return AcquireResultSchema.parse({ status: "failed", message: "RunInstances returned no instance id" });
+        // F-C04: a 2xx response without an instance id is effect-ambiguous —
+        // the launch may still have landed. Reconcile by the lease's exact
+        // ownership tags (ecf:lease + ecf:deployment, server-side filtered);
+        // ID-less success is never a definitive failure.
+        const existing = await this.findExistingByLease(clients.ecs, region, lease);
+        if (existing) {
+          return AcquireResultSchema.parse({
+            status: "already_exists",
+            resource_id: existing.instanceId,
+            private_ip: existing.privateIpAddress ?? null,
+            expires_at: existing.autoReleaseTime ?? null,
+            message: "RunInstances returned no instance id; found existing instance for this lease",
+          });
+        }
+        return AcquireResultSchema.parse({
+          status: "retry_later",
+          message: "RunInstances returned no instance id; outcome indeterminate (launch may still have landed)",
+        });
       }
       return AcquireResultSchema.parse({
         status: "acquired",
@@ -355,6 +385,31 @@ export class AliyunLifecycle {
       }
       if (code.includes("Throttling")) {
         return AcquireResultSchema.parse({ status: "retry_later", message: `RunInstances throttled: ${apiErrorMessage(err)}` });
+      }
+      // F-C04: an effect-ambiguous outcome — empty code (transport/SDK layer
+      // or response loss), InternalError, ServiceUnavailable, timeout families
+      // and any code not PROVABLY no-effect — may still have created the
+      // instance. Reconcile via the exact lease-tag lookup (existing
+      // findExistingByLease — no second idempotency mechanism) before
+      // reporting; otherwise the lease stays recoverable (retry_later).
+      // Definitive failure is reserved for codes that provably rejected the
+      // launch before any instance could exist (validation/parameter/quota/
+      // pre-flight refusals).
+      const existing = await this.findExistingByLease(clients.ecs, region, lease);
+      if (existing) {
+        return AcquireResultSchema.parse({
+          status: "already_exists",
+          resource_id: existing.instanceId,
+          private_ip: existing.privateIpAddress ?? null,
+          expires_at: existing.autoReleaseTime ?? null,
+          message: `RunInstances effect-ambiguous (${code || "transport"}): found existing instance for this lease`,
+        });
+      }
+      if (!code || !DEFINITIVE_NO_EFFECT_ACQUIRE_CODE.test(code)) {
+        return AcquireResultSchema.parse({
+          status: "retry_later",
+          message: `RunInstances outcome indeterminate (${code || "transport"}): ${apiErrorMessage(err)}`,
+        });
       }
       return AcquireResultSchema.parse({ status: "failed", message: `RunInstances failed: ${apiErrorMessage(err)}` });
     }

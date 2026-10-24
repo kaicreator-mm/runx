@@ -282,6 +282,108 @@ describe("acquire", () => {
     expect(result.status).toBe("retry_later");
   });
 
+  // ---------------------------------------------------------------------------
+  // F-C04 (H1 remediation, mirroring the Tencent lane): response loss and
+  // effect-ambiguous outcomes are INDETERMINATE — never a definitive failed
+  // that would settle the lease and allow a second provider effect.
+  // ---------------------------------------------------------------------------
+
+  it("maps response loss (no API code) on the real run to retry_later, never failed", async () => {
+    const env = createTestEnv({
+      onFake: (_region, fake) => {
+        fake.on("runInstances", (params: RunInstancesParams) => {
+          if (params.dryRun) throw new AliyunApiError("DryRunOperation", "valid");
+          throw new Error("socket hang up"); // transport layer — no code at all
+        });
+        fake.on("describeInstances", () => ({ instances: [], nextToken: null }));
+      },
+    });
+    const result = await env.provider.acquire(makeLease(), makeSpec());
+    expect(result.status).toBe("retry_later");
+    expect(result.message).toContain("indeterminate");
+    // the ambiguity was reconciled through the exact lease-tag lookup
+    const describes = env.fakeFor("cn-hongkong").callsTo("describeInstances") as { tagFilters?: unknown }[];
+    expect(describes).toHaveLength(1);
+    expect(describes[0]?.tagFilters).toContainEqual({ key: "ecf:lease", value: "lease-0001" });
+  });
+
+  it("maps effect-ambiguous API codes (InternalError/ServiceUnavailable/timeouts) to retry_later", async () => {
+    for (const code of ["InternalError", "ServiceUnavailable", "RequestTimeout", "ConnectionTimeout"]) {
+      const env = createTestEnv({
+        onFake: (_region, fake) => {
+          fake.on("runInstances", (params: RunInstancesParams) => {
+            if (params.dryRun) throw new AliyunApiError("DryRunOperation", "valid");
+            throw new AliyunApiError(code, `${code} while launching`);
+          });
+          fake.on("describeInstances", () => ({ instances: [], nextToken: null }));
+        },
+      });
+      const result = await env.provider.acquire(makeLease(), makeSpec());
+      expect(result.status, code).toBe("retry_later");
+    }
+  });
+
+  it("a 2xx RunInstances response without an instance id is retry_later (ID-less outcome indeterminate)", async () => {
+    const env = createTestEnv({
+      onFake: (_region, fake) => {
+        fake.on("runInstances", (params: RunInstancesParams) => {
+          if (params.dryRun) throw new AliyunApiError("DryRunOperation", "valid");
+          return { instanceIds: [], requestId: "req-1" }; // ID-less 2xx
+        });
+        fake.on("describeInstances", () => ({ instances: [], nextToken: null }));
+      },
+    });
+    const result = await env.provider.acquire(makeLease(), makeSpec());
+    expect(result.status).toBe("retry_later");
+    expect(result.message).toContain("no instance id");
+  });
+
+  it("an ID-less 2xx whose lease-tag lookup finds the exact owned instance → already_exists", async () => {
+    const env = createTestEnv({
+      onFake: (_region, fake) => {
+        fake.on("runInstances", (params: RunInstancesParams) => {
+          if (params.dryRun) throw new AliyunApiError("DryRunOperation", "valid");
+          return { instanceIds: [], requestId: "req-1" };
+        });
+        fake.on("describeInstances", () => ({ instances: [makeInstance({ instanceId: "i-landed1" })], nextToken: null }));
+      },
+    });
+    const result = await env.provider.acquire(makeLease(), makeSpec());
+    expect(result.status).toBe("already_exists");
+    expect(result.resource_id).toBe("i-landed1");
+  });
+
+  it("an effect-ambiguous error whose lease-tag lookup finds the exact owned instance → already_exists (existing findExistingByLease, AC8)", async () => {
+    const env = createTestEnv({
+      onFake: (_region, fake) => {
+        fake.on("runInstances", (params: RunInstancesParams) => {
+          if (params.dryRun) throw new AliyunApiError("DryRunOperation", "valid");
+          throw new AliyunApiError("ServiceUnavailable", "service temporarily unavailable");
+        });
+        fake.on("describeInstances", () => ({ instances: [makeInstance({ instanceId: "i-exist02" })], nextToken: null }));
+      },
+    });
+    const result = await env.provider.acquire(makeLease(), makeSpec());
+    expect(result.status).toBe("already_exists");
+    expect(result.resource_id).toBe("i-exist02");
+  });
+
+  it("definitive validation/parameter/quota rejections on the real run remain failed (provably no effect)", async () => {
+    for (const code of ["InvalidParameter.VSwitch", "MissingParameter", "QuotaExceed.Instances", "OperationDenied"]) {
+      const env = createTestEnv({
+        onFake: (_region, fake) => {
+          fake.on("runInstances", (params: RunInstancesParams) => {
+            if (params.dryRun) throw new AliyunApiError("DryRunOperation", "valid");
+            throw new AliyunApiError(code, `${code}: request rejected before launch`);
+          });
+          fake.on("describeInstances", () => ({ instances: [], nextToken: null }));
+        },
+      });
+      const result = await env.provider.acquire(makeLease(), makeSpec());
+      expect(result.status, code).toBe("failed");
+    }
+  });
+
   it("skips the DryRun when disabled", async () => {
     const env = createTestEnv({
       provider: { dryRun: false },
