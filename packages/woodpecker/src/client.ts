@@ -152,6 +152,36 @@ export function parseCreatedAgent(raw: unknown): CreatedAgent {
 }
 
 // ---------------------------------------------------------------------------
+// Deterministic createAgent reconciliation (F-E02)
+// ---------------------------------------------------------------------------
+
+/** Details carried by the "record exists, token unavailable" conflict. */
+export interface AgentTokenUnavailableDetails {
+  agent_id: number;
+  agent_name: string;
+  reconciliation: "token_unavailable";
+}
+
+export function isAgentTokenUnavailableDetails(value: unknown): value is AgentTokenUnavailableDetails {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    (value as AgentTokenUnavailableDetails).reconciliation === "token_unavailable" &&
+    typeof (value as AgentTokenUnavailableDetails).agent_id === "number" &&
+    typeof (value as AgentTokenUnavailableDetails).agent_name === "string"
+  );
+}
+
+/** Truthful outcome when a same-named record exists but its one-time token is lost. */
+export function agentTokenUnavailableError(agentId: number, agentName: string, cause: string): EcfError {
+  return new EcfError(
+    "conflict",
+    `woodpecker agent record ${agentName} (#${agentId}) already exists but its one-time token is unavailable — reconciliation required (no twin will be created): ${cause}`,
+    { agent_id: agentId, agent_name: agentName, reconciliation: "token_unavailable" } satisfies AgentTokenUnavailableDetails,
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Client interface
 // ---------------------------------------------------------------------------
 
@@ -211,13 +241,56 @@ export class HttpWoodpeckerClient implements WoodpeckerClient {
     );
   }
 
-  createAgent(name: string): Promise<CreatedAgent> {
-    return requestJson(this.fetchImpl, this.baseUrl, "/api/agents", this.token, parseCreatedAgent, {
-      method: "POST",
-      body: { name },
-      ...this.opts,
-      api: "woodpecker",
-    });
+  /**
+   * POST /api/agents with deterministic-name reconciliation (F-E02).
+   *
+   * The agent token is returned exactly once, at creation, and Woodpecker does
+   * not dedupe POSTs by name — so this mutation is NEVER blindly retried:
+   * - list-before-create: an existing same-named record cannot yield its token
+   *   again → a truthful "conflict / token unavailable" outcome (the caller
+   *   reconciles: delete the orphan when no live lease carries the name);
+   * - an ambiguous outcome (5xx / network error / timeout / unparseable
+   *   response) re-lists by the deterministic name: if the server committed,
+   *   the same truthful conflict is raised — no twin is ever minted; if the
+   *   listing proves the create never landed, the original error surfaces and
+   *   the next tick retries cleanly.
+   */
+  async createAgent(name: string): Promise<CreatedAgent> {
+    const preExisting = await this.findAgentNamed(name);
+    if (preExisting != null) {
+      throw agentTokenUnavailableError(preExisting.id, name, "found by list-before-create");
+    }
+    let created: CreatedAgent;
+    try {
+      created = await requestJson(this.fetchImpl, this.baseUrl, "/api/agents", this.token, parseCreatedAgent, {
+        method: "POST",
+        body: { name },
+        ...this.opts,
+        idempotent: false,
+        api: "woodpecker",
+      });
+    } catch (err) {
+      if (!(err instanceof EcfError)) throw err;
+      // A 404/405 ("endpoint not supported") is a definitive, unambiguous
+      // answer — surface it for the pre-provisioned-token fallback.
+      if (err.code === "not_found") throw err;
+      if (err.code === "validation" || err.code === "unauthorized" || err.code === "conflict") throw err;
+      // provider_error / internal: the outcome is ambiguous — the create may
+      // or may not have committed. Reconcile against the server by name.
+      let twin: WpAgent | null = null;
+      try {
+        twin = await this.findAgentNamed(name);
+      } catch (listErr) {
+        throw new EcfError(
+          "provider_error",
+          `woodpecker createAgent outcome ambiguous (${err.message}) and reconciliation listing failed: ${errorMessage(listErr)}`,
+        );
+      }
+      if (twin != null) throw agentTokenUnavailableError(twin.id, name, "ambiguous create outcome committed server-side");
+      // Proven not created: the original failure is the truthful answer.
+      throw err;
+    }
+    return created;
   }
 
   deleteAgent(id: number): Promise<void> {
@@ -226,6 +299,12 @@ export class HttpWoodpeckerClient implements WoodpeckerClient {
       ...this.opts,
       api: "woodpecker",
     });
+  }
+
+  /** Exact-name lookup used for deterministic createAgent reconciliation. */
+  private async findAgentNamed(name: string): Promise<WpAgent | null> {
+    const agents = await this.listAgents();
+    return agents.find((a) => a.name === name) ?? null;
   }
 }
 
@@ -283,8 +362,10 @@ export class FakeWoodpeckerClient implements WoodpeckerClient {
     if (this.createAgentUnsupported) {
       throw new EcfError("not_found", "POST /api/agents not supported by this Woodpecker version");
     }
+    // Same contract as the HTTP client (F-E02): a same-named record cannot
+    // yield its one-time token again — conflict, never a fabricated replay.
     const existing = this.agentList.find((a) => a.name === name);
-    if (existing) return { id: existing.id, token: this.tokenForName(name) };
+    if (existing) throw agentTokenUnavailableError(existing.id, name, "fake: record already exists");
     const id = this.nextAgentId++;
     this.agentList.push({ id, name });
     return { id, token: this.tokenForName(name) };

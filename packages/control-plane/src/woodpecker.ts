@@ -24,13 +24,20 @@ import {
   JobSpecSchema,
   OciDigestSchema,
   ResourceClassSchema,
+  SYSTEMD_ENV_FILE_PLAIN_VALUE_PATTERN,
   canTransitionJob,
+  escapeSystemdEnvFileValue,
   isTerminalJobState,
   isolationSatisfies,
+  isReservedWoodpeckerEnvKey,
+  isReservedWoodpeckerEnvKeyVariant,
   nodeHasCapacity,
   offerSatisfies,
   rankOffers,
   sshPortFor,
+  withoutReservedWoodpeckerEnv,
+  woodpeckerEnvKeyProblem,
+  woodpeckerEnvValueProblem,
 } from "@ecf/contracts";
 import type { Billing, ComputeRequirement, EgressClass, Isolation, OfferEngine, Timestamp } from "@ecf/contracts";
 import { NodeImageRegistry, defaultClock } from "./config.ts";
@@ -46,31 +53,26 @@ import type { Store } from "./store/sqlite.ts";
 // ---------------------------------------------------------------------------
 
 /**
+ * F-E03 scope alignment (6b09a62, Issue #608): the reserved-key policy and
+ * portable env grammar are OWNED by @ecf/contracts (woodpecker-bootstrap.ts)
+ * and shared verbatim with the @ecf/woodpecker autoscaler package. This
+ * mirror no longer duplicates validation or escaping logic locally — the
+ * names below are re-exported for compatibility with existing imports.
+ *
  * Reserved Woodpecker agent env keys that caller-supplied bootstrap env may
  * NEVER set or override (#80/#86 disposition, Issue #96): the per-lease token
- * and the one-workflow invariant are owned by the launcher, not by whoever
- * supplies BootstrapSpec.env. Admission rejects them fail-closed, and the
- * renderers sanitize defensively on top so even an unvalidated literal input
- * can never override the fixed values.
+ * and the one-workflow invariant are owned by the launcher. Admission rejects
+ * them (and reserved-key variants) fail-closed, and the renderers sanitize
+ * defensively on top so even an unvalidated literal input can never override
+ * the fixed values.
  */
-export const RESERVED_WOODPECKER_ENV_KEYS = [
-  "WOODPECKER_AGENT_SECRET",
-  "WOODPECKER_AGENT_TOKEN",
-  "WOODPECKER_MAX_WORKFLOWS",
-] as const;
+export {
+  RESERVED_WOODPECKER_ENV_KEYS,
+  isReservedWoodpeckerEnvKey,
+} from "@ecf/contracts";
 
-export function isReservedWoodpeckerEnvKey(key: string): boolean {
-  return (RESERVED_WOODPECKER_ENV_KEYS as readonly string[]).includes(key);
-}
-
-/** Drop reserved keys from a caller env record (defense in depth). */
-function withoutReservedEnv(env: Record<string, string>): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(env)) {
-    if (!isReservedWoodpeckerEnvKey(k)) out[k] = v;
-  }
-  return out;
-}
+/** Drop reserved keys (and reserved-key variants) from a caller env record (defense in depth). */
+const withoutReservedEnv = withoutReservedWoodpeckerEnv;
 
 export const BootstrapSpecSchema = z.object({
   /** Woodpecker server URL the agent connects to (WOODPECKER_SERVER). */
@@ -85,16 +87,35 @@ export const BootstrapSpecSchema = z.object({
   egress_class: EgressClassSchema.default(DEFAULT_EGRESS_CLASS),
   env: z.record(z.string(), z.string()).default({}),
 }).superRefine((spec, ctx) => {
-  // RESERVED_ENV_POLICY (decided, #96): no undocumented operator override —
-  // a reserved key in caller env is a contract violation, refused at
-  // admission BEFORE any renderer runs.
-  for (const key of Object.keys(spec.env)) {
+  // RESERVED_ENV_POLICY (decided, #96) + F-E03 portable grammar, enforced at
+  // admission BEFORE any renderer runs — identical message shapes to the
+  // @ecf/woodpecker package's BootstrapSpecSchema (one shared policy,
+  // contracts/woodpecker-bootstrap.ts).
+  for (const [key, value] of Object.entries(spec.env)) {
     if (isReservedWoodpeckerEnvKey(key)) {
       ctx.addIssue({
         code: "custom",
         path: ["env", key],
         message: `env key ${key} is reserved by the agent launcher (token/one-workflow invariants) and cannot be set or overridden via bootstrap env`,
       });
+      continue;
+    }
+    if (isReservedWoodpeckerEnvKeyVariant(key)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["env", key],
+        message: `env key ${key} is a reserved-key variant (case-insensitive match of a key reserved by the agent launcher) and cannot be set via bootstrap env`,
+      });
+      continue;
+    }
+    const keyProblem = woodpeckerEnvKeyProblem(key);
+    if (keyProblem != null) {
+      ctx.addIssue({ code: "custom", path: ["env", key], message: keyProblem });
+      continue;
+    }
+    const valueProblem = woodpeckerEnvValueProblem(key, value);
+    if (valueProblem != null) {
+      ctx.addIssue({ code: "custom", path: ["env", key], message: valueProblem });
     }
   }
 });
@@ -219,10 +240,16 @@ export function renderElasticAgentUserData(bp: BootstrapSpec, leaseId: string): 
     ...withoutReservedEnv(bp.env),
   };
   const envFlags = Object.entries(env).map(([k, v]) => `  -e ${k}=${shQuote(v)}`).join(" \\\n");
-  // systemd EnvironmentFile: KEY=value per line; quote values that are not
-  // plain tokens (labels, free-form env extras may contain spaces).
+  // systemd EnvironmentFile: KEY=value per line; values outside the plain-token
+  // set are DOUBLE-QUOTED with the SHARED contracts escaping (F-E03 scope
+  // alignment, 6b09a62): `\` → `\\`, `"` → `\"` — a caller value can never
+  // terminate the quoting or inject a new `KEY=VALUE` line (line-injecting
+  // control characters are refused at admission; quotes/backslashes are legal
+  // values). Identical behavior to the @ecf/woodpecker renderUserData.
   const envFile = Object.entries(env)
-    .map(([k, v]) => (/^[A-Za-z0-9_.:@\/-]*$/.test(v) ? `${k}=${v}` : `${k}="${v.replace(/"/g, '\\"')}"`))
+    .map(([k, v]) =>
+      SYSTEMD_ENV_FILE_PLAIN_VALUE_PATTERN.test(v) ? `${k}=${v}` : `${k}="${escapeSystemdEnvFileValue(v)}"`,
+    )
     .join("\n");
   return [
     "#!/bin/bash",
@@ -613,7 +640,13 @@ export class WoodpeckerService {
         // it near-instant; a public base image self-installs docker).
         spec.user_data = renderElasticAgentUserData(req.bootstrap, lease.lease_id);
         const result = await this.leases.acquire(lease.lease_id, spec);
-        if (result.status === "acquired" || result.status === "already_exists") {
+        // F-C08: "retry_later" is an INDETERMINATE outcome — the first effect
+        // may still materialize. The durable Acquiring lease stays for the
+        // resume/sweeper path (never released here, never re-minted under a
+        // new lease id), candidate expansion stops entirely, and the same key
+        // is reused: a retry dedupes onto this exact lease (§17.1/AC8).
+        // Only a DEFINITIVE failure falls through to the next candidate.
+        if (result.status === "acquired" || result.status === "already_exists" || result.status === "retry_later") {
           this.store.insertWoodpeckerLease({
             lease_id: lease.lease_id,
             agent_name: req.agent_name,

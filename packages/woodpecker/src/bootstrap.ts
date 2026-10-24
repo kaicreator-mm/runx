@@ -9,7 +9,19 @@
  *   keys, no platform control credentials).
  */
 import { z } from "zod";
-import { DEFAULT_EGRESS_CLASS, EcfError, EgressClassSchema, OciDigestSchema } from "@ecf/contracts";
+import {
+  DEFAULT_EGRESS_CLASS,
+  EcfError,
+  EgressClassSchema,
+  OciDigestSchema,
+  SYSTEMD_ENV_FILE_PLAIN_VALUE_PATTERN,
+  escapeSystemdEnvFileValue,
+  isReservedWoodpeckerEnvKey,
+  isReservedWoodpeckerEnvKeyVariant,
+  withoutReservedWoodpeckerEnv,
+  woodpeckerEnvKeyProblem,
+  woodpeckerEnvValueProblem,
+} from "@ecf/contracts";
 import type { EgressClass } from "@ecf/contracts";
 import { errorMessage } from "./http.ts";
 
@@ -18,25 +30,26 @@ import { errorMessage } from "./http.ts";
  * or override (#80/#86 disposition, Issue #96). Admission rejects them
  * fail-closed; both renderers sanitize defensively on top so even an
  * unvalidated literal input cannot override the fixed values.
+ *
+ * F-E03 scope alignment (6b09a62): the reserved-key policy, portable env
+ * grammar and systemd escaping are OWNED by @ecf/contracts
+ * (woodpecker-bootstrap.ts) and shared verbatim with the control-plane
+ * bootstrap mirror. This package re-exports the policy surface unchanged for
+ * compatibility and must not re-implement any grammar/escaping logic locally.
  */
-export const RESERVED_WOODPECKER_ENV_KEYS = [
-  "WOODPECKER_AGENT_SECRET",
-  "WOODPECKER_AGENT_TOKEN",
-  "WOODPECKER_MAX_WORKFLOWS",
-] as const;
+export {
+  RESERVED_WOODPECKER_ENV_KEYS,
+  isReservedWoodpeckerEnvKey,
+  isReservedWoodpeckerEnvKeyVariant,
+} from "@ecf/contracts";
+export {
+  PORTABLE_WOODPECKER_ENV_KEY_PATTERN as PORTABLE_ENV_KEY_PATTERN,
+  woodpeckerEnvKeyProblem as envKeyProblem,
+  woodpeckerEnvValueProblem as envValueProblem,
+} from "@ecf/contracts";
 
-export function isReservedWoodpeckerEnvKey(key: string): boolean {
-  return (RESERVED_WOODPECKER_ENV_KEYS as readonly string[]).includes(key);
-}
-
-/** Drop reserved keys from a caller env record (defense in depth). */
-function withoutReservedEnv(env: Record<string, string>): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(env)) {
-    if (!isReservedWoodpeckerEnvKey(k)) out[k] = v;
-  }
-  return out;
-}
+/** Drop reserved keys and reserved-key variants from a caller env record (defense in depth). */
+const withoutReservedEnv = withoutReservedWoodpeckerEnv;
 
 export const BootstrapSpecSchema = z.object({
   /** Woodpecker server URL the agent connects to (WOODPECKER_SERVER). */
@@ -59,13 +72,34 @@ export const BootstrapSpecSchema = z.object({
   // RESERVED_ENV_POLICY (decided, #96): no undocumented operator override —
   // a reserved key in caller env is a contract violation, refused at
   // admission BEFORE any renderer runs.
-  for (const key of Object.keys(spec.env)) {
+  // F-E03: the strict portable env-key/value grammar is enforced here too, so
+  // neither renderer can be reached by newline/shell/EnvironmentFile injection
+  // shapes or reserved-key variants.
+  for (const [key, value] of Object.entries(spec.env)) {
     if (isReservedWoodpeckerEnvKey(key)) {
       ctx.addIssue({
         code: "custom",
         path: ["env", key],
         message: `env key ${key} is reserved by the agent launcher (token/one-workflow invariants) and cannot be set or overridden via bootstrap env`,
       });
+      continue;
+    }
+    if (isReservedWoodpeckerEnvKeyVariant(key)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["env", key],
+        message: `env key ${key} is a reserved-key variant (case-insensitive match of a key reserved by the agent launcher) and cannot be set via bootstrap env`,
+      });
+      continue;
+    }
+    const keyProblem = woodpeckerEnvKeyProblem(key);
+    if (keyProblem != null) {
+      ctx.addIssue({ code: "custom", path: ["env", key], message: keyProblem });
+      continue;
+    }
+    const valueProblem = woodpeckerEnvValueProblem(key, value);
+    if (valueProblem != null) {
+      ctx.addIssue({ code: "custom", path: ["env", key], message: valueProblem });
     }
   }
 });
@@ -164,7 +198,12 @@ export function renderUserData(spec: BootstrapSpec): string {
   const envFlags = envAssignments(spec)
     .map((flag) => `  ${flag}`)
     .join(" \\\n");
-  // systemd EnvironmentFile form (host-agent path on baked images).
+  // systemd EnvironmentFile form (host-agent path on baked images). Values
+  // outside the plain-token set are DOUBLE-QUOTED, and because systemd
+  // processes backslash escapes inside double quotes, `\` and `"` are escaped
+  // (`\\`, `\"`) — a caller value can never terminate the quoting or inject a
+  // new `KEY=VALUE` line (line-injecting control characters are refused at
+  // admission; F-E03).
   const envFile = Object.entries({
     WOODPECKER_SERVER: spec.woodpecker_server,
     WOODPECKER_AGENT_SECRET: spec.agent_token,
@@ -176,7 +215,9 @@ export function renderUserData(spec: BootstrapSpec): string {
     // one-workflow invariants win structurally even for unvalidated input
     ...withoutReservedEnv(spec.env),
   })
-    .map(([k, v]) => (/^[A-Za-z0-9_.:@\/-]*$/.test(v) ? `${k}=${v}` : `${k}="${v.replace(/"/g, '\\"')}"`))
+    .map(([k, v]) =>
+      SYSTEMD_ENV_FILE_PLAIN_VALUE_PATTERN.test(v) ? `${k}=${v}` : `${k}="${escapeSystemdEnvFileValue(v)}"`,
+    )
     .join("\n");
   const lines: string[] = [
     "#!/bin/bash",

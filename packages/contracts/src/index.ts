@@ -39,3 +39,7 @@ export * from "./v06-ssh-access.ts";
 
 // v0.6.1 CQ02 shared historical assertion-byte codec; legacy module re-exports remain.
 export * from "./application-assertion-codec.ts";
+
+// v0.6.2 T05 F-E03 scope alignment: ONE woodpecker bootstrap env policy shared
+// by @ecf/woodpecker and the control-plane mirror (never imports either).
+export * from "./woodpecker-bootstrap.ts";

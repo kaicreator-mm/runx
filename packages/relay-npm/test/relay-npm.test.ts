@@ -671,8 +671,8 @@ describe("npm relay package isolation", () => {
 // Repair oracles — Fresh Independent Review findings 1-4
 // ---------------------------------------------------------------------------
 
-describe("port outage exception boundaries (review finding 1)", () => {
-  it("T006-OUTAGE-BOUND-01: throwing SharedLookupPort yields a bounded failure response, not an unhandled rejection", async () => {
+describe("port outage exception boundaries (review finding 1; F-E04 corrected contract)", () => {
+  it("T006-OUTAGE-BOUND-01: throwing SharedLookupPort falls back to the CONFIGURED authority origin and serves only after SRI re-verification (F-E04)", async () => {
     const rig = mkRig({ originScript: [{ status: 200, headers: {}, body: TARBALL_BODY }] });
     rig.ports.sharedLookup = {
       lookup: async () => {
@@ -681,13 +681,74 @@ describe("port outage exception boundaries (review finding 1)", () => {
     };
     const result = await handleNpmRequest(tarballCtx(), rig.config, rig.ports);
 
+    // Corrected contract: an outage is a degraded episode, not a refusal and
+    // not a healthy miss — the fallback reaches only the configured authority
+    // origin and the bytes are re-verified before anything is served.
+    expect(result.outcome).toBe("served");
+    if (result.outcome !== "served") return;
+    expect(result.served_from).toBe("origin");
+    expect(bytesEqual(result.body, TARBALL_BODY)).toBe(true);
+    expect(result.decision).toEqual({
+      verdict: "shared_lookup_miss",
+      path: "origin",
+      reason_code: "shared_object_unavailable",
+    });
+    expect(rig.origin.calls).toHaveLength(1);
+    expect(rig.origin.calls[0]?.url).toBe(EVIDENCE.resolved_tarball_url);
+    const sharedLookup = findEvent(result, "reuse.shared_lookup");
+    expect(sharedLookup?.reason_code).toBe("shared_object_unavailable");
+    // An outage episode is never cached: no admission into the degraded store.
+    expect(rig.store.admissionCalls).toHaveLength(0);
+    const admission = findEvent(result, "reuse.admission");
+    expect(admission?.verdict).toBe("bypass");
+    expect(admission?.reason_code).toBe("shared_object_unavailable");
+  });
+
+  it("T006-OUTAGE-BOUND-01 (structured unavailable): same degraded fallback — verified serve, no admission (F-E04)", async () => {
+    const rig = mkRig({ originScript: [{ status: 200, headers: {}, body: TARBALL_BODY }] });
+    rig.ports.sharedLookup = {
+      lookup: async () => ({ ok: false, reason: "shared_object_unavailable" }),
+    };
+    const result = await handleNpmRequest(tarballCtx(), rig.config, rig.ports);
+    expect(result.outcome).toBe("served");
+    if (result.outcome !== "served") return;
+    expect(result.decision.reason_code).toBe("shared_object_unavailable");
+    expect(rig.store.admissionCalls).toHaveLength(0);
+  });
+
+  it("T006-OUTAGE-BOUND-01: degraded fallback with contradicting origin bytes is an integrity refusal, never served (F-E04)", async () => {
+    const rig = mkRig({ originScript: [{ status: 200, headers: {}, body: CORRUPT_BODY }] });
+    rig.ports.sharedLookup = {
+      lookup: async () => {
+        throw new Error("shared store outage");
+      },
+    };
+    const result = await handleNpmRequest(tarballCtx(), rig.config, rig.ports);
     expect(result.outcome).toBe("refused");
     if (result.outcome !== "refused") return;
-    expect(result.decision).toEqual({ verdict: "failure", path: "failure", reason_code: "origin_unavailable" });
+    expect(result.decision).toEqual({ verdict: "reject", path: "failure", reason_code: "integrity_mismatch" });
+    expect(result.status).toBe(409);
+    expect(eventNames(result)).toContain("reuse.integrity_reject");
+    expect(rig.store.admissionCalls).toHaveLength(0);
+  });
+
+  it("T006-OUTAGE-BOUND-01: degraded fallback with an unreachable origin is a truthful bounded failure (F-E04)", async () => {
+    const rig = mkRig({ originScript: [] });
+    rig.ports.sharedLookup = {
+      lookup: async () => {
+        throw new Error("shared store outage");
+      },
+    };
+    rig.ports.originFetch = {
+      fetch: async () => {
+        throw new Error("ECONNRESET");
+      },
+    };
+    const result = await handleNpmRequest(tarballCtx(), rig.config, rig.ports);
+    expect(result.outcome).toBe("refused");
+    if (result.outcome !== "refused") return;
+    expect(result.decision.reason_code).toBe("origin_unavailable");
     expect(result.status).toBe(502);
-    expect(eventNames(result)).toContain("reuse.origin_decision");
-    // Failed closed before any other network side effect; nothing served or admitted.
-    expect(rig.origin.calls).toHaveLength(0);
     expect(rig.store.admissionCalls).toHaveLength(0);
   });
 
@@ -711,6 +772,77 @@ describe("port outage exception boundaries (review finding 1)", () => {
     if (meta.outcome !== "refused") return;
     expect(meta.decision.reason_code).toBe("origin_unavailable");
     expect(eventNames(meta)).toContain("reuse.origin_decision");
+  });
+});
+
+describe("tenant and path normalization negatives (F-E04)", () => {
+  it("T006-PRIV-04: a tenant-private tarball without a tenant binding is refused before any fetch", async () => {
+    const rig = mkRig({ originScript: [] });
+    const ctx = tarballCtx({
+      tenant_id: null,
+      request: { kind: "tarball", url_path: "/@acme/tiny/-/acme-tiny-1.2.3.tgz", evidence: PRIV_EVIDENCE },
+    });
+    const result = await handleNpmRequest(ctx, rig.config, rig.ports);
+    expect(result.outcome).toBe("refused");
+    if (result.outcome !== "refused") return;
+    expect(result.decision).toEqual({ verdict: "reject", path: "failure", reason_code: "scope_not_authorized" });
+    expect(result.status).toBe(403);
+    expect(rig.origin.calls).toHaveLength(0);
+    expect(rig.store.lookupCalls).toHaveLength(0);
+  });
+
+  it("T006-PATH-01: literal and encoded dot-segment traversal is refused before any proxying (metadata)", async () => {
+    const traversalPaths = [
+      "/left-pad/../../../etc/passwd",
+      "/left-pad/./-",
+      "/%2e%2e/left-pad",
+      "/left-pad/%2E%2E/-/left-pad-1.2.3.tgz",
+      "/left-pad/-/..%2f..%2fetc%2fpasswd",
+      "/left-pad%5C../-/x",
+      "/left-pad/-/x%00",
+      "/left-pad/-/x.tgz%2f..%2f..",
+      "/left-pad/-/%2e%2e%2f%2e%2e%2fetc",
+    ];
+    for (const urlPath of traversalPaths) {
+      const rig = mkRig({ originScript: [] });
+      const meta = await handleNpmRequest(metadataCtx(urlPath), rig.config, rig.ports);
+      expect(meta.outcome, urlPath).toBe("refused");
+      if (meta.outcome === "refused") {
+        expect(meta.decision.reason_code, urlPath).toBe("unsafe_source");
+        expect(meta.status, urlPath).toBe(400);
+      }
+      expect(rig.origin.calls, urlPath).toHaveLength(0);
+    }
+  });
+
+  it("T006-PATH-01: tarball requests with traversal-shaped paths are refused without origin or shared access", async () => {
+    const rig = mkRig({ originScript: [] });
+    const ctx = tarballCtx({
+      request: {
+        kind: "tarball",
+        url_path: "/left-pad/../../-/-/left-pad-1.2.3.tgz",
+        evidence: { ...EVIDENCE },
+      },
+    });
+    const result = await handleNpmRequest(ctx, rig.config, rig.ports);
+    expect(result.outcome).toBe("refused");
+    if (result.outcome !== "refused") return;
+    expect(result.decision.reason_code).toBe("unsafe_source");
+    expect(rig.origin.calls).toHaveLength(0);
+    expect(rig.store.lookupCalls).toHaveLength(0);
+    expect(rig.store.admissionCalls).toHaveLength(0);
+  });
+
+  it("T006-PATH-02: the npm %-encoded scoped-name convention stays proxyable (no false positive)", async () => {
+    const challenge = 'Bearer realm="https://registry.npmjs.example"';
+    const rig = mkRig({
+      originScript: [{ status: 401, headers: { "www-authenticate": challenge }, body: new Uint8Array() }],
+    });
+    const result = await handleNpmRequest(metadataCtx("/@acme%2Ftiny"), rig.config, rig.ports);
+    expect(result.outcome).toBe("served");
+    if (result.outcome !== "served") return;
+    expect(result.status).toBe(401);
+    expect(rig.origin.calls[0]?.url).toBe("https://registry.npmjs.example/@acme%2Ftiny");
   });
 });
 

@@ -5,9 +5,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runAutoScaler } from "../src/loop.ts";
 import type { AutoScalerLike } from "../src/loop.ts";
-import { FakeWoodpeckerClient } from "../src/client.ts";
+import { FakeWoodpeckerClient, HttpWoodpeckerClient } from "../src/client.ts";
 import { FakeEcfLeaseClient } from "../src/ecf-fake.ts";
 import { AutoScaler } from "../src/scaler.ts";
+import type { FetchLike, FetchResponseLike } from "../src/http.ts";
+
+function jsonRes(body: unknown): FetchResponseLike {
+  const text = JSON.stringify(body);
+  return { status: 200, ok: true, text: async () => text };
+}
 
 const NOW = Date.parse("2026-09-20T12:00:00Z");
 const IMAGE = `woodpeckerci/woodpecker-agent:v2.11.0@sha256:${"a".repeat(64)}`;
@@ -196,5 +202,44 @@ describe("runAutoScaler", () => {
     // deficit 0 → steady state, no further acquires
     expect(log[2]?.acquired).toHaveLength(0);
     expect(ecf.acquireCalls).toHaveLength(1);
+  });
+
+  it("a stalled response body terminates within the deadline and the loop proceeds to the next tick (F-E01)", async () => {
+    let stalled = true;
+    const fetchImpl: FetchLike = async (url, init) => {
+      if (stalled) {
+        // Headers arrive; the body never does (stalled upstream/proxy).
+        return { status: 200, ok: true, text: () => new Promise<string>(() => {}) };
+      }
+      if (url.endsWith("/api/agents")) {
+        return (init?.method ?? "GET") === "POST"
+          ? jsonRes({ id: 5, token: "tok-5", name: "ecf-wp-x" })
+          : jsonRes([]);
+      }
+      return jsonRes({ pending: 1, running: 0, waiting_on_deps: 0 });
+    };
+    const wp = new HttpWoodpeckerClient("https://wp.example.com", "t", fetchImpl, { timeoutMs: 400 });
+    const ecf = new FakeEcfLeaseClient();
+    const scaler = new AutoScaler({
+      woodpecker: wp,
+      leases: ecf,
+      config: { serverUrl: "https://wp.example.com", agentImage: IMAGE, scaleIntervalMs: 1000 },
+      nowMs: () => NOW,
+    });
+
+    const handle = runAutoScaler(scaler);
+    // t=0: tick hangs on the stalled body until the 400ms deadline fires; the
+    // typed timeout is audited. t=1000: body healthy → normal tick proceeds.
+    stalled = false;
+    await vi.advanceTimersByTimeAsync(2500);
+    handle.stop();
+    await handle.done;
+
+    const log = scaler.getAuditLog();
+    expect(log.length).toBe(3);
+    expect(log[0]?.error).toMatch(/timed out after 400ms reading response body/);
+    expect(log[0]?.queue).toBeNull();
+    expect(log[1]?.error).toBeNull();
+    expect(log[1]?.acquired).toHaveLength(1); // the loop survived and scaled
   });
 });

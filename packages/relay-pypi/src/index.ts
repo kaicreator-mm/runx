@@ -360,6 +360,39 @@ function joinOriginWithPath(canonicalOrigin: string, pathname: string, search: s
   return `${canonicalOrigin.replace(/\/+$/, "")}${pathname}${search}`;
 }
 
+const PYPI_CONTROL_RE = /[\u0000-\u001f\u007f]/;
+
+/**
+ * F-E04 path normalization gate: pip/pypi distribution paths never contain
+ * percent-encoded separators or dot-segments — anything that DECODES to a
+ * dot-segment, a path separator or a control character is ambiguous (the
+ * origin's decoder, not ours, gives it meaning) and is refused before any
+ * proxying. Literal dot-segments are already normalized by URL parsing.
+ */
+export function pypiUrlPathProblem(pathname: string): string | null {
+  if (pathname.length === 0 || pathname.length > 2048) return "path length out of bounds";
+  if (pathname.includes("\\") || PYPI_CONTROL_RE.test(pathname)) return "path contains a backslash or control character";
+  for (const segment of pathname.split("/")) {
+    if (segment === "") continue;
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch {
+      return `path segment ${JSON.stringify(segment)} is not valid percent-encoding`;
+    }
+    if (decoded === "." || decoded === "..") {
+      return `path segment ${JSON.stringify(segment)} decodes to a dot-segment (path traversal)`;
+    }
+    if (decoded.includes("/") || decoded.includes("\\")) {
+      return `path segment ${JSON.stringify(segment)} decodes to a path separator (ambiguous encoded path)`;
+    }
+    if (PYPI_CONTROL_RE.test(decoded)) {
+      return `path segment ${JSON.stringify(segment)} decodes to a control character`;
+    }
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // Telemetry accounting (T-001 envelope; credential-free, closed vocabulary)
 // ---------------------------------------------------------------------------
@@ -517,12 +550,68 @@ function protocolFileTrafficDecision(ctx: PyPiRequestContext, objectKind: "pypi_
 /**
  * Decide one PyPI relay request. Pure decision core over injected ports:
  * no socket, no filesystem, no worker-local store.
+ *
+ * F-E04: ambiguous or traversal-shaped request paths are refused fail-closed
+ * BEFORE any dispatch — including the disabled-config passthrough.
  */
 export async function handlePyPiRequest(
   ctx: PyPiRequestContext,
   config: RelayPypiConfig,
   ports: RelayPypiPorts,
 ): Promise<PyPiDecision> {
+  const parsedRequestUrl = parseRequestUrl(ctx.url);
+  if (parsedRequestUrl != null) {
+    // The WHATWG URL parser silently RESOLVES %2e-variant dot-segments during
+    // normalization, so an encoded traversal may vanish from the parsed
+    // pathname while the origin-visible request has been rewritten. PyPI
+    // distribution paths never carry encoded dots: any %2e in the raw URL is
+    // an ambiguous encoded path, refused fail-closed before dispatch.
+    if (/%2e/i.test(ctx.url)) {
+      return decision(ctx, "control", "reject", "failure", "unsafe_source", {
+        kind: "fail",
+        status: 400,
+        reason_code: "unsafe_source",
+        message: "path contains percent-encoded dot characters (ambiguous encoded path)",
+      }, [
+        buildEvent(ctx, {
+          event: "reuse.policy_reject",
+          object_kind: null,
+          identity_fingerprint: null,
+          sharing_scope: null,
+          source_authority_id: null,
+          path: "failure",
+          verdict: "reject",
+          reason_code: "unsafe_source",
+          destination: null,
+          artifact_body_bytes: null,
+          shared_bytes_served: 0,
+        }),
+      ]);
+    }
+    const pathProblem = pypiUrlPathProblem(parsedRequestUrl.pathname);
+    if (pathProblem != null) {
+      return decision(ctx, "control", "reject", "failure", "unsafe_source", {
+        kind: "fail",
+        status: 400,
+        reason_code: "unsafe_source",
+        message: pathProblem,
+      }, [
+        buildEvent(ctx, {
+          event: "reuse.policy_reject",
+          object_kind: null,
+          identity_fingerprint: null,
+          sharing_scope: null,
+          source_authority_id: null,
+          path: "failure",
+          verdict: "reject",
+          reason_code: "unsafe_source",
+          destination: null,
+          artifact_body_bytes: null,
+          shared_bytes_served: 0,
+        }),
+      ]);
+    }
+  }
   const classified = classifyPyPiRequest(ctx);
   const requestClass: PyPiRequestClassKind = classified == null ? "control" : classified.kind;
   if (!config.enabled) {
@@ -643,10 +732,14 @@ async function handleFileRequest(
   }
   const fingerprint = validation.fingerprint;
 
+  // F-E04 scope alignment: the lookup carries the SAME tenant binding the
+  // identity was validated under (plan.identity_tenant) — never the raw
+  // request tenant, which for shared_public authorities would fork the
+  // shared namespace per caller.
   const lookup = await safeSharedLookup(ports, {
     identity_fingerprint: fingerprint,
     sharing_scope: plan.sharing_scope,
-    tenant_id: ctx.tenant_id,
+    tenant_id: plan.identity_tenant,
   });
   const lookupResult = lookup.result;
   const sharedLookupEvent = buildEvent(ctx, {
@@ -812,15 +905,21 @@ async function handleFileRequest(
   // T007-MISS-01: atomically admit the verified artifact. Admission is
   // optional (§8.1): a throwing or refusing admission port degrades to a
   // bounded accounting event and never fails the already-verified serve.
-  const admission = await safeSharedAdmission(ports, {
-    identity: validation.identity,
-    canonical_json: validation.canonical_json,
-    identity_fingerprint: fingerprint,
-    body: response.body,
-    size_bytes: response.body.byteLength,
-    sharing_scope: plan.sharing_scope,
-    tenant_id: plan.identity_tenant,
-  });
+  // F-E04: a DEGRADED shared episode (outage throw / structured unavailable)
+  // is never cached as healthy — the degraded store receives no admission;
+  // only the truthful bypass accounting event is emitted, and the decision
+  // surfaces shared_lookup_miss / shared_object_unavailable.
+  const admission = lookup.degraded
+    ? { admitted: false }
+    : await safeSharedAdmission(ports, {
+        identity: validation.identity,
+        canonical_json: validation.canonical_json,
+        identity_fingerprint: fingerprint,
+        body: response.body,
+        size_bytes: response.body.byteLength,
+        sharing_scope: plan.sharing_scope,
+        tenant_id: plan.identity_tenant,
+      });
   const admissionEvent = buildEvent(ctx, {
     event: "reuse.admission",
     object_kind: objectKind,
@@ -834,7 +933,9 @@ async function handleFileRequest(
     artifact_body_bytes: response.body.byteLength,
     shared_bytes_served: 0,
   });
-  return decision(ctx, "file", "origin_only", "origin", "no_safe_shared_source", {
+  const finalVerdict = lookup.degraded ? "shared_lookup_miss" : "origin_only";
+  const finalReason = lookup.degraded ? "shared_object_unavailable" : "no_safe_shared_source";
+  return decision(ctx, "file", finalVerdict, "origin", finalReason, {
     kind: "serve_origin_response",
     status: response.status,
     content_type: response.content_type ?? "application/octet-stream",

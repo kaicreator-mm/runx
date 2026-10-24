@@ -6,11 +6,17 @@
  */
 import { describe, expect, it } from "vitest";
 import { EcfError } from "@ecf/contracts";
-import { FakeWoodpeckerClient } from "../src/client.ts";
+import { FakeWoodpeckerClient, HttpWoodpeckerClient } from "../src/client.ts";
 import { FakeEcfLeaseClient } from "../src/ecf-fake.ts";
 import { acquireIdempotencyKey, agentShortId, AutoScaler } from "../src/scaler.ts";
 import type { ScaleAuditEntry } from "../src/scaler.ts";
 import type { AgentLeaseInfo } from "../src/types.ts";
+import type { FetchLike, FetchResponseLike } from "../src/http.ts";
+
+function res(status: number, body?: unknown): FetchResponseLike {
+  const text = body === undefined ? "" : typeof body === "string" ? body : JSON.stringify(body);
+  return { status, ok: status >= 200 && status < 300, text: async () => text };
+}
 
 const NOW = Date.parse("2026-09-20T12:00:00Z");
 const DIGEST = "a".repeat(64);
@@ -128,15 +134,27 @@ describe("AutoScaler.tick — acquire path", () => {
 
     const s1 = setup({}, { wp, ecf }).scaler;
     await s1.tick();
-    // simulate a scaler restart: fresh instance, same clock/window, same deficit
+    // Simulate a scaler restart: fresh instance, same clock/window, same
+    // deficit. The WP agent record exists but its one-time token is gone —
+    // the truthful contract reconciles (no invented token, no twin) instead
+    // of re-acquiring with a fabricated credential.
     const s2 = setup({}, { wp, ecf }).scaler;
     const entry2 = await s2.tick();
+    expect(ecf.acquireCalls).toHaveLength(1); // no second acquire while unconfirmed
+    expect(entry2.skipped[0]?.reason).toMatch(/reconciled: deleted stale same-named agent record/);
+    expect((await wp.listAgents())).toHaveLength(0);
+
+    // Next tick: the deterministic name is free again → fresh create → the
+    // SAME idempotency key (same window + slot) → the control plane dedupes
+    // onto the same lease.
+    const s3 = setup({}, { wp, ecf }).scaler;
+    const entry3 = await s3.tick();
 
     expect(ecf.acquireCalls).toHaveLength(2);
     expect(ecf.acquireCalls[0]?.idempotency_key).toBe(ecf.acquireCalls[1]?.idempotency_key);
     expect(ecf.dedupCount).toBe(1);
     // the deduped acquire returned the SAME lease
-    expect(entry2.acquired[0]?.lease_id).toBe("lease-1");
+    expect(entry3.acquired[0]?.lease_id).toBe("lease-1");
   });
 
   it("falls back to preProvisionedTokens when agent creation is unsupported (§14 fallback)", async () => {
@@ -311,6 +329,136 @@ describe("AutoScaler.tick — release path", () => {
     expect(errEntry.queue).toBeNull();
     expect(errEntry.reasons[0]).toMatch(/tick_error/);
     expect(scaler.getAuditLog()).toHaveLength(1);
+  });
+});
+
+describe("AutoScaler.tick — createAgent ambiguity reconciliation (F-E02)", () => {
+  it("reconciles a tokenless same-named conflict: deletes the orphan when no live lease carries the name, skips truthfully, and never creates a twin", async () => {
+    const wp = new FakeWoodpeckerClient();
+    const { ecf, scaler, sink } = setup({}, { wp });
+    wp.setQueue({ pending: 1, running: 0 });
+    // Orphan from an earlier ambiguous create: deterministic name, no lease.
+    const key = acquireIdempotencyKey(NOW, 0, 10_000);
+    const orphanName = `ecf-wp-${agentShortId(key)}`;
+    wp.addAgent({ id: 41, name: orphanName });
+
+    const entry = await scaler.tick();
+
+    expect(ecf.acquireCalls).toHaveLength(0); // no bootstrap without a token
+    expect(entry.acquired).toEqual([]);
+    expect(wp.calls.find((c) => c.method === "deleteAgent")?.args).toEqual([41]); // exact orphan id
+    expect(await wp.listAgents()).toHaveLength(0); // reconciled away
+    expect(entry.skipped[0]?.reason).toMatch(/reconciled: deleted stale same-named agent record/);
+    expect(sink[0]?.skipped[0]?.reason).toMatch(/reconciled/);
+
+    // Next tick: the deterministic name is free again → fresh create, no twin.
+    const next = await scaler.tick();
+    expect(next.acquired).toHaveLength(1);
+    const sameNamed = (await wp.listAgents()).filter((a) => a.name === orphanName);
+    expect(sameNamed).toHaveLength(1);
+  });
+
+  it("keeps the same-named record when a live lease carries it (cannot bootstrap the slot, never deletes a live agent)", async () => {
+    const wp = new FakeWoodpeckerClient();
+    const { ecf, scaler } = setup({}, { wp });
+    wp.setQueue({ pending: 2, running: 0 }); // deficit 1 on top of the live lease
+    const key = acquireIdempotencyKey(NOW, 0, 10_000);
+    const liveName = `ecf-wp-${agentShortId(key)}`;
+    // Live lease bound to that exact deterministic name (fresh, not idle-expired).
+    wp.addAgent({ id: 42, name: liveName, lastContactUnix: NOW / 1000 });
+    ecf.seedLease({
+      ...seeded("l-live", { state: "Bound", agent_name: liveName }),
+      created_at: new Date(NOW).toISOString(),
+    });
+
+    const entry = await scaler.tick();
+
+    expect(wp.calls.find((c) => c.method === "deleteAgent")).toBeUndefined();
+    expect(ecf.releaseCalls).toEqual([]);
+    expect((await wp.listAgents()).some((a) => a.id === 42)).toBe(true);
+    expect(entry.skipped[0]?.reason).toMatch(/live lease carries the name/);
+  });
+
+  it("keeps the same-named record when reconciliation listing fails (fail-safe for live VMs)", async () => {
+    const wp = new FakeWoodpeckerClient();
+    const ecf = new FakeEcfLeaseClient();
+    const originalList = ecf.listAgentLeases.bind(ecf);
+    ecf.listAgentLeases = async (purpose) => {
+      const leases = await originalList(purpose);
+      // Second listing (the reconciliation guard) fails like a CP outage.
+      if (ecf.listCalls.length > 1) throw new Error("control plane down");
+      return leases;
+    };
+    const scaler = new AutoScaler({
+      woodpecker: wp,
+      leases: ecf,
+      config: { serverUrl: SERVER, agentImage: IMAGE, scaleIntervalMs: 10_000 },
+      nowMs: () => NOW,
+    });
+    wp.setQueue({ pending: 1, running: 0 });
+    const key = acquireIdempotencyKey(NOW, 0, 10_000);
+    wp.addAgent({ id: 43, name: `ecf-wp-${agentShortId(key)}` });
+
+    const entry = await scaler.tick();
+
+    expect(wp.calls.find((c) => c.method === "deleteAgent")).toBeUndefined();
+    expect(entry.skipped[0]?.reason).toMatch(/kept|unavailable|listing failed/);
+  });
+
+  it("never accumulates duplicates when the create commits server-side but the response is lost", async () => {
+    const agents: { id: number; name: string }[] = [];
+    let nextId = 1;
+    let posts = 0;
+    const fetchImpl: FetchLike = async (url, init) => {
+      const method = init?.method ?? "GET";
+      if (method === "POST") {
+        posts++;
+        agents.push({ id: nextId++, name: (JSON.parse(init?.body ?? "{}") as { name: string }).name });
+        return res(500, "lost after commit");
+      }
+      if (method === "DELETE") {
+        const id = Number(url.split("/").pop());
+        const i = agents.findIndex((a) => a.id === id);
+        if (i >= 0) agents.splice(i, 1);
+        return res(204);
+      }
+      if (url.endsWith("/api/queue/info")) {
+        return res(200, { pending: 1, running: 0, waiting_on_deps: 0 });
+      }
+      return res(200, agents.map((a) => ({ id: a.id, name: a.name })));
+    };
+    const wp = new HttpWoodpeckerClient(SERVER, "t", fetchImpl, { maxRetries: 3, sleeper: async () => {} });
+    const ecf = new FakeEcfLeaseClient();
+    ecf.acquireAgentLease = async () => {
+      throw new EcfError("no_capacity", "no elastic capacity");
+    };
+    const scaler = new AutoScaler({
+      woodpecker: wp,
+      leases: ecf,
+      config: { serverUrl: SERVER, agentImage: IMAGE, scaleIntervalMs: 10_000 },
+      nowMs: () => NOW,
+    });
+
+    const entry = await scaler.tick();
+
+    expect(posts).toBe(1); // one provider mutation, never a blind retry
+    expect(entry.skipped[0]?.reason).toMatch(/reconciled: deleted stale same-named agent record/);
+    expect(agents).toHaveLength(0); // the committed orphan was reconciled away
+  });
+
+  it("release does not delete the wrong agent when same-named woodpecker records are ambiguous", async () => {
+    const { wp, ecf, scaler } = setup();
+    wp.addAgent({ id: 77, name: "a-old", lastContactUnix: NOW / 1000 - 1 });
+    wp.addAgent({ id: 88, name: "a-old" }); // legacy duplicate from the defective era
+    ecf.seedLease(seeded("l-old", { idle_since: iso(600_000), agent_name: "a-old" }));
+    wp.setQueue({ pending: 0, running: 0 });
+
+    const entry = await scaler.tick();
+
+    expect(ecf.releaseCalls.map((r) => r.leaseId)).toEqual(["l-old"]); // the lease release is unaffected
+    expect(wp.calls.find((c) => c.method === "deleteAgent")).toBeUndefined(); // ambiguous → none deleted
+    expect((await wp.listAgents()).map((a) => a.id).sort()).toEqual([77, 88]);
+    expect(entry.reasons.some((r) => r.match(/ambiguous, none deleted/))).toBe(true);
   });
 });
 

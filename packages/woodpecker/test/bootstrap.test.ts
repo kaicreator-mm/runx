@@ -184,3 +184,171 @@ describe("reserved woodpecker env invariants (#96: #80/#86 disposition)", () => 
     expect(ud).toContain("WOODPECKER_BACKEND='docker'");
   });
 });
+
+describe("portable env grammar (F-E03: newline/shell/EnvironmentFile injection)", () => {
+  /** Extract the EnvironmentFile body lines from a rendered user-data script. */
+  function envFileLines(userData: string): string[] {
+    const start = userData.indexOf("<<'ECF_ENV_EOF'");
+    const begin = userData.indexOf("\n", start) + 1;
+    const end = userData.indexOf("\nECF_ENV_EOF", begin);
+    return userData.slice(begin, end).split("\n");
+  }
+
+  /** Parse one KEY=VALUE line, undoing the renderer's systemd double-quote escapes. */
+  function parseSystemdEnvLine(line: string): [string, string] {
+    const eq = line.indexOf("=");
+    const key = line.slice(0, eq);
+    let value = line.slice(eq + 1);
+    if (value.startsWith('"') && value.endsWith('"')) {
+      value = value.slice(1, -1);
+      let out = "";
+      for (let i = 0; i < value.length; i++) {
+        if (value[i] === "\\" && i + 1 < value.length) {
+          i++;
+          out += value[i] === "n" ? "\n" : value[i]; // \\ -> \, \" -> "
+        } else {
+          out += value[i];
+        }
+      }
+      value = out;
+    }
+    return [key, value];
+  }
+
+  it("rejects keys outside the portable env-name grammar (newline, KEY=... smuggling, shell metacharacters, whitespace, quotes)", () => {
+    const badKeys = [
+      "ECF_ALLOWLIST=ghcr.io", // KEY=VALUE smuggling through the key
+      "ECF_ALLOW\nLIST", // newline in key
+      "ECF_ALLOWLIST\n", // trailing newline
+      "with space",
+      "semi;colon",
+      "pipe|cmd",
+      "dollar$var",
+      "back`tick",
+      "sub$(whoami)",
+      "quote\"key",
+      "single'quote",
+      "back\\slash",
+      "-leading-dash",
+      "1leading-digit",
+      "",
+    ];
+    for (const key of badKeys) {
+      try {
+        buildBootstrap({
+          woodpeckerServer: SERVER,
+          agentImage: IMAGE,
+          agentName: "ecf-wp-deadbeef",
+          token: "agent-token-xyz",
+          env: { [key]: "value" },
+        });
+        expect.unreachable(`key ${JSON.stringify(key)} must be rejected`);
+      } catch (err) {
+        expect(err).toBeInstanceOf(EcfError);
+        expect((err as EcfError).code).toBe("validation");
+        expect((err as EcfError).message).toMatch(/env-key grammar|reserved/);
+      }
+    }
+  });
+
+  it("rejects reserved-key variants (case-insensitive), not just exact reserved names", () => {
+    const variants = [
+      "woodpecker_agent_secret",
+      "Woodpecker_Agent_Token",
+      "WOODPECKER_max_workflows",
+      "woodpecker_MAX_WORKFLOWS",
+    ];
+    for (const key of variants) {
+      expect(() =>
+        buildBootstrap({
+          woodpeckerServer: SERVER,
+          agentImage: IMAGE,
+          agentName: "ecf-wp-deadbeef",
+          token: "agent-token-xyz",
+          env: { [key]: "attacker-value" },
+        }),
+      ).toThrow(EcfError);
+    }
+  });
+
+  it("rejects values carrying line-injecting control characters (newline / KEY=VALUE / EnvironmentFile line injection)", () => {
+    const badValues = [
+      "benign\nWOODPECKER_MAX_WORKFLOWS=8", // EnvironmentFile line injection
+      'x"\nWOODPECKER_AGENT_SECRET=evil', // quote + line injection
+      "line1\r\ninjected=1", // CRLF smuggling
+      "line1\rinjected=1", // bare CR smuggling
+      "null\0byte",
+      "vert\u000Btab",
+      "form\u000Cfeed",
+      "del\u007Fchar",
+      "esc\u001B[31m",
+    ];
+    for (const value of badValues) {
+      expect(() =>
+        buildBootstrap({
+          woodpeckerServer: SERVER,
+          agentImage: IMAGE,
+          agentName: "ecf-wp-deadbeef",
+          token: "agent-token-xyz",
+          env: { ECF_EXTRA: value },
+        }),
+      ).toThrow(EcfError);
+    }
+  });
+
+  it("accepts quote/backslash/tab values and escapes them correctly for BOTH renderers (no over-broad ban)", () => {
+    const PATH_VALUE = "C:\\Program Files\\ecf";
+    const GREET_VALUE = 'say "hello" now';
+    const spec = buildBootstrap({
+      woodpeckerServer: SERVER,
+      agentImage: IMAGE,
+      agentName: "ecf-wp-deadbeef",
+      token: "agent-token-xyz",
+      env: { ECF_PATH: PATH_VALUE, ECF_GREET: GREET_VALUE, ECF_LABEL: "col1\tcol2" },
+    });
+
+    // Shell renderer: POSIX single quoting — backslash, double quote and tab
+    // are literal inside single quotes.
+    const ud = renderUserData(spec);
+    expect(ud).toContain(`-e ECF_PATH='${PATH_VALUE}'`);
+    expect(ud).toContain(`-e ECF_GREET='${GREET_VALUE}'`);
+    const cmd = renderPoolCommand(spec);
+    expect(cmd).toContain(`ECF_PATH='${PATH_VALUE}'`);
+    expect(cmd).toContain(`ECF_GREET='${GREET_VALUE}'`);
+
+    // systemd EnvironmentFile renderer: double-quoted with `\` → `\\` and
+    // `"` → `\"`; a round-trip through systemd's unquoting restores the exact
+    // value (no line can be injected — CR/LF are refused at admission).
+    const envFile = ud.slice(ud.indexOf("cat > /etc/ecf-agent/env <<'ECF_ENV_EOF'"));
+    expect(envFile).toContain('ECF_PATH="C:\\\\Program Files\\\\ecf"');
+    expect(envFile).toContain('ECF_GREET="say \\"hello\\" now"');
+    expect(envFile).toContain('ECF_LABEL="col1\tcol2"');
+    for (const line of envFileLines(envFile)) {
+      const [key, value] = parseSystemdEnvLine(line);
+      if (key === "ECF_PATH") expect(value).toBe(PATH_VALUE);
+      if (key === "ECF_GREET") expect(value).toBe(GREET_VALUE);
+      if (key === "ECF_LABEL") expect(value).toBe("col1\tcol2");
+    }
+  });
+
+  it("keeps portable values working: hosts, URLs, comma lists, spaces (still correctly quoted)", () => {
+    const spec = buildBootstrap({
+      woodpeckerServer: SERVER,
+      agentImage: IMAGE,
+      agentName: "ecf-wp-deadbeef",
+      token: "agent-token-xyz",
+      env: {
+        ECF_ALLOWLIST: "ghcr.io,example.com",
+        ECF_PROXY: "http://10.0.0.1:3128",
+        WOODPECKER_LABELS: "repo:ecf,queue:elastic",
+      },
+    });
+    const ud = renderUserData(spec);
+    expect(ud).toContain("ECF_ALLOWLIST='ghcr.io,example.com'");
+    expect(ud).toContain("ECF_PROXY='http://10.0.0.1:3128'");
+    expect(ud).toContain("WOODPECKER_LABELS='repo:ecf,queue:elastic'");
+    // digest/single-workflow invariants unchanged
+    expect(ud).toContain("WOODPECKER_MAX_WORKFLOWS='1'");
+    expect(ud).toContain(`@sha256:${DIGEST}`);
+  });
+});
