@@ -205,9 +205,13 @@ const CLIENT_JS = `<script>
     if (document.hidden) return;
     try {
       var resp = await fetch("/api/v1/summary");
-      if (!resp.ok) return; // 未登录(401)等静默跳过
+      if (!resp.ok) return; // 未登录(401)/CP 故障(503)等静默跳过,保留现有红点
       var data = await resp.json();
-      var failed = data && data.by_state ? data.by_state.Failed || 0 : 0;
+      // F-A03: 未知形态的数据绝不能清空失败指示——只有真实收到的
+      // well-formed 空结果才允许移除红点。
+      if (!data || typeof data !== "object" || typeof data.jobs_total !== "number" ||
+          !data.by_state || typeof data.by_state !== "object") return;
+      var failed = data.by_state.Failed || 0;
       var link = document.querySelector('nav a.nav-item[href="/jobs"]');
       if (!link) return;
       var dot = link.querySelector("span.dot");

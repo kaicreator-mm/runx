@@ -185,12 +185,23 @@ export function createReadAuditHandler(ctx: OperationsReadPorts) {
 }
 
 /** Existing GET /api/v1/summary — previous Fastify status/body ordering retained. */
+/** T01 (#604) F-A03: a CP failure is UNKNOWN, never an empty job set — the
+ * client must receive an explicit failure marker (503) so it preserves,
+ * rather than clears, failure indicators on data it never received. */
 export function createReadSummaryHandler(ctx: OperationsReadPorts) {
   return async (req: FastifyRequest, reply: FastifyReply) => {
     const auth = ctx.requireViewer(req, reply);
     if (!auth) return reply;
     const tenant = ctx.tenantFilter(auth);
-    const jobsRaw = await ctx.listJobs(tenant ? { tenant } : {}).catch(() => []);
+    let jobsRaw: unknown;
+    try {
+      jobsRaw = await ctx.listJobs(tenant ? { tenant } : {});
+    } catch (err) {
+      return reply.status(503).send({
+        ok: false,
+        error: { code: "unavailable", message: ctx.cpError(err) },
+      });
+    }
     const jobs = asArray<JobLike>(jobsRaw, "jobs");
     const byState: Record<string, number> = {};
     for (const j of jobs) byState[j.state ?? "?"] = (byState[j.state ?? "?"] ?? 0) + 1;

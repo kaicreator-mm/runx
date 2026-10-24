@@ -1063,7 +1063,12 @@ describe("API002-F3 legacy_regression", () => {
     expect(me.statusCode).toBe(200);
     expect(me.json()).toMatchObject({ role: "operator", tenant: TENANT_A });
     const summary = await injectJson(stack, operator, "GET", "/api/v1/summary");
-    expect(summary.statusCode).toBe(200);
+    // T01 (#604) F-A03: this fixture CP serves no /v1/jobs endpoint, i.e. a
+    // genuine CP failure. The corrected summary contract fails closed with a
+    // 503 unavailable marker instead of masking the outage as an empty job
+    // set (which used to clear client failure indicators on unknown data).
+    expect(summary.statusCode).toBe(503);
+    expect(summary.json()).toMatchObject({ ok: false, error: { code: "unavailable" } });
     // The CP application transport app registers exactly one route; unknown
     // legacy CP paths are untouched (404), and the invoke endpoint rejects
     // unauthenticated non-assertion requests.
