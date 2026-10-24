@@ -12,6 +12,7 @@ import {
   ExecutionSpecSchema,
   IdSchema,
   RuntimeOwnerSchema,
+  isTerminalLeaseState,
   sha256Hex,
   stableStringify,
 } from "@ecf/contracts";
@@ -21,6 +22,7 @@ import type {
   Environment,
   EnvironmentExecution,
   ExecutionSpec,
+  RuntimeRevisionRecord,
 } from "@ecf/contracts";
 import {
   ENV003_NETWORK_ENFORCER,
@@ -578,14 +580,18 @@ export class EnvironmentAgentRegistry {
     // Agent-token authenticated (the same ENV003 authenticator), read-only,
     // returns the durable revision record or a typed not-found — the exact
     // surface the CHK003 restorer's `resolveRuntimeRevision` port consumes.
-    // Tenant/visibility/READY validation stays the CHK003 owner authority.
+    // T02 (#605 — F-A05): the token is no longer discarded after
+    // authentication — the read authority binds the token to its durable
+    // lease/tenant and enforces tenant/visibility/READY/publication BEFORE
+    // any store result is returned; every denial is indistinguishable from an
+    // absent revision (no private facts leak).
     app.get("/v1/agent/runtime-revisions/:revisionId", async (req) => {
-      authenticate(req.headers.authorization);
+      const token = authenticate(req.headers.authorization);
       const revisionId = IdSchema.safeParse((req.params as { revisionId?: unknown }).revisionId);
       if (!revisionId.success) {
         throw new EcfError("validation", "runtime revision id is invalid");
       }
-      const revision = this.store.getRevision(revisionId.data);
+      const revision = this.authorizedRevisionForAgent(revisionId.data, token);
       if (revision == null) {
         throw new EcfError("not_found", `runtime revision ${revisionId.data} is not found`);
       }
@@ -1356,6 +1362,54 @@ export class EnvironmentAgentRegistry {
     if (allocation == null) return false;
     const ref = allocationRefFromRecord(allocation);
     return ref != null && allocationRefEquals(ref, intent.allocation) && agentOwnsAllocation(this.store, allocation, token);
+  }
+
+  /**
+   * T02 (#605 — F-A05): the ONE tenant an authenticated agent token may act
+   * for on the node-facing read surface. Lease-bound (elastic) tokens resolve
+   * through their durable lease — which must be current (epoch fence) and
+   * non-terminal; leaseless (pool) tokens resolve through the live
+   * environment allocation they currently own, the same ownership fence the
+   * poll/result channel enforces (`agentOwnsAllocation`). No resolvable
+   * authority ⇒ null ⇒ every read is denied.
+   */
+  private agentTenantAuthority(token: AgentTokenPayload): string | null {
+    if (token.lease_id !== "") {
+      const lease = this.store.getLease(token.lease_id);
+      if (lease == null || lease.epoch !== token.epoch) return null;
+      if (isTerminalLeaseState(lease.state)) return null;
+      return lease.tenant;
+    }
+    for (const allocation of this.store.listLiveAllocations("environment")) {
+      if (allocation.state !== "live") continue;
+      if (!agentOwnsAllocation(this.store, allocation, token)) continue;
+      const environment = this.store.getEnvironment(allocation.consumer_id);
+      if (environment != null) return environment.tenant;
+    }
+    return null;
+  }
+
+  /**
+   * T02 (#605 — F-A05): the node-facing revision-read authority chain. The
+   * revision must be visible to the token's bound tenant (own tenant, or the
+   * explicit `shared` visibility), READY, and carry complete publication
+   * facts (complete + platform-verified publication with an immutable
+   * manifest identity) before any store result is returned. Every denial
+   * collapses to the same `undefined` the absent case produces — the route
+   * renders it as the identical typed not-found, so a foreign, non-READY,
+   * incomplete, guessed or stale target leaks no private facts. The returned
+   * record shape is the existing consumer contract (`{ revision }`).
+   */
+  private authorizedRevisionForAgent(revisionId: string, token: AgentTokenPayload): RuntimeRevisionRecord | undefined {
+    const tenant = this.agentTenantAuthority(token);
+    if (tenant == null) return undefined;
+    const revision = this.store.getRevision(revisionId);
+    if (revision == null) return undefined;
+    if (revision.visibility !== "shared" && revision.tenant !== tenant) return undefined;
+    if (revision.state !== "READY") return undefined;
+    if (revision.publication?.complete !== true || revision.publication.platform_verified !== true) return undefined;
+    if (revision.manifest_digest == null || revision.repository == null) return undefined;
+    return revision;
   }
 
   private bindDelivery(

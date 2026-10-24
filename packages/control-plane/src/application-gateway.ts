@@ -33,9 +33,10 @@ import { z } from "zod";
 import { applicationAssertionProof } from "@ecf/contracts";
 import {
   APPLICATION_API_CONTRACT_VERSION,
-  APPLICATION_CONTEXT_UPLOAD_MAX_B64_CHARS,
+  APPLICATION_ASSERTION_MAX_WINDOW_SECONDS,
   APPLICATION_CONTEXT_UPLOAD_MAX_BYTES,
   ApplicationAcceptedOperationSchema,
+  ApplicationInvokeEnvelopeBaseSchema,
   ApplicationContextUploadRequestSchema,
   ApplicationContextUploadResponseSchema,
   ApplicationBuildStatusResponseSchema,
@@ -51,11 +52,9 @@ import {
   ApplicationExecutionResultResponseSchema,
   ApplicationLifecycleMutationRequestSchema,
   ApplicationOperationPollResponseSchema,
-  ApplicationPrincipalSubjectSchema,
   ApplicationPrivateEvidenceSchema,
   ApplicationRuntimeRevisionDetailResponseSchema,
   ApplicationTransientEvidenceAccessSchema,
-  AdminControlPlaneAssertionSchema,
   WORKSPACE_CONTRACT_VERSION,
   WORKSPACE_ROOT,
   WorkspaceExcludedMetadataSchema,
@@ -78,6 +77,7 @@ import type {
   ApplicationAllocationReleaseAmbiguity,
   ApplicationAssertionExpectedBinding,
   ApplicationAssertionVerification,
+  ApplicationInvokeEnvelopeBase,
   ApplicationAssertionVerifier,
   ApplicationError,
   ApplicationOperationOutcome,
@@ -121,11 +121,19 @@ export const APPLICATION_SIGNED_URL_TTL_SECONDS = 300;
 
 /**
  * The admin transport forwards the ORIGINAL application request facts (method,
- * absolute path, exact body string) plus the signed assertion and the
- * effective principal block it resolved. The gateway recomputes the expected
- * binding from the forwarded facts; `principal.tenant`/`principal.role` must
- * equal the signed payload (divergence = tampering/bug = forbidden). The
+ * absolute path, exact body string, canonical query) plus the signed assertion
+ * and the effective principal block it resolved. The gateway recomputes the
+ * expected binding from the forwarded facts; `principal.tenant`/`principal.role`
+ * must equal the signed payload (divergence = tampering/bug = forbidden). The
  * domain authority after admission is the PAYLOAD ONLY.
+ *
+ * T02 (#605): the wire contract is OWNED BY CONTRACTS — this schema is the
+ * shared `ApplicationInvokeEnvelopeBaseSchema` plus the CP-side route-specific
+ * refinement (the per-route body bound below). The optional `query` field
+ * carries only the contracts-canonical query representation; its sha256 rides
+ * the assertion payload (`query_sha256`) under the query signing domain, so an
+ * envelope query that the assertion did not authenticate fails the binding
+ * comparison closed — an unsigned side channel does not exist.
  *
  * `principal.subject` (context-upload amendment, #212) carries the resolved
  * admin-side subject identity for `BuildSource.uploaded_by`. Since #214 it is
@@ -140,58 +148,26 @@ export const APPLICATION_SIGNED_URL_TTL_SECONDS = 300;
  */
 export const APPLICATION_INVOKE_DEFAULT_BODY_MAX_CHARS = 1024 * 1024;
 
-/** Transport ceiling: the context-upload body plus its JSON wrapper. */
-const APPLICATION_INVOKE_BODY_MAX_CHARS = APPLICATION_CONTEXT_UPLOAD_MAX_B64_CHARS + 8192;
+export { APPLICATION_INVOKE_BODY_MAX_CHARS } from "@ecf/contracts";
 
-export const ApplicationInvokeEnvelopeSchema = z
-  .object({
-    assertion: AdminControlPlaneAssertionSchema,
-    principal: z
-      .object({
-        tenant: z.string().min(1),
-        role: z.enum(["viewer", "operator", "admin"]),
-        /**
-         * Resolved principal subject (uploader identity); optional for
-         * pre-upload routes. HMAC-covered by the assertion proof (#214):
-         * admission recomputes the proof over this exact value, so any
-         * post-signing alteration fails closed before domain entry.
-         */
-        subject: ApplicationPrincipalSubjectSchema.nullish(),
-      })
-      .strict(),
-    request: z
-      .object({
-        method: z.enum(["GET", "POST"]),
-        path: z
-          .string()
-          .min(1)
-          .max(2048)
-          .refine((value) => value.startsWith("/"), { message: "path must be absolute" })
-          .refine((value) => !value.includes("?"), { message: "path must not carry a query string" }),
-        /** Exact forwarded body bytes as a string (GET requests carry none). */
-        body: z.string().max(APPLICATION_INVOKE_BODY_MAX_CHARS).optional(),
-      })
-      .strict(),
-  })
-  .strict()
-  .superRefine((envelope, ctx) => {
-    // The 1 MiB transport bound stays exact for every pre-existing route; only
-    // the context-upload family may carry a body up to the upload ceiling
-    // (checked again, decoded, before any storage effect).
-    const body = envelope.request.body;
-    if (
-      body != null &&
-      body.length > APPLICATION_INVOKE_DEFAULT_BODY_MAX_CHARS &&
-      matchApplicationRoute(envelope.request.method, envelope.request.path)?.action !== "build:context-upload"
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["request", "body"],
-        message: "invoke body exceeds the per-route transport bound",
-      });
-    }
-  });
-export type ApplicationInvokeEnvelope = z.infer<typeof ApplicationInvokeEnvelopeSchema>;
+export const ApplicationInvokeEnvelopeSchema = ApplicationInvokeEnvelopeBaseSchema.superRefine((envelope, ctx) => {
+  // The 1 MiB transport bound stays exact for every pre-existing route; only
+  // the context-upload family may carry a body up to the upload ceiling
+  // (checked again, decoded, before any storage effect).
+  const body = envelope.request.body;
+  if (
+    body != null &&
+    body.length > APPLICATION_INVOKE_DEFAULT_BODY_MAX_CHARS &&
+    matchApplicationRoute(envelope.request.method, envelope.request.path)?.action !== "build:context-upload"
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["request", "body"],
+      message: "invoke body exceeds the per-route transport bound",
+    });
+  }
+});
+export type ApplicationInvokeEnvelope = ApplicationInvokeEnvelopeBase;
 
 export type ApplicationInvokeResult =
   | { ok: true; result: unknown }
@@ -359,6 +335,11 @@ export function createHmacApplicationAssertionVerifier(
   const secret = options.secret;
   const keyId = options.keyId ?? APPLICATION_ASSERTION_KEY_ID;
   const nonceTtlMs = (options.nonceTtlSeconds ?? 600) * 1000;
+  // T02 (#605 — F-B03): nonce retention is capped INDEPENDENTLY of any
+  // caller-selected expiry — retention ends at most max(bounded window,
+  // expires) + nonce TTL, computed from the payload's own issuance, so a
+  // far-future expires_at can never extend how long a nonce stays burned.
+  const maxWindowMs = APPLICATION_ASSERTION_MAX_WINDOW_SECONDS * 1000;
   const verifierNowMs = (): number => {
     const raw = options.now?.() ?? new Date().toISOString();
     const parsed = Date.parse(raw);
@@ -366,7 +347,7 @@ export function createHmacApplicationAssertionVerifier(
   };
   const seen = new Map<string, number>();
 
-  const consumeNonce = (nonce: string, expiresAtMs: number): boolean => {
+  const consumeNonce = (nonce: string, expiresAtMs: number, issuedAtMs: number): boolean => {
     // Single-use within the retention window, measured on the SAME clock the
     // freshness admission uses (injected in tests, real clock in production).
     // A store failure must fail closed, so any unexpected throw maps to
@@ -377,7 +358,10 @@ export function createHmacApplicationAssertionVerifier(
         if (expires <= nowMs) seen.delete(key);
       }
       if (seen.has(nonce)) return false;
-      seen.set(nonce, expiresAtMs + nonceTtlMs);
+      const retentionUntilMs =
+        Math.min(Number.isFinite(expiresAtMs) ? expiresAtMs : nowMs, (Number.isFinite(issuedAtMs) ? issuedAtMs : nowMs) + maxWindowMs) +
+        nonceTtlMs;
+      seen.set(nonce, retentionUntilMs);
       return true;
     } catch {
       return false;
@@ -395,11 +379,18 @@ export function createHmacApplicationAssertionVerifier(
     if (!constantTimeEquals(assertion.proof, expected)) {
       return { verified: false, reason: "assertion proof is invalid" };
     }
+    const issuedAtMs = Date.parse(assertion.payload.issued_at);
     const expiresAtMs = Date.parse(assertion.payload.expires_at);
     if (!Number.isFinite(expiresAtMs)) {
       return { verified: false, reason: "assertion expiry is not a valid timestamp" };
     }
-    if (!consumeNonce(assertion.payload.nonce, expiresAtMs)) {
+    // T02 (#605 — F-B03) defense in depth: even an assertion object that
+    // bypassed the envelope schema cannot carry an overlong validity window
+    // past the verifier.
+    if (Number.isFinite(issuedAtMs) && expiresAtMs - issuedAtMs > maxWindowMs) {
+      return { verified: false, reason: "assertion window exceeds the bounded maximum" };
+    }
+    if (!consumeNonce(assertion.payload.nonce, expiresAtMs, issuedAtMs)) {
       return { verified: false, reason: "assertion nonce was already used" };
     }
     return { verified: true, nonce_accepted: true };
@@ -950,6 +941,10 @@ async function admit(gateway: InternalGateway, envelope: ApplicationInvokeEnvelo
   if (match == null) {
     throw new ApplicationGatewayError("not_found", "unknown application route");
   }
+  // T02 (#605): the canonical query is part of the authenticated binding. The
+  // envelope query is already schema-canonical; its digest must equal the
+  // signed payload digest or admission fails closed (no unsigned side
+  // channel, no domain confusion with body/path bytes).
   const expected: ApplicationAssertionExpectedBinding = {
     method: envelope.request.method,
     path: envelope.request.path,
@@ -957,6 +952,7 @@ async function admit(gateway: InternalGateway, envelope: ApplicationInvokeEnvelo
     tenant: envelope.principal.tenant,
     role: envelope.principal.role,
     operation_key: match.operationKey,
+    ...(envelope.query == null ? {} : { query_sha256: sha256Hex(envelope.query) }),
   };
   // #214: the proof recomputation includes the subject riding THIS envelope;
   // admission therefore only succeeds when that subject is exactly the one
@@ -1606,8 +1602,11 @@ export function createApplicationGateway(deps: ApplicationGatewayDeps): Applicat
       } catch {
         return { ok: false, error: safeApplicationError("invalid", "application invoke envelope is invalid") };
       }
-      const queryRaw = (raw as { query?: unknown } | null)?.query;
-      const query = new URLSearchParams(typeof queryRaw === "string" && queryRaw.length > 0 && queryRaw.length < 4096 ? queryRaw : "");
+      // T02 (#605): the ONLY query that reaches a handler is the schema-
+      // validated canonical envelope field whose digest the assertion covers —
+      // the previous raw side-channel read of unverified request bytes is
+      // gone.
+      const query = new URLSearchParams(envelope.query ?? "");
       try {
         const admitted = await admit(gateway, envelope);
         const result = await dispatch(gateway, admitted, query);

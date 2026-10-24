@@ -34,8 +34,11 @@ import {
   ApplicationBuildCreateRequestSchema,
   ApplicationEnvironmentCreateRequestSchema,
   ApplicationExecuteRequestSchema,
+  ApplicationInvokeEnvelopeBaseSchema,
   ApplicationLifecycleMutationRequestSchema,
+  ApplicationQueryError,
   AdminControlPlaneAssertionSchema,
+  canonicalizeApplicationQuery,
   deriveApplicationTenant,
   sha256Hex,
   stableStringify,
@@ -43,6 +46,7 @@ import {
 import type {
   AdminControlPlaneAssertion,
   ApplicationAssertionPayload,
+  ApplicationInvokeEnvelopeBase,
   ApplicationPrincipal,
 } from "@ecf/contracts";
 
@@ -109,6 +113,14 @@ export interface SignAssertionInput {
   path: string;
   /** Exact request body that will be forwarded ("" for GET). */
   body: string;
+  /**
+   * The CANONICAL query representation (contracts canonical form) when the
+   * request carries a query. Its sha256 rides the signed payload as the
+   * dedicated `query_sha256` field and is covered by the query signing
+   * domain — the same assertion authenticates method/path/body/tenant/role/
+   * operation AND query (T02 #605; no unsigned side channel).
+   */
+  query?: string;
   operationKey: string;
 }
 
@@ -136,6 +148,7 @@ export function signApplicationAssertion(input: SignAssertionInput): AdminContro
     expires_at: new Date(Date.parse(issuedAt) + ttl * 1000).toISOString(),
     nonce: randomBytes(16).toString("hex"),
     operation_key: input.operationKey,
+    ...(input.query == null || input.query === "" ? {} : { query_sha256: sha256Hex(input.query) }),
   };
   return AdminControlPlaneAssertionSchema.parse({
     key_id: keyId,
@@ -143,6 +156,8 @@ export function signApplicationAssertion(input: SignAssertionInput): AdminContro
     // #214 subject binding: the proof covers the canonical payload PLUS the
     // canonical principal subject, so the subject riding the envelope below
     // is HMAC-covered end to end (the gateway recomputes over what arrives).
+    // T02: a payload carrying query_sha256 additionally covers the canonical
+    // query digest under its own signing domain.
     proof: applicationAssertionProof(secret, payload, input.principal.subject),
   });
 }
@@ -197,6 +212,7 @@ export function createApplicationAssertionTransport(options: ApplicationTranspor
         return { status: 503, body: UNCONFIGURED_BODY };
       }
       const body = request.body ?? "";
+      const query = request.query != null && request.query !== "" ? request.query : undefined;
       let assertion: AdminControlPlaneAssertion;
       try {
         assertion = signApplicationAssertion({
@@ -206,27 +222,45 @@ export function createApplicationAssertionTransport(options: ApplicationTranspor
           method: request.method,
           path: request.path,
           body,
+          query,
           operationKey: request.operationKey,
         });
       } catch {
         return { status: 503, body: UNCONFIGURED_BODY };
       }
-      const envelope = {
-        assertion,
-        // The subject rides the invoke channel OUTSIDE the frozen payload and
-        // is covered by the assertion HMAC itself (#214 subject binding): the
-        // proof above was computed over the canonical payload + this exact
-        // subject, so the CP derives BuildSource.uploaded_by from a value the
-        // shared secret vouches for; tenant/role stay payload-bound and the
-        // subject never widens any authorization decision (#212, #214).
-        principal: {
-          tenant: request.effectiveTenant,
-          role: request.principal.role,
-          subject: request.principal.subject,
-        },
-        request: { method: request.method, path: request.path, body: body === "" ? undefined : body },
-        query: request.query ?? undefined,
-      };
+      // T02 (#605): the wire envelope is the ONE contracts-owned shared
+      // schema (ApplicationInvokeEnvelopeBaseSchema) — the same schema the CP
+      // gateway admits through (with its CP-side route refinement). The
+      // canonical query rides the authenticated envelope field; building the
+      // envelope fails closed here rather than emitting a shape the CP would
+      // reject (or worse, one it would accept unsigned).
+      let envelope: ApplicationInvokeEnvelopeBase;
+      try {
+        envelope = ApplicationInvokeEnvelopeBaseSchema.parse({
+          assertion,
+          // The subject rides the invoke channel OUTSIDE the frozen payload and
+          // is covered by the assertion HMAC itself (#214 subject binding): the
+          // proof above was computed over the canonical payload + this exact
+          // subject, so the CP derives BuildSource.uploaded_by from a value the
+          // shared secret vouches for; tenant/role stay payload-bound and the
+          // subject never widens any authorization decision (#212, #214).
+          principal: {
+            tenant: request.effectiveTenant,
+            role: request.principal.role,
+            subject: request.principal.subject,
+          },
+          request: { method: request.method, path: request.path, body: body === "" ? undefined : body },
+          ...(query == null ? {} : { query }),
+        });
+      } catch {
+        return {
+          status: 503,
+          body: {
+            ok: false,
+            error: { code: "unavailable", message: "application invoke envelope does not match the shared contract", operation_id: null, retryable: false },
+          },
+        };
+      }
       let responseStatus: number;
       let parsed: ApplicationInvokeResponse["body"] | null;
       try {
@@ -335,7 +369,23 @@ function queryStringOf(req: ReqLike): string | undefined {
   params.delete("tenant");
   params.delete("audit_reason");
   const remaining = params.toString();
-  return remaining.length > 0 ? remaining : undefined;
+  if (remaining.length === 0) return undefined;
+  // T02 (#605): only the contracts-canonical query representation is
+  // forwarded and signed. Malformed/ambiguous/oversized queries fail closed
+  // HERE, before any assertion is signed or any byte reaches the CP.
+  try {
+    return canonicalizeApplicationQuery(remaining);
+  } catch (error) {
+    if (error instanceof ApplicationQueryError) {
+      throw new ApplicationRouteError(400, {
+        code: "invalid",
+        message: `query does not match the canonical query contract: ${error.message}`,
+        operation_id: null,
+        retryable: false,
+      });
+    }
+    throw error;
+  }
 }
 
 function sendError(reply: ReplyLike, error: { code: string; message: string; operation_id: string | null; retryable: boolean }): unknown {

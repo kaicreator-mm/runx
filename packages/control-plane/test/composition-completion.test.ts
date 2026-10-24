@@ -277,7 +277,38 @@ describe("Composition-Completion G4 — the node-facing revision read route", ()
       }
       reply.status(500).send({ error: err instanceof Error ? err.message : String(err) });
     });
-    h.cp.environmentAgents!.registerRoutes(app, () => ({ agent_id: "agent-compg-1", lease_id: "", epoch: 1 }));
+    // T02 (#605 — F-A05): the revision read authority binds the token to its
+    // durable lease/tenant; the fixture presents a lease-bound token whose
+    // lease record carries the revision's tenant.
+    h.cp.store.insertLease({
+      lease_id: "lease-compg-read",
+      tenant: "tenant-a",
+      epoch: 1,
+      provider: "fake",
+      account: "",
+      resource_class: "fixed_pool",
+      resource_id: "node-compg-read",
+      region: null,
+      zone: null,
+      failure_domain: null,
+      isolation: "vm",
+      enforcement: "both",
+      billing: "spot",
+      expires_at: new Date(Date.now() + 3600_000).toISOString(),
+      idle_until: null,
+      interruptible: true,
+      idempotency_key: "idem-compg-read",
+      node_image: null,
+      offer: null,
+      state: "Active",
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      last_error: null,
+      ttl_seconds: 3600,
+      deployment: "test",
+      purpose: "environment",
+    });
+    h.cp.environmentAgents!.registerRoutes(app, () => ({ agent_id: "agent-compg-1", lease_id: "lease-compg-read", epoch: 1 }));
     await app.ready();
 
     const seeded = h.cp.store.insertPrebuiltReady(

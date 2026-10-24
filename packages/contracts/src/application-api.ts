@@ -279,6 +279,16 @@ export function deriveApplicationTenant(
 
 const Sha256HexSchema = z.string().regex(/^[0-9a-f]{64}$/, "must be lowercase sha256 hex");
 
+/**
+ * Bounded maximum assertion validity window, in seconds (T02, #605 — F-B03).
+ * The Admin signer's default TTL equals this bound; any payload whose
+ * issued→expires distance exceeds it is invalid at the schema, so a caller
+ * cannot mint a long-lived assertion (and thereby extend verifier nonce
+ * retention) by choosing a far-future expiry. Admission additionally rejects
+ * future-issued assertions via `isApplicationAssertionFresh`.
+ */
+export const APPLICATION_ASSERTION_MAX_WINDOW_SECONDS = 120;
+
 export const ApplicationAssertionPayloadSchema = z
   .object({
     method: z.string().trim().min(1),
@@ -293,6 +303,13 @@ export const ApplicationAssertionPayloadSchema = z
     expires_at: TimestampSchema,
     nonce: z.string().min(1),
     operation_key: z.string().min(1),
+    /**
+     * T02 (#605): sha256 of the canonical query representation, present iff
+     * the request carries a query. The digest is authenticated by the same
+     * assertion (own signing domain, see the codec) — no unsigned query side
+     * channel exists. Absent ⇒ the historical no-query payload bytes.
+     */
+    query_sha256: Sha256HexSchema.optional(),
   })
   .strict()
   .superRefine((payload, ctx) => {
@@ -301,6 +318,15 @@ export const ApplicationAssertionPayloadSchema = z
         code: "custom",
         path: ["expires_at"],
         message: "assertion expiry must be after issuance",
+      });
+      return;
+    }
+    const windowMs = Date.parse(payload.expires_at) - Date.parse(payload.issued_at);
+    if (Number.isFinite(windowMs) && windowMs > APPLICATION_ASSERTION_MAX_WINDOW_SECONDS * 1000) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["expires_at"],
+        message: `assertion window exceeds the bounded maximum of ${APPLICATION_ASSERTION_MAX_WINDOW_SECONDS} seconds`,
       });
     }
   });
@@ -326,6 +352,8 @@ export const ApplicationAssertionExpectedBindingSchema = z
     tenant: z.string().min(1),
     role: ApplicationRoleSchema,
     operation_key: z.string().min(1),
+    /** Expected canonical-query digest; present iff the request carries a query. */
+    query_sha256: Sha256HexSchema.optional(),
   })
   .strict();
 export type ApplicationAssertionExpectedBinding = z.infer<
@@ -344,13 +372,19 @@ export function assertionMatchesApplicationBinding(
   payload: ApplicationAssertionPayload,
   expected: ApplicationAssertionExpectedBinding,
 ): boolean {
+  // T02 (#605): the query digest is part of the authenticated binding — an
+  // unsigned side channel does not exist. Absence on both sides (undefined,
+  // never null) is the historical no-query shape.
+  const payloadQuery = payload.query_sha256 ?? undefined;
+  const expectedQuery = expected.query_sha256 ?? undefined;
   return (
     payload.method === expected.method &&
     payload.path === expected.path &&
     payload.body_sha256 === expected.body_sha256 &&
     payload.tenant === expected.tenant &&
     payload.role === expected.role &&
-    payload.operation_key === expected.operation_key
+    payload.operation_key === expected.operation_key &&
+    payloadQuery === expectedQuery
   );
 }
 
@@ -1304,3 +1338,155 @@ export type ApplicationContextUploadResponse = z.infer<typeof ApplicationContext
 export function applicationPrincipalSubjectRef(subject: ApplicationPrincipalSubject): string {
   return `${subject.kind}:${subject.subject_id}`;
 }
+
+// ---------------------------------------------------------------------------
+// Canonical authenticated query (T02, #605 — F-B02/F-B04).
+//
+// One shared canonical representation of an application request query string,
+// consumed by BOTH the Admin signer and the CP verifier. The canonical form is
+// the only form that rides the invoke channel and the only form the assertion
+// authenticates: parameters are decoded, duplicate keys are rejected as
+// ambiguous (first-wins/last-wins server semantics differ — ambiguity fails
+// closed), entries are sorted by key and re-serialized with the standard
+// form-urlencoded serializer. Canonicalization is idempotent and bounded;
+// every violation is a typed fail-closed error.
+// ---------------------------------------------------------------------------
+
+/** Maximum canonical/raw query length in characters. */
+export const APPLICATION_QUERY_MAX_CHARS = 4096;
+/** Maximum number of parameters in one query. */
+export const APPLICATION_QUERY_MAX_PARAMS = 64;
+/** Maximum decoded length of one parameter key or value. */
+export const APPLICATION_QUERY_MAX_PARAM_CHARS = 512;
+
+export class ApplicationQueryError extends Error {
+  readonly code: "malformed" | "ambiguous" | "oversized";
+  constructor(code: ApplicationQueryError["code"], message: string) {
+    super(message);
+    this.name = "ApplicationQueryError";
+    this.code = code;
+  }
+}
+
+/**
+ * Deterministic canonical form of `raw` (a query string WITHOUT its `?`
+ * separator). Throws the typed `ApplicationQueryError` on malformed,
+ * ambiguous (duplicate keys) or oversized input; otherwise returns the
+ * canonical serialization (idempotent: canonicalizing a canonical string is
+ * the identity).
+ */
+export function canonicalizeApplicationQuery(raw: string): string {
+  if (typeof raw !== "string" || raw.length === 0) {
+    throw new ApplicationQueryError("malformed", "query must be a non-empty string");
+  }
+  if (raw.length > APPLICATION_QUERY_MAX_CHARS) {
+    throw new ApplicationQueryError("oversized", `query exceeds the ${APPLICATION_QUERY_MAX_CHARS} character bound`);
+  }
+  if (raw.includes("?")) {
+    throw new ApplicationQueryError("malformed", "query must not carry the ? separator");
+  }
+  if (raw.includes("#")) {
+    throw new ApplicationQueryError("malformed", "query must not carry a fragment separator");
+  }
+  const entries: [string, string][] = [];
+  const seen = new Set<string>();
+  for (const [key, value] of new URLSearchParams(raw)) {
+    if (key.length === 0) {
+      throw new ApplicationQueryError("malformed", "query parameter keys must not be empty");
+    }
+    if (key.length > APPLICATION_QUERY_MAX_PARAM_CHARS || value.length > APPLICATION_QUERY_MAX_PARAM_CHARS) {
+      throw new ApplicationQueryError(
+        "oversized",
+        `query parameter exceeds the ${APPLICATION_QUERY_MAX_PARAM_CHARS} character bound`,
+      );
+    }
+    if (seen.has(key)) {
+      throw new ApplicationQueryError(
+        "ambiguous",
+        `duplicate query parameter ${JSON.stringify(key)} is ambiguous`,
+      );
+    }
+    seen.add(key);
+    entries.push([key, value]);
+  }
+  if (entries.length > APPLICATION_QUERY_MAX_PARAMS) {
+    throw new ApplicationQueryError("oversized", `query exceeds the ${APPLICATION_QUERY_MAX_PARAMS} parameter bound`);
+  }
+  entries.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
+  const canonical = new URLSearchParams(entries).toString();
+  if (canonical.length > APPLICATION_QUERY_MAX_CHARS) {
+    throw new ApplicationQueryError("oversized", `canonical query exceeds the ${APPLICATION_QUERY_MAX_CHARS} character bound`);
+  }
+  return canonical;
+}
+
+/** True iff `raw` is exactly the canonical fixed point (or a bounded absent value). */
+export function applicationQueryIsCanonical(raw: string | null | undefined): boolean {
+  if (raw == null) return true;
+  if (raw === "") return false;
+  try {
+    return canonicalizeApplicationQuery(raw) === raw;
+  } catch {
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Shared Admin→CP invoke envelope (T02, #605 — F-B01).
+//
+// ONE contracts-owned wire contract consumed by both sides: the Admin
+// transport builds/parses exactly this base, and the CP gateway layer adds
+// route-specific refinement (per-route body bounds) on top. The optional
+// `query` field carries the CANONICAL query representation only — a
+// non-canonical, ambiguous or oversized value is invalid at the shared
+// schema, before any verification authority runs.
+// ---------------------------------------------------------------------------
+
+/** Transport ceiling: the context-upload body plus its JSON wrapper. */
+export const APPLICATION_INVOKE_BODY_MAX_CHARS = APPLICATION_CONTEXT_UPLOAD_MAX_B64_CHARS + 8192;
+
+export const ApplicationInvokeEnvelopeBaseSchema = z
+  .object({
+    assertion: AdminControlPlaneAssertionSchema,
+    principal: z
+      .object({
+        tenant: z.string().min(1),
+        role: ApplicationRoleSchema,
+        /**
+         * Resolved principal subject (uploader identity); optional for
+         * pre-upload routes. HMAC-covered by the assertion proof (#214):
+         * admission recomputes the proof over this exact value, so any
+         * post-signing alteration fails closed before domain entry.
+         */
+        subject: ApplicationPrincipalSubjectSchema.nullish(),
+      })
+      .strict(),
+    request: z
+      .object({
+        method: z.enum(["GET", "POST"]),
+        path: z
+          .string()
+          .min(1)
+          .max(2048)
+          .refine((value) => value.startsWith("/"), { message: "path must be absolute" })
+          .refine((value) => !value.includes("?"), { message: "path must not carry a query string" }),
+        /** Exact forwarded body bytes as a string (GET requests carry none). */
+        body: z.string().max(APPLICATION_INVOKE_BODY_MAX_CHARS).optional(),
+      })
+      .strict(),
+    /**
+     * The canonical query representation, present iff the request carries a
+     * query. Its sha256 rides the assertion payload as `query_sha256` and is
+     * covered by the query signing domain — the envelope field alone is never
+     * an input to any decision.
+     */
+    query: z
+      .string()
+      .max(APPLICATION_QUERY_MAX_CHARS)
+      .refine((value) => applicationQueryIsCanonical(value), {
+        message: "query must be the canonical query representation",
+      })
+      .nullish(),
+  })
+  .strict();
+export type ApplicationInvokeEnvelopeBase = z.infer<typeof ApplicationInvokeEnvelopeBaseSchema>;
