@@ -118,15 +118,52 @@ export async function stopV06ServiceOnce(input: {
     create_request_key: selector.record_id,
     created_at: input.now(), updated_at: input.now(),
   });
+  const receipt = entry.payload;
+  if (receipt == null || typeof receipt !== "object" || Array.isArray(receipt) ||
+      Object.keys(receipt).length !== Object.keys(payload).length ||
+      !Object.entries(payload).every(([key, value]) =>
+        (receipt as Record<string, unknown>)[key] === value)) {
+    return { state: "AMBIGUOUS", reason: "stop receipt intent does not match exact control" };
+  }
   if (entry.state === "STOPPED") return { state: "STOPPED", control_key: control.control_key };
-  if (entry.revision !== 1 || entry.state !== "ADMITTED") {
+  if (entry.state === "DRAINING") {
+    // STOP was already sent. A retry must never send another command:
+    // only observe the exact owner and the actual container/gate teardown.
+    // RevokeIngress succeeded before the original DRAINING receipt.
+    try {
+      const owner = await ports.getCurrentOwner(control.env_id);
+      if (owner != null && (owner.execution_id !== control.execution_id ||
+          owner.owner_id !== control.owner_id || owner.generation !== control.generation ||
+          owner.lease_id !== control.lease_id || owner.epoch !== control.epoch ||
+          owner.agent_incarnation_id !== control.agent_incarnation_id)) {
+        return { state: "AMBIGUOUS", reason: "Service owner drift during stop reconciliation" };
+      }
+      if (!await ports.verifyTerminated(control)) {
+        return { state: "DRAINING", reason: "exact execution still draining" };
+      }
+      store.compareAndSwapV06ProductRecord({
+        ...selector, expected_revision: entry.revision, next_state: "STOPPED",
+        next_payload: payload, updated_at: input.now(),
+      });
+      return { state: "STOPPED", control_key: control.control_key };
+    } catch {
+      return { state: "AMBIGUOUS", reason: "stop reconciliation unavailable or raced" };
+    }
+  }
+  // BLOCKED is a pre-drain refusal (no STOP command). CAS claims a new
+  // attempt, re-verifying owner and ingress; never retry a CLAIMED/AMBIGUOUS
+  // record where an external effect could have been issued.
+  if (!(entry.revision === 1 && entry.state === "ADMITTED") &&
+      entry.state !== "BLOCKED") {
     return { state: "AMBIGUOUS", reason: "previous stop attempt requires reconciliation" };
   }
+  let claimRevision: number;
   try {
-    store.compareAndSwapV06ProductRecord({
-      ...selector, expected_revision: 1, next_state: "CLAIMED",
+    const claimed = store.compareAndSwapV06ProductRecord({
+      ...selector, expected_revision: entry.revision, next_state: "CLAIMED",
       next_payload: payload, updated_at: input.now(),
     });
+    claimRevision = claimed.revision;
   } catch {
     return { state: "AMBIGUOUS", reason: "concurrent or interrupted stop must be reconciled" };
   }
@@ -138,7 +175,7 @@ export async function stopV06ServiceOnce(input: {
   }
   try {
     store.compareAndSwapV06ProductRecord({
-      ...selector, expected_revision: 2, next_state: outcome.state,
+      ...selector, expected_revision: claimRevision, next_state: outcome.state,
       next_payload: payload, updated_at: input.now(),
     });
   } catch {
