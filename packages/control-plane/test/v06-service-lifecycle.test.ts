@@ -55,13 +55,31 @@ const control = {
   drain_deadline: "2026-10-12T09:10:00Z",
 };
 
-function rig() {
+/** The durable START receipt exactly as Service START persists it after
+ * queueExecute: an arbitrary STARTED ENV003 execution with the same owner is
+ * NOT enough to mark READY (#536 intent binding). */
+const startReceipt = {
+  service_id: "svc-01", environment_id: "env-01",
+  owner_id: "owner-01", generation: 2, lease_id: "lease-01",
+  epoch: 3, agent_incarnation_id: "inc-01",
+  control_key: "start-01", oci_runtime_revision_ref: "oci-01",
+  intent_id: "execute:op-execute-01",
+};
+
+function rig(withReceipt = true) {
   const db = new SqliteStore(":memory:");
   db.createV06ProductRecord({
     effective_tenant: "tenant-a", record_kind: "service", record_id: "svc-01",
     state: "QUEUED", payload: queued, create_request_key: "start-01",
     created_at: now(), updated_at: now(),
   });
+  if (withReceipt) {
+    db.createV06ProductRecord({
+      effective_tenant: "tenant-a", record_kind: "effect_receipt",
+      record_id: "service-start:svc-01", state: "QUEUED", payload: startReceipt,
+      create_request_key: "start-01", created_at: now(), updated_at: now(),
+    });
+  }
   let execution: EnvironmentExecution = {
     execution_id: "execute-01", status: "ACCEPTED",
     env_id: "env-01", owner_id: "owner-01", generation: 2,
@@ -107,6 +125,87 @@ describe("E01 real Service running report + STOPPED + RES001 release entry", () 
         execution_id: "execute-01", observed_health: "READY",
         admitted_owner_lease_id: "lease-01", admitted_owner_epoch: 3,
       });
+    } finally { x.db.close(); }
+  });
+  it("rejects another STARTED execution on the same Environment, owner and Lease (#536)", () => {
+    const x = rig();
+    try {
+      // The attacker references a real, authenticated and STARTED ENV003
+      // execution, but it belongs to a different EXECUTE operation.
+      x.setExecution({
+        ...x.store.listEnvironmentHistory().executions[0]!,
+        execution_id: "execute-unrelated", op_id: "op-unrelated", status: "STARTED",
+      });
+      const result = acceptV06AuthenticatedServiceRunning({
+        proof: { ...running, execution_id: "execute-unrelated" },
+        token: x.token, tenant: "tenant-a", now,
+      }, { store: x.store, registry: x.registry });
+      expect(result).toEqual({
+        state: "DENIED", reason: "ENV003 EXECUTE is not bound to this Service START intent",
+      });
+      expect(x.db.getV06ProductRecord({
+        effective_tenant: "tenant-a", record_kind: "service", record_id: "svc-01",
+      })).toMatchObject({ state: "QUEUED", revision: 1 });
+    } finally { x.db.close(); }
+  });
+  it("rejects a receipt with the right intent but the wrong owner identity epoch (#536)", () => {
+    const x = rig();
+    try {
+      const selector = {
+        effective_tenant: "tenant-a", record_kind: "effect_receipt" as const,
+        record_id: "service-start:svc-01",
+      };
+      x.db.compareAndSwapV06ProductRecord({
+        ...selector, expected_revision: 1, next_state: "QUEUED",
+        next_payload: { ...startReceipt, epoch: 99 }, updated_at: now(),
+      });
+      expect(acceptV06AuthenticatedServiceRunning({
+        proof: running, token: x.token, tenant: "tenant-a", now,
+      }, { store: x.store, registry: x.registry }).state).toBe("DENIED");
+      expect(x.db.getV06ProductRecord({
+        effective_tenant: "tenant-a", record_kind: "service", record_id: "svc-01",
+      })?.state).toBe("QUEUED");
+    } finally { x.db.close(); }
+  });
+  it("rejects RUNNING without the durable START receipt that binds the intent (#536)", () => {
+    const x = rig(false);
+    try {
+      expect(acceptV06AuthenticatedServiceRunning({
+        proof: running, token: x.token, tenant: "tenant-a", now,
+      }, { store: x.store, registry: x.registry })).toEqual({
+        state: "DENIED", reason: "ENV003 EXECUTE is not bound to this Service START intent",
+      });
+      expect(x.db.getV06ProductRecord({
+        effective_tenant: "tenant-a", record_kind: "service", record_id: "svc-01",
+      })).toMatchObject({ state: "QUEUED", revision: 1 });
+    } finally { x.db.close(); }
+  });
+  it("accepts a replacement-Lease receipt tied to the exact EXECUTE op (#536)", () => {
+    const x = rig();
+    try {
+      // The initial receipt is historical and does NOT match this execution.
+      // Only the replacement-Lease receipt can authorize the transition.
+      x.db.compareAndSwapV06ProductRecord({
+        effective_tenant: "tenant-a", record_kind: "effect_receipt",
+        record_id: "service-start:svc-01", expected_revision: 1,
+        next_state: "QUEUED", next_payload: {
+          ...startReceipt, owner_id: "owner-old", generation: 1,
+          lease_id: "lease-old", epoch: 1, agent_incarnation_id: "inc-old",
+          intent_id: "execute:op-old",
+        }, updated_at: now(),
+      });
+      x.db.createV06ProductRecord({
+        effective_tenant: "tenant-a", record_kind: "effect_receipt",
+        record_id: "service-start:svc-01:lease-01", state: "QUEUED",
+        payload: {
+          ...startReceipt,
+          replaces: { owner_id: "owner-old", generation: 1, lease_id: "lease-old", epoch: 1, execution_id: "exec-old" },
+        },
+        create_request_key: "replacement-01", created_at: now(), updated_at: now(),
+      });
+      expect(acceptV06AuthenticatedServiceRunning({
+        proof: running, token: x.token, tenant: "tenant-a", now,
+      }, { store: x.store, registry: x.registry }).state).toBe("READY");
     } finally { x.db.close(); }
   });
   it("rejects stale Agent, Lease, time, foreign tenant and already terminal execution without store effects", () => {

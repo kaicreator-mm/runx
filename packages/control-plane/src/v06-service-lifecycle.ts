@@ -92,6 +92,32 @@ export function acceptV06AuthenticatedServiceRunning(input: {
       e.owner_id === p.owner_id && e.generation === p.generation &&
       e.agent_incarnation_id === p.agent_incarnation_id);
   if (active == null) return { state: "DENIED", reason: "no active ENV003 EXECUTE" };
+  // #536 intent binding: an ENV003 execution id alone is not Service
+  // authority — any other EXECUTE on this Environment may be STARTED. The
+  // Service START paths persist a durable receipt identifying exactly the
+  // queued ENV003 intent (`execute:<op_id>`); match the initial admission
+  // receipt and the per-replacement-Lease re-admission receipt, and require
+  // the receipt's exact owner/lease/epoch/incarnation to be current.
+  const intentId = `execute:${active.op_id}`;
+  const receipts = [
+    `service-start:${p.service_id}`,
+    `service-start:${p.service_id}:${p.lease_id}`,
+  ];
+  const bound = receipts.some(record_id => {
+    const receipt = deps.store.getV06ProductRecord({
+      effective_tenant: input.tenant, record_kind: "effect_receipt", record_id,
+    });
+    if (receipt?.state !== "QUEUED" || receipt.payload == null ||
+        typeof receipt.payload !== "object" || Array.isArray(receipt.payload)) return false;
+    const r = receipt.payload as Record<string, unknown>;
+    return r.service_id === p.service_id &&
+      r.environment_id === p.env_id &&
+      r.intent_id === intentId &&
+      r.owner_id === p.owner_id && r.generation === p.generation &&
+      r.lease_id === p.lease_id && r.epoch === p.epoch &&
+      r.agent_incarnation_id === p.agent_incarnation_id;
+  });
+  if (!bound) return { state: "DENIED", reason: "ENV003 EXECUTE is not bound to this Service START intent" };
   const selector = { effective_tenant: input.tenant, record_kind: "service" as const, record_id: p.service_id };
   const prior = deps.store.getV06ProductRecord(selector);
   if (prior == null || prior.state !== "QUEUED") {

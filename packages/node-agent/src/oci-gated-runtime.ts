@@ -166,6 +166,42 @@ export interface OciGatedLaunchPolicy {
   };
 }
 
+/** #538 Service RUNNING proof retries: a Docker spawn is not readiness.
+ * Transient CP denials/transport failures and an initially unready container
+ * can converge only after another FRESH Docker/namespace/gate observation;
+ * a converged proof can also arrive later than the old five-probe ~1s window
+ * allowed. The budget is bounded three ways — a stated maximum of 30 fresh
+ * observations, exponential backoff, and caller liveness — so it is neither
+ * the old give-up-early loop nor an unbounded background poller. Every
+ * attempt observes anew and publishes only a newly observed proof: a lost or
+ * denied publication is never treated as admission, and a CP refusal is
+ * retried only while the caller is still live; the verified CP
+ * acknowledgement (publish resolves) ends the loop. */
+export async function retryV06ServiceRunning(input: {
+  observe: () => Promise<V06AgentRunningProof | null>;
+  publish: (proof: V06AgentRunningProof) => Promise<void>;
+  shouldContinue: () => boolean;
+  sleep?: (ms: number) => Promise<void>;
+}): Promise<boolean> {
+  const sleep = input.sleep ?? ((ms: number) => new Promise<void>(done => setTimeout(done, ms)));
+  for (let attempt = 0; attempt < 30 && input.shouldContinue(); attempt++) {
+    try {
+      const proof = await input.observe();
+      if (proof != null && input.shouldContinue()) {
+        await input.publish(proof);
+        return true;
+      }
+    } catch {
+      // A lost report is NOT an admission. No public Service route can become
+      // READY without the CP's independent CAS/currentness verdict.
+    }
+    if (attempt < 29 && input.shouldContinue()) {
+      await sleep(Math.min(200 * 2 ** Math.min(attempt, 4), 3000));
+    }
+  }
+  return false;
+}
+
 const DEFAULT_LABEL_PREFIX = "ecf.net001";
 
 export function ownerLabels(
@@ -637,26 +673,18 @@ export class OciGatedRuntime implements OciGatedLaneRuntime {
       if (policy.v06ServiceRunning != null) {
         const report = policy.v06ServiceRunning;
         // Docker CLI process spawn is NOT proof the container is running.
-        // Inspect actual live container, holder netns and nft gate before
-        // publishing a bounded, exact-owner Agent proof.
+        // Every attempt inspects the actual live container, holder netns and
+        // nft gate freshly before publishing an exact-owner Agent proof.
+        // The CP may temporarily refuse while the Service START receipt and
+        // owner converge; retries stop on the authenticated READY
+        // acknowledgement, workload terminal/abort, or the bounded budget.
         child.once("spawn", () => {
-          void (async () => {
-            for (let attempt = 0; attempt < 5 && !settled && !killing; attempt++) {
-              try {
-                const proof = await this.observeV06ServiceRunning(prepared, report);
-                if (proof != null && !settled && !killing) {
-                  await report.publishVerified(proof);
-                  return;
-                }
-              } catch {
-                // A lost report is NOT an admission. No public Service route
-                // can become READY without CP's independent CAS/currentness.
-              }
-              if (attempt < 4 && !settled) {
-                await new Promise<void>(done => setTimeout(done, 200));
-              }
-            }
-          })();
+          const began = Date.now();
+          void retryV06ServiceRunning({
+            observe: () => this.observeV06ServiceRunning(prepared, report),
+            publish: proof => report.publishVerified(proof),
+            shouldContinue: () => !settled && !killing && Date.now() - began < 60_000,
+          });
         });
       }
       child.stdout?.setEncoding("utf8");
