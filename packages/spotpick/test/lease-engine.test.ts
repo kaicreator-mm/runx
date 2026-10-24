@@ -96,10 +96,14 @@ describe("SpotpickLeaseEngine.release", () => {
     expect(releaseSucceeded(res)).toBe(true);
   });
 
-  it("returns not_found (not a crash) for an unknown provider", async () => {
+  // F-C04: release against an unknown provider must NOT be reported as a
+  // successful resource deletion (releaseSucceeded(not_found) would be a lie).
+  it("unknown provider on release is a failed result, never a proven deletion", async () => {
     const engine = new SpotpickLeaseEngine(registryWith());
     const res = await engine.release(makeLease({ provider: "ghost" }));
-    expect(res.status).toBe("not_found");
+    expect(res.status).toBe("failed");
+    expect(res.message).toContain("unknown provider");
+    expect(releaseSucceeded(res)).toBe(false);
   });
 });
 

@@ -8,7 +8,7 @@ import { EcfError, leaseAcquireToken } from "@ecf/contracts";
 import { ACTION_TIMER_MIN_LEAD_SECONDS, TencentLifecycle, TIMER_ACTION_TERMINATE } from "../src/lifecycle.ts";
 import type { LifecycleOptions } from "../src/lifecycle.ts";
 import type { CvmRunInstancesParams, CvmTag } from "../src/client.ts";
-import { FIXED_NOW, makeLease, makeMockClient, makeOffer, makeSpec, sdkError } from "./helpers.ts";
+import { FIXED_NOW, MANAGED_TAGS, makeLease, makeMockClient, makeOffer, makeSpec, sdkError } from "./helpers.ts";
 
 function tagMap(tags: CvmTag[] | undefined): Record<string, string> {
   const out: Record<string, string> = {};
@@ -142,13 +142,19 @@ describe("acquire", () => {
     expect(r.message).toContain("InvalidParameter.InstanceTypeMalformed");
   });
 
-  it("recovers the instance id on duplicate ClientToken → already_exists (AC8)", async () => {
+  it("recovers the instance id on duplicate ClientToken → already_exists (AC8), verifying ownership + repairing the deadman first", async () => {
     const client = makeMockClient();
     const { lc } = makeLifecycle(client);
     client.RunInstances.mockRejectedValueOnce(sdkError("InvalidClientToken.Duplicate", "token already used"));
     client.DescribeInstances.mockResolvedValueOnce({
       TotalCount: 1,
-      InstanceSet: [{ InstanceId: "ins-dup", InstanceState: "PENDING", PrivateIpAddresses: ["10.0.0.9"] }],
+      InstanceSet: [{
+        InstanceId: "ins-dup",
+        InstanceState: "PENDING",
+        PrivateIpAddresses: ["10.0.0.9"],
+        InstanceName: "ecf-job-lease-1",
+        Tags: MANAGED_TAGS,
+      }],
     });
     const r = await lc.acquire(makeLease({ offer: makeOffer() }), makeSpec());
     expect(r.status).toBe("already_exists");
@@ -156,16 +162,83 @@ describe("acquire", () => {
     // Recovery queried by client-token filter
     const call = client.DescribeInstances.mock.calls[0]?.[0] as { Filters?: { Name: string; Values: string[] }[] };
     expect(call.Filters?.some((f) => f.Name === "client-token")).toBe(true);
+    // F-C03: deadman installed/repaired BEFORE success is reported
+    expect(client.ImportInstancesActionTimer).toHaveBeenCalledWith({
+      InstanceIds: ["ins-dup"],
+      ActionTimer: { TimerAction: TIMER_ACTION_TERMINATE, ActionTime: "2026-09-20T12:00:00Z" },
+    });
   });
 
-  it("reports already_exists even when recovery finds nothing yet", async () => {
+  it("refuses to bind an unowned instance found under a duplicate token (foreign → failed, never deleted)", async () => {
+    const client = makeMockClient();
+    const { lc } = makeLifecycle(client);
+    client.RunInstances.mockRejectedValueOnce(sdkError("InvalidClientToken.Duplicate", "dup"));
+    client.DescribeInstances.mockResolvedValueOnce({
+      TotalCount: 1,
+      InstanceSet: [{ InstanceId: "ins-foreign", InstanceState: "RUNNING", InstanceName: "someone-elses" }],
+    });
+    const r = await lc.acquire(makeLease({ offer: makeOffer() }), makeSpec());
+    expect(r.status).toBe("failed");
+    expect(r.message).toContain("foreign");
+    expect(client.TerminateInstances).not.toHaveBeenCalled();
+    expect(client.ImportInstancesActionTimer).not.toHaveBeenCalled();
+  });
+
+  it("refuses to bind an instance whose ecf:lease tag names a DIFFERENT lease", async () => {
+    const client = makeMockClient();
+    const { lc } = makeLifecycle(client);
+    client.RunInstances.mockRejectedValueOnce(sdkError("InvalidClientToken.Duplicate", "dup"));
+    client.DescribeInstances.mockResolvedValueOnce({
+      TotalCount: 1,
+      InstanceSet: [{
+        InstanceId: "ins-other-lease",
+        InstanceState: "RUNNING",
+        Tags: MANAGED_TAGS.map((t) => (t.Key === "ecf:lease" ? { Key: "ecf:lease", Value: "lease-OTHER" } : t)),
+      }],
+    });
+    const r = await lc.acquire(makeLease({ offer: makeOffer() }), makeSpec());
+    expect(r.status).toBe("failed");
+    expect(client.TerminateInstances).not.toHaveBeenCalled();
+  });
+
+  // F-C03: until DescribeInstances confirms the exact owned instance, the
+  // outcome is recoverable/indeterminate — NEVER a resource-ID-less success.
+  it("duplicate token with no confirmable instance is retry_later (indeterminate), never ID-less already_exists", async () => {
     const client = makeMockClient();
     const { lc } = makeLifecycle(client);
     client.RunInstances.mockRejectedValueOnce(sdkError("InvalidClientToken.Duplicate", "dup"));
     client.DescribeInstances.mockResolvedValue({ TotalCount: 0, InstanceSet: [] });
     const r = await lc.acquire(makeLease({ offer: makeOffer() }), makeSpec());
-    expect(r.status).toBe("already_exists");
+    expect(r.status).toBe("retry_later");
     expect(r.resource_id).toBeUndefined();
+    expect(r.message).toContain("Duplicate");
+  });
+
+  it("duplicate token whose DescribeInstances errors is retry_later (indeterminate), never a bind", async () => {
+    const client = makeMockClient();
+    const { lc } = makeLifecycle(client);
+    client.RunInstances.mockRejectedValueOnce(sdkError("InvalidClientToken.Duplicate", "dup"));
+    client.DescribeInstances.mockRejectedValue(sdkError("InternalError", "describe failed"));
+    const r = await lc.acquire(makeLease({ offer: makeOffer() }), makeSpec());
+    expect(r.status).toBe("retry_later");
+    expect(r.resource_id).toBeUndefined();
+  });
+
+  // F-C04: response loss / transport faults are indeterminate, not definitive.
+  it("maps transport-level faults (no API error code) to retry_later — response loss is not failure", async () => {
+    const client = makeMockClient();
+    const { lc } = makeLifecycle(client);
+    client.RunInstances.mockRejectedValueOnce(new Error("socket hang up"));
+    const r1 = await lc.acquire(makeLease({ offer: makeOffer() }), makeSpec());
+    expect(r1.status).toBe("retry_later");
+
+    client.RunInstances.mockRejectedValueOnce(sdkError("ClientNetworkError", "connection reset"));
+    const r2 = await lc.acquire(makeLease({ offer: makeOffer() }), makeSpec());
+    expect(r2.status).toBe("retry_later");
+
+    client.RunInstances.mockRejectedValueOnce(sdkError("RequestTimeout", "timed out"));
+    const r3 = await lc.acquire(makeLease({ offer: makeOffer() }), makeSpec());
+    expect(r3.status).toBe("retry_later");
   });
 });
 

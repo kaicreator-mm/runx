@@ -1,9 +1,18 @@
 /**
  * Sweeper — independent GC loop (§17.5, AC7).
  *
- * (a) expired leases past grace → idempotent release;
+ * (a) expired leases past grace → idempotent release (Bound/Active/
+ *     Interrupted plus stuck `Releasing`, which re-runs the idempotent release);
+ * (a2) F-C02 abandoned-state GC: expired-past-grace leases that never bound a
+ *     resource (Requested/Acquiring/Failed, resource_id null) are finalized
+ *     locally — a Requested lease provably has no provider effect (write-ahead
+ *     §17.1) and an Acquiring lease's unconfirmed effect stays bounded by its
+ *     own provider labels; leases with a live attached Job are left to the
+ *     AcquireCoordinator's recovery (no GC under a recoverable authority);
  * (b) orphan GC: provider-side managed resources of THIS deployment whose
- *     lease row is gone AND whose label expiry + grace elapsed → released;
+ *     lease row is gone — or whose lease row reached a terminal/parked state
+ *     (Released/Failed/Lost, F-C02) — AND whose label expiry + grace elapsed
+ *     → released; unprovable expiry stays report-only;
  * (c) lease-store read errors → report-only mode: nothing is deleted;
  * (d) resources of other deployments are never touched (isManagedBy gate).
  */
@@ -14,7 +23,7 @@ import {
   releaseSucceeded,
   supportsGc,
 } from "@ecf/contracts";
-import type { ComputeLease, ManagedResource, Provider, Timestamp } from "@ecf/contracts";
+import type { ComputeLease, LeaseState, ManagedResource, Provider, Timestamp } from "@ecf/contracts";
 import { defaultClock } from "./config.ts";
 import type { Clock } from "./config.ts";
 import type { LeaseManager } from "./leases.ts";
@@ -36,12 +45,27 @@ export interface SweeperDeps {
 export interface SweepReport {
   /** Leases released because they expired past grace. */
   expiredReleased: string[];
+  /** F-C02: expired resource-less abandoned leases finalized locally. */
+  finalizedAbandoned: string[];
   /** Orphaned provider resources deleted. */
   deleted: string[];
   /** Orphan candidates reported but NOT deleted (store degraded / unprovable expiry). */
   reportedOnly: ManagedResource[];
   errors: string[];
 }
+
+/** Lease states whose row still shields labeled resources from orphan GC. */
+const LIVE_OR_RECOVERABLE_LEASE_STATES: readonly LeaseState[] = [
+  "Requested",
+  "Acquiring",
+  "Bound",
+  "Active",
+  "Releasing",
+  "Interrupted",
+];
+
+/** F-C02: terminal/parked rows no longer exercise authority over resources. */
+const TERMINAL_LEASE_ROW_STATES: readonly LeaseState[] = ["Released", "Failed", "Lost"];
 
 export class Sweeper {
   private readonly store: Store;
@@ -60,12 +84,13 @@ export class Sweeper {
 
   async tick(now?: Timestamp): Promise<SweepReport> {
     const at = now ?? this.clock();
-    const report: SweepReport = { expiredReleased: [], deleted: [], reportedOnly: [], errors: [] };
+    const report: SweepReport = { expiredReleased: [], finalizedAbandoned: [], deleted: [], reportedOnly: [], errors: [] };
     const graceMs = this.config.graceSeconds * 1000;
 
-    // (a) Expired leases: Bound/Active/Interrupted past expires_at + grace.
+    // (a) Expired leases: Bound/Active/Interrupted past expires_at + grace,
+    // plus stuck Releasing rows (release is idempotent, §17.6).
     const expired = this.store
-      .listLeases({ states: ["Bound", "Active", "Interrupted"] })
+      .listLeases({ states: ["Bound", "Active", "Interrupted", "Releasing"] })
       .filter((l) => Date.parse(l.expires_at) + graceMs < Date.parse(at));
     for (const lease of expired) {
       try {
@@ -73,6 +98,23 @@ export class Sweeper {
         report.expiredReleased.push(lease.lease_id);
       } catch (err) {
         report.errors.push(`release ${lease.lease_id}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
+    // (a2) F-C02: abandoned resource-less lease states past grace — explicit
+    // GC semantics instead of the previous silent abandonment.
+    const abandoned = this.store
+      .listLeases({ states: ["Requested", "Acquiring", "Failed"] })
+      .filter((l) => !l.resource_id)
+      .filter((l) => Date.parse(l.expires_at) + graceMs < Date.parse(at))
+      .filter((l) => !this.hasLiveAttachedJob(l.lease_id));
+    for (const lease of abandoned) {
+      try {
+        if (this.leases.finalizeExpiredWithoutResource(lease.lease_id)) {
+          report.finalizedAbandoned.push(lease.lease_id);
+        }
+      } catch (err) {
+        report.errors.push(`finalize ${lease.lease_id}: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
 
@@ -96,16 +138,21 @@ export class Sweeper {
         if (!isManagedBy(resource.labels, this.config.deployment)) continue;
         const leaseId = resource.labels[EcfLabel.lease];
         if (!leaseId) continue; // not lease-bound: not an orphan by definition
-        let leaseExists: boolean;
+        let leaseRow: ReturnType<Store["getLease"]>;
         try {
-          leaseExists = this.store.getLease(leaseId) !== undefined;
+          leaseRow = this.store.getLease(leaseId);
         } catch (err) {
           storeDegraded = true;
           unreadable.push(resource);
           report.errors.push(`lease store read failed for ${leaseId}: ${err instanceof Error ? err.message : String(err)}`);
           continue;
         }
-        if (leaseExists) continue;
+        if (leaseRow) {
+          if (LIVE_OR_RECOVERABLE_LEASE_STATES.includes(leaseRow.state)) continue;
+          // F-C02: a terminal/parked row (Released/Failed/Lost) no longer
+          // exercises authority — the labeled resource becomes an orphan
+          // candidate gated by its own expiry + grace below.
+        }
         const expiresHint = resource.labels[EcfLabel.expiresAt] ?? resource.expires_at_hint ?? null;
         if (expiresHint === null || Date.parse(expiresHint) + graceMs >= Date.parse(at)) {
           // Expiry unproven or grace not elapsed → report only.
@@ -138,6 +185,19 @@ export class Sweeper {
       }
     }
     return report;
+  }
+
+  /**
+   * A lease with a live (non-terminal) attached Job is recovery-owned: the
+   * AcquireCoordinator drives it, the cancellation reaper owns cancelled jobs
+   * — the sweeper must not GC the authority out from under either.
+   */
+  private hasLiveAttachedJob(leaseId: string): boolean {
+    try {
+      return this.store.listJobsByLease(leaseId).some((j) => j.state !== "Completed" && j.state !== "Failed" && j.state !== "Interrupted" && j.state !== "Cancelled");
+    } catch {
+      return true; // unprovable → never GC
+    }
   }
 }
 

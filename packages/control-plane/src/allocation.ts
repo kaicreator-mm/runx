@@ -341,6 +341,11 @@ export class AllocationManager {
     return this.leases.acquire(leaseId, spec);
   }
 
+  /** F-C01 recovery rerun: the SAME durable lease/token resumes (AD-2). */
+  resumeJobLease(leaseId: string, spec: LaunchSpec): Promise<AcquireResult> {
+    return this.leases.resumeAcquire(leaseId, spec);
+  }
+
   // -------------------------------------------------------------------------
   // Environment acquisition.
   // -------------------------------------------------------------------------
@@ -647,6 +652,10 @@ export class AllocationManager {
     const idempotencyKey = leaseEffectKey(record);
     let lease = this.store.findLiveLeaseByIdempotencyKey(idempotencyKey, "environment");
     if (!lease) {
+      // F-C07: environment leases carry the environment's REAL tenant — never
+      // a hardcoded default. "default" remains only for direct ALLOC001 port
+      // use with no environment identity in the store (compat fallback).
+      const environmentTenant = this.store.getEnvironment(record.consumer_id)?.tenant ?? "default";
       lease = this.leases.createWriteAhead({
         provider: offer.provider,
         account: offer.account,
@@ -656,7 +665,7 @@ export class AllocationManager {
         billing: offer.billing,
         interruptible: input.requirement.interruptible,
         ttl_seconds: Math.max(1_800, input.requirement.max_seconds + 900),
-        tenant: "default",
+        tenant: environmentTenant,
         offer,
         idempotency_key: idempotencyKey,
         region: offer.region,

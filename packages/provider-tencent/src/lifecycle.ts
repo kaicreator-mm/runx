@@ -86,6 +86,14 @@ export const ACTION_TIMER_MIN_LEAD_SECONDS = 300;
 export const TIMER_ACTION_TERMINATE = "TerminateInstances";
 
 /**
+ * F-C04: API error codes whose acquire outcome is effect-ambiguous (the
+ * instance may exist despite the error) — recoverable/indeterminate, never a
+ * definitive failure. Empty code (transport/SDK layer) is handled separately.
+ */
+export const INDETERMINATE_ACQUIRE_CODE =
+  /timeout|network|throttl|requestlimit|limitexceeded|internalerror|unavailable|slowdown/i;
+
+/**
  * Bounded re-observation budget for break-glass EIP describes (D001 review
  * P1-02): a transiently empty/stale DescribeAddresses on a recorded
  * allocation — or a release whose effect has not converged yet — is retried
@@ -336,7 +344,9 @@ export class TencentLifecycle implements ProviderLifecycle {
       const resp = await client.RunInstances(params);
       const id = resp.InstanceIdSet?.[0];
       if (!id) {
-        return { status: "failed", message: "RunInstances returned no instance id" };
+        // No instance id in the response: the effect is unproven — the launch
+        // may still have landed (F-C04: ID-less success is unrepresentable).
+        return { status: "retry_later", message: "RunInstances returned no instance id; outcome indeterminate" };
       }
       // §17.4 provider-side deadman at lease expiry (best-effort, G4/AC7).
       await this.scheduleDeadman(client, id, lease.expires_at);
@@ -346,6 +356,7 @@ export class TencentLifecycle implements ProviderLifecycle {
       const message = sdkErrorMessage(err);
       if (code.includes("ResourceInsufficient") || code.startsWith("OperationDenied")) {
         // Capacity/operation pressure → engine retries later (§17.1).
+        // These codes prove no instance was created.
         return { status: "retry_later", message: `${code}: ${message}` };
       }
       if (code.toLowerCase().includes("clienttoken")) {
@@ -353,10 +364,27 @@ export class TencentLifecycle implements ProviderLifecycle {
         // Recover its id via DescribeInstances (AC8: no duplicates, no losses).
         return this.recoverDuplicate(client, lease, params, `${code}: ${message}`);
       }
-      return { status: "failed", message: `${code || "unknown error"}: ${message}` };
+      // F-C04: transport faults and effect-ambiguous API errors (empty code =
+      // network/SDK layer; timeouts/throttling/internal/unavailable) are
+      // INDETERMINATE — the instance may exist. The lease stays recoverable
+      // and the same ClientToken dedupes on resume; classifying these as a
+      // definitive failure would re-mint a second instance.
+      if (!code || INDETERMINATE_ACQUIRE_CODE.test(code)) {
+        return { status: "retry_later", message: `indeterminate acquire outcome (${code || "transport"}): ${message}` };
+      }
+      return { status: "failed", message: `${code}: ${message}` };
     }
   }
 
+  /**
+   * F-C03 duplicate-token recovery: until DescribeInstances positively
+   * confirms the exact owned instance (managed + deployment + THIS lease's
+   * ecf:lease tag), the outcome stays recoverable/indeterminate — a
+   * resource-ID-less `already_exists` is never returned (the CP would bind a
+   * null id). On confirmation the provider deadman is installed/repaired
+   * BEFORE success is reported. A foreign instance under our token is a
+   * definitive refusal (never bound, never deleted).
+   */
   private async recoverDuplicate(
     client: Awaited<ReturnType<CvmClientFactory>>,
     lease: ComputeLease,
@@ -377,11 +405,22 @@ export class TencentLifecycle implements ProviderLifecycle {
           (i) => i.InstanceState !== "TERMINATED" && i.InstanceId,
         );
         if (found?.InstanceId) {
+          // Ownership/currentness reconciliation BEFORE any success (F-C03).
+          const labels = instanceLabels(found);
+          const leaseTag = labels[EcfLabel.lease];
+          if (!isManagedBy(labels, this.deployment) || leaseTag !== lease.lease_id) {
+            return {
+              status: "failed",
+              message: `duplicate ClientToken matched foreign instance ${found.InstanceId} (expected ${EcfLabel.managed}=true/${EcfLabel.deployment}=${this.deployment} and ${EcfLabel.lease}=${lease.lease_id}) — refusing to bind a foreign resource (§17.6)`,
+            };
+          }
+          // Install/repair the provider-side deadman before success (F-C03).
+          await this.scheduleDeadman(client, found.InstanceId, lease.expires_at);
           return {
             status: "already_exists",
             resource_id: found.InstanceId,
             private_ip: found.PrivateIpAddresses?.[0],
-            message: `duplicate ClientToken; recovered instance via DescribeInstances (${message})`,
+            message: `duplicate ClientToken; recovered owned instance via DescribeInstances (${message})`,
           };
         }
       } catch {
@@ -389,8 +428,8 @@ export class TencentLifecycle implements ProviderLifecycle {
       }
     }
     return {
-      status: "already_exists",
-      message: `duplicate ClientToken but instance not recoverable yet (${message}); engine should observe/retry`,
+      status: "retry_later",
+      message: `duplicate ClientToken but the exact owned instance is not confirmable yet (${message}); lease stays recoverable — DescribeInstances must confirm ownership before bind (F-C03)`,
     };
   }
 

@@ -62,7 +62,7 @@ describe("listManaged", () => {
     expect(env.fakeFor("cn-hongkong").countCalls("describeInstances")).toBe(2);
   });
 
-  it("sweeps only the defaultRegion when no region is given", async () => {
+  it("defaultRegion is swept first AND the configured region list is covered in full (F-C05, no silent collapse)", async () => {
     const env = createTestEnv({
       provider: { defaultRegion: "cn-hangzhou" },
       onFake: (_region, fake) => {
@@ -70,7 +70,11 @@ describe("listManaged", () => {
       },
     });
     await env.provider.listManaged(DEPLOYMENT);
-    expect([...env.fakes.keys()]).toEqual(["cn-hangzhou"]);
+    // defaultRegion (which still guides acquire) is queried…
+    expect(env.fakeFor("cn-hangzhou").countCalls("describeInstances")).toBe(1);
+    // …but GC no longer collapses to it alone: the provider's region list is
+    // covered too (pre-fix only cn-hangzhou was swept).
+    expect(env.fakes.size).toBeGreaterThan(1);
   });
 
   it("isolates per-region failures into warnings and keeps the healthy regions", async () => {
@@ -97,5 +101,34 @@ describe("listManaged", () => {
     const managed = await env.provider.listManaged(DEPLOYMENT, "cn-hongkong");
     expect(managed).toEqual([]);
     expect(env.provider.warnings.some((w) => w.includes("Throttling"))).toBe(true);
+  });
+
+  // F-C05: a configured regions list must be covered in full — GC must not
+  // silently collapse to defaultRegion when both are configured.
+  it("with no explicit region, GC covers every configured region even when defaultRegion is set", async () => {
+    const env = createTestEnv({
+      provider: { regions: ["cn-hongkong", "cn-wulanchabu"], defaultRegion: "cn-hongkong" },
+      onFake: (region, fake) => {
+        fake.on("describeInstances", () => ({ instances: [makeInstance({ instanceId: `i-${region}` })], nextToken: null }));
+      },
+    });
+    const managed = await env.provider.listManaged(DEPLOYMENT); // no region argument
+    const ids = managed.map((m) => m.resource_id).sort();
+    expect(ids).toEqual(["i-cn-hongkong", "i-cn-wulanchabu"]);
+    // both regions were actually queried
+    expect(env.fakeFor("cn-hongkong").countCalls("describeInstances")).toBe(1);
+    expect(env.fakeFor("cn-wulanchabu").countCalls("describeInstances")).toBe(1);
+  });
+
+  it("an explicit region argument still scopes the sweep to that region only", async () => {
+    const env = createTestEnv({
+      provider: { regions: ["cn-hongkong", "cn-wulanchabu"], defaultRegion: "cn-hongkong" },
+      onFake: (region, fake) => {
+        fake.on("describeInstances", () => ({ instances: [makeInstance({ instanceId: `i-${region}` })], nextToken: null }));
+      },
+    });
+    const managed = await env.provider.listManaged(DEPLOYMENT, "cn-wulanchabu");
+    expect(managed.map((m) => m.resource_id)).toEqual(["i-cn-wulanchabu"]);
+    expect(env.fakeFor("cn-hongkong").countCalls("describeInstances")).toBe(0);
   });
 });

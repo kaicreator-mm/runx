@@ -3,7 +3,14 @@
  * suites remain read-only sentinels; this file owns only ALLOC001 behavior.
  */
 import { describe, expect, it, vi } from "vitest";
-import { LaunchSpecSchema } from "@ecf/contracts";
+import {
+  EnvironmentOperationSchema,
+  EnvironmentSchema,
+  LaunchSpecSchema,
+  RuntimeConsumerReferenceSchema,
+  RuntimeRevisionRecordSchema,
+} from "@ecf/contracts";
+import type { Environment, Timestamp } from "@ecf/contracts";
 import { AllocationManager } from "../src/allocation.ts";
 import { makeHarness, makeNode, makeOffer, makeSpec } from "./fakes.ts";
 
@@ -329,6 +336,102 @@ describe("ALLOC001 AllocationManager", () => {
     const replay = await m.releaseEnvironment(releaseInput);
     expect(replay.status).toBe("ALREADY_RELEASED");
     expect(h.engine.callsOf("release")).toHaveLength(2);
+    h.cp.close();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// F-C07: environment leases retain their real tenant (never a silent default).
+// ---------------------------------------------------------------------------
+
+const ENV_NOW: Timestamp = "2026-10-04T06:00:00Z";
+const ENV_DIGEST = `sha256:${"c".repeat(64)}`;
+
+function envRevision(tenant: string) {
+  return RuntimeRevisionRecordSchema.parse({
+    contract_version: "0.4.0-rt001-r1",
+    revision_id: `rev-${tenant}`,
+    tenant,
+    source_kind: "prebuilt",
+    prebuilt_index: "index-linux-amd64",
+    platform: "linux/amd64",
+    repository: "registry.example.test/runx/runtime",
+    manifest_digest: ENV_DIGEST,
+    manifest_media_type: "application/vnd.oci.image.manifest.v1+json",
+    state: "READY",
+    publication: { complete: true, platform_verified: true, verified_at: ENV_NOW },
+    created_at: ENV_NOW,
+  });
+}
+
+function envRecord(tenant: string, revisionId: string, envId: string): Environment {
+  return EnvironmentSchema.parse({
+    env_id: envId,
+    tenant,
+    revision_id: revisionId,
+    workspace_contract: { root: "/workspace/env", contract_version: "0.4.0-chk001-r1" },
+    compute: { cpu: 2, memory_gib: 4, max_seconds: 1800 },
+    network: {},
+    state: "CREATING",
+    generation: 1,
+    state_version: 0,
+    current_owner_id: null,
+    current_checkpoint_id: null,
+    next_checkpoint_revision: 1,
+    active_operation_id: null,
+    deleted_at: null,
+  });
+}
+
+describe("ALLOC001 environment lease tenant (F-C07)", () => {
+  it("elastic environment leases carry the environment's real tenant, not a hardcoded default", async () => {
+    const h = makeHarness();
+    h.offerEngine.offers = [makeOffer()];
+    const tenant = "tenant-real";
+    const revision = envRevision(tenant);
+    h.store.insertPrebuiltReady(revision);
+    const env = envRecord(tenant, revision.revision_id, "env-tenant-check");
+    const operation = EnvironmentOperationSchema.parse({
+      op_id: `op-${env.env_id}`,
+      env_id: env.env_id,
+      expected_generation: env.generation,
+      expected_state_version: env.state_version,
+      kind: "CREATE",
+      idempotency_key: `create-${env.env_id}`,
+      input_hash: `sha256:${"1".repeat(64)}`,
+      phase: "ADMITTED",
+    });
+    const claim = h.store.claimEnvironmentCreate({
+      environment: env,
+      operation,
+      operationToken: `tok-${operation.op_id}`,
+      consumerReference: RuntimeConsumerReferenceSchema.parse({
+        tenant,
+        revision_id: env.revision_id,
+        consumer_kind: "environment",
+        consumer_id: env.env_id,
+      }),
+      createdAt: ENV_NOW,
+    });
+    expect(claim.kind).toBe("created");
+
+    const m = manager(h);
+    const result = await m.acquireEnvironment({
+      consumer: {
+        consumer_kind: "environment",
+        env_id: env.env_id,
+        owner_id: "owner-tenant",
+        generation: 1,
+      },
+      requirement: makeSpec({ compute: { cpu: 2, memory_gib: 4 } }).compute,
+      effectKey: "tenant-check:create:g1",
+      elastic: elasticInput(),
+    });
+    expect(result.status).toBe("allocated");
+    if (result.status !== "allocated" || result.allocation.lease_id == null) throw new Error("expected lease allocation");
+    const lease = h.store.getLease(result.allocation.lease_id);
+    expect(lease?.purpose).toBe("environment");
+    expect(lease?.tenant).toBe(tenant); // pre-fix: "default" (F-C07 defect)
     h.cp.close();
   });
 });

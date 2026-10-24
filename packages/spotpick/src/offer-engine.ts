@@ -48,12 +48,23 @@ export interface SpotpickOfferEngineOptions {
   cost?: Partial<CostSettings>;
   /** Optional recorder used to enrich offers with startup/availability. */
   observations?: ObservationRecorder;
+  /**
+   * F-C06: maximum number of cached requirements. When exceeded, the OLDEST
+   * entry (by cache time, then insertion order) is evicted deterministically.
+   * Default 128.
+   */
+  maxCacheEntries?: number;
 }
 
 interface CacheEntry {
   offers: ComputeOffer[];
+  /** Warnings the entry was collected with (degraded facts stay visible). */
+  warnings: OfferWarning[];
   at: number;
 }
+
+/** Default bound for the per-requirement offer cache (F-C06). */
+export const DEFAULT_MAX_CACHE_ENTRIES = 128;
 
 export class SpotpickOfferEngine implements OfferEngine {
   private readonly registry: ProviderRegistry;
@@ -62,6 +73,7 @@ export class SpotpickOfferEngine implements OfferEngine {
   private readonly cost: CostSettings;
   private readonly observations: ObservationRecorder | undefined;
   private readonly cache = new Map<string, CacheEntry>();
+  private readonly cacheLimit: number;
 
   constructor(registry: ProviderRegistry, options: SpotpickOfferEngineOptions = {}) {
     this.registry = registry;
@@ -69,6 +81,17 @@ export class SpotpickOfferEngine implements OfferEngine {
     this.cacheTtlMs = options.cacheTtlMs ?? 5 * 60_000;
     this.cost = CostSettingsSchema.parse(options.cost ?? {});
     this.observations = options.observations;
+    this.cacheLimit = Math.max(1, options.maxCacheEntries ?? DEFAULT_MAX_CACHE_ENTRIES);
+  }
+
+  /** F-C06: the configured cache bound (observability/tests). */
+  get maxCacheEntries(): number {
+    return this.cacheLimit;
+  }
+
+  /** F-C06: current number of cached requirements. */
+  get cacheSize(): number {
+    return this.cache.size;
   }
 
   /** Cache key: content hash of the requirement (§18 per-requirement cache). */
@@ -86,13 +109,21 @@ export class SpotpickOfferEngine implements OfferEngine {
    * Collect offers across all providers, with warnings for degraded providers.
    * Public richer variant of collectOffers(); the OfferEngine method returns
    * just the offers.
+   *
+   * F-C06 cache semantics:
+   * - a TOTAL outage (zero offers, every provider failed) is never cached —
+   *   serving it later would present an outage as healthy capacity with the
+   *   warnings silently dropped;
+   * - partial degradations cache the offers WITH their warnings so cache hits
+   *   keep the degraded facts visible;
+   * - the cache is bounded with deterministic oldest-entry eviction.
    */
   async collect(req: ComputeRequirement): Promise<CollectResult> {
     const key = this.cacheKey(req);
     const now = this.clock();
     const cached = this.cache.get(key);
     if (cached && now - cached.at < this.cacheTtlMs) {
-      return { offers: cached.offers, warnings: [], fromCache: true };
+      return { offers: cached.offers, warnings: cached.warnings, fromCache: true };
     }
     const providers = this.registry.list();
     const settled = await Promise.allSettled(providers.map((p) => p.listOffers(req)));
@@ -106,8 +137,28 @@ export class SpotpickOfferEngine implements OfferEngine {
         warnings.push({ provider: provider?.name ?? `#${i}`, message: errMessage(res.reason) });
       }
     });
-    this.cache.set(key, { offers, at: now });
+    const totalOutage = offers.length === 0 && warnings.length > 0;
+    if (!totalOutage) {
+      this.cache.set(key, { offers, warnings, at: now });
+      this.evictOverflow();
+    }
     return { offers, warnings, fromCache: false };
+  }
+
+  /** Deterministic eviction: drop the oldest entry (by at, then insertion order). */
+  private evictOverflow(): void {
+    while (this.cache.size > this.cacheLimit) {
+      let oldestKey: string | undefined;
+      let oldestAt = Number.POSITIVE_INFINITY;
+      for (const [key, entry] of this.cache) {
+        if (entry.at < oldestAt) {
+          oldestAt = entry.at;
+          oldestKey = key;
+        }
+      }
+      if (oldestKey === undefined) break;
+      this.cache.delete(oldestKey);
+    }
   }
 
   async collectOffers(req: ComputeRequirement): Promise<ComputeOffer[]> {
