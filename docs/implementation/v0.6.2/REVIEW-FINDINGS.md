@@ -51,6 +51,7 @@ Severity scale: `critical | high | medium | low`. Mapping refers to the Task Pac
 | F-C05 | Aliyun GC silently collapses to a default region instead of the provider's configured regions | medium | T03 |
 | F-C06 | Spotpick caches total-provider-outage empty result as healthy capacity; degraded/warning state not surfaced; cache growth unbounded | high | T03 |
 | F-C07 | Lease terminal-state/cancellation invariants break under observe/release/cancel races; environment leases can lose real tenant | medium | T03 |
+| F-C08 | Woodpecker elastic burst continues to the next candidate after an indeterminate acquire, minting another lease/provider effect instead of stopping or resuming the same-key lease (independent PR #617 M1) | high | T05 |
 
 ### D. Worker execution, network and artifacts (SCOPE §2.D)
 

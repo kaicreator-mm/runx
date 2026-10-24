@@ -172,7 +172,7 @@
     },
     {
       "id": "T05",
-      "goal": "Woodpecker whole-request deadlines cover headers and body (stalled body cannot stop the scaler loop); retry policy separates idempotent reads from non-idempotent mutations with deterministic createAgent identity/reconciliation (no duplicate agents from blind POST retries); bootstrap env keys validated against newline/shell/EnvironmentFile injection of reserved values; relay policy fixed: shared-store outage may access only the configured authority's origin, fallback served only after integrity re-verification passes; integrity mismatch/untrusted source refused; outage never cached or surfaced as healthy.",
+      "goal": "Woodpecker whole-request deadlines cover headers and body (stalled body cannot stop the scaler loop); retry policy separates idempotent reads from non-idempotent mutations with deterministic createAgent identity/reconciliation (no duplicate agents from blind POST retries); CP Woodpecker elastic candidate expansion stops on indeterminate acquire or reuses the same-key lease instead of minting another effect (F-C08); bootstrap env keys validated against newline/shell/EnvironmentFile injection of reserved values; relay policy fixed: shared-store outage may access only the configured authority's origin, fallback served only after integrity re-verification passes; integrity mismatch/untrusted source refused; outage never cached or surfaced as healthy.",
       "risk": "high",
       "review_policy": "required",
       "validation_scope": "concern",
@@ -182,9 +182,10 @@
       "dependencies": [],
       "allowed_changes": [
         "packages/woodpecker/src/http.ts, scaler.ts, client.ts, bootstrap.ts, loop.ts, types.ts",
+        "packages/control-plane/src/woodpecker.ts (F-C08 elastic acquire ambiguity only)",
         "packages/relay-npm/src/**",
         "packages/relay-pypi/src/**",
-        "direct tests under packages/woodpecker/test/, packages/relay-*/test/"
+        "direct tests under packages/woodpecker/test/, packages/relay-*/test/, packages/control-plane/test/woodpecker.test.ts"
       ],
       "forbidden_changes": [
         "scaler lease/idempotency key scheme changes beyond mutation-retry reconciliation",
@@ -199,6 +200,7 @@
       "acceptance": [
         "stalled-body terminates within deadline; scaler loop survives and proceeds next tick",
         "mutation retries reconcile; duplicate agents impossible in fake-server tests",
+        "F-C08: an indeterminate elastic acquire stops candidate expansion or reuses the same-key lease; no second provider effect",
         "bootstrap env injection negatives rejected (newline, KEY=VALUE smuggling, EnvironmentFile metacharacters)",
         "relay fallback reaches only the configured authority origin; served only after verified integrity; mismatch/untrusted refused; outage never marked healthy/cached",
         "tenant binding and path normalization negatives covered",
