@@ -92,23 +92,47 @@ export class CacheManager {
   }
 
   /**
-   * Best-effort eviction of cache entries last modified before `cutoff`.
+   * Best-effort eviction of cache entries last modified before `cutoff`,
+   * restricted to the explicitly requested scope (T06 F-G01).
+   *
+   * There is no all-tenant wildcard: scope is REQUIRED.
+   *   - scope "tenant": `tenant` is required and the sweep is limited to
+   *     caches/tenants/{tenant}/ — evicting one tenant can never erase other
+   *     tenants.
+   *   - scope "shared_public": only caches/shared/ (the shared immutable
+   *     namespace) is touched, and only because the caller asked for it
+   *     explicitly; a `tenant` argument is rejected to keep call sites honest.
+   *
    * Uses head().last_modified where available: exact on fs/mem; on OSS it
    * costs one HEAD per key and reflects server mtime, so results are
    * approximate — treat as GC pressure relief, never as a correctness gate.
    * Per-key failures are counted, not thrown.
    */
-  async evictOlderThan(cutoff: Timestamp, scope?: CacheScope): Promise<CacheEvictResult> {
+  async evictOlderThan(cutoff: Timestamp, scope: CacheScope, tenant?: string): Promise<CacheEvictResult> {
     const cutoffMs = Date.parse(cutoff);
     if (Number.isNaN(cutoffMs)) {
       throw new EcfError("validation", `invalid cutoff timestamp: ${cutoff}`);
     }
-    let keys = await this.backend.list(scope === "shared_public" ? SHARED_PREFIX : CACHE_ROOT_PREFIX);
-    if (scope === "tenant") {
-      // Exclude the shared immutable namespace (see contracts cacheKey: a
-      // tenant literally named "shared" is indistinguishable — contract gap).
-      keys = keys.filter((k) => !k.startsWith(SHARED_PREFIX));
+    if (scope !== "tenant" && scope !== "shared_public") {
+      throw new EcfError(
+        "validation",
+        `eviction requires an explicit scope ("tenant" or "shared_public"), got ${JSON.stringify(scope)}`,
+      );
     }
+    if (scope === "shared_public" && tenant !== undefined) {
+      throw new EcfError(
+        "validation",
+        "shared_public eviction is tenant-less; pass no tenant (shared immutable entries are touched only when explicitly requested)",
+      );
+    }
+    let prefix: string;
+    if (scope === "tenant") {
+      assertSafePathPart(tenant ?? "", "tenant");
+      prefix = `caches/tenants/${tenant}/`;
+    } else {
+      prefix = SHARED_PREFIX;
+    }
+    const keys = await this.backend.list(prefix);
     const result: CacheEvictResult = { scanned: keys.length, deleted: 0, skipped: 0, failed: 0 };
     for (const key of keys) {
       try {

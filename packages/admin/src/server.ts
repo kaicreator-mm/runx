@@ -642,7 +642,9 @@ export function createAdminServer(
     csrfField: (auth) => csrfField(auth),
     cpError: (error) => cpError(error),
     getJob: (id) => cp.getJob(id),
-    getJobLogs: (id) => cp.getJobLogs(id),
+    // T06 F-G02: signature wiring only — pass the bounded pagination params
+    // through to the cp-client (bounds/clamps live in cp-client.ts + CP).
+    getJobLogs: (id, afterSeq, limit) => cp.getJobLogs(id, afterSeq, limit),
     getJobEvidence: (id) => cp.getJobEvidence(id),
     getJobArtifacts: (id) => cp.getJobArtifacts(id),
     listLeases: () => cp.listLeases(),

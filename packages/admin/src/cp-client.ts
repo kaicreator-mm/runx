@@ -13,6 +13,14 @@ export class CpError extends Error {
   }
 }
 
+/**
+ * T06 F-G02: bounded incremental CP log reads. The Admin side mirrors the CP
+ * LogsQuerySchema ceiling (control-plane store LOG_LIST_MAX_LIMIT); hostile
+ * or garbage inputs are clamped here so no caller can request the whole
+ * history through this client.
+ */
+export const CP_LOG_LIST_MAX_LIMIT = 1000;
+
 export interface CpClientOptions {
   fetchImpl?: typeof fetch;
   adminToken?: string;
@@ -92,8 +100,21 @@ export class CpClient {
   getJob(id: string): Promise<unknown> {
     return this.call("GET", `/v1/jobs/${encodeURIComponent(id)}`);
   }
-  getJobLogs(id: string, afterSeq = 0): Promise<unknown> {
-    return this.call("GET", `/v1/jobs/${encodeURIComponent(id)}/logs?after_seq=${afterSeq}`);
+  /**
+   * Bounded incremental log page (T06 F-G02): fetch entries with
+   * seq > afterSeq, capped at an explicit `limit` (clamped to
+   * CP_LOG_LIST_MAX_LIMIT; an invalid limit is omitted so the CP applies its
+   * own bounded default). The CP enforces the same bounds server-side.
+   */
+  getJobLogs(id: string, afterSeq = 0, limit?: number): Promise<unknown> {
+    const seq = Number.isInteger(afterSeq) && afterSeq > 0 ? afterSeq : 0;
+    const qs = new URLSearchParams({ after_seq: String(seq) });
+    if (limit !== undefined) {
+      if (Number.isInteger(limit) && limit >= 1) {
+        qs.set("limit", String(Math.min(limit, CP_LOG_LIST_MAX_LIMIT)));
+      }
+    }
+    return this.call("GET", `/v1/jobs/${encodeURIComponent(id)}/logs?${qs.toString()}`);
   }
   getJobEvidence(id: string): Promise<unknown> {
     return this.call("GET", `/v1/jobs/${encodeURIComponent(id)}/evidence`);

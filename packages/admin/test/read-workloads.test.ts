@@ -122,3 +122,117 @@ describe("CQ05B workload read handler", () => {
   });
 
 });
+
+describe("T06 F-G02 bounded job log reads", () => {
+  const job = {
+    job_id: "job-logs", state: "Running", created_at: "2026-10-20T00:00:00.000Z",
+    spec: { job: { tenant: "tenant-one", idempotency_key: "k" } },
+  };
+  function detailCtx(getJobLogs: ReturnType<typeof vi.fn>) {
+    return {
+      requireViewer: () => own, requireOperator: () => own, tenantFilter: () => own.user.tenant,
+      canOperate: () => false,
+      page: (_auth: AuthCtx, _title: string, _active: string, body: string) => body,
+      csrfField: () => "<CSRF>", cpError: String,
+      getJob: vi.fn(async () => ({ job })),
+      getJobLogs, getJobEvidence: vi.fn(async () => undefined),
+      getJobArtifacts: vi.fn(async () => undefined),
+      listLeases: async () => [], leaseTenant: () => own.user.tenant,
+      leaseCost: () => ({ hourly: null, total: 0, currency: "CNY", hours: 0 }),
+      sshAccessAvailable: () => false, webSshAvailable: () => false,
+      providers: () => [], submitDefaults: () => ({ provider: "", regions: [] }),
+      errFlash: () => "", page403: () => "<forbidden>", estimatedCost: () => null,
+      jobSteps: () => "",
+    };
+  }
+  const reply = () => ({ status: vi.fn().mockReturnThis(), type: vi.fn().mockReturnThis(), send: vi.fn().mockReturnThis() });
+
+  it("requests a bounded page (default after_seq + server-fixed limit), never the whole history", async () => {
+    const { createReadJobDetailHandler, JOB_LOG_PAGE_LIMIT } = await import("../src/routes/read-workloads.ts");
+    const getJobLogs = vi.fn(async () => ({
+      logs: Array.from({ length: JOB_LOG_PAGE_LIMIT }, (_, i) => ({ seq: i, stream: "stdout", text: `l${i}`, at: "2026-10-20T00:00:01Z" })),
+    }));
+    const handler = createReadJobDetailHandler(detailCtx(getJobLogs) as never);
+    await handler({ params: { id: "job-logs" }, query: {} } as never, reply() as never);
+    expect(getJobLogs).toHaveBeenCalledWith("job-logs", 0, JOB_LOG_PAGE_LIMIT);
+  });
+
+  it("passes the validated after_seq continuation cursor and caps a hostile one", async () => {
+    const { createReadJobDetailHandler, JOB_LOG_PAGE_LIMIT } = await import("../src/routes/read-workloads.ts");
+    const getJobLogs = vi.fn(async () => ({ logs: [] }));
+    const handler = createReadJobDetailHandler(detailCtx(getJobLogs) as never);
+    await handler({ params: { id: "job-logs" }, query: { after_seq: "41" } } as never, reply() as never);
+    expect(getJobLogs).toHaveBeenCalledWith("job-logs", 41, JOB_LOG_PAGE_LIMIT);
+
+    // Hostile/garbage cursors fall back to the bounded default — they never
+    // reach the CP unvalidated.
+    const getJobLogs2 = vi.fn(async () => ({ logs: [] }));
+    const handler2 = createReadJobDetailHandler(detailCtx(getJobLogs2) as never);
+    await handler2({ params: { id: "job-logs" }, query: { after_seq: "-5" } } as never, reply() as never);
+    expect(getJobLogs2).toHaveBeenCalledWith("job-logs", 0, JOB_LOG_PAGE_LIMIT);
+    const getJobLogs3 = vi.fn(async () => ({ logs: [] }));
+    const handler3 = createReadJobDetailHandler(detailCtx(getJobLogs3) as never);
+    await handler3({ params: { id: "job-logs" }, query: { after_seq: "99999999999999999999" } } as never, reply() as never);
+    expect(getJobLogs3).toHaveBeenCalledWith("job-logs", 0, JOB_LOG_PAGE_LIMIT);
+  });
+
+  it("renders the incremental follow cursor and history pager links", async () => {
+    const { createReadJobDetailHandler, JOB_LOG_PAGE_LIMIT } = await import("../src/routes/read-workloads.ts");
+    const fullPage = Array.from({ length: JOB_LOG_PAGE_LIMIT }, (_, i) => ({
+      seq: i + 7, stream: "stdout", text: `l${i}`, at: "2026-10-20T00:00:01Z",
+    }));
+    const getJobLogs = vi.fn(async () => ({ logs: fullPage }));
+    const handler = createReadJobDetailHandler(detailCtx(getJobLogs) as never);
+    const r = reply();
+    await handler({ params: { id: "job-logs" }, query: { after_seq: "6" } } as never, r as never);
+    const html = String(r.send.mock.calls[0]?.[0]);
+    // Cursor for the 3s incremental follow (next poll fetches only seq > 206).
+    expect(html).toContain('data-last-seq="206"');
+    // Full page => a next-window link anchored after the last seq.
+    expect(html).toContain(`/jobs/job-logs?after_seq=207`);
+    // Continuing from after_seq=6 => an earlier-window link.
+    expect(html).toContain(`/jobs/job-logs?after_seq=0`);
+    // Follow marker text is preserved (existing consumer/page contract).
+    expect(html).toContain("data-follow=");
+    expect(html).toContain("3 秒");
+  });
+
+  it("no next-window link when the returned page is not full (tail reached)", async () => {
+    const { createReadJobDetailHandler } = await import("../src/routes/read-workloads.ts");
+    const getJobLogs = vi.fn(async () => ({ logs: [{ seq: 0, stream: "stdout", text: "only", at: "2026-10-20T00:00:01Z" }] }));
+    const handler = createReadJobDetailHandler(detailCtx(getJobLogs) as never);
+    const r = reply();
+    await handler({ params: { id: "job-logs" }, query: {} } as never, r as never);
+    const html = String(r.send.mock.calls[0]?.[0]);
+    expect(html).toContain('data-last-seq="0"');
+    expect(html).not.toContain("/jobs/job-logs?after_seq=");
+  });
+});
+
+describe("T06 F-G02 CpClient bounded incremental log fetches", () => {
+  it("sends after_seq and an explicit bounded limit; clamps hostile inputs", async () => {
+    const { CpClient } = await import("../src/cp-client.ts");
+    const urls: string[] = [];
+    const fetchStub = (async (url: unknown) => {
+      urls.push(String(url));
+      return new Response(JSON.stringify({ logs: [] }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as unknown as typeof fetch;
+    const cp = new CpClient("http://cp-stub", { fetchImpl: fetchStub });
+
+    await cp.getJobLogs("job-1", 41, 200);
+    expect(urls[0]).toContain("/v1/jobs/job-1/logs?after_seq=41&limit=200");
+
+    // Over-large limit is clamped client-side to the CP-agreed maximum.
+    await cp.getJobLogs("job-1", 0, 1000000);
+    expect(urls[1]).toContain("limit=1000");
+
+    // Garbage cursor/limit fall back to bounded defaults instead of being
+    // forwarded unvalidated.
+    await cp.getJobLogs("job-1", -9, Number.NaN);
+    expect(urls[2]).toBe("http://cp-stub/v1/jobs/job-1/logs?after_seq=0");
+
+    // Default call (existing consumer shape) stays bounded and incremental.
+    await cp.getJobLogs("job-1");
+    expect(urls[3]).toBe("http://cp-stub/v1/jobs/job-1/logs?after_seq=0");
+  });
+});

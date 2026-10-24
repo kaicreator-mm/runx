@@ -11,6 +11,7 @@ import { newId } from "@ecf/contracts";
 import type { PlacementDecision } from "@ecf/contracts";
 import { SqliteStore } from "../src/store/sqlite.ts";
 import type { JobRecord, LeaseRecord } from "../src/store/sqlite.ts";
+import { LOG_LIST_DEFAULT_LIMIT, LOG_LIST_MAX_LIMIT } from "../src/store/sqlite.ts";
 import type { ReuseCatalogRecord } from "../src/reuse-catalog.ts";
 import { makeNode, makeSpec } from "./fakes.ts";
 
@@ -153,6 +154,34 @@ describe("SqliteStore", () => {
     expect(logs.map((l) => l.text)).toEqual(["a", "c", "f"]);
     expect(store.listLogs(jobId, 2).map((l) => l.seq)).toEqual([5]);
     expect(store.listLogs("other-job")).toEqual([]);
+  });
+
+  it("listLogs is a bounded page: default limit, explicit limit and clamping (T06 F-G02)", () => {
+    const jobId = "job-logs-bounded";
+    const entry = (seq: number) => ({ job_id: jobId, seq, stream: "stdout" as const, text: `t${seq}`, at: NOW });
+    const total = LOG_LIST_MAX_LIMIT + 10;
+    for (let seq = 0; seq < total; seq++) store.insertLog(entry(seq));
+
+    // Omitted limit: bounded default in stable ascending seq order — never
+    // the full history.
+    const defaulted = store.listLogs(jobId);
+    expect(defaulted).toHaveLength(LOG_LIST_DEFAULT_LIMIT);
+    expect(defaulted[0]?.seq).toBe(0);
+    expect(defaulted[defaulted.length - 1]?.seq).toBe(LOG_LIST_DEFAULT_LIMIT - 1);
+
+    // Explicit limit is honored.
+    expect(store.listLogs(jobId, undefined, 5).map((l) => l.seq)).toEqual([0, 1, 2, 3, 4]);
+
+    // Continuation from an afterSeq cursor.
+    expect(store.listLogs(jobId, 4, 3).map((l) => l.seq)).toEqual([5, 6, 7]);
+
+    // Explicit over-large limit clamps to the store maximum (defense in
+    // depth; the API layer rejects >max with 400 before this point).
+    const clamped = store.listLogs(jobId, undefined, 10_000_000);
+    expect(clamped).toHaveLength(LOG_LIST_MAX_LIMIT);
+
+    // afterSeq beyond the last seq: empty page, not an error.
+    expect(store.listLogs(jobId, total + 100, 5)).toEqual([]);
   });
 
   it("ignores duplicate artifact ids", () => {

@@ -40,6 +40,7 @@ import type { JobService } from "./jobs.ts";
 import type { LeaseManager } from "./leases.ts";
 import type { PoolManager } from "./pool.ts";
 import type { Store } from "./store/sqlite.ts";
+import { LOG_LIST_DEFAULT_LIMIT, LOG_LIST_MAX_LIMIT } from "./store/sqlite.ts";
 import { AcquireAgentLeaseRequestSchema, ReleaseLeaseBodySchema, LeasePurposeSchema, WoodpeckerService } from "./woodpecker.ts";
 
 export interface ApiDeps {
@@ -81,8 +82,12 @@ const LeaseListQuerySchema = z.object({
   state: LeaseStateSchema.optional(),
   tenant: z.string().optional(),
 });
+// T06 F-G02: log reads are bounded incremental pages. `limit` is optional and
+// clamped to the store-agreed ceiling; out-of-bounds/malformed values are
+// typed 400s — never an unbounded full-history transfer.
 const LogsQuerySchema = z.object({
-  after_seq: z.coerce.number().int().nonnegative().optional(),
+  after_seq: z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+  limit: z.coerce.number().int().positive().max(LOG_LIST_MAX_LIMIT).optional(),
 });
 
 function invalid(details: unknown): EcfError {
@@ -164,7 +169,10 @@ export function createApi(deps: ApiDeps): FastifyInstance {
     const q = LogsQuerySchema.safeParse(req.query);
     if (!q.success) throw invalid(q.error.issues);
     jobs.get(id); // 404 when unknown
-    return { logs: store.listLogs(id, q.data.after_seq) };
+    // T06 F-G02: bounded page — the default LIMIT applies when the caller
+    // omits `limit`, so Admin pagination cannot fetch the full history.
+    const limit = q.data.limit ?? LOG_LIST_DEFAULT_LIMIT;
+    return { logs: store.listLogs(id, q.data.after_seq, limit) };
   });
 
   app.get("/v1/jobs/:id/artifacts", async (req) => {
