@@ -38,7 +38,7 @@
  *
  * SIGTERM/SIGINT trigger a graceful stop (final "stopping" heartbeat).
  */
-import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
@@ -46,6 +46,7 @@ import { EcfError, type StorageBackend, type StorageObjectMeta } from "@ecf/cont
 import { RuntimeRevisionRecordSchema } from "@ecf/contracts";
 import type { JobAssignment, RuntimeRevisionRecord, WorkspaceManifestLimits } from "@ecf/contracts";
 import { DEFAULT_WORKSPACE_MANIFEST_LIMITS } from "@ecf/contracts";
+import type { ArtifactBounds } from "@ecf/storage";
 import { CheckpointObjectTransport } from "@ecf/storage";
 import { GateRuntime, HostCommandExecutor } from "@ecf/network";
 import { loadAgentConfig, dnsProbeFromConfig, type AgentConfig } from "./config.ts";
@@ -65,6 +66,7 @@ import { ProductionGateBoundary } from "./gate.ts";
 import { HostNetworkProvisioner, ProvisionedGateBoundary } from "./host-provision.ts";
 import { OciGatedRuntime } from "./oci-gated-runtime.ts";
 import { EnvironmentHttpTransport, EnvironmentRunner } from "./environment-runner.ts";
+import { ExecutionSupervisor, GateWatchdogService } from "./supervisor/index.ts";
 import { NodeCheckpointCommandBridge } from "./checkpoint-bridge.ts";
 import { createCheckpointCapture } from "./checkpoint-capture.ts";
 import type { CheckpointPutAuthority } from "./checkpoint-capture.ts";
@@ -91,18 +93,32 @@ export function createFsStorage(rootDir: string): StorageBackend {
     async put(key, data, contentType) {
       const full = resolveKey(key);
       await mkdir(path.dirname(full), { recursive: true });
-      let bytes: Uint8Array;
+      // T08 F-D05: streaming writes with incremental hashing — a large upload
+      // is never buffered whole in memory.
       if (data instanceof Uint8Array) {
-        bytes = data;
-      } else {
-        const chunks: Uint8Array[] = [];
-        for await (const chunk of data) chunks.push(chunk);
-        bytes = Buffer.concat(chunks);
+        await writeFile(full, data);
+        return {
+          size_bytes: data.byteLength,
+          sha256: createHash("sha256").update(data).digest("hex"),
+          content_type: contentType,
+          last_modified: new Date().toISOString(),
+        } satisfies StorageObjectMeta;
       }
-      await writeFile(full, bytes);
+      const hash = createHash("sha256");
+      let size = 0;
+      const handle = await open(full, "w");
+      try {
+        for await (const chunk of data) {
+          hash.update(chunk);
+          size += chunk.byteLength;
+          await handle.write(chunk);
+        }
+      } finally {
+        await handle.close();
+      }
       return {
-        size_bytes: bytes.byteLength,
-        sha256: createHash("sha256").update(bytes).digest("hex"),
+        size_bytes: size,
+        sha256: hash.digest("hex"),
         content_type: contentType,
         last_modified: new Date().toISOString(),
       } satisfies StorageObjectMeta;
@@ -405,12 +421,67 @@ export function composeAgentMainPorts(
   return ports;
 }
 
+/**
+ * T08 artifact bounds (F-D05): the production defaults with env overrides.
+ * Explicit limits — an oversize artifact is a typed failure, never a silent
+ * truncation or an unbounded upload.
+ */
+export const DEFAULT_ARTIFACT_BOUNDS: ArtifactBounds = {
+  maxObjects: 1000,
+  maxObjectBytes: 1024 * 1024 * 1024,
+  maxTotalBytes: 5 * 1024 * 1024 * 1024,
+};
+
+export function artifactBoundsFromEnv(env: Record<string, string | undefined>): ArtifactBounds {
+  const int = (raw: string | undefined): number | undefined => {
+    if (raw == null || raw === "") return undefined;
+    const n = Number.parseInt(raw, 10);
+    return Number.isFinite(n) && n > 0 ? n : undefined;
+  };
+  return {
+    ...(int(env.ECF_ARTIFACT_MAX_OBJECTS) !== undefined ? { maxObjects: int(env.ECF_ARTIFACT_MAX_OBJECTS) } : {}),
+    ...(int(env.ECF_ARTIFACT_MAX_OBJECT_BYTES) !== undefined
+      ? { maxObjectBytes: int(env.ECF_ARTIFACT_MAX_OBJECT_BYTES) }
+      : {}),
+    ...(int(env.ECF_ARTIFACT_MAX_TOTAL_BYTES) !== undefined
+      ? { maxTotalBytes: int(env.ECF_ARTIFACT_MAX_TOTAL_BYTES) }
+      : {}),
+  };
+}
+
+/**
+ * T08 (F-D03) supervision composition: the independent gate watchdog service
+ * (its own OS process — spawned by start(), never in-process) plus the ONE
+ * ExecutionSupervisor both lanes share. The watchdog's heartbeat path is the
+ * GateRuntime's heartbeatPath seam (/run/ecf/heartbeat): the gate monitor's
+ * refreshes persist the node monotonic clock there and the independent child
+ * cuts when it goes stale. Pure composition — start()/stop() are the caller's
+ * lifecycle steps.
+ */
+export function buildExecutionSupervision(
+  env: Record<string, string | undefined>,
+  config: AgentConfig,
+  opts: { warn?: (message: string) => void } = {},
+): { watchdog: GateWatchdogService; supervisor: ExecutionSupervisor } {
+  const warn = opts.warn ?? ((m: string) => console.warn(`[ecf-agent] ${m}`));
+  const staleRaw = env.ECF_GATE_WATCHDOG_STALE_THRESHOLD_MS;
+  const staleParsed = staleRaw == null || staleRaw === "" ? Number.NaN : Number.parseInt(staleRaw, 10);
+  const watchdog = new GateWatchdogService({
+    runDir: path.join(config.work_dir, "watchdog"),
+    heartbeatPath: "/run/ecf/heartbeat",
+    staleThresholdMs: Number.isFinite(staleParsed) && staleParsed > 0 ? staleParsed : 10_000,
+    pollMs: 250,
+    warn,
+  });
+  const supervisor = new ExecutionSupervisor({ watchdog, warn });
+  return { watchdog, supervisor };
+}
+
 export async function main(
   env: Record<string, string | undefined> = process.env,
   argv: readonly string[] = process.argv.slice(2),
   ports: AgentMainPorts = {},
-): Promise<AgentLoop> {
-  const config = loadAgentConfig(env, argv);
+): Promise<AgentLoop> {  const config = loadAgentConfig(env, argv);
   const storageDir = env.ECF_STORAGE_DIR ?? path.join(config.work_dir, "storage");
   const storage = createFsStorage(storageDir);
   const runtime = createRuntimeFor(config);
@@ -459,8 +530,18 @@ export async function main(
     ),
     provisioner,
   );
+  // T08 (F-D03): the independent gate watchdog is COMPOSED in production —
+  // its child is a separate OS process owned (started/health-checked/stopped)
+  // by the supervisor; agent death cannot silence it. A watchdog that cannot
+  // start is a fatal, clear error: this agent never accepts gated work
+  // without its independent cut authority.
+  const { watchdog, supervisor } = buildExecutionSupervision(env, config);
+  await watchdog.start();
   const runner = new JobRunner(client, runtime, storage, accountant, config, {
     gate,
+    supervisor,
+    // T08 F-D05: explicit artifact bounds on every production collection.
+    artifactBounds: { ...DEFAULT_ARTIFACT_BOUNDS, ...artifactBoundsFromEnv(env) },
     // NET001 S3 (the composition point NET001 owns): the gated OCI runtime
     // capability. Configured (ECF_GATED_OCI_HOLDER_IMAGE set, digest-pinned
     // trusted inert image) ⇔ this agent can execute revision-backed Jobs
@@ -521,6 +602,9 @@ export async function main(
         storage,
         workspaceBase: path.join(config.work_dir, "environments"),
         pollIntervalMs: Math.max(250, Math.floor(config.heartbeat_interval_seconds * 1000)),
+        // T08: the SAME supervised lifecycle (budget/counter/heartbeat
+        // monitoring + watchdog handoff) as the Job lane.
+        supervisor,
         warn: (m) => console.warn(`[ecf-agent][environment] ${m}`),
       })
     : null;
@@ -585,7 +669,11 @@ export async function main(
       // Docker signal, gate teardown and holder removal complete later; no
       // stale-epoch/deadman exit can precede those owned async effects.
       await runner.abortAndDrain("local reaper cleanup");
-      await runtime.cleanup();
+      // T08 F-D04/F-D06: restart cleanup touches only the EXACT owned
+      // leftovers of the execution that was running at trip time — with no
+      // known identity it touches nothing.
+      await runtime.cleanup({ jobId: runner.currentJobId });
+      await environmentRunner?.abortAndDrain("local reaper cleanup");
     },
   });
   // Explicit capability negotiation: a legacy Agent without the trusted
@@ -599,8 +687,18 @@ export async function main(
     console.warn(`[ecf-agent] ${signal} received — stopping gracefully`);
     checkpointBridge?.stop();
     environmentRunner?.stop();
+    // T08 F-D04: graceful stop DRAINS the environment lane — the in-flight
+    // workload is aborted and its true-idle teardown awaited, never abandoned.
+    void environmentRunner?.abortAndDrain(`${signal} graceful stop`).catch((err: unknown) => {
+      console.error(`[ecf-agent] environment drain failed: ${err instanceof Error ? err.message : String(err)}`);
+    });
     void loop.stop()
-      .then(() => process.exit(0))
+      .then(async () => {
+        // Shutdown ownership: stop the independent watchdog child too (a
+        // SIGKILLed agent cannot reach this — by design the watchdog survives).
+        await watchdog.stop();
+        process.exit(0);
+      })
       .catch((err: unknown) => {
         // Do not report a clean exit while a Job/OCI holder teardown has
         // failed or is unverified. With heartbeat withdrawn the independent

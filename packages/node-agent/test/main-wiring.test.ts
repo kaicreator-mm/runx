@@ -238,3 +238,56 @@ describe("WIR001 node wiring (K5/K6, A1 §B)", () => {
     await expect(runner.handleCheckpointSaveCapture({ command_kind: "checkpoint_save_capture" })).rejects.toThrowError(EcfError);
   });
 });
+
+// ---------------------------------------------------------------------------
+// T08 (F-D03) production supervision composition: main() composes the
+// independent gate watchdog service (its own OS process when started) and the
+// ONE ExecutionSupervisor shared by both lanes. This composition proof is
+// fs-free (no start()); the process independence itself is proven by
+// watchdog-process-independence.test.ts and the service behavior by
+// watchdog-service.test.ts.
+// ---------------------------------------------------------------------------
+import { GateWatchdogService } from "../src/supervisor/index.ts";
+import { artifactBoundsFromEnv, buildExecutionSupervision, DEFAULT_ARTIFACT_BOUNDS } from "../src/main.ts";
+import { makeConfig } from "./helpers.ts";
+
+function makeAgentConfig() {
+  // Pure config object (fs-free composition proof; no service is started).
+  return makeConfig({ work_dir: path.join(tmpdir(), "wir001-t08-supervision") });
+}
+
+describe("T08 supervision composition (main wiring)", () => {
+  it("composes ONE supervisor whose watchdog port IS the independent service", () => {
+    const config = makeAgentConfig();
+    const { watchdog, supervisor } = buildExecutionSupervision({}, config);
+    expect(watchdog).toBeInstanceOf(GateWatchdogService);
+    expect(supervisor.watchdogPort).toBe(watchdog);
+    // The child heartbeat path is the GateRuntime heartbeatPath seam and the
+    // watchdog state lives under this agent's work_dir.
+    expect((watchdog as unknown as { heartbeatPath: string }).heartbeatPath).toBe("/run/ecf/heartbeat");
+    expect((watchdog as unknown as { runDir: string }).runDir).toBe(path.join(path.resolve(config.work_dir), "watchdog"));
+  });
+
+  it("an explicit stale threshold env override reaches the service (bounded)", () => {
+    const config = makeAgentConfig();
+    const { watchdog } = buildExecutionSupervision({ ECF_GATE_WATCHDOG_STALE_THRESHOLD_MS: "4321" }, config);
+    expect((watchdog as unknown as { staleThresholdMs: number }).staleThresholdMs).toBe(4321);
+    const garbage = buildExecutionSupervision({ ECF_GATE_WATCHDOG_STALE_THRESHOLD_MS: "nope" }, config);
+    expect((garbage.watchdog as unknown as { staleThresholdMs: number }).staleThresholdMs).toBe(10_000);
+  });
+
+  it("artifact bounds: production defaults exist and env overrides apply explicitly", () => {
+    expect(DEFAULT_ARTIFACT_BOUNDS.maxObjects).toBeGreaterThan(0);
+    expect(DEFAULT_ARTIFACT_BOUNDS.maxObjectBytes).toBeGreaterThan(0);
+    expect(DEFAULT_ARTIFACT_BOUNDS.maxTotalBytes).toBeGreaterThan(0);
+    expect(artifactBoundsFromEnv({})).toEqual({});
+    expect(
+      artifactBoundsFromEnv({
+        ECF_ARTIFACT_MAX_OBJECTS: "7",
+        ECF_ARTIFACT_MAX_OBJECT_BYTES: "1024",
+        ECF_ARTIFACT_MAX_TOTAL_BYTES: "4096",
+      }),
+    ).toEqual({ maxObjects: 7, maxObjectBytes: 1024, maxTotalBytes: 4096 });
+    expect(artifactBoundsFromEnv({ ECF_ARTIFACT_MAX_OBJECTS: "garbage" })).toEqual({});
+  });
+});

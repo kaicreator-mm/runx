@@ -21,10 +21,20 @@
  */
 import { spawn as nodeSpawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { EcfError } from "@ecf/contracts";
+import { killProcessTree } from "./supervisor/process-tree.ts";
 
 export interface RuntimeRefInput {
   image: string;
   digest: string;
+}
+
+/**
+ * T08 F-D06: container cleanup is scoped to the current execution identity.
+ * A scope without a jobId touches NOTHING — unscoped label sweeps (which can
+ * delete another job's containers) are forbidden.
+ */
+export interface CleanupScope {
+  jobId?: string | null;
 }
 
 export interface RunOptions {
@@ -56,7 +66,8 @@ export interface RunResult {
 export interface ContainerRuntime {
   materialize(ref: RuntimeRefInput): Promise<{ cacheHit: boolean }>;
   run(opts: RunOptions): Promise<RunResult>;
-  cleanup(): Promise<void>;
+  /** Remove leftover containers for THIS execution identity only (F-D06). */
+  cleanup(scope?: CleanupScope): Promise<void>;
 }
 
 export type SpawnFn = (command: string, args: readonly string[], options: SpawnOptions) => ChildProcess;
@@ -118,7 +129,14 @@ function runChild(
   return new Promise<RunResult>((resolve, reject) => {
     let child: ChildProcess;
     try {
-      child = spawnFn(command, args, { shell: false, stdio: ["ignore", "pipe", "pipe"], ...spawnOpts });
+      // T08 F-D04: detached (its own process group on POSIX) so the whole
+      // descendant tree can be signalled on timeout/abort.
+      child = spawnFn(command, args, {
+        shell: false,
+        stdio: ["ignore", "pipe", "pipe"],
+        detached: process.platform !== "win32",
+        ...spawnOpts,
+      });
     } catch (err) {
       reject(new EcfError("internal", `failed to spawn ${command}: ${err instanceof Error ? err.message : String(err)}`));
       return;
@@ -134,18 +152,23 @@ function runChild(
       killed = true;
       if (reason === "timeout") timedOut = true;
       else aborted = true;
-      try {
-        child.kill("SIGTERM");
-      } catch {
-        /* already gone */
-      }
-      // SIGKILL after grace if the process ignores SIGTERM.
-      graceTimer = setTimeout(() => {
+      // Whole-tree signal first (descendants included), direct child as fallback.
+      killProcessTree(child.pid, "SIGTERM", () => {
         try {
-          child.kill("SIGKILL");
+          child.kill("SIGTERM");
         } catch {
           /* already gone */
         }
+      });
+      // SIGKILL after grace if the process ignores SIGTERM.
+      graceTimer = setTimeout(() => {
+        killProcessTree(child.pid, "SIGKILL", () => {
+          try {
+            child.kill("SIGKILL");
+          } catch {
+            /* already gone */
+          }
+        });
       }, policy.killGraceMs);
     };
 
@@ -343,10 +366,17 @@ export class CliContainerRuntime implements ContainerRuntime {
     });
   }
 
-  /** Best-effort removal of leftover job containers (label ecf-job-id). */
-  async cleanup(): Promise<void> {
+  /**
+   * T08 F-D06: remove leftover containers for the EXACT execution identity
+   * (`label=ecf-job-id=<jobId>`). A call without an identity performs NO
+   * daemon calls at all — an unscoped label sweep could delete another job's
+   * containers and is forbidden.
+   */
+  async cleanup(scope?: CleanupScope): Promise<void> {
+    const jobId = scope?.jobId;
+    if (jobId == null || jobId === "") return;
     try {
-      const ps = await this.exec(["ps", "-q", "--filter", "label=ecf-job-id"]);
+      const ps = await this.exec(["ps", "-q", "--filter", `label=ecf-job-id=${jobId}`]);
       const ids = ps.stdout
         .split(/\r?\n/)
         .map((s) => s.trim())

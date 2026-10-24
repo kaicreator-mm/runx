@@ -49,6 +49,8 @@ import type {
   RevisionBackedJobResolution,
 } from "./oci-gated-runtime.ts";
 import type { RunResult } from "./runtime.ts";
+import { ExecutionSupervisor, SupervisedExecutionFailure } from "./supervisor/index.ts";
+import type { SupervisedMonitorOutcome, SupervisedTeardownResult } from "./supervisor/index.ts";
 import type { V06AgentRunningProof } from "./v06-service-running-evidence.ts";
 import {
   CheckpointSaveCaptureCommandSchema,
@@ -128,6 +130,14 @@ export interface EnvironmentRunnerDeps {
   capability?: EnvironmentAgentCapability;
   incarnationId?: string;
   pollIntervalMs?: number;
+  /**
+   * T08 F-D01/F-D02: the shared execution lifecycle authority (the SAME
+   * instance the Job lane composes). Omitted ⇒ an internal supervisor is
+   * composed; production wiring (main.ts) shares one across both lanes so
+   * gated Environment executions get Job-equivalent budget/counter/heartbeat
+   * monitoring with fail-closed failures.
+   */
+  supervisor?: ExecutionSupervisor;
   warn?: (message: string) => void;
 }
 
@@ -564,6 +574,7 @@ export class EnvironmentRunner {
   private readonly workspaceBase: string;
   private readonly pollIntervalMs: number;
   private readonly warn: (message: string) => void;
+  private readonly supervisor: ExecutionSupervisor;
   private readonly completed = new Map<string, EnvironmentAgentResult>();
   private readonly duplicateDeliveries: EnvironmentDuplicateDeliveryObservation[] = [];
   // CHK002: one registered Save-capture handler; strict deps, no release path.
@@ -579,6 +590,9 @@ export class EnvironmentRunner {
   } | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private busy = false;
+  // T08 F-D04: the in-flight execution's abort fence + drain handshake.
+  private currentAbort: AbortController | null = null;
+  private readonly drainedWaiters: Array<() => void> = [];
   // Lifecycle-Convergence #5 (#230): per-owner quiescence fence. ENV003 K3/K4
   // scope the single bounded execution lane to the runner ("permits at most
   // one bounded Environment execution at a time"), while the checkpoint/
@@ -612,6 +626,7 @@ export class EnvironmentRunner {
     this.capability = deps.capability ?? environmentCapabilityFromOci(deps.oci);
     this.pollIntervalMs = deps.pollIntervalMs ?? 1000;
     this.warn = deps.warn ?? (() => {});
+    this.supervisor = deps.supervisor ?? new ExecutionSupervisor({ warn: (m) => this.warn(m) });
   }
 
   start(): void {
@@ -629,6 +644,36 @@ export class EnvironmentRunner {
     if (this.timer == null) return;
     clearInterval(this.timer);
     this.timer = null;
+  }
+
+  /** Abort the in-flight execution (reaper/release semantics, §17.3-style). */
+  abortCurrent(reason = "environment execution aborted by agent"): void {
+    if (this.currentAbort && !this.currentAbort.signal.aborted) {
+      this.currentAbort.abort(new Error(reason));
+    }
+  }
+
+  /**
+   * T08 F-D04: stop the poll loops, ABORT the in-flight workload and resolve
+   * only once every owner command has settled — including its true-idle
+   * teardown. Stop never abandons in-flight work.
+   */
+  async abortAndDrain(reason = "environment runner drain"): Promise<void> {
+    this.stop();
+    this.abortCurrent(reason);
+    if (this.busy || this.inFlightOwners.size > 0) {
+      await new Promise<void>((resolve) => this.drainedWaiters.push(resolve));
+    }
+  }
+
+  /** True when every owner command has settled (drain handshake state). */
+  private idleNow(): boolean {
+    return !this.busy && this.inFlightOwners.size === 0;
+  }
+
+  private flushDrainedWaiters(): void {
+    if (!this.idleNow()) return;
+    for (const done of this.drainedWaiters.splice(0)) done();
   }
 
   async runOnce(): Promise<EnvironmentAgentResultAck | null> {
@@ -674,6 +719,7 @@ export class EnvironmentRunner {
       return await this.transport.result(validated);
     } finally {
       this.busy = false;
+      this.flushDrainedWaiters();
     }
   }
 
@@ -730,6 +776,7 @@ export class EnvironmentRunner {
       const remaining = (this.inFlightOwners.get(key) ?? 1) - 1;
       if (remaining <= 0) this.inFlightOwners.delete(key);
       else this.inFlightOwners.set(key, remaining);
+      this.flushDrainedWaiters();
     }
   }
 
@@ -1129,13 +1176,25 @@ export class EnvironmentRunner {
     }
   }
 
+  /**
+   * T08 F-D01/F-D02: the Environment EXECUTION lane runs through the shared
+   * ExecutionSupervisor — the same prepare → (watchdog handoff) → monitored
+   * launch → abort-drain → verified-teardown → collection → terminal ladder
+   * the Job lanes use. Gated Environment executions therefore get
+   * Job-equivalent budget/counter/heartbeat monitoring: a monitor tick error,
+   * a budget TERMINATE, a failed-closed outcome or a dead watchdog aborts the
+   * in-flight workload and yields an AMBIGUOUS result after the verified
+   * true-idle teardown (never TERMINAL on a fail-closed path).
+   */
   private async execute(command: EnvironmentExecuteCommand): Promise<EnvironmentAgentResult> {
     const workspace = ownerWorkspacePath(this.workspaceBase, command);
-    let prepared: OciGatedPrepared | null = null;
     const stdout = new BoundedText();
     const stderr = new BoundedText();
-    let runResult: RunResult | null = null;
-    let executionError: unknown = null;
+    let prepared: OciGatedPrepared | null = null;
+    let lastTeardown: Awaited<ReturnType<EnvironmentOciRuntime["teardown"]>> | null = null;
+    let stdoutRef: string | null = null;
+    let stderrRef: string | null = null;
+    const identity = gateIdentity(command, this.agentEpoch);
 
     try {
       if (command.v06_service_id != null &&
@@ -1144,90 +1203,152 @@ export class EnvironmentRunner {
         throw new EcfError("validation", "Service execution requires a supported Agent transport");
       }
       await this.assertWorkspaceRootCurrent(workspace);
-      const resolution = ociResolution(command, this.agentEpoch);
-      const support = this.oci.supports(resolution);
-      if (!support.supported) throw new EcfError("validation", support.reason);
-      prepared = await this.oci.prepare({
-        identity: gateIdentity(command, this.agentEpoch),
-        owner: environmentOwner(command),
-        spec: command.network,
-        intent: command.gate,
-        resolution,
-        workspace,
-      });
-      runResult = await this.oci.launch(prepared, {
-        command: command.execution.command,
-        env: command.execution.env,
-        workdir: command.execution.workdir ?? null,
-        timeoutSeconds: command.execution.timeout_seconds,
-        onStdout: (chunk) => stdout.append(chunk),
-        onStderr: (chunk) => stderr.append(chunk),
-        ...(command.v06_service_id != null &&
-            command.allocation.kind === "lease" &&
-            this.transport.publishV06ServiceRunning != null ? {
-          v06ServiceRunning: {
-            service_id: command.v06_service_id,
-            execution_id: command.execution_id,
-            lease_id: command.allocation.lease_id,
-            epoch: command.allocation.epoch,
-            agent_incarnation_id: command.agent_incarnation_id,
-            publishVerified: (proof: V06AgentRunningProof) =>
-              this.transport.publishV06ServiceRunning!(proof),
+      const result = await this.supervisor.run<OciGatedPrepared, EnvironmentAgentResult>({
+        name: `environment:${command.env_id}:${command.execution_id}`,
+        prepare: async () => {
+          const resolution = ociResolution(command, this.agentEpoch);
+          const support = this.oci.supports(resolution);
+          if (!support.supported) throw new EcfError("validation", support.reason);
+          const p = await this.oci.prepare({
+            identity,
+            owner: environmentOwner(command),
+            spec: command.network,
+            intent: command.gate,
+            resolution,
+            workspace,
+          });
+          prepared = p;
+          return p;
+        },
+        monitor: (p) => ({
+          tick: async (): Promise<SupervisedMonitorOutcome> => {
+            const out = await p.gate.monitorTick();
+            if (out.kind === "ok") return { kind: "ok" };
+            if (out.kind === "budget") return { kind: "budget", action: out.action, actionId: out.actionId, externalBytes: out.externalBytes };
+            if (out.kind === "terminate") return { kind: "terminate", actionId: out.actionId, externalBytes: out.externalBytes };
+            return { kind: "failed-closed", detail: out.detail };
           },
-        } : {}),
+        }),
+        watchdogBinding: (p) => ({
+          jobId: identity.jobId,
+          netnsName: p.gate.binding.netnsName,
+          vethHost: p.gate.binding.vethHost,
+          netnsPid: p.target.namespacePid,
+        }),
+        launch: async (p, { signal }) => this.oci.launch(p, {
+          command: command.execution.command,
+          env: command.execution.env,
+          workdir: command.execution.workdir ?? null,
+          timeoutSeconds: command.execution.timeout_seconds,
+          abortSignal: signal,
+          onStdout: (chunk) => stdout.append(chunk),
+          onStderr: (chunk) => stderr.append(chunk),
+          ...(command.v06_service_id != null &&
+              command.allocation.kind === "lease" &&
+              this.transport.publishV06ServiceRunning != null ? {
+            v06ServiceRunning: {
+              service_id: command.v06_service_id,
+              execution_id: command.execution_id,
+              lease_id: command.allocation.lease_id,
+              epoch: command.allocation.epoch,
+              agent_incarnation_id: command.agent_incarnation_id,
+              publishVerified: (proof: V06AgentRunningProof) =>
+                this.transport.publishV06ServiceRunning!(proof),
+            },
+          } : {}),
+        }),
+        teardown: async (p, phase, runResult): Promise<SupervisedTeardownResult> => {
+          const td = await this.oci.teardown(
+            p,
+            phase === "terminal" && runResult != null && !runResult.aborted
+              ? "environment command terminal"
+              : "environment command failed",
+          );
+          lastTeardown = td;
+          return {
+            verified: td.verified,
+            describe: () =>
+              `workloadAbsent=${td.workloadAbsent}, gate=${td.gate.method}/verified=${td.gate.verified}, holderAbsent=${td.holderAbsent}`,
+          };
+        },
+        collect: async () => {
+          const prefix = `environments/${workspaceIdentity(command)}/executions/${command.execution_id}`;
+          stdoutRef = `${prefix}/stdout.txt`;
+          stderrRef = `${prefix}/stderr.txt`;
+          await this.storage.put(stdoutRef, Buffer.from(stdout.text(), "utf8"), "text/plain; charset=utf-8");
+          await this.storage.put(stderrRef, Buffer.from(stderr.text(), "utf8"), "text/plain; charset=utf-8");
+        },
+        terminal: async (_p, runResult, outcome) => {
+          // Fail-closed paths are NEVER TERMINAL: monitor violations and
+          // drain/abort requests surface as AMBIGUOUS with verified idle facts.
+          if (outcome.monitorViolation != null) {
+            throw new EcfError("validation", `environment execution failed closed: ${outcome.monitorViolation}`);
+          }
+          if (runResult.aborted) {
+            throw new EcfError("validation", `execution aborted before natural completion (drain/abort): ${runResult.signal ?? "abort requested"}`);
+          }
+          const proof = lastTeardown != null ? trueIdle(lastTeardown) : null;
+          if (proof == null) {
+            throw new EcfError("internal", "owned workload/container/gate true idle was not positively verified");
+          }
+          return {
+            command_kind: "execute",
+            command_id: command.command_id,
+            env_id: command.env_id,
+            generation: command.generation,
+            owner_id: command.owner_id,
+            agent_incarnation_id: command.agent_incarnation_id,
+            op_id: command.op_id,
+            execution_id: command.execution_id,
+            allocation: command.allocation,
+            status: "TERMINAL",
+            idle: proof,
+            outcome: { exit_code: runResult?.exitCode ?? null, stdout_ref: stdoutRef, stderr_ref: stderrRef },
+          };
+        },
+      }, {
+        // The lane's abort fence (abortAndDrain/abortCurrent) drives the
+        // supervisor's launch signal.
+        onAbortController: (controller) => {
+          this.currentAbort = controller;
+        },
       });
+      return result;
     } catch (error) {
-      executionError = error;
+      const idle = lastTeardown != null ? idleObservation(lastTeardown) : undefined;
+      return this.executeAmbiguous(command, this.executionFailurePrefix(error), error, stdoutRef, stderrRef, idle);
+    } finally {
+      this.currentAbort = null;
     }
-
-    if (prepared == null) {
-      return this.executeAmbiguous(command, "gated OCI prepare did not yield a teardown handle", executionError, null, null);
+  }
+  /**
+   * Preserves the ENV003 AMBIGUOUS reason taxonomy through the supervised
+   * phases: the prefix names the phase where the execution left the
+   * well-understood path (prepare / launch+cleanup / true-idle / persistence).
+   */
+  private executionFailurePrefix(error: unknown): string {
+    if (!(error instanceof SupervisedExecutionFailure)) {
+      // Raw prepare-stage refusals (service transport check, workspace root
+      // currentness, capability) never produced a prepared handle.
+      return "gated OCI prepare did not yield a teardown handle";
     }
-
-    let teardown;
-    try {
-      teardown = await this.oci.teardown(prepared,
-        executionError == null ? "environment command terminal" : "environment command failed");
-    } catch (error) {
-      return this.executeAmbiguous(command, "gated OCI teardown threw before true-idle proof", error, null, null);
+    const td = error.teardownResult;
+    switch (error.phase) {
+      case "launch":
+        if (td == null) return "gated OCI teardown threw before true-idle proof";
+        return td.verified
+          ? "execution failed with cleanup verified but process outcome was not returned"
+          : "owned workload/container/gate true idle was not positively verified";
+      case "teardown":
+        return td == null
+          ? "gated OCI teardown threw before true-idle proof"
+          : "owned workload/container/gate true idle was not positively verified";
+      case "collect":
+        return "private output persistence failed after execution";
+      default:
+        // watchdog / terminal: the fail-closed message itself is the reason.
+        return error.message;
     }
-    const proof = trueIdle(teardown);
-    if (proof == null) {
-      return this.executeAmbiguous(command, "owned workload/container/gate true idle was not positively verified",
-        executionError, null, null, idleObservation(teardown));
-    }
-
-    let stdoutRef: string | null = null;
-    let stderrRef: string | null = null;
-    try {
-      const prefix = `environments/${workspaceIdentity(command)}/executions/${command.execution_id}`;
-      stdoutRef = `${prefix}/stdout.txt`;
-      stderrRef = `${prefix}/stderr.txt`;
-      await this.storage.put(stdoutRef, Buffer.from(stdout.text(), "utf8"), "text/plain; charset=utf-8");
-      await this.storage.put(stderrRef, Buffer.from(stderr.text(), "utf8"), "text/plain; charset=utf-8");
-    } catch (error) {
-      return this.executeAmbiguous(command, "private output persistence failed after execution", error,
-        stdoutRef, stderrRef, proof);
-    }
-
-    if (executionError != null) {
-      return this.executeAmbiguous(command, "execution failed with cleanup verified but process outcome was not returned",
-        executionError, stdoutRef, stderrRef, proof);
-    }
-    return {
-      command_kind: "execute",
-      command_id: command.command_id,
-      env_id: command.env_id,
-      generation: command.generation,
-      owner_id: command.owner_id,
-      agent_incarnation_id: command.agent_incarnation_id,
-      op_id: command.op_id,
-      execution_id: command.execution_id,
-      allocation: command.allocation,
-      status: "TERMINAL",
-      idle: proof,
-      outcome: { exit_code: runResult?.exitCode ?? null, stdout_ref: stdoutRef, stderr_ref: stderrRef },
-    };
   }
 
   private executeAmbiguous(
