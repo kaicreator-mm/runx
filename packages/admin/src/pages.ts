@@ -168,30 +168,78 @@ const CLIENT_JS = `<script>
   }
   if (interval) setInterval(refreshPartial, interval);
 
-  /* ---- 日志跟随:页面存在 #logs[data-follow] 时每 3 秒拉取最新内容,仅贴底时替换 ----
-     每轮重新查询容器(而不是一次性 bind),整页局部刷新替换 main 后自动重新生效;
-     用户向上滚动(离底 > 30px)时暂停替换,重新滚到底即恢复跟随。 */
+  /* ---- 日志跟随:页面存在 #logs[data-follow] 时每 3 秒拉取最新内容 ----
+     T06 F-G02 增量分页:容器带 data-last-seq 游标时,每轮只拉 after_seq=游标
+     之后的有界一页并追加(传输量恒有界,不再整段历史重传/重渲);
+     无游标的旧页面保持整段替换行为。仅贴底时拉取/追加,上滚暂停,
+     重新滚到底即恢复并一次补齐。追加后 DOM 超过 MAX_DOM_LINES 时裁掉最旧的。 */
   var followBusy = false;
+  var MAX_DOM_LINES = 4000;
   setInterval(async function () {
     if (document.hidden || followBusy) return;
     var logs = document.querySelector('#logs[data-follow]');
     if (!logs) return;
+    var cursor = logs.getAttribute("data-last-seq");
+    if (cursor == null) {
+      // 旧版整段替换(无游标页面,行为不变)。
+      var atBottom0 = logs.scrollTop + logs.clientHeight >= logs.scrollHeight - 30;
+      followBusy = true;
+      try {
+        var resp0 = await fetch(location.href);
+        if (!resp0.ok) return;
+        var doc0 = new DOMParser().parseFromString(await resp0.text(), "text/html");
+        var fresh0 = doc0.querySelector('#logs[data-follow]');
+        logs = document.querySelector('#logs[data-follow]'); // 拉取期间 main 可能已被局部刷新替换,重新取
+        if (!fresh0 || !logs) return;
+        if (fresh0.innerHTML === logs.innerHTML) {
+          if (atBottom0) logs.scrollTop = logs.scrollHeight;
+          return;
+        }
+        if (!atBottom0) return; // 用户上滚中,暂停
+        logs.innerHTML = fresh0.innerHTML;
+        logs.scrollTop = logs.scrollHeight; // 保持贴底
+      } catch (_) {
+        /* 网络/解析失败静默跳过,下一轮再试 */
+      } finally {
+        followBusy = false;
+      }
+      return;
+    }
+    // 增量分支:只取游标之后的新行。
     var atBottom = logs.scrollTop + logs.clientHeight >= logs.scrollHeight - 30;
+    if (!atBottom) return; // 上滚中暂停,游标保持不动,滚回底部后一次补齐
     followBusy = true;
     try {
-      var resp = await fetch(location.href);
+      var url = new URL(location.href);
+      if (cursor !== "") {
+        url.searchParams.set("after_seq", cursor); // 真实游标:取 seq > cursor 的一页
+      } else {
+        url.searchParams.delete("after_seq"); // 空游标=从头取第一页(谓词是 seq > after_seq,字面 0 会漏掉 seq 0)
+      }
+      var resp = await fetch(url);
       if (!resp.ok) return;
       var doc = new DOMParser().parseFromString(await resp.text(), "text/html");
       var fresh = doc.querySelector('#logs[data-follow]');
       logs = document.querySelector('#logs[data-follow]'); // 拉取期间 main 可能已被局部刷新替换,重新取
       if (!fresh || !logs) return;
-      if (fresh.innerHTML === logs.innerHTML) {
-        if (atBottom) logs.scrollTop = logs.scrollHeight;
-        return;
+      var freshCursor = fresh.getAttribute("data-last-seq");
+      if (freshCursor == null) return; // 服务端页面无游标:不追加,下一轮再试
+      // 首批新行到达时移除「暂无输出」占位符(唯一非 DIV 子元素)。
+      if (logs.children.length === 1 && logs.children[0].tagName !== "DIV") {
+        logs.removeChild(logs.children[0]);
       }
-      if (!atBottom) return; // 用户上滚中,暂停
-      logs.innerHTML = fresh.innerHTML;
-      logs.scrollTop = logs.scrollHeight; // 保持贴底
+      var added = 0;
+      for (var i = 0; i < fresh.children.length; i++) {
+        var node = fresh.children[i];
+        if (node.tagName !== "DIV") continue; // 跳过「暂无输出」占位符
+        logs.appendChild(document.importNode(node, true));
+        added++;
+      }
+      if (added > 0) {
+        logs.setAttribute("data-last-seq", freshCursor);
+        while (logs.children.length > MAX_DOM_LINES) logs.removeChild(logs.firstElementChild);
+        logs.scrollTop = logs.scrollHeight; // 保持贴底
+      }
     } catch (_) {
       /* 网络/解析失败静默跳过,下一轮再试 */
     } finally {

@@ -13,6 +13,14 @@ export class CpError extends Error {
   }
 }
 
+/**
+ * T06 F-G02: bounded incremental CP log reads. The Admin side mirrors the CP
+ * LogsQuerySchema ceiling (control-plane store LOG_LIST_MAX_LIMIT); hostile
+ * or garbage inputs are clamped here so no caller can request the whole
+ * history through this client.
+ */
+export const CP_LOG_LIST_MAX_LIMIT = 1000;
+
 export interface CpClientOptions {
   fetchImpl?: typeof fetch;
   adminToken?: string;
@@ -92,8 +100,26 @@ export class CpClient {
   getJob(id: string): Promise<unknown> {
     return this.call("GET", `/v1/jobs/${encodeURIComponent(id)}`);
   }
-  getJobLogs(id: string, afterSeq = 0): Promise<unknown> {
-    return this.call("GET", `/v1/jobs/${encodeURIComponent(id)}/logs?after_seq=${afterSeq}`);
+  /**
+   * Bounded incremental log page (T06 F-G02): fetch entries after the
+   * continuation cursor, capped at an explicit `limit` (clamped to
+   * CP_LOG_LIST_MAX_LIMIT; an invalid limit is omitted so the CP applies its
+   * own bounded default). Cursor semantics match the CP/store predicate
+   * `seq > after_seq`: an absent/invalid cursor omits the param entirely so
+   * the read starts at the beginning (seq 0); a present cursor — 0 included —
+   * is a real boundary (seq 0 itself is then excluded, e.g. the follow poll
+   * after a window that already rendered seq 0).
+   */
+  getJobLogs(id: string, afterSeq?: number, limit?: number): Promise<unknown> {
+    const qs = new URLSearchParams();
+    if (typeof afterSeq === "number" && Number.isSafeInteger(afterSeq) && afterSeq >= 0) {
+      qs.set("after_seq", String(afterSeq));
+    }
+    if (typeof limit === "number" && Number.isInteger(limit) && limit >= 1) {
+      qs.set("limit", String(Math.min(limit, CP_LOG_LIST_MAX_LIMIT)));
+    }
+    const suffix = qs.size > 0 ? `?${qs.toString()}` : "";
+    return this.call("GET", `/v1/jobs/${encodeURIComponent(id)}/logs${suffix}`);
   }
   getJobEvidence(id: string): Promise<unknown> {
     return this.call("GET", `/v1/jobs/${encodeURIComponent(id)}/evidence`);

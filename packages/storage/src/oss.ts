@@ -253,6 +253,14 @@ function unquoteEtag(value: string | undefined): string | undefined {
 const LIST_PAGE_SIZE = 1000;
 const MAX_LIST_PAGES = 10_000; // 10M objects safety valve
 
+/**
+ * Explicit signed URL TTL ceiling (T06 F-G03): §16.3 access is SHORT-LIVED.
+ * 7 days is the Aliyun OSS presign protocol maximum; nothing may sign beyond
+ * it, and callers should keep well below. Enforced with a typed error at sign
+ * time for both read and write modes.
+ */
+export const MAX_SIGNED_URL_TTL_SECONDS = 7 * 24 * 60 * 60;
+
 export class OssBackend implements StorageBackend {
   readonly scheme = "oss" as const;
   readonly bucket: string;
@@ -371,7 +379,10 @@ export class OssBackend implements StorageBackend {
 
   /**
    * Short-lived signed access (§16.3): read => pre-signed GET, write =>
-   * pre-signed PUT, both expiring after ttlSeconds.
+   * pre-signed PUT, both expiring after ttlSeconds. Bounded contract (T06
+   * F-G03): `mode` must be exactly "read"|"write" and ttlSeconds a positive
+   * integer capped at MAX_SIGNED_URL_TTL_SECONDS — out-of-bounds values fail
+   * with a typed validation error before the provider client is asked to sign.
    */
   async getSignedUrl(
     key: string,
@@ -379,8 +390,18 @@ export class OssBackend implements StorageBackend {
     mode: "read" | "write",
   ): Promise<string | undefined> {
     assertSafeKey(key);
-    if (!Number.isInteger(ttlSeconds) || ttlSeconds <= 0) {
-      throw new EcfError("validation", `ttlSeconds must be a positive integer, got ${ttlSeconds}`);
+    if (mode !== "read" && mode !== "write") {
+      throw new EcfError("validation", `signed URL mode must be "read" or "write", got ${JSON.stringify(String(mode))}`);
+    }
+    if (
+      !Number.isInteger(ttlSeconds) ||
+      ttlSeconds <= 0 ||
+      ttlSeconds > MAX_SIGNED_URL_TTL_SECONDS
+    ) {
+      throw new EcfError(
+        "validation",
+        `ttlSeconds must be a positive integer <= ${MAX_SIGNED_URL_TTL_SECONDS}, got ${ttlSeconds}`,
+      );
     }
     try {
       return this.client.signatureUrl(key, {

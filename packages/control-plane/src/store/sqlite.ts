@@ -386,6 +386,25 @@ export function resumeReleaseEffectFact(allocationId: string, effectKey: string)
   return `${RESUME_RELEASE_FACT_PREFIX}${allocationId}:${effectKey}`;
 }
 
+// ---------------------------------------------------------------------------
+// Bounded log reads (T06 F-G02)
+// ---------------------------------------------------------------------------
+
+/**
+ * Default log page size for listLogs — every read is bounded, including calls
+ * that omit `limit` (e.g. the gateway job.logs surface and API calls without
+ * an explicit limit). The Admin log view pages forward from here.
+ */
+export const LOG_LIST_DEFAULT_LIMIT = 200;
+/** Hard ceiling for an explicit listLogs limit; larger requests are clamped. */
+export const LOG_LIST_MAX_LIMIT = 1000;
+
+/** Clamp an explicit (possibly garbage) limit into [1, LOG_LIST_MAX_LIMIT]. */
+export function clampLogListLimit(limit?: number): number {
+  if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1) return LOG_LIST_DEFAULT_LIMIT;
+  return Math.min(limit, LOG_LIST_MAX_LIMIT);
+}
+
 
 // ---------------------------------------------------------------------------
 // Row decoding helpers
@@ -1369,10 +1388,13 @@ export class SqliteStore implements Store {
       ) > 0
     );
   }
-  listLogs(jobId: string, afterSeq?: number): LogEntry[] {
+  listLogs(jobId: string, afterSeq?: number, limit?: number): LogEntry[] {
+    // T06 F-G02: every read is a bounded page — SQL LIMIT is unconditional so
+    // no caller (Admin pagination included) can pull the full history.
+    const bounded = clampLogListLimit(limit);
     return afterSeq === undefined
-      ? this.all(`SELECT * FROM jobs_logs WHERE job_id = ? ORDER BY seq ASC`, jobId).map(rowToLog)
-      : this.all(`SELECT * FROM jobs_logs WHERE job_id = ? AND seq > ? ORDER BY seq ASC`, jobId, afterSeq).map(
+      ? this.all(`SELECT * FROM jobs_logs WHERE job_id = ? ORDER BY seq ASC LIMIT ?`, jobId, bounded).map(rowToLog)
+      : this.all(`SELECT * FROM jobs_logs WHERE job_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?`, jobId, afterSeq, bounded).map(
           rowToLog,
         );
   }

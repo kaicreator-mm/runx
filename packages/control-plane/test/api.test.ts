@@ -5,6 +5,7 @@
  */
 import { beforeEach, describe, expect, it } from "vitest";
 import { signAgentToken } from "@ecf/contracts";
+import { LOG_LIST_DEFAULT_LIMIT } from "../src/store/sqlite.ts";
 import { HOME_REGION, TEST_SECRET, makeHarness, makeNode, makeOffer, makeSpec } from "./fakes.ts";
 import type { Harness } from "./fakes.ts";
 
@@ -98,6 +99,97 @@ describe("HTTP API", () => {
     expect(after.json().logs.map((l: { seq: number }) => l.seq)).toEqual([2]);
     const missing = await h.api.inject({ method: "GET", url: "/v1/jobs/nope/logs" });
     expect(missing.statusCode).toBe(404);
+  });
+
+  it("GET /v1/jobs/:id/logs honors a bounded limit and stable seq order (T06 F-G02)", async () => {
+    const created = await h.api.inject({ method: "POST", url: "/v1/jobs", payload: makeSpec() });
+    const jobId = created.json().job.job_id as string;
+    for (let seq = 0; seq < 5; seq++) {
+      h.store.insertLog({ job_id: jobId, seq, stream: "stdout", text: `line-${seq}`, at: h.clock.now });
+    }
+
+    // Explicit limit pages forward in stable ascending seq order.
+    const page1 = await h.api.inject({ method: "GET", url: `/v1/jobs/${jobId}/logs?limit=2` });
+    expect(page1.statusCode).toBe(200);
+    expect(page1.json().logs.map((l: { seq: number }) => l.seq)).toEqual([0, 1]);
+
+    // Continuation: after_seq = last seq of the previous page, no overlap.
+    const page2 = await h.api.inject({ method: "GET", url: `/v1/jobs/${jobId}/logs?limit=2&after_seq=1` });
+    expect(page2.json().logs.map((l: { seq: number }) => l.seq)).toEqual([2, 3]);
+
+    const page3 = await h.api.inject({ method: "GET", url: `/v1/jobs/${jobId}/logs?limit=2&after_seq=3` });
+    expect(page3.json().logs.map((l: { seq: number }) => l.seq)).toEqual([4]);
+
+    // Walking all pages covers the whole history exactly once.
+    const walked = [
+      ...page1.json().logs,
+      ...page2.json().logs,
+      ...page3.json().logs,
+    ].map((l: { seq: number }) => l.seq);
+    expect(walked).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  it("GET /v1/jobs/:id/logs applies a bounded default limit when limit is omitted (T06 F-G02)", async () => {
+    const created = await h.api.inject({ method: "POST", url: "/v1/jobs", payload: makeSpec() });
+    const jobId = created.json().job.job_id as string;
+    for (let seq = 0; seq < LOG_LIST_DEFAULT_LIMIT + 50; seq++) {
+      h.store.insertLog({ job_id: jobId, seq, stream: "stdout", text: `line-${seq}`, at: h.clock.now });
+    }
+
+    // No params: at most the bounded default — never the full history.
+    const res = await h.api.inject({ method: "GET", url: `/v1/jobs/${jobId}/logs` });
+    expect(res.statusCode).toBe(200);
+    const logs = res.json().logs;
+    expect(logs).toHaveLength(LOG_LIST_DEFAULT_LIMIT);
+    expect(logs[0].seq).toBe(0);
+    expect(logs[logs.length - 1].seq).toBe(LOG_LIST_DEFAULT_LIMIT - 1);
+
+    // Continuation reaches the tail.
+    const tail = await h.api.inject({
+      method: "GET",
+      url: `/v1/jobs/${jobId}/logs?after_seq=${LOG_LIST_DEFAULT_LIMIT - 1}`,
+    });
+    expect(tail.json().logs).toHaveLength(50);
+  });
+
+  it("GET /v1/jobs/:id/logs rejects out-of-bounds or malformed limit/after_seq with typed 400 (T06 F-G02)", async () => {
+    const created = await h.api.inject({ method: "POST", url: "/v1/jobs", payload: makeSpec() });
+    const jobId = created.json().job.job_id as string;
+    for (const bad of ["limit=0", "limit=-3", "limit=1001", "limit=1000000", "limit=abc", "after_seq=-1", "after_seq=1.5"]) {
+      const res = await h.api.inject({ method: "GET", url: `/v1/jobs/${jobId}/logs?${bad}` });
+      expect(res.statusCode, bad).toBe(400);
+      expect(res.json().error.code, bad).toBe("validation");
+    }
+  });
+
+  it("GET /v1/jobs/:id/logs multi-page walk: every seq exactly once, no gap/overlap at boundaries (T06 F-G02)", async () => {
+    const job = await h.api.inject({ method: "POST", url: "/v1/jobs", payload: makeSpec() });
+    const jobId = job.json().job.job_id as string;
+    const TOTAL = 450;
+    const PAGE = 200; // → windows [0..199][200..399][400..449]
+    for (let seq = 0; seq < TOTAL; seq++) {
+      h.store.insertLog({ job_id: jobId, seq, stream: "stdout", text: `line-${seq}`, at: h.clock.now });
+    }
+
+    // Walk exactly like the Admin does: continuation cursor = last seq of the
+    // previous page (NOT last+1 — the store predicate is `seq > after_seq`).
+    const seen: number[] = [];
+    let cursor: number | undefined;
+    let pages = 0;
+    for (;;) {
+      const suffix = cursor === undefined ? "" : `&after_seq=${cursor}`;
+      const res = await h.api.inject({ method: "GET", url: `/v1/jobs/${jobId}/logs?limit=${PAGE}${suffix}` });
+      expect(res.statusCode).toBe(200);
+      const logs = res.json().logs as { seq: number }[];
+      pages++;
+      for (const l of logs) seen.push(l.seq);
+      if (logs.length < PAGE) break;
+      cursor = logs[logs.length - 1]!.seq;
+      expect(pages).toBeLessThan(10);
+    }
+    // Exact, ordered, gap-free, duplicate-free coverage of the whole history.
+    expect(seen).toEqual(Array.from({ length: TOTAL }, (_, i) => i));
+    expect(pages).toBe(3);
   });
 
   it("GET /v1/jobs/:id/artifacts lists stored artifacts", async () => {

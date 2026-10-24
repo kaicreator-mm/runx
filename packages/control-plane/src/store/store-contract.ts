@@ -281,7 +281,13 @@ export interface Store {
 
   /** INSERT OR IGNORE by (job_id, seq) — duplicates/out-of-order safe. */
   insertLog(entry: LogEntry): boolean;
-  listLogs(jobId: string, afterSeq?: number): LogEntry[];
+  /**
+   * Bounded log page (T06 F-G02), ascending stable seq order: entries with
+   * seq > afterSeq (all when omitted), capped at `limit` (LOG_LIST_DEFAULT_LIMIT
+   * when omitted, clamped to LOG_LIST_MAX_LIMIT). Never returns the full
+   * history in one call — readers continue from the last seq they received.
+   */
+  listLogs(jobId: string, afterSeq?: number, limit?: number): LogEntry[];
 
   insertArtifact(artifact: ArtifactRecord): boolean;
   listArtifacts(jobId: string): ArtifactRecord[];

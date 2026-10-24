@@ -8,7 +8,7 @@ import type {
   OssListV2Result,
   OssBackendConfig,
 } from "../src/oss.ts";
-import { OssBackend, buildOssClientOptions, buildOssEndpoint, normalizeOssRegion } from "../src/oss.ts";
+import { MAX_SIGNED_URL_TTL_SECONDS, OssBackend, buildOssClientOptions, buildOssEndpoint, normalizeOssRegion } from "../src/oss.ts";
 
 // ---------------------------------------------------------------------------
 // Mock client (no network — CONVENTIONS rule 7)
@@ -381,5 +381,42 @@ describe("OssBackend.getSignedUrl", () => {
     await expect(backend.getSignedUrl("k", 60, "read")).rejects.toMatchObject({
       code: "provider_error",
     });
+  });
+});
+
+describe("OssBackend signed URL bounds (T06 F-G03)", () => {
+  it("rejects ttl above the explicit maximum with a typed error, in both read and write modes", async () => {
+    const client = createMockOssClient();
+    const backend = makeBackend(client);
+    await expect(backend.getSignedUrl("k", MAX_SIGNED_URL_TTL_SECONDS + 1, "read")).rejects.toMatchObject({
+      code: "validation",
+    });
+    await expect(backend.getSignedUrl("k", Number.MAX_SAFE_INTEGER, "write")).rejects.toMatchObject({
+      code: "validation",
+    });
+    // Rejected before the provider client is ever asked to sign.
+    expect(client.signatureUrl).not.toHaveBeenCalled();
+  });
+
+  it("accepts the boundary ttl exactly at the maximum", async () => {
+    const client = createMockOssClient();
+    const backend = makeBackend(client);
+    await backend.getSignedUrl("k", MAX_SIGNED_URL_TTL_SECONDS, "read");
+    expect(client.signatureUrl).toHaveBeenCalledWith("k", {
+      expires: MAX_SIGNED_URL_TTL_SECONDS,
+      method: "GET",
+    });
+  });
+
+  it("rejects unknown storage modes at runtime before signing", async () => {
+    const client = createMockOssClient();
+    const backend = makeBackend(client);
+    await expect(backend.getSignedUrl("k", 60, "delete" as never)).rejects.toMatchObject({
+      code: "validation",
+    });
+    await expect(backend.getSignedUrl("k", 60, "" as never)).rejects.toMatchObject({
+      code: "validation",
+    });
+    expect(client.signatureUrl).not.toHaveBeenCalled();
   });
 });

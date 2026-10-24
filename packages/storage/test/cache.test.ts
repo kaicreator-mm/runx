@@ -133,7 +133,7 @@ describe("CacheManager stats and eviction", () => {
     await cache.put("tenant", "acme", "npm", SHA_B, Buffer.from("new"));
 
     const cutoff = iso(T0 + 30 * 60 * 1000); // 30 min after the first write
-    const result = await cache.evictOlderThan(cutoff);
+    const result = await cache.evictOlderThan(cutoff, "tenant", "acme");
     expect(result).toMatchObject({ scanned: 2, deleted: 1, skipped: 1, failed: 0 });
     expect(await cache.get("tenant", "acme", "npm", SHA_A)).toBeUndefined();
     expect(await cache.get("tenant", "acme", "npm", SHA_B)).toBeDefined();
@@ -146,7 +146,7 @@ describe("CacheManager stats and eviction", () => {
     advance(60 * 60 * 1000);
 
     const future = iso(T0 + 30 * 60 * 1000);
-    const tenantOnly = await cache.evictOlderThan(future, "tenant");
+    const tenantOnly = await cache.evictOlderThan(future, "tenant", "acme");
     expect(tenantOnly).toMatchObject({ scanned: 1, deleted: 1 });
     expect(await cache.get("shared_public", "-", "oci", SHA_B)).toBeDefined();
 
@@ -157,7 +157,7 @@ describe("CacheManager stats and eviction", () => {
 
   it("validates the cutoff timestamp", async () => {
     const { cache } = createTimedCache();
-    await expect(cache.evictOlderThan("not-a-time")).rejects.toMatchObject({ code: "validation" });
+    await expect(cache.evictOlderThan("not-a-time", "tenant", "acme")).rejects.toMatchObject({ code: "validation" });
   });
 
   it("rejects traversal-shaped cache identity parts", async () => {
@@ -166,6 +166,74 @@ describe("CacheManager stats and eviction", () => {
       code: "validation",
     });
     await expect(cache.get("tenant", "acme", "../../etc", SHA_A)).rejects.toMatchObject({
+      code: "validation",
+    });
+  });
+});
+
+describe("CacheManager explicit tenant-scoped eviction (T06 F-G01)", () => {
+  it("evicting tenant A leaves tenant B and shared immutable entries intact", async () => {
+    const { cache, advance } = createTimedCache();
+    await cache.put("tenant", "tenant-a", "npm", SHA_A, Buffer.from("a-private"));
+    await cache.put("tenant", "tenant-b", "npm", SHA_A, Buffer.from("b-private"));
+    await cache.put("shared_public", "-", "oci-layer", SHA_B, Buffer.from("shared"), { immutable: true });
+    advance(60 * 60 * 1000);
+
+    const result = await cache.evictOlderThan(iso(T0 + 30 * 60 * 1000), "tenant", "tenant-a");
+    expect(result).toMatchObject({ deleted: 1, failed: 0 });
+    expect(await cache.get("tenant", "tenant-a", "npm", SHA_A)).toBeUndefined();
+    expect(await cache.get("tenant", "tenant-b", "npm", SHA_A)).toBeDefined();
+    expect(await cache.get("shared_public", "-", "oci-layer", SHA_B)).toBeDefined();
+  });
+
+  it("never applies an all-tenant wildcard: scope and tenant are required", async () => {
+    const { cache, advance } = createTimedCache();
+    await cache.put("tenant", "tenant-a", "npm", SHA_A, Buffer.from("a"));
+    await cache.put("tenant", "tenant-b", "npm", SHA_A, Buffer.from("b"));
+    advance(60 * 60 * 1000);
+    const future = iso(T0 + 30 * 60 * 1000);
+
+    // Missing scope, missing/empty/traversal tenant, unknown scope: typed
+    // validation failures — never a silent whole-cache sweep.
+    await expect(cache.evictOlderThan(future, undefined as never)).rejects.toMatchObject({
+      code: "validation",
+    });
+    await expect(cache.evictOlderThan(future, "tenant")).rejects.toMatchObject({ code: "validation" });
+    await expect(cache.evictOlderThan(future, "tenant", "")).rejects.toMatchObject({ code: "validation" });
+    await expect(cache.evictOlderThan(future, "tenant", "../other")).rejects.toMatchObject({
+      code: "validation",
+    });
+    await expect(cache.evictOlderThan(future, "all-tenants" as never)).rejects.toMatchObject({
+      code: "validation",
+    });
+
+    // Nothing was deleted by the rejected calls.
+    expect(await cache.get("tenant", "tenant-a", "npm", SHA_A)).toBeDefined();
+    expect(await cache.get("tenant", "tenant-b", "npm", SHA_A)).toBeDefined();
+  });
+
+  it("shared immutable entries are evicted only when shared_public is explicitly requested", async () => {
+    const { cache, advance } = createTimedCache();
+    await cache.put("tenant", "tenant-a", "npm", SHA_A, Buffer.from("a"));
+    await cache.put("shared_public", "-", "oci-layer", SHA_B, Buffer.from("shared"), { immutable: true });
+    advance(60 * 60 * 1000);
+    const future = iso(T0 + 30 * 60 * 1000);
+
+    const tenantEvict = await cache.evictOlderThan(future, "tenant", "tenant-a");
+    expect(tenantEvict).toMatchObject({ scanned: 1, deleted: 1 });
+    expect(await cache.get("shared_public", "-", "oci-layer", SHA_B)).toBeDefined();
+
+    const sharedEvict = await cache.evictOlderThan(future, "shared_public");
+    expect(sharedEvict).toMatchObject({ scanned: 1, deleted: 1 });
+    expect(await cache.get("tenant", "tenant-a", "npm", SHA_A)).toBeUndefined(); // already evicted above
+    await cache.put("tenant", "tenant-b", "npm", SHA_A, Buffer.from("b"));
+    await cache.evictOlderThan(future, "shared_public");
+    expect(await cache.get("tenant", "tenant-b", "npm", SHA_A)).toBeDefined();
+  });
+
+  it("rejects a tenant argument on shared_public eviction (tenant-less explicit scope)", async () => {
+    const { cache } = createTimedCache();
+    await expect(cache.evictOlderThan(iso(T0), "shared_public", "tenant-a")).rejects.toMatchObject({
       code: "validation",
     });
   });
