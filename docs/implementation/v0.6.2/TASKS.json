@@ -182,7 +182,9 @@
       "dependencies": [],
       "allowed_changes": [
         "packages/woodpecker/src/http.ts, scaler.ts, client.ts, bootstrap.ts, loop.ts, types.ts",
-        "packages/control-plane/src/woodpecker.ts (F-C08 elastic acquire ambiguity only)",
+        "packages/control-plane/src/woodpecker.ts (F-C08 elastic acquire ambiguity + F-E03 elastic bootstrap admission/rendering)",
+        "packages/contracts/src/woodpecker-bootstrap.ts (shared env grammar and reserved-key policy only)",
+        "packages/contracts/test/woodpecker-bootstrap.test.ts",
         "packages/relay-npm/src/**",
         "packages/relay-pypi/src/**",
         "direct tests under packages/woodpecker/test/, packages/relay-*/test/, packages/control-plane/test/woodpecker.test.ts"
@@ -202,6 +204,7 @@
         "mutation retries reconcile; duplicate agents impossible in fake-server tests",
         "F-C08: an indeterminate elastic acquire stops candidate expansion or reuses the same-key lease; no second provider effect",
         "bootstrap env injection negatives rejected (newline, KEY=VALUE smuggling, EnvironmentFile metacharacters)",
+        "F-E03: woodpecker and CP elastic/pool bootstrap consume the same contracts-owned env grammar and reserved-key policy; quoted/backslash values are escaped correctly and control-character injection is refused",
         "relay fallback reaches only the configured authority origin; served only after verified integrity; mismatch/untrusted refused; outage never marked healthy/cached",
         "tenant binding and path normalization negatives covered",
         "regression test per defect"

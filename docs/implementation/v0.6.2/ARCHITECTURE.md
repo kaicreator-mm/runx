@@ -53,7 +53,7 @@ Cross-package `../../contracts/src/...` deep imports (present across multiple `p
 ### AD-8 — Prohibited shapes (standing)
 
 - No `BaseProvider`/`BaseRuntime` inheritance hierarchies; provider/runtime commonality is expressed through ports and composition, not class inheritance trees.
-- No catch-all `common/utils` module; shared code goes to `@ecf/contracts` only when it is a contract/wire schema, or stays package-internal when it is implementation detail.
+- No catch-all `common/utils` module; shared code goes to `@ecf/contracts` only when it is a contract/wire schema, or stays package-internal when it is implementation detail. T05's contracts-owned Woodpecker env grammar/reserved-key policy is an example of the former: both the woodpecker package and the CP elastic/pool bootstrap must consume it instead of duplicating validation logic.
 - No split that breaks SQLite atomicity or duplicates domain state machines; no new parallel lifecycle copies.
 - No test weakening or deletion of required Linux coverage; no public SSH/EIP exposure from T07's composition work.
 - Admin→CP summary/read semantics may distinguish failure from empty, but no admin capability is silently widened beyond the recorded CQ07 compatibility exception (storage-wide disk summary stays deployment-admin-only).
