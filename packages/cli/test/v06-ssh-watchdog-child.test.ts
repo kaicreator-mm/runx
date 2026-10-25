@@ -162,8 +162,6 @@ describe("independent OS watchdog child (T07)", () => {
       const bindRes = await waitFor(() =>
         x.io.sent.find((m) => m.t === "bind:res") as
           { t: string; id: number; outcome: { state: string; grant_id?: string } } | null, 2000);
-      writeFileSync("C:/xDev/kAiCreator/_tmp/runx-i610-kimi/dbg/sent-dump.json",
-        JSON.stringify({ outcome: bindRes?.outcome, sent: x.io.sent }));
       expect(bindRes?.outcome).toMatchObject({ state: "BOUND", grant_id: "grant-a" });
       // The exact victim unit was attested/alive-checked through the driver.
       expect(x.state.get("runx-ssh@victim.service")?.alive).toBe(true);
@@ -187,6 +185,51 @@ describe("independent OS watchdog child (T07)", () => {
       });
       expect(x.io.sent.some((m) => m.t === "stop:ack")).toBe(true);
       expect(x.state.get("runx-ssh@victim.service")?.alive).toBe(false);
+      expect(x.state.get("runx-ssh@bystander.service")?.alive).toBe(true);
+      expect(existsSync(x.lockPath)).toBe(false);
+    } finally { x.close(); rmSync(x.dir, { recursive: true, force: true }); }
+  });
+
+  it("controlled stop fences EVERY bound unit even while the CP authority still admits it", async () => {
+    // Discriminator for the shutdown drain: the parent stays alive and the
+    // authority keeps returning ACTIVE + admitted. A cleanup that asked the
+    // CP about currentness (the old sweep-based path) would keep the
+    // sessions; the drain must fence them UNCONDITIONALLY.
+    const x = await rig();
+    try {
+      x.state.set("runx-ssh@victim2.service", { alive: true, invocation_id: "b".repeat(32) });
+      x.io.deliver({ t: "hello", run_id: "wd-test-1" });
+      await waitFor(() => x.io.sent.find((m) => m.t === "ready") ?? null, 2000);
+      x.io.deliver({ t: "bind", id: 1, grant, session: unitSession("victim") });
+      await pump(x.io, x.authority);
+      await waitFor(() =>
+        x.io.sent.find((m) => m.t === "bind:res" &&
+          (m.outcome as { state?: string })?.state === "BOUND") ?? null, 2000);
+      x.io.deliver({ t: "bind", id: 2, grant, session: unitSession("victim2") });
+      await pump(x.io, x.authority);
+      await waitFor(() =>
+        x.io.sent.find((m) => m.t === "bind:res" && m.id === 2 &&
+          (m.outcome as { state?: string })?.state === "BOUND") ?? null, 2000);
+      expect(x.state.get("runx-ssh@victim.service")?.alive).toBe(true);
+      expect(x.state.get("runx-ssh@victim2.service")?.alive).toBe(true);
+
+      x.io.deliver({ t: "stop" });
+      const stopped = await x.run;
+      expect(stopped.reason).toBe("stopped");
+      if (stopped.reason !== "stopped") throw new Error("unreachable");
+      expect(stopped.exit_code).toBe(0);
+      // Authority never withdrew admission — the kills are the drain's own.
+      expect(stopped.receipt).toMatchObject({
+        reason: "controlled-stop", verified_kills: 2, unconfirmed: 0,
+        remaining_bound: 0,
+      });
+      expect(stopped.receipt?.units).toEqual([
+        { unit: "runx-ssh@victim.service", grant_id: "grant-a", outcome: "FENCED", verified: true },
+        { unit: "runx-ssh@victim2.service", grant_id: "grant-a", outcome: "FENCED", verified: true },
+      ]);
+      expect(x.state.get("runx-ssh@victim.service")?.alive).toBe(false);
+      expect(x.state.get("runx-ssh@victim2.service")?.alive).toBe(false);
+      // The unrelated bystander was never bound and is untouched.
       expect(x.state.get("runx-ssh@bystander.service")?.alive).toBe(true);
       expect(existsSync(x.lockPath)).toBe(false);
     } finally { x.close(); rmSync(x.dir, { recursive: true, force: true }); }

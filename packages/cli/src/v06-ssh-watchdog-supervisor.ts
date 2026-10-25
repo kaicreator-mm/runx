@@ -11,7 +11,7 @@
  */
 import { execFile, fork } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -183,6 +183,18 @@ export function createV06SshWatchdogSupervisor(
   }
   function pidAlive(pidToCheck: number): boolean {
     if (!Number.isInteger(pidToCheck) || pidToCheck <= 0) return false;
+    if (process.platform === "linux") {
+      // A zombie still answers kill(pid, 0); /proc shows the real state.
+      // A zombie holder has already exited (its graceful cleanup ran), so
+      // awaiting its exit or judging its liveness must treat it as dead —
+      // otherwise an unreaped holder wedges the controlled restart for the
+      // whole graceful window and then fails identity proof on its empty
+      // /proc cmdline.
+      try {
+        const stat = readFileSync(`/proc/${pidToCheck}/stat`, "utf8");
+        return stat.slice(stat.lastIndexOf(")") + 2).trimStart().split(" ")[0] !== "Z";
+      } catch { return false; }
+    }
     try { process.kill(pidToCheck, 0); return true; }
     catch (err) { return (err as NodeJS.ErrnoException).code === "EPERM"; }
   }
@@ -344,17 +356,6 @@ export function createV06SshWatchdogSupervisor(
     // before the replacement forks. An unproven holder (foreign pid or
     // unverifiable platform) is never killed — start() refuses instead.
     const holder = lockHolderPid();
-    if (process.env.WATCHDOG_DEBUG === "1") {
-      const lockPathDbg = join(options.run_dir, V06_SSH_WATCHDOG_LOCK_FILE);
-      let dirList: string[] = [];
-      try { dirList = readdirSync(options.run_dir); } catch { dirList = []; }
-      const line = new Date().toISOString() + " holder=" + String(holder) +
-        " alive=" + (holder != null ? String(pidAlive(holder)) : "n/a") +
-        " phase=" + phase + " lockExists=" + String(existsSync(lockPathDbg)) +
-        " dir=" + JSON.stringify(dirList);
-      try { appendFileSync(join(options.run_dir, "precheck.log"), line + "\n"); }
-      catch { console.error("WD-SUP " + line); }
-    }
     if (holder != null && pidAlive(holder)) {
       const stopped = await stopVerifiedHolder(holder,
         join(options.run_dir, V06_SSH_WATCHDOG_LOCK_FILE));

@@ -1,7 +1,10 @@
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createConnection } from "node:net";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { createV06SshAuthorizedKeysAdapter } from "../src/v06-ssh-authorized-keys.ts";
 import {
@@ -32,6 +35,53 @@ const grant = {
   state: "ACTIVE" as const, revision: 1,
 };
 const command = { requestedAccount: "runx_access", keyType: "ssh-ed25519", keyBlobBase64: k.encoded };
+
+const staleListenerScript = fileURLToPath(
+  new URL("./fixtures/v06-ssh-watchdog/stale-listener.mjs", import.meta.url));
+/** Leave a REAL stale AF_UNIX socket file: a helper Node process binds the
+ * path and is then SIGKILLed, so no atexit/close() unlinks it — exactly the
+ * residue a crashed Gateway predecessor leaves behind. (An in-process
+ * server.close() unlinks its own socket on Linux, so it cannot be used to
+ * manufacture staleness.) */
+async function leaveDeadListenerSocket(socketPath: string): Promise<void> {
+  const helper = spawn(process.execPath, [staleListenerScript, socketPath],
+    { stdio: ["ignore", "pipe", "ignore"] });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error("stale listener did not start")), 15_000);
+      helper.stdout!.on("data", (chunk: Buffer) => {
+        if (chunk.toString("utf8").includes("READY")) {
+          clearTimeout(timeout);
+          resolve();
+        }
+      });
+      helper.once("error", reject);
+    });
+  } catch (err) {
+    helper.kill("SIGKILL");
+    throw err;
+  }
+  helper.stdout?.resume();
+  helper.kill("SIGKILL");
+  // Settle: the kernel keeps accepting on the socket for a short window
+  // after SIGKILL (the process is already a zombie while teardown drains),
+  // so a cleanup probe racing that window would truthfully report "live".
+  // Wait until the socket is provably dead — the state a real crashed
+  // predecessor is in by the time a restart probes it.
+  await new Promise<void>((resolve, reject) => {
+    const deadline = Date.now() + 10_000;
+    const attempt = (): void => {
+      const probe = createConnection(socketPath);
+      probe.once("connect", () => {
+        probe.destroy();
+        if (Date.now() >= deadline) reject(new Error("stale listener socket stayed live after SIGKILL"));
+        else setTimeout(attempt, 25);
+      });
+      probe.once("error", () => resolve());
+    };
+    attempt();
+  });
+}
 async function fixture() {
   const dir = mkdtempSync(join(tmpdir(), "runx-gateway-ipc-"));
   const socketPath = join(dir, "ssh_auth.sock");
@@ -108,15 +158,16 @@ describe("stale Gateway auth socket cleanup on restart (T07)", () => {
   // Real AF_UNIX socket files cannot be created on this Windows profile
   // (same platform gate as the Linux peer-credentials suite).
   it.skipIf(process.platform !== "linux")("removes only an exact, provably dead socket file so a restart converges", async () => {
-    const x = await fixture();
+    const dir = mkdtempSync(join(tmpdir(), "runx-ssh-stale-dead-"));
+    const socketPath = join(dir, "ssh_auth.sock");
     try {
-      // Simulate an unclean predecessor exit: the socket FILE remains after
-      // close() (listener gone), which wedges createV06SshGatewayAuthSocket.
-      await x.server.close();
-      expect(existsSync(x.socketPath)).toBe(true);
-      expect(await removeStaleV06GatewayAuthSocket({ socketPath: x.socketPath })).toBe(true);
-      expect(existsSync(x.socketPath)).toBe(false);
-    } finally { rmSync(x.dir, { recursive: true, force: true }); }
+      // A crashed predecessor: SIGKILLed helper leaves the socket file
+      // behind with no listener, which wedges createV06SshGatewayAuthSocket.
+      await leaveDeadListenerSocket(socketPath);
+      expect(existsSync(socketPath)).toBe(true);
+      expect(await removeStaleV06GatewayAuthSocket({ socketPath })).toBe(true);
+      expect(existsSync(socketPath)).toBe(false);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
   it.skipIf(process.platform !== "linux")("never touches a live listener", async () => {
     const x = await fixture();

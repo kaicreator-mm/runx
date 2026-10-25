@@ -43,6 +43,15 @@ const MAX_CLEANUP_ROUNDS = 64;
 
 function pidAlive(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false;
+  if (process.platform === "linux") {
+    // A zombie still answers kill(pid, 0); /proc shows the real state. A
+    // zombie holder has already exited and released everything, so a lock
+    // takeover must treat it as dead, never as a live watchdog.
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+      return stat.slice(stat.lastIndexOf(")") + 2).trimStart().split(" ")[0] !== "Z";
+    } catch { return false; }
+  }
   try { process.kill(pid, 0); return true; }
   catch (err) { return (err as NodeJS.ErrnoException).code === "EPERM"; }
 }
@@ -232,14 +241,18 @@ export async function runV06SshWatchdogChild(
     if (cleanupStarted) return;
     cleanupStarted = true;
     failAllCpPending();
-    // Every bound grant is no longer provable: sweep until the fencer map is
-    // empty (each kill re-attests the exact invocation and verifies the unit
-    // is gone; unconfirmed outcomes stay UNKNOWN in the receipt).
+    // Unconditionally fence EVERY bound unit — drainBindings() never consults
+    // CP currentness. On a controlled stop the parent CP is still alive and
+    // would keep admitting these very sessions; on parent loss no grant is
+    // provable at all. Either way the guard going away must take its guarded
+    // sessions with it. Each kill re-attests the exact invocation and
+    // verifies the unit is gone; unconfirmed outcomes stay UNKNOWN (and
+    // remaining_bound) in the receipt.
     const outcomes: V06SshSessionFencingOutcome[] = [];
     let rounds = 0;
     while (fencer.knownUnitCount() > 0 && rounds < MAX_CLEANUP_ROUNDS) {
       rounds += 1;
-      outcomes.push(...await fencer.sweep(options.sweep_batch_limit));
+      outcomes.push(...await fencer.drainBindings(options.sweep_batch_limit));
     }
     const verified = outcomes.filter((o) => o.state === "FENCED").length;
     const unconfirmed = outcomes.filter((o) => o.state === "UNKNOWN").length;

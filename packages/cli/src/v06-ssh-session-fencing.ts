@@ -185,6 +185,26 @@ export function createV06SshSessionFencer(ports: V06SshSessionFencingPorts) {
       }
       return results;
     },
+    /** Shutdown/parent-loss drain: fence EVERY bound unit UNCONDITIONALLY.
+     * Unlike sweep(), no CP currentness read is consulted: during a
+     * controlled stop the parent CP is still alive and would vouch for its
+     * own sessions, and on parent loss no grant is provable at all — in both
+     * cases a guard that asked the CP could keep its sessions alive. Bounded
+     * like the sweep; an UNKNOWN outcome keeps its binding (the next drain
+     * round re-tries it and the receipt reports it as remaining_bound). */
+    async drainBindings(batchLimit?: number): Promise<V06SshSessionFencingOutcome[]> {
+      const results: V06SshSessionFencingOutcome[] = [];
+      const limit = batchLimit == null
+        ? Number.POSITIVE_INFINITY
+        : Math.max(0, Math.floor(batchLimit));
+      let examined = 0;
+      for (const [unit, binding] of units) {
+        if (examined >= limit) break;
+        examined += 1;
+        results.push(await kill(unit, binding.grant_id));
+      }
+      return results;
+    },
     /** Restart without a persistent mapping is NOT success: caller must
      * enumerate and kill unmanaged runx-ssh@*.service instances first. */
     knownUnitCount(): number { return units.size; },

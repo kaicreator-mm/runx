@@ -69,7 +69,10 @@ const bindOnly = process.env.WATCHDOG_DRIVER_BIND_ONLY === "0";
 const supervisor = createV06SshWatchdogSupervisor({
   run_id: "watchdog-process-test",
   run_dir: runDir,
-  heartbeat_ms: 250,
+  // A loaded CI box can stall the parent event loop for seconds; the
+  // heartbeat timeout is 4x this value, and a false parent-lost
+  // self-termination would break the controlled-restart scenario setup.
+  heartbeat_ms: 2000,
   request_timeout_ms: 15000,
   sweep_interval_ms: 500,
   sweep_batch_limit: 8,

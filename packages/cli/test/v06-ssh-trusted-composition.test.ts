@@ -1,7 +1,10 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createHash } from "node:crypto";
+import { createConnection } from "node:net";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import {
   EnvironmentOperationSchema,
@@ -101,13 +104,112 @@ async function waitFor(predicate: () => boolean, deadlineMs: number): Promise<vo
   throw new Error("composition condition not reached in time");
 }
 
+// ---------------------------------------------------------------------------
+// File-backed fake OS unit state. The watchdog child is a SEPARATE process:
+// its OS driver (a trusted evidence override, like the process-independence
+// suite uses) and the parent-side reconciliation control ports must observe
+// ONE world, so both read/write the same JSON state file — the in-process
+// Map the pre-watchdog composition used cannot cross the process boundary.
+// ---------------------------------------------------------------------------
+
+type OsUnitRecord = V06SshSystemdSession & { alive: boolean };
+interface OsUnits {
+  set(unit: string, session: V06SshSystemdSession): void;
+  has(unit: string): boolean;
+  get(unit: string): OsUnitRecord | undefined;
+  /** Marks the unit dead; true when it was previously alive. */
+  delete(unit: string): boolean;
+  values(): V06SshSystemdSession[];
+}
+
+function createOsUnits(statePath: string): OsUnits {
+  const readAll = (): Record<string, OsUnitRecord> => {
+    try {
+      return (JSON.parse(readFileSync(statePath, "utf8")) as { units?: Record<string, OsUnitRecord> }).units ?? {};
+    } catch { return {}; }
+  };
+  const writeAll = (units: Record<string, OsUnitRecord>): void =>
+    writeFileSync(statePath, JSON.stringify({ units }));
+  return {
+    set(unit, session) {
+      const units = readAll();
+      units[unit] = { ...session, alive: true };
+      writeAll(units);
+    },
+    has(unit) { return readAll()[unit]?.alive === true; },
+    get(unit) { const record = readAll()[unit]; return record == null ? undefined : { ...record }; },
+    delete(unit) {
+      const units = readAll();
+      const record = units[unit];
+      if (record == null || record.alive !== true) return false;
+      record.alive = false;
+      writeAll(units);
+      return true;
+    },
+    values() {
+      return Object.values(readAll())
+        .filter((record) => record.alive === true)
+        .map(({ unit, cgroup, invocation_id }) => ({ unit, cgroup, invocation_id }));
+    },
+  };
+}
+
+const fileOsDriverPath = fileURLToPath(
+  new URL("./fixtures/v06-ssh-watchdog/file-os-driver.mjs", import.meta.url));
+const staleListenerScript = fileURLToPath(
+  new URL("./fixtures/v06-ssh-watchdog/stale-listener.mjs", import.meta.url));
+
+/** Leave a REAL stale AF_UNIX socket file: a helper Node process binds the
+ * path and is then SIGKILLed, so nothing unlinks it — the residue a crashed
+ * Gateway predecessor leaves (a close()d Node server unlinks its own socket
+ * on Linux, so it cannot manufacture staleness). */
+async function leaveDeadListenerSocket(socketPath: string): Promise<void> {
+  const helper = spawn(process.execPath, [staleListenerScript, socketPath],
+    { stdio: ["ignore", "pipe", "ignore"] });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error("stale listener did not start")), 15_000);
+      helper.stdout!.on("data", (chunk: Buffer) => {
+        if (chunk.toString("utf8").includes("READY")) {
+          clearTimeout(timeout);
+          resolve();
+        }
+      });
+      helper.once("error", reject);
+    });
+  } catch (err) {
+    helper.kill("SIGKILL");
+    throw err;
+  }
+  helper.stdout?.resume();
+  helper.kill("SIGKILL");
+  // Settle: the kernel keeps accepting on the socket for a short window
+  // after SIGKILL (the process is already a zombie while teardown drains),
+  // so a cleanup probe racing that window would truthfully report "live".
+  // Wait until the socket is provably dead — the state a real crashed
+  // predecessor is in by the time a restart probes it.
+  await new Promise<void>((resolve, reject) => {
+    const deadline = Date.now() + 10_000;
+    const attempt = (): void => {
+      const probe = createConnection(socketPath);
+      probe.once("connect", () => {
+        probe.destroy();
+        if (Date.now() >= deadline) reject(new Error("stale listener socket stayed live after SIGKILL"));
+        else setTimeout(attempt, 25);
+      });
+      probe.once("error", () => resolve());
+    };
+    attempt();
+  });
+}
+
 interface Composed {
   system: System;
   dir: string;
   socketPath: string;
   grantId: string;
   events: string[];
-  activeUnits: Map<string, V06SshSystemdSession>;
+  activeUnits: OsUnits;
   verifiedPeer: { value: V06SshSystemdSession | null };
   approvedKeys: Set<string>;
   pauseOk: { value: boolean };
@@ -125,20 +227,27 @@ async function composedSystem(socketPath?: string): Promise<Composed> {
   });
 
   const events: string[] = [];
-  const activeUnits = new Map<string, V06SshSystemdSession>();
+  // One shared OS world for the parent-side control ports AND the watchdog
+  // child process (its driver is the file-os-driver evidence override).
+  const osStatePath = join(dir, "os-units.json");
+  writeFileSync(osStatePath, JSON.stringify({ units: {} }));
+  const activeUnits = createOsUnits(osStatePath);
+  process.env.V06_SSH_WATCHDOG_FAKE_OS_STATE = osStatePath;
   const verifiedPeer: { value: V06SshSystemdSession | null } = { value: null };
   const approvedKeys = new Set<string>([clientA.fingerprint, clientB.fingerprint]);
   const pauseOk = { value: true };
   const resolverDown = { value: false };
   const control = {
-    attestUnit: async (s: V06SshSystemdSession) =>
-      activeUnits.get(s.unit)?.invocation_id === s.invocation_id,
+    attestUnit: async (s: V06SshSystemdSession) => {
+      const unit = activeUnits.get(s.unit);
+      return unit != null && unit.alive && unit.invocation_id === s.invocation_id;
+    },
     unitAlive: async (unit: string) => activeUnits.has(unit),
     terminateUnit: async (unit: string): Promise<"TERMINATED" | "ALREADY_GONE" | "UNKNOWN"> => {
       events.push("terminate:" + unit);
       return activeUnits.delete(unit) ? "TERMINATED" : "ALREADY_GONE";
     },
-    listLiveDedicatedUnits: async () => [...activeUnits.values()],
+    listLiveDedicatedUnits: async () => activeUnits.values(),
     pauseAndVerifySshIntake: async () => {
       events.push("pause");
       return pauseOk.value;
@@ -173,7 +282,14 @@ async function composedSystem(socketPath?: string): Promise<Composed> {
       runDir: dir,
       sweepIntervalMs: 200,
       sweepBatchLimit: 8,
-      watchdog: { heartbeatMs: 250, requestTimeoutMs: 4000 },
+      watchdog: {
+        heartbeatMs: 1000,
+        requestTimeoutMs: 10_000,
+        // Evidence OS driver override: without it the child would load the
+        // production systemd driver and every OS attestation would fail
+        // fail-closed on a host without systemd.
+        driverModulePath: fileOsDriverPath,
+      },
       control,
     },
   });
@@ -385,10 +501,13 @@ describe("SSH S3 trusted composition through the production wiring (T07)", () =>
       expect(x.system.v06SshSessions!.knownUnitCount()).toBe(1);
 
       // Revocation through the REAL CP grant service physically fences the
-      // bound OS session via the composed callback and reports it truthfully.
+      // bound OS session: the composed callback hands the revoke to the
+      // INDEPENDENT watchdog child, which re-attests the exact invocation,
+      // terminates through its own OS driver and verifies the kill — the
+      // kill is observable in the shared unit state (not via the
+      // parent-side startup-reconcile control port).
       const reply = await x.system.cp.v06SshGrantService!.revoke(principal, x.grantId);
       expect(reply).toMatchObject({ state: "REVOKED", fence: "FENCED" });
-      expect(x.events).toContain("terminate:runx-ssh@live.service");
       expect(x.activeUnits.has("runx-ssh@live.service")).toBe(false);
       expect(x.system.v06SshSessions!.knownUnitCount()).toBe(0);
       expect(await queryV06SshAuthorizedKeys({ socketPath: x.socketPath, ...requestA })).toBe("");
@@ -428,8 +547,8 @@ describe("SSH S3 trusted composition through the production wiring (T07)", () =>
       expect(await queryV06SshAuthorizedKeys({ socketPath: x.socketPath, ...requestA }))
         .toContain("permitopen");
       x.resolverDown.value = true;
-      await waitFor(() => !x.activeUnits.has("runx-ssh@third.service"), 8000);
-      expect(x.system.v06SshSessions!.knownUnitCount()).toBe(0);
+      await waitFor(() => !x.activeUnits.has("runx-ssh@third.service") &&
+        x.system.v06SshSessions!.knownUnitCount() === 0, 8000);
     } finally { await x.system.dispose(); rmSync(x.dir, { recursive: true, force: true }); }
   });
 
@@ -478,12 +597,21 @@ describe("SSH S3 trusted composition through the production wiring (T07)", () =>
     try {
       expect((await first.system.v06SshSessions!.start()).state).toBe("READY");
     } finally { await first.system.dispose(); }
-    // dispose() closed the listener but the socket FILE remains on the host.
+    // dispose() closed the listener; on Linux Node unlinks its own socket at
+    // close(), so a REAL stale file must come from a SIGKILLed listener —
+    // the residue of a crashed Gateway predecessor.
+    expect(existsSync(socketPath)).toBe(false);
+    await leaveDeadListenerSocket(socketPath);
     expect(existsSync(socketPath)).toBe(true);
 
     const reopened = await composedSystem(socketPath);
     try {
       expect((await reopened.system.v06SshSessions!.start()).state).toBe("READY");
+      // A real OS-attested peer obtains its keyline through the reopened
+      // intake: admission binds through the replacement watchdog child.
+      const live = unitSession("live");
+      reopened.activeUnits.set(live.unit, live);
+      reopened.verifiedPeer.value = live;
       expect(await queryV06SshAuthorizedKeys({
         socketPath, requestedAccount: "runx_access",
         keyType: "ssh-ed25519", keyBlobBase64: clientA.encoded,

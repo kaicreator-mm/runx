@@ -37,6 +37,17 @@ function pidAlive(pid: number): boolean {
   catch { return false; }
 }
 
+/** Zombie-aware death check: a SIGKILLed/exited child whose parent has not
+ * reaped it yet still answers kill(pid, 0); /proc shows state Z. Only a
+ * truly gone (or zombie = already dead) pid counts as gone. */
+function pidGone(pid: number): boolean {
+  if (process.platform !== "linux") return !pidAlive(pid);
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    return stat.slice(stat.lastIndexOf(")") + 2).trimStart().split(" ")[0] === "Z";
+  } catch { return true; }
+}
+
 describe("SSH watchdog process independence (T07)", () => {
   it("survives parent SIGKILL: detects IPC loss, kills EXACTLY the bound unit, writes a verified receipt", async () => {
     // Windows CI/worker process trees can, nondeterministically, take the
@@ -145,7 +156,7 @@ describe("SSH watchdog process independence (T07)", () => {
 
     const env = (mode: string) => ({
       stdio: ["ignore", "pipe", "pipe"] as ("ignore" | "pipe")[],
-      env: { ...process.env, WATCHDOG_DRIVER_MODE: mode, WATCHDOG_DEBUG: '1' },
+      env: { ...process.env, WATCHDOG_DRIVER_MODE: mode },
     });
     const stderrText: { A: string; B: string } = { A: "", B: "" };
     let parentB: ChildProcess | undefined;
@@ -182,10 +193,30 @@ describe("SSH watchdog process independence (T07)", () => {
       }
       const watchdogBPid = resultB.ok === true ? resultB.watchdog_pid! : -1;
 
+      // The controlled stop COMPLETED before the replacement went READY:
+      // B's start() awaits the verified holder exit, and A's SIGTERM handler
+      // writes this receipt before exiting. Reason controlled-stop with a
+      // verified kill proves the drain fenced A's victim unconditionally
+      // (the CP was still alive and admitting). POSIX only: Windows
+      // TerminateProcess cannot run the JS SIGTERM handler, so the
+      // replacement's startup barrier owns the leftover there.
+      if (process.platform !== "win32") {
+        const receiptA = JSON.parse(readFileSync(join(runDir, "v06-ssh-watchdog-receipt.json"), "utf8")) as {
+          reason: string; verified_kills: number; unconfirmed: number; remaining_bound: number;
+          units: Array<{ unit: string; grant_id: string; outcome: string; verified: boolean }>;
+        };
+        expect(receiptA).toMatchObject({
+          reason: "controlled-stop", verified_kills: 1, unconfirmed: 0, remaining_bound: 0,
+        });
+        expect(receiptA.units).toEqual([
+          { unit: VICTIM, grant_id: "grant-a", outcome: "FENCED", verified: true },
+        ]);
+      }
+
       // A's watchdog was stopped BEFORE B's replacement started (B's start()
       // awaits the verified stop before forking) — the old pid is gone and
       // the live watchdog pid changed to B's.
-      expect(pidAlive(watchdogAPid)).toBe(false);
+      expect(pidGone(watchdogAPid)).toBe(true);
       expect(watchdogBPid).not.toBe(watchdogAPid);
       expect(pidAlive(watchdogBPid)).toBe(true);
 
@@ -219,8 +250,8 @@ describe("SSH watchdog process independence (T07)", () => {
       }
       // Exactly one watchdog remains alive after B exits.
       await new Promise((r) => setTimeout(r, 2500));
-      expect(pidAlive(watchdogBPid)).toBe(false);
-      expect(pidAlive(watchdogAPid)).toBe(false);
+      expect(pidGone(watchdogBPid)).toBe(true);
+      expect(pidGone(watchdogAPid)).toBe(true);
     } catch (err) {
       const aAlive = markerPidAlive(markerA);
       const bAlive = markerPidAlive(markerB);
