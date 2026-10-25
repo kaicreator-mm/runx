@@ -12,9 +12,137 @@
  * All writes go through StorageBackend.put, so size/sha256 come back in the
  * write meta and every produced ArtifactRef is content-verified (M4).
  */
+import { createHash } from "node:crypto";
+import { open } from "node:fs/promises";
 import type { ArtifactKind, ArtifactRef, StorageBackend, StorageRef, Timestamp } from "@ecf/contracts";
 import { EcfError, nowIso, sha256Hex } from "@ecf/contracts";
 import { assertSafeKey, assertSafePathPart } from "./keys.ts";
+
+// ---------------------------------------------------------------------------
+// T08 artifact bounds (F-D05): explicit object-count / per-object / total-byte
+// limits enforced DURING a chunked streaming upload. Oversize is a TYPED
+// error — never a silent truncation, never a whole-file buffer.
+// ---------------------------------------------------------------------------
+
+export type ArtifactLimitCode =
+  | "ARTIFACT_LIMIT_OBJECTS"
+  | "ARTIFACT_LIMIT_OBJECT_BYTES"
+  | "ARTIFACT_LIMIT_TOTAL_BYTES";
+
+/** Typed oversize/over-limit failure (T08 F-D05). */
+export class ArtifactBoundsError extends EcfError {
+  readonly limitCode: ArtifactLimitCode;
+
+  constructor(limitCode: ArtifactLimitCode, message: string) {
+    super("validation", `${limitCode}: ${message}`);
+    this.name = "ArtifactBoundsError";
+    this.limitCode = limitCode;
+  }
+}
+
+/** Explicit collection limits; `undefined` = that dimension is unbounded. */
+export interface ArtifactBounds {
+  /** Maximum number of objects per collection. */
+  maxObjects?: number;
+  /** Maximum bytes per single object. */
+  maxObjectBytes?: number;
+  /** Maximum combined bytes per collection. */
+  maxTotalBytes?: number;
+}
+
+export interface BoundedUploaderOptions {
+  /** Stream chunk size (default 64 KiB) — bounds uploader memory per chunk. */
+  chunkBytes?: number;
+}
+
+/**
+ * Streams files into a StorageBackend under explicit bounds. The backend
+ * receives an AsyncIterable of bounded chunks (hashing happens incrementally
+ * as chunks flow through), so no unbounded whole-file memory growth occurs
+ * and oversize objects fail with a typed ArtifactBoundsError mid-stream.
+ */
+export class BoundedArtifactUploader {
+  private readonly backend: StorageBackend;
+  private readonly bounds: ArtifactBounds;
+  private readonly chunkBytes: number;
+  private objectCountValue = 0;
+  private totalBytesValue = 0;
+
+  constructor(backend: StorageBackend, bounds: ArtifactBounds, options?: BoundedUploaderOptions) {
+    this.backend = backend;
+    this.bounds = bounds;
+    this.chunkBytes = options?.chunkBytes ?? 64 * 1024;
+  }
+
+  get objects(): number {
+    return this.objectCountValue;
+  }
+
+  get totalBytes(): number {
+    return this.totalBytesValue;
+  }
+
+  /**
+   * Upload one local file to `key` under the bounds. Limits are checked
+   * before open (count) and DURING streaming (per-object/total), so an
+   * oversize object is never fully buffered and never silently truncated.
+   */
+  async uploadFile(key: string, filePath: string, contentType?: string): Promise<{ sizeBytes: number; sha256: string }> {
+    assertSafeKey(key);
+    if (this.bounds.maxObjects !== undefined && this.objectCountValue + 1 > this.bounds.maxObjects) {
+      throw new ArtifactBoundsError(
+        "ARTIFACT_LIMIT_OBJECTS",
+        `artifact collection exceeds the ${this.bounds.maxObjects}-object limit at ${filePath}`,
+      );
+    }
+    const handle = await open(filePath, "r");
+    let objectBytes = 0;
+    const hash = createHash("sha256");
+    const uploadTotalBeforeObject = this.totalBytes;
+    const self = this;
+    const gen = async function* (): AsyncGenerator<Uint8Array> {
+      try {
+        for (;;) {
+          const buffer = Buffer.alloc(self.chunkBytes);
+          const { bytesRead } = await handle.read(buffer, 0, self.chunkBytes, null);
+          if (bytesRead <= 0) break;
+          const chunk = buffer.subarray(0, bytesRead);
+          if (self.bounds.maxObjectBytes !== undefined && objectBytes + bytesRead > self.bounds.maxObjectBytes) {
+            throw new ArtifactBoundsError(
+              "ARTIFACT_LIMIT_OBJECT_BYTES",
+              `${filePath} exceeds the ${self.bounds.maxObjectBytes}-byte per-object limit (already ${objectBytes + bytesRead} bytes)`,
+            );
+          }
+          if (
+            self.bounds.maxTotalBytes !== undefined &&
+            uploadTotalBeforeObject + objectBytes + bytesRead > self.bounds.maxTotalBytes
+          ) {
+            throw new ArtifactBoundsError(
+              "ARTIFACT_LIMIT_TOTAL_BYTES",
+              `${filePath} would push the collection past the ${self.bounds.maxTotalBytes}-byte total limit`,
+            );
+          }
+          objectBytes += bytesRead;
+          hash.update(chunk);
+          yield chunk;
+        }
+      } finally {
+        await handle.close();
+      }
+    }();
+    const meta = await this.backend.put(key, gen, contentType);
+    const sha256 = hash.digest("hex");
+    if (meta.sha256 !== undefined && meta.sha256 !== sha256) {
+      throw new EcfError("internal", `artifact upload integrity mismatch for ${key}: backend sha256 ${meta.sha256} != streamed ${sha256}`);
+    }
+    if (meta.size_bytes !== undefined && meta.size_bytes !== objectBytes) {
+      throw new EcfError("internal", `artifact upload size mismatch for ${key}: backend ${meta.size_bytes} != streamed ${objectBytes}`);
+    }
+    this.objectCountValue += 1;
+    this.totalBytesValue = uploadTotalBeforeObject + objectBytes;
+    return { sizeBytes: objectBytes, sha256 };
+  }
+}
 
 /** jobs/{job_id}/artifacts/{name} */
 export function jobArtifactKey(jobId: string, name: string): string {

@@ -167,23 +167,35 @@ describe("DockerRuntime (injected spawn)", () => {
     await expect(rt.run(baseOpts())).rejects.toThrow(/materialize/);
   });
 
-  it("cleanup removes leftover labeled containers best-effort", async () => {
+  // T08 F-D06: cleanup is scoped to the EXACT execution identity — the bare
+  // `label=ecf-job-id` sweep (which could delete another job's containers)
+  // is forbidden, and a call without an identity performs NO daemon calls.
+  it("cleanup removes only the current execution identity's leftover containers", async () => {
     const { spawnFn, calls } = scriptedSpawn((cmd, args) =>
       args[0] === "ps" ? { code: 0, stdout: "abc123\ndef456\n" } : { code: 0 },
     );
     const rt = new DockerRuntime({ spawnFn });
-    await rt.cleanup();
-    expect(calls[0]?.args).toEqual(["ps", "-q", "--filter", "label=ecf-job-id"]);
+    await rt.cleanup({ jobId: "job-9" });
+    expect(calls[0]?.args).toEqual(["ps", "-q", "--filter", "label=ecf-job-id=job-9"]);
     expect(calls.slice(1).map((c) => c.args)).toEqual([
       ["rm", "-f", "abc123"],
       ["rm", "-f", "def456"],
     ]);
   });
 
+  it("cleanup without an execution identity touches nothing (unscoped cleanup forbidden)", async () => {
+    const { spawnFn, calls } = scriptedSpawn(() => ({ code: 0, stdout: "abc123\n" }));
+    const rt = new DockerRuntime({ spawnFn });
+    await rt.cleanup();
+    await rt.cleanup({});
+    await rt.cleanup({ jobId: null });
+    expect(calls).toEqual([]);
+  });
+
   it("cleanup swallows CLI failures (degrades gracefully on Windows dev)", async () => {
     const { spawnFn } = scriptedSpawn(() => ({ code: 1, stderr: "daemon not running" }));
     const rt = new DockerRuntime({ spawnFn });
-    await expect(rt.cleanup()).resolves.toBeUndefined();
+    await expect(rt.cleanup({ jobId: "job-9" })).resolves.toBeUndefined();
   });
 });
 

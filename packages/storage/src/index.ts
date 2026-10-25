@@ -49,6 +49,10 @@ export {
   jobSourceKey,
 } from "./artifacts.ts";
 export type { ArtifactManagerOptions } from "./artifacts.ts";
+// T08 artifact bounds (F-D05): explicit limits + typed oversize failures used
+// by execution collection.
+export { ArtifactBoundsError, BoundedArtifactUploader } from "./artifacts.ts";
+export type { ArtifactBounds, ArtifactLimitCode, BoundedUploaderOptions } from "./artifacts.ts";
 
 export { CacheManager } from "./cache.ts";
 export type { CacheEvictResult, CachePutOptions, CacheStats } from "./cache.ts";

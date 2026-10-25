@@ -103,12 +103,51 @@ class QueueTransport implements EnvironmentAgentTransport {
   }
 }
 
+/**
+ * T08 F-D02: every real admitted gate carries the monitoring surface
+ * (monitorTick/heartbeat/failClose/teardown) — the fake models the complete
+ * monitored shape because gated Environment executions are now monitored
+ * fail-closed through the shared ExecutionSupervisor.
+ */
+class FakeAdmittedGate {
+  monitorTick(): Promise<{
+    kind: "ok";
+    externalBytes: number;
+    counters: {
+      externalBytes: number;
+      externalPackets: number;
+      metadataDropBytes: number;
+      metadataDropPackets: number;
+      totalOutputBytes: number;
+      byComment: Record<string, number>;
+    };
+  }> {
+    return Promise.resolve({
+      kind: "ok",
+      externalBytes: 0,
+      counters: { externalBytes: 0, externalPackets: 0, metadataDropBytes: 0, metadataDropPackets: 0, totalOutputBytes: 0, byComment: {} },
+    });
+  }
+  heartbeat(): Promise<boolean> {
+    return Promise.resolve(true);
+  }
+  failClose(reason: string) {
+    return Promise.resolve({ method: "deleted" as const, attempts: 1, verified: true, detail: reason });
+  }
+  teardown(reason: string) {
+    this.teardownReasons.push(reason);
+    return Promise.resolve({ method: "deleted" as const, verified: true, reason });
+  }
+  teardownReasons: string[] = [];
+}
+
 class FakeOci implements EnvironmentOciRuntime {
   prepareCalls: OciGatedPrepareRequest[] = [];
   launchCalls = 0;
   lastPolicy: OciGatedLaunchPolicy | null = null;
   teardownCalls = 0;
   teardownState = { workloadAbsent: true, holderAbsent: true, gateVerified: true, verified: true };
+  readonly gate = new FakeAdmittedGate();
 
   capabilityDescriptor() {
     return EnvironmentCapabilityDescriptorSchema.parse({
@@ -136,7 +175,7 @@ class FakeOci implements EnvironmentOciRuntime {
       imageRef: `${req.resolution.revision.repository}@${req.resolution.revision.manifest_digest}`,
       imageId: "sha256:image-env003",
       cacheHit: false,
-      gate: {} as OciGatedPrepared["gate"],
+      gate: this.gate as unknown as OciGatedPrepared["gate"],
     };
   }
   async launch(_prepared: OciGatedPrepared, policy: OciGatedLaunchPolicy): Promise<RunResult> {
