@@ -13,11 +13,11 @@
 
 ## Current development and qualification status (2026-10-25)
 
-**Source of truth:** [Current documentation and support matrix](docs/README.md), [v0.6.2 version Issue #603](https://github.com/kaicreator-mm/runx/issues/603) and the frozen [v0.6.2 Task Packs](docs/implementation/v0.6.2/TASK-PACKS.md). Four independent judgments must not be conflated:
+**Source of truth:** [Current documentation and support matrix](docs/README.md), [authorized Singapore real-environment record](docs/implementation/v0.6.2/REAL-ENVIRONMENT.md), [v0.6.2 version Issue #603](https://github.com/kaicreator-mm/runx/issues/603) and the frozen [v0.6.2 Task Packs](docs/implementation/v0.6.2/TASK-PACKS.md). Four independent judgments must not be conflated:
 
 1. **Source completion** — v0.6.2 task packs T01–T12 are implemented on the `version/v0.6.2` integration branch (T12 = quality/CI/docs central wiring: real main + version-branch CI profiles, platform-matched test profiles, contracts import guard, findings regression map).
 2. **Deterministic validation** — unit/integration suites run via platform profiles: `pnpm test` (auto-selects), `pnpm run test:linux` (full: restricted launcher + every POSIX-only suite + file-backed SQLite leg), `pnpm run test:windows` (Windows-matching suites; POSIX-only tests are visible declared skips, never deleted). These are deterministic, cloud-free gates; CI (`.woodpecker/v06-release-regression.yaml`) runs the Linux profile on `main` and `version/v0.6.2`.
-3. **Real-environment qualification** — real cloud (Aliyun/Tencent), privileged systemd/live-session, public ingress/EIP, multi-host NFS/host-route: **NOT_RUN/BLOCKED** with named owners ([VALIDATION.md](docs/implementation/v0.6.2/VALIDATION.md) §4). No unit/container evidence is claimed as qualification.
+3. **Real-environment qualification** — the authorized Singapore spot E3 is complete: Tencent BF1/SA2 are PARTIAL PASS (provider/guest/replay/release, with ActionTimer `unsupported`); Aliyun is BLOCKED by `InvalidAccountStatus.NotEnoughBalance` before instance creation. All three resource sets have zero residue. See [REAL-ENVIRONMENT](docs/implementation/v0.6.2/REAL-ENVIRONMENT.md). Public ingress/EIP, multi-host NFS/host-route, full privileged SSH composition and the sweeper/reaper fallback remain **NOT_RUN/BLOCKED**.
 4. **RELEASE** — a separate controller/release-authority decision; not declared anywhere in this repository.
 
 **Toolchain from package.json:** Node >=24 (24.21.0 pinned in CI), pnpm 10.15.1, pnpm-workspace `packages/*`; `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test`. Real cloud credentials are **not** required for offline unit tests. For actual runtime/deployment, check current supported capability/health/qualification separately.
