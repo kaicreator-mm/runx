@@ -150,6 +150,33 @@ describe("ExecutionSupervisor lifecycle ownership", () => {
     expect((abortCause as Error | null)?.message).toContain("monitor error");
   });
 
+  it("an ungated execution neither polls nor aborts on watchdog death (health checks only for bound/monitored work)", async () => {
+    let healthChecks = 0;
+    const supervisor = new ExecutionSupervisor({
+      monitorIntervalMs: 10,
+      watchdog: {
+        checkHealth: async () => {
+          healthChecks += 1;
+          throw new Error("watchdog child is gone");
+        },
+        handoff: async () => {},
+        release: async () => {},
+      },
+      warn: () => {},
+    });
+    const result = await supervisor.run(
+      ports({
+        // No monitor port, no watchdog binding: ungated work.
+        launch: async () => {
+          await new Promise((r) => setTimeout(r, 60));
+          return okResult();
+        },
+      }),
+    );
+    expect(healthChecks).toBe(0); // ungated work never polls the watchdog
+    expect(result.exitCode).toBe(0); // and never aborts on watchdog death
+  });
+
   it("an unverified terminal teardown throws typed and still runs the safety-net teardown", async () => {
     let teardownCalls = 0;
     const supervisor = new ExecutionSupervisor({ warn: () => {} });

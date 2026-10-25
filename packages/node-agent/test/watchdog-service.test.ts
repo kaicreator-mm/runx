@@ -326,6 +326,108 @@ describe("watchdog restart/ack correctness (review fix)", () => {
   }, 30_000);
 });
 
+// ---------------------------------------------------------------------------
+// Review round 2 (M1): atomic health/ack publishes + tolerant readers.
+// ---------------------------------------------------------------------------
+
+describe("watchdog state-file races under parallel load (M1)", () => {
+  it("torn-read stress: parallel readers never observe torn writes and checkHealth never spuriously fails", async () => {
+    const fx = await makeFixture();
+    // 20ms poll ⇒ the child rewrites health.json ~50x/s while we hammer it.
+    const svc = makeService(fx, { pollMs: 20 });
+    try {
+      await svc.start();
+      await svc.handoff({ jobId: "job-x", netnsName: "ns-x", vethHost: "veth-x" });
+      const healthPath = path.join(fx.runDir, "health.json");
+      const ackPath = path.join(fx.runDir, "ack.json");
+      const deadline = Date.now() + 1_500;
+      const errors: unknown[] = [];
+      let healthReads = 0;
+      let ackReads = 0;
+      let healthChecks = 0;
+      const reader = (file: string, onRead: () => void, everyMs: number): Promise<void> =>
+        (async () => {
+          while (Date.now() < deadline) {
+            try {
+              JSON.parse(await readFile(file, "utf8"));
+              onRead();
+            } catch (err) {
+              errors.push(err);
+            }
+            await new Promise((r) => setTimeout(r, everyMs));
+          }
+        })();
+      await Promise.all([
+        reader(healthPath, () => { healthReads += 1; }, 2),
+        reader(ackPath, () => { ackReads += 1; }, 3),
+        (async () => {
+          while (Date.now() < deadline) {
+            try {
+              await svc.checkHealth();
+              healthChecks += 1;
+            } catch (err) {
+              errors.push(err);
+            }
+            await new Promise((r) => setTimeout(r, 2));
+          }
+        })(),
+      ]);
+      expect(errors).toEqual([]);
+      expect(healthReads).toBeGreaterThan(50);
+      expect(ackReads).toBeGreaterThan(20);
+      expect(healthChecks).toBeGreaterThan(10);
+    } finally {
+      await svc.stop().catch(() => undefined);
+      await fx.cleanup();
+    }
+  }, 30_000);
+
+  it("a transient unreadable health record during the adoption probe adopts (never spawns a duplicate)", async () => {
+    const fx = await makeFixture();
+    try {
+      const first = makeService(fx);
+      await first.start();
+      const childPid = first.pid!;
+      // Two consecutive transient read misses (rename window under load), then
+      // the real record: the adoption probe must retry, not spawn a second child.
+      let flakyCalls = 0;
+      const adopter = makeService(fx) as GateWatchdogService & { __readHealth?: () => Promise<unknown> };
+      (adopter as unknown as { readHealth: () => Promise<unknown> }).readHealth = async () => {
+        flakyCalls += 1;
+        if (flakyCalls <= 2) return null;
+        return (GateWatchdogService.prototype as unknown as { readHealth: () => Promise<unknown> }).readHealth.call(adopter);
+      };
+      await adopter.start();
+      expect(flakyCalls).toBeGreaterThanOrEqual(3);
+      expect(adopter.pid).toBe(childPid);
+      await adopter.stop();
+      await first.stop().catch(() => undefined);
+    } finally {
+      await fx.cleanup();
+    }
+  }, 30_000);
+
+  it("parallel service instances under health-write load ALL adopt the same child (no duplicate watchdogs)", async () => {
+    const fx = await makeFixture();
+    try {
+      const first = makeService(fx, { pollMs: 20 });
+      await first.start();
+      const childPid = first.pid!;
+      const adopters = Array.from({ length: 4 }, () => makeService(fx, { pollMs: 20 }));
+      await Promise.all(adopters.map((s) => s.start()));
+      for (const adopter of adopters) expect(adopter.pid).toBe(childPid);
+      // One publish from an adopter acks through the SAME child.
+      await adopters[0]?.handoff({ jobId: "job-k", netnsName: "ns-k", vethHost: "veth-k" });
+      const ack = JSON.parse(await readFile(path.join(fx.runDir, "ack.json"), "utf8")) as { generation: number };
+      expect(ack.generation).toBe(1);
+      await Promise.all(adopters.map((s) => s.stop().catch(() => undefined)));
+      await first.stop().catch(() => undefined);
+    } finally {
+      await fx.cleanup();
+    }
+  }, 40_000);
+});
+
 function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);

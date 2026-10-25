@@ -153,6 +153,10 @@ export class ExecutionSupervisor {
     // without the independent watchdog there is nothing to hand off to (the
     // legacy ungated/dev composition; production main() always composes one).
     const binding = this.watchdog !== null ? ports.watchdogBinding?.(prepared) ?? null : null;
+    // M1: watchdog health is polled ONLY for executions that actually carry a
+    // binding or a monitor port — ungated work neither polls the watchdog nor
+    // aborts when it dies.
+    const superviseWatchdog = binding !== null || monitorPort !== null;
 
     // ---------------- watchdog ownership: health + handoff ----------------
     if (binding !== null && this.watchdog !== null) {
@@ -185,7 +189,7 @@ export class ExecutionSupervisor {
     const controller = new AbortController();
     io.onAbortController?.(controller);
     const monitorState: { monitorViolation: string | null } = { monitorViolation: null };
-    const monitor = this.startMonitor(monitorPort, controller, binding?.jobId ?? ports.name, monitorState);
+    const monitor = this.startMonitor(monitorPort, controller, binding?.jobId ?? ports.name, monitorState, superviseWatchdog);
 
     let terminalTeardown: SupervisedTeardownResult | null = null;
     try {
@@ -277,12 +281,15 @@ export class ExecutionSupervisor {
     controller: AbortController,
     name: string,
     state: { monitorViolation: string | null },
+    superviseWatchdog: boolean,
   ): { stop(): void } {
-    if (port === null && this.watchdog === null) return { stop(): void {} };
+    // Ungated executions (no monitor port, no binding) run NO interval at all.
+    if (port === null && !(superviseWatchdog && this.watchdog !== null)) return { stop(): void {} };
+    const pollWatchdog = superviseWatchdog && this.watchdog !== null;
     const tick = async (): Promise<void> => {
       if (controller.signal.aborted) return;
       try {
-        if (this.watchdog !== null) await this.watchdog.checkHealth();
+        if (pollWatchdog) await this.watchdog.checkHealth();
       } catch (err) {
         const violation = `gate watchdog unhealthy: ${describeErr(err)}`;
         this.warn(`${name}: ${violation} — aborting fail-closed`);

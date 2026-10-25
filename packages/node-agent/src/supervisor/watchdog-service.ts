@@ -142,7 +142,10 @@ export class GateWatchdogService implements SupervisedWatchdogPort {
   async start(): Promise<void> {
     await mkdir(path.join(this.runDir, "receipts"), { recursive: true });
     const diskGeneration = (await this.readBindingsFile())?.generation ?? 0;
-    const existing = await this.readHealth();
+    // M1: the adoption probe tolerates transient null/unparsable reads (the
+    // child may be mid-rename) — a momentary read miss must never spawn a
+    // duplicate watchdog next to a live one.
+    const existing = await this.readHealthWithRetry(4, 60);
     if (existing != null && existing.state !== "stopping" && this.pidAlive(existing.pid)) {
       // Adopt: exactly one watchdog per node state, even across agent restarts.
       this.childPid = existing.pid;
@@ -226,7 +229,13 @@ export class GateWatchdogService implements SupervisedWatchdogPort {
    * otherwise (fail-closed).
    */
   async checkHealth(): Promise<void> {
-    const health = await this.readHealth();
+    // M1: a transient null/unparsable read (rename window under load) is
+    // retried briefly before failing closed — a spurious miss must never
+    // abort a gated execution.
+    let health = await this.readHealth();
+    if (health == null) {
+      health = await this.readHealthWithRetry(4, 50);
+    }
     if (health == null) {
       throw new EcfError("internal", `GATE_WATCHDOG_UNHEALTHY: no health record in ${this.runDir}`);
     }
@@ -292,7 +301,21 @@ export class GateWatchdogService implements SupervisedWatchdogPort {
       const text = await readFile(path.join(this.runDir, "health.json"), "utf8");
       return JSON.parse(text) as WatchdogHealthRecord;
     } catch {
-      return null;
+      return null; // missing OR transiently unreadable — callers decide retry
+    }
+  }
+
+  /**
+   * Null/unparsable reads are transient under parallel load (the child is
+   * mid-rename, a scanner holds the file): retry briefly and bounded BEFORE
+   * any adopt/health decision, so a momentary read miss can never spawn a
+   * duplicate watchdog nor abort a gated execution.
+   */
+  private async readHealthWithRetry(tries: number, delayMs: number): Promise<WatchdogHealthRecord | null> {
+    for (let attempt = 1; ; attempt++) {
+      const health = await this.readHealth();
+      if (health != null || attempt >= tries) return health;
+      await sleep(delayMs);
     }
   }
 
@@ -314,7 +337,13 @@ export class GateWatchdogService implements SupervisedWatchdogPort {
     const finalPath = path.join(this.runDir, "bindings.json");
     const tmpPath = `${finalPath}.tmp`;
     await writeFile(tmpPath, JSON.stringify(file), "utf8");
-    await rename(tmpPath, finalPath);
+    try {
+      await rename(tmpPath, finalPath);
+    } catch {
+      // M1: one bounded retry for a transient Windows rename failure.
+      await sleep(25);
+      await rename(tmpPath, finalPath);
+    }
   }
 
   /**
@@ -360,8 +389,12 @@ export class GateWatchdogService implements SupervisedWatchdogPort {
   private async markStopping(pid: number): Promise<void> {
     const health = await this.readHealth();
     if (health == null || health.pid !== pid) return;
+    // M1: atomic publish — the child concurrently rewrites health.json, so
+    // this must never land as a truncated in-place write.
     const healthPath = path.join(this.runDir, "health.json");
-    await writeFile(healthPath, JSON.stringify({ ...health, state: "stopping" } satisfies WatchdogHealthRecord), "utf8");
+    const tmp = `${healthPath}.svc-${pid}.tmp`;
+    await writeFile(tmp, JSON.stringify({ ...health, state: "stopping" } satisfies WatchdogHealthRecord), "utf8");
+    await rename(tmp, healthPath);
   }
 
   private pidAlive(pid: number): boolean {

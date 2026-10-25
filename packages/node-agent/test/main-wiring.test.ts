@@ -291,3 +291,85 @@ describe("T08 supervision composition (main wiring)", () => {
     expect(artifactBoundsFromEnv({ ECF_ARTIFACT_MAX_OBJECTS: "garbage" })).toEqual({});
   });
 });
+
+import { environmentDrainTimeoutFromEnv, gracefulShutdownSequence } from "../src/main.ts";
+
+describe("T08 M2 graceful shutdown ordering", () => {
+  function makePorts(overrides: Partial<Parameters<typeof gracefulShutdownSequence>[0]> = {}) {
+    const events: string[] = [];
+    const errors: string[] = [];
+    const ports = {
+      loopStop: async () => {
+        events.push("loop-stopped");
+      },
+      drainEnvironment: async () => {
+        events.push("drain-started");
+      },
+      stopWatchdog: async () => {
+        events.push("watchdog-stopped");
+      },
+      exit: (code: number) => {
+        events.push(`exit:${code}`);
+      },
+      log: () => {},
+      error: (m: string) => errors.push(m),
+      drainTimeoutMs: 5_000,
+      ...overrides,
+    };
+    return { ports, events, errors };
+  }
+
+  it("drains the environment BEFORE stopping the watchdog; exit(0) only after both", async () => {
+    const { ports, events } = makePorts();
+    let releaseDrain!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseDrain = resolve;
+    });
+    ports.drainEnvironment = async () => {
+      events.push("drain-started");
+      await gate;
+      events.push("drain-resolved");
+    };
+    const done = gracefulShutdownSequence(ports, "SIGTERM");
+    await new Promise((r) => setTimeout(r, 50));
+    // While the in-flight Environment teardown is still draining, the
+    // watchdog is NOT stopped and the process does NOT exit.
+    expect(events).toEqual(["loop-stopped", "drain-started"]);
+    releaseDrain();
+    await done;
+    expect(events).toEqual(["loop-stopped", "drain-started", "drain-resolved", "watchdog-stopped", "exit:0"]);
+  });
+
+  it("a drain exceeding the bound logs, does NOT stop the watchdog and does NOT claim a clean shutdown", async () => {
+    const { ports, events, errors } = makePorts({
+      drainEnvironment: () => new Promise<void>(() => {}), // never settles
+      drainTimeoutMs: 120,
+    });
+    await gracefulShutdownSequence(ports, "SIGTERM");
+    const joined = errors.join("; ");
+    expect(joined).toContain("did not settle within 120ms");
+    expect(joined).toContain("not claiming a clean shutdown");
+    expect(events).not.toContain("watchdog-stopped"); // stays available for diagnosis
+    expect(events).not.toContain("exit:0");
+  });
+
+  it("an unverified job-loop stop never stops the watchdog and never exits clean", async () => {
+    const { ports, events, errors } = makePorts({
+      loopStop: async () => {
+        throw new Error("holder teardown unverified");
+      },
+    });
+    await gracefulShutdownSequence(ports, "SIGINT");
+    const joined = errors.join("; ");
+    expect(joined).toContain("shutdown cleanup unverified");
+    expect(events).not.toContain("watchdog-stopped");
+    expect(events).not.toContain("exit:0");
+  });
+
+  it("environmentDrainTimeoutFromEnv: bounded default, env override, garbage falls back", () => {
+    expect(environmentDrainTimeoutFromEnv({})).toBe(30_000);
+    expect(environmentDrainTimeoutFromEnv({ ECF_ENVIRONMENT_DRAIN_TIMEOUT_MS: "1234" })).toBe(1234);
+    expect(environmentDrainTimeoutFromEnv({ ECF_ENVIRONMENT_DRAIN_TIMEOUT_MS: "junk" })).toBe(30_000);
+    expect(environmentDrainTimeoutFromEnv({ ECF_ENVIRONMENT_DRAIN_TIMEOUT_MS: "0" })).toBe(30_000);
+  });
+});

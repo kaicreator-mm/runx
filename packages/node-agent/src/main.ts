@@ -477,6 +477,74 @@ export function buildExecutionSupervision(
   return { watchdog, supervisor };
 }
 
+/**
+ * M2: bounded wait for the Environment lane's verified teardown on graceful
+ * shutdown (env-tunable; default 30s).
+ */
+export function environmentDrainTimeoutFromEnv(env: Record<string, string | undefined>): number {
+  const raw = env.ECF_ENVIRONMENT_DRAIN_TIMEOUT_MS;
+  const parsed = raw == null || raw === "" ? Number.NaN : Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 30_000;
+}
+
+export interface GracefulShutdownPorts {
+  /** Job loop stop (runner.abortAndDrain + scratch/holder effects). */
+  loopStop(): Promise<void>;
+  /** Environment drain: abort in-flight work and await its true-idle teardown. */
+  drainEnvironment(): Promise<void>;
+  stopWatchdog(): Promise<void>;
+  exit(code: number): void;
+  log(message: string): void;
+  error(message: string): void;
+  drainTimeoutMs: number;
+}
+
+function shutdownSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * M2 graceful-shutdown ordering (mirrors the reaper-cleanup ordering: job
+ * drain first, then the environment drain, and only then the watchdog):
+ *
+ *   loop.stop() → environment drain (BOUNDED) → watchdog.stop() → exit(0)
+ *
+ * The environment drain aborts the in-flight workload and awaits its verified
+ * true-idle teardown — it MUST complete before the watchdog is stopped or the
+ * process exits, or a holder/gate teardown could be abandoned mid-flight. If
+ * the drain exceeds the bound (or the job stop is unverified), the sequence
+ * LOGS and returns WITHOUT stopping the watchdog and WITHOUT exiting: no
+ * clean shutdown is claimed and the independent watchdog stays available for
+ * operator diagnosis.
+ */
+export async function gracefulShutdownSequence(ports: GracefulShutdownPorts, signal: string): Promise<void> {
+  try {
+    await ports.loopStop();
+  } catch (err) {
+    ports.error(`[ecf-agent] shutdown cleanup unverified: ${err instanceof Error ? err.message : String(err)}`);
+    return;
+  }
+  let drained: boolean;
+  try {
+    drained = await Promise.race([
+      ports.drainEnvironment().then(() => true),
+      shutdownSleep(ports.drainTimeoutMs).then(() => false),
+    ]);
+  } catch (err) {
+    ports.error(`[ecf-agent] environment drain failed: ${err instanceof Error ? err.message : String(err)}`);
+    drained = false;
+  }
+  if (!drained) {
+    ports.error(
+      `[ecf-agent] ${signal}: environment drain did not settle within ${ports.drainTimeoutMs}ms — ` +
+        "not claiming a clean shutdown; the independent gate watchdog stays up for diagnosis",
+    );
+    return;
+  }
+  await ports.stopWatchdog();
+  ports.exit(0);
+}
+
 export async function main(
   env: Record<string, string | undefined> = process.env,
   argv: readonly string[] = process.argv.slice(2),
@@ -687,25 +755,21 @@ export async function main(
     console.warn(`[ecf-agent] ${signal} received — stopping gracefully`);
     checkpointBridge?.stop();
     environmentRunner?.stop();
-    // T08 F-D04: graceful stop DRAINS the environment lane — the in-flight
-    // workload is aborted and its true-idle teardown awaited, never abandoned.
-    void environmentRunner?.abortAndDrain(`${signal} graceful stop`).catch((err: unknown) => {
-      console.error(`[ecf-agent] environment drain failed: ${err instanceof Error ? err.message : String(err)}`);
-    });
-    void loop.stop()
-      .then(async () => {
-        // Shutdown ownership: stop the independent watchdog child too (a
-        // SIGKILLed agent cannot reach this — by design the watchdog survives).
-        await watchdog.stop();
-        process.exit(0);
-      })
-      .catch((err: unknown) => {
-        // Do not report a clean exit while a Job/OCI holder teardown has
-        // failed or is unverified. With heartbeat withdrawn the independent
-        // gate watchdog will fail closed; preserve the process for operator
-        // diagnosis rather than silently orphaning a workload.
-        console.error(`[ecf-agent] shutdown cleanup unverified: ${err instanceof Error ? err.message : String(err)}`);
-      });
+    // M2: the shutdown SEQUENCE awaits the environment drain (in-flight abort
+    // + verified true-idle teardown) under a bound BEFORE the watchdog is
+    // stopped or the process exits — a timeout logs and leaves the watchdog
+    // running instead of claiming a clean shutdown.
+    void gracefulShutdownSequence({
+      loopStop: () => loop.stop(),
+      drainEnvironment: async () => {
+        await environmentRunner?.abortAndDrain(`${signal} graceful stop`);
+      },
+      stopWatchdog: () => watchdog.stop(),
+      exit: (code) => process.exit(code),
+      log: (m) => console.warn(m),
+      error: (m) => console.error(m),
+      drainTimeoutMs: environmentDrainTimeoutFromEnv(env),
+    }, signal);
   };
   process.on("SIGTERM", () => onSignal("SIGTERM"));
   process.on("SIGINT", () => onSignal("SIGINT"));

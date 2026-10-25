@@ -181,9 +181,24 @@ async function main(): Promise<void> {
   let jobs: WatchdogJobRef[] = [];
   let sweeping = false;
   let sweepCount = 0;
+  let tmpSeq = 0;
+  // M1: a transient Windows rename failure (an open handle mid-read) must not
+  // lose the tick — one bounded retry, then the next poll retries anyway.
+  const renameAtomic = async (tmp: string, file: string): Promise<void> => {
+    try {
+      await rename(tmp, file);
+    } catch {
+      await new Promise((r) => setTimeout(r, 25));
+      await rename(tmp, file);
+    }
+  };
 
   const writeJson = async (file: string, value: unknown): Promise<void> => {
-    await writeFile(file, JSON.stringify(value), "utf8");
+    // Atomic publish (M1): tmp+rename — a concurrent reader (the service's
+    // adoption/health/ack probes) never observes a truncated/torn record.
+    const tmp = `${file}.${process.pid}.${tmpSeq++}.tmp`;
+    await writeFile(tmp, JSON.stringify(value), "utf8");
+    await renameAtomic(tmp, file);
   };
 
   const writeHealth = async (state?: string): Promise<void> => {
