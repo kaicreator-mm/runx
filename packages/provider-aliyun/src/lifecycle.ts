@@ -107,6 +107,13 @@ function instanceNameFor(spec: LaunchSpec): string {
   return `ecf-${clean === "" ? "job" : clean}`;
 }
 
+/** Normalize provider-returned AutoReleaseTime to the contracts' second-precision UTC form. */
+function existingAutoReleaseTime(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? toAliyunUtc(new Date(parsed)) : null;
+}
+
 /**
  * Deterministic provider-side identity for one break-glass operation (D001):
  * the EIP name doubles as the rediscovery key after a crash between allocation
@@ -322,6 +329,23 @@ export class AliyunLifecycle {
         // back as IdempotentParameterMismatch — the dry run already happened, so
         // proceed to the real run where lease-level idempotency is resolved.
         if (!text.includes("DryRunOperation") && !text.includes("DRYRUN.SUCCESS") && !text.includes("IdempotentParameterMismatch")) {
+          const code = sdkErrorCode(err);
+          if (code.includes("NoStock") || code.includes("ResourceInsufficient")) {
+            // Capacity can disappear after the first launch. A dry-run stock
+            // refusal is not proof that the lease has no existing effect:
+            // reconcile the exact ownership tags before declaring failure so
+            // an idempotent replay never mints a second instance.
+            const existing = await this.findExistingByLease(clients.ecs, region, lease);
+            if (existing) {
+              return AcquireResultSchema.parse({
+                status: "already_exists",
+                resource_id: existing.instanceId,
+                private_ip: existing.privateIpAddress ?? null,
+                expires_at: existingAutoReleaseTime(existing.autoReleaseTime),
+                message: `launch dry run capacity refusal (${code}): found existing instance for this lease`,
+              });
+            }
+          }
           return AcquireResultSchema.parse({
             status: "failed",
             message: `launch dry run failed: ${apiErrorMessage(err)}`,
@@ -344,7 +368,7 @@ export class AliyunLifecycle {
             status: "already_exists",
             resource_id: existing.instanceId,
             private_ip: existing.privateIpAddress ?? null,
-            expires_at: existing.autoReleaseTime ?? null,
+            expires_at: existingAutoReleaseTime(existing.autoReleaseTime),
             message: "RunInstances returned no instance id; found existing instance for this lease",
           });
         }
@@ -374,7 +398,7 @@ export class AliyunLifecycle {
             status: "already_exists",
             resource_id: existing.instanceId,
             private_ip: existing.privateIpAddress ?? null,
-            expires_at: existing.autoReleaseTime ?? null,
+            expires_at: existingAutoReleaseTime(existing.autoReleaseTime),
             message: `RunInstances idempotent repeat (${code}): found existing instance`,
           });
         }
@@ -401,7 +425,7 @@ export class AliyunLifecycle {
           status: "already_exists",
           resource_id: existing.instanceId,
           private_ip: existing.privateIpAddress ?? null,
-          expires_at: existing.autoReleaseTime ?? null,
+          expires_at: existingAutoReleaseTime(existing.autoReleaseTime),
           message: `RunInstances effect-ambiguous (${code || "transport"}): found existing instance for this lease`,
         });
       }

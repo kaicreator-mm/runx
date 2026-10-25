@@ -157,6 +157,40 @@ describe("acquire", () => {
     expect(result.resource_id).toBe("i-prev0001");
   });
 
+  it("normalizes minute-precision AutoReleaseTime when replaying an existing instance", async () => {
+    const env = createTestEnv({
+      onFake: (_region, fake) => {
+        fake.on("runInstances", (params: RunInstancesParams) => {
+          if (params.dryRun) throw new AliyunApiError("DryRunOperation", "valid");
+          throw new AliyunApiError("IdempotentParameterMismatch", "Arguments inconsistent with previous request");
+        });
+        fake.on("describeInstances", () => ({
+          instances: [makeInstance({ instanceId: "i-prev0001", autoReleaseTime: "2026-10-25T10:46Z" })], nextToken: null,
+        }));
+      },
+    });
+    const result = await env.provider.acquire(makeLease(), makeSpec());
+    expect(result).toMatchObject({
+      status: "already_exists", resource_id: "i-prev0001", expires_at: "2026-10-25T10:46:00Z",
+    });
+  });
+
+  it("returns a null expiry instead of an invalid provider timestamp on replay", async () => {
+    const env = createTestEnv({
+      onFake: (_region, fake) => {
+        fake.on("runInstances", (params: RunInstancesParams) => {
+          if (params.dryRun) throw new AliyunApiError("DryRunOperation", "valid");
+          throw new AliyunApiError("IdempotentParameterMismatch", "Arguments inconsistent with previous request");
+        });
+        fake.on("describeInstances", () => ({
+          instances: [makeInstance({ autoReleaseTime: "not-a-timestamp" })], nextToken: null,
+        }));
+      },
+    });
+    const result = await env.provider.acquire(makeLease(), makeSpec());
+    expect(result).toMatchObject({ status: "already_exists", expires_at: null });
+  });
+
   it("treats a dry-run token replay mismatch as an already-passed dry run and proceeds", async () => {
     const env = createTestEnv({
       onFake: (_region, fake) => {
@@ -192,6 +226,40 @@ describe("acquire", () => {
     const tags = Object.fromEntries(realRunParams(env).tags.map((t) => [t.key, t.value]));
     expect(tags["ecf:managed"]).toBe("true");
     expect(tags["ecf:deployment"]).toBe(DEPLOYMENT);
+  });
+
+  it("reuses the existing owned instance when a dry-run replay hits spot stock exhaustion", async () => {
+    const env = createTestEnv({
+      onFake: (_region, fake) => {
+        fake.on("runInstances", () => {
+          throw new AliyunApiError("OperationDenied.NoStock", "spot capacity exhausted");
+        });
+        fake.on("describeInstances", (params) => {
+          expect(params.tagFilters).toContainEqual({ key: "ecf:lease", value: "lease-0001" });
+          expect(params.tagFilters).toContainEqual({ key: "ecf:deployment", value: DEPLOYMENT });
+          return { instances: [makeInstance({ instanceId: "i-existing-spot" })], nextToken: null };
+        });
+      },
+    });
+    const result = await env.provider.acquire(makeLease(), makeSpec());
+    expect(result).toMatchObject({ status: "already_exists", resource_id: "i-existing-spot" });
+    // No second real launch is allowed after the capacity-refused dry run.
+    expect(env.fakeFor("cn-hongkong").countCalls("runInstances")).toBe(1);
+    expect(env.fakeFor("cn-hongkong").countCalls("describeInstances")).toBe(1);
+  });
+
+  it("keeps a stock-refused dry run failed when no existing owned instance can be proven", async () => {
+    const env = createTestEnv({
+      onFake: (_region, fake) => {
+        fake.on("runInstances", () => {
+          throw new AliyunApiError("OperationDenied.NoStock", "spot capacity exhausted");
+        });
+        fake.on("describeInstances", () => ({ instances: [], nextToken: null }));
+      },
+    });
+    const result = await env.provider.acquire(makeLease(), makeSpec());
+    expect(result.status).toBe("failed");
+    expect(env.fakeFor("cn-hongkong").countCalls("runInstances")).toBe(1);
   });
 
   it("reports failed with the API message when the DryRun fails (e.g. quota)", async () => {
