@@ -3,7 +3,7 @@ import {
   createV06LinuxSshSystemdOperator, readOwnV06SystemdSshSession,
 } from "../src/v06-ssh-systemd-operator.ts";
 
-function rig() {
+function rig(stopActive = "inactive") {
   const units = new Map([
     ["runx-ssh@one.service", { active: "active", cgroup: "/system.slice/runx-ssh@one.service", invocation: "a".repeat(32) }],
     ["runx-ssh@two.service", { active: "active", cgroup: "/system.slice/runx-ssh@two.service", invocation: "b".repeat(32) }],
@@ -19,7 +19,7 @@ function rig() {
       if (args[2] === "--property=ActiveState") return state.active + "\n";
     }
     if (action === "stop") {
-      state.active = "inactive";
+      state.active = stopActive;
       state.cgroup = "";
       return "";
     }
@@ -59,6 +59,22 @@ describe("SSH S3 real systemctl per-service operator", () => {
     expect(await x.operator.terminateUnit(session.unit)).toBe("ALREADY_GONE");
     expect(x.runner.mock.calls.filter(call => call[0][0] === "stop"))
       .toEqual([[["stop", "runx-ssh@one.service"]]]);
+  });
+  it.each(["failed", "dead"])("treats %s with an empty cgroup as gone so revoke can finish", async (stopActive) => {
+    const x = rig(stopActive);
+    const unit = "runx-ssh@one.service";
+    expect(await x.operator.terminateUnit(unit)).toBe("TERMINATED");
+    expect(await x.operator.unitAlive(unit)).toBe(false);
+    expect(await x.operator.terminateUnit(unit)).toBe("ALREADY_GONE");
+  });
+  it("keeps failed or malformed states possibly alive while a cgroup remains", async () => {
+    const x = rig();
+    const state = x.units.get("runx-ssh@one.service")!;
+    state.active = "failed";
+    expect(await x.operator.unitAlive("runx-ssh@one.service")).toBe(true);
+    state.active = "unrecognized";
+    state.cgroup = "";
+    expect(await x.operator.unitAlive("runx-ssh@one.service")).toBe(true);
   });
   it("rejects arbitrary systemd unit path before any OS mutation", async () => {
     const x = rig();

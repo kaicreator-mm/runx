@@ -49,8 +49,11 @@ export function createV06LinuxSshSystemdOperator(options: {
       show(unit, "ActiveState"), show(unit, "ControlGroup"),
     ]);
     // Fail closed: malformed/unknown outcomes mean "possibly alive".
-    // Only an inactive service with NO cgroup is positively gone.
-    return !(active === "inactive" && group === "");
+    // Only a terminal inactive service with NO cgroup is positively gone.
+    // Per-connection sshd commonly ends as failed (non-zero exit), not inactive;
+    // treating that empty-cgroup terminal state as live makes fencing UNKNOWN
+    // forever. A failed unit that still HAS a cgroup remains possibly alive.
+    return !(group === "" && (active === "inactive" || active === "failed" || active === "dead"));
   }
   return {
     async attestUnit(session) {
