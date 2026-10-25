@@ -9,9 +9,9 @@
  * operation is a fail-closed outcome for the caller (no keyline, UNKNOWN
  * fence verdict) — never silently assumed success.
  */
-import { fork } from "node:child_process";
+import { execFile, fork } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -68,6 +68,42 @@ export interface V06SshWatchdogSupervisor {
   fenceGrant(grantId: string): Promise<V06SshSessionFencingOutcome[] | null>;
   knownUnitCount(): number;
   pid(): number | null;
+}
+
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => { setTimeout(resolve, ms); });
+
+/**
+ * Controlled-restart identity proof: the holder pid is only ever stopped
+ * when the OS command line of THAT EXACT process references this run dir's
+ * options file — proving it is the previous run dir's watchdog child and
+ * not an unrelated process that reused the pid. POSIX reads /proc; Windows
+ * queries the process command line via CIM. Unverifiable platforms (and
+ * any mismatch) refuse the restart instead of killing an unproven pid.
+ */
+async function holderCommandLine(pid: number, timeoutMs: number): Promise<string | null> {
+  if (process.platform === "linux") {
+    try {
+      return readFileSync(`/proc/${pid}/cmdline`, "utf8").replace(/\0/g, " ");
+    } catch { return null; }
+  }
+  if (process.platform === "win32") {
+    const script = `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`;
+    return new Promise((resolve) => {
+      execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script],
+        { timeout: timeoutMs, encoding: "utf8", windowsHide: true },
+        (error, stdout) => {
+          if (error != null && stdout === "") { resolve(null); return; }
+          resolve(String(stdout).trim());
+        });
+    });
+  }
+  return null;
+}
+
+function samePath(a: string, b: string): boolean {
+  const norm = (s: string) => s.replace(/\//g, "\\").toLowerCase();
+  return process.platform === "win32" ? norm(a) === norm(b) : a === b;
 }
 
 export function createV06SshWatchdogSupervisor(
@@ -149,6 +185,62 @@ export function createV06SshWatchdogSupervisor(
     if (!Number.isInteger(pidToCheck) || pidToCheck <= 0) return false;
     try { process.kill(pidToCheck, 0); return true; }
     catch (err) { return (err as NodeJS.ErrnoException).code === "EPERM"; }
+  }
+
+  async function awaitPidExit(pidToCheck: number, deadlineMs: number): Promise<boolean> {
+    const deadline = Date.now() + deadlineMs;
+    while (Date.now() < deadline) {
+      if (!pidAlive(pidToCheck)) return true;
+      await sleep(50);
+    }
+    return !pidAlive(pidToCheck);
+  }
+
+  /**
+   * Controlled restart of a verified previous watchdog for THIS run dir:
+   * the holder pid is identity-proven against this run dir's options file
+   * before any signal, asked to stop gracefully (the child fences its bound
+   * sessions, writes the receipt and releases the lock), awaited to exit,
+   * and only escalates to SIGKILL when the graceful window lapses. An
+   * unproven or unstoppable holder never gets killed — start() refuses.
+   */
+  async function stopVerifiedHolder(holder: number, lockPath: string):
+    Promise<{ ok: true } | { ok: false; reason: string }> {
+    const optionsPath = join(options.run_dir, V06_SSH_WATCHDOG_OPTIONS_FILE);
+    // Identity proof is a rare restart-path call: it gets a generous,
+    // clamped budget of its own (a cold CIM query must not fail the
+    // restart) plus one retry before the holder counts as unproven.
+    const identityTimeout = Math.max(requestTimeout, 15_000);
+    let commandLine = await holderCommandLine(holder, identityTimeout);
+    if (commandLine == null) {
+      await sleep(250);
+      commandLine = await holderCommandLine(holder, identityTimeout);
+    }
+    if (commandLine == null ||
+        !commandLine.split(/\s+/).some((arg) => samePath(arg, optionsPath))) {
+      return {
+        ok: false,
+        reason: "watchdog already running for this run dir (pid " + holder +
+          ", identity unverified — refusing to stop a foreign process)",
+      };
+    }
+    try { process.kill(holder, "SIGTERM"); } catch { /* died between checks */ }
+    if (!(await awaitPidExit(holder, requestTimeout))) {
+      try { process.kill(holder, "SIGKILL"); } catch { /* already gone */ }
+      if (!(await awaitPidExit(holder, requestTimeout))) {
+        return { ok: false, reason: "previous watchdog (pid " + holder + ") did not exit" };
+      }
+    }
+    // The child releases its lock itself; if the platform could not run the
+    // handler, the holder pid is now PROVABLY dead — clear the stale lock.
+    const deadline = Date.now() + requestTimeout;
+    while (existsSync(lockPath) && Date.now() < deadline) {
+      await sleep(25);
+    }
+    if (existsSync(lockPath)) {
+      try { rmSync(lockPath, { force: true }); } catch { /* fork takeover re-checks */ }
+    }
+    return { ok: true };
   }
 
   async function onChildMessage(raw: unknown): Promise<void> {
@@ -247,10 +339,26 @@ export function createV06SshWatchdogSupervisor(
     if (validated == null) {
       return { state: "BLOCKED", reason: "unsafe ssh watchdog options (run dir/driver path)" };
     }
-    // Single-instance pre-check: never two watchdogs for the same run dir.
+    // Single-instance with a CONTROLLED RESTART path: a live holder for
+    // this run dir is identity-verified, stopped gracefully and awaited
+    // before the replacement forks. An unproven holder (foreign pid or
+    // unverifiable platform) is never killed — start() refuses instead.
     const holder = lockHolderPid();
+    if (process.env.WATCHDOG_DEBUG === "1") {
+      const lockPathDbg = join(options.run_dir, V06_SSH_WATCHDOG_LOCK_FILE);
+      let dirList: string[] = [];
+      try { dirList = readdirSync(options.run_dir); } catch { dirList = []; }
+      const line = new Date().toISOString() + " holder=" + String(holder) +
+        " alive=" + (holder != null ? String(pidAlive(holder)) : "n/a") +
+        " phase=" + phase + " lockExists=" + String(existsSync(lockPathDbg)) +
+        " dir=" + JSON.stringify(dirList);
+      try { appendFileSync(join(options.run_dir, "precheck.log"), line + "\n"); }
+      catch { console.error("WD-SUP " + line); }
+    }
     if (holder != null && pidAlive(holder)) {
-      return { state: "BLOCKED", reason: "watchdog already running for this run dir (pid " + holder + ")" };
+      const stopped = await stopVerifiedHolder(holder,
+        join(options.run_dir, V06_SSH_WATCHDOG_LOCK_FILE));
+      if (!stopped.ok) return { state: "BLOCKED", reason: stopped.reason };
     }
     if (holder != null) {
       try { rmSync(join(options.run_dir, V06_SSH_WATCHDOG_LOCK_FILE), { force: true }); } catch { /* child re-checks */ }

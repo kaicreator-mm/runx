@@ -8,6 +8,7 @@
  * that outlives both processes.
  */
 import { spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -125,40 +126,120 @@ describe("SSH watchdog process independence (T07)", () => {
     } catch { return false; }
   }
 
-  it("refuses a second watchdog for the same run dir while the first is alive", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "runx-wd-single-"));
+  it("controlled restart: starting B on the same run dir stops the verified A watchdog before B starts, leaves exactly one live watchdog with fence continuity and no duplicate lock", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "runx-wd-restart-"));
     const statePath = join(dir, "units.json");
-    writeFileSync(statePath, JSON.stringify({ units: {} }));
+    writeFileSync(statePath, JSON.stringify({ units: {
+      [VICTIM]: { alive: true, invocation_id: "a".repeat(32) },
+      [BYSTANDER]: { alive: true, invocation_id: "b".repeat(32) },
+      "runx-ssh@victim2.service": { alive: true, invocation_id: "d".repeat(32) },
+    } }));
     const runDir = join(dir, "run");
     const markerA = join(dir, "marker-a.json");
     const markerB = join(dir, "marker-b.json");
     const driverA = join(dir, "driver-a.mjs");
     const driverB = join(dir, "driver-b.mjs");
+    const triggerPath = join(dir, "revoke-trigger.json");
+    const fencedMarker = join(dir, "fenced-marker.json");
+    const lockPath = join(runDir, "v06-ssh-watchdog.lock");
 
-    const parentA = spawn(process.execPath, [driverScript, statePath, runDir, markerA, driverA], {
-      stdio: "ignore",
-      env: { ...process.env, WATCHDOG_DRIVER_BIND_ONLY: "0" },
+    const env = (mode: string) => ({
+      stdio: ["ignore", "pipe", "pipe"] as ("ignore" | "pipe")[],
+      env: { ...process.env, WATCHDOG_DRIVER_MODE: mode, WATCHDOG_DEBUG: '1' },
     });
-    const parentB = spawn(process.execPath, [driverScript, statePath, runDir, markerB, driverB], {
-      stdio: "ignore",
-      env: { ...process.env, WATCHDOG_DRIVER_BIND_ONLY: "0" },
-    });
+    const stderrText: { A: string; B: string } = { A: "", B: "" };
+    let parentB: ChildProcess | undefined;
+    let resultA: Marker | undefined;
+    let resultB: Marker | undefined;
+    // A: the first CLI/CP generation — binds the victim through its watchdog.
+    const parentA: ChildProcess = spawn(process.execPath,
+      [driverScript, statePath, runDir, markerA, driverA], env("bind"));
+    parentA.stderr?.on("data", (d: Buffer) => { stderrText.A += d.toString("utf8"); });
     try {
-      // Both start concurrently for the SAME run dir: exactly one wins the
-      // single-instance lock, the loser is refused with the exact reason.
-      const firstMarker = await waitForFile(markerA, 30_000) as Marker;
-      const secondMarker = await waitForFile(markerB, 30_000) as Marker;
-      const outcomes = [firstMarker, secondMarker];
-      const winners = outcomes.filter((m) => m.ok === true);
-      const losers = outcomes.filter((m) => m.ok === false);
-      expect(winners).toHaveLength(1);
-      expect(losers).toHaveLength(1);
-      expect(losers[0]?.reason).toContain("already running");
+      // A must be FULLY started (watchdog live, lock held, victim bound)
+      // before B starts, so B exercises the CONTROLLED RESTART path.
+      resultA = await waitForFile(markerA, 30_000) as Marker;
+      if (resultA.ok !== true) {
+        throw new Error("A marker: " + JSON.stringify(resultA) +
+          " [A-stderr=" + JSON.stringify(stderrText.A.slice(0, 600)) + "]");
+      }
+      const watchdogAPid = resultA.ok === true ? resultA.watchdog_pid! : -1;
+      const lockDeadline = Date.now() + 10_000;
+      while (!existsSync(lockPath) && Date.now() < lockDeadline) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      expect(existsSync(lockPath)).toBe(true);
+      expect(pidAlive(watchdogAPid)).toBe(true);
+
+      // B: a NEW CLI/CP generation on the SAME run dir — must controlled-restart:
+      // identity-verify A's watchdog, stop it, await exit, then start B's own.
+      parentB = spawn(process.execPath,
+        [driverScript, statePath, runDir, markerB, driverB, triggerPath, fencedMarker], env("restart"));
+      parentB.stderr?.on("data", (d: Buffer) => { stderrText.B += d.toString("utf8"); });
+      resultB = await waitForFile(markerB, 60_000) as Marker;
+      if (resultB.ok !== true) {
+        throw new Error("B marker: " + JSON.stringify(resultB));
+      }
+      const watchdogBPid = resultB.ok === true ? resultB.watchdog_pid! : -1;
+
+      // A's watchdog was stopped BEFORE B's replacement started (B's start()
+      // awaits the verified stop before forking) — the old pid is gone and
+      // the live watchdog pid changed to B's.
+      expect(pidAlive(watchdogAPid)).toBe(false);
+      expect(watchdogBPid).not.toBe(watchdogAPid);
+      expect(pidAlive(watchdogBPid)).toBe(true);
+
+      // Exactly one live watchdog and no duplicate lock: the lock records
+      // B's watchdog as the single holder (read before B exits).
+      const lock = JSON.parse(readFileSync(lockPath, "utf8")) as { pid: number };
+      expect(lock.pid).toBe(watchdogBPid);
+
+      // Fence/currentness continuity: the replacement watchdog still fences
+      // through fresh CP currentness (victim2 BOUND after restart, then
+      // FENCED on revoke); the bystander was never touched.
+      writeFileSync(triggerPath, "{}");
+      const fenced = await waitForFile(fencedMarker, 30_000) as {
+        ok: boolean;
+        outcomes: Array<{ unit: string; state: string }>;
+      };
+      expect(fenced.ok).toBe(true);
+      expect(fenced.outcomes).toEqual([
+        { unit: "runx-ssh@victim2.service", grant_id: "grant-a", state: "FENCED" },
+      ]);
+      const state = JSON.parse(readFileSync(statePath, "utf8")) as {
+        units: Record<string, { alive: boolean }>;
+      };
+      expect(state.units["runx-ssh@victim2.service"]?.alive).toBe(false);
+      expect(state.units[BYSTANDER]?.alive).toBe(true);
+      // POSIX: A's child handled the controlled stop (SIGTERM) and fenced
+      // its own victim before exiting. Windows cannot run the handler — the
+      // replacement's startup barrier owns that leftover there.
+      if (process.platform !== "win32") {
+        expect(state.units[VICTIM]?.alive).toBe(false);
+      }
+      // Exactly one watchdog remains alive after B exits.
+      await new Promise((r) => setTimeout(r, 2500));
+      expect(pidAlive(watchdogBPid)).toBe(false);
+      expect(pidAlive(watchdogAPid)).toBe(false);
+    } catch (err) {
+      const aAlive = markerPidAlive(markerA);
+      const bAlive = markerPidAlive(markerB);
+      const markerDump = JSON.stringify({
+        A: existsSync(markerA) ? readFileSync(markerA, "utf8") : "absent",
+        B: existsSync(markerB) ? readFileSync(markerB, "utf8") : "absent",
+      });
+      throw new Error(`${err instanceof Error ? err.message : String(err)}` +
+        ` [A-wd-alive=${aAlive} B-wd-alive=${bAlive}` +
+        ` markers=${markerDump}` +
+        ` A-stderr=${JSON.stringify(stderrText.A.slice(0, 400))}` +
+        ` B-stderr=${JSON.stringify(stderrText.B.slice(0, 400))}]`);
     } finally {
       for (const p of [parentA, parentB]) {
-        if (p.exitCode == null && p.pid != null && pidAlive(p.pid)) p.kill("SIGKILL");
+        if (p != null && p.exitCode == null && p.pid != null && pidAlive(p.pid)) p.kill("SIGKILL");
       }
-      rmSync(dir, { recursive: true, force: true });
+      if (resultA?.ok === true && resultB?.ok === true) {
+        rmSync(dir, { recursive: true, force: true });
+      }
     }
-  }, 60_000);
+  }, 120_000);
 });

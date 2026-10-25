@@ -130,6 +130,11 @@ export async function runV06SshWatchdogChild(
     if (handlerReady) void parentLostCleanup("ipc-lost");
     else earlyDisconnect = true;
   });
+  // Controlled restart request from a verified supervisor: fence, receipt,
+  // release the lock and exit so the replacement starts clean.
+  try {
+    process.on("SIGTERM", () => { void parentLostCleanup("controlled-stop"); });
+  } catch { /* signal handling unavailable */ }
   const notes: string[] = [];
   try { mkdirSync(options.run_dir, { recursive: true }); } catch { /* lock acquisition surfaces it */ }
   const lock = await acquireLock(options.run_dir, options.run_id,
@@ -259,8 +264,13 @@ export async function runV06SshWatchdogChild(
     } catch { /* best effort: surfaced through the exit code */ }
     pruneBindings(outcomes);
     const exitCode: 0 | 1 = receiptWritten && receipt.remaining_bound === 0 && unconfirmed === 0 ? 0 : 1;
-    try { io.send({ t: "exit", reason: "parent-lost", exit_code: exitCode, notes }); } catch { /* parent gone */ }
-    releaseAndFinish({ reason: "parent-lost", exit_code: exitCode, receipt: receiptWritten ? receipt : null });
+    const result: V06SshWatchdogChildResult = reason === "controlled-stop"
+      ? { reason: "stopped", exit_code: exitCode, receipt: receiptWritten ? receipt : null }
+      : { reason: "parent-lost", exit_code: exitCode, receipt: receiptWritten ? receipt : null };
+    try {
+      io.send({ t: "exit", reason: result.reason, exit_code: exitCode, notes });
+    } catch { /* parent gone */ }
+    releaseAndFinish(result);
   };
 
   // -- Message handling -----------------------------------------------------
@@ -328,10 +338,11 @@ export async function runV06SshWatchdogChild(
         return;
       }
       case "stop": {
-        // Graceful operator stop: the startup reconcile barrier re-owns any
-        // surviving sessions at the next start; no kill is performed here.
+        // Controlled stop: the watchdog is going away, so its guarded
+        // sessions must not outlive the guard. Same verified, receipted
+        // cleanup as parent loss.
         try { io.send({ t: "stop:ack", bound: fencer.knownUnitCount() }); } catch { /* parent gone */ }
-        releaseAndFinish({ reason: "stopped", exit_code: 0 });
+        void parentLostCleanup("controlled-stop");
         return;
       }
       default: return;

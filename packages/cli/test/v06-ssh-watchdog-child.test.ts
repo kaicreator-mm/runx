@@ -173,12 +173,21 @@ describe("independent OS watchdog child (T07)", () => {
         x.io.sent.find((m) => m.t === "count:res") as
           { t: string; n: number } | null, 2000);
       expect(count?.n).toBe(1);
-      // No receipt on graceful paths: nothing was lost.
-      expect(existsSync(x.receiptPath)).toBe(false);
 
+      // Controlled stop: a stopping watchdog never leaves its guarded
+      // session alive behind it — verified fence + receipt, then release.
       x.io.deliver({ t: "stop" });
-      expect((await x.run).reason).toBe("stopped");
+      const stopped = await x.run;
+      expect(stopped.reason).toBe("stopped");
+      if (stopped.reason !== "stopped") throw new Error("unreachable");
+      expect(stopped.exit_code).toBe(0);
+      expect(stopped.receipt).toMatchObject({
+        reason: "controlled-stop", verified_kills: 1, unconfirmed: 0,
+        remaining_bound: 0,
+      });
       expect(x.io.sent.some((m) => m.t === "stop:ack")).toBe(true);
+      expect(x.state.get("runx-ssh@victim.service")?.alive).toBe(false);
+      expect(x.state.get("runx-ssh@bystander.service")?.alive).toBe(true);
       expect(existsSync(x.lockPath)).toBe(false);
     } finally { x.close(); rmSync(x.dir, { recursive: true, force: true }); }
   });

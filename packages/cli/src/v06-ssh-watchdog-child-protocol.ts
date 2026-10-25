@@ -36,7 +36,7 @@ export interface V06SshWatchdogChildOptions {
 }
 
 export type V06SshWatchdogChildResult =
-  | { reason: "stopped"; exit_code: 0 }
+  | { reason: "stopped"; exit_code: 0 | 1; receipt: V06SshWatchdogReceipt | null }
   | { reason: "parent-lost"; exit_code: 0 | 1; receipt: V06SshWatchdogReceipt | null }
   | { reason: "no-hello"; exit_code: 0 }
   | { reason: "already-running"; exit_code: 3 }
@@ -46,7 +46,7 @@ export interface V06SshWatchdogReceipt {
   schema: "runx/v06-ssh-watchdog-receipt/v1";
   run_id: string;
   pid: number;
-  reason: "ipc-lost" | "heartbeat-timeout";
+  reason: "ipc-lost" | "heartbeat-timeout" | "controlled-stop";
   finished_at: string;
   units: Array<{ unit: string; grant_id: string; outcome: string; verified: boolean }>;
   verified_kills: number;

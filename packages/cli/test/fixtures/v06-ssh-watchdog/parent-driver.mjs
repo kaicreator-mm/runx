@@ -5,10 +5,11 @@
  * alive until the test SIGKILLs it. The grandchild must survive, detect the
  * loss and fence its bound session by itself.
  */
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { createV06SshWatchdogSupervisor } from "../../../src/v06-ssh-watchdog-supervisor.ts";
 
-const [statePath, runDir, markerPath, driverPath] = process.argv.slice(2);
+const [statePath, runDir, markerPath, driverPath, triggerPath, fencedMarkerPath] = process.argv.slice(2);
+const mode = process.env.WATCHDOG_DRIVER_MODE ?? "bind";
 const fail = (reason) => {
   writeFileSync(markerPath, JSON.stringify({ ok: false, reason }));
   process.exit(1);
@@ -58,13 +59,18 @@ const victim = {
   cgroup: "/system.slice/runx-ssh@victim.service",
   invocation_id: "a".repeat(32),
 };
+const victim2 = {
+  unit: "runx-ssh@victim2.service",
+  cgroup: "/system.slice/runx-ssh@victim2.service",
+  invocation_id: "d".repeat(32),
+};
 
 const bindOnly = process.env.WATCHDOG_DRIVER_BIND_ONLY === "0";
 const supervisor = createV06SshWatchdogSupervisor({
   run_id: "watchdog-process-test",
   run_dir: runDir,
   heartbeat_ms: 250,
-  request_timeout_ms: 4000,
+  request_timeout_ms: 15000,
   sweep_interval_ms: 500,
   sweep_batch_limit: 8,
   driver_module_path: driverPath,
@@ -77,6 +83,27 @@ try {
   const started = await supervisor.start();
   if (started.state !== "READY") {
     fail("watchdog start: " + started.reason);
+  }
+  if (mode === "restart") {
+    // Controlled-restart continuity proof: bind a fresh session on the
+    // replacement watchdog, then fence it on trigger and record the result.
+    const bound2 = await supervisor.bindSession(grant, victim2);
+    if (bound2.state !== "BOUND") {
+      fail("restart bind outcome: " + bound2.state + " " + (bound2.reason ?? ""));
+    }
+    writeFileSync(markerPath, JSON.stringify({
+      ok: true, parent_pid: process.pid, watchdog_pid: started.pid,
+    }));
+    const triggerDeadline = Date.now() + 60_000;
+    while (!existsSync(triggerPath) && Date.now() < triggerDeadline) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const fenced = await supervisor.fenceGrant(grant.grant_id);
+    writeFileSync(fencedMarkerPath, JSON.stringify({
+      ok: Array.isArray(fenced) && fenced.some((o) => o.state === "FENCED"),
+      outcomes: fenced,
+    }));
+    process.exit(0);
   }
   if (!bindOnly) {
     const bound = await supervisor.bindSession(grant, victim);
