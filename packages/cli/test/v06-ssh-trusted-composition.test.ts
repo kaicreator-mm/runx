@@ -170,8 +170,10 @@ async function composedSystem(socketPath?: string): Promise<Composed> {
     v06SshSessions: {
       gatewayAccount: "runx_access",
       socketPath: socket,
+      runDir: dir,
       sweepIntervalMs: 200,
       sweepBatchLimit: 8,
+      watchdog: { heartbeatMs: 250, requestTimeoutMs: 4000 },
       control,
     },
   });
@@ -316,6 +318,7 @@ describe("SSH S3 trusted composition through the production wiring (T07)", () =>
         v06SshSessions: {
           gatewayAccount: "runx_access",
           socketPath: join(dir, "gw.sock"),
+          runDir: join(dir, "wd-run"),
           control: {
             attestUnit: async () => true,
             unitAlive: async () => true,

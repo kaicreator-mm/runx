@@ -11,8 +11,10 @@
  * one-line change here once STS permissions exist.
  */
 import { mkdirSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import type { Socket } from "node:net";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { EcfError } from "@ecf/contracts";
 import type { Provider, StorageBackend } from "@ecf/contracts";
 import { FakeProvider, InMemoryProviderRegistry, SpotpickLeaseEngine, SpotpickOfferEngine } from "@ecf/spotpick";
@@ -24,12 +26,17 @@ import type { ControlPlane, ControlPlaneDeps, StorageCredentialsFactory, V06Depl
 import { disabledCapabilityReasons } from "@ecf/control-plane";
 import type { CliConfig } from "./config.ts";
 import { deepMerge, resolveEffectiveTenant } from "./config.ts";
-import { createV06SshSessionFencer, startV06SshSweepWatchdog } from "./v06-ssh-session-fencing.ts";
-import type { V06SshSystemdSession, V06SshSweepWatchdogHandle } from "./v06-ssh-session-fencing.ts";
+import type { V06SshSystemdSession } from "./v06-ssh-session-fencing.ts";
 import { reconcileV06SshSessionsAfterRestart } from "./v06-ssh-startup-reconcile.ts";
 import type { V06SshRestartResult } from "./v06-ssh-startup-reconcile.ts";
 import { createV06PeerBoundSshAuthorizedKeys } from "./v06-ssh-bound-authorized-keys.ts";
 import { createV06SshGatewayAuthSocket, removeStaleV06GatewayAuthSocket } from "./v06-ssh-gateway-ipc.ts";
+import { createV06SshWatchdogSupervisor } from "./v06-ssh-watchdog-supervisor.ts";
+import type { V06SshWatchdogSupervisor } from "./v06-ssh-watchdog-supervisor.ts";
+import {
+  WATCHDOG_HEARTBEAT_DEFAULT, WATCHDOG_TIMEOUT_DEFAULT,
+  WATCHDOG_SWEEP_DEFAULT, WATCHDOG_BATCH_DEFAULT, validateV06SshWatchdogFileOptions,
+} from "./v06-ssh-watchdog-child-protocol.ts";
 
 export type WarnFn = (msg: string) => void;
 
@@ -189,8 +196,10 @@ export interface BuildSystemOptions {
   v06OperatorExposure?: NonNullable<ControlPlaneDeps["v06OperatorExposure"]>;
   /** Trust-pinned CP SSH Gateway grant capability, NOT arbitrary JSON/env config. */
   v06SshGateway?: NonNullable<ControlPlaneDeps["v06SshGateway"]>;
-  /** T07 trusted in-process SSH Gateway session composition (S3): session
-   * fencer, startup reconcile barrier, bounded sweep watchdog and the
+  /** T07 trusted in-process SSH Gateway session composition (S3): an
+   * INDEPENDENT OS watchdog child process owns the session fencer bindings
+   * and the bounded sweep loop (survives parent SIGKILL with a verified,
+   * receipted cleanup), plus the startup reconcile barrier and the
    * peer-bound authorization UDS intake. Privileged operator ports only —
    * NEVER ecf.config.json, env JSON or client input. Requires v06SshGateway.
    * Absent => SSH session admission stays disabled with no public endpoint. */
@@ -199,7 +208,12 @@ export interface BuildSystemOptions {
     gatewayAccount: string;
     /** Absolute protected-directory path of the authorization UDS intake. */
     socketPath: string;
-    /** Privileged Linux systemd session control ports. */
+    /** Absolute run directory for the watchdog child's single-instance
+     * lock, options file and parent-loss kill receipt. One watchdog per
+     * run dir — a second start for the same dir is refused. */
+    runDir: string;
+    /** Privileged Linux systemd session control ports (parent-side
+     * reconciliation; the watchdog child drives its own OS driver). */
     control: {
       attestUnit(session: V06SshSystemdSession): Promise<boolean>;
       unitAlive(unit: string): Promise<boolean>;
@@ -213,6 +227,14 @@ export interface BuildSystemOptions {
     /** Clamped by the watchdog into [200ms, 1h] / [1, 256]. */
     sweepIntervalMs?: number;
     sweepBatchLimit?: number;
+    /** Independent watchdog process tuning (all values clamped). */
+    watchdog?: {
+      heartbeatMs?: number;
+      requestTimeoutMs?: number;
+      /** Absolute OS-driver module override; default is the production
+       * Linux systemd driver executed inside the watchdog child. */
+      driverModulePath?: string;
+    };
   };
   /** Extra control-plane config, deep-merged last (tests: short intervals). */
   controlPlane?: Record<string, unknown>;
@@ -243,12 +265,14 @@ export interface System {
   /** T07 SSH Gateway session access surface. Present only under the trusted
    * operator composition (opts.v06SshSessions + v06SshGateway); start() is
    * the fail-closed startup barrier (reconcile orphans, prove zero, then
-   * open the authorization intake behind the running sweep watchdog). */
+   * open the authorization intake behind the running independent watchdog
+   * child process). Unexpected watchdog death closes the intake and fences
+   * tracked bindings from the parent's own OS ports. */
   v06SshSessions?: {
     start(): Promise<V06SshRestartResult>;
     stop(): Promise<void>;
-    /** Armed from composition; independent of CP crash/restart. */
-    watchdog: { running(): boolean; ticks(): number };
+    /** Watchdog child health: alive, handshaken, heartbeat-fresh. */
+    watchdog: { running(): boolean; ticks(): number; pid(): number | null };
     knownUnitCount(): number;
   };
   dispose(): Promise<void>;
@@ -392,10 +416,10 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
   const cpRaw = deepMerge(trustedCpConfig, opts.controlPlane ?? {}) as Record<string, unknown>;
   // Tenant authority cannot be changed by generic CP tuning overrides.
   cpRaw["effectiveTenant"] = trustedEffectiveTenant;
-  // T07: the physical session fencer is composed here but only ASSIGNED after
-  // the CP exists (it reads the CP store through the grant service). A revoke
+  // T07: the independent OS watchdog supervisor is composed here but only
+  // ASSIGNED after the CP exists (it routes CP authority reads). A revoke
   // racing that window reports the truthful UNKNOWN fence verdict.
-  let sessionFencer: ReturnType<typeof createV06SshSessionFencer> | null = null;
+  let watchdogSupervisor: V06SshWatchdogSupervisor | null = null;
   const cp = createControlPlane(cpRaw, {
     offerEngine,
     leaseEngine,
@@ -418,10 +442,11 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
           v06SshGrantFence: async (grant: {
             grant_id: string;
           }) => {
-            if (sessionFencer == null) return "UNKNOWN" as const;
-            const outcomes = await sessionFencer.fenceGrant(grant.grant_id);
-            // Truthful aggregate: any unconfirmed OS kill is UNKNOWN; no
-            // bound session means ALREADY_GONE.
+            if (watchdogSupervisor == null) return "UNKNOWN" as const;
+            const outcomes = await watchdogSupervisor.fenceGrant(grant.grant_id);
+            // Truthful aggregate: an unavailable watchdog or any unconfirmed
+            // OS kill is UNKNOWN; no bound session means ALREADY_GONE.
+            if (outcomes == null) return "UNKNOWN" as const;
             if (outcomes.some((o) => o.state === "UNKNOWN")) return "UNKNOWN" as const;
             if (outcomes.some((o) => o.state === "FENCED")) return "FENCED" as const;
             return "ALREADY_GONE" as const;
@@ -444,44 +469,90 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
     note("v0.6 enabled but principalChannel is unconfigured — v0.6 authenticated command ingress remains fail-closed");
   }
 
-  // T07 S3 trusted session composition: fencer + fence callback + startup
-  // reconcile barrier + bounded independent sweep watchdog + peer-bound
+  // T07 S3 trusted session composition: an INDEPENDENT OS watchdog child
+  // process owns the fencer bindings and the bounded sweep loop (it survives
+  // parent SIGKILL, fences its known sessions with verified kills and writes
+  // a receipt), plus the startup reconcile barrier and the peer-bound
   // authorization intake. Intake is CLOSED until the operator-facing
-  // start() proves zero surviving orphan sessions behind a running watchdog.
+  // start() proves zero surviving orphan sessions behind a healthy watchdog.
   let v06SshSessions: System["v06SshSessions"] | undefined;
   if (opts.v06SshSessions != null && domain != null &&
       cp.v06SshGrantService != null && opts.v06SshGateway != null) {
     const sessions = opts.v06SshSessions;
-    sessionFencer = createV06SshSessionFencer({
-      // Fresh by-id grant reads straight from the authoritative Store.
-      readGrant: async (id) => cp.v06SshGrantService!.readGrant(id),
-      // Full grant/owner/Lease/principal/key currentness recheck per
-      // checkpoint through the real CP admission path.
-      isStillAdmitted: async (grant) =>
-        (await cp.v06SshGrantService!.admitGatewayKey(
-          grant.client_gateway_key_fingerprint,
-        )).state === "ADMITTED",
-      attestUnit: sessions.control.attestUnit,
-      unitAlive: sessions.control.unitAlive,
-      terminateUnit: sessions.control.terminateUnit,
-      now: () => new Date().toISOString(),
-    });
-    const watchdog: V06SshSweepWatchdogHandle = startV06SshSweepWatchdog({
-      fencer: sessionFencer,
-      ...(sessions.sweepIntervalMs == null ? {} : { intervalMs: sessions.sweepIntervalMs }),
-      ...(sessions.sweepBatchLimit == null ? {} : { batchLimit: sessions.sweepBatchLimit }),
-      onTick: (event) => {
-        if (event.state === "ERROR") {
-          note(`ssh session sweep tick failed: ${event.reason}`);
+    // Production default: the real Linux systemd driver executed inside the
+    // watchdog child process. An explicit driverModulePath is a trusted
+    // composition override (evidence hosts only), never client input.
+    const driverModulePath = sessions.watchdog?.driverModulePath ??
+      fileURLToPath(new URL("./v06-ssh-watchdog-os-linux.ts", import.meta.url));
+    const runId = "v06-ssh-watchdog-" + randomUUID();
+    if (validateV06SshWatchdogFileOptions({
+      run_id: runId,
+      run_dir: sessions.runDir,
+      driver_module_path: driverModulePath,
+      heartbeat_ms: sessions.watchdog?.heartbeatMs ?? WATCHDOG_HEARTBEAT_DEFAULT,
+      request_timeout_ms: sessions.watchdog?.requestTimeoutMs ?? WATCHDOG_TIMEOUT_DEFAULT,
+      sweep_interval_ms: sessions.sweepIntervalMs ?? WATCHDOG_SWEEP_DEFAULT,
+      sweep_batch_limit: sessions.sweepBatchLimit ?? WATCHDOG_BATCH_DEFAULT,
+    }) == null) {
+      throw new EcfError("validation", "unsafe ssh watchdog run dir or driver path");
+    }
+    const trackedBindings = new Map<string, {
+      grant_id: string; session: V06SshSystemdSession;
+    }>();
+    const watchdogSupervisorLocal = createV06SshWatchdogSupervisor({
+      run_id: runId,
+      run_dir: sessions.runDir,
+      ...(sessions.watchdog?.heartbeatMs == null ? {} : { heartbeat_ms: sessions.watchdog.heartbeatMs }),
+      ...(sessions.watchdog?.requestTimeoutMs == null
+        ? {} : { request_timeout_ms: sessions.watchdog.requestTimeoutMs }),
+      sweep_interval_ms: sessions.sweepIntervalMs ?? WATCHDOG_SWEEP_DEFAULT,
+      sweep_batch_limit: sessions.sweepBatchLimit ?? WATCHDOG_BATCH_DEFAULT,
+      driver_module_path: driverModulePath,
+    }, {
+      readGrant: (id) => cp.v06SshGrantService!.readGrant(id),
+      admitGatewayKey: async (fingerprint) =>
+        (await cp.v06SshGrantService!.admitGatewayKey(fingerprint)).state === "ADMITTED",
+    }, (event) => {
+      if (event.t !== "child-exit" || event.expected) return;
+      // The independent guardian DIED while the parent lives: fail closed —
+      // close the authorization intake and fence every tracked binding from
+      // the parent's own trusted OS ports, verifying each kill.
+      note("ssh watchdog child died unexpectedly (" + (event.reason ?? "no reason") +
+        "); closing intake and fencing tracked sessions");
+      void (async () => {
+        await closeIntake();
+        for (const [unit, binding] of [...trackedBindings]) {
+          trackedBindings.delete(unit);
+          try {
+            if (!(await sessions.control.attestUnit(binding.session))) continue;
+            await sessions.control.terminateUnit(unit);
+            const gone = !(await sessions.control.unitAlive(unit));
+            note(`watchdog-loss fencing of ${unit}: ${gone ? "verified kill" : "UNCONFIRMED"}`);
+          } catch (error) {
+            note(`watchdog-loss fencing of ${unit} failed: ` +
+              (error instanceof Error ? error.message : String(error)));
+          }
         }
-      },
+      })();
     });
+    watchdogSupervisor = watchdogSupervisorLocal;
+
     const peerBoundKeys = createV06PeerBoundSshAuthorizedKeys({
       gatewayAccount: sessions.gatewayAccount,
       verifyUnixPeer: sessions.control.verifyUnixPeer,
       admitGatewayKey: async (fingerprint) =>
         cp.v06SshGrantService!.admitGatewayKey(fingerprint),
-      bindSession: async (grant, session) => sessionFencer!.bind(grant, session),
+      bindSession: async (grant, session) => {
+        // The watchdog child OWNS the binding; the handoff must be
+        // acknowledged or admission fails closed (no keyline).
+        const reply = await watchdogSupervisorLocal.bindSession(grant, session);
+        if (reply.state === "BOUND") {
+          trackedBindings.set(session.unit, { grant_id: reply.grant_id, session });
+        } else {
+          trackedBindings.delete(session.unit);
+        }
+        return reply;
+      },
       now: () => new Date().toISOString(),
     });
     let authSocket: ReturnType<typeof createV06SshGatewayAuthSocket> | null = null;
@@ -508,6 +579,12 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
     v06SshSessions = {
       async start(): Promise<V06SshRestartResult> {
         try {
+          // 0. The independent OS watchdog must own the run dir before any
+          //    barrier step (single instance; never two for one run dir).
+          const guardian = await watchdogSupervisorLocal.start();
+          if (guardian.state === "BLOCKED") {
+            return { state: "BLOCKED", terminated_units: [], reason: guardian.reason };
+          }
           // 1. Exact stale-socket cleanup: a dead predecessor's socket file
           //    must not wedge restart; a live one is never touched.
           if (!(await removeStaleV06GatewayAuthSocket({ socketPath: sessions.socketPath }))) {
@@ -517,7 +594,7 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
             };
           }
           // 2+3. OS orphan reconciliation; intake reopens only inside the
-          // resume step, after the watchdog proved itself running.
+          // resume step, after the watchdog proved itself healthy.
           return await reconcileV06SshSessionsAfterRestart({
             pauseAndVerifySshIntake: sessions.control.pauseAndVerifySshIntake,
             listLiveDedicatedUnits: sessions.control.listLiveDedicatedUnits,
@@ -529,7 +606,7 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
                 ? "UNKNOWN"
                 : sessions.control.terminateUnit(session.unit),
             resumeSshIntakeAfterWatchdogReady: async () => {
-              if (!watchdog.running()) return false;
+              if (!watchdogSupervisorLocal.running()) return false;
               if (!(await openIntake())) return false;
               if (!(await sessions.control.resumeSshIntake())) {
                 await closeIntake();
@@ -549,10 +626,15 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
       },
       async stop(): Promise<void> {
         await closeIntake();
-        await watchdog.stop();
+        trackedBindings.clear();
+        await watchdogSupervisorLocal.stop();
       },
-      watchdog: { running: () => watchdog.running(), ticks: () => watchdog.ticks() },
-      knownUnitCount: () => sessionFencer?.knownUnitCount() ?? 0,
+      watchdog: {
+        running: () => watchdogSupervisorLocal.running(),
+        ticks: () => watchdogSupervisorLocal.ticks(),
+        pid: () => watchdogSupervisorLocal.pid(),
+      },
+      knownUnitCount: () => watchdogSupervisorLocal.knownUnitCount(),
     };
   }
 

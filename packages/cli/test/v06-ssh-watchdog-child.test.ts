@@ -1,0 +1,311 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { runV06SshWatchdogChild } from "../src/v06-ssh-watchdog-child.ts";
+import { V06_SSH_WATCHDOG_LOCK_FILE, V06_SSH_WATCHDOG_RECEIPT_FILE } from "../src/v06-ssh-watchdog-child-protocol.ts";
+import type { V06SshAccessGrant } from "@ecf/contracts";
+
+const fp = (c: string) => "SHA256:" + c.repeat(43);
+const grant: V06SshAccessGrant = {
+  grant_id: "grant-a", effective_tenant: "tenant-a",
+  deployment_id: "deployment-a", principal_ref: "user-a",
+  instance_id: "instance-a", owner_id: "owner-a", generation: 2,
+  lease_id: "lease-a", epoch: 4, agent_incarnation_id: "inc-a",
+  gateway_id: "gateway-a", gateway_key_fingerprint: fp("a"),
+  client_gateway_key_fingerprint: fp("b"),
+  target_private_ip: "10.20.0.15", target_ssh_port: 22,
+  target_host_key_fingerprint: fp("c"),
+  // The child reads the REAL clock: the grant must be live right now.
+  issued_at: new Date(Date.now() - 60_000).toISOString(),
+  expires_at: new Date(Date.now() + 300_000).toISOString(),
+  state: "ACTIVE", revision: 1,
+};
+const unitSession = (n: string) => ({
+  unit: "runx-ssh@" + n + ".service",
+  cgroup: "/system.slice/runx-ssh@" + n + ".service",
+  invocation_id: (n === "victim" ? "a" : "b").repeat(32),
+});
+
+type UnitState = { alive: boolean; invocation_id: string };
+
+function fakeIo(autoPing = true) {
+  const listeners: Array<(m: unknown) => void> = [];
+  let onDisconnectCb: (() => void) | null = null;
+  const sent: Array<Record<string, unknown>> = [];
+  let pingTimer: NodeJS.Timeout | null = null;
+  return {
+    sent,
+    send(message: unknown): void { sent.push(message as Record<string, unknown>); },
+    onMessage(listener: (m: unknown) => void): void { listeners.push(listener); },
+    onDisconnect(cb: () => void): void { onDisconnectCb = cb; },
+    // A faithful parent keeps its heartbeat alive after the handshake.
+    deliver(message: unknown): void {
+      for (const l of listeners) l(message);
+      if (autoPing && (message as { t?: string })?.t === "hello" && pingTimer == null) {
+        pingTimer = setInterval(() => {
+          for (const l of listeners) l({ t: "ping" });
+        }, 100);
+      }
+    },
+    disconnect(): void { onDisconnectCb?.(); },
+    close(): void { if (pingTimer != null) { clearInterval(pingTimer); pingTimer = null; } },
+  };
+}
+
+async function pump(io: ReturnType<typeof fakeIo>, authority: {
+  readGrant(id: string): unknown;
+  admit(fingerprint: string): Promise<boolean>;
+}): Promise<void> {
+  // Keep answering each NEW CP read until the channel stays quiet: every
+  // answer lets the child progress to its next checkpoint read.
+  const answered = new Set<number>();
+  let quiet = 0;
+  for (let round = 0; round < 200 && quiet < 3; round++) {
+    const unread = io.sent.find((m) => m.t === "cp-read" && typeof m.id === "number" &&
+      !answered.has(m.id as number));
+    if (unread == null) {
+      quiet += 1;
+      await new Promise((r) => setTimeout(r, 10));
+      continue;
+    }
+    quiet = 0;
+    const m = unread as { id: number; kind: string; key: string };
+    answered.add(m.id);
+    try {
+      const value = m.kind === "readGrant"
+        ? authority.readGrant(m.key)
+        : await authority.admit(m.key);
+      io.deliver({ t: "cp-read:res", id: m.id, ok: true, value });
+    } catch {
+      io.deliver({ t: "cp-read:res", id: m.id, ok: false });
+    }
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
+function fakeDriver(state: Map<string, UnitState>) {
+  return {
+    async attestUnit(s: { unit: string; invocation_id: string }): Promise<boolean> {
+      const u = state.get(s.unit);
+      return u != null && u.alive && u.invocation_id === s.invocation_id;
+    },
+    async unitAlive(unit: string): Promise<boolean> {
+      return state.get(unit)?.alive === true;
+    },
+    async terminateUnit(unit: string): Promise<"TERMINATED" | "ALREADY_GONE" | "UNKNOWN"> {
+      const u = state.get(unit);
+      if (u == null || !u.alive) return "ALREADY_GONE";
+      u.alive = false;
+      return "TERMINATED";
+    },
+  };
+}
+
+async function rig(overrides: Record<string, unknown> = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "runx-wd-child-"));
+  const state = new Map<string, UnitState>([
+    ["runx-ssh@victim.service", { alive: true, invocation_id: "a".repeat(32) }],
+    ["runx-ssh@bystander.service", { alive: true, invocation_id: "b".repeat(32) }],
+  ]);
+  const io = fakeIo(overrides.auto_ping !== false);
+  delete overrides.auto_ping;
+  const options = {
+    run_id: "wd-test-1",
+    run_dir: dir,
+    heartbeat_ms: 250,
+    request_timeout_ms: 800,
+    sweep_interval_ms: 200,
+    sweep_batch_limit: 8,
+    driver_module_path: join(dir, "no-driver.mjs"),
+    ...overrides,
+  };
+  const run = runV06SshWatchdogChild(options, io, async () => fakeDriver(state));
+  // Let the child finish its synchronous setup (driver load, listener
+  // registration) before the test starts delivering IPC messages.
+  await new Promise((r) => setTimeout(r, 30));
+  return {
+    dir, state, io, options, run,
+    authority: {
+      readGrant: (id: string) => (id === grant.grant_id ? grant : null),
+      admit: async () => true,
+    },
+    lockPath: join(dir, V06_SSH_WATCHDOG_LOCK_FILE),
+    receiptPath: join(dir, V06_SSH_WATCHDOG_RECEIPT_FILE),
+    close(): void { io.close(); },
+  };
+}
+
+async function waitFor<T>(probe: () => T | null | undefined, deadlineMs: number): Promise<T> {
+  const deadline = Date.now() + deadlineMs;
+  while (Date.now() < deadline) {
+    const found = probe();
+    if (found != null) return found;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  throw new Error("condition not reached in time");
+}
+
+describe("independent OS watchdog child (T07)", () => {
+  it("acknowledges the binding handoff, serves counts and stops gracefully", async () => {
+    const x = await rig();
+    try {
+      x.io.deliver({ t: "hello", run_id: "wd-test-1" });
+      const ready = await waitFor(() =>
+        x.io.sent.find((m) => m.t === "ready") ?? null, 2000);
+      expect(ready).toMatchObject({ t: "ready", run_id: "wd-test-1" });
+      expect(x.io.sent.some((m) => m.t === "ready")).toBe(true);
+
+      x.io.deliver({ t: "bind", id: 1, grant, session: unitSession("victim") });
+      await pump(x.io, x.authority);
+      const bindRes = await waitFor(() =>
+        x.io.sent.find((m) => m.t === "bind:res") as
+          { t: string; id: number; outcome: { state: string; grant_id?: string } } | null, 2000);
+      writeFileSync("C:/xDev/kAiCreator/_tmp/runx-i610-kimi/dbg/sent-dump.json",
+        JSON.stringify({ outcome: bindRes?.outcome, sent: x.io.sent }));
+      expect(bindRes?.outcome).toMatchObject({ state: "BOUND", grant_id: "grant-a" });
+      // The exact victim unit was attested/alive-checked through the driver.
+      expect(x.state.get("runx-ssh@victim.service")?.alive).toBe(true);
+
+      x.io.deliver({ t: "count", id: 2 });
+      const count = await waitFor(() =>
+        x.io.sent.find((m) => m.t === "count:res") as
+          { t: string; n: number } | null, 2000);
+      expect(count?.n).toBe(1);
+      // No receipt on graceful paths: nothing was lost.
+      expect(existsSync(x.receiptPath)).toBe(false);
+
+      x.io.deliver({ t: "stop" });
+      expect((await x.run).reason).toBe("stopped");
+      expect(x.io.sent.some((m) => m.t === "stop:ack")).toBe(true);
+      expect(existsSync(x.lockPath)).toBe(false);
+    } finally { x.close(); rmSync(x.dir, { recursive: true, force: true }); }
+  });
+
+  it("fails a binding closed when the CP authority refuses or is silent", async () => {
+    const x = await rig();
+    try {
+      x.io.deliver({ t: "hello", run_id: "wd-test-1" });
+      await waitFor(() => x.io.sent.find((m) => m.t === "ready") ?? null, 2000);
+      // Explicit authority refusal (ok:false) must never produce a BOUND session.
+      x.io.deliver({ t: "bind", id: 1, grant, session: unitSession("victim") });
+      pump(x.io, { readGrant: () => null, admit: async () => true });
+      const refused = await waitFor(() =>
+        x.io.sent.find((m) => m.t === "bind:res") as
+          { outcome: { state: string; reason?: string } } | null, 2500);
+      expect(refused?.outcome.state).not.toBe("BOUND");
+      expect(x.state.get("runx-ssh@victim.service")?.alive).toBe(true);
+      x.io.deliver({ t: "stop" });
+      await x.run;
+
+      // Total authority silence (IPC/CP outage): the bind times out fail-closed.
+      const y = await rig();
+      try {
+        y.io.deliver({ t: "hello", run_id: "wd-test-1" });
+        await waitFor(() => y.io.sent.find((m) => m.t === "ready") ?? null, 2000);
+        y.io.deliver({ t: "bind", id: 1, grant, session: unitSession("victim") });
+        const silent = await waitFor(() =>
+          y.io.sent.find((m) => m.t === "bind:res") as
+            { outcome: { state: string } } | null, 3000);
+        expect(silent?.outcome.state).not.toBe("BOUND");
+        y.io.deliver({ t: "stop" });
+        await y.run;
+      } finally { y.close(); rmSync(y.dir, { recursive: true, force: true }); }
+    } finally { x.close(); rmSync(x.dir, { recursive: true, force: true }); }
+  });
+
+  it("on parent channel loss it fences EXACTLY its bound unit, verifies the kill and writes the receipt", async () => {
+    const x = await rig();
+    try {
+      x.io.deliver({ t: "hello", run_id: "wd-test-1" });
+      await waitFor(() => x.io.sent.find((m) => m.t === "ready") ?? null, 2000);
+      x.io.deliver({ t: "bind", id: 1, grant, session: unitSession("victim") });
+      await pump(x.io, x.authority);
+      const boundAck = await waitFor(() =>
+        x.io.sent.find((m) => m.t === "bind:res" &&
+          (m.outcome as { state?: string })?.state === "BOUND") ?? null, 2000);
+      expect(boundAck).not.toBeNull();
+
+      x.io.disconnect();
+      const result = await x.run;
+      expect(result.reason).toBe("parent-lost");
+      if (result.reason !== "parent-lost") throw new Error("unreachable");
+      expect(result.exit_code).toBe(0);
+      expect(result.receipt).toMatchObject({
+        schema: "runx/v06-ssh-watchdog-receipt/v1",
+        run_id: "wd-test-1",
+        reason: "ipc-lost",
+        verified_kills: 1,
+        unconfirmed: 0,
+        remaining_bound: 0,
+      });
+      expect(result.receipt?.units).toEqual([{
+        unit: "runx-ssh@victim.service", grant_id: "grant-a",
+        outcome: "FENCED", verified: true,
+      }]);
+      // The receipt on disk is the proof that outlives the child process.
+      const persisted = JSON.parse(readFileSync(x.receiptPath, "utf8")) as
+        { verified_kills: number; units: Array<{ unit: string }> };
+      expect(persisted.verified_kills).toBe(1);
+      expect(persisted.units[0]?.unit).toBe("runx-ssh@victim.service");
+      // The bound victim is dead; the unrelated bystander was NEVER touched.
+      expect(x.state.get("runx-ssh@victim.service")?.alive).toBe(false);
+      expect(x.state.get("runx-ssh@bystander.service")?.alive).toBe(true);
+      expect(existsSync(x.lockPath)).toBe(false);
+    } finally { x.close(); rmSync(x.dir, { recursive: true, force: true }); }
+  });
+
+  it("treats a stale parent heartbeat like channel loss (fail closed)", async () => {
+    const x = await rig({ heartbeat_ms: 250, auto_ping: false });
+    try {
+      x.io.deliver({ t: "hello", run_id: "wd-test-1" });
+      await waitFor(() => x.io.sent.find((m) => m.t === "ready") ?? null, 2000);
+      x.io.deliver({ t: "bind", id: 1, grant, session: unitSession("victim") });
+      await pump(x.io, x.authority);
+      const boundEarly = await waitFor(() =>
+        x.io.sent.find((m) => m.t === "bind:res" &&
+          (m.outcome as { state?: string })?.state === "BOUND") ?? null, 2000);
+      expect(boundEarly).not.toBeNull();
+      // No further pings: the heartbeat monitor must trigger the cleanup.
+      const result = await x.run;
+      expect(result.reason).toBe("parent-lost");
+      if (result.reason !== "parent-lost") throw new Error("unreachable");
+      expect(result.receipt?.reason).toBe("heartbeat-timeout");
+      expect(x.state.get("runx-ssh@victim.service")?.alive).toBe(false);
+      expect(x.state.get("runx-ssh@bystander.service")?.alive).toBe(true);
+    } finally { x.close(); rmSync(x.dir, { recursive: true, force: true }); }
+  }, 15_000);
+
+  it("never runs a second watchdog for one run dir and takes over a stale lock", async () => {
+    const x = await rig();
+    try {
+      // A live holder (this test process) blocks the second watchdog.
+      writeFileSync(x.lockPath, JSON.stringify({ pid: process.pid, run_id: "other" }));
+      const blocked = await runV06SshWatchdogChild(x.options, fakeIo(),
+        async () => fakeDriver(x.state));
+      expect(blocked).toMatchObject({ reason: "already-running", exit_code: 3 });
+      expect(existsSync(x.lockPath)).toBe(true);
+
+      // A provably dead holder is taken over.
+      const dead = spawnSync(process.execPath, ["-e", ""]);
+      rmSync(x.lockPath, { force: true });
+      writeFileSync(x.lockPath, JSON.stringify({ pid: dead.pid ?? 999_999_999, run_id: "dead" }));
+      const takeover = runV06SshWatchdogChild(x.options, x.io, async () => fakeDriver(x.state));
+      await new Promise((r) => setTimeout(r, 30));
+      x.io.deliver({ t: "hello", run_id: "wd-test-1" });
+      await waitFor(() => x.io.sent.find((m) => m.t === "ready") ?? null, 2000);
+      x.io.deliver({ t: "stop" });
+      expect((await takeover).reason).toBe("stopped");
+    } finally { x.close(); rmSync(x.dir, { recursive: true, force: true }); }
+  });
+
+  it("exits quietly when the parent never says hello (nothing is guarded)", async () => {
+    const x = await rig({ request_timeout_ms: 250 });
+    try {
+      expect((await x.run)).toMatchObject({ reason: "no-hello", exit_code: 0 });
+      expect(existsSync(x.lockPath)).toBe(false);
+      expect(existsSync(x.receiptPath)).toBe(false);
+    } finally { x.close(); rmSync(x.dir, { recursive: true, force: true }); }
+  });
+});
