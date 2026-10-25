@@ -90,12 +90,26 @@ async function readUptimeMs(cfg: ChildConfig): Promise<number | "STALE"> {
 }
 
 async function readHeartbeatUptimeMs(cfg: ChildConfig): Promise<number | "STALE"> {
-  try {
-    const text = await readFile(cfg.heartbeat, "utf8");
-    return parseUptimeSecondsToMs(text) ?? "STALE";
-  } catch {
-    return "STALE";
+  // M3: the heartbeat writer is non-atomic in place — a torn/partial read is
+  // transient, so a failed/unparsable read is retried with a small bounded
+  // budget (mirroring the service's readHealthWithRetry) before it counts as
+  // a STALE determination at all.
+  const attempts = 3;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const text = await readFile(cfg.heartbeat, "utf8");
+      const parsed = parseUptimeSecondsToMs(text);
+      if (parsed != null) return parsed;
+    } catch {
+      /* missing or unreadable this attempt */
+    }
+    if (attempt >= attempts) return "STALE";
+    await sleep(25);
   }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /** Host commands (ip/nft) with a bounded timeout — the production ladder. */
@@ -221,6 +235,14 @@ async function main(): Promise<void> {
 
   const executor: GateExecutor = cfg.fixtureLinks !== null ? fixtureExecutor(cfg.fixtureLinks) : hostExecutor(cfg.execTimeoutMs);
 
+  // M3 stale confirmation: a SINGLE stale/over-threshold determination is
+  // never enough to cut — the heartbeat writer is non-atomic in place, so one
+  // torn/unparsable read must never kill healthy workloads. A sweep only runs
+  // on the SECOND consecutive stale/over-threshold determination across
+  // polls; any healthy read resets the streak. A genuinely dead agent (or a
+  // withdrawn heartbeat) still cuts within the declared threshold + one poll.
+  let staleStreak = 0;
+
   const sweep = async (): Promise<void> => {
     if (sweeping) return;
     sweeping = true;
@@ -228,7 +250,12 @@ async function main(): Promise<void> {
       const nowMs = await readUptimeMs(cfg);
       const heartbeatMs = await readHeartbeatUptimeMs(cfg);
       const age: number | "STALE" = nowMs === "STALE" || heartbeatMs === "STALE" ? "STALE" : Math.max(0, nowMs - heartbeatMs);
-      if (age !== "STALE" && age <= cfg.staleThresholdMs) return;
+      if (age !== "STALE" && age <= cfg.staleThresholdMs) {
+        staleStreak = 0;
+        return;
+      }
+      staleStreak += 1;
+      if (staleStreak < 2) return; // first stale determination: confirm on the next poll
       const reason = age === "STALE" ? "enforcement heartbeat stale or missing" : `heartbeat age ${age}ms > ${cfg.staleThresholdMs}ms`;
       const result = await watchdogSweep({
         executor,

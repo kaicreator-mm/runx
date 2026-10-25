@@ -174,12 +174,79 @@ describe("GateWatchdogService (independent OS process)", () => {
       await writeFile(path.join(fx.linksDir, "veth-x"), "link");
       await svc.start();
       await svc.handoff({ jobId: "job-x", netnsName: "ns-x", vethHost: "veth-x" });
-      // advance BOTH the clock and the heartbeat: age stays fresh
-      await writeFile(fx.uptimeFile, "1001.00");
+      // M3 write order: persist the heartbeat FIRST, then advance the clock —
+      // advancing the clock first would leave a window where the fixture
+      // itself presents an age above the threshold (an artificial cut trigger).
       await writeFile(fx.heartbeatPath, "1000.90");
+      await writeFile(fx.uptimeFile, "1001.00");
       await new Promise((r) => setTimeout(r, 700));
       await expect(readFile(path.join(fx.runDir, "receipts", "job-x.json"))).rejects.toThrow();
       await expect(readFile(path.join(fx.linksDir, "veth-x"))).resolves.toBeTruthy();
+    } finally {
+      await svc.stop().catch(() => undefined);
+      await fx.cleanup();
+    }
+  }, 30_000);
+});
+
+// ---------------------------------------------------------------------------
+// Review round 3 (M3): stale-confirmation. One torn/unparsable heartbeat read
+// must NEVER cut healthy workloads; a sweep only fires after TWO consecutive
+// stale/over-threshold determinations across polls (bounded read retries
+// inside each determination), and a genuinely dead agent still cuts.
+// ---------------------------------------------------------------------------
+
+describe("watchdog stale confirmation (M3)", () => {
+  it("transient garbage/partial heartbeat content never causes a cut", async () => {
+    const fx = await makeFixture();
+    const svc = makeService(fx);
+    try {
+      await writeFile(path.join(fx.linksDir, "veth-x"), "link");
+      await svc.start();
+      await svc.handoff({ jobId: "job-x", netnsName: "ns-x", vethHost: "veth-x" });
+      // Torn-writer simulation: each garbage/partial episode lasts <1 poll
+      // (~25ms) and is followed by a fresh valid heartbeat, so at most ONE
+      // stale determination ever accumulates (confirmation needs two across
+      // polls) — exactly the transient tearing a real writer produces.
+      for (const garbage of ["", "1000.", "garbage", "10"]) {
+        await writeFile(fx.heartbeatPath, garbage);
+        await new Promise((r) => setTimeout(r, 25));
+        await writeFile(fx.heartbeatPath, "1000.00"); // fresh again (uptime stays 1000.00)
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      await new Promise((r) => setTimeout(r, 1_000));
+      await expect(readFile(path.join(fx.runDir, "receipts", "job-x.json"))).rejects.toThrow();
+      await expect(readFile(path.join(fx.linksDir, "veth-x"))).resolves.toBeTruthy();
+      await svc.checkHealth();
+    } finally {
+      await svc.stop().catch(() => undefined);
+      await fx.cleanup();
+    }
+  }, 30_000);
+
+  it("a persistent stale heartbeat still cuts after the bounded confirmation", async () => {
+    const fx = await makeFixture();
+    const svc = makeService(fx);
+    try {
+      await writeFile(path.join(fx.linksDir, "veth-x"), "link");
+      await svc.start();
+      await svc.handoff({ jobId: "job-x", netnsName: "ns-x", vethHost: "veth-x" });
+      // The agent is gone: the heartbeat never refreshes and the clock runs
+      // past the threshold. Two consecutive stale determinations → cut.
+      await writeFile(fx.uptimeFile, "1002.00");
+      const receipt = await waitUntil(async () => {
+        try {
+          return JSON.parse(await readFile(path.join(fx.runDir, "receipts", "job-x.json"), "utf8")) as {
+            method: string;
+            verified: boolean;
+          };
+        } catch {
+          return null;
+        }
+      }, 6_000, "confirmed stale cut receipt");
+      expect(receipt.method).toBe("deleted");
+      expect(receipt.verified).toBe(true);
+      await expect(readFile(path.join(fx.linksDir, "veth-x"))).rejects.toThrow();
     } finally {
       await svc.stop().catch(() => undefined);
       await fx.cleanup();
