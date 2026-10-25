@@ -17,7 +17,7 @@ steps:
     image: docker.io/library/node:24.21.0-bookworm
     commands:
       - test "$CI_REPO" = "kaicreator-mm/runx"
-      - case "$CI_COMMIT_BRANCH" in main|version/v0.6.2) ;; *) echo "unexpected branch: $CI_COMMIT_BRANCH" >&2; exit 1;; esac
+      - 'case "$CI_COMMIT_BRANCH" in main|version/v0.6.2) ;; *) echo "unexpected branch: $CI_COMMIT_BRANCH" >&2; exit 1;; esac'
       - test "$(uname -s)" = "Linux"
       - test "$(node -v)" = "v24.21.0"
       - test "$(git rev-parse HEAD)" = "$CI_COMMIT_SHA"
