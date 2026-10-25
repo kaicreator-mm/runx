@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const driverScript = fileURLToPath(new URL("./fixtures/v06-ssh-watchdog/parent-driver.mjs", import.meta.url));
+const earlyStopScript = fileURLToPath(new URL("./fixtures/v06-ssh-watchdog/early-stop-child.mjs", import.meta.url));
 const VICTIM = "runx-ssh@victim.service";
 const BYSTANDER = "runx-ssh@bystander.service";
 
@@ -136,6 +137,42 @@ describe("SSH watchdog process independence (T07)", () => {
       return m.ok === true && pidAlive(m.watchdog_pid!);
     } catch { return false; }
   }
+
+  it.skipIf(process.platform === "win32")("defers a controlled stop received during async driver initialization", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "runx-wd-early-stop-"));
+    const runDir = join(dir, "run");
+    const started = join(dir, "loader-started.json");
+    const release = join(dir, "release-loader.json");
+    const resultPath = join(dir, "result.json");
+    const child = spawn(process.execPath, [earlyStopScript, runDir, started, release, resultPath], {
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    let stderr = "";
+    child.stderr?.on("data", (chunk: Buffer) => { stderr += chunk.toString("utf8"); });
+    try {
+      await waitForFile(started, 10_000);
+      child.kill("SIGTERM");
+      writeFileSync(release, "1");
+      const result = await waitForFile(resultPath, 10_000) as {
+        reason: string; exit_code: number;
+        receipt: { reason: string; remaining_bound: number; unconfirmed: number };
+      };
+      expect(result).toMatchObject({ reason: "stopped", exit_code: 0 });
+      expect(result.receipt).toMatchObject({
+        reason: "controlled-stop", remaining_bound: 0, unconfirmed: 0,
+      });
+      expect(stderr).not.toContain("before initialization");
+      const exit = child.exitCode ?? await new Promise<number | null>((resolve) => {
+        child.once("close", (code) => resolve(code));
+      });
+      expect(exit).toBe(0);
+    } catch (err) {
+      throw new Error(`${err instanceof Error ? err.message : String(err)} [stderr=${stderr.slice(0, 800)}]`);
+    } finally {
+      if (child.exitCode == null && child.pid != null && pidAlive(child.pid)) child.kill("SIGKILL");
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 
   it("controlled restart: starting B on the same run dir stops the verified A watchdog before B starts, leaves exactly one live watchdog with fence continuity and no duplicate lock", async () => {
     const dir = mkdtempSync(join(tmpdir(), "runx-wd-restart-"));

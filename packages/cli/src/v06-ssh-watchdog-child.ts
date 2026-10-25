@@ -158,19 +158,24 @@ export async function runV06SshWatchdogChild(
   const early: unknown[] = [];
   let handlerReady = false;
   let handleMessage: (raw: unknown) => void = () => undefined;
-  let earlyDisconnect = false;
+  let earlyCleanupReason: V06SshWatchdogReceipt["reason"] | null = null;
   io.onMessage((raw) => {
     if (handlerReady) handleMessage(raw);
     else early.push(raw);
   });
   io.onDisconnect(() => {
     if (handlerReady) void parentLostCleanup("ipc-lost");
-    else earlyDisconnect = true;
+    else earlyCleanupReason ??= "ipc-lost";
   });
   // Controlled restart request from a verified supervisor: fence, receipt,
-  // release the lock and exit so the replacement starts clean.
+  // release the lock and exit so the replacement starts clean. A signal that
+  // arrives before the async driver load finishes is deferred until all
+  // cleanup-owned state exists; it must never hit a TDZ and crash the child.
   try {
-    process.on("SIGTERM", () => { void parentLostCleanup("controlled-stop"); });
+    process.on("SIGTERM", () => {
+      if (handlerReady) void parentLostCleanup("controlled-stop");
+      else earlyCleanupReason ??= "controlled-stop";
+    });
   } catch { /* signal handling unavailable */ }
   const notes: string[] = [];
   try { mkdirSync(options.run_dir, { recursive: true }); } catch { /* lock acquisition surfaces it */ }
@@ -461,8 +466,8 @@ export async function runV06SshWatchdogChild(
   handlerReady = true;
   // Replay anything the parent sent before setup completed (hello, pings).
   for (const buffered of early.splice(0)) handleMessage(buffered);
-  if (earlyDisconnect) {
-    void parentLostCleanup("ipc-lost");
+  if (earlyCleanupReason !== null) {
+    void parentLostCleanup(earlyCleanupReason);
     return await done;
   }
 
