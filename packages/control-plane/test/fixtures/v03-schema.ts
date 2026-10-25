@@ -1,0 +1,254 @@
+// Exact content of git blob 069489bb1ca1c0b8dc3cbc588449e08f8b4dbf56.
+// Kept as a hermetic migration fixture so tests never require network history.
+/**
+ * SQLite DDL for the control-plane store.
+ *
+ * Conventions: nested records live in JSON columns (SQLite JSON1 functions are
+ * used for atomic pool-capacity math); all timestamps are ISO-8601 UTC strings
+ * (lexicographically comparable); booleans are 0/1 integers.
+ */
+export const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS jobs (
+  id              TEXT PRIMARY KEY,
+  tenant          TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  state           TEXT NOT NULL DEFAULT 'Queued',
+  attempt         INTEGER NOT NULL DEFAULT 1,
+  lease_id        TEXT,
+  placement_id    TEXT,
+  cancel_requested INTEGER NOT NULL DEFAULT 0,
+  spec_json       TEXT NOT NULL,
+  result_json     TEXT,
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL,
+  queued_at       TEXT,
+  started_at      TEXT,
+  finished_at     TEXT,
+  last_error      TEXT,
+  not_before      TEXT,
+  UNIQUE (tenant, idempotency_key)
+);
+
+CREATE TABLE IF NOT EXISTS leases (
+  lease_id        TEXT PRIMARY KEY,
+  tenant          TEXT NOT NULL DEFAULT 'default',
+  epoch           INTEGER NOT NULL DEFAULT 1,
+  provider        TEXT NOT NULL,
+  account         TEXT NOT NULL DEFAULT '',
+  resource_class  TEXT NOT NULL DEFAULT 'elastic',
+  resource_id     TEXT,
+  region          TEXT,
+  zone            TEXT,
+  isolation       TEXT NOT NULL DEFAULT 'vm',
+  enforcement     TEXT NOT NULL DEFAULT 'both',
+  billing         TEXT NOT NULL DEFAULT 'spot',
+  state           TEXT NOT NULL DEFAULT 'Requested',
+  expires_at      TEXT NOT NULL,
+  idle_until      TEXT,
+  interruptible   INTEGER NOT NULL DEFAULT 1,
+  idempotency_key TEXT NOT NULL,
+  ttl_seconds     INTEGER NOT NULL DEFAULT 3600,
+  node_image_json TEXT,
+  offer_json      TEXT,
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL,
+  last_error      TEXT,
+  deployment      TEXT NOT NULL DEFAULT '',
+  purpose         TEXT NOT NULL DEFAULT 'job'
+);
+
+CREATE TABLE IF NOT EXISTS jobs_logs (
+  job_id TEXT NOT NULL,
+  seq    INTEGER NOT NULL,
+  stream TEXT NOT NULL,
+  text   TEXT NOT NULL,
+  at     TEXT NOT NULL,
+  PRIMARY KEY (job_id, seq)
+);
+
+CREATE TABLE IF NOT EXISTS artifacts (
+  id           TEXT PRIMARY KEY,
+  job_id       TEXT NOT NULL,
+  kind         TEXT NOT NULL,
+  uri          TEXT NOT NULL,
+  size_bytes   INTEGER,
+  sha256       TEXT,
+  content_type TEXT,
+  created_at   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS evidence (
+  decision_id         TEXT PRIMARY KEY,
+  job_id              TEXT NOT NULL,
+  payload_json        TEXT NOT NULL,
+  acquire_result_json TEXT,
+  lease_id            TEXT,
+  runtime_cache_hit   INTEGER,
+  usage_json          TEXT,
+  cost_json           TEXT,
+  outcome_state       TEXT,
+  updated_at          TEXT
+);
+
+CREATE TABLE IF NOT EXISTS pool_nodes (
+  node_id      TEXT PRIMARY KEY,
+  payload_json TEXT NOT NULL,
+  updated_at   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS agents (
+  agent_id   TEXT PRIMARY KEY,
+  lease_id   TEXT,
+  epoch      INTEGER NOT NULL DEFAULT 1,
+  token_hash TEXT,
+  last_seen  TEXT NOT NULL,
+  state      TEXT NOT NULL DEFAULT 'booting',
+  idle_since TEXT
+);
+
+CREATE TABLE IF NOT EXISTS network_usage (
+  job_id         TEXT,
+  lease_id       TEXT PRIMARY KEY,
+  external_bytes INTEGER NOT NULL DEFAULT 0,
+  internal_bytes INTEGER NOT NULL DEFAULT 0,
+  estimated_cost REAL NOT NULL DEFAULT 0,
+  updated_at     TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS catalog (
+  id           TEXT PRIMARY KEY,
+  fetched_at   TEXT NOT NULL,
+  payload_json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS assignments (
+  lease_id  TEXT NOT NULL,
+  job_id    TEXT NOT NULL,
+  issued_at TEXT NOT NULL,
+  delivered INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (lease_id, job_id)
+);
+
+-- Woodpecker agent-lease extras (§14, §21 M7): lease = woodpecker AGENT, not
+-- a workflow. Links the lease to its pool launcher job / node and keeps the
+-- bootstrap spec (per-lease agent token — task-scoped credential, §16.3/P9).
+CREATE TABLE IF NOT EXISTS woodpecker_leases (
+  lease_id       TEXT PRIMARY KEY,
+  agent_name     TEXT NOT NULL,
+  job_id         TEXT,
+  node_id        TEXT,
+  cpu            REAL NOT NULL,
+  memory_gib     REAL NOT NULL,
+  bootstrap_json TEXT NOT NULL,
+  created_at     TEXT NOT NULL
+);
+
+-- D002 (#35): durable NodeImage registry. node_image_registry_state is the
+-- one-time initialization marker — an intentionally empty registry is still
+-- initialized durable authority, so config can never re-seed it later.
+CREATE TABLE IF NOT EXISTS node_image_revisions (
+  revision_id  TEXT PRIMARY KEY,
+  payload_json TEXT NOT NULL,
+  created_at   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS node_image_registry_state (
+  singleton          INTEGER PRIMARY KEY CHECK(singleton = 1),
+  active_revision_id TEXT,
+  initialized_at     TEXT NOT NULL,
+  updated_at         TEXT NOT NULL
+);
+
+-- D001 (#34): durable break-glass SSH ownership. One row per break-glass
+-- operation lifecycle; allocation_id/public_ip are nullable until the provider
+-- resource is observed (write-ahead intent first, observation second). state
+-- 'released' is the ONLY terminal state — 'error' stays nonterminal so close
+-- and reconcile remain retryable.
+CREATE TABLE IF NOT EXISTS breakglass_ssh (
+  operation_id     TEXT PRIMARY KEY,
+  deployment       TEXT NOT NULL,
+  provider         TEXT NOT NULL,
+  region           TEXT NOT NULL,
+  lease_id         TEXT NOT NULL,
+  instance_id      TEXT NOT NULL,
+  ssh_port         INTEGER NOT NULL,
+  source_cidr      TEXT NOT NULL,
+  provider_identity TEXT,
+  allocation_id    TEXT,
+  public_ip        TEXT,
+  ownership_source TEXT NOT NULL DEFAULT 'ecf_allocated',
+  state            TEXT NOT NULL DEFAULT 'requested',
+  last_error       TEXT,
+  created_at       TEXT NOT NULL,
+  updated_at       TEXT NOT NULL
+);
+
+-- N002 F1: durable per-job network enforcement bindings (N001 §4), tied to
+-- lease/assignment lifecycle — NOT a parallel ad-hoc state store. The row is
+-- written ahead of assignment delivery (status 'installing') with the exact
+-- policy_revision the agent's deterministic compiler must reproduce; the
+-- worker half drives installing→ready (Running status: admission passed) and
+-- every terminal path ends stale (released after job/lease turnover) or
+-- failed. Identity is the execution tuple; at most ONE live gate per job is
+-- enforced by the partial unique index (a second live row for the same job
+-- fails closed even for writers bypassing the transition guard).
+CREATE TABLE IF NOT EXISTS enforcement_bindings (
+  job_id           TEXT NOT NULL,
+  lease_id         TEXT NOT NULL,
+  epoch            INTEGER NOT NULL,
+  policy_revision  TEXT NOT NULL,
+  enforcer_id      TEXT NOT NULL,
+  enforcer_revision TEXT NOT NULL,
+  netns_name       TEXT NOT NULL,
+  veth_host        TEXT NOT NULL,
+  veth_job         TEXT NOT NULL,
+  job_addr_cidr    TEXT NOT NULL,
+  job_gateway      TEXT NOT NULL,
+  status           TEXT NOT NULL,
+  last_reason      TEXT,
+  created_at       TEXT NOT NULL,
+  updated_at       TEXT NOT NULL,
+  PRIMARY KEY (job_id, lease_id, epoch)
+);
+
+CREATE INDEX IF NOT EXISTS idx_jobs_state ON jobs(state);
+CREATE INDEX IF NOT EXISTS idx_jobs_lease ON jobs(lease_id);
+CREATE INDEX IF NOT EXISTS idx_leases_state ON leases(state);
+CREATE INDEX IF NOT EXISTS idx_leases_purpose_key ON leases(purpose, idempotency_key);
+CREATE INDEX IF NOT EXISTS idx_agents_lease ON agents(lease_id);
+CREATE INDEX IF NOT EXISTS idx_evidence_job ON evidence(job_id);
+CREATE INDEX IF NOT EXISTS idx_logs_job_seq ON jobs_logs(job_id, seq);
+CREATE INDEX IF NOT EXISTS idx_artifacts_job ON artifacts(job_id);
+CREATE INDEX IF NOT EXISTS idx_breakglass_target ON breakglass_ssh(deployment, provider, lease_id, instance_id);
+CREATE INDEX IF NOT EXISTS idx_breakglass_state ON breakglass_ssh(state);
+-- D001 review P1-06: at most ONE nonterminal (live) break-glass operation per
+-- target, enforced by the database itself — a second live insert for the same
+-- target fails with a unique-constraint error even for writers that bypass
+-- claimBreakGlassOperation. Partial index: released rows are exempt.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_breakglass_live_target
+  ON breakglass_ssh(deployment, provider, lease_id, instance_id)
+  WHERE state != 'released';
+-- N002 F1: at most ONE live enforcement gate per job (see table comment).
+CREATE UNIQUE INDEX IF NOT EXISTS idx_enforcement_live_job
+  ON enforcement_bindings(job_id)
+  WHERE status IN ('installing', 'ready');
+CREATE INDEX IF NOT EXISTS idx_enforcement_lease ON enforcement_bindings(lease_id);
+`;
+
+export const TABLES = [
+  "jobs",
+  "leases",
+  "jobs_logs",
+  "artifacts",
+  "evidence",
+  "pool_nodes",
+  "agents",
+  "network_usage",
+  "catalog",
+  "assignments",
+  "woodpecker_leases",
+  "node_image_revisions",
+  "node_image_registry_state",
+  "breakglass_ssh",
+  "enforcement_bindings",
+] as const;

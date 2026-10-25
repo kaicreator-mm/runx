@@ -3,13 +3,12 @@
  *
  * F1 provenance = adjudicated Q2-A: the v0.3 fixture is CONSTRUCTED from the
  * frozen v0.3 schema blob 069489bb1ca1c0b8dc3cbc588449e08f8b4dbf56 (tag
- * v0.3.0 = 52428a2, verified at bind) read via git cat-file — never from a
- * hand-copied schema. The v0.3 code writes no PRAGMA user_version, so any
- * real v0.3 DB has user_version=0 (the exact "unversioned" input the driver
- * migrates).
+ * v0.3.0 = 52428a2, verified at bind). Its exact content is packaged in
+ * fixtures/v03-schema.ts so shallow/offline clones never need a lazy git fetch.
+ * The v0.3 code writes no PRAGMA user_version, so any real v0.3 DB has
+ * user_version=0 (the exact "unversioned" input the driver migrates).
  */
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -18,8 +17,8 @@ import { EcfError } from "@ecf/contracts";
 import { IncompatibleStoreSchemaError, SqliteStore, ENV002_SCHEMA_VERSION } from "../src/store/sqlite.ts";
 import { STORE_MIGRATIONS, STORE_SCHEMA_VERSION_HEAD, assertStoreMigrationRegistry } from "../src/store/migrations.ts";
 import type { StoreMigration } from "../src/store/migrations.ts";
+import { SCHEMA_SQL as V03_FIXTURE_SQL } from "./fixtures/v03-schema.ts";
 
-const V03_SCHEMA_BLOB = "069489bb1ca1c0b8dc3cbc588449e08f8b4dbf56";
 const dirs: string[] = [];
 
 function tempDir(): string {
@@ -34,33 +33,9 @@ afterAll(() => {
   }
 });
 
-/** Locate the repository root (walk up from this test file / cwd). */
-function repoRoot(): string {
-  const candidates: string[] = [];
-  try {
-    candidates.push(path.resolve(import.meta.dirname, "../../.."));
-  } catch {
-    /* import.meta.dirname unavailable under the vite module runner */
-  }
-  candidates.push(process.cwd(), path.resolve(process.cwd(), "../../.."));
-  for (const base of candidates) {
-    let dir = base;
-    for (let i = 0; i < 6; i += 1) {
-      if (existsSync(path.join(dir, "pnpm-workspace.yaml"))) return dir;
-      const parent = path.dirname(dir);
-      if (parent === dir) break;
-      dir = parent;
-    }
-  }
-  throw new Error("repository root (pnpm-workspace.yaml) not found for the v0.3 fixture");
-}
-
-/** The frozen v0.3 schema SQL, read from git by blob id (Q2-A provenance). */
+/** The frozen v0.3 schema SQL, packaged from the Q2-A blob for hermetic tests. */
 function v03SchemaSql(): string {
-  const out = execFileSync("git", ["cat-file", "-p", V03_SCHEMA_BLOB], { cwd: repoRoot(), encoding: "utf8" });
-  const sql = out.match(/export const SCHEMA_SQL = `([\s\S]*?)`;/)?.[1];
-  if (sql == null) throw new Error("v0.3 schema blob did not contain SCHEMA_SQL");
-  return sql;
+  return V03_FIXTURE_SQL;
 }
 
 /** Construct a v0.3-shaped DB (15 tables, user_version=0, seeded v0.3 rows). */
