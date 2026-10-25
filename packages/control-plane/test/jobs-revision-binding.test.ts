@@ -209,9 +209,22 @@ function insertReadyRow(
   );
 }
 
+/** Test-only oracle: the store's single shared Unit of Work statement reader. */
+function storeUow(store: SqliteStore): {
+  all: (sql: string, ...p: unknown[]) => Record<string, unknown>[];
+  run: (sql: string, ...p: unknown[]) => number;
+} {
+  const uow = (store as unknown as {
+    uow: {
+      all: (sql: string, ...p: unknown[]) => Record<string, unknown>[];
+      run: (sql: string, ...p: unknown[]) => number;
+    };
+  }).uow;
+  return { all: uow.all.bind(uow), run: uow.run.bind(uow) };
+}
 /** Raw table counts through the instance's private row reader (test-only). */
 function counts(store: SqliteStore, tenant: string, revisionId: string) {
-  const all = (store as unknown as { all: (sql: string, ...p: unknown[]) => Record<string, unknown>[] }).all.bind(store);
+  const all = storeUow(store).all;
   return {
     jobs: all(`SELECT * FROM jobs WHERE tenant = ?`, tenant),
     bindings: all(`SELECT * FROM job_revision_bindings WHERE tenant = ? AND revision_id = ?`, tenant, revisionId),
@@ -235,7 +248,7 @@ function claimConflict(fx: Fixture, tenant: string, request: JobFromRevisionRequ
 
 /** Test-only handle for direct SQL against the instance's private run(). */
 function sqlRun(store: SqliteStore): (sql: string, ...params: unknown[]) => number {
-  return (store as unknown as { run: (sql: string, ...p: unknown[]) => number }).run.bind(store);
+  return storeUow(store).run;
 }
 
 // ---------------------------------------------------------------------------
@@ -265,8 +278,7 @@ describe("K01 S1 — atomic Job+binding+reference admission (L2 §8 A03)", () =>
     expect(rows.bindings[0]!["idempotency_key"]).toBe("idem-key-1");
 
     // unique (tenant,job_id) and (tenant,idempotency_key) binding identities
-    const allBindings = (fx.store as unknown as { all: (sql: string) => Record<string, unknown>[] }).all.call(
-      fx.store,
+    const allBindings = storeUow(fx.store).all(
       `SELECT tenant, job_id, idempotency_key FROM job_revision_bindings`,
     );
     expect(new Set(allBindings.map((b) => `${b["tenant"]}|${b["job_id"]}`)).size).toBe(1);
@@ -281,13 +293,11 @@ describe("K01 S1 — atomic Job+binding+reference admission (L2 §8 A03)", () =>
     expect(claim.kind).toBe("created");
     if (claim.kind !== "created") return;
 
-    const binding = (fx.store as unknown as { all: (sql: string, ...p: unknown[]) => Record<string, unknown>[] }).all.call(
-      fx.store,
+    const binding = storeUow(fx.store).all(
       `SELECT fingerprint FROM job_revision_bindings WHERE job_id = ?`,
       claim.job.job_id,
     )[0]!;
-    const specJson = (fx.store as unknown as { all: (sql: string, ...p: unknown[]) => Record<string, unknown>[] }).all.call(
-      fx.store,
+    const specJson = storeUow(fx.store).all(
       `SELECT spec_json FROM jobs WHERE id = ?`,
       claim.job.job_id,
     )[0]!["spec_json"] as string;
@@ -349,7 +359,7 @@ describe("K01 S2 — typed zero-side-effect denials", () => {
     const fx = fixture();
     const revisionId = await publishReady(fx);
     const record = fx.store.getRevision(revisionId)!;
-    const run = (fx.store as unknown as { run: (sql: string, ...p: unknown[]) => number }).run.bind(fx.store);
+    const run = storeUow(fx.store).run;
     const tampered = { ...record, state: "BUILDING" };
     run(`UPDATE runtime_revisions SET record_json = ? WHERE revision_id = ?`, JSON.stringify(tampered), revisionId);
     const conflict = claimConflict(fx, TENANT_A, jfrRequest(revisionId));
@@ -361,7 +371,7 @@ describe("K01 S2 — typed zero-side-effect denials", () => {
     const fx = fixture();
     const revisionId = await publishReady(fx);
     const record = fx.store.getRevision(revisionId)!;
-    const run = (fx.store as unknown as { run: (sql: string, ...p: unknown[]) => number }).run.bind(fx.store);
+    const run = storeUow(fx.store).run;
     const tampered = { ...record, publication: { ...record.publication, complete: false } };
     run(`UPDATE runtime_revisions SET record_json = ? WHERE revision_id = ?`, JSON.stringify(tampered), revisionId);
     const conflict = claimConflict(fx, TENANT_A, jfrRequest(revisionId));
@@ -373,7 +383,7 @@ describe("K01 S2 — typed zero-side-effect denials", () => {
     const fx = fixture();
     const revisionId = await publishReady(fx);
     const record = fx.store.getRevision(revisionId)!;
-    const run = (fx.store as unknown as { run: (sql: string, ...p: unknown[]) => number }).run.bind(fx.store);
+    const run = storeUow(fx.store).run;
     const tampered = { ...record, manifest_digest: DIGEST_B };
     run(`UPDATE runtime_revisions SET record_json = ? WHERE revision_id = ?`, JSON.stringify(tampered), revisionId);
     const conflict = claimConflict(fx, TENANT_A, jfrRequest(revisionId));
@@ -508,13 +518,14 @@ describe("K01 S4 — atomic rollback under injected failure; restart durability"
     }
   });
 
-  /** Patches the instance's private run() to throw after a given INSERT. */
+  /** Patches the shared Unit of Work's run() to throw after a given INSERT. */
   function injectFailure(
     store: SqliteStore,
     breakOn: "jobs" | "job_revision_bindings" | "runtime_consumer_references",
   ): void {
-    const original = (store as unknown as { run: (sql: string, ...p: unknown[]) => number }).run.bind(store);
-    (store as unknown as Record<string, unknown>).run = (sql: string, ...params: unknown[]) => {
+    const uow = (store as unknown as { uow: { run: (sql: string, ...p: unknown[]) => number } }).uow;
+    const original = uow.run.bind(uow);
+    (uow as unknown as Record<string, unknown>).run = (sql: string, ...params: unknown[]) => {
       if (String(sql).startsWith(`INSERT INTO ${breakOn}`)) {
         throw new Error(`injected failure at ${breakOn}`);
       }
@@ -629,8 +640,9 @@ describe("K01 S4 — atomic rollback under injected failure; restart durability"
     await runtime.verifyAndCommitReady(principal(), operation.operation_id);
     const revisionId = `revision-${operation.operation_id}`;
 
-    const original = (store as unknown as { run: (sql: string, ...p: unknown[]) => number }).run.bind(store);
-    (store as unknown as Record<string, unknown>).run = (sql: string, ...params: unknown[]) => {
+    const uow = (store as unknown as { uow: { run: (sql: string, ...p: unknown[]) => number } }).uow;
+    const original = uow.run.bind(uow);
+    (uow as unknown as Record<string, unknown>).run = (sql: string, ...params: unknown[]) => {
       if (String(sql).startsWith("INSERT INTO runtime_consumer_references")) throw new Error("injected: crash before reference");
       return original(sql, ...params);
     };
@@ -713,7 +725,7 @@ describe("K01 S5 — successor reference release is DISABLED (D-REF-01)", () => 
     const fx = fixture();
     const revisionId = await publishReady(fx);
     const { job } = serviceClaim(fx, TENANT_A, jfrRequest(revisionId, { idempotency_key: "rel-3" }));
-    const run = (fx.store as unknown as { run: (sql: string, ...p: unknown[]) => number }).run.bind(fx.store);
+    const run = storeUow(fx.store).run;
     run(
       `UPDATE runtime_consumer_references SET certainty = 'uncertain' WHERE tenant = ? AND consumer_kind = 'job' AND consumer_id = ?`,
       TENANT_A,
@@ -770,8 +782,7 @@ describe("K01 S6 — legacy raw Job API regression", () => {
     expect(second.job.job_id).toBe(first.job.job_id);
     expect(fx.store.listJobs({ tenant: TENANT_A })).toHaveLength(1);
     // no binding rows were fabricated for the legacy path
-    const allBindings = (fx.store as unknown as { all: (sql: string) => Record<string, unknown>[] }).all.call(
-      fx.store,
+    const allBindings = storeUow(fx.store).all(
       `SELECT * FROM job_revision_bindings`,
     );
     expect(allBindings).toHaveLength(0);
