@@ -8,15 +8,13 @@
 import {
   V06ExposureRoutePlanSchema,
   V06ServiceSchema,
-} from "../../contracts/src/v06-service.ts";
+} from "@ecf/contracts";
 import type {
   V06ExposureRoutePlan,
-} from "../../contracts/src/v06-service.ts";
-import type {
   Environment,
   RuntimeOwner,
   EnvironmentExecution,
-} from "../../contracts/src/environment.ts";
+} from "@ecf/contracts";
 import type { V06ProductRecord, V06ProductKind, AllocationRecord } from "./store/sqlite.ts";
 
 export interface V06IngressCurrentnessStore {

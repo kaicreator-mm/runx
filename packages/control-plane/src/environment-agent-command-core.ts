@@ -19,15 +19,6 @@ import {
   isTerminalLeaseState,
   sha256Hex,
   stableStringify,
-} from "@ecf/contracts";
-import type {
-  AgentTokenPayload,
-  AllocationRef,
-  Environment,
-  EnvironmentExecution,
-  RuntimeRevisionRecord,
-} from "@ecf/contracts";
-import {
   ENV003_NETWORK_ENFORCER,
   ENV003_OCI_RUNTIME,
   EnvironmentAgentCommandSchema,
@@ -37,8 +28,13 @@ import {
   allocationRefEquals,
   environmentCapabilitySatisfies,
   environmentResultMatchesCommand,
-} from "../../contracts/src/environment-command.ts";
+} from "@ecf/contracts";
 import type {
+  AgentTokenPayload,
+  AllocationRef,
+  Environment,
+  EnvironmentExecution,
+  RuntimeRevisionRecord,
   EnvironmentAgentCommand,
   EnvironmentAgentPollRequest,
   EnvironmentAgentResult,
@@ -46,7 +42,7 @@ import type {
   EnvironmentCommandCapabilityRequirement,
   EnvironmentCommandRevisionProjection,
   EnvironmentGateIntent,
-} from "../../contracts/src/environment-command.ts";
+} from "@ecf/contracts";
 import { EnvironmentServiceError } from "./environments.ts";
 import { CheckpointSaveCaptureCommandSchema, CheckpointSaveCaptureOrderSchema } from "./checkpoint-save.ts";
 import type { CheckpointSaveCaptureCommand, CheckpointSaveCaptureOrder } from "./checkpoint-save.ts";

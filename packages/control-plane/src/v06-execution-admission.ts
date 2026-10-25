@@ -6,8 +6,15 @@
  * disabled until a real Q04-qualified host binding is integrated; a typed
  * candidate alone cannot prove actual isolation or launch readiness.
  */
-import { V06BuildIntentSchema, V06AdmittedExecutionPlanSchema } from "../../contracts/src/v06-execution.ts";
-import type { V06BuildIntent, V06AdmittedExecutionPlan, V06BuildPlanResult } from "../../contracts/src/v06-execution.ts";
+import {
+  V06BuildIntentSchema,
+  V06AdmittedExecutionPlanSchema,
+} from "@ecf/contracts";
+import type {
+  V06BuildIntent,
+  V06AdmittedExecutionPlan,
+  V06BuildPlanResult,
+} from "@ecf/contracts";
 import type { SqliteStore } from "./store/sqlite.ts";
 
 export interface V06DockerRuntimeFacts {

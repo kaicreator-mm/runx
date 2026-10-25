@@ -25,14 +25,11 @@
  */
 import type { FastifyInstance } from "fastify";
 import { EcfError, IdSchema } from "@ecf/contracts";
-import type { AgentTokenPayload } from "@ecf/contracts";
+import type { AgentTokenPayload, EnvironmentAgentCommand } from "@ecf/contracts";
 import { V06RunningEvidenceSchema } from "./v06-running-evidence.ts";
 import { EnvironmentAgentBridge } from "./environment-agent-bridge.ts";
 import { EnvironmentAgentCommandCore } from "./environment-agent-command-core.ts";
 import { EnvironmentAgentPresence } from "./environment-agent-presence.ts";
-import type {
-  EnvironmentAgentCommand,
-} from "../../contracts/src/environment-command.ts";
 import type { CheckpointSaveCaptureCommand, CheckpointSaveCaptureOrder } from "./checkpoint-save.ts";
 import type { CheckpointRestoreInstallCommand, CheckpointRestoreInstallOrder, ResumePrepareOrder } from "./resume-orchestration.ts";
 import type { AllocationRef, ExecutionSpec } from "@ecf/contracts";

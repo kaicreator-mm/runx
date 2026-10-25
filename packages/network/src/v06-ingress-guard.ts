@@ -7,8 +7,10 @@
 import {
   V06ExposureRoutePlanSchema,
   admitV06IngressRequest,
-} from "../../contracts/src/v06-service.ts";
-import type { V06ExposureRoutePlan } from "../../contracts/src/v06-service.ts";
+} from "@ecf/contracts";
+import type {
+  V06ExposureRoutePlan,
+} from "@ecf/contracts";
 
 export type V06IngressCurrentSnapshot = Pick<V06ExposureRoutePlan,
   "exposure_id"|"service_id"|"effective_tenant"|"deployment_id"|

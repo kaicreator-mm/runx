@@ -4,9 +4,11 @@
  * trusted permission port may authorize issuance; no client target IP/port.
  */
 import { randomUUID } from "node:crypto";
-import { EcfError } from "@ecf/contracts";
-import { admitV06SshGrant, V06SshAccessGrantSchema } from "../../contracts/src/v06-ssh-access.ts";
-import type { V06SshAccessGrant, V06SshTargetSnapshot } from "../../contracts/src/v06-ssh-access.ts";
+import { EcfError, admitV06SshGrant, V06SshAccessGrantSchema } from "@ecf/contracts";
+import type {
+  V06SshAccessGrant,
+  V06SshTargetSnapshot,
+} from "@ecf/contracts";
 import { createV06TenantGuard } from "./v06-tenant-guard.ts";
 import type { V06DeploymentDomain } from "./v06-tenant-guard.ts";
 import type { V06AuthenticatedIngress } from "./v06-command-service.ts";

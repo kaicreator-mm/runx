@@ -7,9 +7,14 @@
  * ambiguous termination never claims STOPPED / replacement readiness.
  */
 import {
-  V06ServiceSchema, V06ServiceExecutionControlSchema, admitV06ServiceStop,
-} from "../../contracts/src/v06-service.ts";
-import type { V06Service, V06ServiceExecutionControl } from "../../contracts/src/v06-service.ts";
+  V06ServiceSchema,
+  V06ServiceExecutionControlSchema,
+  admitV06ServiceStop,
+} from "@ecf/contracts";
+import type {
+  V06Service,
+  V06ServiceExecutionControl,
+} from "@ecf/contracts";
 import type { SqliteStore } from "./store/sqlite.ts";
 
 export interface V06ServiceObservedOwner {

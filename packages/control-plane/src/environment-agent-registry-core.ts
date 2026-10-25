@@ -17,12 +17,10 @@ import type {
   AllocationRef,
   Environment,
   ExecutionSpec,
-} from "@ecf/contracts";
-import type {
   EnvironmentAgentCommand,
   EnvironmentAgentResult,
   EnvironmentPrepareCommand,
-} from "../../contracts/src/environment-command.ts";
+} from "@ecf/contracts";
 import type { CheckpointSaveCaptureCommand } from "./checkpoint-save.ts";
 import type { CheckpointRestoreInstallCommand } from "./resume-orchestration.ts";
 import type { GateConfig } from "./config.ts";

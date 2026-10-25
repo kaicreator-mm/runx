@@ -6,16 +6,16 @@
  * request JSON. X01 must register that ingress/route. The evidence is still
  * checked against current Store/Lease/agent-incarnation at time of receipt.
  */
-import { V06ServiceSchema } from "../../contracts/src/v06-service.ts";
-import type { V06Service } from "../../contracts/src/v06-service.ts";
-import type { AgentTokenPayload } from "@ecf/contracts";
+import {
+  V06ServiceSchema,
+} from "@ecf/contracts";
+import type { AgentTokenPayload, V06Service, V06ServiceExecutionControl } from "@ecf/contracts";
 import type { Store, SqliteStore } from "./store/sqlite.ts";
 import type { LiveEnvironmentAgentRecord } from "./environment-agent-registry-core.ts";
 import type { ReleaseOrchestrationService, ReleaseRequest, ReleaseOutcome } from "./release-orchestration.ts";
 import { admitV06ServiceRunningEvidence, admitV06ServiceSaveOrRelease } from "./v06-service-start.ts";
 import { stopV06ServiceOnce } from "./v06-service-control.ts";
 import type { V06ServiceControlPorts, V06StopDisposition } from "./v06-service-control.ts";
-import type { V06ServiceExecutionControl } from "../../contracts/src/v06-service.ts";
 // T11 (#614, AD-6): the evidence schema lives in the neutral leaf
 // ./v06-running-evidence.ts so the ENV003 registry can consume it without a
 // runtime edge into this module (cycle-break). Re-exported here unchanged so

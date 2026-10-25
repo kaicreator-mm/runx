@@ -7,7 +7,7 @@
 import type {
   V06ExposureRoutePlan,
   V06ExposureRouteReceipt,
-} from "../../contracts/src/v06-service.ts";
+} from "@ecf/contracts";
 import type { V06IngressProvider } from "./v06-ingress-provider.ts";
 
 export interface V06CloudflareTunnelObservation {

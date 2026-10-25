@@ -7,10 +7,11 @@
  * only emits command results after true-idle/terminal. Until a separate,
  * authenticated running/health proof is present, Service is NOT READY.
  */
-import type { AllocationRef, ExecutionSpec } from "@ecf/contracts";
+import type { AllocationRef, ExecutionSpec, V06Service } from "@ecf/contracts";
 import type { TrustedRuntimePrincipal } from "./runtime-revisions.ts";
-import { V06ServiceSchema } from "../../contracts/src/v06-service.ts";
-import type { V06Service } from "../../contracts/src/v06-service.ts";
+import {
+  V06ServiceSchema,
+} from "@ecf/contracts";
 import type { EnvironmentFence, SqliteStore, Store } from "./store/sqlite.ts";
 // T11 (#614, AD-6): the pure helper resolves from the neutral registry-core
 // LEAF and the registry dependency is a structural port — this module no

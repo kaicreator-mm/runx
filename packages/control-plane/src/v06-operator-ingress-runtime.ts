@@ -7,8 +7,12 @@
  * currentness → approved cell-private backend. Neither a K01 projection
  * nor a successful loopback bind constitutes external provider/TLS proof.
  */
-import { V06ExposureRoutePlanSchema } from "../../contracts/src/v06-service.ts";
-import type { V06ExposureRoutePlan } from "../../contracts/src/v06-service.ts";
+import {
+  V06ExposureRoutePlanSchema,
+} from "@ecf/contracts";
+import type {
+  V06ExposureRoutePlan,
+} from "@ecf/contracts";
 import { createV06CellIngressGuard } from "../../network/src/v06-ingress-guard.ts";
 import { createV06OperatorProxyServer } from "../../network/src/v06-operator-proxy.ts";
 import { createV06IngressCurrentnessReader } from "./v06-ingress-currentness.ts";

@@ -104,7 +104,10 @@ async function fixture() {
   };
 }
 describe("SSH S2 sshd helper unix-socket transport", () => {
-  it("returns exactly one one-target CP-authorized keyline through a local socket", async () => {
+  // PLATFORM GATE (T12, F-I03): AF_UNIX domain sockets and POSIX directory
+  // mode-bit checks do not exist on Windows; this suite runs fully in the
+  // Linux profile (test:linux) and is a VISIBLE skip here, never deleted.
+  it.skipIf(process.platform !== "linux")("returns exactly one one-target CP-authorized keyline through a local socket", async () => {
     const x = await fixture();
     try {
       const line = await queryV06SshAuthorizedKeys({ socketPath: x.socketPath, ...command });
@@ -112,7 +115,10 @@ describe("SSH S2 sshd helper unix-socket transport", () => {
       expect(x.admitGatewayKey).toHaveBeenCalledExactlyOnceWith(k.fingerprint);
     } finally { await x.stop(); }
   });
-  it("denies other SSH account, bad key and CP refusal with no broad authorization", async () => {
+  // PLATFORM GATE (T12, F-I03): AF_UNIX domain sockets and POSIX directory
+  // mode-bit checks do not exist on Windows; this suite runs fully in the
+  // Linux profile (test:linux) and is a VISIBLE skip here, never deleted.
+  it.skipIf(process.platform !== "linux")("denies other SSH account, bad key and CP refusal with no broad authorization", async () => {
     const x = await fixture();
     try {
       expect(await queryV06SshAuthorizedKeys({
@@ -126,7 +132,10 @@ describe("SSH S2 sshd helper unix-socket transport", () => {
       expect(await queryV06SshAuthorizedKeys({ socketPath: x.socketPath, ...command })).toBe("");
     } finally { await x.stop(); }
   });
-  it("denies absent/unreachable socket and does not replace an existing path", async () => {
+  // PLATFORM GATE (T12, F-I03): AF_UNIX domain sockets and POSIX directory
+  // mode-bit checks do not exist on Windows; this suite runs fully in the
+  // Linux profile (test:linux) and is a VISIBLE skip here, never deleted.
+  it.skipIf(process.platform !== "linux")("denies absent/unreachable socket and does not replace an existing path", async () => {
     const dir = mkdtempSync(join(tmpdir(), "runx-ssh-absent-"));
     try {
       const socketPath = join(dir, "not-here.sock");

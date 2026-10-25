@@ -10,8 +10,8 @@
  * X01 alone may compose/configure this on the trusted deployment host. No
  * typed port call, positive unit test or config file is real-host E3 proof.
  */
-import type { NetworkSpec } from "@ecf/contracts";
-import { compileEgressPolicy } from "@ecf/contracts";
+import type { NetworkSpec, V06NetworkProfile, V06DependencyAdapterBinding, V06NetworkEffectReceipt } from "@ecf/contracts";
+import { compileEgressPolicy, V06NetworkEffectReceiptSchema, V06NetworkProfileSchema, V06DependencyAdapterBindingSchema } from "@ecf/contracts";
 import {
   GateRuntime, HostCommandExecutor, compileJobGate, verifyLiveRuleset,
   verifyNamespaceTargetCurrent,
@@ -19,13 +19,6 @@ import {
 import type {
   AdmittedGate, GateIntent, JobGateIdentity, NetworkNamespaceTarget, GateExecutor,
 } from "@ecf/network";
-import {
-  V06NetworkEffectReceiptSchema,
-  V06NetworkProfileSchema, V06DependencyAdapterBindingSchema,
-} from "../../contracts/src/v06-network.ts";
-import type {
-  V06NetworkProfile, V06DependencyAdapterBinding, V06NetworkEffectReceipt,
-} from "../../contracts/src/v06-network.ts";
 import type { V06NetworkInstallPorts } from "./v06-network-effect.ts";
 
 export interface V06BuildKitRelayReadback {

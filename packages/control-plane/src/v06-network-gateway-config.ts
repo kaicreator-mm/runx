@@ -5,10 +5,9 @@
  * never claims policy INSTALLED. `qualifyV06NetworkEffect` separately requires
  * exact installed/readback receipts per Job vs builder context.
  */
-import { NetworkSpecSchema } from "@ecf/contracts";
+import { NetworkSpecSchema, V06NetworkProfileSchema } from "@ecf/contracts";
 import { resolvePolicy, generateSquidConf } from "@ecf/network";
 import type { PlatformNetworkConfigInput } from "@ecf/network";
-import { V06NetworkProfileSchema } from "../../contracts/src/v06-network.ts";
 
 export function compileV06GatewayConfig(input: {
   profile: unknown;

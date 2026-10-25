@@ -7,8 +7,12 @@
  * process to its genuine systemd cgroup and run sweep periodically, with a
  * crash-independent watchdog, before S3 can be qualified.
  */
-import { V06SshAccessGrantSchema } from "../../contracts/src/v06-ssh-access.ts";
-import type { V06SshAccessGrant } from "../../contracts/src/v06-ssh-access.ts";
+import {
+  V06SshAccessGrantSchema,
+} from "@ecf/contracts";
+import type {
+  V06SshAccessGrant,
+} from "@ecf/contracts";
 
 export type V06SshSystemdSession = {
   /** Validated real instance name, owned by systemd Accept=yes service. */

@@ -6,8 +6,12 @@
  * This is a composable publisher port only. It does not mint evidence, replace
  * ENV003 result auth or imply the production Agent reports RUNNING today.
  */
-import { V06ServiceSchema } from "../../contracts/src/v06-service.ts";
-import type { V06Service } from "../../contracts/src/v06-service.ts";
+import {
+  V06ServiceSchema,
+} from "@ecf/contracts";
+import type {
+  V06Service,
+} from "@ecf/contracts";
 import type { SqliteStore } from "./store/sqlite.ts";
 import type { EnvironmentAgentRegistry } from "./environment-agent-registry.ts";
 

@@ -10,8 +10,9 @@
  * or client authentication. Full external-client 200/403/503 E3 is separate.
  */
 import type {
-  V06ExposureRoutePlan, V06ExposureRouteReceipt,
-} from "../../contracts/src/v06-service.ts";
+  V06ExposureRoutePlan,
+  V06ExposureRouteReceipt,
+} from "@ecf/contracts";
 import {
   ensureV06IngressProviderRoute,
 } from "../../network/src/v06-ingress-provider.ts";

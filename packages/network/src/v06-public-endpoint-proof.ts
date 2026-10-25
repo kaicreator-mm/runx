@@ -7,7 +7,9 @@
  * One independent public-client E3 remains mandatory for Release.
  */
 import { createHash } from "node:crypto";
-import { V06ExposureRoutePlanSchema } from "../../contracts/src/v06-service.ts";
+import {
+  V06ExposureRoutePlanSchema,
+} from "@ecf/contracts";
 
 export type V06PublicEndpointProof =
   | { state: "OBSERVED"; endpoint: string; route_generation: number }

@@ -7,7 +7,11 @@ import { makeIsolatedFsFixture } from "./cq00-io-fixtures.mjs";
 import { createAdminServer } from "../../packages/admin/src/server.ts";
 
 describe("CQ00 real Admin reports + identity, isolated product paths", () => {
-  it("authenticates actual Admin and observes reports and /api/v1/me", async () => {
+  // PLATFORM GATE (T12, F-I03): the report listing pins the directory open
+  // through /proc/self/fd (Linux-only); on Windows the product legitimately
+  // reports "unavailable". Runs fully in the Linux profile (test:linux),
+  // VISIBLE skip here.
+  it.skipIf(process.platform !== "linux")("authenticates actual Admin and observes reports and /api/v1/me", async () => {
     const fixture=await makeIsolatedFsFixture({entries:0,depth:0,reports:100});
     const secret=randomBytes(20).toString("hex");
     let server;

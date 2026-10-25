@@ -1,24 +1,28 @@
-# runx v0.6 — scoped, nonprivileged Linux regression pipeline.
-# Do NOT use this job as a replacement for real NFS/OCI E3,
-# private Hidden Validation or an independent Release Qualification.
+# runx v0.6.2 — deterministic Linux regression pipeline (T12, F-I01).
+# Fires on the real integration branches (main + version/v0.6.2), pinned
+# Node 24.21.0 / pnpm 10.15.1, frozen lockfile, real per-command exit codes,
+# and the full Linux profile (restricted launcher + every POSIX-only suite +
+# file-backed SQLite leg). Do NOT use this job as a replacement for real
+# NFS/OCI E3, private Hidden Validation or an independent Release
+# Qualification — real-environment gates stay NOT_RUN/BLOCKED until executed.
 when:
   - event: push
-    branch: planning/v0.6-task-dag
+    branch: main
+  - event: push
+    branch: version/v0.6.2
   - event: manual
-    branch: planning/v0.6-task-dag
 
 steps:
-  - name: node24-source-regression
+  - name: node24-linux-full-regression
     image: docker.io/library/node:24.21.0-bookworm
     commands:
       - test "$CI_REPO" = "kaicreator-mm/runx"
-      - test "$CI_COMMIT_BRANCH" = "planning/v0.6-task-dag"
+      - case "$CI_COMMIT_BRANCH" in main|version/v0.6.2) ;; *) echo "unexpected branch: $CI_COMMIT_BRANCH" >&2; exit 1;; esac
+      - test "$(uname -s)" = "Linux"
       - test "$(node -v)" = "v24.21.0"
       - test "$(git rev-parse HEAD)" = "$CI_COMMIT_SHA"
       - corepack enable
-      - corepack pnpm --version
       - test "$(corepack pnpm --version)" = "10.15.1"
       - corepack pnpm install --frozen-lockfile
       - corepack pnpm -r typecheck
-      - corepack pnpm test
-      - RUNX_ENV002_FILE_SQLITE=1 corepack pnpm --filter @ecf/control-plane exec vitest run test/environment-store.test.ts
+      - corepack pnpm run test:linux
