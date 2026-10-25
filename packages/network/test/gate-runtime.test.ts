@@ -577,7 +577,7 @@ describe("heartbeat clock", () => {
     const origExec = kernel.exec.bind(kernel);
     kernel.exec = async (argv, opts) => {
       if (argv[0] === "sh" && argv[1] === "-c" &&
-          argv[2]?.includes("printf %s") && argv[2]?.includes("/run/ecf/heartbeat")) {
+          argv[2]?.includes("printf %s") && argv.includes("/run/ecf/heartbeat")) {
         return { code: 1, stdout: "", stderr: "/run/ecf: no such directory" };
       }
       return origExec(argv, opts);
@@ -606,7 +606,7 @@ describe("heartbeat clock", () => {
     const origExec = kernel.exec.bind(kernel);
     kernel.exec = async (argv, opts) => {
       if (argv[0] === "sh" && argv[1] === "-c" &&
-          argv[2]?.includes("printf %s") && argv[2]?.includes("/run/ecf/heartbeat")) {
+          argv[2]?.includes("printf %s") && argv.includes("/run/ecf/heartbeat")) {
         return { code: 1, stdout: "", stderr: "disk unavailable" };
       }
       return origExec(argv, opts);

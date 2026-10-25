@@ -6,13 +6,17 @@
  * BEGIN/COMMIT/ROLLBACK statements.
  */
 import type { Timestamp } from "@ecf/contracts";
-import { REUSE_CATALOG_STATES, REUSE_CATALOG_TRANSITION_OUTCOMES, REUSE_CATALOG_TRANSITIONS } from "../reuse-catalog.ts";
+// T11 (#614): neutral lifecycle vocabulary + record types resolve from the
+// dedicated leaf (./reuse-catalog-types.ts), never from the service module —
+// this removes the runtime edge store → reuse-catalog.ts that closed the
+// reuse-catalog ↔ store cycle. Same single definitions (F0 identity).
+import { REUSE_CATALOG_STATES, REUSE_CATALOG_TRANSITION_OUTCOMES, REUSE_CATALOG_TRANSITIONS } from "./reuse-catalog-types.ts";
 import type {
   ReuseCatalogPublicationOutcome,
   ReuseCatalogPublicationRecord,
   ReuseCatalogRecord,
   ReuseCatalogState,
-} from "../reuse-catalog.ts";
+} from "./reuse-catalog-types.ts";
 import { ReuseCatalogStoreError } from "./errors.ts";
 import type {
   ClaimReuseCatalogPublicationInput,

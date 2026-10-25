@@ -52,11 +52,14 @@ import type {
   RuntimeBuildOperationState,
   WoodpeckerLeaseRow,
 } from "./records.ts";
+// T11 (#614): neutral reuse-catalog types resolve from the dedicated leaf —
+// store-contract stays a pure-type module with no runtime edge to the
+// service module (cycle-break, F0 same single definitions).
 import type {
   ReuseCatalogPublicationRecord,
   ReuseCatalogRecord,
   ReuseCatalogState,
-} from "../reuse-catalog.ts";
+} from "./reuse-catalog-types.ts";
 
 export interface EvidencePatch {
   acquire_result?: AcquireResult | null;
@@ -622,7 +625,7 @@ export interface Store {
 
   // -- T-002 reuse catalog ----------------------------------------------------
   // Atomic, fenced catalog primitives (database authority). Lifecycle policy
-  // lives in src/reuse-catalog.ts; these methods enforce the invariants at the
+  // lives in src/reuse-catalog.ts (vocabulary/types: store/reuse-catalog-types.ts);
   // database so writers bypassing the service fail closed: one row per
   // identity fingerprint (canonical_json equality on collision), epoch+token
   // fenced CAS transitions over REUSE_CATALOG_TRANSITIONS, and AVAILABLE only

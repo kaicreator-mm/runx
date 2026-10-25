@@ -12,8 +12,19 @@ import type { TrustedRuntimePrincipal } from "./runtime-revisions.ts";
 import { V06ServiceSchema } from "../../contracts/src/v06-service.ts";
 import type { V06Service } from "../../contracts/src/v06-service.ts";
 import type { EnvironmentFence, SqliteStore, Store } from "./store/sqlite.ts";
-import type { EnvironmentAgentRegistry } from "./environment-agent-registry.ts";
-import { allocationRefFromRecord } from "./environment-agent-registry.ts";
+// T11 (#614, AD-6): the pure helper resolves from the neutral registry-core
+// LEAF and the registry dependency is a structural port — this module no
+// longer imports the registry module at all (the value import closed the
+// registry ↔ v06-service-* runtime cycle).
+import {
+  allocationRefFromRecord,
+  type QueueExecuteInput,
+} from "./environment-agent-registry-core.ts";
+
+/** Structural ENV003 registry port consumed by the Service START seams. */
+export interface V06ServiceStartRegistryPort {
+  queueExecute(input: QueueExecuteInput): string;
+}
 
 export interface V06ServiceStartOwner {
   ready: boolean; env_id: string; owner_id: string; generation: number;
@@ -74,7 +85,7 @@ export async function startV06ExistingEnvironmentService(input: {
   control_key: string;
   now: () => string;
 }, deps: {
-  registry: Pick<EnvironmentAgentRegistry, "queueExecute">;
+  registry: V06ServiceStartRegistryPort;
   store: Pick<SqliteStore, "createV06ProductRecord" | "compareAndSwapV06ProductRecord">;
   ports: V06ServiceStartPorts;
 }): Promise<V06ServiceStartDisposition> {
@@ -242,7 +253,7 @@ export async function readmitV06ServiceOnReplacementOwner(input: {
   control_key: string;
   now: () => string;
 }, deps: {
-  registry: Pick<EnvironmentAgentRegistry, "queueExecute">;
+  registry: V06ServiceStartRegistryPort;
   store: Pick<SqliteStore, "getV06ProductRecord" | "createV06ProductRecord" |
     "compareAndSwapV06ProductRecord" | "findLiveAllocation">;
   ports: V06ServiceStartPorts;

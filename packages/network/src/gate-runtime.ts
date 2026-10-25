@@ -69,6 +69,9 @@ import {
   verifyNamespaceTargetCurrent,
   type NetworkNamespaceTarget,
 } from "./namespace-target.ts";
+// T11 (#614): heartbeat lifecycle ownership extracted to gate-heartbeat.ts
+// (same state transitions; the atomic publish is the T08 #611 follow-up).
+import { GateHeartbeat } from "./gate-heartbeat.ts";
 
 // ---------------------------------------------------------------------------
 // Executor seam — the ONLY way this module touches the node
@@ -293,7 +296,7 @@ export class GateRuntime {
   private readonly executor: GateExecutor;
   private readonly readUptime: () => Promise<number | "STALE">;
   private readonly now: () => string;
-  private readonly heartbeatPath: string | null;
+  private readonly heartbeatState: GateHeartbeat;
   private readonly execTimeoutMs: number;
   private readonly probeTimeoutMs: number;
   private readonly dnsProbe: { name: string; expectA?: string } | null;
@@ -314,8 +317,6 @@ export class GateRuntime {
     | { kind: "owned-netns"; name: string }
     | { kind: "holder-target"; target: NetworkNamespaceTarget }
     | null = null;
-  private lastHeartbeatUptimeMs: number | null = null;
-  private heartbeatWithdrawn = false;
   private appliedActions = new Set<string>();
   private tornDown: TeardownResult | null = null;
   private failClosed = false;
@@ -326,8 +327,14 @@ export class GateRuntime {
       opts.readUptimeMs ??
       (() => this.readUptimeViaExecutor());
     this.now = opts.now ?? (() => new Date().toISOString());
-    this.heartbeatPath = opts.heartbeatPath ?? null;
     this.execTimeoutMs = opts.execTimeoutMs ?? 10_000;
+    this.heartbeatState = new GateHeartbeat({
+      executor: opts.executor,
+      heartbeatPath: opts.heartbeatPath ?? null,
+      readUptimeMs: this.readUptime,
+      execTimeoutMs: this.execTimeoutMs,
+      warn: opts.warn,
+    });
     this.probeTimeoutMs = opts.probeTimeoutMs ?? 3_000;
     this.dnsProbe = opts.dnsProbe ?? null;
     this.deleteAttempts = opts.deleteAttempts ?? 3;
@@ -357,10 +364,7 @@ export class GateRuntime {
 
   /** Current heartbeat age in ms on the node monotonic clock, or "STALE". */
   private async heartbeatAgeMs(): Promise<number | "STALE"> {
-    if (this.lastHeartbeatUptimeMs === null || this.heartbeatWithdrawn) return "STALE";
-    const nowMs = await this.readUptime();
-    if (nowMs === "STALE") return "STALE";
-    return Math.max(0, nowMs - this.lastHeartbeatUptimeMs);
+    return this.heartbeatState.ageMs();
   }
 
   /**
@@ -376,41 +380,16 @@ export class GateRuntime {
   /**
    * Refresh the enforcement heartbeat: the monitor calls this every cycle and
    * the readiness gate demands a fresh one. When heartbeatPath is configured
-   * the uptime seconds are also persisted for the INDEPENDENT watchdog.
+   * the uptime seconds are also persisted for the INDEPENDENT watchdog —
+   * atomically (gate-heartbeat.ts: unique same-directory temp + rename).
    */
   async heartbeat(): Promise<boolean> {
-    const up = await this.readUptime();
-    if (up === "STALE") {
-      this.lastHeartbeatUptimeMs = null;
-      return false;
-    }
-    // The in-memory heartbeat is NOT proof of watchdog liveness. When the
-    // external heartbeat file is configured, publish freshness only after
-    // the write succeeds; a failed refresh invalidates any previous age.
-    if (this.heartbeatPath !== null) {
-      const seconds = (up / 1000).toFixed(2);
-      const w = await this.executor.exec(
-        ["sh", "-c", `printf %s '${seconds}' > '${this.heartbeatPath}'`],
-        { timeoutMs: this.execTimeoutMs },
-      );
-      if (w.code !== 0) {
-        this.lastHeartbeatUptimeMs = null;
-        this.warn(`heartbeat write failed: ${w.stderr.trim()}`);
-        return false;
-      }
-    }
-    this.lastHeartbeatUptimeMs = up;
-    return true;
+    return this.heartbeatState.refresh();
   }
 
   /** Last-resort: withdraw the heartbeat so the independent watchdog cuts EVERYTHING. */
   private async withdrawHeartbeat(): Promise<void> {
-    this.heartbeatWithdrawn = true;
-    if (this.heartbeatPath !== null) {
-      await this.executor.exec(["sh", "-c", `rm -f '${this.heartbeatPath}'`], {
-        timeoutMs: this.execTimeoutMs,
-      });
-    }
+    return this.heartbeatState.withdraw();
   }
 
   // -------------------------------------------------------------------------
@@ -524,7 +503,7 @@ export class GateRuntime {
     // 4) A missing watchdog heartbeat is an immediate refused installation,
     // not an in-memory readiness success followed by a late build failure.
     const heartbeatReady = await this.heartbeat();
-    if (!heartbeatReady && this.heartbeatPath !== null) {
+    if (!heartbeatReady && this.heartbeatState.pathConfigured) {
       binding.status = "unavailable";
       const cut = await this.failClose("independent watchdog heartbeat unavailable during prepare");
       return await this.refusal(
@@ -728,7 +707,7 @@ export class GateRuntime {
     // 3) Holder-target BuildKit gates must refuse before READY if the
     // independent watchdog cannot observe a durable heartbeat.
     const heartbeatReady = await this.heartbeat();
-    if (!heartbeatReady && this.heartbeatPath !== null) {
+    if (!heartbeatReady && this.heartbeatState.pathConfigured) {
       binding.status = "unavailable";
       const cut = await this.failClose("independent watchdog heartbeat unavailable during holder prepare");
       return await this.refusal(
