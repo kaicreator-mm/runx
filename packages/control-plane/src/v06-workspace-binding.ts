@@ -7,10 +7,14 @@
  * Mounts are performed by the trusted node agent, never from caller paths.
  */
 import {
-  V06WorkspaceBindingSchema, V06StorageMountPlanSchema,
+  V06WorkspaceBindingSchema,
+  V06StorageMountPlanSchema,
   admitV06WorkspaceWriter,
-} from "../../contracts/src/v06-workspace.ts";
-import type { V06WorkspaceBinding, V06StorageMountPlan } from "../../contracts/src/v06-workspace.ts";
+} from "@ecf/contracts";
+import type {
+  V06WorkspaceBinding,
+  V06StorageMountPlan,
+} from "@ecf/contracts";
 
 export interface V06WorkspaceObservedAuthority {
   effective_tenant: string;

@@ -15,14 +15,8 @@
  * refusal taxonomy and evidence recording are unchanged.
  */
 import { z } from "zod";
-import { EcfError } from "@ecf/contracts";
-import type { AgentTokenPayload } from "@ecf/contracts";
-import type {
-  EnvironmentAgentCommand,
-  EnvironmentAgentResultAck,
-  EnvironmentPrepareCommand,
-} from "../../contracts/src/environment-command.ts";
-import { EnvironmentAgentPollRequestSchema } from "../../contracts/src/environment-command.ts";
+import { EcfError, EnvironmentAgentPollRequestSchema } from "@ecf/contracts";
+import type { AgentTokenPayload, EnvironmentAgentCommand, EnvironmentAgentResultAck, EnvironmentPrepareCommand } from "@ecf/contracts";
 import type { CheckpointSaveCaptureCommand } from "./checkpoint-save.ts";
 import type { CheckpointRestoreInstallCommand } from "./resume-orchestration.ts";
 import { EnvironmentServiceError } from "./environments.ts";

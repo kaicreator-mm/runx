@@ -17,14 +17,6 @@ import {
   WORKSPACE_CONTRACT_VERSION,
   WORKSPACE_ROOT,
   validateWorkspaceSeed,
-} from "@ecf/contracts";
-import type {
-  EnvironmentCapabilityDescriptor,
-  StorageBackend,
-  WorkspaceManifestEntry,
-} from "@ecf/contracts";
-import type { GatedWorkloadOwner, JobGateIdentity } from "@ecf/network";
-import {
   EnvironmentAgentCapabilitySchema,
   EnvironmentAgentCommandSchema,
   EnvironmentAgentPollResponseSchema,
@@ -32,8 +24,11 @@ import {
   EnvironmentAgentResultSchema,
   EnvironmentPrepareCommandSchema,
   environmentCapabilitySatisfies,
-} from "../../contracts/src/environment-command.ts";
+} from "@ecf/contracts";
 import type {
+  EnvironmentCapabilityDescriptor,
+  StorageBackend,
+  WorkspaceManifestEntry,
   EnvironmentAgentCapability,
   EnvironmentAgentCommand,
   EnvironmentAgentPollRequest,
@@ -42,7 +37,8 @@ import type {
   EnvironmentExecuteCommand,
   EnvironmentPrepareCommand,
   EnvironmentTrueIdleProof,
-} from "../../contracts/src/environment-command.ts";
+} from "@ecf/contracts";
+import type { GatedWorkloadOwner, JobGateIdentity } from "@ecf/network";
 import type {
   OciGatedLaneRuntime,
   OciGatedPrepared,

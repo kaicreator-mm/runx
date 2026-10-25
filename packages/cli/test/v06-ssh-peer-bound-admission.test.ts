@@ -67,7 +67,10 @@ async function fixture() {
   };
 }
 describe("S3 UNIX peer-bound SSH authorization", () => {
-  it("issues the exact PermitOpen line only after CP grant and OS unit binding", async () => {
+  // PLATFORM GATE (T12, F-I03): AF_UNIX sockets plus POSIX mode-bit socket-dir
+  // protection do not exist on Windows; runs fully in the Linux profile
+  // (test:linux), VISIBLE skip here, never deleted.
+  it.skipIf(process.platform !== "linux")("issues the exact PermitOpen line only after CP grant and OS unit binding", async () => {
     const x = await fixture();
     try {
       const result = await queryV06SshAuthorizedKeys({
@@ -81,7 +84,10 @@ describe("S3 UNIX peer-bound SSH authorization", () => {
       expect(x.bindSession.mock.calls[0]?.[1]).toEqual(session);
     } finally { await x.close(); }
   });
-  it("denies when native kernel peer attestation is absent, without CP access", async () => {
+  // PLATFORM GATE (T12, F-I03): AF_UNIX sockets plus POSIX mode-bit socket-dir
+  // protection do not exist on Windows; runs fully in the Linux profile
+  // (test:linux), VISIBLE skip here, never deleted.
+  it.skipIf(process.platform !== "linux")("denies when native kernel peer attestation is absent, without CP access", async () => {
     const x = await fixture();
     try {
       x.verifyUnixPeer.mockResolvedValueOnce(null);
@@ -92,7 +98,10 @@ describe("S3 UNIX peer-bound SSH authorization", () => {
       expect(x.bindSession).not.toHaveBeenCalled();
     } finally { await x.close(); }
   });
-  it("denies failed binding, changed unit and CP refusal without returning keyline", async () => {
+  // PLATFORM GATE (T12, F-I03): AF_UNIX sockets plus POSIX mode-bit socket-dir
+  // protection do not exist on Windows; runs fully in the Linux profile
+  // (test:linux), VISIBLE skip here, never deleted.
+  it.skipIf(process.platform !== "linux")("denies failed binding, changed unit and CP refusal without returning keyline", async () => {
     const x = await fixture();
     try {
       x.bindSession.mockResolvedValueOnce({ state: "DENIED", reason: "OS unit drift" } as never);
@@ -111,7 +120,10 @@ describe("S3 UNIX peer-bound SSH authorization", () => {
       })).toBe("");
     } finally { await x.close(); }
   });
-  it("never invokes OS verifier for unrecognized login user or malformed key", async () => {
+  // PLATFORM GATE (T12, F-I03): AF_UNIX sockets plus POSIX mode-bit socket-dir
+  // protection do not exist on Windows; runs fully in the Linux profile
+  // (test:linux), VISIBLE skip here, never deleted.
+  it.skipIf(process.platform !== "linux")("never invokes OS verifier for unrecognized login user or malformed key", async () => {
     const x = await fixture();
     try {
       expect(await queryV06SshAuthorizedKeys({

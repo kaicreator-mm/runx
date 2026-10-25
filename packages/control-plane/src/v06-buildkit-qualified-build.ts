@@ -6,10 +6,9 @@
  * X01 must select this entrypoint for v0.6 builds. Legacy RT002 remains
  * unchanged for v0.5.1. No release/E3 qualification is asserted here.
  */
-import type { BuildBackendCapability } from "@ecf/contracts";
+import type { BuildBackendCapability, V06NetworkProfile, V06DependencyAdapterBinding } from "@ecf/contracts";
 import { executeBuild } from "./build-adapter/run.ts";
 import type { BuildAdapterDeps, BuildAdapterResult } from "./build-adapter/run.ts";
-import type { V06NetworkProfile, V06DependencyAdapterBinding } from "../../contracts/src/v06-network.ts";
 import { createV06BuildKitLinuxInstallPorts } from "./v06-buildkit-host-gate.ts";
 import type { V06BuildKitLinuxGateHost } from "./v06-buildkit-host-gate.ts";
 

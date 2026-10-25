@@ -7,13 +7,18 @@
  * Shared central server registration stays exclusively X01.
  */
 import {
-  V06CommandEnvelopeSchema, V06QueryEnvelopeSchema,
-  V06CommandOutcomeSchema, V06EffectiveContextSchema,
+  V06CommandEnvelopeSchema,
+  V06QueryEnvelopeSchema,
+  V06CommandOutcomeSchema,
+  V06EffectiveContextSchema,
   v06CommandInputFingerprint,
-} from "../../contracts/src/v06-command.ts";
+} from "@ecf/contracts";
 import type {
-  V06CommandKind, V06QueryKind, V06CommandOutcome, V06EffectiveContext,
-} from "../../contracts/src/v06-command.ts";
+  V06CommandKind,
+  V06QueryKind,
+  V06CommandOutcome,
+  V06EffectiveContext,
+} from "@ecf/contracts";
 import { createV06TenantGuard } from "./v06-tenant-guard.ts";
 import type { V06DeploymentDomain } from "./v06-tenant-guard.ts";
 

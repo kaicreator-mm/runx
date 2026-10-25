@@ -6,8 +6,12 @@
  * caller-selected arbitrary server/path into mount arguments.
  * Checkpoint Tx2 remains durable authority, not NFS mounts.
  */
-import { V06StorageMountPlanSchema } from "../../contracts/src/v06-workspace.ts";
-import type { V06StorageMountPlan } from "../../contracts/src/v06-workspace.ts";
+import {
+  V06StorageMountPlanSchema,
+} from "@ecf/contracts";
+import type {
+  V06StorageMountPlan,
+} from "@ecf/contracts";
 
 export interface V06TrustedMountObservation {
   binding_id: string;

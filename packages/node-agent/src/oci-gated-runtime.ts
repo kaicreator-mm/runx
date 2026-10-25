@@ -53,7 +53,10 @@ import {
 import type { RunResult, SpawnFn } from "./runtime.ts";
 import { observeV06AgentServiceRunning } from "./v06-service-running-evidence.ts";
 import type { V06AgentRunningProof } from "./v06-service-running-evidence.ts";
-import type { V06NetworkProfile, V06DependencyAdapterBinding } from "../../contracts/src/v06-network.ts";
+import type {
+  V06NetworkProfile,
+  V06DependencyAdapterBinding,
+} from "@ecf/contracts";
 import { observeV06InstalledJobNetwork } from "./v06-installed-network.ts";
 import type { V06ObservedRelay } from "./v06-installed-network.ts";
 

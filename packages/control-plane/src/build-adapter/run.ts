@@ -31,6 +31,8 @@ import type {
   ManifestDigest,
   ManifestMediaType,
   StorageBackend,
+  V06NetworkProfile,
+  V06DependencyAdapterBinding,
 } from "@ecf/contracts";
 import { buildBuildxArgv, opRepositoryName } from "./argv.ts";
 import type { BuildAdapterConfig } from "./config.ts";
@@ -52,7 +54,6 @@ import { probeRegistry, verifyPublishedManifest } from "./verify.ts";
 import type { RegistryFetch } from "./verify.ts";
 import { qualifyV06NetworkEffect, reobserveV06NetworkEffect } from "../v06-network-effect.ts";
 import type { V06NetworkInstallPorts } from "../v06-network-effect.ts";
-import type { V06NetworkProfile, V06DependencyAdapterBinding } from "../../../contracts/src/v06-network.ts";
 
 // ---------------------------------------------------------------------------
 // Process boundary (injected; execFile array argv — no shell string)

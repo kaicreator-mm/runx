@@ -1,17 +1,26 @@
-# runx Documentation / Current Evidence (v0.6.1 work in progress)
+# runx Documentation / Current Evidence (v0.6.2 work in progress)
 
-**Current authority:** GitHub [version #559](https://github.com/kaicreator-mm/runx/issues/559) and [CQ11 #576](https://github.com/kaicreator-mm/runx/issues/576) for eventual Release Verdict. Integration `version/v0.6.1`; historical v0.3/v0.4/v0.5 docs remain history and do **not** supersede the current version Task Pack, the live Issue state or the pinned ADS. No claim of `v0.6.1` shipped or release qualified.
+**Current authority:** GitHub [version Issue #603](https://github.com/kaicreator-mm/runx/issues/603) for the v0.6.2 version tracker; frozen [v0.6.2 Task Packs](implementation/v0.6.2/TASK-PACKS.md), [Validation Plan](implementation/v0.6.2/VALIDATION.md), [Review Findings](implementation/v0.6.2/REVIEW-FINDINGS.md) and the T12 [Regression Map](implementation/v0.6.2/REGRESSION-MAP.md). Integration target `version/v0.6.2`; historical v0.3/v0.6.1 docs remain history and do **not** supersede the current version Task Pack, the live Issue state or the pinned ADS. No claim of `v0.6.2` shipped or release qualified.
 
 ## Source-derived toolchain / entrypoints
 
 - Root [package.json](../package.json): `engines.node >=24`, `packageManager pnpm@10.15.1`; [pnpm-workspace.yaml](../pnpm-workspace.yaml): `packages/*`.
-- Offline reproducible install `pnpm install --frozen-lockfile` on a disposable nonroot checkout with the pinned runtime. Root scripts: `pnpm typecheck` (`pnpm -r typecheck`), `pnpm test` (`vitest run`); focused `node node_modules/vitest/vitest.mjs run --config scripts/quality/vitest.config.ts scripts/quality/<case>.test.ts` only if that config/test exists at the tested SHA.
+- Offline reproducible install `pnpm install --frozen-lockfile` on a disposable nonroot checkout with the pinned runtime. Root scripts: `pnpm typecheck` (`pnpm -r typecheck`); `pnpm test` runs the platform-matched profile via `scripts/test-profile.mjs` — `pnpm run test:linux` (full: every package suite + quality TS CQ00 + CQ10 node:test suites + contracts import guard + restricted launcher + file-backed SQLite `RUNX_ENV002_FILE_SQLITE=1` leg) or `pnpm run test:windows` (Windows-matching suites + the SAME file-backed SQLite leg; POSIX-only tests are individually visible declared platform skips, never deleted or hidden; only the restricted launcher is NOT_RUN on Windows). CI (`.woodpecker/v06-release-regression.yaml`) fires on real `main` + `version/v0.6.2` and runs the Linux profile with pinned Node 24.21.0 / pnpm 10.15.1 and real per-command exit codes.
 - Composition is `packages/cli/src/main.ts`; package responsibility owners are [ARCHITECTURE.md](ARCHITECTURE.md) and source. Neither a successful static test nor a client UI response proves real provider/effect qualification.
 - CQ00 baseline instrumentation [#560](https://github.com/kaicreator-mm/runx/issues/560) passed real Linux nonroot Node24 at `20a4a1ec1acf66c0e362de2953b3635439914ee0`, integrated to the version branch at `801c1b53473428ebef9e30d054ba52281c075d9b`. It **records** unfixed CQ04/CQ07 baselines; it does not fix them.
 
-## Status support matrix — four independent judgments
+## Current v0.6.2 status — four independent judgments
 
 `Not observed`, `Unqualified`, `Blocked` and `NOT_RUN` are distinct. This table is version-scoped to the pinned sources and live Issues, never an implied production declaration.
+
+| Judgment | State (v0.6.2 pre-merge, T12 HEAD) |
+|---|---|
+| **Source completion** | Task packs T01–T12 implemented on `version/v0.6.2` integration branch (admin security, app-protocol tenancy, acquire recovery, service lifecycle, woodpecker/relay, storage bounds, SSH composition, worker execution, admin/store/runtime structure, quality-CI-docs). |
+| **Deterministic validation** | Platform profiles (`pnpm test` / `test:linux` / `test:windows`); findings→regression mapping in [REGRESSION-MAP](implementation/v0.6.2/REGRESSION-MAP.md); contracts deep-import guard green on real tree and red on planted fixtures. Full Linux nonroot profile on the integrated SHA: controller-owned closure gate. |
+| **Real-environment qualification** | Real cloud (Aliyun/Tencent), privileged systemd/live sessions, public ingress/EIP exposure, multi-host NFS/host-route: **NOT_RUN/BLOCKED** with named owners per [VALIDATION.md](implementation/v0.6.2/VALIDATION.md) §4. Never inferred from unit tests or local containers. |
+| **RELEASE** | Not declared. Separate controller/release-authority decision on an exact candidate SHA after closure. |
+
+### Capability support matrix (v0.6.1-cycle observations; health/qualification per capability, unchanged)
 
 | Capability | Configuration | Observed health | Qualification evidence | Support posture |
 |---|---|---|---|---|
@@ -27,9 +36,9 @@
 | Cell/NFS host route | Separate real Cell/NFS host route | Local namespace/proxy evidence incomplete for this route | Q03 #358 `BLOCKED_MISSING_EVIDENCE` | Restricted |
 | External ingress provider | Real external provider and DNS/domain | Local guard probes only | Q06 #360 `BLOCKED_MISSING_EVIDENCE` | Not production qualified |
 
-## Current v0.6.1 closure
+## Current v0.6.2 closure inputs
 
-Frozen [Task Packs](implementation/v0.6.1/TASK-PACKS.md), [Task DAG](implementation/v0.6.1/TASK-DAG.md), [validation plan](implementation/v0.6.1/VALIDATION.md). Issue #559 is live; this document is a source-derived snapshot, not a second task status store. CQ11 will separately report **quality closure**, **capability qualification**, **release verdict** using exact candidate SHA/tree and true environment tuples.
+Frozen [Task Packs](implementation/v0.6.2/TASK-PACKS.md), [Task DAG](implementation/v0.6.2/TASK-DAG.md), [validation plan](implementation/v0.6.2/VALIDATION.md), [review findings register](implementation/v0.6.2/REVIEW-FINDINGS.md) and the T12 [regression map](implementation/v0.6.2/REGRESSION-MAP.md). Issue #603 is the live version tracker; this document is a source-derived snapshot, not a second task status store. Quality closure, capability qualification and the release verdict are separate controller-owned reports on exact candidate SHAs and true environment tuples. Historical v0.6.1 closure records remain under [implementation/v0.6.1/](implementation/v0.6.1/).
 
 ## Historical documents
 

@@ -5,8 +5,12 @@
  * Lease epoch, incarnation, container ID and ingress eligibility must all
  * match. A timeout/unverified teardown is AMBIGUOUS, not terminal success.
  */
-import { V06ServiceExecutionControlSchema } from "../../contracts/src/v06-service.ts";
-import type { V06ServiceExecutionControl } from "../../contracts/src/v06-service.ts";
+import {
+  V06ServiceExecutionControlSchema,
+} from "@ecf/contracts";
+import type {
+  V06ServiceExecutionControl,
+} from "@ecf/contracts";
 
 export interface V06AgentServiceOwner {
   env_id: string; execution_id: string; owner_id: string;

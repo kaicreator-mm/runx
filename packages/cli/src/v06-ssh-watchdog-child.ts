@@ -19,7 +19,9 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, r
 import { pathToFileURL } from "node:url";
 import { createV06SshSessionFencer, startV06SshSweepWatchdog } from "./v06-ssh-session-fencing.ts";
 import type { V06SshSessionFencingOutcome, V06SshSystemdSession } from "./v06-ssh-session-fencing.ts";
-import type { V06SshAccessGrant } from "../../contracts/src/v06-ssh-access.ts";
+import type {
+  V06SshAccessGrant,
+} from "@ecf/contracts";
 import {
   V06_SSH_WATCHDOG_ARG, V06_SSH_WATCHDOG_RECEIPT_FILE,
   validateV06SshWatchdogFileOptions, v06PidAlive,

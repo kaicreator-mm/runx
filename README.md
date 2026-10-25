@@ -11,11 +11,16 @@
 注：历史文档引用的 `ephemeral-compute-fabric-prd-v0.2-frozen.md` 文件不在仓库内
 （规划权威缺口记录于 L2 §0）；v0.3 范围以上述 PRD-v0.3-SCOPE-AUTHORITY 为准。
 
-## Current development and qualification status (2026-10-20)
+## Current development and qualification status (2026-10-25)
 
-**Source of truth:** [Current documentation and support matrix](docs/README.md), [v0.6.1 version Issue #559](https://github.com/kaicreator-mm/runx/issues/559) and [frozen Task DAG](docs/implementation/v0.6.1/TASK-DAG.md). `version/v0.6.1` is an **in-progress engineering-hardening branch**, not a released/qualified replacement for v0.6. Individual task tests and historical v0.3/v0.6 real-environment tuples do not imply v0.6.1 Release PASS; final qualification is CQ11 (#576).
+**Source of truth:** [Current documentation and support matrix](docs/README.md), [v0.6.2 version Issue #603](https://github.com/kaicreator-mm/runx/issues/603) and the frozen [v0.6.2 Task Packs](docs/implementation/v0.6.2/TASK-PACKS.md). Four independent judgments must not be conflated:
 
-**Toolchain from package.json:** Node >=24 (Node 24 tested for CQ00), pnpm 10.15.1, pnpm-workspace `packages/*`; `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test`. Real cloud credentials are **not** required for offline unit tests. For actual runtime/deployment, check current supported capability/health/qualification separately.
+1. **Source completion** — v0.6.2 task packs T01–T12 are implemented on the `version/v0.6.2` integration branch (T12 = quality/CI/docs central wiring: real main + version-branch CI profiles, platform-matched test profiles, contracts import guard, findings regression map).
+2. **Deterministic validation** — unit/integration suites run via platform profiles: `pnpm test` (auto-selects), `pnpm run test:linux` (full: restricted launcher + every POSIX-only suite + file-backed SQLite leg), `pnpm run test:windows` (Windows-matching suites; POSIX-only tests are visible declared skips, never deleted). These are deterministic, cloud-free gates; CI (`.woodpecker/v06-release-regression.yaml`) runs the Linux profile on `main` and `version/v0.6.2`.
+3. **Real-environment qualification** — real cloud (Aliyun/Tencent), privileged systemd/live-session, public ingress/EIP, multi-host NFS/host-route: **NOT_RUN/BLOCKED** with named owners ([VALIDATION.md](docs/implementation/v0.6.2/VALIDATION.md) §4). No unit/container evidence is claimed as qualification.
+4. **RELEASE** — a separate controller/release-authority decision; not declared anywhere in this repository.
+
+**Toolchain from package.json:** Node >=24 (24.21.0 pinned in CI), pnpm 10.15.1, pnpm-workspace `packages/*`; `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test`. Real cloud credentials are **not** required for offline unit tests. For actual runtime/deployment, check current supported capability/health/qualification separately.
 
 ## Monorepo 布局
 
@@ -68,7 +73,10 @@ Woodpecker / Generic Job API
 ```bash
 pnpm install --frozen-lockfile
 pnpm typecheck          # 全仓类型检查
-pnpm test               # 全部单测（vitest，无真实云调用）
+pnpm test               # 平台匹配的确定性测试 profile（scripts/test-profile.mjs：
+                        # Linux 全量含 restricted launcher 与文件 SQLite；
+                        # Windows 运行匹配套件，POSIX-only 用例为显式可见 skip；
+                        # 无真实云调用）
 
 # 本地固定池 + Fake Provider 全链路（无需云凭证）
 node packages/cli/src/main.ts serve --dev

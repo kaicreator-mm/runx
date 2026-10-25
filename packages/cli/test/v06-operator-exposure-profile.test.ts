@@ -57,7 +57,10 @@ function fixture() {
   } };
 }
 describe("CJ6 explicit protected operator-only publication profile", () => {
-  it("defaults to no publication and only composes explicitly approved public HTTPS", () => {
+  // PLATFORM GATE (T12, F-I03): the product fail-closed requires POSIX
+  // getuid identity and POSIX permission bits (chmod/symlink checks); runs
+  // fully in the Linux profile (test:linux), VISIBLE skip here.
+  it.skipIf(process.platform !== "linux")("defaults to no publication and only composes explicitly approved public HTTPS", () => {
     const x = fixture();
     try {
       expect(x.read({ file: undefined })).toBeNull();
@@ -80,7 +83,10 @@ describe("CJ6 explicit protected operator-only publication profile", () => {
       }).config })).toThrow();
     } finally { x.close(); }
   });
-  it("refuses group/world writable/readable, symlinked approval or unsupported OS identity", () => {
+  // PLATFORM GATE (T12, F-I03): the product fail-closed requires POSIX
+  // getuid identity and POSIX permission bits (chmod/symlink checks); runs
+  // fully in the Linux profile (test:linux), VISIBLE skip here.
+  it.skipIf(process.platform !== "linux")("refuses group/world writable/readable, symlinked approval or unsupported OS identity", () => {
     const x = fixture();
     try {
       chmodSync(x.file, 0o644);

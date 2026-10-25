@@ -6,8 +6,10 @@
  */
 import {
   V06AdmittedExecutionPlanSchema,
-} from "../../contracts/src/v06-execution.ts";
-import type { V06AdmittedExecutionPlan } from "../../contracts/src/v06-execution.ts";
+} from "@ecf/contracts";
+import type {
+  V06AdmittedExecutionPlan,
+} from "@ecf/contracts";
 
 export interface V06AgentExecutionSnapshot {
   tenant: string;
