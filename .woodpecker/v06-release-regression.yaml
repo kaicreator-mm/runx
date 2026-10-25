@@ -5,6 +5,16 @@
 # file-backed SQLite leg). Do NOT use this job as a replacement for real
 # NFS/OCI E3, private Hidden Validation or an independent Release
 # Qualification — real-environment gates stay NOT_RUN/BLOCKED until executed.
+clone:
+  git:
+    settings:
+      # migrations.test.ts reads a frozen schema blob by object id; a partial
+      # clone may omit it and then try an unauthenticated network fetch.
+      partial: false
+      depth: 0
+      attempts: 10
+      backoff: 10sec
+
 when:
   - event: push
     branch: main
