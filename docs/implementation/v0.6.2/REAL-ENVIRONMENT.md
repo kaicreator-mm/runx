@@ -4,7 +4,7 @@ Status: authorized Singapore spot E3 completed on **2026-10-25**. This is an env
 
 ## Exact tuple
 
-- Source: `562e72b8a7f631c468fa5e64f7f8a5c66d428edc` (`version/v0.6.2`).
+- Source: `0af53e7164c6632d97a680b6b9717a78e8559abc` plus the Aliyun replay fix `1d7b0778a2da46e9fefae2208ad393272d991188` (`version/v0.6.2`).
 - Clouds: Aliyun `ap-southeast-1`; Tencent `ap-singapore`.
 - Instances: x86_64 spot, public Ubuntu 24.04 images, guest Node `v24.21.0`.
 - Network: dedicated VPC/subnet/security groups; SSH restricted to the controller egress `/32`. No public SSH Gateway or EIP composition was enabled.
@@ -14,7 +14,7 @@ Status: authorized Singapore spot E3 completed on **2026-10-25**. This is an env
 
 | Provider / candidate | Result | Verified scope | Limitation |
 | --- | --- | --- | --- |
-| Aliyun `ecs.c7.large` @ `ap-southeast-1c` | **BLOCKED** | Read-only stock/image probes succeeded; production dry run was rejected with `InvalidAccountStatus.NotEnoughBalance`. No instance was created. SG/vSwitch/VPC cleanup and exact-name zero-residue census completed. | Account-level balance blocker. Dry-run was not bypassed and billing mode was not changed. This is neither a lifecycle PASS nor a product FAIL. |
+| Aliyun `ecs.c7.large` @ `ap-southeast-1c` | **PARTIAL PASS** | After the balance blocker was resolved, production dry-run and actual `SPOTPAID` acquire succeeded. Guest Node/atomic heartbeat/systemd exact-fence passed; replay returned `already_exists` for the same instance even while new stock was unavailable; AutoReleaseTime renewal was verified; provider release and exact-name zero-residue census completed. | The successful path found two provider defects fixed in `1d7b077`: stock-refused dry-run now reconciles exact existing ownership before failing, and minute-precision cloud `AutoReleaseTime` is normalized to seconds for the contracts schema. Full deployment is not qualified by this bounded E3. |
 | Tencent `BF1.MEDIUM4` @ `ap-singapore-1` | **PARTIAL PASS** | Production-provider acquire + `running` observation + `SPOTPAID`; same-ID idempotent replay; guest Node, atomic heartbeat and exact systemd victim fence with bystander preserved; provider release and zero-residue census. | ActionTimer renewal returned explicit `unsupported` for this instance type. The sweeper/reaper fallback was not independently qualified. |
 | Tencent `SA2.MEDIUM4` @ `ap-singapore-1` | **PARTIAL PASS** | Same provider/guest/replay/release scope as BF1; final zero-residue census. | ActionTimer renewal also returned explicit `unsupported`; no renewal PASS is claimed. |
 
