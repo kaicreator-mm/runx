@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { v06PidAlive as pidAlive } from "../src/v06-ssh-watchdog-child-protocol.ts";
 
 const driverScript = fileURLToPath(new URL("./fixtures/v06-ssh-watchdog/parent-driver.mjs", import.meta.url));
 const earlyStopScript = fileURLToPath(new URL("./fixtures/v06-ssh-watchdog/early-stop-child.mjs", import.meta.url));
@@ -31,11 +32,6 @@ async function waitForFile(path: string, deadlineMs: number): Promise<unknown> {
     await new Promise((r) => setTimeout(r, 50));
   }
   throw new Error("file not written in time: " + path);
-}
-
-function pidAlive(pid: number): boolean {
-  try { process.kill(pid, 0); return true; }
-  catch { return false; }
 }
 
 /** Zombie-aware death check: a SIGKILLed/exited child whose parent has not

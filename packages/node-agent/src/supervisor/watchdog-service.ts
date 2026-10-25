@@ -28,6 +28,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { EcfError } from "@ecf/contracts";
 import type { SupervisedWatchdogBinding, SupervisedWatchdogPort } from "./execution-supervisor.ts";
+import { pidIsAlive } from "./process-liveness.ts";
 
 /** The default child entry: watchdog-child.ts ships beside this module. */
 const DEFAULT_CHILD_ENTRY = fileURLToPath(new URL("./watchdog-child.ts", import.meta.url));
@@ -398,12 +399,7 @@ export class GateWatchdogService implements SupervisedWatchdogPort {
   }
 
   private pidAlive(pid: number): boolean {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch {
-      return false;
-    }
+    return pidIsAlive(pid);
   }
 }
 

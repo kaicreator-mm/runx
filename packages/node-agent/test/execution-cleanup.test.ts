@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { DockerRuntime, ProcessRuntime } from "../src/runtime.ts";
+import { pidIsAlive as alive } from "../src/supervisor/process-liveness.ts";
 import { scriptedSpawn } from "./helpers.ts";
 
 describe("descendant-process cleanup (F-D04, process-tree test)", () => {
@@ -80,15 +81,6 @@ async function waitForGrandchildPid(pidFile: string): Promise<number> {
     if (Number.isInteger(pid) && pid > 0) return pid;
     if (Date.now() > deadline) throw new Error("grandchild never recorded its pid");
     await new Promise((r) => setTimeout(r, 50));
-  }
-}
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
   }
 }
 

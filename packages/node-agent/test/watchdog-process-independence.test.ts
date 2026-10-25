@@ -25,6 +25,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { GateWatchdogService } from "../src/supervisor/index.ts";
+import { pidIsAlive as alive } from "../src/supervisor/process-liveness.ts";
 
 const UPTIME_START = "1000.00";
 
@@ -38,15 +39,6 @@ async function waitForFile<T>(file: string, parse: (text: string) => T, timeoutM
     }
     if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
     await new Promise((r) => setTimeout(r, 50));
-  }
-}
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
   }
 }
 
