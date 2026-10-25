@@ -18,7 +18,9 @@
  * independently of any caller-selected far-future expiry.
  */
 import { describe, expect, it } from "vitest";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import {
   APPLICATION_ASSERTION_MAX_WINDOW_SECONDS,
   ManifestDigestSchema,
@@ -528,12 +530,34 @@ describe("T02 F-B03 — bounded assertion window and nonce retention", () => {
     expect(freed.verified).toBe(true);
   });
 
-  it("keeps proof comparison constant-time-shaped (timingSafeEqual on equal-length buffers)", () => {
-    // Pin the mechanism, not the timing: the verifier module must keep using a
-    // constant-time comparison primitive for the proof.
-    const a = Buffer.from("aa");
-    const b = Buffer.from("aa");
-    expect(timingSafeEqual(a, b)).toBe(true);
-    expect(createHmac("sha256", "k").update("x").digest("hex").length).toBe(64);
+  it("pins the real verifier mechanism and call path: constantTimeEquals uses timingSafeEqual on the proof", async () => {
+    // Mechanism pin (source assertion — pins the mechanism, never wall timing):
+    // the verifier module's constantTimeEquals must convert BOTH operands to
+    // Buffers and compare with timingSafeEqual(leftBuf, rightBuf), and the
+    // proof check must route through it (no plain equality on the proof hex).
+    const source = readFileSync(
+      fileURLToPath(new URL("../src/application-gateway.ts", import.meta.url)), "utf8");
+    const fn = source.match(
+      /function constantTimeEquals\(left: string, right: string\): boolean \{[\s\S]*?\n\}/);
+    expect(fn).not.toBeNull();
+    expect(fn![0]).toContain("Buffer.from(left)");
+    expect(fn![0]).toContain("Buffer.from(right)");
+    expect(fn![0]).toContain("timingSafeEqual(leftBuf, rightBuf)");
+    expect(fn![0]).not.toMatch(/return\s+left\s*={2,3}\s*right/);
+    expect(source).toMatch(/constantTimeEquals\(assertion\.proof, expected\)/);
+
+    // Real-verifier oracle: link the mechanism to the actual call path — a
+    // correctly signed assertion verifies true; a same-length tampered proof
+    // verifies false through the constantTimeEquals proof comparison.
+    const verifier = createHmacApplicationAssertionVerifier({ secret: SECRET, now: () => NOW });
+    const envelope = signEnvelope({ query: "limit=1" });
+    const ok = await verifier.verify(envelope.assertion);
+    expect(ok.verified).toBe(true);
+    const flippedTail = envelope.assertion.proof.endsWith("00") ? "01" : "00";
+    const tampered = await verifier.verify({
+      ...envelope.assertion,
+      proof: envelope.assertion.proof.slice(0, -2) + flippedTail,
+    });
+    expect(tampered.verified).toBe(false);
   });
 });

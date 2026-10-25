@@ -73,7 +73,10 @@ Woodpecker / Generic Job API
 ```bash
 pnpm install --frozen-lockfile
 pnpm typecheck          # 全仓类型检查
-pnpm test               # 全部单测（vitest，无真实云调用）
+pnpm test               # 平台匹配的确定性测试 profile（scripts/test-profile.mjs：
+                        # Linux 全量含 restricted launcher 与文件 SQLite；
+                        # Windows 运行匹配套件，POSIX-only 用例为显式可见 skip；
+                        # 无真实云调用）
 
 # 本地固定池 + Fake Provider 全链路（无需云凭证）
 node packages/cli/src/main.ts serve --dev

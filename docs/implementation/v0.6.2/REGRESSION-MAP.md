@@ -47,7 +47,7 @@ Legend — Environment owners: **LV** = local validator (Linux nonroot exact tup
 | F-D03 | `packages/node-agent/test/watchdog-process-independence.test.ts` — named oracle: "agent process SIGKILLed → watchdog process alive → stale heartbeat → verified cut receipt"; `packages/network/test/gate-watchdog.test.ts`. Real process-tuple re-verification on integrated SHA: **LV/CTRL** (Linux nonroot). |
 | F-D04 | `packages/node-agent/test/reaper.test.ts`, runner process-tree abort oracles — descendant abort; owned-leftover-only restart cleanup. |
 | F-D05 | `packages/storage/test/artifacts-bounds.test.ts` — object/count/total-byte limits; oversize → typed error. |
-| F-D06 | `packages/node-accounting` docker-scope negatives → `packages/node-agent/test/runner.test.ts` / owner-fence oracles — cleanup scoped to current execution identity (foreign container survives). |
+| F-D06 | `packages/node-agent/test/oci-gated-runtime-owner-fence.test.ts` + runner docker-scope negatives — container cleanup scoped to the current execution identity (a foreign job's container survives). |
 
 ## E. Woodpecker and relay (T05)
 
@@ -92,15 +92,16 @@ Legend — Environment owners: **LV** = local validator (Linux nonroot exact tup
 | --- | --- |
 | F-I01 | `.woodpecker/v06-release-regression.yaml` — fires on real `main` + `version/v0.6.2` (manual too), pinned Node 24.21.0 / pnpm 10.15.1, frozen lockfile, per-command real exit codes, runs the full Linux profile. First live CI run on the integration branch: **CTRL**. |
 | F-I02 | Root `package.json` `test` → `scripts/test-profile.mjs`: default profile now includes quality TS (CQ00, `scripts/quality/vitest.config.ts`), all three CQ10 `*.test.mjs` suites, the contracts import guard, and (Linux profile) `packages/cli/restricted-source-only.node-tests.mjs` — no `.test.mjs` blind spot remains. |
-| F-I03 | `scripts/test-profile.mjs` explicit platform profiles; the 9 POSIX-only Windows failures and the CQ00 `/proc/self/fd` report-listing test carry visible `PLATFORM GATE (T12, F-I03)` declarations (`it.skipIf(process.platform !== "linux")`) — Linux runs them fully; Windows reports visible skips; nothing deleted. |
+| F-I03 | `scripts/test-profile.mjs` explicit platform profiles; the 9 POSIX-only Windows failures and the CQ00 `/proc/self/fd` report-listing assertion carry visible `PLATFORM GATE (T12, F-I03)` declarations (`it.skipIf(process.platform !== "linux")`) — individually gated, Linux runs them fully; Windows reports visible skips; nothing deleted. The file-backed SQLite environment-store leg runs in BOTH profiles (`RUNX_ENV002_FILE_SQLITE=1`); only the restricted launcher is NOT_RUN on Windows. |
+| F-I04 | `README.md` ("Current development and qualification status") and `docs/README.md` ("Current v0.6.2 status — four independent judgments" + capability support matrix) separate source completion / deterministic validation / real-environment qualification / RELEASE; real cloud/systemd/public ingress/multi-host stay NOT_RUN/BLOCKED; docs-link/source-command sanity executed (relative links verified, `pnpm test`/`test:linux`/`test:windows` commands as documented). |
 
 ## Deferred review follow-ups (named explicitly, per T12 brief)
 
 | Follow-up | Disposition |
 | --- | --- |
-| Pool positive revision-read | Covered positively for the pool role in `packages/control-plane/test/runtime-revisions.test.ts` (pool-role node revision resolution, lines around the `role: "pool"` registration oracle). No dedicated pool-path-only positive exists in `packages/control-plane/test/pool.test.ts`; recorded as a **known coverage gap, owner CTRL** (test-only follow-up, non-blocking). |
+| Pool positive revision-read | **Closed by T10** (adjacent pin in `packages/control-plane/test/environment-agent-registry-revision-tenancy.test.ts`, describe "T02 F-A05 — leaseless pool-token revision-read tenancy (adjacent T10 pin)"): positive "pool token with a live owned fixed_pool allocation reads its own READY revision (200)" plus negatives "pool token denies a foreign-tenant revision indistinguishably (404)" and "pool token with no owned allocation resolves no tenant authority (404)". |
 | GateRuntime atomic heartbeat writer | Closed by T11: `packages/network/test/gate-heartbeat.test.ts` — concurrent-writer / exact-positional-argv / rename-failure / withdraw oracles (7 tests). |
-| T02 constant-time test-oracle weakness | **Known weakness, not repaired in T12.** `packages/control-plane/test/application-gateway-query.test.ts` oracle "keeps proof comparison constant-time-shaped (timingSafeEqual on equal-length buffers)" exercises `node:crypto` primitives directly and does not pin the verifier module's mechanism; a repair requires editing a control-plane test outside T12's allowed write set. Owner: **CTRL follow-up** (mechanism-pinning oracle, e.g. module-source mechanism assertion or behavioral probe). Not a product-code gap claim. |
+| T02 constant-time test-oracle weakness | **Closed in T12 R2** (controller-authorized adjacent test-only edit): `packages/control-plane/test/application-gateway-query.test.ts` oracle "pins the real verifier mechanism and call path: constantTimeEquals uses timingSafeEqual on the proof" — source mechanism assertion (`constantTimeEquals` converts both operands via `Buffer.from` and compares with `timingSafeEqual(leftBuf, rightBuf)`; proof path calls `constantTimeEquals(assertion.proof, expected)`; no plain equality) plus a real-verifier oracle (`createHmacApplicationAssertionVerifier.verify` accepts a correctly signed assertion and rejects a same-length tampered proof). No production edit, no wall-timing assertion. |
 
 ## Real-environment dispositions (closure truthfulness)
 

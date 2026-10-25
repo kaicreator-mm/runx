@@ -9,6 +9,7 @@
     "test": "node scripts/test-profile.mjs",
     "test:linux": "node scripts/test-profile.mjs --profile linux",
     "test:windows": "node scripts/test-profile.mjs --profile windows",
+    "test:profile-selftest": "node scripts/test-profile.mjs --selftest",
     "test:watch": "vitest"
   },
   "devDependencies": {

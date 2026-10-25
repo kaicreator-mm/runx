@@ -43,12 +43,18 @@ test("guard: planted relative deep import is reported (value, type, re-export, d
       'export { V06ServiceSchema } from "../../../contracts/src/v06-service.ts";\n',
     "packages/deep/src/d.ts":
       'import { X } from "../../contracts/src/v06-command.ts";\nexport const d = X;\n',
+    "packages/deep/src/e.ts":
+      'export async function e() { return (await import("../../contracts/src/v06-service.ts")).V06ServiceSchema; }\n',
+    "packages/deep/src/f.cjs":
+      'const { V06ServiceSchema } = require("../../contracts/src/v06-service.ts");\nmodule.exports = V06ServiceSchema;\n',
   });
   try {
     const violations = scanContractsDeepImports(f.root);
     const keys = violations.map(v => v.file + " -> " + v.specifier).sort();
     assert.deepEqual(keys, [
       "packages/deep/src/d.ts -> ../../contracts/src/v06-command.ts",
+      "packages/deep/src/e.ts -> ../../contracts/src/v06-service.ts",
+      "packages/deep/src/f.cjs -> ../../contracts/src/v06-service.ts",
       "packages/demo/src/a.ts -> ../../contracts/src/v06-service.ts",
       "packages/demo/src/b.ts -> ../../contracts/src/v06-service.ts",
       "packages/demo/src/sub/c.ts -> ../../../contracts/src/v06-service.ts",

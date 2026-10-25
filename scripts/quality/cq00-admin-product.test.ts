@@ -6,23 +6,25 @@ import { join } from "node:path";
 import { makeIsolatedFsFixture } from "./cq00-io-fixtures.mjs";
 import { createAdminServer } from "../../packages/admin/src/server.ts";
 
+async function startAdmin() {
+  const fixture=await makeIsolatedFsFixture({entries:0,depth:0,reports:100});
+  const secret=randomBytes(20).toString("hex");
+  const server=createAdminServer({
+    dbPath:join(fixture.root,"admin.sqlite"),
+    reportsDir:fixture.reportDir,
+    bootstrapPassword:secret,
+    effectiveTenant:"default",
+  });
+  await server.app.ready();
+  return { fixture, server, secret };
+}
+
 describe("CQ00 real Admin reports + identity, isolated product paths", () => {
-  // PLATFORM GATE (T12, F-I03): the report listing pins the directory open
-  // through /proc/self/fd (Linux-only); on Windows the product legitimately
-  // reports "unavailable". Runs fully in the Linux profile (test:linux),
-  // VISIBLE skip here.
-  it.skipIf(process.platform !== "linux")("authenticates actual Admin and observes reports and /api/v1/me", async () => {
-    const fixture=await makeIsolatedFsFixture({entries:0,depth:0,reports:100});
-    const secret=randomBytes(20).toString("hex");
-    let server;
+  // All auth/identity/report-route-availability behavior runs on EVERY
+  // platform — no Windows auth coverage is traded away (T12 R2, F-I03).
+  it("authenticates actual Admin, verifies /api/v1/me identity and report route availability", async () => {
+    const { fixture, server, secret } = await startAdmin();
     try {
-      server=createAdminServer({
-        dbPath:join(fixture.root,"admin.sqlite"),
-        reportsDir:fixture.reportDir,
-        bootstrapPassword:secret,
-        effectiveTenant:"default",
-      });
-      await server.app.ready();
       const noAuth=await server.app.inject({method:"GET",url:"/api/v1/me"});
       expect(noAuth.statusCode).not.toBe(200);
       const login=await server.app.inject({
@@ -38,6 +40,41 @@ describe("CQ00 real Admin reports + identity, isolated product paths", () => {
       const me=await server.app.inject({method:"GET",url:"/api/v1/me",headers:auth});
       expect(me.statusCode).toBe(200);
       expect(me.json()).toMatchObject({username:"admin",role:"admin"});
+      // The reports route itself is reachable and renders on every platform;
+      // on non-Linux it renders the honest "unavailable" state (see the
+      // gated listing test below for the pinned-listing assertions).
+      const reports=await server.app.inject({method:"GET",url:"/reports",headers:auth});
+      expect(reports.statusCode).toBe(200);
+      // Avoid logging session tokens, raw report payload and private paths.
+      console.log("CQ00_ADMIN_PRODUCT "+JSON.stringify({
+        schema:"runx/cq00/actual-admin-v1",
+        auth_gate:noAuth.statusCode,me_status:me.statusCode,
+        reports_status:reports.statusCode,
+        actual_source:"createAdminServer/real-AdminStore",
+        storage:"NOT_RUN_OUTSIDE_ISOLATED_CONTAINER",
+      }));
+    } finally {
+      await server.app.close();server.store.close();
+      await fixture.cleanup();
+    }
+  });
+
+  // PLATFORM GATE (T12, F-I03): BOTH the report listing and the single-report
+  // read pin the configured directory open through /proc/self/fd (Linux-only
+  // O_NOFOLLOW hardening); on Windows the product legitimately reports
+  // "unavailable" for both. Runs fully in the Linux profile (test:linux),
+  // VISIBLE skip here; the auth/identity oracle above stays ungated.
+  it.skipIf(process.platform !== "linux")("lists bounded report entries and streams the oversize pinned report", async () => {
+    const { fixture, server, secret } = await startAdmin();
+    try {
+      const login=await server.app.inject({
+        method:"POST",url:"/login",
+        headers:{"content-type":"application/x-www-form-urlencoded"},
+        payload:new URLSearchParams({username:"admin",password:secret}).toString(),
+      });
+      const setCookie=login.headers["set-cookie"];
+      const cookie=Array.isArray(setCookie)?setCookie[0]:setCookie;
+      const auth={"cookie":String(cookie).split(";")[0]};
       const reports=await server.app.inject({method:"GET",url:"/reports",headers:auth});
       expect(reports.statusCode).toBe(200);
       expect(reports.body).toContain("report-");
@@ -46,17 +83,14 @@ describe("CQ00 real Admin reports + identity, isolated product paths", () => {
       });
       expect(oversize.statusCode).toBe(200);
       expect(Buffer.byteLength(oversize.body)).toBeGreaterThan(1024*1024);
-      // Avoid logging session tokens, raw report payload and private paths.
-      console.log("CQ00_ADMIN_PRODUCT "+JSON.stringify({
-        schema:"runx/cq00/actual-admin-v1",
-        auth_gate:noAuth.statusCode,me_status:me.statusCode,
-        reports_status:reports.statusCode,large_report_status:oversize.statusCode,
+      console.log("CQ00_ADMIN_PRODUCT_LINUX_LISTING "+JSON.stringify({
+        schema:"runx/cq00/actual-admin-listing-v1",
+        reports_status:reports.statusCode,
+        large_report_status:oversize.statusCode,
         large_report_bytes:Buffer.byteLength(oversize.body),
-        actual_source:"createAdminServer/real-AdminStore",
-        storage:"NOT_RUN_OUTSIDE_ISOLATED_CONTAINER",
       }));
     } finally {
-      if(server) { await server.app.close();server.store.close(); }
+      await server.app.close();server.store.close();
       await fixture.cleanup();
     }
   });

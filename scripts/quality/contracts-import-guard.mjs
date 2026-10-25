@@ -9,14 +9,20 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, normalize, relative, resolve } from "node:path";
 
-const SPECIFIER_RE =
+// Static import/export … from forms (value, `import type`, re-export).
+const STATIC_RE =
   /(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']/g;
+// Dynamic import("…") — banned deep target just the same.
+const DYNAMIC_RE = /\bimport\s*\(\s*["']([^"']+)["']/g;
+// require("…") — no CJS deep route around the public entrypoint either.
+const REQUIRE_RE = /\brequire\s*\(\s*["']([^"']+)["']/g;
+const SPECIFIER_RES = [STATIC_RE, DYNAMIC_RE, REQUIRE_RE];
 
 function* walk(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) yield* walk(full);
-    else if (entry.isFile() && /\.(?:ts|tsx|mts|cts|mjs|js)$/.test(entry.name))
+    else if (entry.isFile() && /\.(?:ts|tsx|mts|cts|mjs|cjs|js)$/.test(entry.name))
       yield full;
   }
 }
@@ -60,11 +66,14 @@ export function scanContractsDeepImports(root) {
       // Strip block comments so commented-out imports are not flagged.
       const stripped = text.replace(/\/\*[\s\S]*?\*\//g, "");
       const relFile = relative(absRoot, file).split("\\").join("/");
-      for (const m of stripped.matchAll(SPECIFIER_RE)) {
-        const specifier = m[1];
-        if (!specifier.startsWith(".")) continue;
-        const { rel } = resolveSpecifier(file, specifier, absRoot);
-        if (isBannedDeepImport(relFile, rel))          violations.push({ file: relFile, specifier, resolved: rel });
+      for (const re of SPECIFIER_RES) {
+        for (const m of stripped.matchAll(re)) {
+          const specifier = m[1];
+          if (!specifier.startsWith(".")) continue;
+          const { rel } = resolveSpecifier(file, specifier, absRoot);
+          if (isBannedDeepImport(relFile, rel))
+            violations.push({ file: relFile, specifier, resolved: rel });
+        }
       }
     }
   }
