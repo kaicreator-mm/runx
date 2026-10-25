@@ -231,9 +231,13 @@ function insertReadyRow(fx: Fixture, tenant: string): { revision_id: string } {
   );
 }
 
-/** Raw Job/binding/reference row counts — the zero-mutation proof surface. */
+/** Raw Job/binding/reference row counts — the zero-mutation proof surface.
+ * Test-only oracle: routes through the store's single shared Unit of Work. */
 function counts(store: SqliteStore, tenant: string, revisionId: string) {
-  const all = (store as unknown as { all: (sql: string, ...p: unknown[]) => Record<string, unknown>[] }).all.bind(store);
+  const uow = (store as unknown as {
+    uow: { all: (sql: string, ...p: unknown[]) => Record<string, unknown>[] };
+  }).uow;
+  const all = uow.all.bind(uow);
   return {
     jobs: all(`SELECT * FROM jobs WHERE tenant = ?`, tenant),
     bindings: all(`SELECT * FROM job_revision_bindings WHERE tenant = ? AND revision_id = ?`, tenant, revisionId),

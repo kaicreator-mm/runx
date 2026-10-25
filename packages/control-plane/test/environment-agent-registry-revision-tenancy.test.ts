@@ -13,16 +13,19 @@ import { describe, expect, it } from "vitest";
 import fastify from "fastify";
 import {
   EcfError,
+  EnvironmentOperationSchema,
+  EnvironmentSchema,
   ManifestDigestSchema,
   ManifestMediaTypeSchema,
   RUNTIME_REVISION_CONTRACT_VERSION,
+  RuntimeConsumerReferenceSchema,
   RuntimeRevisionRecordSchema,
 } from "@ecf/contracts";
 import type { AgentTokenPayload, RuntimeRevisionRecord, Timestamp } from "@ecf/contracts";
 import { EnvironmentAgentRegistry } from "../src/environment-agent-registry.ts";
 import { EnvironmentService } from "../src/environments.ts";
 import { SqliteStore } from "../src/store/sqlite.ts";
-import type { LeaseRecord } from "../src/store/records.ts";
+import type { AllocationRecord, LeaseRecord } from "../src/store/records.ts";
 import type { AllocationManager } from "../src/allocation.ts";
 import type { RuntimeRevisionService, TrustedRuntimePrincipal } from "../src/runtime-revisions.ts";
 
@@ -318,6 +321,142 @@ describe("T02 F-A05 — agent-facing runtime-revision read tenancy", () => {
     try {
       const response = await readRevision(f, "rev-reg-absent-3");
       expect(response.statusCode).toBe(404);
+    } finally {
+      await f.app.close();
+      f.store.close();
+    }
+  });
+});
+
+/**
+ * T02 review follow-up (pinned in T10, #613) — leaseless (pool) token
+ * tenancy on the agent-facing revision read. A pool agent has no durable
+ * lease; its tenant authority is the live fixed_pool environment allocation
+ * it currently owns (the same `agentOwnsAllocation` fence as the poll/result
+ * channel). Test-only addition: no registry or store production change.
+ */
+describe("T02 F-A05 — leaseless pool-token revision-read tenancy (adjacent T10 pin)", () => {
+  const POOL_NODE_ID = "node-pool-1";
+
+  interface PoolFixture extends Fixture {
+    poolToken: AgentTokenPayload;
+    envId: string;
+  }
+
+  async function poolFixture(): Promise<PoolFixture> {
+    const f = await fixture();
+    // READY revision visible in the environment tenant (own read target).
+    const seeded = f.store.insertPrebuiltReady(revision());
+    // Durable CREATING environment owned by the pool node.
+    const envId = nextId("env");
+    const environment = EnvironmentSchema.parse({
+      env_id: envId,
+      tenant: TENANT,
+      revision_id: seeded.revision_id,
+      workspace_contract: { root: "/workspace/env", contract_version: "0.4.0-chk001-r1" },
+      compute: { cpu: 2, memory_gib: 4, max_seconds: 1800 },
+      network: {},
+      state: "CREATING",
+      generation: 1,
+      state_version: 0,
+      current_owner_id: null,
+      current_checkpoint_id: null,
+      next_checkpoint_revision: 1,
+      active_operation_id: null,
+      deleted_at: null,
+    });
+    const operation = EnvironmentOperationSchema.parse({
+      op_id: nextId("op"),
+      env_id: environment.env_id,
+      expected_generation: environment.generation,
+      expected_state_version: environment.state_version,
+      kind: "CREATE",
+      idempotency_key: `create-${environment.env_id}`,
+      input_hash: `sha256:${"3".repeat(64)}`,
+      phase: "ADMITTED",
+    });
+    f.store.claimEnvironmentCreate({
+      environment,
+      operation,
+      operationToken: `tok-${operation.op_id}`,
+      consumerReference: RuntimeConsumerReferenceSchema.parse({
+        tenant: environment.tenant,
+        revision_id: environment.revision_id,
+        consumer_kind: "environment",
+        consumer_id: environment.env_id,
+      }),
+      createdAt: NOW,
+    });
+    // Live fixed_pool allocation owned by the pool node agent (no agents row:
+    // agentOwnsAllocation falls back to token.agent_id === allocation.node_id).
+    const ownerId = nextId("own");
+    const allocation: AllocationRecord = {
+      allocation_id: `pool-${ownerId}`,
+      consumer_kind: "environment",
+      consumer_id: environment.env_id,
+      generation: environment.generation,
+      owner_id: ownerId,
+      acquire_effect_key: `effect-${ownerId}`,
+      input_hash: `sha256:${"4".repeat(64)}`,
+      resource_kind: "fixed_pool",
+      node_id: POOL_NODE_ID,
+      cpu: 2,
+      memory_gib: 4,
+      lease_id: null,
+      lease_epoch: null,
+      state: "live",
+      release_effect_key: null,
+      release_outcome: null,
+      last_error: null,
+      created_at: NOW,
+      updated_at: NOW,
+    };
+    f.store.claimAllocationIntent(allocation);
+    const poolToken: AgentTokenPayload = { agent_id: POOL_NODE_ID, lease_id: "", epoch: 0 };
+    return { ...f, poolToken, envId: environment.env_id };
+  }
+
+  it("pool token with a live owned fixed_pool allocation reads its own READY revision (200)", async () => {
+    const f = await poolFixture();
+    try {
+      const seeded = f.store.insertPrebuiltReady(revision());
+      const response = await readRevision(f, seeded.revision_id, f.poolToken);
+      expect(response.statusCode).toBe(200);
+      const body = response.json() as { revision: { revision_id: string; tenant: string } };
+      expect(body.revision.revision_id).toBe(seeded.revision_id);
+      expect(body.revision.tenant).toBe(TENANT);
+    } finally {
+      await f.app.close();
+      f.store.close();
+    }
+  });
+
+  it("pool token denies a foreign-tenant revision indistinguishably (404)", async () => {
+    const f = await poolFixture();
+    try {
+      const foreign = f.store.insertPrebuiltReady(revision({ tenant: OTHER_TENANT }));
+      const response = await readRevision(f, foreign.revision_id, f.poolToken);
+      expect(response.statusCode).toBe(404);
+      expect((response.json() as { error: string }).error).toBe(
+        `runtime revision ${foreign.revision_id} is not found`,
+      );
+    } finally {
+      await f.app.close();
+      f.store.close();
+    }
+  });
+
+  it("pool token with no owned allocation resolves no tenant authority (404)", async () => {
+    const f = await poolFixture();
+    try {
+      const seeded = f.store.insertPrebuiltReady(revision());
+      // A leaseless token whose agent_id owns no live allocation.
+      const orphan: AgentTokenPayload = { agent_id: "node-pool-orphan", lease_id: "", epoch: 0 };
+      const response = await readRevision(f, seeded.revision_id, orphan);
+      expect(response.statusCode).toBe(404);
+      expect((response.json() as { error: string }).error).toBe(
+        `runtime revision ${seeded.revision_id} is not found`,
+      );
     } finally {
       await f.app.close();
       f.store.close();
