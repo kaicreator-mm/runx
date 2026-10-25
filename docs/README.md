@@ -1,6 +1,6 @@
 # runx Documentation / Current Evidence (v0.6.2 work in progress)
 
-**Current authority:** GitHub [version Issue #603](https://github.com/kaicreator-mm/runx/issues/603) for the v0.6.2 version tracker; frozen [v0.6.2 Task Packs](implementation/v0.6.2/TASK-PACKS.md), [Validation Plan](implementation/v0.6.2/VALIDATION.md), [Review Findings](implementation/v0.6.2/REVIEW-FINDINGS.md) and the T12 [Regression Map](implementation/v0.6.2/REGRESSION-MAP.md). Integration target `version/v0.6.2`; historical v0.3/v0.6.1 docs remain history and do **not** supersede the current version Task Pack, the live Issue state or the pinned ADS. No claim of `v0.6.2` shipped or release qualified.
+**Current authority:** GitHub [version Issue #603](https://github.com/kaicreator-mm/runx/issues/603) for the v0.6.2 version tracker; frozen [v0.6.2 Task Packs](implementation/v0.6.2/TASK-PACKS.md), [Validation Plan](implementation/v0.6.2/VALIDATION.md), [Review Findings](implementation/v0.6.2/REVIEW-FINDINGS.md), the T12 [Regression Map](implementation/v0.6.2/REGRESSION-MAP.md) and the authorized [Singapore real-environment record](implementation/v0.6.2/REAL-ENVIRONMENT.md). Integration target `version/v0.6.2`; historical v0.3/v0.6.1 docs remain history and do **not** supersede the current version Task Pack, the live Issue state or the pinned ADS. No claim of `v0.6.2` shipped or release qualified.
 
 ## Source-derived toolchain / entrypoints
 
@@ -17,7 +17,7 @@
 |---|---|
 | **Source completion** | Task packs T01–T12 implemented on `version/v0.6.2` integration branch (admin security, app-protocol tenancy, acquire recovery, service lifecycle, woodpecker/relay, storage bounds, SSH composition, worker execution, admin/store/runtime structure, quality-CI-docs). |
 | **Deterministic validation** | Platform profiles (`pnpm test` / `test:linux` / `test:windows`); findings→regression mapping in [REGRESSION-MAP](implementation/v0.6.2/REGRESSION-MAP.md); contracts deep-import guard green on real tree and red on planted fixtures. Full Linux nonroot profile on the integrated SHA: controller-owned closure gate. |
-| **Real-environment qualification** | Real cloud (Aliyun/Tencent), privileged systemd/live sessions, public ingress/EIP exposure, multi-host NFS/host-route: **NOT_RUN/BLOCKED** with named owners per [VALIDATION.md](implementation/v0.6.2/VALIDATION.md) §4. Never inferred from unit tests or local containers. |
+| **Real-environment qualification** | Authorized Singapore spot E3 is complete: Tencent BF1/SA2 are PARTIAL PASS (provider/guest/replay/release, with ActionTimer `unsupported`); Aliyun is BLOCKED by `InvalidAccountStatus.NotEnoughBalance` before instance creation. All three resource sets have zero residue. See [REAL-ENVIRONMENT](implementation/v0.6.2/REAL-ENVIRONMENT.md). Public ingress/EIP, multi-host NFS/host-route, full privileged SSH composition and the sweeper/reaper fallback remain **NOT_RUN/BLOCKED**. |
 | **RELEASE** | Not declared. Separate controller/release-authority decision on an exact candidate SHA after closure. |
 
 ### Capability support matrix (v0.6.1-cycle observations; health/qualification per capability, unchanged)
