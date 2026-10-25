@@ -7,6 +7,7 @@
 # Qualification — real-environment gates stay NOT_RUN/BLOCKED until executed.
 clone:
   git:
+    image: woodpeckerci/plugin-git
     settings:
       # migrations.test.ts reads a frozen schema blob by object id; a partial
       # clone may omit it and then try an unauthenticated network fetch.
