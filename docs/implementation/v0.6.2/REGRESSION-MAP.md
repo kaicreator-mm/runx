@@ -63,7 +63,7 @@ Legend — Environment owners: **LV** = local validator (Linux nonroot exact tup
 | ID | Named regression evidence |
 | --- | --- |
 | F-F01 | `packages/control-plane/test/v06-service-lifecycle.test.ts`, `v06-service-start.test.ts` — RUNNING intent-binding to actual accepted intent. |
-| F-F02 | `packages/control-plane/test/v06-service-stop.test.ts` + node-agent `v06-service-stop.ts` suites — STOP retry bounded and truthful. |
+| F-F02 | `packages/control-plane/test/v06-service-control.test.ts` + `packages/node-agent/test/v06-service-stop.test.ts` — STOP retry bounded and truthful. |
 | F-F03 | `packages/control-plane/test/v06-service-running-publisher.test.ts`, `packages/node-agent/test/oci-gated-runtime*.test.ts` — bounded RUNNING proof retry on both CP and node-agent gated-runtime evidence sides. |
 | F-F04 | `packages/control-plane/test/` v06-ssh grant/currentness suites — revoke fence callback + duplicate-read reduction. |
 | F-F05 | `packages/cli/test/v06-ssh-trusted-composition.test.ts` — revoke callback → startup reconcile → sweep → watchdog run through production serve/compose wiring; peer/socket negatives in `v06-ssh-peer-bound-admission.test.ts` / `v06-ssh-gateway-ipc.test.ts`. Real systemd/live-session tuple: **NOT_RUN/BLOCKED — CTRL** (never claimed from unit evidence). |
