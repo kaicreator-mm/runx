@@ -94,8 +94,12 @@ export class Sweeper {
       .filter((l) => Date.parse(l.expires_at) + graceMs < Date.parse(at));
     for (const lease of expired) {
       try {
-        await this.leases.release(lease.lease_id); // idempotent (§17.6)
-        report.expiredReleased.push(lease.lease_id);
+        const result = await this.leases.release(lease.lease_id); // idempotent (§17.6)
+        if (releaseSucceeded(result)) {
+          report.expiredReleased.push(lease.lease_id);
+        } else {
+          report.errors.push(`release ${lease.lease_id}: ${result.message ?? result.status}`);
+        }
       } catch (err) {
         report.errors.push(`release ${lease.lease_id}: ${err instanceof Error ? err.message : String(err)}`);
       }

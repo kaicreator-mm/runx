@@ -55,6 +55,16 @@ describe("Sweeper", () => {
     expect(h.engine.callsOf("release")).toHaveLength(calls);
   });
 
+  it("does not count a failed expired-lease release as released", async () => {
+    const id = await boundLease(1);
+    h.engine.releaseResults.push({ status: "failed", message: "api down" });
+    h.clock.advance(500);
+    const report = await h.sweeper.tick();
+    expect(report.expiredReleased).toEqual([]);
+    expect(report.errors.join(";")).toContain("api down");
+    expect(h.leases.get(id).state).toBe("Releasing");
+  });
+
   it("orphan GC: managed + this deployment + lease row gone + expiry+grace elapsed → deleted", async () => {
     const live = await boundLease(3600);
     h.provider.managed = [
