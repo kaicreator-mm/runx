@@ -159,6 +159,14 @@ describe("config", () => {
     expect(() => loadConfig(path.join(tmpdir(), "definitely-missing-ecf.json"), {}, {})).toThrowError(/not found/);
   });
 
+  it("accepts the autoscaler egress class for gated launcher jobs", () => {
+    const { config } = loadConfig("", {}, {
+      agentSecret: "test-secret",
+      woodpecker: { egressClass: "none" },
+    });
+    expect(config.woodpecker?.egressClass).toBe("none");
+  });
+
   it("parses the documented example config shape", () => {
     // Repo-root example file, resolved relative to this test file (cwd-independent).
     const examplePath = fileURLToPath(new URL("../../../ecf.config.example.json", import.meta.url));

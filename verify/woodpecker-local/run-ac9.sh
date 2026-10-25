@@ -17,6 +17,30 @@ REPORTS=$REPO/verify-reports
 mkdir -p "$WORK" "$REPORTS"
 log() { echo "[ac9 $(date +%H:%M:%S)] $*"; }
 
+CP_PID=""; AGENT_PID=""; SCALER_PID=""; DNS_PID=""; CONTAINER_LOG_PID=""; CONTAINER_LOG_NAME=""
+DNS_IP=10.220.53.1
+DNS_ADDR_ADDED=0
+cleanup() {
+  local pid alive
+  for pid in "$SCALER_PID" "$AGENT_PID" "$CP_PID" "$DNS_PID" "$CONTAINER_LOG_PID"; do
+    [[ "$pid" =~ ^[0-9]+$ ]] && kill "$pid" 2>/dev/null || true
+  done
+  for _ in $(seq 1 20); do
+    alive=0
+    for pid in "$SCALER_PID" "$AGENT_PID" "$CP_PID" "$DNS_PID" "$CONTAINER_LOG_PID"; do
+      if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then alive=1; fi
+    done
+    [ "$alive" = "0" ] && break
+    sleep 0.25
+  done
+  for pid in "$SCALER_PID" "$AGENT_PID" "$CP_PID" "$DNS_PID" "$CONTAINER_LOG_PID"; do
+    [[ "$pid" =~ ^[0-9]+$ ]] && kill -KILL "$pid" 2>/dev/null || true
+    [[ "$pid" =~ ^[0-9]+$ ]] && wait "$pid" 2>/dev/null || true
+  done
+  if [ "$DNS_ADDR_ADDED" = "1" ]; then ip addr del "$DNS_IP/32" dev lo 2>/dev/null || true; fi
+}
+trap cleanup EXIT
+
 [ -f "$STATE" ] || { log "state.json missing — run setup.sh first"; exit 1; }
 WP_TOKEN=$(jq -r .wp_token "$STATE")
 AGENT_IMAGE=$(jq -r .agent_image "$STATE")
@@ -41,11 +65,20 @@ cat > "$WORK/ecf.config.json" <<EOF
   "listen": { "host": "127.0.0.1", "port": 8787 },
   "providers": { "aliyun": null, "tencent": null, "fake": false },
   "storage": { "scheme": "fs", "root": "$WORK/storage" },
+  "gate": {
+    "resolverIps": ["$DNS_IP"],
+    "proxyEndpoints": [],
+    "internalCidrs": [],
+    "enforcerId": "ecf-wp-ac9",
+    "enforcerRevision": "ac9-n001-1",
+    "heartbeatTimeoutMs": 3000
+  },
   "woodpecker": {
     "serverUrl": "$WP_URL",
     "agentServerUrl": "172.17.0.1:9000",
     "token": "$WP_TOKEN",
     "agentImage": "$AGENT_IMAGE",
+    "egressClass": "none",
     "controlPlaneUrl": "$CP_URL",
     "idleTimeoutSeconds": 30,
     "leaseTtlSeconds": 900,
@@ -65,6 +98,22 @@ export ECF_ADMIN_TOKEN="$ADMIN_TOKEN"
 # --- hermetic start: kill stale processes from previous runs
 pkill -f "cli/src/main.ts serve" 2>/dev/null; pkill -f "cli/src/main.ts agent-boot" 2>/dev/null; pkill -f "cli/src/main.ts woodpecker scale" 2>/dev/null; sleep 1
 
+# --- production gate resolver + readiness proof --------------------------------
+if ! ip addr show dev lo | grep -q "$DNS_IP/32"; then
+  ip addr add "$DNS_IP/32" dev lo
+  DNS_ADDR_ADDED=1
+fi
+node "$REPO/verify/woodpecker-local/dns-fixture.mjs" > "$WORK/dns.log" 2>&1 &
+DNS_PID=$!
+DNS_OK=""
+for _ in $(seq 1 40); do
+  ANSWER=$(dig +short +time=1 +tries=1 "@$DNS_IP" probe.ecf.internal 2>/dev/null || true)
+  if [ "$ANSWER" = "198.51.100.10" ]; then DNS_OK=1; break; fi
+  sleep 0.25
+done
+[ "$DNS_OK" = "1" ] || { log "DNS readiness fixture failed:"; cat "$WORK/dns.log"; exit 1; }
+log "gate DNS fixture answering on $DNS_IP (pid $DNS_PID)"
+
 # --- start control plane ------------------------------------------------------
 $CLI serve --config "$WORK/ecf.config.json" > "$WORK/cp.log" 2>&1 &
 CP_PID=$!
@@ -73,8 +122,12 @@ curl -sf "$CP_URL/v1/health" >/dev/null || { log "control plane failed to start:
 log "control plane up (pid $CP_PID)"
 
 # --- pool node + agent --------------------------------------------------------
+# Production gate heartbeat is a cross-process file; the host operator owns its
+# parent directory just like ip/nft/sysctl and the DNS readiness fixture.
+install -d -m 0755 /run/ecf
 $CLI pool register --config "$WORK/ecf.config.json" --node-id wsl-pool --cpu 4 --mem 8 --arch x86_64 --region local >/dev/null
 ECF_CONTROL_PLANE_URL=$CP_URL ECF_WORK_DIR=$WORK/agent ECF_RUNTIME_BACKEND=process ECF_HEARTBEAT_INTERVAL_SECONDS=2 \
+  ECF_GATE_DNS_PROBE_NAME=probe.ecf.internal ECF_GATE_DNS_PROBE_EXPECT_A=198.51.100.10 \
   $CLI agent-boot --config "$WORK/ecf.config.json" --node-id wsl-pool --agent-id wsl-agent --epoch 1 --run > "$WORK/agent.log" 2>&1 &
 AGENT_PID=$!
 for _ in $(seq 1 40); do
@@ -124,15 +177,20 @@ for _ in $(seq 1 210); do
     note "lease acquired: $LEASE_ID agent=$AGENT_NAME state=$(echo "$LEASES" | jq -r '.[0].state')"
     log "lease acquired: $LEASE_ID (agent $AGENT_NAME)"
   fi
+  if [ -n "$AGENT_NAME" ] && [ "$CONTAINER_LOG_NAME" != "$AGENT_NAME" ] && docker ps --format '{{.Names}}' | grep -qx "$AGENT_NAME"; then
+    docker logs -f "$AGENT_NAME" > "$WORK/woodpecker-agent-$AGENT_NAME.log" 2>&1 &
+    CONTAINER_LOG_PID=$!
+    CONTAINER_LOG_NAME=$AGENT_NAME
+  fi
   WP_AGENTS=$(curl -sf -H "Authorization: Bearer $WP_TOKEN" "$WP_URL/api/agents" | jq -r '[(. // [])[] | .name] | join(",")' 2>/dev/null || true)
-  if [ -z "$WP_AGENT_SEEN" ] && echo "$WP_AGENTS" | grep -q "ecf-wp"; then
+  if [ -n "$AGENT_NAME" ] && [ -z "$WP_AGENT_SEEN" ] && echo "$WP_AGENTS" | grep -q "$AGENT_NAME"; then
     WP_AGENT_SEEN=1
     note "woodpecker agent list contains ECF-bootstrapped agent: $WP_AGENTS"
   fi
   PIPES=$(curl -sf -H "Authorization: Bearer $WP_TOKEN" "$WP_URL/api/repos/$WP_REPO_ID/pipelines?per_page=5" 2>/dev/null || echo "[]")
   ST=$(echo "$PIPES" | jq -r '[(. // [])[]] | sort_by(.number) | last | .status // empty' 2>/dev/null)
   NUM=$(echo "$PIPES" | jq -r 'sort_by(.number) | last | .number // empty' 2>/dev/null)
-  if [ -n "$ST" ] && [ "$ST" != "pending" ] && [ "$ST" != "running" ] && [ -z "$PIPE_OK" ]; then
+  if [ -n "$ST" ] && [ "$ST" != "created" ] && [ "$ST" != "pending" ] && [ "$ST" != "running" ] && [ -z "$PIPE_OK" ]; then
     PIPE_OK=$ST
     PIPELINE_JSON=$(echo "$PIPES" | jq -c 'sort_by(.number) | last' 2>/dev/null)
     note "pipeline #$NUM finished: $ST (woodpecker agents seen: $WP_AGENTS)"
@@ -194,11 +252,7 @@ jq -n \
     pool_after:$pool_after, woodpecker_agents:$wp_agents, scaler_audit_tail:$scaler_audit}' \
   > "$REPORTS/v3-woodpecker-ac9.json"
 
-# --- teardown ---------------------------------------------------------------------
-kill $SCALER_PID $AGENT_PID $CP_PID 2>/dev/null || true
-for i in $(seq 1 10); do kill -0 $CP_PID 2>/dev/null || break; sleep 0.5; done
-kill -KILL $SCALER_PID $AGENT_PID $CP_PID 2>/dev/null || true
-wait $SCALER_PID $AGENT_PID $CP_PID 2>/dev/null || true
+# --- teardown is owned by the EXIT trap, including early-failure paths ---------
 
 if [ "$FAIL_COUNT" = "0" ]; then
   log "RESULT: AC9 WOODPECKER PASS ($PASS_COUNT/$((PASS_COUNT+FAIL_COUNT)) assertions)"

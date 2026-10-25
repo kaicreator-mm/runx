@@ -15,7 +15,7 @@ import { existsSync, lstatSync, readFileSync, statSync } from "node:fs";
 import type { Stats } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { EcfError, NodeImageRevisionSchema } from "@ecf/contracts";
+import { EcfError, EgressClassSchema, NodeImageRevisionSchema } from "@ecf/contracts";
 import { CliV06OperatorConfigSchema } from "./v06-product-config.ts";
 
 // ---------------------------------------------------------------------------
@@ -77,6 +77,8 @@ export const CliWoodpeckerSchema = z.object({
   token: z.string().nullish(),
   /** Digest-pinned agent image `<image>[@tag]@sha256:<64hex>` (G3). Required for `woodpecker scale`. */
   agentImage: z.string().nullish(),
+  /** Network policy for the internal launcher job (default: registries). */
+  egressClass: EgressClassSchema.nullish(),
   agentNamePrefix: z.string().nullish(),
   controlPlaneUrl: z.string().nullish(),
   minAgents: z.number().int().min(0).nullish(),

@@ -59,6 +59,7 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
   const agentServerUrl = wp?.agentServerUrl ?? ctx.env.ECF_WOODPECKER_AGENT_SERVER_URL;
   if (agentServerUrl) scalerConfig.agentServerUrl = agentServerUrl;
   if (wp?.agentNamePrefix != null) scalerConfig.agentNamePrefix = wp.agentNamePrefix;
+  if (wp?.egressClass != null) scalerConfig.egressClass = wp.egressClass;
   if (wp?.minAgents != null) scalerConfig.minAgents = wp.minAgents;
   if (wp?.maxAgents != null) scalerConfig.maxAgents = wp.maxAgents;
   if (wp?.idleTimeoutSeconds != null) scalerConfig.idleTimeoutSeconds = wp.idleTimeoutSeconds;
