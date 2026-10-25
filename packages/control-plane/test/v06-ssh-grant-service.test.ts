@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { V06SshAccessGrant } from "@ecf/contracts";
 import { SqliteStore } from "../src/store/sqlite.ts";
 import { createV06SshGrantService } from "../src/v06-ssh-grant-service.ts";
 
@@ -18,7 +19,8 @@ const principal = {
 };
 const input = { instance_id: "instance-a", client_gateway_key_fingerprint: fp("b") };
 
-function rig() {
+function rig(fence?: (grant: V06SshAccessGrant) =>
+  Promise<"FENCED" | "ALREADY_GONE" | "UNKNOWN">) {
   const store = new SqliteStore(":memory:");
   let current = target;
   let calls = 0;
@@ -45,6 +47,7 @@ function rig() {
     isClientGatewayKeyApproved: keyApproved, isPrincipalCurrent: present,
     now: () => clock,
     newGrantId: () => "grant-" + ++id,
+    ...(fence == null ? {} : { fenceRevokedGrant: fence }),
   });
   return { store, service, reader, acl, keyApproved, present, get calls() { return calls; },
     setCurrent(next: typeof target) { current = next; },
@@ -330,5 +333,94 @@ describe("SSH grant expiry frees the unique ACTIVE Gateway-key slot", () => {
       expect((await x.service.issue(principal, input)).state).toBe("DENIED");
       expect(x.store.getV06SshAccessGrant("grant-1")?.state).toBe("ACTIVE");
     } finally { x.close(); }
+  });
+});
+
+describe("SSH revoke fence callback (T07 #535 re-derivation)", () => {
+  type FencePort = (grant: V06SshAccessGrant) =>
+    Promise<"FENCED" | "ALREADY_GONE" | "UNKNOWN">;
+  function fenceRig(fence?: FencePort) {
+    const x = rig(fence);
+    return x;
+  }
+
+  it("runs physical fencing only after the durable CAS revoke and reports the outcome", async () => {
+    let storeStateAtFence: string | null = null;
+    const fenced: string[] = [];
+    const x = fenceRig(async (grant) => {
+      fenced.push(grant.grant_id);
+      storeStateAtFence = x.store.getV06SshAccessGrant("grant-1")?.state ?? null;
+      return "FENCED";
+    });
+    try {
+      expect((await x.service.issue(principal, input)).state).toBe("ISSUED");
+      expect(await x.service.revoke(principal, "grant-1")).toEqual({
+        state: "REVOKED", fence: "FENCED",
+      });
+      // CAS revoke precedes physical fencing: the durable row is already
+      // terminal when the OS kill is attempted.
+      expect(storeStateAtFence).toBe("REVOKED");
+      expect(fenced).toEqual(["grant-1"]);
+      expect((await x.service.admitGatewayKey(fp("b"))).state).toBe("DENIED");
+    } finally { x.close(); }
+  });
+
+  it("reports UNKNOWN truthfully when OS termination is unconfirmed or the callback fails", async () => {
+    const x = fenceRig(async () => "UNKNOWN");
+    try {
+      expect((await x.service.issue(principal, input)).state).toBe("ISSUED");
+      expect(await x.service.revoke(principal, "grant-1")).toEqual({
+        state: "REVOKED", fence: "UNKNOWN",
+        fence_reason: "physical session fencing unconfirmed",
+      });
+      // Durable intent stays REVOKED even though the physical fence is
+      // unconfirmed; a same-key retry is the reattempt path.
+      expect(x.store.getV06SshAccessGrant("grant-1")?.state).toBe("REVOKED");
+      expect((await x.service.admitGatewayKey(fp("b"))).state).toBe("DENIED");
+    } finally { x.close(); }
+    const y = fenceRig(async () => {
+      throw new Error("gateway IPC lost");
+    });
+    try {
+      expect((await y.service.issue(principal, input)).state).toBe("ISSUED");
+      expect(await y.service.revoke(principal, "grant-1")).toMatchObject({
+        state: "REVOKED", fence: "UNKNOWN",
+      });
+    } finally { y.close(); }
+  });
+
+  it("reattempts physical fencing when a same-key retry revokes an already-revoked grant", async () => {
+    let attempts = 0;
+    const x = fenceRig(async () => {
+      attempts += 1;
+      return attempts === 1 ? "UNKNOWN" : "FENCED";
+    });
+    try {
+      expect((await x.service.issue(principal, input)).state).toBe("ISSUED");
+      expect(await x.service.revoke(principal, "grant-1"))
+        .toMatchObject({ fence: "UNKNOWN" });
+      const retry = await x.service.revoke(principal, "grant-1");
+      expect(retry).toEqual({ state: "REVOKED", fence: "FENCED" });
+      expect(attempts).toBe(2);
+    } finally { x.close(); }
+  });
+
+  it("never fences a refused revocation and reports NOT_COMPOSED without a callback", async () => {
+    let attempts = 0;
+    const x = fenceRig(async () => { attempts += 1; return "FENCED"; });
+    try {
+      expect((await x.service.issue(principal, input)).state).toBe("ISSUED");
+      expect((await x.service.revoke({ ...principal, principal_id: "other" }, "grant-1")).state)
+        .toBe("DENIED");
+      expect(attempts).toBe(0);
+    } finally { x.close(); }
+    const y = fenceRig();
+    try {
+      expect((await y.service.issue(principal, input)).state).toBe("ISSUED");
+      // Old behavior (silent, unfenced revoke) is now visible and truthful.
+      expect(await y.service.revoke(principal, "grant-1")).toEqual({
+        state: "REVOKED", fence: "NOT_COMPOSED",
+      });
+    } finally { y.close(); }
   });
 });

@@ -8,11 +8,37 @@ import { parseArgs } from "node:util";
 import type { AddressInfo } from "node:net";
 import { loadConfig } from "../config.ts";
 import { buildSystem, controlPlaneConfig } from "../compose.ts";
+import type { BuildSystemOptions } from "../compose.ts";
 import { resolveV06OperatorExposureProfile } from "../v06-operator-exposure-profile.ts";
 import { resolveV06OperatorBootstrap } from "../v06-operator-loopback-env.ts";
 import type { CommandContext } from "../context.ts";
 
-export async function run(args: string[], ctx: CommandContext): Promise<number> {
+/**
+ * T07 trusted operator-only SSH composition: the ONLY way `ecf serve` can
+ * enable dedicated SSH session admission. The CLI entry never passes this —
+ * ordinary 2-arg serve stays SSH-disabled with no public endpoint. An
+ * operator composition root (or a test) supplies the trusted CP Gateway
+ * capability together with the privileged OS session ports; it is typed as
+ * the existing trusted BuildSystemOptions subset and is never sourced from
+ * ecf.config.json, env JSON or client input.
+ */
+export interface ServeTrustedSshComposition {
+  v06SshGateway: NonNullable<BuildSystemOptions["v06SshGateway"]>;
+  v06SshSessions: NonNullable<BuildSystemOptions["v06SshSessions"]>;
+}
+/** Shutdown signal seam; production waits on the real process signals,
+ * tests inject a synthetic source so the real run lifecycle can be driven
+ * without signalling the test worker itself. */
+export interface ServeSignalSource {
+  once(event: "SIGINT" | "SIGTERM", listener: () => void): void;
+}
+export interface ServeRunOptions {
+  trustedSsh?: ServeTrustedSshComposition;
+  signalSource?: ServeSignalSource;
+}
+
+export async function run(args: string[], ctx: CommandContext,
+                          options: ServeRunOptions = {}): Promise<number> {
   const { values } = parseArgs({
     args,
     options: {
@@ -56,6 +82,10 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
   const system = buildSystem(config, {
     ...(operatorExposure == null ? {} : { v06OperatorExposure: operatorExposure }),
     ...(operatorIngress == null ? {} : { v06OperatorLoopback: operatorIngress.binding }),
+    ...(options.trustedSsh == null ? {} : {
+      v06SshGateway: options.trustedSsh.v06SshGateway,
+      v06SshSessions: options.trustedSsh.v06SshSessions,
+    }),
     dev: values.dev,
     env: ctx.env,
     configSource: source,
@@ -72,6 +102,18 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
       await system.cp.v06OperatorIngress.listenLoopback(operatorIngress.port);
     }
     system.cp.start();
+    if (system.v06SshSessions != null) {
+      // T07 startup barrier: reconcile/terminate orphaned dedicated SSH
+      // sessions, prove zero survivors, then open the authorization intake
+      // behind the running bounded sweep watchdog. BLOCKED keeps intake
+      // closed (fail-closed) while the CP itself keeps serving.
+      const sessions = await system.v06SshSessions.start();
+      if (sessions.state === "READY") {
+        ctx.stdout("  ssh gateway: dedicated session admission open (sweep watchdog armed)");
+      } else {
+        ctx.stderr(`[ecf] ssh gateway session admission BLOCKED: ${sessions.reason} — intake stays closed`);
+      }
+    }
     if (operatorExposure != null) {
       // Operator opt-in only: wait for the genuinely READY Service/ENV003
       // live Agent state; pre-admission BLOCKED has zero provider effect.
@@ -105,7 +147,10 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
       void tick();
     }
   } catch (err) {
-    await system.cp.close();
+    // Startup failure must not leak a started watchdog/intake: dispose the
+    // whole composed system (SSH intake/watchdog stop before CP close), not
+    // just the CP listener.
+    await system.dispose();
     throw err;
   }
 
@@ -128,24 +173,46 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
   ctx.stdout(`  endpoints:    GET ${url}/v1/health · POST ${url}/v1/jobs · GET ${url}/v1/leases · GET ${url}/v1/pool/nodes`);
   ctx.stdout("Press Ctrl+C to stop.");
 
-  await new Promise<void>((resolve) => {
+  const signals: ServeSignalSource = options.signalSource ?? process;
+  const shutdownFailed = await new Promise<boolean>((resolve) => {
     let closing = false;
     const onSignal = (signal: string): void => {
       if (closing) return;
       closing = true;
       ctx.stderr(`[ecf] ${signal} received — shutting down`);
       if (exposureTimer != null) clearInterval(exposureTimer);
-      system.cp.stop();
-      void system.cp.close().then(
-        () => resolve(),
-        (err: unknown) => {
+      void (async () => {
+        // Close the SSH authorization intake and stop the independent
+        // watchdog BEFORE the CP, awaited — never fire-and-forget racing
+        // cp.stop()/cp.close(): the watchdog stop is acknowledged and
+        // receipted before the CP tears down. Shutdown truth propagates:
+        // an incomplete/unconfirmed watchdog stop or a failed CP close
+        // makes the run exit nonzero (CP cleanup is still attempted).
+        let failed = false;
+        try {
+          const stopResult = await system.v06SshSessions?.stop();
+          if (stopResult != null && stopResult.state !== "STOPPED") {
+            failed = true;
+            ctx.stderr("[ecf] ssh session watchdog stop incomplete: " + stopResult.reason);
+          }
+        } catch (err) {
+          failed = true;
+          ctx.stderr(
+            `[ecf] ssh session intake stop error: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+        system.cp.stop();
+        try {
+          await system.cp.close();
+        } catch (err) {
+          failed = true;
           ctx.stderr(`[ecf] error during close: ${err instanceof Error ? err.message : String(err)}`);
-          resolve();
-        },
-      );
+        }
+        resolve(failed);
+      })();
     };
-    process.once("SIGINT", () => onSignal("SIGINT"));
-    process.once("SIGTERM", () => onSignal("SIGTERM"));
+    signals.once("SIGINT", () => onSignal("SIGINT"));
+    signals.once("SIGTERM", () => onSignal("SIGTERM"));
   });
-  return 0;
+  return shutdownFailed ? 1 : 0;
 }

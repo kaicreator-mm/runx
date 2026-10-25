@@ -6,7 +6,7 @@
  * a UNIX socket. This is NOT a remote CP protocol or a general tunnel.
  * No secret/private key is serialized, and every request rechecks the CP.
  */
-import { chmodSync, lstatSync } from "node:fs";
+import { chmodSync, lstatSync, unlinkSync } from "node:fs";
 import { dirname, isAbsolute } from "node:path";
 import { createConnection, createServer } from "node:net";
 import type { Server, Socket } from "node:net";
@@ -128,6 +128,84 @@ export function createV06SshGatewayAuthSocket(input: {
     },
   };
 }
+/**
+ * T07 startup reconciliation: prove-and-clean the authorization socket FILE
+ * left behind by a dead previous Gateway process. Only an exact AF_UNIX
+ * socket file whose listener is PROVABLY gone is removed:
+ *   - missing path            => nothing to clean, ok;
+ *   - live listener           => untouched, refused (false);
+ *   - unprovable/timeout      => untouched, refused (false);
+ *   - any non-socket file     => never deleted (typed error);
+ *   - dead socket file        => unlinked, ok (true).
+ * A restart must never leave a stale socket wedging admission, and must
+ * never delete an active or foreign filesystem entry.
+ */
+export async function removeStaleV06GatewayAuthSocket(input: {
+  socketPath: string;
+  probeTimeoutMs?: number;
+}): Promise<boolean> {
+  if (!isAbsolute(input.socketPath) || input.socketPath.includes("..") ||
+      /[\r\n\x00]/.test(input.socketPath) || input.socketPath.length > 160) {
+    throw new Error("unsafe Gateway UNIX socket path");
+  }
+  let stats: ReturnType<typeof lstatSync>;
+  try {
+    stats = lstatSync(input.socketPath);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return true;
+    throw err;
+  }
+  if (!stats.isSocket()) {
+    throw new Error("refusing to remove non-socket path at the Gateway intake");
+  }
+  const live = await new Promise<boolean>(resolve => {
+    const probe = createConnection(input.socketPath);
+    const timeout = setTimeout(() => {
+      probe.destroy();
+      resolve(true); // unprovable: treat as live, fail closed
+    }, Math.min(Math.max(input.probeTimeoutMs ?? 750, 100), 5000));
+    probe.once("connect", () => {
+      clearTimeout(timeout);
+      probe.destroy();
+      resolve(true);
+    });
+    probe.once("error", (err: NodeJS.ErrnoException) => {
+      clearTimeout(timeout);
+      // NOT every probe error proves death. Only positively-dead verdicts
+      // may authorize unlink: ECONNREFUSED (socket file present, no
+      // listener) or ENOENT (the file raced away mid-probe; the identity
+      // recheck below re-verifies the path). EACCES/EPERM (a live listener
+      // whose socket denies this user — e.g. mode 000 under another
+      // account) and every other ambiguous error fail closed: the socket
+      // is left untouched.
+      resolve(err.code !== "ECONNREFUSED" && err.code !== "ENOENT");
+    });
+  });
+  if (live) return false;
+  // Identity recheck immediately before the destructive step: the dead
+  // verdict above belongs to the file we lstat'ed. If the path now refers
+  // to a different inode (a replacement listener bound between the probe
+  // and this unlink) or is no longer a socket, a foreign or live entry
+  // must never be deleted.
+  let now: ReturnType<typeof lstatSync>;
+  try {
+    now = lstatSync(input.socketPath);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return true; // raced away on its own
+    throw err;
+  }
+  if (!now.isSocket() || now.dev !== stats.dev || now.ino !== stats.ino) {
+    return false;
+  }
+  try {
+    unlinkSync(input.socketPath);
+    return true;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return true;
+    throw err;
+  }
+}
+
 /** Called only by the protected AuthorizedKeysCommand helper. Do not use
  * bearer credentials, HTTP, arbitrary user-supplied destination or shell.
  */
