@@ -3,8 +3,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { runV06SshWatchdogChild } from "../src/v06-ssh-watchdog-child.ts";
+import { mergeV06CleanupOutcomes, runV06SshWatchdogChild } from "../src/v06-ssh-watchdog-child.ts";
 import { V06_SSH_WATCHDOG_LOCK_FILE, V06_SSH_WATCHDOG_RECEIPT_FILE } from "../src/v06-ssh-watchdog-child-protocol.ts";
+import type { V06SshWatchdogOsDriver } from "../src/v06-ssh-watchdog-child.ts";
 import type { V06SshAccessGrant } from "@ecf/contracts";
 
 const fp = (c: string) => "SHA256:" + c.repeat(43);
@@ -103,7 +104,8 @@ function fakeDriver(state: Map<string, UnitState>) {
   };
 }
 
-async function rig(overrides: Record<string, unknown> = {}) {
+async function rig(overrides: Record<string, unknown> = {},
+                   driverLoader?: () => Promise<V06SshWatchdogOsDriver>) {
   const dir = mkdtempSync(join(tmpdir(), "runx-wd-child-"));
   const state = new Map<string, UnitState>([
     ["runx-ssh@victim.service", { alive: true, invocation_id: "a".repeat(32) }],
@@ -121,7 +123,8 @@ async function rig(overrides: Record<string, unknown> = {}) {
     driver_module_path: join(dir, "no-driver.mjs"),
     ...overrides,
   };
-  const run = runV06SshWatchdogChild(options, io, async () => fakeDriver(state));
+  const run = runV06SshWatchdogChild(options, io,
+    driverLoader ?? (async () => fakeDriver(state)));
   // Let the child finish its synchronous setup (driver load, listener
   // registration) before the test starts delivering IPC messages.
   await new Promise((r) => setTimeout(r, 30));
@@ -146,6 +149,25 @@ async function waitFor<T>(probe: () => T | null | undefined, deadlineMs: number)
   }
   throw new Error("condition not reached in time");
 }
+
+describe("cleanup outcome merging (T07 R6)", () => {
+  it("keeps one conservative verdict per unit with UNKNOWN dominating any success", () => {
+    const fenced = { state: "FENCED" as const, unit: "runx-ssh@victim.service", grant_id: "g" };
+    const unknown = { state: "UNKNOWN" as const, unit: "runx-ssh@victim.service",
+      grant_id: "g", reason: "unconfirmed" };
+    const gone = { state: "ALREADY_GONE" as const, unit: "runx-ssh@victim.service", grant_id: "g" };
+    // A later UNKNOWN must not be hidden by an earlier success...
+    expect(mergeV06CleanupOutcomes([fenced, unknown])).toEqual([unknown]);
+    // ...nor an earlier UNKNOWN by a later success.
+    expect(mergeV06CleanupOutcomes([unknown, fenced])).toEqual([unknown]);
+    // Non-UNKNOWN verdicts are equivalent for the receipt: first wins.
+    expect(mergeV06CleanupOutcomes([fenced, gone])).toEqual([fenced]);
+    // Distinct units are preserved.
+    const other = { state: "FENCED" as const, unit: "runx-ssh@two.service", grant_id: "g" };
+    expect(mergeV06CleanupOutcomes([fenced, unknown, other]).map((o) => o.unit))
+      .toEqual(["runx-ssh@victim.service", "runx-ssh@two.service"]);
+  });
+});
 
 describe("independent OS watchdog child (T07)", () => {
   it("acknowledges the binding handoff, serves counts and stops gracefully", async () => {
@@ -450,8 +472,7 @@ describe("independent OS watchdog child (T07)", () => {
     }
   });
 
-  it("lock release never unlinks a replacement holder's lock", async () => {
-    const x = await rig();
+  it("lock release never unlinks a replacement holder's lock", async () => {    const x = await rig();
     try {
       x.io.deliver({ t: "hello", run_id: "wd-test-1" });
       await waitFor(() => x.io.sent.find((m) => m.t === "ready") ?? null, 2000);
@@ -472,6 +493,159 @@ describe("independent OS watchdog child (T07)", () => {
       x.close();
       rmSync(x.dir, { recursive: true, force: true });
     }
+  });
+
+  it("awaits a slow in-flight admission during cleanup and fences its landed binding into the receipt", async () => {
+    // The bind's FIRST driver attestation is slow; everything else fast.
+    let stateRef: Map<string, UnitState> | null = null;
+    const x = await rig({}, async () => {
+      let attests = 0;
+      return {
+        async attestUnit(s: { unit: string; invocation_id: string }) {
+          attests += 1;
+          if (attests === 1) await new Promise((r) => setTimeout(r, 700));
+          const u = stateRef!.get(s.unit);
+          return u != null && u.alive && u.invocation_id === s.invocation_id;
+        },
+        async unitAlive(u: string) { return stateRef!.get(u)?.alive === true; },
+        async terminateUnit(u: string) {
+          const un = stateRef!.get(u);
+          if (un == null || !un.alive) return "ALREADY_GONE" as const;
+          un.alive = false;
+          return "TERMINATED" as const;
+        },
+      };
+    });
+    stateRef = x.state;
+    let stopLoop = false;
+    try {
+      x.io.deliver({ t: "hello", run_id: "wd-test-1" });
+      await waitFor(() => x.io.sent.find((m) => m.t === "ready") ?? null, 2000);
+      const answered = new Set<number>();
+      const answerLoop = (async () => {
+        for (let round = 0; round < 900 && !stopLoop; round++) {
+          for (const m of x.io.sent) {
+            if (m.t !== "cp-read" || answered.has(m.id as number)) continue;
+            answered.add(m.id as number);
+            x.io.deliver({
+              t: "cp-read:res", id: m.id, ok: true,
+              value: m.kind === "readGrant" ? x.authority.readGrant(String(m.key)) : true,
+            });
+          }
+          await new Promise((r) => setTimeout(r, 5));
+        }
+      })();
+      // Bind starts; it parks in the slow attestation (700ms).
+      x.io.deliver({ t: "bind", id: 1, grant, session: unitSession("victim") });
+      await new Promise((r) => setTimeout(r, 150));
+      x.io.deliver({ t: "stop" });
+      const stopped = await x.run;
+      expect(stopped.reason).toBe("stopped");
+      if (stopped.reason !== "stopped") throw new Error("unreachable");
+      // The admission landed DURING the bounded wait; the drain fenced it
+      // and the receipt is complete (never remaining_bound=0 with a live
+      // landed binding hiding behind the deadline).
+      expect(stopped.receipt).toMatchObject({
+        reason: "controlled-stop", verified_kills: 1, unconfirmed: 0, remaining_bound: 0,
+      });
+      await waitFor(() => x.io.sent.find((m) => m.t === "bind:res") ?? null, 3000);
+      expect((x.io.sent.find((m) => m.t === "bind:res") as { outcome: { state: string } })
+        .outcome.state).not.toBe("BOUND");
+      expect(x.state.get("runx-ssh@victim.service")?.alive).toBe(false);
+      stopLoop = true;
+      await answerLoop;
+    } finally {
+      stopLoop = true;
+      x.close();
+      rmSync(x.dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reports an admission that outlasts the bounded wait truthfully: nonzero exit, unconfirmed, remaining_bound > 0, never BOUND", async () => {
+    let stateRef: Map<string, UnitState> | null = null;
+    const x = await rig({ request_timeout_ms: 250 }, async () => {
+      let attests = 0;
+      return {
+        async attestUnit(s: { unit: string; invocation_id: string }) {
+          attests += 1;
+          if (attests === 1) await new Promise((r) => setTimeout(r, 3_500));
+          const u = stateRef!.get(s.unit);
+          return u != null && u.alive && u.invocation_id === s.invocation_id;
+        },
+        async unitAlive(u: string) { return stateRef!.get(u)?.alive === true; },
+        async terminateUnit(u: string) {
+          const un = stateRef!.get(u);
+          if (un == null || !un.alive) return "ALREADY_GONE" as const;
+          un.alive = false;
+          return "TERMINATED" as const;
+        },
+      };
+    });
+    stateRef = x.state;
+    let stopLoop = false;
+    try {
+      x.io.deliver({ t: "hello", run_id: "wd-test-1" });
+      await waitFor(() => x.io.sent.find((m) => m.t === "ready") ?? null, 2000);
+      const answered = new Set<number>();
+      const answerLoop = (async () => {
+        for (let round = 0; round < 1_200 && !stopLoop; round++) {
+          for (const m of x.io.sent) {
+            if (m.t !== "cp-read" || answered.has(m.id as number)) continue;
+            answered.add(m.id as number);
+            x.io.deliver({
+              t: "cp-read:res", id: m.id, ok: true,
+              value: m.kind === "readGrant" ? x.authority.readGrant(String(m.key)) : true,
+            });
+          }
+          await new Promise((r) => setTimeout(r, 5));
+        }
+      })();
+      x.io.deliver({ t: "bind", id: 1, grant, session: unitSession("victim") });
+      await new Promise((r) => setTimeout(r, 100));
+      x.io.deliver({ t: "stop" });
+      const stopped = await x.run;
+      expect(stopped.reason).toBe("stopped");
+      if (stopped.reason !== "stopped") throw new Error("unreachable");
+      // Bounded wait = max(6x250, 2000) = 2000ms << 3500ms attest: the
+      // admission is unresolved — the receipt must NOT claim completion.
+      expect(stopped.exit_code).toBe(1);
+      expect(stopped.receipt).toMatchObject({ unconfirmed: 1, remaining_bound: 1 });
+      // The late admission still never reports BOUND.
+      await new Promise((r) => setTimeout(r, 4_000));
+      const bindRes = x.io.sent.find((m) => m.t === "bind:res") as
+        { outcome: { state: string } } | undefined;
+      expect(bindRes === undefined || bindRes.outcome.state !== "BOUND").toBe(true);
+      stopLoop = true;
+      await answerLoop;
+    } finally {
+      stopLoop = true;
+      x.close();
+      rmSync(x.dir, { recursive: true, force: true });
+    }
+  }, 20_000);
+
+  it("ignores a hello from a different run id (stale-generation parent) and exits without ready", async () => {
+    const x = await rig({ request_timeout_ms: 400 });
+    try {
+      // A cross-process restart overwrote the constant-name options file
+      // between fork and read: this child's options belong to generation
+      // "wd-test-1"; a hello from any other run id must never ready.
+      x.io.deliver({ t: "hello", run_id: "other-generation" });
+      await new Promise((r) => setTimeout(r, 150));
+      expect(x.io.sent.some((m) => m.t === "ready")).toBe(false);
+      const result = await x.run;
+      expect(result).toMatchObject({ reason: "no-hello", exit_code: 0 });
+      expect(existsSync(x.lockPath)).toBe(false);
+      expect(existsSync(x.receiptPath)).toBe(false);
+      // A correct-generation hello would still have worked (fresh rig).
+      const y = await rig({ request_timeout_ms: 400 });
+      try {
+        y.io.deliver({ t: "hello", run_id: "wd-test-1" });
+        await waitFor(() => y.io.sent.find((m) => m.t === "ready") ?? null, 2000);
+        y.io.deliver({ t: "stop" });
+        expect((await y.run).reason).toBe("stopped");
+      } finally { y.close(); rmSync(y.dir, { recursive: true, force: true }); }
+    } finally { x.close(); rmSync(x.dir, { recursive: true, force: true }); }
   });
 
   it("exits quietly when the parent never says hello (nothing is guarded)", async () => {

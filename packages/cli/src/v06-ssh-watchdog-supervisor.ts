@@ -11,7 +11,7 @@
  */
 import { execFile, fork } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -226,7 +226,7 @@ export function createV06SshWatchdogSupervisor(
    * and only escalates to SIGKILL when the graceful window lapses. An
    * unproven or unstoppable holder never gets killed — start() refuses.
    */
-  async function stopVerifiedHolder(holder: number, lockPath: string):
+  async function stopVerifiedHolder(holder: number):
     Promise<{ ok: true } | { ok: false; reason: string }> {
     const optionsPath = join(options.run_dir, V06_SSH_WATCHDOG_OPTIONS_FILE);
     // Identity proof is a rare restart-path call: it gets a generous,
@@ -253,15 +253,11 @@ export function createV06SshWatchdogSupervisor(
         return { ok: false, reason: "previous watchdog (pid " + holder + ") did not exit" };
       }
     }
-    // The child releases its lock itself; if the platform could not run the
-    // handler, the holder pid is now PROVABLY dead — clear the stale lock.
-    const deadline = Date.now() + requestTimeout;
-    while (existsSync(lockPath) && Date.now() < deadline) {
-      await sleep(25);
-    }
-    if (existsSync(lockPath)) {
-      try { rmSync(lockPath, { force: true }); } catch { /* fork takeover re-checks */ }
-    }
+    // NO lock deletion here, blindly or otherwise: the graceful holder
+    // released its own lock (ownership-checked, R5), and an unreleased
+    // stale file is cleaned ONLY by the replacement child's pid-verified
+    // takeover. A parent that rmSync's the lock can delete a REPLACEMENT
+    // holder's lock and admit a second live watchdog (cross-process race).
     return { ok: true };
   }
 
@@ -377,16 +373,16 @@ export function createV06SshWatchdogSupervisor(
       // unverifiable platform) is never killed — start() refuses instead.
       const holder = lockHolderPid();
       if (holder != null && pidAlive(holder)) {
-        const stopped = await stopVerifiedHolder(holder,
-          join(options.run_dir, V06_SSH_WATCHDOG_LOCK_FILE));
+        const stopped = await stopVerifiedHolder(holder);
         if (!stopped.ok) {
           phase = "idle";
           return { state: "BLOCKED", reason: stopped.reason };
         }
       }
-      if (holder != null) {
-        try { rmSync(join(options.run_dir, V06_SSH_WATCHDOG_LOCK_FILE), { force: true }); } catch { /* child re-checks */ }
-      }
+      // No parent-side lock deletion: a stale lock file (holder stopped or
+      // crashed without releasing) is removed ONLY by the replacement
+      // child's ownership-verified takeover; a live replacement's lock is
+      // never touched here.
       mkdirSync(options.run_dir, { recursive: true });
       const optionsPath = join(options.run_dir, V06_SSH_WATCHDOG_OPTIONS_FILE);
       writeFileSync(optionsPath, JSON.stringify(validated));

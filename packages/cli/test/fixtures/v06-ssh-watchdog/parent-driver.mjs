@@ -108,17 +108,30 @@ try {
     }));
     process.exit(0);
   }
-  if (!bindOnly) {
-    const bound = await supervisor.bindSession(grant, victim);
-    if (bound.state !== "BOUND") {
-      fail("bind outcome: " + bound.state + " " + (bound.reason ?? ""));
+  if (mode === "start-only") {
+    // R6 cross-process restart race: prove ONLY readiness — no binding —
+    // then keep the heartbeat alive so the winner's watchdog stays live
+    // until the test shuts it down.
+    if (started.state !== "READY") {
+      fail("watchdog start: " + started.reason);
     }
+    writeFileSync(markerPath, JSON.stringify({
+      ok: true, parent_pid: process.pid, watchdog_pid: started.pid,
+    }));
+    setInterval(() => {}, 10_000);
+  } else {
+    if (!bindOnly) {
+      const bound = await supervisor.bindSession(grant, victim);
+      if (bound.state !== "BOUND") {
+        fail("bind outcome: " + bound.state + " " + (bound.reason ?? ""));
+      }
+    }
+    writeFileSync(markerPath, JSON.stringify({
+      ok: true, parent_pid: process.pid, watchdog_pid: started.pid,
+    }));
+    // Keep the heartbeat flowing until the test SIGKILLs this process.
+    setInterval(() => {}, 10_000);
   }
-  writeFileSync(markerPath, JSON.stringify({
-    ok: true, parent_pid: process.pid, watchdog_pid: started.pid,
-  }));
-  // Keep the heartbeat flowing until the test SIGKILLs this process.
-  setInterval(() => {}, 10_000);
 } catch (err) {
   fail(String(err));
 }

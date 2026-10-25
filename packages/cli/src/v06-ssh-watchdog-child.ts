@@ -41,6 +41,28 @@ export type {
 
 const MAX_CLEANUP_ROUNDS = 64;
 
+/**
+ * Conservative per-unit merge of cleanup fence outcomes for the receipt:
+ * one logical binding gets ONE verdict, and an UNCONFIRMED (UNKNOWN)
+ * outcome must dominate any success — for the same unit, an earlier
+ * FENCED must never hide a later unconfirmed kill (and vice versa the
+ * unit stays listed as unconfirmed). Non-UNKNOWN outcomes keep the first
+ * (they are equivalent for the receipt: FENCED/ALREADY_GONE both mean the
+ * unit is gone).
+ */
+export function mergeV06CleanupOutcomes(
+  outcomes: readonly V06SshSessionFencingOutcome[],
+): V06SshSessionFencingOutcome[] {
+  const byUnit = new Map<string, V06SshSessionFencingOutcome>();
+  for (const o of outcomes) {
+    const prev = byUnit.get(o.unit);
+    if (prev == null || (prev.state !== "UNKNOWN" && o.state === "UNKNOWN")) {
+      byUnit.set(o.unit, o);
+    }
+  }
+  return [...byUnit.values()];
+}
+
 function pidAlive(pid: number): boolean {
   // Fail-closed and zombie-aware (shared semantics with the supervisor):
   // only /proc state Z or a proven ESRCH counts as dead; an unreadable
@@ -207,24 +229,20 @@ export async function runV06SshWatchdogChild(
     attestUnit: (session) => driver.attestUnit(session),
     unitAlive: (unit) => driver.unitAlive(unit),
     terminateUnit: (unit) => driver.terminateUnit(unit),
+    onKill: (outcome) => {
+      if (cleanupCollect != null) cleanupCollect.push(outcome);
+    },
     now: () => new Date().toISOString(),
   });
   let ticks = 0;
-  // While a cleanup is running, every fence must be accounted in the
-  // cleanup's outcome list (and therefore its receipt) — including kills
-  // performed by a periodic sweep tick that STARTED before the cleanup
-  // (it may be inside fencer.sweep right now; its outcomes merge here when
-  // it completes).
+  // While a cleanup is running, EVERY kill verdict — from the cleanup
+  // drain below, a periodic sweep tick (in flight or completing late), an
+  // explicit fence message, or a bind's post-set refusal — is reported
+  // into the cleanup outcome list through the fencer's onKill hook, so no
+  // physical fence can escape the receipt.
   let cleanupCollect: V06SshSessionFencingOutcome[] | null = null;
   const sweep = startV06SshSweepWatchdog({
-    fencer: {
-      sweep: async (batchLimit?: number) => {
-        const outcomes = await fencer.sweep(batchLimit);
-        if (cleanupCollect != null) cleanupCollect.push(...outcomes);
-        return outcomes;
-      },
-      knownUnitCount: () => fencer.knownUnitCount(),
-    },
+    fencer,
     intervalMs: options.sweep_interval_ms,
     batchLimit: options.sweep_batch_limit,
     onTick: () => { ticks += 1; },
@@ -278,28 +296,30 @@ export async function runV06SshWatchdogChild(
     // provable at all. Either way the guard going away must take its guarded
     // sessions with it. Each kill re-attests the exact invocation and
     // verifies the unit is gone; unconfirmed outcomes stay UNKNOWN (and
-    // remaining_bound) in the receipt. In-flight binds are awaited too: a
-    // bind that lands a binding during cleanup is fenced by a later round
-    // and reported UNAVAILABLE (never BOUND).
+    // remaining_bound) in the receipt.
+    // First await in-flight admissions to a BOUNDED completion: an
+    // admission that is still awaiting (e.g. a slow OS attestation) can
+    // still land a binding — never publish remaining_bound=0 / exit 0
+    // while that is possible. The budget is defensible: every remaining
+    // step is fail-closed and each CP read carries its own timeout, so a
+    // whole admission is bounded by a small multiple of request_timeout.
+    const admissionBudgetMs = Math.min(
+      Math.max(options.request_timeout_ms * 6, 2_000), 60_000);
+    const admissionDeadline = Date.now() + admissionBudgetMs;
+    while (inFlightBinds > 0 && Date.now() < admissionDeadline) {
+      await sleep(20);
+    }
+    const admissionsUnresolved = inFlightBinds > 0;
     let rounds = 0;
-    while ((fencer.knownUnitCount() > 0 || inFlightBinds > 0) &&
-           rounds < MAX_CLEANUP_ROUNDS) {
+    while (fencer.knownUnitCount() > 0 && rounds < MAX_CLEANUP_ROUNDS) {
       rounds += 1;
       outcomes.push(...await fencer.drainBindings(options.sweep_batch_limit));
-      if (fencer.knownUnitCount() === 0 && inFlightBinds > 0) await sleep(10);
     }
-    // One unit, one verdict: a unit can be raced by both the last sweep
-    // tick and the drain; keep the strongest outcome per unit.
-    const byUnit = new Map<string, V06SshSessionFencingOutcome>();
-    for (const o of outcomes) {
-      const prev = byUnit.get(o.unit);
-      if (prev == null || (prev.state !== "FENCED" && o.state === "FENCED")) {
-        byUnit.set(o.unit, o);
-      }
-    }
-    const finalOutcomes = [...byUnit.values()];
+    // One unit, one conservative verdict: UNKNOWN dominates success.
+    const finalOutcomes = mergeV06CleanupOutcomes(outcomes);
     const verified = finalOutcomes.filter((o) => o.state === "FENCED").length;
-    const unconfirmed = finalOutcomes.filter((o) => o.state === "UNKNOWN").length;
+    const unconfirmed = finalOutcomes.filter((o) => o.state === "UNKNOWN").length +
+      (admissionsUnresolved ? inFlightBinds : 0);
     const receipt: V06SshWatchdogReceipt = {
       schema: "runx/v06-ssh-watchdog-receipt/v1",
       run_id: options.run_id,
@@ -312,7 +332,8 @@ export async function runV06SshWatchdogChild(
       })),
       verified_kills: verified,
       unconfirmed,
-      remaining_bound: fencer.knownUnitCount(),
+      remaining_bound: fencer.knownUnitCount() +
+        (admissionsUnresolved ? inFlightBinds : 0),
     };
     let receiptWritten = false;
     try {
@@ -342,6 +363,13 @@ export async function runV06SshWatchdogChild(
     const msg = raw as Record<string, unknown>;
     switch (msg.t) {
       case "hello": {
+        // Stale-generation parent guard: the options file name is constant
+        // per run dir, so a cross-process restart race can overwrite it
+        // between this child's fork and its read — the child would then
+        // serve a DIFFERENT run id. Never become ready for the wrong
+        // generation: ignore the hello; the timer expires and the child
+        // exits cleanly, releasing the lock for the correct child.
+        if (msg.run_id !== options.run_id) return;
         if (helloSeen) return;
         helloSeen = true;
         lastPingAt = Date.now();
@@ -404,6 +432,8 @@ export async function runV06SshWatchdogChild(
           let outcomes: V06SshSessionFencingOutcome[] = [];
           try { outcomes = await fencer.fenceGrant(String(msg.grant_id ?? "")); }
           catch { /* truthfully empty; an UNKNOWN binding is re-swept */ }
+          // The kills above were already reported into the cleanup receipt
+          // list through the fencer's onKill hook.
           pruneBindings(outcomes);
           try {
             io.send({

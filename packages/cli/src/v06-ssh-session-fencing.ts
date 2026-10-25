@@ -56,6 +56,11 @@ export interface V06SshSessionFencingPorts {
   unitAlive(unit: string): Promise<boolean>;
   /** Must only terminate this exact systemd service's cgroup. */
   terminateUnit(unit: string): Promise<"TERMINATED" | "ALREADY_GONE" | "UNKNOWN">;
+  /** Bookkeeping hook: EVERY kill verdict (from sweep, drain, explicit
+   * fence or the bind-time post-set refusal) is reported here — the
+   * watchdog child uses it to account cleanup-time kills in its receipt.
+   * Must never throw. */
+  onKill?(outcome: V06SshSessionFencingOutcome): void;
   now: () => string;
 }
 
@@ -87,7 +92,7 @@ export function createV06SshSessionFencer(ports: V06SshSessionFencingPorts) {
       return false;
     return freshGrantCurrent(freshGrant);
   }
-  async function kill(unit: string, grant_id: string): Promise<V06SshSessionFencingOutcome> {
+  async function killInner(unit: string, grant_id: string): Promise<V06SshSessionFencingOutcome> {
     try {
       const bound = units.get(unit);
       if (bound == null) return { state: "ALREADY_GONE", unit, grant_id };
@@ -114,6 +119,14 @@ export function createV06SshSessionFencer(ports: V06SshSessionFencingPorts) {
     } catch {
       return { state: "UNKNOWN", unit, grant_id, reason: "OS termination or observation unavailable" };
     }
+  }
+  /** Every kill, from every path (periodic sweep, cleanup drain, explicit
+   * fence, or the bind-time post-set refusal), reports through onKill so
+   * cleanup-time kills cannot escape the receipt. */
+  async function kill(unit: string, grant_id: string): Promise<V06SshSessionFencingOutcome> {
+    const outcome = await killInner(unit, grant_id);
+    try { ports.onKill?.(outcome); } catch { /* bookkeeping never breaks fencing */ }
+    return outcome;
   }
   return {
     async bind(rawGrant: unknown, session: V06SshSystemdSession):
@@ -168,12 +181,25 @@ export function createV06SshSessionFencer(ports: V06SshSessionFencingPorts) {
       // CAS and fence between the last pre-set check and this set, observe
       // no binding (ALREADY_GONE) and leave this bind to admit a revoked
       // grant. A revoke committing AFTER this check sees the binding in the
-      // map and fences it; one committing before fails this check.
-      if (!(await stillCurrent(g))) {
-        const landed = units.get(session.unit);
-        if (landed != null && landed.grant_id === g.grant_id &&
-            landed.grant_revision === g.revision) {
-          units.delete(session.unit);
+      // map and fences it; one committing before (or an owner/lease drift
+      // nobody fenced) fails this check — and the refusal MUST be physical:
+      // deleting the binding would orphan a live, never-admitted session
+      // from every future sweep. Fence the exact bound invocation through
+      // the same verified kill used everywhere else.
+      let postSetCurrent = false;
+      try {
+        postSetCurrent = await stillCurrent(g);
+      } catch {
+        postSetCurrent = false; // CP authority error is not currentness
+      }
+      if (!postSetCurrent) {
+        const outcome = await kill(session.unit, g.grant_id);
+        if (outcome.state === "UNKNOWN") {
+          // The fence is unconfirmed: KEEP the binding so a later sweep or
+          // drain retries the kill, and report the truth — never a silent
+          // unmap, never BOUND.
+          return { state: "UNAVAILABLE",
+            reason: "post-admission revocation unconfirmed" };
         }
         return { state: "DENIED", reason: "grant revoked during admission" };
       }

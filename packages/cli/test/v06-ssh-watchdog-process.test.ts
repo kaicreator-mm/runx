@@ -272,5 +272,83 @@ describe("SSH watchdog process independence (T07)", () => {
         rmSync(dir, { recursive: true, force: true });
       }
     }
+    }, 120_000);
+
+  it("cross-process concurrent restart: two parents stop the same old holder, exactly ONE live watchdog survives (no blind lock deletion)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "runx-wd-xrestart-"));
+    const statePath = join(dir, "units.json");
+    writeFileSync(statePath, JSON.stringify({ units: {
+      [VICTIM]: { alive: true, invocation_id: "a".repeat(32) },
+    } }));
+    const runDir = join(dir, "run");
+    const markerO = join(dir, "marker-o.json");
+    const markerA = join(dir, "marker-a.json");
+    const markerB = join(dir, "marker-b.json");
+    const driverO = join(dir, "driver-o.mjs");
+    const driverA = join(dir, "driver-a.mjs");
+    const driverB = join(dir, "driver-b.mjs");
+    const lockPath = join(runDir, "v06-ssh-watchdog.lock");
+    const env = (mode: string) => ({
+      stdio: ["ignore", "pipe", "pipe"] as ("ignore" | "pipe")[],
+      env: { ...process.env, WATCHDOG_DRIVER_MODE: mode },
+    });
+    const parents: ChildProcess[] = [];
+    let winnerPid = -1;
+    try {
+      // Old generation owns the run dir (watchdog holds the lock, victim
+      // bound). It stays ALIVE: both new parents must controlled-stop the
+      // SAME holder — the cross-process race under test.
+      const parentO = spawn(process.execPath,
+        [driverScript, statePath, runDir, markerO, driverO], env("bind"));
+      parents.push(parentO);
+      const startedO = await waitForFile(markerO, 30_000) as Marker;
+      expect(startedO.ok).toBe(true);
+      if (startedO.ok !== true) throw new Error("unreachable");
+      const pidO = startedO.watchdog_pid!;
+
+      // Two INDEPENDENT parent processes race the restart simultaneously.
+      const parentA = spawn(process.execPath,
+        [driverScript, statePath, runDir, markerA, driverA], env("start-only"));
+      const parentB = spawn(process.execPath,
+        [driverScript, statePath, runDir, markerB, driverB], env("start-only"));
+      parents.push(parentA, parentB);
+      const [a, b] = (await Promise.all([
+        waitForFile(markerA, 60_000), waitForFile(markerB, 60_000),
+      ])) as [Marker, Marker];
+
+      // Exactly one parent got READY; the other was refused by the child's
+      // single-instance lock (start BLOCKED, marker ok:false).
+      const okMarkers = [a, b].filter((m) => m.ok === true);
+      expect(okMarkers).toHaveLength(1);
+      const winner = okMarkers[0]!;
+      winnerPid = winner.watchdog_pid!;
+      expect(winnerPid).toBeGreaterThan(0);
+
+      // The old holder was stopped; exactly one live watchdog remains.
+      expect(pidGone(pidO)).toBe(true);
+      expect(pidAlive(winnerPid)).toBe(true);
+      const liveWatchdogs = [a, b]
+        .map((m) => (m.ok === true ? m.watchdog_pid! : -1))
+        .filter((p) => p > 0 && pidAlive(p));
+      expect(liveWatchdogs).toEqual([winnerPid]);
+      // The lock records exactly the winner — nobody deleted a live
+      // replacement's lock.
+      const lock = JSON.parse(readFileSync(lockPath, "utf8")) as { pid: number };
+      expect(lock.pid).toBe(winnerPid);
+      // The race has settled: still exactly one live watchdog.
+      await new Promise((r) => setTimeout(r, 1_000));
+      expect(pidAlive(winnerPid)).toBe(true);
+      expect([a, b]
+        .map((m) => (m.ok === true ? m.watchdog_pid! : -1))
+        .filter((p) => p > 0 && pidAlive(p))).toEqual([winnerPid]);
+    } finally {
+      for (const p of parents) {
+        if (p.exitCode == null && p.pid != null && pidAlive(p.pid)) p.kill("SIGKILL");
+      }
+      if (winnerPid > 0 && pidAlive(winnerPid)) {
+        try { process.kill(winnerPid, "SIGKILL"); } catch { /* gone */ }
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
   }, 120_000);
 });
