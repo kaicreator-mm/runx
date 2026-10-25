@@ -149,7 +149,16 @@ export class FakeKernel implements GateExecutor {
   readonly hostLinks = new Set<string>();
   readonly execLog: string[][] = [];
   uptimeMs = 10_000;
+  /**
+   * Successful heartbeat publishes, in order (seconds value; "REMOVED" on
+   * withdraw). The published-file store below models the atomic rename: a
+   * torn write or a failed rename never changes `heartbeatFiles`.
+   */
   heartbeatWrites: string[] = [];
+  /** Live heartbeat-path contents as the independent watchdog would read them. */
+  readonly heartbeatFiles = new Map<string, string>();
+  /** Raw temp-file writes ([tmpPath, seconds]) before the rename publishes. */
+  readonly heartbeatTempWrites: Array<[string, string]> = [];
   dnsAnswer: string | null = DNS_PROBE.expectA;
   /** Verbatim dig result seam — real-kernel probe shapes (E3 r1 raw/26 etc.). */
   dnsRaw: GateExecResult | null = null;
@@ -210,7 +219,8 @@ export class FakeKernel implements GateExecutor {
   }
 
   private apply(argv: readonly string[], opts: GateExecOptions): GateExecResult {
-    if (argv[0] === "sh" && argv[1] === "-c") return this.shell(String(argv[2] ?? ""));
+    if (argv[0] === "sh" && argv[1] === "-c") return this.shell(argv);
+    if (argv[0] === "node" && argv[1] === "-e") return this.shellProbe(String(argv[2] ?? "")); // readiness probes run node
     if (argv[0] !== "ip") return { code: 127, stdout: "", stderr: `fake kernel: unsupported command ${argv[0] ?? ""}` };
     if (argv[1] === "netns") return this.ipNetns(argv.slice(2), opts);
     if (argv[1] === "link") return this.ipLink(argv.slice(2));
@@ -220,7 +230,29 @@ export class FakeKernel implements GateExecutor {
 
   // -- sh -c -----------------------------------------------------------------
 
-  private shell(script: string): GateExecResult {
+  private shell(argv: readonly string[]): GateExecResult {
+    const script = String(argv[2] ?? "");
+    // Positional-parameter heartbeat scripts (T11 atomic publish):
+    //   write+rename : printf %s "$3" > "$1" && mv -f -- "$1" "$2"
+    //                  (argv: sh -c <script> <name=$0> <tmp=$1> <dst=$2> <seconds=$3>)
+    //   cleanup/withdraw: rm -f -- "$1"           (argv: sh -c <script> <name=$0> <path=$1>)
+    if (script === 'printf %s "$3" > "$1" && mv -f -- "$1" "$2"') {
+      const tmp = String(argv[4] ?? "");
+      const dst = String(argv[5] ?? "");
+      const seconds = String(argv[6] ?? "");
+      // Model the atomic rename: the temp holds the bytes; only the rename
+      // publishes (torn/interleaved writes never reach `dst`).
+      this.heartbeatTempWrites.push([tmp, seconds]);
+      this.heartbeatFiles.set(dst, seconds);
+      this.heartbeatWrites.push(seconds);
+      return ok();
+    }
+    if (script === 'rm -f -- "$1"') {
+      const target = String(argv[4] ?? "");
+      this.heartbeatFiles.delete(target);
+      this.heartbeatWrites.push("REMOVED");
+      return ok();
+    }
     if (script.includes("/proc/uptime")) {
       return { code: 0, stdout: `${(this.uptimeMs / 1000).toFixed(2)} 0.00\n`, stderr: "" };
     }
@@ -230,19 +262,6 @@ export class FakeKernel implements GateExecutor {
       if (!st.exists) return { code: 1, stdout: "", stderr: "netns missing" };
       st.resolvConf = resolv[2] ?? "";
       return ok();
-    }
-    const hb = /^printf %s '([\d.]+)' > '(.+)'$/.exec(script);
-    if (hb) {
-      this.heartbeatWrites.push(hb[1] ?? "");
-      return ok();
-    }
-    if (script.startsWith("rm -f ")) {
-      this.heartbeatWrites.push("REMOVED");
-      return ok();
-    }
-    const tcp = /net\.connect\(\{host:'([\d.]+)',port:(\d+),/.exec(script);
-    if (tcp) {
-      return this.proxyProbeOk ? ok() : { code: 1, stdout: "", stderr: "connect refused" };
     }
     // E3-1: the readiness probe runs `dig +short` WITHOUT a grep pipe (its own
     // exit code and stdout are judged), so the model returns a verbatim
@@ -255,6 +274,15 @@ export class FakeKernel implements GateExecutor {
       return { code: 0, stdout: `${this.dnsAnswer}\n`, stderr: "" };
     }
     return { code: 127, stdout: "", stderr: `fake kernel: unsupported sh -c ${script.slice(0, 60)}` };
+  }
+
+  /** The readiness proxy probe is a `node -e` script (TCP connect oracle). */
+  private shellProbe(script: string): GateExecResult {
+    const tcp = /net\.connect\(\{host:'([\d.]+)',port:(\d+),/.exec(script);
+    if (tcp) {
+      return this.proxyProbeOk ? ok() : { code: 1, stdout: "", stderr: "connect refused" };
+    }
+    return { code: 127, stdout: "", stderr: "fake kernel: unsupported node -e probe" };
   }
 
   // -- ip netns ----------------------------------------------------------------
@@ -295,8 +323,8 @@ export class FakeKernel implements GateExecutor {
     argv: readonly string[],
     opts: GateExecOptions,
   ): GateExecResult {
-    if (argv[0] === "sh" && argv[1] === "-c") return this.shell(String(argv[2] ?? ""));
-    if (argv[0] === "node" && argv[1] === "-e") return this.shell(String(argv[2] ?? "")); // readiness probes run node
+    if (argv[0] === "sh" && argv[1] === "-c") return this.shell(argv);
+    if (argv[0] === "node" && argv[1] === "-e") return this.shellProbe(String(argv[2] ?? "")); // readiness probes run node
     if (argv[0] === "nft") return this.nft(st, ns, argv.slice(1), opts);
     if (argv[0] === "ip") {
       if (argv[1] === "addr" && argv[2] === "add") {

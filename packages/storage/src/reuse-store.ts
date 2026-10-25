@@ -56,6 +56,12 @@ import {
   REUSE_V1_STAGING_PREFIX,
   reuseKeyForIdentity,
 } from "./reuse-keys.ts";
+// T11 (#614): bounded internal extractions with unambiguous lifecycle
+// ownership — the pin/lease table (reuse-pins.ts) and the accounting /
+// eviction-bookkeeping ledger (reuse-ledger.ts). Pure delegation; every
+// algorithm, measurement and refusal stays in this module (F0 identity).
+import { ReusePinTable } from "./reuse-pins.ts";
+import { ReuseAccountingLedger } from "./reuse-ledger.ts";
 
 // ---------------------------------------------------------------------------
 // Bounded vocabulary
@@ -391,7 +397,6 @@ export interface ReuseObjectStoreDeps {
 
 const STAGING_TOKEN_MAX = 128;
 const REASON_MAX = 512;
-const EVENT_LEDGER_MAX = 10_000;
 
 /**
  * Session lifecycle states (T-010 R3-F1 adds `aborting`): a caller abort
@@ -479,8 +484,9 @@ export class ReuseObjectStore {
 
   private readonly sessions = new Map<string, InternalSession>();
   private readonly index = new Map<string, IndexEntry>();
-  private readonly pins = new Map<string, Set<string>>();
-  private readonly leases = new Map<string, string>();
+  private readonly pinTable = new ReusePinTable();
+  /** T11: accounting/eviction bookkeeping (bounded ledger + totals + markers). */
+  private readonly ledger: ReuseAccountingLedger;
   /**
    * R3-F3 (deferred from T-003 to T-010): same-key in-flight publish
    * reservations. Keyed by the derived physical key; the promise resolves to
@@ -496,19 +502,7 @@ export class ReuseObjectStore {
    * published object (post-claim re-check) instead of racing it.
    */
   private readonly sameKeyQueues = new Map<string, { pending: number; tail: Promise<void> }>();
-  /**
-   * Evicted markers keyed by the DERIVED PHYSICAL KEY (not the fingerprint):
-   * objects are addressed by scope+tenant+digest, so only operations on the
-   * very same key may clear or consult an eviction marker. A same-digest copy
-   * under a different key (other tenant/authority/scope) can then never clear
-   * another entry's marker nor swallow its one-time refetch signal.
-   */
-  private readonly evictedMarkers = new Map<string, { refetchSignaled: boolean; reason: ReuseEvictionReason | null }>();
-  private readonly accountingLedger: ReuseAccountingEvent[] = [];
   private reconciled = false;
-  private admittedBytesTotal: number | null = null;
-  private evictedBytesTotal: number | null = null;
-  private refetchEventCount: number | null = null;
 
   constructor(deps: ReuseObjectStoreDeps) {
     this.backend = deps.backend;
@@ -519,6 +513,7 @@ export class ReuseObjectStore {
     this.clock = deps.clock ?? nowIso;
     this.stagingIdFactory = deps.stagingIdFactory ?? (() => `stg-${randomUUID()}`);
     this.stagingLimits = deps.stagingLimits;
+    this.ledger = new ReuseAccountingLedger(deps.onAccountingEvent);
   }
 
   // -- admission ------------------------------------------------------------
@@ -568,7 +563,7 @@ export class ReuseObjectStore {
       });
       if (checked.kind === "rejected") return checked;
       if (checked.kind === "verified") return { kind: "existing" as const, meta: existing };
-      if (this.pins.has(key)) {
+      if (this.pinTable.isPinned(key)) {
         return rejected("in_use", "corrupt reuse object is pinned by an active lease and cannot be repaired yet");
       }
       try {
@@ -577,12 +572,12 @@ export class ReuseObjectStore {
         return rejected("staging_failed", backendReason("corrupt existing reuse object could not be removed", err));
       }
       this.index.delete(key);
-      this.evictedMarkers.delete(key);
+      this.ledger.clearMarker(key);
       return { kind: "missing" as const };
     });
     if (existingDisposition.kind === "rejected") return existingDisposition;
     if (existingDisposition.kind === "existing") {
-      this.evictedMarkers.delete(key);
+      this.ledger.clearMarker(key);
       return {
         kind: "already_present",
         fingerprint: validated.fingerprint,
@@ -784,7 +779,7 @@ export class ReuseObjectStore {
       }
       if (checked.kind === "verified") {
         await self.discardSession(internal, "deduplicated against the verified already-published object");
-        self.evictedMarkers.delete(session.key);
+        self.ledger.clearMarker(session.key);
         self.ensureIndexed(session.key, {
           fingerprint: session.fingerprint,
           scope: session.scope,
@@ -802,7 +797,7 @@ export class ReuseObjectStore {
           publicationSync: { ok: true, dedup: true },
         };
       }
-      if (self.pins.has(session.key)) {
+      if (self.pinTable.isPinned(session.key)) {
         await self.discardSession(internal, "corrupt existing object is pinned");
         return rejected("in_use", "corrupt reuse object is pinned by an active lease and cannot be repaired yet");
       }
@@ -813,7 +808,7 @@ export class ReuseObjectStore {
         return rejected("staging_failed", backendReason("corrupt existing reuse object could not be removed", err));
       }
       self.index.delete(session.key);
-      self.evictedMarkers.delete(session.key);
+      self.ledger.clearMarker(session.key);
       // Continue with budgets + verified publish from THIS staged good body.
     }
 
@@ -908,15 +903,15 @@ export class ReuseObjectStore {
     await self.deleteQuiet(internal.stagingKey);
 
     // 5. Accounting + index (§9.6): truthful retained delta from this admission.
-    self.evictedMarkers.delete(session.key);
+    self.ledger.clearMarker(session.key);
     self.ensureIndexed(session.key, {
       fingerprint: session.fingerprint,
       scope: session.scope,
       tenantId: session.tenantId,
       sizeBytes: stagedBytes,
     });
-    self.admittedBytesTotal = (self.admittedBytesTotal ?? 0) + stagedBytes;
-    self.emitAccounting({
+    self.ledger.addAdmitted(stagedBytes);
+    self.ledger.emit({
       event: "admit",
       timestamp: self.clock(),
       key: session.key,
@@ -1221,7 +1216,7 @@ export class ReuseObjectStore {
       }
       report.deleted += 1;
       report.freedBytes += meta.size_bytes;
-      this.emitAccounting({
+      this.ledger.emit({
         event: "staging_discarded",
         timestamp: now,
         key,
@@ -1270,7 +1265,7 @@ export class ReuseObjectStore {
     if (facts.kind !== "hit") return facts;
     const meta = await this.headQuiet(facts.key);
     if (meta == null) return missed();
-    const leaseId = this.pin(facts.key);
+    const leaseId = this.pinTable.pin(facts.key);
     try {
       const bytes = await this.getBytesQuiet(facts.key);
       if (bytes == null) return missed("object disappeared between lookup and read");
@@ -1284,7 +1279,7 @@ export class ReuseObjectStore {
         bytes,
       };
     } finally {
-      this.releaseLease(leaseId);
+      this.pinTable.release(leaseId);
     }
   }
 
@@ -1299,7 +1294,7 @@ export class ReuseObjectStore {
     if (facts.kind !== "hit") return facts;
     const meta = await this.headQuiet(facts.key);
     if (meta == null) return missed();
-    const lease = this.acquirePinInternal(facts.key, null);
+    const lease = this.pinTable.acquire(facts.key, null);
     const nativeCandidate = this.streamSource?.getStream(facts.key) ?? undefined;
     const self = this;
     if (nativeCandidate != null) {
@@ -1333,7 +1328,7 @@ export class ReuseObjectStore {
       try {
         yield buffered;
       } finally {
-        self.releaseLease(lease.leaseId);
+        lease.release();
       }
     }
     return {
@@ -1362,7 +1357,7 @@ export class ReuseObjectStore {
     const meta = await this.headQuiet(input.key);
     if (meta == null) return rejected("not_found", `no reuse object at ${JSON.stringify(input.key)}`);
     const holder = input.holder ?? null;
-    return { kind: "acquired", lease: this.acquirePinInternal(input.key, holder) };
+    return { kind: "acquired", lease: this.pinTable.acquire(input.key, holder) };
   }
 
   // -- eviction / namespace-bounded admin -------------------------------------
@@ -1420,7 +1415,7 @@ export class ReuseObjectStore {
     for (const [key, entry] of candidates) {
       if (input.targetFreeBytes != null && result.freedBytes >= input.targetFreeBytes) break;
       if (input.maxObjects != null && result.deleted >= input.maxObjects) break;
-      if (this.pins.has(key)) {
+      if (this.pinTable.isPinned(key)) {
         result.skippedInUse += 1;
         continue;
       }
@@ -1432,9 +1427,9 @@ export class ReuseObjectStore {
       this.index.delete(key);
       result.deleted += 1;
       result.freedBytes += entry.sizeBytes;
-      this.evictedBytesTotal = (this.evictedBytesTotal ?? 0) + entry.sizeBytes;
-      this.evictedMarkers.set(key, { refetchSignaled: false, reason: input.reason });
-      this.emitAccounting({
+      this.ledger.addEvicted(entry.sizeBytes);
+      this.ledger.setMarker(key, input.reason);
+      this.ledger.emit({
         event: "evict",
         timestamp: this.clock(),
         key,
@@ -1481,7 +1476,7 @@ export class ReuseObjectStore {
   async deleteReuseKey(key: string): Promise<ReuseDeleteResult> {
     const guard = this.guardReuseBodyKey(key, "delete");
     if (guard != null) return guard;
-    if (this.pins.has(key)) {
+    if (this.pinTable.isPinned(key)) {
       return rejected("in_use", `reuse object ${JSON.stringify(key)} is pinned by an active lease and cannot be deleted`);
     }
     await this.ensureReconciled();
@@ -1494,9 +1489,9 @@ export class ReuseObjectStore {
     }
     const entry = this.index.get(key);
     this.index.delete(key);
-    this.evictedBytesTotal = (this.evictedBytesTotal ?? 0) + meta.size_bytes;
-    this.evictedMarkers.set(key, { refetchSignaled: false, reason: "manual_policy" });
-    this.emitAccounting({
+    this.ledger.addEvicted(meta.size_bytes);
+    this.ledger.setMarker(key, "manual_policy");
+    this.ledger.emit({
       event: "evict",
       timestamp: this.clock(),
       key,
@@ -1533,9 +1528,7 @@ export class ReuseObjectStore {
         tenant_private_bytes: measure.tenantBytes,
         per_tenant_private_bytes: measure.perTenant,
         staging_bytes: measure.stagingBytes,
-        admitted_bytes_total: this.admittedBytesTotal,
-        evicted_bytes_total: this.evictedBytesTotal,
-        refetch_after_eviction_events: this.refetchEventCount,
+        ...this.ledger.snapshotTotals(),
         native_observable_bytes: null,
       };
     } catch {
@@ -1557,7 +1550,7 @@ export class ReuseObjectStore {
 
   /** Observed accounting events (bounded in-process ledger; oldest dropped). */
   listAccountingEvents(): readonly ReuseAccountingEvent[] {
-    return this.accountingLedger;
+    return this.ledger.list();
   }
 
   // -- internals ---------------------------------------------------------------
@@ -1600,15 +1593,14 @@ export class ReuseObjectStore {
     // same-digest copy under a DIFFERENT key never touches this marker. When
     // the key is genuinely absent, the §9.6 signal hook fires (once per
     // eviction, so repeated misses do not overstate refetch work).
-    const evicted = this.evictedMarkers.get(key);
+    const evicted = this.ledger.marker(key);
     if (evicted != null) {
       if ((await this.headQuiet(key)) != null) {
-        this.evictedMarkers.delete(key);
+        this.ledger.clearMarker(key);
       } else {
         if (!evicted.refetchSignaled) {
-          evicted.refetchSignaled = true;
-          this.refetchEventCount = (this.refetchEventCount ?? 0) + 1;
-          this.emitAccounting({
+          this.ledger.markRefetchSignaled(key);
+          this.ledger.emit({
             event: "refetch_after_eviction",
             timestamp: this.clock(),
             key,
@@ -1702,49 +1694,6 @@ export class ReuseObjectStore {
       return rejected("scope_denied", `${op} target is not a well-formed reuse body key`);
     }
     return null;
-  }
-
-  private acquirePinInternal(key: string, holder: string | null): ReuseLeaseHandle {
-    const leaseId = `lease-${randomUUID()}`;
-    let set = this.pins.get(key);
-    if (set == null) {
-      set = new Set();
-      this.pins.set(key, set);
-    }
-    set.add(leaseId);
-    this.leases.set(leaseId, key);
-    const self = this;
-    return {
-      leaseId,
-      key,
-      holder,
-      release(): void {
-        self.releaseLease(leaseId);
-      },
-    };
-  }
-
-  private pin(key: string): string {
-    let set = this.pins.get(key);
-    if (set == null) {
-      set = new Set();
-      this.pins.set(key, set);
-    }
-    const leaseId = `lease-${randomUUID()}`;
-    set.add(leaseId);
-    this.leases.set(leaseId, key);
-    return leaseId;
-  }
-
-  private releaseLease(leaseId: string): void {
-    const key = this.leases.get(leaseId);
-    if (key == null) return; // idempotent
-    this.leases.delete(leaseId);
-    const set = this.pins.get(key);
-    if (set != null) {
-      set.delete(leaseId);
-      if (set.size === 0) this.pins.delete(key);
-    }
   }
 
   private ensureIndexed(
@@ -1853,7 +1802,7 @@ export class ReuseObjectStore {
     internal.state = "done";
     this.sessions.delete(internal.session.stagingId);
     await this.deleteQuiet(internal.stagingKey);
-    this.emitAccounting({
+    this.ledger.emit({
       event: "staging_discarded",
       timestamp: this.clock(),
       key: internal.stagingKey,
@@ -1888,14 +1837,6 @@ export class ReuseObjectStore {
     } catch {
       // bounded: catalog rejection reporting is best-effort
     }
-  }
-
-  private emitAccounting(event: ReuseAccountingEvent): void {
-    this.accountingLedger.push(event);
-    if (this.accountingLedger.length > EVENT_LEDGER_MAX) {
-      this.accountingLedger.splice(0, this.accountingLedger.length - EVENT_LEDGER_MAX);
-    }
-    this.onAccountingEvent?.(event);
   }
 
   private async headQuiet(key: string): Promise<StorageObjectMeta | undefined> {

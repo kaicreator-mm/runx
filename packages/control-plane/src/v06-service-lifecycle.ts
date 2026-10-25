@@ -6,41 +6,34 @@
  * request JSON. X01 must register that ingress/route. The evidence is still
  * checked against current Store/Lease/agent-incarnation at time of receipt.
  */
-import { z } from "zod";
 import { V06ServiceSchema } from "../../contracts/src/v06-service.ts";
 import type { V06Service } from "../../contracts/src/v06-service.ts";
 import type { AgentTokenPayload } from "@ecf/contracts";
 import type { Store, SqliteStore } from "./store/sqlite.ts";
-import type { EnvironmentAgentRegistry } from "./environment-agent-registry.ts";
+import type { LiveEnvironmentAgentRecord } from "./environment-agent-registry-core.ts";
 import type { ReleaseOrchestrationService, ReleaseRequest, ReleaseOutcome } from "./release-orchestration.ts";
 import { admitV06ServiceRunningEvidence, admitV06ServiceSaveOrRelease } from "./v06-service-start.ts";
 import { stopV06ServiceOnce } from "./v06-service-control.ts";
 import type { V06ServiceControlPorts, V06StopDisposition } from "./v06-service-control.ts";
 import type { V06ServiceExecutionControl } from "../../contracts/src/v06-service.ts";
+// T11 (#614, AD-6): the evidence schema lives in the neutral leaf
+// ./v06-running-evidence.ts so the ENV003 registry can consume it without a
+// runtime edge into this module (cycle-break). Re-exported here unchanged so
+// every pre-extraction import path resolves to the SAME binding (F0).
+import type { V06RunningEvidence } from "./v06-running-evidence.ts";
+export { V06RunningEvidenceSchema } from "./v06-running-evidence.ts";
+export type { V06RunningEvidence } from "./v06-running-evidence.ts";
 
-/** Authenticated ENV003 wire payload; no caller-supplied extra authority. */
-export const V06RunningEvidenceSchema = z.object({
-  service_id: z.string().min(1).max(128),
-  env_id: z.string().min(1).max(128),
-  execution_id: z.string().min(1).max(128),
-  owner_id: z.string().min(1).max(128),
-  generation: z.number().int().positive(),
-  lease_id: z.string().min(1).max(128),
-  epoch: z.number().int().positive(),
-  agent_incarnation_id: z.string().min(1).max(128),
-  workload_container_id: z.string().min(1).max(256),
-  enforcer_id: z.string().min(1).max(128),
-  checked_at: z.string().datetime({ offset: true }),
-  live_container_and_gate_verified: z.literal(true),
-}).strict();
+/** Authenticated ENV003 wire payload; no caller-supplied extra authority.
+ * (Definition: ./v06-running-evidence.ts — re-exported above for
+ * compatibility; see that module for the schema.) */
 
-export interface V06RunningEvidence {
-  service_id: string; env_id: string; execution_id: string;
-  owner_id: string; generation: number; lease_id: string; epoch: number;
-  agent_incarnation_id: string; workload_container_id: string;
-  enforcer_id: string; checked_at: string;
-  live_container_and_gate_verified: true;
+/** Structural ENV003 registry port consumed by the running-evidence bridge
+ * (T11 #614: replaces the erased concrete-class Pick — same method shape). */
+export interface V06ServiceLifecycleRegistryPort {
+  listLiveEnvironmentAgents(): readonly LiveEnvironmentAgentRecord[];
 }
+
 type StoreRead = Pick<Store,
   "getEnvironment" | "getEnvironmentOwner" | "listEnvironmentHistory">;
 type ProductStore = Pick<SqliteStore,
@@ -57,7 +50,7 @@ export function acceptV06AuthenticatedServiceRunning(input: {
   now: () => string;
 }, deps: {
   store: StoreRead & ProductStore;
-  registry: Pick<EnvironmentAgentRegistry, "listLiveEnvironmentAgents">;
+  registry: V06ServiceLifecycleRegistryPort;
 }): { state: "READY"; revision: number } | { state: "DENIED"; reason: string } {
   const p = input.proof;
   const nowMs = Date.parse(input.now()), proofMs = Date.parse(p.checked_at);

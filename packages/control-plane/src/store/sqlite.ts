@@ -109,7 +109,9 @@ import type {
   RuntimeReferenceFact,
   Store,
 } from "./store-contract.ts";
-import type { ReuseCatalogPublicationRecord, ReuseCatalogRecord } from "../reuse-catalog.ts";
+// T11 (#614): neutral reuse-catalog record types resolve from the dedicated
+// leaf (cycle-break; F0 same single definitions).
+import type { ReuseCatalogPublicationRecord, ReuseCatalogRecord } from "./reuse-catalog-types.ts";
 
 export {
   EnvironmentStoreError,
