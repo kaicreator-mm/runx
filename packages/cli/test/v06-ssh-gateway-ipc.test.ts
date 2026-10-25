@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createConnection } from "node:net";
@@ -168,6 +168,21 @@ describe("stale Gateway auth socket cleanup on restart (T07)", () => {
       expect(await removeStaleV06GatewayAuthSocket({ socketPath })).toBe(true);
       expect(existsSync(socketPath)).toBe(false);
     } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+  it.skipIf(process.platform !== "linux")("never touches a live listener that denies the probe (fail closed on ambiguous probe errors)", async () => {
+    const x = await fixture();
+    try {
+      // A live listener whose socket denies this user (mode 000, as another
+      // account's intake would): the connect probe answers EACCES, which is
+      // NOT proof of death. The socket must be left untouched.
+      chmodSync(x.socketPath, 0o000);
+      expect(await removeStaleV06GatewayAuthSocket({ socketPath: x.socketPath })).toBe(false);
+      expect(existsSync(x.socketPath)).toBe(true);
+      // Restoring the mode brings the untouched listener back to service.
+      chmodSync(x.socketPath, 0o660);
+      expect(await queryV06SshAuthorizedKeys({ socketPath: x.socketPath, ...command }))
+        .toContain("permitopen");
+    } finally { await x.stop(); }
   });
   it.skipIf(process.platform !== "linux")("never touches a live listener", async () => {
     const x = await fixture();

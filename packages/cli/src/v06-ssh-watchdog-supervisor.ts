@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import {
   V06_SSH_WATCHDOG_ARG, V06_SSH_WATCHDOG_CHILD_FILE,
   V06_SSH_WATCHDOG_LOCK_FILE, V06_SSH_WATCHDOG_OPTIONS_FILE,
-  validateV06SshWatchdogFileOptions,
+  v06PidAlive, validateV06SshWatchdogFileOptions,
 } from "./v06-ssh-watchdog-child-protocol.ts";
 import type {
   V06SshSessionFencingOutcome, V06SshSystemdSession,
@@ -27,6 +27,28 @@ const clamp = (v: number, min: number, max: number) =>
   Math.floor(Math.min(Math.max(v, min), max));
 const HEARTBEAT_MIN = 250, HEARTBEAT_MAX = 60_000, HEARTBEAT_DEFAULT = 1_500;
 const TIMEOUT_MIN = 250, TIMEOUT_MAX = 30_000, TIMEOUT_DEFAULT = 8_000;
+
+/**
+ * Which child exits count as EXPECTED. A child-reported exit reason is
+ * evidence, not proof of an operator-requested stop: a heartbeat-timeout,
+ * a parent-lost cleanup, or even a controlled-stop performed by ANOTHER
+ * supervisor's restart are all guardian deaths this supervisor did not
+ * request — the composition must fail closed on them (close the intake,
+ * fence tracked sessions). Expected is limited to THIS supervisor's own
+ * stop() and the startup already-running refusal (exit 3, no guardian was
+ * started).
+ */
+export function classifyV06WatchdogChildExit(input: {
+  stopRequested: boolean;
+  exitCode: number | null;
+  reportedReason: string | null;
+}): { expected: boolean; reason: string | null } {
+  return {
+    expected: input.stopRequested || input.exitCode === 3,
+    reason: input.reportedReason ??
+      (input.exitCode === 3 ? "already-running" : null),
+  };
+}
 
 export interface V06SshWatchdogSupervisorOptions {
   run_id: string;
@@ -182,21 +204,9 @@ export function createV06SshWatchdogSupervisor(
     } catch { return null; }
   }
   function pidAlive(pidToCheck: number): boolean {
-    if (!Number.isInteger(pidToCheck) || pidToCheck <= 0) return false;
-    if (process.platform === "linux") {
-      // A zombie still answers kill(pid, 0); /proc shows the real state.
-      // A zombie holder has already exited (its graceful cleanup ran), so
-      // awaiting its exit or judging its liveness must treat it as dead —
-      // otherwise an unreaped holder wedges the controlled restart for the
-      // whole graceful window and then fails identity proof on its empty
-      // /proc cmdline.
-      try {
-        const stat = readFileSync(`/proc/${pidToCheck}/stat`, "utf8");
-        return stat.slice(stat.lastIndexOf(")") + 2).trimStart().split(" ")[0] !== "Z";
-      } catch { return false; }
-    }
-    try { process.kill(pidToCheck, 0); return true; }
-    catch (err) { return (err as NodeJS.ErrnoException).code === "EPERM"; }
+    // Fail-closed and zombie-aware: an unreaped zombie holder is dead, but
+    // an unreadable /proc (EACCES/hidepid/transient) is NOT proof of death.
+    return v06PidAlive(pidToCheck);
   }
 
   async function awaitPidExit(pidToCheck: number, deadlineMs: number): Promise<boolean> {
@@ -338,103 +348,124 @@ export function createV06SshWatchdogSupervisor(
     if (phase === "running" && child != null && child.exitCode == null) {
       return { state: "READY", pid: pid ?? -1 };
     }
-    if (phase === "starting") return { state: "BLOCKED", reason: "watchdog start already in progress" };
-    const validated = validateV06SshWatchdogFileOptions({
-      run_id: options.run_id,
-      run_dir: options.run_dir,
-      driver_module_path: options.driver_module_path,
-      heartbeat_ms: heartbeat,
-      request_timeout_ms: requestTimeout,
-      sweep_interval_ms: options.sweep_interval_ms ?? 30_000,
-      sweep_batch_limit: options.sweep_batch_limit ?? 64,
-    });
-    if (validated == null) {
-      return { state: "BLOCKED", reason: "unsafe ssh watchdog options (run dir/driver path)" };
+    if (phase === "starting") {
+      return { state: "BLOCKED", reason: "watchdog start already in progress" };
     }
-    // Single-instance with a CONTROLLED RESTART path: a live holder for
-    // this run dir is identity-verified, stopped gracefully and awaited
-    // before the replacement forks. An unproven holder (foreign pid or
-    // unverifiable platform) is never killed — start() refuses instead.
-    const holder = lockHolderPid();
-    if (holder != null && pidAlive(holder)) {
-      const stopped = await stopVerifiedHolder(holder,
-        join(options.run_dir, V06_SSH_WATCHDOG_LOCK_FILE));
-      if (!stopped.ok) return { state: "BLOCKED", reason: stopped.reason };
-    }
-    if (holder != null) {
-      try { rmSync(join(options.run_dir, V06_SSH_WATCHDOG_LOCK_FILE), { force: true }); } catch { /* child re-checks */ }
-    }
-    mkdirSync(options.run_dir, { recursive: true });
-    const optionsPath = join(options.run_dir, V06_SSH_WATCHDOG_OPTIONS_FILE);
-    writeFileSync(optionsPath, JSON.stringify(validated));
-
+    // Serialize BEFORE the first await: everything up to the fork that can
+    // block (holder identity proof, signal, exit await) must never run
+    // twice for one restart — a second concurrent start() observes the
+    // in-progress phase and refuses instead of verifying/stopping the same
+    // holder in parallel.
     phase = "starting";
-    stopRequested = false;
-    pendingExitReason = null;
-    const started = new Promise<V06SshWatchdogStartResult>((resolve) => { resolveStart = resolve; });
-    child = fork(childModule, [V06_SSH_WATCHDOG_ARG, optionsPath], {
-      detached: true,
-      execArgv: [],
-      env: { ...process.env },
-      stdio: ["ignore", "ignore", "ignore", "ipc"],
-    });
-    child.unref();
-    child.on("message", (raw) => { void onChildMessage(raw); });
-    // Protocol: the parent opens with hello; the child answers ready and
-    // then requires the parent heartbeat for the whole lifetime. The hello
-    // is retried until the ready ack (first-send races are tolerated).
-    let helloRetries = 0;
-    helloRetryTimer = setInterval(() => {
-      helloRetries += 1;
-      if (helloRetries > 100 || !send({ t: "hello", run_id: options.run_id })) {
-        if (helloRetryTimer != null) { clearInterval(helloRetryTimer); helloRetryTimer = null; }
+    try {
+      const validated = validateV06SshWatchdogFileOptions({
+        run_id: options.run_id,
+        run_dir: options.run_dir,
+        driver_module_path: options.driver_module_path,
+        heartbeat_ms: heartbeat,
+        request_timeout_ms: requestTimeout,
+        sweep_interval_ms: options.sweep_interval_ms ?? 30_000,
+        sweep_batch_limit: options.sweep_batch_limit ?? 64,
+      });
+      if (validated == null) {
+        phase = "idle";
+        return { state: "BLOCKED", reason: "unsafe ssh watchdog options (run dir/driver path)" };
       }
-    }, 100);
-    helloRetryTimer.unref();
-    send({ t: "hello", run_id: options.run_id });
-    child.on("exit", (exitCode) => {
-      clearHeartbeat();
-      settlePending();
-      const expected = stopRequested || pendingExitReason != null || exitCode === 3;
-      const wasRunning = phase === "running";
-      phase = stopRequested ? "stopped" : "idle";
-      pid = null;
-      if (resolveStart != null) {
-        const effectiveReason = pendingExitReason ??
-          (exitCode === 3 ? "already-running" : null);
-        resolveStart({
-          state: "BLOCKED",
-          reason: effectiveReason === "already-running"
-            ? "watchdog already running for this run dir"
-            : "watchdog child exited before handshake (" +
-              (effectiveReason ?? "exit " + String(exitCode)) + ")",
+      // Single-instance with a CONTROLLED RESTART path: a live holder for
+      // this run dir is identity-verified, stopped gracefully and awaited
+      // before the replacement forks. An unproven holder (foreign pid or
+      // unverifiable platform) is never killed — start() refuses instead.
+      const holder = lockHolderPid();
+      if (holder != null && pidAlive(holder)) {
+        const stopped = await stopVerifiedHolder(holder,
+          join(options.run_dir, V06_SSH_WATCHDOG_LOCK_FILE));
+        if (!stopped.ok) {
+          phase = "idle";
+          return { state: "BLOCKED", reason: stopped.reason };
+        }
+      }
+      if (holder != null) {
+        try { rmSync(join(options.run_dir, V06_SSH_WATCHDOG_LOCK_FILE), { force: true }); } catch { /* child re-checks */ }
+      }
+      mkdirSync(options.run_dir, { recursive: true });
+      const optionsPath = join(options.run_dir, V06_SSH_WATCHDOG_OPTIONS_FILE);
+      writeFileSync(optionsPath, JSON.stringify(validated));
+
+      stopRequested = false;
+      pendingExitReason = null;
+      const started = new Promise<V06SshWatchdogStartResult>((resolve) => { resolveStart = resolve; });
+      child = fork(childModule, [V06_SSH_WATCHDOG_ARG, optionsPath], {
+        detached: true,
+        execArgv: [],
+        env: { ...process.env },
+        stdio: ["ignore", "ignore", "ignore", "ipc"],
+      });
+      child.unref();
+      child.on("message", (raw) => { void onChildMessage(raw); });
+      // Protocol: the parent opens with hello; the child answers ready and
+      // then requires the parent heartbeat for the whole lifetime. The hello
+      // is retried until the ready ack (first-send races are tolerated).
+      let helloRetries = 0;
+      helloRetryTimer = setInterval(() => {
+        helloRetries += 1;
+        if (helloRetries > 100 || !send({ t: "hello", run_id: options.run_id })) {
+          if (helloRetryTimer != null) { clearInterval(helloRetryTimer); helloRetryTimer = null; }
+        }
+      }, 100);
+      helloRetryTimer.unref();
+      send({ t: "hello", run_id: options.run_id });
+      child.on("exit", (exitCode) => {
+        clearHeartbeat();
+        settlePending();
+        const classification = classifyV06WatchdogChildExit({
+          stopRequested, exitCode, reportedReason: pendingExitReason,
         });
+        const expected = classification.expected;
+        const wasRunning = phase === "running";
+        phase = stopRequested ? "stopped" : "idle";
+        pid = null;
+        if (resolveStart != null) {
+          const effectiveReason = classification.reason;
+          resolveStart({
+            state: "BLOCKED",
+            reason: effectiveReason === "already-running"
+              ? "watchdog already running for this run dir"
+              : "watchdog child exited before handshake (" +
+                (effectiveReason ?? "exit " + String(exitCode)) + ")",
+          });
+          resolveStart = null;
+        }
+        if (resolveStop != null) { resolveStop(); resolveStop = null; }
+        if (wasRunning || expected) {
+          onEvent({ t: "child-exit", exit_code: exitCode, expected,
+            reason: classification.reason });
+        }
+      });
+      const startGuard = setTimeout(() => {
+        if (phase !== "starting" || resolveStart == null) return;
+        resolveStart({ state: "BLOCKED", reason: "watchdog handshake timeout" });
         resolveStart = null;
+        killChild();
+      }, requestTimeout);
+      const result = await started;
+      clearTimeout(startGuard);
+      if (result.state === "READY") {
+        phase = "running";
+        lastPongAt = Date.now();
+        heartbeatTimer = setInterval(() => { send({ t: "ping" }); }, heartbeat);
+        heartbeatTimer.unref();
+      } else {
+        phase = "idle";
+        killChild();
       }
-      if (resolveStop != null) { resolveStop(); resolveStop = null; }
-      if (wasRunning || expected) {
-        onEvent({ t: "child-exit", exit_code: exitCode, expected,
-          reason: pendingExitReason ?? (exitCode === 3 ? "already-running" : null) });
-      }
-    });
-    const startGuard = setTimeout(() => {
-      if (phase !== "starting" || resolveStart == null) return;
-      resolveStart({ state: "BLOCKED", reason: "watchdog handshake timeout" });
-      resolveStart = null;
-      killChild();
-    }, requestTimeout);
-    const result = await started;
-    clearTimeout(startGuard);
-    if (result.state === "READY") {
-      phase = "running";
-      lastPongAt = Date.now();
-      heartbeatTimer = setInterval(() => { send({ t: "ping" }); }, heartbeat);
-      heartbeatTimer.unref();
-    } else {
+      return result;
+    } catch (err) {
+      // Every exception path resets the phase: a failed start must never
+      // leave the supervisor stuck "starting" (all later starts refused).
       phase = "idle";
       killChild();
+      throw err;
     }
-    return result;
   }
 
   async function stop(): Promise<void> {

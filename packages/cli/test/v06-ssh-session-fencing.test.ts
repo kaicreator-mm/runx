@@ -140,6 +140,125 @@ describe("SSH S3 narrow per-grant OS/systemd session fencing", () => {
   });
 });
 
+describe("bind/revoke linearization (T07 R5)", () => {
+  async function until(cond: () => boolean, ms = 2000): Promise<void> {
+    const deadline = Date.now() + ms;
+    while (!cond()) {
+      if (Date.now() > deadline) throw new Error("linearization condition not reached");
+      await new Promise((r) => setTimeout(r, 5));
+    }
+  }
+  function linearRig() {
+    const active = new Set(["runx-ssh@one.service"]);
+    const store = new Map<string, V06SshAccessGrant>([["grant-a", { ...grant }]]);
+    let readCalls = 0;
+    let attestCalls = 0;
+    let releaseParked: (() => void) | null = null;
+    const parkedAt = { read: -1, attest: -1 };
+    const fencer = createV06SshSessionFencer({
+      readGrant: async (id: string) => {
+        readCalls += 1;
+        if (readCalls === parkedAt.read) {
+          await new Promise<void>((r) => { releaseParked = r; });
+        }
+        return store.get(id) ?? null;
+      },
+      isStillAdmitted: async () => true,
+      attestUnit: async (s: { unit: string }) => {
+        attestCalls += 1;
+        if (attestCalls === parkedAt.attest) {
+          await new Promise<void>((r) => { releaseParked = r; });
+        }
+        return active.has(s.unit);
+      },
+      unitAlive: async (u: string) => active.has(u),
+      terminateUnit: async (u: string) =>
+        active.delete(u) ? "TERMINATED" as const : "ALREADY_GONE" as const,
+      now: () => now,
+    });
+    return {
+      active, store, fencer,
+      get readCalls() { return readCalls; },
+      get attestCalls() { return attestCalls; },
+      parkRead(n: number) { parkedAt.read = n; },
+      parkAttest(n: number) { parkedAt.attest = n; },
+      release() { releaseParked?.(); },
+    };
+  }
+
+  it("revoke committing after the binding lands but before the post-set check fences the unit, and the bind is denied", async () => {
+    const x = linearRig();
+    // Park the bind's POST-SET readGrant (the 3rd read): by then the
+    // binding is already recorded, but the grant has not been re-proven.
+    x.parkRead(3);
+    const bound = x.fencer.bind(grant, session("one"));
+    await until(() => x.readCalls >= 3);
+    // The revoke commits NOW: it sees the landed binding and fences it.
+    x.store.set("grant-a", { ...grant, state: "REVOKED", revision: 2 });
+    const fenced = await x.fencer.fenceGrant("grant-a");
+    expect(fenced).toMatchObject([{
+      state: "FENCED", unit: "runx-ssh@one.service", grant_id: "grant-a",
+    }]);
+    expect(x.active.has("runx-ssh@one.service")).toBe(false);
+    // Let the parked post-set check observe the revoked store: the bind
+    // must take its own binding back and deny (no keyline for a revoked
+    // grant). Without the post-set check this bind returned BOUND.
+    x.release();
+    expect(await bound).toMatchObject({ state: "DENIED" });
+    expect(x.fencer.knownUnitCount()).toBe(0);
+  });
+
+  it("a revoke that lands before the set observes no binding; the post-set check still denies the bind", async () => {
+    const x = linearRig();
+    // Park the SECOND pre-set readGrant: no binding exists yet, so the
+    // revoke legitimately observes nothing (ALREADY_GONE) and must still
+    // win the race.
+    x.parkRead(2);
+    const bound = x.fencer.bind(grant, session("one"));
+    await until(() => x.readCalls >= 2);
+    x.store.set("grant-a", { ...grant, state: "REVOKED", revision: 2 });
+    expect(await x.fencer.fenceGrant("grant-a")).toEqual([]); // nothing bound yet
+    x.release();
+    expect(await bound).toMatchObject({ state: "DENIED" });
+    expect(x.fencer.knownUnitCount()).toBe(0);
+    expect(x.active.size).toBe(1); // nothing was ever terminated
+  });
+
+  it("two concurrent binds of different grants for one unit: exactly one wins, never last-writer-wins", async () => {
+    const x = linearRig();
+    const other: V06SshAccessGrant = {
+      ...grant, grant_id: "grant-b", client_gateway_key_fingerprint: fp("d"),
+    };
+    x.store.set("grant-b", other);
+    // Park BOTH binds at their first OS attest: both legitimately pass the
+    // pre-await existing check while the map is still empty.
+    x.parkAttest(1);
+    x.parkAttest(2);
+    const first = x.fencer.bind(grant, session("one"));
+    const second = x.fencer.bind(other, session("one"));
+    await until(() => x.attestCalls >= 2);
+    x.release();
+    const [a, b] = await Promise.all([first, second]);
+    expect([a.state, b.state].sort()).toEqual(["BOUND", "DENIED"]);
+    expect(x.fencer.knownUnitCount()).toBe(1);
+    // The first linearized bind (grant-a) owns the unit: fencing grant-b
+    // finds nothing, fencing grant-a kills exactly it.
+    expect(await x.fencer.fenceGrant("grant-b")).toEqual([]);
+    expect((await x.fencer.fenceGrant("grant-a"))[0])
+      .toMatchObject({ state: "FENCED", unit: "runx-ssh@one.service" });
+    expect(x.active.size).toBe(0);
+  });
+
+  it("a revoke committing after the post-set check still sees the binding and fences it", async () => {
+    const x = linearRig();
+    expect(await x.fencer.bind(grant, session("one"))).toMatchObject({ state: "BOUND" });
+    x.store.set("grant-a", { ...grant, state: "REVOKED", revision: 2 });
+    expect((await x.fencer.fenceGrant("grant-a"))[0]).toMatchObject({ state: "FENCED" });
+    expect(x.active.size).toBe(0);
+    expect(x.fencer.knownUnitCount()).toBe(0);
+  });
+});
+
 describe("SSH S3 sweep freshness economics (T07 #539 re-derivation)", () => {
   it("performs exactly ONE fresh CP read per bound unit per sweep and preserves verdicts", async () => {
     const x = rig();

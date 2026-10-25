@@ -148,10 +148,35 @@ export function createV06SshSessionFencer(ports: V06SshSessionFencingPorts) {
       } catch {
         return { state: "UNAVAILABLE", reason: "OS or CP authority unavailable" };
       }
+      // Linearization guard, synchronous AFTER the async pre-checks: two
+      // concurrent binds of different grants for one unit both pass the
+      // pre-await existing check above (the map cannot change while they
+      // await). Only a second synchronous recheck here preserves
+      // one-unit/one-grant — the first bind to reach this point wins.
+      const existingNow = units.get(session.unit);
+      if (existingNow != null && (existingNow.grant_id !== g.grant_id ||
+          existingNow.grant_revision !== g.revision ||
+          existingNow.session.cgroup !== session.cgroup ||
+          existingNow.session.invocation_id !== session.invocation_id)) {
+        return { state: "DENIED", reason: "systemd unit already bound to different grant" };
+      }
       units.set(session.unit, {
         session, grant_id: g.grant_id, grant_revision: g.revision,
         grant_key: g.client_gateway_key_fingerprint,
       });
+      // Post-set currentness closes the revoke-vs-bind race: a revoke can
+      // CAS and fence between the last pre-set check and this set, observe
+      // no binding (ALREADY_GONE) and leave this bind to admit a revoked
+      // grant. A revoke committing AFTER this check sees the binding in the
+      // map and fences it; one committing before fails this check.
+      if (!(await stillCurrent(g))) {
+        const landed = units.get(session.unit);
+        if (landed != null && landed.grant_id === g.grant_id &&
+            landed.grant_revision === g.revision) {
+          units.delete(session.unit);
+        }
+        return { state: "DENIED", reason: "grant revoked during admission" };
+      }
       return { state: "BOUND", unit: session.unit, grant_id: g.grant_id };
     },
     /** Call when one Grant is revoked, expired or owner/Lease epoch changes. */

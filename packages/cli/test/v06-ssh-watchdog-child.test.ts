@@ -352,6 +352,128 @@ describe("independent OS watchdog child (T07)", () => {
     } finally { x.close(); rmSync(x.dir, { recursive: true, force: true }); }
   });
 
+  it("fails a new bind closed once cleanup has started", async () => {
+    const x = await rig();
+    try {
+      x.io.deliver({ t: "hello", run_id: "wd-test-1" });
+      await waitFor(() => x.io.sent.find((m) => m.t === "ready") ?? null, 2000);
+      const stopping = x.run;
+      // Deliver a bind while the controlled cleanup is in flight: it must
+      // fail closed immediately and never fence the never-bound unit.
+      x.state.set("runx-ssh@late.service", { alive: true, invocation_id: "b".repeat(32) });
+      x.io.deliver({ t: "stop" });
+      x.io.deliver({ t: "bind", id: 9, grant, session: unitSession("late") });
+      const res = await waitFor(() =>
+        x.io.sent.find((m) => m.t === "bind:res" && m.id === 9) ?? null, 2000);
+      expect(res).toMatchObject({
+        t: "bind:res", id: 9,
+        outcome: { state: "UNAVAILABLE", reason: "watchdog cleanup in progress" },
+      });
+      const stopped = await stopping;
+      expect(stopped.reason).toBe("stopped");
+      if (stopped.reason !== "stopped") throw new Error("unreachable");
+      expect(stopped.receipt).toMatchObject({ verified_kills: 0, remaining_bound: 0 });
+      expect(x.state.get("runx-ssh@late.service")?.alive).toBe(true);
+      expect(existsSync(x.lockPath)).toBe(false);
+    } finally { x.close(); rmSync(x.dir, { recursive: true, force: true }); }
+  });
+
+  it("cleanup starting while a bind is in flight fails the bind closed and the drain still fences the landed binding", async () => {
+    const x = await rig();
+    let stopLoop = false;
+    try {
+      x.io.deliver({ t: "hello", run_id: "wd-test-1" });
+      await waitFor(() => x.io.sent.find((m) => m.t === "ready") ?? null, 2000);
+
+      // Answer CP reads automatically, but hold the bind's POST-SET
+      // readGrant (the 3rd read): by then the fencer has already recorded
+      // the binding, so the interleaving exercises "cleanup wins while the
+      // admission is awaited". The held read is never answered: cleanup's
+      // failAllCpPending rejects it closed.
+      const answered = new Set<number>();
+      let readGrants = 0;
+      let heldDone: (() => void) | null = null;
+      const held = new Promise<void>((r) => { heldDone = r; });
+      const answerLoop = (async () => {
+        for (let round = 0; round < 600 && !stopLoop; round++) {
+          for (const m of x.io.sent) {
+            if (m.t !== "cp-read" || answered.has(m.id as number)) continue;
+            if (m.kind === "readGrant") {
+              readGrants += 1;
+              if (readGrants === 3) {
+                answered.add(m.id as number);
+                heldDone!();
+                continue; // hold forever; cleanup rejects it
+              }
+            }
+            answered.add(m.id as number);
+            x.io.deliver({
+              t: "cp-read:res", id: m.id, ok: true,
+              value: m.kind === "readGrant" ? x.authority.readGrant(String(m.key)) : true,
+            });
+          }
+          await new Promise((r) => setTimeout(r, 5));
+        }
+      })();
+      x.io.deliver({ t: "bind", id: 1, grant, session: unitSession("victim") });
+      await held;
+
+      // Cleanup wins the race while the bind's post-set check is parked.
+      x.io.deliver({ t: "stop" });
+      const stopped = await x.run;
+      expect(stopped.reason).toBe("stopped");
+      if (stopped.reason !== "stopped") throw new Error("unreachable");
+      // The landed binding was fenced by the drain and is receipted.
+      expect(stopped.receipt).toMatchObject({
+        reason: "controlled-stop", verified_kills: 1, unconfirmed: 0, remaining_bound: 0,
+      });
+      expect(stopped.receipt?.units).toEqual([{
+        unit: "runx-ssh@victim.service", grant_id: "grant-a",
+        outcome: "FENCED", verified: true,
+      }]);
+      // The in-flight admission fails closed — never BOUND — even though
+      // its fencer work had already landed.
+      await waitFor(() => x.io.sent.find((m) => m.t === "bind:res") ?? null, 2000);
+      const bindRes = x.io.sent.find((m) => m.t === "bind:res") as
+        { outcome: { state: string } };
+      expect(bindRes.outcome.state).not.toBe("BOUND");
+      expect(x.state.get("runx-ssh@victim.service")?.alive).toBe(false);
+      expect(x.state.get("runx-ssh@bystander.service")?.alive).toBe(true);
+      // Receipt is published tmp+rename: no torn tmp file remains, and the
+      // lock was released.
+      expect(existsSync(x.receiptPath + ".tmp")).toBe(false);
+      expect(existsSync(x.lockPath)).toBe(false);
+    } finally {
+      stopLoop = true;
+      x.close();
+      rmSync(x.dir, { recursive: true, force: true });
+    }
+  });
+
+  it("lock release never unlinks a replacement holder's lock", async () => {
+    const x = await rig();
+    try {
+      x.io.deliver({ t: "hello", run_id: "wd-test-1" });
+      await waitFor(() => x.io.sent.find((m) => m.t === "ready") ?? null, 2000);
+      // A replacement watchdog takes over: it removes the stale lock file
+      // and writes its OWN record before this child releases.
+      writeFileSync(x.lockPath, JSON.stringify({
+        pid: 424_242, run_id: "replacement", started_at: new Date().toISOString(),
+      }));
+      x.io.deliver({ t: "stop" });
+      const stopped = await x.run;
+      expect(stopped.reason).toBe("stopped");
+      // The replacement's lock survived this child's release.
+      expect(existsSync(x.lockPath)).toBe(true);
+      expect(JSON.parse(readFileSync(x.lockPath, "utf8")))
+        .toMatchObject({ pid: 424_242, run_id: "replacement" });
+    } finally {
+      rmSync(x.lockPath, { force: true });
+      x.close();
+      rmSync(x.dir, { recursive: true, force: true });
+    }
+  });
+
   it("exits quietly when the parent never says hello (nothing is guarded)", async () => {
     const x = await rig({ request_timeout_ms: 250 });
     try {

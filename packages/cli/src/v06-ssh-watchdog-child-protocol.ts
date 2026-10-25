@@ -8,6 +8,7 @@
  * authority locally — grant/currentness reads are IPC round-trips whose
  * failure is a fail-closed stale verdict.
  */
+import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import type { V06SshSystemdSession } from "./v06-ssh-session-fencing.ts";
 
@@ -67,6 +68,33 @@ export const WATCHDOG_HEARTBEAT_MIN = 250, WATCHDOG_HEARTBEAT_MAX = 60_000, WATC
 export const WATCHDOG_TIMEOUT_MIN = 250, WATCHDOG_TIMEOUT_MAX = 30_000, WATCHDOG_TIMEOUT_DEFAULT = 8_000;
 export const WATCHDOG_SWEEP_MIN = 200, WATCHDOG_SWEEP_MAX = 3_600_000, WATCHDOG_SWEEP_DEFAULT = 30_000;
 export const WATCHDOG_BATCH_MIN = 1, WATCHDOG_BATCH_MAX = 256, WATCHDOG_BATCH_DEFAULT = 64;
+
+/**
+ * Zombie-aware, FAIL-CLOSED pid liveness. A pid is proven dead ONLY when
+ * /proc shows state Z (already exited, awaiting reap) or the signal probe
+ * answers ESRCH. An unreadable /proc (EACCES, hidepid, transient IO error)
+ * is NOT proof of death: fall back to kill(pid, 0), where EPERM means the
+ * process exists (owned by another user) and any other failure keeps the
+ * fail-closed alive verdict. Seams are test-only injection points.
+ */
+export function v06PidAlive(pid: number, seams: {
+  readStat?: (pid: number) => string;
+  kill0?: (pid: number) => void;
+} = {}): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  if (process.platform === "linux" || seams.readStat != null) {
+    const readStat = seams.readStat ?? ((p: number) => readFileSync(`/proc/${p}/stat`, "utf8"));
+    try {
+      const stat = readStat(pid);
+      return stat.slice(stat.lastIndexOf(")") + 2).trimStart().split(" ")[0] !== "Z";
+    } catch {
+      // Ambiguous: /proc unreadable is not proof of death — probe on.
+    }
+  }
+  const kill0 = seams.kill0 ?? ((p: number) => { process.kill(p, 0); });
+  try { kill0(pid); return true; }
+  catch (err) { return (err as NodeJS.ErrnoException).code !== "ESRCH"; }
+}
 
 const safePath = (raw: unknown, max: number): raw is string =>
   typeof raw === "string" && isAbsolute(raw) && !raw.includes("..") &&

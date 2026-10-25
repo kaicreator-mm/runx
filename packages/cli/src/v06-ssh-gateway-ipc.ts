@@ -169,12 +169,34 @@ export async function removeStaleV06GatewayAuthSocket(input: {
       probe.destroy();
       resolve(true);
     });
-    probe.once("error", () => {
+    probe.once("error", (err: NodeJS.ErrnoException) => {
       clearTimeout(timeout);
-      resolve(false);
+      // NOT every probe error proves death. Only positively-dead verdicts
+      // may authorize unlink: ECONNREFUSED (socket file present, no
+      // listener) or ENOENT (the file raced away mid-probe; the identity
+      // recheck below re-verifies the path). EACCES/EPERM (a live listener
+      // whose socket denies this user — e.g. mode 000 under another
+      // account) and every other ambiguous error fail closed: the socket
+      // is left untouched.
+      resolve(err.code !== "ECONNREFUSED" && err.code !== "ENOENT");
     });
   });
   if (live) return false;
+  // Identity recheck immediately before the destructive step: the dead
+  // verdict above belongs to the file we lstat'ed. If the path now refers
+  // to a different inode (a replacement listener bound between the probe
+  // and this unlink) or is no longer a socket, a foreign or live entry
+  // must never be deleted.
+  let now: ReturnType<typeof lstatSync>;
+  try {
+    now = lstatSync(input.socketPath);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return true; // raced away on its own
+    throw err;
+  }
+  if (!now.isSocket() || now.dev !== stats.dev || now.ino !== stats.ino) {
+    return false;
+  }
   try {
     unlinkSync(input.socketPath);
     return true;

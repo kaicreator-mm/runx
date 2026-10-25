@@ -15,14 +15,14 @@
  * watchdog for the same run dir; a lock whose recorded pid is provably dead
  * is taken over.
  */
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { createV06SshSessionFencer, startV06SshSweepWatchdog } from "./v06-ssh-session-fencing.ts";
 import type { V06SshSessionFencingOutcome, V06SshSystemdSession } from "./v06-ssh-session-fencing.ts";
 import type { V06SshAccessGrant } from "../../contracts/src/v06-ssh-access.ts";
 import {
   V06_SSH_WATCHDOG_ARG, V06_SSH_WATCHDOG_RECEIPT_FILE,
-  validateV06SshWatchdogFileOptions,
+  validateV06SshWatchdogFileOptions, v06PidAlive,
 } from "./v06-ssh-watchdog-child-protocol.ts";
 import type {
   V06SshWatchdogChildIo, V06SshWatchdogChildOptions, V06SshWatchdogChildResult,
@@ -42,18 +42,10 @@ export type {
 const MAX_CLEANUP_ROUNDS = 64;
 
 function pidAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  if (process.platform === "linux") {
-    // A zombie still answers kill(pid, 0); /proc shows the real state. A
-    // zombie holder has already exited and released everything, so a lock
-    // takeover must treat it as dead, never as a live watchdog.
-    try {
-      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-      return stat.slice(stat.lastIndexOf(")") + 2).trimStart().split(" ")[0] !== "Z";
-    } catch { return false; }
-  }
-  try { process.kill(pid, 0); return true; }
-  catch (err) { return (err as NodeJS.ErrnoException).code === "EPERM"; }
+  // Fail-closed and zombie-aware (shared semantics with the supervisor):
+  // only /proc state Z or a proven ESRCH counts as dead; an unreadable
+  // /proc is not proof of death.
+  return v06PidAlive(pid);
 }
 
 async function defaultDriverLoader(modulePath: string): Promise<V06SshWatchdogOsDriver> {
@@ -84,7 +76,19 @@ async function acquireLock(runDir: string, runId: string, lockFile: string,
       return {
         release(): void {
           try { closeSync(fd); } catch { /* already closed */ }
-          try { rmSync(lockPath, { force: true }); } catch { /* best effort */ }
+          // Never unlink a REPLACEMENT holder's lock: a takeover deletes
+          // the stale file and creates a fresh one; unlinking blindly
+          // could remove that replacement's lock and admit a second
+          // watchdog for the run dir. Only remove the file while it still
+          // records OUR pid and run id.
+          try {
+            const recorded = JSON.parse(readFileSync(lockPath, "utf8")) as {
+              pid?: unknown; run_id?: unknown;
+            };
+            if (recorded.pid === process.pid && recorded.run_id === runId) {
+              rmSync(lockPath, { force: true });
+            }
+          } catch { /* lock already gone: nothing to release */ }
         },
       };
     } catch (err) {
@@ -192,6 +196,10 @@ export async function runV06SshWatchdogChild(
   }
 
   const bindings = new Map<string, { grant_id: string; session: V06SshSystemdSession }>();
+  // Admissions in flight: cleanup must not finish (and publish its receipt)
+  // while a bind could still land a binding — the drain loop below waits
+  // for these as well as for the fencer map to empty.
+  let inFlightBinds = 0;
   const fencer = createV06SshSessionFencer({
     readGrant: async (id) => (await cpRequest("readGrant", id)) as V06SshAccessGrant | null,
     isStillAdmitted: async (grant) =>
@@ -202,8 +210,21 @@ export async function runV06SshWatchdogChild(
     now: () => new Date().toISOString(),
   });
   let ticks = 0;
+  // While a cleanup is running, every fence must be accounted in the
+  // cleanup's outcome list (and therefore its receipt) — including kills
+  // performed by a periodic sweep tick that STARTED before the cleanup
+  // (it may be inside fencer.sweep right now; its outcomes merge here when
+  // it completes).
+  let cleanupCollect: V06SshSessionFencingOutcome[] | null = null;
   const sweep = startV06SshSweepWatchdog({
-    fencer,
+    fencer: {
+      sweep: async (batchLimit?: number) => {
+        const outcomes = await fencer.sweep(batchLimit);
+        if (cleanupCollect != null) cleanupCollect.push(...outcomes);
+        return outcomes;
+      },
+      knownUnitCount: () => fencer.knownUnitCount(),
+    },
     intervalMs: options.sweep_interval_ms,
     batchLimit: options.sweep_batch_limit,
     onTick: () => { ticks += 1; },
@@ -241,28 +262,51 @@ export async function runV06SshWatchdogChild(
     if (cleanupStarted) return;
     cleanupStarted = true;
     failAllCpPending();
+    const outcomes: V06SshSessionFencingOutcome[] = [];
+    // From this point every fence — the drain below or a periodic sweep
+    // tick completing (it may have started earlier) — merges into this
+    // list and therefore into the receipt.
+    cleanupCollect = outcomes;
+    // Serialize with the periodic sweep: stop the timer and await any
+    // in-flight tick so no sweep interleaves with the drain (both drive
+    // the same fencer map). No deadlock: pending CP reads were just failed
+    // closed, so an in-flight tick can always complete.
+    await sweep.stop();
     // Unconditionally fence EVERY bound unit — drainBindings() never consults
     // CP currentness. On a controlled stop the parent CP is still alive and
     // would keep admitting these very sessions; on parent loss no grant is
     // provable at all. Either way the guard going away must take its guarded
     // sessions with it. Each kill re-attests the exact invocation and
     // verifies the unit is gone; unconfirmed outcomes stay UNKNOWN (and
-    // remaining_bound) in the receipt.
-    const outcomes: V06SshSessionFencingOutcome[] = [];
+    // remaining_bound) in the receipt. In-flight binds are awaited too: a
+    // bind that lands a binding during cleanup is fenced by a later round
+    // and reported UNAVAILABLE (never BOUND).
     let rounds = 0;
-    while (fencer.knownUnitCount() > 0 && rounds < MAX_CLEANUP_ROUNDS) {
+    while ((fencer.knownUnitCount() > 0 || inFlightBinds > 0) &&
+           rounds < MAX_CLEANUP_ROUNDS) {
       rounds += 1;
       outcomes.push(...await fencer.drainBindings(options.sweep_batch_limit));
+      if (fencer.knownUnitCount() === 0 && inFlightBinds > 0) await sleep(10);
     }
-    const verified = outcomes.filter((o) => o.state === "FENCED").length;
-    const unconfirmed = outcomes.filter((o) => o.state === "UNKNOWN").length;
+    // One unit, one verdict: a unit can be raced by both the last sweep
+    // tick and the drain; keep the strongest outcome per unit.
+    const byUnit = new Map<string, V06SshSessionFencingOutcome>();
+    for (const o of outcomes) {
+      const prev = byUnit.get(o.unit);
+      if (prev == null || (prev.state !== "FENCED" && o.state === "FENCED")) {
+        byUnit.set(o.unit, o);
+      }
+    }
+    const finalOutcomes = [...byUnit.values()];
+    const verified = finalOutcomes.filter((o) => o.state === "FENCED").length;
+    const unconfirmed = finalOutcomes.filter((o) => o.state === "UNKNOWN").length;
     const receipt: V06SshWatchdogReceipt = {
       schema: "runx/v06-ssh-watchdog-receipt/v1",
       run_id: options.run_id,
       pid: process.pid,
       reason,
       finished_at: new Date().toISOString(),
-      units: outcomes.map((o) => ({
+      units: finalOutcomes.map((o) => ({
         unit: o.unit, grant_id: o.grant_id, outcome: o.state,
         verified: o.state === "FENCED",
       })),
@@ -272,7 +316,10 @@ export async function runV06SshWatchdogChild(
     };
     let receiptWritten = false;
     try {
-      writeFileSync(receiptPath, JSON.stringify(receipt, null, 1));
+      // Publish tmp+rename: receipt readers must never observe torn JSON.
+      const tmpPath = receiptPath + ".tmp";
+      writeFileSync(tmpPath, JSON.stringify(receipt, null, 1));
+      renameSync(tmpPath, receiptPath);
       receiptWritten = true;
     } catch { /* best effort: surfaced through the exit code */ }
     pruneBindings(outcomes);
@@ -281,7 +328,10 @@ export async function runV06SshWatchdogChild(
       ? { reason: "stopped", exit_code: exitCode, receipt: receiptWritten ? receipt : null }
       : { reason: "parent-lost", exit_code: exitCode, receipt: receiptWritten ? receipt : null };
     try {
-      io.send({ t: "exit", reason: result.reason, exit_code: exitCode, notes });
+      // Report the RECEIPT reason (controlled-stop / ipc-lost /
+      // heartbeat-timeout): it is the precise evidence the supervisor
+      // classifies on, unlike the coarser result reason "stopped".
+      io.send({ t: "exit", reason, exit_code: exitCode, notes });
     } catch { /* parent gone */ }
     releaseAndFinish(result);
   };
@@ -315,18 +365,38 @@ export async function runV06SshWatchdogChild(
         return;
       }
       case "bind": {
+        if (cleanupStarted || finished) {
+          // The guard is going away: a new admission must fail closed and
+          // never leave a session bound to a dying watchdog.
+          try {
+            io.send({
+              t: "bind:res", id: msg.id,
+              outcome: { state: "UNAVAILABLE", reason: "watchdog cleanup in progress" },
+              bound: fencer.knownUnitCount(), ticks,
+            });
+          } catch { /* parent gone: cleanup will run */ }
+          return;
+        }
+        inFlightBinds += 1;
         void (async () => {
           const session = msg.session as V06SshSystemdSession;
           let outcome: unknown;
           try { outcome = await fencer.bind(msg.grant, session); }
           catch { outcome = { state: "UNAVAILABLE", reason: "watchdog bind failed" }; }
-          if (isBoundOutcome(outcome)) {
+          if (isBoundOutcome(outcome) && (cleanupStarted || finished)) {
+            // Cleanup (or process exit) won the race while admission was in
+            // flight: never report BOUND and never record the session as
+            // guarded. During cleanup the binding stays in the fencer map
+            // so the drain (which also waits for in-flight binds) fences
+            // the unit and lists it in the receipt.
+            outcome = { state: "UNAVAILABLE", reason: "watchdog cleanup in progress" };
+          } else if (isBoundOutcome(outcome)) {
             bindings.set(session.unit, { grant_id: outcome.grant_id, session });
           }
           try {
             io.send({ t: "bind:res", id: msg.id, outcome, bound: fencer.knownUnitCount(), ticks });
           } catch { /* parent gone: cleanup will run */ }
-        })();
+        })().finally(() => { inFlightBinds -= 1; });
         return;
       }
       case "fence": {
