@@ -180,7 +180,13 @@ export function createV06SshWatchdogSupervisor(
 
   function send(message: Record<string, unknown>): boolean {
     if (child == null || child.exitCode != null || child.connected !== true) return false;
-    try { child.send(message); return true; } catch { return false; }
+    try {
+      // IPC write failures can arrive asynchronously as EPIPE. The callback
+      // consumes that channel error; request timeouts and child exit remain
+      // the authoritative fail-closed verdict instead of an uncaught error.
+      child.send(message, () => undefined);
+      return true;
+    } catch { return false; }
   }
   function request(message: Record<string, unknown>, timeoutMs = requestTimeout): Promise<unknown> {
     return new Promise((resolve, reject) => {
@@ -245,9 +251,9 @@ export function createV06SshWatchdogSupervisor(
    * Controlled restart of a verified previous watchdog for THIS run dir:
    * the holder pid is identity-proven against this run dir's options file
    * before any signal, asked to stop gracefully (the child fences its bound
-   * sessions, writes the receipt and releases the lock), awaited to exit,
-   * and only escalates to SIGKILL when the graceful window lapses. An
-   * unproven or unstoppable holder never gets killed — start() refuses.
+   * sessions, writes the receipt and releases the lock), awaited to exit.
+   * A cleanup that outlasts the bounded deadline keeps the old child alive
+   * and refuses the replacement; an unproven holder is never killed.
    */
   async function stopVerifiedHolder(holder: number):
     Promise<{ ok: true } | { ok: false; reason: string }> {
@@ -493,10 +499,19 @@ export function createV06SshWatchdogSupervisor(
   }
 
   async function stop(): Promise<V06SshWatchdogStopResult> {
-    if (child == null || child.exitCode != null) {
+    if (child == null) {
       clearHeartbeat();
       phase = "stopped";
       return { state: "STOPPED" };
+    }
+    if (child.exitCode != null) {
+      clearHeartbeat();
+      phase = "stopped";
+      const exitCode = lastChildExitCode ?? child.exitCode;
+      if (exitCode === 0) return { state: "STOPPED" };
+      return { state: "INCOMPLETE",
+        reason: "watchdog cleanup ended unconfirmed (exit " + String(exitCode) + " — see receipt)",
+        pid: child.pid ?? null };
     }
     stopRequested = true;
     // Cleanup-aware wait: NEVER SIGKILL a child merely because

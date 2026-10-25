@@ -334,6 +334,9 @@ describe("cleanup-aware graceful stop (T07 R7 A2)", () => {
       expect(result.state).toBe("INCOMPLETE");
       if (result.state !== "INCOMPLETE") throw new Error("unreachable");
       expect(result.reason).toMatch(/unconfirmed/);
+      // An idempotent retry after the child already exited must not bypass
+      // the exit-code check and turn the same unconfirmed cleanup into success.
+      expect(await supervisor.stop()).toMatchObject({ state: "INCOMPLETE" });
       const receipt = JSON.parse(readFileSync(receiptPathFor(rig.runDir), "utf8")) as {
         unconfirmed: number; remaining_bound: number;
       };
