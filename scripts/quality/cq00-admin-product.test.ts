@@ -64,7 +64,7 @@ describe("CQ00 real Admin reports + identity, isolated product paths", () => {
   // O_NOFOLLOW hardening); on Windows the product legitimately reports
   // "unavailable" for both. Runs fully in the Linux profile (test:linux),
   // VISIBLE skip here; the auth/identity oracle above stays ungated.
-  it.skipIf(process.platform !== "linux")("lists bounded report entries and streams the oversize pinned report", async () => {
+  it.skipIf(process.platform !== "linux")("lists bounded report entries and refuses the oversize report with a typed 413 bounded-read page", async () => {
     const { fixture, server, secret } = await startAdmin();
     try {
       const login=await server.app.inject({
@@ -78,16 +78,25 @@ describe("CQ00 real Admin reports + identity, isolated product paths", () => {
       const reports=await server.app.inject({method:"GET",url:"/reports",headers:auth});
       expect(reports.statusCode).toBe(200);
       expect(reports.body).toContain("report-");
+      // Bounded-read contract (CQ07B): the 1 MiB+1 fixture exceeds the default
+      // 256 KiB maxFileBytes, so the pinned read is refuse-early typed
+      // `too_large` -> 413 with the safe error title — never a full large
+      // report body. Assert the exact status and title (no blind 4xx), and
+      // that the oversized payload did NOT travel (bounded page, small body,
+      // no raw report bytes recorded).
       const oversize=await server.app.inject({
         method:"GET",url:"/reports/oversize-report.json",headers:auth,
       });
-      expect(oversize.statusCode).toBe(200);
-      expect(Buffer.byteLength(oversize.body)).toBeGreaterThan(1024*1024);
+      expect(oversize.statusCode).toBe(413);
+      expect(oversize.body).toContain("报告超过安全大小限制");
+      expect(Buffer.byteLength(oversize.body)).toBeLessThan(64*1024);
+      expect(oversize.body).not.toContain("cq00_fixture");
       console.log("CQ00_ADMIN_PRODUCT_LINUX_LISTING "+JSON.stringify({
         schema:"runx/cq00/actual-admin-listing-v1",
         reports_status:reports.statusCode,
-        large_report_status:oversize.statusCode,
-        large_report_bytes:Buffer.byteLength(oversize.body),
+        oversize_status:oversize.statusCode,
+        oversize_bytes:Buffer.byteLength(oversize.body),
+        bounded_read:"too_large→413 safe page (no raw report body)",
       }));
     } finally {
       await server.app.close();server.store.close();
