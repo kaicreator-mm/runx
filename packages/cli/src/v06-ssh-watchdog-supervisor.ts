@@ -59,6 +59,11 @@ export interface V06SshWatchdogSupervisorOptions {
   sweep_batch_limit?: number;
   /** Resolved absolute driver module path (production: the Linux systemd driver). */
   driver_module_path: string;
+  /** Cleanup-aware stop deadline (ms), clamped to [5s, 10min]. Defaults
+   * to a bound derived from the tracked bound count: a verified per-unit
+   * kill is several degraded OS operator calls, so the graceful stop must
+   * NEVER SIGKILL a child merely because request_timeout elapsed. */
+  cleanup_deadline_ms?: number;
 }
 
 export interface V06SshWatchdogAuthority {
@@ -76,13 +81,23 @@ export type V06SshWatchdogStartResult =
   | { state: "READY"; pid: number }
   | { state: "BLOCKED"; reason: string };
 
+/** Shutdown truth: a controlled stop is only STOPPED when the child
+ * finished its verified cleanup and exited 0. A cleanup that outlasts the
+ * bounded deadline, an unconfirmed cleanup (exit 1 / UNKNOWN receipt), or
+ * an unavailable stop channel is INCOMPLETE — the independent child is
+ * LEFT RUNNING to finish its fail-closed cleanup and the caller must not
+ * claim success or start a replacement. */
+export type V06SshWatchdogStopResult =
+  | { state: "STOPPED" }
+  | { state: "INCOMPLETE"; reason: string; pid: number | null };
+
 type BoundReply =
   | { state: "BOUND"; unit: string; grant_id: string }
   | { state: "DENIED" | "UNAVAILABLE"; reason: string };
 
 export interface V06SshWatchdogSupervisor {
   start(): Promise<V06SshWatchdogStartResult>;
-  stop(): Promise<void>;
+  stop(): Promise<V06SshWatchdogStopResult>;
   /** Child process alive, handshaken and heartbeat-fresh. */
   running(): boolean;
   ticks(): number;
@@ -136,6 +151,13 @@ export function createV06SshWatchdogSupervisor(
   const heartbeat = clamp(options.heartbeat_ms ?? HEARTBEAT_DEFAULT, HEARTBEAT_MIN, HEARTBEAT_MAX);
   const requestTimeout = clamp(options.request_timeout_ms ?? TIMEOUT_DEFAULT, TIMEOUT_MIN, TIMEOUT_MAX);
   const heartbeatTimeoutMs = clamp(heartbeat * 4, 750, 300_000);
+  // Cleanup-aware graceful-stop deadline: a verified per-unit kill is
+  // several degraded OS operator calls (live + stop + live, each with its
+  // own timeout), so request_timeout is never the stop bound. Scales with
+  // the bound count the child reported (stop:ack / pongs).
+  const cleanupDeadlineFor = (boundCount: number): number =>
+    clamp(options.cleanup_deadline_ms ?? Math.max(60_000, boundCount * 15_000),
+      5_000, 600_000);
   const childModule = fileURLToPath(
     new URL("./" + V06_SSH_WATCHDOG_CHILD_FILE, import.meta.url),
   );
@@ -154,6 +176,7 @@ export function createV06SshWatchdogSupervisor(
   let helloRetryTimer: NodeJS.Timeout | null = null;
   let resolveStart: ((result: V06SshWatchdogStartResult) => void) | null = null;
   let resolveStop: (() => void) | null = null;
+  let lastChildExitCode: number | null = null;
 
   function send(message: Record<string, unknown>): boolean {
     if (child == null || child.exitCode != null || child.connected !== true) return false;
@@ -247,11 +270,13 @@ export function createV06SshWatchdogSupervisor(
       };
     }
     try { process.kill(holder, "SIGTERM"); } catch { /* died between checks */ }
-    if (!(await awaitPidExit(holder, requestTimeout))) {
-      try { process.kill(holder, "SIGKILL"); } catch { /* already gone */ }
-      if (!(await awaitPidExit(holder, requestTimeout))) {
-        return { ok: false, reason: "previous watchdog (pid " + holder + ") did not exit" };
-      }
+    // Cleanup-aware wait: NEVER escalate to SIGKILL because request_timeout
+    // elapsed — the holder may be mid-verified-drain (several degraded OS
+    // kills). On deadline, refuse the restart and leave the old child
+    // ALIVE to finish its fail-closed cleanup; a later start() retries.
+    const cleanupDeadlineMs = cleanupDeadlineFor(0);
+    if (!(await awaitPidExit(holder, cleanupDeadlineMs))) {
+      return { ok: false, reason: "previous watchdog (pid " + holder + ") cleanup did not complete within the bounded deadline — refusing to replace a guardian still cleaning up" };
     }
     // NO lock deletion here, blindly or otherwise: the graceful holder
     // released its own lock (ownership-checked, R5), and an unreleased
@@ -330,6 +355,7 @@ export function createV06SshWatchdogSupervisor(
       }
       case "exit": {
         pendingExitReason = typeof msg.reason === "string" ? msg.reason : "child-reported";
+        if (typeof msg.exit_code === "number") lastChildExitCode = msg.exit_code;
         return;
       }
       case "stop:ack": {
@@ -389,6 +415,7 @@ export function createV06SshWatchdogSupervisor(
 
       stopRequested = false;
       pendingExitReason = null;
+      lastChildExitCode = null;
       const started = new Promise<V06SshWatchdogStartResult>((resolve) => { resolveStart = resolve; });
       child = fork(childModule, [V06_SSH_WATCHDOG_ARG, optionsPath], {
         detached: true,
@@ -413,6 +440,7 @@ export function createV06SshWatchdogSupervisor(
       child.on("exit", (exitCode) => {
         clearHeartbeat();
         settlePending();
+        lastChildExitCode = exitCode;
         const classification = classifyV06WatchdogChildExit({
           stopRequested, exitCode, reportedReason: pendingExitReason,
         });
@@ -464,25 +492,57 @@ export function createV06SshWatchdogSupervisor(
     }
   }
 
-  async function stop(): Promise<void> {
+  async function stop(): Promise<V06SshWatchdogStopResult> {
     if (child == null || child.exitCode != null) {
       clearHeartbeat();
       phase = "stopped";
-      return;
+      return { state: "STOPPED" };
     }
     stopRequested = true;
+    // Cleanup-aware wait: NEVER SIGKILL a child merely because
+    // request_timeout elapsed — a verified drain of several degraded OS
+    // kills can far exceed it. On deadline the independent child is LEFT
+    // RUNNING to finish its fail-closed cleanup (its receipt is the
+    // authority) and the stop is reported INCOMPLETE.
+    const deadlineMs = cleanupDeadlineFor(cachedBound);
+    let sendFailed = false;
     await new Promise<void>((resolve) => {
       resolveStop = resolve;
-      if (!send({ t: "stop" })) { resolveStop = null; resolve(); return; }
+      if (!send({ t: "stop" })) {
+        resolveStop = null;
+        sendFailed = true;
+        resolve();
+        return;
+      }
       setTimeout(() => {
         if (resolveStop != null) { resolveStop(); resolveStop = null; }
-      }, requestTimeout).unref();
+      }, deadlineMs).unref();
     });
-    if (child.exitCode == null) killChild();
     clearHeartbeat();
     settlePending();
     phase = "stopped";
+    const childPid = pid;
     pid = null;
+    if (sendFailed) {
+      return { state: "INCOMPLETE",
+        reason: "watchdog channel unavailable — stop not delivered", pid: childPid };
+    }
+    if (child.exitCode == null) {
+      // Deadline lapsed mid-cleanup: the child is still draining. Leave it
+      // alive; do not claim success.
+      return { state: "INCOMPLETE",
+        reason: "watchdog cleanup did not complete within the bounded deadline (" +
+          Math.round(deadlineMs / 1000) + "s) — child left running to finish", pid: childPid };
+    }
+    // The child exited within the deadline: its exit code (and on-disk
+    // receipt) decides whether this was a verified cut. An unconfirmed
+    // cleanup (exit 1) must not report clean success.
+    if (lastChildExitCode !== 0) {
+      return { state: "INCOMPLETE",
+        reason: "watchdog cleanup ended unconfirmed (exit " +
+          String(lastChildExitCode) + " — see receipt)", pid: childPid };
+    }
+    return { state: "STOPPED" };
   }
 
   return {

@@ -15,8 +15,32 @@ import { describe, expect, it } from "vitest";
 import {
   classifyV06WatchdogChildExit, createV06SshWatchdogSupervisor,
 } from "../src/v06-ssh-watchdog-supervisor.ts";
-import type { V06SshWatchdogSupervisorEvent } from "../src/v06-ssh-watchdog-supervisor.ts";
+import type {
+  V06SshWatchdogSupervisorEvent, V06SshWatchdogSupervisorOptions,
+} from "../src/v06-ssh-watchdog-supervisor.ts";
 import { v06PidAlive } from "../src/v06-ssh-watchdog-child-protocol.ts";
+import type { V06SshAccessGrant } from "@ecf/contracts";
+import type { V06SshSystemdSession } from "../src/v06-ssh-session-fencing.ts";
+
+const fp = (c: string) => "SHA256:" + c.repeat(43);
+const grant: V06SshAccessGrant = {
+  grant_id: "grant-a", effective_tenant: "tenant-a",
+  deployment_id: "deployment-a", principal_ref: "user-a",
+  instance_id: "instance-a", owner_id: "owner-a", generation: 2,
+  lease_id: "lease-a", epoch: 4, agent_incarnation_id: "inc-a",
+  gateway_id: "gateway-a", gateway_key_fingerprint: fp("a"),
+  client_gateway_key_fingerprint: fp("b"),
+  target_private_ip: "10.20.0.15", target_ssh_port: 22,
+  target_host_key_fingerprint: fp("c"),
+  issued_at: new Date(Date.now() - 60_000).toISOString(),
+  expires_at: new Date(Date.now() + 300_000).toISOString(),
+  state: "ACTIVE", revision: 1,
+};
+const victim: V06SshSystemdSession = {
+  unit: "runx-ssh@victim.service",
+  cgroup: "/system.slice/runx-ssh@victim.service",
+  invocation_id: "a".repeat(32),
+};
 
 const driverPath = fileURLToPath(
   new URL("./fixtures/v06-ssh-watchdog/file-os-driver.mjs", import.meta.url));
@@ -49,17 +73,20 @@ function forkRig() {
   const previous = process.env.V06_SSH_WATCHDOG_FAKE_OS_STATE;
   process.env.V06_SSH_WATCHDOG_FAKE_OS_STATE = statePath;
   const events: V06SshWatchdogSupervisorEvent[] = [];
-  const make = (runId: string) => createV06SshWatchdogSupervisor({
-    run_id: runId, run_dir: runDir,
-    heartbeat_ms: 500, request_timeout_ms: 8_000,
-    sweep_interval_ms: 60_000, sweep_batch_limit: 4,
-    driver_module_path: driverPath,
-  }, {
-    readGrant: () => null,
-    admitGatewayKey: async () => false,
-  }, (event) => { events.push(event); });
+  const make = (runId: string, driverOverride?: string,
+                optionOverrides: Partial<V06SshWatchdogSupervisorOptions> = {}) =>
+    createV06SshWatchdogSupervisor({
+      run_id: runId, run_dir: runDir,
+      heartbeat_ms: 500, request_timeout_ms: 8_000,
+      sweep_interval_ms: 60_000, sweep_batch_limit: 4,
+      driver_module_path: driverOverride ?? driverPath,
+      ...optionOverrides,
+    }, {
+      readGrant: (id) => (id === grant.grant_id ? grant : null),
+      admitGatewayKey: async () => true,
+    }, (event) => { events.push(event); });
   return {
-    dir, runDir, events, make,
+    dir, runDir, statePath, events, make,
     cleanup() {
       if (previous === undefined) delete process.env.V06_SSH_WATCHDOG_FAKE_OS_STATE;
       else process.env.V06_SSH_WATCHDOG_FAKE_OS_STATE = previous;
@@ -166,4 +193,151 @@ describe("v06PidAlive fail-closed liveness (T07 R5)", () => {
     expect(v06PidAlive(-5, { readStat: () => "" })).toBe(false);
     expect(v06PidAlive(1.5, { readStat: () => "" })).toBe(false);
   });
+});
+
+// ---------------------------------------------------------------------------
+// A2 (R7): the graceful path must NEVER SIGKILL a child mid-verified-drain.
+// ---------------------------------------------------------------------------
+
+function writeSlowDriver(dir: string, terminateDelayMs: number,
+                         outcome: "TERMINATED" | "UNKNOWN"): string {
+  const path = join(dir, "slow-driver.mjs");
+  writeFileSync(path, `import { readFileSync, writeFileSync } from "node:fs";
+const statePath = process.env.V06_SSH_WATCHDOG_FAKE_OS_STATE;
+const read = () => JSON.parse(readFileSync(statePath, "utf8"));
+const write = (s) => writeFileSync(statePath, JSON.stringify(s));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export default {
+  async attestUnit(s) {
+    const u = read().units[s.unit];
+    return u != null && u.alive === true && u.invocation_id === s.invocation_id;
+  },
+  async unitAlive(unit) {
+    const u = read().units[unit];
+    return u != null && u.alive === true;
+  },
+  async terminateUnit(unit) {
+    const st = read();
+    const u = st.units[unit];
+    if (u == null || u.alive !== true) return "ALREADY_GONE";
+    await sleep(${terminateDelayMs});
+    if (${JSON.stringify(outcome)} === "UNKNOWN") return "UNKNOWN";
+    u.alive = false;
+    write(st);
+    return "TERMINATED";
+  },
+};
+`);
+  return path;
+}
+
+const receiptPathFor = (runDir: string) => join(runDir, "v06-ssh-watchdog-receipt.json");
+
+describe("cleanup-aware graceful stop (T07 R7 A2)", () => {
+  it("a drain slower than request_timeout is awaited to its verified receipt — no SIGKILL, STOPPED only after exit 0", async () => {
+    const rig = forkRig();
+    let childPid = -1;
+    try {
+      writeFileSync(rig.statePath, JSON.stringify({ units: {
+        [victim.unit]: { alive: true, invocation_id: victim.invocation_id },
+      } }));
+      // request_timeout is 1s: the OLD stop semantics would SIGKILL the
+      // child at ~1s, mid-drain, before any receipt existed. The drain
+      // below takes ~1.5s.
+      const driver = writeSlowDriver(rig.dir, 1_500, "TERMINATED");
+      const supervisor = rig.make("wd-sup-a", driver, { request_timeout_ms: 1_000 });
+      const started = await supervisor.start();
+      expect(started.state).toBe("READY");
+      childPid = started.state === "READY" ? started.pid : -1;
+      const bound = await supervisor.bindSession(grant, victim);
+      expect(bound.state).toBe("BOUND");
+
+      const t0 = Date.now();
+      const result = await supervisor.stop();
+      // The stop waited for the real drain (> request_timeout) instead of
+      // killing at the 1s mark, and only reports STOPPED on exit 0.
+      expect(result).toEqual({ state: "STOPPED" });
+      expect(Date.now() - t0).toBeGreaterThanOrEqual(1_400);
+      const receipt = JSON.parse(readFileSync(receiptPathFor(rig.runDir), "utf8")) as {
+        reason: string; verified_kills: number; remaining_bound: number; units: unknown[];
+      };
+      expect(receipt).toMatchObject({
+        reason: "controlled-stop", verified_kills: 1, remaining_bound: 0,
+      });
+      expect(receipt.units).toEqual([{
+        unit: victim.unit, grant_id: grant.grant_id, outcome: "FENCED", verified: true,
+      }]);
+      expect(pidGone(childPid)).toBe(true);
+    } finally { rig.cleanup(); }
+  }, 30_000);
+
+  it("a cleanup that outlasts the bounded deadline is INCOMPLETE: no SIGKILL, no stale receipt, child left running to finish", async () => {
+    const rig = forkRig();
+    let childPid = -1;
+    try {
+      writeFileSync(rig.statePath, JSON.stringify({ units: {
+        [victim.unit]: { alive: true, invocation_id: victim.invocation_id },
+      } }));
+      // Deadline 5s; the drain's terminate sleeps 8s.
+      const driver = writeSlowDriver(rig.dir, 8_000, "TERMINATED");
+      const supervisor = rig.make("wd-sup-b", driver, {
+        request_timeout_ms: 1_000, cleanup_deadline_ms: 5_000,
+      });
+      const started = await supervisor.start();
+      expect(started.state).toBe("READY");
+      // A stale receipt from a PREVIOUS cleanup must never be misattributed
+      // to this interrupted cleanup: seeded after startup, it must be gone
+      // once this cleanup begins draining.
+      writeFileSync(receiptPathFor(rig.runDir), JSON.stringify({ schema: "stale" }));
+      childPid = started.state === "READY" ? started.pid : -1;
+      expect((await supervisor.bindSession(grant, victim)).state).toBe("BOUND");
+
+      const result = await supervisor.stop();
+      expect(result.state).toBe("INCOMPLETE");
+      if (result.state !== "INCOMPLETE") throw new Error("unreachable");
+      expect(result.reason).toMatch(/cleanup did not complete within the bounded deadline/);
+      expect(result.pid).toBe(childPid);
+      // The child was NOT killed: it is still running its cleanup.
+      expect(pidGone(childPid)).toBe(false);
+      // No stale and no torn receipt may be read as the current verdict.
+      expect(existsSync(receiptPathFor(rig.runDir))).toBe(false);
+      expect(existsSync(receiptPathFor(rig.runDir) + ".tmp")).toBe(false);
+
+      // The abandoned guardian finishes its fail-closed cleanup on its own:
+      // the receipt lands and the child exits, with no replacement started.
+      await waitFor(() => {
+        if (!existsSync(receiptPathFor(rig.runDir))) return null;
+        try {
+          return JSON.parse(readFileSync(receiptPathFor(rig.runDir), "utf8")) as unknown;
+        } catch { return null; }
+      }, 15_000);
+      await waitFor(() => pidGone(childPid) ? true : null, 15_000);
+      const receipt = JSON.parse(readFileSync(receiptPathFor(rig.runDir), "utf8")) as {
+        reason: string; verified_kills: number;
+      };
+      expect(receipt).toMatchObject({ reason: "controlled-stop", verified_kills: 1 });
+    } finally { rig.cleanup(); }
+  }, 60_000);
+
+  it("an unconfirmed cleanup (exit 1 receipt) is never reported as a clean stop", async () => {
+    const rig = forkRig();
+    try {
+      writeFileSync(rig.statePath, JSON.stringify({ units: {
+        [victim.unit]: { alive: true, invocation_id: victim.invocation_id },
+      } }));
+      const driver = writeSlowDriver(rig.dir, 0, "UNKNOWN");
+      const supervisor = rig.make("wd-sup-c", driver, { request_timeout_ms: 1_000 });
+      const started = await supervisor.start();
+      expect(started.state).toBe("READY");
+      expect((await supervisor.bindSession(grant, victim)).state).toBe("BOUND");
+      const result = await supervisor.stop();
+      expect(result.state).toBe("INCOMPLETE");
+      if (result.state !== "INCOMPLETE") throw new Error("unreachable");
+      expect(result.reason).toMatch(/unconfirmed/);
+      const receipt = JSON.parse(readFileSync(receiptPathFor(rig.runDir), "utf8")) as {
+        unconfirmed: number; remaining_bound: number;
+      };
+      expect(receipt).toMatchObject({ unconfirmed: 1, remaining_bound: 1 });
+    } finally { rig.cleanup(); }
+  }, 30_000);
 });

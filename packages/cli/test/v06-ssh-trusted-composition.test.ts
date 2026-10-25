@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createConnection } from "node:net";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   EnvironmentOperationSchema,
   EnvironmentSchema,
@@ -156,6 +156,17 @@ function createOsUnits(statePath: string): OsUnits {
 
 const fileOsDriverPath = fileURLToPath(
   new URL("./fixtures/v06-ssh-watchdog/file-os-driver.mjs", import.meta.url));
+
+// A8: every composedSystem pins the fake-OS-state env var for its forked
+// watchdog child; restore the previous value when the suite settles.
+const envRestoreStack: Array<string | undefined> = [];
+afterEach(() => {
+  while (envRestoreStack.length > 0) {
+    const previous = envRestoreStack.pop();
+    if (previous === undefined) delete process.env.V06_SSH_WATCHDOG_FAKE_OS_STATE;
+    else process.env.V06_SSH_WATCHDOG_FAKE_OS_STATE = previous;
+  }
+});
 const staleListenerScript = fileURLToPath(
   new URL("./fixtures/v06-ssh-watchdog/stale-listener.mjs", import.meta.url));
 
@@ -210,6 +221,13 @@ interface Composed {
   grantId: string;
   events: string[];
   activeUnits: OsUnits;
+  /** Marks a unit alive WITHOUT dedicated runx-ssh ownership: it must be
+   * invisible to listLiveDedicatedUnits and survive watchdog-loss
+   * fallback fencing. */
+  foreignSet(unit: string, session: V06SshSystemdSession): void;
+  /** Arm N transient parent-side attest failures (each returns false
+   * once) to exercise the watchdog-loss fallback retry. */
+  flakeAttest(count: number): void;
   verifiedPeer: { value: V06SshSystemdSession | null };
   approvedKeys: Set<string>;
   pauseOk: { value: boolean };
@@ -232,6 +250,19 @@ async function composedSystem(socketPath?: string): Promise<Composed> {
   const osStatePath = join(dir, "os-units.json");
   writeFileSync(osStatePath, JSON.stringify({ units: {} }));
   const activeUnits = createOsUnits(osStatePath);
+  // Dedication tracking: only dedicated runx-ssh units are visible to
+  // listLiveDedicatedUnits (the OS-enumeration port); foreignSet keeps a
+  // unit alive WITHOUT that ownership.
+  const dedicatedUnits = new Set<string>();
+  const rawSet = activeUnits.set.bind(activeUnits);
+  activeUnits.set = (unit: string, session: V06SshSystemdSession): void => {
+    dedicatedUnits.add(unit);
+    rawSet(unit, session);
+  };
+  const foreignSet = (unit: string, session: V06SshSystemdSession): void =>
+    rawSet(unit, session);
+  let attestFlakesRemaining = 0;
+  envRestoreStack.push(process.env.V06_SSH_WATCHDOG_FAKE_OS_STATE);
   process.env.V06_SSH_WATCHDOG_FAKE_OS_STATE = osStatePath;
   const verifiedPeer: { value: V06SshSystemdSession | null } = { value: null };
   const approvedKeys = new Set<string>([clientA.fingerprint, clientB.fingerprint]);
@@ -239,6 +270,10 @@ async function composedSystem(socketPath?: string): Promise<Composed> {
   const resolverDown = { value: false };
   const control = {
     attestUnit: async (s: V06SshSystemdSession) => {
+      if (attestFlakesRemaining > 0) {
+        attestFlakesRemaining -= 1;
+        return false; // transient probe failure (watchdog-loss retry test)
+      }
       const unit = activeUnits.get(s.unit);
       return unit != null && unit.alive && unit.invocation_id === s.invocation_id;
     },
@@ -247,7 +282,8 @@ async function composedSystem(socketPath?: string): Promise<Composed> {
       events.push("terminate:" + unit);
       return activeUnits.delete(unit) ? "TERMINATED" : "ALREADY_GONE";
     },
-    listLiveDedicatedUnits: async () => activeUnits.values(),
+    listLiveDedicatedUnits: async () =>
+      activeUnits.values().filter((s) => dedicatedUnits.has(s.unit)),
     pauseAndVerifySshIntake: async () => {
       events.push("pause");
       return pauseOk.value;
@@ -412,7 +448,9 @@ async function composedSystem(socketPath?: string): Promise<Composed> {
     }
     return {
       system, dir, socketPath: socket, grantId: issued.grant.grant_id,
-      events, activeUnits, verifiedPeer, approvedKeys, pauseOk, resolverDown,
+      events, activeUnits, foreignSet,
+      flakeAttest: (count: number) => { attestFlakesRemaining = count; },
+      verifiedPeer, approvedKeys, pauseOk, resolverDown,
     };
   } catch (err) {
     await system.dispose();
@@ -573,6 +611,63 @@ describe("SSH S3 trusted composition through the production wiring (T07)", () =>
       })).toBe("");
       expect(x.system.v06SshSessions!.watchdog.running()).toBe(true);
     } finally { await x.system.dispose(); rmSync(x.dir, { recursive: true, force: true }); }
+  });
+
+  // The full watchdog-loss fallback needs the real child process and the
+  // real intake; Linux profile, like the peer-credentials suite.
+  it.skipIf(process.platform !== "linux")("watchdog-loss fallback retries a transient attest failure and still verifies the kill", async () => {
+    const x = await composedSystem();
+    try {
+      expect((await x.system.v06SshSessions!.start()).state).toBe("READY");
+      // Bind the victim through the REAL admission chain (tracked binding).
+      const live = unitSession("live");
+      x.activeUnits.set(live.unit, live);
+      x.verifiedPeer.value = live;
+      expect(await queryV06SshAuthorizedKeys({
+        socketPath: x.socketPath, requestedAccount: "runx_access",
+        keyType: "ssh-ed25519", keyBlobBase64: clientA.encoded,
+      })).toContain("permitopen");
+      // The FIRST parent-side attest after the child dies fails transiently
+      // — the bounded retry must NOT drop the session: it re-attests,
+      // terminates and verifies.
+      x.flakeAttest(1);
+      const pid = x.system.v06SshSessions!.watchdog.pid();
+      expect(pid).not.toBeNull();
+      process.kill(pid!, "SIGKILL");
+      await waitFor(() => !x.activeUnits.has(live.unit), 10_000);
+      expect(x.events).toContain("terminate:" + live.unit);
+      // The intake is closed fail-closed behind the dead guardian.
+      expect(existsSync(x.socketPath)).toBe(false);
+    } finally {
+      await x.system.dispose();
+      rmSync(x.dir, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform !== "linux")("watchdog-loss fallback fences an untracked dedicated unit supplied ONLY by OS enumeration (lost-ack hole)", async () => {
+    const x = await composedSystem();
+    try {
+      expect((await x.system.v06SshSessions!.start()).state).toBe("READY");
+      // A dedicated unit the parent NEVER tracked — the child bound it but
+      // the ack was lost — plus a foreign unit outside runx-ssh ownership.
+      const orphan = unitSession("orphan");
+      x.activeUnits.set(orphan.unit, orphan);
+      const foreign = unitSession("foreign");
+      x.foreignSet(foreign.unit, foreign);
+      const pid = x.system.v06SshSessions!.watchdog.pid();
+      expect(pid).not.toBeNull();
+      process.kill(pid!, "SIGKILL");
+      // The enumeration-supplied victim is fenced...
+      await waitFor(() => !x.activeUnits.has(orphan.unit), 10_000);
+      expect(x.activeUnits.has(orphan.unit)).toBe(false);
+      expect(x.events).toContain("terminate:" + orphan.unit);
+      // ...and the bystander outside runx-ssh ownership survives untouched.
+      expect(x.activeUnits.has(foreign.unit)).toBe(true);
+      expect(existsSync(x.socketPath)).toBe(false);
+    } finally {
+      await x.system.dispose();
+      rmSync(x.dir, { recursive: true, force: true });
+    }
   });
 
   it("never deletes a non-socket file at the intake path; startup stays BLOCKED", async () => {

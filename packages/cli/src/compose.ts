@@ -32,7 +32,7 @@ import type { V06SshRestartResult } from "./v06-ssh-startup-reconcile.ts";
 import { createV06PeerBoundSshAuthorizedKeys } from "./v06-ssh-bound-authorized-keys.ts";
 import { createV06SshGatewayAuthSocket, removeStaleV06GatewayAuthSocket } from "./v06-ssh-gateway-ipc.ts";
 import { createV06SshWatchdogSupervisor } from "./v06-ssh-watchdog-supervisor.ts";
-import type { V06SshWatchdogSupervisor } from "./v06-ssh-watchdog-supervisor.ts";
+import type { V06SshWatchdogSupervisor, V06SshWatchdogStopResult } from "./v06-ssh-watchdog-supervisor.ts";
 import {
   WATCHDOG_HEARTBEAT_DEFAULT, WATCHDOG_TIMEOUT_DEFAULT,
   WATCHDOG_SWEEP_DEFAULT, WATCHDOG_BATCH_DEFAULT, validateV06SshWatchdogFileOptions,
@@ -270,7 +270,9 @@ export interface System {
    * tracked bindings from the parent's own OS ports. */
   v06SshSessions?: {
     start(): Promise<V06SshRestartResult>;
-    stop(): Promise<void>;
+    /** Stops the intake and the watchdog child; the supervisor result
+     * carries shutdown truth (INCOMPLETE = do not claim success). */
+    stop(): Promise<V06SshWatchdogStopResult>;
     /** Watchdog child health: alive, handshaken, heartbeat-fresh. */
     watchdog: { running(): boolean; ticks(): number; pid(): number | null };
     knownUnitCount(): number;
@@ -515,22 +517,68 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
     }, (event) => {
       if (event.t !== "child-exit" || event.expected) return;
       // The independent guardian DIED while the parent lives: fail closed —
-      // close the authorization intake and fence every tracked binding from
-      // the parent's own trusted OS ports, verifying each kill.
+      // close the authorization intake and fence every session it owned,
+      // from the parent's own trusted OS ports, verifying each kill.
       note("ssh watchdog child died unexpectedly (" + (event.reason ?? "no reason") +
-        "); closing intake and fencing tracked sessions");
+        "); closing intake and fencing dedicated sessions");
       void (async () => {
         await closeIntake();
-        for (const [unit, binding] of [...trackedBindings]) {
-          trackedBindings.delete(unit);
-          try {
-            if (!(await sessions.control.attestUnit(binding.session))) continue;
-            await sessions.control.terminateUnit(unit);
-            const gone = !(await sessions.control.unitAlive(unit));
-            note(`watchdog-loss fencing of ${unit}: ${gone ? "verified kill" : "UNCONFIRMED"}`);
-          } catch (error) {
-            note(`watchdog-loss fencing of ${unit} failed: ` +
-              (error instanceof Error ? error.message : String(error)));
+        // Candidate set: tracked bindings UNION the OS enumeration of live
+        // dedicated units. The enumeration is the backstop for the lost-ack
+        // hole: the child may have BOUND a unit whose reply the parent saw
+        // time out (unmapped from trackedBindings) — the child can no
+        // longer self-clean, so only the kernel's dedicated-unit view can
+        // supply it. Grant ids are never invented for enumerated units.
+        const candidates = new Map<string, {
+          session: V06SshSystemdSession; tracked: boolean;
+        }>();
+        for (const [unit, binding] of trackedBindings) {
+          candidates.set(unit, { session: binding.session, tracked: true });
+        }
+        try {
+          for (const session of await sessions.control.listLiveDedicatedUnits()) {
+            if (!candidates.has(session.unit)) {
+              candidates.set(session.unit, { session, tracked: false });
+            }
+          }
+        } catch (error) {
+          note("watchdog-loss enumeration unavailable: " +
+            (error instanceof Error ? error.message : String(error)));
+        }
+        // Bounded retry for transient attest/terminate/observe errors; a
+        // unit is only unmapped when it is PROVABLY gone. Unconfirmed
+        // outcomes stay tracked for the next start() reconcile.
+        const MAX_ATTEMPTS = 3;
+        for (const [unit, candidate] of candidates) {
+          let verdict: "VERIFIED" | "ALREADY_GONE" | null = null;
+          for (let attempt = 1; attempt <= MAX_ATTEMPTS && verdict == null; attempt++) {
+            try {
+              if (await sessions.control.attestUnit(candidate.session)) {
+                await sessions.control.terminateUnit(unit);
+                if (!(await sessions.control.unitAlive(unit))) {
+                  verdict = "VERIFIED";
+                } // still alive: degraded stop, retry bounded
+              } else if (!(await sessions.control.unitAlive(unit))) {
+                verdict = "ALREADY_GONE"; // invocation replaced, unit gone
+              }
+              // attest false + unit alive: transient probe OR a replaced
+              // invocation still running — inconclusive, retry bounded.
+            } catch {
+              // transient OS error — retry bounded
+            }
+            if (verdict == null && attempt < MAX_ATTEMPTS) {
+              await new Promise((resolve) => setTimeout(resolve, 50 * attempt));
+            }
+          }
+          if (verdict != null) {
+            trackedBindings.delete(unit);
+            note(`watchdog-loss fencing of ${unit}: ` +
+              (verdict === "VERIFIED" ? "verified kill" : "already gone"));
+          } else {
+            // Truthful UNCONFIRMED accounting: the binding stays tracked so
+            // the next start() reconcile re-attests and retries the kill.
+            note(`watchdog-loss fencing of ${unit}: UNCONFIRMED after ` +
+              MAX_ATTEMPTS + " attempts — retained for next reconcile");
           }
         }
       })();
@@ -624,10 +672,10 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
           };
         }
       },
-      async stop(): Promise<void> {
+      async stop(): Promise<V06SshWatchdogStopResult> {
         await closeIntake();
         trackedBindings.clear();
-        await watchdogSupervisorLocal.stop();
+        return await watchdogSupervisorLocal.stop();
       },
       watchdog: {
         running: () => watchdogSupervisorLocal.running(),
@@ -666,8 +714,13 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
       return exposure.publish();
     },
     async dispose(): Promise<void> {
-      await v06SshSessions?.stop();
-      await cp.close();
+      // The CP always closes, even when the session/watchdog stop throws:
+      // dispose must never leak a listening CP behind a failed SSH stop.
+      try {
+        await v06SshSessions?.stop();
+      } finally {
+        await cp.close();
+      }
     },
   };
 }

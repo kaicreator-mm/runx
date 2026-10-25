@@ -217,7 +217,8 @@ export async function runV06SshWatchdogChild(
     cpPending.clear();
   }
 
-  const bindings = new Map<string, { grant_id: string; session: V06SshSystemdSession }>();
+  // The fencer's own map is the sole authoritative binding state; nothing
+  // parent-visible is derived from a child-side copy.
   // Admissions in flight: cleanup must not finish (and publish its receipt)
   // while a bind could still land a binding — the drain loop below waits
   // for these as well as for the fencer map to empty.
@@ -247,12 +248,6 @@ export async function runV06SshWatchdogChild(
     batchLimit: options.sweep_batch_limit,
     onTick: () => { ticks += 1; },
   });
-  function pruneBindings(outcomes: readonly V06SshSessionFencingOutcome[]): void {
-    for (const o of outcomes) {
-      if (o.state !== "UNKNOWN") bindings.delete(o.unit);
-    }
-  }
-
   // -- Lifecycle ------------------------------------------------------------
   let finished = false;
   let cleanupStarted = false;
@@ -281,6 +276,10 @@ export async function runV06SshWatchdogChild(
     cleanupStarted = true;
     failAllCpPending();
     const outcomes: V06SshSessionFencingOutcome[] = [];
+    // A receipt from an EARLIER cleanup must never be misattributed to
+    // this one if the drain is interrupted: clear the published evidence
+    // before starting, and publish the fresh verdict tmp+rename at the end.
+    try { rmSync(receiptPath, { force: true }); } catch { /* best effort */ }
     // From this point every fence — the drain below or a periodic sweep
     // tick completing (it may have started earlier) — merges into this
     // list and therefore into the receipt.
@@ -343,7 +342,6 @@ export async function runV06SshWatchdogChild(
       renameSync(tmpPath, receiptPath);
       receiptWritten = true;
     } catch { /* best effort: surfaced through the exit code */ }
-    pruneBindings(outcomes);
     const exitCode: 0 | 1 = receiptWritten && receipt.remaining_bound === 0 && unconfirmed === 0 ? 0 : 1;
     const result: V06SshWatchdogChildResult = reason === "controlled-stop"
       ? { reason: "stopped", exit_code: exitCode, receipt: receiptWritten ? receipt : null }
@@ -418,8 +416,6 @@ export async function runV06SshWatchdogChild(
             // so the drain (which also waits for in-flight binds) fences
             // the unit and lists it in the receipt.
             outcome = { state: "UNAVAILABLE", reason: "watchdog cleanup in progress" };
-          } else if (isBoundOutcome(outcome)) {
-            bindings.set(session.unit, { grant_id: outcome.grant_id, session });
           }
           try {
             io.send({ t: "bind:res", id: msg.id, outcome, bound: fencer.knownUnitCount(), ticks });
@@ -434,7 +430,6 @@ export async function runV06SshWatchdogChild(
           catch { /* truthfully empty; an UNKNOWN binding is re-swept */ }
           // The kills above were already reported into the cleanup receipt
           // list through the fencer's onKill hook.
-          pruneBindings(outcomes);
           try {
             io.send({
               t: "fence:res", id: msg.id, outcomes,

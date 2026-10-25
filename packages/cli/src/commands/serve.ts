@@ -174,7 +174,7 @@ export async function run(args: string[], ctx: CommandContext,
   ctx.stdout("Press Ctrl+C to stop.");
 
   const signals: ServeSignalSource = options.signalSource ?? process;
-  await new Promise<void>((resolve) => {
+  const shutdownFailed = await new Promise<boolean>((resolve) => {
     let closing = false;
     const onSignal = (signal: string): void => {
       if (closing) return;
@@ -185,10 +185,18 @@ export async function run(args: string[], ctx: CommandContext,
         // Close the SSH authorization intake and stop the independent
         // watchdog BEFORE the CP, awaited — never fire-and-forget racing
         // cp.stop()/cp.close(): the watchdog stop is acknowledged and
-        // receipted before the CP tears down.
+        // receipted before the CP tears down. Shutdown truth propagates:
+        // an incomplete/unconfirmed watchdog stop or a failed CP close
+        // makes the run exit nonzero (CP cleanup is still attempted).
+        let failed = false;
         try {
-          await system.v06SshSessions?.stop();
+          const stopResult = await system.v06SshSessions?.stop();
+          if (stopResult != null && stopResult.state !== "STOPPED") {
+            failed = true;
+            ctx.stderr("[ecf] ssh session watchdog stop incomplete: " + stopResult.reason);
+          }
         } catch (err) {
+          failed = true;
           ctx.stderr(
             `[ecf] ssh session intake stop error: ${err instanceof Error ? err.message : String(err)}`,
           );
@@ -197,13 +205,14 @@ export async function run(args: string[], ctx: CommandContext,
         try {
           await system.cp.close();
         } catch (err) {
+          failed = true;
           ctx.stderr(`[ecf] error during close: ${err instanceof Error ? err.message : String(err)}`);
         }
-        resolve();
+        resolve(failed);
       })();
     };
     signals.once("SIGINT", () => onSignal("SIGINT"));
     signals.once("SIGTERM", () => onSignal("SIGTERM"));
   });
-  return 0;
+  return shutdownFailed ? 1 : 0;
 }

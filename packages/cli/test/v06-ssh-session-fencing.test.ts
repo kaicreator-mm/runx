@@ -353,7 +353,8 @@ describe("SSH S3 sweep freshness economics (T07 #539 re-derivation)", () => {
     await x.fencer.bind(grant, session("one"));
     await x.fencer.bind(b, session("two"));
     await x.fencer.bind(c, session("three"));
-    // Revoke all three so every sweep batch has fencing work.
+    // Revoke all three so every examined unit deletes, which frees budget
+    // for the next window.
     for (const id of ["grant-a", "grant-b", "grant-c"]) {
       const g = x.grants.get(id);
       if (g == null) throw Error("missing " + id);
@@ -366,6 +367,42 @@ describe("SSH S3 sweep freshness economics (T07 #539 re-derivation)", () => {
     expect((await x.fencer.sweep(2)).map(o => o.grant_id)).toEqual(["grant-c"]);
     expect(x.fencer.knownUnitCount()).toBe(0);
     expect(x.active.size).toBe(0);
+  });
+
+  it("a CURRENT head cannot starve the tail: batchLimit+2 units, only the tail stale, fenced within ceil(N/limit) sweeps", async () => {
+    const x = rig();
+    const ids = ["grant-a", "grant-b", "grant-c", "grant-d"];
+    const units = ["one", "two", "three", "four"];
+    for (let i = 0; i < 4; i++) {
+      const id = ids[i]!;
+      if (id !== "grant-a") {
+        x.grants.set(id, { ...grant, grant_id: id,
+          client_gateway_key_fingerprint: fp(String.fromCharCode(101 + i)) });
+      }
+      x.active.add("runx-ssh@" + units[i] + ".service");
+      const g = x.grants.get(id);
+      if (!g) throw Error("missing " + id);
+      expect((await x.fencer.bind(g, session(units[i]!))).state).toBe("BOUND");
+    }
+    expect(x.fencer.knownUnitCount()).toBe(4);
+    // Only the TAIL unit goes stale; the head three stay CURRENT. With a
+    // static insertion-order window the tail would never be examined.
+    const d = x.grants.get("grant-d");
+    if (!d) throw Error("missing grant D");
+    x.grants.set("grant-d", { ...d, state: "REVOKED", revision: d.revision + 1 });
+    // Sweep 1 examines one+two (both CURRENT) and rotates them to the
+    // tail; the tail unit is untouched so far.
+    expect(await x.fencer.sweep(2)).toEqual([]);
+    expect(x.fencer.knownUnitCount()).toBe(4);
+    expect(x.active.has("runx-ssh@four.service")).toBe(true);
+    expect(x.fencer.lastSweepExamined()).toBe(2);
+    // Sweep 2 examines three (CURRENT) and four (STALE) -> fenced.
+    expect((await x.fencer.sweep(2)).map(o => o.unit))
+      .toEqual(["runx-ssh@four.service"]);
+    expect(x.active.has("runx-ssh@four.service")).toBe(false);
+    expect(x.active.size).toBe(3);
+    expect(x.fencer.knownUnitCount()).toBe(3);
+    expect(x.fencer.lastSweepExamined()).toBe(2);
   });
 });
 

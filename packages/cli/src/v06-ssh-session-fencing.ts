@@ -74,6 +74,7 @@ export function createV06SshSessionFencer(ports: V06SshSessionFencingPorts) {
     session: V06SshSystemdSession; grant_id: string;
     grant_revision: number; grant_key: string;
   }>();
+  let lastSweepExamined = 0;
   const fresh = (): number => Date.parse(ports.now());
   /** Policy currentness for an ALREADY-FRESH grant row: expiry, state and
    * the owner/Lease/principal/key admission verdict — no second read. */
@@ -215,16 +216,25 @@ export function createV06SshSessionFencer(ports: V06SshSessionFencingPorts) {
     },
     /** Periodic fail-closed watchdog sweep: CP outage makes every bound
      * grant stale. Bounded: at most `batchLimit` bound units are examined
-     * per call, each with exactly ONE fresh authoritative read. */
+     * per call, each with exactly ONE fresh authoritative read. Round-robin:
+     * examined entries rotate to the Map tail (only while the SAME binding
+     * object is still present), so a permanently CURRENT head window can
+     * never starve tail units — expiry, key withdrawal and owner drift for
+     * the tail are enforced within ceil(size/limit) ticks. */
     async sweep(batchLimit?: number): Promise<V06SshSessionFencingOutcome[]> {
       const results: V06SshSessionFencingOutcome[] = [];
       const limit = batchLimit == null
         ? Number.POSITIVE_INFINITY
         : Math.max(0, Math.floor(batchLimit));
-      let examined = 0;
+      const examined: Array<[string, {
+        session: V06SshSystemdSession; grant_id: string;
+        grant_revision: number; grant_key: string;
+      }]> = [];
+      let count = 0;
       for (const [unit, binding] of units) {
-        if (examined >= limit) break;
-        examined += 1;
+        if (count >= limit) break;
+        count += 1;
+        examined.push([unit, binding]);
         try {
           const freshGrant = await ports.readGrant(binding.grant_id);
           if (freshGrant != null &&
@@ -233,6 +243,15 @@ export function createV06SshSessionFencer(ports: V06SshSessionFencingPorts) {
               await freshGrantCurrent(freshGrant)) continue;
         } catch { /* CP outage: do not leave existing sessions authorized. */ }
         results.push(await kill(unit, binding.grant_id));
+      }
+      lastSweepExamined = count;
+      // Rotate the examined window to the tail for the next tick. Identity
+      // check: a binding replaced concurrently must not be reordered.
+      for (const [unit, binding] of examined) {
+        if (units.get(unit) === binding) {
+          units.delete(unit);
+          units.set(unit, binding);
+        }
       }
       return results;
     },
@@ -259,6 +278,9 @@ export function createV06SshSessionFencer(ports: V06SshSessionFencingPorts) {
     /** Restart without a persistent mapping is NOT success: caller must
      * enumerate and kill unmanaged runx-ssh@*.service instances first. */
     knownUnitCount(): number { return units.size; },
+    /** Telemetry: how many bound units the most recent sweep actually
+     * examined (the bounded count, not the map size). */
+    lastSweepExamined(): number { return lastSweepExamined; },
   };
 }
 
@@ -293,6 +315,8 @@ export interface V06SshSweepWatchdogHandle {
 export function startV06SshSweepWatchdog(input: {
   fencer: Pick<ReturnType<typeof createV06SshSessionFencer>, "sweep"> & {
     knownUnitCount?: () => number;
+    /** Honest bounded-examined telemetry from the real fencer. */
+    lastSweepExamined?: () => number;
   };
   intervalMs?: number;
   batchLimit?: number;
@@ -335,7 +359,7 @@ export function startV06SshSweepWatchdog(input: {
         ticks += 1;
         input.onTick?.({
           state: "SWEPT", fenced: outcomes.length,
-          units_examined_bounded: input.fencer.knownUnitCount?.() ?? outcomes.length,
+          units_examined_bounded: input.fencer.lastSweepExamined?.() ?? outcomes.length,
         });
       } catch (error) {
         // An exploding tick must not silence the watchdog: report, rearm.
