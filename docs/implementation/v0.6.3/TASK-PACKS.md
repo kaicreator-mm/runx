@@ -106,7 +106,7 @@ Each pack is a candidate durable **WHAT**. No Task Issue, Claim, Dispatch, execu
 - **Parent/product:** #631, #632.
 - **Lane:** mcp; **blocked_by:** none.
 - **Goal:** Official pinned SDK, standard Streamable HTTP /mcp and one loopback token; no cloud/provider semantics in MCP package.
-- **Allowed write set:** `packages/mcp/package.json`, `packages/mcp/src/server.ts`, `packages/mcp/src/index.ts`, `packages/mcp/test/protocol.test.ts`, `pnpm-lock.yaml`.
+- **Allowed write set:** `packages/mcp/package.json`, `packages/mcp/tsconfig.json`, `packages/mcp/src/server.ts`, `packages/mcp/src/index.ts`, `packages/mcp/test/protocol.test.ts`, `pnpm-lock.yaml`.
 - **Forbidden:** unrelated product/CP/provider paths; main/release or production config; weaker security or acceptance; live cloud and paid model calls in deterministic tests; other Task's exclusive paths.
 - **Acceptance:** Real SDK Client initialize/tools/list/tools/call over HTTP, invalid bearer refused, graceful stop, bounded body and structured safe output.
 - **Required validation/evidence:** MCP package typecheck; official SDK in-memory and HTTP client negative tests. No unexecuted gate counts as PASS.
@@ -202,7 +202,7 @@ Each pack is a candidate durable **WHAT**. No Task Issue, Claim, Dispatch, execu
 - **Parent/product:** #631, #633.
 - **Lane:** agent; **blocked_by:** A01, A02, M03, M04.
 - **Goal:** Tally AgentTask create/status/result uses MCP-backed canonical CP op/lease and pinned ZCode NodeImageRevision, not a second scheduling system.
-- **Allowed write set:** `packages/control-plane/src/agent-task-service.ts`, `packages/control-plane/src/store/agent-task-repository.ts`, `packages/node-agent/src/agent-task-runner.ts`, `packages/mcp/src/tools/agent-task.ts`, `packages/control-plane/test/agent-task-service.test.ts`.
+- **Allowed write set:** `packages/contracts/src/index.ts` (A02 export only; serialized after C01), `packages/control-plane/src/agent-task-service.ts`, `packages/control-plane/src/store/agent-task-repository.ts`, `packages/node-agent/src/agent-task-runner.ts`, `packages/mcp/src/tools/agent-task.ts`, `packages/control-plane/test/agent-task-service.test.ts`.
 - **Forbidden:** unrelated product/CP/provider paths; main/release or production config; weaker security or acceptance; live cloud and paid model calls in deterministic tests; other Task's exclusive paths.
 - **Acceptance:** Never treat client response loss as unexecuted, persist task/result separately from session DB, typed result pointers and restart recovery.
 - **Required validation/evidence:** CP/Node Agent/MCP typechecks + fake headless resume/duplicate/unknown tests. No unexecuted gate counts as PASS.
