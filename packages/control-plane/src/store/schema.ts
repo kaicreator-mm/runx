@@ -58,6 +58,47 @@ CREATE INDEX IF NOT EXISTS idx_v06_ssh_grants_tenant_state
   ON v06_ssh_access_grants(effective_tenant, state, updated_at);
 `;
 
+/** v0.6.3 B02 (#647): terminal woodpecker lease archive (paged audit history)
+ * plus the hot-table GC index. Full lease-row copy so retention GC can reclaim
+ * the `leases` hot table without losing the audit trail; `agent_name` is the
+ * woodpecker side-table value frozen at archive time. */
+export const V063_LEASE_TERMINAL_ARCHIVE_SQL = `
+CREATE TABLE IF NOT EXISTS lease_terminal_archive (
+  lease_id        TEXT PRIMARY KEY,
+  tenant          TEXT NOT NULL DEFAULT 'default',
+  epoch           INTEGER NOT NULL DEFAULT 1,
+  provider        TEXT NOT NULL,
+  account         TEXT NOT NULL DEFAULT '',
+  resource_class  TEXT NOT NULL DEFAULT 'elastic',
+  resource_id     TEXT,
+  region          TEXT,
+  zone            TEXT,
+  isolation       TEXT NOT NULL DEFAULT 'vm',
+  enforcement     TEXT NOT NULL DEFAULT 'both',
+  billing         TEXT NOT NULL DEFAULT 'spot',
+  state           TEXT NOT NULL DEFAULT 'Requested',
+  expires_at      TEXT NOT NULL,
+  idle_until      TEXT,
+  interruptible   INTEGER NOT NULL DEFAULT 1,
+  idempotency_key TEXT NOT NULL,
+  ttl_seconds     INTEGER NOT NULL DEFAULT 3600,
+  node_image_json TEXT,
+  offer_json      TEXT,
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL,
+  last_error      TEXT,
+  deployment      TEXT NOT NULL DEFAULT '',
+  purpose         TEXT NOT NULL DEFAULT 'job',
+  agent_name      TEXT,
+  archived_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_lease_terminal_archive_cursor
+  ON lease_terminal_archive(purpose, created_at, lease_id);
+-- GC lookup: retention-eligible terminal rows in the hot table.
+CREATE INDEX IF NOT EXISTS idx_leases_terminal_gc
+  ON leases(purpose, state, updated_at);
+`;
+
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS jobs (
   id              TEXT PRIMARY KEY,
@@ -619,6 +660,7 @@ CREATE INDEX IF NOT EXISTS idx_reuse_catalog_state ON reuse_catalog(state);
 CREATE INDEX IF NOT EXISTS idx_reuse_catalog_scope ON reuse_catalog(sharing_scope, tenant_id);
 ${V06_PRODUCT_RECORDS_SQL}
 ${V06_SSH_ACCESS_GRANTS_SQL}
+${V063_LEASE_TERMINAL_ARCHIVE_SQL}
 `;
 
 export const TABLES = [
@@ -652,4 +694,5 @@ export const TABLES = [
   "reuse_catalog_publications",
   "v06_product_records",
   "v06_ssh_access_grants",
+  "lease_terminal_archive",
 ] as const;

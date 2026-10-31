@@ -103,6 +103,12 @@ import type {
   JobWithReferenceClaimInput,
   JobWithReferenceClaimResult,
   LeaseFilter,
+  LeaseHistoryPage,
+  LeaseHistoryQuery,
+  LeasePage,
+  LeasePageQuery,
+  LeaseTerminalArchiveInput,
+  LeaseTerminalArchiveResult,
   ReuseCatalogTransitionInput,
   RuntimeReadyCommitInput,
   RuntimeReferenceCertainty,
@@ -186,6 +192,13 @@ export type {
   JobWithReferenceClaimInput,
   JobWithReferenceClaimResult,
   LeaseFilter,
+  LeaseHistoryEntry,
+  LeaseHistoryPage,
+  LeaseHistoryQuery,
+  LeasePage,
+  LeasePageQuery,
+  LeaseTerminalArchiveInput,
+  LeaseTerminalArchiveResult,
   ReuseCatalogTransitionInput,
   ReuseCatalogTransitionPatch,
   RuntimeReadyCommitInput,
@@ -213,6 +226,11 @@ export const ENV002_SCHEMA_VERSION = STORE_SCHEMA_VERSION_HEAD;
 // same bindings as before the split, so every pre-split import path keeps
 // working with identical identity.
 export { LOG_LIST_DEFAULT_LIMIT, LOG_LIST_MAX_LIMIT, clampLogListLimit } from "./jobs-repository.ts";
+export {
+  LEASE_PAGE_DEFAULT_LIMIT,
+  LEASE_PAGE_MAX_LIMIT,
+  clampLeasePageLimit,
+} from "./leases-repository.ts";
 export {
   RELEASE_C2_FACT_PREFIX,
   RELEASE_EFFECT_FACT_PREFIX,
@@ -344,6 +362,15 @@ export class SqliteStore implements Store {
   listLeases(filter: LeaseFilter = {}): LeaseRecord[] {
     return this.leases.listLeases(filter);
   }
+  listLeasesPage(query: LeasePageQuery = {}): LeasePage {
+    return this.leases.listLeasesPage(query);
+  }
+  listLeaseHistoryPage(query: LeaseHistoryQuery = {}): LeaseHistoryPage {
+    return this.leases.listLeaseHistoryPage(query);
+  }
+  archiveTerminalLeases(input: LeaseTerminalArchiveInput): LeaseTerminalArchiveResult {
+    return this.leases.archiveTerminalLeases(input);
+  }
   findLiveLeaseByIdempotencyKey(idempotencyKey: string, purpose: string): LeaseRecord | undefined {
     return this.leases.findLiveLeaseByIdempotencyKey(idempotencyKey, purpose);
   }
@@ -465,6 +492,9 @@ export class SqliteStore implements Store {
   }
   listWoodpeckerLeases(): WoodpeckerLeaseRow[] {
     return this.woodpecker.listWoodpeckerLeases();
+  }
+  getAgentNamesByLease(leaseIds: readonly string[]): Map<string, string> {
+    return this.woodpecker.getAgentNamesByLease(leaseIds);
   }
   createBreakGlassIntent(record: BreakGlassRecord): void {
     return this.breakglass.createBreakGlassIntent(record);

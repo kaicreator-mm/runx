@@ -83,6 +83,63 @@ export interface LeaseFilter {
   purpose?: string;
 }
 
+/**
+ * B02 (#647): stable keyset page over leases. Every read is bounded (SQL LIMIT
+ * is unconditional — the full history is never returned in one call); readers
+ * continue from `next_cursor` until `has_more` is false. Order is stable
+ * (created_at ASC, lease_id ASC), identical to the unfiltered listing.
+ */
+export interface LeasePage {
+  items: LeaseRecord[];
+  /** Opaque keyset cursor for the next page; null when the set is exhausted. */
+  next_cursor: string | null;
+  /** True when at least one more row matches beyond this page. */
+  has_more: boolean;
+}
+
+export interface LeasePageQuery {
+  filter?: LeaseFilter;
+  /** Rows per page (clamped to the store-agreed ceiling when omitted/oversized). */
+  limit?: number;
+  cursor?: string | null;
+}
+
+/** One paged audit entry over terminal woodpecker leases (hot table ∪ archive). */
+export interface LeaseHistoryEntry {
+  lease: LeaseRecord;
+  /** woodpecker side-table value; frozen into the archive row at GC time. */
+  agent_name: string | null;
+  /** Set once the row went through retention GC; null while still in the hot table. */
+  archived_at: string | null;
+}
+
+export interface LeaseHistoryPage {
+  items: LeaseHistoryEntry[];
+  next_cursor: string | null;
+  has_more: boolean;
+}
+
+export interface LeaseHistoryQuery {
+  purpose?: string;
+  limit?: number;
+  cursor?: string | null;
+}
+
+/** Retention GC input: archive + delete contracts-terminal rows in ONE transaction. */
+export interface LeaseTerminalArchiveInput {
+  purpose: string;
+  /** Only rows with updated_at <= this ISO cutoff are eligible (retention window). */
+  olderThanUpdatedAt: string;
+  /** Upper bound on rows archived+deleted per run (bounded work per call). */
+  maxRows: number;
+  archivedAt: string;
+}
+
+export interface LeaseTerminalArchiveResult {
+  /** Rows moved to lease_terminal_archive and deleted from the hot table. */
+  archived: number;
+}
+
 
 export interface ClaimRuntimeBuildOperationInput {
   operationId: string;
@@ -274,6 +331,26 @@ export interface Store {
   insertLease(lease: LeaseRecord): void;
   getLease(leaseId: string): LeaseRecord | undefined;
   listLeases(filter?: LeaseFilter): LeaseRecord[];
+  /**
+   * B02 (#647): bounded stable keyset page (same ordering/filters as listLeases).
+   * The autoscaler hot path pages through this instead of listLeases so a 100k
+   * terminal-row backlog can never inflate a single read.
+   */
+  listLeasesPage(query?: LeasePageQuery): LeasePage;
+  /**
+   * B02 (#647): paged audit cursor over TERMINAL woodpecker leases — hot rows
+   * still awaiting retention GC plus everything already in the archive — one
+   * continuous (created_at, lease_id) stream. Live states are never returned.
+   */
+  listLeaseHistoryPage(query?: LeaseHistoryQuery): LeaseHistoryPage;
+  /**
+   * B02 (#647) retention GC: in ONE transaction, copy contracts-terminal
+   * (Released) rows of `purpose` older than the cutoff into the archive and
+   * delete them from the hot table (at most maxRows rows). Live/idempotency/
+   * acquiring rows and the agent mapping of live leases are never touched;
+   * rows that can still transition (Failed/Lost/…) stay until they settle.
+   */
+  archiveTerminalLeases(input: LeaseTerminalArchiveInput): LeaseTerminalArchiveResult;
   updateLease(leaseId: string, patch: Partial<LeaseRecord>, updatedAt?: Timestamp): LeaseRecord | undefined;
   /**
    * Live lease for an idempotent acquire replay (§17.1/AC8): states that the
@@ -350,6 +427,11 @@ export interface Store {
   insertWoodpeckerLease(row: WoodpeckerLeaseRow): void;
   getWoodpeckerLease(leaseId: string): WoodpeckerLeaseRow | undefined;
   listWoodpeckerLeases(): WoodpeckerLeaseRow[];
+  /**
+   * B02 (#647): agent_name for exactly the requested lease ids — bounded
+   * hot-path lookup instead of loading the whole (unbounded) side table.
+   */
+  getAgentNamesByLease(leaseIds: readonly string[]): Map<string, string>;
 
   // -- node image registry (D002) ---------------------------------------------
   // SQLite is the mutable runtime authority; config only seeds once.

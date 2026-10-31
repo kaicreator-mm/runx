@@ -40,13 +40,14 @@ import {
   woodpeckerEnvValueProblem,
 } from "@ecf/contracts";
 import type { Billing, ComputeRequirement, EgressClass, Isolation, OfferEngine, Timestamp } from "@ecf/contracts";
-import { NodeImageRegistry, defaultClock } from "./config.ts";
+import { NodeImageRegistry, addSeconds, defaultClock } from "./config.ts";
 import type { Clock, ControlPlaneConfig } from "./config.ts";
 import type { JobService } from "./jobs.ts";
 import { buildLaunchSpec, launchTtlMinutes } from "./launch.ts";
 import type { LeaseManager } from "./leases.ts";
 import { PoolManager } from "./pool.ts";
 import type { Store } from "./store/sqlite.ts";
+import type { LeaseHistoryPage } from "./store/store-contract.ts";
 
 // ---------------------------------------------------------------------------
 // Wire-shape mirrors (see packages/woodpecker/src/types.ts, bootstrap.ts)
@@ -123,6 +124,39 @@ export type BootstrapSpec = z.infer<typeof BootstrapSpecSchema>;
 
 export const LeasePurposeSchema = z.literal("woodpecker");
 export type LeasePurpose = z.infer<typeof LeasePurposeSchema>;
+
+/**
+ * B02 (#647): the lease states the autoscaler counts as LIVE for its tick
+ * math — everything except the scaler-terminal trio (Released/Failed/Lost,
+ * exactly the states packages/woodpecker scaler.ts excludes in its live-lease
+ * guards) and the control-plane-internal pre-walk "Requested" state. The hot
+ * path filters on this set SERVER-SIDE so a 100k-row terminal backlog (#636)
+ * can never re-enter the scaler tick, while `Releasing`/`Interrupted` stay
+ * visible (the scaler treats them as live for its never-delete-a-possibly-
+ * live-agent guards).
+ */
+export const LIVE_AGENT_LEASE_STATES = ["Acquiring", "Bound", "Active", "Releasing", "Interrupted"] as const;
+
+/**
+ * B02 (#647): retention GC defaults for the opportunistic hot-table cleanup
+ * that runs (throttled) on the autoscaler listing path. Only contracts-terminal
+ * rows (Released) older than the retention window are archived+deleted, at
+ * most maxRowsPerRun rows per run.
+ */
+export interface WoodpeckerTerminalGcConfig {
+  /** Archive+delete Released rows with updated_at older than this many seconds. */
+  retentionSeconds: number;
+  /** Minimum interval between GC runs (wall clock of the injected Clock). */
+  intervalSeconds: number;
+  /** Hard cap on rows archived+deleted in ONE GC run (bounded tick latency). */
+  maxRowsPerRun: number;
+}
+
+export const DEFAULT_TERMINAL_GC: WoodpeckerTerminalGcConfig = {
+  retentionSeconds: 30 * 24 * 3600,
+  intervalSeconds: 3600,
+  maxRowsPerRun: 5000,
+};
 
 export const AcquireAgentLeaseRequestSchema = z.object({
   idempotency_key: z.string().min(1),
@@ -331,7 +365,21 @@ export interface WoodpeckerServiceDeps {
   clock?: Clock;
   /** Signs the bootstrap agent token in elastic user_data (§16). */
   agentTokenSigner?: (leaseId: string, epoch: number) => string;
+  /**
+   * B02 (#647): opportunistic terminal-lease retention GC (defaults active).
+   * Pass null to disable (tests that want a fixed hot table).
+   */
+  terminalGc?: WoodpeckerTerminalGcConfig | null;
+  /**
+   * B02 (#647): fail-closed ceiling for the live-lease listing. Beyond it the
+   * service REFUSES to answer instead of silently truncating (an incomplete
+   * listing must never drive acquire/release decisions).
+   */
+  maxLiveListLeases?: number;
 }
+
+/** B02 (#647): hard ceiling for one scaler listing (fail-closed above it). */
+export const WOODPECKER_LIST_MAX_LIVE_LEASES = 10_000;
 
 export interface AcquireAgentLeaseResult {
   lease_id: string;
@@ -357,6 +405,12 @@ export class WoodpeckerService {
   private readonly nodeImages: NodeImageRegistry;
   private readonly clock: Clock;
   private readonly agentTokenSigner: ((leaseId: string, epoch: number) => string) | undefined;
+  /** B02 (#647): terminal-lease GC config (null = disabled). */
+  private readonly terminalGc: WoodpeckerTerminalGcConfig | null;
+  /** B02 (#647): fail-closed live-listing ceiling. */
+  private readonly maxLiveListLeases: number;
+  /** B02 (#647): wall clock (ms) of the last opportunistic GC run. */
+  private lastTerminalGcAtMs = Number.NEGATIVE_INFINITY;
 
   constructor(deps: WoodpeckerServiceDeps) {
     this.store = deps.store;
@@ -368,6 +422,8 @@ export class WoodpeckerService {
     this.nodeImages = deps.nodeImages ?? new NodeImageRegistry(deps.config.nodeImages, deps.config.activeNodeImageRevision);
     this.clock = deps.clock ?? defaultClock;
     this.agentTokenSigner = deps.agentTokenSigner;
+    this.terminalGc = deps.terminalGc === undefined ? DEFAULT_TERMINAL_GC : deps.terminalGc;
+    this.maxLiveListLeases = deps.maxLiveListLeases ?? WOODPECKER_LIST_MAX_LIVE_LEASES;
   }
 
   /**
@@ -425,30 +481,106 @@ export class WoodpeckerService {
     return { released: true, already_released: false };
   }
 
-  /** Lease list for the autoscaler — bare AgentLeaseInfo[] (§14 desired-count math). */
+  /**
+   * Lease list for the autoscaler — bare AgentLeaseInfo[] (§14 desired-count
+   * math). B02 (#647): reads are bounded end-to-end — the store pages via a
+   * stable keyset cursor with SERVER-SIDE purpose+live-state filtering (a
+   * terminal-row backlog never leaves the store), woodpecker side rows are
+   * fetched per-lease-id instead of as a full-table map, and the whole live
+   * set is reassembled before answering: an overflow above
+   * maxLiveListLeases is a typed fail-closed error, never a silent truncation
+   * (an incomplete listing must not drive acquire/release decisions).
+   */
   list(purpose: LeasePurpose = "woodpecker"): AgentLeaseInfo[] {
-    const extras = new Map(this.store.listWoodpeckerLeases().map((row) => [row.lease_id, row]));
+    this.maybeGcTerminalLeases(purpose);
+    const cap = this.maxLiveListLeases;
     const out: AgentLeaseInfo[] = [];
-    for (const lease of this.store.listLeases({ purpose })) {
-      // "Requested" is control-plane-internal (pre write-ahead walk) and not
-      // part of the autoscaler's state enum — such rows are transient.
-      if (lease.state === "Requested") continue;
-      const agent = this.store.findAgentByLease(lease.lease_id);
-      out.push(
-        AgentLeaseInfoSchema.parse({
-          lease_id: lease.lease_id,
-          state: lease.state as AgentLeaseState,
-          // Projected from heartbeats of a DEDICATED agent bound to this lease
-          // (elastic VMs); pool nodes share their agent → null, and the
-          // scaler falls back to Woodpecker last_contact.
-          idle_since: agent?.idle_since ?? null,
-          created_at: lease.created_at,
-          agent_name: extras.get(lease.lease_id)?.agent_name ?? null,
-          resource_class: lease.resource_class,
-        }),
-      );
+    let cursor: string | null = null;
+    for (;;) {
+      const page = this.store.listLeasesPage({ filter: { purpose, states: [...LIVE_AGENT_LEASE_STATES] }, cursor });
+      if (out.length + page.items.length > cap) {
+        throw new EcfError(
+          "internal",
+          `woodpecker live lease listing exceeded ${String(cap)} rows; refusing silent truncation of the autoscaler hot path`,
+        );
+      }
+      const agentNames = this.store.getAgentNamesByLease(page.items.map((lease) => lease.lease_id));
+      for (const lease of page.items) {
+        // Live-state filtering already excludes "Requested" (control-plane-
+        // internal, pre write-ahead walk) and every scaler-terminal state.
+        const agent = this.store.findAgentByLease(lease.lease_id);
+        out.push(
+          AgentLeaseInfoSchema.parse({
+            lease_id: lease.lease_id,
+            state: lease.state as AgentLeaseState,
+            // Projected from heartbeats of a DEDICATED agent bound to this lease
+            // (elastic VMs); pool nodes share their agent → null, and the
+            // scaler falls back to Woodpecker last_contact.
+            idle_since: agent?.idle_since ?? null,
+            created_at: lease.created_at,
+            agent_name: agentNames.get(lease.lease_id) ?? null,
+            resource_class: lease.resource_class,
+          }),
+        );
+      }
+      if (!page.has_more || page.next_cursor == null) break;
+      cursor = page.next_cursor;
     }
     return out;
+  }
+
+  /**
+   * B02 (#647): paged audit cursor over TERMINAL woodpecker leases (hot rows
+   * pending GC ∪ archive). Independent of the autoscaler hot path — history
+   * reads never inflate scaler ticks and terminal retention never affects
+   * live leases.
+   */
+  history(
+    purpose: LeasePurpose,
+    query: { cursor?: string | null; limit?: number } = {},
+  ): LeaseHistoryPage {
+    return this.store.listLeaseHistoryPage({ purpose, cursor: query.cursor, limit: query.limit });
+  }
+
+  /**
+   * B02 (#647): explicit retention GC entry point (admin endpoint). Runs the
+   * same bounded transactional archive+delete as the opportunistic path.
+   */
+  gcTerminal(
+    purpose: LeasePurpose,
+    opts: { retentionSeconds?: number; maxRows?: number } = {},
+  ): { archived: number } {
+    const retentionSeconds = opts.retentionSeconds ?? (this.terminalGc?.retentionSeconds ?? DEFAULT_TERMINAL_GC.retentionSeconds);
+    const maxRows = opts.maxRows ?? (this.terminalGc?.maxRowsPerRun ?? DEFAULT_TERMINAL_GC.maxRowsPerRun);
+    if (!Number.isFinite(retentionSeconds) || retentionSeconds < 0) {
+      throw new EcfError("validation", `gcTerminal: retentionSeconds must be a non-negative number`);
+    }
+    const cutoff = addSeconds(this.clock(), -retentionSeconds);
+    return this.store.archiveTerminalLeases({
+      purpose,
+      olderThanUpdatedAt: cutoff,
+      maxRows,
+      archivedAt: this.clock(),
+    });
+  }
+
+  /**
+   * B02 (#647): throttled best-effort GC on the listing path — keeps the hot
+   * table bounded without extra infrastructure. Never throws into the tick:
+   * a GC hiccup must not fail the autoscaler listing (fail-closed there is
+   * reserved for the bounded-read overflow above).
+   */
+  private maybeGcTerminalLeases(purpose: LeasePurpose): void {
+    if (this.terminalGc == null) return;
+    const nowMs = Date.parse(this.clock());
+    if (!Number.isFinite(nowMs)) return;
+    if (nowMs - this.lastTerminalGcAtMs < this.terminalGc.intervalSeconds * 1000) return;
+    this.lastTerminalGcAtMs = nowMs;
+    try {
+      this.gcTerminal(purpose);
+    } catch {
+      // best-effort: the explicit admin endpoint surfaces GC errors properly
+    }
   }
 
   // ---------------------------------------------------------------------------

@@ -33,7 +33,7 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import { EcfError } from "@ecf/contracts";
-import { SCHEMA_SQL, V06_PRODUCT_RECORDS_SQL, V06_SSH_ACCESS_GRANTS_SQL } from "./schema.ts";
+import { SCHEMA_SQL, V063_LEASE_TERMINAL_ARCHIVE_SQL, V06_PRODUCT_RECORDS_SQL, V06_SSH_ACCESS_GRANTS_SQL } from "./schema.ts";
 
 /** One owner-supplied additive migration. */
 export interface StoreMigration {
@@ -105,6 +105,15 @@ CREATE INDEX IF NOT EXISTS idx_placement_rejections_env
     owner: "runx v0.6 Gateway SSH S1 (#501), durable access grants",
     description: "Additive CP SSH access grant CAS and unique active Gateway public key; private keys never persisted",
     up: (db: DatabaseSync): void => { db.exec(V06_SSH_ACCESS_GRANTS_SQL); },
+  },
+  {
+    version: 5,
+    owner: "runx v0.6.3 B02 (#647, #636), terminal lease archive + GC index",
+    description:
+      "Additive lease_terminal_archive table (full lease-row audit copy with agent_name and archived_at) " +
+      "plus hot-table GC cursor indexes; runtime GC moves only contracts-terminal rows and never touches " +
+      "live/idempotency/acquiring rows or the agent mapping of live leases",
+    up: (db: DatabaseSync): void => { db.exec(V063_LEASE_TERMINAL_ARCHIVE_SQL); },
   },
 ];
 

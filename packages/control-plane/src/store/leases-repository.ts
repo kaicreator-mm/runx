@@ -7,9 +7,29 @@ import { EcfError } from "@ecf/contracts";
 import type { Timestamp } from "@ecf/contracts";
 import { rowToAllocation, rowToLease } from "./row-codecs.ts";
 import type { AllocationRecord, LeaseRecord } from "./records.ts";
-import type { LeaseFilter } from "./store-contract.ts";
+import type {
+  LeaseFilter,
+  LeaseHistoryEntry,
+  LeaseHistoryPage,
+  LeaseHistoryQuery,
+  LeasePage,
+  LeasePageQuery,
+  LeaseTerminalArchiveInput,
+  LeaseTerminalArchiveResult,
+} from "./store-contract.ts";
 import { StoreUnitOfWork, b } from "./unit-of-work.ts";
 import type { Bind, Row } from "./unit-of-work.ts";
+
+/** Default bounded page for listLeasesPage/listLeaseHistoryPage (B02 #647). */
+export const LEASE_PAGE_DEFAULT_LIMIT = 500;
+/** Hard ceiling for an explicit page limit; larger requests are clamped. */
+export const LEASE_PAGE_MAX_LIMIT = 2000;
+
+/** Clamp an explicit (possibly garbage) page limit into [1, LEASE_PAGE_MAX_LIMIT]. */
+export function clampLeasePageLimit(limit?: number): number {
+  if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1) return LEASE_PAGE_DEFAULT_LIMIT;
+  return Math.min(limit, LEASE_PAGE_MAX_LIMIT);
+}
 
 export class LeaseRepository {
   private readonly uow: StoreUnitOfWork;
@@ -73,6 +93,143 @@ export class LeaseRepository {
       ...params,
     ).map(rowToLease);
   }
+  /**
+   * B02 (#647): stable keyset page over the leases table. Same filter and
+   * ordering semantics as listLeases (created_at ASC, lease_id ASC); the SQL
+   * LIMIT is unconditional so no caller can pull the full history in one call.
+   */
+  listLeasesPage(query: LeasePageQuery = {}): LeasePage {
+    const limit = clampLeasePageLimit(query.limit);
+    const { where, params } = leaseFilterWhere(query.filter);
+    const cursor = decodeLeaseCursor(query.cursor);
+    if (cursor) {
+      where.push(`(created_at > ? OR (created_at = ? AND lease_id > ?))`);
+      params.push(cursor.created_at, cursor.created_at, cursor.lease_id);
+    }
+    // one extra row decides has_more without a second COUNT query
+    const rows = this.uow.all(
+      `SELECT * FROM leases ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at ASC, lease_id ASC LIMIT ?`,
+      ...params,
+      limit + 1,
+    );
+    const hasMore = rows.length > limit;
+    const items = (hasMore ? rows.slice(0, limit) : rows).map(rowToLease);
+    const last = items[items.length - 1];
+    return {
+      items,
+      next_cursor: hasMore && last ? encodeLeaseCursor(last.created_at, last.lease_id) : null,
+      has_more: hasMore,
+    };
+  }
+
+  /**
+   * B02 (#647): paged audit cursor over TERMINAL woodpecker leases — hot rows
+   * (Released/Failed/Lost, not yet GC'd) UNION the archive — one continuous
+   * (created_at, lease_id) stream. Live states are never returned.
+   */
+  listLeaseHistoryPage(query: LeaseHistoryQuery = {}): LeaseHistoryPage {
+    const limit = clampLeasePageLimit(query.limit);
+    const cursor = decodeLeaseCursor(query.cursor);
+    const whereHot = [`l.state IN ('Released','Failed','Lost')`];
+    const params: Bind[] = [];
+    if (query.purpose !== undefined) {
+      whereHot.push(`l.purpose = ?`);
+      params.push(query.purpose);
+    }
+    if (cursor) {
+      whereHot.push(`(l.created_at > ? OR (l.created_at = ? AND l.lease_id > ?))`);
+      params.push(cursor.created_at, cursor.created_at, cursor.lease_id);
+    }
+    const whereArch = [`1=1`];
+    const archParams: Bind[] = [];
+    if (query.purpose !== undefined) {
+      whereArch.push(`a.purpose = ?`);
+      archParams.push(query.purpose);
+    }
+    if (cursor) {
+      whereArch.push(`(a.created_at > ? OR (a.created_at = ? AND a.lease_id > ?))`);
+      archParams.push(cursor.created_at, cursor.created_at, cursor.lease_id);
+    }
+    const sql = `
+      SELECT l.*, NULL AS agent_name, NULL AS archived_at
+        FROM leases l WHERE ${whereHot.join(" AND ")}
+      UNION ALL
+      SELECT a.* FROM lease_terminal_archive a WHERE ${whereArch.join(" AND ")}
+      ORDER BY created_at ASC, lease_id ASC
+      LIMIT ?`;
+    const rows = this.uow.all(sql, ...params, ...archParams, limit + 1);
+    const hasMore = rows.length > limit;
+    const items: LeaseHistoryEntry[] = (hasMore ? rows.slice(0, limit) : rows).map((row) => ({
+      lease: rowToLease(row),
+      agent_name: strOrNullColumn(row, "agent_name"),
+      archived_at: strOrNullColumn(row, "archived_at"),
+    }));
+    const last = items[items.length - 1];
+    return {
+      items,
+      next_cursor: hasMore && last ? encodeLeaseCursor(last.lease.created_at, last.lease.lease_id) : null,
+      has_more: hasMore,
+    };
+  }
+
+  /**
+   * B02 (#647) retention GC: in ONE transaction copy contracts-terminal
+   * (Released) rows of `purpose` older than the cutoff into lease_terminal_archive
+   * (freezing the woodpecker agent_name for audit) and delete them from the hot
+   * table together with their woodpecker side rows (release() short-circuits on
+   * Released, so the side row has no remaining functional reader). Rows that can
+   * still transition (Failed/Lost/…) and every live/idempotency state stay put.
+   */
+  archiveTerminalLeases(input: LeaseTerminalArchiveInput): LeaseTerminalArchiveResult {
+    if (!Number.isInteger(input.maxRows) || input.maxRows < 1) {
+      throw new EcfError("validation", `archiveTerminalLeases: maxRows must be a positive integer, got ${String(input.maxRows)}`);
+    }
+    return this.uow.immediate(() => {
+      const candidates = this.uow.all(
+        `SELECT * FROM leases WHERE purpose = ? AND state = 'Released' AND updated_at <= ? ORDER BY updated_at ASC, lease_id ASC LIMIT ?`,
+        input.purpose,
+        input.olderThanUpdatedAt,
+        input.maxRows,
+      );
+      if (candidates.length === 0) return { archived: 0 };
+      const insert = this.uow.prepare(
+        `INSERT INTO lease_terminal_archive (
+           lease_id, tenant, epoch, provider, account, resource_class, resource_id, region, zone,
+           isolation, enforcement, billing, state, expires_at, idle_until, interruptible,
+           idempotency_key, ttl_seconds, node_image_json, offer_json, created_at, updated_at,
+           last_error, deployment, purpose, agent_name, archived_at
+         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      );
+      for (const row of candidates) {
+        const wp = this.uow.get(`SELECT agent_name FROM woodpecker_leases WHERE lease_id = ?`, bindCol(row["lease_id"]));
+        insert.run(
+          bindCol(row["lease_id"]), bindCol(row["tenant"]), bindCol(row["epoch"]), bindCol(row["provider"]), bindCol(row["account"]), bindCol(row["resource_class"]),
+          bindCol(row["resource_id"]), bindCol(row["region"]), bindCol(row["zone"]), bindCol(row["isolation"]),
+          bindCol(row["enforcement"]), bindCol(row["billing"]), bindCol(row["state"]), bindCol(row["expires_at"]), bindCol(row["idle_until"]),
+          bindCol(row["interruptible"]), bindCol(row["idempotency_key"]), bindCol(row["ttl_seconds"]), bindCol(row["node_image_json"]),
+          bindCol(row["offer_json"]), bindCol(row["created_at"]), bindCol(row["updated_at"]), bindCol(row["last_error"]),
+          bindCol(row["deployment"]), bindCol(row["purpose"]), bindCol(wp?.["agent_name"] ?? null), input.archivedAt,
+        );
+      }
+      const ids = candidates.map((row) => String(row["lease_id"]));
+      for (let i = 0; i < ids.length; i += 500) {
+        const chunk = ids.slice(i, i + 500);
+        const marks = chunk.map(() => "?").join(",");
+        const delLeases = this.uow.run(`DELETE FROM leases WHERE lease_id IN (${marks})`, ...chunk);
+        const delSide = this.uow.run(`DELETE FROM woodpecker_leases WHERE lease_id IN (${marks})`, ...chunk);
+        if (delLeases !== chunk.length) {
+          throw new EcfError("internal", `archiveTerminalLeases: expected ${chunk.length} hot-row deletes, got ${delLeases}`);
+        }
+        // side rows are optional (elastic leases may legitimately miss them in
+        // failure paths); assert only that we never delete more than archived
+        if (delSide > chunk.length) {
+          throw new EcfError("internal", `archiveTerminalLeases: side-row deletes ${delSide} exceed archived rows ${chunk.length}`);
+        }
+      }
+      return { archived: candidates.length };
+    });
+  }
+
   findLiveLeaseByIdempotencyKey(idempotencyKey: string, purpose: string): LeaseRecord | undefined {
     const row = this.uow.get(
       `SELECT * FROM leases WHERE idempotency_key = ? AND purpose = ? AND state IN ('Requested','Acquiring','Bound','Active') ORDER BY created_at ASC, lease_id ASC LIMIT 1`,
@@ -251,4 +408,63 @@ export class LeaseRepository {
       `SELECT * FROM allocations WHERE state IN ('intent','live','releasing','ambiguous') ORDER BY created_at ASC, allocation_id ASC`,
     ).map(rowToAllocation);
   }
+}
+
+// -- B02 (#647) page/cursor helpers -----------------------------------------
+
+function leaseFilterWhere(filter: LeaseFilter | undefined): { where: string[]; params: Bind[] } {
+  const where: string[] = [];
+  const params: Bind[] = [];
+  const states = filter?.states ?? (filter?.state ? [filter.state] : undefined);
+  if (states !== undefined) {
+    where.push(`state IN (${states.map(() => "?").join(",")})`);
+    params.push(...states);
+  }
+  if (filter?.tenant !== undefined) {
+    where.push(`tenant = ?`);
+    params.push(filter.tenant);
+  }
+  if (filter?.purpose !== undefined) {
+    where.push(`purpose = ?`);
+    params.push(filter.purpose);
+  }
+  return { where, params };
+}
+
+interface LeaseCursor {
+  created_at: string;
+  lease_id: string;
+}
+
+/** Opaque keyset cursor: base64url(JSON {c,l}) with typed rejection of garbage. */
+function encodeLeaseCursor(createdAt: string, leaseId: string): string {
+  return Buffer.from(JSON.stringify({ c: createdAt, l: leaseId }), "utf8").toString("base64url");
+}
+
+function decodeLeaseCursor(cursor: string | null | undefined): LeaseCursor | null {
+  if (cursor == null || cursor === "") return null;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+  } catch {
+    throw new EcfError("validation", "invalid lease page cursor");
+  }
+  const c = (raw as { c?: unknown; l?: unknown }) ?? {};
+  if (typeof c.c !== "string" || typeof c.l !== "string" || c.c === "" || c.l === "") {
+    throw new EcfError("validation", "invalid lease page cursor");
+  }
+  return { created_at: c.c, lease_id: c.l };
+}
+
+function strOrNullColumn(row: Row, key: string): string | null {
+  const v = row[key];
+  return typeof v === "string" ? v : null;
+}
+
+/** Coerce a raw sqlite row value into a bind parameter (B02 GC archive insert). */
+function bindCol(v: unknown): Bind {
+  if (v == null) return null;
+  if (typeof v === "string") return v;
+  if (typeof v === "number") return v;
+  return String(v);
 }
