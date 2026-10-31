@@ -10,9 +10,9 @@ Each pack is a candidate durable **WHAT**. No Task Issue, Claim, Dispatch, execu
 - **Parent/product:** #631.
 - **Lane:** bootstrap; **blocked_by:** none.
 - **Goal:** Diagnose main exact-SHA Woodpecker #121/#122 failures without confusing baseline failure with v0.6.3 source regression.
-- **Allowed write set:** `docs/implementation/v0.6.3/BASELINE-CI.md`.
+- **Allowed write set:** `docs/implementation/v0.6.3/BASELINE-CI.md`, `.woodpecker/v06-release-regression.yaml` (only version/v0.6.3 event/branch currentness and proven CI failures, no weakened tests or check skips).
 - **Forbidden:** unrelated product/CP/provider paths; main/release or production config; weaker security or acceptance; live cloud and paid model calls in deterministic tests; other Task's exclusive paths.
-- **Acceptance:** Record exact pipeline, runner, failure stage, reproduction and correction owner; never blindly retry deterministic failures.
+- **Acceptance:** Record exact pipeline, runner, failure stage, reproduction and correction owner; repair the v0.6.3 push filter and the shell's own branch guard (currently both allow only main and version/v0.6.2), without weakening Linux/nonroot tests; never blindly retry deterministic failures.
 - **Required validation/evidence:** GitHub statuses readback + Woodpecker evidence; repair scope separately amended if real CI configuration must change. No unexecuted gate counts as PASS.
 - **Review policy:** recommended; separate independent operator/session and exact PR SHA when performed.
 - **Work/execution routing:** WEB for analysis/source/fixture/PR when accepted Claim permits; Woodpecker for executable CI gates; LOCAL only for physical/privileged/network E3 not supported by available tooling. One writer per active claim.

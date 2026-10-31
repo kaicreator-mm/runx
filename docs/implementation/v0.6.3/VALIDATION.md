@@ -18,4 +18,6 @@ Baseline: `main@b9e0c953d9bfd5834315012426fd8e10c21bdd7c` | target: `version/v0.
 
 Real-cloud tests are never silently enabled by planning. Record exact image/instance/EIP/SG, config revision, test times, provider costs/VM duration, backend/labels, command exit codes, no-public ingress, before/after instance census. Temporary resources zero residual; long-lived registered images/NFS explicitly exempt from deletion.
 
+CI applicability observation on main@b9e0c953: `.woodpecker/v06-release-regression.yaml` selects `push` on `main` and `version/v0.6.2`, plus manual; its in-script branch guard also refuses `version/v0.6.3`. P00 must implement and validate both v0.6.3 branches when legitimately claimed. Pipeline #121/#122 actual failing command remains UNKNOWN without protected host `/tmp/runx-ci-<number>.log`; pipeline website not accessible from this environment. Do not fabricate cause or source PASS.
+
 No GitHub Actions: existing self-hosted Woodpecker only. CI can validate source but never substitute for private Cell routing or paid E3.
