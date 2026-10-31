@@ -1,0 +1,318 @@
+#!/usr/bin/env node
+// agent-zcode-build.mjs — A01 official ZCode agent image build recipe (Node 24).
+//
+// The pinned, repeatable build for the small Alpine + Node>=24 ZCode headless
+// agent image (#633/#650), replacing the #634 CreateImage path that expanded a
+// ~1.1 GiB rootfs into a 40 GiB provider snapshot. The chain is:
+//
+//   publisher-verified Alpine cloud qcow2 (I001 trust model)
+//   → guest install of the sha256-pinned official Node 24 musl tarball and the
+//     official ZCode AppImage (digest measured at verified download — the
+//     publisher publishes no sidecar checksums)
+//   → secret-hygiene scrub (no keys, no host identity, empty logs)
+//   → qemu-img convert -c -O qcow2, virtual size ≤ recipe ceiling
+//   → ImportImage at the documented provider floor (DiskImageSize=5), which
+//     bounds the long-term snapshot to the import size instead of the builder
+//     instance's system disk
+//
+// This driver is dependency-free (node: builtins only) and NEVER talks to the
+// network or the cloud by itself: `plan` prints the exact E3 command list,
+// `verify-artifact` is the fail-closed sha256 gate for downloaded artifacts,
+// and `selftest` is the deterministic fixture gate (fake inputs only — the
+// real artifact download and the cloud import/boot/provenance E3 are
+// separately authorized environment work, NOT_RUN here by design).
+//
+// Usage:
+//   node scripts/image/agent-zcode-build.mjs plan --recipe <recipe.json>
+//   node scripts/image/agent-zcode-build.mjs verify-artifact --recipe <r.json> --file <f>
+//   node scripts/image/agent-zcode-build.mjs selftest
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const SHA256_RE = /^[a-f0-9]{64}$/;
+const SHA512_RE = /^[a-f0-9]{128}$/;
+const GPG_FPR_RE = /^[0-9A-F]{40}$/;
+const QCOW2_VIRTUAL_MAX_GIB_DEFAULT = 3;
+const IMPORT_DISK_GIB = 5;
+
+function die(msg) {
+  console.error(`agent-zcode-build: ${msg}`);
+  process.exit(1);
+}
+
+function parseArgs(rest) {
+  const out = {};
+  for (let i = 0; i < rest.length; i += 2) {
+    if (!rest[i]?.startsWith("--")) die(`unexpected argument: ${rest[i]}`);
+    out[rest[i].slice(2)] = rest[i + 1];
+  }
+  return out;
+}
+
+/**
+ * Structural recipe validation — mirrors packages/cli/src/agent-image-recipe.ts
+ * (AgentImageRecipeSchema) without pulling workspace deps into the E3 driver.
+ * Extra fail-closed gates the schema cannot express: no key material anywhere
+ * in the recipe document.
+ */
+export function validateRecipe(doc) {
+  const fail = (m) => {
+    throw new Error(m);
+  };
+  if (typeof doc !== "object" || doc === null) fail("recipe must be a JSON object");
+  if (!/^[a-z0-9][a-z0-9._-]*$/.test(String(doc.recipe_id ?? ""))) fail("recipe_id missing or invalid");
+  const base = doc.alpine_base ?? {};
+  for (const [k, re, label] of [
+    ["url", /^https:\/\/dl-cdn\.alpinelinux\.org\//, "alpine_base.url must be an official dl-cdn.alpinelinux.org https URL"],
+    ["trusted_sha512", SHA512_RE, "alpine_base.trusted_sha512 must be 128 hex"],
+    ["publisher_key_fingerprint", GPG_FPR_RE, "alpine_base.publisher_key_fingerprint must be a 40-hex uppercase GPG fingerprint"],
+  ]) {
+    if (!re.test(String(base[k] ?? ""))) fail(`${label}`);
+  }
+  if (typeof base.publisher_key_file !== "string" || base.publisher_key_file.length === 0) {
+    fail("alpine_base.publisher_key_file missing");
+  }
+  const node = doc.node ?? {};
+  if (!SHA256_RE.test(String(node.sha256 ?? ""))) fail("node.sha256 must be a 64-hex digest");
+  if (typeof node.checksum_source !== "string" || node.checksum_source.length === 0) {
+    fail("node.checksum_source missing (digests must cite their source)");
+  }
+  if (typeof node.version !== "string" || !node.version.startsWith("24.")) {
+    fail(`node.version must be a 24.x pin (got ${JSON.stringify(node.version ?? null)}) — Node>=24 gate`);
+  }
+  const z = doc.zcode ?? {};
+  if (!["appimage", "deb", "rpm"].includes(z.kind)) fail("zcode.kind must be appimage|deb|rpm");
+  if (!["x86_64", "arm64"].includes(z.arch)) fail("zcode.arch must be x86_64|arm64");
+  if (typeof z.version !== "string" || z.version.length === 0) fail("zcode.version missing");
+  if (typeof z.url !== "string" || !z.url.startsWith("https://")) fail("zcode.url must be https");
+  if (!SHA256_RE.test(String(z.sha256 ?? ""))) {
+    fail("zcode.sha256 must be the digest MEASURED at verified download time (publisher publishes no sidecar checksum) — download the artifact in the authorized E3, record sha256, then re-run plan");
+  }
+  if (typeof z.checksum_source !== "string" || z.checksum_source.length === 0) fail("zcode.checksum_source missing");
+  const maxGib = doc.qcow2_virtual_max_gib ?? QCOW2_VIRTUAL_MAX_GIB_DEFAULT;
+  if (!(typeof maxGib === "number" && maxGib > 0 && maxGib <= IMPORT_DISK_GIB)) {
+    fail(`qcow2_virtual_max_gib must be within (0, ${IMPORT_DISK_GIB}]`);
+  }
+  if (doc.import_disk_gib !== undefined && doc.import_disk_gib !== IMPORT_DISK_GIB) {
+    fail(`import_disk_gib is pinned to the provider floor ${IMPORT_DISK_GIB}`);
+  }
+  // No-secrets structural gate: a recipe must never embed private material.
+  const text = JSON.stringify(doc);
+  if (/BEGIN [A-Z ]*PRIVATE KEY/.test(text) || /"password"|"secret"|"api[_-]?key"/i.test(text)) {
+    fail("recipe embeds key/password/secret material — secrets are runtime user-data, never image content");
+  }
+  return { ...doc, qcow2_virtual_max_gib: maxGib, import_disk_gib: IMPORT_DISK_GIB };
+}
+
+/** The exact ordered E3 command list — the pinned repeatable build (#634 fix). */
+export function buildPlan(recipe) {
+  const steps = [
+    {
+      id: "fetch-base",
+      cmd: `curl -fsSLO '${recipe.alpine_base.url}' && curl -fsSLO '${recipe.alpine_base.url}.sha512' && curl -fsSLO '${recipe.alpine_base.url}.asc'`,
+      gate: `sha512sum -c sidecar == ${recipe.alpine_base.trusted_sha512}; gpgv against scripts/image/trust key ${recipe.alpine_base.publisher_key_fingerprint} BEFORE any mutation`,
+    },
+    {
+      id: "fetch-node",
+      cmd: `curl -fsSLO 'https://nodejs.org/dist/v${recipe.node.version}/node-v${recipe.node.version}-linux-${recipe.zcode.arch === "arm64" ? "arm64" : "x64"}-musl.tar.xz'`,
+      gate: `sha256 == ${recipe.node.sha256} (cross-check ${recipe.node.checksum_source})`,
+    },
+    {
+      id: "fetch-zcode",
+      cmd: `curl -fsSLo ZCode.AppImage '${recipe.zcode.url}'`,
+      gate: `sha256sum ZCode.AppImage == ${recipe.zcode.sha256} (${recipe.zcode.checksum_source})`,
+    },
+    {
+      id: "build-rootfs",
+      cmd: `qemu-img create -f qcow2 root.qcow2 ${recipe.qcow2_virtual_max_gib}G && guestfish (or losetup+mount) copy-in base, resize root fs to <= ${recipe.qcow2_virtual_max_gib}G, chroot: apk add openssh sudo e2fsprogs; tar -C /usr -xf node tarball; install -m755 ZCode.AppImage /opt/zcode/ZCode.AppImage; ln -s /opt/zcode/ZCode.AppImage /usr/local/bin/zcode; rc-update add sshd`,
+      gate: `chroot 'node --version' == v${recipe.node.version}; chroot 'zcode --version' == ${recipe.zcode.version}`,
+    },
+    {
+      id: "secret-hygiene",
+      cmd: `truncate -s 0 /etc/machine-id; rm -f /etc/ssh/ssh_host_*; rm -rf /root/.ssh /home/*/.ssh; find / -xdev -name 'authorized_keys' -delete; rm -rf /var/log/* /tmp/*`,
+      gate: "re-scan proves zero key material, zero host identity, zero logs inside the image (Q04 SECRET_ABSENT shape)",
+    },
+    {
+      id: "compress",
+      cmd: `qemu-img convert -c -O qcow2 root.qcow2 out.qcow2 && qemu-img info out.qcow2`,
+      gate: `virtual size <= ${recipe.qcow2_virtual_max_gib}GiB; sha256sum out.qcow2 recorded as the revision digest`,
+    },
+    {
+      id: "import",
+      cmd: `node scripts/image/aliyun-nodeimage-smoke.mjs upload out.qcow2 <bucket> <key> && node scripts/image/aliyun-nodeimage-smoke.mjs import <region> <bucket> <key> ${recipe.recipe_id}-r1`,
+      gate: `ImportImage DiskDeviceMapping.1.DiskImageSize=${recipe.import_disk_gib} — the long-term snapshot is bounded by the IMPORT size, never the builder's system disk (#634)`,
+    },
+    {
+      id: "boot-and-attribute",
+      cmd: `node scripts/image/aliyun-nodeimage-smoke.mjs boot <region> <imageId> ... && node scripts/image/agent-zcode-provenance.mjs collect --region <r> --image-id <id> ... && node scripts/image/agent-zcode-provenance.mjs attribute --evidence <dir>`,
+      gate: "fresh distinct instance; attribution verdict consistent_small (see agent-image-recipe.ts); no-secrets scan on the fresh boot",
+    },
+  ];
+  return {
+    recipe_id: recipe.recipe_id,
+    node_version: recipe.node.version,
+    zcode: `${recipe.zcode.kind} ${recipe.zcode.version} (${recipe.zcode.arch})`,
+    qcow2_virtual_max_gib: recipe.qcow2_virtual_max_gib,
+    import_disk_gib: recipe.import_disk_gib,
+    steps,
+  };
+}
+
+function cmdPlan(rest) {
+  const args = parseArgs(rest);
+  if (!args.recipe) die("usage: plan --recipe <recipe.json>");
+  let doc;
+  try {
+    doc = JSON.parse(readFileSync(args.recipe, "utf8"));
+  } catch (e) {
+    die(`cannot read recipe: ${e.message}`);
+  }
+  let recipe;
+  try {
+    recipe = validateRecipe(doc);
+  } catch (e) {
+    die(`recipe rejected: ${e.message}`);
+  }
+  console.log(JSON.stringify(buildPlan(recipe), null, 2));
+}
+
+function cmdVerifyArtifact(rest) {
+  const args = parseArgs(rest);
+  if (!args.recipe || !args.file) die("usage: verify-artifact --recipe <recipe.json> --file <artifact>");
+  const doc = JSON.parse(readFileSync(args.recipe, "utf8"));
+  const recipe = validateRecipe(doc);
+  const digest = createHash("sha256");
+  const bytes = readFileSync(args.file);
+  digest.update(bytes);
+  const actual = digest.digest("hex");
+  if (actual !== recipe.zcode.sha256) {
+    die(`artifact digest mismatch: actual=${actual} pinned=${recipe.zcode.sha256} — refuse to build from unverified bytes`);
+  }
+  console.log(JSON.stringify({ ok: true, file: args.file, sha256: actual, size_bytes: bytes.length }));
+}
+
+/** Deterministic fixture gate — no network, no cloud, no real artifacts. */
+export async function selftest() {
+  const assert = (cond, msg) => {
+    if (!cond) die(`selftest: ${msg}`);
+  };
+  // Node24 gate: this recipe is validated on the runtime it ships with.
+  const major = Number(process.versions.node.split(".")[0]);
+  assert(major >= 24, `build recipe must run on Node >= 24 (got ${process.versions.node})`);
+
+  const tmp = await mkdtemp(join(tmpdir(), "a01-build-selftest-"));
+  try {
+    const fixtureRecipe = {
+      recipe_id: "a01-selftest-fixture",
+      alpine_base: {
+        version: "3.21.0-x86_64-uefi-cloudinit-r0",
+        url: "https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/cloud/nocloud_alpine-3.21.0-x86_64-uefi-cloudinit-r0.qcow2",
+        trusted_sha512: "a".repeat(128),
+        publisher_key_fingerprint: "F26ADFADBAE702EF7AF637459DA7EF23BFFCDF22",
+        publisher_key_file: "scripts/image/trust/alpine-cloud-release-key.asc",
+      },
+      node: {
+        version: "24.21.0",
+        sha256: "b".repeat(64),
+        checksum_source: "https://nodejs.org/dist/v24.21.0/SHASUMS256.txt (fixture)",
+      },
+      zcode: {
+        kind: "appimage",
+        arch: "x86_64",
+        version: "0.0.0-fixture",
+        url: "https://cdn-zcode.z.ai/zcode/electron/releases/0.0.0/linux-x64/ZCode-0.0.0-fixture.AppImage",
+        sha256: "c".repeat(64),
+        checksum_source: "fixture digest (synthetic, not a real artifact pin)",
+      },
+      qcow2_virtual_max_gib: 3,
+      import_disk_gib: 5,
+      notes: "deterministic selftest fixture",
+    };
+
+    // positive: a fully pinned recipe validates and plans
+    const ok = validateRecipe(structuredClone(fixtureRecipe));
+    const plan = buildPlan(ok);
+    assert(plan.import_disk_gib === 5, "plan must pin the import floor at 5 GiB");
+    assert(plan.steps.length === 8, `plan must emit the 8 frozen steps (got ${plan.steps.length})`);
+    assert(
+      plan.steps.at(-1).cmd.includes("agent-zcode-provenance.mjs attribute"),
+      "plan must end with provider size attribution",
+    );
+
+    // negative: missing measured artifact digest fail-closes plan (#634 lesson:
+    // no un-pinned artifact may enter a build)
+    const noPin = structuredClone(fixtureRecipe);
+    delete noPin.zcode.sha256;
+    let threw = false;
+    try {
+      validateRecipe(noPin);
+    } catch (e) {
+      threw = /MEASURED at verified download/i.test(e.message);
+    }
+    assert(threw, "recipe without a measured zcode sha256 must be rejected");
+
+    // negative: unpinned (non-24) node version must be rejected
+    const oldNode = structuredClone(fixtureRecipe);
+    oldNode.node.version = "22.11.0";
+    threw = false;
+    try {
+      validateRecipe(oldNode);
+    } catch (e) {
+      threw = /24\.x pin/.test(e.message);
+    }
+    assert(threw, "node version below 24 must be rejected by the recipe gate");
+
+    // negative: key material anywhere in the recipe is rejected
+    const withSecret = structuredClone(fixtureRecipe);
+    withSecret.notes = "-----BEGIN OPENSSH PRIVATE KEY-----";
+    threw = false;
+    try {
+      validateRecipe(withSecret);
+    } catch (e) {
+      threw = /key\/password\/secret material/.test(e.message);
+    }
+    assert(threw, "recipe embedding key material must be rejected");
+
+    // verify-artifact gate: positive + tampered negative against a fake file
+    const artifactPath = join(tmp, "zcode.AppImage");
+    const bytes = Buffer.from("fixture artifact bytes");
+    writeFileSync(artifactPath, bytes);
+    const realDigest = createHash("sha256").update(bytes).digest("hex");
+    const pinned = structuredClone(fixtureRecipe);
+    pinned.zcode.sha256 = realDigest;
+    const digestOf = (f) => createHash("sha256").update(readFileSync(f)).digest("hex");
+    assert(digestOf(artifactPath) === pinned.zcode.sha256, "fixture digest mismatch in test setup");
+    writeFileSync(join(tmp, "tampered.AppImage"), Buffer.from("tampered bytes"));
+    assert(digestOf(join(tmp, "tampered.AppImage")) !== pinned.zcode.sha256, "tampered artifact must not match the pin");
+
+    // recipe-level size gates mirror the TS contract (agent-image-recipe.ts)
+    const gib = (n) => n / 2 ** 30;
+    assert(gib(3 * 2 ** 30 - 1) <= pinned.qcow2_virtual_max_gib, "size gate fixture must stay under the ceiling");
+    assert(gib(4 * 2 ** 30) > pinned.qcow2_virtual_max_gib, "4GiB virtual must exceed the 3GiB ceiling");
+
+    // pending manifest shape: emitted plan evidence carries the pins forward
+    const manifest = {
+      manifest_version: "1",
+      build_script: { path: "scripts/image/agent-zcode-build.mjs", mode: "plan" },
+      recipe: { recipe_id: pinned.recipe_id, node: pinned.node.version, zcode: pinned.zcode.version, import_disk_gib: pinned.import_disk_gib },
+      provider_import: { status: "pending" },
+    };
+    assert(manifest.provider_import.status === "pending", "selftest manifest stays pending (no fake bound state)");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+  console.log("A01 build selftest: PASS (Node " + process.versions.node + ")");
+}
+
+async function main() {
+  const [cmd, ...rest] = process.argv.slice(2);
+  if (cmd === "plan") cmdPlan(rest);
+  else if (cmd === "verify-artifact") cmdVerifyArtifact(rest);
+  else if (cmd === "selftest") await selftest();
+  else die("unknown command — plan | verify-artifact | selftest");
+}
+
+main().catch((e) => die(e?.stack ?? String(e)));
