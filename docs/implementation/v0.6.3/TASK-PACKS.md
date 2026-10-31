@@ -34,9 +34,9 @@ Each pack is a candidate durable **WHAT**. No Task Issue, Claim, Dispatch, execu
 - **Parent/product:** #631, #636.
 - **Lane:** stability; **blocked_by:** none.
 - **Goal:** Fix #636: autoscaler sees bounded live leases, audit uses paged history, terminal GC cannot affect live idempotency.
-- **Allowed write set:** `packages/control-plane/src/api.ts`, `packages/control-plane/src/woodpecker.ts`, `packages/control-plane/src/store/leases-repository.ts`, `packages/control-plane/src/store/woodpecker-repository.ts`, `packages/woodpecker/src/ecf-http.ts`, `packages/control-plane/test/woodpecker.test.ts`, `packages/woodpecker/test/client-http.test.ts`.
+- **Allowed write set:** `packages/control-plane/src/api.ts`, `packages/control-plane/src/woodpecker.ts`, `packages/control-plane/src/store/leases-repository.ts`, `packages/control-plane/src/store/woodpecker-repository.ts`, `packages/control-plane/src/store/store-contract.ts`, `packages/control-plane/src/store/sqlite.ts`, `packages/control-plane/src/store/schema.ts`, `packages/control-plane/src/store/migrations.ts` (additive v5, terminal archive only), `packages/woodpecker/src/ecf-http.ts`, `packages/control-plane/test/woodpecker.test.ts`, `packages/woodpecker/test/client-http.test.ts`.
 - **Forbidden:** unrelated product/CP/provider paths; main/release or production config; weaker security or acceptance; live cloud and paid model calls in deterministic tests; other Task's exclusive paths.
-- **Acceptance:** 100k terminal fixtures; tick response bounded; acquiring/bound/active agent mapping, replay, release and GC unchanged.
+- **Acceptance:** Server-side purpose+live-state filtering and stable bounded cursor pages through Store port/facade; no unbounded woodpecker extras and no silent live-page truncation (incomplete page means no acquire/release). Independent audit cursor over terminal rows plus additive migration v5 archive/retention GC that preserves live/idempotent/acquiring/agent mapping. At least 100k terminal fixtures; tick response bounded and no silent release when incomplete. No global client-size-limit increase.
 - **Required validation/evidence:** CP/Woodpecker typecheck and focused 100k-fixture + negative tests; production CI E3 separate. No unexecuted gate counts as PASS.
 - **Review policy:** required; separate independent operator/session and exact PR SHA when performed.
 - **Work/execution routing:** WEB for analysis/source/fixture/PR when accepted Claim permits; Woodpecker for executable CI gates; LOCAL only for physical/privileged/network E3 not supported by available tooling. One writer per active claim.
@@ -128,11 +128,11 @@ Each pack is a candidate durable **WHAT**. No Task Issue, Claim, Dispatch, execu
 ## M03 — image-operation-and-revision
 
 - **Parent/product:** #631, #632.
-- **Lane:** mcp; **blocked_by:** M02.
-- **Goal:** Image build create/status/list uses CP durable operation and existing NodeImageRevision registry, not CLI-only in-memory builds or new AgentImage registry.
-- **Allowed write set:** `packages/control-plane/src/config.ts`, `packages/control-plane/src/node-image-operations.ts`, `packages/control-plane/src/store/node-image-operations-repository.ts`, `packages/cli/src/node-images.ts`, `packages/mcp/src/tools/image.ts`, `packages/control-plane/test/node-image-operation.test.ts`.
+- **Lane:** mcp; **blocked_by:** M02, B02.
+- **Goal:** Image build create/status/list uses one CP Store resource-operation journal and existing NodeImageRevision registry, not CLI-only in-memory builds or new AgentImage registry. M03 owns the additive migration v6 (after B02 v5) with one SqliteStore facade and UoW; AgentTask later reuses journal kind, Worker still binds existing Lease.
+- **Allowed write set:** `packages/control-plane/src/config.ts`, `packages/control-plane/src/node-image-operations.ts`, `packages/control-plane/src/store/resource-operations-repository.ts`, `packages/control-plane/src/store/store-contract.ts`, `packages/control-plane/src/store/sqlite.ts`, `packages/control-plane/src/store/schema.ts`, `packages/control-plane/src/store/migrations.ts` (additive v6), `packages/control-plane/src/store/records.ts`, `packages/control-plane/src/store/row-codecs.ts`, `packages/cli/src/node-images.ts`, `packages/mcp/src/tools/image.ts`, `packages/control-plane/test/node-image-operation.test.ts`.
 - **Forbidden:** unrelated product/CP/provider paths; main/release or production config; weaker security or acceptance; live cloud and paid model calls in deterministic tests; other Task's exclusive paths.
-- **Acceptance:** Async image build ID survives process restart; available image immutable/pinned; error/outcome unknown typed; provider/backend/platform/size verified before register.
+- **Acceptance:** M03 operation claim by tenant+request key+canonical input fingerprint, typed status/transition, idempotent replay and readback survive process restart under single SqliteStore/UoW and additive v6 upgrade from B02's v5; image READY publication is atomic with its journal terminal transition. Journal supports two limited kinds image_build/agent_task but does not control Cloud acquisition. Existing RT003 build-operation table remains unchanged; image READY immutable and provider/backend/platform/size verified before register. Typed OUTCOME_UNKNOWN and recoverable pending rows.
 - **Required validation/evidence:** CP/CLI/MCP typecheck, fake provider restart/replay negatives. No unexecuted gate counts as PASS.
 - **Review policy:** required; separate independent operator/session and exact PR SHA when performed.
 - **Work/execution routing:** WEB for analysis/source/fixture/PR when accepted Claim permits; Woodpecker for executable CI gates; LOCAL only for physical/privileged/network E3 not supported by available tooling. One writer per active claim.
@@ -201,8 +201,8 @@ Each pack is a candidate durable **WHAT**. No Task Issue, Claim, Dispatch, execu
 
 - **Parent/product:** #631, #633.
 - **Lane:** agent; **blocked_by:** A01, A02, M03, M04.
-- **Goal:** Tally AgentTask create/status/result uses MCP-backed canonical CP op/lease and pinned ZCode NodeImageRevision, not a second scheduling system.
-- **Allowed write set:** `packages/contracts/src/index.ts` (A02 export only; serialized after C01), `packages/control-plane/src/agent-task-service.ts`, `packages/control-plane/src/store/agent-task-repository.ts`, `packages/node-agent/src/agent-task-runner.ts`, `packages/mcp/src/tools/agent-task.ts`, `packages/control-plane/test/agent-task-service.test.ts`.
+- **Goal:** Tally AgentTask create/status/result consumes the two-kind CP Store operation journal added by M03, canonical CP Lease and pinned ZCode NodeImageRevision; no second AgentTask repository/table or scheduling system.
+- **Allowed write set:** `packages/contracts/src/index.ts` (A02 export only; serialized after C01), `packages/control-plane/src/agent-task-service.ts`, `packages/node-agent/src/agent-task-runner.ts` (consume M03 CP Store resource-operation port, no new AgentTask table/migration),, `packages/mcp/src/tools/agent-task.ts`, `packages/control-plane/test/agent-task-service.test.ts`.
 - **Forbidden:** unrelated product/CP/provider paths; main/release or production config; weaker security or acceptance; live cloud and paid model calls in deterministic tests; other Task's exclusive paths.
 - **Acceptance:** Never treat client response loss as unexecuted, persist task/result separately from session DB, typed result pointers and restart recovery.
 - **Required validation/evidence:** CP/Node Agent/MCP typechecks + fake headless resume/duplicate/unknown tests. No unexecuted gate counts as PASS.

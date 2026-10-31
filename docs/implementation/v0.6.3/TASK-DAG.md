@@ -19,7 +19,7 @@ This is a **planning graph**. Native GitHub `blocked_by` readbacks and accepted 
 | C05 | cell | admin-effective-config-and-lifecycle | C01, B01 | required |
 | M01 | mcp | standard-mcp-protocol-token | none | required |
 | M02 | mcp | cp-command-query-service-composition | M01, C01, C05 | required |
-| M03 | mcp | image-operation-and-revision | M02 | required |
+| M03 | mcp | image-operation-and-revision | M02, B02 | required |
 | M04 | mcp | worker-lease-operations | M02, C02, C03 | required |
 | M05 | mcp | ssh-trust-gateway | M04, C02 | required |
 | M06 | mcp | orphan-worker-image-sweeper | M03, M04, M05 | required |
@@ -31,7 +31,7 @@ This is a **planning graph**. Native GitHub `blocked_by` readbacks and accepted 
 | V02 | qualification | standard-mcp-worker-ssh-e3 | M03, M04, M05, M06, C05 | required |
 | V03 | qualification | zcode-tally-private-resume-e3 | A01, A02, A03, A04, V02, V01 | required |
 
-**Totals:** 21 candidate nodes, 46 directed edges. All edges validated acyclic by authoring preflight; exact-path overlaps without a transitive dependency checked in preflight. The current source-task IDs are **planning IDs**, not materialized GitHub Issue numbers.
+**Totals:** 21 candidate nodes, 47 directed edges. All edges validated acyclic by authoring preflight; exact-path overlaps without a transitive dependency checked in preflight. The current source-task IDs are **planning IDs**, not materialized GitHub Issue numbers.
 
 ## Maximal independent workfront
 
@@ -40,10 +40,10 @@ Root tasks (no code-result dependency): P00, B01, B02, C01, M01, A01, A02. Do no
 ## Source write ownership and invariants
 
 - **B01 → C05** serializes `packages/cli/src/{compose,commands/admin}.ts` and preserves real single-active semantics.
-- **B02 → C03** serializes `packages/control-plane/src/woodpecker.ts`: bounded lease reads before bootstrap refactor.
+- **B02 → M03 → A03** serializes Store contract/facade + ordered migrations (v5 terminal history/archive, then v6 durable image/AgentTask operation journal); the AgentTask is a consumer, not a second DB writer. Pagination in B02 and journal in M03 are one-writer-at-a-time.\n- **B02 → C03** serializes `packages/control-plane/src/woodpecker.ts`: bounded lease reads before bootstrap refactor.
 - **C01 → C02/C03/C04/C05** guarantees one accepted config/plan type. Other workfront tasks B01/B02/M01/A01/A02/P00 have nonoverlapping authoritative write sets.
 - **C05 → M02** means only after Admin/config composition lands can MCP bind CP in `packages/cli` without cross-version composition drift.
-- **M02 → M03/M04**, **M04 → M05**, **M03/M04/M05 → M06** serializes resource authority and cleanup.
+- **M02 → M03/M04** (and **B02 → M03**), **M04 → M05**, **M03/M04/M05 → M06** serializes resource authority and cleanup.
 - **A01/A02/M03/M04 → A03**, and **A03/C02/C03/M05 → A04** preserve the single AgentTask owner and Cell private ingress before E3.
 - Every source task has only the named paths in TASK-PACKS.md. New modules in a declared concern may be proposed but not silently widen allowed write set. No shared catch-all utils or second Provider module.
 - Review is required for source/high-risk paths in this plan (even though ADS default is risk-based); independent Reviewer exact PR SHA, Builder cannot self-review. Every validation is honest about environment and CI.
