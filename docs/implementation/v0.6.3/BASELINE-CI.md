@@ -1,23 +1,31 @@
-# runx v0.6.3 — Baseline CI Read-Only Diagnosis R0
+# runx v0.6.3 — Baseline Woodpecker diagnosis and P00 applicability correction
 
-Status: **PARTIAL STATIC FACTS / ROOT_CAUSE_UNKNOWN**. Source baseline `main@b9e0c953d9bfd5834315012426fd8e10c21bdd7c`; current pipeline statuses read back in GitHub, NOT independent log execution.
+Status: **CLONE_FAILURE_IDENTIFIED / ROOT_CAUSE_UNPROVEN / V0.6.3_CI_NOT_RUN**. Frozen planning baseline `main@b9e0c953d9bfd5834315012426fd8e10c21bdd7c`; P00 JIT source is [Task #645](https://github.com/kaicreator-mm/runx/issues/645), with exact-base manual Builder admission and independently preserved history.
 
-## Observed facts
+## Historical CI facts (read-only host diagnosis)
 
-- `ci/woodpecker/push/v06-release-regression` = FAILURE: [Woodpecker #121](https://ci.kaicreator.com/repos/29/pipeline/121/1).
-- `ci/woodpecker/manual/v06-release-regression` = FAILURE: [Woodpecker #122](https://ci.kaicreator.com/repos/29/pipeline/122/1).
-- Live pipeline URL is not accessible through available Web tools; actual error-command/output UNKNOWN. No terminal logs acquired; no retry executed. Do not attribute these failures to code or CI infra without log evidence.
-- Actual file `.woodpecker/v06-release-regression.yaml` declares push branches `main` and `version/v0.6.2` only, plus `manual`. Its shell guard also accepts only `main|version/v0.6.2`. This is a **proven v0.6.3 branch CI applicability defect**, independent of the old FAILURE root cause.
-- First shell command redirects all following stdout/stderr into `/tmp/runx-ci-${CI_PIPELINE_NUMBER}.log` on the Woodpecker agent host, because the local backend's log API is restricted. Therefore a generic CI failure status cannot identify the failing command; retrieve the host log through authorized host access, redact secrets, preserve exit semantics. Do not remove mandatory tests or make them allowed to fail to turn CI green.
-- Pipeline pins Linux, Node `v24.21.0`, `pnpm 10.15.1`, exact checkout SHA, frozen-lockfile install, `pnpm -r typecheck` and `pnpm run test:linux` as the `node` nonroot user. It references `http://host.docker.internal:14873` registry bridge which might be environment-sensitive; this is a **hypothesis**, not observed failure root cause.
+- [Woodpecker #121](https://ci.kaicreator.com/repos/29/pipeline/121/1) (push on `main`) and [#122](https://ci.kaicreator.com/repos/29/pipeline/122/1) (manual) both failed in the **built-in clone step**, exit code **128**. The `node24-linux-full-regression` step was **skipped** in both; neither demonstrates a source/typecheck/test failure.
+- [Woodpecker #117](https://ci.kaicreator.com/repos/29/pipeline/117/1) on `version/v0.6.2` succeeded with **the same commit** `b9e0c953d9bfd5834315012426fd8e10c21bdd7c`. This is consistent with a clone-path/runner or transport problem, but does **not prove** the precise git failure.
+- Bounded local CI evidence is documented in [read-only diagnostic #643](https://github.com/kaicreator-mm/runx/issues/643#issuecomment-6546630110). The available API routes returned HTML SPA fallback instead of logs; the agent container had restarted and the host-local `/tmp/runx-ci-*.log` was absent. **Exact clone error text is unavailable**. Diagnosis status stays `BLOCKED(logs-unavailable)`, not a claimed CI PASS, not proof of a specific proxy or credential root cause.
+- Built-in clone occurs before all YAML step commands, so the local `git fetch` and pinned regression steps cannot fix a failing built-in clone. The original setup used default clone behavior with no verified retry strategy. If the failure recurs, collect actual agent clone stderr and check network/proxy/credentials before proposing any bounded retry/backoff change; never repeat blindly until green.
 
-## P00 objective after lawful Claim
+## Confirmed v0.6.3 branch applicability bug and bounded P00 patch
 
-1. Establish exact #121/#122 log failure step and whether deterministic vs infrastructure. Do not simply re-run failing check until green.
-2. Add `version/v0.6.3` to both Woodpecker push filter and the separate shell branch guard, preserving main / version/v0.6.2 compatibility and same full nonroot suite.
-3. Use self-hosted Woodpecker (not GitHub Actions); validate new SHA's branch applicability and true tested SHA/exit codes. Review source changes and confirm no leaked logs/secrets.
-4. Final integrated version HEAD requires its **own** successful applicable CI evidence, not historical #121/#122 or inherited PASS.
+At the frozen `version/v0.6.3` planning baseline, `.woodpecker/v06-release-regression.yaml` had a push filter allowing only `main` and `version/v0.6.2`, while its command guard accepted only `main|version/v0.6.2`. Thus v0.6.3 pushes were silently excluded, and manually running the pipeline on v0.6.3 would still fail the guard.
 
-## Why source implementation has not begun
+This P00 source patch performs only:
 
-P00 is a candidate Task Pack in draft PR #638. Native Task Issue / blocked_by, accepted exact-base Claim and allowed code write authority have not yet been materialized; this document is a Stage 0/Planning observation only. Actual host log retrieval remains LOCAL/CI capability, not silently asserted by GitHub Web.
+1. Add `version/v0.6.3` to the Woodpecker **push event** branch filter.
+2. Add `version/v0.6.3` to the independently evaluated **shell case guard**.
+3. Preserve `main`, `version/v0.6.2`, `manual`, the exact commit SHA check, Linux/Node v24.21.0/pnpm 10.15.1, frozen lockfile install, `pnpm -r typecheck`, `test:linux` under nonroot, and unchanged fail-on-error semantics.
+
+This is a source-only change. The prior failures may still recur on the built-in clone step even after the branch starts triggering. Do not weaken, skip, or silently retry failing regression tests, raise their resource allowance, or treat source review as runtime CI proof.
+
+## Required acceptance and remaining gates
+
+- Static acceptance: compare exact P00 Git diff against the frozen `.woodpecker/v06-release-regression.yaml` only; both v0.6.3 admission sites added exactly once and existing branches/tests unchanged.
+- Actual validation remains: push/integrate the authorized P00 PR into `version/v0.6.3`, observe a real applicable Woodpecker run bound to the final exact version SHA, require both clone and nonroot regression commands to run with genuine exit 0.
+- If clone fails again, capture redacted actual stderr and fix only the root issue using a separate scoped change/review; the old #121/#122 error alone cannot identify a code defect.
+- Separate real NFS/OCI, cloud image/worker, DeepSeek, private-network E3, hidden and version release qualification **remain NOT_RUN** until independently performed.
+
+This document is evidence and scope accounting, not a waiver or a substitute for accepted Task Claim, exact-HEAD PR review or current Woodpecker CI.
