@@ -240,6 +240,15 @@ export interface BuildSystemOptions {
   controlPlane?: Record<string, unknown>;
   /** Lazy break-glass SSH key state (admin-managed; see ssh-keys.ts). */
   sshKeyState?: SshKeyStateSource;
+  /** #635 standalone admin: compose the full System shape for provider-backed
+   * capabilities while the REAL control plane runs in another process. The
+   * composed CP is inert — never started or listened here — and its store is
+   * pinned to an explicit `:memory:` DB, so the live file-backed single-active
+   * lock is never acquired and same-config CP + Admin cannot contend. The
+   * inert CP must never receive durable/break-glass authority: that lives in
+   * the real CP's store only. Incompatible with the trusted live-CP options;
+   * combining them fails closed. */
+  inertCpMemoryStore?: boolean;
 }
 
 /** Lazy closures the providers call at acquire time (keys may change in the UI). */
@@ -369,6 +378,16 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
     throw new EcfError("validation",
       "SSH session fencing requires the trusted CP SSH Gateway composition");
   }
+  // #635: the inert memory-store CP is a capability scaffold for a separate
+  // admin process, never the single-active authority — trusted live-CP
+  // composition options would silently relocate that authority.
+  if (opts.inertCpMemoryStore && (
+      opts.v06QualifiedBuildHost != null || opts.v06OperatorLoopback != null ||
+      opts.v06OperatorExposure != null || opts.v06SshGateway != null ||
+      opts.v06SshSessions != null)) {
+    throw new EcfError("validation",
+      "inert memory-store CP composition rejects trusted live-CP options");
+  }
   if (opts.v06OperatorExposure != null && (
       opts.v06OperatorLoopback == null || domain == null ||
       !config.v06.ingress.enabled ||
@@ -418,6 +437,11 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
   const cpRaw = deepMerge(trustedCpConfig, opts.controlPlane ?? {}) as Record<string, unknown>;
   // Tenant authority cannot be changed by generic CP tuning overrides.
   cpRaw["effectiveTenant"] = trustedEffectiveTenant;
+  // #635 standalone admin: the inert CP never owns the live store. `:memory:`
+  // is the store layer's own explicit non-single-active shape (the D003 file
+  // admission is skipped there), so provider-backed admin capabilities cannot
+  // contend the real CP's exclusive file lock.
+  if (opts.inertCpMemoryStore) cpRaw["dbPath"] = ":memory:";
   // T07: the independent OS watchdog supervisor is composed here but only
   // ASSIGNED after the CP exists (it routes CP authority reads). A revoke
   // racing that window reports the truthful UNKNOWN fence verdict.
