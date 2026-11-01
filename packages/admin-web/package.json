@@ -6,6 +6,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build": "node scripts/build.mjs",
-    "test": "vitest run --project @ecf/admin-web"
+    "test": "vitest run --project @ecf/admin-web",
+    "dev:serve": "node scripts/serve.mjs"
   }
 }
