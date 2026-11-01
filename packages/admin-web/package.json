@@ -1,0 +1,11 @@
+{
+  "name": "@ecf/admin-web",
+  "version": "0.6.3",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "node scripts/build.mjs",
+    "test": "vitest run --project @ecf/admin-web"
+  }
+}
