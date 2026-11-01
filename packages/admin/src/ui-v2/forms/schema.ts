@@ -132,7 +132,7 @@ export function activeFormFields(
   values: Readonly<Record<string, unknown>>,
 ): readonly FormField[] {
   assertFormDefinition(form);
-  const fields = new Map(form.fields.map((field) => [field.name, field]));
+  const fields = new Map<string, FormField>(form.fields.map((field): [string, FormField] => [field.name, field]));
   const active = (field: FormField): boolean => {
     if (!field.showWhen) return true;
     const parent = fields.get(field.showWhen.field);
