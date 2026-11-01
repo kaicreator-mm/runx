@@ -29,7 +29,7 @@ export function formEsc(value: unknown): string {
 
 function fieldValue(field: FormField, values: Readonly<Record<string, unknown>>): string {
   // No reflected value in HTML for secret references, even when the caller supplies one.
-  if (field.kind === "secret-ref" || field.kind === "password") return "";
+  if (field.kind === "secret-ref" || field.kind === "password" || field.kind === "secret-textarea") return "";
   const raw = values[field.name];
   return typeof raw === "string" ? raw : "";
 }
@@ -52,6 +52,9 @@ function fieldControl(field: FormField, values: Readonly<Record<string, unknown>
     const raw = values[field.name];
     const checked = raw === true || raw === "true" || raw === "on";
     return `<input type="checkbox" id="${id}" name="${name}" value="true"${aria}${checked ? " checked" : ""}${disabledAttr}>`;
+  }
+  if (field.kind === "secret-textarea") {
+    return `<textarea id="${id}" name="${name}"${aria}${required}${disabledAttr} autocomplete="off" spellcheck="false" data-secret-textarea${field.maxLength !== undefined ? ` maxlength="${field.maxLength}"` : ""}></textarea>`;
   }
   if (field.kind === "textarea") {
     return `<textarea id="${id}" name="${name}"${aria}${required}${disabledAttr}${field.maxLength !== undefined ? ` maxlength="${field.maxLength}"` : ""}>${formEsc(value)}</textarea>`;
