@@ -88,8 +88,10 @@ export const AutoScalerConfigSchema = z
         ctx.addIssue({ code: "custom", message: `Cell workerLabels mismatch selector at ${key}` });
       }
     }
-    if (c.workerLabels == null || Object.entries(c.workerLabels).some(([k, v]) => /[,=\n\r]/.test(k + v) || !v)) {
-      ctx.addIssue({ code: "custom", message: "Cell worker labels required and must be encodable as comma-separated pairs" });
+    if (c.workerLabels == null ||
+        Object.entries(c.workerLabels).some(([k, v]) => /[,=\n\r]/.test(k + v) || !v) ||
+        Object.entries(c.workerLabels).some(([k, v]) => c.selector?.[k] !== v)) {
+      ctx.addIssue({ code: "custom", message: "Cell worker labels must exactly match the full selector and be encodable as comma-separated pairs" });
     }
     if (c.env.WOODPECKER_AGENT_LABELS != null) {
       ctx.addIssue({ code: "custom", message: "Cell agent labels are generated from workerLabels, not overridden through env" });
