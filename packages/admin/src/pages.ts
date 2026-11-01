@@ -357,6 +357,7 @@ const CLIENT_JS = `<script>
 </script>`;
 
 export function layout(opts: PageOptions, body: string): string {
+  const isAuthPage = opts.title === "登录" || opts.title === "登录失败";
   const isLink = (e: NavEntry): e is NavItem => "href" in e;
   const isSection = (e: NavEntry): e is NavSection => "head" in e;
   const isPending = (e: NavEntry): e is NavPending => !isLink(e) && !isSection(e);
@@ -509,20 +510,19 @@ export function layout(opts: PageOptions, body: string): string {
   ${ADMIN_SHELL_CSS}
 </style>
 </head>
-<body class="admin-v2">
+<body class="admin-v2${isAuthPage ? " admin-auth" : ""}">
 <a href="#main-content" class="skip-to-content">跳转到主内容</a>
 <div class="admin-shell">
 <header class="admin-topbar">
   <div class="brand"><span class="brand-mark" aria-hidden="true">R</span>runx <small>管理控制台</small></div>
-  <form class="search" action="/search" method="get" role="search"><input name="q" placeholder="搜索任务、实例、租约或镜像" aria-label="全局搜索"></form>
+  ${isAuthPage ? "" : `<form class="search" action="/search" method="get" role="search"><input name="q" placeholder="搜索任务、实例、租约或镜像" aria-label="全局搜索"></form>`}
   <div class="who">${opts.user ? `<a href="/account">${esc(opts.user.username)}</a> <span class="muted">(${esc(opts.user.role)})</span> <a href="/logout" onclick="event.preventDefault();document.getElementById('lo').submit()">退出</a><form id="lo" method="post" action="/logout" style="display:none"></form>` : ""}</div>
 </header>
 <aside class="admin-sidebar" aria-label="功能导航">
-  <div class="sidebar-title">资源与工作负载</div>
-  <nav aria-label="主导航">${nav}</nav>
+  ${isAuthPage ? "" : `<div class="sidebar-title">资源与工作负载</div><nav aria-label="主导航">${nav}</nav>`}
 </aside>
 <main id="main-content" class="admin-content" tabindex="-1">
-${breadcrumbs}
+${isAuthPage ? "" : breadcrumbs}
 ${body}
 </main>
 </div>
