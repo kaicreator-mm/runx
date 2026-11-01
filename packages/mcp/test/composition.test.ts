@@ -60,6 +60,17 @@ describe("M02 trusted CP command/query + official MCP SDK", () => {
     const one = composeM02McpTools(cp);
     expect(one.tools.map(t => t.name)).toEqual(["v06_command", "v06_query"]);
     expect(() => composeM02McpTools(cp, { imageTools: [one.tools[0]!] })).toThrow(/duplicate/);
+    const extension = {
+      ...one.tools[0]!,
+      name: "image_status",
+    };
+    const worker = { ...extension, name: "worker_status" };
+    const withPorts = composeM02McpTools(cp, {
+      imageTools: [extension], workerTools: [worker],
+    });
+    expect(withPorts.tools.map(t => t.name)).toEqual([
+      "v06_command", "v06_query", "image_status", "worker_status",
+    ]);
   });
 
   it("routes commands and queries through one CP, prevents caller tenant changes and viewer bypass", async () => {
@@ -99,6 +110,22 @@ describe("M02 trusted CP command/query + official MCP SDK", () => {
         },
       });
       expect(tenantOverride.isError).toBe(true);
+      expect(calls).toHaveLength(prior);
+      const cellSpoof = await mcp.callTool({
+        name: "v06_query",
+        arguments: { kind: "job.status", resource_ref: "job-1", cell: "foreign-cell" },
+      });
+      expect(cellSpoof.isError).toBe(true);
+      expect(calls).toHaveLength(prior);
+      const requestedDeployment = await mcp.callTool({
+        name: "v06_command",
+        arguments: {
+          kind: "job.cancel", request_id: "req-3", idempotency_key: "idem-3",
+          input: { jobId: "job-1" },
+          deployment_id: "foreign-deployment",
+        },
+      });
+      expect(requestedDeployment.isError).toBe(true);
       expect(calls).toHaveLength(prior);
       const spoof = await mcp.callTool({
         name: "v06_query",
