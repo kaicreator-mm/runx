@@ -3,6 +3,7 @@
  * Isolated cutover preparation: no replacement of existing /api/v1 contracts.
  */
 import type { AdminRouteRegistrar, JobLike } from "../server-context.ts";
+import { readSubmitDefaults } from "./settings-routes.ts";
 
 function decodeJobs(raw: unknown): JobLike[] | null {
   const rows = Array.isArray(raw) ? raw :
@@ -34,7 +35,7 @@ export function projectScopedJobList(raw: unknown, tenant: string):
 }
 
 export const registerAdminWebJsonRoutes: AdminRouteRegistrar = (app, ctx) => {
-  const { requireRole, runtime, tenantFilter, cp } = ctx;
+  const { requireJsonRole, runtime, tenantFilter, cp, store, audit } = ctx;
   const noStore = (reply: { header(name: string, value: string): unknown }) => {
     reply.header("cache-control", "no-store");
     reply.header("vary", "Cookie, Authorization");
@@ -43,7 +44,7 @@ export const registerAdminWebJsonRoutes: AdminRouteRegistrar = (app, ctx) => {
 
   app.get("/api/v2/admin/bootstrap", async (req, reply) => {
     noStore(reply);
-    const auth = requireRole("viewer")(req, reply);
+    const auth = requireJsonRole("viewer")(req, reply);
     if (!auth) return reply;
     // CSRF token is session-only, never a Bearer token substitute.
     return reply.send({
@@ -57,7 +58,7 @@ export const registerAdminWebJsonRoutes: AdminRouteRegistrar = (app, ctx) => {
 
   app.get("/api/v2/admin/jobs", async (req, reply) => {
     noStore(reply);
-    const auth = requireRole("viewer")(req, reply);
+    const auth = requireJsonRole("viewer")(req, reply);
     if (!auth) return reply;
     const query = req.query as Record<string, unknown>;
     if (Object.keys(query).some(key => key !== "state")) {
@@ -80,9 +81,63 @@ export const registerAdminWebJsonRoutes: AdminRouteRegistrar = (app, ctx) => {
     }
   });
 
+  /**
+   * Configuration fields are a JSON API contract, not SSR form authority.
+   * The frontend receives configured provider names only (no credentials).
+   * Writes remain role+CSRF+server validated and audited.
+   */
+  const knownProviderNames = (): string[] =>
+    [...new Set((runtime.providers ?? []).map(p => p.name)
+      .filter(name => /^[a-z][a-z0-9_-]{0,63}$/.test(name)))];
+
+  app.get("/api/v2/admin/settings/defaults", async (req, reply) => {
+    noStore(reply);
+    const auth = requireJsonRole("viewer")(req, reply);
+    if (!auth) return reply;
+    return reply.send({ ok: true, defaults: readSubmitDefaults(store), providers: knownProviderNames(),
+      schema: { revision: "submit-defaults-json-v1",
+        fields: [
+          { name: "provider", label: "默认云厂商", kind: "select", options: knownProviderNames().map(value => ({value,label:value})) },
+          { name: "regions", label: "默认区域（逗号分隔）", kind: "text", maxLength: 1024 },
+        ],
+      },
+    });
+  });
+
+  app.post("/api/v2/admin/settings/defaults", async (req, reply) => {
+    noStore(reply);
+    const auth = requireJsonRole("admin")(req, reply);
+    if (!auth) return reply;
+    const raw = (req.body ?? {}) as Record<string, unknown>;
+    const keys = Object.keys(raw);
+    if (keys.some(k => !["_csrf","revision","provider","regions","confirmReplaceStale"].includes(k)) ||
+        raw.revision !== "submit-defaults-json-v1" ||
+        typeof raw.provider !== "string" || raw.provider.length > 64 ||
+        typeof raw.regions !== "string" || raw.regions.length > 1024) {
+      return reply.status(400).send({ ok: false, error: { code: "invalid_form" } });
+    }
+    const allowed = knownProviderNames();
+    const provider = raw.provider.trim();
+    if (provider && !allowed.includes(provider)) {
+      return reply.status(422).send({ ok: false, error: { code: "unknown_provider" } });
+    }
+    const previous = readSubmitDefaults(store);
+    if (previous.provider && !allowed.includes(previous.provider) && raw.confirmReplaceStale !== true) {
+      return reply.status(409).send({ ok: false, error: { code: "stale_provider_confirmation_required" } });
+    }
+    const regions = [...new Set(raw.regions.split(/[,，\s]+/).filter(Boolean))];
+    if (regions.length > 32 || regions.some(region => region.length > 96 || !/^[a-zA-Z0-9_-]+$/.test(region))) {
+      return reply.status(422).send({ ok: false, error: { code: "invalid_region" } });
+    }
+    const defaults = { provider, regions };
+    store.setSetting("submitDefaults", JSON.stringify(defaults));
+    audit(auth,"settings.defaults",provider || "不限","JSON 管理端保存提交默认值");
+    return reply.send({ ok: true, defaults });
+  });
+
   app.get("/api/v2/admin/capabilities", async (req, reply) => {
     noStore(reply);
-    const auth = requireRole("viewer")(req, reply);
+    const auth = requireJsonRole("viewer")(req, reply);
     if (!auth) return reply;
     if (!runtime.v06Projection) {
       return reply.status(503).send({ ok: false, error: { code: "not_configured" } });
