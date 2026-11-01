@@ -14,7 +14,7 @@ function decodeJobs(raw: unknown): JobLike[] | null {
       ? (raw as { jobs: unknown[] }).jobs : null;
   if (!rows || !rows.every(j =>
     j !== null && typeof j === "object" && !Array.isArray(j) &&
-    typeof j.job_id === "string" && typeof j.state === "string")) return null;
+    ((typeof j.job_id === "string" && j.job_id.length > 0) || (typeof j.id === "string" && j.id.length > 0)) && typeof j.state === "string")) return null;
   return rows as JobLike[];
 }
 
@@ -29,7 +29,7 @@ export function projectScopedJobList(raw: unknown, tenant: string):
     const owner = job.spec?.job?.tenant ?? job.tenant;
     if (owner !== tenant) return { ok: false, code: "unverified_tenant" };
     jobs.push({
-      id: job.job_id!,
+      id: (job.job_id || job.id)!,
       state: job.state!,
       createdAt: typeof job.created_at === "string" ? job.created_at : null,
     });
