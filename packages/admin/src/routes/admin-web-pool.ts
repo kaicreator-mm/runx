@@ -101,7 +101,7 @@ export const registerAdminWebPoolRoutes:AdminRouteRegistrar=(app,ctx)=>{
         cpu_total:cpu,memory_gib_total:memory,region:region||null,
       });
       audit(auth,"pool.register",raw.nodeId,"Admin-Web 登记节点信息（不代表 Agent 在线）");
-      return reply.status(202).send({ok:true,code:"registration_accepted",online:false});
+      return reply.status(202).send({ok:true,code:"registration_accepted",online:"unknown"});
     }catch{return reply.status(503).send({ok:false,error:{code:"pool_registration_unconfirmed"}});}
   });
 };
