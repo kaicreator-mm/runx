@@ -1,0 +1,29 @@
+schema: ads/dispatch/v1
+dispatch_id: runx-v063-C01-local-builder-r1
+repository: kaicreator-mm/runx
+version: v0.6.3
+task: "#648"
+role: builder
+execution_profile: LOCAL_BUILDER
+execution_environment: LOCAL
+scheduler_origin: WEB
+branch: task/v0.6.3-c01-cell-contract-r1
+expected_base_sha: 100dcf44a126669f92ba744a8e90a7cec92165cb
+pinned_standard_revision: 2c395c55569fe2edf3f4135f12d3d069e526d0b7
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+dispatch_state: READY
+task_pack_ref: https://github.com/kaicreator-mm/runx/blob/100dcf44a126669f92ba744a8e90a7cec92165cb/docs/implementation/v0.6.3/TASK-PACKS.md
+frozen_task_pack_blob: add2117e1b5279bac9449b4e472bdf292a9ee120
+frozen_task_dag_blob: fa82c06c1617b6ab79c567d347732597aec8eaca
+required_native_blocked_by: []
+allowed_write_set:
+  - "packages/contracts/src/cell-profile.ts"
+  - "packages/contracts/src/index.ts"
+  - "packages/cli/src/config.ts"
+  - "packages/contracts/test/cell-profile.test.ts"
+  - "packages/cli/test/cell-config.test.ts"
+goal: " One strict effective Cell/Worker/Runtime/Scaling schema and legacy migration with immutable launch-plan revision, redacted diagnostics."
+acceptance: " Reject unknown fields, camel/snake drift, loopback gRPC, missing subnet/SG, incompatible topology and untrusted SecretRef; old supported config migrates deterministically."
+validation: " contracts/CLI typecheck and schema positive/negative fixtures. No unexecuted gate counts as PASS."
+effects: source/fake tests only; no main/cloud/paid or production operations
+claim_status: NOT_CLAIMED

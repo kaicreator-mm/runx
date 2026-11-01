@@ -43,3 +43,7 @@ export * from "./application-assertion-codec.ts";
 // v0.6.2 T05 F-E03 scope alignment: ONE woodpecker bootstrap env policy shared
 // by @ecf/woodpecker and the control-plane mirror (never imports either).
 export * from "./woodpecker-bootstrap.ts";
+
+// v0.6.3 C01 typed Cell effective configuration: one strict
+// Cell/Worker/Runtime/Scaling schema + immutable launch-plan revision.
+export * from "./cell-profile.ts";
