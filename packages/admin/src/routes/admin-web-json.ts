@@ -4,7 +4,6 @@
  */
 import type { AdminRouteRegistrar, JobLike } from "../server-context.ts";
 
-type JobsWire = { jobs: JobLike[] } | JobLike[];
 function decodeJobs(raw: unknown): JobLike[] | null {
   const rows = Array.isArray(raw) ? raw :
     raw !== null && typeof raw === "object" && Array.isArray((raw as { jobs?: unknown }).jobs)
@@ -26,8 +25,8 @@ export function projectScopedJobList(raw: unknown, tenant: string):
     const owner = job.spec?.job?.tenant ?? job.tenant;
     if (owner !== tenant) return { ok: false, code: "unverified_tenant" };
     jobs.push({
-      id: job.job_id,
-      state: job.state,
+      id: job.job_id!,
+      state: job.state!,
       createdAt: typeof job.created_at === "string" ? job.created_at : null,
     });
   }
