@@ -189,7 +189,7 @@ export function createAdminServer(
   // zero CP/worker side effects; a CP outage fails closed (never a
   // fake-empty success).
   const policy = createAdminAuthPolicy(store);
-  const { requireRole, tenantFilter, csrfField, page403, audit } = policy;
+  const { requireRole, requireJsonRole, tenantFilter, csrfField, page403, audit } = policy;
   const cp = new CpClient(config.controlPlaneUrl, { adminToken: config.controlPlaneAdminToken });
   // CQ05A (#566): least-authority read-only registrar context over finite
   // bound CP reads — the raw CpClient/AdminStore/runtime and every mutation
@@ -240,6 +240,7 @@ export function createAdminServer(
     runtime,
     cp,
     requireRole,
+    requireJsonRole,
     tenantFilter,
     canOperate,
     page,
