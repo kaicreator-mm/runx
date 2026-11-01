@@ -1,13 +1,13 @@
 import { api, ApiFailure } from "./api.js";
-import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed } from "./api.js";
+import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed } from "./api.js";
 import { renderUiForm } from "./form.js";
 
 const root = document.querySelector<HTMLElement>("#app");
 if (!root) throw Error("Admin-Web root not found");
 let session: Bootstrap | null = null;
-type Route = "/" | "/jobs" | "/capabilities" | "/settings";
+type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit";
 const ROUTES: Readonly<Record<Route,string>> = {
-  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置",
+  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志",
 };
 function node<K extends keyof HTMLElementTagNameMap>(tag: K,text?:string,className?:string): HTMLElementTagNameMap[K] {
   const el=document.createElement(tag);
@@ -61,12 +61,13 @@ function shell(context:Bootstrap):HTMLElement {
   const nav=node("nav");nav.setAttribute("aria-label","管理导航");
   for(const [route,label] of Object.entries(ROUTES)) {
     if(route==="/capabilities"&&!context.capabilities.v06Projection)continue;
+    if(route==="/audit"&&context.principal.role!=="admin")continue;
     const b=node("button",label);b.type="button";
     b.setAttribute("data-route",route);
     b.addEventListener("click",()=>{ window.history.pushState(null,"",route);void renderRoute(); });
     nav.append(b);
   }
-  for(const label of ["环境","集成设置","用户与审计"]) {
+  for(const label of ["环境","集成设置","用户管理"]) {
     const disabled=node("span",`${label} · API 迁移中`,"disabled");
     disabled.setAttribute("aria-disabled","true");nav.append(disabled);
   }
@@ -167,11 +168,21 @@ async function settings(main:HTMLElement):Promise<void> {
     panel.append(form,feedback);
   });
 }
+async function audit(main:HTMLElement):Promise<void> {
+  main.append(node("h1","审计日志"));
+  const panel=node("section");main.append(panel);
+  await requireData<AuditFeed>(panel,api.audit,feed=>{
+    if(!Array.isArray(feed.entries))throw Error("invalid_audit");
+    panel.replaceChildren(renderTable(["时间","操作者","动作","对象","说明"],
+      feed.entries.map(e=>[e.at,e.actor,e.action,e.target,e.detail])));
+  });
+}
 async function renderRoute():Promise<void> {
   const context=session;
   if(!context){ loginView();return; }
   const route=window.location.pathname as Route;
-  const safeRoute=(route in ROUTES && (route!=="/capabilities"||context.capabilities.v06Projection))
+  const safeRoute=(route in ROUTES && (route!=="/capabilities"||context.capabilities.v06Projection) &&
+    (route!=="/audit"||context.principal.role==="admin"))
     ? route:"/";
   const layout=shell(context);
   root!.replaceChildren(layout);
@@ -180,6 +191,7 @@ async function renderRoute():Promise<void> {
   const main=layout.querySelector<HTMLElement>("#main")!;
   if(safeRoute==="/jobs")await jobs(main);
   else if(safeRoute==="/settings")await settings(main);
+  else if(safeRoute==="/audit")await audit(main);
   else if(safeRoute==="/capabilities")await capabilities(main);
   else await overview(main);
 }
