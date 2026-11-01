@@ -81,10 +81,11 @@ export const registerAdminWebJsonRoutes: AdminRouteRegistrar = (app, ctx) => {
     if (Object.keys(query).some(key => key !== "state")) {
       return reply.status(400).send({ ok: false, error: { code: "invalid_query" } });
     }
-    const state = query.state;
-    if (state !== undefined && (typeof state !== "string" || state.length > 64 || !/^[A-Za-z]+$/.test(state))) {
+    const rawState = query.state;
+    if (rawState !== undefined && (typeof rawState !== "string" || rawState.length > 64 || !/^[A-Za-z]+$/.test(rawState))) {
       return reply.status(400).send({ ok: false, error: { code: "invalid_state" } });
     }
+    const state = typeof rawState === "string" ? rawState : undefined;
     const tenant = tenantFilter(auth);
     try {
       const raw: unknown = await cp.listJobs({ tenant, ...(state ? { state } : {}) });
