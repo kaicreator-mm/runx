@@ -201,7 +201,7 @@ async function users(main:HTMLElement):Promise<void> {
         try {
           await api.createUser({_csrf:session!.csrfToken!,revision:feed.schema.revision,
             username:values.username??"",password:values.password??"",role:values.role??""});
-          await users(main); // refresh authoritative list; do not echo the submitted password
+          main.replaceChildren();await users(main); // refresh from API without echoing the submitted password
         }catch(error){
           feedback.className="error";feedback.textContent=error instanceof ApiFailure
             ? `创建失败（${error.code}）。`:"网络异常，请重新核对实际用户列表。";
