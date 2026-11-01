@@ -1,0 +1,29 @@
+schema: ads/dispatch/v1
+dispatch_id: runx-v063-C01-PROXY-web-builder-r1
+repository: kaicreator-mm/runx
+version: v0.6.3
+task: "#744"
+role: builder
+execution_profile: WEB_BUILDER
+execution_environment: WEB
+scheduler_origin: WEB
+branch: task/v0.6.3-c01-proxy-compat-web-r1
+expected_base_sha: 04a19dbceb36efbe1cdcf63bba5aff97e08eacc5
+pinned_standard_revision: 2c395c55569fe2edf3f4135f12d3d069e526d0b7
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+dispatch_state: READY
+owner_amendment: "#689 comment 6561977202"
+source_task: "#652"
+source_parent_completed: "#648"
+frozen_task_pack_blob: add2117e1b5279bac9449b4e472bdf292a9ee120
+frozen_task_dag_blob: fa82c06c1617b6ab79c567d347732597aec8eaca
+required_native_blocked_by: ["#648"]
+allowed_write_set:
+  - "packages/contracts/src/cell-profile.ts"
+  - "packages/contracts/test/cell-profile.test.ts"
+  - "packages/cli/src/config.ts"
+goal: "Add a strictly typed private Cell proxy list and immutable launch-plan proxy projections, without changing frozen Product/L2 or unrelated Task write sets."
+acceptance: "New private listener can be configured without source code change; bound purpose, port, worker URL, private CIDRs, readiness; no wildcard/public/credentials, no egress widening; immutable plan, legacy no-proxy safe."
+validation: "PRE-CI Node>=24 full typecheck + focused contracts/CLI test; distinct independent R1 exact SHA; post-merge Woodpecker. No unexecuted gate may count as PASS."
+effects: source/fake-only; no main/cloud/paid/prod/Inbox
+claim_status: NOT_CLAIMED
