@@ -10,6 +10,7 @@ export type {
 export {
   formEsc,
   renderDynamicForm,
+  renderDynamicFields,
   DYNAMIC_FORM_CSS,
   DYNAMIC_FORM_CLIENT_JS,
 } from "./render.ts";
