@@ -118,7 +118,7 @@ export const api = {
   pool: () => requestJson<PoolFeed>("/api/v2/admin/pool"),
   registerPoolNode: (body:{_csrf:string;revision:string;nodeId:string;cpu:string;
     memoryGiB:string;arch:string;region:string}) =>
-    requestJson<{ok:true;code:"registration_accepted";online:false}>(
+    requestJson<{ok:true;code:"registration_accepted";online:"unknown"}>(
       "/api/v2/admin/pool/register",{method:"POST",body}),
   leases: () => requestJson<LeaseFeed>("/api/v2/admin/leases"),
   environments: () => requestJson<EnvironmentFeed>("/api/v1/environments"),
