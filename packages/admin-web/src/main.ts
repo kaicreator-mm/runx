@@ -1,5 +1,5 @@
 import { api, ApiFailure } from "./api.js";
-import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed, UsersFeed, TokenFeed, WoodpeckerStatus, ImagesFeed, CiConnectionFeed, SshKeyFeed } from "./api.js";
+import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed, UsersFeed, TokenFeed, WoodpeckerStatus, ImagesFeed, CiConnectionFeed, SshKeyFeed, JobDetailFeed, JobLogsFeed } from "./api.js";
 import { renderUiForm } from "./form.js";
 import { projectEnvironments } from "./environment-projection.js";
 
@@ -112,10 +112,96 @@ async function jobs(main:HTMLElement):Promise<void> {
   main.append(controls,content);
   const draw=async()=>requireData<JobFeed>(content,()=>api.jobs(select.value),data=>{
     if(!Array.isArray(data.jobs))throw Error("invalid_jobs");
-    content.replaceChildren(node("p",`观测时间：${data.observedAt}`,"muted"),
-      renderTable(["任务 ID","状态","创建时间"],data.jobs.map(j=>[j.id,j.state,j.createdAt??"未知"])));
+    const table=renderTable(["任务 ID","状态","创建时间","操作"],
+      data.jobs.map(j=>[j.id,j.state,j.createdAt??"未知",""]));
+    const rows=table.querySelectorAll<HTMLTableRowElement>("tbody tr");
+    for(const [i,job] of data.jobs.entries()){
+      const cell=rows[i]?.lastElementChild;
+      if(!cell)continue;
+      const view=node("button","查看详情");view.className="secondary";
+      view.addEventListener("click",()=>{
+        window.history.pushState(null,"","/jobs?id="+encodeURIComponent(job.id));
+        void renderRoute();
+      });
+      cell.append(view);
+    }
+    content.replaceChildren(node("p",`观测时间：${data.observedAt}`,"muted"),table);
   });
   select.addEventListener("change",()=>{void draw();});await draw();
+}
+async function jobDetail(main:HTMLElement,id:string):Promise<void> {
+  main.append(node("h1","任务详情"));
+  const back=node("button","返回任务列表");back.className="secondary";
+  back.addEventListener("click",()=>{
+    window.history.pushState(null,"","/jobs");void renderRoute();
+  });
+  main.append(back);
+  const detail=node("section",undefined,"panel");
+  main.append(detail);
+  let current:JobDetailFeed|null=null;
+  await requireData<JobDetailFeed>(detail,()=>api.jobDetail(id),feed=>{
+    if(!feed.ok||feed.job.id!==id||!feed.job.state)throw Error("invalid_job");
+    current=feed;
+    const j=feed.job;
+    detail.replaceChildren(node("h2",j.id),
+      metric("状态",j.state),
+      metric("尝试次数",j.attempt===null?"未知":String(j.attempt)),
+      metric("创建时间",j.createdAt??"未知"),
+      metric("最近更新",j.updatedAt??"未知"),
+      metric("租约",j.leaseId??"未知"),
+      node("p",`观测于 ${feed.observedAt}`,"muted"));
+    if(j.result) {
+      const result=node("section",undefined,"panel");
+      result.append(node("h3","执行结果"),
+        metric("结果状态",j.result.state??"未知"),
+        metric("退出码",j.result.exitCode===null?"未知":String(j.result.exitCode)));
+      if(j.result.message!==null)result.append(node("pre",j.result.message));
+      detail.append(result);
+    }
+    if(feed.canCancel&&session?.principal.role!=="viewer"){
+      const action=node("button","请求取消任务");action.className="secondary";
+      const feedback=node("p");feedback.setAttribute("role","status");
+      action.addEventListener("click",()=>{
+        if(!window.confirm("确认向控制面发送取消任务请求？"))return;
+        action.disabled=true;
+        void api.cancelJob(id,session!.csrfToken!,j.state).then(async()=>{
+          main.replaceChildren();
+          await jobDetail(main,id);
+          main.prepend(node("p","取消请求已受理；最终状态以重新读取的控制面结果为准。","muted"));
+        }).catch(e=>{
+          action.disabled=false;feedback.className="error";
+          feedback.textContent=e instanceof ApiFailure?
+            `取消未确认（${e.code}），请重新查询状态。`:
+            "取消结果未知，请刷新当前任务，不要重复发送。";
+        });
+      });
+      detail.append(action,feedback);
+    }
+  });
+  if(current===null)return;
+  const section=node("section",undefined,"panel");
+  section.append(node("h2","运行日志"),node("p","按序号分页读取，每页最多 100 条；控制面不可用时不显示假日志。","muted"));
+  const logs=node("div");section.append(logs);main.append(section);
+  const load=async(cursor?:number):Promise<void>=>{
+    await requireData<JobLogsFeed>(logs,()=>api.jobLogs(id,cursor),data=>{
+      if(!data.ok||!Array.isArray(data.logs))throw Error("invalid_job_logs");
+      const entries=node("div",undefined,"logs");
+      for(const item of data.logs) {
+        const line=node("p");
+        line.append(node("span",`#${item.seq} ${item.stream} ${item.at??""} · `,"muted"),
+          node("span",item.text));
+        entries.append(line);
+      }
+      if(!data.logs.length)entries.append(node("p","本页暂无日志。","muted"));
+      logs.replaceChildren(entries,node("p",`观测于 ${data.observedAt}`,"muted"));
+      if(data.nextCursor!==null){
+        const more=node("button","下一页");more.className="secondary";
+        more.addEventListener("click",()=>{void load(data.nextCursor!);});
+        logs.append(more);
+      }
+    });
+  };
+  await load();
 }
 async function capabilities(main:HTMLElement):Promise<void> {
   main.append(node("h1","Cell / MCP / Agent 能力"));
@@ -482,7 +568,15 @@ async function renderRoute():Promise<void> {
   for(const btn of layout.querySelectorAll<HTMLButtonElement>("[data-route]"))
     if(btn.dataset.route===safeRoute)btn.setAttribute("aria-current","page");
   const main=layout.querySelector<HTMLElement>("#main")!;
-  if(safeRoute==="/jobs")await jobs(main);
+  if(safeRoute==="/jobs"){
+    const query=new URLSearchParams(window.location.search);
+    const id=query.get("id");
+    if(id!==null) {
+      if(query.size!==1||!/^[A-Za-z0-9_.:-]{1,128}$/.test(id))
+        displayError(main,"任务 ID 无效；请从任务列表进入。");
+      else await jobDetail(main,id);
+    }else await jobs(main);
+  }
   else if(safeRoute==="/environments")await environments(main,false);
   else if(safeRoute==="/executions")await environments(main,true);
   else if(safeRoute==="/resources")await resources(main);

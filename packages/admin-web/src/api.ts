@@ -12,6 +12,18 @@ export interface Bootstrap {
 }
 export interface JobRow { id: string; state: string; createdAt: string | null }
 export interface JobFeed { ok: true; jobs: JobRow[]; observedAt: string }
+export interface JobDetailFeed {
+  ok:true;observedAt:string;canCancel:boolean;
+  job:{id:string;state:string;createdAt:string|null;updatedAt:string|null;
+    attempt:number|null;leaseId:string|null;result:{
+      state:string|null;exitCode:number|null;message:string|null
+    }|null};
+}
+export interface JobLogsFeed {
+  ok:true;observedAt:string;nextCursor:number|null;
+  logs:{seq:number;stream:string;text:string;at:string|null}[];
+}
+
 export interface EnvironmentFeed { environments:unknown[] }
 export interface ImageRevision {
   revision_id:string;created_at:string;build_source:string;
@@ -107,6 +119,15 @@ export const api = {
   leases: () => requestJson<LeaseFeed>("/api/v2/admin/leases"),
   environments: () => requestJson<EnvironmentFeed>("/api/v1/environments"),
   jobs: (state = "") => requestJson<JobFeed>("/api/v2/admin/jobs" + (state ? "?state=" + encodeURIComponent(state) : "")),
+  jobDetail: (id:string) => requestJson<JobDetailFeed>(
+    "/api/v2/admin/jobs/"+encodeURIComponent(id).replace(/\./g,"%2E")),
+  jobLogs: (id:string,afterSeq?:number) => requestJson<JobLogsFeed>(
+    "/api/v2/admin/jobs/"+encodeURIComponent(id).replace(/\./g,"%2E")+"/logs"+
+    (afterSeq===undefined?"":"?after_seq="+afterSeq)),
+  cancelJob: (id:string,csrf:string,expectedState:string) =>
+    requestJson<{ok:true;accepted:true;code:"cancellation_requested"}>(
+      "/api/v2/admin/jobs/"+encodeURIComponent(id).replace(/\./g,"%2E")+"/cancel",
+      {method:"POST",body:{_csrf:csrf,expectedState}}),
   capabilities: () => requestJson<CapabilityFeed>("/api/v2/admin/capabilities"),
   woodpeckerStatus: () => requestJson<WoodpeckerStatus>("/api/v2/admin/woodpecker/status"),
   woodpeckerSettings: () => requestJson<CiConnectionFeed>("/api/v2/admin/woodpecker/settings"),
