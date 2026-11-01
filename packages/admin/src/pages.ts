@@ -4,7 +4,7 @@
  * No build step, no framework (matches the repo's native-TS philosophy).
  */
 import { ADMIN_SHELL_CSS } from "./ui-v2/shell/styles.ts";
-import { DYNAMIC_FORM_CLIENT_JS } from "./ui-v2/forms/render.ts";
+import { DYNAMIC_FORM_CLIENT_JS, DYNAMIC_FORM_CSS } from "./ui-v2/forms/render.ts";
 
 export function esc(value: unknown): string {
   return String(value ?? "")
@@ -508,6 +508,7 @@ export function layout(opts: PageOptions, body: string): string {
   .step.fail { color:var(--bad); font-weight:600; }
   .step.fail::before { background:var(--bad); }
   ${ADMIN_SHELL_CSS}
+  ${DYNAMIC_FORM_CSS}
 </style>
 </head>
 <body class="admin-v2${isAuthPage ? " admin-auth" : ""}">
