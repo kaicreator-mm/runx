@@ -123,7 +123,8 @@ import { registerJobSubmitRoute, registerJobCancelRoute, registerLeaseOperationR
 import { registerImageRoutes } from "./routes/images-routes.ts";
 import { registerNodeRoutes } from "./routes/nodes-routes.ts";
 import { registerDiagnosticsRoutes } from "./routes/diagnostics-routes.ts";
-import { registerSettingsRoutes, readSubmitDefaults } from "./routes/settings-routes.ts";
+import { registerSettingsRoutes } from "./routes/settings-routes.ts";
+import { readSubmitDefaults } from "./services/submit-defaults.ts";
 import { registerMarketRoutes } from "./routes/market-routes.ts";
 import { registerWoodpeckerRoutes } from "./routes/woodpecker-routes.ts";
 import { registerIamRoutes } from "./routes/iam-routes.ts";
