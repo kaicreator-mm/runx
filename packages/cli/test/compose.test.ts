@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { buildSystem, controlPlaneConfig } from "../src/compose.ts";
-import { capabilityReason } from "@ecf/control-plane";
+import { capabilityReason, SqliteSingleActiveError, SqliteStore } from "@ecf/control-plane";
 import { loadConfig } from "../src/config.ts";
 
 const dirs: string[] = [];
@@ -127,5 +127,59 @@ describe("WIR001 CLI composition (S5)", () => {
     const gate = { resolverIps: ["10.2.0.2"], enforcerId: "e1", enforcerRevision: "r1" };
     const raw = controlPlaneConfig(testConfig({ gate }));
     expect(raw.gate).toEqual(gate);
+  });
+});
+
+// B01 (#635/#646): standalone admin composes provider-backed capabilities on
+// an explicit inert memory-store CP while the real CP owns the live file lock
+// in another process. The single-active boundary itself stays intact.
+describe("B01 inertCpMemoryStore: standalone admin composition never contends the live single-active lock", () => {
+  it("pins the composed CP store to an explicit inert :memory: DB and preserves the trusted effective tenant", async () => {
+    const config = testConfig();
+    const system = buildSystem(config, { env: {}, inertCpMemoryStore: true });
+    try {
+      expect(system.cp.config.dbPath).toBe(":memory:");
+      // The inert CP carries the SAME trusted config provenance — the admin's
+      // tenant pinning never regresses to unconfigured.
+      expect(system.cp.config.effectiveTenant).toBe("default");
+      expect(system.config.dbPath).toBe(config.dbPath);
+    } finally {
+      await system.dispose();
+    }
+  });
+
+  it("a genuinely held live single-active lock refuses the live composition but not the inert one", async () => {
+    const dir = tempDir();
+    const dbPath = path.join(dir, "ecf.sqlite");
+    const config = loadConfig("", { ECF_DB_PATH: dbPath }, {}).config;
+    // The real CP's store class holds the exclusive file lock for the whole
+    // connection lifetime — exactly what `ecf serve` owns in production.
+    const holder = new SqliteStore(dbPath);
+    try {
+      // Old live composition on the same config: refused at Store admission
+      // (this is the #635 production failure, kept as the boundary oracle).
+      expect(() => buildSystem(config, { env: {} })).toThrow(SqliteSingleActiveError);
+      // Inert composition on the SAME config: no live lock is acquired, so
+      // same-config CP + Admin coexistence succeeds.
+      const system = buildSystem(config, { env: {}, inertCpMemoryStore: true });
+      try {
+        expect(system.cp.config.dbPath).toBe(":memory:");
+      } finally {
+        await system.dispose();
+      }
+    } finally {
+      holder.close();
+    }
+  });
+
+  it("the single-active boundary stays intact: a second real store on the same DB is still refused", () => {
+    const dir = tempDir();
+    const dbPath = path.join(dir, "ecf.sqlite");
+    const first = new SqliteStore(dbPath);
+    try {
+      expect(() => new SqliteStore(dbPath)).toThrow(SqliteSingleActiveError);
+    } finally {
+      first.close();
+    }
   });
 });

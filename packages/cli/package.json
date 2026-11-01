@@ -19,6 +19,7 @@
     "@ecf/node-agent": "workspace:*",
     "@ecf/storage": "workspace:*",
     "@ecf/network": "workspace:*",
+    "@ecf/mcp": "workspace:*",
     "@ecf/woodpecker": "workspace:*",
     "zod": "^4.6.5",
     "@ecf/admin": "workspace:*"

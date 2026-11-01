@@ -10,11 +10,15 @@
  * Env: ECF_ADMIN_HOST/PORT/DB/BOOTSTRAP_PASSWORD, ECF_CP_URL, ECF_ADMIN_TOKEN
  * (control-plane admin token), ECF_REPORTS_DIR.
  */
+import { mkdirSync } from "node:fs";
+import path from "node:path";
 import { parseArgs } from "node:util";
 import type { AddressInfo } from "node:net";
 import { createAdminServer, AdminStore } from "@ecf/admin";
 import type { AdminRuntime } from "@ecf/admin";
+import { SqliteStore } from "@ecf/control-plane";
 import { defaultControlPlaneUrl, loadConfig } from "../config.ts";
+import { resolveEffectiveCell } from "../cell-compose.ts";
 import { buildV06AdminProjection } from "../v06-admin-projection.ts";
 import { buildSystem, hasAliyunCredentials, hasTencentCredentials } from "../compose.ts";
 import type { System } from "../compose.ts";
@@ -52,6 +56,10 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
     if (Object.keys(providerOverrides).length === 0) providerOverrides.fake = true;
   }
   const { config, source } = loadConfig(values.config, ctx.env, values.dev ? { providers: providerOverrides } : {});
+  // C05: share the exact Cell profile and revision with the CP/CLI composition.
+  // Validate before creating a standalone admin's file-backed admission latch
+  // or binding any listener. No second config overlay or secret material here.
+  const effectiveCell = resolveEffectiveCell(config);
   const port = values.port ? Number(values.port) : Number(ctx.env.ECF_ADMIN_PORT ?? 8788);
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     ctx.stderr(`[ecf] invalid --port: ${values.port}`);
@@ -76,6 +84,8 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
   }
 
   let system: System | null = null;
+  // Single-admin-per-deployment admission (see standalone branch below).
+  let admissionStore: SqliteStore | null = null;
   const runtime: AdminRuntime = {};
   // Recomputed per request: tenant and live health follow the in-process CP.
   runtime.v06Projection = () => buildV06AdminProjection({
@@ -135,14 +145,36 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
     }
   } else {
     // Standalone mode (production): the CP runs as its own process, but cloud
-    // capabilities (image baking, market polling, break-glass SSH) only need
-    // the PROVIDERS — not the CP. Build the system WITHOUT starting the CP and
-    // inject those handles so 镜像/报价 pages work outside --dev too.
+    // capabilities (image baking, market polling, web SSH, probes) only need
+    // the PROVIDERS — not the live CP. #635: the composed control plane is
+    // INERT — never started or listened here, and its store is pinned to an
+    // explicit `:memory:` DB — so same-config CP + Admin cannot contend the
+    // real single-active file lock, and no second config copy is needed.
+    //
+    // That moves the one-real-CP-per-deployment boundary OFF this process's
+    // back, so single-admin admission moves with it: this process latches the
+    // REAL file-backed store class on a deterministic sidecar next to the CP
+    // DB path. `serve` holding <db> and this process holding
+    // <db>.admin-single-active.sqlite never contend (different files), while
+    // a SECOND standalone admin on the same deployment is refused at store
+    // admission — before any listener or bootstrap insert (S001/D003, S-T09).
+    // The lock dies with the process, so an orderly restart is always
+    // admitted; a crashed admin leaves no stale marker to clean up. A
+    // `:memory:` deployment DB has no shared store to be single-active
+    // about, so no sidecar admission applies there.
+    if (config.dbPath !== ":memory:") {
+      const admissionPath = `${config.dbPath}.admin-single-active.sqlite`;
+      // The sidecar lives beside the CP DB; its directory is otherwise only
+      // created inside buildSystem, which runs after this admission.
+      mkdirSync(path.dirname(path.resolve(admissionPath)), { recursive: true });
+      admissionStore = new SqliteStore(admissionPath);
+    }
     system = buildSystem(config, {
       env: ctx.env,
       configSource: source,
       warn: (msg) => ctx.stderr(`[ecf] warning: ${msg}`),
       sshKeyState: keyState,
+      inertCpMemoryStore: true,
     });
     if (system.providers.length > 0) {
       runtime.providers = system.providers.map((p) => ({ name: p.name, real: p.name !== "fake" }));
@@ -150,11 +182,16 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
         { registry: httpRegistryClient(controlPlaneUrl, cpAdminToken), getProvider: (n) => system?.registry.get(n) },
         (msg) => ctx.stdout(msg),
       );
-      runtime.sshAccess = createSshAccess(system);
+      // Break-glass SSH stays FAIL-CLOSED in standalone (#635/#646): its
+      // durable single-operation authority is the REAL CP's SQLite store
+      // (D001) — this process's inert memory store must never become a second
+      // BreakGlass authority. Admin routes through the external CP over HTTP
+      // would require a CP API amendment outside this task's write set.
       runtime.marketPoller = createMarketPoller(system, (msg) => ctx.stdout(msg));
       runtime.webSsh = createWebSsh((n) => system?.registry.get(n), (msg) => ctx.stdout(msg));
       runtime.instanceProbe = createInstanceProbe((n) => system?.registry.get(n));
       ctx.stdout(`[ecf] cloud capabilities injected (providers: ${system.providers.map((p) => p.name).join(", ")})`);
+      ctx.stdout("[ecf]   break-glass SSH is unavailable in standalone mode (durable authority lives in the external CP); it stays available in --dev.");
     }
     ctx.stdout(`[ecf] control plane: ${controlPlaneUrl} (external)`);
   }
@@ -184,7 +221,22 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
   // Embedded CI autoscaler (both modes): started/stopped from the admin UI
   // (CI 集成 → 连接配置/扩缩容), config persisted in the admin store.
   runtime.ciScaler = createCiScaler(controlPlaneUrl, cpAdminToken, (msg) => ctx.stdout(msg));
+  if (effectiveCell?.configRevision !== system?.effectiveCell?.configRevision) {
+    // Fail closed even in the impossible case of accidental process-local
+    // config mutation between loadConfig() and buildSystem().
+    await app.close();
+    store.close();
+    admissionStore?.close();
+    if (system) {
+      system.cp.stop();
+      await system.dispose();
+    }
+    throw new Error("Admin/CP effective Cell revision drift during startup");
+  }
   ctx.stdout(`ECF Admin listening on ${addr}`);
+  if (effectiveCell) {
+    ctx.stdout(`  Cell: ${effectiveCell.profile.cellId} revision=${effectiveCell.configRevision}`);
+  }
   ctx.stdout(`  control plane: ${controlPlaneUrl}${values.dev ? " (embedded)" : ""}`);
   ctx.stdout(`  db: ${values.db ?? ctx.env.ECF_ADMIN_DB ?? ".ecf/admin.sqlite"}`);
   ctx.stdout("  auth: first boot requires ECF_ADMIN_BOOTSTRAP_PASSWORD (value never printed; change it in /account)");
@@ -204,6 +256,8 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
         }
         await app.close();
         store.close();
+        // The single-admin admission latch dies here (or with the process).
+        admissionStore?.close();
         if (system) {
           system.cp.stop();
           await system.dispose();

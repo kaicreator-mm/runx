@@ -1,5 +1,5 @@
-# runx v0.6.2 — deterministic Linux regression pipeline (T12, F-I01).
-# Fires on the real integration branches (main + version/v0.6.2), pinned
+# runx v0.6.2/v0.6.3 — deterministic Linux regression pipeline (T12, F-I01, v0.6.3 P00).
+# Fires on real integration branches (main + version/v0.6.2 + version/v0.6.3), pinned
 # Node 24.21.0 / pnpm 10.15.1, frozen lockfile, real per-command exit codes,
 # and the full Linux profile (restricted launcher + every POSIX-only suite +
 # file-backed SQLite leg). Do NOT use this job as a replacement for real
@@ -10,6 +10,8 @@ when:
     branch: main
   - event: push
     branch: version/v0.6.2
+  - event: push
+    branch: version/v0.6.3
   - event: manual
 
 steps:
@@ -22,7 +24,7 @@ steps:
       # per pipeline for truthful post-failure diagnosis. Exit codes are unchanged.
       - 'exec > "/tmp/runx-ci-${CI_PIPELINE_NUMBER}.log" 2>&1'
       - test "$CI_REPO" = "kaicreator-mm/runx"
-      - 'case "$CI_COMMIT_BRANCH" in main|version/v0.6.2) ;; *) echo "unexpected branch: $CI_COMMIT_BRANCH" >&2; exit 1;; esac'
+      - 'case "$CI_COMMIT_BRANCH" in main|version/v0.6.2|version/v0.6.3) ;; *) echo "unexpected branch: $CI_COMMIT_BRANCH" >&2; exit 1;; esac'
       - test "$(uname -s)" = "Linux"
       - test "$(node -v)" = "v24.21.0"
       - test "$(git rev-parse HEAD)" = "$CI_COMMIT_SHA"
