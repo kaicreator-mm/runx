@@ -27,7 +27,8 @@ describe("UX03 v0.6 capability overview: authoritative evidence", () => {
     expect(html).toContain("已资格化 / 可用");
     expect(html).toContain("缺少验证证据");
     expect(html).toContain("未资格化 / 已禁用");
-    expect(html).toContain("状态未知");
+    expect(html).toContain(">UNKNOWN</td>");
+    expect(html).toContain("未知 / 证据不足 / 未配置");
   });
   it("escapes all projection strings and exposes no mutate controls", () => {
     const html = renderV06ProductBody({ ...base, deployment_id: '<svg onload="x">',
