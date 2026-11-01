@@ -48,6 +48,9 @@ importers:
       '@ecf/network':
         specifier: workspace:*
         version: link:../network
+      '@ecf/mcp':
+        specifier: workspace:*
+        version: link:../mcp
       '@ecf/node-agent':
         specifier: workspace:*
         version: link:../node-agent
