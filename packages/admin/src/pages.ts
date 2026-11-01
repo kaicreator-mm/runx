@@ -4,6 +4,7 @@
  * No build step, no framework (matches the repo's native-TS philosophy).
  */
 import { ADMIN_SHELL_CSS } from "./ui-v2/shell/styles.ts";
+import { DYNAMIC_FORM_CLIENT_JS } from "./ui-v2/forms/render.ts";
 
 export function esc(value: unknown): string {
   return String(value ?? "")
@@ -526,6 +527,7 @@ ${body}
 </main>
 </div>
 ${CLIENT_JS}
+${DYNAMIC_FORM_CLIENT_JS}
 </body>
 </html>`;
 }
