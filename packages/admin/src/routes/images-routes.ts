@@ -159,13 +159,12 @@ export const registerImageRoutes: AdminRouteRegistrar = (app, ctx) => {
     const auth = requireRole("admin")(req, reply);
     if (!auth) return reply;
     if (!runtime.nodeImages) return reply.status(404).send({ error: { code: "not_found", message: "node images runtime not injected" } });
-    const body = (req.body ?? {}) as Record<string, string>;
-    if (!body.provider || !body.region || !body.image_id) {
-      return reply.redirect("/images?err=" + encodeURIComponent("厂商、区域、镜像 ID 都必填"));
-    }
+    const parsed = parseImageRegister(runtime.providers ?? [], (req.body ?? {}) as Record<string, unknown>);
+    if (!parsed.ok) return reply.redirect("/images?err=" + encodeURIComponent("镜像登记字段无效（" + parsed.code + "）"));
+    const body = parsed.value;
     try {
-      const rev = await runtime.nodeImages.register({ provider: body.provider, region: body.region, image_id: body.image_id.trim() });
-      audit(auth, "image.register", body.image_id.trim(), `登记并激活镜像（${body.provider}/${body.region}，revision ${rev.revision_id}）`);
+      const rev = await runtime.nodeImages.register(body);
+      audit(auth, "image.register", body.image_id, `登记并激活镜像（${body.provider}/${body.region}，revision ${rev.revision_id}）`);
       return reply.redirect("/images?ok=" + encodeURIComponent(`镜像已登记并激活（revision ${rev.revision_id}）——弹性实例现在可以用 ${body.provider}/${body.region} 开机`));
     } catch (err) {
       return reply.redirect("/images?err=" + encodeURIComponent(err instanceof Error ? err.message : String(err)));
