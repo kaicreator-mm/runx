@@ -16,6 +16,8 @@ steps:
       - corepack prepare pnpm@10.15.1 --activate
       - test "$(corepack pnpm --version)" = "10.15.1"
       - corepack pnpm install --frozen-lockfile
+      - 'echo "CI_STAGE=SYNTAX_PREFLIGHT"'
+      - node scripts/check-admin-web-syntax.mjs
       - 'echo "CI_STAGE=SANDBOX_PREPARE"'
       - 'rm -rf "/tmp/runx-admin-split-$CI_PIPELINE_NUMBER" && cp -a . "/tmp/runx-admin-split-$CI_PIPELINE_NUMBER" && chown -R node:node "/tmp/runx-admin-split-$CI_PIPELINE_NUMBER"'
       - 'echo "CI_STAGE=ADMIN_TYPES"'
