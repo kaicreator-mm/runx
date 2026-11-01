@@ -46,6 +46,12 @@ describe("SEP02 Admin-Web JSON-only boundary", () => {
       const capabilities=await app.inject({method:"GET",url:"/api/v2/admin/capabilities",headers:{cookie}});
       expect(capabilities.statusCode).toBe(200);
       expect(capabilities.json()).toMatchObject({ok:true,capabilities:[{label:"MCP",health:"UNKNOWN"}]});
+      store.addAudit("admin","settings.defaults","none","test data");
+      const audit=await app.inject({method:"GET",url:"/api/v2/admin/audit",headers:{cookie}});
+      expect(audit.statusCode).toBe(200);
+      expect(audit.json().entries).toEqual(expect.arrayContaining([
+        expect.objectContaining({actor:"admin",action:"settings.defaults"}),
+      ]));
       const getSettings=await app.inject({method:"GET",url:"/api/v2/admin/settings/defaults",headers:{cookie}});
       expect(getSettings.statusCode).toBe(200);
       expect(getSettings.json()).toMatchObject({ok:true,providers:["aliyun"],schema:{revision:"submit-defaults-json-v1"}});
