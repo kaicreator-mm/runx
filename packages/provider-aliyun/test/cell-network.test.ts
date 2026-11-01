@@ -1,6 +1,8 @@
 /** C02: fake-only, zero-cloud Cell SG reconciliation boundary. */
 import { describe, expect, it, vi } from "vitest";
-import { CellSecurityGroupPlanSchema } from "@ecf/contracts";
+import { CellProfileSchema, CellSecurityGroupPlanSchema } from "@ecf/contracts";
+import { NetworkTopologySchema } from "../../control-plane/src/config.ts";
+import { selectCellLaunchNetwork } from "../../control-plane/src/cell-network.ts";
 import { planCellScopedIngressReconcile, reconcileCellSecurityGroupIngress } from "../src/ops.ts";
 import type { AliyunClients } from "../src/client.ts";
 
@@ -213,5 +215,92 @@ describe("C02 Cell SG scoped provider execution, fake API only", () => {
       ...input, securityGroupId: "sg-other", plan: plan([proxy]),
     })).rejects.toThrow(/pin the same SG/);
     expect(f.describeGroups).not.toHaveBeenCalled();
+  });
+});
+
+ 
+describe("C02 canonical Cell VM network identity (fake only)", () => {
+  const image = `registry.internal/agent@sha256:${"a".repeat(64)}`;
+  function cell(overrides: {
+    provider?: "aliyun" | "tencent";
+    region?: string;
+    zone?: string;
+    vpcId?: string | null;
+    egressClass?: "none" | "internal" | "registries" | "internet";
+    publicIp?: boolean;
+  } = {}) {
+    return CellProfileSchema.parse({
+      cellId: "cell-1", provider: overrides.provider ?? "aliyun",
+      topology: {
+        region: overrides.region ?? "cn-beijing",
+        zone: overrides.zone ?? "cn-beijing-a",
+        vpcId: overrides.vpcId === undefined ? "vpc-c" : overrides.vpcId,
+        vSwitchId: "vsw-c", securityGroupId: "sg-c",
+        egressClass: overrides.egressClass ?? "registries",
+        publicIp: overrides.publicIp ?? false,
+      },
+      workers: { imageRef: image },
+      runtime: {
+        grpcEndpoint: "cp.cell.internal:8787",
+        agentImageRef: image,
+        agentSecretRef: { kind: "env", ref: "ECF_AGENT_SECRET" },
+      },
+    });
+  }
+  function request(override: Partial<Parameters<typeof selectCellLaunchNetwork>[0]> = {}) {
+    return {
+      cell: cell(), provider: "aliyun", region: "cn-beijing", zone: "cn-beijing-a",
+      requestedEgressClass: "registries" as const,
+      legacyNetwork: NetworkTopologySchema.parse({}),
+      ...override,
+    };
+  }
+
+  it("pins region, vSwitch, VPC, SG, egress and per-Cell revision, without mutating the input", () => {
+    const base = request();
+    const output = selectCellLaunchNetwork(base);
+    expect(output.cellId).toBe("cell-1");
+    expect(output.configRevision).toMatch(/^[0-9a-f]{64}$/);
+    expect(output.network).toEqual({
+      public_ip: false, vpc_id: "vpc-c", subnet_id: "vsw-c",
+      security_group_id: "sg-c", egress_class: "registries", egress_gateway: null,
+    });
+    expect(Object.isFrozen(output.network)).toBe(true);
+    expect(selectCellLaunchNetwork(base)).toEqual(output);
+  });
+
+  it("rejects placement drift and missing explicit Cell network identity", () => {
+    for (const bad of [
+      { provider: "tencent" }, { region: "cn-shanghai" }, { zone: "cn-beijing-b" },
+    ]) {
+      expect(() => selectCellLaunchNetwork(request(bad))).toThrow();
+    }
+    expect(() => selectCellLaunchNetwork(request({
+      cell: cell({ vpcId: null }),
+    }))).toThrow(/explicit VPC/);
+    expect(() => selectCellLaunchNetwork(request({
+      cell: cell({ zone: "" }),
+    }))).toThrow();
+  });
+
+  it("refuses legacy network drift or egress widening", () => {
+    const mismatches = [
+      { vpcId: "vpc-foreign" },
+      { subnetByZone: { "cn-beijing-a": "vsw-foreign" } },
+      { securityGroupByRegion: { "cn-beijing": "sg-foreign" } },
+      { egressGateway: "http://old-gateway:3128" },
+      { publicIp: true },
+    ];
+    for (const old of mismatches) {
+      expect(() => selectCellLaunchNetwork(request({
+        legacyNetwork: NetworkTopologySchema.parse(old),
+      }))).toThrow(/conflicts/);
+    }
+    expect(() => selectCellLaunchNetwork(request({
+      requestedEgressClass: "internet",
+    }))).toThrow(/egress class/);
+    expect(() => CellProfileSchema.parse({
+      ...cell(), topology: { ...cell().topology, publicIp: true, egressClass: "none" },
+    })).toThrow();
   });
 });
