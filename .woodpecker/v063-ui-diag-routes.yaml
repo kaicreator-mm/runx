@@ -12,4 +12,4 @@ steps:
       - export COREPACK_ENV_FILE=0 COREPACK_NPM_REGISTRY=http://host.docker.internal:14873 npm_config_registry=http://host.docker.internal:14873
       - corepack prepare pnpm@10.15.1 --activate
       - corepack pnpm install --frozen-lockfile
-      - 'set +e; corepack pnpm --filter @ecf/admin typecheck > "/tmp/runx-ui-routes-diagnostics-$CI_PIPELINE_NUMBER.log" 2>&1; RC=$?; set -e; test "$RC" -eq 0 || ! grep -E "(packages/admin/src/routes/|packages/admin/src/ui-v2/administration/|packages/admin/src/ui-v2/resources/|packages/admin/src/ui-v2/settings/|packages/admin/src/ui-v2/integrations/|packages/admin/src/ui-v2/market/).*error TS[0-9]+" "/tmp/runx-ui-routes-diagnostics-$CI_PIPELINE_NUMBER.log"'
+      - 'set +e; corepack pnpm --filter @ecf/admin typecheck > "/tmp/runx-ui-routes-diagnostics-$CI_PIPELINE_NUMBER.log" 2>&1; RC=$?; set -e; test "$RC" -eq 0 || ! grep -E "(src/routes/|src/ui-v2/administration/|src/ui-v2/resources/|src/ui-v2/settings/|src/ui-v2/integrations/|src/ui-v2/market/).*error TS[0-9]+" "/tmp/runx-ui-routes-diagnostics-$CI_PIPELINE_NUMBER.log"'
