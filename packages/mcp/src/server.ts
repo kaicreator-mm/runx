@@ -7,6 +7,7 @@
  */
 import { createServer, type Server as HttpServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { isIP } from "node:net";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -20,6 +21,23 @@ const DEFAULT_MAX_REQUEST_BODY_BYTES = 1024 * 1024;
 
 const DEFAULT_MCP_PATH = "/mcp";
 const DEFAULT_HOST = "127.0.0.1";
+
+/** Fail-closed listener admission: never publish the single-token MCP admin endpoint. */
+export class McpListenAddressError extends Error {
+  readonly code = "MCP_NON_LOOPBACK_ADDRESS" as const;
+  constructor() {
+    super("MCP listener must bind to a loopback address");
+    this.name = "McpListenAddressError";
+  }
+}
+
+function isLoopbackListenHost(host: string): boolean {
+  if (host === "localhost" || host === "::1") return true;
+  // IP parsing rejects malformed dotted quads, DNS names, mapped/public IPv6
+  // and octal/hex representations that could resolve outside loopback.
+  return isIP(host) === 4 && host.split(".")[0] === "127";
+}
+
 
 /**
  * A caller-supplied deterministic tool. `run` receives the zod-validated
@@ -132,6 +150,11 @@ async function toCallToolResult(tool: McpToolDefinition, args: Record<string, un
  */
 export function startMcpHttpServer(options: McpHttpServerOptions): Promise<McpHttpServerHandle> {
   const host = options.host ?? DEFAULT_HOST;
+  // Validate before creating a server or opening a socket. Public/wildcard
+  // interfaces are forbidden even when an authenticated token is configured.
+  if (!isLoopbackListenHost(host)) {
+    return Promise.reject(new McpListenAddressError());
+  }
   const mcpPath = options.mcpPath ?? DEFAULT_MCP_PATH;
   const maxRequestBodyBytes = options.maxRequestBodyBytes ?? DEFAULT_MAX_REQUEST_BODY_BYTES;
   const token = options.token;
@@ -165,7 +188,7 @@ export function startMcpHttpServer(options: McpHttpServerOptions): Promise<McpHt
       httpServer.removeListener("error", reject);
       httpServer.once("error", () => {});
       resolve({
-        url: `http://${host}:${address.port}`,
+        url: `http://${host === "::1" ? "[::1]" : host}:${address.port}`,
         host,
         port: address.port,
         mcpPath,
@@ -190,7 +213,7 @@ async function handleHttpRequest(
   config: HandlerConfig,
 ): Promise<void> {
   try {
-    const pathname = new URL(req.url ?? "/", `http://${config.host}`).pathname;
+    const pathname = new URL(req.url ?? "/", `http://${config.host === "::1" ? "[::1]" : config.host}`).pathname;
     if (pathname !== config.mcpPath) {
       res.writeHead(404, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: "not found" }));
