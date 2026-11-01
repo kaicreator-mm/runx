@@ -15,6 +15,7 @@ import {
   SecretRefSchema,
   WorkerLaunchPlanSchema,
   buildWorkerLaunchPlan,
+  cellProxyWorkerEnv,
   effectiveCellRevision,
   parseGrpcEndpoint,
   redactCellDiagnostics,
@@ -251,5 +252,100 @@ describe("redacted diagnostics", () => {
     expect(redacted).not.toContain("hunter2hunter2");
     expect(redacted).toContain("[redacted]");
     expect(redacted).toContain("cell-1.cell.internal:8787");
+  });
+});
+
+
+describe("C01-PROXY Owner #689 typed private listener compatibility", () => {
+  const privateProxy = (overrides: Record<string, unknown> = {}) => ({
+    id: "proxy-http", purpose: "http",
+    listenHost: "10.20.1.5", listenPort: 3128,
+    workerProxyUrl: "http://10.20.1.5:3128/",
+    allowedCidrs: ["10.20.0.0/16"],
+    readiness: { path: "/ready", intervalSeconds: 5 },
+    ...overrides,
+  });
+  it("keeps legacy no-proxy shape and config/launch revisions unchanged", () => {
+    const base = parseProfile(validProfileInput());
+    const same = parseProfile(validProfileInput());
+    expect(base.proxies).toBeUndefined();
+    expect(buildWorkerLaunchPlan({ profile: base }).proxies).toBeUndefined();
+    expect(effectiveCellRevision(base)).toBe(effectiveCellRevision(same));
+    expect(cellProxyWorkerEnv(base)).toEqual({});
+  });
+
+  it("adds a private proxy through configuration, snapshots its revision and derives HTTP_PROXY", () => {
+    const profile = parseProfile({ ...validProfileInput(), proxies: [privateProxy()] });
+    const plan = buildWorkerLaunchPlan({ profile, leaseId: "lease-proxy-1" });
+    expect(profile.proxies).toHaveLength(1);
+    expect(plan.proxies?.[0]?.listenPort).toBe(3128);
+    expect(plan.env.HTTP_PROXY).toBe("http://10.20.1.5:3128/");
+    expect(cellProxyWorkerEnv(profile)).toEqual({ HTTP_PROXY: "http://10.20.1.5:3128/" });
+    expect(Object.isFrozen(plan)).toBe(true);
+    expect(Object.isFrozen(plan.proxies)).toBe(true);
+    expect(Object.isFrozen(plan.proxies?.[0])).toBe(true);
+    const changed = parseProfile({
+      ...validProfileInput(),
+      proxies: [privateProxy({
+        listenPort: 3129, workerProxyUrl: "http://10.20.1.5:3129/",
+      })],
+    });
+    expect(effectiveCellRevision(changed)).not.toBe(effectiveCellRevision(profile));
+    expect(buildWorkerLaunchPlan({ profile: changed }).planRevision).not.toBe(plan.planRevision);
+    expect(plan.proxies?.[0]?.listenPort).toBe(3128);
+  });
+
+  it("rejects wildcard/public/metadata address, nonprivate allowlist and overly broad subnet", () => {
+    for (const listenHost of ["0.0.0.0", "127.0.0.1", "8.8.8.8", "169.254.169.254"]) {
+      expectRejection({ ...validProfileInput(), proxies: [privateProxy({
+        listenHost, workerProxyUrl: `http://${listenHost}:3128/`,
+      })] }, "listenHost");
+    }
+    for (const allowedCidrs of [["0.0.0.0/0"], ["10.0.0.0/7"], ["169.254.0.0/16"], ["100.64.0.0/10"], ["8.8.8.8/32"]]) {
+      expectRejection({ ...validProfileInput(), proxies: [privateProxy({ allowedCidrs })] }, "allowedCidrs");
+    }
+  });
+
+  it("rejects embedded credentials, mismatched endpoints, invalid probe and unknown proxy properties", () => {
+    for (const overrides of [
+      { workerProxyUrl: "http://admin:password@10.20.1.5:3128/" },
+      { workerProxyUrl: "https://10.20.1.5:8888/" },
+      { workerProxyUrl: "http://10.20.1.5:3128/?token=123" },
+      { workerProxyUrl: "http://10.20.1.5:3128/private" },
+      { workerProxyUrl: "socks5://10.20.1.5:3128/" },
+      { listenPort: 22, workerProxyUrl: "http://10.20.1.5:22/" },
+      { readiness: { path: "ready", intervalSeconds: 5 } },
+      { endpointSecret: "leak" },
+    ]) {
+      expect(CellProfileSchema.safeParse({
+        ...validProfileInput(), proxies: [privateProxy(overrides)],
+      }).success).toBe(false);
+    }
+  });
+
+  it("rejects port/id/purpose collisions, proxy-env override and egress widening", () => {
+    const other = privateProxy({
+      id: "proxy-other", purpose: "https", listenPort: 3140,
+      workerProxyUrl: "http://10.20.1.5:3140/",
+    });
+    for (const peer of [
+      privateProxy({ purpose: "https" }),
+      privateProxy({ id: "proxy-other", listenPort: 3140, workerProxyUrl: "http://10.20.1.5:3140/" }),
+      privateProxy({ id: "proxy-other", purpose: "https" }),
+    ]) {
+      expectRejection({ ...validProfileInput(), proxies: [privateProxy(), peer] }, "proxies");
+    }
+    expect(parseProfile({ ...validProfileInput(), proxies: [privateProxy(), other] }).proxies).toHaveLength(2);
+    expectRejection({
+      ...validProfileInput(), proxies: [privateProxy()],
+      env: { HTTP_PROXY: "http://foreign.invalid:9999" },
+    }, "env", "HTTP_PROXY");
+    for (const egressClass of ["none", "internal"]) {
+      expectRejection({
+        ...validProfileInput(),
+        topology: { region: "cn-beijing", vSwitchId: "vsw-123", securityGroupId: "sg-456", egressClass },
+        proxies: [privateProxy()],
+      }, "proxies");
+    }
   });
 });
