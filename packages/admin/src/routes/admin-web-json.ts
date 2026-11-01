@@ -3,7 +3,7 @@
  * Isolated cutover preparation: no replacement of existing /api/v1 contracts.
  */
 import type { AdminRouteRegistrar, JobLike } from "../server-context.ts";
-import { readSubmitDefaults } from "./settings-routes.ts";
+import { readSubmitDefaults } from "../services/submit-defaults.ts";
 
 function decodeJobs(raw: unknown): JobLike[] | null {
   const rows = Array.isArray(raw) ? raw :
