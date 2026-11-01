@@ -1,14 +1,14 @@
 import { api, ApiFailure } from "./api.js";
-import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed, UsersFeed } from "./api.js";
+import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed, UsersFeed, TokenFeed } from "./api.js";
 import { renderUiForm } from "./form.js";
 import { projectEnvironments } from "./environment-projection.js";
 
 const root = document.querySelector<HTMLElement>("#app");
 if (!root) throw Error("Admin-Web root not found");
 let session: Bootstrap | null = null;
-type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit" | "/resources" | "/users" | "/environments" | "/executions";
+type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit" | "/resources" | "/users" | "/environments" | "/executions" | "/tokens";
 const ROUTES: Readonly<Record<Route,string>> = {
-  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease", "/users": "用户管理", "/environments": "环境", "/executions": "执行历史",
+  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease", "/users": "用户管理", "/environments": "环境", "/executions": "执行历史", "/tokens": "API Tokens",
 };
 function node<K extends keyof HTMLElementTagNameMap>(tag: K,text?:string,className?:string): HTMLElementTagNameMap[K] {
   const el=document.createElement(tag);
@@ -63,6 +63,7 @@ function shell(context:Bootstrap):HTMLElement {
   for(const [route,label] of Object.entries(ROUTES)) {
     if(route==="/capabilities"&&!context.capabilities.v06Projection)continue;
     if((route==="/audit"||route==="/users")&&context.principal.role!=="admin")continue;
+    if(route==="/tokens"&&context.principal.role==="viewer")continue;
     const b=node("button",label);b.type="button";
     b.setAttribute("data-route",route);
     b.addEventListener("click",()=>{ window.history.pushState(null,"",route);void renderRoute(); });
@@ -205,6 +206,57 @@ async function environments(main:HTMLElement,executionView:boolean):Promise<void
       renderTable(cols,rows));
   });
 }
+async function tokens(main:HTMLElement):Promise<void> {
+  main.append(node("h1","API Tokens"));
+  main.append(node("p","令牌仅在签发的本次响应中显示；后续列表不会再次展示明文。","muted"));
+  const panel=node("section");main.append(panel);
+  await requireData<TokenFeed>(panel,api.tokens,feed=>{
+    if(!Array.isArray(feed.tokens))throw Error("invalid_tokens");
+    const header=node("div",undefined,"table-wrap"),table=node("table");
+    const thead=node("thead"),tr=node("tr");
+    for(const label of ["ID","名称","角色","状态","创建时间","操作"])tr.append(node("th",label));
+    thead.append(tr);const tbody=node("tbody");
+    for(const token of feed.tokens) {
+      const row=node("tr");
+      for(const value of [String(token.id),token.name,token.role,token.revoked?"已吊销":"有效",token.createdAt])
+        row.append(node("td",value));
+      const action=node("td");
+      if(!token.revoked){
+        const btn=node("button","吊销");btn.className="secondary";
+        btn.addEventListener("click",()=>{
+          if(!window.confirm(`确认吊销令牌 ${token.name}？此操作不可撤销。`))return;
+          btn.disabled=true;
+          void api.revokeToken(token.id,session!.csrfToken!).then(()=>{
+            main.replaceChildren();return tokens(main);
+          }).catch(()=>{
+            btn.disabled=false;const warning=node("p","吊销结果未知，请刷新真实令牌列表。","error");
+            panel.prepend(warning);
+          });
+        });
+        action.append(btn);
+      }
+      row.append(action);tbody.append(row);
+    }
+    table.append(thead,tbody);header.append(table);panel.replaceChildren(header);
+    const feedback=node("p");feedback.setAttribute("role","status");
+    const credential=node("div");credential.setAttribute("role","status");
+    const form=renderUiForm({id:"token_create",title:"签发令牌",fields:feed.schema.fields},
+      "签发并显示一次",async values=>{
+        try {
+          const minted=await api.createToken({_csrf:session!.csrfToken!,revision:feed.schema.revision,
+            name:values.name??"",role:values.role??""});
+          credential.replaceChildren(node("strong","请立即复制保存，关闭页面后无法再次查看："),
+            node("pre",minted.token));
+          feedback.textContent="已签发，令牌仅在此处显示一次。";feedback.className="status-healthy";
+        }catch(e){
+          feedback.className="error";feedback.textContent=e instanceof ApiFailure
+            ? `签发失败（${e.code}）`:"网络异常，签发结果不确定，请先核实列表。";
+        }
+      });
+    const formPanel=node("div",undefined,"panel");formPanel.append(node("h2","签发新 Token"),form,feedback,credential);
+    panel.append(formPanel);
+  });
+}
 async function users(main:HTMLElement):Promise<void> {
   main.append(node("h1","用户管理"));
   const panel=node("section");main.append(panel);
@@ -244,7 +296,8 @@ async function renderRoute():Promise<void> {
   if(!context){ loginView();return; }
   const route=window.location.pathname as Route;
   const safeRoute=(route in ROUTES && (route!=="/capabilities"||context.capabilities.v06Projection) &&
-    (!["/audit","/users"].includes(route)||context.principal.role==="admin"))
+    (!["/audit","/users"].includes(route)||context.principal.role==="admin") &&
+    (route!=="/tokens"||context.principal.role!=="viewer"))
     ? route:"/";
   const layout=shell(context);
   root!.replaceChildren(layout);
@@ -258,6 +311,7 @@ async function renderRoute():Promise<void> {
   else if(safeRoute==="/settings")await settings(main);
   else if(safeRoute==="/audit")await audit(main);
   else if(safeRoute==="/users")await users(main);
+  else if(safeRoute==="/tokens")await tokens(main);
   else if(safeRoute==="/capabilities")await capabilities(main);
   else await overview(main);
 }
