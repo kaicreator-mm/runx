@@ -152,6 +152,8 @@ describe("SEP02 Admin-Web JSON-only boundary", () => {
     expect(projectScopedJobList({jobs:[]}, "my-tenant")).toEqual({ok:true,jobs:[]});
     expect(projectScopedJobList({jobs:[{job_id:"one",state:"Running",tenant:"my-tenant"}]},"my-tenant"))
       .toEqual({ok:true,jobs:[{id:"one",state:"Running",createdAt:null}]});
+    expect(projectScopedJobList({jobs:[{id:"legacy-id",state:"Queued",tenant:"my-tenant"}]},"my-tenant"))
+      .toEqual({ok:true,jobs:[{id:"legacy-id",state:"Queued",createdAt:null}]});
     for(const raw of [undefined,{}, {jobs:null}, {jobs:[null]}, {jobs:[{state:"Running",tenant:"my-tenant"}]}]){
       expect(projectScopedJobList(raw,"my-tenant")).toMatchObject({ok:false,code:"invalid_cp_response"});
     }
