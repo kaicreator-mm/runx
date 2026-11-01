@@ -53,6 +53,18 @@ header.admin-topbar .brand small { font-size:12px; font-weight:500; color:var(--
 .admin-topbar .who { margin-left:auto; white-space:nowrap; color:var(--muted); }
 .admin-topbar .who a { color:#265ad8; text-underline-offset:3px; }
 .admin-topbar .who a:hover { color:#123eaf; }
+.admin-auth .admin-shell {
+  grid-template-columns:minmax(0,1fr);
+  grid-template-areas:"topbar" "content";
+}
+.admin-auth .admin-sidebar { display:none; }
+.admin-auth main.admin-content {
+  width:min(100% - 32px,480px); margin:48px auto 0;
+  align-self:start; padding:30px; border:1px solid var(--border);
+  border-radius:14px; background:#fff; box-shadow:var(--shadow);
+}
+.admin-auth main.admin-content form { max-width:100%; }
+.admin-auth .admin-breadcrumb { display:none; }
 .admin-sidebar {
   grid-area:sidebar; align-self:start; position:sticky; top:64px;
   height:calc(100vh - 64px); overflow-y:auto; background:var(--nav-bg);
