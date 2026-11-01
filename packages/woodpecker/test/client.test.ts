@@ -1,7 +1,8 @@
 /** C04 frozen scoped Woodpecker queue and agent creation contract. */
 import { describe, expect, it } from "vitest";
 import { EcfError } from "@ecf/contracts";
-import { FakeWoodpeckerClient, parseQueueInfo, scopeQueueInfo } from "../src/client.ts";
+import { FakeWoodpeckerClient, HttpWoodpeckerClient, parseQueueInfo, scopeQueueInfo } from "../src/client.ts";
+import type { FetchLike, FetchResponseLike } from "../src/http.ts";
 
 const selector = { backend: "local", cell: "cell-a", "managed-by": "runx" };
 const own = { ...selector, arch: "amd64" };
@@ -52,4 +53,26 @@ describe("C04 per-Cell queue selector", () => {
     await fake.createAgent("worker-a", filters);
     expect(fake.calls.at(-1)).toEqual({ method: "createAgent", args: ["worker-a", filters] });
   });
+  it("requires the API to echo exact stored server filters before releasing an agent token", async () => {
+    const filters = { "!backend": "local", "!cell": "cell-a", "!managed-by": "runx" };
+    for (const echo of [filters, { "!backend": "local" }]) {
+      const requests: Record<string, unknown>[] = [];
+      const fetchImpl: FetchLike = async (url, init): Promise<FetchResponseLike> => {
+        const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+        if (init?.method === "POST") requests.push(body);
+        const value = init?.method === "POST"
+          ? { id: 1, token: "one-time", filters: echo }
+          : [];
+        return { status: 200, ok: true, text: async () => JSON.stringify(value) };
+      };
+      const client = new HttpWoodpeckerClient("https://woodpecker.example", "admin", fetchImpl);
+      if (echo === filters) {
+        expect(await client.createAgent("worker-a", filters)).toEqual({ id: 1, token: "one-time" });
+      } else {
+        await expect(client.createAgent("worker-a", filters)).rejects.toBeInstanceOf(EcfError);
+      }
+      expect(requests[0]?.filters).toEqual(filters);
+    }
+  });
+
 });
