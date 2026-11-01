@@ -73,6 +73,17 @@ describe("C02 Cell SG private ingress reconciliation (no provider mutations)", (
     })).toThrow(/incomplete/);
   });
 
+  it("rejects mixed-direction and duplicate owned readback rather than issuing an unsafe revoke", () => {
+    expect(() => planCellScopedIngressReconcile({
+      ...base, plan: plan([]),
+      existing: [{ ...own, direction: "egress" }],
+    })).toThrow(/non-ingress/);
+    expect(() => planCellScopedIngressReconcile({
+      ...base, plan: plan([]),
+      existing: [own, own],
+    })).toThrow(/duplicate Cell-owned/);
+  });
+
   it("never opens public CIDRs or internet-wide/metadata ingress, even with a valid SG owner", () => {
     for (const source of [
       "0.0.0.0/0", "0.0.0.0/1", "10.0.0.0/7",
