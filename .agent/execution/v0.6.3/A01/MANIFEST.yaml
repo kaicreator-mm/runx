@@ -1,0 +1,28 @@
+schema: ads/dispatch/v1
+dispatch_id: runx-v063-A01-local-builder-r1
+repository: kaicreator-mm/runx
+version: v0.6.3
+task: "#650"
+role: builder
+execution_profile: LOCAL_BUILDER
+execution_environment: LOCAL
+scheduler_origin: WEB
+branch: task/v0.6.3-a01-official-agent-image-r1
+expected_base_sha: 100dcf44a126669f92ba744a8e90a7cec92165cb
+pinned_standard_revision: 2c395c55569fe2edf3f4135f12d3d069e526d0b7
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+dispatch_state: READY
+task_pack_ref: https://github.com/kaicreator-mm/runx/blob/100dcf44a126669f92ba744a8e90a7cec92165cb/docs/implementation/v0.6.3/TASK-PACKS.md
+frozen_task_pack_blob: add2117e1b5279bac9449b4e472bdf292a9ee120
+frozen_task_dag_blob: fa82c06c1617b6ab79c567d347732597aec8eaca
+required_native_blocked_by: []
+allowed_write_set:
+  - "scripts/image/agent-zcode-build.mjs"
+  - "scripts/image/agent-zcode-provenance.mjs"
+  - "packages/cli/src/agent-image-recipe.ts"
+  - "verify/v0.6.3/agent-image/README.md"
+goal: " Build immutable small Alpine+Node>=24 ZCode headless VM image from verified official AppImage, resolve #634 40GiB provenance/size by provider-level evidence."
+acceptance: " Pinned official artifact/hash, no secrets/host keys in image, fresh boot; distinguish actual root disk, image metadata and snapshot size/cost; preserve original image until separately authorized cleanup."
+validation: " Node24 build recipe + fake cloud disk-size/size-report fixture; official artifact and cloud E3 require environment. No unexecuted gate counts as PASS."
+effects: source/fake tests only; no main/cloud/paid or production operations
+claim_status: NOT_CLAIMED
