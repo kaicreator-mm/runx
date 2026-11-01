@@ -40,7 +40,7 @@ import type { JobService } from "./jobs.ts";
 import type { LeaseManager } from "./leases.ts";
 import type { PoolManager } from "./pool.ts";
 import type { Store } from "./store/sqlite.ts";
-import { LOG_LIST_DEFAULT_LIMIT, LOG_LIST_MAX_LIMIT } from "./store/sqlite.ts";
+import { LOG_LIST_DEFAULT_LIMIT, LOG_LIST_MAX_LIMIT, LEASE_PAGE_MAX_LIMIT } from "./store/sqlite.ts";
 import { AcquireAgentLeaseRequestSchema, ReleaseLeaseBodySchema, LeasePurposeSchema, WoodpeckerService } from "./woodpecker.ts";
 
 export interface ApiDeps {
@@ -88,6 +88,17 @@ const LeaseListQuerySchema = z.object({
 const LogsQuerySchema = z.object({
   after_seq: z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
   limit: z.coerce.number().int().positive().max(LOG_LIST_MAX_LIMIT).optional(),
+});
+// B02 (#647): paged terminal-lease audit reads. Same bounded-page discipline as
+// logs: the default LIMIT applies when `limit` is omitted, ceiling-clamped.
+const WoodpeckerLeaseHistoryQuerySchema = z.object({
+  purpose: LeasePurposeSchema,
+  cursor: z.string().min(1).optional(),
+  limit: z.coerce.number().int().positive().max(LEASE_PAGE_MAX_LIMIT).optional(),
+});
+const WoodpeckerLeaseGcBodySchema = z.object({
+  retention_seconds: z.number().nonnegative().optional(),
+  max_rows: z.number().int().positive().optional(),
 });
 
 function invalid(details: unknown): EcfError {
@@ -273,6 +284,44 @@ export function createApi(deps: ApiDeps): FastifyInstance {
     if (!body.success) throw invalid(body.error.issues);
     const result = await woodpecker.release(lease_id, body.data.reason ?? "");
     return { released: result.released, already_released: result.already_released };
+  });
+
+  /**
+   * B02 (#647): paged audit history over TERMINAL woodpecker leases (hot rows
+   * pending retention GC ∪ archive). Explicit bounded pages — the full history
+   * is never returned in one response; readers walk `next_cursor`.
+   */
+  app.get("/v1/woodpecker/leases/history", async (req) => {
+    requireAdmin(req);
+    const q = WoodpeckerLeaseHistoryQuerySchema.safeParse(req.query);
+    if (!q.success) throw invalid(q.error.issues);
+    const page = woodpecker.history(q.data.purpose, { cursor: q.data.cursor ?? null, limit: q.data.limit });
+    // Wire shape mirrors packages/woodpecker ecf-http.ts LeaseHistoryEntrySchema:
+    // flat lease fields + agent_name + archived_at (rule 4 local mirror).
+    return {
+      leases: page.items.map((entry) => ({
+        ...entry.lease,
+        agent_name: entry.agent_name,
+        archived_at: entry.archived_at,
+      })),
+      next_cursor: page.next_cursor,
+      has_more: page.has_more,
+    };
+  });
+
+  /**
+   * B02 (#647): explicit retention GC (admin). Archives+deletes contracts-
+   * terminal (Released) woodpecker leases older than the retention window;
+   * live/idempotency/acquiring rows and the live agent mapping are untouched.
+   */
+  app.post("/v1/woodpecker/leases/gc", async (req) => {
+    requireAdmin(req);
+    const body = WoodpeckerLeaseGcBodySchema.safeParse(req.body ?? {});
+    if (!body.success) throw invalid(body.error.issues);
+    return woodpecker.gcTerminal("woodpecker", {
+      retentionSeconds: body.data.retention_seconds,
+      maxRows: body.data.max_rows,
+    });
   });
 
   // -- agent protocol (§11): Bearer agent-token authed, epoch fenced (§17.3) --------
