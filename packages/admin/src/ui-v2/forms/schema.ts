@@ -5,7 +5,7 @@
  * CSRF, idempotency, config revision or operation admission.
  * It has no IO, provider access, storage or effects.
  */
-export type FormKind = "text" | "textarea" | "password" | "integer" | "decimal" | "select" | "checkbox" | "secret-ref";
+export type FormKind = "text" | "textarea" | "password" | "secret-textarea" | "secret-textarea" | "integer" | "decimal" | "select" | "checkbox" | "secret-ref";
 
 export interface FormCondition {
   /** A preceding select/checkbox field in the same trusted descriptor. */
@@ -22,7 +22,7 @@ interface BaseField {
 }
 
 export type FormField =
-  | (BaseField & { kind: "text" | "textarea" | "password"; maxLength?: number; minLength?: number })
+  | (BaseField & { kind: "text" | "textarea" | "password" | "secret-textarea"; maxLength?: number; minLength?: number })
   | (BaseField & { kind: "integer" | "decimal"; min?: number; max?: number; step?: number })
   | (BaseField & { kind: "select"; emptyLabel?: string; options: readonly { value: string; label: string }[] })
   | (BaseField & { kind: "checkbox" })
@@ -91,7 +91,7 @@ export function assertFormDefinition(form: FormDefinition): void {
           (field.step !== undefined && (!Number.isFinite(field.step) || field.step <= 0))) {
         invalid(`integer bounds: ${field.name}`);
       }
-    } else if (field.kind === "text" || field.kind === "textarea" || field.kind === "password") {
+    } else if (field.kind === "text" || field.kind === "textarea" || field.kind === "password" || field.kind === "secret-textarea") {
       if ((field.minLength !== undefined && (!Number.isSafeInteger(field.minLength) || field.minLength < 0)) ||
           (field.maxLength !== undefined && (!Number.isSafeInteger(field.maxLength) || field.maxLength < 1)) ||
           (field.minLength !== undefined && field.maxLength !== undefined && field.minLength > field.maxLength)) {
