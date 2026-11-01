@@ -28,9 +28,6 @@ describe("SEP02 Admin-Web JSON-only boundary", () => {
         payload:{username:"admin",password:"valid-password-for-test"},
       });
       expect(deniedOrigin.statusCode).toBe(403);
-      const bad=await app.inject({method:"POST",url:"/api/v2/admin/login",
-        payload:{username:"admin",password:"wrong"}});
-      expect(bad.statusCode).toBe(401);
       const logged=await app.inject({method:"POST",url:"/api/v2/admin/login",
         payload:{username:"admin",password:"valid-password-for-test"}});
       expect(logged.statusCode).toBe(200);
@@ -57,6 +54,9 @@ describe("SEP02 Admin-Web JSON-only boundary", () => {
       expect(logout.statusCode).toBe(200);
       const after=await app.inject({method:"GET",url:"/api/v2/admin/bootstrap",headers:{cookie}});
       expect(after.statusCode).toBe(401);
+      const bad=await app.inject({method:"POST",url:"/api/v2/admin/login",
+        payload:{username:"admin",password:"wrong"}});
+      expect(bad.statusCode).toBe(401);
     }finally{store.close();await app.close();rmSync(dir,{recursive:true,force:true});}
   });
   it("does not downgrade malformed, unknown-owner or foreign-owner CP jobs to healthy zero",()=>{
