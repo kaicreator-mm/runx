@@ -408,6 +408,11 @@ export function planCellScopedIngressReconcile(input: CellIngressReconcileInput)
       // Unknown readback shape is not safe to reconcile destructively.
       throw new EcfError("validation", "incomplete Cell SG ingress rule shape");
     }
+    // A mixed-direction or truncated provider listing cannot prove what is
+    // currently installed. The caller must supply ingress-only readback.
+    if (permission.direction != null && permission.direction.toLowerCase() !== "ingress") {
+      throw new EcfError("validation", "Cell SG reconcile cannot consume non-ingress readback");
+    }
     const p: SecurityGroupRuleParams = {
       regionId: input.regionId,
       securityGroupId: input.securityGroupId,
@@ -417,8 +422,14 @@ export function planCellScopedIngressReconcile(input: CellIngressReconcileInput)
       description: permission.description ?? undefined,
     };
     const key = cellIngressKey(p);
-    if (p.description === marker) existingOwned.set(key, p);
-    else existingForeign.add(key);
+    if (p.description === marker) {
+      if (existingOwned.has(key)) {
+        throw new EcfError("validation", "duplicate Cell-owned SG ingress readback cannot be reconciled safely");
+      }
+      existingOwned.set(key, p);
+    } else {
+      existingForeign.add(key);
+    }
   }
   for (const key of desired.keys()) {
     if (existingForeign.has(key)) {
