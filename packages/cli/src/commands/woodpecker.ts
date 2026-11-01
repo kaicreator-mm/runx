@@ -42,7 +42,7 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
   }
   const wpToken = ctx.env.ECF_WOODPECKER_TOKEN ?? wp?.token ?? "";
   if (!wpToken) ctx.stderr("[ecf] warning: no woodpecker token (ECF_WOODPECKER_TOKEN) — server API calls will likely 401");
-  const agentImage = wp?.agentImage ?? ctx.env.ECF_WOODPECKER_AGENT_IMAGE;
+  const agentImage = config.cell?.runtime.agentImageRef ?? wp?.agentImage ?? ctx.env.ECF_WOODPECKER_AGENT_IMAGE;
   if (!agentImage) {
     throw new EcfError(
       "validation",
@@ -56,17 +56,51 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
   // Pass through only the settings the operator actually configured; the
   // AutoScalerConfigSchema applies its own defaults for the rest.
   const scalerConfig: Record<string, unknown> = { serverUrl, agentImage };
+  if (config.cell) {
+    // Cell is the single authoritative selector/worker label source. The
+    // Woodpecker backend is its executor backend (e.g. local), not the cloud
+    // VM provider (e.g. aliyun); never silently infer or wildcard it.
+    const extraLabels = config.cell.workers.labels;
+    const backend = extraLabels.backend;
+    if (!backend) {
+      throw new EcfError("validation", "Cell workers.labels.backend required for Woodpecker routing");
+    }
+    const selector = {
+      backend,
+      cell: config.cell.cellId,
+      "managed-by": "runx",
+    };
+    for (const [key, value] of Object.entries(selector)) {
+      if (extraLabels[key] != null && extraLabels[key] !== value) {
+        throw new EcfError("validation", `Cell workers.labels.${key} conflicts with effective selector`);
+      }
+    }
+    scalerConfig.selector = selector;
+    scalerConfig.workerLabels = { ...extraLabels, ...selector };
+    scalerConfig.minAgents = config.cell.scaling.minAgents;
+    scalerConfig.maxAgents = config.cell.scaling.maxAgents;
+    scalerConfig.idleTimeoutSeconds = config.cell.scaling.idleTimeoutSeconds;
+    scalerConfig.scaleIntervalMs = config.cell.scaling.scaleIntervalMs;
+    scalerConfig.leaseTtlSeconds = config.cell.scaling.leaseTtlSeconds;
+    scalerConfig.agentResources = {
+      cpu: config.cell.workers.resources.cpuCount,
+      memoryGib: config.cell.workers.resources.memoryGib,
+    };
+    scalerConfig.egressClass = config.cell.topology.egressClass;
+  }
   const agentServerUrl = wp?.agentServerUrl ?? ctx.env.ECF_WOODPECKER_AGENT_SERVER_URL;
   if (agentServerUrl) scalerConfig.agentServerUrl = agentServerUrl;
   if (wp?.agentNamePrefix != null) scalerConfig.agentNamePrefix = wp.agentNamePrefix;
   if (wp?.egressClass != null) scalerConfig.egressClass = wp.egressClass;
-  if (wp?.minAgents != null) scalerConfig.minAgents = wp.minAgents;
-  if (wp?.maxAgents != null) scalerConfig.maxAgents = wp.maxAgents;
-  if (wp?.idleTimeoutSeconds != null) scalerConfig.idleTimeoutSeconds = wp.idleTimeoutSeconds;
-  if (wp?.leaseTtlSeconds != null) scalerConfig.leaseTtlSeconds = wp.leaseTtlSeconds;
-  if (wp?.scaleIntervalMs != null) scalerConfig.scaleIntervalMs = wp.scaleIntervalMs;
+  if (!config.cell) {
+    if (wp?.minAgents != null) scalerConfig.minAgents = wp.minAgents;
+    if (wp?.maxAgents != null) scalerConfig.maxAgents = wp.maxAgents;
+    if (wp?.idleTimeoutSeconds != null) scalerConfig.idleTimeoutSeconds = wp.idleTimeoutSeconds;
+    if (wp?.leaseTtlSeconds != null) scalerConfig.leaseTtlSeconds = wp.leaseTtlSeconds;
+    if (wp?.scaleIntervalMs != null) scalerConfig.scaleIntervalMs = wp.scaleIntervalMs;
+  }
   if (wp?.env != null && Object.keys(wp.env).length > 0) scalerConfig.env = wp.env;
-  if (wp?.agentResources?.cpu != null || wp?.agentResources?.memory_gib != null) {
+  if (!config.cell && (wp?.agentResources?.cpu != null || wp?.agentResources?.memory_gib != null)) {
     scalerConfig.agentResources = {
       ...(wp.agentResources.cpu != null ? { cpu: wp.agentResources.cpu } : {}),
       ...(wp.agentResources.memory_gib != null ? { memoryGib: wp.agentResources.memory_gib } : {}),
