@@ -118,6 +118,7 @@ export type {
 // prior import (including the ones below) resolving identically.
 import { registerAuthRoutes } from "./routes/auth-routes.ts";
 import { registerV06Route } from "./routes/v06-routes.ts";
+import { registerAdminWebJsonRoutes } from "./routes/admin-web-json.ts";
 import { registerJobSubmitRoute, registerJobCancelRoute, registerLeaseOperationRoutes } from "./routes/workloads-routes.ts";
 import { registerImageRoutes } from "./routes/images-routes.ts";
 import { registerNodeRoutes } from "./routes/nodes-routes.ts";
@@ -405,6 +406,10 @@ export function createAdminServer(
   });
 
   app.get("/api/v1/summary", createReadSummaryHandler(operationReads));
+
+  // SEP02: JSON-only boundary for the standalone Admin-Web frontend.
+  // Coexists temporarily on an isolated candidate branch; SSR removal occurs at cutover.
+  registerAdminWebJsonRoutes(app, ctx);
 
   // W01 U02 trusted origin: CP I/O occurs inside authenticated Admin,
   // caller-supplied telemetry provenance labels are never accepted as proof.
