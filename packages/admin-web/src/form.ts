@@ -84,8 +84,8 @@ export function renderUiForm(schema: UiFormSchema, submitLabel: string,
     const values: Record<string,string>={};
     for(const [key,control] of controls) {
       if ((control as HTMLInputElement).disabled) continue;
-      const input=control as HTMLInputElement | HTMLTextAreaElement;
-      values[key]=input.type === "checkbox" ? String(input.checked) : input.value;
+      const input=control as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+      values[key]=input instanceof HTMLInputElement && input.type === "checkbox" ? String(input.checked) : input.value;
     }
     button.disabled=true;
     void onSubmit(values).finally(()=>{button.disabled=false;});
