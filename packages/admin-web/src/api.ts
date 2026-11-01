@@ -27,6 +27,10 @@ export interface SettingsFeed {
   ok: true; defaults: {provider:string;regions:string[]}; providers:string[];
   schema:{revision:string;fields:readonly {name:string;label:string;kind:"select"|"text"|"checkbox";options?:readonly {value:string;label:string}[]}[]};
 }
+export interface UserRow {username:string;role:AdminRole;disabled:boolean;createdAt:string}
+export interface UsersFeed {ok:true;users:UserRow[];tenant:string;schema:{revision:string;fields:readonly {
+  name:string;label:string;kind:"text"|"password"|"select";required?:boolean;options?:readonly {value:string;label:string}[];
+}[]}}
 export interface AuditFeed { ok:true; entries:{at:string;actor:string;action:string;target:string;detail:string}[] }
 export interface Summary { jobs_total: number; by_state: Record<string, number>; at: string }
 export class ApiFailure extends Error {
@@ -63,6 +67,9 @@ export const api = {
   leases: () => requestJson<LeaseFeed>("/api/v2/admin/leases"),
   jobs: (state = "") => requestJson<JobFeed>("/api/v2/admin/jobs" + (state ? "?state=" + encodeURIComponent(state) : "")),
   capabilities: () => requestJson<CapabilityFeed>("/api/v2/admin/capabilities"),
+  users: () => requestJson<UsersFeed>("/api/v2/admin/users"),
+  createUser: (body: {_csrf:string;revision:string;username:string;password:string;role:string}) =>
+    requestJson<{ok:true}>("/api/v2/admin/users",{method:"POST",body}),
   audit: () => requestJson<AuditFeed>("/api/v2/admin/audit"),
   settings: () => requestJson<SettingsFeed>("/api/v2/admin/settings/defaults"),
   saveSettings: (body: { _csrf: string; revision: string; provider: string; regions: string; confirmReplaceStale: boolean }) =>
