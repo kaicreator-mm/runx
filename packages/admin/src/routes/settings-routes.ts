@@ -6,20 +6,10 @@
  */
 import type { FastifyInstance } from "fastify";
 import { esc, escAttr, flash, pill, table } from "../pages.ts";
-import type { AdminStore } from "../users.ts";
+import { readSubmitDefaults } from "../services/submit-defaults.ts";
+export { readSubmitDefaults } from "../services/submit-defaults.ts";
 import { parseSubmitDefaultsSettings, renderSubmitDefaultsSettings } from "../ui-v2/settings/submit-defaults.ts";
-import type { AdminRouteRegistrar, SubmitDefaults } from "../server-context.ts";
-
-/** Read the persisted submit-defaults (provider + regions) fail-soft. */
-export function readSubmitDefaults(store: AdminStore): SubmitDefaults {
-  try {
-    const raw = store.getSetting("submitDefaults");
-    const parsed = raw ? (JSON.parse(raw) as Partial<SubmitDefaults>) : {};
-    return { provider: typeof parsed.provider === "string" ? parsed.provider : "", regions: Array.isArray(parsed.regions) ? parsed.regions.map(String) : [] };
-  } catch {
-    return { provider: "", regions: [] };
-  }
-}
+import type { AdminRouteRegistrar } from "../server-context.ts";
 
 export const registerSettingsRoutes: AdminRouteRegistrar = (app, ctx) => {
   const { store, runtime, requireRole, page, csrfField, audit } = ctx;
