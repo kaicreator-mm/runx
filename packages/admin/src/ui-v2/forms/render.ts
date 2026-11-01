@@ -69,12 +69,15 @@ function fieldControl(field: FormField, values: Readonly<Record<string, unknown>
   return `<input type="text" id="${id}" name="${name}"${aria}${required}${disabledAttr} value="${formEsc(value)}"${field.maxLength !== undefined ? ` maxlength="${field.maxLength}"` : ""}>`;
 }
 
-export function renderDynamicForm(form: FormDefinition, options: RenderFormOptions): string {
+/**
+ * Reusable input controls for a legacy SSR route that must retain its exact
+ * POST/CSRF/idempotency wire protocol. Does not insert nested forms or metadata.
+ */
+export function renderDynamicFields(
+  form: FormDefinition,
+  options: Pick<RenderFormOptions, "values" | "canSubmit" | "errors">,
+): string {
   assertFormDefinition(form);
-  if (!ACTION.test(options.action) || (options.previewAction !== undefined && !ACTION.test(options.previewAction))) {
-    throw new Error("invalid internal form action");
-  }
-  if (options.canSubmit && !options.csrfToken) throw new Error("CSRF token is required for a mutable form");
   const values = options.values ?? {};
   const active = new Set(activeFormFields(form, values).map((f) => f.name));
   const controls = form.fields.map((field) => {
@@ -94,6 +97,16 @@ export function renderDynamicForm(form: FormDefinition, options: RenderFormOptio
       ${error ? `<p class="ux-form-error" role="alert">${formEsc(error)}</p>` : ""}
     </div>`;
   }).join("");
+  return controls;
+}
+
+export function renderDynamicForm(form: FormDefinition, options: RenderFormOptions): string {
+  assertFormDefinition(form);
+  if (!ACTION.test(options.action) || (options.previewAction !== undefined && !ACTION.test(options.previewAction))) {
+    throw new Error("invalid internal form action");
+  }
+  if (options.canSubmit && !options.csrfToken) throw new Error("CSRF token is required for a mutable form");
+  const controls = renderDynamicFields(form, options);
   const hasConditions = form.fields.some((field) => field.showWhen);
   const disabledNotice = !options.canSubmit
     ? `<p class="ux-form-disabled" role="status">${formEsc(options.disabledReason ?? "当前身份或资源状态不允许提交")}</p>`
