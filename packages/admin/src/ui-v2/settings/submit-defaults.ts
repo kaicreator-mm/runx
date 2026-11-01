@@ -73,7 +73,9 @@ export function renderSubmitDefaultsSettings(input: SettingsFormRenderInput): st
 export function parseSubmitDefaultsSettings(
   providers: readonly { name: string }[], body: Record<string, unknown>, previousProvider = "",
 ): { ok: true; value: SubmitDefaults } | { ok: false; code: string } {
-  const parsed = parseFormSubmission(submitDefaultsDefinition(providers, previousProvider), body);
+  const input = body["_form_revision"] === undefined
+    ? { ...body, _form_revision: SUBMIT_DEFAULTS_FORM_REVISION } : body;
+  const parsed = parseFormSubmission(submitDefaultsDefinition(providers, previousProvider), input);
   if (!parsed.ok) return { ok: false, code: parsed.errors[0]?.code ?? "invalid_value" };
   const configured = providers.some((p) => p.name === previousProvider);
   if (previousProvider && !configured && parsed.values["confirm_replace_stale"] !== "true") {
