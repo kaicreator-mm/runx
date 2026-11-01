@@ -31,6 +31,64 @@ export interface QueueInfo {
   pending: number;
   running: number;
   waitingOnDeps: number;
+  /** Raw task arrays are private control-loop inputs; counts alone cannot prove scoped demand. */
+  pendingTasks?: readonly unknown[];
+  runningTasks?: readonly unknown[];
+  /** Present only after Cell selection; prevents a foreign/other agent's job from locking every lease. */
+  runningAgentNames?: readonly string[];
+  paused?: boolean;
+}
+
+/** Server-enforced workflow-label selection; agent self-reported labels are not an authorization boundary. */
+export type QueueSelector = Readonly<Record<string, string>>;
+
+const ScopedQueueTaskSchema = z.object({
+  labels: z.record(z.string(), z.string()),
+  agent_id: z.number().int().nonnegative().nullish(),
+  agent_name: z.string().nullish(),
+});
+
+/**
+ * Fail closed when the queue response cannot prove each live task's labels.
+ * Legacy numeric-only counters remain readable, but never authorize scoped
+ * Cell acquisition or a potentially unsafe scale-down.
+ */
+export function scopeQueueInfo(queue: QueueInfo, selector: QueueSelector, agents: readonly WpAgent[]): QueueInfo {
+  if (Object.keys(selector).length === 0 || Object.values(selector).some((v) => !v || v === "*")) {
+    throw new EcfError("validation", "Cell selector must pin non-wildcard backend/cell/managed-by labels");
+  }
+  if (queue.paused) throw new EcfError("provider_error", "Woodpecker queue paused: scoped scaling held");
+  const read = (items: readonly unknown[] | undefined, count: number, lane: string) => {
+    if (!items || items.length !== count) {
+      throw new EcfError("provider_error", `Woodpecker ${lane} task detail missing/inconsistent; scoped scaling held`);
+    }
+    return items.map((raw) => {
+      const parsed = ScopedQueueTaskSchema.safeParse(raw);
+      if (!parsed.success) {
+        throw new EcfError("provider_error", `Woodpecker ${lane} task missing trusted label metadata; scoped scaling held`);
+      }
+      return parsed.data;
+    });
+  };
+  const pending = read(queue.pendingTasks, queue.pending, "pending");
+  const running = read(queue.runningTasks, queue.running, "running");
+  const matches = (labels: Record<string, string>) => Object.entries(selector).every(([key, value]) => labels[key] === value);
+  const ownPending = pending.filter((task) => matches(task.labels));
+  const ownRunning = running.filter((task) => matches(task.labels));
+  const ownAgentNames = ownRunning.map((task) => {
+    const name = task.agent_name || agents.find((agent) => agent.id === task.agent_id)?.name;
+    if (!name) throw new EcfError("provider_error", "own-Cell running task has no proven agent attribution");
+    return name;
+  });
+  return {
+    pending: ownPending.length,
+    running: ownRunning.length,
+    waitingOnDeps: 0,
+    pendingTasks: ownPending,
+    runningTasks: ownRunning,
+    runningAgentNames: ownAgentNames,
+    paused: false,
+  };
 }
 
 export interface WpAgent {
@@ -68,6 +126,7 @@ const QueueInfoWireSchema = z
     running: QueueCounterWireSchema.optional(),
     waiting_on_deps: QueueCounterWireSchema.optional(),
     waitingOnDeps: QueueCounterWireSchema.optional(),
+    paused: z.boolean().optional(),
     stats: z
       .object({
         worker_count: z.number().int().nonnegative().nullish(),
@@ -108,6 +167,9 @@ export function parseQueueInfo(raw: unknown): QueueInfo {
     pending: queueCount(wire.pending, wire.stats?.pending_count),
     running: queueCount(wire.running, wire.stats?.running_count),
     waitingOnDeps: queueCount(wire.waitingOnDeps ?? wire.waiting_on_deps, wire.stats?.waiting_on_deps_count),
+    pendingTasks: Array.isArray(wire.pending) ? wire.pending : wire.pending === null ? [] : undefined,
+    runningTasks: Array.isArray(wire.running) ? wire.running : wire.running === null ? [] : undefined,
+    paused: wire.paused,
   };
 }
 
@@ -191,7 +253,7 @@ export interface WoodpeckerClient {
   /** GET /api/agents (requires admin token). */
   listAgents(): Promise<WpAgent[]>;
   /** POST /api/agents; response contains the one-time agent token. */
-  createAgent(name: string): Promise<CreatedAgent>;
+  createAgent(name: string, filters?: QueueSelector): Promise<CreatedAgent>;
   /** DELETE /api/agents/:id for ECF-created server-side state. */
   deleteAgent(id: number): Promise<void>;
 }
@@ -255,7 +317,7 @@ export class HttpWoodpeckerClient implements WoodpeckerClient {
    *   listing proves the create never landed, the original error surfaces and
    *   the next tick retries cleanly.
    */
-  async createAgent(name: string): Promise<CreatedAgent> {
+  async createAgent(name: string, filters?: QueueSelector): Promise<CreatedAgent> {
     const preExisting = await this.findAgentNamed(name);
     if (preExisting != null) {
       throw agentTokenUnavailableError(preExisting.id, name, "found by list-before-create");
@@ -264,7 +326,7 @@ export class HttpWoodpeckerClient implements WoodpeckerClient {
     try {
       created = await requestJson(this.fetchImpl, this.baseUrl, "/api/agents", this.token, parseCreatedAgent, {
         method: "POST",
-        body: { name },
+        body: { name, ...(filters ? { filters } : {}) },
         ...this.opts,
         idempotent: false,
         api: "woodpecker",
@@ -357,8 +419,8 @@ export class FakeWoodpeckerClient implements WoodpeckerClient {
     return this.agentList.map((a) => ({ ...a }));
   }
 
-  async createAgent(name: string): Promise<CreatedAgent> {
-    this.calls.push({ method: "createAgent", args: [name] });
+  async createAgent(name: string, filters?: QueueSelector): Promise<CreatedAgent> {
+    this.calls.push({ method: "createAgent", args: filters ? [name, filters] : [name] });
     if (this.createAgentUnsupported) {
       throw new EcfError("not_found", "POST /api/agents not supported by this Woodpecker version");
     }
