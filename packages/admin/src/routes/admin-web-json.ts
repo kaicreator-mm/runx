@@ -157,6 +157,18 @@ export const registerAdminWebJsonRoutes: AdminRouteRegistrar = (app, ctx) => {
     return reply.send({ ok: true, defaults });
   });
 
+  app.get("/api/v2/admin/audit", async (req, reply) => {
+    noStore(reply);
+    const auth = requireJsonRole("admin")(req, reply);
+    if (!auth) return reply;
+    // Same AdminStore audit authority as the original Admin view; JSON only.
+    const entries = store.listAudit().slice(0, 200).map(entry => ({
+      at: entry.at, actor: entry.actor, action: entry.action,
+      target: entry.target, detail: entry.detail,
+    }));
+    return reply.send({ ok: true, entries });
+  });
+
   app.get("/api/v2/admin/capabilities", async (req, reply) => {
     noStore(reply);
     const auth = requireJsonRole("viewer")(req, reply);
