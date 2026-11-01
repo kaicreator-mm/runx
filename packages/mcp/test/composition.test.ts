@@ -143,6 +143,56 @@ describe("M02 trusted CP command/query + official MCP SDK", () => {
     }
   });
 
+  it("rejects snake_case and camelCase authority alias probes before any CP query or command effect", async () => {
+    const { cp, calls } = fakeCp();
+    const [cTransport, sTransport] = InMemoryTransport.createLinkedPair();
+    const protocol = (await import("../src/index.ts")).buildMcpServer(composeM02McpTools(cp).tools);
+    const mcp = client();
+    await protocol.connect(sTransport);
+    await mcp.connect(cTransport);
+    try {
+      const authorityFields = [
+        "tenant", "tenant_id", "tenantId",
+        "selected_tenant", "selectedTenant",
+        "effective_tenant", "effectiveTenant",
+        "deployment", "deployment_id", "deploymentId",
+        "cell", "cell_id", "cellId", "cell_profile", "cellProfile",
+        "provider", "provider_id", "providerId",
+        "principal", "principal_id", "principalId", "role",
+        "authenticated_principal_tenant", "authenticatedPrincipalTenant",
+        "signed_assertion_tenant", "signedAssertionTenant",
+      ];
+      for (const field of authorityFields) {
+        const q = await mcp.callTool({
+          name: "v06_query",
+          arguments: { kind: "job.status", resource_ref: "job-1", [field]: "foreign" },
+        });
+        expect(q.isError, `query should reject authority field ${field}`).toBe(true);
+        expect(calls, `query ${field} must not reach CP`).toHaveLength(0);
+        const cmd = await mcp.callTool({
+          name: "v06_command",
+          arguments: {
+            kind: "job.cancel", request_id: "req-deny-1",
+            idempotency_key: "idem-deny-1", input: { jobId: "job-1" },
+            [field]: "foreign",
+          },
+        });
+        expect(cmd.isError, `command should reject authority field ${field}`).toBe(true);
+        expect(calls, `command ${field} must not reach CP`).toHaveLength(0);
+      }
+      const accepted = await mcp.callTool({
+        name: "v06_query",
+        arguments: { kind: "job.status", resource_ref: "job-1" },
+      });
+      expect(accepted.isError).toBeFalsy();
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toEqual({ tenant: "tenant-a", role: "operator" });
+    } finally {
+      await mcp.close();
+      await protocol.close();
+    }
+  });
+
   it("authenticates the official HTTP client before ANY CP effect", async () => {
     const { cp, calls } = fakeCp();
     const server = await startMcpHttpServer({
