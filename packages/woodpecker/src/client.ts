@@ -161,15 +161,19 @@ function queueCount(value: number | unknown[] | null | undefined, fromStats: num
   throw new EcfError("provider_error", "woodpecker queue counter missing after validation");
 }
 
-export function parseQueueInfo(raw: unknown): QueueInfo {
+export function parseQueueInfo(raw: unknown, options: { includeTasks?: boolean } = {}): QueueInfo {
   const wire = zparse(QueueInfoWireSchema, raw, "queue info");
   return {
     pending: queueCount(wire.pending, wire.stats?.pending_count),
     running: queueCount(wire.running, wire.stats?.running_count),
     waitingOnDeps: queueCount(wire.waitingOnDeps ?? wire.waiting_on_deps, wire.stats?.waiting_on_deps_count),
-    pendingTasks: Array.isArray(wire.pending) ? wire.pending : wire.pending === null ? [] : undefined,
-    runningTasks: Array.isArray(wire.running) ? wire.running : wire.running === null ? [] : undefined,
-    paused: wire.paused,
+    ...(options.includeTasks
+      ? {
+          pendingTasks: Array.isArray(wire.pending) ? wire.pending : wire.pending === null ? [] : undefined,
+          runningTasks: Array.isArray(wire.running) ? wire.running : wire.running === null ? [] : undefined,
+          paused: wire.paused,
+        }
+      : {}),
   };
 }
 
@@ -249,7 +253,7 @@ export function agentTokenUnavailableError(agentId: number, agentName: string, c
 
 export interface WoodpeckerClient {
   /** GET /api/queue/info, normalized. */
-  getQueueInfo(): Promise<QueueInfo>;
+  getQueueInfo(options?: { includeTasks?: boolean }): Promise<QueueInfo>;
   /** GET /api/agents (requires admin token). */
   listAgents(): Promise<WpAgent[]>;
   /** POST /api/agents; response contains the one-time agent token. */
@@ -283,8 +287,8 @@ export class HttpWoodpeckerClient implements WoodpeckerClient {
     this.opts = opts;
   }
 
-  getQueueInfo(): Promise<QueueInfo> {
-    return requestJson(this.fetchImpl, this.baseUrl, "/api/queue/info", this.token, parseQueueInfo, {
+  getQueueInfo(options?: { includeTasks?: boolean }): Promise<QueueInfo> {
+    return requestJson(this.fetchImpl, this.baseUrl, "/api/queue/info", this.token, (raw) => parseQueueInfo(raw, options), {
       ...this.opts,
       api: "woodpecker",
     });
@@ -391,6 +395,11 @@ export class FakeWoodpeckerClient implements WoodpeckerClient {
     };
   }
 
+  /** Test-only raw Woodpecker queue; scoped behavior must prove each task from real arrays. */
+  setQueueRaw(raw: unknown): void {
+    this.queueRaw = raw;
+  }
+
   setAgents(agents: WpAgent[]): void {
     this.agentList = agents.map((a) => ({ ...a }));
   }
@@ -409,9 +418,9 @@ export class FakeWoodpeckerClient implements WoodpeckerClient {
     if (agent) agent.lastWorkUnix = lastWorkUnix;
   }
 
-  async getQueueInfo(): Promise<QueueInfo> {
+  async getQueueInfo(options?: { includeTasks?: boolean }): Promise<QueueInfo> {
     this.calls.push({ method: "getQueueInfo" });
-    return parseQueueInfo(this.queueRaw);
+    return parseQueueInfo(this.queueRaw, options);
   }
 
   async listAgents(): Promise<WpAgent[]> {
