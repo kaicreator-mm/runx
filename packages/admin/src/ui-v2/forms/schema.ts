@@ -204,7 +204,7 @@ export function parseFormSubmission(form: FormDefinition, input: Record<string, 
       }
     } else if (field.kind === "secret-ref" && !SECRET_REF.test(value)) {
       errors.push({ field: field.name, code: "invalid_value" });
-    } else if ((field.kind === "text" || field.kind === "textarea") &&
+    } else if ((field.kind === "text" || field.kind === "textarea" || field.kind === "password") &&
       ((field.minLength !== undefined && value.length < field.minLength) ||
        (field.maxLength !== undefined && value.length > field.maxLength))) {
       errors.push({ field: field.name, code: "out_of_range" });
