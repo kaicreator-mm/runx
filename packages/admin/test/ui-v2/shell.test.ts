@@ -63,6 +63,11 @@ describe("UX03 Admin shell: industry familiar and truthful", () => {
     expect(html).toContain('action="/logout"');
     expect(html).toContain('href="/audit"');
   });
+  it("preserves authenticated runtime extraNav current-page semantics", () => {
+    const html = layout({ title: "v0.6 能力与配置", active: "v06", extraNav: [{ href: "/v06", label: "v0.6", key: "v06" }] }, "<h1>能力</h1>");
+    expect(html).toContain('href="/v06" class="nav-item active" aria-current="page"');
+    expect(html).not.toContain('class="nav-menu active"');
+  });
   it("supports 390px, keyboard focus, reduced motion and readable data tables", () => {
     expect(ADMIN_SHELL_CSS).toContain("@media(max-width:640px)");
     expect(ADMIN_SHELL_CSS).toContain("min-width:320px");
