@@ -15,6 +15,9 @@ import {
 import type { AcquireAgentLeaseRequest, BootstrapSpec } from "../src/woodpecker.ts";
 import { TEST_SECRET, makeHarness, makeNode, makeOffer, makeSpec } from "./fakes.ts";
 import type { Harness } from "./fakes.ts";
+import { EcfError } from "@ecf/contracts";
+import { WoodpeckerService } from "../src/woodpecker.ts";
+import type { LeaseRecord } from "../src/store/records.ts";
 
 const DIGEST = `sha256:${"b".repeat(64)}`;
 
@@ -620,5 +623,300 @@ describe("shared woodpecker env grammar at CP admission and renderers (F-E03, 6b
     expect(cmd).toContain(`-e ECF_PATH='C:\\Program Files\\ecf'`);
     expect(cmd).toContain(`-e ECF_GREET='say "hello"'`);
     expect(cmd).toContain("-e WOODPECKER_MAX_WORKFLOWS=1");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// B02 #647 — bounded woodpecker lease hot path (live filtering, paged reads,
+// audit history, retention GC). Fixtures seed the store directly so the
+// terminal-row backlog never depends on the autoscaler acquire flow.
+// ---------------------------------------------------------------------------
+
+function seedLease(
+  h: Harness,
+  i: number,
+  over: Partial<LeaseRecord> & Pick<LeaseRecord, "state"> & { created_at: string; updated_at: string },
+): LeaseRecord {
+  const rec: LeaseRecord = {
+    lease_id: over.lease_id ?? `wl-seed-${String(i).padStart(6, "0")}`,
+    tenant: "woodpecker",
+    epoch: 1,
+    provider: "fake",
+    account: "",
+    resource_class: "elastic",
+    resource_id: null,
+    region: null,
+    zone: null,
+    isolation: "vm",
+    enforcement: "both",
+    billing: "spot",
+    expires_at: over.expires_at ?? over.created_at,
+    idle_until: null,
+    interruptible: true,
+    idempotency_key: over.idempotency_key ?? `idem-${i}`,
+    ttl_seconds: 3600,
+    node_image: null,
+    offer: null,
+    last_error: null,
+    deployment: "",
+    purpose: "woodpecker",
+    ...over,
+  };
+  h.store.insertLease(rec);
+  return rec;
+}
+
+describe("B02 #647 — bounded woodpecker lease hot path", () => {
+  let h: Harness;
+  beforeEach(() => {
+    h = makeHarness();
+  });
+
+  it("hot listing is LIVE-only and SERVER-side: terminal and Requested rows never leave the store", async () => {
+    const states = ["Requested", "Acquiring", "Bound", "Active", "Releasing", "Released", "Lost", "Interrupted", "Failed"] as const;
+    states.forEach((state, i) => {
+      seedLease(h, i, { state, created_at: `2026-09-01T00:00:0${i}Z`, updated_at: `2026-09-01T00:00:0${i}Z` });
+    });
+    seedLease(h, 90, { state: "Bound", purpose: "job", created_at: "2026-09-01T00:00:30Z", updated_at: "2026-09-01T00:00:30Z" });
+
+    const res = await h.api.inject({ method: "GET", url: "/v1/woodpecker/leases?purpose=woodpecker" });
+    expect(res.statusCode).toBe(200);
+    const raw = res.json() as { lease_id: string; state: string }[];
+    expect(raw.map((l) => l.state).sort()).toEqual(["Acquiring", "Active", "Bound", "Interrupted", "Releasing"]);
+
+    // terminal/Requested rows stay readable through the direct store paths
+    for (const state of ["Requested", "Released", "Lost", "Failed"] as const) {
+      const row = h.store.listLeases({ purpose: "woodpecker", state }).find((l) => l.state === state);
+      expect(row, `hot table keeps ${state}`).toBeDefined();
+    }
+
+    // history = exactly the scaler-terminal trio of the purpose
+    const hist = await h.api.inject({ method: "GET", url: "/v1/woodpecker/leases/history?purpose=woodpecker&limit=50" });
+    expect(hist.statusCode).toBe(200);
+    const histRows = hist.json().leases as { lease_id: string; state: string; agent_name: string | null; archived_at: string | null }[];
+    expect(histRows.map((l) => l.state).sort()).toEqual(["Failed", "Lost", "Released"]);
+    // hot rows report archived_at null with the (still absent) side-table name
+    expect(histRows.every((l) => l.archived_at === null)).toBe(true);
+  });
+
+  it("live set spanning multiple store pages is reassembled completely — no silent truncation", async () => {
+    for (let i = 0; i < 501; i++) {
+      const t = `2026-09-10T00:${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}.000Z`;
+      seedLease(h, i, { state: "Bound", created_at: t, updated_at: t });
+    }
+    // agent side rows in BOTH pages exercise the batched (never full-table) lookup
+    h.store.insertWoodpeckerLease({
+      lease_id: "wl-seed-000000", agent_name: "agent-p1", job_id: null, node_id: null,
+      cpu: 1, memory_gib: 1, bootstrap: acquireReq().bootstrap, created_at: "2026-09-10T00:00:00Z",
+    });
+    h.store.insertWoodpeckerLease({
+      lease_id: "wl-seed-000600", agent_name: "agent-p2", job_id: null, node_id: null,
+      cpu: 1, memory_gib: 1, bootstrap: acquireReq().bootstrap, created_at: "2026-09-10T00:10:00Z",
+    });
+
+    const res = await h.api.inject({ method: "GET", url: "/v1/woodpecker/leases?purpose=woodpecker" });
+    expect(res.statusCode).toBe(200);
+    const raw = res.json() as { lease_id: string; agent_name: string | null }[];
+    expect(raw).toHaveLength(501); // default page is 500 → this crossed a page boundary
+    expect(new Set(raw.map((l) => l.lease_id)).size).toBe(501);
+    // stable keyset order (created_at ASC, lease_id ASC)
+    const times = raw.map((l) => l.lease_id);
+    expect([...times].sort()).toEqual(times);
+    expect(raw[0]?.agent_name).toBe("agent-p1");
+  });
+
+  it("overflow above the live cap fails CLOSED (typed error), never a partial listing", async () => {
+    for (let i = 0; i < 6; i++) {
+      const t = `2026-09-10T00:00:0${i}Z`;
+      seedLease(h, i, { state: "Bound", created_at: t, updated_at: t });
+    }
+    const svc = new WoodpeckerService({
+      store: h.store, jobs: h.jobs, leases: h.leases, pool: h.pool,
+      offerEngine: h.offerEngine, config: h.config, clock: h.clock.fn,
+      terminalGc: null, maxLiveListLeases: 5,
+    });
+    try {
+      svc.list("woodpecker");
+      expect.unreachable("listing above the cap must throw");
+    } catch (err) {
+      expect(err).toBeInstanceOf(EcfError);
+      expect((err as EcfError).code).toBe("internal");
+      expect((err as EcfError).message).toContain("refusing silent truncation");
+    }
+  });
+
+  it("API overflow above the DEFAULT live cap surfaces as a typed 500, no partial array", { timeout: 60_000 }, async () => {
+    for (let i = 0; i < 10_001; i++) {
+      const t = `2026-09-15T${String(Math.floor(i / 3600)).padStart(2, "0")}:${String(Math.floor(i / 60) % 60).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}.000Z`;
+      seedLease(h, i, { state: "Bound", created_at: t, updated_at: t });
+    }
+    const res = await h.api.inject({ method: "GET", url: "/v1/woodpecker/leases?purpose=woodpecker" });
+    expect(res.statusCode).toBe(500);
+    expect(res.json().error.code).toBe("internal");
+    expect(res.json().error.message).toContain("refusing silent truncation");
+  });
+
+  it("audit history is a stable bounded cursor stream over terminal rows (∪ archive)", async () => {
+    for (let i = 0; i < 12; i++) {
+      const t = `2026-09-01T00:00:${String(i).padStart(2, "0")}Z`;
+      const state = i % 3 === 0 ? "Released" : i % 3 === 1 ? "Lost" : "Failed";
+      seedLease(h, i, { state, created_at: t, updated_at: t });
+    }
+    seedLease(h, 99, { state: "Bound", created_at: "2026-09-01T00:00:59Z", updated_at: "2026-09-01T00:00:59Z" });
+
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    let pages = 0;
+    for (;;) {
+      const url = `/v1/woodpecker/leases/history?purpose=woodpecker&limit=5${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+      const res = await h.api.inject({ method: "GET", url });
+      expect(res.statusCode).toBe(200);
+      const body = res.json() as { leases: { lease_id: string }[]; next_cursor: string | null; has_more: boolean };
+      expect(body.leases.length).toBeLessThanOrEqual(5); // bounded page even when limit omitted upstream
+      seen.push(...body.leases.map((l) => l.lease_id));
+      expect(body.leases.every((l) => typeof l.lease_id === "string")).toBe(true);
+      pages++;
+      if (!body.has_more) {
+        expect(body.next_cursor).toBeNull();
+        break;
+      }
+      expect(body.next_cursor).toBeTypeOf("string");
+      cursor = body.next_cursor ?? undefined;
+      expect(pages).toBeLessThan(10);
+    }
+    expect(seen).toHaveLength(12); // live Bound row never appears
+    expect(new Set(seen).size).toBe(12); // no duplicates across the cursor walk
+    expect(pages).toBe(3);
+  });
+
+  it("garbage audit cursors are typed 400 validation errors", async () => {
+    const res = await h.api.inject({ method: "GET", url: "/v1/woodpecker/leases/history?purpose=woodpecker&cursor=not-a-cursor" });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.code).toBe("validation");
+  });
+
+  it("retention GC archives ONLY contracts-terminal Released rows; live/idempotency/mapping untouched", async () => {
+    // old Released (eligible), recent Released (retention), old Failed/Lost (still transitionable), live rows
+    seedLease(h, 1, { lease_id: "wl-old-rel", state: "Released", created_at: "2026-08-01T00:00:00Z", updated_at: "2026-08-01T00:00:00Z", idempotency_key: "key-old" });
+    seedLease(h, 2, { lease_id: "wl-recent-rel", state: "Released", created_at: "2026-09-19T00:00:00Z", updated_at: "2026-09-19T00:00:00Z" });
+    seedLease(h, 3, { lease_id: "wl-old-failed", state: "Failed", created_at: "2026-08-01T00:00:01Z", updated_at: "2026-08-01T00:00:01Z" });
+    seedLease(h, 4, { lease_id: "wl-old-lost", state: "Lost", created_at: "2026-08-01T00:00:02Z", updated_at: "2026-08-01T00:00:02Z" });
+    seedLease(h, 5, { lease_id: "wl-live-bound", state: "Bound", created_at: "2026-09-01T00:00:03Z", updated_at: "2026-09-01T00:00:03Z", idempotency_key: "key-live" });
+    seedLease(h, 6, { lease_id: "wl-live-acq", state: "Acquiring", created_at: "2026-08-01T00:00:04Z", updated_at: "2026-08-01T00:00:04Z", idempotency_key: "key-acq" });
+    h.store.insertWoodpeckerLease({
+      lease_id: "wl-old-rel", agent_name: "agent-old", job_id: null, node_id: null,
+      cpu: 2, memory_gib: 4, bootstrap: acquireReq().bootstrap, created_at: "2026-08-01T00:00:00Z",
+    });
+    h.store.insertWoodpeckerLease({
+      lease_id: "wl-live-bound", agent_name: "agent-live", job_id: null, node_id: null,
+      cpu: 2, memory_gib: 4, bootstrap: acquireReq().bootstrap, created_at: "2026-09-01T00:00:03Z",
+    });
+
+    const res = await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases/gc", payload: { retention_seconds: 30 * 24 * 3600 } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().archived).toBe(1);
+
+    // archived: gone from the hot table + side row, present in the audit stream
+    expect(h.store.getLease("wl-old-rel")).toBeUndefined();
+    expect(h.store.getWoodpeckerLease("wl-old-rel")).toBeUndefined();
+    const archived = h.store.listLeaseHistoryPage({ purpose: "woodpecker" }).items.find((e) => e.lease.lease_id === "wl-old-rel");
+    expect(archived?.archived_at).toBeTypeOf("string");
+    expect(archived?.agent_name).toBe("agent-old"); // frozen at archive time for audit
+
+    // retention boundary: recent Released stays in the hot table
+    expect(h.store.getLease("wl-recent-rel")).toBeDefined();
+    // still-transitionable rows never archived
+    expect(h.store.getLease("wl-old-failed")?.state).toBe("Failed");
+    expect(h.store.getLease("wl-old-lost")?.state).toBe("Lost");
+    // live rows + idempotency replay + agent mapping intact
+    expect(h.store.getLease("wl-live-bound")?.state).toBe("Bound");
+    expect(h.store.getLease("wl-live-acq")?.state).toBe("Acquiring");
+    expect(h.store.findLiveLeaseByIdempotencyKey("key-live", "woodpecker")?.lease_id).toBe("wl-live-bound");
+    expect(h.store.findLiveLeaseByIdempotencyKey("key-acq", "woodpecker")?.lease_id).toBe("wl-live-acq");
+    expect(h.store.getWoodpeckerLease("wl-live-bound")?.agent_name).toBe("agent-live");
+
+    // GC is idempotent: the archived row cannot be archived twice
+    const res2 = await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases/gc", payload: { retention_seconds: 30 * 24 * 3600 } });
+    expect(res2.json().archived).toBe(0);
+
+    // zero retention still respects the terminal-only invariant
+    const res3 = await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases/gc", payload: { retention_seconds: 0, max_rows: 100 } });
+    expect(res3.json().archived).toBe(1); // wl-recent-rel now crossed the cutoff
+    expect(h.store.getLease("wl-old-failed")).toBeDefined();
+    expect(h.store.getLease("wl-old-lost")).toBeDefined();
+    expect(h.store.getLease("wl-live-bound")).toBeDefined();
+    expect(h.store.getLease("wl-live-acq")).toBeDefined();
+  });
+
+  it("opportunistic GC on the listing path is throttled by the injected clock", async () => {
+    const svc = new WoodpeckerService({
+      store: h.store, jobs: h.jobs, leases: h.leases, pool: h.pool,
+      offerEngine: h.offerEngine, config: h.config, clock: h.clock.fn,
+      terminalGc: { retentionSeconds: 0, intervalSeconds: 3600, maxRowsPerRun: 100 },
+      maxLiveListLeases: 10_000,
+    });
+    seedLease(h, 1, { lease_id: "wl-gc-1", state: "Released", created_at: "2026-08-01T00:00:00Z", updated_at: "2026-08-01T00:00:00Z" });
+
+    void svc.list("woodpecker"); // first call → GC fires
+    expect(h.store.getLease("wl-gc-1")).toBeUndefined();
+
+    seedLease(h, 2, { lease_id: "wl-gc-2", state: "Released", created_at: "2026-08-02T00:00:00Z", updated_at: "2026-08-02T00:00:00Z" });
+    h.clock.advance(1800); // 30min < interval → no second run
+    void svc.list("woodpecker");
+    expect(h.store.getLease("wl-gc-2")).toBeDefined();
+
+    h.clock.advance(1800); // ≥ 1h since last run → GC fires again
+    void svc.list("woodpecker");
+    expect(h.store.getLease("wl-gc-2")).toBeUndefined();
+  });
+
+  it("100k terminal fixtures: tick response stays bounded and live rows stay exact (#636 scale)", { timeout: 180_000 }, async () => {
+    // backlog rows carry RECENT updated_at (inside the 30d retention) so the
+    // opportunistic GC on this test's first list() is a no-op and the run
+    // measures pure bounded-read behavior at #636 scale.
+    for (let i = 0; i < 100_000; i++) {
+      const t = `2026-09-19T${String(Math.floor(i / 3600) % 24).padStart(2, "0")}:${String(Math.floor(i / 60) % 60).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}.${String(i % 1000).padStart(3, "0")}Z`;
+      seedLease(h, i, { state: "Released", created_at: t, updated_at: t });
+    }
+
+    seedLease(h, 900_001, { lease_id: "wl-big-live-1", state: "Bound", created_at: "2026-09-20T00:00:00Z", updated_at: "2026-09-20T00:00:00Z", idempotency_key: "key-big-1" });
+    seedLease(h, 900_002, { lease_id: "wl-big-live-2", state: "Acquiring", created_at: "2026-09-20T00:00:01Z", updated_at: "2026-09-20T00:00:01Z" });
+    seedLease(h, 900_003, { lease_id: "wl-big-live-3", state: "Active", created_at: "2026-09-20T00:00:02Z", updated_at: "2026-09-20T00:00:02Z" });
+
+    const res = await h.api.inject({ method: "GET", url: "/v1/woodpecker/leases?purpose=woodpecker" });
+    expect(res.statusCode).toBe(200);
+    const raw = res.json() as unknown[];
+    expect(raw).toHaveLength(3); // exactly the live set, never the backlog
+    expect((res.body as string).length).toBeLessThan(2_000); // bounded bytes, not the historical 15MB
+    const ids = (raw as { lease_id: string }[]).map((l) => l.lease_id);
+    expect(ids).toEqual(["wl-big-live-1", "wl-big-live-2", "wl-big-live-3"]);
+
+    // audit stream stays bounded per page while covering the full backlog
+    const p1 = await h.api.inject({ method: "GET", url: "/v1/woodpecker/leases/history?purpose=woodpecker&limit=500" });
+    expect(p1.statusCode).toBe(200);
+    const b1 = p1.json() as { leases: unknown[]; next_cursor: string | null; has_more: boolean };
+    expect(b1.leases).toHaveLength(500);
+    expect(b1.has_more).toBe(true);
+    const p2 = await h.api.inject({
+      method: "GET",
+      url: `/v1/woodpecker/leases/history?purpose=woodpecker&limit=500&cursor=${encodeURIComponent(b1.next_cursor ?? "")}`,
+    });
+    const b2 = p2.json() as { leases: { lease_id: string }[] };
+    expect(b2.leases).toHaveLength(500);
+    // cursor advanced monotonically
+    expect((b2.leases[0] as { lease_id: string }).lease_id === (b1.leases[0] as { lease_id: string }).lease_id).toBe(false);
+
+    // bounded GC run over the backlog: at most max_rows archived per call
+    const gc = await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases/gc", payload: { retention_seconds: 0, max_rows: 5000 } });
+    expect(gc.json().archived).toBe(5000);
+    const after = await h.api.inject({ method: "GET", url: "/v1/woodpecker/leases?purpose=woodpecker" });
+    expect((after.json() as unknown[])).toHaveLength(3); // live rows untouched by bulk GC
+  });
+
+  it("migration v5: fresh store exposes the archive table through the paged audit stream", async () => {
+    const page = h.store.listLeaseHistoryPage({ purpose: "woodpecker" });
+    expect(page.items).toEqual([]);
+    expect(page.has_more).toBe(false);
+    expect(page.next_cursor).toBeNull();
   });
 });

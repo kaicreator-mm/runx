@@ -106,6 +106,8 @@ describe("T10 facade/repository/UoW identity oracles", () => {
       "insertEvidence", "updateEvidence", "getEvidence", "listEvidenceForJob",
       // leases + ALLOC001 allocations
       "insertLease", "getLease", "listLeases", "findLiveLeaseByIdempotencyKey", "updateLease",
+      // B02 #647: bounded keyset pages, terminal audit history, retention GC
+      "listLeasesPage", "listLeaseHistoryPage", "archiveTerminalLeases",
       "claimAllocationIntent", "getAllocation", "findLiveAllocation", "findAllocationByAcquireEffect",
       "updateAllocation", "listLiveAllocations",
       // agents aggregate
@@ -120,6 +122,8 @@ describe("T10 facade/repository/UoW identity oracles", () => {
       "registerNodeImageRevision", "activateNodeImageRevision",
       // woodpecker
       "insertWoodpeckerLease", "getWoodpeckerLease", "listWoodpeckerLeases",
+      // B02 #647: bounded hot-path agent-name lookup (never a full side-table map)
+      "getAgentNamesByLease",
       // break-glass
       "createBreakGlassIntent", "claimBreakGlassOperation", "getBreakGlassByOperation",
       "findLiveBreakGlassByTarget", "listBreakGlassByTarget", "updateBreakGlassObservedAllocation",
