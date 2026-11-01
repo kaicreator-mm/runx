@@ -44,7 +44,7 @@ function fieldControl(field: FormField, values: Readonly<Record<string, unknown>
   const value = fieldValue(field, values);
   if (field.kind === "select") {
     return `<select id="${id}" name="${name}"${aria}${required}${disabledAttr}>
-      <option value="">请选择</option>${field.options.map((o) =>
+      <option value="">${formEsc(field.emptyLabel ?? "请选择")}</option>${field.options.map((o) =>
         `<option value="${formEsc(o.value)}"${o.value === value ? " selected" : ""}>${formEsc(o.label)}</option>`
       ).join("")}</select>`;
   }
