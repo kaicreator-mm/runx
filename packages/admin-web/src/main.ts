@@ -1,13 +1,13 @@
 import { api, ApiFailure } from "./api.js";
-import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed } from "./api.js";
+import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed, UsersFeed } from "./api.js";
 import { renderUiForm } from "./form.js";
 
 const root = document.querySelector<HTMLElement>("#app");
 if (!root) throw Error("Admin-Web root not found");
 let session: Bootstrap | null = null;
-type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit" | "/resources";
+type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit" | "/resources" | "/users";
 const ROUTES: Readonly<Record<Route,string>> = {
-  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease",
+  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease", "/users": "用户管理",
 };
 function node<K extends keyof HTMLElementTagNameMap>(tag: K,text?:string,className?:string): HTMLElementTagNameMap[K] {
   const el=document.createElement(tag);
@@ -61,13 +61,13 @@ function shell(context:Bootstrap):HTMLElement {
   const nav=node("nav");nav.setAttribute("aria-label","管理导航");
   for(const [route,label] of Object.entries(ROUTES)) {
     if(route==="/capabilities"&&!context.capabilities.v06Projection)continue;
-    if(route==="/audit"&&context.principal.role!=="admin")continue;
+    if((route==="/audit"||route==="/users")&&context.principal.role!=="admin")continue;
     const b=node("button",label);b.type="button";
     b.setAttribute("data-route",route);
     b.addEventListener("click",()=>{ window.history.pushState(null,"",route);void renderRoute(); });
     nav.append(b);
   }
-  for(const label of ["环境","集成设置","用户管理"]) {
+  for(const label of ["环境","集成设置"]) {
     const disabled=node("span",`${label} · API 迁移中`,"disabled");
     disabled.setAttribute("aria-disabled","true");nav.append(disabled);
   }
@@ -185,6 +185,31 @@ async function settings(main:HTMLElement):Promise<void> {
     panel.append(form,feedback);
   });
 }
+async function users(main:HTMLElement):Promise<void> {
+  main.append(node("h1","用户管理"));
+  const panel=node("section");main.append(panel);
+  await requireData<UsersFeed>(panel,api.users,feed=>{
+    if(!Array.isArray(feed.users)||!feed.schema?.revision)throw Error("invalid_users");
+    panel.replaceChildren(node("p",`当前租户：${feed.tenant}；只显示本租户成员。`,"muted"),
+      renderTable(["用户名","角色","状态","创建时间"],feed.users.map(u=>
+        [u.username,u.role,u.disabled?"已禁用":"启用",u.createdAt])));
+    const formPanel=node("div",undefined,"panel");
+    formPanel.append(node("h2","创建租户内用户"));
+    const feedback=node("p");feedback.setAttribute("role","status");
+    formPanel.append(renderUiForm({id:"user_create",title:"创建用户",fields:feed.schema.fields},
+      "创建用户",async values=>{
+        try {
+          await api.createUser({_csrf:session!.csrfToken!,revision:feed.schema.revision,
+            username:values.username??"",password:values.password??"",role:values.role??""});
+          await users(main); // refresh authoritative list; do not echo the submitted password
+        }catch(error){
+          feedback.className="error";feedback.textContent=error instanceof ApiFailure
+            ? `创建失败（${error.code}）。`:"网络异常，请重新核对实际用户列表。";
+        }
+      }));
+    formPanel.append(feedback);panel.append(formPanel);
+  });
+}
 async function audit(main:HTMLElement):Promise<void> {
   main.append(node("h1","审计日志"));
   const panel=node("section");main.append(panel);
@@ -199,7 +224,7 @@ async function renderRoute():Promise<void> {
   if(!context){ loginView();return; }
   const route=window.location.pathname as Route;
   const safeRoute=(route in ROUTES && (route!=="/capabilities"||context.capabilities.v06Projection) &&
-    (route!=="/audit"||context.principal.role==="admin"))
+    (!["/audit","/users"].includes(route)||context.principal.role==="admin"))
     ? route:"/";
   const layout=shell(context);
   root!.replaceChildren(layout);
@@ -210,6 +235,7 @@ async function renderRoute():Promise<void> {
   else if(safeRoute==="/resources")await resources(main);
   else if(safeRoute==="/settings")await settings(main);
   else if(safeRoute==="/audit")await audit(main);
+  else if(safeRoute==="/users")await users(main);
   else if(safeRoute==="/capabilities")await capabilities(main);
   else await overview(main);
 }
