@@ -1,14 +1,15 @@
 import { api, ApiFailure } from "./api.js";
-import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed, UsersFeed, TokenFeed, WoodpeckerStatus, ImagesFeed, CiConnectionFeed, SshKeyFeed, JobDetailFeed, JobLogsFeed } from "./api.js";
+import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed, UsersFeed, TokenFeed, WoodpeckerStatus, ImagesFeed, CiConnectionFeed, SshKeyFeed, JobDetailFeed, JobLogsFeed, PoolFeed } from "./api.js";
 import { renderUiForm } from "./form.js";
 import { projectEnvironments } from "./environment-projection.js";
+import { projectAdminSearch, validSearchQuery } from "./search.js";
 
 const root = document.querySelector<HTMLElement>("#app");
 if (!root) throw Error("Admin-Web root not found");
 let session: Bootstrap | null = null;
-type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit" | "/resources" | "/users" | "/environments" | "/executions" | "/tokens" | "/integrations" | "/images" | "/ssh-keys";
+type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit" | "/resources" | "/users" | "/environments" | "/executions" | "/tokens" | "/integrations" | "/images" | "/ssh-keys" | "/pool" | "/search";
 const ROUTES: Readonly<Record<Route,string>> = {
-  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease", "/users": "用户管理", "/environments": "环境", "/executions": "执行历史", "/tokens": "API Tokens", "/integrations": "Woodpecker", "/images": "镜像管理", "/ssh-keys": "SSH 公钥",
+  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease", "/users": "用户管理", "/environments": "环境", "/executions": "执行历史", "/tokens": "API Tokens", "/integrations": "Woodpecker", "/images": "镜像管理", "/ssh-keys": "SSH 公钥", "/pool": "固定资源池", "/search": "搜索",
 };
 function node<K extends keyof HTMLElementTagNameMap>(tag: K,text?:string,className?:string): HTMLElementTagNameMap[K] {
   const el=document.createElement(tag);
@@ -57,7 +58,23 @@ function shell(context:Bootstrap):HTMLElement {
     if(!session?.csrfToken)return;
     void api.logout(session.csrfToken).then(()=>loginView()).catch(()=>loginView("注销请求失败，请检查网络和会话状态。"));
   });
-  top.append(brand,identity,logout);
+  const searchForm=node("form",undefined,"global-search");
+  searchForm.setAttribute("role","search");
+  const searchLabel=node("label","搜索任务与租约");
+  searchLabel.htmlFor="global-search-input";
+  const searchInput=node("input");searchInput.id=searchLabel.htmlFor;
+  searchInput.type="search";searchInput.name="q";searchInput.maxLength=64;
+  searchInput.placeholder="任务 ID、状态或租约";searchInput.autocomplete="off";
+  searchInput.value=window.location.pathname==="/search"?
+    (new URLSearchParams(window.location.search).get("q")??""):"";
+  const searchButton=node("button","搜索");searchButton.type="submit";
+  searchForm.append(searchLabel,searchInput,searchButton);
+  searchForm.addEventListener("submit",event=>{
+    event.preventDefault();
+    window.history.pushState(null,"","/search?q="+encodeURIComponent(searchInput.value.trim()));
+    void renderRoute();
+  });
+  top.append(brand,searchForm,identity,logout);
   const side=node("aside",undefined,"side");
   const nav=node("nav");nav.setAttribute("aria-label","管理导航");
   for(const [route,label] of Object.entries(ROUTES)) {
@@ -89,6 +106,33 @@ function renderTable(columns:readonly string[],rows:readonly (readonly string[])
     const row=node("tr"),cell=node("td","没有返回记录");cell.colSpan=columns.length;row.append(cell);tbody.append(row);
   }
   table.append(thead,tbody);wrap.append(table);return wrap;
+}
+async function searchPage(main:HTMLElement):Promise<void> {
+  main.append(node("h1","搜索任务与租约"));
+  main.append(node("p","仅检索当前登录租户的任务和租约 JSON 列表；不是跨租户全局索引。","muted"));
+  const query=new URLSearchParams(window.location.search);
+  const raw=query.get("q");
+  const panel=node("section",undefined,"panel");main.append(panel);
+  if(raw===null||query.size!==1){
+    panel.append(node("p","在顶部输入任务 ID、状态、租约 ID、厂商或区域。","muted"));
+    return;
+  }
+  let term:string;
+  try {term=validSearchQuery(raw);}
+  catch {displayError(panel,"搜索词为空、过长或包含控制字符。");return;}
+  await requireData(panel,async()=>{
+    const [jobs,leases]=await Promise.all([api.jobs(),api.leases()]);
+    return projectAdminSearch(term,jobs,leases);
+  },results=>{
+    panel.replaceChildren(node("p",`搜索词：${term}`,"muted"),
+      node("p",`任务观测于 ${results.jobsObservedAt}；租约观测于 ${results.leasesObservedAt}`,"muted"),
+      node("h2",`任务（${results.jobs.length}）`),
+      renderTable(["任务 ID","状态","创建时间"],results.jobs.map(j=>[j.id,j.state,j.createdAt??"未知"])),
+      node("h2",`租约（${results.leases.length}）`),
+      renderTable(["租约 ID","状态","云厂商","资源类型","区域"],results.leases.map(l=>[
+        l.id,l.state,l.provider,l.resourceClass,l.region??"未知",
+      ])));
+  });
 }
 async function overview(main:HTMLElement):Promise<void> {
   main.append(node("h1","运行概览"));
@@ -261,6 +305,48 @@ async function images(main:HTMLElement):Promise<void> {
         }
       });
     formPanel.append(form,feedback);panel.append(formPanel);
+  });
+}
+async function pool(main:HTMLElement):Promise<void> {
+  main.append(node("h1","固定资源池"));
+  main.append(node("p","只展示部署有效租户的真实节点；登记节点不代表 Agent 已在线。","muted"));
+  const section=node("section");main.append(section);
+  await requireData<PoolFeed>(section,api.pool,feed=>{
+    if(!feed.ok||!Array.isArray(feed.nodes)||!feed.schema?.revision)
+      throw Error("invalid_pool");
+    const rows=feed.nodes.map(n=>[
+      n.id,n.status,
+      String(n.cpuAllocated)+"/"+String(n.cpuTotal),
+      String(n.memoryAllocatedGiB)+"/"+String(n.memoryGiB),
+      n.arch??"未知",n.region??"未知",n.lastHeartbeat??"未知",
+    ]);
+    section.replaceChildren(node("p",`观测于 ${feed.observedAt}`,"muted"),
+      renderTable(["节点","状态","CPU 已用/总","内存 GiB 已用/总","架构","区域","心跳"],rows));
+    if(session?.principal.role==="viewer"){
+      section.append(node("p","当前角色只有读取权限，不能登记节点。","muted"));return;
+    }
+    const feedback=node("p");feedback.setAttribute("role","status");
+    const form=renderUiForm({id:"pool_register",title:"登记固定池节点",fields:feed.schema.fields},
+      "登记节点",async values=>{
+        try {
+          await api.registerPoolNode({
+            _csrf:session!.csrfToken!,revision:feed.schema.revision,
+            nodeId:values.nodeId??"",cpu:values.cpu??"",
+            memoryGiB:values.memoryGiB??"",arch:values.arch??"",
+            region:values.region??"",
+          });
+          main.replaceChildren();
+          await pool(main);
+          main.prepend(node("p","节点登记已受理；只有 Agent 心跳证明在线。","muted"));
+        }catch(e){
+          feedback.className="error";
+          feedback.textContent=e instanceof ApiFailure?
+            `登记未确认（${e.code}），请重新读取节点状态。`:
+            "登记结果未知；请核对控制面后再重试。";
+        }
+      },{cpu:"4",memoryGiB:"8",arch:"x86_64"});
+    const editor=node("section",undefined,"panel");editor.append(node("h2","注册已有机器"),form,feedback);
+    section.append(editor);
   });
 }
 async function resources(main:HTMLElement):Promise<void> {
@@ -568,7 +654,8 @@ async function renderRoute():Promise<void> {
   for(const btn of layout.querySelectorAll<HTMLButtonElement>("[data-route]"))
     if(btn.dataset.route===safeRoute)btn.setAttribute("aria-current","page");
   const main=layout.querySelector<HTMLElement>("#main")!;
-  if(safeRoute==="/jobs"){
+  if(safeRoute==="/search")await searchPage(main);
+  else if(safeRoute==="/jobs"){
     const query=new URLSearchParams(window.location.search);
     const id=query.get("id");
     if(id!==null) {
@@ -580,6 +667,7 @@ async function renderRoute():Promise<void> {
   else if(safeRoute==="/environments")await environments(main,false);
   else if(safeRoute==="/executions")await environments(main,true);
   else if(safeRoute==="/resources")await resources(main);
+  else if(safeRoute==="/pool")await pool(main);
   else if(safeRoute==="/images")await images(main);
   else if(safeRoute==="/settings")await settings(main);
   else if(safeRoute==="/ssh-keys")await sshKeys(main);
