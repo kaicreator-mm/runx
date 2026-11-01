@@ -1,0 +1,13 @@
+# Diagnostic preflight for self-hosted Web-first UI branch; no install or E3.
+when:
+  - event: push
+    branch: integration/v0.6.3-admin-ui-web-r0
+steps:
+  - name: verify-repo-node-branch
+    image: /bin/bash
+    commands:
+      - test "$CI_REPO" = "kaicreator-mm/runx"
+      - test "$CI_COMMIT_BRANCH" = "integration/v0.6.3-admin-ui-web-r0"
+      - test "$(git rev-parse HEAD)" = "$CI_COMMIT_SHA"
+      - test "$(uname -s)" = "Linux"
+      - test "$(node -v)" = "v24.21.0"
