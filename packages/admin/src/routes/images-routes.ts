@@ -11,6 +11,7 @@ import { EcfError } from "@ecf/contracts";
 import { esc, escAttr, fmtTime, pill, table, card, flash } from "../pages.ts";
 import { asArray, cpError, errFlash, leaseTenant } from "../views.ts";
 import type { AdminRouteRegistrar, LeaseLike } from "../server-context.ts";
+import { parseImageRegister, renderImageRegister } from "../ui-v2/images/register.ts";
 
 export const registerImageRoutes: AdminRouteRegistrar = (app, ctx) => {
   const { runtime, cp, requireRole, tenantFilter, page, csrfField, audit } = ctx;
@@ -75,17 +76,7 @@ export const registerImageRoutes: AdminRouteRegistrar = (app, ctx) => {
           <button type="submit" ${candidates.length === 0 ? "disabled" : ""}>开始构建</button>
         </form>
         <p class="muted">提示：实例上的环境要先准备好（装好 agent 依赖等）；阿里云建议构建前确认数据已落盘。</p>
-        <h2>手工登记已有镜像</h2>
-        <p class="muted">把云账号里现成的镜像 ID（如公共 Ubuntu 24.04）登记进来即可开弹性实例——开机脚本自会装好环境。先用公共镜像开一台 → 在上面跑 <code class="k">scripts/prepare-woodpecker-image.sh</code> → 再用上面的"从运行实例构建"固化成秒启动镜像。</p>
-        <form method="post" action="/images/register" class="form-row">
-          ${csrfField(auth)}
-          <select name="provider">
-            ${(runtime.providers?.length ? runtime.providers : [{ name: "aliyun" }, { name: "tencent" }]).map((p) => `<option value="${escAttr(p.name)}">${esc(p.name)}</option>`).join("")}
-          </select>
-          <input name="region" placeholder="区域（如 cn-hongkong）" required style="width:150px">
-          <input name="image_id" placeholder="镜像 ID（如 img-mmytdhbn）" required style="width:200px">
-          <button type="submit">登记并激活</button>
-        </form>`
+        <h2>手工登记已有镜像</h2><p class="muted">仅登记已配置云厂商的现有镜像，不发起云资源构建。</p>${renderImageRegister({providers:runtime.providers??[],role:auth.user.role,authVia:auth.via,csrf:auth.csrf})}`
         : `<h2>从运行实例构建镜像</h2><p class="muted">仅 admin 角色可发起构建。</p>`;
     const bakeForm =
       auth.user.role === "admin"
