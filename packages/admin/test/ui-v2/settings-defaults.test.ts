@@ -72,6 +72,18 @@ describe("UX03 Settings real SSR migration", () => {
     expect(parseSubmitDefaultsSettings(providers, { ...valid, tenant: "other" }))
       .toEqual({ ok: false, code: "unknown_field" });
   });
+  it("stale stored provider requires explicit owner confirmation before replacement", () => {
+    const shown = renderSubmitDefaultsSettings({
+      providers, role: "admin", authVia: "session", csrf: "csrf",
+      defaults: { provider: "retired", regions: [] },
+    });
+    expect(shown).toContain('name="confirm_replace_stale"');
+    expect(shown).toContain("我确认替换当前已失效的云厂商配置");
+    expect(parseSubmitDefaultsSettings(providers, { ...valid, provider: "" }, "retired"))
+      .toEqual({ ok: false, code: "confirmation_required" });
+    expect(parseSubmitDefaultsSettings(providers, { ...valid, provider: "", confirm_replace_stale: "on" }, "retired"))
+      .toEqual({ ok: true, value: { provider: "", regions: ["cn-shanghai", "ap-southeast-1"] } });
+  });
   it("rejects oversized and nested field values (prevents unsafe persistence)", () => {
     expect(parseSubmitDefaultsSettings(providers, { ...valid, regions: "x".repeat(1025) }))
       .toEqual({ ok: false, code: "out_of_range" });
