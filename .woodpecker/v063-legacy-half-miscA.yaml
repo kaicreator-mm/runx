@@ -1,0 +1,11 @@
+when:
+  - event: push
+    branch: debug/v0.6.3-ui-legacy-halves-r0
+steps:
+  - name: miscA
+    image: /bin/bash
+    commands:
+      - export COREPACK_ENV_FILE=0 COREPACK_NPM_REGISTRY=http://host.docker.internal:14873 npm_config_registry=http://host.docker.internal:14873
+      - corepack prepare pnpm@10.15.1 --activate
+      - corepack pnpm install --frozen-lockfile
+      - corepack pnpm --filter @ecf/admin exec vitest run --project @ecf/admin test/application-api-context-upload.test.ts test/application-api-query-auth.test.ts test/application-api-subject-binding.test.ts test/application-api.test.ts
