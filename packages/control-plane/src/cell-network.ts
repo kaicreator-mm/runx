@@ -136,10 +136,11 @@ export function selectCellLaunchNetwork(input: CellLaunchNetworkRequest): CellLa
     egress_class: topology.egressClass,
     egress_gateway: topology.egressGateway ?? null,
   });
+  const proxyPlan = compileCellProxyLaunchPlan(cell);
   return {
     network: Object.freeze(network),
     cellId: cell.cellId,
     configRevision: effectiveCellRevision(cell),
-    ...(compileCellProxyLaunchPlan(cell) ? { proxyPlan: compileCellProxyLaunchPlan(cell)! } : {}),
+    ...(proxyPlan ? { proxyPlan } : {}),
   };
 }
