@@ -3,7 +3,7 @@
  */
 export interface UiOption { value: string; label: string }
 export interface UiField {
-  name: string; label: string; kind: "text" | "password" | "select" | "integer";
+  name: string; label: string; kind: "text" | "password" | "select" | "integer" | "checkbox";
   required?: boolean; help?: string; options?: readonly UiOption[];
   visibleWhen?: { field: string; value: string };
 }
@@ -35,7 +35,8 @@ export function validateUiSchema(schema: UiFormSchema): void {
   for (const field of schema.fields) visit(field,new Set());
 }
 export function renderUiForm(schema: UiFormSchema, submitLabel: string,
-  onSubmit: (values: Readonly<Record<string,string>>) => Promise<void>): HTMLFormElement {
+  onSubmit: (values: Readonly<Record<string,string>>) => Promise<void>,
+  initial: Readonly<Record<string,string>> = {}): HTMLFormElement {
   validateUiSchema(schema);
   const form = document.createElement("form");
   form.className = "form-grid";
@@ -50,10 +51,15 @@ export function renderUiForm(schema: UiFormSchema, submitLabel: string,
     label.textContent = field.label;
     const input = field.kind === "select" ? document.createElement("select") : document.createElement("input");
     input.id = label.htmlFor; input.name = field.name; input.required = field.required === true;
-    if (input instanceof HTMLInputElement) input.type = field.kind === "password" ? "password" : field.kind === "integer" ? "number" : "text";
+    if (input instanceof HTMLInputElement) {
+      input.type = field.kind === "password" ? "password" : field.kind === "integer" ? "number" : field.kind === "checkbox" ? "checkbox" : "text";
+      if (field.kind === "checkbox") input.checked = initial[field.name] === "true";
+      else if (field.kind !== "password") input.value = initial[field.name] ?? "";
+    }
     if (input instanceof HTMLSelectElement) {
       input.add(new Option("请选择", ""));
       for (const option of field.options ?? []) input.add(new Option(option.label,option.value));
+      input.value = initial[field.name] ?? "";
     }
     area.append(label,input);
     if (field.help) { const help=document.createElement("small"); help.textContent=field.help; area.append(help); }
@@ -76,7 +82,8 @@ export function renderUiForm(schema: UiFormSchema, submitLabel: string,
     const values: Record<string,string>={};
     for(const [key,control] of controls) {
       if ((control as HTMLInputElement).disabled) continue;
-      values[key]=(control as HTMLInputElement).value;
+      const input=control as HTMLInputElement;
+      values[key]=input.type === "checkbox" ? String(input.checked) : input.value;
     }
     button.disabled=true;
     void onSubmit(values).finally(()=>{button.disabled=false;});
