@@ -53,7 +53,7 @@ export const registerAdminWebCiRoutes:AdminRouteRegistrar=(app,ctx)=>{
         {name:"agentServerUrl",label:"Agent 使用的服务地址",kind:"text"},
         {name:"agentImage",label:"Digest 锁定的 Agent 镜像",kind:"text"},
         {name:"apiToken",label:"管理 API Token（留空保留）",kind:"password"},
-        {name:"preProvisionedTokens",label:"预分配 Agent Tokens（留空保留）",kind:"password"},
+        {name:"preProvisionedTokens",label:"预分配 Agent Tokens（一行一个；留空保留）",kind:"textarea"},
       ]},
     });
   });
