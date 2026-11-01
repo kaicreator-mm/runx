@@ -3,6 +3,8 @@
  * layout shell; progressive enhancement via a small vanilla JS refresh snippet.
  * No build step, no framework (matches the repo's native-TS philosophy).
  */
+import { ADMIN_SHELL_CSS } from "./ui-v2/shell/styles.ts";
+import { DYNAMIC_FORM_CLIENT_JS } from "./ui-v2/forms/render.ts";
 
 export function esc(value: unknown): string {
   return String(value ?? "")
@@ -377,13 +379,23 @@ export function layout(opts: PageOptions, body: string): string {
       // The panel is an absolute overlay: opening the active group on load
       // would cover the page body, so it only gets an active marker.
       const active = groupActive(g) ? " active" : "";
-      return `<details class="nav-menu${active}"><summary class="nav-summary">${esc(g.group)}</summary><div class="nav-panel">${g.entries.map(navEntry).join("")}</div></details>`;
+      return `<details class="nav-menu${active}"${active ? " open" : ""}><summary class="nav-summary">${esc(g.group)}</summary><div class="nav-panel">${g.entries.map(navEntry).join("")}</div></details>`;
     }),
     // extraNav: seam/runtime entries whose href is already grouped render once
     // inside their group (same key drives active state); ungrouped entries
     // (dev selftest, future modules) keep appending flat as before.
     ...(opts.extraNav ?? []).filter((n) => !ownedHrefs.has(n.href)).map(navLink),
   ].join("");
+  const currentGroup = NAV_GROUPS.find((group) => groupActive(group));
+  const breadcrumbGroup = currentGroup?.group ?? "工作台";
+  const currentLabel = currentGroup
+    ? groupLinks(currentGroup.entries).find((link) => link.key === opts.active)?.label ?? opts.title
+    : opts.title;
+  const breadcrumbs = `<nav class="admin-breadcrumb" aria-label="面包屑">
+    <a href="/">工作台</a><span class="separator" aria-hidden="true">/</span>
+    <span>${esc(breadcrumbGroup)}</span><span class="separator" aria-hidden="true">/</span>
+    <span aria-current="page">${esc(currentLabel)}</span>
+  </nav>`;
   const autoRefresh =
     opts.autoRefreshSeconds != null ? ` data-autorefresh="${opts.autoRefreshSeconds}"` : "";
   return `<!doctype html>
@@ -494,19 +506,28 @@ export function layout(opts: PageOptions, body: string): string {
   .step.current { font-weight:600; }
   .step.fail { color:var(--bad); font-weight:600; }
   .step.fail::before { background:var(--bad); }
+  ${ADMIN_SHELL_CSS}
 </style>
 </head>
-<body>
-<header>
-  <div class="brand">ECF <span>控制台</span></div>
-  <nav aria-label="主导航">${nav}</nav>
-  <form class="search" action="/search" method="get"><input name="q" placeholder="搜索:任务/实例/租约/镜像…" aria-label="全局搜索"></form>
+<body class="admin-v2">
+<a href="#main-content" class="skip-to-content">跳转到主内容</a>
+<div class="admin-shell">
+<header class="admin-topbar">
+  <div class="brand"><span class="brand-mark" aria-hidden="true">R</span>runx <small>管理控制台</small></div>
+  <form class="search" action="/search" method="get" role="search"><input name="q" placeholder="搜索任务、实例、租约或镜像" aria-label="全局搜索"></form>
   <div class="who">${opts.user ? `<a href="/account">${esc(opts.user.username)}</a> <span class="muted">(${esc(opts.user.role)})</span> <a href="/logout" onclick="event.preventDefault();document.getElementById('lo').submit()">退出</a><form id="lo" method="post" action="/logout" style="display:none"></form>` : ""}</div>
 </header>
-<main>
+<aside class="admin-sidebar" aria-label="功能导航">
+  <div class="sidebar-title">资源与工作负载</div>
+  <nav aria-label="主导航">${nav}</nav>
+</aside>
+<main id="main-content" class="admin-content" tabindex="-1">
+${breadcrumbs}
 ${body}
 </main>
+</div>
 ${CLIENT_JS}
+${DYNAMIC_FORM_CLIENT_JS}
 </body>
 </html>`;
 }
