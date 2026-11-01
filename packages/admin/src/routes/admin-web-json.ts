@@ -6,6 +6,7 @@ import type { AdminRouteRegistrar, JobLike } from "../server-context.ts";
 import { readSubmitDefaults } from "../services/submit-defaults.ts";
 import { projectTenantLeases } from "../services/lease-projection.ts";
 import { isAdminRole } from "../users.ts";
+import { WoodpeckerSettingsSchema } from "../server-context.ts";
 
 function decodeJobs(raw: unknown): JobLike[] | null {
   const rows = Array.isArray(raw) ? raw :
@@ -287,6 +288,26 @@ export const registerAdminWebJsonRoutes: AdminRouteRegistrar = (app, ctx) => {
       target: entry.target, detail: entry.detail,
     }));
     return reply.send({ ok: true, entries });
+  });
+
+  /** Secret-free CI summary. Never infer worker lease health from scaler flags. */
+  app.get("/api/v2/admin/woodpecker/status", async (req,reply) => {
+    noStore(reply);
+    const auth=requireJsonRole("viewer")(req,reply);
+    if(!auth)return reply;
+    let configured:"yes"|"no"|"unknown"="no";
+    const raw=store.getSetting("woodpecker");
+    if(raw){
+      try { configured=WoodpeckerSettingsSchema.safeParse(JSON.parse(raw)).success?"yes":"unknown"; }
+      catch { configured="unknown"; }
+    }
+    let scalerRunning:boolean|null=null;
+    if(runtime.ciScaler){
+      try { scalerRunning=runtime.ciScaler.status().running; }
+      catch { return reply.status(503).send({ok:false,error:{code:"scaler_unavailable"}}); }
+    }
+    // Lease health and connected agents require a separate CP read; not claimed here.
+    return reply.send({ok:true,configured,scalerRunning,leaseStatus:"unknown"});
   });
 
   app.get("/api/v2/admin/capabilities", async (req, reply) => {
