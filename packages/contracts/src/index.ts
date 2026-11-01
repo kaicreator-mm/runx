@@ -47,3 +47,8 @@ export * from "./woodpecker-bootstrap.ts";
 // v0.6.3 C01 typed Cell effective configuration: one strict
 // Cell/Worker/Runtime/Scaling schema + immutable launch-plan revision.
 export * from "./cell-profile.ts";
+
+// v0.6.3 A02 local SQLite→NFS snapshot contract: the A02 export carve-out
+// (Task Pack A03 "A02 export only; serialized after C01") — @ecf/node-agent
+// consumes these via the barrel, never via a contracts deep import.
+export * from "./agent-state.ts";

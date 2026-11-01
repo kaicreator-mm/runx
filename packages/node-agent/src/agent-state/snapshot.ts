@@ -31,8 +31,8 @@ import { backup } from "node:sqlite";
 import type { DatabaseSync } from "node:sqlite";
 import { nowIso } from "@ecf/contracts";
 import type { Id } from "@ecf/contracts";
-import { AgentStateContractError, NfsMountCapabilitySchema, assertNfsMountCapability } from "../../../contracts/src/agent-state.ts";
-import type { AgentStateCompleteSnapshotRecord, NfsMountCapability } from "../../../contracts/src/agent-state.ts";
+import { AgentStateContractError, NfsMountCapabilitySchema, assertNfsMountCapability } from "@ecf/contracts";
+import type { AgentStateCompleteSnapshotRecord, NfsMountCapability } from "@ecf/contracts";
 import { AgentStateManifestStore } from "./manifest.ts";
 
 const SNAPSHOT_DIR = "snapshots";
