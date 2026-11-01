@@ -53,7 +53,8 @@ describe("Admin-Web image JSON: real configured provider and no cloud side-effec
         region:"cn-hongkong",image_id:"img-new"}});
       expect(accepted.statusCode).toBe(201);
       expect(accepted.json()).toMatchObject({ok:true,revisionId:"rev-new"});
-      expect(register).toHaveBeenCalledExactlyOnceWith({
+      expect(register).toHaveBeenCalledTimes(1);
+      expect(register).toHaveBeenCalledWith({
         provider:"aliyun",region:"cn-hongkong",image_id:"img-new",
       });
     }finally{store.close();await app.close();rmSync(dir,{recursive:true,force:true});}
