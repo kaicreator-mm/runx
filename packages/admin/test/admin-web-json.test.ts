@@ -74,6 +74,34 @@ describe("SEP02 Admin-Web JSON-only boundary", () => {
       expect(listedUsers.json().users).toEqual(expect.arrayContaining([
         expect.objectContaining({username:"new-user",role:"viewer"}),
       ]));
+      const beforeTokens=await app.inject({method:"GET",url:"/api/v2/admin/tokens",headers:{cookie}});
+      expect(beforeTokens.statusCode).toBe(200);
+      expect(beforeTokens.json()).toMatchObject({ok:true,tokens:[]});
+      const deniedToken=await app.inject({method:"POST",url:"/api/v2/admin/tokens",headers:{cookie},
+        payload:{revision:"token-create-json-v1",name:"test-ci",role:"viewer"}});
+      expect(deniedToken.statusCode).toBe(403);
+      const forgedToken=await app.inject({method:"POST",url:"/api/v2/admin/tokens",headers:{cookie},
+        payload:{_csrf:csrf,revision:"token-create-json-v1",name:"test-ci",role:"viewer",tenant:"foreign"}});
+      expect(forgedToken.statusCode).toBe(400);
+      const mintedToken=await app.inject({method:"POST",url:"/api/v2/admin/tokens",headers:{cookie},
+        payload:{_csrf:csrf,revision:"token-create-json-v1",name:"test-ci",role:"viewer"}});
+      expect(mintedToken.statusCode).toBe(201);
+      const secret=mintedToken.json().token as string;
+      expect(secret.length).toBeGreaterThan(16);
+      const activeTokens=await app.inject({method:"GET",url:"/api/v2/admin/tokens",headers:{cookie}});
+      expect(activeTokens.statusCode).toBe(200);
+      expect(activeTokens.body).not.toContain(secret);
+      const tokenId=activeTokens.json().tokens[0].id as number;
+      const noRevokeCsrf=await app.inject({method:"POST",url:`/api/v2/admin/tokens/${tokenId}/revoke`,
+        headers:{cookie},payload:{}});
+      expect(noRevokeCsrf.statusCode).toBe(403);
+      const revoked=await app.inject({method:"POST",url:`/api/v2/admin/tokens/${tokenId}/revoke`,
+        headers:{cookie},payload:{_csrf:csrf}});
+      expect(revoked.statusCode).toBe(200);
+      const revokedAgain=await app.inject({method:"POST",url:`/api/v2/admin/tokens/${tokenId}/revoke`,
+        headers:{cookie},payload:{_csrf:csrf}});
+      expect(revokedAgain.statusCode).toBe(404);
+      expect(store.resolveApiToken(secret)).toBeUndefined();
       const getSettings=await app.inject({method:"GET",url:"/api/v2/admin/settings/defaults",headers:{cookie}});
       expect(getSettings.statusCode).toBe(200);
       expect(getSettings.json()).toMatchObject({ok:true,providers:["aliyun"],schema:{revision:"submit-defaults-json-v1"}});
