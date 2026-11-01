@@ -12,7 +12,6 @@ import {
   V06QueryEnvelopeSchema,
 } from "@ecf/contracts";
 import type { ControlPlane, V06AuthenticatedIngress } from "@ecf/control-plane";
-import { composeMcpOperationTools } from "../../mcp/src/ports.ts";
 import type { McpToolDefinition } from "@ecf/mcp";
 
 export interface M02OperationPorts {
@@ -60,10 +59,27 @@ export function composeM02McpTools(
     };
   }
 
+  // The M01 MCP SDK validates a Zod raw shape and strips unknown keys by
+  // default. Explicitly prohibit authority-looking tool parameters here:
+  // silently stripping a foreign tenant/Cell would turn a denied request
+  // into a valid call under the bound tenant (confused-deputy risk).
+  const forbiddenAuthorityFields = {
+    tenant: z.never().optional(),
+    tenant_id: z.never().optional(),
+    selected_tenant: z.never().optional(),
+    effective_tenant: z.never().optional(),
+    deployment: z.never().optional(),
+    deployment_id: z.never().optional(),
+    cell: z.never().optional(),
+    cell_id: z.never().optional(),
+    cellId: z.never().optional(),
+    provider: z.never().optional(),
+  };
+
   const commands: McpToolDefinition = {
     name: "v06_command",
     description: "Submit a typed operation to the existing trusted CP command service; never call providers directly.",
-    inputSchema: V06CommandEnvelopeSchema.shape,
+    inputSchema: { ...V06CommandEnvelopeSchema.shape, ...forbiddenAuthorityFields },
     outputSchema: { result: z.unknown() },
     run: async (raw) => ({
       result: await service.command("mcp", verifiedLocalOperator(), V06CommandEnvelopeSchema.parse(raw)),
@@ -72,7 +88,7 @@ export function composeM02McpTools(
   const queries: McpToolDefinition = {
     name: "v06_query",
     description: "Read a typed, tenant-scoped result from the existing durable CP query service.",
-    inputSchema: V06QueryEnvelopeSchema.shape,
+    inputSchema: { ...V06QueryEnvelopeSchema.shape, ...forbiddenAuthorityFields },
     outputSchema: { result: z.unknown() },
     run: async (raw) => ({
       result: await service.query("mcp", verifiedLocalOperator(), V06QueryEnvelopeSchema.parse(raw)),
@@ -81,6 +97,23 @@ export function composeM02McpTools(
   return {
     deployment,
     tenant,
-    tools: composeMcpOperationTools([commands, queries], extensions),
+    tools: (() => {
+      // CLI owns the trusted composition boundary. Extensions use only
+      // @ecf/mcp's declared public McpToolDefinition contract, not a deep
+      // import into its private src tree or a second server registry.
+      const tools: McpToolDefinition[] = [
+        commands, queries,
+        ...(extensions.imageTools ?? []),
+        ...(extensions.workerTools ?? []),
+      ];
+      const names = new Set<string>();
+      for (const tool of tools) {
+        if (!/^[a-z][a-z0-9_]{0,63}$/.test(tool.name) || names.has(tool.name)) {
+          throw new Error("duplicate or invalid MCP operation tool name");
+        }
+        names.add(tool.name);
+      }
+      return Object.freeze(tools);
+    })(),
   };
 }
