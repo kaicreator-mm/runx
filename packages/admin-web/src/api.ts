@@ -32,6 +32,10 @@ export interface UserRow {username:string;role:AdminRole;disabled:boolean;create
 export interface UsersFeed {ok:true;users:UserRow[];tenant:string;schema:{revision:string;fields:readonly {
   name:string;label:string;kind:"text"|"password"|"select";required?:boolean;options?:readonly {value:string;label:string}[];
 }[]}}
+export interface TokenRow {id:number;name:string;role:AdminRole;createdAt:string;revoked:boolean}
+export interface TokenFeed {ok:true;tokens:TokenRow[];schema:{revision:string;fields:readonly {
+  name:string;label:string;kind:"text"|"select";required?:boolean;options?:readonly {value:string;label:string}[];
+}[]}}
 export interface AuditFeed { ok:true; entries:{at:string;actor:string;action:string;target:string;detail:string}[] }
 export interface Summary { jobs_total: number; by_state: Record<string, number>; at: string }
 export class ApiFailure extends Error {
@@ -69,6 +73,11 @@ export const api = {
   environments: () => requestJson<EnvironmentFeed>("/api/v1/environments"),
   jobs: (state = "") => requestJson<JobFeed>("/api/v2/admin/jobs" + (state ? "?state=" + encodeURIComponent(state) : "")),
   capabilities: () => requestJson<CapabilityFeed>("/api/v2/admin/capabilities"),
+  tokens: () => requestJson<TokenFeed>("/api/v2/admin/tokens"),
+  createToken: (body:{_csrf:string;revision:string;name:string;role:string}) =>
+    requestJson<{ok:true;token:string}>("/api/v2/admin/tokens",{method:"POST",body}),
+  revokeToken: (id:number,csrf:string) =>
+    requestJson<{ok:true}>(`/api/v2/admin/tokens/${id}/revoke`,{method:"POST",body:{_csrf:csrf}}),
   users: () => requestJson<UsersFeed>("/api/v2/admin/users"),
   createUser: (body: {_csrf:string;revision:string;username:string;password:string;role:string}) =>
     requestJson<{ok:true}>("/api/v2/admin/users",{method:"POST",body}),
