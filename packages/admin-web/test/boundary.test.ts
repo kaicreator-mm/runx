@@ -16,6 +16,16 @@ describe("Admin-Web physically separate frontend",()=>{
       expect(source,file).not.toMatch(/fetch\s*\(\s*["']https?:\/\//);
     }
   });
+  it("serves every transpiled relative browser module through the static allowlist",()=>{
+    const server=readFileSync(join(root,"scripts","serve.mjs"),"utf8");
+    for(const file of allFiles(join(root,"src")).filter(p=>p.endsWith(".ts"))) {
+      const src=readFileSync(file,"utf8");
+      for(const match of src.matchAll(/from\\s+["']\\.\\/([a-z0-9-]+\\.js)["']/g)){
+        expect(server, `${file} imports ${match[1]} which must be served as a JS module`)
+          .toContain(`"/${match[1]}": "text/javascript; charset=utf-8"`);
+      }
+    }
+  });
   it("uses one modern browser entry and never loads old Admin HTML JS",()=>{
     const html=readFileSync(join(root,"public","index.html"),"utf8");
     expect(html).toContain('type="module" src="/main.js"');
