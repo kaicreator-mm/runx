@@ -146,6 +146,9 @@ export function classifyLease(
   idleTimeoutSeconds: number,
   queueRunning = 0,
 ): LeaseActivity {
+  // Real queue ownership is stronger than a potentially stale idle heartbeat.
+  // Evaluate it before idle_since to avoid releasing an actually busy agent.
+  if (queueRunning > 0) return { busy: true, source: "workflows_running" };
   if (lease.idle_since != null) {
     const t = Date.parse(lease.idle_since);
     if (!Number.isNaN(t)) return { busy: false, idleSinceMs: t, source: "idle_since" };
@@ -168,10 +171,8 @@ export function classifyLease(
     return { busy: true, source: "no_signal" };
   }
 
-  // Never release while ANY workflow runs on the server — exact accounting
-  // beats aggressive scale-down (§14/E6); per-agent attribution is not
-  // exposed by the Woodpecker API.
-  if (queueRunning > 0) return { busy: true, source: "workflows_running" };
+  // Legacy mode conservatively passes the global running count here;
+  // Cell mode has already proven an exact agent name from task metadata.
 
   const contactMs = (agent.lastContactUnix ?? 0) * 1000;
   const workMs = (agent.lastWorkUnix ?? 0) * 1000;
@@ -430,7 +431,7 @@ export class AutoScaler {
   async tick(): Promise<ScaleAuditEntry> {
     const nowMs = this.now();
     const [globalQueue, leases, wpAgents] = await Promise.all([
-      this.woodpecker.getQueueInfo(),
+      this.woodpecker.getQueueInfo(this.config.selector ? { includeTasks: true } : undefined),
       this.leases.listAgentLeases("woodpecker"),
       this.woodpecker.listAgents(),
     ]);
