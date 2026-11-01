@@ -56,6 +56,23 @@ export const registerAdminWebJsonRoutes: AdminRouteRegistrar = (app, ctx) => {
     });
   });
 
+  /** Explicit tenant-safe summary for the only new Admin frontend. */
+  app.get("/api/v2/admin/summary", async (req, reply) => {
+    noStore(reply);
+    const auth = requireJsonRole("viewer")(req, reply);
+    if (!auth) return reply;
+    const tenant = tenantFilter(auth);
+    try {
+      const outcome = projectScopedJobList(await cp.listJobs({ tenant }), tenant);
+      if (!outcome.ok) return reply.status(503).send({ ok: false, error: { code: outcome.code } });
+      const by_state: Record<string, number> = {};
+      for (const job of outcome.jobs) by_state[job.state] = (by_state[job.state] ?? 0) + 1;
+      return reply.send({ ok: true, jobs_total: outcome.jobs.length, by_state, at: new Date().toISOString() });
+    } catch {
+      return reply.status(503).send({ ok: false, error: { code: "control_plane_unavailable" } });
+    }
+  });
+
   app.get("/api/v2/admin/jobs", async (req, reply) => {
     noStore(reply);
     const auth = requireJsonRole("viewer")(req, reply);
