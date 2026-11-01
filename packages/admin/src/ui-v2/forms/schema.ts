@@ -24,7 +24,7 @@ interface BaseField {
 export type FormField =
   | (BaseField & { kind: "text" | "textarea"; maxLength?: number; minLength?: number })
   | (BaseField & { kind: "integer"; min?: number; max?: number })
-  | (BaseField & { kind: "select"; options: readonly { value: string; label: string }[] })
+  | (BaseField & { kind: "select"; emptyLabel?: string; options: readonly { value: string; label: string }[] })
   | (BaseField & { kind: "checkbox" })
   | (BaseField & { kind: "secret-ref" });
 
@@ -73,7 +73,7 @@ export function assertFormDefinition(form: FormDefinition): void {
     }
     seen.set(field.name, field);
     if (field.kind === "select") {
-      if (field.options.length === 0 || field.options.length > 200) invalid(`options: ${field.name}`);
+      if ((field.required && field.options.length === 0) || field.options.length > 200) invalid(`options: ${field.name}`);
       const options = new Set<string>();
       for (const option of field.options) {
         if (!option.value || option.value.length > 256 || !option.label.trim() || options.has(option.value)) {
