@@ -77,9 +77,16 @@ function registeredRoutes(app:FastifyInstance):string[] {
 describe("Admin-Web single UI route migration: exact old/new set audit",()=>{
   it("discloses every missing legacy route and every new JSON route; denies silent retirement",async()=>{
     const dir=mkdtempSync(join(tmpdir(),"runx-admin-route-delta-"));
+    // Match the T09 frozen route-inventory harness: /v06 is deliberately
+    // registered only when runtime.v06Projection is supplied. This is a
+    // test-only capability stub; it does not authorize production /v06 use.
+    const v06Stub={
+      generatedAt:"2026-10-25T00:00:00.000Z",tenants:[],
+      capabilities:{scope:"all",notes:""},
+    } as never;
     const {app,store}=createAdminServer({
       dbPath:join(dir,"admin.sqlite"),bootstrapPassword:"t09-migration-test-password",
-    });
+    },{v06Projection:()=>v06Stub});
     try {
       const old=oldFrozenRoutes();
       const actual=registeredRoutes(app);
