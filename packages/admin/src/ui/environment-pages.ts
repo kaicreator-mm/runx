@@ -38,6 +38,8 @@ import type {
   RuntimeRevisionRecord,
 } from "@ecf/contracts";
 import { esc, escAttr, fmtTime, refreshButton } from "../pages.ts";
+import { renderDynamicFields } from "../ui-v2/forms/render.ts";
+import type { FormDefinition } from "../ui-v2/forms/schema.ts";
 import type { UiAuth, UiModule, UiPageContext, UiTypedError } from "./menu.ts";
 import { uiTypedError } from "./menu.ts";
 import { UI_WORKSPACE_SUMMARY, workspaceDisclosure } from "./workspace.ts";
@@ -401,6 +403,25 @@ ${refreshButton()}`;
   return { html, nonterminal };
 }
 
+/** Form constraints are presentation-only; API002 remains authoritative. */
+const ENV_CREATE_UI_FIELDS: FormDefinition = {
+  id: "environment_create", revision: "environment-ui-v2-r1", title: "环境资源与网络策略",
+  fields: [
+    { name: "cpu", kind: "integer", label: "vCPU", required: true, min: 1 },
+    { name: "memory_gib", kind: "decimal", label: "内存 GiB", required: true, min: 0.5, step: 0.5 },
+    { name: "max_seconds", kind: "integer", label: "最长运行秒数", required: true, min: 1 },
+    { name: "egress_class", kind: "select", label: "网络出口策略", required: true,
+      help: "联网范围由控制面策略强制验证；本选项不授予额外网络权限。",
+      options: [
+        { value: "none", label: "禁止外网" },
+        { value: "internal", label: "仅内部网络" },
+        { value: "registries", label: "包注册表" },
+        { value: "allowlist", label: "已许可目标列表" },
+        { value: "internet", label: "互联网（需后端策略允许）" },
+      ] },
+  ],
+};
+
 function renderEnvironmentCreateForm(csrfFieldHtml: string, buildOpId: string, revisionId: string, values?: { cpu?: string; memory_gib?: string; max_seconds?: string; egress_class?: string }): string {
   return `<div class="lane" data-env-create-form>
 <h3>③ 用该修订创建环境</h3>
@@ -409,12 +430,15 @@ ${csrfFieldHtml}
 <input type="hidden" name="revision_id" value="${escAttr(revisionId)}">
 <input type="hidden" name="build_op" value="${escAttr(buildOpId)}">
 <div class="form-row"><label>修订</label><input value="${escAttr(revisionId)}" readonly class="mono"></div>
-<div class="form-row"><label>vCPU</label><input name="cpu" type="number" min="1" value="${escAttr(values?.cpu ?? "1")}" required></div>
-<div class="form-row"><label>内存 GiB</label><input name="memory_gib" type="number" min="0.5" step="0.5" value="${escAttr(values?.memory_gib ?? "2")}" required></div>
-<div class="form-row"><label>最长运行秒数</label><input name="max_seconds" type="number" min="1" value="${escAttr(values?.max_seconds ?? "600")}" required></div>
-<div class="form-row"><label>网络出口</label><select name="egress_class">
-${["none", "internal", "registries", "allowlist", "internet"].map((c) => `<option value="${escAttr(c)}"${c === (values?.egress_class ?? "registries") ? " selected" : ""}>${esc(c)}</option>`).join("")}
-</select></div>
+${renderDynamicFields(ENV_CREATE_UI_FIELDS, {
+  canSubmit: true,
+  values: {
+    cpu: values?.cpu ?? "1",
+    memory_gib: values?.memory_gib ?? "2",
+    max_seconds: values?.max_seconds ?? "600",
+    egress_class: values?.egress_class ?? "registries",
+  },
+})}
 <div class="form-row"><button type="submit">创建环境</button></div>
 <p class="muted">提交后进入环境详情页并轮询创建操作到终态；未到终态不会显示就绪。</p>
 </form>
