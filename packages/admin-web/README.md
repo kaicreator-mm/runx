@@ -11,12 +11,14 @@ pnpm install --frozen-lockfile
 pnpm --filter @ecf/admin-web typecheck
 pnpm --filter @ecf/admin-web test
 pnpm --filter @ecf/admin-web build
+pnpm --filter @ecf/admin-web dev:serve  # 开发/验收：127.0.0.1:8790，/api/** 同源代理到 127.0.0.1:8788
 ```
 
 静态资源输出到 `packages/admin-web/dist/`：`index.html`、`main.js`、`api.js`、`form.js`、`app.css`。这是一套新 UI，并没有兼容旧 Admin HTML 的渲染代码。
 
 ## 部署契约
 
+- 自带的 `dev:serve` 在本机只监听 127.0.0.1，静态路由仅开放新版 `/`、`/jobs`、`/capabilities`、`/settings`，旧 SSR 页面一律 404；`/api/**` 转发到本机 Admin API，携带同源 Cookie 和严格 CSP。它用于验证，**不是生产 TLS 终结器**。
 - 浏览器以一个**同源**站点加载静态资源，并将 `/api/**` 原样反向代理至现有 `@ecf/admin` JSON 后端；不要开启跨域携带 Cookie 的 CORS。
 - 对 `/api/**` 不做 SPA 回退，也不返回旧 HTML 或登录跳转：必须是 JSON 401/403/503。
 - `/`、`/jobs`、`/capabilities` 才允许 SPA 回退到 `index.html`；旧版 HTML 路由必须在正式切换完成后**下线**。
@@ -30,7 +32,8 @@ pnpm --filter @ecf/admin-web build
 - `POST /api/v2/admin/logout`：同一会话 CSRF 验证，销毁 session。
 - `GET /api/v2/admin/jobs`：控制面只读、租户限定、按状态筛选、CP 响应 schema/归属必须可验证；不可用返回 JSON 503。
 - `GET /api/v2/admin/capabilities`：只读、租户匹配的真实 v0.6 投影，UNKNOWN 不能当健康。
-- `GET /api/v1/summary`：复用现有租户限定 JSON 读取，后续需对齐增强的数据验证和缓存策略。
+- `GET /api/v2/admin/summary`：从真实 CP 列表筛选并校验所有结果的租户归属，未知/失败返回 503，不造零。
+- `GET/POST /api/v2/admin/settings/defaults`：动态设置表单描述、已配置 Provider 选项、CSRF/管理员写入、失效 Provider 明确确认及后端审计。
 
 浏览器仅存储可显示状态和**内存中的** CSRF，不存密码、Session Cookie（HttpOnly）和 Provider Token。后端仍独占用户、租户、鉴权、审计、操作执行及资源状态。
 
