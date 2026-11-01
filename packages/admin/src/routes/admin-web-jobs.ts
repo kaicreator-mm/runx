@@ -6,7 +6,7 @@
 import type { AdminRouteRegistrar, JobLike } from "../server-context.ts";
 
 const JOB_ID=/^[A-Za-z0-9_.:-]{1,128}$/;
-const TERMINAL=new Set(["Completed","Failed","Interrupted","Cancelled"]);
+const CANCELLABLE=new Set(["Queued","Placing","Acquiring","Preparing","Running","Collecting"]);
 const LOG_PAGE_LIMIT=100;
 
 type OwnedJob={id:string;state:string;createdAt:string|null;updatedAt:string|null;
@@ -89,7 +89,7 @@ export const registerAdminWebJobDetailRoutes:AdminRouteRegistrar=(app,ctx)=>{
     if(!owned)return reply.status(503).send({ok:false,error:{code:"control_plane_unavailable"}});
     if(!owned.ok)return reply.status(404).send({ok:false,error:{code:"not_found"}});
     return reply.send({ok:true,job:owned.job,observedAt:new Date().toISOString(),
-      canCancel:!TERMINAL.has(owned.job.state)});
+      canCancel:CANCELLABLE.has(owned.job.state)});
   });
   app.get("/api/v2/admin/jobs/:id/logs",async(req,reply)=>{
     headers(reply);
@@ -124,7 +124,7 @@ export const registerAdminWebJobDetailRoutes:AdminRouteRegistrar=(app,ctx)=>{
     const owned=await getOwned(id,tenantFilter(auth));
     if(!owned)return reply.status(503).send({ok:false,error:{code:"control_plane_unavailable"}});
     if(!owned.ok)return reply.status(404).send({ok:false,error:{code:"not_found"}});
-    if(TERMINAL.has(owned.job.state)||body.expectedState!==owned.job.state)
+    if(!CANCELLABLE.has(owned.job.state)||body.expectedState!==owned.job.state)
       return reply.status(409).send({ok:false,error:{code:"stale_job_state"}});
     try{
       await cp.cancelJob(id);
