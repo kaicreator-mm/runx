@@ -219,6 +219,64 @@ export const registerAdminWebJsonRoutes: AdminRouteRegistrar = (app, ctx) => {
     }
   });
 
+  /** API Token secrets are emitted only once, never as list values or URL params. */
+  app.get("/api/v2/admin/tokens", async (req,reply) => {
+    noStore(reply);
+    const auth=requireJsonRole("operator")(req,reply);
+    if(!auth)return reply;
+    const tenant=tenantFilter(auth);
+    const tokens=store.listApiTokens().filter(t=>t.tenant===tenant).map(t=>({
+      id:t.id,name:t.name,role:t.role,createdAt:t.created_at,revoked:t.revoked_at!==null,
+    }));
+    return reply.send({ok:true,tokens,
+      schema:{revision:"token-create-json-v1",fields:[
+        {name:"name",label:"令牌名称",kind:"text",required:true},
+        {name:"role",label:"角色",kind:"select",required:true,
+          options:["viewer","operator",...(auth.user.role==="admin"?["admin"]:[])]
+            .map(value=>({value,label:value}))},
+      ]},
+    });
+  });
+
+  app.post("/api/v2/admin/tokens", async (req,reply) => {
+    noStore(reply);
+    const auth=requireJsonRole("operator")(req,reply);
+    if(!auth)return reply;
+    // One-time credentials may be issued through interactive sessions only.
+    if(auth.via!=="session")return reply.status(403).send({ok:false,error:{code:"session_required"}});
+    const body=(req.body??{}) as Record<string,unknown>;
+    if(Object.keys(body).some(k=>!["_csrf","revision","name","role"].includes(k)) ||
+      body.revision!=="token-create-json-v1" ||
+      typeof body.name!=="string" || !/^[A-Za-z0-9_.-]{1,64}$/.test(body.name) ||
+      typeof body.role!=="string" || !isAdminRole(body.role) ||
+      (body.role==="admin"&&auth.user.role!=="admin")) {
+      return reply.status(400).send({ok:false,error:{code:"invalid_token_request"}});
+    }
+    const {token,info}=store.createApiToken(body.name,body.role,tenantFilter(auth));
+    audit(auth,"token.create",body.name,"新 Admin-Web 签发本租户 API Token");
+    return reply.status(201).send({ok:true,token,
+      metadata:{id:info.id,name:info.name,role:info.role,createdAt:info.created_at}});
+  });
+
+  app.post("/api/v2/admin/tokens/:id/revoke", async (req,reply) => {
+    noStore(reply);
+    const auth=requireJsonRole("operator")(req,reply);
+    if(!auth)return reply;
+    const id=Number((req.params as {id:string}).id);
+    const raw=(req.body??{}) as Record<string,unknown>;
+    if(!Number.isSafeInteger(id)||id<1||Object.keys(raw).some(k=>k!=="_csrf")) {
+      return reply.status(400).send({ok:false,error:{code:"invalid_token_request"}});
+    }
+    const target=store.listApiTokens().find(t=>t.id===id&&t.tenant===tenantFilter(auth)&&!t.revoked_at);
+    // Foreign, already revoked and absent tokens are indistinguishable.
+    if(!target)return reply.status(404).send({ok:false,error:{code:"not_found"}});
+    if(target.role==="admin"&&auth.user.role!=="admin")
+      return reply.status(403).send({ok:false,error:{code:"forbidden"}});
+    store.revokeApiToken(id);
+    audit(auth,"token.revoke",String(id),"新 Admin-Web 吊销本租户 Token");
+    return reply.send({ok:true});
+  });
+
   app.get("/api/v2/admin/audit", async (req, reply) => {
     noStore(reply);
     const auth = requireJsonRole("admin")(req, reply);
