@@ -65,11 +65,20 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
     if (!backend) {
       throw new EcfError("validation", "Cell workers.labels.backend required for Woodpecker routing");
     }
+    // Every declared worker label is also a mandatory scheduling constraint:
+    // buying a worker for a job requiring a different arch/capability is not
+    // lawful Cell demand, even when cell/backend happen to match.
     const selector = {
+      ...extraLabels,
       backend,
       cell: config.cell.cellId,
       "managed-by": "runx",
     };
+    for (const capability of config.cell.workers.requiredCapabilities) {
+      if (extraLabels[capability] == null) {
+        throw new EcfError("validation", `Cell required capability ${capability} has no explicit scheduler label; cannot prove eligible demand`);
+      }
+    }
     for (const [key, value] of Object.entries(selector)) {
       if (extraLabels[key] != null && extraLabels[key] !== value) {
         throw new EcfError("validation", `Cell workers.labels.${key} conflicts with effective selector`);
