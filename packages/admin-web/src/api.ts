@@ -28,6 +28,17 @@ export interface ImagesFeed {
   schema:{revision:string;fields:readonly {name:string;kind:"text"|"select";label:string;required?:boolean;
     options?:readonly {value:string;label:string}[]}[]};
 }
+export interface PoolNodeRow {
+  id:string;status:string;cpuTotal:number;cpuAllocated:number;
+  memoryGiB:number;memoryAllocatedGiB:number;arch:string|null;region:string|null;
+  lastHeartbeat:string|null;
+}
+export interface PoolFeed {
+  ok:true;nodes:PoolNodeRow[];observedAt:string;
+  schema:{revision:string;fields:readonly {
+    name:string;label:string;kind:"text"|"integer";required?:boolean;
+  }[]};
+}
 export interface LeaseRow { id:string; state:string; provider:string; resourceClass:string; region:string|null; expiresAt:string|null }
 export interface LeaseFeed { ok:true; leases:LeaseRow[]; observedAt:string }
 export interface Capability {
@@ -104,6 +115,11 @@ export const api = {
   images: () => requestJson<ImagesFeed>("/api/v2/admin/images"),
   registerImage: (payload: {_csrf:string;revision:string;provider:string;region:string;image_id:string}) =>
     requestJson<{ok:true;revisionId:string}>("/api/v2/admin/images/register",{method:"POST",body:payload}),
+  pool: () => requestJson<PoolFeed>("/api/v2/admin/pool"),
+  registerPoolNode: (body:{_csrf:string;revision:string;nodeId:string;cpu:string;
+    memoryGiB:string;arch:string;region:string}) =>
+    requestJson<{ok:true;code:"registration_accepted";online:"unknown"}>(
+      "/api/v2/admin/pool/register",{method:"POST",body}),
   leases: () => requestJson<LeaseFeed>("/api/v2/admin/leases"),
   environments: () => requestJson<EnvironmentFeed>("/api/v1/environments"),
   jobs: (state = "") => requestJson<JobFeed>("/api/v2/admin/jobs" + (state ? "?state=" + encodeURIComponent(state) : "")),

@@ -1,14 +1,14 @@
 import { api, ApiFailure } from "./api.js";
-import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed, UsersFeed, TokenFeed, WoodpeckerStatus, ImagesFeed, CiConnectionFeed, SshKeyFeed } from "./api.js";
+import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed, UsersFeed, TokenFeed, WoodpeckerStatus, ImagesFeed, CiConnectionFeed, SshKeyFeed, PoolFeed } from "./api.js";
 import { renderUiForm } from "./form.js";
 import { projectEnvironments } from "./environment-projection.js";
 
 const root = document.querySelector<HTMLElement>("#app");
 if (!root) throw Error("Admin-Web root not found");
 let session: Bootstrap | null = null;
-type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit" | "/resources" | "/users" | "/environments" | "/executions" | "/tokens" | "/integrations" | "/images" | "/ssh-keys";
+type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit" | "/resources" | "/users" | "/environments" | "/executions" | "/tokens" | "/integrations" | "/images" | "/ssh-keys" | "/pool";
 const ROUTES: Readonly<Record<Route,string>> = {
-  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease", "/users": "用户管理", "/environments": "环境", "/executions": "执行历史", "/tokens": "API Tokens", "/integrations": "Woodpecker", "/images": "镜像管理", "/ssh-keys": "SSH 公钥",
+  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease", "/users": "用户管理", "/environments": "环境", "/executions": "执行历史", "/tokens": "API Tokens", "/integrations": "Woodpecker", "/images": "镜像管理", "/ssh-keys": "SSH 公钥", "/pool": "固定资源池",
 };
 function node<K extends keyof HTMLElementTagNameMap>(tag: K,text?:string,className?:string): HTMLElementTagNameMap[K] {
   const el=document.createElement(tag);
@@ -175,6 +175,48 @@ async function images(main:HTMLElement):Promise<void> {
         }
       });
     formPanel.append(form,feedback);panel.append(formPanel);
+  });
+}
+async function pool(main:HTMLElement):Promise<void> {
+  main.append(node("h1","固定资源池"));
+  main.append(node("p","只展示部署有效租户的真实节点；登记节点不代表 Agent 已在线。","muted"));
+  const section=node("section");main.append(section);
+  await requireData<PoolFeed>(section,api.pool,feed=>{
+    if(!feed.ok||!Array.isArray(feed.nodes)||!feed.schema?.revision)
+      throw Error("invalid_pool");
+    const rows=feed.nodes.map(n=>[
+      n.id,n.status,
+      String(n.cpuAllocated)+"/"+String(n.cpuTotal),
+      String(n.memoryAllocatedGiB)+"/"+String(n.memoryGiB),
+      n.arch??"未知",n.region??"未知",n.lastHeartbeat??"未知",
+    ]);
+    section.replaceChildren(node("p",`观测于 ${feed.observedAt}`,"muted"),
+      renderTable(["节点","状态","CPU 已用/总","内存 GiB 已用/总","架构","区域","心跳"],rows));
+    if(session?.principal.role==="viewer"){
+      section.append(node("p","当前角色只有读取权限，不能登记节点。","muted"));return;
+    }
+    const feedback=node("p");feedback.setAttribute("role","status");
+    const form=renderUiForm({id:"pool_register",title:"登记固定池节点",fields:feed.schema.fields},
+      "登记节点",async values=>{
+        try {
+          await api.registerPoolNode({
+            _csrf:session!.csrfToken!,revision:feed.schema.revision,
+            nodeId:values.nodeId??"",cpu:values.cpu??"",
+            memoryGiB:values.memoryGiB??"",arch:values.arch??"",
+            region:values.region??"",
+          });
+          main.replaceChildren();
+          await pool(main);
+          main.prepend(node("p","节点登记已受理；只有 Agent 心跳证明在线。","muted"));
+        }catch(e){
+          feedback.className="error";
+          feedback.textContent=e instanceof ApiFailure?
+            `登记未确认（${e.code}），请重新读取节点状态。`:
+            "登记结果未知；请核对控制面后再重试。";
+        }
+      },{cpu:"4",memoryGiB:"8",arch:"x86_64"});
+    const editor=node("section",undefined,"panel");editor.append(node("h2","注册已有机器"),form,feedback);
+    section.append(editor);
   });
 }
 async function resources(main:HTMLElement):Promise<void> {
@@ -486,6 +528,7 @@ async function renderRoute():Promise<void> {
   else if(safeRoute==="/environments")await environments(main,false);
   else if(safeRoute==="/executions")await environments(main,true);
   else if(safeRoute==="/resources")await resources(main);
+  else if(safeRoute==="/pool")await pool(main);
   else if(safeRoute==="/images")await images(main);
   else if(safeRoute==="/settings")await settings(main);
   else if(safeRoute==="/ssh-keys")await sshKeys(main);
