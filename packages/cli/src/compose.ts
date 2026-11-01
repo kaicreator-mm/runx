@@ -25,6 +25,7 @@ import { createControlPlane } from "@ecf/control-plane";
 import type { ControlPlane, ControlPlaneDeps, StorageCredentialsFactory, V06DeploymentDomain, V06TrustedBuildHostBinding } from "@ecf/control-plane";
 import { disabledCapabilityReasons } from "@ecf/control-plane";
 import type { CliConfig } from "./config.ts";
+import { resolveEffectiveCell, type EffectiveCellComposition } from "./cell-compose.ts";
 import { deepMerge, resolveEffectiveTenant } from "./config.ts";
 import type { V06SshSystemdSession } from "./v06-ssh-session-fencing.ts";
 import { reconcileV06SshSessionsAfterRestart } from "./v06-ssh-startup-reconcile.ts";
@@ -259,6 +260,8 @@ export interface SshKeyStateSource {
 
 export interface System {
   config: CliConfig;
+  /** Shared immutable Cell authority for CLI/Admin; lease snapshots never re-read mutable config. */
+  effectiveCell: EffectiveCellComposition | null;
   registry: InMemoryProviderRegistry;
   providers: Provider[];
   offerEngine: SpotpickOfferEngine;
@@ -358,6 +361,10 @@ export function controlPlaneConfig(
  * not listening — the serve command owns the lifecycle).
  */
 export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): System {
+  // C05: the same strict frozen Cell authority is resolved before either the
+  // real CP or standalone Admin composes providers, storage or a second store.
+  // Legacy contradictory topology/TTL is refused rather than silently applied.
+  const effectiveCell = resolveEffectiveCell(config);
   // Resolve the v0.5.1 security successor BEFORE provider/storage composition.
   const trustedCpConfig = controlPlaneConfig(config, opts.configSource ?? null, opts.configCwd);
   const trustedEffectiveTenant =
@@ -716,6 +723,7 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
 
   return {
     config,
+    effectiveCell,
     registry,
     providers,
     offerEngine,

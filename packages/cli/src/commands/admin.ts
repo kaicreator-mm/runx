@@ -18,6 +18,7 @@ import { createAdminServer, AdminStore } from "@ecf/admin";
 import type { AdminRuntime } from "@ecf/admin";
 import { SqliteStore } from "@ecf/control-plane";
 import { defaultControlPlaneUrl, loadConfig } from "../config.ts";
+import { resolveEffectiveCell } from "../cell-compose.ts";
 import { buildV06AdminProjection } from "../v06-admin-projection.ts";
 import { buildSystem, hasAliyunCredentials, hasTencentCredentials } from "../compose.ts";
 import type { System } from "../compose.ts";
@@ -55,6 +56,10 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
     if (Object.keys(providerOverrides).length === 0) providerOverrides.fake = true;
   }
   const { config, source } = loadConfig(values.config, ctx.env, values.dev ? { providers: providerOverrides } : {});
+  // C05: share the exact Cell profile and revision with the CP/CLI composition.
+  // Validate before creating a standalone admin's file-backed admission latch
+  // or binding any listener. No second config overlay or secret material here.
+  const effectiveCell = resolveEffectiveCell(config);
   const port = values.port ? Number(values.port) : Number(ctx.env.ECF_ADMIN_PORT ?? 8788);
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     ctx.stderr(`[ecf] invalid --port: ${values.port}`);
@@ -216,7 +221,22 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
   // Embedded CI autoscaler (both modes): started/stopped from the admin UI
   // (CI 集成 → 连接配置/扩缩容), config persisted in the admin store.
   runtime.ciScaler = createCiScaler(controlPlaneUrl, cpAdminToken, (msg) => ctx.stdout(msg));
+  if (effectiveCell?.configRevision !== system?.effectiveCell?.configRevision) {
+    // Fail closed even in the impossible case of accidental process-local
+    // config mutation between loadConfig() and buildSystem().
+    await app.close();
+    store.close();
+    admissionStore?.close();
+    if (system) {
+      system.cp.stop();
+      await system.dispose();
+    }
+    throw new Error("Admin/CP effective Cell revision drift during startup");
+  }
   ctx.stdout(`ECF Admin listening on ${addr}`);
+  if (effectiveCell) {
+    ctx.stdout(`  Cell: ${effectiveCell.profile.cellId} revision=${effectiveCell.configRevision}`);
+  }
   ctx.stdout(`  control plane: ${controlPlaneUrl}${values.dev ? " (embedded)" : ""}`);
   ctx.stdout(`  db: ${values.db ?? ctx.env.ECF_ADMIN_DB ?? ".ecf/admin.sqlite"}`);
   ctx.stdout("  auth: first boot requires ECF_ADMIN_BOOTSTRAP_PASSWORD (value never printed; change it in /account)");
