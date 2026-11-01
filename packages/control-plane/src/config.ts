@@ -249,6 +249,44 @@ export function canonicalNodeImageJson(revision: NodeImageRevision): string {
 }
 
 /**
+ * M03 (#657): canonical key-sorted JSON for resource-operation journal
+ * inputs. The canonical input fingerprint is sha256 over this string, so
+ * payload identity never depends on caller key insertion order and replays
+ * across process restarts compare identical inputs identically.
+ */
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(sortKeysDeep(value));
+}
+
+// ---------------------------------------------------------------------------
+// M03 (#657): NodeImage Agent capability launch gate
+// ---------------------------------------------------------------------------
+
+/**
+ * v0.6.3 launch-supported NodeImage Agent capabilities — intentionally EMPTY:
+ * the journal-driven agent-task consumer arrives in a later bounded task,
+ * which is also the only moment this set may grow. Launch resolution fails
+ * closed on any declared-but-unsupported capability (never a silent fallback
+ * to another image), and a serialized revision carrying a capability string
+ * outside the closed contract vocabulary is already rejected at decode.
+ */
+export const LAUNCH_SUPPORTED_NODE_IMAGE_AGENT_CAPABILITIES: readonly string[] = [];
+
+/** Typed fail-closed launch admission for one revision's declared capabilities. */
+export function assertNodeImageLaunchSupported(revision: NodeImageRevision): void {
+  const declared = revision.agent_capabilities?.features ?? [];
+  const unsupported = declared.filter(
+    (feature) => !LAUNCH_SUPPORTED_NODE_IMAGE_AGENT_CAPABILITIES.includes(feature),
+  );
+  if (unsupported.length > 0) {
+    throw new EcfError(
+      "validation",
+      `node image revision ${revision.revision_id} declares unsupported agent capabilities: ${unsupported.join(", ")}`,
+    );
+  }
+}
+
+/**
  * Stable D002 ordering used both during construction and runtime registration.
  * SQLite reconstruction orders the same way (`created_at DESC, revision_id ASC`),
  * so a null-active registry cannot select a different provider image after
@@ -322,7 +360,13 @@ export class NodeImageRegistry {
     for (const rev of this.revisions) {
       if (this.activeId !== null && rev.revision_id !== this.activeId) continue;
       const imageId = nodeImageFor(rev, provider, region);
-      if (imageId !== undefined) return { revision_id: rev.revision_id, provider_image_id: imageId };
+      if (imageId !== undefined) {
+        // M03 (#657): a revision that WOULD be selected must be launchable —
+        // declared-but-unsupported Agent capabilities fail closed here instead
+        // of silently falling through to another revision.
+        assertNodeImageLaunchSupported(rev);
+        return { revision_id: rev.revision_id, provider_image_id: imageId };
+      }
     }
     return undefined;
   }

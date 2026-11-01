@@ -59,6 +59,31 @@ export type NodeImageEntry = z.infer<typeof NodeImageEntrySchema>;
 export const NODE_IMAGE_SYSTEM_DISK_TARGET_GIB = 5;
 
 /**
+ * M03 (#657): closed vocabulary of optional NodeImage Agent capabilities.
+ * v0.6.3 defines exactly one vocabulary entry — the journal-driven agent-task
+ * consumer arrives in a later bounded task that will extend this enum
+ * additively. A binary that does not know a capability string rejects the
+ * serialized revision at decode (fail-closed), and launch additionally
+ * refuses revisions declaring capabilities the control plane does not yet
+ * support (see control-plane `config.ts` launch gate).
+ */
+export const NodeImageAgentCapabilitySchema = z.enum(["agent_task_journal"]);
+export type NodeImageAgentCapability = z.infer<typeof NodeImageAgentCapabilitySchema>;
+
+/**
+ * M03: optional, backward-compatible Agent capability metadata on a
+ * NodeImageRevision. Legacy serialized revisions carry no `agent_capabilities`
+ * key and continue to decode unchanged; unknown capability strings are
+ * rejected by the closed enum at decode time.
+ */
+export const NodeImageAgentCapabilitiesSchema = z
+  .object({
+    features: z.array(NodeImageAgentCapabilitySchema).max(16).default([]),
+  })
+  .strict();
+export type NodeImageAgentCapabilities = z.infer<typeof NodeImageAgentCapabilitiesSchema>;
+
+/**
  * A published node image revision (§12.2). Production workers MUST use a
  * fixed revision — never "latest public image" at run time (AC5).
  */
@@ -76,6 +101,8 @@ export const NodeImageRevisionSchema = z.object({
   /** Pre-pulled hot OCI layers — cache only, never identity (§12.3). */
   hot_layers: z.array(z.string()).default([]),
   notes: z.string().default(""),
+  /** M03 (#657): optional Agent capability metadata; absent = legacy revision. */
+  agent_capabilities: NodeImageAgentCapabilitiesSchema.nullish(),
 });
 export type NodeImageRevision = z.infer<typeof NodeImageRevisionSchema>;
 

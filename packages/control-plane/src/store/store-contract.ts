@@ -48,6 +48,9 @@ import type {
   LeaseRecord,
   NetworkUsageRecord,
   NodeImageRegistrySnapshot,
+  ResourceOperationKind,
+  ResourceOperationRecord,
+  ResourceOperationStatus,
   RuntimeBuildOperationRecord,
   RuntimeBuildOperationState,
   WoodpeckerLeaseRow,
@@ -138,6 +141,77 @@ export interface LeaseTerminalArchiveInput {
 export interface LeaseTerminalArchiveResult {
   /** Rows moved to lease_terminal_archive and deleted from the hot table. */
   archived: number;
+}
+
+
+// -- M03 resource-operation journal (#657) ------------------------------------
+// Typed claim/transition/readback over ONE journal table. Claim identity is
+// tenant+request_key with an immutable canonical input fingerprint (replay of
+// the same fingerprint returns the existing row; the same key with a different
+// fingerprint is a typed conflict). Transitions are guarded
+// (token+fingerprint+from-status CAS) against a frozen legal-transition set;
+// OUTCOME_UNKNOWN is the typed terminal-uncertain status whose rows stay
+// recoverable alongside PENDING/RUNNING. The journal never controls Cloud
+// acquisition.
+
+export interface ClaimResourceOperationInput {
+  opId: string;
+  tenant: string;
+  requestKey: string;
+  kind: ResourceOperationKind;
+  inputFingerprint: string;
+  operationToken: string;
+  /** Canonical kind-specific journal input (stored as JSON verbatim). */
+  input: unknown;
+  createdAt: Timestamp;
+}
+
+export type ClaimResourceOperationResult =
+  | { kind: "created"; operation: ResourceOperationRecord }
+  | { kind: "replay"; operation: ResourceOperationRecord };
+
+export interface ResourceOperationTransitionInput {
+  opId: string;
+  tenant: string;
+  inputFingerprint: string;
+  operationToken: string;
+  from: ResourceOperationStatus;
+  to: ResourceOperationStatus;
+  output?: unknown | null;
+  error?: string | null;
+  updatedAt: Timestamp;
+}
+
+/** Bounded journal listing (kind/status/tenant filters; clamped limit). */
+export interface ResourceOperationListQuery {
+  tenant?: string;
+  kind?: ResourceOperationKind;
+  status?: ResourceOperationStatus;
+  limit?: number;
+}
+
+/**
+ * M03 atomic READY publication: the NodeImageRevision register (existing
+ * node_image_revisions registry, canonical-content idempotent, optional
+ * activation) and the journal's guarded terminal SUCCEEDED transition commit
+ * in ONE StoreUnitOfWork transaction — a crash leaves neither a published
+ * revision behind a non-terminal journal row nor a terminal row without its
+ * published revision.
+ */
+export interface ImageReadyPublicationInput {
+  opId: string;
+  tenant: string;
+  inputFingerprint: string;
+  operationToken: string;
+  from: ResourceOperationStatus;
+  revision: NodeImageRevision;
+  activate: boolean;
+  updatedAt: Timestamp;
+}
+
+export interface ImageReadyPublicationResult {
+  operation: ResourceOperationRecord;
+  snapshot: NodeImageRegistrySnapshot;
 }
 
 
@@ -578,6 +652,21 @@ export interface Store {
   transitionBuildOperation(input: GuardedRuntimeOperationTransition): RuntimeBuildOperationRecord;
   getBuildOperation(operationId: string): RuntimeBuildOperationRecord | undefined;
   listRecoverableBuildOperations(): RuntimeBuildOperationRecord[];
+
+  // -- M03 resource-operation journal (#657) -----------------------------------
+  // One journal for image_build (and the reserved agent_task kind): claim by
+  // tenant+request_key with an immutable canonical input fingerprint, guarded
+  // typed transitions, bounded readback/recovery, and the atomic image READY
+  // publication. The journal never controls Cloud acquisition.
+
+  claimResourceOperation(input: ClaimResourceOperationInput): ClaimResourceOperationResult;
+  getResourceOperation(opId: string): ResourceOperationRecord | undefined;
+  getResourceOperationByRequestKey(tenant: string, requestKey: string): ResourceOperationRecord | undefined;
+  transitionResourceOperation(input: ResourceOperationTransitionInput): ResourceOperationRecord;
+  listResourceOperations(query?: ResourceOperationListQuery): ResourceOperationRecord[];
+  /** Recoverable (non-terminal) journal rows: PENDING/RUNNING/OUTCOME_UNKNOWN. */
+  listRecoverableResourceOperations(kind?: ResourceOperationKind): ResourceOperationRecord[];
+  publishImageReadyOperation(input: ImageReadyPublicationInput): ImageReadyPublicationResult;
 
   commitReady(input: RuntimeReadyCommitInput): RuntimeRevisionRecord;
   insertPrebuiltReady(revision: RuntimeRevisionRecord): RuntimeRevisionRecord;

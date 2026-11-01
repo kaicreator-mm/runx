@@ -102,8 +102,69 @@ function isImageBakingProvider(p: unknown): p is ImageBakingProvider {
   return typeof (p as ImageBakingProvider | undefined)?.createImageFromInstance === "function";
 }
 
+// ---------------------------------------------------------------------------
+// M03 (#657): journal-backed image operations port. The dev composition
+// injects the CP NodeImageOperations service bound to the effective tenant;
+// when absent (standalone HTTP admin — no journal endpoint yet), this handle
+// keeps its legacy in-memory build bookkeeping. The journal is the durable
+// authority for image build create/status/list and the ONLY path that
+// publishes READY revisions when injected.
+// ---------------------------------------------------------------------------
+
+export type NodeImageJournalStatus = "PENDING" | "RUNNING" | "OUTCOME_UNKNOWN" | "SUCCEEDED" | "FAILED";
+
+export interface NodeImageJournalOperation {
+  op_id: string;
+  request_key: string;
+  status: NodeImageJournalStatus;
+  /** Present on create results (capability proof for the guarded transitions). */
+  operation_token?: string;
+  input?: { provider?: string; region?: string } | null;
+  output?: { revision_id?: string } | null;
+  error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NodeImageJournalPort {
+  listImageBuilds(): NodeImageJournalOperation[];
+  createImageBuild(requestKey: string, input: unknown): { kind: "created" | "replay"; operation: NodeImageJournalOperation };
+  startImageBuild(opId: string, operationToken: string): void;
+  publishImageReady(opId: string, operationToken: string, revision: NodeImageRevision, activate: boolean): void;
+}
+
+const JOURNAL_BUILD_STATE: Record<NodeImageJournalStatus, NodeImageBuild["state"]> = {
+  PENDING: "creating",
+  RUNNING: "creating",
+  OUTCOME_UNKNOWN: "creating",
+  SUCCEEDED: "available",
+  FAILED: "failed",
+};
+
+function journalOperationToBuild(operation: NodeImageJournalOperation): NodeImageBuild {
+  const revisionId = operation.output?.revision_id ?? null;
+  return {
+    id: operation.op_id,
+    provider: operation.input?.provider ?? "",
+    region: operation.input?.region ?? "",
+    instance_id: "",
+    name: operation.request_key,
+    image_id: revisionId,
+    state: JOURNAL_BUILD_STATE[operation.status],
+    error: operation.status === "OUTCOME_UNKNOWN" ? (operation.error ?? "outcome unknown — re-check pending") : operation.error,
+    started_at: operation.created_at,
+    revision_id: revisionId,
+  };
+}
+
 export function createNodeImageAdmin(
-  deps: { registry: NodeImageRegistryClient; getProvider: (name: string) => Provider | undefined; imagePolicy?: "legacy" | "v06_qualified" },
+  deps: {
+    registry: NodeImageRegistryClient;
+    getProvider: (name: string) => Provider | undefined;
+    imagePolicy?: "legacy" | "v06_qualified";
+    /** M03 (#657): journal port — image build status/list and verified READY publication. */
+    operations?: NodeImageJournalPort;
+  },
   log: (msg: string) => void,
 ): NodeImageAdminHandle {
   const builds = new Map<string, NodeImageBuild>();
@@ -125,6 +186,10 @@ export function createNodeImageAdmin(
     },
 
     builds(): NodeImageBuild[] {
+      if (deps.operations) {
+        // M03: the durable journal is the build bookkeeping authority.
+        return deps.operations.listImageBuilds().map(journalOperationToBuild);
+      }
       return [...builds.values()].sort((a, b) => b.started_at.localeCompare(a.started_at));
     },
 
@@ -140,6 +205,25 @@ export function createNodeImageAdmin(
         images: [{ provider: input.provider, region: input.region, image_id: input.image_id }],
         notes: input.notes ?? "",
       });
+      if (deps.operations) {
+        // M03 (#657): verified publication through the ONE journal — claim is
+        // idempotent per provider/region/image identity, the READY revision
+        // register and the journal terminal transition commit atomically, and
+        // the in-memory registry is refreshed afterwards for live placement.
+        const { operation } = deps.operations.createImageBuild(
+          `register:${input.provider}:${input.region}:${input.image_id}`,
+          { provider: input.provider, region: input.region, build_kind: "instance_capture", note: input.notes ?? "" },
+        );
+        if (operation.status !== "SUCCEEDED") {
+          const token = operation.operation_token;
+          if (!token) throw new EcfError("internal", "journal operation is missing its capability token");
+          if (operation.status === "PENDING") deps.operations.startImageBuild(operation.op_id, token);
+          deps.operations.publishImageReady(operation.op_id, token, revision, input.activate !== false);
+        }
+        deps.registry.register(revision, input.activate !== false);
+        log(`[node-image] journal published ${input.provider}/${input.region} ${input.image_id} → revision ${revision.revision_id}${input.activate !== false ? " (active)" : ""}`);
+        return toInfo(revision);
+      }
       deps.registry.register(revision, input.activate !== false);
       log(`[node-image] registered ${input.provider}/${input.region} ${input.image_id} → revision ${revision.revision_id}${input.activate !== false ? " (active)" : ""}`);
       return toInfo(revision);
