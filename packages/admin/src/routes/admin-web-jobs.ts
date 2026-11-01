@@ -109,7 +109,7 @@ export const registerAdminWebJobDetailRoutes:AdminRouteRegistrar=(app,ctx)=>{
       const cursor=query.after_seq===undefined?undefined:Number(query.after_seq);
       const projected=projectJobLogs(await cp.getJobLogs(id,cursor,LOG_PAGE_LIMIT));
       if(!projected.ok)return reply.status(503).send({ok:false,error:{code:"invalid_logs"}});
-      return reply.send({ok:true,...projected,observedAt:new Date().toISOString()});
+      return reply.send({...projected,observedAt:new Date().toISOString()});
     }catch{return reply.status(503).send({ok:false,error:{code:"logs_unavailable"}});}
   });
   app.post("/api/v2/admin/jobs/:id/cancel",async(req,reply)=>{
