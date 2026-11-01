@@ -74,7 +74,6 @@ describe("C04 scoped acquisition and release", () => {
     });
     wp.setQueueRaw({ pending: [], running: [{ labels: foreign, agent_id: 5 }], waiting_on_deps: [] });
     const result = await scaler.tick();
-    expect(result.toString).toBeDefined();
     expect(result.released.map((r) => r.lease_id)).toEqual(["our-lease"]);
     expect(ecf.releaseCalls).toHaveLength(1);
   });
