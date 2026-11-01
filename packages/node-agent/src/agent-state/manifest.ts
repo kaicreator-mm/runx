@@ -47,7 +47,7 @@ import {
   describeManifestTornTail,
   isManifestSequenceMonotonic,
   lastConsistentSnapshot as lastConsistentSnapshotOf,
-} from "../../../contracts/src/agent-state.ts";
+} from "@ecf/contracts";
 import type {
   AgentStateCompleteSnapshotRecord,
   AgentStateManifest,
@@ -58,7 +58,7 @@ import type {
   TallyResultRecord,
   TallyTaskRecord,
   TallyTaskState,
-} from "../../../contracts/src/agent-state.ts";
+} from "@ecf/contracts";
 
 /** Injectable filesystem surface of the manifest journal. */
 export interface AgentStateManifestFs {
