@@ -51,7 +51,7 @@ function oldFrozenRoutes():string[] {
   return entries;
 }
 function registeredRoutes(app:FastifyInstance):string[] {
-  const tree=app.printRoutes({commonPrefix:false});
+  const tree=(app as unknown as {printRoutes(o:{commonPrefix:boolean}):string}).printRoutes({commonPrefix:false});
   const rows:string[]=[];
   const stack:string[]=[];
   for(const rawLine of tree.split("\n")) {
@@ -75,7 +75,7 @@ function registeredRoutes(app:FastifyInstance):string[] {
 }
 
 describe("Admin-Web single UI route migration: exact old/new set audit",()=>{
-  it("discloses every missing legacy route and every new JSON route; denies silent retirement",()=>{
+  it("discloses every missing legacy route and every new JSON route; denies silent retirement",async()=>{
     const dir=mkdtempSync(join(tmpdir(),"runx-admin-route-delta-"));
     const {app,store}=createAdminServer({
       dbPath:join(dir,"admin.sqlite"),bootstrapPassword:"t09-migration-test-password",
@@ -98,7 +98,7 @@ describe("Admin-Web single UI route migration: exact old/new set audit",()=>{
       expect(unexpectedAdded,"unreviewed route outside the documented successor allowlist").toEqual([]);
       expect(missingSuccessor,"missing documented JSON Admin route").toEqual([]);
     }finally {
-      void app.close();store.close();rmSync(dir,{recursive:true,force:true});
+      await app.close();store.close();rmSync(dir,{recursive:true,force:true});
     }
   });
 });
