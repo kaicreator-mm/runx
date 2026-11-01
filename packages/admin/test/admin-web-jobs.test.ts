@@ -31,6 +31,7 @@ describe("Admin-Web Jobs JSON: enforce real CP tenant before detail, logs and ca
     const getJob=vi.spyOn(CpClient.prototype,"getJob").mockImplementation(async target=>
       target==="foreign"?
         {job_id:target,state:"Running",tenant:"other",spec:{job:{tenant:"other"}}}:
+        target==="terminal"?{...owned,job_id:target,state:"Completed"}:
         {...owned,job_id:target});
     const getLogs=vi.spyOn(CpClient.prototype,"getJobLogs").mockResolvedValue({
       logs:[{seq:0,stream:"stdout",text:"redacted example",at:"2026-11-02T00:00:00Z"}]});
@@ -66,6 +67,13 @@ describe("Admin-Web Jobs JSON: enforce real CP tenant before detail, logs and ca
       const forged=await app.inject({method:"POST",url:"/api/v2/admin/jobs/"+id+"/cancel",
         headers:{cookie},payload:{_csrf:csrf,expectedState:"Running",tenant:"other"}});
       expect(forged.statusCode).toBe(400);
+      expect(cancel).not.toHaveBeenCalled();
+      const foreignCancel=await app.inject({method:"POST",url:"/api/v2/admin/jobs/foreign/cancel",
+        headers:{cookie},payload:{_csrf:csrf,expectedState:"Running"}});
+      expect(foreignCancel.statusCode).toBe(404);
+      const terminalCancel=await app.inject({method:"POST",url:"/api/v2/admin/jobs/terminal/cancel",
+        headers:{cookie},payload:{_csrf:csrf,expectedState:"Completed"}});
+      expect(terminalCancel.statusCode).toBe(409);
       expect(cancel).not.toHaveBeenCalled();
       const accepted=await app.inject({method:"POST",url:"/api/v2/admin/jobs/"+id+"/cancel",
         headers:{cookie},payload:{_csrf:csrf,expectedState:"Running"}});
