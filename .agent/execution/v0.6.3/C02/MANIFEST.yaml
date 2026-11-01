@@ -1,0 +1,31 @@
+schema: ads/dispatch/v1
+dispatch_id: runx-v063-C02-web-builder-r1
+repository: kaicreator-mm/runx
+version: v0.6.3
+task: "#652"
+role: builder
+execution_profile: LOCAL_BUILDER
+execution_environment: WEB
+scheduler_origin: WEB
+branch: task/v0.6.3-c02-cell-network-r1
+expected_base_sha: 29a52ea700b6fca1c3cedaf1af7d55b63c141f73
+pinned_standard_revision: 2c395c55569fe2edf3f4135f12d3d069e526d0b7
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+dispatch_state: READY
+task_pack_ref: https://github.com/kaicreator-mm/runx/blob/29a52ea700b6fca1c3cedaf1af7d55b63c141f73/docs/implementation/v0.6.3/TASK-PACKS.md
+frozen_task_pack_blob: add2117e1b5279bac9449b4e472bdf292a9ee120
+frozen_task_dag_blob: fa82c06c1617b6ab79c567d347732597aec8eaca
+required_native_blocked_by: ["#648"]
+allowed_write_set:
+  - "packages/control-plane/src/launch.ts"
+  - "packages/control-plane/src/cell-network.ts"
+  - "packages/provider-aliyun/src/ops.ts"
+  - "packages/provider-aliyun/src/lifecycle.ts"
+  - "packages/network/src/cell-proxy.ts"
+  - "packages/provider-aliyun/test/cell-network.test.ts"
+  - "packages/network/test/cell-proxy.test.ts"
+goal: "Cell topology determines VM network/VPC/vSwitch, proxy listeners, worker env and scoped SG reconciliation, not independent provider defaults."
+acceptance: "A configured extra proxy port changes listeners/worker env/SG/probe without source edit; no public-open rules or shared-SG per-lease deletion; egress none/internal preserved."
+validation: "provider/network/CP typecheck + fake cloud/route SG diff negatives. No unexecuted gate counts as PASS."
+effects: deterministic source/fake tests only; no main/cloud/paid or production operations
+claim_status: NOT_CLAIMED
