@@ -799,7 +799,8 @@ describe("restore end-to-end", () => {
           await writeFile(remotePath, original.subarray(0, Math.max(1, original.length - 32)));
         } else {
           const changed = Buffer.from(original);
-          changed[Math.floor(changed.length / 2)] ^= 1;
+          const offset = Math.floor(changed.length / 2);
+          changed[offset] = (changed[offset] ?? 0) ^ 1;
           await writeFile(remotePath, changed);
           expect((await fsStat(remotePath)).size).toBe(original.length);
         }
