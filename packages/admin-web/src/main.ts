@@ -1,14 +1,14 @@
 import { api, ApiFailure } from "./api.js";
-import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed, UsersFeed, TokenFeed } from "./api.js";
+import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed, UsersFeed, TokenFeed, WoodpeckerStatus } from "./api.js";
 import { renderUiForm } from "./form.js";
 import { projectEnvironments } from "./environment-projection.js";
 
 const root = document.querySelector<HTMLElement>("#app");
 if (!root) throw Error("Admin-Web root not found");
 let session: Bootstrap | null = null;
-type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit" | "/resources" | "/users" | "/environments" | "/executions" | "/tokens";
+type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit" | "/resources" | "/users" | "/environments" | "/executions" | "/tokens" | "/integrations";
 const ROUTES: Readonly<Record<Route,string>> = {
-  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease", "/users": "用户管理", "/environments": "环境", "/executions": "执行历史", "/tokens": "API Tokens",
+  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease", "/users": "用户管理", "/environments": "环境", "/executions": "执行历史", "/tokens": "API Tokens", "/integrations": "集成状态",
 };
 function node<K extends keyof HTMLElementTagNameMap>(tag: K,text?:string,className?:string): HTMLElementTagNameMap[K] {
   const el=document.createElement(tag);
@@ -69,7 +69,7 @@ function shell(context:Bootstrap):HTMLElement {
     b.addEventListener("click",()=>{ window.history.pushState(null,"",route);void renderRoute(); });
     nav.append(b);
   }
-  for(const label of ["集成设置"]) {
+  for(const label of []) {
     const disabled=node("span",`${label} · API 迁移中`,"disabled");
     disabled.setAttribute("aria-disabled","true");nav.append(disabled);
   }
@@ -206,6 +206,17 @@ async function environments(main:HTMLElement,executionView:boolean):Promise<void
       renderTable(cols,rows));
   });
 }
+async function integrations(main:HTMLElement):Promise<void> {
+  main.append(node("h1","集成与自动扩缩容"));
+  const panel=node("section");main.append(panel);
+  await requireData<WoodpeckerStatus>(panel,api.woodpeckerStatus,result=>{
+    const running=result.scalerRunning===null?"未知 / 未注入":result.scalerRunning?"运行中":"已停止";
+    const configured=result.configured==="yes"?"已配置":result.configured==="no"?"未配置":"配置不可验证";
+    panel.replaceChildren(node("p","以下状态来自后端；不显示 API Token、Agent 密钥、运行日志或模拟成功。","muted"),
+      metric("Woodpecker 连接",configured),metric("扩缩容服务",running),
+      metric("执行器 Lease","未知 / 待权威控制面读取"));
+  });
+}
 async function tokens(main:HTMLElement):Promise<void> {
   main.append(node("h1","API Tokens"));
   main.append(node("p","令牌仅在签发的本次响应中显示；后续列表不会再次展示明文。","muted"));
@@ -312,6 +323,7 @@ async function renderRoute():Promise<void> {
   else if(safeRoute==="/audit")await audit(main);
   else if(safeRoute==="/users")await users(main);
   else if(safeRoute==="/tokens")await tokens(main);
+  else if(safeRoute==="/integrations")await integrations(main);
   else if(safeRoute==="/capabilities")await capabilities(main);
   else await overview(main);
 }
