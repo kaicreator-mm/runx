@@ -444,3 +444,70 @@ export function planCellScopedIngressReconcile(input: CellIngressReconcileInput)
       .sort((a, b) => cellIngressKey(a).localeCompare(cellIngressKey(b))),
   };
 }
+
+
+/**
+ * Explicit provider execution boundary for Cell-scoped SG reconciliation.
+ * Never call this from per-lease cleanup. The SG must be read back through a
+ * deployment-tagged, VPC-filtered inventory before any cloud mutation.
+ *
+ * The function deliberately reads (and validates) the whole ingress list
+ * before a single authorize/revoke. Failure at any stage propagates; no
+ * partial provider readback is treated as an empty SG and no foreign rule is
+ * silently adopted. Tests inject a fake AliyunClient.
+ */
+export interface ReconcileCellSecurityGroupInput {
+  readonly regionId: string;
+  readonly vpcId: string;
+  readonly deployment: string;
+  readonly securityGroupId: string;
+  readonly cellId: string;
+  readonly plan: CellSecurityGroupPlan;
+}
+
+export async function reconcileCellSecurityGroupIngress(
+  clients: AliyunClients,
+  input: ReconcileCellSecurityGroupInput,
+): Promise<CellIngressReconcileDiff> {
+  if ([input.regionId, input.vpcId, input.deployment, input.securityGroupId].some((x) => x.trim() === "")) {
+    throw new EcfError("validation", "Cell SG reconcile requires explicit region/VPC/deployment/SG identity");
+  }
+  if (input.plan.securityGroupId !== input.securityGroupId) {
+    throw new EcfError("validation", "Cell SG reconcile plan must pin the same SG");
+  }
+  // Never synthesize a Cell SG from provider defaults and never reuse any
+  // unmanaged/shared SG without this deployment's actual managed tags.
+  const { securityGroups } = await clients.ecs.describeSecurityGroups({
+    regionId: input.regionId,
+    vpcId: input.vpcId,
+    tagFilters: [
+      { key: EcfLabel.managed, value: "true" },
+      { key: EcfLabel.deployment, value: input.deployment },
+    ],
+  });
+  if (!securityGroups.some((group) => group.securityGroupId === input.securityGroupId)) {
+    throw new EcfError("validation", "Cell security group is not owned by this deployment/VPC");
+  }
+  const { permissions } = await clients.ecs.describeSecurityGroupAttribute({
+    regionId: input.regionId,
+    securityGroupId: input.securityGroupId,
+    direction: "ingress",
+  });
+  if (!Array.isArray(permissions)) {
+    throw new EcfError("validation", "Cell SG ingress provider readback was incomplete");
+  }
+  const diff = planCellScopedIngressReconcile({
+    regionId: input.regionId,
+    securityGroupId: input.securityGroupId,
+    cellId: input.cellId,
+    plan: input.plan,
+    existing: permissions,
+    ownershipConfirmed: true,
+    completeIngressReadback: true,
+  });
+  // Addition first preserves the old private listener when an authorization
+  // fails, and deletion is restricted by the Cell marker in the prior diff.
+  for (const rule of diff.authorize) await clients.ecs.authorizeSecurityGroup(rule);
+  for (const rule of diff.revoke) await clients.ecs.revokeSecurityGroup(rule);
+  return diff;
+}
