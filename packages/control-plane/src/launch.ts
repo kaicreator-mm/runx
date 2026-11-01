@@ -7,9 +7,10 @@
  * user_data envelope carrying the lease-bound agent token (§16).
  */
 import { LaunchSpecSchema, NODE_IMAGE_SYSTEM_DISK_TARGET_GIB, managedLabels, sshPortFor } from "@ecf/contracts";
-import type { ComputeOffer, ComputeRequirement, EgressClass, LaunchSpec } from "@ecf/contracts";
+import type { CellProfile, ComputeOffer, ComputeRequirement, EgressClass, LaunchSpec } from "@ecf/contracts";
 import { addSeconds } from "./config.ts";
 import type { Clock, ControlPlaneConfig, NodeImageRegistry } from "./config.ts";
+import { selectCellLaunchNetwork } from "./cell-network.ts";
 
 export interface LaunchBuildDeps {
   config: ControlPlaneConfig;
@@ -32,6 +33,8 @@ export interface LaunchBuildInput {
   sshKey?: string;
   /** Extra sections merged into the bootstrap-v1 user_data JSON envelope. */
   userDataExtra?: Record<string, unknown>;
+  /** C02: one trusted immutable Cell profile captured for this acquire. */
+  cellProfile?: CellProfile;
 }
 
 /** §17.4 deadman TTL: job/lease runtime + padding, ≥30min (Aliyun auto-release lead). */
@@ -45,6 +48,14 @@ export function buildLaunchSpec(deps: LaunchBuildDeps, input: LaunchBuildInput):
   const nodeImage = nodeImages.refFor(input.offer.provider, input.offer.region) ?? null;
   const revision = nodeImages.revision(nodeImage?.revision_id);
   const expiresAt = addSeconds(deps.clock(), ttlMinutes * 60);
+  const cellNetwork = input.cellProfile === undefined ? null : selectCellLaunchNetwork({
+    cell: input.cellProfile,
+    provider: input.offer.provider,
+    region: input.offer.region,
+    zone: input.offer.zone === "" ? null : input.offer.zone,
+    requestedEgressClass: input.egressClass,
+    legacyNetwork: config.network,
+  });
   return LaunchSpecSchema.parse({
     region: input.offer.region,
     zone: input.offer.zone === "" ? null : input.offer.zone,
@@ -54,7 +65,7 @@ export function buildLaunchSpec(deps: LaunchBuildDeps, input: LaunchBuildInput):
     isolation: "vm",
     node_image: nodeImage,
     system_disk_gib: Math.max(revision?.system_disk_gib ?? NODE_IMAGE_SYSTEM_DISK_TARGET_GIB, Math.ceil(input.req.disk_gib)),
-    network: {
+    network: cellNetwork?.network ?? {
       // §10.1/AC3: workers are private by default (egress via NAT gateway);
       // network.publicIp opts a deployment into outbound-only public IPs —
       // the SG stays zero-inbound either way.
@@ -74,6 +85,16 @@ export function buildLaunchSpec(deps: LaunchBuildDeps, input: LaunchBuildInput):
       purpose: input.purpose,
       expiresAt,
     }),
+    ...(cellNetwork ? {
+      labels: {
+        ...managedLabels({
+          deployment: config.deployment, leaseId: input.leaseId,
+          tenant: input.tenant, purpose: input.purpose, expiresAt,
+        }),
+        "ecf:cell": cellNetwork.cellId,
+        "ecf:cell_revision": cellNetwork.configRevision,
+      },
+    } : {}),
     key_pair_name: null,
     ssh_key: input.sshKey || null,
     user_data: JSON.stringify({
