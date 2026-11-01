@@ -30,7 +30,8 @@ export type AgentStateErrorCode =
   | "MOUNT_CAPABILITY_FAILED"
   | "TORN_TAIL"
   | "NO_CONSISTENT_SNAPSHOT"
-  | "ARTIFACT_MISSING";
+  | "ARTIFACT_MISSING"
+  | "ARTIFACT_CORRUPT";
 
 export class AgentStateContractError extends Error {
   readonly code: AgentStateErrorCode;
