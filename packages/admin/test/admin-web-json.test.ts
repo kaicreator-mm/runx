@@ -52,6 +52,28 @@ describe("SEP02 Admin-Web JSON-only boundary", () => {
       expect(audit.json().entries).toEqual(expect.arrayContaining([
         expect.objectContaining({actor:"admin",action:"settings.defaults"}),
       ]));
+      const initialUsers=await app.inject({method:"GET",url:"/api/v2/admin/users",headers:{cookie}});
+      expect(initialUsers.statusCode).toBe(200);
+      expect(initialUsers.json()).toMatchObject({ok:true,users:[{username:"admin",role:"admin"}]});
+      expect(initialUsers.body).not.toContain("password_hash");
+      const noUserCsrf=await app.inject({method:"POST",url:"/api/v2/admin/users",headers:{cookie},
+        payload:{revision:"user-create-json-v1",username:"new-user",password:"safe-password",role:"viewer"}});
+      expect(noUserCsrf.statusCode).toBe(403);
+      const foreignUser=await app.inject({method:"POST",url:"/api/v2/admin/users",headers:{cookie},
+        payload:{_csrf:csrf,revision:"user-create-json-v1",username:"cross-user",password:"safe-password",
+          role:"viewer",tenant:"foreign"}});
+      expect(foreignUser.statusCode).toBe(400);
+      const invalidRole=await app.inject({method:"POST",url:"/api/v2/admin/users",headers:{cookie},
+        payload:{_csrf:csrf,revision:"user-create-json-v1",username:"bad-role",password:"safe-password",role:"superadmin"}});
+      expect(invalidRole.statusCode).toBe(400);
+      const createdUser=await app.inject({method:"POST",url:"/api/v2/admin/users",headers:{cookie},
+        payload:{_csrf:csrf,revision:"user-create-json-v1",username:"new-user",password:"safe-password",role:"viewer"}});
+      expect(createdUser.statusCode).toBe(201);
+      expect(createdUser.body).not.toContain("safe-password");
+      const listedUsers=await app.inject({method:"GET",url:"/api/v2/admin/users",headers:{cookie}});
+      expect(listedUsers.json().users).toEqual(expect.arrayContaining([
+        expect.objectContaining({username:"new-user",role:"viewer"}),
+      ]));
       const getSettings=await app.inject({method:"GET",url:"/api/v2/admin/settings/defaults",headers:{cookie}});
       expect(getSettings.statusCode).toBe(200);
       expect(getSettings.json()).toMatchObject({ok:true,providers:["aliyun"],schema:{revision:"submit-defaults-json-v1"}});
