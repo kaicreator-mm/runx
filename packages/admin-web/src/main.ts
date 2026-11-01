@@ -1,13 +1,14 @@
 import { api, ApiFailure } from "./api.js";
 import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed, UsersFeed } from "./api.js";
 import { renderUiForm } from "./form.js";
+import { projectEnvironments } from "./environment-projection.js";
 
 const root = document.querySelector<HTMLElement>("#app");
 if (!root) throw Error("Admin-Web root not found");
 let session: Bootstrap | null = null;
-type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit" | "/resources" | "/users";
+type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit" | "/resources" | "/users" | "/environments" | "/executions";
 const ROUTES: Readonly<Record<Route,string>> = {
-  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease", "/users": "用户管理",
+  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease", "/users": "用户管理", "/environments": "环境", "/executions": "执行历史",
 };
 function node<K extends keyof HTMLElementTagNameMap>(tag: K,text?:string,className?:string): HTMLElementTagNameMap[K] {
   const el=document.createElement(tag);
@@ -67,7 +68,7 @@ function shell(context:Bootstrap):HTMLElement {
     b.addEventListener("click",()=>{ window.history.pushState(null,"",route);void renderRoute(); });
     nav.append(b);
   }
-  for(const label of ["环境","集成设置"]) {
+  for(const label of ["集成设置"]) {
     const disabled=node("span",`${label} · API 迁移中`,"disabled");
     disabled.setAttribute("aria-disabled","true");nav.append(disabled);
   }
@@ -185,6 +186,25 @@ async function settings(main:HTMLElement):Promise<void> {
     panel.append(form,feedback);
   });
 }
+async function environments(main:HTMLElement,executionView:boolean):Promise<void> {
+  main.append(node("h1",executionView?"执行历史 · 选择环境":"环境管理"));
+  main.append(node("p",executionView
+    ?"根据 API002 的真实环境列表选择执行历史；详细执行操作仍由后续迁移任务接入。"
+    :"状态来自 API002 的权威投影；当前页面先提供安全只读列表，创建/保存/恢复等操作不经旧 SSR 回退。","muted"));
+  const panel=node("section");main.append(panel);
+  await requireData(panel,api.environments,raw=>{
+    const result=projectEnvironments(raw,session!.principal.tenant);
+    if(!result.ok)throw new ApiFailure(503,result.code);
+    const cols=executionView?["环境","状态","检查点","代","操作"] :
+      ["环境","状态","分配资源","检查点","代 / 版本","清理"];
+    const rows=result.environments.map(env=>executionView
+      ? [env.id,env.state,env.checkpointStatus,String(env.generation),"历史详情待迁移"] :
+      [env.id,env.state,env.allocated?"已分配":"未分配",env.checkpointStatus,
+         `${env.generation} / ${env.stateVersion}`,env.purgePending?"清理待执行":"无清理待办"]);
+    panel.replaceChildren(metric("环境记录",String(result.environments.length)),
+      renderTable(cols,rows));
+  });
+}
 async function users(main:HTMLElement):Promise<void> {
   main.append(node("h1","用户管理"));
   const panel=node("section");main.append(panel);
@@ -232,6 +252,8 @@ async function renderRoute():Promise<void> {
     if(btn.dataset.route===safeRoute)btn.setAttribute("aria-current","page");
   const main=layout.querySelector<HTMLElement>("#main")!;
   if(safeRoute==="/jobs")await jobs(main);
+  else if(safeRoute==="/environments")await environments(main,false);
+  else if(safeRoute==="/executions")await environments(main,true);
   else if(safeRoute==="/resources")await resources(main);
   else if(safeRoute==="/settings")await settings(main);
   else if(safeRoute==="/audit")await audit(main);
