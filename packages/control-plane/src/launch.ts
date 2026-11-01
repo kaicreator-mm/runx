@@ -78,23 +78,19 @@ export function buildLaunchSpec(deps: LaunchBuildDeps, input: LaunchBuildInput):
     },
     ttl_minutes: ttlMinutes,
     // §17.2: every managed resource self-describes (deployment/lease/expiry).
-    labels: managedLabels({
-      deployment: config.deployment,
-      leaseId: input.leaseId,
-      tenant: input.tenant,
-      purpose: input.purpose,
-      expiresAt,
-    }),
-    ...(cellNetwork ? {
-      labels: {
-        ...managedLabels({
-          deployment: config.deployment, leaseId: input.leaseId,
-          tenant: input.tenant, purpose: input.purpose, expiresAt,
-        }),
+    labels: {
+      ...managedLabels({
+        deployment: config.deployment,
+        leaseId: input.leaseId,
+        tenant: input.tenant,
+        purpose: input.purpose,
+        expiresAt,
+      }),
+      ...(cellNetwork ? {
         "ecf:cell": cellNetwork.cellId,
         "ecf:cell_revision": cellNetwork.configRevision,
-      },
-    } : {}),
+      } : {}),
+    },
     key_pair_name: null,
     ssh_key: input.sshKey || null,
     user_data: JSON.stringify({
