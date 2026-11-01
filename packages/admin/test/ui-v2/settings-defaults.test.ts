@@ -64,6 +64,11 @@ describe("UX03 Settings real SSR migration", () => {
       provider: "", regions: "",
     })).toEqual({ ok: true, value: { provider: "", regions: [] } });
   });
+  it("keeps legacy versionless Admin POST compatible without weakening validation", () => {
+    const { _form_revision: _old, ...legacy } = valid;
+    expect(parseSubmitDefaultsSettings(providers, legacy)).toEqual({ ok: true, value: { provider: "aliyun", regions: ["cn-shanghai", "ap-southeast-1"] } });
+    expect(parseSubmitDefaultsSettings(providers, { ...legacy, tenant: "foreign" })).toEqual({ ok: false, code: "unknown_field" });
+  });
   it("rejects stale form, provider forgery and unexpected tenant fields", () => {
     expect(parseSubmitDefaultsSettings(providers, { ...valid, _form_revision: "old" }))
       .toEqual({ ok: false, code: "stale_form" });
