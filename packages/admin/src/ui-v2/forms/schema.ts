@@ -23,7 +23,7 @@ interface BaseField {
 
 export type FormField =
   | (BaseField & { kind: "text" | "textarea"; maxLength?: number; minLength?: number })
-  | (BaseField & { kind: "integer"; min?: number; max?: number })
+  | (BaseField & { kind: "integer" | "decimal"; min?: number; max?: number; step?: number })
   | (BaseField & { kind: "select"; emptyLabel?: string; options: readonly { value: string; label: string }[] })
   | (BaseField & { kind: "checkbox" })
   | (BaseField & { kind: "secret-ref" });
@@ -53,6 +53,7 @@ export type FormParseResult =
 const NAME = /^[a-z][a-z0-9_]{0,63}$/;
 const SECRET_REF = /^secret:[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/;
 const INTEGER = /^-?(?:0|[1-9][0-9]*)$/;
+const DECIMAL = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/;
 const MAX_FIELDS = 80;
 
 function invalid(message: string): never {
@@ -81,10 +82,13 @@ export function assertFormDefinition(form: FormDefinition): void {
         }
         options.add(option.value);
       }
-    } else if (field.kind === "integer") {
-      if ((field.min !== undefined && !Number.isSafeInteger(field.min)) ||
-          (field.max !== undefined && !Number.isSafeInteger(field.max)) ||
-          (field.min !== undefined && field.max !== undefined && field.min > field.max)) {
+    } else if (field.kind === "integer" || field.kind === "decimal") {
+      if ((field.min !== undefined && !Number.isFinite(field.min)) ||
+          (field.max !== undefined && !Number.isFinite(field.max)) ||
+          (field.min !== undefined && field.max !== undefined && field.min > field.max) ||
+          (field.kind === "integer" && (field.min !== undefined && !Number.isSafeInteger(field.min) ||
+            field.max !== undefined && !Number.isSafeInteger(field.max))) ||
+          (field.step !== undefined && (!Number.isFinite(field.step) || field.step <= 0))) {
         invalid(`integer bounds: ${field.name}`);
       }
     } else if (field.kind === "text" || field.kind === "textarea") {
@@ -187,12 +191,15 @@ export function parseFormSubmission(form: FormDefinition, input: Record<string, 
     if (!value) continue;
     if (field.kind === "select" && !field.options.some((option) => option.value === value)) {
       errors.push({ field: field.name, code: "invalid_value" });
-    } else if (field.kind === "integer") {
+    } else if (field.kind === "integer" || field.kind === "decimal") {
       const number = Number(value);
-      if (!INTEGER.test(value) || !Number.isSafeInteger(number)) {
+      const valid = field.kind === "integer" ? INTEGER.test(value) && Number.isSafeInteger(number)
+        : DECIMAL.test(value) && Number.isFinite(number);
+      if (!valid) {
         errors.push({ field: field.name, code: "invalid_value" });
       } else if ((field.min !== undefined && number < field.min) ||
-                 (field.max !== undefined && number > field.max)) {
+                 (field.max !== undefined && number > field.max) ||
+                 (field.step !== undefined && Math.abs(number / field.step - Math.round(number / field.step)) > 1e-9)) {
         errors.push({ field: field.name, code: "out_of_range" });
       }
     } else if (field.kind === "secret-ref" && !SECRET_REF.test(value)) {
