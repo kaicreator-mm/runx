@@ -119,6 +119,85 @@ export const CellTopologySchema = z
 export type CellTopology = z.infer<typeof CellTopologySchema>;
 
 // ---------------------------------------------------------------------------
+// C01-PROXY: Owner-approved private Cell proxy endpoint contract (#689/#744)
+// ---------------------------------------------------------------------------
+
+/**
+ * Accept only networks fully contained in RFC1918 private IPv4 space.
+ * CIDRs that include even one public address (including 0.0.0.0/0) fail
+ * closed. Deliberately exclude CGNAT/link-local for this compatibility lane.
+ */
+function isPrivateCellIpv4Cidr(value: string): boolean {
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/.exec(value);
+  if (!match) return false;
+  const octets = match.slice(1, 5).map(Number);
+  const prefix = Number(match[5]);
+  if (octets.some((x) => x > 255) || prefix > 32) return false;
+  const address = ((octets[0]! << 24) | (octets[1]! << 16) | (octets[2]! << 8) | octets[3]!) >>> 0;
+  for (const [base, width] of [[0x0a000000, 8], [0xac100000, 12], [0xc0a80000, 16]] as const) {
+    if (prefix < width) continue;
+    const mask = (0xffffffff << (32 - width)) >>> 0;
+    if ((address & mask) >>> 0 === base) return true;
+  }
+  return false;
+}
+
+export const CellProxyEndpointSchema = z.object({
+  /** Stable per-Cell endpoint identifier, never a command or raw URL. */
+  id: z.string().min(1).max(64).regex(/^[a-z][a-z0-9-]*$/),
+  purpose: z.enum(["http", "https", "registry"]),
+  /** Listener is bound to a concrete private IPv4 on the Cell, never wildcard. */
+  listenHost: z.string().min(7).max(15),
+  listenPort: z.number().int().min(1024).max(65535),
+  /** HTTP CONNECT/forward proxy URL, with no userinfo or secret material. */
+  workerProxyUrl: z.url().max(256),
+  allowedCidrs: z.array(z.string().min(9).max(32)).min(1).max(32),
+  readiness: z.object({
+    path: z.string().min(1).max(128).regex(/^\/[a-zA-Z0-9/_-]*$/),
+    intervalSeconds: z.number().int().min(1).max(300),
+  }).strict(),
+}).strict().superRefine((proxy, ctx) => {
+  if (!isPrivateCellIpv4Cidr(proxy.listenHost + "/32")) {
+    ctx.addIssue({ code: "custom", path: ["listenHost"], message: "Cell proxy listener must bind a private IPv4 host" });
+  }
+  const seen = new Set<string>();
+  for (const [i, cidr] of proxy.allowedCidrs.entries()) {
+    if (!isPrivateCellIpv4Cidr(cidr) || seen.has(cidr)) {
+      ctx.addIssue({ code: "custom", path: ["allowedCidrs", i], message: "proxy source must be a unique private IPv4 CIDR" });
+    }
+    seen.add(cidr);
+  }
+  let url: URL;
+  try {
+    url = new URL(proxy.workerProxyUrl);
+  } catch {
+    ctx.addIssue({ code: "custom", path: ["workerProxyUrl"], message: "proxy must be an absolute HTTP(S) URL" });
+    return;
+  }
+  if (!["http:", "https:"].includes(url.protocol) ||
+      url.username !== "" || url.password !== "" ||
+      url.hostname !== proxy.listenHost || Number(url.port) !== proxy.listenPort ||
+      url.pathname !== "/" || url.search !== "" || url.hash !== "") {
+    ctx.addIssue({
+      code: "custom",
+      path: ["workerProxyUrl"],
+      message: "proxy URL must be credential-free HTTP(S) at the exact private listener host and port",
+    });
+  }
+});
+export type CellProxyEndpoint = z.infer<typeof CellProxyEndpointSchema>;
+
+/** Pure source of proxy env; C02 must use this and not synthesize new trust. */
+export function cellProxyWorkerEnv(profile: Pick<CellProfile, "proxies">): Readonly<Record<string, string>> {
+  const env: Record<string, string> = {};
+  for (const endpoint of profile.proxies ?? []) {
+    if (endpoint.purpose === "http") env.HTTP_PROXY = endpoint.workerProxyUrl;
+    if (endpoint.purpose === "https") env.HTTPS_PROXY = endpoint.workerProxyUrl;
+  }
+  return Object.freeze(env);
+}
+
+// ---------------------------------------------------------------------------
 // Worker profile
 // ---------------------------------------------------------------------------
 
@@ -246,6 +325,8 @@ export const CellProfileSchema = z
     workers: WorkerProfileSchema,
     runtime: RuntimeProfileSchema,
     scaling: ScalingPolicySchema.prefault({}),
+    /** Optional for backward compatible old profile snapshots; [] is the explicit no-proxy form. */
+    proxies: z.array(CellProxyEndpointSchema).max(32).optional(),
     /** Non-secret worker env. Secret-looking keys are rejected, not stripped. */
     env: z.record(z.string(), z.string()).default({}),
   })
@@ -286,6 +367,34 @@ export const CellProfileSchema = z
         path: ["topology", "publicIp"],
         message: `incompatible topology: publicIp egress cannot widen egress class "${cell.topology.egressClass}" (AD-2: none/internal cannot be widened)`,
       });
+    }
+    const proxyIds = new Set<string>();
+    const proxyPorts = new Set<number>();
+    const proxyPurposes = new Set<string>();
+    for (const [i, proxy] of (cell.proxies ?? []).entries()) {
+      if (proxyIds.has(proxy.id) || proxyPorts.has(proxy.listenPort) || proxyPurposes.has(proxy.purpose)) {
+        ctx.addIssue({ code: "custom", path: ["proxies", i], message: "duplicate Cell proxy id, purpose or listener port" });
+      }
+      proxyIds.add(proxy.id);
+      proxyPorts.add(proxy.listenPort);
+      proxyPurposes.add(proxy.purpose);
+    }
+    if ((cell.proxies?.length ?? 0) > 0 &&
+        (cell.topology.egressClass === "none" || cell.topology.egressClass === "internal")) {
+      ctx.addIssue({
+        code: "custom", path: ["proxies"],
+        message: "proxy listeners cannot widen none/internal egress; explicit registries or internet policy required",
+      });
+    }
+    if ((cell.proxies?.length ?? 0) > 0) {
+      for (const key of Object.keys(cell.env)) {
+        if (/^(HTTP|HTTPS|ALL|NO)_PROXY$/i.test(key)) {
+          ctx.addIssue({
+            code: "custom", path: ["env", key],
+            message: "inline worker proxy env conflicts with the canonical typed Cell proxy list",
+          });
+        }
+      }
     }
     for (const key of Object.keys(cell.env)) {
       if (SECRETISH_ENV_KEY_PATTERN.test(key)) {
@@ -367,6 +476,8 @@ export const WorkerLaunchPlanSchema = z
     resources: WorkerResourcesSchema,
     labels: z.record(z.string(), z.string()),
     env: z.record(z.string(), z.string()),
+    /** Immutable endpoint snapshot, absent in legacy plans. */
+    proxies: z.array(CellProxyEndpointSchema).max(32).optional(),
     routePlan: CellRoutePlanSchema,
     sgPlan: CellSecurityGroupPlanSchema,
     requiredCapabilities: z.array(z.string().min(1).max(128)),
@@ -412,7 +523,8 @@ export function buildWorkerLaunchPlan(input: WorkerLaunchPlanInput): WorkerLaunc
     imageRef: profile.workers.imageRef,
     resources: profile.workers.resources,
     labels: profile.workers.labels,
-    env: profile.env,
+    env: { ...profile.env, ...cellProxyWorkerEnv(profile) },
+    ...(profile.proxies == null ? {} : { proxies: profile.proxies }),
     routePlan: input.routePlan ?? { routeTableId: null, entries: [] },
     sgPlan: input.sgPlan ?? {
       securityGroupId: profile.topology.securityGroupId ?? null,
