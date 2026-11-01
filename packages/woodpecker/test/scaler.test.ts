@@ -7,8 +7,8 @@ import { AutoScaler } from "../src/scaler.ts";
 
 const NOW = Date.parse("2026-11-01T00:00:00.000Z");
 const img = `woodpeckerci/woodpecker-agent:v3.18.1@sha256:${"a".repeat(64)}`;
-const selector = { backend: "local", cell: "cell-a", "managed-by": "runx" };
-const foreign = { backend: "local", cell: "cell-b", "managed-by": "runx" };
+const selector = { backend: "local", cell: "cell-a", "managed-by": "runx", arch: "amd64" };
+const foreign = { backend: "local", cell: "cell-b", "managed-by": "runx", arch: "amd64" };
 const older = new Date(NOW - 900_000).toISOString();
 const agent = (id: number, name: string) => ({
   id, name, lastContactUnix: (NOW - 5_000) / 1000, lastWorkUnix: (NOW - 900_000) / 1000,
@@ -59,7 +59,7 @@ describe("C04 scoped acquisition and release", () => {
     expect(result.desired).toBe(1);
     expect(ecf.acquireCalls).toHaveLength(1);
     expect(wp.calls.find((x) => x.method === "createAgent")?.args?.[1]).toEqual({
-      "!backend": "local", "!cell": "cell-a", "!managed-by": "runx",
+      "!backend": "local", "!cell": "cell-a", "!managed-by": "runx", "!arch": "amd64",
     });
     expect(ecf.acquireCalls[0]?.bootstrap.env.WOODPECKER_AGENT_LABELS).toContain("cell=cell-a");
     expect(ecf.acquireCalls[0]?.bootstrap.env.WOODPECKER_AGENT_LABELS).toContain("managed-by=runx");
