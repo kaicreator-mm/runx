@@ -32,7 +32,7 @@ export const registerAdminWebSshRoutes:AdminRouteRegistrar=(app,ctx)=>{
       return reply.send({ok:true,keys,
         schema:{revision:"ssh-key-json-v1",fields:[
           {name:"name",label:"公钥名称",kind:"text",required:true},
-          {name:"publicKey",label:"SSH 公钥",kind:"textarea",required:true},
+          {name:"publicKey",label:"SSH 公钥（单行）",kind:"text",required:true},
           {name:"makeDefault",label:"设为默认",kind:"checkbox"},
         ]},
       });
