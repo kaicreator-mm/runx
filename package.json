@@ -10,7 +10,8 @@
     "test:linux": "node scripts/test-profile.mjs --profile linux",
     "test:windows": "node scripts/test-profile.mjs --profile windows",
     "test:profile-selftest": "node scripts/test-profile.mjs --selftest",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "preflight:admin-web": "node scripts/check-admin-web-syntax.mjs && pnpm --filter @ecf/admin typecheck && pnpm --filter @ecf/admin-web typecheck"
   },
   "devDependencies": {
     "@types/node": "^26.6.2",
