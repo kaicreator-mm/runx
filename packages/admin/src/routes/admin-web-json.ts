@@ -5,6 +5,7 @@
 import type { AdminRouteRegistrar, JobLike } from "../server-context.ts";
 import { readSubmitDefaults } from "../services/submit-defaults.ts";
 import { projectTenantLeases } from "../services/lease-projection.ts";
+import { isAdminRole } from "../users.ts";
 
 function decodeJobs(raw: unknown): JobLike[] | null {
   const rows = Array.isArray(raw) ? raw :
@@ -172,6 +173,50 @@ export const registerAdminWebJsonRoutes: AdminRouteRegistrar = (app, ctx) => {
     store.setSetting("submitDefaults", JSON.stringify(defaults));
     audit(auth,"settings.defaults",provider || "不限","JSON 管理端保存提交默认值");
     return reply.send({ ok: true, defaults });
+  });
+
+  /** Admin-only identity list: never return password hashes or foreign tenants. */
+  app.get("/api/v2/admin/users", async (req, reply) => {
+    noStore(reply);
+    const auth=requireJsonRole("admin")(req,reply);
+    if(!auth)return reply;
+    const tenant=tenantFilter(auth);
+    const users=store.listUsers().filter(user=>user.tenant===tenant)
+      .map(user=>({username:user.username,role:user.role,disabled:user.disabled,createdAt:user.created_at}));
+    return reply.send({ok:true,users,tenant,
+      schema:{revision:"user-create-json-v1",fields:[
+        {name:"username",kind:"text",label:"用户名",required:true},
+        {name:"password",kind:"password",label:"初始密码（至少 8 位）",required:true},
+        {name:"role",kind:"select",label:"角色",required:true,options:[
+          {value:"viewer",label:"只读 Viewer"},
+          {value:"operator",label:"操作员 Operator"},
+          {value:"admin",label:"管理员 Admin"},
+        ]},
+      ]},
+    });
+  });
+
+  app.post("/api/v2/admin/users", async (req, reply) => {
+    noStore(reply);
+    const auth=requireJsonRole("admin")(req,reply);
+    if(!auth)return reply;
+    const raw=(req.body??{}) as Record<string,unknown>;
+    if(Object.keys(raw).some(k=>!["_csrf","revision","username","password","role"].includes(k)) ||
+      raw.revision!=="user-create-json-v1" ||
+      typeof raw.username!=="string" || !/^[A-Za-z0-9_.-]{3,64}$/.test(raw.username) ||
+      typeof raw.password!=="string" || raw.password.length<8 || raw.password.length>1024 ||
+      typeof raw.role!=="string" || !isAdminRole(raw.role)) {
+      return reply.status(400).send({ok:false,error:{code:"invalid_user_form"}});
+    }
+    try {
+      const created=store.createUser(raw.username,raw.password,raw.role,tenantFilter(auth));
+      audit(auth,"user.create",created.username,"新 Admin-Web 创建租户内用户");
+      return reply.status(201).send({ok:true,user:{
+        username:created.username,role:created.role,disabled:created.disabled,createdAt:created.created_at,
+      }});
+    }catch {
+      return reply.status(409).send({ok:false,error:{code:"user_creation_rejected"}});
+    }
   });
 
   app.get("/api/v2/admin/audit", async (req, reply) => {
