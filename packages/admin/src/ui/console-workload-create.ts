@@ -13,11 +13,26 @@ import {
   type RuntimeRevisionRecord,
 } from "@ecf/contracts";
 import { esc, escAttr } from "../pages.ts";
+import { renderDynamicFields } from "../ui-v2/forms/render.ts";
+import type { FormDefinition } from "../ui-v2/forms/schema.ts";
 import type { UiAuth, UiApiCall, UiApiResponse, UiModule } from "./menu.ts";
 
 export const WORKLOAD_CREATE_PATH = "/workloads/new";
 export const ADMIN_JFR_PATH = "/api/v1/jobs/from-revision";
 const MAX_ARGV_LINES = 20;
+
+/** View descriptor only; the exact C01/A01 request parser remains authoritative. */
+const WORKLOAD_UI_FIELDS: FormDefinition = {
+  id: "workload_create", revision: "workload-ui-v2-r1", title: "资源与执行参数",
+  fields: [
+    { name: "cpu", kind: "integer", label: "vCPU", required: true, min: 1, max: 128 },
+    { name: "memory_gib", kind: "decimal", label: "内存 GiB", required: true, min: 0.5, max: 512 },
+    { name: "max_seconds", kind: "integer", label: "最长运行秒数", required: true, min: 1, max: 86400 },
+    { name: "timeout_seconds", kind: "integer", label: "命令超时秒数", required: true, min: 1, max: 86400 },
+    { name: "argv", kind: "textarea", label: "执行参数（每行一个 argv token）", required: true,
+      help: "直接传递 argv；不进行 shell 字符串拼接。最多 20 个参数，由控制面再次验证。" },
+  ],
+};
 
 export interface WorkloadForm {
   revisionId: string;
@@ -118,15 +133,16 @@ export function renderWorkloadCreate(input: {
          <h3>创建负载（基于已验证修订）</h3>
          <p class="muted">幂等键固定为 <code class="mono">${esc(form.idempotencyKey)}</code>；
            网络重试或浏览器再次提交保持同一键，绝不提交自选 OCI 镜像摘要。</p>
-         <div class="form-row" style="display:flex;flex-wrap:wrap;gap:12px">
-           <label>vCPU <input name="cpu" type="number" min="1" max="128" step="1" required value="${field(form, "cpu")}"></label>
-           <label>内存 GiB <input name="memory_gib" type="number" min="0.5" max="512" step="0.5" required value="${field(form, "memoryGiB")}"></label>
-           <label>最长运行秒数 <input name="max_seconds" type="number" min="1" max="86400" step="1" required value="${field(form, "maxSeconds")}"></label>
-           <label>命令超时秒数 <input name="timeout_seconds" type="number" min="1" max="86400" step="1" required value="${field(form, "timeoutSeconds")}"></label>
+         <div class="form-row" style="display:flex;flex-wrap:wrap;gap:12px;align-items:start">
+           ${renderDynamicFields(WORKLOAD_UI_FIELDS, {
+             canSubmit: true,
+             values: {
+               cpu: form.cpu, memory_gib: form.memoryGiB,
+               max_seconds: form.maxSeconds, timeout_seconds: form.timeoutSeconds,
+               argv: form.argv,
+             },
+           })}
          </div>
-         <label>执行参数（每行一个 argv token，不执行 shell 拼接）
-           <textarea name="argv" rows="4" required style="width:100%;max-width:100%;box-sizing:border-box">${esc(form.argv)}</textarea>
-         </label>
          <p class="muted">固定 side_effects=none。租户、角色、镜像仓库及 digest 均由后端权威确定。</p>
          <button type="submit">提交负载（POST，支持无 JavaScript）</button>
        </div>

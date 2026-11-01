@@ -8,6 +8,7 @@ import type { FastifyInstance } from "fastify";
 import { card, esc, escAttr, flash, fmtTime, table } from "../pages.ts";
 import { errFlash, sparkline } from "../views.ts";
 import type { AdminRouteRegistrar } from "../server-context.ts";
+import { RECOMMENDED_INTERVAL_SECONDS, marketPreviewRedirect, parseMarketInterval, renderMarketIntervalForm } from "../ui-v2/market/poller-form.ts";
 
 export const registerMarketRoutes: AdminRouteRegistrar = (app, ctx) => {
   const { store, runtime, requireRole, page, csrfField, audit } = ctx;
@@ -58,21 +59,31 @@ export const registerMarketRoutes: AdminRouteRegistrar = (app, ctx) => {
       sparkline((spotSeries.get(`${r.provider}|${r.region}`) ?? []).slice(-50)),
     ]);
     const isAdmin = auth.user.role === "admin";
-    const controls = isAdmin
-      ? `<div class="form-row">
-          <form method="post" action="/market/poller/start" class="inline">
-            ${csrfField(auth)}
-            轮询间隔 <input name="interval_seconds" type="number" min="30" max="86400" value="${Math.round((saved.intervalSeconds ?? st.intervalMs / 1000))}" required style="width:90px"> 秒
-            <button type="submit">${st.running ? "应用并重启轮询" : "启动轮询"}</button>
-          </form>
-          ${
-            st.running
-              ? `<form method="post" action="/market/poller/stop" class="inline">${csrfField(auth)}<button class="danger" type="submit">停止</button></form>`
-              : ""
-          }
-          <form method="post" action="/market/poller/now" class="inline">${csrfField(auth)}<button class="ghost" type="submit">立即刷新</button></form>
-        </div>`
-      : "";
+    const candidateInterval = Math.round(saved.intervalSeconds ?? st.intervalMs / 1000);
+    const currentInterval = Number.isSafeInteger(candidateInterval) && candidateInterval >= 30 && candidateInterval <= 86400
+      ? candidateInterval : RECOMMENDED_INTERVAL_SECONDS;
+    const previewInterval = Number(q.form_interval);
+    const visibleInterval = q.form_mode === "custom" && Number.isSafeInteger(previewInterval) &&
+      previewInterval >= 30 && previewInterval <= 86400 ? previewInterval : currentInterval;
+    const formMode = q.form_mode === "custom" || q.form_mode === "recommended" ? q.form_mode : undefined;
+    const controls = `
+      ${renderMarketIntervalForm({
+        currentSeconds: visibleInterval,
+        role: auth.user.role,
+        authVia: auth.via,
+        csrf: auth.csrf,
+        running: st.running,
+        ...(formMode === undefined ? {} : { modeOverride: formMode }),
+      })}
+      ${isAdmin ? `<div class="form-row">
+        ${st.running ? `<form method="post" action="/market/poller/stop" class="inline">
+          ${csrfField(auth)}<button class="danger" type="submit">停止轮询</button>
+        </form>` : ""}
+        <form method="post" action="/market/poller/now" class="inline">
+          ${csrfField(auth)}<button class="ghost" type="submit">立即刷新</button>
+        </form>
+      </div>` : ""}
+    `;
     return reply.type("text/html").send(
       page(
         auth,
@@ -96,15 +107,24 @@ export const registerMarketRoutes: AdminRouteRegistrar = (app, ctx) => {
     );
   });
 
+  // Scriptless conditional-field preview: no provider/poller/store mutation.
+  app.post("/market/poller/preview", async (req, reply) => {
+    const auth = requireRole("admin")(req, reply);
+    if (!auth) return reply;
+    const next = marketPreviewRedirect((req.body ?? {}) as Record<string, unknown>);
+    if (!next) return reply.redirect("/market?err=" + encodeURIComponent("表单预览无效，请重新选择轮询模式"));
+    return reply.redirect(next);
+  });
+
   app.post("/market/poller/start", async (req, reply) => {
     const auth = requireRole("admin")(req, reply);
     if (!auth) return reply;
     if (!runtime.marketPoller) return reply.status(404).send({ error: { code: "not_found", message: "market poller not injected" } });
-    const body = (req.body ?? {}) as Record<string, string>;
-    const seconds = Number(body.interval_seconds);
-    if (!Number.isFinite(seconds) || seconds < 30 || seconds > 86400) {
-      return reply.redirect("/market?err=" + encodeURIComponent("轮询间隔需在 30 秒 - 86400 秒之间"));
+    const parsed = parseMarketInterval((req.body ?? {}) as Record<string, unknown>);
+    if (!parsed.ok) {
+      return reply.redirect("/market?err=" + encodeURIComponent("轮询计划无效（" + parsed.code + "），请刷新并重新填写"));
     }
+    const seconds = parsed.seconds;
     runtime.marketPoller.start(seconds * 1000);
     store.setSetting("marketPoller", JSON.stringify({ intervalSeconds: seconds }));
     audit(auth, "market.start", `${seconds}s`, `启动报价轮询（每 ${seconds} 秒一次）`);

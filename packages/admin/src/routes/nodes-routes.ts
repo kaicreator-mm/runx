@@ -8,6 +8,7 @@ import type { FastifyInstance } from "fastify";
 import { esc, escAttr, fmtTime, pill, table, card, flash, refreshButton } from "../pages.ts";
 import { activeLeaseSection, asArray, cpError, errFlash, leaseFeedUnknown, leaseTenant } from "../views.ts";
 import type { AdminRouteRegistrar, LeaseLike } from "../server-context.ts";
+import { parsePoolRegistration, renderPoolRegistrationForm } from "../ui-v2/resources/pool-register.ts";
 
 export const registerNodeRoutes: AdminRouteRegistrar = (app, ctx) => {
   const { runtime, cp, requireRole, tenantFilter, page, csrfField, audit } = ctx;
@@ -80,18 +81,9 @@ export const registerNodeRoutes: AdminRouteRegistrar = (app, ctx) => {
         })()}`
       : "";
 
-    const register = `<details><summary>手动注册一台已有机器到固定池（高级）</summary>
-      <form method="post" action="/pool/register" class="form-row" style="margin-top:10px">
-        ${csrfField(auth)}
-        <input name="node_id" placeholder="node-id" required>
-        <input name="cpu" placeholder="核 CPU" type="number" min="1" required style="width:80px">
-        <input name="memory_gib" placeholder="GB 内存" type="number" min="1" step="0.5" required style="width:90px">
-        <input name="arch" placeholder="x86_64" value="x86_64" style="width:100px">
-        <input name="region" placeholder="区域（可选）">
-        <button type="submit">注册</button>
-      </form>
-      <p class="muted">注册后还需在该机器上运行 <code class="k">ecf agent</code> 它才会真正执行任务。</p>
-    </details>`;
+    const register = renderPoolRegistrationForm({
+      role: auth.user.role, authVia: auth.via, csrf: auth.csrf,
+    });
 
     return reply.type("text/html").send(
       page(
@@ -115,16 +107,13 @@ export const registerNodeRoutes: AdminRouteRegistrar = (app, ctx) => {
   app.post("/pool/register", async (req, reply) => {
     const auth = requireRole("operator")(req, reply);
     if (!auth) return reply;
-    const body = (req.body ?? {}) as Record<string, string>;
+    const parsed = parsePoolRegistration((req.body ?? {}) as Record<string, unknown>);
+    if (!parsed.ok) {
+      return reply.redirect("/nodes?err=" + encodeURIComponent("固定池节点信息无效（" + parsed.code + "）"));
+    }
     try {
-      await cp.registerPoolNode({
-        node_id: body.node_id,
-        name: body.node_id,
-        arch: body.arch || "x86_64",
-        cpu_total: Number(body.cpu),
-        memory_gib_total: Number(body.memory_gib),
-        region: body.region || null,
-      });
+      await cp.registerPoolNode(parsed.value);
+      audit(auth, "pool.register", parsed.value.node_id, "注册固定池节点");
       return reply.redirect("/pool");
     } catch (err) {
       return reply.type("text/html").send(page(auth, "注册失败", "pool", `<div class="flash err">${esc(cpError(err))}</div><p><a href="/pool">返回</a></p>`));

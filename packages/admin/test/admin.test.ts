@@ -722,7 +722,8 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
       expect(page.body).toContain("连接配置");
       expect(page.body).toContain("尚未配置 Woodpecker 连接");
       // 未配置：details 展开引导
-      expect(page.body).toContain('<details open><summary>连接配置</summary>');
+      expect(page.body).toContain('<details data-key="ci-settings" open>');
+      expect(page.body).toContain('<summary>连接配置</summary>');
 
       // start without settings bounces back with an error
       const early = await app.inject({ method: "POST", url: "/woodpecker/scaler/start", headers: { cookie }, payload: { _csrf: csrf } });

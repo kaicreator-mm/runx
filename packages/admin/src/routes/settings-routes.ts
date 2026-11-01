@@ -7,6 +7,7 @@
 import type { FastifyInstance } from "fastify";
 import { esc, escAttr, flash, pill, table } from "../pages.ts";
 import type { AdminStore } from "../users.ts";
+import { parseSubmitDefaultsSettings, renderSubmitDefaultsSettings } from "../ui-v2/settings/submit-defaults.ts";
 import type { AdminRouteRegistrar, SubmitDefaults } from "../server-context.ts";
 
 /** Read the persisted submit-defaults (provider + regions) fail-soft. */
@@ -59,19 +60,13 @@ export const registerSettingsRoutes: AdminRouteRegistrar = (app, ctx) => {
         }`
       : `<h2>SSH 公钥</h2><p class="muted">公钥管理仅在 <code class="k">ecf admin --dev</code> 模式下可用。</p>`;
     const d = readSubmitDefaults(store);
-    const defaultsSection = isAdmin
-      ? `<h2>提交任务的默认值</h2>
-        <form method="post" action="/settings/defaults" class="form-row">
-          ${csrfField(auth)}
-          默认云厂商
-          <select name="provider">
-            <option value="">不限</option>
-            ${(runtime.providers?.length ? runtime.providers : [{ name: "aliyun" }, { name: "tencent" }]).map((p) => `<option value="${escAttr(p.name)}"${d.provider === p.name ? " selected" : ""}>${esc(p.name)}</option>`).join("")}
-          </select>
-          默认区域 <input name="regions" placeholder="留空=主地域；多个逗号分隔" value="${escAttr(d.regions.join(", "))}" style="flex:1;min-width:200px">
-          <button type="submit">保存</button>
-        </form>`
-      : "";
+    const defaultsSection = renderSubmitDefaultsSettings({
+      providers: runtime.providers ?? [],
+      defaults: d,
+      role: auth.user.role,
+      authVia: auth.via,
+      csrf: auth.csrf,
+    });
     return reply.type("text/html").send(
       page(
         auth,
@@ -130,13 +125,13 @@ export const registerSettingsRoutes: AdminRouteRegistrar = (app, ctx) => {
   app.post("/settings/defaults", async (req, reply) => {
     const auth = requireRole("admin")(req, reply);
     if (!auth) return reply;
-    const body = (req.body ?? {}) as Record<string, string>;
-    const regions = (body.regions ?? "")
-      .split(/[,，\s]+/)
-      .map((r) => r.trim())
-      .filter(Boolean);
-    store.setSetting("submitDefaults", JSON.stringify({ provider: body.provider ?? "", regions }));
-    audit(auth, "settings.defaults", body.provider || "不限", `保存提交默认值（默认区域 ${regions.join("、") || "—"}）`);
+    const submitted = parseSubmitDefaultsSettings(runtime.providers ?? [], (req.body ?? {}) as Record<string, unknown>, readSubmitDefaults(store).provider);
+    if (!submitted.ok) {
+      return reply.redirect("/settings?err=" + encodeURIComponent(`表单已失效或字段无效（${submitted.code}），请重新检查并提交`));
+    }
+    const { provider, regions } = submitted.value;
+    store.setSetting("submitDefaults", JSON.stringify(submitted.value));
+    audit(auth, "settings.defaults", provider || "不限", `保存提交默认值（默认区域 ${regions.join("、") || "—"}）`);
     return reply.redirect("/settings?ok=" + encodeURIComponent("提交默认值已保存"));
   });
 };

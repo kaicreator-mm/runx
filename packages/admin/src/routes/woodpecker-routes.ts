@@ -7,7 +7,9 @@
  */
 import type { FastifyInstance } from "fastify";
 import { esc, escAttr, flash, fmtTime, pager, paginate, pill, refreshButton, table } from "../pages.ts";
-import { asArray, errFlash } from "../views.ts";
+import { errFlash } from "../views.ts";
+import { decodeWoodpeckerLeaseFeed } from "../ui-v2/integrations/woodpecker-feed.ts";
+import { renderWoodpeckerConnection } from "../ui-v2/integrations/woodpecker-settings.ts";
 import { WoodpeckerSettingsSchema } from "../server-context.ts";
 import type { AdminRouteRegistrar } from "../server-context.ts";
 import type { WoodpeckerSettings } from "../server-types.ts";
@@ -19,9 +21,13 @@ export const registerWoodpeckerRoutes: AdminRouteRegistrar = (app, ctx) => {
     const auth = requireRole("viewer")(req, reply);
     if (!auth) return reply;
     const q = req.query as Record<string, string>;
-    const leases = asArray<{ lease_id: string; state: string; agent_name?: string | null; resource_class: string; idle_since?: string | null; created_at?: string }>(
-      await cp.listWoodpeckerLeases().catch(() => []),
-    );
+    let feedTransportFailed = false;
+    const rawFeed = await cp.listWoodpeckerLeases().catch(() => {
+      feedTransportFailed = true;
+      return null;
+    });
+    const leaseFeed = decodeWoodpeckerLeaseFeed(rawFeed, feedTransportFailed);
+    const leases = leaseFeed.kind === "ready" ? [...leaseFeed.leases] : [];
     // ③ newest first + paginated
     const ordered = [...leases].sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
     const PAGE_SIZE = 20;
@@ -46,25 +52,9 @@ export const registerWoodpeckerRoutes: AdminRouteRegistrar = (app, ctx) => {
       settings = null;
     }
     const scaler = runtime.ciScaler?.status() ?? null;
-    const isAdmin = auth.user.role === "admin";
-    // S01 (#275): stored secrets are NEVER echoed back into the form (no
-    // apiToken / preProvisionedTokens values in any response). Blank secret
-    // fields on save keep the stored credentials (see POST /woodpecker/settings).
-    const wpSettingsForm = `<form method="post" action="/woodpecker/settings">
-          ${csrfField(auth)}
-          <div class="form-row"><input name="serverUrl" placeholder="服务器地址，如 http://wp-host:8000" value="${escAttr(settings?.serverUrl ?? "")}" required style="flex:1;min-width:260px"></div>
-          <div class="form-row"><input name="agentServerUrl" placeholder="Agent 回连地址（host:9000，不带 http://，容器内 localhost 不通时必填）" value="${escAttr(settings?.agentServerUrl ?? "")}" style="flex:1"></div>
-          <div class="form-row"><input name="apiToken" placeholder="${settings?.apiToken ? "管理 API Token（Bearer）——已配置，留空保持不变" : "管理 API Token（Bearer）"}" value="" style="flex:1"></div>
-          <div class="form-row"><input name="agentImage" placeholder='Agent 镜像（必须 digest 锁定）：woodpeckerci/woodpecker-agent:vX@sha256:…' value="${escAttr(settings?.agentImage ?? "")}" style="flex:1"></div>
-          <div class="form-row"><textarea name="preProvisionedTokens" rows="4" placeholder="预置 Agent 密钥池（可选，一行一个）${settings && settings.preProvisionedTokens.length > 0 ? "——已配置，留空保持不变" : ""}——当 Woodpecker 不支持创建 Agent 的 API 时必填；即在 Woodpecker 侧预先创建的 agent token（WOODPECKER_AGENT_SECRET），一个 Agent 消耗一个"></textarea></div>
-          <div class="form-row"><button type="submit">保存配置</button></div>
-        </form>`;
-    // 已配置则收起（data-key 供局部刷新后恢复开合状态）；未配置展开引导
-    const settingsForm = !isAdmin
-      ? `<h2>连接配置</h2><p class="muted">仅 admin 角色可修改。</p>`
-      : settings
-        ? `<details data-key="ci-settings"><summary>连接配置（已配置，点击修改）</summary>${wpSettingsForm}</details>`
-        : `<details open><summary>连接配置</summary>${wpSettingsForm}</details>`;
+    const settingsForm = renderWoodpeckerConnection({
+      settings, role: auth.user.role, authVia: auth.via, csrfFieldHtml: csrfField(auth),
+    });
     const scalerSection = runtime.ciScaler
       ? `<h2>扩缩容</h2>
         ${scaler?.running ? pill("Running") : pill("idle")}
@@ -89,10 +79,11 @@ export const registerWoodpeckerRoutes: AdminRouteRegistrar = (app, ctx) => {
         ${settings ? "" : `<div class="flash err">尚未配置 Woodpecker 连接——填下方「连接配置」后即可在管理端启停扩缩容。</div>`}
         ${settingsForm}
         ${scalerSection}
-        <h2>执行器租约（${total} 条，倒序）</h2>
+        <h2>执行器租约（${leaseFeed.kind === "ready" ? `${total} 条，倒序` : "状态未知"}）</h2>
         ${refreshButton()}
-        ${table(["租约", "状态", "执行器", "规格", "空闲自", "创建", "操作"], rows)}
-        ${pager("/woodpecker", pageNum, PAGE_SIZE, total)}`,
+        ${leaseFeed.kind === "ready"
+          ? `${table(["租约", "状态", "执行器", "规格", "空闲自", "创建", "操作"], rows)}${pager("/woodpecker", pageNum, PAGE_SIZE, total)}`
+          : `<div class="flash err" role="status">控制面执行器租约状态不可用（${leaseFeed.reason}）。无法确认是否存在运行中的云执行器；请检查控制面连接，不能把未知视为零。</div>`}`,
         true,
       ),
     );
