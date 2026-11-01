@@ -32,6 +32,15 @@ describe("UX03 Admin shell: industry familiar and truthful", () => {
     expect(html).toContain("NOT_CONFIGURED,U-gated");
     expect(html).not.toContain('href="/dependencies/cache"');
   });
+  it("shows a focused login card without authenticated menus or search", () => {
+    const html = layout({ title: "登录" }, '<form method="post" action="/login">登录</form>');
+    expect(html).toContain('class="admin-v2 admin-auth"');
+    expect(html).not.toContain('aria-label="主导航"');
+    expect(html).not.toContain('action="/search"');
+    expect(html).not.toContain('aria-label="面包屑"');
+    expect(html).toContain('action="/login"');
+    expect(ADMIN_SHELL_CSS).toContain(".admin-auth main.admin-content");
+  });
   it("escapes identity and title; legacy content remains provided by page owners", () => {
     const html = layout({
       title: '<img src=x onerror="alert(1)">',
