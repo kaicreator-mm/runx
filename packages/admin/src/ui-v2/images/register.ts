@@ -19,7 +19,7 @@ export function imageRegisterDefinition(providers: readonly { name: string }[]):
     revision: IMAGE_REGISTER_REVISION,
     title: "登记已有云镜像",
     fields: [
-      { name: "provider", kind: "select", label: "云厂商", required: true, options,
+      { name: "provider", kind: "select", label: "云厂商", required: options.length > 0, options,
         emptyLabel: options.length ? "请选择已配置云厂商" : "没有可用云厂商",
         help: "只列出实际配置的云厂商，不会使用演示或虚构配置。" },
       { name: "region", kind: "text", label: "区域标识", required: true, maxLength: 96,
