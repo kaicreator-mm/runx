@@ -150,7 +150,7 @@ export const CellProxyEndpointSchema = z.object({
   listenHost: z.string().min(7).max(15),
   listenPort: z.number().int().min(1024).max(65535),
   /** HTTP CONNECT/forward proxy URL, with no userinfo or secret material. */
-  workerProxyUrl: z.url().max(256),
+  workerProxyUrl: z.string().max(256).url(),
   allowedCidrs: z.array(z.string().min(9).max(32)).min(1).max(32),
   readiness: z.object({
     path: z.string().min(1).max(128).regex(/^\/[a-zA-Z0-9/_-]*$/),
