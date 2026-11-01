@@ -159,7 +159,8 @@ describe("UX02 SSR security and interaction", () => {
     expect(html).toContain("noscript");
     expect(html).toContain('data-when-field="backend"');
     expect(DYNAMIC_FORM_CSS).toContain("max-width:390px");
-    expect(DYNAMIC_FORM_CLIENT_JS).toContain("aria-live");
+    expect(html).toContain('aria-live="polite"');
+    expect(DYNAMIC_FORM_CLIENT_JS).toContain("data-ux-warning");
     expect(formEsc("&<>'\"")).toBe("&amp;&lt;&gt;&#39;&quot;");
   });
 });
