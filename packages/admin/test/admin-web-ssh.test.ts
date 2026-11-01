@@ -61,7 +61,7 @@ describe("Admin-Web SSH keys: no private key / unauthorized runtime side effect"
       const deleted=await app.inject({method:"POST",url:"/api/v2/admin/ssh-keys/delete",
         headers:{cookie},payload:{_csrf:csrf,name:"test-key"}});
       expect(deleted.statusCode).toBe(200);
-      expect(remove).toHaveBeenCalledOnce();
+      expect(remove).toHaveBeenCalledTimes(1);
     }finally{store.close();await app.close();rmSync(dir,{recursive:true,force:true});}
   });
 });
