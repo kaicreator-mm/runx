@@ -64,16 +64,34 @@ export function composeM02McpTools(
   // silently stripping a foreign tenant/Cell would turn a denied request
   // into a valid call under the bound tenant (confused-deputy risk).
   const forbiddenAuthorityFields = {
+    // Both naming conventions are forbidden at the SDK's raw-shape gate.
+    // Otherwise Zod strips the field before CP can inspect its authority.
     tenant: z.never().optional(),
     tenant_id: z.never().optional(),
+    tenantId: z.never().optional(),
     selected_tenant: z.never().optional(),
+    selectedTenant: z.never().optional(),
     effective_tenant: z.never().optional(),
+    effectiveTenant: z.never().optional(),
     deployment: z.never().optional(),
     deployment_id: z.never().optional(),
+    deploymentId: z.never().optional(),
     cell: z.never().optional(),
     cell_id: z.never().optional(),
     cellId: z.never().optional(),
+    cell_profile: z.never().optional(),
+    cellProfile: z.never().optional(),
     provider: z.never().optional(),
+    provider_id: z.never().optional(),
+    providerId: z.never().optional(),
+    principal: z.never().optional(),
+    principal_id: z.never().optional(),
+    principalId: z.never().optional(),
+    role: z.never().optional(),
+    authenticated_principal_tenant: z.never().optional(),
+    authenticatedPrincipalTenant: z.never().optional(),
+    signed_assertion_tenant: z.never().optional(),
+    signedAssertionTenant: z.never().optional(),
   };
 
   const commands: McpToolDefinition = {
