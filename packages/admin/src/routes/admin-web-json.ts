@@ -4,6 +4,7 @@
  */
 import type { AdminRouteRegistrar, JobLike } from "../server-context.ts";
 import { readSubmitDefaults } from "../services/submit-defaults.ts";
+import { projectTenantLeases } from "../services/lease-projection.ts";
 
 function decodeJobs(raw: unknown): JobLike[] | null {
   const rows = Array.isArray(raw) ? raw :
@@ -96,6 +97,22 @@ export const registerAdminWebJsonRoutes: AdminRouteRegistrar = (app, ctx) => {
       return reply.send({ ...outcome, observedAt: new Date().toISOString() });
     } catch {
       return reply.status(503).send({ ok: false, error: { code: "control_plane_unavailable" } });
+    }
+  });
+
+  app.get("/api/v2/admin/leases", async (req, reply) => {
+    noStore(reply);
+    const auth = requireJsonRole("viewer")(req, reply);
+    if (!auth) return reply;
+    if (Object.keys((req.query ?? {}) as Record<string,unknown>).length > 0)
+      return reply.status(400).send({ok:false,error:{code:"invalid_query"}});
+    const tenant = tenantFilter(auth);
+    try {
+      const outcome = projectTenantLeases(await cp.listLeases(),tenant);
+      if (!outcome.ok) return reply.status(503).send({ok:false,error:{code:outcome.code}});
+      return reply.send({ ...outcome,observedAt:new Date().toISOString() });
+    } catch {
+      return reply.status(503).send({ok:false,error:{code:"control_plane_unavailable"}});
     }
   });
 
