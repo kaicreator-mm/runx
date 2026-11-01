@@ -6,7 +6,8 @@
  * M01-HTTP-02, M01-HTTP-03, M01-HTTP-NEG-01 (invalid bearer),
  * M01-HTTP-NEG-02 (missing bearer), M01-HTTP-NEG-03 (unknown path),
  * M01-HTTP-NEG-04 (bounded body), M01-HTTP-NEG-05 (GET on stateless /mcp),
- * M01-HTTP-NEG-06 (unknown tool), M01-STOP-01 (graceful stop).
+ * M01-HTTP-NEG-06 (unknown tool), M01-HTTP-NEG-07 (non-loopback binding),
+ * M01-STOP-01 (graceful stop).
  */
 import { describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -138,6 +139,25 @@ describe("M01 Streamable HTTP /mcp with one loopback token", () => {
       expect(result.isError).toBeFalsy();
       expect(result.structuredContent).toEqual({ echo: "over-http" });
       await client.close();
+    } finally {
+      await handle.close();
+    }
+  });
+
+  it("M01-HTTP-NEG-07: non-loopback and wildcard hosts fail before socket bind", async () => {
+    const token = createLoopbackToken();
+    // Never open a public interface even if the caller possesses a token.
+    for (const host of ["0.0.0.0", "::", "192.0.2.1", "2001:db8::1", "127.0.0.1.example.net", "127.0.0.256", ""]) {
+      await expect(startMcpHttpServer({ token, tools: [echoTool], host })).rejects.toMatchObject({
+        code: "MCP_NON_LOOPBACK_ADDRESS",
+      });
+    }
+    // Exact loopback retains the established positive behavior.
+    const handle = await startMcpHttpServer({ token, tools: [echoTool], host: "127.0.0.1" });
+    try {
+      expect(handle.host).toBe("127.0.0.1");
+      const response = await postMcp(handle.url, { authorization: `Bearer ${token}` }, INITIALIZE_BODY);
+      expect(response.status).toBe(200);
     } finally {
       await handle.close();
     }
