@@ -1,0 +1,33 @@
+schema: ads/dispatch/v1
+dispatch_id: runx-v063-M02-web-builder-r1
+repository: kaicreator-mm/runx
+version: v0.6.3
+task: "#656"
+role: builder
+execution_profile: WEB_BUILDER
+execution_environment: WEB
+scheduler_origin: WEB
+branch: task/v0.6.3-m02-cp-mcp-composition-web-r1
+expected_base_sha: c34592dd018a1cbb20605dd6aad8e57f8fc4e849
+pinned_standard_revision: 2c395c55569fe2edf3f4135f12d3d069e526d0b7
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+dispatch_state: READY
+task_pack_ref: https://github.com/kaicreator-mm/runx/blob/100dcf44a126669f92ba744a8e90a7cec92165cb/docs/implementation/v0.6.3/TASK-PACKS.md
+frozen_task_pack_blob: add2117e1b5279bac9449b4e472bdf292a9ee120
+frozen_task_dag_blob: fa82c06c1617b6ab79c567d347732597aec8eaca
+required_native_blocked_by: ["#649", "#648", "#654"]
+allowed_write_set:
+  - "packages/cli/src/commands/mcp.ts"
+  - "packages/cli/src/main.ts"
+  - "packages/cli/src/mcp-composition.ts"
+  - "packages/cli/package.json"
+  - "pnpm-lock.yaml"
+  - "packages/control-plane/src/server.ts"
+  - "packages/control-plane/src/index.ts"
+  - "packages/mcp/src/ports.ts"
+  - "packages/mcp/test/composition.test.ts"
+goal: "Compose trusted real CP command/query and durable operation ports through an official SDK MCP loopback server, no provider authority in MCP package."
+acceptance: "Live CP composition with fixed trusted tenant and internal HMAC, restart preserving authoritative state, typed M03/M04 independent extension ports, workspace dependency."
+validation: "CLI/CP/MCP Node>=24 typechecks, fake and actual in-process composition integration tests, independent exact HEAD review, post-merge Woodpecker; no unexecuted gate is PASS."
+effects: source/fake-only; no main/cloud/paid/prod/Inbox
+claim_status: NOT_CLAIMED
