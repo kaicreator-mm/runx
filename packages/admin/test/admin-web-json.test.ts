@@ -12,6 +12,7 @@ describe("SEP02 Admin-Web JSON-only boundary", () => {
       dbPath:join(dir,"admin.sqlite"),
       bootstrapPassword:"valid-password-for-test",
     },{
+      providers: [{name:"aliyun",real:true}],
       v06Projection:()=>({
         deployment_id:"deployment",effective_tenant:"default",public_exposure_enabled:false,
         capabilities:[{label:"MCP",configured:false,qualification:"NOT_QUALIFIED_DISABLED",health:"UNKNOWN"}],
@@ -45,6 +46,30 @@ describe("SEP02 Admin-Web JSON-only boundary", () => {
       const capabilities=await app.inject({method:"GET",url:"/api/v2/admin/capabilities",headers:{cookie}});
       expect(capabilities.statusCode).toBe(200);
       expect(capabilities.json()).toMatchObject({ok:true,capabilities:[{label:"MCP",health:"UNKNOWN"}]});
+      const getSettings=await app.inject({method:"GET",url:"/api/v2/admin/settings/defaults",headers:{cookie}});
+      expect(getSettings.statusCode).toBe(200);
+      expect(getSettings.json()).toMatchObject({ok:true,providers:["aliyun"],schema:{revision:"submit-defaults-json-v1"}});
+      const deniedSettings=await app.inject({method:"POST",url:"/api/v2/admin/settings/defaults",headers:{cookie},
+        payload:{revision:"submit-defaults-json-v1",provider:"aliyun",regions:"cn-hongkong"}});
+      expect(deniedSettings.statusCode).toBe(403);
+      expect(deniedSettings.headers["content-type"]).toContain("application/json");
+      const forgedProvider=await app.inject({method:"POST",url:"/api/v2/admin/settings/defaults",headers:{cookie},
+        payload:{_csrf:csrf,revision:"submit-defaults-json-v1",provider:"other",regions:"cn-hongkong"}});
+      expect(forgedProvider.statusCode).toBe(422);
+      const saved=await app.inject({method:"POST",url:"/api/v2/admin/settings/defaults",headers:{cookie},
+        payload:{_csrf:csrf,revision:"submit-defaults-json-v1",provider:"aliyun",regions:"cn-hongkong"}});
+      expect(saved.statusCode).toBe(200);
+      expect(saved.json()).toMatchObject({ok:true,defaults:{provider:"aliyun",regions:["cn-hongkong"]}});
+      expect(JSON.parse(store.getSetting("submitDefaults")??"{}")).toEqual({provider:"aliyun",regions:["cn-hongkong"]});
+      store.setSetting("submitDefaults",JSON.stringify({provider:"removed",regions:[]}));
+      const staleGet=await app.inject({method:"GET",url:"/api/v2/admin/settings/defaults",headers:{cookie}});
+      expect(staleGet.json().schema.fields.some((f:{name:string})=>f.name==="confirmReplaceStale")).toBe(true);
+      const stalePost=await app.inject({method:"POST",url:"/api/v2/admin/settings/defaults",headers:{cookie},
+        payload:{_csrf:csrf,revision:"submit-defaults-json-v1",provider:"",regions:""}});
+      expect(stalePost.statusCode).toBe(409);
+      const confirmed=await app.inject({method:"POST",url:"/api/v2/admin/settings/defaults",headers:{cookie},
+        payload:{_csrf:csrf,revision:"submit-defaults-json-v1",provider:"",regions:"",confirmReplaceStale:true}});
+      expect(confirmed.statusCode).toBe(200);
       const invalidJobs=await app.inject({method:"GET",url:"/api/v2/admin/jobs?tenant=foreign",headers:{cookie}});
       expect(invalidJobs.statusCode).toBe(400);
       const noCsrf=await app.inject({method:"POST",url:"/api/v2/admin/logout",headers:{cookie},payload:{}});
