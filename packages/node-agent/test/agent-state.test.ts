@@ -788,6 +788,35 @@ describe("restore end-to-end", () => {
     });
   });
 
+  it("rejects truncated or same-size tampered COMPLETE artifacts without replacing the live DB", async () => {
+    for (const mode of ["truncated", "same-size-modified"] as const) {
+      await withHarness(async (h) => {
+        insertRow(h.db, "original snapshot");
+        const snapshot = await takeSnapshot(h);
+        const remotePath = path.join(h.nfsRoot, snapshot.artifact_path);
+        const original = await readFile(remotePath);
+        if (mode === "truncated") {
+          await writeFile(remotePath, original.subarray(0, Math.max(1, original.length - 32)));
+        } else {
+          const changed = Buffer.from(original);
+          changed[Math.floor(changed.length / 2)] ^= 1;
+          await writeFile(remotePath, changed);
+          expect((await fsStat(remotePath)).size).toBe(original.length);
+        }
+
+        const liveDbPath = path.join(h.root, "resume-target.db");
+        const previous = Buffer.from("existing live database is never overwritten");
+        await writeFile(liveDbPath, previous);
+        await expectAgentStateError(
+          restoreLastConsistentSnapshot({ nfsRoot: h.nfsRoot, manifest: h.manifest, targetDbPath: liveDbPath }),
+          "ARTIFACT_CORRUPT",
+        );
+        expect(await readFile(liveDbPath)).toEqual(previous);
+        expect(existsSync(`${liveDbPath}.${process.pid}.tmp`)).toBe(false);
+      });
+    }
+  });
+
   it("rejects with NO_CONSISTENT_SNAPSHOT when only INCOMPLETE records exist", async () => {
     await withHarness(async (h) => {
       expect(await restoreAgentStateError(h)).toBe("NO_CONSISTENT_SNAPSHOT");
