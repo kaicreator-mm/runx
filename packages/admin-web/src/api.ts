@@ -25,6 +25,7 @@ export interface SettingsFeed {
   ok: true; defaults: {provider:string;regions:string[]}; providers:string[];
   schema:{revision:string;fields:readonly {name:string;label:string;kind:"select"|"text"|"checkbox";options?:readonly {value:string;label:string}[]}[]};
 }
+export interface AuditFeed { ok:true; entries:{at:string;actor:string;action:string;target:string;detail:string}[] }
 export interface Summary { jobs_total: number; by_state: Record<string, number>; at: string }
 export class ApiFailure extends Error {
   constructor(readonly status: number, readonly code: string) { super(code); }
@@ -59,6 +60,7 @@ export const api = {
   summary: () => requestJson<Summary>("/api/v2/admin/summary"),
   jobs: (state = "") => requestJson<JobFeed>("/api/v2/admin/jobs" + (state ? "?state=" + encodeURIComponent(state) : "")),
   capabilities: () => requestJson<CapabilityFeed>("/api/v2/admin/capabilities"),
+  audit: () => requestJson<AuditFeed>("/api/v2/admin/audit"),
   settings: () => requestJson<SettingsFeed>("/api/v2/admin/settings/defaults"),
   saveSettings: (body: { _csrf: string; revision: string; provider: string; regions: string; confirmReplaceStale: boolean }) =>
     requestJson<{ok:true}>("/api/v2/admin/settings/defaults", { method:"POST", body }),
