@@ -30,9 +30,17 @@ export interface EffectiveCellComposition {
  * The captured profile is re-parsed and copied, so config reloads cannot
  * retroactively alter an existing lease launch plan.
  */
+function deepFreezeValue<T>(input: T): T {
+  if (input !== null && typeof input === "object" && !Object.isFrozen(input)) {
+    for (const value of Object.values(input as object)) deepFreezeValue(value);
+    Object.freeze(input);
+  }
+  return input;
+}
+
 export function resolveEffectiveCell(config: CliConfig): EffectiveCellComposition | null {
   if (config.cell == null) return null;
-  const profile = CellProfileSchema.parse(config.cell);
+  const profile = deepFreezeValue(CellProfileSchema.parse(config.cell));
 
   // These legacy CP settings still have direct effects. A contradictory Cell
   // must fail before either Admin or CP composes, not silently allow a split
@@ -61,7 +69,7 @@ export function resolveEffectiveCell(config: CliConfig): EffectiveCellCompositio
   }
 
   const configRevision = effectiveCellRevision(profile);
-  const diagnostics = Object.freeze({
+  const diagnostics = deepFreezeValue({
     ...redactCellProfileForEvidence(profile),
     configRevision,
   });
