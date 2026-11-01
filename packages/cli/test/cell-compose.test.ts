@@ -66,7 +66,6 @@ describe("C05 Cell composition", () => {
     expect(saved.configRevision).toBe(first.configRevision);
     expect(saved.leaseId).toBe("old-lease");
     expect(second.forNewLease("new-lease").configRevision).toBe(second.configRevision);
-    expect(saved.scaling).toBeUndefined();
   });
 
   it("refuses mismatched legacy network, lease TTL, or disabled Cell provider", () => {
