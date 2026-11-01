@@ -1,13 +1,13 @@
 import { api, ApiFailure } from "./api.js";
-import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed } from "./api.js";
+import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed } from "./api.js";
 import { renderUiForm } from "./form.js";
 
 const root = document.querySelector<HTMLElement>("#app");
 if (!root) throw Error("Admin-Web root not found");
 let session: Bootstrap | null = null;
-type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit";
+type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit" | "/resources";
 const ROUTES: Readonly<Record<Route,string>> = {
-  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志",
+  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease",
 };
 function node<K extends keyof HTMLElementTagNameMap>(tag: K,text?:string,className?:string): HTMLElementTagNameMap[K] {
   const el=document.createElement(tag);
@@ -135,6 +135,23 @@ async function capabilities(main:HTMLElement):Promise<void> {
       renderTable(["能力","配置","资格","健康","证据"],rows));
   });
 }
+async function resources(main:HTMLElement):Promise<void> {
+  main.append(node("h1","资源与租约"));
+  main.append(node("p","仅展示当前租户的真实 Lease。控制面不可用或租户归属不明时拒绝显示假空列表。","muted"));
+  const panel=node("section");
+  main.append(panel);
+  await requireData<LeaseFeed>(panel,api.leases,data=>{
+    if (!Array.isArray(data.leases) || !data.observedAt) throw Error("invalid_leases");
+    const counts=new Map<string,number>();
+    for(const lease of data.leases) counts.set(lease.state,(counts.get(lease.state)??0)+1);
+    const cards=node("div",undefined,"cards");
+    cards.append(metric("当前租户租约",String(data.leases.length)));
+    for(const [state,count] of counts)cards.append(metric(state,String(count)));
+    const rows=data.leases.map(l=>[l.id,l.state,l.provider,l.resourceClass,l.region??"未知",l.expiresAt??"未知"]);
+    panel.replaceChildren(node("p",`观测时间：${data.observedAt}`,"muted"),cards,
+      renderTable(["租约 ID","状态","云厂商","资源类型","区域","到期时间"],rows));
+  });
+}
 async function settings(main:HTMLElement):Promise<void> {
   main.append(node("h1","系统设置"));
   const panel=node("section",undefined,"panel");main.append(panel);
@@ -190,6 +207,7 @@ async function renderRoute():Promise<void> {
     if(btn.dataset.route===safeRoute)btn.setAttribute("aria-current","page");
   const main=layout.querySelector<HTMLElement>("#main")!;
   if(safeRoute==="/jobs")await jobs(main);
+  else if(safeRoute==="/resources")await resources(main);
   else if(safeRoute==="/settings")await settings(main);
   else if(safeRoute==="/audit")await audit(main);
   else if(safeRoute==="/capabilities")await capabilities(main);
