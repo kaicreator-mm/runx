@@ -94,11 +94,15 @@ export const registerAdminWebJsonRoutes: AdminRouteRegistrar = (app, ctx) => {
     noStore(reply);
     const auth = requireJsonRole("viewer")(req, reply);
     if (!auth) return reply;
-    return reply.send({ ok: true, defaults: readSubmitDefaults(store), providers: knownProviderNames(),
+    const defaults = readSubmitDefaults(store);
+    const providers = knownProviderNames();
+    const stale = Boolean(defaults.provider && !providers.includes(defaults.provider));
+    return reply.send({ ok: true, defaults, providers,
       schema: { revision: "submit-defaults-json-v1",
         fields: [
-          { name: "provider", label: "默认云厂商", kind: "select", options: knownProviderNames().map(value => ({value,label:value})) },
+          { name: "provider", label: "默认云厂商", kind: "select", options: providers.map(value => ({value,label:value})) },
           { name: "regions", label: "默认区域（逗号分隔）", kind: "text", maxLength: 1024 },
+          ...(stale ? [{ name: "confirmReplaceStale", label: "确认替换已失效的默认云厂商", kind: "checkbox" }] : []),
         ],
       },
     });
