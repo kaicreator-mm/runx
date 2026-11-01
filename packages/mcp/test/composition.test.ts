@@ -13,8 +13,7 @@ import { startMcpHttpServer } from "../src/index.ts";
 import type { ControlPlane } from "../../control-plane/src/server.ts";
 import { createV06CommandService } from "../../control-plane/src/v06-command-service.ts";
 import { composeM02McpTools } from "../../cli/src/mcp-composition.ts";
-import { buildSystem } from "../../cli/src/compose.ts";
-import { loadConfig } from "../../cli/src/config.ts";
+import { makeHarness, makeSpec } from "../../control-plane/test/fakes.ts";
 
 function client() {
   return new Client({ name: "m02-integration-test", version: "0.6.3" });
@@ -148,51 +147,68 @@ describe("M02 trusted CP command/query + official MCP SDK", () => {
     }
   });
 
-  it("uses the actual file-backed CP store and preserves durable service state across restart", async () => {
+  it("persists an actual MCP-command-created job across real CP restart, preserving idempotency", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "runx-m02-"));
     const dbPath = path.join(dir, "real-cp.sqlite");
-    const config = loadConfig("", {}, {
-      deployment: "deployment-a", tenant: "tenant-a", dbPath,
-      providers: { fake: true }, storage: { scheme: "mem" },
-      v06: { workspace: { enabled: true, profileRef: "approved-workspace-profile" } },
-    }).config;
-    const read = async (system: ReturnType<typeof buildSystem>) => {
-      const tools = composeM02McpTools(system.cp).tools;
-      const query = tools.find(t => t.name === "v06_query");
-      expect(query).toBeDefined();
-      return query!.run({ kind: "service.status", resource_ref: "service-1" });
+    const makeRealCp = () => makeHarness({
+      dbPath, deployment: "deployment-a", effectiveTenant: "tenant-a",
+    }, {
+      v06DeploymentDomain: { tenant: "tenant-a", deployment_id: "deployment-a" },
+    });
+    const spec = makeSpec({
+      job: { tenant: "tenant-a", idempotency_key: "m02-job-1" },
+    });
+    const command = {
+      kind: "job.submit",
+      request_id: "req-m02-1",
+      idempotency_key: "m02-submit-1",
+      input: spec,
     };
+    let jobId = "";
     try {
-      const a = buildSystem(config, { env: {} });
+      const a = makeRealCp();
       try {
         expect(a.cp.config.dbPath).toBe(dbPath);
-        a.cp.store.createV06ProductRecord({
-          effective_tenant: "tenant-a", record_kind: "service",
-          record_id: "service-1", state: "READY",
-          payload: { generation: 1 },
-          create_request_key: "m02-record-1",
-          created_at: "2026-11-01T00:00:00Z",
-          updated_at: "2026-11-01T00:00:00Z",
+        const tools = composeM02McpTools(a.cp).tools;
+        const submit = tools.find(t => t.name === "v06_command")!;
+        const result = await submit.run(command);
+        expect(result).toMatchObject({
+          result: { status: "OK", outcome: { phase: "ADMITTED" } },
         });
-        expect(await read(a)).toMatchObject({
-          result: { status: "OK", result: { state: "READY", payload: { generation: 1 } } },
+        const job = a.store.getJobByIdempotencyKey("tenant-a", "m02-job-1");
+        expect(job).toBeDefined();
+        jobId = job!.job_id;
+        const query = tools.find(t => t.name === "v06_query")!;
+        const read = await query.run({ kind: "job.status", resource_ref: jobId });
+        expect(read).toMatchObject({
+          result: { status: "OK", result: { job: { job_id: jobId } } },
         });
       } finally {
-        await a.dispose();
+        await a.cp.close();
       }
-      const b = buildSystem(config, { env: {} });
+      const b = makeRealCp();
       try {
-        expect(await read(b)).toMatchObject({
-          result: { status: "OK", result: { record_id: "service-1", state: "READY" } },
+        const tools = composeM02McpTools(b.cp).tools;
+        const query = tools.find(t => t.name === "v06_query")!;
+        const afterRestart = await query.run({ kind: "job.status", resource_ref: jobId });
+        expect(afterRestart).toMatchObject({
+          result: { status: "OK", result: { job: { job_id: jobId } } },
         });
-        const wrong = { ...b.cp, config: { ...b.cp.config, effectiveTenant: "foreign" } };
-        expect(() => composeM02McpTools(wrong)).not.toThrow();
-        // The CP service still enforces the original deployment tenant,
-        // even when a forged outer adapter config is injected into a test.
-        const forged = composeM02McpTools(wrong).tools.find(t => t.name === "v06_query")!;
-        await expect(forged.run({ kind: "service.status", resource_ref: "service-1" })).rejects.toThrow();
+        const replay = await tools.find(t => t.name === "v06_command")!.run(command);
+        expect(replay).toMatchObject({
+          result: { status: "OK", outcome: { operation_id: jobId } },
+        });
+        expect(b.store.getJobByIdempotencyKey("tenant-a", "m02-job-1")?.job_id).toBe(jobId);
+        const forgedCp = {
+          ...b.cp,
+          config: { ...b.cp.config, effectiveTenant: "foreign" },
+        };
+        const forgedQuery = composeM02McpTools(forgedCp).tools.find(t => t.name === "v06_query")!;
+        await expect(forgedQuery.run({
+          kind: "job.status", resource_ref: jobId,
+        })).rejects.toThrow();
       } finally {
-        await b.dispose();
+        await b.cp.close();
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
