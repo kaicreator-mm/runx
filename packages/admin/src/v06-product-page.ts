@@ -49,6 +49,11 @@ export function renderV06ProductPage(input: V06ProductPageInput): string {
 }
 
 export function renderV06ProductBody(input: V06ProductPageInput): string {
+  const qualified = input.capabilities.filter((item) =>
+    item.configured && item.qualification === "QUALIFIED" && item.health === "HEALTHY").length;
+  const unavailable = input.capabilities.filter((item) =>
+    item.qualification === "NOT_QUALIFIED_DISABLED" || item.health === "UNAVAILABLE").length;
+  const notVerified = input.capabilities.length - qualified - unavailable;
   const rows = input.capabilities.map((item) => `
     <tr>
       <td>${esc(item.label)}</td>
@@ -60,6 +65,7 @@ export function renderV06ProductBody(input: V06ProductPageInput): string {
       <td>${esc(item.evidence_ref ?? "—")}</td>
     </tr>`).join("");
 
+  const displayRows = rows || `<tr><td colspan="7" class="muted">未收到能力投影记录；不能据此推断能力可用或已禁用。</td></tr>`;
   const ingress = input.ingress_provider == null
     ? "未配置"
     : `${esc(input.ingress_provider)} → ${esc(input.approved_cell_ingress_identity_ref ?? "未绑定 guard")}`;
@@ -70,10 +76,18 @@ export function renderV06ProductBody(input: V06ProductPageInput): string {
         <div class="card"><div class="lbl">Effective tenant</div><div>${esc(input.effective_tenant)}</div></div>
         <div class="card"><div class="lbl">Ingress</div><div>${ingress}</div></div>
       </div>
-      <p>配置存在不代表能力已资格化；UNKNOWN / UNAVAILABLE / NOT_QUALIFIED_DISABLED 会如实展示。</p>
+      <section aria-label="能力资格摘要">
+        <div class="cards">
+          <div class="card"><div class="num">${input.capabilities.length}</div><div class="lbl">收到的能力记录</div></div>
+          <div class="card"><div class="num">${qualified}</div><div class="lbl">已资格化且健康</div></div>
+          <div class="card"><div class="num">${unavailable}</div><div class="lbl">不可用或已禁用</div></div>
+          <div class="card"><div class="num">${notVerified}</div><div class="lbl">未知 / 证据不足 / 未配置</div></div>
+        </div>
+      </section>
+      <p class="muted">配置存在不代表能力已资格化。UNKNOWN、UNAVAILABLE 和 NOT_QUALIFIED_DISABLED 必须保留原有证据语义；仅健康且资格化的记录计入可用。</p>
       <div class="table-wrap"><table>
-        <thead><tr><th>能力</th><th>配置</th><th>资格</th><th>健康</th><th>结论</th><th>Profile</th><th>Evidence</th></tr></thead>
-        <tbody>${rows}</tbody>
+        <caption class="muted">来自当前部署的权威只读能力投影</caption><thead><tr><th>能力</th><th>配置</th><th>资格</th><th>健康</th><th>结论</th><th>Profile</th><th>Evidence</th></tr></thead>
+        <tbody>${displayRows}</tbody>
       </table></div>
       <h2>Service 公网暴露</h2>
       <p>${input.public_exposure_enabled
