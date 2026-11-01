@@ -34,17 +34,18 @@ export function renderMarketIntervalForm(input: {
   authVia: "session" | "token";
   csrf: string;
   running: boolean;
+  modeOverride?: "recommended" | "custom";
 }): string {
   const custom = input.currentSeconds !== RECOMMENDED_INTERVAL_SECONDS;
   const permitted = input.role === "admin" && input.authVia === "session";
   const form = renderDynamicForm(marketIntervalDefinition, {
-    action: "/market/poller/start",
+    action: "/market/poller/start", previewAction: "/market/poller/preview",
     csrfToken: permitted ? input.csrf : "",
     canSubmit: permitted,
     submitLabel: input.running ? "应用并重新启动轮询" : "启动轮询",
     disabledReason: "仅具有交互式会话的管理员可以修改报价轮询。",
     values: {
-      interval_mode: custom ? "custom" : "recommended",
+      interval_mode: input.modeOverride ?? (custom ? "custom" : "recommended"),
       interval_seconds: String(input.currentSeconds),
     },
   });
@@ -75,4 +76,19 @@ export function parseMarketInterval(
     }
   }
   return { ok: false, code: "invalid_value" };
+}
+
+/** Preview changes form appearance only, never invokes CP/provider/marketPoller. */
+export function marketPreviewRedirect(body: Record<string, unknown>): string | null {
+  if (body["_form_revision"] !== MARKET_FORM_REVISION) return null;
+  const mode = body["interval_mode"];
+  if (mode !== "recommended" && mode !== "custom") return null;
+  for (const key of Object.keys(body)) {
+    if (!["_csrf", "_form_revision", "interval_mode", "interval_seconds"].includes(key)) return null;
+  }
+  const raw = body["interval_seconds"];
+  const candidate = typeof raw === "string" && /^(?:0|[1-9][0-9]*)$/.test(raw) ? Number(raw) : RECOMMENDED_INTERVAL_SECONDS;
+  const seconds = Number.isSafeInteger(candidate) && candidate >= 30 && candidate <= 86400
+    ? candidate : RECOMMENDED_INTERVAL_SECONDS;
+  return "/market?form_mode=" + mode + "&form_interval=" + seconds;
 }
