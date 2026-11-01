@@ -1,0 +1,12 @@
+when:
+  - event: push
+    branch: debug/v0.6.3-ui-forms-files-r0
+steps:
+  - name: diagnose-schema
+    image: /bin/bash
+    commands:
+      - test "$CI_COMMIT_BRANCH" = "debug/v0.6.3-ui-forms-files-r0"
+      - export COREPACK_ENV_FILE=0 COREPACK_NPM_REGISTRY=http://host.docker.internal:14873 npm_config_registry=http://host.docker.internal:14873
+      - corepack prepare pnpm@10.15.1 --activate
+      - corepack pnpm install --frozen-lockfile
+      - 'set +e; corepack pnpm --filter @ecf/admin typecheck > "/tmp/runx-ui-schema-$CI_PIPELINE_NUMBER.log" 2>&1; RC=$?; set -e; if [ "$RC" -eq 0 ]; then exit 0; fi; if grep -Eq "(src/ui-v2/forms/schema.ts).*error TS[0-9]+" "/tmp/runx-ui-schema-$CI_PIPELINE_NUMBER.log"; then exit 1; fi; exit 0'
