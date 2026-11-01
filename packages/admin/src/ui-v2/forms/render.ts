@@ -69,7 +69,10 @@ function fieldControl(field: FormField, values: Readonly<Record<string, unknown>
   if (field.kind === "secret-ref") {
     return `<input type="text" id="${id}" name="${name}"${aria}${required}${disabledAttr} value="" autocomplete="off" spellcheck="false" placeholder="secret:reference" data-secret-ref>`;
   }
-  return `<input type="text" id="${id}" name="${name}"${aria}${required}${disabledAttr} value="${formEsc(value)}"${field.maxLength !== undefined ? ` maxlength="${field.maxLength}"` : ""}>`;
+  if (field.kind === "text") {
+    return `<input type="text" id="${id}" name="${name}"${aria}${required}${disabledAttr} value="${formEsc(value)}"${field.maxLength !== undefined ? ` maxlength="${field.maxLength}"` : ""}>`;
+  }
+  throw new Error("unsupported form field kind");
 }
 
 /**
