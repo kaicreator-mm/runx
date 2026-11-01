@@ -1,0 +1,86 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { createAdminServer } from "../src/server.ts";
+import { projectScopedJobList } from "../src/routes/admin-web-json.ts";
+
+describe("SEP02 Admin-Web JSON-only boundary", () => {
+  it("JSON login shares session guard, CSRF, tenant and logout invalidation", async () => {
+    const dir=mkdtempSync(join(tmpdir(),"runx-admin-web-"));
+    const {app,store}=createAdminServer({
+      dbPath:join(dir,"admin.sqlite"),
+      bootstrapPassword:"valid-password-for-test",
+    },{
+      v06Projection:()=>({
+        deployment_id:"deployment",effective_tenant:"default",public_exposure_enabled:false,
+        capabilities:[{label:"MCP",configured:false,qualification:"NOT_QUALIFIED_DISABLED",health:"UNKNOWN"}],
+      }),
+    });
+    try{
+      await app.ready();
+      const anonymous=await app.inject({method:"GET",url:"/api/v2/admin/bootstrap"});
+      expect(anonymous.statusCode).toBe(401);
+      expect(anonymous.headers["content-type"]).toContain("application/json");
+      const deniedOrigin=await app.inject({
+        method:"POST",url:"/api/v2/admin/login",
+        headers:{origin:"https://evil.example",host:"localhost:80"},
+        payload:{username:"admin",password:"valid-password-for-test"},
+      });
+      expect(deniedOrigin.statusCode).toBe(403);
+      const bad=await app.inject({method:"POST",url:"/api/v2/admin/login",
+        payload:{username:"admin",password:"wrong"}});
+      expect(bad.statusCode).toBe(401);
+      const logged=await app.inject({method:"POST",url:"/api/v2/admin/login",
+        payload:{username:"admin",password:"valid-password-for-test"}});
+      expect(logged.statusCode).toBe(200);
+      expect(logged.headers["content-type"]).toContain("application/json");
+      const cookie=String(logged.headers["set-cookie"]).split(";")[0]!;
+      expect(cookie).toMatch(/^ecf_session=/);
+      expect(JSON.stringify(logged.json())).not.toContain("valid-password-for-test");
+      const boot=await app.inject({method:"GET",url:"/api/v2/admin/bootstrap",headers:{cookie}});
+      expect(boot.statusCode).toBe(200);
+      expect(boot.headers["cache-control"]).toBe("no-store");
+      expect(boot.json()).toMatchObject({ok:true,session:true,
+        principal:{username:"admin",role:"admin"}});
+      const csrf=boot.json().csrfToken as string;
+      expect(csrf.length).toBeGreaterThan(5);
+      const capabilities=await app.inject({method:"GET",url:"/api/v2/admin/capabilities",headers:{cookie}});
+      expect(capabilities.statusCode).toBe(200);
+      expect(capabilities.json()).toMatchObject({ok:true,capabilities:[{label:"MCP",health:"UNKNOWN"}]});
+      const invalidJobs=await app.inject({method:"GET",url:"/api/v2/admin/jobs?tenant=foreign",headers:{cookie}});
+      expect(invalidJobs.statusCode).toBe(400);
+      const noCsrf=await app.inject({method:"POST",url:"/api/v2/admin/logout",headers:{cookie},payload:{}});
+      expect(noCsrf.statusCode).toBe(403);
+      const logout=await app.inject({method:"POST",url:"/api/v2/admin/logout",headers:{cookie},
+        payload:{_csrf:csrf}});
+      expect(logout.statusCode).toBe(200);
+      const after=await app.inject({method:"GET",url:"/api/v2/admin/bootstrap",headers:{cookie}});
+      expect(after.statusCode).toBe(401);
+    }finally{store.close();await app.close();rmSync(dir,{recursive:true,force:true});}
+  });
+  it("does not downgrade malformed, unknown-owner or foreign-owner CP jobs to healthy zero",()=>{
+    expect(projectScopedJobList({jobs:[]}, "my-tenant")).toEqual({ok:true,jobs:[]});
+    expect(projectScopedJobList({jobs:[{job_id:"one",state:"Running",tenant:"my-tenant"}]},"my-tenant"))
+      .toEqual({ok:true,jobs:[{id:"one",state:"Running",createdAt:null}]});
+    for(const raw of [undefined,{}, {jobs:null}, {jobs:[null]}, {jobs:[{state:"Running",tenant:"my-tenant"}]}]){
+      expect(projectScopedJobList(raw,"my-tenant")).toMatchObject({ok:false,code:"invalid_cp_response"});
+    }
+    for(const raw of [{jobs:[{job_id:"foreign",state:"Running",tenant:"foreign"}]},
+      {jobs:[{job_id:"unknown",state:"Queued"}]}]){
+      expect(projectScopedJobList(raw,"my-tenant")).toEqual({ok:false,code:"unverified_tenant"});
+    }
+  });
+  it("rejects cross-tenant capability projection before emitting any object list", async()=>{
+    const dir=mkdtempSync(join(tmpdir(),"runx-admin-web-"));
+    const {app,store}=createAdminServer({dbPath:join(dir,"a.sqlite"),bootstrapPassword:"test-password"},
+      {v06Projection:()=>({deployment_id:"other",effective_tenant:"foreign",public_exposure_enabled:true,capabilities:[]})});
+    try{
+      const login=await app.inject({method:"POST",url:"/api/v2/admin/login",payload:{username:"admin",password:"test-password"}});
+      const cookie=String(login.headers["set-cookie"]).split(";")[0]!;
+      const res=await app.inject({method:"GET",url:"/api/v2/admin/capabilities",headers:{cookie}});
+      expect(res.statusCode).toBe(403);
+      expect(res.body).not.toContain("foreign");
+    }finally{store.close();await app.close();rmSync(dir,{recursive:true,force:true});}
+  });
+});
