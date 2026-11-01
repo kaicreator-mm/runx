@@ -53,7 +53,7 @@ describe("Admin-Web fixed pool: deployment tenant fence and zero unauthorized mu
       const accepted=await app.inject({method:"POST",url:"/api/v2/admin/pool/register",
         headers:{cookie},payload:{...body,_csrf:csrf}});
       expect(accepted.statusCode).toBe(202);
-      expect(accepted.json()).toEqual({ok:true,code:"registration_accepted",online:false});
+      expect(accepted.json()).toEqual({ok:true,code:"registration_accepted",online:"unknown"});
       expect(register).toHaveBeenCalledTimes(1);
       expect(register).toHaveBeenCalledWith({node_id:"pool-2",name:"pool-2",
         arch:"x86_64",cpu_total:4,memory_gib_total:8,region:"local"});
