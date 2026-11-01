@@ -118,11 +118,13 @@ export type {
 // prior import (including the ones below) resolving identically.
 import { registerAuthRoutes } from "./routes/auth-routes.ts";
 import { registerV06Route } from "./routes/v06-routes.ts";
+import { registerAdminWebJsonRoutes } from "./routes/admin-web-json.ts";
 import { registerJobSubmitRoute, registerJobCancelRoute, registerLeaseOperationRoutes } from "./routes/workloads-routes.ts";
 import { registerImageRoutes } from "./routes/images-routes.ts";
 import { registerNodeRoutes } from "./routes/nodes-routes.ts";
 import { registerDiagnosticsRoutes } from "./routes/diagnostics-routes.ts";
-import { registerSettingsRoutes, readSubmitDefaults } from "./routes/settings-routes.ts";
+import { registerSettingsRoutes } from "./routes/settings-routes.ts";
+import { readSubmitDefaults } from "./services/submit-defaults.ts";
 import { registerMarketRoutes } from "./routes/market-routes.ts";
 import { registerWoodpeckerRoutes } from "./routes/woodpecker-routes.ts";
 import { registerIamRoutes } from "./routes/iam-routes.ts";
@@ -188,7 +190,7 @@ export function createAdminServer(
   // zero CP/worker side effects; a CP outage fails closed (never a
   // fake-empty success).
   const policy = createAdminAuthPolicy(store);
-  const { requireRole, tenantFilter, csrfField, page403, audit } = policy;
+  const { requireRole, requireJsonRole, tenantFilter, csrfField, page403, audit } = policy;
   const cp = new CpClient(config.controlPlaneUrl, { adminToken: config.controlPlaneAdminToken });
   // CQ05A (#566): least-authority read-only registrar context over finite
   // bound CP reads — the raw CpClient/AdminStore/runtime and every mutation
@@ -239,6 +241,7 @@ export function createAdminServer(
     runtime,
     cp,
     requireRole,
+    requireJsonRole,
     tenantFilter,
     canOperate,
     page,
@@ -405,6 +408,10 @@ export function createAdminServer(
   });
 
   app.get("/api/v1/summary", createReadSummaryHandler(operationReads));
+
+  // SEP02: JSON-only boundary for the standalone Admin-Web frontend.
+  // Coexists temporarily on an isolated candidate branch; SSR removal occurs at cutover.
+  registerAdminWebJsonRoutes(app, ctx);
 
   // W01 U02 trusted origin: CP I/O occurs inside authenticated Admin,
   // caller-supplied telemetry provenance labels are never accepted as proof.

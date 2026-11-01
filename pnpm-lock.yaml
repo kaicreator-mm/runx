@@ -34,6 +34,8 @@ importers:
         specifier: ^1.63.0
         version: 1.63.0
 
+  packages/admin-web: {}
+
   packages/cli:
     dependencies:
       '@ecf/admin':
