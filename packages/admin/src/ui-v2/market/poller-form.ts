@@ -57,7 +57,13 @@ export function renderMarketIntervalForm(input: {
 export function parseMarketInterval(
   body: Record<string, unknown>,
 ): { ok: true; seconds: number } | { ok: false; code: string } {
-  const parsed = parseFormSubmission(marketIntervalDefinition, body);
+  // Existing SSR clients submitted interval_seconds without UI-v2 metadata.
+  // Keep that wire shape, but validate its values with the SAME strict schema.
+  const input: Record<string, unknown> =
+    body["_form_revision"] === undefined && body["interval_mode"] === undefined
+      ? { ...body, _form_revision: MARKET_FORM_REVISION, interval_mode: "custom" }
+      : body;
+  const parsed = parseFormSubmission(marketIntervalDefinition, input);
   if (!parsed.ok) return { ok: false, code: parsed.errors[0]?.code ?? "invalid_value" };
   if (parsed.values["interval_mode"] === "recommended") {
     return { ok: true, seconds: RECOMMENDED_INTERVAL_SECONDS };
