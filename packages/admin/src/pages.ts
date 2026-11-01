@@ -361,11 +361,17 @@ export function layout(opts: PageOptions, body: string): string {
   const isLink = (e: NavEntry): e is NavItem => "href" in e;
   const isSection = (e: NavEntry): e is NavSection => "head" in e;
   const isPending = (e: NavEntry): e is NavPending => !isLink(e) && !isSection(e);
+  const groupLinksForNav = (entries: NavEntry[]): NavItem[] =>
+    entries.flatMap((e) => (isLink(e) ? [e] : isSection(e) ? e.items.filter(isLink) : []));
   /** All real links of a group, for active-state and extraNav dedupe. */
   const groupLinks = (entries: NavEntry[]): NavItem[] =>
     entries.flatMap((e) => (isLink(e) ? [e] : isSection(e) ? e.items.filter(isLink) : []));
+  /** At most one link may claim current-page status for a shared domain key. */
+  const preferredActive = NAV_GROUPS.flatMap((g) => groupLinksForNav(g.entries))
+    .filter((entry) => entry.key === opts.active);
+  const preferredHref = (preferredActive.find((entry) => entry.label === opts.title) ?? preferredActive[0])?.href;
   const navLink = (n: NavItem): string => {
-    const active = opts.active === n.key;
+    const active = opts.active === n.key && n.href === preferredHref;
     return `<a href="${n.href}" class="nav-item${active ? " active" : ""}"${active ? ' aria-current="page"' : ""}>${esc(n.label)}</a>`;
   };
   const navPending = (p: NavPending): string =>
