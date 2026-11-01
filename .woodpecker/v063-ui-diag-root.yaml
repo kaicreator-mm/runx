@@ -1,0 +1,15 @@
+# Temporary diagnostics only; NOT an acceptance gate. Distinguishes TypeScript
+# errors from runner user/sandbox permission failures in the main UI pipeline.
+when:
+  - event: push
+    branch: integration/v0.6.3-admin-ui-web-r0
+steps:
+  - name: diagnostic-root-typecheck
+    image: /bin/bash
+    commands:
+      - test "$CI_COMMIT_BRANCH" = "integration/v0.6.3-admin-ui-web-r0"
+      - test "$(git rev-parse HEAD)" = "$CI_COMMIT_SHA"
+      - export COREPACK_ENV_FILE=0 COREPACK_NPM_REGISTRY=http://host.docker.internal:14873 npm_config_registry=http://host.docker.internal:14873
+      - corepack prepare pnpm@10.15.1 --activate
+      - corepack pnpm install --frozen-lockfile
+      - corepack pnpm --filter @ecf/admin typecheck
