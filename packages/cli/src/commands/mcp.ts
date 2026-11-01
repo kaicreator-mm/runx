@@ -12,6 +12,7 @@ import type { McpHttpServerHandle } from "@ecf/mcp";
 import { loadConfig } from "../config.ts";
 import { buildSystem } from "../compose.ts";
 import { composeM02McpTools } from "../mcp-composition.ts";
+import type { M02OperationPorts } from "../mcp-composition.ts";
 import type { CommandContext } from "../context.ts";
 
 export interface McpSignalSource {
@@ -21,6 +22,8 @@ export interface McpRunOptions {
   readonly signalSource?: McpSignalSource;
   /** Deterministic in-process tests can inspect the real bound server. */
   readonly onReady?: (handle: McpHttpServerHandle) => void;
+  /** Only trusted in-process composition may supply M03/M04 operation ports. */
+  readonly trustedOperationPorts?: M02OperationPorts;
 }
 
 export async function run(
@@ -56,7 +59,7 @@ export async function run(
   });
   let handle: McpHttpServerHandle | null = null;
   try {
-    const tools = composeM02McpTools(system.cp);
+    const tools = composeM02McpTools(system.cp, options.trustedOperationPorts);
     handle = await startMcpHttpServer({
       host: "127.0.0.1",
       port,
