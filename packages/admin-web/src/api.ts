@@ -21,6 +21,10 @@ export interface CapabilityFeed {
   public_exposure_enabled: boolean; ingress_provider?: string | null;
   capabilities: Capability[];
 }
+export interface SettingsFeed {
+  ok: true; defaults: {provider:string;regions:string[]}; providers:string[];
+  schema:{revision:string;fields:readonly {name:string;label:string;kind:"select"|"text"|"checkbox";options?:readonly {value:string;label:string}[]}[]};
+}
 export interface Summary { jobs_total: number; by_state: Record<string, number>; at: string }
 export class ApiFailure extends Error {
   constructor(readonly status: number, readonly code: string) { super(code); }
@@ -55,6 +59,9 @@ export const api = {
   summary: () => requestJson<Summary>("/api/v1/summary"),
   jobs: (state = "") => requestJson<JobFeed>("/api/v2/admin/jobs" + (state ? "?state=" + encodeURIComponent(state) : "")),
   capabilities: () => requestJson<CapabilityFeed>("/api/v2/admin/capabilities"),
+  settings: () => requestJson<SettingsFeed>("/api/v2/admin/settings/defaults"),
+  saveSettings: (body: { _csrf: string; revision: string; provider: string; regions: string; confirmReplaceStale: boolean }) =>
+    requestJson<{ok:true}>("/api/v2/admin/settings/defaults", { method:"POST", body }),
   login: (username: string, password: string) => requestJson<{ok:true}>("/api/v2/admin/login", { method:"POST", body:{username,password} }),
   logout: (csrf: string) => requestJson<{ok:true}>("/api/v2/admin/logout", { method:"POST", body:{_csrf:csrf} }),
 };
