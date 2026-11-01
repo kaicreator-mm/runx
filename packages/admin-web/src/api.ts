@@ -56,7 +56,7 @@ export async function requestJson<T>(
 }
 export const api = {
   bootstrap: () => requestJson<Bootstrap>("/api/v2/admin/bootstrap"),
-  summary: () => requestJson<Summary>("/api/v1/summary"),
+  summary: () => requestJson<Summary>("/api/v2/admin/summary"),
   jobs: (state = "") => requestJson<JobFeed>("/api/v2/admin/jobs" + (state ? "?state=" + encodeURIComponent(state) : "")),
   capabilities: () => requestJson<CapabilityFeed>("/api/v2/admin/capabilities"),
   settings: () => requestJson<SettingsFeed>("/api/v2/admin/settings/defaults"),
