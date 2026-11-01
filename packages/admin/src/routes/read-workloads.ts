@@ -4,6 +4,7 @@ import { EcfError } from "@ecf/contracts";
 import { card, esc, escAttr, flash, fmtTime, pager, paginate, pill, refreshButton, table } from "../pages.ts";
 import type { AuthCtx, JobLike, LeaseLike } from "../server.ts";
 import type { AdminRuntime } from "../server-types.ts";
+import { isKnownJobFilter, renderJobListFilter } from "../ui-v2/workloads/jobs-filter.ts";
 
 /** Finite typed read method; a whole CP client or arbitrary transport is prohibited. */
 export interface JobsReadPort {
@@ -64,7 +65,7 @@ export function createReadJobsHandler(
     // included) is pinned to the deployment-effective tenant; no foreign
     // lookup is ever issued from this page.
     const tenant = authz.tenantFilter(auth);
-    const jobsRaw = await reads.listJobs({ state: q.state || undefined, tenant }).catch((err) => {
+    const jobsRaw = await reads.listJobs({ state: isKnownJobFilter(q.state) ? (q.state || undefined) : undefined, tenant }).catch((err) => {
       throw new EcfError("provider_error", present.cpError(err));
     });
     const jobs = asArray<JobLike>(jobsRaw, "jobs");
@@ -82,13 +83,7 @@ export function createReadJobsHandler(
         ? `<form method="post" action="/jobs/${escAttr(j.job_id ?? j.id ?? "")}/cancel" class="inline">${present.csrfField(auth)}<button class="danger" type="submit">取消</button></form>`
         : "",
     ]);
-    const states = ["", "Queued", "Placing", "Acquiring", "Preparing", "Running", "Collecting", "Completed", "Failed", "Interrupted", "Cancelled"];
-    const stateLabel = (s: string): string => (s === "" ? "全部状态" : s);
-    const filter = `<form method="get" class="form-row">
-      <select name="state">${states.map((s) => `<option value="${s}"${q.state === s ? " selected" : ""}>${stateLabel(s)}</option>`).join("")}</select>
-      <button type="submit" class="ghost">筛选</button>
-      ${authz.canOperate(auth) ? `<a href="/jobs/new" class="btn">＋ 提交任务</a>` : ""}
-    </form>`;
+    const filter = renderJobListFilter({ state: q.state, canOperate: authz.canOperate(auth) });
     return reply.type("text/html").send(
       present.page(
         auth,
