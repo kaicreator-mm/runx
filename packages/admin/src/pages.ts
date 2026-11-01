@@ -367,8 +367,10 @@ export function layout(opts: PageOptions, body: string): string {
   const groupLinks = (entries: NavEntry[]): NavItem[] =>
     entries.flatMap((e) => (isLink(e) ? [e] : isSection(e) ? e.items.filter(isLink) : []));
   /** At most one link may claim current-page status for a shared domain key. */
-  const preferredActive = NAV_GROUPS.flatMap((g) => groupLinksForNav(g.entries))
-    .filter((entry) => entry.key === opts.active);
+  const preferredActive = [
+    ...NAV_GROUPS.flatMap((g) => groupLinksForNav(g.entries)),
+    ...(opts.extraNav ?? []),
+  ].filter((entry) => entry.key === opts.active);
   const preferredHref = (preferredActive.find((entry) => entry.label === opts.title) ?? preferredActive[0])?.href;
   const navLink = (n: NavItem): string => {
     const active = opts.active === n.key && n.href === preferredHref;
@@ -383,8 +385,7 @@ export function layout(opts: PageOptions, body: string): string {
   const ownedHrefs = new Set(NAV_GROUPS.flatMap((g) => groupLinks(g.entries).map((l) => l.href)));
   const nav = [
     ...NAV_GROUPS.map((g) => {
-      // The panel is an absolute overlay: opening the active group on load
-      // would cover the page body, so it only gets an active marker.
+      // Sidebar panels stay in document flow, so expand the current group for navigation.
       const active = groupActive(g) ? " active" : "";
       return `<details class="nav-menu${active}"${active ? " open" : ""}><summary class="nav-summary">${esc(g.group)}</summary><div class="nav-panel">${g.entries.map(navEntry).join("")}</div></details>`;
     }),
