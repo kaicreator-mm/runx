@@ -1,13 +1,13 @@
 import { api, ApiFailure } from "./api.js";
-import type { Bootstrap, Summary, JobFeed, CapabilityFeed } from "./api.js";
+import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed } from "./api.js";
 import { renderUiForm } from "./form.js";
 
 const root = document.querySelector<HTMLElement>("#app");
 if (!root) throw Error("Admin-Web root not found");
 let session: Bootstrap | null = null;
-type Route = "/" | "/jobs" | "/capabilities";
+type Route = "/" | "/jobs" | "/capabilities" | "/settings";
 const ROUTES: Readonly<Record<Route,string>> = {
-  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力",
+  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置",
 };
 function node<K extends keyof HTMLElementTagNameMap>(tag: K,text?:string,className?:string): HTMLElementTagNameMap[K] {
   const el=document.createElement(tag);
@@ -66,7 +66,7 @@ function shell(context:Bootstrap):HTMLElement {
     b.addEventListener("click",()=>{ window.history.pushState(null,"",route);void renderRoute(); });
     nav.append(b);
   }
-  for(const label of ["环境","资源配置","集成设置","用户与审计"]) {
+  for(const label of ["环境","集成设置","用户与审计"]) {
     const disabled=node("span",`${label} · API 迁移中`,"disabled");
     disabled.setAttribute("aria-disabled","true");nav.append(disabled);
   }
@@ -134,6 +134,39 @@ async function capabilities(main:HTMLElement):Promise<void> {
       renderTable(["能力","配置","资格","健康","证据"],rows));
   });
 }
+async function settings(main:HTMLElement):Promise<void> {
+  main.append(node("h1","系统设置"));
+  const panel=node("section",undefined,"panel");main.append(panel);
+  await requireData<SettingsFeed>(panel,api.settings,result=>{
+    const notice=node("p","只能选择服务器实际配置的云厂商。修改由后端验证权限、CSRF 和数据边界。","muted");
+    panel.replaceChildren(notice,metric("当前默认云厂商",result.defaults.provider||"不限"),
+      metric("默认区域",result.defaults.regions.join(", ")||"未设置"));
+    if(session?.principal.role!=="admin") {
+      panel.append(node("p","当前角色为只读；修改设置需要管理员权限。","muted"));return;
+    }
+    const feedback=node("p","");feedback.setAttribute("role","status");
+    const form=renderUiForm({
+      id:"admin_defaults",title:"修改提交默认值",fields:result.schema.fields,
+    },"保存配置",async values=>{
+      try {
+        await api.saveSettings({
+          _csrf:session!.csrfToken!,revision:result.schema.revision,
+          provider:values.provider??"",regions:values.regions??"",
+          confirmReplaceStale:values.confirmReplaceStale==="true",
+        });
+        feedback.textContent="配置已保存并通过服务端验证。";
+        feedback.className="status-healthy";
+      }catch(error){
+        feedback.textContent=error instanceof ApiFailure
+          ? `保存失败（${error.code}），原有配置没有改变。`
+          : "连接失败，无法确认保存结果；请先重新读取状态。";
+        feedback.className="error";
+      }
+    },{provider:result.providers.includes(result.defaults.provider)?result.defaults.provider:"",
+      regions:result.defaults.regions.join(", ")});
+    panel.append(form,feedback);
+  });
+}
 async function renderRoute():Promise<void> {
   const context=session;
   if(!context){ loginView();return; }
@@ -146,6 +179,7 @@ async function renderRoute():Promise<void> {
     if(btn.dataset.route===safeRoute)btn.setAttribute("aria-current","page");
   const main=layout.querySelector<HTMLElement>("#main")!;
   if(safeRoute==="/jobs")await jobs(main);
+  else if(safeRoute==="/settings")await settings(main);
   else if(safeRoute==="/capabilities")await capabilities(main);
   else await overview(main);
 }
