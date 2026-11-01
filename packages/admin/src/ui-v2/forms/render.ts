@@ -29,7 +29,7 @@ export function formEsc(value: unknown): string {
 
 function fieldValue(field: FormField, values: Readonly<Record<string, unknown>>): string {
   // No reflected value in HTML for secret references, even when the caller supplies one.
-  if (field.kind === "secret-ref") return "";
+  if (field.kind === "secret-ref" || field.kind === "password") return "";
   const raw = values[field.name];
   return typeof raw === "string" ? raw : "";
 }
@@ -59,6 +59,9 @@ function fieldControl(field: FormField, values: Readonly<Record<string, unknown>
   if (field.kind === "integer" || field.kind === "decimal") {
     const step = field.kind === "integer" ? "1" : field.step === undefined ? "any" : String(field.step);
     return `<input type="number" step="${step}" id="${id}" name="${name}"${aria}${required}${disabledAttr} value="${formEsc(value)}"${field.min !== undefined ? ` min="${field.min}"` : ""}${field.max !== undefined ? ` max="${field.max}"` : ""}>`;
+  }
+  if (field.kind === "password") {
+    return `<input type="password" id="${id}" name="${name}"${aria}${required}${disabledAttr} value="" autocomplete="new-password" minlength="${field.minLength ?? 0}"${field.maxLength !== undefined ? ` maxlength="${field.maxLength}"` : ""}>`;
   }
   if (field.kind === "secret-ref") {
     return `<input type="text" id="${id}" name="${name}"${aria}${required}${disabledAttr} value="" autocomplete="off" spellcheck="false" placeholder="secret:reference" data-secret-ref>`;
