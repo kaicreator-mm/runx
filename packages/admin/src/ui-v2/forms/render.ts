@@ -56,8 +56,9 @@ function fieldControl(field: FormField, values: Readonly<Record<string, unknown>
   if (field.kind === "textarea") {
     return `<textarea id="${id}" name="${name}"${aria}${required}${disabledAttr}${field.maxLength !== undefined ? ` maxlength="${field.maxLength}"` : ""}>${formEsc(value)}</textarea>`;
   }
-  if (field.kind === "integer") {
-    return `<input type="number" step="1" id="${id}" name="${name}"${aria}${required}${disabledAttr} value="${formEsc(value)}"${field.min !== undefined ? ` min="${field.min}"` : ""}${field.max !== undefined ? ` max="${field.max}"` : ""}>`;
+  if (field.kind === "integer" || field.kind === "decimal") {
+    const step = field.kind === "integer" ? "1" : field.step === undefined ? "any" : String(field.step);
+    return `<input type="number" step="${step}" id="${id}" name="${name}"${aria}${required}${disabledAttr} value="${formEsc(value)}"${field.min !== undefined ? ` min="${field.min}"` : ""}${field.max !== undefined ? ` max="${field.max}"` : ""}>`;
   }
   if (field.kind === "secret-ref") {
     return `<input type="text" id="${id}" name="${name}"${aria}${required}${disabledAttr} value="" autocomplete="off" spellcheck="false" placeholder="secret:reference" data-secret-ref>`;
