@@ -69,10 +69,6 @@ function shell(context:Bootstrap):HTMLElement {
     b.addEventListener("click",()=>{ window.history.pushState(null,"",route);void renderRoute(); });
     nav.append(b);
   }
-  for(const label of []) {
-    const disabled=node("span",`${label} · API 迁移中`,"disabled");
-    disabled.setAttribute("aria-disabled","true");nav.append(disabled);
-  }
   side.append(nav);
   const main=node("main");main.id="main";main.tabIndex=-1;
   layout.append(top,side,main);
