@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe,expect,it } from "vitest";
 import { projectAdminSearch,validSearchQuery } from "../src/search.js";
 import type { JobFeed,LeaseFeed } from "../src/api.js";
@@ -36,4 +37,15 @@ describe("Admin-Web same-origin jobs and lease search projection",()=>{
     const result=projectAdminSearch("no-match",jobs,leases);
     expect(result.jobs).toEqual([]);expect(result.leases).toEqual([]);
   });
+  it("keeps /search deep links and accessible search entry on narrow screens",()=>{
+    const css=readFileSync(new URL("../public/app.css",import.meta.url),"utf8");
+    const main=readFileSync(new URL("../src/main.ts",import.meta.url),"utf8");
+    const serve=readFileSync(new URL("../scripts/serve.mjs",import.meta.url),"utf8");
+    expect(css).toContain("@media(max-width:760px)");
+    expect(css).toContain(".global-search");
+    expect(main).toContain('setAttribute("role","search")');
+    expect(serve).toContain('"/search.js": "text/javascript; charset=utf-8"');
+    expect(serve).toContain('"/search"].includes(url.pathname)');
+  });
+
 });
