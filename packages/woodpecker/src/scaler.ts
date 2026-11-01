@@ -10,7 +10,7 @@
  */
 import { z } from "zod";
 import { DEFAULT_EGRESS_CLASS, EcfError, EgressClassSchema, IsolationSchema, sha256Hex } from "@ecf/contracts";
-import { isAgentTokenUnavailableDetails, type AgentTokenUnavailableDetails } from "./client.ts";
+import { isAgentTokenUnavailableDetails, scopeQueueInfo, type AgentTokenUnavailableDetails } from "./client.ts";
 import type { QueueInfo, WpAgent, WoodpeckerClient } from "./client.ts";
 import { buildBootstrap } from "./bootstrap.ts";
 import { COUNTED_LEASE_STATES, type AcquireAgentLeaseRequest, type AgentLeaseInfo, type EcfLeaseClient } from "./types.ts";
@@ -58,6 +58,10 @@ export const AutoScalerConfigSchema = z
     /** Idempotency-key window; defaults to scaleIntervalMs when nullish. */
     acquireWindowMs: z.number().int().positive().nullish(),
     agentNamePrefix: z.string().min(1).default("ecf-wp"),
+    /** Exact workflow labels that this Cell may provision for (never wildcard). */
+    selector: z.record(z.string(), z.string()).nullish(),
+    /** Advertised agent labels generated from the SAME Cell configuration. */
+    workerLabels: z.record(z.string(), z.string()).nullish(),
     /**
      * §14 fallback token pool: used when the installed Woodpecker version has
      * no POST /api/agents. Tokens are consumed in order, one per agent.
@@ -69,7 +73,31 @@ export const AutoScalerConfigSchema = z
     env: z.record(z.string(), z.string()).default({}),
     maxAuditEntries: z.number().int().positive().default(1000),
   })
-  .refine((c) => c.maxAgents >= c.minAgents, { message: "maxAgents must be >= minAgents" });
+  .refine((c) => c.maxAgents >= c.minAgents, { message: "maxAgents must be >= minAgents" })
+  .superRefine((c, ctx) => {
+    if (c.selector == null) return; // Legacy deployments without a Cell preserve their behavior.
+    const keys = ["backend", "cell", "managed-by"];
+    if (keys.some((key) => !c.selector?.[key])) {
+      ctx.addIssue({ code: "custom", message: "Cell selector must explicitly bind backend, cell, managed-by" });
+    }
+    for (const [key, value] of Object.entries(c.selector)) {
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(key) || !value || /[=,*\n\r]/.test(value)) {
+        ctx.addIssue({ code: "custom", message: "Cell selector keys/values must be concrete non-wildcard labels" });
+      }
+      if (c.workerLabels?.[key] !== value) {
+        ctx.addIssue({ code: "custom", message: `Cell workerLabels mismatch selector at ${key}` });
+      }
+    }
+    if (c.workerLabels == null || Object.entries(c.workerLabels).some(([k, v]) => /[,=\n\r]/.test(k + v) || !v)) {
+      ctx.addIssue({ code: "custom", message: "Cell worker labels required and must be encodable as comma-separated pairs" });
+    }
+    if (c.env.WOODPECKER_AGENT_LABELS != null) {
+      ctx.addIssue({ code: "custom", message: "Cell agent labels are generated from workerLabels, not overridden through env" });
+    }
+    if (c.preProvisionedTokens.length > 0) {
+      ctx.addIssue({ code: "custom", message: "Cell-scoped agents require server-side filters; pre-provisioned token fallback is not permitted" });
+    }
+  });
 export type AutoScalerConfig = z.infer<typeof AutoScalerConfigSchema>;
 
 // ---------------------------------------------------------------------------
@@ -210,7 +238,15 @@ export function computeScaleDecision(
 
   const expired: { leaseId: string; idleForS: number; source: LeaseActivitySource }[] = [];
   for (const lease of counted) {
-    const activity = classifyLease(lease, wpAgents, nowMs, config.idleTimeoutSeconds, queue.running);
+    // In scoped mode only a workflow attributed to THIS lease's agent is busy.
+    // A foreign Cell's run, or another own Cell agent's run, cannot pin this lease.
+    const runningForLease =
+      queue.runningAgentNames === undefined
+        ? queue.running
+        : lease.agent_name && queue.runningAgentNames.includes(lease.agent_name)
+          ? 1
+          : 0;
+    const activity = classifyLease(lease, wpAgents, nowMs, config.idleTimeoutSeconds, runningForLease);
     if (activity.busy || activity.idleSinceMs === undefined) continue;
     const idleForS = (nowMs - activity.idleSinceMs) / 1000;
     if (idleForS >= config.idleTimeoutSeconds) {
@@ -393,11 +429,16 @@ export class AutoScaler {
   /** One autoscaler tick (§14 control loop). Returns the audit entry. */
   async tick(): Promise<ScaleAuditEntry> {
     const nowMs = this.now();
-    const [queue, leases, wpAgents] = await Promise.all([
+    const [globalQueue, leases, wpAgents] = await Promise.all([
       this.woodpecker.getQueueInfo(),
       this.leases.listAgentLeases("woodpecker"),
       this.woodpecker.listAgents(),
     ]);
+    // Scoped Cell admission is all-or-nothing: incomplete labels, missing task
+    // arrays or unbound running tasks freeze both paid acquire and release.
+    const queue = this.config.selector
+      ? scopeQueueInfo(globalQueue, this.config.selector, wpAgents)
+      : globalQueue;
     const reasons: string[] = this.reconcileInFlight(leases, nowMs);
 
     const decision = computeScaleDecision(
@@ -437,7 +478,10 @@ export class AutoScaler {
       let token: string;
       let createdAgentId: number | undefined;
       try {
-        const created = await this.woodpecker.createAgent(agentName);
+        const serverFilters = this.config.selector
+          ? Object.fromEntries(Object.entries(this.config.selector).map(([k, v]) => [`!${k}`, v]))
+          : undefined;
+        const created = await this.woodpecker.createAgent(agentName, serverFilters);
         token = created.token;
         createdAgentId = created.id;
       } catch (err) {
@@ -452,6 +496,12 @@ export class AutoScaler {
         }
         if (!(err instanceof EcfError) || err.code !== "not_found") {
           skipped.push({ idempotency_key: key, agent_name: agentName, reason: `createAgent failed: ${errorMessage(err)}` });
+          continue;
+        }
+        // Never fall back to a token without immutable server-enforced Cell
+        // filters, even when an agent could self-advertise matching labels.
+        if (this.config.selector) {
+          skipped.push({ idempotency_key: key, agent_name: agentName, reason: "Cell-scoped agent API unavailable; server filters required" });
           continue;
         }
         const preToken = this.config.preProvisionedTokens[this.tokenCursor];
@@ -476,7 +526,14 @@ export class AutoScaler {
           agentName,
           token,
           egressClass: this.config.egressClass,
-          env: this.config.env,
+          env: this.config.selector
+            ? {
+                ...this.config.env,
+                WOODPECKER_AGENT_LABELS: Object.entries(this.config.workerLabels ?? {})
+                  .map(([key, value]) => `${key}=${value}`)
+                  .join(","),
+              }
+            : this.config.env,
         });
         req = {
           idempotency_key: key,
