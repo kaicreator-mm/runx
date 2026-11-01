@@ -1,0 +1,19 @@
+# Diagnostic-only UI-v2 typecheck gate on the exact Web integration branch.
+# Separate GitHub status tells us whether the full UI pipeline failed before tests.
+when:
+  - event: push
+    branch: integration/v0.6.3-admin-ui-web-r0
+
+steps:
+  - name: admin-typecheck-diagnostic
+    image: /bin/bash
+    commands:
+      - test "$CI_REPO" = "kaicreator-mm/runx"
+      - test "$CI_COMMIT_BRANCH" = "integration/v0.6.3-admin-ui-web-r0"
+      - test "$(git rev-parse HEAD)" = "$CI_COMMIT_SHA"
+      - test "$(node -v)" = "v24.21.0"
+      - export COREPACK_ENV_FILE=0 COREPACK_NPM_REGISTRY=http://host.docker.internal:14873 npm_config_registry=http://host.docker.internal:14873
+      - corepack prepare pnpm@10.15.1 --activate
+      - corepack pnpm install --frozen-lockfile
+      - 'rm -rf "/tmp/runx-ui-typecheck-${CI_PIPELINE_NUMBER}" && cp -a . "/tmp/runx-ui-typecheck-${CI_PIPELINE_NUMBER}" && chown -R node:node "/tmp/runx-ui-typecheck-${CI_PIPELINE_NUMBER}"'
+      - "su -s /bin/sh node -c 'cd \"/tmp/runx-ui-typecheck-${CI_PIPELINE_NUMBER}\"; mkdir -p .tmp; export COREPACK_ENV_FILE=0 TMPDIR=\"$PWD/.tmp\" HOME=/home/node COREPACK_NPM_REGISTRY=http://host.docker.internal:14873 npm_config_registry=http://host.docker.internal:14873; corepack pnpm --filter @ecf/admin typecheck'"
