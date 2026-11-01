@@ -13,6 +13,7 @@ import { isAdminRole } from "../users.ts";
 import type { AdminRole } from "../users.ts";
 import { canOperate } from "../auth-policy.ts";
 import type { AdminRouteRegistrar, AuthCtx } from "../server-context.ts";
+import { parseNewUserForm, renderCreateUserForm } from "../ui-v2/administration/create-user.ts";
 
 export const registerIamRoutes: AdminRouteRegistrar = (app, ctx) => {
   const { store, requireRole, tenantFilter, page, csrfField, audit } = ctx;
@@ -48,15 +49,12 @@ export const registerIamRoutes: AdminRouteRegistrar = (app, ctx) => {
         "users",
         `<h1>用户管理</h1>${flash("err", q.err)}${flash("ok", q.ok)}
         ${table(["用户名", "角色", "租户", "创建", "状态", "操作"], rows)}
-        <h2>新建用户</h2>
-        <form method="post" action="/users" class="form-row">
-          ${csrfField(auth)}
-          <input name="username" placeholder="用户名" required>
-          <input name="password" placeholder="初始密码" type="password" required minlength="8">
-          <select name="role">${["viewer", "operator", "admin"].map((r) => `<option value="${r}">${r}</option>`).join("")}</select>
-          <input name="tenant" placeholder="租户 (default)" value="${escAttr(auth.user.tenant)}">
-          <button type="submit">创建</button>
-        </form>`,
+        ${renderCreateUserForm({
+          role: auth.user.role,
+          authVia: auth.via,
+          csrf: auth.csrf,
+          tenant: auth.user.tenant,
+        })}`,
       ),
     );
   });
@@ -64,7 +62,14 @@ export const registerIamRoutes: AdminRouteRegistrar = (app, ctx) => {
   app.post("/users", async (req, reply) => {
     const auth = requireRole("admin")(req, reply);
     if (!auth) return reply;
-    const body = (req.body ?? {}) as Record<string, string>;
+    const raw = (req.body ?? {}) as Record<string, unknown>;
+    const v2 = raw["_form_revision"] !== undefined ? parseNewUserForm(raw) : null;
+    if (v2 && !v2.ok) {
+      return reply.redirect("/users?err=" + encodeURIComponent("用户表单无效（" + v2.code + "）"));
+    }
+    const body: Record<string, string> = v2?.ok
+      ? { ...v2.value, tenant: auth.user.tenant }
+      : (req.body ?? {}) as Record<string, string>;
     try {
       // S01 (#275): user identities are pinned to the deployment-effective
       // tenant — a foreign-tenant creation is rejected before any store write.
