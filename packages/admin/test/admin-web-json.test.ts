@@ -102,6 +102,14 @@ describe("SEP02 Admin-Web JSON-only boundary", () => {
         headers:{cookie},payload:{_csrf:csrf}});
       expect(revokedAgain.statusCode).toBe(404);
       expect(store.resolveApiToken(secret)).toBeUndefined();
+      const ciStatus=await app.inject({method:"GET",url:"/api/v2/admin/woodpecker/status",headers:{cookie}});
+      expect(ciStatus.statusCode).toBe(200);
+      expect(ciStatus.json()).toEqual({ok:true,configured:"no",scalerRunning:null,leaseStatus:"unknown"});
+      store.setSetting("woodpecker",JSON.stringify({apiToken:"SECRET_CI_TOKEN",preProvisionedTokens:["SECRET_AGENT_TOKEN"]}));
+      const invalidCi=await app.inject({method:"GET",url:"/api/v2/admin/woodpecker/status",headers:{cookie}});
+      expect(invalidCi.json()).toEqual({ok:true,configured:"unknown",scalerRunning:null,leaseStatus:"unknown"});
+      expect(invalidCi.body).not.toContain("SECRET_CI_TOKEN");
+      expect(invalidCi.body).not.toContain("SECRET_AGENT_TOKEN");
       const getSettings=await app.inject({method:"GET",url:"/api/v2/admin/settings/defaults",headers:{cookie}});
       expect(getSettings.statusCode).toBe(200);
       expect(getSettings.json()).toMatchObject({ok:true,providers:["aliyun"],schema:{revision:"submit-defaults-json-v1"}});
