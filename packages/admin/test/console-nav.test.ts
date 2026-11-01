@@ -159,13 +159,13 @@ describe("U01 six-menu SSR nav — no-JS / safety / accessibility contract", () 
     expect(html).not.toContain('"><b>bad</b>');
   });
 
-  it("active mapping: active link gets aria-current; its group is marked active but stays collapsed", () => {
+  it("active mapping: current sidebar section expands server-side and retains aria-current", () => {
     const nav = navBlock({ title: "任务", active: "jobs" });
     const m = /<details([^>]*)>\s*<summary[^>]*>负载<\/summary>([\s\S]*?)<\/details>/.exec(nav);
     expect(m).toBeTruthy();
     expect(m?.[1]).toContain('class="nav-menu active"');
-    // The overlay panel must not cover the page body on load.
-    expect(m?.[1]).not.toMatch(/\bopen\b/);
+    // UI-v2 sidebar panels are in document flow, so the current section can stay open.
+    expect(m?.[1]).toMatch(/\bopen\b/);
     expect(m?.[2]).toContain('href="/jobs"');
     expect(m?.[2]).toContain("active");
     expect(m?.[2]).toContain('aria-current="page"');
