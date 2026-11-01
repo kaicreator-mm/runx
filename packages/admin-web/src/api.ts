@@ -12,6 +12,8 @@ export interface Bootstrap {
 }
 export interface JobRow { id: string; state: string; createdAt: string | null }
 export interface JobFeed { ok: true; jobs: JobRow[]; observedAt: string }
+export interface LeaseRow { id:string; state:string; provider:string; resourceClass:string; region:string|null; expiresAt:string|null }
+export interface LeaseFeed { ok:true; leases:LeaseRow[]; observedAt:string }
 export interface Capability {
   label: string; configured: boolean;
   qualification: string; health: string; profile_ref?: string | null; evidence_ref?: string | null;
@@ -58,6 +60,7 @@ export async function requestJson<T>(
 export const api = {
   bootstrap: () => requestJson<Bootstrap>("/api/v2/admin/bootstrap"),
   summary: () => requestJson<Summary>("/api/v2/admin/summary"),
+  leases: () => requestJson<LeaseFeed>("/api/v2/admin/leases"),
   jobs: (state = "") => requestJson<JobFeed>("/api/v2/admin/jobs" + (state ? "?state=" + encodeURIComponent(state) : "")),
   capabilities: () => requestJson<CapabilityFeed>("/api/v2/admin/capabilities"),
   audit: () => requestJson<AuditFeed>("/api/v2/admin/audit"),
