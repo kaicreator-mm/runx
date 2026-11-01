@@ -36,6 +36,7 @@ export interface TokenRow {id:number;name:string;role:AdminRole;createdAt:string
 export interface TokenFeed {ok:true;tokens:TokenRow[];schema:{revision:string;fields:readonly {
   name:string;label:string;kind:"text"|"select";required?:boolean;options?:readonly {value:string;label:string}[];
 }[]}}
+export interface WoodpeckerStatus {ok:true;configured:"yes"|"no"|"unknown";scalerRunning:boolean|null;leaseStatus:"unknown"}
 export interface AuditFeed { ok:true; entries:{at:string;actor:string;action:string;target:string;detail:string}[] }
 export interface Summary { jobs_total: number; by_state: Record<string, number>; at: string }
 export class ApiFailure extends Error {
@@ -73,6 +74,7 @@ export const api = {
   environments: () => requestJson<EnvironmentFeed>("/api/v1/environments"),
   jobs: (state = "") => requestJson<JobFeed>("/api/v2/admin/jobs" + (state ? "?state=" + encodeURIComponent(state) : "")),
   capabilities: () => requestJson<CapabilityFeed>("/api/v2/admin/capabilities"),
+  woodpeckerStatus: () => requestJson<WoodpeckerStatus>("/api/v2/admin/woodpecker/status"),
   tokens: () => requestJson<TokenFeed>("/api/v2/admin/tokens"),
   createToken: (body:{_csrf:string;revision:string;name:string;role:string}) =>
     requestJson<{ok:true;token:string}>("/api/v2/admin/tokens",{method:"POST",body}),
