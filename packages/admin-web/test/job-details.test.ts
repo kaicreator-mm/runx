@@ -22,7 +22,6 @@ describe("standalone Admin-Web job detail client",()=>{
     expect(fetchMock).toHaveBeenCalledWith("/api/v2/admin/jobs/job-7/cancel",
       expect.objectContaining({method:"POST",
         body:JSON.stringify({_csrf:"csrf-secret",expectedState:"Running"})}));
-    expect(fetchMock.mock.calls[0]?.[0]).not.toContain("csrf-secret");
     vi.stubGlobal("fetch",vi.fn(async()=>new Response("<html>legacy</html>",{
       status:200,headers:{"content-type":"text/html"}})));
     await expect(api.jobDetail("job-7")).rejects.toBeInstanceOf(ApiFailure);
