@@ -62,6 +62,17 @@ describe("UX02 descriptor admission", () => {
       { name: "bad", label: "bad", kind: "select", options: [{ value: "x", label: "x" }, { value: "x", label: "y" }] },
     ] })).toThrow(/option/);
   });
+  it("accepts existing camelCase protocol fields without allowing unsafe names", () => {
+    expect(() => assertFormDefinition({
+      id: "woodpecker_connection", revision: "r1", title: "CI",
+      fields: [{ name: "serverUrl", kind: "text", label: "Server URL" },
+        { name: "preProvisionedTokens", kind: "secret-textarea", label: "Agent secrets" }],
+    })).not.toThrow();
+    expect(() => assertFormDefinition({
+      id: "bad", revision: "r1", title: "Bad",
+      fields: [{ name: "server-url", kind: "text", label: "Bad" }],
+    })).toThrow(/field name/);
+  });
   it("rejects reserved name and invalid descriptor ids", () => {
     expect(() => assertFormDefinition({ ...definition, id: "X <img>" })).toThrow();
     expect(() => assertFormDefinition({ ...definition, fields: [{ name: "csrf", label: "x", kind: "text" }] })).toThrow();

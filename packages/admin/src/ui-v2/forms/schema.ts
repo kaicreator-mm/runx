@@ -50,7 +50,7 @@ export type FormParseResult =
   | { ok: true; values: Readonly<Record<string, string>> }
   | { ok: false; errors: readonly FormError[] };
 
-const NAME = /^[a-z][a-z0-9_]{0,63}$/;
+const NAME = /^[a-z][A-Za-z0-9_]{0,63}$/;
 const SECRET_REF = /^secret:[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/;
 const INTEGER = /^-?(?:0|[1-9][0-9]*)$/;
 const DECIMAL = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/;
