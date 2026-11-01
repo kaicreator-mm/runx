@@ -218,6 +218,8 @@ export interface AgentStateRestoreOptions {
   /** Absolute path the snapshot is restored to (the live DB path on resume). */
   targetDbPath: string;
   fs?: AgentStateSnapshotFs;
+  /** Override only for deterministic testing; production hashes the copied local temp. */
+  sha256File?: Sha256FileFn;
 }
 
 export interface AgentStateRestoreResult {
@@ -232,6 +234,7 @@ export interface AgentStateRestoreResult {
  */
 export async function restoreLastConsistentSnapshot(options: AgentStateRestoreOptions): Promise<AgentStateRestoreResult> {
   const fs = options.fs ?? defaultSnapshotFs;
+  const hashFile = options.sha256File ?? defaultSha256File;
   const record = options.manifest.lastConsistentSnapshot();
   if (record == null) {
     throw new AgentStateContractError("NO_CONSISTENT_SNAPSHOT", "manifest carries no COMPLETE snapshot to resume from");
@@ -248,6 +251,15 @@ export async function restoreLastConsistentSnapshot(options: AgentStateRestoreOp
   const tempPath = `${options.targetDbPath}.${process.pid}.tmp`;
   try {
     await fs.copyFile(artifactPath, tempPath);
+    // Verify what will actually be promoted, not the mutable remote source:
+    // checking NFS before the copy would introduce a TOCTOU integrity hole.
+    const measured = await hashFile(tempPath);
+    if (measured.bytes !== record.artifact_bytes || measured.sha256 !== record.artifact_sha256) {
+      throw new AgentStateContractError(
+        "ARTIFACT_CORRUPT",
+        `snapshot artifact ${record.snapshot_id} failed copied-byte integrity verification`,
+      );
+    }
     await fs.rename(tempPath, options.targetDbPath);
   } catch (error) {
     try {
