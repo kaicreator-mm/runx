@@ -1,14 +1,14 @@
 import { api, ApiFailure } from "./api.js";
-import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed, UsersFeed, TokenFeed, WoodpeckerStatus } from "./api.js";
+import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed, UsersFeed, TokenFeed, WoodpeckerStatus, ImagesFeed, CiConnectionFeed, SshKeyFeed } from "./api.js";
 import { renderUiForm } from "./form.js";
 import { projectEnvironments } from "./environment-projection.js";
 
 const root = document.querySelector<HTMLElement>("#app");
 if (!root) throw Error("Admin-Web root not found");
 let session: Bootstrap | null = null;
-type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit" | "/resources" | "/users" | "/environments" | "/executions" | "/tokens" | "/integrations";
+type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit" | "/resources" | "/users" | "/environments" | "/executions" | "/tokens" | "/integrations" | "/images" | "/ssh-keys";
 const ROUTES: Readonly<Record<Route,string>> = {
-  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease", "/users": "用户管理", "/environments": "环境", "/executions": "执行历史", "/tokens": "API Tokens", "/integrations": "集成状态",
+  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease", "/users": "用户管理", "/environments": "环境", "/executions": "执行历史", "/tokens": "API Tokens", "/integrations": "Woodpecker", "/images": "镜像管理", "/ssh-keys": "SSH 公钥",
 };
 function node<K extends keyof HTMLElementTagNameMap>(tag: K,text?:string,className?:string): HTMLElementTagNameMap[K] {
   const el=document.createElement(tag);
@@ -133,6 +133,50 @@ async function capabilities(main:HTMLElement):Promise<void> {
       renderTable(["能力","配置","资格","健康","证据"],rows));
   });
 }
+async function images(main:HTMLElement):Promise<void> {
+  main.append(node("h1","镜像管理"));
+  const panel=node("section");main.append(panel);
+  await requireData<ImagesFeed>(panel,api.images,feed=>{
+    if (!Array.isArray(feed.revisions)||!Array.isArray(feed.builds)||
+      !Array.isArray(feed.providers)||!feed.schema?.revision)throw Error("invalid_images");
+    const note=node("p",
+      `租户：${feed.tenant} · 当前激活修订：${feed.activeRevisionId??"未设置"} · 观测时间：${feed.observedAt}`,"muted");
+    const rows=feed.revisions.flatMap(rev=>rev.images.map(image=>[
+      rev.revision_id,image.provider,image.region,image.image_id,rev.created_at,
+    ]));
+    panel.replaceChildren(note,renderTable(
+      ["修订","云厂商","区域","镜像 ID","创建时间"],rows));
+    const buildPanel=node("div",undefined,"panel");
+    buildPanel.append(node("h2","镜像构建历史"),
+      renderTable(["任务","云厂商","区域","名称","状态"],
+        feed.builds.map(b=>[b.id,b.provider,b.region,b.name,b.state])));
+    panel.append(buildPanel);
+    if(session?.principal.role!=="admin"){
+      panel.append(node("p","当前账户只有读取权限。","muted"));return;
+    }
+    if(!feed.providers.length){
+      panel.append(node("p","当前未配置可用于镜像登记的云厂商。","error"));return;
+    }
+    const formPanel=node("div",undefined,"panel");
+    formPanel.append(node("h2","登记已有镜像"),
+      node("p","仅登记现有镜像，不在此操作中创建云资源。","muted"));
+    const feedback=node("p");feedback.setAttribute("role","status");
+    const form=renderUiForm({id:"image_register",title:"登记已有镜像",fields:feed.schema.fields},
+      "登记镜像",async values=>{
+        try {
+          await api.registerImage({_csrf:session!.csrfToken!,revision:feed.schema.revision,
+            provider:values.provider??"",region:values.region??"",image_id:values.image_id??""});
+          main.replaceChildren();await images(main);
+        }catch(e){
+          feedback.className="error";
+          feedback.textContent=e instanceof ApiFailure?
+            `登记未确认（${e.code}），请重新读取权威修订列表。`:
+            "登记结果未知；请重新读取镜像列表后再操作。";
+        }
+      });
+    formPanel.append(form,feedback);panel.append(formPanel);
+  });
+}
 async function resources(main:HTMLElement):Promise<void> {
   main.append(node("h1","资源与租约"));
   main.append(node("p","仅展示当前租户的真实 Lease。控制面不可用或租户归属不明时拒绝显示假空列表。","muted"));
@@ -202,15 +246,142 @@ async function environments(main:HTMLElement,executionView:boolean):Promise<void
       renderTable(cols,rows));
   });
 }
-async function integrations(main:HTMLElement):Promise<void> {
-  main.append(node("h1","集成与自动扩缩容"));
+async function sshKeys(main:HTMLElement):Promise<void> {
+  main.append(node("h1","SSH 公钥管理"));
   const panel=node("section");main.append(panel);
-  await requireData<WoodpeckerStatus>(panel,api.woodpeckerStatus,result=>{
+  await requireData<SshKeyFeed>(panel,api.sshKeys,result=>{
+    if(!Array.isArray(result.keys)||!result.schema?.revision)throw Error("invalid_ssh_keys");
+    const admin=session?.principal.role==="admin";
+    const wrap=node("div",undefined,"table-wrap"),table=node("table");
+    const header=node("tr");
+    for(const title of ["名称","来源","默认","公钥预览","操作"])header.append(node("th",title));
+    const thead=node("thead");thead.append(header);
+    const tbody=node("tbody");
+    for(const key of result.keys){
+      const tr=node("tr");
+      for(const value of [key.name,key.source==="env"?"环境变量（只读）":"手工添加",
+        key.isDefault?"默认":"—",key.publicKeyPreview+"…"])tr.append(node("td",value));
+      const actions=node("td");
+      if(admin) {
+        if(!key.isDefault) {
+          const setDefault=node("button","设为默认");setDefault.className="secondary";
+          setDefault.addEventListener("click",()=>{
+            setDefault.disabled=true;
+            void api.setDefaultSshKey(key.name,session!.csrfToken!).then(async()=>{
+              main.replaceChildren();await sshKeys(main);
+            }).catch(()=>{
+              setDefault.disabled=false;
+              panel.prepend(node("p","设置结果未确认，请重新读取公钥列表。","error"));
+            });
+          });
+          actions.append(setDefault);
+        }
+        if(key.source==="manual") {
+          const remove=node("button","删除");remove.className="secondary";
+          remove.addEventListener("click",()=>{
+            if(!window.confirm("确认删除公钥 "+key.name+"？"))return;
+            remove.disabled=true;
+            void api.deleteSshKey(key.name,session!.csrfToken!).then(async()=>{
+              main.replaceChildren();await sshKeys(main);
+            }).catch(()=>{
+              remove.disabled=false;
+              panel.prepend(node("p","删除结果未确认，请重新读取公钥列表。","error"));
+            });
+          });
+          actions.append(remove);
+        }
+      }
+      tr.append(actions);tbody.append(tr);
+    }
+    table.append(thead,tbody);wrap.append(table);
+    panel.replaceChildren(node("p","仅管理 SSH 公钥，不读取私钥或访问本地文件。","muted"),wrap);
+    if(!admin){
+      panel.append(node("p","当前账号为只读，只有管理员可以修改公钥。","muted"));return;
+    }
+    const feedback=node("p");feedback.setAttribute("role","status");
+    const form=renderUiForm({id:"ssh_public_key",title:"添加 SSH 公钥",fields:result.schema.fields},
+      "添加公钥",async values=>{
+        try {
+          await api.addSshKey({_csrf:session!.csrfToken!,revision:result.schema.revision,
+            name:values.name??"",publicKey:values.publicKey??"",
+            makeDefault:values.makeDefault==="true"});
+          main.replaceChildren();await sshKeys(main);
+        }catch(e){
+          feedback.className="error";
+          feedback.textContent=e instanceof ApiFailure?
+            "操作被拒绝（"+e.code+"），请核对公钥配置。":"结果未确认，请重新读取实际公钥列表。";
+        }
+      },{makeDefault:"false"});
+    const add=node("div",undefined,"panel");
+    add.append(node("h2","添加公钥"),form,feedback);panel.append(add);
+  });
+}
+async function integrations(main:HTMLElement):Promise<void> {
+  main.append(node("h1","Woodpecker 集成"));
+  const status=node("section"),settingsPanel=node("section",undefined,"panel");
+  main.append(status,settingsPanel);
+  await requireData<WoodpeckerStatus>(status,api.woodpeckerStatus,result=>{
     const running=result.scalerRunning===null?"未知 / 未注入":result.scalerRunning?"运行中":"已停止";
     const configured=result.configured==="yes"?"已配置":result.configured==="no"?"未配置":"配置不可验证";
-    panel.replaceChildren(node("p","以下状态来自后端；不显示 API Token、Agent 密钥、运行日志或模拟成功。","muted"),
-      metric("Woodpecker 连接",configured),metric("扩缩容服务",running),
-      metric("执行器 Lease","未知 / 待权威控制面读取"));
+    const cards=node("div",undefined,"cards");
+    cards.append(metric("连接配置",configured),metric("扩缩容",running),
+      metric("执行器租约","未知 / 待控制面确认"));
+    status.replaceChildren(cards);
+    if(session?.principal.role!=="admin")return;
+    if(result.scalerRunning===null){
+      status.append(node("p","当前部署未提供可控的扩缩容组件。","muted"));return;
+    }
+    const action=node("button",result.scalerRunning?"停止扩缩容":"启动扩缩容");
+    const feedback=node("p");feedback.setAttribute("role","status");
+    action.addEventListener("click",()=>{
+      const start=!result.scalerRunning;
+      if(!window.confirm(start?"确认启动 Woodpecker 自动扩缩容？":"确认停止 Woodpecker 自动扩缩容？"))return;
+      action.disabled=true;
+      void (start?api.startWoodpeckerScaler(session!.csrfToken!):
+        api.stopWoodpeckerScaler(session!.csrfToken!)).then(async()=>{
+        main.replaceChildren();await integrations(main);
+      }).catch(e=>{
+        feedback.className="error";
+        feedback.textContent=e instanceof ApiFailure?
+          `命令结果未确认（${e.code}）。请重新获取权威状态。`:
+          "控制面不可用；请重新获取权威状态。";
+        action.disabled=false;
+      });
+    });
+    status.append(action,feedback);
+  });
+  await requireData<CiConnectionFeed>(settingsPanel,api.woodpeckerSettings,result=>{
+    const values=result.values;
+    settingsPanel.replaceChildren(node("h2","CI 连接设置"),
+      node("p","管理 Token 和 Agent 密钥不从服务器回显；留空表示保留原值。","muted"),
+      metric("管理 Token",values.apiTokenConfigured?"已配置":"未配置"),
+      metric("预分配 Agent Tokens",values.preProvisionedTokensConfigured?"已配置":"未配置"));
+    if(session?.principal.role!=="admin"){
+      settingsPanel.append(node("p","当前角色只有读取权限。","muted"));return;
+    }
+    const initial={
+      serverUrl:values.serverUrl,agentServerUrl:values.agentServerUrl,
+      agentImage:values.agentImage,
+    };
+    const feedback=node("p");feedback.setAttribute("role","status");
+    const form=renderUiForm({id:"woodpecker_connection",title:"配置连接",
+      fields:result.schema.fields},"保存连接",async values=>{
+      try{
+        await api.saveWoodpeckerSettings({
+          _csrf:session!.csrfToken!,revision:result.schema.revision,
+          serverUrl:values.serverUrl??"",agentServerUrl:values.agentServerUrl??"",
+          agentImage:values.agentImage??"",apiToken:values.apiToken??"",
+          preProvisionedTokens:values.preProvisionedTokens??"",
+        });
+        main.replaceChildren();await integrations(main);
+      }catch(e){
+        feedback.className="error";
+        feedback.textContent=e instanceof ApiFailure?
+          `保存被拒绝（${e.code}）。原配置保持不变。`:
+          "连接异常；无法确认保存结果，请重新读取。";
+      }
+    },initial);
+    settingsPanel.append(form,feedback);
   });
 }
 async function tokens(main:HTMLElement):Promise<void> {
@@ -315,7 +486,9 @@ async function renderRoute():Promise<void> {
   else if(safeRoute==="/environments")await environments(main,false);
   else if(safeRoute==="/executions")await environments(main,true);
   else if(safeRoute==="/resources")await resources(main);
+  else if(safeRoute==="/images")await images(main);
   else if(safeRoute==="/settings")await settings(main);
+  else if(safeRoute==="/ssh-keys")await sshKeys(main);
   else if(safeRoute==="/audit")await audit(main);
   else if(safeRoute==="/users")await users(main);
   else if(safeRoute==="/tokens")await tokens(main);
