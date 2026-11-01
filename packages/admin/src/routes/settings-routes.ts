@@ -125,7 +125,7 @@ export const registerSettingsRoutes: AdminRouteRegistrar = (app, ctx) => {
   app.post("/settings/defaults", async (req, reply) => {
     const auth = requireRole("admin")(req, reply);
     if (!auth) return reply;
-    const submitted = parseSubmitDefaultsSettings(runtime.providers ?? [], (req.body ?? {}) as Record<string, unknown>);
+    const submitted = parseSubmitDefaultsSettings(runtime.providers ?? [], (req.body ?? {}) as Record<string, unknown>, readSubmitDefaults(store).provider);
     if (!submitted.ok) {
       return reply.redirect("/settings?err=" + encodeURIComponent(`表单已失效或字段无效（${submitted.code}），请重新检查并提交`));
     }
