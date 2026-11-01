@@ -95,14 +95,14 @@ export function renderDynamicForm(form: FormDefinition, options: RenderFormOptio
     ? `<p class="ux-form-disabled" role="status">${formEsc(options.disabledReason ?? "当前身份或资源状态不允许提交")}</p>`
     : "";
   const submit = options.canSubmit ? `<button class="ux-button ux-button-primary" type="submit">${formEsc(options.submitLabel ?? "提交")}</button>` : "";
-  const noJs = hasConditions
+  const noJs = options.canSubmit && hasConditions
     ? options.previewAction
       ? `<noscript><p class="ux-form-help">修改选项后点击“更新字段”，再提交最终请求。</p></noscript><button class="ux-button ux-button-secondary" type="submit" formaction="${formEsc(options.previewAction)}" formmethod="post">更新字段</button>`
       : `<noscript><p class="ux-form-error">当前表单含条件字段；不启用 JavaScript 时请使用支持服务端字段更新的入口。</p></noscript>`
     : "";
   const revision = options.canSubmit ? `<input type="hidden" name="_form_revision" value="${formEsc(form.revision)}">` : "";
   const csrf = options.canSubmit ? `<input type="hidden" name="_csrf" value="${formEsc(options.csrfToken)}">` : "";
-  return `<form class="ux-form" method="post" action="${formEsc(options.action)}" data-ux-form="${formEsc(form.id)}" novalidate>
+  return `<form class="ux-form" method="post" action="${formEsc(options.action)}" data-ux-form="${formEsc(form.id)}" data-ux-can-submit="${options.canSubmit ? "true" : "false"}" novalidate>
     <h2 class="ux-form-title">${formEsc(form.title)}</h2>
     ${csrf}${revision}
     ${controls}
@@ -147,6 +147,7 @@ export const DYNAMIC_FORM_CLIENT_JS = `<script>
   "use strict";
   function update(form) {
     var fields = Array.from(form.querySelectorAll(".ux-form-field[data-when-field]"));
+    var canSubmit = form.getAttribute("data-ux-can-submit") === "true";
     // Parent conditions may nest; resolve in descriptor order to a fixed point.
     for (var pass = 0; pass < fields.length + 1; pass++) {
       var changed = false;
@@ -160,7 +161,8 @@ export const DYNAMIC_FORM_CLIENT_JS = `<script>
         var show = !!parentEnabled && actual === expected;
         if (area.hidden === show) { area.hidden = !show; changed = true; }
         area.querySelectorAll("input,select,textarea").forEach(function (input) {
-          if (input.disabled === show) { input.disabled = !show; changed = true; }
+          var allow = show && canSubmit;
+          if (input.disabled === allow) { input.disabled = !allow; changed = true; }
         });
       });
       if (!changed) break;
