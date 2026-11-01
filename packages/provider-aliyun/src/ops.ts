@@ -16,8 +16,9 @@
  */
 import { randomUUID } from "node:crypto";
 import { EcfError, EcfLabel, managedLabels } from "@ecf/contracts";
+import type { CellSecurityGroupPlan } from "@ecf/contracts";
 import { apiErrorMessage, toTagItems } from "./client.ts";
-import type { AliyunClients } from "./client.ts";
+import type { AliyunClients, SecurityGroupPermissionItem, SecurityGroupRuleParams } from "./client.ts";
 import { defaultSleeper } from "./util.ts";
 import type { Sleeper } from "./util.ts";
 
@@ -305,4 +306,130 @@ export async function ensureKeyPair(
     });
   }
   return name;
+}
+
+ 
+// ---------------------------------------------------------------------------
+// v0.6.3 C02 — deterministic Cell-scoped ingress reconciliation (no I/O).
+// ---------------------------------------------------------------------------
+
+/**
+ * Derive an auditable diff for a shared Cell security group.  This function
+ * NEVER modifies a live SG: a separate trusted controller must first verify
+ * the SG's managed-by/deployment ownership and read back an authoritative,
+ * complete ingress listing.  Those facts are explicit mandatory inputs;
+ * a failed/partial provider read must not become an accidental mass revoke.
+ *
+ * Only rules tagged with THIS Cell's exact description can be revoked. A
+ * per-worker release must never call this Cell-scoped reconciler. Unknown or
+ * foreign rules are retained; a conflicting foreign rule fails closed.
+ */
+export interface CellIngressReconcileInput {
+  readonly regionId: string;
+  readonly securityGroupId: string;
+  readonly cellId: string;
+  readonly plan: CellSecurityGroupPlan;
+  readonly existing: readonly SecurityGroupPermissionItem[];
+  readonly ownershipConfirmed: boolean;
+  readonly completeIngressReadback: boolean;
+}
+
+export interface CellIngressReconcileDiff {
+  readonly authorize: readonly SecurityGroupRuleParams[];
+  readonly revoke: readonly SecurityGroupRuleParams[];
+  readonly marker: string;
+}
+
+const CELL_ALLOWED_INGRESS_BLOCKS = [
+  "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10",
+] as const;
+
+function isCellPrivateSource(cidr: string): boolean {
+  const net = parseIpv4Cidr(cidr);
+  if (net == null) return false;
+  return CELL_ALLOWED_INGRESS_BLOCKS.some((block) => {
+    const privateNet = parseIpv4Cidr(block)!;
+    return net.prefix >= privateNet.prefix && cidrsOverlap(net, privateNet);
+  });
+}
+
+function cellPortRange(raw: string | null | undefined): string {
+  if (raw == null) throw new EcfError("validation", "Cell proxy ingress requires TCP/UDP port");
+  const match = /^(\d{1,5})(?:-(\d{1,5}))?$/.exec(raw);
+  if (!match) throw new EcfError("validation", "Cell proxy ingress requires numeric bounded port/range");
+  const start = Number(match[1]);
+  const end = Number(match[2] ?? match[1]);
+  if (start < 1 || end > 65535 || start > end) {
+    throw new EcfError("validation", "Cell proxy ingress port/range exceeds 1..65535");
+  }
+  return `${start}/${end}`;
+}
+
+function cellIngressKey(rule: Pick<SecurityGroupRuleParams, "ipProtocol" | "portRange" | "sourceCidrIp">): string {
+  return `${rule.ipProtocol}|${rule.portRange}|${rule.sourceCidrIp}`;
+}
+
+export function planCellScopedIngressReconcile(input: CellIngressReconcileInput): CellIngressReconcileDiff {
+  if (!input.ownershipConfirmed || !input.completeIngressReadback) {
+    throw new EcfError("validation", "Cell SG reconcile requires verified ownership and complete ingress readback");
+  }
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(input.cellId) ||
+      input.regionId.trim() === "" || input.securityGroupId.trim() === "" ||
+      input.plan.securityGroupId !== input.securityGroupId) {
+    throw new EcfError("validation", "Cell SG reconcile identity mismatch");
+  }
+  const marker = `ecf-cell-proxy:${input.cellId}`;
+  const desired = new Map<string, SecurityGroupRuleParams>();
+  for (const rule of input.plan.ingressRules) {
+    if (rule.protocol !== "tcp" && rule.protocol !== "udp") {
+      throw new EcfError("validation", "Cell proxy ingress must be TCP or UDP");
+    }
+    if (!isCellPrivateSource(rule.source)) {
+      throw new EcfError("validation", "Cell proxy ingress source must be an explicit private IPv4 CIDR");
+    }
+    const p: SecurityGroupRuleParams = {
+      regionId: input.regionId,
+      securityGroupId: input.securityGroupId,
+      ipProtocol: rule.protocol,
+      portRange: cellPortRange(rule.portRange),
+      sourceCidrIp: rule.source,
+      description: marker,
+    };
+    const key = cellIngressKey(p);
+    if (desired.has(key)) throw new EcfError("validation", "duplicate Cell proxy ingress rule");
+    desired.set(key, p);
+  }
+
+  const existingOwned = new Map<string, SecurityGroupRuleParams>();
+  const existingForeign = new Set<string>();
+  for (const permission of input.existing) {
+    if (permission.ipProtocol == null || permission.portRange == null ||
+        permission.sourceCidrIp == null) {
+      // Unknown readback shape is not safe to reconcile destructively.
+      throw new EcfError("validation", "incomplete Cell SG ingress rule shape");
+    }
+    const p: SecurityGroupRuleParams = {
+      regionId: input.regionId,
+      securityGroupId: input.securityGroupId,
+      ipProtocol: permission.ipProtocol.toLowerCase(),
+      portRange: permission.portRange,
+      sourceCidrIp: permission.sourceCidrIp,
+      description: permission.description ?? undefined,
+    };
+    const key = cellIngressKey(p);
+    if (p.description === marker) existingOwned.set(key, p);
+    else existingForeign.add(key);
+  }
+  for (const key of desired.keys()) {
+    if (existingForeign.has(key)) {
+      throw new EcfError("validation", "Cell desired ingress collides with a foreign-owned SG rule");
+    }
+  }
+  return {
+    marker,
+    authorize: [...desired].filter(([key]) => !existingOwned.has(key)).map(([, p]) => p)
+      .sort((a, b) => cellIngressKey(a).localeCompare(cellIngressKey(b))),
+    revoke: [...existingOwned].filter(([key]) => !desired.has(key)).map(([, p]) => p)
+      .sort((a, b) => cellIngressKey(a).localeCompare(cellIngressKey(b))),
+  };
 }
