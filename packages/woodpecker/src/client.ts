@@ -76,7 +76,14 @@ export function scopeQueueInfo(queue: QueueInfo, selector: QueueSelector, agents
   const ownPending = pending.filter((task) => matches(task.labels));
   const ownRunning = running.filter((task) => matches(task.labels));
   const ownAgentNames = ownRunning.map((task) => {
-    const name = task.agent_name || agents.find((agent) => agent.id === task.agent_id)?.name;
+    const fromId = task.agent_id == null ? undefined : agents.find((agent) => agent.id === task.agent_id)?.name;
+    if (task.agent_id != null && !fromId) {
+      throw new EcfError("provider_error", "own-Cell running task refers to unknown agent id");
+    }
+    if (task.agent_name && fromId && task.agent_name !== fromId) {
+      throw new EcfError("provider_error", "own-Cell running task has inconsistent agent identity");
+    }
+    const name = task.agent_name || fromId;
     if (!name) throw new EcfError("provider_error", "own-Cell running task has no proven agent attribution");
     return name;
   });
@@ -136,6 +143,16 @@ const QueueInfoWireSchema = z
       })
       .nullish(),
   })
+  .refine((wire) =>
+    !Array.isArray(wire.pending) || wire.stats?.pending_count == null ||
+    wire.pending.length === wire.stats.pending_count,
+    { message: "pending task list/stats count mismatch" },
+  )
+  .refine((wire) =>
+    !Array.isArray(wire.running) || wire.stats?.running_count == null ||
+    wire.running.length === wire.stats.running_count,
+    { message: "running task list/stats count mismatch" },
+  )
   .refine((wire) => wire.pending !== undefined || wire.stats?.pending_count != null, {
     message: "queue payload missing pending counter/task list",
   })
@@ -328,7 +345,20 @@ export class HttpWoodpeckerClient implements WoodpeckerClient {
     }
     let created: CreatedAgent;
     try {
-      created = await requestJson(this.fetchImpl, this.baseUrl, "/api/agents", this.token, parseCreatedAgent, {
+      created = await requestJson(this.fetchImpl, this.baseUrl, "/api/agents", this.token, (raw) => {
+        const agent = parseCreatedAgent(raw);
+        if (filters != null) {
+          // The official API echoes persisted server-side filters. Never
+          // hand a credential to a Cell VM when filters were dropped/drifted.
+          const actual = zparse(z.object({ filters: z.record(z.string(), z.string()) }), raw, "agent server filters").filters;
+          const expectedEntries = Object.entries(filters).sort(([a], [b]) => a.localeCompare(b));
+          const actualEntries = Object.entries(actual).sort(([a], [b]) => a.localeCompare(b));
+          if (JSON.stringify(actualEntries) !== JSON.stringify(expectedEntries)) {
+            throw new EcfError("provider_error", "woodpecker agent server filters mismatch; refusing Cell worker token");
+          }
+        }
+        return agent;
+      }, {
         method: "POST",
         body: { name, ...(filters ? { filters } : {}) },
         ...this.opts,
