@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   MARKET_FORM_REVISION, RECOMMENDED_INTERVAL_SECONDS,
-  marketIntervalDefinition, renderMarketIntervalForm, parseMarketInterval,
+  marketIntervalDefinition, renderMarketIntervalForm, parseMarketInterval, marketPreviewRedirect,
 } from "../../src/ui-v2/market/poller-form.ts";
 
 const base = { _csrf: "test", _form_revision: MARKET_FORM_REVISION };
@@ -62,6 +62,26 @@ describe("UX03 market interval form — real conditional SSR", () => {
       const parsed = parseMarketInterval({ ...base, interval_mode: "custom", interval_seconds: invalid });
       expect(parsed.ok, invalid).toBe(false);
     }
+  });
+  it("supports legacy interval POST under the same stricter integer bounds", () => {
+    expect(parseMarketInterval({ _csrf: "c", interval_seconds: "120" }))
+      .toEqual({ ok: true, seconds: 120 });
+    expect(parseMarketInterval({ _csrf: "c", interval_seconds: "45.5" }).ok).toBe(false);
+  });
+  it("no-JS form preview is a bounded, nonmutating redirect", () => {
+    const html = renderMarketIntervalForm({
+      currentSeconds: 300, modeOverride: "custom", role: "admin", authVia: "session",
+      csrf: "token", running: false,
+    });
+    expect(html).toContain('formaction="/market/poller/preview"');
+    expect(html).toContain("更新字段");
+    expect(html).toContain('value="custom" selected');
+    expect(marketPreviewRedirect({ ...base, interval_mode: "custom" }))
+      .toBe("/market?form_mode=custom&form_interval=300");
+    expect(marketPreviewRedirect({ ...base, interval_mode: "custom", interval_seconds: "600" }))
+      .toBe("/market?form_mode=custom&form_interval=600");
+    expect(marketPreviewRedirect({ ...base, interval_mode: "invalid" })).toBeNull();
+    expect(marketPreviewRedirect({ ...base, interval_mode: "custom", admin: "true" })).toBeNull();
   });
   it("exposes schema provenance and never offers an unauthenticated cloud option", () => {
     expect(marketIntervalDefinition.id).toBe("market_interval");
