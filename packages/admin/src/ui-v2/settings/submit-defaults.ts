@@ -7,7 +7,7 @@ import { DYNAMIC_FORM_CSS, formEsc, renderDynamicForm } from "../forms/render.ts
 export const SUBMIT_DEFAULTS_FORM_REVISION = "submit-defaults-ui-v2-r1";
 
 /** Never infer configured providers from hardcoded UI fallbacks. */
-export function submitDefaultsDefinition(providers: readonly { name: string }[]): FormDefinition {
+export function submitDefaultsDefinition(providers: readonly { name: string }[], previousProvider = ""): FormDefinition {
   const unique = new Set<string>();
   const options: { value: string; label: string }[] = [];
   for (const provider of providers) {
@@ -29,6 +29,11 @@ export function submitDefaultsDefinition(providers: readonly { name: string }[])
         name: "regions", label: "默认区域", kind: "text", maxLength: 1024,
         help: "留空使用主地域；可用逗号、中文逗号或空格分隔多个区域。",
       },
+      ...(previousProvider && !unique.has(previousProvider) ? [{
+        name: "confirm_replace_stale", kind: "checkbox" as const,
+        label: "我确认替换当前已失效的云厂商配置",
+        help: "保存后无法通过此页面自动恢复旧配置；请先确认所选云厂商。",
+      }] : []),
     ],
   };
 }
@@ -43,7 +48,7 @@ export interface SettingsFormRenderInput {
 
 /** A bearer-only request cannot submit an HTML session form; show read-only. */
 export function renderSubmitDefaultsSettings(input: SettingsFormRenderInput): string {
-  const schema = submitDefaultsDefinition(input.providers);
+  const schema = submitDefaultsDefinition(input.providers, input.defaults.provider);
   const permitted = input.role === "admin" && input.authVia === "session";
   const known = schema.fields[0]?.kind === "select"
     ? schema.fields[0].options.some((x) => x.value === input.defaults.provider)
@@ -66,10 +71,14 @@ export function renderSubmitDefaultsSettings(input: SettingsFormRenderInput): st
 
 /** UI-only input projection; existing Admin role/CSRF gate and Store remain authoritative. */
 export function parseSubmitDefaultsSettings(
-  providers: readonly { name: string }[], body: Record<string, unknown>,
+  providers: readonly { name: string }[], body: Record<string, unknown>, previousProvider = "",
 ): { ok: true; value: SubmitDefaults } | { ok: false; code: string } {
-  const parsed = parseFormSubmission(submitDefaultsDefinition(providers), body);
+  const parsed = parseFormSubmission(submitDefaultsDefinition(providers, previousProvider), body);
   if (!parsed.ok) return { ok: false, code: parsed.errors[0]?.code ?? "invalid_value" };
+  const configured = providers.some((p) => p.name === previousProvider);
+  if (previousProvider && !configured && parsed.values["confirm_replace_stale"] !== "true") {
+    return { ok: false, code: "confirmation_required" };
+  }
   const regions = (parsed.values["regions"] ?? "").split(/[,，\s]+/).map((x) => x.trim()).filter(Boolean);
   return { ok: true, value: { provider: parsed.values["provider"] ?? "", regions } };
 }
