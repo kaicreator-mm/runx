@@ -25,7 +25,7 @@ describe("UX03 /jobs typed GET filter and truth", () => {
       const html = renderJobListFilter({ state, canOperate: false });
       expect(html).toContain("不可识别");
       expect(html).not.toContain('<img src=x onerror=alert(1)>');
-      expect(html).toContain('value="" selected');
+      expect(html).toContain('<option value="">全部状态</option>');
     }
   });
   it("exposes the same finite control-plane lifecycle set", () => {
