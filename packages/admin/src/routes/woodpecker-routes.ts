@@ -9,6 +9,7 @@ import type { FastifyInstance } from "fastify";
 import { esc, escAttr, flash, fmtTime, pager, paginate, pill, refreshButton, table } from "../pages.ts";
 import { errFlash } from "../views.ts";
 import { decodeWoodpeckerLeaseFeed } from "../ui-v2/integrations/woodpecker-feed.ts";
+import { renderWoodpeckerConnection } from "../ui-v2/integrations/woodpecker-settings.ts";
 import { WoodpeckerSettingsSchema } from "../server-context.ts";
 import type { AdminRouteRegistrar } from "../server-context.ts";
 import type { WoodpeckerSettings } from "../server-types.ts";
@@ -51,25 +52,9 @@ export const registerWoodpeckerRoutes: AdminRouteRegistrar = (app, ctx) => {
       settings = null;
     }
     const scaler = runtime.ciScaler?.status() ?? null;
-    const isAdmin = auth.user.role === "admin";
-    // S01 (#275): stored secrets are NEVER echoed back into the form (no
-    // apiToken / preProvisionedTokens values in any response). Blank secret
-    // fields on save keep the stored credentials (see POST /woodpecker/settings).
-    const wpSettingsForm = `<form method="post" action="/woodpecker/settings">
-          ${csrfField(auth)}
-          <div class="form-row"><input name="serverUrl" placeholder="服务器地址，如 http://wp-host:8000" value="${escAttr(settings?.serverUrl ?? "")}" required style="flex:1;min-width:260px"></div>
-          <div class="form-row"><input name="agentServerUrl" placeholder="Agent 回连地址（host:9000，不带 http://，容器内 localhost 不通时必填）" value="${escAttr(settings?.agentServerUrl ?? "")}" style="flex:1"></div>
-          <div class="form-row"><input name="apiToken" placeholder="${settings?.apiToken ? "管理 API Token（Bearer）——已配置，留空保持不变" : "管理 API Token（Bearer）"}" value="" style="flex:1"></div>
-          <div class="form-row"><input name="agentImage" placeholder='Agent 镜像（必须 digest 锁定）：woodpeckerci/woodpecker-agent:vX@sha256:…' value="${escAttr(settings?.agentImage ?? "")}" style="flex:1"></div>
-          <div class="form-row"><textarea name="preProvisionedTokens" rows="4" placeholder="预置 Agent 密钥池（可选，一行一个）${settings && settings.preProvisionedTokens.length > 0 ? "——已配置，留空保持不变" : ""}——当 Woodpecker 不支持创建 Agent 的 API 时必填；即在 Woodpecker 侧预先创建的 agent token（WOODPECKER_AGENT_SECRET），一个 Agent 消耗一个"></textarea></div>
-          <div class="form-row"><button type="submit">保存配置</button></div>
-        </form>`;
-    // 已配置则收起（data-key 供局部刷新后恢复开合状态）；未配置展开引导
-    const settingsForm = !isAdmin
-      ? `<h2>连接配置</h2><p class="muted">仅 admin 角色可修改。</p>`
-      : settings
-        ? `<details data-key="ci-settings"><summary>连接配置（已配置，点击修改）</summary>${wpSettingsForm}</details>`
-        : `<details open><summary>连接配置</summary>${wpSettingsForm}</details>`;
+    const settingsForm = renderWoodpeckerConnection({
+      settings, role: auth.user.role, authVia: auth.via, csrfFieldHtml: csrfField(auth),
+    });
     const scalerSection = runtime.ciScaler
       ? `<h2>扩缩容</h2>
         ${scaler?.running ? pill("Running") : pill("idle")}
