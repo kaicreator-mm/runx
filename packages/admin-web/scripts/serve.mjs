@@ -22,6 +22,7 @@ const staticTypes = {
   "/api.js": "text/javascript; charset=utf-8",
   "/form.js": "text/javascript; charset=utf-8",
   "/environment-projection.js": "text/javascript; charset=utf-8",
+  "/search.js": "text/javascript; charset=utf-8",
   "/app.css": "text/css; charset=utf-8",
   "/index.html": "text/html; charset=utf-8",
 };
@@ -64,7 +65,7 @@ createServer(async (req,res)=>{
   }
   if (req.method !== "GET" && req.method !== "HEAD"){jsonError(res,405,"method_not_allowed");return;}
   const path=Object.hasOwn(staticTypes,url.pathname) ? url.pathname :
-    ["/","/jobs","/capabilities","/settings","/audit","/resources","/users","/environments","/executions","/tokens","/integrations","/images","/ssh-keys"].includes(url.pathname) ? "/index.html" : null;
+    ["/","/jobs","/capabilities","/settings","/audit","/resources","/users","/environments","/executions","/tokens","/integrations","/images","/ssh-keys","/search"].includes(url.pathname) ? "/index.html" : null;
   if (!path){jsonError(res,404,"not_found");return;}
   try {
     const data=await readFile(join(dist,path.slice(1)));
