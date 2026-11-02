@@ -36,7 +36,7 @@ Status: OWNER_APPROVED / FROZEN (2026-11-02).
 
 # SEP01 Product/L2 route-to-screen parity matrix R1 — OWNER FROZEN (2026-11-02)
 
-This is a more precise continuation of the previous static inventory. It is intended to be reviewed into the SEP01 Product/L2 freeze; it does **not** itself freeze scope, authorize source execution, or materialize Task Claims.
+This matrix is the Owner-approved SEP01 Product/L2 freeze. The earlier proposal wording in the source discussion is historical and is superseded by Owner decision #725 comment 6569657153. This freeze defines product/architecture scope; it does not itself materialize native Issue Dependencies, current JIT Execution Packs, or accepted Task Claims.
 
 ### Frozen source sets and current standalone UI surface
 
@@ -109,7 +109,7 @@ POST /api/v2/admin/pool/register
 | `GET /network`, `GET /storage`, `GET /market`, `GET /topo` and `POST /market/poller/*` | none | **Gap:** migrate authoritative read views and poller controls or explicitly retire only after product decision; do not invent network/storage/market data. |
 | `GET /v06`, `GET /api/v1/me`, `/api/v1/summary`, environment/runtime-revision APIs and all other existing `/api/v1/**` endpoints | capability page / same existing APIs | Preserve existing public/API contracts; explicitly classify API routes separately from SSR pages. No second CP authority. |
 
-### Proposed implementation partition after freeze
+### Frozen implementation partition
 
 - **SEP04-A / #728 — resources:** lease/instance detail + guarded release/SSH/WebSSH, node lifecycle, network/storage/topology and image build/bake. Existing #738/#753/#757 resource screens are candidate foundations; avoid rewriting them. Use disjoint backend API module and screen subdirectories; central route/nav composition gets one later integration writer.
 - **SEP04-B / #729 — environments/executions:** create/build/save/release/resume/delete/execute, revision/generation/idempotency and async status/log/artifact screens. Reuse API002 authority; no direct CP calls.
@@ -118,15 +118,15 @@ POST /api/v2/admin/pool/register
 - **One integration writer only** for `server.ts`, `main.ts`, shared `api.ts`, shell/nav and CI composition. Feature lanes may not overlap these shared files or each other's exclusive screen/API paths.
 - **SEP05 / #732:** only after all route/action rows are implemented or explicitly retired, replace browser roots/deep links atomically, remove SSR presentation code, retain required JSON/public APIs and all security/behavioral tests with new-browser equivalents.
 
-### Required freeze decisions
+### Frozen constraints and mandatory implementation acceptance
 
-1. Mark every legacy verb/path as one of: `NEW_UI_SCREEN`, `PRESERVED_PUBLIC_JSON_API`, `COMPATIBILITY_API_WITH_SUNSET`, or `OWNER_APPROVED_RETIREMENT`. No unclassified route.
-2. Freeze all 35 current JSON routes plus the additional endpoints needed by #728/#729/#731. Every mutation needs role/session/CSRF, tenant/object ownership, revision/idempotency where relevant, audit, typed error/status and zero-side-effect negative tests.
-3. Freeze the final browser route map and direct-link behavior; every navigation item must resolve to a real screen or a disabled item with a truthful reason.
+1. At the SEP05 cutover, classify every one of the 98 exact legacy verb+path entries as `NEW_UI_SCREEN`, `PRESERVED_PUBLIC_JSON_API`, `COMPATIBILITY_API_WITH_SUNSET`, or `OWNER_APPROVED_RETIREMENT`. The current family-level matrix is the frozen planning map; #732 must publish the exact per-route reconciliation. No route is retired without explicit Owner-approved disposition.
+2. The 35 existing successor JSON method+path entries are frozen. Additional endpoints for #728/#729/#731 must remain within their frozen Task Pack scope and preserve role/session/CSRF, tenant/object ownership, revision/idempotency where relevant, audit, typed errors/status and zero-side-effect negative tests.
+3. The current browser route set and direct-link behavior are frozen as the starting map. #760 owns the single final router/navigation composition; every navigation item must resolve to a real screen or a disabled item with a truthful reason.
 4. Preserve all 98 legacy route and behavioral oracles until SEP05 explicitly substitutes the final new-UI route and security matrix. The historical T09 failure must be reconciled by set-level evidence, not weakened assertions.
-5. Freeze the exact non-overlapping Task DAG, dependencies, per-task allowed_write_set and CAS Claim protocol before any SEP04 implementation is considered admitted.
+5. The Task Pack set and planned DAG are frozen in #725 comments 6569708413 and 6569718591. #730 retains its exact Owner-approved exclusive write set; central integration files have one later writer. Native Issue Dependency edges, current JIT packs, §29.1 Assurance Plan currentness and accepted single-writer Claims must be materialized and read back before any SEP04 source mutation.
 
-**Current decision:** `OWNER_APPROVED / FROZEN` by Owner decision #725 comment 6569657153. #725 and #728–#732 remain `execution_authorized: false`; #730's write-set approval is not an execution grant. No source edit, CI trigger, merge, version/main write, SSR removal or Host effect is authorized by this comment.
+**Current decision:** `OWNER_APPROVED / FROZEN` by Owner decision #725 comment 6569657153. This Product/L2 freeze authorizes the Controller to materialize the Task DAG and lawful admission; it is not itself a Builder Claim. #728–#732 remain non-dispatchable until native dependencies, current JIT/§29.1 assurance and accepted Claims are read back. No early SSR deletion, `main` merge, production deployment or Host effect is authorized.
 
 ## UX evidence and design principles
 
@@ -156,7 +156,7 @@ Official sources:
 4. **Actions are state/role-aware:** cancel/retry/release/reset appear only when current authoritative state and role permit; server rechecks all conditions and audits every mutation.
 5. **Responsive behavior:** keep search and primary navigation reachable at narrow widths, but do not collapse the task hierarchy into hidden-only controls.
 
-These are common workflow patterns to adapt to Runx's actual domain contracts; do not copy unrelated features or create new authority. SEP01 remains a candidate until Owner/Product-L2/DAG freeze.
+These are common workflow patterns to adapt to Runx's actual domain contracts; do not copy unrelated features or create new authority. This evidence is part of the Owner-frozen SEP01 baseline; it is not measured usability or a pixel-level visual audit.
 
 ## Durable planning artifacts
 
