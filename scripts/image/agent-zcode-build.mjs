@@ -320,6 +320,46 @@ export async function selftest() {
     }
     assert(threw, "shell-shaped Node version must be rejected before plan generation");
 
+    const mismatchedAlpinePin = structuredClone(fixtureRecipe);
+    mismatchedAlpinePin.alpine_base.version = "3.22.0-x86_64-uefi-cloudinit-r0";
+    threw = false;
+    try {
+      validateRecipe(mismatchedAlpinePin);
+    } catch {
+      threw = true;
+    }
+    assert(threw, "Alpine URL must match the exact pinned cloud UEFI version and architecture");
+
+    const unsafePublisherKeyPath = structuredClone(fixtureRecipe);
+    unsafePublisherKeyPath.alpine_base.publisher_key_file = "scripts/image/trust/../../etc/passwd";
+    threw = false;
+    try {
+      validateRecipe(unsafePublisherKeyPath);
+    } catch {
+      threw = true;
+    }
+    assert(threw, "publisher key path must remain under the pinned trust directory");
+
+    const wrongNodeChecksumSource = structuredClone(fixtureRecipe);
+    wrongNodeChecksumSource.node.checksum_source = "https://evil.example/SHASUMS256.txt";
+    threw = false;
+    try {
+      validateRecipe(wrongNodeChecksumSource);
+    } catch {
+      threw = true;
+    }
+    assert(threw, "Node checksum provenance must use the official manifest for the pinned version");
+
+    const leadingZeroNode = structuredClone(fixtureRecipe);
+    leadingZeroNode.node.version = "24.021.0";
+    threw = false;
+    try {
+      validateRecipe(leadingZeroNode);
+    } catch {
+      threw = true;
+    }
+    assert(threw, "Node version pin must use canonical stable semver");
+
     const alternateZcodeHost = structuredClone(fixtureRecipe);
     alternateZcodeHost.zcode.url = "https://evil.example/zcode/electron/releases/0.0.0-fixture/linux-x64/ZCode-0.0.0-fixture-linux-x64.AppImage";
     threw = false;
