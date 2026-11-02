@@ -121,7 +121,7 @@ export interface NodeImageJournalOperation {
   /** Capability proof for guarded transitions; persisted for safe recovery. */
   operation_token?: string;
   input?: { provider?: string; region?: string; image_name?: string; instance_id?: string } | null;
-  output?: { revision_id?: string; image_id?: string } | null;
+  output?: { revision_id?: string; image_id?: string; instance_id?: string } | null;
   error: string | null;
   created_at: string;
   updated_at: string;
@@ -131,6 +131,7 @@ export interface NodeImageJournalPort {
   listImageBuilds(): NodeImageJournalOperation[];
   createImageBuild(requestKey: string, input: unknown): { kind: "created" | "replay"; operation: NodeImageJournalOperation };
   startImageBuild(opId: string, operationToken: string): void;
+  recordProviderResult(opId: string, operationToken: string, result: { image_id?: string; instance_id?: string }): void;
   markImageBuildOutcomeUnknown(opId: string, operationToken: string, reason: string): void;
   failImageBuild(opId: string, operationToken: string, reason: string): void;
   publishImageReady(opId: string, operationToken: string, revision: NodeImageRevision, activate: boolean): void;
@@ -163,6 +164,7 @@ interface NodeImageOperationsService {
     };
   };
   startImageBuild(input: { tenant: string; opId: string; operationToken: string }): unknown;
+  recordImageBuildProviderResult(input: { tenant: string; opId: string; operationToken: string; imageId?: string; instanceId?: string }): unknown;
   markImageBuildOutcomeUnknown(input: { tenant: string; opId: string; operationToken: string; reason: string }): unknown;
   failImageBuild(input: { tenant: string; opId: string; operationToken: string; reason: string }): unknown;
   publishImageReady(input: { tenant: string; opId: string; operationToken: string; revision: NodeImageRevision; activate: boolean }): unknown;
@@ -197,6 +199,7 @@ export function createNodeImageJournalPort(
       output: {
         ...(typeof output["revision_id"] === "string" ? { revision_id: output["revision_id"] } : {}),
         ...(typeof output["image_id"] === "string" ? { image_id: output["image_id"] } : {}),
+        ...(typeof output["instance_id"] === "string" ? { instance_id: output["instance_id"] } : {}),
       },
       error: operation.error,
       created_at: operation.created_at,
@@ -211,6 +214,13 @@ export function createNodeImageJournalPort(
     },
     startImageBuild: (opId, operationToken) => {
       operations.startImageBuild({ tenant, opId, operationToken });
+    },
+    recordProviderResult: (opId, operationToken, result) => {
+      operations.recordImageBuildProviderResult({
+        tenant, opId, operationToken,
+        ...(result.image_id === undefined ? {} : { imageId: result.image_id }),
+        ...(result.instance_id === undefined ? {} : { instanceId: result.instance_id }),
+      });
     },
     markImageBuildOutcomeUnknown: (opId, operationToken, reason) => {
       operations.markImageBuildOutcomeUnknown({ tenant, opId, operationToken, reason });
@@ -245,7 +255,7 @@ function journalOperationToBuild(
     id: operation.op_id,
     provider,
     region,
-    instance_id: operation.input?.instance_id ?? "",
+    instance_id: operation.output?.instance_id ?? operation.input?.instance_id ?? "",
     name: operation.input?.image_name ?? operation.request_key,
     image_id: operation.output?.image_id ?? image?.image_id ?? null,
     state: JOURNAL_BUILD_STATE[operation.status],
