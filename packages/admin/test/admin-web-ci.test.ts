@@ -32,6 +32,17 @@ describe("Admin-Web Woodpecker JSON - configuration secrecy and runtime admissio
         serverUrl:"https://ci.example.org",agentServerUrl:"ci.example.org:9000",
         agentImage:"woodpeckerci/woodpecker-agent:v3@sha256:"+"a".repeat(64),
         apiToken:"CI_SECRET",preProvisionedTokens:"AGENT_SECRET"};
+      const bearer=store.createApiToken("ci-bearer","admin","default").token;
+      const bearerWrite=await app.inject({method:"POST",url:"/api/v2/admin/woodpecker/settings",
+        headers:{authorization:"Bearer "+bearer},payload:{revision:"woodpecker-connection-json-v1",
+          serverUrl:"https://ci.example.org",agentServerUrl:"",agentImage:"",apiToken:"secret",preProvisionedTokens:""}});
+      expect(bearerWrite.statusCode).toBe(403);
+      expect(bearerWrite.json().error.code).toBe("session_required");
+      expect(store.getSetting("woodpecker")).toBeNull();
+      const bearerStart=await app.inject({method:"POST",url:"/api/v2/admin/woodpecker/scaler/start",
+        headers:{authorization:"Bearer "+bearer},payload:{}});
+      expect(bearerStart.statusCode).toBe(403);
+      expect(start).not.toHaveBeenCalled();
       const noCsrf=await app.inject({method:"POST",url:"/api/v2/admin/woodpecker/settings",
         headers:{cookie},payload});
       expect(noCsrf.statusCode).toBe(403);
