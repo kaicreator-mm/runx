@@ -23,6 +23,8 @@ export const registerAdminWebImageRoutes: AdminRouteRegistrar=(app,ctx)=>{
     noCache(reply);
     const auth=requireJsonRole("viewer")(req,reply);
     if(!auth)return reply;
+    if(!ctx.config.effectiveTenant || ctx.config.effectiveTenant !== tenantFilter(auth))
+      return reply.status(503).send({ok:false,error:{code:"deployment_tenant_unverified"}});
     if(Object.keys((req.query??{}) as Record<string,unknown>).length)
       return reply.status(400).send({ok:false,error:{code:"invalid_query"}});
     if(!runtime.nodeImages)
@@ -50,6 +52,8 @@ export const registerAdminWebImageRoutes: AdminRouteRegistrar=(app,ctx)=>{
     noCache(reply);
     const auth=requireJsonRole("admin")(req,reply);
     if(!auth)return reply;
+    if(!ctx.config.effectiveTenant || ctx.config.effectiveTenant !== tenantFilter(auth))
+      return reply.status(503).send({ok:false,error:{code:"deployment_tenant_unverified"}});
     if(!runtime.nodeImages)
       return reply.status(503).send({ok:false,error:{code:"image_runtime_unavailable"}});
     const body=(req.body??{}) as Record<string,unknown>;
