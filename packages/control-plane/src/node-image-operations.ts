@@ -33,6 +33,10 @@ export const ImageBuildOperationInputSchema = z
     /** Display/recovery metadata for CLI-owned image capture flows. */
     image_name: z.string().min(1).max(256).optional(),
     instance_id: z.string().min(1).max(256).optional(),
+    /** Complete immutable request inputs for legacy instance-capture flows. */
+    zone: z.string().min(1).max(128).optional(),
+    script: z.string().max(32768).optional(),
+    wait_seconds: z.number().int().min(60).max(3600).optional(),
     build_kind: z.enum(["qualified_build", "instance_capture"]),
     note: z.string().max(512).default(""),
   })
@@ -124,7 +128,8 @@ export class NodeImageOperations {
     const parsed = ImageBuildOperationInputSchema.parse(input.input);
     if (input.tenant === "" || input.requestKey === "") {
       throw new EcfError("validation", "image build claim requires a tenant and a request key");
-    }    return this.store.claimResourceOperation({
+    }
+    return this.store.claimResourceOperation({
       opId: input.opId ?? newId("rop"),
       tenant: input.tenant,
       requestKey: input.requestKey,

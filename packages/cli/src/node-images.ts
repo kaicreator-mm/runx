@@ -120,7 +120,7 @@ export interface NodeImageJournalOperation {
   status: NodeImageJournalStatus;
   /** Capability proof for guarded transitions; persisted for safe recovery. */
   operation_token?: string;
-  input?: { provider?: string; region?: string; image_name?: string; instance_id?: string } | null;
+  input?: { provider?: string; region?: string; image_name?: string; instance_id?: string; base_revision_id?: string | null; zone?: string; script?: string; wait_seconds?: number } | null;
   output?: { revision_id?: string; image_id?: string; instance_id?: string } | null;
   error: string | null;
   created_at: string;
@@ -270,11 +270,6 @@ function imageBuildRequestKey(prefix: string, identity: readonly unknown[]): str
   return `${prefix}:${digest}`;
 }
 
-function imageBuildRequestKey(prefix: string, identity: unknown): string {
-  const digest = createHash("sha256").update(JSON.stringify(identity), "utf8").digest("hex");
-  return `${prefix}:${digest}`;
-}
-
 export function createNodeImageAdmin(
   deps: {
     registry: NodeImageRegistryClient;
@@ -336,6 +331,73 @@ export function createNodeImageAdmin(
     deps.registry.register(revision, activate);
   };
 
+  const pollJournaledImage = async (
+    operation: NodeImageJournalOperation,
+    build: NodeImageBuild,
+    provider: ImageBakingProvider,
+    imageId: string,
+    buildSource: string,
+    notes: string,
+  ): Promise<void> => {
+    const deadline = Date.now() + POLL_BUDGET_MS;
+    for (;;) {
+      await new Promise<void>((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+      if (Date.now() > deadline) {
+        const reason = `构建超时（>${POLL_BUDGET_MS / 60000} 分钟），请在云控制台确认 ${imageId} 状态`;
+        markJournalUnknown(operation, reason);
+        build.error = reason;
+        log(`[node-image] journal build ${build.id} timed out`);
+        return;
+      }
+      let status: Awaited<ReturnType<ImageBakingProvider["imageStatus"]>>;
+      try {
+        status = await provider.imageStatus({ region: build.region, imageId });
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        markJournalUnknown(operation, reason);
+        build.error = reason;
+        log(`[node-image] journal build ${build.id} status became unknown: ${reason}`);
+        return;
+      }
+      if (status === "creating") continue;
+      if (status === "failed") {
+        const reason = `云侧构建失败（${imageId}）`;
+        try {
+          failJournalBuild(operation, reason);
+        } catch (err) {
+          log(`[node-image] journal failure transition failed for ${operation.op_id}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+        build.state = "failed";
+        build.error = reason;
+        log(`[node-image] journal build ${build.id} failed`);
+        return;
+      }
+      if (status === "available") {
+        const revision = NodeImageRevisionSchema.parse({
+          revision_id: build.name,
+          created_at: new Date().toISOString(),
+          build_source: buildSource,
+          images: [{ provider: build.provider, region: build.region, image_id: imageId }],
+          notes,
+        });
+        try {
+          publishJournalRevision(operation, revision, true);
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : String(err);
+          markJournalUnknown(operation, reason);
+          build.error = reason;
+          log(`[node-image] journal publication is uncertain for ${build.id}: ${reason}`);
+          return;
+        }
+        build.state = "available";
+        build.revision_id = revision.revision_id;
+        build.error = null;
+        log(`[node-image] journal build ${build.id}: ${imageId} available → revision ${revision.revision_id} activated`);
+        return;
+      }
+    }
+  };
+
   return {
     revisions() {
       return deps.registry.list().map(toInfo);
@@ -355,6 +417,9 @@ export function createNodeImageAdmin(
     },
 
     async register(input: { provider: string; region: string; image_id: string; notes?: string; activate?: boolean }): Promise<ReturnType<NodeImageAdminHandle["revisions"]>[number]> {
+      if (deps.imagePolicy === "v06_qualified" && !deps.operations) {
+        throw new EcfError("validation", "v0.6 requires the durable CP image journal; standalone Admin cannot register images without a journal binding");
+      }
       if (deps.imagePolicy === "v06_qualified" && input.activate !== false) {
         throw new EcfError("validation", "v0.6 forbids manual or unqualified global image activation");
       }
@@ -423,6 +488,120 @@ export function createNodeImageAdmin(
       );
       const baseImage = activeRev?.images.find((i) => i.provider === input.provider && i.region === input.region)?.image_id;
       if (!baseImage) throw new EcfError("validation", `${input.provider}/${input.region} 没有已登记的镜像——先在镜像页登记一个基础镜像`);
+      if (deps.operations) {
+        const waitSeconds = Math.max(60, Math.min(3600, Math.trunc(input.waitSeconds ?? 300)));
+        const requestInput = {
+          provider: input.provider,
+          region: input.region,
+          base_revision_id: activeRev.revision_id,
+          image_name: input.name,
+          build_kind: "instance_capture" as const,
+          note: input.notes ?? "one-click bake",
+          ...(input.zone == null ? {} : { zone: input.zone }),
+          ...(input.script == null ? {} : { script: input.script }),
+          wait_seconds: waitSeconds,
+        };
+        const requestKey = imageBuildRequestKey("bake-full", [
+          input.provider, input.region, input.zone ?? null, input.name,
+          input.notes ?? "", input.script ?? null, waitSeconds, activeRev.revision_id,
+        ]);
+        const { operation, build, dispatch } = claimJournalBuild(requestKey, requestInput);
+        if (!dispatch) return build;
+        const token = operation.operation_token;
+        if (!token) throw new EcfError("internal", "journal operation is missing its capability token");
+        void (async () => {
+          let uncertain = false;
+          try {
+            const stage = (message: string): void => { build.error = message; };
+            stage("开通临时实例…");
+            const lease = ComputeLeaseSchema.parse({
+              lease_id: `lease-bake-${operation.op_id}`,
+              tenant: "image-bake",
+              epoch: 1,
+              provider: input.provider,
+              resource_class: "elastic",
+              isolation: "vm",
+              enforcement: "both",
+              billing: "spot",
+              interruptible: true,
+              expires_at: new Date(Date.now() + 90 * 60_000).toISOString().replace(/\\.\\d{3}Z$/, "Z"),
+              idempotency_key: `bake:${operation.op_id}`,
+              state: "Acquiring",
+              created_at: nowIso(),
+              updated_at: nowIso(),
+            });
+            const spec = LaunchSpecSchema.parse({
+              region: input.region,
+              zone: input.zone ?? null,
+              instance_type: "ecs.e-c1m2.large",
+              billing: "spot",
+              arch: "x86_64",
+              isolation: "vm",
+              node_image: { revision_id: activeRev.revision_id, provider_image_id: baseImage },
+              system_disk_gib: 3,
+              network: { public_ip: false, vpc_id: null, subnet_id: null, security_group_id: null, egress_class: "registries", egress_gateway: null },
+              ttl_minutes: 60,
+              labels: {},
+              key_pair_name: null,
+              ssh_key: null,
+              user_data: [
+                "#!/bin/sh",
+                "# ECF one-click image bake: customization runs here.",
+                "set -e",
+                input.script ?? "echo no-customization > /root/.ecf-bake-done",
+                "sync",
+              ].join("\\n"),
+              purpose: "job",
+            });
+            uncertain = true;
+            const result = await provider.acquire(lease, spec);
+            uncertain = false;
+            if (result.status !== "acquired" && result.status !== "already_exists") {
+              throw new EcfError("provider_error", `acquire: ${result.status} ${result.message ?? ""}`);
+            }
+            const instanceId = result.resource_id ?? "";
+            if (instanceId === "") {
+              uncertain = true;
+              throw new EcfError("provider_error", "provider acquire returned no resource id; outcome is unknown");
+            }
+            build.instance_id = instanceId;
+            uncertain = true;
+            deps.operations!.recordProviderResult(operation.op_id, token, { instance_id: instanceId });
+            uncertain = false;
+
+            stage(`实例 ${instanceId} 运行定制脚本（等待 ${Math.round(waitSeconds / 60)} 分钟）…`);
+            await new Promise<void>((resolve) => setTimeout(resolve, waitSeconds * 1000));
+            if (!isImageBakingProvider(provider)) {
+              throw new EcfError("validation", "provider 不支持从实例构建镜像");
+            }
+            uncertain = true;
+            const { imageId } = await provider.createImageFromInstance({
+              region: input.region, instanceId, name: input.name,
+            });
+            uncertain = false;
+            if (imageId.trim() === "") {
+              uncertain = true;
+              throw new EcfError("provider_error", "provider returned an empty image id; outcome is unknown");
+            }
+            build.image_id = imageId;
+            uncertain = true;
+            deps.operations!.recordProviderResult(operation.op_id, token, { image_id: imageId, instance_id: instanceId });
+            uncertain = false;
+            await pollJournaledImage(operation, build, provider, imageId, `bake:${instanceId}`, input.notes ?? "one-click bake");
+          } catch (err) {
+            const reason = err instanceof Error ? err.message : String(err);
+            if (uncertain) markJournalUnknown(operation, reason);
+            else {
+              try { failJournalBuild(operation, reason); }
+              catch (failure) { log(`[node-image] journal failure transition failed for ${operation.op_id}: ${failure instanceof Error ? failure.message : String(failure)}`); }
+            }
+            build.state = uncertain ? "creating" : "failed";
+            build.error = reason;
+            log(`[node-image] journal bake ${build.id} ${uncertain ? "outcome unknown" : "failed"}: ${reason}`);
+          }
+        })();
+        return { ...build };
+      }
       const build: NodeImageBuild = {
         id: `bake-${Date.now().toString(36)}`,
         provider: input.provider,
@@ -540,6 +719,52 @@ export function createNodeImageAdmin(
       if (!provider) throw new EcfError("not_found", `provider ${input.provider} 未注册`);
       if (!isImageBakingProvider(provider)) {
         throw new EcfError("validation", `provider ${input.provider} 不支持从实例构建镜像（需要 aliyun/tencent）`);
+      }
+      if (deps.operations) {
+        const requestInput = {
+          provider: input.provider,
+          region: input.region,
+          image_name: input.name,
+          instance_id: input.instance_id,
+          build_kind: "instance_capture" as const,
+          note: input.notes ?? "",
+        };
+        const requestKey = imageBuildRequestKey("instance-capture", [
+          input.provider, input.region, input.instance_id, input.name, input.notes ?? "",
+        ]);
+        const { operation, build, dispatch } = claimJournalBuild(requestKey, requestInput);
+        if (!dispatch) return build;
+        const token = operation.operation_token;
+        if (!token) throw new EcfError("internal", "journal operation is missing its capability token");
+        let uncertain = true;
+        try {
+          const { imageId } = await provider.createImageFromInstance({
+            region: input.region,
+            instanceId: input.instance_id,
+            name: input.name,
+          });
+          if (imageId.trim() === "") {
+            throw new EcfError("provider_error", "provider returned an empty image id; outcome is unknown");
+          }
+          build.image_id = imageId;
+          deps.operations.recordProviderResult(operation.op_id, token, {
+            image_id: imageId,
+            instance_id: input.instance_id,
+          });
+          uncertain = false;
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : String(err);
+          if (uncertain) markJournalUnknown(operation, reason);
+          else {
+            try { failJournalBuild(operation, reason); }
+            catch (failure) { log(`[node-image] journal failure transition failed for ${operation.op_id}: ${failure instanceof Error ? failure.message : String(failure)}`); }
+          }
+          throw err;
+        }
+        void pollJournaledImage(
+          operation, build, provider, build.image_id!, `instance:${input.instance_id}`, input.notes ?? "",
+        );
+        return { ...build };
       }
       const build: NodeImageBuild = {
         id: `b-${Date.now().toString(36)}`,

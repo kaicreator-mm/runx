@@ -1,0 +1,194 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { NodeImageRevisionSchema } from "@ecf/contracts";
+import type { NodeImageRevision, Provider } from "@ecf/contracts";
+import { createNodeImageAdmin } from "../src/node-images.ts";
+import type {
+  NodeImageJournalOperation,
+  NodeImageJournalPort,
+  NodeImageRegistryClient,
+} from "../src/node-images.ts";
+
+const BASE_REVISION = NodeImageRevisionSchema.parse({
+  revision_id: "base-image",
+  created_at: "2026-11-03T00:00:00Z",
+  build_source: "fixture",
+  kernel: "6.10",
+  container_runtime: "containerd-1.9",
+  node_agent_version: "0.1.0",
+  system_disk_gib: 5,
+  images: [{ provider: "aliyun", region: "cn-home", image_id: "img-base" }],
+  digest: null,
+  hot_layers: [],
+  notes: "",
+});
+
+function makeRevision(revisionId: string, imageId: string): NodeImageRevision {
+  return NodeImageRevisionSchema.parse({
+    ...BASE_REVISION,
+    revision_id: revisionId,
+    images: [{ provider: "aliyun", region: "cn-home", image_id: imageId }],
+  });
+}
+
+function rig(options: {
+  status?: NodeImageJournalOperation["status"];
+  requestKey?: string;
+  output?: NodeImageJournalOperation["output"];
+  revisions?: NodeImageRevision[];
+} = {}) {
+  const operation: NodeImageJournalOperation = {
+    op_id: "rop-test",
+    request_key: options.requestKey ?? "",
+    status: options.status ?? "PENDING",
+    operation_token: "token-test",
+    input: null,
+    output: options.output ?? null,
+    error: null,
+    created_at: "2026-11-03T00:00:00Z",
+    updated_at: "2026-11-03T00:00:00Z",
+  };
+  const revisions = [...(options.revisions ?? [BASE_REVISION])];
+  let active: string | null = null;
+  const register = vi.fn((revision: NodeImageRevision, activate: boolean) => {
+    if (!revisions.some((item) => item.revision_id === revision.revision_id)) revisions.push(revision);
+    if (activate) active = revision.revision_id;
+  });
+  const registry: NodeImageRegistryClient = {
+    list: () => [...revisions],
+    activeRevisionId: () => active,
+    register,
+  };
+  const provider = {
+    acquire: vi.fn(async () => ({ status: "acquired" as const, resource_id: "instance-test" })),
+    createImageFromInstance: vi.fn(async () => ({ imageId: "img-built" })),
+    imageStatus: vi.fn(async () => "available" as const),
+  } as unknown as Provider;
+  const calls = {
+    createImageBuild: vi.fn((requestKey: string, input: unknown) => {
+      const replay = operation.request_key !== "";
+      if (!replay) operation.request_key = requestKey;
+      operation.input = input as NodeImageJournalOperation["input"];
+      return { kind: replay ? "replay" as const : "created" as const, operation: { ...operation } };
+    }),
+    startImageBuild: vi.fn((_opId: string, _token: string) => { operation.status = "RUNNING"; }),
+    recordProviderResult: vi.fn((_opId: string, _token: string, result: { image_id?: string; instance_id?: string }) => {
+      operation.output = { ...(operation.output ?? {}), ...result };
+    }),
+    markImageBuildOutcomeUnknown: vi.fn((_opId: string, _token: string, reason: string) => {
+      operation.status = "OUTCOME_UNKNOWN";
+      operation.error = reason;
+    }),
+    failImageBuild: vi.fn((_opId: string, _token: string, reason: string) => {
+      operation.status = "FAILED";
+      operation.error = reason;
+    }),
+    publishImageReady: vi.fn((_opId: string, _token: string, revision: NodeImageRevision, _activate: boolean) => {
+      operation.status = "SUCCEEDED";
+      operation.output = { ...(operation.output ?? {}), revision_id: revision.revision_id };
+    }),
+  };
+  const journal: NodeImageJournalPort = {
+    listImageBuilds: () => [operation],
+    createImageBuild: calls.createImageBuild,
+    startImageBuild: calls.startImageBuild,
+    recordProviderResult: calls.recordProviderResult,
+    markImageBuildOutcomeUnknown: calls.markImageBuildOutcomeUnknown,
+    failImageBuild: calls.failImageBuild,
+    publishImageReady: calls.publishImageReady,
+  };
+  const admin = createNodeImageAdmin({
+    registry,
+    getProvider: () => provider,
+    operations: journal,
+  }, () => {});
+  return { admin, operation, calls, provider, registry, register, journal };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("M03 CLI image build journal wiring (#657)", () => {
+  it("journals buildFromInstance before provider work and publishes READY through the journal", async () => {
+    const x = rig();
+    vi.useFakeTimers();
+    const initial = await x.admin.buildFromInstance({
+      provider: "aliyun", region: "cn-home", instance_id: "instance-source", name: "captured-image",
+    });
+    expect(initial.id).toBe("rop-test");
+    expect(x.calls.createImageBuild).toHaveBeenCalledTimes(1);
+    expect(x.calls.startImageBuild).toHaveBeenCalledTimes(1);
+    expect(x.provider.createImageFromInstance).toHaveBeenCalledTimes(1);
+    await vi.runAllTimersAsync();
+    expect(x.operation.status).toBe("SUCCEEDED");
+    expect(x.operation.output).toMatchObject({ image_id: "img-built", revision_id: "captured-image" });
+    expect(x.register).toHaveBeenCalledTimes(1);
+    expect(x.admin.builds()[0]?.state).toBe("available");
+  });
+
+  it("journals bakeFull with every command-affecting input and publishes READY", async () => {
+    const x = rig();
+    vi.useFakeTimers();
+    await x.admin.bakeFull({
+      provider: "aliyun", region: "cn-home", zone: "cn-home-a", name: "baked-image",
+      script: "echo deterministic-fixture", waitSeconds: 60,
+    });
+    await vi.runAllTimersAsync();
+    expect(x.provider.acquire).toHaveBeenCalledTimes(1);
+    expect(x.provider.createImageFromInstance).toHaveBeenCalledTimes(1);
+    expect(x.operation.input).toMatchObject({
+      zone: "cn-home-a",
+      script: "echo deterministic-fixture",
+      wait_seconds: 60,
+      base_revision_id: "base-image",
+    });
+    expect(x.operation.status).toBe("SUCCEEDED");
+    expect(x.operation.output).toMatchObject({ instance_id: "instance-test", image_id: "img-built" });
+  });
+
+  it("does not redispatch a replayed RUNNING operation after restart", async () => {
+    const x = rig({ status: "RUNNING", requestKey: "already-claimed" });
+    const build = await x.admin.buildFromInstance({
+      provider: "aliyun", region: "cn-home", instance_id: "instance-source", name: "captured-image",
+    });
+    expect(build.state).toBe("creating");
+    expect(x.calls.startImageBuild).not.toHaveBeenCalled();
+    expect(x.provider.createImageFromInstance).not.toHaveBeenCalled();
+  });
+
+  it("returns the original immutable revision for a SUCCEEDED register replay", async () => {
+    const existing = makeRevision("existing-revision", "img-existing");
+    const x = rig({
+      status: "SUCCEEDED",
+      requestKey: "register:aliyun:cn-home:img-existing",
+      output: { revision_id: existing.revision_id, image_id: "img-existing" },
+      revisions: [BASE_REVISION, existing],
+    });
+    const result = await x.admin.register({
+      provider: "aliyun", region: "cn-home", image_id: "img-existing", notes: "different replay notes",
+    });
+    expect(result.revision_id).toBe(existing.revision_id);
+    expect(x.register).not.toHaveBeenCalled();
+    expect(x.calls.publishImageReady).not.toHaveBeenCalled();
+  });
+
+  it("fails closed for standalone v0.6 Admin without a durable CP journal", async () => {
+    const x = rig();
+    const standalone = createNodeImageAdmin({
+      registry: x.registry,
+      getProvider: () => x.provider,
+      imagePolicy: "v06_qualified",
+    }, () => {});
+    await expect(standalone.buildFromInstance({
+      provider: "aliyun", region: "cn-home", instance_id: "instance-source", name: "image",
+    })).rejects.toThrow();
+    await expect(standalone.bakeFull({
+      provider: "aliyun", region: "cn-home", name: "image",
+    })).rejects.toThrow();
+    await expect(standalone.register({
+      provider: "aliyun", region: "cn-home", image_id: "img-existing", activate: false,
+    })).rejects.toThrow(/durable CP image journal/);
+    expect(x.provider.createImageFromInstance).not.toHaveBeenCalled();
+    expect(x.register).not.toHaveBeenCalled();
+  });
+});

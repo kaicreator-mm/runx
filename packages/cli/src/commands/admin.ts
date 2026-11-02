@@ -188,7 +188,13 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
     if (system.providers.length > 0) {
       runtime.providers = system.providers.map((p) => ({ name: p.name, real: p.name !== "fake" }));
       runtime.nodeImages = createNodeImageAdmin(
-        { registry: httpRegistryClient(controlPlaneUrl, cpAdminToken), getProvider: (n) => system?.registry.get(n) },
+        {
+          registry: httpRegistryClient(controlPlaneUrl, cpAdminToken),
+          getProvider: (n) => system?.registry.get(n),
+          // Standalone Admin owns only an inert in-memory CP. Do not route
+          // legacy image mutations through that Store or bypass the real CP journal.
+          imagePolicy: "v06_qualified",
+        },
         (msg) => ctx.stdout(msg),
       );
       // Break-glass SSH stays FAIL-CLOSED in standalone (#635/#646): its
