@@ -245,6 +245,7 @@ async function cmdCollect(rest) {
       die("DescribeDisks must return exactly one system disk for instance " + args["instance-id"]);
     }
     const disk = disks[0];
+    if (!disk || typeof disk !== "object") die("DescribeDisks returned an invalid system-disk record");
     const diskGib = Number(disk.Size);
     const category = typeof disk.Category === "string" ? disk.Category : "";
     if (!(Number.isFinite(diskGib) && diskGib > 0) || !category) {
