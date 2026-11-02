@@ -156,7 +156,7 @@ describe("Admin-Web single UI route migration: exact old/new set audit",()=>{
       expect(String(forged.headers.location)).toContain("/market?err=");
       expect(store.getSetting("marketPoller")).toBeUndefined();
     }finally{
-      store.close();await app.close();rmSync(dir,{recursive:true,force:true});
+      await app.close();store.close();rmSync(dir,{recursive:true,force:true});
     }
   });
 });
