@@ -56,6 +56,14 @@ export function buildLaunchSpec(deps: LaunchBuildDeps, input: LaunchBuildInput):
     requestedEgressClass: input.egressClass,
     legacyNetwork: config.network,
   });
+  // Never accept a caller-provided proxy/listener contract when a strict
+  // Cell owns this configuration. Only the validated C01 profile may supply
+  // it; keep old (non-Cell/non-proxy) bootstrap bytes unchanged.
+  if (cellNetwork?.proxyPlan &&
+      (Object.hasOwn(input.userDataExtra ?? {}, "cell_proxy") ||
+       Object.hasOwn(input.userDataExtra ?? {}, "worker_env"))) {
+    throw new Error("untrusted bootstrap extras cannot override the canonical Cell proxy plan");
+  }
   return LaunchSpecSchema.parse({
     region: input.offer.region,
     zone: input.offer.zone === "" ? null : input.offer.zone,
@@ -102,6 +110,17 @@ export function buildLaunchSpec(deps: LaunchBuildDeps, input: LaunchBuildInput):
       // bootstrap applies it to sshd (see scripts/node-image-prepare.sh).
       ssh: { port: sshPortFor(input.leaseId) },
       ...input.userDataExtra,
+      ...(cellNetwork?.proxyPlan ? {
+        // Versioned, immutable requested config for the private listener
+        // supervisor; bootstrap must explicitly verify/consume this before
+        // declaring Cell proxy readiness. This does not itself start a proxy.
+        cell_proxy: {
+          config_revision: cellNetwork.configRevision,
+          listeners: cellNetwork.proxyPlan.listeners,
+          security_group_plan: cellNetwork.proxyPlan.sgPlan,
+        },
+        worker_env: cellNetwork.proxyPlan.workerEnv,
+      } : {}),
     }),
     purpose: input.purpose,
   });

@@ -1,0 +1,34 @@
+schema: ads/dispatch/v1
+dispatch_id: runx-v063-C02-PROXY-CONSUMER-web-builder-r1
+repository: kaicreator-mm/runx
+version: v0.6.3
+task: "#752"
+parent_task: "#652"
+role: builder
+execution_profile: WEB_BUILDER
+execution_environment: WEB
+scheduler_origin: CONTROLLER
+branch: task/v0.6.3-c02-proxy-consumer-web-r1
+expected_base_sha: 8a0514a8cdcd480f23d75868b7ae42efa3e34464
+pinned_standard_revision: 2c395c55569fe2edf3f4135f12d3d069e526d0b7
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+dispatch_state: READY
+owner_amendment: "#689 comment 6561977202"
+prior_c02_pr: "#694"
+proxy_contract_pr: "#745"
+frozen_task_pack_blob: add2117e1b5279bac9449b4e472bdf292a9ee120
+frozen_task_dag_blob: fa82c06c1617b6ab79c567d347732597aec8eaca
+required_native_blocked_by: ["#648"]
+allowed_write_set:
+  - "packages/control-plane/src/launch.ts"
+  - "packages/control-plane/src/cell-network.ts"
+  - "packages/provider-aliyun/src/ops.ts"
+  - "packages/provider-aliyun/src/lifecycle.ts"
+  - "packages/network/src/cell-proxy.ts"
+  - "packages/provider-aliyun/test/cell-network.test.ts"
+  - "packages/network/test/cell-proxy.test.ts"
+goal: "Deterministic CellProfile.proxies consumption into immutable private listener, worker-env, SG/probe plans without per-port source changes."
+acceptance: "Only typed Cell-owned private proxy ports; no public SG or egress widening; no live SG writes until full provider readback can be proven."
+validation: "PRE-CI Node>=24 pnpm -r typecheck, focused CP/network/provider fake tests, independent exact-SHA review, post-merge Woodpecker; no unexecuted gate qualifies as PASS."
+effects: source/fake only; no main/cloud/paid/prod/Inbox
+claim_status: NOT_CLAIMED

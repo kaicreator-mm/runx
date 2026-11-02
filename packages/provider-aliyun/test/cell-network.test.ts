@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { CellProfileSchema, CellSecurityGroupPlanSchema } from "@ecf/contracts";
 import { NetworkTopologySchema } from "../../control-plane/src/config.ts";
-import { selectCellLaunchNetwork } from "../../control-plane/src/cell-network.ts";
+import { compileCellProxyLaunchPlan, selectCellLaunchNetwork } from "../../control-plane/src/cell-network.ts";
 import { planCellScopedIngressReconcile, reconcileCellSecurityGroupIngress } from "../src/ops.ts";
 import type { AliyunClients } from "../src/client.ts";
 
@@ -302,5 +302,87 @@ describe("C02 canonical Cell VM network identity (fake only)", () => {
     expect(() => CellProfileSchema.parse({
       ...cell(), topology: { ...cell().topology, publicIp: true, egressClass: "none" },
     })).toThrow();
+  });
+});
+
+describe("C02 canonical private proxy consumer (fake-only, zero cloud API)", () => {
+  const image = `registry.internal/agent@sha256:${"a".repeat(64)}`;
+  const profile = (proxies?: unknown, egressClass = "registries") => CellProfileSchema.parse({
+    cellId: "cell-proxy-one", provider: "aliyun",
+    topology: {
+      region: "cn-beijing", zone: "cn-beijing-a", vpcId: "vpc-c",
+      vSwitchId: "vsw-c", securityGroupId: "sg-c",
+      egressClass, publicIp: false,
+    },
+    workers: { imageRef: image },
+    runtime: {
+      grpcEndpoint: "cp.cell.internal:8787", agentImageRef: image,
+      agentSecretRef: { kind: "env", ref: "ECF_AGENT_SECRET" },
+    },
+    ...(proxies === undefined ? {} : { proxies }),
+  });
+  const endpoint = (port: number, purpose: "http" | "https" = "http") => ({
+    id: `proxy-${port}`, purpose,
+    listenHost: "10.12.1.7", listenPort: port,
+    workerProxyUrl: `http://10.12.1.7:${port}/`,
+    allowedCidrs: ["10.12.0.0/16"], readiness: { path: "/health", intervalSeconds: 3 },
+  });
+  const select = (cell: ReturnType<typeof profile>) => selectCellLaunchNetwork({
+    cell, provider: "aliyun", region: "cn-beijing", zone: "cn-beijing-a",
+    requestedEgressClass: "registries", legacyNetwork: NetworkTopologySchema.parse({}),
+  });
+
+  it("keeps old no-proxy Cell selection without proxyPlan", () => {
+    const base = select(profile());
+    expect(base.proxyPlan).toBeUndefined();
+    expect(compileCellProxyLaunchPlan(profile())).toBeNull();
+  });
+
+  it("derives listeners, worker env, bounded SG ingress/egress and readiness from a new configured port", () => {
+    const first = select(profile([endpoint(3128)]));
+    expect(first.proxyPlan?.listeners[0]).toEqual({
+      id: "proxy-3128", purpose: "http", host: "10.12.1.7", port: 3128,
+      allowedCidrs: ["10.12.0.0/16"], readiness: { path: "/health", intervalSeconds: 3 },
+    });
+    expect(first.proxyPlan?.workerEnv).toEqual({ HTTP_PROXY: "http://10.12.1.7:3128/" });
+    expect(first.proxyPlan?.sgPlan.securityGroupId).toBe("sg-c");
+    expect(first.proxyPlan?.sgPlan.ingressRules).toEqual([{
+      protocol: "tcp", portRange: "3128", source: "10.12.0.0/16",
+      description: "ecf-cell-proxy:cell-proxy-one",
+    }]);
+    expect(first.proxyPlan?.sgPlan.egressRules).toEqual([{
+      protocol: "tcp", portRange: "3128", source: "10.12.1.7/32",
+      description: "ecf-cell-proxy:cell-proxy-one",
+    }]);
+    expect(Object.isFrozen(first.proxyPlan)).toBe(true);
+    expect(Object.isFrozen(first.proxyPlan?.listeners[0])).toBe(true);
+    expect(Object.isFrozen(first.proxyPlan?.sgPlan.ingressRules)).toBe(true);
+    const second = select(profile([endpoint(4999), endpoint(5999, "https")]));
+    expect(second.configRevision).not.toBe(first.configRevision);
+    expect(second.proxyPlan?.listeners.map((p) => p.port)).toEqual([4999, 5999]);
+    expect(second.proxyPlan?.workerEnv).toEqual({
+      HTTP_PROXY: "http://10.12.1.7:4999/",
+      HTTPS_PROXY: "http://10.12.1.7:5999/",
+    });
+    expect(second.proxyPlan?.sgPlan.ingressRules).toHaveLength(2);
+  });
+
+  it("denies public/wildcard CIDRs, ineligible egress and missing SG before any cloud effect", () => {
+    for (const invalid of [
+      { ...endpoint(3128), allowedCidrs: ["0.0.0.0/0"] },
+      { ...endpoint(3128), allowedCidrs: ["8.8.8.8/32"] },
+      { ...endpoint(3128), listenHost: "0.0.0.0", workerProxyUrl: "http://0.0.0.0:3128/" },
+    ]) {
+      expect(() => profile([invalid])).toThrow();
+    }
+    for (const klass of ["none", "internal"]) {
+      expect(() => profile([endpoint(3128)], klass)).toThrow();
+    }
+    const missingSg = profile();
+    expect(() => compileCellProxyLaunchPlan({
+      ...missingSg,
+      proxies: [endpoint(3128)],
+      topology: { ...missingSg.topology, securityGroupId: null },
+    } as typeof missingSg)).toThrow();
   });
 });
