@@ -279,6 +279,10 @@ describe("M03 fake-provider restart durability + replay", () => {
         opId = operation.op_id;
         ops.startImageBuild({ tenant: "t-image", opId, operationToken: "tok-1", updatedAt: T1 });
         await provider.createImageFromInstance({ region: "cn-home", instanceId: "i-1", name: "ni-built-1" });
+        ops.recordImageBuildProviderResult({
+          tenant: "t-image", opId, operationToken: "tok-1",
+          imageId: "m-built-1", instanceId: "i-1", updatedAt: T1,
+        });
         expect(await provider.imageStatus({ region: "cn-home", imageId: "m-built-1" })).toBe("creating");
         const status = await provider.imageStatus({ region: "cn-home", imageId: "m-built-1" });
         if (status === "available") throw new Error("fake provider script misconfigured");
@@ -298,6 +302,7 @@ describe("M03 fake-provider restart durability + replay", () => {
         const readback = ops.statusImageBuild({ tenant: "t-image", opId });
         expect(readback?.status).toBe("OUTCOME_UNKNOWN");
         expect(readback?.operation_token).toBe("tok-1");
+        expect(readback?.output).toMatchObject({ image_id: "m-built-1", instance_id: "i-1" });
 
         const replay = claimImageBuild(ops);
         expect(replay.kind).toBe("replay");
