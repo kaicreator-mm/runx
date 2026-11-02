@@ -64,6 +64,7 @@ export const registerAdminWebCiRoutes:AdminRouteRegistrar=(app,ctx)=>{
     headers(reply);
     const auth=requireJsonRole("admin")(req,reply);
     if(!auth)return reply;
+    if(auth.via!=="session")return reply.status(403).send({ok:false,error:{code:"session_required"}});
     if(!ctx.config.effectiveTenant || ctx.config.effectiveTenant !== ctx.tenantFilter(auth))
       return reply.status(503).send({ok:false,error:{code:"deployment_tenant_unverified"}});
     const body=(req.body??{}) as Record<string,unknown>;
@@ -116,6 +117,7 @@ export const registerAdminWebCiRoutes:AdminRouteRegistrar=(app,ctx)=>{
     headers(reply);
     const auth=requireJsonRole("admin")(req,reply);
     if(!auth)return reply;
+    if(auth.via!=="session")return reply.status(403).send({ok:false,error:{code:"session_required"}});
     if(!ctx.config.effectiveTenant || ctx.config.effectiveTenant !== ctx.tenantFilter(auth))
       return reply.status(503).send({ok:false,error:{code:"deployment_tenant_unverified"}});
     if(Object.keys((req.body??{}) as Record<string,unknown>).some(k=>k!=="_csrf"))
@@ -136,6 +138,7 @@ export const registerAdminWebCiRoutes:AdminRouteRegistrar=(app,ctx)=>{
     headers(reply);
     const auth=requireJsonRole("admin")(req,reply);
     if(!auth)return reply;
+    if(auth.via!=="session")return reply.status(403).send({ok:false,error:{code:"session_required"}});
     if(!ctx.config.effectiveTenant || ctx.config.effectiveTenant !== ctx.tenantFilter(auth))
       return reply.status(503).send({ok:false,error:{code:"deployment_tenant_unverified"}});
     if(Object.keys((req.body??{}) as Record<string,unknown>).some(k=>k!=="_csrf"))
