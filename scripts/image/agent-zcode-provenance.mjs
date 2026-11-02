@@ -109,6 +109,8 @@ async function cmdCollect(rest) {
   });
   const img = imgResp.Images?.Image?.[0];
   if (!img) die("image " + args["image-id"] + " not found");
+  const imageStatus = String(img.Status ?? "").toLowerCase();
+  if (imageStatus !== "available") die("image is not available for attribution (status=" + imageStatus + ")");
   const imageSizeGib = Number(img.Size);
   if (!(Number.isFinite(imageSizeGib) && imageSizeGib > 0)) die("DescribeImages returned an invalid image Size");
 
@@ -130,6 +132,10 @@ async function cmdCollect(rest) {
   const snapshotIds = diskMappings.map((mapping) => mapping.snapshot_id);
   if (new Set(snapshotIds).size !== snapshotIds.length) {
     die("duplicate SnapshotId in DiskDeviceMappings; refusing ambiguous provenance");
+  }
+  const devices = diskMappings.map((mapping) => mapping.device);
+  if (new Set(devices).size !== devices.length) {
+    die("duplicate Device in DiskDeviceMappings; refusing ambiguous provenance");
   }
 
   const imageDoc = {
@@ -186,10 +192,14 @@ async function cmdCollect(rest) {
   const snapshotDocs = diskMappings.map((mapping) => {
     const snap = snapshotsById.get(mapping.snapshot_id);
     const status = String(snap.Status ?? "").toLowerCase();
+    const sourceDiskType = String(snap.SourceDiskType ?? "").toLowerCase();
     const sourceDiskGib = Number(snap.SourceDiskSize);
     const fullSnapshotSizeBytes = Number(snap.FullSnapshotSizeInBytes);
     if (status !== "accomplished") {
       die("snapshot " + mapping.snapshot_id + " is not accomplished (status=" + status + ")");
+    }
+    if (sourceDiskType !== mapping.type) {
+      die("snapshot " + mapping.snapshot_id + " SourceDiskType does not match its image mapping");
     }
     if (!(Number.isFinite(sourceDiskGib) && sourceDiskGib > 0)) {
       die("snapshot " + mapping.snapshot_id + " has no valid SourceDiskSize (GiB)");
