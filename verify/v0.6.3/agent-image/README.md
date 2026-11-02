@@ -44,12 +44,12 @@ evidence:
 
 ## P1 guest-only secret-hygiene boundary — Web repair
 
-The generated `secret-hygiene` step must never run guest absolute paths against the Linux builder host. It now verifies that `root.qcow2` is a regular non-symlink qcow2 file, requires `virt-customize`, and applies every scrub command only through repeated `virt-customize --run-command` arguments against that guest image. If the target image or tool is missing, the step stops before mutation. The builder host's machine ID, SSH host keys, user keys, logs and temporary files are outside the write target and must remain untouched. This is a source-level command-plan correction only; no E3 command has been executed.
+The generated `secret-hygiene` step must never run guest absolute paths against the Linux builder host. It verifies that `root.qcow2` is a regular non-symlink qcow2 file, pins the guest format as `qcow2`, requires `virt-customize`, and applies every scrub command only through repeated `virt-customize --run-command` arguments against that guest image. All guestfish/loop/NBD mounts must be closed and the guest must be shut down; no other process may edit or hold the image concurrently. If the target image, exclusive access or tool is not available, stop before mutation. The builder host's machine ID, SSH host keys, user keys, logs and temporary files are outside the write target and must remain untouched. This is a source-level command-plan correction only; no E3 command has been executed.
 
-## R2 source hardening — Web implementation in progress
+## A01 source hardening — Web implementation in progress
 
-Current candidate branch: `web/v0.6.3-a01-provenance-hardening-r2`.
-Implementation source HEAD before this README synchronization: `2d9c33c426cb47a06b14bfb9a55b3c15e8121fa1` (tree `4abb7b957713a3482cf516d165ff997e70df124a`), based on
+R4 staging candidate branch: `web/v0.6.3-a01-host-safe-secret-scrub-r4`.
+Implementation source HEAD before this README synchronization: `556daabc81fdd78d0a9af11c4ebf633463fd0e51` (tree `15c1ace10b39c1593970c9571477facf1d94f66e`), based on
 `version/v0.6.3@5b451d0b162b58548b37f034f6fcede7a7a5e20a`.
 
 - **P1 snapshot attribution:** image metadata alone can no longer produce

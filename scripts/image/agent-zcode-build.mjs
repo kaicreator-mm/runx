@@ -186,7 +186,7 @@ export function buildPlan(input) {
         "test -f root.qcow2 && test ! -L root.qcow2",
         "qemu-img info root.qcow2 | grep -F 'file format: qcow2' >/dev/null",
         "command -v virt-customize >/dev/null 2>&1",
-        "virt-customize --no-network -a root.qcow2 " + [
+        "virt-customize --no-network --format qcow2 -a root.qcow2 " + [
           ": > /etc/machine-id",
           "rm -f /etc/ssh/ssh_host_*",
           "rm -rf /root/.ssh /home/*/.ssh",
@@ -303,7 +303,7 @@ export async function selftest() {
       "plan must end with provider size attribution",
     );
     const scrub = plan.steps.find((step) => step.id === "secret-hygiene");
-    assert(scrub?.cmd.includes("virt-customize --no-network -a root.qcow2"),
+    assert(scrub?.cmd.includes("virt-customize --no-network --format qcow2 -a root.qcow2"),
       "secret hygiene must mutate the qcow2 guest through virt-customize, never the builder root");
     assert(scrub.cmd.includes("test ! -L root.qcow2") &&
       scrub.cmd.includes("file format: qcow2") &&
