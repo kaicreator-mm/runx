@@ -45,7 +45,7 @@ evidence:
 ## R2 source hardening — Web implementation in progress
 
 Current candidate branch: `web/v0.6.3-a01-provenance-hardening-r2`.
-Latest source HEAD: `06d955e1f7681adfd261fdd58a834905293b2bcf` (tree `ef47f2abe5e52a1499c03abfc278068d594dfd2d`), based on
+Latest source HEAD: `e626ff8edb8ff367630f481e8234747892e5fe1e` (tree `70ce1ae3e6c6e0a2d2639f3198c5bd991e828116`), based on
 `version/v0.6.3@5b451d0b162b58548b37f034f6fcede7a7a5e20a`.
 
 - **P1 snapshot attribution:** image metadata alone can no longer produce
@@ -71,13 +71,15 @@ Latest source HEAD: `06d955e1f7681adfd261fdd58a834905293b2bcf` (tree `ef47f2abe5
   exact `accomplished` status and source-disk identity.
 
 Regression fixtures now include image=5 GiB / requested=5 GiB /
-full-snapshot-data=40 GiB, missing CreateImage source-disk evidence, incomplete
-snapshot mapping, extra data-disk mapping, non-publisher URLs and shell-shaped
-recipe values.
+full-snapshot-data=40 GiB, missing CreateImage source-disk evidence, malformed
+source-disk identity, invalid TypeScript-contract metadata, mixed evidence
+collections, non-empty output-directory refusal, incomplete snapshot mapping,
+extra data-disk mapping, mismatched Alpine/Node provenance pins, non-publisher
+URLs and shell-shaped recipe values.
 
 **Current-candidate gates:** the earlier Local Validation PASS at #650 comment
 `6573421636` applies to superseded HEAD `6956dafc8706336c5a6db43ef3256ec1017f9b57`
-only. The current HEAD `06d955e1f7681adfd261fdd58a834905293b2bcf` has not yet been revalidated; Node 24
+only. The current HEAD `e626ff8edb8ff367630f481e8234747892e5fe1e` has not yet been revalidated; Node 24
 AST/syntax, typecheck, deterministic selftests, full tests/build and Woodpecker
 are **NOT_RUN** for this exact SHA. Re-run in order: syntax/typecheck preflight →
 focused/full tests/build → exact-SHA Woodpecker. No prior SHA result is inherited.
@@ -91,9 +93,11 @@ focused/full tests/build → exact-SHA Woodpecker. No prior SHA result is inheri
   `SourceDiskSize` is GiB and `FullSnapshotSizeInBytes` is bytes.
   `SnapshotIds` accepts up to 100 IDs and the API supports `NextToken`.
 
-The evidence directory now contains `image.json`, `snapshots.json`,
-`disk.json` (optional for ImportImage, required for CreateImage),
-`meta.json`, `guest-report.json`, and the generated `attribution.json`.
+The evidence directory must be fresh/empty before `collect`; the collector refuses
+non-empty paths to prevent stale cross-run files. It now contains `image.json`,
+`snapshots.json`, `disk.json` (optional for ImportImage, required for CreateImage),
+`meta.json` (binds provider/region/image/snapshot/source-instance identity),
+`guest-report.json`, and the generated `attribution.json`.
 The old single-object `snapshot.json` format is not accepted because it cannot
 prove that every mapped snapshot was collected.
 
@@ -136,4 +140,4 @@ node scripts/image/agent-zcode-build.mjs verify-artifact --recipe <recipe.json> 
 node scripts/image/agent-zcode-provenance.mjs attribute --evidence <dir> [--unit-price-per-gib-month <p>]
 ```
 
-Evidence dir contract: `image.json`, `snapshots.json`, `disk.json` (optional for ImportImage, required for CreateImage), and `meta.json` from `collect`; `guest-report.json` from `parse-df`; `attribution.json` written by `attribute`. No credentials are ever written or printed.
+Evidence dir contract: pass a new empty directory to `collect`; it writes `image.json`, `snapshots.json`, `disk.json` (optional for ImportImage, required for CreateImage), and a `meta.json` collection binding. `parse-df` writes `guest-report.json`; `attribute` verifies the collection binding before writing `attribution.json`. No credentials are ever written or printed.
