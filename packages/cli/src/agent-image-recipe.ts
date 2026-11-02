@@ -28,7 +28,7 @@ export const SIZE_TOLERANCE_GIB = 1;
 
 /** Official ZCode artifact pin (https://zcode.z.ai/en#all-downloads). */
 export const AgentImageArtifactSchema = z.object({
-  kind: z.enum(["appimage", "deb", "rpm"]),
+  kind: z.literal("appimage"),
   arch: z.enum(["x86_64", "arm64"]),
   version: z.string().min(1),
   url: z.string().url().refine((u) => u.startsWith("https://"), "artifact URL must be https"),
@@ -88,6 +88,14 @@ export const GuestRootDiskSchema = z
   });
 export type GuestRootDisk = z.infer<typeof GuestRootDiskSchema>;
 
+export const ImageDiskMappingSchema = z.object({
+  type: z.enum(["system", "data"]),
+  device: z.string().min(1),
+  size_gib: z.number().positive(),
+  snapshot_id: z.string().min(1),
+});
+export type ImageDiskMapping = z.infer<typeof ImageDiskMappingSchema>;
+
 /** Layer 2 — provider image metadata (DescribeImages). */
 export const ImageMetadataLayerSchema = z.object({
   provider: z.string().min(1),
@@ -112,19 +120,11 @@ export const SnapshotLayerSchema = z.object({
   /** Logical source disk capacity returned by DescribeSnapshots, in GiB. */
   source_disk_gib: z.number().positive(),
   /** Full snapshot data size returned by DescribeSnapshots, in bytes. */
-  full_snapshot_size_bytes: z.number().positive(),
+  full_snapshot_size_bytes: z.number().int().positive(),
   status: z.literal("accomplished"),
   creation_time: z.string().min(1),
 });
 export type SnapshotLayer = z.infer<typeof SnapshotLayerSchema>;
-
-export const ImageDiskMappingSchema = z.object({
-  type: z.enum(["system", "data"]),
-  device: z.string().min(1),
-  size_gib: z.number().positive(),
-  snapshot_id: z.string().min(1),
-});
-export type ImageDiskMapping = z.infer<typeof ImageDiskMappingSchema>;
 
 /** Optional — actual source system disk of the builder (DescribeDisks). */
 export const SourceDiskLayerSchema = z.object({
