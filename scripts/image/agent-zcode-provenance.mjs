@@ -820,7 +820,7 @@ export function selftest() {
   assert(missingImageCreationTimeRejected,
     "collector must reject image metadata missing required CreationTime");
   assert(validateEvidenceEnvelope({ ...validMeta, image_id: "m-stale" },
-    importEvidence.image_metadata, importEvidence.snapshots, null).includes("meta.image_id"),
+    importEvidence.image_metadata, importEvidence.snapshots, null).includes("meta.image_id/image.image_id"),
     "evidence files from different images must not be combined");
 
   const tempEvidenceRoot = mkdtempSync(join(tmpdir(), "a01-evidence-selftest-"));

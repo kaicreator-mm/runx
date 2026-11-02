@@ -49,7 +49,7 @@ The generated `secret-hygiene` step must never run guest absolute paths against 
 ## A01 source hardening — Web implementation in progress
 
 R4 staging candidate branch: `web/v0.6.3-a01-host-safe-secret-scrub-r4`.
-Implementation source HEAD before this README synchronization: `556daabc81fdd78d0a9af11c4ebf633463fd0e51` (tree `15c1ace10b39c1593970c9571477facf1d94f66e`), based on
+Implementation source HEAD before this README synchronization: `77f13bb715268659590e48c693e74b639b16c52a` (tree `0ea16035450fc3437164fbaff1eba711f5f5ea77`), based on
 `version/v0.6.3@5b451d0b162b58548b37f034f6fcede7a7a5e20a`.
 
 - **P1 snapshot attribution:** image metadata alone can no longer produce
@@ -89,7 +89,7 @@ URLs and shell-shaped recipe values.
 
 **Current-candidate gates:** the earlier Local Validation PASS at #650 comment
 `6573421636` applies only to superseded HEAD `6956dafc8706336c5a6db43ef3256ec1017f9b57`.
-The prior Local Validation request remains pinned to its stated SHA and does not validate this guest-scrub repair. The new guest-scrub candidate SHA is recorded in Issue #650; it has not yet been locally validated; Node 24 AST/syntax,
+R3 Local Validation at HEAD `556daabc81fdd78d0a9af11c4ebf633463fd0e51` passed syntax, build selftest, CLI typecheck and all 242 CLI tests, but failed the provenance selftest because one negative assertion expected `meta.image_id` while the validator correctly emitted `meta.image_id/image.image_id`. R4 corrects that assertion and scopes secret scrubbing to the qcow2 guest only. R4 has not yet been locally validated; Node 24 AST/syntax,
 typecheck, deterministic selftests, full tests/build and Woodpecker are **NOT_RUN**
 for this exact SHA. Required order: Local Validation syntax/preflight → focused/full
 tests/build → exact-SHA Woodpecker. No prior SHA result is inherited.
