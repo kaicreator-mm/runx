@@ -96,6 +96,44 @@ export const registerMarketRoutes: AdminRouteRegistrar = (app, ctx) => {
     );
   });
 
+  // Product/L2 frozen legacy preview route. It validates the dynamic form
+  // contract and redirects with a normalized preview only; it never starts
+  // the poller, persists settings, or writes audit state.
+  app.post("/market/poller/preview", async (req, reply) => {
+    const auth = requireRole("admin")(req, reply);
+    if (!auth) return reply;
+    // Preview is an interactive SSR form action, not a bearer-token API.
+    if (auth.via !== "session") {
+      return reply.status(403).send({ error: { code: "forbidden", message: "interactive session required" } });
+    }
+    const raw = req.body;
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+      return reply.redirect("/market?err=" + encodeURIComponent("轮询计划无效，请刷新并重新填写"));
+    }
+    const body = raw as Record<string, unknown>;
+    const allowed = new Set(["_csrf", "_form_revision", "interval_mode", "interval_seconds"]);
+    if (Object.keys(body).some((key) => !allowed.has(key))) {
+      return reply.redirect("/market?err=" + encodeURIComponent("轮询计划包含未知字段，请刷新并重新填写"));
+    }
+    if (body["_form_revision"] !== "market-interval-ui-v2-r1") {
+      return reply.redirect("/market?err=" + encodeURIComponent("轮询表单已过期，请刷新并重新填写"));
+    }
+    const mode = body["interval_mode"];
+    let seconds: number;
+    if (mode === "recommended" && !("interval_seconds" in body)) {
+      seconds = 300;
+    } else if (mode === "custom" && typeof body["interval_seconds"] === "string" &&
+      /^(?:0|[1-9][0-9]*)$/.test(body["interval_seconds"])) {
+      seconds = Number(body["interval_seconds"]);
+      if (!Number.isSafeInteger(seconds) || seconds < 30 || seconds > 86400) {
+        return reply.redirect("/market?err=" + encodeURIComponent("自定义轮询间隔必须为 30–86400 秒的整数"));
+      }
+    } else {
+      return reply.redirect("/market?err=" + encodeURIComponent("轮询计划无效，请刷新并重新填写"));
+    }
+    return reply.redirect("/market?form_mode=" + mode + "&form_interval=" + seconds);
+  });
+
   app.post("/market/poller/start", async (req, reply) => {
     const auth = requireRole("admin")(req, reply);
     if (!auth) return reply;
