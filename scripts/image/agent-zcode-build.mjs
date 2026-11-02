@@ -92,8 +92,11 @@ export function validateRecipe(doc) {
   if (!/^[a-z0-9][a-z0-9._-]*$/.test(String(doc.recipe_id ?? ""))) fail("recipe_id missing or invalid");
   const base = doc.alpine_base ?? {};
   const baseUrl = parseOfficialHttpsUrl(String(base.url ?? ""), "alpine_base.url");
-  if (baseUrl.hostname !== "dl-cdn.alpinelinux.org" || !baseUrl.pathname.startsWith("/alpine/")) {
-    fail("alpine_base.url must point to the official dl-cdn.alpinelinux.org /alpine/ path");
+  if (
+    baseUrl.hostname !== "dl-cdn.alpinelinux.org" ||
+    !/^\/alpine\/[A-Za-z0-9._/-]+\.qcow2$/.test(baseUrl.pathname)
+  ) {
+    fail("alpine_base.url must be an official Alpine cloud qcow2 path on dl-cdn.alpinelinux.org");
   }
   if (!SHA512_RE.test(String(base.trusted_sha512 ?? ""))) fail("alpine_base.trusted_sha512 must be 128 hex");
   if (!GPG_FPR_RE.test(String(base.publisher_key_fingerprint ?? ""))) {
@@ -111,7 +114,7 @@ export function validateRecipe(doc) {
     fail("node.version must be a stable 24.x.y pin — Node>=24 gate");
   }
   const z = doc.zcode ?? {};
-  if (!["appimage", "deb", "rpm"].includes(z.kind)) fail("zcode.kind must be appimage|deb|rpm");
+  if (z.kind !== "appimage") fail("A01 requires the official ZCode AppImage artifact");
   if (!["x86_64", "arm64"].includes(z.arch)) fail("zcode.arch must be x86_64|arm64");
   if (typeof z.version !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(z.version)) {
     fail("zcode.version must be a pinned semantic version");
@@ -260,7 +263,7 @@ export async function selftest() {
         kind: "appimage",
         arch: "x86_64",
         version: "0.0.0-fixture",
-        url: "https://cdn-zcode.z.ai/zcode/electron/releases/0.0.0/linux-x64/ZCode-0.0.0-fixture.AppImage",
+        url: "https://cdn-zcode.z.ai/zcode/electron/releases/0.0.0-fixture/linux-x64/ZCode-0.0.0-fixture-linux-x64.AppImage",
         sha256: "c".repeat(64),
         checksum_source: "fixture digest (synthetic, not a real artifact pin)",
       },
