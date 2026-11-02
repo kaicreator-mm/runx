@@ -511,14 +511,54 @@ export function attribute(evidence) {
   return out;
 }
 
+function validateEvidenceEnvelope(meta, image, snapshots, sourceDisk) {
+  const errors = [];
+  const nonEmpty = (value) => typeof value === "string" && value.length > 0;
+  if (!meta || meta.provider !== "aliyun") errors.push("meta.provider");
+  if (!image || image.provider !== "aliyun") errors.push("image.provider");
+  if (!meta || !image || !nonEmpty(meta.region) || meta.region !== image.region) errors.push("meta.region");
+  if (!meta || !image || !nonEmpty(meta.image_id) || meta.image_id !== image.image_id) errors.push("meta.image_id");
+  if (!meta || !image || !nonEmpty(meta.build_path) || meta.build_path !== image.build_path) errors.push("meta.build_path");
+  if (!meta || !nonEmpty(meta.collected_at)) errors.push("meta.collected_at");
+
+  const mappingIds = Array.isArray(image?.disk_mappings)
+    ? image.disk_mappings.map((mapping) => mapping?.snapshot_id)
+    : [];
+  const snapshotIds = Array.isArray(snapshots)
+    ? snapshots.map((snapshot) => snapshot?.snapshot_id)
+    : [];
+  const pinnedIds = Array.isArray(meta?.snapshot_ids) ? meta.snapshot_ids : [];
+  const sameIds = (left, right) =>
+    left.length === right.length && left.every((id, index) => nonEmpty(id) && id === right[index]);
+  if (!sameIds(mappingIds, pinnedIds) || !sameIds(mappingIds, snapshotIds)) {
+    errors.push("meta.snapshot_ids");
+  }
+
+  if (meta?.source_instance_id == null) {
+    if (sourceDisk != null) errors.push("meta.source_instance_id");
+    if (image?.build_path === "createimage_from_instance") errors.push("meta.source_instance_id");
+  } else if (!nonEmpty(meta.source_instance_id) || !sourceDisk ||
+      sourceDisk.instance_id !== meta.source_instance_id) {
+    errors.push("source_disk.instance_id");
+  }
+  return [...new Set(errors)];
+}
+
 function cmdAttribute(rest) {
   const args = parseArgs(rest);
   if (!args.evidence) die("usage: attribute --evidence <dir> [--unit-price-per-gib-month x]");
   const dir = args.evidence;
-  for (const file of ["image.json", "snapshots.json", "guest-report.json"]) {
+  for (const file of ["meta.json", "image.json", "snapshots.json", "guest-report.json"]) {
     if (!existsSync(dir + "/" + file)) die("evidence incomplete: " + dir + "/" + file + " missing — collect/parse-df first", 2);
   }
+  const meta = JSON.parse(readFileSync(dir + "/meta.json", "utf8"));
   const image = JSON.parse(readFileSync(dir + "/image.json", "utf8"));
+  const snapshots = JSON.parse(readFileSync(dir + "/snapshots.json", "utf8"));
+  const sourceDisk = existsSync(dir + "/disk.json") ? JSON.parse(readFileSync(dir + "/disk.json", "utf8")) : null;
+  const envelopeErrors = validateEvidenceEnvelope(meta, image, snapshots, sourceDisk);
+  if (envelopeErrors.length > 0) {
+    die("evidence files do not belong to one complete collection: " + envelopeErrors.join(", "), 2);
+  }
   const unitPrice = args["unit-price-per-gib-month"] == null
     ? null
     : Number(args["unit-price-per-gib-month"]);
@@ -528,8 +568,8 @@ function cmdAttribute(rest) {
   const evidence = {
     guest_root_disk: JSON.parse(readFileSync(dir + "/guest-report.json", "utf8")),
     image_metadata: image,
-    snapshots: JSON.parse(readFileSync(dir + "/snapshots.json", "utf8")),
-    source_disk: existsSync(dir + "/disk.json") ? JSON.parse(readFileSync(dir + "/disk.json", "utf8")) : null,
+    snapshots,
+    source_disk: sourceDisk,
     requested_system_disk_gib: image.requested_disk_gib ?? null,
     snapshot_unit_price_per_gib_month: unitPrice,
   };
