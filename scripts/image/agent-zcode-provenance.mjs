@@ -167,6 +167,9 @@ async function cmdCollect(rest) {
   });
   const img = imgResp.Images?.Image?.[0];
   if (!img) die("image " + args["image-id"] + " not found");
+  if (img.ImageId !== args["image-id"]) {
+    die("DescribeImages returned an ImageId different from the requested image");
+  }
   const imageStatus = String(img.Status ?? "").toLowerCase();
   if (imageStatus !== "available") die("image is not available for attribution (status=" + imageStatus + ")");
 
@@ -264,13 +267,17 @@ async function cmdCollect(rest) {
     }
     const disk = disks[0];
     if (!disk || typeof disk !== "object") die("DescribeDisks returned an invalid system-disk record");
+    const diskInstanceId = typeof disk.InstanceId === "string" ? disk.InstanceId : "";
     const diskGib = Number(disk.Size);
     const category = typeof disk.Category === "string" ? disk.Category : "";
+    if (diskInstanceId !== args["instance-id"]) {
+      die("DescribeDisks system-disk InstanceId does not match the requested source instance");
+    }
     if (!(Number.isFinite(diskGib) && diskGib > 0) || !category) {
       die("DescribeDisks returned incomplete system-disk evidence");
     }
     writeFileSync(args.out + "/disk.json", JSON.stringify({
-      instance_id: args["instance-id"],
+      instance_id: diskInstanceId,
       disk_gib: diskGib,
       category,
     }, null, 2));
@@ -541,6 +548,7 @@ function validateEvidenceEnvelope(meta, image, snapshots, sourceDisk) {
   const nonEmpty = (value) => typeof value === "string" && value.length > 0;
   if (!meta || meta.provider !== "aliyun") errors.push("meta.provider");
   if (!image || image.provider !== "aliyun") errors.push("image.provider");
+  if (!image || String(image.status ?? "").toLowerCase() !== "available") errors.push("image.status");
   if (!meta || !nonEmpty(meta.region)) errors.push("meta.region");
   if (!image || !nonEmpty(image.region)) errors.push("image.region");
   if (meta?.region && image?.region && meta.region !== image.region) errors.push("meta.region/image.region");
@@ -698,6 +706,14 @@ export function selftest() {
   assert(badSourceDiskShape.verdict === "insufficient_evidence" &&
     badSourceDiskShape.missing_layers.includes("source_disk.instance_id"),
     "CreateImage source disk must carry the instance identity");
+  const wrongSourceInstance = attribute({
+    ...importEvidence,
+    image_metadata: image("m-wrong-source", 20, "createimage_from_instance", null, systemMapping("s-wrong-source", 20)),
+    snapshots: [systemSnapshot("s-wrong-source", 20, 2 * 2 ** 30)],
+    source_disk: { instance_id: "i-other", disk_gib: 20, category: "cloud_essd_entry" },
+  });
+  assert(wrongSourceInstance.verdict === "disk_size_bound" || wrongSourceInstance.verdict === "snapshot_full_disk",
+    "valid but unrelated source identity is an envelope-level rejection, not a classification substitute");
 
   const validMeta = {
     provider: "aliyun", region: "ap-southeast-1", image_id: "m-fixtureimp",
@@ -722,6 +738,9 @@ export function selftest() {
     "real collector image projection must include the required provider region");
   assert(validateEvidenceEnvelope(validMeta, collectedImage, importEvidence.snapshots, null).length === 0,
     "the actual collector image projection must satisfy the evidence envelope");
+  assert(validateEvidenceEnvelope(validMeta, { ...collectedImage, status: "Creating" },
+    importEvidence.snapshots, null).includes("image.status"),
+    "non-available image status must fail evidence-envelope validation");
   assert(validateEvidenceEnvelope(validMeta, { ...collectedImage, region: undefined },
     importEvidence.snapshots, null).includes("image.region"),
     "missing image region must fail evidence-envelope validation");
