@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { describe,expect,it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { createAdminServer } from "../src/server.ts";
+import type { AdminRuntime } from "../src/server-types.ts";
 
 // The Owner-approved #759 amendment adds the Product/L2-frozen
 // POST /market/poller/preview route to T09's expected inventory. Read the
