@@ -8,13 +8,43 @@ import { projectTenantLeases } from "../services/lease-projection.ts";
 import { isAdminRole } from "../users.ts";
 import { WoodpeckerSettingsSchema } from "../server-context.ts";
 
+function verifiedJobOwner(job: JobLike): string | null {
+  const raw = job as unknown as Record<string, unknown>;
+  const topTenant = raw.tenant;
+  if (topTenant !== undefined && (typeof topTenant !== "string" || topTenant.length === 0)) return null;
+  let specTenant: unknown;
+  if (raw.spec !== undefined) {
+    if (!raw.spec || typeof raw.spec !== "object" || Array.isArray(raw.spec)) return null;
+    const jobSpec = (raw.spec as Record<string, unknown>).job;
+    if (jobSpec !== undefined) {
+      if (!jobSpec || typeof jobSpec !== "object" || Array.isArray(jobSpec)) return null;
+      specTenant = (jobSpec as Record<string, unknown>).tenant;
+      if (specTenant !== undefined && (typeof specTenant !== "string" || specTenant.length === 0)) return null;
+    }
+  }
+  if (topTenant !== undefined && specTenant !== undefined && topTenant !== specTenant) return null;
+  const owner = topTenant ?? specTenant;
+  return typeof owner === "string" && owner.length > 0 ? owner : null;
+}
+
 function decodeJobs(raw: unknown): JobLike[] | null {
   const rows = Array.isArray(raw) ? raw :
     raw !== null && typeof raw === "object" && Array.isArray((raw as { jobs?: unknown }).jobs)
       ? (raw as { jobs: unknown[] }).jobs : null;
-  if (!rows || !rows.every(j =>
-    j !== null && typeof j === "object" && !Array.isArray(j) &&
-    ((typeof j.job_id === "string" && j.job_id.length > 0) || (typeof j.id === "string" && j.id.length > 0)) && typeof j.state === "string")) return null;
+  if (!rows) return null;
+  const ids = new Set<string>();
+  for (const value of rows) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const job = value as Record<string, unknown>;
+    if ((job.job_id !== undefined && (typeof job.job_id !== "string" || !job.job_id)) ||
+        (job.id !== undefined && (typeof job.id !== "string" || !job.id)) ||
+        (job.job_id !== undefined && job.id !== undefined && job.job_id !== job.id) ||
+        (typeof job.job_id !== "string" && typeof job.id !== "string") ||
+        typeof job.state !== "string" || job.state.length === 0) return null;
+    const id = (job.job_id ?? job.id) as string;
+    if (ids.has(id)) return null;
+    ids.add(id);
+  }
   return rows as JobLike[];
 }
 
@@ -24,12 +54,13 @@ export function projectScopedJobList(raw: unknown, tenant: string):
   | { ok: false; code: "invalid_cp_response" | "unverified_tenant" } {
   const rows = decodeJobs(raw);
   if (!rows) return { ok: false, code: "invalid_cp_response" };
+  if (typeof tenant !== "string" || tenant.length === 0)
+    return { ok: false, code: "unverified_tenant" };
   const jobs: { id: string; state: string; createdAt: string | null }[] = [];
   for (const job of rows) {
-    const owner = job.spec?.job?.tenant ?? job.tenant;
-    if (owner !== tenant) return { ok: false, code: "unverified_tenant" };
+    if (verifiedJobOwner(job) !== tenant) return { ok: false, code: "unverified_tenant" };
     jobs.push({
-      id: (job.job_id || job.id)!,
+      id: (job.job_id ?? job.id)!,
       state: job.state!,
       createdAt: typeof job.created_at === "string" ? job.created_at : null,
     });
