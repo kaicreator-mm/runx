@@ -20,6 +20,8 @@ export const registerAdminWebSshRoutes:AdminRouteRegistrar=(app,ctx)=>{
     mask(reply);
     const auth=requireJsonRole("viewer")(req,reply);
     if(!auth)return reply;
+    if(!ctx.config.effectiveTenant || ctx.config.effectiveTenant !== ctx.tenantFilter(auth))
+      return reply.status(503).send({ok:false,error:{code:"deployment_tenant_unverified"}});
     if(Object.keys((req.query??{}) as Record<string,unknown>).length)
       return reply.status(400).send({ok:false,error:{code:"invalid_query"}});
     if(!runtime.sshKeys)
@@ -43,6 +45,8 @@ export const registerAdminWebSshRoutes:AdminRouteRegistrar=(app,ctx)=>{
     mask(reply);
     const auth=requireJsonRole("admin")(req,reply);
     if(!auth)return reply;
+    if(!ctx.config.effectiveTenant || ctx.config.effectiveTenant !== ctx.tenantFilter(auth))
+      return reply.status(503).send({ok:false,error:{code:"deployment_tenant_unverified"}});
     if(!runtime.sshKeys)
       return reply.status(503).send({ok:false,error:{code:"ssh_keys_unavailable"}});
     const body=(req.body??{}) as Record<string,unknown>;
@@ -67,6 +71,8 @@ export const registerAdminWebSshRoutes:AdminRouteRegistrar=(app,ctx)=>{
     mask(reply);
     const auth=requireJsonRole("admin")(req,reply);
     if(!auth)return reply;
+    if(!ctx.config.effectiveTenant || ctx.config.effectiveTenant !== ctx.tenantFilter(auth))
+      return reply.status(503).send({ok:false,error:{code:"deployment_tenant_unverified"}});
     if(!runtime.sshKeys)
       return reply.status(503).send({ok:false,error:{code:"ssh_keys_unavailable"}});
     const body=(req.body??{}) as Record<string,unknown>;
@@ -86,6 +92,8 @@ export const registerAdminWebSshRoutes:AdminRouteRegistrar=(app,ctx)=>{
     mask(reply);
     const auth=requireJsonRole("admin")(req,reply);
     if(!auth)return reply;
+    if(!ctx.config.effectiveTenant || ctx.config.effectiveTenant !== ctx.tenantFilter(auth))
+      return reply.status(503).send({ok:false,error:{code:"deployment_tenant_unverified"}});
     if(!runtime.sshKeys)
       return reply.status(503).send({ok:false,error:{code:"ssh_keys_unavailable"}});
     const body=(req.body??{}) as Record<string,unknown>;
