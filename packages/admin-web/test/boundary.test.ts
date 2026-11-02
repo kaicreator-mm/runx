@@ -26,6 +26,13 @@ describe("Admin-Web physically separate frontend",()=>{
       }
     }
   });
+  it("forwards client IP/protocol only through the loopback backend trust boundary",()=>{
+    const server=readFileSync(join(root,"scripts","serve.mjs"),"utf8");
+    const backend=readFileSync(join(root,"..","admin","src","server.ts"),"utf8");
+    expect(server).toContain('"x-forwarded-for": req.socket.remoteAddress');
+    expect(server).toContain('"x-forwarded-proto": req.socket.encrypted ? "https" : "http"');
+    expect(backend).toContain('trustProxy: ["127.0.0.1", "::1", "::ffff:127.0.0.1"]');
+  });
   it("uses one modern browser entry and never loads old Admin HTML JS",()=>{
     const html=readFileSync(join(root,"public","index.html"),"utf8");
     expect(html).toContain('type="module" src="/main.js"');
