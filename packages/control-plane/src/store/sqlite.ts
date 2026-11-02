@@ -118,6 +118,7 @@ import type {
   LeaseTerminalArchiveInput,
   LeaseTerminalArchiveResult,
   ResourceOperationListQuery,
+  ResourceOperationOutputUpdateInput,
   ResourceOperationTransitionInput,
   ReuseCatalogTransitionInput,
   RuntimeReadyCommitInput,
@@ -217,6 +218,7 @@ export type {
   LeaseTerminalArchiveInput,
   LeaseTerminalArchiveResult,
   ResourceOperationListQuery,
+  ResourceOperationOutputUpdateInput,
   ResourceOperationTransitionInput,
   ReuseCatalogTransitionInput,
   ReuseCatalogTransitionPatch,
@@ -821,6 +823,9 @@ export class SqliteStore implements Store {
   }
   transitionResourceOperation(input: ResourceOperationTransitionInput): ResourceOperationRecord {
     return this.resourceOperations.transitionResourceOperation(input);
+  }
+  updateResourceOperationOutput(input: ResourceOperationOutputUpdateInput): ResourceOperationRecord {
+    return this.resourceOperations.updateResourceOperationOutput(input);
   }
   listResourceOperations(query: ResourceOperationListQuery = {}): ResourceOperationRecord[] {
     return this.resourceOperations.listResourceOperations(query);
