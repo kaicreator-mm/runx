@@ -6,19 +6,9 @@
  */
 import type { FastifyInstance } from "fastify";
 import { esc, escAttr, flash, pill, table } from "../pages.ts";
-import type { AdminStore } from "../users.ts";
-import type { AdminRouteRegistrar, SubmitDefaults } from "../server-context.ts";
-
-/** Read the persisted submit-defaults (provider + regions) fail-soft. */
-export function readSubmitDefaults(store: AdminStore): SubmitDefaults {
-  try {
-    const raw = store.getSetting("submitDefaults");
-    const parsed = raw ? (JSON.parse(raw) as Partial<SubmitDefaults>) : {};
-    return { provider: typeof parsed.provider === "string" ? parsed.provider : "", regions: Array.isArray(parsed.regions) ? parsed.regions.map(String) : [] };
-  } catch {
-    return { provider: "", regions: [] };
-  }
-}
+import { readSubmitDefaults } from "../services/submit-defaults.ts";
+export { readSubmitDefaults } from "../services/submit-defaults.ts";
+import type { AdminRouteRegistrar } from "../server-context.ts";
 
 export const registerSettingsRoutes: AdminRouteRegistrar = (app, ctx) => {
   const { store, runtime, requireRole, page, csrfField, audit } = ctx;
@@ -59,6 +49,10 @@ export const registerSettingsRoutes: AdminRouteRegistrar = (app, ctx) => {
         }`
       : `<h2>SSH 公钥</h2><p class="muted">公钥管理仅在 <code class="k">ecf admin --dev</code> 模式下可用。</p>`;
     const d = readSubmitDefaults(store);
+    // SEP02-03-BASE (#759) reconciliation: the staged candidate's ui-v2
+    // dynamic-form settings section lives in EXCLUDED (out-of-scope) files;
+    // the legacy SSR form below is the frozen baseline behavior, restored
+    // verbatim so the legacy route inventory stays byte-equivalent.
     const defaultsSection = isAdmin
       ? `<h2>提交任务的默认值</h2>
         <form method="post" action="/settings/defaults" class="form-row">
@@ -130,6 +124,8 @@ export const registerSettingsRoutes: AdminRouteRegistrar = (app, ctx) => {
   app.post("/settings/defaults", async (req, reply) => {
     const auth = requireRole("admin")(req, reply);
     if (!auth) return reply;
+    // SEP02-03-BASE (#759) reconciliation: baseline parse/store behavior
+    // (the candidate's typed ui-v2 form parser is out-of-scope).
     const body = (req.body ?? {}) as Record<string, string>;
     const regions = (body.regions ?? "")
       .split(/[,，\s]+/)
