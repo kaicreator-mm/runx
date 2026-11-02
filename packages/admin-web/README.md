@@ -20,7 +20,7 @@ pnpm --filter @ecf/admin-web dev:serve  # 开发/验收：127.0.0.1:8790，/api/
 
 - 自带的 `dev:serve` 在本机只监听 127.0.0.1，静态路由仅开放 `/`、`/jobs`、`/resources`、`/environments`、`/executions`、`/capabilities`、`/settings`、`/tokens`、`/integrations`、`/audit`，旧 SSR 页面一律 404；`/api/**` 转发到本机 Admin API，携带同源 Cookie 和严格 CSP。它用于验证，**不是生产 TLS 终结器**。
 - 浏览器以一个**同源**站点加载静态资源，并将 `/api/**` 原样反向代理至现有 `@ecf/admin` JSON 后端；不要开启跨域携带 Cookie 的 CORS。
-- Admin 后端仅信任 loopback 代理的 `X-Forwarded-For` / `X-Forwarded-Proto`；反向代理必须覆盖而不是透传客户端提交的转发头，后端不得绕过可信代理直接暴露。会话 Cookie 的 Secure 属性依赖可信的 HTTPS protocol 传递。
+- Admin 后端仅信任 loopback 代理的 `X-Forwarded-For` / `X-Forwarded-Proto`；后端不得绕过可信代理直接暴露。随附 `serve.mjs` 仅是 loopback HTTP 开发/验证服务器：它记录直接 socket peer，并按自身 HTTP 连接写入 protocol，不承担公网 TLS 终止或原始客户端 IP 传递。生产必须使用独立 TLS edge proxy，覆盖并清洗客户端提交的转发头，将可信客户端 IP 与外部 HTTPS scheme 写入转发头，再通过 loopback 连接 Admin 后端。会话 Cookie 的 Secure 属性依赖该可信 HTTPS protocol。
 - 对 `/api/**` 不做 SPA 回退，也不返回旧 HTML 或登录跳转：必须是 JSON 401/403/503。
 - 上文列出的明确前端路径才允许 SPA 回退到 `index.html`；旧版 HTML 路由必须在正式切换完成后**下线**。
 - 为前端配置至少 `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`，并启用 HTTPS、SameSite/HttpOnly/Secure Cookie。源代码没有任何内联事件处理程序或运行时任意 HTML 注入。
