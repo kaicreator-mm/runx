@@ -34,7 +34,7 @@ Status: OWNER_APPROVED / FROZEN (2026-11-02).
 
 ## Frozen Product/L2 matrix
 
-## SEP01 Product/L2 route-to-screen parity matrix R1 — proposal, not freeze (2026-11-02)
+# SEP01 Product/L2 route-to-screen parity matrix R1 — OWNER FROZEN (2026-11-02)
 
 This is a more precise continuation of the previous static inventory. It is intended to be reviewed into the SEP01 Product/L2 freeze; it does **not** itself freeze scope, authorize source execution, or materialize Task Claims.
 
@@ -126,7 +126,7 @@ POST /api/v2/admin/pool/register
 4. Preserve all 98 legacy route and behavioral oracles until SEP05 explicitly substitutes the final new-UI route and security matrix. The historical T09 failure must be reconciled by set-level evidence, not weakened assertions.
 5. Freeze the exact non-overlapping Task DAG, dependencies, per-task allowed_write_set and CAS Claim protocol before any SEP04 implementation is considered admitted.
 
-**Current decision:** SEP01 is now better specified but remains `DRAFT / OWNER_REVIEW_REQUIRED`. #725 and #728–#732 remain `execution_authorized: false`; #730's write-set approval is not an execution grant. No source edit, CI trigger, merge, version/main write, SSR removal or Host effect is authorized by this comment.
+**Current decision:** `OWNER_APPROVED / FROZEN` by Owner decision #725 comment 6569657153. #725 and #728–#732 remain `execution_authorized: false`; #730's write-set approval is not an execution grant. No source edit, CI trigger, merge, version/main write, SSR removal or Host effect is authorized by this comment.
 
 ## UX evidence and design principles
 
