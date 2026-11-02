@@ -262,7 +262,7 @@ export async function selftest() {
       node: {
         version: "24.21.0",
         sha256: "b".repeat(64),
-        checksum_source: "https://nodejs.org/dist/v24.21.0/SHASUMS256.txt (fixture)",
+        checksum_source: "https://nodejs.org/dist/v24.21.0/SHASUMS256.txt",
       },
       zcode: {
         kind: "appimage",
