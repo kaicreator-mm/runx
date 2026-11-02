@@ -31,7 +31,7 @@ describe("Admin-Web fixed pool: deployment tenant fence and zero unauthorized mu
       await app.ready();
       expect((await app.inject({method:"GET",url:"/api/v2/admin/pool"})).statusCode).toBe(401);
       const login=await app.inject({method:"POST",url:"/api/v2/admin/login",
-        payload:{username:"admin",password:"test-password"}});
+        headers:{origin:"http://localhost:80"},payload:{username:"admin",password:"test-password"}});
       const cookie=String(login.headers["set-cookie"]).split(";")[0]!;
       const boot=await app.inject({method:"GET",url:"/api/v2/admin/bootstrap",headers:{cookie}});
       const csrf=boot.json().csrfToken as string;
@@ -67,7 +67,7 @@ describe("Admin-Web fixed pool: deployment tenant fence and zero unauthorized mu
     try{
       await app.ready();
       const login=await app.inject({method:"POST",url:"/api/v2/admin/login",
-        payload:{username:"admin",password:"test-password"}});
+        headers:{origin:"http://localhost:80"},payload:{username:"admin",password:"test-password"}});
       const cookie=String(login.headers["set-cookie"]).split(";")[0]!;
       const r=await app.inject({method:"GET",url:"/api/v2/admin/pool",headers:{cookie}});
       expect(r.statusCode).toBe(503);
