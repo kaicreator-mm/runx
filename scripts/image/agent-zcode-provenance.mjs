@@ -284,40 +284,52 @@ export function attribute(evidence) {
   const image = evidence?.image_metadata;
   const mappings = Array.isArray(image?.disk_mappings) ? image.disk_mappings : [];
   const snapshots = Array.isArray(evidence?.snapshots) ? evidence.snapshots : [];
-  if (!guest) missing.push("guest_root_disk");
-  if (!image) missing.push("image_metadata");
-  if (mappings.length === 0) missing.push("disk_mappings");
-  if (snapshots.length === 0) missing.push("snapshots");
-  if (evidence?.image_metadata?.build_path === "createimage_from_instance" && !evidence.source_disk) {
-    missing.push("source_disk");
-  }
-  const out = {
-    verdict: missing.length > 0 ? "insufficient_evidence" : "unexpected_expansion",
-    observed_gib: image?.size_gib ?? null,
-    expected_gib: null,
-    snapshot_monthly_cost: null,
-    missing_layers: missing,
-    disk_floor_override: evidence?.requested_system_disk_gib != null && image != null &&
-      image.size_gib > evidence.requested_system_disk_gib + SIZE_TOLERANCE_GIB,
-    explanation: "",
-  };
-  if (missing.length > 0) {
-    out.explanation = "missing provider evidence: " + missing.join(", ") + " — no size attribution may be claimed";
-    return out;
-  }
-
+  const nonEmpty = (value) => typeof value === "string" && value.length > 0;
   const positive = (value) => typeof value === "number" && Number.isFinite(value) && value > 0;
   const approx = (a, b) => Math.abs(a - b) <= SIZE_TOLERANCE_GIB;
-  if (guest && !(positive(guest.fs_size_gib) && typeof guest.fs_used_gib === "number" &&
-      Number.isFinite(guest.fs_used_gib) && guest.fs_used_gib >= 0 && guest.fs_used_gib <= guest.fs_size_gib)) {
-    missing.push("valid_guest_root_disk");
+
+  if (!guest) {
+    missing.push("guest_root_disk");
+  } else {
+    if (!positive(guest.fs_size_gib)) missing.push("guest_root_disk.fs_size_gib");
+    if (!(typeof guest.fs_used_gib === "number" && Number.isFinite(guest.fs_used_gib) &&
+        guest.fs_used_gib >= 0 && guest.fs_used_gib <= guest.fs_size_gib)) {
+      missing.push("guest_root_disk.fs_used_gib");
+    }
+    if (!nonEmpty(guest.reported_at)) missing.push("guest_root_disk.reported_at");
+    if (!nonEmpty(guest.source)) missing.push("guest_root_disk.source");
   }
-  if (image && !(positive(image.size_gib) &&
-      ["importimage_qcow2", "createimage_from_instance"].includes(image.build_path))) {
-    missing.push("valid_image_metadata");
+
+  if (!image) {
+    missing.push("image_metadata");
+  } else {
+    for (const field of ["provider", "region", "image_id", "creation_time"]) {
+      if (!nonEmpty(image[field])) missing.push("image_metadata." + field);
+    }
+    if (!positive(image.size_gib)) missing.push("image_metadata.size_gib");
+    if (!BUILD_PATHS.includes(image.build_path)) missing.push("image_metadata.build_path");
+    if (image.boot_mode != null && typeof image.boot_mode !== "string") {
+      missing.push("image_metadata.boot_mode");
+    }
+    if (image.requested_disk_gib != null && !positive(image.requested_disk_gib)) {
+      missing.push("image_metadata.requested_disk_gib");
+    }
+    if (!Array.isArray(image.disk_mappings) || image.disk_mappings.length === 0) {
+      missing.push("image_metadata.disk_mappings");
+    }
   }
-  if (image?.requested_disk_gib != null && !positive(image.requested_disk_gib)) {
-    missing.push("requested_disk_gib");
+  if (!Array.isArray(evidence?.snapshots) || snapshots.length === 0) {
+    missing.push("snapshots");
+  }
+
+  if (image?.build_path === "createimage_from_instance" && evidence?.source_disk == null) {
+    missing.push("source_disk");
+  }
+  if (evidence?.source_disk != null) {
+    const disk = evidence.source_disk;
+    if (!nonEmpty(disk.instance_id)) missing.push("source_disk.instance_id");
+    if (!positive(disk.disk_gib)) missing.push("source_disk.disk_gib");
+    if (!nonEmpty(disk.category)) missing.push("source_disk.category");
   }
   if (evidence?.requested_system_disk_gib != null && !positive(evidence.requested_system_disk_gib)) {
     missing.push("requested_system_disk_gib");
@@ -326,30 +338,45 @@ export function attribute(evidence) {
       !positive(evidence.snapshot_unit_price_per_gib_month)) {
     missing.push("snapshot_unit_price_per_gib_month");
   }
-  if (missing.length > 0) {
-    out.verdict = "insufficient_evidence";
-    out.missing_layers = [...new Set(missing)];
-    out.explanation = "missing or invalid provider evidence: " + out.missing_layers.join(", ") + " — no size attribution may be claimed";
+
+  const out = {
+    verdict: missing.length > 0 ? "insufficient_evidence" : "unexpected_expansion",
+    observed_gib: image?.size_gib ?? null,
+    expected_gib: null,
+    snapshot_monthly_cost: null,
+    missing_layers: [...new Set(missing)],
+    disk_floor_override: evidence?.requested_system_disk_gib != null && image != null &&
+      typeof image.size_gib === "number" &&
+      image.size_gib > evidence.requested_system_disk_gib + SIZE_TOLERANCE_GIB,
+    explanation: "",
+  };
+  if (out.missing_layers.length > 0) {
+    out.explanation = "missing or invalid provider evidence: " + out.missing_layers.join(", ") +
+      " — no size attribution may be claimed";
     return out;
   }
-  const mappingsValid = mappings.every((mapping) =>
-    mapping && ["system", "data"].includes(mapping.type) &&
-    typeof mapping.device === "string" && mapping.device.length > 0 &&
-    positive(mapping.size_gib) &&
-    typeof mapping.snapshot_id === "string" && mapping.snapshot_id.length > 0
-  );
-  const snapshotsValid = snapshots.every((snapshot) =>
-    snapshot && typeof snapshot.snapshot_id === "string" && snapshot.snapshot_id.length > 0 &&
-    ["system", "data"].includes(snapshot.disk_type) &&
-    typeof snapshot.device === "string" && snapshot.device.length > 0 &&
-    positive(snapshot.source_disk_gib) &&
-    Number.isSafeInteger(snapshot.full_snapshot_size_bytes) && positive(snapshot.full_snapshot_size_bytes) &&
-    String(snapshot.status).toLowerCase() === "accomplished" &&
-    typeof snapshot.creation_time === "string" && snapshot.creation_time.length > 0
-  );
-  if (!mappingsValid || !snapshotsValid) {
+
+  const mappingErrors = [];
+  mappings.forEach((mapping, index) => {
+    if (!mapping || !["system", "data"].includes(mapping.type) ||
+        !nonEmpty(mapping.device) || !positive(mapping.size_gib) || !nonEmpty(mapping.snapshot_id)) {
+      mappingErrors.push("image_metadata.disk_mappings." + index);
+    }
+  });
+  const snapshotErrors = [];
+  snapshots.forEach((snapshot, index) => {
+    if (!snapshot || !nonEmpty(snapshot.snapshot_id) ||
+        !["system", "data"].includes(snapshot.disk_type) ||
+        !nonEmpty(snapshot.device) || !positive(snapshot.source_disk_gib) ||
+        !Number.isSafeInteger(snapshot.full_snapshot_size_bytes) ||
+        !positive(snapshot.full_snapshot_size_bytes) ||
+        snapshot.status !== "accomplished" || !nonEmpty(snapshot.creation_time)) {
+      snapshotErrors.push("snapshots." + index);
+    }
+  });
+  if (mappingErrors.length > 0 || snapshotErrors.length > 0) {
     out.verdict = "insufficient_evidence";
-    out.missing_layers.push("valid_disk_or_snapshot_evidence");
+    out.missing_layers.push(...mappingErrors, ...snapshotErrors);
     out.explanation = "disk mapping or snapshot evidence is malformed — no size attribution may be claimed";
     return out;
   }
@@ -439,13 +466,6 @@ export function attribute(evidence) {
     out.explanation = "unknown image build path";
     return out;
   }
-  if (!evidence.source_disk || !positive(evidence.source_disk.disk_gib)) {
-    out.verdict = "insufficient_evidence";
-    out.missing_layers.push("source_disk");
-    out.explanation = "createimage_from_instance requires DescribeDisks source system-disk evidence; guest filesystem size is not a substitute";
-    return out;
-  }
-
   out.expected_gib = evidence.source_disk.disk_gib;
   if (approx(image.size_gib, out.expected_gib) && approx(systemSnapshot.source_disk_gib, out.expected_gib)) {
     if (snapshotFullSizeGib > out.expected_gib + SNAPSHOT_DATA_TOLERANCE_GIB) {
