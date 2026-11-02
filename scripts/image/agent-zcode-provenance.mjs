@@ -723,8 +723,19 @@ export function selftest() {
   assert(validateEvidenceEnvelope(validMeta, collectedImage, importEvidence.snapshots, null).length === 0,
     "the actual collector image projection must satisfy the evidence envelope");
   assert(validateEvidenceEnvelope(validMeta, { ...collectedImage, region: undefined },
-    importEvidence.snapshots, null).includes("meta.region"),
+    importEvidence.snapshots, null).includes("image.region"),
     "missing image region must fail evidence-envelope validation");
+
+  const invalidLargeImage = attribute({
+    ...importEvidence,
+    image_metadata: image("m-invalid-large", 40, "importimage_qcow2", 5,
+      systemMapping("s-invalid-large", 5)),
+    snapshots: [],
+    requested_system_disk_gib: 5,
+  });
+  assert(invalidLargeImage.verdict === "insufficient_evidence" &&
+    invalidLargeImage.disk_floor_override === true,
+    "disk-floor override must remain observable even when the snapshot evidence is incomplete");
 
   let missingImageCreationTimeRejected = false;
   try {
