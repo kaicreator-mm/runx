@@ -137,10 +137,23 @@
     "730": "NOT_CLAIMED; WAITING_FOR_759_DONE; PR_757_WRITE_SET_PRESERVED",
     "731": "NOT_CLAIMED; WAITING_FOR_759_DONE",
     "732": "NOT_CLAIMED; WAITING_FOR_760_DONE",
-    "759": "DISPATCH_R1_BLOCKED; NO_ACCEPTED_CLAIM; NO_SOURCE_MUTATION",
+    "759": "DISPATCH_R1_SUPERSEDED; PACK_INVALID; NO_ACCEPTED_CLAIM; NO_SOURCE_MUTATION",
     "760": "NOT_CLAIMED; WAITING_FOR_728_729_730_731_DONE"
   },
   "validation_scope": "Native GitHub Issue Dependency topology only; not product implementation, Review, Validation, CI, E3 or Release evidence.",
   "verified_by": "ChatGPT Web Controller via GitHub connector readback; not an independent reviewer.",
-  "notes": "The earlier pre-mutation DAG record remains unchanged and correctly records the empty pre-state. This receipt records the post-mutation state. No source code was changed and no task was made READY by this receipt."
+  "notes": "The earlier pre-mutation DAG record remains unchanged and correctly records the empty pre-state. This receipt records the post-mutation state. The r1 dispatch attempt was superseded and its pack marked PACK_INVALID; no accepted Claim or source mutation exists. No source code was changed and no task was made READY by this receipt.",
+  "dispatch_attempts": [
+    {
+      "dispatch_id": "runx-v063-SEP0203-BASE-builder-r1",
+      "pack_branch": "task/v0.6.3-sep02-03-base-r1",
+      "pack_head": "a2bae04b20f0d97304c64ae456691066f6e39fcb",
+      "result": "SUPERSEDED",
+      "supersede_event": "https://github.com/kaicreator-mm/runx/issues/759#issuecomment-6570608612",
+      "pack_invalid_event": "https://github.com/kaicreator-mm/runx/issues/759#issuecomment-6570609554",
+      "prior_invalid_state_event": "https://github.com/kaicreator-mm/runx/issues/759#issuecomment-6570411284",
+      "accepted_claim": false,
+      "source_mutation": false
+    }
+  ]
 }
