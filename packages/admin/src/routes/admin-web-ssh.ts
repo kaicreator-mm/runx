@@ -45,6 +45,7 @@ export const registerAdminWebSshRoutes:AdminRouteRegistrar=(app,ctx)=>{
     mask(reply);
     const auth=requireJsonRole("admin")(req,reply);
     if(!auth)return reply;
+    if(auth.via!=="session")return reply.status(403).send({ok:false,error:{code:"session_required"}});
     if(!ctx.config.effectiveTenant || ctx.config.effectiveTenant !== ctx.tenantFilter(auth))
       return reply.status(503).send({ok:false,error:{code:"deployment_tenant_unverified"}});
     if(!runtime.sshKeys)
@@ -71,6 +72,7 @@ export const registerAdminWebSshRoutes:AdminRouteRegistrar=(app,ctx)=>{
     mask(reply);
     const auth=requireJsonRole("admin")(req,reply);
     if(!auth)return reply;
+    if(auth.via!=="session")return reply.status(403).send({ok:false,error:{code:"session_required"}});
     if(!ctx.config.effectiveTenant || ctx.config.effectiveTenant !== ctx.tenantFilter(auth))
       return reply.status(503).send({ok:false,error:{code:"deployment_tenant_unverified"}});
     if(!runtime.sshKeys)
@@ -92,6 +94,7 @@ export const registerAdminWebSshRoutes:AdminRouteRegistrar=(app,ctx)=>{
     mask(reply);
     const auth=requireJsonRole("admin")(req,reply);
     if(!auth)return reply;
+    if(auth.via!=="session")return reply.status(403).send({ok:false,error:{code:"session_required"}});
     if(!ctx.config.effectiveTenant || ctx.config.effectiveTenant !== ctx.tenantFilter(auth))
       return reply.status(503).send({ok:false,error:{code:"deployment_tenant_unverified"}});
     if(!runtime.sshKeys)
