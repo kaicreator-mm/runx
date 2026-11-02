@@ -18,14 +18,14 @@ describe("Admin-Web image JSON: real configured provider and no cloud side-effec
       register,buildFromInstance:vi.fn(),bakeFull:vi.fn(),
     };
     const {app,store}=createAdminServer({
-      dbPath:join(dir,"a.sqlite"),bootstrapPassword:"test-password",enableAdminWebJsonRoutes:true,
+      dbPath:join(dir,"a.sqlite"),bootstrapPassword:"test-password",enableAdminWebJsonRoutes:true,effectiveTenant:"default",
     },{nodeImages,providers:[{name:"aliyun",real:true}]});
     try{
       await app.ready();
       const anon=await app.inject({method:"GET",url:"/api/v2/admin/images"});
       expect(anon.statusCode).toBe(401);
       const login=await app.inject({method:"POST",url:"/api/v2/admin/login",
-        payload:{username:"admin",password:"test-password"}});
+        headers:{origin:"http://localhost:80"},payload:{username:"admin",password:"test-password"}});
       expect(login.statusCode).toBe(200);
       const cookie=String(login.headers["set-cookie"]).split(";")[0]!;
       const bootstrap=await app.inject({method:"GET",url:"/api/v2/admin/bootstrap",headers:{cookie}});
