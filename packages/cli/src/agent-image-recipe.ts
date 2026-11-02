@@ -31,7 +31,7 @@ export const SNAPSHOT_DATA_TOLERANCE_GIB = 0.01;
 /** Official ZCode artifact pin (https://zcode.z.ai/en#all-downloads). */
 export const AgentImageArtifactSchema = z.object({
   kind: z.literal("appimage"),
-  arch: z.enum(["x86_64", "arm64"]),
+  arch: z.literal("x86_64"),
   version: z.string().min(1),
   url: z.string().url().refine((u) => u.startsWith("https://"), "artifact URL must be https"),
   /**
