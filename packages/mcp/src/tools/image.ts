@@ -44,7 +44,8 @@ export interface ImageOperationSnapshot {
 const OPERATION_STATUS = z.enum(["PENDING", "RUNNING", "OUTCOME_UNKNOWN", "SUCCEEDED", "FAILED"]);
 
 /** Image build create/status/list tools bound to one operations port. */
-export function createImageOperationTools(operations: ImageOperationsPort): McpToolDefinition[] {
+export function createImageOperationTools(operations: ImageOperationsPort, tenant: string): McpToolDefinition[] {
+  if (tenant.trim() === "") throw new Error("M03 MCP image tools require a trusted effective tenant");
   return [
     {
       name: "image_build_create",
@@ -53,8 +54,9 @@ export function createImageOperationTools(operations: ImageOperationsPort): McpT
         "Claim one journal image build by tenant+request key with a canonical input fingerprint; " +
         "the same key with identical input replays the existing operation, different input is a conflict.",
       inputSchema: {
-        tenant: z.string().min(1).max(128),
         request_key: z.string().min(1).max(256),
+        image_name: z.string().min(1).max(256).optional(),
+        instance_id: z.string().min(1).max(256).optional(),
         provider: z.string().min(1).max(128),
         region: z.string().min(1).max(128),
         build_kind: z.enum(["qualified_build", "instance_capture"]),
@@ -73,7 +75,7 @@ export function createImageOperationTools(operations: ImageOperationsPort): McpT
       },
       run: async (args) => {
         const result = operations.createImageBuild({
-          tenant: String(args["tenant"]),
+          tenant,
           requestKey: String(args["request_key"]),
           input: {
             provider: args["provider"],
@@ -81,6 +83,8 @@ export function createImageOperationTools(operations: ImageOperationsPort): McpT
             build_kind: args["build_kind"],
             base_revision_id: args["base_revision_id"] ?? null,
             note: typeof args["note"] === "string" ? args["note"] : "",
+            ...(typeof args["image_name"] === "string" ? { image_name: args["image_name"] } : {}),
+            ...(typeof args["instance_id"] === "string" ? { instance_id: args["instance_id"] } : {}),
           },
         });
         return {
@@ -102,7 +106,6 @@ export function createImageOperationTools(operations: ImageOperationsPort): McpT
         "Journal status readback by op id or (tenant, request key); survives process restart. " +
         "Returns found=false instead of leaking cross-tenant existence.",
       inputSchema: {
-        tenant: z.string().min(1).max(128),
         op_id: z.string().min(1).optional(),
         request_key: z.string().min(1).max(256).optional(),
       },
@@ -122,7 +125,7 @@ export function createImageOperationTools(operations: ImageOperationsPort): McpT
       },
       run: async (args) => {
         const operation = operations.statusImageBuild({
-          tenant: String(args["tenant"]),
+          tenant,
           opId: typeof args["op_id"] === "string" ? args["op_id"] : undefined,
           requestKey: typeof args["request_key"] === "string" ? args["request_key"] : undefined,
         });
@@ -147,7 +150,6 @@ export function createImageOperationTools(operations: ImageOperationsPort): McpT
       description:
         "Bounded journal listing of image build operations, newest first; limit is clamped by the store ceiling.",
       inputSchema: {
-        tenant: z.string().min(1).max(128).optional(),
         status: OPERATION_STATUS.optional(),
         limit: z.number().int().min(1).max(500).optional(),
       },
@@ -156,7 +158,7 @@ export function createImageOperationTools(operations: ImageOperationsPort): McpT
       },
       run: async (args) => {
         const operationsList = operations.listImageBuilds({
-          tenant: typeof args["tenant"] === "string" ? args["tenant"] : undefined,
+          tenant,
           status: typeof args["status"] === "string" ? args["status"] : undefined,
           limit: typeof args["limit"] === "number" ? args["limit"] : undefined,
         });
