@@ -91,32 +91,37 @@ export function validateRecipe(doc) {
   if (typeof doc !== "object" || doc === null) fail("recipe must be a JSON object");
   if (!/^[a-z0-9][a-z0-9._-]*$/.test(String(doc.recipe_id ?? ""))) fail("recipe_id missing or invalid");
   const base = doc.alpine_base ?? {};
+  if (typeof base.version !== "string") fail("alpine_base.version missing");
+  const baseVersion = /^(\d+)\.(\d+)\.(\d+)-(x86_64|aarch64)-uefi-cloudinit-r(\d+)$/.exec(base.version);
+  if (!baseVersion) fail("alpine_base.version must pin a cloud UEFI release and architecture");
   const baseUrl = parseOfficialHttpsUrl(String(base.url ?? ""), "alpine_base.url");
-  if (
-    baseUrl.hostname !== "dl-cdn.alpinelinux.org" ||
-    !/^\/alpine\/[A-Za-z0-9._/-]+\.qcow2$/.test(baseUrl.pathname)
-  ) {
-    fail("alpine_base.url must be an official Alpine cloud qcow2 path on dl-cdn.alpinelinux.org");
+  const expectedBasePath = "/alpine/v" + baseVersion[1] + "." + baseVersion[2] +
+    "/releases/cloud/nocloud_alpine-" + base.version + ".qcow2";
+  if (baseUrl.hostname !== "dl-cdn.alpinelinux.org" || baseUrl.pathname !== expectedBasePath) {
+    fail("alpine_base.url must match the pinned official Alpine cloud UEFI release path");
   }
   if (!SHA512_RE.test(String(base.trusted_sha512 ?? ""))) fail("alpine_base.trusted_sha512 must be 128 hex");
   if (!GPG_FPR_RE.test(String(base.publisher_key_fingerprint ?? ""))) {
     fail("alpine_base.publisher_key_fingerprint must be a 40-hex uppercase GPG fingerprint");
   }
-  if (typeof base.publisher_key_file !== "string" || base.publisher_key_file.length === 0) {
-    fail("alpine_base.publisher_key_file missing");
+  if (typeof base.publisher_key_file !== "string" ||
+      !/^scripts\/image\/trust\/[A-Za-z0-9._/-]+$/.test(base.publisher_key_file) ||
+      base.publisher_key_file.split("/").includes("..")) {
+    fail("alpine_base.publisher_key_file must be a safe path under scripts/image/trust");
   }
   const node = doc.node ?? {};
   if (!SHA256_RE.test(String(node.sha256 ?? ""))) fail("node.sha256 must be a 64-hex digest");
-  if (typeof node.checksum_source !== "string" || node.checksum_source.length === 0) {
-    fail("node.checksum_source missing (digests must cite their source)");
+  if (typeof node.version !== "string" || !/^24\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(node.version)) {
+    fail("node.version must be an exact stable 24.x.y pin — Node>=24 gate");
   }
-  if (typeof node.version !== "string" || !/^24\.\d+\.\d+$/.test(node.version)) {
-    fail("node.version must be a stable 24.x.y pin — Node>=24 gate");
+  const expectedNodeChecksum = "https://nodejs.org/dist/v" + node.version + "/SHASUMS256.txt";
+  if (node.checksum_source !== expectedNodeChecksum) {
+    fail("node.checksum_source must be the official checksum manifest for the pinned Node version");
   }
   const z = doc.zcode ?? {};
   if (z.kind !== "appimage") fail("A01 requires the official ZCode AppImage artifact");
   if (!["x86_64", "arm64"].includes(z.arch)) fail("zcode.arch must be x86_64|arm64");
-  if (typeof z.version !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(z.version)) {
+  if (typeof z.version !== "string" || !/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/.test(z.version)) {
     fail("zcode.version must be a pinned semantic version");
   }
   const zcodeUrl = parseOfficialHttpsUrl(String(z.url ?? ""), "zcode.url");
