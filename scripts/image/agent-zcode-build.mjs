@@ -120,10 +120,11 @@ export function validateRecipe(doc) {
   }
   const z = doc.zcode ?? {};
   if (z.kind !== "appimage") fail("A01 requires the official ZCode AppImage artifact");
-  if (!["x86_64", "arm64"].includes(z.arch)) fail("zcode.arch must be x86_64|arm64");
-  const expectedBaseArch = z.arch === "arm64" ? "aarch64" : "x86_64";
-  if (baseVersion[4] !== expectedBaseArch) {
-    fail("Alpine base architecture must match the pinned ZCode/Node architecture (" + expectedBaseArch + ")");
+  if (z.arch !== "x86_64") {
+    fail("A01 currently pins x86_64: the official Node 24 release publishes a Linux x64 musl binary, but no Linux arm64 musl binary");
+  }
+  if (baseVersion[4] !== "x86_64") {
+    fail("A01 Alpine base architecture must match the pinned x86_64 ZCode/Node musl toolchain");
   }
   if (typeof z.version !== "string" || !/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/.test(z.version)) {
     fail("zcode.version must be a pinned semantic version");
@@ -334,16 +335,27 @@ export async function selftest() {
     }
     assert(threw, "Alpine URL must match the exact pinned cloud UEFI version and architecture");
 
+    const unsupportedArm64 = structuredClone(fixtureRecipe);
+    unsupportedArm64.zcode.arch = "arm64";
+    unsupportedArm64.zcode.url = "https://cdn-zcode.z.ai/zcode/electron/releases/0.0.0-fixture/linux-arm64/ZCode-0.0.0-fixture-linux-arm64.AppImage";
+    threw = false;
+    try {
+      validateRecipe(unsupportedArm64);
+    } catch (e) {
+      threw = /official Node 24 release publishes a Linux x64 musl binary/.test(e.message);
+    }
+    assert(threw, "unsupported arm64 musl recipe must fail closed instead of emitting a nonexistent Node artifact URL");
+
     const mismatchedBaseArchitecture = structuredClone(fixtureRecipe);
-    mismatchedBaseArchitecture.zcode.arch = "arm64";
-    mismatchedBaseArchitecture.zcode.url = "https://cdn-zcode.z.ai/zcode/electron/releases/0.0.0-fixture/linux-arm64/ZCode-0.0.0-fixture-linux-arm64.AppImage";
+    mismatchedBaseArchitecture.alpine_base.version = "3.21.0-aarch64-uefi-cloudinit-r0";
+    mismatchedBaseArchitecture.alpine_base.url = "https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/cloud/nocloud_alpine-3.21.0-aarch64-uefi-cloudinit-r0.qcow2";
     threw = false;
     try {
       validateRecipe(mismatchedBaseArchitecture);
     } catch (e) {
       threw = /Alpine base architecture must match/.test(e.message);
     }
-    assert(threw, "Alpine base, Node and ZCode architectures must match");
+    assert(threw, "Alpine base architecture must match the verified x86_64 Node/ZCode toolchain");
 
     const unsafePublisherKeyPath = structuredClone(fixtureRecipe);
     unsafePublisherKeyPath.alpine_base.publisher_key_file = "scripts/image/trust/../../etc/passwd";
