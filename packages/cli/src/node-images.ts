@@ -237,14 +237,19 @@ function journalOperationToBuild(operation: NodeImageJournalOperation): NodeImag
     id: operation.op_id,
     provider: operation.input?.provider ?? "",
     region: operation.input?.region ?? "",
-    instance_id: "",
+    instance_id: operation.input?.instance_id ?? "",
     name: operation.request_key,
-    image_id: revisionId,
+    image_id: operation.output?.image_id ?? null,
     state: JOURNAL_BUILD_STATE[operation.status],
     error: operation.status === "OUTCOME_UNKNOWN" ? (operation.error ?? "outcome unknown — re-check pending") : operation.error,
     started_at: operation.created_at,
     revision_id: revisionId,
   };
+}
+
+function imageBuildRequestKey(prefix: string, identity: unknown): string {
+  const digest = createHash("sha256").update(JSON.stringify(identity), "utf8").digest("hex");
+  return `${prefix}:${digest}`;
 }
 
 export function createNodeImageAdmin(
