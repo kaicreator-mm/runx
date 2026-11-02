@@ -58,18 +58,6 @@ describe("SEP02 Admin-Web JSON-only boundary", () => {
       expect(audit.json().entries).toEqual(expect.arrayContaining([
         expect.objectContaining({actor:"admin",action:"settings.defaults"}),
       ]));
-      const bearerAdmin=store.createApiToken("bearer-admin","admin","default").token;
-      const bearerTargetCreated=store.createApiToken("bearer-target","viewer","default");
-      const bearerTarget=bearerTargetCreated.info;
-      const bearerSettings=await app.inject({method:"POST",url:"/api/v2/admin/settings/defaults",
-        headers:{authorization:"Bearer "+bearerAdmin},
-        payload:{revision:"submit-defaults-json-v1",provider:"aliyun",regions:"ap-southeast-1"}});
-      expect(bearerSettings.statusCode).toBe(403);
-      expect(bearerSettings.json().error.code).toBe("session_required");
-      const bearerRevoke=await app.inject({method:"POST",url:`/api/v2/admin/tokens/${bearerTarget.id}/revoke`,
-        headers:{authorization:"Bearer "+bearerAdmin},payload:{}});
-      expect(bearerRevoke.statusCode).toBe(403);
-      expect(store.resolveApiToken(bearerTargetCreated.token)).toBeDefined();
       const beforeTokens=await app.inject({method:"GET",url:"/api/v2/admin/tokens",headers:{cookie}});
       expect(beforeTokens.statusCode).toBe(200);
       expect(beforeTokens.json()).toMatchObject({ok:true,tokens:[]});
@@ -98,6 +86,18 @@ describe("SEP02 Admin-Web JSON-only boundary", () => {
         headers:{cookie},payload:{_csrf:csrf}});
       expect(revokedAgain.statusCode).toBe(404);
       expect(store.resolveApiToken(secret)).toBeUndefined();
+      const bearerAdmin=store.createApiToken("bearer-admin","admin","default").token;
+      const bearerTargetCreated=store.createApiToken("bearer-target","viewer","default");
+      const bearerTarget=bearerTargetCreated.info;
+      const bearerSettings=await app.inject({method:"POST",url:"/api/v2/admin/settings/defaults",
+        headers:{authorization:"Bearer "+bearerAdmin},
+        payload:{revision:"submit-defaults-json-v1",provider:"aliyun",regions:"ap-southeast-1"}});
+      expect(bearerSettings.statusCode).toBe(403);
+      expect(bearerSettings.json().error.code).toBe("session_required");
+      const bearerRevoke=await app.inject({method:"POST",url:`/api/v2/admin/tokens/${bearerTarget.id}/revoke`,
+        headers:{authorization:"Bearer "+bearerAdmin},payload:{}});
+      expect(bearerRevoke.statusCode).toBe(403);
+      expect(store.resolveApiToken(bearerTargetCreated.token)).toBeDefined();
       const ciStatus=await app.inject({method:"GET",url:"/api/v2/admin/woodpecker/status",headers:{cookie}});
       expect(ciStatus.statusCode).toBe(200);
       expect(ciStatus.json()).toEqual({ok:true,configured:"no",scalerRunning:null,leaseStatus:"unknown"});
