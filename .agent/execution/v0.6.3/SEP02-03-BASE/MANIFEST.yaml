@@ -1,0 +1,81 @@
+schema: ads/dispatch/v1
+dispatch_id: runx-v063-SEP0203-BASE-builder-r1
+repository: kaicreator-mm/runx
+version: v0.6.3
+task: "#759"
+planned_task_id: SEP02-03-BASE
+role: builder
+execution_profile: WEB_BUILDER
+execution_environment: WEB
+scheduler_origin: CONTROLLER
+branch: task/v0.6.3-sep02-03-base-r1
+expected_base_sha: 5b451d0b162b58548b37f034f6fcede7a7a5e20a
+pinned_standard_revision: 2c395c55569fe2edf3f4135f12d3d069e526d0b7
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+dispatch_state: READY
+task_pack_ref: "#725 comment 6569708413 (section SEP02-03-BASE); frozen blob 7bab1ad79293d65ed9b82c3023dcced43d3f4d14"
+frozen_task_pack_blob: 7bab1ad79293d65ed9b82c3023dcced43d3f4d14
+frozen_task_dag_blob: 72fbe41dfea00868ac7917426818eb43e87480c3
+owner_freeze_ref: "#725 comment 6569657153 (SEP01 R1 Product/L2 freeze; blob c19fa9b15e3368b44bf34d4353bdf1922821d198)"
+required_native_blocked_by: []
+native_dag_materialized: "2026-11-02: 9 edges written+read back (728/729/730/731 blocked_by 759; 760 blocked_by 728,729,730,731; 732 blocked_by 760); root #759 blocked_by=[]"
+assurance_plan: .agent/execution/v0.6.3/SEP02-03-BASE/ASSURANCE_PLAN.json
+assurance_plan_id: runx-v063-sep0203-base-assurance-5b451d0b
+allowed_write_set:
+  - .woodpecker/v063-admin-parity-verify.yaml
+  - .woodpecker/v063-admin-split-verify.yaml
+  - package.json
+  - packages/admin-web/README.md
+  - packages/admin-web/package.json
+  - packages/admin-web/public/app.css
+  - packages/admin-web/public/index.html
+  - packages/admin-web/scripts/build.mjs
+  - packages/admin-web/scripts/serve.mjs
+  - packages/admin-web/src/api.ts
+  - packages/admin-web/src/environment-projection.ts
+  - packages/admin-web/src/form.ts
+  - packages/admin-web/src/main.ts
+  - packages/admin-web/src/search.ts
+  - packages/admin-web/test/boundary.test.ts
+  - packages/admin-web/test/environment-projection.test.ts
+  - packages/admin-web/test/job-details.test.ts
+  - packages/admin-web/test/pool.test.ts
+  - packages/admin-web/test/search.test.ts
+  - packages/admin-web/test/standalone.test.ts
+  - packages/admin-web/tsconfig.build.json
+  - packages/admin-web/tsconfig.json
+  - packages/admin-web/vitest.config.ts
+  - packages/admin/src/auth-policy.ts
+  - packages/admin/src/routes/admin-web-ci.ts
+  - packages/admin/src/routes/admin-web-images.ts
+  - packages/admin/src/routes/admin-web-jobs.ts
+  - packages/admin/src/routes/admin-web-json.ts
+  - packages/admin/src/routes/admin-web-pool.ts
+  - packages/admin/src/routes/admin-web-ssh.ts
+  - packages/admin/src/routes/auth-routes.ts
+  - packages/admin/src/routes/settings-routes.ts
+  - packages/admin/src/server-context.ts
+  - packages/admin/src/server.ts
+  - packages/admin/src/services/lease-projection.ts
+  - packages/admin/src/services/submit-defaults.ts
+  - packages/admin/test/admin-web-ci.test.ts
+  - packages/admin/test/admin-web-images.test.ts
+  - packages/admin/test/admin-web-jobs.test.ts
+  - packages/admin/test/admin-web-json.test.ts
+  - packages/admin/test/admin-web-pool.test.ts
+  - packages/admin/test/admin-web-resources.test.ts
+  - packages/admin/test/admin-web-route-freeze-delta.test.ts
+  - packages/admin/test/admin-web-ssh.test.ts
+  - pnpm-lock.yaml
+  - scripts/check-admin-web-syntax.mjs
+goal: "Qualify and integrate the standalone Admin-Web shell, JSON gateway and already staged base page families as one current, exact-source foundation for SEP04."
+acceptance: "(1) standalone admin-web builds independently, no SSR import/direct CP authority; (2) same-origin JSON gateway retains AdminStore/LoginGuard/session/RBAC/CSRF/tenant/CP authority, JSON failures never redirect to HTML; (3) base page families + jobs detail/log/cancel, pool, bounded search real or truthfully disabled; (4) unknown/outage never fabricated as zero/healthy; (5) 98 legacy verb+path inventory unchanged, JSON delta explicit; (6) no SSR deletion; (7) single PR to version/v0.6.3 with exact-SHA evidence."
+candidate_inputs_not_pass:
+  - "PR #727 head ed90d7e67aac4baa6c5b29aad4a93f096b65ae03"
+  - "PR #738 head f624e0e11b074202449c825e50f13ed669a11057"
+  - "PR #753 head 9695a340f7083100c8195935dd36e96773567efc"
+candidate_exclusion: "PR #753 contains 37 files OUTSIDE this pack's 46-path write set; those out-of-scope files are EXCLUDED from any integration. Only the frozen allowed_write_set above may be written. Reconcile/rebase candidates against the frozen baseline; no historical test/CI result transfers."
+validation: "PRE-CI Node>=24 pnpm preflight:admin-web (AST/syntax + backend/frontend typecheck) EXIT=0; focused JSON/security/route/search/job/pool/image/CI/SSH tests + negatives; full admin/admin-web package tests + build; self-hosted Woodpecker parity pipeline on exact SHA; independent exact-SHA Review. Unexecuted gates stay NOT_RUN."
+effects: deterministic source/tests/pipeline-config within the write set only; no main merge, no SSR deletion, no GitHub Actions, no production/cloud/Host effect, no paid model/API, no Inbox #642
+downstream_gating: "#728/#729/#730/#731 stay non-dispatchable until this task is DONE with integrated exact base current; #760 waits for all four SEP04 lanes DONE; #732 waits for #760 DONE"
+claim_status: NOT_CLAIMED

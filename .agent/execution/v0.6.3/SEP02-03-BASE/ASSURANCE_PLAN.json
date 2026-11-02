@@ -1,0 +1,240 @@
+{
+  "protocol_version": "ai-dev-assurance/v2",
+  "owner_family": "assurance-plan",
+  "predecessor_protocol_version": "ai-dev-assurance/v1",
+  "assurance_plan_id": "runx-v063-sep0203-base-assurance-5b451d0b",
+  "operation_id": "sep0203-base-foundation-integration",
+  "subject_ref": "#759",
+  "subject_identity_ref": "sha:5b451d0b162b58548b37f034f6fcede7a7a5e20a",
+  "identity_binding": "exact-sha",
+  "finding_disposition_policy": "p2-explicit-p3-optional",
+  "finding_carry_forward_policy": "unresolved-valid-findings-carry-forward",
+  "activities": [
+    {
+      "assurance_id": "SEP0203-PREFLIGHT",
+      "kind": "validation",
+      "policy": "required",
+      "mode": "executable-validation",
+      "coverage": [
+        "Node>=24 AST/syntax preflight and backend+frontend typecheck EXIT=0 on the exact candidate SHA before any CI"
+      ],
+      "independence": {
+        "context": "none",
+        "model": "none",
+        "executor": "none",
+        "evidence": "required"
+      },
+      "depends_on": [],
+      "collaboration_selected": false
+    },
+    {
+      "assurance_id": "SEP0203-TEST",
+      "kind": "validation",
+      "policy": "required",
+      "mode": "executable-validation",
+      "coverage": [
+        "Focused JSON/security/route/search/job/pool/image/CI/SSH tests incl. security negatives",
+        "Full packages/admin and packages/admin-web package tests and standalone build",
+        "98 legacy verb+path behavioral inventory unchanged (route-freeze delta explicit)"
+      ],
+      "independence": {
+        "context": "none",
+        "model": "none",
+        "executor": "none",
+        "evidence": "required"
+      },
+      "depends_on": ["SEP0203-PREFLIGHT"],
+      "collaboration_selected": false
+    },
+    {
+      "assurance_id": "SEP0203-REVIEW",
+      "kind": "review",
+      "policy": "required",
+      "mode": "single-independent",
+      "coverage": [
+        "Exact-SHA independent review of the 46-path foundation integration (standalone shell, JSON gateway authority retention, truthful unknown/outage, write-set conformance incl. PR #753 37-file exclusion)"
+      ],
+      "independence": {
+        "context": "required",
+        "model": "none",
+        "executor": "none",
+        "evidence": "required"
+      },
+      "depends_on": ["SEP0203-TEST"],
+      "collaboration_selected": false
+    },
+    {
+      "assurance_id": "SEP0203-CI",
+      "kind": "validation",
+      "policy": "required",
+      "mode": "executable-validation",
+      "coverage": [
+        "Self-hosted Woodpecker v0.6.3 Admin parity pipeline SUCCESS on the exact candidate SHA (after independent review PASS; no GitHub Actions)"
+      ],
+      "independence": {
+        "context": "none",
+        "model": "none",
+        "executor": "none",
+        "evidence": "required"
+      },
+      "depends_on": ["SEP0203-REVIEW"],
+      "collaboration_selected": false
+    }
+  ],
+  "assurance_floor": {
+    "composition": "owner-scoped-conjunctive-floor",
+    "requirements": [
+      {
+        "requirement_id": "SEP0203-PREFLIGHT",
+        "owner_ref": "#725@6569708413 (Task Pack SEP02-03-BASE, Required evidence)",
+        "gate_ref": "node24-ast-typecheck-preflight",
+        "policy": "required",
+        "strength_ref": "#759:preflight:required-before-ci"
+      },
+      {
+        "requirement_id": "SEP0203-TEST",
+        "owner_ref": "#725@6569708413 (Task Pack SEP02-03-BASE, Required evidence)",
+        "gate_ref": "focused-and-full-package-validation",
+        "policy": "required",
+        "strength_ref": "#759:package-tests-build:required"
+      },
+      {
+        "requirement_id": "SEP0203-REVIEW",
+        "owner_ref": "#725@6569708413 (Task Pack SEP02-03-BASE, Review policy: required)",
+        "gate_ref": "exact-sha-independent-review",
+        "policy": "required",
+        "strength_ref": "#759:review:required-independent"
+      },
+      {
+        "requirement_id": "SEP0203-CI",
+        "owner_ref": "#725@6569708413 (Task Pack SEP02-03-BASE, Required evidence)",
+        "gate_ref": "self-hosted-woodpecker-exact-sha",
+        "policy": "required",
+        "strength_ref": "#759:woodpecker:exact-sha-success"
+      }
+    ]
+  },
+  "concern_resolutions": [
+    {
+      "concern_id": "SEP0203-PREFLIGHT",
+      "owner_ref": "#725@6569708413 (Task Pack SEP02-03-BASE)",
+      "gate_ref": "node24-ast-typecheck-preflight",
+      "baseline_requirement_ref": "SEP0203-PREFLIGHT",
+      "owner_permission": {
+        "decision": "DENY_REDUCTION",
+        "authority_ref": "#725@6569657153",
+        "currentness_ref": "version/v0.6.3@5b451d0b162b58548b37f034f6fcede7a7a5e20a"
+      },
+      "predicate_proofs": [],
+      "resolution": "BASELINE",
+      "selected_requirement_ref": "SEP0203-PREFLIGHT",
+      "currentness_ref": "version/v0.6.3@5b451d0b162b58548b37f034f6fcede7a7a5e20a"
+    },
+    {
+      "concern_id": "SEP0203-TEST",
+      "owner_ref": "#725@6569708413 (Task Pack SEP02-03-BASE)",
+      "gate_ref": "focused-and-full-package-validation",
+      "baseline_requirement_ref": "SEP0203-TEST",
+      "owner_permission": {
+        "decision": "DENY_REDUCTION",
+        "authority_ref": "#725@6569657153",
+        "currentness_ref": "version/v0.6.3@5b451d0b162b58548b37f034f6fcede7a7a5e20a"
+      },
+      "predicate_proofs": [],
+      "resolution": "BASELINE",
+      "selected_requirement_ref": "SEP0203-TEST",
+      "currentness_ref": "version/v0.6.3@5b451d0b162b58548b37f034f6fcede7a7a5e20a"
+    },
+    {
+      "concern_id": "SEP0203-REVIEW",
+      "owner_ref": "#725@6569708413 (Task Pack SEP02-03-BASE)",
+      "gate_ref": "exact-sha-independent-review",
+      "baseline_requirement_ref": "SEP0203-REVIEW",
+      "owner_permission": {
+        "decision": "DENY_REDUCTION",
+        "authority_ref": "#725@6569657153",
+        "currentness_ref": "version/v0.6.3@5b451d0b162b58548b37f034f6fcede7a7a5e20a"
+      },
+      "predicate_proofs": [
+        {
+          "predicate_ref": "native-dag-root-readback-empty",
+          "state": "TRUE",
+          "basis": "deterministic-check",
+          "evidence_refs": [
+            "GET repos/kaicreator-mm/runx/issues/759/dependencies/blocked_by -> [] (2026-11-02)"
+          ],
+          "currentness_ref": "version/v0.6.3@5b451d0b162b58548b37f034f6fcede7a7a5e20a"
+        }
+      ],
+      "resolution": "BASELINE",
+      "selected_requirement_ref": "SEP0203-REVIEW",
+      "currentness_ref": "version/v0.6.3@5b451d0b162b58548b37f034f6fcede7a7a5e20a"
+    },
+    {
+      "concern_id": "SEP0203-CI",
+      "owner_ref": "#725@6569708413 (Task Pack SEP02-03-BASE)",
+      "gate_ref": "self-hosted-woodpecker-exact-sha",
+      "baseline_requirement_ref": "SEP0203-CI",
+      "owner_permission": {
+        "decision": "DENY_REDUCTION",
+        "authority_ref": "#725@6569657153",
+        "currentness_ref": "version/v0.6.3@5b451d0b162b58548b37f034f6fcede7a7a5e20a"
+      },
+      "predicate_proofs": [],
+      "resolution": "BASELINE",
+      "selected_requirement_ref": "SEP0203-CI",
+      "currentness_ref": "version/v0.6.3@5b451d0b162b58548b37f034f6fcede7a7a5e20a"
+    }
+  ],
+  "cross_owner_composition": {
+    "policy": "conjunctive-no-cancellation",
+    "concern_resolution_refs": [
+      "SEP0203-PREFLIGHT",
+      "SEP0203-TEST",
+      "SEP0203-REVIEW",
+      "SEP0203-CI"
+    ],
+    "cancellation_allowed": false
+  },
+  "selected_path": {
+    "rule": "floor-or-stronger-after-valid-owner-reductions",
+    "selected_requirement_refs": [
+      "SEP0203-PREFLIGHT",
+      "SEP0203-TEST",
+      "SEP0203-REVIEW",
+      "SEP0203-CI"
+    ],
+    "relation_to_floor": "SATISFIES_FLOOR"
+  },
+  "currentness_binding": {
+    "rule": "all-components-exact-current",
+    "subject_identity_ref": "sha:5b451d0b162b58548b37f034f6fcede7a7a5e20a",
+    "owner_authority_refs": [
+      "#725@6569657153",
+      "version/v0.6.3@5b451d0b162b58548b37f034f6fcede7a7a5e20a",
+      "ADS 4.18.0@2c395c55569fe2edf3f4135f12d3d069e526d0b7"
+    ],
+    "owner_authority_digest": "gitblob:e117ec8d9bc2ce7c0235a8770f56e78a2b3385a2",
+    "proof_input_refs": [
+      "#725@6569708413",
+      "#725@6569718591",
+      "GET repos/kaicreator-mm/runx/issues/{728,729,730,731,732,759,760}/dependencies/blocked_by readback 2026-11-02"
+    ],
+    "proof_input_digest": "gitblob:72fbe41dfea00868ac7917426818eb43e87480c3",
+    "task_pack_ref": "#725@6569708413 section SEP02-03-BASE (frozen repo blob docs/implementation/v0.6.3/admin-web/TASK-PACKS-R1.md)",
+    "task_pack_digest": "gitblob:7bab1ad79293d65ed9b82c3023dcced43d3f4d14",
+    "release_decision_refs": [],
+    "release_decision_digest": "gitblob:e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+    "unresolved_finding_refs": [],
+    "unresolved_finding_digest": "gitblob:e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+    "binding_digest": "gitblob:9d13557ce0964641288b39242ffca28c018ff0c5",
+    "state": "CURRENT"
+  },
+  "aggregation": {
+    "policy": "finding-union-blocker-dominance",
+    "blocker_resolution": "unresolved-valid-blocker-dominates",
+    "majority_vote_for_correctness": false,
+    "conflict_route": "BLOCKED pending owner disposition"
+  },
+  "completion_predicate": "Node>=24 AST/syntax + backend/frontend typecheck EXIT=0 before any CI; focused security/contract negatives and full admin + admin-web package tests/build on the exact SHA; independent exact-SHA review PASS; self-hosted Woodpecker exact-SHA SUCCESS; one PR to version/v0.6.3 with the frozen 46-path write set (PR #753's 37 out-of-scope files excluded); no SSR deletion, no main merge, no GitHub Actions. #728/#729/#730/#731 remain blocked until this task is DONE."
+}
