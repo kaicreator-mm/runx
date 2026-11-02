@@ -293,7 +293,7 @@ export function createNodeImageAdmin(
         throw new EcfError("validation", "v0.6 forbids manual or unqualified global image activation");
       }
       if (!deps.getProvider(input.provider)) throw new EcfError("not_found", `provider ${input.provider} 未注册`);
-      const revision = NodeImageRevisionSchema.parse({
+      const createRevision = () => NodeImageRevisionSchema.parse({
         revision_id: `ni-${input.provider}-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${input.image_id.slice(-6).replace(/[^a-zA-Z0-9]/g, "")}`,
         created_at: new Date().toISOString(),
         build_source: "manual",
@@ -301,24 +301,37 @@ export function createNodeImageAdmin(
         notes: input.notes ?? "",
       });
       if (deps.operations) {
-        // M03 (#657): verified publication through the ONE journal — claim is
-        // idempotent per provider/region/image identity, the READY revision
-        // register and the journal terminal transition commit atomically, and
-        // the in-memory registry is refreshed afterwards for live placement.
         const { operation } = deps.operations.createImageBuild(
           `register:${input.provider}:${input.region}:${input.image_id}`,
           { provider: input.provider, region: input.region, build_kind: "instance_capture", note: input.notes ?? "" },
         );
-        if (operation.status !== "SUCCEEDED") {
-          const token = operation.operation_token;
-          if (!token) throw new EcfError("internal", "journal operation is missing its capability token");
-          if (operation.status === "PENDING") deps.operations.startImageBuild(operation.op_id, token);
-          deps.operations.publishImageReady(operation.op_id, token, revision, input.activate !== false);
+        if (operation.status === "SUCCEEDED") {
+          const revisionId = operation.output?.revision_id;
+          const existing = revisionId == null
+            ? undefined
+            : deps.registry.list().find((candidate) => candidate.revision_id === revisionId);
+          if (!existing) {
+            throw new EcfError("conflict", "successful image registration replay has no matching published revision");
+          }
+          // A terminal replay returns the original immutable revision. Never
+          // synthesize a new date-based revision or re-register its payload.
+          return toInfo(existing);
         }
+        if (operation.status === "FAILED") {
+          throw new EcfError("conflict", operation.error ?? "image registration operation already failed");
+        }
+        const token = operation.operation_token;
+        if (!token) throw new EcfError("internal", "journal operation is missing its capability token");
+        if (operation.status === "PENDING") deps.operations.startImageBuild(operation.op_id, token);
+        const revision = createRevision();
+        deps.operations.publishImageReady(operation.op_id, token, revision, input.activate !== false);
+        // The atomic Store publication is already durable; registry.register is
+        // idempotent and refreshes this process-local placement view.
         deps.registry.register(revision, input.activate !== false);
         log(`[node-image] journal published ${input.provider}/${input.region} ${input.image_id} → revision ${revision.revision_id}${input.activate !== false ? " (active)" : ""}`);
         return toInfo(revision);
       }
+      const revision = createRevision();
       deps.registry.register(revision, input.activate !== false);
       log(`[node-image] registered ${input.provider}/${input.region} ${input.image_id} → revision ${revision.revision_id}${input.activate !== false ? " (active)" : ""}`);
       return toInfo(revision);
