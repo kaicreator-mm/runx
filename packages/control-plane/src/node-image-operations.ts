@@ -30,6 +30,9 @@ export const ImageBuildOperationInputSchema = z
     region: z.string().min(1).max(128),
     /** Revision the build was based on, when known (informational identity). */
     base_revision_id: z.string().min(1).max(256).nullish(),
+    /** Display/recovery metadata for CLI-owned image capture flows. */
+    image_name: z.string().min(1).max(256).optional(),
+    instance_id: z.string().min(1).max(256).optional(),
     build_kind: z.enum(["qualified_build", "instance_capture"]),
     note: z.string().max(512).default(""),
   })
