@@ -10,7 +10,7 @@ describe("Admin-Web Woodpecker JSON - configuration secrecy and runtime admissio
     const start=vi.fn(async()=>{}),stop=vi.fn(async()=>{});
     const status=vi.fn(()=>({running:false,started_at:null,last_error:null,audit:[]}));
     const {app,store}=createAdminServer({dbPath:join(dir,"a.sqlite"),
-      bootstrapPassword:"test-password",enableAdminWebJsonRoutes:true},{
+      bootstrapPassword:"test-password",enableAdminWebJsonRoutes:true,effectiveTenant:"default"},{
       ciScaler:{status,start,stop},
     });
     try {
@@ -19,7 +19,7 @@ describe("Admin-Web Woodpecker JSON - configuration secrecy and runtime admissio
       expect(unauth.statusCode).toBe(401);
       expect(unauth.headers["content-type"]).toContain("application/json");
       const logged=await app.inject({method:"POST",url:"/api/v2/admin/login",
-        payload:{username:"admin",password:"test-password"}});
+        headers:{origin:"http://localhost:80"},payload:{username:"admin",password:"test-password"}});
       expect(logged.statusCode).toBe(200);
       const cookie=String(logged.headers["set-cookie"]).split(";")[0]!;
       const boot=await app.inject({method:"GET",url:"/api/v2/admin/bootstrap",headers:{cookie}});
