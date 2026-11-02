@@ -33,6 +33,8 @@ export const registerAdminWebCiRoutes:AdminRouteRegistrar=(app,ctx)=>{
     headers(reply);
     const auth=requireJsonRole("viewer")(req,reply);
     if(!auth)return reply;
+    if(!ctx.config.effectiveTenant || ctx.config.effectiveTenant !== ctx.tenantFilter(auth))
+      return reply.status(503).send({ok:false,error:{code:"deployment_tenant_unverified"}});
     if(Object.keys((req.query??{}) as Record<string,unknown>).length)
       return reply.status(400).send({ok:false,error:{code:"invalid_query"}});
     const parsed=parseStored(store.getSetting("woodpecker"));
@@ -62,6 +64,8 @@ export const registerAdminWebCiRoutes:AdminRouteRegistrar=(app,ctx)=>{
     headers(reply);
     const auth=requireJsonRole("admin")(req,reply);
     if(!auth)return reply;
+    if(!ctx.config.effectiveTenant || ctx.config.effectiveTenant !== ctx.tenantFilter(auth))
+      return reply.status(503).send({ok:false,error:{code:"deployment_tenant_unverified"}});
     const body=(req.body??{}) as Record<string,unknown>;
     if(Object.keys(body).some(k=>!allowedFields.has(k))||
       body.revision!==FORM_REVISION||
@@ -112,6 +116,8 @@ export const registerAdminWebCiRoutes:AdminRouteRegistrar=(app,ctx)=>{
     headers(reply);
     const auth=requireJsonRole("admin")(req,reply);
     if(!auth)return reply;
+    if(!ctx.config.effectiveTenant || ctx.config.effectiveTenant !== ctx.tenantFilter(auth))
+      return reply.status(503).send({ok:false,error:{code:"deployment_tenant_unverified"}});
     if(Object.keys((req.body??{}) as Record<string,unknown>).some(k=>k!=="_csrf"))
       return reply.status(400).send({ok:false,error:{code:"invalid_form"}});
     if(!runtime.ciScaler)
@@ -130,6 +136,8 @@ export const registerAdminWebCiRoutes:AdminRouteRegistrar=(app,ctx)=>{
     headers(reply);
     const auth=requireJsonRole("admin")(req,reply);
     if(!auth)return reply;
+    if(!ctx.config.effectiveTenant || ctx.config.effectiveTenant !== ctx.tenantFilter(auth))
+      return reply.status(503).send({ok:false,error:{code:"deployment_tenant_unverified"}});
     if(Object.keys((req.body??{}) as Record<string,unknown>).some(k=>k!=="_csrf"))
       return reply.status(400).send({ok:false,error:{code:"invalid_form"}});
     if(!runtime.ciScaler)
