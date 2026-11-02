@@ -1,6 +1,7 @@
 /**
  * Diagnostic successor route freeze oracle.
- * Does NOT rewrite old T09/CQ05A/B or their frozen hashes.
+ * Reads the Owner-amended 98-route T09 legacy inventory directly; CQ05A/B
+ * historical hashes and their route identity evidence remain unchanged.
  * Emits exact added and removed verb+URL sets for the single-UI migration.
  */
 import { readFileSync,mkdtempSync,rmSync } from "node:fs";
@@ -11,11 +12,9 @@ import { describe,expect,it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { createAdminServer } from "../src/server.ts";
 
-// The frozen Product/L2 inventory has 98 legacy routes. The version
-// baseline's immutable T09 oracle contains 97; SEP02-03-BASE restores this
-// one additive legacy route in the successor opt-in composition without
-// editing the frozen route-inventory.test.ts file.
-const FROZEN_LEGACY_SUPPLEMENTAL = ["POST /market/poller/preview"];
+// The Owner-approved #759 amendment adds the Product/L2-frozen
+// POST /market/poller/preview route to T09's expected inventory. Read the
+// complete 98-route oracle directly; do not synthesize a second copy here.
 
 const DOCUMENTED_JSON_ROUTES=[
   "GET /api/v2/admin/audit",
@@ -55,15 +54,11 @@ function oldFrozenRoutes():string[] {
   if(!scope)throw Error("missing_t09_freeze");
   const entries=[...scope.matchAll(/^\s*"(GET|POST|PUT|DELETE) ([^"]+)"/gm)]
     .map(m=>m[1]+" "+m[2]).sort();
-  // The immutable base T09 oracle remains 97 entries. This successor
-  // composition audit adds the one SEP01-frozen legacy route restored by
-  // server.ts above, yielding the exact 98-entry Product/L2 contract.
-  if(entries.length!==97||new Set(entries).size!==entries.length)
+  // Owner-approved T09 amendment: the literal itself is now the complete
+  // Product/L2 98-route contract, including POST /market/poller/preview.
+  if(entries.length!==98||new Set(entries).size!==entries.length)
     throw Error("unexpected_t09_freeze_count_or_duplicates");
-  const frozen=[...entries,...FROZEN_LEGACY_SUPPLEMENTAL].sort();
-  if(frozen.length!==98||new Set(frozen).size!==frozen.length)
-    throw Error("unexpected_sep01_legacy_freeze_count_or_duplicates");
-  return frozen;
+  return entries;
 }
 function registeredRoutes(app:FastifyInstance):string[] {
   const tree=(app as unknown as {printRoutes(o:{commonPrefix:boolean}):string}).printRoutes({commonPrefix:false});
