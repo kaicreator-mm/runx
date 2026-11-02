@@ -28,7 +28,9 @@
 // Classification semantics mirror packages/cli/src/agent-image-recipe.ts
 // (`classifyImageSizeDiscrepancy`) — keep both sides identical.
 import { createHmac, randomUUID } from "node:crypto";
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const KEY_ID = process.env.ALIBABA_CLOUD_ACCESS_KEY_ID;
 const KEY_SECRET = process.env.ALIBABA_CLOUD_ACCESS_KEY_SECRET;
@@ -82,6 +84,14 @@ async function rpc(region, params) {
   return json;
 }
 
+function prepareEvidenceDirectory(path) {
+  mkdirSync(path, { recursive: true });
+  const entries = readdirSync(path);
+  if (entries.length > 0) {
+    throw new Error("evidence output directory must be empty to prevent stale cross-run evidence: " + path);
+  }
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function cmdCollect(rest) {
@@ -98,7 +108,7 @@ async function cmdCollect(rest) {
   if (requestedDiskGib != null && !(Number.isFinite(requestedDiskGib) && requestedDiskGib > 0)) {
     die("--requested-gib must be a positive finite number");
   }
-  mkdirSync(args.out, { recursive: true });
+  try { prepareEvidenceDirectory(args.out); } catch (error) { die(error.message, 2); }
 
   // DescribeImages.Size and DiskDeviceMapping.Size are GiB. Size is the
   // system-disk snapshot size when data disks are present.
@@ -139,6 +149,7 @@ async function cmdCollect(rest) {
   }
 
   const imageDoc = {
+    provider: "aliyun",
     image_id: img.ImageId,
     name: img.ImageName ?? null,
     size_gib: imageSizeGib,
@@ -229,20 +240,29 @@ async function cmdCollect(rest) {
       InstanceId: args["instance-id"],
       DiskType: "system",
     });
-    const disk = diskResp.Disks?.Disk?.[0];
-    if (!disk) die("no system disk found for instance " + args["instance-id"]);
+    const disks = diskResp.Disks?.Disk;
+    if (!Array.isArray(disks) || disks.length !== 1) {
+      die("DescribeDisks must return exactly one system disk for instance " + args["instance-id"]);
+    }
+    const disk = disks[0];
     const diskGib = Number(disk.Size);
-    if (!(Number.isFinite(diskGib) && diskGib > 0)) die("DescribeDisks returned an invalid system-disk size");
+    const category = typeof disk.Category === "string" ? disk.Category : "";
+    if (!(Number.isFinite(diskGib) && diskGib > 0) || !category) {
+      die("DescribeDisks returned incomplete system-disk evidence");
+    }
     writeFileSync(args.out + "/disk.json", JSON.stringify({
       instance_id: args["instance-id"],
       disk_gib: diskGib,
-      category: disk.Category ?? "unknown",
+      category,
     }, null, 2));
   }
 
   writeFileSync(args.out + "/meta.json", JSON.stringify({
     provider: "aliyun",
     region: args.region,
+    image_id: img.ImageId,
+    snapshot_ids: snapshotIds,
+    source_instance_id: args["instance-id"] ?? null,
     collected_at: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
     build_path: buildPath,
     note: "credentials never recorded; add guest-report.json via parse-df before attribute",
