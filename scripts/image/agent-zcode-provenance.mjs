@@ -89,60 +89,160 @@ async function cmdCollect(rest) {
     die("usage: collect --region <r> --image-id <m-..> --out <dir> [--instance-id <i-..>] [--build-path importimage_qcow2|createimage_from_instance] [--requested-gib n]");
   }
   const buildPath = args["build-path"] ?? "importimage_qcow2";
-  if (!BUILD_PATHS.includes(buildPath)) die(`--build-path must be one of ${BUILD_PATHS.join("|")}`);
+  if (!BUILD_PATHS.includes(buildPath)) die("invalid --build-path");
+  if (buildPath === "createimage_from_instance" && !args["instance-id"]) {
+    die("createimage_from_instance requires --instance-id so the actual source system disk can be read");
+  }
+  const requestedDiskGib = args["requested-gib"] == null ? null : Number(args["requested-gib"]);
+  if (requestedDiskGib != null && !(Number.isFinite(requestedDiskGib) && requestedDiskGib > 0)) {
+    die("--requested-gib must be a positive finite number");
+  }
   mkdirSync(args.out, { recursive: true });
 
-  // image metadata (DescribeImages Size is already GiB)
-  const imgResp = await rpc(args.region, { Action: "DescribeImages", RegionId: args.region, ImageId: args["image-id"] });
+  // DescribeImages.Size and DiskDeviceMapping.Size are GiB. Size is the
+  // system-disk snapshot size when data disks are present.
+  const imgResp = await rpc(args.region, {
+    Action: "DescribeImages",
+    RegionId: args.region,
+    ImageId: args["image-id"],
+  });
   const img = imgResp.Images?.Image?.[0];
-  if (!img) die(`image ${args["image-id"]} not found`);
-  const mappings = img.DiskDeviceMappings?.DiskDeviceMapping ?? [];
-  const snapshotIds = mappings.map((m) => m.SnapshotId).filter(Boolean);
+  if (!img) die("image " + args["image-id"] + " not found");
+  const imageSizeGib = Number(img.Size);
+  if (!(Number.isFinite(imageSizeGib) && imageSizeGib > 0)) die("DescribeImages returned an invalid image Size");
+
+  const rawMappings = img.DiskDeviceMappings?.DiskDeviceMapping ?? [];
+  if (!Array.isArray(rawMappings) || rawMappings.length === 0) {
+    die("DescribeImages returned no DiskDeviceMappings; complete snapshot provenance is unavailable");
+  }
+  const diskMappings = rawMappings.map((mapping, index) => {
+    const type = String(mapping.Type ?? "").toLowerCase();
+    const device = String(mapping.Device ?? "");
+    const sizeGib = Number(mapping.Size);
+    const snapshotId = String(mapping.SnapshotId ?? "");
+    if (!["system", "data"].includes(type) || !device || !snapshotId ||
+        !(Number.isFinite(sizeGib) && sizeGib > 0)) {
+      die("invalid or incomplete DiskDeviceMapping at index " + index);
+    }
+    return { type, device, size_gib: sizeGib, snapshot_id: snapshotId };
+  });
+  const snapshotIds = diskMappings.map((mapping) => mapping.snapshot_id);
+  if (new Set(snapshotIds).size !== snapshotIds.length) {
+    die("duplicate SnapshotId in DiskDeviceMappings; refusing ambiguous provenance");
+  }
+
   const imageDoc = {
     image_id: img.ImageId,
     name: img.ImageName ?? null,
-    size_gib: img.Size,
-    status: img.Status,
+    size_gib: imageSizeGib,
+    status: img.Status ?? null,
     boot_mode: img.BootMode ?? null,
     creation_time: img.CreationTime ?? null,
     build_path: buildPath,
-    requested_disk_gib: args["requested-gib"] ? Number(args["requested-gib"]) : null,
-    disk_device_mappings: mappings.map((m) => ({ device: m.Device ?? null, size_gib: m.Size ?? null, snapshot_id: m.SnapshotId ?? null })),
+    requested_disk_gib: requestedDiskGib,
+    disk_mappings: diskMappings,
   };
-  writeFileSync(`${args.out}/image.json`, JSON.stringify(imageDoc, null, 2));
+  writeFileSync(args.out + "/image.json", JSON.stringify(imageDoc, null, 2));
 
-  // snapshot layer behind the image (DescribeSnapshots Size is BYTES → GiB)
-  if (snapshotIds.length === 0) die("image has no SnapshotId in DiskDeviceMappings — snapshot layer cannot be collected");
-  const snapResp = await rpc(args.region, { Action: "DescribeSnapshots", RegionId: args.region, SnapshotIds: JSON.stringify(snapshotIds) });
-  const snap = snapResp.Snapshots?.Snapshot?.[0];
-  if (!snap) die(`snapshot ${snapshotIds[0]} not found`);
-  writeFileSync(`${args.out}/snapshot.json`, JSON.stringify({
-    snapshot_id: snap.SnapshotId,
-    size_bytes: snap.Size,
-    size_gib: Math.ceil(snap.Size / 2 ** 30),
-    creation_time: snap.CreationTime ?? null,
-  }, null, 2));
+  // DescribeSnapshots accepts up to 100 SnapshotIds per request and supports
+  // NextToken. Preserve every mapping; never silently select Snapshot[0].
+  const snapshotRows = [];
+  for (let offset = 0; offset < snapshotIds.length; offset += 100) {
+    const chunk = snapshotIds.slice(offset, offset + 100);
+    let nextToken = null;
+    let pageCount = 0;
+    do {
+      const params = {
+        Action: "DescribeSnapshots",
+        RegionId: args.region,
+        SnapshotIds: JSON.stringify(chunk),
+        MaxResults: 100,
+      };
+      if (nextToken) params.NextToken = nextToken;
+      const snapResp = await rpc(args.region, params);
+      const page = snapResp.Snapshots?.Snapshot ?? [];
+      if (!Array.isArray(page)) die("DescribeSnapshots returned an invalid Snapshot collection");
+      snapshotRows.push(...page);
+      nextToken = snapResp.NextToken ?? null;
+      pageCount += 1;
+      if (pageCount > 10) die("DescribeSnapshots pagination exceeded the bounded 10-page guard");
+    } while (nextToken);
+  }
 
-  // source system disk layer (builder instance), when an instance is given
+  const expectedIds = new Set(snapshotIds);
+  const snapshotsById = new Map();
+  for (const row of snapshotRows) {
+    const id = String(row.SnapshotId ?? "");
+    if (!id || !expectedIds.has(id)) die("DescribeSnapshots returned an unexpected or unidentified snapshot");
+    if (snapshotsById.has(id)) die("DescribeSnapshots returned a duplicate snapshot ID: " + id);
+    snapshotsById.set(id, row);
+  }
+  if (snapshotsById.size !== expectedIds.size) {
+    const missing = snapshotIds.filter((id) => !snapshotsById.has(id));
+    die("DescribeSnapshots did not return every mapped snapshot; missing=" + missing.join(","));
+  }
+
+  const snapshotDocs = diskMappings.map((mapping) => {
+    const snap = snapshotsById.get(mapping.snapshot_id);
+    const status = String(snap.Status ?? "").toLowerCase();
+    const sourceDiskGib = Number(snap.SourceDiskSize);
+    const fullSnapshotSizeBytes = Number(snap.FullSnapshotSizeInBytes);
+    if (status !== "accomplished") {
+      die("snapshot " + mapping.snapshot_id + " is not accomplished (status=" + status + ")");
+    }
+    if (!(Number.isFinite(sourceDiskGib) && sourceDiskGib > 0)) {
+      die("snapshot " + mapping.snapshot_id + " has no valid SourceDiskSize (GiB)");
+    }
+    if (!(Number.isFinite(fullSnapshotSizeBytes) && fullSnapshotSizeBytes > 0)) {
+      die("snapshot " + mapping.snapshot_id + " has no valid FullSnapshotSizeInBytes");
+    }
+    if (!snap.CreationTime) die("snapshot " + mapping.snapshot_id + " has no CreationTime");
+    return {
+      snapshot_id: mapping.snapshot_id,
+      disk_type: mapping.type,
+      device: mapping.device,
+      source_disk_gib: sourceDiskGib,
+      full_snapshot_size_bytes: fullSnapshotSizeBytes,
+      status,
+      creation_time: snap.CreationTime,
+    };
+  });
+  writeFileSync(args.out + "/snapshots.json", JSON.stringify(snapshotDocs, null, 2));
+
+  // Source system-disk evidence is mandatory for the CreateImage path. The
+  // guest filesystem size is never used as a proxy for provider disk capacity.
   if (args["instance-id"]) {
-    const diskResp = await rpc(args.region, { Action: "DescribeDisks", RegionId: args.region, InstanceId: args["instance-id"], DiskType: "system" });
+    const diskResp = await rpc(args.region, {
+      Action: "DescribeDisks",
+      RegionId: args.region,
+      InstanceId: args["instance-id"],
+      DiskType: "system",
+    });
     const disk = diskResp.Disks?.Disk?.[0];
-    if (!disk) die(`no system disk found for instance ${args["instance-id"]}`);
-    writeFileSync(`${args.out}/disk.json`, JSON.stringify({
+    if (!disk) die("no system disk found for instance " + args["instance-id"]);
+    const diskGib = Number(disk.Size);
+    if (!(Number.isFinite(diskGib) && diskGib > 0)) die("DescribeDisks returned an invalid system-disk size");
+    writeFileSync(args.out + "/disk.json", JSON.stringify({
       instance_id: args["instance-id"],
-      disk_gib: disk.Size,
-      category: disk.Category ?? null,
+      disk_gib: diskGib,
+      category: disk.Category ?? "unknown",
     }, null, 2));
   }
 
-  writeFileSync(`${args.out}/meta.json`, JSON.stringify({
+  writeFileSync(args.out + "/meta.json", JSON.stringify({
     provider: "aliyun",
     region: args.region,
     collected_at: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
     build_path: buildPath,
     note: "credentials never recorded; add guest-report.json via parse-df before attribute",
   }, null, 2));
-  console.log(JSON.stringify({ ok: true, evidence_dir: args.out, snapshot_ids: snapshotIds, guest_report: "pending parse-df" }));
+  console.log(JSON.stringify({
+    ok: true,
+    evidence_dir: args.out,
+    snapshot_ids: snapshotIds,
+    snapshots_collected: snapshotDocs.length,
+    guest_report: "pending parse-df",
+  }));
 }
 
 /** `df -BG /` transcript → guest-report.json (deterministic parse). */
@@ -169,57 +269,170 @@ function cmdParseDf(rest) {
 /** Offline classification — semantics identical to classifyImageSizeDiscrepancy. */
 export function attribute(evidence) {
   const missing = [];
-  if (!evidence.guest_root_disk) missing.push("guest_root_disk");
-  if (!evidence.image_metadata) missing.push("image_metadata");
-  if (!evidence.snapshot) missing.push("snapshot");
-  const approx = (a, b) => Math.abs(a - b) <= SIZE_TOLERANCE_GIB;
+  const guest = evidence?.guest_root_disk;
+  const image = evidence?.image_metadata;
+  const mappings = Array.isArray(image?.disk_mappings) ? image.disk_mappings : [];
+  const snapshots = Array.isArray(evidence?.snapshots) ? evidence.snapshots : [];
+  if (!guest) missing.push("guest_root_disk");
+  if (!image) missing.push("image_metadata");
+  if (mappings.length === 0) missing.push("disk_mappings");
+  if (snapshots.length === 0) missing.push("snapshots");
+  if (evidence?.image_metadata?.build_path === "createimage_from_instance" && !evidence.source_disk) {
+    missing.push("source_disk");
+  }
   const out = {
     verdict: missing.length > 0 ? "insufficient_evidence" : "unexpected_expansion",
-    observed_gib: evidence.image_metadata?.size_gib ?? null,
+    observed_gib: image?.size_gib ?? null,
     expected_gib: null,
-    snapshot_monthly_cost: evidence.snapshot && evidence.snapshot_unit_price_per_gib_month != null
-      ? Math.round(evidence.snapshot.size_gib * evidence.snapshot_unit_price_per_gib_month * 1e4) / 1e4
-      : null,
+    snapshot_monthly_cost: null,
     missing_layers: missing,
-    disk_floor_override: evidence.requested_system_disk_gib != null && evidence.image_metadata != null &&
-      evidence.image_metadata.size_gib > evidence.requested_system_disk_gib + SIZE_TOLERANCE_GIB,
+    disk_floor_override: evidence?.requested_system_disk_gib != null && image != null &&
+      image.size_gib > evidence.requested_system_disk_gib + SIZE_TOLERANCE_GIB,
     explanation: "",
   };
-  if (out.verdict === "insufficient_evidence") {
-    out.explanation = `missing provider-level layers: ${missing.join(", ")} — no size attribution may be claimed`;
+  if (missing.length > 0) {
+    out.explanation = "missing provider evidence: " + missing.join(", ") + " — no size attribution may be claimed";
     return out;
   }
-  const { guest_root_disk, image_metadata, snapshot, source_disk } = evidence;
+
+  const positive = (value) => typeof value === "number" && Number.isFinite(value) && value > 0;
+  const approx = (a, b) => Math.abs(a - b) <= SIZE_TOLERANCE_GIB;
+  const mappingsValid = mappings.every((mapping) =>
+    mapping && ["system", "data"].includes(mapping.type) &&
+    typeof mapping.device === "string" && mapping.device.length > 0 &&
+    positive(mapping.size_gib) &&
+    typeof mapping.snapshot_id === "string" && mapping.snapshot_id.length > 0
+  );
+  const snapshotsValid = snapshots.every((snapshot) =>
+    snapshot && typeof snapshot.snapshot_id === "string" && snapshot.snapshot_id.length > 0 &&
+    ["system", "data"].includes(snapshot.disk_type) &&
+    typeof snapshot.device === "string" && snapshot.device.length > 0 &&
+    positive(snapshot.source_disk_gib) &&
+    positive(snapshot.full_snapshot_size_bytes) &&
+    String(snapshot.status).toLowerCase() === "accomplished" &&
+    typeof snapshot.creation_time === "string" && snapshot.creation_time.length > 0
+  );
+  if (!mappingsValid || !snapshotsValid) {
+    out.verdict = "insufficient_evidence";
+    out.missing_layers.push("valid_disk_or_snapshot_evidence");
+    out.explanation = "disk mapping or snapshot evidence is malformed — no size attribution may be claimed";
+    return out;
+  }
+
+  const mappingIds = mappings.map((mapping) => mapping.snapshot_id);
+  const snapshotIds = snapshots.map((snapshot) => snapshot.snapshot_id);
+  const mappingIdSet = new Set(mappingIds);
+  const snapshotIdSet = new Set(snapshotIds);
+  const snapshotsById = new Map(snapshots.map((snapshot) => [snapshot.snapshot_id, snapshot]));
+  const completeMapping =
+    mappingIdSet.size === mappingIds.length &&
+    snapshotIdSet.size === snapshotIds.length &&
+    mappingIds.length === snapshotIds.length &&
+    mappingIds.every((id) => snapshotIdSet.has(id)) &&
+    mappings.every((mapping) => {
+      const snapshot = snapshotsById.get(mapping.snapshot_id);
+      return snapshot && snapshot.disk_type === mapping.type &&
+        snapshot.device === mapping.device &&
+        approx(snapshot.source_disk_gib, mapping.size_gib);
+    });
+  if (!completeMapping) {
+    out.verdict = "insufficient_evidence";
+    out.missing_layers.push("complete_snapshot_mapping");
+    out.explanation = "DescribeImages disk mappings and DescribeSnapshots evidence are not a complete one-to-one match";
+    return out;
+  }
+
+  const systemMappings = mappings.filter((mapping) => mapping.type === "system");
+  const dataMappings = mappings.filter((mapping) => mapping.type === "data");
+  if (systemMappings.length !== 1 || dataMappings.length !== 0 || mappings.length !== 1) {
+    out.explanation = "A01 accepts exactly one system-disk mapping and no data-disk mappings; observed " +
+      mappings.length + " mapping(s), system=" + systemMappings.length + ", data=" + dataMappings.length;
+    return out;
+  }
+
+  const systemMapping = systemMappings[0];
+  const systemSnapshot = snapshotsById.get(systemMapping.snapshot_id);
+  if (!systemSnapshot) {
+    out.verdict = "insufficient_evidence";
+    out.missing_layers.push("system_snapshot");
+    out.explanation = "system snapshot evidence is missing";
+    return out;
+  }
+  const snapshotBytes = snapshots.reduce((total, snapshot) => total + snapshot.full_snapshot_size_bytes, 0);
+  const snapshotFullSizeGib = snapshotBytes / 2 ** 30;
+  out.snapshot_monthly_cost = evidence.snapshot_unit_price_per_gib_month != null
+    ? Math.round(snapshotFullSizeGib * evidence.snapshot_unit_price_per_gib_month * 1e4) / 1e4
+    : null;
   const parts = [
-    `rootfs fs=${guest_root_disk.fs_size_gib}GiB used=${guest_root_disk.fs_used_gib}GiB`,
-    `image=${image_metadata.size_gib}GiB (${image_metadata.build_path})`,
-    `snapshot=${snapshot.size_gib}GiB`,
+    "rootfs fs=" + guest.fs_size_gib + "GiB used=" + guest.fs_used_gib + "GiB",
+    "image=" + image.size_gib + "GiB (" + image.build_path + ")",
+    "system-disk=" + systemSnapshot.source_disk_gib + "GiB",
+    "full-snapshot-data=" + snapshotFullSizeGib.toFixed(4) + "GiB",
   ];
   if (out.disk_floor_override) {
-    parts.push(`requested=${evidence.requested_system_disk_gib}GiB but provider returned ${image_metadata.size_gib}GiB`);
+    parts.push("requested=" + evidence.requested_system_disk_gib + "GiB but provider returned " + image.size_gib + "GiB");
   }
-  if (image_metadata.build_path === "importimage_qcow2") {
-    out.expected_gib = image_metadata.requested_disk_gib ?? null;
-    if (out.expected_gib != null && approx(image_metadata.size_gib, out.expected_gib)) {
-      out.verdict = "consistent_small";
-      out.explanation = `import path bound at ${out.expected_gib}GiB disk; used bytes (${guest_root_disk.fs_used_gib}GiB) do not expand the image — ${parts.join("; ")}`;
+
+  if (image.build_path === "importimage_qcow2") {
+    out.expected_gib = image.requested_disk_gib ?? null;
+    if (out.expected_gib == null) {
+      out.explanation = "import path is missing requested_disk_gib — " + parts.join("; ");
       return out;
     }
-    out.explanation = `import path expected ~${out.expected_gib ?? "?"}GiB but provider reports ${image_metadata.size_gib}GiB — ${parts.join("; ")}`;
+    const requested = out.expected_gib;
+    if (!approx(image.size_gib, requested) ||
+        !approx(systemMapping.size_gib, requested) ||
+        !approx(systemSnapshot.source_disk_gib, requested)) {
+      out.explanation = "import path image, mapping and source-disk sizes must all match requested " +
+        requested + "GiB — " + parts.join("; ");
+      return out;
+    }
+    if (snapshotFullSizeGib > requested + SIZE_TOLERANCE_GIB) {
+      out.explanation = "full snapshot data size exceeds the requested import disk bound — " + parts.join("; ");
+      return out;
+    }
+    out.verdict = "consistent_small";
+    out.explanation = "import path is bounded at " + requested +
+      "GiB; image metadata and the complete system snapshot mapping agree, and full snapshot data remains within the bound — " +
+      parts.join("; ");
     return out;
   }
-  out.expected_gib = source_disk?.disk_gib ?? guest_root_disk.fs_size_gib;
-  if (approx(image_metadata.size_gib, out.expected_gib)) {
+
+  if (image.build_path !== "createimage_from_instance") {
+    out.verdict = "insufficient_evidence";
+    out.missing_layers.push("known_build_path");
+    out.explanation = "unknown image build path";
+    return out;
+  }
+  if (!evidence.source_disk || !positive(evidence.source_disk.disk_gib)) {
+    out.verdict = "insufficient_evidence";
+    out.missing_layers.push("source_disk");
+    out.explanation = "createimage_from_instance requires DescribeDisks source system-disk evidence; guest filesystem size is not a substitute";
+    return out;
+  }
+
+  out.expected_gib = evidence.source_disk.disk_gib;
+  if (approx(image.size_gib, out.expected_gib) && approx(systemSnapshot.source_disk_gib, out.expected_gib)) {
+    if (snapshotFullSizeGib > out.expected_gib + SIZE_TOLERANCE_GIB) {
+      out.verdict = "snapshot_full_disk";
+      out.explanation = "full snapshot data exceeds observed source system-disk capacity — " + parts.join("; ");
+      return out;
+    }
     out.verdict = "disk_size_bound";
-    out.explanation = `snapshot equals the full source system disk (${out.expected_gib}GiB), not the ${guest_root_disk.fs_used_gib}GiB actually used — shrink the SOURCE disk or switch to the import path — ${parts.join("; ")}`;
+    out.explanation = "snapshot/image size is bound to the full source system disk (" + out.expected_gib +
+      "GiB), not the " + guest.fs_used_gib + "GiB actually used — switch to import path or shrink source disk — " +
+      parts.join("; ");
     return out;
   }
-  if (image_metadata.size_gib > out.expected_gib + SIZE_TOLERANCE_GIB) {
+  if (image.size_gib > out.expected_gib + SIZE_TOLERANCE_GIB ||
+      systemSnapshot.source_disk_gib > out.expected_gib + SIZE_TOLERANCE_GIB ||
+      snapshotFullSizeGib > out.expected_gib + SIZE_TOLERANCE_GIB) {
     out.verdict = "snapshot_full_disk";
-    out.explanation = `image (${image_metadata.size_gib}GiB) exceeds even the observed source disk layer (${out.expected_gib}GiB) — provider expanded beyond every observed layer; rootfs content (${guest_root_disk.fs_used_gib}GiB used) is not the cause — ${parts.join("; ")}`;
+    out.explanation = "image or snapshot exceeds observed source system-disk capacity — rootfs used bytes are not a sufficient attribution — " +
+      parts.join("; ");
     return out;
   }
-  out.explanation = `image ${image_metadata.size_gib}GiB is below the expected ${out.expected_gib}GiB source disk — re-collect evidence — ${parts.join("; ")}`;
+  out.explanation = "image and source-disk evidence disagree; re-collect provider evidence — " + parts.join("; ");
   return out;
 }
 
@@ -227,19 +440,26 @@ function cmdAttribute(rest) {
   const args = parseArgs(rest);
   if (!args.evidence) die("usage: attribute --evidence <dir> [--unit-price-per-gib-month x]");
   const dir = args.evidence;
-  for (const f of ["image.json", "snapshot.json", "guest-report.json"]) {
-    if (!existsSync(`${dir}/${f}`)) die(`evidence incomplete: ${dir}/${f} missing — collect/parse-df first`, 2);
+  for (const file of ["image.json", "snapshots.json", "guest-report.json"]) {
+    if (!existsSync(dir + "/" + file)) die("evidence incomplete: " + dir + "/" + file + " missing — collect/parse-df first", 2);
+  }
+  const image = JSON.parse(readFileSync(dir + "/image.json", "utf8"));
+  const unitPrice = args["unit-price-per-gib-month"] == null
+    ? null
+    : Number(args["unit-price-per-gib-month"]);
+  if (unitPrice != null && !(Number.isFinite(unitPrice) && unitPrice > 0)) {
+    die("--unit-price-per-gib-month must be a positive finite number");
   }
   const evidence = {
-    guest_root_disk: JSON.parse(readFileSync(`${dir}/guest-report.json`, "utf8")),
-    image_metadata: JSON.parse(readFileSync(`${dir}/image.json`, "utf8")),
-    snapshot: JSON.parse(readFileSync(`${dir}/snapshot.json`, "utf8")),
-    source_disk: existsSync(`${dir}/disk.json`) ? JSON.parse(readFileSync(`${dir}/disk.json`, "utf8")) : null,
-    requested_system_disk_gib: JSON.parse(readFileSync(`${dir}/image.json`, "utf8")).requested_disk_gib ?? null,
-    snapshot_unit_price_per_gib_month: args["unit-price-per-gib-month"] ? Number(args["unit-price-per-gib-month"]) : null,
+    guest_root_disk: JSON.parse(readFileSync(dir + "/guest-report.json", "utf8")),
+    image_metadata: image,
+    snapshots: JSON.parse(readFileSync(dir + "/snapshots.json", "utf8")),
+    source_disk: existsSync(dir + "/disk.json") ? JSON.parse(readFileSync(dir + "/disk.json", "utf8")) : null,
+    requested_system_disk_gib: image.requested_disk_gib ?? null,
+    snapshot_unit_price_per_gib_month: unitPrice,
   };
   const result = attribute(evidence);
-  writeFileSync(`${dir}/attribution.json`, JSON.stringify(result, null, 2));
+  writeFileSync(dir + "/attribution.json", JSON.stringify(result, null, 2));
   console.log(JSON.stringify(result, null, 2));
   if (result.verdict === "insufficient_evidence") die("attribution fail-closed: evidence incomplete", 2);
 }
@@ -247,70 +467,136 @@ function cmdAttribute(rest) {
 /** Deterministic fixture gate — the exact #634 shape plus the A01 import shape. */
 export function selftest() {
   const assert = (cond, msg) => {
-    if (!cond) die(`selftest: ${msg}`);
+    if (!cond) die("selftest: " + msg);
   };
   const major = Number(process.versions.node.split(".")[0]);
-  assert(major >= 24, `provenance driver must run on Node >= 24 (got ${process.versions.node})`);
+  assert(major >= 24, "provenance driver must run on Node >= 24 (got " + process.versions.node + ")");
 
-  // fixture 1 — the exact #634 shape: createimage path, requested 5, guest fs
-  // 2.9 (used 1.1), image 40, snapshot 40.
+  const stamp = "2026-10-31T00:00:00Z";
+  const guest = { fs_size_gib: 3, fs_used_gib: 1, reported_at: stamp, source: "fixture df -BG /" };
+  const systemMapping = (id, size) => ({
+    type: "system", device: "/dev/xvda", size_gib: size, snapshot_id: id,
+  });
+  const systemSnapshot = (id, sourceSize, fullBytes) => ({
+    snapshot_id: id,
+    disk_type: "system",
+    device: "/dev/xvda",
+    source_disk_gib: sourceSize,
+    full_snapshot_size_bytes: fullBytes,
+    status: "accomplished",
+    creation_time: stamp,
+  });
+  const image = (id, size, path, requested, mapping) => ({
+    provider: "aliyun",
+    region: "ap-southeast-1",
+    image_id: id,
+    size_gib: size,
+    boot_mode: "UEFI",
+    creation_time: stamp,
+    build_path: path,
+    requested_disk_gib: requested,
+    disk_mappings: [mapping],
+  });
+
+  // #634: image and snapshot are bound to 40GiB, although the requested
+  // builder size was 5GiB and the observed source system disk was 20GiB.
   const q634 = attribute({
-    guest_root_disk: { fs_size_gib: 3, fs_used_gib: 1, reported_at: "2026-10-31T00:00:00Z", source: "fixture df -BG /" },
-    image_metadata: { provider: "aliyun", region: "ap-southeast-1", image_id: "m-fixture634", size_gib: 40, boot_mode: "UEFI", creation_time: "2026-10-31T00:00:00Z", build_path: "createimage_from_instance", requested_disk_gib: null },
-    snapshot: { snapshot_id: "s-fixture634", size_gib: 40, creation_time: "2026-10-31T00:00:00Z" },
+    guest_root_disk: guest,
+    image_metadata: image("m-fixture634", 40, "createimage_from_instance", null, systemMapping("s-fixture634", 40)),
+    snapshots: [systemSnapshot("s-fixture634", 40, 40 * 2 ** 30)],
     source_disk: { instance_id: "i-fixture634", disk_gib: 20, category: "cloud_essd_entry" },
     requested_system_disk_gib: 5,
     snapshot_unit_price_per_gib_month: 0.12,
   });
-  assert(q634.verdict === "snapshot_full_disk", `#634 fixture must attribute bloat beyond the source disk (got ${q634.verdict})`);
+  assert(q634.verdict === "snapshot_full_disk", "#634 fixture must attribute bloat beyond the source disk (got " + q634.verdict + ")");
   assert(q634.disk_floor_override === true, "requested 5 vs image 40 must flag disk_floor_override");
-  assert(q634.snapshot_monthly_cost === 4.8, `40GiB @ 0.12 must cost 4.8/month (got ${q634.snapshot_monthly_cost})`);
-  assert(/rootfs content \(1GiB used\) is not the cause/.test(q634.explanation), "attribution must state the rootfs is not the cause");
+  assert(q634.snapshot_monthly_cost === 4.8, "40GiB @ 0.12 must cost 4.8/month (got " + q634.snapshot_monthly_cost + ")");
+  assert(/rootfs used bytes are not a sufficient attribution/.test(q634.explanation), "#634 attribution must reject rootfs-only inference");
 
-  // fixture 2 — the A01 import shape: 5GiB import floor, tiny used bytes.
+  // Valid import: image, mapping and snapshot source-disk size all agree at 5GiB.
   const imp = attribute({
-    guest_root_disk: { fs_size_gib: 3, fs_used_gib: 1, reported_at: "2026-10-31T00:00:00Z", source: "fixture df -BG /" },
-    image_metadata: { provider: "aliyun", region: "ap-southeast-1", image_id: "m-fixtureimp", size_gib: 5, boot_mode: "UEFI", creation_time: "2026-10-31T00:00:00Z", build_path: "importimage_qcow2", requested_disk_gib: 5 },
-    snapshot: { snapshot_id: "s-fixtureimp", size_gib: 5, creation_time: "2026-10-31T00:00:00Z" },
+    guest_root_disk: guest,
+    image_metadata: image("m-fixtureimp", 5, "importimage_qcow2", 5, systemMapping("s-fixtureimp", 5)),
+    snapshots: [systemSnapshot("s-fixtureimp", 5, 1 * 2 ** 30)],
     source_disk: null,
     requested_system_disk_gib: 5,
     snapshot_unit_price_per_gib_month: null,
   });
-  assert(imp.verdict === "consistent_small", `import fixture must be consistent_small (got ${imp.verdict})`);
+  assert(imp.verdict === "consistent_small", "valid import fixture must be consistent_small (got " + imp.verdict + ")");
   assert(imp.snapshot_monthly_cost === null, "cost must stay null without a unit price");
 
-  // fixture 3 — disk_floor_override: requested 5, provider returned 40.
-  assert(imp.disk_floor_override === false, "import fixture must not flag floor override");
-  const floor = attribute({
-    guest_root_disk: { fs_size_gib: 3, fs_used_gib: 1, reported_at: "2026-10-31T00:00:00Z", source: "fixture" },
-    image_metadata: { provider: "aliyun", region: "r", image_id: "m-floor", size_gib: 40, boot_mode: null, creation_time: "2026-10-31T00:00:00Z", build_path: "createimage_from_instance", requested_disk_gib: 5 },
-    snapshot: { snapshot_id: "s-floor", size_gib: 40, creation_time: "2026-10-31T00:00:00Z" },
-    source_disk: { instance_id: "i-floor", disk_gib: 40, category: "cloud_essd" },
+  // P1 regression: image=5/requested=5 cannot pass when full snapshot data=40GiB.
+  const oversizedSnapshot = attribute({
+    guest_root_disk: guest,
+    image_metadata: image("m-oversized", 5, "importimage_qcow2", 5, systemMapping("s-oversized", 5)),
+    snapshots: [systemSnapshot("s-oversized", 5, 40 * 2 ** 30)],
+    source_disk: null,
     requested_system_disk_gib: 5,
     snapshot_unit_price_per_gib_month: null,
   });
-  assert(floor.disk_floor_override === true, "requested 5 vs provider 40 must flag disk_floor_override");
+  assert(oversizedSnapshot.verdict !== "consistent_small", "image=5/requested=5/snapshot-data=40 must never pass");
+  assert(oversizedSnapshot.verdict === "unexpected_expansion", "oversized snapshot must be classified as unexpected expansion");
 
-  // fixture 4 — fail-closed: missing snapshot layer => insufficient_evidence.
+  // Missing source disk for CreateImage cannot fall back to guest filesystem size.
+  const missingSourceDisk = attribute({
+    guest_root_disk: guest,
+    image_metadata: image("m-no-disk", 20, "createimage_from_instance", null, systemMapping("s-no-disk", 20)),
+    snapshots: [systemSnapshot("s-no-disk", 20, 2 * 2 ** 30)],
+    source_disk: null,
+    requested_system_disk_gib: 5,
+    snapshot_unit_price_per_gib_month: null,
+  });
+  assert(missingSourceDisk.verdict === "insufficient_evidence", "CreateImage without source disk must fail closed");
+  assert(missingSourceDisk.missing_layers.includes("source_disk"), "missing source disk must be named");
+
+  // Missing snapshot or a partial mapping is fail-closed.
   const partial = attribute({
-    guest_root_disk: { fs_size_gib: 3, fs_used_gib: 1, reported_at: "2026-10-31T00:00:00Z", source: "fixture" },
-    image_metadata: { provider: "aliyun", region: "r", image_id: "m-part", size_gib: 5, boot_mode: null, creation_time: "2026-10-31T00:00:00Z", build_path: "importimage_qcow2", requested_disk_gib: 5 },
-    snapshot: null,
+    guest_root_disk: guest,
+    image_metadata: image("m-part", 5, "importimage_qcow2", 5, systemMapping("s-part", 5)),
+    snapshots: [],
     source_disk: null,
     requested_system_disk_gib: null,
     snapshot_unit_price_per_gib_month: null,
   });
-  assert(partial.verdict === "insufficient_evidence", "missing snapshot must yield insufficient_evidence");
-  assert(partial.missing_layers.includes("snapshot"), "missing layer must be named");
+  assert(partial.verdict === "insufficient_evidence", "missing snapshots must yield insufficient_evidence");
+  assert(partial.missing_layers.includes("snapshots"), "missing snapshot layer must be named");
 
-  // fixture 5 — parse-df determinism (real df -BG / transcript shape).
+  // Extra data-disk mapping is preserved but is outside the one-system-disk A01 recipe.
+  const extraMapping = attribute({
+    guest_root_disk: guest,
+    image_metadata: {
+      ...image("m-extra", 5, "importimage_qcow2", 5, systemMapping("s-extra-system", 5)),
+      disk_mappings: [
+        systemMapping("s-extra-system", 5),
+        { type: "data", device: "/dev/xvdb", size_gib: 1, snapshot_id: "s-extra-data" },
+      ],
+    },
+    snapshots: [
+      systemSnapshot("s-extra-system", 5, 1 * 2 ** 30),
+      {
+        snapshot_id: "s-extra-data",
+        disk_type: "data",
+        device: "/dev/xvdb",
+        source_disk_gib: 1,
+        full_snapshot_size_bytes: 1,
+        status: "accomplished",
+        creation_time: stamp,
+      },
+    ],
+    source_disk: null,
+    requested_system_disk_gib: 5,
+    snapshot_unit_price_per_gib_month: null,
+  });
+  assert(extraMapping.verdict !== "consistent_small", "extra disk mapping must not pass the single-system-disk recipe");
+
+  // df parser determinism.
   const dfText = [
     "Filesystem     1G-blocks  Used Available Use% Mounted on",
     "/dev/root             3G    2G     1G  38% /",
     "tmpfs                 1G    0G     1G   0% /tmp",
   ].join("\n");
   const parsed = parseDf(dfText);
-  assert(parsed && parsed.fs_size_gib === 3 && parsed.fs_used_gib === 2, `parse-df must read the root line (got ${JSON.stringify(parsed)})`);
+  assert(parsed && parsed.fs_size_gib === 3 && parsed.fs_used_gib === 2, "parse-df must read the root line");
   assert(parseDf("no data here") === null, "parse-df must fail on unrelated text");
   console.log("A01 provenance selftest: PASS (Node " + process.versions.node + ")");
 }
