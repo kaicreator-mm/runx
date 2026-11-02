@@ -460,6 +460,12 @@ export function attribute(evidence) {
     return out;
   }
   const snapshotBytes = snapshots.reduce((total, snapshot) => total + snapshot.full_snapshot_size_bytes, 0);
+  if (!Number.isSafeInteger(snapshotBytes) || snapshotBytes <= 0) {
+    out.verdict = "insufficient_evidence";
+    out.missing_layers.push("snapshot_full_size_bytes_total");
+    out.explanation = "aggregate FullSnapshotSizeInBytes is outside the safe integer range — no size attribution may be claimed";
+    return out;
+  }
   const snapshotFullSizeGib = snapshotBytes / 2 ** 30;
   out.snapshot_monthly_cost = evidence.snapshot_unit_price_per_gib_month != null
     ? Math.round(snapshotFullSizeGib * evidence.snapshot_unit_price_per_gib_month * 1e4) / 1e4
@@ -535,8 +541,12 @@ function validateEvidenceEnvelope(meta, image, snapshots, sourceDisk) {
   const nonEmpty = (value) => typeof value === "string" && value.length > 0;
   if (!meta || meta.provider !== "aliyun") errors.push("meta.provider");
   if (!image || image.provider !== "aliyun") errors.push("image.provider");
-  if (!meta || !image || !nonEmpty(meta.region) || meta.region !== image.region) errors.push("meta.region");
-  if (!meta || !image || !nonEmpty(meta.image_id) || meta.image_id !== image.image_id) errors.push("meta.image_id");
+  if (!meta || !nonEmpty(meta.region)) errors.push("meta.region");
+  if (!image || !nonEmpty(image.region)) errors.push("image.region");
+  if (meta?.region && image?.region && meta.region !== image.region) errors.push("meta.region/image.region");
+  if (!meta || !nonEmpty(meta.image_id)) errors.push("meta.image_id");
+  if (!image || !nonEmpty(image.image_id)) errors.push("image.image_id");
+  if (meta?.image_id && image?.image_id && meta.image_id !== image.image_id) errors.push("meta.image_id/image.image_id");
   if (!meta || !image || !nonEmpty(meta.build_path) || meta.build_path !== image.build_path) errors.push("meta.build_path");
   if (!meta || !nonEmpty(meta.collected_at)) errors.push("meta.collected_at");
 
