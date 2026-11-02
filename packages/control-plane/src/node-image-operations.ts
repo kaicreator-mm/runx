@@ -169,6 +169,40 @@ export class NodeImageOperations {
     return this.store.listRecoverableResourceOperations("image_build");
   }
 
+  /**
+   * Persist provider-created identities while RUNNING. A retry may repeat the
+   * same value, but a different provider image/instance identity conflicts.
+   */
+  recordImageBuildProviderResult(
+    input: ImageBuildGuardInput & { imageId?: string; instanceId?: string },
+  ): ResourceOperationRecord {
+    const output: Record<string, unknown> = {};
+    if (input.imageId !== undefined) {
+      if (input.imageId.trim() === "") throw new EcfError("validation", "provider image id must be non-empty");
+      output.image_id = input.imageId;
+    }
+    if (input.instanceId !== undefined) {
+      if (input.instanceId.trim() === "") throw new EcfError("validation", "provider instance id must be non-empty");
+      output.instance_id = input.instanceId;
+    }
+    if (Object.keys(output).length === 0) {
+      throw new EcfError("validation", "provider result must include an image or instance identity");
+    }
+    const current = this.requireOperation(input);
+    if (current.status !== "RUNNING") {
+      throw new EcfError("conflict", "provider result can only be recorded for a RUNNING image operation");
+    }
+    return this.store.updateResourceOperationOutput({
+      opId: input.opId,
+      tenant: input.tenant,
+      inputFingerprint: current.input_fingerprint,
+      operationToken: input.operationToken,
+      expectedStatus: "RUNNING",
+      output,
+      updatedAt: input.updatedAt ?? this.clock(),
+    });
+  }
+
   /** PENDING → RUNNING (driver picked the operation up). */
   startImageBuild(input: ImageBuildGuardInput): ResourceOperationRecord {
     return this.transition(input, "PENDING", "RUNNING");
