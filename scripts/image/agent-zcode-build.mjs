@@ -121,6 +121,10 @@ export function validateRecipe(doc) {
   const z = doc.zcode ?? {};
   if (z.kind !== "appimage") fail("A01 requires the official ZCode AppImage artifact");
   if (!["x86_64", "arm64"].includes(z.arch)) fail("zcode.arch must be x86_64|arm64");
+  const expectedBaseArch = z.arch === "arm64" ? "aarch64" : "x86_64";
+  if (baseVersion[4] !== expectedBaseArch) {
+    fail("Alpine base architecture must match the pinned ZCode/Node architecture (" + expectedBaseArch + ")");
+  }
   if (typeof z.version !== "string" || !/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/.test(z.version)) {
     fail("zcode.version must be a pinned semantic version");
   }
@@ -158,7 +162,7 @@ export function buildPlan(input) {
     {
       id: "fetch-base",
       cmd: "curl -fsSLO " + shellQuote(recipe.alpine_base.url) + " && curl -fsSLO " + shellQuote(recipe.alpine_base.url + ".sha512") + " && curl -fsSLO " + shellQuote(recipe.alpine_base.url + ".asc"),
-      gate: `sha512sum -c sidecar == ${recipe.alpine_base.trusted_sha512}; gpgv against scripts/image/trust key ${recipe.alpine_base.publisher_key_fingerprint} BEFORE any mutation`,
+      gate: `sha512sum -c ${shellQuote(new URL(recipe.alpine_base.url).pathname.split("/").at(-1) + ".sha512")} must equal pinned ${recipe.alpine_base.trusted_sha512}; gpgv --keyring ${shellQuote(recipe.alpine_base.publisher_key_file)} ${shellQuote(new URL(recipe.alpine_base.url).pathname.split("/").at(-1) + ".asc")} ${shellQuote(new URL(recipe.alpine_base.url).pathname.split("/").at(-1))}; confirm publisher fingerprint ${recipe.alpine_base.publisher_key_fingerprint} BEFORE any mutation`,
     },
     {
       id: "fetch-node",
@@ -329,6 +333,17 @@ export async function selftest() {
       threw = true;
     }
     assert(threw, "Alpine URL must match the exact pinned cloud UEFI version and architecture");
+
+    const mismatchedBaseArchitecture = structuredClone(fixtureRecipe);
+    mismatchedBaseArchitecture.zcode.arch = "arm64";
+    mismatchedBaseArchitecture.zcode.url = "https://cdn-zcode.z.ai/zcode/electron/releases/0.0.0-fixture/linux-arm64/ZCode-0.0.0-fixture-linux-arm64.AppImage";
+    threw = false;
+    try {
+      validateRecipe(mismatchedBaseArchitecture);
+    } catch (e) {
+      threw = /Alpine base architecture must match/.test(e.message);
+    }
+    assert(threw, "Alpine base, Node and ZCode architectures must match");
 
     const unsafePublisherKeyPath = structuredClone(fixtureRecipe);
     unsafePublisherKeyPath.alpine_base.publisher_key_file = "scripts/image/trust/../../etc/passwd";
