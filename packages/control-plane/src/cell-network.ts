@@ -11,8 +11,9 @@ import {
   EcfError,
   LaunchNetworkSchema,
   effectiveCellRevision,
+  cellProxyWorkerEnv,
 } from "@ecf/contracts";
-import type { CellProfile, LaunchNetwork } from "@ecf/contracts";
+import type { CellProfile, CellSecurityGroupPlan, LaunchNetwork } from "@ecf/contracts";
 import type { NetworkTopology } from "./config.ts";
 
 export interface CellLaunchNetworkRequest {
@@ -29,6 +30,77 @@ export interface CellLaunchNetworkSelection {
   readonly network: LaunchNetwork;
   readonly cellId: string;
   readonly configRevision: string;
+  /** Derived only from the strict C01-PROXY list; omitted on legacy Cell profiles. */
+  readonly proxyPlan?: CellProxyLaunchPlan;
+}
+
+/**
+ * C02: deterministic private Cell proxy specification.
+ * Pure data: no listener binding and NO provider mutation in this compiler.
+ * Live SG apply stays blocked until the provider can prove complete ingress
+ * readback, so a silently truncated page can NEVER authorize a revoke.
+ */
+export interface CellProxyLaunchPlan {
+  readonly listeners: ReadonlyArray<{
+    readonly id: string;
+    readonly purpose: "http" | "https" | "registry";
+    readonly host: string;
+    readonly port: number;
+    readonly allowedCidrs: readonly string[];
+    readonly readiness: Readonly<{ path: string; intervalSeconds: number }>;
+  }>;
+  readonly workerEnv: Readonly<Record<string, string>>;
+  readonly sgPlan: Readonly<CellSecurityGroupPlan>;
+}
+
+function freezeProxyPlan<T>(item: T): T {
+  if (item !== null && typeof item === "object") {
+    for (const val of Object.values(item as object)) freezeProxyPlan(val);
+    Object.freeze(item);
+  }
+  return item;
+}
+
+/** Schema re-parse prevents trusting plain unvalidated objects at this boundary. */
+export function compileCellProxyLaunchPlan(input: CellProfile): CellProxyLaunchPlan | null {
+  const cell = CellProfileSchema.parse(input);
+  if (!cell.proxies || cell.proxies.length === 0) return null;
+  const securityGroupId = cell.topology.securityGroupId;
+  if (!securityGroupId || !cell.topology.vpcId || !cell.topology.vSwitchId) {
+    throw new EcfError("validation", "private Cell proxy requires explicit Cell-owned VPC/subnet/SG");
+  }
+  if (cell.provider === "fake") {
+    throw new EcfError("validation", "private Cell proxy listeners require a cloud Cell topology");
+  }
+  const listeners = cell.proxies.map((p) => ({
+    id: p.id,
+    purpose: p.purpose,
+    host: p.listenHost,
+    port: p.listenPort,
+    allowedCidrs: [...p.allowedCidrs],
+    readiness: { path: p.readiness.path, intervalSeconds: p.readiness.intervalSeconds },
+  }));
+  const sgPlan: CellSecurityGroupPlan = {
+    securityGroupId,
+    // Restrict ingress to the explicit private source CIDRs; the C02
+    // downstream consumer may only reconcile its OWN Cell marker.
+    ingressRules: cell.proxies.flatMap((p) => p.allowedCidrs.map((source) => ({
+      protocol: "tcp" as const,
+      portRange: String(p.listenPort),
+      source,
+      description: `ecf-cell-proxy:${cell.cellId}`,
+    }))),
+    // Egress to the private proxy listener only. Rule destination is stored
+    // in the existing SecurityRulePlan.source field for this compiler; no
+    // public CIDR is generated.
+    egressRules: cell.proxies.map((p) => ({
+      protocol: "tcp" as const,
+      portRange: String(p.listenPort),
+      source: `${p.listenHost}/32`,
+      description: `ecf-cell-proxy:${cell.cellId}`,
+    })),
+  };
+  return freezeProxyPlan({ listeners, workerEnv: { ...cellProxyWorkerEnv(cell) }, sgPlan });
 }
 
 export function selectCellLaunchNetwork(input: CellLaunchNetworkRequest): CellLaunchNetworkSelection {
@@ -64,9 +136,11 @@ export function selectCellLaunchNetwork(input: CellLaunchNetworkRequest): CellLa
     egress_class: topology.egressClass,
     egress_gateway: topology.egressGateway ?? null,
   });
+  const proxyPlan = compileCellProxyLaunchPlan(cell);
   return {
     network: Object.freeze(network),
     cellId: cell.cellId,
     configRevision: effectiveCellRevision(cell),
+    ...(proxyPlan ? { proxyPlan } : {}),
   };
 }
