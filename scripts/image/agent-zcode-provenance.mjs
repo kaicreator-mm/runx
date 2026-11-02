@@ -737,10 +737,12 @@ export function selftest() {
   assert(wrongSourceDiskRejected, "source disk from another instance must be rejected");
 
   const createMeta = {
-    ...validMeta,
+    provider: "aliyun",
+    region: "ap-southeast-1",
     image_id: "m-wrong-source",
     snapshot_ids: ["s-wrong-source"],
     source_instance_id: "i-fixture-source",
+    collected_at: stamp,
     build_path: "createimage_from_instance",
   };
   const createImage = image("m-wrong-source", 20, "createimage_from_instance", null,

@@ -45,7 +45,7 @@ evidence:
 ## R2 source hardening — Web implementation in progress
 
 Current candidate branch: `web/v0.6.3-a01-provenance-hardening-r2`.
-Latest source HEAD: `c4da8c27acb4ac31f09753030209d1e05a3f0f14` (tree `9fa960c134dbd3ba8124c1d27feef10b0ff078be`), based on
+Implementation source HEAD before this README synchronization: `2d9c33c426cb47a06b14bfb9a55b3c15e8121fa1` (tree `4abb7b957713a3482cf516d165ff997e70df124a`), based on
 `version/v0.6.3@5b451d0b162b58548b37f034f6fcede7a7a5e20a`.
 
 - **P1 snapshot attribution:** image metadata alone can no longer produce
@@ -85,7 +85,7 @@ URLs and shell-shaped recipe values.
 
 **Current-candidate gates:** the earlier Local Validation PASS at #650 comment
 `6573421636` applies only to superseded HEAD `6956dafc8706336c5a6db43ef3256ec1017f9b57`.
-The current HEAD `c4da8c27acb4ac31f09753030209d1e05a3f0f14` has not yet been validated; Node 24 AST/syntax,
+The current candidate exact SHA is tracked in PR #763 and the latest validation request in Issue #650; the README does not self-reference its own documentation commit. The candidate has not yet been validated; Node 24 AST/syntax,
 typecheck, deterministic selftests, full tests/build and Woodpecker are **NOT_RUN**
 for this exact SHA. Required order: Local Validation syntax/preflight → focused/full
 tests/build → exact-SHA Woodpecker. No prior SHA result is inherited.
