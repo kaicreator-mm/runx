@@ -24,7 +24,7 @@ import { buildSystem, hasAliyunCredentials, hasTencentCredentials } from "../com
 import type { System } from "../compose.ts";
 import { createLocalNodeManager } from "../local-nodes.ts";
 import { createCiScaler } from "../ci-scaler.ts";
-import { createNodeImageAdmin, httpRegistryClient, localRegistryClient } from "../node-images.ts";
+import { createNodeImageAdmin, createNodeImageJournalPort, httpRegistryClient, localRegistryClient } from "../node-images.ts";
 import { createSshAccess } from "../ssh-access.ts";
 import { createMarketPoller } from "../market-poller.ts";
 import { createWebSsh, createInstanceProbe } from "../web-ssh.ts";
@@ -122,7 +122,16 @@ export async function run(args: string[], ctx: CommandContext): Promise<number> 
     runtime.providers = system.providers.map((p) => ({ name: p.name, real: p.name !== "fake" }));
     runtime.localNodes = createLocalNodeManager(system, controlPlaneUrl);
     runtime.nodeImages = createNodeImageAdmin(
-      { registry: localRegistryClient(system.cp.nodeImages), getProvider: (n) => system?.registry.get(n) },
+      {
+        registry: localRegistryClient(system.cp.nodeImages),
+        getProvider: (n) => system?.registry.get(n),
+        // --dev embeds the actual CP and its durable Store in this process.
+        // Standalone Admin intentionally does not bind its inert memory CP.
+        operations: createNodeImageJournalPort(
+          system.cp.nodeImageOperations,
+          system.cp.config.effectiveTenant,
+        ),
+      },
       (msg) => ctx.stdout(msg),
     );
     runtime.sshAccess = createSshAccess(system);
