@@ -36,6 +36,9 @@ export function projectOwnedJob(raw:unknown,id:string,tenant:string):OwnedResult
   if(!JOB_ID.test(id)||!tenant||!raw||typeof raw!=="object"||Array.isArray(raw))
     return {ok:false,code:"unverified_job"};
   const wrapper=raw as Record<string,unknown>;
+  if(Object.prototype.hasOwnProperty.call(wrapper,"job")&&
+     (!wrapper.job||typeof wrapper.job!=="object"||Array.isArray(wrapper.job)))
+    return {ok:false,code:"unverified_job"};
   const value=wrapper.job??raw;
   if(!value||typeof value!=="object"||Array.isArray(value))
     return {ok:false,code:"unverified_job"};
