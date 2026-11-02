@@ -94,6 +94,54 @@ function prepareEvidenceDirectory(path) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+function normalizeImageMetadata(img, region, buildPath, requestedDiskGib) {
+  const nonEmpty = (value) => typeof value === "string" && value.length > 0;
+  if (!img || typeof img !== "object") throw new Error("DescribeImages returned an invalid image record");
+  if (!nonEmpty(region)) throw new Error("DescribeImages collection requires a non-empty region");
+  if (!nonEmpty(img.ImageId)) throw new Error("DescribeImages returned no ImageId");
+  if (!nonEmpty(img.CreationTime)) throw new Error("DescribeImages returned no CreationTime");
+  const sizeGib = Number(img.Size);
+  if (!(Number.isFinite(sizeGib) && sizeGib > 0)) throw new Error("DescribeImages returned an invalid image Size");
+
+  const rawMappings = img.DiskDeviceMappings?.DiskDeviceMapping ?? [];
+  if (!Array.isArray(rawMappings) || rawMappings.length === 0) {
+    throw new Error("DescribeImages returned no DiskDeviceMappings; complete snapshot provenance is unavailable");
+  }
+  const diskMappings = rawMappings.map((mapping, index) => {
+    const type = String(mapping?.Type ?? "").toLowerCase();
+    const device = String(mapping?.Device ?? "");
+    const mappingSizeGib = Number(mapping?.Size);
+    const snapshotId = String(mapping?.SnapshotId ?? "");
+    if (!["system", "data"].includes(type) || !device || !snapshotId ||
+        !(Number.isFinite(mappingSizeGib) && mappingSizeGib > 0)) {
+      throw new Error("invalid or incomplete DiskDeviceMapping at index " + index);
+    }
+    return { type, device, size_gib: mappingSizeGib, snapshot_id: snapshotId };
+  });
+  const snapshotIds = diskMappings.map((mapping) => mapping.snapshot_id);
+  if (new Set(snapshotIds).size !== snapshotIds.length) {
+    throw new Error("duplicate SnapshotId in DiskDeviceMappings; refusing ambiguous provenance");
+  }
+  const devices = diskMappings.map((mapping) => mapping.device);
+  if (new Set(devices).size !== devices.length) {
+    throw new Error("duplicate Device in DiskDeviceMappings; refusing ambiguous provenance");
+  }
+
+  return {
+    provider: "aliyun",
+    region,
+    image_id: img.ImageId,
+    name: img.ImageName ?? null,
+    size_gib: sizeGib,
+    status: img.Status ?? null,
+    boot_mode: img.BootMode ?? null,
+    creation_time: img.CreationTime,
+    build_path: buildPath,
+    requested_disk_gib: requestedDiskGib,
+    disk_mappings: diskMappings,
+  };
+}
+
 async function cmdCollect(rest) {
   const args = parseArgs(rest);
   if (!args.region || !args["image-id"] || !args.out) {
@@ -121,45 +169,15 @@ async function cmdCollect(rest) {
   if (!img) die("image " + args["image-id"] + " not found");
   const imageStatus = String(img.Status ?? "").toLowerCase();
   if (imageStatus !== "available") die("image is not available for attribution (status=" + imageStatus + ")");
-  const imageSizeGib = Number(img.Size);
-  if (!(Number.isFinite(imageSizeGib) && imageSizeGib > 0)) die("DescribeImages returned an invalid image Size");
 
-  const rawMappings = img.DiskDeviceMappings?.DiskDeviceMapping ?? [];
-  if (!Array.isArray(rawMappings) || rawMappings.length === 0) {
-    die("DescribeImages returned no DiskDeviceMappings; complete snapshot provenance is unavailable");
+  let imageDoc;
+  try {
+    imageDoc = normalizeImageMetadata(img, args.region, buildPath, requestedDiskGib);
+  } catch (error) {
+    die(error.message, 2);
   }
-  const diskMappings = rawMappings.map((mapping, index) => {
-    const type = String(mapping.Type ?? "").toLowerCase();
-    const device = String(mapping.Device ?? "");
-    const sizeGib = Number(mapping.Size);
-    const snapshotId = String(mapping.SnapshotId ?? "");
-    if (!["system", "data"].includes(type) || !device || !snapshotId ||
-        !(Number.isFinite(sizeGib) && sizeGib > 0)) {
-      die("invalid or incomplete DiskDeviceMapping at index " + index);
-    }
-    return { type, device, size_gib: sizeGib, snapshot_id: snapshotId };
-  });
+  const diskMappings = imageDoc.disk_mappings;
   const snapshotIds = diskMappings.map((mapping) => mapping.snapshot_id);
-  if (new Set(snapshotIds).size !== snapshotIds.length) {
-    die("duplicate SnapshotId in DiskDeviceMappings; refusing ambiguous provenance");
-  }
-  const devices = diskMappings.map((mapping) => mapping.device);
-  if (new Set(devices).size !== devices.length) {
-    die("duplicate Device in DiskDeviceMappings; refusing ambiguous provenance");
-  }
-
-  const imageDoc = {
-    provider: "aliyun",
-    image_id: img.ImageId,
-    name: img.ImageName ?? null,
-    size_gib: imageSizeGib,
-    status: img.Status ?? null,
-    boot_mode: img.BootMode ?? null,
-    creation_time: img.CreationTime ?? null,
-    build_path: buildPath,
-    requested_disk_gib: requestedDiskGib,
-    disk_mappings: diskMappings,
-  };
   writeFileSync(args.out + "/image.json", JSON.stringify(imageDoc, null, 2));
 
   // DescribeSnapshots accepts up to 100 SnapshotIds per request and supports
@@ -678,6 +696,39 @@ export function selftest() {
   };
   assert(validateEvidenceEnvelope(validMeta, importEvidence.image_metadata, importEvidence.snapshots, null).length === 0,
     "a complete single-collection evidence envelope must pass");
+
+  const collectedImage = normalizeImageMetadata({
+    ImageId: "m-fixtureimp",
+    ImageName: "fixture",
+    Size: 5,
+    Status: "Available",
+    BootMode: "UEFI",
+    CreationTime: stamp,
+    DiskDeviceMappings: { DiskDeviceMapping: [{
+      Type: "System", Device: "/dev/xvda", Size: 5, SnapshotId: "s-fixtureimp",
+    }] },
+  }, "ap-southeast-1", "importimage_qcow2", 5);
+  assert(collectedImage.region === validMeta.region,
+    "real collector image projection must include the required provider region");
+  assert(validateEvidenceEnvelope(validMeta, collectedImage, importEvidence.snapshots, null).length === 0,
+    "the actual collector image projection must satisfy the evidence envelope");
+  assert(validateEvidenceEnvelope(validMeta, { ...collectedImage, region: undefined },
+    importEvidence.snapshots, null).includes("meta.region"),
+    "missing image region must fail evidence-envelope validation");
+
+  let missingImageCreationTimeRejected = false;
+  try {
+    normalizeImageMetadata({
+      ImageId: "m-fixtureimp", Size: 5,
+      DiskDeviceMappings: { DiskDeviceMapping: [{
+        Type: "System", Device: "/dev/xvda", Size: 5, SnapshotId: "s-fixtureimp",
+      }] },
+    }, "ap-southeast-1", "importimage_qcow2", 5);
+  } catch {
+    missingImageCreationTimeRejected = true;
+  }
+  assert(missingImageCreationTimeRejected,
+    "collector must reject image metadata missing required CreationTime");
   assert(validateEvidenceEnvelope({ ...validMeta, image_id: "m-stale" },
     importEvidence.image_metadata, importEvidence.snapshots, null).includes("meta.image_id"),
     "evidence files from different images must not be combined");
