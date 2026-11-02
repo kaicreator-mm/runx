@@ -42,6 +42,21 @@ export function projectOwnedJob(raw:unknown,id:string,tenant:string):OwnedResult
   const j=value as JobLike;
   const rawJob=j as unknown as Record<string,unknown>;
   const actualId=j.job_id??j.id;
+  if(value!==raw){
+    const outerJobId=wrapper.job_id;
+    const outerId=wrapper.id;
+    if((outerJobId!==undefined&&(typeof outerJobId!=="string"||!outerJobId))||
+       (outerId!==undefined&&(typeof outerId!=="string"||!outerId))||
+       (outerJobId!==undefined&&outerId!==undefined&&outerJobId!==outerId))
+      return {ok:false,code:"unverified_job"};
+    const declaredOuterId=outerJobId??outerId;
+    if(declaredOuterId!==undefined&&declaredOuterId!==actualId)
+      return {ok:false,code:"unverified_job"};
+    if((Object.prototype.hasOwnProperty.call(wrapper,"tenant")||
+        Object.prototype.hasOwnProperty.call(wrapper,"spec"))&&
+       verifiedJobOwner(wrapper as JobLike)!==tenant)
+      return {ok:false,code:"unverified_tenant"};
+  }
   if((rawJob.job_id!==undefined&&(typeof rawJob.job_id!=="string"||!rawJob.job_id))||
      (rawJob.id!==undefined&&(typeof rawJob.id!=="string"||!rawJob.id))||
      (rawJob.job_id!==undefined&&rawJob.id!==undefined&&rawJob.job_id!==rawJob.id)||
