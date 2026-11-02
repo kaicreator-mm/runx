@@ -120,12 +120,15 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AuthRoutesContext)
     app.post("/api/v2/admin/login", async (req, reply) => {
       void reply.header("cache-control", "no-store");
       const origin = req.headers.origin;
-      if (origin) {
-        let originHost: string;
-        try { originHost = new URL(origin).host; } catch { originHost = ""; }
-        if (!originHost || originHost !== req.headers.host) {
-          return reply.status(403).send({ ok: false, error: { code: "origin_forbidden" } });
-        }
+      // Browser JSON login is same-origin only. A missing Origin is not
+      // treated as permission to create a session cross-site.
+      let parsedOrigin: URL | undefined;
+      try { if (typeof origin === "string") parsedOrigin = new URL(origin); } catch { /* fail closed below */ }
+      const expectedOrigin = typeof req.headers.host === "string"
+        ? `${req.protocol}://${req.headers.host}`
+        : "";
+      if (!parsedOrigin || !expectedOrigin || parsedOrigin.origin !== expectedOrigin) {
+        return reply.status(403).send({ ok: false, error: { code: "origin_forbidden" } });
       }
       const body = (req.body ?? {}) as Record<string, unknown>;
       const username = typeof body.username === "string" ? body.username : "";
