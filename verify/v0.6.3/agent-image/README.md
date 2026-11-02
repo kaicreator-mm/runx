@@ -44,7 +44,8 @@ evidence:
 
 ## R2 source hardening — Web implementation in progress
 
-Current candidate branch: `web/v0.6.3-a01-provenance-hardening-r2`, based on
+Current candidate branch: `web/v0.6.3-a01-provenance-hardening-r2`.
+Latest source HEAD: `06d955e1f7681adfd261fdd58a834905293b2bcf` (tree `ef47f2abe5e52a1499c03abfc278068d594dfd2d`), based on
 `version/v0.6.3@5b451d0b162b58548b37f034f6fcede7a7a5e20a`.
 
 - **P1 snapshot attribution:** image metadata alone can no longer produce
@@ -62,17 +63,24 @@ Current candidate branch: `web/v0.6.3-a01-provenance-hardening-r2`, based on
   verifies every requested ID is returned exactly once, and writes the complete
   set to `snapshots.json`. The A01 recipe fails closed on extra data-disk
   mappings instead of silently ignoring them.
+- **Evidence integrity:** collector refuses to reuse a non-empty evidence directory;
+  `meta.json` binds provider, region, image ID, build path, snapshot ID order and
+  optional source instance ID. `attribute` rejects mixed/stale files before
+  classification. The offline JS validator now checks the full required field
+  shape of the TypeScript Zod contract, including guest provenance, image identity,
+  exact `accomplished` status and source-disk identity.
 
 Regression fixtures now include image=5 GiB / requested=5 GiB /
 full-snapshot-data=40 GiB, missing CreateImage source-disk evidence, incomplete
 snapshot mapping, extra data-disk mapping, non-publisher URLs and shell-shaped
 recipe values.
 
-**Current-candidate gates:** Node 24 AST/syntax, typecheck, deterministic
-selftests, full tests/build and Woodpecker are **NOT_RUN** for the R2 source
-candidate. They must be executed against the exact candidate SHA in order:
-syntax/typecheck preflight → focused/full tests/build → Woodpecker. No prior
-SHA result is inherited.
+**Current-candidate gates:** the earlier Local Validation PASS at #650 comment
+`6573421636` applies to superseded HEAD `6956dafc8706336c5a6db43ef3256ec1017f9b57`
+only. The current HEAD `06d955e1f7681adfd261fdd58a834905293b2bcf` has not yet been revalidated; Node 24
+AST/syntax, typecheck, deterministic selftests, full tests/build and Woodpecker
+are **NOT_RUN** for this exact SHA. Re-run in order: syntax/typecheck preflight →
+focused/full tests/build → exact-SHA Woodpecker. No prior SHA result is inherited.
 
 ## Aliyun evidence field units
 
