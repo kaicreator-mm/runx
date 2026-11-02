@@ -76,10 +76,10 @@ SHA result is inherited.
 
 ## Aliyun evidence field units
 
-- [DescribeImages](https://www.alibabacloud.com/help/en/ecs/developer-reference/api-ecs-2014-05-26-describeimages):
+- [DescribeImages](https://help.aliyun.com/en/ecs/developer-reference/api-ecs-2014-05-26-describeimages):
   `Image.Size` and `DiskDeviceMapping.Size` are GiB; when data disks exist,
   `Image.Size` describes only the system-disk snapshot.
-- [DescribeSnapshots](https://www.alibabacloud.com/help/en/ecs/developer-reference/api-ecs-2014-05-26-describesnapshots):
+- [DescribeSnapshots](https://help.aliyun.com/en/ecs/developer-reference/api-ecs-2014-05-26-describesnapshots):
   `SourceDiskSize` is GiB and `FullSnapshotSizeInBytes` is bytes.
   `SnapshotIds` accepts up to 100 IDs and the API supports `NextToken`.
 
