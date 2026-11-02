@@ -77,4 +77,31 @@ describe("Admin-Web Woodpecker JSON - configuration secrecy and runtime admissio
       expect(stop).toHaveBeenCalledTimes(1);
     }finally{store.close();await app.close();rmSync(dir,{recursive:true,force:true});}
   });
+  it("denies global CI settings and scaler controls outside the effective tenant",async()=>{
+    const dir=mkdtempSync(join(tmpdir(),"runx-ci-tenant-"));
+    const start=vi.fn(async()=>{}),stop=vi.fn(async()=>{});
+    const {app,store}=createAdminServer({dbPath:join(dir,"a.sqlite"),bootstrapPassword:"test-password",
+      enableAdminWebJsonRoutes:true,effectiveTenant:"other-tenant"},{ciScaler:{status:()=>({running:false}),start,stop}});
+    try{
+      const login=await app.inject({method:"POST",url:"/api/v2/admin/login",
+        headers:{origin:"http://localhost:80"},payload:{username:"admin",password:"test-password"}});
+      const cookie=String(login.headers["set-cookie"]).split(";")[0]!;
+      const boot=await app.inject({method:"GET",url:"/api/v2/admin/bootstrap",headers:{cookie}});
+      const csrf=boot.json().csrfToken as string;
+      const read=await app.inject({method:"GET",url:"/api/v2/admin/woodpecker/settings",headers:{cookie}});
+      expect(read.statusCode).toBe(503);
+      const write=await app.inject({method:"POST",url:"/api/v2/admin/woodpecker/settings",headers:{cookie},
+        payload:{_csrf:csrf,revision:"woodpecker-connection-json-v1",serverUrl:"https://ci.example.org",
+          agentServerUrl:"",agentImage:"",apiToken:"secret",preProvisionedTokens:""}});
+      expect(write.statusCode).toBe(503);
+      const started=await app.inject({method:"POST",url:"/api/v2/admin/woodpecker/scaler/start",
+        headers:{cookie},payload:{_csrf:csrf}});
+      const stopped=await app.inject({method:"POST",url:"/api/v2/admin/woodpecker/scaler/stop",
+        headers:{cookie},payload:{_csrf:csrf}});
+      expect(started.statusCode).toBe(503);expect(stopped.statusCode).toBe(503);
+      expect(start).not.toHaveBeenCalled();expect(stop).not.toHaveBeenCalled();
+      expect(store.getSetting("woodpecker")).toBeNull();
+    }finally{store.close();await app.close();rmSync(dir,{recursive:true,force:true});}
+  });
+
 });
