@@ -13,6 +13,25 @@ type OwnedJob={id:string;state:string;createdAt:string|null;updatedAt:string|nul
   attempt:number|null;leaseId:string|null;result:{state:string|null;exitCode:number|null;message:string|null}|null};
 type OwnedResult={ok:true;job:OwnedJob}|{ok:false;code:"unverified_job"|"unverified_tenant"};
 
+function verifiedJobOwner(job: JobLike): string | null {
+  const raw = job as unknown as Record<string, unknown>;
+  const topTenant = raw.tenant;
+  if (topTenant !== undefined && (typeof topTenant !== "string" || topTenant.length === 0)) return null;
+  let specTenant: unknown;
+  if (raw.spec !== undefined) {
+    if (!raw.spec || typeof raw.spec !== "object" || Array.isArray(raw.spec)) return null;
+    const jobSpec = (raw.spec as Record<string, unknown>).job;
+    if (jobSpec !== undefined) {
+      if (!jobSpec || typeof jobSpec !== "object" || Array.isArray(jobSpec)) return null;
+      specTenant = (jobSpec as Record<string, unknown>).tenant;
+      if (specTenant !== undefined && (typeof specTenant !== "string" || specTenant.length === 0)) return null;
+    }
+  }
+  if (topTenant !== undefined && specTenant !== undefined && topTenant !== specTenant) return null;
+  const owner = topTenant ?? specTenant;
+  return typeof owner === "string" && owner.length > 0 ? owner : null;
+}
+
 export function projectOwnedJob(raw:unknown,id:string,tenant:string):OwnedResult {
   if(!JOB_ID.test(id)||!tenant||!raw||typeof raw!=="object"||Array.isArray(raw))
     return {ok:false,code:"unverified_job"};
@@ -21,11 +40,14 @@ export function projectOwnedJob(raw:unknown,id:string,tenant:string):OwnedResult
   if(!value||typeof value!=="object"||Array.isArray(value))
     return {ok:false,code:"unverified_job"};
   const j=value as JobLike;
+  const rawJob=j as unknown as Record<string,unknown>;
   const actualId=j.job_id??j.id;
-  if(actualId!==id||typeof j.state!=="string"||!j.state)
+  if((rawJob.job_id!==undefined&&(typeof rawJob.job_id!=="string"||!rawJob.job_id))||
+     (rawJob.id!==undefined&&(typeof rawJob.id!=="string"||!rawJob.id))||
+     (rawJob.job_id!==undefined&&rawJob.id!==undefined&&rawJob.job_id!==rawJob.id)||
+     actualId!==id||typeof j.state!=="string"||!j.state)
     return {ok:false,code:"unverified_job"};
-  const owner=j.spec?.job?.tenant??j.tenant;
-  if(typeof owner!=="string"||!owner||owner!==tenant)
+  if(verifiedJobOwner(j)!==tenant)
     return {ok:false,code:"unverified_tenant"};
   const res=j.result;
   if(res!==undefined&&res!==null&&(typeof res!=="object"||Array.isArray(res)))
