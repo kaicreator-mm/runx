@@ -68,7 +68,7 @@ describe("Admin-Web image JSON: real configured provider and no cloud side-effec
   });
   it("does not expose or mutate the global image registry outside the effective tenant",async()=>{
     const dir=mkdtempSync(join(tmpdir(),"runx-image-tenant-"));
-    const register=vi.fn(async()=>({revision_id:"should-not-exist"}));
+    const register=vi.fn(async()=>({revision_id:"should-not-exist",created_at:"2026-11-02",build_source:"register",notes:"",images:[]}));
     const {app,store}=createAdminServer({dbPath:join(dir,"a.sqlite"),bootstrapPassword:"test-password",
       enableAdminWebJsonRoutes:true,effectiveTenant:"other-tenant"},{
       nodeImages:{revisions:()=>[],activeRevisionId:()=>null,builds:()=>[],register,

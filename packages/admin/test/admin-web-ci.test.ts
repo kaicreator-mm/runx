@@ -92,7 +92,7 @@ describe("Admin-Web Woodpecker JSON - configuration secrecy and runtime admissio
     const dir=mkdtempSync(join(tmpdir(),"runx-ci-tenant-"));
     const start=vi.fn(async()=>{}),stop=vi.fn(async()=>{});
     const {app,store}=createAdminServer({dbPath:join(dir,"a.sqlite"),bootstrapPassword:"test-password",
-      enableAdminWebJsonRoutes:true,effectiveTenant:"other-tenant"},{ciScaler:{status:()=>({running:false}),start,stop}});
+      enableAdminWebJsonRoutes:true,effectiveTenant:"other-tenant"},{ciScaler:{status:()=>({running:false,started_at:null,last_error:null,audit:[]}),start,stop}});
     try{
       const login=await app.inject({method:"POST",url:"/api/v2/admin/login",
         headers:{origin:"http://localhost:80"},payload:{username:"admin",password:"test-password"}});
