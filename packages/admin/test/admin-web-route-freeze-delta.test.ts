@@ -11,6 +11,12 @@ import { describe,expect,it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { createAdminServer } from "../src/server.ts";
 
+// The frozen Product/L2 inventory has 98 legacy routes. The version
+// baseline's immutable T09 oracle contains 97; SEP02-03-BASE restores this
+// one additive legacy route in the successor opt-in composition without
+// editing the frozen route-inventory.test.ts file.
+const FROZEN_LEGACY_SUPPLEMENTAL = ["POST /market/poller/preview"];
+
 const DOCUMENTED_JSON_ROUTES=[
   "GET /api/v2/admin/audit",
   "GET /api/v2/admin/bootstrap",
@@ -49,14 +55,15 @@ function oldFrozenRoutes():string[] {
   if(!scope)throw Error("missing_t09_freeze");
   const entries=[...scope.matchAll(/^\s*"(GET|POST|PUT|DELETE) ([^"]+)"/gm)]
     .map(m=>m[1]+" "+m[2]).sort();
-  // SEP02-03-BASE (#759) reconciliation: the frozen T09 inventory kept in
-  // this tree (route-inventory.test.ts, out-of-scope file) holds 97 entries;
-  // the staged candidate's 98-entry update is one of the excluded files and
-  // stays out of this foundation. The audit below compares against the
-  // in-tree frozen set, whatever its exact count.
+  // The immutable base T09 oracle remains 97 entries. This successor
+  // composition audit adds the one SEP01-frozen legacy route restored by
+  // server.ts above, yielding the exact 98-entry Product/L2 contract.
   if(entries.length!==97||new Set(entries).size!==entries.length)
     throw Error("unexpected_t09_freeze_count_or_duplicates");
-  return entries;
+  const frozen=[...entries,...FROZEN_LEGACY_SUPPLEMENTAL].sort();
+  if(frozen.length!==98||new Set(frozen).size!==frozen.length)
+    throw Error("unexpected_sep01_legacy_freeze_count_or_duplicates");
+  return frozen;
 }
 function registeredRoutes(app:FastifyInstance):string[] {
   const tree=(app as unknown as {printRoutes(o:{commonPrefix:boolean}):string}).printRoutes({commonPrefix:false});
@@ -115,6 +122,41 @@ describe("Admin-Web single UI route migration: exact old/new set audit",()=>{
       expect(missingSuccessor,"missing documented JSON Admin route").toEqual([]);
     }finally {
       await app.close();store.close();rmSync(dir,{recursive:true,force:true});
+    }
+  });
+
+  it("restores the frozen market preview route with session CSRF and no poller mutation",async()=>{
+    const dir=mkdtempSync(join(tmpdir(),"runx-market-preview-"));
+    const {app,store}=createAdminServer({
+      dbPath:join(dir,"admin.sqlite"),
+      bootstrapPassword:"market-preview-test-password",
+      enableAdminWebJsonRoutes:true,
+    });
+    try{
+      await app.ready();
+      const login=await app.inject({method:"POST",url:"/api/v2/admin/login",
+        headers:{origin:"http://localhost:80"},
+        payload:{username:"admin",password:"market-preview-test-password"}});
+      expect(login.statusCode).toBe(200);
+      const cookie=String(login.headers["set-cookie"]).split(";")[0]!;
+      const boot=await app.inject({method:"GET",url:"/api/v2/admin/bootstrap",headers:{cookie}});
+      const csrf=boot.json().csrfToken as string;
+      const noCsrf=await app.inject({method:"POST",url:"/market/poller/preview",
+        headers:{cookie},payload:{_form_revision:"market-interval-ui-v2-r1",interval_mode:"custom"}});
+      expect(noCsrf.statusCode).toBe(403);
+      const preview=await app.inject({method:"POST",url:"/market/poller/preview",
+        headers:{cookie},payload:{_csrf:csrf,_form_revision:"market-interval-ui-v2-r1",
+          interval_mode:"custom",interval_seconds:"600"}});
+      expect(preview.statusCode).toBe(302);
+      expect(preview.headers.location).toBe("/market?form_mode=custom&form_interval=600");
+      const forged=await app.inject({method:"POST",url:"/market/poller/preview",
+        headers:{cookie},payload:{_csrf:csrf,_form_revision:"market-interval-ui-v2-r1",
+          interval_mode:"custom",interval_seconds:"600",tenant:"foreign"}});
+      expect(forged.statusCode).toBe(302);
+      expect(String(forged.headers.location)).toContain("/market?err=");
+      expect(store.getSetting("marketPoller")).toBeUndefined();
+    }finally{
+      store.close();await app.close();rmSync(dir,{recursive:true,force:true});
     }
   });
 });
