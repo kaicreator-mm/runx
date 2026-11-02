@@ -42,7 +42,7 @@ describe("Admin-Web Jobs JSON: enforce real CP tenant before detail, logs and ca
       const anon=await app.inject({method:"GET",url:"/api/v2/admin/jobs/"+id});
       expect(anon.statusCode).toBe(401);
       const login=await app.inject({method:"POST",url:"/api/v2/admin/login",
-        payload:{username:"admin",password:"test-password"}});
+        headers:{origin:"http://localhost:80"},payload:{username:"admin",password:"test-password"}});
       expect(login.statusCode).toBe(200);
       const cookie=String(login.headers["set-cookie"]).split(";")[0]!;
       const boot=await app.inject({method:"GET",url:"/api/v2/admin/bootstrap",headers:{cookie}});
