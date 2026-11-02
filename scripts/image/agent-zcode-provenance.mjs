@@ -297,6 +297,30 @@ export function attribute(evidence) {
 
   const positive = (value) => typeof value === "number" && Number.isFinite(value) && value > 0;
   const approx = (a, b) => Math.abs(a - b) <= SIZE_TOLERANCE_GIB;
+  if (guest && !(positive(guest.fs_size_gib) && typeof guest.fs_used_gib === "number" &&
+      Number.isFinite(guest.fs_used_gib) && guest.fs_used_gib >= 0 && guest.fs_used_gib <= guest.fs_size_gib)) {
+    missing.push("valid_guest_root_disk");
+  }
+  if (image && !(positive(image.size_gib) &&
+      ["importimage_qcow2", "createimage_from_instance"].includes(image.build_path))) {
+    missing.push("valid_image_metadata");
+  }
+  if (image?.requested_disk_gib != null && !positive(image.requested_disk_gib)) {
+    missing.push("requested_disk_gib");
+  }
+  if (evidence?.requested_system_disk_gib != null && !positive(evidence.requested_system_disk_gib)) {
+    missing.push("requested_system_disk_gib");
+  }
+  if (evidence?.snapshot_unit_price_per_gib_month != null &&
+      !positive(evidence.snapshot_unit_price_per_gib_month)) {
+    missing.push("snapshot_unit_price_per_gib_month");
+  }
+  if (missing.length > 0) {
+    out.verdict = "insufficient_evidence";
+    out.missing_layers = [...new Set(missing)];
+    out.explanation = "missing or invalid provider evidence: " + out.missing_layers.join(", ") + " — no size attribution may be claimed";
+    return out;
+  }
   const mappingsValid = mappings.every((mapping) =>
     mapping && ["system", "data"].includes(mapping.type) &&
     typeof mapping.device === "string" && mapping.device.length > 0 &&
@@ -308,7 +332,7 @@ export function attribute(evidence) {
     ["system", "data"].includes(snapshot.disk_type) &&
     typeof snapshot.device === "string" && snapshot.device.length > 0 &&
     positive(snapshot.source_disk_gib) &&
-    positive(snapshot.full_snapshot_size_bytes) &&
+    Number.isSafeInteger(snapshot.full_snapshot_size_bytes) && positive(snapshot.full_snapshot_size_bytes) &&
     String(snapshot.status).toLowerCase() === "accomplished" &&
     typeof snapshot.creation_time === "string" && snapshot.creation_time.length > 0
   );
