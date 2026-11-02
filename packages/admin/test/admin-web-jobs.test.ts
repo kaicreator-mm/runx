@@ -19,6 +19,12 @@ describe("Admin-Web Jobs JSON: enforce real CP tenant before detail, logs and ca
       .toEqual({ok:false,code:"unverified_tenant"});
     expect(projectOwnedJob({...owned,job_id:"job-other"},id,"default"))
       .toEqual({ok:false,code:"unverified_job"});
+    expect(projectOwnedJob({tenant:"foreign",job:owned},id,"default"))
+      .toEqual({ok:false,code:"unverified_tenant"});
+    expect(projectOwnedJob({job_id:"job-other",job:owned},id,"default"))
+      .toEqual({ok:false,code:"unverified_job"});
+    expect(projectOwnedJob({tenant:"default",job:{...owned,tenant:"foreign"}},id,"default"))
+      .toEqual({ok:false,code:"unverified_tenant"});
     expect(projectJobLogs({logs:[{seq:1,stream:"stdout",text:"ok"}]}))
       .toMatchObject({ok:true,nextCursor:null,logs:[{seq:1,text:"ok"}]});
     expect(projectJobLogs({logs:[{seq:2,stream:"stdout",text:"a"},
