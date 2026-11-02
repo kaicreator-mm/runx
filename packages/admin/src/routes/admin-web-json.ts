@@ -152,6 +152,8 @@ export const registerAdminWebJsonRoutes: AdminRouteRegistrar = (app, ctx) => {
     noStore(reply);
     const auth = requireJsonRole("admin")(req, reply);
     if (!auth) return reply;
+    if (auth.via !== "session")
+      return reply.status(403).send({ ok: false, error: { code: "session_required" } });
     const tenant = tenantFilter(auth);
     if (!config.effectiveTenant || config.effectiveTenant !== tenant)
       return reply.status(503).send({ ok: false, error: { code: "deployment_tenant_unverified" } });
@@ -226,6 +228,7 @@ export const registerAdminWebJsonRoutes: AdminRouteRegistrar = (app, ctx) => {
     noStore(reply);
     const auth=requireJsonRole("operator")(req,reply);
     if(!auth)return reply;
+    if(auth.via!=="session")return reply.status(403).send({ok:false,error:{code:"session_required"}});
     const id=Number((req.params as {id:string}).id);
     const raw=(req.body??{}) as Record<string,unknown>;
     if(!Number.isSafeInteger(id)||id<1||Object.keys(raw).some(k=>k!=="_csrf")) {
