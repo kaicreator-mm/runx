@@ -12,7 +12,8 @@ import {
   V06QueryEnvelopeSchema,
 } from "@ecf/contracts";
 import type { ControlPlane, V06AuthenticatedIngress } from "@ecf/control-plane";
-import type { McpToolDefinition } from "@ecf/mcp";
+import { createImageOperationTools } from "@ecf/mcp";
+import type { ImageOperationsPort, McpToolDefinition } from "@ecf/mcp";
 
 export interface M02OperationPorts {
   readonly imageTools?: readonly McpToolDefinition[];
@@ -31,7 +32,7 @@ export interface M02Composition {
  * input; a signed HTTP assertion is NEVER simulated or forwarded by MCP.
  */
 export function composeM02McpTools(
-  cp: Pick<ControlPlane, "v06CommandService" | "config">,
+  cp: Pick<ControlPlane, "v06CommandService" | "config" | "nodeImageOperations">,
   extensions: M02OperationPorts = {},
 ): M02Composition {
   if (cp.v06CommandService == null ||
@@ -43,6 +44,10 @@ export function composeM02McpTools(
   const service = cp.v06CommandService;
   const tenant = cp.config.effectiveTenant;
   const deployment = cp.config.deployment;
+  // M03: the same CP Store journal backs Admin and MCP. Tenant is fixed by
+  // the verified deployment composition; no tool argument can select it.
+  const imageOperations: ImageOperationsPort = cp.nodeImageOperations;
+  const imageTools = createImageOperationTools(imageOperations, tenant);
 
   function verifiedLocalOperator(): V06AuthenticatedIngress {
     // The operator is authenticated by M01's constant-time loopback bearer
@@ -121,6 +126,7 @@ export function composeM02McpTools(
       // import into its private src tree or a second server registry.
       const tools: McpToolDefinition[] = [
         commands, queries,
+        ...imageTools,
         ...(extensions.imageTools ?? []),
         ...(extensions.workerTools ?? []),
       ];
