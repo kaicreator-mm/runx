@@ -2,7 +2,8 @@
  * Development/validation server for the NEW Admin-Web only.
  * One same-origin entry: static frontend + /api/** reverse proxy.
  * Never forwards to legacy SSR routes or CP directly.
- * Production uses a trusted, TLS-terminated reverse proxy with the same rules.
+ * Production must use a separate trusted TLS-terminated reverse proxy; this
+ * local HTTP validation server is not a production TLS edge.
  */
 import { createServer, request as backendRequest } from "node:http";
 import { readFile } from "node:fs/promises";
