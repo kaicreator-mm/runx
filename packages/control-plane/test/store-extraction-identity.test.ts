@@ -151,6 +151,10 @@ describe("T10 facade/repository/UoW identity oracles", () => {
       // reuse catalog
       "claimReuseCatalogPublication", "getReuseCatalogRecord", "transitionReuseCatalog",
       "listUnfinishedReuseCatalog", "listReuseCatalogPublications",
+      // M03 #657: resource-operation journal facade surface (Owner-authorized oracle co-change, #751)
+      "claimResourceOperation", "getResourceOperation", "getResourceOperationByRequestKey",
+      "transitionResourceOperation", "listResourceOperations",
+      "listRecoverableResourceOperations", "publishImageReadyOperation",
     ];
     const actual = Object.getOwnPropertyNames(SqliteStore.prototype)
       .filter((name) => name !== "constructor")
