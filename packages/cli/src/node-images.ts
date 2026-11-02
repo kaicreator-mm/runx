@@ -283,6 +283,48 @@ export function createNodeImageAdmin(
     notes: r.notes,
     images: r.images.map((i) => ({ provider: i.provider, region: i.region, image_id: i.image_id })),
   });
+  const claimJournalBuild = (requestKey: string, input: unknown) => {
+    if (!deps.operations) throw new EcfError("internal", "image journal is not configured");
+    const { operation } = deps.operations.createImageBuild(requestKey, input);
+    const build = journalOperationToBuild(operation, deps.registry.list());
+    if (operation.status === "SUCCEEDED" && build.revision_id == null) {
+      throw new EcfError("internal", "SUCCEEDED image build has no durable revision identity");
+    }
+    if (operation.status === "PENDING") {
+      const token = operation.operation_token;
+      if (!token) throw new EcfError("internal", "journal operation is missing its capability token");
+      // CAS winner alone may perform the external provider action. Replayed
+      // RUNNING/OUTCOME_UNKNOWN operations are read-only and never redispatched.
+      deps.operations.startImageBuild(operation.op_id, token);
+      return { operation, build, dispatch: true };
+    }
+    return { operation, build, dispatch: false };
+  };
+  const markJournalUnknown = (operation: NodeImageJournalOperation, reason: string): void => {
+    if (!deps.operations || !operation.operation_token) return;
+    try {
+      deps.operations.markImageBuildOutcomeUnknown(operation.op_id, operation.operation_token, reason);
+    } catch (err) {
+      log(`[node-image] journal uncertainty transition failed for ${operation.op_id}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+  const failJournalBuild = (operation: NodeImageJournalOperation, reason: string): void => {
+    if (!deps.operations || !operation.operation_token) return;
+    deps.operations.failImageBuild(operation.op_id, operation.operation_token, reason);
+  };
+  const publishJournalRevision = (
+    operation: NodeImageJournalOperation,
+    revision: NodeImageRevision,
+    activate: boolean,
+  ): void => {
+    if (!deps.operations || !operation.operation_token) {
+      throw new EcfError("internal", "image journal publication is missing its capability token");
+    }
+    deps.operations.publishImageReady(operation.op_id, operation.operation_token, revision, activate);
+    // The atomic Store publication is durable; this idempotent call refreshes
+    // the process-local placement registry (and its persistence hook).
+    deps.registry.register(revision, activate);
+  };
 
   return {
     revisions() {
