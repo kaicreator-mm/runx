@@ -94,11 +94,12 @@ function prepareEvidenceDirectory(path) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function normalizeImageMetadata(img, region, buildPath, requestedDiskGib) {
+function normalizeImageMetadata(img, expectedImageId, region, buildPath, requestedDiskGib) {
   const nonEmpty = (value) => typeof value === "string" && value.length > 0;
   if (!img || typeof img !== "object") throw new Error("DescribeImages returned an invalid image record");
   if (!nonEmpty(region)) throw new Error("DescribeImages collection requires a non-empty region");
   if (!nonEmpty(img.ImageId)) throw new Error("DescribeImages returned no ImageId");
+  if (img.ImageId !== expectedImageId) throw new Error("DescribeImages returned an ImageId different from the requested image");
   if (!nonEmpty(img.CreationTime)) throw new Error("DescribeImages returned no CreationTime");
   const sizeGib = Number(img.Size);
   if (!(Number.isFinite(sizeGib) && sizeGib > 0)) throw new Error("DescribeImages returned an invalid image Size");
@@ -187,15 +188,12 @@ async function cmdCollect(rest) {
   });
   const img = imgResp.Images?.Image?.[0];
   if (!img) die("image " + args["image-id"] + " not found");
-  if (img.ImageId !== args["image-id"]) {
-    die("DescribeImages returned an ImageId different from the requested image");
-  }
   const imageStatus = String(img.Status ?? "").toLowerCase();
   if (imageStatus !== "available") die("image is not available for attribution (status=" + imageStatus + ")");
 
   let imageDoc;
   try {
-    imageDoc = normalizeImageMetadata(img, args.region, buildPath, requestedDiskGib);
+    imageDoc = normalizeImageMetadata(img, args["image-id"], args.region, buildPath, requestedDiskGib);
   } catch (error) {
     die(error.message, 2);
   }
@@ -771,9 +769,21 @@ export function selftest() {
     DiskDeviceMappings: { DiskDeviceMapping: [{
       Type: "System", Device: "/dev/xvda", Size: 5, SnapshotId: "s-fixtureimp",
     }] },
-  }, "ap-southeast-1", "importimage_qcow2", 5);
+  }, "m-fixtureimp", "ap-southeast-1", "importimage_qcow2", 5);
   assert(collectedImage.region === validMeta.region,
     "real collector image projection must include the required provider region");
+  let wrongImageIdRejected = false;
+  try {
+    normalizeImageMetadata({
+      ImageId: "m-other", Size: 5, CreationTime: stamp,
+      DiskDeviceMappings: { DiskDeviceMapping: [{
+        Type: "System", Device: "/dev/xvda", Size: 5, SnapshotId: "s-fixtureimp",
+      }] },
+    }, "m-fixtureimp", "ap-southeast-1", "importimage_qcow2", 5);
+  } catch {
+    wrongImageIdRejected = true;
+  }
+  assert(wrongImageIdRejected, "collector must reject a provider image ID different from the requested ID");
   assert(validateEvidenceEnvelope(validMeta, collectedImage, importEvidence.snapshots, null).length === 0,
     "the actual collector image projection must satisfy the evidence envelope");
   assert(validateEvidenceEnvelope(validMeta, { ...collectedImage, status: "Creating" },
@@ -801,7 +811,7 @@ export function selftest() {
       DiskDeviceMappings: { DiskDeviceMapping: [{
         Type: "System", Device: "/dev/xvda", Size: 5, SnapshotId: "s-fixtureimp",
       }] },
-    }, "ap-southeast-1", "importimage_qcow2", 5);
+    }, "m-fixtureimp", "ap-southeast-1", "importimage_qcow2", 5);
   } catch {
     missingImageCreationTimeRejected = true;
   }
