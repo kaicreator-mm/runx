@@ -16,6 +16,7 @@
  *
  * Lives in the CLI (composition root §21) — only it may import provider types.
  */
+import { createHash } from "node:crypto";
 import { EcfError, NodeImageRevisionSchema, LaunchSpecSchema, ComputeLeaseSchema, nowIso } from "@ecf/contracts";
 import type { ImageBakingProvider, NodeImageRevision, Provider } from "@ecf/contracts";
 import type { NodeImageAdminHandle, NodeImageBuild } from "@ecf/admin";
@@ -117,10 +118,10 @@ export interface NodeImageJournalOperation {
   op_id: string;
   request_key: string;
   status: NodeImageJournalStatus;
-  /** Present on create results (capability proof for the guarded transitions). */
+  /** Capability proof for guarded transitions; persisted for safe recovery. */
   operation_token?: string;
-  input?: { provider?: string; region?: string } | null;
-  output?: { revision_id?: string } | null;
+  input?: { provider?: string; region?: string; instance_id?: string } | null;
+  output?: { revision_id?: string; image_id?: string } | null;
   error: string | null;
   created_at: string;
   updated_at: string;
@@ -130,7 +131,96 @@ export interface NodeImageJournalPort {
   listImageBuilds(): NodeImageJournalOperation[];
   createImageBuild(requestKey: string, input: unknown): { kind: "created" | "replay"; operation: NodeImageJournalOperation };
   startImageBuild(opId: string, operationToken: string): void;
+  markImageBuildOutcomeUnknown(opId: string, operationToken: string, reason: string): void;
+  failImageBuild(opId: string, operationToken: string, reason: string): void;
   publishImageReady(opId: string, operationToken: string, revision: NodeImageRevision, activate: boolean): void;
+}
+
+interface NodeImageOperationsService {
+  listImageBuilds(query: { tenant?: string }): Array<{
+    op_id: string;
+    request_key: string;
+    operation_token: string;
+    status: NodeImageJournalStatus;
+    input: unknown;
+    output: unknown | null;
+    error: string | null;
+    created_at: string;
+    updated_at: string;
+  }>;
+  createImageBuild(input: { tenant: string; requestKey: string; input: unknown }): {
+    kind: "created" | "replay";
+    operation: {
+      op_id: string;
+      request_key: string;
+      operation_token: string;
+      status: NodeImageJournalStatus;
+      input: unknown;
+      output: unknown | null;
+      error: string | null;
+      created_at: string;
+      updated_at: string;
+    };
+  };
+  startImageBuild(input: { tenant: string; opId: string; operationToken: string }): unknown;
+  markImageBuildOutcomeUnknown(input: { tenant: string; opId: string; operationToken: string; reason: string }): unknown;
+  failImageBuild(input: { tenant: string; opId: string; operationToken: string; reason: string }): unknown;
+  publishImageReady(input: { tenant: string; opId: string; operationToken: string; revision: NodeImageRevision; activate: boolean }): unknown;
+}
+
+/** Bind the CP journal to the deployment's trusted effective tenant once. */
+export function createNodeImageJournalPort(
+  operations: NodeImageOperationsService,
+  tenant: string | null | undefined,
+): NodeImageJournalPort {
+  if (tenant == null || tenant.trim() === "") {
+    throw new EcfError("validation", "M03 image operations require a configured effective tenant");
+  }
+  const snapshot = (operation: ReturnType<NodeImageOperationsService["createImageBuild"]>["operation"]): NodeImageJournalOperation => {
+    const input = operation.input != null && typeof operation.input === "object"
+      ? operation.input as Record<string, unknown>
+      : {};
+    const output = operation.output != null && typeof operation.output === "object"
+      ? operation.output as Record<string, unknown>
+      : {};
+    return {
+      op_id: operation.op_id,
+      request_key: operation.request_key,
+      status: operation.status,
+      operation_token: operation.operation_token,
+      input: {
+        ...(typeof input["provider"] === "string" ? { provider: input["provider"] } : {}),
+        ...(typeof input["region"] === "string" ? { region: input["region"] } : {}),
+        ...(typeof input["instance_id"] === "string" ? { instance_id: input["instance_id"] } : {}),
+      },
+      output: {
+        ...(typeof output["revision_id"] === "string" ? { revision_id: output["revision_id"] } : {}),
+        ...(typeof output["image_id"] === "string" ? { image_id: output["image_id"] } : {}),
+      },
+      error: operation.error,
+      created_at: operation.created_at,
+      updated_at: operation.updated_at,
+    };
+  };
+  return {
+    listImageBuilds: () => operations.listImageBuilds({ tenant }).map(snapshot),
+    createImageBuild: (requestKey, input) => {
+      const result = operations.createImageBuild({ tenant, requestKey, input });
+      return { kind: result.kind, operation: snapshot(result.operation) };
+    },
+    startImageBuild: (opId, operationToken) => {
+      operations.startImageBuild({ tenant, opId, operationToken });
+    },
+    markImageBuildOutcomeUnknown: (opId, operationToken, reason) => {
+      operations.markImageBuildOutcomeUnknown({ tenant, opId, operationToken, reason });
+    },
+    failImageBuild: (opId, operationToken, reason) => {
+      operations.failImageBuild({ tenant, opId, operationToken, reason });
+    },
+    publishImageReady: (opId, operationToken, revision, activate) => {
+      operations.publishImageReady({ tenant, opId, operationToken, revision, activate });
+    },
+  };
 }
 
 const JOURNAL_BUILD_STATE: Record<NodeImageJournalStatus, NodeImageBuild["state"]> = {
