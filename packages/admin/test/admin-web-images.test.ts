@@ -35,6 +35,13 @@ describe("Admin-Web image JSON: real configured provider and no cloud side-effec
       expect(list.json()).toMatchObject({ok:true,activeRevisionId:"rev-old",
         providers:[{name:"aliyun",real:true}],revisions:[{revision_id:"rev-old"}]});
       expect(list.headers["cache-control"]).toBe("no-store");
+      const bearer=store.createApiToken("image-bearer","admin","default").token;
+      const bearerWrite=await app.inject({method:"POST",url:"/api/v2/admin/images/register",
+        headers:{authorization:"Bearer "+bearer},
+        payload:{revision:"image-register-json-v1",provider:"aliyun",region:"cn-hongkong",image_id:"img-bearer"}});
+      expect(bearerWrite.statusCode).toBe(403);
+      expect(bearerWrite.json().error.code).toBe("session_required");
+      expect(register).not.toHaveBeenCalled();
       const noCsrf=await app.inject({method:"POST",url:"/api/v2/admin/images/register",
         headers:{cookie},payload:{revision:"image-register-json-v1",provider:"aliyun",
         region:"cn-hongkong",image_id:"img-new"}});
