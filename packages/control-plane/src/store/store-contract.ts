@@ -182,6 +182,18 @@ export interface ResourceOperationTransitionInput {
   updatedAt: Timestamp;
 }
 
+/** Guarded same-state metadata report for a running provider operation. */
+export interface ResourceOperationOutputUpdateInput {
+  opId: string;
+  tenant: string;
+  inputFingerprint: string;
+  operationToken: string;
+  expectedStatus: "RUNNING";
+  /** Additive JSON object; existing keys may only be replayed identically. */
+  output: Record<string, unknown>;
+  updatedAt: Timestamp;
+}
+
 /** Bounded journal listing (kind/status/tenant filters; clamped limit). */
 export interface ResourceOperationListQuery {
   tenant?: string;
@@ -663,6 +675,7 @@ export interface Store {
   getResourceOperation(opId: string): ResourceOperationRecord | undefined;
   getResourceOperationByRequestKey(tenant: string, requestKey: string): ResourceOperationRecord | undefined;
   transitionResourceOperation(input: ResourceOperationTransitionInput): ResourceOperationRecord;
+  updateResourceOperationOutput(input: ResourceOperationOutputUpdateInput): ResourceOperationRecord;
   listResourceOperations(query?: ResourceOperationListQuery): ResourceOperationRecord[];
   /** Recoverable (non-terminal) journal rows: PENDING/RUNNING/OUTCOME_UNKNOWN. */
   listRecoverableResourceOperations(kind?: ResourceOperationKind): ResourceOperationRecord[];
