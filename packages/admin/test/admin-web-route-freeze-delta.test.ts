@@ -144,6 +144,16 @@ describe("Admin-Web single UI route migration: exact old/new set audit",()=>{
           interval_mode:"custom",interval_seconds:"600"}});
       expect(preview.statusCode).toBe(302);
       expect(preview.headers.location).toBe("/market?form_mode=custom&form_interval=600");
+      const recommended=await app.inject({method:"POST",url:"/market/poller/preview",
+        headers:{cookie},payload:{_csrf:csrf,_form_revision:"market-interval-ui-v2-r1",
+          interval_mode:"recommended"}});
+      expect(recommended.statusCode).toBe(302);
+      expect(recommended.headers.location).toBe("/market?form_mode=recommended&form_interval=300");
+      const invalidBounds=await app.inject({method:"POST",url:"/market/poller/preview",
+        headers:{cookie},payload:{_csrf:csrf,_form_revision:"market-interval-ui-v2-r1",
+          interval_mode:"custom",interval_seconds:"29"}});
+      expect(invalidBounds.statusCode).toBe(302);
+      expect(String(invalidBounds.headers.location)).toContain("/market?err=");
       const forged=await app.inject({method:"POST",url:"/market/poller/preview",
         headers:{cookie},payload:{_csrf:csrf,_form_revision:"market-interval-ui-v2-r1",
           interval_mode:"custom",interval_seconds:"600",tenant:"foreign"}});
