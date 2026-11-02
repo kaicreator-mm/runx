@@ -629,16 +629,72 @@ export function selftest() {
   assert(/rootfs used bytes are not a sufficient attribution/.test(q634.explanation), "#634 attribution must reject rootfs-only inference");
 
   // Valid import: image, mapping and snapshot source-disk size all agree at 5GiB.
-  const imp = attribute({
+  const importEvidence = {
     guest_root_disk: guest,
     image_metadata: image("m-fixtureimp", 5, "importimage_qcow2", 5, systemMapping("s-fixtureimp", 5)),
     snapshots: [systemSnapshot("s-fixtureimp", 5, 1 * 2 ** 30)],
     source_disk: null,
     requested_system_disk_gib: 5,
     snapshot_unit_price_per_gib_month: null,
-  });
+  };
+  const imp = attribute(importEvidence);
   assert(imp.verdict === "consistent_small", "valid import fixture must be consistent_small (got " + imp.verdict + ")");
   assert(imp.snapshot_monthly_cost === null, "cost must stay null without a unit price");
+
+  // JS parity with the TypeScript Zod evidence contract: required identity,
+  // guest provenance, exact snapshot status and full source-disk shape.
+  const badGuestMetadata = attribute({
+    ...importEvidence, guest_root_disk: { ...guest, source: "" },
+  });
+  assert(badGuestMetadata.verdict === "insufficient_evidence" &&
+    badGuestMetadata.missing_layers.includes("guest_root_disk.source"),
+    "guest provenance source must be required just like the TypeScript schema");
+  const badImageIdentity = attribute({
+    ...importEvidence, image_metadata: { ...importEvidence.image_metadata, provider: "" },
+  });
+  assert(badImageIdentity.verdict === "insufficient_evidence" &&
+    badImageIdentity.missing_layers.includes("image_metadata.provider"),
+    "provider identity must be required just like the TypeScript schema");
+  const badSnapshotStatus = attribute({
+    ...importEvidence, snapshots: [{ ...importEvidence.snapshots[0], status: "Accomplished" }],
+  });
+  assert(badSnapshotStatus.verdict === "insufficient_evidence",
+    "snapshot status must match the TypeScript literal exactly");
+  const badSourceDiskShape = attribute({
+    ...importEvidence,
+    image_metadata: image("m-bad-source", 20, "createimage_from_instance", null, systemMapping("s-bad-source", 20)),
+    snapshots: [systemSnapshot("s-bad-source", 20, 2 * 2 ** 30)],
+    source_disk: { disk_gib: 20, category: "cloud_essd_entry" },
+  });
+  assert(badSourceDiskShape.verdict === "insufficient_evidence" &&
+    badSourceDiskShape.missing_layers.includes("source_disk.instance_id"),
+    "CreateImage source disk must carry the instance identity");
+
+  const validMeta = {
+    provider: "aliyun", region: "ap-southeast-1", image_id: "m-fixtureimp",
+    snapshot_ids: ["s-fixtureimp"], source_instance_id: null,
+    collected_at: stamp, build_path: "importimage_qcow2",
+  };
+  assert(validateEvidenceEnvelope(validMeta, importEvidence.image_metadata, importEvidence.snapshots, null).length === 0,
+    "a complete single-collection evidence envelope must pass");
+  assert(validateEvidenceEnvelope({ ...validMeta, image_id: "m-stale" },
+    importEvidence.image_metadata, importEvidence.snapshots, null).includes("meta.image_id"),
+    "evidence files from different images must not be combined");
+
+  const tempEvidenceRoot = mkdtempSync(join(tmpdir(), "a01-evidence-selftest-"));
+  try {
+    const emptyDir = join(tempEvidenceRoot, "empty");
+    prepareEvidenceDirectory(emptyDir);
+    assert(readdirSync(emptyDir).length === 0, "fresh evidence output directory must be empty");
+    const staleDir = join(tempEvidenceRoot, "stale");
+    mkdirSync(staleDir);
+    writeFileSync(join(staleDir, "snapshots.json"), "[]");
+    let staleRefused = false;
+    try { prepareEvidenceDirectory(staleDir); } catch { staleRefused = true; }
+    assert(staleRefused, "collector must refuse to reuse a directory containing stale evidence");
+  } finally {
+    rmSync(tempEvidenceRoot, { recursive: true, force: true });
+  }
 
   // P1 regression: image=5/requested=5 cannot pass when full snapshot data=40GiB.
   const oversizedSnapshot = attribute({
