@@ -124,9 +124,12 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AuthRoutesContext)
       // treated as permission to create a session cross-site.
       let parsedOrigin: URL | undefined;
       try { if (typeof origin === "string") parsedOrigin = new URL(origin); } catch { /* fail closed below */ }
-      const expectedOrigin = typeof req.headers.host === "string"
-        ? `${req.protocol}://${req.headers.host}`
-        : "";
+      let expectedOrigin: string | undefined;
+      try {
+        if (typeof req.headers.host === "string" && req.headers.host.length > 0) {
+          expectedOrigin = new URL(`${req.protocol}://${req.headers.host}`).origin;
+        }
+      } catch { /* malformed Host fails closed below */ }
       if (!parsedOrigin || !expectedOrigin || parsedOrigin.origin !== expectedOrigin) {
         return reply.status(403).send({ ok: false, error: { code: "origin_forbidden" } });
       }
