@@ -122,11 +122,23 @@ describe("Admin-Web single UI route migration: exact old/new set audit",()=>{
 
   it("restores the frozen market preview route with session CSRF and no poller mutation",async()=>{
     const dir=mkdtempSync(join(tmpdir(),"runx-market-preview-"));
+    let pollerStartCalls=0;
+    const runtime: AdminRuntime = {
+      marketPoller: {
+        status: () => ({
+          running:false,intervalMs:300_000,runs:0,lastRunAt:null,lastError:null,
+          durationMs:null,regions:[],history:[],
+        }),
+        start: () => { pollerStartCalls++; },
+        stop: () => {},
+        pollNow: async () => {},
+      },
+    };
     const {app,store}=createAdminServer({
       dbPath:join(dir,"admin.sqlite"),
       bootstrapPassword:"market-preview-test-password",
       enableAdminWebJsonRoutes:true,
-    });
+    },runtime);
     try{
       await app.ready();
       const login=await app.inject({method:"POST",url:"/api/v2/admin/login",
@@ -144,11 +156,19 @@ describe("Admin-Web single UI route migration: exact old/new set audit",()=>{
           interval_mode:"custom",interval_seconds:"600"}});
       expect(preview.statusCode).toBe(302);
       expect(preview.headers.location).toBe("/market?form_mode=custom&form_interval=600");
+      const previewPage=await app.inject({method:"GET",url:String(preview.headers.location),headers:{cookie}});
+      expect(previewPage.statusCode).toBe(200);
+      expect(previewPage.body).toContain("计划预览（尚未保存或启动）：自定义模式，每 600 秒");
+      expect(previewPage.body).toContain('value="600"');
       const recommended=await app.inject({method:"POST",url:"/market/poller/preview",
         headers:{cookie},payload:{_csrf:csrf,_form_revision:"market-interval-ui-v2-r1",
           interval_mode:"recommended"}});
       expect(recommended.statusCode).toBe(302);
       expect(recommended.headers.location).toBe("/market?form_mode=recommended&form_interval=300");
+      const recommendedPage=await app.inject({method:"GET",url:String(recommended.headers.location),headers:{cookie}});
+      expect(recommendedPage.statusCode).toBe(200);
+      expect(recommendedPage.body).toContain("计划预览（尚未保存或启动）：推荐模式，每 300 秒");
+      expect(recommendedPage.body).toContain('value="300"');
       const invalidBounds=await app.inject({method:"POST",url:"/market/poller/preview",
         headers:{cookie},payload:{_csrf:csrf,_form_revision:"market-interval-ui-v2-r1",
           interval_mode:"custom",interval_seconds:"29"}});
@@ -160,6 +180,7 @@ describe("Admin-Web single UI route migration: exact old/new set audit",()=>{
       expect(forged.statusCode).toBe(302);
       expect(String(forged.headers.location)).toContain("/market?err=");
       expect(store.getSetting("marketPoller")).toBeUndefined();
+      expect(pollerStartCalls).toBe(0);
     }finally{
       await app.close();store.close();rmSync(dir,{recursive:true,force:true});
     }
