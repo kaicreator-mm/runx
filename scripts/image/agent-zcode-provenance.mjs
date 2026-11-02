@@ -33,6 +33,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 const KEY_ID = process.env.ALIBABA_CLOUD_ACCESS_KEY_ID;
 const KEY_SECRET = process.env.ALIBABA_CLOUD_ACCESS_KEY_SECRET;
 const SIZE_TOLERANCE_GIB = 1;
+const SNAPSHOT_DATA_TOLERANCE_GIB = 0.01;
 const IMPORT_DISK_GIB = 5;
 const BUILD_PATHS = ["importimage_qcow2", "createimage_from_instance"];
 
@@ -411,7 +412,7 @@ export function attribute(evidence) {
         requested + "GiB — " + parts.join("; ");
       return out;
     }
-    if (snapshotFullSizeGib > requested + SIZE_TOLERANCE_GIB) {
+    if (snapshotFullSizeGib > requested + SNAPSHOT_DATA_TOLERANCE_GIB) {
       out.explanation = "full snapshot data size exceeds the requested import disk bound — " + parts.join("; ");
       return out;
     }
@@ -437,7 +438,7 @@ export function attribute(evidence) {
 
   out.expected_gib = evidence.source_disk.disk_gib;
   if (approx(image.size_gib, out.expected_gib) && approx(systemSnapshot.source_disk_gib, out.expected_gib)) {
-    if (snapshotFullSizeGib > out.expected_gib + SIZE_TOLERANCE_GIB) {
+    if (snapshotFullSizeGib > out.expected_gib + SNAPSHOT_DATA_TOLERANCE_GIB) {
       out.verdict = "snapshot_full_disk";
       out.explanation = "full snapshot data exceeds observed source system-disk capacity — " + parts.join("; ");
       return out;
