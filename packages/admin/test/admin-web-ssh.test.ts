@@ -18,7 +18,7 @@ describe("Admin-Web SSH keys: no private key / unauthorized runtime side effect"
       keys=keys.map(k=>({...k,isDefault:k.name===name}));
     });
     const {app,store}=createAdminServer({
-      dbPath:join(dir,"a.sqlite"),bootstrapPassword:"test-password",enableAdminWebJsonRoutes:true,
+      dbPath:join(dir,"a.sqlite"),bootstrapPassword:"test-password",enableAdminWebJsonRoutes:true,effectiveTenant:"default",
     },{sshKeys:{list:()=>keys,add,remove,setDefault,
       resolvePublicKey:()=>undefined}});
     try {
@@ -26,7 +26,7 @@ describe("Admin-Web SSH keys: no private key / unauthorized runtime side effect"
       const anon=await app.inject({method:"GET",url:"/api/v2/admin/ssh-keys"});
       expect(anon.statusCode).toBe(401);
       const login=await app.inject({method:"POST",url:"/api/v2/admin/login",
-        payload:{username:"admin",password:"test-password"}});
+        headers:{origin:"http://localhost:80"},payload:{username:"admin",password:"test-password"}});
       expect(login.statusCode).toBe(200);
       const cookie=String(login.headers["set-cookie"]).split(";")[0]!;
       const boot=await app.inject({method:"GET",url:"/api/v2/admin/bootstrap",headers:{cookie}});
