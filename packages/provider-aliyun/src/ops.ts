@@ -488,13 +488,52 @@ export async function reconcileCellSecurityGroupIngress(
   if (!securityGroups.some((group) => group.securityGroupId === input.securityGroupId)) {
     throw new EcfError("validation", "Cell security group is not owned by this deployment/VPC");
   }
-  const { permissions } = await clients.ecs.describeSecurityGroupAttribute({
-    regionId: input.regionId,
-    securityGroupId: input.securityGroupId,
-    direction: "ingress",
-  });
-  if (!Array.isArray(permissions)) {
-    throw new EcfError("validation", "Cell SG ingress provider readback was incomplete");
+  // ECS DescribeSecurityGroupAttribute supports NextToken/MaxResults. Never
+  // interpret a missing token as a terminal page: only an explicit empty
+  // string proves that the complete ingress snapshot has been read.
+  const pageSize = 500;
+  const maxPages = 20;
+  const maxRules = 10_000;
+  const seenTokens = new Set<string>();
+  const permissions: SecurityGroupPermissionItem[] = [];
+  let nextToken: string | undefined;
+  let completeIngressReadback = false;
+  for (let pageIndex = 0; pageIndex < maxPages; pageIndex++) {
+    const page = await clients.ecs.describeSecurityGroupAttribute({
+      regionId: input.regionId,
+      securityGroupId: input.securityGroupId,
+      direction: "ingress",
+      maxResults: pageSize,
+      ...(nextToken === undefined ? {} : { nextToken }),
+    });
+    if (page.regionId !== input.regionId || page.securityGroupId !== input.securityGroupId) {
+      throw new EcfError("validation", "Cell SG ingress page identity did not match the owned SG");
+    }
+    if (!Array.isArray(page.permissions) || typeof page.nextToken !== "string") {
+      throw new EcfError("validation", "Cell SG ingress provider readback omitted page or terminal metadata");
+    }
+    if (permissions.length + page.permissions.length > maxRules) {
+      throw new EcfError("validation", "Cell SG ingress provider readback exceeded the bounded rule budget");
+    }
+    for (const permission of page.permissions) {
+      if (permission == null || permission.direction !== "ingress") {
+        throw new EcfError("validation", "Cell SG ingress provider returned a malformed or non-ingress rule");
+      }
+    }
+    permissions.push(...page.permissions);
+
+    if (page.nextToken === "") {
+      completeIngressReadback = true;
+      break;
+    }
+    if (page.nextToken.trim() === "" || page.nextToken.length > 4096 || seenTokens.has(page.nextToken)) {
+      throw new EcfError("validation", "Cell SG ingress provider returned a malformed or repeated pagination token");
+    }
+    seenTokens.add(page.nextToken);
+    nextToken = page.nextToken;
+  }
+  if (!completeIngressReadback) {
+    throw new EcfError("validation", "Cell SG ingress provider readback exhausted its page budget before completion");
   }
   const diff = planCellScopedIngressReconcile({
     regionId: input.regionId,
@@ -503,7 +542,7 @@ export async function reconcileCellSecurityGroupIngress(
     plan: input.plan,
     existing: permissions,
     ownershipConfirmed: true,
-    completeIngressReadback: true,
+    completeIngressReadback,
   });
   // Addition first preserves the old private listener when an authorization
   // fails, and deletion is restricted by the Cell marker in the prior diff.
