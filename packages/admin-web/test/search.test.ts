@@ -45,7 +45,9 @@ describe("Admin-Web same-origin jobs and lease search projection",()=>{
     expect(css).toContain(".global-search");
     expect(main).toContain('setAttribute("role","search")');
     expect(serve).toContain('"/search.js": "text/javascript; charset=utf-8"');
-    expect(serve).toContain('"/search"].includes(url.pathname)');
+    const deepLinkAllowlist = /(\[[^\]]*\])\.includes\(url\.pathname\)/.exec(serve);
+    expect(deepLinkAllowlist).not.toBeNull();
+    expect(JSON.parse(deepLinkAllowlist![1]!)).toEqual(expect.arrayContaining(["/search", "/account"]));
   });
 
 });

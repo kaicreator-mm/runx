@@ -67,6 +67,9 @@ export interface SettingsFeed {
   schema:{revision:string;fields:readonly {name:string;label:string;kind:"select"|"text"|"checkbox";options?:readonly {value:string;label:string}[]}[]};
 }
 export interface UserRow {username:string;role:AdminRole;disabled:boolean;createdAt:string}
+export interface IdentityForm {revision:string;fields:readonly {
+  name:string;kind:"password";label:string;required?:boolean}[]}
+export interface IdentityForms {ok:true;account:IdentityForm;reset?:IdentityForm}
 export interface UsersFeed {ok:true;users:UserRow[];tenant:string;schema:{revision:string;fields:readonly {
   name:string;label:string;kind:"text"|"password"|"select";required?:boolean;options?:readonly {value:string;label:string}[];
 }[]}}
@@ -167,6 +170,18 @@ export const api = {
   revokeToken: (id:number,csrf:string) =>
     requestJson<{ok:true}>(`/api/v2/admin/tokens/${id}/revoke`,{method:"POST",body:{_csrf:csrf}}),
   users: () => requestJson<UsersFeed>("/api/v2/admin/users"),
+  identityForms: () => requestJson<IdentityForms>("/api/v2/admin/identity/forms"),
+  setUserStatus: (name:string,csrf:string,disabled:boolean,expectedDisabled:boolean) =>
+    requestJson<{ok:true;disabled:boolean}>(
+      "/api/v2/admin/users/"+encodeURIComponent(name).replace(/\./g,"%2E")+"/status",
+      {method:"POST",body:{_csrf:csrf,revision:"user-status-json-v1",disabled,expectedDisabled}}),
+  resetUserPassword: (name:string,csrf:string,revision:string,password:string) =>
+    requestJson<{ok:true;reauthRequired:true}>(
+      "/api/v2/admin/users/"+encodeURIComponent(name).replace(/\./g,"%2E")+"/password",
+      {method:"POST",body:{_csrf:csrf,revision,password}}),
+  changeOwnPassword: (csrf:string,revision:string,oldPassword:string,newPassword:string) =>
+    requestJson<{ok:true;reauthRequired:true}>("/api/v2/admin/account/password",
+      {method:"POST",body:{_csrf:csrf,revision,oldPassword,newPassword}}),
   createUser: (body: {_csrf:string;revision:string;username:string;password:string;role:string}) =>
     requestJson<{ok:true}>("/api/v2/admin/users",{method:"POST",body}),
   audit: () => requestJson<AuditFeed>("/api/v2/admin/audit"),
