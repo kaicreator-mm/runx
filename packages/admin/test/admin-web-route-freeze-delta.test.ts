@@ -180,7 +180,7 @@ describe("Admin-Web single UI route migration: exact old/new set audit",()=>{
           interval_mode:"custom",interval_seconds:"600",tenant:"foreign"}});
       expect(forged.statusCode).toBe(302);
       expect(String(forged.headers.location)).toContain("/market?err=");
-      expect(store.getSetting("marketPoller")).toBeUndefined();
+      expect(store.getSetting("marketPoller")).toBeNull();
       expect(pollerStartCalls).toBe(0);
     }finally{
       await app.close();store.close();rmSync(dir,{recursive:true,force:true});
