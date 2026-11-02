@@ -27,7 +27,7 @@ evidence:
    fail-closed `NodeImageRevision` registration gate (§12.2 / §7.5).
 2. **Build recipe driver** (`scripts/image/agent-zcode-build.mjs`, dependency-free) —
    `plan` emits the exact 8-step E3 command list with every pin (fetch+gpg-verify base
-   before mutation, sha256-gated Node/AppImage, chroot install, secret-hygiene scrub,
+   before mutation, sha256-gated Node/AppImage, chroot install, guest-image-only secret-hygiene scrub (virt-customize against root.qcow2; builder host is never scrubbed),
    `qemu-img convert -c`, ImportImage at `DiskImageSize=5`, fresh boot + attribution);
    `verify-artifact` is the fail-closed sha256 gate over downloaded bytes; `selftest`
    is the deterministic fixture gate (Node ≥ 24 required).
@@ -41,6 +41,10 @@ evidence:
    recorded. `parse-df` records guest filesystem context; `attribute` is offline
    and fail-closed.
 4. This README binds the evidence and the NOT_RUN disclosures.
+
+## P1 guest-only secret-hygiene boundary — Web repair
+
+The generated `secret-hygiene` step must never run guest absolute paths against the Linux builder host. It now verifies that `root.qcow2` is a regular non-symlink qcow2 file, requires `virt-customize`, and applies every scrub command only through repeated `virt-customize --run-command` arguments against that guest image. If the target image or tool is missing, the step stops before mutation. The builder host's machine ID, SSH host keys, user keys, logs and temporary files are outside the write target and must remain untouched. This is a source-level command-plan correction only; no E3 command has been executed.
 
 ## R2 source hardening — Web implementation in progress
 
@@ -85,7 +89,7 @@ URLs and shell-shaped recipe values.
 
 **Current-candidate gates:** the earlier Local Validation PASS at #650 comment
 `6573421636` applies only to superseded HEAD `6956dafc8706336c5a6db43ef3256ec1017f9b57`.
-The current candidate exact SHA is tracked in PR #763 and the latest validation request in Issue #650; the README does not self-reference its own documentation commit. The candidate has not yet been validated; Node 24 AST/syntax,
+The prior Local Validation request remains pinned to its stated SHA and does not validate this guest-scrub repair. The new guest-scrub candidate SHA is recorded in Issue #650; it has not yet been locally validated; Node 24 AST/syntax,
 typecheck, deterministic selftests, full tests/build and Woodpecker are **NOT_RUN**
 for this exact SHA. Required order: Local Validation syntax/preflight → focused/full
 tests/build → exact-SHA Woodpecker. No prior SHA result is inherited.

@@ -182,8 +182,19 @@ export function buildPlan(input) {
     },
     {
       id: "secret-hygiene",
-      cmd: `truncate -s 0 /etc/machine-id; rm -f /etc/ssh/ssh_host_*; rm -rf /root/.ssh /home/*/.ssh; find / -xdev -name 'authorized_keys' -delete; rm -rf /var/log/* /tmp/*`,
-      gate: "re-scan proves zero key material, zero host identity, zero logs inside the image (Q04 SECRET_ABSENT shape)",
+      cmd: [
+        "test -f root.qcow2 && test ! -L root.qcow2",
+        "qemu-img info root.qcow2 | grep -F 'file format: qcow2' >/dev/null",
+        "command -v virt-customize >/dev/null 2>&1",
+        "virt-customize --no-network -a root.qcow2 " + [
+          ": > /etc/machine-id",
+          "rm -f /etc/ssh/ssh_host_*",
+          "rm -rf /root/.ssh /home/*/.ssh",
+          "find / -xdev -name authorized_keys -delete",
+          "rm -rf /var/log/* /tmp/*",
+        ].map((command) => "--run-command " + shellQuote(command)).join(" "),
+      ].join(" && "),
+      gate: "virt-customize must target the verified regular qcow2 guest image only; re-scan proves zero key material, zero host identity and zero logs inside the guest, while builder host machine-id/SSH keys/home/logs/tmp remain untouched (Q04 SECRET_ABSENT shape)",
     },
     {
       id: "compress",
@@ -291,6 +302,19 @@ export async function selftest() {
       plan.steps.at(-1).cmd.includes("agent-zcode-provenance.mjs attribute"),
       "plan must end with provider size attribution",
     );
+    const scrub = plan.steps.find((step) => step.id === "secret-hygiene");
+    assert(scrub?.cmd.includes("virt-customize --no-network -a root.qcow2"),
+      "secret hygiene must mutate the qcow2 guest through virt-customize, never the builder root");
+    assert(scrub.cmd.includes("test ! -L root.qcow2") &&
+      scrub.cmd.includes("file format: qcow2") &&
+      scrub.cmd.includes("command -v virt-customize"),
+      "guest scrub must fail closed unless the target is a regular qcow2 and virt-customize is available");
+    assert(scrub.cmd.includes("--run-command ': > /etc/machine-id'") &&
+      scrub.cmd.includes("--run-command 'rm -rf /root/.ssh /home/*/.ssh'"),
+      "all absolute-path secret scrub commands must be scoped inside guest --run-command arguments");
+    assert(!scrub.cmd.startsWith("truncate -s 0 /etc/machine-id") &&
+      !scrub.cmd.startsWith("rm -f /etc/ssh/ssh_host_"),
+      "host-targeted secret scrub command shape must never be emitted");
 
     // negative: missing measured artifact digest fail-closes plan (#634 lesson:
     // no un-pinned artifact may enter a build)
