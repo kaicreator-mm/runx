@@ -232,20 +232,32 @@ const JOURNAL_BUILD_STATE: Record<NodeImageJournalStatus, NodeImageBuild["state"
   FAILED: "failed",
 };
 
-function journalOperationToBuild(operation: NodeImageJournalOperation): NodeImageBuild {
+function journalOperationToBuild(
+  operation: NodeImageJournalOperation,
+  revisions: readonly NodeImageRevision[] = [],
+): NodeImageBuild {
   const revisionId = operation.output?.revision_id ?? null;
+  const revision = revisionId == null ? undefined : revisions.find((item) => item.revision_id === revisionId);
+  const provider = operation.input?.provider ?? "";
+  const region = operation.input?.region ?? "";
+  const image = revision?.images.find((item) => item.provider === provider && item.region === region);
   return {
     id: operation.op_id,
-    provider: operation.input?.provider ?? "",
-    region: operation.input?.region ?? "",
+    provider,
+    region,
     instance_id: operation.input?.instance_id ?? "",
     name: operation.input?.image_name ?? operation.request_key,
-    image_id: operation.output?.image_id ?? null,
+    image_id: operation.output?.image_id ?? image?.image_id ?? null,
     state: JOURNAL_BUILD_STATE[operation.status],
     error: operation.status === "OUTCOME_UNKNOWN" ? (operation.error ?? "outcome unknown — re-check pending") : operation.error,
     started_at: operation.created_at,
     revision_id: revisionId,
   };
+}
+
+function imageBuildRequestKey(prefix: string, identity: readonly unknown[]): string {
+  const digest = createHash("sha256").update(JSON.stringify(identity), "utf8").digest("hex");
+  return `${prefix}:${digest}`;
 }
 
 function imageBuildRequestKey(prefix: string, identity: unknown): string {
@@ -284,7 +296,8 @@ export function createNodeImageAdmin(
     builds(): NodeImageBuild[] {
       if (deps.operations) {
         // M03: the durable journal is the build bookkeeping authority.
-        return deps.operations.listImageBuilds().map(journalOperationToBuild);
+        const revisions = deps.registry.list();
+        return deps.operations.listImageBuilds().map((operation) => journalOperationToBuild(operation, revisions));
       }
       return [...builds.values()].sort((a, b) => b.started_at.localeCompare(a.started_at));
     },
