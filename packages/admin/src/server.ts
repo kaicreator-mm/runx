@@ -429,6 +429,35 @@ export function createAdminServer(
   // test/admin-web-route-freeze-delta.test.ts. SSR removal occurs only at the
   // SEP05 cutover task.
   if (config.enableAdminWebJsonRoutes) {
+    // SEP01 freezes 98 legacy verb/path entries. The version/v0.6.3 base
+    // retains the original 97-entry T09 oracle; restore its one additive
+    // market-preview route only in the successor opt-in composition so the
+    // default legacy server and its immutable 97-route oracle stay unchanged.
+    const marketPreviewRedirect = (body: Record<string, unknown>): string | null => {
+      if (body["_form_revision"] !== "market-interval-ui-v2-r1") return null;
+      const mode = body["interval_mode"];
+      if (mode !== "recommended" && mode !== "custom") return null;
+      for (const key of Object.keys(body)) {
+        if (!["_csrf", "_form_revision", "interval_mode", "interval_seconds"].includes(key)) return null;
+      }
+      const raw = body["interval_seconds"];
+      const candidate = typeof raw === "string" && /^(?:0|[1-9][0-9]*)$/.test(raw)
+        ? Number(raw) : 300;
+      const seconds = Number.isSafeInteger(candidate) && candidate >= 30 && candidate <= 86400
+        ? candidate : 300;
+      return "/market?form_mode=" + mode + "&form_interval=" + seconds;
+    };
+    // This preview is presentation-only: it never reads or mutates the poller,
+    // provider, settings store or control plane. Session CSRF/role policy is
+    // still owned by the existing requireRole closure.
+    app.post("/market/poller/preview", async (req, reply) => {
+      const auth = requireRole("admin")(req, reply);
+      if (!auth) return reply;
+      const next = marketPreviewRedirect((req.body ?? {}) as Record<string, unknown>);
+      if (!next) return reply.redirect("/market?err=" + encodeURIComponent("表单预览无效，请重新选择轮询模式"));
+      return reply.redirect(next);
+    });
+
     registerAdminWebJsonRoutes(app, ctx);
     registerAdminWebPoolRoutes(app, ctx);
     registerAdminWebJobDetailRoutes(app, ctx);
