@@ -29,6 +29,8 @@ scan(join(root,"packages/admin/test"),f=>/admin-web[^/]*\.test\.ts$/.test(f));
 for (const rel of [
   "packages/admin/src/server.ts",
   "packages/admin/src/server-context.ts",
+  "packages/admin/src/routes/auth-routes.ts",
+  "packages/admin/src/routes/settings-routes.ts",
   "packages/admin/src/auth-policy.ts",
   "packages/admin/src/services/submit-defaults.ts",
   "packages/admin/src/services/lease-projection.ts",
