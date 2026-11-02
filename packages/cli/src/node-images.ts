@@ -120,7 +120,7 @@ export interface NodeImageJournalOperation {
   status: NodeImageJournalStatus;
   /** Capability proof for guarded transitions; persisted for safe recovery. */
   operation_token?: string;
-  input?: { provider?: string; region?: string; instance_id?: string } | null;
+  input?: { provider?: string; region?: string; image_name?: string; instance_id?: string } | null;
   output?: { revision_id?: string; image_id?: string } | null;
   error: string | null;
   created_at: string;
@@ -191,6 +191,7 @@ export function createNodeImageJournalPort(
       input: {
         ...(typeof input["provider"] === "string" ? { provider: input["provider"] } : {}),
         ...(typeof input["region"] === "string" ? { region: input["region"] } : {}),
+        ...(typeof input["image_name"] === "string" ? { image_name: input["image_name"] } : {}),
         ...(typeof input["instance_id"] === "string" ? { instance_id: input["instance_id"] } : {}),
       },
       output: {
@@ -238,7 +239,7 @@ function journalOperationToBuild(operation: NodeImageJournalOperation): NodeImag
     provider: operation.input?.provider ?? "",
     region: operation.input?.region ?? "",
     instance_id: operation.input?.instance_id ?? "",
-    name: operation.request_key,
+    name: operation.input?.image_name ?? operation.request_key,
     image_id: operation.output?.image_id ?? null,
     state: JOURNAL_BUILD_STATE[operation.status],
     error: operation.status === "OUTCOME_UNKNOWN" ? (operation.error ?? "outcome unknown — re-check pending") : operation.error,
