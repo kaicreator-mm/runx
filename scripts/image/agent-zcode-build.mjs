@@ -38,6 +38,32 @@ const GPG_FPR_RE = /^[0-9A-F]{40}$/;
 const QCOW2_VIRTUAL_MAX_GIB_DEFAULT = 3;
 const IMPORT_DISK_GIB = 5;
 
+function parseOfficialHttpsUrl(value, label) {
+  let parsed;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error(label + " must be a valid HTTPS URL");
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.username ||
+    parsed.password ||
+    parsed.port ||
+    parsed.search ||
+    parsed.hash
+  ) {
+    throw new Error(label + " must be HTTPS without credentials, port, query or fragment");
+  }
+  return parsed;
+}
+
+function shellQuote(value) {
+  const text = String(value);
+  if (/[\0\r\n]/.test(text)) throw new Error("shell argument contains a forbidden control character");
+  return "'" + text.replace(/'/g, "'\\''") + "'";
+}
+
 function die(msg) {
   console.error(`agent-zcode-build: ${msg}`);
   process.exit(1);
@@ -65,12 +91,13 @@ export function validateRecipe(doc) {
   if (typeof doc !== "object" || doc === null) fail("recipe must be a JSON object");
   if (!/^[a-z0-9][a-z0-9._-]*$/.test(String(doc.recipe_id ?? ""))) fail("recipe_id missing or invalid");
   const base = doc.alpine_base ?? {};
-  for (const [k, re, label] of [
-    ["url", /^https:\/\/dl-cdn\.alpinelinux\.org\//, "alpine_base.url must be an official dl-cdn.alpinelinux.org https URL"],
-    ["trusted_sha512", SHA512_RE, "alpine_base.trusted_sha512 must be 128 hex"],
-    ["publisher_key_fingerprint", GPG_FPR_RE, "alpine_base.publisher_key_fingerprint must be a 40-hex uppercase GPG fingerprint"],
-  ]) {
-    if (!re.test(String(base[k] ?? ""))) fail(`${label}`);
+  const baseUrl = parseOfficialHttpsUrl(String(base.url ?? ""), "alpine_base.url");
+  if (baseUrl.hostname !== "dl-cdn.alpinelinux.org" || !baseUrl.pathname.startsWith("/alpine/")) {
+    fail("alpine_base.url must point to the official dl-cdn.alpinelinux.org /alpine/ path");
+  }
+  if (!SHA512_RE.test(String(base.trusted_sha512 ?? ""))) fail("alpine_base.trusted_sha512 must be 128 hex");
+  if (!GPG_FPR_RE.test(String(base.publisher_key_fingerprint ?? ""))) {
+    fail("alpine_base.publisher_key_fingerprint must be a 40-hex uppercase GPG fingerprint");
   }
   if (typeof base.publisher_key_file !== "string" || base.publisher_key_file.length === 0) {
     fail("alpine_base.publisher_key_file missing");
@@ -80,14 +107,23 @@ export function validateRecipe(doc) {
   if (typeof node.checksum_source !== "string" || node.checksum_source.length === 0) {
     fail("node.checksum_source missing (digests must cite their source)");
   }
-  if (typeof node.version !== "string" || !node.version.startsWith("24.")) {
-    fail(`node.version must be a 24.x pin (got ${JSON.stringify(node.version ?? null)}) — Node>=24 gate`);
+  if (typeof node.version !== "string" || !/^24\.\d+\.\d+$/.test(node.version)) {
+    fail("node.version must be a stable 24.x.y pin — Node>=24 gate");
   }
   const z = doc.zcode ?? {};
   if (!["appimage", "deb", "rpm"].includes(z.kind)) fail("zcode.kind must be appimage|deb|rpm");
   if (!["x86_64", "arm64"].includes(z.arch)) fail("zcode.arch must be x86_64|arm64");
-  if (typeof z.version !== "string" || z.version.length === 0) fail("zcode.version missing");
-  if (typeof z.url !== "string" || !z.url.startsWith("https://")) fail("zcode.url must be https");
+  if (typeof z.version !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(z.version)) {
+    fail("zcode.version must be a pinned semantic version");
+  }
+  const zcodeUrl = parseOfficialHttpsUrl(String(z.url ?? ""), "zcode.url");
+  const zcodeArch = z.arch === "arm64" ? "arm64" : "x64";
+  const expectedZcodePath =
+    "/zcode/electron/releases/" + z.version + "/linux-" + zcodeArch +
+    "/ZCode-" + z.version + "-linux-" + zcodeArch + ".AppImage";
+  if (zcodeUrl.hostname !== "cdn-zcode.z.ai" || zcodeUrl.pathname !== expectedZcodePath) {
+    fail("zcode.url must match the official cdn-zcode.z.ai release path for the pinned version and architecture");
+  }
   if (!SHA256_RE.test(String(z.sha256 ?? ""))) {
     fail("zcode.sha256 must be the digest MEASURED at verified download time (publisher publishes no sidecar checksum) — download the artifact in the authorized E3, record sha256, then re-run plan");
   }
@@ -108,21 +144,22 @@ export function validateRecipe(doc) {
 }
 
 /** The exact ordered E3 command list — the pinned repeatable build (#634 fix). */
-export function buildPlan(recipe) {
+export function buildPlan(input) {
+  const recipe = validateRecipe(input);
   const steps = [
     {
       id: "fetch-base",
-      cmd: `curl -fsSLO '${recipe.alpine_base.url}' && curl -fsSLO '${recipe.alpine_base.url}.sha512' && curl -fsSLO '${recipe.alpine_base.url}.asc'`,
+      cmd: "curl -fsSLO " + shellQuote(recipe.alpine_base.url) + " && curl -fsSLO " + shellQuote(recipe.alpine_base.url + ".sha512") + " && curl -fsSLO " + shellQuote(recipe.alpine_base.url + ".asc"),
       gate: `sha512sum -c sidecar == ${recipe.alpine_base.trusted_sha512}; gpgv against scripts/image/trust key ${recipe.alpine_base.publisher_key_fingerprint} BEFORE any mutation`,
     },
     {
       id: "fetch-node",
-      cmd: `curl -fsSLO 'https://nodejs.org/dist/v${recipe.node.version}/node-v${recipe.node.version}-linux-${recipe.zcode.arch === "arm64" ? "arm64" : "x64"}-musl.tar.xz'`,
+      cmd: "curl -fsSLO " + shellQuote("https://nodejs.org/dist/v" + recipe.node.version + "/node-v" + recipe.node.version + "-linux-" + (recipe.zcode.arch === "arm64" ? "arm64" : "x64") + "-musl.tar.xz"),
       gate: `sha256 == ${recipe.node.sha256} (cross-check ${recipe.node.checksum_source})`,
     },
     {
       id: "fetch-zcode",
-      cmd: `curl -fsSLo ZCode.AppImage '${recipe.zcode.url}'`,
+      cmd: "curl -fsSLo ZCode.AppImage " + shellQuote(recipe.zcode.url),
       gate: `sha256sum ZCode.AppImage == ${recipe.zcode.sha256} (${recipe.zcode.checksum_source})`,
     },
     {
@@ -142,7 +179,7 @@ export function buildPlan(recipe) {
     },
     {
       id: "import",
-      cmd: `node scripts/image/aliyun-nodeimage-smoke.mjs upload out.qcow2 <bucket> <key> && node scripts/image/aliyun-nodeimage-smoke.mjs import <region> <bucket> <key> ${recipe.recipe_id}-r1`,
+      cmd: "node scripts/image/aliyun-nodeimage-smoke.mjs upload out.qcow2 <bucket> <key> && node scripts/image/aliyun-nodeimage-smoke.mjs import <region> <bucket> <key> " + shellQuote(recipe.recipe_id + "-r1"),
       gate: `ImportImage DiskDeviceMapping.1.DiskImageSize=${recipe.import_disk_gib} — the long-term snapshot is bounded by the IMPORT size, never the builder's system disk (#634)`,
     },
     {
@@ -254,16 +291,56 @@ export async function selftest() {
     }
     assert(threw, "recipe without a measured zcode sha256 must be rejected");
 
-    // negative: unpinned (non-24) node version must be rejected
+    // negative: non-24 and shell-shaped Node versions must be rejected.
     const oldNode = structuredClone(fixtureRecipe);
     oldNode.node.version = "22.11.0";
     threw = false;
     try {
       validateRecipe(oldNode);
     } catch (e) {
-      threw = /24\.x pin/.test(e.message);
+      threw = /stable 24\.x\.y pin/.test(e.message);
     }
     assert(threw, "node version below 24 must be rejected by the recipe gate");
+
+    const injectedNode = structuredClone(fixtureRecipe);
+    injectedNode.node.version = "24.21.0'; touch /tmp/a01-pwn; echo '";
+    threw = false;
+    try {
+      validateRecipe(injectedNode);
+    } catch {
+      threw = true;
+    }
+    assert(threw, "shell-shaped Node version must be rejected before plan generation");
+
+    const alternateZcodeHost = structuredClone(fixtureRecipe);
+    alternateZcodeHost.zcode.url = "https://evil.example/zcode/electron/releases/0.0.0-fixture/linux-x64/ZCode-0.0.0-fixture-linux-x64.AppImage";
+    threw = false;
+    try {
+      validateRecipe(alternateZcodeHost);
+    } catch {
+      threw = true;
+    }
+    assert(threw, "non-publisher ZCode host must be rejected");
+
+    const injectedZcodePath = structuredClone(fixtureRecipe);
+    injectedZcodePath.zcode.url = "https://cdn-zcode.z.ai/zcode/electron/releases/0.0.0-fixture/linux-x64/ZCode-0.0.0-fixture.AppImage';touch /tmp/a01-pwn;'x";
+    threw = false;
+    try {
+      validateRecipe(injectedZcodePath);
+    } catch {
+      threw = true;
+    }
+    assert(threw, "shell-shaped ZCode path must be rejected");
+
+    const injectedBasePath = structuredClone(fixtureRecipe);
+    injectedBasePath.alpine_base.url = "https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/cloud/base.qcow2';touch /tmp/a01-pwn;'x";
+    threw = false;
+    try {
+      validateRecipe(injectedBasePath);
+    } catch {
+      threw = true;
+    }
+    assert(threw, "shell-shaped Alpine path must be rejected");
 
     // negative: key material anywhere in the recipe is rejected
     const withSecret = structuredClone(fixtureRecipe);
