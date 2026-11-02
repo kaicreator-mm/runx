@@ -7,7 +7,7 @@
 | Baseline | `version/v0.6.3` @ `5b451d0b162b58548b37f034f6fcede7a7a5e20a`; Web repair branch `web/v0.6.3-a01-provenance-hardening-r2` |
 | Frozen refs | TASK-PACKS blob `add2117e1b5279bac9449b4e472bdf292a9ee120`, TASK-DAG blob `fa82c06c1617b6ab79c567d347732597aec8eaca`, pack `runx-v063-A01-local-builder-r1` (`claim_status=NOT_CLAIMED` at admission, native `blocked_by=[]` re-read empty) |
 | Role | WEB_BUILDER owns source and deterministic fixtures; LOCAL_VALIDATION only for genuine environment-specific validation after stable Exact SHA; independent Review remains required |
-| Write set | `scripts/image/agent-zcode-build.mjs`, `scripts/image/agent-zcode-provenance.mjs`, `packages/cli/src/agent-image-recipe.ts`, `verify/v0.6.3/agent-image/README.md` (all new files; no other path touched) |
+| Write set | `scripts/image/agent-zcode-build.mjs`, `scripts/image/agent-zcode-provenance.mjs`, `packages/cli/src/agent-image-recipe.ts`, `verify/v0.6.3/agent-image/README.md` (exactly the four frozen paths; no other path touched) |
 
 ## What was built
 
@@ -45,7 +45,7 @@ evidence:
 ## R2 source hardening — Web implementation in progress
 
 Current candidate branch: `web/v0.6.3-a01-provenance-hardening-r2`.
-Latest source HEAD: `e626ff8edb8ff367630f481e8234747892e5fe1e` (tree `70ce1ae3e6c6e0a2d2639f3198c5bd991e828116`), based on
+Latest source HEAD: `c4da8c27acb4ac31f09753030209d1e05a3f0f14` (tree `9fa960c134dbd3ba8124c1d27feef10b0ff078be`), based on
 `version/v0.6.3@5b451d0b162b58548b37f034f6fcede7a7a5e20a`.
 
 - **P1 snapshot attribution:** image metadata alone can no longer produce
@@ -53,10 +53,13 @@ Latest source HEAD: `e626ff8edb8ff367630f481e8234747892e5fe1e` (tree `70ce1ae3e6
   complete snapshot evidence one-to-one. The system mapping's `Size` and
   snapshot `SourceDiskSize` are logical capacities in GiB; the snapshot's
   `FullSnapshotSizeInBytes` is the data-size/cost evidence in bytes.
-- **P1 command injection:** Node must be an exact stable 24.x.y pin; ZCode
+- **P1 command injection and build provenance:** Node must be an exact stable 24.x.y pin; ZCode
   version, official publisher host and exact version/architecture path are
   validated; Alpine must use the official host/path. All recipe-controlled
-  command arguments are shell-quoted before a plan is emitted.
+  command arguments are shell-quoted before a plan is emitted. A01 currently
+  pins **x86_64 only**: the [official Node v24.21.0 archive](https://nodejs.org/en/download/archive/v24.21.0)
+  publishes a Linux x64 musl binary but lists only the glibc Linux ARM64 binary;
+  arm64 therefore fails closed until a separately verified musl build path exists.
 - **P2 source disk:** CreateImage collection requires `--instance-id` and
   attribution requires the actual `DescribeDisks` system-disk record.
 - **P2 all snapshots:** collector uses bounded ID batches plus `NextToken`,
@@ -64,25 +67,28 @@ Latest source HEAD: `e626ff8edb8ff367630f481e8234747892e5fe1e` (tree `70ce1ae3e6
   set to `snapshots.json`. The A01 recipe fails closed on extra data-disk
   mappings instead of silently ignoring them.
 - **Evidence integrity:** collector refuses to reuse a non-empty evidence directory;
-  `meta.json` binds provider, region, image ID, build path, snapshot ID order and
-  optional source instance ID. `attribute` rejects mixed/stale files before
-  classification. The offline JS validator now checks the full required field
-  shape of the TypeScript Zod contract, including guest provenance, image identity,
-  exact `accomplished` status and source-disk identity.
+  `meta.json` binds provider, region, requested image ID, build path, snapshot ID order and
+  optional source instance ID. The image projection includes the required region and
+  creation time; DescribeImages must return the exact requested image ID and an Available
+  image. DescribeDisks must return the exact source instance, region and system-disk type.
+  `attribute` rejects mixed/stale files before classification. The offline JS validator
+  checks the required TypeScript Zod evidence shape, including guest provenance, image
+  identity, exact `accomplished` status and source-disk identity.
 
 Regression fixtures now include image=5 GiB / requested=5 GiB /
-full-snapshot-data=40 GiB, missing CreateImage source-disk evidence, malformed
-source-disk identity, invalid TypeScript-contract metadata, mixed evidence
-collections, non-empty output-directory refusal, incomplete snapshot mapping,
-extra data-disk mapping, mismatched Alpine/Node provenance pins, non-publisher
+full-snapshot-data=40 GiB, missing CreateImage source-disk evidence, wrong source
+instance/region identity, wrong requested image ID, non-Available image metadata,
+invalid TypeScript-contract metadata, mixed evidence collections, non-empty
+output-directory refusal, incomplete snapshot mapping, extra data-disk mapping,
+unsupported arm64 musl plans, mismatched Alpine/Node provenance pins, non-publisher
 URLs and shell-shaped recipe values.
 
 **Current-candidate gates:** the earlier Local Validation PASS at #650 comment
-`6573421636` applies to superseded HEAD `6956dafc8706336c5a6db43ef3256ec1017f9b57`
-only. The current HEAD `e626ff8edb8ff367630f481e8234747892e5fe1e` has not yet been revalidated; Node 24
-AST/syntax, typecheck, deterministic selftests, full tests/build and Woodpecker
-are **NOT_RUN** for this exact SHA. Re-run in order: syntax/typecheck preflight →
-focused/full tests/build → exact-SHA Woodpecker. No prior SHA result is inherited.
+`6573421636` applies only to superseded HEAD `6956dafc8706336c5a6db43ef3256ec1017f9b57`.
+The current HEAD `c4da8c27acb4ac31f09753030209d1e05a3f0f14` has not yet been validated; Node 24 AST/syntax,
+typecheck, deterministic selftests, full tests/build and Woodpecker are **NOT_RUN**
+for this exact SHA. Required order: Local Validation syntax/preflight → focused/full
+tests/build → exact-SHA Woodpecker. No prior SHA result is inherited.
 
 ## Aliyun evidence field units
 
