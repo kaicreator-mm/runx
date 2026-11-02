@@ -187,7 +187,11 @@ export function classifyImageSizeDiscrepancy(input: ImageSizeEvidence): SizeAttr
       expected_gib: null,
       snapshot_monthly_cost: null,
       missing_layers: invalid,
-      disk_floor_override: false,
+      disk_floor_override:
+        input.requested_system_disk_gib != null &&
+        typeof input.image_metadata?.size_gib === "number" &&
+        Number.isFinite(input.image_metadata.size_gib) &&
+        input.image_metadata.size_gib > input.requested_system_disk_gib + SIZE_TOLERANCE_GIB,
       explanation: "invalid or incomplete provider evidence: " + invalid.join(", ") + " — no size attribution may be claimed",
     };
   }
@@ -212,6 +216,13 @@ export function classifyImageSizeDiscrepancy(input: ImageSizeEvidence): SizeAttr
       image_metadata.size_gib > evidence.requested_system_disk_gib + SIZE_TOLERANCE_GIB,
     explanation: "",
   };
+  if (!Number.isSafeInteger(snapshotBytes) || snapshotBytes <= 0) {
+    attribution.verdict = "insufficient_evidence";
+    attribution.missing_layers.push("snapshot_full_size_bytes_total");
+    attribution.snapshot_monthly_cost = null;
+    attribution.explanation = "aggregate FullSnapshotSizeInBytes is outside the safe integer range — no size attribution may be claimed";
+    return attribution;
+  }
 
   const mappingIds = mappings.map((mapping) => mapping.snapshot_id);
   const snapshotIds = snapshots.map((snapshot) => snapshot.snapshot_id);
