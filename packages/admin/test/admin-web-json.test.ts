@@ -59,7 +59,8 @@ describe("SEP02 Admin-Web JSON-only boundary", () => {
         expect.objectContaining({actor:"admin",action:"settings.defaults"}),
       ]));
       const bearerAdmin=store.createApiToken("bearer-admin","admin","default").token;
-      const bearerTarget=store.createApiToken("bearer-target","viewer","default").info;
+      const bearerTargetCreated=store.createApiToken("bearer-target","viewer","default");
+      const bearerTarget=bearerTargetCreated.info;
       const bearerSettings=await app.inject({method:"POST",url:"/api/v2/admin/settings/defaults",
         headers:{authorization:"Bearer "+bearerAdmin},
         payload:{revision:"submit-defaults-json-v1",provider:"aliyun",regions:"ap-southeast-1"}});
@@ -68,7 +69,7 @@ describe("SEP02 Admin-Web JSON-only boundary", () => {
       const bearerRevoke=await app.inject({method:"POST",url:`/api/v2/admin/tokens/${bearerTarget.id}/revoke`,
         headers:{authorization:"Bearer "+bearerAdmin},payload:{}});
       expect(bearerRevoke.statusCode).toBe(403);
-      expect(store.resolveApiToken(bearerTarget.token)).toBeDefined();
+      expect(store.resolveApiToken(bearerTargetCreated.token)).toBeDefined();
       const beforeTokens=await app.inject({method:"GET",url:"/api/v2/admin/tokens",headers:{cookie}});
       expect(beforeTokens.statusCode).toBe(200);
       expect(beforeTokens.json()).toMatchObject({ok:true,tokens:[]});
