@@ -142,6 +142,26 @@ function normalizeImageMetadata(img, region, buildPath, requestedDiskGib) {
   };
 }
 
+function normalizeSourceDisk(disk, expectedInstanceId, expectedRegion) {
+  if (!disk || typeof disk !== "object") throw new Error("DescribeDisks returned an invalid system-disk record");
+  const instanceId = typeof disk.InstanceId === "string" ? disk.InstanceId : "";
+  const regionId = typeof disk.RegionId === "string" ? disk.RegionId : "";
+  const type = String(disk.Type ?? "").toLowerCase();
+  const diskGib = Number(disk.Size);
+  const category = typeof disk.Category === "string" ? disk.Category : "";
+  if (instanceId !== expectedInstanceId) {
+    throw new Error("DescribeDisks system-disk InstanceId does not match the requested source instance");
+  }
+  if (regionId !== expectedRegion) {
+    throw new Error("DescribeDisks system-disk RegionId does not match the requested region");
+  }
+  if (type !== "system") throw new Error("DescribeDisks returned a non-system disk for the source system-disk query");
+  if (!(Number.isFinite(diskGib) && diskGib > 0) || !category) {
+    throw new Error("DescribeDisks returned incomplete system-disk evidence");
+  }
+  return { instance_id: instanceId, disk_gib: diskGib, category };
+}
+
 async function cmdCollect(rest) {
   const args = parseArgs(rest);
   if (!args.region || !args["image-id"] || !args.out) {
@@ -265,22 +285,13 @@ async function cmdCollect(rest) {
     if (!Array.isArray(disks) || disks.length !== 1) {
       die("DescribeDisks must return exactly one system disk for instance " + args["instance-id"]);
     }
-    const disk = disks[0];
-    if (!disk || typeof disk !== "object") die("DescribeDisks returned an invalid system-disk record");
-    const diskInstanceId = typeof disk.InstanceId === "string" ? disk.InstanceId : "";
-    const diskGib = Number(disk.Size);
-    const category = typeof disk.Category === "string" ? disk.Category : "";
-    if (diskInstanceId !== args["instance-id"]) {
-      die("DescribeDisks system-disk InstanceId does not match the requested source instance");
+    let diskDoc;
+    try {
+      diskDoc = normalizeSourceDisk(disks[0], args["instance-id"], args.region);
+    } catch (error) {
+      die(error.message, 2);
     }
-    if (!(Number.isFinite(diskGib) && diskGib > 0) || !category) {
-      die("DescribeDisks returned incomplete system-disk evidence");
-    }
-    writeFileSync(args.out + "/disk.json", JSON.stringify({
-      instance_id: diskInstanceId,
-      disk_gib: diskGib,
-      category,
-    }, null, 2));
+    writeFileSync(args.out + "/disk.json", JSON.stringify(diskDoc, null, 2));
   }
 
   writeFileSync(args.out + "/meta.json", JSON.stringify({
@@ -706,14 +717,40 @@ export function selftest() {
   assert(badSourceDiskShape.verdict === "insufficient_evidence" &&
     badSourceDiskShape.missing_layers.includes("source_disk.instance_id"),
     "CreateImage source disk must carry the instance identity");
-  const wrongSourceInstance = attribute({
-    ...importEvidence,
-    image_metadata: image("m-wrong-source", 20, "createimage_from_instance", null, systemMapping("s-wrong-source", 20)),
-    snapshots: [systemSnapshot("s-wrong-source", 20, 2 * 2 ** 30)],
-    source_disk: { instance_id: "i-other", disk_gib: 20, category: "cloud_essd_entry" },
-  });
-  assert(wrongSourceInstance.verdict === "disk_size_bound" || wrongSourceInstance.verdict === "snapshot_full_disk",
-    "valid but unrelated source identity is an envelope-level rejection, not a classification substitute");
+  const validSourceDisk = normalizeSourceDisk({
+    InstanceId: "i-fixture-source",
+    RegionId: "ap-southeast-1",
+    Type: "System",
+    Size: 20,
+    Category: "cloud_essd_entry",
+  }, "i-fixture-source", "ap-southeast-1");
+  assert(validSourceDisk.disk_gib === 20 && validSourceDisk.instance_id === "i-fixture-source",
+    "source disk projection must preserve the provider's exact instance identity");
+  let wrongSourceDiskRejected = false;
+  try {
+    normalizeSourceDisk({
+      InstanceId: "i-other", RegionId: "ap-southeast-1", Type: "System",
+      Size: 20, Category: "cloud_essd_entry",
+    }, "i-fixture-source", "ap-southeast-1");
+  } catch {
+    wrongSourceDiskRejected = true;
+  }
+  assert(wrongSourceDiskRejected, "source disk from another instance must be rejected");
+
+  const createMeta = {
+    ...validMeta,
+    image_id: "m-wrong-source",
+    snapshot_ids: ["s-wrong-source"],
+    source_instance_id: "i-fixture-source",
+    build_path: "createimage_from_instance",
+  };
+  const createImage = image("m-wrong-source", 20, "createimage_from_instance", null,
+    systemMapping("s-wrong-source", 20));
+  const createSnapshot = [systemSnapshot("s-wrong-source", 20, 2 * 2 ** 30)];
+  assert(validateEvidenceEnvelope(createMeta, createImage, createSnapshot, {
+    instance_id: "i-other", disk_gib: 20, category: "cloud_essd_entry",
+  }).includes("source_disk.instance_id"),
+  "evidence from a different source instance must be rejected before attribution");
 
   const validMeta = {
     provider: "aliyun", region: "ap-southeast-1", image_id: "m-fixtureimp",
