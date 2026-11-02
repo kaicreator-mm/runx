@@ -25,6 +25,8 @@ const SHA512_RE = /^[a-f0-9]{128}$/;
 const GPG_FPR_RE = /^[0-9A-F]{40}$/;
 /** DescribeImages Size vs expected disk tolerance (GiB) — provider rounding. */
 export const SIZE_TOLERANCE_GIB = 1;
+/** FullSnapshotSizeInBytes is exact byte evidence; do not reuse the 1 GiB capacity tolerance. */
+export const SNAPSHOT_DATA_TOLERANCE_GIB = 0.01;
 
 /** Official ZCode artifact pin (https://zcode.z.ai/en#all-downloads). */
 export const AgentImageArtifactSchema = z.object({
@@ -120,7 +122,7 @@ export const SnapshotLayerSchema = z.object({
   /** Logical source disk capacity returned by DescribeSnapshots, in GiB. */
   source_disk_gib: z.number().positive(),
   /** Full snapshot data size returned by DescribeSnapshots, in bytes. */
-  full_snapshot_size_bytes: z.number().int().positive(),
+  full_snapshot_size_bytes: z.number().int().positive().refine(Number.isSafeInteger),
   status: z.literal("accomplished"),
   creation_time: z.string().min(1),
 });
@@ -249,6 +251,12 @@ export function classifyImageSizeDiscrepancy(input: ImageSizeEvidence): SizeAttr
   }
 
   const systemMapping = systemMappings[0];
+  if (!systemMapping) {
+    attribution.verdict = "insufficient_evidence";
+    attribution.missing_layers.push("system_mapping");
+    attribution.explanation = "system disk mapping is missing";
+    return attribution;
+  }
   const systemSnapshot = snapshotsById.get(systemMapping.snapshot_id);
   if (!systemSnapshot) {
     attribution.verdict = "insufficient_evidence";
@@ -286,7 +294,7 @@ export function classifyImageSizeDiscrepancy(input: ImageSizeEvidence): SizeAttr
         requested + "GiB floor — " + parts.join("; ");
       return attribution;
     }
-    if (snapshotFullSizeGib > requested + SIZE_TOLERANCE_GIB) {
+    if (snapshotFullSizeGib > requested + SNAPSHOT_DATA_TOLERANCE_GIB) {
       attribution.explanation =
         "full snapshot data size exceeds the requested import disk bound — " + parts.join("; ");
       return attribution;
@@ -313,7 +321,7 @@ export function classifyImageSizeDiscrepancy(input: ImageSizeEvidence): SizeAttr
     approxEqual(image_metadata.size_gib, attribution.expected_gib) &&
     approxEqual(systemSnapshot.source_disk_gib, attribution.expected_gib)
   ) {
-    if (snapshotFullSizeGib > attribution.expected_gib + SIZE_TOLERANCE_GIB) {
+    if (snapshotFullSizeGib > attribution.expected_gib + SNAPSHOT_DATA_TOLERANCE_GIB) {
       attribution.verdict = "snapshot_full_disk";
       attribution.explanation =
         "full snapshot data exceeds the observed source system-disk capacity — " + parts.join("; ");
