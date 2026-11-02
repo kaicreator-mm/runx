@@ -59,4 +59,27 @@ describe("Admin-Web image JSON: real configured provider and no cloud side-effec
       });
     }finally{store.close();await app.close();rmSync(dir,{recursive:true,force:true});}
   });
+  it("does not expose or mutate the global image registry outside the effective tenant",async()=>{
+    const dir=mkdtempSync(join(tmpdir(),"runx-image-tenant-"));
+    const register=vi.fn(async()=>({revision_id:"should-not-exist"}));
+    const {app,store}=createAdminServer({dbPath:join(dir,"a.sqlite"),bootstrapPassword:"test-password",
+      enableAdminWebJsonRoutes:true,effectiveTenant:"other-tenant"},{
+      nodeImages:{revisions:()=>[],activeRevisionId:()=>null,builds:()=>[],register,
+        buildFromInstance:vi.fn(),bakeFull:vi.fn()},providers:[{name:"aliyun",real:true}],
+    });
+    try{
+      const login=await app.inject({method:"POST",url:"/api/v2/admin/login",
+        headers:{origin:"http://localhost:80"},payload:{username:"admin",password:"test-password"}});
+      const cookie=String(login.headers["set-cookie"]).split(";")[0]!;
+      const boot=await app.inject({method:"GET",url:"/api/v2/admin/bootstrap",headers:{cookie}});
+      const csrf=boot.json().csrfToken as string;
+      const read=await app.inject({method:"GET",url:"/api/v2/admin/images",headers:{cookie}});
+      expect(read.statusCode).toBe(503);
+      const write=await app.inject({method:"POST",url:"/api/v2/admin/images/register",headers:{cookie},
+        payload:{_csrf:csrf,revision:"image-register-json-v1",provider:"aliyun",region:"cn-hongkong",image_id:"img-1"}});
+      expect(write.statusCode).toBe(503);
+      expect(register).not.toHaveBeenCalled();
+    }finally{store.close();await app.close();rmSync(dir,{recursive:true,force:true});}
+  });
+
 });
