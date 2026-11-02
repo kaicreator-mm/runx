@@ -6,8 +6,8 @@ data:
   parent_task: "#652"
   source_successor_of: "#752"
   owner_approval: "#758 comment 6585619438"
-  claim_status: NOT_CLAIMED
-  dispatch_state: READY
+  claim_status: UNIQUE_PRE_SOURCE
+  dispatch_state: CLAIMED
   operator_kind: chatgpt-web
   operator_id: "chatgpt-web:runx-v063-c02-sg-readback-r1"
   session_ref: "chatgpt-web:runx-v063-c02-sg-readback-r1"
