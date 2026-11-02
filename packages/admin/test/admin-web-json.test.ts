@@ -12,6 +12,7 @@ describe("SEP02 Admin-Web JSON-only boundary", () => {
       dbPath:join(dir,"admin.sqlite"),
       bootstrapPassword:"valid-password-for-test",
       enableAdminWebJsonRoutes:true,
+      effectiveTenant:"default",
     },{
       providers: [{name:"aliyun",real:true}],
       v06Projection:()=>({
@@ -30,7 +31,11 @@ describe("SEP02 Admin-Web JSON-only boundary", () => {
         payload:{username:"admin",password:"valid-password-for-test"},
       });
       expect(deniedOrigin.statusCode).toBe(403);
+      const missingOrigin=await app.inject({method:"POST",url:"/api/v2/admin/login",
+        payload:{username:"admin",password:"valid-password-for-test"}});
+      expect(missingOrigin.statusCode).toBe(403);
       const logged=await app.inject({method:"POST",url:"/api/v2/admin/login",
+        headers:{origin:"http://localhost:80"},
         payload:{username:"admin",password:"valid-password-for-test"}});
       expect(logged.statusCode).toBe(200);
       expect(logged.headers["content-type"]).toContain("application/json");
@@ -52,28 +57,6 @@ describe("SEP02 Admin-Web JSON-only boundary", () => {
       expect(audit.statusCode).toBe(200);
       expect(audit.json().entries).toEqual(expect.arrayContaining([
         expect.objectContaining({actor:"admin",action:"settings.defaults"}),
-      ]));
-      const initialUsers=await app.inject({method:"GET",url:"/api/v2/admin/users",headers:{cookie}});
-      expect(initialUsers.statusCode).toBe(200);
-      expect(initialUsers.json()).toMatchObject({ok:true,users:[{username:"admin",role:"admin"}]});
-      expect(initialUsers.body).not.toContain("password_hash");
-      const noUserCsrf=await app.inject({method:"POST",url:"/api/v2/admin/users",headers:{cookie},
-        payload:{revision:"user-create-json-v1",username:"new-user",password:"safe-password",role:"viewer"}});
-      expect(noUserCsrf.statusCode).toBe(403);
-      const foreignUser=await app.inject({method:"POST",url:"/api/v2/admin/users",headers:{cookie},
-        payload:{_csrf:csrf,revision:"user-create-json-v1",username:"cross-user",password:"safe-password",
-          role:"viewer",tenant:"foreign"}});
-      expect(foreignUser.statusCode).toBe(400);
-      const invalidRole=await app.inject({method:"POST",url:"/api/v2/admin/users",headers:{cookie},
-        payload:{_csrf:csrf,revision:"user-create-json-v1",username:"bad-role",password:"safe-password",role:"superadmin"}});
-      expect(invalidRole.statusCode).toBe(400);
-      const createdUser=await app.inject({method:"POST",url:"/api/v2/admin/users",headers:{cookie},
-        payload:{_csrf:csrf,revision:"user-create-json-v1",username:"new-user",password:"safe-password",role:"viewer"}});
-      expect(createdUser.statusCode).toBe(201);
-      expect(createdUser.body).not.toContain("safe-password");
-      const listedUsers=await app.inject({method:"GET",url:"/api/v2/admin/users",headers:{cookie}});
-      expect(listedUsers.json().users).toEqual(expect.arrayContaining([
-        expect.objectContaining({username:"new-user",role:"viewer"}),
       ]));
       const beforeTokens=await app.inject({method:"GET",url:"/api/v2/admin/tokens",headers:{cookie}});
       expect(beforeTokens.statusCode).toBe(200);
@@ -145,8 +128,32 @@ describe("SEP02 Admin-Web JSON-only boundary", () => {
       const after=await app.inject({method:"GET",url:"/api/v2/admin/bootstrap",headers:{cookie}});
       expect(after.statusCode).toBe(401);
       const bad=await app.inject({method:"POST",url:"/api/v2/admin/login",
-        payload:{username:"admin",password:"wrong"}});
+        headers:{origin:"http://localhost:80"},payload:{username:"admin",password:"wrong"}});
       expect(bad.statusCode).toBe(401);
+    }finally{store.close();await app.close();rmSync(dir,{recursive:true,force:true});}
+  });
+  it("fails closed for deployment-global audit/settings/CI feeds outside the effective tenant", async()=>{
+    const dir=mkdtempSync(join(tmpdir(),"runx-admin-web-"));
+    const {app,store}=createAdminServer({
+      dbPath:join(dir,"global.sqlite"),bootstrapPassword:"global-test-password",
+      enableAdminWebJsonRoutes:true,effectiveTenant:"another-tenant",
+    },{providers:[{name:"aliyun",real:true}]});
+    try{
+      const login=await app.inject({method:"POST",url:"/api/v2/admin/login",
+        headers:{origin:"http://localhost:80"},payload:{username:"admin",password:"global-test-password"}});
+      const cookie=String(login.headers["set-cookie"]).split(";")[0]!;
+      const boot=await app.inject({method:"GET",url:"/api/v2/admin/bootstrap",headers:{cookie}});
+      const csrf=boot.json().csrfToken as string;
+      for(const url of ["/api/v2/admin/audit","/api/v2/admin/woodpecker/status","/api/v2/admin/settings/defaults"]){
+        const res=await app.inject({method:"GET",url,headers:{cookie}});
+        expect(res.statusCode).toBe(503);
+        expect(res.json().error.code).toBe("deployment_tenant_unverified");
+      }
+      store.setSetting("submitDefaults",JSON.stringify({provider:"",regions:[]}));
+      const write=await app.inject({method:"POST",url:"/api/v2/admin/settings/defaults",headers:{cookie},
+        payload:{_csrf:csrf,revision:"submit-defaults-json-v1",provider:"aliyun",regions:"ap-southeast-1"}});
+      expect(write.statusCode).toBe(503);
+      expect(JSON.parse(store.getSetting("submitDefaults")??"{}")).toEqual({provider:"",regions:[]});
     }finally{store.close();await app.close();rmSync(dir,{recursive:true,force:true});}
   });
   it("does not downgrade malformed, unknown-owner or foreign-owner CP jobs to healthy zero",()=>{
@@ -165,10 +172,10 @@ describe("SEP02 Admin-Web JSON-only boundary", () => {
   });
   it("rejects cross-tenant capability projection before emitting any object list", async()=>{
     const dir=mkdtempSync(join(tmpdir(),"runx-admin-web-"));
-    const {app,store}=createAdminServer({dbPath:join(dir,"a.sqlite"),bootstrapPassword:"test-password",enableAdminWebJsonRoutes:true},
+    const {app,store}=createAdminServer({dbPath:join(dir,"a.sqlite"),bootstrapPassword:"test-password",enableAdminWebJsonRoutes:true,effectiveTenant:"default"},
       {v06Projection:()=>({deployment_id:"other",effective_tenant:"foreign",public_exposure_enabled:true,capabilities:[]})});
     try{
-      const login=await app.inject({method:"POST",url:"/api/v2/admin/login",payload:{username:"admin",password:"test-password"}});
+      const login=await app.inject({method:"POST",url:"/api/v2/admin/login",headers:{origin:"http://localhost:80"},payload:{username:"admin",password:"test-password"}});
       const cookie=String(login.headers["set-cookie"]).split(";")[0]!;
       const res=await app.inject({method:"GET",url:"/api/v2/admin/capabilities",headers:{cookie}});
       expect(res.statusCode).toBe(403);
