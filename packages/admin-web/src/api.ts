@@ -66,10 +66,6 @@ export interface SettingsFeed {
   ok: true; defaults: {provider:string;regions:string[]}; providers:string[];
   schema:{revision:string;fields:readonly {name:string;label:string;kind:"select"|"text"|"checkbox";options?:readonly {value:string;label:string}[]}[]};
 }
-export interface UserRow {username:string;role:AdminRole;disabled:boolean;createdAt:string}
-export interface UsersFeed {ok:true;users:UserRow[];tenant:string;schema:{revision:string;fields:readonly {
-  name:string;label:string;kind:"text"|"password"|"select";required?:boolean;options?:readonly {value:string;label:string}[];
-}[]}}
 export interface TokenRow {id:number;name:string;role:AdminRole;createdAt:string;revoked:boolean}
 export interface TokenFeed {ok:true;tokens:TokenRow[];schema:{revision:string;fields:readonly {
   name:string;label:string;kind:"text"|"select";required?:boolean;options?:readonly {value:string;label:string}[];
@@ -166,9 +162,6 @@ export const api = {
     requestJson<{ok:true;token:string}>("/api/v2/admin/tokens",{method:"POST",body}),
   revokeToken: (id:number,csrf:string) =>
     requestJson<{ok:true}>(`/api/v2/admin/tokens/${id}/revoke`,{method:"POST",body:{_csrf:csrf}}),
-  users: () => requestJson<UsersFeed>("/api/v2/admin/users"),
-  createUser: (body: {_csrf:string;revision:string;username:string;password:string;role:string}) =>
-    requestJson<{ok:true}>("/api/v2/admin/users",{method:"POST",body}),
   audit: () => requestJson<AuditFeed>("/api/v2/admin/audit"),
   settings: () => requestJson<SettingsFeed>("/api/v2/admin/settings/defaults"),
   saveSettings: (body: { _csrf: string; revision: string; provider: string; regions: string; confirmReplaceStale: boolean }) =>
