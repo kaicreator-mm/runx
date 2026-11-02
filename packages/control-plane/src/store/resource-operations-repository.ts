@@ -25,6 +25,7 @@ import type {
   ImageReadyPublicationInput,
   ImageReadyPublicationResult,
   ResourceOperationListQuery,
+  ResourceOperationOutputUpdateInput,
   ResourceOperationTransitionInput,
 } from "./store-contract.ts";
 import { StoreUnitOfWork } from "./unit-of-work.ts";
@@ -171,6 +172,57 @@ export class ResourceOperationsRepository {
       requestKey,
     );
     return row ? rowToResourceOperation(row) : undefined;
+  }
+
+  /**
+   * Guarded provider-result metadata update while RUNNING. This persists
+   * externally created image/instance identities without pretending the
+   * provider operation has reached a terminal state. Existing keys are
+   * immutable; identical retries are idempotent.
+   */
+  updateResourceOperationOutput(input: ResourceOperationOutputUpdateInput): ResourceOperationRecord {
+    if (input.output == null || typeof input.output !== "object" || Array.isArray(input.output)) {
+      throw new EcfError("validation", "resource operation output update must be a JSON object");
+    }
+    let incoming: string;
+    try {
+      incoming = JSON.stringify(input.output);
+    } catch {
+      throw new EcfError("validation", "resource operation output update is not serializable");
+    }
+    return this.uow.immediate(() => {
+      const current = readOperation(this.uow, input.opId);
+      this.assertTransitionGuard(current, {
+        tenant: input.tenant,
+        inputFingerprint: input.inputFingerprint,
+        operationToken: input.operationToken,
+        from: input.expectedStatus,
+      });
+      const existing = current.output != null && typeof current.output === "object" && !Array.isArray(current.output)
+        ? current.output as Record<string, unknown>
+        : {};
+      for (const [key, value] of Object.entries(input.output)) {
+        if (Object.hasOwn(existing, key) && JSON.stringify(existing[key]) !== JSON.stringify(value)) {
+          throw new EcfError("conflict", `resource operation output field ${key} is already bound to a different provider result`);
+        }
+      }
+      const merged = { ...existing, ...input.output };
+      const changes = this.uow.run(
+        `UPDATE resource_operations SET output_json = ?, updated_at = ?
+         WHERE op_id = ? AND tenant = ? AND input_fingerprint = ? AND operation_token = ? AND status = ?`,
+        JSON.stringify(merged),
+        input.updatedAt,
+        input.opId,
+        input.tenant,
+        input.inputFingerprint,
+        input.operationToken,
+        input.expectedStatus,
+      );
+      if (changes !== 1) {
+        throw new EcfError("conflict", "guarded resource operation output update mutated zero rows");
+      }
+      return readOperation(this.uow, input.opId);
+    });
   }
 
   transitionResourceOperation(input: ResourceOperationTransitionInput): ResourceOperationRecord {
