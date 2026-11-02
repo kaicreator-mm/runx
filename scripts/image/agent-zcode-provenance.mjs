@@ -654,6 +654,7 @@ export function selftest() {
     region: "ap-southeast-1",
     image_id: id,
     size_gib: size,
+    status: "Available",
     boot_mode: "UEFI",
     creation_time: stamp,
     build_path: path,
