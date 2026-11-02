@@ -64,4 +64,27 @@ describe("Admin-Web SSH keys: no private key / unauthorized runtime side effect"
       expect(remove).toHaveBeenCalledTimes(1);
     }finally{store.close();await app.close();rmSync(dir,{recursive:true,force:true});}
   });
+  it("does not expose or mutate global SSH keys outside the effective tenant",async()=>{
+    const dir=mkdtempSync(join(tmpdir(),"runx-ssh-tenant-"));
+    const list=vi.fn(()=>[]),add=vi.fn(async()=>{}),remove=vi.fn(async()=>{}),setDefault=vi.fn(async()=>{});
+    const {app,store}=createAdminServer({dbPath:join(dir,"a.sqlite"),bootstrapPassword:"test-password",
+      enableAdminWebJsonRoutes:true,effectiveTenant:"other-tenant"},{
+      sshKeys:{list,add,remove,setDefault,resolvePublicKey:()=>undefined},
+    });
+    try{
+      const login=await app.inject({method:"POST",url:"/api/v2/admin/login",
+        headers:{origin:"http://localhost:80"},payload:{username:"admin",password:"test-password"}});
+      const cookie=String(login.headers["set-cookie"]).split(";")[0]!;
+      const boot=await app.inject({method:"GET",url:"/api/v2/admin/bootstrap",headers:{cookie}});
+      const csrf=boot.json().csrfToken as string;
+      const read=await app.inject({method:"GET",url:"/api/v2/admin/ssh-keys",headers:{cookie}});
+      expect(read.statusCode).toBe(503);
+      const write=await app.inject({method:"POST",url:"/api/v2/admin/ssh-keys",headers:{cookie},
+        payload:{_csrf:csrf,revision:"ssh-key-json-v1",name:"ops",publicKey:"ssh-ed25519 "+"A".repeat(44),makeDefault:false}});
+      expect(write.statusCode).toBe(503);
+      expect(list).not.toHaveBeenCalled();expect(add).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();expect(setDefault).not.toHaveBeenCalled();
+    }finally{store.close();await app.close();rmSync(dir,{recursive:true,force:true});}
+  });
+
 });
