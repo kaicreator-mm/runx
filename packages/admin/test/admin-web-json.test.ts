@@ -39,6 +39,11 @@ describe("SEP02 Admin-Web JSON-only boundary", () => {
         payload:{username:"admin",password:"valid-password-for-test"}});
       expect(logged.statusCode).toBe(200);
       expect(logged.headers["content-type"]).toContain("application/json");
+      const secureLogged=await app.inject({method:"POST",url:"/api/v2/admin/login",
+        headers:{origin:"https://localhost:80",host:"localhost:80","x-forwarded-proto":"https"},
+        payload:{username:"admin",password:"valid-password-for-test"}});
+      expect(secureLogged.statusCode).toBe(200);
+      expect(String(secureLogged.headers["set-cookie"])).toContain("Secure");
       const cookie=String(logged.headers["set-cookie"]).split(";")[0]!;
       expect(cookie).toMatch(/^ecf_session=/);
       expect(JSON.stringify(logged.json())).not.toContain("valid-password-for-test");
