@@ -524,7 +524,7 @@ export function createNodeImageAdmin(
               enforcement: "both",
               billing: "spot",
               interruptible: true,
-              expires_at: new Date(Date.now() + 90 * 60_000).toISOString().replace(/\\.\\d{3}Z$/, "Z"),
+              expires_at: new Date(Date.now() + 90 * 60_000).toISOString().replace(/\.\d{3}Z$/, "Z"),
               idempotency_key: `bake:${operation.op_id}`,
               state: "Acquiring",
               created_at: nowIso(),
@@ -550,7 +550,7 @@ export function createNodeImageAdmin(
                 "set -e",
                 input.script ?? "echo no-customization > /root/.ecf-bake-done",
                 "sync",
-              ].join("\\n"),
+              ].join("\n"),
               purpose: "job",
             });
             uncertain = true;
