@@ -26,7 +26,7 @@ describe("Admin-Web physically separate frontend",()=>{
       }
     }
   });
-  it("forwards client IP/protocol only through the loopback backend trust boundary",()=>{
+  it("forwards the immediate proxy peer and HTTP scheme through the loopback backend trust boundary",()=>{
     const server=readFileSync(join(root,"scripts","serve.mjs"),"utf8");
     const backend=readFileSync(join(root,"..","admin","src","server.ts"),"utf8");
     expect(server).toContain('"x-forwarded-for": req.socket.remoteAddress');
