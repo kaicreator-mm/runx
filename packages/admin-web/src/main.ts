@@ -1,5 +1,5 @@
 import { api, ApiFailure } from "./api.js";
-import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed, UsersFeed, TokenFeed, WoodpeckerStatus, ImagesFeed, CiConnectionFeed, SshKeyFeed, JobDetailFeed, JobLogsFeed, PoolFeed } from "./api.js";
+import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed, TokenFeed, WoodpeckerStatus, ImagesFeed, CiConnectionFeed, SshKeyFeed, JobDetailFeed, JobLogsFeed, PoolFeed } from "./api.js";
 import { renderUiForm } from "./form.js";
 import { projectEnvironments } from "./environment-projection.js";
 import { projectAdminSearch, validSearchQuery } from "./search.js";
@@ -7,9 +7,9 @@ import { projectAdminSearch, validSearchQuery } from "./search.js";
 const root = document.querySelector<HTMLElement>("#app");
 if (!root) throw Error("Admin-Web root not found");
 let session: Bootstrap | null = null;
-type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit" | "/resources" | "/users" | "/environments" | "/executions" | "/tokens" | "/integrations" | "/images" | "/ssh-keys" | "/pool" | "/search";
+type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit" | "/resources" | "/environments" | "/executions" | "/tokens" | "/integrations" | "/images" | "/ssh-keys" | "/pool" | "/search";
 const ROUTES: Readonly<Record<Route,string>> = {
-  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease", "/users": "用户管理", "/environments": "环境", "/executions": "执行历史", "/tokens": "API Tokens", "/integrations": "Woodpecker", "/images": "镜像管理", "/ssh-keys": "SSH 公钥", "/pool": "固定资源池", "/search": "搜索",
+  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease", "/environments": "环境", "/executions": "执行历史", "/tokens": "API Tokens", "/integrations": "Woodpecker", "/images": "镜像管理", "/ssh-keys": "SSH 公钥", "/pool": "固定资源池", "/search": "搜索",
 };
 function node<K extends keyof HTMLElementTagNameMap>(tag: K,text?:string,className?:string): HTMLElementTagNameMap[K] {
   const el=document.createElement(tag);
@@ -79,7 +79,7 @@ function shell(context:Bootstrap):HTMLElement {
   const nav=node("nav");nav.setAttribute("aria-label","管理导航");
   for(const [route,label] of Object.entries(ROUTES)) {
     if(route==="/capabilities"&&!context.capabilities.v06Projection)continue;
-    if((route==="/audit"||route==="/users")&&context.principal.role!=="admin")continue;
+    if(route==="/audit"&&context.principal.role!=="admin")continue;
     if(route==="/tokens"&&context.principal.role==="viewer")continue;
     const b=node("button",label);b.type="button";
     b.setAttribute("data-route",route);
@@ -607,31 +607,6 @@ async function tokens(main:HTMLElement):Promise<void> {
     panel.append(formPanel);
   });
 }
-async function users(main:HTMLElement):Promise<void> {
-  main.append(node("h1","用户管理"));
-  const panel=node("section");main.append(panel);
-  await requireData<UsersFeed>(panel,api.users,feed=>{
-    if(!Array.isArray(feed.users)||!feed.schema?.revision)throw Error("invalid_users");
-    panel.replaceChildren(node("p",`当前租户：${feed.tenant}；只显示本租户成员。`,"muted"),
-      renderTable(["用户名","角色","状态","创建时间"],feed.users.map(u=>
-        [u.username,u.role,u.disabled?"已禁用":"启用",u.createdAt])));
-    const formPanel=node("div",undefined,"panel");
-    formPanel.append(node("h2","创建租户内用户"));
-    const feedback=node("p");feedback.setAttribute("role","status");
-    formPanel.append(renderUiForm({id:"user_create",title:"创建用户",fields:feed.schema.fields},
-      "创建用户",async values=>{
-        try {
-          await api.createUser({_csrf:session!.csrfToken!,revision:feed.schema.revision,
-            username:values.username??"",password:values.password??"",role:values.role??""});
-          main.replaceChildren();await users(main); // refresh from API without echoing the submitted password
-        }catch(error){
-          feedback.className="error";feedback.textContent=error instanceof ApiFailure
-            ? `创建失败（${error.code}）。`:"网络异常，请重新核对实际用户列表。";
-        }
-      }));
-    formPanel.append(feedback);panel.append(formPanel);
-  });
-}
 async function audit(main:HTMLElement):Promise<void> {
   main.append(node("h1","审计日志"));
   const panel=node("section");main.append(panel);
@@ -646,7 +621,7 @@ async function renderRoute():Promise<void> {
   if(!context){ loginView();return; }
   const route=window.location.pathname as Route;
   const safeRoute=(route in ROUTES && (route!=="/capabilities"||context.capabilities.v06Projection) &&
-    (!["/audit","/users"].includes(route)||context.principal.role==="admin") &&
+    (route!=="/audit"||context.principal.role==="admin") &&
     (route!=="/tokens"||context.principal.role!=="viewer"))
     ? route:"/";
   const layout=shell(context);
@@ -672,7 +647,6 @@ async function renderRoute():Promise<void> {
   else if(safeRoute==="/settings")await settings(main);
   else if(safeRoute==="/ssh-keys")await sshKeys(main);
   else if(safeRoute==="/audit")await audit(main);
-  else if(safeRoute==="/users")await users(main);
   else if(safeRoute==="/tokens")await tokens(main);
   else if(safeRoute==="/integrations")await integrations(main);
   else if(safeRoute==="/capabilities")await capabilities(main);
