@@ -35,6 +35,13 @@ describe("Admin-Web SSH keys: no private key / unauthorized runtime side effect"
       expect(initial.statusCode).toBe(200);
       expect(initial.json()).toMatchObject({ok:true,keys:[{name:"env-key",source:"env",isDefault:true}]});
       expect(initial.body).not.toContain("PRIVATE KEY");
+      const bearer=store.createApiToken("ssh-bearer","admin","default").token;
+      const bearerWrite=await app.inject({method:"POST",url:"/api/v2/admin/ssh-keys",
+        headers:{authorization:"Bearer "+bearer},
+        payload:{revision:"ssh-key-json-v1",name:"bearer-key",publicKey:keyValue,makeDefault:false}});
+      expect(bearerWrite.statusCode).toBe(403);
+      expect(bearerWrite.json().error.code).toBe("session_required");
+      expect(add).not.toHaveBeenCalled();
       const noCsrf=await app.inject({method:"POST",url:"/api/v2/admin/ssh-keys",
         headers:{cookie},payload:{revision:"ssh-key-json-v1",name:"test-key",
           publicKey:keyValue,makeDefault:false}});
