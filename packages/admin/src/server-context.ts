@@ -114,6 +114,8 @@ export interface AdminServerContext {
   cp: AdminCpPorts;
   /** Bearer/session trust boundary — the ONLY authentication path. */
   requireRole(min: AdminRole): (req: FastifyRequest, reply: FastifyReply) => AuthCtx | undefined;
+  /** Enforces existing identity, role, tenant and CSRF with JSON-only denials. */
+  requireJsonRole(min: AdminRole): (req: FastifyRequest, reply: FastifyReply) => AuthCtx | undefined;
   /** S01 deployment-effective tenant pin — every role, no admin widening. */
   tenantFilter(auth: AuthCtx): string;
   /** operator-or-above role gate (view-level action visibility). */

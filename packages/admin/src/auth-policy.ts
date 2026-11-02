@@ -48,6 +48,8 @@ export interface AdminAuthPolicy {
   authFrom(req: FastifyRequest): AuthCtx | undefined;
   /** Trust boundary: authentication → role → CSRF. Sends the denial itself. */
   requireRole(min: AdminRole): (req: FastifyRequest, reply: FastifyReply) => AuthCtx | undefined;
+  /** JSON API authorization: same identity, role and CSRF, never HTML/redirect. */
+  requireJsonRole(min: AdminRole): (req: FastifyRequest, reply: FastifyReply) => AuthCtx | undefined;
   /** S01 deployment-effective tenant pin (single statement, no widening). */
   tenantFilter(auth: AuthCtx): string;
   /** Typed 403 SSR page for underprivileged principals. */
@@ -118,6 +120,28 @@ export function createAdminAuthPolicy(store: AdminStore): AdminAuthPolicy {
     };
   }
 
+  function requireJsonRole(min: AdminRole) {
+    return (req: FastifyRequest, reply: FastifyReply): AuthCtx | undefined => {
+      const auth = authFrom(req);
+      if (!auth) {
+        void reply.status(401).send({ ok: false, error: { code: "unauthorized" } });
+        return undefined;
+      }
+      if (!isAdminRole(auth.user.role) || ROLE_RANK[auth.user.role] < ROLE_RANK[min]) {
+        void reply.status(403).send({ ok: false, error: { code: "forbidden" } });
+        return undefined;
+      }
+      if (auth.via === "session" && req.method !== "GET" && req.method !== "HEAD") {
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        if (body["_csrf"] !== auth.csrf) {
+          void reply.status(403).send({ ok: false, error: { code: "csrf_forbidden" } });
+          return undefined;
+        }
+      }
+      return auth;
+    };
+  }
+
   // S01 (#275): the pin applies to EVERY role — admin no longer widens tenant
   // reach at the admin plane (deployment-effective principal).
   function tenantFilter(auth: AuthCtx): string {
@@ -135,5 +159,5 @@ export function createAdminAuthPolicy(store: AdminStore): AdminAuthPolicy {
     store.addAudit(auth.user.username, action, target, detail);
   };
 
-  return { authFrom, requireRole, tenantFilter, page403, csrfField, audit };
+  return { authFrom, requireRole, requireJsonRole, tenantFilter, page403, csrfField, audit };
 }
