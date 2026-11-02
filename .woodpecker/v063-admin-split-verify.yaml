@@ -2,14 +2,14 @@
 # Non-root test sandbox mirrors the known-good v063 Admin UI CI layout.
 when:
   - event: push
-    branch: feature/v0.6.3-admin-frontend-backend-split-r0
+    branch: web/v0.6.3-sep0203-base-web-r1
 
 steps:
   - name: json-web-boundary
     image: /bin/bash
     commands:
       - test "$CI_REPO" = "kaicreator-mm/runx"
-      - test "$CI_COMMIT_BRANCH" = "feature/v0.6.3-admin-frontend-backend-split-r0"
+      - test "$CI_COMMIT_BRANCH" = "web/v0.6.3-sep0203-base-web-r1"
       - test "$(git rev-parse HEAD)" = "$CI_COMMIT_SHA"
       - 'node -e "process.exit(parseInt(process.versions.node, 10) >= 24 ? 0 : 1)"'
       - export COREPACK_ENV_FILE=0 COREPACK_NPM_REGISTRY=http://host.docker.internal:14873 npm_config_registry=http://host.docker.internal:14873
