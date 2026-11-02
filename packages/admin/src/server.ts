@@ -218,7 +218,7 @@ export function createAdminServer(
     const auth = requireRole(minRole)(request, reply);
     return auth === undefined ? undefined : { role: auth.user.role, tenant: auth.user.tenant };
   });
-  const app = Fastify({ logger: false, trustProxy: ["127.0.0.1", "::1", "::ffff:127.0.0.1"] });
+  const app = Fastify({ logger: false, ...(config.enableAdminWebJsonRoutes ? { trustProxy: ["127.0.0.1", "::1", "::ffff:127.0.0.1"] } : {}) });
   // 审计页固定在导航里（pages.ts 的 NAV 为只读共享层，经 extraNav 追加到末尾）。
   const extraNav: { href: string; label: string; key: string }[] = [{ href: "/audit", label: "审计", key: "audit" }];
   if (runtime.selfTest) extraNav.push({ href: "/selftest", label: "自检", key: "selftest" });
