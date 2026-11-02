@@ -3,10 +3,10 @@
 | field | value |
 |---|---|
 | Task | [#650](https://github.com/kaicreator-mm/runx/issues/650) A01 `official-zcode-agent-image` (root; parent #631/#633; resolves #634 mechanism) |
-| Dispatch / Claim | `runx-v063-A01-local-builder-r1`; Inbox pickup `6548375109` → formal `DISPATCH_CLAIMED` `6548383583` (read back unique; attempt `zcode-local-v063a01-20261031T195600Z-k8q2`, notification `6547691667`) |
-| Baseline | `version/v0.6.3` @ `100dcf44a126669f92ba744a8e90a7cec92165cb`; JIT branch `task/v0.6.3-a01-official-agent-image-r1` @ pack pin `c9663d8e716d22b37a294cfd9c6d70581c053caa` (single-file MANIFEST on top of the baseline) |
+| Execution authorization | Owner directive in #650 comment `6572589904` authorizes Web to repair within the unchanged frozen four-file write set despite the v4.18 profile gap; this is not a fabricated or retroactively accepted WEB Dispatch |
+| Baseline | `version/v0.6.3` @ `5b451d0b162b58548b37f034f6fcede7a7a5e20a`; Web repair branch `web/v0.6.3-a01-provenance-hardening-r2` |
 | Frozen refs | TASK-PACKS blob `add2117e1b5279bac9449b4e472bdf292a9ee120`, TASK-DAG blob `fa82c06c1617b6ab79c567d347732597aec8eaca`, pack `runx-v063-A01-local-builder-r1` (`claim_status=NOT_CLAIMED` at admission, native `blocked_by=[]` re-read empty) |
-| Role | builder (LOCAL_BUILDER / LOCAL); review policy `required` — independent Reviewer + exact PR SHA is the next routed step |
+| Role | WEB_BUILDER owns source and deterministic fixtures; LOCAL_VALIDATION only for genuine environment-specific validation after stable Exact SHA; independent Review remains required |
 | Write set | `scripts/image/agent-zcode-build.mjs`, `scripts/image/agent-zcode-provenance.mjs`, `packages/cli/src/agent-image-recipe.ts`, `verify/v0.6.3/agent-image/README.md` (all new files; no other path touched) |
 
 ## What was built
@@ -18,14 +18,13 @@ A01 chain avoids that layer entirely and proves size attribution with provider-l
 evidence:
 
 1. **Recipe contract** (`packages/cli/src/agent-image-recipe.ts`) — zod schemas for the
-   pinned recipe (publisher-verified Alpine cloud base per the I001 trust model, official
-   Node 24 musl tarball, official ZCode artifact from `https://zcode.z.ai/en#all-downloads`),
-   the three-layer `ImageSizeEvidence` record, the fail-closed
-   `classifyImageSizeDiscrepancy` attribution core (verdicts `consistent_small`,
-   `disk_size_bound`, `snapshot_full_disk`, `unexpected_expansion`,
-   `insufficient_evidence`), the `assertConsistentSmall` registration gate and
-   `buildAgentImageRevision` emitting a `NodeImageRevision` (§12.2,
-   `system_disk_gib` pinned to the §7.5 target of 5).
+   pinned recipe and a complete image/snapshot evidence contract. Every
+   `DiskDeviceMapping` must map one-to-one to a `DescribeSnapshots` record;
+   A01 accepts exactly one system disk and no data disks. Import-path
+   `consistent_small` requires the image, mapping and snapshot source-disk
+   capacity to agree with the requested 5 GiB floor, and the full snapshot data
+   size to remain within that bound. `assertConsistentSmall` remains the
+   fail-closed `NodeImageRevision` registration gate (§12.2 / §7.5).
 2. **Build recipe driver** (`scripts/image/agent-zcode-build.mjs`, dependency-free) —
    `plan` emits the exact 8-step E3 command list with every pin (fetch+gpg-verify base
    before mutation, sha256-gated Node/AppImage, chroot install, secret-hygiene scrub,
@@ -33,17 +32,64 @@ evidence:
    `verify-artifact` is the fail-closed sha256 gate over downloaded bytes; `selftest`
    is the deterministic fixture gate (Node ≥ 24 required).
 3. **Provider provenance driver** (`scripts/image/agent-zcode-provenance.mjs`,
-   dependency-free) — `collect` gathers the three layers from live Aliyun APIs
-   (DescribeImages size GiB, DescribeSnapshots bytes→GiB, DescribeDisks source system
-   disk; credentials never recorded), `parse-df` turns an in-guest `df -BG /` transcript
-   into `guest-report.json`, `attribute` classifies OFFLINE and **exit 2 fails closed**
-   when any layer is missing; `selftest` replays the exact #634 shape (requested 5 /
-   guest fs 3 used 1 / image 40 / snapshot 40 → `snapshot_full_disk` +
-   `disk_floor_override`, snapshot cost 40 GiB × unit price) and the A01 import shape
-   (image 5 == import floor 5 → `consistent_small`, used bytes irrelevant).
+   dependency-free) — `collect` records every image disk mapping and every matching
+   snapshot, verifies the returned ID set is complete, and reads the documented
+   Aliyun fields: `SourceDiskSize` (GiB) and `FullSnapshotSizeInBytes` (bytes).
+   It never reads a nonexistent `Snapshot.Size` field or silently chooses
+   `Snapshot[0]`. CreateImage attribution requires `DescribeDisks` system-disk
+   evidence; guest filesystem size is not a substitute. Credentials are never
+   recorded. `parse-df` records guest filesystem context; `attribute` is offline
+   and fail-closed.
 4. This README binds the evidence and the NOT_RUN disclosures.
 
-## Deterministic gates — executed locally (Windows, Node v24.21.0, 2026-10-31)
+## R2 source hardening — Web implementation in progress
+
+Current candidate branch: `web/v0.6.3-a01-provenance-hardening-r2`, based on
+`version/v0.6.3@5b451d0b162b58548b37f034f6fcede7a7a5e20a`.
+
+- **P1 snapshot attribution:** image metadata alone can no longer produce
+  `consistent_small`. The full `DiskDeviceMappings` set must match the
+  complete snapshot evidence one-to-one. The system mapping's `Size` and
+  snapshot `SourceDiskSize` are logical capacities in GiB; the snapshot's
+  `FullSnapshotSizeInBytes` is the data-size/cost evidence in bytes.
+- **P1 command injection:** Node must be an exact stable 24.x.y pin; ZCode
+  version, official publisher host and exact version/architecture path are
+  validated; Alpine must use the official host/path. All recipe-controlled
+  command arguments are shell-quoted before a plan is emitted.
+- **P2 source disk:** CreateImage collection requires `--instance-id` and
+  attribution requires the actual `DescribeDisks` system-disk record.
+- **P2 all snapshots:** collector uses bounded ID batches plus `NextToken`,
+  verifies every requested ID is returned exactly once, and writes the complete
+  set to `snapshots.json`. The A01 recipe fails closed on extra data-disk
+  mappings instead of silently ignoring them.
+
+Regression fixtures now include image=5 GiB / requested=5 GiB /
+full-snapshot-data=40 GiB, missing CreateImage source-disk evidence, incomplete
+snapshot mapping, extra data-disk mapping, non-publisher URLs and shell-shaped
+recipe values.
+
+**Current-candidate gates:** Node 24 AST/syntax, typecheck, deterministic
+selftests, full tests/build and Woodpecker are **NOT_RUN** for the R2 source
+candidate. They must be executed against the exact candidate SHA in order:
+syntax/typecheck preflight → focused/full tests/build → Woodpecker. No prior
+SHA result is inherited.
+
+## Aliyun evidence field units
+
+- [DescribeImages](https://www.alibabacloud.com/help/en/ecs/developer-reference/api-ecs-2014-05-26-describeimages):
+  `Image.Size` and `DiskDeviceMapping.Size` are GiB; when data disks exist,
+  `Image.Size` describes only the system-disk snapshot.
+- [DescribeSnapshots](https://www.alibabacloud.com/help/en/ecs/developer-reference/api-ecs-2014-05-26-describesnapshots):
+  `SourceDiskSize` is GiB and `FullSnapshotSizeInBytes` is bytes.
+  `SnapshotIds` accepts up to 100 IDs and the API supports `NextToken`.
+
+The evidence directory now contains `image.json`, `snapshots.json`,
+`disk.json` (optional for ImportImage, required for CreateImage),
+`meta.json`, `guest-report.json`, and the generated `attribution.json`.
+The old single-object `snapshot.json` format is not accepted because it cannot
+prove that every mapped snapshot was collected.
+
+## Historical deterministic gates — pre-hardening source SHA (Windows, Node v24.21.0, 2026-10-31)
 
 | gate | command | result |
 |---|---|---|
@@ -60,7 +106,7 @@ sha256 `34ab095a…`; ZCode AppImage 3.16.3 URL pinned, sha256 zeroed placeholde
 **local test input, not committed evidence** — the committed recipe state intentionally
 fail-closes `plan` until the real digest is measured (see NOT_RUN).
 
-## NOT_RUN (no unexecuted gate counts as PASS)
+## Historical NOT_RUN disclosures and current E3 requirements (no unexecuted gate counts as PASS)
 
 | item | why | route |
 |---|---|---|
@@ -82,6 +128,4 @@ node scripts/image/agent-zcode-build.mjs verify-artifact --recipe <recipe.json> 
 node scripts/image/agent-zcode-provenance.mjs attribute --evidence <dir> [--unit-price-per-gib-month <p>]
 ```
 
-Evidence dir contract: `image.json`, `snapshot.json`, `disk.json` (optional), `meta.json`
-from `collect`; `guest-report.json` from `parse-df`; `attribution.json` written by
-`attribute`. No credentials are ever written or printed.
+Evidence dir contract: `image.json`, `snapshots.json`, `disk.json` (optional for ImportImage, required for CreateImage), and `meta.json` from `collect`; `guest-report.json` from `parse-df`; `attribution.json` written by `attribute`. No credentials are ever written or printed.
