@@ -171,6 +171,22 @@ describe("M03 resource-operation journal: claim fingerprint + typed transitions"
       const started = ops.startImageBuild({ tenant: "t-image", opId: operation.op_id, operationToken: "tok-1", updatedAt: T1 });
       expect(started.status).toBe("RUNNING");
 
+      const providerResult = ops.recordImageBuildProviderResult({
+        tenant: "t-image", opId: operation.op_id, operationToken: "tok-1",
+        imageId: "m-image-1", instanceId: "i-image-1", updatedAt: T2,
+      });
+      expect(providerResult.status).toBe("RUNNING");
+      expect(providerResult.output).toMatchObject({ image_id: "m-image-1", instance_id: "i-image-1" });
+      // Identical provider-result retries are idempotent; conflicting identities fail closed.
+      expect(ops.recordImageBuildProviderResult({
+        tenant: "t-image", opId: operation.op_id, operationToken: "tok-1",
+        imageId: "m-image-1", updatedAt: T2,
+      }).output).toMatchObject({ image_id: "m-image-1", instance_id: "i-image-1" });
+      expect(ecfCode(capture(() => ops.recordImageBuildProviderResult({
+        tenant: "t-image", opId: operation.op_id, operationToken: "tok-1",
+        imageId: "m-other", updatedAt: T2,
+      })))).toBe("conflict");
+
       // A forged token on the same move fails closed without mutating.
       expect(
         ecfCode(capture(() => ops.markImageBuildOutcomeUnknown({ tenant: "t-image", opId: operation.op_id, operationToken: "forged", reason: "x" }))),
