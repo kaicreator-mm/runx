@@ -52,10 +52,10 @@ Current source candidate:
 
 - PR: [#763](https://github.com/kaicreator-mm/runx/pull/763) (Draft; base `version/v0.6.3`)
 - Branch: `web/v0.6.3-a01-provenance-hardening-r2`
-- Exact HEAD: `9eada46bf7d3d9718383bdfeab7af95a82214765`
-- Tree: `46b34ac2c14b8269c44b398fad988aacc3a8ed0d`
 - Base: `version/v0.6.3@5b451d0b162b58548b37f034f6fcede7a7a5e20a`
-- Diff: exactly the four frozen #650 paths; no deletions or out-of-scope paths.
+- The code-validation anchor is exact SHA `9eada46bf7d3d9718383bdfeab7af95a82214765` / Tree `46b34ac2c14b8269c44b398fad988aacc3a8ed0d`.
+- A documentation-only follow-up reconciles this README with the completed validation/provenance receipts. That follow-up is not yet locally revalidated; the live PR #763 HEAD/Tree is authoritative and must be read back for the next validation/review handoff.
+- The complete PR diff remains limited to the four frozen #650 paths; no deletions or out-of-scope paths.
 
 ### Implemented source safeguards
 
@@ -89,7 +89,7 @@ Read-only provenance receipt: [#650 comment 6585623778](https://github.com/kaicr
 
 ### Current review and remaining E3 gates
 
-- Independent exact-SHA R2 review is requested at [#650 comment 6596333522](https://github.com/kaicreator-mm/runx/issues/650#issuecomment-6596333522); it must use a reviewer distinct from Builder and Validator.
+- Independent exact-SHA R2 review remains required for the live PR #763 HEAD after the documentation-only follow-up has passed its exact-SHA preflight/validation. Reviewer must be distinct from Builder and Validator; prior review requests on older SHAs are superseded.
 - Linux qcow2 build, real ImportImage, fresh boot, guest secret scan, live provider `collect` + `attribute`, and real cloud E3 remain **NOT_RUN**.
 - No NodeImageRevision registration is permitted until live provider evidence returns `consistent_small`.
 - Existing image `runx-agent-zcode-min-3.14.3-r1` must be preserved until replacement acceptance and separate cleanup authorization.
@@ -147,7 +147,7 @@ the artifact and verify it against that measured digest before building.
 ```sh
 # 1. re-fetch and verify the official artifact against the previously measured transport pin
 curl -fsSLo ZCode.AppImage 'https://cdn-zcode.z.ai/zcode/electron/releases/3.16.3/linux-x64/ZCode-3.16.3-linux-x64.AppImage'
-printf '%s  %s\\n' '49d007647b831ee5220ee34d097e038fb89a2df2c686b97aa3b6b02e7d0a0ba2' ZCode.AppImage | sha256sum -c -
+printf '%s  %s\n' '49d007647b831ee5220ee34d097e038fb89a2df2c686b97aa3b6b02e7d0a0ba2' ZCode.AppImage | sha256sum -c -
 # Supply that exact measured digest as recipe.zcode.sha256; a mismatch is a hard stop.
 node scripts/image/agent-zcode-build.mjs plan --recipe <recipe.json>
 node scripts/image/agent-zcode-build.mjs verify-artifact --recipe <recipe.json> --file ZCode.AppImage
