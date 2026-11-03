@@ -1,5 +1,5 @@
 import { api, ApiFailure } from "./api.js";
-import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed, UsersFeed, TokenFeed, WoodpeckerStatus } from "./api.js";
+import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed, UsersFeed, TokenFeed, WoodpeckerStatus, CiConnectionFeed } from "./api.js";
 import { renderUiForm } from "./form.js";
 import { projectEnvironments } from "./environment-projection.js";
 
@@ -203,14 +203,71 @@ async function environments(main:HTMLElement,executionView:boolean):Promise<void
   });
 }
 async function integrations(main:HTMLElement):Promise<void> {
-  main.append(node("h1","集成与自动扩缩容"));
-  const panel=node("section");main.append(panel);
-  await requireData<WoodpeckerStatus>(panel,api.woodpeckerStatus,result=>{
+  main.append(node("h1","Woodpecker 集成"));
+  const status=node("section"),settingsPanel=node("section",undefined,"panel");
+  main.append(status,settingsPanel);
+  await requireData<WoodpeckerStatus>(status,api.woodpeckerStatus,result=>{
     const running=result.scalerRunning===null?"未知 / 未注入":result.scalerRunning?"运行中":"已停止";
     const configured=result.configured==="yes"?"已配置":result.configured==="no"?"未配置":"配置不可验证";
-    panel.replaceChildren(node("p","以下状态来自后端；不显示 API Token、Agent 密钥、运行日志或模拟成功。","muted"),
-      metric("Woodpecker 连接",configured),metric("扩缩容服务",running),
-      metric("执行器 Lease","未知 / 待权威控制面读取"));
+    const cards=node("div",undefined,"cards");
+    cards.append(metric("连接配置",configured),metric("扩缩容",running),
+      metric("执行器租约","未知 / 待控制面确认"));
+    status.replaceChildren(cards);
+    if(session?.principal.role!=="admin")return;
+    if(result.scalerRunning===null){
+      status.append(node("p","当前部署未提供可控的扩缩容组件。","muted"));return;
+    }
+    const action=node("button",result.scalerRunning?"停止扩缩容":"启动扩缩容");
+    const feedback=node("p");feedback.setAttribute("role","status");
+    action.addEventListener("click",()=>{
+      const start=!result.scalerRunning;
+      if(!window.confirm(start?"确认启动 Woodpecker 自动扩缩容？":"确认停止 Woodpecker 自动扩缩容？"))return;
+      action.disabled=true;
+      void (start?api.startWoodpeckerScaler(session!.csrfToken!):
+        api.stopWoodpeckerScaler(session!.csrfToken!)).then(async()=>{
+        main.replaceChildren();await integrations(main);
+      }).catch(e=>{
+        feedback.className="error";
+        feedback.textContent=e instanceof ApiFailure?
+          `命令结果未确认（${e.code}）。请重新获取权威状态。`:
+          "控制面不可用；请重新获取权威状态。";
+        action.disabled=false;
+      });
+    });
+    status.append(action,feedback);
+  });
+  await requireData<CiConnectionFeed>(settingsPanel,api.woodpeckerSettings,result=>{
+    const values=result.values;
+    settingsPanel.replaceChildren(node("h2","CI 连接设置"),
+      node("p","管理 Token 和 Agent 密钥不从服务器回显；留空表示保留原值。","muted"),
+      metric("管理 Token",values.apiTokenConfigured?"已配置":"未配置"),
+      metric("预分配 Agent Tokens",values.preProvisionedTokensConfigured?"已配置":"未配置"));
+    if(session?.principal.role!=="admin"){
+      settingsPanel.append(node("p","当前角色只有读取权限。","muted"));return;
+    }
+    const initial={
+      serverUrl:values.serverUrl,agentServerUrl:values.agentServerUrl,
+      agentImage:values.agentImage,
+    };
+    const feedback=node("p");feedback.setAttribute("role","status");
+    const form=renderUiForm({id:"woodpecker_connection",title:"配置连接",
+      fields:result.schema.fields},"保存连接",async values=>{
+      try{
+        await api.saveWoodpeckerSettings({
+          _csrf:session!.csrfToken!,revision:result.schema.revision,
+          serverUrl:values.serverUrl??"",agentServerUrl:values.agentServerUrl??"",
+          agentImage:values.agentImage??"",apiToken:values.apiToken??"",
+          preProvisionedTokens:values.preProvisionedTokens??"",
+        });
+        main.replaceChildren();await integrations(main);
+      }catch(e){
+        feedback.className="error";
+        feedback.textContent=e instanceof ApiFailure?
+          `保存被拒绝（${e.code}）。原配置保持不变。`:
+          "连接异常；无法确认保存结果，请重新读取。";
+      }
+    },initial);
+    settingsPanel.append(form,feedback);
   });
 }
 async function tokens(main:HTMLElement):Promise<void> {

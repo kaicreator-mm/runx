@@ -36,6 +36,14 @@ export interface TokenRow {id:number;name:string;role:AdminRole;createdAt:string
 export interface TokenFeed {ok:true;tokens:TokenRow[];schema:{revision:string;fields:readonly {
   name:string;label:string;kind:"text"|"select";required?:boolean;options?:readonly {value:string;label:string}[];
 }[]}}
+export interface CiConnectionFeed {
+  ok:true; configured:boolean;
+  values:{serverUrl:string;agentServerUrl:string;agentImage:string;
+    apiTokenConfigured:boolean;preProvisionedTokensConfigured:boolean};
+  schema:{revision:string;fields:readonly {
+    name:string;label:string;kind:"text"|"password"|"textarea";required?:boolean;
+  }[]};
+}
 export interface WoodpeckerStatus {ok:true;configured:"yes"|"no"|"unknown";scalerRunning:boolean|null;leaseStatus:"unknown"}
 export interface AuditFeed { ok:true; entries:{at:string;actor:string;action:string;target:string;detail:string}[] }
 export interface Summary { jobs_total: number; by_state: Record<string, number>; at: string }
@@ -75,6 +83,14 @@ export const api = {
   jobs: (state = "") => requestJson<JobFeed>("/api/v2/admin/jobs" + (state ? "?state=" + encodeURIComponent(state) : "")),
   capabilities: () => requestJson<CapabilityFeed>("/api/v2/admin/capabilities"),
   woodpeckerStatus: () => requestJson<WoodpeckerStatus>("/api/v2/admin/woodpecker/status"),
+  woodpeckerSettings: () => requestJson<CiConnectionFeed>("/api/v2/admin/woodpecker/settings"),
+  saveWoodpeckerSettings: (body:{_csrf:string;revision:string;serverUrl:string;agentServerUrl:string;
+    agentImage:string;apiToken:string;preProvisionedTokens:string})=>
+      requestJson<{ok:true}>("/api/v2/admin/woodpecker/settings",{method:"POST",body}),
+  startWoodpeckerScaler: (csrf:string)=>
+    requestJson<{ok:true}>("/api/v2/admin/woodpecker/scaler/start",{method:"POST",body:{_csrf:csrf}}),
+  stopWoodpeckerScaler: (csrf:string)=>
+    requestJson<{ok:true}>("/api/v2/admin/woodpecker/scaler/stop",{method:"POST",body:{_csrf:csrf}}),
   tokens: () => requestJson<TokenFeed>("/api/v2/admin/tokens"),
   createToken: (body:{_csrf:string;revision:string;name:string;role:string}) =>
     requestJson<{ok:true;token:string}>("/api/v2/admin/tokens",{method:"POST",body}),
