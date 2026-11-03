@@ -248,6 +248,14 @@ describe("C02-A schema v7 durable Cell lease-plan migration", () => {
     oldDb.close();
 
     const migrated = new SqliteStore(file);
+    try {
+      const legacy = migrated.getLease("legacy-v6-lease");
+      expect(legacy?.cell_id).toBeNull();
+      expect(legacy?.worker_launch_plan).toBeNull();
+    } finally {
+      migrated.close();
+    }
+
     const check = new DatabaseSync(file);
     try {
       expect(STORE_SCHEMA_VERSION_HEAD).toBe(7);
@@ -258,12 +266,8 @@ describe("C02-A schema v7 durable Cell lease-plan migration", () => {
       }
       const version = check.prepare("PRAGMA user_version").get() as { user_version: number };
       expect(version.user_version).toBe(7);
-      const legacy = migrated.getLease("legacy-v6-lease");
-      expect(legacy?.cell_id).toBeNull();
-      expect(legacy?.worker_launch_plan).toBeNull();
     } finally {
       check.close();
-      migrated.close();
     }
   });
 });

@@ -3,7 +3,7 @@
  * renew/deadman behavior, observe reconciliation, idempotent release (AC8),
  * epoch fencing bookkeeping.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CellProfileSchema, buildWorkerLaunchPlan, EcfError, LaunchSpecSchema, isStaleEpoch, leaseAcquireToken } from "@ecf/contracts";
 import type { ComputeLease, LeaseState, Provider } from "@ecf/contracts";
 import { JobService } from "../src/jobs.ts";
@@ -419,6 +419,68 @@ describe("C02-A trusted Cell plan persistence and pre-acquire capability gate", 
   const config = {
     deployment: "test-deploy", leaseTtlSeconds: 3600, renewLeadSeconds: 600, retryOnInterrupt: true,
   };
+  let store: SqliteStore;
+  let clock: TestClock;
+  let engine: FakeLeaseEngine;
+  let leases: LeaseManager;
+  let jobs: JobService;
+
+  beforeEach(() => {
+    store = new SqliteStore(":memory:");
+    clock = new TestClock();
+    engine = new FakeLeaseEngine(clock);
+    jobs = new JobService({ store, clock: clock.fn });
+    leases = new LeaseManager({ store, engine, jobs, clock: clock.fn, config });
+  });
+
+  afterEach(() => {
+    store.close();
+  });
+
+  it("keeps fixed-pool Woodpecker leases on the legacy no-Cell path", () => {
+    const workerLaunchPlanFactory = vi.fn((leaseId: string) => buildWorkerLaunchPlan({ profile: profile(), leaseId }));
+    const cellLeases = new LeaseManager({
+      store, engine, jobs, clock: clock.fn, config, workerLaunchPlanFactory,
+    });
+    const created = cellLeases.createWriteAhead({
+      provider: "fixed_pool",
+      resource_class: "fixed_pool",
+      purpose: "woodpecker",
+      resource_id: "node-1",
+      region: "cn-home",
+      zone: "cn-home-a",
+    });
+
+    expect(created.cell_id).toBeNull();
+    expect(created.worker_launch_plan).toBeNull();
+    expect(workerLaunchPlanFactory).not.toHaveBeenCalled();
+    expect(cellLeases.bindFixedPool(created.lease_id, { resource_id: "node-1" }).state).toBe("Bound");
+  });
+
+  it("keeps elastic Woodpecker leases legacy and skips Cell SG reconciliation", async () => {
+    const workerLaunchPlanFactory = vi.fn((leaseId: string) => buildWorkerLaunchPlan({ profile: profile(), leaseId }));
+    const capability = {
+      name: "aliyun",
+      account: "acc-test",
+      reconcileCellSecurityGroupIngress: vi.fn(async () => ({
+        marker: "ecf-cell-proxy:cell-lease-plan", authorize: [], revoke: [],
+      })),
+    };
+    const cellLeases = new LeaseManager({
+      store, engine, jobs, clock: clock.fn, config,
+      providers: [capability as unknown as Provider], workerLaunchPlanFactory,
+    });
+    const created = cellLeases.createWriteAhead({
+      provider: "aliyun", offer: makeOffer(), purpose: "woodpecker",
+    });
+
+    expect(created.cell_id).toBeNull();
+    expect(created.worker_launch_plan).toBeNull();
+    expect(workerLaunchPlanFactory).not.toHaveBeenCalled();
+    expect((await cellLeases.acquire(created.lease_id, launchSpec())).status).toBe("acquired");
+    expect(capability.reconcileCellSecurityGroupIngress).not.toHaveBeenCalled();
+    expect(engine.callsOf("acquire")).toHaveLength(1);
+  });
 
   it("atomically persists the exact plan before Cell SG reconcile and provider acquire", async () => {
     const events: string[] = [];

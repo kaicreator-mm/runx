@@ -130,7 +130,9 @@ export class LeaseManager {
     const now = this.clock();
     const ttl = input.ttl_seconds ?? this.config.leaseTtlSeconds ?? 3_600;
     const leaseId = newId("lease");
-    const workerLaunchPlan = this.workerLaunchPlanFactory == null
+    // Woodpecker still uses its legacy fixed-pool/elastic launcher; attaching a
+    // Cell snapshot would incorrectly opt it into Cell SG reconciliation.
+    const workerLaunchPlan = this.workerLaunchPlanFactory == null || input.purpose === "woodpecker"
       ? null
       : freezeWorkerLaunchPlan(parseWorkerLaunchPlanSnapshot(this.workerLaunchPlanFactory(leaseId), leaseId));
     if (workerLaunchPlan != null && workerLaunchPlan.backend !== input.provider) {
@@ -203,6 +205,22 @@ export class LeaseManager {
 
   list(filter: LeaseFilter = {}): LeaseRecord[] {
     return this.store.listLeases(filter);
+  }
+
+  /**
+   * Launch-material validation happens before any new provider effect. A
+   * Requested lease is therefore definitively failed; an Acquiring lease may
+   * already have an indeterminate provider effect and must remain recoverable.
+   */
+  recordLaunchMaterialError(leaseId: string, message: string): void {
+    const requested = this.patchLeaseIfState(leaseId, ["Requested"], {
+      state: "Failed",
+      last_error: `launch material validation failed before provider acquire: ${message}`,
+    });
+    if (requested) return;
+    this.patchLeaseIfState(leaseId, ["Acquiring"], {
+      last_error: `launch material validation failed; provider effect remains indeterminate: ${message}`,
+    });
   }
 
   /**
