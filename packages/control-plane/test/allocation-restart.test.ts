@@ -1,9 +1,9 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { LaunchSpecSchema } from "@ecf/contracts";
-import type { AgentStatusEvent, AgentTokenPayload, HeartbeatRequest } from "@ecf/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { CellProfileSchema, buildWorkerLaunchPlan, LaunchSpecSchema } from "@ecf/contracts";
+import type { AgentStatusEvent, AgentTokenPayload, HeartbeatRequest, Provider } from "@ecf/contracts";
 import { AllocationManager } from "../src/allocation.ts";
 import { defineConfig } from "../src/config.ts";
 import { LeaseManager } from "../src/leases.ts";
@@ -210,5 +210,91 @@ describe("ALLOC001 restart/recovery", () => {
     expect(f.store.listLeases({ purpose: "environment" })).toHaveLength(1);
     expect(f.store.getLease(leaseId as string)?.resource_id).toBe("i-same-provider-resource");
     f.store.close();
+  });
+});
+
+
+describe("C02-A durable WorkerLaunchPlan restart replay", () => {
+  it("replays the exact persisted Cell snapshot after restart even when the current factory has changed", async () => {
+    const path = tempDb();
+    const clock = new TestClock();
+    const image = `registry.internal/agent@sha256:${"a".repeat(64)}`;
+    const profile = CellProfileSchema.parse({
+      cellId: "cell-restart",
+      provider: "aliyun",
+      topology: {
+        region: "cn-home", zone: "cn-home-a", vpcId: "vpc-restart",
+        vSwitchId: "vsw-restart", securityGroupId: "sg-restart",
+        egressClass: "registries", publicIp: false,
+      },
+      workers: { imageRef: image },
+      runtime: {
+        grpcEndpoint: "cp.cell.internal:8787",
+        agentImageRef: image,
+        agentSecretRef: { kind: "env", ref: "ECF_AGENT_SECRET" },
+      },
+      proxies: [{
+        id: "proxy-main", purpose: "http", listenHost: "10.12.1.7", listenPort: 3128,
+        workerProxyUrl: "http://10.12.1.7:3128/", allowedCidrs: ["10.12.0.0/16"],
+        readiness: { path: "/health", intervalSeconds: 3 },
+      }],
+    });
+    const originalFactory = (leaseId: string) => buildWorkerLaunchPlan({ profile, leaseId });
+    const reconciler = {
+      name: "aliyun",
+      reconcileCellSecurityGroupIngress: vi.fn(async () => ({
+        marker: "ecf-cell-proxy:cell-restart", authorize: [], revoke: [],
+      })),
+    } as unknown as Provider;
+    const config = defineConfig({
+      deployment: "alloc-restart-test", homeRegion: "cn-home", dbPath: path,
+      agentSecret: "alloc-restart-secret",
+    });
+    const store1 = new SqliteStore(path);
+    const engine1 = new FakeLeaseEngine(clock);
+    const leases1 = new LeaseManager({
+      store: store1, engine: engine1, providers: [reconciler],
+      workerLaunchPlanFactory: originalFactory, clock: clock.fn,
+      config: {
+        deployment: config.deployment, leaseTtlSeconds: config.leaseTtlSeconds,
+        renewLeadSeconds: config.renewLeadSeconds, retryOnInterrupt: config.retryOnInterrupt,
+      },
+    });
+    const created = leases1.createWriteAhead({ provider: "aliyun", offer: makeOffer() });
+    const originalPlan = created.worker_launch_plan!;
+    store1.updateLease(created.lease_id, { state: "Acquiring" }, clock.fn());
+    store1.close();
+
+    const changedProfile = CellProfileSchema.parse({
+      ...profile,
+      env: { ...profile.env, ECF_CELL_CONFIG_CHANGED: "true" },
+    });
+    const changedFactory = vi.fn((leaseId: string) => buildWorkerLaunchPlan({ profile: changedProfile, leaseId }));
+    const store2 = new SqliteStore(path);
+    const engine2 = new FakeLeaseEngine(clock);
+    const leases2 = new LeaseManager({
+      store: store2, engine: engine2, providers: [reconciler],
+      workerLaunchPlanFactory: changedFactory, clock: clock.fn,
+      config: {
+        deployment: config.deployment, leaseTtlSeconds: config.leaseTtlSeconds,
+        renewLeadSeconds: config.renewLeadSeconds, retryOnInterrupt: config.retryOnInterrupt,
+      },
+    });
+    try {
+      expect(leases2.get(created.lease_id).worker_launch_plan).toEqual(originalPlan);
+      const result = await leases2.resumeAcquire(created.lease_id, launchFor(makeOffer()));
+      expect(result.status).toBe("acquired");
+      expect(changedFactory).not.toHaveBeenCalled();
+      expect(reconciler.reconcileCellSecurityGroupIngress).toHaveBeenCalledWith(expect.objectContaining({
+        cellId: "cell-restart",
+        securityGroupId: "sg-restart",
+        plan: expect.objectContaining({
+          ingressRules: [expect.objectContaining({ source: "10.12.0.0/16", portRange: "3128" })],
+        }),
+      }));
+      expect(engine2.callsOf("acquire")).toHaveLength(1);
+    } finally {
+      store2.close();
+    }
   });
 });

@@ -3,12 +3,13 @@
  * renew/deadman behavior, observe reconciliation, idempotent release (AC8),
  * epoch fencing bookkeeping.
  */
-import { beforeEach, describe, expect, it } from "vitest";
-import { EcfError, LaunchSpecSchema, isStaleEpoch, leaseAcquireToken } from "@ecf/contracts";
-import type { ComputeLease, LeaseState } from "@ecf/contracts";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CellProfileSchema, buildWorkerLaunchPlan, EcfError, LaunchSpecSchema, isStaleEpoch, leaseAcquireToken } from "@ecf/contracts";
+import type { ComputeLease, LeaseState, Provider } from "@ecf/contracts";
 import { JobService } from "../src/jobs.ts";
 import { LeaseManager } from "../src/leases.ts";
 import { SqliteStore } from "../src/store/sqlite.ts";
+import { rowToLease } from "../src/store/row-codecs.ts";
 import { FakeLeaseEngine, TestClock, makeOffer, makeSpec } from "./fakes.ts";
 
 function launchSpec(overrides: Record<string, unknown> = {}) {
@@ -389,5 +390,119 @@ describe("LeaseManager", () => {
     const after = leases.get(lease.lease_id);
     expect(after.state).toBe("Released");
     expect(after.expires_at).toBe("2026-09-20T00:30:00Z"); // not extended over the release
+  });
+});
+
+
+describe("C02-A trusted Cell plan persistence and pre-acquire capability gate", () => {
+  const image = `registry.internal/agent@sha256:${"a".repeat(64)}`;
+  const profile = () => CellProfileSchema.parse({
+    cellId: "cell-lease-plan",
+    provider: "aliyun",
+    topology: {
+      region: "cn-home", zone: "cn-home-a", vpcId: "vpc-lease",
+      vSwitchId: "vsw-lease", securityGroupId: "sg-lease",
+      egressClass: "registries", publicIp: false,
+    },
+    workers: { imageRef: image },
+    runtime: {
+      grpcEndpoint: "cp.cell.internal:8787",
+      agentImageRef: image,
+      agentSecretRef: { kind: "env", ref: "ECF_AGENT_SECRET" },
+    },
+    proxies: [{
+      id: "proxy-main", purpose: "http", listenHost: "10.12.1.7", listenPort: 3128,
+      workerProxyUrl: "http://10.12.1.7:3128/", allowedCidrs: ["10.12.0.0/16"],
+      readiness: { path: "/health", intervalSeconds: 3 },
+    }],
+  });
+  const config = {
+    deployment: "test-deploy", leaseTtlSeconds: 3600, renewLeadSeconds: 600, retryOnInterrupt: true,
+  };
+
+  it("atomically persists the exact plan before Cell SG reconcile and provider acquire", async () => {
+    const events: string[] = [];
+    const planFactory = (leaseId: string) => buildWorkerLaunchPlan({ profile: profile(), leaseId });
+    const capability = {
+      name: "aliyun",
+      reconcileCellSecurityGroupIngress: vi.fn(async () => {
+        events.push("cell-sg");
+        return { marker: "ecf-cell-proxy:cell-lease-plan", authorize: [], revoke: [] };
+      }),
+    };
+    const cellLeases = new LeaseManager({
+      store, engine, jobs, clock: clock.fn, config, providers: [capability as unknown as Provider],
+      workerLaunchPlanFactory: planFactory,
+    });
+    const created = cellLeases.createWriteAhead({ provider: "aliyun", offer: makeOffer() });
+    expect(created.cell_id).toBe("cell-lease-plan");
+    expect(created.cell_config_revision).toBe(created.worker_launch_plan?.configRevision);
+    expect(created.worker_launch_plan_revision).toBe(created.worker_launch_plan?.planRevision);
+    expect(created.worker_launch_plan_digest).toBe(created.worker_launch_plan?.planRevision);
+    expect(store.getLease(created.lease_id)?.worker_launch_plan).toEqual(created.worker_launch_plan);
+    engine.onAcquire.push((lease) => {
+      events.push("provider-acquire");
+      const persisted = store.getLease(lease.lease_id);
+      expect(persisted?.worker_launch_plan).toEqual(created.worker_launch_plan);
+      expect(persisted?.state).toBe("Acquiring");
+      return undefined;
+    });
+    const result = await cellLeases.acquire(created.lease_id, launchSpec());
+    expect(result.status).toBe("acquired");
+    expect(events).toEqual(["cell-sg", "provider-acquire"]);
+    expect(capability.reconcileCellSecurityGroupIngress).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails closed before provider acquire when a proxy-enabled Cell lacks CellNetworkProvider", async () => {
+    const cellLeases = new LeaseManager({
+      store, engine, jobs, clock: clock.fn, config,
+      workerLaunchPlanFactory: (leaseId) => buildWorkerLaunchPlan({ profile: profile(), leaseId }),
+      providers: [],
+    });
+    const created = cellLeases.createWriteAhead({ provider: "aliyun", offer: makeOffer() });
+    const result = await cellLeases.acquire(created.lease_id, launchSpec());
+    expect(result.status).toBe("failed");
+    expect(engine.callsOf("acquire")).toHaveLength(0);
+    expect(cellLeases.get(created.lease_id).state).toBe("Failed");
+  });
+
+  it("rejects corrupt/missing snapshots and preserves legacy no-Cell rows", () => {
+    const cellLeases = new LeaseManager({
+      store, engine, jobs, clock: clock.fn, config,
+      workerLaunchPlanFactory: (leaseId) => buildWorkerLaunchPlan({ profile: profile(), leaseId }),
+    });
+    const cell = cellLeases.createWriteAhead({ provider: "aliyun", offer: makeOffer() });
+    const toRow = (lease: ReturnType<LeaseManager["createWriteAhead"]>) => ({
+      ...lease,
+      interruptible: lease.interruptible ? 1 : 0,
+      node_image_json: lease.node_image == null ? null : JSON.stringify(lease.node_image),
+      offer_json: lease.offer == null ? null : JSON.stringify(lease.offer),
+      worker_launch_plan_json: lease.worker_launch_plan == null ? null : JSON.stringify(lease.worker_launch_plan),
+    });
+    const validRow = toRow(cell);
+    expect(() => rowToLease({ ...validRow, worker_launch_plan_digest: "f".repeat(64) }))
+      .toThrow(/identity, revision or integrity digest mismatch/);
+    expect(() => rowToLease({ ...validRow, worker_launch_plan_json: null }))
+      .toThrow(/missing its durable WorkerLaunchPlan/);
+
+    const legacy = leases.createWriteAhead({ provider: "aliyun", offer: makeOffer() });
+    const legacyRow = toRow(legacy);
+    expect(rowToLease(legacyRow).cell_id).toBeNull();
+    expect(rowToLease(legacyRow).worker_launch_plan).toBeNull();
+  });
+
+  it("retains the exact immutable snapshot in the terminal lease archive", () => {
+    const cellLeases = new LeaseManager({
+      store, engine, jobs, clock: clock.fn, config,
+      workerLaunchPlanFactory: (leaseId) => buildWorkerLaunchPlan({ profile: profile(), leaseId }),
+    });
+    const created = cellLeases.createWriteAhead({ provider: "aliyun", offer: makeOffer() });
+    store.updateLease(created.lease_id, { state: "Released" }, clock.fn());
+    const archived = store.archiveTerminalLeases({
+      purpose: "job", olderThanUpdatedAt: "9999-12-31T00:00:00Z", maxRows: 10, archivedAt: clock.fn(),
+    });
+    expect(archived.archived).toBe(1);
+    const history = store.listLeaseHistoryPage({ purpose: "job", limit: 10 });
+    expect(history.items[0]?.lease.worker_launch_plan).toEqual(created.worker_launch_plan);
   });
 });
